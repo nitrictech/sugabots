@@ -5,7 +5,6 @@ import {
 	type ConnectorToolSetting,
 	connectorMarkFor,
 	connectorToolWritesOrDeletes,
-	type NamedMember,
 } from "@sugabots/contracts";
 import { projectLinks } from "@sugabots/contracts/project-links";
 import { cn } from "cn";
@@ -17,6 +16,7 @@ import {
 } from "@/lib/connectors.ts";
 import { failureMessage } from "@/lib/failure.ts";
 import { useInstallGitHubApp } from "@/lib/github-connectors.ts";
+import { gravatarUrl, memberInitials } from "@/lib/member-avatar.ts";
 import { formatCount } from "@/lib/name-list.ts";
 import {
 	ownerName,
@@ -29,7 +29,6 @@ import { noMatchesLabel, useSearchFilter } from "@/lib/search-filter.ts";
 import { TOOL_ACCESS_LABELS } from "@/lib/tool-access-labels.ts";
 import { wordsFromKey } from "@/lib/tool-names.ts";
 import { ConnectorMark } from "@/screens/connector-mark.tsx";
-import { MemberAvatar } from "@/screens/member-avatar.tsx";
 import { DeleteDialog } from "@/ui/patterns/delete-dialog.tsx";
 import { FilterField } from "@/ui/patterns/filter-field.tsx";
 import {
@@ -37,16 +36,20 @@ import {
 	SettingsGroup,
 	SettingsPage,
 	SettingsRow,
-	SettingsTestOutcome,
 } from "@/ui/patterns/settings-page.tsx";
-import { Alert } from "@/ui/primitives/alert.tsx";
+import { Alert, AlertDescription } from "@/ui/primitives/alert.tsx";
+import { Avatar, AvatarFallback, AvatarImage } from "@/ui/primitives/avatar.tsx";
+import { Badge } from "@/ui/primitives/badge.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
 import { Input } from "@/ui/primitives/input.tsx";
-import { RowValue } from "@/ui/primitives/list-row.tsx";
+import { Row, Stack } from "@/ui/primitives/layout.tsx";
+import { ListRow, RowValue } from "@/ui/primitives/list-row.tsx";
 import { PageBackLink } from "@/ui/primitives/page-actions.tsx";
 import { Skeleton } from "@/ui/primitives/skeleton.tsx";
+import { StatusMessage } from "@/ui/primitives/status.tsx";
 import { Surface } from "@/ui/primitives/surface.tsx";
 import { Switch } from "@/ui/primitives/switch.tsx";
+import { Heading, Text } from "@/ui/primitives/typography.tsx";
 import { GitHubRepositoriesGroup } from "./GitHubConnect.tsx";
 import { AccessToggle } from "./tool-access.tsx";
 
@@ -79,14 +82,16 @@ export function ConnectorPage({
 
 	if (page === "tools" && detail.data) {
 		return (
-			<IndividualTools
-				connector={connector}
-				tools={detail.data.tools}
-				canManage={canManage}
-				setToolAccess={setToolAccess}
-				error={actions.update.error}
-				back={<PageBackLink label={connector.name} onClick={() => setPage("connector")} />}
-			/>
+			<section aria-label="Individual tools" ref={focusIndividualTools}>
+				<IndividualTools
+					connector={connector}
+					tools={detail.data.tools}
+					canManage={canManage}
+					setToolAccess={setToolAccess}
+					error={actions.update.error}
+					onBack={() => setPage("connector")}
+				/>
+			</section>
 		);
 	}
 	return (
@@ -94,10 +99,20 @@ export function ConnectorPage({
 			connector={connector}
 			owner={owner}
 			tools={detail}
+			toolError={actions.update.error}
 			setToolAccess={setToolAccess}
 			onOpenTools={() => setPage("tools")}
 		/>
 	);
+}
+
+// The two views share a scroll container. Start at Back without opening the phone keyboard.
+function focusIndividualTools(section: HTMLElement | null) {
+	if (!section) return;
+	section.scrollIntoView({ block: "start" });
+	section
+		.querySelector<HTMLButtonElement>("[data-page-back] button")
+		?.focus({ preventScroll: true });
 }
 
 type ToolsQuery = ReturnType<typeof useConnectorWithTools>;
@@ -106,12 +121,14 @@ function ConnectorCard({
 	connector,
 	owner,
 	tools,
+	toolError,
 	setToolAccess,
 	onOpenTools,
 }: {
 	connector: Connector;
 	owner: ResourceOwner;
 	tools: ToolsQuery;
+	toolError: unknown;
 	setToolAccess: (toolAccess: Record<string, ConnectorAccess>) => void;
 	onOpenTools: () => void;
 }) {
@@ -126,8 +143,8 @@ function ConnectorCard({
 	const builtIn = builtInConnectorFor(connector.url);
 	// A GitHub connector works through its app: it has no address to sign in to or check.
 	const isServer = connector.kind !== "github";
-	const error =
-		actions.update.error ?? actions.signIn.error ?? actions.test.error ?? installApp.error;
+	const account = isServer ? connector.signedInAs : (connector.signedInAs ?? connector.connectedBy);
+	const error = actions.update.error ?? actions.signIn.error ?? installApp.error;
 	const signIn = () => actions.signIn.mutate({ connectorId: connector.id });
 	const install = () => installApp.mutate(connector.id);
 
@@ -146,7 +163,9 @@ function ConnectorCard({
 		<SettingsPage
 			hero={<ConnectorPageMark connector={connector} />}
 			description={
-				connector.connectedBy ? `Connected by ${connector.connectedBy.name}` : `For ${name}`
+				<Text className="wrap-anywhere">
+					{connector.connectedBy ? `Connected by ${connector.connectedBy.name}` : `For ${name}`}
+				</Text>
 			}
 		>
 			{error && <Alert variant="destructive">{failureMessage(error)}</Alert>}
@@ -170,11 +189,11 @@ function ConnectorCard({
 			<SettingsGroup
 				label={connector.auth === "oauth" || !isServer ? "Account" : "Connector"}
 				headingLevel={2}
-				// A test is a button under the group, with how it went beside it, so it never moves the page.
 				note={isServer && <TestConnector connector={connector} projectId={projectId} />}
 			>
 				{(connector.auth === "oauth" || !isServer) && (
 					<SettingsRow
+						className="max-sm:flex-col max-sm:items-stretch max-sm:gap-2"
 						label={
 							connector.signInExpired
 								? "Sign-in expired"
@@ -184,60 +203,31 @@ function ConnectorCard({
 						}
 						sub={accountRowNote(connector)}
 						trailing={
-							connector.signedIn ? (
-								<span className="flex min-w-0 items-center gap-3">
-									<ConnectedBy
-										member={
-											isServer
-												? connector.signedInAs
-												: (connector.signedInAs ?? connector.connectedBy)
-										}
-									/>
-									{canManage &&
-										(isServer ? (
-											connector.auth === "oauth" && (
-												<Button
-													type="button"
-													variant="outline"
-													disabled={actions.signIn.isPending}
-													onClick={signIn}
-												>
-													Reconnect
-												</Button>
-											)
-										) : (
-											<Button
-												type="button"
-												variant="outline"
-												disabled={installApp.isPending}
-												onClick={install}
-											>
-												Manage access
-											</Button>
-										))}
-								</span>
-							) : (
-								canManage &&
-								(isServer ? (
+							<Row gap={3} wrap justify="between" className="min-w-0">
+								{connector.signedIn && (
+									<Row gap={2} className="min-w-0">
+										{account && (
+											<Avatar size="sm" aria-hidden>
+												<AvatarImage src={account.image ?? gravatarUrl(account.email)} alt="" />
+												<AvatarFallback>{memberInitials(account.name)}</AvatarFallback>
+											</Avatar>
+										)}
+										<Text size="sm" tone="muted" className="wrap-anywhere">
+											{account?.name ?? "Someone no longer here"}
+										</Text>
+									</Row>
+								)}
+								{canManage && (
 									<Button
 										type="button"
 										variant="outline"
-										disabled={actions.signIn.isPending}
-										onClick={signIn}
+										disabled={isServer ? actions.signIn.isPending : installApp.isPending}
+										onClick={isServer ? signIn : install}
 									>
-										{connector.signInExpired ? "Sign in again" : "Sign in"}
+										{accountActionLabel(connector)}
 									</Button>
-								) : (
-									<Button
-										type="button"
-										variant="outline"
-										disabled={installApp.isPending}
-										onClick={install}
-									>
-										Install on GitHub
-									</Button>
-								))
-							)
+								)}
+							</Row>
 						}
 					/>
 				)}
@@ -245,15 +235,12 @@ function ConnectorCard({
 				{!builtIn && isServer && (
 					<SettingsRow
 						label="Address"
-						trailing={
-							<span className="min-w-0 truncate font-mono text-xs text-muted-foreground">
-								{connector.url}
-							</span>
-						}
+						sub={<code className="wrap-anywhere">{connector.url}</code>}
 					/>
 				)}
 				{isServer && connector.auth === "header" && (
 					<SettingsRow
+						className="wrap-anywhere max-sm:flex-col max-sm:items-stretch max-sm:gap-2"
 						label={connector.secretHeader === null ? "Access token" : "Secret"}
 						sub={
 							connector.secretHeader === null
@@ -261,7 +248,8 @@ function ConnectorCard({
 								: `Sent in the ${connector.secretHeader} header`
 						}
 						trailing={
-							canManage && (
+							canManage &&
+							!replacingSecret && (
 								<Button type="button" variant="outline" onClick={() => setReplacingSecret(true)}>
 									{secretActionLabel(connector)}
 								</Button>
@@ -285,6 +273,7 @@ function ConnectorCard({
 					canManage={canManage}
 				/>
 			)}
+			{Boolean(toolError) && <Alert variant="destructive">{failureMessage(toolError)}</Alert>}
 			<ToolSettings
 				tools={tools}
 				canManage={canManage}
@@ -307,15 +296,19 @@ function ConnectorCard({
 					connector.kind === "github" ? (
 						<>
 							{name} can no longer use its tools or its repositories. Its app stays on GitHub until
-							you delete it there:{" "}
-							<a
-								href={`${connector.appSettingsUrl ?? connector.url}/advanced`}
-								target="_blank"
-								rel="noreferrer"
-								className="focus-ring rounded-sm font-medium text-primary"
+							you choose{" "}
+							<Badge
+								variant="link"
+								render={
+									<a
+										href={`${connector.appSettingsUrl ?? connector.url}/advanced`}
+										target="_blank"
+										rel="noreferrer"
+									/>
+								}
 							>
 								Delete GitHub App
-							</a>{" "}
+							</Badge>{" "}
 							in its advanced settings.
 						</>
 					) : (
@@ -331,67 +324,58 @@ function ConnectorCard({
 	);
 }
 
-/**
- * Test connector, with how the last check went beside it rather than under
- * it, so a check never moves the page. A failure says why in a line, with the
- * way to fix it next to that.
- */
+/** Keep the full check result and the way to fix a failure beside the test. */
 function TestConnector({ connector, projectId }: { connector: Connector; projectId: string }) {
-	const actions = useConnectorActions(projectId);
-	const checked =
-		actions.test.variables?.connectorId === connector.id ? actions.test.data : undefined;
+	const { test } = useConnectorActions(projectId);
+	const checked = test.variables?.connectorId === connector.id ? test.data : undefined;
 	const reachable = checked ? checked.reachable : connector.status === "error" ? false : undefined;
 	const failure = checked
 		? (checked.error ?? "The server didn't answer.")
 		: (connector.lastTestError ?? "The last check failed.");
 	return (
-		<span className="flex min-w-0 items-center gap-3">
+		<Row wrap gap={2}>
 			<Button
 				variant="secondary"
 				size="sm"
-				disabled={actions.test.isPending}
-				onClick={() => actions.test.mutate({ connectorId: connector.id })}
+				disabled={test.isPending}
+				onClick={() => test.mutate({ connectorId: connector.id })}
 			>
 				Test connector
 			</Button>
-			{actions.test.isPending ? (
-				<span className="text-muted-foreground">Checking…</span>
+			{test.isPending ? (
+				<Text aria-live="polite">Checking…</Text>
+			) : test.error ? (
+				<Alert variant="destructive">{failureMessage(test.error)}</Alert>
 			) : checked?.superseded ? (
-				<span role="status" className="min-w-0 text-xs text-muted-foreground">
-					{checked.error ?? "Test the connector again."}
-				</span>
+				<Text role="status">{checked.error ?? "Test the connector again."}</Text>
 			) : reachable === true ? (
-				<SettingsTestOutcome good>
+				<StatusMessage variant="success">
 					{connector.kind === "http"
 						? "The address is allowed. A check sends no request to it."
 						: "Connector answered"}
-				</SettingsTestOutcome>
+				</StatusMessage>
 			) : reachable === false ? (
-				<>
-					<SettingsTestOutcome good={false}>{failure}</SettingsTestOutcome>
-					<a
-						href={TROUBLESHOOTING_URL}
-						target="_blank"
-						rel="noreferrer"
-						className="focus-ring shrink-0 rounded-sm font-medium text-primary"
-					>
-						How to fix this
-					</a>
-				</>
+				<Alert variant="destructive" className="wrap-anywhere">
+					<AlertDescription>
+						{failure}{" "}
+						<Badge
+							variant="link"
+							render={<a href={TROUBLESHOOTING_URL} target="_blank" rel="noreferrer" />}
+						>
+							How to fix this
+						</Badge>
+					</AlertDescription>
+				</Alert>
 			) : null}
-		</span>
+		</Row>
 	);
 }
 
-/** Whoever signed the connector in, with their face. */
-function ConnectedBy({ member }: { member: NamedMember | null }) {
-	if (member === null) return <RowValue>Someone no longer here</RowValue>;
-	return (
-		<span className="flex min-w-0 items-center gap-2">
-			<MemberAvatar member={member} size={20} />
-			<RowValue>{member.name}</RowValue>
-		</span>
-	);
+function accountActionLabel(connector: Connector): string {
+	if (connector.kind === "github")
+		return connector.signedIn ? "Manage access" : "Install on GitHub";
+	if (connector.signedIn) return "Reconnect";
+	return connector.signInExpired ? "Sign in again" : "Sign in";
 }
 
 /** Why bots can't use the connector yet, while it has no account to work through. */
@@ -422,48 +406,56 @@ function SecretForm({
 	projectId: string;
 	done: () => void;
 }) {
-	const actions = useConnectorActions(projectId);
+	const { update } = useConnectorActions(projectId);
+	const feedbackId = useId();
 	const [secret, setSecret] = useState("");
 	const needsToken = connector.secretHeader === null;
 
-	async function save(event: FormEvent) {
+	function save(event: FormEvent) {
 		event.preventDefault();
-		if (!secret) return;
-		try {
-			await actions.update.mutateAsync({
+		if (!secret || update.isPending) return;
+		update.mutate(
+			{
 				connectorId: connector.id,
 				json: needsToken
 					? { secretHeader: "Authorization", secret: bearerAuthorization(secret) }
 					: { secret },
-			});
-		} catch {
-			return;
-		}
-		done();
+			},
+			{ onSuccess: done },
+		);
 	}
 
 	return (
-		<form
-			onSubmit={save}
-			className="flex min-h-14 items-center gap-3 border-border border-b px-4 py-2.5 last:border-b-0"
-		>
-			<Input
-				aria-label={`${connector.name} secret`}
-				type="password"
-				autoComplete="off"
-				autoFocus
-				value={secret}
-				onChange={(event) => setSecret(event.target.value)}
-				placeholder={needsToken ? "Paste the access token" : "Paste the new secret"}
-				className="flex-1 font-mono"
-			/>
-			<Button type="button" size="sm" variant="ghost" onClick={done}>
-				Cancel
-			</Button>
-			<Button type="submit" size="sm" disabled={!secret || actions.update.isPending}>
-				Save
-			</Button>
-		</form>
+		<ListRow variant="message">
+			<form onSubmit={save} className="flex flex-col gap-2">
+				<Input
+					aria-label={`${connector.name} secret`}
+					aria-describedby={update.error ? feedbackId : undefined}
+					type="password"
+					autoComplete="off"
+					autoFocus
+					value={secret}
+					onChange={(event) => {
+						if (update.error) update.reset();
+						setSecret(event.target.value);
+					}}
+					placeholder={needsToken ? "Paste the access token" : "Paste the new secret"}
+				/>
+				{update.error && (
+					<Alert variant="destructive" id={feedbackId}>
+						{failureMessage(update.error)}
+					</Alert>
+				)}
+				<Row gap={2} justify="end">
+					<Button type="button" size="sm" variant="ghost" onClick={done}>
+						Cancel
+					</Button>
+					<Button type="submit" size="sm" disabled={!secret || update.isPending}>
+						Save
+					</Button>
+				</Row>
+			</form>
+		</ListRow>
 	);
 }
 
@@ -541,10 +533,10 @@ function ToolSettings({
 }) {
 	if (tools.isPending) {
 		return (
-			<div role="status" aria-label="Loading tools" className="flex flex-col gap-3">
+			<Stack role="status" aria-label="Loading tools" gap={3}>
 				<Skeleton aria-hidden className="h-24" />
 				<Skeleton aria-hidden className="h-24" />
-			</div>
+			</Stack>
 		);
 	}
 	if (tools.isError) return <Alert variant="destructive">{failureMessage(tools.error)}</Alert>;
@@ -552,7 +544,7 @@ function ToolSettings({
 	if (kinds.length === 0) {
 		return (
 			<SettingsGroup label="Tools" headingLevel={2}>
-				<SettingsRow label={<span className="text-muted-foreground">No tools found yet</span>} />
+				<SettingsRow label={<Text tone="muted">No tools found yet</Text>} />
 			</SettingsGroup>
 		);
 	}
@@ -573,6 +565,7 @@ function ToolSettings({
 						}
 					>
 						<SettingsRow
+							className="max-sm:flex-col max-sm:items-stretch max-sm:gap-2"
 							label={words.all(ofKind.length)}
 							sub={words.sub}
 							trailing={
@@ -631,15 +624,19 @@ function ToolSection({
 	const headingId = useId();
 	return (
 		<section aria-labelledby={headingId}>
-			<div className="sticky top-0 z-10 flex items-center gap-3 border-border border-b bg-secondary px-4 py-2.5">
-				<div className="flex min-w-0 flex-1 flex-col gap-0.5 leading-snug">
-					<h3 id={headingId} className="m-0 font-medium text-xs text-foreground">
-						{heading}
-					</h3>
-					<span className="text-pretty text-muted-foreground text-xs">{description}</span>
-				</div>
-				{action}
-			</div>
+			<Surface variant="muted" padding={{ x: 4, y: 3 }} className="sticky top-0 z-10">
+				<Row gap={3}>
+					<Stack gap={0.5} className="min-w-0 flex-1">
+						<Heading level={3} size="sm" id={headingId}>
+							{heading}
+						</Heading>
+						<Text size="xs" tone="muted" className="text-pretty">
+							{description}
+						</Text>
+					</Stack>
+					{action}
+				</Row>
+			</Surface>
 			{children}
 		</section>
 	);
@@ -653,7 +650,7 @@ function ConnectorPageMark({ connector }: { connector: Connector }) {
 /**
  * Every tool on a page of its own: those set apart from their kind first, each
  * saying what its kind is set to, with the way to put them all back; then the
- * rest by kind. Searching narrows all of them.
+ * rest by kind. The filter narrows all groups.
  */
 function IndividualTools({
 	connector,
@@ -661,79 +658,80 @@ function IndividualTools({
 	canManage,
 	setToolAccess,
 	error,
-	back,
+	onBack,
 }: {
 	connector: Connector;
 	tools: readonly ConnectorToolSetting[];
 	canManage: boolean;
 	setToolAccess: (toolAccess: Record<string, ConnectorAccess>) => void;
 	error: unknown;
-	back: ReactNode;
+	onBack: () => void;
 }) {
-	const search = useSearchFilter(tools, (tool) => [tool.name, wordsFromKey(tool.name)]);
-	const matched = new Set(search.matches);
+	const filter = useSearchFilter(tools, (tool) => [tool.name, wordsFromKey(tool.name)]);
+	const matched = new Set(filter.matches);
 	const matches = (tool: ConnectorToolSetting) => matched.has(tool);
 	const kinds = toolKinds(tools);
 	const apart = setApart(kinds);
 	const shownApart = apart.filter(({ tool }) => matches(tool));
+	const scrollable = tools.length > TOOLS_SHOWN_BEFORE_SCROLLING;
 	const row = (tool: ConnectorToolSetting, setting: ConnectorAccess, changed: boolean) => (
-		<SettingsRow
-			key={tool.name}
-			// Set in under its section's heading, so the heading reads as one and the tools as its.
-			className="pl-9"
-			label={
-				<span
-					className={cn(
-						"font-mono",
-						// Off fades to a quieter colour, not by opacity, which would take it below a readable contrast.
-						tool.access === "off" && "text-muted-foreground",
-					)}
+		<ListRow key={tool.name} className="max-sm:flex-col max-sm:items-stretch max-sm:gap-2">
+			<Stack gap={0.5} className="min-w-0 flex-1">
+				<Text
+					size="sm"
+					tone={tool.access === "off" ? "muted" : "foreground"}
+					className="wrap-anywhere"
 				>
-					{tool.name}
-				</span>
-			}
-			sub={changed ? `Default: ${TOOL_ACCESS_LABELS[setting].toLowerCase()}` : undefined}
-			trailing={
-				<AccessToggle
-					label={tool.name}
-					value={tool.access}
-					canManage={canManage}
-					onChange={(access) => setToolAccess({ [tool.name]: access })}
-				/>
-			}
-		/>
+					<code>{tool.name}</code>
+				</Text>
+				{changed && (
+					<Text size="xs" tone="muted">
+						Default: {TOOL_ACCESS_LABELS[setting].toLowerCase()}
+					</Text>
+				)}
+			</Stack>
+			<AccessToggle
+				label={tool.name}
+				value={tool.access}
+				canManage={canManage}
+				onChange={(access) => setToolAccess({ [tool.name]: access })}
+			/>
+		</ListRow>
 	);
 	const anyShown = shownApart.length > 0 || kinds.some(({ tools: of }) => of.some(matches));
 
 	return (
 		<SettingsPage
-			back={back}
+			back={<PageBackLink label={connector.name} onClick={onBack} />}
 			backOnWide
 			hero={<ConnectorPageMark connector={connector} />}
 			title="Individual tools"
-			description={`Set a tool of ${connector.name} differently from its group.`}
+			description={
+				<Text className="wrap-anywhere">
+					{canManage
+						? `Set a tool of ${connector.name} differently from its group.`
+						: `See how each ${connector.name} tool can be used.`}
+				</Text>
+			}
 		>
 			{Boolean(error) && <Alert variant="destructive">{failureMessage(error)}</Alert>}
-			{/* One card, searched from its top and read down: a long list scrolls inside it rather than lengthening the page. */}
 			<Surface as="section" aria-label="Tools" variant="card">
-				{/* Above the list and as solid as the card, so no row shows past the list's top as it scrolls. */}
-				<div className="relative z-1 border-border border-b bg-card p-2.5">
+				<ListRow variant="field">
 					<FilterField
 						label="Filter tools"
-						placeholder={`Filter ${tools.length} ${connector.name} tools`}
-						value={search.query}
-						onChange={search.setQuery}
+						placeholder={`Filter ${formatCount(tools.length, "tool", "tools")}`}
+						value={filter.query}
+						onChange={filter.setQuery}
 					/>
-				</div>
-				{/* Sized by every tool, not those a search leaves, so searching never resizes it. */}
-				<div
+				</ListRow>
+				{/* Keep the card height stable while filtering a long list. */}
+				<section
+					aria-label="Tool list"
+					tabIndex={scrollable ? 0 : undefined}
 					className={cn(
-						tools.length > TOOLS_SHOWN_BEFORE_SCROLLING &&
-							// Relative, so the hidden radios inside are held to it: placed by the page instead, those scrolled out of view would lengthen it.
-							"relative h-tool-list overflow-y-auto scrollbar-gutter-stable",
-						// Its sticky headings layered within it, under the search and the page's Back.
+						scrollable && "h-tool-list overflow-y-auto scroll-pt-24 scrollbar-gutter-stable",
 						"isolate",
-						// A phone's scrollbar floats over the list, and pulling past its top would open a gap under the search.
+						// Pulling past the top on a phone would open a gap under the filter.
 						"max-md:overscroll-none max-md:scrollbar-gutter-auto",
 					)}
 				>
@@ -774,11 +772,18 @@ function IndividualTools({
 						);
 					})}
 					{!anyShown && (
-						<p className="m-0 px-4 py-8 text-center text-xs text-muted-foreground">
-							{noMatchesLabel("tools", search.query)}
-						</p>
+						<Text
+							as="p"
+							role="status"
+							size="sm"
+							tone="muted"
+							align="center"
+							className="mx-4 my-8 wrap-anywhere"
+						>
+							{noMatchesLabel("tools", filter.query)}
+						</Text>
 					)}
-				</div>
+				</section>
 			</Surface>
 		</SettingsPage>
 	);
