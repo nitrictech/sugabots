@@ -157,7 +157,9 @@ export function ConnectorQuestionCard({
 	const failure = answer.error ? failureMessage(answer.error) : undefined;
 	const send = (given: Parameters<Answering["onAnswer"]>[0]) => {
 		onAnswering?.({ declined: given.action === "decline" });
-		answer.mutate(given, { onError: () => onAnswering?.(undefined) });
+		// A promise, unlike mutate's callbacks, still settles once the question has
+		// left the page, so a refused answer is never left shown as sent.
+		answer.mutateAsync(given).catch(() => onAnswering?.(undefined));
 	};
 	return (
 		<Card size="sm" role="region" aria-label={`Question from ${source}`}>
@@ -272,9 +274,8 @@ function PageAnswer({ url, sent, failure, onAnswer }: Answering & { url: string 
 					rel="noopener noreferrer"
 					className={buttonVariants({ variant: opened ? "outline" : "default" })}
 					onClick={() => setOpened(true)}
-					// Opened in a new tab another way, as with a middle click or the link's menu, it is opened all the same.
+					// Opened in a new tab with a middle click, it is opened all the same.
 					onAuxClick={() => setOpened(true)}
-					onContextMenu={() => setOpened(true)}
 				>
 					{opened ? "Open again" : "Open page"}
 				</a>

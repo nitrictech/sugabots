@@ -42,12 +42,19 @@ export function ApprovalPage({ callId }: { callId: string }) {
 	const found = findRequest(approvals.data, callId);
 	if (!found) {
 		if (answeredHere?.callId === callId) {
-			return answeredHere.declined ? (
-				<EmptyState title="Question declined">The bot carries on without your answer.</EmptyState>
-			) : (
-				<EmptyState title="Answer sent">
-					The bot carries on with your answer in its chat.
-				</EmptyState>
+			// Announced, as the button that sent it is gone.
+			return (
+				<div role="status" className="contents">
+					{answeredHere.declined ? (
+						<EmptyState title="Question declined">
+							The bot carries on without your answer.
+						</EmptyState>
+					) : (
+						<EmptyState title="Answer sent">
+							The bot carries on with your answer in its chat.
+						</EmptyState>
+					)}
+				</div>
 			);
 		}
 		return (

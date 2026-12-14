@@ -10,7 +10,7 @@ import type {
 } from "@sugabots/contracts";
 import { testMember } from "@sugabots/contracts/testing";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { HttpResponse, http } from "msw";
+import { delay, HttpResponse, http } from "msw";
 import { type ComponentProps, useEffect, useState } from "react";
 import { expect, fn, screen, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
@@ -1709,5 +1709,49 @@ export const EditRequestForAnUnlistedFile = meta.story({
 			name: "Edit request for a file sent to Issue Triager",
 		});
 		await expect(within(card).queryByRole("button", { name: "View" })).toBeNull();
+	},
+});
+
+const askingReply: Message = {
+	...reply("0199a3a0-0000-7000-8000-000000000501", [
+		{ type: "text", text: "Filing it in Linear:" },
+		{
+			...toolCall("0199a3a0-0000-7000-8000-000000000502", "linear__create_issue"),
+			status: "running",
+			output: null,
+			finishedAt: null,
+			question: {
+				id: "0199a3a0-0000-7000-8000-000000000503",
+				askerId: member.id,
+				askerName: member.name,
+				status: "pending",
+				askedAt: "2026-09-22T04:30:00.500Z",
+				settledAt: null,
+			},
+		},
+	]),
+	status: "writing",
+};
+
+/** A connector's question shows as a card to the member the reply acts for. */
+export const QuestionForTheAsker = meta.story({
+	args: { viewerId: member.id, messages: [askingReply] },
+	beforeEach({ msw }) {
+		msw.use(http.get("*/workspaces/:workspace/chats/approvals", () => delay("infinite")));
+	},
+	play: async ({ canvas }) => {
+		await expect(await canvas.findByRole("region", { name: /^Question from/ })).toBeVisible();
+	},
+});
+
+/** Anyone else in the chat sees the reply at work, never the card. */
+export const QuestionForSomeoneElse = meta.story({
+	args: { viewerId: jay.id, messages: [askingReply] },
+	beforeEach({ msw }) {
+		msw.use(http.get("*/workspaces/:workspace/chats/approvals", () => delay("infinite")));
+	},
+	play: async ({ canvas }) => {
+		await expect(await canvas.findByText(/Filing it in Linear/)).toBeVisible();
+		await expect(canvas.queryByRole("region", { name: /^Question from/ })).toBeNull();
 	},
 });

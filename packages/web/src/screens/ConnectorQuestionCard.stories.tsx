@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { expect, fireEvent, fn, screen, waitFor } from "storybook/test";
 import preview from "#storybook/preview";
 import type { MarkedConnector } from "@/lib/connectors.ts";
+import { storyApproval } from "@/shell/approval-story.test-support.ts";
 import { appHandlers } from "@/story-app.test-support.tsx";
 import { ChatQuestionCard, ConnectorQuestionCard } from "./ConnectorQuestionCard.tsx";
 
@@ -408,6 +409,40 @@ export const InChatCantLoad = meta.story({
 			await canvas.findByText("The question couldn't be loaded.", undefined, { timeout: 5000 }),
 		).toBeVisible();
 		await expect(canvas.getByRole("button", { name: "Try again" })).toBeVisible();
+	},
+});
+
+/** The chat's card once its answer is sent and the question leaves the asker's approvals: still there, sent. */
+export const InChatAfterSending = meta.story({
+	loaders: [() => ({ listedWithout: fn() })],
+	beforeEach({ msw, args, loaded }) {
+		let answered = false;
+		msw.use(
+			http.get(`${API}/workspaces/:workspace/chats/approvals`, () => {
+				if (answered) loaded.listedWithout();
+				return HttpResponse.json({
+					waiting: answered ? [] : [{ ...storyApproval(args.call), question: args.question }],
+					answered: [],
+				});
+			}),
+			http.post(answerUrl(args.call), () => {
+				answered = true;
+				return new HttpResponse(null, { status: 202 });
+			}),
+			...appHandlers(),
+		);
+	},
+	render: (args) => <ChatQuestionCard call={args.call} chatId={args.chatId ?? ""} />,
+	play: async ({ canvas, loaded, userEvent }) => {
+		await userEvent.click(await canvas.findByRole("radio", { name: "Growth" }));
+		await userEvent.click(canvas.getByRole("button", { name: "Send" }));
+		await waitFor(() => expect(loaded.listedWithout).toHaveBeenCalled());
+		await expect(canvas.getByRole("button", { name: "Send" })).toBeDisabled();
+		await expect(canvas.queryByText("Loading the question…")).toBeNull();
+		await expect(canvas.getByRole("radio", { name: "Growth" })).toHaveAttribute(
+			"aria-disabled",
+			"true",
+		);
 	},
 });
 

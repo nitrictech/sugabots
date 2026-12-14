@@ -331,7 +331,7 @@ export const QuestionDeclined = meta.story({
 	},
 	play: async ({ canvas, userEvent }) => {
 		await userEvent.click(await canvas.findByRole("button", { name: "Decline" }));
-		await expect(await canvas.findByText("Question declined")).toBeVisible();
+		await expect(await canvas.findByRole("status")).toHaveTextContent("Question declined");
 	},
 });
 
