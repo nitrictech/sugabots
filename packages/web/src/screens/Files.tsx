@@ -30,6 +30,7 @@ import {
 	Paperclip,
 	Pencil,
 	Play,
+	Search,
 	Trash2,
 } from "lucide-react";
 import {
@@ -69,6 +70,7 @@ import {
 	resourceProjectId,
 } from "@/lib/resource-owner.tsx";
 import { useSaving } from "@/lib/saving.ts";
+import { noMatchesLabel, useSearchFilter } from "@/lib/search-filter.ts";
 import { useSession } from "@/lib/session.ts";
 import { lazyNamed } from "@/routes/lazy-screen.tsx";
 import { CrumbSeparator, OwnerCrumb, OwnerPageCrumb } from "@/shell/BotCrumb.tsx";
@@ -97,6 +99,7 @@ import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "@/ui/primitives/empt
 import { Field, FieldLabel } from "@/ui/primitives/field.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { Input } from "@/ui/primitives/input.tsx";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/ui/primitives/input-group.tsx";
 import { Item, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@/ui/primitives/item.tsx";
 import { Row, Stack } from "@/ui/primitives/layout.tsx";
 import { Skeleton } from "@/ui/primitives/skeleton.tsx";
@@ -422,6 +425,10 @@ function FileDirectory({
 }: FileDirectoryProps) {
 	const [dialog, setDialog] = useState<RowDialog>();
 	const openings = useRef(0);
+	const loaded = files === "loading" || files === "failed" ? [] : files;
+	const search = useSearchFilter(loaded, (file) => [isMessageFile(file) ? file.name : file.title]);
+	// Kept in the list's order, newest change first, rather than best match first.
+	const matched = new Set(search.matches);
 	function openDialog(action: RowDialog["action"], file: ListedWrittenFile) {
 		openings.current += 1;
 		setDialog({ action, file, open: true, opening: openings.current });
@@ -472,24 +479,54 @@ function FileDirectory({
 							</EmptyHeader>
 						</Empty>
 					) : (
-						<Table aria-label="Files">
-							<TableBody>
-								{files.map((file) =>
-									isMessageFile(file) ? (
-										<MessageFileRow key={file.id} owner={owner} file={file} now={now} />
-									) : (
-										<WrittenFileRow
-											key={file.id}
-											owner={owner}
-											file={file}
-											now={now}
-											onRename={renameFile && (() => openDialog("rename", file))}
-											onDelete={deleteFile && (() => openDialog("delete", file))}
-										/>
-									),
-								)}
-							</TableBody>
-						</Table>
+						<Stack gap={3}>
+							<InputGroup className="max-w-sm">
+								<InputGroupInput
+									type="search"
+									aria-label="Search files"
+									placeholder="Search files"
+									value={search.query}
+									onChange={(event) => search.setQuery(event.target.value)}
+									onKeyDown={(event) => {
+										if (event.key !== "Escape" || search.query === "") return;
+										// The first Escape only clears the search; the next goes on to what's around it.
+										event.stopPropagation();
+										search.setQuery("");
+									}}
+								/>
+								<InputGroupAddon align="inline-start">
+									<Search aria-hidden />
+								</InputGroupAddon>
+							</InputGroup>
+							{search.searching && matched.size === 0 ? (
+								<Empty role="status" className="w-full">
+									<EmptyHeader>
+										<EmptyTitle>{noMatchesLabel("files", search.query)}</EmptyTitle>
+									</EmptyHeader>
+								</Empty>
+							) : (
+								<Table aria-label="Files">
+									<TableBody>
+										{files
+											.filter((file) => matched.has(file))
+											.map((file) =>
+												isMessageFile(file) ? (
+													<MessageFileRow key={file.id} owner={owner} file={file} now={now} />
+												) : (
+													<WrittenFileRow
+														key={file.id}
+														owner={owner}
+														file={file}
+														now={now}
+														onRename={renameFile && (() => openDialog("rename", file))}
+														onDelete={deleteFile && (() => openDialog("delete", file))}
+													/>
+												),
+											)}
+									</TableBody>
+								</Table>
+							)}
+						</Stack>
 					)}
 				</CardContent>
 			</Card>
