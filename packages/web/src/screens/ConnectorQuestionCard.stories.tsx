@@ -162,6 +162,7 @@ export const Form = meta.story({
 				},
 			}),
 		);
+		await expect(await canvas.findByRole("status")).toHaveTextContent("Answer sent");
 	},
 });
 
@@ -443,6 +444,22 @@ export const InChatAfterSending = meta.story({
 			"aria-disabled",
 			"true",
 		);
+	},
+});
+
+/** The chat's card for a question the asker's approvals no longer list, read again: it can't be answered. */
+export const InChatNoLongerListed = meta.story({
+	beforeEach({ msw }) {
+		msw.use(
+			http.get(`${API}/workspaces/:workspace/chats/approvals`, () =>
+				HttpResponse.json({ waiting: [], answered: [] }),
+			),
+			...appHandlers(),
+		);
+	},
+	render: (args) => <ChatQuestionCard call={args.call} chatId={args.chatId ?? ""} />,
+	play: async ({ canvas }) => {
+		await expect(await canvas.findByText("This question can no longer be answered.")).toBeVisible();
 	},
 });
 

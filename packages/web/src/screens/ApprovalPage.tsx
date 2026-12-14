@@ -19,7 +19,7 @@ import { splitToolKey, toolTitle } from "@/lib/tool-names.ts";
 import { ConnectorMark } from "@/screens/connector-mark.tsx";
 import { ChatLink } from "@/shell/ChatLink.tsx";
 import { EmptyState } from "@/ui/patterns/empty-state.tsx";
-import { ConnectorQuestionCard } from "./ConnectorQuestionCard.tsx";
+import { type AnswerOutcome, ConnectorQuestionCard } from "./ConnectorQuestionCard.tsx";
 import { PageBack } from "./page-back.tsx";
 import { Answer, ApprovalDestination, ExactRequest } from "./ToolApprovalCard.tsx";
 import { awaitsAnswer, awaitsApproval } from "./tool-activity.ts";
@@ -37,7 +37,7 @@ type ListedRequest =
 export function ApprovalPage({ callId }: { callId: string }) {
 	const approvals = useWorkspaceApprovals();
 	// A question answered here leaves the list, so the page remembers which, and how.
-	const [answeredHere, setAnsweredHere] = useState<{ callId: string; declined: boolean }>();
+	const [answeredHere, setAnsweredHere] = useState<{ callId: string; outcome: AnswerOutcome }>();
 	if (approvals.isPending) return null;
 	const found = findRequest(approvals.data, callId);
 	const waitingQuestion =
@@ -50,13 +50,7 @@ export function ApprovalPage({ callId }: { callId: string }) {
 		// Announced, as the button that sent it is gone.
 		return (
 			<div role="status" className="contents">
-				{answeredHere.declined ? (
-					<EmptyState title="Question declined">The bot carries on without your answer.</EmptyState>
-				) : (
-					<EmptyState title="Answer sent">
-						The bot carries on with your answer in its chat.
-					</EmptyState>
-				)}
+				<AnswerOutcomeState outcome={answeredHere.outcome} />
 			</div>
 		);
 	}
@@ -87,13 +81,35 @@ export function ApprovalPage({ callId }: { callId: string }) {
 						key={question.id}
 						request={request}
 						question={question}
-						onAnswering={(answered) => setAnsweredHere(answered && { callId, ...answered })}
+						onAnswering={(outcome) => setAnsweredHere(outcome && { callId, outcome })}
 					/>
 				</div>
 			</div>
 		);
 	}
 	return <ApprovalDetail key={callId} found={found} />;
+}
+
+/** How the question answered on this page went, once it has left the list. */
+function AnswerOutcomeState({ outcome }: { outcome: AnswerOutcome }) {
+	switch (outcome) {
+		case "sent":
+			return (
+				<EmptyState title="Answer sent">
+					The bot carries on with your answer in its chat.
+				</EmptyState>
+			);
+		case "declined":
+			return (
+				<EmptyState title="Question declined">The bot carries on without your answer.</EmptyState>
+			);
+		case "closed":
+			return (
+				<EmptyState title="Question closed">
+					It closed before your answer reached it, so the bot carries on without it.
+				</EmptyState>
+			);
+	}
 }
 
 /**
@@ -108,7 +124,7 @@ export function ListedQuestionCard({
 }: {
 	request: ApprovalRequest;
 	question: AskedQuestion;
-	onAnswering?: (answered: { declined: boolean } | undefined) => void;
+	onAnswering?: (outcome: AnswerOutcome | undefined) => void;
 }) {
 	// Dated from when the server asked, not when its call began.
 	const { project, askedIn } = useAskedIn({

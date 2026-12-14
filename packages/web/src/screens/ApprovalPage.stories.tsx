@@ -7,7 +7,7 @@ import type {
 	WorkspaceApprovals,
 } from "@sugabots/contracts";
 import { HttpResponse, http } from "msw";
-import { expect, within } from "storybook/test";
+import { expect, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
 import { storyApproval } from "@/shell/approval-story.test-support.ts";
 import { growthDesk, revenue } from "@/shell/story-fixtures.test-support.ts";
@@ -331,7 +331,31 @@ export const QuestionDeclined = meta.story({
 	},
 	play: async ({ canvas, userEvent }) => {
 		await userEvent.click(await canvas.findByRole("button", { name: "Decline" }));
-		await expect(await canvas.findByRole("status")).toHaveTextContent("Question declined");
+		await waitFor(() => expect(canvas.getByRole("status")).toHaveTextContent("Question declined"));
+	},
+});
+
+/** An answer that reaches the question only after it closed says so once it leaves the list. */
+export const QuestionClosedFirst = meta.story({
+	render: at(question.call.id),
+	beforeEach({ msw }) {
+		let closed = false;
+		msw.use(
+			http.post(`${API}/tool-calls/${question.call.id}/question`, () => {
+				closed = true;
+				return HttpResponse.json(
+					{ _tag: "Conflict", message: "This question was already answered or has closed." },
+					{ status: 409 },
+				);
+			}),
+			http.get(`${API}/workspaces/:workspace/chats/approvals`, () =>
+				HttpResponse.json(closed ? { waiting: [], answered: [] } : approvals),
+			),
+		);
+	},
+	play: async ({ canvas, userEvent }) => {
+		await userEvent.click(await canvas.findByRole("button", { name: "Decline" }));
+		await waitFor(() => expect(canvas.getByRole("status")).toHaveTextContent("Question closed"));
 	},
 });
 
@@ -363,7 +387,7 @@ export const QuestionAfterItsApproval = meta.story({
 	play: async ({ canvas, userEvent }) => {
 		await userEvent.click(await canvas.findByRole("radio", { name: "Annual" }));
 		await userEvent.click(canvas.getByRole("button", { name: "Send" }));
-		await expect(await canvas.findByRole("status")).toHaveTextContent("Answer sent");
+		await waitFor(() => expect(canvas.getByRole("status")).toHaveTextContent("Answer sent"));
 	},
 });
 

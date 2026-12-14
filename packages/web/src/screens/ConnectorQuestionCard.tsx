@@ -6,6 +6,7 @@ import {
 	type QuestionForm,
 	type ToolCallPart,
 } from "@sugabots/contracts";
+import { isApiFailure } from "@sugabots/sdk";
 import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { useAnswerQuestion } from "@/lib/chat-query.ts";
 import { useWorkspaceApprovals } from "@/lib/chats.ts";
@@ -57,8 +58,8 @@ import { Textarea } from "@/ui/textarea.tsx";
  * comes from their own approvals, as the chat shows everyone else only that it
  * waits. The question last found stays while the chat still shows it waiting,
  * as its approvals can move on first, such as just after it is answered; one
- * not yet listed is read again once. Only approvals that can't be read show
- * an error.
+ * not yet listed is read again once, and still not listed, can't be answered.
+ * Only approvals that can't be read show an error.
  */
 export function ChatQuestionCard({
 	call,
@@ -81,8 +82,10 @@ export function ChatQuestionCard({
 	const question = found ?? (lastFound?.id === waitingId ? lastFound : undefined);
 	const { refetch } = approvals;
 	const notListed = !question && approvals.isSuccess;
+	const [readAgainFor, setReadAgainFor] = useState<string>();
 	useEffect(() => {
-		if (notListed && waitingId) void refetch();
+		if (!notListed || !waitingId) return;
+		void refetch().then(() => setReadAgainFor(waitingId));
 	}, [notListed, waitingId, refetch]);
 	if (question) {
 		return (
@@ -93,6 +96,16 @@ export function ChatQuestionCard({
 				chatId={chatId}
 				connector={connector}
 			/>
+		);
+	}
+	if (notListed && readAgainFor === waitingId) {
+		return (
+			<Card size="sm" role="region" aria-label={`Question from ${source}`}>
+				<CardHeader>
+					<CardTitle>{source} asks</CardTitle>
+					<CardDescription>This question can no longer be answered.</CardDescription>
+				</CardHeader>
+			</Card>
 		);
 	}
 	if (approvals.isError) {
@@ -129,6 +142,9 @@ function sourceOf(call: ToolCallPart, connector: MarkedConnector | undefined): s
 	return connectorLabel(splitToolKey(call.tool).handle, connector?.name);
 }
 
+/** How an answer sent from a card went, as far as the page showing it knows. */
+export type AnswerOutcome = "sent" | "declined" | "closed";
+
 /** `MouseEvent.button` for the middle button, whose click opens a link in a new tab. */
 const MIDDLE_BUTTON = 1;
 
@@ -148,10 +164,11 @@ export function ConnectorQuestionCard({
 	/** Where and when it was asked, for a page that lists it away from its chat. */
 	context?: ReactNode;
 	/**
-	 * Told as an answer goes, whether it declines, before the question can leave
-	 * the page; told `undefined` if the answer is refused after all.
+	 * Told as an answer goes how it went, before the question can leave the
+	 * page: `closed` if it closed before the answer reached it, `undefined` if
+	 * the answer failed another way and can be sent again.
 	 */
-	onAnswering?: (answered: { declined: boolean } | undefined) => void;
+	onAnswering?: (outcome: AnswerOutcome | undefined) => void;
 }) {
 	const answer = useAnswerQuestion(chatId, { callId: call.id, id: question.id });
 	const source = sourceOf(call, connector);
@@ -159,10 +176,14 @@ export function ConnectorQuestionCard({
 	const sent = answer.isPending || answer.isSuccess;
 	const failure = answer.error ? failureMessage(answer.error) : undefined;
 	const send = (given: Parameters<Answering["onAnswer"]>[0]) => {
-		onAnswering?.({ declined: given.action === "decline" });
+		onAnswering?.(given.action === "decline" ? "declined" : "sent");
 		// A promise, unlike mutate's callbacks, still settles once the question has
 		// left the page, so a refused answer is never left shown as sent.
-		answer.mutateAsync(given).catch(() => onAnswering?.(undefined));
+		answer
+			.mutateAsync(given)
+			.catch((error: unknown) =>
+				onAnswering?.(isApiFailure(error) && error._tag === "Conflict" ? "closed" : undefined),
+			);
 	};
 	return (
 		<Card size="sm" role="region" aria-label={`Question from ${source}`}>
@@ -171,6 +192,11 @@ export function ConnectorQuestionCard({
 				<CardDescription>{question.message}</CardDescription>
 				{context && <CardDescription>{context}</CardDescription>}
 			</CardHeader>
+			{/* The button that sent it is locked, so the answer is announced. */}
+			<span role="status" className="sr-only">
+				{answer.isSuccess &&
+					(answer.variables.action === "decline" ? "Question declined" : "Answer sent")}
+			</span>
 			{question.request.mode === "form" ? (
 				<FormAnswer form={question.request.form} sent={sent} failure={failure} onAnswer={send} />
 			) : (
