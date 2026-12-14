@@ -1,10 +1,4 @@
 {
-	"packages/web/src/routes/connector-returns.tsx": {
-		"<div> classes": 2
-	},
-	"packages/web/src/routes/root.tsx": {
-		"<div> classes": 1
-	},
 	"packages/web/src/screens/ApprovalPage.tsx": {
 		"<article> classes": 1,
 		"<div> classes": 1,
@@ -567,17 +561,11 @@
 		"<p> classes": 3,
 		"<span> classes": 8
 	},
-	"packages/web/src/shell/BotCrumb.tsx": {
-		"<span> classes": 2
-	},
 	"packages/web/src/shell/HelpMenu.tsx": {
 		"<span> classes": 4
 	},
 	"packages/web/src/shell/LeadBotPicker.tsx": {
 		"<span> classes": 1
-	},
-	"packages/web/src/shell/LoadFailure.tsx": {
-		"<div> classes": 1
 	},
 	"packages/web/src/shell/MobileHome.tsx": {
 		"<div> classes": 1,
@@ -622,28 +610,15 @@
 	},
 	"packages/web/src/shell/Page.tsx": {
 		"<div> classes": 1,
-		"<h1> classes": 8,
-		"<header> classes": 7,
-		"<time> classes": 3
-	},
-	"packages/web/src/shell/PageFailure.tsx": {
-		"<div> classes": 1
+		"<h1> classes": 6,
+		"<header> classes": 1
 	},
 	"packages/web/src/shell/SearchDialog.tsx": {
 		"<div> classes": 4,
 		"<p> classes": 12
 	},
-	"packages/web/src/shell/Shell.tsx": {
-		"<div> classes": 1
-	},
-	"packages/web/src/shell/SidebarBot.tsx": {
-		"<span> classes": 1
-	},
 	"packages/web/src/shell/SidebarProject.tsx": {
 		"<span> classes": 15
-	},
-	"packages/web/src/shell/Splash.tsx": {
-		"<div> classes": 1
 	},
 	"packages/web/src/shell/Stage.tsx": {
 		"<div> classes": 2,

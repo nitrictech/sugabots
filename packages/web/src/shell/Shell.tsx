@@ -24,6 +24,7 @@ import {
 	ResizablePanelGroup,
 } from "@/ui/primitives/resizable.tsx";
 import { SidebarInset, SidebarProvider, useSidebar } from "@/ui/primitives/sidebar.tsx";
+import { Surface } from "@/ui/primitives/surface.tsx";
 
 const APP_NAME = "Sugabots";
 
@@ -175,5 +176,5 @@ function readSidebarWidth(): number {
 
 /** The chat column: everything to the right of the sidebar and any list beside it. */
 export function Panes({ children }: { children: ReactNode }) {
-	return <div className="relative flex min-w-0 flex-1 flex-col bg-background">{children}</div>;
+	return <Surface className="relative flex min-w-0 flex-1 flex-col">{children}</Surface>;
 }

@@ -14,6 +14,7 @@ import { ownerName, type ResourceOwner } from "@/lib/resource-owner.tsx";
 import { useWorkspaces } from "@/lib/workspace.ts";
 import { Splash } from "@/shell/Splash.tsx";
 import { EmptyState } from "@/ui/patterns/empty-state.tsx";
+import { Surface } from "@/ui/primitives/surface.tsx";
 import { requireSignedIn, rootRoute } from "./root.tsx";
 import { optionalRouteId, optionalString } from "./search.ts";
 
@@ -56,7 +57,7 @@ function SignInReturnRoute() {
 		return <Splash />;
 	}
 	return (
-		<div className="grid h-full place-items-center bg-muted p-6">
+		<Surface variant="muted" padding={6} className="grid h-full place-items-center">
 			<EmptyState title="Connector sign-in failed">
 				<p>
 					{oauthError
@@ -67,7 +68,7 @@ function SignInReturnRoute() {
 					Return to workspace
 				</Link>
 			</EmptyState>
-		</div>
+		</Surface>
 	);
 }
 
@@ -107,7 +108,7 @@ function GitHubSetupReturnRoute() {
 		return <Splash />;
 	}
 	return (
-		<div className="grid h-full place-items-center bg-muted p-6">
+		<Surface variant="muted" padding={6} className="grid h-full place-items-center">
 			<EmptyState title="GitHub setup didn't finish">
 				<p>{gitHubSetupFailureReason(failure)}</p>
 				{slug && owner ? (
@@ -124,7 +125,7 @@ function GitHubSetupReturnRoute() {
 					</Link>
 				)}
 			</EmptyState>
-		</div>
+		</Surface>
 	);
 }
 

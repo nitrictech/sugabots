@@ -1,5 +1,6 @@
 import { EmptyState } from "@/ui/patterns/empty-state.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
+import { Surface } from "@/ui/primitives/surface.tsx";
 
 /**
  * What the router shows in place of a page that failed to download or threw
@@ -14,7 +15,7 @@ import { Button } from "@/ui/primitives/button.tsx";
 export function PageFailure() {
 	return (
 		// Fills whichever parent the failed page had: the shell's row, a pane's column, or the whole page.
-		<div className="flex h-full min-w-0 flex-1 bg-background">
+		<Surface className="flex h-full min-w-0 flex-1">
 			<EmptyState
 				title="This page couldn't load"
 				actions={
@@ -25,6 +26,6 @@ export function PageFailure() {
 			>
 				Reload the page to try again.
 			</EmptyState>
-		</div>
+		</Surface>
 	);
 }

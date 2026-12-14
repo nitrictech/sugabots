@@ -5,6 +5,7 @@ import { botLink, projectLink } from "@/lib/links.ts";
 import { OwnerLink, type ResourceOwner } from "@/lib/resource-owner.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { ProjectInitial } from "@/shell/SidebarProject.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
 
 const CRUMB =
 	"focus-ring flex min-w-0 shrink items-center gap-1.5 rounded-sm font-medium text-muted-foreground text-sm transition-colors hover:text-foreground";
@@ -42,9 +43,9 @@ export function OwnerCrumb({ owner }: { owner: ResourceOwner }) {
 /** Between a breadcrumb's steps. */
 export function CrumbSeparator() {
 	return (
-		<span aria-hidden className="shrink-0 text-muted-foreground text-sm">
+		<Text aria-hidden size="sm" tone="muted" className="shrink-0">
 			/
-		</span>
+		</Text>
 	);
 }
 

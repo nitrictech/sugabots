@@ -2,6 +2,7 @@ import { useState } from "react";
 import { failureMessage } from "@/lib/failure.ts";
 import { EmptyState } from "@/ui/patterns/empty-state.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
+import { Surface } from "@/ui/primitives/surface.tsx";
 
 /**
  * In place of the whole app when something it cannot open without, such as
@@ -21,7 +22,7 @@ export function LoadFailure({
 	const [retrying, setRetrying] = useState(false);
 
 	return (
-		<div className="grid h-full place-items-center bg-muted p-6">
+		<Surface variant="muted" padding={6} className="grid h-full place-items-center">
 			<EmptyState
 				title={title}
 				actions={
@@ -41,6 +42,6 @@ export function LoadFailure({
 			>
 				{error != null ? failureMessage(error) : undefined}
 			</EmptyState>
-		</div>
+		</Surface>
 	);
 }

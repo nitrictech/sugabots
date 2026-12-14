@@ -5,6 +5,8 @@ import type { ResourceOwner } from "@/lib/resource-owner.tsx";
 import { backToOwner, HeaderBack } from "@/screens/ChatHeader.tsx";
 import { CrumbSeparator } from "@/shell/BotCrumb.tsx";
 import { SidebarToggle } from "@/shell/SidebarToggle.tsx";
+import { Separator } from "@/ui/primitives/separator.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
 
 /**
  * Where a page sits on a phone: one of its tabs, titled large with no Back,
@@ -76,9 +78,8 @@ export function PageHeader({
 	return (
 		<header
 			className={cn(
-				"flex h-14 shrink-0 items-center gap-3 border-border border-b pr-4 transition-all duration-300 ease-out",
-				"pl-4",
-				"max-md:h-auto max-md:border-b-0 max-md:pt-safe-or-3 max-md:pb-2",
+				"relative flex h-14 shrink-0 items-center gap-3 pr-4 pb-px pl-4",
+				"max-md:h-auto max-md:pt-safe-or-3 max-md:pb-2",
 				tab ? "max-md:gap-0.5 max-md:pr-2 max-md:pl-4" : "max-md:gap-2 max-md:px-4",
 			)}
 		>
@@ -100,11 +101,11 @@ export function PageHeader({
 			)}
 			<h1
 				className={cn(
-					"m-0 min-w-0 flex-1 truncate font-medium text-sm text-foreground",
+					"m-0 min-w-0 flex-1 truncate font-medium text-sm max-md:font-semibold",
 					tab
-						? "max-md:font-semibold max-md:text-3xl max-md:tracking-tight"
+						? "max-md:text-3xl max-md:tracking-tight"
 						: // Centred between Back and the actions, as a phone's own titles are.
-							"max-md:text-center max-md:font-semibold max-md:text-base",
+							"max-md:text-center max-md:text-base",
 				)}
 			>
 				{title}
@@ -112,6 +113,8 @@ export function PageHeader({
 			{actions}
 			{/* With no action, room as wide as one, so the title stays centred. */}
 			{!tab && !actions && <span aria-hidden className="size-11 shrink-0 md:hidden" />}
+			{/* Over the header's last pixel of padding, where a bottom border would sit. */}
+			<Separator className="absolute inset-x-0 bottom-0 max-md:hidden" />
 		</header>
 	);
 }
@@ -119,8 +122,8 @@ export function PageHeader({
 /** When a row's item happened, at its right. */
 export function ListTime({ at, className }: { at: string; className?: string }) {
 	return (
-		<time dateTime={at} className={cn("shrink-0 text-muted-foreground text-xs", className)}>
-			{formatAge(new Date(at), new Date())}
-		</time>
+		<Text size="xs" tone="muted" className={cn("shrink-0", className)}>
+			<time dateTime={at}>{formatAge(new Date(at), new Date())}</time>
+		</Text>
 	);
 }
