@@ -76,7 +76,7 @@ export function ApprovalPage({ callId }: { callId: string }) {
 						key={question.id}
 						request={found.request}
 						question={question}
-						onAnswering={(declined) => setAnsweredHere({ callId, declined })}
+						onAnswering={(answered) => setAnsweredHere(answered && { callId, ...answered })}
 					/>
 				</div>
 			</div>
@@ -97,9 +97,13 @@ export function ListedQuestionCard({
 }: {
 	request: ApprovalRequest;
 	question: AskedQuestion;
-	onAnswering?: (declined: boolean) => void;
+	onAnswering?: (answered: { declined: boolean } | undefined) => void;
 }) {
-	const { project, askedIn } = useAskedIn(request);
+	// Dated from when the server asked, not when its call began.
+	const { project, askedIn } = useAskedIn({
+		...request,
+		call: { ...request.call, startedAt: question.askedAt },
+	});
 	const connector = useMarkedConnectors(
 		[request.bot.id],
 		request.projectId,

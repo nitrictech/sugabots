@@ -80,7 +80,9 @@ export function ChatQuestionCard({
 			/>
 		);
 	}
-	if (approvals.isError) {
+	// Loaded without it, as when its approvals were read before it was asked, it is read again on request.
+	const missing = approvals.isSuccess && !approvals.isFetching;
+	if (approvals.isError || missing) {
 		return (
 			<Card size="sm" role="region" aria-label={`Question from ${source}`}>
 				<CardHeader>
@@ -129,8 +131,11 @@ export function ConnectorQuestionCard({
 	connector?: MarkedConnector | undefined;
 	/** Where and when it was asked, for a page that lists it away from its chat. */
 	context?: ReactNode;
-	/** Told as an answer goes, whether it declines, before the question can leave the page. */
-	onAnswering?: (declined: boolean) => void;
+	/**
+	 * Told as an answer goes, whether it declines, before the question can leave
+	 * the page; told `undefined` if the answer is refused after all.
+	 */
+	onAnswering?: (answered: { declined: boolean } | undefined) => void;
 }) {
 	const answer = useAnswerQuestion(chatId, { callId: call.id, id: question.id });
 	const source = sourceOf(call, connector);
@@ -138,8 +143,8 @@ export function ConnectorQuestionCard({
 	const sent = answer.isPending || answer.isSuccess;
 	const failure = answer.error ? failureMessage(answer.error) : undefined;
 	const send = (given: Parameters<Answering["onAnswer"]>[0]) => {
-		onAnswering?.(given.action === "decline");
-		answer.mutate(given);
+		onAnswering?.({ declined: given.action === "decline" });
+		answer.mutate(given, { onError: () => onAnswering?.(undefined) });
 	};
 	return (
 		<Card size="sm" role="region" aria-label={`Question from ${source}`}>
@@ -192,6 +197,7 @@ function FormAnswer({ form, sent, failure, onAnswer }: Answering & { form: Quest
 									field={field}
 									required={required}
 									value={values[name]}
+									locked={sent}
 									onChange={(value) => setValues((was) => ({ ...was, [name]: value }))}
 								/>
 							))}
@@ -274,11 +280,14 @@ function QuestionInput({
 	field,
 	required,
 	value,
+	locked,
 	onChange,
 }: {
 	field: QuestionField;
 	required: boolean;
 	value: FieldValue | undefined;
+	/** Whether the answer was sent, which a fieldset can't lock Base UI's checkboxes and radios for. */
+	locked: boolean;
 	onChange: (value: FieldValue) => void;
 }) {
 	const id = useId();
@@ -296,7 +305,11 @@ function QuestionInput({
 					<FieldSet>
 						<FieldLegend variant="label">{label}</FieldLegend>
 						{help}
-						<RadioGroup value={picked} onValueChange={(chosen) => onChange(chosen === "yes")}>
+						<RadioGroup
+							value={picked}
+							disabled={locked}
+							onValueChange={(chosen) => onChange(chosen === "yes")}
+						>
 							{(["yes", "no"] as const).map((choice) => (
 								<Field key={choice} orientation="horizontal">
 									<RadioGroupItem value={choice} id={`${id}-${choice}`} />
@@ -313,6 +326,7 @@ function QuestionInput({
 				<Field orientation="horizontal">
 					<Checkbox
 						id={id}
+						disabled={locked}
 						checked={value === true}
 						onCheckedChange={(checked) => onChange(checked)}
 						aria-describedby={describedBy}
@@ -330,10 +344,11 @@ function QuestionInput({
 					<FieldLegend variant="label">{label}</FieldLegend>
 					{help}
 					<FieldGroup data-slot="checkbox-group">
-						{field.options.map((option) => (
+						{field.options.map((option, index) => (
 							<Field key={option.value} orientation="horizontal">
 								<Checkbox
-									id={`${id}-${option.value}`}
+									id={`${id}-option-${index}`}
+									disabled={locked}
 									checked={chosen.includes(option.value)}
 									onCheckedChange={(checked) =>
 										onChange(
@@ -343,7 +358,7 @@ function QuestionInput({
 										)
 									}
 								/>
-								<FieldLabel htmlFor={`${id}-${option.value}`}>{option.label}</FieldLabel>
+								<FieldLabel htmlFor={`${id}-option-${index}`}>{option.label}</FieldLabel>
 							</Field>
 						))}
 					</FieldGroup>
@@ -355,11 +370,15 @@ function QuestionInput({
 				<FieldSet>
 					<FieldLegend variant="label">{label}</FieldLegend>
 					{help}
-					<RadioGroup value={typeof value === "string" ? value : ""} onValueChange={onChange}>
-						{field.options.map((option) => (
+					<RadioGroup
+						value={typeof value === "string" ? value : ""}
+						disabled={locked}
+						onValueChange={onChange}
+					>
+						{field.options.map((option, index) => (
 							<Field key={option.value} orientation="horizontal">
-								<RadioGroupItem value={option.value} id={`${id}-${option.value}`} />
-								<FieldLabel htmlFor={`${id}-${option.value}`}>{option.label}</FieldLabel>
+								<RadioGroupItem value={option.value} id={`${id}-option-${index}`} />
+								<FieldLabel htmlFor={`${id}-option-${index}`}>{option.label}</FieldLabel>
 							</Field>
 						))}
 					</RadioGroup>
@@ -368,6 +387,7 @@ function QuestionInput({
 				<Field>
 					<FieldLabel htmlFor={id}>{label}</FieldLabel>
 					<Select
+						disabled={locked}
 						items={field.options}
 						value={typeof value === "string" && value ? value : null}
 						onValueChange={(chosen) => onChange(chosen ?? "")}

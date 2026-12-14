@@ -148,6 +148,10 @@ export const Form = meta.story({
 		await userEvent.click(canvas.getByRole("radio", { name: "Growth" }));
 		await userEvent.type(canvas.getByLabelText("Estimate (optional)"), "3");
 		await userEvent.click(canvas.getByRole("button", { name: "Send" }));
+		// Sent, the answer stands: a choice can't change under it.
+		const bug = canvas.getByRole("checkbox", { name: "Bug" });
+		await userEvent.click(bug);
+		await expect(bug).not.toBeChecked();
 		await waitFor(() =>
 			expect(loaded.sent).toHaveBeenCalledWith({
 				questionId: releaseForm.id,
@@ -344,6 +348,31 @@ export const NumbersChoicesAndUnanswered = meta.story({
 			expect(loaded.sent).toHaveBeenCalledWith({
 				questionId: details.id,
 				answer: { action: "accept", content: { points: 5, labels: ["bug", "customer"] } },
+			}),
+		);
+	},
+});
+
+/** An optional yes or no, once picked, is sent as picked. */
+export const OptionalYesOrNoPicked = meta.story({
+	args: { call: asking(details), question: details },
+	loaders: [() => ({ sent: fn() })],
+	beforeEach({ msw, args, loaded }) {
+		msw.use(
+			http.post(answerUrl(args.call), async ({ request }) => {
+				loaded.sent(await request.json());
+				return new HttpResponse(null, { status: 202 });
+			}),
+		);
+	},
+	play: async ({ canvas, loaded, userEvent }) => {
+		await userEvent.type(canvas.getByLabelText("Points"), "2");
+		await userEvent.click(canvas.getByRole("radio", { name: "No" }));
+		await userEvent.click(canvas.getByRole("button", { name: "Send" }));
+		await waitFor(() =>
+			expect(loaded.sent).toHaveBeenCalledWith({
+				questionId: details.id,
+				answer: { action: "accept", content: { points: 2, urgent: false } },
 			}),
 		);
 	},

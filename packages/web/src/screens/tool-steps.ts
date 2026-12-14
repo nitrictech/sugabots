@@ -359,8 +359,9 @@ export function describeToolSource(call: ToolCallPart, connector?: MarkedConnect
 
 /**
  * The line's words. Finished calls are "used"; then, at most one of what the
- * reply is stopped on: a call waiting for approval, one still running, or one
- * that was refused.
+ * reply is stopped on: a call waiting for approval, one waiting for its
+ * connector's question to be answered, one still running, or one that was
+ * refused.
  */
 export function toolLineText(
 	calls: readonly ToolCallPart[],
