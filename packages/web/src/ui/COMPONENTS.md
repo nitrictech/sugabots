@@ -68,7 +68,8 @@ Use the same pattern for the same task across the app. Import its building block
 | Confirm a destructive action | Use [DeleteDialog](http://localhost:6006/?path=/docs/patterns-delete-dialog--docs). Explain the consequence, name the action and let Cancel take focus. |
 | Failed run | Show an error title, a short explanation and a “View run” link in `AlertAction`. Check the padding, text weight and action alignment against Nova. [Alert example](primitives/combinations/alert.stories.tsx) |
 | Model and bot pickers | Use `SelectTrigger` for a short list or `ComboboxInput` for a searchable one. |
-| Search with a shortcut | Put the icon in the start addon of an [InputGroup](primitives/combinations/input-group.stories.tsx) and `Kbd` directly in the end addon. |
+| Filter a list | Use [FilterField](http://localhost:6006/?path=/docs/patterns-filter-field--docs) to narrow the list in view. Name the items in the label, such as “Filter tools”. Escape clears the filter. |
+| Global search | Use “Search” for finding items across the workspace. For a shortcut, put the icon in the start addon of an [InputGroup](primitives/combinations/input-group.stories.tsx) and `Kbd` directly in the end addon. |
 | Actions and navigation | Use `Button` for actions. Give icon-only buttons an accessible name and a tooltip. For button-like navigation, apply `buttonVariants` to the router's `Link`. Base UI's `Button` keeps the button role even with `nativeButton={false}`. A primitive's `render` target may be an unstyled anchor. Standalone anchors fail lint. |
 
 [preferences]: https://github.com/shadcn-ui/ui/blob/main/apps/v4/registry/bases/base/blocks/preview-02/cards/preferences.tsx

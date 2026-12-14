@@ -458,7 +458,7 @@ export const SearchingTools = meta.story({
 	render: () => <StoryApp path={pagePath(github)} />,
 	play: async ({ canvas }) => {
 		await openIndividualTools();
-		await userEvent.type(canvas.getByRole("searchbox", { name: "Search tools" }), "12");
+		await userEvent.type(canvas.getByRole("searchbox", { name: "Filter tools" }), "12");
 		const changes = canvas.getByRole("region", { name: "Tools that make changes" });
 		await expect(within(changes).getByRole("radiogroup", { name: "tool_12" })).toBeInTheDocument();
 		await expect(canvas.queryByRole("radiogroup", { name: "tool_3" })).toBeNull();

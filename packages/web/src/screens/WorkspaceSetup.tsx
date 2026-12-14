@@ -55,7 +55,7 @@ import { AvatarPicker } from "@/shell/AvatarPicker.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { Splash } from "@/shell/Splash.tsx";
 import { DeleteDialog } from "@/ui/patterns/delete-dialog.tsx";
-import { SearchField } from "@/ui/patterns/search-field.tsx";
+import { FilterField } from "@/ui/patterns/filter-field.tsx";
 import { SettingsGroup, SettingsRow } from "@/ui/patterns/settings-page.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
@@ -505,9 +505,9 @@ function ChooseModelStep({
 					<legend className="sr-only">Model</legend>
 					{large && (
 						<div className="border-border border-b p-3">
-							<SearchField
-								label="Search models"
-								placeholder={`Search ${choices.length} models`}
+							<FilterField
+								label="Filter models"
+								placeholder={`Filter ${choices.length} models`}
 								value={search.query}
 								onChange={search.setQuery}
 							/>

@@ -8,9 +8,6 @@
 	"packages/web/src/lib/route.test-support.tsx": {
 		"import ToastProvider from @/ui/primitives/toast.tsx": 1
 	},
-	"packages/web/src/lib/search-filter.test.tsx": {
-		"import SearchField from @/ui/patterns/search-field.tsx": 1
-	},
 	"packages/web/src/main.tsx": {
 		"import ToastProvider from @/ui/primitives/toast.tsx": 1
 	},
@@ -34,9 +31,6 @@
 	},
 	"packages/web/src/screens/AutomationRepository.tsx": {
 		"import Note from @/ui/primitives/note.tsx": 1
-	},
-	"packages/web/src/screens/AutomationTriggerKinds.tsx": {
-		"import SearchField from @/ui/patterns/search-field.tsx": 1
 	},
 	"packages/web/src/screens/AutomationWebhook.tsx": {
 		"Input": 2,
@@ -124,8 +118,7 @@
 		"<a>": 2,
 		"Input": 1,
 		"SettingsRow": 1,
-		"import MemberAvatar from @/screens/member-avatar.tsx": 1,
-		"import SearchField from @/ui/patterns/search-field.tsx": 1
+		"import MemberAvatar from @/screens/member-avatar.tsx": 1
 	},
 	"packages/web/src/screens/ConnectorsNotice.tsx": {
 		"import WarningText from @/ui/primitives/warning-text.tsx": 1
@@ -133,7 +126,6 @@
 	"packages/web/src/screens/ConnectorsSettings.tsx": {
 		"SettingsRow": 1,
 		"import Accordion from @base-ui/react/accordion": 1,
-		"import SearchField from @/ui/patterns/search-field.tsx": 1,
 		"import SegmentedControl from @/ui/primitives/segmented-control.tsx": 1,
 		"import Tip from @/ui/patterns/tip.tsx": 1
 	},
@@ -195,8 +187,7 @@
 		"import Tip from @/ui/patterns/tip.tsx": 1
 	},
 	"packages/web/src/screens/GitHubConnect.tsx": {
-		"<a>": 1,
-		"import SearchField from @/ui/patterns/search-field.tsx": 1
+		"<a>": 1
 	},
 	"packages/web/src/screens/LayoutPicker.tsx": {
 		"<button>": 2,
@@ -280,7 +271,6 @@
 		"DialogDescription": 1,
 		"DropdownMenuTrigger": 9,
 		"Input": 1,
-		"import SearchField from @/ui/patterns/search-field.tsx": 1,
 		"import SegmentedControl from @/ui/primitives/segmented-control.tsx": 1,
 		"import Tip from @/ui/patterns/tip.tsx": 1,
 		"import TitleTag from @/ui/primitives/title-tag.tsx": 1
@@ -314,8 +304,7 @@
 		"import Tip from @/ui/patterns/tip.tsx": 1
 	},
 	"packages/web/src/screens/TimeZoneDialog.tsx": {
-		"import Note from @/ui/primitives/note.tsx": 1,
-		"import SearchField from @/ui/patterns/search-field.tsx": 1
+		"import Note from @/ui/primitives/note.tsx": 1
 	},
 	"packages/web/src/screens/ToolApprovalCard.tsx": {
 		"Button": 16,
@@ -336,8 +325,7 @@
 	"packages/web/src/screens/WorkspaceSetup.tsx": {
 		"<input>": 1,
 		"Button": 1,
-		"IconButton": 2,
-		"import SearchField from @/ui/patterns/search-field.tsx": 1
+		"IconButton": 2
 	},
 	"packages/web/src/screens/activity.tsx": {
 		"CollapsibleContent": 2,
@@ -444,7 +432,6 @@
 		"import BackChevron from @/ui/primitives/back-button.tsx": 1,
 		"import CloseButton from @/ui/patterns/close-button.tsx": 1,
 		"import LetterTile from @/ui/patterns/letter-tile.tsx": 1,
-		"import SearchField from @/ui/patterns/search-field.tsx": 1,
 		"import SectionLabel from @/ui/primitives/section-label.tsx": 1,
 		"import SegmentedControl from @/ui/primitives/segmented-control.tsx": 1
 	},
@@ -492,9 +479,6 @@
 	},
 	"packages/web/src/shell/attention-dot.tsx": {
 		"import Tip from @/ui/patterns/tip.tsx": 1
-	},
-	"packages/web/src/ui/patterns/search-field.test.tsx": {
-		"import SearchField from @/ui/patterns/search-field.tsx": 1
 	},
 	"packages/web/src/ui/patterns/settings-page.tsx": {
 		"import SegmentedControl from @/ui/primitives/segmented-control.tsx": 1

@@ -31,7 +31,7 @@ import { wordsFromKey } from "@/lib/tool-names.ts";
 import { ConnectorMark } from "@/screens/connector-mark.tsx";
 import { MemberAvatar } from "@/screens/member-avatar.tsx";
 import { DeleteDialog } from "@/ui/patterns/delete-dialog.tsx";
-import { SearchField } from "@/ui/patterns/search-field.tsx";
+import { FilterField } from "@/ui/patterns/filter-field.tsx";
 import {
 	SettingsDanger,
 	SettingsGroup,
@@ -718,9 +718,9 @@ function IndividualTools({
 			<Surface as="section" aria-label="Tools" variant="card">
 				{/* Above the list and as solid as the card, so no row shows past the list's top as it scrolls. */}
 				<div className="relative z-1 border-border border-b bg-card p-2.5">
-					<SearchField
-						label="Search tools"
-						placeholder={`Search ${tools.length} ${connector.name} tools`}
+					<FilterField
+						label="Filter tools"
+						placeholder={`Filter ${tools.length} ${connector.name} tools`}
 						value={search.query}
 						onChange={search.setQuery}
 					/>

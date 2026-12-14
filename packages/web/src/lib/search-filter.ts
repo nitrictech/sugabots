@@ -2,9 +2,8 @@ import { useDeferredValue, useState } from "react";
 import { fuzzySearch } from "@/lib/fuzzy-search.ts";
 
 /**
- * What a `SearchField` typed into, and the items whose `fields` match it, as
- * `fuzzySearch` matches, best first. Every item matches while nothing is
- * typed. The matching trails the typing, so a long list doesn't hold a key up.
+ * Keep the filter text and return items whose fields match it, best matches first.
+ * An empty filter shows all items. Defer matching so a long list doesn't slow typing.
  */
 export function useSearchFilter<Item>(
 	items: readonly Item[],

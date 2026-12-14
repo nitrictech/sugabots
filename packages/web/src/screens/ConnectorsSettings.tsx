@@ -51,7 +51,7 @@ import {
 	DialogFormScroll,
 	DialogFormStep,
 } from "@/ui/patterns/dialog-form.tsx";
-import { SearchField } from "@/ui/patterns/search-field.tsx";
+import { FilterField } from "@/ui/patterns/filter-field.tsx";
 import { SettingsFieldRow, SettingsGroup, SettingsRow } from "@/ui/patterns/settings-page.tsx";
 import { Tip } from "@/ui/patterns/tip.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
@@ -549,7 +549,7 @@ function BuiltInConnectorList({
 		<DialogFormStep onSubmit={(event) => event.preventDefault()}>
 			<DialogFormHeader title={`Add to ${addingTo}`} />
 			<DialogFormBody>
-				<SearchField label="Search connectors" value={query} onChange={setQuery} />
+				<FilterField label="Filter connectors" value={query} onChange={setQuery} />
 				<DialogFormScroll height="picker">
 					{matches.length > 0 && (
 						<SettingsGroup>

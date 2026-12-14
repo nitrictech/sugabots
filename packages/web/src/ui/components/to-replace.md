@@ -17,7 +17,6 @@ Don't import these files in new code. Use the replacement for each task. The [im
 | [name-dialog.tsx](../../screens/name-dialog.tsx) | Rename form | `Dialog` with `Field` and `Input` |
 | [note.tsx](../primitives/note.tsx) | Inline callout | `Alert` |
 | [resize-handle.tsx](../primitives/resize-handle.tsx) | Pane resize handle | `ResizableHandle` |
-| [search-field.tsx](../patterns/search-field.tsx) | Search box | `InputGroup` with an icon or `Kbd` |
 | [section-label.tsx](../primitives/section-label.tsx) | Group heading | `FieldLegend`, `SidebarGroupLabel` or `DropdownMenuLabel` |
 | [segmented-control.tsx](../primitives/segmented-control.tsx) | Compact choice | Outline `ToggleGroup` for values or `Tabs` for panels |
 | [sidebar-row.ts](../primitives/sidebar-row.ts) | Sidebar row styles | `SidebarMenuButton` |

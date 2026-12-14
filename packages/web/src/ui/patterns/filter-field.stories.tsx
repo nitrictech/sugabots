@@ -1,24 +1,24 @@
 import { useState } from "react";
 import { expect, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
-import { SearchField } from "./search-field.tsx";
+import { FilterField } from "./filter-field.tsx";
 
 const botNames = ["Growth Desk", "Issue Triager"];
 
 const meta = preview.meta({
-	title: "Patterns/To replace/Search Field",
-	component: SearchField,
-	args: { label: "Search bots", value: "", onChange: () => {} },
+	title: "Patterns/Filter Field",
+	component: FilterField,
+	args: { label: "Filter bots", value: "", onChange: () => {} },
 });
 
-/** FilterBots narrows the list as a member types and restores it when Escape clears the search. */
+/** Typing narrows the list of bots. Escape restores the full list and keeps focus in the field. */
 export const FilterBots = meta.story({
 	render: function FilteredList(args) {
 		const [query, setQuery] = useState("");
 		const matches = botNames.filter((name) => name.toLowerCase().includes(query.toLowerCase()));
 		return (
 			<div className="max-w-72 space-y-3">
-				<SearchField {...args} value={query} onChange={setQuery} />
+				<FilterField {...args} value={query} onChange={setQuery} />
 				<ul aria-label="Matching bots">
 					{matches.map((name) => (
 						<li key={name}>{name}</li>
@@ -28,13 +28,13 @@ export const FilterBots = meta.story({
 		);
 	},
 	play: async ({ canvas, userEvent }) => {
-		const search = canvas.getByRole("searchbox", { name: "Search bots" });
-		await userEvent.type(search, "growth");
+		const field = canvas.getByRole("searchbox", { name: "Filter bots" });
+		await userEvent.type(field, "growth");
 		const list = within(canvas.getByRole("list", { name: "Matching bots" }));
 		await waitFor(() => expect(list.getAllByRole("listitem")).toHaveLength(1));
 		await expect(list.getByText("Growth Desk")).toBeVisible();
 		await userEvent.keyboard("{Escape}");
 		await waitFor(() => expect(list.getByText("Issue Triager")).toBeVisible());
-		await expect(search).toHaveFocus();
+		await expect(field).toHaveFocus();
 	},
 });

@@ -1,9 +1,13 @@
-import { Search } from "lucide-react";
+import { ListFilter } from "lucide-react";
 import type { KeyboardEvent } from "react";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/ui/primitives/input-group.tsx";
 
-/** A box to search a list by typing. Escape clears it; Enter never submits a form around it. */
-export function SearchField({
+/**
+ * Narrow the list in view as the member types. The caller filters the items.
+ * Escape clears a nonempty filter and keeps the surrounding dialog open.
+ * Enter does not submit a surrounding form.
+ */
+export function FilterField({
 	label,
 	value,
 	onChange,
@@ -12,20 +16,20 @@ export function SearchField({
 	onKeyDown,
 	className,
 }: {
-	/** Names the field for assistive technology, such as "Search models". */
+	/** Names the field for assistive technology, such as "Filter models". */
 	label: string;
 	value: string;
 	onChange: (value: string) => void;
 	placeholder?: string;
 	autoComplete?: string;
-	/** Keys other than the Escape that clears it, such as arrows into the list it searches. */
+	/** Handles keys such as arrows into the list, except the Escape that clears the filter. */
 	onKeyDown?: (event: KeyboardEvent<HTMLInputElement>) => void;
 	className?: string;
 }) {
 	return (
 		<InputGroup className={className}>
 			<InputGroupAddon>
-				<Search aria-hidden />
+				<ListFilter aria-hidden />
 			</InputGroupAddon>
 			<InputGroupInput
 				type="search"

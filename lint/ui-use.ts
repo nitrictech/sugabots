@@ -9,7 +9,7 @@ const STRUCTURAL = new Set(
 	),
 );
 const SIZED = new Set(
-	"Button IconButton Input InputGroup InputGroupInput InputGroupTextarea SelectTrigger Toggle Badge Avatar Textarea Switch Checkbox NativeSelect InputGroupButton ToggleGroupItem SidebarMenuButton SearchField MemberAvatar DialogChoice RowIcon ListRow SettingsRow PageBackLink PageAddButton RowMenuTrigger RadioRow".split(
+	"Button IconButton Input InputGroup InputGroupInput InputGroupTextarea SelectTrigger Toggle Badge Avatar Textarea Switch Checkbox NativeSelect InputGroupButton ToggleGroupItem SidebarMenuButton FilterField MemberAvatar DialogChoice RowIcon ListRow SettingsRow PageBackLink PageAddButton RowMenuTrigger RadioRow".split(
 		" ",
 	),
 );

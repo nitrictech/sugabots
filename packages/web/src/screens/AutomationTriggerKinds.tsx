@@ -19,7 +19,7 @@ import {
 	DialogFormScroll,
 	DialogFormStep,
 } from "@/ui/patterns/dialog-form.tsx";
-import { SearchField } from "@/ui/patterns/search-field.tsx";
+import { FilterField } from "@/ui/patterns/filter-field.tsx";
 import { SettingsGroup, SettingsRow } from "@/ui/patterns/settings-page.tsx";
 import { RowIcon } from "@/ui/primitives/list-row.tsx";
 import { AutomationTriggerIcon } from "./AutomationTriggerIcon.tsx";
@@ -87,7 +87,7 @@ export function TriggerKindStep({
 		<DialogFormStep onSubmit={(event) => event.preventDefault()}>
 			<DialogFormHeader title="Add a trigger" onClose={done} />
 			<DialogFormBody>
-				<SearchField label="Search triggers" value={query} onChange={setQuery} />
+				<FilterField label="Filter triggers" value={query} onChange={setQuery} />
 				<DialogFormScroll height="picker">
 					{own.length > 0 && <SettingsGroup label="Built in">{own.map(row)}</SettingsGroup>}
 					<SettingsGroup

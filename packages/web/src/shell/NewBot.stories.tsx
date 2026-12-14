@@ -224,7 +224,7 @@ export const ChoosingAModel = meta.story({
 		await expect(sonnet).toHaveTextContent("Default");
 		await expect(sonnet).toHaveTextContent("reads images");
 		await expect(within(models).getByRole("region", { name: "OpenAI" })).toBeInTheDocument();
-		await userEvent.type(within(models).getByRole("searchbox", { name: "Search models" }), "gpt");
+		await userEvent.type(within(models).getByRole("searchbox", { name: "Filter models" }), "gpt");
 		await expect(within(models).queryByRole("region", { name: "Anthropic" })).toBeNull();
 		const gpt = within(models).getByRole("button", { name: /^GPT-5 uses tools/ });
 		await userEvent.click(gpt);

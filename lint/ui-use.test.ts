@@ -23,6 +23,15 @@ it("allows layout and icon sizing, including through renamed and namespace impor
 	).toEqual([]);
 });
 
+it("allows a filter field to fill its row but keeps its height in the theme", () => {
+	expect(
+		keys(`
+		import { FilterField } from "@/ui/patterns/filter-field.tsx";
+		const field = <FilterField className="w-full md:h-10" />;
+		`),
+	).toEqual(["FilterField"]);
+});
+
 it("counts visual tokens on the original component and follows a local wrapper", () => {
 	expect(
 		keys(`

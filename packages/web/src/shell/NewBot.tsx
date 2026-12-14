@@ -37,8 +37,8 @@ import { useWorkspacePermissions } from "@/lib/workspace.ts";
 import { BotColorPicker, EyesGlyph, ShapeGlyph } from "@/shell/AvatarPicker.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { CloseButton } from "@/ui/patterns/close-button.tsx";
+import { FilterField } from "@/ui/patterns/filter-field.tsx";
 import { LetterTile } from "@/ui/patterns/letter-tile.tsx";
-import { SearchField } from "@/ui/patterns/search-field.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { BackButton, BackChevron } from "@/ui/primitives/back-button.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
@@ -481,8 +481,8 @@ function ModelPicker({
 					<h2 className="m-0 flex-1 font-semibold text-sm text-foreground">Model</h2>
 					<Close />
 				</div>
-				<SearchField
-					label="Search models"
+				<FilterField
+					label="Filter models"
 					value={search}
 					onChange={setSearch}
 					onKeyDown={(event) => {
@@ -493,7 +493,7 @@ function ModelPicker({
 						}
 						moveFocus(event, null);
 					}}
-					placeholder={`Search ${formatCount(models.length, "model", "models")}`}
+					placeholder={`Filter ${formatCount(models.length, "model", "models")}`}
 					autoComplete="off"
 				/>
 			</div>

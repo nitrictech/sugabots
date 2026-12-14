@@ -414,7 +414,7 @@ export const SwitchOffModelLongLists = meta.story({
 		await expect(within(faces).getAllByRole("img")).toHaveLength(7);
 		await userEvent.hover(within(faces).getByText("33 others"));
 		await expect(await screen.findByText("Helper 40")).toBeInTheDocument();
-		const search = within(dialog).getByRole("searchbox", { name: "Search models" });
+		const search = within(dialog).getByRole("searchbox", { name: "Filter models" });
 		await userEvent.type(search, "deepseek");
 		await expect(
 			within(dialog).getByRole("button", { name: "deepseek model 2" }),
@@ -573,9 +573,9 @@ export const SwitchOffProviderInUse = meta.story({
 export const ManyBuiltInProviders = meta.story({
 	render: () => <ProviderSettings providerId={openrouter.id} />,
 	play: async ({ canvas, userEvent }) => {
-		const search = await canvas.findByRole("searchbox", { name: "Search models" });
+		const search = await canvas.findByRole("searchbox", { name: "Filter models" });
 		await expect(canvas.getByText("Connected by Theo Hart")).toBeInTheDocument();
-		await expect(search).toHaveAttribute("placeholder", "Search 32 models");
+		await expect(search).toHaveAttribute("placeholder", "Filter 32 models");
 		await userEvent.type(search, "deepseek");
 		await expect(canvas.getAllByRole("switch", { name: /^Bots can use / })).toHaveLength(4);
 	},

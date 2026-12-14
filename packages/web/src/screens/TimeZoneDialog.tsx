@@ -22,7 +22,7 @@ import {
 	DialogFormHeader,
 	DialogFormStep,
 } from "@/ui/patterns/dialog-form.tsx";
-import { SearchField } from "@/ui/patterns/search-field.tsx";
+import { FilterField } from "@/ui/patterns/filter-field.tsx";
 import { SettingsGroup, SettingsRow } from "@/ui/patterns/settings-page.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { Dialog } from "@/ui/primitives/dialog.tsx";
@@ -136,7 +136,7 @@ function TimeZoneStep({
 		);
 	};
 
-	const searchLabel = `Search ${region ? region.name : "time zones"}`;
+	const filterLabel = region ? `Filter time zones in ${region.name}` : "Filter time zones";
 
 	return (
 		<DialogFormStep
@@ -150,7 +150,7 @@ function TimeZoneStep({
 				onBack={region ? () => browse(undefined) : undefined}
 			/>
 			<DialogFormBody>
-				<SearchField label={searchLabel} value={search.query} onChange={search.setQuery} />
+				<FilterField label={filterLabel} value={search.query} onChange={search.setQuery} />
 				{/* One height on every step, so going into a region and back doesn't resize the dialog. */}
 				<div className="-mx-1 flex h-time-zones flex-col gap-5 overflow-y-auto px-1">
 					{!search.searching && !region ? (

@@ -17,7 +17,7 @@ import {
 	DialogFormScroll,
 	DialogFormStep,
 } from "@/ui/patterns/dialog-form.tsx";
-import { SearchField } from "@/ui/patterns/search-field.tsx";
+import { FilterField } from "@/ui/patterns/filter-field.tsx";
 import {
 	SettingsAddRow,
 	SettingsControlRow,
@@ -231,7 +231,7 @@ function AddRepositoryDialog({
 			<DialogFormStep onSubmit={(event) => event.preventDefault()}>
 				<DialogFormHeader title={`Add from ${account}`} />
 				<DialogFormBody>
-					<SearchField label="Search repositories" value={query} onChange={setQuery} />
+					<FilterField label="Filter repositories" value={query} onChange={setQuery} />
 					{error !== undefined && <Alert variant="destructive">{failureMessage(error)}</Alert>}
 					{reached.error && <Alert variant="destructive">{failureMessage(reached.error)}</Alert>}
 					<DialogFormScroll height="repos">
