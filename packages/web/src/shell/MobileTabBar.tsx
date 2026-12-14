@@ -36,17 +36,12 @@ export function MobileTabBar() {
 			// over the page, which scrolls on under it; only the bar itself takes a tap.
 			className="pointer-events-none absolute inset-x-0 bottom-0 z-40 px-4 pb-safe-or-3 view-transition-tabs md:hidden"
 		>
-			<div className="glass pointer-events-auto relative grid grid-cols-3 gap-0.5 rounded-4xl p-1">
-				{/*
-				 * The highlight behind the open tab, one for the bar, so it slides
-				 * from tab to tab rather than one going dark as another lights.
-				 * A third of the bar inside its padding and the two gaps;
-				 * each step is its own width and a gap.
-				 */}
+			<div className="glass pointer-events-auto relative grid grid-cols-3 rounded-4xl p-1">
+				{/* Size the highlight to the first grid cell so each step slides it exactly one tab. */}
 				<span
 					aria-hidden
-					className="absolute inset-y-1 left-1 w-tab rounded-3xl bg-accent transition-transform duration-300 ease-out motion-reduce:transition-none"
-					style={{ transform: `translateX(calc(${TABS.indexOf(tab)} * (100% + 2px)))` }}
+					className="absolute inset-0 col-start-1 col-end-2 row-start-1 row-end-2 rounded-3xl bg-accent transition-transform duration-300 ease-out motion-reduce:transition-none"
+					style={{ transform: `translateX(${TABS.indexOf(tab) * 100}%)` }}
 				/>
 				<TabLink
 					render={<Link from="/$workspace" to="./home" />}
@@ -75,11 +70,7 @@ export function MobileTabBar() {
 					current={tab === "you"}
 					icon={
 						signedIn ? (
-							<MemberAvatar
-								member={signedIn}
-								size={24}
-								className={tab === "you" ? "ring-2 ring-foreground" : undefined}
-							/>
+							<MemberAvatar member={signedIn} size={24} />
 						) : (
 							<span className="size-6 rounded-full bg-muted" />
 						)
@@ -110,7 +101,7 @@ function TabLink({
 		props: {
 			"aria-current": current ? "page" : undefined,
 			className: cn(
-				"focus-ring relative flex h-12 flex-col items-center justify-center gap-0.5 rounded-3xl font-medium text-xs transition-colors",
+				"focus-ring relative flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-3xl py-1 font-medium text-xs transition-colors",
 				current ? "text-foreground" : "text-muted-foreground",
 			),
 			children: (
