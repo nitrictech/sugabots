@@ -172,6 +172,17 @@ export const List = meta.story({
 		/>
 	),
 	play: async ({ canvas, userEvent }) => {
+		// A click on the icon or time should follow the same link as the name.
+		for (const row of within(canvas.getByRole("table", { name: "Files" })).getAllByRole("row")) {
+			const link = within(row).getByRole("link");
+			const icon = row.querySelector("svg");
+			if (!icon) throw new Error("Missing file icon");
+			for (const target of [icon, ...within(row).queryAllByRole("time")]) {
+				const { x, y, width, height } = target.getBoundingClientRect();
+				const hit = row.ownerDocument.elementFromPoint(x + width / 2, y + height / 2);
+				await expect(link).toContainElement(hit);
+			}
+		}
 		await userEvent.click(canvas.getByRole("button", { name: "New file" }));
 		await userEvent.click(await screen.findByRole("menuitem", { name: "Document" }));
 		await expect(createFile).toHaveBeenCalledWith("markdown");

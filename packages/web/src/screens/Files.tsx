@@ -378,7 +378,7 @@ function WrittenFileRow({
 		authorName(file.createdBy, file.chatId === null),
 	];
 	return (
-		<TableRow>
+		<TableRow className="relative">
 			<TableCell className="w-full max-w-0">
 				<Row gap={2}>
 					<EmptyMedia variant="icon">
@@ -387,7 +387,7 @@ function WrittenFileRow({
 					<OwnerLink
 						owner={owner}
 						to={{ page: "file", fileId: file.id }}
-						className="min-w-0 flex-1"
+						className="min-w-0 flex-1 after:absolute after:inset-0"
 					>
 						<Stack>
 							<Text weight="medium" className="truncate">
@@ -413,7 +413,7 @@ function MessageFileRow({ file, now }: { file: ListedMessageFile; now: Date }) {
 	const author = file.author ?? (file.kind === "attachment" ? "Someone who left" : REMOVED_BOT);
 	const details = [fileSizeLabel(file.size), author];
 	return (
-		<TableRow>
+		<TableRow className="relative">
 			<TableCell className="w-full max-w-0">
 				<Row gap={2}>
 					<EmptyMedia variant="icon">
@@ -423,7 +423,7 @@ function MessageFileRow({ file, now }: { file: ListedMessageFile; now: Date }) {
 						to={chatFileUrl(file.chatId, file.id)}
 						target="_blank"
 						rel="noreferrer"
-						className="min-w-0 flex-1"
+						className="min-w-0 flex-1 after:absolute after:inset-0"
 					>
 						<Stack>
 							<Text weight="medium" className="truncate">
