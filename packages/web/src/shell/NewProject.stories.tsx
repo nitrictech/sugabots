@@ -41,10 +41,11 @@ const meta = preview.meta({
 	),
 });
 
-/** Opened: the empty tile a project starts as. Create asks for what's missing rather than waiting greyed out. */
+/** Opened on its name field, beside the empty tile a project starts as. Create asks for what's missing rather than waiting greyed out. */
 export const Empty = meta.story({
 	play: async ({ userEvent }) => {
 		const dialog = await screen.findByRole("dialog", { name: "New project" });
+		await waitFor(() => expect(within(dialog).getByLabelText("Project name")).toHaveFocus());
 		await userEvent.click(within(dialog).getByRole("button", { name: "Create project" }));
 		await expect(within(dialog).getByText(/Enter a project name/)).toBeInTheDocument();
 	},

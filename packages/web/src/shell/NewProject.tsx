@@ -107,7 +107,7 @@ export function NewProjectDialog({
 	}
 
 	return (
-		<DialogForm width="wide" onSubmit={submit}>
+		<DialogForm width="wide" initialFocus={nameInput} onSubmit={submit}>
 			<DialogFormHeader title="New project" />
 			<DialogFormBody>
 				<FieldGroup>

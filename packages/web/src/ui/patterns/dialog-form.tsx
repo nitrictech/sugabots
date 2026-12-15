@@ -5,6 +5,7 @@ import {
 	createContext,
 	type FormEvent,
 	type ReactNode,
+	type RefObject,
 	use,
 	useEffect,
 	useRef,
@@ -33,17 +34,20 @@ import { PageBackLink } from "@/ui/primitives/page-actions.tsx";
  */
 export function DialogForm({
 	width = "default",
+	initialFocus,
 	onSubmit,
 	children,
 }: {
 	/** Use compact for short fields and wide for long-form writing. */
 	width?: ComponentProps<typeof DialogPanel>["width"];
+	/** The field to focus on opening when it isn't the first, as a name beside its picture. */
+	initialFocus?: RefObject<HTMLElement | null>;
 	/** Prevent default form submission and handle saving in the screen. */
 	onSubmit: (event: FormEvent<HTMLFormElement>) => void;
 	children: ReactNode;
 }) {
 	return (
-		<DialogFormFrame width={width}>
+		<DialogFormFrame width={width} initialFocus={initialFocus}>
 			<DialogFormStep onSubmit={onSubmit}>{children}</DialogFormStep>
 		</DialogFormFrame>
 	);
@@ -61,9 +65,12 @@ export function DialogForm({
  */
 export function DialogFormFrame({
 	width = "default",
+	initialFocus,
 	children,
 }: {
 	width?: ComponentProps<typeof DialogPanel>["width"];
+	/** The field to focus on opening when it isn't the first. */
+	initialFocus?: RefObject<HTMLElement | null>;
 	children: ReactNode;
 }) {
 	const frame = useRef<HTMLDivElement>(null);
@@ -74,7 +81,9 @@ export function DialogFormFrame({
 			// On a phone, opened other than from the keyboard, as by a tap, the dialog itself takes focus rather
 			// than its first control, a phone's Close at the top left, which would be ringed as if chosen.
 			initialFocus={(openType) =>
-				openType === "keyboard" || matchesMedia(SIDE_BY_SIDE) ? true : frame.current
+				openType === "keyboard" || matchesMedia(SIDE_BY_SIDE)
+					? (initialFocus?.current ?? true)
+					: frame.current
 			}
 		>
 			{children}
