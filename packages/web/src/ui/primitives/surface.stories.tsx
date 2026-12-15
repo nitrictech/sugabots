@@ -48,9 +48,9 @@ export const Bordered = meta.story({
 });
 
 /** Float a toolbar over the page. Its owner positions it. */
-export const Popover = meta.story({
+export const Floating = meta.story({
 	args: {
-		variant: "popover",
+		variant: "floating",
 		border: true,
 		radius: "lg",
 		padding: 1,

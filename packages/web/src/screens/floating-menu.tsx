@@ -48,7 +48,7 @@ export function FloatingMenu({
 			className="fixed z-40 w-max"
 		>
 			<Surface
-				variant="popover"
+				variant="floating"
 				border
 				radius="lg"
 				padding={1}
