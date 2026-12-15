@@ -23,6 +23,7 @@ import {
 	FileText,
 	FolderOpen,
 	History,
+	LinkIcon,
 	Maximize2,
 	Minimize2,
 	Paperclip,
@@ -30,7 +31,18 @@ import {
 	Play,
 	Trash2,
 } from "lucide-react";
-import { type ReactElement, type ReactNode, Suspense, useCallback, useRef, useState } from "react";
+import {
+	type ComponentProps,
+	type FormEvent,
+	type ReactElement,
+	type ReactNode,
+	type Ref,
+	Suspense,
+	useCallback,
+	useId,
+	useRef,
+	useState,
+} from "react";
 import { useLeave } from "@/lib/back-navigation.ts";
 import { chatFileUrl } from "@/lib/chat-files.ts";
 import { API_DID_NOT_ANSWER, failureMessage } from "@/lib/failure.ts";
@@ -55,16 +67,24 @@ import {
 	resourcePermissions,
 	resourceProjectId,
 } from "@/lib/resource-owner.tsx";
+import { useSaving } from "@/lib/saving.ts";
 import { useSession } from "@/lib/session.ts";
 import { lazyNamed } from "@/routes/lazy-screen.tsx";
 import { CrumbSeparator, OwnerCrumb, OwnerPageCrumb } from "@/shell/BotCrumb.tsx";
 import { DirectoryBody, Page } from "@/shell/Page.tsx";
 import { type CloseStage, Stage } from "@/shell/Stage.tsx";
 import { DeleteDialog } from "@/ui/patterns/delete-dialog.tsx";
+import {
+	DialogForm,
+	DialogFormBody,
+	DialogFormFooter,
+	DialogFormHeader,
+} from "@/ui/patterns/dialog-form.tsx";
 import { EmptyState } from "@/ui/patterns/empty-state.tsx";
 import { Alert, AlertDescription, AlertTitle } from "@/ui/primitives/alert.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/ui/primitives/card.tsx";
+import { Dialog } from "@/ui/primitives/dialog.tsx";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -73,7 +93,9 @@ import {
 	DropdownMenuTrigger,
 } from "@/ui/primitives/dropdown-menu.tsx";
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "@/ui/primitives/empty.tsx";
+import { Field, FieldLabel } from "@/ui/primitives/field.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
+import { Input } from "@/ui/primitives/input.tsx";
 import { Item, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@/ui/primitives/item.tsx";
 import { Row, Stack } from "@/ui/primitives/layout.tsx";
 import { Skeleton } from "@/ui/primitives/skeleton.tsx";
@@ -129,6 +151,8 @@ export function FilesPage({
 	const { data, error, isError } = useFiles(projectId, !selectedId);
 	const create = useCreateFile(projectId);
 	const rename = useRenameFile();
+	const remove = useDeleteFile();
+	const permissions = resourcePermissions(owner);
 	const [importing, setImporting] = useState(false);
 	const [importError, setImportError] = useState<string>();
 	const navigate = useNavigate();
@@ -180,7 +204,7 @@ export function FilesPage({
 			owner={owner}
 			files={fileAccessDenied(error) ? "failed" : (data ?? (isError ? "failed" : "loading"))}
 			newFile={
-				resourcePermissions(owner).editFiles
+				permissions.editFiles
 					? {
 							creating: importing ? "import" : create.isPending ? create.variables.kind : undefined,
 							importFile: (source) => void importAsNewFile(source),
@@ -195,6 +219,10 @@ export function FilesPage({
 					: undefined
 			}
 			createError={importError ?? (create.isError ? failureMessage(create.error) : undefined)}
+			renameFile={
+				permissions.editFiles ? (fileId, title) => rename.mutateAsync({ fileId, title }) : undefined
+			}
+			deleteFile={permissions.deleteFiles ? (fileId) => remove.mutateAsync(fileId) : undefined}
 			now={new Date()}
 		/>
 	);
@@ -207,6 +235,10 @@ interface FileDirectoryProps {
 	/** Without it, there is no New file. */
 	newFile?: NewFileProps;
 	createError?: string;
+	/** Without it, no row has Rename file. */
+	renameFile?: (fileId: string, title: string) => Promise<unknown>;
+	/** Without it, no row has Delete. */
+	deleteFile?: (fileId: string) => Promise<unknown>;
 	now: Date;
 }
 
@@ -286,40 +318,114 @@ function FileTitle({
 	return (
 		<span className="flex min-w-0 items-center gap-1.5">
 			{name}
-			<DropdownMenu>
-				<IconButton
-					label="File actions"
-					shape="square"
-					floatsOnPhone
-					render={<DropdownMenuTrigger ref={actionsButton} />}
-				>
-					<Ellipsis aria-hidden />
-				</IconButton>
-				<DropdownMenuContent
-					aria-label="File actions"
-					className="w-auto"
-					finalFocus={editing !== undefined ? input : undefined}
-				>
-					{onRename && (
-						<DropdownMenuItem onClick={() => setEditing({ title, from: "menu" })}>
-							<Pencil aria-hidden /> Rename file
-						</DropdownMenuItem>
-					)}
-					{onDelete && (
-						<>
-							{onRename && <DropdownMenuSeparator />}
-							<DropdownMenuItem variant="destructive" onClick={onDelete}>
-								<Trash2 aria-hidden /> Delete
-							</DropdownMenuItem>
-						</>
-					)}
-				</DropdownMenuContent>
-			</DropdownMenu>
+			<FileActions
+				label="File actions"
+				inHeader
+				buttonRef={actionsButton}
+				finalFocus={editing !== undefined ? input : undefined}
+				onRename={onRename && (() => setEditing({ title, from: "menu" }))}
+				onDelete={onDelete}
+			/>
 		</span>
 	);
 }
 
-function FileDirectory({ owner, files, newFile, createError, now }: FileDirectoryProps) {
+/**
+ * A file's ⋯ and its menu, the same in its row and when it's open: Rename file
+ * and Delete for those who may, with anything else, such as Copy link, between.
+ */
+function FileActions({
+	label,
+	inHeader = false,
+	buttonRef,
+	finalFocus,
+	onRename,
+	onDelete,
+	children,
+}: {
+	label: string;
+	inHeader?: boolean;
+	/** The ⋯ itself, which an open file's title returns focus to once a rename ends. */
+	buttonRef?: Ref<HTMLButtonElement>;
+	finalFocus?: ComponentProps<typeof DropdownMenuContent>["finalFocus"];
+	onRename?: () => void;
+	onDelete?: () => void;
+	children?: ReactNode;
+}) {
+	return (
+		<DropdownMenu>
+			<IconButton
+				label="File actions"
+				aria-label={label}
+				shape="square"
+				floatsOnPhone={inHeader}
+				className={inHeader ? undefined : "after:absolute after:inset-0"}
+				render={<DropdownMenuTrigger ref={buttonRef} />}
+			>
+				<Ellipsis aria-hidden />
+			</IconButton>
+			<DropdownMenuContent
+				aria-label="File actions"
+				align="end"
+				className="w-auto"
+				finalFocus={finalFocus}
+			>
+				{onRename && (
+					<DropdownMenuItem onClick={onRename}>
+						<Pencil aria-hidden /> Rename file
+					</DropdownMenuItem>
+				)}
+				{children}
+				{onDelete && (
+					<>
+						{(onRename || children) && <DropdownMenuSeparator />}
+						<DropdownMenuItem variant="destructive" onClick={onDelete}>
+							<Trash2 aria-hidden /> Delete
+						</DropdownMenuItem>
+					</>
+				)}
+			</DropdownMenuContent>
+		</DropdownMenu>
+	);
+}
+
+/** Copies a file's address to the clipboard. */
+function CopyLinkItem({ href }: { href: string }) {
+	return (
+		<DropdownMenuItem
+			// The menu closes as it copies, so there is nowhere to say that a copy failed.
+			onClick={() => void navigator.clipboard.writeText(href).catch(() => undefined)}
+		>
+			<LinkIcon aria-hidden /> Copy link
+		</DropdownMenuItem>
+	);
+}
+
+/** A row's Rename file or Delete, kept while its dialog closes so the dialog keeps its words. */
+interface RowDialog {
+	action: "rename" | "delete";
+	file: ListedWrittenFile;
+	open: boolean;
+	/** Counts openings, so each starts afresh rather than with the last one's draft or failure. */
+	opening: number;
+}
+
+function FileDirectory({
+	owner,
+	files,
+	newFile,
+	createError,
+	renameFile,
+	deleteFile,
+	now,
+}: FileDirectoryProps) {
+	const [dialog, setDialog] = useState<RowDialog>();
+	const openings = useRef(0);
+	function openDialog(action: RowDialog["action"], file: ListedWrittenFile) {
+		openings.current += 1;
+		setDialog({ action, file, open: true, opening: openings.current });
+	}
+	const closeDialog = () => setDialog((shown) => shown && { ...shown, open: false });
 	const createFailure = createError && <Alert variant="destructive">{createError}</Alert>;
 	if (files !== "loading" && files !== "failed" && files.length === 0) {
 		return (
@@ -371,7 +477,14 @@ function FileDirectory({ owner, files, newFile, createError, now }: FileDirector
 									isMessageFile(file) ? (
 										<MessageFileRow key={file.id} file={file} now={now} />
 									) : (
-										<WrittenFileRow key={file.id} owner={owner} file={file} now={now} />
+										<WrittenFileRow
+											key={file.id}
+											owner={owner}
+											file={file}
+											now={now}
+											onRename={renameFile && (() => openDialog("rename", file))}
+											onDelete={deleteFile && (() => openDialog("delete", file))}
+										/>
 									),
 								)}
 							</TableBody>
@@ -379,7 +492,110 @@ function FileDirectory({ owner, files, newFile, createError, now }: FileDirector
 					)}
 				</CardContent>
 			</Card>
+			{dialog?.action === "rename" && renameFile && (
+				<Dialog
+					key={dialog.opening}
+					open={dialog.open}
+					onOpenChange={(open) => {
+						if (!open) closeDialog();
+					}}
+				>
+					<RenameFileForm
+						title={dialog.file.title}
+						onRename={(title) => renameFile(dialog.file.id, title)}
+						onRenamed={closeDialog}
+					/>
+				</Dialog>
+			)}
+			{dialog?.action === "delete" && deleteFile && (
+				<DeleteFileDialog
+					key={dialog.opening}
+					title={dialog.file.title}
+					open={dialog.open}
+					onOpenChange={(open) => {
+						if (!open) closeDialog();
+					}}
+					onDelete={() => deleteFile(dialog.file.id)}
+				/>
+			)}
 		</DirectoryBody>
+	);
+}
+
+/** Renaming a file from its row. Save is off until the name changes; while saving fails, the dialog stays open and says why. */
+function RenameFileForm({
+	title,
+	onRename,
+	onRenamed,
+}: {
+	title: string;
+	onRename: (title: string) => Promise<unknown>;
+	onRenamed: () => void;
+}) {
+	const [name, setName] = useState(title);
+	const next = name.trim();
+	const { pending, failure, save } = useSaving();
+	const nameId = useId();
+	async function submit(event: FormEvent) {
+		event.preventDefault();
+		if (await save(() => onRename(next))) onRenamed();
+	}
+	return (
+		<DialogForm width="compact" onSubmit={(event) => void submit(event)}>
+			<DialogFormHeader title="Rename file" />
+			<DialogFormBody>
+				<Field>
+					<FieldLabel htmlFor={nameId}>Name</FieldLabel>
+					<Input
+						id={nameId}
+						value={name}
+						onChange={(event) => setName(event.target.value)}
+						maxLength={MAX_FILE_TITLE_CHARACTERS}
+						autoComplete="off"
+					/>
+				</Field>
+				{failure !== undefined && (
+					<Alert variant="destructive">
+						<CircleAlert />
+						<AlertTitle>Couldn't rename the file</AlertTitle>
+						<AlertDescription>{failureMessage(failure)}</AlertDescription>
+					</Alert>
+				)}
+			</DialogFormBody>
+			<DialogFormFooter
+				action="Save"
+				actionDisabled={pending || next === "" || next === title}
+				cancelDisabled={pending}
+			/>
+		</DialogForm>
+	);
+}
+
+/** Deleting a file from its row. It stays open until the file is gone, and says why when it can't be. */
+function DeleteFileDialog({
+	title,
+	open,
+	onOpenChange,
+	onDelete,
+}: {
+	title: string;
+	open: boolean;
+	onOpenChange: (open: boolean) => void;
+	onDelete: () => Promise<unknown>;
+}) {
+	const { pending, failure, save } = useSaving();
+	return (
+		<DeleteDialog
+			open={open}
+			onOpenChange={onOpenChange}
+			title={`Delete ${title}?`}
+			description={DELETE_DESCRIPTION}
+			pending={pending}
+			error={failure === undefined ? undefined : failureMessage(failure)}
+			onDelete={async () => {
+				if (await save(onDelete)) onOpenChange(false);
+			}}
+		/>
 	);
 }
 
@@ -388,11 +604,16 @@ function WrittenFileRow({
 	owner,
 	file,
 	now,
+	onRename,
+	onDelete,
 }: {
 	owner: ResourceOwner;
 	file: ListedWrittenFile;
 	now: Date;
+	onRename?: () => void;
+	onDelete?: () => void;
 }) {
+	const fileHref = useFileHref();
 	const kind = FILE_KINDS[file.kind];
 	const changedAt = fileTime(file.updatedAt, now);
 	const details = [
@@ -410,6 +631,15 @@ function WrittenFileRow({
 					details={details}
 					changedAt={changedAt}
 				/>
+			</TableCell>
+			<TableCell className="absolute inset-y-0 end-0 flex items-center">
+				<FileActions
+					label={`File actions for ${file.title}`}
+					onRename={onRename}
+					onDelete={onDelete}
+				>
+					<CopyLinkItem href={new URL(fileHref(owner, file.id), window.location.origin).href} />
+				</FileActions>
 			</TableCell>
 		</TableRow>
 	);
@@ -433,6 +663,11 @@ function MessageFileRow({ file, now }: { file: ListedMessageFile; now: Date }) {
 					details={details}
 					changedAt={changedAt}
 				/>
+			</TableCell>
+			<TableCell className="absolute inset-y-0 end-0 flex items-center">
+				<FileActions label={`File actions for ${file.name}`}>
+					<CopyLinkItem href={chatFileUrl(file.chatId, file.id)} />
+				</FileActions>
 			</TableCell>
 		</TableRow>
 	);
@@ -462,19 +697,21 @@ function FileLink({
 			render={render}
 			className="-m-1 w-auto flex-nowrap after:absolute after:inset-0"
 		>
-			<EmptyMedia variant="icon">{icon}</EmptyMedia>
-			<Stack className="min-w-0 flex-1">
-				<Text weight="medium" className="truncate">
-					{name}
+			<Row gap={2} className="me-8 min-w-0 flex-1">
+				<EmptyMedia variant="icon">{icon}</EmptyMedia>
+				<Stack className="min-w-0 flex-1">
+					<Text weight="medium" className="truncate">
+						{name}
+					</Text>
+					<Text tone="muted" className="flex flex-wrap gap-x-3">
+						<SpacedText parts={details} className="truncate" />
+						<span className="shrink-0 md:hidden">{changedAt}</span>
+					</Text>
+				</Stack>
+				<Text tone="muted" className="shrink-0 max-md:hidden">
+					{changedAt}
 				</Text>
-				<Text tone="muted" className="flex flex-wrap gap-x-3">
-					<SpacedText parts={details} className="truncate" />
-					<span className="shrink-0 md:hidden">{changedAt}</span>
-				</Text>
-			</Stack>
-			<Text tone="muted" className="shrink-0 max-md:hidden">
-				{changedAt}
-			</Text>
+			</Row>
 		</Item>
 	);
 }

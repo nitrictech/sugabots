@@ -7,13 +7,15 @@ import {
 	type WrittenFile,
 } from "@sugabots/contracts";
 import { PAGE_CONTENT_POLICY } from "@sugabots/contracts/file-pages";
+import { Forbidden, NotFound } from "@sugabots/contracts/http";
 import { suggestionId } from "@sugabots/contracts/live-document";
 import { documentFromMarkdown, liveDocumentSchema } from "@sugabots/contracts/live-document-text";
+import { userText } from "@sugabots/errors";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { Node } from "@tiptap/pm/model";
 import { HttpResponse, http } from "msw";
 import { type ReactNode, useEffect, useState } from "react";
-import { expect, fn, screen, waitFor, within } from "storybook/test";
+import { expect, fn, screen, spyOn, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
 import { SessionContext } from "@/lib/session.ts";
 import { SuggestionAuthor, useWorkspaceSuggestionAuthors } from "@/lib/suggestion-author.ts";
@@ -172,17 +174,21 @@ export const List = meta.story({
 		/>
 	),
 	play: async ({ canvas, userEvent }) => {
-		// The focused link and its click target both span the icon, name and time.
+		// The row link covers the icon and time but leaves File actions clickable.
+		function hitAtCenter(target: Element) {
+			const { x, y, width, height } = target.getBoundingClientRect();
+			return target.ownerDocument.elementFromPoint(x + width / 2, y + height / 2);
+		}
 		for (const row of within(canvas.getByRole("table", { name: "Files" })).getAllByRole("row")) {
 			const link = within(row).getByRole("link");
 			const icon = row.querySelector("svg");
 			if (!icon) throw new Error("Missing file icon");
 			for (const target of [icon, within(row).getByRole("time")]) {
 				await expect(link).toContainElement(target);
-				const { x, y, width, height } = target.getBoundingClientRect();
-				const hit = row.ownerDocument.elementFromPoint(x + width / 2, y + height / 2);
-				await expect(hit?.closest("a")).toBe(link);
+				await expect(hitAtCenter(target)?.closest("a")).toBe(link);
 			}
+			const actions = within(row).getByRole("button", { name: /File actions for/ });
+			await expect(hitAtCenter(actions)?.closest("button")).toBe(actions);
 		}
 		await userEvent.click(canvas.getByRole("button", { name: "New file" }));
 		await userEvent.click(await screen.findByRole("menuitem", { name: "Document" }));
@@ -350,6 +356,216 @@ export const Empty = meta.story({
 		await userEvent.click(canvas.getByRole("button", { name: "New file" }));
 		await userEvent.click(await screen.findByRole("menuitem", { name: "Slide deck" }));
 		await expect(createFile).toHaveBeenCalledWith("slides");
+	},
+});
+
+/**
+ * Those who may edit the project's files rename one from its row, in a dialog
+ * that starts with its name and saves once the name changes.
+ */
+export const RenameFromTheList = meta.story({
+	args: { onRename: fn() },
+	render: ({ onRename }) => (
+		<FileListView
+			owner={{ project: revenue }}
+			files={[deck, plan, brief]}
+			now={now}
+			newFile={newFile}
+			renameFile={onRename}
+			deleteFile={fn()}
+		/>
+	),
+	play: async ({ args, canvas, userEvent }) => {
+		const actions = canvas.getByRole("button", { name: `File actions for ${plan.title}` });
+		await userEvent.hover(actions);
+		await waitFor(() => expect(screen.getByText("File actions")).toBeVisible());
+		await expect(actions).toHaveAccessibleName(`File actions for ${plan.title}`);
+		await userEvent.click(actions);
+		await screen.findByRole("menu", { name: "File actions" });
+		await expect(screen.getAllByRole("menuitem").map((item) => item.textContent?.trim())).toEqual([
+			"Rename file",
+			"Copy link",
+			"Delete",
+		]);
+		await userEvent.click(screen.getByRole("menuitem", { name: "Rename file" }));
+		await screen.findByRole("dialog", { name: "Rename file" });
+		await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+		await expect(args.onRename).not.toHaveBeenCalled();
+
+		await userEvent.click(actions);
+		await userEvent.click(await screen.findByRole("menuitem", { name: "Rename file" }));
+		await screen.findByRole("dialog", { name: "Rename file" });
+		const name = screen.getByRole("textbox", { name: "Name" });
+		await expect(name).toHaveValue(plan.title);
+		const save = screen.getByRole("button", { name: "Save" });
+		await expect(save).toBeDisabled();
+		await userEvent.clear(name);
+		await userEvent.type(name, "Outreach brief");
+		await userEvent.click(save);
+		await expect(args.onRename).toHaveBeenCalledWith(plan.id, "Outreach brief");
+		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	},
+});
+
+/** A rename that fails is said in the dialog, which stays open to try again. */
+export const RenameFailed = meta.story({
+	args: {
+		onRename: fn(() =>
+			Promise.reject(
+				new NotFound({ message: userText`There's no such file, or you can't see it` }),
+			),
+		),
+	},
+	render: ({ onRename }) => (
+		<FileListView
+			owner={{ project: revenue }}
+			files={[deck, plan]}
+			now={now}
+			newFile={newFile}
+			renameFile={onRename}
+		/>
+	),
+	play: async ({ args, canvas, userEvent }) => {
+		await userEvent.click(canvas.getByRole("button", { name: `File actions for ${plan.title}` }));
+		await userEvent.click(await screen.findByRole("menuitem", { name: "Rename file" }));
+		await screen.findByRole("dialog", { name: "Rename file" });
+		const name = screen.getByRole("textbox", { name: "Name" });
+		await userEvent.type(name, " draft");
+		await userEvent.click(screen.getByRole("button", { name: "Save" }));
+		await expect(args.onRename).toHaveBeenCalledWith(plan.id, `${plan.title} draft`);
+		const failure = await screen.findByRole("alert");
+		await expect(failure).toHaveTextContent("Couldn't rename the file");
+		await expect(failure).toHaveTextContent("There's no such file, or you can't see it");
+		await expect(name).toHaveValue(`${plan.title} draft`);
+	},
+});
+
+/** While a rename saves, the dialog waits for it and can't be closed. */
+export const Renaming = meta.story({
+	args: { onRename: fn(() => new Promise<never>(() => undefined)) },
+	render: ({ onRename }) => (
+		<FileListView
+			owner={{ project: revenue }}
+			files={[deck, plan]}
+			now={now}
+			newFile={newFile}
+			renameFile={onRename}
+		/>
+	),
+	play: async ({ args, canvas, userEvent }) => {
+		await userEvent.click(canvas.getByRole("button", { name: `File actions for ${plan.title}` }));
+		await userEvent.click(await screen.findByRole("menuitem", { name: "Rename file" }));
+		const dialog = await screen.findByRole("dialog", { name: "Rename file" });
+		await userEvent.type(screen.getByRole("textbox", { name: "Name" }), " draft");
+		await userEvent.click(screen.getByRole("button", { name: "Save" }));
+		await expect(args.onRename).toHaveBeenCalledWith(plan.id, `${plan.title} draft`);
+		await expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+		await expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+		await userEvent.keyboard("{Escape}");
+		await expect(dialog).toBeVisible();
+	},
+});
+
+/** Deleting a file from its row asks first. */
+export const DeleteFromTheList = meta.story({
+	args: { onDelete: fn() },
+	render: ({ onDelete }) => (
+		<FileListView
+			owner={{ project: revenue }}
+			files={[deck, plan]}
+			now={now}
+			newFile={newFile}
+			deleteFile={onDelete}
+		/>
+	),
+	play: async ({ args, canvas, userEvent }) => {
+		await userEvent.click(canvas.getByRole("button", { name: `File actions for ${plan.title}` }));
+		await userEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
+		await screen.findByRole("dialog", { name: `Delete ${plan.title}?` });
+		await waitFor(() => expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus());
+		await userEvent.click(screen.getByRole("button", { name: "Delete" }));
+		await expect(args.onDelete).toHaveBeenCalledWith(plan.id);
+		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	},
+});
+
+/** A deletion that fails is said in the dialog, which stays open. */
+export const DeleteFailed = meta.story({
+	args: {
+		onDelete: fn(() =>
+			Promise.reject(
+				new Forbidden({
+					message: userText`You aren't allowed to do that here. Someone who manages it can do it, or let you`,
+				}),
+			),
+		),
+	},
+	render: ({ onDelete }) => (
+		<FileListView
+			owner={{ project: revenue }}
+			files={[deck, plan]}
+			now={now}
+			newFile={newFile}
+			deleteFile={onDelete}
+		/>
+	),
+	play: async ({ args, canvas, userEvent }) => {
+		await userEvent.click(canvas.getByRole("button", { name: `File actions for ${plan.title}` }));
+		await userEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
+		await screen.findByRole("dialog", { name: `Delete ${plan.title}?` });
+		await userEvent.click(screen.getByRole("button", { name: "Delete" }));
+		await expect(args.onDelete).toHaveBeenCalledWith(plan.id);
+		await expect(await screen.findByRole("alert")).toHaveTextContent(
+			"You aren't allowed to do that here",
+		);
+	},
+});
+
+/** While a file is deleted, the dialog waits for it and can't be closed. */
+export const Deleting = meta.story({
+	args: { onDelete: fn(() => new Promise<never>(() => undefined)) },
+	render: ({ onDelete }) => (
+		<FileListView
+			owner={{ project: revenue }}
+			files={[deck, plan]}
+			now={now}
+			newFile={newFile}
+			deleteFile={onDelete}
+		/>
+	),
+	play: async ({ args, canvas, userEvent }) => {
+		await userEvent.click(canvas.getByRole("button", { name: `File actions for ${plan.title}` }));
+		await userEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
+		const dialog = await screen.findByRole("dialog", { name: `Delete ${plan.title}?` });
+		// Once it has opened, which it fades in to do.
+		await waitFor(() => expect(dialog).toBeVisible());
+		await userEvent.click(screen.getByRole("button", { name: "Delete" }));
+		await expect(args.onDelete).toHaveBeenCalledWith(plan.id);
+		await expect(screen.getByRole("button", { name: "Delete" })).toBeDisabled();
+		await expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+		await userEvent.keyboard("{Escape}");
+		await expect(dialog).toBeVisible();
+	},
+});
+
+/** Copy link puts the file's full address on the clipboard and closes the menu. */
+export const CopyLink = meta.story({
+	render: () => (
+		<FileListView owner={{ project: revenue }} files={[deck, plan]} now={now} newFile={newFile} />
+	),
+	play: async ({ canvas, userEvent }) => {
+		const copied = spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+		try {
+			await userEvent.click(canvas.getByRole("button", { name: `File actions for ${plan.title}` }));
+			await userEvent.click(await screen.findByRole("menuitem", { name: "Copy link" }));
+			await expect(copied).toHaveBeenCalledWith(
+				expect.stringMatching(new RegExp(`^https?://[^/]+/.+/files/${plan.id}$`)),
+			);
+			await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+		} finally {
+			copied.mockRestore();
+		}
 	},
 });
 
