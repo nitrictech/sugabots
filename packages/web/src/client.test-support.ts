@@ -111,6 +111,10 @@ export const client = {
 		computerProviders: {
 			access: vi.fn(),
 		},
+		projectComputer: {
+			get: vi.fn(),
+			network: vi.fn(),
+		},
 		connectors: {
 			list: vi.fn(),
 			listProjectBots: vi.fn(),

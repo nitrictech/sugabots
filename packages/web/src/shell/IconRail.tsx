@@ -2,8 +2,16 @@ import type { LivelyFace } from "@sugabots/avatars";
 import { Link } from "@tanstack/react-router";
 import { Bell, Hash, Search } from "lucide-react";
 import { type ReactElement, type ReactNode, useRef } from "react";
-import { approvalsLink, botLink, projectLink, projectsLink } from "@/lib/links.ts";
-import { ownerName, type ResourceOwner } from "@/lib/resource-owner.tsx";
+import { useComputerAccess } from "@/lib/computer-providers.ts";
+import { approvalsLink, projectsLink } from "@/lib/links.ts";
+import { type OwnerPageName, ownerPages } from "@/lib/owner-pages.ts";
+import {
+	type OwnerPage,
+	ownerLink,
+	ownerLinkOptions,
+	ownerName,
+	type ResourceOwner,
+} from "@/lib/resource-owner.tsx";
 import { AttentionDot } from "@/shell/attention-dot.tsx";
 import { TurnTakingAvatar } from "@/shell/Bot.tsx";
 import { OwnerMark, visibilityLabel } from "@/shell/OwnerMark.tsx";
@@ -21,6 +29,7 @@ import {
 	SidebarMenuButton,
 	SidebarMenuItem,
 	SidebarSeparator,
+	useSidebar,
 } from "@/ui/primitives/sidebar.tsx";
 
 /**
@@ -28,8 +37,9 @@ import {
  * (its sidebar-09 block), while a bot or a project is open beside it: Search
  * and Approvals, then the member's Personal Assistants, their projects and their
  * bots, in the order the full sidebar lists them. Each names itself in a
- * tooltip and opens where it leads; the bot or project open is shaded. You sit
- * at its foot, as sidebar-09 puts its NavUser.
+ * tooltip and opens at the page open beside the rail, or at its home where it
+ * lists no such page or the sidebar is put away; the bot or project open is
+ * shaded. You sit at its foot, as sidebar-09 puts its NavUser.
  */
 export function IconRail({
 	waitingApprovals,
@@ -38,6 +48,7 @@ export function IconRail({
 	bots,
 	currentProjectSlug,
 	currentBotHandle,
+	page,
 	footer,
 }: {
 	/** Approvals waiting on the member across the workspace. */
@@ -50,10 +61,15 @@ export function IconRail({
 	bots: readonly BotStanding[];
 	currentProjectSlug: string | undefined;
 	currentBotHandle: string | undefined;
+	page: SidebarPage | undefined;
 	/** You, at its foot. */
 	footer: ReactNode;
 }) {
 	const search = useSearchTrigger();
+	const computersOn = useComputerAccess().data?.enabled === true;
+	// Put away, the sidebar hides New chat, so each place opens its home, which starts one.
+	const keptPage = useSidebar().open ? page : undefined;
+	const pageOf = (owner: ResourceOwner) => samePageOrHome(owner, keptPage, { computersOn });
 	// Keep the full sidebar's order, with a rule where each visibility heading was.
 	const projectGroups = Map.groupBy(projects, ({ project }) => project.visibility);
 	const botGroups = Map.groupBy(bots, ({ bot }) => bot.visibility);
@@ -95,6 +111,7 @@ export function IconRail({
 									key={assistant.bot.id}
 									standing={assistant}
 									current={assistant.bot.handle === currentBotHandle}
+									to={pageOf({ bot: assistant.bot })}
 								/>
 							))}
 						</RailGroup>
@@ -106,6 +123,7 @@ export function IconRail({
 									key={projectWithAttention.project.id}
 									projectWithAttention={projectWithAttention}
 									current={projectWithAttention.project.slug === currentProjectSlug}
+									to={pageOf({ project: projectWithAttention.project })}
 								/>
 							))}
 						</RailGroup>
@@ -124,6 +142,7 @@ export function IconRail({
 									key={standing.bot.id}
 									standing={standing}
 									current={standing.bot.handle === currentBotHandle}
+									to={pageOf({ bot: standing.bot })}
 								/>
 							))}
 						</RailGroup>
@@ -133,6 +152,17 @@ export function IconRail({
 			<SidebarFooter>{footer}</SidebarFooter>
 		</Sidebar>
 	);
+}
+
+type SidebarPage = "newChat" | OwnerPageName;
+
+function samePageOrHome(
+	owner: ResourceOwner,
+	page: SidebarPage | undefined,
+	options: { computersOn: boolean },
+): OwnerPage {
+	if (page === "newChat") return { page };
+	return ownerPages(owner, options).find(({ to }) => to.page === page)?.to ?? { page: "home" };
 }
 
 /** Only adjacent groups have a rule between them. */
@@ -158,13 +188,22 @@ function railLabel(owner: ResourceOwner): string {
 }
 
 /** A bot on the rail, as its face: the same lively face as its sidebar row. */
-function BotPlace({ standing, current }: { standing: BotStanding; current: boolean }) {
+function BotPlace({
+	standing,
+	current,
+	to,
+}: {
+	standing: BotStanding;
+	current: boolean;
+	to: OwnerPage;
+}) {
 	const face = useRef<LivelyFace>(null);
+	const owner = { bot: standing.bot };
 	return (
 		<RailPlace
-			label={railLabel({ bot: standing.bot })}
+			label={railLabel(owner)}
 			attention={describeAttention(standing)}
-			render={<Link {...botLink(standing.bot)} onPointerEnter={() => face.current?.hop()} />}
+			render={<Link {...ownerLinkOptions(owner, to)} onPointerEnter={() => face.current?.hop()} />}
 			current={current}
 		>
 			<OwnerMark ownerId={standing.bot.id}>
@@ -178,16 +217,18 @@ function BotPlace({ standing, current }: { standing: BotStanding; current: boole
 function ProjectPlace({
 	projectWithAttention,
 	current,
+	to,
 }: {
 	projectWithAttention: ProjectWithAttention;
 	current: boolean;
+	to: OwnerPage;
 }) {
 	const { project } = projectWithAttention;
 	return (
 		<RailPlace
 			label={railLabel({ project })}
 			attention={describeAttention(projectWithAttention)}
-			render={<Link {...projectLink(project)} />}
+			render={ownerLink({ project }, to)}
 			current={current}
 		>
 			<OwnerMark ownerId={project.id}>
