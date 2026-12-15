@@ -126,10 +126,14 @@ export interface Interface {
 	 */
 	readonly fillMissingSystemBotModels: (workspaceId: string, model: string) => Effect.Effect<void>;
 	/**
-	 * Points every Personal Assistant with no model at `model`: those made
-	 * before the workspace offered one. One already on a model keeps it.
+	 * Points every personal bot with no model at `model`: the Personal
+	 * Assistants made before the workspace offered one. One already on a model
+	 * keeps it.
 	 */
-	readonly fillMissingAssistantModels: (workspaceId: string, model: string) => Effect.Effect<void>;
+	readonly fillMissingPersonalBotModels: (
+		workspaceId: string,
+		model: string,
+	) => Effect.Effect<void>;
 	/** Points every bot members talk to on model `from` at model `to`, and returns how many moved. */
 	readonly moveMemberFacingBotsToModel: (
 		workspaceId: string,
@@ -417,15 +421,19 @@ export const make = Effect.gen(function* () {
 				setSystemBotModels(workspaceId, model, isNull(bot.model)),
 			),
 
-		fillMissingAssistantModels: (workspaceId, model) =>
+		fillMissingPersonalBotModels: (workspaceId, model) =>
 			operation(
-				"fillMissingAssistantModels",
+				"fillMissingPersonalBotModels",
 				query((db) =>
 					db
 						.update(bot)
 						.set({ model })
 						.where(
-							and(eq(bot.workspaceId, workspaceId), isNotNull(bot.assistantOf), isNull(bot.model)),
+							and(
+								eq(bot.workspaceId, workspaceId),
+								eq(bot.visibility, "personal"),
+								isNull(bot.model),
+							),
 						),
 				).pipe(Effect.asVoid),
 			),
