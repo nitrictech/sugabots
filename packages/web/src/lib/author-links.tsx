@@ -1,6 +1,7 @@
 import type { Participant } from "@sugabots/contracts";
 import { Link } from "@tanstack/react-router";
 import type { ReactElement } from "react";
+import { useBots } from "@/lib/bots.ts";
 import { botSettingsLink, memberSettingsLink } from "@/lib/links.ts";
 import { useMemberships, useWorkspace } from "@/lib/workspace.ts";
 
@@ -21,8 +22,13 @@ export type AuthorLink = ReactElement;
 export function useAuthorLinks(): (author: PagedAuthor) => AuthorLink | undefined {
 	const { workspace } = useWorkspace();
 	const memberships = useMemberships(workspace?.id);
+	const { bots } = useBots();
 	return (author) => {
-		if (author.kind === "bot") return <Link {...botSettingsLink(author)} />;
+		if (author.kind === "bot") {
+			// A bot's handle may name another bot for this member, so link by its address.
+			const address = bots?.find((one) => one.id === author.id)?.address ?? `~${author.id}`;
+			return <Link {...botSettingsLink({ handle: author.handle, address })} />;
+		}
 		const membership = memberships.data?.find((one) => one.member.id === author.id);
 		if (!membership) return undefined;
 		return <Link {...memberSettingsLink(membership)} />;
