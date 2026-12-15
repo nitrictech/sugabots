@@ -213,35 +213,36 @@ export const List = meta.story({
 	},
 });
 
-/** Search files narrows the list by a file's title or an attachment's name, keeping its order; Escape clears it. */
-export const Search = meta.story({
+/** Filter by file title or attachment name in list order. Escape clears the filter. */
+export const FilterFiles = meta.story({
 	render: () => (
 		<FileListView owner={{ project: revenue }} files={[deck, plan, brief, dashboard]} now={now} />
 	),
 	play: async ({ canvas, userEvent }) => {
-		const search = canvas.getByRole("searchbox", { name: "Search files" });
-		await userEvent.type(search, "outreach");
+		const filter = canvas.getByRole("searchbox", { name: "Filter files" });
+		await userEvent.type(filter, "outreach");
 		await waitFor(() => expect(canvas.getAllByRole("row")).toHaveLength(2));
 		const [first, second] = canvas.getAllByRole("row");
 		await expect(first).toHaveTextContent(deck.title);
 		await expect(second).toHaveTextContent(plan.title);
-		await userEvent.clear(search);
-		await userEvent.type(search, "account");
+		await userEvent.clear(filter);
+		await userEvent.type(filter, "account");
 		await waitFor(() => expect(canvas.getAllByRole("row")).toHaveLength(1));
 		await expect(canvas.getByRole("row")).toHaveTextContent(brief.name);
 		await userEvent.keyboard("{Escape}");
-		await expect(search).toHaveValue("");
+		await expect(filter).toHaveValue("");
+		await expect(filter).toHaveFocus();
 		await waitFor(() => expect(canvas.getAllByRole("row")).toHaveLength(4));
 	},
 });
 
-/** A search that matches nothing says so, naming what was typed, in place of the list. */
-export const SearchWithNoMatches = meta.story({
+/** An empty result names the filter in place of the list. */
+export const FilterWithNoMatches = meta.story({
 	render: () => (
 		<FileListView owner={{ project: revenue }} files={[deck, plan, brief, dashboard]} now={now} />
 	),
 	play: async ({ canvas, userEvent }) => {
-		await userEvent.type(canvas.getByRole("searchbox", { name: "Search files" }), "budget");
+		await userEvent.type(canvas.getByRole("searchbox", { name: "Filter files" }), "budget");
 		await expect(await canvas.findByRole("status")).toHaveTextContent("No files match “budget”");
 		await expect(canvas.queryByRole("table", { name: "Files" })).toBeNull();
 	},

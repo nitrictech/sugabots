@@ -30,7 +30,6 @@ import {
 	Paperclip,
 	Pencil,
 	Play,
-	Search,
 	Trash2,
 } from "lucide-react";
 import {
@@ -84,6 +83,7 @@ import {
 	DialogFormHeader,
 } from "@/ui/patterns/dialog-form.tsx";
 import { EmptyState } from "@/ui/patterns/empty-state.tsx";
+import { FilterField } from "@/ui/patterns/filter-field.tsx";
 import { Alert, AlertDescription, AlertTitle } from "@/ui/primitives/alert.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/ui/primitives/card.tsx";
@@ -99,7 +99,6 @@ import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "@/ui/primitives/empt
 import { Field, FieldLabel } from "@/ui/primitives/field.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { Input } from "@/ui/primitives/input.tsx";
-import { InputGroup, InputGroupAddon, InputGroupInput } from "@/ui/primitives/input-group.tsx";
 import { Item, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@/ui/primitives/item.tsx";
 import { Row, Stack } from "@/ui/primitives/layout.tsx";
 import { Skeleton } from "@/ui/primitives/skeleton.tsx";
@@ -480,24 +479,12 @@ function FileDirectory({
 						</Empty>
 					) : (
 						<Stack gap={3}>
-							<InputGroup className="max-w-sm">
-								<InputGroupInput
-									type="search"
-									aria-label="Search files"
-									placeholder="Search files"
-									value={search.query}
-									onChange={(event) => search.setQuery(event.target.value)}
-									onKeyDown={(event) => {
-										if (event.key !== "Escape" || search.query === "") return;
-										// The first Escape only clears the search; the next goes on to what's around it.
-										event.stopPropagation();
-										search.setQuery("");
-									}}
-								/>
-								<InputGroupAddon align="inline-start">
-									<Search aria-hidden />
-								</InputGroupAddon>
-							</InputGroup>
+							<FilterField
+								label="Filter files"
+								className="max-w-sm"
+								value={search.query}
+								onChange={search.setQuery}
+							/>
 							{search.searching && matched.size === 0 ? (
 								<Empty role="status" className="w-full">
 									<EmptyHeader>
