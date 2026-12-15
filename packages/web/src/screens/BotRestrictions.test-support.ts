@@ -7,6 +7,8 @@ export const personalBot: Bot = {
 	defaultProjectId: "0199a3a0-0000-7000-8000-000000000281",
 	name: "Drafting Desk",
 	handle: "drafting-desk",
+	// Not the viewer's to talk to, so addressed by its id.
+	address: "~0199a3a0-0000-7000-8000-000000000181",
 	visibility: "personal",
 	pinned: false,
 	permissions: {
