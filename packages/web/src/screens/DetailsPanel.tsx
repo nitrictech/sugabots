@@ -1,4 +1,3 @@
-import { useRender } from "@base-ui/react/use-render";
 import type {
 	Bot,
 	ChatContext,
@@ -11,13 +10,14 @@ import type {
 } from "@sugabots/contracts";
 import { connectorMarkFor } from "@sugabots/contracts";
 import { Link } from "@tanstack/react-router";
-import { Monitor, Paperclip, Pencil, RefreshCcw, Settings2 } from "lucide-react";
-import type { ReactNode } from "react";
+import { cn } from "cn";
+import { ChevronRight, Monitor, Paperclip, Pencil, RefreshCcw, Settings2 } from "lucide-react";
 import { useAutomationActions, useAutomations } from "@/lib/automations.ts";
 import { useChatContext } from "@/lib/chat-query.ts";
 import { useComputerGap } from "@/lib/computer-providers.ts";
 import { usableToolCount, useConnectorActions, useConnectors } from "@/lib/connectors.ts";
 import { useDesktopInUse } from "@/lib/desktop.ts";
+import { failureMessage } from "@/lib/failure.ts";
 import { botSettingsLink } from "@/lib/links.ts";
 import { formatCount } from "@/lib/name-list.ts";
 import { projectHeadcount } from "@/lib/project-headcount.ts";
@@ -26,10 +26,15 @@ import { automationStartsLabel } from "@/lib/routine-schedule.ts";
 import { ConnectorMark } from "@/screens/connector-mark.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { ProjectInitial } from "@/shell/SidebarProject.tsx";
-import { Button } from "@/ui/primitives/button.tsx";
+import { Alert } from "@/ui/primitives/alert.tsx";
+import { Button, buttonVariants } from "@/ui/primitives/button.tsx";
+import { Item } from "@/ui/primitives/item.tsx";
+import { Row, Stack } from "@/ui/primitives/layout.tsx";
+import { ListRow } from "@/ui/primitives/list-row.tsx";
+import { ScrollArea } from "@/ui/primitives/scroll-area.tsx";
 import { SpacedText } from "@/ui/primitives/spaced-text.tsx";
 import { Switch } from "@/ui/primitives/switch.tsx";
-import { WarningText } from "@/ui/primitives/warning-text.tsx";
+import { Heading, Text } from "@/ui/primitives/typography.tsx";
 import { ContextMeter, computeUsedPercent } from "./ContextMeter.tsx";
 import { LiveDesktopCard } from "./DesktopViewer.tsx";
 import { FILE_KINDS } from "./file-kinds.tsx";
@@ -38,12 +43,8 @@ import { ParticipantAvatar } from "./ParticipantAvatar.tsx";
 import { ProjectChatActions, type ProjectChatToChange } from "./ProjectChatMenu.tsx";
 import { Expandable, PanelSection, SidePanel } from "./SidePanel.tsx";
 
-/**
- * The Details' scrolling list: a column on a phone, and from a tablet up a
- * stack of floating cards, with room left for their shadows.
- */
-const DETAILS_SCROLL =
-	"tab-bar-clearance no-scrollbar flex min-h-0 flex-1 flex-col overflow-y-auto pb-6 md:gap-2.5 md:p-2 md:pr-4";
+/** Room for the floating cards' shadows on wider screens. */
+const DETAILS_LAYOUT = "flex flex-col pb-6 md:gap-3 md:p-2 md:pr-4";
 
 /** How many rows a list shows before Show more. */
 const FILES_SHOWN = 3;
@@ -78,74 +79,47 @@ export function DetailsPanel({
 	const context = useChatContext(chatId).data;
 	return (
 		<SidePanel label="Details" onClose={onClose} headerless floating>
-			<div className={DETAILS_SCROLL}>
-				{/* On a phone, the bot large in the middle, its name under it, then what can be done with it. */}
-				<div className="flex flex-col items-center gap-2.5 px-4 pt-1 pb-4 text-center md:hidden">
-					<BotAvatar
-						color={bot.color}
-						eyes={bot.eyes}
-						shape={bot.shape}
-						size={DETAILS_FACE_PX}
-						className="shrink-0"
-					/>
-					<div className="flex min-w-0 flex-col gap-0.5 leading-snug">
-						<h3 className="m-0 truncate font-semibold text-foreground text-xl tracking-tight">
-							{bot.name}
-						</h3>
-						<p className="m-0 truncate text-sm text-muted-foreground">
-							{bot.model ? <ModelName modelId={bot.model} /> : "No model chosen"}
-						</p>
-					</div>
-					<div className="flex justify-center gap-7 pt-2">
-						<RoundAction
-							render={<Link {...botSettingsLink(bot)} />}
-							icon={<Settings2 size={20} strokeWidth={1.75} />}
-							label="Settings"
-						/>
-						<RoundAction
-							render={<button type="button" onClick={() => onOpenAutomations()} />}
-							icon={<RefreshCcw size={20} strokeWidth={1.75} />}
-							label="Automations"
-						/>
+			<ScrollArea
+				role="region"
+				aria-label="Bot details"
+				className="min-h-0 flex-1 max-md:mb-(--tab-bar-space)"
+			>
+				<div className={DETAILS_LAYOUT}>
+					<header className="flex flex-col items-center gap-3 px-4 pt-1 pb-4 md:hidden">
+						<BotAvatar color={bot.color} eyes={bot.eyes} shape={bot.shape} size={DETAILS_FACE_PX} />
+						<Stack gap={1} className="w-full">
+							<Heading level={3} align="center" className="wrap-anywhere">
+								{bot.name}
+							</Heading>
+							<Text align="center" size="sm" tone="muted" className="wrap-anywhere">
+								{bot.model ? <ModelName modelId={bot.model} /> : "No model chosen"}
+							</Text>
+						</Stack>
+						<Row gap={2} justify="center" wrap>
+							<Link
+								{...botSettingsLink(bot)}
+								className={cn(buttonVariants({ variant: "outline", size: "lg" }))}
+							>
+								<Settings2 aria-hidden />
+								Settings
+							</Link>
+							<Button variant="outline" size="lg" onClick={() => onOpenAutomations()}>
+								<RefreshCcw aria-hidden />
+								Automations
+							</Button>
+						</Row>
+					</header>
+					<Context bot={bot} memory={context ?? undefined} />
+					<SharedFiles {...contents} />
+					<Computer owner={{ bot }} bot={bot} chatId={chatId} onOpen={onOpenDesktop} />
+					{/* From a tablet up, automations are in the bot's sidebar. */}
+					<div className="contents md:hidden">
+						<Automations bot={bot} onOpen={onOpenAutomations} />
 					</div>
 				</div>
-				<Context bot={bot} memory={context ?? undefined} />
-				<SharedFiles {...contents} />
-				<Computer owner={{ bot }} bot={bot} chatId={chatId} onOpen={onOpenDesktop} />
-				{/* From a tablet up, automations are in the bot's sidebar. */}
-				<div className="contents md:hidden">
-					<Automations bot={bot} onOpen={onOpenAutomations} />
-				</div>
-			</div>
+			</ScrollArea>
 		</SidePanel>
 	);
-}
-
-/** On a phone, one of what can be done with the bot under its name: a round button over its label. */
-function RoundAction({
-	render,
-	icon,
-	label,
-}: {
-	render: useRender.RenderProp;
-	icon: ReactNode;
-	label: string;
-}) {
-	return useRender({
-		render,
-		props: {
-			className:
-				"focus-ring group/action flex w-16 flex-col items-center gap-1.5 rounded-xl text-xs text-foreground",
-			children: (
-				<>
-					<span className="grid size-12 place-items-center rounded-full bg-secondary text-foreground transition-colors group-active/action:bg-foreground/10">
-						{icon}
-					</span>
-					{label}
-				</>
-			),
-		},
-	});
 }
 
 /** Who is in a chat, and the files shared in it, each opening where it is served. */
@@ -195,36 +169,38 @@ export function ProjectDetails({
 }) {
 	return (
 		<SidePanel label="Details" onClose={onClose} headerless floating>
-			<div className={DETAILS_SCROLL}>
-				{/* On a phone, the project's mark large in the middle, the chat's name under it, then what can be done with it. */}
-				<div className="flex flex-col items-center gap-2.5 px-4 pt-1 pb-4 text-center md:hidden">
-					<ProjectInitial project={project} size="xl" />
-					<div className="flex min-w-0 flex-1 flex-col gap-0.5 leading-snug">
-						<h3 className="m-0 truncate font-semibold text-foreground text-xl tracking-tight">
-							{name}
-						</h3>
-						<p className="m-0 truncate text-sm text-muted-foreground">
-							<SpacedText parts={[project.name, projectHeadcount({ members, bots })]} />
-						</p>
-					</div>
-					{toChange && (
-						<ProjectChatActions {...toChange}>
-							{({ rename }) => (
-								<div className="flex justify-center gap-7 pt-2">
-									<RoundAction
-										render={<button type="button" onClick={rename} />}
-										icon={<Pencil size={20} strokeWidth={1.75} />}
-										label="Rename"
-									/>
-								</div>
-							)}
-						</ProjectChatActions>
-					)}
+			<ScrollArea
+				role="region"
+				aria-label="Project chat details"
+				className="min-h-0 flex-1 max-md:mb-(--tab-bar-space)"
+			>
+				<div className={DETAILS_LAYOUT}>
+					<header className="flex flex-col items-center gap-3 px-4 pt-1 pb-4 md:hidden">
+						<ProjectInitial project={project} size="xl" />
+						<Stack gap={1} className="w-full">
+							<Heading level={3} align="center" className="wrap-anywhere">
+								{name}
+							</Heading>
+							<Text align="center" size="sm" tone="muted" className="wrap-anywhere">
+								<SpacedText parts={[project.name, projectHeadcount({ members, bots })]} />
+							</Text>
+						</Stack>
+						{toChange && (
+							<ProjectChatActions {...toChange}>
+								{({ rename }) => (
+									<Button variant="outline" size="lg" onClick={rename}>
+										<Pencil aria-hidden />
+										Rename
+									</Button>
+								)}
+							</ProjectChatActions>
+						)}
+					</header>
+					<Members participants={contents.participants} signedIn={signedIn} />
+					{computer && <Computer owner={{ project }} {...computer} />}
+					<SharedFiles {...contents} />
 				</div>
-				<Members participants={contents.participants} signedIn={signedIn} />
-				{computer && <Computer owner={{ project }} {...computer} />}
-				<SharedFiles {...contents} />
-			</div>
+			</ScrollArea>
 		</SidePanel>
 	);
 }
@@ -240,7 +216,7 @@ function Members({
 	if (participants.length === 0) return null;
 	return (
 		<PanelSection title="Members">
-			<ul className="m-0 flex list-none flex-col p-0">
+			<ul>
 				{participants.map((participant) => (
 					<ParticipantRow key={participant.id} participant={participant} signedIn={signedIn} />
 				))}
@@ -263,30 +239,22 @@ function SharedFiles({
 					const Icon = file.type === "file" ? Paperclip : FILE_KINDS[file.kind].Icon;
 					const label = (
 						<>
-							<span className="grid size-6 shrink-0 place-items-center rounded-sm border border-border text-muted-foreground">
-								<Icon aria-hidden size={12} strokeWidth={2} />
-							</span>
-							<span className="min-w-0 flex-1 truncate text-xs text-foreground max-md:text-sm">
+							<Icon aria-hidden size={16} className="shrink-0" />
+							<Text size="sm" weight="medium" className="wrap-anywhere">
 								{file.name}
-							</span>
+							</Text>
 						</>
 					);
-					const row =
-						"focus-ring -mx-1.5 flex h-8 items-center gap-2.5 rounded-md px-1.5 transition-colors hover:bg-accent max-md:h-11 max-md:gap-3 max-md:active:bg-accent";
 					return (
 						<li key={file.id}>
 							{file.type === "file" ? (
-								<a href={buildFileUrl(file.id)} target="_blank" rel="noreferrer" className={row}>
-									{label}
-								</a>
-							) : (
-								<button
-									type="button"
-									className={`${row} w-full text-left`}
-									onClick={() => openWrittenFile(file.id)}
+								<ListRow
+									render={<a href={buildFileUrl(file.id)} target="_blank" rel="noreferrer" />}
 								>
 									{label}
-								</button>
+								</ListRow>
+							) : (
+								<ListRow onClick={() => openWrittenFile(file.id)}>{label}</ListRow>
 							)}
 						</li>
 					);
@@ -304,24 +272,31 @@ function ParticipantRow({
 	signedIn: CurrentUser;
 }) {
 	return (
-		<li className="flex h-8 items-center gap-2.5 max-md:h-11 max-md:gap-3">
-			<span aria-hidden className="contents">
-				<ParticipantAvatar participant={participant} size={22} />
-			</span>
-			<span className="min-w-0 flex-1 truncate text-xs text-foreground max-md:text-sm">
-				{participant.name}
-				{participant.id === signedIn.id && <span className="text-muted-foreground"> (you)</span>}
-			</span>
-			<span className="text-muted-foreground text-xs">
-				{participant.kind === "bot" ? "Bot" : "Member"}
-			</span>
+		<li>
+			<Item size="xs">
+				<span aria-hidden>
+					<ParticipantAvatar participant={participant} size={24} />
+				</span>
+				<Text weight="medium" className="min-w-0 flex-1 wrap-anywhere">
+					{participant.name}
+					{participant.id === signedIn.id && (
+						<Text tone="muted" weight="normal">
+							{" "}
+							(you)
+						</Text>
+					)}
+				</Text>
+				<Text size="xs" tone="muted">
+					{participant.kind === "bot" ? "Bot" : "Member"}
+				</Text>
+			</Item>
 		</li>
 	);
 }
 
 /**
  * The bot's automations, each opening beside the chat with its runs, with a switch to
- * pause or resume it for whoever may manage them, and See all, which opens
+ * pause or resume it for whoever may manage them, and All automations, which opens
  * them all beside the chat.
  */
 function Automations({
@@ -333,63 +308,65 @@ function Automations({
 	onOpen: (automationId?: string) => void;
 }) {
 	const automations = useAutomations(bot.defaultProjectId);
-	const actions = useAutomationActions();
+	const { update } = useAutomationActions();
 	const list = automations.data ?? [];
 	if (list.length === 0) return null;
 	return (
 		<PanelSection
 			title="Automations"
 			end={
-				<Button variant="ghost" size="xs" className="rounded-sm" onClick={() => onOpen()}>
+				<Button variant="ghost" size="sm" onClick={() => onOpen()}>
 					All automations
 				</Button>
 			}
 		>
 			<Expandable items={list} shown={AUTOMATIONS_SHOWN}>
-				{(automation) => (
-					<li key={automation.id} className="flex items-center gap-3 py-1 max-md:min-h-11">
-						<button
-							type="button"
-							onClick={() => onOpen(automation.id)}
-							className="focus-ring flex min-w-0 flex-1 flex-col rounded-sm text-left leading-snug hover:[&>span:first-child]:underline"
-						>
-							<span className="truncate text-xs text-foreground max-md:text-sm">
-								{automation.name}
-							</span>
-							{automationStartsLabel(automation) && (
-								<span className="truncate text-muted-foreground text-xs">
-									{automationStartsLabel(automation)}
-								</span>
+				{(automation) => {
+					const starts = automationStartsLabel(automation);
+					const isUpdateTarget = update.variables?.automationId === automation.id;
+					return (
+						<li key={automation.id} className="flex flex-wrap items-center gap-3">
+							<div className="min-w-0 flex-1">
+								<ListRow onClick={() => onOpen(automation.id)}>
+									<Text className="min-w-0 wrap-anywhere" size="sm" weight="medium">
+										{automation.name}
+										{starts && (
+											<Text className="block" size="xs" tone="muted" weight="normal">
+												{starts}
+											</Text>
+										)}
+									</Text>
+								</ListRow>
+							</div>
+							<Switch
+								aria-label={`${automation.name} on`}
+								checked={automation.state === "enabled"}
+								disabled={
+									!bot.permissions.resources.manageAutomations ||
+									(isUpdateTarget && update.isPending)
+								}
+								onCheckedChange={(on) =>
+									update.mutate({
+										projectId: automation.projectId,
+										automationId: automation.id,
+										json: { state: on ? "enabled" : "paused" },
+									})
+								}
+							/>
+							{isUpdateTarget && update.error && (
+								<Alert variant="destructive">{failureMessage(update.error)}</Alert>
 							)}
-						</button>
-						<Switch
-							aria-label={`${automation.name} on`}
-							checked={automation.state === "enabled"}
-							disabled={
-								!bot.permissions.resources.manageAutomations ||
-								(actions.update.isPending &&
-									actions.update.variables?.automationId === automation.id)
-							}
-							onCheckedChange={(on) =>
-								actions.update.mutate({
-									projectId: automation.projectId,
-									automationId: automation.id,
-									json: { state: on ? "enabled" : "paused" },
-								})
-							}
-						/>
-					</li>
-				)}
+						</li>
+					);
+				}}
 			</Expandable>
 		</PanelSection>
 	);
 }
 
 /**
- * What the bot works with in the chat: the apps it can reach, which are its
- * connectors, with how many of their tools it may use, each opening the
- * bot's settings, and how full its short-term memory is. A connector whose
- * sign-in expired says so instead, with a sign-in for someone who may.
+ * The bot's connectors and short-term memory. A connector opens the bot's
+ * settings unless its sign-in expired, when it offers a way to sign in again.
  */
 function Context({ bot, memory }: { bot: Bot; memory: ChatContext | undefined }) {
 	const connectors = useConnectors(bot.defaultProjectId);
@@ -401,44 +378,47 @@ function Context({ bot, memory }: { bot: Bot; memory: ChatContext | undefined })
 	return (
 		<PanelSection title="Context">
 			{list.length > 0 && (
-				<div className="flex flex-col gap-0.5">
-					<h4 className="m-0 font-normal text-muted-foreground text-xs">Connectors</h4>
-					<ul className="m-0 flex list-none flex-col p-0">
+				<Stack gap={1}>
+					<Heading level={4} variant="label">
+						Connectors
+					</Heading>
+					<ul>
 						{list.map((connector) => (
 							<li key={connector.id}>
 								{connector.signInExpired ? (
-									<ExpiredTool bot={bot} connector={connector} />
+									<ExpiredConnector bot={bot} connector={connector} />
 								) : (
-									<Link
-										{...botSettingsLink(bot)}
-										className="focus-ring -mx-1.5 flex h-8 items-center gap-2.5 rounded-md px-1.5 transition-colors hover:bg-accent max-md:h-11 max-md:gap-3 max-md:active:bg-accent"
-									>
+									<Item size="xs" render={<Link {...botSettingsLink(bot)} />}>
 										<ConnectorMark
 											markId={connectorMarkFor(connector)}
 											name={connector.name}
 											size="md"
 										/>
-										<span className="min-w-0 flex-1 truncate text-xs text-foreground max-md:text-sm">
+										<Text weight="medium" className="min-w-0 flex-1 wrap-anywhere">
 											{connector.name}
-										</span>
-										<span className="shrink-0 text-muted-foreground text-xs">
+										</Text>
+										<Text tone="muted" size="xs">
 											{formatCount(usableToolCount(connector), "tool", "tools")}
-										</span>
-									</Link>
+										</Text>
+									</Item>
 								)}
 							</li>
 						))}
 					</ul>
-				</div>
+				</Stack>
 			)}
 			{memory && (
-				<div className="flex flex-col gap-1.5 pt-1">
-					<h4 className="m-0 flex font-normal text-muted-foreground text-xs">
-						<span className="flex-1">Memory</span>
-						<span className="font-mono">{computeUsedPercent(memory)}%</span>
-					</h4>
+				<Stack gap={2}>
+					<Row justify="between">
+						<Heading level={4} variant="label">
+							Memory
+						</Heading>
+						<Text tone="muted" size="xs">
+							{computeUsedPercent(memory)}%
+						</Text>
+					</Row>
 					<ContextMeter context={memory} />
-				</div>
+				</Stack>
 			)}
 		</PanelSection>
 	);
@@ -468,41 +448,46 @@ function Computer({
 			{hasComputer && inUse ? (
 				<LiveDesktopCard chatId={chatId} botId={bot.id} botName={bot.name} onOpen={onOpen} />
 			) : (
-				<button
-					type="button"
-					onClick={onOpen}
-					className="focus-ring flex aspect-video w-full flex-col items-center justify-center gap-2 rounded-lg border border-border text-muted-foreground text-xs transition-colors hover:border-muted-foreground hover:text-foreground"
-				>
-					<Monitor aria-hidden size={16} strokeWidth={1.75} />
+				<Button variant="ghost" size="lg" onClick={onOpen}>
+					<Monitor aria-hidden />
 					{hasComputer ? "Not running" : "No computer"}
-				</button>
+					<ChevronRight aria-hidden className="ml-auto" />
+				</Button>
 			)}
 		</PanelSection>
 	);
 }
 
 /** A connector whose sign-in expired: its name, why the bot can't use it, and a sign-in for someone who may. */
-function ExpiredTool({ bot, connector }: { bot: Bot; connector: Connector }) {
-	const actions = useConnectorActions(bot.defaultProjectId);
+function ExpiredConnector({ bot, connector }: { bot: Bot; connector: Connector }) {
+	const { signIn } = useConnectorActions(bot.defaultProjectId);
 	return (
-		<div className="-mx-1.5 flex items-center gap-2.5 px-1.5 py-1 max-md:gap-3">
-			<ConnectorMark markId={connectorMarkFor(connector)} name={connector.name} size="md" />
-			<div className="flex min-w-0 flex-1 flex-col gap-1">
-				<span className="truncate text-foreground text-xs max-md:text-sm">{connector.name}</span>
-				<WarningText className="text-warning text-xs">Sign-in expired</WarningText>
-			</div>
-			{bot.permissions.resources.manageConnectors && (
-				<Button
-					variant="secondary"
-					size="sm"
-					className="shrink-0"
-					aria-label={`Sign in to ${connector.name}`}
-					disabled={actions.signIn.isPending}
-					onClick={() => actions.signIn.mutate({ connectorId: connector.id })}
-				>
-					Sign in
-				</Button>
+		<Alert variant="destructive">
+			<Row gap={2}>
+				<ConnectorMark markId={connectorMarkFor(connector)} name={connector.name} size="md" />
+				<Stack className="min-w-0 flex-1 wrap-anywhere">
+					<Text weight="medium" tone="foreground">
+						{connector.name}
+					</Text>
+					<Text size="xs">Sign-in expired</Text>
+				</Stack>
+				{bot.permissions.resources.manageConnectors && (
+					<Button
+						variant="secondary"
+						size="sm"
+						aria-label={`Sign in to ${connector.name}`}
+						disabled={signIn.isPending}
+						onClick={() => signIn.mutate({ connectorId: connector.id })}
+					>
+						Sign in
+					</Button>
+				)}
+			</Row>
+			{signIn.error && (
+				<Text size="xs" className="wrap-anywhere">
+					{failureMessage(signIn.error)}
+				</Text>
 			)}
-		</div>
+		</Alert>
 	);
 }

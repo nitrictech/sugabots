@@ -7,14 +7,16 @@ import type {
 } from "@sugabots/contracts";
 import { automationTriggers, testMember } from "@sugabots/contracts/testing";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { HttpResponse, http } from "msw";
 import { useEffect, useState } from "react";
 import { expect, fn, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
-import { growthDesk } from "@/shell/story-fixtures.test-support.ts";
+import { growthDesk, revenue } from "@/shell/story-fixtures.test-support.ts";
 import { storyModel } from "@/story-app.test-support.tsx";
 import { Surface } from "@/ui/primitives/surface.tsx";
-import { DetailsPanel } from "./DetailsPanel.tsx";
+import { DetailsPanel, ProjectDetails } from "./DetailsPanel.tsx";
 
+const API = import.meta.env.VITE_API_URL;
 const WORKSPACE = growthDesk.workspaceId;
 
 const signedIn: CurrentUser = {
@@ -129,7 +131,11 @@ const meta = preview.meta({
 		function WithQueries(Story, context) {
 			const [queryClient] = useState(() => {
 				const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
-				client.setQueryData(["automations", "project", growthDesk.defaultProjectId], automations);
+				client.setQueryData(["computer-providers", WORKSPACE, "access"], { enabled: false });
+				client.setQueryData(
+					["automations", "project", growthDesk.defaultProjectId],
+					context.parameters.automations ?? automations,
+				);
 				client.setQueryData(
 					["connectors", growthDesk.defaultProjectId],
 					context.parameters.connectors ?? connectors,
@@ -147,7 +153,10 @@ const meta = preview.meta({
 						},
 					],
 				);
-				client.setQueryData(["chat-context", chatId], measuredContext);
+				client.setQueryData(
+					["chat-context", chatId],
+					context.parameters.unmeasured ? null : measuredContext,
+				);
 				return client;
 			});
 			useEffect(() => () => queryClient.clear(), [queryClient]);
@@ -194,7 +203,8 @@ export const OnAPhone = meta.story({
 	play: async ({ canvas }) => {
 		await expect(canvas.getByRole("heading", { name: "Growth Desk" })).toBeVisible();
 		await expect(canvas.getByText(storyModel.displayName)).toBeVisible();
-		await expect(canvas.getByText("Settings")).toBeVisible();
+		await expect(canvas.getByRole("link", { name: "Settings" })).toBeVisible();
+		await expect(canvas.getByRole("button", { name: "Automations" })).toBeVisible();
 	},
 });
 
@@ -225,5 +235,111 @@ export const SignInExpired = meta.story({
 		await waitFor(() => expect(within(tools).getByText("Sign-in expired")).toBeVisible());
 		await expect(within(tools).getByRole("button", { name: "Sign in to Linear" })).toBeVisible();
 		await expect(within(tools).getAllByText("1 tool")).toHaveLength(2);
+	},
+});
+
+/** The sign-in action stays beside the connector and becomes available again after an error. */
+export const SignInFailed = meta.story({
+	parameters: SignInExpired.input.parameters,
+	loaders: [() => ({ signIn: Promise.withResolvers<void>() })],
+	beforeEach({ msw, loaded }) {
+		msw.use(
+			http.post(`${API}/projects/:projectId/connectors/:connectorId/oauth/start`, async () => {
+				await loaded.signIn.promise;
+				return HttpResponse.json(
+					{ _tag: "BadRequest", message: "Couldn't start sign-in. Try again." },
+					{ status: 400 },
+				);
+			}),
+		);
+	},
+	play: async ({ canvas, loaded, userEvent }) => {
+		const signIn = canvas.getByRole("button", { name: "Sign in to Linear" });
+		await userEvent.click(signIn);
+		try {
+			await expect(signIn).toBeDisabled();
+		} finally {
+			loaded.signIn.resolve();
+		}
+		await expect(await canvas.findByText("Couldn't start sign-in. Try again.")).toBeVisible();
+		await expect(signIn).toBeEnabled();
+	},
+});
+
+/** A chat with no files or measured memory and a bot with no connectors or automations. */
+export const EmptyOnAPhone = meta.story({
+	globals: { viewport: { value: "iphone12", isRotated: false } },
+	parameters: { connectors: [], automations: [], unmeasured: true },
+	args: { bot: { ...growthDesk, model: null } },
+	render: (args) => <DetailsPanel {...args} contents={{ ...args.contents, files: [] }} />,
+	play: async ({ canvas }) => {
+		await expect(canvas.getByText("No model chosen")).toBeVisible();
+		await expect(canvas.queryByRole("heading", { name: /Context|Files|Automations/ })).toBeNull();
+		await expect(canvas.getByRole("button", { name: "No computer" })).toBeEnabled();
+	},
+});
+
+/** Opening an automation and switching it off are independent keyboard actions. */
+export const PauseFailed = meta.story({
+	globals: { viewport: { value: "iphone12", isRotated: false } },
+	beforeEach({ msw }) {
+		msw.use(
+			http.patch(`${API}/projects/:projectId/automations/:automationId`, () =>
+				HttpResponse.json(
+					{ _tag: "Forbidden", message: "You can't pause this automation." },
+					{ status: 403 },
+				),
+			),
+		);
+	},
+	play: async ({ args, canvas, userEvent }) => {
+		const open = canvas.getByRole("button", { name: /Overnight outbound/ });
+		open.focus();
+		await userEvent.tab();
+		const toggle = canvas.getByRole("switch", { name: "Overnight outbound on" });
+		await expect(toggle).toHaveFocus();
+		await userEvent.keyboard(" ");
+		await expect(await canvas.findByRole("alert")).toHaveTextContent(
+			"You can't pause this automation.",
+		);
+		await expect(toggle).toBeChecked();
+		await expect(args.onOpenAutomations).not.toHaveBeenCalled();
+	},
+});
+
+const chatName = "Pricing options for the Northwind renewal";
+const proposal = {
+	type: "written_file",
+	id: "0199a3a0-0000-7000-8000-0000000005f8",
+	kind: "slides",
+	name: "NorthwindEnterpriseRenewalProposalForDecember",
+} as const;
+
+/** Members can read the full chat and file names and open a written file without leaving the chat. */
+export const ProjectChatOnAPhone = meta.story({
+	globals: { viewport: { value: "iphone12", isRotated: false } },
+	render: ({ contents, onClose }) => (
+		<ProjectDetails
+			project={revenue}
+			name={chatName}
+			toChange={{ chatId, name: chatName }}
+			members={members.length}
+			bots={revenue.botCount ?? 0}
+			signedIn={signedIn}
+			contents={{ ...contents, files: [...contents.files, proposal] }}
+			onClose={onClose}
+		/>
+	),
+	play: async ({ args, canvas, userEvent }) => {
+		const rename = canvas.getByRole("button", { name: "Rename" });
+		rename.focus();
+		await userEvent.tab();
+		await expect(canvas.getByRole("button", { name: proposal.name })).toHaveFocus();
+		await userEvent.keyboard("{Enter}");
+		await expect(args.contents.openWrittenFile).toHaveBeenCalledWith(proposal.id);
+		await expect(canvas.getByRole("link", { name: "northwind-pricing.pdf" })).toHaveAttribute(
+			"target",
+			"_blank",
+		);
 	},
 });
