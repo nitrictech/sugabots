@@ -121,7 +121,7 @@ export const automationAcceptsWork = Effect.fn("Run.automationAcceptsWork")(func
  * whatever its last run did. `latestRunState` is the state of its latest
  * run, null before it has one: a column of `latestRunOf` where a query joins
  * it, else looked up. The lists, the sidebar, the details panel and the
- * Personal Assistant all count failing automations by this.
+ * workspace guide all count failing automations by this.
  */
 export function automationFailing(
 	latestRunState: SQLWrapper = latestRunStateOf(automation.id),

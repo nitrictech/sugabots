@@ -15,8 +15,6 @@ import {
 } from "../bots.ts";
 import {
 	AdministratorInEveryPrivateBot,
-	AssistantHandleFixed,
-	AssistantInstructionsManaged,
 	BotGone,
 	BotHandleReserved,
 	BotNameTaken,
@@ -111,7 +109,7 @@ export const botsContracts = {
 	}),
 	"bots.update": OperationContract.make("bots.update", {
 		description:
-			"Change a bot you manage: its name, handle, avatar, description, instructions, model, tools, computer use, or whether it is public or private. A bot made private leaves every public project, once each it leads has another lead. Making a bot public clears its member list. Whether a bot is personal is chosen when it is made and never changes. Of a Personal Assistant, all but its instructions and handle.",
+			"Change a bot you manage: its name, handle, avatar, description, instructions, model, tools, computer use, or whether it is public or private. A bot made private leaves every public project, once each it leads has another lead. Making a bot public clears its member list. Whether a bot is personal is chosen when it is made and never changes.",
 		input: Schema.Struct({ botId: uuidSchema, changes: botUpdateSchema }),
 		output: botSchema,
 		errors: [
@@ -123,8 +121,6 @@ export const botsContracts = {
 			BotGone,
 			SystemBotImmutable,
 			PersonalVisibilityFixed,
-			AssistantInstructionsManaged,
-			AssistantHandleFixed,
 			LeadsProjects,
 		],
 		changes: true,
@@ -156,7 +152,7 @@ export const botsContracts = {
 			/** The bot's settings page, where members read and change what was saved. */
 			settingsUrl: Schema.String,
 		}),
-		errors: [...refusals, BotGone, AssistantInstructionsManaged, ...approvalAndFenceRefusals],
+		errors: [...refusals, BotGone, ...approvalAndFenceRefusals],
 		changes: true,
 		http: {
 			kind: "heldBack",

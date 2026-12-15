@@ -107,7 +107,6 @@ export function toBot(
 		shape: row.shape,
 		createdBy: row.createdBy,
 		visibility: row.visibility,
-		assistant: row.assistantOf !== null,
 		pinned: viewer.pinned,
 		defaultProjectId: row.defaultProjectId,
 		permissions,

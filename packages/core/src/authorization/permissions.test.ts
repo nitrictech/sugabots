@@ -31,28 +31,18 @@ const actor = (workspaceRole: WorkspaceRole | undefined, memberId = ALICE): Acto
 const publicBotBy = (createdById: string | null): BotFacts => ({
 	visibility: "public",
 	createdById,
-	assistantOf: null,
 	memberIds: [],
 });
 
 const privateBotBy = (createdById: string, memberIds: readonly string[]): BotFacts => ({
 	visibility: "private",
 	createdById,
-	assistantOf: null,
 	memberIds,
 });
 
 const personalBotBy = (createdById: string): BotFacts => ({
 	visibility: "personal",
 	createdById,
-	assistantOf: null,
-	memberIds: [],
-});
-
-const assistantOf = (memberId: string): BotFacts => ({
-	visibility: "personal",
-	createdById: memberId,
-	assistantOf: memberId,
 	memberIds: [],
 });
 
@@ -380,7 +370,6 @@ describe("bot actions", () => {
 		"a viewer may %s on a personal bot of their own, as an editor may",
 		(permission) => {
 			expect(mayOnBot(actor("viewer"), permission, personalBotBy(ALICE))).toBe(true);
-			expect(mayOnBot(actor("viewer"), permission, assistantOf(ALICE))).toBe(true);
 		},
 	);
 

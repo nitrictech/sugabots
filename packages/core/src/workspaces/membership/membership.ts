@@ -98,7 +98,7 @@ export interface Interface {
 	readonly rename: <P>(isMember: IsMember<P>, name: string) => Effect.Effect<CurrentUser>;
 	/** The workspaces the member is in, in the order they joined them. */
 	readonly workspaces: <P>(isMember: IsMember<P>) => Effect.Effect<readonly Workspace[]>;
-	/** A workspace owned by the member, with its system bots, built-in providers and their Personal Assistant. */
+	/** A workspace owned by the member, with its system bots and built-in providers. */
 	readonly create: <P>(
 		isMember: IsMember<P>,
 		details: NewWorkspace,
@@ -168,7 +168,7 @@ export interface Interface {
 	readonly invitation: <P, I>(
 		holds: HoldsInvitation<P, I>,
 	) => Effect.Effect<InvitationPreview, never, Transaction>;
-	/** Lets the invitation's holder in, with their Personal Assistant. */
+	/** Lets the invitation's holder in, with their starter bot if the workspace offers a model. */
 	readonly accept: <P, I>(
 		holds: HoldsInvitation<P, I>,
 	) => Effect.Effect<{ workspaceId: string }, ResourceHidden, Transaction>;
@@ -780,9 +780,8 @@ export const layer = layerNoDeps.pipe(
 
 /**
  * Makes a workspace owned by `ownerId`, with its system bots, its default
- * search provider, its built-in model providers and the owner's Personal
- * Assistant: what `create` does once it has proved who asks. The seeds make
- * theirs with it, the way the app does.
+ * search provider and its built-in model providers: what `create` does once
+ * it has proved who asks. The seeds make theirs with it, the way the app does.
  */
 export const createWorkspace = (ownerId: string, details: NewWorkspace) =>
 	transaction(

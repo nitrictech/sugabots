@@ -435,8 +435,6 @@
 			},
 			"errors": {
 				"ActionForbidden": 403,
-				"AssistantHandleFixed": 400,
-				"AssistantInstructionsManaged": 400,
 				"BotGone": 404,
 				"BotHandleReserved": 400,
 				"BotNameTaken": 409,

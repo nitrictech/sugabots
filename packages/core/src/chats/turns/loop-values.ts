@@ -30,10 +30,8 @@ export interface TurnSetting {
 		readonly model: string;
 		/** Whether its model takes images, which tools can then show it. */
 		readonly acceptsImages: boolean;
-		/** What it is told to be: its own instructions, or for a Personal Assistant, Sugabots'. */
+		/** What it is told to be: its own instructions. */
 		readonly instructions: string;
-		/** On a Personal Assistant: the member it is for, who made it. */
-		readonly assistantOf: string | null;
 		/** Whether everyone in the workspace reaches it, or only its creator. */
 		readonly visibility: BotVisibility;
 		/** Built-in tools an admin switched off for this bot, by key. */

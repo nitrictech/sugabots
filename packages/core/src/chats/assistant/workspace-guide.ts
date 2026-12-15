@@ -63,15 +63,15 @@ export const make = Effect.gen(function* () {
 					const workspaceId = reach.workspace.value;
 					const workspaceSlug = yield* workspaceSlugOf(workspaceId);
 					const listedProjects = yield* projectsListedTo(workspaceId, canRead.actor.memberId);
-					// The bot reading the guide is among the bots its member reaches, as are
-					// their Personal Assistants, but neither is a bot to suggest to them: each
-					// is only named for its failing automations. Nor is a bot they see but
-					// can't talk to, as an admin sees others' personal bots.
+					// The bot reading the guide is among the bots its member reaches, but is
+					// no bot to suggest to them: it is only named for its failing automations.
+					// Nor is a bot they see but can't talk to, as an admin sees others'
+					// personal bots.
 					const reader = canRead.inWorkspace.principal.value;
 					const readingBot = reader._tag === "BotForAsker" ? reader.bot : undefined;
 					const reachedBots = yield* bots.list(canRead);
 					const workspaceBots = reachedBots.filter(
-						(bot) => bot.id !== readingBot && !bot.assistant && bot.permissions.talk,
+						(bot) => bot.id !== readingBot && bot.permissions.talk,
 					);
 					const failing = yield* query((db) => failingAutomationsByProject(db, workspaceId, reach));
 					const unreadMentions = yield* view.unreadMentions(canRead, reach, LISTED_ITEMS);

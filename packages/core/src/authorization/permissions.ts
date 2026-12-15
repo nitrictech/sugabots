@@ -152,11 +152,6 @@ export interface ProjectFacts {
 export type BotFacts = {
 	visibility: BotVisibility;
 	createdById: string | null;
-	/**
-	 * On a Personal Assistant: the member it is for, who made it. Null for any
-	 * other bot. Whose it is, as for any bot, is `createdById`'s to say.
-	 */
-	assistantOf: string | null;
 } & ({ readonly privateMemberId: string | null } | { readonly memberIds: readonly string[] });
 
 const ADMINISTRATOR_WORKSPACE_GRANTS: readonly WorkspacePermission[] = [

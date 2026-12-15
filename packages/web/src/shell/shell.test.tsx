@@ -692,24 +692,23 @@ describe("someone else's personal bot an administrator sees listed", () => {
 		);
 	});
 
-	it("opens the selected member's Personal Assistant settings even when assistants share its handle", async () => {
-		const assistant = {
+	it("opens another member's personal bot's settings even when it shares a handle with yours", async () => {
+		const junos = {
 			...theirs,
-			assistant: true,
-			name: "Juno's Personal Assistant",
+			name: "Juno's Assistant",
 			handle: starterBot.handle,
 		};
-		client.api.bots.list.mockReturnValue(Effect.succeed([assistant, starterBot]));
+		client.api.bots.list.mockReturnValue(Effect.succeed([junos, starterBot]));
 		mount("/suga/bots");
 
-		fireEvent.click(await screen.findByRole("link", { name: assistant.name }));
+		fireEvent.click(await screen.findByRole("link", { name: junos.name }));
 
-		await screen.findByRole("heading", { name: assistant.name });
+		await screen.findByRole("heading", { name: junos.name });
 		expect(screen.queryByRole("textbox", { name: "Name" })).toBeNull();
 		fireEvent.click(screen.getByRole("link", { name: "Open connectors" }));
 		await waitFor(() =>
 			expect(client.api.connectors.list).toHaveBeenCalledWith({
-				params: { projectId: assistant.defaultProjectId },
+				params: { projectId: junos.defaultProjectId },
 			}),
 		);
 	});

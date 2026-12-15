@@ -46,7 +46,7 @@ import { SYSTEM_BOTS } from "./system-bots.ts";
 
 /**
  * The only writer of `bot`, `bot_member` and `pinned_bot`: the bots members
- * make, each member's Personal Assistants, and the workspace's system bots, of
+ * make, their starter bots among them, and the workspace's system bots, of
  * which only the model ever changes. Each bot but a system bot gets its
  * default project as it is made, from the `bot_default_project` trigger, and
  * it goes with it.
@@ -126,9 +126,9 @@ export interface Interface {
 	 */
 	readonly fillMissingSystemBotModels: (workspaceId: string, model: string) => Effect.Effect<void>;
 	/**
-	 * Points every personal bot with no model at `model`: the Personal
-	 * Assistants made before the workspace offered one. One already on a model
-	 * keeps it.
+	 * Points every personal bot with no model at `model`: those made as
+	 * Personal Assistants before the workspace offered one. One already on a
+	 * model keeps it.
 	 */
 	readonly fillMissingPersonalBotModels: (
 		workspaceId: string,

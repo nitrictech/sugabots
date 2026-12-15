@@ -112,39 +112,6 @@ export class SystemBotMissing
 	}
 }
 
-/** A Personal Assistant's instructions are written and kept by Sugabots. */
-export class AssistantInstructionsManaged
-	extends Schema.TaggedError<AssistantInstructionsManaged>()("AssistantInstructionsManaged", {})
-	implements DomainError
-{
-	readonly isRetryable = false;
-	override readonly [ErrorReporter.severity] = "Info" as const;
-	override get message() {
-		return "A Personal Assistant's instructions are Sugabots', not its member's";
-	}
-	get userMessage() {
-		return userText`A Personal Assistant's instructions are kept by Sugabots, so they can't be changed`;
-	}
-}
-
-/**
- * A Personal Assistant keeps the handle it was made with, which tells it apart
- * from its member's others, as their addresses in the web app do.
- */
-export class AssistantHandleFixed
-	extends Schema.TaggedError<AssistantHandleFixed>()("AssistantHandleFixed", {})
-	implements DomainError
-{
-	readonly isRetryable = false;
-	override readonly [ErrorReporter.severity] = "Info" as const;
-	override get message() {
-		return "A Personal Assistant's handle can't change";
-	}
-	get userMessage() {
-		return userText`A Personal Assistant keeps the handle it was made with`;
-	}
-}
-
 /**
  * Whether a bot is personal is chosen when it is made and never changes: no
  * bot becomes personal, and a personal bot, whose chats hold what its creator

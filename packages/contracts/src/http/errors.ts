@@ -226,8 +226,6 @@ export const failureForError = {
 	AdministratorInEveryPrivateBot: BadRequest,
 	AdministratorInEveryProject: BadRequest,
 	CreatorInOwnPrivateBot: BadRequest,
-	AssistantHandleFixed: BadRequest,
-	AssistantInstructionsManaged: BadRequest,
 	AutomationRepositoryNotConnected: BadRequest,
 	AutomationTriggerKindChanged: BadRequest,
 	AutomationTriggerRejected: BadRequest,

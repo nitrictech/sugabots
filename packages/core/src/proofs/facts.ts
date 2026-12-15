@@ -162,7 +162,6 @@ const reachFactsWhere = (
 				defaultOfId: defaultOfBot.id,
 				defaultOfVisibility: defaultOfBot.visibility,
 				defaultOfCreatedBy: defaultOfBot.createdById,
-				defaultOfAssistantOf: defaultOfBot.assistantOf,
 				defaultOfHasMember: memberId ? isBotMember(defaultOfBot.id, memberId) : sql<boolean>`false`,
 				role: membership.role,
 				projectMemberId: projectMember.id,
@@ -215,7 +214,6 @@ const reachFactsWhere = (
 									id: row.defaultOfId,
 									visibility: row.defaultOfVisibility,
 									createdById: row.defaultOfCreatedBy,
-									assistantOf: row.defaultOfAssistantOf,
 									privateMemberId: row.defaultOfHasMember ? memberId : null,
 								}
 							: null,
@@ -290,7 +288,6 @@ export const findBotRecord = (
 				workspace: bot.workspaceId,
 				visibility: bot.visibility,
 				createdById: bot.createdById,
-				assistantOf: bot.assistantOf,
 				memberIds: who ? sql<string[]>`'[]'::json` : botMemberIds(bot.id),
 				hasMember: memberId ? isBotMember(bot.id, memberId) : sql<boolean>`false`,
 				systemBotKey: bot.systemBotKey,
@@ -313,7 +310,6 @@ export const findBotRecord = (
 			workspace: row.workspace,
 			visibility: row.visibility,
 			createdById: row.createdById,
-			assistantOf: row.assistantOf,
 			...(who
 				? { privateMemberId: row.hasMember ? memberId : null }
 				: { memberIds: row.memberIds }),
@@ -424,8 +420,7 @@ export function memberReachesBot(
 /**
  * Whether `actor` may restrict the bot: delete it or switch off its
  * automations and connectors, without reaching it, as an admin does another
- * member's personal bot, a Personal Assistant included. A system bot can't be
- * restricted.
+ * member's personal bot. A system bot can't be restricted.
  */
 export function restrictsBot(actor: Actor, bot: { readonly systemBot: boolean }): boolean {
 	return administers(actor) && !bot.systemBot;

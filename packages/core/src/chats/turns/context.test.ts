@@ -155,15 +155,12 @@ describe("modelPrompt", () => {
 		expect(instruction).not.toContain("You are in one of your chats");
 	});
 
-	it("tells the bot who can reach it: everyone, its members, its creator, or its member", () => {
+	it("tells the bot who can reach it: everyone, its members, or its creator", () => {
 		const promptFor = (bot: Partial<TurnContext["bot"]>) =>
 			modelPrompt({ ...context(), bot: { ...context().bot, ...bot } }, environment()).system;
 		expect(promptFor({ visibility: "public" })).toContain("You are public");
 		expect(promptFor({ visibility: "private" })).toContain("You are private");
 		expect(promptFor({ visibility: "personal" })).toContain("You are a personal bot");
-		expect(promptFor({ visibility: "personal", assistantOf: crypto.randomUUID() })).toContain(
-			"You are a Personal Assistant",
-		);
 	});
 
 	it("names the built-in tools on offer, and says nothing about them when there are none", () => {
@@ -627,7 +624,6 @@ function context(): EditableContext {
 			disabledTools: [],
 			usesComputer: false,
 			naturalBrowsing: false,
-			assistantOf: null,
 			visibility: "public",
 			color: "orange",
 			acceptsImages: false,

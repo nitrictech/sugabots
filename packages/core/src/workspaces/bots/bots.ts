@@ -12,8 +12,6 @@ import {
 } from "@sugabots/contracts";
 import {
 	AdministratorInEveryPrivateBot,
-	AssistantHandleFixed,
-	AssistantInstructionsManaged,
 	type BotGone,
 	type BotHandleReserved,
 	type BotNameTaken,
@@ -64,8 +62,7 @@ import { BotStore } from "./bot-store.ts";
 
 /**
  * A workspace's bots, for operations that have proved what each call needs:
- * those members make, each member's Personal Assistants, and the system bots
- * it sets up once. Each method takes the workspace and the bot from its
+ * those members make and the system bots it sets up once. Each method takes the workspace and the bot from its
  * proofs, and returns bots as the member acting sees them, permissions and
  * all. Whatever a bot runs on has to be a model the workspace offers.
  */
@@ -81,9 +78,9 @@ export interface Interface {
 		bot: Omit<NewBot, "visibility">,
 	) => Effect.Effect<Bot, ModelNotEnabled | BotNameTaken | BotHandleReserved | ResourceHidden>;
 	/**
-	 * Changes the bot. A Personal Assistant's member changes all but its
-	 * instructions, handle and visibility; a bot managing itself in its own chats, only its instructions and
-	 * description, which its interview writes. Changes to visibility and
+	 * Changes the bot, but never whether it is personal; a bot managing itself
+	 * in its own chats changes only its instructions and description, which its
+	 * interview writes. Changes to visibility and
 	 * computer use require `authority` to be a `CanChangeBotReach`, proved under
 	 * its workspace's lock. Made private, it leaves every public project,
 	 * refused while it leads one. Records `bot.changed` for those who reach it,
@@ -102,21 +99,18 @@ export interface Interface {
 		| BotGone
 		| SystemBotImmutable
 		| PersonalVisibilityFixed
-		| AssistantInstructionsManaged
-		| AssistantHandleFixed
 		| LeadsProjects
 		| ResourceHidden
 	>;
 	/**
 	 * Replaces the instructions and description of the bot `canManage` is
 	 * about, which is all a bot changes of itself, in its own chats and once
-	 * its asker approves. A Personal Assistant's instructions are Sugabots'.
-	 * Records `bot.changed` for those who reach it.
+	 * its asker approves. Records `bot.changed` for those who reach it.
 	 */
 	readonly saveInstructions: <P, B, X>(
 		canManage: CanManageBot<P, B>,
 		approved: Approved<P, X, [B], "bots.saveInstructions">,
-	) => Effect.Effect<Bot, AssistantInstructionsManaged | BotGone | ResourceHidden | FenceRefusal>;
+	) => Effect.Effect<Bot, BotGone | ResourceHidden | FenceRefusal>;
 	/** The members of the bot, by name: a private bot's, and none of any other. */
 	readonly members: <P, B>(reach: ReachesBot<P, B>) => Effect.Effect<BotMember[]>;
 	/** Adds `member` to the private bot. Adding somebody already one of its members changes nothing. */
@@ -230,7 +224,6 @@ export const make = Effect.gen(function* () {
 					if (changesPersonal(facts.visibility, changes.visibility)) {
 						return yield* new PersonalVisibilityFixed();
 					}
-					if (facts.assistantOf !== null) yield* refuseAssistantsFixedFields(changes);
 					// A cleared model names none to check.
 					if (changes.model != null) {
 						yield* modelProviders.requireEnabled(workspace, changes.model);
@@ -332,7 +325,6 @@ export const make = Effect.gen(function* () {
 				"saveInstructions",
 				Effect.gen(function* () {
 					const { workspace, facts, actor } = canManage;
-					if (facts.assistantOf !== null) return yield* new AssistantInstructionsManaged();
 					const saved = yield* transaction(
 						Effect.gen(function* () {
 							// Its asker must still manage the bot as the write commits.
@@ -420,18 +412,6 @@ function changedFields(changes: BotUpdate): (keyof BotUpdate)[] {
 		(field) => changes[field] !== undefined,
 	);
 }
-
-/**
- * Refuses `changes` to what a Personal Assistant keeps whoever manages it: its
- * instructions, which are Sugabots', and its handle, which tells it apart from
- * its member's others. That it is personal, as every bot that is, never changes.
- */
-const refuseAssistantsFixedFields = (changes: BotUpdate) =>
-	Effect.gen(function* () {
-		const changed = changedFields(changes);
-		if (changed.includes("instructions")) return yield* new AssistantInstructionsManaged();
-		if (changed.includes("handle")) return yield* new AssistantHandleFixed();
-	});
 
 /**
  * Who a bot reached is shown to, with what they may do: the member acting,

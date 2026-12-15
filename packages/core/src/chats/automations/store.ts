@@ -736,8 +736,8 @@ export function endingOf(run: schema.RunRow): Turns.Ended | undefined {
 }
 
 /**
- * Pauses the departing member's personal bots' automations, their Personal
- * Assistants' included, clearing their failure pauses and routine times.
+ * Pauses the departing member's personal bots' automations, clearing their
+ * failure pauses and routine times.
  */
 export const pauseDepartingMembersAutomations = (departing: {
 	workspaceId: string;

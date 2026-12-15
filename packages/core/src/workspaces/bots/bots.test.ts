@@ -1,17 +1,12 @@
 import type { NewBot, SystemBotKey } from "@sugabots/contracts";
-import {
-	AssistantHandleFixed,
-	AssistantInstructionsManaged,
-	EmptyBotUpdate,
-	PersonalVisibilityFixed,
-} from "@sugabots/contracts/errors/bots";
+import { EmptyBotUpdate } from "@sugabots/contracts/errors/bots";
 import { ActionForbidden, ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { ModelNotEnabled } from "@sugabots/contracts/errors/providers";
 import type { InputOf, RequestOperationName } from "@sugabots/contracts/operations";
 import { and, eq } from "drizzle-orm";
 import { type Context, Effect, Layer } from "effect";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { seedBot, seedModelProvider } from "../../authentication/seed.test-support.ts";
+import { seedModelProvider } from "../../authentication/seed.test-support.ts";
 import { Turns } from "../../chats/turns/turns.ts";
 import { Computers } from "../../computers/computers.ts";
 import { ProjectComputers } from "../../computers/project-computers.ts";
@@ -498,71 +493,6 @@ describe.skipIf(!process.env.DATABASE_URL)("administering bots", () => {
 
 			await expect(
 				starterBots.give({ workspaceId, memberId: leeId, model: OFFERED }),
-			).rejects.toBeInstanceOf(ResourceHidden);
-		});
-	});
-
-	describe("a Personal Assistant", () => {
-		it("can't be made public", async () => {
-			const assistant = await seedBot(workspaceId, {
-				assistantOf: creatorId,
-				visibility: "personal",
-			});
-
-			await expect(
-				administration.update({ botId: assistant.id, changes: { visibility: "public" } }),
-			).rejects.toBeInstanceOf(PersonalVisibilityFixed);
-		});
-
-		it("lets its member change all but its instructions, handle and visibility", async () => {
-			const assistant = await seedBot(workspaceId, {
-				assistantOf: creatorId,
-				visibility: "personal",
-			});
-
-			expect(
-				await administration.update({
-					botId: assistant.id,
-					changes: {
-						name: "Friday",
-						color: "green",
-						description: "Mine",
-						model: ALSO_OFFERED,
-						disabledTools: ["automations"],
-						naturalBrowsing: true,
-					},
-				}),
-			).toMatchObject({
-				name: "Friday",
-				description: "Mine",
-				model: ALSO_OFFERED,
-				disabledTools: ["automations"],
-				naturalBrowsing: true,
-			});
-			const fixed = [
-				[{ handle: "friday" }, AssistantHandleFixed],
-				[{ instructions: "Be brief." }, AssistantInstructionsManaged],
-				[{ visibility: "public" }, PersonalVisibilityFixed],
-			] as const;
-			for (const [changes, refusal] of fixed) {
-				await expect(
-					administration.update({ botId: assistant.id, changes }),
-				).rejects.toBeInstanceOf(refusal);
-			}
-		});
-
-		it("is shown to an admin as another member's personal bot is: listed, but neither talked to nor changed", async () => {
-			const assistant = await seedBot(workspaceId, {
-				assistantOf: await anEditor(),
-				visibility: "personal",
-			});
-
-			expect(await listedTo(administration, assistant.id)).toMatchObject({
-				assistant: true,
-				permissions: { talk: false },
-			});
-			await expect(
-				administration.update({ botId: assistant.id, changes: { name: "Friday" } }),
 			).rejects.toBeInstanceOf(ResourceHidden);
 		});
 	});

@@ -23,8 +23,8 @@ import { SYSTEM_BOTS } from "./system-bots.ts";
 
 /**
  * The bots in a workspace that `actor` sees, by name: those they reach, and,
- * for an administrator, every personal bot too, Personal Assistants included,
- * which they see listed but can't open. Each says whether `actor` pinned it. System bots are not here.
+ * for an administrator, every personal bot too, which they see listed but
+ * can't open. Each says whether `actor` pinned it. System bots are not here.
  */
 export const visibleMemberFacingBots = (workspaceId: string, actor: Actor) =>
 	query((db) =>

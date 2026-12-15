@@ -46,7 +46,6 @@ const chief = {
 	naturalBrowsing: false,
 	createdBy: { ...member, image: null },
 	visibility: "public",
-	assistant: false,
 	pinned: true,
 	defaultProjectId: "0199a3a0-0000-7000-8000-000000000211",
 	permissions: BOT_PERMISSIONS,

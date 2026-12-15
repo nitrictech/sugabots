@@ -14,7 +14,7 @@ import type { HoldsWorkspaceLock } from "./workspace-lock.ts";
 
 /**
  * P may delete the bot B, with its default project: one of B's managers, or
- * an admin restricting it without reaching it, a Personal Assistant included.
+ * an admin restricting it without reaching it, as for a member's personal bot.
  * A bot in its own chats changes only its interview-written settings, so it
  * deletes nothing. Deleting it changes who reaches what, so it is proved
  * under B's workspace's lock, including when deletion has already started.

@@ -338,7 +338,6 @@ function selectBotFacts(bot: SQL, member: SQL): SQL {
 		'id', ${bot}.id,
 		'visibility', ${bot}.visibility,
 		'createdById', ${bot}.created_by_id,
-		'assistantOf', ${bot}.assistant_of,
 		'privateMemberId', case when ${isBotMember(sql`${bot}.id`, member)} then ${member} end
 	) end`;
 }

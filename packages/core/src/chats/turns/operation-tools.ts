@@ -36,8 +36,6 @@ function isOfferedIn(
 	setting: StepTurn["setting"],
 ) {
 	if (name === "chats.startBriefedChat" && !canWriteBrief(setting.reason)) return false;
-	// A Personal Assistant's instructions are Sugabots', so it has none of its own to save.
-	if (name === "bots.saveInstructions" && setting.bot.assistantOf !== null) return false;
 	if (name === "automations.createWithRoutine" || name === "automations.updateInChat") {
 		if (setting.projectId === null) return false;
 		if (

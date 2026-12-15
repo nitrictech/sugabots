@@ -21,7 +21,7 @@ import { defineProof, type Named, type Proof } from "./proof.ts";
 /**
  * P is an admin of the bot B's workspace, and so may delete B or switch off
  * its automations and connectors without reaching it, as admins may a
- * personal bot, a Personal Assistant included. A system bot can't be
+ * personal bot. A system bot can't be
  * restricted. A bot acting for its asker gets it only in
  * member bounds; a run never does.
  */

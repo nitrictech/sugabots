@@ -15,7 +15,6 @@ import {
 import { automationRun, chatCompaction, message, turn } from "../../database/schema.ts";
 import { modelAcceptsImages } from "../../providers/model-providers/model-provider-reads.ts";
 import { processLayer, Tier } from "../../tiers.ts";
-import { STARTER_BOT_INSTRUCTIONS } from "../../workspaces/bots/starter-bot-instructions.ts";
 import { ChatEvents } from "../chat-events.ts";
 import { ChatEvent } from "../events.ts";
 import { messageTextWithPlacedParts } from "../store/message-text.ts";
@@ -170,9 +169,7 @@ export const make = Effect.gen(function* () {
 					handle: speaker.handle,
 					model,
 					acceptsImages,
-					instructions:
-						speaker.assistantOf === null ? speaker.instructions : STARTER_BOT_INSTRUCTIONS,
-					assistantOf: speaker.assistantOf,
+					instructions: speaker.instructions,
 					visibility: speaker.visibility,
 					disabledTools: speaker.disabledTools,
 					usesComputer: speaker.usesComputer,
@@ -483,7 +480,6 @@ const SPEAKER_COLUMNS = {
 	disabledTools: true,
 	usesComputer: true,
 	naturalBrowsing: true,
-	assistantOf: true,
 	visibility: true,
 } as const;
 

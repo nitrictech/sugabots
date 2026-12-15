@@ -10,7 +10,7 @@ import { uuidSchema } from "./uuid.ts";
  *
  * A bot belongs to its workspace. It is public, for everyone in the
  * workspace; private, for its members; or personal, for the member who made
- * it, whose permissions it acts with. A Personal Assistant is a personal bot.
+ * it, whose permissions it acts with.
  * Public bots can be added to any project, private bots to private projects.
  */
 
@@ -105,9 +105,8 @@ export const HANDLE_MAX_LENGTH = 48;
 /**
  * How a bot is addressed in a message: `@trip-planner`. Lower case, so that
  * a mention typed by hand matches. A public or private bot's is unique within
- * the workspace; a personal bot's, Personal Assistants' included, only among
- * one member's personal bots: `@personal-assistant`, then
- * `@personal-assistant-2`.
+ * the workspace; a personal bot's only among one member's personal bots:
+ * `@assistant`, then `@assistant-2`.
  */
 export const handleSchema = Schema.String.check(
 	Schema.isMinLength(1),
@@ -117,7 +116,7 @@ export const handleSchema = Schema.String.check(
 	}),
 );
 
-/** The handle a bot or member gets from their name: `Personal Assistant` becomes `personal-assistant`. */
+/** The handle a bot or member gets from their name: `Trip Planner` becomes `trip-planner`. */
 export function handleFromName(name: string): string {
 	return slugify(name) || "bot";
 }
@@ -201,11 +200,6 @@ export const botSchema = Schema.Struct({
 	createdBy: Schema.NullOr(namedMemberSchema),
 	/** Whether everyone in the workspace sees it, only its members, or only its creator. */
 	visibility: botVisibilitySchema,
-	/**
-	 * Whether it is a Personal Assistant: a personal bot, always, whose
-	 * instructions Sugabots keeps. An administrator sees others' listed.
-	 */
-	assistant: Schema.Boolean,
 	/** Whether the member asking pinned it to their sidebar. */
 	pinned: Schema.Boolean,
 	/**

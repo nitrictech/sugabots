@@ -165,8 +165,7 @@ export const workspaceContracts = {
 		},
 	}),
 	"workspaces.create": OperationContract.make("workspaces.create", {
-		description:
-			"Make a workspace, owned by you, with its system bots, built-in providers and your Personal Assistant.",
+		description: "Make a workspace, owned by you, with its system bots and built-in providers.",
 		input: newWorkspaceSchema,
 		output: workspaceSchema,
 		errors: [...memberRefusals, SlugTaken, SlugShapedLikeUuid, TimeZoneUnknown],
@@ -340,7 +339,7 @@ export const workspaceContracts = {
 	}),
 	"workspaces.acceptInvitation": OperationContract.make("workspaces.acceptInvitation", {
 		description:
-			"Accept an invitation sent to you, joining its workspace with your Personal Assistant. Accepting again changes nothing.",
+			"Accept an invitation sent to you, joining its workspace, with a starter bot of your own if it offers a model. Accepting again changes nothing.",
 		input: anInvitation,
 		output: acceptedInvitationSchema,
 		errors: [...workspaceRefusals, EmailUnverified],

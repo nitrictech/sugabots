@@ -466,9 +466,6 @@ const ACTS_FOR_CREATOR =
 
 /** Who can talk to the bot and read its instructions. */
 function whoReachesYou(context: TurnContext): string {
-	if (context.bot.assistantOf !== null) {
-		return `You are a Personal Assistant: only your member talks to you or reads this chat. ${ACTS_FOR_CREATOR}`;
-	}
 	switch (context.bot.visibility) {
 		case "personal":
 			return `You are a personal bot: only the member who made you can talk to you or read your chats. Workspace admins can also read your instructions and manage your settings. ${ACTS_FOR_CREATOR}`;
