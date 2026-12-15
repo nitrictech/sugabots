@@ -120,7 +120,7 @@ function RailGroup({ ruled = false, children }: { ruled?: boolean; children: Rea
 			{ruled && <SidebarSeparator />}
 			<SidebarGroup>
 				<SidebarGroupContent className="px-1.5 md:px-0">
-					<SidebarMenu>{children}</SidebarMenu>
+					<SidebarMenu className="gap-0.5">{children}</SidebarMenu>
 				</SidebarGroupContent>
 			</SidebarGroup>
 		</>

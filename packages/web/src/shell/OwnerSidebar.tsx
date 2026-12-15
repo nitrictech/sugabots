@@ -75,7 +75,7 @@ export function OwnerSidebar({
 				<SidebarGroup>
 					<SidebarGroupContent>
 						<nav aria-label={`${name}'s pages`}>
-							<SidebarMenu>
+							<SidebarMenu className="gap-0.5">
 								<PageItem
 									// Exact, as every bot's and project's page is under the workspace's.
 									link={
