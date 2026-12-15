@@ -265,28 +265,28 @@ export function FileBreadcrumb({ owner }: { owner: ResourceOwner }) {
 
 export function FileListView(directory: FileDirectoryProps) {
 	const { owner, files, newFile, createError } = directory;
-	if (files !== "loading" && files !== "failed" && files.length === 0) {
-		return (
-			<Page title="Files" parent={<OwnerCrumb owner={owner} />} place={{ kind: "owner", owner }}>
-				{createError && (
-					<div className="px-4 pt-4">
-						<Alert variant="destructive">{createError}</Alert>
-					</div>
-				)}
-				<EmptyState
-					title={`No files from ${ownerName(owner)} yet`}
-					page="fill"
-					icon={<FolderOpen strokeWidth={1.75} />}
-					actions={newFile && <NewFile {...newFile} />}
-				>
-					Documents, slide decks and files shared in chats appear here.
-				</EmptyState>
-			</Page>
-		);
-	}
+	const empty = files !== "loading" && files !== "failed" && files.length === 0;
 	return (
-		<Page label="Files" parent={<OwnerCrumb owner={owner} />} place={{ kind: "owner", owner }}>
-			<FileDirectory {...directory} />
+		<Page title="Files" parent={<OwnerCrumb owner={owner} />} place={{ kind: "owner", owner }}>
+			{empty ? (
+				<>
+					{createError && (
+						<div className="px-4 pt-4">
+							<Alert variant="destructive">{createError}</Alert>
+						</div>
+					)}
+					<EmptyState
+						title={`No files from ${ownerName(owner)} yet`}
+						page="fill"
+						icon={<FolderOpen strokeWidth={1.75} />}
+						actions={newFile && <NewFile {...newFile} />}
+					>
+						Documents, slide decks and files shared in chats appear here.
+					</EmptyState>
+				</>
+			) : (
+				<FileDirectory {...directory} />
+			)}
 		</Page>
 	);
 }
@@ -465,9 +465,10 @@ function FileDirectory({
 		<DirectoryBody>
 			<Stack gap={4}>
 				<Row justify="between" gap={2}>
-					<Heading level={1} size="2xl">
+					{/* The page header already announces the title. */}
+					<Text aria-hidden size="2xl" weight="semibold">
 						Files
-					</Heading>
+					</Text>
 					{/* An empty list moves New file into the empty state, closing an open menu. */}
 					{files !== "loading" && newFile && <NewFile {...newFile} />}
 				</Row>

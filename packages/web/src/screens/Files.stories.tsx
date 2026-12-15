@@ -183,6 +183,8 @@ export const List = meta.story({
 		/>
 	),
 	play: async ({ canvas, userEvent }) => {
+		const title = canvas.getByRole("heading", { level: 1, name: "Files" });
+		await expect(title.closest("header")).toHaveTextContent(`${revenue.name}/Files`);
 		// The row link covers the icon and time but leaves File actions clickable.
 		function hitAtCenter(target: Element) {
 			const { x, y, width, height } = target.getBoundingClientRect();
