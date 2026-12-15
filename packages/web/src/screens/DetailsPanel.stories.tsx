@@ -261,7 +261,9 @@ export const SignInFailed = meta.story({
 		} finally {
 			loaded.signIn.resolve();
 		}
-		await expect(await canvas.findByText("Couldn't start sign-in. Try again.")).toBeVisible();
+		await waitFor(() =>
+			expect(canvas.getByText("Couldn't start sign-in. Try again.")).toBeVisible(),
+		);
 		await expect(signIn).toBeEnabled();
 	},
 });
