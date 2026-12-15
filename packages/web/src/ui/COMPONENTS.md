@@ -84,6 +84,7 @@ See [Files](http://localhost:6006/?path=/story/views-files--list) and [long name
 
 - Keep one page heading with the primary action at the other end of the row. Put a full-width `FilterField` below it.
 - Use `Stack gap={6}` between groups. Put each level-two `Heading` and a flexible `Separator` side by side in a `Row`. Name the `ul` with `aria-labelledby` pointing to the heading. Omit empty groups when filtering.
+- In Files, keep Today and Yesterday above rows that show only a time. Show Earlier only after another visible group. When [only older files](http://localhost:6006/?path=/story/views-files--only-older-files) remain, including after filtering, put the dated rows directly below the filter.
 - In each `li`, render the whole `Item` as the link so its focus ring includes the icon, name, details and time. Keep the actions button beside the link as a separate tab stop.
 - Let names wrap, including long words. Use small muted text for details. Move the time from the right edge to the details on a phone.
 

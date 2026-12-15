@@ -501,8 +501,8 @@ function FileDirectory({
 				byDay(
 					files.filter((file) => matched.has(file)),
 					now,
-				).map(({ day, files }) => (
-					<FileDayGroup key={day} day={day}>
+				).map(({ day, files }, index) => (
+					<FileDayGroup key={day} heading={index === 0 && day === "Earlier" ? undefined : day}>
 						{files.map((file) => {
 							const changedAt = fileTime(file.updatedAt, day, now);
 							return isMessageFile(file) ? (
@@ -711,17 +711,19 @@ function byDay(files: readonly ListedFile[], now: Date) {
 	});
 }
 
-function FileDayGroup({ day, children }: { day: DayGroup; children: ReactNode }) {
+function FileDayGroup({ heading, children }: { heading?: DayGroup; children: ReactNode }) {
 	const headingId = useId();
 	return (
 		<Stack gap={1.5}>
-			<Row gap={3}>
-				<Heading level={2} size="sm" id={headingId} className="shrink-0">
-					{day}
-				</Heading>
-				<Separator aria-hidden className="min-w-0 flex-1" />
-			</Row>
-			<ul aria-labelledby={headingId} className="flex flex-col gap-1">
+			{heading && (
+				<Row gap={3}>
+					<Heading level={2} size="sm" id={headingId} className="shrink-0">
+						{heading}
+					</Heading>
+					<Separator aria-hidden className="min-w-0 flex-1" />
+				</Row>
+			)}
+			<ul aria-labelledby={heading && headingId} className="flex flex-col gap-1">
 				{children}
 			</ul>
 		</Stack>

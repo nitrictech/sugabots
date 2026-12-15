@@ -226,6 +226,26 @@ export const List = meta.story({
 	},
 });
 
+/** With only older files, the dates on the rows give all the context the list needs. */
+export const OnlyOlderFiles = meta.story({
+	render: () => (
+		<FileListView
+			owner={{ project: revenue }}
+			files={[deck, plan, brief, dashboard]}
+			now={new Date("2026-10-08T09:30:00.000Z")}
+			newFile={newFile}
+		/>
+	),
+	play: async ({ canvas }) => {
+		await expect(canvas.queryByRole("heading", { level: 2 })).toBeNull();
+		const rows = within(canvas.getByRole("list")).getAllByRole("listitem");
+		await expect(rows).toHaveLength(4);
+		for (const row of rows) {
+			await expect(timeIn(row)).toBeVisible();
+		}
+	},
+});
+
 /** Filter by file title or attachment name in list order. Escape clears the filter. */
 export const FilterFiles = meta.story({
 	render: () => (
@@ -246,10 +266,16 @@ export const FilterFiles = meta.story({
 		await expect(canvas.getByRole("list", { name: "Yesterday" })).toBeVisible();
 		await expect(canvas.getAllByRole("heading", { level: 2 })).toHaveLength(1);
 		await expect(canvas.getByRole("heading", { level: 1, name: "Files" })).toBeVisible();
+		await userEvent.clear(filter);
+		await userEvent.type(filter, "pipeline");
+		await waitFor(() => expect(rows()).toHaveLength(1));
+		await expect(rows()[0]).toHaveTextContent(dashboard.title);
+		await expect(canvas.queryByRole("heading", { level: 2 })).toBeNull();
 		await userEvent.keyboard("{Escape}");
 		await expect(filter).toHaveValue("");
 		await expect(filter).toHaveFocus();
 		await waitFor(() => expect(rows()).toHaveLength(4));
+		await expect(canvas.getByRole("list", { name: "Earlier" })).toBeVisible();
 	},
 });
 
