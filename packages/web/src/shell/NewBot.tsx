@@ -509,12 +509,7 @@ function Tile({
 	return (
 		<FieldLabel htmlFor={id} className="aspect-square max-w-16">
 			<Field orientation="horizontal" className="relative h-full justify-center">
-				<RadioGroupItem
-					id={id}
-					value={value}
-					aria-label={label}
-					className="absolute top-0 right-0 overflow-hidden data-unchecked:sr-only"
-				/>
+				<RadioGroupItem id={id} value={value} aria-label={label} className="absolute sr-only" />
 				{children}
 			</Field>
 		</FieldLabel>
