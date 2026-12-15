@@ -4,6 +4,7 @@ import type { ContentProps } from "./content.ts";
 const variants = {
 	background: "bg-background text-foreground",
 	muted: "bg-muted",
+	popover: "bg-popover text-popover-foreground shadow-md",
 	card: "overflow-hidden rounded-xl border bg-card text-card-foreground",
 };
 
@@ -42,7 +43,8 @@ type Padding = keyof typeof horizontal & keyof typeof vertical;
 
 /**
  * Give a region a background, border or rounded corners. Use the card variant for
- * rows that share an outer border. Use Card for a header, content and actions.
+ * rows that share an outer border and the popover variant for a toolbar floating over
+ * the page. Use Card for a header, content and actions.
  * Keep the surface passive. A ListRow inside it can open a link or run an action.
  */
 export function Surface({
@@ -59,7 +61,11 @@ export function Surface({
 	padding?: Padding | { x?: Padding; y?: Padding };
 } & (
 		| { variant: "card"; radius?: never; border?: never }
-		| { variant?: "background" | "muted"; radius?: keyof typeof radii; border?: boolean }
+		| {
+				variant?: "background" | "muted" | "popover";
+				radius?: keyof typeof radii;
+				border?: boolean;
+		  }
 	)) {
 	const { x, y } = typeof padding === "number" ? { x: padding, y: padding } : (padding ?? {});
 	return (

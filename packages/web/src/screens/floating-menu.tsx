@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Separator } from "@/ui/primitives/separator.tsx";
+import { Surface } from "@/ui/primitives/surface.tsx";
 
 /** The space between the text and a menu floating just above it. */
 export const MENU_GAP_PX = 6;
@@ -44,9 +45,17 @@ export function FloatingMenu({
 			onMouseDown={(event) => {
 				if (!(event.target instanceof HTMLInputElement)) event.preventDefault();
 			}}
-			className="fixed z-40 flex w-max flex-wrap items-center gap-0.5 rounded-lg border border-border bg-popover p-1 shadow-md"
+			className="fixed z-40 w-max"
 		>
-			{children}
+			<Surface
+				variant="popover"
+				border
+				radius="lg"
+				padding={1}
+				className="flex flex-wrap items-center gap-0.5"
+			>
+				{children}
+			</Surface>
 		</div>,
 		document.body,
 	);
