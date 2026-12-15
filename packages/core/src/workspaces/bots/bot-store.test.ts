@@ -1,4 +1,4 @@
-import type { NewBot } from "@sugabots/contracts";
+import { HANDLE_MAX_LENGTH, type NewBot } from "@sugabots/contracts";
 import { Effect } from "effect";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { bot } from "../../database/schema.ts";
@@ -153,6 +153,18 @@ describe.skipIf(!process.env.DATABASE_URL)("bots, against Postgres", () => {
 		).rejects.toMatchObject({ _tag: "BotNameTaken", field: "handle" });
 	});
 
+	it("numbers a member's personal bots whose name makes a handle too long to number in full", async () => {
+		const name = "A".repeat(HANDLE_MAX_LENGTH);
+		const handles = [];
+		for (let made = 0; made < 3; made += 1) {
+			handles.push(
+				(await create(editorId, { name, model: "model", visibility: "personal" })).handle,
+			);
+		}
+		const cut = "a".repeat(HANDLE_MAX_LENGTH - "-2".length);
+		expect(handles).toEqual(["a".repeat(HANDLE_MAX_LENGTH), `${cut}-2`, `${cut}-3`]);
+	});
+
 	it("keeps a personal bot off a public bot's handle, though a public bot may take a personal bot's", async () => {
 		const triage = await create(adminId, { name: "Triage", model: "model" });
 		const diary = await create(editorId, { name: "Diary", model: "model", visibility: "personal" });
@@ -177,7 +189,7 @@ describe.skipIf(!process.env.DATABASE_URL)("bots, against Postgres", () => {
 		expect((await create(adminId, { name: "Diary", model: "model" })).handle).toBe(diary.handle);
 	});
 
-	it("addresses a personal bot by its handle for its creator, and by its id for anyone else or once a public bot has its handle", async () => {
+	it("addresses a personal bot by its handle for its creator, even once a public bot takes it, and by its id for anyone else", async () => {
 		const addressOf = async (memberId: string, botId: string) =>
 			(await visibleTo(memberId)).find(({ id }) => id === botId)?.address;
 		const diary = await create(editorId, { name: "Diary", model: "model", visibility: "personal" });
@@ -186,8 +198,9 @@ describe.skipIf(!process.env.DATABASE_URL)("bots, against Postgres", () => {
 		expect(await addressOf(adminId, diary.id)).toBe(`~${diary.id}`);
 
 		const shared = await create(adminId, { name: "Diary", model: "model" });
-		expect(await addressOf(editorId, shared.id)).toBe(diary.handle);
-		expect(await addressOf(editorId, diary.id)).toBe(`~${diary.id}`);
+		expect(await addressOf(editorId, diary.id)).toBe(diary.handle);
+		expect(await addressOf(editorId, shared.id)).toBe(`~${shared.id}`);
+		expect(await addressOf(adminId, shared.id)).toBe(shared.handle);
 	});
 
 	it("refuses @here and @channel as a handle, given or taken from the name", async () => {

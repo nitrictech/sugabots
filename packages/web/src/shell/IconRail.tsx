@@ -35,7 +35,7 @@ export function IconRail({
 	projects,
 	bots,
 	currentProjectSlug,
-	currentBotHandle,
+	currentBotAddress,
 	footer,
 }: {
 	/** The viewer's Personal Assistants, oldest first, with how each stands. */
@@ -45,7 +45,7 @@ export function IconRail({
 	/** The bots the viewer pinned, with how each stands. */
 	bots: readonly BotStanding[];
 	currentProjectSlug: string | undefined;
-	currentBotHandle: string | undefined;
+	currentBotAddress: string | undefined;
 	/** You, at its foot. */
 	footer: ReactNode;
 }) {
@@ -76,7 +76,7 @@ export function IconRail({
 								<BotPlace
 									key={assistant.bot.id}
 									standing={assistant}
-									current={assistant.bot.handle === currentBotHandle}
+									current={assistant.bot.address === currentBotAddress}
 								/>
 							))}
 						</RailGroup>
@@ -101,7 +101,7 @@ export function IconRail({
 								<BotPlace
 									key={standing.bot.id}
 									standing={standing}
-									current={standing.bot.handle === currentBotHandle}
+									current={standing.bot.address === currentBotAddress}
 								/>
 							))}
 						</RailGroup>

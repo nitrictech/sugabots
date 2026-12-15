@@ -632,6 +632,8 @@ function isReservedHandle(handle: string): boolean {
  */
 const freePersonalHandle = (workspaceId: string, createdById: string, base: string) =>
 	Effect.gen(function* () {
+		// Numbering cuts a long base to fit, so the search starts from the shortest cut.
+		const stem = numberedHandle(base, NUMBERED_HANDLES_SEARCHED).replace(/-\d+$/, "");
 		const near = yield* query((db) =>
 			db
 				.select({ handle: bot.handle })
@@ -640,7 +642,7 @@ const freePersonalHandle = (workspaceId: string, createdById: string, base: stri
 					and(
 						eq(bot.workspaceId, workspaceId),
 						isNull(bot.systemBotKey),
-						like(bot.handle, `${base}%`),
+						like(bot.handle, `${stem}%`),
 						or(ne(bot.visibility, "personal"), eq(bot.createdById, createdById)),
 					),
 				),
@@ -650,6 +652,9 @@ const freePersonalHandle = (workspaceId: string, createdById: string, base: stri
 		while (taken.has(numberedHandle(base, number))) number += 1;
 		return numberedHandle(base, number);
 	});
+
+/** How far {@link freePersonalHandle} counts for certain: past it, a long name's numbered handles are cut shorter than it searches. */
+const NUMBERED_HANDLES_SEARCHED = 999;
 
 /** `base` for the first, then `base-2` and on, cut to fit a handle's length. */
 function numberedHandle(base: string, number: number): string {

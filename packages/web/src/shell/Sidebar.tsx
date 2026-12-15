@@ -92,7 +92,7 @@ export function Sidebar() {
 				projects={projectStandings}
 				bots={botStandings}
 				currentProjectSlug={place.projectSlug}
-				currentBotHandle={place.botHandle}
+				currentBotAddress={place.botAddress}
 				assistantOpen={place.atHome}
 				view={place.view}
 				workspace={workspace}
@@ -109,7 +109,7 @@ export function Sidebar() {
 							assistants={assistantStandings}
 							bots={botStandings}
 							currentProjectSlug={place.projectSlug}
-							currentBotHandle={place.botHandle}
+							currentBotAddress={place.botAddress}
 							footer={
 								<SidebarFootControls
 									view={place.view}
@@ -155,7 +155,7 @@ export function sidebarBots(bots: readonly Bot[]): Bot[] {
 function useOwnerInView(place: SidebarPlace): ResourceOwner | undefined {
 	const { bots } = useBots();
 	const { data: projects } = useProjects();
-	const bot = place.botHandle === undefined ? undefined : findBot(bots, place.botHandle);
+	const bot = place.botAddress === undefined ? undefined : findBot(bots, place.botAddress);
 	if (bot?.permissions.talk) return { bot };
 	const project =
 		place.projectSlug === undefined ? undefined : findProject(projects, place.projectSlug);
@@ -172,8 +172,8 @@ export function useNestedSidebarOpen(): boolean {
 interface SidebarPlace {
 	/** The project the address is in, if any. */
 	projectSlug: string | undefined;
-	/** The bot the address is in, if any. */
-	botHandle: string | undefined;
+	/** The address of the bot the page is in, if any (`Bot.address`). */
+	botAddress: string | undefined;
 	/** Which of the bot's or project's own pages is open, if one is. */
 	ownerPage: OwnerSidebarPage;
 	/** Whether the workspace's home is open, which is the oldest Personal Assistant's page. */
@@ -198,7 +198,7 @@ function useSidebarPlace(): SidebarPlace {
 				: undefined;
 	return {
 		projectSlug: project,
-		botHandle: bot,
+		botAddress: bot,
 		ownerPage: OWNER_PAGE_NAMES.find(
 			(page) =>
 				matchRoute({ to: `/$workspace/bots/$bot/${page}`, fuzzy: true }) ||
@@ -219,7 +219,7 @@ export function SidebarView({
 	projects,
 	bots,
 	currentProjectSlug,
-	currentBotHandle,
+	currentBotAddress,
 	assistantOpen = false,
 	view,
 	workspace,
@@ -240,8 +240,8 @@ export function SidebarView({
 	bots: readonly BotStanding[];
 	/** The project the page open is in, while it is in one. */
 	currentProjectSlug?: string;
-	/** The bot the page open is about, while it is about one. */
-	currentBotHandle?: string;
+	/** The address of the bot the page open is about, while it is about one (`Bot.address`). */
+	currentBotAddress?: string;
 	/** Whether the oldest Personal Assistant's page is open as the workspace's home. */
 	assistantOpen?: boolean;
 	view: SidebarView | undefined;
@@ -297,7 +297,7 @@ export function SidebarView({
 									key={assistant.bot.id}
 									standing={assistant}
 									selected={
-										(assistantOpen && place === 0) || assistant.bot.handle === currentBotHandle
+										(assistantOpen && place === 0) || assistant.bot.address === currentBotAddress
 									}
 									notificationSettings={notificationSettings}
 								/>
@@ -345,7 +345,7 @@ export function SidebarView({
 							key={standing.bot.id}
 							sub
 							standing={standing}
-							selected={standing.bot.handle === currentBotHandle}
+							selected={standing.bot.address === currentBotAddress}
 							notificationSettings={notificationSettings}
 						/>
 					)}
