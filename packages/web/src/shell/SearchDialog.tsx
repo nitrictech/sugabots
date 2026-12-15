@@ -21,7 +21,7 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { findBot, ownAssistants, useBots } from "@/lib/bots.ts";
+import { findBot, useBots } from "@/lib/bots.ts";
 import { chatFileUrl } from "@/lib/chat-files.ts";
 import { useChatStarter } from "@/lib/chats.ts";
 import { failureMessage } from "@/lib/failure.ts";
@@ -277,7 +277,7 @@ export function SearchButton(props: Pick<IconButtonProps, "children">) {
 
 /**
  * The search box, what `workspaces.search` finds for what is typed, and below
- * it all, always, asking the member's Personal Assistant, which is what Enter
+ * it all, always, asking the member's oldest personal bot, which is what Enter
  * does when nothing matches. Before anything is typed, the chats the member
  * opened last, and what they may start.
  */
@@ -301,7 +301,7 @@ function SearchPanel({
 	const memberId = useSession().member?.id;
 	const { bots } = useBots();
 	const { data: projects } = useProjects();
-	const assistant = ownAssistants(bots)[0];
+	const asked = oldestOwnPersonalBot(bots);
 	const routeParams = useParams({ strict: false });
 	const [recentChats] = useState(() =>
 		memberId && workspaceId ? readRecentChats(memberId, workspaceId) : [],
@@ -327,16 +327,16 @@ function SearchPanel({
 		ownerOf,
 		newBot,
 		newProject,
-		// An automation is made for the bot or project open, or else for the Personal Assistant.
-		automationOwner: [ownerOpen(bots, projects, routeParams), assistant && { bot: assistant }].find(
+		// An automation is made for the bot or project open, or else for the bot search asks.
+		automationOwner: [ownerOpen(bots, projects, routeParams), asked && { bot: asked }].find(
 			(owner) => owner !== undefined && resourcePermissions(owner).manageAutomations,
 		),
 	});
 	const shown = typed === "" ? beforeTyping : found;
 	const navigate = useNavigate();
 	const navigateToOwnerPage = useNavigateToOwnerPage();
-	// With no assistant there is nothing to ask, and this starts nothing.
-	const asking = useChatStarter({ projectId: assistant?.defaultProjectId ?? "" });
+	// With no bot to ask there is nothing to ask, and this starts nothing.
+	const asking = useChatStarter({ projectId: asked?.defaultProjectId ?? "" });
 	const [askFailed, setAskFailed] = useState(false);
 	// Each choice, and each change to what is typed, outdates the choices before it, and so
 	// does closing, so a chat still starting for an Ask never takes the member anywhere since.
@@ -362,22 +362,20 @@ function SearchPanel({
 		void search.refetch();
 	}
 
-	const ask: Row | undefined = assistant && {
+	const ask: Row | undefined = asked && {
 		id: "ask",
-		label: "Ask your Personal Assistant",
+		label: `Ask ${asked.name}`,
 		detail: asking.isPending ? ["Starting a chat…"] : undefined,
-		icon: (
-			<BotAvatar color={assistant.color} eyes={assistant.eyes} shape={assistant.shape} size={16} />
-		),
+		icon: <BotAvatar color={asked.color} eyes={asked.eyes} shape={asked.shape} size={16} />,
 		does: { kind: "ask" },
 	};
 	const items: RowGroup[] = [...shown, ...(ask ? [{ value: "Ask", items: [ask] }] : [])];
 
-	async function askAssistant(choice: number) {
-		if (!assistant) return;
+	async function askBot(choice: number) {
+		if (!asked) return;
 		if (typed === "") {
 			close();
-			await navigateToOwnerPage({ bot: assistant }, { page: "newChat" });
+			await navigateToOwnerPage({ bot: asked }, { page: "newChat" });
 			return;
 		}
 		setAskFailed(false);
@@ -386,7 +384,7 @@ function SearchPanel({
 		if (started.outcome === "refused") setAskFailed(true);
 		if (started.outcome !== "started") return;
 		close();
-		await navigateToOwnerPage({ bot: assistant }, { page: "chat", chatId: started.chat.chat.id });
+		await navigateToOwnerPage({ bot: asked }, { page: "chat", chatId: started.chat.chat.id });
 	}
 	function choose(row: Row) {
 		const { does } = row;
@@ -416,7 +414,7 @@ function SearchPanel({
 				setAllMatchesOf((chats) => new Set(chats).add(does.chatId));
 				return;
 			case "ask":
-				void askAssistant(latestChoice.current);
+				void askBot(latestChoice.current);
 				return;
 		}
 	}
@@ -507,7 +505,8 @@ function SearchPanel({
 					)}
 					{tooLong && (
 						<p className="m-0 px-2.5 py-6 text-center text-muted-foreground text-sm">
-							{`Search looks for up to ${MAX_SEARCH_CHARACTERS} characters. Your Personal Assistant can take more.`}
+							{`Search looks for up to ${MAX_SEARCH_CHARACTERS} characters.`}
+							{asked && ` ${asked.name} can take more.`}
 						</p>
 					)}
 					{/* Always there, so what it comes to say is announced. */}
@@ -528,7 +527,7 @@ function SearchPanel({
 					)}
 					{askFailed && (
 						<Alert variant="destructive" className="px-2.5 py-2">
-							Couldn't start a chat with your Personal Assistant. Try again.
+							Couldn't start a chat with {asked?.name}. Try again.
 						</Alert>
 					)}
 				</div>
@@ -849,4 +848,19 @@ function earlierRuns(said: { earlierRuns: number; moreEarlierRuns: boolean }): s
 /** A count of what matched, which a search stops at a limit: "1 run matches", "50+ runs match". */
 function howManyMatch(count: number, more: boolean, one: string, many: string): string {
 	return `${count}${more ? "+" : ""} ${count === 1 && !more ? one : many}`;
+}
+
+/**
+ * The bot search asks what is typed: the member's oldest personal bot, their
+ * starter bot unless they deleted it. Only its creator may talk to a personal
+ * bot, so those an administrator sees listed are not theirs.
+ */
+function oldestOwnPersonalBot(bots: readonly Bot[] | undefined): Bot | undefined {
+	return (bots ?? [])
+		.filter((bot) => bot.visibility === "personal" && bot.permissions.talk)
+		.toSorted(
+			(one, other) =>
+				(one.createdAt ?? "").localeCompare(other.createdAt ?? "") ||
+				one.id.localeCompare(other.id),
+		)[0];
 }

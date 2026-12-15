@@ -20,9 +20,8 @@ import { useRequiredWorkspaceId, useWorkspace } from "@/lib/workspace.ts";
  * resolves its handle out of.
  *
  * The API scopes it: every public bot, the private bots you are a member of,
- * and your own personal ones, your Personal Assistants included; an
- * administrator also sees others' personal bots listed, their Personal
- * Assistants included.
+ * and your own personal ones; an administrator also sees others' personal
+ * bots listed.
  */
 export function useBots(): {
 	bots: readonly Bot[] | undefined;
@@ -55,14 +54,6 @@ export function botsQuery(workspaceId: string | undefined) {
 }
 
 /**
- * Whether `bot` is one of the member's own Personal Assistants, rather than
- * another member's, which an administrator sees listed but can't talk to.
- */
-export function isOwnAssistant(bot: Bot): boolean {
-	return bot.assistant && bot.permissions.talk;
-}
-
-/**
  * The bot at `address`: the one the API gives that address for the member
  * looking (`Bot.address`), or any bot by `~` and its id, as links core writes
  * name a personal bot.
@@ -86,17 +77,6 @@ export function useBotAtAddress(address: string): {
 export function useBot(botId: string | null | undefined): Bot | undefined {
 	const { bots } = useBots();
 	return botId ? bots?.find((one) => one.id === botId) : undefined;
-}
-
-/** The member's own Personal Assistants among `bots`, oldest first. */
-export function ownAssistants(bots: readonly Bot[] | undefined): readonly Bot[] {
-	return (bots ?? [])
-		.filter(isOwnAssistant)
-		.toSorted(
-			(one, other) =>
-				(one.createdAt ?? "").localeCompare(other.createdAt ?? "") ||
-				one.id.localeCompare(other.id),
-		);
 }
 
 /** Pins a bot to the member's sidebar, or unpins it. */
@@ -269,8 +249,7 @@ export function usePlaceBotMember(botId: string) {
 
 /**
  * Whose `kind` of bot someone else's personal bot is, by its creator's name,
- * so an admin can tell apart bots that share one, as every member's first
- * Personal Assistant does.
+ * so an admin can tell apart bots that share one, as members' starter bots do.
  */
 export function whoseBot(bot: Bot, kind: string): string {
 	return bot.createdBy ? `${bot.createdBy.name}'s ${kind}` : `Someone else's ${kind}`;

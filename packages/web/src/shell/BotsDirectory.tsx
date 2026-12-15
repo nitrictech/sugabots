@@ -1,7 +1,7 @@
 import type { Bot } from "@sugabots/contracts";
 import { Link } from "@tanstack/react-router";
 import { Pin, PinOff, Plus } from "lucide-react";
-import { isOwnAssistant, ownAssistants, useBots, usePinBot, whoseBot } from "@/lib/bots.ts";
+import { useBots, usePinBot, whoseBot } from "@/lib/bots.ts";
 import { failureMessage } from "@/lib/failure.ts";
 import { botLink, botSettingsLink } from "@/lib/links.ts";
 import { BotAvatar } from "@/shell/Bot.tsx";
@@ -11,13 +11,11 @@ import { EmptyState } from "@/ui/patterns/empty-state.tsx";
 import { SettingsGroup, SettingsRow } from "@/ui/patterns/settings-page.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
-import { RowValue } from "@/ui/primitives/list-row.tsx";
 import { SpacedText } from "@/ui/primitives/spaced-text.tsx";
 
 /**
- * Every bot the member reaches: their Personal Assistants, oldest first, if
- * they have any, then the public bots, the
- * private ones they are a member of and their own personal ones, each opening
+ * Every bot the member reaches: the public bots, the private ones they are a
+ * member of and their own personal ones, each opening
  * the bot, with a pin that puts it in the sidebar or takes it out. A + makes
  * another bot.
  */
@@ -26,8 +24,6 @@ export function BotsDirectory() {
 	const pin = usePinBot();
 	const newBot = useNewBot();
 	const bots = reachable ?? [];
-	const assistants = ownAssistants(bots);
-	const rest = bots.filter((bot) => !isOwnAssistant(bot));
 	return (
 		<Page
 			title="Bots"
@@ -43,21 +39,12 @@ export function BotsDirectory() {
 			<DirectoryBody>
 				{error ? <Alert variant="destructive">{failureMessage(error)}</Alert> : null}
 				{pin.error ? <Alert variant="destructive">{failureMessage(pin.error)}</Alert> : null}
-				{!isPending && !error && assistants.length > 0 && (
-					<SettingsGroup label="Yours" headingLevel={2}>
-						{assistants.map((bot) => (
-							<BotRow key={bot.id} bot={bot} />
-						))}
-					</SettingsGroup>
-				)}
-				{!isPending && !error && rest.length === 0 ? (
-					<EmptyState title={assistants.length > 0 ? "No other bots yet" : "No bots yet"}>
-						{newBot.start && "Use New bot to make one."}
-					</EmptyState>
+				{!isPending && !error && bots.length === 0 ? (
+					<EmptyState title="No bots yet">{newBot.start && "Use New bot to make one."}</EmptyState>
 				) : (
-					rest.length > 0 && (
+					bots.length > 0 && (
 						<SettingsGroup label="In this workspace" headingLevel={2}>
-							{rest.map((bot) => (
+							{bots.map((bot) => (
 								<BotRow
 									key={bot.id}
 									bot={bot}
@@ -86,8 +73,8 @@ function BotRow({
 	pinning = false,
 }: {
 	bot: Bot;
-	/** Pins or unpins it; absent for a Personal Assistant, which is always at the sidebar's top. */
-	onPin?: (pinned: boolean) => void;
+	/** Pins or unpins it. */
+	onPin: (pinned: boolean) => void;
 	pinning?: boolean;
 }) {
 	const usable = bot.permissions.talk;
@@ -109,25 +96,21 @@ function BotRow({
 				)
 			}
 			sub={
-				bot.assistant
-					? usable
-						? "Your Personal Assistant"
-						: whoseBot(bot, "Personal Assistant")
-					: (bot.visibility !== "public" || bot.description) && (
-							<SpacedText
-								parts={[
-									bot.visibility === "personal"
-										? usable
-											? "Personal"
-											: whoseBot(bot, "personal bot")
-										: bot.visibility === "private" && "Private",
-									bot.description,
-								]}
-							/>
-						)
+				(bot.visibility !== "public" || bot.description) && (
+					<SpacedText
+						parts={[
+							bot.visibility === "personal"
+								? usable
+									? "Personal"
+									: whoseBot(bot, "personal bot")
+								: bot.visibility === "private" && "Private",
+							bot.description,
+						]}
+					/>
+				)
 			}
 			trailing={
-				!usable ? null : onPin ? (
+				usable && (
 					<IconButton
 						label={bot.pinned ? `Unpin ${bot.name}` : `Pin ${bot.name}`}
 						size="icon-xs"
@@ -136,8 +119,6 @@ function BotRow({
 					>
 						{bot.pinned ? <PinOff strokeWidth={2} /> : <Pin strokeWidth={2} />}
 					</IconButton>
-				) : (
-					<RowValue>Always pinned</RowValue>
 				)
 			}
 		/>

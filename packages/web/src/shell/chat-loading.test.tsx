@@ -8,8 +8,8 @@ import {
 	mount,
 	onWideScreen,
 	pendingAnswer,
-	personalAssistant,
 	projects,
+	starterBot,
 } from "@/api.test-support.tsx";
 import { client } from "@/client.test-support.ts";
 import { SIDEBAR_COOKIE } from "@/lib/sidebar-open.tsx";
@@ -82,7 +82,7 @@ it.each(["bots", "projects", "computer access"] as const)(
 		const requests = {
 			bots: {
 				list: client.api.bots.list,
-				data: [{ ...linear, usesComputer: true }, personalAssistant],
+				data: [{ ...linear, usesComputer: true }, starterBot],
 			},
 			projects: { list: client.api.projects.list, data: projects },
 			"computer access": { list: client.api.computerProviders.access, data: { enabled: true } },

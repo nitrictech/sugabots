@@ -13,7 +13,7 @@ import {
 	linear,
 	mount,
 	open,
-	personalAssistant,
+	starterBot,
 	triager,
 } from "@/api.test-support.tsx";
 import { client } from "@/client.test-support.ts";
@@ -314,7 +314,7 @@ describe("a bot's automations", () => {
 	});
 
 	it("lets a member make an automation for their Personal Assistant", async () => {
-		mount(`/suga/bots/${personalAssistant.handle}/automations/new`);
+		mount(`/suga/bots/${starterBot.handle}/automations/new`);
 
 		await screen.findByLabelText("Name");
 		expect(screen.queryByText("Automations not found")).toBeNull();

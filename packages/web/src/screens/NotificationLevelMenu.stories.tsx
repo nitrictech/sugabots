@@ -7,7 +7,7 @@ import { appHandlers, StoryApp, storyProjects, storyWorkspace } from "@/story-ap
 
 const API = import.meta.env.VITE_API_URL as string;
 
-const bot = storyBots.find((one) => !one.assistant);
+const bot = storyBots.find((one) => one.visibility === "public");
 const [project] = storyProjects;
 if (!bot || !project) throw new Error("The story app has no bot or project");
 

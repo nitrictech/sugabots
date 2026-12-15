@@ -25,21 +25,17 @@ import {
 /**
  * The workspace narrowed to icons, as the first of shadcn's nested sidebars
  * (its sidebar-09 block), while a bot or a project is open beside it: Search,
- * then the member's Personal Assistants, the projects they are in and their
- * bots, in the order the full sidebar lists them. Each names itself in a
+ * then the projects the member is in and their bots, in the order the full sidebar lists them. Each names itself in a
  * tooltip and opens where it leads; the bot or project open is shaded. You sit
  * at its foot, as sidebar-09 puts its NavUser.
  */
 export function IconRail({
-	assistants,
 	projects,
 	bots,
 	currentProjectSlug,
 	currentBotAddress,
 	footer,
 }: {
-	/** The viewer's Personal Assistants, oldest first, with how each stands. */
-	assistants: readonly BotStanding[];
 	/** The projects the viewer is in, with how each stands. */
 	projects: readonly ProjectWithAttention[];
 	/** The bots the viewer pinned, with how each stands. */
@@ -70,17 +66,6 @@ export function IconRail({
 			)}
 			<SidebarContent>
 				<nav aria-label="Projects and bots">
-					{assistants.length > 0 && (
-						<RailGroup>
-							{assistants.map((assistant) => (
-								<BotPlace
-									key={assistant.bot.id}
-									standing={assistant}
-									current={assistant.bot.address === currentBotAddress}
-								/>
-							))}
-						</RailGroup>
-					)}
 					<RailGroup ruled>
 						{projects.map((projectWithAttention) => (
 							<ProjectPlace

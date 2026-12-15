@@ -12,15 +12,13 @@ export type LockLabel = "Private" | "Personal";
 
 /**
  * The lock a bot or project carries in the sidebar and on the icon rail, if
- * any: Private for a private bot or project, Personal for a personal bot. A
- * Personal Assistant carries none: every one is personal, so on it the lock
- * would say nothing.
+ * any: Private for a private bot or project, Personal for a personal bot.
  */
 export function lockLabel(owner: ResourceOwner): LockLabel | undefined {
 	if ("project" in owner) return owner.project.visibility === "private" ? "Private" : undefined;
 	const { bot } = owner;
 	if (bot.visibility === "private") return "Private";
-	if (bot.visibility === "personal" && !bot.assistant) return "Personal";
+	if (bot.visibility === "personal") return "Personal";
 	return undefined;
 }
 

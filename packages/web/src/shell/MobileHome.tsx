@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
 import { Bot, Hash, Plus, Search } from "lucide-react";
 import type { ReactNode } from "react";
-import { ownAssistants, useBots } from "@/lib/bots.ts";
+import { useBots } from "@/lib/bots.ts";
 import { useAttentionMarks } from "@/lib/chats.ts";
 import { useComputerAccess } from "@/lib/computer-providers.ts";
 import { botsLink, projectLink, projectsLink } from "@/lib/links.ts";
@@ -50,13 +50,11 @@ function MobilePage({
 }
 
 /**
- * Home on a phone: the Personal Assistants, the projects the member is in and
- * the bots they pinned, each opening its chats.
+ * Home on a phone: the projects the member is in and the bots they pinned, each opening its chats.
  */
 export function MobileHome() {
 	const { data: projects } = useProjects();
 	const { bots } = useBots();
-	const assistants = ownAssistants(bots);
 	const { attentionMarkOf } = useAttentionMarks();
 	const pinned = sidebarBots(bots ?? []);
 	return (
@@ -68,18 +66,6 @@ export function MobileHome() {
 				</SearchButton>
 			}
 		>
-			{assistants.length > 0 && (
-				<ul className="m-0 flex list-none flex-col gap-px p-0">
-					{assistants.map((assistant) => (
-						<SidebarBot
-							key={assistant.id}
-							standing={{ bot: assistant, ...attentionMarkOf(assistant.defaultProjectId) }}
-							selected={false}
-							size="lg"
-						/>
-					))}
-				</ul>
-			)}
 			<HomeSection label="Projects">
 				{projects
 					?.filter((project) => project.isMember)

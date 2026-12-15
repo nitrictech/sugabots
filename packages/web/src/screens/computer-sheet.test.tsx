@@ -1,14 +1,7 @@
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { Effect } from "effect";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import {
-	apiAnswers,
-	chatWith,
-	linear,
-	mount,
-	open,
-	personalAssistant,
-} from "@/api.test-support.tsx";
+import { apiAnswers, chatWith, linear, mount, open, starterBot } from "@/api.test-support.tsx";
 import { client } from "@/client.test-support.ts";
 
 vi.mock("@/api.ts", () => import("@/client.test-support.ts"));
@@ -29,7 +22,7 @@ async function openComputerSheet(bot: typeof linear) {
 describe("a bot's computer sheet, while the bot has no computer", () => {
 	it.each([
 		["a bot they manage", linear],
-		["their own Personal Assistant", personalAssistant],
+		["their own Personal Assistant", starterBot],
 	])("offers to turn one on to whoever manages its computer, for %s", async (_, bot) => {
 		await openComputerSheet(bot);
 

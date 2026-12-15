@@ -444,7 +444,7 @@
 		"<h1> classes": 4,
 		"<section> classes": 2,
 		"<span> classes": 1,
-		"<ul> classes": 2
+		"<ul> classes": 1
 	},
 	"packages/web/src/shell/MobileTabBar.tsx": {
 		"<div> classes": 2,

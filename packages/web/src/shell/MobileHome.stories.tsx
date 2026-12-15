@@ -1,12 +1,11 @@
 import { expect, within } from "storybook/test";
 import preview from "#storybook/preview";
-import { deputy, storyBots } from "@/shell/story-fixtures.test-support.ts";
+import { storyBots } from "@/shell/story-fixtures.test-support.ts";
 import { appHandlers, StoryApp, storyWorkspace } from "@/story-app.test-support.tsx";
 
 /*
- * Home on a phone: the member's Personal Assistants, then the projects they
- * are in and the bots they pinned, each opening its chats, with the way to
- * browse the rest. `Views/Phone` shows it with the example workspace as it is.
+ * Home on a phone: the projects the member is in and the bots they pinned,
+ * each opening its chats, with the way to browse the rest. `Views/Phone` shows it with the example workspace as it is.
  */
 
 const meta = preview.meta({
@@ -14,20 +13,6 @@ const meta = preview.meta({
 	parameters: { layout: "fullscreen" },
 	globals: { viewport: { value: "iphone12", isRotated: false } },
 	render: () => <StoryApp path={`/${storyWorkspace.slug}/home`} />,
-});
-
-/** TwoAssistants puts each of the member's Personal Assistants at the top, oldest first. */
-export const TwoAssistants = meta.story({
-	beforeEach({ msw }) {
-		msw.use(...appHandlers({ bots: [...storyBots, deputy] }));
-	},
-	play: async ({ canvas }) => {
-		const chief = await canvas.findByRole("link", { name: /^Chief/ });
-		const second = canvas.getByRole("link", { name: /^Deputy/ });
-		await expect(
-			chief.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING,
-		).toBeTruthy();
-	},
 });
 
 /** NoProjects is a member in no project yet: only the way to browse them is left. */
@@ -50,7 +35,7 @@ export const NothingPinned = meta.story({
 	beforeEach({ msw }) {
 		msw.use(
 			...appHandlers({
-				bots: storyBots.map((bot) => (bot.assistant ? bot : { ...bot, pinned: false })),
+				bots: storyBots.map((bot) => ({ ...bot, pinned: false })),
 			}),
 		);
 	},

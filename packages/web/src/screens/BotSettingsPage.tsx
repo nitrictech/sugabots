@@ -114,8 +114,6 @@ function BotSettings({ bot }: { bot: Bot }) {
 	const save: Save = update.mutateAsync;
 	const savePending = update.isPending;
 	const may = bot.permissions;
-	// A Personal Assistant's instructions are ours, and it is always personal.
-	const assistant = bot.assistant;
 	const workspaceName = useWorkspace().workspace?.name ?? "the workspace";
 	const [confirmingDelete, setConfirmingDelete] = useState(false);
 	const remove = useDeleteBot();
@@ -145,7 +143,7 @@ function BotSettings({ bot }: { bot: Bot }) {
 			description={
 				may.talk || bot.visibility !== "personal"
 					? bot.description || undefined
-					: whoseBot(bot, bot.assistant ? "Personal Assistant" : "personal bot")
+					: whoseBot(bot, "personal bot")
 			}
 		>
 			{update.error && <Alert variant="destructive">{failureMessage(update.error)}</Alert>}
@@ -169,7 +167,7 @@ function BotSettings({ bot }: { bot: Bot }) {
 							savePending={savePending}
 							onCommit={(description) => save({ description })}
 						/>
-						{!assistant && bot.visibility === "personal" && <PersonalRow bot={bot} />}
+						{bot.visibility === "personal" && <PersonalRow bot={bot} />}
 						<ModelRow
 							model={bot.model ?? null}
 							canChoose={may.update}
@@ -177,13 +175,11 @@ function BotSettings({ bot }: { bot: Bot }) {
 								void save({ model }).catch(() => {});
 							}}
 						/>
-						{!assistant && <AddedByRow bot={bot} />}
+						<AddedByRow bot={bot} />
 					</SettingsGroup>
-					{!assistant && bot.visibility !== "personal" && <VisibilityChoice bot={bot} />}
+					{bot.visibility !== "personal" && <VisibilityChoice bot={bot} />}
 					{bot.visibility === "private" && <BotMembers bot={bot} />}
-					{!assistant && (
-						<Instructions bot={bot} editable={may.update} save={save} savePending={savePending} />
-					)}
+					<Instructions bot={bot} editable={may.update} save={save} savePending={savePending} />
 					<BuiltInTools
 						bot={bot}
 						workspaceName={workspaceName}

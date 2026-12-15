@@ -8,7 +8,7 @@ import type {
 import { Link, useMatchRoute, useParams } from "@tanstack/react-router";
 import { ChevronRightIcon, Lock, MoreHorizontal, Plus, User, Users } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
-import { findBot, ownAssistants, useBots } from "@/lib/bots.ts";
+import { findBot, useBots } from "@/lib/bots.ts";
 import { useAttentionMarks } from "@/lib/chats.ts";
 import { useFolded } from "@/lib/folded.ts";
 import { botsLink, projectsLink } from "@/lib/links.ts";
@@ -54,14 +54,12 @@ export type SidebarView = "settings" | "projects" | "bots";
  * project's pages (the bot or project itself, a chat, its files or its
  * automations), the workspace narrowed to `IconRail` at the far left, and
  * beside it that bot's or project's own sidebar, `OwnerSidebar`. Everywhere
- * else: the member's Personal Assistants, the projects they are in, the bots
- * they pinned, and you, Settings and Help at the foot. A phone has
+ * else: the projects the member is in, the bots they pinned, and you, Settings and Help at the foot. A phone has
  * `MobileTabBar` and `MobileHome` instead.
  */
 export function Sidebar() {
 	const { data: projects } = useProjects();
 	const { bots } = useBots();
-	const assistants = ownAssistants(bots);
 	const { attentionMarkOf } = useAttentionMarks();
 	const { data: notificationSettings } = useNotificationSettings();
 	const { workspace } = useWorkspace();
@@ -71,10 +69,6 @@ export function Sidebar() {
 	const place = useSidebarPlace();
 	const newBot = useNewBot();
 	const newProject = useNewProject();
-	const assistantStandings = assistants.map((assistant) => ({
-		bot: assistant,
-		...attentionMarkOf(assistant.defaultProjectId),
-	}));
 	// In the order the sidebar groups them, so the rail it narrows to keeps that order.
 	const projectStandings = inVisibilityOrder(
 		(projects ?? []).filter((project) => project.isMember),
@@ -88,7 +82,6 @@ export function Sidebar() {
 	return (
 		<>
 			<SidebarView
-				assistants={assistantStandings}
 				projects={projectStandings}
 				bots={botStandings}
 				currentProjectSlug={place.projectSlug}
@@ -105,7 +98,6 @@ export function Sidebar() {
 					owner && (
 						<IconRail
 							projects={projectStandings}
-							assistants={assistantStandings}
 							bots={botStandings}
 							currentProjectSlug={place.projectSlug}
 							currentBotAddress={place.botAddress}
@@ -140,9 +132,9 @@ export function Sidebar() {
 	);
 }
 
-/** The bots the sidebar lists, besides Personal Assistants: those the member pinned and may use. */
+/** The bots the sidebar lists: those the member pinned and may use. */
 export function sidebarBots(bots: readonly Bot[]): Bot[] {
-	return bots.filter((bot) => bot.pinned && !bot.assistant && bot.permissions.talk);
+	return bots.filter((bot) => bot.pinned && bot.permissions.talk);
 }
 
 /**
@@ -211,7 +203,6 @@ function useSidebarPlace(): SidebarPlace {
 }
 
 export function SidebarView({
-	assistants = [],
 	projects,
 	bots,
 	currentProjectSlug,
@@ -227,8 +218,6 @@ export function SidebarView({
 	rail,
 	focus,
 }: {
-	/** The viewer's Personal Assistants, oldest first, with how each stands. */
-	assistants?: readonly BotStanding[];
 	/** The projects the viewer is in, with how each stands. */
 	projects: readonly ProjectWithAttention[];
 	/** The bots the viewer pinned, with how each stands. */
@@ -281,21 +270,6 @@ export function SidebarView({
 				</SidebarMenu>
 			</SidebarHeader>
 			<SidebarContent>
-				{/* Personal Assistants always lead, above everything they can help with. */}
-				{assistants.length > 0 && (
-					<SidebarGroup>
-						<SidebarMenu className="gap-0.5">
-							{assistants.map((assistant) => (
-								<SidebarBot
-									key={assistant.bot.id}
-									standing={assistant}
-									selected={assistant.bot.address === currentBotAddress}
-									notificationSettings={notificationSettings}
-								/>
-							))}
-						</SidebarMenu>
-					</SidebarGroup>
-				)}
 				<VisibilityGroup
 					label="Projects"
 					newLabel="New project"

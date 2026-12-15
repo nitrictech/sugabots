@@ -20,7 +20,6 @@ import { SidebarView } from "./Sidebar.tsx";
 import {
 	accountManager,
 	chief,
-	deputy,
 	design,
 	engineering,
 	growthDesk,
@@ -41,8 +40,7 @@ const nothing = { unreadMessages: 0, needsApproval: false, failedAutomations: 0 
 
 /*
  * Revenue and Account Manager are private and Trip Planner is personal, so each
- * carries a lock, in the sidebar and on the rail. Chief carries none: it is
- * personal too, but every Personal Assistant is.
+ * carries a lock, in the sidebar and on the rail.
  */
 const privateRevenue = { ...revenue, visibility: "private" as const };
 const privateAccountManager = { ...accountManager, visibility: "private" as const };
@@ -72,7 +70,6 @@ const meta = preview.meta({
 		</SidebarProvider>
 	),
 	args: {
-		assistants: [{ bot: chief, ...nothing }],
 		projects: projectStandings,
 		bots: botStandings,
 		view: undefined,
@@ -98,14 +95,14 @@ const meta = preview.meta({
 
 /**
  * Default: the workspace's sidebar, as on Approvals or a page of the workspace's
- * own: the Personal Assistant first, then the projects and the bots, and Settings
+ * own: the projects, then the bots, and Settings
  * in the foot. A private project or bot, and a personal bot, carries a lock at
  * the corner of its tile or face. Opening a project narrows it to the rail; see
  * Owner open.
  */
 export const Default = meta.story({
 	play: async ({ canvas }) => {
-		await expect(canvas.getByRole("link", { name: chief.name })).toBeVisible();
+		await expect(canvas.getByRole("link", { name: growthDesk.name })).toBeVisible();
 		const projects = canvas.getByRole("group", { name: "Projects" });
 		await expect(projects).toBeVisible();
 		await expect(
@@ -228,7 +225,6 @@ function signedInAsStoryMember(Story: () => React.ReactNode) {
 const revenueOpen = {
 	rail: (
 		<IconRail
-			assistants={[{ bot: chief, ...nothing }]}
 			projects={projectStandings}
 			bots={botStandings}
 			currentProjectSlug={revenue.slug}
@@ -263,7 +259,6 @@ export const OwnerOpen = meta.story({
 		await expect(
 			within(rail).getByRole("link", { name: `${revenue.name}, Private project` }),
 		).toHaveAttribute("aria-current", "page");
-		await expect(within(rail).getByRole("link", { name: chief.name })).toBeVisible();
 		await expect(within(rail).getByRole("link", { name: growthDesk.name })).toBeVisible();
 		await expect(
 			within(rail).getByRole("link", {
@@ -336,24 +331,5 @@ export const ChatsThatNeedYou = meta.story({
 		// Second, as when it last moved puts it, not lifted above the others.
 		const [, refund] = await within(chats).findAllByRole("link");
 		await expect(refund).toHaveTextContent(/^Refund Kestrel Freight.*Needs you to approve/);
-	},
-});
-
-/**
- * Several Personal Assistants: a member who made more than the one they were
- * given has every one of them at the top, oldest first, above the projects.
- */
-export const SeveralAssistants = meta.story({
-	args: {
-		assistants: [
-			{ bot: chief, ...nothing },
-			{ bot: deputy, ...nothing, unreadMessages: 1 },
-		],
-	},
-	play: async ({ canvas }) => {
-		const sidebar = canvas.getByRole("navigation", { name: "Sidebar" });
-		const links = within(sidebar).getAllByRole("link");
-		await expect(links[0]).toHaveAccessibleName(chief.name);
-		await expect(links[1]).toHaveAccessibleName(new RegExp(`^${deputy.name}`));
 	},
 });

@@ -341,15 +341,14 @@ export const bots: Bot[] = [
 export const linear = bots[2] as Bot;
 export const triager = bots[1] as Bot;
 
-/** Sam's Personal Assistant, which the default `bots` answer includes. */
-export const personalAssistant: Bot = {
+/** Sam's starter bot, a personal bot of theirs, which the default `bots` answer includes. */
+export const starterBot: Bot = {
 	id: "0199a3a0-0000-7000-8000-0000000000bf",
 	workspaceId: WORKSPACE,
 	defaultProjectId: "0199a3a0-0000-7000-8000-0000000002bf",
-	name: "Personal Assistant",
-	handle: "personal-assistant",
-
-	address: "personal-assistant",
+	name: "Assistant",
+	handle: "assistant",
+	address: "assistant",
 	description: "Your guide to the workspace.",
 	color: "green",
 	eyes: "pill",
@@ -361,8 +360,8 @@ export const personalAssistant: Bot = {
 	naturalBrowsing: false,
 	createdBy: samAsCreator,
 	visibility: "personal",
-	assistant: true,
-	pinned: false,
+	assistant: false,
+	pinned: true,
 	// As the API answers: its member manages it, as they do any personal bot of theirs.
 	permissions: { ...MANAGER_OF_BOT, resources: MANAGER_OF_RESOURCES },
 	createdAt: "2026-09-10T00:00:00.000Z",
@@ -516,7 +515,7 @@ export function apiAnswers({ role = "admin" }: { role?: WorkspaceRole } = {}): v
 	client.api.bots.list.mockReturnValue(
 		Effect.succeed([
 			...bots.map((bot) => ({ ...bot, permissions: onBot }) satisfies Bot),
-			personalAssistant,
+			starterBot,
 		]),
 	);
 	client.api.systemBots.list.mockReturnValue(Effect.succeed(systemBots));
@@ -528,7 +527,7 @@ export function apiAnswers({ role = "admin" }: { role?: WorkspaceRole } = {}): v
 	client.api.automations.getSecret.mockReturnValue(
 		Effect.succeed({ kind: "set", secret: "whsec_0123456789abcdefghijklmnop" }),
 	);
-	const reachable = [...bots, personalAssistant];
+	const reachable = [...bots, starterBot];
 	// Each bot has one chat, nothing said in it yet; a project has nothing in it until a case says so.
 	client.api.chats.projectChats.mockImplementation(
 		({ params }: { params: { projectId: string } }) => {

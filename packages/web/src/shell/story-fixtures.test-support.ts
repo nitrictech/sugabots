@@ -10,8 +10,8 @@ import type {
 
 /*
  * Projects and bots for the shell's stories, shaped like the design's example
- * workspace: Revenue, Engineering and Design, and the viewer's Personal
- * Assistant.
+ * workspace: Revenue, Engineering and Design, and Chief, the viewer's starter
+ * bot.
  */
 
 const WORKSPACE = "0199a3a0-0000-7000-8000-000000000001";
@@ -115,18 +115,9 @@ export const accountManager = bot("Account Manager", "sky");
 export const leadResearcher = bot("Lead Researcher", "ice");
 export const linearHandler = bot("Linear Handler", "orange", "arc", "squircle");
 export const oncall = bot("On-call", "rose", "dot", "hexagon");
-/** The viewer's Personal Assistant. */
-export const chief = bot("Chief", "purple", "wink", "blob", {
-	assistant: true,
-	visibility: "personal",
-});
-/** Another Personal Assistant the viewer made after Chief, which is not in `storyBots`. */
-export const deputy = bot("Deputy", "teal", "pill", "squircle", {
-	assistant: true,
-	visibility: "personal",
-	createdAt: "2026-10-01T00:00:00.000Z",
-});
-/** A personal bot the viewer made that is not a Personal Assistant, which is not in `storyBots`. */
+/** The viewer's starter bot, a personal bot of theirs. */
+export const chief = bot("Chief", "purple", "wink", "blob", { visibility: "personal" });
+/** Another personal bot the viewer made, which is not in `storyBots`. */
 export const tripPlanner = bot("Trip Planner", "amber", "dot", "star", { visibility: "personal" });
 
 export const revenue = project("a1", "Revenue", "green", growthDesk, 3);

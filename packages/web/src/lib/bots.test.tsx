@@ -5,7 +5,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { Effect } from "effect";
 import { describe, expect, it, vi } from "vitest";
-import { bots, linear, pendingAnswer, personalAssistant, triager } from "@/api.test-support.tsx";
+import { bots, linear, pendingAnswer, starterBot, triager } from "@/api.test-support.tsx";
 import { client } from "@/client.test-support.ts";
 import { findBot, useUpdateBot } from "@/lib/bots.ts";
 import { createQueryClient } from "@/lib/query.ts";
@@ -14,34 +14,34 @@ import { InRoute } from "@/lib/route.test-support.tsx";
 vi.mock("@/api.ts", () => import("@/client.test-support.ts"));
 
 describe("findBot", () => {
-	/** Another member's Personal Assistant, as an administrator sees it listed. */
+	/** Another member's starter bot, as an administrator sees it listed. */
 	const someoneElses = {
-		...personalAssistant,
+		...starterBot,
 		id: "0199a3a0-0000-7000-8000-0000000000be",
 		address: "~0199a3a0-0000-7000-8000-0000000000be",
-		permissions: { ...personalAssistant.permissions, talk: false },
+		permissions: { ...starterBot.permissions, talk: false },
 	};
-	const secondAssistant = {
-		...personalAssistant,
+	const secondOwn = {
+		...starterBot,
 		id: "0199a3a0-0000-7000-8000-0000000000c1",
-		handle: "personal-assistant-2",
-		address: "personal-assistant-2",
+		handle: "assistant-2",
+		address: "assistant-2",
 	};
 
-	it("finds each of the member's own Personal Assistants by the handle it shares with others'", () => {
+	it("finds each of the member's own personal bots by the handle it shares with others'", () => {
 		const someoneElsesSecond = {
 			...someoneElses,
 			id: "0199a3a0-0000-7000-8000-0000000000c2",
-			handle: "personal-assistant-2",
+			handle: "assistant-2",
 			address: "~0199a3a0-0000-7000-8000-0000000000c2",
 		};
-		const listed = [someoneElses, someoneElsesSecond, ...bots, personalAssistant, secondAssistant];
-		expect(findBot(listed, "personal-assistant")).toBe(personalAssistant);
-		expect(findBot(listed, "personal-assistant-2")).toBe(secondAssistant);
+		const listed = [someoneElses, someoneElsesSecond, ...bots, starterBot, secondOwn];
+		expect(findBot(listed, "assistant")).toBe(starterBot);
+		expect(findBot(listed, "assistant-2")).toBe(secondOwn);
 	});
 
-	it("never finds someone else's Personal Assistant", () => {
-		expect(findBot([someoneElses, ...bots], "personal-assistant")).toBeUndefined();
+	it("never finds someone else's personal bot by its handle", () => {
+		expect(findBot([someoneElses, ...bots], "assistant")).toBeUndefined();
 	});
 
 	it("finds a bot by the address the API gives it, and any bot by its id", () => {

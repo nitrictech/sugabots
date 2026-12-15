@@ -21,7 +21,6 @@ import { Text } from "@/ui/primitives/typography.tsx";
  * any, a private bot only in a private one, and a personal bot in none.
  */
 export function canBeInProject(bot: Bot, project: { readonly private: boolean }): boolean {
-	if (bot.assistant) return false;
 	return bot.visibility === "public" || (bot.visibility === "private" && project.private);
 }
 

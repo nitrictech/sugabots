@@ -28,15 +28,16 @@ const session: Session = {
 	error: undefined,
 	refresh: async () => {},
 };
-const placeholder = {
-	id: "0199a3a0-0000-7000-8000-0000000001ff",
+/** The first bot, a public one, as the API gives it back. */
+const chief = {
+	id: "0199a3a0-0000-7000-8000-000000000101",
 	workspaceId: WORKSPACE,
-	name: "Personal Assistant",
-	handle: "personal-assistant",
-	address: "personal-assistant",
-	description: "Your guide to the workspace.",
-	color: "sky",
-	eyes: "pill",
+	name: "Chief",
+	handle: "chief",
+	address: "chief",
+	description: null,
+	color: "purple",
+	eyes: "arc",
 	shape: "circle",
 	model: "claude-sonnet",
 	instructions: "",
@@ -44,10 +45,10 @@ const placeholder = {
 	usesComputer: false,
 	naturalBrowsing: false,
 	createdBy: { ...member, image: null },
-	visibility: "personal",
-	assistant: true,
-	pinned: false,
-	defaultProjectId: "0199a3a0-0000-7000-8000-0000000002ff",
+	visibility: "public",
+	assistant: false,
+	pinned: true,
+	defaultProjectId: "0199a3a0-0000-7000-8000-000000000211",
 	permissions: BOT_PERMISSIONS,
 	createdAt: "2026-09-01T00:00:00.000Z",
 };
@@ -80,7 +81,7 @@ function Preview({
 		});
 		client.setQueryData(["workspaces"], stage === "new" ? [] : [workspace]);
 		client.setQueryData(["projects", WORKSPACE], []);
-		client.setQueryData(["bots", WORKSPACE], [placeholder]);
+		client.setQueryData(["bots", WORKSPACE], []);
 		client.setQueryData(["models", WORKSPACE], {
 			models: stage === "model" ? [enabledModel] : [],
 		});
@@ -251,7 +252,7 @@ export const ChooseDisabledProvider = meta.story({
 		msw.use(
 			http.get(`${root}/models`, () => HttpResponse.json({ models: [], defaultModel: null })),
 			// Switching a provider on asks for the bots again, whose models it may set.
-			http.get(`${API}/workspaces/:workspace/bots`, () => HttpResponse.json([placeholder])),
+			http.get(`${API}/workspaces/:workspace/bots`, () => HttpResponse.json([])),
 			http.patch(`${root}/:providerId`, async ({ request }) => {
 				switchedOn =
 					((await request.json()) as { changes: { active?: boolean } }).changes.active === true;
@@ -288,21 +289,6 @@ export const FirstBot = meta.story({
 	},
 });
 
-/** The first bot, a public one made beside the Personal Assistant, as the API gives it back. */
-const chief = {
-	...placeholder,
-	id: "0199a3a0-0000-7000-8000-000000000101",
-	name: "Chief",
-	handle: "chief",
-	description: null,
-	color: "purple",
-	eyes: "arc",
-	visibility: "public",
-	assistant: false,
-	pinned: true,
-	defaultProjectId: "0199a3a0-0000-7000-8000-000000000211",
-};
-
 /** Making the first bot, and the roster after it. */
 function firstBotSaved({
 	msw,
@@ -311,7 +297,7 @@ function firstBotSaved({
 }) {
 	msw.use(
 		http.post(`${API}/workspaces/:workspace/bots`, () => HttpResponse.json(chief, { status: 201 })),
-		http.get(`${API}/workspaces/:workspace/bots`, () => HttpResponse.json([placeholder, chief])),
+		http.get(`${API}/workspaces/:workspace/bots`, () => HttpResponse.json([chief])),
 	);
 }
 

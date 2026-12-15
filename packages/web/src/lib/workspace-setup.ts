@@ -40,7 +40,7 @@ export function useListFirstProviderModels(): (providerId: string) => Promise<vo
 /**
  * The second half of workspace setup's model step: switching `model` on for the
  * workspace. The first model switched on becomes the default, which the
- * member's Personal Assistants with no model then run on.
+ * member's personal bots with no model then run on.
  */
 export function useChooseFirstModel() {
 	const actions = useProviderActions();

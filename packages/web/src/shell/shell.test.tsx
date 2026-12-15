@@ -29,11 +29,11 @@ import {
 	onWideScreen,
 	open,
 	pendingAnswer,
-	personalAssistant,
 	projects,
 	sam,
 	serveProjectRuns,
 	settingsOpenIn,
+	starterBot,
 	systemBots,
 	TestApp,
 	triager,
@@ -166,8 +166,9 @@ describe("the workspace choice", () => {
 	it("takes somebody who may finish an unfinished workspace's setup back into it", async () => {
 		client.api.workspaces.list.mockReturnValue(Effect.succeed([{ ...workspace, setUpAt: null }]));
 		client.api.projects.list.mockReturnValue(Effect.succeed([]));
-		client.api.bots.list.mockReturnValue(
-			Effect.succeed([{ ...personalAssistant, model: "switched-off" }]),
+		client.api.bots.list.mockReturnValue(Effect.succeed([]));
+		client.api.modelProviders.listEnabledModels.mockReturnValue(
+			Effect.succeed({ models: [], defaultModel: null }),
 		);
 		const { router } = mount("/");
 
@@ -179,7 +180,7 @@ describe("the workspace choice", () => {
 	it("finishes an unfinished workspace's setup into its chat, not back into setup", async () => {
 		client.api.workspaces.list.mockReturnValue(Effect.succeed([{ ...workspace, setUpAt: null }]));
 		client.api.projects.list.mockReturnValue(Effect.succeed([]));
-		client.api.bots.list.mockReturnValue(Effect.succeed([personalAssistant]));
+		client.api.bots.list.mockReturnValue(Effect.succeed([starterBot]));
 		const made = firstBotMade("Chief");
 		client.api.workspaceSetup.complete.mockImplementation(() => {
 			client.api.workspaces.list.mockReturnValue(
@@ -204,8 +205,9 @@ describe("the workspace choice", () => {
 			Effect.fail(new Forbidden({ message: userText`Unavailable` })),
 		);
 		client.api.projects.list.mockReturnValue(Effect.succeed([]));
-		client.api.bots.list.mockReturnValue(
-			Effect.succeed([{ ...personalAssistant, model: "switched-off" }]),
+		client.api.bots.list.mockReturnValue(Effect.succeed([]));
+		client.api.modelProviders.listEnabledModels.mockReturnValue(
+			Effect.succeed({ models: [], defaultModel: null }),
 		);
 		const { router } = mount(`/${workspace.slug}`);
 
@@ -269,8 +271,11 @@ describe("the workspace choice", () => {
 	});
 
 	it("comes back to a workspace whose save a reload interrupted", async () => {
-		// A new workspace's Personal Assistant has no model yet.
-		client.api.bots.list.mockReturnValue(Effect.succeed([{ ...personalAssistant, model: null }]));
+		// A new workspace offers no model yet.
+		client.api.bots.list.mockReturnValue(Effect.succeed([]));
+		client.api.modelProviders.listEnabledModels.mockReturnValue(
+			Effect.succeed({ models: [], defaultModel: null }),
+		);
 		client.api.workspaces.list.mockReturnValue(Effect.succeed([]));
 		client.api.workspaces.create.mockReturnValue(Effect.never);
 		const { router } = mount("/workspace-setup");
@@ -367,7 +372,10 @@ describe("the workspace choice", () => {
 
 	it("deletes an unfinished workspace when its owner cancels setting it up after a reload", async () => {
 		apiAnswers({ role: "owner" });
-		client.api.bots.list.mockReturnValue(Effect.succeed([{ ...personalAssistant, model: null }]));
+		client.api.bots.list.mockReturnValue(Effect.succeed([]));
+		client.api.modelProviders.listEnabledModels.mockReturnValue(
+			Effect.succeed({ models: [], defaultModel: null }),
+		);
 		client.api.workspaces.list.mockReturnValue(
 			Effect.succeed([workspace, { ...other, setUpAt: null }]),
 		);
@@ -483,13 +491,9 @@ describe("the workspace while the API is not answering", () => {
 });
 
 describe("the sidebar", () => {
-	it("lists your Personal Assistant first, then the projects you are in, then the bots you pinned", async () => {
+	it("lists the projects you are in, then the bots you pinned, your personal ones included", async () => {
 		client.api.bots.list.mockReturnValue(
-			Effect.succeed([
-				{ ...linear, pinned: true },
-				{ ...triager, pinned: false },
-				personalAssistant,
-			]),
+			Effect.succeed([{ ...linear, pinned: true }, { ...triager, pinned: false }, starterBot]),
 		);
 		mount("/suga/projects");
 
@@ -498,13 +502,16 @@ describe("the sidebar", () => {
 		// One row each, as a bot has: their chats are in the project's own sidebar.
 		await within(projects).findByRole("link", { name: "Sales" });
 		expect(within(projects).queryByRole("group")).toBeNull();
-		await within(sidebar).findByRole("link", { name: personalAssistant.name });
 		const bots = within(sidebar).getByRole("group", { name: "Bots" });
 		const listed = within(bots)
 			.getAllByRole("link")
 			.filter((link) => link.textContent !== "All bots");
-		expect(listed.map((link) => link.textContent)).toEqual([linear.name]);
-		const names = [personalAssistant.name, "Suga-Team", "Sales", linear.name];
+		// A personal bot's row ends with its lock's label.
+		expect(listed.map((link) => link.textContent)).toEqual([
+			linear.name,
+			`${starterBot.name}Personal`,
+		]);
+		const names = ["Suga-Team", "Sales", linear.name];
 		const namesByLink = new Map(
 			names.map((name) => [within(sidebar).getByRole("link", { name }), name]),
 		);
@@ -516,38 +523,12 @@ describe("the sidebar", () => {
 		).toEqual(names);
 	});
 
-	it("lists every one of your Personal Assistants first, oldest first, and nobody else's", async () => {
-		const newer = {
-			...personalAssistant,
-			id: "0199a3a0-0000-7000-8000-0000000000c1",
-			defaultProjectId: "0199a3a0-0000-7000-8000-0000000002c1",
-			name: "Personal Assistant 2",
-			handle: "personal-assistant-2",
-			createdAt: "2026-10-01T00:00:00.000Z",
-		};
-		const someoneElses = {
-			...personalAssistant,
-			id: "0199a3a0-0000-7000-8000-0000000000c2",
-			defaultProjectId: "0199a3a0-0000-7000-8000-0000000002c2",
-			name: "Ada's assistant",
-			permissions: { ...personalAssistant.permissions, talk: false },
-		};
-		client.api.bots.list.mockReturnValue(Effect.succeed([newer, someoneElses, personalAssistant]));
-		mount("/suga/projects");
-
-		const sidebar = await screen.findByRole("navigation", { name: "Sidebar" });
-		await within(sidebar).findByRole("link", { name: newer.name });
-		const [first, second] = within(sidebar).getAllByRole("link");
-		expect([first?.textContent, second?.textContent]).toEqual([personalAssistant.name, newer.name]);
-		expect(within(sidebar).queryByRole("link", { name: someoneElses.name })).toBeNull();
-	});
-
-	it("says what waits in the Personal Assistant's row, as a bot's row does", async () => {
-		client.api.bots.list.mockReturnValue(Effect.succeed([linear, personalAssistant]));
+	it("says what waits in a pinned bot's row", async () => {
+		client.api.bots.list.mockReturnValue(Effect.succeed([{ ...linear, pinned: true }]));
 		client.api.chats.attentionMarks.mockReturnValue(
 			Effect.succeed({
 				projects: {
-					[personalAssistant.defaultProjectId]: {
+					[linear.defaultProjectId]: {
 						unreadMessages: 2,
 						needsApproval: true,
 						failedAutomations: 0,
@@ -560,16 +541,16 @@ describe("the sidebar", () => {
 		const sidebar = await screen.findByRole("navigation", { name: "Sidebar" });
 		await within(sidebar).findByRole("link", {
 			// A browser reads the space after the comma, which jsdom drops.
-			name: /^Personal Assistant,\s?2 unread messages, needs you$/,
+			name: new RegExp(`^${linear.name},\\s?2 unread messages, needs you$`),
 		});
 	});
 
-	it("says what waits in the Personal Assistant's row on a phone's Home too", async () => {
-		client.api.bots.list.mockReturnValue(Effect.succeed([linear, personalAssistant]));
+	it("says what waits in a pinned bot's row on a phone's Home too", async () => {
+		client.api.bots.list.mockReturnValue(Effect.succeed([{ ...linear, pinned: true }]));
 		client.api.chats.attentionMarks.mockReturnValue(
 			Effect.succeed({
 				projects: {
-					[personalAssistant.defaultProjectId]: {
+					[linear.defaultProjectId]: {
 						unreadMessages: 2,
 						needsApproval: true,
 						failedAutomations: 0,
@@ -581,7 +562,7 @@ describe("the sidebar", () => {
 
 		const home = await screen.findByRole("region", { name: "Home" });
 		await within(home).findByRole("link", {
-			name: /^Personal Assistant,\s?2 unread messages, needs you$/,
+			name: new RegExp(`^${linear.name},\\s?2 unread messages, needs you$`),
 		});
 	});
 
@@ -598,10 +579,10 @@ describe("the sidebar", () => {
 
 	it("lists Automations among a Personal Assistant's pages, as for any bot", async () => {
 		onWideScreen();
-		mount(`/suga/bots/${personalAssistant.handle}`);
+		mount(`/suga/bots/${starterBot.handle}`);
 
 		const pages = await screen.findByRole("navigation", {
-			name: `${personalAssistant.name}'s pages`,
+			name: `${starterBot.name}'s pages`,
 		});
 		await within(pages).findByRole("link", { name: /Automations/ });
 	});
@@ -687,7 +668,7 @@ describe("someone else's personal bot an administrator sees listed", () => {
 	};
 
 	it("shows that it exists, with its settings, but none of its chats", async () => {
-		client.api.bots.list.mockReturnValue(Effect.succeed([linear, theirs, personalAssistant]));
+		client.api.bots.list.mockReturnValue(Effect.succeed([linear, theirs, starterBot]));
 		mount(`/suga/bots/~${theirs.id}`);
 
 		await screen.findByText(/someone else's personal bot/);
@@ -700,7 +681,7 @@ describe("someone else's personal bot an administrator sees listed", () => {
 	});
 
 	it("offers no pin for it in the directory, and puts no pin inside a link", async () => {
-		client.api.bots.list.mockReturnValue(Effect.succeed([linear, theirs, personalAssistant]));
+		client.api.bots.list.mockReturnValue(Effect.succeed([linear, theirs, starterBot]));
 		mount("/suga/bots");
 
 		const pin = await screen.findByRole("button", { name: `Unpin ${linear.name}` });
@@ -716,9 +697,9 @@ describe("someone else's personal bot an administrator sees listed", () => {
 			...theirs,
 			assistant: true,
 			name: "Juno's Personal Assistant",
-			handle: personalAssistant.handle,
+			handle: starterBot.handle,
 		};
-		client.api.bots.list.mockReturnValue(Effect.succeed([assistant, personalAssistant]));
+		client.api.bots.list.mockReturnValue(Effect.succeed([assistant, starterBot]));
 		mount("/suga/bots");
 
 		fireEvent.click(await screen.findByRole("link", { name: assistant.name }));
@@ -1043,12 +1024,12 @@ describe("a bot on a phone", () => {
 		client.api.modelProviders.listEnabledModels.mockReturnValue(
 			Effect.succeed({ models: [], defaultModel: null }),
 		);
-		client.api.bots.list.mockReturnValue(Effect.succeed([{ ...personalAssistant, model: null }]));
-		mount(`/suga/bots/${personalAssistant.handle}/new`);
+		client.api.bots.list.mockReturnValue(Effect.succeed([{ ...starterBot, model: null }]));
+		mount(`/suga/bots/${starterBot.handle}/new`);
 
 		const link = await screen.findByRole("link", { name: "Turn on a model" });
 		expect(link.getAttribute("href")).toBe(
-			`/suga/bots/${personalAssistant.handle}/new?settings=providers`,
+			`/suga/bots/${starterBot.handle}/new?settings=providers`,
 		);
 		expect(screen.queryByRole("link", { name: "Choose a model" })).toBeNull();
 	});
@@ -1058,8 +1039,8 @@ describe("a bot on a phone", () => {
 		client.api.modelProviders.listEnabledModels.mockReturnValue(
 			Effect.succeed({ models: [], defaultModel: null }),
 		);
-		client.api.bots.list.mockReturnValue(Effect.succeed([{ ...personalAssistant, model: null }]));
-		mount(`/suga/bots/${personalAssistant.handle}/new`);
+		client.api.bots.list.mockReturnValue(Effect.succeed([{ ...starterBot, model: null }]));
+		mount(`/suga/bots/${starterBot.handle}/new`);
 
 		await screen.findByText(/A workspace administrator turns on a model for it/);
 		expect(screen.queryByRole("link", { name: "Choose a model" })).toBeNull();
@@ -1067,15 +1048,13 @@ describe("a bot on a phone", () => {
 
 	it("sends an editor to the model picker for their Personal Assistant when the workspace offers models", async () => {
 		apiAnswers({ role: "editor" });
-		client.api.bots.list.mockReturnValue(Effect.succeed([{ ...personalAssistant, model: null }]));
-		const { router } = mount(`/suga/bots/${personalAssistant.handle}/new`);
+		client.api.bots.list.mockReturnValue(Effect.succeed([{ ...starterBot, model: null }]));
+		const { router } = mount(`/suga/bots/${starterBot.handle}/new`);
 
 		fireEvent.click(await screen.findByRole("link", { name: "Choose a model" }));
 
 		await waitFor(() =>
-			expect(router.state.location.pathname).toBe(
-				`/suga/bots/${personalAssistant.handle}/settings`,
-			),
+			expect(router.state.location.pathname).toBe(`/suga/bots/${starterBot.handle}/settings`),
 		);
 		await screen.findByRole("button", { name: "Model: None chosen" });
 	});
@@ -1213,7 +1192,7 @@ function firstBotMade(name: string) {
 		handle: name.toLowerCase(),
 	};
 	client.api.bots.create.mockImplementation(() => {
-		client.api.bots.list.mockReturnValue(Effect.succeed([personalAssistant, made]));
+		client.api.bots.list.mockReturnValue(Effect.succeed([starterBot, made]));
 		return Effect.succeed(made);
 	});
 	return made;
@@ -1229,7 +1208,7 @@ describe("routes", () => {
 		expect(picker.closest("h2")?.textContent).toMatch(/^What can .+ help you with\?$/);
 		const sidebar = screen.getByRole("navigation", { name: "Sidebar" });
 		const assistant = await within(sidebar).findByRole("link", {
-			name: new RegExp(`^${personalAssistant.name}`),
+			name: new RegExp(`^${starterBot.name}`),
 		});
 		expect(assistant.getAttribute("aria-current")).toBeNull();
 	});
@@ -1265,7 +1244,7 @@ describe("routes", () => {
 
 	it("walks a new workspace from its first bot to its chat", async () => {
 		client.api.projects.list.mockReturnValue(Effect.succeed([]));
-		client.api.bots.list.mockReturnValue(Effect.succeed([personalAssistant]));
+		client.api.bots.list.mockReturnValue(Effect.succeed([starterBot]));
 		const made = firstBotMade("Chief");
 		client.api.workspaceSetup.complete.mockReturnValue(Effect.void);
 		const { router } = mount(`/workspace-setup?workspace=${workspace.slug}`);
@@ -1278,13 +1257,13 @@ describe("routes", () => {
 		fireEvent.click(screen.getByRole("radio", { name: "purple" }));
 		fireEvent.click(create);
 
-		// A new public bot of the workspace's, on the Personal Assistant's model; the assistant stays as it is.
+		// A new public bot of the workspace's, on its default model.
 		await waitFor(() =>
 			expect(client.api.bots.create).toHaveBeenCalledWith({
 				params: { workspace: workspace.id },
 				payload: {
 					name: "Chief",
-					model: personalAssistant.model,
+					model: MODELS[0],
 					color: "purple",
 					shape: "circle",
 					eyes: "pill",
@@ -1311,7 +1290,7 @@ describe("routes", () => {
 
 	it("invites the addresses typed, and says how many it will send", async () => {
 		client.api.projects.list.mockReturnValue(Effect.succeed([]));
-		client.api.bots.list.mockReturnValue(Effect.succeed([personalAssistant]));
+		client.api.bots.list.mockReturnValue(Effect.succeed([starterBot]));
 		firstBotMade("Chief");
 		client.api.workspaces.invite.mockReturnValue(Effect.succeed({ id: "an-invitation" }));
 		mount(`/workspace-setup?workspace=${workspace.slug}`);
@@ -1337,10 +1316,11 @@ describe("routes", () => {
 		await screen.findByRole("heading", { name: "Chief is ready" });
 	});
 
-	it("starts at the model step while the first bot has no model, and will not skip it", async () => {
+	it("starts at the model step while the workspace offers no model, and will not skip it", async () => {
 		client.api.projects.list.mockReturnValue(Effect.succeed([]));
-		client.api.bots.list.mockReturnValue(
-			Effect.succeed([{ ...personalAssistant, model: "switched-off" }]),
+		client.api.bots.list.mockReturnValue(Effect.succeed([]));
+		client.api.modelProviders.listEnabledModels.mockReturnValue(
+			Effect.succeed({ models: [], defaultModel: null }),
 		);
 		mount(`/workspace-setup?workspace=${workspace.slug}`);
 
@@ -1350,7 +1330,7 @@ describe("routes", () => {
 
 	it("adds the first provider from the Models picker, then switches on the model chosen for the first bot", async () => {
 		client.api.projects.list.mockReturnValue(Effect.succeed([]));
-		client.api.bots.list.mockReturnValue(Effect.succeed([personalAssistant]));
+		client.api.bots.list.mockReturnValue(Effect.succeed([starterBot]));
 		client.api.modelProviders.listEnabledModels.mockReturnValue(
 			Effect.succeed({ models: [], defaultModel: null }),
 		);
@@ -1396,7 +1376,7 @@ describe("routes", () => {
 		fireEvent.click(screen.getByRole("button", { name: "mistral/large" }));
 		fireEvent.click(next);
 
-		// Switching the first model on runs the Personal Assistant on it; nothing changes the bot itself.
+		// Switching the first model on makes it the default; nothing changes a bot itself.
 		await waitFor(() => expect(client.api.modelProviders.updateModel).toHaveBeenCalled());
 		expect(client.api.bots.update).not.toHaveBeenCalled();
 		expect(client.api.modelProviders.updateModel).toHaveBeenCalledWith({
@@ -2297,7 +2277,7 @@ describe("workspace settings", () => {
 		fireEvent.click(await screen.findByRole("button", { name: "Remove from workspace" }));
 
 		await screen.findByRole("heading", { name: `Remove ${juno.name}?` });
-		screen.getByText(/their Personal Assistants and their chats are deleted/);
+		screen.getByText(/Projects and bots they made stay/);
 		expect(client.api.workspaces.removeMembership).not.toHaveBeenCalled();
 
 		fireEvent.click(screen.getByRole("button", { name: "Remove" }));

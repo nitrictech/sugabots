@@ -16,9 +16,9 @@ import {
 	onWideScreen,
 	open,
 	pendingAnswer,
-	personalAssistant,
 	sam,
 	serveConnectors,
+	starterBot,
 	triager,
 } from "@/api.test-support.tsx";
 import { client } from "@/client.test-support.ts";
@@ -220,10 +220,10 @@ describe("an editor", () => {
 	});
 });
 
-describe("your Personal Assistant", () => {
-	it("offers all of it to change, as any personal bot of theirs, but its instructions and who may talk to it", async () => {
+describe("your starter bot", () => {
+	it("offers all of it to change, its instructions included, as any personal bot of theirs", async () => {
 		onWideScreen();
-		mount(`/suga/bots/${personalAssistant.handle}/settings`);
+		mount(`/suga/bots/${starterBot.handle}/settings`);
 
 		await screen.findByRole("textbox", { name: "Name" });
 		screen.getByRole("button", { name: "Change avatar" });
@@ -231,8 +231,8 @@ describe("your Personal Assistant", () => {
 		screen.getByRole("region", { name: "Built-in tools" });
 		screen.getByRole("region", { name: "Connectors" });
 		screen.getByRole("button", { name: "Delete bot" });
-		expect(screen.queryByRole("textbox", { name: "Instructions" })).toBeNull();
-		expect(screen.queryByText("Visibility")).toBeNull();
+		const instructions = screen.getByRole("textbox", { name: "Instructions" });
+		expect(instructions.hasAttribute("readonly")).toBe(false);
 	});
 });
 
@@ -300,26 +300,26 @@ describe("an admin", () => {
 		expect(client.api.connectors.list).not.toHaveBeenCalled();
 	});
 
-	it("says whose each other member's Personal Assistant is, though they share a name", async () => {
+	it("says whose each other member's starter bot is, though they share a name", async () => {
 		apiAnswers({ role: "admin" });
-		const othersAssistant = (owner: typeof juno, id: string) => ({
-			...personalAssistant,
+		const othersStarterBot = (owner: typeof juno, id: string) => ({
+			...starterBot,
 			id,
 			createdBy: { id: owner.id, name: owner.name, email: owner.email, image: null },
-			permissions: { ...personalAssistant.permissions, talk: false, update: false },
+			permissions: { ...starterBot.permissions, talk: false, update: false },
 		});
 		client.api.bots.list.mockReturnValue(
 			Effect.succeed([
 				...bots,
-				othersAssistant(juno, "0199a3a0-0000-7000-8000-0000000000c3"),
-				othersAssistant(sam, "0199a3a0-0000-7000-8000-0000000000c4"),
+				othersStarterBot(juno, "0199a3a0-0000-7000-8000-0000000000c3"),
+				othersStarterBot(sam, "0199a3a0-0000-7000-8000-0000000000c4"),
 			]),
 		);
 		mount("/suga/bots");
 
 		const directory = await screen.findByRole("region", { name: "In this workspace" });
-		within(directory).getByText("Juno's Personal Assistant");
-		within(directory).getByText("Sam's Personal Assistant");
+		within(directory).getByText("Juno's personal bot");
+		within(directory).getByText("Sam's personal bot");
 	});
 
 	it("leads to its Automations page to set them up, saying how many it has", async () => {

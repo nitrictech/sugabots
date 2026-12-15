@@ -26,8 +26,7 @@ export type BotStanding = AttentionMark & { bot: Bot };
  * starting a chat with it on a wider screen. At its end, what is new in it,
  * and beside that an alert while something is wrong that its settings or
  * automations set right. Right-clicked, it offers its notifications.
- * A private bot's face carries a lock at its corner, as a personal bot's
- * does unless it is a Personal Assistant. `sub` lists it under one of the
+ * A private or personal bot's face carries a lock at its corner. `sub` lists it under one of the
  * Bots group's visibilities; `size="lg"` gives it a phone's taller row.
  */
 export function SidebarBot({

@@ -238,7 +238,7 @@ export const youRoute = createRoute({
 	},
 });
 
-/** On a phone, Home: the Personal Assistant, the projects and the pinned bots. */
+/** On a phone, Home: the projects and the pinned bots. */
 export const homeRoute = createRoute({
 	getParentRoute: () => shellRoute,
 	path: "/home",

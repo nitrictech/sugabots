@@ -32,7 +32,7 @@ export function useProviderActions() {
 	const workspaceId = useWorkspace().workspace?.id;
 	const queryClient = useQueryClient();
 	// The first model a workspace switches on becomes its default, every system bot's and every
-	// model-less Personal Assistant's, and switching a model off moves the bots on it, so any of
+	// model-less personal bot's, and switching a model off moves the bots on it, so any of
 	// these changes can move the bots too.
 	const refresh = () =>
 		Promise.all([

@@ -26,7 +26,7 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { ownAssistants, useBots, useCreateBot, useModels } from "@/lib/bots.ts";
+import { useBots, useCreateBot, useModels } from "@/lib/bots.ts";
 import { useStartInterview } from "@/lib/chats.ts";
 import { failureMessage } from "@/lib/failure.ts";
 import { useModelProviders, useProviderActions } from "@/lib/model-providers.ts";
@@ -70,8 +70,8 @@ import { ProviderSignInRow } from "./ProviderSignIn.tsx";
 /*
  * Setting up a workspace: name it, connect a model, make the first bot, invite
  * members, then meet the bot. Signing in comes before, on the sign-in page, which
- * is the welcome. The first bot is a public bot of its own, beside the
- * member's Personal Assistant, which the workspace already made.
+ * is the welcome. The first bot is a public bot of the workspace's; finishing
+ * setup also gives the member their starter bot.
  */
 
 type Step = "workspace" | "model" | "bot" | "invite" | "ready";
@@ -116,16 +116,15 @@ function WorkspaceSetupSteps({ session, workspace, onAddress, onCancel }: Worksp
 	const models = useModels(Boolean(workspace));
 	const { bots, isPending: botsPending, error: botsError, refetch } = useBots();
 	const [chosen, setChosen] = useState<Step>();
-	// The Personal Assistant the workspace made for its maker, which the model step sets up,
-	// and the first bot they make here, a public one of the workspace's.
-	const [assistant] = ownAssistants(bots);
+	// The first bot the member makes here, a public one of the workspace's, never their starter bot.
 	const firstBot = bots?.find(
-		(bot) => !bot.assistant && bot.createdBy !== null && bot.createdBy.id === session.member?.id,
+		(bot) =>
+			bot.visibility !== "personal" &&
+			bot.createdBy !== null &&
+			bot.createdBy.id === session.member?.id,
 	);
-	const offered = models.data?.models ?? [];
-	// Without an assistant, as for a maker who deleted theirs, a model the workspace offers will do.
-	const firstModel = assistant ? assistant.model : (offered[0]?.modelId ?? null);
-	const hasModel = offered.some((model) => model.modelId === firstModel);
+	const firstModel = models.data?.defaultModel ?? models.data?.models[0]?.modelId ?? null;
+	const hasModel = firstModel !== null;
 	// Coming back part way through picks up where the workspace says it got to.
 	const inferred: Step = !workspace
 		? "workspace"
@@ -179,7 +178,7 @@ function WorkspaceSetupSteps({ session, workspace, onAddress, onCancel }: Worksp
 					onContinue={() => setChosen("model")}
 				/>
 			) : step === "model" ? (
-				<ModelStep bot={assistant} onContinue={() => setChosen("bot")} />
+				<ModelStep onContinue={() => setChosen("bot")} />
 			) : !workspace ? null : step === "bot" ? (
 				<BotStep model={firstModel ?? null} made={firstBot} onCreated={() => setChosen("invite")} />
 			) : step === "invite" ? (
@@ -343,7 +342,7 @@ function WorkspaceStep({
 }
 
 /** Connecting a provider, then choosing which of its models the first bot runs on. */
-function ModelStep({ bot, onContinue }: { bot?: Bot; onContinue: () => void }) {
+function ModelStep({ onContinue }: { onContinue: () => void }) {
 	const providers = useModelProviders().data ?? [];
 	// Read from the workspace's providers rather than kept, so a sign-in finished
 	// while choosing a model brings its models in.
@@ -352,7 +351,6 @@ function ModelStep({ bot, onContinue }: { bot?: Bot; onContinue: () => void }) {
 	return connected ? (
 		<ChooseModelStep
 			provider={connected}
-			bot={bot}
 			onChosen={onContinue}
 			onOtherProvider={() => setConnectedId(undefined)}
 		/>
@@ -443,12 +441,10 @@ function ConnectProviderStep({
  */
 function ChooseModelStep({
 	provider,
-	bot,
 	onChosen,
 	onOtherProvider,
 }: {
 	provider: ModelProvider;
-	bot?: Bot;
 	onChosen: () => void;
 	onOtherProvider: () => void;
 }) {
@@ -467,9 +463,8 @@ function ChooseModelStep({
 	const choices = provider.models
 		.filter((model) => !effectiveCapabilities(model).includes("embeddings"))
 		.sort((a, b) => rank(a) - rank(b));
-	const [chosenId, setChosenId] = useState(
-		() => choices.find((model) => model.enabled && model.modelId === bot?.model)?.id,
-	);
+	// Coming back to it, the model chosen before, the only one setup switched on.
+	const [chosenId, setChosenId] = useState(() => choices.find((model) => model.enabled)?.id);
 	const chosen = choices.find((model) => model.id === chosenId);
 	const large = choices.length > MODEL_SEARCH_THRESHOLD;
 	const [query, setQuery] = useState("");
@@ -536,8 +531,8 @@ function ChooseModelStep({
 }
 
 /**
- * Making the workspace's first bot, a public one, on the model chosen for
- * the Personal Assistant. Coming back to it once made goes on with that one.
+ * Making the workspace's first bot, a public one, on the model chosen in the
+ * step before. Coming back to it once made goes on with that one.
  */
 function BotStep({
 	model,

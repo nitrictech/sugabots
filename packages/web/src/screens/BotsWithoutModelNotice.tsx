@@ -39,13 +39,15 @@ export function BotsWithoutModelNotice({ bots }: { bots: readonly Bot[] }) {
 }
 
 /**
- * What gives `bot` a model. A Personal Assistant starts with the workspace's
- * default, so when the workspace offers none, a provider needs to be set up.
+ * What gives `bot` a model. A personal bot with none is given the workspace's
+ * default once it has one, so when the workspace offers none, a provider needs
+ * to be set up.
  */
 function GivingItAModel({ bot }: { bot: Bot }) {
 	const manageProviders = useWorkspacePermissions().manageProviders;
-	const { data: models } = useModels(bot.assistant);
-	if (bot.assistant && models?.models.length === 0) {
+	const personal = bot.visibility === "personal";
+	const { data: models } = useModels(personal);
+	if (personal && models?.models.length === 0) {
 		if (!manageProviders) return "A workspace administrator turns on a model for it.";
 		return (
 			<>
