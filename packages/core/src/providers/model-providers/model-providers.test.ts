@@ -1157,12 +1157,13 @@ describe.skipIf(!process.env.DATABASE_URL)("model providers, against Postgres", 
 					.where(and(eq(bot.workspaceId, workspaceId), isNotNull(bot.systemBotKey))),
 			).then((rows) => rows.map(({ model }) => model));
 
-		it("makes the first model switched on the default and every system bot's and Personal Assistant's", async () => {
+		it("makes the first model switched on the default and every system bot's and model-less personal bot's", async () => {
 			const bots = await botsOnPostgres();
 			await bots.createSystemBots({ workspaceId, createdById: memberId });
-			// Made while the workspace offered no model, as for somebody who joined then.
+			// A Personal Assistant made while the workspace offered no model, as
+			// for somebody who joined then, became a personal bot with none.
 			const assistant = await seedBot(workspaceId, {
-				assistantOf: memberId,
+				createdById: memberId,
 				visibility: "personal",
 			});
 			const ids = await offerable("first", "second");

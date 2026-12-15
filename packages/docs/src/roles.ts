@@ -29,10 +29,6 @@ export const roleAbilities: readonly RoleAbility[] = [
 		note: "The owner and admins are in every project members made",
 	},
 	{
-		label: "Make their own Personal Assistants",
-		roles: EVERYONE,
-	},
-	{
 		label: "Create personal bots",
 		roles: EVERYONE,
 		note: "Each acts with its creator's own permissions",
@@ -40,7 +36,6 @@ export const roleAbilities: readonly RoleAbility[] = [
 	{
 		label: "Manage or delete their own personal bots and start their automation runs",
 		roles: EVERYONE,
-		note: "Sugabots keeps each Personal Assistant's instructions and handle fixed",
 	},
 	{
 		label: "Create public or private bots",

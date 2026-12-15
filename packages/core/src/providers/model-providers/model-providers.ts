@@ -315,7 +315,7 @@ export const make = Effect.gen(function* () {
 
 	/**
 	 * Gives a workspace that has started offering a model its default, and
-	 * every system bot and Personal Assistant without a model that default.
+	 * every system bot and personal bot without a model that default.
 	 * Run after anything that can switch a model or a provider on.
 	 */
 	const adoptFirstModel = (workspaceId: string) =>
@@ -325,7 +325,7 @@ export const make = Effect.gen(function* () {
 				const model = yield* providers.ensureDefaultModel(workspaceId);
 				if (model !== undefined) {
 					yield* bots.fillMissingSystemBotModels(workspaceId, model);
-					yield* bots.fillMissingAssistantModels(workspaceId, model);
+					yield* bots.fillMissingPersonalBotModels(workspaceId, model);
 				}
 			}),
 		);
