@@ -61,7 +61,11 @@ export function ChoiceCards<Value extends string>({
 					</FieldLabel>
 				))}
 			</RadioGroup>
-			{description && <FieldDescription id={descriptionId}>{description}</FieldDescription>}
+			{description && (
+				<FieldDescription id={descriptionId} className="wrap-anywhere">
+					{description}
+				</FieldDescription>
+			)}
 		</FieldSet>
 	);
 }

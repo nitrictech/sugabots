@@ -402,7 +402,7 @@ function ModelRow({ model, isDefault }: { model: OfferedModel; isDefault: boolea
 		<FieldLabel htmlFor={id}>
 			<Field orientation="horizontal">
 				<FieldContent>
-					<FieldTitle>
+					<FieldTitle className="wrap-anywhere">
 						{modelName(model)}
 						{isDefault && <Badge variant="outline">Default</Badge>}
 					</FieldTitle>
@@ -489,7 +489,7 @@ function Tile({
 		<label
 			className={cn(
 				size === "sm" ? "size-14" : "size-16",
-				"grid shrink-0 cursor-pointer place-items-center rounded-xl transition-colors has-focus-visible:ring-3 has-focus-visible:ring-ring/50",
+				"relative grid shrink-0 cursor-pointer place-items-center rounded-xl transition-colors has-focus-visible:ring-3 has-focus-visible:ring-ring/50",
 				// One inset ring rather than a border round a fill, whose two rounded edges leave a seam.
 				chosen ? "bg-secondary inset-ring-2 inset-ring-muted-foreground" : "hover:bg-secondary",
 			)}
@@ -510,11 +510,8 @@ function Tile({
 /** The height of a right-hand page's title row, the same for the models and a avatar's parts. */
 const HEADER_ROW = "flex h-6 shrink-0 items-center";
 
-/**
- * Brings a failure into view as it appears, from under the editor, where a
- * short screen leaves it out of sight of Create.
- */
-function scrollIntoViewWhenShown(alert: HTMLDivElement | null) {
+/** The dialog footer stays in view even when a short screen hides the failure. */
+export function scrollIntoViewWhenShown(alert: HTMLDivElement | null) {
 	alert?.scrollIntoView({ block: "nearest" });
 }
 

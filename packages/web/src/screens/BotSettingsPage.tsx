@@ -39,7 +39,13 @@ import { ConnectorMark } from "@/screens/connector-mark.tsx";
 import { MemberAvatar } from "@/screens/member-avatar.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { BotCrumb } from "@/shell/BotCrumb.tsx";
-import { type Avatar, AvatarStep, BOT_VISIBILITY_OPTIONS, type Part } from "@/shell/NewBot.tsx";
+import {
+	type Avatar,
+	AvatarStep,
+	BOT_VISIBILITY_OPTIONS,
+	type Part,
+	scrollIntoViewWhenShown,
+} from "@/shell/NewBot.tsx";
 import { Page } from "@/shell/Page.tsx";
 import { ChoiceCards } from "@/ui/patterns/choice-cards.tsx";
 import { DeleteDialog } from "@/ui/patterns/delete-dialog.tsx";
@@ -319,7 +325,11 @@ function LookEditor({
 						style={stage}
 					>
 						<BotAvatar color={avatar.color} eyes={avatar.eyes} shape={avatar.shape} size={88} />
-						{failure && <Alert variant="destructive">{failure}</Alert>}
+						{failure && (
+							<Alert variant="destructive" ref={scrollIntoViewWhenShown}>
+								{failure}
+							</Alert>
+						)}
 					</div>
 					<div className="flex min-h-0 min-w-0 flex-1 flex-col border-border bg-popover max-md:border-t md:border-l">
 						<AvatarStep

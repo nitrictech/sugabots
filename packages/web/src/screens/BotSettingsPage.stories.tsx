@@ -202,6 +202,40 @@ export const Avatar = meta.story({
 	},
 });
 
+/** After scrolling down to the colors, a failed save brings the error back into view. */
+export const AvatarSaveFailedOnAPhone = meta.story({
+	globals: { viewport: { value: "phoneOnItsSide", isRotated: false } },
+	beforeEach({ msw }) {
+		msw.use(
+			http.patch(`${API}/bots/:botId`, () =>
+				HttpResponse.json(
+					{ _tag: "Forbidden", message: "You can't change this bot." },
+					{ status: 403 },
+				),
+			),
+		);
+	},
+	play: async ({ canvas, userEvent }) => {
+		await userEvent.click(await canvas.findByRole("button", { name: "Change avatar" }));
+		const dialog = await screen.findByRole("dialog", { name: `${growthDesk.name}'s avatar` });
+		const colors = within(dialog).getByRole("group", { name: "Color" });
+		colors.scrollIntoView({ block: "nearest" });
+		await userEvent.click(within(colors).getByRole("radio", { name: "rose" }));
+		const title = within(dialog).getByRole("heading", { name: `${growthDesk.name}'s avatar` });
+		await expect(title.getBoundingClientRect().top).toBeGreaterThanOrEqual(0);
+		const save = within(dialog).getByRole("button", { name: "Save" });
+		await userEvent.click(save);
+		const alert = await within(dialog).findByRole("alert");
+		await expect(alert).toHaveTextContent("You can't change this bot.");
+		await expect(alert.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+			title.getBoundingClientRect().bottom,
+		);
+		await expect(alert.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+			save.getBoundingClientRect().top,
+		);
+	},
+});
+
 /** The model, chosen in its profile from the models switched on for the workspace, each by its provider, the one in use checked. */
 export const ModelPage = meta.story({
 	play: async ({ canvas, userEvent }) => {

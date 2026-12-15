@@ -95,7 +95,7 @@ function Swatches<Color extends string>({
 					key={color}
 					// The chosen one is ringed by an outline set out from it, so the gap shows whatever is behind.
 					className={cn(
-						"aspect-square w-full cursor-pointer rounded-full bg-(--swatch) has-focus-visible:outline-2 has-focus-visible:outline-ring has-focus-visible:outline-offset-4",
+						"relative aspect-square w-full cursor-pointer rounded-full bg-(--swatch) has-focus-visible:outline-2 has-focus-visible:outline-ring has-focus-visible:outline-offset-4",
 						value === color && "outline-2 outline-(--swatch) outline-offset-2",
 					)}
 					style={{ "--swatch": swatch(color) } as CSSProperties}

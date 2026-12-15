@@ -4,7 +4,8 @@ import { type ReactNode, useEffect, useState } from "react";
 // The dialog is portalled to the body, so reaching it means `screen`.
 import { expect, fn, screen, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
-import { Dialog } from "@/ui/primitives/dialog.tsx";
+import { Button } from "@/ui/primitives/button.tsx";
+import { Dialog, DialogTrigger } from "@/ui/primitives/dialog.tsx";
 import { NewBotDialog } from "./NewBot.tsx";
 import { growthDesk, projectsWithBots, revenue } from "./story-fixtures.test-support.ts";
 
@@ -66,6 +67,14 @@ function Preview({ models, children }: { models: boolean; children: ReactNode })
 							providerBuiltIn: "openai",
 							modelId: "gpt-5-mini",
 							displayName: "GPT-5 mini",
+							capabilities: ["tools"],
+						},
+						{
+							providerId: "0199a3a0-0000-7000-8000-000000000203",
+							providerName: "Research",
+							providerBuiltIn: null,
+							modelId: "customerResearchSummarizerProductionDeploymentAustraliaSoutheast",
+							displayName: null,
 							capabilities: ["tools"],
 						},
 					]
@@ -191,17 +200,27 @@ export const MadePrivate = meta.story({
 	},
 });
 
-/** Cancel discards a bot that has a name and a model, rather than making it. */
+/** Cancel or Close discards a bot that already has a name and a model. */
 export const ClosedWithoutMaking = meta.story({
+	render: (args) => (
+		<Preview models>
+			<Dialog>
+				<DialogTrigger render={<Button />}>New bot</DialogTrigger>
+				<NewBotDialog {...args} />
+			</Dialog>
+		</Preview>
+	),
 	beforeEach({ msw }) {
 		created = [];
 		msw.use(createBot, listBots);
 	},
-	play: async ({ args, userEvent }) => {
+	play: async ({ args, canvas, userEvent }) => {
+		await userEvent.click(canvas.getByRole("button", { name: "New bot" }));
 		const dialog = await screen.findByRole("dialog", { name: "New bot" });
 		await userEvent.type(within(dialog).getByRole("textbox", { name: "Name" }), "Support Desk");
-		const cancel = within(dialog).getByRole("button", { name: "Cancel" });
+		const cancel = within(dialog).getByRole("button", { name: /^(Cancel|Close)$/ });
 		await userEvent.click(cancel);
+		await waitFor(() => expect(dialog).not.toBeInTheDocument());
 		await expect(args.onCreated).not.toHaveBeenCalled();
 		await expect(created).toEqual([]);
 	},
@@ -220,6 +239,10 @@ export const ChoosingAModel = meta.story({
 		await expect(sonnet).toBeChecked();
 		await expect(sonnet.closest("label")).toHaveTextContent("Default");
 		await expect(sonnet.closest("label")).toHaveTextContent("reads images");
+		const custom = within(models).getByRole("radio", { name: /^customerResearch/ });
+		await expect(custom.getBoundingClientRect().right).toBeLessThanOrEqual(
+			models.getBoundingClientRect().right,
+		);
 		await expect(within(models).getByRole("region", { name: "OpenAI" })).toBeInTheDocument();
 		await userEvent.type(within(models).getByRole("searchbox", { name: "Filter models" }), "gpt");
 		await expect(within(models).queryByRole("region", { name: "Anthropic" })).toBeNull();
