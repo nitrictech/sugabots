@@ -73,7 +73,7 @@ function Preview({ models, children }: { models: boolean; children: ReactNode })
 							providerId: "0199a3a0-0000-7000-8000-000000000203",
 							providerName: "Research",
 							providerBuiltIn: null,
-							modelId: "customerResearchSummarizerProductionDeploymentAustraliaSoutheast",
+							modelId: "customerResearchInsightsForAustraliaAndNewZealandEnterpriseSales",
 							displayName: null,
 							capabilities: ["tools"],
 						},

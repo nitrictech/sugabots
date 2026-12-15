@@ -52,16 +52,20 @@ export const Stacked = meta.story({
 						</Text>
 					</>
 				),
-				description: "Run code in a sandbox.",
+				description: "Hosted microVMs, or E2B Embed on your own server.",
 			},
-			{ value: "daytona", title: "Daytona", description: "Use a development environment." },
+			{
+				value: "opensandbox",
+				title: "OpenSandbox",
+				description: "Runs on your own Docker or Kubernetes.",
+			},
 		],
 	},
 	play: async ({ args, canvas, userEvent }) => {
 		await expect(canvas.getByRole("radio", { name: /E2B.*In use/ })).toBeChecked();
-		await userEvent.click(canvas.getByText("Daytona"));
-		await expect(canvas.getByRole("radio", { name: /Daytona/ })).toBeChecked();
-		await expect(args.onChange).toHaveBeenCalledWith("daytona");
+		await userEvent.click(canvas.getByText("OpenSandbox"));
+		await expect(canvas.getByRole("radio", { name: /OpenSandbox/ })).toBeChecked();
+		await expect(args.onChange).toHaveBeenCalledWith("opensandbox");
 	},
 });
 
@@ -71,7 +75,7 @@ export const DisabledOnAPhone = meta.story({
 	args: {
 		disabled: true,
 		description:
-			"Remove the private bot CustomerResearchSummarizerProductionDeploymentAustraliaSoutheast before making this project public.",
+			"Remove the private bot CustomerResearchInsightsForAustraliaAndNewZealandEnterpriseSales before making this project public.",
 	},
 	play: async ({ args, canvas }) => {
 		const group = canvas.getByRole("radiogroup", { name: "Who can join?" });
