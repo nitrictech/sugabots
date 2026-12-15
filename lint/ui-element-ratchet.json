@@ -96,9 +96,6 @@
 		"<button> classes": 10,
 		"<span> classes": 2
 	},
-	"packages/web/src/screens/ComputerDisk.tsx": {
-		"<span> classes": 2
-	},
 	"packages/web/src/screens/ComputerNetworkSettings.stories.tsx": {
 		"<div> classes": 1
 	},

@@ -7,18 +7,13 @@ import {
 import { RowValue } from "@/ui/primitives/list-row.tsx";
 
 import { Meter } from "@/ui/primitives/meter.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
 
-/** The bar's colour at each level: red only once commands are about to fail. */
-const BAR_COLORS = {
-	normal: "bg-primary",
-	warning: "bg-warning",
-	critical: "bg-destructive",
-} as const;
-
-const PERCENT_COLORS = {
+/** Each level's tone, red only once commands are about to fail; normal keeps the default colors. */
+const LEVEL_TONES = {
 	normal: undefined,
-	warning: "text-warning",
-	critical: "text-destructive",
+	warning: "warning",
+	critical: "destructive",
 } as const;
 
 /** How full a computer's disk is, as a thin bar that turns amber, then red, as it fills. */
@@ -29,7 +24,7 @@ export function DiskMeter({ disk, label }: { disk: ComputerDisk; label: string }
 			aria-label={label}
 			value={percent}
 			className="my-1.5"
-			indicatorClassName={BAR_COLORS[computerDiskLevel(disk)]}
+			tone={LEVEL_TONES[computerDiskLevel(disk)]}
 		/>
 	);
 }
@@ -38,7 +33,9 @@ export function DiskMeter({ disk, label }: { disk: ComputerDisk; label: string }
 export function DiskPercent({ disk }: { disk: ComputerDisk }) {
 	return (
 		<RowValue>
-			<span className={PERCENT_COLORS[computerDiskLevel(disk)]}>{computerDiskPercent(disk)}%</span>
+			<Text as="span" tone={LEVEL_TONES[computerDiskLevel(disk)]}>
+				{computerDiskPercent(disk)}%
+			</Text>
 		</RowValue>
 	);
 }

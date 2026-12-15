@@ -16,6 +16,7 @@ const weights = { normal: "font-normal", medium: "font-medium", semibold: "font-
 const tones = {
 	foreground: "text-foreground",
 	muted: "text-muted-foreground",
+	warning: "text-warning",
 	destructive: "text-destructive",
 };
 

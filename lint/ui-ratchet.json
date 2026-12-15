@@ -87,9 +87,6 @@
 		"<button>": 1,
 		"IconButton": 1
 	},
-	"packages/web/src/screens/ComputerDisk.tsx": {
-		"Meter": 3
-	},
 	"packages/web/src/screens/ComputerNetworkSettings.tsx": {
 		"Input": 1
 	},

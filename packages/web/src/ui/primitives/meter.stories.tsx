@@ -36,10 +36,10 @@ export const ValueMinMax = meta.story({
 	),
 });
 
-/** Apply `bg-warning` to the fill when disk space is running low. */
-export const IndicatorClassName = meta.story({
-	name: "indicatorClassName",
-	args: { value: 85, indicatorClassName: "bg-warning" },
+/** Use the warning tone when disk space is running low. */
+export const Tone = meta.story({
+	name: "tone",
+	args: { value: 85, tone: "warning" },
 });
 
 /** A mark at 80% shows how close the current 70% reading is to the threshold. */
