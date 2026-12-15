@@ -320,7 +320,7 @@ export const LoadFailed = meta.story({
 });
 
 const longTitle = "Renewal risks for the three largest accounts before the end of the quarter";
-const longAttachment = "CustomerInterviewsWithEveryConversationTranscribed.pdf";
+const longAttachment = "CustomerInterviewsWithEveryAnswerTranscribed.pdf";
 
 /** Long titles and unbroken attachment names wrap clear of the actions on a phone. */
 export const LongNamesOnAPhone = meta.story({
