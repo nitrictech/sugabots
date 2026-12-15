@@ -21,7 +21,7 @@ export const removeMembership = defineOperation(
 					named(memberId, (member) =>
 						Effect.flatMap(
 							proveCanChangeMembership(lock, member, { kind: "removal" }),
-							(canRemove) => membership.beginRemoval(lock, canRemove),
+							(canRemove) => membership.remove(lock, canRemove),
 						),
 					),
 				),

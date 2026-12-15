@@ -220,24 +220,13 @@ describe.skipIf(!process.env.DATABASE_URL)("workspace setup, against Postgres", 
 		}
 	});
 
-	it("hides bots the admin cannot finish setup for, including another member's Personal Assistant", async () => {
+	it("hides bots the admin cannot finish setup for, including another member's personal bot", async () => {
 		const personal = await seedBot(workspaceId, { createdById: editorId, visibility: "personal" });
-		const assistant = await seedBot(workspaceId, {
-			createdById: editorId,
-			assistantOf: editorId,
-			visibility: "personal",
-		});
 		await onDatabase((db) =>
 			db.update(bot).set({ createdById: editorId }).where(eq(bot.id, customBotId)),
 		);
 
-		for (const botId of [
-			systemBotId,
-			customBotId,
-			personal.id,
-			assistant.id,
-			crypto.randomUUID(),
-		]) {
+		for (const botId of [systemBotId, customBotId, personal.id, crypto.randomUUID()]) {
 			await expect(complete(adminId, botId)).rejects.toMatchObject({
 				_tag: "ResourceHidden",
 				resource: "bot",

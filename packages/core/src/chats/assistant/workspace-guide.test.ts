@@ -19,8 +19,8 @@ import { defaultProjectOf } from "../../workspaces/projects/project-reads.ts";
 import { seedChat } from "../seed.test-support.ts";
 
 /**
- * A Personal Assistant's view of its member's workspace, against real SQL: it
- * reads only what its member reaches, in its own turns' member bounds.
+ * A personal bot's view of its creator's workspace, against real SQL: it
+ * reads only what its creator reaches, in its own turns' member bounds.
  */
 describe.skipIf(!process.env.DATABASE_URL)("a personal bot's workspace guide", () => {
 	let callOperation: CallOperation;
@@ -74,10 +74,14 @@ describe.skipIf(!process.env.DATABASE_URL)("a personal bot's workspace guide", (
 
 	/** The guide a personal bot of Sam's reads in a chat of its own, for Sam. */
 	const guideForSam = async () => {
-		const assistant = await samsPersonalBot();
-		const own = await runOnPostgres(defaultProjectOf(assistant.id));
+		const personalBot = await samsPersonalBot();
+		const own = await runOnPostgres(defaultProjectOf(personalBot.id));
 		const chat = await seedProjectChat(workspaceId, own, samId);
-		return callOperation(await signedIn.botFor(samId, assistant.id, chat), "workspaces.guide", {});
+		return callOperation(
+			await signedIn.botFor(samId, personalBot.id, chat),
+			"workspaces.guide",
+			{},
+		);
 	};
 
 	const aBot = (creatorId: string, name: string, visibility: "public" | "personal" = "public") =>
@@ -213,9 +217,9 @@ describe.skipIf(!process.env.DATABASE_URL)("a personal bot's workspace guide", (
 		await anAutomation(own, "Paused by hand", "paused", "failed");
 		await anAutomation(own, "Fine", "enabled", "completed");
 		await anAutomation(launch.id, "Launch report", "enabled", "failed");
-		const assistant = await samsPersonalBot();
-		const assistantProject = await runOnPostgres(defaultProjectOf(assistant.id));
-		await anAutomation(assistantProject, "Morning brief", "enabled", "failed");
+		const personalBot = await samsPersonalBot();
+		const personalBotProject = await runOnPostgres(defaultProjectOf(personalBot.id));
+		await anAutomation(personalBotProject, "Morning brief", "enabled", "failed");
 		// Sam isn't in the project, so its automations aren't theirs to hear about.
 		await anAutomation(hidden.id, "Secret report", "enabled", "failed");
 
@@ -234,9 +238,9 @@ describe.skipIf(!process.env.DATABASE_URL)("a personal bot's workspace guide", (
 					link: `http://sugabots.test/${workspaceSlug}/projects/launch/automations`,
 				},
 				{
-					bot: assistant.name,
+					bot: personalBot.name,
 					failing: 1,
-					link: `http://sugabots.test/${workspaceSlug}/bots/${assistant.handle}/automations`,
+					link: `http://sugabots.test/${workspaceSlug}/bots/${personalBot.handle}/automations`,
 				},
 			]),
 		);

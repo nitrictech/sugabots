@@ -10,12 +10,11 @@ import {
 	queryOptions,
 	skipToken,
 	useMutation,
-	useMutationState,
 	useQuery,
 	useQueryClient,
 } from "@tanstack/react-query";
 import { useNavigate, useParams } from "@tanstack/react-router";
-import { Effect, Option, Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { useSyncExternalStore } from "react";
 import { client } from "@/api.ts";
 import { createSharedStoredValue } from "@/lib/browser-storage.ts";
@@ -316,46 +315,18 @@ export function useHandOverOwnership(workspaceId: string) {
 	);
 }
 
-const removeMembershipKey = (workspaceId: string) => ["remove-membership", workspaceId];
-
 export function useRemoveMembership(workspaceId: string) {
 	const queries = useQueryClient();
 	return useMutation({
-		mutationKey: removeMembershipKey(workspaceId),
 		mutationFn: async (membershipId: string) => {
-			const departure = await Effect.runPromise(
+			await Effect.runPromise(
 				client.api.workspaces.removeMembership({
 					params: { workspace: workspaceId, membershipId },
 				}),
 			);
 			await invalidateMembershipChange(queries, workspaceId);
-			return {
-				cleanupPending: departure.cleanupPending,
-				membershipsUpdatedAt:
-					queries.getQueryState(membershipsKey(workspaceId))?.dataUpdatedAt ?? 0,
-			};
 		},
 	});
-}
-
-const removalOutcome = Schema.Struct({
-	cleanupPending: Schema.Boolean,
-	membershipsUpdatedAt: Schema.Number,
-});
-
-export function useMembershipCleanupPending(workspaceId: string, membershipsUpdatedAt: number) {
-	const outcomes = useMutationState({
-		filters: { mutationKey: removeMembershipKey(workspaceId), status: "success" },
-		select: ({ state }) => Schema.decodeUnknownOption(removalOutcome)(state.data),
-	});
-	const latest = outcomes.at(-1);
-	return (
-		latest !== undefined &&
-		Option.exists(
-			latest,
-			(outcome) => outcome.cleanupPending && membershipsUpdatedAt <= outcome.membershipsUpdatedAt,
-		)
-	);
 }
 
 /**

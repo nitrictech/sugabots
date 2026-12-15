@@ -118,16 +118,16 @@ describe.skipIf(!process.env.DATABASE_URL)("the asker a turn stores", async () =
 	});
 
 	it.each(["routine", "manual", "webhook"] satisfies RunTriggerKind[])(
-		"acts for a Personal Assistant's member in its %s run",
+		"acts for a personal bot's creator in its %s run",
 		async (startedBy) => {
-			const assistant = await seedBot(workspaceId, { assistantOf: sam, visibility: "personal" });
-			await withModel(assistant.id);
-			const automationId = await seedAutomation(workspaceId, assistant.defaultProject);
-			const started = await seedRun(workspaceId, automationId, assistant.id, startedBy);
+			const personalBot = await seedBot(workspaceId, { createdById: sam, visibility: "personal" });
+			await withModel(personalBot.id);
+			const automationId = await seedAutomation(workspaceId, personalBot.defaultProject);
+			const started = await seedRun(workspaceId, automationId, personalBot.id, startedBy);
 			expect(
 				await askerOfTurnOn(started.triggerMessage, "automation", {
 					inChat: started.chat,
-					onBot: assistant.id,
+					onBot: personalBot.id,
 				}),
 			).toEqual({ askerId: sam, askedByAutomation: true });
 		},

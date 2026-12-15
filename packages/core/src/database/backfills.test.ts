@@ -61,7 +61,7 @@ function backfillsOf(step: string): string[] {
 /**
  * The asker backfills, run over turns as they were made before turns stored
  * their askers: the one that first stored them, then the one that fixed it
- * for a Personal Assistant's runs and asked turns with nobody to act for to end.
+ * for a personal bot's runs and asked turns with nobody to act for to end.
  */
 describe.skipIf(!process.env.DATABASE_URL)("the asker backfills", () => {
 	let sam: string;
@@ -86,17 +86,17 @@ describe.skipIf(!process.env.DATABASE_URL)("the asker backfills", () => {
 		const asking = await seedMessage(chatId, { bot: lead.id, turn: turns.member });
 		turns.helper = await seedTurn(chatId, helper.id, asking, { reason: "collaboration" });
 
-		const assistant = await seedBot(workspaceId, { assistantOf: pat, visibility: "personal" });
-		const assistantRun = await seedRun(
+		const personalBot = await seedBot(workspaceId, { createdById: pat, visibility: "personal" });
+		const personalBotRun = await seedRun(
 			workspaceId,
-			await seedAutomation(workspaceId, assistant.defaultProject),
-			assistant.id,
+			await seedAutomation(workspaceId, personalBot.defaultProject),
+			personalBot.id,
 			"routine",
 		);
-		turns.assistantRun = await seedTurn(
-			assistantRun.chat,
-			assistant.id,
-			assistantRun.triggerMessage,
+		turns.personalBotRun = await seedTurn(
+			personalBotRun.chat,
+			personalBot.id,
+			personalBotRun.triggerMessage,
 			{ reason: "automation" },
 		);
 
@@ -159,8 +159,8 @@ describe.skipIf(!process.env.DATABASE_URL)("the asker backfills", () => {
 		expect(await stored(turns.helper)).toMatchObject({ askerId: sam, askedByAutomation: false });
 	});
 
-	it("gives a Personal Assistant's run its member, and another bot's run nobody", async () => {
-		expect(await stored(turns.assistantRun)).toMatchObject({
+	it("gives a personal bot's run its creator, and another bot's run nobody", async () => {
+		expect(await stored(turns.personalBotRun)).toMatchObject({
 			askerId: pat,
 			askedByAutomation: true,
 		});

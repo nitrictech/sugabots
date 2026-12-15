@@ -63,19 +63,21 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's briefs, against Postgres", 
 	});
 
 	it.each(["mark_resolved", FILE_WRITE_TOOL])(
-		"a brief carries its Personal Assistant's approval rule into an ordinary bot's %s call",
+		"a brief carries its personal bot's approval rule into an ordinary bot's %s call",
 		async (toolName) => {
-			const assistant = await seedBot(workspaceId, {
-				assistantOf: adminId,
+			const personalBot = await seedBot(workspaceId, {
+				createdById: adminId,
 				visibility: "personal",
 			});
-			await onDatabase((db) => db.update(bot).set({ model: "m" }).where(eq(bot.id, assistant.id)));
+			await onDatabase((db) =>
+				db.update(bot).set({ model: "m" }).where(eq(bot.id, personalBot.id)),
+			);
 			const [recipient] = await onDatabase((db) =>
 				db.select({ handle: bot.handle }).from(bot).where(eq(bot.id, botId)),
 			);
 			if (!recipient) throw new Error("No recipient");
 			const source = await startBotChat(chatsAs(adminId), {
-				botId: assistant.id,
+				botId: personalBot.id,
 				messageId: crypto.randomUUID(),
 				content: "Ask for a separate report.",
 			});
@@ -119,33 +121,30 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's briefs, against Postgres", 
 	it.each([
 		"the asking project",
 		"the recipient's default project",
-		"the asker's Personal Assistant's default project",
+		"the asker's personal bot's default project",
 	])("starts a brief in %s only after its asker approves", async (destination) => {
-		const toAssistant = destination === "the asker's Personal Assistant's default project";
-		if (toAssistant) {
+		const toPersonalBot = destination === "the asker's personal bot's default project";
+		if (toPersonalBot) {
 			const other = await seedMember(workspaceId, "editor");
-			const otherAssistant = await seedBot(workspaceId, {
-				assistantOf: other,
+			const othersPersonalBot = await seedBot(workspaceId, {
+				createdById: other,
 				visibility: "personal",
 			});
 			await onDatabase((db) =>
 				db
 					.update(bot)
-					.set({ handle: "personal-assistant-2", model: "m" })
-					.where(eq(bot.id, otherAssistant.id)),
+					.set({ handle: "meal-planner", model: "m" })
+					.where(eq(bot.id, othersPersonalBot.id)),
 			);
 		}
 		const recipient = await seedBot(workspaceId, {
 			createdById: adminId,
-			...(toAssistant && {
-				assistantOf: adminId,
-				visibility: "personal" as const,
-			}),
+			...(toPersonalBot && { visibility: "personal" as const }),
 		});
 		const [target] = await onDatabase((db) =>
 			db
 				.update(bot)
-				.set({ model: "m", ...(toAssistant && { handle: "personal-assistant-2" }) })
+				.set({ model: "m", ...(toPersonalBot && { handle: "meal-planner" }) })
 				.where(eq(bot.id, recipient.id))
 				.returning(),
 		);

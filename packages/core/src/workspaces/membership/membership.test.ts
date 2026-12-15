@@ -13,7 +13,7 @@ import {
 import { SystemWorkAuthentication } from "../../authentication/system-work.ts";
 import { ComputerProviderStore } from "../../computers/computer-provider-store.ts";
 import { Computers } from "../../computers/computers.ts";
-import { localComputerEgress, recordingFirstComputer } from "../../computers/testing.ts";
+import { localComputerEgress } from "../../computers/testing.ts";
 import { query } from "../../database/database.ts";
 import {
 	automation,
@@ -737,9 +737,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Membership, against Postgres", () =>
 		);
 		expect(await membershipOf(workspace.id, kim.id)).toMatchObject({ role: "editor" });
 		// An administrator may leave: the owner is still there to administer.
-		expect(await run(bob.id, (m) => m.leave({ workspace: workspace.id }))).toEqual({
-			cleanupPending: false,
-		});
+		expect(await run(bob.id, (m) => m.leave({ workspace: workspace.id }))).toBeUndefined();
 	});
 
 	it("hands over ownership, putting the new owner in every project members made and making the old one an admin", async () => {
@@ -905,47 +903,6 @@ describe.skipIf(!process.env.DATABASE_URL)("Membership, against Postgres", () =>
 		expect(await run(ada.id, (m) => m.workspaces)).toMatchObject([{ id: workspace.id }]);
 	});
 
-	it("revokes membership and queues cleanup when the Personal Assistant’s first computer is recorded during removal", async () => {
-		const { ada, workspace } = await workspaceOfAda();
-		const bob = await newMember("Bob");
-		const bobMembership = await join(workspace.id, ada.id, bob);
-		const assistant = await seedBot(workspace.id, { assistantOf: bob.id, visibility: "personal" });
-		const provider = await runOnPostgres(
-			Effect.flatMap(ComputerProviderStore.Service, (providers) =>
-				providers.create(workspace.id, {
-					createdById: ada.id,
-					provider: {
-						settings: { builtIn: "opensandbox", serverUrl: UNREACHABLE_URL, image: "debian" },
-						enabled: true,
-						apiKey: "key",
-					},
-				}),
-			).pipe(Effect.provide(ComputerProviderStore.layer)),
-		);
-		const assistantProject = { id: assistant.defaultProject };
-		const recording = await recordingFirstComputer({
-			workspaceId: workspace.id,
-			projectId: assistantProject.id,
-			computerProviderId: provider.id,
-		});
-
-		const removing = run(ada.id, (m) =>
-			m.remove({ workspace: workspace.id, membershipId: bobMembership.id }),
-		);
-		await waitUntilWaitingOnLocks(1);
-		await recording.release();
-
-		expect(await removing).toEqual({ cleanupPending: true });
-		expect(
-			await onDatabase((db) =>
-				db
-					.select({ id: computer.id })
-					.from(computer)
-					.where(eq(computer.projectId, assistantProject.id)),
-			),
-		).toHaveLength(1);
-	});
-
 	it("lets a workspace have only one owner", async () => {
 		const { ada, workspace } = await workspaceOfAda();
 		const bob = await newMember("Bob");
@@ -1077,9 +1034,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Membership, against Postgres", () =>
 		);
 		if (!shared) throw new Error("The project was not created");
 
-		expect(await run(bob.id, (m) => m.leave({ workspace: workspace.id }))).toEqual({
-			cleanupPending: false,
-		});
+		expect(await run(bob.id, (m) => m.leave({ workspace: workspace.id }))).toBeUndefined();
 		expect(
 			await onDatabase((db) => db.select().from(project).where(eq(project.id, shared.id))),
 		).toHaveLength(1);
@@ -1248,7 +1203,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Membership, against Postgres", () =>
 				const alreadyDue = await runOnPostgres(auth.dueRoutine(ownRoutine));
 				const { actorId, operation } = depart(departing);
 
-				expect(await run(actorId, operation)).toEqual({ cleanupPending: false });
+				expect(await run(actorId, operation)).toBeUndefined();
 
 				const [paused] = await onDatabase((db) =>
 					db.select().from(automation).where(eq(automation.id, own)),
@@ -1426,7 +1381,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Membership, against Postgres", () =>
 
 				await wayOut(workspaceId, supergrok.id, cy);
 
-				expect(await removingBob(fixture)).toEqual({ cleanupPending: false });
+				expect(await removingBob(fixture)).toBeUndefined();
 				expect(await stillIn(workspaceId, bob.id)).toBe(false);
 			},
 		);
@@ -1563,7 +1518,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Membership, against Postgres", () =>
 				]);
 
 				const { actorId, operation } = depart(bobGoing(fixture));
-				expect(await run(actorId, operation)).toEqual({ cleanupPending: false });
+				expect(await run(actorId, operation)).toBeUndefined();
 
 				expect(signedInAs(await shownConnectors(workspaceId, projectId))).toEqual([
 					{ name: "Linear", signedIn: false, hasSecret: false, signedInAs: null },
@@ -1595,7 +1550,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Membership, against Postgres", () =>
 				await runReaching(ada.id, (m) =>
 					m.remove({ workspace: workspaceId, membershipId: bobMembership.id }),
 				),
-			).toEqual({ cleanupPending: false });
+			).toBeUndefined();
 
 			const queued = await onDatabase((db) =>
 				db.select().from(gitHubUninstall).where(eq(gitHubUninstall.workspaceId, workspaceId)),

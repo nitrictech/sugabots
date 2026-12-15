@@ -41,9 +41,9 @@ const REFUSALS: ReadonlySet<string> = new Set([
  * flag must say whether that call got past its provers.
  *
  * The world is `buildWorld`'s: in workspace A, Ed (an editor) made the public
- * bot Pub, which leads the private project J, his personal bot Personal, and
- * has a Personal Assistant; Ed, Vi (a viewer) and Quinn (an editor) are in J,
- * and Erin (an editor) is not.
+ * bot Pub, which leads the private project J, and his personal bots Personal
+ * and OtherPersonal; Ed, Vi (a viewer) and Quinn (an editor) are in J, and
+ * Erin (an editor) is not.
  */
 describe("what the API tells a member agrees with what its operations let them do", () => {
 	let world: World;
@@ -166,13 +166,11 @@ describe("what the API tells a member agrees with what its operations let them d
 			}
 
 			const pam = await seedMember(a.workspace, "viewer");
-			const assistant = await seedBot(a.workspace, { assistantOf: pam, visibility: "personal" });
+			const personalBot = await seedBot(a.workspace, { createdById: pam, visibility: "personal" });
 			const member = await as.member(pam);
-			const shown = await told(member, assistant);
-			expect(shown, "Personal Assistant for its member").toEqual(
-				await tried(member, assistant, pam),
-			);
-			if (!shown) throw new Error("Expected Personal Assistant permissions");
+			const shown = await told(member, personalBot);
+			expect(shown, "viewer's own personal bot").toEqual(await tried(member, personalBot, pam));
+			if (!shown) throw new Error("Expected personal bot permissions");
 			expect(shown.editFiles).toBe(true);
 			results.push(shown);
 
@@ -183,12 +181,15 @@ describe("what the API tells a member agrees with what its operations let them d
 			}
 		});
 
-		it("shows an admin another member's Personal Assistant as their personal bot, which they may only restrict", async () => {
+		it("shows an admin another member's personal bot, which they may only restrict", async () => {
 			const admin = await as.member(a.admin);
-			const assistant = await seedBot(a.workspace, { assistantOf: a.erin, visibility: "personal" });
-			const shown = await told(admin, assistant);
+			const personalBot = await seedBot(a.workspace, {
+				createdById: a.erin,
+				visibility: "personal",
+			});
+			const shown = await told(admin, personalBot);
 			expect(shown).toMatchObject({ talk: false, update: false, delete: true });
-			expect(shown).toEqual(await tried(admin, assistant, a.erin));
+			expect(shown).toEqual(await tried(admin, personalBot, a.erin));
 		});
 	});
 
@@ -459,8 +460,15 @@ describe("what the API tells a member agrees with what its operations let them d
 		});
 
 		it("shows a computer manager only the fixed fields of an approval in a chat they cannot reach", async () => {
-			const turnId = await seedTurnAnswering(a.assistantChat, a.assistant.id, { member: a.ed });
-			const asked = await waitingCallIn(a.assistantChat, a.assistant.id, turnId, HOST_REQUEST_TOOL);
+			const turnId = await seedTurnAnswering(a.otherPersonalChat, a.otherPersonal.id, {
+				member: a.ed,
+			});
+			const asked = await waitingCallIn(
+				a.otherPersonalChat,
+				a.otherPersonal.id,
+				turnId,
+				HOST_REQUEST_TOOL,
+			);
 			await onDatabase((db) =>
 				db
 					.update(toolCall)
@@ -487,12 +495,12 @@ describe("what the API tells a member agrees with what its operations let them d
 				rootChatId: null,
 				projectId: a.project,
 				projectName: computerProject.name,
-				bot: { id: a.assistant.id },
+				bot: { id: a.otherPersonal.id },
 				call: { input: { host: "docs.example" }, output: null, atOffset: 0 },
 			});
 			expect(JSON.stringify(listed)).not.toContain("private");
 			await expect(
-				call(owner, "chats.get", { chatId: a.assistantChat, limit: 10 }),
+				call(owner, "chats.get", { chatId: a.otherPersonalChat, limit: 10 }),
 			).rejects.toMatchObject({ _tag: "ResourceHidden" });
 		});
 
@@ -513,9 +521,9 @@ describe("what the API tells a member agrees with what its operations let them d
 			);
 		});
 
-		it("tells only its member that a Personal Assistant's call waits on them", async () => {
-			const asked = await waitingCall(a.assistantChat, a.assistant.id, { member: a.ed });
-			const projectId = a.assistant.defaultProject;
+		it("tells only its creator that a personal bot's call waits on them", async () => {
+			const asked = await waitingCall(a.otherPersonalChat, a.otherPersonal.id, { member: a.ed });
+			const projectId = a.otherPersonal.defaultProject;
 			expect(await seenAndDecided(await as.member(a.ed), asked, projectId)).toEqual(deciding);
 			expect(await seenAndDecided(await as.member(a.owner), asked, projectId)).toEqual(notDeciding);
 		});

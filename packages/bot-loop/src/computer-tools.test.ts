@@ -715,11 +715,11 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				);
 			});
 
-			it("asks the Personal Assistant’s member before running a computer command", async () => {
+			it("asks a personal bot's creator before running a computer command", async () => {
 				await onDatabase((db) =>
 					db
 						.update(bot)
-						.set({ assistantOf: adminId, visibility: "personal" })
+						.set({ createdById: adminId, visibility: "personal" })
 						.where(eq(bot.id, botId)),
 				);
 				const { model, requests } = calling("run_command", command);
@@ -750,7 +750,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 					await onDatabase((db) =>
 						db
 							.update(bot)
-							.set({ assistantOf: adminId, visibility: "personal" })
+							.set({ createdById: adminId, visibility: "personal" })
 							.where(eq(bot.id, botId)),
 					);
 					const projectId = await runOnPostgres(defaultProjectOf(botId));

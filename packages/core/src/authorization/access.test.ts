@@ -64,15 +64,15 @@ describe("reach written as SQL", () => {
 			{
 				member: viewer,
 				botId: a.personal.id,
-				projectId: a.assistant.defaultProject,
-				chatId: a.assistantChat,
+				projectId: a.otherPersonal.defaultProject,
+				chatId: a.otherPersonalChat,
 				expected: [false, false, false],
 			},
 			{
 				member: viewer,
-				botId: a.assistant.id,
-				projectId: a.assistant.defaultProject,
-				chatId: a.assistantChat,
+				botId: a.otherPersonal.id,
+				projectId: a.otherPersonal.defaultProject,
+				chatId: a.otherPersonalChat,
 				expected: [false, false, false],
 			},
 			{
@@ -84,9 +84,9 @@ describe("reach written as SQL", () => {
 			},
 			{
 				member: editor,
-				botId: a.assistant.id,
-				projectId: a.assistant.defaultProject,
-				chatId: a.assistantChat,
+				botId: a.otherPersonal.id,
+				projectId: a.otherPersonal.defaultProject,
+				chatId: a.otherPersonalChat,
 				expected: [true, true, true],
 			},
 			{

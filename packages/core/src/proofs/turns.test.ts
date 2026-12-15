@@ -186,21 +186,19 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 		it("runs a personal bot's automations for its creator, who steers their turns, in member bounds unless started from outside", async () => {
 			const { a } = world;
 			const expectedBounds = { routine: "member", manual: "member", webhook: "chat" } as const;
-			for (const bot of [a.assistant, a.personal]) {
-				for (const [startedBy, bounds] of Object.entries(expectedBounds)) {
-					const { run, turnId, principal } = await as.run(
-						a.workspace,
-						bot.defaultProject,
-						bot.id,
-						startedBy as keyof typeof expectedBounds,
-					);
-					const asked = principal._tag === "BotForAsker" ? principal : undefined;
-					expect({ asker: asked?.asker, bounds: asked?.bounds.kind }, startedBy).toEqual({
-						asker: a.ed,
-						bounds,
-					});
-					expect(await steers(await as.member(a.ed), run.chat, turnId)).toBe("ok");
-				}
+			for (const [startedBy, bounds] of Object.entries(expectedBounds)) {
+				const { run, turnId, principal } = await as.run(
+					a.workspace,
+					a.personal.defaultProject,
+					a.personal.id,
+					startedBy as keyof typeof expectedBounds,
+				);
+				const asked = principal._tag === "BotForAsker" ? principal : undefined;
+				expect({ asker: asked?.asker, bounds: asked?.bounds.kind }, startedBy).toEqual({
+					asker: a.ed,
+					bounds,
+				});
+				expect(await steers(await as.member(a.ed), run.chat, turnId)).toBe("ok");
 			}
 		});
 
@@ -305,47 +303,32 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 			expect(await decides(await as.member(a.ed), callId)).toBe("ActionForbidden");
 		});
 
-		it("lets a viewer, and nobody else, decide a request to change one of their personal bots' computers, a Personal Assistant's included", async () => {
+		it("lets a viewer, and nobody else, decide a request to change their personal bot's computer", async () => {
 			const { a } = world;
 			const viewerId = await seedMember(a.workspace, "viewer");
 			const viewer = await as.member(viewerId);
-			const requestIn = async (bot: { readonly id: string; readonly defaultProject: string }) => {
-				const chat = await seedProjectChat(a.workspace, bot.defaultProject, viewerId);
-				const asking = await as.botFor(viewerId, bot.id, chat);
-				return seedToolCall(asking, {
-					tool: HOST_REQUEST_TOOL,
-					computerProjectId: bot.defaultProject,
-				});
-			};
-			const assistant = await seedBot(a.workspace, {
-				assistantOf: viewerId,
-				visibility: "personal",
-			});
 			const personalBot = await seedBot(a.workspace, {
 				createdById: viewerId,
 				visibility: "personal",
 			});
+			const chat = await seedProjectChat(a.workspace, personalBot.defaultProject, viewerId);
+			const asking = await as.botFor(viewerId, personalBot.id, chat);
+			const request = await seedToolCall(asking, {
+				tool: HOST_REQUEST_TOOL,
+				computerProjectId: personalBot.defaultProject,
+			});
 
-			const assistantsRequest = await requestIn(assistant);
-			const personalBotsRequest = await requestIn(personalBot);
-			expect(await decides(viewer, assistantsRequest)).toBe("ok");
-			expect(await decides(viewer, personalBotsRequest)).toBe("ok");
-			const askedOf = async (callId: string) =>
-				(await onDatabase((db) => approvalAudience(db, [callId]))).map(({ memberId }) => memberId);
-			expect(await askedOf(assistantsRequest)).toEqual([viewerId]);
-			expect(await askedOf(personalBotsRequest)).toEqual([viewerId]);
-			expect(await onDatabase((db) => approvalAudience(db, [assistantsRequest], viewerId))).toEqual(
-				[
-					expect.objectContaining({
-						memberId: viewerId,
-						reachesChat: true,
-						calls: [expect.objectContaining({ id: assistantsRequest })],
-					}),
-				],
-			);
-			expect(await onDatabase((db) => approvalAudience(db, [assistantsRequest], a.admin))).toEqual(
-				[],
-			);
+			expect(await decides(viewer, request)).toBe("ok");
+			const asked = await onDatabase((db) => approvalAudience(db, [request]));
+			expect(asked.map(({ memberId }) => memberId)).toEqual([viewerId]);
+			expect(await onDatabase((db) => approvalAudience(db, [request], viewerId))).toEqual([
+				expect.objectContaining({
+					memberId: viewerId,
+					reachesChat: true,
+					calls: [expect.objectContaining({ id: request })],
+				}),
+			]);
+			expect(await onDatabase((db) => approvalAudience(db, [request], a.admin))).toEqual([]);
 		});
 
 		it("lets admins and the run's bot's managers who reach its chat decide a run's call", async () => {
@@ -415,10 +398,10 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 			await expectApprovers(computerCall, []);
 		});
 
-		it("lets only its creator decide a Personal Assistant's call", async () => {
+		it("lets only its creator decide a personal bot's call", async () => {
 			const { a } = world;
-			const assistant = await as.botFor(a.ed, a.assistant.id, a.assistantChat);
-			const callId = await seedToolCall(assistant);
+			const personalBot = await as.botFor(a.ed, a.otherPersonal.id, a.otherPersonalChat);
+			const callId = await seedToolCall(personalBot);
 			expect(await decides(await as.member(a.ed), callId)).toBe("ok");
 			expect(await decides(await as.member(a.owner), callId)).toBe("ResourceHidden");
 		});
@@ -1254,41 +1237,40 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 		it("makes a personal bot ask its creator before any change, and before every call of a run from outside", async () => {
 			const { a } = world;
 			const request: Call = { kind: "request" };
-			const personalBots = [
-				{ bot: a.assistant, chat: a.assistantChat },
-				{ bot: a.personal, chat: a.personalChat },
-			];
-			for (const { bot, chat } of personalBots) {
-				const personalBot = await as.botFor(a.ed, bot.id, chat);
-				expect(await approved(personalBot, request, never, input)).toBe("ApprovalNeeded");
-				expect(
-					await approved(personalBot, request, { ...never, personalBotAsks: false }, input),
-				).toBe("ok");
-				const allowed = await seedApprovalCall(personalBot, { status: "allowed", decidedBy: a.ed });
-				expect(await approved(personalBot, toolCallOf(allowed), never, input)).toBe("ok");
+			const personalBot = await as.botFor(a.ed, a.personal.id, a.personalChat);
+			expect(await approved(personalBot, request, never, input)).toBe("ApprovalNeeded");
+			expect(
+				await approved(personalBot, request, { ...never, personalBotAsks: false }, input),
+			).toBe("ok");
+			const allowed = await seedApprovalCall(personalBot, { status: "allowed", decidedBy: a.ed });
+			expect(await approved(personalBot, toolCallOf(allowed), never, input)).toBe("ok");
 
-				const { principal: fromOutside } = await as.run(
-					a.workspace,
-					bot.defaultProject,
-					bot.id,
-					"webhook",
-				);
-				expect(
-					await approved(fromOutside, request, { ...never, personalBotAsks: false }, input),
-				).toBe("ApprovalNeeded");
-			}
+			const { principal: fromOutside } = await as.run(
+				a.workspace,
+				a.personal.defaultProject,
+				a.personal.id,
+				"webhook",
+			);
+			expect(
+				await approved(fromOutside, request, { ...never, personalBotAsks: false }, input),
+			).toBe("ApprovalNeeded");
 		});
 
 		it("keeps a run's safeguards for a member's follow-up in the chat of a run from outside", async () => {
 			const { a } = world;
 			const request: Call = { kind: "request" };
-			for (const bot of [a.assistant, a.personal]) {
-				const { run } = await as.run(a.workspace, bot.defaultProject, bot.id, "webhook");
-				const followUp = await as.turn(await seedTurnAnswering(run.chat, bot.id, { member: a.ed }));
-				expect(await approved(followUp, request, { ...never, personalBotAsks: false }, input)).toBe(
-					"ApprovalNeeded",
-				);
-			}
+			const { run } = await as.run(
+				a.workspace,
+				a.personal.defaultProject,
+				a.personal.id,
+				"webhook",
+			);
+			const followUp = await as.turn(
+				await seedTurnAnswering(run.chat, a.personal.id, { member: a.ed }),
+			);
+			expect(await approved(followUp, request, { ...never, personalBotAsks: false }, input)).toBe(
+				"ApprovalNeeded",
+			);
 		});
 
 		it("makes a personal bot ask its creator before it shares a file from its computer", async () => {

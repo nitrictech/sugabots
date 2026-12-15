@@ -1,8 +1,8 @@
-import { and, asc, eq, inArray, type SQL } from "drizzle-orm";
+import { and, eq, inArray, type SQL } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
 import { Effect } from "effect";
 import { query } from "../../database/database.ts";
-import { bot, member, membership, project, workspace } from "../../database/schema.ts";
+import { member, membership, workspace } from "../../database/schema.ts";
 import { isUuid } from "../../ids/ids.ts";
 
 /** The names of the members `memberIds` name, by id; a null id names nobody. */
@@ -37,8 +37,7 @@ export function membershipOf(workspaceId: PgColumn, memberId: PgColumn): SQL | u
 /**
  * Whether `memberId` can record a sign-in, read under a share of the workspace
  * lock. A departure waits for these sign-ins, and a sign-in that waits for a
- * departure sees its intent, the membership marked leaving, even while its
- * Personal Assistants' computers are being destroyed.
+ * departure finds the membership gone.
  */
 export const inWorkspaceUnderMembershipLock = (workspaceId: string, memberId: string) =>
 	Effect.gen(function* () {
@@ -64,20 +63,6 @@ export const inWorkspaceUnderMembershipLock = (workspaceId: string, memberId: st
 		);
 		return found !== undefined;
 	});
-
-/** The default projects of the member's Personal Assistants, which go with their membership. */
-export const assistantProjectsFor = (workspaceId: string, memberId: string) =>
-	query((db) =>
-		db
-			.select({ id: project.id, deleting: project.deleting })
-			.from(bot)
-			.innerJoin(
-				project,
-				and(eq(project.defaultOfBotId, bot.id), eq(project.workspaceId, bot.workspaceId)),
-			)
-			.where(and(eq(bot.workspaceId, workspaceId), eq(bot.assistantOf, memberId)))
-			.orderBy(asc(bot.createdAt), asc(bot.id)),
-	);
 
 /**
  * The member whose membership of the workspace `membershipId` is, for an

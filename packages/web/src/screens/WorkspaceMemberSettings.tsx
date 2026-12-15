@@ -8,7 +8,6 @@ import {
 	workspaceRoleLabel,
 } from "@sugabots/contracts";
 import { Link, useRouter } from "@tanstack/react-router";
-import { CircleCheck } from "lucide-react";
 import { type FormEvent, useId, useState } from "react";
 import { useBackToLinkedPage, useLeave } from "@/lib/back-navigation.ts";
 import { failureMessage } from "@/lib/failure.ts";
@@ -25,7 +24,6 @@ import {
 	useChangeRole,
 	useHandOverOwnership,
 	useLeaveWorkspace,
-	useMembershipCleanupPending,
 	useMemberships,
 	useRemoveMembership,
 	useSendInvitation,
@@ -146,7 +144,6 @@ function Roster({
 	memberships: ReturnType<typeof useMemberships>;
 }) {
 	const invitations = useWorkspaceInvitations(workspaceId);
-	const cleanupPending = useMembershipCleanupPending(workspaceId, memberships.dataUpdatedAt);
 	const [inviting, setInviting] = useState(false);
 
 	return (
@@ -159,12 +156,6 @@ function Roster({
 				canManage && <PageAddButton onClick={() => setInviting(true)}>Invite members</PageAddButton>
 			}
 		>
-			{cleanupPending && (
-				<Alert role="status">
-					<CircleCheck aria-hidden />
-					Member removed. Their Personal Assistants’ computer cleanup will finish in the background.
-				</Alert>
-			)}
 			{memberships.isPending ? (
 				<Text as="p" size="xs" tone="muted" role="status">
 					Loading members…

@@ -57,9 +57,9 @@ describe.skipIf(!process.env.DATABASE_URL)("written file tools, against Postgres
 	const filesIn = (source: string) =>
 		onDatabase((db) => db.select().from(file).where(eq(file.createdInChatId, source)));
 
-	const makePersonalAssistant = () =>
+	const makePersonal = () =>
 		onDatabase((db) =>
-			db.update(bot).set({ assistantOf: adminId, visibility: "personal" }).where(eq(bot.id, botId)),
+			db.update(bot).set({ createdById: adminId, visibility: "personal" }).where(eq(bot.id, botId)),
 		);
 
 	describe("edit requests that steer a turn", () => {
@@ -251,8 +251,8 @@ describe.skipIf(!process.env.DATABASE_URL)("written file tools, against Postgres
 		return started.chat;
 	};
 
-	it("asks a Personal Assistant's member before creating a written file", async () => {
-		await makePersonalAssistant();
+	it("asks a personal bot's creator before creating a written file", async () => {
+		await makePersonal();
 		const input = { kind: "markdown", title: "  Notes  ", content: "# Notes" };
 		const { model, requests } = scriptedSteps(
 			{ calls: [{ toolCallId: "write-notes", toolName: FILE_WRITE_TOOL, input }] },
@@ -403,10 +403,10 @@ describe.skipIf(!process.env.DATABASE_URL)("written file tools, against Postgres
 		expect((await chatsAs(adminId).files.getVersion(report.id, 2)).content).toBe("# Final");
 	});
 
-	it.each(["ordinary bot", "Personal Assistant"])(
+	it.each(["ordinary bot", "personal bot"])(
 		"refuses a GitHub run's cross-chat file changes for a %s",
 		async (botKind) => {
-			if (botKind === "Personal Assistant") await makePersonalAssistant();
+			if (botKind === "personal bot") await makePersonal();
 			const projectId = defaultProject;
 			const otherChat = await seedProjectChat(workspaceId, projectId, adminId);
 			const report = await runOnPostgres(
@@ -440,9 +440,7 @@ describe.skipIf(!process.env.DATABASE_URL)("written file tools, against Postgres
 			);
 			const ran = await loop.runTurn(runChat, { model });
 
-			expect(ran.principal._tag).toBe(
-				botKind === "Personal Assistant" ? "BotForAsker" : "AutomationRun",
-			);
+			expect(ran.principal._tag).toBe(botKind === "personal bot" ? "BotForAsker" : "AutomationRun");
 			expect(requests[0]?.tools).toHaveProperty(FILE_EDIT_TOOL);
 			expect(requests[0]?.tools).toHaveProperty(FILE_WRITE_TOOL);
 			const error = new ActionForbidden({ proof: "CanChangeFile" }).userMessage;
@@ -469,8 +467,8 @@ describe.skipIf(!process.env.DATABASE_URL)("written file tools, against Postgres
 		},
 	);
 
-	it("asks a Personal Assistant's member before its webhook run writes a file", async () => {
-		await makePersonalAssistant();
+	it("asks a personal bot's creator before its webhook run writes a file", async () => {
+		await makePersonal();
 		const runChat = await queueRun(defaultProject, "webhook");
 		const input = { kind: "markdown", title: "Report", content: "# Report" };
 		const { model, requests } = scriptedSteps(
@@ -488,8 +486,8 @@ describe.skipIf(!process.env.DATABASE_URL)("written file tools, against Postgres
 		expect(await filesIn(runChat)).toEqual([]);
 	});
 
-	it("asks a Personal Assistant's member before editing a file", async () => {
-		await makePersonalAssistant();
+	it("asks a personal bot's creator before editing a file", async () => {
+		await makePersonal();
 		const report = await runOnPostgres(
 			Files.seedWrittenFile(
 				{ chatId, botId },
@@ -512,7 +510,7 @@ describe.skipIf(!process.env.DATABASE_URL)("written file tools, against Postgres
 	});
 
 	it("closes a file edit's approval when the file is deleted before Allow", async () => {
-		await makePersonalAssistant();
+		await makePersonal();
 		const report = await runOnPostgres(
 			Files.seedWrittenFile(
 				{ chatId, botId },

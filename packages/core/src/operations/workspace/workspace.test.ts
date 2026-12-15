@@ -117,7 +117,7 @@ describe("the workspace operations the permission table leaves out", () => {
 			await operationOutcome(call, who.ed, "workspaces.invitation", { invitationId: toInvitee }),
 		).toBe("ResourceHidden");
 		expect(
-			await operationOutcome(call, who.edsAssistant, "workspaces.invitation", {
+			await operationOutcome(call, who.edsPersonalBot, "workspaces.invitation", {
 				invitationId: toInvitee,
 			}),
 		).toBe("ActionForbidden");

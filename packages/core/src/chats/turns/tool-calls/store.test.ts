@@ -535,18 +535,18 @@ describe.skipIf(!process.env.DATABASE_URL)("tool calls, against Postgres", async
 		expect(await storedCall(pending.id)).toMatchObject({ approvalStatus: "pending" });
 	});
 
-	it("refuses to let a demoted editor allow their Personal Assistant to create a project", async () => {
+	it("refuses to let a demoted editor allow their personal bot to create a project", async () => {
 		const editor = await createTestMember(
 			{ name: "Kim", email: `editor-${crypto.randomUUID()}@example.com` },
 			{ workspaceId, role: "editor" },
 		);
-		const assistant = await seedBot(workspaceId, {
+		const personalBot = await seedBot(workspaceId, {
 			visibility: "personal",
-			assistantOf: editor.id,
+			createdById: editor.id,
 		});
-		await onDatabase((db) => db.update(bot).set({ model: "m" }).where(eq(bot.id, assistant.id)));
+		await onDatabase((db) => db.update(bot).set({ model: "m" }).where(eq(bot.id, personalBot.id)));
 		const started = await startBotChat(chatsAs(editor.id), {
-			botId: assistant.id,
+			botId: personalBot.id,
 			messageId: crypto.randomUUID(),
 			content: "Create a project",
 		});

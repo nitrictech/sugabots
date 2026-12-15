@@ -31,7 +31,6 @@ import { FILE_READ_TOOL } from "../files.ts";
 import {
 	acceptedInvitationSchema,
 	invitationPreviewSchema,
-	membershipDepartureSchema,
 	membershipSchema,
 	newWorkspaceInvitationSchema,
 	newWorkspaceSchema,
@@ -252,9 +251,9 @@ export const workspaceContracts = {
 	}),
 	"workspaces.removeMembership": OperationContract.make("workspaces.removeMembership", {
 		description:
-			"Remove a member from the workspace immediately, revoke their sessions and connector sign-ins, and queue any remaining cleanup of their Personal Assistants' computers. Only the owner removes an admin, and nobody removes the owner.",
+			"Remove a member from the workspace and revoke their sessions and connector sign-ins. The bots they made stay. Only the owner removes an admin, and nobody removes the owner.",
 		input: aMembership,
-		output: membershipDepartureSchema,
+		output: Schema.Void,
 		errors: [...workspaceRefusals, SubscriptionInUse],
 		changes: true,
 		http: {
@@ -279,9 +278,9 @@ export const workspaceContracts = {
 	}),
 	"workspaces.leave": OperationContract.make("workspaces.leave", {
 		description:
-			"Leave the workspace immediately. This ends your sessions and connector sign-ins and queues any remaining cleanup of your Personal Assistants' computers. The owner stays until they hand it over.",
+			"Leave the workspace. This ends your sessions and connector sign-ins; the bots you made stay. The owner stays until they hand it over.",
 		input: aWorkspace,
-		output: membershipDepartureSchema,
+		output: Schema.Void,
 		errors: [...workspaceRefusals, OwnerStays, SubscriptionInUse],
 		changes: true,
 		http: { kind: "offered", method: "POST", path: "/workspaces/:workspace/leave" },

@@ -99,7 +99,7 @@ describe.skipIf(!process.env.DATABASE_URL)("searching a workspace", () => {
 		expect(await chatTitles(world.member, "freight")).toEqual([
 			"Freight in the project",
 			"Freight with the public bot",
-			"Freight with your Personal Assistant",
+			"Freight with your personal bot",
 		]);
 		expect(await chatTitles(world.viewer, "freight")).toEqual([
 			"Freight in the project",
@@ -702,11 +702,11 @@ describe.skipIf(!process.env.DATABASE_URL)("searching a workspace", () => {
 			expect(found.files.map(({ name }) => name)).toEqual(["crate-early.pdf"]);
 		});
 
-		it("waits for its member's approval in a run a webhook started", async () => {
+		it("waits for its creator's approval in a run a webhook started", async () => {
 			const { principal: running } = await signedIn.run(
 				world.workspaceId,
-				world.assistantProject,
-				world.ownAssistant,
+				world.personalBotProject,
+				world.ownPersonalBot,
 				"webhook",
 			);
 
@@ -715,14 +715,14 @@ describe.skipIf(!process.env.DATABASE_URL)("searching a workspace", () => {
 			});
 		});
 
-		it("finds all its member reaches as a Personal Assistant in its own chat", async () => {
-			const assistant = await signedIn.botFor(
+		it("finds all its creator reaches as a personal bot in its own chat", async () => {
+			const personalBot = await signedIn.botFor(
 				world.member,
-				world.ownAssistant,
-				world.assistantChat,
+				world.ownPersonalBot,
+				world.personalBotChat,
 			);
 
-			expect(await titlesFoundBy(assistant, "freight")).toEqual(
+			expect(await titlesFoundBy(personalBot, "freight")).toEqual(
 				await chatTitles(world.member, "freight"),
 			);
 		});
@@ -835,7 +835,7 @@ const titled = (
 
 /**
  * A workspace with a project the searching member joined and one they didn't,
- * a public bot, a private bot, their own Personal Assistant and another
+ * a public bot, a private bot, their own personal bot and another
  * member's, each with a chat about freight; and another workspace they are
  * in, with one too.
  */
@@ -856,10 +856,13 @@ async function seedWorld() {
 
 	const publicBot = await seedBot(workspaceId, { createdById: other });
 	const privateBot = await seedBot(workspaceId, { createdById: other, visibility: "private" });
-	const ownAssistant = await seedBot(workspaceId, { visibility: "personal", assistantOf: member });
-	const othersAssistant = await seedBot(workspaceId, {
+	const ownPersonalBot = await seedBot(workspaceId, {
 		visibility: "personal",
-		assistantOf: other,
+		createdById: member,
+	});
+	const othersPersonalBot = await seedBot(workspaceId, {
+		visibility: "personal",
+		createdById: other,
 	});
 	const project = await seedProject(workspaceId, {
 		leadBotId: publicBot.id,
@@ -874,16 +877,16 @@ async function seedWorld() {
 	await titled(workspaceId, otherProject, "Freight in the other project", other);
 	await titled(workspaceId, publicBot.defaultProject, "Freight with the public bot", other);
 	await titled(workspaceId, privateBot.defaultProject, "Freight with the private bot", other);
-	const assistantChat = await titled(
+	const personalBotChat = await titled(
 		workspaceId,
-		ownAssistant.defaultProject,
-		"Freight with your Personal Assistant",
+		ownPersonalBot.defaultProject,
+		"Freight with your personal bot",
 		member,
 	);
 	await titled(
 		workspaceId,
-		othersAssistant.defaultProject,
-		"Freight with another member's Personal Assistant",
+		othersPersonalBot.defaultProject,
+		"Freight with another member's personal bot",
 		other,
 	);
 	await titled(workspaceId, project, "Settled invoice", member, { resolvedAt: new Date() });
@@ -1157,9 +1160,9 @@ async function seedWorld() {
 		admin: members.admin.id,
 		publicBot: publicBot.id,
 		publicBotProject: publicBot.defaultProject,
-		ownAssistant: ownAssistant.id,
-		assistantProject: ownAssistant.defaultProject,
-		assistantChat,
+		ownPersonalBot: ownPersonalBot.id,
+		personalBotProject: ownPersonalBot.defaultProject,
+		personalBotChat,
 		project,
 		automation: digest.id,
 		chat,

@@ -19,11 +19,11 @@ const OFFERED = "offered-model";
 /**
  * What the bots operations do beyond the rule `permissions.test.ts` states
  * for each: what an admin is shown of a personal bot they may only restrict,
- * what a bot may change of itself, and a member's Personal Assistants, made
- * and deleted whatever their role, even as they leave.
+ * what a bot may change of itself, and a member's personal bots, made and
+ * deleted whatever their role.
  *
  * The world is `buildWorld`'s: in workspace A, Ed (an editor) made the public
- * bot Pub and his personal bot Personal, and has a Personal Assistant.
+ * bot Pub and his personal bots Personal and OtherPersonal.
  */
 describe("the bots operations, beyond who may call them", () => {
 	let world: World;
@@ -88,13 +88,11 @@ describe("the bots operations, beyond who may call them", () => {
 	});
 
 	it("hides removal of any personal bot from unrelated editors and outsiders", async () => {
-		for (const { id } of [a.personal, a.assistant]) {
-			for (const caller of [who.erin, who.outsider]) {
-				await expect(call(caller, "bots.remove", { botId: id })).rejects.toMatchObject({
-					_tag: "ResourceHidden",
-					resource: "bot",
-				});
-			}
+		for (const caller of [who.erin, who.outsider]) {
+			await expect(call(caller, "bots.remove", { botId: a.personal.id })).rejects.toMatchObject({
+				_tag: "ResourceHidden",
+				resource: "bot",
+			});
 		}
 	});
 
@@ -148,15 +146,15 @@ describe("the bots operations, beyond who may call them", () => {
 		);
 	});
 
-	it("deletes a member's Personal Assistant for them, as a bot, leaving them in the workspace with their others", async () => {
-		const assistant = await seedBot(a.workspace, { assistantOf: a.ed, visibility: "personal" });
+	it("deletes a member's personal bot for them, leaving them in the workspace with their others", async () => {
+		const personalBot = await seedBot(a.workspace, { createdById: a.ed, visibility: "personal" });
 
-		await call(who.ed, "bots.remove", { botId: assistant.id });
+		await call(who.ed, "bots.remove", { botId: personalBot.id });
 
 		const listed = (await call(who.ed, "bots.list", { workspace: a.workspace })).map(
 			({ id }) => id,
 		);
-		expect(listed).not.toContain(assistant.id);
-		expect(listed).toContain(a.assistant.id);
+		expect(listed).not.toContain(personalBot.id);
+		expect(listed).toContain(a.otherPersonal.id);
 	});
 });

@@ -1,0 +1,84 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "202cf4d7-b611-4506-8a29-e958afda3c63",
+  "prevIds": [
+    "1ed937a2-4aff-4b8f-acaf-5e0b6ad7e587"
+  ],
+  "footprints": [
+    {
+      "statementType": "drop_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "bot"
+      ],
+      "writes": [
+        "s|fk|public.bot.bot_assistant_membership_fkey",
+        "n|fk|public.bot.bot_assistant_membership_fkey",
+        "e|fk|public.bot.bot_assistant_membership_fkey",
+        "n|con|public.bot.bot_assistant_membership_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.bot",
+        "n|sch|public",
+        "e|col|public.bot.workspace_id",
+        "e|col|public.bot.assistant_of"
+      ]
+    },
+    {
+      "statementType": "drop_check",
+      "statementTarget": [
+        "table",
+        "public",
+        "bot"
+      ],
+      "writes": [
+        "s|ck|public.bot.bot_personal_assistant_check",
+        "n|ck|public.bot.bot_personal_assistant_check",
+        "e|ck|public.bot.bot_personal_assistant_check",
+        "n|con|public.bot.bot_personal_assistant_check"
+      ],
+      "reads": [
+        "n|tbl|public.bot",
+        "n|sch|public",
+        "e|col|public.bot.assistant_of",
+        "e|col|public.bot.visibility",
+        "e|col|public.bot.created_by_id"
+      ]
+    },
+    {
+      "statementType": "drop_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "bot",
+        "assistant_of"
+      ],
+      "writes": [
+        "s|col|public.bot.assistant_of",
+        "n|col|public.bot.assistant_of",
+        "e|col|public.bot.assistant_of"
+      ],
+      "reads": [
+        "n|tbl|public.bot",
+        "n|sch|public"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"bot\",\"assistant_of\"]"
+    },
+    {
+      "op": "drop",
+      "key": "fks\u0000[\"public\",\"bot\",\"bot_assistant_membership_fkey\"]"
+    },
+    {
+      "op": "drop",
+      "key": "checks\u0000[\"public\",\"bot\",\"bot_personal_assistant_check\"]"
+    }
+  ]
+}

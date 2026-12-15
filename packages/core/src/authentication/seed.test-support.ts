@@ -109,7 +109,6 @@ export async function seedBot(
 		readonly handle?: string;
 		/** A private bot's members besides the owner and admins, whom the database adds. */
 		readonly members?: readonly string[];
-		readonly assistantOf?: string;
 		readonly systemBotKey?: "compact";
 		readonly usesComputer?: boolean;
 	} = {},
@@ -126,9 +125,7 @@ export async function seedBot(
 					color: "green",
 					eyes: "pill",
 					visibility: fields.visibility ?? "public",
-					// A Personal Assistant's creator is the member it is for.
-					createdById: fields.createdById ?? fields.assistantOf ?? null,
-					assistantOf: fields.assistantOf ?? null,
+					createdById: fields.createdById ?? null,
 					systemBotKey: fields.systemBotKey ?? null,
 					usesComputer: fields.usesComputer ?? false,
 				})

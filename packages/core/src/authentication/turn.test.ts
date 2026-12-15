@@ -127,17 +127,17 @@ describe("TurnAuthentication", () => {
 		expect(size?.briefRecipients).toBe(5_000);
 	});
 
-	it("reaches only the public bots in a Personal Assistant's large saved admission", async () => {
+	it("reaches only the public bots in a personal bot's large saved admission", async () => {
 		const workspaceId = await seedWorkspace();
 		const asker = await seedMember(workspaceId, "editor");
-		const assistant = await seedBot(workspaceId, { visibility: "personal", assistantOf: asker });
-		const source = await seedProjectChat(workspaceId, assistant.defaultProject, asker);
+		const personalBot = await seedBot(workspaceId, { visibility: "personal", createdById: asker });
+		const source = await seedProjectChat(workspaceId, personalBot.defaultProject, asker);
 		const publicBot = await seedBot(workspaceId, { visibility: "public" });
-		const turnId = await seedTurnAnswering(source, assistant.id, { member: asker });
+		const turnId = await seedTurnAnswering(source, personalBot.id, { member: asker });
 		const { admission } = await asBotForAsker(turnId);
 		const admittedProject = admission?.projects[publicBot.defaultProject];
 		if (!admission || !admittedProject?.project.defaultOf)
-			throw new Error("Expected the Personal Assistant to admit the public bot's default project");
+			throw new Error("Expected the personal bot to admit the public bot's default project");
 
 		// 35,000 bot and project pairs exceed PostgreSQL's 65,535 parameters if each ID is bound
 		// separately. The extra pairs need to be in the admission only.
@@ -306,35 +306,38 @@ describe("TurnAuthentication", () => {
 			});
 		});
 
-		it("gives a Personal Assistant member bounds on its own turns and on briefs written in member bounds", async () => {
-			const assistant = await seedBot(workspaceId, { assistantOf: samId, visibility: "personal" });
-			const own = await seedProjectChat(workspaceId, assistant.defaultProject, samId);
-			const turnId = await seedTurnAnswering(own, assistant.id, { member: samId });
+		it("gives a personal bot member bounds on its own turns and on briefs written in member bounds", async () => {
+			const personalBot = await seedBot(workspaceId, {
+				createdById: samId,
+				visibility: "personal",
+			});
+			const own = await seedProjectChat(workspaceId, personalBot.defaultProject, samId);
+			const turnId = await seedTurnAnswering(own, personalBot.id, { member: samId });
 			const briefed = await seedTurnAnswering(
 				own,
-				assistant.id,
+				personalBot.id,
 				{ bot: lead.id },
 				{ reason: "brief" },
 			);
 
-			const memberBrief = await seedMessage(own, { bot: assistant.id });
+			const memberBrief = await seedMessage(own, { bot: personalBot.id });
 			await onDatabase((db) =>
 				db
 					.update(message)
 					.set({ briefTurnRule: "memberBounds" })
 					.where(eq(message.id, memberBrief)),
 			);
-			const briefedWithMemberBounds = await seedTurn(own, assistant.id, memberBrief, {
+			const briefedWithMemberBounds = await seedTurn(own, personalBot.id, memberBrief, {
 				reason: "brief",
 			});
 
 			expect(await asBotForAsker(turnId)).toMatchObject({
-				bot: assistant.id,
+				bot: personalBot.id,
 				asker: samId,
 				bounds: { kind: "member" },
 			});
 			expect(await asBotForAsker(briefed)).toMatchObject({
-				bounds: { kind: "chat", project: assistant.defaultProject },
+				bounds: { kind: "chat", project: personalBot.defaultProject },
 			});
 			expect(await asBotForAsker(briefedWithMemberBounds)).toMatchObject({
 				bounds: { kind: "member" },
@@ -406,13 +409,16 @@ describe("TurnAuthentication", () => {
 			});
 		});
 
-		it("acts for a Personal Assistant's member, in member bounds unless started from outside", async () => {
+		it("acts for a personal bot's creator, in member bounds unless started from outside", async () => {
 			const patId = await seedMember(workspaceId, "viewer");
-			const assistant = await seedBot(workspaceId, { assistantOf: patId, visibility: "personal" });
-			const automationId = await seedAutomation(workspaceId, assistant.defaultProject);
+			const personalBot = await seedBot(workspaceId, {
+				createdById: patId,
+				visibility: "personal",
+			});
+			const automationId = await seedAutomation(workspaceId, personalBot.defaultProject);
 			const boundsOf = async (startedBy: "routine" | "manual" | "webhook" | "github") => {
-				const run = await seedRun(workspaceId, automationId, assistant.id, startedBy);
-				const turnId = await seedTurn(run.chat, assistant.id, run.triggerMessage, {
+				const run = await seedRun(workspaceId, automationId, personalBot.id, startedBy);
+				const turnId = await seedTurn(run.chat, personalBot.id, run.triggerMessage, {
 					reason: "automation",
 				});
 				const principal = await asBotForAsker(turnId);
@@ -424,9 +430,12 @@ describe("TurnAuthentication", () => {
 			expect(await boundsOf("manual")).toEqual({ kind: "member" });
 			expect(await boundsOf("webhook")).toEqual({
 				kind: "chat",
-				project: assistant.defaultProject,
+				project: personalBot.defaultProject,
 			});
-			expect(await boundsOf("github")).toEqual({ kind: "chat", project: assistant.defaultProject });
+			expect(await boundsOf("github")).toEqual({
+				kind: "chat",
+				project: personalBot.defaultProject,
+			});
 		});
 	});
 

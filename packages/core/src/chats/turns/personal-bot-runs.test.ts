@@ -21,8 +21,7 @@ import { runOver, waitingTurns } from "./testing.ts";
 import { Turns } from "./turns.ts";
 
 /**
- * A personal bot's automation runs, a Personal Assistant's included, as a step
- * loads them: they act for its creator, as their turns store, though the
+ * A personal bot's automation runs, as a step loads them: they act for its creator, as their turns store, though the
  * message the run answers is the automation's; a run started from outside
  * acts only within its chat. Their creator's own messages in a run's chat
  * still never join the run's turns.
@@ -34,32 +33,25 @@ describe.skipIf(!process.env.DATABASE_URL)("a personal bot's runs", async () => 
 	const turns = Context.get(services, Turns.Service);
 	let workspaceId: string;
 	let patId: string;
-	const personalBots: Record<string, { id: string; automation: string }> = {};
+	let personalBot: { id: string; automation: string };
 
 	beforeAll(async () => {
 		workspaceId = await seedWorkspace();
 		patId = await seedMember(workspaceId, "editor");
-		const made = {
-			"Personal Assistant": { assistantOf: patId },
-			"personal bot": { createdById: patId },
+		const bot = await seedBot(workspaceId, { createdById: patId, visibility: "personal" });
+		personalBot = {
+			id: bot.id,
+			automation: await seedAutomation(workspaceId, bot.defaultProject),
 		};
-		for (const [kind, fields] of Object.entries(made)) {
-			const bot = await seedBot(workspaceId, { ...fields, visibility: "personal" });
-			personalBots[kind] = {
-				id: bot.id,
-				automation: await seedAutomation(workspaceId, bot.defaultProject),
-			};
-		}
 	});
 
 	afterAll(async () => {
 		await closeDatabase();
 	});
 
-	/** Loads the first step of a turn of the `kind` bot's run, started as `startedBy` says. */
-	const loadRunStarted = async (kind: string, startedBy: "routine" | "webhook") => {
-		const bot = personalBots[kind];
-		if (!bot) throw new Error(`No ${kind}`);
+	/** Loads the first step of a turn of the bot's run, started as `startedBy` says. */
+	const loadRunStarted = async (startedBy: "routine" | "webhook") => {
+		const bot = personalBot;
 		const started = await seedRun(workspaceId, bot.automation, bot.id, startedBy);
 		const turnId = await seedTurn(started.chat, bot.id, started.triggerMessage, {
 			reason: "automation",
@@ -74,19 +66,16 @@ describe.skipIf(!process.env.DATABASE_URL)("a personal bot's runs", async () => 
 		return { loaded };
 	};
 
-	it.each([
-		["Personal Assistant", "routine"],
-		["Personal Assistant", "webhook"],
-		["personal bot", "routine"],
-		["personal bot", "webhook"],
-	] as const)("loads a %s's %s run's step for its creator", async (kind, startedBy) => {
-		const { loaded } = await loadRunStarted(kind, startedBy);
-		expect(loaded).toMatchObject({ _tag: "Begun", setting: { askerId: patId } });
-	});
+	it.each(["routine", "webhook"] as const)(
+		"loads a %s run's step for its creator",
+		async (startedBy) => {
+			const { loaded } = await loadRunStarted(startedBy);
+			expect(loaded).toMatchObject({ _tag: "Begun", setting: { askerId: patId } });
+		},
+	);
 
 	it("keeps its creator's messages out of the run's own waiting turn, which acts for them too", async () => {
-		const bot = personalBots["personal bot"];
-		if (!bot) throw new Error("No personal bot");
+		const bot = personalBot;
 		const started = await seedRun(workspaceId, bot.automation, bot.id, "routine");
 		const ask = (triggerMessageId: string, reason: TurnReason) =>
 			runOnPostgres(turns.ask({ chatId: started.chat, botId: bot.id, triggerMessageId, reason }));

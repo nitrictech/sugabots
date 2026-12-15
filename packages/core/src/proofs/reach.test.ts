@@ -122,8 +122,7 @@ describe("reach and what it permits", () => {
 				[a.vi, a.pub.defaultProject, "ok"],
 				[a.ed, a.personal.defaultProject, "ok"],
 				[a.admin, a.personal.defaultProject, "ResourceHidden"],
-				[a.owner, a.assistant.defaultProject, "ResourceHidden"],
-				[a.ed, a.assistant.defaultProject, "ok"],
+				[a.owner, a.otherPersonal.defaultProject, "ResourceHidden"],
 			];
 			for (const [memberId, projectId, result] of cases) {
 				expect(await reachesProject(await as.member(memberId), projectId)).toBe(result);
@@ -180,30 +179,25 @@ describe("reach and what it permits", () => {
 			expect(await reachesChat(afterBotRemoval, chatId)).toBe("BotCannotReach");
 		});
 
-		it("lets a personal bot in its own chats, a Personal Assistant included, reach what its creator reaches and nothing more", async () => {
+		it("lets a personal bot in its own chats reach what its creator reaches and nothing more", async () => {
 			const { a, b } = world;
 			const erinsProject = await seedProject(a.workspace, {
 				leadBotId: a.helper.id,
 				members: [a.erin],
 			});
-			const personalBots = {
-				assistant: await as.botFor(a.ed, a.assistant.id, a.assistantChat),
-				personal: await as.botFor(a.ed, a.personal.id, a.personalChat),
-			};
-			for (const [name, personalBot] of Object.entries(personalBots)) {
-				expect(personalBot.bounds, name).toEqual({ kind: "member" });
-				for (const projectId of [a.project, a.otherProject, a.pub.defaultProject]) {
-					expect(await reachesProject(personalBot, projectId), name).toBe("ok");
-				}
-				expect(await reachesProject(personalBot, erinsProject), name).toBe("ResourceHidden");
-				expect(await reachesProject(personalBot, b.project), name).toBe("ResourceHidden");
+			const personalBot = await as.botFor(a.ed, a.personal.id, a.personalChat);
+			expect(personalBot.bounds).toEqual({ kind: "member" });
+			for (const projectId of [a.project, a.otherProject, a.pub.defaultProject]) {
+				expect(await reachesProject(personalBot, projectId)).toBe("ok");
 			}
+			expect(await reachesProject(personalBot, erinsProject)).toBe("ResourceHidden");
+			expect(await reachesProject(personalBot, b.project)).toBe("ResourceHidden");
 		});
 
 		it("keeps a bot it could not reach at admission hidden when that bot becomes public", async () => {
 			const { a } = world;
 			const privateBot = await seedBot(a.workspace, { visibility: "private", createdById: a.erin });
-			const admitted = await as.botFor(a.ed, a.assistant.id, a.assistantChat);
+			const admitted = await as.botFor(a.ed, a.otherPersonal.id, a.otherPersonalChat);
 			expect(await reachesBot(admitted, privateBot.id)).toBe("ResourceHidden");
 
 			await onDatabase((db) =>
@@ -212,7 +206,10 @@ describe("reach and what it permits", () => {
 
 			expect(await reachesBot(admitted, privateBot.id)).toBe("ResourceHidden");
 			expect(
-				await reachesBot(await as.botFor(a.ed, a.assistant.id, a.assistantChat), privateBot.id),
+				await reachesBot(
+					await as.botFor(a.ed, a.otherPersonal.id, a.otherPersonalChat),
+					privateBot.id,
+				),
 			).toBe("ok");
 		});
 
@@ -273,24 +270,16 @@ describe("reach and what it permits", () => {
 			expect(await changesChat(compaction, a.chat)).toBe("ActionForbidden");
 		});
 
-		it.each(["personal bot", "Personal Assistant"])(
-			"lets a viewer's own %s change its own chats, but nothing elsewhere it reaches for them",
-			async (kind) => {
-				const { a } = world;
-				const own = await seedBot(
-					a.workspace,
-					kind === "Personal Assistant"
-						? { assistantOf: a.vi, visibility: "personal" }
-						: { createdById: a.vi, visibility: "personal" },
-				);
-				const ownChat = await seedProjectChat(a.workspace, own.defaultProject, a.vi);
-				const visBot = await as.botFor(a.vi, own.id, ownChat);
+		it("lets a viewer's own personal bot change its own chats, but nothing elsewhere it reaches for them", async () => {
+			const { a } = world;
+			const own = await seedBot(a.workspace, { createdById: a.vi, visibility: "personal" });
+			const ownChat = await seedProjectChat(a.workspace, own.defaultProject, a.vi);
+			const visBot = await as.botFor(a.vi, own.id, ownChat);
 
-				expect(await changesChat(visBot, ownChat)).toBe("ok");
-				expect(await reachesChat(visBot, a.chat)).toBe("ok");
-				expect(await changesChat(visBot, a.chat)).toBe("ActionForbidden");
-			},
-		);
+			expect(await changesChat(visBot, ownChat)).toBe("ok");
+			expect(await reachesChat(visBot, a.chat)).toBe("ok");
+			expect(await changesChat(visBot, a.chat)).toBe("ActionForbidden");
+		});
 
 		it("lets the owner and admins manage a project members made, and a bot's managers its default project", async () => {
 			const { a } = world;
@@ -303,7 +292,6 @@ describe("reach and what it permits", () => {
 				[a.admin, a.pub.defaultProject, "ok"],
 				[a.vi, a.pub.defaultProject, "ActionForbidden"],
 				[a.ed, a.personal.defaultProject, "ok"],
-				[a.ed, a.assistant.defaultProject, "ok"],
 				[a.viewerCreator, a.viewerCreatorsBot.defaultProject, "ActionForbidden"],
 			];
 			for (const [memberId, projectId, result] of cases) {
@@ -335,7 +323,10 @@ describe("reach and what it permits", () => {
 				"ActionForbidden",
 			);
 			expect(
-				await changesMembers(await as.botFor(a.ed, a.assistant.id, a.assistantChat), a.project),
+				await changesMembers(
+					await as.botFor(a.ed, a.otherPersonal.id, a.otherPersonalChat),
+					a.project,
+				),
 			).toBe("ok");
 			const { principal: run } = await as.run(a.workspace, a.project, a.pub.id);
 			expect(await changesMembers(run, a.project)).toBe("ActionForbidden");
@@ -392,7 +383,7 @@ describe("reach and what it permits", () => {
 			outsider,
 			pubForEd,
 			helperInK,
-			edsAssistant,
+			edsPersonalBot,
 			run,
 			webhook,
 			computerSleep,
@@ -408,7 +399,7 @@ describe("reach and what it permits", () => {
 					outsider,
 					pubForEd,
 					helperInK,
-					edsAssistant,
+					edsPersonalBot,
 					run,
 					webhook,
 					computerSleep,
@@ -424,7 +415,7 @@ describe("reach and what it permits", () => {
 			outsider: "ResourceHidden",
 			pubForEd: "ok",
 			helperInK: "ResourceHidden",
-			edsAssistant: "ok",
+			edsPersonalBot: "ok",
 			run: "ok",
 			webhook: "ResourceHidden",
 			computerSleep: "ResourceHidden",
@@ -447,10 +438,10 @@ describe("reach and what it permits", () => {
 					named(projectId, (project) => proveCanJoinProject(lock, project).pipe(Effect.asVoid)),
 				),
 			);
-		const { ed, erin, outsider, edsAssistant, pubForEd, run, webhook, page } = who;
+		const { ed, erin, outsider, edsPersonalBot, pubForEd, run, webhook, page } = who;
 
 		expect(await join(erin, publicProject)).toBe("ok");
-		expect(await join(edsAssistant, publicProject)).toBe("ok");
+		expect(await join(edsPersonalBot, publicProject)).toBe("ok");
 		expect(await join(outsider, publicProject)).toBe("ResourceHidden");
 		expect(await join(pubForEd, publicProject)).toBe("ResourceHidden");
 		expect(await join(erin, a.project)).toBe("ResourceHidden");
@@ -475,17 +466,17 @@ describe("reach and what it permits", () => {
 					),
 				),
 			);
-		const { ed, vi, admin, erin, pubForEd, edsAssistant, run, page } = who;
+		const { ed, vi, admin, erin, pubForEd, edsPersonalBot, run, page } = who;
 
 		expect(
-			await outcomesFor({ ed, vi, admin, erin, pubForEd, edsAssistant, run, page }, leave),
+			await outcomesFor({ ed, vi, admin, erin, pubForEd, edsPersonalBot, run, page }, leave),
 		).toEqual({
 			ed: "ok",
 			vi: "ok",
 			admin: "ActionForbidden",
 			erin: "ResourceHidden",
 			pubForEd: "ActionForbidden",
-			edsAssistant: "ok",
+			edsPersonalBot: "ok",
 			run: "ActionForbidden",
 			page: "ResourceHidden",
 		});
@@ -571,7 +562,7 @@ describe("reach and what it permits", () => {
 			vi,
 			erin,
 			pubForAdmin,
-			adminsAssistant,
+			adminsPersonalBot,
 			run,
 			webhook,
 			computerSleep,
@@ -586,7 +577,7 @@ describe("reach and what it permits", () => {
 					vi,
 					erin,
 					pubForAdmin,
-					adminsAssistant,
+					adminsPersonalBot,
 					run,
 					webhook,
 					computerSleep,
@@ -609,7 +600,7 @@ describe("reach and what it permits", () => {
 			vi: "ActionForbidden",
 			erin: "ResourceHidden",
 			pubForAdmin: "ActionForbidden",
-			adminsAssistant: "ok",
+			adminsPersonalBot: "ok",
 			run: "ActionForbidden",
 			webhook: "ResourceHidden",
 			computerSleep: "ResourceHidden",
@@ -627,8 +618,8 @@ describe("reach and what it permits", () => {
 			erin,
 			outsider,
 			pubForAdmin,
-			adminsAssistant,
-			edsAssistant,
+			adminsPersonalBot,
+			edsPersonalBot,
 			run,
 			webhook,
 			computerSleep,
@@ -643,8 +634,8 @@ describe("reach and what it permits", () => {
 			["outside project", erin, "ResourceHidden"],
 			["outside workspace", outsider, "ResourceHidden"],
 			["admin's bot in chat bounds", pubForAdmin, "ActionForbidden"],
-			["admin's Personal Assistant", adminsAssistant, "ok"],
-			["editor's Personal Assistant", edsAssistant, "ActionForbidden"],
+			["admin's personal bot", adminsPersonalBot, "ok"],
+			["editor's personal bot", edsPersonalBot, "ActionForbidden"],
 			["run", run, "ActionForbidden"],
 			["webhook", webhook, "ResourceHidden"],
 			["computer sleep", computerSleep, "ResourceHidden"],
@@ -678,14 +669,13 @@ describe("reach and what it permits", () => {
 	});
 
 	describe("ReachesBot", () => {
-		it("lets members reach a public bot, their own personal bot and their own Personal Assistant", async () => {
+		it("lets members reach a public bot and their own personal bot", async () => {
 			const { a, b } = world;
 			const cases: Array<[string, string, string]> = [
 				[a.vi, a.pub.id, "ok"],
 				[a.ed, a.personal.id, "ok"],
 				[a.admin, a.personal.id, "ResourceHidden"],
-				[a.ed, a.assistant.id, "ok"],
-				[a.owner, a.assistant.id, "ResourceHidden"],
+				[a.owner, a.otherPersonal.id, "ResourceHidden"],
 				[a.owner, a.system.id, "ResourceHidden"],
 				[a.erin, b.bot.id, "ResourceHidden"],
 			];
@@ -697,14 +687,14 @@ describe("reach and what it permits", () => {
 		it("lets a bot reach its own bot and those within its bounds, and a run its project's", async () => {
 			const { a } = world;
 			const edsBot = await as.botFor(a.ed, a.pub.id, a.chat);
-			const assistant = await as.botFor(a.ed, a.assistant.id, a.assistantChat);
+			const otherPersonal = await as.botFor(a.ed, a.otherPersonal.id, a.otherPersonalChat);
 			const personal = await as.botFor(a.ed, a.personal.id, a.personalChat);
 			const { principal: run } = await as.run(a.workspace, a.project, a.pub.id);
 			const webhook = await as.webhook(a.workspace, a.project);
 			expect(await reachesBot(edsBot, a.pub.id)).toBe("ok");
 			expect(await reachesBot(edsBot, a.helper.id)).toBe("ok");
 			expect(await reachesBot(edsBot, a.personal.id)).toBe("ResourceHidden");
-			expect(await reachesBot(assistant, a.personal.id)).toBe("ok");
+			expect(await reachesBot(otherPersonal, a.personal.id)).toBe("ok");
 			expect(await reachesBot(personal, a.helper.id)).toBe("ok");
 			expect(await reachesBot(run, a.helper.id)).toBe("ok");
 			expect(await reachesBot(run, a.personal.id)).toBe("ResourceHidden");

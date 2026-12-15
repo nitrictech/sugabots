@@ -160,9 +160,9 @@ describe.skipIf(!process.env.DATABASE_URL)("a tool's writes after an interrupt",
 	});
 
 	it("writes no file", async () => {
-		// A Personal Assistant asks its member before it writes a file.
+		// A personal bot asks its creator before it writes a file.
 		await onDatabase((db) =>
-			db.update(bot).set({ assistantOf: adminId, visibility: "personal" }).where(eq(bot.id, botId)),
+			db.update(bot).set({ createdById: adminId, visibility: "personal" }).where(eq(bot.id, botId)),
 		);
 		const { principal, input, call } = await allowedThenInterrupted({
 			calls: [

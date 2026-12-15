@@ -1160,9 +1160,9 @@ describe.skipIf(!process.env.DATABASE_URL)("model providers, against Postgres", 
 		it("makes the first model switched on the default and every system bot's and model-less personal bot's", async () => {
 			const bots = await botsOnPostgres();
 			await bots.createSystemBots({ workspaceId, createdById: memberId });
-			// A Personal Assistant made while the workspace offered no model, as
-			// for somebody who joined then, became a personal bot with none.
-			const assistant = await seedBot(workspaceId, {
+			// A personal bot with no model, as one given to a member who joined before
+			// the workspace offered any may have.
+			const personalBot = await seedBot(workspaceId, {
 				createdById: memberId,
 				visibility: "personal",
 			});
@@ -1186,10 +1186,10 @@ describe.skipIf(!process.env.DATABASE_URL)("model providers, against Postgres", 
 				defaultModel: "first",
 			});
 			expect(await systemBotModels()).toEqual(["first"]);
-			const [assistantModel] = await onDatabase((db) =>
-				db.select({ model: bot.model }).from(bot).where(eq(bot.id, assistant.id)),
+			const [personalBotModel] = await onDatabase((db) =>
+				db.select({ model: bot.model }).from(bot).where(eq(bot.id, personalBot.id)),
 			);
-			expect(assistantModel?.model).toBe("first");
+			expect(personalBotModel?.model).toBe("first");
 		});
 
 		it("refuses to switch the default off until another model replaces it", async () => {

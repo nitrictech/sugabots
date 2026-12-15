@@ -128,7 +128,7 @@ describe.skipIf(!process.env.DATABASE_URL)("automation tools through the bot loo
 		).toEqual({ _tag: "Finished" });
 	};
 
-	it.each(["own chat", "project chat", "Personal Assistant's chat"])(
+	it.each(["own chat", "project chat", "personal bot's chat"])(
 		"creates a routine in a %s with the asker's approval",
 		async (place) => {
 			let source = chatId;
@@ -143,23 +143,22 @@ describe.skipIf(!process.env.DATABASE_URL)("automation tools through the bot loo
 				});
 				source = opened.chat.id;
 			}
-			if (place === "Personal Assistant's chat") {
-				const assistant = await seedBot(workspaceId, {
+			if (place === "personal bot's chat") {
+				const personalBot = await seedBot(workspaceId, {
 					createdById: adminId,
-					assistantOf: adminId,
 					visibility: "personal",
 				});
 				await onDatabase((db) =>
-					db.update(bot).set({ model: "m" }).where(eq(bot.id, assistant.id)),
+					db.update(bot).set({ model: "m" }).where(eq(bot.id, personalBot.id)),
 				);
 				const opened = await startBotChat(chatsAs(adminId), {
-					botId: assistant.id,
+					botId: personalBot.id,
 					messageId: crypto.randomUUID(),
 					content: "Set up a standup.",
 				});
 				source = opened.chat.id;
-				projectId = assistant.defaultProject;
-				maker = assistant.id;
+				projectId = personalBot.defaultProject;
+				maker = personalBot.id;
 			}
 			const { model, requests } = requestTool("create_automation", {
 				...standup,

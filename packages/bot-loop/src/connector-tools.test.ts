@@ -606,11 +606,11 @@ describe.skipIf(!process.env.DATABASE_URL)(
 			},
 		);
 
-		it("closes a Personal Assistant's pending approval and wakes the turn when tool access changes from Allow to Ask", async () => {
+		it("closes a personal bot's pending approval and wakes the turn when tool access changes from Allow to Ask", async () => {
 			await onDatabase((db) =>
 				db
 					.update(bot)
-					.set({ assistantOf: adminId, visibility: "personal" })
+					.set({ createdById: adminId, visibility: "personal" })
 					.where(eq(bot.id, botId)),
 			);
 			let access: "allow" | "ask" = "allow";
@@ -958,11 +958,11 @@ describe.skipIf(!process.env.DATABASE_URL)(
 			expect(JSON.stringify(requests[1]?.continuationMessages)).toContain(error);
 		});
 
-		it("asks the Personal Assistant's member before an allowed connector write", async () => {
+		it("asks a personal bot's creator before an allowed connector write", async () => {
 			await onDatabase((db) =>
 				db
 					.update(bot)
-					.set({ assistantOf: adminId, visibility: "personal" })
+					.set({ createdById: adminId, visibility: "personal" })
 					.where(eq(bot.id, botId)),
 			);
 			const execute = vi.fn(async () => ({ removed: true }));
@@ -1002,7 +1002,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				await onDatabase((db) =>
 					db
 						.update(bot)
-						.set({ assistantOf: adminId, visibility: "personal" })
+						.set({ createdById: adminId, visibility: "personal" })
 						.where(eq(bot.id, botId)),
 				);
 				let access: "allow" | "ask" | "off" = "allow";

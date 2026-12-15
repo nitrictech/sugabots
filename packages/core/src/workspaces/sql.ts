@@ -162,7 +162,7 @@ export const membership = pgTable(
 			.notNull()
 			.references(() => member.id, { onDelete: "cascade" }),
 		role: workspaceRole("role").notNull().default("editor"),
-		/** Revoked membership retained until its Personal Assistant’s computer is gone. */
+		/** Set by a departure just before it deletes the row, so no committed row has it. */
 		leaving: boolean("leaving").notNull().default(false),
 		createdAt: stamp("created_at"),
 	},
@@ -319,21 +319,10 @@ export const projectMember = pgTable(
 /**
  * A bot: a name, an avatar, instructions and the tools it may reach for.
  *
- * A row is one of three things: a bot members made (`system_bot_key` and
- * `assistant_of` both null), public, private or personal by `visibility`; a Personal
- * Assistant (`assistant_of` names the member it is for, who is its creator),
- * a personal bot of which a member may have several; or a system bot
+ * A row is one of two things: a bot members made (`system_bot_key` null),
+ * public, private or personal by `visibility`; or a system bot
  * (`system_bot_key` names it), which works in the background for the whole
  * workspace and nobody talks to.
- *
- * A Personal Assistant holds its member twice, in `created_by_id` and
- * `assistant_of`, which the check below keeps equal. `created_by_id` says
- * whose a bot is, an assistant's included: whom it reaches and acts for, who
- * manages it and who approves its calls. `assistant_of` says only that it is
- * a Personal Assistant, and ties it to its member's membership, so a departure
- * deletes it with the membership (`bot_assistant_membership_fkey`). They can't
- * be one column: `created_by_id` outlives a membership, as a personal bot's
- * creator stays its creator after leaving, while an assistant goes with it.
  *
  * Any may have no `model`, which means nobody has chosen one. That is a
  * state the product allows rather than a broken row: a system bot does not
@@ -342,9 +331,9 @@ export const projectMember = pgTable(
  * A public or private bot's `name` and `handle` are unique in its workspace,
  * because a handle is how a member addresses a bot (`@linear-handler` in a
  * message has to mean one of them) and a name is how they tell bots apart.
- * Personal bots, Personal Assistants included, are left out, as only their
- * creator talks to them: their names may repeat, and their handles are unique
- * among one member's personal bots, which tells those apart.
+ * Personal bots are left out, as only their creator talks to them: their
+ * names may repeat, and their handles are unique among one member's personal
+ * bots, which tells those apart.
  *
  * `color`, `eyes` and `shape` are the whole avatar. Small columns rather than
  * an image, which is what lets a bot created at run time have an avatar at all.
@@ -361,7 +350,7 @@ export const bot = pgTable(
 			.notNull()
 			.references(() => workspace.id, { onDelete: "cascade" }),
 		name: text("name").notNull(),
-		// How the bot is addressed in a message: `@personal-assistant`.
+		// How the bot is addressed in a message: `@linear-handler`.
 		// Derived from the name unless somebody sets one; see the table's comment
 		// for whose bots it is unique among.
 		handle: text("handle").notNull(),
@@ -372,9 +361,6 @@ export const bot = pgTable(
 			.$type<"public" | "private" | "personal">()
 			.notNull()
 			.default("public"),
-		// On a Personal Assistant: the member whose membership it goes with, who
-		// is also its creator. Whose it is is read from `createdById`.
-		assistantOf: uuid("assistant_of"),
 		description: text("description"),
 		// One of the contract's colour names. Not a Postgres enum: the palette is
 		// the contract's to state, and an enum here would be a second place to change it.
@@ -400,18 +386,6 @@ export const bot = pgTable(
 	},
 	(table) => [
 		check("bot_visibility_check", sql`${table.visibility} in ('public', 'private', 'personal')`),
-		// A Personal Assistant is a personal bot its member made. Its creator is
-		// cleared only as their account goes, which takes their membership too.
-		check(
-			"bot_personal_assistant_check",
-			sql`${table.assistantOf} is null or (${table.visibility} = 'personal' and (${table.createdById} is null or ${table.createdById} = ${table.assistantOf}))`,
-		),
-		// A Personal Assistant goes with its member's membership.
-		foreignKey({
-			columns: [table.workspaceId, table.assistantOf],
-			foreignColumns: [membership.workspaceId, membership.memberId],
-			name: "bot_assistant_membership_fkey",
-		}).onDelete("cascade"),
 		// How members address a public or private bot, so one of each per
 		// workspace. System bots are never addressed, and a personal bot only by
 		// its creator.
@@ -421,8 +395,8 @@ export const bot = pgTable(
 		uniqueIndex("bot_handle_idx")
 			.on(table.workspaceId, table.handle)
 			.where(sql`${table.systemBotKey} is null and ${table.visibility} <> 'personal'`),
-		// A member's personal bots, Personal Assistants included, are told apart
-		// by handle, as their addresses in the web app are. Their names may repeat.
+		// A member's personal bots are told apart by handle, as their addresses
+		// in the web app are. Their names may repeat.
 		uniqueIndex("bot_personal_handle_idx")
 			.on(table.workspaceId, table.createdById, table.handle)
 			.where(sql`${table.visibility} = 'personal'`),

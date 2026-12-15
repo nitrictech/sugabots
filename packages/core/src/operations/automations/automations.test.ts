@@ -27,8 +27,8 @@ import { type CallOperation, operationOutcome, servedOperations } from "../testi
  * What the automations operations prove beyond the rule `permissions.test.ts`
  * states for each: that an automation or trigger they name is their
  * project's, what an admin may do to a personal bot's automations without
- * reaching them, what a webhook call reaches, and a viewer's own Personal
- * Assistant. What each comes to is "ok" or the tag of its refusal.
+ * reaching them, what a webhook call reaches, and a viewer's own personal
+ * bot. What each comes to is "ok" or the tag of its refusal.
  *
  * The world is `buildWorld`'s: in workspace A, Ed (an editor) made the public
  * bot Pub, which leads the private project J with Helper in it, and his
@@ -412,7 +412,7 @@ describe("the automations operations, beyond who may call them", () => {
 	});
 
 	describe("a viewer's own bots", () => {
-		it("lets a viewer manage and run their own personal bots, Personal Assistants included", async () => {
+		it("lets a viewer manage and run their own personal bot", async () => {
 			const viewerId = await seedMember(a.workspace, "viewer");
 			const viewer = await as.member(viewerId);
 			/** What the viewer comes to on each way of managing `bot` and running its automations. */
@@ -446,11 +446,6 @@ describe("the automations operations, beyond who may call them", () => {
 				runAutomation: "ok",
 				pauseAutomation: "ok",
 			};
-			expect(
-				await managing(
-					await seedBot(a.workspace, { assistantOf: viewerId, visibility: "personal" }),
-				),
-			).toEqual(managed);
 			expect(
 				await managing(
 					await seedBot(a.workspace, { createdById: viewerId, visibility: "personal" }),

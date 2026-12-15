@@ -2664,7 +2664,7 @@
 		"workspaces.leave": {
 			"route": "POST /workspaces/:workspace/leave",
 			"answers": [
-				200
+				204
 			],
 			"params": {
 				"workspace": "string"
@@ -2708,7 +2708,7 @@
 		"workspaces.removeMembership": {
 			"route": "DELETE /workspaces/:workspace/memberships/:membershipId",
 			"answers": [
-				200
+				204
 			],
 			"params": {
 				"workspace": "string",

@@ -126,7 +126,9 @@ describe("the workspace and who is in it", () => {
 				createPersonalBots: forbidden,
 				createProjects: forbidden,
 			});
-			expect(await permissions(await as.botFor(a.ed, a.assistant.id, a.assistantChat))).toEqual({
+			expect(
+				await permissions(await as.botFor(a.ed, a.otherPersonal.id, a.otherPersonalChat)),
+			).toEqual({
 				manage: forbidden,
 				createBots: "ok",
 				createPersonalBots: "ok",
@@ -237,11 +239,20 @@ describe("the workspace and who is in it", () => {
 
 	it("reads workspace details for signed-in members and bots in member bounds", async () => {
 		const { a } = world;
-		const { vi, outsider, pubForEd, edsAssistant, run, webhook, computerSleep, compaction, page } =
-			await everyKindOfPrincipal(world, as);
+		const {
+			vi,
+			outsider,
+			pubForEd,
+			edsPersonalBot,
+			run,
+			webhook,
+			computerSleep,
+			compaction,
+			page,
+		} = await everyKindOfPrincipal(world, as);
 		expect(
 			await outcomesFor(
-				{ vi, outsider, pubForEd, edsAssistant, run, webhook, computerSleep, compaction, page },
+				{ vi, outsider, pubForEd, edsPersonalBot, run, webhook, computerSleep, compaction, page },
 				(principal) =>
 					outcome(
 						named(principal, a.workspace, (principal, workspace) =>
@@ -256,7 +267,7 @@ describe("the workspace and who is in it", () => {
 			vi: "ok",
 			outsider: "ResourceHidden",
 			pubForEd: "ActionForbidden",
-			edsAssistant: "ok",
+			edsPersonalBot: "ok",
 			run: "ActionForbidden",
 			webhook: "ActionForbidden",
 			computerSleep: "ActionForbidden",
@@ -422,7 +433,7 @@ describe("the workspace and who is in it", () => {
 				a.otherProject,
 				a.pub.defaultProject,
 				a.personal.defaultProject,
-				a.assistant.defaultProject,
+				a.otherPersonal.defaultProject,
 			]) {
 				expect(reached).toContain(projectId);
 			}
@@ -436,14 +447,9 @@ describe("the workspace and who is in it", () => {
 			const { a } = world;
 			expect(await projectsReached(await as.botFor(a.ed, a.pub.id, a.chat))).toEqual([a.project]);
 			const edsReach = await projectsReached(await as.member(a.ed));
-			for (const [botId, chatId] of [
-				[a.assistant.id, a.assistantChat],
-				[a.personal.id, a.personalChat],
-			] as const) {
-				expect(await projectsReached(await as.botFor(a.ed, botId, chatId)), botId).toEqual(
-					edsReach,
-				);
-			}
+			expect(await projectsReached(await as.botFor(a.ed, a.personal.id, a.personalChat))).toEqual(
+				edsReach,
+			);
 			const { principal: run } = await as.run(a.workspace, a.project, a.pub.id);
 			expect(await projectsReached(run)).toEqual([a.project]);
 			expect(await projectsReached(await as.webhook(a.workspace, a.project))).toEqual([]);

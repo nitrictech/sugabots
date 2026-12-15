@@ -29,9 +29,9 @@ import {
 const SAVE_INSTRUCTIONS_TOOL = "save_instructions";
 
 /**
- * Tools that change a bot or its member's workspace, through the bot loop on
- * Postgres: a bot saving its own instructions, and a Personal Assistant
- * acting for its member, each once its member approves.
+ * Tools that change a bot or its asker's workspace, through the bot loop on
+ * Postgres: a bot saving its own instructions, and a personal bot acting for
+ * its creator, each once its asker approves.
  */
 describe.skipIf(!process.env.DATABASE_URL)(
 	"a turn's bot and workspace tools, against Postgres",
@@ -208,31 +208,31 @@ describe.skipIf(!process.env.DATABASE_URL)(
 			});
 		});
 
-		describe("a Personal Assistant acting for its member", () => {
-			const anAssistant = async () => {
-				const assistant = await seedBot(workspaceId, {
-					assistantOf: adminId,
+		describe("a personal bot acting for its creator", () => {
+			const aPersonalBot = async () => {
+				const personalBot = await seedBot(workspaceId, {
+					createdById: adminId,
 					visibility: "personal",
 				});
 				await onDatabase((db) =>
-					db.update(bot).set({ model: "m" }).where(eq(bot.id, assistant.id)),
+					db.update(bot).set({ model: "m" }).where(eq(bot.id, personalBot.id)),
 				);
-				return assistant;
+				return personalBot;
 			};
 
-			/** The admin's Personal Assistant, on a model, and a chat with it they wrote in. */
-			const assistantChat = async () => {
-				const assistant = await anAssistant();
+			/** The admin's personal bot, on a model, and a chat with it they wrote in. */
+			const personalBotChat = async () => {
+				const personalBot = await aPersonalBot();
 				const started = await startBotChat(chatsAs(adminId), {
-					botId: assistant.id,
+					botId: personalBot.id,
 					messageId: crypto.randomUUID(),
 					content: "Set up a project for the launch.",
 				});
-				return { assistant, chat: started.chat.id };
+				return { personalBot, chat: started.chat.id };
 			};
 
 			/**
-			 * The call to `toolName` a Personal Assistant makes in a new chat of its
+			 * The call to `toolName` a personal bot makes in a new chat of its
 			 * own default project `ownProject` for `memberId`, once it waited for them
 			 * and they allowed it.
 			 */
@@ -264,8 +264,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
 						.where(and(eq(project.workspaceId, workspaceId), eq(project.name, name))),
 				);
 
-			it("reads the workspace guide as its member, with the ids its other tools take", async () => {
-				const { chat } = await assistantChat();
+			it("reads the workspace guide as its creator, with the ids its other tools take", async () => {
+				const { chat } = await personalBotChat();
 				const { model, requests } = calling("workspace_guide", {});
 
 				const ran = await loop.runTurn(chat, { model });
@@ -284,8 +284,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				expect(JSON.stringify(requests[1]?.continuationMessages)).toContain(botId);
 			});
 
-			it("makes a project only once its member approves, under the workspace's lock", async () => {
-				const { chat } = await assistantChat();
+			it("makes a project only once its creator approves, under the workspace's lock", async () => {
+				const { chat } = await personalBotChat();
 				const input = { workspace: workspaceId, name: "Launch", leadBotId: botId };
 				const { model, requests } = scriptedSteps(
 					{ calls: [{ toolCallId: "create", toolName: "create_project", input }] },
@@ -354,14 +354,14 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				expect(await resumeAt(ran, 2)).toEqual({ _tag: "Finished" });
 			});
 
-			it("joins a public project and adds a bot to one for its member, each once approved", async () => {
+			it("joins a public project and adds a bot to one for its creator, each once approved", async () => {
 				const editor = await seedMember(workspaceId, "editor");
-				const assistant = await seedBot(workspaceId, {
-					assistantOf: editor,
+				const personalBot = await seedBot(workspaceId, {
+					createdById: editor,
 					visibility: "personal",
 				});
 				await onDatabase((db) =>
-					db.update(bot).set({ model: "m" }).where(eq(bot.id, assistant.id)),
+					db.update(bot).set({ model: "m" }).where(eq(bot.id, personalBot.id)),
 				);
 				const other = await seedBot(workspaceId, { createdById: adminId });
 				const projectId = await seedProject(workspaceId, {
@@ -369,7 +369,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 					visibility: "public",
 				});
 				const approveAndResume = (toolName: string, input: unknown) =>
-					approvedInItsOwnChat(editor, assistant.defaultProject, toolName, input);
+					approvedInItsOwnChat(editor, personalBot.defaultProject, toolName, input);
 				const inProject = () =>
 					onDatabase((db) =>
 						db
@@ -404,12 +404,12 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				{ change: "the bot became private", startsPrivate: false },
 			])("closes an add-bot approval when $change", async ({ startsPrivate }) => {
 				const editor = await seedMember(workspaceId, "editor");
-				const assistant = await seedBot(workspaceId, {
-					assistantOf: editor,
+				const personalBot = await seedBot(workspaceId, {
+					createdById: editor,
 					visibility: "personal",
 				});
 				await onDatabase((db) =>
-					db.update(bot).set({ model: "m" }).where(eq(bot.id, assistant.id)),
+					db.update(bot).set({ model: "m" }).where(eq(bot.id, personalBot.id)),
 				);
 				const other = await seedBot(workspaceId, {
 					visibility: startsPrivate ? "private" : "public",
@@ -423,7 +423,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				});
 				const member = chatsAs(editor);
 				const { chat } = await member.startProjectChat({
-					projectId: assistant.defaultProject,
+					projectId: personalBot.defaultProject,
 					retryKey: crypto.randomUUID(),
 					message: "Add my bot to the project.",
 				});
@@ -465,7 +465,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 			});
 
 			it("closes a public project's approval when its proposed lead becomes private", async () => {
-				const { chat } = await assistantChat();
+				const { chat } = await personalBotChat();
 				const input = { workspace: workspaceId, name: "Launch", leadBotId: botId };
 				const ran = await loop.runTurn(chat, { model: calling("create_project", input).model });
 				const [parked] = await callsOf(ran.turnId);
@@ -501,12 +501,12 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				"closes a join approval when the project %s",
 				async (change) => {
 					const editor = await seedMember(workspaceId, "editor");
-					const assistant = await seedBot(workspaceId, {
-						assistantOf: editor,
+					const personalBot = await seedBot(workspaceId, {
+						createdById: editor,
 						visibility: "personal",
 					});
 					await onDatabase((db) =>
-						db.update(bot).set({ model: "m" }).where(eq(bot.id, assistant.id)),
+						db.update(bot).set({ model: "m" }).where(eq(bot.id, personalBot.id)),
 					);
 					const projectId = await seedProject(workspaceId, {
 						leadBotId: botId,
@@ -514,7 +514,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 					});
 					const member = chatsAs(editor);
 					const { chat } = await member.startProjectChat({
-						projectId: assistant.defaultProject,
+						projectId: personalBot.defaultProject,
 						retryKey: crypto.randomUUID(),
 						message: "Join the launch project for me.",
 					});
@@ -556,12 +556,12 @@ describe.skipIf(!process.env.DATABASE_URL)(
 
 			it("searches a project joined by this turn, including after the turn resumes", async () => {
 				const editor = await seedMember(workspaceId, "editor");
-				const assistant = await seedBot(workspaceId, {
-					assistantOf: editor,
+				const personalBot = await seedBot(workspaceId, {
+					createdById: editor,
 					visibility: "personal",
 				});
 				await onDatabase((db) =>
-					db.update(bot).set({ model: "m" }).where(eq(bot.id, assistant.id)),
+					db.update(bot).set({ model: "m" }).where(eq(bot.id, personalBot.id)),
 				);
 				const projectId = await seedProject(workspaceId, {
 					leadBotId: botId,
@@ -573,7 +573,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 					message: "The shipping deadline is Friday.",
 				});
 				const { chat: source } = await chatsAs(editor).startProjectChat({
-					projectId: assistant.defaultProject,
+					projectId: personalBot.defaultProject,
 					retryKey: crypto.randomUUID(),
 					message: "Join the project and find the shipping deadline.",
 				});
@@ -626,9 +626,9 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				["pin_bot", false, true],
 				["unpin_bot", true, false],
 			] as const)(
-				"applies %s to its member's sidebar once approved",
+				"applies %s to its creator's sidebar once approved",
 				async (tool, before, after) => {
-					const assistant = await anAssistant();
+					const personalBot = await aPersonalBot();
 					const other = await seedBot(workspaceId, { createdById: null });
 					const member = await principals(await authenticators()).member(adminId);
 					if (before) await loop.call(member, "bots.pin", { botId: other.id });
@@ -638,16 +638,18 @@ describe.skipIf(!process.env.DATABASE_URL)(
 						)?.pinned;
 
 					expect(await pinned()).toBe(before);
-					await approvedInItsOwnChat(adminId, assistant.defaultProject, tool, { botId: other.id });
+					await approvedInItsOwnChat(adminId, personalBot.defaultProject, tool, {
+						botId: other.id,
+					});
 					expect(await pinned()).toBe(after);
 				},
 			);
 
-			it("is refused a change its member, a viewer, couldn't make themselves", async () => {
+			it("is refused a change its creator, a viewer, couldn't make themselves", async () => {
 				await onDatabase((db) =>
 					db.update(membership).set({ role: "viewer" }).where(eq(membership.memberId, adminId)),
 				);
-				const { chat } = await assistantChat();
+				const { chat } = await personalBotChat();
 				const input = { workspace: workspaceId, name: "Launch", leadBotId: botId };
 				const { model, requests } = calling("create_project", input);
 				const ran = await loop.runTurn(chat, { model });
@@ -685,27 +687,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
 					});
 				},
 			);
-
-			it("offers the workspace guide to a personal bot that isn't a Personal Assistant, in member bounds", async () => {
-				const personal = await seedBot(workspaceId, {
-					createdById: adminId,
-					visibility: "personal",
-				});
-				await onDatabase((db) => db.update(bot).set({ model: "m" }).where(eq(bot.id, personal.id)));
-				const started = await startBotChat(chatsAs(adminId), {
-					botId: personal.id,
-					messageId: crypto.randomUUID(),
-					content: "Show me the workspace guide.",
-				});
-				const { model, requests } = calling("workspace_guide", {});
-				const ran = await loop.runTurn(started.chat.id, { model });
-
-				expect(ran.principal.bounds.kind).toBe("member");
-				expect(requests[0]?.tools).toHaveProperty("workspace_guide");
-				expect(await callsOf(ran.turnId)).toMatchObject([
-					{ tool: "workspace_guide", status: "completed", approvalStatus: null },
-				]);
-			});
 
 			it.each(["create_project", "join_project", "add_bot_to_project", "pin_bot", "unpin_bot"])(
 				"offers no other bot %s, outside member bounds",

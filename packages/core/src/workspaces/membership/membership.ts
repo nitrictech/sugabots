@@ -6,7 +6,6 @@ import {
 	INVITATION_LIFETIME_DAYS,
 	type InvitationPreview,
 	type Membership,
-	type MembershipDeparture,
 	type NewWorkspace,
 	type NewWorkspaceInvitation,
 	streamEvent,
@@ -33,7 +32,6 @@ import {
 import { and, asc, eq, gt, sql } from "drizzle-orm";
 import { Context, DateTime, Duration, Effect, Layer } from "effect";
 import { pauseDepartingMembersAutomations } from "../../chats/automations/store.ts";
-import { Turns } from "../../chats/turns/turns.ts";
 import { ProjectComputers } from "../../computers/project-computers.ts";
 import {
 	afterCommit,
@@ -51,7 +49,7 @@ import { invitation, member, membership, workspace } from "../../database/schema
 import { Email } from "../../email/email.ts";
 import { Ids, isUuid } from "../../ids/ids.ts";
 import type { CanCancelInvitation } from "../../proofs/can-cancel-invitation.ts";
-import type { DeletionStarted, ProjectDeletionStarted } from "../../proofs/deletion-started.ts";
+import type { DeletionStarted } from "../../proofs/deletion-started.ts";
 import type { HoldsInvitation } from "../../proofs/holds-invitation.ts";
 import type { IsMember } from "../../proofs/is-member.ts";
 import type {
@@ -75,8 +73,7 @@ import { reachChanged } from "../../streams/reach-changes.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { BotStore } from "../bots/bot-store.ts";
 import { StarterBots } from "../bots/starter-bots.ts";
-import { ProjectStore } from "../projects/project-store.ts";
-import { assistantProjectsFor, membershipOf } from "./member-reads.ts";
+import { membershipOf } from "./member-reads.ts";
 
 /**
  * The workspaces members are in, who else is, and who is invited, for
@@ -117,28 +114,23 @@ export interface Interface {
 		canChange: CanChangeMembership<P, W, U>,
 	) => Effect.Effect<void, never, Transaction>;
 	/**
-	 * Takes the member out. Their Personal Assistants, pins and project
-	 * memberships go with them, and so does what signs in as them (see
-	 * `MemberSignIns`); nobody is removed while a model provider signs in with
-	 * their subscription. Approvals their Personal Assistants are waiting for
-	 * are withdrawn first, since they were the only one who could decide them.
-	 * A proof of a role change is a defect here.
+	 * Takes the member out. Their pins and project memberships go with them,
+	 * and so does what signs in as them (see `MemberSignIns`); their bots stay.
+	 * Nobody is removed while a model provider signs in with their
+	 * subscription. A proof of a role change is a defect here.
 	 */
-	readonly beginRemoval: <P, W, U>(
+	readonly remove: <P, W, U>(
 		lock: HoldsWorkspaceLock<P, W>,
 		canChange: CanChangeMembership<P, W, U>,
-	) => Effect.Effect<MembershipDeparture, SubscriptionInUse, Transaction>;
+	) => Effect.Effect<void, SubscriptionInUse, Transaction>;
 	/**
 	 * Takes the member leaving out, as a removal does. The owner stays until
 	 * they have handed ownership over.
 	 */
-	readonly beginLeaving: <P, W>(
+	readonly leave: <P, W>(
 		lock: HoldsWorkspaceLock<P, W>,
 		canLeave: CanLeaveWorkspace<P, W>,
-	) => Effect.Effect<MembershipDeparture, OwnerStays | SubscriptionInUse, Transaction>;
-	readonly finishRemoval: <W, J>(
-		started: ProjectDeletionStarted<W, J, "membership">,
-	) => Effect.Effect<void, ComputerMadeMeanwhile, Transaction>;
+	) => Effect.Effect<void, OwnerStays | SubscriptionInUse, Transaction>;
 	/**
 	 * Makes the member the workspace's owner, and the owner an administrator,
 	 * together. Handing it to the owner changes nothing.
@@ -206,11 +198,9 @@ export const make = Effect.gen(function* () {
 	const email = yield* Email.Service;
 	const serverSettings = yield* ServerSettings.Service;
 	const sender = yield* Email.transactionalSender;
-	const projects = yield* ProjectStore.Service;
 	const memberSignIns = yield* MemberSignIns.Service;
 	const ids = yield* Ids.Service;
 	const outbox = yield* EventOutbox.Service;
-	const withdrawals = yield* Turns.ApprovalWithdrawals.Service;
 
 	/** Records, in the transaction that changed it, that `memberId`'s place in the workspace changed. */
 	const membershipChanged = (workspaceId: string, memberId: string) =>
@@ -240,10 +230,7 @@ export const make = Effect.gen(function* () {
 			yield* membershipChanged(workspaceId, memberId);
 		});
 
-	const recordDeparture = <P, W>(
-		lock: HoldsWorkspaceLock<P, W>,
-		departing: { workspaceId: string; memberId: string },
-	) =>
+	const recordDeparture = (departing: { workspaceId: string; memberId: string }) =>
 		Effect.gen(function* () {
 			const { workspaceId, memberId } = departing;
 			// A concurrent first provision needs a foreign-key lock on this membership.
@@ -255,28 +242,8 @@ export const make = Effect.gen(function* () {
 					.for("update"),
 			);
 			yield* revokeMembership(departing);
-			const assistants = yield* assistantProjectsFor(workspaceId, memberId);
-			for (const assistant of assistants) {
-				yield* projects.markDeleting(workspaceId, assistant.id);
-			}
-			// Before the membership goes, taking the assistants' turns with it.
-			yield* withdrawals.afterDeletionStarts(lock);
-			if (yield* anyHasComputer(workspaceId, assistants)) return { cleanupPending: true };
 			yield* deleteMembership(departing);
-			return { cleanupPending: false };
 		});
-
-	/**
-	 * Whether any of `projects` still has a computer, locking those that have
-	 * none so none is made before the membership's deletion takes them.
-	 */
-	const anyHasComputer = (workspaceId: string, projects: readonly { readonly id: string }[]) =>
-		Effect.forEach(projects, ({ id: projectId }) =>
-			ProjectComputers.lockWithoutComputer({ workspaceId, projectId }).pipe(
-				Effect.as(false),
-				Effect.catchTag("ComputerMadeMeanwhile", () => Effect.succeed(true)),
-			),
-		).pipe(Effect.map((pending) => pending.includes(true)));
 
 	const sendInvitation = (
 		invitationId: string,
@@ -450,9 +417,9 @@ export const make = Effect.gen(function* () {
 				}),
 			),
 
-		beginRemoval: (lock, canChange) =>
+		remove: (_lock, canChange) =>
 			operation(
-				"beginRemoval",
+				"remove",
 				Effect.gen(function* () {
 					yield* Transaction;
 					if (canChange.change.kind !== "removal") {
@@ -462,39 +429,18 @@ export const make = Effect.gen(function* () {
 						workspaceId: canChange.workspace.value,
 						memberId: canChange.member.value,
 					};
-					return yield* recordDeparture(lock, removed);
+					return yield* recordDeparture(removed);
 				}),
 			),
 
-		beginLeaving: (lock, canLeave) =>
+		leave: (_lock, canLeave) =>
 			operation(
-				"beginLeaving",
+				"leave",
 				Effect.gen(function* () {
 					yield* Transaction;
 					if (canLeave.role === "owner") return yield* new OwnerStays();
 					const leaving = { workspaceId: canLeave.workspace.value, memberId: canLeave.member };
-					return yield* recordDeparture(lock, leaving);
-				}),
-			),
-
-		finishRemoval: ({ workspace, project, targetId: memberId }) =>
-			operation(
-				"finishRemoval",
-				Effect.gen(function* () {
-					const workspaceId = workspace.value;
-					const projectId = project.value;
-					yield* Transaction;
-					yield* ProjectComputers.lockWithoutComputer({ workspaceId, projectId });
-					// Another of their Personal Assistants' computers is still being
-					// destroyed; finishing that project's deletion finishes this.
-					const others = (yield* assistantProjectsFor(workspaceId, memberId)).filter(
-						(assistant) => assistant.id !== projectId,
-					);
-					if (yield* anyHasComputer(workspaceId, others)) return;
-					// A backfilled departure may still have sign-ins and automations to clear.
-					yield* forgetDepartingMember({ workspaceId, memberId }).pipe(Effect.orDie);
-					yield* deleteMembership({ workspaceId, memberId });
-					yield* membershipChanged(workspaceId, memberId);
+					return yield* recordDeparture(leaving);
 				}),
 			),
 
@@ -772,9 +718,7 @@ export const layer = layerNoDeps.pipe(
 		BotStore.layer,
 		SearchProviderStore.layer,
 		ModelProviderStore.layer,
-		ProjectStore.layer,
 		MemberSignIns.layer,
-		Turns.ApprovalWithdrawals.layer,
 	]),
 );
 

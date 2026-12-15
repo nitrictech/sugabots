@@ -1,11 +1,11 @@
 import { and, eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { query } from "../database/database.ts";
-import { bot, membership, project, workspace } from "../database/schema.ts";
+import { project, workspace } from "../database/schema.ts";
 import { defineProof, type Named, type Proof } from "./proof.ts";
 import type { HoldsWorkspaceLock } from "./workspace-lock.ts";
 
-type ProjectDeletionKind = "project" | "bot" | "membership";
+type ProjectDeletionKind = "project" | "bot";
 
 export interface DeletionRecorded<W> extends Proof<"DeletionRecorded", [W]> {
 	readonly workspace: Named<W, string>;
@@ -90,22 +90,8 @@ export const proveProjectDeletionStarted = <P, W, J>(
 		const workspaceId = lock.workspace.value;
 		const [deleting] = yield* query((db) =>
 			db
-				.select({ defaultOf: project.defaultOfBotId, departingMember: membership.memberId })
+				.select({ defaultOf: project.defaultOfBotId })
 				.from(project)
-				.leftJoin(
-					bot,
-					and(eq(bot.id, project.defaultOfBotId), eq(bot.workspaceId, project.workspaceId)),
-				)
-				// A Personal Assistant's project deleted as its member leaves goes with
-				// their membership; one its creator deleted goes as any bot's does.
-				.leftJoin(
-					membership,
-					and(
-						eq(membership.workspaceId, bot.workspaceId),
-						eq(membership.memberId, bot.assistantOf),
-						eq(membership.leaving, true),
-					),
-				)
 				.where(deletingProject(workspaceId, projectId.value)),
 		);
 		if (!deleting) return undefined;
@@ -119,7 +105,6 @@ export const proveProjectDeletionStarted = <P, W, J>(
 				workspace: lock.workspace,
 				project: projectId,
 			});
-		if (deleting.departingMember) return prove("membership", deleting.departingMember);
 		if (deleting.defaultOf) return prove("bot", deleting.defaultOf);
 		return prove("project", projectId.value);
 	});

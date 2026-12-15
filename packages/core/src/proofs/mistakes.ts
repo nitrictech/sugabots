@@ -739,9 +739,11 @@ export const membershipServiceMistakes = underWorkspaceLock(principal, "workspac
 			yield* membershipService.delete(canRead);
 
 			// A member taken out by a write taken out of the transaction that holds the lock.
-			// @ts-expect-error TS2322 [Type 'Effect<{ readonly cleanupPending: boolean; }, SubscriptionInUse, Transaction>' is not assignable to type]
-			const outsideTheLock: Effect.Effect<{ cleanupPending: boolean }, SubscriptionInUse> =
-				membershipService.beginRemoval(lock, canRemove);
+			// @ts-expect-error TS2322 [Type 'Effect<void, SubscriptionInUse, Transaction>' is not assignable to type]
+			const outsideTheLock: Effect.Effect<void, SubscriptionInUse> = membershipService.remove(
+				lock,
+				canRemove,
+			);
 
 			// A membership changed by a principal proved in the workspace outside the lock, with no lock of its own.
 			// @ts-expect-error TS2345 [Argument of type 'InWorkspace<NameA, W>' is not assignable to parameter of type 'HoldsWorkspaceLock<unknown, unknown>']
@@ -752,7 +754,7 @@ export const membershipServiceMistakes = underWorkspaceLock(principal, "workspac
 			yield* membershipService.workspaces(lock.principal);
 
 			yield* outsideTheLock;
-			yield* membershipService.beginRemoval(lock, canRemove);
+			yield* membershipService.remove(lock, canRemove);
 			yield* membershipService.memberships(canRead);
 			yield* membershipService.workspaces(yield* proveIsMember(lock.principal));
 		}),

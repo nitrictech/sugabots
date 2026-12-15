@@ -6,7 +6,7 @@
  * In workspace A, Ed (an editor) made the public bot Pub, which leads the
  * private project J with the bot Helper in it, and his personal bot Personal;
  * Ed, Vi (a viewer) and Quinn (an editor) are in J, and Erin (an editor) is
- * not. Ed also has a Personal Assistant, a personal bot too. K is another
+ * not. Ed also has a second personal bot, OtherPersonal. K is another
  * project, which Ed is in and Pub isn't. Ed is an admin of workspace B, which has its own project.
  */
 
@@ -55,7 +55,7 @@ export interface World {
 		readonly pub: SeededBot;
 		readonly helper: SeededBot;
 		readonly personal: SeededBot;
-		readonly assistant: SeededBot;
+		readonly otherPersonal: SeededBot;
 		readonly system: SeededBot;
 		readonly viewerCreatorsBot: SeededBot;
 		/** J, led by Pub, with Helper; Ed, Vi and Quinn are in it. */
@@ -68,8 +68,8 @@ export interface World {
 		readonly otherChat: string;
 		/** One of Pub's own chats, started by Ed. */
 		readonly pubChat: string;
-		/** One of Ed's Personal Assistant's chats. */
-		readonly assistantChat: string;
+		/** One of Ed's personal bot OtherPersonal's chats. */
+		readonly otherPersonalChat: string;
 		/** One of Ed's personal bot Personal's chats. */
 		readonly personalChat: string;
 	};
@@ -94,7 +94,7 @@ export async function buildWorld(): Promise<World> {
 	const pub = await seedBot(a, { createdById: ed });
 	const helper = await seedBot(a, { createdById: erin });
 	const personal = await seedBot(a, { createdById: ed, visibility: "personal" });
-	const assistant = await seedBot(a, { assistantOf: ed, visibility: "personal" });
+	const otherPersonal = await seedBot(a, { createdById: ed, visibility: "personal" });
 	const system = await seedBot(a, { systemBotKey: "compact" });
 	const viewerCreatorsBot = await seedBot(a, { createdById: viewerCreator });
 	const project = await seedProject(a, {
@@ -106,7 +106,7 @@ export async function buildWorld(): Promise<World> {
 	const chat = await seedProjectChat(a, project, ed);
 	const otherChat = await seedProjectChat(a, otherProject, ed);
 	const pubChat = await seedProjectChat(a, pub.defaultProject, ed);
-	const assistantChat = await seedProjectChat(a, assistant.defaultProject, ed);
+	const otherPersonalChat = await seedProjectChat(a, otherPersonal.defaultProject, ed);
 	const personalChat = await seedProjectChat(a, personal.defaultProject, ed);
 
 	const b = await seedWorkspace();
@@ -129,7 +129,7 @@ export async function buildWorld(): Promise<World> {
 			pub,
 			helper,
 			personal,
-			assistant,
+			otherPersonal,
 			system,
 			viewerCreatorsBot,
 			project,
@@ -137,7 +137,7 @@ export async function buildWorld(): Promise<World> {
 			chat,
 			otherChat,
 			pubChat,
-			assistantChat,
+			otherPersonalChat,
 			personalChat,
 		},
 		b: { workspace: b, bot: bBot, project: bProject, chat: bChat },
@@ -265,13 +265,13 @@ export const outcome = <A, E extends { readonly _tag: string }>(
 export async function everyKindOfPrincipal(world: World, as: ReturnType<typeof principals>) {
 	const { a, b } = world;
 	const outsider = await seedMember(b.workspace, "editor");
-	const adminsAssistant = await seedBot(a.workspace, {
-		assistantOf: a.admin,
+	const adminsPersonalBot = await seedBot(a.workspace, {
+		createdById: a.admin,
 		visibility: "personal",
 	});
-	const adminsAssistantChat = await seedProjectChat(
+	const adminsPersonalBotChat = await seedProjectChat(
 		a.workspace,
-		adminsAssistant.defaultProject,
+		adminsPersonalBot.defaultProject,
 		a.admin,
 	);
 	return {
@@ -286,8 +286,8 @@ export async function everyKindOfPrincipal(world: World, as: ReturnType<typeof p
 		pubForAdmin: await as.botFor(a.admin, a.pub.id, a.chat),
 		pubInOwnChats: await as.botFor(a.ed, a.pub.id, a.pubChat),
 		helperInK: await as.botFor(a.ed, a.helper.id, a.otherChat),
-		edsAssistant: await as.botFor(a.ed, a.assistant.id, a.assistantChat),
-		adminsAssistant: await as.botFor(a.admin, adminsAssistant.id, adminsAssistantChat),
+		edsPersonalBot: await as.botFor(a.ed, a.otherPersonal.id, a.otherPersonalChat),
+		adminsPersonalBot: await as.botFor(a.admin, adminsPersonalBot.id, adminsPersonalBotChat),
 		run: (await as.run(a.workspace, a.project, a.pub.id)).principal,
 		webhook: await as.webhook(a.workspace, a.project),
 		computerSleep: (await as.computerSleep(a.workspace, a.project)).principal,

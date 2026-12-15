@@ -13,9 +13,7 @@ export const leave = defineOperation(workspaceContracts["workspaces.leave"], (pr
 		const workspaceId = yield* workspaceIdOf(input.workspace);
 		// Proved and made under the workspace's lock.
 		return yield* underWorkspaceLock(principal, workspaceId, (lock) =>
-			Effect.flatMap(proveCanLeaveWorkspace(lock), (canLeave) =>
-				membership.beginLeaving(lock, canLeave),
-			),
+			Effect.flatMap(proveCanLeaveWorkspace(lock), (canLeave) => membership.leave(lock, canLeave)),
 		);
 	}),
 );

@@ -291,22 +291,15 @@ describe.skipIf(!process.env.DATABASE_URL)("the desktop viewer, which proves aga
 		expect(await vi.reproved()).toBe(true);
 	});
 
-	it("closes when its member leaves while computer cleanup is pending", async () => {
+	it("closes when its member leaves", async () => {
 		const world = await staffed();
-		const assistant = await seedBot(world.workspace, {
-			assistantOf: world.ed,
-			visibility: "personal",
-		});
-		await seedComputer(world.workspace, assistant.defaultProject);
 		const member = await signedIn.member(world.ed);
 		const leaving = await view(member, world.chat, world.pub.id);
 		const staying = await view(await signedIn.member(world.vi), world.chat, world.pub.id);
 
-		await expect(call(member, "workspaces.leave", { workspace: world.workspace })).resolves.toEqual(
-			{
-				cleanupPending: true,
-			},
-		);
+		await expect(
+			call(member, "workspaces.leave", { workspace: world.workspace }),
+		).resolves.toBeUndefined();
 
 		expect(await leaving.ends()).toBe(true);
 		expect(await staying.reproved()).toBe(true);

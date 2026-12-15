@@ -15,14 +15,13 @@ import { type CallOperation, servedOperations } from "../testing.ts";
 
 /**
  * What the providers operations do for a bot beyond the rule
- * `permissions.test.ts` states for each: a Personal Assistant acts for its
- * member, who is who connected what it adds. Every provider answers an empty
- * model list.
+ * `permissions.test.ts` states for each: a personal bot acts for its creator,
+ * who is who connected what it adds. Every provider answers an empty model
+ * list.
  *
- * The world is `buildWorld`'s: in workspace A, the admin has a Personal
- * Assistant.
+ * The world is `buildWorld`'s: in workspace A, the admin has a personal bot.
  */
-describe("the providers operations, for a bot acting for its member", () => {
+describe("the providers operations, for a bot acting for its creator", () => {
 	let world: World;
 	let call: CallOperation;
 	let as: ReturnType<typeof principals>;
@@ -61,8 +60,8 @@ describe("the providers operations, for a bot acting for its member", () => {
 		...(apiKey === undefined ? {} : { apiKey }),
 	});
 
-	it("records the member a Personal Assistant acts for as who connected the provider it adds", async () => {
-		const added = await call(who.adminsAssistant, "modelProviders.create", {
+	it("records the creator a personal bot acts for as who connected the provider it adds", async () => {
+		const added = await call(who.adminsPersonalBot, "modelProviders.create", {
 			workspace: a.workspace,
 			provider: gateway("gateway-key"),
 		});

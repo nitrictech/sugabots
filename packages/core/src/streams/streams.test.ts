@@ -29,7 +29,6 @@ import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vites
 import {
 	addMembership,
 	seedBot,
-	seedComputer,
 	seedMember,
 	seedProject,
 	seedProjectChat,
@@ -1345,13 +1344,8 @@ describe.skipIf(!process.env.DATABASE_URL)("following streams, which prove again
 			expect(next !== "ended" && next.event.chatId).toBe("after");
 		});
 
-		it("ends only the departing workspace's streams while computer cleanup is pending", async () => {
+		it("ends only the streams of the workspace a member is removed from", async () => {
 			const world = await staffed();
-			const assistant = await seedBot(world.workspace, {
-				assistantOf: world.ed,
-				visibility: "personal",
-			});
-			await seedComputer(world.workspace, assistant.defaultProject);
 			const otherWorkspace = await seedWorkspace();
 			await addMembership(otherWorkspace, world.ed, "editor");
 			const member = await signedIn.member(world.ed);
@@ -1370,7 +1364,7 @@ describe.skipIf(!process.env.DATABASE_URL)("following streams, which prove again
 					workspace: world.workspace,
 					membershipId: await membershipOf(world.workspace, world.ed, admin),
 				}),
-			).resolves.toEqual({ cleanupPending: true });
+			).resolves.toBeUndefined();
 
 			expect(await nextType(workspace)).toBe("ended");
 			expect(await nextType(chat)).toBe("ended");

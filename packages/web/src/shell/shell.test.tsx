@@ -2265,12 +2265,7 @@ describe("workspace settings", () => {
 		);
 	});
 
-	it("confirms removal and clears the cleanup banner when the roster next refreshes", async () => {
-		const updates = controlledEventStream();
-		client.events.workspace.mockReturnValue(updates.stream);
-		client.api.workspaces.removeMembership.mockReturnValueOnce(
-			Effect.succeed({ cleanupPending: true }),
-		);
+	it("confirms removal, then returns to the members", async () => {
 		const { router } = mount(junoPage);
 
 		fireEvent.click(await screen.findByRole("button", { name: "Remove from workspace" }));
@@ -2287,13 +2282,6 @@ describe("workspace settings", () => {
 			});
 		});
 		await waitFor(() => expect(settingsOpenIn(router)).toBe("members"));
-		const banner = /computer cleanup will finish in the background/;
-		await screen.findByText(banner);
-
-		updates.emit(
-			streamEvent("reach.changed", { about: { kind: "membership", memberId: juno.id } }),
-		);
-		await waitFor(() => expect(screen.queryByText(banner)).toBeNull());
 	});
 
 	it("offers leaving on your own page, and no way to change your own role", async () => {
@@ -2323,7 +2311,7 @@ describe("workspace settings", () => {
 			client.api.projects.list.mockClear();
 			client.api.bots.list.mockClear();
 			client.api.workspaceAccess.mockClear();
-			return Effect.succeed({ cleanupPending: false });
+			return Effect.void;
 		});
 		const { router } = mount(samPage);
 

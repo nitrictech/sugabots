@@ -84,7 +84,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
 			"bot removal": "ResourceHidden",
 			"project deletion": "ResourceHidden",
 			"workspace deletion": "ResourceHidden",
-			"member departure": "ResourceHidden",
 			expiry: "ToolApprovalNotFound",
 		} as const;
 
@@ -94,30 +93,17 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				const asker = await seedMember(workspaceId, "editor");
 				const signedIn = principals(await authenticators());
 				const adminSession = await signedIn.member(adminId);
-				// A Personal Assistant's only approver is its member.
-				const assistant =
-					reason === "member departure"
-						? await seedBot(workspaceId, { visibility: "personal", assistantOf: asker })
-						: undefined;
-				if (assistant) {
-					await onDatabase((db) =>
-						db.update(bot).set({ model: "m" }).where(eq(bot.id, assistant.id)),
-					);
-				}
-				const askedBotId = assistant?.id ?? botId;
-				const projectId =
-					assistant?.defaultProject ??
-					(await seedProject(workspaceId, {
-						leadBotId: reason === "bot removal" ? (await seedBot(workspaceId)).id : botId,
-						members: [asker],
-						bots: [botId],
-					}));
+				const projectId = await seedProject(workspaceId, {
+					leadBotId: reason === "bot removal" ? (await seedBot(workspaceId)).id : botId,
+					members: [asker],
+					bots: [botId],
+				});
 				const inProject = await seedProjectChat(workspaceId, projectId, asker);
 				const triggerMessageId = await seedMessage(inProject, { member: asker });
 				await runOnPostgres(
 					Context.get(loop.services, Turns.Service).ask({
 						chatId: inProject,
-						botId: askedBotId,
+						botId,
 						triggerMessageId,
 						reason: "mention",
 					}),
@@ -134,13 +120,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				afterCommit = async (events) => {
 					if (!events.some(({ event }) => deniedCall(event) === parked.id)) return;
 					checked = (async () => {
-						// Leaving deletes the membership, and its assistant's turn with it, in the
-						// same commit as the denial: only the woken workflow is left to see.
-						if (reason === "member departure") {
-							expect(await storedTurn(turnId)).toBeUndefined();
-							await workflow.completed();
-							return;
-						}
 						expect(await callsOf(turnId)).toMatchObject([
 							{
 								status: "failed",
@@ -166,11 +145,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
 						await loop.call(owner, "workspaces.delete", { workspace: workspaceId });
 						break;
 					}
-					case "member departure":
-						await loop.call(await signedIn.member(asker), "workspaces.leave", {
-							workspace: workspaceId,
-						});
-						break;
 					case "expiry":
 						await (await loop.expiryOf(parked))();
 						break;

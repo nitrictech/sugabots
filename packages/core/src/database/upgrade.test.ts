@@ -2020,6 +2020,54 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 );
 
 it.skipIf(!process.env.DATABASE_URL)(
+	"finishes a departure left waiting on a Personal Assistant's computer, and leaves that assistant to its deletion",
+	async () => {
+		const url = upgradeDatabaseUrl(process.env.DATABASE_URL ?? "", "departure_waiting");
+		const assistant = legacy.bots.patsAssistant;
+		await recreateDatabase(url);
+		try {
+			await migrateTo(url, LAST_MAIN_MIGRATION);
+			await withClient(url, (client) => client.query(legacyRows));
+			// The last migration before Personal Assistants became personal bots.
+			await migrateTo(url, "20261210234626_personal_bot_handles");
+			const instructions = await withClient(url, async (client) => {
+				await client.query(
+					"update membership set leaving = true where workspace_id = $1 and member_id = $2",
+					[legacy.workspace, legacy.members.pat],
+				);
+				await client.query("update project set deleting = true where default_of_bot_id = $1", [
+					assistant,
+				]);
+				const { rows } = await client.query<{ instructions: string }>(
+					"select instructions from bot where id = $1",
+					[assistant],
+				);
+				return rows[0]?.instructions;
+			});
+			await Effect.runPromise(applyMigrations.pipe(Effect.provide(poolAt(url))));
+
+			await withClient(url, async (client) => {
+				const { rows: memberships } = await client.query(
+					"select id from membership where workspace_id = $1 and member_id = $2",
+					[legacy.workspace, legacy.members.pat],
+				);
+				expect(memberships).toEqual([]);
+				const { rows: bots } = await client.query(
+					`select bot.instructions, project.deleting,
+						exists (select 1 from pinned_bot where pinned_bot.bot_id = bot.id) as pinned
+					from bot join project on project.default_of_bot_id = bot.id where bot.id = $1`,
+					[assistant],
+				);
+				expect(bots).toEqual([{ instructions, deleting: true, pinned: false }]);
+			});
+		} finally {
+			await dropDatabase(url);
+		}
+	},
+	UPGRADE_TIMEOUT_MS,
+);
+
+it.skipIf(!process.env.DATABASE_URL)(
 	"keeps the computer signed in and delivers to the younger personal bot's GitHub trigger",
 	async () => {
 		const url = upgradeDatabaseUrl(process.env.DATABASE_URL ?? "", "personal_github");
@@ -3375,7 +3423,8 @@ function upgradeDatabaseUrl(
 		| "assistant_existing"
 		| "assistant_new"
 		| "collaboration"
-		| "personal_github",
+		| "personal_github"
+		| "departure_waiting",
 ): string {
 	if (!workerUrl) return "";
 	const parsed = new URL(workerUrl);

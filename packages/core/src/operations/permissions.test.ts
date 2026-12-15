@@ -55,7 +55,7 @@ import { type CallOperation, operationOutcome, servedOperations } from "./testin
  * The world is `buildWorld`'s: in workspace A, Ed (an editor) made the public
  * bot Pub, which leads the private project J with Helper in it; Ed, Vi (a
  * viewer) and Quinn are in J, and Erin (an editor) isn't. Ed and the admin
- * each have a Personal Assistant, a personal bot, which acts in member bounds.
+ * each have a personal bot, which acts in member bounds.
  */
 
 /** The model workspace A offers, which every bot in it runs on. */
@@ -79,7 +79,7 @@ const PRINCIPALS = [
 	"adminsBotInChatBounds",
 	/** Helper answering Ed in K's chat, though both reach J. */
 	"botOutsideBounds",
-	/** Ed's Personal Assistant in its own chat. */
+	/** Ed's personal bot in its own chat. */
 	"botInMemberBounds",
 	"adminsBotInMemberBounds",
 	/** A run of an automation of J. */
@@ -122,8 +122,6 @@ const allowing = (rule: Rule, callers: readonly Caller[], outcome: Outcome = "ok
 
 /** What a member signed in does for themselves alone, such as listing their workspaces. */
 const ownOnly = allowing(everyone("ActionForbidden"), [...MEMBERS, "outsider"]);
-
-/** What a member of A does for themselves alone there, such as making a Personal Assistant. */
 
 /** Reading A as its directory shows it: any member, and a bot only in member bounds. */
 const readsA = allowing({ ...everyone("ActionForbidden"), outsider: "ResourceHidden" }, [
@@ -1112,7 +1110,7 @@ const rows: {
 	},
 	"bots.saveInstructions": {
 		input: () => ({ instructions: "Help.", description: "Helps." }),
-		// Only in a bot's own chats, which a Personal Assistant's are.
+		// Only in a bot's own chats, which a personal bot's are.
 		outcomes: askingEveryBot({
 			...everyone("ResourceHidden"),
 			botInChatBounds: "ActionForbidden",
@@ -1258,8 +1256,8 @@ describe("who may call each operation", () => {
 			botInChatBounds: who.pubForEd,
 			adminsBotInChatBounds: who.pubForAdmin,
 			botOutsideBounds: who.helperInK,
-			botInMemberBounds: who.edsAssistant,
-			adminsBotInMemberBounds: who.adminsAssistant,
+			botInMemberBounds: who.edsPersonalBot,
+			adminsBotInMemberBounds: who.adminsPersonalBot,
 			run: who.run,
 			webhook: who.webhook,
 			systemWork: who.computerSleep,

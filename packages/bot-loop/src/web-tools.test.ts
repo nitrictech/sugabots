@@ -154,7 +154,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's web tools, against Postgres
 			const member = await seedMember(workspaceId, "editor");
 			const selected = await seedBot(
 				workspaceId,
-				memberBounds ? { assistantOf: member, visibility: "personal" } : { createdById: member },
+				memberBounds ? { createdById: member, visibility: "personal" } : { createdById: member },
 			);
 			await onDatabase((db) => db.update(bot).set({ model: "m" }).where(eq(bot.id, selected.id)));
 			let sourceChat: string;
@@ -347,8 +347,8 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's web tools, against Postgres
 	it.each(["workspace", "bot"])(
 		"refuses a webhook run’s web calls without approval when web access is off for the %s",
 		async (disabledFor) => {
-			const assistant = await seedBot(workspaceId, {
-				assistantOf: adminId,
+			const personalBot = await seedBot(workspaceId, {
+				createdById: adminId,
 				visibility: "personal",
 			});
 			if (disabledFor === "bot") await enableWebSearch(workspaceId, adminId);
@@ -359,14 +359,14 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's web tools, against Postgres
 						model: "m",
 						disabledTools: disabledFor === "bot" ? [WEB_FETCH_TOOL, WEB_SEARCH_TOOL] : [],
 					})
-					.where(eq(bot.id, assistant.id)),
+					.where(eq(bot.id, personalBot.id)),
 			);
-			const automation = await seedAutomation(workspaceId, assistant.defaultProject);
-			const started = await seedRun(workspaceId, automation, assistant.id, "webhook");
+			const automation = await seedAutomation(workspaceId, personalBot.defaultProject);
+			const started = await seedRun(workspaceId, automation, personalBot.id, "webhook");
 			await runOnPostgres(
 				Context.get(loop.services, Turns.Service).ask({
 					chatId: started.chat,
-					botId: assistant.id,
+					botId: personalBot.id,
 					triggerMessageId: started.triggerMessage,
 					reason: "automation",
 				}),
@@ -405,20 +405,22 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's web tools, against Postgres
 	);
 
 	it.each(["webhook", "github"] as const)(
-		"asks the Personal Assistant's member before every call in a %s run",
+		"asks a personal bot's creator before every call in a %s run",
 		async (trigger) => {
 			await enableWebSearch(workspaceId, adminId);
-			const assistant = await seedBot(workspaceId, {
-				assistantOf: adminId,
+			const personalBot = await seedBot(workspaceId, {
+				createdById: adminId,
 				visibility: "personal",
 			});
-			await onDatabase((db) => db.update(bot).set({ model: "m" }).where(eq(bot.id, assistant.id)));
-			const automation = await seedAutomation(workspaceId, assistant.defaultProject);
-			const started = await seedRun(workspaceId, automation, assistant.id, trigger);
+			await onDatabase((db) =>
+				db.update(bot).set({ model: "m" }).where(eq(bot.id, personalBot.id)),
+			);
+			const automation = await seedAutomation(workspaceId, personalBot.defaultProject);
+			const started = await seedRun(workspaceId, automation, personalBot.id, trigger);
 			await runOnPostgres(
 				Context.get(loop.services, Turns.Service).ask({
 					chatId: started.chat,
-					botId: assistant.id,
+					botId: personalBot.id,
 					triggerMessageId: started.triggerMessage,
 					reason: "automation",
 				}),

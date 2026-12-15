@@ -427,7 +427,6 @@ describe.skipIf(!process.env.DATABASE_URL)("administering bots", () => {
 				handle: "assistant",
 				visibility: "personal",
 				createdById: leeId,
-				assistantOf: null,
 				model: OFFERED,
 				instructions: STARTER_BOT_INSTRUCTIONS,
 			});

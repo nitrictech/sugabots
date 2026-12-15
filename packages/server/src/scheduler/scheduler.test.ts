@@ -2,7 +2,6 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { botLoopOnPostgres, scriptedSteps } from "@sugabots/bot-loop/testing";
 import {
-	addMembership,
 	seedAutomation,
 	seedBot,
 	seedComputer,
@@ -11,7 +10,6 @@ import {
 	seedRoutine,
 	seedWorkspace,
 } from "@sugabots/core/authentication/seed.test-support";
-import { expiryOf } from "@sugabots/core/authentication/session";
 import { SystemWorkAuthentication } from "@sugabots/core/authentication/system-work";
 import { AutomationRunner } from "@sugabots/core/chats/automations/automation-runner";
 import { AutomationRuns } from "@sugabots/core/chats/automations/runs";
@@ -27,7 +25,6 @@ import {
 	computer,
 	computerProvider,
 	gitHubUninstall,
-	membership,
 	project,
 	toolCall,
 	turn,
@@ -38,7 +35,6 @@ import {
 	holdTransaction,
 	onDatabase,
 	runOnPostgres,
-	servedOnPostgres,
 	type TestInfrastructure,
 } from "@sugabots/core/database/testing";
 import { Ids } from "@sugabots/core/ids/ids";
@@ -46,7 +42,6 @@ import { asMember } from "@sugabots/core/operations/chats/testing";
 import { Operations } from "@sugabots/core/operations/registry";
 import { operationsForTests } from "@sugabots/core/operations/testing";
 import { authenticators, principals } from "@sugabots/core/proofs/world.test-support";
-import { ConnectorStore } from "@sugabots/core/providers/connectors/connector-store";
 import {
 	egressToGitHub,
 	gitHubSetupAt,
@@ -60,7 +55,7 @@ import {
 } from "@sugabots/core/providers/connectors/github/github.test-support";
 import { Secrets } from "@sugabots/core/secrets/secrets";
 import { unimplemented } from "@sugabots/core/testing";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { Clock, Context, Duration, Effect, Fiber, Layer } from "effect";
 import { TestClock } from "effect/testing";
 import { afterAll, beforeEach, describe, expect, it, onTestFinished } from "vitest";
@@ -327,234 +322,6 @@ describe("the scheduler, against Postgres", () => {
 			await onDatabase((db) => db.select().from(computer).where(eq(computer.id, computerId))),
 		).toEqual([]);
 	});
-
-	it("finishes a member's removal only once every one of their Personal Assistants' computers is gone", async () => {
-		const { workspaceId, ownerId, adminId } = await projectWithAdmin();
-		const [adminMembership] = await onDatabase((db) =>
-			db
-				.select()
-				.from(membership)
-				.where(and(eq(membership.workspaceId, workspaceId), eq(membership.memberId, adminId))),
-		);
-		if (!adminMembership) throw new Error("Expected the administrator’s membership");
-		const first = await seedBot(workspaceId, { assistantOf: adminId, visibility: "personal" });
-		const second = await seedBot(workspaceId, { assistantOf: adminId, visibility: "personal" });
-		const firstComputer = await seedComputer(workspaceId, first.defaultProject);
-		const secondComputer = await seedComputer(workspaceId, second.defaultProject);
-		// The first assistant's computer is already gone at the provider; the second's
-		// provider can't be reached until it can.
-		let secondReachable = false;
-		const provider = createServer((incoming, response) => {
-			const gone = incoming.url?.includes(first.defaultProject) || secondReachable;
-			response
-				.writeHead(gone ? 404 : 503, { "content-type": "application/json" })
-				.end(
-					JSON.stringify(
-						gone ? { code: "NOT_FOUND", message: "No such computer" } : { message: "Unavailable" },
-					),
-				);
-		});
-		await new Promise<void>((listen) => provider.listen(0, "127.0.0.1", listen));
-		onTestFinished(() => void provider.close());
-		const { port } = provider.address() as AddressInfo;
-		const apiKeyEncrypted = await runOnPostgres(
-			Effect.map(Secrets.Service, (secrets) => secrets.encrypt("api-key")),
-		);
-		await onDatabase((db) =>
-			db
-				.update(computerProvider)
-				.set({
-					apiKeyEncrypted,
-					settings: {
-						builtIn: "opensandbox",
-						serverUrl: `http://127.0.0.1:${port}`,
-						image: "debian",
-					},
-				})
-				.where(eq(computerProvider.workspaceId, workspaceId)),
-		);
-		const operations = await operationsForTests({ egress: localComputerEgress });
-		const owner = await principals(await authenticators()).member(ownerId);
-		const removing = operations["workspaces.removeMembership"](
-			owner,
-			{ workspace: workspaceId, membershipId: adminMembership.id },
-			request(),
-		);
-		expect(await runOnPostgres(removing)).toEqual({ cleanupPending: true });
-		const computersLeft = () =>
-			onDatabase((db) =>
-				db
-					.select({ id: computer.id })
-					.from(computer)
-					.where(inArray(computer.id, [firstComputer, secondComputer])),
-			).then((rows) => rows.map(({ id }) => id));
-		const membershipLeft = () =>
-			onDatabase((db) => db.select().from(membership).where(eq(membership.id, adminMembership.id)));
-
-		const scheduler = await makeScheduler(operations);
-		const now = Date.now();
-		await clockAt(new Date(now))(scheduler.finishDeletions);
-		expect(await computersLeft()).toEqual([secondComputer]);
-		expect(await membershipLeft()).toMatchObject([{ leaving: true }]);
-
-		secondReachable = true;
-		await clockAt(new Date(now + 60 * 60 * 1000))(scheduler.finishDeletions);
-		expect(await computersLeft()).toEqual([]);
-		expect(await membershipLeft()).toEqual([]);
-	});
-
-	it.each(["is removed", "leaves"] as const)(
-		"revokes access while a member %s during a computer provider outage",
-		async (departure) => {
-			const adminEmail = `departing-${crypto.randomUUID()}@example.com`;
-			const { workspaceId, projectId, ownerId, adminId } = await projectWithAdmin(adminEmail);
-			const otherWorkspace = await seedWorkspace();
-			await addMembership(otherWorkspace, adminId, "editor");
-			const [adminMembership] = await onDatabase((db) =>
-				db
-					.select()
-					.from(membership)
-					.where(and(eq(membership.workspaceId, workspaceId), eq(membership.memberId, adminId))),
-			);
-			if (!adminMembership) throw new Error("Expected the administrator’s membership");
-			// Two Personal Assistants, the newer with a computer: the departure
-			// waits for every one of them, not just the first.
-			await seedBot(workspaceId, { assistantOf: adminId, visibility: "personal" });
-			const assistant = await seedBot(workspaceId, {
-				assistantOf: adminId,
-				visibility: "personal",
-			});
-			const personal = await seedBot(workspaceId, { createdById: adminId, visibility: "personal" });
-			const automationId = await seedAutomation(workspaceId, personal.defaultProject);
-			const computerId = await seedComputer(workspaceId, assistant.defaultProject);
-
-			let available = false;
-			const providerCalls: string[] = [];
-			const provider = createServer((request, response) => {
-				providerCalls.push(request.method ?? "");
-				response
-					.writeHead(available ? 404 : 503, { "content-type": "application/json" })
-					.end(
-						JSON.stringify(
-							available
-								? { code: "NOT_FOUND", message: "No such computer" }
-								: { message: "Unavailable" },
-						),
-					);
-			});
-			await new Promise<void>((listen) => provider.listen(0, "127.0.0.1", listen));
-			onTestFinished(() => void provider.close());
-			const { port } = provider.address() as AddressInfo;
-			const apiKeyEncrypted = await runOnPostgres(
-				Effect.map(Secrets.Service, (secrets) => secrets.encrypt("api-key")),
-			);
-			await onDatabase((db) =>
-				db
-					.update(computerProvider)
-					.set({
-						apiKeyEncrypted,
-						settings: {
-							builtIn: "opensandbox",
-							serverUrl: `http://127.0.0.1:${port}`,
-							image: "debian",
-						},
-					})
-					.where(eq(computerProvider.workspaceId, workspaceId)),
-			);
-			const connect = await servedOnPostgres(ConnectorStore.Service, ConnectorStore.layer);
-			const connector = await connect.create(workspaceId, projectId, adminId, {
-				name: "Example",
-				url: "https://example.com/mcp",
-				auth: "oauth",
-			});
-			await connect.saveOauthRecord(
-				workspaceId,
-				connector.id,
-				{ tokens: { access_token: "old-token", token_type: "Bearer" } },
-				{ kind: "signIn", signedInById: adminId, version: null },
-			);
-			const signIn = principals(await authenticators());
-			const [owner, admin, otherSession] = await Promise.all([
-				signIn.member(ownerId),
-				signIn.member(adminId),
-				signIn.member(adminId),
-			]);
-			const operations = await operationsForTests({ egress: localComputerEgress });
-			const gone =
-				departure === "is removed"
-					? operations["workspaces.removeMembership"](
-							owner,
-							{ workspace: workspaceId, membershipId: adminMembership.id },
-							request(),
-						)
-					: operations["workspaces.leave"](admin, { workspace: workspaceId }, request());
-			expect(await runOnPostgres(gone)).toEqual({ cleanupPending: true });
-			expect(providerCalls).toEqual([]);
-			await expect(
-				runOnPostgres(
-					operations["workspaces.invite"](
-						admin,
-						{ workspace: workspaceId, email: "invite@example.com", role: "editor" },
-						request(),
-					),
-				),
-			).rejects.toMatchObject({ _tag: "ResourceHidden" });
-			await expect(
-				runOnPostgres(operations["projects.list"](admin, { workspace: workspaceId }, request())),
-			).rejects.toMatchObject({ _tag: "ResourceHidden" });
-			expect(
-				await runOnPostgres(
-					operations["workspaces.memberships"](owner, { workspace: workspaceId }, request()),
-				),
-			).toEqual([expect.objectContaining({ role: "owner" })]);
-			expect(await connect.oauthRecord(workspaceId, connector.id)).toBeUndefined();
-			expect(
-				await onDatabase((db) =>
-					db.select().from(automation).where(eq(automation.id, automationId)),
-				),
-			).toMatchObject([{ state: "paused" }]);
-			expect(await runOnPostgres(expiryOf(admin))).toBeInstanceOf(Date);
-			expect(await runOnPostgres(expiryOf(otherSession))).toBeInstanceOf(Date);
-			await expect(
-				runOnPostgres(
-					operations["projects.list"](otherSession, { workspace: otherWorkspace }, request()),
-				),
-			).resolves.toEqual([]);
-			const inviteAgain = operations["workspaces.invite"](
-				owner,
-				{ workspace: workspaceId, email: adminEmail, role: "editor" },
-				request(),
-			);
-			await expect(runOnPostgres(inviteAgain)).rejects.toMatchObject({
-				_tag: "MembershipRemovalPending",
-			});
-
-			const scheduler = await makeScheduler(operations);
-			const now = Date.now();
-			await clockAt(new Date(now))(scheduler.finishDeletions);
-			expect(providerCalls).toContain("DELETE");
-			expect(
-				await onDatabase((db) =>
-					db.select().from(membership).where(eq(membership.id, adminMembership.id)),
-				),
-			).toMatchObject([{ leaving: true }]);
-			expect(
-				await onDatabase((db) => db.select().from(computer).where(eq(computer.id, computerId))),
-			).toHaveLength(1);
-
-			available = true;
-			await clockAt(new Date(now + 60 * 60 * 1000))(scheduler.finishDeletions);
-			expect(
-				await onDatabase((db) =>
-					db.select().from(membership).where(eq(membership.id, adminMembership.id)),
-				),
-			).toEqual([]);
-			expect(
-				await onDatabase((db) => db.select().from(computer).where(eq(computer.id, computerId))),
-			).toEqual([]);
-			await expect(runOnPostgres(inviteAgain)).resolves.toMatchObject({ email: adminEmail });
-		},
-	);
 
 	it("finishes other deletions while a stuck deletion times out and backs off", async () => {
 		const stalled = await seedWorkspace();
