@@ -18,7 +18,8 @@ type PagePlace = { kind: "tab" } | { kind: "owner"; owner: ResourceOwner; under?
 
 /**
  * A page beside the sidebar, such as Approvals: its `PageHeader`, and what it
- * holds scrolling under it.
+ * holds scrolling under it. When the body has its own heading, supply a
+ * `label` instead of repeating the title in the header.
  */
 export function Page({
 	title,
@@ -28,18 +29,12 @@ export function Page({
 	actions,
 	children,
 }: {
-	title: string;
-	/**
-	 * Its name for a screen reader, when its title alone is another landmark's
-	 * too, as a project's Bots is the icon rail's: "Revenue's bots".
-	 */
-	label?: string;
 	/** What the page belongs to, before its title in the breadcrumb, such as its bot. */
 	parent?: ReactNode;
 	place: PagePlace;
 	actions?: ReactNode;
 	children: ReactNode;
-}) {
+} & ({ title: string; label?: string } | { title?: never; label: string })) {
 	return (
 		<section aria-label={label} className="flex min-h-0 min-w-0 flex-1 flex-col">
 			<PageHeader title={title} parent={parent} place={place} actions={actions} />
@@ -68,7 +63,8 @@ export function PageHeader({
 	place,
 	actions,
 }: {
-	title: string;
+	/** Omit the title when the page names itself in its body. */
+	title?: string;
 	/** What the page belongs to, before its title as a breadcrumb: "Growth Desk / Files". */
 	parent?: ReactNode;
 	place: PagePlace;
@@ -94,17 +90,19 @@ export function PageHeader({
 				/>
 			)}
 			{parent && (
-				<span className="flex min-w-0 shrink items-center gap-1.5 max-md:hidden">
+				<span className={cn("flex min-w-0 shrink items-center gap-1.5", title && "max-md:hidden")}>
 					{parent}
-					<CrumbSeparator />
+					{title && <CrumbSeparator />}
 				</span>
 			)}
-			<Heading level={1} variant={tab ? "page" : "subpage"} className="min-w-0 flex-1 truncate">
-				{title}
-			</Heading>
+			{title && (
+				<Heading level={1} variant={tab ? "page" : "subpage"} className="min-w-0 flex-1 truncate">
+					{title}
+				</Heading>
+			)}
 			{actions}
 			{/* With no action, room as wide as one, so the title stays centered. */}
-			{!tab && !actions && <span aria-hidden className="size-11 shrink-0 md:hidden" />}
+			{title && !tab && !actions && <span aria-hidden className="size-11 shrink-0 md:hidden" />}
 			{/* Over the header's last pixel of padding, where a bottom border would sit. */}
 			<Separator className="absolute inset-x-0 bottom-0 max-md:hidden" />
 		</header>

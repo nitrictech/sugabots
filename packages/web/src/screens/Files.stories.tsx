@@ -103,8 +103,8 @@ const brief: ListedMessageFile = {
 	contentType: "text/csv",
 	size: 48_200,
 	author: "Kim Lee",
-	createdAt: "2026-10-01T07:55:00.000Z",
-	updatedAt: "2026-10-01T08:00:00.000Z",
+	createdAt: "2026-09-30T09:30:00.000Z",
+	updatedAt: "2026-09-30T09:30:00.000Z",
 };
 
 const versions: ListedFileVersion[] = [
@@ -169,10 +169,9 @@ const renameFile = fn<(name: string) => void>();
 const newFile = { create: createFile, importFile: fn() };
 
 /**
- * A project's files, the newest change first. One a bot wrote shows its kind,
- * version and who made it, and opens in the editor; one sent on a message
- * shows its size and who sent it, and opens on its own. New file starts a
- * document, a slide deck or an import.
+ * A project's files grouped by when they last changed. Files a bot wrote
+ * open in the editor and show their kind, version and author. Attachments
+ * open separately and show their size and who sent them.
  */
 export const List = meta.story({
 	render: () => (
@@ -189,7 +188,7 @@ export const List = meta.story({
 			const { x, y, width, height } = target.getBoundingClientRect();
 			return target.ownerDocument.elementFromPoint(x + width / 2, y + height / 2);
 		}
-		for (const row of canvas.getAllByRole("row")) {
+		for (const row of canvas.getAllByRole("listitem")) {
 			const link = within(row).getByRole("link");
 			const icon = row.querySelector("svg");
 			if (!icon) throw new Error("Missing file icon");
@@ -200,6 +199,13 @@ export const List = meta.story({
 			const actions = within(row).getByRole("button", { name: /File actions for/ });
 			await expect(hitAtCenter(actions)?.closest("button")).toBe(actions);
 		}
+		await userEvent.click(canvas.getByRole("searchbox", { name: "Filter files" }));
+		await userEvent.tab();
+		await expect(canvas.getByRole("link", { name: /Q4 outreach review/ })).toHaveFocus();
+		await userEvent.tab();
+		await expect(
+			canvas.getByRole("button", { name: `File actions for ${deck.title}` }),
+		).toHaveFocus();
 		await userEvent.click(canvas.getByRole("button", { name: "New file" }));
 		await userEvent.click(await screen.findByRole("menuitem", { name: "Document" }));
 		await expect(createFile).toHaveBeenCalledWith("markdown");
@@ -227,7 +233,7 @@ export const FilterFiles = meta.story({
 	),
 	play: async ({ canvas, userEvent }) => {
 		const filter = canvas.getByRole("searchbox", { name: "Filter files" });
-		const rows = () => canvas.getAllByRole("row");
+		const rows = () => canvas.getAllByRole("listitem");
 		await userEvent.type(filter, "outreach");
 		await waitFor(() => expect(rows()).toHaveLength(2));
 		const [first, second] = rows();
@@ -237,6 +243,9 @@ export const FilterFiles = meta.story({
 		await userEvent.type(filter, "account");
 		await waitFor(() => expect(rows()).toHaveLength(1));
 		await expect(rows()[0]).toHaveTextContent(brief.name);
+		await expect(canvas.getByRole("list", { name: "Yesterday" })).toBeVisible();
+		await expect(canvas.getAllByRole("heading", { level: 2 })).toHaveLength(1);
+		await expect(canvas.getByRole("heading", { level: 1, name: "Files" })).toBeVisible();
 		await userEvent.keyboard("{Escape}");
 		await expect(filter).toHaveValue("");
 		await expect(filter).toHaveFocus();
@@ -252,7 +261,7 @@ export const FilterWithNoMatches = meta.story({
 	play: async ({ canvas, userEvent }) => {
 		await userEvent.type(canvas.getByRole("searchbox", { name: "Filter files" }), "budget");
 		await expect(await canvas.findByRole("status")).toHaveTextContent("No files match “budget”");
-		await expect(canvas.queryByRole("table")).toBeNull();
+		await expect(canvas.queryByRole("list")).toBeNull();
 	},
 });
 
@@ -310,29 +319,32 @@ export const LoadFailed = meta.story({
 	},
 });
 
-/** Long names truncate while the last change stays visible on a phone. */
+const longTitle = "Renewal risks for the three largest accounts before the end of the quarter";
+const longAttachment = "CustomerInterviewsWithEveryConversationTranscribed.pdf";
+
+/** Long titles and unbroken attachment names wrap clear of the actions on a phone. */
 export const LongNamesOnAPhone = meta.story({
 	render: () => (
 		<FileListView
 			owner={{ project: revenue }}
-			files={[
-				{
-					...plan,
-					title: "Renewal risks for the three largest accounts before the end of the quarter",
-				},
-				{ ...brief, name: "customer-interviews-q3-summary-with-every-call-transcribed.pdf" },
-				dashboard,
-			]}
+			files={[{ ...plan, title: longTitle }, { ...brief, name: longAttachment }, dashboard]}
 			now={now}
 			newFile={newFile}
 		/>
 	),
 	globals: { viewport: { value: "mobile1" } },
 	play: async ({ canvas }) => {
-		for (const table of canvas.getAllByRole("table")) {
-			await expect(table.getBoundingClientRect().right).toBeLessThanOrEqual(window.innerWidth);
+		for (const name of [longTitle, longAttachment]) {
+			const title = canvas.getByText(name);
+			const actions = canvas.getByRole("button", { name: `File actions for ${name}` });
+			await expect(title.scrollWidth).toBeLessThanOrEqual(title.clientWidth);
+			await expect(title.scrollHeight).toBeLessThanOrEqual(title.clientHeight);
+			await expect(title.getBoundingClientRect().right).toBeLessThanOrEqual(
+				actions.getBoundingClientRect().left,
+			);
 		}
-		for (const row of canvas.getAllByRole("row")) {
+		for (const row of canvas.getAllByRole("listitem")) {
+			await expect(row.getBoundingClientRect().right).toBeLessThanOrEqual(window.innerWidth);
 			const time = within(row).getByRole("time");
 			await expect(time).toBeVisible();
 			await expect(time.getBoundingClientRect().right).toBeLessThanOrEqual(window.innerWidth);
@@ -355,9 +367,8 @@ export const HundredsOfFiles = meta.story({
 		<FileListView owner={{ project: revenue }} files={busyFiles} now={busyNow} newFile={newFile} />
 	),
 	play: async ({ canvas }) => {
-		await expect(canvas.getByText(String(busyFiles.length))).toBeVisible();
 		const rowsOn = (day: string) =>
-			within(canvas.getByRole("table", { name: day })).getAllByRole("row");
+			within(canvas.getByRole("list", { name: day })).getAllByRole("listitem");
 		const today = rowsOn("Today");
 		const yesterday = rowsOn("Yesterday");
 		const earlier = rowsOn("Earlier");
@@ -366,9 +377,11 @@ export const HundredsOfFiles = meta.story({
 		await expect(earlier).toHaveLength(BUSY_EARLIER_COUNT);
 		await expect(timeIn(today[0])).toHaveTextContent(CLOCK_TIME);
 		await expect(timeIn(yesterday[0])).toHaveTextContent(CLOCK_TIME);
-		const newestEarlier = timeIn(earlier[0]);
-		await expect(newestEarlier).not.toHaveTextContent(":");
-		await expect(newestEarlier).not.toHaveTextContent("2026");
+		const september28 = new Date(2026, 8, 28).toLocaleDateString(undefined, {
+			day: "numeric",
+			month: "short",
+		});
+		await expect(timeIn(earlier[0]).textContent).toBe(september28);
 		await expect(timeIn(earlier.at(-1))).toHaveTextContent("2025");
 	},
 });
