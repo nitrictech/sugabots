@@ -22,7 +22,7 @@ async function openComputerSheet(bot: typeof linear) {
 describe("a bot's computer sheet, while the bot has no computer", () => {
 	it.each([
 		["a bot they manage", linear],
-		["their own Personal Assistant", starterBot],
+		["their own starter bot", starterBot],
 	])("offers to turn one on to whoever manages its computer, for %s", async (_, bot) => {
 		await openComputerSheet(bot);
 

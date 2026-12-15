@@ -313,7 +313,7 @@ describe("a bot's automations", () => {
 		await waitFor(() => expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe(""));
 	});
 
-	it("lets a member make an automation for their Personal Assistant", async () => {
+	it("lets a member make an automation for their starter bot", async () => {
 		mount(`/suga/bots/${starterBot.handle}/automations/new`);
 
 		await screen.findByLabelText("Name");

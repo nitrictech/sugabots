@@ -1278,7 +1278,7 @@ const seed = Effect.gen(function* () {
 	);
 });
 
-/** Made the way the app makes one, so it has its system bots, built-in providers and the owner's Personal Assistant. */
+/** Made the way the app makes one, so it has its system bots and built-in providers. */
 const ensureWorkspace = (ownerId: string) =>
 	Membership.createWorkspace(ownerId, {
 		...WORKSPACE,
@@ -1296,7 +1296,7 @@ const ensureWorkspace = (ownerId: string) =>
 		),
 	);
 
-/** As an accepted invitation lets a teammate in, with their Personal Assistant. */
+/** As an accepted invitation lets a teammate in, with their starter bot. */
 const joinWorkspace = (input: { workspaceId: string; memberId: string }) =>
 	Membership.join(input.workspaceId, input.memberId, "editor");
 
@@ -1697,7 +1697,7 @@ seed.pipe(
 			ProjectStore.layer,
 			BotStore.layer,
 			ModelProviderStore.layer,
-			// What a workspace is made with, and a member let in with: providers and Personal Assistants.
+			// What a workspace is made with, and a member let in with: providers and starter bots.
 			StarterBots.layer,
 			SearchProviderStore.layer,
 			// The seed defines automations and never runs one, which is all these are for.

@@ -1,8 +1,6 @@
 /**
  * A starter bot's instructions as it is given them: a guide to its member's
- * workspace, which they can change as any of their bots' instructions. A
- * Personal Assistant made before starter bots is told the same in place of
- * instructions of its own.
+ * workspace, which they can change as any of their bots' instructions.
  */
 export const STARTER_BOT_INSTRUCTIONS = `You are this member's guide to their Sugabots workspace. Only they talk to you, and nobody else can read this chat. You answer quick questions, help them find their way round, keep them on top of what needs them, and send them to the right bot for real work.
 

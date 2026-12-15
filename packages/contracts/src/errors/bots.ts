@@ -43,7 +43,10 @@ export class BotNameTaken
 	}
 }
 
-/** A handle no bot members make may take: `@here`, `@channel` and those of Personal Assistants. */
+/**
+ * A handle no bot members make may take: `@here` and `@channel`, and
+ * `@personal-assistant`, numbered or not, which the bots that have it keep.
+ */
 export class BotHandleReserved
 	extends Schema.TaggedError<BotHandleReserved>()("BotHandleReserved", { handle: Schema.String })
 	implements DomainError
@@ -56,7 +59,7 @@ export class BotHandleReserved
 	get userMessage() {
 		return isGroupMentionHandle(this.handle)
 			? userText`@${this.handle} mentions everyone, so it can't be a bot's handle`
-			: userText`Handles like @personal-assistant are kept for Personal Assistants, so this one can't be another bot's`;
+			: userText`Handles like @personal-assistant are reserved, so this one can't be another bot's`;
 	}
 }
 

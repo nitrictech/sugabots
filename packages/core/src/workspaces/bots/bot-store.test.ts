@@ -215,12 +215,12 @@ describe.skipIf(!process.env.DATABASE_URL)("bots, against Postgres", () => {
 		).rejects.toMatchObject({ _tag: "BotHandleReserved", handle: "channel" });
 	});
 
-	it("keeps Personal Assistants' handles for Personal Assistants, given or taken from the name", async () => {
+	it("keeps @personal-assistant handles from new bots, given or taken from the name", async () => {
 		await expect(
-			create(adminId, { name: "Personal Assistant", model: "model" }),
+			create(adminId, { name: "Personal-Assistant", model: "model" }),
 		).rejects.toMatchObject({ _tag: "BotHandleReserved", handle: "personal-assistant" });
 		await expect(
-			create(adminId, { name: "Personal Assistant 2", model: "model" }),
+			create(adminId, { name: "Personal-Assistant 2", model: "model" }),
 		).rejects.toMatchObject({ _tag: "BotHandleReserved", handle: "personal-assistant-2" });
 		const sorter = await create(adminId, { name: "Sorter", model: "model" });
 		await expect(

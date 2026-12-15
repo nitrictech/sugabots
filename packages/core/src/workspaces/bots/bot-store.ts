@@ -126,9 +126,8 @@ export interface Interface {
 	 */
 	readonly fillMissingSystemBotModels: (workspaceId: string, model: string) => Effect.Effect<void>;
 	/**
-	 * Points every personal bot with no model at `model`: those made as
-	 * Personal Assistants before the workspace offered one. One already on a
-	 * model keeps it.
+	 * Points every personal bot with no model at `model`, as the workspace
+	 * first offers one. One already on a model keeps it.
 	 */
 	readonly fillMissingPersonalBotModels: (
 		workspaceId: string,
@@ -484,8 +483,8 @@ const insertBotMember = (workspaceId: string, botId: string, memberId: string) =
 
 /**
  * Whether no bot members make may take `handle`: `@here` and `@channel`
- * mention everyone, and `personal-assistant`, numbered or not, addresses a
- * member's Personal Assistants.
+ * mention everyone, and `personal-assistant`, numbered or not, stays with
+ * the bots that have it.
  */
 function isReservedHandle(handle: string): boolean {
 	return isGroupMentionHandle(handle) || /^personal-assistant(-\d+)?$/.test(handle);

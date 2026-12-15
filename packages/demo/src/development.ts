@@ -26,8 +26,7 @@ import { ensureAccount, seedAccountsLayer } from "./accounts.ts";
  * opening. Run it with `bun run db:seed`, against a migrated database.
  *
  * It creates an account you can sign in as, the workspace everything else
- * hangs off, the membership joining them, the member's Personal Assistant,
- * a project, and three bots: two personal to the member and one public bot in
+ * hangs off, the membership joining them, a project, and three bots: two personal to the member and one public bot in
  * the project.
  *
  * Every step must be idempotent, because this is run repeatedly against a
@@ -46,8 +45,8 @@ const seed = Effect.gen(function* () {
 	const bots = yield* BotStore.Service;
 	const memberId = yield* ensureAccount({ name: "Development", email: EMAIL, password: PASSWORD });
 
-	// Made the way the app makes one, so it has its system bots, search
-	// provider and the member's Personal Assistant. The system bots are left unset:
+	// Made the way the app makes one, so it has its system bots and search
+	// provider. The system bots are left unset:
 	// the seed provisions no model provider, so naming a model would only make
 	// them look ready while nothing they need is configured.
 	const workspaceId = yield* Membership.createWorkspace(memberId, {
@@ -131,7 +130,7 @@ seed.pipe(
 			Authentication.layer,
 			ProjectStore.layer,
 			BotStore.layer,
-			// What a workspace is made with: its providers and the owner's Personal Assistant.
+			// What making a workspace needs, and letting its members in.
 			StarterBots.layer,
 			SearchProviderStore.layer,
 			ModelProviderStore.layer,

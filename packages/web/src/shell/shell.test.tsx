@@ -577,7 +577,7 @@ describe("the sidebar", () => {
 		expect(within(sidebar).queryByRole("group", { name: "Projects" })).toBeNull();
 	});
 
-	it("lists Automations among a Personal Assistant's pages, as for any bot", async () => {
+	it("lists Automations among a starter bot's pages, as for any bot", async () => {
 		onWideScreen();
 		mount(`/suga/bots/${starterBot.handle}`);
 
@@ -1019,7 +1019,7 @@ describe("a bot on a phone", () => {
 		await screen.findByRole("region", { name: linear.name });
 	});
 
-	it("offers an administrator a model for a Personal Assistant without one, not its settings", async () => {
+	it("offers an administrator a model for a personal bot without one, not its settings", async () => {
 		client.api.modelProviders.listEnabledModels.mockReturnValue(
 			Effect.succeed({ models: [], defaultModel: null }),
 		);
@@ -1033,7 +1033,7 @@ describe("a bot on a phone", () => {
 		expect(screen.queryByRole("link", { name: "Choose a model" })).toBeNull();
 	});
 
-	it("tells an editor who cannot switch a model on who can, for their Personal Assistant", async () => {
+	it("tells an editor who cannot switch a model on who can, for their personal bot", async () => {
 		apiAnswers({ role: "editor" });
 		client.api.modelProviders.listEnabledModels.mockReturnValue(
 			Effect.succeed({ models: [], defaultModel: null }),
@@ -1045,7 +1045,7 @@ describe("a bot on a phone", () => {
 		expect(screen.queryByRole("link", { name: "Choose a model" })).toBeNull();
 	});
 
-	it("sends an editor to the model picker for their Personal Assistant when the workspace offers models", async () => {
+	it("sends an editor to the model picker for their personal bot when the workspace offers models", async () => {
 		apiAnswers({ role: "editor" });
 		client.api.bots.list.mockReturnValue(Effect.succeed([{ ...starterBot, model: null }]));
 		const { router } = mount(`/suga/bots/${starterBot.handle}/new`);
@@ -1181,7 +1181,7 @@ describe("the settings navigation", () => {
 
 /**
  * Answers making the workspace's first bot, `name`, with it, and lists it
- * with the Personal Assistant from then on.
+ * with the starter bot from then on.
  */
 function firstBotMade(name: string) {
 	const made = {
@@ -1861,7 +1861,7 @@ describe("workspace settings", () => {
 		);
 	});
 
-	it("asks for the bots again once a model is switched on, which may give Personal Assistants theirs", async () => {
+	it("asks for the bots again once a model is switched on, which may give personal bots theirs", async () => {
 		const model = {
 			...(anthropic.models[0] as ProviderModel),
 			id: "0199a3a0-0000-7000-8000-0000000000d3",

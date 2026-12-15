@@ -120,6 +120,11 @@ const CHECKED_WORDS: readonly CheckedWord[] = [
 	{
 		word: "direct message",
 	},
+	{
+		word: "personal assistant",
+		// The `@personal-assistant` handles, which the bots that have them keep.
+		otherMeanings: /personal-assistant/gi,
+	},
 
 	// Members and the workspace
 	{ word: "tenant" },
@@ -581,7 +586,6 @@ const UNCHECKED_WORDS: readonly UncheckedWords[] = [
 			"crash",
 			"panic",
 			"ai",
-			"pa",
 			"persona",
 			"session check",
 			"event bus",
