@@ -1,5 +1,6 @@
 import { expect } from "storybook/test";
 import preview from "#storybook/preview";
+import { Button } from "./button.tsx";
 import { Stack } from "./layout.tsx";
 import { ListRow } from "./list-row.tsx";
 import { Surface } from "./surface.tsx";
@@ -43,6 +44,32 @@ export const Bordered = meta.story({
 		radius: "lg",
 		className: "max-w-md",
 		children: <Text size="sm">Last updated by Rowan Ellis</Text>,
+	},
+});
+
+/** Float a toolbar over the page. Its owner positions it. */
+export const Floating = meta.story({
+	args: {
+		variant: "floating",
+		border: true,
+		radius: "lg",
+		padding: 1,
+		role: "toolbar",
+		"aria-label": "Text style",
+		className: "flex w-max items-center gap-0.5",
+		children: (
+			<>
+				<Button variant="ghost" size="sm">
+					Bold
+				</Button>
+				<Button variant="ghost" size="sm">
+					Italic
+				</Button>
+			</>
+		),
+	},
+	play: async ({ canvas }) => {
+		await expect(canvas.getByRole("toolbar", { name: "Text style" })).toBeVisible();
 	},
 });
 
