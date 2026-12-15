@@ -25,6 +25,7 @@ import {
 	History,
 	LinkIcon,
 	Maximize2,
+	MessageSquare,
 	Minimize2,
 	Paperclip,
 	Pencil,
@@ -475,7 +476,7 @@ function FileDirectory({
 							<TableBody>
 								{files.map((file) =>
 									isMessageFile(file) ? (
-										<MessageFileRow key={file.id} file={file} now={now} />
+										<MessageFileRow key={file.id} owner={owner} file={file} now={now} />
 									) : (
 										<WrittenFileRow
 											key={file.id}
@@ -649,7 +650,15 @@ function WrittenFileRow({
  * A file sent on a message: its name, size, who sent it and when. It opens
  * where the chat serves it, as the message's own link does.
  */
-function MessageFileRow({ file, now }: { file: ListedMessageFile; now: Date }) {
+function MessageFileRow({
+	owner,
+	file,
+	now,
+}: {
+	owner: ResourceOwner;
+	file: ListedMessageFile;
+	now: Date;
+}) {
 	const author = file.author ?? (file.kind === "attachment" ? "Someone who left" : REMOVED_BOT);
 	const details = [fileSizeLabel(file.size), author];
 	const changedAt = fileTime(file.updatedAt, now);
@@ -666,6 +675,15 @@ function MessageFileRow({ file, now }: { file: ListedMessageFile; now: Date }) {
 			</TableCell>
 			<TableCell className="absolute inset-y-0 end-0 flex items-center">
 				<FileActions label={`File actions for ${file.name}`}>
+					<DropdownMenuItem
+						render={ownerLink(owner, {
+							page: "chat",
+							chatId: file.chatId,
+							message: file.messageId,
+						})}
+					>
+						<MessageSquare aria-hidden /> Open chat
+					</DropdownMenuItem>
 					<CopyLinkItem href={chatFileUrl(file.chatId, file.id)} />
 				</FileActions>
 			</TableCell>

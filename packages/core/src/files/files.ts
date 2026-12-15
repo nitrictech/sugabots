@@ -1022,7 +1022,12 @@ const listedMessageFilesIn = (projectId: string) =>
 	Effect.map(
 		query((db) =>
 			db
-				.select({ file: chatFile, botName: bot.name, uploaderName: member.name })
+				.select({
+					file: chatFile,
+					messageId: message.id,
+					botName: bot.name,
+					uploaderName: member.name,
+				})
 				.from(chatFile)
 				.innerJoin(placedChat, eq(placedChat.id, chatFile.chatId))
 				.innerJoin(message, eq(message.id, chatFile.messageId))
@@ -1032,17 +1037,22 @@ const listedMessageFilesIn = (projectId: string) =>
 				.orderBy(desc(chatFile.updatedAt)),
 		),
 		(rows) =>
-			rows.map(({ file, botName, uploaderName }) =>
-				toListedMessageFile(file, file.kind === "attachment" ? uploaderName : botName),
+			rows.map(({ file, messageId, botName, uploaderName }) =>
+				toListedMessageFile(file, messageId, file.kind === "attachment" ? uploaderName : botName),
 			),
 	);
 
 /** By `updatedAt`, which every listed file gives as an ISO time in UTC, so its text sorts as its time does. */
 const newestChangeFirst = (a: ListedFile, b: ListedFile) => b.updatedAt.localeCompare(a.updatedAt);
 
-const toListedMessageFile = (row: ChatFileRow, author: string | null): ListedMessageFile => ({
+const toListedMessageFile = (
+	row: ChatFileRow,
+	messageId: string,
+	author: string | null,
+): ListedMessageFile => ({
 	id: row.id,
 	chatId: row.chatId,
+	messageId,
 	kind: row.kind,
 	name: row.name,
 	contentType: row.contentType,
