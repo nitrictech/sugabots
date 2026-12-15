@@ -69,6 +69,7 @@ import {
 	resourceProjectId,
 } from "@/lib/resource-owner.tsx";
 import { useSaving } from "@/lib/saving.ts";
+import { noMatchesLabel, useSearchFilter } from "@/lib/search-filter.ts";
 import { useSession } from "@/lib/session.ts";
 import { lazyNamed } from "@/routes/lazy-screen.tsx";
 import { CrumbSeparator, OwnerCrumb, OwnerPageCrumb } from "@/shell/BotCrumb.tsx";
@@ -82,6 +83,7 @@ import {
 	DialogFormHeader,
 } from "@/ui/patterns/dialog-form.tsx";
 import { EmptyState } from "@/ui/patterns/empty-state.tsx";
+import { FilterField } from "@/ui/patterns/filter-field.tsx";
 import { Alert, AlertDescription, AlertTitle } from "@/ui/primitives/alert.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/ui/primitives/card.tsx";
@@ -422,6 +424,10 @@ function FileDirectory({
 }: FileDirectoryProps) {
 	const [dialog, setDialog] = useState<RowDialog>();
 	const openings = useRef(0);
+	const loaded = files === "loading" || files === "failed" ? [] : files;
+	const search = useSearchFilter(loaded, (file) => [isMessageFile(file) ? file.name : file.title]);
+	// Kept in the list's order, newest change first, rather than best match first.
+	const matched = new Set(search.matches);
 	function openDialog(action: RowDialog["action"], file: ListedWrittenFile) {
 		openings.current += 1;
 		setDialog({ action, file, open: true, opening: openings.current });
@@ -472,24 +478,42 @@ function FileDirectory({
 							</EmptyHeader>
 						</Empty>
 					) : (
-						<Table aria-label="Files">
-							<TableBody>
-								{files.map((file) =>
-									isMessageFile(file) ? (
-										<MessageFileRow key={file.id} owner={owner} file={file} now={now} />
-									) : (
-										<WrittenFileRow
-											key={file.id}
-											owner={owner}
-											file={file}
-											now={now}
-											onRename={renameFile && (() => openDialog("rename", file))}
-											onDelete={deleteFile && (() => openDialog("delete", file))}
-										/>
-									),
-								)}
-							</TableBody>
-						</Table>
+						<Stack gap={3}>
+							<FilterField
+								label="Filter files"
+								className="max-w-sm"
+								value={search.query}
+								onChange={search.setQuery}
+							/>
+							{search.searching && matched.size === 0 ? (
+								<Empty role="status" className="w-full">
+									<EmptyHeader>
+										<EmptyTitle>{noMatchesLabel("files", search.query)}</EmptyTitle>
+									</EmptyHeader>
+								</Empty>
+							) : (
+								<Table aria-label="Files">
+									<TableBody>
+										{files
+											.filter((file) => matched.has(file))
+											.map((file) =>
+												isMessageFile(file) ? (
+													<MessageFileRow key={file.id} owner={owner} file={file} now={now} />
+												) : (
+													<WrittenFileRow
+														key={file.id}
+														owner={owner}
+														file={file}
+														now={now}
+														onRename={renameFile && (() => openDialog("rename", file))}
+														onDelete={deleteFile && (() => openDialog("delete", file))}
+													/>
+												),
+											)}
+									</TableBody>
+								</Table>
+							)}
+						</Stack>
 					)}
 				</CardContent>
 			</Card>

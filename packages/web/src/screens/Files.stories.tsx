@@ -213,6 +213,41 @@ export const List = meta.story({
 	},
 });
 
+/** Filter by file title or attachment name in list order. Escape clears the filter. */
+export const FilterFiles = meta.story({
+	render: () => (
+		<FileListView owner={{ project: revenue }} files={[deck, plan, brief, dashboard]} now={now} />
+	),
+	play: async ({ canvas, userEvent }) => {
+		const filter = canvas.getByRole("searchbox", { name: "Filter files" });
+		await userEvent.type(filter, "outreach");
+		await waitFor(() => expect(canvas.getAllByRole("row")).toHaveLength(2));
+		const [first, second] = canvas.getAllByRole("row");
+		await expect(first).toHaveTextContent(deck.title);
+		await expect(second).toHaveTextContent(plan.title);
+		await userEvent.clear(filter);
+		await userEvent.type(filter, "account");
+		await waitFor(() => expect(canvas.getAllByRole("row")).toHaveLength(1));
+		await expect(canvas.getByRole("row")).toHaveTextContent(brief.name);
+		await userEvent.keyboard("{Escape}");
+		await expect(filter).toHaveValue("");
+		await expect(filter).toHaveFocus();
+		await waitFor(() => expect(canvas.getAllByRole("row")).toHaveLength(4));
+	},
+});
+
+/** An empty result names the filter in place of the list. */
+export const FilterWithNoMatches = meta.story({
+	render: () => (
+		<FileListView owner={{ project: revenue }} files={[deck, plan, brief, dashboard]} now={now} />
+	),
+	play: async ({ canvas, userEvent }) => {
+		await userEvent.type(canvas.getByRole("searchbox", { name: "Filter files" }), "budget");
+		await expect(await canvas.findByRole("status")).toHaveTextContent("No files match “budget”");
+		await expect(canvas.queryByRole("table", { name: "Files" })).toBeNull();
+	},
+});
+
 /** While a file is made, New file waits for it. */
 export const Creating = meta.story({
 	render: () => (
