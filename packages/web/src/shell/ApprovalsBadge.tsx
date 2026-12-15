@@ -1,4 +1,5 @@
 import { Badge } from "@/ui/primitives/badge.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
 
 const MAX_COUNTED = 99;
 
@@ -7,7 +8,9 @@ export function ApprovalsBadge({ waiting }: { waiting: number }) {
 	if (waiting === 0) return null;
 	return (
 		<Badge>
-			<span aria-hidden>{waiting > MAX_COUNTED ? `${MAX_COUNTED}+` : waiting}</span>
+			<Text aria-hidden tabularNumbers>
+				{waiting > MAX_COUNTED ? `${MAX_COUNTED}+` : waiting}
+			</Text>
 			<span className="sr-only">{waiting} waiting on you</span>
 		</Badge>
 	);
