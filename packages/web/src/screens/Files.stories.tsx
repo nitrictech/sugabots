@@ -271,7 +271,7 @@ export const LongNamesOnAPhone = meta.story({
 	},
 });
 
-/** A document opened from Files can be renamed in the breadcrumb or from its actions. */
+/** A document opened from Files can be renamed from its actions beside the title. */
 export const ListWithOneOpen = meta.story({
 	render: function OpenDocument() {
 		const [title, setTitle] = useState(plan.title);
@@ -308,6 +308,12 @@ export const ListWithOneOpen = meta.story({
 		await userEvent.keyboard("Outreach brief{Enter}");
 		await expect(await canvas.findByRole("heading", { name: "Outreach brief" })).toBeVisible();
 	},
+});
+
+/** On a phone, File actions has the same touch target as Back, Export and Version history. */
+export const ListWithOneOpenOnAPhone = meta.story({
+	...ListWithOneOpen.input,
+	globals: { viewport: { value: "mobile1" } },
 });
 
 /** Before any file is made, the page says how one gets here, and New file starts one. */

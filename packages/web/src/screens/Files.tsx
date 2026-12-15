@@ -262,24 +262,17 @@ function FileTitle({
 	}
 	if (!onRename && !onDelete) return name;
 	return (
-		<span className="flex min-w-0 items-center">
+		<span className="flex min-w-0 items-center gap-1.5">
 			{name}
 			<DropdownMenu>
-				<Tooltip>
-					<TooltipTrigger
-						closeOnClick
-						render={
-							<DropdownMenuTrigger
-								ref={actionsButton}
-								aria-label="File actions"
-								render={<Button variant="ghost" size="icon-sm" />}
-							>
-								<Ellipsis aria-hidden />
-							</DropdownMenuTrigger>
-						}
-					/>
-					<TooltipContent side="bottom">File actions</TooltipContent>
-				</Tooltip>
+				<IconButton
+					label="File actions"
+					shape="square"
+					floatsOnPhone
+					render={<DropdownMenuTrigger ref={actionsButton} />}
+				>
+					<Ellipsis aria-hidden />
+				</IconButton>
 				<DropdownMenuContent
 					aria-label="File actions"
 					className="w-auto"
