@@ -606,7 +606,7 @@ function ResultItem({ row, choose }: { row: Row; choose: (row: Row) => void }) {
 				"px-3 data-highlighted:bg-accent",
 				// Under its chat's icon, on a line down from it.
 				row.nested &&
-					"ps-12 before:absolute before:inset-y-0 before:start-5 before:w-px before:bg-border",
+					"relative ps-12 before:absolute before:inset-y-0 before:start-5 before:w-px before:bg-border",
 			)}
 		>
 			{!row.nested && (
