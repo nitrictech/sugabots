@@ -2,6 +2,7 @@ import type { ProjectColor } from "@sugabots/contracts";
 import { useState } from "react";
 import { expect, screen, within } from "storybook/test";
 import preview from "#storybook/preview";
+import { Surface } from "@/ui/primitives/surface.tsx";
 import { ProjectColorPicker } from "./AvatarPicker.tsx";
 
 const meta = preview.meta({
@@ -15,9 +16,9 @@ const meta = preview.meta({
 function ProjectLook() {
 	const [color, setColor] = useState<ProjectColor>("green");
 	return (
-		<div className="flex max-w-md flex-col items-center gap-4 rounded-2xl bg-muted p-4">
+		<Surface variant="muted" radius="2xl" padding={4} className="flex max-w-md justify-center">
 			<ProjectColorPicker project={{ name: "Revenue", color }} onChange={setColor} />
-		</div>
+		</Surface>
 	);
 }
 
@@ -25,8 +26,13 @@ function ProjectLook() {
 export const ProjectColors = meta.story({
 	play: async ({ canvas, userEvent }) => {
 		await userEvent.click(canvas.getByRole("button", { name: "Change color" }));
-		const colors = await screen.findByRole("group", { name: "Color" });
-		await userEvent.click(within(colors).getByRole("radio", { name: "amber" }));
-		await expect(within(colors).getByRole("radio", { name: "amber" })).toBeChecked();
+		const colors = within(await screen.findByRole("radiogroup", { name: "Color" }));
+		await expect(colors.getByRole("radio", { name: "green" })).toBeChecked();
+		await userEvent.click(colors.getByRole("radio", { name: "amber" }));
+		await expect(colors.getByRole("radio", { name: "amber" })).toBeChecked();
+		await userEvent.keyboard("{ArrowLeft}");
+		const plum = colors.getByRole("radio", { name: "plum" });
+		await expect(plum).toBeChecked();
+		await expect(plum).toHaveFocus();
 	},
 });

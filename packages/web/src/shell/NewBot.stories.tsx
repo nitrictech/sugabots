@@ -109,11 +109,13 @@ export const InAProject = meta.story({
 	play: async ({ userEvent }) => {
 		const dialog = await screen.findByRole("dialog", { name: "New bot" });
 		await expect(within(dialog).getByRole("button", { name: "Create" })).toBeDisabled();
-		const avatars = within(within(dialog).getByRole("group", { name: "Avatars" })).getAllByRole(
-			"radio",
-		);
+		const choices = within(within(dialog).getByRole("radiogroup", { name: "Avatars" }));
+		const avatars = choices.getAllByRole("radio");
 		await expect(avatars).toHaveLength(7);
 		await expect(avatars[0]).toBeChecked();
+		await userEvent.click(choices.getByRole("radio", { checked: true }));
+		await userEvent.keyboard("{ArrowRight}");
+		await expect(avatars[1]).toBeChecked();
 		await userEvent.type(within(dialog).getByRole("textbox", { name: "Name" }), "Support Desk");
 		await expect(within(dialog).getByRole("radio", { name: /^Claude Sonnet/ })).toBeChecked();
 		await expect(within(dialog).getByRole("button", { name: "Create" })).toBeEnabled();

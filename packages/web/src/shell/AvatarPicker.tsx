@@ -7,13 +7,12 @@ import {
 	type ProjectColor,
 	projectColors,
 } from "@sugabots/contracts";
-import { cn } from "cn";
 import { Palette } from "lucide-react";
-import { type CSSProperties, useId } from "react";
 import { projectPalettes } from "@/lib/project-looks.ts";
 import { ProjectInitial, type ProjectMarkSource } from "@/shell/SidebarProject.tsx";
 import { Badge } from "@/ui/primitives/badge.tsx";
 import { Popover, PopoverContent, PopoverTrigger } from "@/ui/primitives/popover.tsx";
+import { RadioGroup, RadioGroupItem } from "@/ui/primitives/radio-group.tsx";
 
 /** BotColorPicker picks a bot's color from the bot palette, in rows of eight. */
 export function BotColorPicker({
@@ -82,36 +81,25 @@ function Swatches<Color extends string>({
 	/** How many swatches go in each row: up to 32px each, shrinking to fit a narrow row. */
 	columns: number;
 }) {
-	const name = useId();
 	return (
-		// `min-w-0`: a fieldset is otherwise as wide as its swatches, and would push what is beside it aside.
-		<fieldset
-			className="m-0 grid min-w-0 flex-1 gap-2.5 border-0 p-0"
+		<RadioGroup
+			aria-label="Color"
+			value={value}
+			onValueChange={onChange}
+			className="relative min-w-0 flex-1 gap-2.5"
 			style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 2rem))` }}
 		>
-			<legend className="sr-only">Color</legend>
 			{colors.map((color) => (
-				<label
+				<RadioGroupItem
 					key={color}
-					// The chosen one is ringed by an outline set out from it, so the gap shows whatever is behind.
-					className={cn(
-						"relative aspect-square w-full cursor-pointer rounded-full bg-(--swatch) has-focus-visible:outline-2 has-focus-visible:outline-ring has-focus-visible:outline-offset-4",
-						value === color && "outline-2 outline-(--swatch) outline-offset-2",
-					)}
-					style={{ "--swatch": swatch(color) } as CSSProperties}
-				>
-					<input
-						type="radio"
-						name={name}
-						value={color}
-						aria-label={color}
-						checked={value === color}
-						onChange={() => onChange(color)}
-						className="sr-only"
-					/>
-				</label>
+					aria-label={color}
+					value={color}
+					// Keep the radio's extended hit area out of the neighboring swatches.
+					className="h-auto w-full overflow-hidden"
+					style={{ backgroundColor: swatch(color) }}
+				/>
 			))}
-		</fieldset>
+		</RadioGroup>
 	);
 }
 
@@ -133,13 +121,7 @@ export function ShapeGlyph({ shape }: { shape: BotShape }) {
 /** A pair of eyes alone, without a head, in the current color, 44px across. */
 export function EyesGlyph({ eyes }: { eyes: BotEyes }) {
 	return (
-		<svg
-			aria-hidden
-			viewBox="6 12 28 16"
-			width={44}
-			height={(44 * 16) / 28}
-			className="text-current"
-		>
+		<svg aria-hidden viewBox="6 12 28 16" width={44} height={(44 * 16) / 28}>
 			{faceMarks(eyes).map((mark, index) =>
 				mark.shape === "circle" ? (
 					// biome-ignore lint/suspicious/noArrayIndexKey: a face's marks are fixed and never reorder.

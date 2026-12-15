@@ -36,16 +36,21 @@ import {
 	DialogFormHeader,
 } from "@/ui/patterns/dialog-form.tsx";
 import { FilterField } from "@/ui/patterns/filter-field.tsx";
-import { LetterTile } from "@/ui/patterns/letter-tile.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
+import { AvatarFallback, Avatar as ProviderAvatar } from "@/ui/primitives/avatar.tsx";
 import { Badge } from "@/ui/primitives/badge.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
 import { Dialog } from "@/ui/primitives/dialog.tsx";
 import { Field, FieldContent, FieldLabel, FieldTitle } from "@/ui/primitives/field.tsx";
+import { IconButton } from "@/ui/primitives/icon-button.tsx";
+import { initialOf } from "@/ui/primitives/initial.ts";
 import { Input } from "@/ui/primitives/input.tsx";
+import { Stack } from "@/ui/primitives/layout.tsx";
 import { RadioGroup, RadioGroupItem } from "@/ui/primitives/radio-group.tsx";
-import { SectionLabel } from "@/ui/primitives/section-label.tsx";
+import { Separator } from "@/ui/primitives/separator.tsx";
+import { Surface } from "@/ui/primitives/surface.tsx";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/ui/primitives/tabs.tsx";
+import { Heading, Text } from "@/ui/primitives/typography.tsx";
 
 /** A bot's avatar: its color, shape and eyes. */
 export interface Avatar {
@@ -145,55 +150,52 @@ export function NewBotDialog({ onCreated }: { onCreated: (bot: Bot) => Promise<v
 		<DialogForm width="wide" onSubmit={submit}>
 			<DialogFormHeader title="New bot" />
 			<DialogFormBody>
-				{/* `-mx-4`: the editor reaches the dialog's edges, past the body's inset. */}
-				<div className="-mx-4 flex shrink-0 flex-col border-border border-y md:h-avatar-editor md:flex-row">
-					<div
-						className="flex shrink-0 flex-col items-center gap-5 p-6 transition-colors md:w-72"
-						style={stage}
-					>
-						<Input
-							aria-label="Name"
-							value={name}
-							onChange={(event) => setName(event.target.value)}
-							placeholder="Name your bot"
-							maxLength={BOT_NAME_MAX_LENGTH}
-							autoComplete="off"
-							className="text-center"
-						/>
-						<div className="grid flex-1 place-items-center">
-							<CreationFace avatar={avatar} />
+				<AvatarEditorLayout
+					preview={
+						<div className="flex shrink-0 flex-col items-center gap-5 p-6 md:w-72" style={stage}>
+							<Input
+								aria-label="Name"
+								value={name}
+								onChange={(event) => setName(event.target.value)}
+								placeholder="Name your bot"
+								maxLength={BOT_NAME_MAX_LENGTH}
+								autoComplete="off"
+								className="text-center"
+							/>
+							<div className="grid flex-1 place-items-center">
+								<CreationFace avatar={avatar} />
+							</div>
+							<LookGrid
+								avatars={avatars}
+								chosen={chosenAvatar}
+								onChoose={(index) => {
+									setChosenAvatar(index);
+									setCustomizing(false);
+								}}
+								customizing={customizing}
+								onCustomize={() => setCustomizing(!customizing)}
+							/>
 						</div>
-						<LookGrid
-							avatars={avatars}
-							chosen={chosenAvatar}
-							onChoose={(index) => {
-								setChosenAvatar(index);
-								setCustomizing(false);
-							}}
-							customizing={customizing}
-							onCustomize={() => setCustomizing(!customizing)}
+					}
+				>
+					{customizing ? (
+						<AvatarStep
+							part={part}
+							avatar={avatar}
+							onPartChange={setPart}
+							onChange={change}
+							onDone={() => setCustomizing(false)}
 						/>
-					</div>
-					<div className="flex min-h-0 min-w-0 flex-1 flex-col border-border bg-popover max-md:border-t md:border-l">
-						{customizing ? (
-							<AvatarStep
-								part={part}
-								avatar={avatar}
-								onPartChange={setPart}
-								onChange={change}
-								onDone={() => setCustomizing(false)}
-							/>
-						) : (
-							<ModelPicker
-								models={offered}
-								value={model}
-								defaultModel={models.data?.defaultModel}
-								loading={models.isPending}
-								onChoose={setChosenModel}
-							/>
-						)}
-					</div>
-				</div>
+					) : (
+						<ModelPicker
+							models={offered}
+							value={model}
+							defaultModel={models.data?.defaultModel}
+							loading={models.isPending}
+							onChoose={setChosenModel}
+						/>
+					)}
+				</AvatarEditorLayout>
 				<ChoiceCards
 					label="Who can see it?"
 					value={visibility}
@@ -211,11 +213,30 @@ export function NewBotDialog({ onCreated }: { onCreated: (bot: Bot) => Promise<v
 	);
 }
 
-/**
- * The avatars to start from, two rows of four with Customize last, which opens
- * the chosen one's color, head and eyes beside them. The chosen one is
- * ringed. Each is a native radio, so arrow keys move the choice.
- */
+/** In both dialogs the preview sits above the controls on phones and beside them on wider screens. */
+export function AvatarEditorLayout({
+	preview,
+	children,
+}: {
+	preview: ReactNode;
+	children: ReactNode;
+}) {
+	return (
+		// Reach the edges of the dialog, past the body's inset.
+		<Stack className="-mx-4 shrink-0 md:h-avatar-editor">
+			<Separator aria-hidden />
+			<Stack className="min-h-0 md:flex-1 md:flex-row">
+				{preview}
+				<Separator aria-hidden className="md:hidden" />
+				<Separator aria-hidden orientation="vertical" className="max-md:hidden" />
+				<Stack className="min-h-0 min-w-0 flex-1">{children}</Stack>
+			</Stack>
+			<Separator aria-hidden />
+		</Stack>
+	);
+}
+
+/** Seven starting avatars. The last cell opens the editor for the selected avatar. */
 function LookGrid({
 	avatars,
 	chosen,
@@ -229,33 +250,36 @@ function LookGrid({
 	customizing: boolean;
 	onCustomize: () => void;
 }) {
-	const group = useId();
 	return (
-		<fieldset className="m-0 grid grid-cols-4 gap-2 border-0 p-0">
-			<legend className="sr-only">Avatars</legend>
-			{avatars.map((avatar, index) => (
-				<Tile
-					// biome-ignore lint/suspicious/noArrayIndexKey: a avatar is changed in its place, so its place is its key.
-					key={index}
-					group={group}
-					label={`${avatar.color} ${avatar.shape}`}
-					chosen={index === chosen}
-					onChoose={() => onChoose(index)}
-					size="sm"
-				>
-					<BotAvatar color={avatar.color} eyes={avatar.eyes} shape={avatar.shape} size={32} />
-				</Tile>
-			))}
-			<button
-				type="button"
-				onClick={onCustomize}
-				aria-label="Color, shape and eyes"
-				aria-pressed={customizing}
-				className="focus-ring grid size-14 place-items-center rounded-full bg-secondary text-foreground transition-colors hover:bg-foreground/10 hover:text-foreground aria-pressed:bg-primary aria-pressed:text-primary-foreground"
+		<div className="grid w-full max-w-60 grid-cols-4 grid-rows-2 gap-2">
+			<RadioGroup
+				aria-label="Avatars"
+				value={chosen}
+				onValueChange={onChoose}
+				className="col-span-full row-span-full grid-cols-4"
 			>
-				<SmilePlus aria-hidden size={20} strokeWidth={1.75} />
-			</button>
-		</fieldset>
+				{avatars.map((avatar, index) => (
+					<Tile
+						// biome-ignore lint/suspicious/noArrayIndexKey: Each avatar is edited in place.
+						key={index}
+						value={index}
+						label={`${avatar.color} ${avatar.shape}`}
+					>
+						<BotAvatar color={avatar.color} eyes={avatar.eyes} shape={avatar.shape} size={32} />
+					</Tile>
+				))}
+			</RadioGroup>
+			<IconButton
+				label="Color, shape and eyes"
+				size="icon-lg"
+				variant="secondary"
+				onClick={onCustomize}
+				aria-pressed={customizing}
+				className="col-start-4 row-start-2 place-self-center"
+			>
+				<SmilePlus aria-hidden />
+			</IconButton>
+		</div>
 	);
 }
 
@@ -303,7 +327,9 @@ function ModelPicker({
 	return (
 		<section aria-label="Model" className="flex min-h-0 flex-1 flex-col">
 			<div className="flex shrink-0 flex-col gap-4 px-5 pt-5 pb-3">
-				<h2 className={cn(HEADER_ROW, "m-0 font-semibold text-sm text-foreground")}>Model</h2>
+				<Heading level={2} size="sm" className={HEADER_ROW}>
+					Model
+				</Heading>
 				<FilterField
 					label="Filter models"
 					value={search}
@@ -326,13 +352,13 @@ function ModelPicker({
 					className="content-start gap-0"
 				>
 					{found.length === 0 && (
-						<p className="m-0 py-3 text-xs text-muted-foreground">
+						<Text as="p" size="xs" tone="muted" className="my-3">
 							{loading
 								? "Loading models…"
 								: models.length === 0
 									? "No models are turned on yet. Connect one in Settings under Models."
 									: noMatchesLabel("models", search)}
-						</p>
+						</Text>
 					)}
 					{suggested.length > 0 && (
 						<ModelGroup label="Suggested" mark={<Star aria-hidden size={14} strokeWidth={1.75} />}>
@@ -368,10 +394,10 @@ function ModelGroup({
 }) {
 	return (
 		<section aria-label={label} className="flex flex-col gap-2 pb-2">
-			<SectionLabel headingLevel={3} className="flex items-center gap-2 pt-2 pb-1.5">
+			<Heading level={3} variant="label" className="mt-2 mb-1.5 flex items-center gap-2">
 				{mark}
 				{label}
-			</SectionLabel>
+			</Heading>
 			{children}
 		</section>
 	);
@@ -407,14 +433,14 @@ function ModelRow({ model, isDefault }: { model: OfferedModel; isDefault: boolea
 						{isDefault && <Badge variant="outline">Default</Badge>}
 					</FieldTitle>
 					{shown.length > 0 && (
-						<span className="flex items-center gap-1.5 text-muted-foreground">
+						<Text tone="muted" className="flex items-center gap-1.5">
 							{shown.map(({ capability, icon: Icon, label }) => (
 								<span key={capability} title={label} className="flex">
 									<Icon aria-hidden size={13} strokeWidth={1.75} />
 									<span className="sr-only">{label}</span>
 								</span>
 							))}
-						</span>
+						</Text>
 					)}
 				</FieldContent>
 				<RadioGroupItem value={model.modelId} id={id} />
@@ -445,7 +471,7 @@ function CreationFace({ avatar }: { avatar: Avatar }) {
 	);
 }
 
-/** Names a avatar, so the bot hops whenever any part of it changes. */
+/** Names an avatar, so the bot hops whenever any part of it changes. */
 function avatarKey({ color, shape, eyes }: Avatar): string {
 	return `${color}-${shape}-${eyes}`;
 }
@@ -469,45 +495,33 @@ function shuffled<Item>(items: readonly Item[]): Item[] {
 	return copy;
 }
 
-/** A square to choose one avatar or part from, a native radio, ringed while it is chosen. */
+/** The entire tile chooses the avatar or part it shows. */
 function Tile({
-	group,
+	value,
 	label,
-	chosen,
-	onChoose,
-	size = "md",
 	children,
 }: {
-	group: string;
+	value: number | string;
 	label: string;
-	chosen: boolean;
-	onChoose: () => void;
-	size?: "sm" | "md";
 	children: ReactNode;
 }) {
+	const id = useId();
 	return (
-		<label
-			className={cn(
-				size === "sm" ? "size-14" : "size-16",
-				"relative grid shrink-0 cursor-pointer place-items-center rounded-xl transition-colors has-focus-visible:ring-3 has-focus-visible:ring-ring/50",
-				// One inset ring rather than a border round a fill, whose two rounded edges leave a seam.
-				chosen ? "bg-secondary inset-ring-2 inset-ring-muted-foreground" : "hover:bg-secondary",
-			)}
-		>
-			<input
-				type="radio"
-				name={group}
-				aria-label={label}
-				checked={chosen}
-				onChange={onChoose}
-				className="sr-only"
-			/>
-			{children}
-		</label>
+		<FieldLabel htmlFor={id} className="aspect-square max-w-16">
+			<Field orientation="horizontal" className="relative h-full justify-center">
+				<RadioGroupItem
+					id={id}
+					value={value}
+					aria-label={label}
+					className="absolute top-0 right-0 overflow-hidden data-unchecked:sr-only"
+				/>
+				{children}
+			</Field>
+		</FieldLabel>
 	);
 }
 
-/** The height of a right-hand page's title row, the same for the models and a avatar's parts. */
+/** The title row has the same height for the models and the avatar's parts. */
 const HEADER_ROW = "flex h-6 shrink-0 items-center";
 
 /** The dialog footer stays in view even when a short screen hides the failure. */
@@ -553,7 +567,6 @@ export function AvatarStep({
 	/** Back from it to the models, in its own header; absent in a bot's own avatar editor. */
 	onDone?: () => void;
 }) {
-	const group = useId();
 	return (
 		<Tabs
 			value={part}
@@ -567,15 +580,9 @@ export function AvatarStep({
 				</TabsList>
 			</StepHeader>
 			<TabsContent value="shape" className="flex min-h-0 min-w-0 flex-1 flex-col">
-				<TileGrid legend="Shape">
+				<TileGrid label="Shape" value={avatar.shape} onChange={(shape) => onChange({ shape })}>
 					{botShapes.map((one) => (
-						<Tile
-							key={one}
-							group={`${group}-shape`}
-							label={one}
-							chosen={one === avatar.shape}
-							onChoose={() => onChange({ shape: one })}
-						>
+						<Tile key={one} value={one} label={one}>
 							<span className="flex" style={{ color: botPalettes[avatar.color].face }}>
 								<ShapeGlyph shape={one} />
 							</span>
@@ -584,38 +591,46 @@ export function AvatarStep({
 				</TileGrid>
 			</TabsContent>
 			<TabsContent value="eyes" className="flex min-h-0 min-w-0 flex-1 flex-col">
-				<TileGrid legend="Eyes">
+				<TileGrid label="Eyes" value={avatar.eyes} onChange={(eyes) => onChange({ eyes })}>
 					{botEyes.map((one) => (
-						<Tile
-							key={one}
-							group={`${group}-eyes`}
-							label={one}
-							chosen={one === avatar.eyes}
-							onChoose={() => onChange({ eyes: one })}
-						>
-							<span className="flex text-foreground">
-								<EyesGlyph eyes={one} />
-							</span>
+						<Tile key={one} value={one} label={one}>
+							<EyesGlyph eyes={one} />
 						</Tile>
 					))}
 				</TileGrid>
 			</TabsContent>
 			<div className="shrink-0 px-5 pb-5">
-				<div className="rounded-2xl border border-border px-4 py-3.5">
+				<Surface radius="2xl" border padding={{ x: 4, y: 3.5 }}>
 					<BotColorPicker value={avatar.color} onChange={(color) => onChange({ color })} />
-				</div>
+				</Surface>
 			</div>
 		</Tabs>
 	);
 }
 
 /** The tiles of one part of an avatar, four to a row, scrolling when they don't fit. */
-function TileGrid({ legend, children }: { legend: string; children: ReactNode }) {
+function TileGrid<Value extends BotShape | BotEyes>({
+	label,
+	value,
+	onChange,
+	children,
+}: {
+	label: string;
+	value: Value;
+	onChange: (value: Value) => void;
+	children: ReactNode;
+}) {
 	return (
-		<fieldset className="m-0 grid min-h-0 min-w-0 flex-1 auto-rows-min grid-cols-4 justify-items-center gap-2 overflow-y-auto border-0 px-5 pb-4">
-			<legend className="sr-only">{legend}</legend>
-			{children}
-		</fieldset>
+		<div className="min-h-0 flex-1 overflow-y-auto px-5 pb-4">
+			<RadioGroup
+				aria-label={label}
+				value={value}
+				onValueChange={onChange}
+				className="grid-cols-4 justify-items-center"
+			>
+				{children}
+			</RadioGroup>
+		</div>
 	);
 }
 
@@ -624,10 +639,9 @@ function ProviderMark({ model }: { model: OfferedModel }) {
 	return model.providerBuiltIn ? (
 		<ProviderLogo builtIn={model.providerBuiltIn} className="size-3.5 shrink-0" />
 	) : (
-		<LetterTile
-			name={model.providerName}
-			className="size-3.5 rounded border-0 bg-muted font-normal text-xs text-current"
-		/>
+		<ProviderAvatar size="sm">
+			<AvatarFallback>{initialOf(model.providerName)}</AvatarFallback>
+		</ProviderAvatar>
 	);
 }
 

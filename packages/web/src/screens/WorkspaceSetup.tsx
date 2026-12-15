@@ -60,6 +60,7 @@ import { Button } from "@/ui/primitives/button.tsx";
 import { Dialog } from "@/ui/primitives/dialog.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { Input } from "@/ui/primitives/input.tsx";
+import { Surface } from "@/ui/primitives/surface.tsx";
 import { AuthBackButton, AuthHeading, QuietLink } from "./AuthLayout.tsx";
 import { ModelChoiceList } from "./ModelChoiceList.tsx";
 import { AddProviderDialog } from "./ModelsSettings.tsx";
@@ -491,9 +492,9 @@ function ChooseModelStep({
 				Your first bot thinks with this. You can turn on more of {provider.name}'s models later.
 			</AuthHeading>
 			{choices.length === 0 && signInService ? (
-				<div className="overflow-hidden rounded-2xl bg-muted">
+				<Surface variant="muted" radius="2xl" className="overflow-hidden">
 					<ProviderSignInRow provider={provider} service={signInService} />
-				</div>
+				</Surface>
 			) : choices.length === 0 ? (
 				<Alert variant="destructive">
 					{provider.name} lists no models yet. Check it has some, or use another provider.
@@ -584,14 +585,18 @@ function BotStep({
 				<BotAvatar color={avatar.color} eyes={avatar.eyes} shape={avatar.shape} size={96} />
 			</div>
 			{/* As tall as a bot's own avatar editor, so its tiles scroll rather than the page jumping between tabs. */}
-			<div className="flex h-avatar-editor flex-col overflow-hidden rounded-2xl bg-muted">
+			<Surface
+				variant="muted"
+				radius="2xl"
+				className="flex h-avatar-editor flex-col overflow-hidden"
+			>
 				<AvatarStep
 					part={part}
 					avatar={avatar}
 					onPartChange={setPart}
 					onChange={(parts) => setAvatar((was) => ({ ...was, ...parts }))}
 				/>
-			</div>
+			</Surface>
 			<Input
 				aria-label="Name"
 				value={name}

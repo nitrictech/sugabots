@@ -197,7 +197,7 @@ export const Avatar = meta.story({
 			name: `${growthDesk.name}'s avatar`,
 		});
 		await expect(within(dialog).getByRole("tab", { name: "Shape" })).toBeInTheDocument();
-		await expect(within(dialog).getByRole("group", { name: "Color" })).toBeInTheDocument();
+		await expect(within(dialog).getByRole("radiogroup", { name: "Color" })).toBeInTheDocument();
 		await expect(within(dialog).getByRole("button", { name: "Save" })).toBeDisabled();
 	},
 });
@@ -218,7 +218,7 @@ export const AvatarSaveFailedOnAPhone = meta.story({
 	play: async ({ canvas, userEvent }) => {
 		await userEvent.click(await canvas.findByRole("button", { name: "Change avatar" }));
 		const dialog = await screen.findByRole("dialog", { name: `${growthDesk.name}'s avatar` });
-		const colors = within(dialog).getByRole("group", { name: "Color" });
+		const colors = within(dialog).getByRole("radiogroup", { name: "Color" });
 		colors.scrollIntoView({ block: "nearest" });
 		await userEvent.click(within(colors).getByRole("radio", { name: "rose" }));
 		const title = within(dialog).getByRole("heading", { name: `${growthDesk.name}'s avatar` });

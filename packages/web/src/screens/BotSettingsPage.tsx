@@ -1,4 +1,3 @@
-import { useRender } from "@base-ui/react/use-render";
 import { botPalettes } from "@sugabots/avatars";
 import {
 	BOT_NAME_MAX_LENGTH,
@@ -13,7 +12,7 @@ import {
 import { ProviderLogo } from "@sugabots/provider-logos";
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { ArrowUpRight, ChevronDown, Pencil } from "lucide-react";
-import { type FormEvent, type ReactNode, useId, useState } from "react";
+import { type FormEvent, useId, useState } from "react";
 import { useLeave } from "@/lib/back-navigation.ts";
 import {
 	useBotMembers,
@@ -29,6 +28,7 @@ import { usableToolCount, useConnectors } from "@/lib/connectors.ts";
 import { failureMessage } from "@/lib/failure.ts";
 import { botAutomationsLink, botComputerLink, botConnectorsLink, botsLink } from "@/lib/links.ts";
 import { formatDate } from "@/lib/list-time.ts";
+import { gravatarUrl, memberInitials } from "@/lib/member-avatar.ts";
 import { chooseModelLogo } from "@/lib/model-logo.ts";
 import { modelName } from "@/lib/model-providers.ts";
 import { formatCount } from "@/lib/name-list.ts";
@@ -36,11 +36,11 @@ import { useWebAccess } from "@/lib/search-provider.ts";
 import { useSession } from "@/lib/session.ts";
 import { useWorkspace } from "@/lib/workspace.ts";
 import { ConnectorMark } from "@/screens/connector-mark.tsx";
-import { MemberAvatar } from "@/screens/member-avatar.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { BotCrumb } from "@/shell/BotCrumb.tsx";
 import {
 	type Avatar,
+	AvatarEditorLayout,
 	AvatarStep,
 	BOT_VISIBILITY_OPTIONS,
 	type Part,
@@ -65,7 +65,10 @@ import {
 	SettingsRowAlert,
 } from "@/ui/patterns/settings-page.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
-import { Dialog } from "@/ui/primitives/dialog.tsx";
+import { AvatarFallback, AvatarImage, Avatar as MemberAvatar } from "@/ui/primitives/avatar.tsx";
+import { Badge } from "@/ui/primitives/badge.tsx";
+import { Button, buttonVariants } from "@/ui/primitives/button.tsx";
+import { Dialog, DialogTrigger } from "@/ui/primitives/dialog.tsx";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -73,9 +76,13 @@ import {
 	DropdownMenuRadioItem,
 	DropdownMenuTrigger,
 } from "@/ui/primitives/dropdown-menu.tsx";
+import { FieldError } from "@/ui/primitives/field.tsx";
+import { Stack } from "@/ui/primitives/layout.tsx";
 import { RowValue } from "@/ui/primitives/list-row.tsx";
 import { Switch } from "@/ui/primitives/switch.tsx";
 import { Textarea } from "@/ui/primitives/textarea.tsx";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/primitives/tooltip.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
 import { useCommittedDraft } from "@/ui/primitives/use-committed-draft.ts";
 import { BotAutomations } from "./AutomationEditing.tsx";
 import { AddMembersMenu, MemberRows } from "./MemberList.tsx";
@@ -192,7 +199,10 @@ function BotSettings({ bot }: { bot: Bot }) {
 					<SettingsRow
 						label="Connectors"
 						trailing={
-							<Link {...botConnectorsLink(bot)} className="text-primary underline">
+							<Link
+								{...botConnectorsLink(bot)}
+								className={buttonVariants({ variant: "link", size: "sm" })}
+							>
 								Open connectors
 							</Link>
 						}
@@ -200,7 +210,10 @@ function BotSettings({ bot }: { bot: Bot }) {
 					<SettingsRow
 						label="Automations"
 						trailing={
-							<Link {...botAutomationsLink(bot)} className="text-primary underline">
+							<Link
+								{...botAutomationsLink(bot)}
+								className={buttonVariants({ variant: "link", size: "sm" })}
+							>
 								Open automations
 							</Link>
 						}
@@ -237,33 +250,29 @@ type Save = (change: BotUpdate) => Promise<unknown>;
 function EditableFace({ bot, save, savePending }: { bot: Bot; save: Save; savePending: boolean }) {
 	const [editing, setEditing] = useState(false);
 	return (
-		<>
-			<button
-				type="button"
-				aria-label="Change avatar"
-				onClick={() => setEditing(true)}
-				className="focus-ring group/face relative shrink-0 rounded-full"
-			>
-				<BotAvatar color={bot.color} eyes={bot.eyes} shape={bot.shape} size={44} />
-				<span
-					aria-hidden
-					// Cut out of the face by a ring of the page's own colour.
-					className="absolute -right-1.5 -bottom-1.5 grid size-6 place-items-center rounded-full border-2 border-background bg-secondary text-muted-foreground transition-colors group-hover/face:bg-foreground/10 group-hover/face:text-foreground"
+		<Dialog open={editing} onOpenChange={setEditing}>
+			<Tooltip>
+				<TooltipTrigger
+					render={<DialogTrigger />}
+					aria-label="Change avatar"
+					className="relative shrink-0"
 				>
-					<Pencil size={11} strokeWidth={2.2} />
-				</span>
-			</button>
-			<Dialog open={editing} onOpenChange={setEditing}>
-				{editing && (
-					<LookEditor
-						bot={bot}
-						save={save}
-						savePending={savePending}
-						done={() => setEditing(false)}
-					/>
-				)}
-			</Dialog>
-		</>
+					<BotAvatar color={bot.color} eyes={bot.eyes} shape={bot.shape} size={44} />
+					<Badge variant="secondary" className="absolute -right-1.5 -bottom-1.5">
+						<Pencil aria-hidden />
+					</Badge>
+				</TooltipTrigger>
+				<TooltipContent>Change avatar</TooltipContent>
+			</Tooltip>
+			{editing && (
+				<LookEditor
+					bot={bot}
+					save={save}
+					savePending={savePending}
+					done={() => setEditing(false)}
+				/>
+			)}
+		</Dialog>
 	);
 }
 
@@ -318,28 +327,28 @@ function LookEditor({
 		<DialogForm width="wide" onSubmit={submit}>
 			<DialogFormHeader title={`${bot.name}'s avatar`} />
 			<DialogFormBody>
-				{/* `-mx-4`: the editor reaches the dialog's edges, past the body's inset. */}
-				<div className="-mx-4 flex shrink-0 flex-col border-border border-y md:h-avatar-editor md:flex-row">
-					<div
-						className="flex shrink-0 flex-col items-center justify-center gap-4 p-6 md:w-64"
-						style={stage}
-					>
-						<BotAvatar color={avatar.color} eyes={avatar.eyes} shape={avatar.shape} size={88} />
-						{failure && (
-							<Alert variant="destructive" ref={scrollIntoViewWhenShown}>
-								{failure}
-							</Alert>
-						)}
-					</div>
-					<div className="flex min-h-0 min-w-0 flex-1 flex-col border-border bg-popover max-md:border-t md:border-l">
-						<AvatarStep
-							part={part}
-							avatar={avatar}
-							onPartChange={setPart}
-							onChange={(parts) => setAvatar((was) => ({ ...was, ...parts }))}
-						/>
-					</div>
-				</div>
+				<AvatarEditorLayout
+					preview={
+						<div
+							className="flex shrink-0 flex-col items-center justify-center gap-4 p-6 md:w-64"
+							style={stage}
+						>
+							<BotAvatar color={avatar.color} eyes={avatar.eyes} shape={avatar.shape} size={88} />
+							{failure && (
+								<Alert variant="destructive" ref={scrollIntoViewWhenShown}>
+									{failure}
+								</Alert>
+							)}
+						</div>
+					}
+				>
+					<AvatarStep
+						part={part}
+						avatar={avatar}
+						onPartChange={setPart}
+						onChange={(parts) => setAvatar((was) => ({ ...was, ...parts }))}
+					/>
+				</AvatarEditorLayout>
 			</DialogFormBody>
 			<DialogFormFooter
 				action={savePending ? "Saving…" : "Save"}
@@ -364,7 +373,12 @@ function AddedByRow({ bot }: { bot: Bot }) {
 			sub={when}
 			trailing={
 				<span className="flex min-w-0 items-center gap-2">
-					{adder && <MemberAvatar member={adder} size={20} />}
+					{adder && (
+						<MemberAvatar size="sm" title={adder.name}>
+							<AvatarImage src={adder.image ?? gravatarUrl(adder.email)} alt="" />
+							<AvatarFallback>{memberInitials(adder.name)}</AvatarFallback>
+						</MemberAvatar>
+					)}
 					<RowValue>{adder?.name ?? "With the workspace"}</RowValue>
 				</span>
 			}
@@ -397,21 +411,21 @@ function Instructions({
 		<SettingsGroup
 			label="Instructions"
 			description={`How ${bot.name} should work. It follows these in every chat.`}
-			className="p-1"
 			note={
 				editable
 					? `Write it like a note to a new teammate: what it's for, how to sound, and what to never do. ${characterCount(draft.length, INSTRUCTIONS_MAX_LENGTH)}.${savePending ? " Saving…" : ""}`
 					: undefined
 			}
 		>
-			<Textarea
-				aria-label="Instructions"
-				{...fieldProps}
-				readOnly={!editable}
-				maxLength={INSTRUCTIONS_MAX_LENGTH}
-				placeholder="No instructions yet."
-				className="min-h-72"
-			/>
+			<div className="m-1 flex min-h-72">
+				<Textarea
+					aria-label="Instructions"
+					{...fieldProps}
+					readOnly={!editable}
+					maxLength={INSTRUCTIONS_MAX_LENGTH}
+					placeholder="No instructions yet."
+				/>
+			</div>
 		</SettingsGroup>
 	);
 }
@@ -432,6 +446,7 @@ function ModelRow({
 	onChoose: (model: string) => void;
 }) {
 	const { data } = useModels();
+	const unavailableModelMessageId = useId();
 	const offered = data?.models ?? [];
 	const current = offered.find((candidate) => candidate.modelId === model);
 	const switchedOff = model !== null && data !== undefined && current === undefined;
@@ -439,24 +454,26 @@ function ModelRow({
 	const shownName = current ? modelName(current) : (model ?? "None chosen");
 	return (
 		<SettingsControlRow label="Model">
-			<div className="flex min-w-0 flex-1 flex-col gap-1">
+			<Stack gap={1} className="min-w-0 flex-1">
 				<DropdownMenu>
 					<DropdownMenuTrigger
+						render={<Button variant="outline" />}
 						disabled={!canChoose}
 						aria-label={`Model: ${shownName}`}
-						className="focus-ring flex h-8 w-full min-w-0 items-center gap-2 rounded-md border border-border bg-muted/50 px-2.5 text-left text-xs text-foreground disabled:cursor-default"
+						aria-describedby={switchedOff ? unavailableModelMessageId : undefined}
+						className="w-full min-w-0"
 					>
 						{logo && <ProviderLogo builtIn={logo} className="size-3.5" />}
-						<span className="min-w-0 flex-1 truncate">{shownName}</span>
-						{canChoose && (
-							<ChevronDown aria-hidden size={14} className="shrink-0 text-muted-foreground" />
-						)}
+						<Text align="start" size="xs" className="min-w-0 flex-1 truncate">
+							{shownName}
+						</Text>
+						{canChoose && <ChevronDown aria-hidden />}
 					</DropdownMenuTrigger>
 					<DropdownMenuContent align="start" className="max-h-80 min-w-64 overflow-y-auto">
 						{offered.length === 0 ? (
-							<p className="m-0 px-2.5 py-2 text-muted-foreground text-xs">
+							<Text as="p" tone="muted" size="xs" className="mx-2.5 my-2">
 								No models are turned on yet.
-							</p>
+							</Text>
 						) : (
 							<DropdownMenuRadioGroup
 								value={model ?? ""}
@@ -468,9 +485,9 @@ function ModelRow({
 										<DropdownMenuRadioItem key={candidate.modelId} value={candidate.modelId}>
 											{mark && <ProviderLogo builtIn={mark} className="size-3.5" />}
 											<span className="min-w-0 flex-1 truncate">{modelName(candidate)}</span>
-											<span className="shrink-0 text-muted-foreground text-xs">
+											<Text tone="muted" size="xs" className="shrink-0">
 												{candidate.providerName}
-											</span>
+											</Text>
 										</DropdownMenuRadioItem>
 									);
 								})}
@@ -479,11 +496,11 @@ function ModelRow({
 					</DropdownMenuContent>
 				</DropdownMenu>
 				{switchedOff && (
-					<p className="m-0 text-warning text-xs">
+					<FieldError id={unavailableModelMessageId}>
 						This model is no longer turned on for the workspace.
-					</p>
+					</FieldError>
 				)}
-			</div>
+			</Stack>
 		</SettingsControlRow>
 	);
 }
@@ -506,14 +523,19 @@ function BotConnectors({ bot }: { bot: Bot }) {
 		<SettingsGroup
 			label="Connectors"
 			action={
-				<SettingsGroupLink render={<Link {...botConnectorsLink(bot)} />}>Manage</SettingsGroupLink>
+				<Link
+					{...botConnectorsLink(bot)}
+					className={buttonVariants({ variant: "link", size: "xs" })}
+				>
+					Manage <ArrowUpRight aria-hidden />
+				</Link>
 			}
 		>
 			{connectors.isError && (
 				<SettingsRowAlert>{failureMessage(connectors.error)}</SettingsRowAlert>
 			)}
 			{reachable?.length === 0 && (
-				<SettingsRow label={<span className="text-muted-foreground">No connectors yet</span>} />
+				<SettingsRow label={<Text tone="muted">No connectors yet</Text>} />
 			)}
 			{reachable?.map((connector) => {
 				const tools = usableToolCount(connector);
@@ -567,9 +589,12 @@ function BuiltInTools({
 			action={
 				bot.usesComputer &&
 				!computersOff && (
-					<SettingsGroupLink render={<Link {...botComputerLink(bot)} />}>
-						Its computer
-					</SettingsGroupLink>
+					<Link
+						{...botComputerLink(bot)}
+						className={buttonVariants({ variant: "link", size: "xs" })}
+					>
+						Its computer <ArrowUpRight aria-hidden />
+					</Link>
 				)
 			}
 		>
@@ -638,7 +663,7 @@ function ToolRow({
 	const subId = useId();
 	return (
 		<SettingsRow
-			label={offReason ? <span className="text-muted-foreground">{label}</span> : label}
+			label={offReason ? <Text tone="muted">{label}</Text> : label}
 			sub={<span id={subId}>{offReason ?? sub}</span>}
 			trailing={
 				canChange ? (
@@ -797,28 +822,4 @@ function BotMembers({ bot }: { bot: Bot }) {
 			error={place.error}
 		/>
 	);
-}
-
-/** A link beside a group's label, to the page its rows are changed on, such as Manage ↗. */
-function SettingsGroupLink({
-	render,
-	children,
-}: {
-	/** The link it is: `render={<Link … />}`. */
-	render: useRender.RenderProp;
-	children: ReactNode;
-}) {
-	return useRender({
-		render,
-		props: {
-			className:
-				"focus-ring flex items-center gap-0.5 rounded-sm text-xs text-muted-foreground transition-colors hover:text-foreground",
-			children: (
-				<>
-					{children}
-					<ArrowUpRight aria-hidden size={13} strokeWidth={2} />
-				</>
-			),
-		},
-	});
 }
