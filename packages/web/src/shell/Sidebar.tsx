@@ -287,7 +287,7 @@ export function SidebarView({
 		// Filling its panel, which sets its width.
 		<SidebarFrame collapsible="none" role="navigation" aria-label="Sidebar" className="w-full">
 			<SidebarHeader>
-				<SidebarMenu>
+				<SidebarMenu className="gap-0.5">
 					<SidebarMenuItem>
 						<SearchRow />
 					</SidebarMenuItem>

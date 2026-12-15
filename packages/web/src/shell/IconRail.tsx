@@ -56,7 +56,7 @@ export function IconRail({
 	return (
 		<Sidebar collapsible="none" className="w-sidebar-icon-rail! border-r">
 			<SidebarHeader>
-				<SidebarMenu>
+				<SidebarMenu className="gap-0.5">
 					{search && (
 						<SidebarMenuItem>
 							<SidebarMenuButton
