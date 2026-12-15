@@ -43,6 +43,13 @@ import {
 import { type FileAsWritten, FileCards, FileCardView } from "./FileCards.tsx";
 import { FileBreadcrumb, FileEditorStageView, FileListView, FileStageView } from "./Files.tsx";
 import { useFileChat } from "./file-chat.ts";
+import {
+	BUSY_EARLIER_COUNT,
+	BUSY_TODAY_COUNT,
+	BUSY_YESTERDAY_COUNT,
+	busyNow,
+	busyProjectFiles,
+} from "./file-list-story.test-support.ts";
 import { PagesFromContentOrigin } from "./HtmlFrame.tsx";
 import { LiveFileEditor } from "./LiveFileEditor.tsx";
 import { useHeldLiveDocument } from "./live-document-story.test-support.ts";
@@ -182,7 +189,7 @@ export const List = meta.story({
 			const { x, y, width, height } = target.getBoundingClientRect();
 			return target.ownerDocument.elementFromPoint(x + width / 2, y + height / 2);
 		}
-		for (const row of within(canvas.getByRole("table", { name: "Files" })).getAllByRole("row")) {
+		for (const row of canvas.getAllByRole("row")) {
 			const link = within(row).getByRole("link");
 			const icon = row.querySelector("svg");
 			if (!icon) throw new Error("Missing file icon");
@@ -220,19 +227,20 @@ export const FilterFiles = meta.story({
 	),
 	play: async ({ canvas, userEvent }) => {
 		const filter = canvas.getByRole("searchbox", { name: "Filter files" });
+		const rows = () => canvas.getAllByRole("row");
 		await userEvent.type(filter, "outreach");
-		await waitFor(() => expect(canvas.getAllByRole("row")).toHaveLength(2));
-		const [first, second] = canvas.getAllByRole("row");
+		await waitFor(() => expect(rows()).toHaveLength(2));
+		const [first, second] = rows();
 		await expect(first).toHaveTextContent(deck.title);
 		await expect(second).toHaveTextContent(plan.title);
 		await userEvent.clear(filter);
 		await userEvent.type(filter, "account");
-		await waitFor(() => expect(canvas.getAllByRole("row")).toHaveLength(1));
-		await expect(canvas.getByRole("row")).toHaveTextContent(brief.name);
+		await waitFor(() => expect(rows()).toHaveLength(1));
+		await expect(rows()[0]).toHaveTextContent(brief.name);
 		await userEvent.keyboard("{Escape}");
 		await expect(filter).toHaveValue("");
 		await expect(filter).toHaveFocus();
-		await waitFor(() => expect(canvas.getAllByRole("row")).toHaveLength(4));
+		await waitFor(() => expect(rows()).toHaveLength(4));
 	},
 });
 
@@ -244,7 +252,7 @@ export const FilterWithNoMatches = meta.story({
 	play: async ({ canvas, userEvent }) => {
 		await userEvent.type(canvas.getByRole("searchbox", { name: "Filter files" }), "budget");
 		await expect(await canvas.findByRole("status")).toHaveTextContent("No files match “budget”");
-		await expect(canvas.queryByRole("table", { name: "Files" })).toBeNull();
+		await expect(canvas.queryByRole("table")).toBeNull();
 	},
 });
 
@@ -321,13 +329,47 @@ export const LongNamesOnAPhone = meta.story({
 	),
 	globals: { viewport: { value: "mobile1" } },
 	play: async ({ canvas }) => {
-		const list = canvas.getByRole("table", { name: "Files" });
-		await expect(list.getBoundingClientRect().right).toBeLessThanOrEqual(window.innerWidth);
-		for (const row of within(list).getAllByRole("row")) {
+		for (const table of canvas.getAllByRole("table")) {
+			await expect(table.getBoundingClientRect().right).toBeLessThanOrEqual(window.innerWidth);
+		}
+		for (const row of canvas.getAllByRole("row")) {
 			const time = within(row).getByRole("time");
 			await expect(time).toBeVisible();
 			await expect(time.getBoundingClientRect().right).toBeLessThanOrEqual(window.innerWidth);
 		}
+	},
+});
+
+const busyFiles = busyProjectFiles({ written: plan, sent: brief });
+const CLOCK_TIME = /^\d{1,2}:\d{2}$/;
+
+/** The time `row` shows. */
+function timeIn(row: HTMLElement | undefined) {
+	if (!row) throw new Error("Missing file row");
+	return within(row).getByRole("time");
+}
+
+/** Hundreds of files fall under Today, Yesterday and Earlier, where last year's dates carry their year. */
+export const HundredsOfFiles = meta.story({
+	render: () => (
+		<FileListView owner={{ project: revenue }} files={busyFiles} now={busyNow} newFile={newFile} />
+	),
+	play: async ({ canvas }) => {
+		await expect(canvas.getByText(String(busyFiles.length))).toBeVisible();
+		const rowsOn = (day: string) =>
+			within(canvas.getByRole("table", { name: day })).getAllByRole("row");
+		const today = rowsOn("Today");
+		const yesterday = rowsOn("Yesterday");
+		const earlier = rowsOn("Earlier");
+		await expect(today).toHaveLength(BUSY_TODAY_COUNT);
+		await expect(yesterday).toHaveLength(BUSY_YESTERDAY_COUNT);
+		await expect(earlier).toHaveLength(BUSY_EARLIER_COUNT);
+		await expect(timeIn(today[0])).toHaveTextContent(CLOCK_TIME);
+		await expect(timeIn(yesterday[0])).toHaveTextContent(CLOCK_TIME);
+		const newestEarlier = timeIn(earlier[0]);
+		await expect(newestEarlier).not.toHaveTextContent(":");
+		await expect(newestEarlier).not.toHaveTextContent("2026");
+		await expect(timeIn(earlier.at(-1))).toHaveTextContent("2025");
 	},
 });
 

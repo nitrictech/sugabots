@@ -57,7 +57,14 @@ import {
 	useFileVersions,
 	useRenameFile,
 } from "@/lib/files.ts";
-import { formatListTime, formatTimeAfterVerb } from "@/lib/list-time.ts";
+import {
+	DAY_GROUPS,
+	type DayGroup,
+	dayGroup,
+	formatClockTime,
+	formatShortDate,
+	formatTimeAfterVerb,
+} from "@/lib/list-time.ts";
 import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import { holdFileImport } from "@/lib/pending-file-import.ts";
 import {
@@ -101,13 +108,14 @@ import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { Input } from "@/ui/primitives/input.tsx";
 import { Item, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@/ui/primitives/item.tsx";
 import { Row, Stack } from "@/ui/primitives/layout.tsx";
+import { Separator } from "@/ui/primitives/separator.tsx";
 import { Skeleton } from "@/ui/primitives/skeleton.tsx";
 import { SpacedText } from "@/ui/primitives/spaced-text.tsx";
 import { Spinner } from "@/ui/primitives/spinner.tsx";
 import { Surface } from "@/ui/primitives/surface.tsx";
 import { Table, TableBody, TableCell, TableRow } from "@/ui/primitives/table.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/primitives/tooltip.tsx";
-import { Text } from "@/ui/primitives/typography.tsx";
+import { Heading, Text } from "@/ui/primitives/typography.tsx";
 import { useFileEditorPanes } from "./FileEditorPanes.tsx";
 import { type ExportOption, FileExport } from "./FileExport.tsx";
 import { FileNameInput } from "./FileNameInput.tsx";
@@ -454,7 +462,14 @@ function FileDirectory({
 			{createFailure}
 			<Card>
 				<CardHeader>
-					<CardTitle>Files</CardTitle>
+					<CardTitle>
+						Files{" "}
+						{loaded.length > 0 && (
+							<Text tone="muted" size="xs" weight="normal">
+								{loaded.length}
+							</Text>
+						)}
+					</CardTitle>
 					{newFile && (
 						<CardAction>
 							<NewFile {...newFile} variant="outline" />
@@ -478,13 +493,8 @@ function FileDirectory({
 							</EmptyHeader>
 						</Empty>
 					) : (
-						<Stack gap={3}>
-							<FilterField
-								label="Filter files"
-								className="max-w-sm"
-								value={search.query}
-								onChange={search.setQuery}
-							/>
+						<Stack gap={6}>
+							<FilterField label="Filter files" value={search.query} onChange={search.setQuery} />
 							{search.searching && matched.size === 0 ? (
 								<Empty role="status" className="w-full">
 									<EmptyHeader>
@@ -492,26 +502,27 @@ function FileDirectory({
 									</EmptyHeader>
 								</Empty>
 							) : (
-								<Table aria-label="Files">
-									<TableBody>
-										{files
-											.filter((file) => matched.has(file))
-											.map((file) =>
-												isMessageFile(file) ? (
-													<MessageFileRow key={file.id} owner={owner} file={file} now={now} />
-												) : (
-													<WrittenFileRow
-														key={file.id}
-														owner={owner}
-														file={file}
-														now={now}
-														onRename={renameFile && (() => openDialog("rename", file))}
-														onDelete={deleteFile && (() => openDialog("delete", file))}
-													/>
-												),
-											)}
-									</TableBody>
-								</Table>
+								byDay(
+									files.filter((file) => matched.has(file)),
+									now,
+								).map((group) => (
+									<FileDayGroup key={group.day} day={group.day}>
+										{group.files.map((file) =>
+											isMessageFile(file) ? (
+												<MessageFileRow key={file.id} owner={owner} file={file} now={now} />
+											) : (
+												<WrittenFileRow
+													key={file.id}
+													owner={owner}
+													file={file}
+													now={now}
+													onRename={renameFile && (() => openDialog("rename", file))}
+													onDelete={deleteFile && (() => openDialog("delete", file))}
+												/>
+											),
+										)}
+									</FileDayGroup>
+								))
 							)}
 						</Stack>
 					)}
@@ -715,8 +726,40 @@ function MessageFileRow({
 	);
 }
 
+/** The files, in list order, under the day each last changed. A day with none is left out. */
+function byDay(files: readonly ListedFile[], now: Date) {
+	return DAY_GROUPS.map((day) => ({
+		day,
+		files: files.filter((file) => dayGroup(new Date(file.updatedAt), now) === day),
+	})).filter((group) => group.files.length > 0);
+}
+
+/** One day's file rows, under a rule below the day's heading, in a table the heading names. */
+function FileDayGroup({ day, children }: { day: DayGroup; children: ReactNode }) {
+	const headingId = useId();
+	return (
+		<Stack gap={2}>
+			<Heading level={2} size="sm" id={headingId}>
+				{day}
+			</Heading>
+			<Separator aria-hidden />
+			<Table aria-labelledby={headingId}>
+				<TableBody>{children}</TableBody>
+			</Table>
+		</Stack>
+	);
+}
+
+/** When a file last changed: just the time today and yesterday, as the row's day group names the day, then the date. */
 function fileTime(at: string, now: Date) {
-	return <time dateTime={at}>{formatListTime(new Date(at), now)}</time>;
+	const changedAt = new Date(at);
+	return (
+		<time dateTime={at}>
+			{dayGroup(changedAt, now) === "Earlier"
+				? formatShortDate(changedAt, now)
+				: formatClockTime(changedAt)}
+		</time>
+	);
 }
 
 /** The link fills the row so keyboard focus includes the icon, name and time. */
