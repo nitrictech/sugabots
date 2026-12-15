@@ -20,6 +20,7 @@ import {
 	CircleCheck,
 	Code,
 	Globe,
+	Wrench,
 } from "lucide-react";
 import { type FormEvent, useId, useState } from "react";
 import {
@@ -75,12 +76,9 @@ import { accessSummaryText } from "./tool-access.tsx";
 
 export function ConnectorsSettings({
 	owner,
-	signInError,
 }: {
 	/** The bot or project whose connectors these are. */
 	owner: ResourceOwner;
-	/** Why the OAuth sign-in that just returned here did not finish, in our own words. */
-	signInError?: string;
 }) {
 	const canManage = resourcePermissions(owner).manageConnectors;
 	const projectId = resourceProjectId(owner);
@@ -105,22 +103,69 @@ export function ConnectorsSettings({
 	}
 	const listed = connectors.data;
 
-	return (
-		<>
-			{signInError && <Alert variant="destructive">Signing in didn't finish: {signInError}</Alert>}
+	if (listed.length === 0) {
+		// A row rather than NoConnectors, which fills the page: its bots' own may be listed below.
+		return (
 			<SettingsGroup
 				label={"project" in owner ? `${ownerName(owner)}'s own` : undefined}
 				headingLevel={2}
-				note="Bots use the credentials saved for each connector. Open a connector to choose what its tools can do."
 			>
-				{listed.map((one) => (
-					<ConnectorRow key={one.id} connector={one} owner={owner} canManage={canManage} />
-				))}
-				{listed.length === 0 && (
-					<SettingsRow label={<span className="text-muted-foreground">No connectors yet</span>} />
-				)}
+				<SettingsRow
+					label="No connectors yet"
+					sub={
+						canManage
+							? `Let ${whoUsesConnectors(owner)} use GitHub, Linear, Notion and more.`
+							: `Ask someone who manages ${ownerName(owner)} to add one.`
+					}
+					trailing={canManage && <AddConnectorLink owner={owner} />}
+				/>
 			</SettingsGroup>
-		</>
+		);
+	}
+	return (
+		<SettingsGroup
+			label={"project" in owner ? `${ownerName(owner)}'s own` : undefined}
+			headingLevel={2}
+			note="Bots use the credentials saved for each connector. Open a connector to choose what its tools can do."
+		>
+			{listed.map((one) => (
+				<ConnectorRow key={one.id} connector={one} owner={owner} canManage={canManage} />
+			))}
+		</SettingsGroup>
+	);
+}
+
+/** What a connector is and a link to add one, where a bot or project has none. */
+export function NoConnectors({ owner }: { owner: ResourceOwner }) {
+	const canManage = resourcePermissions(owner).manageConnectors;
+	return (
+		<EmptyState
+			title={`No connectors for ${ownerName(owner)} yet`}
+			page="fill"
+			icon={<Wrench strokeWidth={1.75} />}
+			actions={canManage && <AddConnectorLink owner={owner} />}
+		>
+			A connector lets bots use another service, such as GitHub, Linear or Notion, with the access
+			you sign in with.
+			{!canManage && <> Ask someone who manages {ownerName(owner)} to add one.</>}
+		</EmptyState>
+	);
+}
+
+/** Who uses `owner`'s connectors, as a sentence names them: a bot, or a project's bots. */
+function whoUsesConnectors(owner: ResourceOwner): string {
+	return "bot" in owner ? ownerName(owner) : `${ownerName(owner)}'s bots`;
+}
+
+function AddConnectorLink({ owner }: { owner: ResourceOwner }) {
+	return (
+		<OwnerLink
+			owner={owner}
+			to={{ page: "newConnector" }}
+			className={buttonVariants({ size: "sm" })}
+		>
+			Add connector
+		</OwnerLink>
 	);
 }
 
@@ -147,7 +192,7 @@ export function ProjectBotsConnectors({ project }: { project: Project }) {
 		<SettingsGroup
 			label="Its bots' own"
 			headingLevel={2}
-			note={`A bot's own connectors stay off in ${project.name} until the workspace's owner or an admin turns them on here. While one is on, the bot can send it what it reads in ${project.name}'s chats. If its address changes, it turns off again until one of them turns it back on.`}
+			note={`These stay off in ${project.name} until an admin turns them on. While one is on, its bot can send it what it reads in ${project.name}'s chats.`}
 		>
 			<Accordion.Root multiple>
 				{withConnectors.map((bot) => (
@@ -441,7 +486,7 @@ function ConnectorRow({
 
 const signInMethodNote: Record<SignInMethod, string> = {
 	token: "Paste the access token or API key the server gave you.",
-	oauth: "You'll sign in to the server next.",
+	oauth: "Bots will use the server with the account you sign in with.",
 	header: "The secret is sent in this header exactly as you type it.",
 };
 
@@ -490,7 +535,7 @@ export function NewConnector({ owner }: { owner: ResourceOwner }) {
 						done={() => void navigateToOwnerPage(owner, { page: "connectors" }, { replace: true })}
 					/>
 				) : choice ? (
-					<BuiltInConnectorStep projectId={projectId} builtIn={choice} onBack={back} />
+					<BuiltInConnectorStep owner={owner} builtIn={choice} onBack={back} />
 				) : (
 					<BuiltInConnectorList
 						available={builtInConnectors.filter((builtIn) => !taken.has(builtIn.id))}
@@ -583,15 +628,15 @@ function BuiltInConnectorList({
  * which brings the browser back to these connectors.
  */
 function BuiltInConnectorStep({
-	projectId,
+	owner,
 	builtIn,
 	onBack,
 }: {
-	projectId: string;
+	owner: ResourceOwner;
 	builtIn: BuiltInConnector;
 	onBack: () => void;
 }) {
-	const actions = useConnectorActions(projectId);
+	const actions = useConnectorActions(resourceProjectId(owner));
 
 	function submit(event: FormEvent) {
 		event.preventDefault();
@@ -611,22 +656,24 @@ function BuiltInConnectorStep({
 				Back
 			</Button>
 			<form onSubmit={submit} className={STEP_FORM}>
-				<div className="flex flex-col items-center gap-1.5 pb-1 text-center">
-					<ConnectorMark markId={builtIn.id} name={builtIn.name} />
-					<span className="text-xs text-muted-foreground">{builtIn.description}</span>
-				</div>
+				<SettingsGroup
+					note={`${whoUsesConnectors(owner)} will use ${builtIn.name} with the account you sign in with.`}
+				>
+					<SettingsRow
+						icon={<ConnectorMark markId={builtIn.id} name={builtIn.name} size="tile" />}
+						label={builtIn.name}
+						sub={builtIn.description}
+						trailing={
+							<Button type="submit" size="sm" disabled={actions.connect.isPending}>
+								Connect {builtIn.name}
+								<ArrowUpRight data-icon="inline-end" aria-hidden />
+							</Button>
+						}
+					/>
+				</SettingsGroup>
 				{actions.connect.error && (
 					<Alert variant="destructive">{failureMessage(actions.connect.error)}</Alert>
 				)}
-				<p className="m-0 text-center text-xs text-muted-foreground">
-					You'll sign in to {builtIn.name} next.
-				</p>
-				<div className={STEP_ACTIONS}>
-					<Button type="submit" disabled={actions.connect.isPending}>
-						Connect {builtIn.name}
-						<ArrowUpRight data-icon="inline-end" aria-hidden />
-					</Button>
-				</div>
 			</form>
 		</>
 	);

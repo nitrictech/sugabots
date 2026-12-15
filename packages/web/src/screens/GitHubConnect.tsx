@@ -67,14 +67,12 @@ export function GitHubConnectStep({
 				Back
 			</Button>
 			<form onSubmit={submit} className="flex flex-col gap-4">
-				<div className="flex flex-col items-center gap-1.5 pb-1 text-center">
-					<ConnectorMark markId="github" name="GitHub" />
-					<span className="text-xs text-muted-foreground">
-						The project gets a private GitHub App of its own: you make it on GitHub, then install it
-						on the account it works on.
-					</span>
-				</div>
 				<SettingsGroup note="The organization whose repositories the project works on. Leave it empty for your own account. Making an app for an organization takes an owner or app manager there.">
+					<SettingsRow
+						icon={<ConnectorMark markId="github" name="GitHub" size="tile" />}
+						label="GitHub"
+						sub="The project gets a private GitHub App of its own: you make it on GitHub, then install it on the account it works on."
+					/>
 					<SettingsControlRow label="Organization" htmlFor={id}>
 						<Input
 							id={id}

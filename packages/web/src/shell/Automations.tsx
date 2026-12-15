@@ -1,7 +1,7 @@
 import { useRender } from "@base-ui/react/use-render";
 import type { Automation, Bot, ListedAutomation } from "@sugabots/contracts";
 import { cn } from "cn";
-import { Plus, RefreshCcw } from "lucide-react";
+import { RefreshCcw } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 import { useAutomations } from "@/lib/automations.ts";
 import { useProjectChats } from "@/lib/chats.ts";
@@ -24,7 +24,7 @@ import { OwnerCrumb } from "@/shell/BotCrumb.tsx";
 import { PageHeader } from "@/shell/Page.tsx";
 import { EmptyState } from "@/ui/patterns/empty-state.tsx";
 import { buttonVariants } from "@/ui/primitives/button.tsx";
-import { IconButton } from "@/ui/primitives/icon-button.tsx";
+import { PageAddButton } from "@/ui/primitives/page-actions.tsx";
 
 /**
  * A bot's or a project's automations as a page, each with how it stands. One
@@ -51,14 +51,9 @@ export function AutomationsPage({
 	const title = phone ? `${name}'s automations` : "Automations";
 	const chosen = selectedAutomationId !== undefined || making;
 	const newAutomation = resourcePermissions(owner).manageAutomations && (
-		<IconButton
-			label="New automation"
-			shape="square"
-			floatsOnPhone
-			render={ownerLink(owner, { page: "newAutomation" })}
-		>
-			<Plus size={16} strokeWidth={1.75} />
-		</IconButton>
+		<PageAddButton render={ownerLink(owner, { page: "newAutomation" })}>
+			New automation
+		</PageAddButton>
 	);
 	const none = list.automations?.length === 0;
 	return (

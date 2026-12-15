@@ -1,6 +1,6 @@
-import { Plus } from "lucide-react";
-import { useConnectors } from "@/lib/connectors.ts";
+import { useConnectors, useProjectBotConnectors } from "@/lib/connectors.ts";
 import { failureMessage } from "@/lib/failure.ts";
+import { loadFailure } from "@/lib/query.ts";
 import {
 	ownerLink,
 	ownerName,
@@ -12,9 +12,10 @@ import { OwnerCrumb, OwnerPageCrumb } from "@/shell/BotCrumb.tsx";
 import { Page } from "@/shell/Page.tsx";
 import { EmptyState } from "@/ui/patterns/empty-state.tsx";
 import { SettingsPage } from "@/ui/patterns/settings-page.tsx";
-import { IconButton } from "@/ui/primitives/icon-button.tsx";
+import { Alert } from "@/ui/primitives/alert.tsx";
+import { PageAddButton } from "@/ui/primitives/page-actions.tsx";
 import { ConnectorPage } from "./ConnectorPage.tsx";
-import { ConnectorsSettings, ProjectBotsConnectors } from "./ConnectorsSettings.tsx";
+import { ConnectorsSettings, NoConnectors, ProjectBotsConnectors } from "./ConnectorsSettings.tsx";
 
 /**
  * A bot's or a project's connectors, as one of its own pages beside its
@@ -42,6 +43,18 @@ export function ConnectorsPage({
 
 function ConnectorList({ owner, signInError }: { owner: ResourceOwner; signInError?: string }) {
 	const canManage = resourcePermissions(owner).manageConnectors;
+	const projectId = resourceProjectId(owner);
+	const own = useConnectors(projectId);
+	const botsOwn = useProjectBotConnectors(projectId, "project" in owner);
+	const ownEmpty = own.data?.length === 0;
+	// With nothing at all to list, the empty state fills the page, as Automations' does,
+	// unless a sign-in that didn't finish has to be said.
+	const none = !signInError && ownEmpty && ("bot" in owner || botsOwn.data?.length === 0);
+	// The project's empty row waits for its bots' own to load first, which may leave nothing at
+	// all to list; once they have failed, asking again doesn't hide it. Only the row waits: the
+	// bots' list stays mounted, as unmounting it would load it again.
+	const ownWaits =
+		ownEmpty && "project" in owner && botsOwn.data === undefined && !loadFailure(botsOwn);
 	return (
 		<Page
 			title="Connectors"
@@ -49,20 +62,23 @@ function ConnectorList({ owner, signInError }: { owner: ResourceOwner; signInErr
 			place={{ kind: "owner", owner }}
 			actions={
 				canManage && (
-					<IconButton
-						label="Add connector"
-						shape="square"
-						render={ownerLink(owner, { page: "newConnector" })}
-					>
-						<Plus size={16} strokeWidth={1.75} />
-					</IconButton>
+					<PageAddButton render={ownerLink(owner, { page: "newConnector" })}>
+						Add connector
+					</PageAddButton>
 				)
 			}
 		>
-			<SettingsPage>
-				<ConnectorsSettings owner={owner} signInError={signInError} />
-				{"project" in owner && <ProjectBotsConnectors project={owner.project} />}
-			</SettingsPage>
+			{none ? (
+				<NoConnectors owner={owner} />
+			) : (
+				<SettingsPage>
+					{signInError && (
+						<Alert variant="destructive">Signing in didn't finish: {signInError}</Alert>
+					)}
+					{!ownWaits && <ConnectorsSettings owner={owner} />}
+					{"project" in owner && <ProjectBotsConnectors project={owner.project} />}
+				</SettingsPage>
+			)}
 		</Page>
 	);
 }
