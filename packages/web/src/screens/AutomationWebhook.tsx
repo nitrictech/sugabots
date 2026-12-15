@@ -399,6 +399,7 @@ function DeliveryIdRows({
 		<>
 			<SelectRow
 				label="Delivery ID"
+				stackOnPhone
 				value={choice}
 				options={knownSource ? SOURCE_DELIVERY_ID_OPTIONS : GENERIC_DELIVERY_ID_OPTIONS}
 				disabled={pending}
@@ -663,6 +664,7 @@ function SelectRow<Value extends string>({
 	options,
 	value,
 	mark,
+	stackOnPhone,
 	disabled,
 	onChange,
 }: {
@@ -670,20 +672,21 @@ function SelectRow<Value extends string>({
 	options: readonly { value: Value; label: string }[];
 	value: Value;
 	mark?: (value: Value) => ReactNode;
+	stackOnPhone?: boolean;
 	disabled?: boolean;
 	onChange: (value: Value) => void;
 }) {
 	const labelOf = (one: Value) => options.find((option) => option.value === one)?.label ?? one;
 	return (
-		<SettingsControlRow label={label}>
+		<SettingsControlRow label={label} stackOnPhone={stackOnPhone}>
 			<Select
 				value={value}
 				itemToStringLabel={labelOf}
 				disabled={disabled}
-				onValueChange={(picked) => picked !== null && onChange(picked)}
+				onValueChange={(picked) => picked !== null && picked !== value && onChange(picked)}
 			>
 				{/* A list opener is named, not read out, so its name carries the value it shows. */}
-				<SelectTrigger aria-label={`${label}: ${labelOf(value)}`} className="min-w-0 flex-1">
+				<SelectTrigger aria-label={`${label}: ${labelOf(value)}`} className="w-full min-w-0">
 					<SelectValue>
 						{(shown: Value) => (
 							<>

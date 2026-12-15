@@ -452,6 +452,30 @@ describe("a bot's automations", () => {
 		);
 	});
 
+	it("keeps custom webhook headers when typing or picking the current settings again", async () => {
+		const webhook = withTrigger(morningBrief, {
+			kind: "webhook",
+			auth: { kind: "hmac", header: "X-My-Signature", algorithm: "sha512", encoding: "base64" },
+			deliveryIdHeader: "X-Request-Id",
+		});
+		await openPanel(webhook);
+		await openTrigger(/^Webhook/);
+
+		await screen.findByLabelText("Signing secret");
+		const auth = screen.getByRole("combobox", { name: "Auth: HMAC" });
+		auth.focus();
+		// The closed Select loads its options for typeahead on focus.
+		await screen.findByText("Bearer");
+		fireEvent.keyDown(auth, { key: "h" });
+		fireEvent.click(screen.getByRole("combobox", { name: "Source: Generic" }));
+		await pickOption("Generic");
+		fireEvent.click(await screen.findByRole("combobox", { name: "Delivery ID: Use a header" }));
+		await pickOption("Use a header");
+
+		await screen.findByRole("combobox", { name: "Auth: HMAC" });
+		expect(client.api.automations.updateTrigger).not.toHaveBeenCalled();
+	});
+
 	it("saves the header a webhook's delivery id is read from, and none when it is cleared", async () => {
 		const webhook = withTrigger(morningBrief, {
 			kind: "webhook",
