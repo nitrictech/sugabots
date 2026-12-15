@@ -172,12 +172,13 @@ export const List = meta.story({
 		/>
 	),
 	play: async ({ canvas, userEvent }) => {
-		// A click on the icon or time should follow the same link as the name.
+		// The focused link and its click target both span the icon, name and time.
 		for (const row of within(canvas.getByRole("table", { name: "Files" })).getAllByRole("row")) {
 			const link = within(row).getByRole("link");
 			const icon = row.querySelector("svg");
 			if (!icon) throw new Error("Missing file icon");
 			for (const target of [icon, within(row).getByRole("time")]) {
+				await expect(link).toContainElement(target);
 				const { x, y, width, height } = target.getBoundingClientRect();
 				const hit = row.ownerDocument.elementFromPoint(x + width / 2, y + height / 2);
 				await expect(hit?.closest("a")).toBe(link);

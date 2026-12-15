@@ -30,7 +30,7 @@ import {
 	Play,
 	Trash2,
 } from "lucide-react";
-import { type ReactNode, Suspense, useCallback, useRef, useState } from "react";
+import { type ReactElement, type ReactNode, Suspense, useCallback, useRef, useState } from "react";
 import { useLeave } from "@/lib/back-navigation.ts";
 import { chatFileUrl } from "@/lib/chat-files.ts";
 import { API_DID_NOT_ANSWER, failureMessage } from "@/lib/failure.ts";
@@ -48,7 +48,7 @@ import { formatListTime, formatTimeAfterVerb } from "@/lib/list-time.ts";
 import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import { holdFileImport } from "@/lib/pending-file-import.ts";
 import {
-	OwnerLink,
+	ownerLink,
 	ownerLinkOptions,
 	ownerName,
 	type ResourceOwner,
@@ -381,21 +381,13 @@ function WrittenFileRow({
 	return (
 		<TableRow className="relative">
 			<TableCell className="w-full max-w-0">
-				<Row gap={2}>
-					<EmptyMedia variant="icon">
-						<kind.Icon />
-					</EmptyMedia>
-					<OwnerLink
-						owner={owner}
-						to={{ page: "file", fileId: file.id }}
-						className="min-w-0 flex-1 after:absolute after:inset-0"
-					>
-						<FileSummary name={file.title} details={details} changedAt={changedAt} />
-					</OwnerLink>
-				</Row>
-			</TableCell>
-			<TableCell className="max-md:hidden">
-				<Text tone="muted">{changedAt}</Text>
+				<FileLink
+					render={ownerLink(owner, { page: "file", fileId: file.id })}
+					icon={<kind.Icon />}
+					name={file.title}
+					details={details}
+					changedAt={changedAt}
+				/>
 			</TableCell>
 		</TableRow>
 	);
@@ -412,22 +404,13 @@ function MessageFileRow({ file, now }: { file: ListedMessageFile; now: Date }) {
 	return (
 		<TableRow className="relative">
 			<TableCell className="w-full max-w-0">
-				<Row gap={2}>
-					<EmptyMedia variant="icon">
-						<Paperclip />
-					</EmptyMedia>
-					<Link
-						to={chatFileUrl(file.chatId, file.id)}
-						target="_blank"
-						rel="noreferrer"
-						className="min-w-0 flex-1 after:absolute after:inset-0"
-					>
-						<FileSummary name={file.name} details={details} changedAt={changedAt} />
-					</Link>
-				</Row>
-			</TableCell>
-			<TableCell className="max-md:hidden">
-				<Text tone="muted">{changedAt}</Text>
+				<FileLink
+					render={<Link to={chatFileUrl(file.chatId, file.id)} target="_blank" rel="noreferrer" />}
+					icon={<Paperclip />}
+					name={file.name}
+					details={details}
+					changedAt={changedAt}
+				/>
 			</TableCell>
 		</TableRow>
 	);
@@ -437,26 +420,40 @@ function fileTime(at: string, now: Date) {
 	return <time dateTime={at}>{formatListTime(new Date(at), now)}</time>;
 }
 
-/** On phones the time moves from its own column to the details below the name. */
-function FileSummary({
+/** The link fills the row so keyboard focus includes the icon, name and time. */
+function FileLink({
+	render,
+	icon,
 	name,
 	details,
 	changedAt,
 }: {
+	render: ReactElement;
+	icon: ReactNode;
 	name: string;
 	details: readonly string[];
 	changedAt: ReactNode;
 }) {
 	return (
-		<Stack>
-			<Text weight="medium" className="truncate">
-				{name}
+		<Item
+			size="xs"
+			render={render}
+			className="-m-1 w-auto flex-nowrap after:absolute after:inset-0"
+		>
+			<EmptyMedia variant="icon">{icon}</EmptyMedia>
+			<Stack className="min-w-0 flex-1">
+				<Text weight="medium" className="truncate">
+					{name}
+				</Text>
+				<Text tone="muted" className="flex flex-wrap gap-x-3">
+					<SpacedText parts={details} className="truncate" />
+					<span className="shrink-0 md:hidden">{changedAt}</span>
+				</Text>
+			</Stack>
+			<Text tone="muted" className="shrink-0 max-md:hidden">
+				{changedAt}
 			</Text>
-			<Text tone="muted" className="flex flex-wrap gap-x-3">
-				<SpacedText parts={details} className="truncate" />
-				<span className="shrink-0 md:hidden">{changedAt}</span>
-			</Text>
-		</Stack>
+		</Item>
 	);
 }
 
