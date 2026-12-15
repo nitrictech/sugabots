@@ -298,17 +298,18 @@ export const CreateFailed = meta.story({
 	},
 });
 
-/** While the list loads, the card says so. */
+/** Wait for the list to load before placing New file in the header or the empty state. */
 export const Loading = meta.story({
 	render: () => (
 		<FileListView owner={{ project: revenue }} files="loading" now={now} newFile={newFile} />
 	),
 	play: async ({ canvas }) => {
 		await expect(canvas.getByText("Loading files…")).toBeVisible();
+		await expect(canvas.queryByRole("button", { name: "New file" })).toBeNull();
 	},
 });
 
-/** When the list can't load, the card says so. New file still works. */
+/** New file is still available if the list fails to load. */
 export const LoadFailed = meta.story({
 	render: () => (
 		<FileListView owner={{ project: revenue }} files="failed" now={now} newFile={newFile} />

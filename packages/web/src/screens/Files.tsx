@@ -468,7 +468,8 @@ function FileDirectory({
 					<Heading level={1} size="2xl">
 						Files
 					</Heading>
-					{newFile && <NewFile {...newFile} />}
+					{/* An empty list moves New file into the empty state, closing an open menu. */}
+					{files !== "loading" && newFile && <NewFile {...newFile} />}
 				</Row>
 				{createError && <Alert variant="destructive">{createError}</Alert>}
 				{loaded.length > 0 && (
