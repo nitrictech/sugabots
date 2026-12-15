@@ -372,6 +372,7 @@ function WrittenFileRow({
 	now: Date;
 }) {
 	const kind = FILE_KINDS[file.kind];
+	const changedAt = fileTime(file.updatedAt, now);
 	const details = [
 		kind.label,
 		`v${file.version}`,
@@ -389,18 +390,13 @@ function WrittenFileRow({
 						to={{ page: "file", fileId: file.id }}
 						className="min-w-0 flex-1 after:absolute after:inset-0"
 					>
-						<Stack>
-							<Text weight="medium" className="truncate">
-								{file.title}
-							</Text>
-							<Text tone="muted">
-								<SpacedText parts={details} className="block truncate" />
-							</Text>
-						</Stack>
+						<FileSummary name={file.title} details={details} changedAt={changedAt} />
 					</OwnerLink>
 				</Row>
 			</TableCell>
-			<ChangedAtCell at={file.updatedAt} now={now} />
+			<TableCell className="max-md:hidden">
+				<Text tone="muted">{changedAt}</Text>
+			</TableCell>
 		</TableRow>
 	);
 }
@@ -412,6 +408,7 @@ function WrittenFileRow({
 function MessageFileRow({ file, now }: { file: ListedMessageFile; now: Date }) {
 	const author = file.author ?? (file.kind === "attachment" ? "Someone who left" : REMOVED_BOT);
 	const details = [fileSizeLabel(file.size), author];
+	const changedAt = fileTime(file.updatedAt, now);
 	return (
 		<TableRow className="relative">
 			<TableCell className="w-full max-w-0">
@@ -425,30 +422,41 @@ function MessageFileRow({ file, now }: { file: ListedMessageFile; now: Date }) {
 						rel="noreferrer"
 						className="min-w-0 flex-1 after:absolute after:inset-0"
 					>
-						<Stack>
-							<Text weight="medium" className="truncate">
-								{file.name}
-							</Text>
-							<Text tone="muted">
-								<SpacedText parts={details} className="block truncate" />
-							</Text>
-						</Stack>
+						<FileSummary name={file.name} details={details} changedAt={changedAt} />
 					</Link>
 				</Row>
 			</TableCell>
-			<ChangedAtCell at={file.updatedAt} now={now} />
+			<TableCell className="max-md:hidden">
+				<Text tone="muted">{changedAt}</Text>
+			</TableCell>
 		</TableRow>
 	);
 }
 
-/** When a listed file last changed, left out on a phone to leave its name the room. */
-function ChangedAtCell({ at, now }: { at: string; now: Date }) {
+function fileTime(at: string, now: Date) {
+	return <time dateTime={at}>{formatListTime(new Date(at), now)}</time>;
+}
+
+/** On phones the time moves from its own column to the details below the name. */
+function FileSummary({
+	name,
+	details,
+	changedAt,
+}: {
+	name: string;
+	details: readonly string[];
+	changedAt: ReactNode;
+}) {
 	return (
-		<TableCell className="max-md:hidden">
-			<Text tone="muted">
-				<time dateTime={at}>{formatListTime(new Date(at), now)}</time>
+		<Stack>
+			<Text weight="medium" className="truncate">
+				{name}
 			</Text>
-		</TableCell>
+			<Text tone="muted" className="flex flex-wrap gap-x-3">
+				<SpacedText parts={details} className="truncate" />
+				<span className="shrink-0 md:hidden">{changedAt}</span>
+			</Text>
+		</Stack>
 	);
 }
 

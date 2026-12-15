@@ -177,10 +177,10 @@ export const List = meta.story({
 			const link = within(row).getByRole("link");
 			const icon = row.querySelector("svg");
 			if (!icon) throw new Error("Missing file icon");
-			for (const target of [icon, ...within(row).queryAllByRole("time")]) {
+			for (const target of [icon, within(row).getByRole("time")]) {
 				const { x, y, width, height } = target.getBoundingClientRect();
 				const hit = row.ownerDocument.elementFromPoint(x + width / 2, y + height / 2);
-				await expect(link).toContainElement(hit);
+				await expect(hit?.closest("a")).toBe(link);
 			}
 		}
 		await userEvent.click(canvas.getByRole("button", { name: "New file" }));
@@ -198,9 +198,8 @@ export const List = meta.story({
 			"href",
 			expect.stringContaining(`/chats/${brief.chatId}/files/${brief.id}`),
 		);
-		await expect(canvas.getByRole("link", { name: /Pipeline by stage/ })).toHaveTextContent(
-			/A removed bot$/,
-		);
+		const pipeline = canvas.getByRole("link", { name: /Pipeline by stage/ });
+		await expect(within(pipeline).getByText("A removed bot")).toBeVisible();
 	},
 });
 
@@ -258,7 +257,7 @@ export const LoadFailed = meta.story({
 	},
 });
 
-/** On a phone, long names end in an ellipsis rather than widen the list. The times are left out. */
+/** Long names truncate while the last change stays visible on a phone. */
 export const LongNamesOnAPhone = meta.story({
 	render: () => (
 		<FileListView
@@ -279,6 +278,11 @@ export const LongNamesOnAPhone = meta.story({
 	play: async ({ canvas }) => {
 		const list = canvas.getByRole("table", { name: "Files" });
 		await expect(list.getBoundingClientRect().right).toBeLessThanOrEqual(window.innerWidth);
+		for (const row of within(list).getAllByRole("row")) {
+			const time = within(row).getByRole("time");
+			await expect(time).toBeVisible();
+			await expect(time.getBoundingClientRect().right).toBeLessThanOrEqual(window.innerWidth);
+		}
 	},
 });
 
