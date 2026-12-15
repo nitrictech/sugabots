@@ -10,6 +10,7 @@ import { useApprovalToolSource, useAskedIn } from "@/lib/approval-tool-source.ts
 import { closedApprovalMessage } from "@/lib/approvals.ts";
 import { useReviewToolCall } from "@/lib/chat-query.ts";
 import { useWorkspaceApprovals } from "@/lib/chats.ts";
+import { approvalsLink } from "@/lib/links.ts";
 import { formatListTime } from "@/lib/list-time.ts";
 import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import { toolTitle } from "@/lib/tool-names.ts";
@@ -65,14 +66,7 @@ function ApprovalDetail({ found }: { found: ListedRequest }) {
 	const review = useReviewToolCall(request.chatId, call.approval?.id);
 	const answer = found.kind === "answered" ? found.request.answer : undefined;
 	const { project, askedIn } = useAskedIn(request);
-	const back = (
-		<Link
-			from="/$workspace"
-			to="./approvals"
-			aria-label="Back to Approvals"
-			className="self-start"
-		/>
-	);
+	const back = <Link {...approvalsLink()} aria-label="Back to Approvals" className="self-start" />;
 
 	return (
 		<div className="tab-bar-clearance min-h-0 flex-1 overflow-y-auto">

@@ -27,6 +27,11 @@ export function botRouteAddress(bot: BotRef): string {
 	return "assistant" in bot && bot.assistant && !bot.permissions.talk ? `~${bot.id}` : bot.handle;
 }
 
+/** Approvals waiting on the member across the workspace and their latest resolved requests. */
+export function approvalsLink() {
+	return linkOptions({ from: "/$workspace", to: "./approvals" });
+}
+
 /** Every project the member could open or join. */
 export function projectsLink() {
 	return linkOptions({ from: "/$workspace", to: "./projects" });

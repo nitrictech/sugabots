@@ -1,6 +1,6 @@
 import type { AnsweredApproval, ApprovalRequest } from "@sugabots/contracts";
 import { Link, linkOptions } from "@tanstack/react-router";
-import { ChevronRight, ShieldCheck } from "lucide-react";
+import { Bell, ChevronRight, Settings2 } from "lucide-react";
 import { type Ref, useEffect, useId, useRef, useState } from "react";
 import {
 	hostRequestPresentation,
@@ -10,6 +10,7 @@ import {
 import { closedApprovalMessage } from "@/lib/approvals.ts";
 import { useReviewToolCall } from "@/lib/chat-query.ts";
 import { useWorkspaceApprovals } from "@/lib/chats.ts";
+import { settingsSectionLink } from "@/lib/links.ts";
 import { formatListTime } from "@/lib/list-time.ts";
 import { stepLabel } from "@/lib/tool-names.ts";
 import { PendingApprovalAnswer, RequestChatLink } from "@/screens/ApprovalPage.tsx";
@@ -29,6 +30,7 @@ import { Separator } from "@/ui/primitives/separator.tsx";
 import { Skeleton } from "@/ui/primitives/skeleton.tsx";
 import { SpacedText } from "@/ui/primitives/spaced-text.tsx";
 import { Surface } from "@/ui/primitives/surface.tsx";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/primitives/tooltip.tsx";
 import { Heading, Text } from "@/ui/primitives/typography.tsx";
 
 /** How many resolved requests to show before the member asks for more. */
@@ -55,7 +57,29 @@ export function Approvals() {
 	}, [showAll]);
 
 	return (
-		<Page title="Approvals" place={{ kind: "tab" }}>
+		<Page
+			title="Approvals"
+			place={{ kind: "tab" }}
+			actions={
+				<Tooltip>
+					<TooltipTrigger
+						render={
+							<Link
+								{...settingsSectionLink("notifications")}
+								className={buttonVariants({
+									variant: "ghost",
+									className: "max-md:min-h-11 max-md:min-w-11",
+								})}
+							/>
+						}
+					>
+						<Settings2 />
+						<span className="max-md:sr-only">Notification settings</span>
+					</TooltipTrigger>
+					<TooltipContent>Notification settings</TooltipContent>
+				</Tooltip>
+			}
+		>
 			<DirectoryBody>
 				{approvals.isPending && (
 					<Stack role="status" aria-label="Loading approvals" gap={3}>
@@ -81,7 +105,7 @@ export function Approvals() {
 				{approvals.isSuccess && waiting.length === 0 && (
 					<EmptyState
 						title="Nothing waiting on you"
-						icon={!hasResolved && <ShieldCheck />}
+						icon={!hasResolved && <Bell />}
 						compact={hasResolved}
 						page={hasResolved ? undefined : "min"}
 					>

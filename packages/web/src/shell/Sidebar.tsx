@@ -6,12 +6,12 @@ import type {
 	Workspace,
 } from "@sugabots/contracts";
 import { Link, useMatchRoute, useParams } from "@tanstack/react-router";
-import { ChevronRightIcon, Lock, MoreHorizontal, Plus, User, Users } from "lucide-react";
+import { Bell, ChevronRightIcon, Lock, MoreHorizontal, Plus, User, Users } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
 import { findBot, ownAssistants, useBots } from "@/lib/bots.ts";
-import { useAttentionMarks } from "@/lib/chats.ts";
+import { useAttentionCounts, useAttentionMarks } from "@/lib/chats.ts";
 import { useFolded } from "@/lib/folded.ts";
-import { botsLink, projectsLink } from "@/lib/links.ts";
+import { approvalsLink, botsLink, projectsLink } from "@/lib/links.ts";
 import { useNotificationSettings } from "@/lib/notifications.ts";
 import { useOpenSettings } from "@/lib/open-settings.ts";
 import { OWNER_PAGE_NAMES } from "@/lib/owner-pages.ts";
@@ -20,6 +20,7 @@ import type { ResourceOwner } from "@/lib/resource-owner.tsx";
 import { useSession, useSignOut } from "@/lib/session.ts";
 import { useWorkspace, useWorkspaces } from "@/lib/workspace.ts";
 import { AccountMenu } from "@/shell/AccountMenu.tsx";
+import { ApprovalsBadge } from "@/shell/ApprovalsBadge.tsx";
 import { IconRail } from "@/shell/IconRail.tsx";
 import { useNewBot } from "@/shell/NewBot.tsx";
 import { useNewProject } from "@/shell/NewProject.tsx";
@@ -46,16 +47,18 @@ import {
 	SidebarMenuSub,
 } from "@/ui/primitives/sidebar.tsx";
 
-/** What the sidebar shades as open besides a bot or project: settings, or the project or bot directory. */
-export type SidebarView = "settings" | "projects" | "bots";
+const WORKSPACE_PAGES = ["approvals", "projects", "bots"] as const;
+
+/** The workspace page marked as open in the sidebar. */
+export type SidebarView = "settings" | (typeof WORKSPACE_PAGES)[number];
 
 /**
  * The column down the left. While the address is one of a bot's or a
  * project's pages (the bot or project itself, a chat, its files or its
  * automations), the workspace narrowed to `IconRail` at the far left, and
  * beside it that bot's or project's own sidebar, `OwnerSidebar`. Everywhere
- * else: the member's Personal Assistants, the projects they are in, the bots
- * they pinned, and you, Settings and Help at the foot. A phone has
+ * else, Search and Approvals sit above the member's Personal Assistants,
+ * projects and pinned bots, with the account menu at the foot. A phone has
  * `MobileTabBar` and `MobileHome` instead.
  */
 export function Sidebar() {
@@ -63,6 +66,7 @@ export function Sidebar() {
 	const { bots } = useBots();
 	const assistants = ownAssistants(bots);
 	const { attentionMarkOf } = useAttentionMarks();
+	const { waitingApprovals } = useAttentionCounts();
 	const { data: notificationSettings } = useNotificationSettings();
 	const { workspace } = useWorkspace();
 	const { data: workspaces } = useWorkspaces();
@@ -88,6 +92,7 @@ export function Sidebar() {
 	return (
 		<>
 			<SidebarView
+				waitingApprovals={waitingApprovals}
 				assistants={assistantStandings}
 				projects={projectStandings}
 				bots={botStandings}
@@ -105,6 +110,7 @@ export function Sidebar() {
 				rail={
 					owner && (
 						<IconRail
+							waitingApprovals={waitingApprovals}
 							projects={projectStandings}
 							assistants={assistantStandings}
 							bots={botStandings}
@@ -189,13 +195,6 @@ function useSidebarPlace(): SidebarPlace {
 	const matchRoute = useMatchRoute();
 	const { project, bot, chat } = useParams({ strict: false });
 	const settingsOpen = useOpenSettings() !== undefined;
-	const view: SidebarView | undefined = settingsOpen
-		? "settings"
-		: matchRoute({ to: "/$workspace/projects" })
-			? "projects"
-			: matchRoute({ to: "/$workspace/bots" })
-				? "bots"
-				: undefined;
 	return {
 		projectSlug: project,
 		botHandle: bot,
@@ -210,11 +209,16 @@ function useSidebarPlace(): SidebarPlace {
 			matchRoute({ to: "/$workspace/bots/$bot/new" }) ||
 				matchRoute({ to: "/$workspace/projects/$project/new" }),
 		),
-		view,
+		view: settingsOpen
+			? "settings"
+			: WORKSPACE_PAGES.find((page) =>
+					matchRoute({ to: `/$workspace/${page}`, fuzzy: page === "approvals" }),
+				),
 	};
 }
 
 export function SidebarView({
+	waitingApprovals,
 	assistants = [],
 	projects,
 	bots,
@@ -232,6 +236,8 @@ export function SidebarView({
 	rail,
 	focus,
 }: {
+	/** Workspace approvals the member can answer, even outside the projects listed here. */
+	waitingApprovals: number;
 	/** The viewer's Personal Assistants, oldest first, with how each stands. */
 	assistants?: readonly BotStanding[];
 	/** The projects the viewer is in, with how each stands. */
@@ -281,9 +287,19 @@ export function SidebarView({
 		// Filling its panel, which sets its width.
 		<SidebarFrame collapsible="none" role="navigation" aria-label="Sidebar" className="w-full">
 			<SidebarHeader>
-				<SidebarMenu>
+				<SidebarMenu className="gap-0.5">
 					<SidebarMenuItem>
 						<SearchRow />
+					</SidebarMenuItem>
+					<SidebarMenuItem>
+						<SidebarMenuButton
+							isActive={view === "approvals"}
+							render={<Link {...approvalsLink()} />}
+						>
+							<Bell />
+							<span className="flex-1">Approvals</span>
+							<ApprovalsBadge waiting={waitingApprovals} />
+						</SidebarMenuButton>
 					</SidebarMenuItem>
 				</SidebarMenu>
 			</SidebarHeader>

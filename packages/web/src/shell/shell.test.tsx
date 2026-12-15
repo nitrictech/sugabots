@@ -537,7 +537,8 @@ describe("the sidebar", () => {
 
 		const sidebar = await screen.findByRole("navigation", { name: "Sidebar" });
 		await within(sidebar).findByRole("link", { name: newer.name });
-		const [first, second] = within(sidebar).getAllByRole("link");
+		const [approvals, first, second] = within(sidebar).getAllByRole("link");
+		expect(approvals?.textContent).toBe("Approvals");
 		expect([first?.textContent, second?.textContent]).toEqual([personalAssistant.name, newer.name]);
 		expect(within(sidebar).queryByRole("link", { name: someoneElses.name })).toBeNull();
 	});
@@ -680,11 +681,15 @@ describe("the sidebar", () => {
 			(await within(rail).findByRole("link", { name: "Sales" })).getAttribute("aria-current"),
 		).toBe("page");
 		await screen.findByRole("navigation", { name: "Sales's pages" });
-		await router.navigate({ to: "/$workspace/approvals", params: { workspace: "suga" } });
+		const navigation = within(screen.getByRole("navigation", { name: "Sidebar" }));
+		fireEvent.click(navigation.getByRole("link", { name: "Approvals" }));
 
 		await waitFor(() => expect(router.state.location.pathname).toBe("/suga/approvals"));
 		const sidebar = await screen.findByRole("navigation", { name: "Sidebar" });
 		await within(sidebar).findByRole("link", { name: "Sales" });
+		expect(
+			within(sidebar).getByRole("link", { name: "Approvals" }).getAttribute("aria-current"),
+		).toBe("page");
 		expect(screen.queryByRole("navigation", { name: "Projects and bots" })).toBeNull();
 	});
 

@@ -1,8 +1,8 @@
 import type { LivelyFace } from "@sugabots/avatars";
 import { Link } from "@tanstack/react-router";
-import { Hash, Search } from "lucide-react";
+import { Bell, Hash, Search } from "lucide-react";
 import { type ReactElement, type ReactNode, useRef } from "react";
-import { botLink, projectLink, projectsLink } from "@/lib/links.ts";
+import { approvalsLink, botLink, projectLink, projectsLink } from "@/lib/links.ts";
 import { AttentionDot } from "@/shell/attention-dot.tsx";
 import { TurnTakingAvatar } from "@/shell/Bot.tsx";
 import { lockDescription, lockLabel, OwnerMark } from "@/shell/OwnerMark.tsx";
@@ -24,13 +24,14 @@ import {
 
 /**
  * The workspace narrowed to icons, as the first of shadcn's nested sidebars
- * (its sidebar-09 block), while a bot or a project is open beside it: Search,
- * then the member's Personal Assistants, the projects they are in and their
+ * (its sidebar-09 block), while a bot or a project is open beside it: Search
+ * and Approvals, then the member's Personal Assistants, their projects and their
  * bots, in the order the full sidebar lists them. Each names itself in a
  * tooltip and opens where it leads; the bot or project open is shaded. You sit
  * at its foot, as sidebar-09 puts its NavUser.
  */
 export function IconRail({
+	waitingApprovals,
 	assistants,
 	projects,
 	bots,
@@ -38,6 +39,8 @@ export function IconRail({
 	currentBotHandle,
 	footer,
 }: {
+	/** Approvals waiting on the member across the workspace. */
+	waitingApprovals: number;
 	/** The viewer's Personal Assistants, oldest first, with how each stands. */
 	assistants: readonly BotStanding[];
 	/** The projects the viewer is in, with how each stands. */
@@ -52,9 +55,9 @@ export function IconRail({
 	const search = useSearchTrigger();
 	return (
 		<Sidebar collapsible="none" className="w-sidebar-icon-rail! border-r">
-			{search && (
-				<SidebarHeader>
-					<SidebarMenu>
+			<SidebarHeader>
+				<SidebarMenu className="gap-0.5">
+					{search && (
 						<SidebarMenuItem>
 							<SidebarMenuButton
 								tooltip={{ children: "Search", hidden: false }}
@@ -65,9 +68,20 @@ export function IconRail({
 								<span className="sr-only">Search</span>
 							</SidebarMenuButton>
 						</SidebarMenuItem>
-					</SidebarMenu>
-				</SidebarHeader>
-			)}
+					)}
+					<RailPlace
+						label="Approvals"
+						render={<Link {...approvalsLink()} />}
+						attention={
+							waitingApprovals > 0
+								? { attention: "needsYou", label: `${waitingApprovals} waiting on you` }
+								: undefined
+						}
+					>
+						<Bell size={16} />
+					</RailPlace>
+				</SidebarMenu>
+			</SidebarHeader>
 			<SidebarContent>
 				<nav aria-label="Projects and bots">
 					{assistants.length > 0 && (
@@ -196,11 +210,11 @@ function RailPlace({
 	return (
 		<SidebarMenuItem>
 			<SidebarMenuButton
-				tooltip={{ children: label, hidden: false }}
+				tooltip={{ children: attention ? `${label}, ${attention.label}` : label, hidden: false }}
 				isActive={current}
 				// Faces and tiles at 24px, centred in the 32px button, folded or not; each icon keeps the
 				// size it's drawn at, so a mark's lock stays small, rather than stock's 16px for every icon.
-				className="p-1 [&_svg]:size-auto"
+				className="justify-center p-1 [&_svg]:size-auto"
 				render={render}
 				aria-current={current ? "page" : undefined}
 			>

@@ -8,7 +8,7 @@ import { delay, HttpResponse, http } from "msw";
 import { expect, within } from "storybook/test";
 import preview from "#storybook/preview";
 import { storyApproval } from "@/shell/approval-story.test-support.ts";
-import { revenue } from "@/shell/story-fixtures.test-support.ts";
+import { engineering, revenue } from "@/shell/story-fixtures.test-support.ts";
 import { appHandlers, StoryApp, storyWorkspace } from "@/story-app.test-support.tsx";
 
 /*
@@ -72,6 +72,10 @@ const approvals: WorkspaceApprovals = {
 	],
 };
 
+const attention = http.get(`${API}/workspaces/:workspace/chats/attention`, () =>
+	HttpResponse.json({ waitingApprovals: approvals.waiting.length, unreadForYou: 7 }),
+);
+
 const meta = preview.meta({
 	title: "Views/Approvals",
 	tags: ["ai-generated"],
@@ -90,12 +94,35 @@ const meta = preview.meta({
  * under it, the ones resolved, each with which way it went.
  */
 export const Default = meta.story({
+	beforeEach({ msw }) {
+		msw.use(attention);
+	},
 	play: async ({ canvas }) => {
+		const link = await canvas.findByRole("link", { name: /1 waiting on you/ });
+		await expect(link).toHaveAttribute("aria-current", "page");
+		await expect(canvas.getByRole("link", { name: "Notification settings" })).toHaveAttribute(
+			"href",
+			`/${storyWorkspace.slug}/approvals?settings=notifications`,
+		);
 		const card = await canvas.findByRole("article", { name: /Send quote/ });
 		await expect(card).toHaveTextContent("Acme Retail");
 		await expect(within(card).getByRole("button", { name: /^Allow/ })).toBeVisible();
 		await expect(within(card).getByRole("button", { name: /^Deny/ })).toBeVisible();
 		await expect(canvas.getByRole("link", { name: /Delete deal/ })).toHaveTextContent("Denied");
+	},
+});
+
+/** The bell beside a project opens the workspace's approvals, including requests from elsewhere. */
+export const ProjectRail = meta.story({
+	globals: { viewport: { value: "desktop", isRotated: false } },
+	beforeEach({ msw }) {
+		msw.use(attention);
+	},
+	render: () => <StoryApp path={`/${storyWorkspace.slug}/projects/${engineering.slug}/new`} />,
+	play: async ({ canvas }) => {
+		await canvas.findByRole("navigation", { name: "Projects and bots" });
+		const bell = await canvas.findByRole("link", { name: "Approvals, 1 waiting on you" });
+		await expect(bell).toHaveAttribute("href", `/${storyWorkspace.slug}/approvals`);
 	},
 });
 

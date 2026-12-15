@@ -37,6 +37,7 @@ export function Text({
 	leading = Tag === "p" ? "normal" : "auto",
 	size,
 	weight,
+	tabularNumbers,
 	tone,
 	align,
 	className,
@@ -46,6 +47,8 @@ export function Text({
 	/** Auto uses the line height of the chosen size. Paragraphs default to normal. */
 	leading?: keyof typeof lineHeights;
 	weight?: keyof typeof weights;
+	/** Use for changing counts, timers, and numeric columns where digits should stay aligned. */
+	tabularNumbers?: boolean;
 	/** Always explain an error in words when using the destructive tone. */
 	tone?: keyof typeof tones;
 }) {
@@ -57,6 +60,7 @@ export function Text({
 				Tag === "p" && "m-0",
 				lineHeights[leading],
 				weight && weights[weight],
+				tabularNumbers && "tabular-nums",
 				tone && tones[tone],
 				align && alignments[align],
 				className,
