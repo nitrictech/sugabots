@@ -1,4 +1,4 @@
-import { BookOpen, Lock, X } from "lucide-react";
+import { BookOpen, ChevronLeft, Lock, X } from "lucide-react";
 import { type FormEvent, useId, useState } from "react";
 import { failureMessage } from "@/lib/failure.ts";
 import {
@@ -25,6 +25,7 @@ import {
 	SettingsRow,
 } from "@/ui/patterns/settings-page.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
+import { Button } from "@/ui/primitives/button.tsx";
 import { Dialog } from "@/ui/primitives/dialog.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { Input } from "@/ui/primitives/input.tsx";
@@ -40,11 +41,9 @@ import { RowValue } from "@/ui/primitives/list-row.tsx";
 export function GitHubConnectStep({
 	projectId,
 	onBack,
-	done,
 }: {
 	projectId: string;
 	onBack: () => void;
-	done: () => void;
 }) {
 	const id = useId();
 	const make = useMakeGitHubApp(projectId);
@@ -56,9 +55,18 @@ export function GitHubConnectStep({
 	}
 
 	return (
-		<DialogFormStep onSubmit={submit}>
-			<DialogFormHeader title="GitHub" onBack={onBack} backDisabled={make.isPending} />
-			<DialogFormBody>
+		<>
+			<Button
+				variant="ghost"
+				size="sm"
+				className="self-start"
+				onClick={onBack}
+				disabled={make.isPending}
+			>
+				<ChevronLeft data-icon="inline-start" aria-hidden />
+				Back
+			</Button>
+			<form onSubmit={submit} className="flex flex-col gap-4">
 				<div className="flex flex-col items-center gap-1.5 pb-1 text-center">
 					<ConnectorMark markId="github" name="GitHub" />
 					<span className="text-xs text-muted-foreground">
@@ -81,14 +89,13 @@ export function GitHubConnectStep({
 					</SettingsControlRow>
 				</SettingsGroup>
 				{make.error && <Alert variant="destructive">{failureMessage(make.error)}</Alert>}
-			</DialogFormBody>
-			<DialogFormFooter
-				onCancel={done}
-				cancelDisabled={make.isPending}
-				action="Make on GitHub"
-				actionDisabled={make.isPending}
-			/>
-		</DialogFormStep>
+				<div className="flex justify-end gap-2">
+					<Button type="submit" disabled={make.isPending}>
+						Make on GitHub
+					</Button>
+				</div>
+			</form>
+		</>
 	);
 }
 
