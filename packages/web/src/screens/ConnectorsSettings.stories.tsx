@@ -219,6 +219,12 @@ export const AddingAnApp = meta.story({
 		await userEvent.click(await within(list).findByRole("button", { name: /^Jira/ }));
 		const step = await screen.findByRole("region", { name: "Jira" });
 		await expect(within(step).getByRole("button", { name: /Connect Jira/ })).toBeInTheDocument();
+		// Whose bots will use the member's account.
+		await expect(
+			within(step).getByText(
+				`${revenue.name}'s bots will use Jira with the account you sign in with.`,
+			),
+		).toBeVisible();
 	},
 });
 
@@ -323,6 +329,25 @@ export const Editor = meta.story({
 	},
 });
 
+/** The same for an editor: who to ask for a connector, and nothing to add. */
+export const OwnEmptyBesideBotsOwnForAnEditor = meta.story({
+	beforeEach({ msw }) {
+		msw.use(
+			http.get(`${API}/projects/:projectId/connectors`, () => HttpResponse.json([])),
+			...botConnectorHandlers(botsOwn),
+			...appHandlers({ role: "editor", projects: editorProjects }),
+		);
+	},
+	play: async ({ canvas }) => {
+		const own = await canvas.findByRole("region", { name: `${revenue.name}'s own` });
+		await expect(
+			within(own).getByText(`Ask someone who manages ${revenue.name} to add one.`),
+		).toBeVisible();
+		await expect(within(own).queryByRole("link", { name: "Add connector" })).toBeNull();
+		await expect(within(own).queryByRole("button", { name: "Add connector" })).toBeNull();
+	},
+});
+
 /** On a phone: each row says what its tools are set to, and opens to change them. */
 export const Phone = meta.story({
 	globals: { viewport: { value: "iphone12", isRotated: false } },
@@ -395,6 +420,29 @@ export const BotsOwnConnectors = meta.story({
 		await expect(
 			await canvas.findByRole("switch", { name: "Growth Desk's Billing API", checked: true }),
 		).toBeInTheDocument();
+	},
+});
+
+/**
+ * None of the project's own beside its bots' own: a row under its own heading
+ * with Add connector, not the empty state that says the page has none.
+ */
+export const OwnEmptyBesideBotsOwn = meta.story({
+	beforeEach({ msw }) {
+		msw.use(
+			http.get(`${API}/projects/:projectId/connectors`, () => HttpResponse.json([])),
+			...botConnectorHandlers(botsOwn),
+		);
+	},
+	play: async ({ canvas }) => {
+		const own = await canvas.findByRole("region", { name: `${revenue.name}'s own` });
+		await expect(within(own).getByText("No connectors yet")).toBeVisible();
+		await expect(
+			within(own).getByText(`Let ${revenue.name}'s bots use GitHub, Linear, Notion and more.`),
+		).toBeVisible();
+		await expect(within(own).getByRole("link", { name: "Add connector" })).toBeVisible();
+		const botsOwn = await canvas.findByRole("region", { name: "Its bots' own" });
+		await expect(within(botsOwn).getByRole("button", { name: /Growth Desk/ })).toBeVisible();
 	},
 });
 
@@ -596,5 +644,46 @@ export const BotsOwnConnectorsFailed = meta.story({
 		await expect(
 			await canvas.findByText("Something went wrong on our side", {}, { timeout: 5000 }),
 		).toBeVisible();
+	},
+});
+
+const serverFailure = { _tag: "InternalServerError", message: "Something went wrong on our side" };
+
+/**
+ * None of the project's own, and its bots' own couldn't be loaded: the empty row
+ * stays, with why the rest is missing, even while they are asked for again.
+ */
+export const OwnEmptyAndBotsOwnFailed = meta.story({
+	beforeEach({ msw }) {
+		msw.use(
+			http.get(`${API}/projects/:projectId/connectors`, () => HttpResponse.json([])),
+			http.get(`${API}/projects/:projectId/bot-connectors`, () =>
+				HttpResponse.json(serverFailure, { status: 500 }),
+			),
+		);
+	},
+	play: async ({ canvas, msw }) => {
+		// A server failure is asked once more before it is shown.
+		await expect(
+			await canvas.findByText(serverFailure.message, {}, { timeout: 5000 }),
+		).toBeVisible();
+		const own = canvas.getByRole("region", { name: `${revenue.name}'s own` });
+		await expect(within(own).getByText("No connectors yet")).toBeVisible();
+
+		// Asked for again, as on coming back to the tab, and held until the row is looked at.
+		const askingAgain = Promise.withResolvers<void>();
+		let askedAgain = false;
+		msw.use(
+			http.get(`${API}/projects/:projectId/bot-connectors`, async () => {
+				askedAgain = true;
+				await askingAgain.promise;
+				return HttpResponse.json(serverFailure, { status: 500 });
+			}),
+		);
+		window.dispatchEvent(new Event("visibilitychange"));
+		await waitFor(() => expect(askedAgain).toBe(true));
+		const ownWhileAsked = canvas.getByRole("region", { name: `${revenue.name}'s own` });
+		await expect(within(ownWhileAsked).getByText("No connectors yet")).toBeVisible();
+		askingAgain.resolve();
 	},
 });

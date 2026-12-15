@@ -412,7 +412,7 @@ export function uiViolations(
 		if (component?.primitive) renderTargets.add(target.openingElement);
 		if (
 			component &&
-			["PageBackLink", "ListRow", "SettingsRow"].includes(component.name) &&
+			["PageBackLink", "PageAddButton", "ListRow", "SettingsRow"].includes(component.name) &&
 			(target.children.length || attributesOf(target.openingElement).has("children"))
 		) {
 			report(

@@ -3,9 +3,11 @@ import { cn } from "cn";
 import { ChevronLeft, Plus } from "lucide-react";
 import type { ComponentProps, ReactElement, ReactNode } from "react";
 
-import { Button } from "./button.tsx";
+import { Button, buttonVariants } from "./button.tsx";
 import { DropdownMenuTrigger } from "./dropdown-menu.tsx";
 import { FLOATING_ON_PHONE } from "./icon-button.tsx";
+import { SIDE_BY_SIDE, useMediaQuery } from "./media.ts";
+import { Tooltip, TooltipContent, TooltipTrigger } from "./tooltip.tsx";
 
 /**
  * Use a link to return to a parent page, or onClick to go back a step within one page.
@@ -75,29 +77,58 @@ export function PageBackBar({
 	);
 }
 
+/** On a phone, a floating plus without the outline. */
+const ADD_ON_PHONE = cn(FLOATING_ON_PHONE, "max-md:border-0 max-md:p-0");
+
 /**
- * Add an item beside a page title. On a phone the same action is a 44px plus with a spoken name.
+ * Add an item beside a page title. On a phone the same action is a 44px plus with a spoken name,
+ * and a tooltip, as an icon button has.
  * With `menu`, it opens the DropdownMenu around it. As another trigger's `render`, such as a
  * ComboboxTrigger's, it takes that trigger's props and ref.
+ * Render an empty link with `render` when adding is a page of its own, so it opens in another tab
+ * too: the button supplies the link's content.
  */
 export function PageAddButton({
 	children,
 	menu = false,
+	render,
 	...props
-}: Omit<ComponentProps<typeof Button>, "children" | "className" | "variant" | "size"> & {
-	children: ReactNode;
-	menu?: boolean;
-}) {
-	const button = (
-		<Button
-			type="button"
-			variant="outline"
-			{...props}
-			className={cn(FLOATING_ON_PHONE, "max-md:border-0 max-md:p-0")}
-		>
+}: { children: ReactNode } & (
+	| (Omit<
+			ComponentProps<typeof Button>,
+			"children" | "className" | "variant" | "size" | "render"
+	  > & { menu?: boolean; render?: never })
+	| { render: ReactElement; menu?: never; onClick?: never; disabled?: never }
+)) {
+	// The label is hidden below Tailwind's `md`, as `max-md:sr-only` says.
+	const labelHidden = !useMediaQuery(SIDE_BY_SIDE);
+	const label = (
+		<>
 			<Plus aria-hidden />
 			<span className="max-md:sr-only">{children}</span>
+		</>
+	);
+	const button = (
+		<Button type="button" variant="outline" {...props} className={ADD_ON_PHONE}>
+			{label}
 		</Button>
 	);
-	return menu ? <DropdownMenuTrigger disabled={props.disabled} render={button} /> : button;
+	return (
+		<Tooltip disabled={!labelHidden}>
+			{render ? (
+				// The link itself, not Base UI's Button, which would announce it as a button.
+				<TooltipTrigger
+					render={render}
+					className={buttonVariants({ variant: "outline", className: ADD_ON_PHONE })}
+				>
+					{label}
+				</TooltipTrigger>
+			) : (
+				<TooltipTrigger
+					render={menu ? <DropdownMenuTrigger disabled={props.disabled} render={button} /> : button}
+				/>
+			)}
+			<TooltipContent side="bottom">{children}</TooltipContent>
+		</Tooltip>
+	);
 }

@@ -113,8 +113,8 @@
 	},
 	"packages/web/src/screens/ConnectorsSettings.tsx": {
 		"<article> classes": 6,
-		"<p> classes": 5,
-		"<span> classes": 15
+		"<p> classes": 3,
+		"<span> classes": 13
 	},
 	"packages/web/src/screens/ContextMeter.tsx": {
 		"<span> classes": 1
@@ -185,7 +185,7 @@
 	"packages/web/src/screens/GitHubConnect.tsx": {
 		"<a> classes": 4,
 		"<p> classes": 6,
-		"<span> classes": 6
+		"<span> classes": 4
 	},
 	"packages/web/src/screens/HtmlFrame.tsx": {
 		"<div> classes": 2,

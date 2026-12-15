@@ -120,6 +120,8 @@ describe("a bot's Connectors page", () => {
 		fireEvent.click(within(list).getByRole("button", { name: /^Notion/ }));
 		const step = await screen.findByRole("region", { name: "Notion" });
 		expect(within(step).queryByRole("radio")).toBeNull();
+		// The bot itself will use the member's account, not "its bots".
+		within(step).getByText(`${linear.name} will use Notion with the account you sign in with.`);
 		fireEvent.click(within(step).getByRole("button", { name: /Connect Notion/ }));
 
 		await waitFor(() =>
@@ -636,7 +638,20 @@ describe("coming back from a connector sign-in", () => {
 		});
 		await screen.findByRole("navigation", { name: `${triager.name}'s pages` });
 		await screen.findByText(`No connectors for ${triager.name} yet`);
-		expect(screen.queryByText(/Signing in did not finish/)).toBeNull();
+		expect(screen.queryByText(/Signing in didn't finish/)).toBeNull();
+	});
+
+	it("says why a sign-in did not finish beside a bot's empty row, rather than filling the page", async () => {
+		serveConnectors();
+		mount(
+			`/connectors/oauth/return?workspace=${project.workspaceId}&project=${linear.defaultProjectId}&oauth_error=refused`,
+		);
+
+		const why = "Signing in didn't finish: The server's sign-in was refused or canceled.";
+		await screen.findByText(why);
+		await screen.findByText("No connectors yet");
+		// Still said beside the row, not replaced by it.
+		screen.getByText(why);
 	});
 
 	it("says what went wrong when the sign-in never reached a bot", async () => {
