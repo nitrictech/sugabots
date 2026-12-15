@@ -287,7 +287,7 @@ export const LongNamesOnAPhone = meta.story({
 	},
 });
 
-/** A document opened from Files can be renamed from its actions beside the title. */
+/** Rename an open document by clicking its title or choosing Rename file in File actions. */
 export const ListWithOneOpen = meta.story({
 	render: function OpenDocument() {
 		const [title, setTitle] = useState(plan.title);
@@ -308,20 +308,28 @@ export const ListWithOneOpen = meta.story({
 	},
 	play: async ({ canvas, userEvent }) => {
 		const actions = canvas.getByRole("button", { name: "File actions" });
-		const startRename = async () => {
+		const startFromMenu = async () => {
 			await userEvent.click(actions);
 			await userEvent.click(await screen.findByRole("menuitem", { name: "Rename file" }));
 			await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
 			await waitFor(() => expect(canvas.getByRole("textbox", { name: "File name" })).toHaveFocus());
 		};
-		await startRename();
+		const titleButton = () => canvas.getByRole("button", { name: `${plan.title}, rename file` });
+		await userEvent.click(titleButton());
+		const input = canvas.getByRole("textbox", { name: "File name" });
+		await expect(input).toHaveFocus();
+		await expect(input).toHaveValue(plan.title);
+		await userEvent.keyboard("{Escape}");
+		await waitFor(() => expect(titleButton()).toHaveFocus());
+		await startFromMenu();
 		await userEvent.keyboard("{Escape}");
 		await waitFor(() => expect(actions).toHaveFocus());
-		await startRename();
+		await startFromMenu();
 		await userEvent.keyboard("{Enter}");
 		await expect(renameFile).not.toHaveBeenCalledWith(plan.title);
-		await startRename();
+		await userEvent.click(titleButton());
 		await userEvent.keyboard("Outreach brief{Enter}");
+		await expect(renameFile).toHaveBeenCalledWith("Outreach brief");
 		await expect(await canvas.findByRole("heading", { name: "Outreach brief" })).toBeVisible();
 	},
 });

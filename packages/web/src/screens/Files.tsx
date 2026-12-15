@@ -237,7 +237,8 @@ function FileTitle({
 	onRename?: (title: string) => Promise<void>;
 	onDelete?: () => void;
 }) {
-	const [editing, setEditing] = useState<string>();
+	const [editing, setEditing] = useState<{ title: string; from: "title" | "menu" }>();
+	const titleButton = useRef<HTMLButtonElement>(null);
 	const actionsButton = useRef<HTMLButtonElement>(null);
 	const input = useRef<HTMLInputElement>(null);
 
@@ -247,17 +248,38 @@ function FileTitle({
 			<span className="min-w-0">
 				<FileNameInput
 					input={input}
-					initialTitle={editing}
+					initialTitle={editing.title}
 					onRename={onRename}
 					onFinish={(returnFocus) => {
 						setEditing(undefined);
-						if (returnFocus)
-							requestAnimationFrame(() => {
-								if (document.activeElement === document.body) actionsButton.current?.focus();
-							});
+						if (!returnFocus) return;
+						const trigger = editing.from === "title" ? titleButton : actionsButton;
+						requestAnimationFrame(() => {
+							if (document.activeElement === document.body) trigger.current?.focus();
+						});
 					}}
 				/>
 			</span>
+		);
+	} else if (onRename) {
+		name = (
+			<Tooltip>
+				<TooltipTrigger
+					closeOnClick
+					render={
+						<Button
+							ref={titleButton}
+							variant="ghost"
+							className="min-w-0 shrink"
+							aria-label={`${title}, rename file`}
+							onClick={() => setEditing({ title, from: "title" })}
+						>
+							<span className="truncate">{title}</span>
+						</Button>
+					}
+				/>
+				<TooltipContent side="bottom">Rename file</TooltipContent>
+			</Tooltip>
 		);
 	}
 	if (!onRename && !onDelete) return name;
@@ -279,7 +301,7 @@ function FileTitle({
 					finalFocus={editing !== undefined ? input : undefined}
 				>
 					{onRename && (
-						<DropdownMenuItem onClick={() => setEditing(title)}>
+						<DropdownMenuItem onClick={() => setEditing({ title, from: "menu" })}>
 							<Pencil aria-hidden /> Rename file
 						</DropdownMenuItem>
 					)}
