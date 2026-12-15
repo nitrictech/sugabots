@@ -1,19 +1,17 @@
 import { useRender } from "@base-ui/react/use-render";
 import { Link, useMatchRoute } from "@tanstack/react-router";
 import { cn } from "cn";
-import { House, ShieldCheck } from "lucide-react";
+import { Bell, House } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { useAttentionCounts } from "@/lib/chats.ts";
+import { approvalsLink } from "@/lib/links.ts";
 import { useOpenSettings } from "@/lib/open-settings.ts";
 import { useSession } from "@/lib/session.ts";
 import { MemberAvatar } from "@/screens/member-avatar.tsx";
-import { Badge } from "@/ui/primitives/badge.tsx";
+import { ApprovalsBadge } from "@/shell/ApprovalsBadge.tsx";
 
 /** The phone's three places, along the foot of the screen, in their order there. */
 const TABS = ["home", "approvals", "you"] as const;
-
-/** The most the Approvals badge counts; more shows as this with a plus. */
-const MAX_COUNTED = 99;
 
 type MobileTab = (typeof TABS)[number];
 
@@ -50,20 +48,11 @@ export function MobileTabBar() {
 					label="Home"
 				/>
 				<TabLink
-					render={<Link from="/$workspace" to="./approvals" />}
+					render={<Link {...approvalsLink()} />}
 					current={tab === "approvals"}
-					icon={<ShieldCheck />}
+					icon={<Bell />}
 					label="Approvals"
-					count={
-						waitingApprovals > 0 && (
-							<Badge>
-								<span aria-hidden>
-									{waitingApprovals > MAX_COUNTED ? `${MAX_COUNTED}+` : waitingApprovals}
-								</span>
-								<span className="sr-only">{waitingApprovals} waiting on you</span>
-							</Badge>
-						)
-					}
+					count={<ApprovalsBadge waiting={waitingApprovals} />}
 				/>
 				<TabLink
 					render={<Link from="/$workspace" to="./you" />}
@@ -108,7 +97,7 @@ function TabLink({
 				<>
 					<span className="relative grid size-6 place-items-center [&>svg]:size-6 [&>svg]:stroke-2">
 						{icon}
-						{count && <span className="absolute -top-1.5 left-3.5">{count}</span>}
+						{count && <span className="absolute -top-1.5 left-4">{count}</span>}
 					</span>
 					{label}
 				</>

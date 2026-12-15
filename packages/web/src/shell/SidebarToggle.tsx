@@ -1,4 +1,11 @@
+import { Link, useMatchRoute } from "@tanstack/react-router";
+import { Bell } from "lucide-react";
+import { useAttentionCounts } from "@/lib/chats.ts";
+import { approvalsLink } from "@/lib/links.ts";
 import { useInShell } from "@/lib/sidebar-open.tsx";
+import { ApprovalsBadge } from "@/shell/ApprovalsBadge.tsx";
+import { useNestedSidebarOpen } from "@/shell/Sidebar.tsx";
+import { buttonVariants } from "@/ui/primitives/button.tsx";
 import { Separator } from "@/ui/primitives/separator.tsx";
 import { SidebarTrigger, useSidebar } from "@/ui/primitives/sidebar.tsx";
 
@@ -13,15 +20,31 @@ export function SidebarToggle() {
 }
 
 function ShellSidebarToggle() {
-	const { isMobile } = useSidebar();
+	const { isMobile, open } = useSidebar();
 	if (isMobile) return null;
 	return (
 		<>
 			<SidebarTrigger className="-ml-1" />
+			{!open && <FoldedSidebarApprovals />}
 			<Separator
 				orientation="vertical"
 				className="mr-2 data-vertical:h-4 data-vertical:self-auto"
 			/>
 		</>
+	);
+}
+
+/** A folded workspace sidebar disappears. A bot or project keeps its bell on the rail. */
+function FoldedSidebarApprovals() {
+	const matchRoute = useMatchRoute();
+	const hasRail = useNestedSidebarOpen();
+	const { waitingApprovals } = useAttentionCounts();
+	if (hasRail || matchRoute({ to: "/$workspace/approvals" })) return null;
+	return (
+		<Link {...approvalsLink()} className={buttonVariants({ variant: "ghost" })}>
+			<Bell />
+			Approvals
+			<ApprovalsBadge waiting={waitingApprovals} />
+		</Link>
 	);
 }

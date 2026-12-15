@@ -72,6 +72,7 @@ const meta = preview.meta({
 		</SidebarProvider>
 	),
 	args: {
+		waitingApprovals: 1,
 		assistants: [{ bot: chief, ...nothing }],
 		projects: projectStandings,
 		bots: botStandings,
@@ -97,14 +98,14 @@ const meta = preview.meta({
 });
 
 /**
- * Default: the workspace's sidebar, as on Approvals or a page of the workspace's
- * own: the Personal Assistant first, then the projects and the bots, and Settings
- * in the foot. A private project or bot, and a personal bot, carries a lock at
+ * The workspace sidebar lists Approvals above the Personal Assistant, projects
+ * and bots. A private project or bot, and a personal bot, carries a lock at
  * the corner of its tile or face. Opening a project narrows it to the rail; see
  * Owner open.
  */
 export const Default = meta.story({
 	play: async ({ canvas }) => {
+		await expect(canvas.getByRole("link", { name: "Approvals 1 waiting on you" })).toBeVisible();
 		await expect(canvas.getByRole("link", { name: chief.name })).toBeVisible();
 		const projects = canvas.getByRole("group", { name: "Projects" });
 		await expect(projects).toBeVisible();
@@ -120,7 +121,7 @@ export const Default = meta.story({
 	},
 });
 
-/** A long list scrolls between Search and the account menu in the resizable sidebar. */
+/** Search and Approvals stay in view while the member scrolls through projects. */
 export const ManyProjects = meta.story({
 	globals: { viewport: { value: "desktop", isRotated: false } },
 	beforeEach({ msw }) {
@@ -137,10 +138,14 @@ export const ManyProjects = meta.story({
 		const sidebar = within(await canvas.findByRole("navigation", { name: "Sidebar" }));
 		await sidebar.findByText("Launch 30");
 		const search = sidebar.getByRole("button", { name: "Search" });
+		const approvals = sidebar.getByRole("link", { name: "Approvals" });
 		const account = sidebar.getByRole("button", { name: /^Account:/ });
 		const lastLink = sidebar.getByRole("link", { name: "All bots" });
 		lastLink.scrollIntoView({ block: "nearest" });
 		await expect(search.getBoundingClientRect().top).toBeGreaterThanOrEqual(0);
+		await expect(approvals.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+			search.getBoundingClientRect().bottom,
+		);
 		await expect(account.getBoundingClientRect().bottom).toBeLessThanOrEqual(window.innerHeight);
 		await expect(lastLink.getBoundingClientRect().bottom).toBeLessThanOrEqual(
 			account.getBoundingClientRect().top,
@@ -228,6 +233,7 @@ function signedInAsStoryMember(Story: () => React.ReactNode) {
 const revenueOpen = {
 	rail: (
 		<IconRail
+			waitingApprovals={1}
 			assistants={[{ bot: chief, ...nothing }]}
 			projects={projectStandings}
 			bots={botStandings}
@@ -259,6 +265,7 @@ export const OwnerOpen = meta.story({
 	decorators: [signedInAsStoryMember],
 	args: revenueOpen,
 	play: async ({ canvas }) => {
+		await expect(canvas.getByRole("link", { name: "Approvals, 1 waiting on you" })).toBeVisible();
 		const rail = canvas.getByRole("navigation", { name: "Projects and bots" });
 		await expect(
 			within(rail).getByRole("link", { name: `${revenue.name}, Private project` }),
@@ -354,10 +361,11 @@ export const SeveralAssistants = meta.story({
 	},
 	play: async ({ canvas }) => {
 		const sidebar = canvas.getByRole("navigation", { name: "Sidebar" });
-		const links = within(sidebar).getAllByRole("link");
-		await expect(links[0]).toHaveAccessibleName(chief.name);
-		await expect(links[0]).toHaveAttribute("aria-current", "page");
-		await expect(links[1]).toHaveAccessibleName(new RegExp(`^${deputy.name}`));
-		await expect(links[1]).not.toHaveAttribute("aria-current");
+		const [approvals, first, second] = within(sidebar).getAllByRole("link");
+		await expect(approvals).toHaveAccessibleName(/^Approvals/);
+		await expect(first).toHaveAccessibleName(chief.name);
+		await expect(first).toHaveAttribute("aria-current", "page");
+		await expect(second).toHaveAccessibleName(new RegExp(`^${deputy.name}`));
+		await expect(second).not.toHaveAttribute("aria-current");
 	},
 });
