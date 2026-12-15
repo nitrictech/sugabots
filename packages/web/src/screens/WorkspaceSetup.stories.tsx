@@ -33,6 +33,7 @@ const placeholder = {
 	workspaceId: WORKSPACE,
 	name: "Personal Assistant",
 	handle: "personal-assistant",
+	address: "personal-assistant",
 	description: "Your guide to the workspace.",
 	color: "sky",
 	eyes: "pill",
