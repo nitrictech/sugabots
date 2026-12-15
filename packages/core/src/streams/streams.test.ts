@@ -1053,6 +1053,32 @@ describe.skipIf(!process.env.DATABASE_URL)("following streams, which prove again
 		});
 	});
 
+	describe("a change to a bot", () => {
+		it("tells those who reach the bot, and nobody else", async () => {
+			const world = await staffed();
+			const ed = await signedIn.member(world.ed);
+			const edHears = await following(ed, "events.followWorkspace", { workspace: world.workspace });
+			const erin = await following(await signedIn.member(world.erin), "events.followWorkspace", {
+				workspace: world.workspace,
+			});
+
+			await call(ed, "bots.update", {
+				botId: world.mine.id,
+				changes: { description: "Keeps notes." },
+			});
+			const sentinel = streamEvent("chat.changed", { chatId: world.chat });
+			await commit(workspaceStream(world.workspace), Audience.forWorkspace(sentinel));
+
+			const heard = await edHears.next();
+			expect(heard !== "ended" && heard.event).toEqual(
+				streamEvent("bot.changed", { botId: world.mine.id }),
+			);
+			// Only Ed reaches his personal bot.
+			const erinHeard = await erin.next();
+			expect(erinHeard !== "ended" && erinHeard.event).toEqual(sentinel);
+		});
+	});
+
 	describe("losing what it follows", () => {
 		const followWith = async (
 			world: Awaited<ReturnType<typeof staffed>>,

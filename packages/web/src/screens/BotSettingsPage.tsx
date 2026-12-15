@@ -292,18 +292,12 @@ function LookEditor({
 	savePending: boolean;
 	done: () => void;
 }) {
-	const [avatar, setAvatar] = useState<Avatar>({
-		color: bot.color,
-		shape: bot.shape,
-		eyes: bot.eyes,
-	});
+	// Parts left alone follow changes made elsewhere while the dialog is open.
+	const [edits, setEdits] = useState<Partial<Avatar>>({});
+	const avatar = { ...bot, ...edits };
 	const [part, setPart] = useState<Part>("shape");
 	const [failure, setFailure] = useState<string>();
-	const change: BotUpdate = {
-		...(avatar.color !== bot.color && { color: avatar.color }),
-		...(avatar.shape !== bot.shape && { shape: avatar.shape }),
-		...(avatar.eyes !== bot.eyes && { eyes: avatar.eyes }),
-	};
+	const change = changedAvatarParts(bot, avatar);
 	const changed = Object.keys(change).length > 0;
 
 	async function submit(event: FormEvent) {
@@ -346,7 +340,7 @@ function LookEditor({
 						part={part}
 						avatar={avatar}
 						onPartChange={setPart}
-						onChange={(parts) => setAvatar((was) => ({ ...was, ...parts }))}
+						onChange={(parts) => setEdits(changedAvatarParts(bot, { ...avatar, ...parts }))}
 					/>
 				</AvatarEditorLayout>
 			</DialogFormBody>
@@ -357,6 +351,14 @@ function LookEditor({
 			/>
 		</DialogForm>
 	);
+}
+
+function changedAvatarParts(saved: Avatar, avatar: Avatar): Partial<Avatar> {
+	return {
+		...(avatar.color !== saved.color && { color: avatar.color }),
+		...(avatar.shape !== saved.shape && { shape: avatar.shape }),
+		...(avatar.eyes !== saved.eyes && { eyes: avatar.eyes }),
+	};
 }
 
 /**

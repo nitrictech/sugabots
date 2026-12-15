@@ -1,4 +1,4 @@
-import type { Automation } from "@sugabots/contracts";
+import { type Automation, streamEvent } from "@sugabots/contracts";
 import { Conflict, InternalServerError } from "@sugabots/contracts/http";
 import { automationTriggers, type TestConnector } from "@sugabots/contracts/testing";
 import { userText } from "@sugabots/errors";
@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	apiAnswers,
 	bots,
+	controlledEventStream,
 	juno,
 	linear,
 	MODELS,
@@ -64,6 +65,17 @@ function rosterAnswers(change: Partial<typeof linear>): void {
 	client.api.bots.list.mockReturnValue(
 		Effect.succeed(bots.map((one) => (one.id === linear.id ? { ...one, ...change } : one))),
 	);
+}
+
+/** Another member saves changes while this bot's settings are open. */
+function mountWithBotUpdates() {
+	const updates = controlledEventStream();
+	client.events.workspace.mockReturnValue(updates.stream);
+	mount(page);
+	return (changes: Partial<typeof linear>) => {
+		rosterAnswers(changes);
+		updates.emit(streamEvent("bot.changed", { botId: linear.id }));
+	};
 }
 
 /** Opens the menu of models the bot can be moved to, from its Model row. */
@@ -338,6 +350,28 @@ describe("an admin", () => {
 		expect(client.api.bots.update).not.toHaveBeenCalled();
 	});
 
+	it("refreshes untouched fields but keeps a draft and focus until Escape restores the latest instructions", async () => {
+		const publish = mountWithBotUpdates();
+		const instructions = await screen.findByRole("textbox", { name: "Instructions" });
+		instructions.focus();
+		fireEvent.change(instructions, { target: { value: "Still writing." } });
+
+		publish({
+			name: "Linear Steward",
+			description: "Reviews new issues.",
+			instructions: "Check for duplicates.",
+		});
+
+		await screen.findByDisplayValue("Reviews new issues.");
+		screen.getByDisplayValue("Linear Steward");
+		expect(document.activeElement).toBe(instructions);
+		expect(screen.getByDisplayValue("Still writing.")).toBe(instructions);
+		fireEvent.keyDown(instructions, { key: "Escape" });
+		expect(screen.getByDisplayValue("Check for duplicates.")).toBe(instructions);
+		fireEvent.blur(instructions);
+		expect(client.api.bots.update).not.toHaveBeenCalled();
+	});
+
 	it("renames the bot when you leave its name", async () => {
 		answers({ name: "Linear Steward" });
 		mount(page);
@@ -424,6 +458,24 @@ describe("an admin", () => {
 		expect(client.api.bots.update).toHaveBeenCalledOnce();
 		await waitFor(() =>
 			expect(screen.queryByRole("dialog", { name: `${linear.name}'s avatar` })).toBeNull(),
+		);
+	});
+
+	it("saves only the eyes when someone else changes the color while the avatar is open", async () => {
+		const publish = mountWithBotUpdates();
+		const avatar = within(await openAvatar());
+		fireEvent.click(avatar.getByRole("tab", { name: "Eyes" }));
+		fireEvent.click(avatar.getByRole("radio", { name: "wink" }));
+
+		publish({ color: "rose" });
+		await avatar.findByRole("radio", { name: "rose", checked: true });
+		answers({ color: "rose", eyes: "wink" });
+		fireEvent.click(avatar.getByRole("button", { name: "Save" }));
+		await waitFor(() =>
+			expect(client.api.bots.update).toHaveBeenCalledWith({
+				params: { botId: linear.id },
+				payload: { changes: { eyes: "wink" } },
+			}),
 		);
 	});
 

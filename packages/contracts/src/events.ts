@@ -167,6 +167,12 @@ const eventPayloadSchemas = {
 	 */
 	"member.changed": Schema.Struct({ memberId: uuidSchema }),
 	/**
+	 * Something about the bot `botId` changed other than who reaches it, such
+	 * as its name or its instructions; sent to those who reach it, so a client
+	 * refetches what shows it.
+	 */
+	"bot.changed": Schema.Struct({ botId: uuidSchema }),
+	/**
 	 * The session `sessionId` ended: its member signed out, or it was revoked.
 	 * Every stream and desktop viewer opened with it ends; no client is sent it.
 	 */
@@ -229,6 +235,7 @@ const durableEventTypeSchema = Schema.Literals([
 	"chat.nested_chat_changed",
 	"reach.changed",
 	"member.changed",
+	"bot.changed",
 	"session.ended",
 	"notification",
 	"approvals.changed",
@@ -344,6 +351,7 @@ export const workspaceUpdateEventSchema = Schema.Union([
 	withEnvelope("chat.nested_chat_changed", P["chat.nested_chat_changed"]),
 	withEnvelope("reach.changed", P["reach.changed"]),
 	withEnvelope("member.changed", P["member.changed"]),
+	withEnvelope("bot.changed", P["bot.changed"]),
 	withEnvelope("ready", P.ready.schema),
 	withEnvelope("reset", P.reset.schema),
 ]);
