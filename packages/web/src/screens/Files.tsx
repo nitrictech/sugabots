@@ -355,7 +355,8 @@ function FileActions({
 	return (
 		<DropdownMenu>
 			<IconButton
-				label={label}
+				label="File actions"
+				aria-label={label}
 				shape="square"
 				floatsOnPhone={inHeader}
 				className={inHeader ? undefined : "after:absolute after:inset-0"}

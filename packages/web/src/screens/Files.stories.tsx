@@ -377,6 +377,9 @@ export const RenameFromTheList = meta.story({
 	),
 	play: async ({ args, canvas, userEvent }) => {
 		const actions = canvas.getByRole("button", { name: `File actions for ${plan.title}` });
+		await userEvent.hover(actions);
+		await waitFor(() => expect(screen.getByText("File actions")).toBeVisible());
+		await expect(actions).toHaveAccessibleName(`File actions for ${plan.title}`);
 		await userEvent.click(actions);
 		await screen.findByRole("menu", { name: "File actions" });
 		await expect(screen.getAllByRole("menuitem").map((item) => item.textContent?.trim())).toEqual([
