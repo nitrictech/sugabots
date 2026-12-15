@@ -74,10 +74,17 @@ import { CrumbSeparator, OwnerCrumb, OwnerPageCrumb } from "@/shell/BotCrumb.tsx
 import { DirectoryBody, Page } from "@/shell/Page.tsx";
 import { type CloseStage, Stage } from "@/shell/Stage.tsx";
 import { DeleteDialog } from "@/ui/patterns/delete-dialog.tsx";
+import {
+	DialogForm,
+	DialogFormBody,
+	DialogFormFooter,
+	DialogFormHeader,
+} from "@/ui/patterns/dialog-form.tsx";
 import { EmptyState } from "@/ui/patterns/empty-state.tsx";
 import { Alert, AlertDescription, AlertTitle } from "@/ui/primitives/alert.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/ui/primitives/card.tsx";
+import { Dialog } from "@/ui/primitives/dialog.tsx";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -91,14 +98,6 @@ import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { Input } from "@/ui/primitives/input.tsx";
 import { Item, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@/ui/primitives/item.tsx";
 import { Row, Stack } from "@/ui/primitives/layout.tsx";
-import {
-	ResponsiveDialog,
-	ResponsiveDialogBody,
-	ResponsiveDialogContent,
-	ResponsiveDialogFooter,
-	ResponsiveDialogForm,
-	ResponsiveDialogHeader,
-} from "@/ui/primitives/responsive-dialog.tsx";
 import { Skeleton } from "@/ui/primitives/skeleton.tsx";
 import { SpacedText } from "@/ui/primitives/spaced-text.tsx";
 import { Spinner } from "@/ui/primitives/spinner.tsx";
@@ -493,7 +492,7 @@ function FileDirectory({
 				</CardContent>
 			</Card>
 			{dialog?.action === "rename" && renameFile && (
-				<ResponsiveDialog
+				<Dialog
 					key={dialog.opening}
 					open={dialog.open}
 					onOpenChange={(open) => {
@@ -505,7 +504,7 @@ function FileDirectory({
 						onRename={(title) => renameFile(dialog.file.id, title)}
 						onRenamed={closeDialog}
 					/>
-				</ResponsiveDialog>
+				</Dialog>
 			)}
 			{dialog?.action === "delete" && deleteFile && (
 				<DeleteFileDialog
@@ -541,35 +540,33 @@ function RenameFileForm({
 		if (await save(() => onRename(next))) onRenamed();
 	}
 	return (
-		<ResponsiveDialogContent width="compact">
-			<ResponsiveDialogHeader title="Rename file" />
-			<ResponsiveDialogForm onSubmit={(event) => void submit(event)}>
-				<ResponsiveDialogBody>
-					<Field>
-						<FieldLabel htmlFor={nameId}>Name</FieldLabel>
-						<Input
-							id={nameId}
-							value={name}
-							onChange={(event) => setName(event.target.value)}
-							maxLength={MAX_FILE_TITLE_CHARACTERS}
-							autoComplete="off"
-						/>
-					</Field>
-					{failure !== undefined && (
-						<Alert variant="destructive">
-							<CircleAlert />
-							<AlertTitle>Couldn't rename the file</AlertTitle>
-							<AlertDescription>{failureMessage(failure)}</AlertDescription>
-						</Alert>
-					)}
-				</ResponsiveDialogBody>
-				<ResponsiveDialogFooter busy={pending}>
-					<Button type="submit" disabled={pending || next === "" || next === title}>
-						Save
-					</Button>
-				</ResponsiveDialogFooter>
-			</ResponsiveDialogForm>
-		</ResponsiveDialogContent>
+		<DialogForm width="compact" onSubmit={(event) => void submit(event)}>
+			<DialogFormHeader title="Rename file" />
+			<DialogFormBody>
+				<Field>
+					<FieldLabel htmlFor={nameId}>Name</FieldLabel>
+					<Input
+						id={nameId}
+						value={name}
+						onChange={(event) => setName(event.target.value)}
+						maxLength={MAX_FILE_TITLE_CHARACTERS}
+						autoComplete="off"
+					/>
+				</Field>
+				{failure !== undefined && (
+					<Alert variant="destructive">
+						<CircleAlert />
+						<AlertTitle>Couldn't rename the file</AlertTitle>
+						<AlertDescription>{failureMessage(failure)}</AlertDescription>
+					</Alert>
+				)}
+			</DialogFormBody>
+			<DialogFormFooter
+				action="Save"
+				actionDisabled={pending || next === "" || next === title}
+				cancelDisabled={pending}
+			/>
+		</DialogForm>
 	);
 }
 
