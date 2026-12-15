@@ -6,7 +6,7 @@ import { backToOwner, HeaderBack } from "@/screens/ChatHeader.tsx";
 import { CrumbSeparator } from "@/shell/BotCrumb.tsx";
 import { SidebarToggle } from "@/shell/SidebarToggle.tsx";
 import { Separator } from "@/ui/primitives/separator.tsx";
-import { Text } from "@/ui/primitives/typography.tsx";
+import { Heading, Text } from "@/ui/primitives/typography.tsx";
 
 /**
  * Where a page sits on a phone: one of its tabs, titled large with no Back,
@@ -99,19 +99,11 @@ export function PageHeader({
 					<CrumbSeparator />
 				</span>
 			)}
-			<h1
-				className={cn(
-					"m-0 min-w-0 flex-1 truncate font-medium text-sm max-md:font-semibold",
-					tab
-						? "max-md:text-3xl max-md:tracking-tight"
-						: // Centred between Back and the actions, as a phone's own titles are.
-							"max-md:text-center max-md:text-base",
-				)}
-			>
+			<Heading level={1} variant={tab ? "page" : "subpage"} className="min-w-0 flex-1 truncate">
 				{title}
-			</h1>
+			</Heading>
 			{actions}
-			{/* With no action, room as wide as one, so the title stays centred. */}
+			{/* With no action, room as wide as one, so the title stays centered. */}
 			{!tab && !actions && <span aria-hidden className="size-11 shrink-0 md:hidden" />}
 			{/* Over the header's last pixel of padding, where a bottom border would sit. */}
 			<Separator className="absolute inset-x-0 bottom-0 max-md:hidden" />

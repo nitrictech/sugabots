@@ -13,6 +13,18 @@ export const PageTitle = meta.story({
 	args: { level: 1, size: "3xl", children: "Workspace settings" },
 });
 
+/** A tab title grows on a phone and stays compact in the desktop header. */
+export const TabTitle = meta.story({
+	args: { level: 1, variant: "page", children: "Projects" },
+	globals: { viewport: { value: "mobile1" } },
+});
+
+/** A subpage title centers between Back and the actions on a phone. */
+export const SubpageTitle = meta.story({
+	args: { level: 1, variant: "subpage", children: "Members" },
+	globals: { viewport: { value: "mobile1" } },
+});
+
 /** Two sections have the same rank even when one is visually quieter. */
 export const Sections = meta.story({
 	args: { level: 2, size: "lg", children: "Members" },

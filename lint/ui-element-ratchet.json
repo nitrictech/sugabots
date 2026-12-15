@@ -463,9 +463,6 @@
 		"<time> classes": 9,
 		"<ul> classes": 2
 	},
-	"packages/web/src/shell/Page.tsx": {
-		"<h1> classes": 6
-	},
 	"packages/web/src/shell/SearchDialog.tsx": {
 		"<div> classes": 3,
 		"<p> classes": 12

@@ -43,6 +43,13 @@ import {
 import { type FileAsWritten, FileCards, FileCardView } from "./FileCards.tsx";
 import { FileBreadcrumb, FileEditorStageView, FileListView, FileStageView } from "./Files.tsx";
 import { useFileChat } from "./file-chat.ts";
+import {
+	BUSY_EARLIER_COUNT,
+	BUSY_TODAY_COUNT,
+	BUSY_YESTERDAY_COUNT,
+	busyNow,
+	busyProjectFiles,
+} from "./file-list-story.test-support.ts";
 import { PagesFromContentOrigin } from "./HtmlFrame.tsx";
 import { LiveFileEditor } from "./LiveFileEditor.tsx";
 import { useHeldLiveDocument } from "./live-document-story.test-support.ts";
@@ -96,8 +103,8 @@ const brief: ListedMessageFile = {
 	contentType: "text/csv",
 	size: 48_200,
 	author: "Kim Lee",
-	createdAt: "2026-10-01T07:55:00.000Z",
-	updatedAt: "2026-10-01T08:00:00.000Z",
+	createdAt: "2026-09-30T09:30:00.000Z",
+	updatedAt: "2026-09-30T09:30:00.000Z",
 };
 
 const versions: ListedFileVersion[] = [
@@ -162,10 +169,9 @@ const renameFile = fn<(name: string) => void>();
 const newFile = { create: createFile, importFile: fn() };
 
 /**
- * A project's files, the newest change first. One a bot wrote shows its kind,
- * version and who made it, and opens in the editor; one sent on a message
- * shows its size and who sent it, and opens on its own. New file starts a
- * document, a slide deck or an import.
+ * A project's files grouped by when they last changed. Files a bot wrote
+ * open in the editor and show their kind, version and author. Attachments
+ * open separately and show their size and who sent them.
  */
 export const List = meta.story({
 	render: () => (
@@ -177,12 +183,14 @@ export const List = meta.story({
 		/>
 	),
 	play: async ({ canvas, userEvent }) => {
+		const title = canvas.getByRole("heading", { level: 1, name: "Files" });
+		await expect(title.closest("header")).toHaveTextContent(`${revenue.name}/Files`);
 		// The row link covers the icon and time but leaves File actions clickable.
 		function hitAtCenter(target: Element) {
 			const { x, y, width, height } = target.getBoundingClientRect();
 			return target.ownerDocument.elementFromPoint(x + width / 2, y + height / 2);
 		}
-		for (const row of within(canvas.getByRole("table", { name: "Files" })).getAllByRole("row")) {
+		for (const row of canvas.getAllByRole("listitem")) {
 			const link = within(row).getByRole("link");
 			const icon = row.querySelector("svg");
 			if (!icon) throw new Error("Missing file icon");
@@ -193,6 +201,13 @@ export const List = meta.story({
 			const actions = within(row).getByRole("button", { name: /File actions for/ });
 			await expect(hitAtCenter(actions)?.closest("button")).toBe(actions);
 		}
+		await userEvent.click(canvas.getByRole("searchbox", { name: "Filter files" }));
+		await userEvent.tab();
+		await expect(canvas.getByRole("link", { name: /Q4 outreach review/ })).toHaveFocus();
+		await userEvent.tab();
+		await expect(
+			canvas.getByRole("button", { name: `File actions for ${deck.title}` }),
+		).toHaveFocus();
 		await userEvent.click(canvas.getByRole("button", { name: "New file" }));
 		await userEvent.click(await screen.findByRole("menuitem", { name: "Document" }));
 		await expect(createFile).toHaveBeenCalledWith("markdown");
@@ -213,6 +228,26 @@ export const List = meta.story({
 	},
 });
 
+/** With only older files, the dates on the rows give all the context the list needs. */
+export const OnlyOlderFiles = meta.story({
+	render: () => (
+		<FileListView
+			owner={{ project: revenue }}
+			files={[deck, plan, brief, dashboard]}
+			now={new Date("2026-10-08T09:30:00.000Z")}
+			newFile={newFile}
+		/>
+	),
+	play: async ({ canvas }) => {
+		await expect(canvas.queryByRole("heading", { level: 2 })).toBeNull();
+		const rows = within(canvas.getByRole("list")).getAllByRole("listitem");
+		await expect(rows).toHaveLength(4);
+		for (const row of rows) {
+			await expect(timeIn(row)).toBeVisible();
+		}
+	},
+});
+
 /** Filter by file title or attachment name in list order. Escape clears the filter. */
 export const FilterFiles = meta.story({
 	render: () => (
@@ -220,19 +255,29 @@ export const FilterFiles = meta.story({
 	),
 	play: async ({ canvas, userEvent }) => {
 		const filter = canvas.getByRole("searchbox", { name: "Filter files" });
+		const rows = () => canvas.getAllByRole("listitem");
 		await userEvent.type(filter, "outreach");
-		await waitFor(() => expect(canvas.getAllByRole("row")).toHaveLength(2));
-		const [first, second] = canvas.getAllByRole("row");
+		await waitFor(() => expect(rows()).toHaveLength(2));
+		const [first, second] = rows();
 		await expect(first).toHaveTextContent(deck.title);
 		await expect(second).toHaveTextContent(plan.title);
 		await userEvent.clear(filter);
 		await userEvent.type(filter, "account");
-		await waitFor(() => expect(canvas.getAllByRole("row")).toHaveLength(1));
-		await expect(canvas.getByRole("row")).toHaveTextContent(brief.name);
+		await waitFor(() => expect(rows()).toHaveLength(1));
+		await expect(rows()[0]).toHaveTextContent(brief.name);
+		await expect(canvas.getByRole("list", { name: "Yesterday" })).toBeVisible();
+		await expect(canvas.getAllByRole("heading", { level: 2 })).toHaveLength(1);
+		await expect(canvas.getByRole("heading", { level: 1, name: "Files" })).toBeVisible();
+		await userEvent.clear(filter);
+		await userEvent.type(filter, "pipeline");
+		await waitFor(() => expect(rows()).toHaveLength(1));
+		await expect(rows()[0]).toHaveTextContent(dashboard.title);
+		await expect(canvas.queryByRole("heading", { level: 2 })).toBeNull();
 		await userEvent.keyboard("{Escape}");
 		await expect(filter).toHaveValue("");
 		await expect(filter).toHaveFocus();
-		await waitFor(() => expect(canvas.getAllByRole("row")).toHaveLength(4));
+		await waitFor(() => expect(rows()).toHaveLength(4));
+		await expect(canvas.getByRole("list", { name: "Earlier" })).toBeVisible();
 	},
 });
 
@@ -244,7 +289,7 @@ export const FilterWithNoMatches = meta.story({
 	play: async ({ canvas, userEvent }) => {
 		await userEvent.type(canvas.getByRole("searchbox", { name: "Filter files" }), "budget");
 		await expect(await canvas.findByRole("status")).toHaveTextContent("No files match “budget”");
-		await expect(canvas.queryByRole("table", { name: "Files" })).toBeNull();
+		await expect(canvas.queryByRole("list")).toBeNull();
 	},
 });
 
@@ -281,17 +326,18 @@ export const CreateFailed = meta.story({
 	},
 });
 
-/** While the list loads, the card says so. */
+/** Wait for the list to load before placing New file in the header or the empty state. */
 export const Loading = meta.story({
 	render: () => (
 		<FileListView owner={{ project: revenue }} files="loading" now={now} newFile={newFile} />
 	),
 	play: async ({ canvas }) => {
 		await expect(canvas.getByText("Loading files…")).toBeVisible();
+		await expect(canvas.queryByRole("button", { name: "New file" })).toBeNull();
 	},
 });
 
-/** When the list can't load, the card says so. New file still works. */
+/** New file is still available if the list fails to load. */
 export const LoadFailed = meta.story({
 	render: () => (
 		<FileListView owner={{ project: revenue }} files="failed" now={now} newFile={newFile} />
@@ -302,32 +348,70 @@ export const LoadFailed = meta.story({
 	},
 });
 
-/** Long names truncate while the last change stays visible on a phone. */
+const longTitle = "Renewal risks for the three largest accounts before the end of the quarter";
+const longAttachment = "CustomerInterviewsWithEveryAnswerTranscribed.pdf";
+
+/** Long titles and unbroken attachment names wrap clear of the actions on a phone. */
 export const LongNamesOnAPhone = meta.story({
 	render: () => (
 		<FileListView
 			owner={{ project: revenue }}
-			files={[
-				{
-					...plan,
-					title: "Renewal risks for the three largest accounts before the end of the quarter",
-				},
-				{ ...brief, name: "customer-interviews-q3-summary-with-every-call-transcribed.pdf" },
-				dashboard,
-			]}
+			files={[{ ...plan, title: longTitle }, { ...brief, name: longAttachment }, dashboard]}
 			now={now}
 			newFile={newFile}
 		/>
 	),
 	globals: { viewport: { value: "mobile1" } },
 	play: async ({ canvas }) => {
-		const list = canvas.getByRole("table", { name: "Files" });
-		await expect(list.getBoundingClientRect().right).toBeLessThanOrEqual(window.innerWidth);
-		for (const row of within(list).getAllByRole("row")) {
+		for (const name of [longTitle, longAttachment]) {
+			const title = canvas.getByText(name);
+			const actions = canvas.getByRole("button", { name: `File actions for ${name}` });
+			await expect(title.scrollWidth).toBeLessThanOrEqual(title.clientWidth);
+			await expect(title.scrollHeight).toBeLessThanOrEqual(title.clientHeight);
+			await expect(title.getBoundingClientRect().right).toBeLessThanOrEqual(
+				actions.getBoundingClientRect().left,
+			);
+		}
+		for (const row of canvas.getAllByRole("listitem")) {
+			await expect(row.getBoundingClientRect().right).toBeLessThanOrEqual(window.innerWidth);
 			const time = within(row).getByRole("time");
 			await expect(time).toBeVisible();
 			await expect(time.getBoundingClientRect().right).toBeLessThanOrEqual(window.innerWidth);
 		}
+	},
+});
+
+const busyFiles = busyProjectFiles({ written: plan, sent: brief });
+const CLOCK_TIME = /^\d{1,2}:\d{2}$/;
+
+/** The time `row` shows. */
+function timeIn(row: HTMLElement | undefined) {
+	if (!row) throw new Error("Missing file row");
+	return within(row).getByRole("time");
+}
+
+/** Hundreds of files fall under Today, Yesterday and Earlier, where last year's dates carry their year. */
+export const HundredsOfFiles = meta.story({
+	render: () => (
+		<FileListView owner={{ project: revenue }} files={busyFiles} now={busyNow} newFile={newFile} />
+	),
+	play: async ({ canvas }) => {
+		const rowsOn = (day: string) =>
+			within(canvas.getByRole("list", { name: day })).getAllByRole("listitem");
+		const today = rowsOn("Today");
+		const yesterday = rowsOn("Yesterday");
+		const earlier = rowsOn("Earlier");
+		await expect(today).toHaveLength(BUSY_TODAY_COUNT);
+		await expect(yesterday).toHaveLength(BUSY_YESTERDAY_COUNT);
+		await expect(earlier).toHaveLength(BUSY_EARLIER_COUNT);
+		await expect(timeIn(today[0])).toHaveTextContent(CLOCK_TIME);
+		await expect(timeIn(yesterday[0])).toHaveTextContent(CLOCK_TIME);
+		const september28 = new Date(2026, 8, 28).toLocaleDateString(undefined, {
+			day: "numeric",
+			month: "short",
+		});
+		await expect(timeIn(earlier[0]).textContent).toBe(september28);
+		await expect(timeIn(earlier.at(-1))).toHaveTextContent("2025");
 	},
 });
 

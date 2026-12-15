@@ -13,6 +13,11 @@ export function formatListTime(at: Date, now: Date, locale?: string): string {
 	if (daysAgo <= 0) return formatClockTime(at, locale);
 	if (daysAgo === 1) return YESTERDAY;
 	if (daysAgo < WEEK_DAYS) return at.toLocaleDateString(locale, { weekday: "short" });
+	return formatShortDate(at, now, locale);
+}
+
+/** The day and month, as a list writes a date: "2 Oct", with the year only when it is not this one. */
+export function formatShortDate(at: Date, now: Date, locale?: string): string {
 	return at.toLocaleDateString(locale, {
 		day: "numeric",
 		month: "short",
@@ -40,11 +45,7 @@ export function formatTimeAfterVerb(at: Date, now: Date, locale?: string): strin
 	if (daysAgo <= 0) return `at ${formatClockTime(at, locale)}`;
 	if (daysAgo === 1) return "yesterday";
 	if (daysAgo < WEEK_DAYS) return `on ${at.toLocaleDateString(locale, { weekday: "long" })}`;
-	return `on ${at.toLocaleDateString(locale, {
-		day: "numeric",
-		month: "short",
-		year: at.getFullYear() === now.getFullYear() ? undefined : "numeric",
-	})}`;
+	return `on ${formatShortDate(at, now, locale)}`;
 }
 
 /**
@@ -92,11 +93,20 @@ export function formatDay(at: Date): string {
 	const daysAgo = Math.round((startOfDay(now) - startOfDay(at)) / DAY_MS);
 	if (daysAgo === 0) return "Today";
 	if (daysAgo === 1) return YESTERDAY;
-	return at.toLocaleDateString(undefined, {
-		month: "short",
-		day: "numeric",
-		year: at.getFullYear() === now.getFullYear() ? undefined : "numeric",
-	});
+	return formatShortDate(at, now);
+}
+
+/** The days a list groups its items under, in the order it shows them. */
+export const DAY_GROUPS = ["Today", YESTERDAY, "Earlier"] as const;
+
+export type DayGroup = (typeof DAY_GROUPS)[number];
+
+/** Which of a list's {@link DAY_GROUPS} `at` falls in by `now`: "Earlier" for any day before yesterday. */
+export function dayGroup(at: Date, now: Date): DayGroup {
+	const daysAgo = Math.round((startOfDay(now) - startOfDay(at)) / DAY_MS);
+	if (daysAgo <= 0) return "Today";
+	if (daysAgo === 1) return YESTERDAY;
+	return "Earlier";
 }
 
 /** A date in full, as a profile says when something began: "14 Sep 2026". */

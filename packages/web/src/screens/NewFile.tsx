@@ -19,23 +19,14 @@ export interface NewFileProps {
 
 /**
  * New file and its menu: a document, a slide deck, or one imported from Word
- * or PowerPoint. `outline` in a list's header; `default` as an empty page's
- * next step.
+ * or PowerPoint.
  */
-export function NewFile({
-	creating,
-	create,
-	importFile,
-	variant,
-}: NewFileProps & { variant: "outline" | "default" }) {
+export function NewFile({ creating, create, importFile }: NewFileProps) {
 	const picker = useRef<HTMLInputElement>(null);
 	return (
 		<>
 			<DropdownMenu>
-				<DropdownMenuTrigger
-					disabled={Boolean(creating)}
-					render={<Button variant={variant} size="sm" />}
-				>
+				<DropdownMenuTrigger disabled={Boolean(creating)} render={<Button size="sm" />}>
 					{creating && <Spinner data-icon="inline-start" />}
 					New file
 				</DropdownMenuTrigger>

@@ -57,8 +57,16 @@ import {
 	useFileVersions,
 	useRenameFile,
 } from "@/lib/files.ts";
-import { formatListTime, formatTimeAfterVerb } from "@/lib/list-time.ts";
+import {
+	DAY_GROUPS,
+	type DayGroup,
+	dayGroup,
+	formatClockTime,
+	formatShortDate,
+	formatTimeAfterVerb,
+} from "@/lib/list-time.ts";
 import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
+import { useNow } from "@/lib/now.ts";
 import { holdFileImport } from "@/lib/pending-file-import.ts";
 import {
 	ownerLink,
@@ -86,7 +94,6 @@ import { EmptyState } from "@/ui/patterns/empty-state.tsx";
 import { FilterField } from "@/ui/patterns/filter-field.tsx";
 import { Alert, AlertDescription, AlertTitle } from "@/ui/primitives/alert.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
-import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/ui/primitives/card.tsx";
 import { Dialog } from "@/ui/primitives/dialog.tsx";
 import {
 	DropdownMenu,
@@ -101,13 +108,13 @@ import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { Input } from "@/ui/primitives/input.tsx";
 import { Item, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@/ui/primitives/item.tsx";
 import { Row, Stack } from "@/ui/primitives/layout.tsx";
+import { Separator } from "@/ui/primitives/separator.tsx";
 import { Skeleton } from "@/ui/primitives/skeleton.tsx";
 import { SpacedText } from "@/ui/primitives/spaced-text.tsx";
 import { Spinner } from "@/ui/primitives/spinner.tsx";
 import { Surface } from "@/ui/primitives/surface.tsx";
-import { Table, TableBody, TableCell, TableRow } from "@/ui/primitives/table.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/primitives/tooltip.tsx";
-import { Text } from "@/ui/primitives/typography.tsx";
+import { Heading, Text } from "@/ui/primitives/typography.tsx";
 import { useFileEditorPanes } from "./FileEditorPanes.tsx";
 import { type ExportOption, FileExport } from "./FileExport.tsx";
 import { FileNameInput } from "./FileNameInput.tsx";
@@ -131,6 +138,7 @@ function useFileHref() {
 }
 
 const REMOVED_BOT = "A removed bot";
+const MINUTE_MS = 60_000;
 
 /** A file without its originating chat may have been created by a member or a bot. */
 function authorName(author: FileAuthor, couldBeMember: boolean): string {
@@ -151,6 +159,7 @@ export function FilesPage({
 	version?: number;
 }) {
 	const projectId = resourceProjectId(owner);
+	const now = useNow(MINUTE_MS, !selectedId);
 	const { data, error, isError } = useFiles(projectId, !selectedId);
 	const create = useCreateFile(projectId);
 	const rename = useRenameFile();
@@ -226,7 +235,7 @@ export function FilesPage({
 				permissions.editFiles ? (fileId, title) => rename.mutateAsync({ fileId, title }) : undefined
 			}
 			deleteFile={permissions.deleteFiles ? (fileId) => remove.mutateAsync(fileId) : undefined}
-			now={new Date()}
+			now={new Date(now)}
 		/>
 	);
 }
@@ -255,10 +264,29 @@ export function FileBreadcrumb({ owner }: { owner: ResourceOwner }) {
 }
 
 export function FileListView(directory: FileDirectoryProps) {
-	const { owner } = directory;
+	const { owner, files, newFile, createError } = directory;
+	const empty = files !== "loading" && files !== "failed" && files.length === 0;
 	return (
 		<Page title="Files" parent={<OwnerCrumb owner={owner} />} place={{ kind: "owner", owner }}>
-			<FileDirectory {...directory} />
+			{empty ? (
+				<>
+					{createError && (
+						<div className="px-4 pt-4">
+							<Alert variant="destructive">{createError}</Alert>
+						</div>
+					)}
+					<EmptyState
+						title={`No files from ${ownerName(owner)} yet`}
+						page="fill"
+						icon={<FolderOpen strokeWidth={1.75} />}
+						actions={newFile && <NewFile {...newFile} />}
+					>
+						Documents, slide decks and files shared in chats appear here.
+					</EmptyState>
+				</>
+			) : (
+				<FileDirectory {...directory} />
+			)}
 		</Page>
 	);
 }
@@ -433,90 +461,67 @@ function FileDirectory({
 		setDialog({ action, file, open: true, opening: openings.current });
 	}
 	const closeDialog = () => setDialog((shown) => shown && { ...shown, open: false });
-	const createFailure = createError && <Alert variant="destructive">{createError}</Alert>;
-	if (files !== "loading" && files !== "failed" && files.length === 0) {
-		return (
-			<>
-				{createFailure && <div className="px-4 pt-4">{createFailure}</div>}
-				<EmptyState
-					title={`No files from ${ownerName(owner)} yet`}
-					page="fill"
-					icon={<FolderOpen strokeWidth={1.75} />}
-					actions={newFile && <NewFile {...newFile} variant="default" />}
-				>
-					Documents, slide decks and files shared in chats appear here.
-				</EmptyState>
-			</>
-		);
-	}
 	return (
 		<DirectoryBody>
-			{createFailure}
-			<Card>
-				<CardHeader>
-					<CardTitle>Files</CardTitle>
-					{newFile && (
-						<CardAction>
-							<NewFile {...newFile} variant="outline" />
-						</CardAction>
-					)}
-				</CardHeader>
-				<CardContent>
-					{files === "failed" ? (
-						<Alert variant="destructive">
-							<CircleAlert />
-							<AlertTitle>Couldn't load the files</AlertTitle>
-							<AlertDescription>{API_DID_NOT_ANSWER}</AlertDescription>
-						</Alert>
-					) : files === "loading" ? (
-						<Empty className="w-full">
-							<EmptyHeader>
-								<EmptyMedia variant="icon">
-									<Spinner />
-								</EmptyMedia>
-								<EmptyTitle>Loading files…</EmptyTitle>
-							</EmptyHeader>
-						</Empty>
-					) : (
-						<Stack gap={3}>
-							<FilterField
-								label="Filter files"
-								className="max-w-sm"
-								value={search.query}
-								onChange={search.setQuery}
-							/>
-							{search.searching && matched.size === 0 ? (
-								<Empty role="status" className="w-full">
-									<EmptyHeader>
-										<EmptyTitle>{noMatchesLabel("files", search.query)}</EmptyTitle>
-									</EmptyHeader>
-								</Empty>
+			<Stack gap={4}>
+				<Row justify="between" gap={2}>
+					{/* The page header already announces the title. */}
+					<Text aria-hidden size="2xl" weight="semibold">
+						Files
+					</Text>
+					{/* An empty list moves New file into the empty state, closing an open menu. */}
+					{files !== "loading" && newFile && <NewFile {...newFile} />}
+				</Row>
+				{createError && <Alert variant="destructive">{createError}</Alert>}
+				{loaded.length > 0 && (
+					<FilterField label="Filter files" value={search.query} onChange={search.setQuery} />
+				)}
+			</Stack>
+			{files === "failed" ? (
+				<Alert variant="destructive">
+					<CircleAlert />
+					<AlertTitle>Couldn't load the files</AlertTitle>
+					<AlertDescription>{API_DID_NOT_ANSWER}</AlertDescription>
+				</Alert>
+			) : files === "loading" ? (
+				<Empty>
+					<EmptyHeader>
+						<EmptyMedia variant="icon">
+							<Spinner />
+						</EmptyMedia>
+						<EmptyTitle>Loading files…</EmptyTitle>
+					</EmptyHeader>
+				</Empty>
+			) : search.searching && matched.size === 0 ? (
+				<Empty role="status">
+					<EmptyHeader>
+						<EmptyTitle>{noMatchesLabel("files", search.query)}</EmptyTitle>
+					</EmptyHeader>
+				</Empty>
+			) : (
+				byDay(
+					files.filter((file) => matched.has(file)),
+					now,
+				).map(({ day, files }, index) => (
+					<FileDayGroup key={day} heading={index === 0 && day === "Earlier" ? undefined : day}>
+						{files.map((file) => {
+							const changedAt = fileTime(file.updatedAt, day, now);
+							return isMessageFile(file) ? (
+								<MessageFileRow key={file.id} owner={owner} file={file} changedAt={changedAt} />
 							) : (
-								<Table aria-label="Files">
-									<TableBody>
-										{files
-											.filter((file) => matched.has(file))
-											.map((file) =>
-												isMessageFile(file) ? (
-													<MessageFileRow key={file.id} owner={owner} file={file} now={now} />
-												) : (
-													<WrittenFileRow
-														key={file.id}
-														owner={owner}
-														file={file}
-														now={now}
-														onRename={renameFile && (() => openDialog("rename", file))}
-														onDelete={deleteFile && (() => openDialog("delete", file))}
-													/>
-												),
-											)}
-									</TableBody>
-								</Table>
-							)}
-						</Stack>
-					)}
-				</CardContent>
-			</Card>
+								<WrittenFileRow
+									key={file.id}
+									owner={owner}
+									file={file}
+									changedAt={changedAt}
+									onRename={renameFile && (() => openDialog("rename", file))}
+									onDelete={deleteFile && (() => openDialog("delete", file))}
+								/>
+							);
+						})}
+					</FileDayGroup>
+				))
+			)}
 			{dialog?.action === "rename" && renameFile && (
 				<Dialog
 					key={dialog.opening}
@@ -628,36 +633,27 @@ function DeleteFileDialog({
 function WrittenFileRow({
 	owner,
 	file,
-	now,
+	changedAt,
 	onRename,
 	onDelete,
 }: {
 	owner: ResourceOwner;
 	file: ListedWrittenFile;
-	now: Date;
+	changedAt: ReactNode;
 	onRename?: () => void;
 	onDelete?: () => void;
 }) {
 	const fileHref = useFileHref();
 	const kind = FILE_KINDS[file.kind];
-	const changedAt = fileTime(file.updatedAt, now);
-	const details = [
-		kind.label,
-		`v${file.version}`,
-		authorName(file.createdBy, file.chatId === null),
-	];
+	const author = authorName(file.createdBy, file.chatId === null);
 	return (
-		<TableRow className="relative">
-			<TableCell className="w-full max-w-0">
-				<FileLink
-					render={ownerLink(owner, { page: "file", fileId: file.id })}
-					icon={<kind.Icon />}
-					name={file.title}
-					details={details}
-					changedAt={changedAt}
-				/>
-			</TableCell>
-			<TableCell className="absolute inset-y-0 end-0 flex items-center">
+		<FileRow
+			render={ownerLink(owner, { page: "file", fileId: file.id })}
+			icon={<kind.Icon />}
+			name={file.title}
+			details={[`${kind.label} v${file.version}`, author]}
+			changedAt={changedAt}
+			actions={
 				<FileActions
 					label={`File actions for ${file.title}`}
 					onRename={onRename}
@@ -665,39 +661,31 @@ function WrittenFileRow({
 				>
 					<CopyLinkItem href={new URL(fileHref(owner, file.id), window.location.origin).href} />
 				</FileActions>
-			</TableCell>
-		</TableRow>
+			}
+		/>
 	);
 }
 
-/**
- * A file sent on a message: its name, size, who sent it and when. It opens
- * where the chat serves it, as the message's own link does.
- */
+/** An attachment opens at the same address as it does in the chat that received it. */
 function MessageFileRow({
 	owner,
 	file,
-	now,
+	changedAt,
 }: {
 	owner: ResourceOwner;
 	file: ListedMessageFile;
-	now: Date;
+	changedAt: ReactNode;
 }) {
 	const author = file.author ?? (file.kind === "attachment" ? "Someone who left" : REMOVED_BOT);
-	const details = [fileSizeLabel(file.size), author];
-	const changedAt = fileTime(file.updatedAt, now);
+	const href = chatFileUrl(file.chatId, file.id);
 	return (
-		<TableRow className="relative">
-			<TableCell className="w-full max-w-0">
-				<FileLink
-					render={<Link to={chatFileUrl(file.chatId, file.id)} target="_blank" rel="noreferrer" />}
-					icon={<Paperclip />}
-					name={file.name}
-					details={details}
-					changedAt={changedAt}
-				/>
-			</TableCell>
-			<TableCell className="absolute inset-y-0 end-0 flex items-center">
+		<FileRow
+			render={<Link to={href} target="_blank" rel="noreferrer" />}
+			icon={<Paperclip />}
+			name={file.name}
+			details={[fileSizeLabel(file.size), author]}
+			changedAt={changedAt}
+			actions={
 				<FileActions label={`File actions for ${file.name}`}>
 					<DropdownMenuItem
 						render={ownerLink(owner, {
@@ -708,53 +696,94 @@ function MessageFileRow({
 					>
 						<MessageSquare aria-hidden /> Open chat
 					</DropdownMenuItem>
-					<CopyLinkItem href={chatFileUrl(file.chatId, file.id)} />
+					<CopyLinkItem href={href} />
 				</FileActions>
-			</TableCell>
-		</TableRow>
+			}
+		/>
 	);
 }
 
-function fileTime(at: string, now: Date) {
-	return <time dateTime={at}>{formatListTime(new Date(at), now)}</time>;
+/** Group the filtered files by local day, keeping the newest change first within each list. */
+function byDay(files: readonly ListedFile[], now: Date) {
+	const groups = Object.groupBy(files, (file) => dayGroup(new Date(file.updatedAt), now));
+	return DAY_GROUPS.flatMap((day) => {
+		const files = groups[day];
+		return files ? [{ day, files }] : [];
+	});
 }
 
-/** The link fills the row so keyboard focus includes the icon, name and time. */
-function FileLink({
+function FileDayGroup({ heading, children }: { heading?: DayGroup; children: ReactNode }) {
+	const headingId = useId();
+	return (
+		<Stack gap={1.5}>
+			{heading && (
+				<Row gap={3}>
+					<Heading level={2} size="sm" id={headingId} className="shrink-0">
+						{heading}
+					</Heading>
+					<Separator aria-hidden className="min-w-0 flex-1" />
+				</Row>
+			)}
+			<ul aria-labelledby={heading && headingId} className="flex flex-col gap-1">
+				{children}
+			</ul>
+		</Stack>
+	);
+}
+
+/** Today and Yesterday already give the date, so their rows need only the time. */
+function fileTime(at: string, day: DayGroup, now: Date) {
+	const changedAt = new Date(at);
+	return (
+		<time dateTime={at}>
+			{day === "Earlier" ? formatShortDate(changedAt, now) : formatClockTime(changedAt)}
+		</time>
+	);
+}
+
+/** The link fills the row. Its sibling menu stays a separate keyboard stop. */
+function FileRow({
 	render,
 	icon,
 	name,
 	details,
 	changedAt,
+	actions,
 }: {
 	render: ReactElement;
 	icon: ReactNode;
 	name: string;
 	details: readonly string[];
 	changedAt: ReactNode;
+	actions: ReactNode;
 }) {
 	return (
-		<Item
-			size="xs"
-			render={render}
-			className="-m-1 w-auto flex-nowrap after:absolute after:inset-0"
-		>
-			<Row gap={2} className="me-8 min-w-0 flex-1">
-				<EmptyMedia variant="icon">{icon}</EmptyMedia>
-				<Stack className="min-w-0 flex-1">
-					<Text weight="medium" className="truncate">
-						{name}
+		<li className="relative">
+			<Item size="xs" render={render} className="flex-nowrap">
+				<Row gap={3} className="me-9 min-w-0 flex-1">
+					<ItemMedia variant="icon">
+						<Surface variant="muted" padding={2} radius="md" aria-hidden>
+							{icon}
+						</Surface>
+					</ItemMedia>
+					<Stack gap={0.5} className="min-w-0 flex-1">
+						<Text weight="medium" className="wrap-anywhere">
+							{name}
+						</Text>
+						<Text tone="muted" size="xs" className="flex flex-wrap gap-x-2 wrap-anywhere">
+							<SpacedText parts={details} />
+							<span className="shrink-0 md:hidden">{changedAt}</span>
+						</Text>
+					</Stack>
+					<Text tone="muted" size="xs" className="shrink-0 max-md:hidden">
+						{changedAt}
 					</Text>
-					<Text tone="muted" className="flex flex-wrap gap-x-3">
-						<SpacedText parts={details} className="truncate" />
-						<span className="shrink-0 md:hidden">{changedAt}</span>
-					</Text>
-				</Stack>
-				<Text tone="muted" className="shrink-0 max-md:hidden">
-					{changedAt}
-				</Text>
-			</Row>
-		</Item>
+				</Row>
+			</Item>
+			<div className="absolute inset-y-0 end-0 flex w-11 items-center justify-center">
+				{actions}
+			</div>
+		</li>
 	);
 }
 
