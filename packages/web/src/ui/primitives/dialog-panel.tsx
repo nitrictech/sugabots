@@ -26,7 +26,7 @@ export function DialogPanel({
 			{...props}
 			showCloseButton={false}
 			className={cn(
-				"flex max-h-dialog flex-col gap-0 overflow-hidden p-0",
+				"flex max-h-dialog flex-col gap-0 overflow-hidden p-0 md:top-visible-center",
 				layout === "choices"
 					? "rounded-3xl sm:max-w-96"
 					: [
