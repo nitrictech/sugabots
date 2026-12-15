@@ -126,7 +126,7 @@ export function NewBotDialog({ onCreated }: { onCreated: (bot: Bot) => Promise<v
 	const failures = (
 		<>
 			{create.error && (
-				<Alert variant="destructive">
+				<Alert variant="destructive" ref={scrollIntoViewWhenShown}>
 					{failureMessage(create.error, {
 						Conflict: "A bot with that name already exists. Try another name.",
 						Forbidden: "You can't make a bot in this workspace.",
@@ -134,7 +134,9 @@ export function NewBotDialog({ onCreated }: { onCreated: (bot: Bot) => Promise<v
 				</Alert>
 			)}
 			{models.error && (
-				<Alert variant="destructive">Models couldn't be loaded. Close this and try again.</Alert>
+				<Alert variant="destructive" ref={scrollIntoViewWhenShown}>
+					Models couldn't be loaded. Close this and try again.
+				</Alert>
 			)}
 		</>
 	);
@@ -507,6 +509,14 @@ function Tile({
 
 /** The height of a right-hand page's title row, the same for the models and a avatar's parts. */
 const HEADER_ROW = "flex h-6 shrink-0 items-center";
+
+/**
+ * Brings a failure into view as it appears, from under the editor, where a
+ * short screen leaves it out of sight of Create.
+ */
+function scrollIntoViewWhenShown(alert: HTMLDivElement | null) {
+	alert?.scrollIntoView({ block: "nearest" });
+}
 
 /** A step past the start: Back, and its title or tabs beside it. */
 function StepHeader({ onBack, children }: { onBack?: () => void; children: ReactNode }) {
