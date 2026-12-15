@@ -570,15 +570,18 @@ export const FirstEditWithAnAttachment = meta.story({
 	),
 	play: async ({ canvas, userEvent }) => {
 		const panel = await canvas.findByRole("complementary", { name: "File chat" });
+		const chat = within(panel);
+		const message = chat.getByRole("textbox");
+		// A previous run can leave its unsent message in the file's saved draft.
+		await userEvent.clear(message);
 		const picker = panel.querySelector<HTMLInputElement>('input[type="file"]');
 		if (!picker) throw new Error("Missing file chat picker");
 		await userEvent.upload(
 			picker,
 			new File(["Launch on Tuesday"], "launch-brief.txt", { type: "text/plain" }),
 		);
-		const chat = within(panel);
 		await expect(chat.getByRole("button", { name: "Send message" })).toBeDisabled();
-		await userEvent.type(chat.getByRole("textbox"), "Update the goals using this brief.");
+		await userEvent.type(message, "Update the goals using this brief.");
 		await expect(chat.getByRole("button", { name: "Send message" })).toBeEnabled();
 		await expect(chat.getByRole("heading", { name: /New chat/ })).toBeVisible();
 	},
