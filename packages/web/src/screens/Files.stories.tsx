@@ -42,7 +42,6 @@ import { useFileChat } from "./file-chat.ts";
 import { PagesFromContentOrigin } from "./HtmlFrame.tsx";
 import { LiveFileEditor } from "./LiveFileEditor.tsx";
 import { useHeldLiveDocument } from "./live-document-story.test-support.ts";
-import { NewFile } from "./NewFile.tsx";
 
 const now = new Date("2026-10-01T09:30:00.000Z");
 const writer = { botId: growthDesk.id, name: growthDesk.name };
@@ -155,11 +154,13 @@ const meta = preview.meta({
 
 const createFile = fn();
 const renameFile = fn<(name: string) => void>();
+const newFile = { create: createFile, importFile: fn() };
 
 /**
- * A project's files, newest first under when each was last updated. One a bot
- * wrote shows its kind, version and who made it, and opens in the editor;
- * one sent on a message shows its size and who sent it, and opens on its own.
+ * A project's files, the newest change first. One a bot wrote shows its kind,
+ * version and who made it, and opens in the editor; one sent on a message
+ * shows its size and who sent it, and opens on its own. New file starts a
+ * document, a slide deck or an import.
  */
 export const List = meta.story({
 	render: () => (
@@ -167,35 +168,126 @@ export const List = meta.story({
 			owner={{ project: revenue }}
 			files={[deck, plan, brief, dashboard]}
 			now={now}
-			newFile={<NewFile create={createFile} importFile={fn()} />}
+			newFile={newFile}
 		/>
 	),
 	play: async ({ canvas, userEvent }) => {
-		await userEvent.click(canvas.getByRole("button", { name: "Document" }));
+		// The focused link and its click target both span the icon, name and time.
+		for (const row of within(canvas.getByRole("table", { name: "Files" })).getAllByRole("row")) {
+			const link = within(row).getByRole("link");
+			const icon = row.querySelector("svg");
+			if (!icon) throw new Error("Missing file icon");
+			for (const target of [icon, within(row).getByRole("time")]) {
+				await expect(link).toContainElement(target);
+				const { x, y, width, height } = target.getBoundingClientRect();
+				const hit = row.ownerDocument.elementFromPoint(x + width / 2, y + height / 2);
+				await expect(hit?.closest("a")).toBe(link);
+			}
+		}
+		await userEvent.click(canvas.getByRole("button", { name: "New file" }));
+		await userEvent.click(await screen.findByRole("menuitem", { name: "Document" }));
 		await expect(createFile).toHaveBeenCalledWith("markdown");
-		await expect(canvas.getByRole("link", { name: /Q4 outreach plan/ })).toHaveAttribute(
-			"href",
-			expect.stringContaining(`/files/${plan.id}`),
-		);
-		await expect(canvas.getByRole("link", { name: /Q4 outreach plan/ })).toHaveTextContent(
-			"Document, v3, Growth Desk",
-		);
+		const opened = canvas.getByRole("link", { name: /Q4 outreach plan/ });
+		await expect(opened).toHaveAttribute("href", expect.stringContaining(`/files/${plan.id}`));
+		await expect(opened).toHaveTextContent("Document v3 Growth Desk");
 		const review = canvas.getByRole("link", { name: /Q4 outreach review/ });
-		await expect(review).toHaveTextContent("Slides, v2, Growth Desk");
+		await expect(review).toHaveTextContent("Slides v2 Growth Desk");
 		await expect(review).toHaveAttribute("href", expect.stringContaining(`/files/${deck.id}`));
 		const sent = canvas.getByRole("link", { name: /Account list\.csv/ });
-		await expect(sent).toHaveTextContent("47 KB, Kim Lee");
+		await expect(sent).toHaveTextContent("47 KB Kim Lee");
 		await expect(sent).toHaveAttribute(
 			"href",
 			expect.stringContaining(`/chats/${brief.chatId}/files/${brief.id}`),
 		);
-		const earlier = canvas.getByRole("region", { name: "Earlier this week" });
-		await expect(within(earlier).getByText(/A removed bot$/)).toBeVisible();
-		await expect(canvas.getByRole("region", { name: "Today" })).toBeVisible();
+		const pipeline = canvas.getByRole("link", { name: /Pipeline by stage/ });
+		await expect(within(pipeline).getByText("A removed bot")).toBeVisible();
 	},
 });
 
-/** A document opened from Files can be renamed in the breadcrumb or from its actions. */
+/** While a file is made, New file waits for it. */
+export const Creating = meta.story({
+	render: () => (
+		<FileListView
+			owner={{ project: revenue }}
+			files={[deck, plan]}
+			now={now}
+			newFile={{ ...newFile, creating: "markdown" }}
+		/>
+	),
+	play: async ({ canvas }) => {
+		await expect(canvas.getByRole("button", { name: /New file/ })).toBeDisabled();
+	},
+});
+
+/** A file that couldn't be made says why above the list. */
+export const CreateFailed = meta.story({
+	render: () => (
+		<FileListView
+			owner={{ project: revenue }}
+			files={[deck, plan]}
+			now={now}
+			newFile={newFile}
+			createError="Choose a Word (.docx) or PowerPoint (.pptx) file."
+		/>
+	),
+	play: async ({ canvas }) => {
+		await expect(canvas.getByRole("alert")).toHaveTextContent(
+			"Choose a Word (.docx) or PowerPoint (.pptx) file.",
+		);
+	},
+});
+
+/** While the list loads, the card says so. */
+export const Loading = meta.story({
+	render: () => (
+		<FileListView owner={{ project: revenue }} files="loading" now={now} newFile={newFile} />
+	),
+	play: async ({ canvas }) => {
+		await expect(canvas.getByText("Loading files…")).toBeVisible();
+	},
+});
+
+/** When the list can't load, the card says so. New file still works. */
+export const LoadFailed = meta.story({
+	render: () => (
+		<FileListView owner={{ project: revenue }} files="failed" now={now} newFile={newFile} />
+	),
+	play: async ({ canvas }) => {
+		await expect(canvas.getByRole("alert")).toHaveTextContent("Couldn't load the files");
+		await expect(canvas.getByRole("button", { name: "New file" })).toBeEnabled();
+	},
+});
+
+/** Long names truncate while the last change stays visible on a phone. */
+export const LongNamesOnAPhone = meta.story({
+	render: () => (
+		<FileListView
+			owner={{ project: revenue }}
+			files={[
+				{
+					...plan,
+					title: "Renewal risks for the three largest accounts before the end of the quarter",
+				},
+				{ ...brief, name: "customer-interviews-q3-summary-with-every-call-transcribed.pdf" },
+				dashboard,
+			]}
+			now={now}
+			newFile={newFile}
+		/>
+	),
+	globals: { viewport: { value: "mobile1" } },
+	play: async ({ canvas }) => {
+		const list = canvas.getByRole("table", { name: "Files" });
+		await expect(list.getBoundingClientRect().right).toBeLessThanOrEqual(window.innerWidth);
+		for (const row of within(list).getAllByRole("row")) {
+			const time = within(row).getByRole("time");
+			await expect(time).toBeVisible();
+			await expect(time.getBoundingClientRect().right).toBeLessThanOrEqual(window.innerWidth);
+		}
+	},
+});
+
+/** Rename an open document by clicking its title or choosing Rename file in File actions. */
 export const ListWithOneOpen = meta.story({
 	render: function OpenDocument() {
 		const [title, setTitle] = useState(plan.title);
@@ -215,28 +307,49 @@ export const ListWithOneOpen = meta.story({
 		);
 	},
 	play: async ({ canvas, userEvent }) => {
-		await userEvent.click(canvas.getByRole("button", { name: `${plan.title}, rename file` }));
-		await expect(canvas.getByRole("textbox", { name: "File name" })).toHaveFocus();
+		const actions = canvas.getByRole("button", { name: "File actions" });
+		const startFromMenu = async () => {
+			await userEvent.click(actions);
+			await userEvent.click(await screen.findByRole("menuitem", { name: "Rename file" }));
+			await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+			await waitFor(() => expect(canvas.getByRole("textbox", { name: "File name" })).toHaveFocus());
+		};
+		const titleButton = () => canvas.getByRole("button", { name: `${plan.title}, rename file` });
+		await userEvent.click(titleButton());
+		const input = canvas.getByRole("textbox", { name: "File name" });
+		await expect(input).toHaveFocus();
+		await expect(input).toHaveValue(plan.title);
 		await userEvent.keyboard("{Escape}");
-		await userEvent.click(canvas.getByRole("button", { name: `${plan.title}, rename file` }));
+		await waitFor(() => expect(titleButton()).toHaveFocus());
+		await startFromMenu();
+		await userEvent.keyboard("{Escape}");
+		await waitFor(() => expect(actions).toHaveFocus());
+		await startFromMenu();
 		await userEvent.keyboard("{Enter}");
 		await expect(renameFile).not.toHaveBeenCalledWith(plan.title);
-		await userEvent.click(canvas.getByRole("button", { name: "File actions" }));
-		await userEvent.click(await screen.findByRole("menuitem", { name: "Rename file" }));
-		const input = await canvas.findByRole("textbox", { name: "File name" });
-		await waitFor(() => expect(input).toHaveFocus());
+		await userEvent.click(titleButton());
 		await userEvent.keyboard("Outreach brief{Enter}");
-		await expect(
-			await canvas.findByRole("button", { name: "Outreach brief, rename file" }),
-		).toBeVisible();
+		await expect(renameFile).toHaveBeenCalledWith("Outreach brief");
+		await expect(await canvas.findByRole("heading", { name: "Outreach brief" })).toBeVisible();
 	},
 });
 
-/** Before any bot has made one, the page says how one gets here. */
+/** On a phone, File actions has the same touch target as Back, Export and Version history. */
+export const ListWithOneOpenOnAPhone = meta.story({
+	...ListWithOneOpen.input,
+	globals: { viewport: { value: "mobile1" } },
+});
+
+/** Before any file is made, the page says how one gets here, and New file starts one. */
 export const Empty = meta.story({
-	render: () => <FileListView owner={{ project: revenue }} files={[]} now={now} />,
-	play: async ({ canvas }) => {
+	render: () => (
+		<FileListView owner={{ project: revenue }} files={[]} now={now} newFile={newFile} />
+	),
+	play: async ({ canvas, userEvent }) => {
 		await expect(canvas.getByText(`No files from ${revenue.name} yet`)).toBeVisible();
+		await userEvent.click(canvas.getByRole("button", { name: "New file" }));
+		await userEvent.click(await screen.findByRole("menuitem", { name: "Slide deck" }));
+		await expect(createFile).toHaveBeenCalledWith("slides");
 	},
 });
 
@@ -281,6 +394,27 @@ export const Document = meta.story({
 		// menu's focus guards while it is still closing.
 		await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
 		await expect(exportButton).toHaveFocus();
+	},
+});
+
+/**
+ * A document opened from the list while its content loads: named as the list
+ * names it, with placeholders where its controls and content will be.
+ */
+export const DocumentLoading = meta.story({
+	render: () => (
+		<FileStageView
+			file={undefined}
+			summary={plan}
+			versions={[]}
+			now={now}
+			onVersionChange={fn()}
+			onClose={fn()}
+		/>
+	),
+	play: async ({ canvas }) => {
+		await expect(canvas.getByRole("heading", { name: plan.title })).toBeVisible();
+		await expect(canvas.getByRole("status")).toHaveTextContent("Loading file");
 	},
 });
 
@@ -436,15 +570,18 @@ export const FirstEditWithAnAttachment = meta.story({
 	),
 	play: async ({ canvas, userEvent }) => {
 		const panel = await canvas.findByRole("complementary", { name: "File chat" });
+		const chat = within(panel);
+		const message = chat.getByRole("textbox");
+		// A previous run can leave its unsent message in the file's saved draft.
+		await userEvent.clear(message);
 		const picker = panel.querySelector<HTMLInputElement>('input[type="file"]');
 		if (!picker) throw new Error("Missing file chat picker");
 		await userEvent.upload(
 			picker,
 			new File(["Launch on Tuesday"], "launch-brief.txt", { type: "text/plain" }),
 		);
-		const chat = within(panel);
 		await expect(chat.getByRole("button", { name: "Send message" })).toBeDisabled();
-		await userEvent.type(chat.getByRole("textbox"), "Update the goals using this brief.");
+		await userEvent.type(message, "Update the goals using this brief.");
 		await expect(chat.getByRole("button", { name: "Send message" })).toBeEnabled();
 		await expect(chat.getByRole("heading", { name: /New chat/ })).toBeVisible();
 	},
@@ -715,6 +852,7 @@ export const EarlierVersion = meta.story({
 		/>
 	),
 	play: async ({ args, canvas, userEvent }) => {
+		await expect(canvas.getByText("v1 of 3")).toBeVisible();
 		await userEvent.click(canvas.getByRole("button", { name: "Version history, version 1 of 3" }));
 		await userEvent.click(await screen.findByRole("menuitem", { name: /Version 3/ }));
 		await expect(args.onVersionChange).toHaveBeenCalledWith(undefined);
@@ -722,6 +860,12 @@ export const EarlierVersion = meta.story({
 		// menu's focus guards while it is still closing.
 		await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
 	},
+});
+
+/** An older version stays visibly identified beside the phone's history button. */
+export const EarlierVersionOnAPhone = meta.story({
+	...EarlierVersion.input,
+	globals: { viewport: { value: "mobile1" } },
 });
 
 /**
@@ -748,9 +892,7 @@ export const HtmlPage = meta.story({
 	play: async ({ args, canvas, userEvent }) => {
 		const back = canvas.queryByRole("button", { name: "Back" });
 		const parent = (back ?? canvas.getByRole("link", { name: "Files" })).getBoundingClientRect();
-		const title = canvas
-			.getByRole("button", { name: `${dashboard.title}, rename file` })
-			.getBoundingClientRect();
+		const title = canvas.getByRole("heading", { name: dashboard.title }).getBoundingClientRect();
 		await expect(title.y + title.height / 2).toBeCloseTo(parent.y + parent.height / 2, 0);
 		const frame = canvas.getByTitle("Pipeline by stage");
 		await expect(frame).toHaveAttribute("sandbox", "allow-scripts");

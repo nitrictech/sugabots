@@ -5,6 +5,7 @@ import { useLeave } from "@/lib/back-navigation.ts";
 import { usePanelKeys } from "@/lib/panel-keys.ts";
 import { BackButton } from "@/ui/primitives/back-button.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
+import { SidebarToggle } from "./SidebarToggle.tsx";
 import { StageFullScreen } from "./stage-full-screen.ts";
 
 /**
@@ -131,9 +132,9 @@ export function Stage({
 				className={cn(
 					"flex shrink-0 items-center gap-x-2 border-border border-b pr-3 pl-4 max-md:border-b-0 max-md:px-4 max-md:pt-safe-or-3 max-md:pb-2",
 					toolbar ? "min-h-14 flex-wrap" : "h-14 max-md:h-auto",
-					navigation && "md:pl-6",
 				)}
 			>
+				{navigation && !fullScreen?.on && <SidebarToggle />}
 				{parent && <StageBack parent={parent} />}
 				{/* On a phone it covers the page it was opened from, so it goes back to it, as a phone's pages do. */}
 				{!parent && (

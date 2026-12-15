@@ -1,63 +1,57 @@
 import type { LiveFileKind } from "@sugabots/contracts";
-import { cn } from "cn";
-import { FileText, Plus, Presentation, Upload } from "lucide-react";
+import { FileText, Presentation, Upload } from "lucide-react";
 import { useRef } from "react";
+import { Button } from "@/ui/primitives/button.tsx";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from "@/ui/primitives/dropdown-menu.tsx";
+import { Input } from "@/ui/primitives/input.tsx";
+import { Spinner } from "@/ui/primitives/spinner.tsx";
 
-const starters = [
-	{ kind: "markdown", label: "Document", Icon: FileText, color: "bg-secondary text-primary" },
-	{ kind: "slides", label: "Slide deck", Icon: Presentation, color: "bg-secondary text-success" },
-	{ kind: "import", label: "Import", Icon: Upload, color: "bg-secondary text-muted-foreground" },
-] as const;
+export interface NewFileProps {
+	creating?: LiveFileKind | "import";
+	create: (kind: LiveFileKind) => void;
+	importFile: (source: File) => void;
+}
 
+/**
+ * New file and its menu: a document, a slide deck, or one imported from Word
+ * or PowerPoint. `outline` in a list's header; `default` as an empty page's
+ * next step.
+ */
 export function NewFile({
 	creating,
 	create,
 	importFile,
-}: {
-	creating?: LiveFileKind | "import";
-	create: (kind: LiveFileKind) => void;
-	importFile: (source: File) => void;
-}) {
+	variant,
+}: NewFileProps & { variant: "outline" | "default" }) {
 	const picker = useRef<HTMLInputElement>(null);
 	return (
-		<section aria-label="New file" className="mx-4 mt-4 border-border border-b pb-5">
-			<h2 className="mb-2 font-semibold text-foreground text-sm">New file</h2>
-			<div className="grid max-w-xl grid-cols-2 gap-2 sm:grid-cols-3">
-				{starters.map((starter) => (
-					<button
-						type="button"
-						key={starter.kind}
-						aria-busy={creating === starter.kind}
-						disabled={Boolean(creating)}
-						onClick={() => {
-							if (starter.kind === "import") picker.current?.click();
-							else create(starter.kind);
-						}}
-						className={cn(
-							"focus-ring flex min-w-0 items-center gap-2 rounded-lg border bg-card p-3 text-left text-foreground text-sm hover:bg-accent",
-							creating === starter.kind ? "border-primary" : "border-border",
-						)}
-					>
-						<span
-							className={cn(
-								"flex size-8 shrink-0 items-center justify-center rounded-md",
-								starter.color,
-							)}
-						>
-							<starter.Icon size={18} aria-hidden="true" />
-						</span>
-						<span className="flex-1 font-medium">{starter.label}</span>
-						{starter.kind !== "import" && (
-							<Plus
-								size={14}
-								aria-hidden="true"
-								className="hidden text-muted-foreground sm:block"
-							/>
-						)}
-					</button>
-				))}
-			</div>
-			<input
+		<>
+			<DropdownMenu>
+				<DropdownMenuTrigger
+					disabled={Boolean(creating)}
+					render={<Button variant={variant} size="sm" />}
+				>
+					{creating && <Spinner data-icon="inline-start" />}
+					New file
+				</DropdownMenuTrigger>
+				<DropdownMenuContent align="end" className="w-auto">
+					<DropdownMenuItem onClick={() => create("markdown")}>
+						<FileText aria-hidden /> Document
+					</DropdownMenuItem>
+					<DropdownMenuItem onClick={() => create("slides")}>
+						<Presentation aria-hidden /> Slide deck
+					</DropdownMenuItem>
+					<DropdownMenuItem onClick={() => picker.current?.click()}>
+						<Upload aria-hidden /> Import
+					</DropdownMenuItem>
+				</DropdownMenuContent>
+			</DropdownMenu>
+			<Input
 				type="file"
 				ref={picker}
 				aria-label="Word or PowerPoint file"
@@ -69,6 +63,6 @@ export function NewFile({
 					if (source) importFile(source);
 				}}
 			/>
-		</section>
+		</>
 	);
 }

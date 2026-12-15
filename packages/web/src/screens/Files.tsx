@@ -13,13 +13,15 @@ import {
 	type WrittenFileKind,
 } from "@sugabots/contracts";
 import { isApiFailure } from "@sugabots/sdk";
-import { useNavigate, useRouter } from "@tanstack/react-router";
+import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { cn } from "cn";
 import {
 	Check,
-	ChevronDown,
+	CircleAlert,
+	Ellipsis,
 	FileCode,
 	FileText,
+	FolderOpen,
 	History,
 	Maximize2,
 	Minimize2,
@@ -28,7 +30,7 @@ import {
 	Play,
 	Trash2,
 } from "lucide-react";
-import { type ReactNode, Suspense, useCallback, useRef, useState } from "react";
+import { type ReactElement, type ReactNode, Suspense, useCallback, useRef, useState } from "react";
 import { useLeave } from "@/lib/back-navigation.ts";
 import { chatFileUrl } from "@/lib/chat-files.ts";
 import { API_DID_NOT_ANSWER, failureMessage } from "@/lib/failure.ts";
@@ -46,7 +48,7 @@ import { formatListTime, formatTimeAfterVerb } from "@/lib/list-time.ts";
 import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import { holdFileImport } from "@/lib/pending-file-import.ts";
 import {
-	OwnerLink,
+	ownerLink,
 	ownerLinkOptions,
 	ownerName,
 	type ResourceOwner,
@@ -56,12 +58,13 @@ import {
 import { useSession } from "@/lib/session.ts";
 import { lazyNamed } from "@/routes/lazy-screen.tsx";
 import { CrumbSeparator, OwnerCrumb, OwnerPageCrumb } from "@/shell/BotCrumb.tsx";
-import { Page } from "@/shell/Page.tsx";
+import { DirectoryBody, Page } from "@/shell/Page.tsx";
 import { type CloseStage, Stage } from "@/shell/Stage.tsx";
 import { DeleteDialog } from "@/ui/patterns/delete-dialog.tsx";
 import { EmptyState } from "@/ui/patterns/empty-state.tsx";
-import { Tip } from "@/ui/patterns/tip.tsx";
+import { Alert, AlertDescription, AlertTitle } from "@/ui/primitives/alert.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
+import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/ui/primitives/card.tsx";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -69,12 +72,19 @@ import {
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "@/ui/primitives/dropdown-menu.tsx";
-import { FileRow } from "@/ui/primitives/file-row.tsx";
-import { FLOATING_ON_PHONE, IconButton } from "@/ui/primitives/icon-button.tsx";
-import { IconTile } from "@/ui/primitives/icon-tile.tsx";
-import { SectionLabel } from "@/ui/primitives/section-label.tsx";
+import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "@/ui/primitives/empty.tsx";
+import { IconButton } from "@/ui/primitives/icon-button.tsx";
+import { Item, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@/ui/primitives/item.tsx";
+import { Row, Stack } from "@/ui/primitives/layout.tsx";
+import { Skeleton } from "@/ui/primitives/skeleton.tsx";
+import { SpacedText } from "@/ui/primitives/spaced-text.tsx";
+import { Spinner } from "@/ui/primitives/spinner.tsx";
+import { Surface } from "@/ui/primitives/surface.tsx";
+import { Table, TableBody, TableCell, TableRow } from "@/ui/primitives/table.tsx";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/primitives/tooltip.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
 import { useFileEditorPanes } from "./FileEditorPanes.tsx";
-import { type ExportOption, FileExport, fileActionClass } from "./FileExport.tsx";
+import { type ExportOption, FileExport } from "./FileExport.tsx";
 import { FileNameInput } from "./FileNameInput.tsx";
 import { type FileChat, type FileChatFile, type FileChatPlace, useFileChat } from "./file-chat.ts";
 import { FILE_KINDS, LoadOutsideRunPage } from "./file-kinds.tsx";
@@ -82,7 +92,7 @@ import type { FileChatPoint } from "./file-requests.ts";
 import type { JoinedLiveFile, LiveFileExports } from "./LiveFileEditor.tsx";
 import type { Editing, Present } from "./live-editor.tsx";
 import { OutOfDateNotice } from "./live-editor-notices.tsx";
-import { NewFile } from "./NewFile.tsx";
+import { NewFile, type NewFileProps } from "./NewFile.tsx";
 
 type Loading = "loading" | "failed";
 
@@ -170,19 +180,19 @@ export function FilesPage({
 			owner={owner}
 			files={fileAccessDenied(error) ? "failed" : (data ?? (isError ? "failed" : "loading"))}
 			newFile={
-				resourcePermissions(owner).editFiles && (
-					<NewFile
-						creating={importing ? "import" : create.isPending ? create.variables.kind : undefined}
-						importFile={(source) => void importAsNewFile(source)}
-						create={(kind) => {
-							setImportError(undefined);
-							create.mutate(
-								{ kind },
-								{ onSuccess: ({ fileId }) => void navigate({ href: fileHref(owner, fileId) }) },
-							);
-						}}
-					/>
-				)
+				resourcePermissions(owner).editFiles
+					? {
+							creating: importing ? "import" : create.isPending ? create.variables.kind : undefined,
+							importFile: (source) => void importAsNewFile(source),
+							create: (kind) => {
+								setImportError(undefined);
+								create.mutate(
+									{ kind },
+									{ onSuccess: ({ fileId }) => void navigate({ href: fileHref(owner, fileId) }) },
+								);
+							},
+						}
+					: undefined
 			}
 			createError={importError ?? (create.isError ? failureMessage(create.error) : undefined)}
 			now={new Date()}
@@ -192,7 +202,10 @@ export function FilesPage({
 
 interface FileDirectoryProps {
 	owner: ResourceOwner;
+	/** Newest change first. */
 	files: readonly ListedFile[] | Loading;
+	/** Without it, there is no New file. */
+	newFile?: NewFileProps;
 	createError?: string;
 	now: Date;
 }
@@ -206,14 +219,10 @@ export function FileBreadcrumb({ owner }: { owner: ResourceOwner }) {
 	);
 }
 
-export function FileListView({
-	newFile,
-	...directory
-}: FileDirectoryProps & { newFile?: ReactNode }) {
+export function FileListView(directory: FileDirectoryProps) {
 	const { owner } = directory;
 	return (
 		<Page title="Files" parent={<OwnerCrumb owner={owner} />} place={{ kind: "owner", owner }}>
-			{newFile}
 			<FileDirectory {...directory} />
 		</Page>
 	);
@@ -228,66 +237,71 @@ function FileTitle({
 	onRename?: (title: string) => Promise<void>;
 	onDelete?: () => void;
 }) {
-	const [editing, setEditing] = useState<string>();
-	const nameButton = useRef<HTMLButtonElement>(null);
+	const [editing, setEditing] = useState<{ title: string; from: "title" | "menu" }>();
+	const titleButton = useRef<HTMLButtonElement>(null);
+	const actionsButton = useRef<HTMLButtonElement>(null);
 	const input = useRef<HTMLInputElement>(null);
 
-	function startRename() {
-		setEditing(title);
-	}
-	let name = <span className="min-w-0 truncate px-1 py-1">{title}</span>;
+	let name = <span className="min-w-0 truncate">{title}</span>;
 	if (editing !== undefined && onRename) {
 		name = (
 			<span className="min-w-0">
 				<FileNameInput
 					input={input}
-					initialTitle={editing}
+					initialTitle={editing.title}
 					onRename={onRename}
 					onFinish={(returnFocus) => {
 						setEditing(undefined);
-						if (returnFocus)
-							requestAnimationFrame(() => {
-								if (document.activeElement === document.body) nameButton.current?.focus();
-							});
+						if (!returnFocus) return;
+						const trigger = editing.from === "title" ? titleButton : actionsButton;
+						requestAnimationFrame(() => {
+							if (document.activeElement === document.body) trigger.current?.focus();
+						});
 					}}
 				/>
 			</span>
 		);
 	} else if (onRename) {
 		name = (
-			<Tip label="Rename file" closeOnClick>
-				<button
-					ref={nameButton}
-					type="button"
-					aria-label={`${title}, rename file`}
-					onClick={startRename}
-					className="focus-ring min-w-0 max-w-full cursor-text truncate rounded-sm px-1 py-1 text-left hover:bg-accent max-md:min-h-11"
-				>
-					{title}
-				</button>
-			</Tip>
+			<Tooltip>
+				<TooltipTrigger
+					closeOnClick
+					render={
+						<Button
+							ref={titleButton}
+							variant="ghost"
+							className="min-w-0 shrink"
+							aria-label={`${title}, rename file`}
+							onClick={() => setEditing({ title, from: "title" })}
+						>
+							<span className="truncate">{title}</span>
+						</Button>
+					}
+				/>
+				<TooltipContent side="bottom">Rename file</TooltipContent>
+			</Tooltip>
 		);
 	}
 	if (!onRename && !onDelete) return name;
 	return (
-		<span className="flex min-w-0 items-center">
+		<span className="flex min-w-0 items-center gap-1.5">
 			{name}
 			<DropdownMenu>
-				<Tip label="File actions" closeOnClick>
-					<DropdownMenuTrigger
-						aria-label="File actions"
-						className="focus-ring grid size-7 shrink-0 place-items-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground data-popup-open:bg-secondary max-md:size-11"
-					>
-						<ChevronDown aria-hidden size={14} />
-					</DropdownMenuTrigger>
-				</Tip>
+				<IconButton
+					label="File actions"
+					shape="square"
+					floatsOnPhone
+					render={<DropdownMenuTrigger ref={actionsButton} />}
+				>
+					<Ellipsis aria-hidden />
+				</IconButton>
 				<DropdownMenuContent
 					aria-label="File actions"
 					className="w-auto"
 					finalFocus={editing !== undefined ? input : undefined}
 				>
 					{onRename && (
-						<DropdownMenuItem onClick={startRename}>
+						<DropdownMenuItem onClick={() => setEditing({ title, from: "menu" })}>
 							<Pencil aria-hidden /> Rename file
 						</DropdownMenuItem>
 					)}
@@ -305,66 +319,67 @@ function FileTitle({
 	);
 }
 
-function FileDirectory({ owner, files, createError, now }: FileDirectoryProps) {
-	return (
-		<>
-			{createError && (
-				<p role="alert" className="mx-4 mt-2 text-destructive text-xs">
-					{createError}
-				</p>
-			)}
-			{files !== "loading" && files !== "failed" && files.length === 0 ? (
+function FileDirectory({ owner, files, newFile, createError, now }: FileDirectoryProps) {
+	const createFailure = createError && <Alert variant="destructive">{createError}</Alert>;
+	if (files !== "loading" && files !== "failed" && files.length === 0) {
+		return (
+			<>
+				{createFailure && <div className="px-4 pt-4">{createFailure}</div>}
 				<EmptyState
 					title={`No files from ${ownerName(owner)} yet`}
 					page="fill"
-					icon={<FileText strokeWidth={1.75} />}
+					icon={<FolderOpen strokeWidth={1.75} />}
+					actions={newFile && <NewFile {...newFile} variant="default" />}
 				>
 					Documents, slide decks and files shared in chats appear here.
 				</EmptyState>
-			) : (
-				<div className="flex flex-col gap-5 px-4 pt-4 pb-12">
-					{files === "failed" ? (
-						<EmptyState title="Couldn't load the files">{API_DID_NOT_ANSWER}</EmptyState>
-					) : files === "loading" ? (
-						<p role="status" className="px-2 py-1 text-sm text-muted-foreground">
-							Loading files…
-						</p>
-					) : (
-						byWhen(files, now).map((group) => (
-							<section key={group.label} aria-label={group.label} className="flex flex-col gap-0.5">
-								<SectionLabel headingLevel={2} className="px-2 pb-1.5">
-									{group.label}
-								</SectionLabel>
-								<ul className="m-0 flex list-none flex-col gap-0.5 p-0">
-									{group.files.map((file) => (
-										<li key={file.id}>
-											<ListedFileRow owner={owner} file={file} now={now} />
-										</li>
-									))}
-								</ul>
-							</section>
-						))
+			</>
+		);
+	}
+	return (
+		<DirectoryBody>
+			{createFailure}
+			<Card>
+				<CardHeader>
+					<CardTitle>Files</CardTitle>
+					{newFile && (
+						<CardAction>
+							<NewFile {...newFile} variant="outline" />
+						</CardAction>
 					)}
-				</div>
-			)}
-		</>
-	);
-}
-
-/** Written files open in the editor. Message attachments open at their download addresses. */
-function ListedFileRow({
-	owner,
-	file,
-	now,
-}: {
-	owner: ResourceOwner;
-	file: ListedFile;
-	now: Date;
-}) {
-	return isMessageFile(file) ? (
-		<MessageFileRow file={file} now={now} />
-	) : (
-		<WrittenFileRow owner={owner} file={file} now={now} />
+				</CardHeader>
+				<CardContent>
+					{files === "failed" ? (
+						<Alert variant="destructive">
+							<CircleAlert />
+							<AlertTitle>Couldn't load the files</AlertTitle>
+							<AlertDescription>{API_DID_NOT_ANSWER}</AlertDescription>
+						</Alert>
+					) : files === "loading" ? (
+						<Empty className="w-full">
+							<EmptyHeader>
+								<EmptyMedia variant="icon">
+									<Spinner />
+								</EmptyMedia>
+								<EmptyTitle>Loading files…</EmptyTitle>
+							</EmptyHeader>
+						</Empty>
+					) : (
+						<Table aria-label="Files">
+							<TableBody>
+								{files.map((file) =>
+									isMessageFile(file) ? (
+										<MessageFileRow key={file.id} file={file} now={now} />
+									) : (
+										<WrittenFileRow key={file.id} owner={owner} file={file} now={now} />
+									),
+								)}
+							</TableBody>
+						</Table>
+					)}
+				</CardContent>
+			</Card>
+		</DirectoryBody>
 	);
 }
 
@@ -379,24 +394,24 @@ function WrittenFileRow({
 	now: Date;
 }) {
 	const kind = FILE_KINDS[file.kind];
+	const changedAt = fileTime(file.updatedAt, now);
+	const details = [
+		kind.label,
+		`v${file.version}`,
+		authorName(file.createdBy, file.chatId === null),
+	];
 	return (
-		<FileRow
-			look="list"
-			className="focus-ring transition-colors hover:bg-muted/50"
-			render={<OwnerLink owner={owner} to={{ page: "file", fileId: file.id }} />}
-			icon={
-				<IconTile size="md">
-					<kind.Icon size={16} strokeWidth={1.75} />
-				</IconTile>
-			}
-			title={file.title}
-			subtitle={[
-				kind.label,
-				`v${file.version}`,
-				authorName(file.createdBy, file.chatId === null),
-			].join(", ")}
-			trailing={<ListTime at={file.updatedAt} now={now} />}
-		/>
+		<TableRow className="relative">
+			<TableCell className="w-full max-w-0">
+				<FileLink
+					render={ownerLink(owner, { page: "file", fileId: file.id })}
+					icon={<kind.Icon />}
+					name={file.title}
+					details={details}
+					changedAt={changedAt}
+				/>
+			</TableCell>
+		</TableRow>
 	);
 }
 
@@ -406,20 +421,61 @@ function WrittenFileRow({
  */
 function MessageFileRow({ file, now }: { file: ListedMessageFile; now: Date }) {
 	const author = file.author ?? (file.kind === "attachment" ? "Someone who left" : REMOVED_BOT);
+	const details = [fileSizeLabel(file.size), author];
+	const changedAt = fileTime(file.updatedAt, now);
 	return (
-		<FileRow
-			look="list"
-			className="focus-ring transition-colors hover:bg-muted/50"
-			render={<a href={chatFileUrl(file.chatId, file.id)} target="_blank" rel="noreferrer" />}
-			icon={
-				<IconTile size="md">
-					<Paperclip size={16} strokeWidth={1.75} />
-				</IconTile>
-			}
-			title={file.name}
-			subtitle={[fileSizeLabel(file.size), author].join(", ")}
-			trailing={<ListTime at={file.updatedAt} now={now} />}
-		/>
+		<TableRow className="relative">
+			<TableCell className="w-full max-w-0">
+				<FileLink
+					render={<Link to={chatFileUrl(file.chatId, file.id)} target="_blank" rel="noreferrer" />}
+					icon={<Paperclip />}
+					name={file.name}
+					details={details}
+					changedAt={changedAt}
+				/>
+			</TableCell>
+		</TableRow>
+	);
+}
+
+function fileTime(at: string, now: Date) {
+	return <time dateTime={at}>{formatListTime(new Date(at), now)}</time>;
+}
+
+/** The link fills the row so keyboard focus includes the icon, name and time. */
+function FileLink({
+	render,
+	icon,
+	name,
+	details,
+	changedAt,
+}: {
+	render: ReactElement;
+	icon: ReactNode;
+	name: string;
+	details: readonly string[];
+	changedAt: ReactNode;
+}) {
+	return (
+		<Item
+			size="xs"
+			render={render}
+			className="-m-1 w-auto flex-nowrap after:absolute after:inset-0"
+		>
+			<EmptyMedia variant="icon">{icon}</EmptyMedia>
+			<Stack className="min-w-0 flex-1">
+				<Text weight="medium" className="truncate">
+					{name}
+				</Text>
+				<Text tone="muted" className="flex flex-wrap gap-x-3">
+					<SpacedText parts={details} className="truncate" />
+					<span className="shrink-0 md:hidden">{changedAt}</span>
+				</Text>
+			</Stack>
+			<Text tone="muted" className="shrink-0 max-md:hidden">
+				{changedAt}
+			</Text>
+		</Item>
 	);
 }
 
@@ -744,7 +800,7 @@ function openingFileEditor(
 		bare: Boolean(panes),
 		presence: (
 			<>
-				<FileSkeleton className="h-7 w-16" />
+				<Skeleton aria-hidden className="h-7 w-16" />
 				{panes?.toggleChat}
 			</>
 		),
@@ -753,29 +809,19 @@ function openingFileEditor(
 
 function FileContentSkeleton({ kind }: { kind?: WrittenFile["kind"] }) {
 	return (
-		<div
-			aria-hidden
-			className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden rounded-xl border border-border bg-card p-6"
-		>
-			{kind === "slides" ? (
-				<FileSkeleton className="mx-auto aspect-video w-full max-w-slide" />
-			) : (
-				<>
-					<FileSkeleton className="mb-2 h-4 w-1/3" />
-					<FileSkeleton className="h-2 w-3/4" />
-					<FileSkeleton className="h-2 w-1/2" />
-				</>
-			)}
-		</div>
-	);
-}
-
-function FileSkeleton({ className }: { className: string }) {
-	return (
-		<span
-			aria-hidden
-			className={cn("rounded-sm bg-secondary motion-safe:animate-pulse", className)}
-		/>
+		<Surface aria-hidden variant="card" padding={6} className="min-h-0 flex-1">
+			<Stack gap={3}>
+				{kind === "slides" ? (
+					<Skeleton className="mx-auto aspect-video w-full max-w-slide" />
+				) : (
+					<>
+						<Skeleton className="mb-2 h-4 w-1/3" />
+						<Skeleton className="h-2 w-3/4" />
+						<Skeleton className="h-2 w-1/2" />
+					</>
+				)}
+			</Stack>
+		</Surface>
 	);
 }
 
@@ -860,11 +906,10 @@ export function FileStageView({
 				navigation={navigation}
 				file={summary}
 				editing={editing}
-				byline={summary && !editing && <FileSkeleton className="my-1 block h-2 w-20" />}
 				presence={openingEditor?.presence}
 				bare={bare}
-				exportMenu={<FileSkeleton className="h-7 w-24 max-md:h-11 max-md:rounded-full" />}
-				history={<FileSkeleton className="size-8 max-md:size-11 max-md:rounded-full" />}
+				exportMenu={<Skeleton aria-hidden className="h-7 w-24 max-md:size-11" />}
+				history={<Skeleton aria-hidden className="size-7 max-md:size-11" />}
 				onClose={onClose}
 			>
 				<span role="status" className="sr-only">
@@ -921,9 +966,8 @@ export function FileStageView({
 			}
 			note={
 				openingEditor ? (
-					<span role="status">
-						<span className="sr-only">Opening editor</span>
-						<FileSkeleton className="inline-block h-2 w-8 max-md:hidden" />
+					<span role="status" className="sr-only">
+						Opening editor
 					</span>
 				) : (
 					live?.status
@@ -1007,18 +1051,9 @@ function FileStageFrame({
 		<Stage
 			label={file?.title ?? "File"}
 			navigation={navigation}
-			icon={!navigation && <IconTile size="sm">{Icon && <Icon strokeWidth={2} />}</IconTile>}
-			title={
-				title ??
-				file?.title ?? (
-					<>
-						<span className="sr-only">File</span>
-						<FileSkeleton className="block h-3 w-28 max-w-full" />
-					</>
-				)
-			}
-			// Set in as far as the name, which keeps room around itself to shade when pointed at.
-			byline={navigation ? undefined : byline && <span className="ps-1">{byline}</span>}
+			icon={!navigation && Icon && <Icon aria-hidden size={16} />}
+			title={title ?? file?.title ?? <span className="sr-only">File</span>}
+			byline={navigation ? undefined : byline}
 			note={note}
 			fullScreen={{ on: desktop && fullScreen, onExit: () => setFullScreen(false) }}
 			bare={bare}
@@ -1048,16 +1083,18 @@ function FileStageFrame({
 }
 
 function PresentButton({ onClick }: { onClick?: Present }) {
+	const desktop = useMediaQuery(SIDE_BY_SIDE);
+	if (!desktop)
+		return (
+			<IconButton label="Present" floatsOnPhone disabled={!onClick} onClick={onClick}>
+				<Play aria-hidden />
+			</IconButton>
+		);
 	return (
-		<button
-			type="button"
-			disabled={!onClick}
-			onClick={onClick}
-			className={cn(fileActionClass, "enabled:hover:bg-accent disabled:text-muted-foreground")}
-		>
-			<Play aria-hidden size={13} className="fill-current" />
+		<Button variant="outline" size="sm" disabled={!onClick} onClick={onClick}>
+			<Play aria-hidden data-icon="inline-start" />
 			Present
-		</button>
+		</Button>
 	);
 }
 
@@ -1075,108 +1112,74 @@ function VersionHistory({
 }) {
 	const shown = file.shownVersion;
 	const isCurrent = shown.number === file.version;
+	const desktop = useMediaQuery(SIDE_BY_SIDE);
+	const versionText = `v${shown.number} of ${file.version}`;
+	const label = isCurrent
+		? "Version history"
+		: `Version history, version ${shown.number} of ${file.version}`;
 	return (
 		<DropdownMenu>
-			<Tip label="Version history" closeOnClick>
-				<DropdownMenuTrigger
-					aria-label={
-						isCurrent
-							? "Version history"
-							: `Version history, version ${shown.number} of ${file.version}`
-					}
-					disabled={versions.length === 0}
-					render={
-						<Button
-							variant="ghost"
-							size={isCurrent ? "icon" : "sm"}
-							className={cn(FLOATING_ON_PHONE, !isCurrent && "max-md:w-auto max-md:px-3")}
-						/>
-					}
-				>
-					<History aria-hidden size={18} />
+			{isCurrent || !desktop ? (
+				<Row gap={1.5} className="shrink-0">
 					{!isCurrent && (
-						<span>
-							v{shown.number} of {file.version}
-						</span>
+						<Text aria-hidden size="sm" weight="medium">
+							{versionText}
+						</Text>
 					)}
-				</DropdownMenuTrigger>
-			</Tip>
-			<DropdownMenuContent
-				align="end"
-				aria-label="Version history"
-				className="w-64 max-w-(--available-width)"
-			>
+					<IconButton
+						label={label}
+						shape="square"
+						floatsOnPhone
+						disabled={versions.length === 0}
+						render={<DropdownMenuTrigger />}
+					>
+						<History aria-hidden />
+					</IconButton>
+				</Row>
+			) : (
+				<Tooltip>
+					<TooltipTrigger
+						closeOnClick
+						render={
+							<DropdownMenuTrigger
+								aria-label={label}
+								disabled={versions.length === 0}
+								render={<Button variant="ghost" size="sm" />}
+							>
+								<History aria-hidden data-icon="inline-start" />
+								{versionText}
+							</DropdownMenuTrigger>
+						}
+					/>
+					<TooltipContent side="bottom">Version history</TooltipContent>
+				</Tooltip>
+			)}
+			<DropdownMenuContent align="end" aria-label="Version history" className="w-auto">
 				{versions.map((version) => (
 					<DropdownMenuItem
 						key={version.number}
-						className="items-start gap-3 px-3 py-2.5"
 						aria-current={version.number === shown.number ? "true" : undefined}
 						onClick={() =>
 							onVersionChange(version.number === file.version ? undefined : version.number)
 						}
 					>
-						<Check
-							aria-hidden
-							className={cn("mt-0.5", version.number !== shown.number && "invisible")}
-						/>
-						<span className="flex min-w-0 flex-1 flex-col gap-0.5">
-							<span className="flex items-baseline justify-between gap-3">
-								<span className="font-medium leading-5">Version {version.number}</span>
-								<time
-									dateTime={version.createdAt}
-									className="shrink-0 whitespace-nowrap text-xs text-muted-foreground tabular-nums"
-								>
-									{formatListTime(new Date(version.createdAt), now)}
-								</time>
-							</span>
-							<span className="truncate text-xs text-muted-foreground">
-								{byline(version.author, file.chatId === null && version.number === 1)}
-							</span>
-						</span>
+						<Item size="xs" className="w-full">
+							<ItemMedia>
+								<Check aria-hidden className={cn(version.number !== shown.number && "invisible")} />
+							</ItemMedia>
+							<ItemContent className="gap-0">
+								<ItemTitle>Version {version.number}</ItemTitle>
+								<ItemDescription>
+									{authorName(version.author, file.chatId === null && version.number === 1)}{" "}
+									<time dateTime={version.createdAt}>
+										{formatTimeAfterVerb(new Date(version.createdAt), now)}
+									</time>
+								</ItemDescription>
+							</ItemContent>
+						</Item>
 					</DropdownMenuItem>
 				))}
 			</DropdownMenuContent>
 		</DropdownMenu>
 	);
 }
-
-interface Group {
-	/** "Today", "Earlier this week", then the month: "October", with its year when not this one. */
-	label: string;
-	files: ListedFile[];
-}
-
-const WEEK_MS = 7 * 24 * 60 * 60_000;
-
-/** The files, newest first, under when each was last updated: today, this week, then by month. */
-function byWhen(files: readonly ListedFile[], now: Date): Group[] {
-	const groups: Group[] = [];
-	for (const file of files) {
-		const updated = new Date(file.updatedAt);
-		const label =
-			updated.toDateString() === now.toDateString()
-				? "Today"
-				: now.getTime() - updated.getTime() < WEEK_MS
-					? "Earlier this week"
-					: updated.toLocaleDateString(undefined, {
-							month: "long",
-							year: updated.getFullYear() === now.getFullYear() ? undefined : "numeric",
-						});
-		const last = groups.at(-1);
-		if (last?.label === label) last.files.push(file);
-		else groups.push({ label, files: [file] });
-	}
-	return groups;
-}
-
-/** When a file in the list last changed, at the row's end. */
-function ListTime({ at, now }: { at: string; now: Date }) {
-	return (
-		<time dateTime={at} className="shrink-0 text-muted-foreground text-xs">
-			{formatListTime(new Date(at), now)}
-		</time>
-	);
-}
-
-const byline = (author: FileAuthor, couldBeMember: boolean) =>
-	`by ${author?.name ?? authorName(null, couldBeMember).toLowerCase()}`;

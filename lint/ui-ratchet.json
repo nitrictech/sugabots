@@ -145,21 +145,6 @@
 		"SectionLabel": 3,
 		"import SectionLabel from @/ui/primitives/section-label.tsx": 1
 	},
-	"packages/web/src/screens/FileExport.tsx": {
-		"DropdownMenuTrigger": 18
-	},
-	"packages/web/src/screens/Files.tsx": {
-		"<button>": 2,
-		"Button": 2,
-		"DropdownMenuItem": 2,
-		"DropdownMenuTrigger": 6,
-		"FileRow": 6,
-		"SectionLabel": 2,
-		"import FileRow from @/ui/primitives/file-row.tsx": 1,
-		"import IconTile from @/ui/primitives/icon-tile.tsx": 1,
-		"import SectionLabel from @/ui/primitives/section-label.tsx": 1,
-		"import Tip from @/ui/patterns/tip.tsx": 1
-	},
 	"packages/web/src/screens/GitHubConnect.tsx": {
 		"<a>": 1
 	},
@@ -219,10 +204,6 @@
 	"packages/web/src/screens/MessageReactions.tsx": {
 		"<button>": 1,
 		"import Tip from @/ui/patterns/tip.tsx": 1
-	},
-	"packages/web/src/screens/NewFile.tsx": {
-		"<button>": 1,
-		"<input>": 1
 	},
 	"packages/web/src/screens/NotificationLevelMenu.tsx": {
 		"DropdownMenuTrigger": 6
