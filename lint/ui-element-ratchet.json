@@ -129,9 +129,6 @@
 		"<p> classes": 5,
 		"<span> classes": 16
 	},
-	"packages/web/src/screens/ContextMeter.stories.tsx": {
-		"<div> classes": 4
-	},
 	"packages/web/src/screens/ContextMeter.tsx": {
 		"<span> classes": 1
 	},

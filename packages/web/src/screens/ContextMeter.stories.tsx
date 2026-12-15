@@ -1,6 +1,7 @@
 import type { ChatContext } from "@sugabots/contracts";
 import { expect } from "storybook/test";
 import preview from "#storybook/preview";
+import { Surface } from "@/ui/primitives/surface.tsx";
 import { ContextMeter } from "./ContextMeter.tsx";
 
 const context = (usedTokens: number, compactedAt: string | null = null): ChatContext => ({
@@ -18,9 +19,9 @@ const meta = preview.meta({
 	args: { context: context(48_200) },
 	decorators: [
 		(Story) => (
-			<div className="w-80 overflow-hidden rounded-xl border border-border bg-muted">
+			<Surface variant="muted" radius="xl" border className="w-80 overflow-hidden">
 				<Story />
-			</div>
+			</Surface>
 		),
 	],
 });
