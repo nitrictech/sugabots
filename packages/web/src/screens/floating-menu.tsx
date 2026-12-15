@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { Separator } from "@/ui/primitives/separator.tsx";
 
 /** The space between the text and a menu floating just above it. */
 export const MENU_GAP_PX = 6;
@@ -51,7 +52,9 @@ export function FloatingMenu({
 	);
 }
 
-export const MenuDivider = () => <span aria-hidden className="mx-0.5 h-4 w-px bg-border" />;
+export const MenuDivider = () => (
+	<Separator orientation="vertical" aria-hidden className="mx-0.5 h-4 data-vertical:self-center" />
+);
 
 /**
  * How far across a menu whose left edge is `left` in the window moves to sit
