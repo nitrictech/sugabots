@@ -15,40 +15,42 @@ import {
 import { ProviderLogo } from "@sugabots/provider-logos";
 import { useNavigate } from "@tanstack/react-router";
 import { cn } from "cn";
-import { AudioLines, Brain, Eye, Image, Pencil, SmilePlus, Star, Wrench } from "lucide-react";
-import {
-	type CSSProperties,
-	type FormEvent,
-	type KeyboardEvent,
-	type ReactNode,
-	useEffect,
-	useId,
-	useRef,
-	useState,
-} from "react";
+import { AudioLines, Brain, ChevronLeft, Eye, Image, SmilePlus, Star, Wrench } from "lucide-react";
+import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { useBots, useCreateBot, useModels } from "@/lib/bots.ts";
 import { useStartInterview } from "@/lib/chats.ts";
 import { failureMessage } from "@/lib/failure.ts";
 import { botLink, chatLink } from "@/lib/links.ts";
-import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
+import { modelName } from "@/lib/model-providers.ts";
+import { searchModels } from "@/lib/model-search.ts";
 import { formatCount } from "@/lib/name-list.ts";
-import { noMatchesLabel, useSearchFilter } from "@/lib/search-filter.ts";
+import { noMatchesLabel } from "@/lib/search-filter.ts";
 import { useWorkspacePermissions } from "@/lib/workspace.ts";
 import { BotColorPicker, EyesGlyph, ShapeGlyph } from "@/shell/AvatarPicker.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
-import { CloseButton } from "@/ui/patterns/close-button.tsx";
+import { ChoiceCards } from "@/ui/patterns/choice-cards.tsx";
+import {
+	DialogForm,
+	DialogFormBody,
+	DialogFormFooter,
+	DialogFormHeader,
+} from "@/ui/patterns/dialog-form.tsx";
 import { FilterField } from "@/ui/patterns/filter-field.tsx";
-import { LetterTile } from "@/ui/patterns/letter-tile.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
-import { BackButton, BackChevron } from "@/ui/primitives/back-button.tsx";
+import { AvatarFallback, Avatar as ProviderAvatar } from "@/ui/primitives/avatar.tsx";
+import { Badge } from "@/ui/primitives/badge.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
-import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/ui/primitives/dialog.tsx";
+import { Dialog } from "@/ui/primitives/dialog.tsx";
+import { Field, FieldContent, FieldLabel, FieldTitle } from "@/ui/primitives/field.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
+import { initialOf } from "@/ui/primitives/initial.ts";
 import { Input } from "@/ui/primitives/input.tsx";
-import { RadioMark } from "@/ui/primitives/list-row.tsx";
-import { SectionLabel } from "@/ui/primitives/section-label.tsx";
-import { SegmentedControl } from "@/ui/primitives/segmented-control.tsx";
+import { Stack } from "@/ui/primitives/layout.tsx";
+import { RadioGroup, RadioGroupItem } from "@/ui/primitives/radio-group.tsx";
+import { Separator } from "@/ui/primitives/separator.tsx";
+import { Surface } from "@/ui/primitives/surface.tsx";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/ui/primitives/tabs.tsx";
+import { Heading, Text } from "@/ui/primitives/typography.tsx";
 
 /** A bot's avatar: its color, shape and eyes. */
 export interface Avatar {
@@ -84,9 +86,6 @@ export type Part = "shape" | "eyes";
  * starts by asking its creator what it's for in its first chat.
  */
 export function NewBotDialog({ onCreated }: { onCreated: (bot: Bot) => Promise<void> }) {
-	// Naming the bot is the one thing the dialog cannot guess. Base UI focuses it, once it has
-	// noted what had focus, so closing gives focus back there.
-	const nameField = useRef<HTMLInputElement>(null);
 	const [name, setName] = useState("");
 	const [avatars, setAvatars] = useState(randomAvatars);
 	const [chosenAvatar, setChosenAvatar] = useState(0);
@@ -129,12 +128,10 @@ export function NewBotDialog({ onCreated }: { onCreated: (bot: Bot) => Promise<v
 		background: `color-mix(in oklab, ${botPalettes[avatar.color].face} 9%, var(--muted))`,
 	};
 	const canCreate = Boolean(trimmedName && model) && !create.isPending;
-	// A phone has Create at the top, as its pages have their main action; one Create either way.
-	const phone = !useMediaQuery(SIDE_BY_SIDE);
 	const failures = (
 		<>
 			{create.error && (
-				<Alert variant="destructive">
+				<Alert variant="destructive" ref={scrollIntoViewWhenShown}>
 					{failureMessage(create.error, {
 						Conflict: "A bot with that name already exists. Try another name.",
 						Forbidden: "You can't make a bot in this workspace.",
@@ -142,66 +139,28 @@ export function NewBotDialog({ onCreated }: { onCreated: (bot: Bot) => Promise<v
 				</Alert>
 			)}
 			{models.error && (
-				<Alert variant="destructive">Models couldn't be loaded. Close this and try again.</Alert>
+				<Alert variant="destructive" ref={scrollIntoViewWhenShown}>
+					Models couldn't be loaded. Close this and try again.
+				</Alert>
 			)}
 		</>
 	);
 
 	return (
-		<DialogContent
-			initialFocus={nameField}
-			showCloseButton={false}
-			// On a phone, a page of its own, as tall as what the keyboard leaves.
-			className="max-h-dialog gap-0 overflow-hidden p-0 sm:max-w-3xl max-md:inset-0 max-md:flex max-md:h-visible max-md:max-h-none max-md:max-w-none max-md:translate-x-0 max-md:translate-y-0 max-md:flex-col max-md:rounded-none"
-		>
-			<DialogTitle className="sr-only">New bot</DialogTitle>
-			<form
-				onSubmit={submit}
-				className="flex min-h-0 min-w-0 flex-col max-md:flex-1 max-md:overflow-y-auto md:h-bot-editor md:flex-row"
-			>
-				{phone ? (
-					<PhoneNewBot
-						stage={stage}
-						name={name}
-						onNameChange={setName}
-						avatar={avatar}
-						customizing={customizing}
-						onCustomize={setCustomizing}
-						avatarStep={
-							<AvatarStep part={part} avatar={avatar} onPartChange={setPart} onChange={change} />
-						}
-						canCreate={canCreate}
-						alerts={
-							<>
-								<VisibilityChoice value={visibility} onChange={setVisibility} />
-								{failures}
-							</>
-						}
-						modelPicker={
-							<ModelPicker
-								models={offered}
-								value={model}
-								defaultModel={models.data?.defaultModel}
-								loading={models.isPending}
-								onChoose={setChosenModel}
-							/>
-						}
-					/>
-				) : (
-					<>
-						<div
-							className="flex w-72 shrink-0 flex-col items-center gap-5 p-6 transition-colors"
-							style={stage}
-						>
+		<DialogForm width="wide" onSubmit={submit}>
+			<DialogFormHeader title="New bot" />
+			<DialogFormBody>
+				<AvatarEditorLayout
+					preview={
+						<div className="flex shrink-0 flex-col items-center gap-5 p-6 md:w-72" style={stage}>
 							<Input
-								ref={nameField}
 								aria-label="Name"
 								value={name}
 								onChange={(event) => setName(event.target.value)}
 								placeholder="Name your bot"
 								maxLength={BOT_NAME_MAX_LENGTH}
 								autoComplete="off"
-								className="mt-4 text-center"
+								className="text-center"
 							/>
 							<div className="grid flex-1 place-items-center">
 								<CreationFace avatar={avatar} />
@@ -216,160 +175,68 @@ export function NewBotDialog({ onCreated }: { onCreated: (bot: Bot) => Promise<v
 								customizing={customizing}
 								onCustomize={() => setCustomizing(!customizing)}
 							/>
-							<VisibilityChoice value={visibility} onChange={setVisibility} />
-							{failures}
-							<Button type="submit" className="w-full" disabled={!canCreate}>
-								Create
-							</Button>
 						</div>
-
-						<div className="flex min-h-0 min-w-0 flex-1 flex-col border-border border-l bg-popover">
-							{customizing ? (
-								<AvatarStep
-									part={part}
-									avatar={avatar}
-									onPartChange={setPart}
-									onChange={change}
-									onDone={() => setCustomizing(false)}
-								/>
-							) : (
-								<ModelPicker
-									models={offered}
-									value={model}
-									defaultModel={models.data?.defaultModel}
-									loading={models.isPending}
-									onChoose={setChosenModel}
-								/>
-							)}
-						</div>
-					</>
-				)}
-			</form>
-		</DialogContent>
-	);
-}
-
-/**
- * Making a bot on a phone, as two pages in one: the bot, its name and its
- * model, with Close and Create at the top; and, from the bot's face, its avatar,
- * with Back. The face rises and shrinks while the name is typed, so the name
- * and the models stay in view above the keyboard.
- */
-function PhoneNewBot({
-	stage,
-	name,
-	onNameChange,
-	avatar,
-	customizing,
-	onCustomize,
-	avatarStep,
-	canCreate,
-	alerts,
-	modelPicker,
-}: {
-	/** The bot's color as a tint, behind its face. */
-	stage: CSSProperties;
-	name: string;
-	onNameChange: (name: string) => void;
-	avatar: Avatar;
-	/** Whether the avatar's page is open. */
-	customizing: boolean;
-	onCustomize: (customizing: boolean) => void;
-	/** The avatar's page: its shape, eyes and color. */
-	avatarStep: ReactNode;
-	canCreate: boolean;
-	alerts: ReactNode;
-	modelPicker: ReactNode;
-}) {
-	const [naming, setNaming] = useState(false);
-	return (
-		<div className="flex min-h-0 flex-1 flex-col">
-			<header
-				className="sticky top-0 z-10 grid grid-cols-centered items-center gap-3 px-4 pt-safe-or-3 pb-2 transition-colors"
-				style={stage}
-			>
-				<span className="flex justify-self-start">
-					{customizing ? (
-						<BackButton onClick={() => onCustomize(false)} />
-					) : (
-						<CloseButton render={<DialogClose />} />
-					)}
-				</span>
-				<span className="font-semibold text-base text-foreground">
-					{customizing ? "Avatar" : "New bot"}
-				</span>
-				<span className="flex justify-self-end">
-					{!customizing && (
-						<Button
-							type="submit"
-							size="sm"
-							className="h-11 rounded-full px-5 text-sm"
-							disabled={!canCreate}
-						>
-							Create
-						</Button>
-					)}
-				</span>
-			</header>
-			<div
-				className="flex shrink-0 flex-col items-center gap-4 px-4 pt-2 pb-5 transition-colors"
-				style={stage}
-			>
-				<button
-					type="button"
-					aria-label={customizing ? undefined : "Change the avatar"}
-					disabled={customizing}
-					onClick={() => onCustomize(true)}
-					className={cn(
-						"focus-ring relative flex justify-center rounded-3xl transition-all duration-300 ease-out motion-reduce:transition-none",
-						naming || customizing ? "h-14" : "h-28",
-					)}
+					}
 				>
-					<span
-						className={cn(
-							"origin-top transition-transform duration-300 ease-out motion-reduce:transition-none",
-							(naming || customizing) && "scale-50",
-						)}
-					>
-						<CreationFace avatar={avatar} />
-					</span>
-					{!customizing && !naming && (
-						<span
-							aria-hidden
-							className="glass absolute -right-1 -bottom-1 grid size-8 place-items-center rounded-full text-foreground"
-						>
-							<Pencil size={14} strokeWidth={2} />
-						</span>
-					)}
-				</button>
-				{!customizing && (
-					<>
-						<Input
-							aria-label="Name"
-							value={name}
-							onChange={(event) => onNameChange(event.target.value)}
-							onFocus={() => setNaming(true)}
-							onBlur={() => setNaming(false)}
-							placeholder="Name your bot"
-							maxLength={BOT_NAME_MAX_LENGTH}
-							autoComplete="off"
+					{customizing ? (
+						<AvatarStep
+							part={part}
+							avatar={avatar}
+							onPartChange={setPart}
+							onChange={change}
+							onDone={() => setCustomizing(false)}
 						/>
-						{alerts}
-					</>
-				)}
-			</div>
-			<div className="flex min-h-0 flex-1 flex-col border-border border-t bg-popover">
-				{customizing ? avatarStep : modelPicker}
-			</div>
-		</div>
+					) : (
+						<ModelPicker
+							models={offered}
+							value={model}
+							defaultModel={models.data?.defaultModel}
+							loading={models.isPending}
+							onChoose={setChosenModel}
+						/>
+					)}
+				</AvatarEditorLayout>
+				<ChoiceCards
+					label="Who can see it?"
+					value={visibility}
+					onChange={setVisibility}
+					options={BOT_VISIBILITY_OPTIONS}
+				/>
+				{failures}
+			</DialogFormBody>
+			<DialogFormFooter
+				action="Create"
+				actionDisabled={!canCreate}
+				cancelDisabled={create.isPending}
+			/>
+		</DialogForm>
 	);
 }
 
-/**
- * The avatars to start from, two rows of four with Customize last, which opens
- * the chosen one's color, head and eyes beside them. The chosen one is
- * ringed. Each is a native radio, so arrow keys move the choice.
- */
+/** In both dialogs the preview sits above the controls on phones and beside them on wider screens. */
+export function AvatarEditorLayout({
+	preview,
+	children,
+}: {
+	preview: ReactNode;
+	children: ReactNode;
+}) {
+	return (
+		// Reach the edges of the dialog, past the body's inset.
+		<Stack className="-mx-4 shrink-0 md:h-avatar-editor">
+			<Separator aria-hidden />
+			<Stack className="min-h-0 md:flex-1 md:flex-row">
+				{preview}
+				<Separator aria-hidden className="md:hidden" />
+				<Separator aria-hidden orientation="vertical" className="max-md:hidden" />
+				<Stack className="min-h-0 min-w-0 flex-1">{children}</Stack>
+			</Stack>
+			<Separator aria-hidden />
+		</Stack>
+	);
+}
+
+/** Seven starting avatars. The last cell opens the editor for the selected avatar. */
 function LookGrid({
 	avatars,
 	chosen,
@@ -383,40 +250,43 @@ function LookGrid({
 	customizing: boolean;
 	onCustomize: () => void;
 }) {
-	const group = useId();
 	return (
-		<fieldset className="m-0 grid grid-cols-4 gap-2 border-0 p-0">
-			<legend className="sr-only">Avatars</legend>
-			{avatars.map((avatar, index) => (
-				<Tile
-					// biome-ignore lint/suspicious/noArrayIndexKey: a avatar is changed in its place, so its place is its key.
-					key={index}
-					group={group}
-					label={`${avatar.color} ${avatar.shape}`}
-					chosen={index === chosen}
-					onChoose={() => onChoose(index)}
-					size="sm"
-				>
-					<BotAvatar color={avatar.color} eyes={avatar.eyes} shape={avatar.shape} size={32} />
-				</Tile>
-			))}
-			<button
-				type="button"
-				onClick={onCustomize}
-				aria-label="Color, shape and eyes"
-				aria-pressed={customizing}
-				className="focus-ring grid size-14 place-items-center rounded-full bg-secondary text-foreground transition-colors hover:bg-foreground/10 hover:text-foreground aria-pressed:bg-primary aria-pressed:text-primary-foreground"
+		<div className="grid w-full max-w-60 grid-cols-4 grid-rows-2 gap-2">
+			<RadioGroup
+				aria-label="Avatars"
+				value={chosen}
+				onValueChange={onChoose}
+				className="col-span-full row-span-full grid-cols-4"
 			>
-				<SmilePlus aria-hidden size={20} strokeWidth={1.75} />
-			</button>
-		</fieldset>
+				{avatars.map((avatar, index) => (
+					<Tile
+						// biome-ignore lint/suspicious/noArrayIndexKey: Each avatar is edited in place.
+						key={index}
+						value={index}
+						label={`${avatar.color} ${avatar.shape}`}
+					>
+						<BotAvatar color={avatar.color} eyes={avatar.eyes} shape={avatar.shape} size={32} />
+					</Tile>
+				))}
+			</RadioGroup>
+			<IconButton
+				label="Color, shape and eyes"
+				size="icon-lg"
+				variant="secondary"
+				onClick={onCustomize}
+				aria-pressed={customizing}
+				className="col-start-4 row-start-2 place-self-center"
+			>
+				<SmilePlus aria-hidden />
+			</IconButton>
+		</div>
 	);
 }
 
 /**
  * The models switched on for the workspace, to search: Suggested first, the
  * default and those most bots think with, then each provider's under its logo.
- * Each shows what it can do, and a radio for the one chosen. Arrow keys move from the search into the list and along it.
+ * Each shows what it can do, and a radio for the one chosen.
  */
 function ModelPicker({
 	models,
@@ -431,14 +301,11 @@ function ModelPicker({
 	loading: boolean;
 	onChoose: (modelId: string) => void;
 }) {
-	const {
-		query: search,
-		setQuery: setSearch,
-		searching,
-		matches: found,
-	} = useSearchFilter(models, (model) => [model.displayName, model.modelId, model.providerName]);
-	const { bots } = useBots();
+	const [search, setSearch] = useState("");
 	const list = useRef<HTMLDivElement>(null);
+	const searching = search.trim() !== "";
+	const found = searchModels(models, search);
+	const { bots } = useBots();
 	const countUsers = (modelId: string) => bots?.filter((bot) => bot.model === modelId).length ?? 0;
 	const suggested = searching
 		? []
@@ -453,77 +320,64 @@ function ModelPicker({
 	const rest = found.filter((model) => !suggested.includes(model));
 	const providers = [...new Set(rest.map((model) => model.providerName))];
 
-	function moveFocus(event: KeyboardEvent, from: HTMLElement | null) {
-		if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-		const rows = [...(list.current?.querySelectorAll<HTMLElement>("[data-model-row]") ?? [])];
-		if (rows.length === 0) return;
-		event.preventDefault();
-		const at = from ? rows.indexOf(from) : -1;
-		const next = event.key === "ArrowDown" ? at + 1 : at - 1;
-		rows[Math.max(0, Math.min(rows.length - 1, next))]?.focus();
-	}
-
 	const row = (model: OfferedModel) => (
-		<ModelRow
-			key={model.modelId}
-			model={model}
-			chosen={model.modelId === value}
-			isDefault={model.modelId === defaultModel}
-			onChoose={() => onChoose(model.modelId)}
-			onKeyDown={moveFocus}
-		/>
+		<ModelRow key={model.modelId} model={model} isDefault={model.modelId === defaultModel} />
 	);
 
 	return (
 		<section aria-label="Model" className="flex min-h-0 flex-1 flex-col">
 			<div className="flex shrink-0 flex-col gap-4 px-5 pt-5 pb-3">
-				<div className={HEADER_ROW}>
-					<h2 className="m-0 flex-1 font-semibold text-sm text-foreground">Model</h2>
-					<Close />
-				</div>
+				<Heading level={2} size="sm" className={HEADER_ROW}>
+					Model
+				</Heading>
 				<FilterField
 					label="Filter models"
 					value={search}
 					onChange={setSearch}
 					onKeyDown={(event) => {
-						if (event.key === "Enter" && found[0]) {
-							event.preventDefault();
-							onChoose(found[0].modelId);
-							return;
-						}
-						moveFocus(event, null);
+						if (event.key === "Enter" && found[0]) onChoose(found[0].modelId);
+						if (event.key === "ArrowDown")
+							list.current?.querySelector<HTMLElement>("[role=radio]")?.focus();
 					}}
 					placeholder={`Filter ${formatCount(models.length, "model", "models")}`}
 					autoComplete="off"
 				/>
 			</div>
-			<div ref={list} className="min-h-0 flex-1 overflow-y-auto px-3 pb-4 max-md:max-h-96">
-				{found.length === 0 && (
-					<p className="m-0 px-2 py-3 text-xs text-muted-foreground">
-						{loading
-							? "Loading models…"
-							: models.length === 0
-								? "No models are turned on yet. Connect one in Settings under Models."
-								: noMatchesLabel("models", search)}
-					</p>
-				)}
-				{suggested.length > 0 && (
-					<ModelGroup label="Suggested" mark={<Star aria-hidden size={14} strokeWidth={1.75} />}>
-						{suggested.map(row)}
-					</ModelGroup>
-				)}
-				{providers.map((provider) => {
-					const inGroup = rest.filter((model) => model.providerName === provider);
-					return (
-						<ModelGroup
-							key={provider}
-							label={provider}
-							mark={inGroup[0] && <ProviderMark model={inGroup[0]} />}
-						>
-							{inGroup.map(row)}
+			<div className="min-h-0 flex-1 overflow-y-auto px-5 pb-4 max-md:max-h-96">
+				<RadioGroup
+					ref={list}
+					aria-label="Model"
+					value={value ?? null}
+					onValueChange={(modelId) => onChoose(modelId as string)}
+					className="content-start gap-0"
+				>
+					{found.length === 0 && (
+						<Text as="p" size="xs" tone="muted" className="my-3">
+							{loading
+								? "Loading models…"
+								: models.length === 0
+									? "No models are turned on yet. Connect one in Settings under Models."
+									: noMatchesLabel("models", search)}
+						</Text>
+					)}
+					{suggested.length > 0 && (
+						<ModelGroup label="Suggested" mark={<Star aria-hidden size={14} strokeWidth={1.75} />}>
+							{suggested.map(row)}
 						</ModelGroup>
-					);
-				})}
+					)}
+					{providers.map((provider) => {
+						const inGroup = rest.filter((model) => model.providerName === provider);
+						return (
+							<ModelGroup
+								key={provider}
+								label={provider}
+								mark={inGroup[0] && <ProviderMark model={inGroup[0]} />}
+							>
+								{inGroup.map(row)}
+							</ModelGroup>
+						);
+					})}
+				</RadioGroup>
 			</div>
 		</section>
 	);
@@ -539,11 +393,11 @@ function ModelGroup({
 	children: ReactNode;
 }) {
 	return (
-		<section aria-label={label} className="flex flex-col pb-2">
-			<SectionLabel headingLevel={3} className="flex items-center gap-2 px-2 pt-2 pb-1.5">
+		<section aria-label={label} className="flex flex-col gap-2 pb-2">
+			<Heading level={3} variant="label" className="mt-2 mb-1.5 flex items-center gap-2">
 				{mark}
 				{label}
-			</SectionLabel>
+			</Heading>
 			{children}
 		</section>
 	);
@@ -564,57 +418,34 @@ const CAPABILITY_ICONS: Partial<
  * A model to choose: its name, Default on the workspace's default, under it
  * what it can do, and a radio at its end.
  */
-function ModelRow({
-	model,
-	chosen,
-	isDefault,
-	onChoose,
-	onKeyDown,
-}: {
-	model: OfferedModel;
-	chosen: boolean;
-	isDefault: boolean;
-	onChoose: () => void;
-	onKeyDown: (event: KeyboardEvent, from: HTMLElement) => void;
-}) {
+function ModelRow({ model, isDefault }: { model: OfferedModel; isDefault: boolean }) {
 	const shown = model.capabilities.flatMap((capability) => {
 		const drawn = CAPABILITY_ICONS[capability];
 		return drawn ? [{ capability, ...drawn }] : [];
 	});
+	const id = useId();
 	return (
-		<button
-			type="button"
-			data-model-row
-			aria-pressed={chosen}
-			onClick={onChoose}
-			onKeyDown={(event) => onKeyDown(event, event.currentTarget)}
-			className={cn(
-				"focus-ring flex min-h-14 items-center gap-3 rounded-lg px-2 py-2 text-left transition-colors hover:bg-secondary",
-				chosen && "bg-secondary",
-			)}
-		>
-			<span className="flex min-w-0 flex-1 flex-col gap-1">
-				<span className="flex min-w-0 items-center gap-2">
-					<span className="truncate font-medium text-sm text-foreground">{nameOfModel(model)}</span>
-					{isDefault && (
-						<span className="shrink-0 rounded border border-border px-1.5 font-medium text-xs text-muted-foreground leading-4">
-							Default
-						</span>
+		<FieldLabel htmlFor={id}>
+			<Field orientation="horizontal">
+				<FieldContent>
+					<FieldTitle className="wrap-anywhere">
+						{modelName(model)}
+						{isDefault && <Badge variant="outline">Default</Badge>}
+					</FieldTitle>
+					{shown.length > 0 && (
+						<Text tone="muted" className="flex items-center gap-1.5">
+							{shown.map(({ capability, icon: Icon, label }) => (
+								<span key={capability} title={label} className="flex">
+									<Icon aria-hidden size={13} strokeWidth={1.75} />
+									<span className="sr-only">{label}</span>
+								</span>
+							))}
+						</Text>
 					)}
-				</span>
-				{shown.length > 0 && (
-					<span className="flex items-center gap-1.5 text-muted-foreground">
-						{shown.map(({ capability, icon: Icon, label }) => (
-							<span key={capability} title={label} className="flex">
-								<Icon aria-hidden size={13} strokeWidth={1.75} />
-								<span className="sr-only">{label}</span>
-							</span>
-						))}
-					</span>
-				)}
-			</span>
-			<RadioMark checked={chosen} />
-		</button>
+				</FieldContent>
+				<RadioGroupItem value={model.modelId} id={id} />
+			</Field>
+		</FieldLabel>
 	);
 }
 
@@ -640,7 +471,7 @@ function CreationFace({ avatar }: { avatar: Avatar }) {
 	);
 }
 
-/** Names a avatar, so the bot hops whenever any part of it changes. */
+/** Names an avatar, so the bot hops whenever any part of it changes. */
 function avatarKey({ color, shape, eyes }: Avatar): string {
 	return `${color}-${shape}-${eyes}`;
 }
@@ -664,50 +495,34 @@ function shuffled<Item>(items: readonly Item[]): Item[] {
 	return copy;
 }
 
-function nameOfModel(model: OfferedModel | undefined): string | undefined {
-	return model && (model.displayName ?? model.modelId);
-}
-
-/** A square to choose one avatar or part from, a native radio, ringed while it is chosen. */
+/** The entire tile chooses the avatar or part it shows. */
 function Tile({
-	group,
+	value,
 	label,
-	chosen,
-	onChoose,
-	size = "md",
 	children,
 }: {
-	group: string;
+	value: number | string;
 	label: string;
-	chosen: boolean;
-	onChoose: () => void;
-	size?: "sm" | "md";
 	children: ReactNode;
 }) {
+	const id = useId();
 	return (
-		<label
-			className={cn(
-				size === "sm" ? "size-14" : "size-16",
-				"grid shrink-0 cursor-pointer place-items-center rounded-xl transition-colors has-focus-visible:ring-3 has-focus-visible:ring-ring/50",
-				// One inset ring rather than a border round a fill, whose two rounded edges leave a seam.
-				chosen ? "bg-secondary inset-ring-2 inset-ring-muted-foreground" : "hover:bg-secondary",
-			)}
-		>
-			<input
-				type="radio"
-				name={group}
-				aria-label={label}
-				checked={chosen}
-				onChange={onChoose}
-				className="sr-only"
-			/>
-			{children}
-		</label>
+		<FieldLabel htmlFor={id} className="aspect-square max-w-16">
+			<Field orientation="horizontal" className="relative h-full justify-center">
+				<RadioGroupItem id={id} value={value} aria-label={label} className="absolute sr-only" />
+				{children}
+			</Field>
+		</FieldLabel>
 	);
 }
 
-/** The height of a right-hand page's title row, the same for the models and a avatar's parts. */
+/** The title row has the same height for the models and the avatar's parts. */
 const HEADER_ROW = "flex h-6 shrink-0 items-center";
+
+/** The dialog footer stays in view even when a short screen hides the failure. */
+export function scrollIntoViewWhenShown(alert: HTMLDivElement | null) {
+	alert?.scrollIntoView({ block: "nearest" });
+}
 
 /** A step past the start: Back, and its title or tabs beside it. */
 function StepHeader({ onBack, children }: { onBack?: () => void; children: ReactNode }) {
@@ -716,21 +531,15 @@ function StepHeader({ onBack, children }: { onBack?: () => void; children: React
 		<div className="shrink-0 px-5 pt-5 pb-4">
 			<div className={cn(HEADER_ROW, "gap-2")}>
 				{onBack && (
-					<IconButton label="Back" onClick={onBack} className="-ml-1">
-						<BackChevron />
-					</IconButton>
+					<Button variant="ghost" size="sm" className="self-start" onClick={onBack}>
+						<ChevronLeft data-icon="inline-start" aria-hidden />
+						Back
+					</Button>
 				)}
 				{children}
-				<span className="flex-1" />
-				<Close />
 			</div>
 		</div>
 	);
-}
-
-/** The dialog's ×, in a page's title row, so it is level with the title; a phone has its own at the top. */
-function Close() {
-	return <CloseButton render={<DialogClose />} className="-mr-1.5 max-md:hidden" />;
 }
 
 /**
@@ -750,10 +559,9 @@ export function AvatarStep({
 	avatar: Avatar;
 	onPartChange: (part: Part) => void;
 	onChange: (changes: Partial<Avatar>) => void;
-	/** Back from it to the models, in its own header; absent on a phone, whose Back is at the top of the page. */
+	/** Back from it to the models, in its own header; absent in a bot's own avatar editor. */
 	onDone?: () => void;
 }) {
-	const group = useId();
 	return (
 		<Tabs
 			value={part}
@@ -767,55 +575,57 @@ export function AvatarStep({
 				</TabsList>
 			</StepHeader>
 			<TabsContent value="shape" className="flex min-h-0 min-w-0 flex-1 flex-col">
-				<TileGrid legend="Shape">
+				<TileGrid label="Shape" value={avatar.shape} onChange={(shape) => onChange({ shape })}>
 					{botShapes.map((one) => (
-						<Tile
-							key={one}
-							group={`${group}-shape`}
-							label={one}
-							chosen={one === avatar.shape}
-							onChoose={() => onChange({ shape: one })}
-						>
+						<Tile key={one} value={one} label={one}>
 							<span className="flex" style={{ color: botPalettes[avatar.color].face }}>
-								<ShapeGlyph shape={one} size={44} />
+								<ShapeGlyph shape={one} />
 							</span>
 						</Tile>
 					))}
 				</TileGrid>
 			</TabsContent>
 			<TabsContent value="eyes" className="flex min-h-0 min-w-0 flex-1 flex-col">
-				<TileGrid legend="Eyes">
+				<TileGrid label="Eyes" value={avatar.eyes} onChange={(eyes) => onChange({ eyes })}>
 					{botEyes.map((one) => (
-						<Tile
-							key={one}
-							group={`${group}-eyes`}
-							label={one}
-							chosen={one === avatar.eyes}
-							onChoose={() => onChange({ eyes: one })}
-						>
-							<span className="flex text-foreground">
-								<EyesGlyph eyes={one} width={44} />
-							</span>
+						<Tile key={one} value={one} label={one}>
+							<EyesGlyph eyes={one} />
 						</Tile>
 					))}
 				</TileGrid>
 			</TabsContent>
 			<div className="shrink-0 px-5 pb-5">
-				<div className="rounded-2xl border border-border px-4 py-3.5">
+				<Surface radius="2xl" border padding={{ x: 4, y: 3.5 }}>
 					<BotColorPicker value={avatar.color} onChange={(color) => onChange({ color })} />
-				</div>
+				</Surface>
 			</div>
 		</Tabs>
 	);
 }
 
 /** The tiles of one part of an avatar, four to a row, scrolling when they don't fit. */
-function TileGrid({ legend, children }: { legend: string; children: ReactNode }) {
+function TileGrid<Value extends BotShape | BotEyes>({
+	label,
+	value,
+	onChange,
+	children,
+}: {
+	label: string;
+	value: Value;
+	onChange: (value: Value) => void;
+	children: ReactNode;
+}) {
 	return (
-		<fieldset className="m-0 grid min-h-0 min-w-0 flex-1 auto-rows-min grid-cols-4 justify-items-center gap-2 overflow-y-auto border-0 px-5 pb-4">
-			<legend className="sr-only">{legend}</legend>
-			{children}
-		</fieldset>
+		<div className="min-h-0 flex-1 overflow-y-auto px-5 pb-4">
+			<RadioGroup
+				aria-label={label}
+				value={value}
+				onValueChange={onChange}
+				className="grid-cols-4 justify-items-center"
+			>
+				{children}
+			</RadioGroup>
+		</div>
 	);
 }
 
@@ -824,54 +634,30 @@ function ProviderMark({ model }: { model: OfferedModel }) {
 	return model.providerBuiltIn ? (
 		<ProviderLogo builtIn={model.providerBuiltIn} className="size-3.5 shrink-0" />
 	) : (
-		<LetterTile
-			name={model.providerName}
-			className="size-3.5 rounded border-0 bg-muted font-normal text-xs text-current"
-		/>
+		<ProviderAvatar size="sm">
+			<AvatarFallback>{initialOf(model.providerName)}</AvatarFallback>
+		</ProviderAvatar>
 	);
 }
 
-/** What each choice of who sees a new bot means, in a line under the choice. */
-const VISIBILITY_OPTIONS: readonly { value: BotVisibility; label: string }[] = [
-	{ value: "public", label: "Public" },
-	{ value: "private", label: "Private" },
-	{ value: "personal", label: "Personal" },
-];
-
-const VISIBILITY_MEANINGS: Record<BotVisibility, string> = {
-	public: "Everyone in the workspace can see it and talk to it.",
-	private: "Only you, admins and the members you invite can see it.",
-	personal: "Only you can see it, and it acts with your access. This can't be changed later.",
-};
-
-/**
- * Whether the new bot is public, for everyone in the workspace; private, for
- * the members invited to it; or personal, for its creator alone.
- */
-function VisibilityChoice({
-	value,
-	onChange,
-}: {
-	value: BotVisibility;
-	onChange: (value: BotVisibility) => void;
-}) {
-	const meaning = useId();
-	return (
-		<div className="flex w-full flex-col gap-1.5">
-			<SegmentedControl
-				aria-label="Who can see it"
-				aria-describedby={meaning}
-				value={value}
-				onValueChange={onChange}
-				className="w-full"
-				options={VISIBILITY_OPTIONS}
-			/>
-			<p id={meaning} className="text-muted-foreground text-xs">
-				{VISIBILITY_MEANINGS[value]}
-			</p>
-		</div>
-	);
-}
+/** Who can see a bot, and what each choice means, as it is made and in its settings. */
+export const BOT_VISIBILITY_OPTIONS = [
+	{
+		value: "public",
+		title: "Public",
+		description: "Everyone in the workspace can see it and talk to it.",
+	},
+	{
+		value: "private",
+		title: "Private",
+		description: "Only its members and the workspace's admins can see it.",
+	},
+	{
+		value: "personal",
+		title: "Personal",
+		description: "Only you can see it, and it acts with your access. This can't be changed later.",
+	},
+] as const satisfies readonly { value: BotVisibility; title: string; description: string }[];
 
 /**
  * What starts a bot, absent where the viewer may not make one, and the dialog

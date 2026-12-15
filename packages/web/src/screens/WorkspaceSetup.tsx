@@ -2,9 +2,6 @@ import { botColorVariables } from "@sugabots/avatars";
 import {
 	BOT_NAME_MAX_LENGTH,
 	type Bot,
-	type BotColor,
-	type BotEyes,
-	type BotShape,
 	builtInSignInService,
 	effectiveCapabilities,
 	type ModelProvider,
@@ -32,10 +29,11 @@ import {
 import { ownAssistants, useBots, useCreateBot, useModels } from "@/lib/bots.ts";
 import { useStartInterview } from "@/lib/chats.ts";
 import { failureMessage } from "@/lib/failure.ts";
-import { modelName, useModelProviders, useProviderActions } from "@/lib/model-providers.ts";
+import { useModelProviders, useProviderActions } from "@/lib/model-providers.ts";
+import { searchModels } from "@/lib/model-search.ts";
 import { formatCount } from "@/lib/name-list.ts";
 import { MODEL_SEARCH_THRESHOLD } from "@/lib/screen-limits.ts";
-import { noMatchesLabel, useSearchFilter } from "@/lib/search-filter.ts";
+import { noMatchesLabel } from "@/lib/search-filter.ts";
 import type { Session } from "@/lib/session.ts";
 import {
 	chooseWorkspace,
@@ -51,8 +49,8 @@ import {
 	useCompleteWorkspaceSetup,
 	useListFirstProviderModels,
 } from "@/lib/workspace-setup.ts";
-import { AvatarPicker } from "@/shell/AvatarPicker.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
+import { type Avatar, AvatarStep, type Part } from "@/shell/NewBot.tsx";
 import { Splash } from "@/shell/Splash.tsx";
 import { DeleteDialog } from "@/ui/patterns/delete-dialog.tsx";
 import { FilterField } from "@/ui/patterns/filter-field.tsx";
@@ -62,7 +60,9 @@ import { Button } from "@/ui/primitives/button.tsx";
 import { Dialog } from "@/ui/primitives/dialog.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { Input } from "@/ui/primitives/input.tsx";
+import { Surface } from "@/ui/primitives/surface.tsx";
 import { AuthBackButton, AuthHeading, QuietLink } from "./AuthLayout.tsx";
+import { ModelChoiceList } from "./ModelChoiceList.tsx";
 import { AddProviderDialog } from "./ModelsSettings.tsx";
 import { ProviderTile } from "./ProviderSettings.tsx";
 import { ProviderSignInRow } from "./ProviderSignIn.tsx";
@@ -457,7 +457,6 @@ function ChooseModelStep({
 	const signInService = providerLacksCredential(provider)
 		? builtInSignInService(provider.builtIn)
 		: undefined;
-	const group = useId();
 	const starters = provider.builtIn
 		? providerBuiltIn(provider.builtIn).models.map((model) => model.modelId)
 		: [];
@@ -473,8 +472,8 @@ function ChooseModelStep({
 	);
 	const chosen = choices.find((model) => model.id === chosenId);
 	const large = choices.length > MODEL_SEARCH_THRESHOLD;
-	const search = useSearchFilter(choices, (model) => [model.modelId, model.displayName]);
-	const shown = search.matches;
+	const [query, setQuery] = useState("");
+	const shown = searchModels(choices, query);
 
 	async function submit(event: FormEvent) {
 		event.preventDefault();
@@ -493,55 +492,39 @@ function ChooseModelStep({
 				Your first bot thinks with this. You can turn on more of {provider.name}'s models later.
 			</AuthHeading>
 			{choices.length === 0 && signInService ? (
-				<div className="overflow-hidden rounded-2xl bg-muted">
+				<Surface variant="muted" radius="2xl" className="overflow-hidden">
 					<ProviderSignInRow provider={provider} service={signInService} />
-				</div>
+				</Surface>
 			) : choices.length === 0 ? (
 				<Alert variant="destructive">
 					{provider.name} lists no models yet. Check it has some, or use another provider.
 				</Alert>
 			) : (
-				<fieldset className="m-0 overflow-hidden rounded-2xl border-0 bg-muted p-0">
-					<legend className="sr-only">Model</legend>
+				<div className="flex flex-col gap-3">
 					{large && (
-						<div className="border-border border-b p-3">
-							<FilterField
-								label="Filter models"
-								placeholder={`Filter ${choices.length} models`}
-								value={search.query}
-								onChange={search.setQuery}
-							/>
-						</div>
+						<FilterField
+							label="Filter models"
+							placeholder={`Filter ${choices.length} models`}
+							value={query}
+							onChange={setQuery}
+						/>
 					)}
-					{/*
-					 * A fixed height, so the centred step does not move as the search narrows the list.
-					 * About four and a half rows: the cut-off one shows the list scrolls.
-					 */}
+					{/* A fixed height, so the centred step does not move as the search narrows the list. */}
 					<div className={large ? "h-52 overflow-y-auto" : undefined}>
-						{shown.length === 0 && (
-							<p className="m-0 px-4 py-3 text-muted-foreground text-xs">
-								{noMatchesLabel("models", search.query)}
-							</p>
-						)}
-						{shown.map((model) => (
-							<label
-								key={model.id}
-								className="flex cursor-pointer items-center gap-3 border-border border-b px-4 py-3 last:border-b-0 has-focus-visible:bg-popover hover:bg-popover"
-							>
-								<span className="min-w-0 flex-1 truncate font-medium text-sm text-foreground">
-									{modelName(model)}
-								</span>
-								<input
-									type="radio"
-									name={group}
-									checked={model.id === chosenId}
-									onChange={() => setChosenId(model.id)}
-									className="size-5 shrink-0 accent-primary"
-								/>
-							</label>
-						))}
+						<ModelChoiceList
+							models={shown.map((model) => ({
+								...model,
+								providerId: provider.id,
+								providerName: provider.name,
+							}))}
+							chosen={chosen?.modelId}
+							onChoose={(modelId) =>
+								setChosenId(choices.find((model) => model.modelId === modelId)?.id)
+							}
+							empty={noMatchesLabel("models", query)}
+						/>
 					</div>
-				</fieldset>
+				</div>
 			)}
 			{choose.error && <Alert variant="destructive">{failureMessage(choose.error)}</Alert>}
 			<Button type="submit" size="lg" className="w-full" disabled={!chosen || choose.isPending}>
@@ -566,9 +549,12 @@ function BotStep({
 	onCreated: () => void;
 }) {
 	const create = useCreateBot();
-	const [color, setColor] = useState<BotColor>(made?.color ?? "green");
-	const [shape, setShape] = useState<BotShape>(made?.shape ?? "circle");
-	const [eyes, setEyes] = useState<BotEyes>(made?.eyes ?? "pill");
+	const [avatar, setAvatar] = useState<Avatar>({
+		color: made?.color ?? "green",
+		shape: made?.shape ?? "circle",
+		eyes: made?.eyes ?? "pill",
+	});
+	const [part, setPart] = useState<Part>("shape");
 	const [name, setName] = useState(made?.name ?? "");
 	const trimmed = name.trim();
 
@@ -583,9 +569,7 @@ function BotStep({
 			await create.mutateAsync({
 				name: trimmed,
 				model,
-				color,
-				shape,
-				eyes,
+				...avatar,
 				visibility: "public",
 			});
 		} catch {
@@ -598,18 +582,21 @@ function BotStep({
 		<form onSubmit={submit} className="flex flex-col gap-5">
 			<AuthHeading title="Make your first bot" />
 			<div className="flex justify-center">
-				<BotAvatar color={color} eyes={eyes} shape={shape} size={96} />
+				<BotAvatar color={avatar.color} eyes={avatar.eyes} shape={avatar.shape} size={96} />
 			</div>
-			<div className="overflow-hidden rounded-2xl bg-muted">
-				<AvatarPicker
-					color={color}
-					shape={shape}
-					eyes={eyes}
-					onColorChange={setColor}
-					onShapeChange={setShape}
-					onEyesChange={setEyes}
+			{/* As tall as a bot's own avatar editor, so its tiles scroll rather than the page jumping between tabs. */}
+			<Surface
+				variant="muted"
+				radius="2xl"
+				className="flex h-avatar-editor flex-col overflow-hidden"
+			>
+				<AvatarStep
+					part={part}
+					avatar={avatar}
+					onPartChange={setPart}
+					onChange={(parts) => setAvatar((was) => ({ ...was, ...parts }))}
 				/>
-			</div>
+			</Surface>
 			<Input
 				aria-label="Name"
 				value={name}

@@ -228,12 +228,10 @@ export const ChooseModel = meta.story({
 		await expect(
 			await canvas.findByRole("heading", { name: "Choose a model" }),
 		).toBeInTheDocument();
-		const choices = canvas
-			.getAllByRole("radio")
-			.map((radio) => radio.closest("label")?.textContent);
+		const choices = canvas.getAllByRole("button", { pressed: false }).map((row) => row.textContent);
 		await expect(choices).toEqual(["Claude 3.5 Haiku", "Claude Opus 4.1", "Claude Sonnet 4"]);
 		await expect(canvas.getByRole("button", { name: "Continue" })).toBeDisabled();
-		await userEvent.click(canvas.getByRole("radio", { name: "Claude Sonnet 4" }));
+		await userEvent.click(canvas.getByRole("button", { name: "Claude Sonnet 4" }));
 		await expect(canvas.getByRole("button", { name: "Continue" })).toBeEnabled();
 	},
 });
@@ -327,6 +325,7 @@ async function makeChief(
 	await canvas.findByRole("heading", { name: "Make your first bot" });
 	await userEvent.type(canvas.getByLabelText("Name"), "Chief");
 	await userEvent.click(canvas.getByRole("radio", { name: "purple" }));
+	await userEvent.click(canvas.getByRole("tab", { name: "Eyes" }));
 	await userEvent.click(canvas.getByRole("radio", { name: "arc" }));
 	await userEvent.click(canvas.getByRole("button", { name: "Create bot" }));
 }
@@ -386,6 +385,6 @@ export const FirstBotOnAPhone = meta.story({
 		await expect(
 			await canvas.findByRole("heading", { name: "Make your first bot" }),
 		).toBeInTheDocument();
-		await expect(canvas.getByRole("group", { name: "Eyes" })).toBeInTheDocument();
+		await expect(canvas.getByRole("tab", { name: "Eyes" })).toBeInTheDocument();
 	},
 });

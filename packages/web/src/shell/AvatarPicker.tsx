@@ -4,59 +4,15 @@ import {
 	type BotEyes,
 	type BotShape,
 	botColors,
-	botEyes,
-	botShapes,
 	type ProjectColor,
 	projectColors,
 } from "@sugabots/contracts";
-import { cn } from "cn";
 import { Palette } from "lucide-react";
-import { type CSSProperties, useId } from "react";
 import { projectPalettes } from "@/lib/project-looks.ts";
 import { ProjectInitial, type ProjectMarkSource } from "@/shell/SidebarProject.tsx";
-import { SettingsControlRow } from "@/ui/patterns/settings-page.tsx";
 import { Badge } from "@/ui/primitives/badge.tsx";
 import { Popover, PopoverContent, PopoverTrigger } from "@/ui/primitives/popover.tsx";
-
-/*
- * Choosing how a bot looks: one of the bot colors, one of the head shapes
- * and one of the eye styles; and a project's color, from its own eight. Each is a
- * set of native radio buttons, so arrow keys move the choice. The shapes and
- * eyes are drawn alone on neutral chips, since the face shown above the picker
- * already carries the color. All of a bot's sets span the full row so their
- * edges line up.
- */
-
-/** AvatarPicker renders a bot's Color, Shape and Eyes rows, for a `SettingsGroup` under a preview of the face. */
-export function AvatarPicker({
-	color,
-	shape,
-	eyes,
-	onColorChange,
-	onShapeChange,
-	onEyesChange,
-}: {
-	color: BotColor;
-	shape: BotShape;
-	eyes: BotEyes;
-	onColorChange: (color: BotColor) => void;
-	onShapeChange: (shape: BotShape) => void;
-	onEyesChange: (eyes: BotEyes) => void;
-}) {
-	return (
-		<>
-			<SettingsControlRow label="Color" stackOnPhone>
-				<BotColorPicker value={color} onChange={onColorChange} />
-			</SettingsControlRow>
-			<SettingsControlRow label="Shape" stackOnPhone>
-				<ShapePicker value={shape} onChange={onShapeChange} />
-			</SettingsControlRow>
-			<SettingsControlRow label="Eyes" stackOnPhone>
-				<EyesPicker value={eyes} onChange={onEyesChange} />
-			</SettingsControlRow>
-		</>
-	);
-}
+import { RadioGroup, RadioGroupItem } from "@/ui/primitives/radio-group.tsx";
 
 /** BotColorPicker picks a bot's color from the bot palette, in rows of eight. */
 export function BotColorPicker({
@@ -125,75 +81,32 @@ function Swatches<Color extends string>({
 	/** How many swatches go in each row: up to 32px each, shrinking to fit a narrow row. */
 	columns: number;
 }) {
-	const name = useId();
 	return (
-		// `min-w-0`: a fieldset is otherwise as wide as its swatches, and would push what is beside it aside.
-		<fieldset
-			className="m-0 grid min-w-0 flex-1 gap-2.5 border-0 p-0"
+		<RadioGroup
+			aria-label="Color"
+			value={value}
+			onValueChange={onChange}
+			className="relative min-w-0 flex-1 gap-2.5"
 			style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 2rem))` }}
 		>
-			<legend className="sr-only">Color</legend>
 			{colors.map((color) => (
-				<label
+				<RadioGroupItem
 					key={color}
-					// The chosen one is ringed by an outline set out from it, so the gap shows whatever is behind.
-					className={cn(
-						"aspect-square w-full cursor-pointer rounded-full bg-(--swatch) has-focus-visible:outline-2 has-focus-visible:outline-ring has-focus-visible:outline-offset-4",
-						value === color && "outline-2 outline-(--swatch) outline-offset-2",
-					)}
-					style={{ "--swatch": swatch(color) } as CSSProperties}
-				>
-					<input
-						type="radio"
-						name={name}
-						value={color}
-						aria-label={color}
-						checked={value === color}
-						onChange={() => onChange(color)}
-						className="sr-only"
-					/>
-				</label>
+					aria-label={color}
+					value={color}
+					// Keep the radio's extended hit area out of the neighboring swatches.
+					className="h-auto w-full overflow-hidden"
+					style={{ backgroundColor: swatch(color) }}
+				/>
 			))}
-		</fieldset>
+		</RadioGroup>
 	);
 }
 
-function ShapePicker({
-	value,
-	onChange,
-}: {
-	value: BotShape;
-	onChange: (shape: BotShape) => void;
-}) {
-	const name = useId();
+/** A head shape alone, without eyes, in the current color, 44px square. */
+export function ShapeGlyph({ shape }: { shape: BotShape }) {
 	return (
-		<fieldset className="m-0 grid flex-1 grid-cols-7 gap-1.5 border-0 p-0">
-			<legend className="sr-only">Shape</legend>
-			{botShapes.map((shape) => (
-				<label
-					key={shape}
-					className="grid h-9 cursor-pointer place-items-center rounded-lg bg-secondary max-sm:aspect-square max-sm:h-auto text-foreground transition-colors has-checked:bg-primary has-checked:text-primary-foreground has-focus-visible:outline-2 has-focus-visible:outline-ring has-focus-visible:outline-offset-4"
-				>
-					<input
-						type="radio"
-						name={name}
-						value={shape}
-						aria-label={shape}
-						checked={value === shape}
-						onChange={() => onChange(shape)}
-						className="sr-only"
-					/>
-					<ShapeGlyph shape={shape} />
-				</label>
-			))}
-		</fieldset>
-	);
-}
-
-/** A head shape alone, without eyes, in the current color, `size` pixels square. */
-export function ShapeGlyph({ shape, size = 20 }: { shape: BotShape; size?: number }) {
-	return (
-		<svg aria-hidden viewBox="0 0 40 40" width={size} height={size} fill="currentColor">
+		<svg aria-hidden viewBox="0 0 40 40" width={44} height={44} fill="currentColor">
 			{headShape(shape).parts.map((part) =>
 				part.kind === "circle" ? (
 					<circle key={`${part.cx}-${part.cy}`} cx={part.cx} cy={part.cy} r={part.r} />
@@ -205,42 +118,10 @@ export function ShapeGlyph({ shape, size = 20 }: { shape: BotShape; size?: numbe
 	);
 }
 
-function EyesPicker({ value, onChange }: { value: BotEyes; onChange: (eyes: BotEyes) => void }) {
-	const name = useId();
+/** A pair of eyes alone, without a head, in the current color, 44px across. */
+export function EyesGlyph({ eyes }: { eyes: BotEyes }) {
 	return (
-		<fieldset className="m-0 grid flex-1 grid-cols-5 gap-1.5 border-0 p-0">
-			<legend className="sr-only">Eyes</legend>
-			{botEyes.map((eyes) => (
-				<label
-					key={eyes}
-					className="grid h-8 cursor-pointer place-items-center rounded-lg bg-secondary max-sm:h-11 text-foreground transition-colors has-checked:bg-primary has-checked:text-primary-foreground has-focus-visible:outline-2 has-focus-visible:outline-ring has-focus-visible:outline-offset-4"
-				>
-					<input
-						type="radio"
-						name={name}
-						value={eyes}
-						aria-label={eyes}
-						checked={value === eyes}
-						onChange={() => onChange(eyes)}
-						className="sr-only"
-					/>
-					<EyesGlyph eyes={eyes} />
-				</label>
-			))}
-		</fieldset>
-	);
-}
-
-/** A pair of eyes alone, without a head, in the current color, `width` pixels across. */
-export function EyesGlyph({ eyes, width = 34 }: { eyes: BotEyes; width?: number }) {
-	return (
-		<svg
-			aria-hidden
-			viewBox="6 12 28 16"
-			width={width}
-			height={(width * 16) / 28}
-			className="text-current"
-		>
+		<svg aria-hidden viewBox="6 12 28 16" width={44} height={(44 * 16) / 28}>
 			{faceMarks(eyes).map((mark, index) =>
 				mark.shape === "circle" ? (
 					// biome-ignore lint/suspicious/noArrayIndexKey: a face's marks are fixed and never reorder.

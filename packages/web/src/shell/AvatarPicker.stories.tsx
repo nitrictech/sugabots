@@ -1,74 +1,38 @@
-import type { BotColor, BotEyes, BotShape, ProjectColor } from "@sugabots/contracts";
+import type { ProjectColor } from "@sugabots/contracts";
 import { useState } from "react";
 import { expect, screen, within } from "storybook/test";
 import preview from "#storybook/preview";
-import { AvatarPicker, ProjectColorPicker } from "./AvatarPicker.tsx";
-import { BotAvatar } from "./Bot.tsx";
-
-function Look() {
-	const [color, setColor] = useState<BotColor>("green");
-	const [shape, setShape] = useState<BotShape>("circle");
-	const [eyes, setEyes] = useState<BotEyes>("pill");
-	return (
-		<div className="flex max-w-md flex-col items-center gap-4 p-4">
-			<BotAvatar color={color} eyes={eyes} shape={shape} size={96} />
-			<div className="w-full overflow-hidden rounded-2xl bg-muted">
-				<AvatarPicker
-					color={color}
-					shape={shape}
-					eyes={eyes}
-					onColorChange={setColor}
-					onShapeChange={setShape}
-					onEyesChange={setEyes}
-				/>
-			</div>
-		</div>
-	);
-}
+import { Surface } from "@/ui/primitives/surface.tsx";
+import { ProjectColorPicker } from "./AvatarPicker.tsx";
 
 const meta = preview.meta({
-	title: "Product/AvatarPicker",
-	component: AvatarPicker,
+	title: "Product/ProjectColorPicker",
+	component: ProjectColorPicker,
 	tags: ["ai-generated"],
-	args: {
-		color: "green" as const,
-		shape: "circle" as const,
-		eyes: "pill" as const,
-		onColorChange: () => {},
-		onShapeChange: () => {},
-		onEyesChange: () => {},
-	},
-	render: () => <Look />,
-});
-
-/** Pick chooses a color, a shape, then eyes; the face above follows all three. */
-export const Pick = meta.story({
-	play: async ({ canvas, userEvent }) => {
-		await userEvent.click(canvas.getByRole("radio", { name: "purple" }));
-		await expect(canvas.getByRole("radio", { name: "purple" })).toBeChecked();
-		await userEvent.click(canvas.getByRole("radio", { name: "star" }));
-		await expect(canvas.getByRole("radio", { name: "star" })).toBeChecked();
-		await userEvent.click(canvas.getByRole("radio", { name: "wink" }));
-		await expect(canvas.getByRole("radio", { name: "wink" })).toBeChecked();
-	},
+	args: { project: { name: "Revenue", color: "green" }, onChange: () => {} },
+	render: () => <ProjectLook />,
 });
 
 function ProjectLook() {
 	const [color, setColor] = useState<ProjectColor>("green");
 	return (
-		<div className="flex max-w-md flex-col items-center gap-4 rounded-2xl bg-muted p-4">
+		<Surface variant="muted" radius="2xl" padding={4} className="flex max-w-md justify-center">
 			<ProjectColorPicker project={{ name: "Revenue", color }} onChange={setColor} />
-		</div>
+		</Surface>
 	);
 }
 
 /** ProjectColorPicker opens the project palette from the project's tile, which follows the pick. */
 export const ProjectColors = meta.story({
-	render: () => <ProjectLook />,
 	play: async ({ canvas, userEvent }) => {
 		await userEvent.click(canvas.getByRole("button", { name: "Change color" }));
-		const colors = await screen.findByRole("group", { name: "Color" });
-		await userEvent.click(within(colors).getByRole("radio", { name: "amber" }));
-		await expect(within(colors).getByRole("radio", { name: "amber" })).toBeChecked();
+		const colors = within(await screen.findByRole("radiogroup", { name: "Color" }));
+		await expect(colors.getByRole("radio", { name: "green" })).toBeChecked();
+		await userEvent.click(colors.getByRole("radio", { name: "amber" }));
+		await expect(colors.getByRole("radio", { name: "amber" })).toBeChecked();
+		await userEvent.keyboard("{ArrowLeft}");
+		const plum = colors.getByRole("radio", { name: "plum" });
+		await expect(plum).toBeChecked();
+		await expect(plum).toHaveFocus();
 	},
 });

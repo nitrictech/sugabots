@@ -10,7 +10,6 @@ import {
 	SettingsDanger,
 	SettingsGroup,
 	SettingsPage,
-	SettingsRadioList,
 	SettingsRow,
 	SettingsRowAlert,
 } from "./settings-page.tsx";
@@ -137,46 +136,6 @@ export const OpenedFromAnother = meta.story({
 		const back = canvas.getByRole("button", { name: "Models" });
 		await expect(back.getBoundingClientRect().bottom).toBeLessThanOrEqual(opened.top);
 		await expect(opened.top).toBe(page.top);
-	},
-});
-
-const providers = [
-	{
-		id: "e2b",
-		name: "E2B",
-		description: "Online computers, made from an image.",
-		badge: "In use",
-	},
-	{ id: "daytona", name: "Daytona", description: "Workspaces on Daytona's cloud." },
-	{ id: "opensandbox", name: "OpenSandbox", description: "Containers on a server you run." },
-] as const;
-
-function ProviderList({ onChoose }: { onChoose: (id: string) => void }) {
-	const [chosen, setChosen] = useState<(typeof providers)[number]["id"]>("e2b");
-	return (
-		<SettingsPage title="Computers">
-			<SettingsRadioList
-				legend="Provider"
-				options={providers}
-				chosen={chosen}
-				disabled={false}
-				onChoose={(id) => {
-					setChosen(id);
-					onChoose(id);
-				}}
-			/>
-		</SettingsPage>
-	);
-}
-
-/** RadioList picks one of several, each with its initial, name and what it is; one may carry a word beside its name. */
-export const RadioList = meta.story({
-	render: () => <ProviderList onChoose={fn()} />,
-	play: async ({ canvas, userEvent }) => {
-		await expect(canvas.getByText("In use")).toBeVisible();
-		await expect(canvas.getByRole("radio", { name: /E2B/ })).toBeChecked();
-		await userEvent.click(canvas.getByText("Daytona"));
-		await expect(canvas.getByRole("radio", { name: /Daytona/ })).toBeChecked();
 	},
 });
 

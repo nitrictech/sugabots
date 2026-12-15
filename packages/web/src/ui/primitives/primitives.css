@@ -8,6 +8,8 @@
 	button:not(:disabled),
 	[role="button"]:not([aria-disabled="true"]),
 	[role="switch"]:not([aria-disabled="true"]),
+	[role="radio"]:not([aria-disabled="true"]),
+	label:has([role="radio"]:not([aria-disabled="true"])),
 	a[href],
 	summary,
 	input[type="radio"]:not(:disabled) {
@@ -17,6 +19,13 @@
 	button:disabled,
 	[role="button"][aria-disabled="true"] {
 		cursor: default;
+	}
+
+	/* When the label shows the choice in place of a radio dot, keep selection
+	 * inside its edge so the keyboard focus ring stays visible outside it. */
+	label:has([role="radio"].sr-only[aria-checked="true"]) {
+		outline: 2px solid var(--primary);
+		outline-offset: -2px;
 	}
 
 	/*

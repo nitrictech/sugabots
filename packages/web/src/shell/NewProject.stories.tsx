@@ -70,7 +70,7 @@ export const Recolored = meta.story({
 	play: async ({ userEvent }) => {
 		const dialog = await screen.findByRole("dialog", { name: "New project" });
 		await userEvent.click(within(dialog).getByRole("button", { name: "Change color" }));
-		const colors = await screen.findByRole("group", { name: "Color" });
+		const colors = await screen.findByRole("radiogroup", { name: "Color" });
 		await expect(within(colors).getByRole("radio", { name: "green" })).toBeChecked();
 		await userEvent.click(within(colors).getByRole("radio", { name: "plum" }));
 		await expect(within(colors).getByRole("radio", { name: "plum" })).toBeChecked();

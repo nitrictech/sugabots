@@ -387,8 +387,8 @@ describe("a bot's automations", () => {
 		mount(newPage);
 		await fillNewAutomation("Stripe events", "Reconcile the payment.");
 		await addTrigger("Webhook");
-		fireEvent.click(screen.getByRole("button", { name: "Source: Generic" }));
-		fireEvent.click(await screen.findByRole("menuitemradio", { name: "Stripe" }));
+		fireEvent.click(screen.getByRole("combobox", { name: "Source: Generic" }));
+		await pickOption("Stripe");
 		expect(screen.queryByLabelText("Header")).toBeNull();
 		expect(screen.getByLabelText("Signing secret").getAttribute("placeholder")).toBe("whsec_…");
 		fireEvent.change(screen.getByLabelText("Signing secret"), {
@@ -442,14 +442,38 @@ describe("a bot's automations", () => {
 			}),
 		);
 
-		fireEvent.click(screen.getByRole("button", { name: "Auth: API key" }));
-		fireEvent.click(await screen.findByRole("menuitemradio", { name: "Basic" }));
+		fireEvent.click(screen.getByRole("combobox", { name: "Auth: API key" }));
+		await pickOption("Basic");
 		await waitFor(() =>
 			expect(client.api.automations.updateTrigger).toHaveBeenCalledWith({
 				params: onlyTrigger(webhook),
 				payload: { trigger: { kind: "webhook", auth: { kind: "basic", username: "sugabots" } } },
 			}),
 		);
+	});
+
+	it("keeps custom webhook headers when typing or picking the current settings again", async () => {
+		const webhook = withTrigger(morningBrief, {
+			kind: "webhook",
+			auth: { kind: "hmac", header: "X-My-Signature", algorithm: "sha512", encoding: "base64" },
+			deliveryIdHeader: "X-Request-Id",
+		});
+		await openPanel(webhook);
+		await openTrigger(/^Webhook/);
+
+		await screen.findByLabelText("Signing secret");
+		const auth = screen.getByRole("combobox", { name: "Auth: HMAC" });
+		auth.focus();
+		// The closed Select loads its options for typeahead on focus.
+		await screen.findByText("Bearer");
+		fireEvent.keyDown(auth, { key: "h" });
+		fireEvent.click(screen.getByRole("combobox", { name: "Source: Generic" }));
+		await pickOption("Generic");
+		fireEvent.click(await screen.findByRole("combobox", { name: "Delivery ID: Use a header" }));
+		await pickOption("Use a header");
+
+		await screen.findByRole("combobox", { name: "Auth: HMAC" });
+		expect(client.api.automations.updateTrigger).not.toHaveBeenCalled();
 	});
 
 	it("saves the header a webhook's delivery id is read from, and none when it is cleared", async () => {
@@ -503,7 +527,7 @@ describe("a bot's automations", () => {
 		await openPanel(webhook);
 		await openTrigger(/^Webhook/);
 
-		await screen.findByRole("button", { name: "Source: GitHub" });
+		await screen.findByRole("combobox", { name: "Source: GitHub" });
 		expect(screen.queryByLabelText("Delivery ID header")).toBeNull();
 	});
 
@@ -1028,3 +1052,13 @@ describe("a bot's automations", () => {
 		);
 	});
 });
+
+/** Picks `name` from the list a Select opened, as a pointer does: pressed, then released on it. */
+async function pickOption(name: string) {
+	const option = await screen.findByRole("option", { name });
+	fireEvent.pointerDown(option);
+	fireEvent.mouseDown(option);
+	fireEvent.pointerUp(option);
+	fireEvent.mouseUp(option);
+	fireEvent.click(option);
+}
