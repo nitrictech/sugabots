@@ -223,8 +223,6 @@ interface Line {
 
 const SYSTEM_BOTS_WORK = "Compaction, model tests";
 
-const PERSONAL_ASSISTANTS_WORK = "Everyone's, together";
-
 function Breakdown({ usage, stale }: { usage: WorkspaceUsage; stale: boolean }) {
 	return (
 		<Tabs defaultValue="bot">
@@ -319,14 +317,6 @@ function providerColors(models: readonly ModelUsage[]): (model: ModelUsage) => s
 
 function linesFor(view: BreakdownView, usage: WorkspaceUsage): Line[] {
 	const spent = (line: Line) => line.usd > 0 || line.unknownCostRequests > 0;
-	// Each is its own member's, so they are shown together, never one by one.
-	const personalAssistants: Line = {
-		key: "personal-assistants",
-		icon: <InitialAvatar name="Personal Assistants" />,
-		label: "Personal Assistants",
-		sub: PERSONAL_ASSISTANTS_WORK,
-		...usage.personalAssistants,
-	};
 	const systemBots: Line = {
 		key: "system-bots",
 		icon: <InitialAvatar name="System bots" />,
@@ -334,10 +324,7 @@ function linesFor(view: BreakdownView, usage: WorkspaceUsage): Line[] {
 		sub: SYSTEM_BOTS_WORK,
 		...usage.systemBots,
 	};
-	const withSystemBots = (lines: Line[]) => [
-		...lines,
-		...[personalAssistants, systemBots].filter(spent),
-	];
+	const withSystemBots = (lines: Line[]) => [...lines, ...[systemBots].filter(spent)];
 
 	switch (view) {
 		case "bot":

@@ -13,8 +13,7 @@ export interface Interface {
 	/**
 	 * One month's usage in the workspace, with the month and its days in the
 	 * workspace's time zone. It shows every bot's usage, so it takes managing
-	 * the workspace; the Personal Assistants', each its own member's, only
-	 * together.
+	 * the workspace.
 	 */
 	readonly month: <P, W>(
 		canManage: CanManageWorkspace<P, W>,
@@ -69,7 +68,6 @@ const loadMonth = Effect.fn("Usage.loadMonth")(function* (workspaceId: string, m
 	);
 	const byBots = eq(modelRequest.purpose, "bot-turn");
 	const bySystemBots = ne(modelRequest.purpose, "bot-turn");
-	const byPersonalAssistants = eq(modelRequest.byPersonalAssistant, true);
 	const usageColumns = {
 		usd: sql<number>`coalesce(sum(${modelRequest.costUsd}), 0)`.mapWith(Number),
 		// A failed request answered nothing, which providers don't charge for.
@@ -88,7 +86,6 @@ const loadMonth = Effect.fn("Usage.loadMonth")(function* (workspaceId: string, m
 	// which runs them one after another anyway.
 	const total = yield* usageWhere(inMonth);
 	const systemBots = yield* usageWhere(and(inMonth, bySystemBots));
-	const personalAssistants = yield* usageWhere(and(inMonth, byBots, byPersonalAssistants));
 	const dayRows = yield* query((db) =>
 		db
 			.select({
@@ -113,14 +110,7 @@ const loadMonth = Effect.fn("Usage.loadMonth")(function* (workspaceId: string, m
 			})
 			.from(modelRequest)
 			.leftJoin(bot, eq(bot.id, modelRequest.botId))
-			.where(
-				and(
-					inMonth,
-					byBots,
-					isNotNull(modelRequest.botId),
-					eq(modelRequest.byPersonalAssistant, false),
-				),
-			)
+			.where(and(inMonth, byBots, isNotNull(modelRequest.botId)))
 			.groupBy(modelRequest.botId, bot.name, bot.color, bot.eyes, bot.shape),
 	);
 	const models = yield* query((db) =>
@@ -159,7 +149,6 @@ const loadMonth = Effect.fn("Usage.loadMonth")(function* (workspaceId: string, m
 		bots: mostExpensiveFirst(bots),
 		models: mostExpensiveFirst(models),
 		systemBots,
-		personalAssistants,
 	} satisfies WorkspaceUsage;
 });
 

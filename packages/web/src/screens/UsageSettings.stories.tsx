@@ -62,7 +62,6 @@ const september: WorkspaceUsage = {
 		model("qwen3.5:4b", "Qwen 3.5 4B", "Ollama", "ollama", 0),
 	],
 	systemBots: { usd: 5.65, unknownCostRequests: 0 },
-	personalAssistants: { usd: 0, unknownCostRequests: 0 },
 };
 
 function bot(
@@ -123,7 +122,6 @@ const noUsage = (month: string): WorkspaceUsage => ({
 	bots: [],
 	models: [],
 	systemBots: { usd: 0, unknownCostRequests: 0 },
-	personalAssistants: { usd: 0, unknownCostRequests: 0 },
 });
 
 function QueryPreview({ children }: { children: ReactNode }) {

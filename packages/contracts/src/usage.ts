@@ -64,17 +64,12 @@ export const workspaceUsageSchema = Schema.Struct({
 	...usageFields,
 	/** Every day of the month, first to last, including those still to come. */
 	days: Schema.Array(usageDaySchema),
-	/** Most expensive first, but for the Personal Assistants, in `personalAssistants`. */
+	/** Most expensive first. */
 	bots: Schema.Array(botUsageSchema),
 	models: Schema.Array(modelUsageSchema),
 	/**
 	 * What the system bots spent: compaction, and model tests.
 	 */
 	systemBots: Schema.Struct(usageFields),
-	/**
-	 * What every member's Personal Assistant spent, together: each is its
-	 * member's alone, so none is named.
-	 */
-	personalAssistants: Schema.Struct(usageFields),
 });
 export type WorkspaceUsage = typeof workspaceUsageSchema.Type;

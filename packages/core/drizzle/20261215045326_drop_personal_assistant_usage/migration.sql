@@ -1,0 +1,1 @@
+ALTER TABLE "model_request" DROP COLUMN "by_personal_assistant";
