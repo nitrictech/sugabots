@@ -10,9 +10,13 @@ import {
 	projectColors,
 } from "@sugabots/contracts";
 import { cn } from "cn";
+import { Palette } from "lucide-react";
 import { type CSSProperties, useId } from "react";
 import { projectPalettes } from "@/lib/project-looks.ts";
+import { ProjectInitial, type ProjectMarkSource } from "@/shell/SidebarProject.tsx";
 import { SettingsControlRow } from "@/ui/patterns/settings-page.tsx";
+import { Badge } from "@/ui/primitives/badge.tsx";
+import { Popover, PopoverContent, PopoverTrigger } from "@/ui/primitives/popover.tsx";
 
 /*
  * Choosing how a bot looks: one of the bot colors, one of the head shapes
@@ -74,24 +78,35 @@ export function BotColorPicker({
 }
 
 /**
- * Use these swatches in both the new project dialog and project settings so
- * members choose from the same project palette. Pass the selected color as
- * `value` and update it in `onChange` when a member clicks or uses the arrow keys.
+ * A project's tile, as the sidebar shows it, which opens the project palette
+ * to recolor it: the color matters less for a project than for a bot, so it
+ * takes no row of its own.
  */
 export function ProjectColorPicker({
-	value,
+	project,
 	onChange,
 }: {
-	value: ProjectColor;
+	project: ProjectMarkSource;
 	onChange: (color: ProjectColor) => void;
 }) {
 	return (
-		<Swatches
-			colors={projectColors}
-			swatch={(color) => projectPalettes[color].swatch}
-			value={value}
-			onChange={onChange}
-		/>
+		<Popover>
+			<PopoverTrigger aria-label="Change color" className="relative shrink-0">
+				<ProjectInitial project={project} size="lg" />
+				<Badge variant="secondary" className="absolute -right-1.5 -bottom-1.5">
+					<Palette aria-hidden />
+				</Badge>
+			</PopoverTrigger>
+			<PopoverContent align="start" aria-label="Project color" className="w-auto">
+				<Swatches
+					colors={projectColors}
+					columns={4}
+					swatch={(color) => projectPalettes[color].swatch}
+					value={project.color}
+					onChange={onChange}
+				/>
+			</PopoverContent>
+		</Popover>
 	);
 }
 
@@ -107,23 +122,15 @@ function Swatches<Color extends string>({
 	swatch: (color: Color) => string;
 	value: Color;
 	onChange: (color: Color) => void;
-	/**
-	 * How many swatches go in each row: up to 32px each, shrinking to fit a
-	 * narrow row, with the same gap down as across. Without it, as many 28px
-	 * swatches as fit are spread across the row; on a row too narrow for them
-	 * all, the rest wrap into the same columns.
-	 */
-	columns?: number;
+	/** How many swatches go in each row: up to 32px each, shrinking to fit a narrow row. */
+	columns: number;
 }) {
 	const name = useId();
 	return (
 		// `min-w-0`: a fieldset is otherwise as wide as its swatches, and would push what is beside it aside.
 		<fieldset
-			className={cn(
-				"m-0 grid min-w-0 flex-1 border-0 p-0",
-				columns ? "gap-2.5" : "grid-cols-swatches justify-between gap-1.5",
-			)}
-			style={columns ? { gridTemplateColumns: `repeat(${columns}, minmax(0, 2rem))` } : undefined}
+			className="m-0 grid min-w-0 flex-1 gap-2.5 border-0 p-0"
+			style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 2rem))` }}
 		>
 			<legend className="sr-only">Color</legend>
 			{colors.map((color) => (
@@ -131,8 +138,7 @@ function Swatches<Color extends string>({
 					key={color}
 					// The chosen one is ringed by an outline set out from it, so the gap shows whatever is behind.
 					className={cn(
-						"aspect-square cursor-pointer rounded-full bg-(--swatch) has-focus-visible:outline-2 has-focus-visible:outline-ring has-focus-visible:outline-offset-4",
-						columns ? "w-full" : "size-7",
+						"aspect-square w-full cursor-pointer rounded-full bg-(--swatch) has-focus-visible:outline-2 has-focus-visible:outline-ring has-focus-visible:outline-offset-4",
 						value === color && "outline-2 outline-(--swatch) outline-offset-2",
 					)}
 					style={{ "--swatch": swatch(color) } as CSSProperties}

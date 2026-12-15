@@ -64,7 +64,7 @@ Use the same pattern for the same task across the app. Import its building block
 | List page | For projects, bots and other records, put `Table` in `Card` with a `CardTitle` and a labeled small outline button in `CardAction`. Use medium-weight names and muted details. Use `Item` for rows without shared columns. [List example](primitives/combinations/card.stories.tsx) |
 | Empty page | Center [EmptyState](http://localhost:6006/?path=/docs/patterns-empty-state--docs) with a title, a brief explanation and an action that gives the member a next step. |
 | Create an automation or connector | Open a full-page form from each list. |
-| New project | Use [DialogForm](http://localhost:6006/?path=/docs/patterns-dialog-form--docs) with one `FieldGroup`. Stack labels on narrow screens and align labels and controls in columns where they fit. Use [ProjectColorPicker](../shell/AvatarPicker.tsx) for the same palette as project settings. |
+| New project | Use [DialogForm](http://localhost:6006/?path=/docs/patterns-dialog-form--docs) with one `FieldGroup` and labels above their fields. Use [ChoiceCards](patterns/choice-cards.tsx) for who can join and [ProjectColorPicker](../shell/AvatarPicker.tsx) for the same palette as project settings. |
 | Confirm a destructive action | Use [DeleteDialog](http://localhost:6006/?path=/docs/patterns-delete-dialog--docs). Explain the consequence, name the action and let Cancel take focus. |
 | Failed run | Show an error title, a short explanation and a “View run” link in `AlertAction`. Check the padding, text weight and action alignment against Nova. [Alert example](primitives/combinations/alert.stories.tsx) |
 | Model and bot pickers | Use `SelectTrigger` for a short list or `ComboboxInput` for a searchable one. |

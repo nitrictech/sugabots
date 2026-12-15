@@ -1,7 +1,7 @@
 import { useRender } from "@base-ui/react/use-render";
 import { cn } from "cn";
 import { ChevronLeft, Plus } from "lucide-react";
-import type { ReactElement, ReactNode } from "react";
+import type { ComponentProps, ReactElement, ReactNode } from "react";
 
 import { Button } from "./button.tsx";
 import { DropdownMenuTrigger } from "./dropdown-menu.tsx";
@@ -75,27 +75,29 @@ export function PageBackBar({
 	);
 }
 
-/** Add an item beside a page title. On a phone the same action is a 44px plus with a spoken name. */
+/**
+ * Add an item beside a page title. On a phone the same action is a 44px plus with a spoken name.
+ * With `menu`, it opens the DropdownMenu around it. As another trigger's `render`, such as a
+ * ComboboxTrigger's, it takes that trigger's props and ref.
+ */
 export function PageAddButton({
 	children,
-	onClick,
-	disabled,
-	menu,
-}: { children: ReactNode; disabled?: boolean } & (
-	| { menu: true; onClick?: never }
-	| { menu?: false; onClick: () => void }
-)) {
+	menu = false,
+	...props
+}: Omit<ComponentProps<typeof Button>, "children" | "className" | "variant" | "size"> & {
+	children: ReactNode;
+	menu?: boolean;
+}) {
 	const button = (
 		<Button
 			type="button"
 			variant="outline"
-			disabled={disabled}
-			onClick={onClick}
+			{...props}
 			className={cn(FLOATING_ON_PHONE, "max-md:border-0 max-md:p-0")}
 		>
 			<Plus aria-hidden />
 			<span className="max-md:sr-only">{children}</span>
 		</Button>
 	);
-	return menu ? <DropdownMenuTrigger disabled={disabled} render={button} /> : button;
+	return menu ? <DropdownMenuTrigger disabled={props.disabled} render={button} /> : button;
 }

@@ -69,7 +69,7 @@ function useProjectProblem({
 	return problemsLabel(useOwnerProblems({ project }, failedAutomations > 0));
 }
 
-type ProjectMarkSource = Pick<Project, "name" | "color">;
+export type ProjectMarkSource = Pick<Project, "name" | "color">;
 
 /** How large a project's mark is drawn, from smallest to largest. */
 const PROJECT_INITIAL_SIZES = {

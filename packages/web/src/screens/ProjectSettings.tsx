@@ -2,6 +2,7 @@ import {
 	PROJECT_DESCRIPTION_MAX_LENGTH,
 	PROJECT_NAME_MAX_LENGTH,
 	type Project,
+	type ProjectVisibility,
 } from "@sugabots/contracts";
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { Minus } from "lucide-react";
@@ -25,9 +26,11 @@ import { useSession } from "@/lib/session.ts";
 import { ProjectColorPicker } from "@/shell/AvatarPicker.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { OwnerCrumb, OwnerPageCrumb } from "@/shell/BotCrumb.tsx";
-import { BotMenuItem, canBeInProject, LeadBotPicker } from "@/shell/LeadBotPicker.tsx";
+import { BotPicker, canBeInProject, LeadBotPicker } from "@/shell/LeadBotPicker.tsx";
+import { PROJECT_ACCESS_CHOICES } from "@/shell/NewProject.tsx";
 import { Page } from "@/shell/Page.tsx";
 import { ProjectInitial } from "@/shell/SidebarProject.tsx";
+import { ChoiceCards } from "@/ui/patterns/choice-cards.tsx";
 import { DeleteDialog } from "@/ui/patterns/delete-dialog.tsx";
 import {
 	SettingsControlRow,
@@ -38,15 +41,9 @@ import {
 	SettingsRow,
 } from "@/ui/patterns/settings-page.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
-import {
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuItem,
-} from "@/ui/primitives/dropdown-menu.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { RowValue } from "@/ui/primitives/list-row.tsx";
 import { PageAddButton } from "@/ui/primitives/page-actions.tsx";
-import { Switch } from "@/ui/primitives/switch.tsx";
 import { AddMembersMenu, MemberRows } from "./MemberList.tsx";
 
 /** Which of a project's settings pages is open: its own, its members, or its bots. */
@@ -122,23 +119,24 @@ function ProjectSettingsSectionContent({
 
 function ProjectDetails({ project }: { project: Project }) {
 	const may = project.permissions;
-	// Separate mutations, so a failed rename is said under the name, a failed move to public in
+	// Separate mutations, so a failed rename is said under the name, a failed change of access in
 	// its confirmation, and a failed change to the lead bot or to the other details
-	// (description, making it private, color) above the page.
+	// (description, color) above the page.
 	const rename = useUpdateProject(project.id);
 	const updateDetails = useUpdateProject(project.id);
 	const relead = useUpdateProject(project.id);
-	const makePublic = useUpdateProject(project.id);
+	const changeAccess = useUpdateProject(project.id);
 	const [confirmingDelete, setConfirmingDelete] = useState(false);
-	const [confirmingPublic, setConfirmingPublic] = useState(false);
-	const isPublic = project.visibility === "public";
+	// The access asked about, kept while the confirmation closes so its words stay put.
+	const [switching, setSwitching] = useState<ProjectVisibility>();
+	const [confirmingAccess, setConfirmingAccess] = useState(false);
 	// The server refuses to make a project with private bots public, so the switch says so first.
 	const projectBots = useProjectBots(project.id).data ?? [];
 	const privateBotNames = projectBots
 		.filter((bot) => bot.visibility === "private")
 		.map((bot) => bot.name);
-	const publicBlocked = !isPublic && privateBotNames.length > 0;
-	const visibilitySubId = useId();
+	const publicBlocked = project.visibility === "private" && privateBotNames.length > 0;
+	const leadPickerId = useId();
 	const remove = useDeleteProject();
 	const router = useRouter();
 	const { leaveForPage } = useLeave();
@@ -157,7 +155,16 @@ function ProjectDetails({ project }: { project: Project }) {
 
 	return (
 		<SettingsPage
-			hero={<ProjectInitial project={project} size="lg" />}
+			hero={
+				may.rename ? (
+					<ProjectColorPicker
+						project={project}
+						onChange={(color) => void updateDetails.mutateAsync({ color }).catch(() => {})}
+					/>
+				) : (
+					<ProjectInitial project={project} size="lg" />
+				)
+			}
 			title={project.name}
 			description={headcount}
 		>
@@ -166,12 +173,10 @@ function ProjectDetails({ project }: { project: Project }) {
 			)}
 			{relead.error && <Alert variant="destructive">{failureMessage(relead.error)}</Alert>}
 			{may.rename && (
-				<SettingsGroup
-					label="Lead bot"
-					note="Answers the project's chats unless members mention another bot, and reads those that mention only members."
-				>
-					<SettingsControlRow label="Lead bot">
+				<SettingsGroup note="Answers chats unless you @mention another bot, and runs the project's automations.">
+					<SettingsControlRow label="Lead bot" htmlFor={leadPickerId}>
 						<LeadBotPicker
+							id={leadPickerId}
 							value={project.leadBotId}
 							currentLead={projectBots.find((bot) => bot.id === project.leadBotId)}
 							privateProject={project.visibility === "private"}
@@ -206,6 +211,7 @@ function ProjectDetails({ project }: { project: Project }) {
 					/>
 					<SettingsNameRow
 						label="Description"
+						multiline
 						name={project.description ?? ""}
 						maxLength={PROJECT_DESCRIPTION_MAX_LENGTH}
 						optional
@@ -214,44 +220,21 @@ function ProjectDetails({ project }: { project: Project }) {
 							updateDetails.mutateAsync({ description: description || null })
 						}
 					/>
-					<SettingsRow
-						label="Public"
-						sub={
-							<span id={visibilitySubId}>
-								{isPublic
-									? "Listed for everyone in the workspace to join"
-									: publicBlocked
-										? privateBotsHoldReason(privateBotNames)
-										: "Only members added to it can see it"}
-							</span>
-						}
-						trailing={
-							<Switch
-								checked={isPublic}
-								disabled={updateDetails.isPending || publicBlocked}
-								aria-label={isPublic ? "Make private" : "Make public"}
-								aria-describedby={visibilitySubId}
-								onCheckedChange={(on) => {
-									if (on) {
-										setConfirmingPublic(true);
-										return;
-									}
-									void updateDetails.mutateAsync({ visibility: "private" }).catch(() => {});
-								}}
-							/>
-						}
-					/>
 				</SettingsGroup>
 			)}
 			{may.rename && (
-				<SettingsGroup label="Look" note="Shown on the project's icon in the sidebar.">
-					<SettingsControlRow label="Color">
-						<ProjectColorPicker
-							value={project.color}
-							onChange={(color) => void updateDetails.mutateAsync({ color }).catch(() => {})}
-						/>
-					</SettingsControlRow>
-				</SettingsGroup>
+				<ChoiceCards
+					label="Who can join?"
+					value={project.visibility}
+					disabled={changeAccess.isPending || publicBlocked}
+					// Asked first both ways, so moving between the cards with the arrow keys changes nothing yet.
+					onChange={(visibility) => {
+						setSwitching(visibility);
+						setConfirmingAccess(true);
+					}}
+					options={PROJECT_ACCESS_CHOICES}
+					description={publicBlocked ? privateBotsHoldReason(privateBotNames) : undefined}
+				/>
 			)}
 			{may.delete && (
 				<SettingsDanger
@@ -271,23 +254,27 @@ function ProjectDetails({ project }: { project: Project }) {
 				onDelete={deleteProject}
 			/>
 			<DeleteDialog
-				open={confirmingPublic}
+				open={confirmingAccess}
 				onOpenChange={(open) => {
-					setConfirmingPublic(open);
-					if (!open) makePublic.reset();
+					setConfirmingAccess(open);
+					if (!open) changeAccess.reset();
 				}}
-				title={`Make ${project.name} public?`}
-				description="Everyone in the workspace will be able to see it and join it, and read its chats and files."
-				confirmLabel="Make public"
-				pending={makePublic.isPending}
-				error={makePublic.error ? failureMessage(makePublic.error) : undefined}
+				title={`Make ${project.name} ${switching ?? ""}?`}
+				description={
+					switching === "public"
+						? "Everyone in the workspace will be able to find it, and read its chats and files once they join."
+						: "Only its members, and the workspace owner and admins, will be able to see it."
+				}
+				confirmLabel={`Make ${switching ?? ""}`}
+				pending={changeAccess.isPending}
+				error={changeAccess.error ? failureMessage(changeAccess.error) : undefined}
 				onDelete={async () => {
 					try {
-						await makePublic.mutateAsync({ visibility: "public" });
+						await changeAccess.mutateAsync({ visibility: switching });
 					} catch {
 						return;
 					}
-					setConfirmingPublic(false);
+					setConfirmingAccess(false);
 				}}
 			/>
 		</SettingsPage>
@@ -297,7 +284,7 @@ function ProjectDetails({ project }: { project: Project }) {
 /** Why a project with private bots can't be made public, and what to do first. */
 function privateBotsHoldReason(names: readonly string[]) {
 	const one = names.length === 1;
-	return `Only members added to it can see it. It can't be public while ${listNames(names)} ${one ? "is a private bot" : "are private bots"} in it: take ${one ? "it" : "them"} out first, choosing another lead bot if needed.`;
+	return `It can't be public while ${listNames(names)} ${one ? "is a private bot" : "are private bots"} in it: take ${one ? "it" : "them"} out first, choosing another lead bot if needed.`;
 }
 
 /**
@@ -323,24 +310,13 @@ function ProjectBots({ project }: { project: Project }) {
 			description={`${formatCount(count, "bot", "bots")} in ${project.name}`}
 			headerAction={
 				may && (
-					<DropdownMenu>
-						<PageAddButton disabled={place.isPending} menu>
-							Add bot
-						</PageAddButton>
-						<DropdownMenuContent align="end" className="min-w-52">
-							{addable.length === 0 ? (
-								<DropdownMenuItem disabled>Every bot you can add is here.</DropdownMenuItem>
-							) : (
-								addable.map((bot) => (
-									<BotMenuItem
-										key={bot.id}
-										bot={bot}
-										onClick={() => place.mutate({ botId: bot.id, added: true })}
-									/>
-								))
-							)}
-						</DropdownMenuContent>
-					</DropdownMenu>
+					<BotPicker
+						bots={addable}
+						onChoose={(bot) => place.mutate({ botId: bot.id, added: true })}
+						disabled={place.isPending}
+						empty="Every bot you can add is here."
+						trigger={<PageAddButton aria-label="Add bot">Add bot</PageAddButton>}
+					/>
 				)
 			}
 		>
