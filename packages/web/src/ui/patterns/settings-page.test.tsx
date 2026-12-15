@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SettingsNameRow } from "@/ui/patterns/settings-page.tsx";
 
@@ -39,5 +39,32 @@ describe("SettingsNameRow", () => {
 		fireEvent.blur(field);
 
 		await waitFor(() => expect(field.value).toBe("Lisbon trip"));
+	});
+
+	it("follows later changes once the local edit has been saved", () => {
+		const onCommit = vi.fn();
+		const { rerender } = render(<SettingsNameRow name="Lisbon trip" onCommit={onCommit} />);
+		const field = screen.getByRole("textbox", { name: "Name" }) as HTMLInputElement;
+		fireEvent.change(field, { target: { value: "Porto trip" } });
+		fireEvent.blur(field);
+		rerender(<SettingsNameRow name="Porto trip" onCommit={onCommit} />);
+
+		rerender(<SettingsNameRow name="Portugal trip" onCommit={onCommit} />);
+
+		expect(field.value).toBe("Portugal trip");
+		expect(onCommit).toHaveBeenCalledOnce();
+	});
+
+	it("keeps a newer draft when an earlier save fails", async () => {
+		const save = Promise.withResolvers<void>();
+		const field = edit(() => save.promise, "Porto trip");
+		fireEvent.blur(field);
+		fireEvent.change(field, { target: { value: "Portugal trip" } });
+
+		await act(async () => {
+			save.reject(new Error("Offline"));
+		});
+
+		expect(field.value).toBe("Portugal trip");
 	});
 });
