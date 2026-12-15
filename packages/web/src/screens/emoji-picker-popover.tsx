@@ -1,7 +1,6 @@
-import { Popover } from "@base-ui/react/popover";
 import { type ReactElement, type ReactNode, useState } from "react";
 import { EmojiPicker } from "@/screens/emoji-picker.tsx";
-import { PopoverContent } from "@/ui/primitives/popover.tsx";
+import { Popover, PopoverContent, PopoverTrigger } from "@/ui/primitives/popover.tsx";
 
 /**
  * Opens an emoji picker above a button so a message can offer reactions in
@@ -32,8 +31,8 @@ export function EmojiPickerPopover({
 		onOpenChange?.(next);
 	}
 	return (
-		<Popover.Root open={open} onOpenChange={changeOpen}>
-			<Popover.Trigger render={trigger} />
+		<Popover open={open} onOpenChange={changeOpen}>
+			<PopoverTrigger render={trigger} />
 			<PopoverContent side="top" aria-label={label} className="overflow-hidden">
 				{header}
 				<EmojiPicker
@@ -42,6 +41,6 @@ export function EmojiPickerPopover({
 					}}
 				/>
 			</PopoverContent>
-		</Popover.Root>
+		</Popover>
 	);
 }

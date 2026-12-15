@@ -314,9 +314,6 @@
 		"<button>": 2,
 		"import Tip from @/ui/patterns/tip.tsx": 1
 	},
-	"packages/web/src/screens/emoji-picker-popover.tsx": {
-		"import Popover from @base-ui/react/popover": 1
-	},
 	"packages/web/src/screens/emoji-picker.tsx": {
 		"<button>": 2,
 		"SectionLabel": 7,
