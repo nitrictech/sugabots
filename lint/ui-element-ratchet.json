@@ -304,9 +304,6 @@
 		"<p> classes": 2,
 		"<span> classes": 7
 	},
-	"packages/web/src/screens/ResetPassword.tsx": {
-		"<div> classes": 4
-	},
 	"packages/web/src/screens/RoutineSchedule.tsx": {
 		"<code> classes": 2,
 		"<fieldset> classes": 1,

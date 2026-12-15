@@ -8,6 +8,7 @@ import { AuthLayout, FormRow } from "@/screens/AuthLayout.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
 import { Input } from "@/ui/primitives/input.tsx";
+import { Surface } from "@/ui/primitives/surface.tsx";
 
 /**
  * Ask for a reset link. The answer is the same whether or not the address has
@@ -57,7 +58,7 @@ export function ForgotPassword({
 	return (
 		<AuthLayout onBack={onBack} title="Reset your password" subtitle={subtitle}>
 			<form onSubmit={submit} className="flex flex-col gap-3.5">
-				<div className="overflow-hidden rounded-2xl bg-muted">
+				<Surface variant="muted" radius="2xl" className="overflow-hidden">
 					<FormRow id="email" label="Email">
 						<Input
 							id="email"
@@ -70,7 +71,7 @@ export function ForgotPassword({
 							className="flex-1"
 						/>
 					</FormRow>
-				</div>
+				</Surface>
 
 				{error !== undefined && <Alert variant="destructive">{error}</Alert>}
 
@@ -136,7 +137,7 @@ export function ResetPassword({
 			subtitle="This signs you out on every device. Then sign in with the new password."
 		>
 			<form onSubmit={submit} className="flex flex-col gap-3.5">
-				<div className="overflow-hidden rounded-2xl bg-muted">
+				<Surface variant="muted" radius="2xl" className="overflow-hidden">
 					<FormRow id="password" label="Password">
 						<Input
 							id="password"
@@ -150,7 +151,7 @@ export function ResetPassword({
 							className="flex-1"
 						/>
 					</FormRow>
-				</div>
+				</Surface>
 
 				{error !== undefined && <Alert variant="destructive">{error}</Alert>}
 
