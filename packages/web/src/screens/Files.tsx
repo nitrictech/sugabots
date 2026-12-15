@@ -1093,21 +1093,29 @@ function VersionHistory({
 	const shown = file.shownVersion;
 	const isCurrent = shown.number === file.version;
 	const desktop = useMediaQuery(SIDE_BY_SIDE);
+	const versionText = `v${shown.number} of ${file.version}`;
 	const label = isCurrent
 		? "Version history"
 		: `Version history, version ${shown.number} of ${file.version}`;
 	return (
 		<DropdownMenu>
 			{isCurrent || !desktop ? (
-				<IconButton
-					label={label}
-					shape="square"
-					floatsOnPhone
-					disabled={versions.length === 0}
-					render={<DropdownMenuTrigger />}
-				>
-					<History aria-hidden />
-				</IconButton>
+				<Row gap={1.5} className="shrink-0">
+					{!isCurrent && (
+						<Text aria-hidden size="sm" weight="medium">
+							{versionText}
+						</Text>
+					)}
+					<IconButton
+						label={label}
+						shape="square"
+						floatsOnPhone
+						disabled={versions.length === 0}
+						render={<DropdownMenuTrigger />}
+					>
+						<History aria-hidden />
+					</IconButton>
+				</Row>
 			) : (
 				<Tooltip>
 					<TooltipTrigger
@@ -1118,7 +1126,8 @@ function VersionHistory({
 								disabled={versions.length === 0}
 								render={<Button variant="ghost" size="sm" />}
 							>
-								<History aria-hidden data-icon="inline-start" />v{shown.number} of {file.version}
+								<History aria-hidden data-icon="inline-start" />
+								{versionText}
 							</DropdownMenuTrigger>
 						}
 					/>

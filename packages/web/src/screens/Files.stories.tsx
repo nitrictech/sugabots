@@ -819,6 +819,7 @@ export const EarlierVersion = meta.story({
 		/>
 	),
 	play: async ({ args, canvas, userEvent }) => {
+		await expect(canvas.getByText("v1 of 3")).toBeVisible();
 		await userEvent.click(canvas.getByRole("button", { name: "Version history, version 1 of 3" }));
 		await userEvent.click(await screen.findByRole("menuitem", { name: /Version 3/ }));
 		await expect(args.onVersionChange).toHaveBeenCalledWith(undefined);
@@ -826,6 +827,12 @@ export const EarlierVersion = meta.story({
 		// menu's focus guards while it is still closing.
 		await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
 	},
+});
+
+/** An older version stays visibly identified beside the phone's history button. */
+export const EarlierVersionOnAPhone = meta.story({
+	...EarlierVersion.input,
+	globals: { viewport: { value: "mobile1" } },
 });
 
 /**
