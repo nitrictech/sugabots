@@ -1,5 +1,5 @@
+import { ChevronLeft20 } from "@nitric/suga-icons";
 import { cn } from "cn";
-import { ChevronLeft } from "lucide-react";
 
 /** The round Back's look, for the link or button that is one. */
 export const BACK_BUTTON =
@@ -7,7 +7,7 @@ export const BACK_BUTTON =
 
 /** The round Back's chevron. */
 export function BackChevron() {
-	return <ChevronLeft aria-hidden size={22} strokeWidth={2.25} />;
+	return <ChevronLeft20 aria-hidden />;
 }
 
 /** The round Back as a button, for a Back that is an action rather than a link. `className` hides it where it isn't wanted. */

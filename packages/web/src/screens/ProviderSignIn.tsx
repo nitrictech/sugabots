@@ -1,3 +1,4 @@
+import { ExternalLink, Refresh, TriangleAlert } from "@nitric/suga-icons";
 import {
 	type ModelProvider,
 	type ProviderSignInStarted,
@@ -5,7 +6,6 @@ import {
 	type SignInServiceId,
 	signInServiceNames,
 } from "@sugabots/contracts";
-import { ExternalLink, RefreshCw, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { failureMessage } from "@/lib/failure.ts";
 import { useProviderActions } from "@/lib/model-providers.ts";
@@ -151,7 +151,7 @@ function SingleUserWarning({
 			<DialogFormHeader title="Single-member servers only" />
 			<DialogFormBody>
 				<DialogDescription className="m-0 flex gap-2.5 text-xs text-muted-foreground">
-					<TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
+					<TriangleAlert aria-hidden className="mt-0.5 shrink-0 text-warning" />
 					<span>
 						A {plan} plan is for one member. Only connect yours if nobody else uses this Sugabots
 						install. See{" "}
@@ -227,7 +227,7 @@ function SignInCode({
 					<ExternalLink aria-hidden /> Open sign-in page
 				</a>
 				<span className="flex-1" />
-				<RefreshCw aria-hidden className="size-4 animate-spin text-muted-foreground" />
+				<Refresh aria-hidden className="animate-spin text-muted-foreground" />
 				<Button variant="ghost" size="sm" onClick={() => finished.current()}>
 					Cancel
 				</Button>

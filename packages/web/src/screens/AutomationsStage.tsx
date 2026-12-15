@@ -1,5 +1,5 @@
+import { Plus, RefreshCcw } from "@nitric/suga-icons";
 import type { Bot, CurrentUser } from "@sugabots/contracts";
-import { Plus, RefreshCcw } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { useOpenAutomationFeed } from "@/lib/chats.ts";
 import { API_DID_NOT_ANSWER } from "@/lib/failure.ts";
@@ -61,7 +61,7 @@ export function AutomationsStage({
 	}
 	const mark = (
 		<IconTile size="sm">
-			<RefreshCcw strokeWidth={2} />
+			<RefreshCcw />
 		</IconTile>
 	);
 	if (view.kind === "new") {
@@ -100,7 +100,7 @@ export function AutomationsStage({
 						shape="square"
 						onClick={() => onViewChange({ kind: "new" })}
 					>
-						<Plus size={16} strokeWidth={1.75} />
+						<Plus />
 					</IconButton>
 				)
 			}

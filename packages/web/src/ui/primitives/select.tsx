@@ -1,6 +1,10 @@
 import { Select as SelectPrimitive } from "@base-ui/react/select";
+import {
+	Check as CheckIcon,
+	ChevronDown as ChevronDownIcon,
+	ChevronUp as ChevronUpIcon,
+} from "@nitric/suga-icons";
 import { cn } from "cn";
-import { CheckIcon, ChevronDownIcon, ChevronUpIcon } from "lucide-react";
 import type * as React from "react";
 
 const Select = SelectPrimitive.Root;

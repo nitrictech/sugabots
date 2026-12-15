@@ -1,3 +1,4 @@
+import { Pencil } from "@nitric/suga-icons";
 import { botPalettes, faceMarks, headShape } from "@sugabots/avatars";
 import {
 	type BotColor,
@@ -7,7 +8,6 @@ import {
 	type ProjectColor,
 	projectColors,
 } from "@sugabots/contracts";
-import { Palette } from "lucide-react";
 import { projectPalettes } from "@/lib/project-looks.ts";
 import { ProjectInitial, type ProjectMarkSource } from "@/shell/SidebarProject.tsx";
 import { Badge } from "@/ui/primitives/badge.tsx";
@@ -50,7 +50,7 @@ export function ProjectColorPicker({
 			<PopoverTrigger aria-label="Change color" className="relative shrink-0">
 				<ProjectInitial project={project} size="lg" />
 				<Badge variant="secondary" className="absolute -right-1.5 -bottom-1.5">
-					<Palette aria-hidden />
+					<Pencil aria-hidden />
 				</Badge>
 			</PopoverTrigger>
 			<PopoverContent align="start" aria-label="Project color" className="w-auto">

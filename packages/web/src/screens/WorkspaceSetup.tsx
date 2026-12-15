@@ -1,3 +1,4 @@
+import { X } from "@nitric/suga-icons";
 import { botColorVariables } from "@sugabots/avatars";
 import {
 	BOT_NAME_MAX_LENGTH,
@@ -15,7 +16,6 @@ import {
 } from "@sugabots/contracts";
 import { useBlocker, useNavigate } from "@tanstack/react-router";
 import { cn } from "cn";
-import { X } from "lucide-react";
 import {
 	type FormEvent,
 	type KeyboardEvent,
@@ -701,7 +701,7 @@ function InviteMembersStep({
 							onClick={() => setEmails((current) => current.filter((one) => one !== email))}
 							className="size-5 text-foreground [&_svg]:size-2.5"
 						>
-							<X aria-hidden strokeWidth={3} />
+							<X aria-hidden />
 						</IconButton>
 					</span>
 				))}

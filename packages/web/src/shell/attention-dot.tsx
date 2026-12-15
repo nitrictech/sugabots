@@ -1,5 +1,5 @@
+import { CircleAlert } from "@nitric/suga-icons";
 import { cn } from "cn";
-import { CircleAlert } from "lucide-react";
 import { Tip } from "@/ui/patterns/tip.tsx";
 
 /*
@@ -49,10 +49,9 @@ export function ProblemMark({ label }: { label: string }) {
 	return (
 		<Tip label={label} side="right">
 			<CircleAlert
+				aria-hidden={false}
 				role="img"
 				aria-label={label}
-				size={14}
-				strokeWidth={2}
 				className="shrink-0 text-destructive"
 			/>
 		</Tip>

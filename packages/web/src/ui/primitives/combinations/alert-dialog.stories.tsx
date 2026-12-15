@@ -1,4 +1,4 @@
-import { CircleAlertIcon } from "lucide-react";
+import { CircleAlert } from "@nitric/suga-icons";
 import { expect, screen } from "storybook/test";
 import preview from "#storybook/preview";
 import { Alert, AlertDescription, AlertTitle } from "@/ui/primitives/alert.tsx";
@@ -59,7 +59,7 @@ export const RetryFailed = meta.story({
 					</AlertDialogDescription>
 				</AlertDialogHeader>
 				<Alert variant="destructive">
-					<CircleAlertIcon />
+					<CircleAlert />
 					<AlertTitle>Couldn't retry this run</AlertTitle>
 					<AlertDescription>
 						OpenRouter didn't accept the workspace's API key. A workspace admin can update it in

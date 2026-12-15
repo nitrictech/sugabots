@@ -1,5 +1,15 @@
 import { Accordion } from "@base-ui/react/accordion";
 import {
+	ArrowUpRight,
+	ChevronDown,
+	ChevronLeft,
+	ChevronRight,
+	CircleCheck,
+	Code,
+	Globe,
+	Wrench,
+} from "@nitric/suga-icons";
+import {
 	type Bot,
 	type BuiltInConnector,
 	builtInConnectorFor,
@@ -12,16 +22,6 @@ import {
 } from "@sugabots/contracts";
 import { isApiFailure } from "@sugabots/sdk";
 import { cn } from "cn";
-import {
-	ArrowUpRight,
-	ChevronDown,
-	ChevronLeft,
-	ChevronRight,
-	CircleCheck,
-	Code,
-	Globe,
-	Wrench,
-} from "lucide-react";
 import { type FormEvent, useId, useState } from "react";
 import {
 	bearerAuthorization,
@@ -142,7 +142,7 @@ export function NoConnectors({ owner }: { owner: ResourceOwner }) {
 		<EmptyState
 			title={`No connectors for ${ownerName(owner)} yet`}
 			page="fill"
-			icon={<Wrench strokeWidth={1.75} />}
+			icon={<Wrench />}
 			actions={canManage && <AddConnectorLink owner={owner} />}
 		>
 			A connector lets bots use another service, such as GitHub, Linear or Notion, with the access
@@ -245,8 +245,6 @@ function BotConnectors({
 							</span>
 							<ChevronDown
 								aria-hidden
-								size={14}
-								strokeWidth={2}
 								className="shrink-0 text-muted-foreground transition-transform group-data-panel-open/bot-connectors:rotate-180"
 							/>
 						</>
@@ -474,12 +472,7 @@ function ConnectorRow({
 					</Button>
 				)}
 			</span>
-			<ChevronRight
-				aria-hidden
-				size={14}
-				strokeWidth={2}
-				className="shrink-0 text-muted-foreground"
-			/>
+			<ChevronRight aria-hidden className="shrink-0 text-muted-foreground" />
 		</article>
 	);
 }
@@ -599,7 +592,7 @@ function BuiltInConnectorList({
 				<SettingsRow
 					icon={
 						<RowIcon size="lg">
-							<Code size={15} strokeWidth={2.2} />
+							<Code />
 						</RowIcon>
 					}
 					label="Connect by URL"
@@ -610,7 +603,7 @@ function BuiltInConnectorList({
 				<SettingsRow
 					icon={
 						<RowIcon size="lg">
-							<Globe size={15} strokeWidth={2.2} />
+							<Globe />
 						</RowIcon>
 					}
 					label="HTTP endpoint"

@@ -1,7 +1,7 @@
 import { useRender } from "@base-ui/react/use-render";
+import { RefreshCcw } from "@nitric/suga-icons";
 import type { Automation, Bot, ListedAutomation } from "@sugabots/contracts";
 import { cn } from "cn";
-import { RefreshCcw } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 import { useAutomations } from "@/lib/automations.ts";
 import { useProjectChats } from "@/lib/chats.ts";
@@ -193,7 +193,7 @@ export function NoAutomations({
 		<EmptyState
 			title={title}
 			page={page}
-			icon={<RefreshCcw strokeWidth={1.75} />}
+			icon={<RefreshCcw />}
 			actions={
 				create && (
 					<>

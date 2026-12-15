@@ -1,4 +1,4 @@
-import { FolderOpenIcon } from "lucide-react";
+import { FolderOpen } from "@nitric/suga-icons";
 import preview from "#storybook/preview";
 import { Button } from "@/ui/primitives/button.tsx";
 import {
@@ -22,7 +22,7 @@ export const CenteredInProjectFiles = meta.story({
 			<Empty>
 				<EmptyHeader>
 					<EmptyMedia variant="icon">
-						<FolderOpenIcon />
+						<FolderOpen />
 					</EmptyMedia>
 					<EmptyTitle>No project files yet</EmptyTitle>
 					<EmptyDescription>

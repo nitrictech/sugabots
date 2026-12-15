@@ -1,4 +1,4 @@
-import { SearchIcon } from "lucide-react";
+import { Search } from "@nitric/suga-icons";
 import { expect } from "storybook/test";
 import preview from "#storybook/preview";
 import {
@@ -37,7 +37,7 @@ export const Lines = meta.story({
 					<ActivityCollapsibleTrigger>
 						<ActivityLine>
 							<ActivityIcon>
-								<SearchIcon />
+								<Search />
 							</ActivityIcon>
 							<ActivityTitle>Searched for release notes</ActivityTitle>
 							<ActivityDescription>3 results</ActivityDescription>

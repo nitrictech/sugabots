@@ -1,7 +1,7 @@
+import { Image as ImageIcon } from "@nitric/suga-icons";
 import { useRouter } from "@tanstack/react-router";
 import type { Element } from "hast";
 import { toString as hastToString } from "hast-util-to-string";
-import { ImageIcon } from "lucide-react";
 import { normalizeUri } from "micromark-util-sanitize-uri";
 import { type ComponentProps, type MouseEvent, type ReactNode, useState } from "react";
 import type { ExtraProps } from "streamdown";

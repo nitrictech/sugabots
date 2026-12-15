@@ -1,6 +1,8 @@
 # UI components
 
-Start with the member's task. The app uses shadcn/ui (Base UI, neutral Nova, `base-nova`), Tailwind v4 and Lucide icons.
+Start with the member's task. The app uses shadcn/ui (Base UI, neutral Nova, `base-nova`), Tailwind v4 and [Suga Icons](https://github.com/nitrictech/suga-icons).
+
+Import icons from `@nitric/suga-icons`. Use the default 16px drawing or a dedicated 12px or 20px version when available, such as `Plus20`. Leave the stroke width alone. Icons are decorative by default. Label the control that contains one. If an icon conveys information on its own, give it a role, `aria-hidden={false}` and an accessible name.
 
 ## Choosing a component
 
@@ -95,7 +97,7 @@ See [Files](http://localhost:6006/?path=/story/views-files--list) and [long name
 
 ## Approved changes
 
-The [shadcn registry](../../scripts/shadcn-components.ts) records installed primitives, approved changes to their source and the examples to generate. Keep stock files as the CLI writes them. Follow the [installation steps](../../../../CONTRIBUTING.md#install-a-shadcn-primitive) for approved additions. Record the reason for other exceptions here or beside the change. Remove unapproved or unexplained customizations.
+The [shadcn registry](../../scripts/shadcn-components.ts) records installed primitives, approved changes to their source and the examples to generate. Stock includes the [automatic icon conversion](../../scripts/shadcn-icons.ts), which also keeps Spinner's “Loading” status accessible. Follow the [installation steps](../../../../CONTRIBUTING.md#install-a-shadcn-primitive) for approved additions. Record the reason for other exceptions here or beside the change. Remove unapproved or unexplained customizations.
 
 ### Design tokens
 

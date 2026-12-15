@@ -1,5 +1,5 @@
+import { Check } from "@nitric/suga-icons";
 import type { WorkspaceModelsResponse } from "@sugabots/contracts";
-import { Check } from "lucide-react";
 import { modelName } from "@/lib/model-providers.ts";
 import { SettingsGroup, SettingsRow } from "@/ui/patterns/settings-page.tsx";
 
@@ -69,11 +69,7 @@ function ModelChoiceRow({
 		<SettingsRow
 			label={label}
 			aria-pressed={onChoose ? chosen : undefined}
-			trailing={
-				chosen && (
-					<Check aria-hidden size={16} strokeWidth={2.6} className="shrink-0 text-primary" />
-				)
-			}
+			trailing={chosen && <Check aria-hidden className="shrink-0 text-primary" />}
 			onClick={chosen ? undefined : onChoose}
 		/>
 	);
