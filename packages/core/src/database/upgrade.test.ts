@@ -349,10 +349,10 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 				project_id: string;
 				default_of_bot_id: string | null;
 				applied_settings: null;
-				assistant_of: string | null;
+				created_by_id: string | null;
 			}>(
 				`select computer.id, computer.provider_computer_id, computer.project_id, project.default_of_bot_id,
-				 computer.applied_settings, bot.assistant_of
+				 computer.applied_settings, bot.created_by_id
 				 from computer join project on project.id = computer.project_id
 				 left join bot on bot.id = project.default_of_bot_id order by computer.id`,
 			);
@@ -365,7 +365,7 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 					project_id: legacy.pods.family,
 					default_of_bot_id: null,
 					applied_settings: null,
-					assistant_of: null,
+					created_by_id: null,
 				},
 				{
 					id: legacy.computers.notes.id,
@@ -373,7 +373,7 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 					project_id: legacy.pods.notes,
 					default_of_bot_id: null,
 					applied_settings: null,
-					assistant_of: null,
+					created_by_id: null,
 				},
 				// A personal pod's goes to its bot other than the Personal Assistant.
 				{
@@ -382,7 +382,7 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 					project_id: expect.any(String),
 					default_of_bot_id: legacy.bots.helper,
 					applied_settings: null,
-					assistant_of: null,
+					created_by_id: legacy.members.pat,
 				},
 				{
 					id: legacy.computers.ana.id,
@@ -390,7 +390,7 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 					project_id: expect.any(String),
 					default_of_bot_id: expect.any(String),
 					applied_settings: null,
-					assistant_of: legacy.members.ana,
+					created_by_id: legacy.members.ana,
 				},
 			]);
 		});
@@ -475,26 +475,47 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 			).toEqual([]);
 		});
 
+		it("makes each Personal Assistant a pinned personal bot of its member's, told to guide them", async () => {
+			expect(
+				await upgraded.rows(
+					`select bot.created_by_id, bot.visibility, bot.instructions, pinned_bot.member_id as pinned_for
+					from bot left join pinned_bot on pinned_bot.bot_id = bot.id
+					where bot.id = $1`,
+					[legacy.bots.patsAssistant],
+				),
+			).toEqual([
+				{
+					created_by_id: legacy.members.pat,
+					visibility: "personal",
+					instructions: expect.stringContaining("workspace_guide"),
+					pinned_for: legacy.members.pat,
+				},
+			]);
+		});
+
 		it.each([
 			["ana.example.com", legacy.members.ana],
 			["sam.example.com", legacy.members.sam],
-		])("keeps %s in the new Personal Assistant's default project", async (host, owner) => {
-			expect(
-				await upgraded.rows(
-					`select host.host, host.added_by_id, bot.assistant_of
+		])(
+			"keeps %s in the default project of the Personal Assistant made for its member",
+			async (host, owner) => {
+				expect(
+					await upgraded.rows(
+						`select host.host, host.added_by_id, bot.created_by_id, bot.visibility
 					from project_allowed_host host
 					join project on project.id = host.project_id
 					join bot on bot.id = project.default_of_bot_id
 					where host.workspace_id = $1 and host.host = $2`,
-					[legacy.workspace, host],
-				),
-			).toEqual([{ host, added_by_id: owner, assistant_of: owner }]);
-		});
+						[legacy.workspace, host],
+					),
+				).toEqual([{ host, added_by_id: owner, created_by_id: owner, visibility: "personal" }]);
+			},
+		);
 
 		it("keeps a single OAuth sign-in reachable only by the personal bot's creator", async () => {
 			const [project] = await upgraded.rows<{ id: string }>(
 				`select project.id from project join bot on bot.id = project.default_of_bot_id
-				 where bot.assistant_of = $1`,
+				 where bot.created_by_id = $1 and bot.visibility = 'personal'`,
 				[legacy.members.ana],
 			);
 			if (!project) throw new Error("Ana has no Personal Assistant");
@@ -655,7 +676,7 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 				let botId: string | undefined = existingBotId;
 				if (!botId) {
 					const [assistant] = await upgraded.rows<{ id: string }>(
-						"select id from bot where assistant_of = $1",
+						"select id from bot where created_by_id = $1 and visibility = 'personal'",
 						[legacy.members.ana],
 					);
 					if (!assistant) throw new Error("Ana has no Personal Assistant");
@@ -781,9 +802,10 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 			const projects = await upgraded.rows<{
 				id: string;
 				default_of_bot_id: string | null;
-				assistant_of: string | null;
+				personal_bot_of: string | null;
 			}>(
-				`select project.id, project.default_of_bot_id, bot.assistant_of
+				`select project.id, project.default_of_bot_id,
+					case when bot.visibility = 'personal' then bot.created_by_id end as personal_bot_of
 				from project left join bot on bot.id = project.default_of_bot_id`,
 			);
 			const connectors = await upgraded.rows<{ id: string; project_id: string; handle: string }>(
@@ -805,12 +827,12 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 				}),
 			);
 			const [anasAssistant] = projects.filter(
-				({ assistant_of }) => assistant_of === legacy.members.ana,
+				({ personal_bot_of }) => personal_bot_of === legacy.members.ana,
 			);
 			if (!anasAssistant?.default_of_bot_id)
 				throw new Error("Ana has no Personal Assistant for her file");
 			const samsAssistant = projects.find(
-				({ assistant_of }) => assistant_of === legacy.members.sam,
+				({ personal_bot_of }) => personal_bot_of === legacy.members.sam,
 			);
 			if (!samsAssistant?.default_of_bot_id)
 				throw new Error("Sam has no Personal Assistant for their allowed host");
@@ -2190,7 +2212,7 @@ it.skipIf(!process.env.DATABASE_URL).each([
 			await Effect.runPromise(applyMigrations.pipe(Effect.provide(poolAt(url))));
 			await withClient(url, async (client) => {
 				const kept = await client.query(
-					`select bot.id as bot_id, bot.assistant_of, computer.provider_computer_id,
+					`select bot.id as bot_id, bot.created_by_id, computer.provider_computer_id,
 						connector.settings->>'installationId' as installation_id, connector.app_credential_encrypted
 					from connector
 					join project on project.id = connector.project_id
@@ -2202,7 +2224,7 @@ it.skipIf(!process.env.DATABASE_URL).each([
 				expect(kept.rows).toEqual([
 					{
 						bot_id: existingAssistant ? legacy.bots.patsAssistant : expect.any(String),
-						assistant_of: legacy.members.pat,
+						created_by_id: legacy.members.pat,
 						provider_computer_id: legacy.computers.pat.providerId,
 						installation_id: String(INSTALLATION_ID),
 						app_credential_encrypted: credential,

@@ -91,8 +91,8 @@ Bots run code, use software and browse the web on a computer of their own, or th
   Tavily or your own SearXNG server.
 - **Roles**: owners, admins, editors and viewers, with public, private and personal bots,
   and public and private projects.
-- **Personal Assistant**: everyone gets an assistant of their own that nobody
-  else can talk to, admins included.
+- **Starter bot**: everyone gets a personal bot that knows the workspace, which
+  nobody else can talk to, admins included.
 - **Ask a bot to set up an automation with a routine**, such as "check in
   with me every morning at 9".
 - **Signed webhooks**: automations check calls from GitHub, Stripe, Slack and Linear,

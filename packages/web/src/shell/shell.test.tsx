@@ -2458,7 +2458,7 @@ describe("workspace settings", () => {
 		fireEvent.click(await screen.findByRole("button", { name: "Remove from workspace" }));
 
 		await screen.findByRole("heading", { name: `Remove ${juno.name}?` });
-		screen.getByText(/their Personal Assistants and their chats are deleted/);
+		screen.getByText(/Projects and bots they made stay/);
 		expect(client.api.workspaces.removeMembership).not.toHaveBeenCalled();
 
 		fireEvent.click(screen.getByRole("button", { name: "Remove" }));
