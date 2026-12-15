@@ -291,7 +291,7 @@ export function SidebarView({
 				{/* Personal Assistants always lead, above everything they can help with. */}
 				{assistants.length > 0 && (
 					<SidebarGroup>
-						<SidebarMenu>
+						<SidebarMenu className="gap-0.5">
 							{assistants.map((assistant, place) => (
 								<SidebarBot
 									key={assistant.bot.id}
@@ -410,7 +410,8 @@ function VisibilityGroup<Entry, Visibility extends string>({
 								key={row.visibility}
 								open={!folded.has(foldKey)}
 								onOpenChange={() => toggleFolded(foldKey)}
-								className="group/collapsible"
+								// An expanded list already has this gap below its last row.
+								className="group/collapsible data-closed:mb-0.5"
 								render={<SidebarMenuItem />}
 							>
 								<CollapsibleTrigger render={<SidebarMenuButton />}>
@@ -419,7 +420,7 @@ function VisibilityGroup<Entry, Visibility extends string>({
 									<ChevronRightIcon className="ml-auto transition-transform duration-200 group-data-open/collapsible:rotate-90" />
 								</CollapsibleTrigger>
 								<CollapsibleContent>
-									<SidebarMenuSub>{listed.map(children)}</SidebarMenuSub>
+									<SidebarMenuSub className="gap-0.5">{listed.map(children)}</SidebarMenuSub>
 								</CollapsibleContent>
 							</Collapsible>
 						)
