@@ -17,7 +17,7 @@ const SIZED = new Set(
 // Allow layout, including responsive variants, named groups and the app's layout utilities.
 // Unknown classes need review too. A new utility mustn't silently opt a control out of its theme.
 const LAYOUT =
-	/^(?:block|inline(?:-block|-flex|-grid|-table)?|flex|grid|table(?:-.+)?|flow-root|list-item|contents|hidden|sr-only|not-sr-only|visible|invisible|collapse|static|fixed|absolute|relative|sticky|isolate|isolation-auto|container|(?:@container|group|peer)(?:\/.+)?|truncate|text-(?:left|center|right|justify|start|end|ellipsis|clip|wrap|nowrap|balance|pretty)|overlay-back-bar|scrollbar-gutter-(?:stable|auto)|(?:inset(?:-[xy])?|top|right|bottom|left|start|end|z|basis|order|grow|shrink|flex|grid-cols|grid-rows|grid-flow|col|row|auto-cols|auto-rows|justify|items|self|content|place|gap|space-[xy]|m[xytrblse]?|w|h|size|min-w|min-h|max-w|max-h|aspect|overflow|overscroll|scroll|snap|whitespace|break|pointer-events|float|clear|object|box|columns|align|field-sizing)(?:-.+)?)$/;
+	/^(?:block|inline(?:-block|-flex|-grid|-table)?|flex|grid|table(?:-.+)?|flow-root|list-item|contents|hidden|sr-only|not-sr-only|visible|invisible|collapse|static|fixed|absolute|relative|sticky|isolate|isolation-auto|container|(?:@container|group|peer)(?:\/.+)?|truncate|text-(?:left|center|right|justify|start|end|ellipsis|clip|wrap|nowrap|balance|pretty)|overlay-back-bar|tab-bar-clearance|scrollbar-gutter-(?:stable|auto)|(?:inset(?:-[xy])?|top|right|bottom|left|start|end|z|basis|order|grow|shrink|flex|grid-cols|grid-rows|grid-flow|col|row|auto-cols|auto-rows|justify|items|self|content|place|gap|space-[xy]|m[xytrblse]?|w|h|size|min-w|min-h|max-w|max-h|aspect|overflow|overscroll|scroll|snap|whitespace|break|pointer-events|float|clear|object|box|columns|align|field-sizing)(?:-.+)?)$/;
 
 function layoutOnly(token: string, component: string) {
 	const utility = parseUtility(token)?.replace(/^-/, "");
@@ -47,9 +47,13 @@ function responsiveUtility(token: string) {
 		: undefined;
 }
 
+// tailwindcss-safe-area pads by the device's safe area alone (pt-safe), by at least a spacing step
+// (pt-safe-or-3) or by the step beyond it (pt-safe-offset-16).
 function structuralPadding(token: string) {
-	const step = /^p[xytrblse]?-(.+)$/.exec(responsiveUtility(token) ?? "")?.[1];
-	return step !== undefined && SPACING_STEPS.has(step);
+	const amount = /^p[xytrblse]?-(?:safe-(?:or|offset)-)?(.+)$/.exec(
+		responsiveUtility(token) ?? "",
+	)?.[1];
+	return amount === "safe" || (amount !== undefined && SPACING_STEPS.has(amount));
 }
 
 function passiveElement(attrs: Map<string, Node | undefined>) {
