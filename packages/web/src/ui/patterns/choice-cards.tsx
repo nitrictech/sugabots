@@ -13,22 +13,26 @@ import { RadioGroup, RadioGroupItem } from "@/ui/primitives/radio-group.tsx";
 /**
  * Pick one of a few options, each a card saying what it means: shadcn's
  * choice cards, from its Field and RadioGroup. Side by side from a tablet's
- * width, one under another on a phone.
+ * width, one under another on a phone. A `description`, such as why the
+ * choice can't be changed, shows under the cards and is read with them.
  */
 export function ChoiceCards<Value extends string>({
 	label,
 	value,
 	onChange,
 	options,
+	description,
 	disabled = false,
 }: {
 	label: string;
 	value: Value;
 	onChange: (value: Value) => void;
 	options: readonly { value: Value; title: string; description: string }[];
+	description?: string;
 	disabled?: boolean;
 }) {
 	const id = useId();
+	const descriptionId = useId();
 	return (
 		<FieldSet>
 			<FieldLegend id={id} variant="label">
@@ -36,6 +40,7 @@ export function ChoiceCards<Value extends string>({
 			</FieldLegend>
 			<RadioGroup
 				aria-labelledby={id}
+				aria-describedby={description ? descriptionId : undefined}
 				value={value}
 				onValueChange={(chosen) => onChange(chosen as Value)}
 				disabled={disabled}
@@ -53,6 +58,7 @@ export function ChoiceCards<Value extends string>({
 					</FieldLabel>
 				))}
 			</RadioGroup>
+			{description && <FieldDescription id={descriptionId}>{description}</FieldDescription>}
 		</FieldSet>
 	);
 }

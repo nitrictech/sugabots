@@ -199,6 +199,9 @@ export const PublicHeldByPrivateBots = meta.story({
 			"aria-disabled",
 			"true",
 		);
+		await expect(
+			canvas.getByRole("radiogroup", { name: "Who can join?" }),
+		).toHaveAccessibleDescription(/Account Manager is a private bot in it/);
 	},
 });
 

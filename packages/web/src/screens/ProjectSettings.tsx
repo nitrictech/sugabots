@@ -44,7 +44,6 @@ import { Alert } from "@/ui/primitives/alert.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { RowValue } from "@/ui/primitives/list-row.tsx";
 import { PageAddButton } from "@/ui/primitives/page-actions.tsx";
-import { Text } from "@/ui/primitives/typography.tsx";
 import { AddMembersMenu, MemberRows } from "./MemberList.tsx";
 
 /** Which of a project's settings pages is open: its own, its members, or its bots. */
@@ -224,24 +223,18 @@ function ProjectDetails({ project }: { project: Project }) {
 				</SettingsGroup>
 			)}
 			{may.rename && (
-				<div className="flex flex-col gap-2">
-					<ChoiceCards
-						label="Who can join?"
-						value={project.visibility}
-						disabled={changeAccess.isPending || publicBlocked}
-						// Asked first both ways, so moving between the cards with the arrow keys changes nothing yet.
-						onChange={(visibility) => {
-							setSwitching(visibility);
-							setConfirmingAccess(true);
-						}}
-						options={PROJECT_ACCESS_CHOICES}
-					/>
-					{publicBlocked && (
-						<Text as="p" size="sm" tone="muted">
-							{privateBotsHoldReason(privateBotNames)}
-						</Text>
-					)}
-				</div>
+				<ChoiceCards
+					label="Who can join?"
+					value={project.visibility}
+					disabled={changeAccess.isPending || publicBlocked}
+					// Asked first both ways, so moving between the cards with the arrow keys changes nothing yet.
+					onChange={(visibility) => {
+						setSwitching(visibility);
+						setConfirmingAccess(true);
+					}}
+					options={PROJECT_ACCESS_CHOICES}
+					description={publicBlocked ? privateBotsHoldReason(privateBotNames) : undefined}
+				/>
 			)}
 			{may.delete && (
 				<SettingsDanger
