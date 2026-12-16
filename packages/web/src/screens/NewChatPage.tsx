@@ -1,9 +1,9 @@
-import { type BotParticipant, botParticipantOf, type MemberParticipant } from "@sugabots/contracts";
+import { type BotParticipant, type MemberParticipant, mentionedHandles } from "@sugabots/contracts";
 import { useRouter } from "@tanstack/react-router";
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 import { CHAT_NOT_STARTED, needsViewer, useChatStarter, useProjectChats } from "@/lib/chats.ts";
 import { listNames } from "@/lib/name-list.ts";
-import { useMembersReachingProject, useProjectBots } from "@/lib/projects.ts";
+import { useMembersReachingProject } from "@/lib/projects.ts";
 import {
 	ownerName,
 	type ResourceOwner,
@@ -14,14 +14,12 @@ import { useSession } from "@/lib/session.ts";
 import { WatchingAvatar } from "@/shell/Bot.tsx";
 import { OwnerCrumb } from "@/shell/BotCrumb.tsx";
 import { SidebarToggle } from "@/shell/SidebarToggle.tsx";
-import { Button } from "@/ui/primitives/button.tsx";
 import { Row, Stack } from "@/ui/primitives/layout.tsx";
 import { Heading, Text } from "@/ui/primitives/typography.tsx";
-import { BotsWithoutModelNotice } from "./BotsWithoutModelNotice.tsx";
 import { ChatComposer } from "./ChatComposer.tsx";
 import { backToOwner, PlainChatHeader } from "./ChatHeader.tsx";
-import { draftAudience, draftReplies } from "./chat-recipients.ts";
-import { ModelName } from "./ModelName.tsx";
+import { draftAudience, useChatBots } from "./chat-recipients.ts";
+import { composerReplies } from "./composer-replies.tsx";
 import { composerMentionable } from "./mentions.tsx";
 import { ParticipantFaces } from "./ParticipantFaces.tsx";
 
@@ -36,18 +34,15 @@ export function NewChatPage({ owner }: { owner: ResourceOwner }) {
 	const navigateToOwnerPage = useNavigateToOwnerPage();
 	const router = useRouter();
 	const [draft, setDraft] = useState("");
-	const [failed, setFailed] = useState(false);
+	const [failedDraft, setFailedDraft] = useState<string>();
 	const name = ownerName(owner);
 	const waiting = useWaitingOnViewer(owner);
 	const viewer = useSession().member;
-	// A private bot can answer here even when the viewer can't see it in the workspace roster.
 	const project = "project" in owner ? owner.project : undefined;
-	const projectBotsQuery = useProjectBots(project?.id);
-	const bots = "bot" in owner ? [owner.bot] : (projectBotsQuery.data ?? []);
-	const lead = "bot" in owner ? owner.bot : bots.find((bot) => bot.id === owner.project.leadBotId);
-	const projectBots = bots.map(botParticipantOf);
-	// Whom a mention can name, as in any of the project's chats: nobody is in this one yet.
-	const members = useMembersReachingProject(resourceProjectId(owner)).data ?? [];
+	const chatBots = useChatBots(owner);
+	const { projectBots, lead } = chatBots;
+	const membersQuery = useMembersReachingProject(resourceProjectId(owner));
+	const members = membersQuery.data ?? [];
 	const mentionable = viewer
 		? composerMentionable(
 				{ participants: [], projectBots, membersReachingProject: [...members] },
@@ -62,29 +57,20 @@ export function NewChatPage({ owner }: { owner: ResourceOwner }) {
 		// Yourself too: a message that mentions only you mentions only members.
 		mentionable: [...projectBots, ...members],
 		projectBots,
-		lead: lead && botParticipantOf(lead),
-		leadHasModel: lead?.model != null,
+		lead,
 		chosen: [],
 		replyingTo: undefined,
 	});
-	const { repliers, withoutModel, model, hint } = draftReplies(floor, bots);
-	let held: ReactNode;
-	if (!lead) {
-		held = projectBotsQuery.isPending ? (
-			"Loading project bots…"
-		) : (
-			<Button
-				type="button"
-				size="xs"
-				variant="link"
-				onClick={() => void projectBotsQuery.refetch()}
-			>
-				Retry loading project bots
-			</Button>
-		);
-	} else if (withoutModel.length > 0) {
-		held = <BotsWithoutModelNotice bots={withoutModel} />;
-	}
+	// A handle we can't resolve might be a member. Bot and group mentions already decide the floor.
+	const needsMembers =
+		!membersQuery.data && floor.kind === "lead" && mentionedHandles(draft).length > 0;
+	const { repliers, held, model, hint } = composerReplies(
+		floor,
+		chatBots,
+		needsMembers
+			? { pending: membersQuery.isPending, retry: () => void membersQuery.refetch() }
+			: undefined,
+	);
 	// The page names itself in its middle; the header is kept on a phone for its Back.
 	const header = (
 		<div className="md:hidden">
@@ -92,10 +78,10 @@ export function NewChatPage({ owner }: { owner: ResourceOwner }) {
 		</div>
 	);
 	async function submit() {
-		setFailed(false);
+		setFailedDraft(undefined);
 		const sentFrom = historyEntryKey(router);
 		const started = await chats.start(draft);
-		if (started.outcome === "refused") setFailed(true);
+		if (started.outcome === "refused") setFailedDraft(draft);
 		if (started.outcome !== "started") return;
 		// Somebody who went elsewhere while it started stays there; the chat is in its list.
 		if (historyEntryKey(router) !== sentFrom) return;
@@ -139,24 +125,27 @@ export function NewChatPage({ owner }: { owner: ResourceOwner }) {
 								: `Ask ${name} to draft a document, research a topic, fix a bug…`
 						}
 						tall
-						model={model && <ModelName modelId={model} />}
+						model={model}
 						value={draft}
-						onValueChange={setDraft}
+						onValueChange={(next) => {
+							setFailedDraft(undefined);
+							setDraft(next);
+						}}
 						onSubmit={submit}
 						submitLabel="Start chat"
 						sending={chats.isPending}
 						status={
 							project && (
-								<Row role="status" aria-live="polite" gap={1.5} className="wrap-anywhere">
-									{lead && hint && repliers.length > 0 && (
+								<Row role="status" aria-live="polite" gap={1.5}>
+									{hint && repliers.length > 0 && (
 										<ParticipantFaces participants={repliers} shown={3} size={16} />
 									)}
-									{lead && hint}
+									{hint}
 								</Row>
 							)
 						}
 						held={held}
-						error={failed ? CHAT_NOT_STARTED : undefined}
+						error={draft === failedDraft ? CHAT_NOT_STARTED : undefined}
 						mentionable={mentionable}
 					/>
 				</div>

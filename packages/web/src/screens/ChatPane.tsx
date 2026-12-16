@@ -2,7 +2,6 @@ import type { BotParticipant, CurrentUser, Message } from "@sugabots/contracts";
 import { quotedPreview } from "@sugabots/contracts";
 import { cn } from "cn";
 import { type CSSProperties, type RefObject, useLayoutEffect, useRef, useState } from "react";
-import { useBot } from "@/lib/bots.ts";
 import { useChatDraft, useReplyDraft } from "@/lib/chat-draft.ts";
 import {
 	useChatEvents,
@@ -44,7 +43,7 @@ import { ChatTimeline } from "./ChatTimeline.tsx";
 import { chatItemRevision, mergeChatItems, messagesIn, sendingIds } from "./chat-items.ts";
 import { leadOf } from "./chat-location.ts";
 import { type ChatLogPoint, useChatLogPosition, useChatLogTarget } from "./chat-log-position.ts";
-import { choosesBotsIn, draftAudience, useChatRecipients } from "./chat-recipients.ts";
+import { choosesBotsIn, useChatBots, useChatRecipients } from "./chat-recipients.ts";
 import { useChatResolved } from "./chat-resolved.ts";
 import { FileDropTarget } from "./FileDropTarget.tsx";
 import {
@@ -102,8 +101,7 @@ export function ChatPane({
 	const details = opened.data;
 	// Search offers a chat opened on its own page again, before anything is typed.
 	useRememberOpenedChat(signedIn.id, place.kind === "own" ? details?.chat : undefined);
-	const answeringBot = useBot(details?.automationRun?.botId ?? project?.leadBotId ?? null);
-	const leadHasModel = (answeringBot ?? bot)?.model != null;
+	const chatBots = useChatBots(chatLocation, details?.automationRun?.botId);
 	useChatEvents(chatId);
 	const notices = useChatNotices(chatId);
 	const optimistic = useOptimisticChatItems(chatId);
@@ -154,8 +152,8 @@ export function ChatPane({
 	const recipients = useChatRecipients({
 		memberId: signedIn.id,
 		chatId,
-		choosesBots: choosesBotsIn(details),
-		projectBots: details?.projectBots,
+		choosesBots: choosesBotsIn(details?.chat.kind, chatBots.projectBots),
+		projectBots: chatBots.projectBots,
 		shownMessages,
 		draft,
 		setDraft,
@@ -274,16 +272,7 @@ export function ChatPane({
 								replyingTo={replyingTo}
 								onReplyingToChange={setReplyingTo}
 								attachments={attachments}
-								audience={draftAudience({
-									draft,
-									chatKind: details.chat.kind,
-									mentionable,
-									projectBots: details.projectBots,
-									lead: leadOf(chatLocation, details),
-									leadHasModel,
-									chosen: recipients.answering,
-									replyingTo,
-								})}
+								chatBots={chatBots}
 								recipients={recipients}
 								sending={sending}
 								resolveFailed={chatResolved.failed}

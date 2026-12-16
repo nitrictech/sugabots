@@ -488,7 +488,9 @@ export function ChatComposer({
 				<div aria-live="polite" className="min-w-0 text-destructive empty:hidden">
 					{error}
 				</div>
-				{!error && status && <div className="min-w-0 text-muted-foreground">{status}</div>}
+				{!error && status && (
+					<div className="min-w-0 wrap-anywhere text-muted-foreground">{status}</div>
+				)}
 				{held ? (
 					<HeldNote>{held}</HeldNote>
 				) : (

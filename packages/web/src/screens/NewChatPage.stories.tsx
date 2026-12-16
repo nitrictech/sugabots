@@ -4,15 +4,18 @@ import { expect, waitFor } from "storybook/test";
 import preview from "#storybook/preview";
 import { CHAT_NOT_STARTED } from "@/lib/chats.ts";
 import {
+	accountManager,
 	growthDesk,
 	leadResearcher,
 	revenue,
-	storyBots,
 } from "@/shell/story-fixtures.test-support.ts";
 import { appHandlers, StoryApp, storyWorkspace } from "@/story-app.test-support.tsx";
 
 const longDraft = "Please check the customer feedback and group it by theme. ".repeat(12);
-const longBotName = "W".repeat(BOT_NAME_MAX_LENGTH);
+const longNamedBots = [leadResearcher, growthDesk, accountManager].map((bot) => ({
+	...bot,
+	name: bot.name.replaceAll(" ", "").padEnd(BOT_NAME_MAX_LENGTH, "W"),
+}));
 
 const meta = preview.meta({
 	title: "Views/New Chat Page",
@@ -30,31 +33,32 @@ export const NewBotChat = meta.story({
 	},
 });
 
-/** A long bot name wraps in the reply hint while the phone keyboard is open. */
+/** One long name wraps. Several share a summary while the full list remains accessible. */
 export const LongReplyHintOnPhone = meta.story({
 	globals: { viewport: { value: "iphone5", isRotated: false } },
 	beforeEach({ msw }) {
-		const bots = storyBots.map((bot) =>
-			bot.id === leadResearcher.id ? { ...bot, name: longBotName } : bot,
-		);
-		msw.use(...appHandlers({ bots }));
+		msw.use(...appHandlers({ bots: longNamedBots }));
 	},
 	render: () => <StoryApp path={`/${storyWorkspace.slug}/projects/${revenue.slug}/new`} />,
 	play: async ({ canvas, userEvent }) => {
 		const draft = await canvas.findByRole("textbox", { name: "Message Revenue" });
 		await userEvent.click(draft);
-		await userEvent.paste(`@${leadResearcher.handle} check the forecast`);
 		const height = 260;
 		document.documentElement.style.setProperty("--visible-height", `${height}px`);
-		const hint = await canvas.findByText(`${longBotName} will reply here.`);
-		const send = canvas.getByRole("button", { name: "Start chat" });
-		await waitFor(() => {
-			expect(draft.scrollWidth).toBeLessThanOrEqual(draft.clientWidth);
-			expect(hint.scrollWidth).toBeLessThanOrEqual(hint.clientWidth);
-			expect(hint.getBoundingClientRect().right).toBeLessThanOrEqual(window.innerWidth);
-			expect(hint.getBoundingClientRect().bottom).toBeLessThanOrEqual(height);
-			expect(send.getBoundingClientRect().bottom).toBeLessThan(height);
-		});
+		const hint = await canvas.findByRole("status");
+		for (const [index, bot] of longNamedBots.entries()) {
+			await userEvent.paste(`@${bot.handle} `);
+			const send = canvas.getByRole("button", { name: "Start chat" });
+			await waitFor(() => {
+				expect(hint).toHaveTextContent(bot.name);
+				if (index > 0) expect(hint).toHaveTextContent(`and ${index} more will reply.`);
+				expect(draft.scrollWidth).toBeLessThanOrEqual(draft.clientWidth);
+				expect(hint.scrollWidth).toBeLessThanOrEqual(hint.clientWidth);
+				expect(hint.getBoundingClientRect().right).toBeLessThanOrEqual(window.innerWidth);
+				expect(hint.getBoundingClientRect().bottom).toBeLessThanOrEqual(height);
+				expect(send.getBoundingClientRect().bottom).toBeLessThan(height);
+			});
+		}
 	},
 });
 

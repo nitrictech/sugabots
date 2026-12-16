@@ -1,16 +1,19 @@
 import type { ChatDetails, CurrentUser, MessageReplyTo } from "@sugabots/contracts";
 import { type Dispatch, type SetStateAction, useMemo } from "react";
-import { useBots } from "@/lib/bots.ts";
 import { useInterruptTurns } from "@/lib/chat-query.ts";
 import type { ChatLocation } from "@/lib/chats.ts";
 import type { ComposerAttachments } from "@/lib/composer-attachments.ts";
 import { listNames } from "@/lib/name-list.ts";
-import { BotsWithoutModelNotice } from "./BotsWithoutModelNotice.tsx";
 import { ChatComposer } from "./ChatComposer.tsx";
 import { ConnectorsNotice } from "./ConnectorsNotice.tsx";
-import { type ChatRecipients, type DraftAudience, draftReplies } from "./chat-recipients.ts";
-import { ModelName } from "./ModelName.tsx";
-import { composerMentionable } from "./mentions.tsx";
+import {
+	type ChatBots,
+	type ChatRecipients,
+	type DraftAudience,
+	draftAudience,
+} from "./chat-recipients.ts";
+import { composerReplies } from "./composer-replies.tsx";
+import { composerMentionable, mentionableIn } from "./mentions.tsx";
 import type { MessageSending } from "./message-sending.ts";
 import { anyoneTyping, type Typer, TypingIndicator } from "./TypingIndicator.tsx";
 
@@ -34,7 +37,7 @@ export function ChatFooter({
 	replyingTo,
 	onReplyingToChange,
 	attachments,
-	audience,
+	chatBots,
 	recipients,
 	sending,
 	resolveFailed,
@@ -51,18 +54,30 @@ export function ChatFooter({
 	replyingTo: MessageReplyTo | undefined;
 	onReplyingToChange: (replyingTo: MessageReplyTo | undefined) => void;
 	attachments: ComposerAttachments;
-	audience: DraftAudience;
+	chatBots: ChatBots;
 	recipients: ChatRecipients;
 	sending: MessageSending;
 	/** Whether marking the chat resolved, or reopening it, last failed. */
 	resolveFailed: boolean;
 	typers: readonly Typer[];
 }) {
-	const { withoutModel, model, hint } = draftReplies(audience.floor, useBots().bots ?? []);
-	const mentionable = useMemo(
-		() => composerMentionable(details, signedIn, details.chat.kind),
-		[details, signedIn],
-	);
+	const { mentionable, suggestions } = useMemo(() => {
+		const roster = { ...details, projectBots: chatBots.projectBots };
+		return {
+			mentionable: mentionableIn(roster),
+			suggestions: composerMentionable(roster, signedIn, details.chat.kind),
+		};
+	}, [details, chatBots.projectBots, signedIn]);
+	const audience = draftAudience({
+		draft,
+		chatKind: details.chat.kind,
+		mentionable,
+		projectBots: chatBots.projectBots,
+		lead: chatBots.lead,
+		chosen: recipients.answering,
+		replyingTo,
+	});
+	const { held, model, hint } = composerReplies(audience.floor, chatBots);
 	// Once the chat is underway, the lead answering an unaddressed message is familiar.
 	const defaultReply = audience.floor.kind === "lead" && audience.mentions.length === 0;
 	const interrupt = useInterruptTurns(details);
@@ -70,7 +85,7 @@ export function ChatFooter({
 		<div className="mx-auto w-full max-w-3xl shrink-0 px-4 max-md:mb-chat md:px-5 md:pb-4">
 			<ChatComposer
 				label={composerLabel({ audience, chatKind: details.chat.kind, chatName })}
-				model={model && <ModelName modelId={model} />}
+				model={model}
 				value={draft}
 				onValueChange={onDraftChange}
 				onSubmit={sending.submit}
@@ -84,12 +99,12 @@ export function ChatFooter({
 						!defaultReply && hint
 					)
 				}
-				held={withoutModel.length > 0 && <BotsWithoutModelNotice bots={withoutModel} />}
+				held={held}
 				error={
 					sending.error ?? interrupt.error ?? (resolveFailed ? RESOLVE_FAILURE_MESSAGE : undefined)
 				}
 				interrupt={interrupt.action}
-				mentionable={mentionable}
+				mentionable={suggestions}
 				replyingTo={
 					replyingTo && { message: replyingTo, onCancel: () => onReplyingToChange(undefined) }
 				}

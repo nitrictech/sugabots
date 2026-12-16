@@ -1,7 +1,7 @@
 import {
 	type Bot,
 	type BotParticipant,
-	type ChatDetails,
+	botParticipantOf,
 	type ChatKind,
 	decideFloor,
 	type Floor,
@@ -12,11 +12,43 @@ import {
 	mentionsOnlyMembers,
 	type Participant,
 } from "@sugabots/contracts";
-import type { Dispatch, SetStateAction } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { type Dispatch, type SetStateAction, useMemo } from "react";
 import { useTakenOffRecipients } from "@/lib/chat-draft.ts";
 import { listNames } from "@/lib/name-list.ts";
+import { projectsQuery, useProjectBots } from "@/lib/projects.ts";
+import type { ResourceOwner } from "@/lib/resource-owner.tsx";
 import { chooseRestoredBots, useUnsentMessages } from "@/lib/unsent-messages.ts";
 import { botsNamed } from "./mentions.tsx";
+
+/** Private bots can answer in a project without appearing in the workspace list. */
+export function useChatBots(owner: ResourceOwner, runBotId?: string) {
+	const queries = useQueryClient();
+	const project = "project" in owner ? owner.project : undefined;
+	const bot = "bot" in owner ? owner.bot : undefined;
+	const { data, isFetching, refetch } = useProjectBots(project?.id);
+	const bots = useMemo(() => (bot ? [bot] : data), [bot, data]);
+	const projectBots = useMemo(() => bots?.map(botParticipantOf) ?? [], [bots]);
+	const leadId = runBotId ?? project?.leadBotId ?? bot?.id;
+	const lead = bots?.find((one) => one.id === leadId);
+
+	function retry() {
+		void refetch();
+		// A new lead may already be in the list while the cached project still names the old one.
+		if (project && data) void queries.invalidateQueries(projectsQuery(project.workspaceId));
+	}
+
+	// A past run's bot may have left the project. Only the current lead must still belong.
+	return {
+		records: !runBotId && !lead ? undefined : bots,
+		projectBots,
+		lead,
+		pending: isFetching,
+		retry,
+	};
+}
+
+export type ChatBots = ReturnType<typeof useChatBots>;
 
 /** The bots the message being written goes to, and the ways to take them off; see `useChatRecipients`. */
 export interface ChatRecipients {
@@ -109,16 +141,17 @@ export function useChatRecipients({
 }
 
 /**
- * Whether the member chooses which bots answer a message in `details`: in a
+ * Whether the member chooses which bots answer a message: in a
  * project's chat with more than its lead bot, as the floor gives each bot a
  * message names, or replies to, its turn. With the lead alone, as in a bot's own
  * chats, the lead answers whichever it is, so there is nothing to choose;
  * and in an automation's feed only the lead ever answers.
  */
 export function choosesBotsIn(
-	details: Pick<ChatDetails, "chat" | "projectBots"> | undefined,
+	kind: ChatKind | undefined,
+	projectBots: readonly BotParticipant[],
 ): boolean {
-	return details?.chat.kind === "project_chat" && details.projectBots.length > 1;
+	return kind === "project_chat" && projectBots.length > 1;
 }
 
 /**
@@ -160,7 +193,6 @@ export function draftAudience({
 	mentionable,
 	projectBots,
 	lead,
-	leadHasModel,
 	chosen,
 	replyingTo,
 }: {
@@ -169,9 +201,7 @@ export function draftAudience({
 	mentionable: readonly Participant[];
 	/** The project's bots: the only bots a mention or a reply gives a turn. */
 	projectBots: readonly BotParticipant[];
-	lead: BotParticipant | undefined;
-	/** Whether `lead` has a model, without which it takes no optional turn. */
-	leadHasModel: boolean;
+	lead: Bot | undefined;
 	/** The bots the member chose (see `useChatRecipients`), which the message is sent mentioning. */
 	chosen: readonly BotParticipant[];
 	/** The message the draft replies to. */
@@ -191,7 +221,7 @@ export function draftAudience({
 	const repliedTo = botRepliedTo(replyingTo, projectBots);
 	const floor = decideFloor({
 		chatKind,
-		lead: lead ? { id: lead.id, hasModel: leadHasModel } : null,
+		lead: lead ? { id: lead.id, hasModel: lead.model !== null } : null,
 		mentionedBotIds: mentionedBots.map((bot) => bot.id),
 		repliedToProjectBotId: repliedTo?.id,
 		membersOnly,
@@ -201,7 +231,7 @@ export function draftAudience({
 		membersOnly,
 		floor: draftFloorOf(floor, {
 			chatKind,
-			lead,
+			lead: lead && botParticipantOf(lead),
 			membersOnly,
 			bots: [...mentionedBots, ...(repliedTo ? [repliedTo] : [])],
 		}),
@@ -209,13 +239,20 @@ export function draftAudience({
 }
 
 /**
- * What the composer shows for this turn. All required bots need a model to send.
+ * What the composer shows for this turn, once every required bot is known.
+ * A restored draft can still address a bot missing from the current roster.
  * If several answer, show the first model and name every bot in turn order.
  */
-export function draftReplies(floor: DraftFloor, roster: readonly Bot[]) {
+export function draftReplies(floor: DraftFloor, roster: readonly Bot[] | undefined) {
+	if (!roster) return;
 	const repliers = floor.kind === "bots" ? floor.bots : floor.kind === "lead" ? [floor.lead] : [];
-	const records = repliers.map(({ id }) => roster.find((bot) => bot.id === id));
-	const withoutModel = records.filter((bot): bot is Bot => bot?.model === null);
+	const records: Bot[] = [];
+	for (const { id } of repliers) {
+		const bot = roster.find((one) => one.id === id);
+		if (!bot) return;
+		records.push(bot);
+	}
+	const withoutModel = records.filter((bot) => bot.model === null);
 	return {
 		repliers,
 		withoutModel,
