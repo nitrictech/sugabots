@@ -15,8 +15,10 @@ import {
 	useContext,
 	useEffect,
 	useId,
+	useMemo,
 	useRef,
 	useState,
+	useSyncExternalStore,
 } from "react";
 import { type PageAt, usePageAddress } from "@/lib/files.ts";
 import { FIT_HEIGHT_PX, FRAME_TOKENS } from "@/lib/page-frame.ts";
@@ -231,18 +233,27 @@ function useSeen(element: RefObject<HTMLElement | null>): boolean {
 	return seen;
 }
 
-/**
- * The app's color scheme and tokens, read from the root element and read
- * again when the theme there changes.
- */
+/** The app can apply its theme in the same commit that mounts the frame. */
 function useAppTheme(): PageTheme {
-	const [theme, setTheme] = useState(rootTheme);
-	useEffect(() => {
-		const observer = new MutationObserver(() => setTheme(rootTheme()));
-		observer.observe(document.documentElement, { attributeFilter: ["data-theme"] });
-		return () => observer.disconnect();
+	const snapshot = useMemo(() => {
+		let palette: string | undefined;
+		let theme: PageTheme | undefined;
+		return () => {
+			const current = document.documentElement.dataset.theme;
+			if (!theme || palette !== current) {
+				palette = current;
+				theme = rootTheme();
+			}
+			return theme;
+		};
 	}, []);
-	return theme;
+	return useSyncExternalStore(observeTheme, snapshot);
+}
+
+function observeTheme(onChange: () => void) {
+	const observer = new MutationObserver(onChange);
+	observer.observe(document.documentElement, { attributeFilter: ["data-theme"] });
+	return () => observer.disconnect();
 }
 
 function rootTheme(): PageTheme {

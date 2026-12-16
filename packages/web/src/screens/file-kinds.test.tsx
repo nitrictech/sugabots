@@ -1,6 +1,7 @@
 import { fileImageAddress, fileImageIds } from "@sugabots/contracts/http";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { useStoredTheme } from "@/lib/theme.ts";
 import { TooltipProvider } from "@/ui/primitives/tooltip.tsx";
 import { FILE_KINDS } from "./file-kinds.tsx";
 
@@ -8,6 +9,25 @@ import { FILE_KINDS } from "./file-kinds.tsx";
 vi.mock("@/lib/api-url.ts", () => ({ apiBaseUrl: "https://api.example.com/api" }));
 
 const FILE_ID = "0199a3a0-0000-7000-8000-000000000002";
+
+it("opens an HTML page in the theme applied as the app mounts", () => {
+	const { Full } = FILE_KINDS.html;
+	function App() {
+		useStoredTheme();
+		return (
+			<>
+				<style>{':root[data-theme="pine"] { --background: seagreen; }'}</style>
+				<Full title="Dashboard" at={{ fileId: FILE_ID, version: 1 }} content="<p>Revenue</p>" />
+			</>
+		);
+	}
+	localStorage.setItem("sugabots-theme", "dark");
+	localStorage.setItem("sugabots-dark-theme", "pine");
+	render(<App />);
+	expect(screen.getByTitle("Dashboard").getAttribute("srcdoc")).toContain(
+		"--background: seagreen;",
+	);
+});
 
 function imageKeptFor(fileId: string) {
 	const ids = fileImageIds({ fileId, imageId: "b".repeat(64) });
