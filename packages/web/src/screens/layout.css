@@ -70,12 +70,6 @@
 @utility max-w-composer-menu {
 	max-width: calc(100% - 12px);
 }
-@utility max-h-dialog {
-	max-height: calc(var(--visible-height, 100dvh) - 20px);
-}
-@utility top-visible-center {
-	top: calc(var(--visible-height, 100dvh) / 2);
-}
 /* A dialog body that scrolls, as shadcn's Dialog "Sticky Footer" example sizes it (its `max-h-[50vh]`). */
 @utility max-h-dialog-body {
 	max-height: 50vh;
