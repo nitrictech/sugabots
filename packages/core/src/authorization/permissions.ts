@@ -20,7 +20,7 @@ import { type BotVisibility, WORKSPACE_ROLES, type WorkspaceRole } from "@sugabo
  * - **Bot actions** concern a bot, and what its default project holds, as
  *   that project's actions are decided. They are answered from the caller's
  *   role, the bot's visibility, creator and members, and whether it is a
- *   Personal Assistant of their own, which they manage and run whatever their role.
+ *   personal bot of their own, which they manage and run whatever their role.
  *
  * Every permission here is asked for somewhere.
  *
@@ -56,8 +56,10 @@ export type WorkspacePermission =
 	| "workspace.delete"
 	/** Make a project. */
 	| "project.create"
-	/** Make a bot. */
-	| "bot.create";
+	/** Make a public or private bot. */
+	| "bot.create"
+	/** Make a personal bot, which acts with its creator's permissions. */
+	| "bot.createPersonal";
 
 /**
  * An action addressed at a project, or at something in it: its chats,
@@ -164,6 +166,7 @@ const ADMINISTRATOR_WORKSPACE_GRANTS: readonly WorkspacePermission[] = [
 	"workspace.members.manage",
 	"project.create",
 	"bot.create",
+	"bot.createPersonal",
 ];
 
 const WORKSPACE_GRANTS: Record<WorkspaceRole, ReadonlySet<WorkspacePermission>> = {
@@ -174,8 +177,13 @@ const WORKSPACE_GRANTS: Record<WorkspaceRole, ReadonlySet<WorkspacePermission>> 
 		"workspace.delete",
 	]),
 	admin: new Set<WorkspacePermission>(ADMINISTRATOR_WORKSPACE_GRANTS),
-	editor: new Set<WorkspacePermission>(["workspace.read", "project.create", "bot.create"]),
-	viewer: new Set<WorkspacePermission>(["workspace.read"]),
+	editor: new Set<WorkspacePermission>([
+		"workspace.read",
+		"project.create",
+		"bot.create",
+		"bot.createPersonal",
+	]),
+	viewer: new Set<WorkspacePermission>(["workspace.read", "bot.createPersonal"]),
 };
 
 /**
@@ -357,8 +365,8 @@ export function mayInProject(
 }
 
 /**
- * The member a personal bot, a Personal Assistant included, is for: its
- * creator, the only one who reaches it and whose permissions it acts with.
+ * The member a personal bot is for: its creator, the only one who reaches it
+ * and whose permissions it acts with.
  * Null for a public bot, and for a personal bot whose creator's account is
  * gone, which nobody reaches.
  */
@@ -410,14 +418,13 @@ export function mayOnBot(actor: Actor, permission: BotPermission, bot: BotFacts)
 
 /**
  * The role whose grants decide what `actor` may do with the bot: their own,
- * but on a Personal Assistant of their own at least an editor's, as a member
- * manages and runs their assistants whatever their role. Their other personal
- * bots keep their role's rules. Anything an assistant does for them elsewhere
- * still has only their own role.
+ * but on a personal bot of their own at least an editor's, as a member
+ * manages and runs their personal bots whatever their role. Anything such a
+ * bot does for them elsewhere still has only their own role.
  */
 function roleOnBot(actor: Actor, bot: BotFacts): WorkspaceRole | undefined {
-	const ownAssistant = bot.assistantOf !== null && bot.createdById === actor.memberId;
-	return ownAssistant && actor.workspaceRole === "viewer" ? "editor" : actor.workspaceRole;
+	const ownPersonalBot = personalBotCreator(bot) === actor.memberId;
+	return ownPersonalBot && actor.workspaceRole === "viewer" ? "editor" : actor.workspaceRole;
 }
 
 /** The roles holding a workspace permission. */
