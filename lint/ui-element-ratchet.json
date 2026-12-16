@@ -113,9 +113,6 @@
 		"<p> classes": 3,
 		"<span> classes": 13
 	},
-	"packages/web/src/screens/ContextMeter.tsx": {
-		"<span> classes": 1
-	},
 	"packages/web/src/screens/DeckDrawings.tsx": {
 		"<article> classes": 3,
 		"<div> classes": 5,

@@ -43,16 +43,13 @@ export const Tone = meta.story({
 });
 
 /** A mark at 80% shows how close the current 70% reading is to the threshold. */
-export const Children = meta.story({
-	name: "children",
-	args: {
-		value: 70,
-		children: (
-			<span
-				aria-hidden
-				className="absolute -top-0.5 h-2 w-px bg-muted-foreground"
-				style={{ left: "80%" }}
-			/>
-		),
-	},
+export const Mark = meta.story({
+	name: "mark",
+	args: { value: 70, mark: 80 },
+});
+
+/** Fade the meter while its reading is out of date, until it's measured again. */
+export const Stale = meta.story({
+	name: "stale",
+	args: { stale: true },
 });

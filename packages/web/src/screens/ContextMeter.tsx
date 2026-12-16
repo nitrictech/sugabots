@@ -1,5 +1,4 @@
 import type { ChatContext } from "@sugabots/contracts";
-import { cn } from "cn";
 import { Meter } from "@/ui/primitives/meter.tsx";
 
 /** How much of the bot's short-term memory the chat fills, as a whole percentage. */
@@ -22,13 +21,8 @@ export function ContextMeter({ context }: { context: ChatContext }) {
 		<Meter
 			aria-label="Short-term memory used"
 			value={usedPercent}
-			className={cn(compactedSinceMeasured && "opacity-40")}
-		>
-			<span
-				aria-hidden
-				className="absolute -top-0.5 h-2 w-px bg-muted-foreground"
-				style={{ left: `${linePercent}%` }}
-			/>
-		</Meter>
+			stale={compactedSinceMeasured}
+			mark={linePercent}
+		/>
 	);
 }

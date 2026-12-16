@@ -108,9 +108,6 @@
 		"import SegmentedControl from @/ui/primitives/segmented-control.tsx": 1,
 		"import Tip from @/ui/patterns/tip.tsx": 1
 	},
-	"packages/web/src/screens/ContextMeter.tsx": {
-		"Meter": 1
-	},
 	"packages/web/src/screens/DeckDrawings.tsx": {
 		"<article>": 1
 	},
