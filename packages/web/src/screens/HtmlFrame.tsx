@@ -101,7 +101,7 @@ export function HtmlFrame({
 	}, [fitHeight, pageHeight, onPageHeight]);
 
 	const height = fitHeight ? { height: Math.min(pageHeight, FIT_HEIGHT_PX.max) } : undefined;
-	const classes = cn("block w-full border-0 bg-transparent", className);
+	const classes = cn("block w-full", className);
 	// `scrolling` is obsolete, but still the only way to hide a frame's scrollbars from outside it.
 	const picture = asPicture ? { inert: true, scrolling: "no" } : {};
 	const written = (

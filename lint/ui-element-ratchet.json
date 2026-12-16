@@ -186,7 +186,7 @@
 	},
 	"packages/web/src/screens/HtmlFrame.tsx": {
 		"<div> classes": 2,
-		"<iframe> classes": 6
+		"<iframe> classes": 2
 	},
 	"packages/web/src/screens/LayoutPicker.tsx": {
 		"<button> classes": 15,
