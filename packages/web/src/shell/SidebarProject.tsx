@@ -5,7 +5,7 @@ import { projectLink } from "@/lib/links.ts";
 import { problemsLabel, useOwnerProblems } from "@/lib/owner-pages.ts";
 import { projectPalettes } from "@/lib/project-looks.ts";
 import { MutedMark, NotificationsContextMenu } from "@/screens/NotificationLevelMenu.tsx";
-import { lockLabel, OwnerMark } from "@/shell/OwnerMark.tsx";
+import { OwnerMark, visibilityLabel } from "@/shell/OwnerMark.tsx";
 import { hasNews, RowEnd, RowName } from "@/shell/SidebarBot.tsx";
 import { initialOf } from "@/ui/primitives/initial.ts";
 import { SidebarMenuSubButton, SidebarMenuSubItem } from "@/ui/primitives/sidebar.tsx";
@@ -19,8 +19,7 @@ export type ProjectWithAttention = AttentionMark & { project: Project };
  * are listed beside the rail. It says how much is new in it, with an alert
  * beside that while something is wrong that its settings or automations set
  * right, as a bot's row has, and is shaded while the page open is in it.
- * Right-clicked, it offers its notifications. A private project's tile carries
- * a lock at its corner.
+ * Right-clicked, it offers its notifications.
  */
 export function SidebarProject({
 	projectWithAttention,
@@ -36,7 +35,7 @@ export function SidebarProject({
 	const { project } = projectWithAttention;
 	const problem = useProjectProblem(projectWithAttention);
 	const notificationPlace = { kind: "project", id: project.id } as const;
-	const lock = lockLabel({ project });
+	const visibility = visibilityLabel({ project });
 	return (
 		<SidebarMenuSubItem>
 			<NotificationsContextMenu settings={notificationSettings} place={notificationPlace}>
@@ -44,11 +43,11 @@ export function SidebarProject({
 					isActive={selected}
 					render={<Link {...projectLink(project)} aria-current={selected ? "page" : undefined} />}
 				>
-					<OwnerMark ownerId={project.id} lock={lock}>
+					<OwnerMark ownerId={project.id}>
 						<ProjectInitial project={project} size="nav" />
 					</OwnerMark>
 					<RowName bold={hasNews(projectWithAttention)}>{project.name}</RowName>
-					{lock && <span className="sr-only">{lock}</span>}
+					{visibility && <span className="sr-only">{visibility}</span>}
 					<MutedMark settings={notificationSettings} place={notificationPlace} />
 					<RowEnd
 						unreadMessages={projectWithAttention.unreadMessages}

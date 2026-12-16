@@ -1,6 +1,13 @@
 import { expect, within } from "storybook/test";
 import preview from "#storybook/preview";
-import { deputy, storyBots } from "@/shell/story-fixtures.test-support.ts";
+import {
+	accountManager,
+	chief,
+	deputy,
+	growthDesk,
+	storyBots,
+	tripPlanner,
+} from "@/shell/story-fixtures.test-support.ts";
 import { appHandlers, StoryApp, storyWorkspace } from "@/story-app.test-support.tsx";
 
 /*
@@ -27,6 +34,22 @@ export const TwoAssistants = meta.story({
 		await expect(
 			chief.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING,
 		).toBeTruthy();
+	},
+});
+
+/** On a phone the pinned bots share one list, so visibility goes beside each name. */
+export const PinnedBotVisibility = meta.story({
+	beforeEach({ msw }) {
+		msw.use(
+			...appHandlers({
+				bots: [chief, growthDesk, { ...accountManager, visibility: "private" }, tripPlanner],
+			}),
+		);
+	},
+	play: async ({ canvas }) => {
+		const bots = within(await canvas.findByRole("region", { name: "Bots" }));
+		await expect(await bots.findByRole("link", { name: /^Account Manager Private/ })).toBeVisible();
+		await expect(bots.getByRole("link", { name: /^Trip Planner Personal/ })).toBeVisible();
 	},
 });
 

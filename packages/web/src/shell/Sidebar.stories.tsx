@@ -39,24 +39,20 @@ const suga = {
 
 const nothing = { unreadMessages: 0, needsApproval: false, failedAutomations: 0 };
 
-/*
- * Revenue and Account Manager are private and Trip Planner is personal, so each
- * carries a lock, in the sidebar and on the rail. Chief carries none: it is
- * personal too, but every Personal Assistant is.
- */
 const privateRevenue = { ...revenue, visibility: "private" as const };
 const privateAccountManager = { ...accountManager, visibility: "private" as const };
 
+// The rail receives the same order as the expanded sidebar.
 const projectStandings = [
-	{ project: privateRevenue, ...nothing },
 	{ project: engineering, ...nothing, unreadMessages: 4 },
 	{ project: design, ...nothing, needsApproval: true },
+	{ project: privateRevenue, ...nothing },
 ];
 
 const botStandings = [
 	{ bot: growthDesk, ...nothing },
-	{ bot: privateAccountManager, ...nothing, unreadMessages: 2 },
 	{ bot: linearHandler, ...nothing, failedAutomations: 1 },
+	{ bot: privateAccountManager, ...nothing, unreadMessages: 2 },
 	{ bot: tripPlanner, ...nothing },
 ];
 
@@ -65,9 +61,12 @@ const meta = preview.meta({
 	component: SidebarView,
 	tags: ["ai-generated"],
 	parameters: { layout: "fullscreen" },
-	// Match the shell's sidebar state and height when rendering the sidebar on its own.
+	beforeEach({ msw }) {
+		msw.use(...appHandlers());
+	},
+	// Keep the standalone sidebar close to the width it gets beside a page.
 	render: (args) => (
-		<SidebarProvider className="h-visible min-h-0">
+		<SidebarProvider className="h-visible min-h-0 max-w-xs">
 			<SidebarView {...args} />
 		</SidebarProvider>
 	),
@@ -98,17 +97,17 @@ const meta = preview.meta({
 });
 
 /**
- * The workspace sidebar lists Approvals above the Personal Assistant, projects
- * and bots. A private project or bot, and a personal bot, carries a lock at
- * the corner of its tile or face. Opening a project narrows it to the rail; see
- * Owner open.
+ * The Private headings carry the locks for projects and bots. Screen readers
+ * also announce visibility when a member navigates directly between links.
  */
 export const Default = meta.story({
 	play: async ({ canvas }) => {
 		await expect(canvas.getByRole("link", { name: "Approvals 1 waiting on you" })).toBeVisible();
 		await expect(canvas.getByRole("link", { name: chief.name })).toBeVisible();
 		const projects = canvas.getByRole("group", { name: "Projects" });
-		await expect(projects).toBeVisible();
+		const bots = canvas.getByRole("group", { name: "Bots" });
+		await expect(within(projects).getByRole("button", { name: "Private" })).toBeVisible();
+		await expect(within(bots).getByRole("button", { name: "Private" })).toBeVisible();
 		await expect(
 			within(projects).getByRole("link", { name: `${revenue.name} Private` }),
 		).toBeVisible();
@@ -179,6 +178,7 @@ export const RailWithNoProjects = meta.story({
 			const browse = within(rail).getByRole("link", { name: "Join a project" });
 			await expect(browse).toBeVisible();
 			await expect(browse).toHaveAttribute("href", `/${storyWorkspace.slug}/projects`);
+			await expect(within(rail).getAllByRole("separator")).toHaveLength(2);
 		});
 	},
 });
@@ -205,9 +205,6 @@ export const SettingsOpen = meta.story({
 /** Workspace settings are available from the workspace name while a project is open. */
 export const WorkspaceMenu = meta.story({
 	globals: { viewport: { value: "desktop", isRotated: false } },
-	beforeEach({ msw }) {
-		msw.use(...appHandlers());
-	},
 	render: () => <StoryApp path={`/${storyWorkspace.slug}/projects/${revenue.slug}`} />,
 	play: async ({ canvas, userEvent }) => {
 		await userEvent.click(
@@ -253,30 +250,29 @@ const revenueOpen = {
 };
 
 /**
- * Owner open: on Revenue's pages the workspace narrows to the rail, with
- * Revenue shaded, and beside it Revenue's own sidebar in place of the
- * projects and bots. The rail carries the sidebar's locks, and names each
- * after the place's name: Private project, Private bot or Personal bot.
+ * On Revenue's pages the rail highlights Revenue beside its own sidebar.
+ * Dividers separate visibility groups and the tooltips include the
+ * visibility alongside any unread count.
  */
 export const OwnerOpen = meta.story({
-	beforeEach({ msw }) {
-		msw.use(...appHandlers());
-	},
+	globals: { viewport: { value: "desktop", isRotated: false } },
 	decorators: [signedInAsStoryMember],
 	args: revenueOpen,
-	play: async ({ canvas }) => {
+	play: async ({ canvas, userEvent }) => {
 		await expect(canvas.getByRole("link", { name: "Approvals, 1 waiting on you" })).toBeVisible();
 		const rail = canvas.getByRole("navigation", { name: "Projects and bots" });
+		// One assistant group, two project groups and three bot groups.
+		await expect(within(rail).getAllByRole("separator")).toHaveLength(5);
 		await expect(
 			within(rail).getByRole("link", { name: `${revenue.name}, Private project` }),
 		).toHaveAttribute("aria-current", "page");
 		await expect(within(rail).getByRole("link", { name: chief.name })).toBeVisible();
 		await expect(within(rail).getByRole("link", { name: growthDesk.name })).toBeVisible();
-		await expect(
-			within(rail).getByRole("link", {
-				name: `${accountManager.name}, Private bot, 2 unread messages`,
-			}),
-		).toBeVisible();
+		const label = `${accountManager.name}, Private bot, 2 unread messages`;
+		const privateBot = within(rail).getByRole("link", { name: label });
+		await userEvent.hover(privateBot);
+		await expect(await screen.findByRole("tooltip")).toHaveTextContent(label);
+		await userEvent.unhover(privateBot);
 		await expect(
 			within(rail).getByRole("link", { name: `${tripPlanner.name}, Personal bot` }),
 		).toBeVisible();

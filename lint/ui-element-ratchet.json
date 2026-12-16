@@ -437,10 +437,6 @@
 		"<p> classes": 3,
 		"<section> classes": 3
 	},
-	"packages/web/src/shell/OwnerMark.tsx": {
-		"<circle> classes": 1,
-		"<svg> classes": 1
-	},
 	"packages/web/src/shell/OwnerSidebar.tsx": {
 		"<div> classes": 3
 	},
