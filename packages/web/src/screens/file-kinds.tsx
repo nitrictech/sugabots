@@ -116,9 +116,7 @@ export const FILE_KINDS: Record<WrittenFileKind, WrittenFileKindView> = {
 		// Opened from disk, the page still can't reach the network, as in the app's frame.
 		file: { ...FILE_KIND_DOWNLOADS.html, formatContent: withContentPolicy },
 		Inline: PagePreview,
-		Full: ({ title, content, at }) => (
-			<HtmlFrame html={content} title={title} at={at} className="min-h-0 flex-1" />
-		),
+		Full: ({ title, content, at }) => <HtmlFrame html={content} title={title} at={at} fill />,
 	},
 };
 

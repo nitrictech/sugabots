@@ -61,7 +61,7 @@ export function HtmlFrame({
 	fitHeight = false,
 	onPageHeight,
 	asPicture = false,
-	className,
+	fill = false,
 }: {
 	html: string;
 	title: string;
@@ -76,7 +76,8 @@ export function HtmlFrame({
 	 * skip it.
 	 */
 	asPicture?: boolean;
-	className?: string;
+	/** Fills the flex column the frame is in. */
+	fill?: boolean;
 }) {
 	const frame = useRef<HTMLIFrameElement>(null);
 	const [pageHeight, setPageHeight] = useState<number>(FIT_HEIGHT_PX.min);
@@ -101,7 +102,7 @@ export function HtmlFrame({
 	}, [fitHeight, pageHeight, onPageHeight]);
 
 	const height = fitHeight ? { height: Math.min(pageHeight, FIT_HEIGHT_PX.max) } : undefined;
-	const classes = cn("block w-full", className);
+	const classes = FRAME_CLASSES[fill ? "fill" : "auto"];
 	// `scrolling` is obsolete, but still the only way to hide a frame's scrollbars from outside it.
 	const picture = asPicture ? { inert: true, scrolling: "no" } : {};
 	const written = (
@@ -127,7 +128,7 @@ export function HtmlFrame({
 			html={html}
 			written={written}
 			placeholderStyle={height ?? { height: FIT_HEIGHT_PX.min }}
-			className={classes}
+			fill={fill}
 		>
 			{(url) => (
 				<iframe
@@ -146,6 +147,15 @@ export function HtmlFrame({
 		</AddressedPage>
 	);
 }
+
+/**
+ * The frame's classes, with or without `fill`, which the placeholders in its
+ * place share so they take up the same space.
+ */
+const FRAME_CLASSES = {
+	fill: "block w-full min-h-0 flex-1",
+	auto: "block w-full",
+};
 
 /**
  * Whether pages may be loaded from the content origin, which takes the API to
@@ -168,16 +178,17 @@ function AddressedPage({
 	html,
 	written,
 	placeholderStyle,
-	className,
+	fill,
 	children,
 }: {
 	at: PageAt;
 	html: string;
 	written: ReactNode;
 	placeholderStyle: CSSProperties;
-	className: string;
+	fill: boolean;
 	children: (url: string) => ReactNode;
 }) {
+	const placeholderClasses = FRAME_CLASSES[fill ? "fill" : "auto"];
 	const frameId = useId();
 	const [shown, setShown] = useState({ html, revision: 0 });
 	if (shown.html !== html) setShown({ html, revision: shown.revision + 1 });
@@ -190,7 +201,7 @@ function AddressedPage({
 		return (
 			<div
 				style={placeholderStyle}
-				className={cn(className, "flex flex-col items-center justify-center gap-3")}
+				className={cn(placeholderClasses, "flex flex-col items-center justify-center gap-3")}
 			>
 				<Alert variant="destructive">This page couldn't be loaded.</Alert>
 				<Button
@@ -204,7 +215,7 @@ function AddressedPage({
 			</div>
 		);
 	}
-	return <div ref={placeholder} style={placeholderStyle} className={className} />;
+	return <div ref={placeholder} style={placeholderStyle} className={placeholderClasses} />;
 }
 
 /** Whether `element` has been on screen; once true, it stays true. */
