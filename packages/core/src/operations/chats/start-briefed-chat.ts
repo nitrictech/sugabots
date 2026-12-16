@@ -11,7 +11,7 @@ export const startBriefedChat = defineOperation(
 	chatsContracts["chats.startBriefedChat"],
 	(principal, input, call) =>
 		named(principal, call, input, (principal, call, approvedInput) =>
-			withBriefRecipient(principal, { handle: input.with }, (mayBrief) =>
+			withBriefRecipient(principal, input.with, (mayBrief) =>
 				Effect.gen(function* () {
 					const resolvedTargets = {
 						bot: mayBrief.bot.value,

@@ -43,8 +43,6 @@ export interface MayBrief<P, B> extends Proof<"MayBrief", [P, B]> {
 
 const MayBriefProof = defineProof("MayBrief");
 
-type BriefRecipient = { readonly id: string } | { readonly handle: string | undefined };
-
 /**
  * SQL for the bot a brief names by `handle` for `asker`: a public or private
  * bot, or one of the asker's own personal bots, which wins when both have it.
@@ -67,41 +65,46 @@ const briefRecipientAt = (handle: string, asker: string) => {
 	);
 };
 
-const findBriefRecipient = (acting: BotForAsker, recipient: BriefRecipient) =>
-	query((db) =>
+/**
+ * The bot a brief's `recipient` names: by its id, which names one bot, by its
+ * handle, or, left out, the briefing bot itself.
+ */
+const findBriefRecipient = (acting: BotForAsker, recipient: string | undefined) => {
+	const named = recipient?.trim().replace(/^@/, "");
+	return query((db) =>
 		findBotRecord(
 			db,
 			and(
 				eq(bot.workspaceId, acting.workspace),
-				"id" in recipient
-					? eq(bot.id, recipient.id)
-					: recipient.handle === undefined
-						? eq(bot.id, acting.bot)
-						: briefRecipientAt(recipient.handle.trim().replace(/^@/, ""), acting.asker),
+				named === undefined
+					? eq(bot.id, acting.bot)
+					: isUuid(named)
+						? eq(bot.id, named)
+						: briefRecipientAt(named, acting.asker),
 			),
 			{ member: acting.asker },
 		),
 	);
+};
 
 export const briefRecipientChanged = (
 	acting: BotForAsker,
-	handle: string | undefined,
+	recipient: string | undefined,
 	approvedBot: string,
 ) =>
-	findBriefRecipient(acting, { handle }).pipe(
+	findBriefRecipient(acting, recipient).pipe(
 		Effect.map((record) => record?.id !== approvedBot || record.deleting || !record.defaultProject),
 	);
 
 export const withBriefRecipient = <P, A, E, R>(
 	principal: Named<P, Principal>,
-	recipient: BriefRecipient,
+	recipient: string | undefined,
 	use: <B>(proof: MayBrief<P, B>) => Effect.Effect<A, E, R>,
 ) =>
 	Effect.gen(function* () {
 		const acting = principal.value;
 		const hidden = new ResourceHidden({ resource: "bot" });
 		if (acting._tag !== "BotForAsker") return yield* hidden;
-		if ("id" in recipient && !isUuid(recipient.id)) return yield* hidden;
 		const record = yield* findBriefRecipient(acting, recipient);
 		if (!record) return yield* hidden;
 		const { turn, destination } = yield* resolveBrief(acting, record);

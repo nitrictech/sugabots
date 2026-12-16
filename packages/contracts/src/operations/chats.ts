@@ -147,7 +147,7 @@ export const chatsContracts = {
 				Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)),
 			).annotate({
 				description:
-					"The recipient bot's handle, like @support. Leave it out to do the work yourself.",
+					"The recipient bot's id, or its handle, like @support. A handle names your member's own personal bot before a public or private bot with the same one, so give the id where you have it. Leave it out to do the work yourself.",
 			}),
 		}),
 		output: Schema.Struct({ chat: botStartedChatSchema }),
