@@ -10,9 +10,9 @@ export * as BotStore from "./bot-store.ts";
 
 import {
 	administersWorkspace,
+	BOT_HANDLE_MAX_LENGTH,
 	type BotUpdate,
 	colorFromText,
-	HANDLE_MAX_LENGTH,
 	handleFromName,
 	isGroupMentionHandle,
 	type NewBot,
@@ -655,7 +655,7 @@ const freePersonalHandle = (workspaceId: string, createdById: string, base: stri
 function numberedHandle(base: string, number: number): string {
 	if (number === 1) return base;
 	const suffix = `-${number}`;
-	return `${base.slice(0, HANDLE_MAX_LENGTH - suffix.length).replace(/-+$/, "")}${suffix}`;
+	return `${base.slice(0, BOT_HANDLE_MAX_LENGTH - suffix.length).replace(/-+$/, "")}${suffix}`;
 }
 
 /**

@@ -99,8 +99,8 @@ export const modelIdSchema = Schema.String.check(
 	}),
 );
 
-/** The longest a handle may be. */
-export const HANDLE_MAX_LENGTH = 48;
+/** The longest a bot's handle may be. */
+export const BOT_HANDLE_MAX_LENGTH = 48;
 
 /**
  * How a bot is addressed in a message: `@trip-planner`. Lower case, so that
@@ -111,7 +111,7 @@ export const HANDLE_MAX_LENGTH = 48;
  */
 export const handleSchema = Schema.String.check(
 	Schema.isMinLength(1),
-	Schema.isMaxLength(HANDLE_MAX_LENGTH),
+	Schema.isMaxLength(BOT_HANDLE_MAX_LENGTH),
 	Schema.isPattern(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, {
 		message: "Lower case letters, numbers and single hyphens",
 	}),
