@@ -3,6 +3,7 @@ import { type RefObject, useId, useLayoutEffect, useRef } from "react";
 import { failureMessage } from "@/lib/failure.ts";
 import { useSaving } from "@/lib/saving.ts";
 import { Input } from "@/ui/primitives/input.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
 
 export function FileNameInput({
 	initialTitle,
@@ -59,13 +60,16 @@ export function FileNameInput({
 				}}
 			/>
 			{failure !== undefined && (
-				<span
+				<Text
+					as="span"
 					id={failureMessageId}
 					role="alert"
-					className="block whitespace-normal text-xs text-destructive"
+					size="xs"
+					tone="destructive"
+					className="block whitespace-normal"
 				>
 					{failureMessage(failure)}
-				</span>
+				</Text>
 			)}
 		</>
 	);
