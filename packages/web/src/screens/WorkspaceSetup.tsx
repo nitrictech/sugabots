@@ -832,14 +832,14 @@ function ReadyStep({ workspace, bot }: { workspace: { id: string; slug: string }
 		if (chat) {
 			await navigate({
 				to: "/$workspace/bots/$bot/chats/$chat",
-				params: { workspace: workspace.slug, bot: bot.handle, chat: chat.id },
+				params: { workspace: workspace.slug, bot: bot.address, chat: chat.id },
 				replace: true,
 			});
 			return;
 		}
 		await navigate({
 			to: "/$workspace/bots/$bot",
-			params: { workspace: workspace.slug, bot: bot.handle },
+			params: { workspace: workspace.slug, bot: bot.address },
 			replace: true,
 		});
 	}
