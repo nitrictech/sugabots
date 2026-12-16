@@ -151,6 +151,15 @@
 	transition-duration: var(--default-transition-duration);
 }
 
+/* Center the dialog above the keyboard with room for a 10px gap at the top and bottom. */
+@utility max-h-dialog {
+	max-height: calc(var(--visible-height, 100dvh) - 20px);
+}
+
+@utility top-visible-center {
+	top: calc(var(--visible-height, 100dvh) / 2);
+}
+
 @utility toast-viewport {
 	--toast-inset: max(
 		calc(4 * var(--spacing)),
