@@ -345,8 +345,7 @@ export const ChatsThatNeedYou = meta.story({
 
 /**
  * Several Personal Assistants: a member who made more than the one they were
- * given has every one of them at the top, oldest first, above the projects,
- * and the workspace's home opens on the oldest.
+ * given has every one of them at the top, oldest first, above the projects.
  */
 export const SeveralAssistants = meta.story({
 	args: {
@@ -354,15 +353,12 @@ export const SeveralAssistants = meta.story({
 			{ bot: chief, ...nothing },
 			{ bot: deputy, ...nothing, unreadMessages: 1 },
 		],
-		assistantOpen: true,
 	},
 	play: async ({ canvas }) => {
 		const sidebar = canvas.getByRole("navigation", { name: "Sidebar" });
 		const [approvals, first, second] = within(sidebar).getAllByRole("link");
 		await expect(approvals).toHaveAccessibleName(/^Approvals/);
 		await expect(first).toHaveAccessibleName(chief.name);
-		await expect(first).toHaveAttribute("aria-current", "page");
 		await expect(second).toHaveAccessibleName(new RegExp(`^${deputy.name}`));
-		await expect(second).not.toHaveAttribute("aria-current");
 	},
 });

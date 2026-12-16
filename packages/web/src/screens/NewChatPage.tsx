@@ -1,6 +1,6 @@
 import { botParticipantOf } from "@sugabots/contracts";
 import { useRouter } from "@tanstack/react-router";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { CHAT_NOT_STARTED, needsViewer, useChatStarter, useProjectChats } from "@/lib/chats.ts";
 import { useMembersReachingProject, useProjectBots } from "@/lib/projects.ts";
 import {
@@ -28,7 +28,17 @@ import { composerMentionable } from "./mentions.tsx";
  * Sending starts the chat and opens it. Files are added once it has started.
  * The box waits for the bot, which the roster may not have yet.
  */
-export function NewChatPage({ owner }: { owner: ResourceOwner }) {
+export function NewChatPage({
+	owner,
+	heading,
+	held,
+}: {
+	owner: ResourceOwner;
+	/** What the page asks in place of its greeting, as the workspace's home asks which bot to start with. */
+	heading?: ReactNode;
+	/** Why the draft can't be sent yet, said by the box, which keeps it until it can. */
+	held?: ReactNode;
+}) {
 	const chats = useChatStarter({ projectId: resourceProjectId(owner) });
 	const navigateToOwnerPage = useNavigateToOwnerPage();
 	const router = useRouter();
@@ -98,7 +108,7 @@ export function NewChatPage({ owner }: { owner: ResourceOwner }) {
 						<div className="flex flex-col items-center gap-3 pb-6 text-center compact-chat:hidden">
 							{bot && <WatchingAvatar bot={bot} size={64} busy={chats.isPending} watching />}
 							<h2 className="m-0 font-semibold text-2xl text-foreground tracking-tight">
-								{greetingFor(waiting)}
+								{heading ?? greetingFor(waiting)}
 							</h2>
 						</div>
 					</div>
@@ -113,7 +123,9 @@ export function NewChatPage({ owner }: { owner: ResourceOwner }) {
 							onSubmit={submit}
 							submitLabel="Start chat"
 							sending={chats.isPending}
-							held={withoutModel.length > 0 && <BotsWithoutModelNotice bots={withoutModel} />}
+							held={
+								held || (withoutModel.length > 0 && <BotsWithoutModelNotice bots={withoutModel} />)
+							}
 							error={failed ? CHAT_NOT_STARTED : undefined}
 							mentionable={mentionable}
 						/>
