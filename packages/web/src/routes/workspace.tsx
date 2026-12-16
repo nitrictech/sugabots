@@ -93,6 +93,8 @@ function HomeRoute() {
 		.filter((bot) => bot.permissions.talk)
 		.sort((one, other) => Number(other.pinned) - Number(one.pinned));
 	const bot = talkable.find((one) => one.id === chosenId) ?? talkable[0];
+	// Keep the bot first shown, so unpinning it doesn't move a draft to another bot.
+	if (bot && chosenId === undefined) setChosenId(bot.id);
 	if (!bot) {
 		return (
 			<Panes>
