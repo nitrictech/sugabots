@@ -126,9 +126,8 @@ export interface Interface {
 	 */
 	readonly fillMissingSystemBotModels: (workspaceId: string, model: string) => Effect.Effect<void>;
 	/**
-	 * Points every personal bot with no model at `model`: the Personal
-	 * Assistants made before the workspace offered one. One already on a model
-	 * keeps it.
+	 * Points every personal bot with no model at `model`, for when the
+	 * workspace first offers one. One already on a model keeps it.
 	 */
 	readonly fillMissingPersonalBotModels: (
 		workspaceId: string,
