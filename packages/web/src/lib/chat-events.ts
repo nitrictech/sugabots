@@ -597,6 +597,8 @@ function refreshAfterReachChange(queries: QueryClient, workspaceId: string) {
 		queries.resetQueries({ queryKey: ["workspace-search"] }),
 		queries.invalidateQueries({ queryKey: ["chat"] }),
 		queries.invalidateQueries({ queryKey: ["projects"] }),
+		// Deleting a file is a reach change too, so an open file finds out it's gone.
+		queries.invalidateQueries({ queryKey: ["files"] }),
 		queries.invalidateQueries({ queryKey: ["project-members"] }),
 		queries.invalidateQueries({ queryKey: ["project-bots"] }),
 		queries.invalidateQueries({ queryKey: ["bots"] }),
