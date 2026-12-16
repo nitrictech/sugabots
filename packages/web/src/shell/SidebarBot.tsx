@@ -9,7 +9,7 @@ import { useHideSidebar } from "@/lib/sidebar-open.tsx";
 import { MutedMark, NotificationsContextMenu } from "@/screens/NotificationLevelMenu.tsx";
 import { type Attention, AttentionDot, ProblemMark } from "@/shell/attention-dot.tsx";
 import { TurnTakingAvatar } from "@/shell/Bot.tsx";
-import { lockLabel, OWNER_MARK_SIZE_PX, OwnerMark } from "@/shell/OwnerMark.tsx";
+import { OWNER_MARK_SIZE_PX, OwnerMark, visibilityLabel } from "@/shell/OwnerMark.tsx";
 import {
 	SidebarMenuButton,
 	SidebarMenuItem,
@@ -26,9 +26,8 @@ export type BotStanding = AttentionMark & { bot: Bot };
  * starting a chat with it on a wider screen. At its end, what is new in it,
  * and beside that an alert while something is wrong that its settings or
  * automations set right. Right-clicked, it offers its notifications.
- * A private bot's face carries a lock at its corner, as a personal bot's
- * does unless it is a Personal Assistant. `sub` lists it under one of the
- * Bots group's visibilities; `size="lg"` gives it a phone's taller row.
+ * A group heading gives the bot's visibility in the sidebar. On a phone
+ * the bots share one list, so the row shows the visibility beside the name.
  */
 export function SidebarBot({
 	standing,
@@ -51,7 +50,7 @@ export function SidebarBot({
 	const hideSidebar = useHideSidebar();
 	const problem = problemsLabel(useOwnerProblems({ bot }, failedAutomations > 0));
 	const attention = hasNews(standing);
-	const lock = lockLabel({ bot });
+	const visibility = visibilityLabel({ bot });
 	const notificationPlace = { kind: "bot", id: bot.id } as const;
 	const link = (
 		<Link
@@ -63,11 +62,15 @@ export function SidebarBot({
 	);
 	const content = (
 		<>
-			<OwnerMark ownerId={bot.id} lock={lock}>
+			<OwnerMark ownerId={bot.id}>
 				<TurnTakingAvatar bot={bot} size={OWNER_MARK_SIZE_PX} faceRef={face} />
 			</OwnerMark>
 			<RowName bold={attention}>{bot.name}</RowName>
-			{lock && <span className="sr-only">{lock}</span>}
+			{visibility && (
+				<Text size="xs" tone="muted" className={sub ? "sr-only" : "shrink-0"}>
+					{visibility}
+				</Text>
+			)}
 			<MutedMark settings={notificationSettings} place={notificationPlace} />
 			<RowEnd unreadMessages={unreadMessages} needsApproval={needsApproval} problem={problem} />
 		</>

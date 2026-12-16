@@ -3,9 +3,10 @@ import { Link } from "@tanstack/react-router";
 import { Bell, Hash, Search } from "lucide-react";
 import { type ReactElement, type ReactNode, useRef } from "react";
 import { approvalsLink, botLink, projectLink, projectsLink } from "@/lib/links.ts";
+import { ownerName, type ResourceOwner } from "@/lib/resource-owner.tsx";
 import { AttentionDot } from "@/shell/attention-dot.tsx";
 import { TurnTakingAvatar } from "@/shell/Bot.tsx";
-import { lockDescription, lockLabel, OwnerMark } from "@/shell/OwnerMark.tsx";
+import { OwnerMark, visibilityLabel } from "@/shell/OwnerMark.tsx";
 import { useSearchTrigger } from "@/shell/SearchDialog.tsx";
 import { type BotStanding, describeAttention } from "@/shell/SidebarBot.tsx";
 import { ProjectInitial, type ProjectWithAttention } from "@/shell/SidebarProject.tsx";
@@ -53,6 +54,9 @@ export function IconRail({
 	footer: ReactNode;
 }) {
 	const search = useSearchTrigger();
+	// Keep the full sidebar's order, with a rule where each visibility heading was.
+	const projectGroups = Map.groupBy(projects, ({ project }) => project.visibility);
+	const botGroups = Map.groupBy(bots, ({ bot }) => bot.visibility);
 	return (
 		<Sidebar collapsible="none" className="w-sidebar-icon-rail! border-r">
 			<SidebarHeader>
@@ -95,23 +99,27 @@ export function IconRail({
 							))}
 						</RailGroup>
 					)}
-					<RailGroup ruled>
-						{projects.map((projectWithAttention) => (
-							<ProjectPlace
-								key={projectWithAttention.project.id}
-								projectWithAttention={projectWithAttention}
-								current={projectWithAttention.project.slug === currentProjectSlug}
-							/>
-						))}
-						{projects.length === 0 && (
+					{Array.from(projectGroups, ([visibility, group]) => (
+						<RailGroup key={visibility}>
+							{group.map((projectWithAttention) => (
+								<ProjectPlace
+									key={projectWithAttention.project.id}
+									projectWithAttention={projectWithAttention}
+									current={projectWithAttention.project.slug === currentProjectSlug}
+								/>
+							))}
+						</RailGroup>
+					))}
+					{projects.length === 0 && (
+						<RailGroup>
 							<RailPlace label="Join a project" render={<Link {...projectsLink()} />}>
 								<Hash size={24} strokeWidth={1.75} />
 							</RailPlace>
-						)}
-					</RailGroup>
-					{bots.length > 0 && (
-						<RailGroup ruled>
-							{bots.map((standing) => (
+						</RailGroup>
+					)}
+					{Array.from(botGroups, ([visibility, group]) => (
+						<RailGroup key={visibility}>
+							{group.map((standing) => (
 								<BotPlace
 									key={standing.bot.id}
 									standing={standing}
@@ -119,7 +127,7 @@ export function IconRail({
 								/>
 							))}
 						</RailGroup>
-					)}
+					))}
 				</nav>
 			</SidebarContent>
 			<SidebarFooter>{footer}</SidebarFooter>
@@ -127,11 +135,11 @@ export function IconRail({
 	);
 }
 
-/** One group of places, after a rule unless it's the first, as the full sidebar's groups follow one another. */
-function RailGroup({ ruled = false, children }: { ruled?: boolean; children: ReactNode }) {
+/** Only adjacent groups have a rule between them. */
+function RailGroup({ children }: { children: ReactNode }) {
 	return (
 		<>
-			{ruled && <SidebarSeparator />}
+			<SidebarSeparator className="first:hidden" />
 			<SidebarGroup>
 				<SidebarGroupContent className="px-1.5 md:px-0">
 					<SidebarMenu className="gap-0.5">{children}</SidebarMenu>
@@ -141,19 +149,25 @@ function RailGroup({ ruled = false, children }: { ruled?: boolean; children: Rea
 	);
 }
 
+/** On the rail the tooltip and accessible name take the place of the visibility heading. */
+function railLabel(owner: ResourceOwner): string {
+	const name = ownerName(owner);
+	const visibility = visibilityLabel(owner);
+	if (!visibility) return name;
+	return `${name}, ${visibility} ${"project" in owner ? "project" : "bot"}`;
+}
+
 /** A bot on the rail, as its face: the same lively face as its sidebar row. */
 function BotPlace({ standing, current }: { standing: BotStanding; current: boolean }) {
 	const face = useRef<LivelyFace>(null);
-	const owner = { bot: standing.bot };
 	return (
 		<RailPlace
-			label={standing.bot.name}
-			lock={lockDescription(owner)}
+			label={railLabel({ bot: standing.bot })}
 			attention={describeAttention(standing)}
 			render={<Link {...botLink(standing.bot)} onPointerEnter={() => face.current?.hop()} />}
 			current={current}
 		>
-			<OwnerMark ownerId={standing.bot.id} lock={lockLabel(owner)}>
+			<OwnerMark ownerId={standing.bot.id}>
 				<TurnTakingAvatar bot={standing.bot} size={24} faceRef={face} />
 			</OwnerMark>
 		</RailPlace>
@@ -171,13 +185,12 @@ function ProjectPlace({
 	const { project } = projectWithAttention;
 	return (
 		<RailPlace
-			label={project.name}
-			lock={lockDescription({ project })}
+			label={railLabel({ project })}
 			attention={describeAttention(projectWithAttention)}
 			render={<Link {...projectLink(project)} />}
 			current={current}
 		>
-			<OwnerMark ownerId={project.id} lock={lockLabel({ project })}>
+			<OwnerMark ownerId={project.id}>
 				<ProjectInitial project={project} size="nav" />
 			</OwnerMark>
 		</RailPlace>
@@ -187,43 +200,35 @@ function ProjectPlace({
 /**
  * One place on the rail, as sidebar-09's icon buttons are: `children` as its
  * mark, its name in a tooltip, shaded while it is open, with a dot at the
- * mark's corner while something in it is new or waits on the viewer. A screen
- * reader hears its lock and what waits in it after the name.
+ * mark's corner while something in it is new or waits on the viewer.
  */
 function RailPlace({
 	label,
-	lock,
 	attention,
 	render,
 	current = false,
 	children,
 }: {
 	label: string;
-	lock?: string;
 	attention?: ReturnType<typeof describeAttention>;
 	render: ReactElement;
 	/** Whether it is the bot or project open. */
 	current?: boolean;
 	children: ReactNode;
 }) {
-	const said = [lock, attention?.label].filter(Boolean).join(", ");
+	const description = attention ? `${label}, ${attention.label}` : label;
 	return (
 		<SidebarMenuItem>
 			<SidebarMenuButton
-				tooltip={{ children: attention ? `${label}, ${attention.label}` : label, hidden: false }}
+				tooltip={{ children: description, role: "tooltip", hidden: false }}
 				isActive={current}
-				// Faces and tiles at 24px, centred in the 32px button, folded or not; each icon keeps the
-				// size it's drawn at, so a mark's lock stays small, rather than stock's 16px for every icon.
+				// Center the 24px faces and tiles in the 32px buttons at their own size.
 				className="justify-center p-1 [&_svg]:size-auto"
 				render={render}
 				aria-current={current ? "page" : undefined}
 			>
 				{children}
-				{/* Its name, read rather than shown, as the tooltip shows it. */}
-				<span className="sr-only">
-					{label}
-					{said && `, ${said}`}
-				</span>
+				<span className="sr-only">{description}</span>
 			</SidebarMenuButton>
 			{attention && (
 				// What's new or waits on the viewer, at the mark's corner, as stock icon sidebars have no badge.
