@@ -21,7 +21,7 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { findBot, ownAssistants, useBots } from "@/lib/bots.ts";
+import { findBot, useBots } from "@/lib/bots.ts";
 import { chatFileUrl } from "@/lib/chat-files.ts";
 import { useChatStarter } from "@/lib/chats.ts";
 import { failureMessage } from "@/lib/failure.ts";
@@ -80,10 +80,14 @@ type Choice =
 	| { kind: "start"; start: () => void }
 	/** The rest of a found chat's matches, shown under it in place. */
 	| { kind: "more"; chatId: string }
-	| { kind: "ask" };
+	/** What is typed, asked of one of the member's personal bots in a new chat. */
+	| { kind: "ask"; bot: Bot };
 
 /** As many recent chats as search offers before anything is typed. */
 const RECENT_CHATS_SHOWN = 5;
+
+/** As many of the member's personal bots as search offers to ask. */
+const ASKED_BOTS_SHOWN = 3;
 
 /** As many of a found chat's matches as show before the member asks for the rest. */
 const MATCHES_SHOWN_FIRST = 3;
@@ -277,9 +281,10 @@ export function SearchButton(props: Pick<IconButtonProps, "children">) {
 
 /**
  * The search box, what `workspaces.search` finds for what is typed, and below
- * it all, always, asking the member's Personal Assistant, which is what Enter
- * does when nothing matches. Before anything is typed, the chats the member
- * opened last, and what they may start.
+ * it all, always, asking one of the member's personal bots, the one they
+ * chatted with last first, which is what Enter does when nothing matches.
+ * Before anything is typed, the chats the member opened last, and what they
+ * may start.
  */
 function SearchPanel({
 	open,
@@ -301,11 +306,11 @@ function SearchPanel({
 	const memberId = useSession().member?.id;
 	const { bots } = useBots();
 	const { data: projects } = useProjects();
-	const assistant = ownAssistants(bots)[0];
 	const routeParams = useParams({ strict: false });
 	const [recentChats] = useState(() =>
 		memberId && workspaceId ? readRecentChats(memberId, workspaceId) : [],
 	);
+	const askable = askableBots(bots, recentChats);
 	const [query, setQuery] = useState("");
 	// The chats whose every match the member asked to see, until they type again.
 	const [allMatchesOf, setAllMatchesOf] = useState<ReadonlySet<string>>(new Set());
@@ -327,17 +332,18 @@ function SearchPanel({
 		ownerOf,
 		newBot,
 		newProject,
-		// An automation is made for the bot or project open, or else for the Personal Assistant.
-		automationOwner: [ownerOpen(bots, projects, routeParams), assistant && { bot: assistant }].find(
-			(owner) => owner !== undefined && resourcePermissions(owner).manageAutomations,
-		),
+		// An automation is made for the bot or project open, or else for the first bot search asks.
+		automationOwner: [
+			ownerOpen(bots, projects, routeParams),
+			askable[0] && { bot: askable[0] },
+		].find((owner) => owner !== undefined && resourcePermissions(owner).manageAutomations),
 	});
 	const shown = typed === "" ? beforeTyping : found;
 	const navigate = useNavigate();
 	const navigateToOwnerPage = useNavigateToOwnerPage();
-	// With no assistant there is nothing to ask, and this starts nothing.
-	const asking = useChatStarter({ projectId: assistant?.defaultProjectId ?? "" });
-	const [askFailed, setAskFailed] = useState(false);
+	const asking = useChatStarter();
+	// The bot a chat is starting with, then, if it was refused, the bot it failed with.
+	const [asked, setAsked] = useState<{ bot: Bot; failed: boolean }>();
 	// Each choice, and each change to what is typed, outdates the choices before it, and so
 	// does closing, so a chat still starting for an Ask never takes the member anywhere since.
 	const latestChoice = useRef(0);
@@ -362,31 +368,35 @@ function SearchPanel({
 		void search.refetch();
 	}
 
-	const ask: Row | undefined = assistant && {
-		id: "ask",
-		label: "Ask your Personal Assistant",
-		detail: asking.isPending ? ["Starting a chat…"] : undefined,
-		icon: (
-			<BotAvatar color={assistant.color} eyes={assistant.eyes} shape={assistant.shape} size={16} />
-		),
-		does: { kind: "ask" },
-	};
-	const items: RowGroup[] = [...shown, ...(ask ? [{ value: "Ask", items: [ask] }] : [])];
+	const nameShared = (bot: Bot) =>
+		askable.some((other) => other.id !== bot.id && other.name === bot.name);
+	const ask = askable.map(
+		(bot): Row => ({
+			id: `ask:${bot.id}`,
+			label: `Ask ${bot.name}`,
+			detail: [
+				nameShared(bot) && `@${bot.handle}`,
+				asking.isPending && asked?.bot.id === bot.id && "Starting a chat…",
+			],
+			icon: <BotAvatar color={bot.color} eyes={bot.eyes} shape={bot.shape} size={16} />,
+			does: { kind: "ask", bot },
+		}),
+	);
+	const items: RowGroup[] = [...shown, ...(ask.length > 0 ? [{ value: "Ask", items: ask }] : [])];
 
-	async function askAssistant(choice: number) {
-		if (!assistant) return;
+	async function askBot(bot: Bot, choice: number) {
 		if (typed === "") {
 			close();
-			await navigateToOwnerPage({ bot: assistant }, { page: "newChat" });
+			await navigateToOwnerPage({ bot }, { page: "newChat" });
 			return;
 		}
-		setAskFailed(false);
-		const started = await asking.start(typed);
+		setAsked({ bot, failed: false });
+		const started = await asking.start({ projectId: bot.defaultProjectId, draft: typed });
 		if (latestChoice.current !== choice) return;
-		if (started.outcome === "refused") setAskFailed(true);
+		if (started.outcome === "refused") setAsked({ bot, failed: true });
 		if (started.outcome !== "started") return;
 		close();
-		await navigateToOwnerPage({ bot: assistant }, { page: "chat", chatId: started.chat.chat.id });
+		await navigateToOwnerPage({ bot }, { page: "chat", chatId: started.chat.chat.id });
 	}
 	function choose(row: Row) {
 		const { does } = row;
@@ -416,7 +426,7 @@ function SearchPanel({
 				setAllMatchesOf((chats) => new Set(chats).add(does.chatId));
 				return;
 			case "ask":
-				void askAssistant(latestChoice.current);
+				void askBot(does.bot, latestChoice.current);
 				return;
 		}
 	}
@@ -470,7 +480,7 @@ function SearchPanel({
 					latestChoice.current += 1;
 					setQuery(value);
 					setAllMatchesOf(new Set());
-					setAskFailed(false);
+					setAsked(undefined);
 					// Base UI does this for a list that scrolls itself; these results scroll inside it.
 					results.current?.scrollTo({ top: 0 });
 				}}
@@ -507,7 +517,8 @@ function SearchPanel({
 					)}
 					{tooLong && (
 						<p className="m-0 px-2.5 py-6 text-center text-muted-foreground text-sm">
-							{`Search looks for up to ${MAX_SEARCH_CHARACTERS} characters. Your Personal Assistant can take more.`}
+							{`Search looks for up to ${MAX_SEARCH_CHARACTERS} characters.`}
+							{askable.length > 0 && " A bot you ask can take more."}
 						</p>
 					)}
 					{/* Always there, so what it comes to say is announced. */}
@@ -526,9 +537,9 @@ function SearchPanel({
 							</Button>
 						</div>
 					)}
-					{askFailed && (
+					{asked?.failed && (
 						<Alert variant="destructive" className="px-2.5 py-2">
-							Couldn't start a chat with your Personal Assistant. Try again.
+							Couldn't start a chat with {asked.bot.name}. Try again.
 						</Alert>
 					)}
 				</div>
@@ -553,9 +564,9 @@ function SearchPanel({
 							</Autocomplete.Group>
 						))}
 					</div>
-					{ask && (
+					{ask.length > 0 && (
 						<Autocomplete.Group
-							items={[ask]}
+							items={ask}
 							className="border-border border-t p-2 max-md:pb-safe-or-2"
 						>
 							<Autocomplete.Collection>
@@ -821,6 +832,29 @@ function startingGroups({
 		{ value: "Start", items: start },
 	];
 	return groups.filter((group) => group.items.length > 0);
+}
+
+/**
+ * The member's personal bots search offers to ask: those whose chats they
+ * opened last, newest first, then the rest oldest first, so their starter bot
+ * comes next unless they deleted it. Admins are listed other members' personal
+ * bots too, which they may not talk to.
+ */
+function askableBots(
+	bots: readonly Bot[] | undefined,
+	recentChats: readonly RecentChat[],
+): readonly Bot[] {
+	const own = (bots ?? [])
+		.filter((bot) => bot.visibility === "personal" && bot.permissions.talk)
+		.toSorted(
+			(one, other) =>
+				(one.createdAt ?? "").localeCompare(other.createdAt ?? "") ||
+				one.id.localeCompare(other.id),
+		);
+	const chattedWith = recentChats.flatMap((chat) =>
+		own.filter((bot) => bot.defaultProjectId === chat.projectId),
+	);
+	return [...new Set([...chattedWith, ...own])].slice(0, ASKED_BOTS_SHOWN);
 }
 
 /** The bot or project whose page or chat is open, if one is and the app lists it. */
