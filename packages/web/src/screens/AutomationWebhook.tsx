@@ -13,7 +13,7 @@ import {
 	webhookSecretLongEnough,
 } from "@sugabots/contracts";
 import { isApiFailure } from "@sugabots/sdk";
-import { Eye, EyeOff, Webhook } from "lucide-react";
+import { Check, Copy, Eye, EyeOff, Webhook } from "lucide-react";
 import { type ChangeEvent, type KeyboardEvent, type ReactNode, useId, useState } from "react";
 import { client } from "@/api.ts";
 import {
@@ -36,10 +36,10 @@ import { failureMessage } from "@/lib/failure.ts";
 import { resourcePermissions } from "@/lib/resource-owner.tsx";
 import { ConnectorMark } from "@/screens/connector-mark.tsx";
 import { SettingsControlRow, SettingsGroup } from "@/ui/patterns/settings-page.tsx";
-import { CopyIconButton } from "@/ui/primitives/copy-icon-button.tsx";
+import { FieldError } from "@/ui/primitives/field.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
-import { Input } from "@/ui/primitives/input.tsx";
-import { RowFieldLabel } from "@/ui/primitives/list-row.tsx";
+import { Row, Stack } from "@/ui/primitives/layout.tsx";
+import { RowInput } from "@/ui/primitives/list-row.tsx";
 import {
 	Select,
 	SelectContent,
@@ -47,7 +47,9 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/ui/primitives/select.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
 import { useCommittedDraft } from "@/ui/primitives/use-committed-draft.ts";
+import { useCopy } from "@/ui/primitives/use-copy.ts";
 import type { PlacedAutomation } from "./AutomationEditor.tsx";
 import { FilterGroup } from "./AutomationWebhookFilter.tsx";
 
@@ -161,15 +163,18 @@ export function NewWebhookGroups({
 	onFilterEditingChange: (editing: boolean) => void;
 }) {
 	const changeAuth = (auth: WebhookAuth) => onChange({ ...draft, auth });
+	const secretError = secretReady(draft.auth, draft.secret) ? undefined : SECRET_TOO_SHORT_NOTE;
 	return (
 		<>
 			<SettingsGroup>
 				<SettingsControlRow label="Address">
-					<span className="text-sm text-muted-foreground">Made when you create it</span>
+					<Text size="sm" tone="muted">
+						Made when you create it
+					</Text>
 				</SettingsControlRow>
 				<SourceRow auth={draft.auth} onChange={changeAuth} />
 			</SettingsGroup>
-			<SettingsGroup note={note}>
+			<SettingsGroup note={secretError ? undefined : note}>
 				<AuthRows
 					auth={draft.auth}
 					onChange={changeAuth}
@@ -180,6 +185,7 @@ export function NewWebhookGroups({
 				/>
 				<SecretField
 					auth={draft.auth}
+					error={secretError}
 					field={{
 						value: draft.secret,
 						onChange: (event) => onChange({ ...draft, secret: event.currentTarget.value }),
@@ -232,12 +238,23 @@ export function WebhookGroups({
 			: undefined;
 	const saved = restrictedNote === undefined ? currentSecret : { kind: "none" as const };
 	const url = webhookAddress(triggerId);
+	const addressCopy = useCopy("Copy address");
 	return (
 		<>
 			<SettingsGroup>
-				<SettingsControlRow label="Address">
-					<code className="min-w-0 flex-1 truncate font-mono text-xs text-foreground">{url}</code>
-					<CopyIconButton label="Copy address" text={url} size="icon" />
+				<SettingsControlRow label="Address" stackOnPhone>
+					<Row gap={2} className="min-w-0 flex-1">
+						<Text size="xs" className="min-w-0 flex-1 wrap-anywhere">
+							<code>{url}</code>
+						</Text>
+						<IconButton
+							label={addressCopy.label}
+							size="icon"
+							onClick={() => void addressCopy.copy(url)}
+						>
+							{addressCopy.copied ? <Check aria-hidden /> : <Copy aria-hidden />}
+						</IconButton>
+					</Row>
 				</SettingsControlRow>
 				<SourceRow
 					auth={auth}
@@ -272,14 +289,19 @@ export function WebhookGroups({
 						savingDeliveryId={savingDeliveryId}
 						onChangeDeliveryIdHeader={onChangeDeliveryIdHeader}
 					/>
-					<SettingsControlRow label={secretLabel(auth)}>
-						<span role={canManage ? "status" : undefined} className="text-sm text-muted-foreground">
+					<SettingsControlRow label={secretLabel(auth)} stackOnPhone>
+						<Text
+							role={canManage ? "status" : undefined}
+							size="sm"
+							tone={canManage && error ? "destructive" : "muted"}
+							className="wrap-anywhere"
+						>
 							{canManage
 								? error
 									? failureMessage(error)
 									: "Loading…"
 								: "Set by members who manage automations"}
-						</span>
+						</Text>
 					</SettingsControlRow>
 				</SettingsGroup>
 			)}
@@ -465,14 +487,7 @@ function SourceMark({ source }: { source: WebhookSourceChoice }) {
 	if (source !== "generic") {
 		return <ConnectorMark markId={source} name={WEBHOOK_SOURCE_LABELS[source]} size="md" />;
 	}
-	return (
-		<span
-			aria-hidden
-			className="grid size-6 shrink-0 place-items-center rounded-sm bg-secondary text-foreground"
-		>
-			<Webhook size={14} strokeWidth={2.2} />
-		</span>
-	);
+	return <Webhook aria-hidden />;
 }
 
 function findOptionLabel<Value extends string>(
@@ -507,15 +522,15 @@ function CommittedFieldRow({
 	const { fieldProps } = useCommittedDraft(value, onCommit, { allowEmpty, pending });
 	const id = useId();
 	return (
-		<SettingsControlRow label={label} htmlFor={id}>
-			<Input
+		<SettingsControlRow label={label} htmlFor={id} stackOnPhone>
+			<RowInput
+				mono
 				id={id}
 				{...fieldProps}
 				disabled={pending}
 				autoComplete="off"
 				spellCheck={false}
 				placeholder={placeholder}
-				className="flex-1 font-mono"
 			/>
 		</SettingsControlRow>
 	);
@@ -614,44 +629,47 @@ function SecretField({
 	error?: string;
 }) {
 	const id = useId();
+	const validationMessageId = useId();
 	const [shown, setShown] = useState(false);
 	const label = secretLabel(auth);
+	const secretCopy = useCopy(`Copy ${label.toLowerCase()}`);
 	return (
-		<div className="flex flex-col gap-2 border-border border-b px-4 py-2.5 last:border-b-0">
-			<div className="flex min-h-7 items-center gap-3">
-				<RowFieldLabel htmlFor={id}>{label}</RowFieldLabel>
-				<Input
-					id={id}
-					type={shown ? "text" : "password"}
-					{...field}
-					autoComplete="off"
-					spellCheck={false}
-					placeholder={secretPlaceholder(auth)}
-					className="flex-1 font-mono"
-				/>
-				{field.value !== "" && (
-					<>
-						<IconButton
-							label={shown ? "Hide" : "Show"}
-							size="icon"
-							onClick={() => setShown(!shown)}
-						>
-							{shown ? <EyeOff /> : <Eye />}
-						</IconButton>
-						<CopyIconButton
-							label={`Copy ${label.toLowerCase()}`}
-							text={field.value.trim()}
-							size="icon"
-						/>
-					</>
-				)}
-			</div>
-			{error && (
-				<span role="alert" className="text-destructive text-xs">
-					{error}
-				</span>
-			)}
-		</div>
+		<SettingsControlRow label={label} htmlFor={id} stackOnPhone>
+			<Stack gap={1.5} className="min-w-0 flex-1">
+				<Row gap={1.5}>
+					<RowInput
+						mono
+						id={id}
+						type={shown ? "text" : "password"}
+						aria-invalid={!!error}
+						aria-describedby={error ? validationMessageId : undefined}
+						{...field}
+						autoComplete="off"
+						spellCheck={false}
+						placeholder={secretPlaceholder(auth)}
+					/>
+					{field.value !== "" && (
+						<>
+							<IconButton
+								label={shown ? "Hide" : "Show"}
+								size="icon"
+								onClick={() => setShown(!shown)}
+							>
+								{shown ? <EyeOff /> : <Eye />}
+							</IconButton>
+							<IconButton
+								label={secretCopy.label}
+								onClick={() => void secretCopy.copy(field.value.trim())}
+								size="icon"
+							>
+								{secretCopy.copied ? <Check aria-hidden /> : <Copy aria-hidden />}
+							</IconButton>
+						</>
+					)}
+				</Row>
+				<FieldError id={validationMessageId}>{error}</FieldError>
+			</Stack>
+		</SettingsControlRow>
 	);
 }
 

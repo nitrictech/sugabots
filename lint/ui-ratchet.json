@@ -28,10 +28,6 @@
 	"packages/web/src/screens/AutomationRepository.tsx": {
 		"import Note from @/ui/primitives/note.tsx": 1
 	},
-	"packages/web/src/screens/AutomationWebhook.tsx": {
-		"Input": 2,
-		"import CopyIconButton from @/ui/primitives/copy-icon-button.tsx": 1
-	},
 	"packages/web/src/screens/AutomationsStage.tsx": {
 		"<button>": 2,
 		"import IconTile from @/ui/primitives/icon-tile.tsx": 1
