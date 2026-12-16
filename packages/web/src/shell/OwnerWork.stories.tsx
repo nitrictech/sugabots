@@ -48,6 +48,7 @@ const meta = preview.meta({
 
 /** Sorted marks a chat waiting on the viewer with Needs you among the open chats, and folds the resolved one away. */
 export const Sorted = meta.story({
+	globals: { viewport: { value: "iphone5", isRotated: false } },
 	beforeEach({ msw }) {
 		msw.use(
 			http.get(chatsOfGrowthDesk, () =>
@@ -76,7 +77,11 @@ export const Sorted = meta.story({
 		const resolvedLink = { name: new RegExp(`^${resolvedChat.title}`) };
 		await expect(canvas.queryByRole("link", resolvedLink)).toBeNull();
 		await userEvent.click(resolved);
-		await expect(canvas.getByRole("link", resolvedLink)).toBeInTheDocument();
+		const report = canvas.getByRole("link", resolvedLink);
+		const pages = canvas.getByRole("region", { name: "Pages" });
+		await expect(report.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+			pages.getBoundingClientRect().top,
+		);
 	},
 });
 
