@@ -229,14 +229,6 @@
 		"<p> classes": 2,
 		"<span> classes": 7
 	},
-	"packages/web/src/screens/RoutineSchedule.tsx": {
-		"<code> classes": 2,
-		"<fieldset> classes": 1,
-		"<label> classes": 10,
-		"<li> classes": 2,
-		"<output> classes": 4,
-		"<ul> classes": 1
-	},
 	"packages/web/src/screens/SettingsLayout.tsx": {
 		"<div> classes": 7,
 		"<h1> classes": 4,
