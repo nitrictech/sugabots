@@ -273,17 +273,24 @@ export const ChooseModel = meta.story({
 	},
 });
 
-/** Clear a filter with Escape, then reach the scrollable list and choose a model by keyboard. */
+/** Clear a filter, narrow a long OpenRouter list and choose a model by keyboard. */
 export const FilterModels = meta.story({
 	render: (args) => {
+		const names = [
+			["anthropic/claude-haiku-4.5", "Anthropic: Claude Haiku 4.5"],
+			["anthropic/claude-haiku-5.5", "Anthropic: Claude Haiku 5.5"],
+			["openai/gpt-4o", "OpenAI: GPT-4o"],
+			["google/gemini-2.5-pro", "Google: Gemini 2.5 Pro"],
+		];
 		const models = Array.from({ length: 24 }, (_, index) => ({
 			...anthropic.models[0],
 			id: `0199a3a0-0000-7000-8000-0000000004${String(index).padStart(2, "0")}`,
-			modelId: `model-${index + 1}`,
-			displayName: `Model ${index + 1}`,
+			modelId: names[index]?.[0] ?? `model-${index + 1}`,
+			displayName: names[index]?.[1] ?? `Model ${index + 1}`,
 		}));
+		const provider = { ...anthropic, name: "OpenRouter", builtIn: "openrouter", models };
 		return (
-			<Preview stage="no-model" providers={[{ ...anthropic, models }]}>
+			<Preview stage="no-model" providers={[provider]}>
 				<div className="h-screen">
 					<WorkspaceSetup {...args} />
 				</div>
@@ -292,13 +299,17 @@ export const FilterModels = meta.story({
 	},
 	beforeEach: ChooseModel.input.beforeEach,
 	play: async ({ canvas, userEvent }) => {
-		await userEvent.click(await canvas.findByRole("button", { name: /^Anthropic/ }));
-		await userEvent.type(await canvas.findByRole("searchbox", { name: "Filter models" }), "none");
+		await userEvent.click(await canvas.findByRole("button", { name: /^OpenRouter/ }));
+		const filter = await canvas.findByRole("searchbox", { name: "Filter models" });
+		await userEvent.type(filter, "none");
 		await expect(canvas.getByText("No models match “none”")).toBeVisible();
-		await userEvent.keyboard("{Escape}{Tab}");
+		await userEvent.keyboard("{Escape}");
+		await expect(filter).toHaveValue("");
+		await userEvent.type(filter, "haiku");
+		await userEvent.tab();
 		await expect(canvas.getByRole("region", { name: "Models" })).toHaveFocus();
 		await userEvent.keyboard("{Tab}{Enter}");
-		await expect(canvas.getByRole("button", { name: "Model 1", pressed: true })).toBeVisible();
+		await expect(canvas.getByRole("button", { name: /Haiku 4.5/, pressed: true })).toBeVisible();
 		await expect(canvas.getByRole("button", { name: "Continue" })).toBeEnabled();
 	},
 });
@@ -411,7 +422,15 @@ export const Invites = meta.story({
 		await makeChief(canvas, userEvent);
 		const emails = await canvas.findByLabelText("Email addresses");
 		await expect(canvas.getByRole("status")).toHaveTextContent("Step 4 of 4");
-		await userEvent.type(emails, "jay@nitric.io{enter}mara@nitric.io,");
+		await expect(canvas.getByRole("button", { name: "Send invitations" })).toBeDisabled();
+		const draft = "jay@nitric.io, mara@nitric.io";
+		await userEvent.type(emails, draft);
+		await userEvent.tab();
+		await expect(emails).toHaveValue(draft);
+		await expect(canvas.queryByRole("button", { name: /^Remove / })).toBeNull();
+		await userEvent.click(canvas.getByRole("button", { name: "Add" }));
+		await expect(emails).toHaveValue("");
+		await expect(emails).toHaveFocus();
 		await expect(canvas.getByRole("button", { name: "Remove jay@nitric.io" })).toBeInTheDocument();
 		await expect(canvas.getByRole("button", { name: "Remove mara@nitric.io" })).toBeInTheDocument();
 		await expect(canvas.getByRole("button", { name: "Send 2 invitations" })).toBeEnabled();
@@ -428,11 +447,12 @@ export const InvitationsOnAPhone = meta.story({
 		const emails = await canvas.findByLabelText("Email addresses");
 		const long = "customerexperienceoperations@international.example";
 		await userEvent.type(emails, "jay@nitric.io{enter}");
-		await userEvent.paste(`jay@nitric.io, ${long}`);
+		await userEvent.paste(`JAY@nitric.io, ${long}`);
 		await expect(canvas.getByRole("button", { name: "Send 2 invitations" })).toBeEnabled();
 		await userEvent.click(canvas.getByRole("button", { name: "Remove jay@nitric.io" }));
 		await expect(emails).toHaveFocus();
-		await expect(emails).toHaveValue("");
+		await expect(emails).toHaveValue(long);
+		await userEvent.keyboard("{Enter}");
 		await expect(canvas.getByRole("button", { name: "Send 1 invitation" })).toBeEnabled();
 		const main = canvas.getByRole("main");
 		await expect(main.scrollWidth).toBeLessThanOrEqual(main.clientWidth);
@@ -440,7 +460,7 @@ export const InvitationsOnAPhone = meta.story({
 		await expect(canvas.getByRole("button", { name: `Remove ${long}` })).toHaveFocus();
 		await userEvent.keyboard("{Enter}");
 		await expect(emails).toHaveFocus();
-		await expect(canvas.getByRole("button", { name: "Continue" })).toBeEnabled();
+		await expect(canvas.getByRole("button", { name: "Send invitations" })).toBeDisabled();
 	},
 });
 
