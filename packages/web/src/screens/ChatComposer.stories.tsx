@@ -549,6 +549,31 @@ export const ChooseFiles = meta.story({
 	},
 });
 
+/** A long paste keeps the caret in view, even when more of the draft follows it. */
+export const PasteLongMessage = meta.story({
+	globals: { viewport: { value: "iphone12", isRotated: false } },
+	play: async ({ canvas, userEvent }) => {
+		const input = canvas.getByRole("textbox", { name: "Message Growth Desk" });
+		const agenda = Array.from({ length: 12 }, (_, i) => `Review the week ${i + 1} report`).join(
+			"\n",
+		);
+		await userEvent.click(input);
+		await userEvent.paste(`${agenda}\n`);
+		await expect(input.scrollHeight).toBeGreaterThan(input.clientHeight);
+		await waitFor(() => expect(input.scrollTop + input.clientHeight).toBe(input.scrollHeight));
+
+		document.getSelection()?.collapse(input, 0);
+		input.scrollTop = 0;
+		await userEvent.paste(`Last quarter\n${agenda}\n\nThis quarter\n`);
+		await waitFor(() => {
+			const caret = document.getSelection()?.getRangeAt(0).getBoundingClientRect();
+			const box = input.getBoundingClientRect();
+			expect(caret?.top).toBeGreaterThanOrEqual(box.top);
+			expect(caret?.bottom).toBeLessThanOrEqual(box.bottom);
+		});
+	},
+});
+
 /** Pasting a file, such as a screenshot, attaches it rather than writing anything into the draft. */
 export const PasteFiles = meta.story({
 	play: async ({ args, canvas, userEvent }) => {
