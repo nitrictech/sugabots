@@ -116,6 +116,7 @@ export function Sidebar() {
 							bots={botStandings}
 							currentProjectSlug={place.projectSlug}
 							currentBotHandle={place.botHandle}
+							page={place.newChatOpen ? "newChat" : place.ownerPage}
 							footer={
 								<SidebarFootControls
 									view={place.view}

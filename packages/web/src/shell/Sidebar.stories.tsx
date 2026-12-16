@@ -236,6 +236,7 @@ const revenueOpen = {
 			bots={botStandings}
 			currentProjectSlug={revenue.slug}
 			currentBotHandle={undefined}
+			page={undefined}
 			footer={null}
 		/>
 	),

@@ -131,7 +131,7 @@ export const projectFilesRoute = createRoute({
 	path: "/files",
 	component: () => {
 		const owner = useProjectRouteOwner();
-		return owner ? <FilesPage owner={owner} /> : null;
+		return owner ? <FilesPage key={owner.project.id} owner={owner} /> : null;
 	},
 });
 

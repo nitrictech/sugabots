@@ -693,6 +693,75 @@ describe("the sidebar", () => {
 		expect(screen.queryByRole("navigation", { name: "Projects and bots" })).toBeNull();
 	});
 
+	it("opens each bot and project on the rail at the page open beside it, or at its home without that page", async () => {
+		onWideScreen();
+		client.api.computerProviders.access.mockReturnValue(Effect.succeed({ enabled: true }));
+		client.api.projectComputer.get.mockReturnValue(Effect.never);
+		const changed = new Map([
+			[
+				triager.id,
+				{
+					...triager,
+					permissions: {
+						...triager.permissions,
+						resources: { ...triager.permissions.resources, openSettings: false },
+					},
+				},
+			],
+			[linear.id, { ...linear, usesComputer: true }],
+		]);
+		client.api.bots.list.mockReturnValue(
+			Effect.succeed([...bots.map((bot) => changed.get(bot.id) ?? bot), personalAssistant]),
+		);
+		const { router } = mount("/suga/projects/sales/settings/members");
+		const opens = (name: string) =>
+			within(screen.getByRole("navigation", { name: "Projects and bots" }))
+				.getByRole("link", { name })
+				.getAttribute("href");
+
+		const rail = await screen.findByRole("navigation", { name: "Projects and bots" });
+		await within(rail).findByRole("link", { name: triager.name });
+		expect(opens("Sales")).toBe("/suga/projects/sales/settings");
+		expect(opens("Suga-Team")).toBe("/suga/projects/suga-team/settings");
+		expect(opens(linear.name)).toBe(`${linearPage}/settings`);
+		expect(opens(triager.name)).toBe(`/suga/bots/${triager.handle}`);
+
+		await router.navigate({
+			to: "/$workspace/projects/$project/computer",
+			params: { workspace: "suga", project: "sales" },
+		});
+		await waitFor(() => expect(opens("Suga-Team")).toBe("/suga/projects/suga-team/computer"));
+		expect(opens(linear.name)).toBe(`${linearPage}/computer`);
+		expect(opens(personalAssistant.name)).toBe(`/suga/bots/${personalAssistant.handle}`);
+
+		await router.navigate({ to: `${linearPage}/new` });
+		await waitFor(() => expect(opens("Sales")).toBe("/suga/projects/sales/new"));
+
+		await router.navigate({ to: `${linearPage}/chats/${chatWith(linear).id}` });
+		await waitFor(() => expect(opens("Sales")).toBe("/suga/projects/sales"));
+	});
+
+	it("opens each bot and project on the rail at its home once the sidebar is put away", async () => {
+		onWideScreen();
+		mount(`${linearPage}/settings`);
+		const opens = (name: string) =>
+			within(screen.getByRole("navigation", { name: "Projects and bots" }))
+				.getByRole("link", { name })
+				.getAttribute("href");
+		const rail = await screen.findByRole("navigation", { name: "Projects and bots" });
+		await within(rail).findByRole("link", { name: "Sales" });
+		expect(opens(linear.name)).toBe(`${linearPage}/settings`);
+
+		fireEvent.click(
+			await within(await screen.findByRole("main")).findByRole("button", {
+				name: "Toggle Sidebar",
+			}),
+		);
+
+		expect(opens(linear.name)).toBe(linearPage);
+		expect(opens("Sales")).toBe("/suga/projects/sales");
+	});
+
 	it("makes a new bot from the + beside Bots", async () => {
 		mount("/suga/projects");
 
