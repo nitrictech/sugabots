@@ -1,4 +1,6 @@
 import type { WrittenFile } from "@sugabots/contracts";
+import { NotFound } from "@sugabots/contracts/http";
+import { userText } from "@sugabots/errors";
 import { act, fireEvent, screen } from "@testing-library/react";
 import { Effect } from "effect";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -95,5 +97,22 @@ describe("a file opened by its address", () => {
 
 		await screen.findByText("File not found");
 		expect(screen.queryByRole("heading", { name: salesPlan.title })).toBeNull();
+	});
+});
+
+describe("renaming an open file", () => {
+	it("shows the file as gone when it was deleted before the rename", async () => {
+		mount(`/suga/projects/${salesProject.slug}/files/${salesPlan.id}`);
+		fireEvent.click(await screen.findByRole("button", { name: `${salesPlan.title}, rename file` }));
+		const deleted = new NotFound({ message: userText`There's no such file, or you can't see it` });
+		client.api.files.rename.mockReturnValue(Effect.fail(deleted));
+		client.api.files.get.mockReturnValue(Effect.fail(deleted));
+
+		const input = screen.getByRole("textbox", { name: "File name" });
+		fireEvent.change(input, { target: { value: "Sales forecast" } });
+		fireEvent.keyDown(input, { key: "Enter" });
+
+		await screen.findByText("File not found");
+		expect(screen.queryByText("There's no such file, or you can't see it")).toBeNull();
 	});
 });
