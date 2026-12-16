@@ -95,6 +95,10 @@ export function Stage({
 	navigation?: ReactNode;
 	/** An `IconTile`, or another mark of what is shown. */
 	icon: ReactNode;
+	/**
+	 * Text is cut short to fit. Anything else must fit itself, as a file's title does, so
+	 * the focus rings of controls in it aren't cropped.
+	 */
 	title: ReactNode;
 	/** A quieter line under the title, such as who made it and when. */
 	byline?: ReactNode;
@@ -162,7 +166,10 @@ export function Stage({
 					>
 						<h2
 							aria-label={label}
-							className="m-0 truncate font-medium text-sm text-foreground max-md:font-semibold max-md:text-base"
+							className={cn(
+								"m-0 font-medium text-sm text-foreground max-md:font-semibold max-md:text-base",
+								typeof title === "string" ? "truncate" : "min-w-0",
+							)}
 						>
 							{title}
 						</h2>
