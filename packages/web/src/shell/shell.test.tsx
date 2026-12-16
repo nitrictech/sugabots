@@ -1330,6 +1330,24 @@ describe("routes", () => {
 		expect(assistant.getAttribute("aria-current")).toBeNull();
 	});
 
+	it("keeps the new chat with the bot it opened on once that bot is unpinned", async () => {
+		onWideScreen();
+		client.api.bots.list.mockReturnValue(Effect.succeed([triager, linear]));
+		const { queries } = mount("/suga");
+		const picker = await screen.findByRole("combobox", { name: `Bot: ${triager.name}` });
+
+		client.api.bots.list.mockReturnValue(Effect.succeed([{ ...triager, pinned: false }, linear]));
+		await queries.invalidateQueries();
+		const sidebar = screen.getByRole("navigation", { name: "Sidebar" });
+		await waitFor(() =>
+			expect(
+				within(sidebar).queryByRole("link", { name: new RegExp(`^${triager.name}`) }),
+			).toBeNull(),
+		);
+
+		expect(picker.getAttribute("aria-label")).toBe(`Bot: ${triager.name}`);
+	});
+
 	it("sends somebody signed out to the sign-in page, remembering where they were going", async () => {
 		const destination = `${linearPage}?message=0199a3a0-0000-7000-8000-0000000000aa`;
 		const { router } = mount(destination, { member: null });
