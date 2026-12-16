@@ -202,6 +202,22 @@ export const SettingsOpen = meta.story({
 	},
 });
 
+/** The account menu opens from the face alone on the rail. Escape returns focus to it. */
+export const AccountOnRail = meta.story({
+	globals: { viewport: { value: "desktop", isRotated: false } },
+	render: () => <StoryApp path={`/${storyWorkspace.slug}/bots/${growthDesk.handle}/new`} />,
+	play: async ({ canvas, userEvent }) => {
+		const account = await canvas.findByRole("button", { name: `Account: ${storyMember.name}` });
+		account.focus();
+		await userEvent.keyboard("{Enter}");
+		await waitFor(() =>
+			expect(screen.getByRole("menuitem", { name: "Preferences" })).toBeVisible(),
+		);
+		await userEvent.keyboard("{Escape}");
+		await waitFor(() => expect(account).toHaveFocus());
+	},
+});
+
 /** Workspace settings are available from the workspace name while a project is open. */
 export const WorkspaceMenu = meta.story({
 	globals: { viewport: { value: "desktop", isRotated: false } },

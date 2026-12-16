@@ -297,7 +297,7 @@
 		"Input": 1
 	},
 	"packages/web/src/shell/AccountMenu.tsx": {
-		"SidebarMenuButton": 3,
+		"SidebarMenuButton": 1,
 		"import MemberAvatar from @/screens/member-avatar.tsx": 1
 	},
 	"packages/web/src/shell/Automations.tsx": {
