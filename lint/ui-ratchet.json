@@ -267,10 +267,6 @@
 		"<a>": 1,
 		"Button": 1
 	},
-	"packages/web/src/screens/WorkspaceSetup.tsx": {
-		"Button": 1,
-		"IconButton": 2
-	},
 	"packages/web/src/screens/activity.tsx": {
 		"CollapsibleContent": 2,
 		"CollapsibleTrigger": 8

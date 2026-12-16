@@ -332,14 +332,6 @@
 	"packages/web/src/screens/WebSearchSettings.stories.tsx": {
 		"<div> classes": 1
 	},
-	"packages/web/src/screens/WorkspaceSetup.tsx": {
-		"<div> classes": 2,
-		"<li> classes": 5,
-		"<main> classes": 2,
-		"<ol> classes": 1,
-		"<p> classes": 8,
-		"<span> classes": 11
-	},
 	"packages/web/src/screens/activity.tsx": {
 		"<div> classes": 7,
 		"<span> classes": 16

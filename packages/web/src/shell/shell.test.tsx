@@ -1349,7 +1349,7 @@ describe("routes", () => {
 			}),
 		);
 		expect(client.api.bots.update).not.toHaveBeenCalled();
-		await screen.findByRole("heading", { name: "Bring your friends" });
+		await screen.findByRole("heading", { name: "Invite members" });
 		fireEvent.click(screen.getByRole("button", { name: "Skip for now" }));
 
 		await screen.findByRole("heading", { name: "Chief is ready" });
@@ -1381,7 +1381,7 @@ describe("routes", () => {
 		fireEvent.keyDown(emails, { key: "Enter" });
 		fireEvent.change(emails, { target: { value: "mara@nitric.io," } });
 		fireEvent.blur(emails);
-		fireEvent.click(screen.getByRole("button", { name: "Send 2 invites" }));
+		fireEvent.click(screen.getByRole("button", { name: "Send 2 invitations" }));
 
 		await waitFor(() => {
 			for (const email of ["jay@nitric.io", "mara@nitric.io"]) {
@@ -1391,6 +1391,30 @@ describe("routes", () => {
 			}
 		});
 		await screen.findByRole("heading", { name: "Chief is ready" });
+	});
+
+	it("keeps only failed invitations when retrying workspace setup", async () => {
+		client.api.projects.list.mockReturnValue(Effect.succeed([]));
+		client.api.bots.list.mockReturnValue(
+			Effect.succeed([personalAssistant, firstBotMade("Chief")]),
+		);
+		client.api.workspaces.invite
+			.mockReturnValueOnce(Effect.fail(new InternalServerError({ message: userText`Try later` })))
+			.mockReturnValue(Effect.succeed({ id: "an-invitation" }));
+		mount(`/workspace-setup?workspace=${workspace.slug}`);
+
+		fireEvent.change(await screen.findByLabelText("Email addresses"), {
+			target: { value: "jay@nitric.io, mara@nitric.io" },
+		});
+		fireEvent.click(screen.getByRole("button", { name: "Send 2 invitations" }));
+		expect((await screen.findByRole("alert")).textContent).toContain("jay@nitric.io");
+		expect(screen.queryByRole("button", { name: "Remove mara@nitric.io" })).toBeNull();
+		fireEvent.click(screen.getByRole("button", { name: "Send 1 invitation" }));
+		await screen.findByRole("heading", { name: "Chief is ready" });
+		expect(client.api.workspaces.invite).toHaveBeenCalledTimes(3);
+		expect(client.api.workspaces.invite).toHaveBeenLastCalledWith(
+			expect.objectContaining({ payload: expect.objectContaining({ email: "jay@nitric.io" }) }),
+		);
 	});
 
 	it("starts at the model step while the first bot has no model, and will not skip it", async () => {
