@@ -1,7 +1,7 @@
 import type { ListedRun, ProjectChat, Run } from "@sugabots/contracts";
 import { listedChat } from "@sugabots/contracts/testing";
 import { HttpResponse, http } from "msw";
-import { expect, within } from "storybook/test";
+import { expect, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
 import { growthDesk } from "@/shell/story-fixtures.test-support.ts";
 import {
@@ -195,12 +195,14 @@ export const Runs = meta.story({
 			Boolean(newest.compareDocumentPosition(older) & Node.DOCUMENT_POSITION_FOLLOWING),
 		).toBe(true);
 
-		await userEvent.click(canvas.getByRole("button", { name: "Reopen: Run 05" }));
-		await expect(
-			await canvas.findByRole("button", { name: "Resolve: Run 05" }),
-		).toBeInTheDocument();
-		await userEvent.click(canvas.getByRole("button", { name: "Resolve: Run 05" }));
-		await expect(await canvas.findByRole("button", { name: "Reopen: Run 05" })).toBeInTheDocument();
+		// The two lists refresh independently. Wait for the run to leave each list.
+		const reopen = { name: "Reopen: Run 05" };
+		const resolve = { name: "Resolve: Run 05" };
+		await userEvent.click(canvas.getByRole("button", reopen));
+		await waitFor(() => expect(canvas.queryByRole("button", reopen)).toBeNull());
+		await userEvent.click(await canvas.findByRole("button", resolve));
+		await waitFor(() => expect(canvas.queryByRole("button", resolve)).toBeNull());
+		await expect(await canvas.findByRole("button", reopen)).toBeEnabled();
 	},
 });
 

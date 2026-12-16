@@ -1,11 +1,16 @@
-import { expect } from "storybook/test";
+import { HttpResponse, http } from "msw";
+import { expect, waitFor } from "storybook/test";
 import preview from "#storybook/preview";
+import { CHAT_NOT_STARTED } from "@/lib/chats.ts";
 import { growthDesk } from "@/shell/story-fixtures.test-support.ts";
 import { appHandlers, StoryApp, storyWorkspace } from "@/story-app.test-support.tsx";
+
+const longDraft = "Please check the customer feedback and group it by theme. ".repeat(12);
 
 const meta = preview.meta({
 	title: "Views/New Chat Page",
 	parameters: { layout: "fullscreen" },
+	render: () => <StoryApp path={`/${storyWorkspace.slug}/bots/${growthDesk.handle}/new`} />,
 	beforeEach({ msw }) {
 		msw.use(...appHandlers());
 	},
@@ -13,8 +18,70 @@ const meta = preview.meta({
 
 /** NewBotChat shows the empty composer where a member starts a chat with a bot. */
 export const NewBotChat = meta.story({
-	render: () => <StoryApp path={`/${storyWorkspace.slug}/bots/${growthDesk.handle}/new`} />,
 	play: async ({ canvas }) => {
 		await expect(await canvas.findByRole("textbox", { name: "Message Growth Desk" })).toBeVisible();
+	},
+});
+
+/** The keyboard can pan the page and shrink it while a long draft has focus. */
+export const AboveTheKeyboard = meta.story({
+	globals: { viewport: { value: "iphone12", isRotated: false } },
+	play: async ({ canvas, userEvent }) => {
+		const draft = await canvas.findByRole("textbox", { name: "Message Growth Desk" });
+		const tabs = canvas.getByRole("navigation", { name: "Tabs" });
+		await expect(draft.closest("form")?.getBoundingClientRect().bottom).toBeLessThan(
+			tabs.getBoundingClientRect().top,
+		);
+
+		await userEvent.click(draft);
+		await userEvent.paste(longDraft);
+		const top = 48;
+		const height = 340;
+		document.documentElement.style.setProperty("--visible-top", `${top}px`);
+		document.documentElement.style.setProperty("--visible-height", `${height}px`);
+		await waitFor(() => {
+			expect(draft.scrollHeight).toBeGreaterThan(draft.clientHeight);
+			expect(draft.scrollTop + draft.clientHeight).toBeGreaterThanOrEqual(draft.scrollHeight - 1);
+		});
+
+		const back = canvas.getByRole("link", { name: "Back to Growth Desk" });
+		const send = canvas.getByRole("button", { name: "Start chat" });
+		await expect(back.getBoundingClientRect().top).toBeGreaterThanOrEqual(top);
+		await expect(send.getBoundingClientRect().bottom).toBeLessThan(top + height - 12);
+	},
+});
+
+/** The tabs can return before the keyboard closes, with a failed start under the draft. */
+export const FailedStartOnPhone = meta.story({
+	globals: { viewport: { value: "iphone5", isRotated: false } },
+	beforeEach({ msw }) {
+		msw.use(
+			http.post(
+				`${import.meta.env.VITE_API_URL}/projects/:projectId/chats`,
+				() => new HttpResponse(null, { status: 503 }),
+			),
+		);
+	},
+	play: async ({ canvas, userEvent }) => {
+		const draft = await canvas.findByRole("textbox", { name: "Message Growth Desk" });
+		await userEvent.click(draft);
+		await userEvent.paste(longDraft);
+		document.documentElement.style.setProperty("--visible-height", "260px");
+		await userEvent.click(canvas.getByRole("button", { name: "Start chat" }));
+		const error = await canvas.findByText(CHAT_NOT_STARTED);
+		await expect(draft).toHaveFocus();
+		await userEvent.click(error);
+		const tabs = await canvas.findByRole("navigation", { name: "Tabs" });
+		await expect(error.getBoundingClientRect().bottom).toBeLessThan(
+			tabs.getBoundingClientRect().top,
+		);
+
+		// A clipped top border can leave the text and buttons visible.
+		const form = draft.closest("form");
+		if (!form) throw new Error("Missing chat form");
+		const { left, width, top } = form.getBoundingClientRect();
+		await expect(document.elementFromPoint(left + width / 2, top + 0.5)?.closest("form")).toBe(
+			form,
+		);
 	},
 });

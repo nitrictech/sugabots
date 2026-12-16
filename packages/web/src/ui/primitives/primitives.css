@@ -151,9 +151,21 @@
 	transition-duration: var(--default-transition-duration);
 }
 
-/* Center the dialog above the keyboard with room for a 10px gap at the top and bottom. */
+/* Only tighten a full-screen dialog's bars when they would crowd out a two-line field. */
+@custom-variant short-dialog (@container dialog (height < 14rem));
+/* Even with the tighter bars, a single field and its focus ring need 40px. */
+@custom-variant single-line-dialog (@container dialog (height < 9.5rem));
+
+/*
+ * A floating dialog sizes to its content, so it can't be a size container.
+ * Allow 2rem each for Back, a field and the actions, plus 1.5rem for a
+ * label. Share the rest between the two outer gaps, the padding above
+ * and below the title and the padding below the actions.
+ */
 @utility max-h-dialog {
-	max-height: calc(var(--visible-height, 100dvh) - 20px);
+	--dialog-padding: clamp(0.25rem, (var(--visible-height, 100dvh) - 7.5rem) / 5, 1rem);
+	--dialog-title-gap: min(0.75rem, var(--dialog-padding));
+	max-height: calc(var(--visible-height, 100dvh) - 2 * min(10px, var(--dialog-padding)));
 }
 
 @utility top-visible-center {

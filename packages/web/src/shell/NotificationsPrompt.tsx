@@ -26,7 +26,7 @@ export function NotificationsPrompt() {
 	return (
 		<section
 			aria-label="Turn on notifications"
-			className="flex shrink-0 items-center gap-3 border-border border-b bg-popover py-1.5 pr-2 pl-4"
+			className="flex shrink-0 items-center gap-3 border-border border-b bg-popover py-1.5 pr-2 pl-4 short-view:hidden"
 		>
 			<BellRing aria-hidden size={16} className="shrink-0 text-primary" />
 			<p className="m-0 min-w-0 flex-1 text-xs text-foreground leading-normal">

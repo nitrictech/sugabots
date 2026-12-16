@@ -18,6 +18,7 @@ import { MobileTabBar } from "@/shell/MobileTabBar.tsx";
 import { NotificationsPrompt } from "@/shell/NotificationsPrompt.tsx";
 import { SearchDialogProvider } from "@/shell/SearchDialog.tsx";
 import { Sidebar, useNestedSidebarOpen } from "@/shell/Sidebar.tsx";
+import { keepFocusedFieldInView } from "@/ui/primitives/phone-fields.ts";
 import {
 	ResizableHandle,
 	ResizablePanel,
@@ -58,7 +59,7 @@ export function Shell() {
 	return (
 		<SearchDialogProvider>
 			<SidebarProvider
-				className="h-visible min-h-0"
+				className="relative top-(--visible-top) h-visible min-h-0"
 				open={sidebarOpen}
 				onOpenChange={setSidebarOpen}
 				inert={settingsOverPage}
@@ -74,7 +75,10 @@ export function Shell() {
 					<SidebarBeside>
 						<SidebarInset>
 							{/* Relative, so `sr-only` text deep in a long list can't lengthen the page. */}
-							<div className="relative flex h-visible min-w-0 flex-col overflow-hidden">
+							<div
+								ref={keepFocusedFieldInView}
+								className="relative flex h-visible-page min-w-0 flex-col overflow-hidden"
+							>
 								<NotificationsPrompt />
 								<div className="relative flex min-h-0 min-w-0 flex-1 md:overflow-hidden">
 									<div

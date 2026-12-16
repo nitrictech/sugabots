@@ -1,12 +1,12 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 // The dialog is portalled to the body, so reaching it means `screen`.
-import { expect, fn, screen, waitFor, within } from "storybook/test";
+import { expect, fn, screen, type UserEventObject, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
 import { Button } from "@/ui/primitives/button.tsx";
 import { Dialog } from "@/ui/primitives/dialog.tsx";
 import { NewProjectDialog } from "./NewProject.tsx";
-import { growthDesk, projectsWithBots, revenue } from "./story-fixtures.test-support.ts";
+import { growthDesk, revenue, storyBots } from "./story-fixtures.test-support.ts";
 
 const WORKSPACE = revenue.workspaceId;
 
@@ -15,12 +15,9 @@ function Preview({ children }: { children: React.ReactNode }) {
 		const client = new QueryClient({
 			defaultOptions: { queries: { retry: false, staleTime: Infinity } },
 		});
-		// The roster the lead bot is chosen from.
 		client.setQueryData(["workspaces"], [{ id: WORKSPACE, name: "Nitric", slug: "nitric" }]);
-		client.setQueryData(
-			["bots", WORKSPACE],
-			projectsWithBots.flatMap(({ bots }) => bots),
-		);
+		client.setQueryData(["projects", WORKSPACE], []);
+		client.setQueryData(["bots", WORKSPACE], storyBots);
 		return client;
 	});
 	useEffect(() => () => queryClient.clear(), [queryClient]);
@@ -99,5 +96,64 @@ export const Canceled = meta.story({
 		await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
 		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 		await waitFor(() => expect(opener).toHaveFocus());
+	},
+});
+
+async function checkNameAndActions(userEvent: UserEventObject, dismiss: "Cancel" | "Close") {
+	const dialog = await screen.findByRole("dialog", { name: "New project" });
+	const form = within(dialog);
+	const name = form.getByLabelText("Project name");
+	const cancel = form.getByRole("button", { name: dismiss });
+	const create = form.getByRole("button", { name: "Create project" });
+	await userEvent.click(name);
+
+	for (const height of [145, 120]) {
+		dialog.style.setProperty("--visible-height", `${height}px`);
+		await waitFor(() => {
+			expect(name).toHaveFocus();
+			for (const control of [name, cancel, create]) {
+				const { left, width, top, bottom } = control.getBoundingClientRect();
+				expect(top).toBeGreaterThanOrEqual(0);
+				expect(bottom).toBeLessThanOrEqual(height);
+				// A control above the keyboard can still be clipped by the scrolling body.
+				const x = left + width / 2;
+				expect(control.contains(document.elementFromPoint(x, top + 1))).toBe(true);
+				expect(control.contains(document.elementFromPoint(x, bottom - 1))).toBe(true);
+			}
+		});
+	}
+}
+
+/** The keyboard can leave room for just one field between the title and actions. */
+export const NameAboveTheKeyboard = meta.story({
+	globals: { viewport: { value: "ipad11p", isRotated: false } },
+	play: ({ userEvent }) => checkNameAndActions(userEvent, "Cancel"),
+});
+
+/** A narrower phone on its side keeps Close in the title bar and Create project at the bottom. */
+export const PhoneOnItsSide = meta.story({
+	globals: { viewport: { value: "phoneOnItsSide", isRotated: false } },
+	play: ({ userEvent }) => checkNameAndActions(userEvent, "Close"),
+});
+
+/** Description stays between the title and Create project when the keyboard opens. */
+export const DescriptionAboveTheKeyboard = meta.story({
+	globals: { viewport: { value: "iphone12", isRotated: false } },
+	play: async ({ userEvent }) => {
+		const dialog = await screen.findByRole("dialog", { name: "New project" });
+		const description = within(dialog).getByRole("textbox", { name: /Description/ });
+		const close = within(dialog).getByRole("button", { name: "Close" });
+		const create = within(dialog).getByRole("button", { name: "Create project" });
+		await userEvent.click(description);
+		dialog.style.setProperty("--visible-height", "320px");
+		await waitFor(() => {
+			expect(description).toHaveFocus();
+			const bounds = description.getBoundingClientRect();
+			expect(bounds.top).toBeGreaterThan(close.getBoundingClientRect().bottom);
+			expect(bounds.bottom).toBeLessThan(create.getBoundingClientRect().top);
+			expect(create.getBoundingClientRect().bottom).toBeLessThan(320);
+		});
+		await userEvent.paste("Plan the launch and arrange interviews with customers. ".repeat(18));
+		await expect(description.scrollHeight).toBeGreaterThan(description.clientHeight);
 	},
 });

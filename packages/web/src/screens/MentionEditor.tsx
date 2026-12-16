@@ -210,6 +210,15 @@ export function MentionEditor({
 		},
 	}));
 
+	// The keyboard can shorten a draft that already scrolls, leaving its caret below the last visible line.
+	useEffect(() => {
+		const root = box.current;
+		if (!root) return;
+		const observer = new ResizeObserver(() => scrollCaretIntoView(root));
+		observer.observe(root);
+		return () => observer.disconnect();
+	}, []);
+
 	// React's `onBeforeInput` is made from other events and has no `inputType`, so the browser's own is heard.
 	const breakLine = useEffectEvent(() => insert("\n"));
 	useEffect(() => {
@@ -357,7 +366,7 @@ export function MentionEditor({
 				onBlur={(event) => {
 					if (event.target === event.currentTarget) onBlur(event);
 				}}
-				className="block max-h-40 min-h-7 overflow-y-auto whitespace-pre-wrap break-words py-0.5 text-sm text-foreground leading-6 outline-none"
+				className="block max-h-chat-draft min-h-7 overflow-x-hidden overflow-y-auto whitespace-pre-wrap break-words py-0.5 text-sm text-foreground leading-6 outline-none"
 			/>
 			{createPortal(
 				mentionable.map((target) => (
@@ -633,7 +642,7 @@ function pointAt(root: HTMLElement, offset: number): { node: Node; offset: numbe
 	return { node: root, offset: filler ? root.childNodes.length - 1 : root.childNodes.length };
 }
 
-/** Scrolls only the draft, once the pasted text has wrapped at its new width. */
+/** Scrolls only the draft, after a paste or a change to the space it has. */
 function scrollCaretIntoView(root: HTMLElement) {
 	if (document.activeElement !== root || root.scrollHeight <= root.clientHeight) return;
 	const selection = document.getSelection();

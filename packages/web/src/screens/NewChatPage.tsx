@@ -88,17 +88,19 @@ export function NewChatPage({ owner }: { owner: ResourceOwner }) {
 	}
 
 	return (
-		<div className="flex min-w-0 flex-1 flex-col">
+		<div className="flex min-h-0 min-w-0 flex-1 flex-col">
 			{header}
 			<OwnerPageBar owner={owner} />
-			<div className="flex min-h-0 flex-1 flex-col items-center justify-end overflow-y-auto px-5 pb-16 md:justify-center md:pb-24">
-				<div className="flex w-full max-w-3xl flex-col items-center gap-6">
-					<div className="flex flex-col items-center gap-3 text-center">
-						{/* It watches the request being written, and thinks while the chat starts. */}
-						{bot && <WatchingAvatar bot={bot} size={64} busy={chats.isPending} watching />}
-						<h2 className="m-0 font-semibold text-2xl text-foreground tracking-tight">
-							{greetingFor(waiting)}
-						</h2>
+			<div className="flex flex-chat-viewport flex-col items-center overflow-y-auto px-5 max-md:mb-chat md:justify-center-safe">
+				<div className="flex w-full max-w-3xl flex-col items-center max-md:min-h-0 max-md:flex-1 md:mb-24 md:short-view:mb-0">
+					{/* On phones the greeting gets only the space left above the composer. */}
+					<div className="flex w-full flex-col items-center justify-end max-md:flex-chat-viewport md:short-view:hidden">
+						<div className="flex flex-col items-center gap-3 pb-6 text-center compact-chat:hidden">
+							{bot && <WatchingAvatar bot={bot} size={64} busy={chats.isPending} watching />}
+							<h2 className="m-0 font-semibold text-2xl text-foreground tracking-tight">
+								{greetingFor(waiting)}
+							</h2>
+						</div>
 					</div>
 					{bot && (
 						<ChatComposer

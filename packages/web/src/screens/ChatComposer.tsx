@@ -11,6 +11,7 @@ import { cn } from "cn";
 import { ArrowUp, AtSign, Paperclip, Plus, Square, X } from "lucide-react";
 import {
 	type KeyboardEvent,
+	type MouseEvent,
 	type ReactNode,
 	type RefObject,
 	useEffect,
@@ -177,7 +178,7 @@ export function ChatComposer({
 	placeholder?: string;
 	/** The model of the bot the message goes to, shown by Send while nothing holds the message back. */
 	model?: ReactNode;
-	/** As a page's one box to start from, as a bot's page has it: the draft over its buttons, a few lines tall. */
+	/** A few lines above the buttons to start a chat, with the buttons beside the draft on short screens. */
 	tall?: boolean;
 	value: string;
 	onValueChange: (value: string) => void;
@@ -226,7 +227,7 @@ export function ChatComposer({
 	const menuId = `${id}-suggestions`;
 	const editor = useRef<MentionEditorHandle>(null);
 	const draftBox = useRef<HTMLDivElement>(null);
-	// Tall, the draft always has the width over its buttons, with room for a few lines.
+	// The tall draft starts above its buttons unless only a single row fits.
 	const wrapped = useDraftWrapped(draftBox, value) || tall;
 	const composerBox = useRef<HTMLDivElement>(null);
 	useAnimatedRelayout(composerBox, draftBox, wrapped);
@@ -325,6 +326,11 @@ export function ChatComposer({
 		return true;
 	}
 
+	// Blurring on press brings the tabs back and moves the button before the tap lands.
+	function keepDraftFocus(event: MouseEvent<HTMLButtonElement>) {
+		if (draftBox.current?.contains(document.activeElement)) event.preventDefault();
+	}
+
 	/** Starts a mention at the cursor, as typing `@` would, so the same menu opens. */
 	function startMention(): void {
 		const at = Math.min(cursor, value.length);
@@ -414,8 +420,9 @@ export function ChatComposer({
 						// On a phone it keeps its narrower padding however it grows.
 						"order-2 flex min-w-0 flex-1 items-start px-1 py-px max-md:px-1 max-md:py-1",
 						// Once it runs past a line, the draft has the whole width, over + and Send.
-						wrapped && "order-0 basis-full px-1.5 pt-1 pb-1.5",
-						tall && "min-h-20 px-2.5 pt-2",
+						wrapped &&
+							"order-0 basis-full px-1.5 pt-1 pb-1.5 compact-chat:order-2 compact-chat:basis-0",
+						tall && "min-h-20 px-2.5 pt-2 compact-chat:min-h-0",
 					)}
 				>
 					<MentionEditor
@@ -458,6 +465,7 @@ export function ChatComposer({
 						type="button"
 						aria-label={interrupt.label}
 						disabled={interrupt.pending}
+						onMouseDown={keepDraftFocus}
 						onClick={interrupt.onInterrupt}
 						className="focus-ring order-4 ml-auto grid size-8 shrink-0 place-items-center rounded-full bg-destructive text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-60 max-md:order-3 max-md:size-9 motion-safe:animate-rise"
 					>
@@ -468,6 +476,7 @@ export function ChatComposer({
 					<button
 						type="submit"
 						aria-label={submitLabel}
+						onMouseDown={keepDraftFocus}
 						disabled={!!held || sending || !canSend(value, attachedFiles)}
 						className="focus-ring order-4 ml-auto grid size-8 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground transition-colors hover:bg-primary/80 disabled:bg-muted max-md:order-3 max-md:size-9 motion-safe:animate-rise"
 					>

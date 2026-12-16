@@ -197,7 +197,7 @@ export function SearchDialogProvider({ children }: { children: ReactNode }) {
 					showCloseButton={false}
 					// On a phone, the whole screen from its top down to the keyboard, with asking just above
 					// it. It scrolls whole only where the window is too short to keep asking in view below the rest.
-					className="top-0 flex translate-y-0 flex-col gap-0 overflow-y-auto p-0 sm:max-w-none md:mt-(--search-dialog-top) md:max-h-(--search-dialog-max-height) md:max-w-xl lg:max-w-3xl max-md:inset-0 max-md:mt-0 max-md:h-visible max-md:max-h-none max-md:max-w-none max-md:translate-x-0 max-md:translate-y-0 max-md:rounded-none"
+					className="mt-(--visible-top) flex translate-y-0 flex-col gap-0 overflow-y-auto p-0 sm:max-w-none md:top-(--search-dialog-top) md:max-h-(--search-dialog-max-height) md:max-w-xl lg:max-w-3xl max-md:inset-0 max-md:h-visible max-md:max-h-none max-md:max-w-none max-md:translate-x-0 max-md:translate-y-0 max-md:rounded-none"
 				>
 					<DialogTitle className="sr-only">Search</DialogTitle>
 					{/* Its own for each workspace, so nothing found in one shows in another. */}
