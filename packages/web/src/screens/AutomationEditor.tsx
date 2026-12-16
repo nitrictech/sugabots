@@ -27,6 +27,8 @@ import {
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
 import { Dialog } from "@/ui/primitives/dialog.tsx";
+import { Field, FieldDescription, FieldLabel } from "@/ui/primitives/field.tsx";
+import { Row } from "@/ui/primitives/layout.tsx";
 import { RowValue } from "@/ui/primitives/list-row.tsx";
 import { Textarea } from "@/ui/primitives/textarea.tsx";
 import {
@@ -129,15 +131,14 @@ export function NewAutomationPage({
 			{actions.create.error && (
 				<Alert variant="destructive">{failureMessage(actions.create.error)}</Alert>
 			)}
-			{/* At the foot, once it has been set up, where a form ends. */}
-			<div className="flex justify-end gap-2">
+			<Row wrap justify="end" gap={2}>
 				<Button variant="secondary" onClick={onCancel} disabled={actions.create.isPending}>
 					Cancel
 				</Button>
 				<Button onClick={() => void create()} disabled={!ready || actions.create.isPending}>
 					Create automation
 				</Button>
-			</div>
+			</Row>
 			<Dialog open={open !== undefined} onOpenChange={(opened) => !opened && setOpen(undefined)}>
 				{open !== undefined && (
 					<TriggerDialog
@@ -225,33 +226,29 @@ function copyName(name: string, taken: readonly string[]): string {
 	}
 }
 
-/**
- * An automation's instructions, written straight into, under a label inside
- * the card, with what to say and how much room is left under it while they may
- * be changed.
- */
+/** Show writing guidance and the character count only when the member can edit the instructions. */
 export function InstructionsCard({
 	value,
 	...field
 }: { value: string } & Omit<ComponentProps<"textarea">, "id" | "className" | "value">) {
 	const id = useId();
+	const descriptionId = useId();
 	return (
-		<SettingsGroup
-			className="flex flex-col gap-1 p-1"
-			note={field.readOnly ? undefined : instructionsNote(value)}
-		>
-			<label htmlFor={id} className="px-2.5 pt-2 text-muted-foreground text-xs">
-				Instructions
-			</label>
+		<Field className="min-h-64">
+			<FieldLabel htmlFor={id}>Instructions</FieldLabel>
 			<Textarea
 				id={id}
+				aria-describedby={field.readOnly ? undefined : descriptionId}
 				value={value}
 				maxLength={MAX_AUTOMATION_INSTRUCTIONS_CHARACTERS}
 				placeholder="What it should do each time it runs."
-				className="min-h-48"
+				className="grow"
 				{...field}
 			/>
-		</SettingsGroup>
+			{!field.readOnly && (
+				<FieldDescription id={descriptionId}>{instructionsNote(value)}</FieldDescription>
+			)}
+		</Field>
 	);
 }
 
