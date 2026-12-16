@@ -104,6 +104,25 @@ const meta = preview.meta({
 /** Empty is the composer before anything is typed: Send stays grey until there is something to send. */
 export const Empty = meta.story({});
 
+/** A new chat on a phone has room for the caret before typing and wraps the first message. */
+export const NewChatOnPhone = meta.story({
+	globals: { viewport: { value: "iphone12", isRotated: false } },
+	args: { tall: true },
+	play: async ({ canvas, userEvent }) => {
+		const input = canvas.getByRole("textbox", { name: "Message Growth Desk" });
+		await userEvent.click(input);
+		await expect(input).toHaveFocus();
+		const { clientWidth, clientHeight } = input;
+		await expect(clientWidth).toBeGreaterThan(0);
+
+		await userEvent.keyboard(
+			"Please summarize the customer feedback and group the requests by theme.",
+		);
+		await expect(input.clientWidth).toBe(clientWidth);
+		await expect(input.clientHeight).toBeGreaterThan(clientHeight);
+	},
+});
+
 /** Draft grows to fit a multi-line message instead of scrolling it out of sight. */
 export const Draft = meta.story({
 	args: {
@@ -527,6 +546,31 @@ export const ChooseFiles = meta.story({
 		];
 		await userEvent.upload(picker, files);
 		await expect(args.attachments.attach).toHaveBeenCalledWith(files);
+	},
+});
+
+/** A long paste keeps the caret in view, even when more of the draft follows it. */
+export const PasteLongMessage = meta.story({
+	globals: { viewport: { value: "iphone12", isRotated: false } },
+	play: async ({ canvas, userEvent }) => {
+		const input = canvas.getByRole("textbox", { name: "Message Growth Desk" });
+		const agenda = Array.from({ length: 12 }, (_, i) => `Review the week ${i + 1} report`).join(
+			"\n",
+		);
+		await userEvent.click(input);
+		await userEvent.paste(`${agenda}\n`);
+		await expect(input.scrollHeight).toBeGreaterThan(input.clientHeight);
+		await waitFor(() => expect(input.scrollTop + input.clientHeight).toBe(input.scrollHeight));
+
+		document.getSelection()?.collapse(input, 0);
+		input.scrollTop = 0;
+		await userEvent.paste(`Last quarter\n${agenda}\n\nThis quarter\n`);
+		await waitFor(() => {
+			const caret = document.getSelection()?.getRangeAt(0).getBoundingClientRect();
+			const box = input.getBoundingClientRect();
+			expect(caret?.top).toBeGreaterThanOrEqual(box.top);
+			expect(caret?.bottom).toBeLessThanOrEqual(box.bottom);
+		});
 	},
 });
 

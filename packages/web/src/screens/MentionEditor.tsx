@@ -337,6 +337,9 @@ export function MentionEditor({
 					// Pasted as text, never as the formatting it was copied with.
 					event.preventDefault();
 					insert(event.clipboardData.getData("text/plain"));
+					// Canceling the paste also cancels native scrolling. Wait for the draft to wrap.
+					const root = event.currentTarget;
+					requestAnimationFrame(() => scrollCaretIntoView(root));
 				}}
 				onPointerDown={(event) => {
 					pointing.current = document.activeElement !== event.currentTarget;
@@ -628,6 +631,35 @@ function pointAt(root: HTMLElement, offset: number): { node: Node; offset: numbe
 	const filler =
 		root.lastChild instanceof HTMLElement && root.lastChild.hasAttribute(FILLER_ATTRIBUTE);
 	return { node: root, offset: filler ? root.childNodes.length - 1 : root.childNodes.length };
+}
+
+/** Scrolls only the draft, once the pasted text has wrapped at its new width. */
+function scrollCaretIntoView(root: HTMLElement) {
+	if (document.activeElement !== root || root.scrollHeight <= root.clientHeight) return;
+	const selection = document.getSelection();
+	if (!selection?.isCollapsed || !root.contains(selection.focusNode)) return;
+
+	const caret = caretBounds(selection.getRangeAt(0));
+	if (!caret) {
+		root.scrollTop = root.scrollHeight;
+		return;
+	}
+	const top = root.getBoundingClientRect().top;
+	const bottom = top + root.clientHeight;
+	if (caret.bottom > bottom) root.scrollTop += Math.ceil(caret.bottom - bottom);
+	else if (caret.top < top) root.scrollTop -= Math.ceil(top - caret.top);
+}
+
+/** The caret's line, or undefined at the end of the draft. */
+function caretBounds(range: Range): DOMRect | undefined {
+	const { startContainer: node, startOffset: offset } = range;
+	if (node instanceof Text && offset < node.length) return range.getBoundingClientRect();
+
+	// After a line break the range can have no rectangle. A chip that follows starts that line.
+	const next = node instanceof Text ? node.nextSibling : node.childNodes[offset];
+	return next instanceof Element && next.hasAttribute(MENTION_ATTRIBUTE)
+		? next.getBoundingClientRect()
+		: undefined;
 }
 
 /** Puts the caret `offset` into the text, after a chip it falls inside. */

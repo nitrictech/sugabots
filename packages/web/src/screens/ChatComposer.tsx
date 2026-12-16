@@ -414,7 +414,7 @@ export function ChatComposer({
 						// On a phone it keeps its narrower padding however it grows.
 						"order-2 flex min-w-0 flex-1 items-start px-1 py-px max-md:px-1 max-md:py-1",
 						// Once it runs past a line, the draft has the whole width, over + and Send.
-						wrapped && "order-0 basis-full px-1.5 pt-1 pb-1.5 max-md:flex-none",
+						wrapped && "order-0 basis-full px-1.5 pt-1 pb-1.5",
 						tall && "min-h-20 px-2.5 pt-2",
 					)}
 				>
