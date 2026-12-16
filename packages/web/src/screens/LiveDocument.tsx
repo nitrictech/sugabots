@@ -17,6 +17,7 @@ import {
 	settlingSuggestion,
 } from "@/lib/suggestions.ts";
 import { importWordFile } from "@/lib/word-import.ts";
+import { Surface } from "@/ui/primitives/surface.tsx";
 import { FileChatSuggestions } from "./FileChatSuggestions.tsx";
 import { Outline } from "./LiveDocumentOutline.tsx";
 import { LiveDocumentText } from "./live-document-text.tsx";
@@ -44,9 +45,9 @@ import {
  */
 export function LiveDocument(props: LiveEditing) {
 	return (
-		<div className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-card">
+		<Surface variant="card" className="relative flex min-h-0 flex-1 flex-col">
 			<LiveEditor key={props.joined.file.id} {...props} />
-		</div>
+		</Surface>
 	);
 }
 
@@ -192,12 +193,11 @@ function PlacedSuggestionCard({ at, card }: { at: SuggestionCardAt; card: ReactN
 		);
 	}
 	return (
-		<div
-			style={{ top: at.top }}
-			className={cn("absolute inset-x-0 z-10", at.side === "above" && "-translate-y-full")}
-		>
-			{/* As wide as the text it is about. */}
-			<div className={TEXT_COLUMN}>{card}</div>
+		<div style={{ top: at.top }} className="absolute inset-x-0 z-10">
+			{/* As wide as the text it is about. Above, it hangs from `at.top`, as this anchor has no height. */}
+			<div className={cn(TEXT_COLUMN, at.side === "above" && "absolute inset-x-0 bottom-0")}>
+				{card}
+			</div>
 		</div>
 	);
 }
