@@ -1192,6 +1192,31 @@ describe.skipIf(!process.env.DATABASE_URL)("model providers, against Postgres", 
 			expect(assistantModel?.model).toBe("first");
 		});
 
+		it("leaves a personal bot its member stopped without a model once the workspace has a default", async () => {
+			const ids = await offerable("first", "second");
+			const setup = await answering();
+			await setup.updateModel({
+				workspace: workspaceId,
+				providerId,
+				modelId: ids.first ?? "",
+				changes: { enabled: true },
+			});
+			// Without a model, as its member leaves a personal bot when they clear it.
+			const stopped = await seedBot(workspaceId, { createdById: memberId, visibility: "personal" });
+
+			await setup.updateModel({
+				workspace: workspaceId,
+				providerId,
+				modelId: ids.second ?? "",
+				changes: { enabled: true },
+			});
+
+			const [stoppedModel] = await onDatabase((db) =>
+				db.select({ model: bot.model }).from(bot).where(eq(bot.id, stopped.id)),
+			);
+			expect(stoppedModel?.model).toBeNull();
+		});
+
 		it("refuses to switch the default off until another model replaces it", async () => {
 			const ids = await offerable("first", "second");
 			const setup = await answering();
