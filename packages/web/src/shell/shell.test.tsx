@@ -804,6 +804,7 @@ describe("the sidebar", () => {
 describe("someone else's personal bot an administrator sees listed", () => {
 	const theirs = {
 		...triager,
+		address: `~${triager.id}`,
 		visibility: "personal" as const,
 		createdBy: { id: juno.id, name: juno.name, email: juno.email, image: null },
 		permissions: {
@@ -815,11 +816,11 @@ describe("someone else's personal bot an administrator sees listed", () => {
 
 	it("shows that it exists, with its settings, but none of its chats", async () => {
 		client.api.bots.list.mockReturnValue(Effect.succeed([linear, theirs, personalAssistant]));
-		mount(`/suga/bots/${theirs.handle}`);
+		mount(`/suga/bots/~${theirs.id}`);
 
 		await screen.findByText(/someone else's personal bot/);
 		expect(screen.getByRole("link", { name: "Open its settings" }).getAttribute("href")).toBe(
-			`/suga/bots/${theirs.handle}/settings`,
+			`/suga/bots/~${theirs.id}/settings`,
 		);
 		expect(client.api.chats.projectChats).not.toHaveBeenCalledWith({
 			params: { projectId: theirs.defaultProjectId },
@@ -834,7 +835,7 @@ describe("someone else's personal bot an administrator sees listed", () => {
 		expect(pin.closest("a")).toBeNull();
 		expect(screen.queryByRole("button", { name: new RegExp(`Pin ${theirs.name}`) })).toBeNull();
 		expect(screen.getByRole("link", { name: theirs.name }).getAttribute("href")).toBe(
-			`/suga/bots/${theirs.handle}/settings`,
+			`/suga/bots/~${theirs.id}/settings`,
 		);
 	});
 
@@ -1933,6 +1934,7 @@ describe("creating a bot", () => {
 			id: "0199a3a0-0000-7000-8000-0000000000c9",
 			name: "Release Coordinator",
 			handle: "release-coordinator",
+			address: "release-coordinator",
 			model: MODELS[0] as string,
 		};
 		client.api.bots.create.mockReturnValue(Effect.succeed(made));

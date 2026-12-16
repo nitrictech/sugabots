@@ -270,6 +270,8 @@ export const bots: Bot[] = [
 		defaultProjectId: "0199a3a0-0000-7000-8000-0000000002b1",
 		name: "Customer Research",
 		handle: "customer-research",
+
+		address: "customer-research",
 		description: "Digs through calls and notes for what customers asked for.",
 		color: "purple",
 		eyes: "dot",
@@ -292,6 +294,8 @@ export const bots: Bot[] = [
 		defaultProjectId: "0199a3a0-0000-7000-8000-0000000002b2",
 		name: "Issue Triager",
 		handle: "issue-triager",
+
+		address: "issue-triager",
 		description: "Sorts incoming issues every weekday morning.",
 		color: "green",
 		eyes: "arc",
@@ -314,6 +318,8 @@ export const bots: Bot[] = [
 		defaultProjectId: "0199a3a0-0000-7000-8000-0000000002b3",
 		name: "Linear Handler",
 		handle: "linear-handler",
+
+		address: "linear-handler",
 		description: "Reads and writes Linear on the team's behalf.",
 		color: "sky",
 		eyes: "pill",
@@ -342,6 +348,8 @@ export const personalAssistant: Bot = {
 	defaultProjectId: "0199a3a0-0000-7000-8000-0000000002bf",
 	name: "Personal Assistant",
 	handle: "personal-assistant",
+
+	address: "personal-assistant",
 	description: "Your guide to the workspace.",
 	color: "green",
 	eyes: "pill",

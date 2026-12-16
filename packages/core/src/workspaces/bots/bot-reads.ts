@@ -11,7 +11,14 @@ import { isBotMember, reachesBotFor } from "../../authorization/access.ts";
 import { type Actor, managesEveryBot } from "../../authorization/permissions.ts";
 import { query } from "../../database/database.ts";
 import { bot, botMember, member, membership, projectBot } from "../../database/schema.ts";
-import { creatorOf, defaultProjectIdOf, memberFacingBotRow, pinnedBy, toBot } from "./bot.ts";
+import {
+	botAddressFor,
+	creatorOf,
+	defaultProjectIdOf,
+	memberFacingBotRow,
+	pinnedBy,
+	toBot,
+} from "./bot.ts";
 import { SYSTEM_BOTS } from "./system-bots.ts";
 
 /**
@@ -89,6 +96,7 @@ const shownColumns = (actor: Actor) => ({
 	pinned: pinnedBy(bot.id, actor.memberId),
 	defaultProjectId: defaultProjectIdOf(bot.id),
 	createdBy: creatorOf(bot),
+	address: botAddressFor(actor.memberId),
 });
 
 function shownTo(
@@ -98,6 +106,7 @@ function shownTo(
 		pinned: boolean;
 		defaultProjectId: string;
 		createdBy: NamedMember | null;
+		address: string;
 	},
 	actor: Actor,
 ): Bot | undefined {
@@ -110,6 +119,7 @@ function shownTo(
 				privateMemberId: row.hasMember ? actor.memberId : null,
 				defaultProjectId: row.defaultProjectId,
 				createdBy: row.createdBy,
+				address: row.address,
 			},
 			{ actor, pinned: row.pinned },
 		)

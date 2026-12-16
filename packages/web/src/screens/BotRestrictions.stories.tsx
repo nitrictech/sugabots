@@ -35,7 +35,9 @@ const meta = preview.meta({
 
 /** PersonalBotConnectors shows which connectors an admin can switch off for someone else's personal bot. */
 export const PersonalBotConnectors = meta.story({
-	render: () => <StoryApp path={`/${storyWorkspace.slug}/bots/${personalBot.handle}/connectors`} />,
+	render: () => (
+		<StoryApp path={`/${storyWorkspace.slug}/bots/${personalBot.address}/connectors`} />
+	),
 	play: async ({ canvas }) => {
 		await expect(
 			await canvas.findByRole("switch", { name: "Turn off Linear", checked: true }),
