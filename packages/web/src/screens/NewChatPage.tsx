@@ -31,10 +31,13 @@ import { composerMentionable } from "./mentions.tsx";
 export function NewChatPage({
 	owner,
 	heading,
+	held,
 }: {
 	owner: ResourceOwner;
 	/** What the page asks in place of its greeting, as the workspace's home asks which bot to start with. */
 	heading?: ReactNode;
+	/** Why the draft can't be sent yet, said by the box, which keeps it until it can. */
+	held?: ReactNode;
 }) {
 	const chats = useChatStarter({ projectId: resourceProjectId(owner) });
 	const navigateToOwnerPage = useNavigateToOwnerPage();
@@ -120,7 +123,9 @@ export function NewChatPage({
 							onSubmit={submit}
 							submitLabel="Start chat"
 							sending={chats.isPending}
-							held={withoutModel.length > 0 && <BotsWithoutModelNotice bots={withoutModel} />}
+							held={
+								held || (withoutModel.length > 0 && <BotsWithoutModelNotice bots={withoutModel} />)
+							}
 							error={failed ? CHAT_NOT_STARTED : undefined}
 							mentionable={mentionable}
 						/>

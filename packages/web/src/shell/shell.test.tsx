@@ -1348,6 +1348,48 @@ describe("routes", () => {
 		expect(picker.getAttribute("aria-label")).toBe(`Bot: ${triager.name}`);
 	});
 
+	it("holds the new chat's draft for another bot once the bot it was for is deleted", async () => {
+		onWideScreen();
+		const namesake = { ...linear, name: triager.name };
+		client.api.bots.list.mockReturnValue(Effect.succeed([triager, namesake]));
+		const { queries } = mount("/suga");
+		await screen.findByRole("combobox", { name: `Bot: ${triager.name}` });
+		const composer = await screen.findByLabelText(`Message ${triager.name}`);
+		composer.textContent = "Plan the kickoff";
+		fireEvent.input(composer);
+		const startChat = screen.getByRole("button", { name: "Start chat" });
+		await waitFor(() => expect(startChat.hasAttribute("disabled")).toBe(false));
+
+		client.api.bots.list.mockReturnValue(Effect.succeed([namesake]));
+		await queries.invalidateQueries();
+		const picker = await screen.findByRole("combobox", { name: "Choose a bot" });
+		expect(startChat.hasAttribute("disabled")).toBe(true);
+
+		fireEvent.click(picker);
+		fireEvent.click(await screen.findByRole("option", { name: new RegExp(`^${namesake.name}`) }));
+		await waitFor(() => expect(picker.getAttribute("aria-label")).toBe(`Bot: ${namesake.name}`));
+		expect(startChat.hasAttribute("disabled")).toBe(false);
+		expect(composer.textContent).toBe("Plan the kickoff");
+	});
+
+	it("opens each workspace's new chat with that workspace's bot, coming back to one too", async () => {
+		onWideScreen();
+		const nitric = { ...workspace, id: "0199a3a0-0000-7000-8000-0000000000f9", slug: "nitric" };
+		const scout = { ...linear, id: "0199a3a0-0000-7000-8000-0000000000fa", name: "Scout" };
+		client.api.workspaces.list.mockReturnValue(Effect.succeed([workspace, nitric]));
+		client.api.bots.list.mockImplementation(({ params }) =>
+			Effect.succeed(params.workspace === nitric.id ? [scout] : [triager, linear]),
+		);
+		const { router } = mount("/suga");
+		await screen.findByRole("combobox", { name: `Bot: ${triager.name}` });
+
+		await router.navigate({ to: "/$workspace", params: { workspace: nitric.slug } });
+		await screen.findByRole("combobox", { name: `Bot: ${scout.name}` });
+		await router.navigate({ to: "/$workspace", params: { workspace: workspace.slug } });
+
+		await screen.findByRole("combobox", { name: `Bot: ${triager.name}` });
+	});
+
 	it("sends somebody signed out to the sign-in page, remembering where they were going", async () => {
 		const destination = `${linearPage}?message=0199a3a0-0000-7000-8000-0000000000aa`;
 		const { router } = mount(destination, { member: null });
