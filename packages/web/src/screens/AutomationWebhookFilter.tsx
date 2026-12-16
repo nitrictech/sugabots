@@ -10,15 +10,30 @@ import { Trash2 } from "lucide-react";
 import { useId, useState } from "react";
 import { failureMessage } from "@/lib/failure.ts";
 import { useSaving } from "@/lib/saving.ts";
-import { SettingsAddRow, SettingsGroup, SettingsRow } from "@/ui/patterns/settings-page.tsx";
-import { Alert } from "@/ui/primitives/alert.tsx";
+import {
+	SettingsAddRow,
+	SettingsGroup,
+	SettingsRow,
+	SettingsRowAlert,
+} from "@/ui/patterns/settings-page.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
+import {
+	Field,
+	FieldDescription,
+	FieldLabel,
+	FieldLegend,
+	FieldSet,
+} from "@/ui/primitives/field.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { Input } from "@/ui/primitives/input.tsx";
+import { Row } from "@/ui/primitives/layout.tsx";
+import { ListRow } from "@/ui/primitives/list-row.tsx";
 import { Textarea } from "@/ui/primitives/textarea.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
 
 const decodeFilterTest = Schema.decodeOption(webhookFilterTestSchema);
 
+/** Edit one webhook test at a time. A failed save leaves the draft open for another try. */
 export function FilterGroup({
 	filter,
 	onChange,
@@ -48,7 +63,7 @@ export function FilterGroup({
 	return (
 		<SettingsGroup
 			label="Filter"
-			note="Every test must pass. Paths join JSON keys with dots, such as data.labels.name. Each value is a separate alternative; commas and whitespace are matched literally."
+			note="Every test must pass. Join JSON keys with dots, as in data.labels.name. Commas and whitespace count as part of a value."
 		>
 			{filter.map((filterTest, index) =>
 				editing === index ? (
@@ -63,10 +78,15 @@ export function FilterGroup({
 					<SettingsRow
 						// biome-ignore lint/suspicious/noArrayIndexKey: saved rows hold no drafts; the active editor is keyed by its test.
 						key={index}
-						label={<span className="font-mono">{filterTest.path}</span>}
-						sub={filterTest.oneOf.map((value) => JSON.stringify(value)).join(", ")}
+						className="max-sm:flex-col max-sm:items-stretch max-sm:gap-2"
+						label={<code className="whitespace-pre-wrap wrap-anywhere">{filterTest.path}</code>}
+						sub={
+							<code className="whitespace-pre-wrap wrap-anywhere">
+								{filterTest.oneOf.map((value) => JSON.stringify(value)).join(", ")}
+							</code>
+						}
 						trailing={
-							<div className="flex items-center gap-2">
+							<Row gap={2} justify="end">
 								<Button
 									type="button"
 									variant="secondary"
@@ -84,7 +104,7 @@ export function FilterGroup({
 								>
 									<Trash2 />
 								</IconButton>
-							</div>
+							</Row>
 						}
 					/>
 				),
@@ -99,12 +119,14 @@ export function FilterGroup({
 				<SettingsAddRow label="Add test" onClick={() => beginEditing("new")} />
 			) : null}
 			{filter.length >= MAX_WEBHOOK_FILTER_TESTS && (
-				<p className="m-0 px-4 py-3 text-muted-foreground text-xs">
-					At most {MAX_WEBHOOK_FILTER_TESTS} tests.
-				</p>
+				<ListRow variant="message">
+					<Text as="p" tone="muted" size="xs">
+						At most {MAX_WEBHOOK_FILTER_TESTS} tests.
+					</Text>
+				</ListRow>
 			)}
 			{saving.failure !== undefined && (
-				<Alert variant="destructive">{failureMessage(saving.failure)}</Alert>
+				<SettingsRowAlert>{failureMessage(saving.failure)}</SettingsRowAlert>
 			)}
 		</SettingsGroup>
 	);
@@ -122,40 +144,24 @@ function FilterTestEditor({
 	onCancel: () => void;
 }) {
 	const pathId = useId();
+	const valuesHintId = useId();
 	const [path, setPath] = useState(filterTest?.path ?? "");
 	const [values, setValues] = useState(() =>
 		(filterTest?.oneOf ?? [""]).map((text) => ({ id: crypto.randomUUID(), text })),
 	);
 	const decoded = decodeFilterTest({ path, oneOf: values.map((value) => value.text) });
-	return (
-		<fieldset
-			disabled={pending}
-			className="m-0 flex min-w-0 flex-col gap-3 border-border border-b p-4 last:border-b-0"
-			onKeyDown={(event) => {
-				if (event.key === "Enter" && event.target instanceof HTMLInputElement)
-					event.preventDefault();
-			}}
-		>
-			<legend className="sr-only">{filterTest ? "Edit test" : "New test"}</legend>
-			<label htmlFor={pathId} className="text-foreground text-xs">
-				JSON path
-			</label>
-			<Input
-				id={pathId}
-				value={path}
-				onChange={(event) => setPath(event.target.value)}
-				maxLength={MAX_WEBHOOK_FILTER_TEXT_CHARACTERS}
-				autoComplete="off"
-				spellCheck={false}
-				placeholder="data.labels.name"
-				className="font-mono"
-			/>
+	const acceptedValues = (
+		<FieldSet className="min-w-0 gap-2">
+			<FieldLegend variant="label">Accepted values</FieldLegend>
+			<FieldDescription id={valuesHintId}>
+				Any one value can match. Leave a value blank to match an empty string.
+			</FieldDescription>
 			{values.map((value, index) => (
-				<div key={value.id} className="flex items-start gap-2">
+				<Row key={value.id} gap={2}>
 					<Textarea
 						aria-label={`Accepted value ${index + 1}`}
+						aria-describedby={valuesHintId}
 						value={value.text}
-						rows={1}
 						maxLength={MAX_WEBHOOK_FILTER_TEXT_CHARACTERS}
 						spellCheck={false}
 						onChange={(event) =>
@@ -165,7 +171,6 @@ function FilterTestEditor({
 								),
 							)
 						}
-						className="min-h-8 font-mono"
 					/>
 					<IconButton
 						label={`Remove value ${index + 1}`}
@@ -174,7 +179,7 @@ function FilterTestEditor({
 					>
 						<Trash2 />
 					</IconButton>
-				</div>
+				</Row>
 			))}
 			{values.length < MAX_WEBHOOK_FILTER_VALUES && (
 				<Button
@@ -187,23 +192,46 @@ function FilterTestEditor({
 					Add value
 				</Button>
 			)}
-			<p className="m-0 text-muted-foreground text-xs">
-				Any accepted value may match. An empty value matches an empty string.
-			</p>
-			<div className="flex justify-end gap-2">
-				<Button type="button" variant="secondary" onClick={onCancel}>
-					Cancel test
-				</Button>
-				<Button
-					type="button"
-					disabled={pending || Option.isNone(decoded)}
-					onClick={() => {
-						if (Option.isSome(decoded)) onSave(decoded.value);
-					}}
-				>
-					Save test
-				</Button>
-			</div>
-		</fieldset>
+		</FieldSet>
+	);
+
+	return (
+		<ListRow variant="message">
+			<FieldSet disabled={pending} className="min-w-0">
+				<legend className="sr-only">{filterTest ? "Edit test" : "New test"}</legend>
+				<Field>
+					<FieldLabel htmlFor={pathId}>JSON path</FieldLabel>
+					<Input
+						id={pathId}
+						autoFocus
+						value={path}
+						onChange={(event) => setPath(event.target.value)}
+						onKeyDown={(event) => {
+							// Only Save test commits the draft. Enter mustn't submit the surrounding trigger.
+							if (event.key === "Enter") event.preventDefault();
+						}}
+						maxLength={MAX_WEBHOOK_FILTER_TEXT_CHARACTERS}
+						autoComplete="off"
+						spellCheck={false}
+						placeholder="data.labels.name"
+					/>
+				</Field>
+				{acceptedValues}
+				<Row wrap justify="end" gap={2}>
+					<Button type="button" variant="secondary" onClick={onCancel}>
+						Cancel test
+					</Button>
+					<Button
+						type="button"
+						disabled={pending || Option.isNone(decoded)}
+						onClick={() => {
+							if (Option.isSome(decoded)) onSave(decoded.value);
+						}}
+					>
+						Save test
+					</Button>
+				</Row>
+			</FieldSet>
+		</ListRow>
 	);
 }
