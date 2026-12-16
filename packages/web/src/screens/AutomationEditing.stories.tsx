@@ -866,7 +866,9 @@ export const ChoosingDays = meta.story({
 		await userEvent.click(await canvas.findByRole("button", { name: "Add routine" }));
 		const dialog = within(await screen.findByRole("dialog", { name: "Routine" }));
 		await userEvent.click(dialog.getByRole("radio", { name: "Weekly" }));
-		await userEvent.click(dialog.getByRole("checkbox", { name: "Friday" }));
+		const friday = dialog.getByRole("button", { name: "Friday", pressed: false });
+		await userEvent.click(friday);
+		await expect(friday).toHaveAttribute("aria-pressed", "true");
 		await expect(dialog.getByText(/Runs every week on Mon and Fri at 9:00/)).toBeInTheDocument();
 		await userEvent.click(dialog.getByRole("button", { name: "Add routine" }));
 		await expect(

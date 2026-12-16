@@ -224,7 +224,7 @@ describe("a bot's automations", () => {
 		screen.getByText("No triggers");
 		const routine = await addRoutine();
 		fireEvent.click(within(routine).getByRole("radio", { name: "Weekly" }));
-		fireEvent.click(within(routine).getByRole("checkbox", { name: "Thursday" }));
+		fireEvent.click(within(routine).getByRole("button", { name: "Thursday", pressed: false }));
 		await pickTime(1, 10 * 60);
 		within(routine).getByText(/^Runs every week on Mon and Thu at 10:00, your time \(.+\)\.$/);
 		fireEvent.click(within(routine).getByRole("button", { name: "Add routine" }));

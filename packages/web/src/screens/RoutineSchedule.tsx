@@ -24,7 +24,10 @@ import {
 	SettingsRow,
 } from "@/ui/patterns/settings-page.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
+import { ButtonGroup } from "@/ui/primitives/button-group.tsx";
+import { FieldLegend, FieldSet } from "@/ui/primitives/field.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
+import { Row } from "@/ui/primitives/layout.tsx";
 import {
 	Select,
 	SelectContent,
@@ -32,6 +35,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/ui/primitives/select.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
 
 /** The most of each unit a routine can skip between runs. */
 const MAX_EVERY = { daily: MAX_EVERY_DAYS, weekly: MAX_EVERY_WEEKS, monthly: MAX_EVERY_MONTHS };
@@ -68,7 +72,7 @@ export function RoutineGroups({
 						label={reading.label}
 						sub={
 							<>
-								<code className="block font-mono text-muted-foreground">{reading.expression}</code>
+								<code className="block wrap-anywhere">{reading.expression}</code>
 								Pick a repeat to replace it.
 							</>
 						}
@@ -109,35 +113,33 @@ function RepeatRows({
 			/>
 			{schedule.repeat === "weekly" && (
 				<SettingsControlRow label="Days" stackOnPhone>
-					<fieldset className="m-0 flex min-w-0 gap-1.5 border-0 p-0 sm:ml-auto max-sm:justify-between">
-						<legend className="sr-only">Days</legend>
+					<FieldSet className="grid min-w-0 flex-1 grid-cols-7 gap-1">
+						<FieldLegend className="sr-only">Days</FieldLegend>
 						{DAY_OPTIONS.map((day) => {
 							const selected = schedule.days.includes(day.value);
 							return (
-								<label
+								<Button
 									key={day.value}
-									title={day.long}
-									className="focus-ring-within grid size-8 shrink-0 cursor-pointer place-items-center rounded-full bg-secondary font-medium text-xs text-foreground transition-colors has-checked:bg-primary has-checked:text-primary-foreground"
+									type="button"
+									variant={selected ? "default" : "outline"}
+									size="lg"
+									className="min-w-0"
+									aria-label={day.long}
+									aria-pressed={selected}
+									onClick={() =>
+										onChange({
+											...schedule,
+											days: selected
+												? schedule.days.filter((value) => value !== day.value)
+												: [...schedule.days, day.value],
+										})
+									}
 								>
-									<input
-										type="checkbox"
-										aria-label={day.long}
-										checked={selected}
-										onChange={() =>
-											onChange({
-												...schedule,
-												days: selected
-													? schedule.days.filter((value) => value !== day.value)
-													: [...schedule.days, day.value],
-											})
-										}
-										className="sr-only"
-									/>
-									<span aria-hidden>{day.letter}</span>
-								</label>
+									{day.long.slice(0, 2)}
+								</Button>
 							);
 						})}
-					</fieldset>
+					</FieldSet>
 				</SettingsControlRow>
 			)}
 			{schedule.repeat === "monthly" && (
@@ -177,8 +179,9 @@ function TimesRow({
 }) {
 	return (
 		<SettingsControlRow label="Times" stackOnPhone>
-			<ul className="m-0 flex flex-1 list-none flex-wrap gap-2 p-0">
+			<ul className="flex flex-1 flex-wrap gap-2">
 				{times.map((time, index) => {
+					const label = `Time ${index + 1}`;
 					const others = times.filter((_, other) => other !== index);
 					// A time read from cron can sit between the half hours; it stays pickable as it is.
 					const options = PICKABLE_TIMES.includes(time)
@@ -188,36 +191,41 @@ function TimesRow({
 						<li
 							// biome-ignore lint/suspicious/noArrayIndexKey: a time is its place in the list, so it keeps its chip, and its focus, as it changes to another time.
 							key={index}
-							className="flex items-center rounded-lg bg-secondary"
 						>
-							<TimeSelect
-								label={`Time ${index + 1}`}
-								value={time}
-								options={options}
-								taken={others}
-								onChange={(picked) =>
-									onChange(times.map((current, other) => (other === index ? picked : current)))
-								}
-							/>
-							{times.length > 1 ? (
-								<IconButton label={`Remove ${formatTime(time)}`} onClick={() => onChange(others)}>
-									<X />
-								</IconButton>
-							) : (
-								<span className="w-2" />
-							)}
+							<ButtonGroup aria-label={label}>
+								<TimeSelect
+									label={label}
+									value={time}
+									options={options}
+									taken={others}
+									onChange={(picked) =>
+										onChange(times.map((current, other) => (other === index ? picked : current)))
+									}
+								/>
+								{times.length > 1 && (
+									<IconButton
+										variant="outline"
+										size="icon"
+										shape="square"
+										label={`Remove ${formatTime(time)}`}
+										onClick={() => onChange(others)}
+									>
+										<X />
+									</IconButton>
+								)}
+							</ButtonGroup>
 						</li>
 					);
 				})}
 				{canAddTime(times) && (
 					<li>
 						<Button
-							size="sm"
+							variant="outline"
 							aria-label="Add a time"
 							onClick={() => onChange([...times, nextTime(times)])}
-							className="h-full rounded-lg"
 						>
-							+ Add
+							<Plus aria-hidden data-icon="inline-start" />
+							Add
 						</Button>
 					</li>
 				)}
@@ -253,7 +261,7 @@ function TimeSelect({
 				if (picked !== null) onChange(picked);
 			}}
 		>
-			<SelectTrigger aria-label={label} size="sm">
+			<SelectTrigger aria-label={label}>
 				<SelectValue />
 			</SelectTrigger>
 			<SelectContent alignItemWithTrigger={false} align="start" className="max-h-popover">
@@ -294,20 +302,19 @@ function StepperRow({
 }) {
 	return (
 		<SettingsControlRow label={label}>
-			<span className="flex flex-1 items-center justify-end gap-3">
+			<Row className="min-w-0 flex-1" justify="end" gap={2}>
 				<IconButton label={lessLabel} onClick={onLess} disabled={!onLess}>
 					<Minus strokeWidth={2.4} />
 				</IconButton>
-				<output
-					aria-label={label}
-					className="min-w-16 text-center font-semibold text-base text-foreground tabular-nums"
-				>
-					{value}
+				<output aria-label={label} className="min-w-16">
+					<Text className="block" align="center" weight="semibold" tabularNumbers>
+						{value}
+					</Text>
 				</output>
 				<IconButton label={moreLabel} onClick={onMore} disabled={!onMore}>
 					<Plus strokeWidth={2.4} />
 				</IconButton>
-			</span>
+			</Row>
 		</SettingsControlRow>
 	);
 }
