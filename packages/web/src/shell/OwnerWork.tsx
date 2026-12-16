@@ -29,6 +29,7 @@ import { useHideSidebar } from "@/lib/sidebar-open.tsx";
 import { outcomeOf, RunStatus } from "@/screens/AutomationRun.tsx";
 import { ParticipantFaces } from "@/screens/ParticipantFaces.tsx";
 import { formatElapsed } from "@/screens/tool-activity.ts";
+import { ChatContextMenu } from "@/shell/ChatContextMenu.tsx";
 import { Tip } from "@/ui/patterns/tip.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
 import { FoldSection } from "@/ui/primitives/fold-section.tsx";
@@ -331,7 +332,7 @@ function ChatEntry({
 	// Waiting on the viewer's approval is what Needs you already says.
 	const waitingOnViewer = needsYou && row.status?.kind === "waiting";
 	const statusBelow = working || waitingOnViewer ? undefined : row.status;
-	return (
+	const entry = (
 		// The row is its link; Resolve sits over the link's corner, as a button can't be inside a link.
 		<div className="group/chat relative">
 			<OwnerLink
@@ -414,6 +415,18 @@ function ChatEntry({
 			)}
 		</div>
 	);
+	return (
+		<ChatContextMenu
+			chatId={chat.id}
+			owner={owner}
+			name={chat.title}
+			unread={unread}
+			resolved={false}
+			setResolved={setResolved}
+		>
+			{entry}
+		</ChatContextMenu>
+	);
 }
 
 /**
@@ -441,7 +454,7 @@ function ResolvedEntry({
 	const about = (
 		<SpacedText parts={[talking, formatCount(row.messageCount, "message", "messages")]} />
 	);
-	return (
+	const entry = (
 		<div className="group/chat relative">
 			<Tip label={about} side="right" align="start">
 				<OwnerLink
@@ -496,6 +509,18 @@ function ResolvedEntry({
 			)}
 		</div>
 	);
+	return (
+		<ChatContextMenu
+			chatId={row.chat.id}
+			owner={owner}
+			name={row.chat.title}
+			unread={false}
+			resolved
+			setResolved={setResolved}
+		>
+			{entry}
+		</ChatContextMenu>
+	);
 }
 
 /**
@@ -527,7 +552,7 @@ function RunEntry({
 	const at = run.lastMovedAt;
 	const inTimesPlace = cn("shrink-0", mayChange && HIDE_TIME_WHEN_ACTION_VISIBLE);
 
-	return (
+	const entry = (
 		<div className="group/chat relative">
 			<OwnerLink
 				owner={owner}
@@ -610,6 +635,17 @@ function RunEntry({
 					</Button>
 				))}
 		</div>
+	);
+	return (
+		<ChatContextMenu
+			chatId={run.chatId}
+			owner={owner}
+			unread={unread}
+			resolved={resolved}
+			setResolved={setResolved}
+		>
+			{entry}
+		</ChatContextMenu>
 	);
 }
 
