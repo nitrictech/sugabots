@@ -1,9 +1,4 @@
 {
-	"packages/web/src/screens/ApprovalPage.tsx": {
-		"<h1> classes": 5,
-		"<p> classes": 6,
-		"<span> classes": 3
-	},
 	"packages/web/src/screens/AuthLayout.tsx": {
 		"<div> classes": 5,
 		"<h1> classes": 4,

@@ -11,14 +11,16 @@ import { closedApprovalMessage } from "@/lib/approvals.ts";
 import { useReviewToolCall } from "@/lib/chat-query.ts";
 import { useWorkspaceApprovals } from "@/lib/chats.ts";
 import { approvalsLink } from "@/lib/links.ts";
-import { formatListTime } from "@/lib/list-time.ts";
+import { formatTimeAfterVerb } from "@/lib/list-time.ts";
 import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import { toolTitle } from "@/lib/tool-names.ts";
 import { ConnectorMark } from "@/screens/connector-mark.tsx";
 import { ChatLink } from "@/shell/ChatLink.tsx";
 import { EmptyState } from "@/ui/patterns/empty-state.tsx";
+import { buttonVariants } from "@/ui/primitives/button.tsx";
+import { Row, Stack } from "@/ui/primitives/layout.tsx";
+import { Heading, Text } from "@/ui/primitives/typography.tsx";
 import { PageBack } from "./page-back.tsx";
-
 import { Answer, ApprovalDestination, ExactRequest } from "./ToolApprovalCard.tsx";
 import { awaitsApproval } from "./tool-activity.ts";
 
@@ -75,28 +77,22 @@ function ApprovalDetail({ found }: { found: ListedRequest }) {
 				className="mx-auto flex w-full max-w-4xl flex-col gap-4 px-8 pt-8 pb-8 max-md:gap-5 max-md:px-4 max-md:pt-safe-or-3"
 			>
 				<PageBack label="Approvals" render={back} />
-				<header className="flex flex-col gap-3">
-					<div className="flex items-center gap-3">
-						<span aria-hidden className="flex shrink-0">
-							<ConnectorMark
-								markId={connector?.markId}
-								name={toolSourceName}
-								icon={hostRequest?.icon}
-								size="sm"
-							/>
-						</span>
-						{/* On a phone, the title first, then one line of who asked, for what, where and when. */}
-						<div className="flex min-w-0 flex-col max-md:flex-col-reverse max-md:gap-1">
-							<span className="truncate text-muted-foreground text-xs max-md:whitespace-normal max-md:text-sm">
-								{hostRequest?.description ?? `${bot.name} wants to use ${toolSourceName}`}
-								<span className="ms-3 md:hidden">{askedIn}</span>
-							</span>
-							<h1 className="m-0 truncate font-semibold text-xl text-foreground leading-tight tracking-tight max-md:whitespace-normal">
-								{action}
-							</h1>
-						</div>
-					</div>
-					<p className="m-0 text-muted-foreground text-xs max-md:hidden">Asked {askedIn}</p>
+				<header className="flex items-start gap-3">
+					<ConnectorMark
+						markId={connector?.markId}
+						name={toolSourceName}
+						icon={hostRequest?.icon}
+						size="sm"
+					/>
+					<Stack gap={1} className="min-w-0 wrap-anywhere">
+						<Heading level={1}>{action}</Heading>
+						<Text size="sm">
+							{hostRequest?.description ?? `${bot.name} wants to use ${toolSourceName}`}
+						</Text>
+						<Text size="xs" tone="muted">
+							Asked {askedIn}
+						</Text>
+					</Stack>
 				</header>
 				<ApprovalDestination
 					botName={bot.name}
@@ -110,20 +106,19 @@ function ApprovalDetail({ found }: { found: ListedRequest }) {
 					waiting={call.approval?.status === "pending"}
 				/>
 				<ExactRequest input={call.input} />
-				<div className="flex flex-wrap items-center gap-3 pt-1 max-md:flex-col max-md:items-stretch max-md:gap-4">
+				<Row wrap justify="between" gap={3} className="max-md:flex-col max-md:items-stretch">
 					{answer && answer.status !== "closed" ? (
 						// Announced when the member has just answered it here.
 						<AnswerGiven answer={answer} announced={review.isSuccess} />
 					) : (
 						<PendingApprovalAnswer request={request} actionLabel={action} review={review} />
 					)}
-					<span className="flex-1 max-md:hidden" />
 					<RequestChatLink
 						request={request}
 						project={project}
-						className="focus-ring rounded-sm font-medium text-xs text-primary max-md:self-center max-md:py-2 max-md:text-sm"
+						className={buttonVariants({ variant: "ghost", className: "max-md:self-center" })}
 					/>
-				</div>
+				</Row>
 			</article>
 		</div>
 	);
@@ -147,9 +142,15 @@ export function PendingApprovalAnswer({
 	const { call, bot } = request;
 	if (!awaitsApproval(call)) {
 		return (
-			<p role={review.error ? "status" : undefined} className="m-0 text-xs text-muted-foreground">
+			<Text
+				as="p"
+				size="sm"
+				tone="muted"
+				role={review.error ? "status" : undefined}
+				className="wrap-anywhere"
+			>
 				{closedApprovalMessage(call, bot.name)}
-			</p>
+			</Text>
 		);
 	}
 	return (
@@ -173,9 +174,12 @@ function AnswerGiven({
 }) {
 	const allowed = answer.status === "allowed";
 	return (
-		<p
+		<Text
+			as="p"
+			size="sm"
+			tone="muted"
 			role={announced ? "status" : undefined}
-			className="m-0 flex items-center gap-1.5 text-xs text-muted-foreground"
+			className="flex items-center gap-1.5 wrap-anywhere"
 		>
 			{allowed ? (
 				<Check aria-hidden size={13} strokeWidth={2.8} />
@@ -184,8 +188,8 @@ function AnswerGiven({
 			)}
 			{allowed ? "Allowed" : "Denied"}
 			{answer.decidedByName && ` by ${answer.decidedByName}`}
-			{` at ${formatListTime(new Date(answer.decidedAt), new Date())}`}
-		</p>
+			{` ${formatTimeAfterVerb(new Date(answer.decidedAt), new Date())}`}
+		</Text>
 	);
 }
 
