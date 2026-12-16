@@ -1376,11 +1376,12 @@ describe("routes", () => {
 		fireEvent.click(screen.getByRole("button", { name: "Create bot" }));
 		const emails = await screen.findByLabelText("Email addresses");
 		fireEvent.change(emails, { target: { value: "jay@nitric.io" } });
-		fireEvent.keyDown(emails, { key: "Enter" });
-		fireEvent.change(emails, { target: { value: "not an address" } });
-		fireEvent.keyDown(emails, { key: "Enter" });
-		fireEvent.change(emails, { target: { value: "mara@nitric.io," } });
-		fireEvent.blur(emails);
+		fireEvent.click(screen.getByRole("button", { name: "Add" }));
+		fireEvent.change(emails, { target: { value: "mara@nitric.io invalid" } });
+		fireEvent.click(screen.getByRole("button", { name: /^Send/ }));
+		expect(screen.getByRole("alert").textContent).toContain("invalid");
+		expect(client.api.workspaces.invite).not.toHaveBeenCalled();
+		fireEvent.change(emails, { target: { value: "JAY@nitric.io mara@nitric.io" } });
 		fireEvent.click(screen.getByRole("button", { name: "Send 2 invitations" }));
 
 		await waitFor(() => {
@@ -1391,6 +1392,7 @@ describe("routes", () => {
 			}
 		});
 		await screen.findByRole("heading", { name: "Chief is ready" });
+		expect(client.api.workspaces.invite).toHaveBeenCalledTimes(2);
 	});
 
 	it("keeps only failed invitations when retrying workspace setup", async () => {
