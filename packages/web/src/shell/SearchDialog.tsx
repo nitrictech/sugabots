@@ -368,11 +368,16 @@ function SearchPanel({
 		void search.refetch();
 	}
 
+	const nameShared = (bot: Bot) =>
+		askable.some((other) => other.id !== bot.id && other.name === bot.name);
 	const ask = askable.map(
 		(bot): Row => ({
 			id: `ask:${bot.id}`,
 			label: `Ask ${bot.name}`,
-			detail: asking.isPending && asked?.bot.id === bot.id ? ["Starting a chat…"] : undefined,
+			detail: [
+				nameShared(bot) && `@${bot.handle}`,
+				asking.isPending && asked?.bot.id === bot.id && "Starting a chat…",
+			],
 			icon: <BotAvatar color={bot.color} eyes={bot.eyes} shape={bot.shape} size={16} />,
 			does: { kind: "ask", bot },
 		}),
