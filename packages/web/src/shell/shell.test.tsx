@@ -696,8 +696,7 @@ describe("the sidebar", () => {
 	it("opens each bot and project on the rail at the page open beside it, or at its home without that page", async () => {
 		onWideScreen();
 		client.api.computerProviders.access.mockReturnValue(Effect.succeed({ enabled: true }));
-		client.api.projectComputer.get.mockReturnValue(pendingAnswer().effect);
-		client.api.projectComputer.network.mockReturnValue(pendingAnswer().effect);
+		client.api.projectComputer.get.mockReturnValue(Effect.never);
 		const changed = new Map([
 			[
 				triager.id,

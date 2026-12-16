@@ -1,8 +1,8 @@
 import type { WrittenFile } from "@sugabots/contracts";
-import { act, fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen, within } from "@testing-library/react";
 import { Effect } from "effect";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { apiAnswers, mount, projects } from "@/api.test-support.tsx";
+import { apiAnswers, linear, mount, onWideScreen, projects, triager } from "@/api.test-support.tsx";
 import { client } from "@/client.test-support.ts";
 
 vi.mock("@/api.ts", () => import("@/client.test-support.ts"));
@@ -34,6 +34,46 @@ beforeEach(() => {
 	);
 	client.api.files.get.mockReturnValue(Effect.succeed(salesPlan));
 	client.api.files.versions.mockReturnValue(Effect.succeed([salesPlan.shownVersion]));
+});
+
+describe("switching projects and bots on the rail from Files", () => {
+	it("shows the next project's files without the previous project's filter", async () => {
+		onWideScreen();
+		const agenda = {
+			...salesPlan,
+			id: "0199a3a0-0000-7000-8000-000000000f03",
+			title: "Team agenda",
+		};
+		client.api.files.listInProject.mockImplementation(
+			({ params }: { params: { projectId: string } }) =>
+				Effect.succeed(params.projectId === teamProject.id ? [agenda] : [salesPlan]),
+		);
+		mount(`/suga/projects/${salesProject.slug}/files`);
+		fireEvent.change(await screen.findByRole("searchbox", { name: "Filter files" }), {
+			target: { value: "Sales" },
+		});
+
+		const rail = screen.getByRole("navigation", { name: "Projects and bots" });
+		fireEvent.click(within(rail).getByRole("link", { name: teamProject.name }));
+
+		await screen.findByText(agenda.title);
+	});
+
+	it("allows a new file while another bot's import is pending", async () => {
+		onWideScreen();
+		client.api.files.create.mockReturnValue(Effect.never);
+		mount(`/suga/bots/${linear.handle}/files`);
+		fireEvent.change(await screen.findByLabelText("Word or PowerPoint file"), {
+			target: { files: [new File([], "Report.docx")] },
+		});
+		expect(screen.getByRole("button", { name: /New file/ })).toHaveProperty("disabled", true);
+
+		const rail = screen.getByRole("navigation", { name: "Projects and bots" });
+		fireEvent.click(within(rail).getByRole("link", { name: triager.name }));
+
+		await screen.findByText(`No files from ${triager.name} yet`);
+		expect(screen.getByRole("button", { name: /New file/ })).toHaveProperty("disabled", false);
+	});
 });
 
 describe("a file opened by its address", () => {

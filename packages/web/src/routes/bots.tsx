@@ -213,7 +213,7 @@ export const botFilesRoute = createRoute({
 	path: "/files",
 	component: () => {
 		const owner = useBotRouteOwner();
-		return owner ? <FilesPage owner={owner} /> : null;
+		return owner ? <FilesPage key={owner.bot.id} owner={owner} /> : null;
 	},
 });
 

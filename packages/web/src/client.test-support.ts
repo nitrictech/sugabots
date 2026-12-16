@@ -113,7 +113,6 @@ export const client = {
 		},
 		projectComputer: {
 			get: vi.fn(),
-			network: vi.fn(),
 		},
 		connectors: {
 			list: vi.fn(),
@@ -153,6 +152,7 @@ export const client = {
 			decide: vi.fn(),
 		},
 		files: {
+			create: vi.fn(),
 			listInProject: vi.fn(),
 			get: vi.fn(),
 			versions: vi.fn(),
