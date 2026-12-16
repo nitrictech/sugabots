@@ -3,6 +3,9 @@
 	--font-sans: "Rubik Variable", Rubik, system-ui, sans-serif;
 	--font-mono: "JetBrains Mono Variable", ui-monospace, Menlo, monospace;
 	--text-xs: 0.8125rem;
+	--text-sm: 0.9375rem;
+	/* Keep the line box inside compact rows and controls as the type grows. */
+	--text-sm--line-height: 1.25rem;
 	--shadow-composer: 0 2px 3px #28221205, 0 8px 23px -7px #2f24141c;
 }
 
@@ -12,6 +15,7 @@
 }
 
 :root {
+	--radius: 0.75rem;
 	--card-foreground: var(--foreground);
 	--popover-foreground: var(--foreground);
 	--secondary-foreground: var(--foreground);
