@@ -1108,6 +1108,7 @@ export const UnclosedMarkupInAReply = meta.story({
 export const PeoplesMarkdown = meta.story({
 	tags: ["ai-generated"],
 	args: {
+		viewerId: member.id,
 		participants: [host, member],
 		messages: [
 			message(

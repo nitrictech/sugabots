@@ -7,7 +7,7 @@ import {
 } from "@sugabots/contracts";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Check, Copy, RotateCcw } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { failureMessage } from "@/lib/failure.ts";
 import { settingsSectionLink } from "@/lib/links.ts";
 import { useLivelinessChoice } from "@/lib/liveliness.tsx";
@@ -18,7 +18,7 @@ import { type SettingsLocation, sectionOf } from "@/lib/open-settings.ts";
 import { useProjects } from "@/lib/projects.ts";
 import { useReferralLink, useResetReferralLink } from "@/lib/referrals.ts";
 import { useSession, useSignOut, useUpdateName } from "@/lib/session.ts";
-import { type Theme, useTheme } from "@/lib/theme.ts";
+import { type ColorMode, darkThemes, lightThemes, useTheme } from "@/lib/theme.ts";
 import {
 	useDeleteWorkspace,
 	useMemberships,
@@ -31,6 +31,7 @@ import {
 import { DeleteDialog } from "@/ui/patterns/delete-dialog.tsx";
 import {
 	SettingsChoiceRow,
+	SettingsControlRow,
 	SettingsDanger,
 	SettingsGroup,
 	SettingsNameRow,
@@ -43,6 +44,14 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/ui/primitives/avatar.tsx"
 import { Button } from "@/ui/primitives/button.tsx";
 import { Row } from "@/ui/primitives/layout.tsx";
 import { ListRow, RowValue } from "@/ui/primitives/list-row.tsx";
+import {
+	Select,
+	SelectContent,
+	SelectGroup,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@/ui/primitives/select.tsx";
 import { Text } from "@/ui/primitives/typography.tsx";
 import { useCopy } from "@/ui/primitives/use-copy.ts";
 import { ComputerSettings } from "./ComputerSettings.tsx";
@@ -254,11 +263,50 @@ function GeneralSettings({
 	);
 }
 
-const themes: readonly { value: Theme; label: string }[] = [
-	{ value: "dark", label: "Dark" },
+const modes: readonly { value: ColorMode; label: string }[] = [
 	{ value: "light", label: "Light" },
+	{ value: "dark", label: "Dark" },
 	{ value: "system", label: "System" },
 ];
+
+/** Choose the palette for one mode, even while the other mode is active. */
+function ThemePicker<Value extends string>({
+	label,
+	options,
+	value,
+	onChange,
+}: {
+	label: string;
+	options: readonly { value: Value; label: string }[];
+	value: Value;
+	onChange: (value: Value) => void;
+}) {
+	const id = useId();
+	return (
+		<SettingsControlRow label={label} htmlFor={id}>
+			<Select
+				items={options}
+				value={value}
+				onValueChange={(next) => {
+					if (next !== null) onChange(next);
+				}}
+			>
+				<SelectTrigger id={id} className="ml-auto w-40 min-w-0">
+					<SelectValue />
+				</SelectTrigger>
+				<SelectContent alignItemWithTrigger={false} align="end">
+					<SelectGroup>
+						{options.map((option) => (
+							<SelectItem key={option.value} value={option.value}>
+								{option.label}
+							</SelectItem>
+						))}
+					</SelectGroup>
+				</SelectContent>
+			</Select>
+		</SettingsControlRow>
+	);
+}
 
 /** What each level is called in settings; every level must have a name, so a new one can't be left out. */
 const livelinessNames: Record<Liveliness, string> = {
@@ -276,7 +324,7 @@ function AccountSettings() {
 	const session = useSession();
 	const signOut = useSignOut();
 	const updateName = useUpdateName();
-	const [theme, setTheme] = useTheme();
+	const { mode, setMode, lightTheme, setLightTheme, darkTheme, setDarkTheme } = useTheme();
 	const [liveliness, setLiveliness] = useLivelinessChoice();
 	const openedFromCard = !useMediaQuery(SETTINGS_BESIDE);
 	const signedIn = session.member;
@@ -311,7 +359,19 @@ function AccountSettings() {
 				)}
 			</SettingsGroup>
 			<SettingsGroup label="Appearance">
-				<SettingsChoiceRow label="Theme" options={themes} value={theme} onChange={setTheme} />
+				<SettingsChoiceRow label="Mode" options={modes} value={mode} onChange={setMode} />
+				<ThemePicker
+					label="Light theme"
+					options={lightThemes}
+					value={lightTheme}
+					onChange={setLightTheme}
+				/>
+				<ThemePicker
+					label="Dark theme"
+					options={darkThemes}
+					value={darkTheme}
+					onChange={setDarkTheme}
+				/>
 				<SettingsChoiceRow
 					label="Bot face animations"
 					options={livelinessOptions}

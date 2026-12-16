@@ -74,7 +74,7 @@ export function IconRail({
 	const projectGroups = Map.groupBy(projects, ({ project }) => project.visibility);
 	const botGroups = Map.groupBy(bots, ({ bot }) => bot.visibility);
 	return (
-		<Sidebar collapsible="none" className="w-sidebar-icon-rail! border-r">
+		<Sidebar collapsible="none" data-icon-rail="" className="w-sidebar-icon-rail! border-r">
 			<SidebarHeader>
 				<SidebarMenu className="gap-0.5">
 					{search && (

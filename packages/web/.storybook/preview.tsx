@@ -11,10 +11,10 @@ import {
 import { setupWorker } from "msw/browser";
 import { HttpNetworkFrame } from "msw/experimental";
 import addonMsw from "msw-storybook-addon";
-import { useEffect, useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import { configure } from "storybook/test";
 import { INITIAL_VIEWPORTS } from "storybook/viewport";
-import { applyTheme } from "@/lib/theme.ts";
+import { applyTheme, darkThemes, lightThemes } from "@/lib/theme.ts";
 import { ToastProvider } from "@/ui/primitives/toast.tsx";
 import { TooltipProvider } from "@/ui/primitives/tooltip.tsx";
 import { waitForStillness } from "./stillness.ts";
@@ -52,7 +52,23 @@ export default definePreview({
 			description: "Application color scheme",
 			toolbar: {
 				icon: "circlehollow",
-				items: ["dark", "light", "system"],
+				items: ["light", "dark", "system"],
+				dynamicTitle: true,
+			},
+		},
+		lightTheme: {
+			description: "Palette used in light mode",
+			toolbar: {
+				icon: "sun",
+				items: lightThemes.map(({ value, label }) => ({ value, title: label })),
+				dynamicTitle: true,
+			},
+		},
+		darkTheme: {
+			description: "Palette used in dark mode",
+			toolbar: {
+				icon: "moon",
+				items: darkThemes.map(({ value, label }) => ({ value, title: label })),
 				dynamicTitle: true,
 			},
 		},
@@ -66,7 +82,12 @@ export default definePreview({
 		},
 	},
 	// Faces stay still unless a story or the toolbar asks, so runs are repeatable.
-	initialGlobals: { theme: "dark", liveliness: "off" },
+	initialGlobals: {
+		theme: "light",
+		lightTheme: lightThemes[0].value,
+		darkTheme: darkThemes[0].value,
+		liveliness: "off",
+	},
 	parameters: {
 		layout: "padded",
 		backgrounds: { disable: true },
@@ -138,7 +159,11 @@ export default definePreview({
 			return <RouterProvider router={router} />;
 		},
 		function AppTheme(Story, context) {
-			useEffect(() => applyTheme(context.globals.theme), [context.globals.theme]);
+			const { theme: mode, lightTheme, darkTheme } = context.globals;
+			useLayoutEffect(
+				() => applyTheme({ mode, lightTheme, darkTheme }),
+				[mode, lightTheme, darkTheme],
+			);
 			return (
 				<TooltipProvider>
 					<ToastProvider>

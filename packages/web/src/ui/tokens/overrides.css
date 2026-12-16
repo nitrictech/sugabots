@@ -3,6 +3,7 @@
 	--font-sans: "Rubik Variable", Rubik, system-ui, sans-serif;
 	--font-mono: "JetBrains Mono Variable", ui-monospace, Menlo, monospace;
 	--text-xs: 0.8125rem;
+	--shadow-composer: 0 2px 3px #28221205, 0 8px 23px -7px #2f24141c;
 }
 
 @theme inline {
@@ -10,15 +11,183 @@
 	--color-warning: var(--warning);
 }
 
-:root:not(.dark) {
-	/* Stock muted text on secondary surfaces and destructive text on a tint fall below 4.5:1. */
-	--muted-foreground: oklch(0.54 0 0);
-	--destructive: oklch(0.52 0.245 27.325);
-	--success: var(--color-green-800);
-	--warning: var(--color-amber-800);
+:root {
+	--card-foreground: var(--foreground);
+	--popover-foreground: var(--foreground);
+	--secondary-foreground: var(--foreground);
+	--sidebar-primary: var(--primary);
+	--sidebar-primary-foreground: var(--primary-foreground);
+	--sidebar-accent-foreground: var(--sidebar-foreground);
+	--sidebar-ring: var(--ring);
 }
 
+/* Paper steps from a sand rail through warm navigation to a white reading pane. */
+:root:not(.dark) {
+	--background: #ffffff;
+	--foreground: #171613;
+	--card: #ffffff;
+	--popover: #ffffff;
+	--primary: #292722;
+	--primary-foreground: #fffaf1;
+	--secondary: #f5f3ee;
+	--muted: #f7f5f1;
+	--muted-foreground: #635f57;
+	--accent: #f7e7d7;
+	--accent-foreground: #782c0f;
+	--border: #e7e5df;
+	--input: #d3cfc5;
+	--ring: #a83f17;
+	--destructive: #ae2131;
+	--success: var(--color-green-800);
+	--warning: var(--color-amber-800);
+
+	--sidebar: #f7f5ef;
+	--sidebar-foreground: var(--foreground);
+	--sidebar-accent: #ffdfbf;
+	--sidebar-accent-foreground: #4e2915;
+	--sidebar-border: #e4e0d6;
+	--rail: #efe5d1;
+	--rail-border: #d9ccb5;
+
+	--chart-1: #a83f17;
+	--chart-2: #f76931;
+	--chart-3: #257463;
+	--chart-4: #446da6;
+	--chart-5: #906800;
+}
+
+:root:not(.dark)[data-theme="oat"] {
+	--background: #faf8f2;
+	--primary: #252421;
+	--primary-foreground: #fff8ea;
+	--secondary: #f1ecdf;
+	--muted: #fbf4e8;
+	--muted-foreground: #514b41;
+	--accent: #ffdcc0;
+	--border: #e3dccd;
+	--input: #afa38e;
+
+	--sidebar: #efe5d1;
+	--sidebar-foreground: #22211d;
+	--sidebar-accent: #ffae72;
+	--sidebar-border: #d9ccb5;
+	--rail: #e5d5b6;
+	--rail-border: #c9b691;
+}
+
+:root:not(.dark)[data-theme="pistachio"] {
+	--background: #fcfbf2;
+	--foreground: #0b1910;
+	--primary: #123f30;
+	--primary-foreground: #f7ffe8;
+	--secondary: #e4f2d7;
+	--muted: #f1f8ea;
+	--muted-foreground: #405947;
+	--accent: #d6f1ba;
+	--accent-foreground: #154935;
+	--border: #dfe7d5;
+	--input: #a6b99c;
+	--ring: #26724b;
+
+	--sidebar: #e3f4c9;
+	--sidebar-foreground: #123f30;
+	--sidebar-accent: #b9e393;
+	--sidebar-accent-foreground: #123f30;
+	--sidebar-border: #c7deb3;
+	--rail: #cce9b3;
+	--rail-border: #b2d49a;
+
+	--chart-1: #26724b;
+	--chart-2: #f7754d;
+	--chart-3: #7160ab;
+}
+
+:root:not(.dark) [data-icon-rail] {
+	--sidebar: var(--rail);
+	--sidebar-border: var(--rail-border);
+	--border: var(--sidebar-border);
+}
+
+/* Espresso is the default for dark mode, including when following the system. */
 .dark {
+	--background: #1b1916;
+	--foreground: #f6efe3;
+	--card: #27241f;
+	--popover: #302b25;
+	--primary: #ffae72;
+	--primary-foreground: #321b0c;
+	--secondary: #3c332b;
+	--muted: #342e27;
+	--muted-foreground: #d1c0af;
+	--accent: #4e3629;
+	--accent-foreground: #ffdbbc;
+	--border: #463d34;
+	--input: #897664;
+	--ring: var(--primary);
+	--destructive: #ff9294;
 	--success: var(--color-green-400);
 	--warning: var(--color-amber-400);
+
+	--sidebar: #2c241e;
+	--sidebar-foreground: #fff0df;
+	--sidebar-accent: #633c26;
+	--sidebar-border: #493a2e;
+
+	--chart-1: var(--primary);
+	--chart-2: #f7784f;
+	--chart-3: #89d6b1;
+	--chart-4: #99c7fe;
+	--chart-5: #d3b5ff;
+}
+
+.dark[data-theme="pine"] {
+	--background: #101e1b;
+	--foreground: #edf7ef;
+	--card: #182a25;
+	--popover: #1d332c;
+	--primary: #bce990;
+	--primary-foreground: #142d1e;
+	--secondary: #29443a;
+	--muted: #213931;
+	--muted-foreground: #b4cfc1;
+	--accent: #284b3e;
+	--accent-foreground: #d8f9c5;
+	--border: #344d43;
+	--input: #6a8b7b;
+
+	--sidebar: #173129;
+	--sidebar-foreground: #eaf8e7;
+	--sidebar-accent: #2c5444;
+	--sidebar-border: #335246;
+
+	--chart-2: #4ac7aa;
+	--chart-3: #93c7ff;
+	--chart-4: #ffbb79;
+	--chart-5: #d4b2ff;
+}
+
+.dark[data-theme="dusk"] {
+	--background: #151827;
+	--foreground: #f1efff;
+	--card: #202338;
+	--popover: #292d44;
+	--primary: #c6bdff;
+	--primary-foreground: #241c48;
+	--secondary: #343951;
+	--muted: #2b3047;
+	--muted-foreground: #c4c6e3;
+	--accent: #393e64;
+	--accent-foreground: #e1dcff;
+	--border: #3c415e;
+	--input: #757da1;
+
+	--sidebar: #232845;
+	--sidebar-foreground: #f1efff;
+	--sidebar-accent: #404878;
+	--sidebar-border: #3c4162;
+
+	--chart-2: #8399ff;
+	--chart-3: #77d9d2;
+	--chart-4: #ffad85;
+	--chart-5: #f5a7d0;
 }

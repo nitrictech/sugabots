@@ -15,10 +15,8 @@ import {
 	useContext,
 	useEffect,
 	useId,
-	useMemo,
 	useRef,
 	useState,
-	useSyncExternalStore,
 } from "react";
 import { type PageAt, usePageAddress } from "@/lib/files.ts";
 import { FIT_HEIGHT_PX, FRAME_TOKENS } from "@/lib/page-frame.ts";
@@ -238,25 +236,21 @@ function useSeen(element: RefObject<HTMLElement | null>): boolean {
  * again when the theme there changes.
  */
 function useAppTheme(): PageTheme {
-	const colorScheme = useSyncExternalStore(onRootThemeChange, rootColorScheme);
-	return useMemo(() => ({ colorScheme, tokens: rootTokens() }), [colorScheme]);
+	const [theme, setTheme] = useState(rootTheme);
+	useEffect(() => {
+		const observer = new MutationObserver(() => setTheme(rootTheme()));
+		observer.observe(document.documentElement, { attributeFilter: ["data-theme"] });
+		return () => observer.disconnect();
+	}, []);
+	return theme;
 }
 
-function onRootThemeChange(notify: () => void): () => void {
-	const observer = new MutationObserver(notify);
-	observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
-	return () => observer.disconnect();
-}
-
-function rootColorScheme(): string {
-	return getComputedStyle(document.documentElement).colorScheme || "dark";
-}
-
-function rootTokens(): string {
+function rootTheme(): PageTheme {
 	const style = getComputedStyle(document.documentElement);
-	return Object.entries(FRAME_TOKENS)
+	const tokens = Object.entries(FRAME_TOKENS)
 		.map(([token, source]) => `${token}: ${style.getPropertyValue(source).trim()};`)
 		.join(" ");
+	return { colorScheme: style.colorScheme, tokens };
 }
 
 const POLICY_TAG = `<meta http-equiv="Content-Security-Policy" content="${PAGE_CONTENT_POLICY}">`;

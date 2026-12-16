@@ -43,9 +43,9 @@
 	"packages/web/src/screens/ChatMessages.tsx": {
 		"<article> classes": 6,
 		"<button> classes": 3,
-		"<div> classes": 35,
+		"<div> classes": 31,
 		"<header> classes": 5,
-		"<p> classes": 10,
+		"<p> classes": 9,
 		"<span> classes": 21,
 		"<time> classes": 1
 	},
