@@ -6,7 +6,11 @@ import { createPortal } from "react-dom";
 import { slideIndexAt } from "@/lib/deck.ts";
 import { SuggestionAuthor } from "@/lib/suggestion-author.ts";
 import { type PendingSuggestion, pendingSuggestions } from "@/lib/suggestions.ts";
-import { SectionLabel } from "@/ui/primitives/section-label.tsx";
+import { Button } from "@/ui/primitives/button.tsx";
+import { Row, Stack } from "@/ui/primitives/layout.tsx";
+import { ScrollArea } from "@/ui/primitives/scroll-area.tsx";
+import { Separator } from "@/ui/primitives/separator.tsx";
+import { Heading, Text } from "@/ui/primitives/typography.tsx";
 import { SettleButtons, SuggestionSentence } from "./live-editor-overlays.tsx";
 
 /**
@@ -67,50 +71,53 @@ export function FileChatSuggestions({
 		onShow(suggestion);
 	}
 	return createPortal(
-		<section
-			aria-label={SUGGESTIONS_HEADING}
-			className="flex max-h-48 shrink-0 flex-col border-border border-t"
-		>
-			<SectionLabel headingLevel={3} className="flex items-center gap-1.5 px-4 pt-2 pb-1">
-				<ListChecks aria-hidden size={13} className="shrink-0 text-suggestion" />
-				<span className="min-w-0 flex-1 truncate">{SUGGESTIONS_HEADING}</span>
-				{/* A list says how many it holds to assistive technology itself. */}
-				<span aria-hidden className="tabular-nums">
-					{listed.length}
-				</span>
-			</SectionLabel>
-			<ul className="m-0 min-h-0 list-none divide-y divide-border overflow-y-auto px-2 pb-1">
-				{listed.map(({ suggestion, slide }) => {
-					const { name: authorName } = authorOf(suggestion.by);
-					return (
-						<li key={suggestion.id}>
-							{/* biome-ignore lint/a11y/useSemanticElements: a fieldset draws a border and legend this has no use for. */}
-							<div
-								role="group"
-								aria-label={`Suggestion from ${authorName}`}
-								className="flex flex-col gap-1.5 px-2 py-2"
-							>
-								<p className="m-0 line-clamp-2 text-foreground text-xs">
-									<SuggestionSentence suggestion={suggestion} authorName={authorName} />
-								</p>
-								<div className="flex items-center gap-2">
-									<button
-										type="button"
-										onClick={() => show(suggestion)}
-										className="focus-ring mr-auto min-w-0 truncate rounded-sm text-muted-foreground text-xs underline-offset-2 hover:text-foreground hover:underline"
-									>
-										{slide === undefined ? "Show" : `Slide ${slide}`}
-									</button>
-									<SettleButtons
-										onAccept={() => onSettle(suggestion.id, "accept")}
-										onUndo={() => onSettle(suggestion.id, "reject")}
-									/>
-								</div>
-							</div>
-						</li>
-					);
-				})}
-			</ul>
+		<section aria-label={SUGGESTIONS_HEADING} className="flex max-h-48 flex-col sm:max-h-56">
+			<Separator />
+			<header className="px-4 pt-2 pb-1">
+				<Heading level={3} variant="label" className="flex items-center gap-1.5">
+					<ListChecks aria-hidden size={14} className="shrink-0" />
+					{SUGGESTIONS_HEADING}
+					<Text aria-hidden tabularNumbers className="ml-auto">
+						{listed.length}
+					</Text>
+				</Heading>
+			</header>
+			<ScrollArea className="grid min-h-0">
+				<ul className="px-4">
+					{listed.map(({ suggestion, slide }, index) => {
+						const { name: authorName } = authorOf(suggestion.by);
+						return (
+							<li key={suggestion.id}>
+								{index > 0 && <Separator />}
+								<Stack
+									role="group"
+									aria-label={`Suggestion from ${authorName}`}
+									gap={2}
+									className="my-2"
+								>
+									<Text as="p" size="sm" className="wrap-anywhere">
+										<SuggestionSentence suggestion={suggestion} authorName={authorName} />
+									</Text>
+									<Row wrap gap={2}>
+										<Button
+											variant="secondary"
+											size="sm"
+											onClick={() => show(suggestion)}
+											className="mr-auto"
+										>
+											{slide === undefined ? "Show" : `Slide ${slide}`}
+										</Button>
+										<SettleButtons
+											onAccept={() => onSettle(suggestion.id, "accept")}
+											onUndo={() => onSettle(suggestion.id, "reject")}
+										/>
+									</Row>
+								</Stack>
+							</li>
+						);
+					})}
+				</ul>
+			</ScrollArea>
 		</section>,
 		inChat.list,
 	);
