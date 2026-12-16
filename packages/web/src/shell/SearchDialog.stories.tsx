@@ -5,7 +5,13 @@ import { expect, screen, spyOn, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
 import { chatFileUrl } from "@/lib/chat-files.ts";
 import { IS_MAC } from "@/lib/platform.ts";
-import { chief, engineering, growthDesk, storyBots } from "@/shell/story-fixtures.test-support.ts";
+import {
+	chief,
+	engineering,
+	growthDesk,
+	storyBots,
+	tripPlanner,
+} from "@/shell/story-fixtures.test-support.ts";
 import {
 	appHandlers,
 	chatPath,
@@ -21,8 +27,8 @@ import {
 /*
  * One search for the app, opened from the sidebar or with ⌘K: the chats,
  * messages, automations and files the member reaches, found by
- * `workspaces.search` as they type, and below them, always, asking their
- * Personal Assistant.
+ * `workspaces.search` as they type, and below them, always, asking one of
+ * their personal bots.
  */
 
 const API = import.meta.env.VITE_API_URL as string;
@@ -31,7 +37,7 @@ const SHORTCUT = IS_MAC ? "{Meta>}k{/Meta}" : "{Control>}k{/Control}";
 const QUESTION = "What did we decide about pricing?";
 /** A question longer than a search looks for. */
 const LONG_QUESTION = `Summarize this for me: ${"The pricing page needs a new plan. ".repeat(6)}`;
-const ASK = /^Ask your Personal Assistant/;
+const ASK = new RegExp(`^Ask ${chief.name}`);
 /** Where this browser keeps whether the sidebar is put away. */
 /** Where this browser keeps the chats the story's member opened last in its workspace. */
 const RECENT_CHATS_KEY = `sugabots-recent-chats:${storyMember.id}:${storyWorkspace.id}`;
@@ -519,8 +525,8 @@ export const AnAttachment = meta.story({
 	},
 });
 
-/** Nothing matches a question, so Enter asks it of the member's Personal Assistant, in a new chat. */
-export const AskTheAssistant = meta.story({
+/** Nothing matches a question, so Enter asks it of the member's personal bot, in a new chat. */
+export const AskAPersonalBot = meta.story({
 	render: () => <StoryApp path={APPROVALS} />,
 	play: async ({ canvas, userEvent }) => {
 		const { dialog, box } = await openFromTheSidebar(canvas, userEvent);
@@ -543,7 +549,7 @@ export const AskTheAssistant = meta.story({
 	},
 });
 
-/** Too long to search, what is typed can still be asked of the member's Personal Assistant. */
+/** Too long to search, what is typed can still be asked of the member's personal bot. */
 export const TooLongToSearch = meta.story({
 	render: () => <StoryApp path={APPROVALS} />,
 	play: async ({ canvas, userEvent }) => {
@@ -556,6 +562,44 @@ export const TooLongToSearch = meta.story({
 		await userEvent.keyboard("{Enter}");
 		await waitFor(() =>
 			expect(asked).toEqual({ projectId: chief.defaultProjectId, message: LONG_QUESTION.trim() }),
+		);
+	},
+});
+
+/**
+ * The member's personal bots are asked in the order they last chatted with
+ * them, then oldest first, and Enter asks the one they chatted with last.
+ */
+export const AskTheBotChattedWithLast = meta.story({
+	render: () => <StoryApp path={APPROVALS} />,
+	beforeEach({ msw }) {
+		msw.use(...appHandlers({ bots: [...storyBots, tripPlanner] }));
+		localStorage.setItem(
+			RECENT_CHATS_KEY,
+			JSON.stringify([
+				{
+					chatId: storyChatFor(tripPlanner).id,
+					projectId: tripPlanner.defaultProjectId,
+					title: "Lisbon",
+				},
+			]),
+		);
+	},
+	play: async ({ canvas, userEvent }) => {
+		const { dialog, box } = await openFromTheSidebar(canvas, userEvent);
+		await userEvent.type(box, QUESTION);
+		await waitFor(() =>
+			expect(within(dialog).getByRole("status")).toHaveTextContent("Nothing matches"),
+		);
+		const options = within(dialog).getAllByRole("option");
+		await expect(options.map((option) => option.textContent)).toEqual([
+			`Ask ${tripPlanner.name}`,
+			`Ask ${chief.name}`,
+		]);
+		await waitFor(() => expect(options[0]).toHaveAttribute("data-highlighted"));
+		await userEvent.keyboard("{Enter}");
+		await waitFor(() =>
+			expect(asked).toEqual({ projectId: tripPlanner.defaultProjectId, message: QUESTION }),
 		);
 	},
 });
@@ -590,8 +634,8 @@ export const TooSlow = meta.story({
 let holdNextSearch = false;
 
 /**
- * After a search fails, Enter tries it again rather than ask the Personal
- * Assistant, though asking is the only row left, and so does Try again, which
+ * After a search fails, Enter tries it again rather than ask a personal bot,
+ * though asking is the only row left, and so does Try again, which
  * gives the box the focus back; moving to asking first asks.
  */
 export const EnterAfterAFailure = meta.story({
@@ -785,11 +829,11 @@ export const FromTheRail = meta.story({
 	},
 });
 
-/** A member with no Personal Assistant has nothing to ask, so a search that finds nothing says only that. */
-export const WithoutAnAssistant = meta.story({
+/** A member with no personal bot has nothing to ask, so a search that finds nothing says only that. */
+export const WithoutAPersonalBot = meta.story({
 	render: () => <StoryApp path={APPROVALS} />,
 	beforeEach({ msw }) {
-		msw.use(...appHandlers({ bots: storyBots.filter((bot) => !bot.assistant) }));
+		msw.use(...appHandlers({ bots: storyBots.filter((bot) => bot.visibility !== "personal") }));
 	},
 	play: async ({ canvas, userEvent }) => {
 		const { dialog, box } = await openFromTheSidebar(canvas, userEvent);
