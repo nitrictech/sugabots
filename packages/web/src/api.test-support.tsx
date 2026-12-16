@@ -177,9 +177,9 @@ export const projects: Project[] = [
 		leadBotId: "0199a3a0-0000-7000-8000-0000000000b1",
 		isMember: true,
 		permissions: ADMIN_IN_PROJECT,
-		// As the API counts what `apiAnswers` lists of it: nobody, and two bots.
+		// As the API counts what `apiAnswers` lists of it: nobody, and three bots.
 		memberCount: 0,
-		botCount: 2,
+		botCount: 3,
 		createdAt: "2026-09-09T00:00:00.000Z",
 	},
 	{
@@ -194,9 +194,9 @@ export const projects: Project[] = [
 		leadBotId: "0199a3a0-0000-7000-8000-0000000000b1",
 		isMember: true,
 		permissions: ADMIN_IN_PROJECT,
-		// As the API counts what `apiAnswers` lists of it: nobody, and two bots.
+		// As the API counts what `apiAnswers` lists of it: nobody, and three bots.
 		memberCount: 0,
-		botCount: 2,
+		botCount: 3,
 		createdAt: "2026-09-09T00:00:00.000Z",
 	},
 ];
@@ -335,6 +335,7 @@ export const bots: Bot[] = [
 
 export const linear = bots[2] as Bot;
 export const triager = bots[1] as Bot;
+export const research = bots[0] as Bot;
 
 /** Sam's Personal Assistant, which the default `bots` answer includes. */
 export const personalAssistant: Bot = {
@@ -495,8 +496,6 @@ export function apiAnswers({ role = "admin" }: { role?: WorkspaceRole } = {}): v
 	client.api.projects.listMembersReaching.mockReturnValue(
 		Effect.succeed([testMember({ id: sam.id, name: sam.name })]),
 	);
-	// Both of the seed's Suga-Team bots are in each project.
-	client.api.projects.listBots.mockReturnValue(Effect.succeed([triager, linear]));
 	// An administrator manages every bot; anyone else only uses the seed's, which they did not make.
 	const onBot = administersWorkspace(role)
 		? MANAGER_OF_BOT
@@ -506,12 +505,10 @@ export function apiAnswers({ role = "admin" }: { role?: WorkspaceRole } = {}): v
 					resources: { ...USER_OF_BOT.resources, runAutomations: false, useDesktop: false },
 				}
 			: USER_OF_BOT;
-	client.api.bots.list.mockReturnValue(
-		Effect.succeed([
-			...bots.map((bot) => ({ ...bot, permissions: onBot }) satisfies Bot),
-			personalAssistant,
-		]),
-	);
+	const workspaceBots = bots.map((bot) => ({ ...bot, permissions: onBot }) satisfies Bot);
+	client.api.bots.list.mockReturnValue(Effect.succeed([...workspaceBots, personalAssistant]));
+	// Both projects include all three bots, including their lead, Customer Research.
+	client.api.projects.listBots.mockReturnValue(Effect.succeed(workspaceBots));
 	client.api.systemBots.list.mockReturnValue(Effect.succeed(systemBots));
 	serveConnectors();
 	client.api.automations.list.mockReturnValue(Effect.succeed([]));

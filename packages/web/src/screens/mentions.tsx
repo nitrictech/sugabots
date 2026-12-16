@@ -151,7 +151,7 @@ export function MentionChip({
 			data-mention-chip
 			style={bot ? { ...botColorVariables(bot.color), ...rest.style } : rest.style}
 			className={cn(
-				"focus-ring mx-px inline-flex cursor-pointer items-baseline gap-1 rounded-md px-1.5 font-medium leading-normal transition hover:brightness-125",
+				"focus-ring mx-px inline-flex max-w-full cursor-pointer items-baseline gap-1 rounded-md px-1.5 font-medium leading-normal transition hover:brightness-125",
 				bot ? "bg-bot-tint text-bot-text" : "bg-foreground/10 text-foreground",
 				className,
 			)}
@@ -166,7 +166,7 @@ export function MentionChip({
 						className="shrink-0 self-center"
 					/>
 					<span className="sr-only">@</span>
-					{target.name}
+					<span className="truncate">{target.name}</span>
 				</>
 			) : (
 				`@${target.handle}`

@@ -379,7 +379,7 @@ export function MentionEditor({
 						tabIndex={0}
 						aria-haspopup="dialog"
 						aria-expanded={false}
-						className="select-none"
+						className="mx-0 select-none"
 					/>
 				)),
 				templates,

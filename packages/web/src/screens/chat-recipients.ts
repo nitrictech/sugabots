@@ -1,4 +1,5 @@
 import {
+	type Bot,
 	type BotParticipant,
 	type ChatDetails,
 	type ChatKind,
@@ -13,6 +14,7 @@ import {
 } from "@sugabots/contracts";
 import type { Dispatch, SetStateAction } from "react";
 import { useTakenOffRecipients } from "@/lib/chat-draft.ts";
+import { listNames } from "@/lib/name-list.ts";
 import { chooseRestoredBots, useUnsentMessages } from "@/lib/unsent-messages.ts";
 import { botsNamed } from "./mentions.tsx";
 
@@ -206,11 +208,37 @@ export function draftAudience({
 	};
 }
 
-/** The bots that must reply to the draft, which the server refuses it for if any has no model. */
-export function requiredRepliers(floor: DraftFloor): BotParticipant[] {
-	if (floor.kind === "bots") return floor.bots;
-	if (floor.kind === "lead") return [floor.lead];
-	return [];
+/**
+ * What the composer shows for this turn. All required bots need a model to send.
+ * If several answer, show the first model and name every bot in turn order.
+ */
+export function draftReplies(floor: DraftFloor, roster: readonly Bot[]) {
+	const repliers = floor.kind === "bots" ? floor.bots : floor.kind === "lead" ? [floor.lead] : [];
+	const records = repliers.map(({ id }) => roster.find((bot) => bot.id === id));
+	const withoutModel = records.filter((bot): bot is Bot => bot?.model === null);
+	return {
+		repliers,
+		withoutModel,
+		model: records[0]?.model ?? undefined,
+		hint: withoutModel.length === 0 ? replyHint(floor, repliers) : undefined,
+	};
+}
+
+function replyHint(floor: DraftFloor, repliers: readonly BotParticipant[]): string | undefined {
+	switch (floor.kind) {
+		case "bots":
+		case "lead":
+			return `${listNames(
+				repliers.map((bot) => bot.name),
+				{ maxNamed: Number.POSITIVE_INFINITY },
+			)} will reply here.`;
+		case "leadMayReply":
+			return `${floor.lead.name} may reply.`;
+		case "leadWontReply":
+			return `${floor.lead.name} won't reply.`;
+		case "nobody":
+			return undefined;
+	}
 }
 
 /** `floor` as the composer shows it, with each bot it names among `bots` or the `lead`. */
