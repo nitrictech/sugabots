@@ -33,8 +33,6 @@
 	container-type: size;
 }
 @custom-variant short-view (@container (height < 26rem));
-/* Only tighten the dialog bars when their usual padding would crowd out a two-line field. */
-@custom-variant short-dialog (@container dialog (height < 14rem));
 
 @utility h-above-tab-bar {
 	height: calc(100% - var(--tab-bar-space, 0px));

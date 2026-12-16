@@ -1,12 +1,12 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 // The dialog is portalled to the body, so reaching it means `screen`.
-import { expect, fn, screen, waitFor, within } from "storybook/test";
+import { expect, fn, screen, type UserEventObject, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
 import { Button } from "@/ui/primitives/button.tsx";
 import { Dialog } from "@/ui/primitives/dialog.tsx";
 import { NewProjectDialog } from "./NewProject.tsx";
-import { growthDesk, projectsWithBots, revenue } from "./story-fixtures.test-support.ts";
+import { growthDesk, revenue, storyBots } from "./story-fixtures.test-support.ts";
 
 const WORKSPACE = revenue.workspaceId;
 
@@ -15,12 +15,9 @@ function Preview({ children }: { children: React.ReactNode }) {
 		const client = new QueryClient({
 			defaultOptions: { queries: { retry: false, staleTime: Infinity } },
 		});
-		// The roster the lead bot is chosen from.
 		client.setQueryData(["workspaces"], [{ id: WORKSPACE, name: "Nitric", slug: "nitric" }]);
-		client.setQueryData(
-			["bots", WORKSPACE],
-			projectsWithBots.flatMap(({ bots }) => bots),
-		);
+		client.setQueryData(["projects", WORKSPACE], []);
+		client.setQueryData(["bots", WORKSPACE], storyBots);
 		return client;
 	});
 	useEffect(() => () => queryClient.clear(), [queryClient]);
@@ -100,6 +97,43 @@ export const Canceled = meta.story({
 		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 		await waitFor(() => expect(opener).toHaveFocus());
 	},
+});
+
+async function checkNameAndActions(userEvent: UserEventObject, dismiss: "Cancel" | "Close") {
+	const dialog = await screen.findByRole("dialog", { name: "New project" });
+	const form = within(dialog);
+	const name = form.getByLabelText("Project name");
+	const cancel = form.getByRole("button", { name: dismiss });
+	const create = form.getByRole("button", { name: "Create project" });
+	await userEvent.click(name);
+
+	for (const height of [145, 120]) {
+		dialog.style.setProperty("--visible-height", `${height}px`);
+		await waitFor(() => {
+			expect(name).toHaveFocus();
+			for (const control of [name, cancel, create]) {
+				const { left, width, top, bottom } = control.getBoundingClientRect();
+				expect(top).toBeGreaterThanOrEqual(0);
+				expect(bottom).toBeLessThanOrEqual(height);
+				// A control above the keyboard can still be clipped by the scrolling body.
+				const x = left + width / 2;
+				expect(control.contains(document.elementFromPoint(x, top + 1))).toBe(true);
+				expect(control.contains(document.elementFromPoint(x, bottom - 1))).toBe(true);
+			}
+		});
+	}
+}
+
+/** The keyboard can leave room for just one field between the title and actions. */
+export const NameAboveTheKeyboard = meta.story({
+	globals: { viewport: { value: "ipad11p", isRotated: false } },
+	play: ({ userEvent }) => checkNameAndActions(userEvent, "Cancel"),
+});
+
+/** A narrower phone on its side keeps Close in the title bar and Create project at the bottom. */
+export const PhoneOnItsSide = meta.story({
+	globals: { viewport: { value: "phoneOnItsSide", isRotated: false } },
+	play: ({ userEvent }) => checkNameAndActions(userEvent, "Close"),
 });
 
 /** Description stays between the title and Create project when the keyboard opens. */

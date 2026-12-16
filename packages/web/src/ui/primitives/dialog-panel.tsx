@@ -50,7 +50,12 @@ export function DialogTitleBar({
 	end?: ReactNode;
 }) {
 	return (
-		<header className="grid grid-cols-centered items-center gap-3 px-4 pt-4 pb-3 max-md:pt-safe-or-4 short-dialog:pt-safe-or-1 short-dialog:pb-1">
+		<header
+			className={cn(
+				"grid grid-cols-centered items-center gap-3 px-4 pt-(--dialog-padding) pb-(--dialog-title-gap) max-md:pt-safe-or-4",
+				"short-dialog:pt-safe-or-1 short-dialog:pb-1 single-line-dialog:pt-safe single-line-dialog:pb-0",
+			)}
+		>
 			{/* `flex`: an inline span would set Back on a line of text, taller than the title, so the bar would grow with it. */}
 			<span className="flex justify-self-start">{start}</span>
 			<DialogTitle className="min-w-0 wrap-anywhere text-center font-semibold text-sm text-foreground max-md:text-base">
@@ -70,7 +75,7 @@ export function DialogBody({ className, ...props }: ContentProps) {
 			// `min-h-0`: a flex item is otherwise at least as tall as its content, so a long body would make
 			// the panel taller than the screen instead of scrolling inside it.
 			className={cn(
-				"flex min-h-0 flex-col overflow-x-hidden overflow-y-auto px-4 pt-1 pb-5 max-md:flex-1",
+				"flex min-h-0 flex-col overflow-x-hidden overflow-y-auto px-4 pt-1 pb-5 md:scroll-py-1 max-md:flex-1",
 				className,
 			)}
 		/>
@@ -83,7 +88,8 @@ export function DialogActions({ className, ...props }: ContentProps) {
 		<footer
 			{...props}
 			className={cn(
-				"flex justify-end gap-2 px-4 pb-4 max-md:mt-auto max-md:pt-3 max-md:pb-safe-or-4 short-dialog:pt-1 short-dialog:pb-safe-or-3 max-md:*:h-11 max-md:*:flex-1 max-md:*:text-sm",
+				"flex justify-end gap-2 px-4 pb-(--dialog-padding) max-md:mt-auto max-md:pt-3 max-md:pb-safe-or-4 max-md:*:h-11 max-md:*:flex-1 max-md:*:text-sm",
+				"short-dialog:pt-1 short-dialog:pb-safe-or-3 single-line-dialog:pt-0 single-line-dialog:pb-safe single-line-dialog:*:h-9",
 				className,
 			)}
 		/>
