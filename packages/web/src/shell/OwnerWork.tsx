@@ -101,7 +101,7 @@ export function OwnerWork({
 		shownRuns.length === 0 &&
 		resolved.length === 0;
 	return (
-		<div className="flex min-h-0 flex-1 flex-col">
+		<div className="flex flex-1 flex-col">
 			<div className={cn("flex flex-col gap-3", className)}>
 				{/* Sized as a row of the sidebar, as the pages above it are. */}
 				{nothing && (
