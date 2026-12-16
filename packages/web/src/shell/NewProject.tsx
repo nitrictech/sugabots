@@ -189,7 +189,7 @@ export function NewProjectDialog({
 							onChange={(event) => setDescription(event.target.value)}
 							placeholder="What is this project for?"
 							maxLength={PROJECT_DESCRIPTION_MAX_LENGTH}
-							rows={3}
+							className="max-md:field-sizing-fixed pointer-coarse:field-sizing-fixed"
 						/>
 					</Field>
 				</FieldGroup>

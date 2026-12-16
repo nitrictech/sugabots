@@ -2,6 +2,7 @@ import { cn } from "cn";
 import type { ComponentProps, ReactNode } from "react";
 import type { ContentProps } from "./content.ts";
 import { DialogContent, DialogTitle } from "./dialog.tsx";
+import { keepFocusedFieldInView } from "./phone-fields.ts";
 
 const widths = {
 	compact: "md:max-w-sm",
@@ -30,7 +31,7 @@ export function DialogPanel({
 				layout === "choices"
 					? "rounded-3xl sm:max-w-96"
 					: [
-							"max-w-none sm:max-w-none max-md:inset-0 max-md:h-visible max-md:max-h-none max-md:translate-x-0 max-md:translate-y-0 max-md:rounded-none",
+							"mt-(--visible-top) max-w-none transition-none sm:max-w-none max-md:inset-0 max-md:h-visible max-md:max-h-none max-md:translate-x-0 max-md:translate-y-0 max-md:rounded-none max-md:@container-size",
 							widths[width],
 						],
 			)}
@@ -49,7 +50,7 @@ export function DialogTitleBar({
 	end?: ReactNode;
 }) {
 	return (
-		<header className="grid grid-cols-centered items-center gap-3 px-4 pt-4 pb-3 max-md:pt-safe-or-4">
+		<header className="grid grid-cols-centered items-center gap-3 px-4 pt-4 pb-3 max-md:pt-safe-or-4 max-md:short-view:pt-safe-or-1 max-md:short-view:pb-1">
 			{/* `flex`: an inline span would set Back on a line of text, taller than the title, so the bar would grow with it. */}
 			<span className="flex justify-self-start">{start}</span>
 			<DialogTitle className="min-w-0 wrap-anywhere text-center font-semibold text-sm text-foreground max-md:text-base">
@@ -65,6 +66,7 @@ export function DialogBody({ className, ...props }: ContentProps) {
 	return (
 		<div
 			{...props}
+			ref={keepFocusedFieldInView}
 			// `min-h-0`: a flex item is otherwise at least as tall as its content, so a long body would make
 			// the panel taller than the screen instead of scrolling inside it.
 			className={cn(
@@ -81,7 +83,7 @@ export function DialogActions({ className, ...props }: ContentProps) {
 		<footer
 			{...props}
 			className={cn(
-				"flex justify-end gap-2 px-4 pb-4 max-md:mt-auto max-md:pt-3 max-md:pb-safe-or-4 max-md:*:h-11 max-md:*:flex-1 max-md:*:text-sm",
+				"flex justify-end gap-2 px-4 pb-4 max-md:mt-auto max-md:pt-3 max-md:pb-safe-or-4 max-md:short-view:pt-1 max-md:short-view:pb-safe-or-3 max-md:*:h-11 max-md:*:flex-1 max-md:*:text-sm",
 				className,
 			)}
 		/>

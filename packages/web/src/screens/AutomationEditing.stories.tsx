@@ -919,17 +919,27 @@ export const AsAnEditor = meta.story({
 	},
 });
 
-/** On a phone an automation being made covers the list, with the way back to it. */
+/** On a phone, Instructions stays in view when the keyboard opens below the new automation. */
 export const PhoneNewAutomation = meta.story({
 	globals: PHONE,
 	render: () => (
 		<StoryApp path={`/${storyWorkspace.slug}/bots/${accountManager.handle}/automations/new`} />
 	),
-	play: async ({ canvas }) => {
+	play: async ({ canvas, userEvent }) => {
 		await expect(await canvas.findByRole("link", { name: "Automations" })).toBeInTheDocument();
 		await expect(
 			await canvas.findByRole("heading", { name: "New automation" }),
 		).toBeInTheDocument();
 		await expect(canvas.getByRole("button", { name: "Create automation" })).toBeInTheDocument();
+
+		const instructions = canvas.getByRole("textbox", { name: "Instructions" });
+		await userEvent.click(instructions);
+		document.documentElement.style.setProperty("--visible-height", "340px");
+		await waitFor(() => {
+			expect(instructions).toHaveFocus();
+			const bounds = instructions.getBoundingClientRect();
+			expect(bounds.top).toBeGreaterThan(0);
+			expect(bounds.bottom).toBeLessThan(340);
+		});
 	},
 });

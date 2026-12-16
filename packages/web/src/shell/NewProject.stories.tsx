@@ -101,3 +101,25 @@ export const Canceled = meta.story({
 		await waitFor(() => expect(opener).toHaveFocus());
 	},
 });
+
+/** Description stays between the title and Create project when the keyboard opens. */
+export const DescriptionAboveTheKeyboard = meta.story({
+	globals: { viewport: { value: "iphone12", isRotated: false } },
+	play: async ({ userEvent }) => {
+		const dialog = await screen.findByRole("dialog", { name: "New project" });
+		const description = within(dialog).getByRole("textbox", { name: /Description/ });
+		const close = within(dialog).getByRole("button", { name: "Close" });
+		const create = within(dialog).getByRole("button", { name: "Create project" });
+		await userEvent.click(description);
+		dialog.style.setProperty("--visible-height", "320px");
+		await waitFor(() => {
+			expect(description).toHaveFocus();
+			const bounds = description.getBoundingClientRect();
+			expect(bounds.top).toBeGreaterThan(close.getBoundingClientRect().bottom);
+			expect(bounds.bottom).toBeLessThan(create.getBoundingClientRect().top);
+			expect(create.getBoundingClientRect().bottom).toBeLessThan(320);
+		});
+		await userEvent.paste("Plan the launch and arrange interviews with customers. ".repeat(18));
+		await expect(description.scrollHeight).toBeGreaterThan(description.clientHeight);
+	},
+});

@@ -4,7 +4,7 @@ import { useEffect } from "react";
 const ZOOMED_IN_BEYOND = 1.01;
 
 /**
- * Keeps `--visible-height` on the root element at the height of the part of
+ * Keeps `--visible-top` and `--visible-height` in step with the part of
  * the page the browser shows. iOS Safari lays a page out at full height with
  * the keyboard open: the keyboard covers the foot of the page, and the page
  * slides up to keep the focused field in view, so a composer at the foot rises
@@ -20,13 +20,19 @@ export function useVisibleHeight() {
 		if (!visual) return;
 		const root = document.documentElement;
 
+		function reset() {
+			root.style.removeProperty("--visible-height");
+			root.style.removeProperty("--visible-top");
+		}
+
 		function update() {
 			if (!visual || visual.scale > ZOOMED_IN_BEYOND) {
-				root.style.removeProperty("--visible-height");
+				reset();
 				return;
 			}
 			root.style.setProperty("--visible-height", `${visual.height}px`);
-			// Once the app fits what is visible, the slide up would only hide its top.
+			// Safari can pan the visual viewport independently of scrolling the page.
+			root.style.setProperty("--visible-top", `${visual.offsetTop}px`);
 			if (window.scrollY !== 0) window.scrollTo(0, 0);
 		}
 
@@ -36,7 +42,7 @@ export function useVisibleHeight() {
 		return () => {
 			visual.removeEventListener("resize", update);
 			visual.removeEventListener("scroll", update);
-			root.style.removeProperty("--visible-height");
+			reset();
 		};
 	}, []);
 }

@@ -1,3 +1,20 @@
+/* Let chat and its greeting each respond to the space their siblings leave them. */
+@utility flex-chat-viewport {
+	flex: 1;
+	min-height: 0;
+	container-type: size;
+}
+
+@custom-variant compact-chat (@container (height < 11rem));
+
+@utility mb-chat {
+	margin-bottom: var(--tab-bar-space, 0.75rem);
+}
+
+@utility max-h-chat-draft {
+	max-height: min(10rem, 33cqh);
+}
+
 /* Three image tiles, each as wide as one of two in a 320px row. */
 @theme {
 	--container-image-grid-3: 482px;

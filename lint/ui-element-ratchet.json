@@ -46,9 +46,6 @@
 		"<div> classes": 29,
 		"<span> classes": 18
 	},
-	"packages/web/src/screens/ChatFooter.tsx": {
-		"<div> classes": 1
-	},
 	"packages/web/src/screens/ChatHeader.tsx": {
 		"<a> classes": 1,
 		"<button> classes": 18,

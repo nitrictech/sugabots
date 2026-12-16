@@ -68,7 +68,7 @@ export function ChatFooter({
 	const hint = held ? undefined : replyHint(audience);
 	const interrupt = useInterruptTurns(details);
 	return (
-		<div className="mx-auto w-full max-w-3xl shrink-0 px-4 max-md:pb-tab-bar md:px-5 md:pb-4">
+		<div className="mx-auto w-full max-w-3xl shrink-0 px-4 max-md:mb-chat md:px-5 md:pb-4">
 			<ChatComposer
 				label={composerLabel({ audience, chatKind: details.chat.kind, chatName })}
 				model={model && <ModelName modelId={model} />}

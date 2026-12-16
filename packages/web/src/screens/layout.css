@@ -27,6 +27,13 @@
 	/* The part of the window the on-screen keyboard leaves, as `lib/visible-height` sets it. */
 	height: var(--visible-height, 100dvh);
 }
+/* The keyboard can leave a short view even on a tall screen. */
+@utility h-visible-page {
+	@apply h-visible;
+	container-type: size;
+}
+@custom-variant short-view (@container (height < 26rem));
+
 @utility h-above-tab-bar {
 	height: calc(100% - var(--tab-bar-space, 0px));
 }

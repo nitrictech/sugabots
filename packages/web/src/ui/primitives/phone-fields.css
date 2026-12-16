@@ -16,5 +16,7 @@
 	[contenteditable="true"],
 	[contenteditable=""] {
 		font-size: max(16px, 1em);
+		/* Keep the focus ring inside the scrolling area. */
+		scroll-margin-block: 0.25rem;
 	}
 }
