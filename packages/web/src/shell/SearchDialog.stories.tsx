@@ -604,6 +604,24 @@ export const AskTheBotChattedWithLast = meta.story({
 	},
 });
 
+/** Personal bots of one name are told apart by their handles. */
+export const AskBotsThatShareAName = meta.story({
+	render: () => <StoryApp path={APPROVALS} />,
+	beforeEach({ msw }) {
+		msw.use(...appHandlers({ bots: [...storyBots, { ...tripPlanner, name: chief.name }] }));
+	},
+	play: async ({ canvas, userEvent }) => {
+		const { dialog, box } = await openFromTheSidebar(canvas, userEvent);
+		await userEvent.type(box, QUESTION);
+		await waitFor(() =>
+			expect(within(dialog).getByRole("status")).toHaveTextContent("Nothing matches"),
+		);
+		await expect(within(dialog).getAllByRole("option")).toHaveLength(2);
+		await expect(within(dialog).getByText(`@${chief.handle}`)).toBeVisible();
+		await expect(within(dialog).getByText(`@${tripPlanner.handle}`)).toBeVisible();
+	},
+});
+
 /** A search that runs past its time limit says so, and what to do. */
 export const TooSlow = meta.story({
 	render: () => <StoryApp path={APPROVALS} />,
