@@ -104,6 +104,25 @@ const meta = preview.meta({
 /** Empty is the composer before anything is typed: Send stays grey until there is something to send. */
 export const Empty = meta.story({});
 
+/** A new chat on a phone has room for the caret before typing and wraps the first message. */
+export const NewChatOnPhone = meta.story({
+	globals: { viewport: { value: "iphone12", isRotated: false } },
+	args: { tall: true },
+	play: async ({ canvas, userEvent }) => {
+		const input = canvas.getByRole("textbox", { name: "Message Growth Desk" });
+		await userEvent.click(input);
+		await expect(input).toHaveFocus();
+		const { clientWidth, clientHeight } = input;
+		await expect(clientWidth).toBeGreaterThan(0);
+
+		await userEvent.keyboard(
+			"Please summarize the customer feedback and group the requests by theme.",
+		);
+		await expect(input.clientWidth).toBe(clientWidth);
+		await expect(input.clientHeight).toBeGreaterThan(clientHeight);
+	},
+});
+
 /** Draft grows to fit a multi-line message instead of scrolling it out of sight. */
 export const Draft = meta.story({
 	args: {
