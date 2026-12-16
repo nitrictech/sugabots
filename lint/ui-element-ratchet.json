@@ -10,9 +10,6 @@
 		"<label> classes": 2,
 		"<p> classes": 3
 	},
-	"packages/web/src/screens/AutomationEditor.tsx": {
-		"<label> classes": 4
-	},
 	"packages/web/src/screens/AutomationPanel.tsx": {
 		"<button> classes": 8,
 		"<h3> classes": 3,
