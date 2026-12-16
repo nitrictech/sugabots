@@ -3,7 +3,7 @@ import { and, eq, isNotNull } from "drizzle-orm";
 import { Effect } from "effect";
 import { turnFacts } from "../authentication/turn-facts.ts";
 import { query } from "../database/database.ts";
-import { automation, bot, placedChat, project, workspace } from "../database/schema.ts";
+import { automation, placedChat, project, workspace } from "../database/schema.ts";
 import { isUuid } from "../ids/ids.ts";
 import type { Principal } from "../principal.ts";
 import { linkedBotAddress } from "../server-settings/web-app-paths.ts";
@@ -34,8 +34,6 @@ export const automationProject = (principal: Principal, access: "read" | "change
 					id: project.id,
 					kind: placedChat.kind,
 					defaultOf: project.defaultOfBotId,
-					botHandle: bot.handle,
-					botVisibility: bot.visibility,
 					projectSlug: project.slug,
 					workspaceSlug: workspace.slug,
 					timeZone: workspace.timeZone,
@@ -43,7 +41,6 @@ export const automationProject = (principal: Principal, access: "read" | "change
 				.from(placedChat)
 				.innerJoin(project, eq(project.id, placedChat.projectId))
 				.innerJoin(workspace, eq(workspace.id, project.workspaceId))
-				.innerJoin(bot, eq(bot.id, principal.bot))
 				.where(eq(placedChat.id, principal.chat))
 				.limit(1),
 		);
@@ -55,13 +52,9 @@ export const automationProject = (principal: Principal, access: "read" | "change
 		) {
 			return yield* hidden;
 		}
-		const { botHandle, botVisibility, ...shown } = place;
 		return {
-			...shown,
-			botAddress:
-				place.defaultOf === null
-					? null
-					: linkedBotAddress({ id: place.defaultOf, handle: botHandle, visibility: botVisibility }),
+			...place,
+			botAddress: place.defaultOf === null ? null : linkedBotAddress(place.defaultOf),
 		};
 	});
 

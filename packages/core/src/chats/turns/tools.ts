@@ -287,7 +287,7 @@ export const make = Effect.gen(function* () {
 				[CALL_TOOL]: callToolTool({ catalog, tools: connectorDispatch.dispatched }),
 			};
 			for (const [name, entry] of dispatched) tools[name] = entry.tool;
-			const botConnectorsPageUrl = `${serverSettings.webAppUrl}${connectorsPagePath({ workspaceSlug: setting.workspaceSlug, botAddress: linkedBotAddress(setting.bot) })}`;
+			const botConnectorsPageUrl = `${serverSettings.webAppUrl}${connectorsPagePath({ workspaceSlug: setting.workspaceSlug, botAddress: linkedBotAddress(setting.bot.id) })}`;
 			// The turn's connectors are its bot's default project's and, in a
 			// project members made, that project's, which the chat is in.
 			const connectorsPageUrlOf = (projectId: string) =>

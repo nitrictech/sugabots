@@ -8,8 +8,6 @@
  * handle doesn't name it alone (see `Bot.address`).
  */
 
-import type { BotVisibility } from "@sugabots/contracts";
-
 /** Optional query parameters, such as the message to show. */
 type Search = Record<string, string>;
 
@@ -26,15 +24,11 @@ export const botPath = (workspaceSlug: string, botAddress: string) =>
 
 /**
  * A bot's address in a link whoever may open its pages follows, when the
- * member it is for isn't known: a public or private bot's handle, which names
- * it for everyone, or a personal bot's id, as members' personal bots share
- * handles and a public or private bot may have taken its creator's.
+ * member it is for isn't known: `~` and its id, which names it for every
+ * member. Its handle may not, as members' personal bots share handles and one
+ * may have a public or private bot's.
  */
-export const linkedBotAddress = (bot: {
-	readonly id: string;
-	readonly handle: string;
-	readonly visibility: BotVisibility;
-}) => (bot.visibility === "personal" ? `~${bot.id}` : bot.handle);
+export const linkedBotAddress = (botId: string) => `~${botId}`;
 
 /** A bot, by its address, or a project members made, by its slug. */
 type PagePlace = { workspaceSlug: string } & ({ botAddress: string } | { projectSlug: string });
