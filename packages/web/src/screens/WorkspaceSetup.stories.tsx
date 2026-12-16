@@ -66,7 +66,7 @@ type Stage = "new" | "no-model" | "model";
 
 function Preview({
 	stage,
-	providers = [],
+	providers,
 	children,
 }: {
 	stage: Stage;
@@ -83,7 +83,7 @@ function Preview({
 		client.setQueryData(["models", WORKSPACE], {
 			models: stage === "model" ? [enabledModel] : [],
 		});
-		client.setQueryData(["model-providers", WORKSPACE], providers);
+		if (providers) client.setQueryData(["model-providers", WORKSPACE], providers);
 		return client;
 	});
 	useEffect(() => () => queryClient.clear(), [queryClient]);
@@ -98,7 +98,7 @@ const meta = preview.meta({
 	args: { session, workspace, onAddress: fn() },
 });
 
-/** The welcome, before signing in: a bot of every colour, and the way in. */
+/** The welcome before signing in shows a bot of every color. */
 export const Welcome = meta.story({
 	render: () => (
 		<div className="h-screen">
@@ -160,7 +160,7 @@ export const AnotherWorkspace = meta.story({
 /** Connecting a first provider, from the same picker as the Models settings. It cannot be skipped. */
 export const Model = meta.story({
 	render: (args) => (
-		<Preview stage="no-model">
+		<Preview stage="no-model" providers={[]}>
 			<div className="h-screen">
 				<WorkspaceSetup {...args} />
 			</div>
@@ -172,6 +172,43 @@ export const Model = meta.story({
 		).toBeInTheDocument();
 		await expect(canvas.getByRole("button", { name: "Choose a provider" })).toBeEnabled();
 		await expect(canvas.queryByRole("button", { name: "Skip for now" })).toBeNull();
+	},
+});
+
+/** A failed provider request can be retried before choosing a provider. */
+export const ProviderRetry = meta.story({
+	render: (args) => (
+		<Preview stage="no-model">
+			<div className="h-screen">
+				<WorkspaceSetup {...args} />
+			</div>
+		</Preview>
+	),
+	loaders: [() => ({ providers: Promise.withResolvers<void>() })],
+	beforeEach({ msw, loaded }) {
+		let failed = false;
+		msw.use(
+			http.get(`${API}/workspaces/:workspace/model-providers`, async () => {
+				if (failed) return HttpResponse.json([]);
+				await loaded.providers.promise;
+				failed = true;
+				return HttpResponse.json(
+					{ _tag: "ServiceUnavailable", message: "Could not load providers" },
+					{ status: 503 },
+				);
+			}),
+		);
+	},
+	play: async ({ canvas, loaded, userEvent }) => {
+		try {
+			await expect(await canvas.findByText("Loading providers…")).toBeVisible();
+			await expect(canvas.queryByRole("button", { name: "Choose a provider" })).toBeNull();
+		} finally {
+			loaded.providers.resolve();
+		}
+		await expect(await canvas.findByRole("alert")).toBeVisible();
+		await userEvent.click(canvas.getByRole("button", { name: "Try again" }));
+		await expect(await canvas.findByRole("button", { name: "Choose a provider" })).toBeEnabled();
 	},
 });
 
@@ -232,6 +269,47 @@ export const ChooseModel = meta.story({
 		await expect(choices).toEqual(["Claude 3.5 Haiku", "Claude Opus 4.1", "Claude Sonnet 4"]);
 		await expect(canvas.getByRole("button", { name: "Continue" })).toBeDisabled();
 		await userEvent.click(canvas.getByRole("button", { name: "Claude Sonnet 4" }));
+		await expect(canvas.getByRole("button", { name: "Continue" })).toBeEnabled();
+	},
+});
+
+/** Clear a filter, narrow a long OpenRouter list and choose a model by keyboard. */
+export const FilterModels = meta.story({
+	render: (args) => {
+		const names = [
+			["anthropic/claude-haiku-4.5", "Anthropic: Claude Haiku 4.5"],
+			["anthropic/claude-haiku-5.5", "Anthropic: Claude Haiku 5.5"],
+			["openai/gpt-4o", "OpenAI: GPT-4o"],
+			["google/gemini-2.5-pro", "Google: Gemini 2.5 Pro"],
+		];
+		const models = Array.from({ length: 24 }, (_, index) => ({
+			...anthropic.models[0],
+			id: `0199a3a0-0000-7000-8000-0000000004${String(index).padStart(2, "0")}`,
+			modelId: names[index]?.[0] ?? `model-${index + 1}`,
+			displayName: names[index]?.[1] ?? `Model ${index + 1}`,
+		}));
+		const provider = { ...anthropic, name: "OpenRouter", builtIn: "openrouter", models };
+		return (
+			<Preview stage="no-model" providers={[provider]}>
+				<div className="h-screen">
+					<WorkspaceSetup {...args} />
+				</div>
+			</Preview>
+		);
+	},
+	beforeEach: ChooseModel.input.beforeEach,
+	play: async ({ canvas, userEvent }) => {
+		await userEvent.click(await canvas.findByRole("button", { name: /^OpenRouter/ }));
+		const filter = await canvas.findByRole("searchbox", { name: "Filter models" });
+		await userEvent.type(filter, "none");
+		await expect(canvas.getByText("No models match “none”")).toBeVisible();
+		await userEvent.keyboard("{Escape}");
+		await expect(filter).toHaveValue("");
+		await userEvent.type(filter, "haiku");
+		await userEvent.tab();
+		await expect(canvas.getByRole("region", { name: "Models" })).toHaveFocus();
+		await userEvent.keyboard("{Tab}{Enter}");
+		await expect(canvas.getByRole("button", { name: /Haiku 4.5/, pressed: true })).toBeVisible();
 		await expect(canvas.getByRole("button", { name: "Continue" })).toBeEnabled();
 	},
 });
@@ -314,7 +392,7 @@ function firstBotSaved({
 	);
 }
 
-/** Makes the first bot: a name, a colour and eyes, then Create bot. */
+/** Choose a name, color and eyes, then create the first bot. */
 async function makeChief(
 	canvas: ReturnType<typeof within>,
 	userEvent: {
@@ -330,7 +408,7 @@ async function makeChief(
 	await userEvent.click(canvas.getByRole("button", { name: "Create bot" }));
 }
 
-/** Inviting members: addresses turn into chips, and the button counts them. */
+/** Members can review the addresses and the number of invitations before sending. */
 export const Invites = meta.story({
 	render: (args) => (
 		<Preview stage="model">
@@ -343,14 +421,50 @@ export const Invites = meta.story({
 	play: async ({ canvas, userEvent }) => {
 		await makeChief(canvas, userEvent);
 		const emails = await canvas.findByLabelText("Email addresses");
-		await userEvent.type(emails, "jay@nitric.io{enter}mara@nitric.io,");
+		await expect(canvas.getByRole("status")).toHaveTextContent("Step 4 of 4");
+		await expect(canvas.getByRole("button", { name: "Send invitations" })).toBeDisabled();
+		const draft = "jay@nitric.io, mara@nitric.io";
+		await userEvent.type(emails, draft);
+		await userEvent.tab();
+		await expect(emails).toHaveValue(draft);
+		await expect(canvas.queryByRole("button", { name: /^Remove / })).toBeNull();
+		await userEvent.click(canvas.getByRole("button", { name: "Add" }));
+		await expect(emails).toHaveValue("");
+		await expect(emails).toHaveFocus();
 		await expect(canvas.getByRole("button", { name: "Remove jay@nitric.io" })).toBeInTheDocument();
 		await expect(canvas.getByRole("button", { name: "Remove mara@nitric.io" })).toBeInTheDocument();
-		await expect(canvas.getByRole("button", { name: "Send 2 invites" })).toBeEnabled();
+		await expect(canvas.getByRole("button", { name: "Send 2 invitations" })).toBeEnabled();
 	},
 });
 
-/** The first bot's hello, in its own colour, and the way into its chat. */
+/** Removing an address also removes its duplicate in a pasted list. Long addresses wrap on phones. */
+export const InvitationsOnAPhone = meta.story({
+	globals: { viewport: { value: "galaxys9", isRotated: false } },
+	render: Invites.input.render,
+	beforeEach: firstBotSaved,
+	play: async ({ canvas, userEvent }) => {
+		await makeChief(canvas, userEvent);
+		const emails = await canvas.findByLabelText("Email addresses");
+		const long = "customerexperienceoperations@international.example";
+		await userEvent.type(emails, "jay@nitric.io{enter}");
+		await userEvent.paste(`JAY@nitric.io, ${long}`);
+		await expect(canvas.getByRole("button", { name: "Send 2 invitations" })).toBeEnabled();
+		await userEvent.click(canvas.getByRole("button", { name: "Remove jay@nitric.io" }));
+		await expect(emails).toHaveFocus();
+		await expect(emails).toHaveValue(long);
+		await userEvent.keyboard("{Enter}");
+		await expect(canvas.getByRole("button", { name: "Send 1 invitation" })).toBeEnabled();
+		const main = canvas.getByRole("main");
+		await expect(main.scrollWidth).toBeLessThanOrEqual(main.clientWidth);
+		await userEvent.tab();
+		await expect(canvas.getByRole("button", { name: `Remove ${long}` })).toHaveFocus();
+		await userEvent.keyboard("{Enter}");
+		await expect(emails).toHaveFocus();
+		await expect(canvas.getByRole("button", { name: "Send invitations" })).toBeDisabled();
+	},
+});
+
+/** The first bot's greeting and the way into its chat. */
 export const Ready = meta.story({
 	render: (args) => (
 		<Preview stage="model">
@@ -367,6 +481,7 @@ export const Ready = meta.story({
 			await canvas.findByRole("heading", { name: "Chief is ready" }),
 		).toBeInTheDocument();
 		await expect(canvas.getByText(/help me work out what I'm for/i)).toBeInTheDocument();
+		await expect(canvas.queryByText("Step 4 of 4")).toBeNull();
 		await expect(canvas.getByRole("button", { name: "Start talking" })).toBeEnabled();
 	},
 });

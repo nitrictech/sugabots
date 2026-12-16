@@ -1,10 +1,10 @@
-import { botColorVariables } from "@sugabots/avatars";
 import {
 	BOT_NAME_MAX_LENGTH,
 	type Bot,
 	builtInSignInService,
 	effectiveCapabilities,
 	type ModelProvider,
+	newWorkspaceInvitationSchema,
 	type ProviderModel,
 	providerBuiltIn,
 	providerIsReady,
@@ -15,10 +15,10 @@ import {
 } from "@sugabots/contracts";
 import { useBlocker, useNavigate } from "@tanstack/react-router";
 import { cn } from "cn";
-import { X } from "lucide-react";
+import { Schema } from "effect";
+import { Check, X } from "lucide-react";
 import {
 	type FormEvent,
-	type KeyboardEvent,
 	type ReactNode,
 	type RefObject,
 	useEffect,
@@ -29,7 +29,8 @@ import {
 import { ownAssistants, useBots, useCreateBot, useModels } from "@/lib/bots.ts";
 import { useStartInterview } from "@/lib/chats.ts";
 import { failureMessage } from "@/lib/failure.ts";
-import { useModelProviders, useProviderActions } from "@/lib/model-providers.ts";
+import { chooseModelLogo } from "@/lib/model-logo.ts";
+import { modelName, useModelProviders, useProviderActions } from "@/lib/model-providers.ts";
 import { searchModels } from "@/lib/model-search.ts";
 import { formatCount } from "@/lib/name-list.ts";
 import { MODEL_SEARCH_THRESHOLD } from "@/lib/screen-limits.ts";
@@ -58,11 +59,16 @@ import { SettingsGroup, SettingsRow } from "@/ui/patterns/settings-page.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
 import { Dialog } from "@/ui/primitives/dialog.tsx";
+import { Field, FieldDescription, FieldError, FieldLabel } from "@/ui/primitives/field.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { Input } from "@/ui/primitives/input.tsx";
+import { Row, Stack } from "@/ui/primitives/layout.tsx";
+import { ListRow } from "@/ui/primitives/list-row.tsx";
+import { PageBackLink } from "@/ui/primitives/page-actions.tsx";
+import { Stepper } from "@/ui/primitives/stepper.tsx";
 import { Surface } from "@/ui/primitives/surface.tsx";
-import { AuthBackButton, AuthHeading, QuietLink } from "./AuthLayout.tsx";
-import { ModelChoiceList } from "./ModelChoiceList.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
+import { AuthHeading } from "./AuthLayout.tsx";
 import { AddProviderDialog } from "./ModelsSettings.tsx";
 import { ProviderTile } from "./ProviderSettings.tsx";
 import { ProviderSignInRow } from "./ProviderSignIn.tsx";
@@ -76,7 +82,7 @@ import { ProviderSignInRow } from "./ProviderSignIn.tsx";
 
 type Step = "workspace" | "model" | "bot" | "invite" | "ready";
 
-/** The steps the dots count. Ready has none: there is nothing left to go back to. */
+/** The greeting follows the four setup steps. */
 const counted: readonly Step[] = ["workspace", "model", "bot", "invite"];
 
 interface WorkspaceSetupProps {
@@ -160,9 +166,11 @@ function WorkspaceSetupSteps({ session, workspace, onAddress, onCancel }: Worksp
 				<LeavingWorkspaceSetupGuard workspaceName={workspace.name} cancelling={cancelling} />
 			)}
 			{loading ? (
-				<p className="m-0 text-center text-muted-foreground">Loading your setup…</p>
+				<Text as="p" role="status" align="center" tone="muted">
+					Loading your setup…
+				</Text>
 			) : failure ? (
-				<div className="flex flex-col gap-4">
+				<Stack gap={4}>
 					<Alert variant="destructive">{failureMessage(failure)}</Alert>
 					<Button
 						variant="secondary"
@@ -170,7 +178,7 @@ function WorkspaceSetupSteps({ session, workspace, onAddress, onCancel }: Worksp
 					>
 						Try again
 					</Button>
-				</div>
+				</Stack>
 			) : step === "workspace" ? (
 				<WorkspaceStep
 					workspace={workspace}
@@ -234,51 +242,35 @@ function WorkspaceSetupFrame({
 	onCancel,
 	children,
 }: {
-	/** Which counted step this is, for the dots; none on the last. */
+	/** Index in the counted steps. The greeting has no step number. */
 	current?: number;
 	onBack?: () => void;
 	onCancel?: () => void;
 	children: ReactNode;
 }) {
 	return (
-		<main className="flex min-h-full flex-col overflow-auto bg-background text-foreground">
-			<header className="grid shrink-0 grid-cols-centered items-center px-8 pt-7 max-md:px-4">
-				<span>{onBack && <AuthBackButton onClick={onBack} />}</span>
-				{current !== undefined && (
-					<ol
-						aria-label={`Step ${current + 1} of ${counted.length}`}
-						className="m-0 flex list-none items-center gap-1.5 p-0"
-					>
-						{counted.map((step, index) => (
-							<li
-								key={step}
-								className={cn(
-									"h-1.5 rounded-full transition-all",
-									index === current
-										? "w-6 bg-foreground"
-										: index < current
-											? "w-1.5 bg-muted-foreground"
-											: "w-1.5 bg-border",
-								)}
-							/>
-						))}
-					</ol>
-				)}
-				{onCancel && (
-					<Button
-						variant="link"
-						size="xs"
-						onClick={onCancel}
-						className="col-start-3 justify-self-end text-sm"
-					>
-						Cancel
-					</Button>
-				)}
-			</header>
-			<div className="grid flex-1 place-items-center px-4 py-10">
-				<div className="flex w-full max-w-md flex-col gap-5">{children}</div>
+		<Surface as="main" className="flex h-full flex-col overflow-y-auto">
+			{current !== undefined && (
+				<header className="grid shrink-0 grid-cols-centered items-center justify-items-start px-4 pt-safe-or-3 md:px-8 md:pt-7">
+					{onBack && <PageBackLink label="Back" onClick={onBack} />}
+					<Stepper
+						current={current + 1}
+						total={counted.length}
+						className="col-start-2 h-8 max-md:h-11"
+					/>
+					{onCancel && (
+						<Button variant="link" onClick={onCancel} className="justify-self-end">
+							Cancel
+						</Button>
+					)}
+				</header>
+			)}
+			<div className="grid flex-1 grid-cols-1 place-items-center px-4 py-6 md:py-10">
+				<Stack gap={5} className="w-full min-w-0 max-w-md wrap-anywhere">
+					{children}
+				</Stack>
 			</div>
-		</main>
+		</Surface>
 	);
 }
 
@@ -317,9 +309,11 @@ function WorkspaceStep({
 
 	return (
 		<form onSubmit={submit} className="flex flex-col gap-5">
-			<AuthHeading title="Name your workspace">
-				It's just you for now. You can invite members later.
-			</AuthHeading>
+			<Stack gap={2}>
+				<AuthHeading title="Name your workspace">
+					It's just you for now. You can invite members later.
+				</AuthHeading>
+			</Stack>
 			<Input
 				aria-label="Workspace name"
 				autoFocus
@@ -335,7 +329,7 @@ function WorkspaceStep({
 					})}
 				</Alert>
 			)}
-			<Button type="submit" size="lg" className="w-full" disabled={!slugify(trimmed) || pending}>
+			<Button type="submit" size="lg" disabled={!slugify(trimmed) || pending}>
 				{pending ? "Saving…" : "Continue"}
 			</Button>
 		</form>
@@ -344,11 +338,28 @@ function WorkspaceStep({
 
 /** Connecting a provider, then choosing which of its models the first bot runs on. */
 function ModelStep({ bot, onContinue }: { bot?: Bot; onContinue: () => void }) {
-	const providers = useModelProviders().data ?? [];
+	const providers = useModelProviders();
 	// Read from the workspace's providers rather than kept, so a sign-in finished
 	// while choosing a model brings its models in.
 	const [connectedId, setConnectedId] = useState<string>();
-	const connected = providers.find((provider) => provider.id === connectedId);
+	if (providers.isPending) {
+		return (
+			<Text as="p" role="status" align="center" tone="muted">
+				Loading providers…
+			</Text>
+		);
+	}
+	if (!providers.data) {
+		return (
+			<>
+				<Alert variant="destructive">{failureMessage(providers.error)}</Alert>
+				<Button variant="secondary" onClick={() => void providers.refetch()}>
+					Try again
+				</Button>
+			</>
+		);
+	}
+	const connected = providers.data.find((provider) => provider.id === connectedId);
 	return connected ? (
 		<ChooseModelStep
 			provider={connected}
@@ -357,7 +368,7 @@ function ModelStep({ bot, onContinue }: { bot?: Bot; onContinue: () => void }) {
 			onOtherProvider={() => setConnectedId(undefined)}
 		/>
 	) : (
-		<ConnectProviderStep providers={providers} onConnected={setConnectedId} />
+		<ConnectProviderStep providers={providers.data} onConnected={setConnectedId} />
 	);
 }
 
@@ -390,11 +401,12 @@ function ConnectProviderStep({
 	}
 
 	return (
-		<div className="flex flex-col gap-5">
-			<AuthHeading title="Connect a provider">
-				Bots think with a model from a provider you already use. Pick one to start; you can add more
-				later.
-			</AuthHeading>
+		<>
+			<Stack gap={2}>
+				<AuthHeading title="Connect a provider">
+					Pick a model provider you already use. You can add more later.
+				</AuthHeading>
+			</Stack>
 			{ready.length > 0 && (
 				<SettingsGroup label="Connected" headingLevel={2}>
 					{ready.map((provider) => (
@@ -412,7 +424,6 @@ function ConnectProviderStep({
 			{update.error && <Alert variant="destructive">{failureMessage(update.error)}</Alert>}
 			<Button
 				size="lg"
-				className="w-full"
 				onClick={() => {
 					update.reset();
 					setAdding(true);
@@ -432,7 +443,7 @@ function ConnectProviderStep({
 					/>
 				)}
 			</Dialog>
-		</div>
+		</>
 	);
 }
 
@@ -487,51 +498,77 @@ function ChooseModelStep({
 	}
 
 	return (
-		<form onSubmit={submit} className="flex flex-col gap-5">
-			<AuthHeading title="Choose a model">
-				Your first bot thinks with this. You can turn on more of {provider.name}'s models later.
-			</AuthHeading>
-			{choices.length === 0 && signInService ? (
-				<Surface variant="muted" radius="2xl" className="overflow-hidden">
-					<ProviderSignInRow provider={provider} service={signInService} />
-				</Surface>
-			) : choices.length === 0 ? (
-				<Alert variant="destructive">
-					{provider.name} lists no models yet. Check it has some, or use another provider.
-				</Alert>
-			) : (
-				<div className="flex flex-col gap-3">
-					{large && (
-						<FilterField
-							label="Filter models"
-							placeholder={`Filter ${choices.length} models`}
-							value={query}
-							onChange={setQuery}
-						/>
-					)}
-					{/* A fixed height, so the centred step does not move as the search narrows the list. */}
-					<div className={large ? "h-52 overflow-y-auto" : undefined}>
-						<ModelChoiceList
-							models={shown.map((model) => ({
-								...model,
-								providerId: provider.id,
-								providerName: provider.name,
-							}))}
-							chosen={chosen?.modelId}
-							onChoose={(modelId) =>
-								setChosenId(choices.find((model) => model.modelId === modelId)?.id)
-							}
-							empty={noMatchesLabel("models", query)}
-						/>
-					</div>
-				</div>
-			)}
-			{choose.error && <Alert variant="destructive">{failureMessage(choose.error)}</Alert>}
-			<Button type="submit" size="lg" className="w-full" disabled={!chosen || choose.isPending}>
-				{choose.isPending ? "Saving…" : "Continue"}
-			</Button>
-			<QuietLink onClick={onOtherProvider}>Use another provider</QuietLink>
-		</form>
+		<>
+			<Stack gap={2}>
+				<AuthHeading title="Choose a model">
+					Your first bot will use this model from {provider.name}.
+				</AuthHeading>
+			</Stack>
+			{/* Reserve room for the full list so filtering moves the actions but keeps the input still. */}
+			<form onSubmit={submit} className={cn("flex flex-col gap-5", large && "min-h-96")}>
+				{choices.length === 0 && signInService ? (
+					<Surface variant="muted" radius="2xl" className="overflow-hidden">
+						<ProviderSignInRow provider={provider} service={signInService} />
+					</Surface>
+				) : choices.length === 0 ? (
+					<Alert variant="destructive">
+						{provider.name} lists no models yet. Check it has some, or use another provider.
+					</Alert>
+				) : (
+					<Stack gap={3}>
+						{large && (
+							<FilterField
+								label="Filter models"
+								placeholder={`Filter ${choices.length} models`}
+								value={query}
+								onChange={setQuery}
+							/>
+						)}
+						<section
+							aria-label="Models"
+							tabIndex={large ? 0 : undefined}
+							className={large ? "max-h-52 overflow-y-auto" : undefined}
+						>
+							<SettingsGroup>
+								{shown.length === 0 && <SettingsRow label={noMatchesLabel("models", query)} />}
+								{shown.map((model) => (
+									<SettingsRow
+										key={model.id}
+										icon={
+											<ProviderTile
+												name={provider.name}
+												builtIn={chooseModelLogo(model.modelId, provider.builtIn)}
+											/>
+										}
+										label={
+											<Text className="block text-balance whitespace-normal wrap-anywhere">
+												{modelName(model)}
+											</Text>
+										}
+										aria-pressed={chosenId === model.id}
+										trailing={
+											<Check
+												aria-hidden
+												size={16}
+												className={chosenId === model.id ? undefined : "invisible"}
+											/>
+										}
+										onClick={() => setChosenId(model.id)}
+									/>
+								))}
+							</SettingsGroup>
+						</section>
+					</Stack>
+				)}
+				{choose.error && <Alert variant="destructive">{failureMessage(choose.error)}</Alert>}
+				<Button type="submit" size="lg" disabled={!chosen || choose.isPending}>
+					{choose.isPending ? "Saving…" : "Continue"}
+				</Button>
+				<Button variant="ghost" onClick={onOtherProvider} className="self-center">
+					Use another provider
+				</Button>
+			</form>
+		</>
 	);
 }
 
@@ -579,16 +616,16 @@ function BotStep({
 	}
 
 	return (
-		<form onSubmit={submit} className="flex flex-col gap-5">
+		<form onSubmit={submit} className="flex flex-col gap-4 md:gap-5">
 			<AuthHeading title="Make your first bot" />
-			<div className="flex justify-center">
+			<Row justify="center">
 				<BotAvatar color={avatar.color} eyes={avatar.eyes} shape={avatar.shape} size={96} />
-			</div>
-			{/* As tall as a bot's own avatar editor, so its tiles scroll rather than the page jumping between tabs. */}
+			</Row>
+			{/* Keep the preview and name in view while the tiles scroll on a phone. */}
 			<Surface
 				variant="muted"
 				radius="2xl"
-				className="flex h-avatar-editor flex-col overflow-hidden"
+				className="flex h-80 flex-col overflow-hidden md:h-avatar-editor"
 			>
 				<AvatarStep
 					part={part}
@@ -613,7 +650,6 @@ function BotStep({
 			<Button
 				type="submit"
 				size="lg"
-				className="w-full"
 				disabled={(!made && (!model || !trimmed)) || create.isPending}
 			>
 				{create.isPending ? "Creating…" : made ? "Continue" : "Create bot"}
@@ -622,12 +658,18 @@ function BotStep({
 	);
 }
 
-/** An address as far as the invitation goes: something, an @, something with a dot. */
-const LOOKS_LIKE_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const isEmail = Schema.is(newWorkspaceInvitationSchema.fields.email);
 
-/** The addresses in what was typed, split at spaces, commas and semicolons, leaving out what isn't one. */
-function emailsIn(typed: string): string[] {
-	return typed.split(/[\s,;]+/).filter((one) => LOOKS_LIKE_EMAIL.test(one));
+/** Keep the domain together when the address needs a second line. */
+function breakableEmail(email: string) {
+	const at = email.lastIndexOf("@");
+	return (
+		<>
+			{email.slice(0, at)}
+			<wbr />
+			{email.slice(at)}
+		</>
+	);
 }
 
 function InviteMembersStep({
@@ -640,37 +682,44 @@ function InviteMembersStep({
 	const invite = useSendInvitation(workspaceId);
 	const [emails, setEmails] = useState<string[]>([]);
 	const [draft, setDraft] = useState("");
+	const [showError, setShowError] = useState(false);
 	const [failed, setFailed] = useState<InvitationFailure[]>([]);
 	const [sending, setSending] = useState(false);
 	const inputId = useId();
+	const input = useRef<HTMLInputElement>(null);
+	const typed = draft.split(/[\s,;]+/).filter(Boolean);
+	const invalid = typed.find((email) => !isEmail(email));
+	const invalidEmail = showError ? invalid : undefined;
+	// Invitations to the same address with different capitalization reach the same member.
+	const recipients = [...new Set([...emails, ...typed.map((email) => email.toLowerCase())])];
 
-	function addDraft() {
-		const typed = emailsIn(draft);
-		if (typed.length === 0) return;
-		setEmails((current) => [...new Set([...current, ...typed])]);
-		setDraft("");
+	function validateDraft() {
+		if (!invalid) return true;
+		setShowError(true);
+		input.current?.focus();
+		return false;
 	}
 
-	function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
-		if (event.key === "Enter" || event.key === "," || event.key === " ") {
-			if (draft.trim() === "") return;
-			event.preventDefault();
-			addDraft();
-		}
-		if (event.key === "Backspace" && draft === "" && emails.length > 0) {
-			setEmails((current) => current.slice(0, -1));
-		}
-	}
-
-	async function submit(event: FormEvent) {
+	function addDraft(event: FormEvent) {
 		event.preventDefault();
-		const all = [...new Set([...emails, ...emailsIn(draft)])];
-		if (all.length === 0) {
-			onContinue();
-			return;
-		}
+		if (typed.length === 0 || !validateDraft()) return;
+		setEmails(recipients);
+		setDraft("");
+		input.current?.focus();
+	}
+
+	function removeEmail(email: string) {
+		setEmails(emails.filter((one) => one !== email));
+		const remaining = typed.filter((one) => one.toLowerCase() !== email);
+		if (remaining.length !== typed.length) setDraft(remaining.join(", "));
+		setFailed((current) => current.filter((failure) => failure.email !== email));
+		input.current?.focus();
+	}
+
+	async function send() {
+		if (!validateDraft()) return;
 		setSending(true);
-		const failures = await sendInvitations(all, "editor", invite.mutateAsync);
+		const failures = await sendInvitations(recipients, "editor", invite.mutateAsync);
 		setSending(false);
 		if (failures.length === 0) {
 			onContinue();
@@ -682,60 +731,86 @@ function InviteMembersStep({
 		setDraft("");
 	}
 
-	const count = emails.length;
 	return (
-		<form onSubmit={submit} className="flex flex-col gap-5">
-			<AuthHeading title="Bring your friends">
-				Invite members to your workspace. You can add them to projects later.
-			</AuthHeading>
-			<div className="flex flex-wrap items-center gap-1.5">
-				{emails.map((email) => (
-					<span
-						key={email}
-						className="flex items-center gap-1.5 rounded-full bg-border py-1 pr-1.5 pl-2.5 text-xs"
-					>
-						{email}
-						<IconButton
-							size="icon-xs"
-							label={`Remove ${email}`}
-							onClick={() => setEmails((current) => current.filter((one) => one !== email))}
-							className="size-5 text-foreground [&_svg]:size-2.5"
-						>
-							<X aria-hidden strokeWidth={3} />
-						</IconButton>
-					</span>
-				))}
-				<label htmlFor={inputId} className="sr-only">
-					Email addresses
-				</label>
-				<Input
-					id={inputId}
-					value={draft}
-					onChange={(event) => setDraft(event.target.value)}
-					onKeyDown={onKeyDown}
-					onBlur={addDraft}
-					placeholder="Email addresses"
-					disabled={sending}
-					className="min-w-40 flex-1"
-				/>
-			</div>
+		<form onSubmit={addDraft} className="flex flex-col gap-5">
+			<Stack gap={2}>
+				<AuthHeading title="Invite members">New members join as editors.</AuthHeading>
+			</Stack>
+			<Field data-invalid={Boolean(invalidEmail)}>
+				<FieldLabel htmlFor={inputId}>Email addresses</FieldLabel>
+				<Row gap={2}>
+					<Input
+						ref={input}
+						id={inputId}
+						aria-invalid={Boolean(invalidEmail)}
+						aria-describedby={`${inputId}-${invalidEmail ? "error" : "hint"}`}
+						inputMode="email"
+						autoCapitalize="none"
+						autoComplete="off"
+						spellCheck={false}
+						value={draft}
+						onChange={(event) => {
+							setDraft(event.target.value);
+							setShowError(false);
+						}}
+						onKeyDown={(event) => {
+							const last = emails.at(-1);
+							if (event.key === "Backspace" && draft === "" && last) removeEmail(last);
+						}}
+						placeholder="name@example.com"
+						disabled={sending}
+					/>
+					<Button type="submit" variant="outline" disabled={sending || typed.length === 0}>
+						Add
+					</Button>
+				</Row>
+				{invalidEmail ? (
+					<FieldError id={`${inputId}-error`}>Check the email address “{invalidEmail}”.</FieldError>
+				) : (
+					<FieldDescription id={`${inputId}-hint`}>
+						Separate with commas or spaces.
+					</FieldDescription>
+				)}
+			</Field>
+			{emails.length > 0 && (
+				<Surface variant="card">
+					{emails.map((email) => (
+						<ListRow key={email}>
+							<Text size="sm" className="min-w-0 flex-1 wrap-anywhere">
+								{breakableEmail(email)}
+							</Text>
+							<IconButton
+								label="Remove"
+								aria-label={`Remove ${email}`}
+								size="icon-lg"
+								onClick={() => removeEmail(email)}
+								disabled={sending}
+							>
+								<X aria-hidden />
+							</IconButton>
+						</ListRow>
+					))}
+				</Surface>
+			)}
 			{failed.length > 0 && (
 				<Alert variant="destructive">
-					{failed.map((failure) => (
-						<span key={failure.email} className="block">
-							{failure.email}: {failure.reason}
-						</span>
+					{failed.map(({ email, reason }) => (
+						<Text as="div" key={email}>
+							{breakableEmail(email)}: {reason}
+						</Text>
 					))}
 				</Alert>
 			)}
-			<Button type="submit" size="lg" className="w-full" disabled={sending}>
+			<Button type="button" size="lg" onClick={send} disabled={sending || recipients.length === 0}>
 				{sending
 					? "Sending…"
-					: count === 0
-						? "Continue"
-						: `Send ${formatCount(count, "invite", "invites")}`}
+					: invalid || recipients.length === 0
+						? "Send invitations"
+						: `Send ${formatCount(recipients.length, "invitation", "invitations")}`}
 			</Button>
-			<QuietLink onClick={onContinue}>Skip for now</QuietLink>
+			<Button variant="ghost" onClick={onContinue} disabled={sending} className="self-center">
+				Skip for now
+			</Button>
 		</form>
 	);
 }
@@ -772,35 +847,22 @@ function ReadyStep({ workspace, bot }: { workspace: { id: string; slug: string }
 	return (
 		<>
 			<AuthHeading title={`${bot.name} is ready`} />
-			<div
-				className="flex flex-col gap-0.5 rounded-3xl bg-muted px-4 py-4"
-				style={botColorVariables(bot.color)}
-			>
-				<span className="pb-1 pl-10 font-medium text-xs text-muted-foreground">{bot.name}</span>
-				<div className="flex items-end gap-2">
-					<BotAvatar color={bot.color} eyes={bot.eyes} shape={bot.shape} size={34} />
-					<div className="flex min-w-0 flex-col gap-0.5">
-						{[
-							`Hi, I'm ${bot.name}.`,
-							"I've only just been set up. Help me work out what I'm for?",
-						].map((line) => (
-							<p
-								key={line}
-								className="m-0 rounded-2xl bg-bot-tint px-3.5 py-2.5 text-sm text-bot-text leading-normal"
-							>
-								{line}
-							</p>
-						))}
-					</div>
-				</div>
-			</div>
+			<Surface variant="muted" radius="2xl" padding={4}>
+				<Row gap={3} align="start">
+					<BotAvatar color={bot.color} eyes={bot.eyes} shape={bot.shape} size={44} />
+					<Stack gap={1} className="min-w-0">
+						<Text weight="medium">Hi, I'm {bot.name}.</Text>
+						<Text as="p" size="sm">
+							I've only just been set up.
+						</Text>
+						<Text as="p" size="sm" className="text-balance">
+							Help me work out what I'm for?
+						</Text>
+					</Stack>
+				</Row>
+			</Surface>
 			{complete.error && <Alert variant="destructive">{failureMessage(complete.error)}</Alert>}
-			<Button
-				size="lg"
-				className="w-full"
-				disabled={complete.isPending}
-				onClick={() => void finish()}
-			>
+			<Button size="lg" disabled={complete.isPending} onClick={() => void finish()}>
 				Start talking
 			</Button>
 		</>

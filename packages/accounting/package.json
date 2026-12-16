@@ -11,7 +11,7 @@
 		"typecheck": "tsc --noEmit"
 	},
 	"dependencies": {
-		"@opencode-ai/models": "^0.0.156",
+		"@opencode-ai/models": "^0.0.162",
 		"ai": "^7.1.1",
 		"effect": "catalog:"
 	}

@@ -693,6 +693,75 @@ describe("the sidebar", () => {
 		expect(screen.queryByRole("navigation", { name: "Projects and bots" })).toBeNull();
 	});
 
+	it("opens each bot and project on the rail at the page open beside it, or at its home without that page", async () => {
+		onWideScreen();
+		client.api.computerProviders.access.mockReturnValue(Effect.succeed({ enabled: true }));
+		client.api.projectComputer.get.mockReturnValue(Effect.never);
+		const changed = new Map([
+			[
+				triager.id,
+				{
+					...triager,
+					permissions: {
+						...triager.permissions,
+						resources: { ...triager.permissions.resources, openSettings: false },
+					},
+				},
+			],
+			[linear.id, { ...linear, usesComputer: true }],
+		]);
+		client.api.bots.list.mockReturnValue(
+			Effect.succeed([...bots.map((bot) => changed.get(bot.id) ?? bot), personalAssistant]),
+		);
+		const { router } = mount("/suga/projects/sales/settings/members");
+		const opens = (name: string) =>
+			within(screen.getByRole("navigation", { name: "Projects and bots" }))
+				.getByRole("link", { name })
+				.getAttribute("href");
+
+		const rail = await screen.findByRole("navigation", { name: "Projects and bots" });
+		await within(rail).findByRole("link", { name: triager.name });
+		expect(opens("Sales")).toBe("/suga/projects/sales/settings");
+		expect(opens("Suga-Team")).toBe("/suga/projects/suga-team/settings");
+		expect(opens(linear.name)).toBe(`${linearPage}/settings`);
+		expect(opens(triager.name)).toBe(`/suga/bots/${triager.handle}`);
+
+		await router.navigate({
+			to: "/$workspace/projects/$project/computer",
+			params: { workspace: "suga", project: "sales" },
+		});
+		await waitFor(() => expect(opens("Suga-Team")).toBe("/suga/projects/suga-team/computer"));
+		expect(opens(linear.name)).toBe(`${linearPage}/computer`);
+		expect(opens(personalAssistant.name)).toBe(`/suga/bots/${personalAssistant.handle}`);
+
+		await router.navigate({ to: `${linearPage}/new` });
+		await waitFor(() => expect(opens("Sales")).toBe("/suga/projects/sales/new"));
+
+		await router.navigate({ to: `${linearPage}/chats/${chatWith(linear).id}` });
+		await waitFor(() => expect(opens("Sales")).toBe("/suga/projects/sales"));
+	});
+
+	it("opens each bot and project on the rail at its home once the sidebar is put away", async () => {
+		onWideScreen();
+		mount(`${linearPage}/settings`);
+		const opens = (name: string) =>
+			within(screen.getByRole("navigation", { name: "Projects and bots" }))
+				.getByRole("link", { name })
+				.getAttribute("href");
+		const rail = await screen.findByRole("navigation", { name: "Projects and bots" });
+		await within(rail).findByRole("link", { name: "Sales" });
+		expect(opens(linear.name)).toBe(`${linearPage}/settings`);
+
+		fireEvent.click(
+			await within(await screen.findByRole("main")).findByRole("button", {
+				name: "Toggle Sidebar",
+			}),
+		);
+
+		expect(opens(linear.name)).toBe(linearPage);
+		expect(opens("Sales")).toBe("/suga/projects/sales");
+	});
+
 	it("makes a new bot from the + beside Bots", async () => {
 		mount("/suga/projects");
 
@@ -1349,7 +1418,7 @@ describe("routes", () => {
 			}),
 		);
 		expect(client.api.bots.update).not.toHaveBeenCalled();
-		await screen.findByRole("heading", { name: "Bring your friends" });
+		await screen.findByRole("heading", { name: "Invite members" });
 		fireEvent.click(screen.getByRole("button", { name: "Skip for now" }));
 
 		await screen.findByRole("heading", { name: "Chief is ready" });
@@ -1376,12 +1445,13 @@ describe("routes", () => {
 		fireEvent.click(screen.getByRole("button", { name: "Create bot" }));
 		const emails = await screen.findByLabelText("Email addresses");
 		fireEvent.change(emails, { target: { value: "jay@nitric.io" } });
-		fireEvent.keyDown(emails, { key: "Enter" });
-		fireEvent.change(emails, { target: { value: "not an address" } });
-		fireEvent.keyDown(emails, { key: "Enter" });
-		fireEvent.change(emails, { target: { value: "mara@nitric.io," } });
-		fireEvent.blur(emails);
-		fireEvent.click(screen.getByRole("button", { name: "Send 2 invites" }));
+		fireEvent.click(screen.getByRole("button", { name: "Add" }));
+		fireEvent.change(emails, { target: { value: "mara@nitric.io invalid" } });
+		fireEvent.click(screen.getByRole("button", { name: /^Send/ }));
+		expect(screen.getByRole("alert").textContent).toContain("invalid");
+		expect(client.api.workspaces.invite).not.toHaveBeenCalled();
+		fireEvent.change(emails, { target: { value: "JAY@nitric.io mara@nitric.io" } });
+		fireEvent.click(screen.getByRole("button", { name: "Send 2 invitations" }));
 
 		await waitFor(() => {
 			for (const email of ["jay@nitric.io", "mara@nitric.io"]) {
@@ -1391,6 +1461,31 @@ describe("routes", () => {
 			}
 		});
 		await screen.findByRole("heading", { name: "Chief is ready" });
+		expect(client.api.workspaces.invite).toHaveBeenCalledTimes(2);
+	});
+
+	it("keeps only failed invitations when retrying workspace setup", async () => {
+		client.api.projects.list.mockReturnValue(Effect.succeed([]));
+		client.api.bots.list.mockReturnValue(
+			Effect.succeed([personalAssistant, firstBotMade("Chief")]),
+		);
+		client.api.workspaces.invite
+			.mockReturnValueOnce(Effect.fail(new InternalServerError({ message: userText`Try later` })))
+			.mockReturnValue(Effect.succeed({ id: "an-invitation" }));
+		mount(`/workspace-setup?workspace=${workspace.slug}`);
+
+		fireEvent.change(await screen.findByLabelText("Email addresses"), {
+			target: { value: "jay@nitric.io, mara@nitric.io" },
+		});
+		fireEvent.click(screen.getByRole("button", { name: "Send 2 invitations" }));
+		expect((await screen.findByRole("alert")).textContent).toContain("jay@nitric.io");
+		expect(screen.queryByRole("button", { name: "Remove mara@nitric.io" })).toBeNull();
+		fireEvent.click(screen.getByRole("button", { name: "Send 1 invitation" }));
+		await screen.findByRole("heading", { name: "Chief is ready" });
+		expect(client.api.workspaces.invite).toHaveBeenCalledTimes(3);
+		expect(client.api.workspaces.invite).toHaveBeenLastCalledWith(
+			expect.objectContaining({ payload: expect.objectContaining({ email: "jay@nitric.io" }) }),
+		);
 	});
 
 	it("starts at the model step while the first bot has no model, and will not skip it", async () => {

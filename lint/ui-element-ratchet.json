@@ -181,10 +181,6 @@
 		"<p> classes": 6,
 		"<span> classes": 4
 	},
-	"packages/web/src/screens/HtmlFrame.tsx": {
-		"<div> classes": 2,
-		"<iframe> classes": 6
-	},
 	"packages/web/src/screens/LayoutPicker.tsx": {
 		"<button> classes": 15,
 		"<hr> classes": 1,
@@ -195,9 +191,6 @@
 		"<div> classes": 10,
 		"<p> classes": 1,
 		"<span> classes": 2
-	},
-	"packages/web/src/screens/LiveDocument.tsx": {
-		"<div> classes": 5
 	},
 	"packages/web/src/screens/LiveDocumentBlocks.tsx": {
 		"<button> classes": 7,
@@ -336,14 +329,6 @@
 	"packages/web/src/screens/WebSearchSettings.stories.tsx": {
 		"<div> classes": 1
 	},
-	"packages/web/src/screens/WorkspaceSetup.tsx": {
-		"<div> classes": 2,
-		"<li> classes": 5,
-		"<main> classes": 2,
-		"<ol> classes": 1,
-		"<p> classes": 8,
-		"<span> classes": 11
-	},
 	"packages/web/src/screens/activity.tsx": {
 		"<div> classes": 7,
 		"<span> classes": 16
@@ -437,10 +422,6 @@
 	"packages/web/src/shell/NotificationsPrompt.tsx": {
 		"<p> classes": 3,
 		"<section> classes": 3
-	},
-	"packages/web/src/shell/OwnerMark.tsx": {
-		"<circle> classes": 1,
-		"<svg> classes": 1
 	},
 	"packages/web/src/shell/OwnerSidebar.tsx": {
 		"<div> classes": 3
