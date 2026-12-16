@@ -12,19 +12,37 @@ import {
 	SettingsPage,
 	SettingsRow,
 	SettingsRowAlert,
+	SettingsSelectRow,
 } from "./settings-page.tsx";
 
-function Theme() {
-	const [theme, setTheme] = useState<"dark" | "light" | "system">("dark");
+function Mode() {
+	const [mode, setMode] = useState<"dark" | "light" | "system">("light");
 	return (
 		<SettingsChoiceRow
-			label="Theme"
+			label="Mode"
+			value={mode}
+			onChange={setMode}
+			options={[
+				{ value: "light", label: "Light" },
+				{ value: "dark", label: "Dark" },
+				{ value: "system", label: "System" },
+			]}
+		/>
+	);
+}
+
+function LightTheme() {
+	const [theme, setTheme] = useState("paper");
+	return (
+		<SettingsSelectRow
+			label="Light theme"
+			className="ml-auto w-40"
 			value={theme}
 			onChange={setTheme}
 			options={[
-				{ value: "dark", label: "Dark" },
-				{ value: "light", label: "Light" },
-				{ value: "system", label: "System" },
+				{ value: "paper", label: "Paper" },
+				{ value: "oat", label: "Oat" },
+				{ value: "pistachio", label: "Pistachio" },
 			]}
 		/>
 	);
@@ -52,7 +70,8 @@ export const Hero = meta.story({
 				<SettingsRow label="Your access" trailing={<RowValue>Admin</RowValue>} />
 			</SettingsGroup>
 			<SettingsGroup label="Appearance">
-				<Theme />
+				<Mode />
+				<LightTheme />
 			</SettingsGroup>
 			<SettingsDanger
 				label="Delete workspace"

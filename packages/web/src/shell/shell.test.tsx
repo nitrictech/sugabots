@@ -2827,8 +2827,12 @@ describe("the theme", () => {
 		mount("/suga/settings/account");
 
 		await screen.findByRole("radio", { name: "Light", checked: true });
-		expect(screen.getByRole("combobox", { name: "Light theme" }).textContent).toContain("Paper");
-		expect(screen.getByRole("combobox", { name: "Dark theme" }).textContent).toContain("Espresso");
+		expect(screen.getByRole("combobox", { name: "Light theme: Paper" }).textContent).toContain(
+			"Paper",
+		);
+		expect(screen.getByRole("combobox", { name: "Dark theme: Espresso" }).textContent).toContain(
+			"Espresso",
+		);
 		expect(document.documentElement.classList.contains("dark")).toBe(false);
 		expect(document.documentElement.dataset.theme).toBe("paper");
 	});
@@ -2837,13 +2841,13 @@ describe("the theme", () => {
 		onWideScreen();
 		mount("/suga/settings/account");
 
-		await pickTheme("Dark theme", "Pine");
+		await pickTheme("Dark theme: Espresso", "Pine");
 		expect(localStorage.getItem("sugabots-dark-theme")).toBe("pine");
 		expect(document.documentElement.dataset.theme).toBe("paper");
 
 		fireEvent.click(screen.getByRole("radio", { name: "Dark" }));
 		await waitFor(() => expect(document.documentElement.dataset.theme).toBe("pine"));
-		await pickTheme("Light theme", "Oat");
+		await pickTheme("Light theme: Paper", "Oat");
 		expect(localStorage.getItem("sugabots-light-theme")).toBe("oat");
 		expect(localStorage.getItem("sugabots-theme")).toBe("dark");
 		expect(document.documentElement.dataset.theme).toBe("pine");
@@ -2866,10 +2870,12 @@ describe("the theme", () => {
 		mount("/suga/settings/account");
 
 		await screen.findByRole("radio", { name: "System", checked: true });
-		expect(screen.getByRole("combobox", { name: "Light theme" }).textContent).toContain(
+		expect(screen.getByRole("combobox", { name: "Light theme: Pistachio" }).textContent).toContain(
 			"Pistachio",
 		);
-		expect(screen.getByRole("combobox", { name: "Dark theme" }).textContent).toContain("Dusk");
+		expect(screen.getByRole("combobox", { name: "Dark theme: Dusk" }).textContent).toContain(
+			"Dusk",
+		);
 		expect(document.documentElement.dataset.theme).toBe("pistachio");
 
 		function setSystemDark(matches: boolean) {

@@ -15,6 +15,13 @@ import {
 import { SIDE_BY_SIDE, useMediaQuery } from "@/ui/primitives/media.ts";
 import { PageBackBar } from "@/ui/primitives/page-actions.tsx";
 import { SegmentedControl } from "@/ui/primitives/segmented-control.tsx";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@/ui/primitives/select.tsx";
 import { StatusMessage } from "@/ui/primitives/status.tsx";
 import { Surface } from "@/ui/primitives/surface.tsx";
 import { Textarea } from "@/ui/primitives/textarea.tsx";
@@ -25,7 +32,8 @@ import { useCommittedDraft } from "@/ui/primitives/use-committed-draft.ts";
  * Group related settings under a title. Use DialogForm for a short task with one submit action.
  * Start with the title and optional hero. Use SettingsGroup to name related rows. Choose a
  * SettingsFieldRow for controlled input or SettingsNameRow to save on blur or Enter.
- * Use SettingsChoiceRow for short choices and ChoiceCards for options with descriptions. Keep interactive controls out of rows that are themselves links.
+ * Use SettingsChoiceRow for short choices, SettingsSelectRow for a dropdown and ChoiceCards for options with descriptions.
+ * Keep interactive controls out of rows that are themselves links.
  * Supply navigation, data and callbacks from the screen. Put SettingsDanger last and confirm
  * irreversible actions with DeleteDialog.
  */
@@ -357,6 +365,66 @@ export function SettingsControlRow({
 			)}
 			{children}
 		</ListRow>
+	);
+}
+
+/**
+ * A field row whose value is picked from a list. `mark` draws an icon beside
+ * the value and each option.
+ */
+export function SettingsSelectRow<Value extends string>({
+	label,
+	options,
+	value,
+	mark,
+	className,
+	stackOnPhone,
+	disabled,
+	onChange,
+}: {
+	label: string;
+	options: readonly { value: Value; label: string }[];
+	value: Value;
+	mark?: (value: Value) => ReactNode;
+	/** Layout of the trigger when it should take less than the available width. */
+	className?: string;
+	stackOnPhone?: boolean;
+	disabled?: boolean;
+	onChange: (value: Value) => void;
+}) {
+	const labelOf = (one: Value) => options.find((option) => option.value === one)?.label ?? one;
+	return (
+		<SettingsControlRow label={label} stackOnPhone={stackOnPhone}>
+			<Select
+				value={value}
+				itemToStringLabel={labelOf}
+				disabled={disabled}
+				onValueChange={(picked) => picked !== null && picked !== value && onChange(picked)}
+			>
+				{/* A list opener is named, not read out, so its name carries the value it shows. */}
+				<SelectTrigger
+					aria-label={`${label}: ${labelOf(value)}`}
+					className={cn("w-full min-w-0", className)}
+				>
+					<SelectValue>
+						{(shown: Value) => (
+							<>
+								{mark?.(shown)}
+								{labelOf(shown)}
+							</>
+						)}
+					</SelectValue>
+				</SelectTrigger>
+				<SelectContent alignItemWithTrigger={false} align="end">
+					{options.map((option) => (
+						<SelectItem key={option.value} value={option.value}>
+							{mark?.(option.value)}
+							{option.label}
+						</SelectItem>
+					))}
+				</SelectContent>
+			</Select>
+		</SettingsControlRow>
 	);
 }
 
