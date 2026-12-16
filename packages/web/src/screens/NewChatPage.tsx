@@ -14,7 +14,7 @@ import { useSession } from "@/lib/session.ts";
 import { WatchingAvatar } from "@/shell/Bot.tsx";
 import { PageHeader } from "@/shell/Page.tsx";
 import { Row, Stack } from "@/ui/primitives/layout.tsx";
-import { Text } from "@/ui/primitives/typography.tsx";
+import { Heading, Text } from "@/ui/primitives/typography.tsx";
 import { ChatComposer } from "./ChatComposer.tsx";
 import { draftAudience, useChatBots } from "./chat-recipients.ts";
 import { composerReplies } from "./composer-replies.tsx";
@@ -30,10 +30,13 @@ import { ParticipantFaces } from "./ParticipantFaces.tsx";
 export function NewChatPage({
 	owner,
 	heading,
+	held,
 }: {
 	owner: ResourceOwner;
 	/** What the page asks in place of its greeting, as the workspace's home asks which bot to start with. */
 	heading?: ReactNode;
+	/** Why the draft can't be sent yet, said by the box, which keeps it until it can. */
+	held?: ReactNode;
 }) {
 	const chats = useChatStarter({ projectId: resourceProjectId(owner) });
 	const navigateToOwnerPage = useNavigateToOwnerPage();
@@ -69,7 +72,12 @@ export function NewChatPage({
 	// A handle we can't resolve might be a member. Bot and group mentions already decide the floor.
 	const needsMembers =
 		!membersQuery.data && floor.kind === "lead" && mentionedHandles(draft).length > 0;
-	const { repliers, held, model, hint } = composerReplies(
+	const {
+		repliers,
+		held: replyHeld,
+		model,
+		hint,
+	} = composerReplies(
 		floor,
 		chatBots,
 		needsMembers
@@ -108,9 +116,15 @@ export function NewChatPage({
 							) : (
 								<Stack align="center" gap={3}>
 									<WatchingAvatar bot={owner.bot} size={64} busy={chats.isPending} watching />
-									<Text as="p" size="xl" weight="semibold" align="center">
-										{heading ?? greetingFor(waiting)}
-									</Text>
+									{heading ? (
+										<Heading level={2} size="xl" align="center">
+											{heading}
+										</Heading>
+									) : (
+										<Text as="p" size="xl" weight="semibold" align="center">
+											{greetingFor(waiting)}
+										</Text>
+									)}
 								</Stack>
 							)}
 						</div>
@@ -142,7 +156,7 @@ export function NewChatPage({
 								</Row>
 							)
 						}
-						held={held}
+						held={held || replyHeld}
 						error={draft === failedDraft ? CHAT_NOT_STARTED : undefined}
 						mentionable={mentionable}
 					/>

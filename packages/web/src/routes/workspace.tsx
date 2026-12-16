@@ -80,6 +80,8 @@ export const shellRoute = createRoute({
 export const workspaceIndexRoute = createRoute({
 	getParentRoute: () => shellRoute,
 	path: "/",
+	// The bot chosen in one workspace isn't in the next.
+	remountDeps: ({ params }) => params.workspace,
 	loader: preloadChatScreensForWideLayout,
 	component: HomeRoute,
 });
@@ -92,9 +94,12 @@ function HomeRoute() {
 	const talkable = (bots ?? [])
 		.filter((bot) => bot.permissions.talk)
 		.sort((one, other) => Number(other.pinned) - Number(one.pinned));
-	const bot = talkable.find((one) => one.id === chosenId) ?? talkable[0];
 	// Keep the bot first shown, so unpinning it doesn't move a draft to another bot.
-	if (bot && chosenId === undefined) setChosenId(bot.id);
+	if (chosenId === undefined && talkable[0]) setChosenId(talkable[0].id);
+	// None once the chosen bot is deleted: the member picks the next, which may share its name.
+	const picked = chosenId === undefined ? talkable[0] : talkable.find((one) => one.id === chosenId);
+	// The page shows a bot either way; it holds the draft while none is picked.
+	const bot = picked ?? talkable[0];
 	if (!bot) {
 		return (
 			<Panes>
@@ -113,17 +118,21 @@ function HomeRoute() {
 		<Panes>
 			<NewChatPage
 				owner={{ bot }}
+				held={!picked && "The bot you chose is gone. Choose another to start this chat."}
 				heading={
 					<>
 						What can{" "}
 						<BotPicker
 							bots={talkable}
-							chosen={bot}
+							chosen={picked}
 							onChoose={(chosen) => setChosenId(chosen.id)}
 							trigger={
 								// A list opener is named, not read out, so its name carries the bot it shows.
-								<Button variant="outline" aria-label={`Bot: ${bot.name}`}>
-									{bot.name}
+								<Button
+									variant="outline"
+									aria-label={picked ? `Bot: ${picked.name}` : "Choose a bot"}
+								>
+									{picked?.name ?? "Choose a bot"}
 								</Button>
 							}
 						/>{" "}
