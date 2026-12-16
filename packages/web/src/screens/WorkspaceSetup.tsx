@@ -126,7 +126,10 @@ function WorkspaceSetupSteps({ session, workspace, onAddress, onCancel }: Worksp
 	// and the first bot they make here, a public one of the workspace's.
 	const [assistant] = ownAssistants(bots);
 	const firstBot = bots?.find(
-		(bot) => !bot.assistant && bot.createdBy !== null && bot.createdBy.id === session.member?.id,
+		(bot) =>
+			bot.visibility !== "personal" &&
+			bot.createdBy !== null &&
+			bot.createdBy.id === session.member?.id,
 	);
 	const offered = models.data?.models ?? [];
 	// Without an assistant, as for a maker who deleted theirs, a model the workspace offers will do.

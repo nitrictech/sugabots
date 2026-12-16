@@ -165,8 +165,7 @@ export const workspaceContracts = {
 		},
 	}),
 	"workspaces.create": OperationContract.make("workspaces.create", {
-		description:
-			"Make a workspace, owned by you, with its system bots, built-in providers and your Personal Assistant.",
+		description: "Make a workspace, owned by you, with its system bots and built-in providers.",
 		input: newWorkspaceSchema,
 		output: workspaceSchema,
 		errors: [...memberRefusals, SlugTaken, SlugShapedLikeUuid, TimeZoneUnknown],
@@ -253,7 +252,7 @@ export const workspaceContracts = {
 	}),
 	"workspaces.removeMembership": OperationContract.make("workspaces.removeMembership", {
 		description:
-			"Remove a member from the workspace immediately, revoke their sessions and connector sign-ins, and queue any remaining cleanup of their Personal Assistants' computers. Only the owner removes an admin, and nobody removes the owner.",
+			"Remove a member from the workspace immediately and revoke their sessions and connector sign-ins. The bots they made stay. Only the owner removes an admin, and nobody removes the owner.",
 		input: aMembership,
 		output: membershipDepartureSchema,
 		errors: [...workspaceRefusals, SubscriptionInUse],
@@ -280,7 +279,7 @@ export const workspaceContracts = {
 	}),
 	"workspaces.leave": OperationContract.make("workspaces.leave", {
 		description:
-			"Leave the workspace immediately. This ends your sessions and connector sign-ins and queues any remaining cleanup of your Personal Assistants' computers. The owner stays until they hand it over.",
+			"Leave the workspace immediately. This ends your sessions and connector sign-ins; the bots you made stay. The owner stays until they hand it over.",
 		input: aWorkspace,
 		output: membershipDepartureSchema,
 		errors: [...workspaceRefusals, OwnerStays, SubscriptionInUse],
@@ -340,7 +339,7 @@ export const workspaceContracts = {
 	}),
 	"workspaces.acceptInvitation": OperationContract.make("workspaces.acceptInvitation", {
 		description:
-			"Accept an invitation sent to you, joining its workspace with your Personal Assistant. Accepting again changes nothing.",
+			"Accept an invitation sent to you, joining its workspace, with a starter bot of your own if it offers a model. Accepting again changes nothing.",
 		input: anInvitation,
 		output: acceptedInvitationSchema,
 		errors: [...workspaceRefusals, EmailUnverified],

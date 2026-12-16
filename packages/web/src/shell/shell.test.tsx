@@ -1113,11 +1113,13 @@ describe("a bot on a phone", () => {
 		await screen.findByRole("region", { name: linear.name });
 	});
 
-	it("offers an administrator a model for a Personal Assistant without one, not its settings", async () => {
+	it("offers an administrator a model for a personal bot without one while none is offered, not its settings", async () => {
 		client.api.modelProviders.listEnabledModels.mockReturnValue(
 			Effect.succeed({ models: [], defaultModel: null }),
 		);
-		client.api.bots.list.mockReturnValue(Effect.succeed([{ ...personalAssistant, model: null }]));
+		client.api.bots.list.mockReturnValue(
+			Effect.succeed([{ ...personalAssistant, assistant: false, model: null }]),
+		);
 		mount(`/suga/bots/${personalAssistant.handle}/new`);
 
 		const link = await screen.findByRole("link", { name: "Turn on a model" });
@@ -1127,21 +1129,25 @@ describe("a bot on a phone", () => {
 		expect(screen.queryByRole("link", { name: "Choose a model" })).toBeNull();
 	});
 
-	it("tells an editor who cannot switch a model on who can, for their Personal Assistant", async () => {
+	it("tells an editor who cannot switch a model on who can, for their personal bot", async () => {
 		apiAnswers({ role: "editor" });
 		client.api.modelProviders.listEnabledModels.mockReturnValue(
 			Effect.succeed({ models: [], defaultModel: null }),
 		);
-		client.api.bots.list.mockReturnValue(Effect.succeed([{ ...personalAssistant, model: null }]));
+		client.api.bots.list.mockReturnValue(
+			Effect.succeed([{ ...personalAssistant, assistant: false, model: null }]),
+		);
 		mount(`/suga/bots/${personalAssistant.handle}/new`);
 
 		await screen.findByText(/A workspace administrator turns on a model for it/);
 		expect(screen.queryByRole("link", { name: "Choose a model" })).toBeNull();
 	});
 
-	it("sends an editor to the model picker for their Personal Assistant when the workspace offers models", async () => {
+	it("sends an editor to the model picker for their personal bot when the workspace offers models", async () => {
 		apiAnswers({ role: "editor" });
-		client.api.bots.list.mockReturnValue(Effect.succeed([{ ...personalAssistant, model: null }]));
+		client.api.bots.list.mockReturnValue(
+			Effect.succeed([{ ...personalAssistant, assistant: false, model: null }]),
+		);
 		const { router } = mount(`/suga/bots/${personalAssistant.handle}/new`);
 
 		fireEvent.click(await screen.findByRole("link", { name: "Choose a model" }));
@@ -2458,7 +2464,7 @@ describe("workspace settings", () => {
 		fireEvent.click(await screen.findByRole("button", { name: "Remove from workspace" }));
 
 		await screen.findByRole("heading", { name: `Remove ${juno.name}?` });
-		screen.getByText(/their Personal Assistants and their chats are deleted/);
+		screen.getByText(/Projects and bots they made stay/);
 		expect(client.api.workspaces.removeMembership).not.toHaveBeenCalled();
 
 		fireEvent.click(screen.getByRole("button", { name: "Remove" }));
