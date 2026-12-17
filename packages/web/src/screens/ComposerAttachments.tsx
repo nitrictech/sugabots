@@ -1,29 +1,28 @@
 import { MAX_ATTACHMENT_MEGABYTES, MAX_ATTACHMENTS_PER_MESSAGE } from "@sugabots/contracts";
-import { cn } from "cn";
-import { CircleAlert, FileIcon, Info, RotateCcw, X } from "lucide-react";
-import {
-	type CSSProperties,
-	type RefObject,
-	useEffect,
-	useId,
-	useLayoutEffect,
-	useRef,
-	useState,
-} from "react";
+import { CircleAlert, FileIcon, FileSpreadsheet, FileText, Info, RotateCcw, X } from "lucide-react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import type { AttachmentUpload, ComposerAttachment } from "@/lib/composer-attachments.ts";
-import { classifyFileLook, type FileLook, parseExtension } from "@/lib/file-looks.ts";
+import {
+	classifyFileLook,
+	type FileLook,
+	fileSizeLabel,
+	parseExtension,
+} from "@/lib/file-looks.ts";
 import { formatCount, listNames } from "@/lib/name-list.ts";
+import { Button } from "@/ui/primitives/button.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
+import { Row, Stack } from "@/ui/primitives/layout.tsx";
 import { MiddleTruncated } from "@/ui/primitives/middle-truncated.tsx";
 import { Progress } from "@/ui/primitives/progress.tsx";
+import { Surface } from "@/ui/primitives/surface.tsx";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/primitives/tooltip.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
 
 /**
- * The files attached to the message being written, as thumbnails above its
- * text, in the order attached. It wraps, and past two rows scrolls with the
- * third peeking in; on a phone it is one row that scrolls sideways. Beneath
- * it, why any file failed, announced as it fails. Removing a chip from the
- * keyboard moves the focus to the next chip's remove button, else the one
- * before, else to the draft through `focusDraft`.
+ * Files in the order attached, with failures announced below the list.
+ * The tray wraps and scrolls vertically on larger screens and scrolls
+ * sideways on phones. Keyboard removal moves focus to the next remove
+ * button, the previous one, or the draft through `focusDraft`.
  */
 export function AttachmentTray({
 	items,
@@ -37,7 +36,6 @@ export function AttachmentTray({
 	focusDraft: () => void;
 }) {
 	const tray = useRef<HTMLUListElement>(null);
-	const overflowing = useOverflowsVertically(tray, items.length);
 	const failureIdPrefix = useId();
 	const failures = buildFailureNotes(items);
 	const failureNoteId = (key: string) => {
@@ -52,8 +50,8 @@ export function AttachmentTray({
 		const button = removeButtons[index];
 		// Only from the keyboard: a tap on a phone would otherwise raise its keyboard for the draft.
 		if (button && button === document.activeElement && button.matches(":focus-visible")) {
-			const neighbour = removeButtons[index + 1] ?? removeButtons[index - 1];
-			if (neighbour) neighbour.focus();
+			const neighbor = removeButtons[index + 1] ?? removeButtons[index - 1];
+			if (neighbor) neighbor.focus();
 			else focusDraft();
 		}
 		onRemove(key);
@@ -62,14 +60,11 @@ export function AttachmentTray({
 	return (
 		<>
 			{items.length > 0 && (
+				// Inline size containment keeps a long row from widening the composer on phones.
 				<ul
 					ref={tray}
 					aria-label="Attached files"
-					className={cn(
-						"m-0 flex max-h-52 list-none flex-wrap gap-2 overflow-y-auto px-2.5 pt-2.5",
-						overflowing && "mask-b-from-82% pb-2.5",
-						"max-sm:max-h-none max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:overflow-y-hidden max-sm:mask-none max-sm:px-2 max-sm:pt-2 max-sm:pb-0",
-					)}
+					className="@container flex max-h-52 flex-wrap gap-x-2.5 gap-y-1.5 overflow-y-auto px-3 pt-2 max-sm:max-h-none max-sm:flex-nowrap max-sm:gap-x-2 max-sm:overflow-x-auto max-sm:px-2 max-sm:pt-1"
 				>
 					{items.map((attachment, index) => (
 						<AttachmentChip
@@ -82,25 +77,21 @@ export function AttachmentTray({
 					))}
 				</ul>
 			)}
-			<div role="status" className="flex flex-col gap-1 px-3 pt-2 text-xs empty:hidden">
+			<Stack role="status" gap={1} className="mx-3 mt-2 empty:hidden">
 				{failures.map((note, index) => (
-					<p
-						key={note.reason}
-						id={`${failureIdPrefix}-${index}`}
-						className="m-0 flex min-w-0 items-start gap-2 text-foreground"
-					>
-						<CircleAlert
-							aria-hidden
-							size={15}
-							strokeWidth={2.2}
-							className="mt-px shrink-0 text-destructive"
-						/>
-						<span className="min-w-0 wrap-anywhere">
-							<span className="font-medium text-foreground">{note.names}</span>: {note.reason}
-						</span>
-					</p>
+					<Row key={note.reason} id={`${failureIdPrefix}-${index}`} gap={2} align="start">
+						<Text tone="destructive">
+							<CircleAlert aria-hidden size={16} />
+						</Text>
+						<Text size="xs" className="min-w-0 wrap-anywhere">
+							<Text weight="medium" tone="destructive">
+								{note.names}
+							</Text>
+							: {note.reason}
+						</Text>
+					</Row>
 				))}
-			</div>
+			</Stack>
 		</>
 	);
 }
@@ -132,35 +123,24 @@ function describeFailure(upload: AttachmentUpload): string | undefined {
 /** Says how many files of the latest batch were left out for going over the limit. */
 export function LeftOutNote({ count }: { count: number }) {
 	return (
-		<div
-			role="status"
-			className="flex items-center gap-2 px-3 pt-2.5 text-xs text-foreground empty:hidden"
-		>
+		<Row role="status" gap={2} align="start" className="mx-3 mt-2 empty:hidden">
 			{count > 0 && (
 				<>
-					<Info
-						aria-hidden
-						size={15}
-						strokeWidth={2.2}
-						className="shrink-0 text-muted-foreground"
-					/>
-					<span>
+					<Info aria-hidden size={16} className="shrink-0" />
+					<Text size="xs">
 						{formatCount(count, "file wasn't", "files weren't")} added. A message can have{" "}
 						{MAX_ATTACHMENTS_PER_MESSAGE} at most.
-					</span>
+					</Text>
 				</>
 			)}
-		</div>
+		</Row>
 	);
 }
 
 /**
- * One attached file: a thumbnail of an image, or a page or icon for its type
- * with a badge naming it. Pointing at it, or focusing its buttons, shows its
- * name and how its upload stands over the thumbnail, and its remove button.
- * A failure that could go differently offers Retry; any other offers only
- * remove. `failureId` names the element saying why it failed, which both
- * buttons point to.
+ * Images stand alone. Other files take the width of their name and status,
+ * up to the point where the name shortens. Remove stays available to the
+ * keyboard and on devices without hover.
  */
 export function AttachmentChip({
 	attachment: { file, upload },
@@ -169,144 +149,181 @@ export function AttachmentChip({
 	onRetry,
 }: {
 	attachment: ComposerAttachment;
+	/** The explanation below the tray that describes this file's actions. */
 	failureId?: string;
 	onRemove: () => void;
 	onRetry: () => void;
 }) {
 	const look = classifyFileLook(file);
-	const status = describeUploadStatus(upload);
-	const failed = upload.state === "failed" || upload.state === "tooLarge";
-	const retryable = upload.state === "failed" && upload.retryable;
+	const status = (
+		<UploadStatus file={file} upload={upload} failureId={failureId} onRetry={onRetry} />
+	);
 	return (
 		<li
-			title={status ? `${file.name}\n${status}` : file.name}
-			className={cn(
-				"group relative block size-20 shrink-0 overflow-hidden rounded-lg border has-focus-visible:border-ring max-sm:size-attachment-tile-phone",
-				failed ? "border-destructive/50 bg-destructive/10" : "border-border bg-secondary",
-			)}
+			className="group/file relative h-20 max-w-full shrink-0 scroll-m-2 pt-1"
+			onFocus={(event) => {
+				// A partly visible button can get keyboard focus with its filename still off screen.
+				if (event.target.matches(":focus-visible")) {
+					event.currentTarget.scrollIntoView({ block: "nearest", inline: "nearest" });
+				}
+			}}
 		>
-			{failed ? (
-				// Retry takes the alert's place.
-				!retryable && (
-					<span className="absolute inset-0 grid place-items-center pb-3.5 text-destructive">
-						<CircleAlert aria-hidden size={18} strokeWidth={2.2} />
-					</span>
-				)
+			{look === "image" ? (
+				<Surface border radius="xl" className="relative aspect-square h-full overflow-hidden">
+					{upload.state === "tooLarge" || upload.state === "failed" ? (
+						<Stack align="center" justify="center" gap={1} className="h-full">
+							<Text tone="destructive">
+								<CircleAlert aria-hidden size={18} />
+							</Text>
+							{status}
+						</Stack>
+					) : (
+						<>
+							<ImageThumbnail file={file} />
+							{upload.state === "uploading" && (
+								<Surface padding={1} className="absolute inset-x-0 bottom-0">
+									{status}
+								</Surface>
+							)}
+						</>
+					)}
+				</Surface>
 			) : (
-				<FilePreview file={file} look={look} dimmed={upload.state === "uploading"} />
+				<DocumentPreview name={file.name} look={look}>
+					{status}
+				</DocumentPreview>
 			)}
-			{failed ? (
-				<span className="absolute inset-x-0 bottom-0 flex h-6 items-center justify-center border-destructive/30 border-t bg-destructive/10 font-medium text-xs text-destructive transition-opacity group-focus-within:opacity-0 group-hover:opacity-0">
-					{upload.state === "tooLarge" ? "Too large" : "Failed"}
-				</span>
-			) : (
-				look !== "image" && <TypeBadge file={file} look={look} />
-			)}
-			{retryable && (
-				<IconButton
-					label={`Retry ${file.name}`}
-					side="top"
-					aria-describedby={failureId}
-					onClick={onRetry}
-					className="absolute top-1/2 left-1/2 z-2 size-8 -translate-x-1/2 -translate-y-7/10 bg-accent text-foreground hover:bg-foreground/10 [&_svg]:size-4"
-				>
-					<RotateCcw aria-hidden strokeWidth={2.4} />
-				</IconButton>
-			)}
-			<span className="pointer-events-none absolute inset-0 flex flex-col justify-end gap-0.5 bg-linear-to-b from-20% from-transparent to-75% to-background/92 px-1.5 py-1.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
-				<MiddleTruncated
-					text={file.name}
-					className="font-medium text-xs text-foreground leading-tight"
-				/>
-				{status && (
-					<span
-						className={cn("text-xs leading-tight", failed ? "text-destructive" : "text-foreground")}
-					>
-						{status}
-					</span>
-				)}
-			</span>
-			<IconButton
-				label={`Remove ${file.name}`}
-				side="top"
-				aria-describedby={failureId}
-				data-remove-chip
-				onClick={onRemove}
-				className="absolute top-1 right-1 z-3 bg-background/85 text-foreground opacity-0 transition-opacity hover:bg-background hover:text-foreground focus-visible:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100 [&_svg]:size-3"
+			<Surface
+				radius="xl"
+				className="absolute top-0 -right-1 z-1 flex [@media(hover:hover)]:group-[:not(:hover)]/file:not-focus-within:sr-only"
 			>
-				<X aria-hidden strokeWidth={2.4} />
-			</IconButton>
-			{upload.state === "uploading" && (
-				<UploadProgress name={file.name} fraction={upload.progress} />
-			)}
+				<IconButton
+					label={`Remove ${file.name}`}
+					side="top"
+					size="icon-xs"
+					variant="outline"
+					aria-describedby={failureId}
+					data-remove-chip
+					onMouseDown={(event) => event.preventDefault()}
+					onClick={onRemove}
+				>
+					<X aria-hidden />
+				</IconButton>
+			</Surface>
 		</li>
 	);
 }
 
-function describeUploadStatus(upload: AttachmentUpload): string | undefined {
-	switch (upload.state) {
-		case "queued":
-			return "Ready to send";
-		case "uploading":
-			return `Uploading ${Math.round(upload.progress * 100)}%`;
-		case "tooLarge":
-			return TOO_LARGE_REASON;
-		case "failed":
-			return upload.retryable ? "Upload failed" : "Can't upload";
-		case "uploaded":
-			return undefined;
-	}
-}
-
-/** What fills the chip: the image itself, a page drawn for a document or sheet, or a file icon. */
-function FilePreview({ file, look, dimmed }: { file: File; look: FileLook; dimmed: boolean }) {
-	const fade = cn("transition-opacity", dimmed && "opacity-45");
-	if (look === "image") return <ImageThumbnail file={file} className={fade} />;
-	if (look === "pdf") {
-		return (
-			<span
-				className={cn(
-					"absolute top-2 inset-x-3.5 -bottom-1.5 flex flex-col gap-1 rounded bg-card px-1.5 py-2",
-					fade,
-				)}
-			>
-				<i className="mb-0.5 block h-1.5 w-5/8 rounded-sm bg-muted-foreground" />
-				<i className="block h-1 rounded-sm bg-border" />
-				<i className="block h-1 rounded-sm bg-border" />
-				<i className="block h-1 w-7/10 rounded-sm bg-border" />
-				<i className="block h-1 rounded-sm bg-border" />
-				<i className="block h-1 w-7/10 rounded-sm bg-border" />
-			</span>
-		);
-	}
-	if (look === "sheet") {
-		return (
-			<span
-				style={SHEET_GRID}
-				className={cn("absolute top-2 inset-x-2.5 -bottom-1.5 rounded bg-card", fade)}
-			/>
-		);
-	}
+function DocumentPreview({
+	name,
+	look,
+	children,
+}: {
+	name: string;
+	look: Exclude<FileLook, "image">;
+	children: ReactNode;
+}) {
+	const extension = parseExtension(name);
+	const title = extension ? name.slice(0, name.lastIndexOf(".")) : name;
+	const Icon = look === "pdf" ? FileText : look === "sheet" ? FileSpreadsheet : FileIcon;
 	return (
-		<span className={cn("absolute inset-0 grid place-items-center text-muted-foreground", fade)}>
-			<FileIcon aria-hidden size={18} strokeWidth={2} />
-		</span>
+		<Surface
+			variant="muted"
+			radius="xl"
+			padding={{ x: 3 }}
+			className="h-full max-w-72 max-sm:max-w-60"
+		>
+			<Row gap={3} className="h-full">
+				<Surface border radius="sm" className="h-14 w-12 shrink-0">
+					<Stack align="center" justify="center" gap={1} className="h-full">
+						<Text tone="muted">
+							<Icon aria-hidden size={22} strokeWidth={1.5} />
+						</Text>
+						{extension && (
+							<Text size="xs" tone="muted" className="max-w-full truncate">
+								{extension.toUpperCase()}
+							</Text>
+						)}
+					</Stack>
+				</Surface>
+				<Stack gap={0.5} align="start" className="mr-1 min-w-0">
+					<Tooltip>
+						<TooltipTrigger
+							render={
+								<Text size="sm" className="max-w-full">
+									<MiddleTruncated text={title} className="overflow-hidden *:whitespace-pre" />
+								</Text>
+							}
+						/>
+						{/* Clear the remove button at the top of the file. */}
+						<TooltipContent sideOffset={24} className="wrap-anywhere">
+							{name}
+						</TooltipContent>
+					</Tooltip>
+					{children}
+				</Stack>
+			</Row>
+		</Surface>
 	);
 }
 
-/** Ruled lines and columns, as a spreadsheet's page is drawn. */
-const SHEET_GRID: CSSProperties = {
-	backgroundImage:
-		"linear-gradient(var(--border) 1px, transparent 1px), linear-gradient(90deg, var(--border) 1px, transparent 1px)",
-	backgroundSize: "100% 9px, 18px 100%",
-	backgroundPosition: "0 8px, -1px 0",
-};
+function UploadStatus({
+	file,
+	upload,
+	failureId,
+	onRetry,
+}: {
+	file: File;
+	upload: AttachmentUpload;
+	failureId?: string;
+	onRetry: () => void;
+}) {
+	if (upload.state === "uploading") {
+		const percent = Math.round(upload.progress * 100);
+		return (
+			<Row gap={1} className="w-full">
+				<Progress
+					aria-label={`Uploading ${file.name}`}
+					value={percent}
+					className="min-w-6 flex-1"
+				/>
+				<Text size="xs" tone="muted" tabularNumbers>
+					{percent}%
+				</Text>
+			</Row>
+		);
+	}
+	if (upload.state === "failed" && upload.retryable) {
+		return (
+			<Button
+				variant="outline"
+				size="xs"
+				aria-label={`Retry ${file.name}`}
+				aria-describedby={failureId}
+				onMouseDown={(event) => event.preventDefault()}
+				onClick={onRetry}
+			>
+				<RotateCcw aria-hidden />
+				Retry
+			</Button>
+		);
+	}
+	if (upload.state === "failed" || upload.state === "tooLarge") {
+		return (
+			<Text size="xs" tone="destructive">
+				{upload.state === "tooLarge" ? "Too large" : "Can't upload"}
+			</Text>
+		);
+	}
+	return (
+		<Text size="xs" tone="muted">
+			{upload.state === "queued" ? "Ready to send" : fileSizeLabel(upload.attachment.size)}
+		</Text>
+	);
+}
 
-/**
- * The image, cropped to fill the chip. The address it is read from lasts
- * only while it is shown. One the browser cannot draw shows a file icon.
- */
-function ImageThumbnail({ file, className }: { file: File; className: string }) {
+/** Keep the local image URL only while the preview is mounted. */
+function ImageThumbnail({ file }: { file: File }) {
 	const [address, setAddress] = useState<string>();
 	const [broken, setBroken] = useState(false);
 	useEffect(() => {
@@ -316,64 +333,20 @@ function ImageThumbnail({ file, className }: { file: File; className: string }) 
 	}, [file]);
 	if (broken) {
 		return (
-			<span
-				className={cn("absolute inset-0 grid place-items-center text-muted-foreground", className)}
-			>
-				<FileIcon aria-hidden size={18} strokeWidth={2} />
-			</span>
+			<Stack gap={1} align="center" justify="center" className="mx-1 h-full">
+				<FileIcon aria-hidden size={18} />
+				<Text size="xs" className="max-w-full">
+					<MiddleTruncated text={file.name} className="overflow-hidden" />
+				</Text>
+			</Stack>
 		);
 	}
 	return (
-		address && (
-			<img
-				src={address}
-				alt=""
-				onError={() => setBroken(true)}
-				className={cn("absolute inset-0 size-full object-cover", className)}
-			/>
-		)
-	);
-}
-
-/** The file's type, from its extension, at the chip's foot: green for a sheet, grey for any other. */
-function TypeBadge({ file, look }: { file: File; look: Exclude<FileLook, "image"> }) {
-	return (
-		<span
-			className={cn(
-				"absolute bottom-1 left-1 flex h-4 max-w-attachment-preview items-center truncate rounded px-1 font-semibold text-xs text-primary-foreground tracking-wide transition-opacity group-focus-within:opacity-0 group-hover:opacity-0",
-				look === "sheet" ? "bg-success" : "bg-primary",
-			)}
-		>
-			{parseExtension(file.name).toUpperCase() || "FILE"}
-		</span>
-	);
-}
-
-function UploadProgress({ name, fraction }: { name: string; fraction: number }) {
-	return (
-		<Progress
-			aria-label={`Uploading ${name}`}
-			value={Math.round(fraction * 100)}
-			className="absolute inset-x-0 bottom-0 z-2"
+		<img
+			src={address}
+			alt=""
+			className="size-full object-contain"
+			onError={() => setBroken(true)}
 		/>
 	);
-}
-
-/** Whether `element` is taller than it shows, following its size and `contentKey`. */
-function useOverflowsVertically(
-	element: RefObject<HTMLElement | null>,
-	contentKey: unknown,
-): boolean {
-	const [overflows, setOverflows] = useState(false);
-	// biome-ignore lint/correctness/useExhaustiveDependencies: `contentKey` stands for the content, which the observer does not see change.
-	useLayoutEffect(() => {
-		const target = element.current;
-		if (!target) return;
-		const measure = () => setOverflows(target.scrollHeight > target.clientHeight);
-		measure();
-		const observer = new ResizeObserver(measure);
-		observer.observe(target);
-		return () => observer.disconnect();
-	}, [element, contentKey]);
-	return overflows;
 }

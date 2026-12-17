@@ -58,18 +58,6 @@
 		"<p> classes": 5,
 		"<span> classes": 3
 	},
-	"packages/web/src/screens/ComposerAttachments.stories.tsx": {
-		"<ul> classes": 2
-	},
-	"packages/web/src/screens/ComposerAttachments.tsx": {
-		"<div> classes": 7,
-		"<i> classes": 12,
-		"<img> classes": 1,
-		"<li> classes": 7,
-		"<p> classes": 1,
-		"<span> classes": 54,
-		"<ul> classes": 3
-	},
 	"packages/web/src/screens/ComputerButton.tsx": {
 		"<button> classes": 10,
 		"<span> classes": 2

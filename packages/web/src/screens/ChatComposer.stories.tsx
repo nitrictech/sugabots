@@ -622,8 +622,11 @@ export const Attaching = meta.story({
 		await expect(
 			canvas.queryByRole("button", { name: "Retry sales-call-recording.mp4" }),
 		).not.toBeInTheDocument();
+		const draft = canvas.getByRole("textbox", { name: "Message Growth Desk" });
+		await userEvent.click(draft);
 		await userEvent.click(canvas.getByRole("button", { name: "Remove sales-call-recording.mp4" }));
 		await expect(args.attachments.remove).toHaveBeenCalledWith(callRecordingTooLarge.key);
+		await expect(draft).toHaveFocus();
 	},
 });
 
@@ -663,8 +666,11 @@ export const FailedBlocksSend = meta.story({
 		await expect(
 			canvas.getByRole("button", { name: "Remove q3-board-pack-v2.pdf" }),
 		).toHaveAccessibleDescription(/The upload didn't finish/);
+		const draft = canvas.getByRole("textbox", { name: "Message Growth Desk" });
+		await userEvent.click(draft);
 		await userEvent.click(retry);
 		await expect(args.attachments.retry).toHaveBeenCalledWith(boardPackFailed.key);
+		await expect(draft).toHaveFocus();
 	},
 });
 
@@ -750,7 +756,7 @@ export const FilesOnly = meta.story({
 
 /**
  * FileLimit: 23 files dropped and the first 20 attached. The note says what
- * was left out, the tray scrolls past two rows, and the + menu's upload turns off.
+ * was left out, the tray scrolls, and the + menu's upload turns off.
  */
 export const FileLimit = meta.story({
 	args: { attachments: withFiles(invoicesAtLimit, 3) },
@@ -768,7 +774,7 @@ export const FileLimit = meta.story({
 	},
 });
 
-/** On a phone the chips are a step smaller, in one row that scrolls sideways. */
+/** On a phone, the tray stays in one row that scrolls sideways. */
 export const AttachingOnPhone = meta.story({
 	globals: { viewport: { value: "iphone12", isRotated: false } },
 	args: { attachments: withFiles([pricingPageUploading, acmeRequest, callRecordingTooLarge]) },
@@ -776,5 +782,32 @@ export const AttachingOnPhone = meta.story({
 		await expect(
 			canvas.getByRole("button", { name: "Remove acme-retail-request.pdf" }),
 		).toBeInTheDocument();
+	},
+});
+
+/** A full tray keeps each focused remove button in view and leaves the draft editable. */
+export const FileLimitOnPhone = meta.story({
+	globals: { viewport: { value: "iphone12", isRotated: false } },
+	args: { attachments: withFiles(invoicesAtLimit, 3) },
+	play: async ({ canvas, canvasElement, userEvent }) => {
+		const tray = canvas.getByRole("list", { name: "Attached files" });
+		await expect(tray.clientWidth).toBeLessThanOrEqual(canvasElement.clientWidth);
+		for (const remove of within(tray).getAllByRole("button", { name: /^Remove / })) {
+			await userEvent.tab();
+			await expect(remove).toHaveFocus();
+			const bounds = tray.getBoundingClientRect();
+			const button = remove.getBoundingClientRect();
+			await expect(button.left).toBeGreaterThanOrEqual(bounds.left);
+			await expect(button.right).toBeLessThanOrEqual(bounds.right);
+		}
+
+		const draft = canvas.getByRole("textbox", { name: "Message Growth Desk" });
+		await userEvent.click(draft);
+		await userEvent.keyboard("Check these invoices.");
+		await expect(draft).toHaveFocus();
+		await expect(draft).toHaveTextContent("Check these invoices.");
+		await expect(draft.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+			tray.getBoundingClientRect().bottom,
+		);
 	},
 });

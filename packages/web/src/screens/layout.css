@@ -13,12 +13,6 @@
 	height: 52px;
 }
 
-/* An attachment tile on a phone, small enough for four across. */
-@utility size-attachment-tile-phone {
-	width: 72px;
-	height: 72px;
-}
-
 /*
  * Sizes that depend on the page at runtime, such as the space a phone's tabs
  * take or a pane the viewer resizes, which no standard utility can express.
@@ -70,9 +64,6 @@
 @utility member-markdown {
 	--bot-mono: initial;
 	--bot-tint: initial;
-}
-@utility max-w-attachment-preview {
-	max-width: calc(100% - 10px);
 }
 @utility max-w-composer-menu {
 	max-width: calc(100% - 12px);

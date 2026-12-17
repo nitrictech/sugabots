@@ -1484,10 +1484,9 @@ export const AttachAndSend = meta.story({
 			new File(["%PDF"], "acme-retail-request.pdf", { type: "application/pdf" }),
 		);
 		const files = canvas.getByRole("list", { name: "Attached files" });
-		await expect(within(files).getByRole("listitem")).toHaveAttribute(
-			"title",
-			expect.stringContaining("acme-retail-request.pdf"),
-		);
+		await expect(
+			within(files).getByRole("button", { name: "Remove acme-retail-request.pdf" }),
+		).toBeInTheDocument();
 		const send = canvas.getByRole("button", { name: "Send message" });
 		await waitFor(() => expect(send).toBeEnabled());
 		await userEvent.click(send);
