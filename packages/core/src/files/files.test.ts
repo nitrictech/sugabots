@@ -354,7 +354,9 @@ describe.skipIf(!process.env.DATABASE_URL)("files, against Postgres", () => {
 				outsider: { name: "Ola", email: `ola-${stamp}@example.com`, role: "editor" },
 				admin: { name: "Ada", email: `ada-${stamp}@example.com`, role: "admin" },
 			},
-			() => ({ project: { name: "Planning", slug: `planning-${stamp}` } }),
+			({ admin }) => ({
+				project: { managers: [admin.id], name: "Planning", slug: `planning-${stamp}` },
+			}),
 		);
 		const workspaceId = space.id;
 		editorId = editor.id;
@@ -576,7 +578,7 @@ describe.skipIf(!process.env.DATABASE_URL)("files, against Postgres", () => {
 		});
 	});
 
-	it("lets an admin delete a project's file with its versions, and refuses its members", async () => {
+	it("lets a Manager delete a project's file with its versions, and refuses a Contributor", async () => {
 		const made = await seed({ kind: "markdown", title: "Draft", content: "# One" });
 		await (
 			await allowedChange("files.write", { fileId: made.id, baseVersion: 1, content: "# Two" })

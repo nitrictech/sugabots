@@ -50,6 +50,27 @@ describe("the projects operations, beyond who may call them", () => {
 		).toBe("ResourceHidden");
 	});
 
+	it("hides private project files and messages from a workspace Admin outside the project", async () => {
+		const admin = await principals(await authenticators()).member(a.otherAdmin);
+		const { fileId } = await call(who.ed, "files.create", {
+			projectId: a.project,
+			kind: "markdown",
+		});
+		expect(await operationOutcome(call, admin, "files.get", { fileId })).toBe("ResourceHidden");
+		expect(
+			await operationOutcome(call, admin, "chats.messages", { chatId: a.chat, limit: 10 }),
+		).toBe("ResourceHidden");
+		expect(
+			await operationOutcome(call, admin, "projects.listMembers", { projectId: a.project }),
+		).toBe("ResourceHidden");
+		expect(
+			await operationOutcome(call, admin, "projects.addMember", {
+				projectId: a.project,
+				memberId: a.otherAdmin,
+			}),
+		).toBe("ResourceHidden");
+	});
+
 	it("shows a principal acting for no member each bot with nothing it may do", async () => {
 		const bots = await call(who.run, "projects.listBots", { projectId: a.project });
 
@@ -72,13 +93,13 @@ describe("the projects operations, beyond who may call them", () => {
 	it("checks that the member named by a roster change can be added or removed", async () => {
 		const roster = { projectId: a.project };
 		await expect(
-			call(who.ed, "projects.addMember", { ...roster, memberId: who.outsider.member }),
+			call(who.admin, "projects.addMember", { ...roster, memberId: who.outsider.member }),
 		).rejects.toMatchObject({ _tag: "NotInWorkspace" });
 		await expect(
 			call(who.ed, "projects.removeMember", { ...roster, memberId: a.admin }),
-		).rejects.toMatchObject({ _tag: "AdministratorInEveryProject" });
+		).rejects.toMatchObject({ _tag: "ActionForbidden" });
 		await expect(
-			call(who.ed, "projects.removeMember", { ...roster, memberId: a.erin }),
+			call(who.admin, "projects.removeMember", { ...roster, memberId: a.erin }),
 		).rejects.toMatchObject({ _tag: "NotInProject" });
 	});
 
@@ -87,7 +108,10 @@ describe("the projects operations, beyond who may call them", () => {
 			createdById: a.erin,
 			visibility: "personal",
 		});
-		const projectId = await seedProject(a.workspace, { leadBotId: a.pub.id, members: [a.ed] });
+		const projectId = await seedProject(a.workspace, {
+			leadBotId: a.pub.id,
+			managers: [a.ed, a.admin],
+		});
 		const naming = (botId: string) =>
 			Promise.all([
 				operationOutcome(call, who.ed, "projects.create", {

@@ -111,6 +111,11 @@ function admittedPredicates(
 	const projectIsActive = (projectId: SQLWrapper) => sql<boolean>`exists (
 		select 1 from ${project} as admitted_project
 		where admitted_project.id = ${outerColumn(projectId)} and not admitted_project.deleting
+			${
+				principal._tag === "BotForAsker"
+					? sql`and (admitted_project.default_of_bot_id is not null or ${reachesProjectFor(sql`admitted_project.id`, principal.asker)})`
+					: sql``
+			}
 	)`;
 	const reachesProject = (projectId: SQLWrapper) =>
 		sql<boolean>`(${among(projectId, reachedProjects)} and ${projectIsActive(projectId)})`;

@@ -189,7 +189,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 			});
 
 			it("is offered only in the bot's own chats", async () => {
-				const projectId = await seedProject(workspaceId, { leadBotId: botId });
+				const projectId = await seedProject(workspaceId, { managers: [adminId], leadBotId: botId });
 				const started = await chatsAs(adminId).startProjectChat({
 					projectId,
 					retryKey: crypto.randomUUID(),
@@ -365,6 +365,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				);
 				const other = await seedBot(workspaceId, { createdById: adminId });
 				const projectId = await seedProject(workspaceId, {
+					managers: [adminId],
 					leadBotId: botId,
 					visibility: "public",
 				});
@@ -417,8 +418,9 @@ describe.skipIf(!process.env.DATABASE_URL)(
 					members: startsPrivate ? [editor] : [],
 				});
 				const projectId = await seedProject(workspaceId, {
+					managers: startsPrivate ? [adminId, editor] : [adminId],
 					leadBotId: botId,
-					members: [editor],
+					members: startsPrivate ? [] : [editor],
 					visibility: startsPrivate ? "private" : "public",
 				});
 				const member = chatsAs(editor);
@@ -509,6 +511,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 						db.update(bot).set({ model: "m" }).where(eq(bot.id, assistant.id)),
 					);
 					const projectId = await seedProject(workspaceId, {
+						managers: [adminId],
 						leadBotId: botId,
 						visibility: "public",
 					});
@@ -564,6 +567,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 					db.update(bot).set({ model: "m" }).where(eq(bot.id, assistant.id)),
 				);
 				const projectId = await seedProject(workspaceId, {
+					managers: [adminId],
 					leadBotId: botId,
 					visibility: "public",
 				});
@@ -667,7 +671,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 					let source = chatId;
 					if (place === "project chat") {
 						const opened = await chatsAs(adminId).startProjectChat({
-							projectId: await seedProject(workspaceId, { leadBotId: botId }),
+							projectId: await seedProject(workspaceId, { managers: [adminId], leadBotId: botId }),
 							retryKey: crypto.randomUUID(),
 							message: "Show me the workspace guide.",
 						});

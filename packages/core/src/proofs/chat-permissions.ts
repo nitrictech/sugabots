@@ -18,7 +18,7 @@ import type { ReachesFile } from "./reaches-file.ts";
 /**
  * P may manage the chats of the project X is in, X being one of its chats or
  * a file in one: rename its chats, and delete the files written in them
- * (`project.chats.manage`). In a project members made, its owner and admins;
+ * (`project.chats.manage`). In a project members made, its Managers;
  * in a bot's default project, the bot's managers who reach it. A bot has its
  * asker's permission there; a run, a webhook call and system work manage
  * nothing. A pure function of the reach proof, by the project grant table.

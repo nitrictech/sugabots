@@ -1,0 +1,354 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "2625963b-33da-4879-a613-1e34321757a8",
+  "prevIds": [
+    "0128e615-e42f-4431-be90-a71bad1d40d0"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "project_role_change"
+      ],
+      "writes": [
+        "s|tbl|public.project_role_change",
+        "n|tbl|public.project_role_change",
+        "e|tbl|public.project_role_change",
+        "n|rel|public.project_role_change",
+        "n|type|public.project_role_change",
+        "n|rel|public.project_role_change_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "project_member",
+        "role"
+      ],
+      "writes": [
+        "s|col|public.project_member.role",
+        "n|col|public.project_member.role",
+        "e|col|public.project_member.role"
+      ],
+      "reads": [
+        "n|tbl|public.project_member",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "project_role_change",
+        "project_role_change_project_idx"
+      ],
+      "writes": [
+        "s|idx|public.project_role_change_project_idx",
+        "n|idx|public.project_role_change_project_idx",
+        "e|idx|public.project_role_change_project_idx",
+        "n|rel|public.project_role_change_project_idx"
+      ],
+      "reads": [
+        "n|tbl|public.project_role_change",
+        "n|sch|public",
+        "n|col|public.project_role_change.project_id",
+        "n|col|public.project_role_change.created_at"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "project_role_change"
+      ],
+      "writes": [
+        "s|fk|public.project_role_change.project_role_change_project_id_project_id_fkey",
+        "n|fk|public.project_role_change.project_role_change_project_id_project_id_fkey",
+        "e|fk|public.project_role_change.project_role_change_project_id_project_id_fkey",
+        "n|con|public.project_role_change.project_role_change_project_id_project_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.project_role_change",
+        "n|sch|public",
+        "n|tbl|public.project",
+        "n|sch|public",
+        "n|col|public.project_role_change.project_id",
+        "n|col|public.project.id",
+        "e|uniqueness|public.project.id"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": [
+        "table",
+        "public",
+        "project_member"
+      ],
+      "writes": [
+        "s|ck|public.project_member.project_member_role_check",
+        "n|ck|public.project_member.project_member_role_check",
+        "e|ck|public.project_member.project_member_role_check",
+        "n|con|public.project_member.project_member_role_check"
+      ],
+      "reads": [
+        "n|tbl|public.project_member",
+        "n|sch|public",
+        "n|col|public.project_member.role"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "project_role_change",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "project_member",
+        "name": "role",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'contributor'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "project_role_change",
+        "name": "id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "uuidv7()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "project_role_change",
+        "name": "project_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "project_role_change",
+        "name": "actor_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "project_role_change",
+        "name": "member_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "project_role_change",
+        "name": "previous_role",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "project_role_change",
+        "name": "next_role",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "project_role_change",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "project_role_change",
+        "name": "project_role_change_project_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "project_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "created_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "project_role_change",
+        "name": "project_role_change_project_id_project_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "project_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "project",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "project_role_change",
+        "name": "project_role_change_pkey",
+        "columns": [
+          "id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "project_member",
+        "name": "project_member_role_check",
+        "value": "\"role\" in ('manager', 'contributor')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "project_role_change",
+        "name": "project_role_change_previous_check",
+        "value": "\"previous_role\" in ('manager', 'contributor')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "project_role_change",
+        "name": "project_role_change_next_check",
+        "value": "\"next_role\" in ('manager', 'contributor')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "project_role_change",
+        "name": "project_role_change_differs",
+        "value": "\"previous_role\" is distinct from \"next_role\"",
+        "entityType": "checks"
+      }
+    }
+  ]
+}

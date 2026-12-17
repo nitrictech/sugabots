@@ -241,7 +241,11 @@ describe.skipIf(!process.env.DATABASE_URL)("the desktop viewer, which proves aga
 		const vi = await seedMember(workspace, "viewer");
 		const erin = await seedMember(workspace, "editor");
 		const pub = await seedBot(workspace, { createdById: ed, usesComputer: true });
-		const project = await seedProject(workspace, { leadBotId: pub.id, members: [ed, vi] });
+		const project = await seedProject(workspace, {
+			leadBotId: pub.id,
+			managers: [admin],
+			members: [ed, vi],
+		});
 		const chat = await seedProjectChat(workspace, project, ed);
 		await onDatabase((db) => db.insert(chatParticipant).values({ chatId: chat, botId: pub.id }));
 		computers.set(project, await seedComputer(workspace, project));
@@ -385,13 +389,14 @@ describe.skipIf(!process.env.DATABASE_URL)("the desktop viewer, which proves aga
 		const world = await staffed();
 		const helper = await seedBot(world.workspace, { createdById: world.ed, usesComputer: true });
 		const ed = await signedIn.member(world.ed);
-		await call(ed, "projects.addBot", { projectId: world.project, botId: helper.id });
+		const manager = await signedIn.member(world.admin);
+		await call(manager, "projects.addBot", { projectId: world.project, botId: helper.id });
 		await onDatabase((db) =>
 			db.insert(chatParticipant).values({ chatId: world.chat, botId: helper.id }),
 		);
 		const watching = await view(ed, world.chat, helper.id);
 
-		await call(ed, "projects.removeBot", { projectId: world.project, botId: helper.id });
+		await call(manager, "projects.removeBot", { projectId: world.project, botId: helper.id });
 
 		expect(await watching.ends()).toBe(true);
 		await expect(view(ed, world.chat, helper.id)).rejects.toMatchObject({

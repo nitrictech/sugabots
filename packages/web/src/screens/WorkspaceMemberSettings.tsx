@@ -1,7 +1,6 @@
 import {
 	ASSIGNABLE_WORKSPACE_ROLES,
 	type AssignableWorkspaceRole,
-	administersWorkspace,
 	INVITATION_LIFETIME_DAYS,
 	type Project,
 	workspaceRoleDescription,
@@ -336,7 +335,7 @@ function MemberPage({
 	const { member, role } = membership;
 	const isOwner = role === "owner";
 	const listedProjects =
-		projects.data?.filter((project) => project.isMember || project.visibility === "public") ?? [];
+		projects.data?.filter((project) => project.permissions.resources.readHistory) ?? [];
 	// Your own role is not yours to change: demoting yourself takes away the
 	// control you would need to undo it. Leaving stays, behind a confirmation.
 	// The owner's role and place change only by their handing ownership on.
@@ -400,11 +399,7 @@ function MemberPage({
 			{listedProjects.length > 0 && (
 				<SettingsGroup
 					label="Projects"
-					note={
-						administersWorkspace(role)
-							? "Administrators are in every project."
-							: "The projects they're in, and the public ones they could join."
-					}
+					note="You can change access where your project role allows it."
 				>
 					{listedProjects.map((project) => (
 						<ProjectMembershipRow
@@ -412,7 +407,7 @@ function MemberPage({
 							project={project}
 							memberId={member.id}
 							name={member.name}
-							canManage={canManage && !administersWorkspace(role)}
+							canManage={canManage}
 						/>
 					))}
 				</SettingsGroup>
@@ -486,11 +481,12 @@ function ProjectMembershipRow({
 	name: string;
 	canManage: boolean;
 }) {
-	// The list of projects counts members only where the viewer may list them, and the roster is
-	// asked for only there, since anywhere else the API refuses it.
-	const members = useProjectMembers(project.memberCount === undefined ? undefined : project.id);
+	const members = useProjectMembers(project.id);
 	const place = usePlaceProjectMember(project.id);
-	const inProject = members.data?.some((member) => member.memberId === memberId) ?? false;
+	const current = members.data?.find((member) => member.memberId === memberId);
+	const mayChange = current
+		? project.permissions.manageMembers && current.removable
+		: project.permissions.addMembersAndBots;
 	const headcount = projectHeadcount({ members: project.memberCount, bots: project.botCount });
 
 	return (
@@ -501,8 +497,8 @@ function ProjectMembershipRow({
 			trailing={
 				<Switch
 					aria-label={`${name} is in ${project.name}`}
-					checked={inProject}
-					disabled={!canManage || members.isPending || place.isPending}
+					checked={Boolean(current)}
+					disabled={!canManage || !mayChange || !members.data || place.isPending}
 					onCheckedChange={(member) => place.mutate({ memberId, member })}
 				/>
 			}

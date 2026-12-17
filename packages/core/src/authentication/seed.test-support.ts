@@ -34,10 +34,8 @@ import {
 	modelProvider,
 	placedChat,
 	project,
-	projectBot,
 	projectBotConnector,
 	projectChat,
-	projectMember,
 	providerModel,
 	session,
 	type ToolAccess,
@@ -46,6 +44,7 @@ import {
 	turn,
 } from "../database/schema.ts";
 import { onDatabase, runOnPostgres } from "../database/testing.ts";
+import { seedProject as insertProject } from "../workspaces/projects/seed.test-support.ts";
 import { askerColumns } from "./turn-facts.ts";
 
 /** A suffix no other fixture in this run has. */
@@ -149,54 +148,28 @@ export async function seedBot(
 }
 
 /**
- * A project members made, led by `leadBotId`, with `members` in it besides the
- * owner and admins, whom the database puts in every one, and `bots` besides
- * its lead.
+ * A project with explicit Managers, Contributors and bots. No workspace
+ * role implies membership, even in fixtures.
  */
 export async function seedProject(
 	workspaceId: string,
 	fields: {
 		readonly leadBotId: string;
+		readonly managers?: readonly string[];
 		readonly members?: readonly string[];
 		readonly bots?: readonly string[];
 		readonly visibility?: "public" | "private";
 	},
 ): Promise<string> {
 	const suffix = unique();
-	const row = only(
-		await onDatabase((db) =>
-			db
-				.insert(project)
-				.values({
-					workspaceId,
-					name: `Project ${suffix}`,
-					slug: `project-${suffix}`,
-					visibility: fields.visibility ?? "private",
-					leadBotId: fields.leadBotId,
-				})
-				.returning({ id: project.id }),
-		),
-	);
-	const members = fields.members ?? [];
-	if (members.length > 0) {
-		await onDatabase((db) =>
-			db
-				.insert(projectMember)
-				.values(members.map((memberId) => ({ workspaceId, projectId: row.id, memberId })))
-				.onConflictDoNothing(),
-		);
-	}
-	await onDatabase((db) =>
-		db
-			.insert(projectBot)
-			.values(
-				[fields.leadBotId, ...(fields.bots ?? [])].map((botId) => ({
-					workspaceId,
-					projectId: row.id,
-					botId,
-				})),
-			)
-			.onConflictDoNothing(),
+	const row = await onDatabase((db) =>
+		insertProject(db, {
+			workspaceId,
+			name: `Project ${suffix}`,
+			slug: `project-${suffix}`,
+			...fields,
+			visibility: fields.visibility ?? "private",
+		}),
 	);
 	return row.id;
 }

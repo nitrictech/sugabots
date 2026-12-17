@@ -61,7 +61,11 @@ describe.skipIf(!process.env.DATABASE_URL)("a file's live document over its WebS
 		const lee = await seedMember(workspace, "viewer");
 		const ola = await seedMember(workspace, "editor");
 		const planner = await seedBot(workspace, { createdById: kim });
-		const project = await seedProject(workspace, { leadBotId: planner.id, members: [kim, lee] });
+		const project = await seedProject(workspace, {
+			leadBotId: planner.id,
+			managers: [admin],
+			members: [kim, lee],
+		});
 		const chat = await seedProjectChat(workspace, project, kim);
 		for (const member of [kim, lee, ola]) tokens.set(member, (await seedSession(member)).token);
 		return { admin, kim, lee, ola, planner, project, chat, page: await seedPage(chat) };

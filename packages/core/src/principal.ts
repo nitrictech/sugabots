@@ -24,7 +24,6 @@ export interface StoredTurnAdmission extends TurnAdmission {
 
 export interface AdmittedProject {
 	readonly project: Pick<ProjectFacts, "defaultOf">;
-	readonly inProject: boolean;
 	readonly memberReaches: boolean;
 	readonly botReaches: boolean;
 }

@@ -89,7 +89,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's chat tools, against Postgre
 	});
 
 	it("hides a chat outside the turn's bounds even when the bot and asker both reach it", async () => {
-		const project = await seedProject(workspaceId, { leadBotId: botId });
+		const project = await seedProject(workspaceId, { managers: [adminId], leadBotId: botId });
 		const elsewhere = await seedProjectChat(workspaceId, project, adminId);
 		const { model, requests } = resolveFromTurn(elsewhere);
 		await loop.runTurn(chatId, { model });
@@ -105,6 +105,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's chat tools, against Postgre
 		if (!current.chat.projectId) throw new Error("The fixture chat needs a project");
 		const sibling = await seedProjectChat(workspaceId, current.chat.projectId, adminId);
 		const outsideProject = await seedProject(workspaceId, {
+			managers: [adminId],
 			leadBotId: botId,
 			visibility: "public",
 		});
@@ -222,7 +223,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's chat tools, against Postgre
 	}, 15_000);
 
 	it("resumes a read-only tool call after inherited approval for the recorded arguments", async () => {
-		const project = await seedProject(workspaceId, { leadBotId: botId });
+		const project = await seedProject(workspaceId, { managers: [adminId], leadBotId: botId });
 		const destination = await seedProjectChat(workspaceId, project, adminId);
 		const triggerMessageId = await seedMessage(destination, { bot: botId });
 		await onDatabase((db) =>

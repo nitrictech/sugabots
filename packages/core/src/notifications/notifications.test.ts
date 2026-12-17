@@ -1503,9 +1503,14 @@ describe.skipIf(!process.env.DATABASE_URL)("notifications, against Postgres", ()
 	});
 
 	it("links each member to the approvals they may decide: a computer request to its project's managers, any other call to its asker", async () => {
-		// Ada administers the workspace, so she manages the project's computer; Bob, who asked, is only an editor.
+		// Ada manages this project. Bob is a Contributor.
 		await onDatabase((db) =>
-			db.update(membership).set({ role: "admin" }).where(eq(membership.memberId, members.ada.id)),
+			db
+				.update(projectMember)
+				.set({ role: "manager" })
+				.where(
+					and(eq(projectMember.memberId, members.ada.id), eq(projectMember.projectId, projectId)),
+				),
 		);
 		const chat = await projectChat();
 		const { turnId, callIds } = await turnWaitingOn(chat, [HOST_REQUEST_TOOL, "post_message"], {
@@ -1579,7 +1584,12 @@ describe.skipIf(!process.env.DATABASE_URL)("notifications, against Postgres", ()
 			db.update(botTable).set({ visibility: "personal" }).where(eq(botTable.id, botId)),
 		);
 		await onDatabase((db) =>
-			db.update(membership).set({ role: "admin" }).where(eq(membership.memberId, members.bob.id)),
+			db
+				.update(projectMember)
+				.set({ role: "manager" })
+				.where(
+					and(eq(projectMember.memberId, members.bob.id), eq(projectMember.projectId, projectId)),
+				),
 		);
 		const chat = await chatWithBot([members.ada.id]);
 		const { turnId, callIds } = await turnWaitingOn(chat, [HOST_REQUEST_TOOL]);

@@ -222,7 +222,7 @@ export const PROJECT_ACCESS_CHOICES = [
 	{
 		value: "private",
 		title: "Private",
-		description: "Only members you invite, plus the workspace owner and admins.",
+		description: "Only project members can find it. A Manager can add others.",
 	},
 ] as const satisfies readonly { value: ProjectVisibility; title: string; description: string }[];
 

@@ -135,7 +135,7 @@ describe.skipIf(!process.env.DATABASE_URL)("automation tools through the bot loo
 			let projectId = defaultProject;
 			let maker = botId;
 			if (place === "project chat") {
-				projectId = await seedProject(workspaceId, { leadBotId: botId });
+				projectId = await seedProject(workspaceId, { managers: [adminId], leadBotId: botId });
 				const opened = await chatsAs(adminId).startProjectChat({
 					projectId,
 					retryKey: crypto.randomUUID(),
@@ -597,7 +597,7 @@ describe.skipIf(!process.env.DATABASE_URL)("automation tools through the bot loo
 
 	it("hides the bot's own automation from an update in a different project", async () => {
 		const { automation: owned } = await defineAutomation([routine]);
-		const projectId = await seedProject(workspaceId, { leadBotId: botId });
+		const projectId = await seedProject(workspaceId, { managers: [adminId], leadBotId: botId });
 		const opened = await chatsAs(adminId).startProjectChat({
 			projectId,
 			retryKey: crypto.randomUUID(),
@@ -622,7 +622,7 @@ describe.skipIf(!process.env.DATABASE_URL)("automation tools through the bot loo
 			const projectId =
 				place === "default project"
 					? defaultProject
-					: await seedProject(workspaceId, { leadBotId: botId });
+					: await seedProject(workspaceId, { managers: [adminId], leadBotId: botId });
 			const { automation: created } = await defineAutomation([], projectId);
 			const run = await loop.call(await chatsAs(adminId).principal(), "automations.run", {
 				projectId,
@@ -679,7 +679,7 @@ describe.skipIf(!process.env.DATABASE_URL)("automation tools through the bot loo
 	});
 
 	it("hides the automation list when the turn's project is being deleted", async () => {
-		const projectId = await seedProject(workspaceId, { leadBotId: botId });
+		const projectId = await seedProject(workspaceId, { managers: [adminId], leadBotId: botId });
 		const { automation: created } = await defineAutomation([routine], projectId);
 		const { chat } = await chatsAs(adminId).startProjectChat({
 			projectId,

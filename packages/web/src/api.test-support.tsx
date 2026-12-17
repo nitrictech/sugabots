@@ -10,7 +10,6 @@ import {
 	type Project,
 	type ProjectChat,
 	type ProjectPermissions,
-	type ResourcePermissions,
 	type StreamEvent,
 	type SystemBot,
 	type WorkspaceRole,
@@ -35,6 +34,7 @@ import { REDUCED_MOTION, SIDE_BY_SIDE } from "@/lib/media.ts";
 import { createQueryClient } from "@/lib/query.ts";
 import type { Session } from "@/lib/session.ts";
 import { useStoredTheme } from "@/lib/theme.ts";
+import { CONTRIBUTOR_IN_PROJECT, MANAGER_IN_PROJECT } from "@/projects.test-support.ts";
 import { AppRouterProvider, createAppRouter } from "@/router.tsx";
 import { ToastProvider } from "@/ui/primitives/toast.tsx";
 import { TooltipProvider } from "@/ui/primitives/tooltip.tsx";
@@ -87,58 +87,12 @@ export const workspace = {
 	setUpAt: "2026-09-01T00:00:00.000Z",
 };
 
-/** Everything with what a project or bot holds, as an admin gets it. */
-const MANAGER_OF_RESOURCES: ResourcePermissions = {
-	readHistory: true,
-	resolveChats: true,
-	editFiles: true,
-	openSettings: true,
-	deleteFiles: true,
-	manageConnectors: true,
-	manageComputer: true,
-	useDesktop: true,
-	manageAutomations: true,
-	pauseAutomations: true,
-	runAutomations: true,
-};
-
-/** What anyone else who reaches a project or bot gets with what it holds: running its automations and using its desktop. */
-const USER_OF_RESOURCES: ResourcePermissions = {
-	...MANAGER_OF_RESOURCES,
-	deleteFiles: false,
-	manageConnectors: false,
-	manageComputer: false,
-	manageAutomations: false,
-	pauseAutomations: false,
-};
-
-/** Every project permission, as an admin gets them. */
-const ADMIN_IN_PROJECT: ProjectPermissions = {
-	rename: true,
-	manageMembers: true,
-	manageBots: true,
-	leave: false,
-	join: false,
-	delete: true,
-	resources: MANAGER_OF_RESOURCES,
-};
-
-/** What an editor gets in a project they are in. */
-const EDITOR_IN_PROJECT: ProjectPermissions = {
-	...ADMIN_IN_PROJECT,
-	rename: false,
-	leave: true,
-	delete: false,
-	resources: USER_OF_RESOURCES,
-};
-
 /** What a viewer gets there: nothing they could change. */
 const VIEWER_IN_PROJECT: ProjectPermissions = {
-	...EDITOR_IN_PROJECT,
-	manageMembers: false,
-	manageBots: false,
+	...CONTRIBUTOR_IN_PROJECT,
+	addMembersAndBots: false,
 	resources: {
-		...USER_OF_RESOURCES,
+		...CONTRIBUTOR_IN_PROJECT.resources,
 		resolveChats: false,
 		editFiles: false,
 		runAutomations: false,
@@ -152,7 +106,7 @@ const MANAGER_OF_BOT: BotPermissions = {
 	delete: true,
 	talk: true,
 	manageMembers: false,
-	resources: MANAGER_OF_RESOURCES,
+	resources: MANAGER_IN_PROJECT.resources,
 };
 
 /** What anyone else in the workspace gets with a public bot: talking to it, and running its automations. */
@@ -160,7 +114,7 @@ const USER_OF_BOT: BotPermissions = {
 	...MANAGER_OF_BOT,
 	update: false,
 	delete: false,
-	resources: { ...USER_OF_RESOURCES, openSettings: false },
+	resources: { ...CONTRIBUTOR_IN_PROJECT.resources, openSettings: false },
 };
 
 /** The two projects the dev seed makes. */
@@ -176,7 +130,7 @@ export const projects: Project[] = [
 		// Customer Research, which the bots below list first.
 		leadBotId: "0199a3a0-0000-7000-8000-0000000000b1",
 		isMember: true,
-		permissions: ADMIN_IN_PROJECT,
+		permissions: MANAGER_IN_PROJECT,
 		// As the API counts what `apiAnswers` lists of it: nobody, and three bots.
 		memberCount: 0,
 		botCount: 3,
@@ -193,7 +147,7 @@ export const projects: Project[] = [
 		// Customer Research, which the bots below list first.
 		leadBotId: "0199a3a0-0000-7000-8000-0000000000b1",
 		isMember: true,
-		permissions: ADMIN_IN_PROJECT,
+		permissions: MANAGER_IN_PROJECT,
 		// As the API counts what `apiAnswers` lists of it: nobody, and three bots.
 		memberCount: 0,
 		botCount: 3,
@@ -358,7 +312,7 @@ export const personalAssistant: Bot = {
 	assistant: true,
 	pinned: false,
 	// As the API answers: its member manages it, as they do any personal bot of theirs.
-	permissions: { ...MANAGER_OF_BOT, resources: MANAGER_OF_RESOURCES },
+	permissions: { ...MANAGER_OF_BOT, resources: MANAGER_IN_PROJECT.resources },
 	createdAt: "2026-09-10T00:00:00.000Z",
 };
 
@@ -483,9 +437,9 @@ export function apiAnswers({ role = "admin" }: { role?: WorkspaceRole } = {}): v
 		Effect.succeed({ workspaceId: WORKSPACE }),
 	);
 	const inProject = administersWorkspace(role)
-		? ADMIN_IN_PROJECT
+		? MANAGER_IN_PROJECT
 		: role === "editor"
-			? EDITOR_IN_PROJECT
+			? CONTRIBUTOR_IN_PROJECT
 			: VIEWER_IN_PROJECT;
 	client.api.projects.list.mockReturnValue(
 		Effect.succeed(

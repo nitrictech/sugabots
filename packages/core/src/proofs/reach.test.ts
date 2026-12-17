@@ -147,7 +147,7 @@ describe("reach and what it permits", () => {
 			expect(await reachesProject(edsBot, b.project)).toBe("ResourceHidden");
 		});
 
-		it("keeps an admitted turn's reach and denies a new turn after access changes", async () => {
+		it("checks the asker's current project membership during an admitted turn", async () => {
 			const { a } = world;
 			const projectId = await seedProject(a.workspace, {
 				leadBotId: a.pub.id,
@@ -171,7 +171,8 @@ describe("reach and what it permits", () => {
 					.where(and(eq(projectBot.projectId, projectId), eq(projectBot.botId, a.helper.id))),
 			);
 
-			expect(await reachesProject(quinnsBot, projectId)).toBe("ok");
+			expect(await reachesProject(quinnsBot, projectId)).toBe("ResourceHidden");
+			expect(await reachesChat(quinnsBot, chatId)).toBe("ResourceHidden");
 			expect(await reachesProject(helpersTurn, projectId)).toBe("ok");
 			expect(await reachesChat(helpersTurn, chatId)).toBe("ok");
 			const afterMemberRemoval = await as.botFor(a.quinn, a.pub.id, chatId);
@@ -315,9 +316,9 @@ describe("reach and what it permits", () => {
 			expect(await managesProject(webhook, a.project)).toBe("ResourceHidden");
 		});
 
-		it("lets anyone in a project but viewers change its members, and a bot only in member bounds", async () => {
+		it("requires a Manager to change roles or remove members, including through a bot", async () => {
 			const { a } = world;
-			expect(await changesMembers(await as.member(a.ed), a.project)).toBe("ok");
+			expect(await changesMembers(await as.member(a.ed), a.project)).toBe("ActionForbidden");
 			expect(await changesMembers(await as.member(a.admin), a.project)).toBe("ok");
 			expect(await changesMembers(await as.member(a.vi), a.project)).toBe("ActionForbidden");
 			expect(await changesMembers(await as.member(a.ed), a.pub.defaultProject)).toBe(
@@ -328,13 +329,13 @@ describe("reach and what it permits", () => {
 			);
 			expect(
 				await changesMembers(await as.botFor(a.ed, a.assistant.id, a.assistantChat), a.project),
-			).toBe("ok");
+			).toBe("ActionForbidden");
 			const { principal: run } = await as.run(a.workspace, a.project, a.pub.id);
 			expect(await changesMembers(run, a.project)).toBe("ActionForbidden");
 		});
 	});
 
-	it("proves project chat management for the administrator and the bot's manager in its default project", async () => {
+	it("proves project chat management for the project Manager and the bot's manager in its default project", async () => {
 		const { a } = world;
 		const manages = (principal: Principal, chatId: string) =>
 			outcome(
@@ -474,7 +475,7 @@ describe("reach and what it permits", () => {
 		).toEqual({
 			ed: "ok",
 			vi: "ok",
-			admin: "ActionForbidden",
+			admin: "ok",
 			erin: "ResourceHidden",
 			pubForEd: "ActionForbidden",
 			edsAssistant: "ok",

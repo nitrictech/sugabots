@@ -7,15 +7,16 @@ import { Schema } from "effect";
 import { botSchema } from "../bots.ts";
 import { ClaimLost, ComputerMadeMeanwhile, ComputerUnavailable } from "../errors/computers.ts";
 import {
-	AdministratorInEveryProject,
 	BotNotPublic,
 	EmptyProjectUpdate,
+	LastProjectManager,
 	LeadsProjects,
 	NotInProject,
 	NotInWorkspace,
 	PersonalBotInProject,
 	ProjectGone,
 	ProjectHasPrivateBots,
+	ProjectManagerIneligible,
 	ProjectSlugTaken,
 	UnusableProjectName,
 } from "../errors/projects.ts";
@@ -33,6 +34,7 @@ import {
 	newProjectMemberSchema,
 	newProjectSchema,
 	projectMemberSchema,
+	projectRoleSchema,
 	projectSchema,
 	projectUpdateSchema,
 } from "../projects.ts";
@@ -99,7 +101,7 @@ export const projectsContracts = {
 	}),
 	"projects.create": OperationContract.make("projects.create", {
 		description:
-			"Make a project led by a bot you can talk to, with you in it, or for a bot, the member it acts for. A private bot leads only a private project, and a personal bot none. Public projects are listed for anyone in the workspace to join; private ones only for the members added. Its address is derived from its name unless you give one.",
+			"Make a project with its creator as the first Manager. Choose a bot you can talk to as its lead. A private bot leads only a private project, and a personal bot none. Public projects are listed for anyone in the workspace to join; private ones only for the members added. Its address is derived from its name unless you give one.",
 		input: Schema.Struct({
 			workspace: workspaceIdOrSlugSchema.annotate({
 				description: "The workspace's id or address.",
@@ -183,7 +185,7 @@ export const projectsContracts = {
 		},
 	}),
 	"projects.addMember": OperationContract.make("projects.addMember", {
-		description: "Add a member of the workspace to a project.",
+		description: "Add a workspace member as a Contributor. Existing roles stay the same.",
 		input: Schema.Struct({ projectId: uuidSchema, ...newProjectMemberSchema.fields }),
 		output: Schema.Void,
 		errors: [...refusals, NotInWorkspace],
@@ -191,28 +193,36 @@ export const projectsContracts = {
 		http: { kind: "offered", method: "POST", path: "/projects/:projectId/members" },
 		botLoop: changesWhoReaches,
 	}),
-	"projects.removeMember": OperationContract.make("projects.removeMember", {
+	"projects.changeRole": OperationContract.make("projects.changeRole", {
 		description:
-			"Take a member out of a project. The workspace's owner and admins stay in every one.",
+			"Change a project member's role. Only a Manager can do this. At least one Manager must remain.",
+		input: Schema.Struct({ projectId: uuidSchema, memberId: uuidSchema, role: projectRoleSchema }),
+		output: Schema.Void,
+		errors: [...refusals, LastProjectManager, ProjectManagerIneligible, NotInProject],
+		changes: true,
+		http: { kind: "offered", method: "PATCH", path: "/projects/:projectId/members/:memberId" },
+		botLoop: changesWhoReaches,
+	}),
+	"projects.removeMember": OperationContract.make("projects.removeMember", {
+		description: "Remove a project member. At least one Manager must remain.",
 		input: Schema.Struct({ projectId: uuidSchema, memberId: uuidOrStringSchema }),
 		output: Schema.Void,
-		errors: [...refusals, AdministratorInEveryProject, NotInProject],
+		errors: [...refusals, LastProjectManager, NotInProject],
 		changes: true,
 		http: { kind: "offered", method: "DELETE", path: "/projects/:projectId/members/:memberId" },
 		botLoop: changesWhoReaches,
 	}),
 	"projects.leave": OperationContract.make("projects.leave", {
-		description:
-			"Take yourself out of a project. The workspace's owner and admins stay in every one.",
+		description: "Leave a project. At least one Manager must remain.",
 		input: aProject,
 		output: Schema.Void,
-		errors: [...refusals, AdministratorInEveryProject, NotInProject],
+		errors: [...refusals, LastProjectManager, NotInProject],
 		changes: true,
 		http: { kind: "offered", method: "DELETE", path: "/projects/:projectId/membership" },
 		botLoop: changesWhoReaches,
 	}),
 	"projects.join": OperationContract.make("projects.join", {
-		description: "Put yourself in a public project, or for a bot, the member it acts for.",
+		description: "Join a public project as a Contributor. Existing roles stay the same.",
 		input: aProject,
 		output: projectSchema,
 		errors: [...workspaceRefusals, ...approvalAndFenceRefusals],

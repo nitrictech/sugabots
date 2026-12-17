@@ -105,11 +105,8 @@ describe.skipIf(!process.env.DATABASE_URL)("searching a workspace", () => {
 			"Freight in the project",
 			"Freight with the public bot",
 		]);
-		// Admins are in every project members made and every private bot, but
-		// reach no other member's personal bot.
+		// This Admin can use both bots but hasn't joined either project.
 		expect(await chatTitles(world.admin, "freight")).toEqual([
-			"Freight in the other project",
-			"Freight in the project",
 			"Freight with the private bot",
 			"Freight with the public bot",
 		]);

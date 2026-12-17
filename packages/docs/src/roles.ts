@@ -26,7 +26,7 @@ export const roleAbilities: readonly RoleAbility[] = [
 	{
 		label: "Join public projects and take part",
 		roles: EVERYONE,
-		note: "The owner and admins are in every project members made",
+		note: "Join to read the project’s chats and files",
 	},
 	{
 		label: "Make their own Personal Assistants",
@@ -72,7 +72,7 @@ export const roleAbilities: readonly RoleAbility[] = [
 	{
 		label: "Answer a request to add an allowed host",
 		roles: EVERYONE,
-		note: "Anyone for their own Personal Assistants, and anyone but a viewer for their other personal bots. Editors, in the own chats of a public or private bot that they made and can talk to. The owner and admins for public or private bots and projects members made",
+		note: "Anyone for their own Personal Assistants, and anyone but a viewer for their other personal bots. Editors, in the own chats of a public or private bot that they made and can talk to. The owner and admins for public or private bots. Project Managers for project computers",
 	},
 	{
 		label: "Create and edit documents and decks, including edits with a bot",
@@ -96,23 +96,20 @@ export const roleAbilities: readonly RoleAbility[] = [
 		note: "Private bots they belong to. The owner, admins and any creator already in the bot stay members",
 	},
 	{
-		label: "Turn a bot's own connectors on or off for a project",
-		roles: ADMINISTRATORS,
-	},
-	{
-		label: "Invite and remove members, and add and remove bots, in a project",
+		label: "Add members and bots to a project",
 		roles: ALL_BUT_VIEWERS,
-		note: "Projects they're in",
+		note: "Managers in any project they manage. Contributors in Public projects they belong to",
 	},
 	{
 		label: "Leave a project",
-		roles: ["editor", "viewer"],
-		note: "The owner and admins stay in every project members made",
+		roles: EVERYONE,
+		note: "A Manager must remain",
 	},
 	{
 		label:
-			"Change project settings, choose the lead bot, delete projects or their files, and manage project connectors, computers and automations",
-		roles: ADMINISTRATORS,
+			"Change project settings and roles, remove members and bots, delete the project or its files, and manage connectors, computers and automations",
+		roles: ALL_BUT_VIEWERS,
+		note: "Only as a Manager of that project. Turning a bot's own connector on or off also requires workspace owner or admin access",
 	},
 	{ label: "See that personal bots exist, but not their chats", roles: ADMINISTRATORS },
 	{ label: "Connect models and web search", roles: ADMINISTRATORS },

@@ -209,6 +209,8 @@ export const failureForError = {
 	TooManyAutomationTriggers: Conflict,
 	TooManyReactionEmoji: Conflict,
 	TooManyUnsentAttachments: Conflict,
+	LastProjectManager: Conflict,
+	ProjectManagerIneligible: Conflict,
 	ToolApprovalConflict: Conflict,
 	TurnEnded: Conflict,
 	TurnExecutionSuperseded: Conflict,
@@ -224,7 +226,6 @@ export const failureForError = {
 
 	// What was asked for can't be done as asked.
 	AdministratorInEveryPrivateBot: BadRequest,
-	AdministratorInEveryProject: BadRequest,
 	CreatorInOwnPrivateBot: BadRequest,
 	AssistantHandleFixed: BadRequest,
 	AssistantInstructionsManaged: BadRequest,

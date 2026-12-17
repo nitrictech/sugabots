@@ -13,14 +13,14 @@ week's report, that lasts as long as members keep it going.
 
 ## Public and private
 
-When you make a project, you choose who can find it:
+When you make a project, you choose who can find it.
 
-- **Public** projects are listed in the project directory. Anyone in the
-  workspace can find and join one. Members can also add teammates.
-- **Private** projects appear only to their members.
+- Anyone in the workspace can find and join a **Public** project.
+- Only project members can find a **Private** project. A Manager adds new members.
 
-In this version the workspace owner and admins automatically belong to
-every project members create, including private projects.
+Both kinds require membership to read chats and files. Workspace owners and
+admins follow the same rules. When you join, you can read earlier chats and
+files too.
 
 A project with a [private bot](/docs/bots#public-private-and-personal) in it
 stays private until every private bot leaves it. If a private bot leads the
@@ -30,22 +30,31 @@ project, choose another lead before removing it.
 
 Owners, admins and editors can make projects from the project directory. Give
 it a name like "Support", a line saying what it's for, choose its lead bot, and
-choose public or private. You join the project when you create it, and the
-lead is its first bot.
+choose Public or Private. You become the first Manager, and the lead is the
+first bot on the project's bot list.
 
 ## Members
 
-Anyone in a project except viewers can invite members from the workspace, or
-remove them, and anyone but the owner and admins can leave. The owner and
-admins can't be removed from a project or leave it, because they're in every
-one.
+Open **Settings → Members** in the project to see each member's project role.
 
-Viewers can join public projects, read and take part, but they can't invite or
-remove anyone.
+- **Managers** can change settings, assign roles, add or remove members and bots,
+  and delete the project. A project can have several Managers. Choose another
+  Manager before stepping down as the last one.
+- **Contributors** can chat and work with files. In a Public project they can
+  also add workspace members and bots. New members join as Contributors.
+
+Workspace viewers can still read and take part in chats. They can't change
+files, add others or become Managers. Anyone can leave a project as long
+as a Manager remains.
+
+Upgrading keeps the existing roster, including members added automatically.
+Existing project members who already managed the project as workspace owners
+or admins keep that authority as Managers. Everyone else starts as a Contributor.
+Changing someone's workspace role to admin no longer adds them to projects.
 
 ## Bots
 
-Anyone in a project, except viewers, can add bots to it and take them out. Any
+Bots appear under **Settings → Bots** and have no project role. Any
 [public bot](/docs/bots#public-private-and-personal) can be added, and a
 private bot you can talk to can be added to a private project. Personal bots
 can't be added. A bot that's made private leaves every public project it was in.
@@ -66,7 +75,7 @@ otherwise reacts 👀. If the lead bot has no model, the message is posted
 without a bot reply. Any other message the lead bot answers. See
 [Chats](/docs/chats#who-answers).
 
-The owner and admins can choose another lead bot in the project's settings.
+A Manager can choose another lead bot in the project's settings.
 The lead bot stays in the project until another is chosen: it can't be taken
 out of it, deleted, or, in a public project, made private before then.
 
@@ -77,11 +86,11 @@ any other (see [who answers](/docs/chats#who-answers)). Everyone in the project
 sees every chat, with all the project's members and bots in it.
 
 Anyone in the project except viewers can mark a chat resolved once its work is finished, and
-reopen it. The owner and admins can rename a chat.
+reopen it. Managers can rename a chat.
 
 ## Files
 
-Everyone in the project can open **Files**. The owner and admins can delete
+Everyone in the project can open **Files**. Managers can delete
 project files. When you attach a file to a message, it stays tied to that
 chat. Deleting the chat removes its attachments. Files created in the project
 or imported through **Files** keep their version history.
@@ -108,8 +117,8 @@ under **Built-in tools** in the bot's settings. The workspace also needs an enab
 which its owner and admins configure.
 
 Everyone in the project can see how its computer stands and watch a bot's
-desktop on it, and anyone but viewers can click and type there. The owner and
-admins choose which internet addresses its computer may reach beyond the
+desktop on it, and anyone but viewers can click and type there. Managers
+choose which internet addresses its computer may reach beyond the
 workspace's, reset or upgrade it, and approve requests to add to the
 project's allowed hosts.
 
@@ -117,24 +126,24 @@ project's allowed hosts.
 
 A project has its own [connectors](/docs/connectors): the services and APIs its
 bots work with, and at most one GitHub app. A bot working in the project's
-chats uses the project's connectors, and those of its own that the
-workspace's owner and admins have [turned on](/docs/connectors#a-bots-own-connectors-in-a-project)
+chats uses the project's connectors, and those of its own that a
+Manager who also administers the workspace has [turned on](/docs/connectors#a-bots-own-connectors-in-a-project)
 there. If a project connector and a bot's own connector have the same
 tool-name prefix, the project's connector takes precedence.
-The owner and admins add and manage project connectors, and everyone in the
+Managers add and manage project connectors, and everyone in the
 project can see which ones it has.
 
 ## Automations
 
 A project has its own [automations](/docs/automations): work its lead bot does
 on its own, on a timetable or when something calls it, posting in the
-automation's feed, on the project's computer and with its connectors. The owner and admins
-make and change them; everyone in the project can see them and their runs, and
-anyone but viewers can choose **Start a run**.
+automation's feed, on the project's computer and with its connectors. Managers
+make and change them. Everyone in the project can see them and their runs.
+Anyone except a workspace viewer can choose **Start a run**.
 
 ## Rename or delete
 
-The owner and admins can rename a project, change what it's for, and delete it.
+Managers can rename a project, change what it's for, and delete it.
 
 <Careful title="Deleting a project">
 

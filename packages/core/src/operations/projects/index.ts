@@ -7,6 +7,7 @@
 import { Projects } from "../../workspaces/projects/projects.ts";
 import { addBot } from "./add-bot.ts";
 import { addMember } from "./add-member.ts";
+import { changeRole } from "./change-role.ts";
 import { create } from "./create.ts";
 import { join } from "./join.ts";
 import { leave } from "./leave.ts";
@@ -27,6 +28,7 @@ export const projectsOperations = {
 	"projects.listMembers": listMembers,
 	"projects.listMembersReaching": listMembersReaching,
 	"projects.addMember": addMember,
+	"projects.changeRole": changeRole,
 	"projects.removeMember": removeMember,
 	"projects.leave": leave,
 	"projects.join": join,

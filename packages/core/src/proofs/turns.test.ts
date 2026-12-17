@@ -383,9 +383,9 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 				{ tool: HOST_REQUEST_TOOL, computerProjectId: a.project },
 			);
 			const cases = [
-				{ call: runCall, expected: [a.quinn, a.admin, a.owner, a.otherAdmin] },
+				{ call: runCall, expected: [a.quinn, a.admin, a.owner] },
 				{ call: computerCall, expected: [a.quinn, a.admin, a.owner, a.otherAdmin] },
-				{ call: projectCall, expected: [a.admin, a.owner, a.otherAdmin] },
+				{ call: projectCall, expected: [a.admin, a.owner] },
 			];
 
 			const expectApprovers = async (callId: string, expected: readonly string[]) => {
@@ -411,7 +411,7 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 			await onDatabase((db) =>
 				db.update(project).set({ deleting: true }).where(eq(project.id, privateBot.defaultProject)),
 			);
-			await expectApprovers(runCall, [a.admin, a.owner, a.otherAdmin]);
+			await expectApprovers(runCall, [a.admin, a.owner]);
 			await expectApprovers(computerCall, []);
 		});
 
