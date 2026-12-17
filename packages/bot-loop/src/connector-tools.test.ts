@@ -64,6 +64,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 		let chatId: string;
 		let workspaceId: string;
 		let connectorId: string;
+		let projectId: string;
 		let botId: string;
 		let adminId: string;
 
@@ -72,7 +73,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 		});
 
 		beforeEach(async () => {
-			({ chatId, workspaceId, connectorId, botId, adminId } =
+			({ chatId, workspaceId, connectorId, botId, adminId, projectId } =
 				await aChatWithConnectorAwaitingReply(chatsAs));
 			delivered.length = 0;
 			afterCommit = undefined;
@@ -85,63 +86,71 @@ describe.skipIf(!process.env.DATABASE_URL)(
 			installedId = connectorId,
 		) => wikiWipe(installedId, access, execute);
 
-		it("parks a write/delete tool call for approval without making it, then makes it once allowed", async () => {
-			const execute = vi.fn(async () => ({ removed: true }));
-			const outside = {
-				connectorTools: wiki("ask", execute),
-			};
-			const { model, requests } = scriptedSteps(
-				{
-					text: ["I need approval."],
-					calls: [
-						{
-							toolCallId: "sdk-1",
-							toolName: CALL_TOOL,
-							input: { tool: "wiki__wipe", arguments: {} },
-						},
-					],
-				},
-				{ text: [" Wiped."] },
-			);
+		it.each(["editor", "viewer"] as const)(
+			"rechecks the asker’s permission as %s before making an approved connector write",
+			async (role) => {
+				const execute = vi.fn(async () => ({ removed: true }));
+				const outside = {
+					connectorTools: wiki("ask", execute),
+				};
+				const { model, requests } = scriptedSteps(
+					{
+						text: ["I need approval."],
+						calls: [
+							{
+								toolCallId: "sdk-1",
+								toolName: CALL_TOOL,
+								input: { tool: "wiki__wipe", arguments: {} },
+							},
+						],
+					},
+					{ text: [" Wiped."] },
+				);
 
-			const ran = await loop.runTurn(chatId, { model, ...outside });
+				const ran = await loop.runTurn(chatId, { model, ...outside });
 
-			expect(ran.outcomes).toEqual([
-				{ _tag: "Waiting", approvals: [expect.any(String)], taken: true },
-			]);
-			expect(execute).not.toHaveBeenCalled();
-			expect(await storedTurn(ran.turnId)).toMatchObject({ status: "waiting" });
-			const [parked] = await callsOf(ran.turnId);
-			expect(parked).toMatchObject({
-				tool: "wiki__wipe",
-				step: 0,
-				approvalStatus: "pending",
-				writeOrDelete: true,
-			});
-			if (!parked) throw new Error("no call parked");
+				expect(ran.outcomes).toEqual([
+					{ _tag: "Waiting", approvals: [expect.any(String)], taken: true },
+				]);
+				expect(execute).not.toHaveBeenCalled();
+				expect(await storedTurn(ran.turnId)).toMatchObject({ status: "waiting" });
+				const [parked] = await callsOf(ran.turnId);
+				expect(parked).toMatchObject({
+					tool: "wiki__wipe",
+					step: 0,
+					approvalStatus: "pending",
+					writeOrDelete: true,
+				});
+				if (!parked) throw new Error("no call parked");
 
-			await chatsAs(adminId).decide({ toolCallId: parked.id, decision: "allow_once" });
-			await setRole(workspaceId, adminId, "viewer");
-			// The workflow resumes the turn: it authenticates it again and takes the next step.
-			const principal = await ran.authentication.authenticate(ran.turnId);
-			const next = await ran.steps.step(ran.run.request, principal, {
-				turnId: ran.turnId,
-				attempt: 0,
-				step: 1,
-			});
+				await chatsAs(adminId).decide({ toolCallId: parked.id, decision: "allow_once" });
+				await setRole(workspaceId, adminId, role);
+				// The workflow resumes the turn: it authenticates it again and takes the next step.
+				const principal = await ran.authentication.authenticate(ran.turnId);
+				const next = await ran.steps.step(ran.run.request, principal, {
+					turnId: ran.turnId,
+					attempt: 0,
+					step: 1,
+				});
 
-			expect(next).toEqual({ _tag: "Finished" });
-			expect(execute).toHaveBeenCalledOnce();
-			expect(requests).toHaveLength(2);
-			expect(JSON.stringify(requests[1]?.continuationMessages)).toContain('"removed":true');
-			expect(await callsOf(ran.turnId)).toMatchObject([
-				{ approvalStatus: "allowed", status: "completed", output: { removed: true } },
-			]);
-			expect(await storedReply(ran.turnId)).toMatchObject({
-				status: "complete",
-				content: "I need approval. Wiped.",
-			});
-		});
+				expect(next).toEqual({ _tag: "Finished" });
+				if (role === "viewer") {
+					expect(execute).not.toHaveBeenCalled();
+					expect(await callsOf(ran.turnId)).toMatchObject([{ status: "failed" }]);
+					return;
+				}
+				expect(execute).toHaveBeenCalledOnce();
+				expect(requests).toHaveLength(2);
+				expect(JSON.stringify(requests[1]?.continuationMessages)).toContain('"removed":true');
+				expect(await callsOf(ran.turnId)).toMatchObject([
+					{ approvalStatus: "allowed", status: "completed", output: { removed: true } },
+				]);
+				expect(await storedReply(ran.turnId)).toMatchObject({
+					status: "complete",
+					content: "I need approval. Wiped.",
+				});
+			},
+		);
 
 		it.each([
 			"connector deleted",
@@ -155,6 +164,13 @@ describe.skipIf(!process.env.DATABASE_URL)(
 			let sourceChatId = chatId;
 			if (change === "off in the project" || change === "address changed in the project") {
 				const projectId = await seedProject(workspaceId, { managers: [adminId], leadBotId: botId });
+				const legacyProject = await runOnPostgres(defaultProjectOf(botId));
+				await onDatabase((db) =>
+					db
+						.update(connector)
+						.set({ projectId: legacyProject })
+						.where(eq(connector.id, connectorId)),
+				);
 				await seedProjectBotConnector(workspaceId, projectId, botId, connectorId);
 				const started = await chatsAs(adminId).startProjectChat({
 					projectId,
@@ -1091,7 +1107,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
 					}
 					return undefined;
 				});
-				const projectId = await runOnPostgres(defaultProjectOf(botId));
 				const setup = await gitHubSetupAt(github.fetch, "https://sugabots.example.com");
 				const installed = await installedConnector(setup, { projectId, adminId });
 				const admin = await setup.member(adminId);

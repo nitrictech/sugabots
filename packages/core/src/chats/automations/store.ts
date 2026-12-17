@@ -763,8 +763,10 @@ export const pauseDepartingMembersAutomations = (departing: {
 				.where(
 					and(
 						eq(automation.workspaceId, departing.workspaceId),
-						eq(bot.createdById, departing.memberId),
-						eq(bot.visibility, "personal"),
+						or(
+							eq(project.personalMemberId, departing.memberId),
+							and(eq(bot.createdById, departing.memberId), eq(bot.visibility, "personal")),
+						),
 						isNull(automation.deletedAt),
 					),
 				)

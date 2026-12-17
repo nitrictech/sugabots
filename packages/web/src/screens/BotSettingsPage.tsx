@@ -32,6 +32,7 @@ import { gravatarUrl, memberInitials } from "@/lib/member-avatar.ts";
 import { chooseModelLogo } from "@/lib/model-logo.ts";
 import { modelName } from "@/lib/model-providers.ts";
 import { formatCount } from "@/lib/name-list.ts";
+import { resourceProjectId } from "@/lib/resource-owner.tsx";
 import { useWebAccess } from "@/lib/search-provider.ts";
 import { useSession } from "@/lib/session.ts";
 import { useWorkspace } from "@/lib/workspace.ts";
@@ -519,7 +520,7 @@ const WEB_TOOLS: readonly BuiltInToolKey[] = builtInToolCatalog
  * bot nothing, so it is left out.
  */
 function BotConnectors({ bot }: { bot: Bot }) {
-	const connectors = useConnectors(bot.defaultProjectId);
+	const connectors = useConnectors(resourceProjectId({ bot }));
 	const reachable = connectors.data?.filter((connector) => usableToolCount(connector) > 0);
 	return (
 		<SettingsGroup
@@ -689,12 +690,12 @@ const VISIBILITY_SWITCHES = {
 	public: {
 		label: "Make public",
 		description:
-			"Everyone in the workspace will be able to see it and talk to it, and read its chats and files. It can then join any project. Its invited members are removed, so if you make it private again, you'll invite them again.",
+			"Everyone in the workspace will be able to use this bot and read any previously shared chats and files. It can then join any project. Its invited members are removed, so if you make it private again, you'll invite them again.",
 	},
 	private: {
 		label: "Make private",
 		description:
-			"Its creator, the workspace's owner and admins, and any members you add can see it and its chats and files. It stays in its private projects. It will leave every public project it's in. If it leads one, choose another lead bot there first.",
+			"Its creator, the workspace's owner and admins, and any members you add can use this bot and read its shared history. It stays in its private projects. It will leave every public project it's in. If it leads one, choose another lead bot there first.",
 	},
 } as const;
 
@@ -782,7 +783,7 @@ function BotMembers({ bot }: { bot: Bot }) {
 	return (
 		<MemberRows
 			label="Members"
-			description="Who can see it and talk to it, and read its chats and files. Its creator and admins are always members."
+			description="Members can use this bot and read any previously shared chats and files. Its creator and admins are always members."
 			action={
 				may && (
 					<AddMembersMenu

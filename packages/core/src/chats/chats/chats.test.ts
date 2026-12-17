@@ -138,10 +138,8 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 		return { automationId: automation.id, run, openFeed };
 	}
 	/** The bot's chat `chatId` as the editor's list of the bot's chats shows it. */
-	const listedChat = async (chatId: string, chatBotId = botId) =>
-		(await chats.chats(await runOnPostgres(defaultProjectOf(chatBotId)))).chats.find(
-			(item) => item.chat.id === chatId,
-		);
+	const listedChat = async (chatId: string, inProject = botProjectId) =>
+		(await chats.chats(inProject)).chats.find((item) => item.chat.id === chatId);
 
 	/**
 	 * A chat the editor started in `inProjectId`, called `name`, written
@@ -299,7 +297,7 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 		expect((await chats.messages(started.chat.id))?.items.map((item) => item.kind)).toEqual([
 			"message",
 		]);
-		const listed = await chats.chats(botProjectId);
+		const listed = await chats.chats(started.chat.projectId);
 		expect(listed.chats).toEqual([
 			{
 				chat: expect.objectContaining({ id: started.chat.id }),
@@ -323,7 +321,7 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 		]);
 
 		expect(retry.chat.id).toBe(first.chat.id);
-		expect((await chats.chats(botProjectId)).chats).toHaveLength(1);
+		expect((await chats.chats(first.chat.projectId)).chats).toHaveLength(1);
 	});
 
 	it("gives the chat's bot the message the chat was started with", async () => {
@@ -428,7 +426,8 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 			messageId: crypto.randomUUID(),
 			content: "Can you check the renewal numbers?",
 		});
-		const resolvedAt = async () => (await listedChat(current.id))?.chat.resolvedAt;
+		const resolvedAt = async () =>
+			(await listedChat(current.id, current.projectId))?.chat.resolvedAt;
 
 		await chats.setResolved({ chatId: current.id, resolved: true });
 		expect(await resolvedAt()).toEqual(expect.any(String));
@@ -494,7 +493,7 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 		await resolving.release();
 		await writing;
 
-		expect((await listedChat(current.id))?.chat.resolvedAt).toBeNull();
+		expect((await listedChat(current.id, current.projectId))?.chat.resolvedAt).toBeNull();
 	});
 
 	it("reopens a run's chat written in while a resolve of it has yet to commit", async () => {
@@ -556,7 +555,7 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 		await holding.release();
 
 		await Promise.all([writing, reopening]);
-		expect((await listedChat(started.chat.id))?.chat.resolvedAt).toBeNull();
+		expect((await listedChat(started.chat.id, started.chat.projectId))?.chat.resolvedAt).toBeNull();
 	});
 
 	it("does not let an automation resolve another run's chat", async () => {

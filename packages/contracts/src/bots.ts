@@ -198,11 +198,8 @@ export const botSchema = Schema.Struct({
 	assistant: Schema.Boolean,
 	/** Whether the member asking pinned it to their sidebar. */
 	pinned: Schema.Boolean,
-	/**
-	 * Its hidden default project, which holds its own chats, files,
-	 * computer, connectors and automations: their routes are the project's.
-	 */
-	defaultProjectId: uuidSchema,
+	/** This member's personal project with the bot, once opened. */
+	defaultProjectId: Schema.NullOr(uuidSchema),
 	permissions: botPermissionsSchema,
 	createdAt: Schema.optional(isoTimestampSchema),
 });

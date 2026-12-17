@@ -8,7 +8,7 @@ import {
 	type RestrictableConnector,
 	toolAccessCountsOf,
 } from "@sugabots/contracts";
-import { and, asc, eq, getColumns, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, getColumns, isNull, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Effect } from "effect";
 import { namedMemberColumns } from "../../chats/store/participants.ts";
@@ -86,7 +86,7 @@ export const projectBotConnectorsIn = (
 			})
 			.from(projectBot)
 			.innerJoin(bot, eq(bot.id, projectBot.botId))
-			.innerJoin(project, eq(project.defaultOfBotId, bot.id))
+			.innerJoin(project, and(eq(project.defaultOfBotId, bot.id), isNull(project.personalMemberId)))
 			.innerJoin(connector, eq(connector.projectId, project.id))
 			.leftJoin(
 				projectBotConnector,

@@ -65,6 +65,8 @@ const botReachesProject = (projectId: SQLWrapper, botId: string, askerId: string
 			select 1 from ${bot} as reach_set_personal
 			where reach_set_personal.id = ${botId}::uuid and reach_set_personal.visibility = 'personal'
 				and reach_set_personal.created_by_id = ${askerId}::uuid
+				and not exists (select 1 from ${project} as other_direct
+					where other_direct.id = ${outerColumn(projectId)} and other_direct.personal_member_id is not null)
 		)
 		or exists (
 			select 1 from ${project} as reach_set_led
@@ -113,7 +115,7 @@ function admittedPredicates(
 		where admitted_project.id = ${outerColumn(projectId)} and not admitted_project.deleting
 			${
 				principal._tag === "BotForAsker"
-					? sql`and (admitted_project.default_of_bot_id is not null or ${reachesProjectFor(sql`admitted_project.id`, principal.asker)})`
+					? sql`and ((admitted_project.default_of_bot_id is not null and admitted_project.personal_member_id is null) or ${reachesProjectFor(sql`admitted_project.id`, principal.asker)})`
 					: sql``
 			}
 	)`;

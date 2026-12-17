@@ -290,7 +290,7 @@ function decodeRequest(payload: unknown): TurnRequest {
  * its turn is asked for in the chat.
  */
 export async function aChatAwaitingReply(
-	chatsAs: (memberId: string) => Pick<AsMember, "startProjectChat">,
+	chatsAs: (memberId: string) => Pick<AsMember, "startProjectChat" | "openBot">,
 ) {
 	const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 	const {

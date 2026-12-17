@@ -41,7 +41,9 @@ import {
 	refreshProjectRuns,
 	useAutomationActions,
 } from "@/lib/automations.ts";
+import { openPersonalProject } from "@/lib/bots.ts";
 import { chatQuery } from "@/lib/chat-query.ts";
+import { NotReadyError } from "@/lib/failure.ts";
 import { findProject, useProjects } from "@/lib/projects.ts";
 import type { ResourceOwner } from "@/lib/resource-owner.tsx";
 import { useWorkspace } from "@/lib/workspace.ts";
@@ -119,7 +121,9 @@ const NO_ATTENTION_MARK: AttentionMark = {
  * whether any chat waits on the member, and how many of its
  * automations are failing unseen. A bot's is its default project's.
  */
-export function useAttentionMarks(): { attentionMarkOf: (projectId: string) => AttentionMark } {
+export function useAttentionMarks(): {
+	attentionMarkOf: (projectId: string | null) => AttentionMark;
+} {
 	const workspaceId = useWorkspace().workspace?.id;
 	const { data } = useQuery({
 		queryKey: attentionMarksKey(workspaceId),
@@ -131,7 +135,9 @@ export function useAttentionMarks(): { attentionMarkOf: (projectId: string) => A
 					)
 			: skipToken,
 	});
-	return { attentionMarkOf: (projectId) => data?.projects[projectId] ?? NO_ATTENTION_MARK };
+	return {
+		attentionMarkOf: (projectId) => (projectId && data?.projects[projectId]) || NO_ATTENTION_MARK,
+	};
 }
 
 /**
@@ -331,7 +337,10 @@ export function useBotChatPlace(
 	bot: Bot,
 	chatId: string | undefined,
 ): { found: { bot: Bot } | undefined; isPending: boolean; error: unknown } {
-	const { inProject, isPending, error } = useChatInProject(bot.defaultProjectId, chatId);
+	const { inProject, isPending, error } = useChatInProject(
+		bot.defaultProjectId ?? undefined,
+		chatId,
+	);
 	return { found: inProject ? { bot } : undefined, isPending, error };
 }
 
@@ -613,14 +622,21 @@ type ChatStart =
  * message; files are added once it has started. The bot's or project's list
  * shows each chat once it has.
  */
-export function useChatStarter(starting: { projectId: string }) {
+export function useChatStarter(starting: { projectId: string } | { bot: Bot | undefined }) {
 	const queries = useQueryClient();
 	const workspaceId = useWorkspace().workspace?.id;
+	const target = "projectId" in starting ? starting.projectId : starting.bot?.id;
 	const startChat = useMutation({
-		mutationFn: (payload: FirstChatMessage) =>
-			Effect.runPromise(
-				client.api.chats.startProjectChat({ params: { projectId: starting.projectId }, payload }),
-			),
+		mutationFn: async (payload: FirstChatMessage) => {
+			const projectId =
+				"projectId" in starting
+					? starting.projectId
+					: starting.bot && (await openPersonalProject(queries, starting.bot));
+			if (!projectId) throw new NotReadyError();
+			return Effect.runPromise(
+				client.api.chats.startProjectChat({ params: { projectId }, payload }),
+			);
+		},
 		onSettled: () => queries.invalidateQueries({ queryKey: projectChatsKey(workspaceId) }),
 	});
 	/**
@@ -629,16 +645,14 @@ export function useChatStarter(starting: { projectId: string }) {
 	 * same draft to the same project again reuses the key, which the API answers
 	 * with the chat it started rather than starting a second.
 	 */
-	const unconfirmed = useRef<{ projectId: string; message: string; retryKey: string }>(undefined);
+	const unconfirmed = useRef<{ target: string; message: string; retryKey: string }>(undefined);
 	async function start(draft: string): Promise<ChatStart> {
 		const message = draft.trim();
-		if (startChat.isPending || message === "") return { outcome: "notSent" };
+		if (!target || startChat.isPending || message === "") return { outcome: "notSent" };
 		const retried = unconfirmed.current;
 		const retryKey =
-			retried?.projectId === starting.projectId && retried.message === message
-				? retried.retryKey
-				: uuidv4();
-		unconfirmed.current = { projectId: starting.projectId, message, retryKey };
+			retried?.target === target && retried.message === message ? retried.retryKey : uuidv4();
+		unconfirmed.current = { target, message, retryKey };
 		try {
 			const chat = await startChat.mutateAsync({ retryKey, message });
 			unconfirmed.current = undefined;

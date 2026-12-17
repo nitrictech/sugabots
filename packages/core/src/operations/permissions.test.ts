@@ -444,6 +444,7 @@ const rows: {
 	"system.workspaceAccess": { input: inA, outcomes: readsA },
 	"projects.list": { input: inA, outcomes: readsA },
 	"bots.list": { input: inA, outcomes: readsA },
+	"bots.open": { input: ({ a }) => ({ botId: a.pub.id }), outcomes: ownInA },
 	"systemBots.list": { input: inA, outcomes: readsA },
 	"computerProviders.access": { input: inA, outcomes: readsA },
 	"modelProviders.listEnabledModels": { input: inA, outcomes: readsA },

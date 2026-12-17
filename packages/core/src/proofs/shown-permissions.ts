@@ -20,7 +20,7 @@ import {
 	managesBot,
 	memberReaches,
 	memberReachesBot,
-	type ProjectFacts,
+	type ProjectAccess,
 	type ReachedAs,
 	restrictsBot,
 } from "./facts.ts";
@@ -63,7 +63,7 @@ export function workspacePermissionsShown(actor: Actor): WorkspacePermissions {
 /** What the member at `place` may do with the project, which is one members made. */
 export function projectPermissionsShown(
 	place: MemberPlace,
-	project: ProjectFacts,
+	project: ProjectAccess,
 	soleManager: boolean,
 ): ProjectPermissions {
 	const { decides } = asMember(place, project);
@@ -81,14 +81,10 @@ export function projectPermissionsShown(
 	};
 }
 
-/**
- * What `actor` may do with the bot, and with what its default project holds.
- * `defaultProject` is that project's id.
- */
+/** A member controls their work with a bot independently of managing the bot. */
 export function botPermissionsShown(
 	actor: Actor,
-	bot: BotFacts & { readonly id: string; readonly workspaceId: string },
-	defaultProject: string,
+	bot: BotFacts & { readonly id: string },
 ): BotPermissions {
 	const memberFacing = { ...bot, systemBot: false };
 	const managesIt = managesBot(actor, bot);
@@ -97,14 +93,10 @@ export function botPermissionsShown(
 		delete: managesIt || restrictsBot(actor, memberFacing),
 		talk: memberReachesBot(actor, memberFacing),
 		manageMembers: mayOnBot(actor, "bot.members.manage", bot),
-		// Nobody is in a default project: it is reached through its bot.
 		resources: resourcePermissionsShown(
 			{ actor, projectRole: null },
 			{
-				id: defaultProject,
-				workspace: bot.workspaceId,
-				leadBot: bot.id,
-				// Nobody finds or joins a default project, so this decides nothing.
+				personalMemberId: actor.memberId,
 				visibility: "private",
 				defaultOf: bot,
 			},
@@ -112,11 +104,8 @@ export function botPermissionsShown(
 	};
 }
 
-/**
- * What the member at `place` may do with what the project holds: a project
- * members made, or a bot's default project, whose are the bot's.
- */
-function resourcePermissionsShown(place: MemberPlace, project: ProjectFacts): ResourcePermissions {
+/** What the member can do with the resources in this project. */
+function resourcePermissionsShown(place: MemberPlace, project: ProjectAccess): ResourcePermissions {
 	const { reaches, decides } = asMember(place, project);
 	const manages = decides(memberManaging);
 	const restricts =
@@ -147,12 +136,12 @@ function resourcePermissionsShown(place: MemberPlace, project: ProjectFacts): Re
  * reach it, which every prover there checks first, and whether a rule that
  * names the member it lets act lets them.
  */
-function asMember(place: MemberPlace, project: ProjectFacts) {
+function asMember(place: MemberPlace, project: ProjectAccess) {
 	const as: ReachedAs = { kind: "member", place };
 	const reaches = memberReaches(place, project);
 	return {
 		reaches,
-		decides: (rule: (as: ReachedAs, project: ProjectFacts) => MemberPlace | undefined) =>
+		decides: (rule: (as: ReachedAs, project: ProjectAccess) => MemberPlace | undefined) =>
 			reaches && rule(as, project) !== undefined,
 	};
 }

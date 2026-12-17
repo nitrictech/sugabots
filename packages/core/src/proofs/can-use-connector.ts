@@ -239,6 +239,11 @@ const connectorAccess = (
 		if (!source) return yield* hidden;
 		const place = own ? working : source;
 		if (!place) return yield* hidden;
+		if (
+			source.project.id !== place.project.id &&
+			(source.project.personalMemberId || place.project.personalMemberId)
+		)
+			return yield* hidden;
 		const admittedPlace = useTurnAdmission(acting, place);
 		const { member } = admittedPlace;
 		if (own) {

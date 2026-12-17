@@ -187,7 +187,7 @@ export function RunMessage({
 }) {
 	const controls = useAutomationControls(chatId, automation);
 	const owner = useOwnerOfProject(automation.projectId);
-	const markedConnectorsOf = useMarkedConnectors([bot.id], automation.projectId);
+	const markedConnectors = useMarkedConnectors(automation.projectId);
 	const mayRun = owner !== undefined && resourcePermissions(owner).runAutomations;
 	const [retryFailure, setRetryFailure] = useState<unknown>();
 	const outcome = outcomeOf(item.state, false);
@@ -226,7 +226,7 @@ export function RunMessage({
 				{item.reply && (
 					<WorkedFor
 						message={item.reply}
-						markedConnectors={markedConnectorsOf(bot.id)}
+						markedConnectors={markedConnectors}
 						fileNames={NO_FILE_NAMES}
 					/>
 				)}

@@ -123,7 +123,7 @@ export function useListedAutomations(owner: ResourceOwner): {
 	isError: boolean;
 } {
 	const fromChats = "bot" in owner && owner.bot.permissions.talk ? owner.bot : undefined;
-	const chats = useProjectChats(fromChats?.defaultProjectId);
+	const chats = useProjectChats(fromChats?.defaultProjectId ?? undefined);
 	const definitions = useAutomations(resourceProjectId(owner));
 	const runner = useLeadBot(owner);
 	if (fromChats) {

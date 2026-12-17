@@ -10,7 +10,7 @@ import {
 	decideReach,
 	type MemberPlace,
 	mayInProjectAs,
-	type ProjectFacts,
+	type ProjectAccess,
 	reachFacts,
 	turnChatPlace,
 	useTurnAdmission,
@@ -41,7 +41,7 @@ const CanUseComputerProof = defineProof("CanUseComputer");
  * Whether the member at `place`, who reaches the project, may take its
  * computer's desktop over to click and type, rather than only watch it.
  */
-export function takesOverDesktop(place: MemberPlace, project: ProjectFacts): boolean {
+export function takesOverDesktop(place: MemberPlace, project: ProjectAccess): boolean {
 	return mayInProjectAs(place, project, "computer.desktop.use");
 }
 

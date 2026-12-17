@@ -7,8 +7,9 @@ import { rolesGrantedInProject } from "./permissions.ts";
  * SQL for "`memberId` reaches the project `projectId` names", `memberId` being an
  * id or the column holding one: what `mayInProject(actor, "project.read", …)`
  * decides for one project, written again as a `where` clause. In a project
- * members made, a project member whose role reads projects; in a bot's default project,
- * whoever reaches the bot. The roles come from `rolesGrantedInProject`, but the
+ * members made, a role grants access. A personal project also requires the
+ * member's identity. Legacy shared history keeps its bot's audience.
+ * The roles come from `rolesGrantedInProject`, but the
  * shape of the rule is repeated here, so a change to `mayInProject`'s shape
  * must be made here too.
  *
@@ -39,22 +40,22 @@ export function reachesProjectFor(
 						and ${inArray(sql`reach_project_member.role`, ROLES_READING_PROJECTS)}
 						and reach_project_member.member_id = ${outerColumn(memberId)}
 				)
-				else ${reachesBotFor(sql`reach_project.default_of_bot_id`, memberId)}
+				else (reach_project.personal_member_id is null or reach_project.personal_member_id = ${outerColumn(memberId)})
+					and ${reachesBotFor(sql`reach_project.default_of_bot_id`, memberId)}
 			end
 	)`;
 }
 
-/**
- * SQL selecting the ids of the members who reach the project `projectId`
- * names (see `reachesProjectFor`), one `member_id` column, for an `in (…)`: in a
- * project members made, its members; in a bot's default project, which has
- * none, the workspace's members who reach the bot.
- */
+/** Candidate recipients for each kind of project, checked against current access. */
 export function membersReachingProject(projectId: SQLWrapper): SQL<string> {
 	return sql`select candidate.member_id
 		from ${project} as reached_project
 		left join ${bot} as reached_bot on reached_bot.id = reached_project.default_of_bot_id
+			and reached_project.personal_member_id is null
 		cross join lateral (
+			select reached_project.personal_member_id as member_id
+			where reached_project.personal_member_id is not null
+			union all
 			select project_members.member_id
 			from ${projectMember} as project_members
 			where reached_project.default_of_bot_id is null and project_members.project_id = reached_project.id

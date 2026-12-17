@@ -163,7 +163,7 @@ function useOwnerInView(place: SidebarPlace): ResourceOwner | undefined {
 	const { bots } = useBots();
 	const { data: projects } = useProjects();
 	const bot = place.botHandle === undefined ? undefined : findBot(bots, place.botHandle);
-	if (bot?.permissions.talk) return { bot };
+	if (bot?.permissions.talk && bot.defaultProjectId) return { bot };
 	const project =
 		place.projectSlug === undefined ? undefined : findProject(projects, place.projectSlug);
 	if (project?.isMember) return { project };

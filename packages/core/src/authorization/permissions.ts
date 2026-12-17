@@ -19,14 +19,10 @@ import {
  *
  * - **Workspace actions** concern the workspace itself, and are answered from
  *   the caller's role alone.
- * - **Project actions** concern a project and what is in it: its chats,
- *   connectors, automations and computer. They are answered from the
- *   caller's project role. A bot's default project is the
- *   exception: it follows its bot (see `mayInProject`).
- * - **Bot actions** concern a bot, and what its default project holds, as
- *   that project's actions are decided. They are answered from the caller's
- *   role, the bot's visibility, creator and members, and whether it is a
- *   Personal Assistant of their own, which they manage and run whatever their role.
+ * - **Project actions** apply to the project and its resources. A project
+ *   role governs shared work. Only the member in a personal project can use it.
+ * - **Bot actions** depend on the bot's visibility, creator and members
+ *   and the caller's workspace role. They still govern older shared histories.
  *
  * Every permission here is asked for somewhere.
  *
@@ -93,11 +89,7 @@ export type ProjectPermission =
 	/** Leave the project if another Manager will remain. */
 	| "project.leave";
 
-/**
- * An action on what a project holds besides its chats: its connectors,
- * automations and computer. In a bot's default project each is the bot's
- * action of the same name, so a bot's are decided as its own.
- */
+/** An action on a project's connectors, automations or computer. */
 type ProjectResourcePermission =
 	/** See the connectors and their settings. */
 	| "connector.read"
@@ -148,7 +140,8 @@ export interface Actor {
 export interface ProjectFacts {
 	/** Null for nonmembers and bots' default projects. */
 	projectRole: ProjectRole | null;
-	/** On a bot's default project: the bot, which decides who reaches it. Null on any other. */
+	/** Only this member may use the personal project, even if the bot is shared. */
+	personalMemberId: string | null;
 	defaultOf: BotFacts | null;
 }
 
@@ -221,12 +214,9 @@ export function canBeProjectManager(role: WorkspaceRole): boolean {
 }
 
 /**
- * What may be done in a bot's default project, as what it takes on the bot.
- * Its chats are the bot's own, so whoever reaches the bot reads them and
- * takes part; the bot's managers tidy them. Its connectors, automations and computer are the
- * bot's, decided as the bot's own (see `RESOURCES_OF_DEFAULT_PROJECTS`).
- * Nothing else: nobody joins or leaves a default project, adds members or bots
- * to it, or changes or deletes it, which is made and deleted with its bot.
+ * A personal project belongs only to the member using the bot. The older
+ * shared project still uses bot permissions until its history is migrated.
+ * Neither kind supports membership changes or project administration.
  */
 const DEFAULT_PROJECT_GRANTS: Partial<Record<ProjectPermission, BotPermission>> = {
 	"project.read": "bot.read",
@@ -314,15 +304,8 @@ export function mayInWorkspace(actor: Actor, permission: WorkspacePermission): b
 }
 
 /**
- * Whether the caller may take a project-addressed action on this project:
- * granted by their role to the members of a project members made, and in a
- * bot's default project by what they may do with the bot, reaching it but for
- * what its managers manage, so an administrator manages a personal bot's
- * computer, connectors and automations but does not see its chats, as for
- * the bot itself (see `DEFAULT_PROJECT_GRANTS`).
- *
- * `project` must be a project in the workspace `actor.workspaceRole` describes;
- * `access.ts` loads both together so they never mix.
+ * The project and workspace role must come from the same workspace.
+ * Bot management never grants access to another member's personal project.
  */
 export function mayInProject(
 	actor: Actor,
@@ -332,6 +315,14 @@ export function mayInProject(
 	if (!actor.workspaceRole) return false;
 	if (project.defaultOf) {
 		const onBot = DEFAULT_PROJECT_GRANTS[permission];
+		if (project.personalMemberId !== null) {
+			return (
+				actor.memberId === project.personalMemberId &&
+				reachesBot(actor, project.defaultOf) &&
+				onBot !== undefined &&
+				(roleOnBot(actor, project.defaultOf) !== "viewer" || BOT_VIEWER_GRANTS.has(onBot))
+			);
+		}
 		return (
 			onBot !== undefined &&
 			(RESOURCES_OF_DEFAULT_PROJECTS.has(permission) || reachesBot(actor, project.defaultOf)) &&

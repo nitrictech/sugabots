@@ -753,8 +753,8 @@ export const chatDetailsSchema = Schema.Struct({
 	projectBots: Schema.mutable(Schema.Array(botParticipantSchema)),
 	/**
 	 * The members who reach the project, whether or not they have written here:
-	 * with the chat's participants, those a mention can name. In a project
-	 * members made, its members; in a bot's default project, whoever reaches the bot.
+	 * with the chat's participants, those a mention can name. In a direct
+	 * chat only the member using the bot can appear here.
 	 */
 	membersReachingProject: Schema.mutable(Schema.Array(memberParticipantSchema)),
 	messages: Schema.mutable(Schema.Array(messageSchema)),
