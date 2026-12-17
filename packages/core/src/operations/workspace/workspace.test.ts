@@ -3,14 +3,16 @@ import { Layer } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Accounts } from "../../accounts/accounts.ts";
 import {
+	addMembership,
 	seedBot,
 	seedInvitation,
 	seedMember,
+	seedMessage,
 	seedProjectChat,
 	seedTurnAnswering,
 	seedWorkspace,
 } from "../../authentication/seed.test-support.ts";
-import { membership } from "../../database/schema.ts";
+import { membership, user } from "../../database/schema.ts";
 import { closeDatabase, onDatabase } from "../../database/testing.ts";
 import type { Principal } from "../../principal.ts";
 import {
@@ -184,6 +186,40 @@ describe("the workspace operations the permission table leaves out", () => {
 		).toBe("ActionForbidden");
 		expect(await leaving(editor)).toBe("ok");
 		expect(await leaving(editor)).toBe("ResourceHidden");
+	});
+
+	it("restores private work only to the same user rejoining the workspace", async () => {
+		const workspace = a.workspace;
+		const previousEmail = `sam-${crypto.randomUUID()}@example.com`;
+		const userId = await seedMember(workspace, "editor", { email: previousEmail });
+		await addMembership(world.b.workspace, userId, "editor");
+		const sam = await as.member(userId);
+		const { projectId } = await call(sam, "bots.open", { botId: a.pub.id });
+		const chatId = await seedProjectChat(workspace, projectId, userId);
+		await seedMessage(chatId, { member: userId });
+		const { fileId } = await call(sam, "files.create", { projectId, kind: "markdown" });
+		const other = await call(sam, "bots.open", { botId: world.b.bot.id });
+		const { fileId: otherFileId } = await call(sam, "files.create", { ...other, kind: "markdown" });
+
+		await call(sam, "workspaces.leave", { workspace });
+		// Another user signs up with Sam's old email after Sam changes it.
+		const email = `sam-now-${crypto.randomUUID()}@example.com`;
+		await onDatabase((db) => db.update(user).set({ email }).where(eq(user.id, userId)));
+		const successor = await as.member(
+			await seedMember(workspace, "editor", { email: previousEmail }),
+		);
+		for (const caller of [sam, who.admin, successor]) {
+			expect(await operationOutcome(call, caller, "chats.get", { chatId, limit: 1 })).toBe(
+				"ResourceHidden",
+			);
+			expect(await operationOutcome(call, caller, "files.get", { fileId })).toBe("ResourceHidden");
+		}
+		expect(await operationOutcome(call, sam, "files.get", { fileId: otherFileId })).toBe("ok");
+		const invitationId = await seedInvitation(workspace, a.owner, { email });
+		await call(sam, "workspaces.acceptInvitation", { invitationId });
+		expect(await call(sam, "bots.open", { botId: a.pub.id })).toEqual({ projectId });
+		expect((await call(sam, "chats.get", { chatId, limit: 1 })).messages).toHaveLength(1);
+		expect(await operationOutcome(call, sam, "files.get", { fileId })).toBe("ok");
 	});
 
 	it("hands a workspace over and deletes it for its owner alone", async () => {

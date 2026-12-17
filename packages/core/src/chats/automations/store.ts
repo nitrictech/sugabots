@@ -18,6 +18,7 @@ import {
 } from "drizzle-orm";
 import { Context, DateTime, Effect, Layer } from "effect";
 import {
+	beforeCommit,
 	query,
 	queryCatching,
 	serviceOperations,
@@ -73,8 +74,10 @@ export interface Interface {
 	 * automation.
 	 */
 	readonly remove: (scope: Scope) => Effect.Effect<boolean>;
-	/** Cancel this bot’s queued runs, including those in projects. */
-	readonly cancelQueuedForBot: (botId: string) => Effect.Effect<void, never, Transaction>;
+	/** Cancel queued runs and return the active runs whose turns must stop. */
+	readonly beginStopping: (
+		target: StopTarget,
+	) => Effect.Effect<readonly Pick<schema.RunRow, "id" | "chatId">[], never, Transaction>;
 	/** Adds `triggers` to the automation `scope` names, in order. */
 	readonly addTriggers: (
 		scope: Scope,
@@ -239,8 +242,24 @@ export const make = Effect.gen(function* () {
 		});
 
 	return Service.of({
-		cancelQueuedForBot: (botId) =>
-			operation("cancelQueuedForBot", cancelQueued(eq(automationRun.botId, botId))),
+		beginStopping: (target) =>
+			operation(
+				"beginStopping",
+				Effect.gen(function* () {
+					const affected =
+						"botId" in target
+							? eq(automationRun.botId, target.botId)
+							: inArray(automationRun.automationId, target.automationIds);
+					yield* cancelQueued(affected);
+					return yield* query((db) =>
+						db
+							.select({ id: automationRun.id, chatId: automationRun.chatId })
+							.from(automationRun)
+							.where(and(affected, eq(automationRun.state, "running")))
+							.orderBy(asc(automationRun.id)),
+					);
+				}),
+			),
 		setResolved: (chat, resolved) =>
 			operation(
 				"setResolved",
@@ -760,10 +779,9 @@ export function endingOf(run: schema.RunRow): Turns.Ended | undefined {
 	return undefined;
 }
 
-/**
- * Pauses the departing member's personal bots' automations, their Personal
- * Assistants' included, clearing their failure pauses and routine times.
- */
+/** A deleted bot stops everywhere. A departing member stops only their own private work. */
+export type StopTarget = { readonly botId: string } | { readonly automationIds: string[] };
+
 export const pauseDepartingMembersAutomations = (departing: {
 	workspaceId: string;
 	memberId: string;
@@ -799,14 +817,24 @@ const pausePrivateAutomations = (where: SQL | undefined) =>
 					bot,
 					and(eq(bot.id, project.defaultOfBotId), eq(bot.workspaceId, project.workspaceId)),
 				)
-				.where(and(where, isNull(automation.deletedAt)))
+				// A removed automation can still have a run waiting for approval.
+				.where(where)
 				.orderBy(asc(automation.id)),
 		);
-		if (affected.length === 0) return;
+		if (affected.length === 0) return [];
 		const automationIds = affected.map(({ id }) => id);
 		// The scheduler takes the automation's trigger lock before locking its rows.
 		yield* Effect.forEach(automationIds, lockTriggers, { discard: true });
-		const paused = yield* query((db) =>
+		// Failed runs lock the run before the automation. Keep triggers locked,
+		// then pause after cancellation has taken the run locks, in the same transaction.
+		yield* beforeCommit(pauseAutomations(automationIds));
+		// Paused automations can still have manual runs.
+		return automationIds;
+	});
+
+const pauseAutomations = (automationIds: string[]) =>
+	Effect.gen(function* () {
+		yield* query((db) =>
 			db
 				.update(automation)
 				.set({ state: "paused", pausedAfterFailuresAt: null, pauseAfterFailuresPendingAt: null })
@@ -820,18 +848,16 @@ const pausePrivateAutomations = (where: SQL | undefined) =>
 							isNotNull(automation.pauseAfterFailuresPendingAt),
 						),
 					),
-				)
-				.returning({ id: automation.id }),
+				),
 		);
-		if (paused.length === 0) return;
 		yield* query((db) =>
 			db
 				.update(automationTrigger)
 				.set({ nextScheduledAt: null })
 				.where(
-					inArray(
-						automationTrigger.automationId,
-						paused.map(({ id }) => id),
+					and(
+						inArray(automationTrigger.automationId, automationIds),
+						isNotNull(automationTrigger.nextScheduledAt),
 					),
 				),
 		);

@@ -32,8 +32,9 @@ import type {
 	WebhookSecretTooShort,
 } from "@sugabots/contracts/errors/automations";
 import type { InvalidCursor } from "@sugabots/contracts/errors/chat-reads";
-import { ApprovalNeeded } from "@sugabots/contracts/errors/proofs";
+import { ApprovalNeeded, type ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { Context, Effect, Layer } from "effect";
+import type { Actor } from "../../authorization/permissions.ts";
 import { serviceOperations } from "../../database/database.ts";
 import type { Approved } from "../../proofs/approved.ts";
 import type { CallsWebhook } from "../../proofs/calls-webhook.ts";
@@ -54,7 +55,7 @@ import type { SignedInUser } from "../../proofs/signed-in-user.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { ChatStore } from "../store/store.ts";
 import { type FenceRefusal, holdTurnOf } from "../turns/turns.ts";
-import { findSoleRoutineId, type RoutineInput, type Scope } from "./automation.ts";
+import { findSoleRoutineId, type RoutineInput } from "./automation.ts";
 import { automationsOf, projectRunsPage, restrictableAutomations } from "./automation-view.ts";
 import { makeAcceptWebhook, type WebhookAnswer } from "./automation-webhooks.ts";
 import { type Defined, makeAutomationWrites } from "./automation-writes.ts";
@@ -96,6 +97,7 @@ export interface Interface {
 		input: NewAutomation,
 	) => Effect.Effect<
 		Defined,
+		| ResourceHidden
 		| AutomationNameTaken
 		| InvalidRoutineSchedule
 		| WebhookSecretTooShort
@@ -110,7 +112,7 @@ export interface Interface {
 		approved: Approved<P, X, [J], "automations.createWithRoutine">,
 	) => Effect.Effect<
 		Automation,
-		ApprovalNeeded | AutomationNameTaken | InvalidRoutineSchedule | FenceRefusal
+		ResourceHidden | ApprovalNeeded | AutomationNameTaken | InvalidRoutineSchedule | FenceRefusal
 	>;
 	/**
 	 * Changes an automation's own settings. Pausing it stops its routines;
@@ -122,7 +124,10 @@ export interface Interface {
 		target: ReachesProjectAutomation<P, J, A>,
 		member: SignedInUser<P>,
 		input: AutomationUpdate,
-	) => Effect.Effect<Defined, AutomationNotFound | AutomationNameTaken | InvalidRoutineSchedule>;
+	) => Effect.Effect<
+		Defined,
+		ResourceHidden | AutomationNotFound | AutomationNameTaken | InvalidRoutineSchedule
+	>;
 	readonly findSoleRoutineId: <P, J, A>(
 		target: ReachesProjectAutomation<P, J, A>,
 	) => Effect.Effect<string | null, TriggerSetInSettings>;
@@ -136,6 +141,7 @@ export interface Interface {
 		approved: Approved<P, X, [J, A], "automations.updateInChat">,
 	) => Effect.Effect<
 		Automation,
+		| ResourceHidden
 		| ApprovalNeeded
 		| AutomationNotFound
 		| AutomationNameTaken
@@ -150,13 +156,13 @@ export interface Interface {
 		target: CanSwitchOffAutomation<P, J, A>,
 	) => Effect.Effect<
 		{ automation: RestrictableAutomation; secrets: readonly [] },
-		AutomationNotFound | AutomationNameTaken | InvalidRoutineSchedule
+		ResourceHidden | AutomationNotFound | AutomationNameTaken | InvalidRoutineSchedule
 	>;
 	readonly remove: <P, J, A>(
 		canManage: CanManageProject<P, J>,
 		automation: Named<A, string>,
 		target: ReachesProjectAutomation<P, J, A>,
-	) => Effect.Effect<void, AutomationNotFound>;
+	) => Effect.Effect<void, ResourceHidden | AutomationNotFound>;
 	/** Adds a trigger to an automation, returning a secret made for a webhook. */
 	readonly addTrigger: <P, J, A>(
 		canManage: CanManageProject<P, J>,
@@ -165,6 +171,7 @@ export interface Interface {
 		input: AutomationTriggerInput,
 	) => Effect.Effect<
 		Defined,
+		| ResourceHidden
 		| AutomationNotFound
 		| TooManyAutomationTriggers
 		| InvalidRoutineSchedule
@@ -183,6 +190,7 @@ export interface Interface {
 		input: AutomationTriggerInput,
 	) => Effect.Effect<
 		Defined,
+		| ResourceHidden
 		| AutomationNotFound
 		| AutomationTriggerNotFound
 		| AutomationTriggerKindChanged
@@ -196,7 +204,7 @@ export interface Interface {
 		canManage: CanManageProject<P, J>,
 		trigger: Named<T, string>,
 		target: ReachesAutomationTrigger<P, J, A, T>,
-	) => Effect.Effect<Automation, AutomationNotFound | AutomationTriggerNotFound>;
+	) => Effect.Effect<Automation, ResourceHidden | AutomationNotFound | AutomationTriggerNotFound>;
 	/** A webhook trigger's current secret. */
 	readonly currentSecret: <P, J, A, T>(
 		canManage: CanManageProject<P, J>,
@@ -204,6 +212,7 @@ export interface Interface {
 		target: ReachesAutomationTrigger<P, J, A, T>,
 	) => Effect.Effect<
 		AutomationCurrentSecret,
+		| ResourceHidden
 		| AutomationNotFound
 		| AutomationTriggerNotFound
 		| AutomationTriggerRejected
@@ -220,6 +229,7 @@ export interface Interface {
 		secret: string | null | undefined,
 	) => Effect.Effect<
 		string | null,
+		| ResourceHidden
 		| AutomationNotFound
 		| AutomationTriggerNotFound
 		| AutomationTriggerRejected
@@ -237,7 +247,7 @@ export interface Interface {
 		requestId: string,
 	) => Effect.Effect<
 		AcceptedRun,
-		AutomationNotFound | AutomationTriggerConflict | AutomationTriggerRejected
+		ResourceHidden | AutomationNotFound | AutomationTriggerConflict | AutomationTriggerRejected
 	>;
 	/**
 	 * A page of the runs of every automation of the project, the latest to
@@ -290,16 +300,8 @@ export const make = Effect.gen(function* () {
 				}),
 			),
 
-		create: (canManage, member, input) =>
-			operation(
-				"create",
-				writes.create(
-					projectOf(canManage.reach),
-					{ createdById: member.userId, createdByBotId: null },
-					input,
-					Effect.void,
-				),
-			),
+		create: (canManage, _member, input) =>
+			operation("create", writes.create(managedProject(canManage), input)),
 
 		createWithRoutine: (canManage, approved) => {
 			const { name, instructions, routineExpression } = approved.input;
@@ -308,11 +310,7 @@ export const make = Effect.gen(function* () {
 			return operation(
 				"createWithRoutine",
 				writes.createWithRoutine(
-					projectOf(canManage.reach),
-					{
-						createdById: canManage.member.actor.memberId,
-						createdByBotId: canManage.reach.as.kind === "asker" ? canManage.reach.as.bot : null,
-					},
+					managedProject(canManage),
 					{ name, instructions },
 					cronRoutine(routineExpression, timeZone),
 					holdTurnOf(approved.principal.value),
@@ -320,20 +318,23 @@ export const make = Effect.gen(function* () {
 			);
 		},
 
-		update: (_canManage, automation, target, _member, input) =>
-			operation("update", writes.update(scopeOf(target, automation.value), input, Effect.void)),
+		update: (canManage, _automation, target, _member, input) =>
+			operation(
+				"update",
+				writes.update(automationScope(target, canManage.member.actor), input, Effect.void),
+			),
 
 		findSoleRoutineId: (target) =>
 			operation("findSoleRoutineId", findSoleRoutineId(target.automation.value)),
 
-		updateInChat: (_canManage, automation, target, approved) => {
+		updateInChat: (canManage, _automation, target, approved) => {
 			const { name, instructions, paused, routineExpression } = approved.input;
 			const input: AutomationUpdate = {
 				name,
 				instructions,
 				state: paused === undefined ? undefined : paused ? "paused" : "enabled",
 			};
-			const scope = scopeOf(target, automation.value);
+			const scope = automationScope(target, canManage.member.actor);
 			const fence = holdTurnOf(approved.principal.value);
 			return operation(
 				"updateInChat",
@@ -356,57 +357,67 @@ export const make = Effect.gen(function* () {
 			);
 		},
 
-		switchOff: (_canRestrict, automation, target) =>
+		switchOff: (canRestrict, _automation, target) =>
 			operation(
 				"switchOff",
-				writes.update(scopeOf(target, automation.value), { state: "paused" }, Effect.void).pipe(
-					Effect.map(({ automation: { id, name, state } }) => ({
-						automation: { id, name, state, restricted: true as const },
-						secrets: [] as const,
-					})),
-				),
+				writes
+					.update(automationScope(target, canRestrict.actor), { state: "paused" }, Effect.void)
+					.pipe(
+						Effect.map(({ automation: { id, name, state } }) => ({
+							automation: { id, name, state, restricted: true as const },
+							secrets: [] as const,
+						})),
+					),
 			),
 
-		remove: (_canManage, automation, target) =>
-			operation("remove", writes.remove(scopeOf(target, automation.value))),
+		remove: (canManage, _automation, target) =>
+			operation("remove", writes.remove(automationScope(target, canManage.member.actor))),
 
-		addTrigger: (_canManage, automation, target, input) =>
-			operation("addTrigger", writes.addTrigger(scopeOf(target, automation.value), input)),
+		addTrigger: (canManage, _automation, target, input) =>
+			operation(
+				"addTrigger",
+				writes.addTrigger(automationScope(target, canManage.member.actor), input),
+			),
 
-		updateTrigger: (_canManage, trigger, target, input) =>
+		updateTrigger: (canManage, trigger, target, input) =>
 			operation(
 				"updateTrigger",
-				writes.updateTrigger(scopeOf(target, target.automation.value), trigger.value, input),
+				writes.updateTrigger(automationScope(target, canManage.member.actor), trigger.value, input),
 			),
 
-		removeTrigger: (_canManage, trigger, target) =>
+		removeTrigger: (canManage, trigger, target) =>
 			operation(
 				"removeTrigger",
-				writes.removeTrigger(scopeOf(target, target.automation.value), trigger.value),
+				writes.removeTrigger(automationScope(target, canManage.member.actor), trigger.value),
 			),
 
 		currentSecret: (canManage, trigger, target) =>
 			operation(
 				"currentSecret",
 				writes.currentSecret(
-					scopeOf(target, target.automation.value),
+					automationScope(
+						target,
+						workspaceActor(canManage.reach.principal.value, canManage.member.actor),
+					),
 					trigger.value,
-					workspaceActor(canManage.reach.principal.value, canManage.member.actor),
 				),
 			),
 
-		replaceSecret: (_canManage, trigger, target, secret) =>
+		replaceSecret: (canManage, trigger, target, secret) =>
 			operation(
 				"replaceSecret",
-				writes.replaceSecret(scopeOf(target, target.automation.value), trigger.value, secret),
+				writes.replaceSecret(
+					automationScope(target, canManage.member.actor),
+					trigger.value,
+					secret,
+				),
 			),
 
-		run: (canRun, automation, target, requestId) =>
+		run: (canRun, _automation, target, requestId) =>
 			operation(
 				"run",
 				writes.startManualRun(
-					scopeOf(target, automation.value),
-					canRun.member.actor.memberId,
+					automationScope(target, canRun.member.actor),
 					requestId,
 					canRun.mayResumeAfterFailures,
 				),
@@ -428,16 +439,25 @@ export const layerNoDeps = processLayer(Layer.effect(Service, make));
  */
 export const layer = layerNoDeps.pipe(Layer.provide([AutomationStore.layer, ChatStore.layer]));
 
-/** The automation `automationId` of the project `reach` was proved for. */
-function scopeOf<J>(
-	reach: { workspace: string; project: Named<J, string> },
-	automationId: string,
-): Scope {
-	return { workspaceId: reach.workspace, projectId: reach.project.value, automationId };
+function automationScope<J, A>(
+	target: { workspace: string; project: Named<J, string>; automation: Named<A, string> },
+	actor: Actor,
+) {
+	return {
+		workspaceId: target.workspace,
+		projectId: target.project.value,
+		automationId: target.automation.value,
+		actor,
+	};
 }
 
-function projectOf<J>(reach: { workspace: string; project: Named<J, string> }) {
-	return { id: reach.project.value, workspaceId: reach.workspace };
+function managedProject<P, J>({ reach, member }: CanManageProject<P, J>) {
+	return {
+		id: reach.project.value,
+		workspaceId: reach.workspace,
+		actor: member.actor,
+		createdByBotId: reach.as.kind === "asker" ? reach.as.bot : null,
+	};
 }
 
 /** A routine on the cron `expression`, in the time zone `timezone`. */

@@ -22,9 +22,9 @@ import { defineProof, type Named, named, type Proof } from "./proof.ts";
  *
  * The lock is the workspace's row, locked for no key update. Rows that refer
  * to the workspace, such as its chats and projects, can still be added
- * meanwhile. A connector or subscription sign-in shares the workspace lock
- * (see `inWorkspaceUnderMembershipLock`), so a sign-in waits for a departure
- * intent and is refused, or the departure waits for the sign-in and sees it.
+ * meanwhile. Connector and subscription sign-ins and automation changes share
+ * this lock (see `inWorkspaceUnderMembershipLock`) so departure can stop
+ * work committed before it and refuse new work after it.
  */
 export interface HoldsWorkspaceLock<P, W> extends Proof<"HoldsWorkspaceLock", [P, W]> {
 	readonly principal: Named<P, Principal>;

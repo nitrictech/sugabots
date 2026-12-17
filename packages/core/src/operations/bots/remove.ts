@@ -16,7 +16,7 @@ export const remove = defineOperation(botsContracts["bots.remove"], (principal, 
 				const bots = yield* Bots.Service;
 				yield* bots.remove(yield* proveCanDeleteBot(lock, bot));
 				yield* (yield* Turns.Service).stopBot(bot.value);
-				yield* (yield* AutomationSettlement.Service).stopBot(bot.value);
+				yield* (yield* AutomationSettlement.Service).stopRuns({ botId: bot.value });
 			}),
 		),
 	),
