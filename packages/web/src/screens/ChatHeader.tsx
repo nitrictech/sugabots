@@ -10,7 +10,7 @@ import { ownerLinkOptions, type ResourceOwner } from "@/lib/resource-owner.tsx";
 import { useSession } from "@/lib/session.ts";
 import { MemberAvatar } from "@/screens/member-avatar.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
-import { BotCrumb, CrumbSeparator } from "@/shell/BotCrumb.tsx";
+import { BotCrumb, BotCrumbFace, CrumbSeparator } from "@/shell/BotCrumb.tsx";
 import { SidebarToggle } from "@/shell/SidebarToggle.tsx";
 import { StageBack, type StageParent } from "@/shell/Stage.tsx";
 import { BACK_BUTTON, BackChevron } from "@/ui/primitives/back-button.tsx";
@@ -22,8 +22,10 @@ import {
 	DropdownMenuTrigger,
 } from "@/ui/primitives/dropdown-menu.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
+import { Row } from "@/ui/primitives/layout.tsx";
 import { MoreMenu } from "@/ui/primitives/more-menu.tsx";
 import { SpacedText } from "@/ui/primitives/spaced-text.tsx";
+import { Heading } from "@/ui/primitives/typography.tsx";
 import { CHAT_HEADER_CONTAINER, ChatComputer } from "./ComputerButton.tsx";
 import { ComputerSheet } from "./ComputerSheet.tsx";
 import { ModelName } from "./ModelName.tsx";
@@ -144,15 +146,15 @@ export function ChatHeader({
 			 */}
 			<h1 className="sr-only md:hidden">{name}</h1>
 			<div className="hidden min-w-0 flex-1 items-center md:flex">
-				<div data-header-title className="flex min-w-0 items-center gap-1.5">
+				<Row data-header-title gap={1.5} className="min-w-0">
 					{title !== undefined && (
 						<>
 							<BotCrumb bot={bot} />
 							<CrumbSeparator />
 						</>
 					)}
-					<h1 className="m-0 flex min-w-0 items-center gap-1.5 font-medium text-foreground text-sm">
-						{title === undefined && <BotFace bot={bot} />}
+					<Heading level={1} variant="subpage" className="flex min-w-0 items-center gap-1.5">
+						{title === undefined && <BotCrumbFace bot={bot} />}
 						{details ? (
 							<button
 								type="button"
@@ -164,8 +166,8 @@ export function ChatHeader({
 						) : (
 							<span className="min-w-0 truncate">{name}</span>
 						)}
-					</h1>
-				</div>
+					</Heading>
+				</Row>
 			</div>
 			{/*
 			 * From a tablet up the computer is a card in Details, and automations
@@ -343,15 +345,6 @@ export function AutomationFace() {
 	);
 }
 
-/** A bot's small face beside its name in the bar. */
-function BotFace({ bot }: { bot: Bot }) {
-	return (
-		<span aria-hidden className="flex shrink-0">
-			<BotAvatar color={bot.color} eyes={bot.eyes} shape={bot.shape} size={14} />
-		</span>
-	);
-}
-
 /**
  * The members taking part in a bot's chat with more than one: their faces stacked,
  * which list them by name when clicked, the viewer among them as you.
@@ -456,15 +449,17 @@ export function PlainChatHeader({
 			{/* The title, after where it sits: "Support / Refund for Acme". A phone shows the badge in its place. */}
 			<h1 className="sr-only md:hidden">{title}</h1>
 			<div className="hidden min-w-0 flex-1 items-center md:flex">
-				<div data-header-title className="flex min-w-0 items-center gap-1.5">
+				<Row data-header-title gap={1.5} className="min-w-0">
 					{crumbs && (
 						<>
 							{crumbs}
 							<CrumbSeparator />
 						</>
 					)}
-					<h1 className="m-0 min-w-0 truncate font-medium text-foreground text-sm">{title}</h1>
-				</div>
+					<Heading level={1} variant="subpage" className="min-w-0 truncate">
+						{title}
+					</Heading>
+				</Row>
 			</div>
 			{resolved?.onChange && (
 				<ResolveButton isResolved={resolved.isResolved} onChange={resolved.onChange} />
