@@ -1,0 +1,26 @@
+# Overlay for the repository's development compose.yml, with its own project
+# and volumes. Keep this experiment apart from any existing installation.
+name: sugabots-workerd
+services:
+  postgres:
+    container_name: ${COMPOSE_PROJECT_NAME}_postgres
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "${POSTGRES_USER:-sugabots}", "-d", "${POSTGRES_DB:-sugabots}"]
+      interval: 1s
+  workerd:
+    build:
+      context: .
+      dockerfile: docker/workerd/Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-sugabots}:${POSTGRES_PASSWORD:?Set a disposable password}@postgres:5432/${POSTGRES_DB:-sugabots}
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?Set a disposable signing key}
+      SECRETS_ENCRYPTION_KEY: ${SECRETS_ENCRYPTION_KEY:?Set a disposable encryption key}
+    ports:
+      - "127.0.0.1:${WORKERD_PORT:-3000}:3000"
+    volumes:
+      - workerd_data:/data/workerd
+volumes:
+  workerd_data:

@@ -1,0 +1,16 @@
+{
+	"extends": "../../tsconfig.base.json",
+	"compilerOptions": {
+		"types": ["node"],
+		"paths": {
+			"@sugabots/core/*": ["../../packages/core/src/*.ts"],
+			"@sugabots/bot-loop/*": ["../../packages/bot-loop/src/*.ts"],
+			"@sugabots/contracts/messages": ["../../packages/contracts/src/messages.ts"],
+			"@sugabots/contracts": ["../../packages/contracts/src/index.ts"],
+			"@sugabots/contracts/*": ["../../packages/contracts/src/*"],
+			"drizzle-orm/pg-core": ["../../packages/server/node_modules/drizzle-orm/pg-core/index"],
+			"drizzle-orm": ["../../packages/server/node_modules/drizzle-orm/index"]
+		}
+	},
+	"include": ["*.ts"]
+}

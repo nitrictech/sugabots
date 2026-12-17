@@ -592,27 +592,30 @@ export const workflow = <
 				yield* lanes.release({ key: options.lane(payload), executionId });
 			}),
 		});
+	// Engines with request-bound resources provide them each time the
+	// workflow wakes. The single runner provides them at registration.
+	const run = (payload: Payload["Type"]) =>
+		Effect.gen(function* () {
+			const ended = yield* Effect.exit(options.body(payload));
+			// A suspension interrupts the body, and the engine records the
+			// execution as suspended only if it ends interrupted.
+			const instance = yield* WorkflowEngine.WorkflowInstance;
+			if (instance.suspended) return yield* Effect.interrupt;
+			if (Exit.isFailure(ended)) {
+				yield* Effect.logError(
+					`The ${definition._tag} workflow failed`,
+					{ referenceId: instance.executionId },
+					ended.cause,
+				);
+				if (options.onFailure) yield* ending(options.onFailure, payload);
+			}
+			yield* releaseLane(payload);
+			if (options.onReleased) yield* ending(options.onReleased, payload);
+		});
 	return {
 		definition,
-		layer: definition.toLayer((payload) =>
-			Effect.gen(function* () {
-				const ended = yield* Effect.exit(options.body(payload));
-				// A suspension interrupts the body, and the engine records the
-				// execution as suspended only if it ends interrupted.
-				const instance = yield* WorkflowEngine.WorkflowInstance;
-				if (instance.suspended) return yield* Effect.interrupt;
-				if (Exit.isFailure(ended)) {
-					yield* Effect.logError(
-						`The ${definition._tag} workflow failed`,
-						{ referenceId: instance.executionId },
-						ended.cause,
-					);
-					if (options.onFailure) yield* ending(options.onFailure, payload);
-				}
-				yield* releaseLane(payload);
-				if (options.onReleased) yield* ending(options.onReleased, payload);
-			}),
-		),
+		run,
+		layer: definition.toLayer(run),
 		/** The activity of this workflow with this full name, rebuilt from the payload; `undefined` if none. */
 		resolve: (
 			fullName: string,

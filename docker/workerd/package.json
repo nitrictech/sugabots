@@ -1,0 +1,12 @@
+{
+	"name": "sugabots-workerd",
+	"private": true,
+	"type": "module",
+	"dependencies": {
+		"@cloudflare/workerd-linux-64": "1.20261214.1",
+		"@effect/platform-cloudflare": "4.2.1",
+		"@effect/sql-sqlite-do": "4.2.1",
+		"effect": "4.2.1",
+		"esbuild": "0.28.2"
+	}
+}

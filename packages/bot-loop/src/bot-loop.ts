@@ -28,12 +28,15 @@ export const definitions = [Turn] as const;
 export const edgeLayer = Layer.mergeAll(Requests.layer, Signals.layer);
 
 /**
- * The turn workflow, run by the engine over its steps. Over the operation
- * registry, which a step's tools call, and the chat services and tools the
- * running turn's records and tools are built from.
+ * The services a turn needs each time it runs, built over the operation
+ * registry and chat services. An engine with request-bound sockets
+ * can provide these afresh on each wake.
  */
-export const layer = turnWorkflow.layer.pipe(
-	Layer.provide(Steps.layer),
+export const stepsLayer = Steps.layer.pipe(
 	Layer.provide(RunningTurn.layer),
-	Layer.provide(Layer.mergeAll(Turns.Runs.layer, Turns.Tools.layer, TurnAuthentication.layer)),
+	Layer.provide(Layer.merge(Turns.Runs.layer, Turns.Tools.layer)),
+	Layer.merge(TurnAuthentication.layer),
 );
+
+/** Register the turn with its steps for the life of the server. */
+export const layer = turnWorkflow.layer.pipe(Layer.provide(stepsLayer));
