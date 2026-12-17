@@ -96,7 +96,7 @@ function JoinProject({ project }: { project: Project }) {
 /**
  * A project opened without a chat chosen: on a phone, its sidebar as a
  * page, to pick from, as a bot's is; on a wider screen, starting a chat with
- * its lead bot from its first message, whether or not it has chats, which
+ * its default bot from its first message, whether or not it has chats, which
  * are in its sidebar, as a bot's index does.
  */
 export const projectIndexRoute = createRoute({

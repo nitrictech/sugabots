@@ -186,7 +186,9 @@ function NewChat({
 						label={`Message ${name}`}
 						placeholder={
 							project
-								? "Use @ to mention a member or bot"
+								? project.botCount === 0
+									? "Message project members"
+									: "Use @ to mention a member or bot"
 								: `Ask ${name} to draft a document, research a topic, fix a bug…`
 						}
 						newChat

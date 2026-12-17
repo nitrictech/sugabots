@@ -1,13 +1,10 @@
 ---
 title: Projects
-description: Long-running work shared by many members and many bots, in chats, with the files made there.
+description: Start a project for your team, share chats and files, and add bots when you need them.
 ---
 
-A project is where a group works on something together: a team, a family, a
-flat, a launch. It has its members and its bots, led by one **lead bot**, its
-**chats**, where they talk, and the **files** made there. A project is made
-of its chats, each about one piece of work, such as one bug, one trip or one
-week's report, that lasts as long as members keep it going.
+A project brings together members, chats and files for a piece of work,
+such as a launch or a weekly report. You can work together without a bot.
 
 <ProjectMap />
 
@@ -22,16 +19,14 @@ Both kinds require membership to read chats and files. Workspace owners and
 admins follow the same rules. When you join, you can read earlier chats and
 files too.
 
-A project with a [private bot](/docs/bots#public-private-and-personal) in it
-stays private until every private bot leaves it. If a private bot leads the
-project, choose another lead before removing it.
+If your project still has a restricted bot from an earlier version, remove
+it before making the project Public.
 
 ## Make a project
 
-Owners, admins and editors can make projects from the project directory. Give
-it a name like "Support", a line saying what it's for, choose its lead bot, and
-choose Public or Private. You become the first Manager, and the lead is the
-first bot on the project's bot list.
+Owners, admins and editors can open **Projects → New project**. Give the
+project a name, choose Public or Private and select **Create project**.
+You become its first Manager. You can add members and bots later.
 
 ## Members
 
@@ -54,30 +49,28 @@ Changing someone's workspace role to admin no longer adds them to projects.
 
 ## Bots
 
-Bots appear under **Settings → Bots** and have no project role. Any
-[public bot](/docs/bots#public-private-and-personal) can be added, and a
-private bot you can talk to can be added to a private project. Personal bots
-can't be added. A bot that's made private leaves every public project it was in.
+Open **Settings → Bots** in the project and choose **Add bot**. You can add
+Shared bots to Public and Private projects. Personal bots stay with their
+creators. Bots have no project role.
 
-Everyone in the project can talk to its bots in the project's chats, a private
-bot included, and the bots can ask each other for help there. A private bot can
-also lead a private project. Its own chats and files stay with its members.
+Everyone in the project can talk to its bots. Adding a bot lets it work
+with the project's chats and files, including earlier messages.
 
-## Lead bot
+## Default bot
 
-Every project has one **lead bot**, chosen from the bots that can be in it,
-which works on
-the project and answers its chats unless another is asked. Mention one or
-more bots by handle and each of them answers at once, or reply to a bot's
-message and that bot answers. A message that mentions only members is read by
-the lead bot, if it has a model, which answers only if it can help and
-otherwise reacts 👀. If the lead bot has no model, the message is posted
-without a bot reply. Any other message the lead bot answers. See
-[Chats](/docs/chats#who-answers).
+The first bot you add becomes the **default bot**. It answers messages when
+you don't ask a particular bot and runs the project's automations. To ask
+another bot, mention it or reply to one of its messages.
+See [Who answers?](/docs/chats#who-answers).
 
-A Manager can choose another lead bot in the project's settings.
-The lead bot stays in the project until another is chosen: it can't be taken
-out of it, deleted, or, in a public project, made private before then.
+A Manager can open **Settings → Bots** and choose **Make default** beside
+another bot. If you want to remove the current default, choose its replacement
+first. You can remove the last bot and keep all the project's chats and files.
+
+If someone deletes the default bot from the workspace, the project waits for
+a Manager to choose a new default. You can still mention other bots. Messages
+without a recipient get no automatic reply, and automations need a default
+before they can run.
 
 ## Chats
 
@@ -130,7 +123,7 @@ Members can see the project's connectors.
 
 ## Automations
 
-A project has its own [automations](/docs/automations): work its lead bot does
+A project has its own [automations](/docs/automations): work its default bot does
 on its own, on a timetable or when something calls it, posting in the
 automation's feed, on the project's computer and with its connectors. Managers
 make and change them. Everyone in the project can see them and their runs.

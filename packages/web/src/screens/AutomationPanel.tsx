@@ -8,10 +8,11 @@ import { useAutomationControls } from "@/lib/chats.ts";
 import { failureMessage } from "@/lib/failure.ts";
 import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import {
+	automationBotProblem,
 	type ResourceOwner,
 	resourcePermissions,
 	resourceProjectId,
-	useLeadBot,
+	useDefaultBot,
 	useNavigateToOwnerPage,
 } from "@/lib/resource-owner.tsx";
 import { useSaving } from "@/lib/saving.ts";
@@ -94,7 +95,8 @@ export function AutomationPanel({
 	const projectId = resourceProjectId(owner);
 	const may = resourcePermissions(owner);
 	// The bot that runs it, which its instructions are written to.
-	const runner = useLeadBot(owner);
+	const runner = useDefaultBot(owner);
+	const problem = automationBotProblem(owner);
 	const { data: automations, isPending, error } = useAutomations(projectId);
 	const automation = automations?.find((one) => one.id === standing.id);
 	const controls = useAutomationControls(chatId, standing);
@@ -109,7 +111,8 @@ export function AutomationPanel({
 	const pending = controls.pending || waitingForSave;
 	const active = standing.state === "enabled";
 	// An admin restricting another member's personal bot may pause its automations, and nothing more.
-	const mayToggle = mayManage || (may.pauseAutomations && active);
+	const mayToggle =
+		!!automation && (active ? mayManage || may.pauseAutomations : mayManage && !problem);
 	const close = () => setDialog(undefined);
 
 	async function control(work: () => Promise<unknown>) {
@@ -150,7 +153,7 @@ export function AutomationPanel({
 	const run = () => void control(() => controls.runAgain());
 	const runPlacement = startRunPlacement();
 	function startRunPlacement() {
-		if (!may.runAutomations) return;
+		if (!automation || !may.runAutomations || problem) return;
 		if (!asPage) return "inline";
 		if (!phone) return "header";
 		return mayManage && automation ? "menu" : "inline";
@@ -197,11 +200,14 @@ export function AutomationPanel({
 		);
 
 	// Why the switch is held, shown in the panel and read with the switch.
-	const toggleHeldReason = mayToggle
-		? undefined
-		: may.pauseAutomations
-			? "Only someone who may change this automation can turn it back on."
-			: "Only someone who may change this automation can turn it on or off.";
+	const toggleHeldReason =
+		!active && problem
+			? problem
+			: mayToggle
+				? undefined
+				: may.pauseAutomations
+					? "Only someone who may change this automation can turn it back on."
+					: "Only someone who may change this automation can turn it on or off.";
 	const toggleHeldReasonId = useId();
 	const stateSwitch = (
 		<Tooltip disabled={!mayToggle}>

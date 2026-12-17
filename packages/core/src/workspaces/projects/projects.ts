@@ -65,7 +65,7 @@ import { ProjectStore } from "./project-store.ts";
  * them, permissions and all: a member signed in, or a bot's asker.
  *
  * Making or deleting a project, and changing who is in it, member or bot,
- * its lead included, are proved under its workspace's lock (see
+ * including its default bot, are proved under its workspace's lock (see
  * `HoldsWorkspaceLock`), demand the transaction that holds it, and record a
  * `reach.changed` event there. Those a bot may do for its asker demand the
  * call's `Approved` proof, and hold its turn's fence in that transaction.
@@ -73,35 +73,23 @@ import { ProjectStore } from "./project-store.ts";
 export interface Interface {
 	/** The projects of the workspace its reader is in, and the public ones they could join, by name. */
 	readonly list: <P, W>(canRead: CanReadWorkspace<P, W>) => Effect.Effect<Project[]>;
-	/** Makes the project `approved.input` describes, in the workspace locked, led by `lead`. */
-	readonly create: <P, W, B, X>(
+	/** Creates the approved project with its optional first bot. */
+	readonly create: <P, W, X>(
 		lock: HoldsWorkspaceLock<P, W>,
 		canCreate: CanCreateProjects<P, W>,
-		lead: ReachesBot<P, B>,
-		approved: Approved<P, X, [W, B], "projects.create">,
+		approved: Approved<P, X, [W], "projects.create">,
 	) => Effect.Effect<
 		Project,
 		UnusableProjectName | ProjectSlugTaken | BotNotPublic | PersonalBotInProject | FenceRefusal,
 		Transaction
 	>;
-	/**
-	 * Changes the project's settings, and with `lead` its lead bot, which
-	 * becomes one of its bots on the terms of {@link Interface.addBot}, under its
-	 * workspace's lock, in whose transaction the change is made. A project with
-	 * private bots stays private.
-	 */
-	readonly update: <P, J, B>(
+	/** A Manager chooses a default from the project's bots under the workspace lock. */
+	readonly update: <P, J>(
 		canChange: CanChangeProjectSettings<P, J>,
-		changes: Omit<ProjectUpdate, "leadBotId">,
-		lead: ReachesBot<P, B> | undefined,
+		changes: ProjectUpdate,
 	) => Effect.Effect<
 		Project,
-		| EmptyProjectUpdate
-		| ProjectGone
-		| ProjectSlugTaken
-		| BotNotPublic
-		| PersonalBotInProject
-		| ProjectHasPrivateBots,
+		EmptyProjectUpdate | ProjectGone | ProjectSlugTaken | ResourceHidden | ProjectHasPrivateBots,
 		Transaction
 	>;
 	readonly beginRemoval: <P, J>(
@@ -162,7 +150,7 @@ export interface Interface {
 		bot: ReachesBot<P, B>,
 		approved: Approved<P, X, [J, B], "projects.addBot">,
 	) => Effect.Effect<void, BotNotPublic | PersonalBotInProject | FenceRefusal, Transaction>;
-	/** Refused for the project's lead bot, until another is chosen. */
+	/** A Manager must choose a replacement first if other bots remain. */
 	readonly removeBot: <P, J, B>(
 		canChange: CanChangeProjectMembers<P, J>,
 		bot: Named<B, string>,
@@ -213,22 +201,19 @@ export const make = Effect.gen(function* () {
 				),
 			),
 
-		create: (lock, canCreate, lead, approved) =>
+		create: (lock, canCreate, approved) =>
 			operation(
 				"create",
 				Effect.gen(function* () {
 					yield* Transaction;
 					yield* holdTurnOf(lock.principal.value, "update");
-					// The project's workspace and lead are the proved ones, not the input's.
-					const { workspace: _workspace, leadBotId: _leadBotId, ...input } = approved.input;
+					const { workspace: _workspace, ...input } = approved.input;
 					const workspaceId = lock.workspace.value;
 					const slug = yield* newProjectSlug(input);
-					// The creator is the first Manager. The lead starts the separate bot list.
 					const row = yield* store.create(workspaceId, {
 						...input,
 						slug,
 						creatorId: canCreate.actor.memberId,
-						leadBotId: lead.bot.value,
 					});
 					yield* recordTurnProjectGrant(lock.principal.value, row.id);
 					yield* outbox.publish([
@@ -245,42 +230,34 @@ export const make = Effect.gen(function* () {
 				}),
 			),
 
-		update: (canChange, changes, lead) =>
+		update: (canChange, changes) =>
 			operation(
 				"update",
 				Effect.gen(function* () {
 					const { reach, member } = canChange;
-					const leadBotId = lead?.bot.value;
-					if (
-						leadBotId === undefined &&
-						Object.values(changes).every((value) => value === undefined)
-					) {
+					if (Object.values(changes).every((value) => value === undefined)) {
 						return yield* new EmptyProjectUpdate();
 					}
 					yield* Transaction;
-					const updated = yield* store.update(
-						reach.workspace,
-						reach.project.value,
-						leadBotId === undefined ? changes : { ...changes, leadBotId },
-					);
-					// Made private, it leaves out whoever isn't in it, who must hear it too; a
-					// new lead becomes one of its bots.
+					const updated = yield* store.update(reach.workspace, reach.project.value, changes);
+					// Members who can no longer find the project must hear about a visibility change too.
 					if (changes.visibility !== undefined) {
 						yield* outbox.publish([reachNarrowed(reach.workspace)]);
-					} else if (leadBotId !== undefined) {
+					} else if (changes.leadBotId !== undefined) {
 						yield* membersChanged(reach);
 					}
 					return yield* projectAfterChange(updated, member);
 				}),
 			),
 
-		beginRemoval: ({ reach }) =>
+		beginRemoval: ({ reach, member }) =>
 			operation(
 				"beginRemoval",
 				Effect.gen(function* () {
 					yield* Transaction;
 					const removed = { workspaceId: reach.workspace, projectId: reach.project.value };
 					if (yield* store.markDeleting(removed.workspaceId, removed.projectId)) {
+						yield* ProjectStore.removeProjectBots({ ...removed, actorId: member.actor.memberId });
 						yield* membersChanged(reach);
 					}
 					return removed;
@@ -369,7 +346,12 @@ export const make = Effect.gen(function* () {
 					yield* Transaction;
 					yield* holdTurnOf(lock.principal.value);
 					const { reach } = canChange;
-					yield* store.addBot(reach.workspace, reach.project.value, bot.bot.value);
+					yield* store.addBot({
+						workspaceId: reach.workspace,
+						projectId: reach.project.value,
+						botId: bot.bot.value,
+						actorId: canChange.member.actor.memberId,
+					});
 					yield* membersChanged(reach);
 				}),
 			),
@@ -380,12 +362,12 @@ export const make = Effect.gen(function* () {
 				Effect.gen(function* () {
 					yield* Transaction;
 					const { reach } = canChange;
-					yield* store.removeBot(
-						reach.workspace,
-						reach.project.value,
-						bot.value,
-						canChange.member.actor.memberId,
-					);
+					yield* store.removeBot({
+						workspaceId: reach.workspace,
+						projectId: reach.project.value,
+						botId: bot.value,
+						actorId: canChange.member.actor.memberId,
+					});
 					yield* membersChanged(reach);
 				}),
 			),

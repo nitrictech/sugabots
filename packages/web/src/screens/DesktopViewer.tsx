@@ -49,7 +49,7 @@ export function DesktopStage({
 	chatId: string;
 	/** Whose computer it is: a bot's, or a project's. */
 	owner: ResourceOwner;
-	/** The bot at work on it: the bot itself, or a project's lead bot. */
+	/** The bot at work on it: the bot itself, or a project's default bot. */
 	bot: Bot;
 	onClose: () => void;
 }) {

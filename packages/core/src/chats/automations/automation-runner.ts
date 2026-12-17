@@ -72,6 +72,12 @@ export const make = Effect.gen(function* () {
 						triggerIdentity: scheduledAt,
 						trigger: { kind: "routine", scheduledAt, acceptedAt: now.toISOString() },
 					}).pipe(
+						// The project already shows the missing default. Skip this occurrence and advance.
+						Effect.catchTag("AutomationTriggerRejected", (error) =>
+							error.reason === "noDefaultBot"
+								? Effect.succeed("skipped" as const)
+								: Effect.fail(error),
+						),
 						Effect.catchCause((cause) => {
 							if (Cause.hasInterrupts(cause)) return Effect.interrupt;
 							if (Cause.hasDies(cause)) return Effect.fail({ cause, due, next, scheduledAt });

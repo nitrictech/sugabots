@@ -73,7 +73,7 @@ export function closedApprovalMessage(call: ToolCallPart, botName: string): stri
 		case "botCanNoLongerJoinProject":
 			return `This approval was closed because that bot can't join the project. Ask ${botName} to add a Shared bot instead.`;
 		case "botCanNoLongerLeadProject":
-			return `This approval was closed because that bot can't lead the new project. Ask ${botName} to choose a different lead bot.`;
+			return `This approval was closed because that bot can't be added to the new project. Ask ${botName} to choose another Shared bot.`;
 		case "fileDeleted":
 			return `This approval was closed because the file ${botName} wanted to change was deleted.`;
 		case "projectCannotBeJoined":

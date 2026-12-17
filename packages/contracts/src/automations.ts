@@ -282,7 +282,7 @@ export type GitHubTrigger = Omit<Extract<AutomationTrigger, { kind: "github" }>,
 export const automationSchema = Schema.Struct({
 	id: uuidSchema,
 	workspaceId: uuidSchema,
-	/** The project it belongs to, whose lead bot runs it: for a bot's own, its default project. */
+	/** The project it belongs to, whose default bot runs it: for a bot's own, its default project. */
 	projectId: uuidSchema,
 	name: automationNameSchema,
 	instructions: automationInstructionsSchema,
@@ -438,7 +438,7 @@ export const runSchema = Schema.Struct({
 	id: uuidSchema,
 	automationId: uuidSchema,
 	workspaceId: uuidSchema,
-	/** The bot that did the run: its project's lead bot when it started. */
+	/** The bot that did the run: its project's default bot when it started. */
 	botId: uuidSchema,
 	/** The run's own chat. */
 	chatId: uuidSchema,
@@ -469,8 +469,8 @@ export type Run = typeof runSchema.Type;
  */
 export const automationListStatusSchema = Schema.Struct({
 	/**
-	 * It paused itself after its runs kept failing, or it is enabled and its
-	 * latest run failed. One paused by hand is not failing.
+	 * It paused itself after repeated failures, or it is enabled and its
+	 * latest run failed or it has no default bot. Pausing it by hand clears the alert.
 	 */
 	failing: Schema.Boolean,
 	/** Its latest run, by when it was accepted; null until it first runs. */

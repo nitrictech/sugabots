@@ -21,16 +21,16 @@ a chat. A personal bot's creator can do this whatever their role.
 
 ## Who answers?
 
-Every project has a **lead bot**, and the same rule picks who answers in every
-chat:
+You can chat with teammates even if the project has no bots. If it has bots,
+who answers depends on how you address the message.
 
 - **Mention bots** in the project, and every bot you mention answers, all at once.
 - **Reply to a bot's message**, and that bot answers.
-- **Mention only members**, and the lead bot reads it if it has a model. The
+- **Mention only members**, and the default bot reads it if one is set and has a model. The
   message is most likely for them, so it answers only if it can help, and
-  otherwise reacts 👀 to show it read it. If the lead bot has no model, the
+  otherwise reacts 👀 to show it read it. If the default bot has no model, the
   message is posted without a bot reply.
-- **Otherwise** the lead bot answers.
+- **Otherwise** the default bot answers if the project has one.
 
 If any bot required to reply has no model, Sugabots won't send the message.
 A message addressed only to members can still be sent when it requires no bot
@@ -49,7 +49,7 @@ A mention doesn't limit who can read the message.
 
 `@here` and `@channel` mention everyone who can see the chat, and
 notify each of them as a mention does. They're for members: a message with
-`@here` or `@channel` is read by the lead bot as one that mentions only members,
+`@here` or `@channel` counts as a message that mentions only members,
 unless it names a bot too.
 A bot can't use them to notify anyone, and no bot can take `here` or `channel`
 as its handle.

@@ -37,7 +37,6 @@ const meta = preview.meta({
 	],
 	args: {
 		item: endedEarly,
-		bot: { ...growthDesk, kind: "bot" },
 		automation: { id: "0199a3a0-0000-7000-8000-000000000405", projectId: revenue.id },
 		chatId: "0199a3a0-0000-7000-8000-000000000401",
 		latest: false,
@@ -45,15 +44,17 @@ const meta = preview.meta({
 	},
 });
 
-/** A long bot name leaves room for the time and running status on a phone. */
+/** A long automation name leaves room for the time and running status on a phone. */
 export const Running = meta.story({
 	globals: { viewport: { value: "iphone12", isRotated: false } },
 	args: {
-		item: { ...endedEarly, state: "running" },
-		bot: { ...growthDesk, kind: "bot", name: "Growth and customer retention" },
+		item: { ...endedEarly, state: "running", automationName: "Growth and customer retention" },
 	},
 	play: async ({ canvas }) => {
-		const run = canvas.getByRole("article", { name: "Overnight outbound: Running", busy: true });
+		const run = canvas.getByRole("article", {
+			name: "Growth and customer retention: Running",
+			busy: true,
+		});
 		await expect(canvas.getByText("Running")).toBeVisible();
 		await expect(run.scrollWidth).toBeLessThanOrEqual(run.clientWidth);
 	},

@@ -68,7 +68,7 @@ import type { Delivery } from "./webhook-auth.ts";
  * bot's own automations are its default project's. Each method takes the
  * workspace and the project from its proofs.
  *
- * The project's lead bot does each run, in a chat of its own in the project;
+ * The project's default bot does each run, in a chat of its own in the project;
  * a run is started by its workflow, one at a time per automation, and ended
  * by `AutomationSettlement`. Runs a routine starts are the scheduler's.
  */

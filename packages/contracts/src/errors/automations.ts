@@ -51,7 +51,9 @@ export class AutomationTriggerConflict
 }
 
 export class AutomationTriggerRejected
-	extends Schema.TaggedError<AutomationTriggerRejected>()("AutomationTriggerRejected", {})
+	extends Schema.TaggedError<AutomationTriggerRejected>()("AutomationTriggerRejected", {
+		reason: Schema.optional(Schema.Literal("noDefaultBot")),
+	})
 	implements DomainError
 {
 	readonly isRetryable = false;
@@ -60,6 +62,8 @@ export class AutomationTriggerRejected
 		return "The automation does not take this trigger";
 	}
 	get userMessage() {
+		if (this.reason === "noDefaultBot")
+			return userText`This automation needs a default bot. Ask a project Manager to choose one in Settings → Bots. If the list is empty, add a bot first.`;
 		return userText`That automation can't accept this trigger`;
 	}
 }

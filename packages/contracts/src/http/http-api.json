@@ -394,7 +394,6 @@
 				"ClaimLost": 409,
 				"ComputerMadeMeanwhile": 409,
 				"ComputerUnavailable": 409,
-				"LeadsProjects": 409,
 				"ResourceHidden": 404,
 				"SystemBotImmutable": 400
 			}
@@ -2132,7 +2131,7 @@
 				"color": "optional \"green\" | \"blue\" | \"plum\" | \"amber\" | \"teal\" | \"purple\" | \"rose\" | \"orange\" | null",
 				"description": "optional string | null",
 				"visibility": "optional \"public\" | \"private\" | null",
-				"leadBotId": "uuid"
+				"leadBotId": "optional uuid | null"
 			},
 			"errors": {
 				"ActionForbidden": 403,
@@ -2315,9 +2314,7 @@
 			"errors": {
 				"ActionForbidden": 403,
 				"BotCannotReach": 403,
-				"BotNotPublic": 400,
 				"EmptyProjectUpdate": 400,
-				"PersonalBotInProject": 400,
 				"ProjectGone": 404,
 				"ProjectHasPrivateBots": 409,
 				"ProjectSlugTaken": 409,

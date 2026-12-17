@@ -56,7 +56,7 @@ const projectInWorkspace = (projectId: SQLWrapper, workspaceId: string) =>
 
 /**
  * SQL for "the bot `botId` reaches the project `projectId` names": one it is
- * in or leads, or its own default project; a personal bot, whatever its
+ * in, including its own project; a personal bot, whatever its
  * creator reaches, so only acting for `askerId`.
  */
 export const botReachesProject = (
@@ -78,16 +78,11 @@ export const botReachesProject = (
 const ownOrProjectBot = (botId: SQLWrapper, ownBotId: string, projectId: string) =>
 	sql<boolean>`(${outerColumn(botId)} = ${ownBotId}::uuid or ${projectHasBot(projectId, botId)})`;
 
-/** SQL for "the project `projectId` has the bot `botId` names: its lead, one of its bots, or its own bot". */
-const projectHasBot = (projectId: string | SQLWrapper, botId: SQLWrapper) =>
+const projectHasBot = (projectId: string | SQLWrapper, botId: string | SQLWrapper) =>
 	sql<boolean>`exists (
-		select 1 from ${project} as reach_set_bounds
-		where reach_set_bounds.id = ${outerColumn(projectId)}::uuid
-			and (reach_set_bounds.lead_bot_id = ${outerColumn(botId)} or reach_set_bounds.default_of_bot_id = ${outerColumn(botId)}
-				or exists (
-					select 1 from ${projectBot} as reach_set_bounds_bot
-					where reach_set_bounds_bot.project_id = reach_set_bounds.id and reach_set_bounds_bot.bot_id = ${outerColumn(botId)}
-				))
+		select 1 from ${projectBot} as reach_set_bot
+		where reach_set_bot.project_id = ${outerColumn(projectId)}::uuid
+			and reach_set_bot.bot_id = ${outerColumn(botId)}::uuid
 	)`;
 
 /** A bot's original project determines who can read its configuration. */

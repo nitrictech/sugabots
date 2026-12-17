@@ -36,12 +36,12 @@ import { chatDetailsFixture, robin } from "./chat-fixtures.test-support.ts";
 vi.mock("@/api.ts", () => import("@/client.test-support.ts"));
 
 /*
- * A project's chat and its automation are the project's, not its lead bot's:
+ * A project's chat and its automation are the project's, not its default bot's:
  * what opens from them opens on the project's pages.
  */
 
 const project = projects[1] as (typeof projects)[number];
-/** The project's lead bot, which uses no computer of its own. */
+/** The project's default bot, which uses no computer of its own. */
 const lead = bots.find((bot) => bot.id === project.leadBotId) as (typeof bots)[number];
 const leadParticipant = botParticipantOf(lead);
 /** Another of the project's bots. */
@@ -83,7 +83,7 @@ const run: ListedRun = {
 	resolvedAt: null,
 	lastMovedAt: at,
 };
-/** The lead bot's reply in the project's chat. */
+/** The default bot's reply in the project's chat. */
 const result: Message = {
 	id: "0199a3a0-0000-7000-8000-0000000003f1",
 	chatId,
@@ -278,7 +278,7 @@ describe("a project's chat", () => {
 		expect(document.head.querySelectorAll("title")).toHaveLength(1);
 	});
 
-	it("shows the project's computer, which its lead bot works on whether or not it has one of its own", async () => {
+	it("shows the project's computer, which its default bot works on whether or not it has one of its own", async () => {
 		client.api.computerProviders.access.mockReturnValue(Effect.succeed({ enabled: true }));
 		mount(`/suga/projects/${project.slug}/${chatId}`);
 
@@ -638,6 +638,22 @@ describe("a project's new chat", () => {
 		expect(screen.queryByText(/will reply here/)).toBeNull();
 	});
 
+	it("enables member messages when the project has no bots", async () => {
+		client.api.projects.list.mockReturnValue(
+			Effect.succeed([{ ...project, leadBotId: null, botCount: 0 }]),
+		);
+		client.api.projects.listBots.mockReturnValue(Effect.succeed([]));
+		mount(path);
+		const composer = await screen.findByLabelText(`Message ${project.name}`);
+		writeDraft(composer, "Hello team");
+		await waitFor(() =>
+			expect(screen.getByRole("button", { name: "Start chat" }).hasAttribute("disabled")).toBe(
+				false,
+			),
+		);
+		expect(screen.queryByText(/will reply here/)).toBeNull();
+	});
+
 	it("waits for the project bots before promising a reply or sending the draft", async () => {
 		const loading = pendingAnswer();
 		client.api.projects.listBots.mockReturnValue(loading.effect);
@@ -827,7 +843,8 @@ describe("a project's automation feed, at its own address", () => {
 		expect(router.state.location.pathname).toBe(feedPage);
 	});
 
-	it("shows its feed under the project's automations, run by the project's lead", async () => {
+	it("shows the project's default bot in the feed even when only the project lists it", async () => {
+		servePrivateBots();
 		mount(feedPage);
 
 		const automations = await screen.findByRole("link", { name: "Automations" });
@@ -835,7 +852,7 @@ describe("a project's automation feed, at its own address", () => {
 		await screen.findByText(`Runs as ${lead.name}. Each run posts here.`);
 	});
 
-	it("says only the lead answers in its feed, whichever other bot is mentioned", async () => {
+	it("says only the default bot answers in its feed, whichever other bot is mentioned", async () => {
 		mount(feedPage);
 		const composer = await screen.findByLabelText(`Message ${lead.name} about this automation`);
 
@@ -956,12 +973,14 @@ describe("a project's automation feed, at its own address", () => {
 		).toBeNull();
 	});
 
-	it("sends a failed run in the feed to the project's connectors, not its lead bot's", async () => {
+	it("keeps a failed run's connector link but offers no retry without a default bot", async () => {
+		client.api.projects.list.mockReturnValue(Effect.succeed([{ ...project, leadBotId: null }]));
 		serveFailedRun();
 		mount(feedPage);
 
 		const fix = await screen.findByRole("link", { name: "Fix connector" });
 		expect(fix.getAttribute("href")).toBe(`/suga/projects/${project.slug}/connectors`);
+		expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
 	});
 
 	it("offers no Retry on a failed run to a viewer, who may not run it", async () => {

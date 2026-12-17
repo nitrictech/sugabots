@@ -12,10 +12,11 @@ import { useAutomationActions } from "@/lib/automations.ts";
 import { characterCount } from "@/lib/character-count.ts";
 import { failureMessage } from "@/lib/failure.ts";
 import {
+	automationBotProblem,
 	ownerName,
 	type ResourceOwner,
 	resourceProjectId,
-	useLeadBot,
+	useDefaultBot,
 } from "@/lib/resource-owner.tsx";
 import {
 	SettingsFieldRow,
@@ -69,7 +70,7 @@ export function NewAutomationPage({
 	// The dialog open on a trigger, by its key, or on adding one to a section.
 	const [open, setOpen] = useState<{ key: string } | { adding: TriggerSection }>();
 	const actions = useAutomationActions();
-	const runner = useLeadBot(owner);
+	const runner = useDefaultBot(owner);
 	const listed = triggers.flatMap(({ key, draft }) => {
 		const written = buildTriggerInput(draft);
 		return "input" in written ? [{ key, trigger: written.input }] : [];
@@ -99,7 +100,7 @@ export function NewAutomationPage({
 			description={
 				runner
 					? `Something ${runner.name} does without being asked. Set it up, then create it.`
-					: "Set it up, then create it."
+					: (automationBotProblem(owner) ?? "Set it up, then create it.")
 			}
 		>
 			<SettingsGroup>

@@ -206,20 +206,12 @@ export const invitation = pgTable(
 );
 
 /**
- * A project: a long-running piece of work, made of its chats, led by one
- * bot (`lead_bot_id`) and worked on by the bots in `project_bot`.
+ * A member-created project may have no bots or no default. A bot's own
+ * project always has that bot as its default. A personal project is private
+ * to one member. Older shared histories stay separate until migration.
  *
- * A row is one of two things. An ordinary project, which members make, find in
- * the directory and join (`default_of_bot_id` null). Or a bot's default
- * project (`default_of_bot_id` names the bot). A personal project is private
- * to one member with that bot. The older, shared project has no personal
- * member and stays separate until its history is migrated.
- *
- * `lead_bot_id`'s foreign key is checked when the transaction commits, so
- * deleting a bot can delete the default project it leads with it. Drizzle has
- * no way to declare that, so `20261125093952_bots_projects_and_chats` makes
- * it deferrable. A bot leading a project members made can't be deleted until
- * it is replaced as lead there.
+ * The default bot foreign key is deferred so a bot and its own project
+ * can be deleted together.
  */
 export const project = pgTable(
 	"project",
@@ -237,10 +229,8 @@ export const project = pgTable(
 		visibility: text("visibility").$type<"public" | "private">().notNull().default("public"),
 		// Who made it. Kept when they leave the workspace; cleared when their account is deleted.
 		createdById: uuid("created_by_id").references(() => user.id, { onDelete: "set null" }),
-		/** The bot that works on the project and answers its chats unless another is asked. */
-		leadBotId: uuid("lead_bot_id")
-			.notNull()
-			.references((): AnyPgColumn => bot.id),
+		/** The default bot for unaddressed messages and untargeted automations. */
+		leadBotId: uuid("lead_bot_id").references((): AnyPgColumn => bot.id),
 		/** On a bot's default project: the bot, which it goes with. */
 		defaultOfBotId: uuid("default_of_bot_id").references((): AnyPgColumn => bot.id, {
 			onDelete: "cascade",
@@ -258,7 +248,7 @@ export const project = pgTable(
 		// A default project is led by its own bot.
 		check(
 			"project_default_led_by_its_bot",
-			sql`${table.defaultOfBotId} is null or ${table.leadBotId} = ${table.defaultOfBotId}`,
+			sql`${table.defaultOfBotId} is null or ${table.leadBotId} is not distinct from ${table.defaultOfBotId}`,
 		),
 		// A default project's slug is never in an address, so it never takes one from a project members name.
 		uniqueIndex("project_slug_idx")
@@ -517,6 +507,16 @@ export const botManagerChange = pgTable("bot_manager_change", {
 
 export type ProjectRow = typeof project.$inferSelect;
 export type BotRow = typeof bot.$inferSelect;
+
+/** Keep the actor, bot and project IDs even after a deletion. Bots have no project role. */
+export const projectBotChange = pgTable("project_bot_change", {
+	id: primaryKey(),
+	projectId: uuid("project_id").notNull(),
+	botId: uuid("bot_id").notNull(),
+	actorId: uuid("actor_id").notNull(),
+	added: boolean("added").notNull(),
+	createdAt: stamp("created_at"),
+});
 
 /** A bot in a project. */
 export const projectBot = pgTable(

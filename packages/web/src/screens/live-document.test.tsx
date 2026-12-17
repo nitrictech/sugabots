@@ -2436,7 +2436,7 @@ describe("who an edit request goes to", () => {
 		const wrapper = ({ children }: { children: ReactNode }) => (
 			<QueryClientProvider client={queries}>{children}</QueryClientProvider>
 		);
-		return renderHook(() => useAskedBot({ chatId: CHAT_ID, madeBy, leadBot: growthDesk }), {
+		return renderHook(() => useAskedBot({ chatId: CHAT_ID, madeBy, defaultBot: growthDesk }), {
 			wrapper,
 		});
 	}
@@ -2458,7 +2458,7 @@ describe("who an edit request goes to", () => {
 		await waitFor(() => expect(result.current?.chatId).toBe(CHAT_ID));
 	});
 
-	it("is the lead bot, mentioning nobody, once the bot that made the file is gone from the project", async () => {
+	it("is the default bot, mentioning nobody, once the bot that made the file is gone from the project", async () => {
 		const { result } = askedBot(chatDetails({ rootChatId: CHAT_ID, botIds: [] }), maker);
 
 		await waitFor(() =>
@@ -2471,7 +2471,7 @@ describe("who an edit request goes to", () => {
 		);
 	});
 
-	it("is the lead bot, mentioning nobody, once the bot that made the file is deleted", async () => {
+	it("is the default bot, mentioning nobody, once the bot that made the file is deleted", async () => {
 		const { result } = askedBot(chatDetails({ rootChatId: CHAT_ID, botIds: [maker.botId] }), null);
 
 		await waitFor(() =>

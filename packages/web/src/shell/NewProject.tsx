@@ -14,7 +14,6 @@ import { projectLink } from "@/lib/links.ts";
 import { useCreateProject, useProjects } from "@/lib/projects.ts";
 import { useWorkspacePermissions } from "@/lib/workspace.ts";
 import { ProjectColorPicker } from "@/shell/AvatarPicker.tsx";
-import { LeadBotPicker, useLeadableBots } from "@/shell/LeadBotPicker.tsx";
 import { ChoiceCards } from "@/ui/patterns/choice-cards.tsx";
 import {
 	DialogForm,
@@ -23,24 +22,13 @@ import {
 	DialogFormHeader,
 } from "@/ui/patterns/dialog-form.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
-import { Button } from "@/ui/primitives/button.tsx";
 import { Dialog } from "@/ui/primitives/dialog.tsx";
-import {
-	Field,
-	FieldDescription,
-	FieldError,
-	FieldGroup,
-	FieldLabel,
-} from "@/ui/primitives/field.tsx";
+import { Field, FieldError, FieldGroup, FieldLabel } from "@/ui/primitives/field.tsx";
 import { Input } from "@/ui/primitives/input.tsx";
 import { Textarea } from "@/ui/primitives/textarea.tsx";
 import { Text } from "@/ui/primitives/typography.tsx";
 
-/**
- * Making a project: its name, who can join it, its lead bot, what it's for,
- * and a color, beside the project as the sidebar will show it. Its members
- * and other bots come after.
- */
+/** Set up the project first. Members and Shared bots can join it afterward. */
 export function NewProjectDialog({
 	onCreated,
 }: {
@@ -51,13 +39,10 @@ export function NewProjectDialog({
 	const [chosenColor, setChosenColor] = useState<ProjectColor>();
 	const [description, setDescription] = useState("");
 	const [visibility, setVisibility] = useState<ProjectVisibility>("public");
-	const [chosenLeadId, setChosenLeadId] = useState<string | null>(null);
 	// Errors wait for the first try at Create, so nobody is scolded for a form they haven't filled in yet.
 	const [triedToCreate, setTriedToCreate] = useState(false);
 	const nameInput = useRef<HTMLInputElement>(null);
 	const nameId = useId();
-	const leadId = useId();
-	const { leadable, isPending, error, refetch } = useLeadableBots();
 	// Until somebody picks one, the color the workspace's projects have least of,
 	// so projects made without a second thought still look unlike each other.
 	const color =
@@ -65,16 +50,6 @@ export function NewProjectDialog({
 	const create = useCreateProject();
 	// The API makes the project's address from its name, so a name with nothing to make one from is no name.
 	const nameUsable = slugify(name) !== "";
-	const chosenLeadAllowed = leadable.some((bot) => bot.id === chosenLeadId);
-	const onlyLeadable = leadable.length === 1 ? leadable[0] : undefined;
-	const leadBotId =
-		chosenLeadId === null ? (onlyLeadable?.id ?? null) : chosenLeadAllowed ? chosenLeadId : null;
-	const leadProblem =
-		chosenLeadId !== null && !chosenLeadAllowed && !isPending
-			? "That bot is no longer available. Choose another Shared bot."
-			: triedToCreate && !leadBotId
-				? "Choose a lead bot."
-				: undefined;
 	const nameProblem = triedToCreate && !nameUsable;
 
 	async function submit(event: FormEvent) {
@@ -84,17 +59,12 @@ export function NewProjectDialog({
 			nameInput.current?.focus();
 			return;
 		}
-		if (!leadBotId) {
-			document.getElementById(leadId)?.focus();
-			return;
-		}
 		try {
 			const project = await create.mutateAsync({
 				name,
 				color,
 				visibility,
 				description: description.trim() || null,
-				leadBotId,
 			});
 			await onCreated(project);
 		} catch {
@@ -136,31 +106,6 @@ export function NewProjectDialog({
 						onChange={setVisibility}
 						options={PROJECT_ACCESS_CHOICES}
 					/>
-
-					<Field data-invalid={leadProblem ? true : undefined}>
-						<FieldLabel htmlFor={leadId}>Lead bot</FieldLabel>
-						<FieldDescription>This bot answers the project's chats by default.</FieldDescription>
-						<LeadBotPicker
-							id={leadId}
-							value={leadBotId}
-							onChange={setChosenLeadId}
-							invalid={leadProblem !== undefined}
-						/>
-						{error ? (
-							<FieldError>
-								Couldn't load bots.{" "}
-								<Button variant="link" size="xs" onClick={() => void refetch()}>
-									Try again
-								</Button>
-							</FieldError>
-						) : (
-							!isPending &&
-							leadable.length === 0 && (
-								<FieldDescription>Create a Shared bot before starting a project.</FieldDescription>
-							)
-						)}
-						{leadProblem && <FieldError id={`${leadId}-problem`}>{leadProblem}</FieldError>}
-					</Field>
 
 					<Field>
 						<FieldLabel htmlFor={`${nameId}-description`}>

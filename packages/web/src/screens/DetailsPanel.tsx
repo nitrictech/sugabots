@@ -169,7 +169,7 @@ export function ProjectDetails({
 	signedIn: CurrentUser;
 	contents: ChatContents;
 	/**
-	 * The project's computer, as its lead bot works on it in this chat, and
+	 * The project's computer, as its default bot works on it in this chat, and
 	 * opening its desktop.
 	 */
 	computer?: { bot: Bot; chatId: string; onOpen: () => void };
@@ -444,7 +444,7 @@ function Computer({
 	onOpen,
 }: {
 	owner: ResourceOwner;
-	/** The bot at work on it: the bot itself, or a project's lead bot. */
+	/** The bot at work on it: the bot itself, or a project's default bot. */
 	bot: Bot;
 	chatId: string;
 	onOpen: () => void;

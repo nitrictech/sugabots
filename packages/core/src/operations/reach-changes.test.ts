@@ -110,7 +110,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 			return row.id;
 		};
 
-		/** A workspace with an owner, two admins, two editors and a public bot leading a project. */
+		/** A workspace with an owner, two admins, two editors and a project with one Shared bot. */
 		const staffed = async () => {
 			const workspaceId = await seedWorkspace();
 			const owner = await seedMember(workspaceId, "owner");
@@ -651,10 +651,15 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				}
 			});
 
-			it("a project made, and a project's lead changed, each recording the change", async () => {
+			it("creating a project and choosing a listed default each record a change", async () => {
 				const staff = await staffed();
 				const admin = await signedIn.member(staff.admin);
 				const spare = await seedBot(staff.workspaceId, { createdById: staff.ed });
+				const projectId = await seedProject(staff.workspaceId, {
+					leadBotId: staff.pub.id,
+					managers: [staff.admin],
+					bots: [spare.id],
+				});
 				let made: { id: string } | undefined;
 				expect(
 					await waitsForLock(staff.workspaceId, async () => {
@@ -668,7 +673,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				expect(
 					await waitsForLock(staff.workspaceId, () =>
 						call(admin, "projects.update", {
-							projectId: staff.project,
+							projectId,
 							changes: { leadBotId: spare.id },
 						}),
 					),
@@ -688,7 +693,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				);
 				expect(recorded.map(({ payload }) => payload.about)).toEqual([
 					{ kind: "project", projectId: made?.id },
-					{ kind: "project", projectId: staff.project },
+					{ kind: "project", projectId },
 				]);
 			});
 
