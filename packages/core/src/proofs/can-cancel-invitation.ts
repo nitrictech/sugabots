@@ -44,7 +44,7 @@ export const proveCanCancelInvitation = <P, W, I>(
 				)
 				.limit(1),
 		);
-		if (!pending) return yield* hidden;
+		if (!pending || pending.role === "viewer") return yield* hidden;
 		if (!mayHandle(actor, pending.role)) return yield* forbidden;
 		const proof: CanCancelInvitation<P, W, I> = CanCancelInvitationProof.prove(
 			[principal, workspace, invitationId],

@@ -2556,12 +2556,10 @@
 			},
 			"query": {},
 			"body": {
-				"role": "\"admin\" | \"editor\" | \"viewer\""
+				"role": "\"admin\" | \"member\""
 			},
 			"errors": {
 				"ActionForbidden": 403,
-				"BotManagerIneligible": 409,
-				"ProjectManagerIneligible": 409,
 				"ResourceHidden": 404
 			}
 		},
@@ -2679,7 +2677,7 @@
 			"query": {},
 			"body": {
 				"email": "email",
-				"role": "\"admin\" | \"editor\" | \"viewer\"",
+				"role": "\"admin\" | \"member\"",
 				"resend": "optional boolean | null"
 			},
 			"errors": {

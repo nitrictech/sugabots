@@ -1,4 +1,8 @@
-import type { AssignableWorkspaceRole, WorkspaceRole } from "@sugabots/contracts";
+import {
+	type AssignableWorkspaceRole,
+	canReceiveOwnership,
+	type WorkspaceRole,
+} from "@sugabots/contracts";
 import { ActionForbidden, ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { and, eq, inArray } from "drizzle-orm";
 import { Effect } from "effect";
@@ -27,15 +31,15 @@ type RoleChange = { readonly kind: "role"; readonly role: AssignableWorkspaceRol
 type Removal = { readonly kind: "removal" };
 export type MembershipChange = RoleChange | Removal;
 
-/** P may make `change` to U's membership of W, which is `currentRole` now. */
+/** P may make `change` to U's membership of W. */
 export interface CanChangeMembership<P, W, U, Change extends MembershipChange>
 	extends Proof<"CanChangeMembership", [P, W, U]> {
 	readonly principal: Named<P, Principal>;
 	readonly workspace: Named<W, string>;
 	readonly member: Named<U, string>;
-	readonly currentRole: WorkspaceRole;
 	readonly change: Change;
 	readonly actorId: string;
+	readonly currentRole: WorkspaceRole;
 }
 
 export type CanRemoveMember<P, W, U> = CanChangeMembership<P, W, U, Removal>;
@@ -46,16 +50,15 @@ export interface CanInvite<P, W> extends Proof<"CanInvite", [P, W]> {
 	readonly principal: Named<P, Principal>;
 	readonly workspace: Named<W, string>;
 	readonly role: AssignableWorkspaceRole;
-	/** The member inviting: a member signed in, or a bot's asker. */
-	readonly inviter: string;
+	readonly inviter: Actor;
 }
 
-/** P is W's owner, and may hand W over to U, who is in W with `currentRole` now. */
+/** P is W’s Owner and may hand ownership to U, an Admin or someone with the Member role. */
 export interface CanHandOverOwnership<P, W, U> extends Proof<"CanHandOverOwnership", [P, W, U]> {
 	readonly principal: Named<P, Principal>;
 	readonly workspace: Named<W, string>;
 	readonly member: Named<U, string>;
-	readonly currentRole: WorkspaceRole;
+	readonly ownerId: string;
 }
 
 /**
@@ -165,9 +168,9 @@ export const proveCanChangeMembership = <P, W, U, Change extends MembershipChang
 				principal,
 				workspace: workspaceId,
 				member: memberId,
-				currentRole,
 				change,
 				actorId: deciding,
+				currentRole,
 			},
 		);
 		return proof;
@@ -193,7 +196,7 @@ export const proveCanInvite = <P, W>(
 			principal,
 			workspace: workspaceId,
 			role,
-			inviter: deciding,
+			inviter: actor,
 		});
 		return proof;
 	});
@@ -216,12 +219,12 @@ export const proveCanHandOverOwnership = <P, W, U>(
 		if (!actor.workspaceRole)
 			return yield* Effect.fail(new ResourceHidden({ resource: "workspace" }));
 		if (!currentRole) return yield* Effect.fail(new ResourceHidden({ resource: "membership" }));
-		if (!handsOverOwnership(actor)) {
+		if (!handsOverOwnership(actor) || !canReceiveOwnership(currentRole)) {
 			return yield* Effect.fail(new ActionForbidden({ proof: "CanHandOverOwnership" }));
 		}
 		const proof: CanHandOverOwnership<P, W, U> = CanHandOverOwnershipProof.prove(
 			[principal, workspaceId, memberId],
-			{ principal, workspace: workspaceId, member: memberId, currentRole },
+			{ principal, workspace: workspaceId, member: memberId, ownerId: deciding },
 		);
 		return proof;
 	});

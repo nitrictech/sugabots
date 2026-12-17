@@ -4,31 +4,26 @@ description: Create a bot, choose its model and check who can read its chats and
 ---
 
 A bot is an AI teammate. It needs a model to answer. Instructions are optional.
-In this version each bot has its own chats, files, computer, connectors and
-automations.
 
 <Careful title="Check who can see your work">
 
-Anyone with direct access to a public or private bot can read its shared
-history, including setup chats and files. Only you can open your Personal
-bot's chats. In a project, everyone who joins can read earlier chats and
-files. Check who has access before you send sensitive details.
+Only you can read your direct chats with a bot, even when others use the
+same Shared bot. Project members can read the project's chats and files.
+Previously shared bot history stays together in a private project for its
+original readers.
 
 </Careful>
 
 ## Make a bot
 
-Every member can make personal bots, and is given one to start with: their
-[starter bot](#your-starter-bot), once the workspace has a model. Owners, admins and editors can also make
-public and private bots. When you make a bot, you choose:
+Everyone can create a Personal bot. Owners, Admins and Members can also
+create Shared bots. You choose the following settings.
 
 - **Avatar**: its shape, eyes and color.
 - **Name**: what members call it. Its handle comes from the name, so
-  "Trip Planner" is `@trip-planner`. A Shared bot's name and handle are unique
-  across the workspace; a Personal bot's only among your own bots. No bot can
-  take `@personal-assistant`, `@personal-assistant-2` and so on: the bots that
-  already have those handles keep them. A new bot can reuse a deleted bot’s
-  name or handle. It starts with none of the deleted bot’s work.
+  "Trip Planner" is `@trip-planner`. Your Personal bots can share a name but need distinct
+  handles. A new bot can reuse a deleted bot’s name or handle.
+  It starts with none of the deleted bot’s work.
 - **Model**: what the bot thinks with. Sugabots suggests the workspace's
   [default model](/docs/models#default-model) when one is set. If no models
   are available, ask the workspace's owner or an admin to enable one in
@@ -50,8 +45,7 @@ changes its own instructions only in its own chats, and only once you approve.
   The workspace Owner and Admins can see that it exists, delete it or turn
   off its automations and connectors. They can't read its chats.
 - **Restricted bots** from earlier versions keep their existing audience.
-  They can still work in projects they already belong to. You can't add
-  them to other projects.
+  Managers must choose a replacement for project work before resuming it.
 
 ## What a bot has
 
@@ -59,8 +53,8 @@ changes its own instructions only in its own chats, and only once you approve.
 | --- | --- |
 | Chats | Its chats, each about one piece of work. See [Chats](/docs/chats) |
 | Files | Files uploaded or made in its chats |
-| Computer | Its own machine, where it runs commands and keeps files in its chats. It sleeps when idle. In a project's chats it uses the [project's computer](/docs/projects#computer) instead |
-| Connectors | The services and APIs it works with, and its own GitHub app. In a project's chats it uses the [project's connectors](/docs/projects#connectors) plus any of its own that a project Manager who also administers the workspace has [turned on there](/docs/connectors#a-bots-own-connectors-in-a-project). See [Connectors](/docs/connectors) |
+| Computer | A computer for your direct work when you enable access. Project Managers grant access to the project's computer separately |
+| Connectors | The [services and APIs](/docs/connectors) enabled for the bot where it is working. Each project has its own sign-ins and bot permissions |
 | Automations | Work it does on its own, on a routine, such as every weekday at 9, or when something triggers it. See [Automations](/docs/automations) |
 
 ## Tell it what to do
@@ -69,9 +63,9 @@ The creator of a Shared bot starts as its first Manager. Only its Managers
 can change its settings. They can appoint other Managers and must keep at
 least one. Managing the bot doesn't give you access to a project that uses it.
 
-You can manage your own Personal bots whatever your role. For an existing
-restricted bot, the creator, Owner and Admins can change settings if they can
-use the bot directly and aren't viewers.
+You can manage your own Personal bots whatever your role. For an existing restricted bot,
+the creator, Owner and Admins can change settings if they can use the bot
+directly and aren't viewers.
 
 | Setting | What it's for |
 | --- | --- |

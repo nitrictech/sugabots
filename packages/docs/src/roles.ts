@@ -38,7 +38,7 @@ export const roleAbilities: readonly RoleAbility[] = [
 		roles: EVERYONE,
 	},
 	{
-		label: "Create Shared and Personal bots",
+		label: "Create Shared bots",
 		roles: ALL_BUT_VIEWERS,
 	},
 	{
@@ -53,7 +53,7 @@ export const roleAbilities: readonly RoleAbility[] = [
 	{
 		label: "Answer approvals from automation runs",
 		roles: EVERYONE,
-		note: "The workspace's owner and admins, and the creator if they can manage the bot doing the run, can answer if they can open the run. The creator answers for their own personal bot. Requests to change a computer follow a separate rule",
+		note: "For a project run, members need access to its chat and permission for the action. Only the owner of direct work can approve its calls",
 	},
 	{
 		label: "Start automation runs in projects and for public or private bots",
@@ -68,7 +68,7 @@ export const roleAbilities: readonly RoleAbility[] = [
 	{
 		label: "Answer a request to add an allowed host",
 		roles: EVERYONE,
-		note: "Anyone for their own personal bots. Editors, in the own chats of a public or private bot that they made and can talk to. The owner and admins for public or private bots. Project Managers for project computers",
+		note: "Project Managers for project computers and the member who manages the computer for direct work",
 	},
 	{
 		label: "Create and edit documents and decks, including edits with a bot",
@@ -106,9 +106,16 @@ export const roleAbilities: readonly RoleAbility[] = [
 	{ label: "Connect models and web search", roles: ADMINISTRATORS },
 	{ label: "See what the workspace's models cost", roles: ADMINISTRATORS },
 	{ label: "Rename the workspace and set its time zone", roles: ADMINISTRATORS },
-	{ label: "Invite and manage editors and viewers", roles: ADMINISTRATORS },
-	{ label: "Make, unmake and remove admins", roles: ["owner"] },
-	{ label: "Hand over ownership", roles: ["owner"] },
+	{
+		label: "Invite members and manage existing Members and Viewers",
+		roles: ADMINISTRATORS,
+	},
+	{ label: "Invite, appoint, demote and remove Admins", roles: ["owner"] },
+	{
+		label: "Hand over ownership",
+		roles: ["owner"],
+		note: "To an Admin or someone with the Member role",
+	},
 	{ label: "Delete the workspace", roles: ["owner"] },
 ];
 

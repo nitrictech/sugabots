@@ -1,6 +1,6 @@
 ---
 title: Members and roles
-description: Who can join a workspace, and what its owner, admins, editors and viewers can do.
+description: How to invite members, change roles and hand over ownership.
 ---
 
 Signing up creates a user on the server. You become a member of a workspace
@@ -15,8 +15,9 @@ by invitation, unless the server sets
 [`SIGNUP_MODE`](/docs/configuration#access) to `referral` or `open`.
 
 To invite members, go to **Settings → Members** and choose **Invite members**.
-Type their email addresses, separated by commas, and pick a **Role**. Each member
-gets an email with a link to join.
+Enter one or more email addresses, separated by commas. Invitees get the
+**Member** role by default. Only the Owner can choose **Admin**, resend an
+Admin invitation or revoke one. Each invitation includes a link to join.
 
 <Tip>
 
@@ -38,8 +39,15 @@ stops the old one working.
 
 ## Roles
 
-This version has four workspace roles. Pick owner, admin, editor or viewer to
-see what each can do.
+A workspace has one **Owner**, who starts as its creator. The Owner can do
+everything an **Admin** can. Both can invite and manage members.
+Only the Owner can appoint, demote or remove an Admin. Anyone with the
+**Member** role can create bots and projects.
+
+The Member role used to be called Editor. Existing Viewers keep their
+permissions until the Owner or an Admin changes their role. Viewer can no
+longer be assigned. Pending Viewer invitations close on upgrade. Review access
+before sending a new invitation with more permissions.
 
 <RoleMatrix />
 
@@ -49,9 +57,8 @@ Managers control access and settings. Contributors work in the project and
 can add members and bots to Public projects. Workspace viewers keep their
 existing restrictions.
 
-The workspace owner and admins still belong to every private bot. Everyone
-can talk to public bots. Members of a private bot can talk to it, and any
-member of that bot except a workspace viewer can add or remove other members.
+Everyone can use Shared bots. Only their bot Managers can change their
+settings. Older private bots keep their existing audience.
 
 Every member can make personal bots. Whatever
 their role, members can manage or delete their own personal bots, start their
@@ -60,16 +67,12 @@ talk to a personal bot and read its chats. The workspace's owner and admins
 can see that it exists, turn off its connectors and automations, or delete
 it.
 
-Each workspace has exactly one owner, initially its creator. The owner can do
-everything an admin can, and is the only one who can make someone an admin, stop
-them being one, or remove them.
-
 ## Leaving and removing
 
 Open a member in **Settings → Members** to change their role or remove them.
-Before a project's last Manager leaves or is removed, another member of that
-project must become a Manager. A Manager must step down in each project
-before becoming a workspace viewer.
+If they’re the only Manager of a project or Shared bot, choose a replacement
+for each one when removing them. If you’re leaving voluntarily, appoint
+another Manager before you leave.
 
 Leaving or being removed ends your access to this workspace and its projects
 immediately. You stay signed in to the server and keep your other workspaces.
@@ -85,7 +88,9 @@ When a bot works for you, it needs your current project access to use
 project tools. Work already underway can still finish. Live updates and
 open desktop views stop the next time Sugabots checks access.
 
-The owner can't be removed or lose their role, and can't leave. To hand the
-workspace on, the owner opens another member in **Settings → Members** and makes
-them the owner. The new owner takes over, and the old one stays on as an
-admin.
+## Handing over ownership
+
+The Owner must hand over ownership before leaving. In **Settings → Members**,
+open the page of an Admin or someone with the Member role. Under **Ownership**,
+choose to make them the Owner.
+Once you confirm, they become the Owner and you become an Admin at the same time.

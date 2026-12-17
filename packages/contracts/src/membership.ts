@@ -120,7 +120,7 @@ export const invitationPreviewSchema = Schema.Union([
 		workspaceName: Schema.String,
 		inviterName: Schema.String,
 		/** The role the member will have in the workspace once they accept. */
-		role: workspaceRoleSchema,
+		role: assignableWorkspaceRoleSchema,
 	}),
 	Schema.Struct({ status: Schema.Literal("accepted"), workspaceId: uuidSchema }),
 ]);

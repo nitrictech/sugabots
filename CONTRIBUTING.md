@@ -139,6 +139,10 @@ renames `member` to `user` changes table and column names that older servers
 still query. If your version predates projects, also follow
 [Upgrading to projects](https://sugabots.ai/docs/upgrading-to-projects).
 
+Update API clients with the server and reload open browser tabs. The HTTP API
+now sends and accepts `member` for the workspace role previously called `editor`.
+The database still stores `editor` for that role.
+
 For a local installation, run:
 
 ```sh

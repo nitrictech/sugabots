@@ -61,7 +61,7 @@ export const proveHoldsInvitation = <P, W, I>(
 				// Held until it is accepted, so sending it again or cancelling it waits.
 				.for("update", { of: invitation }),
 		);
-		if (!held) return yield* Effect.fail(hidden);
+		if (!held || held.role === "viewer") return yield* Effect.fail(hidden);
 		const proof: HoldsInvitation<P, I> = HoldsInvitationProof.prove([principal, invitationId], {
 			principal,
 			invitation: invitationId,

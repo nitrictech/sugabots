@@ -319,22 +319,6 @@ describe.skipIf(!process.env.DATABASE_URL)("the desktop viewer, which proves aga
 		expect(await staying.reproved()).toBe(true);
 	});
 
-	it("closes a take-over once its member may no longer change things there, though they could still watch", async () => {
-		const world = await staffed();
-		const ed = await view(await signedIn.member(world.ed), world.chat, world.pub.id);
-		const admin = await signedIn.member(world.admin);
-		const memberships = await call(admin, "workspaces.memberships", { workspace: world.workspace });
-		const edsMembership = memberships.find((membership) => membership.member.id === world.ed);
-
-		await call(admin, "workspaces.changeRole", {
-			workspace: world.workspace,
-			membershipId: edsMembership?.id ?? "",
-			role: "viewer",
-		});
-
-		expect(await ed.ends()).toBe(true);
-	});
-
 	it("closes when its session ends", async () => {
 		const world = await staffed();
 		const session = await signedIn.member(world.ed);
