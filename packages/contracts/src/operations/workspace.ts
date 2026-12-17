@@ -5,6 +5,7 @@
 
 import { Schema } from "effect";
 import { currentUserSchema, memberNameSchema } from "../api.ts";
+import { BotManagerIneligible, LastBotManager } from "../errors/bots.ts";
 import { ClaimLost, ComputerMadeMeanwhile, ComputerUnavailable } from "../errors/computers.ts";
 import { LastProjectManager, ProjectManagerIneligible } from "../errors/projects.ts";
 import {
@@ -243,7 +244,7 @@ export const workspaceContracts = {
 			"Change a member's role. Only the owner makes or unmakes admins, and nobody changes the owner's.",
 		input: Schema.Struct({ ...aMembership.fields, ...roleChangeSchema.fields }),
 		output: Schema.Void,
-		errors: [...workspaceRefusals, ProjectManagerIneligible],
+		errors: [...workspaceRefusals, ProjectManagerIneligible, BotManagerIneligible],
 		changes: true,
 		http: {
 			kind: "offered",
@@ -257,7 +258,7 @@ export const workspaceContracts = {
 			"Remove a member from the workspace immediately, revoke their sessions and connector sign-ins, and queue any remaining cleanup of their Personal Assistants' computers. Only the owner removes an admin, and nobody removes the owner.",
 		input: aMembership,
 		output: membershipDepartureSchema,
-		errors: [...workspaceRefusals, LastProjectManager, SubscriptionInUse],
+		errors: [...workspaceRefusals, LastProjectManager, LastBotManager, SubscriptionInUse],
 		changes: true,
 		http: {
 			kind: "offered",
@@ -284,7 +285,13 @@ export const workspaceContracts = {
 			"Leave the workspace immediately. This ends your sessions and connector sign-ins and queues any remaining cleanup of your Personal Assistants' computers. The owner stays until they hand it over.",
 		input: aWorkspace,
 		output: membershipDepartureSchema,
-		errors: [...workspaceRefusals, OwnerStays, LastProjectManager, SubscriptionInUse],
+		errors: [
+			...workspaceRefusals,
+			OwnerStays,
+			LastProjectManager,
+			LastBotManager,
+			SubscriptionInUse,
+		],
 		changes: true,
 		http: { kind: "offered", method: "POST", path: "/workspaces/:workspace/leave" },
 		botLoop: changesWhoIsIn,

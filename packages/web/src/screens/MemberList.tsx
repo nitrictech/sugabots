@@ -1,4 +1,4 @@
-import { type BotMember, type ProjectMember, workspaceRoleLabel } from "@sugabots/contracts";
+import { type BotManager, canBeManager, type ProjectMember } from "@sugabots/contracts";
 import { Minus } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { failureMessage } from "@/lib/failure.ts";
@@ -14,11 +14,10 @@ import {
 	DropdownMenuItem,
 } from "@/ui/primitives/dropdown-menu.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
-import { RowValue } from "@/ui/primitives/list-row.tsx";
 import { PageAddButton } from "@/ui/primitives/page-actions.tsx";
 import { Text } from "@/ui/primitives/typography.tsx";
 
-type ListedMember = ProjectMember | BotMember;
+type ListedMember = ProjectMember | BotManager;
 
 /** What a dialog asks before `member` is taken out, and what its button says. */
 interface Confirmation {
@@ -37,7 +36,6 @@ export function MemberRows<Member extends ListedMember>({
 	headingLevel = 3,
 	description,
 	action,
-	workspaceId,
 	members,
 	emptyLabel,
 	role,
@@ -52,11 +50,9 @@ export function MemberRows<Member extends ListedMember>({
 	headingLevel?: 2 | 3;
 	description?: ReactNode;
 	action?: ReactNode;
-	workspaceId: string;
 	members: { data?: readonly Member[]; isError: boolean; error: unknown };
 	/** Said when there is nobody. */
 	emptyLabel: string;
-	/** Project settings display the role in this project. Private bots show workspace roles. */
 	role?: (member: Member) => ReactNode;
 	mayRemove: (member: Member) => boolean;
 	/** The Remove button's name for `member`. */
@@ -66,13 +62,10 @@ export function MemberRows<Member extends ListedMember>({
 	pending: boolean;
 	error: unknown;
 }) {
-	const memberships = useMemberships(role ? undefined : workspaceId);
 	const session = useSession();
 	// The member asked about, kept while the confirmation closes so its words stay put.
 	const [removing, setRemoving] = useState<Member>();
 	const [asking, setAsking] = useState(false);
-	const workspaceRole = (memberId: string) =>
-		memberships.data?.find((membership) => membership.member.id === memberId)?.role;
 	const asked = removing && confirmation(removing);
 
 	async function remove(member: Member) {
@@ -95,18 +88,10 @@ export function MemberRows<Member extends ListedMember>({
 				key={member.memberId}
 				icon={<MemberAvatar member={member} size={24} />}
 				label={<Text className="whitespace-normal wrap-anywhere">{member.name}</Text>}
-				sub={role && member.memberId === session.member?.id ? "You" : undefined}
+				sub={member.memberId === session.member?.id ? "You" : undefined}
 				trailing={
 					<>
-						{role ? (
-							role(member)
-						) : (
-							<RowValue>
-								{member.memberId === session.member?.id
-									? "You"
-									: memberships.data && workspaceRoleLabel(workspaceRole(member.memberId))}
-							</RowValue>
-						)}
+						{role?.(member)}
 						{mayRemove(member) && (
 							<IconButton
 								variant="destructive"
@@ -157,12 +142,14 @@ export function MemberRows<Member extends ListedMember>({
  */
 export function AddMembersMenu({
 	workspaceId,
+	managers = false,
 	present,
 	onAdd,
 	pending,
 	error,
 }: {
 	workspaceId: string;
+	managers?: boolean;
 	/** Who is in it already, whom the menu leaves out. */
 	present: readonly ListedMember[] | undefined;
 	onAdd: (memberId: string) => void;
@@ -171,18 +158,23 @@ export function AddMembersMenu({
 }) {
 	const memberships = useMemberships(workspaceId);
 	const inIt = new Set(present?.map((member) => member.memberId));
-	const addable = memberships.data?.filter((membership) => !inIt.has(membership.member.id)) ?? [];
+	const addable =
+		memberships.data?.filter(
+			({ member, role }) => !inIt.has(member.id) && (!managers || canBeManager(role)),
+		) ?? [];
 	return (
 		<div className="flex flex-col items-end gap-2">
 			<DropdownMenu>
 				<PageAddButton disabled={pending} menu>
-					Add members
+					{managers ? "Add Manager" : "Add members"}
 				</PageAddButton>
 				<DropdownMenuContent align="end" className="min-w-52">
 					{memberships.isPending ? (
 						<DropdownMenuItem disabled>Loading…</DropdownMenuItem>
 					) : addable.length === 0 ? (
-						<DropdownMenuItem disabled>Everyone in the workspace is here.</DropdownMenuItem>
+						<DropdownMenuItem disabled>
+							{managers ? "No other eligible members." : "Everyone in the workspace is here."}
+						</DropdownMenuItem>
 					) : (
 						addable.map((membership) => (
 							<DropdownMenuItem

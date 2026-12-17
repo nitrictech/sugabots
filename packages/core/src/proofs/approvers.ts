@@ -6,7 +6,7 @@
  *
  * What the rule takes from the grant tables, who manages which project and
  * bot and who is an admin, is decided by the provers' own rules
- * (`managesProject`, `managesBot`, `administers`) and handed to the SQL as an
+ * (`managesProject`, `managesLegacyBotProject`, `administers`) and handed to the SQL as an
  * {@link ApproverStanding}.
  */
 
@@ -34,7 +34,7 @@ import {
 	administers,
 	botRecord,
 	type MemberPlace,
-	managesBot,
+	managesLegacyBotProject,
 	managesProject,
 	memberReaches,
 	type ProjectFacts,
@@ -162,7 +162,7 @@ export const approverStandingIn = (
 				member &&
 				!project.personalMemberId &&
 				project.defaultOf &&
-				managesBot(member.actor, project.defaultOf)
+				managesLegacyBotProject(member.actor, project.defaultOf)
 					? [project.defaultOf.id]
 					: [],
 			),
@@ -198,7 +198,10 @@ export const approverStandingWhere = (
 				: [],
 			administers: place !== undefined && administers(place.actor),
 			managedBots:
-				runBot?.defaultProject && !runBot.deleting && place && managesBot(place.actor, runBot)
+				runBot?.defaultProject &&
+				!runBot.deleting &&
+				place &&
+				managesLegacyBotProject(place.actor, runBot)
 					? [runBot.id]
 					: [],
 			reachesChat: () => sql<boolean>`${reachesChat}::boolean`,
@@ -327,7 +330,12 @@ export const approvalAudience = Effect.fn("Approvers.approvalAudience")(function
 		...call
 	} of rows) {
 		const actor = actorOf(memberId, role);
-		if (rule === "run" && !administers(actor) && !(runBot && managesBot(actor, runBot))) continue;
+		if (
+			rule === "run" &&
+			!administers(actor) &&
+			!(runBot && managesLegacyBotProject(actor, runBot))
+		)
+			continue;
 		if (
 			rule === "computerRequest" &&
 			!managesProject(

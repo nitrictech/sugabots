@@ -20,7 +20,6 @@ export const BOT_PERMISSIONS: BotPermissions = {
 	update: true,
 	delete: true,
 	talk: true,
-	manageMembers: false,
 	resources: MANAGER_IN_PROJECT.resources,
 };
 

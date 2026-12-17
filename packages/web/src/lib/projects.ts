@@ -201,7 +201,7 @@ export function useProjectBots(projectId: string | undefined) {
 	});
 }
 
-/** Adds a public bot to the project, or takes one out. */
+/** Adds a Shared bot to the project, or takes one out. */
 export function usePlaceProjectBot(projectId: string) {
 	const queries = useQueryClient();
 	const workspaceId = useWorkspace().workspace?.id;

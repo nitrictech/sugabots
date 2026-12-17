@@ -22,6 +22,7 @@ import {
 	automationRun,
 	automationTrigger,
 	bot,
+	botManager,
 	botMember,
 	chat,
 	computer,
@@ -104,7 +105,8 @@ export async function seedBot(
 	fields: {
 		readonly createdById?: string | null;
 		readonly visibility?: "public" | "private" | "personal";
-		/** A private bot's members besides the owner and admins, whom the database adds. */
+		readonly model?: string;
+		/** An existing restricted bot keeps exactly these members. */
 		readonly members?: readonly string[];
 		readonly assistantOf?: string;
 		readonly systemBotKey?: "compact";
@@ -123,6 +125,7 @@ export async function seedBot(
 					color: "green",
 					eyes: "pill",
 					visibility: fields.visibility ?? "public",
+					model: fields.model,
 					// A Personal Assistant's creator is the member it is for.
 					createdById: fields.createdById ?? fields.assistantOf ?? null,
 					assistantOf: fields.assistantOf ?? null,
@@ -132,6 +135,12 @@ export async function seedBot(
 				.returning({ id: bot.id }),
 		),
 	);
+	const creator = fields.createdById;
+	if (creator && !fields.systemBotKey && (fields.visibility ?? "public") === "public") {
+		await onDatabase((db) =>
+			db.insert(botManager).values({ workspaceId, botId: row.id, memberId: creator }),
+		);
+	}
 	const members = fields.members ?? [];
 	if (members.length > 0) {
 		await onDatabase((db) =>

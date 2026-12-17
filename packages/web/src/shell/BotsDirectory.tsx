@@ -23,8 +23,8 @@ import { SpacedText } from "@/ui/primitives/spaced-text.tsx";
 
 /**
  * Every bot the member reaches: their Personal Assistants, oldest first, if
- * they have any, with a + that makes them one, then the public bots, the
- * private ones they are a member of and their own personal ones, each opening
+ * they have any, with a + that makes them one, then the Shared bots, the
+ * restricted ones they can still use and their own personal ones, each opening
  * the bot, with a pin that puts it in the sidebar or takes it out. A + makes
  * another bot.
  */
@@ -147,7 +147,7 @@ function BotRow({
 										? usable
 											? "Personal"
 											: whoseBot(bot, "personal bot")
-										: bot.visibility === "private" && "Private",
+										: bot.visibility === "private" && "Restricted",
 									bot.description,
 								]}
 							/>

@@ -5,7 +5,6 @@ import {
 	seedConnector,
 	seedMember,
 	seedModelProvider,
-	unique,
 } from "../../authentication/seed.test-support.ts";
 import { query } from "../../database/database.ts";
 import { bot, membership, project } from "../../database/schema.ts";
@@ -99,6 +98,11 @@ describe("the bots operations, beyond who may call them", () => {
 		expect(await search(who.ed)).toHaveLength(1);
 		expect(await search(who.ed, world.b.workspace)).toEqual([]);
 		const file = await call(who.ed, "files.create", { ...first, kind: "markdown" });
+		await call(who.ed, "bots.addManager", { botId: a.pub.id, memberId: a.erin });
+		expect((await listed(who.erin))?.permissions.update).toBe(true);
+		expect(
+			await operationOutcome(call, who.erin, "chats.projectChats", { projectId: a.project }),
+		).toBe("ResourceHidden");
 		for (const other of [who.erin, who.admin, who.owner]) {
 			expect(await search(other)).toEqual([]);
 			expect(await operationOutcome(call, other, "chats.get", { chatId: one.id, limit: 1 })).toBe(
@@ -162,20 +166,13 @@ describe("the bots operations, beyond who may call them", () => {
 		);
 	});
 
-	it("lets a bot change its own instructions in its own chats, and nothing else of itself", async () => {
-		const botId = a.pub.id;
-		const instructions = "Triage support requests.";
-
+	it("requires a bot to propose instructions through the approval flow", async () => {
 		expect(
 			await operationOutcome(call, who.pubInOwnChats, "bots.update", {
-				botId,
-				changes: { name: `Pub ${unique()}` },
+				botId: a.pub.id,
+				changes: { instructions: "Triage support requests." },
 			}),
 		).toBe("ActionForbidden");
-		await call(who.pubInOwnChats, "bots.update", { botId, changes: { instructions } });
-		expect(
-			(await call(who.ed, "bots.list", { workspace: a.workspace })).find(({ id }) => id === botId),
-		).toMatchObject({ instructions });
 	});
 
 	it("hides removal of any personal bot from unrelated editors and outsiders", async () => {
@@ -195,11 +192,12 @@ describe("the bots operations, beyond who may call them", () => {
 			db.update(project).set({ deleting: true }).where(eq(project.id, deleting.defaultProject)),
 		);
 
-		for (const changes of [{ name: "Renamed" }, { visibility: "private" as const }]) {
-			expect(
-				await operationOutcome(call, who.ed, "bots.update", { botId: deleting.id, changes }),
-			).toBe("ResourceHidden");
-		}
+		expect(
+			await operationOutcome(call, who.ed, "bots.update", {
+				botId: deleting.id,
+				changes: { name: "Renamed" },
+			}),
+		).toBe("ResourceHidden");
 		await call(who.ed, "bots.remove", { botId: deleting.id });
 		expect(await onDatabase((db) => db.select().from(bot).where(eq(bot.id, deleting.id)))).toEqual(
 			[],

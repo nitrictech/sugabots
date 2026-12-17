@@ -265,8 +265,8 @@
 				"WebhookSecretTooShort": 400
 			}
 		},
-		"bots.addMember": {
-			"route": "POST /bots/:botId/members",
+		"bots.addManager": {
+			"route": "POST /bots/:botId/managers",
 			"answers": [
 				204
 			],
@@ -279,6 +279,7 @@
 			},
 			"errors": {
 				"ActionForbidden": 403,
+				"BotManagerIneligible": 409,
 				"NotInWorkspace": 400,
 				"ResourceHidden": 404
 			}
@@ -304,7 +305,7 @@
 				"disabledTools": "optional Array<string> | null",
 				"usesComputer": "optional boolean | null",
 				"naturalBrowsing": "optional boolean | null",
-				"visibility": "optional \"public\" | \"private\" | \"personal\" | null"
+				"visibility": "optional \"public\" | \"personal\" | null"
 			},
 			"errors": {
 				"ActionForbidden": 403,
@@ -344,8 +345,8 @@
 				"ResourceHidden": 404
 			}
 		},
-		"bots.listMembers": {
-			"route": "GET /bots/:botId/members",
+		"bots.listManagers": {
+			"route": "GET /bots/:botId/managers",
 			"answers": [
 				200
 			],
@@ -413,8 +414,8 @@
 				"SystemBotImmutable": 400
 			}
 		},
-		"bots.removeMember": {
-			"route": "DELETE /bots/:botId/members/:memberId",
+		"bots.removeManager": {
+			"route": "DELETE /bots/:botId/managers/:memberId",
 			"answers": [
 				204
 			],
@@ -426,9 +427,7 @@
 			"body": {},
 			"errors": {
 				"ActionForbidden": 403,
-				"AdministratorInEveryPrivateBot": 400,
-				"CreatorInOwnPrivateBot": 400,
-				"NotBotMember": 404,
+				"LastBotManager": 409,
 				"ResourceHidden": 404
 			}
 		},
@@ -461,7 +460,7 @@
 			},
 			"query": {},
 			"body": {
-				"changes": "{ name?: string | null; handle?: string | null; description?: string | null; color?: \"red\" | \"orange\" | \"amber\" | \"yellow\" | \"lime\" | \"green\" | \"emerald\" | \"teal\" | \"sky\" | \"ice\" | \"indigo\" | \"violet\" | \"purple\" | \"fuchsia\" | \"pink\" | \"rose\" | null; eyes?: \"pill\" | \"dot\" | \"arc\" | \"square\" | \"wink\" | null; shape?: \"circle\" | \"squircle\" | \"pebble\" | \"blob\" | \"wobble\" | \"drop\" | \"leaf\" | \"dome\" | \"bowl\" | \"hexagon\" | \"octagon\" | \"triangle\" | \"pentagon\" | \"diamond\" | \"shield\" | \"star\" | \"flower\" | \"scallop\" | \"ghost\" | \"bear\" | \"antenna\" | null; model?: string | null; instructions?: string | null; disabledTools?: Array<string> | null; usesComputer?: boolean | null; naturalBrowsing?: boolean | null; visibility?: \"public\" | \"private\" | \"personal\" | null }"
+				"changes": "{ name?: string | null; handle?: string | null; description?: string | null; color?: \"red\" | \"orange\" | \"amber\" | \"yellow\" | \"lime\" | \"green\" | \"emerald\" | \"teal\" | \"sky\" | \"ice\" | \"indigo\" | \"violet\" | \"purple\" | \"fuchsia\" | \"pink\" | \"rose\" | null; eyes?: \"pill\" | \"dot\" | \"arc\" | \"square\" | \"wink\" | null; shape?: \"circle\" | \"squircle\" | \"pebble\" | \"blob\" | \"wobble\" | \"drop\" | \"leaf\" | \"dome\" | \"bowl\" | \"hexagon\" | \"octagon\" | \"triangle\" | \"pentagon\" | \"diamond\" | \"shield\" | \"star\" | \"flower\" | \"scallop\" | \"ghost\" | \"bear\" | \"antenna\" | null; model?: string | null; instructions?: string | null; disabledTools?: Array<string> | null; usesComputer?: boolean | null; naturalBrowsing?: boolean | null }"
 			},
 			"errors": {
 				"ActionForbidden": 403,
@@ -471,9 +470,7 @@
 				"BotHandleReserved": 400,
 				"BotNameTaken": 409,
 				"EmptyBotUpdate": 400,
-				"LeadsProjects": 409,
 				"ModelNotEnabled": 400,
-				"PersonalVisibilityFixed": 400,
 				"ResourceHidden": 404,
 				"SystemBotImmutable": 400
 			}
@@ -2587,6 +2584,7 @@
 			},
 			"errors": {
 				"ActionForbidden": 403,
+				"BotManagerIneligible": 409,
 				"ProjectManagerIneligible": 409,
 				"ResourceHidden": 404
 			}
@@ -2728,6 +2726,7 @@
 			"body": {},
 			"errors": {
 				"ActionForbidden": 403,
+				"LastBotManager": 409,
 				"LastProjectManager": 409,
 				"OwnerStays": 400,
 				"ResourceHidden": 404,
@@ -2774,6 +2773,7 @@
 			"body": {},
 			"errors": {
 				"ActionForbidden": 403,
+				"LastBotManager": 409,
 				"LastProjectManager": 409,
 				"ResourceHidden": 404,
 				"SubscriptionInUse": 409

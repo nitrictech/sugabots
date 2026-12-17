@@ -144,67 +144,32 @@ export class AssistantHandleFixed
 		return userText`A Personal Assistant keeps the handle it was made with`;
 	}
 }
-
-/**
- * Whether a bot is personal is chosen when it is made and never changes: no
- * bot becomes personal, and a personal bot, whose chats hold what its creator
- * reaches across the workspace, is never shared.
- */
-export class PersonalVisibilityFixed
-	extends Schema.TaggedError<PersonalVisibilityFixed>()("PersonalVisibilityFixed", {})
+/** Leaving, removal or demotion would leave a Shared bot without a Manager. */
+export class LastBotManager
+	extends Schema.TaggedError<LastBotManager>()("LastBotManager", {})
 	implements DomainError
 {
 	readonly isRetryable = false;
 	override readonly [ErrorReporter.severity] = "Info" as const;
 	override get message() {
-		return "A bot can't become personal, and a personal bot can't stop being personal";
+		return "The last Manager must stay on the Shared bot";
 	}
 	get userMessage() {
-		return userText`Whether a bot is personal is chosen when it's made, and can't be changed`;
+		return userText`Choose another Manager first. Every Shared bot needs at least one Manager.`;
 	}
 }
 
-/** Administrators belong to every private bot, so nobody takes one out of it. */
-export class AdministratorInEveryPrivateBot
-	extends Schema.TaggedError<AdministratorInEveryPrivateBot>()("AdministratorInEveryPrivateBot", {})
+/** A legacy workspace Viewer may not hold a Manager role. */
+export class BotManagerIneligible
+	extends Schema.TaggedError<BotManagerIneligible>()("BotManagerIneligible", {})
 	implements DomainError
 {
 	readonly isRetryable = false;
 	override readonly [ErrorReporter.severity] = "Info" as const;
 	override get message() {
-		return "An administrator can't be taken out of a private bot";
+		return "A workspace Viewer cannot manage Shared bots";
 	}
 	get userMessage() {
-		return userText`Administrators are members of every private bot`;
-	}
-}
-
-/** Whoever made a private bot stays one of its members while they are in its workspace. */
-export class CreatorInOwnPrivateBot
-	extends Schema.TaggedError<CreatorInOwnPrivateBot>()("CreatorInOwnPrivateBot", {})
-	implements DomainError
-{
-	readonly isRetryable = false;
-	override readonly [ErrorReporter.severity] = "Info" as const;
-	override get message() {
-		return "A private bot's creator can't be taken out of it";
-	}
-	get userMessage() {
-		return userText`Whoever made a private bot stays one of its members`;
-	}
-}
-
-/** The member to take out of the private bot isn't one of its members. */
-export class NotBotMember
-	extends Schema.TaggedError<NotBotMember>()("NotBotMember", {})
-	implements DomainError
-{
-	readonly isRetryable = false;
-	override readonly [ErrorReporter.severity] = "Info" as const;
-	override get message() {
-		return "The member to take out is not one of the bot's members";
-	}
-	get userMessage() {
-		return userText`That member isn't one of this bot's members`;
+		return userText`A workspace Viewer can’t be a bot Manager. Change one of these roles first.`;
 	}
 }

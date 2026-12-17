@@ -185,7 +185,6 @@ function ProjectDetails({ project }: { project: Project }) {
 							id={leadPickerId}
 							value={project.leadBotId}
 							currentLead={projectBots.find((bot) => bot.id === project.leadBotId)}
-							privateProject={project.visibility === "private"}
 							disabled={relead.isPending}
 							onChange={(leadBotId) => void relead.mutateAsync({ leadBotId }).catch(() => {})}
 						/>
@@ -290,7 +289,7 @@ function ProjectDetails({ project }: { project: Project }) {
 /** Why a project with private bots can't be made public, and what to do first. */
 function privateBotsHoldReason(names: readonly string[]) {
 	const one = names.length === 1;
-	return `It can't be public while ${listNames(names)} ${one ? "is a private bot" : "are private bots"} in it: take ${one ? "it" : "them"} out first, choosing another lead bot if needed.`;
+	return `Remove ${listNames(names)} before making this project Public. ${one ? "This bot has" : "These bots have"} restricted access.`;
 }
 
 /**
@@ -305,11 +304,7 @@ function ProjectBots({ project }: { project: Project }) {
 	const mayRemove = project.permissions.manageBots;
 	const inProject = new Set(bots.data?.map((bot) => bot.id));
 	const addable =
-		workspaceBots?.filter(
-			(bot) =>
-				canBeInProject(bot, { private: project.visibility === "private" }) &&
-				!inProject.has(bot.id),
-		) ?? [];
+		workspaceBots?.filter((bot) => canBeInProject(bot) && !inProject.has(bot.id)) ?? [];
 	const count = bots.data?.length ?? 0;
 	return (
 		<SettingsPage
@@ -397,7 +392,6 @@ function Members({ project }: { project: Project }) {
 						/>
 					)
 				}
-				workspaceId={project.workspaceId}
 				members={members}
 				emptyLabel="Nobody is in this project yet"
 				role={(member) => {

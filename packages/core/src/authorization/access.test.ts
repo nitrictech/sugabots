@@ -108,7 +108,7 @@ describe("reach written as SQL", () => {
 				botId: privateBot.id,
 				projectId: privateBot.defaultProject,
 				chatId: privateBotChat,
-				expected: [true, true, true],
+				expected: [false, false, false],
 			},
 			{
 				member: viewer,

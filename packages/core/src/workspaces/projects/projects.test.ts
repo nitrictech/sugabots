@@ -6,12 +6,6 @@ import {
 	type ProjectVisibility,
 } from "@sugabots/contracts";
 import {
-	AdministratorInEveryPrivateBot,
-	CreatorInOwnPrivateBot,
-	NotBotMember,
-	PersonalVisibilityFixed,
-} from "@sugabots/contracts/errors/bots";
-import {
 	LastProjectManager,
 	ProjectManagerIneligible,
 	UnusableProjectName,
@@ -21,12 +15,17 @@ import type { InputOf, RequestOperationName } from "@sugabots/contracts/operatio
 import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { seedModelProvider, seedProjectChat } from "../../authentication/seed.test-support.ts";
+import {
+	seedBot,
+	seedModelProvider,
+	seedProjectChat,
+} from "../../authentication/seed.test-support.ts";
 import { ProjectComputers } from "../../computers/project-computers.ts";
 import { recordingFirstComputer } from "../../computers/testing.ts";
 import { query } from "../../database/database.ts";
 import {
 	bot,
+	botManager,
 	botMember,
 	computer,
 	computerProvider,
@@ -34,6 +33,7 @@ import {
 	message,
 	pinnedBot,
 	project,
+	projectBot,
 	projectMember,
 	projectRoleChange,
 } from "../../database/schema.ts";
@@ -135,25 +135,11 @@ describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
 	const botsAs = (memberId: string) => ({
 		create: async ({ workspace, bot }: { workspace: string; bot: NewBot }) =>
 			callOperation(await signIn(memberId), "bots.create", { workspace, ...bot }),
-		update: async (input: InputOf<"bots.update">) =>
-			callOperation(await signIn(memberId), "bots.update", input),
 		remove: async (input: InputOf<"bots.remove">) =>
 			callOperation(await signIn(memberId), "bots.remove", input),
-		list: async () =>
-			callOperation(await signIn(memberId), "bots.list", { workspace: workspaceId }),
-		members: async (input: InputOf<"bots.listMembers">) =>
-			callOperation(await signIn(memberId), "bots.listMembers", input),
-		addMember: async (input: InputOf<"bots.addMember">) =>
-			callOperation(await signIn(memberId), "bots.addMember", input),
-		removeMember: async (input: InputOf<"bots.removeMember">) =>
-			callOperation(await signIn(memberId), "bots.removeMember", input),
 	});
-	/** A bot `creatorId` made, public unless said otherwise. */
-	const aBot = async (
-		creatorId: string,
-		name: string,
-		visibility?: "public" | "private" | "personal",
-	) =>
+	/** A Shared bot unless its creator chooses Personal. */
+	const aBot = async (creatorId: string, name: string, visibility?: "public" | "personal") =>
 		botsAs(creatorId).create({
 			workspace: workspaceId,
 			bot: { name, model: "test-model", visibility },
@@ -203,6 +189,15 @@ describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
 					})),
 				)
 				.returning(),
+		);
+		await onDatabase((db) =>
+			db.insert(botManager).values(
+				leads.map((lead) => ({
+					workspaceId: lead.workspaceId,
+					botId: lead.id,
+					memberId: adminId,
+				})),
+			),
 		);
 		const [lead, otherLead] = leads;
 		if (!lead || !otherLead) {
@@ -624,8 +619,10 @@ describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
 		});
 
 		it("refuses new writes after a member loses reach", async () => {
-			const diary = await aBot(editorId, "Diary", "private");
-			await botsAs(editorId).addMember({ botId: diary.id, memberId: viewerId });
+			const diary = await seedBot(workspaceId, {
+				visibility: "private",
+				members: [editorId, viewerId],
+			});
 			const closed = await create(adminId, {
 				name: "Closed",
 				slug: "closed",
@@ -800,6 +797,10 @@ describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
 					"Triage leads Ops and private projects you aren't in. Each needs another lead bot first.",
 			};
 			await expect(botsAs(editorId).remove({ botId: triage.id })).rejects.toMatchObject(toCreator);
+			await callOperation(await signIn(editorId), "bots.addManager", {
+				botId: triage.id,
+				memberId: adminId,
+			});
 			await expect(botsAs(adminId).remove({ botId: triage.id })).rejects.toMatchObject({
 				userMessage: "Triage leads Ops and Secret. Choose another lead bot for each first.",
 			});
@@ -853,196 +854,38 @@ describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
 		});
 	});
 
-	describe("private bots", () => {
-		/** The ids of the members of the bot `botId`, as `memberId` lists them. */
-		const botMemberIds = async (memberId: string, botId: string) =>
-			(await botsAs(memberId).members({ botId })).map((one) => one.memberId).sort();
-		/** The ids of the bots `memberId` is listed. */
-		const botsListedTo = async (memberId: string) =>
-			(await botsAs(memberId).list()).map(({ id }) => id);
-
-		it("is reached by its creator, the admins and the members they invite, and listed only to them", async () => {
-			const diary = await aBot(editorId, "Diary", "private");
-
-			expect(await botMemberIds(editorId, diary.id)).toEqual([adminId, editorId].sort());
-			expect(await botsListedTo(viewerId)).not.toContain(diary.id);
-			await expect(botsAs(viewerId).members({ botId: diary.id })).rejects.toThrow(ResourceHidden);
-
-			await botsAs(editorId).addMember({ botId: diary.id, memberId: viewerId });
-			expect(await botsListedTo(viewerId)).toContain(diary.id);
-			expect(await botMemberIds(viewerId, diary.id)).toEqual([adminId, editorId, viewerId].sort());
-			await expect(
-				botsAs(viewerId).addMember({ botId: diary.id, memberId: outsiderId }),
-			).rejects.toThrow(ActionForbidden);
-			await expect(
-				botsAs(editorId).removeMember({ botId: diary.id, memberId: adminId }),
-			).rejects.toBeInstanceOf(AdministratorInEveryPrivateBot);
-
-			await botsAs(editorId).removeMember({ botId: diary.id, memberId: viewerId });
-			expect(await botsListedTo(viewerId)).not.toContain(diary.id);
-			await expect(
-				botsAs(editorId).removeMember({ botId: diary.id, memberId: viewerId }),
-			).rejects.toBeInstanceOf(NotBotMember);
+	it("keeps restricted bots in existing projects without letting them join new ones", async () => {
+		const { id: botId } = await seedBot(workspaceId, {
+			createdById: editorId,
+			visibility: "private",
+			members: [editorId],
 		});
-
-		it("keeps its creator among its members, who can't be taken out", async () => {
-			const diary = await aBot(editorId, "Diary", "private");
-
-			const listed = await botsAs(adminId).members({ botId: diary.id });
-			expect(listed.find(({ memberId }) => memberId === editorId)?.removable).toBe(false);
-			await expect(
-				botsAs(adminId).removeMember({ botId: diary.id, memberId: editorId }),
-			).rejects.toBeInstanceOf(CreatorInOwnPrivateBot);
-			expect(await botMemberIds(adminId, diary.id)).toContain(editorId);
+		// Older clients can still submit the former visibility switch alongside a settings change.
+		const changes = { description: "Reviews invoices", visibility: "public" };
+		expect(
+			await callOperation(await signIn(editorId), "bots.update", { botId, changes }),
+		).toMatchObject({
+			description: changes.description,
+			visibility: "private",
 		});
-
-		it("gives its creator no say over it while they aren't one of its members, as when an upgrade left them out", async () => {
-			const diary = await aBot(editorId, "Diary", "private");
-			await onDatabase((db) =>
-				db
-					.delete(botMember)
-					.where(and(eq(botMember.botId, diary.id), eq(botMember.memberId, editorId))),
-			);
-
-			await expect(
-				botsAs(editorId).update({ botId: diary.id, changes: { name: "Mine" } }),
-			).rejects.toThrow(ResourceHidden);
+		const { id: projectId } = await create(editorId, {
+			name: "Finance",
+			slug: "finance",
+			visibility: "private",
 		});
+		const manager = projectsAs(editorId);
+		await expect(manager.addBot({ projectId, botId })).rejects.toBeInstanceOf(
+			ProjectStore.BotNotPublic,
+		);
+		await expect(
+			manager.update({ projectId, changes: { leadBotId: botId } }),
+		).rejects.toBeInstanceOf(ProjectStore.BotNotPublic);
 
-		it("puts a promoted member in every private bot, and keeps them there once demoted, until taken out", async () => {
-			const diary = await aBot(editorId, "Diary", "private");
-			const setRole = (role: "admin" | "viewer") =>
-				onDatabase((db) =>
-					db
-						.update(membership)
-						.set({ role })
-						.where(and(eq(membership.workspaceId, workspaceId), eq(membership.memberId, viewerId))),
-				);
-
-			await setRole("admin");
-			expect(await botMemberIds(editorId, diary.id)).toContain(viewerId);
-			await setRole("viewer");
-			const listed = await botsAs(editorId).members({ botId: diary.id });
-			expect(listed.find(({ memberId }) => memberId === viewerId)?.removable).toBe(true);
-			expect(await botsListedTo(viewerId)).toContain(diary.id);
-
-			await botsAs(editorId).removeMember({ botId: diary.id, memberId: viewerId });
-			expect(await botsListedTo(viewerId)).not.toContain(diary.id);
-		});
-
-		it("joins and leads private projects only, where the project's members talk to it", async () => {
-			const diary = await aBot(editorId, "Diary", "private");
-			const open = await create(editorId, { name: "Open", slug: "open" });
-			const closed = await create(editorId, {
-				name: "Closed",
-				slug: "closed",
-				visibility: "private",
-			});
-			await projectsAs(editorId).addMember({ projectId: closed.id, memberId: viewerId });
-
-			await expect(
-				projectsAs(editorId).addBot({ projectId: open.id, botId: diary.id }),
-			).rejects.toBeInstanceOf(ProjectStore.BotNotPublic);
-			await expect(
-				projectsAs(editorId).create({
-					workspace: workspaceId,
-					name: "Led",
-					slug: "led",
-					leadBotId: diary.id,
-				}),
-			).rejects.toBeInstanceOf(ProjectStore.BotNotPublic);
-			const led = await projectsAs(editorId).create({
-				workspace: workspaceId,
-				name: "Led",
-				slug: "led",
-				visibility: "private",
-				leadBotId: diary.id,
-			});
-			expect(led.leadBotId).toBe(diary.id);
-
-			await projectsAs(editorId).addBot({ projectId: closed.id, botId: diary.id });
-			// Vi talks to it in Closed, and reaches it nowhere else.
-			expect(
-				(await projectsAs(viewerId).bots({ projectId: closed.id })).map(({ id }) => id),
-			).toContain(diary.id);
-			expect(await botsListedTo(viewerId)).not.toContain(diary.id);
-		});
-
-		it("keeps a project with a private bot private until the bot leaves it", async () => {
-			const diary = await aBot(editorId, "Diary", "private");
-			const closed = await create(adminId, {
-				name: "Closed",
-				slug: "closed",
-				visibility: "private",
-			});
-			await projectsAs(adminId).addBot({ projectId: closed.id, botId: diary.id });
-
-			const opening = projectsAs(adminId).update({
-				projectId: closed.id,
-				changes: { visibility: "public" },
-			});
-			await expect(opening).rejects.toBeInstanceOf(ProjectStore.ProjectHasPrivateBots);
-			await expect(opening).rejects.toMatchObject({
-				userMessage: "Diary is a private bot, so this project stays private until they leave it.",
-			});
-
-			await projectsAs(adminId).removeBot({ projectId: closed.id, botId: diary.id });
-			const opened = await projectsAs(adminId).update({
-				projectId: closed.id,
-				changes: { visibility: "public" },
-			});
-			expect(opened.visibility).toBe("public");
-		});
-
-		it("takes a bot made private out of public projects, once it leads none, and keeps it in private ones", async () => {
-			const triage = await aBot(editorId, "Triage");
-			const open = await create(editorId, { name: "Open", slug: "open" });
-			const closed = await create(editorId, {
-				name: "Closed",
-				slug: "closed",
-				visibility: "private",
-			});
-			for (const projectId of [open.id, closed.id]) {
-				await projectsAs(editorId).addBot({ projectId, botId: triage.id });
-			}
-			await projectsAs(editorId).update({ projectId: open.id, changes: { leadBotId: triage.id } });
-
-			await expect(
-				botsAs(editorId).update({ botId: triage.id, changes: { visibility: "private" } }),
-			).rejects.toMatchObject({
-				userMessage: "Triage leads Open. Choose another lead bot for it first.",
-			});
-
-			await projectsAs(editorId).update({ projectId: open.id, changes: { leadBotId: leadId } });
-			const made = await botsAs(editorId).update({
-				botId: triage.id,
-				changes: { visibility: "private" },
-			});
-			expect(made.visibility).toBe("private");
-			const botsIn = async (projectId: string) =>
-				(await projectsAs(editorId).bots({ projectId })).map(({ id }) => id);
-			expect(await botsIn(open.id)).not.toContain(triage.id);
-			expect(await botsIn(closed.id)).toContain(triage.id);
-			expect(await botMemberIds(editorId, triage.id)).toEqual([adminId, editorId].sort());
-
-			// Made public again, it stays in Closed, and has no members: everyone reaches it.
-			await botsAs(editorId).update({ botId: triage.id, changes: { visibility: "public" } });
-			expect(await botsIn(closed.id)).toContain(triage.id);
-			expect(await botMemberIds(viewerId, triage.id)).toEqual([]);
-			expect(await botsListedTo(viewerId)).toContain(triage.id);
-		});
-
-		it("never makes a bot personal, or a personal bot public or private", async () => {
-			const triage = await aBot(editorId, "Triage", "private");
-			const diary = await aBot(editorId, "Diary", "personal");
-
-			await expect(
-				botsAs(editorId).update({ botId: triage.id, changes: { visibility: "personal" } }),
-			).rejects.toBeInstanceOf(PersonalVisibilityFixed);
-			await expect(
-				botsAs(editorId).update({ botId: diary.id, changes: { visibility: "private" } }),
-			).rejects.toBeInstanceOf(PersonalVisibilityFixed);
-		});
+		await onDatabase((db) => db.insert(projectBot).values({ workspaceId, projectId, botId }));
+		const open = () => manager.update({ projectId, changes: { visibility: "public" } });
+		await expect(open()).rejects.toBeInstanceOf(ProjectStore.ProjectHasPrivateBots);
+		await manager.removeBot({ projectId, botId });
+		expect((await open()).visibility).toBe("public");
 	});
 
 	describe("a bot's default project", () => {

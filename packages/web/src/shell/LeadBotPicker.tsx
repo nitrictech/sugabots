@@ -16,25 +16,14 @@ import {
 } from "@/ui/primitives/combobox.tsx";
 import { Text } from "@/ui/primitives/typography.tsx";
 
-/**
- * Whether `bot` may be in a project that is `private` or not: a public bot in
- * any, a private bot only in a private one, and a personal bot in none.
- */
-export function canBeInProject(bot: Bot, project: { readonly private: boolean }): boolean {
-	if (bot.assistant) return false;
-	return bot.visibility === "public" || (bot.visibility === "private" && project.private);
+/** Existing restricted bots remain in their projects until migration. */
+export function canBeInProject(bot: Bot): boolean {
+	return bot.visibility === "public";
 }
 
-/** The bots you can talk to that may lead a project that is `private` or not. */
-export function useLeadableBots(privateProject: boolean) {
+export function useLeadableBots() {
 	const { bots, isPending, error, refetch } = useBots();
-	const leadable = bots?.filter((bot) => canBeInProject(bot, { private: privateProject })) ?? [];
-	// No bot can lead the project as it is, but one could were it private.
-	const privateBotsOnly =
-		!privateProject &&
-		leadable.length === 0 &&
-		(bots?.some((bot) => canBeInProject(bot, { private: true })) ?? false);
-	return { leadable, privateBotsOnly, isPending, error, refetch };
+	return { leadable: bots?.filter(canBeInProject) ?? [], isPending, error, refetch };
 }
 
 /**
@@ -47,7 +36,6 @@ export function LeadBotPicker({
 	value,
 	currentLead,
 	onChange,
-	privateProject,
 	invalid = false,
 	disabled = false,
 }: {
@@ -61,12 +49,10 @@ export function LeadBotPicker({
 	 */
 	currentLead?: Bot;
 	onChange: (botId: string) => void;
-	/** Whether the project is private, so a private bot may lead it. */
-	privateProject: boolean;
 	invalid?: boolean;
 	disabled?: boolean;
 }) {
-	const { leadable, isPending } = useLeadableBots(privateProject);
+	const { leadable, isPending } = useLeadableBots();
 	const lead =
 		leadable.find((bot) => bot.id === value) ??
 		(currentLead?.id === value ? currentLead : undefined);

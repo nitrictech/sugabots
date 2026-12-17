@@ -1,5 +1,12 @@
 import { inArray, type SQL, type SQLWrapper, sql } from "drizzle-orm";
-import { bot, botMember, membership, project, projectMember } from "../database/schema.ts";
+import {
+	bot,
+	botManager,
+	botMember,
+	membership,
+	project,
+	projectMember,
+} from "../database/schema.ts";
 import { outerColumn } from "../database/sql.ts";
 import { rolesGrantedInProject } from "./permissions.ts";
 
@@ -127,6 +134,13 @@ function reachedBotFor(
 				when 'personal' then reach_bot.created_by_id = ${outerColumn(memberId)}
 				else false
 			end
+	)`;
+}
+
+export function isBotManager(botId: SQLWrapper, memberId: string): SQL<boolean> {
+	return sql`exists (
+		select 1 from ${botManager}
+		where ${botManager.botId} = ${outerColumn(botId)} and ${botManager.memberId} = ${memberId}
 	)`;
 }
 
