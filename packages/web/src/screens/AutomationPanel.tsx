@@ -22,15 +22,18 @@ import {
 	DialogFormFooter,
 	DialogFormHeader,
 } from "@/ui/patterns/dialog-form.tsx";
-import { SettingsGroup } from "@/ui/patterns/settings-page.tsx";
-import { Tip } from "@/ui/patterns/tip.tsx";
+import { SettingsGroup, SettingsRow } from "@/ui/patterns/settings-page.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
 import { Dialog } from "@/ui/primitives/dialog.tsx";
-import { Stack } from "@/ui/primitives/layout.tsx";
+import { ExpandableText } from "@/ui/primitives/expandable-text.tsx";
+import { Field, FieldDescription } from "@/ui/primitives/field.tsx";
+import { Row, Stack } from "@/ui/primitives/layout.tsx";
 import { Surface } from "@/ui/primitives/surface.tsx";
 import { Switch } from "@/ui/primitives/switch.tsx";
 import { Textarea } from "@/ui/primitives/textarea.tsx";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/primitives/tooltip.tsx";
+import { Heading, Text } from "@/ui/primitives/typography.tsx";
 import { useCommittedDraft } from "@/ui/primitives/use-committed-draft.ts";
 import { InstructionsCard, instructionsNote, type PlacedAutomation } from "./AutomationEditor.tsx";
 import { AutomationMoreMenu } from "./AutomationMoreMenu.tsx";
@@ -42,7 +45,7 @@ import {
 	TriggersGroup,
 } from "./AutomationTriggers.tsx";
 import { WebhookGroups } from "./AutomationWebhook.tsx";
-import { ShowMore, SidePanel } from "./SidePanel.tsx";
+import { SidePanel } from "./SidePanel.tsx";
 
 /** What the panel reads of how the automation stands. */
 type PanelStanding = Pick<
@@ -127,18 +130,25 @@ export function AutomationPanel({
 			: "Only someone who may change this automation can turn it on or off.";
 	const toggleHeldReasonId = useId();
 	const stateSwitch = (
-		<Tip label={active ? "Pause automation" : "Resume automation"} side="top" disabled={!mayToggle}>
-			{/* On a wrapper, because a disabled switch receives no pointer events. */}
-			<span className="inline-flex shrink-0">
-				<Switch
-					aria-label="Automation on"
-					aria-describedby={toggleHeldReason && toggleHeldReasonId}
-					checked={active}
-					disabled={!mayToggle || controls.pending}
-					onCheckedChange={(on) => void control(() => controls.setPaused(!on))}
-				/>
-			</span>
-		</Tip>
+		<Tooltip disabled={!mayToggle}>
+			<TooltipTrigger
+				render={
+					// On a wrapper, because a disabled switch receives no pointer events.
+					<span className="inline-flex shrink-0">
+						<Switch
+							aria-label="Automation on"
+							aria-describedby={toggleHeldReason && toggleHeldReasonId}
+							checked={active}
+							disabled={!mayToggle || controls.pending}
+							onCheckedChange={(on) => void control(() => controls.setPaused(!on))}
+						/>
+					</span>
+				}
+			/>
+			<TooltipContent side="top">
+				{active ? "Pause automation" : "Resume automation"}
+			</TooltipContent>
+		</Tooltip>
 	);
 
 	// On a phone, across from Back at the top, as a phone's page has its actions; else beside the name.
@@ -151,9 +161,9 @@ export function AutomationPanel({
 			<div className="tab-bar-clearance flex min-h-0 flex-1 flex-col overflow-y-auto">
 				{!asPage && (
 					<div className="flex h-14 shrink-0 items-center gap-2 pr-3 pl-5 max-md:pl-4">
-						<h3 className="m-0 min-w-0 flex-1 truncate font-semibold text-sm text-foreground">
+						<Heading level={3} variant="toolbar" size="sm" className="min-w-0 flex-1 truncate">
 							{automation?.name ?? "Automation"}
-						</h3>
+						</Heading>
 						{!moreInBar && more}
 					</div>
 				)}
@@ -170,9 +180,9 @@ export function AutomationPanel({
 						<Alert variant="destructive">{failureMessage(controlFailure)}</Alert>
 					)}
 					{toggleHeldReason && (
-						<p id={toggleHeldReasonId} className="m-0 text-muted-foreground text-xs">
+						<Text as="p" id={toggleHeldReasonId} size="xs" tone="muted">
 							{toggleHeldReason}
-						</p>
+						</Text>
 					)}
 					{!asPage && (
 						<Surface variant="card" padding={{ x: 3.5 }} className="flex h-12 items-center gap-2.5">
@@ -274,14 +284,14 @@ export function AutomationPanel({
 					parent={<OwnerPageCrumb owner={owner} page="automations" />}
 					place={{ kind: "owner", owner }}
 					actions={
-						<span className="flex shrink-0 items-center gap-2">
+						<Row gap={2} className="shrink-0">
 							{/* Whether it runs, and running it now, at the top as a page's own actions. */}
-							<span className="flex items-center gap-2 text-muted-foreground text-xs">
-								<span className="max-md:sr-only">
+							<Row gap={2}>
+								<Text size="xs" tone="muted" className="max-md:sr-only">
 									{RUN_OUTCOME_LABELS[automationOutcome(standing)]}
-								</span>
+								</Text>
 								{stateSwitch}
-							</span>
+							</Row>
 							{may.runAutomations && (
 								<Button
 									variant="secondary"
@@ -294,7 +304,7 @@ export function AutomationPanel({
 								</Button>
 							)}
 							{more}
-						</span>
+						</Row>
 					}
 				/>
 				{settings}
@@ -314,9 +324,6 @@ export function AutomationPanel({
 	);
 }
 
-/** Instructions longer than this are folded to four lines until asked for the rest. */
-const INSTRUCTIONS_FOLDED_OVER = 200;
-
 /** What the automation tells its bot, with Edit for somebody who may change it. */
 function Instructions({
 	instructions,
@@ -325,58 +332,42 @@ function Instructions({
 	instructions: string;
 	onEdit: (() => void) | undefined;
 }) {
-	const [open, setOpen] = useState(false);
 	const phone = !useMediaQuery(SIDE_BY_SIDE);
-	const folds = instructions.length > INSTRUCTIONS_FOLDED_OVER;
 	// On a phone, a row as settings' are, its first line cut short, which opens them all to change.
 	if (phone && onEdit) {
 		return (
-			<button
-				type="button"
-				aria-label="Edit instructions"
-				onClick={onEdit}
-				className="focus-ring flex w-full items-center gap-2 rounded-xl border border-border bg-card px-3.5 py-3 text-left active:bg-accent"
-			>
-				<span className="flex min-w-0 flex-1 flex-col gap-0.5">
-					<span className="text-xs text-muted-foreground">Instructions</span>
-					<span className="truncate text-sm text-foreground">{instructions}</span>
-				</span>
-				<ChevronRight
-					aria-hidden
-					size={16}
-					strokeWidth={2}
-					className="shrink-0 text-muted-foreground"
+			<SettingsGroup label="Instructions">
+				<SettingsRow
+					label={
+						<>
+							{/* Named for what it does, as Edit is on a wider screen, rather than read out whole. */}
+							<Text className="sr-only">Edit instructions</Text>
+							<Text aria-hidden>{instructions}</Text>
+						</>
+					}
+					chevron
+					onClick={onEdit}
 				/>
-			</button>
+			</SettingsGroup>
 		);
 	}
 	return (
 		<Surface variant="card">
 			<Stack gap={1.5} className="mx-3.5 mt-3 mb-3.5">
-				<div className="flex items-center gap-2">
-					<h4 className="m-0 flex-1 font-normal text-xs text-muted-foreground">Instructions</h4>
+				<Row gap={2}>
+					<Heading level={4} variant="label" className="flex-1">
+						Instructions
+					</Heading>
 					{onEdit && (
-						<Button
-							variant="ghost"
-							size="xs"
-							aria-label="Edit instructions"
-							onClick={onEdit}
-							className="gap-0.5 text-muted-foreground"
-						>
+						<Button variant="ghost" size="xs" aria-label="Edit instructions" onClick={onEdit}>
 							Edit
-							<ChevronRight aria-hidden size={13} strokeWidth={2.2} />
+							<ChevronRight aria-hidden data-icon="inline-end" />
 						</Button>
 					)}
-				</div>
-				<p
-					className={cn(
-						"m-0 whitespace-pre-wrap text-xs text-foreground leading-normal",
-						folds && !open && "line-clamp-4",
-					)}
-				>
-					{instructions}
-				</p>
-				{folds && <ShowMore open={open} onToggle={() => setOpen(!open)} />}
+				</Row>
+				<Text as="div" size="xs" tone="foreground">
+					<ExpandableText lines={4}>{instructions}</ExpandableText>
+				</Text>
 			</Stack>
 		</Surface>
 	);
@@ -505,23 +496,27 @@ function InstructionsDialog({
 	const [draft, setDraft] = useState(instructions);
 	const next = draft.trim();
 	const { saving, failure, submit } = useSubmit(() => onSave(next));
+	const noteId = useId();
 	return (
 		<DialogForm width="wide" onSubmit={submit}>
 			<DialogFormHeader title="Instructions" />
 			<DialogFormBody gap="compact">
-				<p className="m-0 text-center text-xs text-muted-foreground">
+				<Text as="p" align="center" size="xs" tone="muted">
 					What {botName} does each time this runs.
-				</p>
-				<SettingsGroup className="p-1" note={instructionsNote(draft)}>
+				</Text>
+				{/* Tall enough to write in, as the instructions on the automation's own page are. */}
+				<Field className="min-h-64">
 					<Textarea
 						aria-label="Instructions"
+						aria-describedby={noteId}
 						value={draft}
 						onChange={(event) => setDraft(event.target.value)}
 						maxLength={MAX_AUTOMATION_INSTRUCTIONS_CHARACTERS}
 						placeholder="e.g. Summarize this week's replies and flag anything that has stalled."
-						className="min-h-60"
+						className="grow"
 					/>
-				</SettingsGroup>
+					<FieldDescription id={noteId}>{instructionsNote(draft)}</FieldDescription>
+				</Field>
 				{failure !== undefined && <Alert variant="destructive">{failureMessage(failure)}</Alert>}
 			</DialogFormBody>
 			<DialogFormFooter

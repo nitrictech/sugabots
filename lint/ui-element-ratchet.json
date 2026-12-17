@@ -5,18 +5,10 @@
 		"<label> classes": 2,
 		"<p> classes": 3
 	},
-	"packages/web/src/screens/AutomationPanel.tsx": {
-		"<button> classes": 8,
-		"<h3> classes": 3,
-		"<h4> classes": 3,
-		"<p> classes": 8,
-		"<span> classes": 6
-	},
 	"packages/web/src/screens/AutomationRepository.tsx": {
 		"<span> classes": 4
 	},
 	"packages/web/src/screens/AutomationsStage.tsx": {
-		"<section> classes": 2,
 		"<ul> classes": 1
 	},
 	"packages/web/src/screens/BotStartedChatLine.tsx": {
