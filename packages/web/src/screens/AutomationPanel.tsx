@@ -1,4 +1,8 @@
-import { type ChatDetails, MAX_AUTOMATION_INSTRUCTIONS_CHARACTERS } from "@sugabots/contracts";
+import {
+	type Automation,
+	type ChatDetails,
+	MAX_AUTOMATION_INSTRUCTIONS_CHARACTERS,
+} from "@sugabots/contracts";
 import { ChevronRight, Play } from "lucide-react";
 import { type FormEvent, type ReactNode, useId, useState } from "react";
 import { useAutomationActions, useAutomations } from "@/lib/automations.ts";
@@ -34,8 +38,13 @@ import { Textarea } from "@/ui/primitives/textarea.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/primitives/tooltip.tsx";
 import { Heading, Text } from "@/ui/primitives/typography.tsx";
 import { useCommittedDraft } from "@/ui/primitives/use-committed-draft.ts";
-import { InstructionsCard, instructionsNote, type PlacedAutomation } from "./AutomationEditor.tsx";
-import { AutomationMoreMenu } from "./AutomationMoreMenu.tsx";
+import { AutomationTitle, DeleteAutomationDialog, DuplicateItem } from "./AutomationActions.tsx";
+import {
+	buildAutomationCopy,
+	InstructionsCard,
+	instructionsNote,
+	type PlacedAutomation,
+} from "./AutomationEditor.tsx";
 import { automationOutcome, RUN_OUTCOME_LABELS, RunStatus } from "./AutomationRun.tsx";
 import {
 	buildTriggerDraft,
@@ -58,17 +67,19 @@ type PanelDialog =
 	/** A trigger, by its id. */
 	| { kind: "trigger"; triggerId: string }
 	/** A new routine, or another new trigger. */
-	| { kind: "new_trigger"; section: TriggerSection };
+	| { kind: "new_trigger"; section: TriggerSection }
+	| { kind: "delete" };
 
 /**
  * An automation beside its feed, set up in place: whether it is on, what it
- * is told, what starts it, and where its results go, then Start a run. Its ⋯
- * renames, duplicates or deletes it. Somebody who may not manage its bot's or
- * project's automations sees it without being able to change it.
+ * is told, what starts it, and where its results go, then Start a run. Its
+ * name renames it in place, and the ⋯ beside it renames, duplicates or deletes
+ * it. Somebody who may not manage its bot's or project's automations sees it
+ * without being able to change it.
  *
  * With `page` it is the automation's own page rather than beside its feed:
- * opened large under its breadcrumb, with whether it runs, Start a run and its
- * ⋯ in its header, and its instructions written straight into.
+ * opened large under its breadcrumb, with whether it runs and Start a run in
+ * its header, and its instructions written straight into.
  */
 export function AutomationPanel({
 	owner,
@@ -92,7 +103,8 @@ export function AutomationPanel({
 	const may = resourcePermissions(owner);
 	// The bot that runs it, which its instructions are written to.
 	const runner = useLeadBot(owner);
-	const automation = useAutomations(projectId).data?.find((one) => one.id === standing.id);
+	const automations = useAutomations(projectId).data;
+	const automation = automations?.find((one) => one.id === standing.id);
 	const controls = useAutomationControls(chatId, standing);
 	const actions = useAutomationActions();
 	const navigateToOwnerPage = useNavigateToOwnerPage();
@@ -114,21 +126,31 @@ export function AutomationPanel({
 		}
 	}
 
-	const more = mayManage && automation && (
-		<AutomationMoreMenu
-			owner={owner}
-			automation={automation}
-			chatId={chatId}
-			onDeleted={() => {
-				// In the deleted automation's place, so Back doesn't return to it.
-				if (page) onClose({ replace: true });
-				else void navigateToOwnerPage(owner, { page: "automations" }, { replace: true });
-			}}
-			onFailure={setControlFailure}
-		/>
-	);
+	async function duplicate(original: Automation) {
+		const created = await actions.create.mutateAsync({
+			projectId,
+			json: buildAutomationCopy(original, automations?.map(({ name }) => name) ?? []),
+		});
+		await navigateToOwnerPage(owner, { page: "automation", automationId: created.automation.id });
+	}
 
 	const name = automation?.name ?? "Automation";
+	const title =
+		mayManage && automation ? (
+			<AutomationTitle
+				key={automation.id}
+				name={automation.name}
+				onRename={controls.rename}
+				onDelete={() => setDialog({ kind: "delete" })}
+			>
+				<DuplicateItem
+					duplicating={actions.create.isPending}
+					onDuplicate={() => void control(() => duplicate(automation))}
+				/>
+			</AutomationTitle>
+		) : (
+			name
+		);
 
 	// Why the switch is held, shown in the panel and read with the switch.
 	const toggleHeldReason = mayToggle
@@ -159,11 +181,7 @@ export function AutomationPanel({
 		</Tooltip>
 	);
 
-	// On a phone, across from Back at the top, as a phone's page has its actions; else beside the name.
-	const phone = !useMediaQuery(SIDE_BY_SIDE);
-
 	const asPage = page !== undefined;
-	const moreInBar = phone && !asPage;
 	const settings = (
 		<>
 			{actions.update.error && (
@@ -261,6 +279,17 @@ export function AutomationPanel({
 					/>
 				)}
 			</Dialog>
+			<DeleteAutomationDialog
+				name={automation.name}
+				open={dialog?.kind === "delete"}
+				onOpenChange={(opened) => !opened && close()}
+				onDelete={async () => {
+					await actions.remove.mutateAsync({ projectId, automationId: automation.id });
+					// In the deleted automation's place, so Back doesn't return to it.
+					if (asPage) onClose({ replace: true });
+					else void navigateToOwnerPage(owner, { page: "automations" }, { replace: true });
+				}}
+			/>
 		</>
 	);
 	if (page) {
@@ -269,7 +298,7 @@ export function AutomationPanel({
 				label={name}
 				navigation={page.navigation}
 				icon={null}
-				title={name}
+				title={title}
 				toolbar={
 					<>
 						<Row gap={2}>
@@ -284,7 +313,6 @@ export function AutomationPanel({
 								onClick={() => void control(() => controls.runAgain())}
 							/>
 						)}
-						{more}
 					</>
 				}
 				bare
@@ -301,19 +329,19 @@ export function AutomationPanel({
 		);
 	}
 	return (
-		<SidePanel
-			label="Automation"
-			onClose={onClose}
-			headerless
-			className="xl:w-80"
-			actions={moreInBar && more}
-		>
+		<SidePanel label="Automation" onClose={onClose} headerless className="xl:w-80">
 			<div className="tab-bar-clearance flex min-h-0 flex-1 flex-col overflow-y-auto">
 				<div className="flex h-14 shrink-0 items-center gap-2 pr-3 pl-5 max-md:pl-4">
-					<Heading level={3} variant="toolbar" size="sm" className="min-w-0 flex-1 truncate">
-						{name}
+					{/* Only text is cut short here. The title's controls fit themselves, so their focus rings aren't cropped. */}
+					<Heading
+						level={3}
+						variant="toolbar"
+						size="sm"
+						aria-label={name}
+						className={typeof title === "string" ? "min-w-0 flex-1 truncate" : "min-w-0 flex-1"}
+					>
+						{title}
 					</Heading>
-					{!moreInBar && more}
 				</div>
 				<div className="flex flex-col gap-3 px-4 pt-1 pb-6">{settings}</div>
 			</div>
