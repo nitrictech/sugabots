@@ -238,11 +238,12 @@ export const newBotSchema = Schema.Struct({
 export type NewBot = typeof newBotSchema.Type;
 
 /** The type of a bot is fixed at creation. */
-export const botUpdateSchema = newBotSchema
-	.mapFields(Struct.omit(["visibility"]))
-	.mapFields(Struct.map(Schema.optional))
-	// A model may be cleared, which creation has no use for: a bot is made
-	// with one, and stops having one only when somebody takes it away.
-	.mapFields(Struct.assign({ model: Schema.optional(Schema.NullOr(modelIdSchema)) }));
+export const botUpdateSchema = newBotSchema.mapFields(Struct.map(Schema.optional)).mapFields(
+	Struct.assign({
+		// Reject the whole edit if an older client expected these settings to become private.
+		visibility: Schema.optionalKey(Schema.Never),
+		model: Schema.optional(Schema.NullOr(modelIdSchema)),
+	}),
+);
 
 export type BotUpdate = typeof botUpdateSchema.Type;

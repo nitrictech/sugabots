@@ -210,11 +210,18 @@ export const make = Effect.gen(function* () {
 		Effect.gen(function* () {
 			const [chosen] = yield* query((db) =>
 				db
-					.select({ visibility: bot.visibility })
+					.select({ visibility: bot.visibility, inProject: projectBot.projectId })
 					.from(bot)
-					.where(and(eq(bot.workspaceId, workspaceId), eq(bot.id, botId), isNull(bot.systemBotKey)))
-					.for("share"),
+					.leftJoin(
+						projectBot,
+						and(eq(projectBot.botId, bot.id), eq(projectBot.projectId, projectId)),
+					)
+					.where(
+						and(eq(bot.workspaceId, workspaceId), eq(bot.id, botId), isNull(bot.systemBotKey)),
+					),
 			);
+			// Selecting a restricted bot already in the project leaves its audience unchanged.
+			if (chosen?.inProject) return;
 			yield* checkProjectBotVisibility(chosen?.visibility);
 			yield* query((db) =>
 				db.insert(projectBot).values({ workspaceId, projectId, botId }).onConflictDoNothing(),

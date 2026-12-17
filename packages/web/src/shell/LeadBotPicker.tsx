@@ -17,13 +17,21 @@ import {
 import { Text } from "@/ui/primitives/typography.tsx";
 
 /** Existing restricted bots remain in their projects until migration. */
-export function canBeInProject(bot: Bot): boolean {
+export function canAddToProject(bot: Bot): boolean {
 	return bot.visibility === "public";
 }
 
-export function useLeadableBots() {
+export function useLeadableBots(projectBots: readonly Bot[] = []) {
 	const { bots, isPending, error, refetch } = useBots();
-	return { leadable: bots?.filter(canBeInProject) ?? [], isPending, error, refetch };
+	const leadable =
+		bots?.filter(
+			(bot) =>
+				canAddToProject(bot) ||
+				(bot.visibility === "private" &&
+					bot.permissions.talk &&
+					projectBots.some(({ id }) => bot.id === id)),
+		) ?? [];
+	return { leadable, isPending, error, refetch };
 }
 
 /**
@@ -34,7 +42,7 @@ export function useLeadableBots() {
 export function LeadBotPicker({
 	id,
 	value,
-	currentLead,
+	projectBots,
 	onChange,
 	invalid = false,
 	disabled = false,
@@ -43,19 +51,15 @@ export function LeadBotPicker({
 	id?: string;
 	/** The lead bot's id; null while none is chosen. */
 	value: string | null;
-	/**
-	 * The lead bot as the project lists it, so it shows even when it is a
-	 * private bot the viewer doesn't reach and so can't pick.
-	 */
-	currentLead?: Bot;
+	/** Existing placements also identify a lead the viewer can see only inside the project. */
+	projectBots?: readonly Bot[];
 	onChange: (botId: string) => void;
 	invalid?: boolean;
 	disabled?: boolean;
 }) {
-	const { leadable, isPending } = useLeadableBots();
+	const { leadable, isPending } = useLeadableBots(projectBots);
 	const lead =
-		leadable.find((bot) => bot.id === value) ??
-		(currentLead?.id === value ? currentLead : undefined);
+		leadable.find((bot) => bot.id === value) ?? projectBots?.find((bot) => bot.id === value);
 	return (
 		<BotPicker
 			id={id}

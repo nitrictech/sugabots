@@ -860,14 +860,6 @@ describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
 			visibility: "private",
 			members: [editorId],
 		});
-		// Older clients can still submit the former visibility switch alongside a settings change.
-		const changes = { description: "Reviews invoices", visibility: "public" };
-		expect(
-			await callOperation(await signIn(editorId), "bots.update", { botId, changes }),
-		).toMatchObject({
-			description: changes.description,
-			visibility: "private",
-		});
 		const { id: projectId } = await create(editorId, {
 			name: "Finance",
 			slug: "finance",
@@ -877,11 +869,12 @@ describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
 		await expect(manager.addBot({ projectId, botId })).rejects.toBeInstanceOf(
 			ProjectStore.BotNotPublic,
 		);
-		await expect(
-			manager.update({ projectId, changes: { leadBotId: botId } }),
-		).rejects.toBeInstanceOf(ProjectStore.BotNotPublic);
+		const choose = (leadBotId: string) => manager.update({ projectId, changes: { leadBotId } });
+		await expect(choose(botId)).rejects.toBeInstanceOf(ProjectStore.BotNotPublic);
 
 		await onDatabase((db) => db.insert(projectBot).values({ workspaceId, projectId, botId }));
+		expect((await choose(botId)).leadBotId).toBe(botId);
+		await choose(leadId);
 		const open = () => manager.update({ projectId, changes: { visibility: "public" } });
 		await expect(open()).rejects.toBeInstanceOf(ProjectStore.ProjectHasPrivateBots);
 		await manager.removeBot({ projectId, botId });
