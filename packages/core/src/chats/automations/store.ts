@@ -73,8 +73,8 @@ export interface Interface {
 	 * automation.
 	 */
 	readonly remove: (scope: Scope) => Effect.Effect<boolean>;
-	/** Pause this bot's own schedules and cancel its queued runs, including those in projects. */
-	readonly stopBot: (botId: string) => Effect.Effect<void, never, Transaction>;
+	/** Cancel this bot’s queued runs, including those in projects. */
+	readonly cancelQueuedForBot: (botId: string) => Effect.Effect<void, never, Transaction>;
 	/** Adds `triggers` to the automation `scope` names, in order. */
 	readonly addTriggers: (
 		scope: Scope,
@@ -239,14 +239,8 @@ export const make = Effect.gen(function* () {
 		});
 
 	return Service.of({
-		stopBot: (botId) =>
-			operation(
-				"stopBot",
-				Effect.gen(function* () {
-					yield* pausePrivateAutomations(eq(project.defaultOfBotId, botId));
-					yield* cancelQueued(eq(automationRun.botId, botId));
-				}),
-			),
+		cancelQueuedForBot: (botId) =>
+			operation("cancelQueuedForBot", cancelQueued(eq(automationRun.botId, botId))),
 		setResolved: (chat, resolved) =>
 			operation(
 				"setResolved",
@@ -592,7 +586,16 @@ export const make = Effect.gen(function* () {
 									pendingTerminalState: null,
 									pendingTerminalError: null,
 								})
-								.where(and(eq(automationRun.id, runId), eq(automationRun.state, "running")))
+								// A concurrent cancellation schedules its own settlement after commit.
+								.where(
+									and(
+										eq(automationRun.id, runId),
+										eq(automationRun.state, "running"),
+										settled.state === "completed"
+											? isNull(automationRun.pendingTerminalState)
+											: undefined,
+									),
+								)
 								.returning(),
 						);
 						if (!recorded) return false;
@@ -774,6 +777,9 @@ export const pauseDepartingMembersAutomations = (departing: {
 			),
 		),
 	);
+
+export const pauseBotAutomations = (botId: string) =>
+	pausePrivateAutomations(eq(project.defaultOfBotId, botId));
 
 const pausePrivateAutomations = (where: SQL | undefined) =>
 	Effect.gen(function* () {

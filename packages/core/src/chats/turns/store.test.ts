@@ -370,26 +370,34 @@ describe.skipIf(!process.env.DATABASE_URL)("turns, against Postgres", async () =
 		);
 	});
 
-	it("ends a turn whose automation run asked it to end as asked, rather than failing it or running it again", async () => {
-		await endAutomationWork();
+	it.each(["answered", "failed"] as const)(
+		"keeps a stopped turn cancelled when the provider finishes late (%s)",
+		async (kind) => {
+			await endAutomationWork();
 
-		expect(
-			await run(
-				endTurn(opened, {
-					kind: "failed",
-					userMessage: userText`The model provider could not answer.`,
-					mayRunAgain: true,
-					retryAfterMillis: 30_000,
-				}),
-			),
-		).toEqual({ willRetry: false, steered: false });
-		expect(await storedTurn()).toMatchObject({
-			status: "cancelled",
-			endRequested: "run_ended",
-			retrying: false,
-			retryAt: null,
-		});
-	});
+			expect(
+				await run(
+					endTurn(
+						opened,
+						kind === "answered"
+							? { kind }
+							: {
+									kind,
+									userMessage: userText`The model provider could not answer.`,
+									mayRunAgain: true,
+									retryAfterMillis: 30_000,
+								},
+					),
+				),
+			).toEqual({ willRetry: false, steered: false });
+			expect(await storedTurn()).toMatchObject({
+				status: "cancelled",
+				endRequested: "run_ended",
+				retrying: false,
+				retryAt: null,
+			});
+		},
+	);
 
 	it("cancels a turn waiting to retry when its automation run ends", async () => {
 		expect(

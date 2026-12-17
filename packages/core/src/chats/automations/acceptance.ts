@@ -8,10 +8,10 @@ import {
 	automation,
 	automationRun,
 	automationTrigger,
+	bot,
 	project,
 	user,
 } from "../../database/schema.ts";
-import { botRemovalStarted } from "../../proofs/facts.ts";
 import { ChatStore } from "../store/store.ts";
 import {
 	AutomationNotFound,
@@ -58,7 +58,6 @@ export const makeAcceptTrigger = Effect.gen(function* () {
 						.select({
 							automation,
 							leadBotId: project.leadBotId,
-							stopped: botRemovalStarted(project.leadBotId),
 						})
 						.from(automation)
 						.innerJoin(
@@ -107,8 +106,17 @@ export const makeAcceptTrigger = Effect.gen(function* () {
 					return { runId: existing.id, chatId: existing.chatId, duplicate: true };
 				}
 				const { leadBotId } = definition;
-				if (!leadBotId || definition.stopped)
-					return yield* new AutomationTriggerRejected({ reason: "noDefaultBot" });
+				if (!leadBotId) return yield* new AutomationTriggerRejected({ reason: "noDefaultBot" });
+				// Deletion waits for accepted runs to commit before cancelling them. If it won,
+				// PostgreSQL rechecks the updated bot after the wait.
+				const [active] = yield* query((db) =>
+					db
+						.select({ id: bot.id })
+						.from(bot)
+						.where(and(eq(bot.id, leadBotId), eq(bot.deleted, false)))
+						.for("share"),
+				);
+				if (!active) return yield* new AutomationTriggerRejected({ reason: "noDefaultBot" });
 
 				// The feed the run is listed in, opened before the run's own chat.
 				yield* chats.openAutomationFeed(definition.automation, leadBotId);

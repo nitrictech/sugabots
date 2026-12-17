@@ -25,7 +25,6 @@ import {
 	SystemBotImmutable,
 	SystemBotMissing,
 } from "../errors/bots.ts";
-import { ClaimLost, ComputerMadeMeanwhile, ComputerUnavailable } from "../errors/computers.ts";
 import { NotInWorkspace } from "../errors/projects.ts";
 import {
 	ActionForbidden,
@@ -183,13 +182,7 @@ export const botsContracts = {
 			"Stop a bot and its outstanding work. Keep its replies and each member’s private chats, files and settings. If a project loses its default bot, its Managers choose the replacement.",
 		input: aBot,
 		output: Schema.Void,
-		errors: [
-			...refusals,
-			SystemBotImmutable,
-			ComputerUnavailable,
-			ComputerMadeMeanwhile,
-			ClaimLost,
-		],
+		errors: [...refusals, SystemBotImmutable],
 		changes: true,
 		http: { kind: "offered", method: "DELETE", path: "/bots/:botId" },
 		botLoop: {

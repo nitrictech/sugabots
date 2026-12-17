@@ -295,7 +295,7 @@ function NamedBotFace({ bot, size }: { bot: Bot; size: number }) {
 
 /** The bots members talk to among `bots` on `modelId`. */
 function memberFacingBotsOn(bots: readonly Bot[], modelId: string): Bot[] {
-	return bots.filter((bot) => bot.model === modelId);
+	return bots.filter((bot) => !bot.deleted && bot.model === modelId);
 }
 
 /**

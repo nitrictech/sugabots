@@ -2,6 +2,7 @@ import type { BotParticipant, CurrentUser, Message } from "@sugabots/contracts";
 import { quotedPreview } from "@sugabots/contracts";
 import { cn } from "cn";
 import { type CSSProperties, type RefObject, useLayoutEffect, useRef, useState } from "react";
+import { deletedBotNotice } from "@/lib/bots.ts";
 import { useChatDraft, useReplyDraft } from "@/lib/chat-draft.ts";
 import {
 	useChatEvents,
@@ -269,8 +270,7 @@ export function ChatPane({
 							bot?.deleted ? (
 								<div className="px-4 py-5 max-md:mb-chat">
 									<Text as="p" size="sm" tone="muted" align="center">
-										{bot.name} has been deleted. Your chats, files and settings are still here and
-										private to you.
+										{deletedBotNotice(bot.name)}
 									</Text>
 								</div>
 							) : (

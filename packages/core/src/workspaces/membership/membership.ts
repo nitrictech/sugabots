@@ -56,7 +56,7 @@ import {
 import { isUniqueViolation } from "../../database/errors.ts";
 import { Audience } from "../../database/events/audience.ts";
 import { EventOutbox } from "../../database/events/outbox.ts";
-import { invitation, membership, user, workspace } from "../../database/schema.ts";
+import { bot, invitation, membership, user, workspace } from "../../database/schema.ts";
 import { Email } from "../../email/email.ts";
 import { Ids, isUuid } from "../../ids/ids.ts";
 import type { CanCancelInvitation } from "../../proofs/can-cancel-invitation.ts";
@@ -288,6 +288,19 @@ export const make = Effect.gen(function* () {
 			yield* projects.removeWorkspaceMember(departing);
 			yield* BotStore.removeManager({ ...departing, botId: null });
 			yield* revokeMembership(departing);
+			// A deleted assistant's retained work belongs to the user when they rejoin.
+			yield* query((db) =>
+				db
+					.update(bot)
+					.set({ assistantOf: null })
+					.where(
+						and(
+							eq(bot.workspaceId, workspaceId),
+							eq(bot.assistantOf, memberId),
+							eq(bot.deleted, true),
+						),
+					),
+			);
 			const assistants = yield* assistantProjectsFor(workspaceId, memberId);
 			for (const assistant of assistants) {
 				yield* projects.markDeleting(workspaceId, assistant.id);

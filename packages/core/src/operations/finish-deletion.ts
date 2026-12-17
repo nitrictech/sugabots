@@ -51,7 +51,7 @@ export const finishDeletion = (principal: Principal, workspaceId: string, target
 						if (!proof) return;
 						switch (proof.targetKind) {
 							case "bot":
-								return yield* (yield* Bots.Service).remove(proof);
+								return yield* (yield* Bots.Service).finishRemoval(proof);
 							case "membership":
 								return yield* (yield* Membership.Service).finishRemoval(proof);
 							case "project":

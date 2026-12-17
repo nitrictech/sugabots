@@ -21,12 +21,12 @@ import type { SettingSection } from "@/lib/workspace-settings.ts";
 
 type ProjectRef = Pick<Project, "slug">;
 type BotRef =
-	| Pick<Bot, "handle">
+	| Pick<Bot, "id" | "handle" | "deleted">
 	| Pick<Bot, "handle" | "assistant" | "id" | "permissions" | "deleted">;
 
 /** Assistants can share a handle and a deleted bot’s handle can be reused. */
 export function botRouteAddress(bot: BotRef): string {
-	return "assistant" in bot && (bot.deleted || (bot.assistant && !bot.permissions.talk))
+	return bot.deleted || ("assistant" in bot && bot.assistant && !bot.permissions.talk)
 		? `~${bot.id}`
 		: bot.handle;
 }

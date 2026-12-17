@@ -155,7 +155,7 @@ export const make = Effect.gen(function* () {
 			operation(
 				"stopBot",
 				Effect.gen(function* () {
-					yield* automations.stopBot(botId);
+					yield* automations.cancelQueuedForBot(botId);
 					const running = yield* query((db) =>
 						db
 							.select({ id: automationRun.id, chatId: automationRun.chatId })

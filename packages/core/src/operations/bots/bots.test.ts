@@ -9,10 +9,9 @@ import {
 	seedModelProvider,
 	seedProject,
 	seedProjectChat,
-	seedTurnAnswering,
 } from "../../authentication/seed.test-support.ts";
 import { query } from "../../database/database.ts";
-import { bot, membership, project, turn } from "../../database/schema.ts";
+import { bot, membership, project } from "../../database/schema.ts";
 import { closeDatabase, holdTransaction, onDatabase } from "../../database/testing.ts";
 import type { Principal } from "../../principal.ts";
 import {
@@ -22,7 +21,12 @@ import {
 	principals,
 	type World,
 } from "../../proofs/world.test-support.ts";
-import { type CallOperation, operationOutcome, servedOperations } from "../testing.ts";
+import {
+	type CallOperation,
+	operationOutcome,
+	operationsForTests,
+	servedOperations,
+} from "../testing.ts";
 
 /** The model workspace A offers, which the bots these cases make run on. */
 const OFFERED = "offered-model";
@@ -143,7 +147,6 @@ describe("the bots operations, beyond who may call them", () => {
 		const finance = await seedProject(a.workspace, { leadBotId: botId, managers: [a.admin] });
 		const chatId = await seedProjectChat(a.workspace, finance, a.admin);
 		await seedMessage(chatId, { bot: botId });
-		const active = await seedTurnAnswering(chatId, botId, { member: a.admin });
 		await call(who.ed, "bots.remove", { botId });
 
 		const archive = (member: Principal) =>
@@ -173,16 +176,30 @@ describe("the bots operations, beyond who may call them", () => {
 			personal.projectId,
 		);
 		const details = await call(who.admin, "chats.get", { chatId, limit: 5 });
-		expect(details.messages).toMatchObject([
-			{ author: { id: botId, name: "Fig", deleted: true } },
-			{ author: { id: a.admin } },
-		]);
-		expect(
-			await onDatabase((db) =>
-				db.select({ stop: turn.endRequested }).from(turn).where(eq(turn.id, active)),
-			),
-		).toEqual([{ stop: "interrupted" }]);
+		expect(details.messages[0]?.author).toMatchObject({ id: botId, name: "Fig", deleted: true });
 		await call(who.erin, "files.remove", { fileId: file.fileId });
+	});
+
+	it("cancels an incoming project run before deletion returns", async () => {
+		const { id: botId } = await seedBot(a.workspace, { createdById: a.ed, model: OFFERED });
+		const projectId = await seedProject(a.workspace, { leadBotId: botId, managers: [a.admin] });
+		const automationId = await seedAutomation(a.workspace, projectId);
+		const operations = await operationsForTests();
+		const accepting = holdTransaction(
+			operations["automations.run"](
+				who.admin,
+				{ projectId, automationId, requestId: crypto.randomUUID() },
+				{ kind: "request" },
+			),
+		);
+		const { chatId } = await accepting.held;
+		const deleting = call(who.ed, "bots.remove", { botId });
+		await accepting.waitForWaiters(1);
+		await accepting.release();
+		await deleting;
+		expect(await call(who.admin, "chats.get", { chatId, limit: 1 })).toMatchObject({
+			automationRun: { state: "cancelled" },
+		});
 	});
 
 	it("keeps the creator's work when an Admin deletes a Personal bot and stops its automations", async () => {
@@ -292,16 +309,13 @@ describe("the bots operations, beyond who may call them", () => {
 		);
 	});
 
-	it("deletes a member's Personal Assistant for them, as a bot, leaving them in the workspace with their others", async () => {
-		const assistant = await seedBot(a.workspace, { assistantOf: a.ed, visibility: "personal" });
-
-		await call(who.ed, "bots.remove", { botId: assistant.id });
-
-		const listed = (await call(who.ed, "bots.list", { workspace: a.workspace })).map(
-			({ id }) => id,
-		);
-		expect(listed).not.toContain(assistant.id);
-		expect(listed).toContain(a.assistant.id);
+	it("lets a Viewer delete their own files after an Admin deletes their assistant", async () => {
+		const { id: botId } = await seedBot(a.workspace, { assistantOf: a.vi, visibility: "personal" });
+		const personal = await call(who.vi, "bots.open", { botId });
+		const { fileId } = await call(who.vi, "files.create", { ...personal, kind: "markdown" });
+		await call(who.admin, "bots.remove", { botId });
+		expect(await operationOutcome(call, who.admin, "files.get", { fileId })).toBe("ResourceHidden");
+		await call(who.vi, "files.remove", { fileId });
 	});
 
 	it("refuses a member whose departure commits while their Personal Assistant is being made", async () => {

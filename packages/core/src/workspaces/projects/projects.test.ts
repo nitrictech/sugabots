@@ -18,6 +18,8 @@ import { Effect } from "effect";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
 	seedBot,
+	seedComputer,
+	seedMessage,
 	seedModelProvider,
 	seedProjectChat,
 } from "../../authentication/seed.test-support.ts";
@@ -847,23 +849,25 @@ describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
 			return row;
 		};
 
-		it("keeps existing work when its only bot is deleted", async () => {
+		it("keeps a Personal bot’s original chat and computer private after deletion", async () => {
 			const diary = await aBot(editorId, "Diary", "personal");
 			const own = await defaultProjectOf(diary.id);
-
-			expect(own).toMatchObject({ leadBotId: diary.id, workspaceId });
-			expect((await projectsAs(editorId).bots({ projectId: own.id })).map(({ id }) => id)).toEqual([
-				diary.id,
-			]);
-			// Nobody is a member of one, administrators included.
+			const chatId = await seedProjectChat(workspaceId, own.id, editorId);
+			await seedMessage(chatId, { bot: diary.id });
+			await seedComputer(workspaceId, own.id);
+			await botsAs(editorId).remove({ botId: diary.id });
+			const read = async (member: string) =>
+				callOperation(await signIn(member), "chats.get", { chatId, limit: 1 });
+			expect((await read(editorId)).messages[0]?.author).toMatchObject({
+				name: "Diary",
+				deleted: true,
+			});
+			await expect(read(adminId)).rejects.toThrow(ResourceHidden);
 			expect(
 				await onDatabase((db) =>
-					db.select().from(projectMember).where(eq(projectMember.projectId, own.id)),
+					db.select({ id: computer.id }).from(computer).where(eq(computer.projectId, own.id)),
 				),
-			).toEqual([]);
-
-			await botsAs(editorId).remove({ botId: diary.id });
-			expect(await projectsAs(editorId).bots({ projectId: own.id })).toEqual([]);
+			).toHaveLength(1);
 		});
 
 		it("is never listed, and is reached by whoever reaches its bot", async () => {
@@ -975,22 +979,6 @@ describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
 
 			await expect(removing).rejects.toBeInstanceOf(ProjectComputers.ComputerMadeMeanwhile);
 			expect(await computersOf(made.id)).toHaveLength(1);
-		});
-
-		it("keeps a bot whose default project it is, and the computer's record", async () => {
-			const triage = await aBot(adminId, "Triage");
-			const [own] = await onDatabase((db) =>
-				db.select({ id: project.id }).from(project).where(eq(project.defaultOfBotId, triage.id)),
-			);
-			if (!own) throw new Error("The bot has no default project");
-			const recording = await recordingFirstComputerOf(own.id);
-
-			const removing = botsAs(adminId).remove({ botId: triage.id });
-			await waitUntilWaitingOnLocks(1);
-			await recording.release();
-
-			await expect(removing).rejects.toBeInstanceOf(ProjectComputers.ComputerMadeMeanwhile);
-			expect(await computersOf(own.id)).toHaveLength(1);
 		});
 	});
 });

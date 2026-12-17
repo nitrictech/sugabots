@@ -8,7 +8,7 @@ import {
 	useMatchRoute,
 	useRouter,
 } from "@tanstack/react-router";
-import { botsQuery, useBotAtAddress, useOpenBot } from "@/lib/bots.ts";
+import { botsQuery, deletedBotNotice, useBotAtAddress, useOpenBot } from "@/lib/bots.ts";
 import { chatQuery } from "@/lib/chat-query.ts";
 import { CHAT_NOT_FOUND_REASON, prefetchChat, useBotChatPlace } from "@/lib/chats.ts";
 import { API_DID_NOT_ANSWER } from "@/lib/failure.ts";
@@ -155,9 +155,8 @@ function BotNewChat({ bot }: { bot: Bot }) {
 	if (bot.deleted)
 		return (
 			<EmptyState title={botLabel(bot)}>
-				{bot.name} has been deleted. Your chats, files and settings are still here and private to
-				you. {bot.name} can no longer reply or run automations. No other bot gets access to your
-				work.
+				{deletedBotNotice(bot.name)} {bot.name} can no longer reply or run automations. No other bot
+				gets access to your work.
 			</EmptyState>
 		);
 	return <NewChatPage key={bot.id} owner={{ bot }} />;

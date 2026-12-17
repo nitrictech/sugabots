@@ -441,7 +441,7 @@ export const bot = pgTable(
 		// addresses in the web app are.
 		uniqueIndex("bot_assistant_handle_idx")
 			.on(table.workspaceId, table.assistantOf, table.handle)
-			.where(sql`${table.assistantOf} is not null`),
+			.where(sql`${table.assistantOf} is not null and not ${table.deleted}`),
 		// One of each system bot per workspace. Other bots never collide here: their
 		// `system_bot_key` is null, and nulls are distinct in a btree index.
 		// It is also the workspace-prefixed index "every bot in this workspace"
