@@ -156,7 +156,12 @@ export function SettingsGroup({
 			{(label || action) && (
 				<Row gap={2} className={cn("mx-0.5", description ? "mb-1" : "mb-2.5")}>
 					{label && (
-						<Heading level={headingLevel} variant="label" id={headingId} className="min-w-0 flex-1">
+						<Heading
+							level={headingLevel}
+							variant="section"
+							id={headingId}
+							className="min-w-0 flex-1"
+						>
 							{label}
 						</Heading>
 					)}
