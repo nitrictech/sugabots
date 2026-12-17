@@ -123,6 +123,11 @@ export function restoreLatest(memberId: string, chatId: string, message: UnsentM
 	}));
 }
 
+/** Forgets the retry key and recipients when the member discards the restored draft. */
+export function discardRestored(memberId: string, chatId: string): void {
+	update(keyOf(memberId, chatId), ({ sending, waiting }) => ({ sending, waiting }));
+}
+
 /** Sends the restored message to `bots`, which the member chose, rather than those it went to. */
 export function chooseRestoredBots(
 	memberId: string,

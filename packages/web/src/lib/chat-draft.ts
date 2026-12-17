@@ -11,13 +11,20 @@ import { readStored, readStoredJson, writeStored } from "@/lib/browser-storage.t
  */
 export function useChatDraft(
 	memberId: string,
-	chatId: string,
+	chatId: string | undefined,
 ): [string, Dispatch<SetStateAction<string>>] {
-	const key = draftKey(memberId, chatId);
-	const [draft, setDraft] = useState(() => readStored(key) ?? "");
+	const key = chatId === undefined ? undefined : draftKey(memberId, chatId);
+	const [draft, setDraft] = useState(() => (key && readStored(key)) ?? "");
+	const [previousKey, setPreviousKey] = useState(key);
+	if (key !== previousKey) {
+		setPreviousKey(key);
+		// If the selected bot disappeared, hold the text until the member picks
+		// a replacement. Never overwrite a draft already saved for that bot.
+		if (key) setDraft(readStored(key) ?? (previousKey ? "" : draft));
+	}
 
 	useEffect(() => {
-		write(key, draft);
+		if (key) write(key, draft);
 	}, [key, draft]);
 
 	return [draft, setDraft];
@@ -179,7 +186,7 @@ function write(key: string, value: string): void {
 }
 
 /** Where `useChatDraft` keeps one member's draft in one chat. */
-function draftKey(memberId: string, chatId: string): string {
+export function draftKey(memberId: string, chatId: string): string {
 	return `sugabots-draft:${draftPlace(memberId, chatId)}`;
 }
 

@@ -32,7 +32,7 @@ export function useFileEditorPanes(chat: FileChat, access: FileEditorAccess) {
 	const chatOpen = chatFitsBeside || compactChatOpen;
 	const attachments = useComposerAttachments(
 		panel && !panel.readOnly ? panel.bot.chatId : undefined,
-		fileDraft.startedChatId,
+		{ startedChatId: fileDraft.startedChatId },
 	);
 	useFileDraftSubmissions(
 		file.chatId === null ? file.id : undefined,

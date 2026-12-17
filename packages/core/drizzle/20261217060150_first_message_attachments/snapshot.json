@@ -1,0 +1,199 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "60142244-add4-4bb8-a3f0-17f87c6a5e2c",
+  "prevIds": [
+    "0128e615-e42f-4431-be90-a71bad1d40d0"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "chat_file",
+        "upload_project_id"
+      ],
+      "writes": [
+        "s|col|public.chat_file.upload_project_id",
+        "n|col|public.chat_file.upload_project_id",
+        "e|col|public.chat_file.upload_project_id"
+      ],
+      "reads": [
+        "n|tbl|public.chat_file",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "chat_file",
+        "chat_id"
+      ],
+      "writes": [
+        "s|colprop|public.chat_file.chat_id.notNull"
+      ],
+      "reads": [
+        "n|tbl|public.chat_file",
+        "n|sch|public",
+        "n|col|public.chat_file.chat_id"
+      ],
+      "sqlHash": "10b2080da1fe51b9"
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "chat_file",
+        "chat_file_upload_project_idx"
+      ],
+      "writes": [
+        "s|idx|public.chat_file_upload_project_idx",
+        "n|idx|public.chat_file_upload_project_idx",
+        "e|idx|public.chat_file_upload_project_idx",
+        "n|rel|public.chat_file_upload_project_idx"
+      ],
+      "reads": [
+        "n|tbl|public.chat_file",
+        "n|sch|public",
+        "n|col|public.chat_file.upload_project_id",
+        "n|col|public.chat_file.uploader_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "chat_file"
+      ],
+      "writes": [
+        "s|fk|public.chat_file.chat_file_upload_project_id_project_id_fkey",
+        "n|fk|public.chat_file.chat_file_upload_project_id_project_id_fkey",
+        "e|fk|public.chat_file.chat_file_upload_project_id_project_id_fkey",
+        "n|con|public.chat_file.chat_file_upload_project_id_project_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.chat_file",
+        "n|sch|public",
+        "n|tbl|public.project",
+        "n|sch|public",
+        "n|col|public.chat_file.upload_project_id",
+        "n|col|public.project.id",
+        "e|uniqueness|public.project.id"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": [
+        "table",
+        "public",
+        "chat_file"
+      ],
+      "writes": [
+        "s|ck|public.chat_file.chat_file_destination_valid",
+        "n|ck|public.chat_file.chat_file_destination_valid",
+        "e|ck|public.chat_file.chat_file_destination_valid",
+        "n|con|public.chat_file.chat_file_destination_valid"
+      ],
+      "reads": [
+        "n|tbl|public.chat_file",
+        "n|sch|public",
+        "n|col|public.chat_file.upload_project_id",
+        "n|col|public.chat_file.chat_id",
+        "n|col|public.chat_file.kind",
+        "n|col|public.chat_file.message_id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_file",
+        "name": "upload_project_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_file",
+        "name": "chat_file_upload_project_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "upload_project_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "uploader_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "\"upload_project_id\" is not null",
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_file",
+        "name": "chat_file_upload_project_id_project_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "upload_project_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "project",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_file",
+        "name": "chat_file_destination_valid",
+        "value": "case\n\t\t\twhen \"upload_project_id\" is null then \"chat_id\" is not null\n\t\t\telse \"kind\" = 'attachment' and (\"chat_id\" is null) = (\"message_id\" is null)\n\t\tend",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"chat_file\",\"chat_id\"]",
+      "set": {
+        "notNull": false
+      }
+    }
+  ]
+}

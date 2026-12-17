@@ -27,6 +27,7 @@ import { query, serviceOperations, transaction } from "../../database/database.t
 import {
 	automation,
 	bot,
+	chatFile,
 	file,
 	fileEditRequest,
 	OPENABLE_CHAT_KINDS,
@@ -91,14 +92,16 @@ export interface Interface {
 	 * floor answers: the lead bot, unless it mentions others. A bot's chats are
 	 * started in its default project. Refused when a bot given the floor has
 	 * no model. Starting it again with the same message returns the chat it
-	 * started. Files are added once it has started, since an upload belongs to
-	 * a chat.
+	 * started. The first message claims the member's uploads in this project.
 	 */
 	readonly startProjectChat: <P, J>(
 		isMember: IsMember<P>,
 		reach: ReachesProject<P, J>,
-		first: { retryKey: string; content: string },
-	) => Effect.Effect<StartedChat, BotHasNoModel | MessageRetryKeyConflict>;
+		first: { retryKey: string; content: string; attachments?: readonly string[] },
+	) => Effect.Effect<
+		StartedChat,
+		BotHasNoModel | MessageRetryKeyConflict | UnsentAttachmentsNotFound
+	>;
 	/** Renames the project's chat `reach` is about to `name`. Any other chat is hidden from this. */
 	readonly renameChat: <P, C>(
 		reach: ReachesChat<P, C>,
@@ -247,6 +250,7 @@ export const make = Effect.gen(function* () {
 			retryKey: string;
 			content: string;
 			attachments?: readonly string[];
+			firstMessageProjectId?: string;
 			replyTo?: string;
 			edit?: { file: CanEditFile<P, F>; botId: string; instruction: string };
 		},
@@ -259,6 +263,7 @@ export const make = Effect.gen(function* () {
 				content: input.content,
 				replyTo: input.replyTo,
 				attachments: input.attachments ?? [],
+				firstMessageProjectId: input.firstMessageProjectId,
 			});
 			const edit = input.edit;
 			if (posted._tag === "AlreadyPosted") {
@@ -379,18 +384,38 @@ export const make = Effect.gen(function* () {
 				"startProjectChat",
 				transaction(
 					Effect.gen(function* () {
+						const projectId = reach.project.value;
+						const firstFileId = first.attachments?.[0];
+						let titleFrom = first.content;
+						if (!titleFrom && firstFileId) {
+							const [upload] = yield* query((db) =>
+								db
+									.select({ name: chatFile.name })
+									.from(chatFile)
+									.where(
+										and(
+											eq(chatFile.id, firstFileId),
+											eq(chatFile.uploadProjectId, projectId),
+											eq(chatFile.uploaderId, isMember.member),
+										),
+									),
+							);
+							titleFrom = upload?.name ?? "";
+						}
 						const chat = yield* startForMessage(
-							{ workspaceId: reach.workspace, projectId: reach.project.value },
+							{ workspaceId: reach.workspace, projectId },
 							isMember.member,
 							first.retryKey,
-							first.content,
+							titleFrom,
 						);
-						const message = yield* postIn(chat, isMember.member, undefined, first).pipe(
+						const message = yield* postIn(chat, isMember.member, undefined, {
+							...first,
+							firstMessageProjectId: projectId,
+						}).pipe(
 							Effect.catchTags({
 								DeckHtmlUnreadable: Effect.die,
 								ResourceHidden: Effect.die,
 								ReplyTargetNotFound: Effect.die,
-								UnsentAttachmentsNotFound: Effect.die,
 							}),
 						);
 						return { chat: toProjectChat(chat), message };

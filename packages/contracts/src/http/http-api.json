@@ -647,6 +647,23 @@
 				"ResourceHidden": 404
 			}
 		},
+		"chats.removeFirstAttachment": {
+			"route": "DELETE /projects/:projectId/chat-attachments/:fileId",
+			"answers": [
+				204
+			],
+			"params": {
+				"projectId": "string",
+				"fileId": "string"
+			},
+			"query": {},
+			"body": {},
+			"errors": {
+				"ActionForbidden": 403,
+				"BotCannotReach": 403,
+				"ResourceHidden": 404
+			}
+		},
 		"chats.renameChat": {
 			"route": "PUT /chats/:chatId/name",
 			"answers": [
@@ -738,14 +755,16 @@
 			"query": {},
 			"body": {
 				"retryKey": "uuid",
-				"message": "string"
+				"message": "string",
+				"attachments": "optional Array<uuid> | null"
 			},
 			"errors": {
 				"ActionForbidden": 403,
 				"BotCannotReach": 403,
 				"BotHasNoModel": 409,
 				"MessageRetryKeyConflict": 409,
-				"ResourceHidden": 404
+				"ResourceHidden": 404,
+				"UnsentAttachmentsNotFound": 400
 			}
 		},
 		"chats.unreact": {
@@ -2834,6 +2853,27 @@
 			],
 			"params": {
 				"chatId": "string"
+			},
+			"query": {
+				"name": "string",
+				"type": "optional string"
+			},
+			"body": "byte",
+			"errors": {
+				"BadRequest": 400,
+				"Conflict": 409,
+				"Forbidden": 403,
+				"NotFound": 404,
+				"PayloadTooLarge": 413
+			}
+		},
+		"chatFiles.uploadFirstAttachment": {
+			"route": "POST /projects/:projectId/chat-attachments",
+			"answers": [
+				201
+			],
+			"params": {
+				"projectId": "string"
 			},
 			"query": {
 				"name": "string",

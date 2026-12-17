@@ -128,6 +128,8 @@ export interface Interface {
 		content: string;
 		/** Ids of the author's uploads to attach. */
 		attachments: readonly string[];
+		/** Only a first message can claim uploads made before the chat existed. */
+		firstMessageProjectId?: string;
 		/** The id of the message in the chat that this one quotes and answers. */
 		replyTo?: string;
 	}) => Effect.Effect<
@@ -627,6 +629,7 @@ export const make = Effect.gen(function* () {
 								? []
 								: (yield* files.attach({
 										chatId: input.chatId,
+										firstMessageProjectId: input.firstMessageProjectId,
 										messageId: created.id,
 										uploaderId: input.author.id,
 										fileIds: input.attachments,

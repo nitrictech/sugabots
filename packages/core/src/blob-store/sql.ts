@@ -10,11 +10,9 @@ import type { BlobStore } from "./blob-store.ts";
  *
  * Rows come from database triggers as well as from code: deleting a
  * `chat` or a `file` a bot wrote, however it happens, queues its
- * folder, and deleting a tool call's long result queues its blob (see
- * the `chat_blob_deletion` trigger in the migration that made the
- * `chat` table, the `file_blob_deletion` trigger in the one that made
- * the `file` table, and the `tool_call_long_result_blob_deletion`
- * trigger in the one that made `tool_call_long_result`).
+ * folder (`chat_blob_deletion` and `file_blob_deletion`). A tool call's long
+ * result and a file uploaded before its chat existed each queue their own
+ * blob (`tool_call_long_result_blob_deletion` and `first_attachment_blob_deletion`).
  */
 export const blobDeletion = pgTable(
 	"blob_deletion",

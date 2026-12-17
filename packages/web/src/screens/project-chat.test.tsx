@@ -6,12 +6,12 @@ import {
 	type Message,
 	type ProjectChat,
 } from "@sugabots/contracts";
-import { Conflict } from "@sugabots/contracts/http";
+import { BadRequest, Conflict } from "@sugabots/contracts/http";
 import { listedChat, type TestConnector, testMember } from "@sugabots/contracts/testing";
 import { userText } from "@sugabots/errors";
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { Effect } from "effect";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	apiAnswers,
 	bots,
@@ -23,9 +23,11 @@ import {
 	sam,
 	serveConnectors,
 	serveProjectRuns,
+	triager,
 	writeDraft,
 } from "@/api.test-support.tsx";
 import { client } from "@/client.test-support.ts";
+import { FakeRequest, stubAttachmentUploads } from "@/lib/attachment-upload.test-support.ts";
 import { CHAT_NOT_STARTED } from "@/lib/chats.ts";
 import { recordSending, settleNotSent } from "@/lib/unsent-messages.ts";
 
@@ -158,6 +160,7 @@ const chats: Record<string, ChatDetails> = {
 };
 
 beforeEach(() => {
+	localStorage.clear();
 	apiAnswers();
 	client.api.chats.projectChats.mockReturnValue(
 		Effect.succeed({ chats: [listedChat(chat)], automations: [], runs: [] }),
@@ -433,6 +436,184 @@ describe("a project's chat", () => {
 
 describe("a project's new chat", () => {
 	const path = `/suga/projects/${project.slug}/new`;
+
+	const label = `Message ${project.name}`;
+	const uploaded = {
+		id: "0199a3a0-0000-7000-8000-000000000f02",
+		name: "prices.txt",
+		contentType: "text/plain",
+		size: 6,
+	};
+	beforeEach(() => {
+		stubAttachmentUploads();
+		client.api.chats.removeFirstAttachment.mockReturnValue(Effect.void);
+	});
+	afterEach(() => vi.unstubAllGlobals());
+
+	function dropPrices(composer: HTMLElement) {
+		const file = new File(["Prices"], uploaded.name, { type: uploaded.contentType });
+		fireEvent.drop(composer, { dataTransfer: { types: ["Files"], files: [file] } });
+		return file;
+	}
+
+	it("keeps draft text and uploads with the selected bot when switching on Home", async () => {
+		onWideScreen();
+		client.api.bots.list.mockReturnValue(Effect.succeed([triager, linear]));
+		mount("/suga");
+		const composer = await screen.findByLabelText(`Message ${triager.name}`);
+		writeDraft(composer, "Please review");
+		dropPrices(composer);
+		await act(async () => FakeRequest.made[0]?.answer(201, uploaded));
+		await screen.findByRole("button", { name: "Remove prices.txt" });
+
+		async function chooseBot(name: string) {
+			fireEvent.click(screen.getByRole("combobox", { name: /^Bot: / }));
+			fireEvent.click(await screen.findByRole("option", { name: new RegExp(`^${name}`) }));
+			return screen.findByLabelText(`Message ${name}`);
+		}
+
+		expect((await chooseBot(linear.name)).textContent).toBe("");
+		expect(screen.queryByRole("button", { name: "Remove prices.txt" })).toBeNull();
+		expect((await chooseBot(triager.name)).textContent).toBe("Please review");
+		await screen.findByRole("button", { name: "Remove prices.txt" });
+		expect(FakeRequest.made).toHaveLength(1);
+	});
+
+	it("finishes an upload after leaving and keeps each member's draft separate", async () => {
+		mount(path);
+		const draft = await screen.findByLabelText(label);
+		writeDraft(draft, "Please review");
+		dropPrices(draft);
+		cleanup();
+		mount(path, { member: { ...sam, id: robin.id } });
+		expect((await screen.findByLabelText(label)).textContent).toBe("");
+		await act(async () => FakeRequest.made[0]?.answer(201, uploaded));
+		expect(screen.queryByRole("button", { name: "Remove prices.txt" })).toBeNull();
+		cleanup();
+		mount(path);
+		expect((await screen.findByLabelText(label)).textContent).toBe("Please review");
+		await screen.findByRole("button", { name: "Remove prices.txt" });
+		expect(FakeRequest.made).toHaveLength(1);
+		expect(screen.getByRole("button", { name: "Start chat" }).hasAttribute("disabled")).toBe(false);
+	});
+
+	it.each(["", "Check the prices"])(
+		"uploads before Send and retries the whole first message %j without uploading again",
+		async (message) => {
+			const send = client.api.chats.startProjectChat;
+			send
+				.mockReturnValueOnce(Effect.fail(new Conflict({ message: userText`Try again.` })))
+				.mockReturnValue(Effect.succeed({ chat, message: result }));
+			const { router } = mount(path);
+			const composer = await screen.findByLabelText(label);
+			if (message) writeDraft(composer, message);
+			const file = dropPrices(composer);
+			const start = screen.getByRole("button", { name: "Start chat" });
+			expect(start.hasAttribute("disabled")).toBe(true);
+			expect(send).not.toHaveBeenCalled();
+			expect(FakeRequest.made[0]?.url).toContain(`/projects/${project.id}/chat-attachments`);
+			expect(FakeRequest.made[0]?.body).toBe(file);
+			await act(async () => FakeRequest.made[0]?.answer(201, uploaded));
+			fireEvent.click(start);
+			await screen.findByText(CHAT_NOT_STARTED);
+			expect(screen.getByRole("button", { name: "Remove prices.txt" })).toBeTruthy();
+			expect(send).toHaveBeenCalledWith({
+				params: { projectId: project.id },
+				payload: { message, retryKey: expect.any(String), attachments: [uploaded.id] },
+			});
+			fireEvent.click(start);
+			await waitFor(() =>
+				expect(router.state.location.pathname).toBe(`/suga/projects/${project.slug}/${chatId}`),
+			);
+			expect(send).toHaveBeenCalledTimes(2);
+			expect(send.mock.calls[1]).toEqual(send.mock.calls[0]);
+			expect(FakeRequest.made).toHaveLength(1);
+			expect(client.api.chats.removeFirstAttachment).not.toHaveBeenCalled();
+		},
+	);
+
+	it("locks files during Send and removes a discarded upload from its project", async () => {
+		const sending = pendingAnswer();
+		client.api.chats.startProjectChat
+			.mockReturnValueOnce(sending.effect)
+			.mockReturnValue(Effect.succeed({ chat, message: result }));
+		mount(path);
+		const composer = await screen.findByLabelText(label);
+		writeDraft(composer, "Check the prices");
+		dropPrices(composer);
+		await act(async () => FakeRequest.made[0]?.answer(201, uploaded));
+		const start = screen.getByRole("button", { name: "Start chat" });
+		fireEvent.click(start);
+		await screen.findByText("Sending…");
+		expect(screen.getByRole("button", { name: "Remove prices.txt" }).hasAttribute("disabled")).toBe(
+			true,
+		);
+		fireEvent.paste(composer, {
+			clipboardData: { types: ["Files"], files: [new File(["Prices"], "late.txt")] },
+		});
+		expect(FakeRequest.made).toHaveLength(1);
+		sending.answer(Effect.fail(new Conflict({ message: userText`Try again.` })));
+		await screen.findByText(CHAT_NOT_STARTED);
+		fireEvent.click(screen.getByRole("button", { name: "Remove prices.txt" }));
+		expect(client.api.chats.removeFirstAttachment).toHaveBeenCalledWith({
+			params: { projectId: project.id, fileId: uploaded.id },
+		});
+		expect(screen.queryByText(CHAT_NOT_STARTED)).toBeNull();
+		fireEvent.click(start);
+		await waitFor(() =>
+			expect(client.api.chats.startProjectChat).toHaveBeenLastCalledWith({
+				params: { projectId: project.id },
+				payload: { message: "Check the prices", retryKey: expect.any(String) },
+			}),
+		);
+	});
+
+	it("asks for an expired upload to be attached again after a reload", async () => {
+		mount(path);
+		dropPrices(await screen.findByLabelText(label));
+		await act(async () => FakeRequest.made[0]?.answer(201, uploaded));
+		cleanup();
+		client.api.chats.startProjectChat.mockReturnValue(
+			Effect.fail(
+				new BadRequest({
+					message: userText`A file is no longer available`,
+					error: {
+						_tag: "UnsentAttachmentsNotFound",
+						userMessage: userText`A file is no longer available`,
+						isRetryable: false,
+					},
+				}),
+			),
+		);
+		mount(path);
+		await screen.findByRole("button", { name: "Remove prices.txt" });
+		const start = screen.getByRole("button", { name: "Start chat" });
+		await waitFor(() => expect(start.hasAttribute("disabled")).toBe(false));
+		fireEvent.click(start);
+		await screen.findByText(/attach the file again/);
+		expect(start.hasAttribute("disabled")).toBe(true);
+		expect(screen.queryByRole("button", { name: "Retry prices.txt" })).toBeNull();
+		expect(FakeRequest.made).toHaveLength(1);
+	});
+
+	it("waits for a first send already in progress when the member leaves and comes back", async () => {
+		const sending = pendingAnswer();
+		client.api.chats.startProjectChat.mockReturnValue(sending.effect);
+		const { router } = mount(path);
+		writeDraft(await screen.findByLabelText(label), "Check the prices");
+		fireEvent.click(screen.getByRole("button", { name: "Start chat" }));
+		await screen.findByText("Sending…");
+		await router.navigate({ to: `/suga/projects/${project.slug}/${chatId}` });
+		await screen.findByRole("log", { name: "Chat messages" });
+		expect((await screen.findByLabelText(`Message ${chat.title}`)).textContent).toBe("");
+		await router.navigate({ to: path });
+		await screen.findByText("Sending…");
+		expect(screen.getByRole("button", { name: "Start chat" }).hasAttribute("disabled")).toBe(true);
+		sending.answer(Effect.succeed({ chat, message: result }));
+		await waitFor(() => expect(screen.getByLabelText(label).textContent).toBe(""));
+		expect(router.state.location.pathname).toBe(path);
+		expect(client.api.chats.startProjectChat).toHaveBeenCalledTimes(1);
+	});
 
 	it("uses private bots in the project even when neither is in the workspace list", async () => {
 		servePrivateBots();

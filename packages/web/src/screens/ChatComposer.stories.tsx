@@ -107,7 +107,7 @@ export const Empty = meta.story({});
 /** A new chat on a phone has room for the caret before typing and wraps the first message. */
 export const NewChatOnPhone = meta.story({
 	globals: { viewport: { value: "iphone12", isRotated: false } },
-	args: { tall: true },
+	args: { newChat: true },
 	play: async ({ canvas, userEvent }) => {
 		const input = canvas.getByRole("textbox", { name: "Message Growth Desk" });
 		await userEvent.click(input);
@@ -505,33 +505,6 @@ export const ReplyingTo = meta.story({
 		await userEvent.keyboard("{Escape}");
 		await expect(args.replyingTo?.onCancel).toHaveBeenCalledTimes(2);
 		await expect(args.onValueChange).not.toHaveBeenCalled();
-	},
-});
-
-/**
- * Before a new chat exists there is nowhere to upload to, so the composer
- * has no attachments: Upload files is off, and a pasted file writes nothing
- * into the draft.
- */
-export const BeforeTheChatExists = meta.story({
-	render: ({ attachments: _attachments, ...args }) => <ChatComposer {...args} />,
-	play: async ({ canvas, userEvent }) => {
-		await userEvent.click(canvas.getByRole("button", { name: "Add" }));
-		await expect(
-			await within(document.body).findByRole("menuitem", { name: "Upload files" }),
-		).toHaveAttribute("aria-disabled", "true");
-		await userEvent.keyboard("{Escape}");
-
-		const input = canvas.getByRole("textbox", { name: "Message Growth Desk" });
-		const pasted = new DataTransfer();
-		pasted.items.add(new File(["png"], "image.png", { type: "image/png" }));
-		const paste = new ClipboardEvent("paste", {
-			bubbles: true,
-			cancelable: true,
-			clipboardData: pasted,
-		});
-		input.dispatchEvent(paste);
-		await expect(input.textContent).toBe("");
 	},
 });
 

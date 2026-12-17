@@ -89,6 +89,7 @@ export function ChatFooter({
 				value={draft}
 				onValueChange={onDraftChange}
 				onSubmit={sending.submit}
+				onDiscard={sending.discard}
 				submitLabel="Send message"
 				sending={sending.pending}
 				// A line high, as the model beside it is, so nothing moves as somebody starts or stops typing.
