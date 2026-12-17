@@ -600,6 +600,12 @@ function ProviderAccessGroup({ provider, local }: { provider: ModelProvider; loc
 					}
 				/>
 			)}
+			{provider.builtIn === "anthropic" && (
+				<SettingsRow
+					label="Subscription"
+					sub="A Claude Pro or Max subscription cannot be used. An API key from console.anthropic.com is required."
+				/>
+			)}
 			{signInService ? (
 				<ProviderSignInRow
 					provider={provider}
