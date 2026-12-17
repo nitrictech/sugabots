@@ -8,6 +8,7 @@ import { useProjectChats } from "@/lib/chats.ts";
 import { failureMessage } from "@/lib/failure.ts";
 import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import {
+	OwnerLink,
 	ownerLink,
 	ownerName,
 	type ResourceOwner,
@@ -75,7 +76,7 @@ export function AutomationsPage({
 						page="fill"
 						create={
 							resourcePermissions(owner).manageAutomations
-								? { newAutomation: ownerLink(owner, { page: "newAutomation" }) }
+								? { newAutomation: <NewAutomationLink owner={owner} /> }
 								: undefined
 						}
 					/>
@@ -96,6 +97,19 @@ export function AutomationsPage({
 			</section>
 			<div className={cn("flex min-w-0 flex-1 flex-col", !chosen && "hidden")}>{children}</div>
 		</div>
+	);
+}
+
+/** New automation, which opens the form for one in the list's place. */
+function NewAutomationLink({ owner }: { owner: ResourceOwner }) {
+	return (
+		<OwnerLink
+			owner={owner}
+			to={{ page: "newAutomation" }}
+			className={buttonVariants({ size: "sm" })}
+		>
+			New automation
+		</OwnerLink>
 	);
 }
 
@@ -178,17 +192,12 @@ export function NoAutomations({
 	page?: "min" | "fill";
 	/** For a viewer who may manage the bot's automations; omitted for anyone else. */
 	create?: {
-		/** The element New automation is, such as a link to the form or a button that opens it. */
-		newAutomation: useRender.RenderProp;
+		/** New automation: a link to the form, or a button that opens it. */
+		newAutomation: ReactNode;
 		/** Who could set one up instead, such as the bot, linked to it. */
 		whoToAsk?: ReactNode;
 	};
 }) {
-	const newAutomation = useRender({
-		enabled: create !== undefined,
-		render: create?.newAutomation,
-		props: { className: buttonVariants({ size: "sm" }), children: "New automation" },
-	});
 	return (
 		<EmptyState
 			title={title}
@@ -197,7 +206,7 @@ export function NoAutomations({
 			actions={
 				create && (
 					<>
-						{newAutomation}
+						{create.newAutomation}
 						{create.whoToAsk && <span>Or ask {create.whoToAsk} to set one up.</span>}
 					</>
 				)
