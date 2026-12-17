@@ -1,4 +1,4 @@
-import { expect, fn, within } from "storybook/test";
+import { expect, fn, screen, waitFor } from "storybook/test";
 import preview from "#storybook/preview";
 import {
 	acmeRequest,
@@ -90,9 +90,9 @@ export const LongName = meta.story({
 	play: async ({ args, canvas, userEvent }) => {
 		const name = canvas.getByText(/^northwind-labs/);
 		await userEvent.hover(name);
-		await expect(
-			await within(document.body).findByText("northwind-labs-signed-order-form.pdf"),
-		).toBeVisible();
+		await waitFor(() =>
+			expect(screen.getByText("northwind-labs-signed-order-form.pdf")).toBeVisible(),
+		);
 		await userEvent.unhover(name);
 		await userEvent.tab();
 		const remove = canvas.getByRole("button", {
