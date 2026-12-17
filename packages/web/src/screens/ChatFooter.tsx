@@ -23,7 +23,7 @@ const RESOLVE_FAILURE_MESSAGE = "This chat wasn't marked resolved or reopened. T
 /**
  * The foot of a chat: the composer, saying whom the message goes to, and
  * under it who is typing, or else which bots will reply when that is not
- * simply the lead. While a bot that
+ * the default bot. While a bot that
  * must reply to the draft has no model, the server would refuse it, so the
  * composer says so in place of the reply hint and holds Send.
  */
@@ -78,7 +78,7 @@ export function ChatFooter({
 		replyingTo,
 	});
 	const { held, model, hint } = composerReplies(audience.floor, chatBots);
-	// Once the chat is underway, the lead answering an unaddressed message is familiar.
+	// Once the chat is underway, the default reply needs no hint.
 	const defaultReply = audience.floor.kind === "lead" && audience.mentions.length === 0;
 	const interrupt = useInterruptTurns(details);
 	return (

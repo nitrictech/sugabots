@@ -2332,9 +2332,7 @@
 			"errors": {
 				"ActionForbidden": 403,
 				"BotCannotReach": 403,
-				"BotNotPublic": 400,
 				"EmptyProjectUpdate": 400,
-				"PersonalBotInProject": 400,
 				"ProjectGone": 404,
 				"ProjectHasPrivateBots": 409,
 				"ProjectSlugTaken": 409,

@@ -314,6 +314,8 @@ function ProjectBots({ project }: { project: Project }) {
 				)}
 				{bots.data?.map((bot) => {
 					const isDefault = bot.id === project.leadBotId;
+					const canChoose = !isDefault && project.permissions.rename;
+					const canRemove = project.permissions.manageBots && (!isDefault || count === 1);
 					return (
 						<SettingsRow
 							key={bot.id}
@@ -329,10 +331,9 @@ function ProjectBots({ project }: { project: Project }) {
 							}
 							sub={isDefault ? "Default bot" : bot.description || undefined}
 							trailing={
-								project.permissions.manageBots &&
-								(!isDefault || count === 1) && (
+								(canChoose || canRemove) && (
 									<Row gap={2}>
-										{!isDefault && (
+										{canChoose && (
 											<Button
 												size="xs"
 												variant="outline"
@@ -343,14 +344,16 @@ function ProjectBots({ project }: { project: Project }) {
 												Make default
 											</Button>
 										)}
-										<IconButton
-											variant="destructive"
-											label={`Remove ${bot.name}`}
-											disabled={pending}
-											onClick={() => place.mutate({ botId: bot.id, added: false })}
-										>
-											<Minus size={13} strokeWidth={2.6} />
-										</IconButton>
+										{canRemove && (
+											<IconButton
+												variant="destructive"
+												label={`Remove ${bot.name}`}
+												disabled={pending}
+												onClick={() => place.mutate({ botId: bot.id, added: false })}
+											>
+												<Minus size={13} strokeWidth={2.6} />
+											</IconButton>
+										)}
 									</Row>
 								)
 							}

@@ -944,6 +944,9 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 			db.update(project).set({ leadBotId: null }).where(eq(project.id, projectId)),
 		);
 		const input = { projectId, automationId: automation.id };
+		expect(await automations.list({ projectId })).toMatchObject([
+			{ status: { failing: true, latestRun: null } },
+		]);
 		await expect(
 			automations.run({ ...input, requestId: crypto.randomUUID() }),
 		).rejects.toMatchObject({

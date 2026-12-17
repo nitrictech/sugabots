@@ -13,7 +13,7 @@ const nobody: Floor = { kind: "nobody" };
  *   1. Mentioning the project's bots: each of them, taking a turn at once.
  *   2. Otherwise, replying to the message of one of the project's bots: that bot.
  *   3. Otherwise, mentioning only members: the default bot reads it and may stay
- *      silent (an `optional` turn), as it may well be for them alone; a lead
+ *      silent (an `optional` turn), as it may well be for them alone. A bot
  *      with no model takes no such turn, which could only fail.
  *   4. Otherwise the default bot.
  *   Mentions of bots outside the project are ignored, so in a bot's own
@@ -43,7 +43,7 @@ export interface AddressedMessage {
 	chatKind: ChatKind;
 	/**
 	 * The project's default bot or, in a run chat, the run's bot, with whether it
-	 * has a model. Null outside a project.
+	 * has a model. Null when no bot is selected.
 	 */
 	lead: { id: string; hasModel: boolean } | null;
 	/** The project's bots the message mentions, each once; bots outside the project don't count. */

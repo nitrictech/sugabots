@@ -1,3 +1,4 @@
+import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { projectsContracts } from "@sugabots/contracts/operations/projects";
 import { Effect } from "effect";
 import type { Principal } from "../../principal.ts";
@@ -28,11 +29,13 @@ export const create = defineOperation(
 						const { leadBotId } = approvedInput.value;
 						if (leadBotId) {
 							yield* named(leadBotId, (bot) =>
-								Effect.flatMap(proveReachesBot(principal, bot), (first) =>
-									checkProjectBotVisibility(
-										first.workspace === workspace.value ? first.facts.visibility : undefined,
-									),
-								),
+								Effect.gen(function* () {
+									const first = yield* proveReachesBot(principal, bot);
+									if (first.workspace !== workspace.value)
+										return yield* new ResourceHidden({ resource: "bot" });
+									if (call.value.kind === "approvalCheck")
+										yield* checkProjectBotVisibility(first.facts.visibility);
+								}),
 							);
 						}
 						const approved = yield* proveApproved(

@@ -152,7 +152,7 @@ export const projectsListedTo = (workspaceId: string, memberId: string) =>
 					role: membership.role,
 					projectRole: projectMember.role,
 					soleManager: isSoleProjectManager(),
-					leadHandle: bot.handle,
+					defaultBotHandle: bot.handle,
 				})
 				.from(project)
 				.leftJoin(bot, eq(bot.id, project.leadBotId))
@@ -171,19 +171,19 @@ export const projectsListedTo = (workspaceId: string, memberId: string) =>
 				)
 				.orderBy(asc(project.name)),
 		);
-		const listed = rows.map(({ project, role, projectRole, soleManager, leadHandle }) => ({
+		const listed = rows.map(({ project, role, projectRole, soleManager, defaultBotHandle }) => ({
 			project: projectSeenAs(project, { actor: actorOf(memberId, role), projectRole }, soleManager),
-			leadHandle,
+			defaultBotHandle,
 		}));
 		const headcountOf = yield* projectHeadcounts(
 			listed
 				.filter(({ project }) => project.permissions.resources.readHistory)
 				.map(({ project }) => project.id),
 		);
-		return listed.map(({ project, leadHandle }) => ({
+		return listed.map(({ project, defaultBotHandle }) => ({
 			project: project.permissions.resources.readHistory
 				? { ...project, ...headcountOf(project.id) }
 				: project,
-			leadHandle,
+			defaultBotHandle,
 		}));
 	});

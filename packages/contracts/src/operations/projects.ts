@@ -126,15 +126,7 @@ export const projectsContracts = {
 			"Change a project's name, address, color, description, visibility or default bot. Choose from bots already in the project. Remove existing restricted bots before making a project Public.",
 		input: Schema.Struct({ projectId: uuidSchema, changes: projectUpdateSchema }),
 		output: projectSchema,
-		errors: [
-			...refusals,
-			EmptyProjectUpdate,
-			ProjectGone,
-			ProjectSlugTaken,
-			BotNotPublic,
-			PersonalBotInProject,
-			ProjectHasPrivateBots,
-		],
+		errors: [...refusals, EmptyProjectUpdate, ProjectGone, ProjectSlugTaken, ProjectHasPrivateBots],
 		changes: true,
 		http: { kind: "offered", method: "PATCH", path: "/projects/:projectId" },
 		botLoop: {

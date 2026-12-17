@@ -42,7 +42,7 @@ import { ChatNotices } from "./ChatNotices.tsx";
 import { ChatTimeline } from "./ChatTimeline.tsx";
 import { chatItemRevision, mergeChatItems, messagesIn, sendingIds } from "./chat-items.ts";
 import { type ChatLogPoint, useChatLogPosition, useChatLogTarget } from "./chat-log-position.ts";
-import { choosesBotsIn, useChatBots, useChatRecipients } from "./chat-recipients.ts";
+import { useChatBots, useChatRecipients } from "./chat-recipients.ts";
 import { useChatResolved } from "./chat-resolved.ts";
 import { FileDropTarget } from "./FileDropTarget.tsx";
 import {
@@ -151,7 +151,9 @@ export function ChatPane({
 	const recipients = useChatRecipients({
 		memberId: signedIn.id,
 		chatId,
-		choosesBots: choosesBotsIn(details?.chat.kind, chatBots.projectBots),
+		choosesBots:
+			details?.chat.kind === "project_chat" &&
+			chatBots.projectBots.some((bot) => bot.id !== chatBots.lead?.id),
 		projectBots: chatBots.projectBots,
 		shownMessages,
 		draft,

@@ -16,7 +16,7 @@ const projectBots = [
 	{ id: scout, handle: "scout" },
 ];
 
-/** A message in a chat of a project led by `lead`, with `reviewer` and `scout` in it too. */
+/** A project chat with a default bot and `reviewer` and `scout` in it too. */
 function input(overrides: Partial<FloorInput> = {}): FloorInput {
 	return {
 		chatKind: "project_chat",
@@ -53,7 +53,7 @@ describe("a member's message in a project's chat", () => {
 		);
 	});
 
-	it("gives the lead an optional turn when it mentions only members", () => {
+	it("gives the default bot an optional turn when it mentions only members", () => {
 		expect(floorOf(input({ content: "@sam can you look?" }))).toEqual(
 			turns({ botId: lead, reason: "optional" }),
 		);
@@ -62,7 +62,7 @@ describe("a member's message in a project's chat", () => {
 		);
 	});
 
-	it("goes to the lead when it mentions nobody", () => {
+	it("goes to the default bot when it mentions nobody", () => {
 		expect(floorOf(input({ content: "Morning all" }))).toEqual(
 			turns({ botId: lead, reason: "default" }),
 		);
@@ -78,13 +78,13 @@ describe("a member's message in a project's chat", () => {
 		);
 	});
 
-	it("goes to the lead when it mentions the lead", () => {
+	it("goes to the default bot when mentioned by name", () => {
 		expect(floorOf(input({ content: "@default-bot can you check?" }))).toEqual(
 			turns({ botId: lead, reason: "mention" }),
 		);
 	});
 
-	it("offers no optional turn to a lead with no model, which could only fail", () => {
+	it("skips an optional reply when the default bot has no model", () => {
 		expect(
 			floorOf(input({ lead: { id: lead, hasModel: false }, content: "@sam can you look?" })),
 		).toEqual(nobody);

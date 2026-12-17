@@ -2,7 +2,7 @@
 
 > **Share the bot without sharing the work you've done with it. Share the work by putting it in a project.**
 
-This glossary describes the intended design. In the current app, a public or private bot's existing chats and files are shared with everyone who has direct access to that bot. See [current help](packages/docs/content/bots.mdx#public-private-and-personal) and [release copy](packages/docs/bot-privacy.md). Links to the team's architecture guides require access to that repository.
+This glossary describes the intended design. In the current app, a public or private bot's existing chats and files are shared with everyone who has direct access to that bot. See [current help](packages/docs/content/bots.mdx#who-can-use-a-bot) and [release copy](packages/docs/bot-privacy.md). Links to the team's architecture guides require access to that repository.
 
 Define a term only when it has a specific meaning in Sugabots or when confusing it with another term could cause a mistake. Use these words in the product, docs, bot prompts, code and commit messages. **Banned synonyms** apply to the meaning in their row. Keep providers' and libraries' own terms for their concepts.
 
@@ -269,7 +269,8 @@ Use [US spelling](CONTRIBUTING.md#spelling) for new identifiers. Preserve existi
 | Name | Where | Why it is kept |
 |---|---|---|
 | `member` in `/me`, `member:` stream prefix | [Session response](packages/contracts/src/me.ts) and [event streams](packages/contracts/src/events.ts) | Existing clients and saved events use these names for a server user, even before they join a workspace. |
-| `leadBotId`, `lead_bot_id` | [API](packages/contracts/src/projects.ts) and [database](packages/core/src/workspaces/sql.ts) | Existing clients and rows use these names for the default bot. |
+| `LeadsProjects`, `botCanNoLongerLeadProject` | [Project errors](packages/contracts/src/errors/projects.ts) and [approvals](packages/contracts/src/errors/approvals.ts) | Existing clients and saved approvals recognize these identifiers. |
+| `leadBotId`, `lead_bot_id`, `project_lead_bot_idx` | [API](packages/contracts/src/projects.ts) and [database](packages/core/src/workspaces/sql.ts) | Existing clients and rows use these names for the default bot. |
 | `off` | [Connector access](packages/contracts/src/connectors.ts) | Stored and API value for **Deny**. |
 | `@personal-assistant` and numbered variants | [Reserved handles](packages/core/src/workspaces/bots/bot-store.ts) | Keep existing links and mentions valid. |
 | Old schema names | Migrations and upgrade tests | Read and upgrade existing installations. |

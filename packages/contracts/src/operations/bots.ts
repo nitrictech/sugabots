@@ -180,7 +180,7 @@ export const botsContracts = {
 	}),
 	"bots.remove": OperationContract.make("bots.remove", {
 		description:
-			"Delete a bot, with its chats, files, connectors, automations and computer. Projects that used it as their default keep their chats and files. A project Manager chooses the next default.",
+			"Delete a bot, with its chats, files, connectors, automations and computer. If a project loses its default bot, its Managers choose the replacement.",
 		input: aBot,
 		output: Schema.Void,
 		errors: [

@@ -15,6 +15,7 @@ import { failureMessage } from "@/lib/failure.ts";
 import { formatClockTime, formatDay } from "@/lib/list-time.ts";
 import { useOwnerOfProject } from "@/lib/owner-of-project.ts";
 import {
+	automationBotProblem,
 	ownerLinkOptions,
 	type ResourceOwner,
 	resourcePermissions,
@@ -186,7 +187,10 @@ export function RunMessage({
 	const controls = useAutomationControls(chatId, automation);
 	const owner = useOwnerOfProject(automation.projectId);
 	const markedConnectors = useMarkedConnectors(automation.projectId);
-	const mayRun = owner !== undefined && resourcePermissions(owner).runAutomations;
+	const mayRun =
+		owner !== undefined &&
+		resourcePermissions(owner).runAutomations &&
+		!automationBotProblem(owner);
 	const [retryFailure, setRetryFailure] = useState<unknown>();
 	const outcome = outcomeOf(item.state, false);
 	async function retry() {

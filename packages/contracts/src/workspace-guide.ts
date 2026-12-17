@@ -27,7 +27,7 @@ export const workspaceGuideSchema = Schema.Struct({
 			private: Schema.Boolean,
 			youAreIn: Schema.Boolean,
 			/** The default bot's handle, when selected. */
-			lead: Schema.NullOr(Schema.String),
+			defaultBot: Schema.NullOr(Schema.String),
 		}),
 	),
 	bots: Schema.Array(

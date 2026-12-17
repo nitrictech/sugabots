@@ -74,7 +74,7 @@ export const make = Effect.gen(function* () {
 					const approvals = yield* view.approvals(canRead, reach);
 					return {
 						workspaceId,
-						projects: listedProjects.map(({ project: listed, leadHandle }) => {
+						projects: listedProjects.map(({ project: listed, defaultBotHandle }) => {
 							return {
 								id: listed.id,
 								name: listed.name,
@@ -83,7 +83,7 @@ export const make = Effect.gen(function* () {
 								description: listed.description,
 								private: listed.visibility === "private",
 								youAreIn: listed.isMember,
-								lead: leadHandle ? `@${leadHandle}` : null,
+								defaultBot: defaultBotHandle ? `@${defaultBotHandle}` : null,
 							};
 						}),
 						bots: workspaceBots.map((bot) => ({

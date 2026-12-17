@@ -469,8 +469,8 @@ export type Run = typeof runSchema.Type;
  */
 export const automationListStatusSchema = Schema.Struct({
 	/**
-	 * It paused itself after its runs kept failing, or it is enabled and its
-	 * latest run failed. One paused by hand is not failing.
+	 * It paused itself after repeated failures, or it is enabled and its
+	 * latest run failed or it has no default bot. Pausing it by hand clears the alert.
 	 */
 	failing: Schema.Boolean,
 	/** Its latest run, by when it was accepted; null until it first runs. */

@@ -2,6 +2,7 @@ import type { Bot } from "@sugabots/contracts";
 import { Folder, type LucideIcon, Monitor, Settings2, Wrench, Zap } from "lucide-react";
 import { useModels } from "@/lib/bots.ts";
 import {
+	automationBotProblem,
 	type OwnerPage,
 	type ResourceOwner,
 	resourcePermissions,
@@ -72,7 +73,7 @@ export function useOwnerProblems(owner: ResourceOwner, automationFailed: boolean
 	const enabledModels = useModels().data?.models;
 	return {
 		settings: settingsProblem(owner, lead, enabledModels),
-		automations: automationFailed ? AUTOMATION_FAILED : undefined,
+		automations: automationFailed ? (automationBotProblem(owner) ?? AUTOMATION_FAILED) : undefined,
 	};
 }
 

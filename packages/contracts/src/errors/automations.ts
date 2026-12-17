@@ -63,7 +63,7 @@ export class AutomationTriggerRejected
 	}
 	get userMessage() {
 		if (this.reason === "noDefaultBot")
-			return userText`This automation needs a default bot. Add a bot to the project or ask a Manager to choose a default.`;
+			return userText`This automation needs a default bot. Ask a project Manager to choose one in Settings → Bots. If the list is empty, add a bot first.`;
 		return userText`That automation can't accept this trigger`;
 	}
 }

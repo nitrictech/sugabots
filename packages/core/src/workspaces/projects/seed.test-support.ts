@@ -41,8 +41,8 @@ const makeDefaultBot = (db: Executor, { workspaceId, slug, createdById }: Projec
 			.insert(bot)
 			.values({
 				workspaceId,
-				name: `Lead of ${slug}`,
-				handle: `lead-of-${slug}`,
+				name: `Bot for ${slug}`,
+				handle: `bot-for-${slug}`,
 				color: "sky",
 				eyes: "pill",
 				createdById,

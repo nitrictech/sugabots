@@ -60,13 +60,11 @@ export function resourcePermissions(owner: ResourceOwner): ResourcePermissions {
 	return "bot" in owner ? owner.bot.permissions.resources : owner.project.permissions.resources;
 }
 
-/**
- * The bot that works on the owner's chats and runs its automations: a bot
- * itself, or a project's default bot. Undefined until the roster has it.
- */
+/** The direct chat's bot or the project's current default, if any. */
 export function useDefaultBot(owner: ResourceOwner): Bot | undefined {
-	const lead = useBot("project" in owner ? owner.project.leadBotId : null);
-	return "bot" in owner ? owner.bot : lead;
+	const project = "project" in owner ? owner.project : undefined;
+	const selected = useBot(project?.leadBotId, project?.isMember ? project.id : undefined);
+	return "bot" in owner ? owner.bot : selected;
 }
 
 /** A missing default is distinct from a bot whose details are still loading. */

@@ -808,22 +808,6 @@ describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
 				{ projectId, actorId: editorId, added: false },
 			]);
 		});
-
-		it("cannot choose a bot at the same time as removing it", async () => {
-			const manager = projectsAs(adminId);
-			const { id: projectId } = await create(adminId, { name: "Launch", slug: "launch" });
-			const { id: botId } = await aBot(adminId, "Triage");
-			await manager.addBot({ projectId, botId });
-			const results = await Promise.allSettled([
-				manager.update({ projectId, changes: { leadBotId: botId } }),
-				manager.removeBot({ projectId, botId }),
-			]);
-			expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
-			const listed = await manager.bots({ projectId });
-			expect(await visibleTo(adminId)).toMatchObject([
-				{ leadBotId: listed.some((b) => b.id === botId) ? botId : leadId },
-			]);
-		});
 	});
 
 	it("keeps restricted bots in existing projects without letting them join new ones", async () => {

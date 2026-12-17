@@ -34,11 +34,11 @@ export function useChatBots(owner: ResourceOwner, runBotId?: string) {
 
 	function retry() {
 		void refetch();
-		// A new lead may already be in the list while the cached project still names the old one.
+		// The cached project can still name the previous default bot.
 		if (project && data) void queries.invalidateQueries(projectsQuery(project.workspaceId));
 	}
 
-	// A past run's bot may have left the project. Only the current lead must still belong.
+	// A past run's bot may have left the project. Only the current default must still belong.
 	return {
 		records: !runBotId && leadId && !lead ? undefined : bots,
 		projectBots,
@@ -83,7 +83,7 @@ export function useChatRecipients({
 }: {
 	memberId: string;
 	chatId: string;
-	/** Whether the member chooses which bots answer here; see `choosesBotsIn`. */
+	/** Whether a chosen bot can stay selected for the next message. */
 	choosesBots: boolean;
 	/** The project's bots, when the chat has loaded. */
 	projectBots: readonly BotParticipant[] | undefined;
@@ -141,26 +141,12 @@ export function useChatRecipients({
 }
 
 /**
- * Whether the member chooses which bots answer a message: in a
- * project's chat with more than its default bot, as the floor gives each bot a
- * message names, or replies to, its turn. With the lead alone, as in a bot's own
- * chats, the lead answers whichever it is, so there is nothing to choose;
- * and in an automation's feed only the lead ever answers.
- */
-export function choosesBotsIn(
-	kind: ChatKind | undefined,
-	projectBots: readonly BotParticipant[],
-): boolean {
-	return kind === "project_chat" && projectBots.length > 1;
-}
-
-/**
  * Who answers the message being written, by the floor's rule (`decideFloor`),
  * as the server decides it once the message is sent:
  * - `bots`: in a chat, the project's bots the message mentions, else the one
  *   it replies to; each must reply.
  * - `lead`: the project's default bot, which must reply.
- * - `leadMayReply`: in a chat, the draft mentions only members, so the lead reads
+ * - `leadMayReply`: in a chat, the draft mentions only members, so the default bot reads
  *   it and either replies or reacts 👀.
  * - `leadWontReply`: in an automation's feed, the draft mentions only members.
  * - `nobody`: no bot answers. In a chat, because the draft mentions only
@@ -302,7 +288,7 @@ function draftFloorOf(
 	}
 	const reason = floor.bots[0]?.reason;
 	if (lead && reason === "optional") return { kind: "leadMayReply", lead };
-	// In an automation's feed only the lead answers, whether the draft mentions it or not.
+	// In an automation's feed only the default bot answers, whether the draft mentions it or not.
 	if (lead && (reason === "default" || chatKind === "automation_feed" || chatKind === "run")) {
 		return { kind: "lead", lead };
 	}

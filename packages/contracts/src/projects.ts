@@ -190,7 +190,7 @@ export const newProjectSchema = Schema.Struct({
 	),
 	/** Public when left out. */
 	visibility: Schema.optional(projectVisibilitySchema),
-	/** Optionally add a Shared bot when creating the project. It becomes the default. */
+	/** Set the default bot. On creation this adds a Shared bot. On update it must already be listed. */
 	leadBotId: Schema.optional(uuidSchema),
 });
 

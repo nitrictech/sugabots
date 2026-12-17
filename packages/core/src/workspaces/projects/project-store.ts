@@ -552,16 +552,17 @@ export const removeProjectBots = Effect.fn("ProjectStore.removeProjectBots")(fun
 			)
 			.returning({ projectId: projectBot.projectId, botId: projectBot.botId }),
 	);
-	if (!removed.length) return;
 	yield* query((db) =>
 		db
 			.update(project)
 			.set({ leadBotId: null })
 			.where(and(affected, botId !== undefined ? eq(project.leadBotId, botId) : undefined)),
 	);
+	if (!removed.length) return false;
 	yield* query((db) =>
 		db.insert(projectBotChange).values(removed.map((row) => ({ ...row, actorId, added: false }))),
 	);
+	return true;
 });
 
 /** During a removal, the chosen Manager may already be a Contributor or may be joining. */

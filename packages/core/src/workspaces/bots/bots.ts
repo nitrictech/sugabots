@@ -52,7 +52,7 @@ import type {
 } from "../../proofs/workspace-permissions.ts";
 import { holdingModel } from "../../providers/model-providers/held-models.ts";
 import { ModelProviderStore } from "../../providers/model-providers/model-provider-store.ts";
-import { reachChanged } from "../../streams/reach-changes.ts";
+import { reachChanged, reachNarrowed } from "../../streams/reach-changes.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { defaultProjectOf } from "../projects/project-reads.ts";
 import { ProjectStore } from "../projects/project-store.ts";
@@ -245,12 +245,17 @@ export const make = Effect.gen(function* () {
 					yield* BotStore.lockForRemoval(workspace, bot.value);
 					const projectId = yield* defaultProjectOf(bot.value);
 					if (yield* projects.markDeleting(workspace, projectId)) {
-						yield* ProjectStore.removeProjectBots({
+						const removedFromProjects = yield* ProjectStore.removeProjectBots({
 							workspaceId: workspace,
 							botId: bot.value,
 							actorId: actor.memberId,
 						});
-						yield* outbox.publish([reachChanged(workspace, { kind: "bot", botId: bot.value })]);
+						// A project may have members who can't see the bot directly.
+						yield* outbox.publish([
+							removedFromProjects
+								? reachNarrowed(workspace)
+								: reachChanged(workspace, { kind: "bot", botId: bot.value }),
+						]);
 					}
 					return projectId;
 				}),

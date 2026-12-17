@@ -603,7 +603,8 @@ describe("a project's automation feed, at its own address", () => {
 		expect(router.state.location.pathname).toBe(feedPage);
 	});
 
-	it("shows its feed under the project's automations, run by the project's lead", async () => {
+	it("shows the project's default bot in the feed even when only the project lists it", async () => {
+		servePrivateBots();
 		mount(feedPage);
 
 		const automations = await screen.findByRole("link", { name: "Automations" });
@@ -611,7 +612,7 @@ describe("a project's automation feed, at its own address", () => {
 		await screen.findByText(`Runs as ${lead.name}. Each run posts here.`);
 	});
 
-	it("says only the lead answers in its feed, whichever other bot is mentioned", async () => {
+	it("says only the default bot answers in its feed, whichever other bot is mentioned", async () => {
 		mount(feedPage);
 		const composer = await screen.findByLabelText(`Message ${lead.name} about this automation`);
 
@@ -730,12 +731,14 @@ describe("a project's automation feed, at its own address", () => {
 		).toBeNull();
 	});
 
-	it("sends a failed run in the feed to the project's connectors, not its default bot's", async () => {
+	it("keeps a failed run's connector link but offers no retry without a default bot", async () => {
+		client.api.projects.list.mockReturnValue(Effect.succeed([{ ...project, leadBotId: null }]));
 		serveFailedRun();
 		mount(feedPage);
 
 		const fix = await screen.findByRole("link", { name: "Fix connector" });
 		expect(fix.getAttribute("href")).toBe(`/suga/projects/${project.slug}/connectors`);
+		expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
 	});
 
 	it("offers no Retry on a failed run to a viewer, who may not run it", async () => {
