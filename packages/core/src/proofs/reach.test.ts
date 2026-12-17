@@ -273,16 +273,24 @@ describe("reach and what it permits", () => {
 			expect(await changesChat(compaction, a.chat)).toBe("ActionForbidden");
 		});
 
-		it("lets a viewer's own Personal Assistant change its own chats, but nothing elsewhere it reaches for them", async () => {
-			const { a } = world;
-			const assistant = await seedBot(a.workspace, { assistantOf: a.vi, visibility: "personal" });
-			const ownChat = await seedProjectChat(a.workspace, assistant.defaultProject, a.vi);
-			const visAssistant = await as.botFor(a.vi, assistant.id, ownChat);
+		it.each(["personal bot", "Personal Assistant"])(
+			"lets a viewer's own %s change its own chats, but nothing elsewhere it reaches for them",
+			async (kind) => {
+				const { a } = world;
+				const own = await seedBot(
+					a.workspace,
+					kind === "Personal Assistant"
+						? { assistantOf: a.vi, visibility: "personal" }
+						: { createdById: a.vi, visibility: "personal" },
+				);
+				const ownChat = await seedProjectChat(a.workspace, own.defaultProject, a.vi);
+				const visBot = await as.botFor(a.vi, own.id, ownChat);
 
-			expect(await changesChat(visAssistant, ownChat)).toBe("ok");
-			expect(await reachesChat(visAssistant, a.chat)).toBe("ok");
-			expect(await changesChat(visAssistant, a.chat)).toBe("ActionForbidden");
-		});
+				expect(await changesChat(visBot, ownChat)).toBe("ok");
+				expect(await reachesChat(visBot, a.chat)).toBe("ok");
+				expect(await changesChat(visBot, a.chat)).toBe("ActionForbidden");
+			},
+		);
 
 		it("lets the owner and admins manage a project members made, and a bot's managers its default project", async () => {
 			const { a } = world;
