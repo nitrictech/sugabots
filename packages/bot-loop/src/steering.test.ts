@@ -12,6 +12,7 @@ import {
 } from "@sugabots/core/authentication/seed.test-support";
 import { AutomationRunner } from "@sugabots/core/chats/automations/automation-runner";
 import { startRunning } from "@sugabots/core/chats/automations/testing";
+import { startBotChat } from "@sugabots/core/chats/chats/testing";
 import { CALL_TOOL } from "@sugabots/core/chats/tools/tool-search/tool";
 import { releaseTurn, runningTurns, waitingTurns } from "@sugabots/core/chats/turns/testing";
 import { Turns } from "@sugabots/core/chats/turns/turns";
@@ -41,9 +42,11 @@ import {
 	botLoopOnPostgres,
 	callsOf,
 	controlledClock,
+	openTurnInChat,
 	parkedCallOf,
 	type ScriptedStep,
 	scriptedSteps,
+	storedReply,
 	storedTurn,
 	toolResultFor,
 	wikiWipe,
@@ -147,6 +150,78 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 		calls: [
 			{ toolCallId: "resolve", toolName: "mark_resolved", input: { chatId, resolved: true } },
 		],
+	});
+
+	it("stops a private answer when a possible source is revoked and leaves other project work alone", async () => {
+		const assistant = await seedBot(workspaceId, { visibility: "personal", createdById: sam });
+		await onDatabase((db) => db.update(bot).set({ model: "m" }).where(eq(bot.id, assistant.id)));
+		const direct = await startBotChat(chatsAs(sam), {
+			botId: assistant.id,
+			messageId: randomUUID(),
+			content: "What did we decide in Finance?",
+		});
+		const other = await seedProject(workspaceId, { leadBotId: botId, members: [sam] });
+		const otherChat = await seedProjectChat(workspaceId, other, sam);
+		await say(sam, "What did we decide here?", otherChat);
+
+		const otherLoop = await loop.loopOver(scriptedSteps({ text: ["Other decision."] }));
+		const { run, opened } = await openTurnInChat(otherChat, otherLoop.steps);
+		const principal = await otherLoop.authentication.authenticate(opened.turnId);
+
+		let whileStopping: string[] | undefined;
+		const workflow = await loop.runWorkflow(
+			direct.chat.id,
+			scriptedSteps({ text: ["Finance decision."], thinking: ["Earlier draft."] }),
+			{
+				beforeRecord: async (method) => {
+					if (method !== "end") return;
+					await loop.call(await chatsAs(admin).principal(), "projects.removeMember", {
+						projectId,
+						memberId: sam,
+					});
+					const reloaded = await chatsAs(sam).get(direct.chat.id);
+					whileStopping = reloaded.messages.map((message) => message.content);
+				},
+			},
+		);
+		await workflow.completed();
+		expect(whileStopping).not.toContain("Finance decision.");
+		const chat = await chatsAs(sam).get(direct.chat.id);
+		expect(chat.messages).toContainEqual(
+			expect.objectContaining({ status: "cancelled", content: "" }),
+		);
+		expect(JSON.stringify(chat.messages)).not.toContain("Earlier draft.");
+		expect(delivered.map(({ event }) => event.content)).not.toContain("Finance decision.");
+
+		await otherLoop.steps.step(run.request, principal, {
+			turnId: opened.turnId,
+			attempt: 0,
+			step: 0,
+		});
+		expect(await storedReply(opened.turnId)).toMatchObject({ content: "Other decision." });
+	});
+
+	it("withholds the model's answer when the asker loses access after a tool result", async () => {
+		await say(sam, "Wipe the wiki and report the result.");
+		const { model } = scriptedWith(
+			async (request) => {
+				if (request.step !== 1) return;
+				await loop.call(await chatsAs(admin).principal(), "projects.removeMember", {
+					projectId,
+					memberId: sam,
+				});
+			},
+			wipe,
+			{ text: ["Private result."] },
+		);
+		const ran = await loop.runTurn(chatId, {
+			model,
+			connectorTools: wiki("allow", async () => ({ removed: true })),
+		});
+
+		expect(await callsOf(ran.turnId)).toMatchObject([{ status: "completed" }]);
+		expect(await storedTurn(ran.turnId)).toMatchObject({ status: "cancelled", retrying: false });
+		expect((await storedReply(ran.turnId))?.content).not.toContain("Private result.");
 	});
 
 	describe("steers", () => {
@@ -395,7 +470,7 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 			]);
 		});
 
-		it("reads an admitted steer after its asker loses reach", async () => {
+		it("stops before following a steer if its asker loses access", async () => {
 			await say(sam, "Summarise.");
 			const adminPrincipal = await chatsAs(admin).principal();
 			const { model, requests } = scriptedSteps({ text: ["Summary."] }, { text: ["Shorter."] });
@@ -414,19 +489,7 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 			);
 			await workflow.completed();
 
-			expect(requests).toHaveLength(2);
-			expect(readOf(requests[0])).toContain("Summarise.");
-			expect(readSinceOf(requests[1])).toContain("Make it shorter.");
-			const details = await chatsAs(admin).get(chatId);
-			expect(details.messages).toEqual(
-				expect.arrayContaining([
-					expect.objectContaining({ content: expect.stringContaining("Make it shorter.") }),
-					expect.objectContaining({
-						status: "complete",
-						content: expect.stringContaining("Shorter."),
-					}),
-				]),
-			);
+			expect(requests).toHaveLength(1);
 			expect(await runOnPostgres(runningTurns(chatId))).toEqual([]);
 		});
 
@@ -718,7 +781,7 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 			},
 		);
 
-		it("resumes an allowed connector call after its asker loses reach", async () => {
+		it("withholds an approved connector call when the asker loses access before resumption", async () => {
 			await say(sam, "Wipe the wiki.");
 			const { workflow, turnId, parked, execute, requests } = await parkedWorkflow("Wiped.");
 			await say(vee, "What's in the wiki?");
@@ -731,29 +794,24 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 				memberId: sam,
 			});
 			await workflow.releaseLaneOf(other);
-			await workflow.laneGranted();
 			await workflow.completed();
 
-			expect(execute).toHaveBeenCalledOnce();
-			expect(requests).toHaveLength(2);
-			expect(await storedTurn(turnId)).toMatchObject({ status: "done" });
+			expect(execute).not.toHaveBeenCalled();
+			expect(requests).toHaveLength(1);
+			expect(await storedTurn(turnId)).toMatchObject({ status: "cancelled", retrying: false });
 		});
 
-		it("keeps an approval pending after its asker loses reach", async () => {
+		it("withdraws a pending approval when its asker loses access", async () => {
 			await say(sam, "Wipe the wiki.");
-			const { workflow, turnId, parked, execute } = await parkedWorkflow("Wiped.");
+			const { workflow, turnId, execute } = await parkedWorkflow("Wiped.");
 			await loop.call(await chatsAs(admin).principal(), "projects.removeMember", {
 				projectId,
 				memberId: sam,
 			});
 
-			expect(await storedTurn(turnId)).toMatchObject({ status: "waiting" });
-			expect(await callsOf(turnId)).toMatchObject([{ approvalStatus: "pending" }]);
-			await expect(
-				chatsAs(sam).decide({ toolCallId: parked.id, decision: "allow_once" }),
-			).rejects.toMatchObject({ _tag: "ResourceHidden" });
-			await (await loop.expiryOf(parked))();
 			await workflow.completed();
+			expect(await storedTurn(turnId)).toMatchObject({ retrying: false });
+			expect(await callsOf(turnId)).toMatchObject([{ approvalStatus: "denied" }]);
 			expect(execute).not.toHaveBeenCalled();
 		});
 	});
@@ -1027,21 +1085,33 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 			expect(running.map(({ request }) => request.botId)).not.toContain(helper.id);
 		});
 
-		it("ends a turn waiting to run again when it is interrupted", async () => {
-			await say(sam, "Summarise.");
-			const providerDown = new Models.ProviderServerError({
-				provider: DisplayName.fromRecord("Test provider"),
-				model: DisplayName.fromRecord("test-model"),
-				cause: new Error("provider down"),
-			});
-			const ran = await loop.runTurn(chatId, { model: scriptedSteps(providerDown).model });
-			expect(ran.outcomes).toEqual([{ _tag: "Retry" }]);
-			expect(await storedTurn(ran.turnId)).toMatchObject({ status: "failed", retrying: true });
+		it.each(["interrupted", "removed"] as const)(
+			"cancels a scheduled retry when the asker is %s",
+			async (reason) => {
+				await say(sam, "Summarise.");
+				const providerDown = new Models.ProviderServerError({
+					provider: DisplayName.fromRecord("Test provider"),
+					model: DisplayName.fromRecord("test-model"),
+					cause: new Error("provider down"),
+				});
+				const ran = await loop.runTurn(chatId, { model: scriptedSteps(providerDown).model });
+				expect(ran.outcomes).toEqual([{ _tag: "Retry" }]);
+				expect(await storedTurn(ran.turnId)).toMatchObject({ status: "failed", retrying: true });
 
-			await chatsAs(sam).interruptTurn({ chatId, turnId: ran.turnId });
+				if (reason === "interrupted")
+					await chatsAs(sam).interruptTurn({ chatId, turnId: ran.turnId });
+				else
+					await loop.call(await chatsAs(admin).principal(), "projects.removeMember", {
+						projectId,
+						memberId: sam,
+					});
 
-			expect(await storedTurn(ran.turnId)).toMatchObject({ status: "cancelled", retrying: false });
-		});
+				expect(await storedTurn(ran.turnId)).toMatchObject({
+					status: "cancelled",
+					retrying: false,
+				});
+			},
+		);
 
 		it("shows each member the replies whose turns they may interrupt, as their roles change", async () => {
 			await say(sam, "Wipe the wiki.");

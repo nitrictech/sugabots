@@ -1,7 +1,6 @@
 import { userText } from "@sugabots/errors";
 import { describe, expect, it } from "vitest";
 import {
-	ENDED_BEFORE_IT_RAN,
 	FollowUp,
 	gaveUpAfter,
 	MAX_TURN_RUNS,
@@ -266,8 +265,6 @@ describe("ending a turn asked to end", () => {
 	it.each([
 		["interrupted", TURN_INTERRUPTED],
 		["run_ended", RUN_ENDED],
-		["lost_reach", ENDED_BEFORE_IT_RAN],
-		["approval_expired", ENDED_BEFORE_IT_RAN],
 	] as const)("tells members of its unfinished calls why, when it was %s", (endRequested, said) => {
 		const asked = turn({ status: "waiting", endRequested });
 		const ended = { _tag: "Next", state: { ...asked, status: "cancelled" } };
@@ -283,7 +280,12 @@ describe("ending a turn asked to end", () => {
 	});
 
 	it("keeps the first reason it was asked to end for", () => {
-		expect(transition(turn({ endRequested: "run_ended" }), TurnEvent.Interrupt())).toMatchObject({
+		expect(
+			transition(
+				turn({ endRequested: "run_ended" }),
+				TurnEvent.Interrupt({ request: "interrupted" }),
+			),
+		).toMatchObject({
 			state: { endRequested: "run_ended" },
 		});
 	});

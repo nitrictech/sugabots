@@ -31,8 +31,10 @@ import {
 	seedBot,
 	seedComputer,
 	seedMember,
+	seedMessage,
 	seedProject,
 	seedProjectChat,
+	seedTurnAnswering,
 	seedWorkspace,
 } from "../authentication/seed.test-support.ts";
 import { chatServicesForTests } from "../chats/testing.ts";
@@ -42,7 +44,7 @@ import { Audience } from "../database/events/audience.ts";
 import { EventBus } from "../database/events/bus.ts";
 import { EventOutbox } from "../database/events/outbox.ts";
 import { EventStore } from "../database/events/store.ts";
-import { bot, event, projectMember, session } from "../database/schema.ts";
+import { bot, event, projectMember, session, turn } from "../database/schema.ts";
 import {
 	closeDatabase,
 	holdTransaction,
@@ -776,7 +778,7 @@ describe.skipIf(!process.env.DATABASE_URL)("following streams, which prove again
 		expect(await chat.next()).toEqual({ seq: expect.any(Number), event: changed });
 	});
 
-	it("sends a live message delta with its execution and without an event id", async () => {
+	it("sends live reply text only while the subscriber can still read the chat", async () => {
 		const world = await staffed();
 		const chat = await following(await signedIn.member(world.ed), "events.followChat", {
 			chatId: world.chat,
@@ -793,6 +795,38 @@ describe.skipIf(!process.env.DATABASE_URL)("following streams, which prove again
 		await bus.publish(chatStream(world.chat), event);
 
 		expect(await chat.next()).toEqual({ event });
+
+		// A change can commit before the stream hears about it.
+		await takeEdOut(world);
+		await bus.publish(chatStream(world.chat), event);
+		expect(await chat.next()).toBe("ended");
+	});
+
+	it("drops a queued private answer after a source is revoked, but delivers the cancellation", async () => {
+		const { ed, mine, workspace } = await staffed();
+		const chatId = await seedProjectChat(workspace, mine.defaultProject, ed);
+		const id = await seedTurnAnswering(chatId, mine.id, { member: ed });
+		const messageId = await seedMessage(chatId, { bot: mine.id, turn: id });
+		const chat = await following(await signedIn.member(ed), "events.followChat", { chatId });
+		onTestFinished(() => chat.close());
+		await onDatabase((db) =>
+			db.update(turn).set({ endRequested: "lost_reach" }).where(eq(turn.id, id)),
+		);
+		// The turn lost a source while its text was in transit. Ed still reaches this chat.
+		await bus.publish(
+			chatStream(chatId),
+			streamEvent("message.delta", { chatId, messageId, execution: 1, text: "Private", offset: 0 }),
+		);
+		const ended = streamEvent("message.completed", {
+			chatId,
+			messageId,
+			execution: 1,
+			status: "cancelled",
+			content: "",
+			finishedAt: new Date().toISOString(),
+		});
+		await commit(chatStream(chatId), ended);
+		expect(await chat.next()).toMatchObject({ event: ended });
 	});
 
 	describe("who hears what on a workspace's stream", () => {
@@ -1086,11 +1120,9 @@ describe.skipIf(!process.env.DATABASE_URL)("following streams, which prove again
 			catchUp: Duration.Input,
 			{
 				clockOverride,
-				followed = workspaceStream(world.workspace),
 				principal: signedInPrincipal,
 			}: {
 				readonly clockOverride?: Clock.Clock;
-				readonly followed?: EventStream;
 				readonly principal?: MemberSession;
 			} = {},
 		) => {
@@ -1101,7 +1133,7 @@ describe.skipIf(!process.env.DATABASE_URL)("following streams, which prove again
 				Effect.flatMap(Streams.Service, (streams) =>
 					streams.follow({
 						principal,
-						stream: followed,
+						stream: workspaceStream(world.workspace),
 						since: undefined,
 						workspace: world.workspace,
 						prove,
@@ -1215,64 +1247,6 @@ describe.skipIf(!process.env.DATABASE_URL)("following streams, which prove again
 			} finally {
 				finishWatching.resolve();
 			}
-		});
-
-		it("sends no reply text after a change of reach it has heard of until it has proved again", async () => {
-			const world = await staffed();
-			const provingAgain = Promise.withResolvers<void>();
-			const refuse = Promise.withResolvers<void>();
-			let proofs = 0;
-			const running = await followWith(
-				world,
-				Effect.flatMap(
-					Effect.promise(async () => {
-						proofs += 1;
-						if (proofs <= 2) return true;
-						provingAgain.resolve();
-						await refuse.promise;
-						return false;
-					}),
-					(reached) =>
-						reached
-							? Effect.succeed<Streams.Hearing>({
-									kind: "chat",
-									workspace: world.workspace,
-									chat: world.chat,
-								})
-							: Effect.fail(new ResourceHidden({ resource: "chat" })),
-				),
-				"10 seconds",
-				{ followed: chatStream(world.chat) },
-			);
-			const reader = Stream.toReadableStream(running.stream).getReader();
-			onTestFinished(() => reader.cancel());
-			await commit(chatStream(world.chat), streamEvent("chat.changed", { chatId: world.chat }));
-			expect((await reader.read()).value?.event.type).toBe("chat.changed");
-
-			await takeEdOut(world);
-			await commit(workspaceStream(world.workspace), jChanged(world));
-			await bus.publish(
-				chatStream(world.chat),
-				streamEvent("message.delta", {
-					chatId: world.chat,
-					messageId: randomUUID(),
-					offset: 0,
-					text: "secret",
-					execution: 1,
-				}),
-			);
-			const read = reader.read();
-			try {
-				expect(
-					await Promise.race([
-						provingAgain.promise.then(() => "proving again"),
-						read.then((next) => next.value?.event.type),
-					]),
-				).toBe("proving again");
-			} finally {
-				refuse.resolve();
-			}
-			expect((await read).done).toBe(true);
 		});
 
 		it("ends the stream at session expiry when a session read is stalled", async () => {

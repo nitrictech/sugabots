@@ -413,7 +413,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				);
 				const other = await seedBot(workspaceId, {
 					visibility: startsPrivate ? "private" : "public",
-					createdById: adminId,
+					createdById: editor,
 					members: startsPrivate ? [editor] : [],
 				});
 				const projectId = await seedProject(workspaceId, {

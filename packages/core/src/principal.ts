@@ -9,11 +9,10 @@
  * is frozen, and so is every object it holds.
  */
 
-import type { WorkspaceRole } from "@sugabots/contracts";
 import type { ProjectFacts } from "./proofs/facts.ts";
 
 export interface TurnAdmission {
-	readonly role: WorkspaceRole | null;
+	/** Empty for member bounds. A chat always includes the bot taking the turn. */
 	readonly chatProjectBotIds: readonly string[];
 	readonly projects: Readonly<Record<string, AdmittedProject>>;
 }
@@ -24,7 +23,6 @@ export interface StoredTurnAdmission extends TurnAdmission {
 
 export interface AdmittedProject {
 	readonly project: Pick<ProjectFacts, "defaultOf">;
-	readonly inProject: boolean;
 	readonly memberReaches: boolean;
 	readonly botReaches: boolean;
 }

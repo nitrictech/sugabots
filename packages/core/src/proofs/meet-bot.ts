@@ -38,23 +38,18 @@ export const meetBot = (principal: Principal, bot: BotRecord) =>
 					mayManage: "always",
 				};
 			}
+			case "AutomationRun":
 			case "BotForAsker": {
 				if (principal.workspace !== bot.workspace) return { kind: "none" };
-				const { bounds } = principal;
+				const { bounds, admission } = principal;
 				const own = bot.id === principal.bot;
-				if (
-					bounds.kind === "chat" &&
-					!own &&
-					!(
-						principal.admission?.chatProjectBotIds.includes(bot.id) ??
-						(yield* query((db) => projectHasBot(db, bounds.project, bot.id)))
-					)
-				) {
-					return { kind: "none" };
+				if (bounds.kind === "chat" && !own) {
+					if (admission && !admission.chatProjectBotIds.includes(bot.id)) return { kind: "none" };
+					if (!(yield* query((db) => projectHasBot(db, bounds.project, bot.id))))
+						return { kind: "none" };
 				}
-				const role = principal.admission
-					? (principal.admission.role ?? undefined)
-					: yield* query((db) => roleIn(db, bot.workspace, principal.asker));
+				if (principal._tag === "AutomationRun") return { kind: "run" };
+				const role = yield* query((db) => roleIn(db, bot.workspace, principal.asker));
 				const actor = workspaceActor(principal, actorOf(principal.asker, role));
 				if (bounds.kind === "member") {
 					return { kind: "member", actor, mayManage: "always" };
@@ -65,15 +60,6 @@ export const meetBot = (principal: Principal, bot: BotRecord) =>
 					actor,
 					mayManage: inOwnChats ? "ownChats" : "never",
 				};
-			}
-			case "AutomationRun": {
-				if (principal.workspace !== bot.workspace) return { kind: "none" };
-				const { project } = principal.bounds;
-				const withinBounds =
-					bot.id === principal.bot ||
-					(principal.admission?.chatProjectBotIds.includes(bot.id) ??
-						(yield* query((db) => projectHasBot(db, project, bot.id))));
-				return withinBounds ? { kind: "run" } : { kind: "none" };
 			}
 			default:
 				return { kind: "none" };

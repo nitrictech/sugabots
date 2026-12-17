@@ -265,7 +265,7 @@ export const make = Effect.gen(function* () {
 				yield* projects.markDeleting(workspaceId, assistant.id);
 			}
 			// Before the membership goes, taking the assistants' turns with it.
-			yield* withdrawals.afterDeletionStarts(lock);
+			yield* withdrawals.afterAccessChange(lock);
 			if (yield* anyHasComputer(workspaceId, assistants)) return { cleanupPending: true };
 			yield* deleteMembership(departing);
 			return { cleanupPending: false };

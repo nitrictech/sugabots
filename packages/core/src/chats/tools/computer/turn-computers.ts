@@ -277,6 +277,8 @@ export const make = Effect.gen(function* () {
 				open: async () => {
 					const opened = await opening(checkedProvider);
 					await run(projectComputers.checkSettings(project, checkedProvider.id, opened));
+					if (!(await run(operation("forStep", canAskForComputer(principal)))))
+						throw new ComputerUseEnded();
 					return opened;
 				},
 			});

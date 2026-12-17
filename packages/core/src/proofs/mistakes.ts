@@ -1277,10 +1277,10 @@ declare const approvalExpiryWork: DoesStoredWork<"principal", "approval", "appro
 export const approvalWithdrawalMistakes = underWorkspaceLock(principal, "workspace", (lock) =>
 	Effect.gen(function* () {
 		// @ts-expect-error TS2740 [from type 'HoldsWorkspaceLock<unknown, unknown>'] Withdrawing approvals after reach changes requires the workspace lock.
-		yield* approvalWithdrawals.afterDeletionStarts(lock.workspace);
+		yield* approvalWithdrawals.afterAccessChange(lock.workspace);
 		// @ts-expect-error TS2345 [parameter of type 'DoesStoredWork<"principal", "routine", "approvalExpiry">] Approval expiry requires approval-expiry work.
 		yield* approvalWithdrawals.expire(routineWork);
-		yield* approvalWithdrawals.afterDeletionStarts(lock);
+		yield* approvalWithdrawals.afterAccessChange(lock);
 		yield* approvalWithdrawals.expire(approvalExpiryWork);
 	}),
 );

@@ -1,5 +1,6 @@
 import { projectsContracts } from "@sugabots/contracts/operations/projects";
 import { Effect } from "effect";
+import { Turns } from "../../chats/turns/turns.ts";
 import { proveCanChangeProjectMembers } from "../../proofs/project-permissions.ts";
 import { named } from "../../proofs/proof.ts";
 import { proveReachesProject } from "../../proofs/reaches-project.ts";
@@ -13,6 +14,7 @@ export const removeMember = defineOperation(
 	(principal, input) =>
 		Effect.gen(function* () {
 			const projects = yield* Projects.Service;
+			const withdrawals = yield* Turns.ApprovalWithdrawals.Service;
 			return yield* underProjectsLock(principal, input.projectId, (lock) =>
 				named(input.projectId, input.memberId, (project, member) =>
 					Effect.gen(function* () {
@@ -22,7 +24,7 @@ export const removeMember = defineOperation(
 						);
 						return yield* projects.removeMember(canChange, member);
 					}),
-				),
+				).pipe(Effect.tap(() => withdrawals.afterAccessChange(lock))),
 			);
 		}),
 );

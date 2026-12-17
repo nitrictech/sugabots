@@ -10,7 +10,7 @@ import {
 	workspaceStream,
 } from "@sugabots/contracts";
 import type { Delivery, StreamCursor } from "@sugabots/contracts/operations/events";
-import { eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import {
 	Cause,
 	Clock,
@@ -32,7 +32,7 @@ import { Audience } from "../database/events/audience.ts";
 import { EventBus } from "../database/events/bus.ts";
 import { CONTROL_EVENT_TYPES } from "../database/events/sql.ts";
 import { EventStore } from "../database/events/store.ts";
-import { bot, member, placedChat, project } from "../database/schema.ts";
+import { bot, member, message, placedChat, project, turn } from "../database/schema.ts";
 import { isUuid } from "../ids/ids.ts";
 import { isStillNews, mayStillBeTold } from "../notifications/recipients.ts";
 import type { Running } from "../operations/operation.ts";
@@ -51,9 +51,8 @@ import { processLayer, Tier } from "../tiers.ts";
  * It proves again, naming its values afresh, on each change of who reaches
  * what in its workspace (a `reach.changed` event), and ends once a proof is
  * refused, its session ends (a `session.ended` event) or its session expires.
- * What it sends is decided by its last proof alone, but for a notification on
- * a member's own stream, which is checked as it is sent: the entrypoint
- * decides nothing about who hears what.
+ * Chat streams check the session and membership again as each batch leaves
+ * the queue. Notifications on a member's own stream are checked as they are sent.
  *
  * Two things keep it honest, apart from each other:
  *
@@ -406,6 +405,36 @@ export const make = Effect.gen(function* () {
 			}
 		}).pipe(Effect.ensuring(life.end), Effect.scoped, Effect.raceFirst(Deferred.await(life.ended)));
 
+	// A private chat can still be readable after the turn lost access to a
+	// source project. Drop queued text and tool output, but let clients clear the draft.
+	const withoutRevokedReplies = (batch: readonly Delivery[]) =>
+		Effect.gen(function* () {
+			const ids = new Set<string>();
+			for (const { event } of batch) {
+				if (typeof event.messageId === "string" && isUuid(event.messageId))
+					ids.add(event.messageId);
+			}
+			if (ids.size === 0) return batch;
+			const revoked = yield* operation(
+				"follow",
+				query((db) =>
+					db
+						.select({ id: message.id })
+						.from(message)
+						.innerJoin(turn, eq(turn.id, message.turnId))
+						.where(and(inArray(message.id, [...ids]), eq(turn.endRequested, "lost_reach"))),
+				),
+			);
+			if (!revoked.length) return batch;
+			return batch.filter(
+				({ event }) =>
+					(event.type === "message.completed" &&
+						event.status === "cancelled" &&
+						event.content === "") ||
+					!revoked.some(({ id }) => id === event.messageId),
+			);
+		});
+
 	/** The project the chat `chatId` is in, if it is in one. */
 	const projectOfChat = (chatId: string) =>
 		operation(
@@ -693,10 +722,8 @@ export const make = Effect.gen(function* () {
 						const next = yield* Queue.take(woken);
 						if (next.kind === "unstored") {
 							unstoredHeld -= 1;
-							// Stored events this process heard of before it were queued ahead of
-							// it and read first, so a change of reach heard of applies to the
-							// reply text after it. One stored but not yet heard of here is read
-							// when it is, or when the watcher next checks.
+							// Feed order handles changes already heard. The reader also checks
+							// access before handing the next batch to the subscriber.
 							if (!(yield* send(yield* decide(next.delivery)))) return;
 							continue;
 						}
@@ -710,7 +737,16 @@ export const make = Effect.gen(function* () {
 				const ended = Deferred.await(life.ended);
 				return {
 					stream: Stream.fromQueue(outbox).pipe(
-						Stream.takeWhile(() => !Deferred.isDoneUnsafe(life.ended)),
+						// A revocation can commit while delivery is queued or before its event reaches this process.
+						Stream.chunks,
+						Stream.takeWhileEffect(() => {
+							if (Deferred.isDoneUnsafe(life.ended)) return Effect.succeed(false);
+							return first.kind === "chat"
+								? Effect.map(life.proveAgain(), Exit.isSuccess)
+								: Effect.succeed(true);
+						}),
+						Stream.mapEffect(withoutRevokedReplies),
+						Stream.flatMap(Stream.fromIterable),
 						Stream.interruptWhen(ended),
 					),
 					ended,
