@@ -99,6 +99,19 @@ export const botsContracts = {
 			reason: "A Personal Assistant's workspace guide lists the bots its member reaches.",
 		},
 	}),
+	"bots.open": OperationContract.make("bots.open", {
+		description:
+			"Open your private chats and resources with this bot, creating your personal project on first use.",
+		input: aBot,
+		output: Schema.Struct({ projectId: uuidSchema }),
+		errors: refusals,
+		changes: true,
+		http: { kind: "offered", method: "PUT", path: "/bots/:botId/personal-project" },
+		botLoop: {
+			kind: "heldBack",
+			reason: "Only a signed-in member can open their own direct chats.",
+		},
+	}),
 	"bots.create": OperationContract.make("bots.create", {
 		description:
 			"Make a public, private or personal bot on a model the workspace offers, pinned for you. The workspace's owner, admins and editors can do this. Without instructions the bot starts by interviewing you to write them.",

@@ -197,7 +197,11 @@ describe("project actions", () => {
 		"checks %s against the project role and workspace membership",
 		(permission) => {
 			const allows = (role: WorkspaceRole | undefined, projectRole: ProjectRole | null) =>
-				mayInProject(actor(role), permission, { projectRole, defaultOf: null });
+				mayInProject(actor(role), permission, {
+					projectRole,
+					defaultOf: null,
+					personalMemberId: null,
+				});
 			for (const role of ["owner", "admin", "editor"] as const) {
 				expect(allows(role, "manager"), role).toBe(true);
 				expect(allows(role, "contributor"), role).toBe(PROJECT_ACCESS[permission] !== "managers");
@@ -211,7 +215,11 @@ describe("project actions", () => {
 
 describe("a bot's default project", () => {
 	/** A bot's default project, as its bot's facts decide it. */
-	const defaultProjectOf = (bot: BotFacts) => ({ projectRole: null, defaultOf: bot });
+	const defaultProjectOf = (bot: BotFacts) => ({
+		projectRole: null,
+		defaultOf: bot,
+		personalMemberId: null,
+	});
 
 	it("is reached by whoever reaches its bot, and by nobody else", () => {
 		const publicOne = defaultProjectOf(publicBotBy(BOB));

@@ -80,6 +80,7 @@ const botsInProject = new Map(projectsWithBots.map(({ project, bots }) => [proje
 
 /** One chat per bot, by the bot's id. */
 export function storyChatFor(bot: Bot): ProjectChat {
+	if (!bot.defaultProjectId) throw new Error("Open the bot before making a chat");
 	const suffix = bot.id.slice(-4);
 	return {
 		kind: "project_chat",

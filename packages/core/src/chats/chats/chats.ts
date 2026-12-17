@@ -16,7 +16,7 @@ import type {
 import { MessageRetryKeyConflict } from "@sugabots/contracts/errors/chats";
 import type { DeckHtmlUnreadable } from "@sugabots/contracts/errors/files";
 import { ApprovalRefused, ResourceHidden } from "@sugabots/contracts/errors/proofs";
-import { and, eq, isNotNull, isNull, notExists } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, notExists, or } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 import { query, serviceOperations, transaction } from "../../database/database.ts";
 import {
@@ -45,7 +45,7 @@ import type { ReachesChat } from "../../proofs/reaches-chat.ts";
 import type { ReachesProject } from "../../proofs/reaches-project.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { INTERVIEW_PROMPT } from "../../workspaces/bots/interview-prompt.ts";
-import { defaultProjectOf } from "../../workspaces/projects/project-reads.ts";
+import { ProjectStore } from "../../workspaces/projects/project-store.ts";
 import { AutomationStore } from "../automations/store.ts";
 import { ChatEvents } from "../chat-events.ts";
 import { ChatEvent } from "../events.ts";
@@ -199,7 +199,7 @@ export const make = Effect.gen(function* () {
 			? automations.setResolved(chat, resolved)
 			: chats.setResolved(chat, resolved);
 
-	/** The bot `botId`, when `memberId` made it and it is still due its interview: it has no chats. */
+	/** The bot `botId`, when `memberId` made it and has not started its setup chat. */
 	const dueInterview = (botId: string, memberId: string) =>
 		Effect.map(
 			query((db) =>
@@ -216,7 +216,14 @@ export const make = Effect.gen(function* () {
 								db
 									.select({ id: placedChat.id })
 									.from(placedChat)
-									.where(and(eq(placedChat.kind, "project_chat"), eq(placedChat.botId, botId))),
+									.innerJoin(project, eq(project.id, placedChat.projectId))
+									.where(
+										and(
+											eq(placedChat.kind, "project_chat"),
+											eq(project.defaultOfBotId, botId),
+											or(isNull(project.personalMemberId), eq(project.personalMemberId, memberId)),
+										),
+									),
 							),
 						),
 					)
@@ -341,7 +348,7 @@ export const make = Effect.gen(function* () {
 		});
 
 	return Service.of({
-		startInterview: (isMember, _reach, canManage) =>
+		startInterview: (isMember, reach, canManage) =>
 			operation(
 				"startInterview",
 				transaction(
@@ -350,7 +357,7 @@ export const make = Effect.gen(function* () {
 						if (!due) return null;
 						const interview = yield* chats.startChat({
 							workspaceId: canManage.workspace,
-							projectId: yield* defaultProjectOf(due.id),
+							projectId: yield* ProjectStore.personalProjectFor(reach.facts, isMember.member),
 							startedById: isMember.member,
 							title: `Setting up ${due.name}`,
 						});
@@ -497,7 +504,12 @@ export const make = Effect.gen(function* () {
 							title,
 							brief,
 							workspaceId: mayBrief.workspace,
-							projectId: mayBrief.project,
+							projectId:
+								mayBrief.project ??
+								(yield* ProjectStore.personalProjectFor(
+									{ id: botId, workspace: mayBrief.workspace, name: mayBrief.name },
+									mayBrief.asker,
+								)),
 							recipientBotId: botId,
 							startedById: mayBrief.asker,
 							briefingBotId: mayBrief.briefingBot,

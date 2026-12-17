@@ -35,7 +35,11 @@ export const relations = defineRelations(schema, (r) => ({
 	},
 	bot: {
 		// None for a system bot.
-		defaultProject: r.one.project({ from: r.bot.id, to: r.project.defaultOfBotId }),
+		defaultProject: r.one.project({
+			from: r.bot.id,
+			to: r.project.defaultOfBotId,
+			where: { personalMemberId: { isNull: true } },
+		}),
 	},
 	project: {
 		bots: r.many.bot({

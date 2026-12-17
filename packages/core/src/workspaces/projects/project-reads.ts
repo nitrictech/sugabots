@@ -127,7 +127,11 @@ const projectHeadcounts = (projectIds: readonly string[]) =>
  */
 export const defaultProjectOf = (botId: string) =>
 	query((db) =>
-		db.select({ id: project.id }).from(project).where(eq(project.defaultOfBotId, botId)).limit(1),
+		db
+			.select({ id: project.id })
+			.from(project)
+			.where(and(eq(project.defaultOfBotId, botId), isNull(project.personalMemberId)))
+			.limit(1),
 	).pipe(
 		Effect.flatMap(([row]) =>
 			row ? Effect.succeed(row.id) : Effect.die(new Error(`Bot ${botId} has no default project`)),

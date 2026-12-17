@@ -177,7 +177,10 @@ export const make = Effect.gen(function* () {
 					usesComputer: speaker.usesComputer,
 					naturalBrowsing: speaker.naturalBrowsing,
 					color: speaker.color,
-					defaultProjectId: speaker.defaultProject?.id ?? null,
+					defaultProjectId:
+						loaded.project?.defaultOfBotId === speaker.id
+							? loaded.project.id
+							: (speaker.defaultProject?.id ?? null),
 				},
 				projectId: loaded.projectId,
 				reason: request.reason,

@@ -62,7 +62,7 @@ export function ToolApprovalCard({
 	const review = useReviewToolCall(chatId, call.approval?.id);
 	const [reviewing, setReviewing] = useState(false);
 	const answerable = awaitsApproval(call) && canApprove;
-	const boundConnector = useApprovalConnector(call, projectId, bot.id, answerable);
+	const boundConnector = useApprovalConnector(call, projectId, answerable);
 	const connector = call.approval?.connector ? boundConnector : legacyConnector;
 	const { handle, name } = splitToolKey(call.tool);
 	const where = handle ? connectorLabel(handle, connector?.name) : "";

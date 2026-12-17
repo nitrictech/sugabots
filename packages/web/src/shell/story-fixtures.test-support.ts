@@ -59,8 +59,8 @@ function bot(
 	color: BotColor,
 	eyes: BotEyes = "pill",
 	shape: BotShape = "circle",
-	extra: Partial<Bot> = {},
-): Bot {
+	extra: Partial<Bot & { defaultProjectId: string }> = {},
+): Bot & { defaultProjectId: string } {
 	next += 1;
 	return {
 		id: `0199a3a0-0000-7000-8000-0000000001${String(next).padStart(2, "0")}`,

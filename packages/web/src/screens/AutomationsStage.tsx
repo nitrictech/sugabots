@@ -183,7 +183,7 @@ function AutomationFeed({
 	parent: StageParent;
 	trailing: ReactNode;
 }) {
-	const opened = useOpenAutomationFeed(bot.defaultProjectId, automationId);
+	const opened = useOpenAutomationFeed(bot.defaultProjectId ?? undefined, automationId);
 	const keys = usePanelKeys<HTMLElement>(parent.onBack);
 	const [detailsOpen, setDetailsOpen] = useState(false);
 	return (

@@ -36,7 +36,7 @@ type BotsAutomation = { automation: Automation; bot: Bot };
 function placed(
 	n: number,
 	name: string,
-	bot: Bot,
+	bot: Bot & { defaultProjectId: string },
 	trigger: TestAutomationTrigger | readonly TestAutomationTrigger[],
 	fields: Partial<Pick<Automation, "state">> = {},
 ): BotsAutomation {

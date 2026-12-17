@@ -5,6 +5,7 @@ import type { Principal } from "../principal.ts";
 import {
 	decideReach,
 	type MemberPlace,
+	type ProjectAccess,
 	type ProjectFacts,
 	type ReachFacts,
 	reachFacts,
@@ -48,7 +49,7 @@ function joiner(principal: Principal, facts: ReachFacts): MemberPlace | undefine
 }
 
 /** Whether `member` may join the project `facts` describes, or is in it already. */
-export function mayJoin(member: MemberPlace, facts: ProjectFacts): boolean {
+export function mayJoin(member: MemberPlace, facts: ProjectAccess): boolean {
 	if (member.actor.workspaceRole === undefined) return false;
 	if (facts.defaultOf !== null) return false;
 	return member.projectRole !== null || facts.visibility === "public";

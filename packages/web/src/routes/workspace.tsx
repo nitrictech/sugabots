@@ -1,7 +1,7 @@
 import type { Workspace, WorkspacePermissions } from "@sugabots/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { createRoute, Navigate, Outlet, useMatch, useSearch } from "@tanstack/react-router";
-import { botsQuery, ownAssistants, useBots, useCreateAssistant } from "@/lib/bots.ts";
+import { botsQuery, ownAssistants, useBots, useCreateAssistant, useOpenBot } from "@/lib/bots.ts";
 import { useComputerAccess } from "@/lib/computer-providers.ts";
 import { failureMessage } from "@/lib/failure.ts";
 import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
@@ -11,6 +11,7 @@ import { loadFailure } from "@/lib/query.ts";
 import { useWorkspace, useWorkspaceStanding, useWorkspaces } from "@/lib/workspace.ts";
 import { LoadFailure } from "@/shell/LoadFailure.tsx";
 import { MobileHome } from "@/shell/MobileHome.tsx";
+import { OwnerNotFound } from "@/shell/OwnerNotFound.tsx";
 import { Panes, Shell } from "@/shell/Shell.tsx";
 import { Splash } from "@/shell/Splash.tsx";
 import { You } from "@/shell/You.tsx";
@@ -88,6 +89,9 @@ export const workspaceIndexRoute = createRoute({
 function AssistantRoute() {
 	const { bots } = useBots();
 	const [assistant] = ownAssistants(bots);
+	const opening = useOpenBot(assistant);
+	if (opening.error) return <OwnerNotFound kind="bot" error={opening.error} />;
+	if (opening.pending) return <Splash />;
 	if (assistant) {
 		return (
 			<Panes>

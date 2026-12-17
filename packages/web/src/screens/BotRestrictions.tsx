@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { useAutomationActions, useRestrictableAutomations } from "@/lib/automations.ts";
 import { useConnectorActions, useRestrictableConnectors } from "@/lib/connectors.ts";
 import { failureMessage } from "@/lib/failure.ts";
+import { resourceProjectId } from "@/lib/resource-owner.tsx";
 import { BotCrumb } from "@/shell/BotCrumb.tsx";
 import { Page } from "@/shell/Page.tsx";
 import { SettingsGroup, SettingsPage, SettingsRow } from "@/ui/patterns/settings-page.tsx";
@@ -10,8 +11,8 @@ import { Alert } from "@/ui/primitives/alert.tsx";
 import { Switch } from "@/ui/primitives/switch.tsx";
 
 export function BotConnectorRestrictions({ bot }: { bot: Bot }) {
-	const connectors = useRestrictableConnectors(bot.defaultProjectId);
-	const { update } = useConnectorActions(bot.defaultProjectId);
+	const connectors = useRestrictableConnectors(resourceProjectId({ bot }));
+	const { update } = useConnectorActions(resourceProjectId({ bot }));
 	return (
 		<Restrictions bot={bot} title="Connectors" error={update.error ?? connectors.error}>
 			{connectors.data?.map(({ id, name, enabled }) => (
@@ -33,7 +34,7 @@ export function BotConnectorRestrictions({ bot }: { bot: Bot }) {
 }
 
 export function BotAutomationRestrictions({ bot }: { bot: Bot }) {
-	const projectId = bot.defaultProjectId;
+	const projectId = resourceProjectId({ bot });
 	const automations = useRestrictableAutomations(projectId);
 	const { update } = useAutomationActions();
 	return (

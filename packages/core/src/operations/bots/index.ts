@@ -11,6 +11,7 @@ import { createAssistant } from "./create-assistant.ts";
 import { list } from "./list.ts";
 import { listMembers } from "./list-members.ts";
 import { listSystemBots } from "./list-system-bots.ts";
+import { open } from "./open.ts";
 import { pin } from "./pin.ts";
 import { remove } from "./remove.ts";
 import { removeMember } from "./remove-member.ts";
@@ -21,6 +22,7 @@ import { updateSystemBot } from "./update-system-bot.ts";
 
 export const botsOperations = {
 	"bots.list": list,
+	"bots.open": open,
 	"bots.create": create,
 	"bots.update": update,
 	"bots.saveInstructions": saveInstructions,

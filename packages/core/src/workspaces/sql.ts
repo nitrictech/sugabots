@@ -212,12 +212,9 @@ export const invitation = pgTable(
  *
  * A row is one of two things. An ordinary project, which members make, find in
  * the directory and join (`default_of_bot_id` null). Or a bot's default
- * project (`default_of_bot_id` names the bot): the hidden project where the
- * bot's own chats live, led by that bot alone, with it as its only bot. It
- * is made with its bot by the `bot_default_project` trigger and deleted with
- * it; nobody joins it, and whoever reaches the bot reaches it (see
- * `authorization/access.ts`), so its `name`, `slug` and `visibility` are only
- * placeholders.
+ * project (`default_of_bot_id` names the bot). A personal project is private
+ * to one member with that bot. The older, shared project has no personal
+ * member and stays separate until its history is migrated.
  *
  * `lead_bot_id`'s foreign key is checked when the transaction commits, so
  * deleting a bot can delete the default project it leads with it. Drizzle has
@@ -249,6 +246,10 @@ export const project = pgTable(
 		defaultOfBotId: uuid("default_of_bot_id").references((): AnyPgColumn => bot.id, {
 			onDelete: "cascade",
 		}),
+		/** The server identity survives leaving and rejoining this workspace. */
+		personalMemberId: uuid("personal_member_id").references(() => member.id, {
+			onDelete: "cascade",
+		}),
 		deleting: boolean("deleting").notNull().default(false),
 		createdAt: stamp("created_at"),
 		updatedAt: updatedStamp("updated_at"),
@@ -265,7 +266,14 @@ export const project = pgTable(
 			.on(table.workspaceId, table.slug)
 			.where(sql`${table.defaultOfBotId} is null`),
 		uniqueIndex("project_id_workspace_id_idx").on(table.id, table.workspaceId),
-		uniqueIndex("project_default_of_bot_idx").on(table.defaultOfBotId),
+		check(
+			"personal_project_has_bot",
+			sql`${table.personalMemberId} is null or (${table.defaultOfBotId} is not null and ${table.visibility} = 'private')`,
+		),
+		uniqueIndex("project_default_of_bot_idx")
+			.on(table.defaultOfBotId)
+			.where(sql`${table.personalMemberId} is null`),
+		uniqueIndex("project_personal_bot_member_idx").on(table.defaultOfBotId, table.personalMemberId),
 		index("project_lead_bot_idx").on(table.leadBotId),
 	],
 );

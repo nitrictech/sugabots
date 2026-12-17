@@ -336,7 +336,7 @@ function SearchPanel({
 	const navigate = useNavigate();
 	const navigateToOwnerPage = useNavigateToOwnerPage();
 	// With no assistant there is nothing to ask, and this starts nothing.
-	const asking = useChatStarter({ projectId: assistant?.defaultProjectId ?? "" });
+	const asking = useChatStarter({ bot: assistant });
 	const [askFailed, setAskFailed] = useState(false);
 	// Each choice, and each change to what is typed, outdates the choices before it, and so
 	// does closing, so a chat still starting for an Ask never takes the member anywhere since.

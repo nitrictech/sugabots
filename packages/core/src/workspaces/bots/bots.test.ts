@@ -16,7 +16,7 @@ import { Turns } from "../../chats/turns/turns.ts";
 import { Computers } from "../../computers/computers.ts";
 import { ProjectComputers } from "../../computers/project-computers.ts";
 import { EventOutbox } from "../../database/events/outbox.ts";
-import { bot, member, membership, project, workspaceDefaultModel } from "../../database/schema.ts";
+import { bot, member, membership, workspaceDefaultModel } from "../../database/schema.ts";
 import {
 	closeDatabase,
 	holdTransaction,
@@ -216,21 +216,6 @@ describe.skipIf(!process.env.DATABASE_URL)("administering bots", () => {
 
 		await onDatabase((db) => db.update(bot).set({ createdById: null }).where(eq(bot.id, made.id)));
 		expect((await listedTo(administration, made.id))?.createdBy).toBeNull();
-	});
-
-	it("lists a bot with its default project", async () => {
-		const made = await administration.create({
-			workspace: workspaceId,
-			bot: { name: "Triage", model: OFFERED },
-		});
-		const [own] = await onDatabase((db) =>
-			db.select({ id: project.id }).from(project).where(eq(project.defaultOfBotId, made.id)),
-		);
-
-		expect(
-			(await administration.list({ workspace: workspaceId })).find((one) => one.id === made.id)
-				?.defaultProjectId,
-		).toBe(own?.id);
 	});
 
 	it.each(["unknown-model", "switched-off"])(

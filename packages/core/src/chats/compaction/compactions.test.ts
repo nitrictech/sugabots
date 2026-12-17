@@ -9,7 +9,6 @@ import { asMember } from "../../operations/chats/testing.ts";
 import { servedOperations } from "../../operations/testing.ts";
 import { lane } from "../../workflows/sql.ts";
 import { COMPACT_SYSTEM_BOT } from "../../workspaces/bots/system-bots.ts";
-import { defaultProjectOf } from "../../workspaces/projects/project-reads.ts";
 import { seedChat } from "../seed.test-support.ts";
 import { chatServicesForTests } from "../testing.ts";
 import {
@@ -59,7 +58,6 @@ describe.skipIf(!process.env.DATABASE_URL)("compaction, against Postgres", async
 		return {
 			...chat,
 			run,
-			projectId: await runOnPostgres(defaultProjectOf(chat.botId)),
 			request: {
 				chatId,
 				botId: chat.botId,

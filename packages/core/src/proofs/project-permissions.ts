@@ -7,7 +7,7 @@ import {
 	managesProject,
 	mayInProjectAs,
 	memberActing,
-	type ProjectFacts,
+	type ProjectAccess,
 	type ReachedAs,
 } from "./facts.ts";
 import { defineProof, type Proof } from "./proof.ts";
@@ -34,9 +34,8 @@ export interface CanChangeChat<P, C> extends Proof<"CanChangeChat", [P, C]> {
 }
 
 /**
- * P manages the project J: its settings, connectors and their tool access,
- * automations, computer, computer use and allowed hosts. In a project members
- * made, its Managers; in a bot's default project, the bot's managers.
+ * P manages resources in J as a project Manager, the member in their
+ * personal project or a bot manager in a legacy project.
  */
 export interface CanManageProject<P, J> extends Proof<"CanManageProject", [P, J]> {
 	readonly reach: ReachesProject<P, J>;
@@ -171,14 +170,14 @@ function memberChangingReach(as: ReachedAs): MemberPlace | undefined {
  * such as marking its chats resolved: a member or asker with
  * `project.change`, or a run. `CanChangeChat`.
  */
-export function changesIn(as: ReachedAs, project: ProjectFacts): boolean {
+export function changesIn(as: ReachedAs, project: ProjectAccess): boolean {
 	if (as.kind === "run") return true;
 	const member = memberActing(as);
 	return member !== undefined && mayInProjectAs(member, project, "project.change");
 }
 
 /** The member whose permissions let `as` manage the project, if they do. `CanManageProject`. */
-export function memberManaging(as: ReachedAs, project: ProjectFacts): MemberPlace | undefined {
+export function memberManaging(as: ReachedAs, project: ProjectAccess): MemberPlace | undefined {
 	const member = memberActing(as);
 	return member && managesProject(member, project) ? member : undefined;
 }
@@ -186,7 +185,7 @@ export function memberManaging(as: ReachedAs, project: ProjectFacts): MemberPlac
 /** Controlling a bot's own sign-in in a project also requires workspace administration. */
 export function memberManagingBotConnectors(
 	as: ReachedAs,
-	project: ProjectFacts,
+	project: ProjectAccess,
 ): MemberPlace | undefined {
 	const manager = memberManaging(as, project);
 	return manager && administers(manager.actor) ? manager : undefined;
@@ -198,7 +197,7 @@ export function memberManagingBotConnectors(
  */
 export function memberChangingSettings(
 	as: ReachedAs,
-	project: ProjectFacts,
+	project: ProjectAccess,
 ): MemberPlace | undefined {
 	return memberChangingReachWith(as, project, "project.update");
 }
@@ -206,7 +205,7 @@ export function memberChangingSettings(
 /** Public projects let Contributors add members and bots without granting role changes. */
 export function memberAddingToProject(
 	as: ReachedAs,
-	project: ProjectFacts,
+	project: ProjectAccess,
 ): MemberPlace | undefined {
 	return project.visibility === "public"
 		? memberChangingReachWith(as, project, "project.add")
@@ -216,18 +215,18 @@ export function memberAddingToProject(
 /** The member who may remove members or bots and change roles. */
 export function memberChangingMembers(
 	as: ReachedAs,
-	project: ProjectFacts,
+	project: ProjectAccess,
 ): MemberPlace | undefined {
 	return memberChangingReachWith(as, project, "project.members.manage");
 }
 
 /** The member whose permissions let `as` delete the project, if they do. `CanDeleteProject`. */
-export function memberDeleting(as: ReachedAs, project: ProjectFacts): MemberPlace | undefined {
+export function memberDeleting(as: ReachedAs, project: ProjectAccess): MemberPlace | undefined {
 	return memberChangingReachWith(as, project, "project.delete");
 }
 
 /** The member `as` would take out of the project, if they may leave it. `CanLeaveProject`. */
-export function memberLeaving(as: ReachedAs, project: ProjectFacts): MemberPlace | undefined {
+export function memberLeaving(as: ReachedAs, project: ProjectAccess): MemberPlace | undefined {
 	return memberChangingReachWith(as, project, "project.leave");
 }
 
@@ -235,7 +234,7 @@ export function memberLeaving(as: ReachedAs, project: ProjectFacts): MemberPlace
  * The member a manual run of the project's automations would be started for,
  * if `as` may start one. `CanRunAutomations`.
  */
-export function memberStartingRuns(as: ReachedAs, project: ProjectFacts): MemberPlace | undefined {
+export function memberStartingRuns(as: ReachedAs, project: ProjectAccess): MemberPlace | undefined {
 	const member = memberActing(as);
 	return member && mayInProjectAs(member, project, "automation.run") ? member : undefined;
 }
@@ -243,7 +242,7 @@ export function memberStartingRuns(as: ReachedAs, project: ProjectFacts): Member
 /** The member changing who reaches the project, when the grant tables give them `permission` there. */
 function memberChangingReachWith(
 	as: ReachedAs,
-	project: ProjectFacts,
+	project: ProjectAccess,
 	permission: ProjectPermission,
 ): MemberPlace | undefined {
 	const member = memberChangingReach(as);

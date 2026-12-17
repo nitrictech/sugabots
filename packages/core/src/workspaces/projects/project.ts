@@ -56,6 +56,7 @@ function projectFactsOf(row: schema.ProjectRow): ProjectFacts {
 		workspace: row.workspaceId,
 		leadBot: row.leadBotId,
 		visibility: row.visibility,
+		personalMemberId: null,
 		defaultOf: null,
 	};
 }

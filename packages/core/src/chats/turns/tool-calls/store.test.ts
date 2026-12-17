@@ -642,7 +642,7 @@ describe.skipIf(!process.env.DATABASE_URL)("tool calls, against Postgres", async
 		).rejects.toBeInstanceOf(ResourceHidden);
 	});
 
-	it("refuses a decision to somebody who reaches the bot but may not decide", async () => {
+	it("hides a private approval from another member who can use the same bot", async () => {
 		const pending = await park(askedCall({ toolCallId: "sdk-viewer" }));
 		const viewer = await createTestMember(
 			{ name: "Lee", email: `viewer-${crypto.randomUUID()}@example.com` },
@@ -651,7 +651,7 @@ describe.skipIf(!process.env.DATABASE_URL)("tool calls, against Postgres", async
 
 		await expect(
 			approvalsAs(viewer.id).decide({ toolCallId: pending.id, decision: "allow_once" }),
-		).rejects.toBeInstanceOf(ActionForbidden);
+		).rejects.toBeInstanceOf(ResourceHidden);
 		const [undecided] = await onDatabase((db) =>
 			db.select().from(toolCall).where(eq(toolCall.id, pending.id)),
 		);
@@ -763,7 +763,7 @@ describe.skipIf(!process.env.DATABASE_URL)("tool calls, against Postgres", async
 					toolCallId: pending.id,
 					decision: "allow_once",
 				}),
-			).rejects.toBeInstanceOf(ActionForbidden);
+			).rejects.toBeInstanceOf(ResourceHidden);
 			expect(await storedCall(pending.id)).toMatchObject({
 				approvalStatus: "pending",
 				decidedById: null,
