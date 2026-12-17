@@ -31,6 +31,7 @@ import {
 	pendingAnswer,
 	personalAssistant,
 	projects,
+	research,
 	sam,
 	serveProjectRuns,
 	settingsOpenIn,
@@ -945,7 +946,10 @@ describe("a project's chats", () => {
 		);
 		const { router } = mount(`/suga/projects/${sales.slug}`);
 
-		await screen.findByText("What do you need help with?");
+		await screen.findByRole("heading", { name: `Start a chat in ${sales.name}` });
+		await screen.findByRole("group", {
+			name: `${sam.name}. ${research.name}, ${triager.name} and ${linear.name}`,
+		});
 		await screen.findByText("Launch");
 		expect(router.state.location.pathname).toBe(`/suga/projects/${sales.slug}`);
 	});
@@ -1071,7 +1075,7 @@ describe("a project's chats", () => {
 		);
 		const { router } = mount(`/suga/projects/${sales.slug}`);
 
-		await screen.findByText("What do you need help with?");
+		await screen.findByRole("heading", { name: `Start a chat in ${sales.name}` });
 		const composer = await screen.findByLabelText(`Message ${sales.name}`);
 		composer.textContent = "Plan the kickoff";
 		fireEvent.input(composer);

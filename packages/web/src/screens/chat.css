@@ -5,7 +5,8 @@
 	container-type: size;
 }
 
-@custom-variant compact-chat (@container (height < 11rem));
+/* A tall composer and a four-line reply hint need 13rem above a phone keyboard. */
+@custom-variant compact-chat (@container (height < 13rem));
 
 @utility mb-chat {
 	margin-bottom: var(--tab-bar-space, 0.75rem);

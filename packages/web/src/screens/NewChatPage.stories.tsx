@@ -1,11 +1,21 @@
+import { BOT_NAME_MAX_LENGTH } from "@sugabots/contracts";
 import { HttpResponse, http } from "msw";
 import { expect, waitFor } from "storybook/test";
 import preview from "#storybook/preview";
 import { CHAT_NOT_STARTED } from "@/lib/chats.ts";
-import { growthDesk } from "@/shell/story-fixtures.test-support.ts";
+import {
+	accountManager,
+	growthDesk,
+	leadResearcher,
+	revenue,
+} from "@/shell/story-fixtures.test-support.ts";
 import { appHandlers, StoryApp, storyWorkspace } from "@/story-app.test-support.tsx";
 
 const longDraft = "Please check the customer feedback and group it by theme. ".repeat(12);
+const longNamedBots = [leadResearcher, growthDesk, accountManager].map((bot) => ({
+	...bot,
+	name: bot.name.replaceAll(" ", "").padEnd(BOT_NAME_MAX_LENGTH, "W"),
+}));
 
 const meta = preview.meta({
 	title: "Views/New Chat Page",
@@ -20,6 +30,35 @@ const meta = preview.meta({
 export const NewBotChat = meta.story({
 	play: async ({ canvas }) => {
 		await expect(await canvas.findByRole("textbox", { name: "Message Growth Desk" })).toBeVisible();
+	},
+});
+
+/** One long name wraps. Several share a summary while the full list remains accessible. */
+export const LongReplyHintOnPhone = meta.story({
+	globals: { viewport: { value: "iphone5", isRotated: false } },
+	beforeEach({ msw }) {
+		msw.use(...appHandlers({ bots: longNamedBots }));
+	},
+	render: () => <StoryApp path={`/${storyWorkspace.slug}/projects/${revenue.slug}/new`} />,
+	play: async ({ canvas, userEvent }) => {
+		const draft = await canvas.findByRole("textbox", { name: "Message Revenue" });
+		await userEvent.click(draft);
+		const height = 260;
+		document.documentElement.style.setProperty("--visible-height", `${height}px`);
+		const hint = await canvas.findByRole("status");
+		for (const [index, bot] of longNamedBots.entries()) {
+			await userEvent.paste(`@${bot.handle} `);
+			const send = canvas.getByRole("button", { name: "Start chat" });
+			await waitFor(() => {
+				expect(hint).toHaveTextContent(bot.name);
+				if (index > 0) expect(hint).toHaveTextContent(`and ${index} more will reply.`);
+				expect(draft.scrollWidth).toBeLessThanOrEqual(draft.clientWidth);
+				expect(hint.scrollWidth).toBeLessThanOrEqual(hint.clientWidth);
+				expect(hint.getBoundingClientRect().right).toBeLessThanOrEqual(window.innerWidth);
+				expect(hint.getBoundingClientRect().bottom).toBeLessThanOrEqual(height);
+				expect(send.getBoundingClientRect().bottom).toBeLessThan(height);
+			});
+		}
 	},
 });
 

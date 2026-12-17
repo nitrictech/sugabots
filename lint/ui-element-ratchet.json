@@ -199,9 +199,6 @@
 		"<p> classes": 3,
 		"<span> classes": 3
 	},
-	"packages/web/src/screens/NewChatPage.tsx": {
-		"<h2> classes": 4
-	},
 	"packages/web/src/screens/NotificationLevelMenu.tsx": {
 		"<span> classes": 2
 	},
