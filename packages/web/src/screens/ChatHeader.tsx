@@ -1,19 +1,27 @@
 import type { Bot, MemberParticipant, Project } from "@sugabots/contracts";
 import { useRouter } from "@tanstack/react-router";
-import { cn } from "cn";
-import { CircleCheck, List, Monitor, PanelRight, RefreshCcw, RotateCcw } from "lucide-react";
+import {
+	CircleCheck,
+	Ellipsis,
+	List,
+	Monitor,
+	PanelRight,
+	RefreshCcw,
+	RotateCcw,
+} from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { isPlainClick, useLeave } from "@/lib/back-navigation.ts";
 import { botLink, projectLink } from "@/lib/links.ts";
 import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
+import { gravatarUrl, memberInitials } from "@/lib/member-avatar.ts";
 import { ownerLinkOptions, type ResourceOwner } from "@/lib/resource-owner.tsx";
 import { useSession } from "@/lib/session.ts";
-import { MemberAvatar } from "@/screens/member-avatar.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { BotCrumb, BotCrumbFace, CrumbSeparator } from "@/shell/BotCrumb.tsx";
 import { SidebarToggle } from "@/shell/SidebarToggle.tsx";
 import { StageBack, type StageParent } from "@/shell/Stage.tsx";
-import { BACK_BUTTON, BackChevron } from "@/ui/primitives/back-button.tsx";
+import { Avatar, AvatarFallback, AvatarImage } from "@/ui/primitives/avatar.tsx";
+import { Button } from "@/ui/primitives/button.tsx";
 import { Drawer } from "@/ui/primitives/drawer.tsx";
 import {
 	DropdownMenu,
@@ -21,12 +29,16 @@ import {
 	DropdownMenuItem,
 	DropdownMenuTrigger,
 } from "@/ui/primitives/dropdown-menu.tsx";
+import { FadingHeader } from "@/ui/primitives/fading-header.tsx";
+import { HeaderTitle } from "@/ui/primitives/header-title.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { Row } from "@/ui/primitives/layout.tsx";
-import { MoreMenu } from "@/ui/primitives/more-menu.tsx";
+import { PageBackLink } from "@/ui/primitives/page-actions.tsx";
 import { SpacedText } from "@/ui/primitives/spaced-text.tsx";
-import { Heading } from "@/ui/primitives/typography.tsx";
-import { CHAT_HEADER_CONTAINER, ChatComputer } from "./ComputerButton.tsx";
+import { Surface } from "@/ui/primitives/surface.tsx";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/primitives/tooltip.tsx";
+import { Heading, Text } from "@/ui/primitives/typography.tsx";
+import { ChatComputer } from "./ComputerButton.tsx";
 import { ComputerSheet } from "./ComputerSheet.tsx";
 import { ModelName } from "./ModelName.tsx";
 import { ParticipantFaces } from "./ParticipantFaces.tsx";
@@ -76,6 +88,66 @@ interface DetailsToggle {
 }
 
 /**
+ * Bot chats, project chats and automation feeds share their navigation and title layout.
+ * On a phone the title opens Details when available. On wider screens only a bot chat
+ * also opens Details from its title.
+ */
+function ChatHeaderBar({
+	back,
+	parent,
+	title,
+	beforeTitle,
+	phoneFace,
+	phoneSubtitle,
+	details,
+	titleOpensDetailsOnDesktop = false,
+	children,
+}: Pick<HeaderPlace, "back" | "parent" | "details"> & {
+	title: string;
+	beforeTitle?: ReactNode;
+	phoneFace?: ReactNode;
+	phoneSubtitle?: ReactNode;
+	titleOpensDetailsOnDesktop?: boolean;
+	children: ReactNode;
+}) {
+	const toggleDetails = details && (() => details.onChange(!details.open));
+	return (
+		<FadingHeader className="z-10 flex h-14 shrink-0 items-center gap-3 max-md:h-auto">
+			<SidebarToggle />
+			{parent ? <StageBack parent={parent} /> : <HeaderBack back={back} />}
+			<Heading level={1} className="sr-only md:hidden">
+				{title}
+			</Heading>
+			<div className="flex min-w-0 flex-1 md:hidden" aria-hidden={!details || undefined}>
+				<HeaderTitle
+					variant="glass"
+					title={title}
+					face={phoneFace}
+					subtitle={phoneSubtitle}
+					label={`Details for ${title}`}
+					onClick={toggleDetails}
+				/>
+			</div>
+			<div className="hidden min-w-0 flex-1 items-center md:flex">
+				<Row data-header-title gap={1.5} className="min-w-0">
+					{beforeTitle}
+					<Heading level={1} variant="subpage" className="min-w-0">
+						<HeaderTitle
+							variant="inline"
+							title={title}
+							onClick={titleOpensDetailsOnDesktop ? toggleDetails : undefined}
+						/>
+					</Heading>
+				</Row>
+			</div>
+			<div className="contents max-md:flex max-md:shrink-0 max-md:items-center max-md:gap-2">
+				{children}
+			</div>
+		</FadingHeader>
+	);
+}
+
+/**
  * The bar across the top of a bot's chat: a breadcrumb of the bot and the
  * chat's title, the faces of the members taking part once there is more than one,
  * Resolve, and, with `details`, the way into its Details: the cards button,
@@ -103,72 +175,44 @@ export function ChatHeader({
 	chatId: string;
 	onOpenDesktop: () => void;
 }) {
-	const name = title ?? bot.name;
-	const openDetails = details && (() => details.onChange(!details.open));
 	// A phone shows the computer in a sheet first, from which it opens full screen.
 	const phone = !useMediaQuery(SIDE_BY_SIDE);
 	const [computerOpen, setComputerOpen] = useState(false);
 	const openComputer = phone ? () => setComputerOpen(true) : onOpenDesktop;
 	return (
-		<HeaderBar
+		<ChatHeaderBar
 			back={back}
-			badge={
+			title={title ?? bot.name}
+			details={details}
+			titleOpensDetailsOnDesktop
+			beforeTitle={
 				title === undefined ? (
-					<HeaderBadge
-						face={
-							<BotAvatar
-								color={bot.color}
-								eyes={bot.eyes}
-								shape={bot.shape}
-								size={PHONE_FACE_SIZE_PX}
-							/>
-						}
-						title={bot.name}
-						sub={bot.model ? <ModelName modelId={bot.model} /> : undefined}
-						onClick={openDetails}
-					/>
+					<BotCrumbFace bot={bot} />
 				) : (
-					<HeaderBadge
-						title={title}
-						sub={
-							<SpacedText
-								parts={[`in ${bot.name}`, bot.model && <ModelName modelId={bot.model} />]}
-							/>
-						}
-						onClick={openDetails}
+					<>
+						<BotCrumb bot={bot} />
+						<CrumbSeparator />
+					</>
+				)
+			}
+			phoneFace={
+				title === undefined && (
+					<BotAvatar
+						color={bot.color}
+						eyes={bot.eyes}
+						shape={bot.shape}
+						size={PHONE_FACE_SIZE_PX}
 					/>
 				)
 			}
+			phoneSubtitle={
+				title === undefined ? (
+					bot.model && <ModelName modelId={bot.model} />
+				) : (
+					<SpacedText parts={[`in ${bot.name}`, bot.model && <ModelName modelId={bot.model} />]} />
+				)
+			}
 		>
-			{/*
-			 * A breadcrumb: the bot, which leads to its page, then the chat's
-			 * title, "Growth Desk / Fernhill pricing".
-			 */}
-			<h1 className="sr-only md:hidden">{name}</h1>
-			<div className="hidden min-w-0 flex-1 items-center md:flex">
-				<Row data-header-title gap={1.5} className="min-w-0">
-					{title !== undefined && (
-						<>
-							<BotCrumb bot={bot} />
-							<CrumbSeparator />
-						</>
-					)}
-					<Heading level={1} variant="subpage" className="flex min-w-0 items-center gap-1.5">
-						{title === undefined && <BotCrumbFace bot={bot} />}
-						{details ? (
-							<button
-								type="button"
-								onClick={() => details.onChange(!details.open)}
-								className="focus-ring block min-w-0 truncate rounded-md text-left"
-							>
-								{name}
-							</button>
-						) : (
-							<span className="min-w-0 truncate">{name}</span>
-						)}
-					</Heading>
-				</Row>
-			</div>
 			{/*
 			 * From a tablet up the computer is a card in Details, and automations
 			 * are in the bot's sidebar; a phone has room for one control beside a
@@ -182,9 +226,7 @@ export function ChatHeader({
 					onOpenDesktop={openComputer}
 				/>
 			) : (
-				<span className="contents md:hidden">
-					<ChatComputer bot={bot} chatId={chatId} onOpen={openComputer} />
-				</span>
+				<ChatComputer bot={bot} chatId={chatId} onOpen={openComputer} />
 			)}
 			{members.length > 1 && <MembersInChat members={members} />}
 			{resolved?.onChange && (
@@ -205,7 +247,7 @@ export function ChatHeader({
 					}}
 				/>
 			</Drawer>
-		</HeaderBar>
+		</ChatHeaderBar>
 	);
 }
 
@@ -227,121 +269,45 @@ function ChatMenu({
 		if (await onChange(true)) place.leave();
 	};
 	return (
-		<MoreMenu label="More for this chat" className="md:hidden">
-			<DropdownMenuItem onClick={onOpenDesktop}>
-				<Monitor aria-hidden size={16} />
-				Computer
-			</DropdownMenuItem>
-			<DropdownMenuItem
-				onClick={isResolved ? () => void onChange(false) : () => void markResolved()}
+		<DropdownMenu>
+			<IconButton
+				label="More for this chat"
+				floatsOnPhone
+				className="md:hidden"
+				render={<DropdownMenuTrigger />}
 			>
-				{isResolved ? <RotateCcw aria-hidden size={16} /> : <CircleCheck aria-hidden size={16} />}
-				{isResolved ? "Reopen" : "Resolve"}
-			</DropdownMenuItem>
-		</MoreMenu>
+				<Ellipsis aria-hidden />
+			</IconButton>
+			<DropdownMenuContent align="end" className="min-w-48">
+				<DropdownMenuItem onClick={onOpenDesktop}>
+					<Monitor aria-hidden />
+					Computer
+				</DropdownMenuItem>
+				<DropdownMenuItem
+					onClick={isResolved ? () => void onChange(false) : () => void markResolved()}
+				>
+					{isResolved ? <RotateCcw aria-hidden /> : <CircleCheck aria-hidden />}
+					{isResolved ? "Reopen" : "Resolve"}
+				</DropdownMenuItem>
+			</DropdownMenuContent>
+		</DropdownMenu>
 	);
 }
 
 /** How big a chat's face is beside its name in a phone's header, in pixels: `size-8`. */
 const PHONE_FACE_SIZE_PX = 32;
 
-/**
- * The bar across the top of a chat: the same height and inset as a page's.
- * From a tablet up it is solid, with the messages fading out at its foot
- * rather than meeting a rule. On a phone each piece floats on its own glass:
- * Back at its left, then `badge` saying whose chat it is, and its controls at
- * its right, with the messages scrolling under them faded out above them.
- */
-function HeaderBar({
-	back,
-	parent,
-	badge,
-	children,
-}: {
-	back: BackTo;
-	parent?: StageParent;
-	/** What a phone shows after Back: a `HeaderBadge`. */
-	badge: ReactNode;
-	children: ReactNode;
-}) {
-	return (
-		<header
-			className={cn(
-				CHAT_HEADER_CONTAINER,
-				// Above the log, so its fade covers the messages under it.
-				"relative z-10 md:bg-background md:after:pointer-events-none md:after:absolute md:after:inset-x-0 md:after:top-full md:after:h-4 md:after:bg-linear-to-b md:after:from-background",
-				"md:pb-px md:pl-4",
-				"flex h-14 shrink-0 items-center gap-3 pr-4 transition-all duration-300 ease-out max-md:h-auto max-md:bg-linear-to-b max-md:from-background max-md:from-80% max-md:to-transparent max-md:px-4 max-md:pt-safe-or-3 max-md:pb-2",
-			)}
-		>
-			<SidebarToggle />
-			{parent ? (
-				<StageBack parent={parent} />
-			) : (
-				<div className="flex shrink-0 md:hidden">
-					<HeaderBack back={back} />
-				</div>
-			)}
-			<div className="flex min-w-0 flex-1 md:hidden">{badge}</div>
-			<div className="contents max-md:flex max-md:shrink-0 max-md:items-center max-md:gap-2">
-				{children}
-			</div>
-		</header>
-	);
-}
-
-/**
- * Whose chat it is, in a phone's header, on a pill of glass: its face, if it
- * has one, beside its title, with `sub` under the title, such as a bot's model
- * or where a chat is, each cut short to the room the header leaves. It opens
- * the chat's Details where it has them.
- */
-function HeaderBadge({
-	face,
-	title,
-	sub,
-	onClick,
-}: {
-	face?: ReactNode;
-	title: string;
-	sub?: ReactNode;
-	onClick?: () => void;
-}) {
-	const content = (
-		<>
-			{face}
-			<span className="flex min-w-0 flex-col items-start text-left leading-tight">
-				<span className="max-w-full truncate font-semibold text-base text-foreground">{title}</span>
-				{sub && <span className="max-w-full truncate text-xs text-muted-foreground">{sub}</span>}
-			</span>
-		</>
-	);
-	const className = cn(
-		"glass flex h-11 min-w-0 max-w-full items-center gap-2 rounded-full pr-4",
-		face ? "pl-1.5" : "pl-4",
-	);
-	return onClick ? (
-		<button
-			type="button"
-			aria-label={`Details for ${title}`}
-			onClick={onClick}
-			className={cn(className, "focus-ring active:bg-foreground/10")}
-		>
-			{content}
-		</button>
-	) : (
-		<span aria-hidden className={className}>
-			{content}
-		</span>
-	);
-}
-
-/** An automation's feed's mark in a phone's header: its ↻ on a rounded square. */
+/** A mark for an automation's feed in the phone header. */
 export function AutomationFace() {
 	return (
-		<span className="grid size-8 shrink-0 place-items-center rounded-xl bg-secondary text-foreground">
-			<RefreshCcw size={16} strokeWidth={2} />
-		</span>
+		<Surface
+			aria-hidden
+			variant="muted"
+			radius="xl"
+			className="grid size-8 shrink-0 place-items-center"
+		>
+			<RefreshCcw size={16} />
+		</Surface>
 	);
 }
 
@@ -351,26 +317,33 @@ export function AutomationFace() {
  */
 function MembersInChat({ members }: { members: readonly MemberParticipant[] }) {
 	const signedIn = useSession().member;
+	const label = `${members.length} members taking part in this chat`;
 	return (
 		<DropdownMenu>
-			<DropdownMenuTrigger
-				render={
-					<button
-						type="button"
-						aria-label={`${members.length} members taking part in this chat`}
-						className="focus-ring flex h-8 items-center gap-1.5 rounded-md px-1.5 text-muted-foreground text-xs transition-colors hover:bg-accent hover:text-foreground data-popup-open:bg-accent max-md:hidden"
-					>
-						<ParticipantFaces participants={members} shown={3} size={20} />
-					</button>
-				}
-			/>
+			<Tooltip>
+				<TooltipTrigger
+					render={
+						<DropdownMenuTrigger
+							aria-label={label}
+							className="max-md:hidden"
+							render={<Button variant="ghost" />}
+						>
+							<ParticipantFaces participants={members} shown={3} size={20} />
+						</DropdownMenuTrigger>
+					}
+				/>
+				<TooltipContent side="bottom">{label}</TooltipContent>
+			</Tooltip>
 			<DropdownMenuContent align="end" className="min-w-52">
 				{members.map((member) => (
 					<DropdownMenuItem key={member.id} closeOnClick={false}>
-						<MemberAvatar member={member} size={20} />
+						<Avatar size="sm" aria-hidden>
+							<AvatarImage src={member.image ?? gravatarUrl(member.email)} alt="" />
+							<AvatarFallback>{memberInitials(member.name)}</AvatarFallback>
+						</Avatar>
 						<span className="min-w-0 flex-1 truncate">
 							{member.name}
-							{member.id === signedIn?.id && <span className="text-muted-foreground"> (you)</span>}
+							{member.id === signedIn?.id && <Text tone="muted"> (you)</Text>}
 						</span>
 					</DropdownMenuItem>
 				))}
@@ -397,7 +370,6 @@ function DetailsButton({ open, onChange, cards = false }: DetailsToggle & { card
 	);
 }
 
-/** Two rows, each a dot and a line: the stack of Details cards. */
 /**
  * The bar across the top of any chat but a bot's chat: a project's chat or
  * an automation's feed. Its title, after where it sits as
@@ -432,42 +404,30 @@ export function PlainChatHeader({
 	/** Whether its Details float as cards over the chat, as a chat's do, rather than a column beside it. */
 	cards?: boolean;
 }) {
-	const openDetails = details && (() => details.onChange(!details.open));
 	return (
-		<HeaderBar
+		<ChatHeaderBar
 			back={back}
 			parent={parent}
-			badge={
-				// A project's chat can be marked resolved, and goes by its title and where it is; anything else by its name.
-				resolved ? (
-					<HeaderBadge title={title} sub={within && `in ${within}`} onClick={openDetails} />
-				) : (
-					<HeaderBadge face={face} title={title} onClick={openDetails} />
+			details={details}
+			title={title}
+			beforeTitle={
+				crumbs && (
+					<>
+						{crumbs}
+						<CrumbSeparator />
+					</>
 				)
 			}
+			phoneFace={!resolved && face}
+			phoneSubtitle={resolved && within && `in ${within}`}
 		>
-			{/* The title, after where it sits: "Support / Refund for Acme". A phone shows the badge in its place. */}
-			<h1 className="sr-only md:hidden">{title}</h1>
-			<div className="hidden min-w-0 flex-1 items-center md:flex">
-				<Row data-header-title gap={1.5} className="min-w-0">
-					{crumbs && (
-						<>
-							{crumbs}
-							<CrumbSeparator />
-						</>
-					)}
-					<Heading level={1} variant="subpage" className="min-w-0 truncate">
-						{title}
-					</Heading>
-				</Row>
-			</div>
 			{resolved?.onChange && (
 				<ResolveButton isResolved={resolved.isResolved} onChange={resolved.onChange} />
 			)}
 			{details && <DetailsButton {...details} cards={cards} />}
 			{menu}
 			{trailing}
-		</HeaderBar>
+		</ChatHeaderBar>
 	);
 }
 
@@ -511,18 +471,22 @@ export function HeaderBack({ back }: { back: BackTo }) {
 	const { label: backLabel } = useLeave();
 	const place = useBackPlace(back);
 	return (
-		<a
-			href={place.href}
-			aria-label={backLabel(place.name)}
-			className={cn(BACK_BUTTON, "md:hidden")}
-			onClick={(event) => {
-				if (!isPlainClick(event)) return;
-				event.preventDefault();
-				place.leave();
-			}}
-		>
-			<BackChevron />
-		</a>
+		<div className="flex shrink-0 md:hidden">
+			<PageBackLink
+				compact
+				label={backLabel(place.name)}
+				render={
+					<a
+						href={place.href}
+						onClick={(event) => {
+							if (!isPlainClick(event)) return;
+							event.preventDefault();
+							place.leave();
+						}}
+					/>
+				}
+			/>
+		</div>
 	);
 }
 

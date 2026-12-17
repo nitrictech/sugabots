@@ -27,12 +27,6 @@
 		"<div> classes": 29,
 		"<span> classes": 18
 	},
-	"packages/web/src/screens/ChatHeader.tsx": {
-		"<a> classes": 1,
-		"<button> classes": 18,
-		"<header> classes": 11,
-		"<span> classes": 15
-	},
 	"packages/web/src/screens/ChatLog.tsx": {
 		"<div> classes": 9
 	},
@@ -56,10 +50,6 @@
 	"packages/web/src/screens/ChatTimeline.tsx": {
 		"<p> classes": 5,
 		"<span> classes": 3
-	},
-	"packages/web/src/screens/ComputerButton.tsx": {
-		"<button> classes": 10,
-		"<span> classes": 2
 	},
 	"packages/web/src/screens/ComputerNetworkSettings.stories.tsx": {
 		"<div> classes": 1
@@ -377,14 +367,6 @@
 	},
 	"packages/web/src/shell/SidebarProject.tsx": {
 		"<span> classes": 15
-	},
-	"packages/web/src/shell/Stage.tsx": {
-		"<div> classes": 2,
-		"<h2> classes": 5,
-		"<header> classes": 3,
-		"<p> classes": 2,
-		"<section> classes": 2,
-		"<span> classes": 2
 	},
 	"packages/web/src/shell/You.tsx": {
 		"<span> classes": 6

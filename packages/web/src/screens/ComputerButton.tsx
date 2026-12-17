@@ -6,18 +6,9 @@ import { LiveDot } from "@/screens/live-dot.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
 
 /**
- * The container a chat's header is, which `ChatComputer` measures to know
- * whether its name fits beside its icon.
- */
-export const CHAT_HEADER_CONTAINER = "@container/chat-header";
-
-/**
- * The way into the bot's computer desktop from the top of its chat, there
- * at any time, so it opens to say how to get one when the workspace or the
- * bot has none. While the bot is using the desktop it says so in the bot's
- * colour, with a pulse, so members notice there's something to watch.
- * Otherwise it is its icon, with its name beside it while the header is wide
- * enough; on a phone, only the icon, round on glass.
+ * Opens the computer from a phone's chat header when there is no Resolve menu.
+ * A pulsing dot marks a desktop the bot is using. Without a computer, the same
+ * button opens the setup instructions.
  */
 export function ChatComputer({
 	bot,
@@ -30,31 +21,20 @@ export function ChatComputer({
 	onOpen: () => void;
 }) {
 	const hasComputer = useComputerGap({ bot }) === null;
-	const inUse = useDesktopInUse(chatId, bot.id);
-	if (hasComputer && inUse) {
-		return (
-			<button
-				type="button"
-				onClick={onOpen}
-				aria-label={`${bot.name} is using the computer. Open its desktop`}
-				className="focus-ring flex h-8 shrink-0 items-center gap-2 rounded-md bg-bot-tint px-3 font-medium text-bot-text text-xs transition-colors max-md:h-11 max-md:rounded-full max-md:px-3.5"
-			>
-				<LiveDot />
-				<span className="max-md:hidden">Computer in use</span>
-				<Monitor aria-hidden size={17} strokeWidth={2} className="md:hidden" />
-			</button>
-		);
-	}
+	const inUse = useDesktopInUse(chatId, bot.id) && hasComputer;
 	return (
 		<IconButton
-			label="Computer"
-			shape="square"
+			label={inUse ? `${bot.name} is using the computer. Open its desktop` : "Computer"}
 			floatsOnPhone
 			onClick={onOpen}
-			className="md:@2xl/chat-header:w-auto md:@2xl/chat-header:px-2.5"
+			className="relative md:hidden"
 		>
-			<Monitor size={16} strokeWidth={1.75} />
-			<span className="hidden font-medium text-xs md:@2xl/chat-header:inline">Computer</span>
+			<Monitor aria-hidden strokeWidth={1.75} />
+			{inUse && (
+				<span className="absolute top-1.5 end-1.5">
+					<LiveDot />
+				</span>
+			)}
 		</IconButton>
 	);
 }

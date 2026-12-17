@@ -13,7 +13,9 @@ export function usePanelKeys<Root extends HTMLElement>(onEscape: () => void) {
 		const panel = ref.current;
 		const focused = document.activeElement;
 		if (!panel || panel.contains(focused) || isTypingIn(focused)) return;
-		panel.focus({ preventScroll: true });
+		// The panel takes focus for Escape. Only its controls need a visible focus ring.
+		const panelFocus = { preventScroll: true, focusVisible: false };
+		panel.focus(panelFocus);
 	}, []);
 	return {
 		ref,
