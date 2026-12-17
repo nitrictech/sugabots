@@ -20,7 +20,7 @@ export const oauthCallback = defineOperation(
 		Effect.gen(function* () {
 			const connectors = yield* Connectors.Service;
 			const { state } = input;
-			if (!state || principal._tag !== "MemberSession") return failed("unknown_state");
+			if (!state || principal._tag !== "UserSession") return failed("unknown_state");
 			const signIn = yield* connectors.signInWaitingOn(state, principal);
 			if (!signIn) return failed("unknown_state");
 			return yield* named(

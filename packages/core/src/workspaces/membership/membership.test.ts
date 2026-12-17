@@ -23,11 +23,11 @@ import {
 	computer,
 	gitHubUninstall,
 	invitation,
-	member,
 	membership,
 	project,
 	projectMember,
 	searchProvider,
+	user,
 	workspaceDefaultModel,
 	workspace as workspaceTable,
 } from "../../database/schema.ts";
@@ -39,10 +39,10 @@ import {
 	servedOnPostgres,
 	waitUntilWaitingOnLocks,
 } from "../../database/testing.ts";
-import { createTestMember } from "../../database/workspace.test-support.ts";
+import { createTestUser } from "../../database/workspace.test-support.ts";
 import type { Email } from "../../email/email.ts";
 import { type CallOperation, servedOperations } from "../../operations/testing.ts";
-import type { MemberSession } from "../../principal.ts";
+import type { UserSession } from "../../principal.ts";
 import { authenticators, principals } from "../../proofs/world.test-support.ts";
 import { connectorsIn } from "../../providers/connectors/connector-reads.ts";
 import { ConnectorStore } from "../../providers/connectors/connector-store.ts";
@@ -73,11 +73,11 @@ const UNREACHABLE_URL = "http://127.0.0.1:9";
  */
 describe.skipIf(!process.env.DATABASE_URL)("Membership, against Postgres", () => {
 	const sent: Email.Message[] = [];
-	let signIn: (memberId: string) => Promise<MemberSession>;
+	let signIn: (memberId: string) => Promise<UserSession>;
 
 	beforeAll(async () => {
 		const signedIn = principals(await authenticators());
-		const sessions = new Map<string, Promise<MemberSession>>();
+		const sessions = new Map<string, Promise<UserSession>>();
 		signIn = (memberId) => {
 			const known = sessions.get(memberId);
 			if (known) return known;
@@ -179,7 +179,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Membership, against Postgres", () =>
 	const unique = () => crypto.randomUUID().slice(0, 8);
 
 	async function newMember(name: string, options?: { verified?: boolean }) {
-		const row = await createTestMember({
+		const row = await createTestUser({
 			name,
 			email: `${name.toLowerCase()}-${unique()}@example.com`,
 			emailVerified: options?.verified ?? true,
@@ -443,7 +443,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Membership, against Postgres", () =>
 		});
 
 		await onDatabase((db) =>
-			db.update(member).set({ emailVerified: true }).where(eq(member.id, bob.id)),
+			db.update(user).set({ emailVerified: true }).where(eq(user.id, bob.id)),
 		);
 		expect(await verifying.run(bob.id, (m) => m.accept({ invitationId: invitation.id }))).toEqual({
 			workspaceId: workspace.id,
@@ -792,9 +792,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Membership, against Postgres", () =>
 					yield* db
 						.update(membership)
 						.set({ role: "owner" })
-						.where(
-							and(eq(membership.workspaceId, workspaceId), eq(membership.memberId, newOwnerId)),
-						);
+						.where(and(eq(membership.workspaceId, workspaceId), eq(membership.userId, newOwnerId)));
 				}),
 			),
 		);
@@ -1282,7 +1280,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Membership, against Postgres", () =>
 				db
 					.select({ id: membership.id })
 					.from(membership)
-					.where(and(eq(membership.workspaceId, workspaceId), eq(membership.memberId, memberId))),
+					.where(and(eq(membership.workspaceId, workspaceId), eq(membership.userId, memberId))),
 			);
 			return found.length > 0;
 		};
@@ -1304,9 +1302,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Membership, against Postgres", () =>
 					query((db) =>
 						db
 							.delete(membership)
-							.where(
-								and(eq(membership.workspaceId, workspaceId), eq(membership.memberId, memberId)),
-							),
+							.where(and(eq(membership.workspaceId, workspaceId), eq(membership.userId, memberId))),
 					),
 				),
 			);

@@ -60,10 +60,10 @@ import { proveCanUseChatComputer } from "./can-use-computer.ts";
 import { proveCanUseConnector } from "./can-use-connector.ts";
 import { proveConnectorCall } from "./connector-call.ts";
 import { proveEndsTurn } from "./ends-turn.ts";
-import { proveIsMember } from "./is-member.ts";
 import { named } from "./proof.ts";
 import { proveReachesChat } from "./reaches-chat.ts";
 import { proveRunsTurn } from "./runs-turn.ts";
+import { proveSignedInUser } from "./signed-in-user.ts";
 import { proveCanInterrupt, proveCanSteer } from "./turn-control.ts";
 import {
 	type Authenticators,
@@ -143,8 +143,8 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 			outcome(
 				named(principal, chatId, turnId, (p, c, t) =>
 					Effect.gen(function* () {
-						const isMember = yield* proveIsMember(p);
-						yield* proveCanInterrupt(isMember, yield* proveReachesChat(p, c), t);
+						const signedIn = yield* proveSignedInUser(p);
+						yield* proveCanInterrupt(signedIn, yield* proveReachesChat(p, c), t);
 					}),
 				),
 			);
@@ -276,8 +276,8 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 		const decides = (principal: Principal, callId: string) =>
 			outcome(
 				named(principal, callId, (p, x) =>
-					proveIsMember(p).pipe(
-						Effect.flatMap((isMember) => proveCanDecide(isMember, x)),
+					proveSignedInUser(p).pipe(
+						Effect.flatMap((signedIn) => proveCanDecide(signedIn, x)),
 						Effect.asVoid,
 					),
 				),

@@ -1,8 +1,8 @@
-import { memberStream } from "@sugabots/contracts";
+import { userStream } from "@sugabots/contracts";
 import { eventsContracts } from "@sugabots/contracts/operations/events";
 import { Effect } from "effect";
-import { proveIsMember } from "../../proofs/is-member.ts";
 import { named } from "../../proofs/proof.ts";
+import { proveSignedInUser } from "../../proofs/signed-in-user.ts";
 import { Streams } from "../../streams/streams.ts";
 import { defineLongRunningOperation } from "../operation.ts";
 import { followerOf } from "./following.ts";
@@ -15,11 +15,11 @@ export const followOwn = defineLongRunningOperation(
 			const follower = yield* followerOf(principal);
 			return yield* streams.follow({
 				principal: follower,
-				stream: memberStream(follower.member),
+				stream: userStream(follower.userId),
 				since: input.since,
 				workspace: undefined,
 				prove: named(principal, (principal) =>
-					Effect.map(proveIsMember(principal), streams.hearingOwn),
+					Effect.map(proveSignedInUser(principal), streams.hearingOwn),
 				),
 			});
 		}),

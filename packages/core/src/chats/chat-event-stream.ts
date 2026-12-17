@@ -1,6 +1,6 @@
 export * as ChatEventStream from "./chat-event-stream.ts";
 
-import { chatStream, memberStream, streamEvent, workspaceStream } from "@sugabots/contracts";
+import { chatStream, streamEvent, userStream, workspaceStream } from "@sugabots/contracts";
 import type { UserText } from "@sugabots/errors";
 import { Effect } from "effect";
 import { query } from "../database/database.ts";
@@ -35,7 +35,7 @@ export const approvalHandler =
 				for (const recipient of yield* query((db) => approvalAudience(db, approval))) {
 					for (const call of recipient.calls) {
 						pending.push({
-							stream: memberStream(recipient.memberId),
+							stream: userStream(recipient.memberId),
 							event: streamEvent("approvals.changed", { toolCallId: call.id }),
 						});
 					}

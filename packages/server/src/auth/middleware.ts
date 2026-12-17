@@ -18,7 +18,7 @@ import type {
 import { SessionAuthentication } from "@sugabots/core/authentication/session";
 import type { Call, Running } from "@sugabots/core/operations/operation";
 import { Operations } from "@sugabots/core/operations/registry";
-import type { MemberSession } from "@sugabots/core/principal";
+import type { UserSession } from "@sugabots/core/principal";
 import { processLayer } from "@sugabots/core/tiers";
 import { userText } from "@sugabots/errors";
 import { Effect, Layer, type Scope } from "effect";
@@ -66,7 +66,7 @@ export function requireCookieOrigin(trustedOrigins: readonly string[]) {
 /**
  * The `Session` middleware: authenticates the request once, through core's
  * session authenticator, from better-auth's reading of its cookie or from a
- * bearer token, and gives the endpoint what it found: the member as the API
+ * bearer token, and gives the endpoint what it found: the user as the API
  * names them, and the principal and call `operationCaller` hands an operation.
  */
 export const sessionLayer = Layer.effect(
@@ -79,11 +79,11 @@ export const sessionLayer = Layer.effect(
 				const request = yield* HttpServerRequest.HttpServerRequest;
 				const headers = new Headers(request.headers);
 				// better-auth reads the cookie once; the authenticator and the
-				// member's name both come from that one reading.
+				// user's name both come from that one reading.
 				const identified = yield* authentication.identify(headers);
 				const cookie: SessionAuthentication.CookieSession | undefined = identified && {
 					session: identified.session,
-					member: identified.member.id,
+					userId: identified.user.id,
 				};
 				const withCookie = Effect.provideService(SessionAuthentication.Cookies, {
 					read: () => Effect.succeed(cookie),
@@ -91,8 +91,8 @@ export const sessionLayer = Layer.effect(
 				const principal = yield* withCookie(sessions.authenticate(headers)).pipe(
 					Effect.catchTag("SessionInvalid", () => Effect.fail(signedOut())),
 				);
-				const member = identified?.member ?? (yield* authentication.member(principal.member));
-				if (!member) return yield* signedOut();
+				const user = identified?.user ?? (yield* authentication.user(principal.userId));
+				if (!user) return yield* signedOut();
 				if (identified && !Cookies.isEmpty(identified.refreshedCookies)) {
 					const { refreshedCookies } = identified;
 					yield* HttpEffect.appendPreResponseHandler((_request, response) =>
@@ -101,7 +101,7 @@ export const sessionLayer = Layer.effect(
 				}
 				const call: Call = { kind: "request" };
 				return yield* httpEffect.pipe(
-					Effect.provideService(CurrentUserOfRequest, member),
+					Effect.provideService(CurrentUserOfRequest, user),
 					Effect.provideService(AuthenticatedRequest, { principal, call }),
 				);
 			});
@@ -114,7 +114,7 @@ const signedOut = () => new Unauthorized({ message: userText`Invalid or expired 
 declare module "@sugabots/contracts/http/middleware" {
 	/** The session and call established when the request was admitted. */
 	interface RequestAuthentication {
-		readonly principal: MemberSession;
+		readonly principal: UserSession;
 		readonly call: Call;
 	}
 }
@@ -125,7 +125,7 @@ type ServedOperationName =
 	| OwnEndpointOperationName<OperationContracts>;
 
 /**
- * The function that calls an operation for the member whose session the
+ * The function that calls an operation for the user whose session the
  * request carries, as the request's call: `call(name, input)`. The handler
  * of every endpoint derived from a contract is this and `answerAsHttp`; an
  * endpoint of an operation's own shapes its input and answer around it.

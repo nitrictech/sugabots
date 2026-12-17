@@ -5,9 +5,9 @@ import { query } from "../database/database.ts";
 import type { Principal } from "../principal.ts";
 import { approverFacts } from "./approvers.ts";
 import { managesProject, memberActing } from "./facts.ts";
-import type { IsMember } from "./is-member.ts";
 import { defineProof, type Named, type Proof } from "./proof.ts";
 import type { ReachesChat } from "./reaches-chat.ts";
+import type { SignedInUser } from "./signed-in-user.ts";
 
 /**
  * Who may steer or interrupt a turn, decided from the turn once its chat is
@@ -49,7 +49,7 @@ export const proveCanSteer = <P, C, T>(reach: ReachesChat<P, C>, turnId: Named<T
 		const acting = reach.principal.value;
 		// A run's turns act for no member, so nobody steers them; a personal
 		// bot's runs act for its creator, who may.
-		if (acting._tag !== "MemberSession" || acting.member !== askerOf(facts)) {
+		if (acting._tag !== "UserSession" || acting.userId !== askerOf(facts)) {
 			return yield* Effect.fail(new ActionForbidden({ proof: "CanSteer" }));
 		}
 		const proof: CanSteer<P, T> = CanSteerProof.prove([reach.principal, turnId], {
@@ -60,20 +60,20 @@ export const proveCanSteer = <P, C, T>(reach: ReachesChat<P, C>, turnId: Named<T
 	});
 
 export const proveCanInterrupt = <P, C, T>(
-	isMember: IsMember<P>,
+	signedIn: SignedInUser<P>,
 	reach: ReachesChat<P, C>,
 	turnId: Named<T, string>,
 ) =>
 	Effect.gen(function* () {
 		const facts = yield* turnInChat(reach, turnId.value);
-		const { member } = isMember;
+		const { userId } = signedIn;
 		const place = memberActing(reach.as);
-		const asksIt = member === askerOf(facts);
+		const asksIt = userId === askerOf(facts);
 		const managesIt = place !== undefined && managesProject(place, reach.project);
 		const approvesIt =
 			facts.askedBy.kind === "automation" &&
 			facts.run !== null &&
-			(yield* approverFacts(member, facts)).approver;
+			(yield* approverFacts(userId, facts)).approver;
 		if (!asksIt && !managesIt && !approvesIt) {
 			return yield* Effect.fail(new ActionForbidden({ proof: "CanInterrupt" }));
 		}

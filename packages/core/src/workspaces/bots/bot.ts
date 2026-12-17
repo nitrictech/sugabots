@@ -3,7 +3,7 @@ import { type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import type { Actor } from "../../authorization/permissions.ts";
 import { memberJson } from "../../chats/store/participants.ts";
 import type * as schema from "../../database/schema.ts";
-import { member, membership, pinnedBot, project } from "../../database/schema.ts";
+import { membership, pinnedBot, project, user } from "../../database/schema.ts";
 import { outerColumn } from "../../database/sql.ts";
 import { botPermissionsShown } from "../../proofs/shown-permissions.ts";
 
@@ -46,7 +46,7 @@ export function creatorOf(bot: {
 	createdById: SQLWrapper;
 	workspaceId: SQLWrapper;
 }): SQL<NamedMember | null> {
-	return sql<NamedMember | null>`(select ${memberJson} from ${membership} inner join ${member} on ${member.id} = ${membership.memberId} where ${membership.workspaceId} = ${bot.workspaceId} and ${membership.memberId} = ${bot.createdById} and not ${membership.leaving})`;
+	return sql<NamedMember | null>`(select ${memberJson} from ${membership} inner join ${user} on ${user.id} = ${membership.userId} where ${membership.workspaceId} = ${bot.workspaceId} and ${membership.userId} = ${bot.createdById} and not ${membership.leaving})`;
 }
 
 /**

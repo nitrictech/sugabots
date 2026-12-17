@@ -171,14 +171,14 @@ const eventPayloadSchemas = {
 	 */
 	"bot.changed": Schema.Struct({ botId: uuidSchema }),
 	/**
-	 * The session `sessionId` ended: its member signed out, or it was revoked.
+	 * The session `sessionId` ended: its user signed out, or it was revoked.
 	 * Every stream and desktop viewer opened with it ends; no client is sent it.
 	 */
 	"session.ended": Schema.Struct({ sessionId: Schema.String }),
 	/** Something to tell the member about, which their open tabs show. */
 	notification: notificationContentSchema,
 	"approvals.changed": Schema.Struct({ toolCallId: uuidSchema }),
-	/** One of the member's tabs says what it is looking at, so their other tabs hold back notifications about it. */
+	/** One of the user's tabs says what it is looking at, so their other tabs hold back notifications about it. */
 	presence: presenceSchema,
 	/**
 	 * Marks where live events begin when the client has no resume point or
@@ -354,8 +354,8 @@ export const workspaceUpdateEventSchema = Schema.Union([
 	withEnvelope("reset", P.reset.schema),
 ]);
 
-/** Everything a member's own stream can carry. */
-export const memberUpdateEventSchema = Schema.Union([
+/** Everything a user's own stream can carry. */
+export const userUpdateEventSchema = Schema.Union([
 	withEnvelope("notification", P.notification),
 	withEnvelope("approvals.changed", P["approvals.changed"]),
 	withEnvelope("presence", P.presence),
@@ -366,7 +366,7 @@ export const memberUpdateEventSchema = Schema.Union([
 /**
  * The name of an event stream, which a client subscribes to and the event
  * store keeps events under. There are three kinds: a
- * workspace, a chat, and a member, which only that member hears. A
+ * workspace, a chat, and a user, which only that user hears. A
  * chat's system bots work in chats of their own but publish on
  * the one they act on, so a client watching a chat holds one
  * connection to the event stream.
@@ -377,4 +377,4 @@ export const workspaceStream = (workspaceId: string): EventStream => `workspace:
 
 export const chatStream = (chatId: string): EventStream => `chat:${chatId}`;
 
-export const memberStream = (memberId: string): EventStream => `member:${memberId}`;
+export const userStream = (userId: string): EventStream => `member:${userId}`;

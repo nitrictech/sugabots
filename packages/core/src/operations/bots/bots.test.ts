@@ -224,10 +224,7 @@ describe("the bots operations, beyond who may call them", () => {
 	it("refuses a member whose departure commits while their Personal Assistant is being made", async () => {
 		const memberId = await seedMember(a.workspace, "editor");
 		const member = await as.member(memberId);
-		const ofMember = and(
-			eq(membership.workspaceId, a.workspace),
-			eq(membership.memberId, memberId),
-		);
+		const ofMember = and(eq(membership.workspaceId, a.workspace), eq(membership.userId, memberId));
 		// A departure, holding the membership's row as one does, until it commits.
 		const departure = holdTransaction(
 			query((db) =>

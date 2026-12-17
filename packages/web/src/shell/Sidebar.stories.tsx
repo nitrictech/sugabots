@@ -236,7 +236,7 @@ export const WorkspaceMenu = meta.story({
 /** Revenue's chats mark the ones that need you, so they ask who you are. */
 function signedInAsStoryMember(Story: () => React.ReactNode) {
 	return (
-		<SessionContext value={{ member: storyMember, error: undefined, refresh: async () => {} }}>
+		<SessionContext value={{ user: storyMember, error: undefined, refresh: async () => {} }}>
 			<Story />
 		</SessionContext>
 	);

@@ -38,10 +38,10 @@ import {
 	chatFile,
 	chatParticipant,
 	file,
-	member,
 	message,
 	project,
 	projectChat,
+	user,
 } from "../../database/schema.ts";
 import { among, escapeLike, outerColumn } from "../../database/sql.ts";
 import type { Principal } from "../../principal.ts";
@@ -406,7 +406,7 @@ const chatSearchText = sql`concat_ws(' ', ${chat.title},
 	(
 		select string_agg(participating_member.name, ' ')
 		from ${chatParticipant} as member_participant
-		inner join ${member} as participating_member on participating_member.id = member_participant.member_id
+		inner join ${user} as participating_member on participating_member.id = member_participant.member_id
 		where member_participant.chat_id = ${outerColumn(chat.id)} and member_participant.member_id is not null
 	),
 	(
@@ -957,7 +957,7 @@ const messagesShown = (
 				automationRun,
 				and(isNotNull(message.automationTrigger), eq(automationRun.chatId, message.chatId)),
 			)
-			.leftJoin(member, eq(member.id, message.authorMemberId))
+			.leftJoin(user, eq(user.id, message.authorMemberId))
 			.leftJoin(bot, eq(bot.id, message.authorBotId))
 			.where(among(message.id, ids)),
 		(rows) =>

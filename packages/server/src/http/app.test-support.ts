@@ -94,13 +94,13 @@ export function testRoutes<Provided extends TestServices = never>(
 	);
 }
 
-/** `Authentication` asking `resolveMember` who holds a request's credentials. */
-export function identifiedBy(resolveMember: MemberResolver): Layer.Layer<Authentication.Service> {
+/** `Authentication` asking `resolveUser` who holds a request's credentials. */
+export function identifiedBy(resolveUser: UserResolver): Layer.Layer<Authentication.Service> {
 	return Layer.succeed(Authentication.Service, {
 		handler: () => Effect.succeed(new Response(null, { status: 404 })),
-		identify: identifyFromResolver(resolveMember),
+		identify: identifyFromResolver(resolveUser),
 		refreshedCookies: () => Effect.succeed(Cookies.empty),
-		member: () => Effect.succeed(undefined),
+		user: () => Effect.succeed(undefined),
 	});
 }
 
@@ -136,16 +136,16 @@ const fakes: Layer.Layer<TestServices, never, Database> = Layer.mergeAll(
 );
 
 /** Whose session a test says the cookie in `headers` holds, so HTTP tests run without a database. */
-export type MemberResolver = (headers: Headers) => Promise<CurrentUser | null>;
+export type UserResolver = (headers: Headers) => Promise<CurrentUser | null>;
 
 /** The `Authentication.identify` a test's resolver stands in for. */
-function identifyFromResolver(resolveMember: MemberResolver) {
+function identifyFromResolver(resolveUser: UserResolver) {
 	return (headers: Headers) =>
 		Effect.map(
-			Effect.promise(() => resolveMember(headers)),
-			(member) =>
-				member
-					? { member, session: `session-of-${member.id}`, refreshedCookies: Cookies.empty }
+			Effect.promise(() => resolveUser(headers)),
+			(user) =>
+				user
+					? { user, session: `session-of-${user.id}`, refreshedCookies: Cookies.empty }
 					: undefined,
 		);
 }

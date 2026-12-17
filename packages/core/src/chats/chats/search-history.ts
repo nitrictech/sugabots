@@ -23,9 +23,9 @@ import {
 	chatCompaction,
 	chatFile,
 	type MessageRow,
-	member,
 	message,
 	placedChat,
+	user,
 } from "../../database/schema.ts";
 import { among, escapeLike } from "../../database/sql.ts";
 import type { Approved } from "../../proofs/approved.ts";
@@ -110,7 +110,7 @@ export const searchHistory = Effect.fn("ChatHistory.searchHistory")(function* <P
 		const selection = db
 			.select({ message, ...participantColumns })
 			.from(message)
-			.leftJoin(member, eq(member.id, message.authorMemberId))
+			.leftJoin(user, eq(user.id, message.authorMemberId))
 			.leftJoin(bot, eq(bot.id, message.authorBotId))
 			.$dynamic();
 		const matchingMessage =

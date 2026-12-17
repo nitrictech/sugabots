@@ -22,8 +22,8 @@ export const proveActsForMember = <P>(
 ): Effect.Effect<ActsForMember<P>, ActionForbidden> => {
 	const acting = principal.value;
 	const member =
-		acting._tag === "MemberSession"
-			? acting.member
+		acting._tag === "UserSession"
+			? acting.userId
 			: acting._tag === "BotForAsker" && acting.bounds.kind === "member"
 				? acting.asker
 				: undefined;

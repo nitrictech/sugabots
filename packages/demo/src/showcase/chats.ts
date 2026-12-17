@@ -930,13 +930,13 @@ const markEverythingRead = (cast: Cast<string>) =>
 		const now = new Date();
 		const rows = yield* query((db) =>
 			db
-				.select({ chatId: placedChat.id, memberId: membership.memberId })
+				.select({ chatId: placedChat.id, memberId: membership.userId })
 				.from(placedChat)
 				.innerJoin(membership, eq(membership.workspaceId, placedChat.workspaceId))
 				.where(
 					and(
 						eq(placedChat.workspaceId, cast.workspaceId),
-						reachesChatFor(placedChat, membership.memberId),
+						reachesChatFor(placedChat, membership.userId),
 					),
 				),
 		);

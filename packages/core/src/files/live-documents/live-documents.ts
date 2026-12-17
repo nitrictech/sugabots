@@ -87,8 +87,8 @@ import type { Principal } from "../../principal.ts";
 import type { Approved } from "../../proofs/approved.ts";
 import type { CanChangeFile } from "../../proofs/can-change-file.ts";
 import { type CanEditFile, mayEditFile } from "../../proofs/can-edit-file.ts";
-import { proveIsMember } from "../../proofs/is-member.ts";
 import type { ReachesFile } from "../../proofs/reaches-file.ts";
+import { proveSignedInUser } from "../../proofs/signed-in-user.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { versionContent } from "../versions.ts";
 import { readHtml } from "./html-reader.ts";
@@ -572,7 +572,7 @@ export const make = Effect.gen(function* () {
 			operation(
 				"join",
 				Effect.gen(function* () {
-					yield* proveIsMember(reach.principal);
+					yield* proveSignedInUser(reach.principal);
 					const { id: fileId, kind } = yield* transaction(
 						Effect.gen(function* () {
 							const row = yield* lockLiveFile(reach.file.value);

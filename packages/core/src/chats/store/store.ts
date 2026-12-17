@@ -341,7 +341,7 @@ export const make = Effect.gen(function* () {
 		);
 		if (!moved) return;
 		const reader = yield* query((db) =>
-			db.query.member.findFirst({ where: { id: memberId }, ...memberColumns }),
+			db.query.user.findFirst({ where: { id: memberId }, ...memberColumns }),
 		);
 		if (!reader) return;
 		yield* emit([

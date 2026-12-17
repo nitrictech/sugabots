@@ -35,7 +35,7 @@ export function reachesProjectFor(
 			on reach_workspace.id = reach_project.workspace_id and not reach_workspace.deleting
 		inner join ${membership} as reach_membership
 			on reach_membership.workspace_id = reach_project.workspace_id
-			and reach_membership.member_id = ${outerColumn(memberId)}
+			and reach_membership.user_id = ${outerColumn(memberId)}
 			and not reach_membership.leaving
 		where reach_project.id = ${outerColumn(projectId)}
 			and not reach_project.deleting
@@ -74,7 +74,7 @@ export function membersReachingProject(projectId: SQLWrapper): SQL<string> {
 			select reached_bot.created_by_id
 			where reached_bot.visibility = 'personal' and reached_bot.created_by_id is not null
 			union all
-			select workspace_members.member_id
+			select workspace_members.user_id
 			from ${membership} as workspace_members
 			where reached_bot.visibility = 'public' and workspace_members.workspace_id = reached_bot.workspace_id
 		) as candidate
@@ -123,7 +123,7 @@ function reachedBotFor(
 		from ${bot} as reach_bot
 		inner join ${membership} as reach_bot_membership
 			on reach_bot_membership.workspace_id = reach_bot.workspace_id
-			and reach_bot_membership.member_id = ${outerColumn(memberId)}
+			and reach_bot_membership.user_id = ${outerColumn(memberId)}
 			and not reach_bot_membership.leaving
 		where reach_bot.id = ${outerColumn(botId)}
 			and reach_bot.system_bot_key is null
@@ -187,7 +187,7 @@ export const isSoleProjectManager =
 	() => sql<boolean>`case when ${projectMember.role} = 'manager' then not exists (
 	select 1 from ${projectMember} as other
 	inner join ${membership} as active
-		on active.workspace_id = other.workspace_id and active.member_id = other.member_id
+		on active.workspace_id = other.workspace_id and active.user_id = other.member_id
 		and not active.leaving
 	where other.project_id = ${projectMember.projectId}
 		and other.member_id <> ${projectMember.memberId}

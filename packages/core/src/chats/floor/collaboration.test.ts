@@ -16,7 +16,7 @@ import {
 import { closeDatabase, onDatabase, onPostgres, runOnPostgres } from "../../database/testing.ts";
 import {
 	addTestMemberships,
-	createTestMember,
+	createTestUser,
 	createTestWorkspace,
 } from "../../database/workspace.test-support.ts";
 import { asMember } from "../../operations/chats/testing.ts";
@@ -65,7 +65,7 @@ describe.skipIf(!process.env.DATABASE_URL)("collaborations, against Postgres", a
 
 	beforeEach(async () => {
 		const suffix = crypto.randomUUID();
-		const sam = await createTestMember({
+		const sam = await createTestUser({
 			name: "Sam",
 			email: `collaboration-${suffix}@example.com`,
 		});
@@ -75,7 +75,7 @@ describe.skipIf(!process.env.DATABASE_URL)("collaborations, against Postgres", a
 		});
 		samId = sam.id;
 		const workspaceId = space.id;
-		await addTestMemberships({ workspaceId, memberId: samId, role: "editor" });
+		await addTestMemberships({ workspaceId, userId: samId, role: "editor" });
 		const names = ["asker", "helper", "checker", "scout", "outsider"] as const;
 		const made = await onDatabase((db) =>
 			db

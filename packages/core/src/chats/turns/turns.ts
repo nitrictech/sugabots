@@ -42,7 +42,7 @@ import {
 } from "../../database/schema.ts";
 import { Ids } from "../../ids/ids.ts";
 import type { CanDecide } from "../../proofs/can-decide.ts";
-import type { IsMember } from "../../proofs/is-member.ts";
+import type { SignedInUser } from "../../proofs/signed-in-user.ts";
 import type { CanInterrupt, CanSteer } from "../../proofs/turn-control.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { holdsRequest, Lanes, laneBusy, waitingSince } from "../../workflows/lanes.ts";
@@ -261,7 +261,7 @@ export interface ControlsInterface {
 	 * already has a decision is a conflict.
 	 */
 	readonly decide: <P, X, R, ConnectorRequirements = never>(
-		isMember: IsMember<P>,
+		signedIn: SignedInUser<P>,
 		canDecide: CanDecide<P, X>,
 		approvalId: string,
 		decision: ToolApprovalDecision["decision"],

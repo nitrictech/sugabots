@@ -5,7 +5,7 @@ import { BotCannotReach, ResourceHidden } from "@sugabots/contracts/errors/proof
 import type { LongRunningOperationName } from "@sugabots/contracts/operations";
 import type { Delivery } from "@sugabots/contracts/operations/events";
 import { Operations } from "@sugabots/core/operations/registry";
-import type { MemberSession } from "@sugabots/core/principal";
+import type { UserSession } from "@sugabots/core/principal";
 import { unimplemented } from "@sugabots/core/testing";
 import { type Cause, Context, Deferred, Effect, Exit, Layer, Queue, Scope, Stream } from "effect";
 import { HttpRouter, HttpServer } from "effect/http";
@@ -13,11 +13,11 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 import {
 	createTestApp,
 	identifiedBy,
-	type MemberResolver,
 	sessionTokenIn,
 	signedInWith,
 	type TestApp,
 	testRoutes,
+	type UserResolver,
 } from "../../http/app.test-support.ts";
 import { StreamTiming, type Timing } from "./routes.ts";
 
@@ -46,13 +46,13 @@ const signedIn = {
 	image: null,
 };
 
-const resolveMember: MemberResolver = async (headers) =>
+const resolveUser: UserResolver = async (headers) =>
 	sessionTokenIn(headers) === "good-token" ? signedIn : null;
 
 /** One call of a follow operation, as the stand-in saw it. */
 interface Followed {
 	readonly name: LongRunningOperationName;
-	readonly principal: MemberSession;
+	readonly principal: UserSession;
 	readonly input: unknown;
 	/** Hands the stream an event, as the operation yields one. */
 	readonly yields: (delivery: Delivery) => Promise<void>;
@@ -86,7 +86,7 @@ function server({
 			);
 			followed.push({
 				name,
-				principal: principal as MemberSession,
+				principal: principal as UserSession,
 				input,
 				yields: (delivery) => Effect.runPromise(Queue.offer(queue, delivery)).then(() => {}),
 				ends: () => Effect.runPromise(Deferred.succeed(ended, undefined)).then(() => {}),
@@ -96,7 +96,7 @@ function server({
 			return { stream: Stream.fromQueue(queue), ended: Deferred.await(ended) };
 		});
 	const services = Layer.mergeAll(
-		identifiedBy(resolveMember),
+		identifiedBy(resolveUser),
 		unimplemented(Operations.LongRunning, {
 			"events.followWorkspace": follow("events.followWorkspace"),
 			"events.followChat": follow("events.followChat"),
@@ -193,7 +193,7 @@ describe("following", () => {
 		]);
 
 		expect(
-			followed.map(({ name, principal, input }) => ({ name, member: principal.member, input })),
+			followed.map(({ name, principal, input }) => ({ name, member: principal.userId, input })),
 		).toEqual([
 			{
 				name: "events.followWorkspace",
@@ -215,7 +215,7 @@ describe("following", () => {
 	])("answers 404 from %s when following is refused with %o", async (path, refusal) => {
 		const app = createTestApp(
 			Layer.merge(
-				identifiedBy(resolveMember),
+				identifiedBy(resolveUser),
 				unimplemented(Operations.LongRunning, {
 					"events.followWorkspace": () => Effect.fail(refusal),
 					"events.followChat": () => Effect.fail(refusal),

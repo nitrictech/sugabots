@@ -257,12 +257,12 @@ describe.skipIf(!process.env.DATABASE_URL)("connectors, against Postgres", () =>
 			name: "Elsewhere",
 			slug: `elsewhere-${crypto.randomUUID()}`,
 		});
-		await addTestMemberships({ workspaceId: elsewhere.id, memberId, role: "editor" });
+		await addTestMemberships({ workspaceId: elsewhere.id, userId: memberId, role: "editor" });
 
 		await onDatabase((db) =>
 			db
 				.delete(membership)
-				.where(and(eq(membership.workspaceId, workspaceId), eq(membership.memberId, memberId))),
+				.where(and(eq(membership.workspaceId, workspaceId), eq(membership.userId, memberId))),
 		);
 
 		expect((await shown(made.id))?.connectedBy).toBeNull();
@@ -457,13 +457,10 @@ describe.skipIf(!process.env.DATABASE_URL)("connectors, against Postgres", () =>
 						db
 							.delete(membership)
 							.where(
-								and(
-									eq(membership.workspaceId, workspaceId),
-									eq(membership.memberId, signer.member),
-								),
+								and(eq(membership.workspaceId, workspaceId), eq(membership.userId, signer.userId)),
 							),
 					);
-					yield* store.signOutSignedInBy(workspaceId, signer.member);
+					yield* store.signOutSignedInBy(workspaceId, signer.userId);
 				}),
 			).pipe(Effect.provide(ConnectorStore.layer));
 
@@ -489,9 +486,7 @@ describe.skipIf(!process.env.DATABASE_URL)("connectors, against Postgres", () =>
 					yield* query((db) =>
 						db
 							.delete(membership)
-							.where(
-								and(eq(membership.workspaceId, workspaceId), eq(membership.memberId, memberId)),
-							),
+							.where(and(eq(membership.workspaceId, workspaceId), eq(membership.userId, memberId))),
 					);
 				}),
 			);
@@ -500,12 +495,12 @@ describe.skipIf(!process.env.DATABASE_URL)("connectors, against Postgres", () =>
 			const signingIn = connectors.saveOauthRecord(workspaceId, oauth, tokens, {
 				kind: "signIn",
 				version: null,
-				signedInById: signer.member,
+				signedInById: signer.userId,
 			});
 			const installing = connectors.installed(workspaceId, github, {
 				installationId: 1,
 				account: "support",
-				installedById: signer.member,
+				installedById: signer.userId,
 			});
 			await removing.waitForWaiters(2);
 			await removing.release();
@@ -527,7 +522,7 @@ describe.skipIf(!process.env.DATABASE_URL)("connectors, against Postgres", () =>
 					store.saveOauthRecord(workspaceId, oauth, tokens, {
 						kind: "signIn",
 						version: null,
-						signedInById: signer.member,
+						signedInById: signer.userId,
 					}),
 				).pipe(Effect.provide(ConnectorStore.layer)),
 			);

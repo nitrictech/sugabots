@@ -6,8 +6,8 @@ import { Effect } from "effect";
 import { Turns } from "../../chats/turns/turns.ts";
 import { ComputerNetwork } from "../../computers/computer-network.ts";
 import { proveCanDecide } from "../../proofs/can-decide.ts";
-import { proveIsMember } from "../../proofs/is-member.ts";
 import { named } from "../../proofs/proof.ts";
+import { proveSignedInUser } from "../../proofs/signed-in-user.ts";
 import { defineOperation } from "../operation.ts";
 
 /**
@@ -35,18 +35,18 @@ export const makeDecide = <R, ConnectorRequirements>(
 	defineOperation(approvalsContracts["approvals.decide"], (principal, input) =>
 		named(principal, input.toolCallId, (principal, call) =>
 			Effect.gen(function* () {
-				const isMember = yield* proveIsMember(principal);
-				const canDecide = yield* proveCanDecide(isMember, call);
+				const signedIn = yield* proveSignedInUser(principal);
+				const canDecide = yield* proveCanDecide(signedIn, call);
 				const controls = yield* Turns.Controls;
 				const network = yield* ComputerNetwork.Service;
 				return yield* controls.decide(
-					isMember,
+					signedIn,
 					canDecide,
 					input.approvalId,
 					input.decision,
 					(approver, call, executionNumber) =>
 						approver.rule === "computerRequest"
-							? network.grantHostRequest(isMember, approver).pipe(
+							? network.grantHostRequest(signedIn, approver).pipe(
 									Effect.as(undefined),
 									Effect.catchTags({
 										NoComputerProvider: () => Effect.succeed("noComputerProvider" as const),
@@ -54,8 +54,8 @@ export const makeDecide = <R, ConnectorRequirements>(
 										ComputerHostBlocked: () => Effect.succeed("hostBlocked" as const),
 									}),
 								)
-							: checkApprovalPermission(isMember.member, call, executionNumber),
-					(call, executionNumber) => checkConnector(isMember.member, call, executionNumber),
+							: checkApprovalPermission(signedIn.userId, call, executionNumber),
+					(call, executionNumber) => checkConnector(signedIn.userId, call, executionNumber),
 				);
 			}),
 		),

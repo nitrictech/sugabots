@@ -15,7 +15,7 @@ import {
 	uuid,
 } from "drizzle-orm/pg-core";
 import { primaryKey, stamp, updatedStamp } from "../database/sql.ts";
-import { member, project, workspace } from "../workspaces/sql.ts";
+import { project, user, workspace } from "../workspaces/sql.ts";
 import type { DiskUsage } from "./computer-disk.ts";
 import type { Computers } from "./computers.ts";
 
@@ -49,7 +49,7 @@ export const computerProvider = pgTable(
 		configurationRevision: integer("configuration_revision").notNull().default(0),
 		lastTestedAt: timestamp("last_tested_at", { withTimezone: true }),
 		lastTestError: text("last_test_error"),
-		createdById: uuid("created_by_id").references(() => member.id, { onDelete: "set null" }),
+		createdById: uuid("created_by_id").references(() => user.id, { onDelete: "set null" }),
 		createdAt: stamp("created_at"),
 		updatedAt: updatedStamp("updated_at"),
 	},
@@ -223,7 +223,7 @@ export const allowedHost = pgTable(
 			.references(() => workspace.id, { onDelete: "cascade" }),
 		host: text("host").notNull(),
 		/** Who added it, or approved the request for it. */
-		addedById: uuid("added_by_id").references(() => member.id, { onDelete: "set null" }),
+		addedById: uuid("added_by_id").references(() => user.id, { onDelete: "set null" }),
 		createdAt: stamp("created_at"),
 	},
 	(table) => [compositePrimaryKey({ columns: [table.workspaceId, table.host] })],
@@ -240,7 +240,7 @@ export const projectAllowedHost = pgTable(
 		workspaceId: uuid("workspace_id").notNull(),
 		projectId: uuid("project_id").notNull(),
 		host: text("host").notNull(),
-		addedById: uuid("added_by_id").references(() => member.id, { onDelete: "set null" }),
+		addedById: uuid("added_by_id").references(() => user.id, { onDelete: "set null" }),
 		createdAt: stamp("created_at"),
 	},
 	(table) => [
@@ -265,7 +265,7 @@ export const blockedHost = pgTable(
 			.notNull()
 			.references(() => workspace.id, { onDelete: "cascade" }),
 		host: text("host").notNull(),
-		blockedById: uuid("blocked_by_id").references(() => member.id, { onDelete: "set null" }),
+		blockedById: uuid("blocked_by_id").references(() => user.id, { onDelete: "set null" }),
 		createdAt: stamp("created_at"),
 	},
 	(table) => [compositePrimaryKey({ columns: [table.workspaceId, table.host] })],

@@ -268,6 +268,7 @@ Use [US spelling](CONTRIBUTING.md#spelling) for new identifiers. Preserve existi
 
 | Name | Where | Why it is kept |
 |---|---|---|
+| `member` in `/me`, `member:` stream prefix | [Session response](packages/contracts/src/me.ts) and [event streams](packages/contracts/src/events.ts) | Existing clients and saved events use these names for a server user, even before they join a workspace. |
 | `leadBotId`, `lead_bot_id` | [API](packages/contracts/src/projects.ts) and [database](packages/core/src/workspaces/sql.ts) | Existing clients and rows use these names for the default bot. |
 | `off` | [Connector access](packages/contracts/src/connectors.ts) | Stored and API value for **Deny**. |
 | `@personal-assistant` and numbered variants | [Reserved handles](packages/core/src/workspaces/bots/bot-store.ts) | Keep existing links and mentions valid. |

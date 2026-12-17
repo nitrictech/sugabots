@@ -36,13 +36,13 @@ export const proveInWorkspace = <P, W>(
 		const acting = principal.value;
 		const id = workspaceId.value;
 		if (!isUuid(id)) return yield* Effect.fail(hidden);
-		const member =
-			acting._tag === "MemberSession"
-				? acting.member
+		const userId =
+			acting._tag === "UserSession"
+				? acting.userId
 				: acting._tag === "BotForAsker"
 					? acting.asker
 					: undefined;
-		if (acting._tag !== "MemberSession" && acting.workspace !== id) {
+		if (acting._tag !== "UserSession" && acting.workspace !== id) {
 			return yield* Effect.fail(hidden);
 		}
 		const botId = acting._tag === "BotForAsker" ? acting.bot : null;
@@ -61,8 +61,8 @@ export const proveInWorkspace = <P, W>(
 						eq(membership.workspaceId, workspace.id),
 						eq(membership.leaving, false),
 						eq(
-							membership.memberId,
-							sql`${acting._tag === "BotForAsker" && acting.admission ? null : (member ?? null)}::uuid`,
+							membership.userId,
+							sql`${acting._tag === "BotForAsker" && acting.admission ? null : (userId ?? null)}::uuid`,
 						),
 					),
 				)
@@ -72,15 +72,15 @@ export const proveInWorkspace = <P, W>(
 		if (!row?.botInWorkspace) return yield* Effect.fail(hidden);
 		const role =
 			acting._tag === "BotForAsker" && acting.admission ? acting.admission.role : row.role;
-		if (member !== undefined && !role) return yield* Effect.fail(hidden);
+		if (userId !== undefined && !role) return yield* Effect.fail(hidden);
 		const givesPermissions =
-			acting._tag === "MemberSession" ||
+			acting._tag === "UserSession" ||
 			(acting._tag === "BotForAsker" && acting.bounds.kind === "member");
 		const proof: InWorkspace<P, W> = InWorkspaceProof.prove([principal, workspaceId], {
 			principal,
 			workspace: workspaceId,
 			permissionsOf:
-				givesPermissions && member && role ? { memberId: member, workspaceRole: role } : undefined,
+				givesPermissions && userId && role ? { memberId: userId, workspaceRole: role } : undefined,
 		});
 		return proof;
 	});

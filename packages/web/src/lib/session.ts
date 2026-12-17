@@ -18,8 +18,8 @@ import { client } from "@/api.ts";
 
 export interface Session {
 	/** `undefined` before `/me` succeeds, `null` when signed out. */
-	member: CurrentUser | null | undefined;
-	/** What `/me` answered beside `member`, for the session's query cache to start from. */
+	user: CurrentUser | null | undefined;
+	/** What `/me` answered beside `user`, for the session's query cache to start from. */
 	me?: Me;
 	/** Set once the API has stopped answering for long enough to be worth saying. */
 	error: unknown;
@@ -44,7 +44,7 @@ const RETRY_DELAYS_MS = [250, 500, 1_000, 2_000, 3_000, 3_000];
 const unreachable = (failure: unknown) => !isApiFailure(failure);
 
 export function useSessionFromApi(): Session {
-	// One answer, `null` when signed out, so `member` and `me` cannot disagree:
+	// One answer, `null` when signed out, so `user` and `me` cannot disagree:
 	// signing out leaves no earlier answer for a later session's cache to start from.
 	const [me, setMe] = useState<Me | null>();
 	const [error, setError] = useState<unknown>();
@@ -91,7 +91,7 @@ export function useSessionFromApi(): Session {
 		void refresh().catch(() => {});
 	}, [refresh]);
 
-	return { member: me === null ? null : me?.member, me: me ?? undefined, error, refresh };
+	return { user: me === null ? null : me?.user, me: me ?? undefined, error, refresh };
 }
 
 /**

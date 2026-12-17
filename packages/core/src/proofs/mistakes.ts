@@ -50,13 +50,7 @@ import type { FilePages } from "../files/pages.ts";
 import type { Notifications } from "../notifications/notifications.ts";
 import { type Call, defineOperation } from "../operations/operation.ts";
 import { managingWorkspace, readingWorkspace } from "../operations/workspace-openings.ts";
-import type {
-	BotForAsker,
-	MemberSession,
-	PageAddress,
-	Principal,
-	SystemWork,
-} from "../principal.ts";
+import type { BotForAsker, PageAddress, Principal, SystemWork, UserSession } from "../principal.ts";
 import type { ConnectorCalls } from "../providers/connectors/connector-calls.ts";
 import type { Connectors } from "../providers/connectors/connectors.ts";
 import type { GitHubApps } from "../providers/connectors/github/github-app.ts";
@@ -92,7 +86,6 @@ import {
 import type { DoesStoredWork } from "./does-stored-work.ts";
 import { proveEndsTurn } from "./ends-turn.ts";
 import { proveInWorkspace as proveRealInWorkspace } from "./in-workspace.ts";
-import { proveIsMember } from "./is-member.ts";
 import { proveCanChangeMembership, proveCanDeleteWorkspace } from "./membership-changes.ts";
 import {
 	proveCanAddToProject,
@@ -130,6 +123,7 @@ import { proveReachesSearchProvider } from "./reaches-search-provider.ts";
 import { proveReachesSetupBot } from "./reaches-setup-bot.ts";
 import { proveRunsTurn, type RunsTurn } from "./runs-turn.ts";
 import { proveSignedByGitHubApp } from "./signed-by-github-app.ts";
+import { proveSignedInUser } from "./signed-in-user.ts";
 import { proveCanInterrupt, proveCanSteer } from "./turn-control.ts";
 import { underWorkspaceLock } from "./workspace-lock.ts";
 import {
@@ -276,21 +270,21 @@ export const membershipMistakes = named(principal, "workspace", (principal, work
 // @ts-expect-error TS2322 [Type 'Effect<Named<NameA, string>, never, never>' is not assignable to type 'Effect<Named<unknown, string>, ne]
 export const escaped = named(chatId, (chat) => Effect.succeed(chat));
 
-declare const memberOnly: (principal: MemberSession) => Effect.Effect<void>;
+declare const signedInOnly: (principal: UserSession) => Effect.Effect<void>;
 declare const botForAsker: BotForAsker;
 
-// A `MemberSession`-only operation called with a `BotForAsker`.
-// @ts-expect-error TS2739 [from type 'MemberSession']
-export const botAsMember = memberOnly(botForAsker);
+// A `UserSession`-only operation called with a `BotForAsker`.
+// @ts-expect-error TS2739 [from type 'UserSession']
+export const botAsUser = signedInOnly(botForAsker);
 
 // Building a `Principal` literal.
-// @ts-expect-error TS2739 [from type 'MemberSession']
-export const forged: MemberSession = { _tag: "MemberSession", member: "someone" };
+// @ts-expect-error TS2739 [from type 'UserSession']
+export const forged: UserSession = { _tag: "UserSession", userId: "someone" };
 
-declare const session: MemberSession;
+declare const session: UserSession;
 // A spread copy of a principal, with another member.
-// @ts-expect-error TS2739 [from type 'MemberSession']
-export const copied: MemberSession = { ...session, member: "someone else" };
+// @ts-expect-error TS2739 [from type 'UserSession']
+export const copied: UserSession = { ...session, userId: "someone else" };
 
 // A spread copy of a bot's principal, with wider bounds.
 // @ts-expect-error TS2739 [from type 'BotForAsker']
@@ -673,7 +667,7 @@ export const projectAutomationsServiceMistakes = named(
 			const canManage = yield* proveRealCanManageProject(reach);
 			const canRestrict = yield* proveCanRestrictBotsProject(principal, project);
 
-			const member = yield* proveIsMember(principal);
+			const member = yield* proveSignedInUser(principal);
 			const settings = { name: "Daily report", instructions: "Write a report.", triggers: [] };
 			// @ts-expect-error TS2739 [from type 'CanManageProject<NameA, unknown>'] Reaching the project does not authorize creating an automation.
 			yield* automationsService.create(reach, member, settings);
@@ -756,13 +750,13 @@ export const membershipServiceMistakes = underWorkspaceLock(principal, "workspac
 			yield* proveCanChangeMembership(otherInWorkspace, member, { kind: "removal" });
 
 			// A member's own workspaces listed with only the principal, not the proof a member is signed in.
-			// @ts-expect-error TS2740 [from type 'IsMember<unknown>']
+			// @ts-expect-error TS2740 [from type 'SignedInUser<unknown>']
 			yield* membershipService.workspaces(lock.principal);
 
 			yield* outsideTheLock;
 			yield* membershipService.beginRemoval(lock, canRemove);
 			yield* membershipService.memberships(canRead);
-			yield* membershipService.workspaces(yield* proveIsMember(lock.principal));
+			yield* membershipService.workspaces(yield* proveSignedInUser(lock.principal));
 		}),
 	),
 );
@@ -775,19 +769,19 @@ export const notificationsServiceMistakes = named(
 	"project",
 	(principal, other, project) =>
 		Effect.gen(function* () {
-			const isMember = yield* proveIsMember(principal);
+			const signedIn = yield* proveSignedInUser(principal);
 			const reachedByOther = yield* proveRealReachesProject(other, project);
 
 			// A member's level set in a project another principal was proved to reach.
 			// @ts-expect-error TS2345 [Argument of type 'ReachesProject<NameB, NameC>' is not assignable to parameter of type 'PlaceReached<NameA, NameC>']
-			yield* notificationsService.setLevel(isMember, reachedByOther, "all");
+			yield* notificationsService.setLevel(signedIn, reachedByOther, "all");
 
 			// A member's settings read with only the principal, not the proof a member is signed in.
-			// @ts-expect-error TS2740 [from type 'IsMember<unknown>']
+			// @ts-expect-error TS2740 [from type 'SignedInUser<unknown>']
 			yield* notificationsService.settings(principal);
 
 			const reached = yield* proveRealReachesProject(principal, project);
-			yield* notificationsService.setLevel(isMember, reached, "all");
+			yield* notificationsService.setLevel(signedIn, reached, "all");
 		}),
 );
 
@@ -916,7 +910,7 @@ export const chatServicesMistakes = named(
 
 				// A message posted as another principal's member, in a chat this one takes part in.
 				// @ts-expect-error TS2345 [Argument of type 'CanTakePart<NameA, NameC>' is not assignable to parameter of type 'CanTakePart<NameB, NameC>']
-				yield* chatsService.post(yield* proveIsMember(other), canTakePart, posted);
+				yield* chatsService.post(yield* proveSignedInUser(other), canTakePart, posted);
 
 				// A chat renamed with the proof that it may be changed, not that its project's chats may be managed.
 				// @ts-expect-error TS2741 [required in type 'CanManageChats<NameA, NameC>']
@@ -952,7 +946,7 @@ export const chatServicesMistakes = named(
 				// @ts-expect-error TS2345 [parameter of type 'Approved<NameA, NameA, [NameC], "chats.setResolved">] Approval to list files cannot authorize resolving a chat.
 				yield* chatsService.setResolved(reach, canResolve, approvedList);
 				yield* chatsService.setResolved(reach, canResolve, approved);
-				yield* chatsService.post(yield* proveIsMember(principal), canTakePart, posted);
+				yield* chatsService.post(yield* proveSignedInUser(principal), canTakePart, posted);
 				yield* chatsService.renameChat(reach, "Renamed", yield* proveCanManageChats(reach));
 				yield* chatViewService.messages(reach, firstPage);
 			}),
@@ -970,7 +964,7 @@ export const chatFileMistakes = named(
 			const managesOther = yield* proveCanManageChats(
 				yield* proveReachesFile(principal, otherFile),
 			);
-			const isMember = yield* proveIsMember(principal);
+			const signedIn = yield* proveSignedInUser(principal);
 
 			// @ts-expect-error TS2554 [Expected 2 arguments, but got 1.] Reading a written file requires approval.
 			yield* filesService.readWritten(reach);
@@ -981,18 +975,18 @@ export const chatFileMistakes = named(
 
 			// A reaction added with the reach of a chat, not of the message.
 			// @ts-expect-error TS2741 [required in type 'ReachesMessage<NameA, NameD>']
-			yield* reactionsService.add(isMember, yield* proveRealReachesChat(principal, message), "👍");
+			yield* reactionsService.add(signedIn, yield* proveRealReachesChat(principal, message), "👍");
 
 			yield* filesService.remove(reach, yield* proveCanManageChats(reach));
-			yield* reactionsService.add(isMember, yield* proveReachesMessage(principal, message), "👍");
+			yield* reactionsService.add(signedIn, yield* proveReachesMessage(principal, message), "👍");
 		}),
 );
 
 export const decisionMistakes = named(principal, otherPrincipal, "call", (principal, other, call) =>
 	Effect.gen(function* () {
-		const isMember = yield* proveIsMember(principal);
-		const otherMember = yield* proveIsMember(other);
-		const canDecide = yield* proveCanDecide(isMember, call);
+		const signedIn = yield* proveSignedInUser(principal);
+		const otherMember = yield* proveSignedInUser(other);
+		const canDecide = yield* proveCanDecide(signedIn, call);
 
 		const changesNothing = () => Effect.undefined;
 
@@ -1002,14 +996,14 @@ export const decisionMistakes = named(principal, otherPrincipal, "call", (princi
 
 		// A call decided with no proof that the member is its approver, only its id.
 		// @ts-expect-error TS2740 [from type 'CanDecide<NameA, unknown>']
-		yield* turnControls.decide(isMember, call, "approval", "deny", changesNothing);
+		yield* turnControls.decide(signedIn, call, "approval", "deny", changesNothing);
 
 		// A host request granted as another member than the approver `CanDecide` found.
 		// @ts-expect-error TS2345 [Argument of type 'CanDecide<NameA, NameC>' is not assignable to parameter of type 'CanDecide<NameB, NameC>']
 		yield* computerNetwork.grantHostRequest(otherMember, canDecide);
 
-		yield* turnControls.decide(isMember, canDecide, "approval", "deny", changesNothing);
-		yield* computerNetwork.grantHostRequest(isMember, canDecide);
+		yield* turnControls.decide(signedIn, canDecide, "approval", "deny", changesNothing);
+		yield* computerNetwork.grantHostRequest(signedIn, canDecide);
 	}),
 );
 
@@ -1020,11 +1014,11 @@ export const turnControlMistakes = named(
 	"turn",
 	(principal, other, chat, turn) =>
 		Effect.gen(function* () {
-			const isMember = yield* proveIsMember(principal);
-			const otherMember = yield* proveIsMember(other);
+			const signedIn = yield* proveSignedInUser(principal);
+			const otherMember = yield* proveSignedInUser(other);
 			const reach = yield* proveRealReachesChat(principal, chat);
 			const canSteer = yield* proveCanSteer(reach, turn);
-			const canInterrupt = yield* proveCanInterrupt(isMember, reach, turn);
+			const canInterrupt = yield* proveCanInterrupt(signedIn, reach, turn);
 
 			// A turn interrupted with the proof that its asker may steer it, which a manager lacks.
 			// @ts-expect-error TS2345 [Argument of type 'CanSteer<NameA, NameD>' is not assignable to parameter of type 'CanInterrupt<NameA, NameD>']
@@ -1159,7 +1153,11 @@ export const chatAttachmentProofMistakes = named(
 			yield* chatFilesService.read(otherFile, reach);
 			yield* chatFilesService.read(file, reach);
 
-			const owns = yield* proveOwnsUnsentAttachment(yield* proveIsMember(principal), chat, file);
+			const owns = yield* proveOwnsUnsentAttachment(
+				yield* proveSignedInUser(principal),
+				chat,
+				file,
+			);
 			// @ts-expect-error TS2741 [required in type 'OwnsUnsentAttachment<NameA, NameC>'] Reaching an attachment does not prove ownership of an unsent upload.
 			yield* chatFilesService.removeUnsentAttachment(file, reach);
 			// @ts-expect-error TS2345 [Argument of type 'OwnsUnsentAttachment<NameA, NameC>' is not assignable to parameter of type 'OwnsUnsentAttachment<NameA, NameD>'] The ownership proof targets another upload.
@@ -1372,29 +1370,29 @@ export const reachServiceMistakes = named(
 	(principal, other, chat, bot) =>
 		Effect.gen(function* () {
 			const reachedChat = yield* proveRealReachesChat(principal, chat);
-			const otherMember = yield* proveIsMember(other);
+			const otherMember = yield* proveSignedInUser(other);
 			const canTakePart = yield* proveRealCanTakePart(reachedChat);
 
 			// @ts-expect-error TS2740 [from type 'ReachesChat<unknown, unknown>'] Listening to a chat requires proven reach to that chat.
 			streams.hearingChat(chat);
-			// @ts-expect-error TS2740 [from type 'IsMember<unknown>'] Listening to a member's stream requires a signed-in member.
+			// @ts-expect-error TS2740 [from type 'SignedInUser<unknown>'] Listening to a user's stream requires that user's session.
 			streams.hearingOwn(other);
-			// @ts-expect-error TS2345 [Argument of type 'IsMember<NameB>' is not assignable to parameter of type 'IsMember<NameA>'] The member reporting typing must be the one taking part.
+			// @ts-expect-error TS2345 [Argument of type 'SignedInUser<NameB>' is not assignable to parameter of type 'SignedInUser<NameA>'] The member reporting typing must be the one taking part.
 			yield* streams.reportTyping(canTakePart, otherMember);
 			// @ts-expect-error TS2740 [from type 'ReachesChat<unknown, unknown>'] Reading chat details requires proven reach to the chat.
 			yield* details.get(chat);
 			// @ts-expect-error TS2740 [from type 'ReachesChat<unknown, unknown>'] Opening a bot's desktop requires proven reach to its chat.
 			yield* desktop.openComputer(chat, bot);
-			// @ts-expect-error TS2740 [from type 'IsMember<unknown>'] Reading a referral link requires a signed-in member.
+			// @ts-expect-error TS2740 [from type 'SignedInUser<unknown>'] Reading a referral link requires a signed-in member.
 			yield* accounts.referralLink(other);
-			// @ts-expect-error TS2740 [from type 'IsMember<unknown>'] Resetting a referral link requires a signed-in member.
+			// @ts-expect-error TS2740 [from type 'SignedInUser<unknown>'] Resetting a referral link requires a signed-in member.
 			yield* accounts.resetReferralLink(other);
 			// @ts-expect-error TS2740 [from type 'ReachesChat<unknown, unknown>'] Giving up the floor requires proven reach to the chat.
 			yield* floor.giveFloor(committed, chat);
 
 			streams.hearingChat(reachedChat);
 			streams.hearingOwn(otherMember);
-			yield* streams.reportTyping(canTakePart, yield* proveIsMember(principal));
+			yield* streams.reportTyping(canTakePart, yield* proveSignedInUser(principal));
 			yield* details.get(reachedChat);
 			yield* desktop.openComputer(reachedChat, bot);
 			yield* accounts.referralLink(otherMember);

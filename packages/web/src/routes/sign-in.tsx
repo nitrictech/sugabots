@@ -47,7 +47,7 @@ function SignInRoute() {
 	const { invitation, passwordChanged, returnTo = "/" } = signInRoute.useSearch();
 	const navigate = useNavigate();
 
-	if (session.member) {
+	if (session.user) {
 		return invitation !== undefined ? (
 			<Navigate to="/invitations/$id" params={{ id: invitation }} replace />
 		) : (
@@ -84,7 +84,7 @@ function JoinRoute() {
 	const { code } = joinRoute.useParams();
 	const navigate = useNavigate();
 
-	if (session.member) return <Navigate to="/" replace />;
+	if (session.user) return <Navigate to="/" replace />;
 
 	return (
 		<SignIn
@@ -137,7 +137,7 @@ export const invitationRoute = createRoute({
 	beforeLoad: ({ context, params }) => {
 		// An invitation is accepted as somebody. Sign in first, and come back:
 		// the id rides along so the link is not lost on the way.
-		if (context.member === null) {
+		if (context.user === null) {
 			throw redirect({ to: "/sign-in", search: { invitation: params.id } });
 		}
 	},

@@ -4,9 +4,9 @@ import {
 	chatStream,
 	type DurableEventType,
 	type EventStream,
-	memberStream,
 	type StreamEvent,
 	streamEvent,
+	userStream,
 	workspaceStream,
 } from "@sugabots/contracts";
 import type { Delivery, StreamCursor } from "@sugabots/contracts/operations/events";
@@ -32,15 +32,15 @@ import { Audience } from "../database/events/audience.ts";
 import { EventBus } from "../database/events/bus.ts";
 import { CONTROL_EVENT_TYPES } from "../database/events/sql.ts";
 import { EventStore } from "../database/events/store.ts";
-import { bot, member, placedChat, project } from "../database/schema.ts";
+import { bot, placedChat, project, user } from "../database/schema.ts";
 import { isUuid } from "../ids/ids.ts";
 import { isStillNews, mayStillBeTold } from "../notifications/recipients.ts";
 import type { Running } from "../operations/operation.ts";
-import type { MemberSession } from "../principal.ts";
-import type { IsMember } from "../proofs/is-member.ts";
+import type { UserSession } from "../principal.ts";
 import type { CanTakePart } from "../proofs/project-permissions.ts";
 import type { ReachSet } from "../proofs/reach-set.ts";
 import type { ReachesChat } from "../proofs/reaches-chat.ts";
+import type { SignedInUser } from "../proofs/signed-in-user.ts";
 import { processLayer, Tier } from "../tiers.ts";
 
 /**
@@ -52,7 +52,7 @@ import { processLayer, Tier } from "../tiers.ts";
  * what in its workspace (a `reach.changed` event), and ends once a proof is
  * refused, its session ends (a `session.ended` event) or its session expires.
  * What it sends is decided by its last proof alone, but for a notification on
- * a member's own stream, which is checked as it is sent: the entrypoint
+ * a user's own stream, which is checked as it is sent: the entrypoint
  * decides nothing about who hears what.
  *
  * Two things keep it honest, apart from each other:
@@ -80,11 +80,11 @@ export interface Interface {
 	/** What `reach`'s principal hears on the chat's own stream: everything on it. */
 	readonly hearingChat: <P, C>(reach: ReachesChat<P, C>) => Hearing;
 	/**
-	 * What the member hears on their own stream: everything on it, but a
+	 * What the user hears on their own stream: everything on it, but a
 	 * notification only while they still reach its chat or can still decide
 	 * its approval, read as it is sent.
 	 */
-	readonly hearingOwn: <P>(isMember: IsMember<P>) => Hearing;
+	readonly hearingOwn: <P>(signedIn: SignedInUser<P>) => Hearing;
 	/**
 	 * The chat `chatId` names, by the id it is stored under, and its
 	 * workspace: where a stream or viewer about the chat listens for changes
@@ -117,7 +117,7 @@ export interface Interface {
 	 */
 	readonly reportTyping: <P, C>(
 		canTakePart: CanTakePart<P, C>,
-		isMember: IsMember<P>,
+		signedIn: SignedInUser<P>,
 	) => Effect.Effect<void>;
 }
 
@@ -154,7 +154,7 @@ export type Hearing =
 			readonly bots: Reached;
 	  }
 	| { readonly kind: "chat"; readonly workspace: string; readonly chat: string }
-	| { readonly kind: "own"; readonly member: string };
+	| { readonly kind: "own"; readonly userId: string };
 
 /**
  * Which of a workspace's projects, or bots, the member reaches, and which
@@ -168,13 +168,13 @@ export interface Reached {
 /** A stream to follow, for a member, and how to prove again what they hear on it. */
 export interface Following<E> {
 	/** Who follows it: the end or expiry of their session ends it. */
-	readonly principal: MemberSession;
+	readonly principal: UserSession;
 	readonly stream: EventStream;
 	/** The client's resume point, from a durable event, ready, or reset. */
 	readonly since: StreamCursor | undefined;
 	/**
 	 * The workspace whose changes of reach make it prove again, found before it
-	 * first proves; none for a member's own stream, which every proof lets
+	 * first proves; none for a user's own stream, which every proof lets
 	 * them hear.
 	 */
 	readonly workspace: string | undefined;
@@ -187,7 +187,7 @@ export interface Following<E> {
 
 /** A long-running operation that sends nothing, for a member, and how to prove it again. */
 export interface Keeping<E> {
-	readonly principal: MemberSession;
+	readonly principal: UserSession;
 	/** The workspace whose changes of reach make it prove again. */
 	readonly workspace: string;
 	/** Proves it may go on, naming its values afresh each time. A refusal ends it. */
@@ -304,7 +304,7 @@ export const make = Effect.gen(function* () {
 		);
 
 	const lifeOf = Effect.fnUntraced(function* <Proven, E>(
-		principal: MemberSession,
+		principal: UserSession,
 		prove: Effect.Effect<Proven, E, Database>,
 	) {
 		const ended = Deferred.makeUnsafe<void>();
@@ -347,7 +347,7 @@ export const make = Effect.gen(function* () {
 	});
 
 	const watch = <Proven, E>(
-		principal: MemberSession,
+		principal: UserSession,
 		life: Effect.Success<ReturnType<typeof lifeOf<Proven, E>>>,
 		controls: Map<EventStream, number>,
 		expiresAt: Date,
@@ -432,7 +432,7 @@ export const make = Effect.gen(function* () {
 			if (hearing.kind === "own") {
 				const told = yield* operation(
 					"follow",
-					query((db) => mayStillBeTold(db, hearing.member, audience)),
+					query((db) => mayStillBeTold(db, hearing.userId, audience)),
 				);
 				return told ? ("heard" satisfies Heard) : ("unheard" satisfies Heard);
 			}
@@ -476,7 +476,7 @@ export const make = Effect.gen(function* () {
 
 		hearingChat: (reach) => ({ kind: "chat", workspace: reach.workspace, chat: reach.chat.value }),
 
-		hearingOwn: (isMember) => ({ kind: "own", member: isMember.member }),
+		hearingOwn: (signedIn) => ({ kind: "own", userId: signedIn.userId }),
 
 		chatOf: (chatId) =>
 			isUuid(chatId)
@@ -494,7 +494,7 @@ export const make = Effect.gen(function* () {
 
 		follow: ({ principal, stream, since, workspace, prove }) =>
 			Effect.gen(function* () {
-				const own = memberStream(principal.member);
+				const own = userStream(principal.userId);
 				const reach = workspace === undefined ? undefined : workspaceStream(workspace);
 				const controlStreams = [...new Set([...(reach ? [reach] : []), own])];
 				const life = yield* lifeOf(principal, prove);
@@ -720,7 +720,7 @@ export const make = Effect.gen(function* () {
 		keep: ({ principal, workspace, prove }) =>
 			Effect.gen(function* () {
 				const reach = workspaceStream(workspace);
-				const own = memberStream(principal.member);
+				const own = userStream(principal.userId);
 				const life = yield* lifeOf(principal, prove);
 
 				yield* listen(
@@ -753,12 +753,12 @@ export const make = Effect.gen(function* () {
 				return Deferred.await(life.ended);
 			}),
 
-		reportTyping: (canTakePart, isMember) =>
+		reportTyping: (canTakePart, signedIn) =>
 			operation(
 				"reportTyping",
 				Effect.gen(function* () {
 					const [typing] = yield* query((db) =>
-						db.select(namedMemberColumns).from(member).where(eq(member.id, isMember.member)),
+						db.select(namedMemberColumns).from(user).where(eq(user.id, signedIn.userId)),
 					);
 					if (!typing) return;
 					const chatId = canTakePart.reach.chat.value;
@@ -796,7 +796,7 @@ function hears(
 			return among(hearing.projects, audience.project);
 		case "bot":
 			return among(hearing.bots, audience.bot);
-		// Only a member's own stream carries approvals.
+		// Only a user's own stream carries approvals.
 		case "approval":
 			return "unheard";
 	}
@@ -824,7 +824,7 @@ function idOf(audience: Audience.Group): string {
 }
 
 /** Whether `event`, a `session.ended`, ends `principal`'s session. */
-function endsSession(event: StreamEvent, principal: MemberSession): boolean {
+function endsSession(event: StreamEvent, principal: UserSession): boolean {
 	return event.sessionId === principal.session;
 }
 

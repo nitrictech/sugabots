@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { memberStream, streamEvent } from "@sugabots/contracts";
+import { streamEvent, userStream } from "@sugabots/contracts";
 import { DesktopUnavailable } from "@sugabots/contracts/errors/computers";
 import type { OutputOf } from "@sugabots/contracts/operations";
 import { userText } from "@sugabots/errors";
@@ -25,7 +25,7 @@ import { EventOutbox } from "../../database/events/outbox.ts";
 import { EventStore } from "../../database/events/store.ts";
 import { chatParticipant, computerProvider, session } from "../../database/schema.ts";
 import { closeDatabase, onDatabase, runOnPostgres } from "../../database/testing.ts";
-import type { MemberSession } from "../../principal.ts";
+import type { UserSession } from "../../principal.ts";
 import { authenticators, principals } from "../../proofs/world.test-support.ts";
 import { Streams } from "../../streams/streams.ts";
 import { unimplemented } from "../../testing.ts";
@@ -160,7 +160,7 @@ describe.skipIf(!process.env.DATABASE_URL)("the desktop viewer, which proves aga
 	});
 
 	/** Opens the viewer for `principal`, as its entrypoint does: its desktop, and whether it has ended. */
-	const view = async (principal: MemberSession, chatId: string, botId: string) => {
+	const view = async (principal: UserSession, chatId: string, botId: string) => {
 		const scope = await Effect.runPromise(Scope.make());
 		onTestFinished(() => Effect.runPromise(Scope.close(scope, Exit.void)));
 		const reproofs = await Effect.runPromise(Queue.unbounded<void, Cause.Done>());
@@ -344,7 +344,7 @@ describe.skipIf(!process.env.DATABASE_URL)("the desktop viewer, which proves aga
 			Effect.flatMap(EventOutbox.Service, (outbox) =>
 				outbox.publish([
 					{
-						stream: memberStream(world.ed),
+						stream: userStream(world.ed),
 						event: streamEvent("session.ended", { sessionId: session.session }),
 					},
 				]),

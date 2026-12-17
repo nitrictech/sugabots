@@ -334,7 +334,7 @@ describe("the scheduler, against Postgres", () => {
 			db
 				.select()
 				.from(membership)
-				.where(and(eq(membership.workspaceId, workspaceId), eq(membership.memberId, adminId))),
+				.where(and(eq(membership.workspaceId, workspaceId), eq(membership.userId, adminId))),
 		);
 		if (!adminMembership) throw new Error("Expected the administrator’s membership");
 		const first = await seedBot(workspaceId, { assistantOf: adminId, visibility: "personal" });
@@ -414,7 +414,7 @@ describe("the scheduler, against Postgres", () => {
 				db
 					.select()
 					.from(membership)
-					.where(and(eq(membership.workspaceId, workspaceId), eq(membership.memberId, adminId))),
+					.where(and(eq(membership.workspaceId, workspaceId), eq(membership.userId, adminId))),
 			);
 			if (!adminMembership) throw new Error("Expected the administrator’s membership");
 			// Two Personal Assistants, the newer with a computer: the departure

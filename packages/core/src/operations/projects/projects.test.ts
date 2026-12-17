@@ -93,7 +93,7 @@ describe("the projects operations, beyond who may call them", () => {
 	it("checks that the member named by a roster change can be added or removed", async () => {
 		const roster = { projectId: a.project };
 		await expect(
-			call(who.admin, "projects.addMember", { ...roster, memberId: who.outsider.member }),
+			call(who.admin, "projects.addMember", { ...roster, memberId: who.outsider.userId }),
 		).rejects.toMatchObject({ _tag: "NotInWorkspace" });
 		await expect(
 			call(who.ed, "projects.removeMember", { ...roster, memberId: a.admin }),

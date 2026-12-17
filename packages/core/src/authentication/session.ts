@@ -5,11 +5,11 @@ import { and, eq, gt, type SQL } from "drizzle-orm";
 import { Context, DateTime, Effect, ErrorReporter, Layer, Schema } from "effect";
 import { query, serviceOperations } from "../database/database.ts";
 import { session } from "../database/schema.ts";
-import { authenticated, type MemberSession } from "../principal.ts";
+import { authenticated, type UserSession } from "../principal.ts";
 import { processLayer, Tier } from "../tiers.ts";
 
 /**
- * The authenticator for a member's session: the HTTP API's, the event
+ * The authenticator for a user's session: the HTTP API's, the event
  * stream's and the desktop viewer's way in. A request carries better-auth's
  * session cookie, or the session's token as a bearer.
  *
@@ -21,9 +21,7 @@ import { processLayer, Tier } from "../tiers.ts";
  */
 export interface Interface {
 	/** The unexpired session `headers` carry, read from its row. */
-	readonly authenticate: (
-		headers: Headers,
-	) => Effect.Effect<MemberSession, SessionInvalid, Cookies>;
+	readonly authenticate: (headers: Headers) => Effect.Effect<UserSession, SessionInvalid, Cookies>;
 }
 
 export class Service extends Context.Service<Service, Interface>()(
@@ -55,29 +53,27 @@ export class Cookies extends Context.Service<Cookies, CookiesInterface>()(
 /** A session as better-auth's cookie, or its cookie cache, names it. */
 export interface CookieSession {
 	readonly session: string;
-	readonly member: string;
+	readonly userId: string;
 }
 
 export const make = Effect.gen(function* () {
 	const operation = yield* serviceOperations<Interface>("SessionAuthentication");
 
-	/** The unexpired session row `where` picks, as its member's principal. */
-	const sessionWhere = (where: SQL | undefined) =>
+	/** Always match the credential. An expiration check alone could select another user. */
+	const sessionWhere = (...conditions: [SQL, ...SQL[]]) =>
 		Effect.flatMap(activeSession, (unexpired) =>
 			query((db) =>
 				db
-					.select({ session: session.id, member: session.memberId })
+					.select({ session: session.id, userId: session.userId })
 					.from(session)
-					.where(and(where, unexpired))
+					.where(and(...conditions, unexpired))
 					.limit(1),
 			),
 		).pipe(
 			Effect.flatMap(([row]) =>
-				row ? Effect.succeed(authenticated.memberSession(row)) : Effect.fail(new SessionInvalid()),
+				row ? Effect.succeed(authenticated.userSession(row)) : Effect.fail(new SessionInvalid()),
 			),
 		);
-
-	const fromBearer = (token: string) => sessionWhere(eq(session.token, token));
 
 	const fromCookie = (headers: Headers) =>
 		Effect.gen(function* () {
@@ -93,10 +89,11 @@ export const make = Effect.gen(function* () {
 				"authenticate",
 				Effect.gen(function* () {
 					const token = bearerTokenIn(headers);
-					if (token !== undefined) return yield* fromBearer(token);
+					if (token !== undefined) return yield* sessionWhere(eq(session.token, token));
 					const cached = yield* fromCookie(headers);
 					return yield* sessionWhere(
-						and(eq(session.id, cached.session), eq(session.memberId, cached.member)),
+						eq(session.id, cached.session),
+						eq(session.userId, cached.userId),
 					);
 				}),
 			),
@@ -114,14 +111,14 @@ const activeSession = Effect.map(DateTime.nowAsDate, (now) => gt(session.expires
  * long-running operation proving again; `undefined` once it has ended or
  * expired, which ends the operation.
  */
-export const expiryOf = (principal: MemberSession) =>
+export const expiryOf = (principal: UserSession) =>
 	Effect.flatMap(activeSession, (unexpired) =>
 		query((db) =>
 			db
 				.select({ expiresAt: session.expiresAt })
 				.from(session)
 				.where(
-					and(eq(session.id, principal.session), eq(session.memberId, principal.member), unexpired),
+					and(eq(session.id, principal.session), eq(session.userId, principal.userId), unexpired),
 				)
 				.limit(1),
 		).pipe(Effect.map(([row]) => row?.expiresAt)),
@@ -132,7 +129,7 @@ export const expiryOf = (principal: MemberSession) =>
  * better-auth's bearer plugin hands it out. `undefined` when there is no such
  * header, so the cookie is read instead.
  */
-function bearerTokenIn(headers: Headers): string | undefined {
+export function bearerTokenIn(headers: Headers): string | undefined {
 	const match = /^Bearer\s+(\S+)\s*$/i.exec(headers.get("authorization") ?? "");
 	return match?.[1];
 }

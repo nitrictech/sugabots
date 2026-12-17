@@ -3,17 +3,18 @@ export * as Authentication from "./authentication.ts";
 import {
 	type CurrentUser,
 	httpUrlSchema,
-	MEMBER_NAME_MAX_LENGTH,
-	memberNameSchema,
+	USER_NAME_MAX_LENGTH,
+	userNameSchema,
 } from "@sugabots/contracts";
 import { API_BASE_PATH } from "@sugabots/contracts/http";
 import { Accounts } from "@sugabots/core/accounts/accounts";
+import { SessionAuthentication } from "@sugabots/core/authentication/session";
 import { type Database, effectRunner } from "@sugabots/core/database/database";
 import type { EventOutbox } from "@sugabots/core/database/events/outbox";
 import { Email } from "@sugabots/core/email/email";
 import { ServerSettings } from "@sugabots/core/server-settings/server-settings";
 import { processLayer, Tier } from "@sugabots/core/tiers";
-import { account, member, session, verification } from "@sugabots/core/workspaces/sql";
+import { account, session, user, verification } from "@sugabots/core/workspaces/sql";
 import { type DomainError, userText } from "@sugabots/errors";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
@@ -24,9 +25,7 @@ import { Cookies } from "effect/http";
 import { Pool } from "pg";
 
 /**
- * How the HTTP API proves who is calling: better-auth's accounts (the members
- * it calls users, kept in `member`), credentials, sessions, email verification and password resets, under its own routes at
- * `/api/auth`.
+ * Better Auth manages server users, accounts and sessions under /api/auth.
  * Everything else in the API asks `identify` whose session the request's
  * HttpOnly cookie holds. What the caller may then do is core's to decide.
  */
@@ -37,22 +36,20 @@ export interface Interface {
 	readonly identify: (headers: Headers) => Effect.Effect<Identified | undefined>;
 	/**
 	 * The cookies that renew the session cache of the cookie in `headers` from
-	 * the database, for a response to a change of who the member is, such as
+	 * the database, for a response to a change of the user's profile, such as
 	 * their name, which the cache would otherwise show as it was for minutes.
 	 * None for a request with no session cookie.
 	 */
 	readonly refreshedCookies: (headers: Headers) => Effect.Effect<Cookies.Cookies>;
 	/**
-	 * The member `memberId` as the API names them, for a request whose session
-	 * came as a bearer token, with no cookie to read them from; `undefined` when
-	 * there is no such member.
+	 * The user identified by a bearer token, which has no cookie to read their profile from.
 	 */
-	readonly member: (memberId: string) => Effect.Effect<CurrentUser | undefined>;
+	readonly user: (userId: string) => Effect.Effect<CurrentUser | undefined>;
 }
 
 /** The holder of a request's credentials. */
 interface Identified {
-	readonly member: CurrentUser;
+	readonly user: CurrentUser;
 	/** The session's id. */
 	readonly session: string;
 	/**
@@ -107,24 +104,21 @@ export const make = Effect.gen(function* () {
 
 		database: drizzleAdapter(drizzle({ client: pool }), {
 			provider: "pg",
-			schema: { member, session, account, verification },
+			schema: { user, session, account, verification },
 		}),
 
 		// Postgres mints the id of every row better-auth inserts, as it does
 		// every other table's, so better-auth leaves the column alone.
 		advanced: { database: { generateId: false } },
 
-		// better-auth calls a member a user; ours are kept in `member`, and
-		// sessions and accounts name theirs by `memberId`.
 		user: {
-			modelName: "member",
 			additionalFields: {
 				// Set from the referral link the account signed up with, never by the caller.
 				referredBy: { type: "string", required: false, input: false },
 			},
 		},
 
-		// A member's name, which others see, changes through an operation that tells them.
+		// A user's name, which others see, changes through an operation that tells them.
 		disabledPaths: ["/update-user"],
 
 		// better-auth stores whatever name it is sent, at sign-up and after.
@@ -132,8 +126,8 @@ export const make = Effect.gen(function* () {
 			user: {
 				create: {
 					before: async (creating, context) => {
-						const name = validMemberName(creating.name);
-						const image = validMemberImage(creating.image);
+						const name = validUserName(creating.name);
+						const image = validUserImage(creating.image);
 						const { referredBy } = await run(
 							Effect.mapError(
 								accounts.admit({
@@ -151,16 +145,14 @@ export const make = Effect.gen(function* () {
 						return {
 							data: {
 								...updating,
-								...(updating.name !== undefined && { name: validMemberName(updating.name) }),
-								...(updating.image !== undefined && { image: validMemberImage(updating.image) }),
+								...(updating.name !== undefined && { name: validUserName(updating.name) }),
+								...(updating.image !== undefined && { image: validUserImage(updating.image) }),
 							},
 						};
 					},
 				},
 			},
 		},
-
-		account: { fields: { userId: "memberId" } },
 
 		emailAndPassword: {
 			enabled: true,
@@ -196,7 +188,6 @@ export const make = Effect.gen(function* () {
 		},
 
 		session: {
-			fields: { userId: "memberId" },
 			cookieCache: { enabled: true, maxAge: SESSION_COOKIE_CACHE_SECONDS },
 		},
 
@@ -210,44 +201,47 @@ export const make = Effect.gen(function* () {
 		},
 	});
 
+	// A bearer token selects the user for the whole request. Ignore any
+	// browser cookie alongside it, including when refreshing a renamed user.
+	const identify = (headers: Headers, refresh = false) => {
+		if (SessionAuthentication.bearerTokenIn(headers)) return Effect.undefined;
+		return Effect.map(
+			Effect.promise(() =>
+				auth.api.getSession({
+					headers,
+					query: { disableCookieCache: refresh },
+					returnHeaders: true,
+				}),
+			),
+			({ headers: responseHeaders, response }): Identified | undefined =>
+				response
+					? {
+							user: currentUserOf(response.user),
+							session: response.session.id,
+							refreshedCookies: Cookies.fromSetCookie(responseHeaders.getSetCookie()),
+						}
+					: undefined,
+		).pipe(Effect.withSpan("Authentication.identify"));
+	};
+
 	return Service.of({
 		handler: (request) =>
 			Effect.promise(() => auth.handler(request)).pipe(Effect.withSpan("Authentication.handler")),
-		identify: (headers) =>
-			Effect.map(
-				Effect.promise(() => auth.api.getSession({ headers, returnHeaders: true })),
-				({ headers: responseHeaders, response }): Identified | undefined =>
-					response
-						? {
-								member: currentUserOf(response.user),
-								session: response.session.id,
-								refreshedCookies: Cookies.fromSetCookie(responseHeaders.getSetCookie()),
-							}
-						: undefined,
-			).pipe(Effect.withSpan("Authentication.identify")),
+		identify,
 		refreshedCookies: (headers) =>
-			Effect.map(
-				Effect.promise(() =>
-					auth.api.getSession({
-						headers,
-						query: { disableCookieCache: true },
-						returnHeaders: true,
-					}),
-				),
-				({ headers: responseHeaders }) => Cookies.fromSetCookie(responseHeaders.getSetCookie()),
-			).pipe(Effect.withSpan("Authentication.refreshedCookies")),
-		member: (memberId) =>
+			Effect.map(identify(headers, true), (holder) => holder?.refreshedCookies ?? Cookies.empty),
+		user: (userId) =>
 			Effect.promise(async () => {
 				const context = await auth.$context;
-				const found = await context.internalAdapter.findUserById(memberId);
+				const found = await context.internalAdapter.findUserById(userId);
 				return found ? currentUserOf(found) : undefined;
-			}).pipe(Effect.withSpan("Authentication.member")),
+			}).pipe(Effect.withSpan("Authentication.user")),
 	});
 });
 
 export const layer = processLayer(Layer.effect(Service, make));
 
-/** better-auth's user, which it keeps in `member`, as the API names a member. */
+/** The server user as the API returns it. */
 function currentUserOf(user: {
 	readonly id: string;
 	readonly email: string;
@@ -258,18 +252,18 @@ function currentUserOf(user: {
 }
 
 /** `name` trimmed, or a refusal the caller is shown when it is blank or too long. */
-function validMemberName(name: unknown): string {
+function validUserName(name: unknown): string {
 	return Option.getOrThrowWith(
-		Schema.decodeUnknownOption(memberNameSchema)(name),
+		Schema.decodeUnknownOption(userNameSchema)(name),
 		() =>
 			new APIError("BAD_REQUEST", {
-				message: `Your name needs 1 to ${MEMBER_NAME_MAX_LENGTH} characters.`,
+				message: `Your name needs 1 to ${USER_NAME_MAX_LENGTH} characters.`,
 			}),
 	);
 }
 
 /** `image` as an HTTP address, or a refusal the caller is shown. Null, or none, is no picture. */
-function validMemberImage(image: unknown): string | null | undefined {
+function validUserImage(image: unknown): string | null | undefined {
 	if (image === null || image === undefined) return image;
 	return Option.getOrThrowWith(
 		Schema.decodeUnknownOption(httpUrlSchema)(image),

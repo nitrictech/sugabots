@@ -1,9 +1,9 @@
 import { chatsContracts } from "@sugabots/contracts/operations/chats";
 import { Effect } from "effect";
 import { ChatFiles } from "../../chats/chats/chat-files.ts";
-import { proveIsMember } from "../../proofs/is-member.ts";
 import { named } from "../../proofs/proof.ts";
 import { proveOwnsUnsentAttachment } from "../../proofs/reaches-file.ts";
+import { proveSignedInUser } from "../../proofs/signed-in-user.ts";
 import { defineOperation } from "../operation.ts";
 
 export const removeFile = defineOperation(chatsContracts["chats.removeFile"], (principal, input) =>
@@ -11,8 +11,8 @@ export const removeFile = defineOperation(chatsContracts["chats.removeFile"], (p
 		const files = yield* ChatFiles.Service;
 		return yield* named(principal, input.chatId, input.fileId, (principal, chat, file) =>
 			Effect.gen(function* () {
-				const isMember = yield* proveIsMember(principal);
-				const reach = yield* proveOwnsUnsentAttachment(isMember, chat, file);
+				const signedIn = yield* proveSignedInUser(principal);
+				const reach = yield* proveOwnsUnsentAttachment(signedIn, chat, file);
 				return yield* files.removeUnsentAttachment(file, reach);
 			}),
 		);

@@ -10,7 +10,7 @@ import { Surface } from "@/ui/primitives/surface.tsx";
  * until the next navigation: components read the session with `useSession()`.
  */
 export interface RouterContext {
-	member: Session["member"];
+	user: Session["user"];
 	/** The session's query cache, which loaders prime for the page they lead to. */
 	queries: QueryClient;
 }
@@ -36,7 +36,7 @@ export function requireSignedIn({
 	context: RouterContext;
 	location: ParsedLocation;
 }): void {
-	if (context.member === null) {
+	if (context.user === null) {
 		throw redirect({
 			to: "/sign-in",
 			search: location.href === "/" ? {} : { returnTo: location.href },

@@ -35,28 +35,28 @@ import { primaryKey, stamp, updatedStamp } from "../database/sql.ts";
 const workspaceRole = <Role extends WorkspaceRole = WorkspaceRole>(name: string) =>
 	text(name).$type<Role>();
 
-/** A member. One row per member, across every workspace they belong to. */
-export const member = pgTable(
-	"member",
+/** A server identity. Signing up creates a user before they belong to any workspace. */
+export const user = pgTable(
+	"user",
 	{
 		id: primaryKey(),
 		name: text("name").notNull(),
 		email: text("email").notNull(),
 		emailVerified: boolean("email_verified").notNull().default(false),
 		image: text("image"),
-		/** Who sent the referral link this member signed up with. */
-		referredBy: uuid("referred_by").references((): AnyPgColumn => member.id, {
+		/** Who sent the referral link this user signed up with. */
+		referredBy: uuid("referred_by").references((): AnyPgColumn => user.id, {
 			onDelete: "set null",
 		}),
-		/** The code in this member's referral link, made when they first ask for it and replaced when they reset it. */
+		/** The code in this user's referral link, made when they first ask for it and replaced when they reset it. */
 		referralCode: text("referral_code"),
 		createdAt: stamp("created_at"),
 		updatedAt: updatedStamp("updated_at"),
 	},
 	(table) => [
-		uniqueIndex("member_email_idx").on(table.email),
-		uniqueIndex("member_referral_code_idx").on(table.referralCode),
-		index("member_referred_by_idx").on(table.referredBy),
+		uniqueIndex("user_email_idx").on(table.email),
+		uniqueIndex("user_referral_code_idx").on(table.referralCode),
+		index("user_referred_by_idx").on(table.referredBy),
 	],
 );
 
@@ -69,9 +69,9 @@ export const session = pgTable(
 	{
 		id: primaryKey(),
 		token: text("token").notNull(),
-		memberId: uuid("member_id")
+		userId: uuid("user_id")
 			.notNull()
-			.references(() => member.id, { onDelete: "cascade" }),
+			.references(() => user.id, { onDelete: "cascade" }),
 		expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
 		ipAddress: text("ip_address"),
 		userAgent: text("user_agent"),
@@ -80,13 +80,12 @@ export const session = pgTable(
 	},
 	(table) => [
 		uniqueIndex("session_token_idx").on(table.token),
-		index("session_member_id_idx").on(table.memberId),
+		index("session_user_id_idx").on(table.userId),
 	],
 );
 
 /**
- * How a member proves who they are. One row per credential: `password` for email
- * and password, or the tokens from an OAuth provider when we add one.
+ * A sign-in method for a server user. One user can have multiple accounts.
  */
 export const account = pgTable(
 	"account",
@@ -94,9 +93,9 @@ export const account = pgTable(
 		id: primaryKey(),
 		accountId: text("account_id").notNull(),
 		providerId: text("provider_id").notNull(),
-		memberId: uuid("member_id")
+		userId: uuid("user_id")
 			.notNull()
-			.references(() => member.id, { onDelete: "cascade" }),
+			.references(() => user.id, { onDelete: "cascade" }),
 		password: text("password"),
 		accessToken: text("access_token"),
 		refreshToken: text("refresh_token"),
@@ -107,7 +106,7 @@ export const account = pgTable(
 		createdAt: stamp("created_at"),
 		updatedAt: updatedStamp("updated_at"),
 	},
-	(table) => [index("account_member_id_idx").on(table.memberId)],
+	(table) => [index("account_user_id_idx").on(table.userId)],
 );
 
 /** Short-lived tokens: email verification, password reset. */
@@ -160,17 +159,17 @@ export const membership = pgTable(
 		workspaceId: uuid("workspace_id")
 			.notNull()
 			.references(() => workspace.id, { onDelete: "cascade" }),
-		memberId: uuid("member_id")
+		userId: uuid("user_id")
 			.notNull()
-			.references(() => member.id, { onDelete: "cascade" }),
+			.references(() => user.id, { onDelete: "cascade" }),
 		role: workspaceRole("role").notNull().default("editor"),
 		/** Revoked membership retained until its Personal Assistant’s computer is gone. */
 		leaving: boolean("leaving").notNull().default(false),
 		createdAt: stamp("created_at"),
 	},
 	(table) => [
-		uniqueIndex("membership_idx").on(table.workspaceId, table.memberId),
-		index("membership_member_id_idx").on(table.memberId),
+		uniqueIndex("membership_idx").on(table.workspaceId, table.userId),
+		index("membership_user_id_idx").on(table.userId),
 		uniqueIndex("membership_owner_idx").on(table.workspaceId).where(sql`${table.role} = 'owner'`),
 		check("membership_owner_stays", sql`not ${table.leaving} or ${table.role} <> 'owner'`),
 		check("membership_role_check", inArray(table.role, WORKSPACE_ROLES).inlineParams()),
@@ -194,7 +193,7 @@ export const invitation = pgTable(
 			.default("pending"),
 		inviterId: uuid("inviter_id")
 			.notNull()
-			.references(() => member.id, { onDelete: "cascade" }),
+			.references(() => user.id, { onDelete: "cascade" }),
 		expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
 		createdAt: stamp("created_at"),
 	},
@@ -237,7 +236,7 @@ export const project = pgTable(
 		description: text("description"),
 		visibility: text("visibility").$type<"public" | "private">().notNull().default("public"),
 		// Who made it. Kept when they leave the workspace; cleared when their account is deleted.
-		createdById: uuid("created_by_id").references(() => member.id, { onDelete: "set null" }),
+		createdById: uuid("created_by_id").references(() => user.id, { onDelete: "set null" }),
 		/** The bot that works on the project and answers its chats unless another is asked. */
 		leadBotId: uuid("lead_bot_id")
 			.notNull()
@@ -247,7 +246,7 @@ export const project = pgTable(
 			onDelete: "cascade",
 		}),
 		/** The server identity survives leaving and rejoining this workspace. */
-		personalMemberId: uuid("personal_member_id").references(() => member.id, {
+		personalMemberId: uuid("personal_member_id").references(() => user.id, {
 			onDelete: "cascade",
 		}),
 		deleting: boolean("deleting").notNull().default(false),
@@ -301,7 +300,7 @@ export const projectMember = pgTable(
 		}).onDelete("cascade"),
 		foreignKey({
 			columns: [table.workspaceId, table.memberId],
-			foreignColumns: [membership.workspaceId, membership.memberId],
+			foreignColumns: [membership.workspaceId, membership.userId],
 			name: "project_member_membership_fkey",
 		}).onDelete("cascade"),
 		uniqueIndex("project_member_idx").on(table.projectId, table.memberId),
@@ -416,7 +415,7 @@ export const bot = pgTable(
 		// Whether it browses so members watching can follow, which is slower.
 		naturalBrowsing: boolean("natural_browsing").notNull().default(false),
 		// Who made it. Kept when they leave the workspace; cleared when their account is deleted.
-		createdById: uuid("created_by_id").references(() => member.id, { onDelete: "set null" }),
+		createdById: uuid("created_by_id").references(() => user.id, { onDelete: "set null" }),
 		createdAt: stamp("created_at"),
 		updatedAt: updatedStamp("updated_at"),
 	},
@@ -431,7 +430,7 @@ export const bot = pgTable(
 		// A Personal Assistant goes with its member's membership.
 		foreignKey({
 			columns: [table.workspaceId, table.assistantOf],
-			foreignColumns: [membership.workspaceId, membership.memberId],
+			foreignColumns: [membership.workspaceId, membership.userId],
 			name: "bot_assistant_membership_fkey",
 		}).onDelete("cascade"),
 		// How members address a bot, so one of each per workspace. System bots
@@ -474,7 +473,7 @@ export const botMember = pgTable(
 		}).onDelete("cascade"),
 		foreignKey({
 			columns: [table.workspaceId, table.memberId],
-			foreignColumns: [membership.workspaceId, membership.memberId],
+			foreignColumns: [membership.workspaceId, membership.userId],
 			name: "bot_member_membership_fkey",
 		}).onDelete("cascade"),
 		uniqueIndex("bot_member_idx").on(table.botId, table.memberId),
@@ -499,7 +498,7 @@ export const botManager = pgTable(
 		}).onDelete("cascade"),
 		foreignKey({
 			columns: [table.workspaceId, table.memberId],
-			foreignColumns: [membership.workspaceId, membership.memberId],
+			foreignColumns: [membership.workspaceId, membership.userId],
 			name: "bot_manager_membership_fkey",
 		}).onDelete("cascade"),
 		index("bot_manager_member_idx").on(table.memberId),
@@ -557,7 +556,7 @@ export const pinnedBot = pgTable(
 		compositePrimaryKey({ columns: [table.memberId, table.botId] }),
 		foreignKey({
 			columns: [table.workspaceId, table.memberId],
-			foreignColumns: [membership.workspaceId, membership.memberId],
+			foreignColumns: [membership.workspaceId, membership.userId],
 			name: "pinned_bot_membership_fkey",
 		}).onDelete("cascade"),
 		foreignKey({

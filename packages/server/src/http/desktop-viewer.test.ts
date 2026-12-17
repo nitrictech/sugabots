@@ -9,8 +9,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
 	createTestApp,
 	identifiedBy,
-	type MemberResolver,
 	testRoutes,
+	type UserResolver,
 	WEB_ORIGIN,
 } from "./app.test-support.ts";
 import { DesktopViewerTiming } from "./desktop-viewer.ts";
@@ -26,7 +26,7 @@ const signedIn = {
 	name: "Sam",
 	image: null,
 };
-const resolveMember: MemberResolver = async (headers) =>
+const resolveUser: UserResolver = async (headers) =>
 	headers.get("cookie") === "session=good" ? signedIn : null;
 const PATH =
 	"/api/chats/0199a3a0-0000-7000-8000-000000000001/bots/0199a3a0-0000-7000-8000-000000000002/desktop";
@@ -103,7 +103,7 @@ const serveViewer = (ended: Effect.Effect<void>) =>
 	served(
 		testRoutes(
 			Layer.mergeAll(
-				identifiedBy(resolveMember),
+				identifiedBy(resolveUser),
 				unimplemented(Operations.LongRunning, {
 					"computers.viewDesktop": () =>
 						Effect.succeed({
@@ -167,7 +167,7 @@ describe("the desktop viewer's WebSocket", () => {
 		const shortLived = await served(
 			testRoutes(
 				Layer.mergeAll(
-					identifiedBy(resolveMember),
+					identifiedBy(resolveUser),
 					unimplemented(Operations.LongRunning, {
 						"computers.viewDesktop": () =>
 							Effect.succeed({
@@ -195,7 +195,7 @@ describe("the desktop viewer's WebSocket", () => {
 	});
 
 	it("refuses a page on another origin, cookie or not", async () => {
-		const response = await createTestApp(identifiedBy(resolveMember)).fetch(
+		const response = await createTestApp(identifiedBy(resolveUser)).fetch(
 			new Request(`http://localhost:3000${PATH}`, {
 				headers: { origin: "https://elsewhere.example", cookie: "session=good" },
 			}),
@@ -205,7 +205,7 @@ describe("the desktop viewer's WebSocket", () => {
 	});
 
 	it("refuses somebody who isn't signed in", async () => {
-		const response = await createTestApp(identifiedBy(resolveMember)).fetch(
+		const response = await createTestApp(identifiedBy(resolveUser)).fetch(
 			new Request(`http://localhost:3000${PATH}`, { headers: { origin: WEB_ORIGIN } }),
 		);
 

@@ -4,7 +4,7 @@
  */
 
 import { Schema } from "effect";
-import { currentUserSchema, memberNameSchema } from "../api.ts";
+import { currentUserSchema, userNameSchema } from "../api.ts";
 import { BotManagerIneligible, LastBotManager } from "../errors/bots.ts";
 import { ClaimLost, ComputerMadeMeanwhile, ComputerUnavailable } from "../errors/computers.ts";
 import { LastProjectManager, ProjectManagerIneligible } from "../errors/projects.ts";
@@ -57,8 +57,8 @@ import { completeWorkspaceSetupSchema } from "../workspace-setup.ts";
 import { workspaceAccessSchema, workspaceIdOrSlugSchema } from "../workspaces.ts";
 import { OperationContract } from "./operation.ts";
 
-/** How an operation only a member signed in may call refuses anyone else. */
-const memberRefusals = [ActionForbidden] as const;
+/** How an operation only a signed-in user may call refuses anyone else. */
+const signInRefusals = [ActionForbidden] as const;
 
 /** How an operation that proves what it may do in a workspace refuses. */
 const workspaceRefusals = [ResourceHidden, ActionForbidden] as const;
@@ -84,7 +84,7 @@ const aMembership = Schema.Struct({ workspace: workspaceIdOrSlugSchema, membersh
 /** An invitation, by its id. */
 const anInvitation = Schema.Struct({ invitationId: uuidSchema });
 
-/** Nothing: the operation acts on the member signed in. */
+/** Nothing: the operation acts on the signed-in user. */
 const nothing = Schema.Struct({});
 
 /** Held back: it changes who is in the workspace, which a bot may do only in member bounds. */
@@ -101,17 +101,16 @@ const managesWorkspace = {
 		"It manages the workspace, which a bot may do only in member bounds, and no tool does it yet.",
 } as const;
 
-/** Held back: only the member an invitation is addressed to answers it, before they are in its workspace. */
+/** Held back: only the user an invitation is addressed to answers it, before they are in its workspace. */
 const answersInvitation = {
 	kind: "heldBack",
-	reason:
-		"Only the member an invitation is addressed to answers it, signed in, before they are in the workspace any bot of theirs works in.",
+	reason: "Only the signed-in user the invitation is addressed to can answer it.",
 } as const;
 
-/** Held back: a referral link is its member's own, to send from the web app. */
+/** Held back: a referral link is its user's own, to send from the web app. */
 const ownReferralLink = {
 	kind: "heldBack",
-	reason: "A member's referral link is their own, to send from the web app; no tool needs it.",
+	reason: "Users share their own referral links from the web app.",
 } as const;
 
 export const workspaceContracts = {
@@ -170,13 +169,12 @@ export const workspaceContracts = {
 		description: "List the workspaces you are in, in the order you joined them.",
 		input: nothing,
 		output: Schema.Array(workspaceSchema),
-		errors: memberRefusals,
+		errors: signInRefusals,
 		changes: false,
 		http: { kind: "offered", method: "GET", path: "/workspaces" },
 		botLoop: {
 			kind: "heldBack",
-			reason:
-				"A bot works in one workspace; only a member signed in lists the workspaces they are in.",
+			reason: "Only a signed-in user can list their workspaces.",
 		},
 	}),
 	"workspaces.create": OperationContract.make("workspaces.create", {
@@ -184,13 +182,12 @@ export const workspaceContracts = {
 			"Make a workspace, owned by you, with its system bots, built-in providers and your Personal Assistant.",
 		input: newWorkspaceSchema,
 		output: workspaceSchema,
-		errors: [...memberRefusals, SlugTaken, SlugShapedLikeUuid, TimeZoneUnknown],
+		errors: [...signInRefusals, SlugTaken, SlugShapedLikeUuid, TimeZoneUnknown],
 		changes: true,
 		http: { kind: "offered", method: "POST", path: "/workspaces", status: 201 },
 		botLoop: {
 			kind: "heldBack",
-			reason:
-				"Making a workspace is a member's own step in the web app, outside any workspace a bot works in.",
+			reason: "Only a signed-in user can create a workspace.",
 		},
 	}),
 	"workspaces.update": OperationContract.make("workspaces.update", {
@@ -299,7 +296,7 @@ export const workspaceContracts = {
 	}),
 	"workspaces.removeMembership": OperationContract.make("workspaces.removeMembership", {
 		description:
-			"Remove a member from the workspace immediately, revoke their sessions and connector sign-ins, and queue any remaining cleanup of their Personal Assistants' computers. Only the owner removes an admin, and nobody removes the owner.",
+			"Remove a member from the workspace immediately, revoke their connector sign-ins there, and queue any remaining cleanup of their Personal Assistants' computers. Only the owner removes an admin, and nobody removes the owner.",
 		input: aMembership,
 		output: membershipDepartureSchema,
 		errors: removalErrors,
@@ -326,7 +323,7 @@ export const workspaceContracts = {
 	}),
 	"workspaces.leave": OperationContract.make("workspaces.leave", {
 		description:
-			"Leave the workspace immediately. This ends your sessions and connector sign-ins and queues any remaining cleanup of your Personal Assistants' computers. The owner stays until they hand it over.",
+			"Leave the workspace immediately. This ends your connector sign-ins there and queues any remaining cleanup of your Personal Assistants' computers. The owner stays until they hand it over.",
 		input: aWorkspace,
 		output: membershipDepartureSchema,
 		errors: [
@@ -419,7 +416,7 @@ export const workspaceContracts = {
 			"Read the link you can send someone to let them sign up, or none when sign-up isn't by referral.",
 		input: nothing,
 		output: referralLinkSchema,
-		errors: memberRefusals,
+		errors: signInRefusals,
 		changes: false,
 		http: { kind: "offered", method: "GET", path: "/referral-link" },
 		botLoop: ownReferralLink,
@@ -428,7 +425,7 @@ export const workspaceContracts = {
 		description: "Stop your referral link working, and make the one that replaces it.",
 		input: nothing,
 		output: resetReferralLinkSchema,
-		errors: [...memberRefusals, ReferralsOff],
+		errors: [...signInRefusals, ReferralsOff],
 		changes: true,
 		http: { kind: "offered", method: "POST", path: "/referral-link/reset" },
 		botLoop: ownReferralLink,
@@ -463,17 +460,17 @@ export const workspaceContracts = {
 	"system.rename": OperationContract.make("system.rename", {
 		description:
 			"Change your own name, which other members see in every workspace you are in, and which makes your handle.",
-		input: Schema.Struct({ name: memberNameSchema }),
+		input: Schema.Struct({ name: userNameSchema }),
 		output: currentUserSchema,
 		errors: [ActionForbidden],
 		changes: true,
 		http: {
 			kind: "ownEndpoint",
-			reason: "Renaming renews the session's cookie, which caches the member's name.",
+			reason: "Renaming renews the session's cookie, which caches the user's name.",
 		},
 		botLoop: {
 			kind: "heldBack",
-			reason: "A member's name is theirs to change; a bot acting for them never renames them.",
+			reason: "Only the signed-in user may change their name.",
 		},
 	}),
 } as const;

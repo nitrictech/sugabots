@@ -1,7 +1,7 @@
 import { API_BASE_PATH } from "@sugabots/contracts/http";
 import { Accounts } from "@sugabots/core/accounts/accounts";
 import { query } from "@sugabots/core/database/database";
-import { member } from "@sugabots/core/database/schema";
+import { user } from "@sugabots/core/database/schema";
 import { ServerSettings } from "@sugabots/core/server-settings/server-settings";
 import { Authentication } from "@sugabots/server/auth/authentication";
 import { eq } from "drizzle-orm";
@@ -22,23 +22,23 @@ interface SeedMember {
 export const ensureAccount = (seed: SeedMember) =>
 	Effect.gen(function* () {
 		const [existing] = yield* query((db) =>
-			db.select({ id: member.id }).from(member).where(eq(member.email, seed.email)),
+			db.select({ id: user.id }).from(user).where(eq(user.email, seed.email)),
 		);
 		if (!existing) {
 			yield* signUp(seed);
 		}
 		const [account] = yield* query((db) =>
 			db
-				.select({ id: member.id, emailVerified: member.emailVerified })
-				.from(member)
-				.where(eq(member.email, seed.email)),
+				.select({ id: user.id, emailVerified: user.emailVerified })
+				.from(user)
+				.where(eq(user.email, seed.email)),
 		);
 		if (!account) {
 			return yield* Effect.die(new Error(`could not create ${seed.email}`));
 		}
 		if (!account.emailVerified) {
 			yield* query((db) =>
-				db.update(member).set({ emailVerified: true }).where(eq(member.id, account.id)),
+				db.update(user).set({ emailVerified: true }).where(eq(user.id, account.id)),
 			);
 		}
 		return account.id;

@@ -26,7 +26,7 @@ import {
 	uuid,
 } from "drizzle-orm/pg-core";
 import { primaryKey, stamp, updatedStamp } from "../database/sql.ts";
-import { member, project, projectBot, workspace } from "../workspaces/sql.ts";
+import { project, projectBot, user, workspace } from "../workspaces/sql.ts";
 
 interface EncryptedProviderHeader {
 	name: string;
@@ -73,12 +73,12 @@ export const modelProvider = pgTable(
 		 * can't leave the workspace, or be removed from it, while it does; null
 		 * while it is signed out.
 		 */
-		signedInById: uuid("signed_in_by_id").references(() => member.id, { onDelete: "set null" }),
+		signedInById: uuid("signed_in_by_id").references(() => user.id, { onDelete: "set null" }),
 		lastTestedAt: timestamp("last_tested_at", { withTimezone: true }),
 		lastTestError: text("last_test_error"),
 		/** Who connected it: who gave it its key, signed it in, or switched on one that takes neither. */
-		connectedById: uuid("connected_by_id").references(() => member.id, { onDelete: "set null" }),
-		createdById: uuid("created_by_id").references(() => member.id, { onDelete: "set null" }),
+		connectedById: uuid("connected_by_id").references(() => user.id, { onDelete: "set null" }),
+		createdById: uuid("created_by_id").references(() => user.id, { onDelete: "set null" }),
 		createdAt: stamp("created_at"),
 		updatedAt: updatedStamp("updated_at"),
 	},
@@ -154,7 +154,7 @@ export const searchProvider = pgTable(
 		apiKeyEncrypted: text("api_key_encrypted"),
 		lastTestedAt: timestamp("last_tested_at", { withTimezone: true }),
 		lastTestError: text("last_test_error"),
-		createdById: uuid("created_by_id").references(() => member.id, { onDelete: "set null" }),
+		createdById: uuid("created_by_id").references(() => user.id, { onDelete: "set null" }),
 		createdAt: stamp("created_at"),
 		updatedAt: updatedStamp("updated_at"),
 	},
@@ -212,13 +212,13 @@ export const connector = pgTable(
 		 * Who finished the OAuth sign-in whose tokens it holds, which sign in as
 		 * them, so their leaving the workspace signs it out; null while it holds none.
 		 */
-		signedInById: uuid("signed_in_by_id").references(() => member.id, { onDelete: "set null" }),
+		signedInById: uuid("signed_in_by_id").references(() => user.id, { onDelete: "set null" }),
 		/**
 		 * For GitHub, the member who installed its app on their own GitHub
 		 * account, so their leaving the workspace uninstalls it; null for an app
 		 * installed on an organization, which isn't theirs alone, or not installed.
 		 */
-		installedById: uuid("installed_by_id").references(() => member.id, { onDelete: "set null" }),
+		installedById: uuid("installed_by_id").references(() => user.id, { onDelete: "set null" }),
 		/** Incremented whenever the configured target or availability changes. */
 		configurationRevision: integer("configuration_revision").notNull().default(1),
 		/**
@@ -240,7 +240,7 @@ export const connector = pgTable(
 		toolAccess: jsonb("tool_access").$type<ToolAccess>().notNull().default({}),
 		lastTestedAt: timestamp("last_tested_at", { withTimezone: true }),
 		lastTestError: text("last_test_error"),
-		createdById: uuid("created_by_id").references(() => member.id, { onDelete: "set null" }),
+		createdById: uuid("created_by_id").references(() => user.id, { onDelete: "set null" }),
 		createdAt: stamp("created_at"),
 		updatedAt: updatedStamp("updated_at"),
 	},

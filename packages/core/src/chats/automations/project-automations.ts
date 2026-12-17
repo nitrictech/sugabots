@@ -36,7 +36,6 @@ import { serviceOperations } from "../../database/database.ts";
 import type { Approved } from "../../proofs/approved.ts";
 import type { CallsWebhook } from "../../proofs/calls-webhook.ts";
 import type { CanRestrictBotsProject } from "../../proofs/can-restrict-bot.ts";
-import type { IsMember } from "../../proofs/is-member.ts";
 import type {
 	CanManageProject,
 	CanReadProjectRuns,
@@ -49,6 +48,7 @@ import type {
 	CanSwitchOffAutomation,
 	ReachesProjectAutomation,
 } from "../../proofs/reaches-project-automation.ts";
+import type { SignedInUser } from "../../proofs/signed-in-user.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { ChatStore } from "../store/store.ts";
 import { type FenceRefusal, holdTurnOf } from "../turns/turns.ts";
@@ -90,7 +90,7 @@ export interface Interface {
 	 */
 	readonly create: <P, J>(
 		canManage: CanManageProject<P, J>,
-		member: IsMember<P>,
+		member: SignedInUser<P>,
 		input: NewAutomation,
 	) => Effect.Effect<
 		Defined,
@@ -118,7 +118,7 @@ export interface Interface {
 		canManage: CanManageProject<P, J>,
 		automation: Named<A, string>,
 		target: ReachesProjectAutomation<P, J, A>,
-		member: IsMember<P>,
+		member: SignedInUser<P>,
 		input: AutomationUpdate,
 	) => Effect.Effect<Defined, AutomationNotFound | AutomationNameTaken | InvalidRoutineSchedule>;
 	readonly findSoleRoutineId: <P, J, A>(
@@ -293,7 +293,7 @@ export const make = Effect.gen(function* () {
 				"create",
 				writes.create(
 					projectOf(canManage.reach),
-					{ createdById: member.member, createdByBotId: null },
+					{ createdById: member.userId, createdByBotId: null },
 					input,
 					Effect.void,
 				),

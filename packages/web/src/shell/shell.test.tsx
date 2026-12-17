@@ -2951,7 +2951,7 @@ describe("your account", () => {
 			<TestApp
 				router={router}
 				queries={queries}
-				session={{ member: signedIn, error: undefined, refresh: vi.fn() }}
+				session={{ user: signedIn, error: undefined, refresh: vi.fn() }}
 			/>
 		);
 		const { rerender } = render(signedInAs(sam));

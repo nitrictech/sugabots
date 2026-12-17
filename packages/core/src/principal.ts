@@ -65,15 +65,15 @@ interface MemberBounds {
 	readonly kind: "member";
 }
 
-/** A member signed in, through the HTTP API, the event stream or the desktop viewer. */
-class MemberSession extends Authenticated<"MemberSession"> {
-	readonly member: string;
+/** A signed-in server user. Their session alone grants no workspace access. */
+class UserSession extends Authenticated<"UserSession"> {
+	readonly userId: string;
 	/** The session they signed in with, which ends a stream when it ends. */
 	readonly session: string;
 
-	constructor(fields: Omit<MemberSession, "_tag">) {
-		super("MemberSession");
-		this.member = fields.member;
+	constructor(fields: Omit<UserSession, "_tag">) {
+		super("UserSession");
+		this.userId = fields.userId;
 		this.session = fields.session;
 		Object.freeze(this);
 	}
@@ -226,10 +226,10 @@ class PageAddress extends Authenticated<"PageAddress"> {
 	}
 }
 
-export type { AutomationRun, BotForAsker, MemberSession, PageAddress, SystemWork, WebhookCall };
+export type { AutomationRun, BotForAsker, PageAddress, SystemWork, UserSession, WebhookCall };
 
 export type Principal =
-	| MemberSession
+	| UserSession
 	| BotForAsker
 	| AutomationRun
 	| WebhookCall
@@ -244,7 +244,7 @@ export type BotPrincipal = BotForAsker | AutomationRun;
  * `core/src/authentication/` may call these.
  */
 export const authenticated = {
-	memberSession: (fields: Omit<MemberSession, "_tag">) => new MemberSession(fields),
+	userSession: (fields: Omit<UserSession, "_tag">) => new UserSession(fields),
 	botForAsker: (fields: Omit<BotForAsker, "_tag">) => new BotForAsker(fields),
 	automationRun: (fields: Omit<AutomationRun, "_tag">) => new AutomationRun(fields),
 	webhookCall: (fields: Omit<WebhookCall, "_tag">) => new WebhookCall(fields),

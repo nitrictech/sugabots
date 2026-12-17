@@ -26,10 +26,9 @@ import { userText } from "@sugabots/errors";
 import { Clock, Context, Effect, Layer } from "effect";
 import { ProjectComputers } from "../../computers/project-computers.ts";
 import { type Database, query, serviceOperations } from "../../database/database.ts";
-import type { MemberSession } from "../../principal.ts";
+import type { UserSession } from "../../principal.ts";
 import type { CanRestrictBotsProject } from "../../proofs/can-restrict-bot.ts";
 import { mayInProjectAs, memberActing, memberReaches, reachFacts } from "../../proofs/facts.ts";
-import { proveIsMember } from "../../proofs/is-member.ts";
 import {
 	type CanManageProject,
 	type CanReadConnectors,
@@ -42,6 +41,7 @@ import type {
 	ReachesConnector,
 } from "../../proofs/reaches-connector.ts";
 import type { ReachesProject } from "../../proofs/reaches-project.ts";
+import { proveSignedInUser } from "../../proofs/signed-in-user.ts";
 import { Secrets } from "../../secrets/secrets.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { Egress, type EgressHttpClient } from "../network/egress.ts";
@@ -165,7 +165,7 @@ export interface Interface {
 	 */
 	readonly signInWaitingOn: (
 		state: string,
-		session: MemberSession,
+		session: UserSession,
 	) => Effect.Effect<SignInUnderWay | undefined>;
 	/**
 	 * Finishes the sign-in for `connectorId` with what the authorization server sent back, only
@@ -469,11 +469,11 @@ export const make = Effect.gen(function* () {
 				"connectBuiltIn",
 				Effect.gen(function* () {
 					const { reach } = canManage;
-					const session = yield* proveIsMember(reach.principal);
+					const session = yield* proveSignedInUser(reach.principal);
 					const workspaceId = reach.workspace;
 					const projectId = reach.project.value;
 					yield* requireAllowedUrl(egress, server.url);
-					const made = yield* connectors.create(workspaceId, projectId, session.member, {
+					const made = yield* connectors.create(workspaceId, projectId, session.userId, {
 						...server,
 						auth: "oauth",
 					});
@@ -481,7 +481,7 @@ export const make = Effect.gen(function* () {
 						workspaceId,
 						connectorId: made.id,
 						serverUrl: made.url,
-						startedByMemberId: session.member,
+						startedByMemberId: session.userId,
 						startedBySessionId: session.session,
 					}).pipe(Effect.tapError(() => connectors.remove(workspaceId, projectId, made.id)));
 					if ("authorized" in started) {
@@ -497,7 +497,7 @@ export const make = Effect.gen(function* () {
 			operation(
 				"startSignIn",
 				Effect.gen(function* () {
-					const session = yield* proveIsMember(canManage.reach.principal);
+					const session = yield* proveSignedInUser(canManage.reach.principal);
 					const at = locationIn(target, connector.value);
 					const found = yield* requireConnector(at);
 					if (found.auth !== "oauth") {
@@ -507,7 +507,7 @@ export const make = Effect.gen(function* () {
 						workspaceId: at.workspaceId,
 						connectorId: at.connectorId,
 						serverUrl: found.url,
-						startedByMemberId: session.member,
+						startedByMemberId: session.userId,
 						startedBySessionId: session.session,
 					});
 					if ("authorized" in started) {
@@ -528,12 +528,12 @@ export const make = Effect.gen(function* () {
 					const { reach } = canManage;
 					const session = reach.principal.value;
 					const unknown = { kind: "failed", failure: "unknown_state", at: undefined } as const;
-					if (session._tag !== "MemberSession") return unknown;
+					if (session._tag !== "UserSession") return unknown;
 					const at = locationIn(target, connector.value);
 					const record = yield* connectors.oauthRecord(at.workspaceId, at.connectorId);
 					if (
 						record?.state !== callback.state ||
-						record.startedByMemberId !== session.member ||
+						record.startedByMemberId !== session.userId ||
 						record.startedBySessionId !== session.session
 					)
 						return unknown;
@@ -553,7 +553,7 @@ export const make = Effect.gen(function* () {
 							at.connectorId,
 							found.value.url,
 							{ code: callback.code, state: callback.state },
-							session.member,
+							session.userId,
 						),
 					);
 					if (finished._tag === "Failure") {

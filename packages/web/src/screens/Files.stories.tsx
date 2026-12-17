@@ -1394,7 +1394,7 @@ function QueryPreview({ children }: { children: ReactNode }) {
 	useEffect(() => () => queryClient.clear(), [queryClient]);
 	return (
 		<QueryClientProvider client={queryClient}>
-			<SessionContext value={{ member: storyMember, error: undefined, refresh: async () => {} }}>
+			<SessionContext value={{ user: storyMember, error: undefined, refresh: async () => {} }}>
 				<SuggestionAuthors>{children}</SuggestionAuthors>
 			</SessionContext>
 		</QueryClientProvider>

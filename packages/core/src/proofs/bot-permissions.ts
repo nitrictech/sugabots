@@ -71,7 +71,7 @@ export const proveCanChangeBotSettings = <P, W, B>(
 		return Effect.fail(new ResourceHidden({ resource: "bot" }));
 	}
 	// A bot's proposals must go through bots.saveInstructions and its approval.
-	if (lock.principal.value._tag !== "MemberSession") {
+	if (lock.principal.value._tag !== "UserSession") {
 		return Effect.fail(new ActionForbidden({ proof: "CanChangeBotSettings" }));
 	}
 	const proof: CanChangeBotSettings<P, B> = CanChangeBotSettingsProof.prove(
