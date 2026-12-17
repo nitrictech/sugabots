@@ -2986,7 +2986,8 @@ describe("project settings", () => {
 		name: sam.name,
 		email: sam.email,
 		image: null,
-		// Sam administers the workspace, so is in every project for good.
+		role: "manager" as const,
+		canBeManager: true,
 		removable: false,
 	};
 	const junoInProject = {
@@ -2994,6 +2995,7 @@ describe("project settings", () => {
 		memberId: juno.id,
 		name: juno.name,
 		email: juno.email,
+		role: "contributor" as const,
 		removable: true,
 	};
 	it("lists only the project's own bots, with nothing to say about system bots", async () => {
@@ -3059,8 +3061,24 @@ describe("project settings", () => {
 		);
 	});
 
-	// Sam is signed in, and an administrator unless a case says otherwise.
-	it("gives an administrator no way off a project", async () => {
+	it("protects the last Manager and lets them promote a Contributor", async () => {
+		client.api.projects.listMembers.mockReturnValue(Effect.succeed([samInProject, junoInProject]));
+		client.api.projects.changeRole.mockReturnValue(Effect.void);
+		mount(membersPage);
+		open(await screen.findByRole("combobox", { name: `Project role for ${juno.name}` }));
+		const option = await screen.findByRole("option", { name: "Manager" });
+		fireEvent.pointerDown(option, { pointerType: "mouse" });
+		fireEvent.click(option);
+		await waitFor(() =>
+			expect(client.api.projects.changeRole).toHaveBeenCalledWith({
+				params: { projectId: suga.id, memberId: juno.id },
+				payload: { role: "manager" },
+			}),
+		);
+		expect(screen.queryByRole("combobox", { name: `Project role for ${sam.name}` })).toBeNull();
+	});
+
+	it("gives the last Manager no way off a project", async () => {
 		client.api.projects.listMembers.mockImplementation(() =>
 			Effect.succeed([samInProject, junoInProject]),
 		);

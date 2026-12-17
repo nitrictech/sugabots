@@ -159,7 +159,7 @@ export const connectorsContracts = {
 	}),
 	"connectors.setOnInProject": OperationContract.make("connectors.setOnInProject", {
 		description:
-			"The workspace's owner and admins can turn one of a bot's own connectors on or off in a project. If its address has changed since they saw it, they must review the new address before turning it on. While it is on, the bot can use it for members who can talk to it here, subject to their role and the tool's access setting.",
+			"Any project Manager can turn off a bot's own connector here. Turning it on requires a Manager who is also the workspace owner or an admin. If its address has changed since they saw it, they must review the new address before turning it on. While it is on, the bot can use it for members who can talk to it here, subject to their role and the tool's access setting.",
 		input: Schema.Struct({
 			projectId: uuidSchema,
 			connectorId: uuidSchema,

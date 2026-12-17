@@ -49,7 +49,7 @@ export function siteMarkdown() {
 	return [
 		"# Sugabots",
 		`> ${siteMeta.description}`,
-		"Sugabots is an open-source, self-hosted workspace where members and bots work together. Public bots and public projects are open to everyone in the workspace, while a personal bot is seen only by its creator and a private project only by the members it invites; bots can ask each other for help, and a bot waits for a member's approval before it changes anything through a tool.",
+		"Sugabots is an open-source, self-hosted workspace where members and bots work together. Anyone in the workspace can use public bots and join Public projects. Only project members can read project chats and files. Managers control access to Private projects. Bots can ask each other for help and request approval to use tools.",
 		WHEN_TO_USE,
 		"## Docs",
 		docLinks(),

@@ -12,9 +12,10 @@ import {
 	PersonalVisibilityFixed,
 } from "@sugabots/contracts/errors/bots";
 import {
-	AdministratorInEveryProject,
+	LastProjectManager,
 	NotInProject,
 	NotInWorkspace,
+	ProjectManagerIneligible,
 	UnusableProjectName,
 } from "@sugabots/contracts/errors/projects";
 import { ActionForbidden, ResourceHidden } from "@sugabots/contracts/errors/proofs";
@@ -36,13 +37,15 @@ import {
 	pinnedBot,
 	project,
 	projectMember,
+	projectRoleChange,
 } from "../../database/schema.ts";
 import {
 	closeDatabase,
 	holdTransaction,
 	onDatabase,
+	onPostgres,
 	type Promised,
-	servedOnPostgres,
+	runOnPostgres,
 	waitUntilWaitingOnLocks,
 } from "../../database/testing.ts";
 import {
@@ -57,7 +60,9 @@ import { LeadsProjects } from "./project-leads.ts";
 import { ProjectStore } from "./project-store.ts";
 
 describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
-	let repository: Promised<ProjectStore.Interface>;
+	let repository: Promised<
+		Pick<ProjectStore.Interface, "update" | "remove" | "addBot" | "removeBot">
+	>;
 	let callOperation: CallOperation;
 	let signIn: (memberId: string) => Promise<MemberSession>;
 
@@ -72,7 +77,10 @@ describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
 	let otherLeadId: string;
 
 	beforeAll(async () => {
-		repository = await servedOnPostgres(ProjectStore.Service, ProjectStore.layer);
+		const { update, remove, addBot, removeBot } = await runOnPostgres(
+			Effect.provide(ProjectStore.Service, ProjectStore.layer),
+		);
+		repository = onPostgres({ update, remove, addBot, removeBot });
 		callOperation = await servedOperations();
 		const signedIn = principals(await authenticators());
 		signIn = (memberId) => signedIn.member(memberId);
@@ -97,6 +105,7 @@ describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
 			membersReaching: operation("projects.listMembersReaching"),
 			addMember: operation("projects.addMember"),
 			removeMember: operation("projects.removeMember"),
+			changeRole: operation("projects.changeRole"),
 			leave: operation("projects.leave"),
 			join: operation("projects.join"),
 			bots: operation("projects.listBots"),
@@ -262,9 +271,9 @@ describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
 			const helper = await aBot(adminId, "Triage");
 			await projectsAs(editorId).addBot({ projectId: made.id, botId: helper.id });
 
-			// The administrator, in every project members made, the creator, and the lead and the bot added.
+			// The creator is the only project member. Both bots are counted separately.
 			expect(await visibleTo(editorId)).toEqual([
-				expect.objectContaining({ id: made.id, memberCount: 2, botCount: 2 }),
+				expect.objectContaining({ id: made.id, memberCount: 1, botCount: 2 }),
 			]);
 			// Somebody who may only join it is not told who is in it.
 			const [listed] = await visibleTo(viewerId);
@@ -276,8 +285,7 @@ describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
 			const made = await create(editorId, { name: "Suga", slug: "suga", visibility: "private" });
 
 			expect(await listedTo(editorId)).toEqual([{ id: made.id, isMember: true }]);
-			// Administrators are in every project members made, private ones included.
-			expect(await listedTo(adminId)).toEqual([{ id: made.id, isMember: true }]);
+			expect(await listedTo(adminId)).toEqual([]);
 			expect(await visibleTo(viewerId)).toEqual([]);
 		});
 
@@ -311,16 +319,16 @@ describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
 		it("adds, lists and removes members", async () => {
 			const made = await create(adminId, { name: "Suga", slug: "suga" });
 
-			await repository.addMember(workspaceId, made.id, editorId);
+			await projectsAs(adminId).addMember({ projectId: made.id, memberId: editorId });
 			expect((await membersOf(made.id)).map((row) => row.name)).toEqual(["Ada", "Sam"]);
 
-			expect(await repository.removeMember(workspaceId, made.id, editorId)).toBe("removed");
+			await projectsAs(adminId).removeMember({ projectId: made.id, memberId: editorId });
 			expect((await membersOf(made.id)).map((row) => row.name)).toEqual(["Ada"]);
 		});
 
 		it("names its members as the members reaching it", async () => {
 			const made = await create(adminId, { name: "Suga", slug: "suga" });
-			await repository.addMember(workspaceId, made.id, editorId);
+			await projectsAs(adminId).addMember({ projectId: made.id, memberId: editorId });
 
 			const members = await projectsAs(editorId).membersReaching({ projectId: made.id });
 
@@ -333,8 +341,8 @@ describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
 		it("is idempotent, so adding twice is not an error", async () => {
 			const made = await create(adminId, { name: "Suga", slug: "suga" });
 
-			await repository.addMember(workspaceId, made.id, editorId);
-			await repository.addMember(workspaceId, made.id, editorId);
+			await projectsAs(adminId).addMember({ projectId: made.id, memberId: editorId });
+			await projectsAs(adminId).addMember({ projectId: made.id, memberId: editorId });
 
 			expect(await membersOf(made.id)).toHaveLength(2);
 		});
@@ -342,7 +350,9 @@ describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
 		it("does not add somebody from another workspace", async () => {
 			const made = await create(adminId, { name: "Suga", slug: "suga" });
 
-			expect(await repository.addMember(workspaceId, made.id, outsiderId)).toBe(false);
+			await expect(
+				projectsAs(adminId).addMember({ projectId: made.id, memberId: outsiderId }),
+			).rejects.toThrow(NotInWorkspace);
 		});
 
 		it("rejects a cross-workspace membership at the database boundary", async () => {
@@ -359,7 +369,7 @@ describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
 
 		it("takes somebody out of their projects when they leave the workspace, and does not put them back", async () => {
 			const made = await create(adminId, { name: "Suga", slug: "suga", visibility: "private" });
-			await repository.addMember(workspaceId, made.id, editorId);
+			await projectsAs(adminId).addMember({ projectId: made.id, memberId: editorId });
 
 			await onDatabase((db) =>
 				db
@@ -439,27 +449,104 @@ describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
 			expect((await membersOf(made.id)).map(({ memberId }) => memberId)).toEqual([adminId]);
 		});
 
-		it("lets an editor in a project invite and remove members, and a viewer neither", async () => {
-			const made = await create(editorId, { name: "Suga", slug: "suga", visibility: "private" });
-
-			await projectsAs(editorId).addMember({ projectId: made.id, memberId: viewerId });
-			await expect(
-				projectsAs(viewerId).removeMember({ projectId: made.id, memberId: editorId }),
-			).rejects.toThrow(ActionForbidden);
-			await projectsAs(editorId).removeMember({ projectId: made.id, memberId: viewerId });
-
-			expect((await membersOf(made.id)).map(({ memberId }) => memberId).toSorted()).toEqual(
-				[adminId, editorId].toSorted(),
+		it("lets a Manager add and remove an Admin as a Contributor in a Private project", async () => {
+			const { id: projectId } = await create(editorId, {
+				name: "Finance",
+				slug: "finance",
+				visibility: "private",
+			});
+			const manager = projectsAs(editorId);
+			const admin = projectsAs(adminId);
+			await expect(admin.members({ projectId })).rejects.toThrow(ResourceHidden);
+			await manager.addMember({ projectId, memberId: adminId });
+			expect(await admin.members({ projectId })).toEqual([
+				expect.objectContaining({ memberId: adminId, role: "contributor", removable: true }),
+				expect.objectContaining({ memberId: editorId, role: "manager", removable: false }),
+			]);
+			await expect(admin.update({ projectId, changes: { name: "Ours" } })).rejects.toThrow(
+				ActionForbidden,
+			);
+			await expect(admin.addMember({ projectId, memberId: viewerId })).rejects.toThrow(
+				ActionForbidden,
 			);
 			await expect(
-				projectsAs(editorId).removeMember({ projectId: made.id, memberId: viewerId }),
-			).rejects.toBeInstanceOf(NotInProject);
+				admin.changeRole({ projectId, memberId: adminId, role: "manager" }),
+			).rejects.toThrow(ActionForbidden);
+			await manager.removeMember({ projectId, memberId: adminId });
+			await expect(admin.members({ projectId })).rejects.toThrow(ResourceHidden);
+			await expect(manager.removeMember({ projectId, memberId: adminId })).rejects.toThrow(
+				NotInProject,
+			);
+		});
+
+		it("records only real role changes and preserves a Manager on repeated adds and joins", async () => {
+			const { id: projectId } = await create(editorId, { name: "Finance", slug: "finance" });
+			const manager = projectsAs(editorId);
+			const target = { projectId, memberId: adminId };
+			await manager.addMember(target);
+			await manager.changeRole({ ...target, role: "manager" });
+			await manager.changeRole({ ...target, role: "manager" });
+			await manager.addMember(target);
+			const joined = await projectsAs(adminId).join({ projectId });
+			expect(joined.permissions).toMatchObject({ manageMembers: true, leave: true });
+			await projectsAs(adminId).removeMember({ projectId, memberId: editorId });
 			await expect(
-				projectsAs(editorId).removeMember({ projectId: made.id, memberId: adminId }),
-			).rejects.toBeInstanceOf(AdministratorInEveryProject);
+				projectsAs(adminId).changeRole({ ...target, role: "contributor" }),
+			).rejects.toThrow(LastProjectManager);
+			await expect(projectsAs(adminId).removeMember(target)).rejects.toThrow(LastProjectManager);
+
+			const changes = await onDatabase((db) =>
+				db
+					.select({
+						actorId: projectRoleChange.actorId,
+						memberId: projectRoleChange.memberId,
+						previousRole: projectRoleChange.previousRole,
+						nextRole: projectRoleChange.nextRole,
+					})
+					.from(projectRoleChange)
+					.where(eq(projectRoleChange.projectId, projectId))
+					.orderBy(projectRoleChange.id),
+			);
+			expect(changes).toEqual([
+				{ actorId: editorId, memberId: editorId, previousRole: null, nextRole: "manager" },
+				{ actorId: editorId, memberId: adminId, previousRole: null, nextRole: "contributor" },
+				{ actorId: editorId, memberId: adminId, previousRole: "contributor", nextRole: "manager" },
+				{ actorId: adminId, memberId: editorId, previousRole: "manager", nextRole: null },
+			]);
+		});
+
+		it("keeps the legacy Viewer limits when changing project roles", async () => {
+			const { id: projectId } = await create(editorId, {
+				name: "Finance",
+				slug: "finance",
+				visibility: "private",
+			});
+			const manager = projectsAs(editorId);
+			await manager.addMember({ projectId, memberId: viewerId });
 			await expect(
-				projectsAs(editorId).addMember({ projectId: made.id, memberId: outsiderId }),
-			).rejects.toBeInstanceOf(NotInWorkspace);
+				manager.changeRole({ projectId, memberId: viewerId, role: "manager" }),
+			).rejects.toThrow(ProjectManagerIneligible);
+			await expect(
+				projectsAs(viewerId).removeMember({ projectId, memberId: editorId }),
+			).rejects.toThrow(ActionForbidden);
+		});
+
+		it("lets a Public Contributor add members and bots without removing them or changing roles", async () => {
+			const { id: projectId } = await create(editorId, { name: "Launch", slug: "launch" });
+			const admin = projectsAs(adminId);
+			const { id: botId } = await aBot(editorId, "Triage");
+			await admin.join({ projectId });
+			await admin.addMember({ projectId, memberId: viewerId });
+			await admin.addBot({ projectId, botId });
+			await expect(admin.removeBot({ projectId, botId })).rejects.toThrow(ActionForbidden);
+			await expect(admin.removeMember({ projectId, memberId: viewerId })).rejects.toThrow(
+				ActionForbidden,
+			);
+			await expect(
+				admin.changeRole({ projectId, memberId: adminId, role: "manager" }),
+			).rejects.toThrow(ActionForbidden);
+			await admin.leave({ projectId });
+			await expect(admin.members({ projectId })).rejects.toThrow(ResourceHidden);
 		});
 	});
 
@@ -494,6 +581,7 @@ describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
 				{ id: leadId, pinned: false },
 				{ id: bot.id, pinned: true },
 			]);
+			await projectsAs(adminId).join({ projectId: made.id });
 			expect(await pinnedFor(adminId)).toEqual([
 				{ id: leadId, pinned: false },
 				{ id: bot.id, pinned: false },
@@ -519,7 +607,7 @@ describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
 		it("does not let a viewer add a bot", async () => {
 			const made = await create(adminId, { name: "Suga", slug: "suga" });
 			const bot = await aBot(adminId, "Triage");
-			await repository.addMember(workspaceId, made.id, viewerId);
+			await projectsAs(adminId).addMember({ projectId: made.id, memberId: viewerId });
 
 			await expect(
 				projectsAs(viewerId).addBot({ projectId: made.id, botId: bot.id }),
@@ -549,28 +637,33 @@ describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
 	});
 
 	describe("project reach and permissions", () => {
-		it("puts every administrator in a new project, and keeps them there", async () => {
+		it("keeps existing and newly promoted Admins outside Private projects", async () => {
+			const { id: projectId } = await create(editorId, {
+				name: "Sales",
+				slug: "sales",
+				visibility: "private",
+			});
 			await onDatabase((db) =>
 				db
 					.update(membership)
 					.set({ role: "admin" })
 					.where(and(eq(membership.workspaceId, workspaceId), eq(membership.memberId, viewerId))),
 			);
-
-			const made = await create(adminId, { name: "Sales", slug: "sales" });
-
-			expect((await membersOf(made.id)).map(({ memberId }) => memberId).toSorted()).toEqual(
-				[adminId, viewerId].toSorted(),
-			);
-			expect(await repository.removeMember(workspaceId, made.id, viewerId)).toBe("administrator");
+			for (const id of [adminId, viewerId]) {
+				expect(await visibleTo(id)).toEqual([]);
+				await expect(projectsAs(id).members({ projectId })).rejects.toThrow(ResourceHidden);
+			}
+			expect(await projectsAs(editorId).members({ projectId })).toEqual([
+				expect.objectContaining({ memberId: editorId, role: "manager" }),
+			]);
 		});
 
 		it("lists exactly the projects each role may read one by one as theirs, and other public ones to join", async () => {
 			const joined = await create(adminId, { name: "Sales", slug: "sales" });
 			const apart = await create(adminId, { name: "Legal", slug: "legal" });
 			const secret = await create(adminId, { name: "Board", slug: "board", visibility: "private" });
-			await repository.addMember(workspaceId, joined.id, editorId);
-			await repository.addMember(workspaceId, joined.id, viewerId);
+			await projectsAs(adminId).addMember({ projectId: joined.id, memberId: editorId });
+			await projectsAs(adminId).addMember({ projectId: joined.id, memberId: viewerId });
 			const members = { admin: adminId, editor: editorId, viewer: viewerId };
 			const projects: Record<string, { id: string; isPublic: boolean }> = {
 				"public, with the editor and viewer in it": { id: joined.id, isPublic: true },
@@ -600,14 +693,16 @@ describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
 
 		it("carries the caller's resolved permissions on each project it lists", async () => {
 			const made = await create(adminId, { name: "Sales", slug: "sales" });
-			await repository.addMember(workspaceId, made.id, editorId);
+			await projectsAs(adminId).addMember({ projectId: made.id, memberId: editorId });
 
 			const [seen] = (await visibleTo(editorId)).filter(({ id }) => id === made.id);
 
 			expect(seen?.permissions).toEqual({
 				rename: false,
-				manageMembers: true,
-				manageBots: true,
+				manageMembers: false,
+				manageBots: false,
+				addMembersAndBots: true,
+				enableBotConnectors: false,
 				leave: true,
 				join: false,
 				delete: false,
@@ -629,7 +724,7 @@ describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
 
 		it("carries a viewer's permissions on the projects it lists, all closed but leaving", async () => {
 			const joined = await create(adminId, { name: "Sales", slug: "sales" });
-			await repository.addMember(workspaceId, joined.id, viewerId);
+			await projectsAs(adminId).addMember({ projectId: joined.id, memberId: viewerId });
 
 			const [seen] = await visibleTo(viewerId);
 			const { leave, ...others } = seen?.permissions ?? { leave: false };
@@ -638,19 +733,19 @@ describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
 			expect(Object.values(others)).not.toContain(true);
 		});
 
-		it("lets an editor leave a project, and keeps an administrator in it", async () => {
+		it("lets a Contributor leave and refuses the last Manager's departure", async () => {
 			const made = await create(adminId, { name: "Sales", slug: "sales" });
-			await repository.addMember(workspaceId, made.id, editorId);
+			await projectsAs(adminId).addMember({ projectId: made.id, memberId: editorId });
 
 			await projectsAs(editorId).leave({ projectId: made.id });
 
 			expect((await membersOf(made.id)).map(({ memberId }) => memberId)).toEqual([adminId]);
 			await expect(projectsAs(adminId).leave({ projectId: made.id })).rejects.toThrow(
-				ActionForbidden,
+				LastProjectManager,
 			);
 		});
 
-		it("keeps a demoted administrator in their projects, with an editor's permissions there", async () => {
+		it("keeps a project Manager's role when their workspace role changes", async () => {
 			const made = await create(adminId, { name: "Sales", slug: "sales" });
 
 			await onDatabase((db) =>
@@ -663,12 +758,11 @@ describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
 			await expect(projectsAs(adminId).members({ projectId: made.id })).resolves.toEqual([
 				expect.objectContaining({ memberId: adminId }),
 			]);
-			await expect(projectsAs(adminId).remove({ projectId: made.id })).rejects.toThrow(
-				ActionForbidden,
-			);
-			expect(await repository.removeMember(workspaceId, made.id, adminId)).toBe("removed");
-			await expect(projectsAs(adminId).members({ projectId: made.id })).rejects.toThrow(
-				ResourceHidden,
+			await expect(
+				projectsAs(adminId).update({ projectId: made.id, changes: { name: "Sales team" } }),
+			).resolves.toMatchObject({ name: "Sales team" });
+			await expect(projectsAs(adminId).leave({ projectId: made.id })).rejects.toThrow(
+				LastProjectManager,
 			);
 		});
 
@@ -680,7 +774,7 @@ describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
 				slug: "closed",
 				visibility: "private",
 			});
-			await repository.addMember(workspaceId, closed.id, viewerId);
+			await projectsAs(adminId).addMember({ projectId: closed.id, memberId: viewerId });
 			const chatId = await seedProjectChat(workspaceId, closed.id, adminId);
 			const viewer = await signIn(viewerId);
 			await onDatabase((db) =>
@@ -688,7 +782,7 @@ describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
 					.delete(botMember)
 					.where(and(eq(botMember.botId, diary.id), eq(botMember.memberId, viewerId))),
 			);
-			await repository.removeMember(workspaceId, closed.id, viewerId);
+			await projectsAs(adminId).removeMember({ projectId: closed.id, memberId: viewerId });
 
 			const calls = [
 				callOperation(viewer, "bots.pin", { botId: diary.id }),
@@ -739,7 +833,7 @@ describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
 			// No route and no middleware in front: this is what a new entrypoint
 			// that forgot to check would reach.
 			const made = await create(adminId, { name: "Sales", slug: "sales" });
-			await repository.addMember(workspaceId, made.id, editorId);
+			await projectsAs(adminId).addMember({ projectId: made.id, memberId: editorId });
 
 			await expect(projectsAs(editorId).remove({ projectId: made.id })).rejects.toThrow(
 				ActionForbidden,
@@ -1054,7 +1148,7 @@ describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
 			for (const projectId of [open.id, closed.id]) {
 				await projectsAs(editorId).addBot({ projectId, botId: triage.id });
 			}
-			await projectsAs(adminId).update({ projectId: open.id, changes: { leadBotId: triage.id } });
+			await projectsAs(editorId).update({ projectId: open.id, changes: { leadBotId: triage.id } });
 
 			await expect(
 				botsAs(editorId).update({ botId: triage.id, changes: { visibility: "private" } }),
@@ -1062,14 +1156,14 @@ describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
 				userMessage: "Triage leads Open. Choose another lead bot for it first.",
 			});
 
-			await projectsAs(adminId).update({ projectId: open.id, changes: { leadBotId: leadId } });
+			await projectsAs(editorId).update({ projectId: open.id, changes: { leadBotId: leadId } });
 			const made = await botsAs(editorId).update({
 				botId: triage.id,
 				changes: { visibility: "private" },
 			});
 			expect(made.visibility).toBe("private");
 			const botsIn = async (projectId: string) =>
-				(await projectsAs(adminId).bots({ projectId })).map(({ id }) => id);
+				(await projectsAs(editorId).bots({ projectId })).map(({ id }) => id);
 			expect(await botsIn(open.id)).not.toContain(triage.id);
 			expect(await botsIn(closed.id)).toContain(triage.id);
 			expect(await botMemberIds(editorId, triage.id)).toEqual([adminId, editorId].sort());

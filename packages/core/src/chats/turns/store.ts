@@ -2127,7 +2127,6 @@ export const recordTurnProjectGrant = (principal: Principal, projectId: string) 
 		yield* Transaction;
 		const admitted: AdmittedProject = {
 			project: { defaultOf: null },
-			inProject: true,
 			memberReaches: true,
 			botReaches: true,
 		};

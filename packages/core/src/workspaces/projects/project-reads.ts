@@ -1,12 +1,8 @@
-import {
-	ADMINISTERING_WORKSPACE_ROLES,
-	type MemberParticipant,
-	type Project,
-	type ProjectMember,
-} from "@sugabots/contracts";
-import { and, asc, count, eq, inArray, isNull, not, sql } from "drizzle-orm";
+import type { MemberParticipant, Project, ProjectMember } from "@sugabots/contracts";
+import { and, asc, count, eq, inArray, isNull, sql } from "drizzle-orm";
 import { Effect } from "effect";
-import { membersReachingProject } from "../../authorization/access.ts";
+import { isSoleProjectManager, membersReachingProject } from "../../authorization/access.ts";
+import { canBeProjectManager } from "../../authorization/permissions.ts";
 import { memberColumns, toMember } from "../../chats/store/participants.ts";
 import { query } from "../../database/database.ts";
 import {
@@ -20,7 +16,7 @@ import {
 import { actorOf, memberReaches } from "../../proofs/facts.ts";
 import { projectFactsOf, projectSeenAs } from "./project.ts";
 
-/** The members in the project, by name. Administrators, who are in every one, can't be taken out. */
+/** Show the same eligibility and last-Manager limits the write enforces. */
 export const projectMembers = (projectId: string) =>
 	query((db) =>
 		db
@@ -29,7 +25,9 @@ export const projectMembers = (projectId: string) =>
 				name: member.name,
 				email: member.email,
 				image: member.image,
-				removable: sql<boolean>`${not(inArray(membership.role, [...ADMINISTERING_WORKSPACE_ROLES]))}`,
+				role: projectMember.role,
+				workspaceRole: membership.role,
+				soleManager: isSoleProjectManager(),
 			})
 			.from(projectMember)
 			.innerJoin(member, eq(member.id, projectMember.memberId))
@@ -43,7 +41,15 @@ export const projectMembers = (projectId: string) =>
 			)
 			.where(eq(projectMember.projectId, projectId))
 			.orderBy(asc(member.name)),
-	).pipe(Effect.map((rows): ProjectMember[] => rows));
+	).pipe(
+		Effect.map((rows): ProjectMember[] => {
+			return rows.map(({ workspaceRole, soleManager, ...member }) => ({
+				...member,
+				canBeManager: canBeProjectManager(workspaceRole),
+				removable: !soleManager,
+			}));
+		}),
+	);
 
 /** The members who reach the project (see `membersReachingProject`), by name. */
 export const membersReachingProjectNamed = (projectId: string) =>
@@ -120,12 +126,13 @@ export const projectsListedTo = (workspaceId: string, memberId: string) =>
 				.select({
 					project,
 					role: membership.role,
-					projectMemberId: projectMember.id,
+					projectRole: projectMember.role,
+					soleManager: isSoleProjectManager(),
 					leadHandle: bot.handle,
 				})
 				.from(project)
 				.leftJoin(bot, eq(bot.id, project.leadBotId))
-				.leftJoin(
+				.innerJoin(
 					membership,
 					and(
 						eq(membership.workspaceId, project.workspaceId),
@@ -140,6 +147,7 @@ export const projectsListedTo = (workspaceId: string, memberId: string) =>
 				.where(
 					and(
 						eq(project.workspaceId, workspaceId),
+						eq(project.deleting, false),
 						isNull(project.defaultOfBotId),
 						sql`(${project.visibility} = 'public' or ${projectMember.id} is not null)`,
 					),
@@ -149,7 +157,8 @@ export const projectsListedTo = (workspaceId: string, memberId: string) =>
 		const listed = rows.map((row) => {
 			const place = {
 				actor: actorOf(memberId, row.role ?? undefined),
-				inProject: row.projectMemberId !== null,
+				projectRole: row.projectRole,
+				soleManager: row.soleManager,
 			};
 			return {
 				row: row.project,

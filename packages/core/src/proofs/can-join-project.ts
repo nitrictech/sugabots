@@ -3,7 +3,6 @@ import { Effect } from "effect";
 import { query } from "../database/database.ts";
 import type { Principal } from "../principal.ts";
 import {
-	actorOf,
 	decideReach,
 	type MemberPlace,
 	type ProjectFacts,
@@ -45,18 +44,14 @@ function joiner(principal: Principal, facts: ReachFacts): MemberPlace | undefine
 		principal.workspace !== facts.project.workspace
 	)
 		return undefined;
-	if (!principal.admission) return facts.member;
-	return {
-		actor: actorOf(principal.asker, principal.admission.role ?? undefined),
-		inProject: principal.admission.projects[facts.project.id]?.inProject ?? false,
-	};
+	return facts.member;
 }
 
 /** Whether `member` may join the project `facts` describes, or is in it already. */
 export function mayJoin(member: MemberPlace, facts: ProjectFacts): boolean {
 	if (member.actor.workspaceRole === undefined) return false;
 	if (facts.defaultOf !== null) return false;
-	return member.inProject || facts.visibility === "public";
+	return member.projectRole !== null || facts.visibility === "public";
 }
 
 export const checkProjectJoin = (principal: Principal, projectId: string, workspaceId?: string) =>

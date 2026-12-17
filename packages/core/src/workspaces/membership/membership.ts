@@ -18,6 +18,10 @@ import {
 	workspaceStream,
 } from "@sugabots/contracts";
 import type { ComputerMadeMeanwhile } from "@sugabots/contracts/errors/computers";
+import type {
+	LastProjectManager,
+	ProjectManagerIneligible,
+} from "@sugabots/contracts/errors/projects";
 import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import {
 	AlreadyInvited,
@@ -32,6 +36,7 @@ import {
 } from "@sugabots/contracts/errors/workspace";
 import { and, asc, eq, gt, sql } from "drizzle-orm";
 import { Context, DateTime, Duration, Effect, Layer } from "effect";
+import { canBeProjectManager } from "../../authorization/permissions.ts";
 import { pauseDepartingMembersAutomations } from "../../chats/automations/store.ts";
 import { Turns } from "../../chats/turns/turns.ts";
 import { ProjectComputers } from "../../computers/project-computers.ts";
@@ -115,7 +120,7 @@ export interface Interface {
 	/** Gives the member the role their proof says. A proof of a removal is a defect here. */
 	readonly changeRole: <P, W, U>(
 		canChange: CanChangeMembership<P, W, U>,
-	) => Effect.Effect<void, never, Transaction>;
+	) => Effect.Effect<void, ProjectManagerIneligible, Transaction>;
 	/**
 	 * Takes the member out. Their Personal Assistants, pins and project
 	 * memberships go with them, and so does what signs in as them (see
@@ -127,7 +132,7 @@ export interface Interface {
 	readonly beginRemoval: <P, W, U>(
 		lock: HoldsWorkspaceLock<P, W>,
 		canChange: CanChangeMembership<P, W, U>,
-	) => Effect.Effect<MembershipDeparture, SubscriptionInUse, Transaction>;
+	) => Effect.Effect<MembershipDeparture, LastProjectManager | SubscriptionInUse, Transaction>;
 	/**
 	 * Takes the member leaving out, as a removal does. The owner stays until
 	 * they have handed ownership over.
@@ -135,7 +140,11 @@ export interface Interface {
 	readonly beginLeaving: <P, W>(
 		lock: HoldsWorkspaceLock<P, W>,
 		canLeave: CanLeaveWorkspace<P, W>,
-	) => Effect.Effect<MembershipDeparture, OwnerStays | SubscriptionInUse, Transaction>;
+	) => Effect.Effect<
+		MembershipDeparture,
+		OwnerStays | LastProjectManager | SubscriptionInUse,
+		Transaction
+	>;
 	readonly finishRemoval: <W, J>(
 		started: ProjectDeletionStarted<W, J, "membership">,
 	) => Effect.Effect<void, ComputerMadeMeanwhile, Transaction>;
@@ -242,7 +251,7 @@ export const make = Effect.gen(function* () {
 
 	const recordDeparture = <P, W>(
 		lock: HoldsWorkspaceLock<P, W>,
-		departing: { workspaceId: string; memberId: string },
+		departing: { workspaceId: string; memberId: string; actorId: string },
 	) =>
 		Effect.gen(function* () {
 			const { workspaceId, memberId } = departing;
@@ -254,6 +263,7 @@ export const make = Effect.gen(function* () {
 					.where(and(eq(membership.workspaceId, workspaceId), eq(membership.memberId, memberId)))
 					.for("update"),
 			);
+			yield* projects.removeWorkspaceMember(departing);
 			yield* revokeMembership(departing);
 			const assistants = yield* assistantProjectsFor(workspaceId, memberId);
 			for (const assistant of assistants) {
@@ -443,8 +453,9 @@ export const make = Effect.gen(function* () {
 						return yield* Effect.die(new Error("A role change was given a removal's proof"));
 					}
 					const workspaceId = canChange.workspace.value;
-					// Promoting puts them in every project members made, by the
-					// `administrator_projects` trigger; demoting leaves their projects as they are.
+					if (!canBeProjectManager(change.role)) {
+						yield* projects.requireNoManagedProjects(workspaceId, canChange.member.value);
+					}
 					yield* setRole(workspaceId, canChange.member.value, change.role);
 					yield* membershipChanged(workspaceId, canChange.member.value);
 				}),
@@ -461,6 +472,7 @@ export const make = Effect.gen(function* () {
 					const removed = {
 						workspaceId: canChange.workspace.value,
 						memberId: canChange.member.value,
+						actorId: canChange.actorId,
 					};
 					return yield* recordDeparture(lock, removed);
 				}),
@@ -472,7 +484,11 @@ export const make = Effect.gen(function* () {
 				Effect.gen(function* () {
 					yield* Transaction;
 					if (canLeave.role === "owner") return yield* new OwnerStays();
-					const leaving = { workspaceId: canLeave.workspace.value, memberId: canLeave.member };
+					const leaving = {
+						workspaceId: canLeave.workspace.value,
+						memberId: canLeave.member,
+						actorId: canLeave.member,
+					};
 					return yield* recordDeparture(lock, leaving);
 				}),
 			),
@@ -513,8 +529,6 @@ export const make = Effect.gen(function* () {
 					);
 					// The owner steps down first: `membership_owner_idx` allows
 					// one owner, and would refuse the new one while the old one stands.
-					// The new owner joins every project members made by the
-					// `administrator_projects` trigger, as an admin would.
 					yield* query((db) =>
 						db
 							.update(membership)

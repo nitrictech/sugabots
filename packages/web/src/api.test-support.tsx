@@ -112,9 +112,11 @@ const USER_OF_RESOURCES: ResourcePermissions = {
 	pauseAutomations: false,
 };
 
-/** Every project permission, as an admin gets them. */
-const ADMIN_IN_PROJECT: ProjectPermissions = {
+/** The only Manager of this project. */
+const MANAGER_IN_PROJECT: ProjectPermissions = {
 	rename: true,
+	addMembersAndBots: true,
+	enableBotConnectors: true,
 	manageMembers: true,
 	manageBots: true,
 	leave: false,
@@ -123,9 +125,12 @@ const ADMIN_IN_PROJECT: ProjectPermissions = {
 	resources: MANAGER_OF_RESOURCES,
 };
 
-/** What an editor gets in a project they are in. */
-const EDITOR_IN_PROJECT: ProjectPermissions = {
-	...ADMIN_IN_PROJECT,
+/** A Contributor in a Public project. */
+const CONTRIBUTOR_IN_PROJECT: ProjectPermissions = {
+	...MANAGER_IN_PROJECT,
+	enableBotConnectors: false,
+	manageMembers: false,
+	manageBots: false,
 	rename: false,
 	leave: true,
 	delete: false,
@@ -134,9 +139,8 @@ const EDITOR_IN_PROJECT: ProjectPermissions = {
 
 /** What a viewer gets there: nothing they could change. */
 const VIEWER_IN_PROJECT: ProjectPermissions = {
-	...EDITOR_IN_PROJECT,
-	manageMembers: false,
-	manageBots: false,
+	...CONTRIBUTOR_IN_PROJECT,
+	addMembersAndBots: false,
 	resources: {
 		...USER_OF_RESOURCES,
 		resolveChats: false,
@@ -176,7 +180,7 @@ export const projects: Project[] = [
 		// Customer Research, which the bots below list first.
 		leadBotId: "0199a3a0-0000-7000-8000-0000000000b1",
 		isMember: true,
-		permissions: ADMIN_IN_PROJECT,
+		permissions: MANAGER_IN_PROJECT,
 		// As the API counts what `apiAnswers` lists of it: nobody, and three bots.
 		memberCount: 0,
 		botCount: 3,
@@ -193,7 +197,7 @@ export const projects: Project[] = [
 		// Customer Research, which the bots below list first.
 		leadBotId: "0199a3a0-0000-7000-8000-0000000000b1",
 		isMember: true,
-		permissions: ADMIN_IN_PROJECT,
+		permissions: MANAGER_IN_PROJECT,
 		// As the API counts what `apiAnswers` lists of it: nobody, and three bots.
 		memberCount: 0,
 		botCount: 3,
@@ -483,9 +487,9 @@ export function apiAnswers({ role = "admin" }: { role?: WorkspaceRole } = {}): v
 		Effect.succeed({ workspaceId: WORKSPACE }),
 	);
 	const inProject = administersWorkspace(role)
-		? ADMIN_IN_PROJECT
+		? MANAGER_IN_PROJECT
 		: role === "editor"
-			? EDITOR_IN_PROJECT
+			? CONTRIBUTOR_IN_PROJECT
 			: VIEWER_IN_PROJECT;
 	client.api.projects.list.mockReturnValue(
 		Effect.succeed(

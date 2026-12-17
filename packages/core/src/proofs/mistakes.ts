@@ -14,7 +14,7 @@
 // @effect-diagnostics missingEffectError:off missingEffectContext:off anyUnknownInErrorContext:off
 
 import type { ComputerMadeMeanwhile } from "@sugabots/contracts/errors/computers";
-import type { NotInWorkspace } from "@sugabots/contracts/errors/projects";
+import type { LastProjectManager, NotInWorkspace } from "@sugabots/contracts/errors/projects";
 import type { SubscriptionInUse } from "@sugabots/contracts/errors/workspace";
 import { type InputOf, OperationContract } from "@sugabots/contracts/operations";
 import { WEB_FETCH_TOOL, WEB_SEARCH_TOOL } from "@sugabots/contracts/operations/web";
@@ -94,6 +94,7 @@ import { proveInWorkspace as proveRealInWorkspace } from "./in-workspace.ts";
 import { proveIsMember } from "./is-member.ts";
 import { proveCanChangeMembership, proveCanDeleteWorkspace } from "./membership-changes.ts";
 import {
+	proveCanAddToProject,
 	proveCanChangeAllowedHosts,
 	proveCanChangeProjectMembers,
 	proveCanReadConnectors,
@@ -446,6 +447,7 @@ export const projectsServiceMistakes = underWorkspaceLock(principal, "workspace"
 		named(projectCall, (call) =>
 			Effect.gen(function* () {
 				const reach = yield* proveRealReachesProject(lock.principal, project);
+				const canAdd = yield* proveCanAddToProject(lock, reach);
 				const canChange = yield* proveCanChangeProjectMembers(lock, reach);
 				const addBotApproval = approvalRule("projects.addBot");
 				const input = { projectId: project.value, botId: bot.value };
@@ -473,12 +475,12 @@ export const projectsServiceMistakes = underWorkspaceLock(principal, "workspace"
 				// A bot proven reached by another principal, added to a project this one may change.
 				const reachedByOther = yield* proveReachesBot(other, bot);
 				// @ts-expect-error TS2345 [Argument of type 'ReachesBot<NameA, NameC>' is not assignable to parameter of type 'ReachesBot<P, NameC>']
-				yield* projectsService.addBot(lock, canChange, reachedByOther, approved);
+				yield* projectsService.addBot(lock, canAdd, reachedByOther, approved);
 
 				// A bot added for a bot's call another principal's approval allowed.
 				const reachesBot = yield* proveReachesBot(lock.principal, bot);
 				// @ts-expect-error TS2345 [Argument of type 'HoldsWorkspaceLock<P, W>' is not assignable to parameter of type 'HoldsWorkspaceLock<NameA, W>'] The approval belongs to a different principal.
-				yield* projectsService.addBot(lock, canChange, reachesBot, approvedForOther);
+				yield* projectsService.addBot(lock, canAdd, reachesBot, approvedForOther);
 
 				// A project deleted with the proof that its members may be changed, not that it may be deleted.
 				// @ts-expect-error TS2739 [from type 'ProjectDeletionStarted<unknown, unknown, "project">']
@@ -491,15 +493,18 @@ export const projectsServiceMistakes = underWorkspaceLock(principal, "workspace"
 				// A member added by a write taken out of the transaction that holds the lock.
 				// @ts-expect-error TS2322 [Type 'Effect<void, NotInWorkspace, Transaction>' is not assignable to type 'Effect<void, NotInWorkspace, never]
 				const outsideTheLock: Effect.Effect<void, NotInWorkspace> = projectsService.addMember(
-					canChange,
+					canAdd,
 					member,
 				);
 
 				yield* outsideTheLock;
-				yield* projectsService.addMember(canChange, member);
+				yield* projectsService.addMember(canAdd, member);
+				// Adding a Contributor to a Public project grants no authority to promote them.
+				// @ts-expect-error TS2345 [Argument of type 'CanAddToProject<P, NameB>' is not assignable to parameter of type 'CanChangeProjectMembers<P, NameB>']
+				yield* projectsService.changeRole(canAdd, member, "manager");
 				yield* projectsService.addBot(
 					lock,
-					canChange,
+					canAdd,
 					yield* proveReachesBot(lock.principal, bot),
 					approved,
 				);
@@ -739,9 +744,11 @@ export const membershipServiceMistakes = underWorkspaceLock(principal, "workspac
 			yield* membershipService.delete(canRead);
 
 			// A member taken out by a write taken out of the transaction that holds the lock.
-			// @ts-expect-error TS2322 [Type 'Effect<{ readonly cleanupPending: boolean; }, SubscriptionInUse, Transaction>' is not assignable to type]
-			const outsideTheLock: Effect.Effect<{ cleanupPending: boolean }, SubscriptionInUse> =
-				membershipService.beginRemoval(lock, canRemove);
+			// @ts-expect-error TS2322 [Type 'Effect<{ readonly cleanupPending: boolean; }, LastProjectManager | SubscriptionInUse, Transaction>' is not assignable to type]
+			const outsideTheLock: Effect.Effect<
+				{ cleanupPending: boolean },
+				LastProjectManager | SubscriptionInUse
+			> = membershipService.beginRemoval(lock, canRemove);
 
 			// A membership changed by a principal proved in the workspace outside the lock, with no lock of its own.
 			// @ts-expect-error TS2345 [Argument of type 'InWorkspace<NameA, W>' is not assignable to parameter of type 'HoldsWorkspaceLock<unknown, unknown>']

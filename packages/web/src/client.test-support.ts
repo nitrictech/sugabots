@@ -61,6 +61,7 @@ export const client = {
 			listMembers: vi.fn(),
 			listMembersReaching: vi.fn(),
 			addMember: vi.fn(),
+			changeRole: vi.fn(),
 			removeMember: vi.fn(),
 			leave: vi.fn(),
 			join: vi.fn(),

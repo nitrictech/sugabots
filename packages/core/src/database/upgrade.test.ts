@@ -311,6 +311,23 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 			await rm(root, { recursive: true, force: true });
 		}, UPGRADE_TIMEOUT_MS);
 
+		it("keeps the existing project roster without promoting the editor who created it", async () => {
+			expect(
+				await upgraded.rows(
+					`select member_id, role from project_member where project_id = $1 order by member_id`,
+					[legacy.pods.notes],
+				),
+			).toEqual([
+				{ member_id: legacy.members.sam, role: "manager" },
+				{ member_id: legacy.members.pat, role: "contributor" },
+			]);
+			expect(
+				await upgraded.rows(`select member_id from project_member where project_id = $1`, [
+					migrationScale.memberlessPod,
+				]),
+			).toEqual([]);
+		});
+
 		it("adds the indexes for stream control events and computer leases", async () => {
 			const indexes = await upgraded.rows<{ indexname: string }>(`
 				select indexname from pg_indexes
@@ -1998,6 +2015,56 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 );
 
 it.skipIf(!process.env.DATABASE_URL)(
+	"preserves explicit and automatic memberships without promoting a former Admin",
+	async () => {
+		const url = upgradeDatabaseUrl(process.env.DATABASE_URL ?? "", "project_roles");
+		await recreateDatabase(url);
+		try {
+			await migrateTo(url, LAST_MAIN_MIGRATION);
+			await withClient(url, async (client) => {
+				await client.query(legacyRows);
+			});
+			await migrateTo(url, "20261203050632_run_resolved_at");
+			const before = await withClient(url, async (client) => {
+				// The old trigger enrolled both new Admins. Demoting Ana kept her memberships.
+				await client.query(`update membership set role = 'admin' where member_id in ($1, $2)`, [
+					legacy.members.ana,
+					legacy.members.pat,
+				]);
+				await client.query(`update membership set role = 'editor' where member_id = $1`, [
+					legacy.members.ana,
+				]);
+				return (
+					await client.query(`select id, project_id, member_id from project_member order by id`)
+				).rows;
+			});
+			await Effect.runPromise(applyMigrations.pipe(Effect.provide(poolAt(url))));
+			await withClient(url, async (client) => {
+				expect(
+					(await client.query(`select id, project_id, member_id from project_member order by id`))
+						.rows,
+				).toEqual(before);
+				expect(
+					(
+						await client.query(
+							`select member_id, role from project_member where project_id = $1 order by member_id`,
+							[legacy.pods.garden],
+						)
+					).rows,
+				).toEqual([
+					{ member_id: legacy.members.sam, role: "manager" },
+					{ member_id: legacy.members.pat, role: "manager" },
+					{ member_id: legacy.members.ana, role: "contributor" },
+				]);
+			});
+		} finally {
+			await dropDatabase(url);
+		}
+	},
+	UPGRADE_TIMEOUT_MS,
+);
+
+it.skipIf(!process.env.DATABASE_URL)(
 	"keeps the computer signed in and delivers to the younger personal bot's GitHub trigger",
 	async () => {
 		const url = upgradeDatabaseUrl(process.env.DATABASE_URL ?? "", "personal_github");
@@ -3349,6 +3416,7 @@ function upgradeDatabaseUrl(
 		| "cycle"
 		| "bot_names"
 		| "project_leads"
+		| "project_roles"
 		| "personal_chat_only"
 		| "assistant_existing"
 		| "assistant_new"

@@ -7,6 +7,7 @@ import { expect, screen, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
 import {
 	accountManager,
+	design,
 	engineering,
 	growthDesk,
 	leadResearcher,
@@ -44,7 +45,9 @@ const inProject = (membership: typeof rowan) => ({
 	name: membership.member.name,
 	email: membership.member.email,
 	image: null,
-	removable: membership.role !== "owner" && membership.role !== "admin",
+	role: membership === rowan ? "manager" : "contributor",
+	canBeManager: membership.role !== "viewer",
+	removable: membership !== rowan,
 });
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -78,6 +81,7 @@ function SettingsPreview({ children }: { children: ReactNode }) {
 			[
 				{ ...revenue, memberCount: 3 },
 				{ ...engineering, memberCount: 2 },
+				{ ...design, isMember: false, memberCount: undefined, botCount: undefined },
 			],
 		);
 		client.setQueryData(
@@ -181,6 +185,7 @@ export const Member = meta.story({
 				canvas.getByRole("switch", { name: "Mara Kent is in Engineering", checked: false }),
 			).toBeEnabled(),
 		);
+		await expect(canvas.queryByText(design.name)).not.toBeInTheDocument();
 		await expect(canvas.getByRole("button", { name: "Remove from workspace" })).toBeInTheDocument();
 	},
 });

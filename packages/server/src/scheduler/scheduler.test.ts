@@ -154,7 +154,7 @@ async function projectWithAdmin(adminEmail?: string) {
 	const ownerId = await seedMember(workspaceId, "owner");
 	const adminId = await seedMember(workspaceId, "admin", { email: adminEmail });
 	const { id: leadBotId } = await seedBot(workspaceId);
-	const projectId = await seedProject(workspaceId, { leadBotId, members: [adminId] });
+	const projectId = await seedProject(workspaceId, { leadBotId, managers: [adminId, ownerId] });
 	return { workspaceId, projectId, adminId, ownerId };
 }
 

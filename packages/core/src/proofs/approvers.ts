@@ -33,6 +33,7 @@ import {
 	actorOf,
 	administers,
 	botRecord,
+	type MemberPlace,
 	managesBot,
 	managesProject,
 	memberReaches,
@@ -265,7 +266,7 @@ export const approvalAudience = Effect.fn("Approvers.approvalAudience")(function
 			reachesChat: boolean;
 			runBot: ProjectFacts["defaultOf"];
 			computerBot: ProjectFacts["defaultOf"];
-			inComputerProject: boolean;
+			computerProjectRole: MemberPlace["projectRole"];
 		}
 	>(
 		sql`with candidates as (
@@ -274,10 +275,10 @@ export const approvalAudience = Effect.fn("Approvers.approvalAudience")(function
 		select ${member} as "memberId", audience.role, ${rule} as rule, ${reachesChat} as "reachesChat",
 			${selectBotFacts(sql`run_bot`, member)} as "runBot",
 			${selectBotFacts(sql`computer_bot`, member)} as "computerBot",
-			exists (
-				select 1 from ${projectMember} as computer_member
+			(
+				select computer_member.role from ${projectMember} as computer_member
 				where computer_member.project_id = computer_project.id and computer_member.member_id = ${member}
-			) as "inComputerProject",
+			) as "computerProjectRole",
 			candidates.id, candidates.tool, candidates.input, candidates.execution_input as "executionInput"
 		from candidates
 		inner join ${turn} as approver_turn on approver_turn.id = candidates.turn_id
@@ -315,14 +316,14 @@ export const approvalAudience = Effect.fn("Approvers.approvalAudience")(function
 		reachesChat,
 		runBot,
 		computerBot,
-		inComputerProject,
+		computerProjectRole,
 		...call
 	} of rows) {
 		const actor = actorOf(memberId, role);
 		if (rule === "run" && !administers(actor) && !(runBot && managesBot(actor, runBot))) continue;
 		if (
 			rule === "computerRequest" &&
-			!managesProject({ actor, inProject: inComputerProject }, { defaultOf: computerBot })
+			!managesProject({ actor, projectRole: computerProjectRole }, { defaultOf: computerBot })
 		)
 			continue;
 		const key = `${memberId}/${reachesChat}`;

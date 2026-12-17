@@ -2,6 +2,7 @@ import { ActionForbidden, ResourceHidden } from "@sugabots/contracts/errors/proo
 import { Effect } from "effect";
 import type { ProjectPermission } from "../authorization/permissions.ts";
 import {
+	administers,
 	type MemberPlace,
 	managesProject,
 	mayInProjectAs,
@@ -35,7 +36,7 @@ export interface CanChangeChat<P, C> extends Proof<"CanChangeChat", [P, C]> {
 /**
  * P manages the project J: its settings, connectors and their tool access,
  * automations, computer, computer use and allowed hosts. In a project members
- * made, its owner and admins; in a bot's default project, the bot's managers.
+ * made, its Managers; in a bot's default project, the bot's managers.
  */
 export interface CanManageProject<P, J> extends Proof<"CanManageProject", [P, J]> {
 	readonly reach: ReachesProject<P, J>;
@@ -65,12 +66,10 @@ export interface CanReadConnectors<P, J> extends Proof<"CanReadConnectors", [P, 
 }
 
 /**
- * P may change the project J's name, address, colour, description,
- * visibility and lead bot: in a project members made, its owner and admins. A
- * bot's default project has no settings of its own, so nobody changes them.
- * A bot may only in member bounds, as its visibility and lead change who
- * reaches it. Proved under J's workspace's lock, from a reach proved there
- * too, as its lead bot is one of its members.
+ * Only a Manager can change project J's settings. A bot's default project
+ * has no settings of its own. A bot can act only within its member's bounds.
+ * Check reach and settings under the workspace lock because changing the
+ * visibility or default bot can change who has access.
  */
 export interface CanChangeProjectSettings<P, J> extends Proof<"CanChangeProjectSettings", [P, J]> {
 	readonly reach: ReachesProject<P, J>;
@@ -78,12 +77,13 @@ export interface CanChangeProjectSettings<P, J> extends Proof<"CanChangeProjectS
 	readonly member: MemberPlace;
 }
 
-/**
- * P may invite and remove the project J's members, and add and remove its
- * bots: any of its members but viewers, in a project members made. A bot may
- * only in member bounds, as this changes who reaches what. Proved under J's
- * workspace's lock, from a reach proved there too.
- */
+/** A Manager, or a Contributor in a Public project, can add Contributors and bots. */
+export interface CanAddToProject<P, J> extends Proof<"CanAddToProject", [P, J]> {
+	readonly reach: ReachesProject<P, J>;
+	readonly member: MemberPlace;
+}
+
+/** Only a Manager can change roles or remove other project members and bots. */
 export interface CanChangeProjectMembers<P, J> extends Proof<"CanChangeProjectMembers", [P, J]> {
 	readonly reach: ReachesProject<P, J>;
 	/** The member whose permissions gave it: a member signed in, or a bot's asker. */
@@ -92,7 +92,7 @@ export interface CanChangeProjectMembers<P, J> extends Proof<"CanChangeProjectMe
 
 /**
  * P may delete the project J, with everything in it: in a project members
- * made, its owner and admins. A bot's default project is made and deleted
+ * made, its Managers. A bot's default project is made and deleted
  * with its bot, so nobody deletes it on its own. A bot may only in member
  * bounds, as this changes who reaches what. Proved under J's workspace's
  * lock, from a reach proved there too, when deletion starts and when it
@@ -105,10 +105,8 @@ export interface CanDeleteProject<P, J> extends Proof<"CanDeleteProject", [P, J]
 }
 
 /**
- * P's member may take themselves out of the project J: anyone in a project
- * members made but the owner and admins, who stay in every one. A bot, for its
- * asker, may only in member bounds, as this changes who reaches what. Proved
- * under J's workspace's lock, from a reach proved there too.
+ * P's member may leave the project. The store checks under the workspace lock
+ * that another Manager will remain.
  */
 export interface CanLeaveProject<P, J> extends Proof<"CanLeaveProject", [P, J]> {
 	readonly reach: ReachesProject<P, J>;
@@ -152,6 +150,7 @@ const CanChangeAllowedHostsProof = defineProof("CanChangeAllowedHosts");
 
 const CanReadConnectorsProof = defineProof("CanReadConnectors");
 const CanChangeProjectSettingsProof = defineProof("CanChangeProjectSettings");
+const CanAddToProjectProof = defineProof("CanAddToProject");
 const CanChangeProjectMembersProof = defineProof("CanChangeProjectMembers");
 const CanDeleteProjectProof = defineProof("CanDeleteProject");
 const CanLeaveProjectProof = defineProof("CanLeaveProject");
@@ -184,6 +183,15 @@ export function memberManaging(as: ReachedAs, project: ProjectFacts): MemberPlac
 	return member && managesProject(member, project) ? member : undefined;
 }
 
+/** Sharing a bot's own sign-in still requires the existing workspace authority as well. */
+export function memberEnablingBotConnector(
+	as: ReachedAs,
+	project: ProjectFacts,
+): MemberPlace | undefined {
+	const manager = memberManaging(as, project);
+	return manager && administers(manager.actor) ? manager : undefined;
+}
+
 /**
  * The member whose permissions let `as` change the project's settings, if
  * they do. `CanChangeProjectSettings`.
@@ -195,10 +203,17 @@ export function memberChangingSettings(
 	return memberChangingReachWith(as, project, "project.update");
 }
 
-/**
- * The member whose permissions let `as` invite and remove the project's
- * members, and add and remove its bots, if they do. `CanChangeProjectMembers`.
- */
+/** Public projects let Contributors add members and bots without granting role changes. */
+export function memberAddingToProject(
+	as: ReachedAs,
+	project: ProjectFacts,
+): MemberPlace | undefined {
+	return project.visibility === "public"
+		? memberChangingReachWith(as, project, "project.add")
+		: memberChangingMembers(as, project);
+}
+
+/** The member who may remove members or bots and change roles. */
 export function memberChangingMembers(
 	as: ReachedAs,
 	project: ProjectFacts,
@@ -320,12 +335,24 @@ export const proveCanChangeProjectSettings = <P, W, J>(
 	return Effect.succeed(proof);
 };
 
-export const checkProjectMembershipChange = <P, J>(reach: ReachesProject<P, J>) => {
-	const member = memberChangingMembers(reach.as, reach.facts);
+export const checkProjectAddition = <P, J>(reach: ReachesProject<P, J>) => {
+	const member = memberAddingToProject(reach.as, reach.facts);
 	return member
 		? Effect.succeed(member)
-		: Effect.fail(new ActionForbidden({ proof: "CanChangeProjectMembers" }));
+		: Effect.fail(new ActionForbidden({ proof: "CanAddToProject" }));
 };
+
+export const proveCanAddToProject = <P, W, J>(
+	lock: HoldsWorkspaceLock<P, W>,
+	reach: ReachesProject<P, J>,
+): Effect.Effect<CanAddToProject<P, J>, ActionForbidden | ResourceHidden> =>
+	Effect.gen(function* () {
+		if (reach.workspace !== lock.workspace.value) {
+			return yield* new ResourceHidden({ resource: "project" });
+		}
+		const member = yield* checkProjectAddition(reach);
+		return CanAddToProjectProof.prove([reach.principal, reach.project], { reach, member });
+	});
 
 export const proveCanChangeProjectMembers = <P, W, J>(
 	lock: HoldsWorkspaceLock<P, W>,
@@ -335,7 +362,8 @@ export const proveCanChangeProjectMembers = <P, W, J>(
 		if (reach.workspace !== lock.workspace.value) {
 			return yield* new ResourceHidden({ resource: "project" });
 		}
-		const member = yield* checkProjectMembershipChange(reach);
+		const member = memberChangingMembers(reach.as, reach.facts);
+		if (!member) return yield* new ActionForbidden({ proof: "CanChangeProjectMembers" });
 		const proof: CanChangeProjectMembers<P, J> = CanChangeProjectMembersProof.prove(
 			[reach.principal, reach.project],
 			{ reach, member },

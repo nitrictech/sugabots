@@ -69,18 +69,33 @@ export class ProjectGone
 	}
 }
 
-/** Administrators belong to every project members made, so nobody takes one out of it. */
-export class AdministratorInEveryProject
-	extends Schema.TaggedError<AdministratorInEveryProject>()("AdministratorInEveryProject", {})
+/** Leaving, removal or demotion would leave a project without a Manager. */
+export class LastProjectManager
+	extends Schema.TaggedError<LastProjectManager>()("LastProjectManager", {})
 	implements DomainError
 {
 	readonly isRetryable = false;
 	override readonly [ErrorReporter.severity] = "Info" as const;
 	override get message() {
-		return "An administrator can't be taken out of a project members made";
+		return "The last Manager must stay on the project";
 	}
 	get userMessage() {
-		return userText`Administrators are in every project`;
+		return userText`Choose another Manager first. Every project needs at least one Manager.`;
+	}
+}
+
+/** A legacy workspace Viewer may not hold a Manager role. */
+export class ProjectManagerIneligible
+	extends Schema.TaggedError<ProjectManagerIneligible>()("ProjectManagerIneligible", {})
+	implements DomainError
+{
+	readonly isRetryable = false;
+	override readonly [ErrorReporter.severity] = "Info" as const;
+	override get message() {
+		return "A workspace Viewer cannot manage projects";
+	}
+	get userMessage() {
+		return userText`A workspace Viewer can’t be a project Manager. Change one of these roles first.`;
 	}
 }
 
@@ -99,7 +114,7 @@ export class NotInWorkspace
 	}
 }
 
-/** The member to take out of the project isn't in it. */
+/** There is no project membership to change or remove. */
 export class NotInProject
 	extends Schema.TaggedError<NotInProject>()("NotInProject", {})
 	implements DomainError
@@ -107,7 +122,7 @@ export class NotInProject
 	readonly isRetryable = false;
 	override readonly [ErrorReporter.severity] = "Info" as const;
 	override get message() {
-		return "The member to take out is not in the project";
+		return "The member is not in the project";
 	}
 	get userMessage() {
 		return userText`That member isn't in this project`;

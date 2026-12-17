@@ -5,19 +5,21 @@ import type {
 	MemberParticipant,
 	Project,
 	ProjectMember,
+	ProjectRole,
 	ProjectUpdate,
 } from "@sugabots/contracts";
 import type { ComputerMadeMeanwhile } from "@sugabots/contracts/errors/computers";
 import {
-	AdministratorInEveryProject,
 	type BotNotPublic,
 	EmptyProjectUpdate,
+	type LastProjectManager,
 	type LeadsProjects,
-	NotInProject,
+	type NotInProject,
 	NotInWorkspace,
 	type PersonalBotInProject,
 	type ProjectGone,
 	type ProjectHasPrivateBots,
+	type ProjectManagerIneligible,
 	type ProjectSlugTaken,
 	type UnusableProjectName,
 } from "@sugabots/contracts/errors/projects";
@@ -33,6 +35,7 @@ import type { CanJoinProject } from "../../proofs/can-join-project.ts";
 import type { ProjectDeletionStarted } from "../../proofs/deletion-started.ts";
 import { type MemberPlace, memberActing } from "../../proofs/facts.ts";
 import type {
+	CanAddToProject,
 	CanChangeProjectMembers,
 	CanChangeProjectSettings,
 	CanDeleteProject,
@@ -120,18 +123,27 @@ export interface Interface {
 	) => Effect.Effect<MemberParticipant[]>;
 	/** Adds `member` to the project. Adding somebody already in it changes nothing. */
 	readonly addMember: <P, J, U>(
-		canChange: CanChangeProjectMembers<P, J>,
+		canChange: CanAddToProject<P, J>,
 		member: Named<U, string>,
 	) => Effect.Effect<void, NotInWorkspace, Transaction>;
-	/** Takes `member` out of the project. Refuses an administrator, who belongs to every one. */
+	readonly changeRole: <P, J, U>(
+		canChange: CanChangeProjectMembers<P, J>,
+		member: Named<U, string>,
+		role: ProjectRole,
+	) => Effect.Effect<
+		void,
+		LastProjectManager | ProjectManagerIneligible | NotInProject,
+		Transaction
+	>;
+	/** Takes a member out if the project will still have a Manager. */
 	readonly removeMember: <P, J, U>(
 		canChange: CanChangeProjectMembers<P, J>,
 		member: Named<U, string>,
-	) => Effect.Effect<void, AdministratorInEveryProject | NotInProject, Transaction>;
+	) => Effect.Effect<void, LastProjectManager | NotInProject, Transaction>;
 	/** Takes the member leaving out of the project, on the same terms as {@link Interface.removeMember}. */
 	readonly leave: <P, J>(
 		canLeave: CanLeaveProject<P, J>,
-	) => Effect.Effect<void, AdministratorInEveryProject | NotInProject, Transaction>;
+	) => Effect.Effect<void, LastProjectManager | NotInProject, Transaction>;
 	/**
 	 * Puts the member joining in the project. Joining one they are in changes
 	 * nothing. Checked again as they join, so a project made private
@@ -154,7 +166,7 @@ export interface Interface {
 	 */
 	readonly addBot: <P, W, J, B, X>(
 		lock: HoldsWorkspaceLock<P, W>,
-		canChange: CanChangeProjectMembers<P, J>,
+		canChange: CanAddToProject<P, J>,
 		bot: ReachesBot<P, B>,
 		approved: Approved<P, X, [J, B], "projects.addBot">,
 	) => Effect.Effect<void, BotNotPublic | PersonalBotInProject | FenceRefusal, Transaction>;
@@ -180,18 +192,23 @@ export const make = Effect.gen(function* () {
 			reachChanged(reach.workspace, { kind: "project", projectId: reach.project.value }),
 		]);
 
-	const removeProjectMember = <P, J>(reach: ReachesProject<P, J>, memberId: string) =>
+	const memberChange = <P, J>(
+		proof: CanAddToProject<P, J> | CanChangeProjectMembers<P, J> | CanLeaveProject<P, J>,
+		memberId: string,
+	) => ({
+		workspaceId: proof.reach.workspace,
+		projectId: proof.reach.project.value,
+		actorId: proof.member.actor.memberId,
+		memberId,
+	});
+
+	const removeProjectMember = <P, J>(
+		proof: CanChangeProjectMembers<P, J> | CanLeaveProject<P, J>,
+		memberId: string,
+	) =>
 		Effect.gen(function* () {
-			yield* Transaction;
-			const outcome = yield* store.removeMember(reach.workspace, reach.project.value, memberId);
-			switch (outcome) {
-				case "removed":
-					return yield* outbox.publish([reachNarrowed(reach.workspace)]);
-				case "administrator":
-					return yield* new AdministratorInEveryProject();
-				case "not_a_member":
-					return yield* new NotInProject();
-			}
+			yield* store.removeMember(memberChange(proof, memberId));
+			yield* outbox.publish([reachNarrowed(proof.reach.workspace)]);
 		});
 
 	return Service.of({
@@ -214,7 +231,7 @@ export const make = Effect.gen(function* () {
 					const { workspace: _workspace, leadBotId: _leadBotId, ...input } = approved.input;
 					const workspaceId = lock.workspace.value;
 					const slug = yield* newProjectSlug(input);
-					// Its creator, the workspace's owner and admins and its lead are in it from the start.
+					// The creator is the first Manager. The lead starts the separate bot list.
 					const row = yield* store.create(workspaceId, {
 						...input,
 						slug,
@@ -225,7 +242,11 @@ export const make = Effect.gen(function* () {
 					yield* outbox.publish([
 						reachChanged(workspaceId, { kind: "project", projectId: row.id }),
 					]);
-					return projectSeenAs(row, { actor: canCreate.actor, inProject: true });
+					return projectSeenAs(row, {
+						actor: canCreate.actor,
+						projectRole: "manager",
+						soleManager: true,
+					});
 				}),
 			),
 
@@ -295,18 +316,27 @@ export const make = Effect.gen(function* () {
 				Effect.gen(function* () {
 					yield* Transaction;
 					const { reach } = canChange;
-					if (!(yield* store.addMember(reach.workspace, reach.project.value, member.value))) {
+					if (!(yield* store.addMember(memberChange(canChange, member.value)))) {
 						return yield* new NotInWorkspace();
 					}
 					yield* membersChanged(reach);
 				}),
 			),
 
+		changeRole: (canChange, member, role) =>
+			operation(
+				"changeRole",
+				Effect.gen(function* () {
+					yield* store.changeRole(memberChange(canChange, member.value), role);
+					yield* membersChanged(canChange.reach);
+				}),
+			),
+
 		removeMember: (canChange, member) =>
-			operation("removeMember", removeProjectMember(canChange.reach, member.value)),
+			operation("removeMember", removeProjectMember(canChange, member.value)),
 
 		leave: (canLeave) =>
-			operation("leave", removeProjectMember(canLeave.reach, canLeave.member.actor.memberId)),
+			operation("leave", removeProjectMember(canLeave, canLeave.member.actor.memberId)),
 
 		join: (lock, canJoin, _approved) =>
 			operation(
@@ -328,7 +358,10 @@ export const make = Effect.gen(function* () {
 							projectId: canJoin.project.value,
 						}),
 					]);
-					return projectSeenAs(joined, { ...member, inProject: true });
+					return projectSeenAs(joined, {
+						...member,
+						projectRole: member.projectRole ?? "contributor",
+					});
 				}),
 			),
 

@@ -187,6 +187,7 @@ describe("the automations operations, beyond who may call them", () => {
 			leadBotId: a.pub.id,
 			bots: [a.helper.id],
 			members: [a.ed],
+			managers: [a.admin],
 		});
 		const chat = await seedProjectChat(a.workspace, projectId, a.ed);
 		const { automationId } = await anAutomation(projectId);
@@ -316,7 +317,10 @@ describe("the automations operations, beyond who may call them", () => {
 
 	describe("automations.webhook", () => {
 		it("lets a trigger reach only its own automation’s feed and runs", async () => {
-			const projectId = await seedProject(a.workspace, { leadBotId: a.pub.id });
+			const projectId = await seedProject(a.workspace, {
+				leadBotId: a.pub.id,
+				managers: [a.admin],
+			});
 			const projectChat = await seedProjectChat(a.workspace, projectId, a.admin);
 			const callFromTrigger = await as.webhook(a.workspace, projectId);
 			const anotherTriggerCall = await as.webhook(a.workspace, projectId);

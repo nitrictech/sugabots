@@ -55,7 +55,11 @@ function toProject(
  * permissions and all.
  */
 export function projectSeenAs(row: schema.ProjectRow, place: MemberPlace): Project {
-	return toProject(row, place.inProject, projectPermissionsShown(place, projectFactsOf(row)));
+	return toProject(
+		row,
+		place.projectRole !== null,
+		projectPermissionsShown(place, projectFactsOf(row)),
+	);
 }
 
 /** The facts of `row`, a project members made, as the provers decide from them. */

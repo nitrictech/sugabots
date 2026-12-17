@@ -15,9 +15,9 @@ export const setOnInProject = defineOperation(
 				const canManage = yield* proveCanManageProject(
 					yield* proveReachesProject(principal, project),
 				);
-				const canSet = yield* proveCanSetProjectBotConnector(canManage, connector);
+				const canSet = yield* proveCanSetProjectBotConnector(canManage, connector, input.on);
 				const connectors = yield* Connectors.Service;
-				return yield* connectors.setOnInProject(canSet, input);
+				return yield* connectors.setOnInProject(canSet, input.addressRevision);
 			}),
 		),
 );

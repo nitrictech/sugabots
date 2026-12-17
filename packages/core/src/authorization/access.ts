@@ -32,10 +32,11 @@ export function reachesProjectFor(
 		where reach_project.id = ${outerColumn(projectId)}
 			and not reach_project.deleting
 			and case when reach_project.default_of_bot_id is null
-				then ${inArray(sql`reach_membership.role`, ROLES_READING_PROJECTS)} and exists (
+				then exists (
 					select 1
 					from ${projectMember} as reach_project_member
 					where reach_project_member.project_id = reach_project.id
+						and ${inArray(sql`reach_project_member.role`, ROLES_READING_PROJECTS)}
 						and reach_project_member.member_id = ${outerColumn(memberId)}
 				)
 				else ${reachesBotFor(sql`reach_project.default_of_bot_id`, memberId)}
@@ -165,6 +166,18 @@ interface ChatReachColumns {
 export function reachesChatFor(row: ChatReachColumns, memberId: string | SQLWrapper): SQL<boolean> {
 	return reachesProjectFor(row.projectId, memberId);
 }
+
+/** True only for the project_member row whose departure would orphan a project. */
+export const isSoleProjectManager =
+	() => sql<boolean>`case when ${projectMember.role} = 'manager' then not exists (
+	select 1 from ${projectMember} as other
+	inner join ${membership} as active
+		on active.workspace_id = other.workspace_id and active.member_id = other.member_id
+		and not active.leaving
+	where other.project_id = ${projectMember.projectId}
+		and other.member_id <> ${projectMember.memberId}
+		and other.role = 'manager'
+) else false end`;
 
 /** Roles that reach a project once they have been added to it. */
 const ROLES_READING_PROJECTS = rolesGrantedInProject("project.read");

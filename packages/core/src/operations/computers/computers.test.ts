@@ -59,6 +59,7 @@ describe("the computers operations, beyond who may call them", () => {
 			leadBotId: a.pub.id,
 			bots: [a.helper.id],
 			members: [a.ed, a.vi, a.quinn],
+			managers: [a.admin],
 		});
 
 	describe("a workspace's computers", () => {

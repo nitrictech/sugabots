@@ -232,7 +232,11 @@ describe.skipIf(!process.env.DATABASE_URL)("following streams, which prove again
 		const pub = await seedBot(workspace, { createdById: ed });
 		const mine = await seedBot(workspace, { createdById: ed, visibility: "personal" });
 		const spare = await seedBot(workspace, { createdById: ed });
-		const project = await seedProject(workspace, { leadBotId: pub.id, members: [ed, vi] });
+		const project = await seedProject(workspace, {
+			leadBotId: pub.id,
+			managers: [admin],
+			members: [ed, vi],
+		});
 		const chat = await seedProjectChat(workspace, project, ed);
 		const spareChat = await seedProjectChat(workspace, spare.defaultProject, erin);
 		return { workspace, owner, admin, ed, erin, vi, pub, mine, spare, project, chat, spareChat };
@@ -981,6 +985,7 @@ describe.skipIf(!process.env.DATABASE_URL)("following streams, which prove again
 			const world = await staffed();
 			const open = await seedProject(world.workspace, {
 				leadBotId: world.pub.id,
+				managers: [world.admin],
 				visibility: "public",
 			});
 			const erin = await following(await signedIn.member(world.erin), "events.followWorkspace", {
@@ -998,7 +1003,7 @@ describe.skipIf(!process.env.DATABASE_URL)("following streams, which prove again
 			);
 		});
 
-		it("proves again when a role changes, and sends what the new role reaches", async () => {
+		it("keeps private chat events hidden after Admin promotion until a Manager adds the member", async () => {
 			const world = await staffed();
 			const erin = await following(await signedIn.member(world.erin), "events.followWorkspace", {
 				workspace: world.workspace,
@@ -1017,7 +1022,18 @@ describe.skipIf(!process.env.DATABASE_URL)("following streams, which prove again
 				Audience.forChat(world.chat, streamEvent("chat.changed", { chatId: world.chat })),
 			);
 
-			// An admin is in every project members made.
+			const marker = streamEvent("chat.changed", { chatId: world.spareChat });
+			await commit(workspaceStream(world.workspace), Audience.forChat(world.spareChat, marker));
+			expect(await erin.next()).toMatchObject({ event: marker });
+			await call(await signedIn.member(world.admin), "projects.addMember", {
+				projectId: world.project,
+				memberId: world.erin,
+			});
+			expect(await nextType(erin)).toBe("reach.changed");
+			await commit(
+				workspaceStream(world.workspace),
+				Audience.forChat(world.chat, streamEvent("chat.changed", { chatId: world.chat })),
+			);
 			expect(await nextType(erin)).toBe("chat.changed");
 		});
 	});

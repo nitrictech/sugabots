@@ -478,7 +478,11 @@ describe.skipIf(!process.env.DATABASE_URL)("tool calls, against Postgres", async
 
 	it("starts an approved project connector call after its admitted bot leaves the project", async () => {
 		const lead = await seedBot(workspaceId);
-		const projectId = await seedProject(workspaceId, { leadBotId: lead.id, bots: [botId] });
+		const projectId = await seedProject(workspaceId, {
+			leadBotId: lead.id,
+			bots: [botId],
+			managers: [adminId],
+		});
 		const [botInChat] = await onDatabase((db) =>
 			db.select({ handle: bot.handle }).from(bot).where(eq(bot.id, botId)),
 		);

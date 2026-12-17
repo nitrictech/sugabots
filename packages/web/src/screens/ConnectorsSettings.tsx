@@ -171,10 +171,7 @@ function AddConnectorLink({ owner }: { owner: ResourceOwner }) {
 
 /**
  * The own connectors of each of a project's bots, which live in the bot and
- * stay off in the project until the workspace's owner or an admin turns each
- * on there: a
- * row for each bot that has any, saying how many are on, which opens in place
- * to list them, each with where it sends data and a switch.
+ * start off in the project. Open a bot's row to see which connectors it can use.
  */
 export function ProjectBotsConnectors({ project }: { project: Project }) {
 	const canManage = resourcePermissions({ project }).manageConnectors;
@@ -192,7 +189,7 @@ export function ProjectBotsConnectors({ project }: { project: Project }) {
 		<SettingsGroup
 			label="Its bots' own"
 			headingLevel={2}
-			note={`These stay off in ${project.name} until an admin turns them on. While one is on, its bot can send it what it reads in ${project.name}'s chats.`}
+			note={`Only a project Manager who is also the workspace owner or an admin can turn these on. While one is on, its bot can send it what it reads in ${project.name}'s chats.`}
 		>
 			<Accordion.Root multiple>
 				{withConnectors.map((bot) => (
@@ -261,7 +258,7 @@ function BotConnectors({
 							bot={bot}
 							project={project}
 							connector={connector}
-							canManage={canManage}
+							canManage={canManage && (connector.on || project.permissions.enableBotConnectors)}
 							pending={setOn.isPending}
 							refusal={
 								setOn.error && setOn.variables?.connectorId === connector.id
@@ -373,11 +370,13 @@ function botConnectorLine(connector: ProjectBotConnector, canManage: boolean): s
 			connector.url === null ? "Its address changed" : `Its address changed to ${connector.url}`;
 		return canManage
 			? `${changed}. Turn it on to use the new address`
-			: `${changed}. It's off until the workspace's owner or an admin turns it on again`;
+			: `${changed}. Review the new address before enabling it again`;
 	}
 	const sendsTo = connector.url === null ? undefined : `Sends data to ${connector.url}`;
 	if (canManage) return sendsTo;
-	const whoChanges = "Only the workspace's owner and admins can change this";
+	const whoChanges = connector.on
+		? "Only a project Manager can turn this off"
+		: "A project Manager with workspace admin access can turn this on";
 	return sendsTo ? `${sendsTo}. ${whoChanges}` : whoChanges;
 }
 

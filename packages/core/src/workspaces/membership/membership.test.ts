@@ -626,7 +626,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Membership, against Postgres", () =>
 		});
 	});
 
-	it("puts an administrator in every project members made, whether invited or promoted", async () => {
+	it("keeps invited and promoted Admins outside projects they haven't joined", async () => {
 		const { ada, workspace } = await workspaceOfAda();
 		const bob = await newMember("Bob");
 		const kim = await newMember("Kim");
@@ -634,6 +634,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Membership, against Postgres", () =>
 			seedProject(db, {
 				workspaceId: workspace.id,
 				name: "Launch",
+				managers: [ada.id],
 				slug: `launch-${unique()}`,
 			}),
 		);
@@ -648,7 +649,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Membership, against Postgres", () =>
 
 		const bobMembership = await join(workspace.id, ada.id, bob);
 		await join(workspace.id, ada.id, kim, "admin");
-		expect(await inShared()).toEqual([ada.id, kim.id].toSorted());
+		expect(await inShared()).toEqual([ada.id]);
 
 		await run(ada.id, (m) =>
 			m.changeRole({
@@ -657,7 +658,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Membership, against Postgres", () =>
 				role: "admin",
 			}),
 		);
-		expect(await inShared()).toEqual([ada.id, bob.id, kim.id].toSorted());
+		expect(await inShared()).toEqual([ada.id]);
 	});
 
 	/** The membership `memberId` holds in the workspace, as they see it on the roster. */
@@ -742,7 +743,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Membership, against Postgres", () =>
 		});
 	});
 
-	it("hands over ownership, putting the new owner in every project members made and making the old one an admin", async () => {
+	it("hands over ownership without changing project membership", async () => {
 		const { ada, workspace } = await workspaceOfAda();
 		const bob = await newMember("Bob");
 		const bobMembership = await join(workspace.id, ada.id, bob, "viewer");
@@ -750,6 +751,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Membership, against Postgres", () =>
 			seedProject(db, {
 				workspaceId: workspace.id,
 				name: "Launch",
+				managers: [ada.id],
 				slug: `launch-${unique()}`,
 			}),
 		);
@@ -770,7 +772,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Membership, against Postgres", () =>
 					.from(projectMember)
 					.where(eq(projectMember.projectId, shared.id)),
 			).then((rows) => rows.map((row) => row.memberId).toSorted()),
-		).toEqual([ada.id, bob.id].toSorted());
+		).toEqual([ada.id]);
 		// Ada holds nothing of the owner's now, and Bob can leave nothing behind.
 		const adaMembership = await membershipOf(workspace.id, ada.id);
 		expect(
@@ -1168,13 +1170,13 @@ describe.skipIf(!process.env.DATABASE_URL)("Membership, against Postgres", () =>
 			const cy = await newMember("Cy");
 			const bobMembership = await join(workspace.id, ada.id, bob, "admin");
 			await join(workspace.id, ada.id, cy, "admin");
-			const builders = await newProject(workspace.id, "Builders");
+			const builders = await newProject(workspace.id, "Builders", [ada.id, bob.id, cy.id]);
 			return { ada, bob, cy, bobMembership, workspaceId: workspace.id, projectId: builders };
 		}
 
-		async function newProject(workspaceId: string, name: string) {
+		async function newProject(workspaceId: string, name: string, managers: string[]) {
 			const made = await onDatabase((db) =>
-				seedProject(db, { workspaceId, name, slug: `${name.toLowerCase()}-${unique()}` }),
+				seedProject(db, { workspaceId, name, managers, slug: `${name.toLowerCase()}-${unique()}` }),
 			);
 			if (!made) throw new Error("The project was not created");
 			return made.id;
@@ -1588,7 +1590,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Membership, against Postgres", () =>
 
 		it("queues uninstall of a removed member’s personal GitHub app and keeps organization installations", async () => {
 			const { ada, bob, bobMembership, workspaceId, projectId } = await workspaceWithAdmins();
-			const research = await newProject(workspaceId, "Research");
+			const research = await newProject(workspaceId, "Research", [ada.id, bob.id]);
 			const gitHub = standInGitHub();
 			const { run: runReaching, gitHubApps } = await reachingOnly(gitHub.fetch);
 			await installedConnector(gitHubApps, { projectId, adminId: bob.id }, USER_INSTALLATION_ID);

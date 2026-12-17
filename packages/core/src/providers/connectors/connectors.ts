@@ -33,7 +33,7 @@ import { proveIsMember } from "../../proofs/is-member.ts";
 import {
 	type CanManageProject,
 	type CanReadConnectors,
-	memberManaging,
+	memberEnablingBotConnector,
 } from "../../proofs/project-permissions.ts";
 import type { Named } from "../../proofs/proof.ts";
 import type {
@@ -79,7 +79,7 @@ export interface Interface {
 	 */
 	readonly setOnInProject: <P, J, K>(
 		canSet: CanSetProjectBotConnector<P, J, K>,
-		change: { readonly on: boolean; readonly addressRevision?: number | undefined },
+		addressRevision: number | undefined,
 	) => Effect.Effect<ProjectBotConnector, ConnectorNotFound | ConnectorAddressChanged>;
 	readonly listForRestriction: <P, J>(
 		canRestrict: CanRestrictBotsProject<P, J>,
@@ -335,7 +335,7 @@ export const make = Effect.gen(function* () {
 				}),
 			),
 
-		setOnInProject: (canSet, { on, addressRevision }) =>
+		setOnInProject: (canSet, addressRevision) =>
 			operation(
 				"setOnInProject",
 				Effect.gen(function* () {
@@ -347,17 +347,20 @@ export const make = Effect.gen(function* () {
 					yield* connectors.setOnInProject({
 						...where,
 						botId: canSet.bot,
-						on,
+						on: canSet.on,
 						addressRevision,
 					});
-					// Its manager sees its address.
 					const [row] = yield* projectBotConnectorsIn(
 						where.workspaceId,
 						where.projectId,
 						where.connectorId,
 					);
 					if (!row) return yield* new ConnectorNotFound();
-					return row.shown;
+					const visible = yield* botProjectsShowingAddresses(
+						canSet.reach,
+						new Set([row.botProjectId]),
+					);
+					return visible.has(row.botProjectId) ? row.shown : { ...row.shown, url: null };
 				}),
 			),
 
@@ -575,11 +578,9 @@ export const layer = layerNoDeps.pipe(
 );
 
 /**
- * Of the bots' default projects `botProjects`, those whose connectors'
- * addresses the member `reach` acts for sees in the project: every one for
- * a member who manages the project, and so turns connectors on there; for
- * anyone else, those of bots whose own connectors they may see. Anyone who
- * reaches the project sees whether each is on.
+ * Members who can enable bot connectors need to review each address.
+ * Others see only addresses they can read on the bot itself. Everyone in
+ * the project can see whether a connector is enabled.
  */
 const botProjectsShowingAddresses = <P, J>(
 	reach: ReachesProject<P, J>,
@@ -588,7 +589,7 @@ const botProjectsShowingAddresses = <P, J>(
 	Effect.gen(function* () {
 		const member = memberActing(reach.as);
 		if (!member) return new Set<string>();
-		if (memberManaging(reach.as, reach.facts)) return botProjects;
+		if (memberEnablingBotConnector(reach.as, reach.facts)) return botProjects;
 		const shown = new Set<string>();
 		for (const projectId of botProjects) {
 			const place = yield* query((db) =>

@@ -32,6 +32,7 @@ const REFUSALS: ReadonlySet<string> = new Set([
 	"ResourceHidden",
 	"ActionForbidden",
 	"BotCannotReach",
+	"LastProjectManager",
 ]);
 
 /**
@@ -210,6 +211,7 @@ describe("what the API tells a member agrees with what its operations let them d
 				editFiles: permissions.resources.editFiles,
 				rename: permissions.rename,
 				manageMembers: permissions.manageMembers,
+				addMembersAndBots: permissions.addMembersAndBots,
 				manageAutomations: permissions.resources.manageAutomations,
 				pauseAutomations: permissions.resources.pauseAutomations,
 				leave: permissions.leave,
@@ -229,7 +231,12 @@ describe("what the API tells a member agrees with what its operations let them d
 					projectId,
 					changes: { description: "Checked" },
 				}),
-				manageMembers: await allowed(principal, "projects.addMember", {
+				manageMembers: await allowed(principal, "projects.changeRole", {
+					projectId,
+					memberId: a.ed,
+					role: "contributor",
+				}),
+				addMembersAndBots: await allowed(principal, "projects.addMember", {
 					projectId,
 					memberId: a.erin,
 				}),
@@ -256,19 +263,21 @@ describe("what the API tells a member agrees with what its operations let them d
 			const projectId = await seedProject(a.workspace, {
 				leadBotId: a.pub.id,
 				members: [a.ed, a.vi, a.quinn],
+				managers: [a.admin],
 			});
 			const principal = await as.member(memberId);
 			expect(await told(principal, projectId)).toEqual(expected);
 			expect(await tried(principal, projectId)).toEqual(expected);
 		};
 
-		it("tells an admin they manage the project and may not leave it", async () => {
+		it("shows that the sole Manager must stay", async () => {
 			await agrees(a.admin, {
 				readHistory: true,
 				resolveChats: true,
 				editFiles: true,
 				rename: true,
 				manageMembers: true,
+				addMembersAndBots: true,
 				manageAutomations: true,
 				pauseAutomations: true,
 				leave: false,
@@ -276,13 +285,14 @@ describe("what the API tells a member agrees with what its operations let them d
 			});
 		});
 
-		it("tells an editor in the project they may resolve its chats, staff it and leave it, and manage nothing", async () => {
+		it("lets a Private project Contributor resolve chats and leave, without changing membership", async () => {
 			await agrees(a.quinn, {
 				readHistory: true,
 				resolveChats: true,
 				editFiles: true,
 				rename: false,
-				manageMembers: true,
+				manageMembers: false,
+				addMembersAndBots: false,
 				manageAutomations: false,
 				pauseAutomations: false,
 				leave: true,
@@ -297,6 +307,7 @@ describe("what the API tells a member agrees with what its operations let them d
 				editFiles: false,
 				rename: false,
 				manageMembers: false,
+				addMembersAndBots: false,
 				manageAutomations: false,
 				pauseAutomations: false,
 				leave: true,

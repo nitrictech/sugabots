@@ -44,13 +44,14 @@ const members = [
 	},
 ].map((member, index) => ({
 	...member,
-	// The first two are administrators, as the workspace roster below says.
-	removable: index > 1,
+	role: index === 0 ? "manager" : "contributor",
+	canBeManager: true,
+	removable: index !== 0,
 }));
 
 /** The Revenue project's members, which the example workspace has none of by default. */
 const revenueHandlers = [
-	// The project's members are the workspace's too, with the roles the project's rows show.
+	// Jay is a workspace Admin and a Contributor here.
 	http.get(`${API}/workspaces/:workspace/memberships`, () =>
 		HttpResponse.json(
 			members.map((member, index) => ({
@@ -98,20 +99,23 @@ export const General = meta.story({
 	},
 });
 
-/**
- * Who can see into the project. Administrators are in every project, so only
- * Mara, an editor, can be taken out, and you cannot leave.
- */
+/** The sole Manager can change a Contributor's role, including a workspace Admin's. */
 export const Members = meta.story({
 	render: () => <StoryApp path={revenuePage("members")} />,
 	play: async ({ canvas }) => {
 		await expect(await canvas.findByRole("heading", { name: "Members" })).toBeInTheDocument();
 		await expect(await canvas.findByText("Jay Young")).toBeInTheDocument();
-		await expect(await canvas.findByText("Admin")).toBeInTheDocument();
+		await expect(await canvas.findByText("Manager")).toBeInTheDocument();
+		await expect(
+			await canvas.findByRole("combobox", { name: "Project role for Jay Young" }),
+		).toHaveTextContent("Contributor");
+		await expect(
+			canvas.queryByRole("combobox", { name: `Project role for ${storyMember.name}` }),
+		).toBeNull();
 		await expect(
 			await canvas.findByRole("button", { name: "Remove Mara Kent" }),
 		).toBeInTheDocument();
-		await expect(canvas.queryByRole("button", { name: "Remove Jay Young" })).toBeNull();
+		await expect(canvas.getByRole("button", { name: "Remove Jay Young" })).toBeInTheDocument();
 		await expect(canvas.queryByRole("button", { name: "Leave Revenue" })).toBeNull();
 		await expect(canvas.getByRole("button", { name: "Add members" })).toBeInTheDocument();
 	},
@@ -130,14 +134,16 @@ export const Bots = meta.story({
 	},
 });
 
-/** An editor reads the project's members, without the controls only an administrator has, and can leave it. */
+/** A Contributor can leave this Private project and see the roster. */
 export const AsAnEditor = meta.story({
 	beforeEach({ msw }) {
-		// A project carries what its viewer may do there; an editor may not rename, delete or manage it.
 		const asEditor = projectsWithMembers.map((project) => ({
 			...project,
+			visibility: "private" as const,
 			permissions: {
 				...project.permissions,
+				addMembersAndBots: false,
+				enableBotConnectors: false,
 				rename: false,
 				manageMembers: false,
 				manageBots: false,
@@ -145,7 +151,18 @@ export const AsAnEditor = meta.story({
 				leave: true,
 			},
 		}));
-		msw.use(...revenueHandlers, ...appHandlers({ role: "editor", projects: asEditor }));
+		msw.use(
+			http.get(`${API}/projects/:projectId/members`, () =>
+				HttpResponse.json(
+					members.map((member, index) => ({
+						...member,
+						role: index === 1 ? "manager" : "contributor",
+						removable: index !== 1,
+					})),
+				),
+			),
+			...appHandlers({ role: "editor", projects: asEditor }),
+		);
 	},
 	render: () => <StoryApp path={revenuePage("members")} />,
 	play: async ({ canvas }) => {
@@ -153,6 +170,7 @@ export const AsAnEditor = meta.story({
 		await expect(canvas.queryByRole("button", { name: "Add members" })).toBeNull();
 		await expect(await canvas.findByRole("button", { name: "Leave Revenue" })).toBeInTheDocument();
 		await expect(canvas.queryByRole("button", { name: "Remove Mara Kent" })).toBeNull();
+		await expect(canvas.queryByRole("combobox", { name: /Project role/ })).toBeNull();
 	},
 });
 

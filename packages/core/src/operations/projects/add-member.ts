@@ -1,6 +1,6 @@
 import { projectsContracts } from "@sugabots/contracts/operations/projects";
 import { Effect } from "effect";
-import { proveCanChangeProjectMembers } from "../../proofs/project-permissions.ts";
+import { proveCanAddToProject } from "../../proofs/project-permissions.ts";
 import { named } from "../../proofs/proof.ts";
 import { proveReachesProject } from "../../proofs/reaches-project.ts";
 import { Projects } from "../../workspaces/projects/projects.ts";
@@ -15,7 +15,7 @@ export const addMember = defineOperation(
 			return yield* underProjectsLock(principal, input.projectId, (lock) =>
 				named(input.projectId, input.memberId, (project, member) =>
 					Effect.gen(function* () {
-						const canChange = yield* proveCanChangeProjectMembers(
+						const canChange = yield* proveCanAddToProject(
 							lock,
 							yield* proveReachesProject(lock.principal, project),
 						);

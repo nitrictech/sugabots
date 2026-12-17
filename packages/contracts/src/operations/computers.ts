@@ -619,7 +619,7 @@ export const computersContracts = {
 	}),
 	"computers.requestHost": OperationContract.make("computers.requestHost", {
 		description:
-			"Ask to add a host to this project's allowed hosts. The workspace's owner or an admin decides for a project members made, and whoever can change the bot's settings decides for its own computer. Your reply waits for the decision. Ask only for a host the chat needs, by name. Use a wildcard such as *.example.com only when the chat needs many subdomains. A host the workspace has blocked is refused at once.",
+			"Ask to add a host to this project's allowed hosts. A project Manager decides for a project members made, and whoever can change the bot's settings decides for its own computer. Your reply waits for the decision. Ask only for a host the chat needs, by name. Use a wildcard such as *.example.com only when the chat needs many subdomains. A host the workspace has blocked is refused at once.",
 		input: Schema.Struct({
 			host: computerHostSchema.annotate({
 				description:

@@ -2,6 +2,7 @@ import {
 	PROJECT_DESCRIPTION_MAX_LENGTH,
 	PROJECT_NAME_MAX_LENGTH,
 	type Project,
+	type ProjectRole,
 	type ProjectVisibility,
 } from "@sugabots/contracts";
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
@@ -14,6 +15,7 @@ import { botSettingsLink, projectBotsLink, projectMembersLink, projectsLink } fr
 import { formatCount, listNames } from "@/lib/name-list.ts";
 import { projectHeadcount } from "@/lib/project-headcount.ts";
 import {
+	useChangeProjectRole,
 	useDeleteProject,
 	useLeaveProject,
 	usePlaceProjectBot,
@@ -44,6 +46,13 @@ import { Alert } from "@/ui/primitives/alert.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { RowValue } from "@/ui/primitives/list-row.tsx";
 import { PageAddButton } from "@/ui/primitives/page-actions.tsx";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@/ui/primitives/select.tsx";
 import { AddMembersMenu, MemberRows } from "./MemberList.tsx";
 
 /** Which of a project's settings pages is open: its own, its members, or its bots. */
@@ -103,10 +112,7 @@ function ProjectSettingsSectionContent({
 	switch (section) {
 		case "members":
 			return (
-				<SettingsPage
-					description={`Who's in ${project.name}.`}
-					headerAction={project.permissions.manageMembers && <AddMembersButton project={project} />}
-				>
+				<SettingsPage>
 					<Members project={project} />
 				</SettingsPage>
 			);
@@ -263,7 +269,7 @@ function ProjectDetails({ project }: { project: Project }) {
 				description={
 					switching === "public"
 						? "Everyone in the workspace will be able to find it, and read its chats and files once they join."
-						: "Only its members, and the workspace owner and admins, will be able to see it."
+						: "Only project members will be able to find it. Existing members keep their roles."
 				}
 				confirmLabel={`Make ${switching ?? ""}`}
 				pending={changeAccess.isPending}
@@ -296,7 +302,7 @@ function ProjectBots({ project }: { project: Project }) {
 	const bots = useProjectBots(project.id);
 	const { bots: workspaceBots } = useBots();
 	const place = usePlaceProjectBot(project.id);
-	const may = project.permissions.manageBots;
+	const mayRemove = project.permissions.manageBots;
 	const inProject = new Set(bots.data?.map((bot) => bot.id));
 	const addable =
 		workspaceBots?.filter(
@@ -309,7 +315,7 @@ function ProjectBots({ project }: { project: Project }) {
 		<SettingsPage
 			description={`${formatCount(count, "bot", "bots")} in ${project.name}`}
 			headerAction={
-				may && (
+				project.permissions.addMembersAndBots && (
 					<BotPicker
 						bots={addable}
 						onChoose={(bot) => place.mutate({ botId: bot.id, added: true })}
@@ -339,7 +345,7 @@ function ProjectBots({ project }: { project: Project }) {
 						}
 						sub={bot.id === project.leadBotId ? "Lead bot" : bot.description || undefined}
 						trailing={
-							may &&
+							mayRemove &&
 							bot.id !== project.leadBotId && (
 								<IconButton
 									variant="destructive"
@@ -358,69 +364,97 @@ function ProjectBots({ project }: { project: Project }) {
 	);
 }
 
-/*
- * The members in the project. Anyone in the workspace can be added.
- * Administrators are in every project, so who can be taken out, and whether
- * you may leave, is the API's answer.
- */
+const projectRoleLabels: Record<ProjectRole, string> = {
+	manager: "Manager",
+	contributor: "Contributor",
+};
+
 function Members({ project }: { project: Project }) {
 	const members = useProjectMembers(project.id);
+	const invite = usePlaceProjectMember(project.id);
 	const remove = usePlaceProjectMember(project.id);
+	const changeRole = useChangeProjectRole(project.id);
 	const leave = useLeaveProject(project.id);
 	const navigate = useNavigate();
 	const session = useSession();
 	const isYou = (memberId: string) => memberId === session.member?.id;
-	const pending = remove.isPending || leave.isPending;
+	const pending = invite.isPending || remove.isPending || leave.isPending || changeRole.isPending;
 	return (
-		<MemberRows
-			workspaceId={project.workspaceId}
-			members={members}
-			emptyLabel="Nobody is in this project yet"
-			mayRemove={(member) =>
-				isYou(member.memberId)
-					? project.permissions.leave
-					: project.permissions.manageMembers && member.removable
-			}
-			removeLabel={(member) =>
-				isYou(member.memberId) ? `Leave ${project.name}` : `Remove ${member.name}`
-			}
-			confirmation={(member) =>
-				isYou(member.memberId)
-					? {
-							title: `Leave ${project.name}?`,
-							description: "You leave its chats. If it's public, you can join again.",
-							confirmLabel: "Leave",
-						}
-					: {
-							title: `Remove ${member.name} from ${project.name}?`,
-							description: "They leave its chats. You can add them back at any time.",
-							confirmLabel: "Remove",
-						}
-			}
-			onRemove={async (member) => {
-				if (!isYou(member.memberId)) {
-					return remove.mutateAsync({ memberId: member.memberId, member: false });
+		<>
+			{changeRole.error && <Alert variant="destructive">{failureMessage(changeRole.error)}</Alert>}
+			<MemberRows
+				label="Project roles"
+				headingLevel={2}
+				description="Managers can change settings and roles. Every project needs at least one Manager."
+				action={
+					project.permissions.addMembersAndBots && (
+						<AddMembersMenu
+							workspaceId={project.workspaceId}
+							present={members.data}
+							onAdd={(memberId) => invite.mutate({ memberId, member: true })}
+							pending={pending}
+							error={invite.error}
+						/>
+					)
 				}
-				await leave.mutateAsync();
-				await navigate(projectsLink());
-			}}
-			pending={pending}
-			error={remove.error ?? leave.error}
-		/>
-	);
-}
-
-/** Add members, beside the Members title. */
-function AddMembersButton({ project }: { project: Project }) {
-	const members = useProjectMembers(project.id);
-	const invite = usePlaceProjectMember(project.id);
-	return (
-		<AddMembersMenu
-			workspaceId={project.workspaceId}
-			present={members.data}
-			onAdd={(memberId) => invite.mutate({ memberId, member: true })}
-			pending={invite.isPending}
-			error={invite.error}
-		/>
+				workspaceId={project.workspaceId}
+				members={members}
+				emptyLabel="Nobody is in this project yet"
+				role={(member) => {
+					if (!project.permissions.manageMembers || !member.canBeManager || !member.removable) {
+						return <RowValue>{projectRoleLabels[member.role]}</RowValue>;
+					}
+					return (
+						<Select<ProjectRole>
+							value={member.role}
+							items={projectRoleLabels}
+							disabled={pending}
+							onValueChange={(role) => {
+								if (role && role !== member.role)
+									changeRole.mutate({ memberId: member.memberId, role });
+							}}
+						>
+							<SelectTrigger size="sm" aria-label={`Project role for ${member.name}`}>
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent align="end" alignItemWithTrigger={false}>
+								<SelectItem value="manager">Manager</SelectItem>
+								<SelectItem value="contributor">Contributor</SelectItem>
+							</SelectContent>
+						</Select>
+					);
+				}}
+				mayRemove={(member) =>
+					isYou(member.memberId)
+						? project.permissions.leave
+						: project.permissions.manageMembers && member.removable
+				}
+				removeLabel={(member) =>
+					isYou(member.memberId) ? `Leave ${project.name}` : `Remove ${member.name}`
+				}
+				confirmation={(member) =>
+					isYou(member.memberId)
+						? {
+								title: `Leave ${project.name}?`,
+								description: "You leave its chats. If it's public, you can join again.",
+								confirmLabel: "Leave",
+							}
+						: {
+								title: `Remove ${member.name} from ${project.name}?`,
+								description: "They leave its chats. You can add them back at any time.",
+								confirmLabel: "Remove",
+							}
+				}
+				onRemove={async (member) => {
+					if (!isYou(member.memberId)) {
+						return remove.mutateAsync({ memberId: member.memberId, member: false });
+					}
+					await leave.mutateAsync();
+					await navigate(projectsLink());
+				}}
+				pending={pending}
+				error={remove.error ?? leave.error}
+			/>
+		</>
 	);
 }

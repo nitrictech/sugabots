@@ -1,4 +1,4 @@
-import type { NewProject, Project, ProjectUpdate } from "@sugabots/contracts";
+import type { NewProject, Project, ProjectRole, ProjectUpdate } from "@sugabots/contracts";
 import {
 	type QueryClient,
 	queryOptions,
@@ -12,8 +12,8 @@ import { client } from "@/api.ts";
 import { useRequiredWorkspaceId, useWorkspace } from "@/lib/workspace.ts";
 
 /**
- * The projects this member sees: those they are in, which for an
- * administrator is every one, and the public ones they could join
+ * The projects this member sees: those they are in and the public
+ * ones they could join
  * (`isMember` tells them apart). Each one carries what they may do in it, as
  * the API resolves it.
  *
@@ -137,6 +137,18 @@ export function usePlaceProjectMember(projectId: string) {
 				member
 					? client.api.projects.addMember({ params: { projectId }, payload: { memberId } })
 					: client.api.projects.removeMember({ params: { projectId, memberId } }),
+			),
+		onSuccess: () => refreshMembership(queries, workspaceId, projectId),
+	});
+}
+
+export function useChangeProjectRole(projectId: string) {
+	const queries = useQueryClient();
+	const workspaceId = useWorkspace().workspace?.id;
+	return useMutation({
+		mutationFn: ({ memberId, role }: { memberId: string; role: ProjectRole }) =>
+			Effect.runPromise(
+				client.api.projects.changeRole({ params: { projectId, memberId }, payload: { role } }),
 			),
 		onSuccess: () => refreshMembership(queries, workspaceId, projectId),
 	});

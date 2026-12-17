@@ -7,8 +7,7 @@ import { uuidOrStringSchema } from "./uuid.ts";
  * - `owner` is the one member who holds the workspace: an administrator who
  *   also decides who else administers it, and who alone can hand it on.
  *   Every workspace has exactly one, from the moment its creator makes it.
- * - `admin` administers the workspace, its members, its providers, every
- *   project and every bot.
+ * - `admin` administers the workspace, its members, its providers and its bots.
  * - `editor` makes bots and projects, and uses the public bots and the
  *   projects they are in.
  * - `viewer` reads and takes part in the projects they are in and with the
@@ -35,11 +34,7 @@ export const assignableWorkspaceRoleSchema = Schema.Literals(ASSIGNABLE_WORKSPAC
 
 export type AssignableWorkspaceRole = typeof assignableWorkspaceRoleSchema.Type;
 
-/**
- * The roles that administer the workspace. Each is in every project members
- * made, put there by database triggers, and can neither leave one nor be taken
- * out. A bot's default project has no members: it is reached through its bot.
- */
+/** Workspace administration alone grants no project role. */
 export const ADMINISTERING_WORKSPACE_ROLES = [
 	"owner",
 	"admin",
@@ -83,7 +78,7 @@ const WORKSPACE_ROLE_LABELS: Record<WorkspaceRole, string> = {
 const WORKSPACE_ROLE_DESCRIPTIONS: Record<WorkspaceRole, string> = {
 	owner: "Administers the workspace, decides who else does, and can hand it on.",
 	admin:
-		"Administers the workspace, its providers, every project members made and every public bot, and may delete others' personal bots.",
+		"Administers the workspace, its providers and every public bot, and may delete others' personal bots.",
 	editor: "Makes bots and projects, and works with the public bots.",
 	viewer: "Reads and takes part in projects and with public bots.",
 };

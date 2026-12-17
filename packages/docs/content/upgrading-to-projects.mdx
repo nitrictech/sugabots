@@ -42,14 +42,18 @@ file backup.
   and automations, open that bot. A creator who was outside the pod at the time
   of the upgrade stays outside the bot and can't manage it. The bot's other
   members (except viewers), the owner or an admin can add them back.
+- **Project memberships stay in place.** Existing project members who managed
+  the project as workspace owners or admins become Managers. Other members
+  become Contributors. Viewers keep their restrictions. New workspace admins
+  no longer join existing projects automatically.
 - **Each project has a lead bot that answers its chats.** In a pod's chats,
   bots only answered when someone mentioned them or replied to them. Now a
   message that mentions no bot and replies to none goes to the project's lead
   bot. The first bot created in a shared pod becomes its project's lead.
   Projects from pods with no bots share a new lead bot per workspace. It has
   no model. Before sending a message that needs a bot reply, ask the workspace's
-  owner or an admin to give the lead a model or choose a different lead in the
-  project's settings. Sugabots won't save a message that requires a reply from
+  owner or an admin to give the lead a model, or ask a project Manager to
+  choose a different lead. Sugabots won't save a message that requires a reply from
   a bot with no model.
 - **Pod members can run its bots' automations by hand.** A shared pod's
   members become members of its bots, and anyone who reaches a bot, but a

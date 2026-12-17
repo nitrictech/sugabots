@@ -1726,12 +1726,11 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 	it("commits an edit request with its message and projects its selected bot and instruction", async () => {
 		const made = await seed("Friday.");
 		const kim = await kimJoins(made.id);
-		const [place] = await onDatabase((db) =>
-			db.select().from(projectBot).where(eq(projectBot.botId, by.botId)),
+		const member = await signedIn(await seedMember(workspaceId, "editor"));
+		await onDatabase((db) =>
+			db.insert(projectMember).values({ workspaceId, projectId, memberId: member.member }),
 		);
-		if (!place) throw new Error("Planner is missing its project");
-		const member = await signedIn(await seedMember(place.workspaceId, "admin"));
-		const mentioned = await seedBot(place.workspaceId, { createdById: editorId });
+		const mentioned = await seedBot(workspaceId, { createdById: editorId });
 		const handle = `quoted-${randomUUID()}`;
 		await onDatabase((db) =>
 			db
@@ -1741,8 +1740,8 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 		);
 		await onDatabase((db) =>
 			db.insert(projectBot).values({
-				workspaceId: place.workspaceId,
-				projectId: place.projectId,
+				workspaceId,
+				projectId,
 				botId: mentioned.id,
 			}),
 		);

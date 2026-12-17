@@ -8,29 +8,55 @@ export {
 export * as ProjectStore from "./project-store.ts";
 
 import {
-	administersWorkspace,
 	leastUsedProjectColor,
 	type ProjectColor,
+	type ProjectRole,
 	type ProjectUpdate,
 	type ProjectVisibility,
 } from "@sugabots/contracts";
 import {
 	type BotNotPublic,
+	LastProjectManager,
+	NotInProject,
 	type PersonalBotInProject,
 	ProjectGone,
 	ProjectHasPrivateBots,
+	ProjectManagerIneligible,
 	ProjectSlugTaken,
 } from "@sugabots/contracts/errors/projects";
 import { DisplayName } from "@sugabots/errors";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
-import { query, queryCatching, serviceOperations, transaction } from "../../database/database.ts";
+import { isSoleProjectManager } from "../../authorization/access.ts";
+import { canBeProjectManager } from "../../authorization/permissions.ts";
+import {
+	query,
+	queryCatching,
+	serviceOperations,
+	Transaction,
+	transaction,
+} from "../../database/database.ts";
 import { isUniqueViolation } from "../../database/errors.ts";
 import type * as schema from "../../database/schema.ts";
-import { bot, membership, project, projectBot, projectMember } from "../../database/schema.ts";
+import {
+	bot,
+	membership,
+	project,
+	projectBot,
+	projectMember,
+	projectRoleChange,
+} from "../../database/schema.ts";
+import { isUuid } from "../../ids/ids.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { checkProjectBotVisibility, projectColorOf } from "./project.ts";
 import { type LeadsProjects, refuseWhileLeading } from "./project-leads.ts";
+
+interface MemberChange {
+	readonly workspaceId: string;
+	readonly projectId: string;
+	readonly memberId: string;
+	readonly actorId: string;
+}
 
 /**
  * The only writer of `project`, `project_member` and `project_bot`: projects, the members
@@ -46,7 +72,7 @@ import { type LeadsProjects, refuseWhileLeading } from "./project-leads.ts";
  */
 export interface Interface {
 	/**
-	 * Creates a project with `creatorId` as its first member, led by the bot
+	 * Creates a project with `creatorId` as its first Manager, led by the bot
 	 * `leadBotId`, which is its first bot, on the terms of {@link Interface.addBot}.
 	 * Without a colour it takes the one fewest of the workspace's projects have.
 	 */
@@ -84,11 +110,7 @@ export interface Interface {
 	 * the project now: `false` when they aren't in its workspace. Adding
 	 * somebody already in it changes nothing.
 	 */
-	readonly addMember: (
-		workspaceId: string,
-		projectId: string,
-		memberId: string,
-	) => Effect.Effect<boolean>;
+	readonly addMember: (change: MemberChange) => Effect.Effect<boolean, never, Transaction>;
 	/**
 	 * Puts `memberId` in the public project members made, checking its visibility
 	 * under the project's lock, so the join can't follow a change making it
@@ -101,12 +123,25 @@ export interface Interface {
 		projectId: string,
 		memberId: string,
 	) => Effect.Effect<schema.ProjectRow | undefined>;
-	/** Refuses an administrator, who belongs to every project members made. */
+	/** Changes and removals are serialized with workspace departures under the workspace lock. */
+	readonly changeRole: (
+		change: MemberChange,
+		role: ProjectRole,
+	) => Effect.Effect<
+		void,
+		LastProjectManager | ProjectManagerIneligible | NotInProject,
+		Transaction
+	>;
 	readonly removeMember: (
+		change: MemberChange,
+	) => Effect.Effect<void, LastProjectManager | NotInProject, Transaction>;
+	readonly removeWorkspaceMember: (
+		change: Omit<MemberChange, "projectId">,
+	) => Effect.Effect<void, LastProjectManager, Transaction>;
+	readonly requireNoManagedProjects: (
 		workspaceId: string,
-		projectId: string,
 		memberId: string,
-	) => Effect.Effect<"removed" | "not_a_member" | "administrator">;
+	) => Effect.Effect<void, ProjectManagerIneligible, Transaction>;
 	readonly checkBotAddition: (
 		workspaceId: string,
 		projectId: string,
@@ -230,9 +265,19 @@ export const make = Effect.gen(function* () {
 	 * and says whether `memberId` is in the project now: added, or already in it,
 	 * as when another request added them at the same time.
 	 */
-	const addedOrAlreadyMember = (workspaceId: string, projectId: string, memberId: string) =>
+	const addedOrAlreadyMember = ({ workspaceId, projectId, memberId, actorId }: MemberChange) =>
 		Effect.gen(function* () {
-			if (yield* insertMember(workspaceId, projectId, memberId)) return true;
+			yield* Transaction;
+			if (yield* insertMember(workspaceId, projectId, memberId)) {
+				yield* recordRoleChange({
+					projectId,
+					memberId,
+					actorId,
+					previousRole: null,
+					nextRole: "contributor",
+				});
+				return true;
+			}
 			// `project_member`'s foreign key to `membership` means somebody
 			// already in the project is in its workspace.
 			const [existing] = yield* query((db) =>
@@ -255,8 +300,7 @@ export const make = Effect.gen(function* () {
 		create: (workspaceId, { creatorId, name, slug, color, description, visibility, leadBotId }) =>
 			operation(
 				"create",
-				// One unit, so a project is never briefly without its members: whoever
-				// made it, and every administrator.
+				// The project and its first Manager become visible together.
 				transaction(
 					Effect.gen(function* () {
 						const taken = yield* query((db) =>
@@ -288,14 +332,18 @@ export const make = Effect.gen(function* () {
 						if (!row) {
 							return yield* new ProjectSlugTaken({ slug });
 						}
-						// The `project_administrators` trigger has already added every
-						// administrator, the creator too if they are one.
 						yield* query((db) =>
 							db
 								.insert(projectMember)
-								.values({ workspaceId, projectId: row.id, memberId: creatorId })
-								.onConflictDoNothing({ target: [projectMember.projectId, projectMember.memberId] }),
+								.values({ workspaceId, projectId: row.id, memberId: creatorId, role: "manager" }),
 						);
+						yield* recordRoleChange({
+							projectId: row.id,
+							memberId: creatorId,
+							actorId: creatorId,
+							previousRole: null,
+							nextRole: "manager",
+						});
 						yield* addBot(workspaceId, row.id, leadBotId);
 						return row;
 					}),
@@ -373,8 +421,7 @@ export const make = Effect.gen(function* () {
 				).pipe(Effect.asVoid),
 			),
 
-		addMember: (workspaceId, projectId, memberId) =>
-			operation("addMember", addedOrAlreadyMember(workspaceId, projectId, memberId)),
+		addMember: (change) => operation("addMember", addedOrAlreadyMember(change)),
 
 		join: (workspaceId, projectId, memberId) =>
 			operation(
@@ -403,52 +450,109 @@ export const make = Effect.gen(function* () {
 						);
 						if (already) return found;
 						if (found.visibility !== "public" || found.defaultOfBotId !== null) return undefined;
-						return (yield* addedOrAlreadyMember(workspaceId, projectId, memberId))
+						return (yield* addedOrAlreadyMember({
+							workspaceId,
+							projectId,
+							memberId,
+							actorId: memberId,
+						}))
 							? found
 							: undefined;
 					}),
 				),
 			),
 
-		removeMember: (workspaceId, projectId, memberId) =>
+		changeRole: (change, role) =>
+			operation(
+				"changeRole",
+				Effect.gen(function* () {
+					yield* Transaction;
+					const { projectId, memberId, actorId } = change;
+					const target = yield* memberToChange(change);
+					if (target.role === role) return;
+					if (role === "manager" && !canBeProjectManager(target.workspaceRole)) {
+						return yield* new ProjectManagerIneligible();
+					}
+					if (target.role === "manager") yield* requireAnotherManager(change);
+					yield* query((db) =>
+						db.update(projectMember).set({ role }).where(eq(projectMember.id, target.id)),
+					);
+					yield* recordRoleChange({
+						projectId,
+						memberId,
+						actorId,
+						previousRole: target.role,
+						nextRole: role,
+					});
+				}),
+			),
+
+		removeMember: (change) =>
 			operation(
 				"removeMember",
-				transaction(
-					Effect.gen(function* () {
-						// Held until the transaction ends, so nobody is promoted between the
-						// role check and the delete. The project and role triggers take it too.
-						yield* query((db) => db.execute(sql`select lock_project_membership(${workspaceId})`));
-						const [held] = yield* query((db) =>
-							db
-								.select({ role: membership.role })
-								.from(membership)
-								.where(
-									and(
-										eq(membership.workspaceId, workspaceId),
-										eq(membership.memberId, memberId),
-										eq(membership.leaving, false),
-									),
-								)
-								.limit(1),
-						);
-						if (administersWorkspace(held?.role)) {
-							return "administrator";
-						}
-						const removed = yield* query((db) =>
-							db
-								.delete(projectMember)
-								.where(
-									and(
-										eq(projectMember.workspaceId, workspaceId),
-										eq(projectMember.projectId, projectId),
-										eq(projectMember.memberId, memberId),
-									),
-								)
-								.returning({ id: projectMember.id }),
-						);
-						return removed.length > 0 ? "removed" : "not_a_member";
-					}),
-				),
+				Effect.gen(function* () {
+					yield* Transaction;
+					const { projectId, memberId, actorId } = change;
+					const target = yield* memberToChange(change);
+					if (target.role === "manager") yield* requireAnotherManager(change);
+					yield* query((db) => db.delete(projectMember).where(eq(projectMember.id, target.id)));
+					yield* recordRoleChange({
+						projectId,
+						memberId,
+						actorId,
+						previousRole: target.role,
+						nextRole: null,
+					});
+				}),
+			),
+
+		removeWorkspaceMember: (change) =>
+			operation(
+				"removeWorkspaceMember",
+				Effect.gen(function* () {
+					yield* Transaction;
+					yield* requireAnotherManager(change);
+					const { workspaceId, memberId, actorId } = change;
+					const removed = yield* query((db) =>
+						db
+							.delete(projectMember)
+							.where(
+								and(
+									eq(projectMember.workspaceId, workspaceId),
+									eq(projectMember.memberId, memberId),
+								),
+							)
+							.returning({ projectId: projectMember.projectId, previousRole: projectMember.role }),
+					);
+					if (removed.length === 0) return;
+					yield* query((db) =>
+						db
+							.insert(projectRoleChange)
+							.values(removed.map((row) => ({ ...row, actorId, memberId, nextRole: null }))),
+					);
+				}),
+			),
+
+		requireNoManagedProjects: (workspaceId, memberId) =>
+			operation(
+				"requireNoManagedProjects",
+				Effect.gen(function* () {
+					yield* Transaction;
+					const [manages] = yield* query((db) =>
+						db
+							.select({ id: projectMember.id })
+							.from(projectMember)
+							.where(
+								and(
+									eq(projectMember.workspaceId, workspaceId),
+									eq(projectMember.memberId, memberId),
+									eq(projectMember.role, "manager"),
+								),
+							)
+							.limit(1),
+					);
+					if (manages) return yield* new ProjectManagerIneligible();
+				}),
 			),
 
 		checkBotAddition: (workspaceId, projectId, botId) =>
@@ -507,5 +611,65 @@ export const make = Effect.gen(function* () {
 			),
 	});
 });
+
+const recordRoleChange = (change: typeof projectRoleChange.$inferInsert) =>
+	query((db) => db.insert(projectRoleChange).values(change));
+
+const memberToChange = ({ workspaceId, projectId, memberId }: MemberChange) =>
+	Effect.gen(function* () {
+		if (!isUuid(memberId)) return yield* new NotInProject();
+		const [target] = yield* query((db) =>
+			db
+				.select({ id: projectMember.id, role: projectMember.role, workspaceRole: membership.role })
+				.from(projectMember)
+				.innerJoin(
+					membership,
+					and(
+						eq(membership.workspaceId, projectMember.workspaceId),
+						eq(membership.memberId, projectMember.memberId),
+						eq(membership.leaving, false),
+					),
+				)
+				.where(
+					and(
+						eq(projectMember.workspaceId, workspaceId),
+						eq(projectMember.projectId, projectId),
+						eq(projectMember.memberId, memberId),
+					),
+				),
+		);
+		if (!target) return yield* new NotInProject();
+		return target;
+	});
+
+/** Check every affected project for a workspace departure, or just one for a project change. */
+const requireAnotherManager = ({
+	workspaceId,
+	memberId,
+	projectId,
+}: {
+	workspaceId: string;
+	memberId: string;
+	projectId?: string;
+}) =>
+	Effect.gen(function* () {
+		const [last] = yield* query((db) =>
+			db
+				.select({ id: projectMember.id })
+				.from(projectMember)
+				.innerJoin(project, eq(project.id, projectMember.projectId))
+				.where(
+					and(
+						eq(projectMember.workspaceId, workspaceId),
+						eq(projectMember.memberId, memberId),
+						eq(project.deleting, false),
+						projectId === undefined ? undefined : eq(projectMember.projectId, projectId),
+						isSoleProjectManager(),
+					),
+				)
+				.limit(1),
+		);
+		if (last) return yield* new LastProjectManager();
+	});
 
 export const layer = processLayer(Layer.effect(Service, make));

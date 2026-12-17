@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import type { Executor } from "../../database/database.ts";
-import { bot, project, projectBot } from "../../database/schema.ts";
+import { bot, project, projectBot, projectMember } from "../../database/schema.ts";
 
 /**
  * A project members made, as fixtures write it straight into the database, with
@@ -10,9 +10,10 @@ import { bot, project, projectBot } from "../../database/schema.ts";
  */
 type ProjectSeed = Omit<typeof project.$inferInsert, "leadBotId" | "defaultOfBotId"> & {
 	leadBotId?: string;
+	managers?: readonly string[];
 };
 
-export const seedProject = (db: Executor, { leadBotId, ...values }: ProjectSeed) =>
+export const seedProject = (db: Executor, { leadBotId, managers, ...values }: ProjectSeed) =>
 	Effect.gen(function* () {
 		const lead = leadBotId ?? (yield* madeLead(db, values));
 		const [made] = yield* db
@@ -20,6 +21,16 @@ export const seedProject = (db: Executor, { leadBotId, ...values }: ProjectSeed)
 			.values({ ...values, leadBotId: lead })
 			.returning();
 		if (!made) return yield* Effect.die(new Error("The project was not inserted"));
+		if (managers?.length) {
+			yield* db.insert(projectMember).values(
+				managers.map((memberId) => ({
+					workspaceId: made.workspaceId,
+					projectId: made.id,
+					memberId,
+					role: "manager" as const,
+				})),
+			);
+		}
 		yield* db
 			.insert(projectBot)
 			.values({ workspaceId: made.workspaceId, projectId: made.id, botId: lead });

@@ -81,7 +81,7 @@ const PROJECT_PERMISSIONS = Object.keys({
 	"project.update": true,
 	"project.delete": true,
 	"project.members.manage": true,
-	"project.bots.manage": true,
+	"project.add": true,
 	"project.leave": true,
 	"project.chats.manage": true,
 	"connector.read": true,
@@ -123,13 +123,12 @@ const EDITOR_IN_WORKSPACE: WorkspacePermission[] = [
 	"bot.create",
 ];
 
-/** What an editor holds in a project they are in: everything but changing or deleting it. */
-const EDITOR_IN_PROJECT: ProjectPermission[] = [
+/** Contributors can add members and bots to Public projects. */
+const CONTRIBUTOR_IN_PROJECT: ProjectPermission[] = [
 	"project.read",
 	"project.change",
 	"project.leave",
-	"project.members.manage",
-	"project.bots.manage",
+	"project.add",
 	"connector.read",
 	"automation.read",
 	"automation.history.read",
@@ -219,56 +218,36 @@ describe("workspace actions", () => {
 });
 
 describe("project actions", () => {
-	describe.each(["owner", "admin"] as const)("as %s", (role) => {
-		it.each(PROJECT_PERMISSIONS)("in the project may %s unless it is leaving", (permission) => {
-			expect(mayInProject(actor(role), permission, { isMember: true, defaultOf: null })).toBe(
-				permission !== "project.leave",
-			);
-		});
-
-		it.each(PROJECT_PERMISSIONS)("outside the project may not %s", (permission) => {
-			expect(mayInProject(actor(role), permission, { isMember: false, defaultOf: null })).toBe(
+	describe.each(["owner", "admin", "editor"] as const)("as a workspace %s", (role) => {
+		it.each(PROJECT_PERMISSIONS)("decides %s from the project role", (permission) => {
+			expect(
+				mayInProject(actor(role), permission, { projectRole: "manager", defaultOf: null }),
+			).toBe(true);
+			expect(
+				mayInProject(actor(role), permission, { projectRole: "contributor", defaultOf: null }),
+			).toBe(CONTRIBUTOR_IN_PROJECT.includes(permission));
+			expect(mayInProject(actor(role), permission, { projectRole: null, defaultOf: null })).toBe(
 				false,
 			);
 		});
 	});
 
-	it.each(PROJECT_PERMISSIONS)(
-		"an editor in the project may %s only when granted",
-		(permission) => {
-			expect(mayInProject(actor("editor"), permission, { isMember: true, defaultOf: null })).toBe(
-				EDITOR_IN_PROJECT.includes(permission),
-			);
-		},
-	);
-
-	it.each(PROJECT_PERMISSIONS)("a viewer in the project may %s only when granted", (permission) => {
-		expect(mayInProject(actor("viewer"), permission, { isMember: true, defaultOf: null })).toBe(
-			VIEWER_IN_PROJECT.includes(permission),
-		);
+	it.each(PROJECT_PERMISSIONS)("retains the workspace Viewer limit on %s", (permission) => {
+		expect(
+			mayInProject(actor("viewer"), permission, { projectRole: "contributor", defaultOf: null }),
+		).toBe(VIEWER_IN_PROJECT.includes(permission));
 	});
 
-	it.each(["editor", "viewer"] as const)(
-		"a %s outside the project may do nothing in it",
-		(role) => {
-			for (const permission of PROJECT_PERMISSIONS) {
-				expect(mayInProject(actor(role), permission, { isMember: false, defaultOf: null })).toBe(
-					false,
-				);
-			}
-		},
-	);
-
 	it.each(PROJECT_PERMISSIONS)("somebody outside the workspace may not %s", (permission) => {
-		expect(mayInProject(actor(undefined), permission, { isMember: true, defaultOf: null })).toBe(
-			false,
-		);
+		expect(
+			mayInProject(actor(undefined), permission, { projectRole: "manager", defaultOf: null }),
+		).toBe(false);
 	});
 });
 
 describe("a bot's default project", () => {
 	/** A bot's default project, as its bot's facts decide it. */
-	const defaultProjectOf = (bot: BotFacts) => ({ isMember: false, defaultOf: bot });
+	const defaultProjectOf = (bot: BotFacts) => ({ projectRole: null, defaultOf: bot });
 
 	it("is reached by whoever reaches its bot, and by nobody else", () => {
 		const publicOne = defaultProjectOf(publicBotBy(BOB));
@@ -310,7 +289,7 @@ describe("a bot's default project", () => {
 			for (const permission of [
 				"project.update",
 				"project.members.manage",
-				"project.bots.manage",
+				"project.add",
 				"project.leave",
 				"project.delete",
 			] as const) {

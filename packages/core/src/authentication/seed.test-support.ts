@@ -149,14 +149,14 @@ export async function seedBot(
 }
 
 /**
- * A project members made, led by `leadBotId`, with `members` in it besides the
- * owner and admins, whom the database puts in every one, and `bots` besides
- * its lead.
+ * A project with explicit Managers, Contributors and bots. No workspace
+ * role implies membership, even in fixtures.
  */
 export async function seedProject(
 	workspaceId: string,
 	fields: {
 		readonly leadBotId: string;
+		readonly managers?: readonly string[];
 		readonly members?: readonly string[];
 		readonly bots?: readonly string[];
 		readonly visibility?: "public" | "private";
@@ -177,13 +177,18 @@ export async function seedProject(
 				.returning({ id: project.id }),
 		),
 	);
-	const members = fields.members ?? [];
-	if (members.length > 0) {
+	const managers = fields.managers ?? [];
+	const participants = [
+		...managers.map((memberId) => ({ memberId, role: "manager" as const })),
+		...(fields.members ?? []).map((memberId) => ({ memberId, role: "contributor" as const })),
+	];
+	if (participants.length > 0) {
 		await onDatabase((db) =>
 			db
 				.insert(projectMember)
-				.values(members.map((memberId) => ({ workspaceId, projectId: row.id, memberId })))
-				.onConflictDoNothing(),
+				.values(
+					participants.map((participant) => ({ workspaceId, projectId: row.id, ...participant })),
+				),
 		);
 	}
 	await onDatabase((db) =>
