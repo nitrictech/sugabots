@@ -282,13 +282,23 @@ const meta = preview.meta({
 });
 
 /**
+ * Overnight outbound's own page once it has loaded, named by the automation as
+ * an open file is by its title. The page loading it has the name too, but not
+ * its switch.
+ */
+async function loadedPage(canvas: ReturnType<typeof within>) {
+	await canvas.findByRole("switch", { name: "Automation on" });
+	return canvas.getByRole("region", { name: "Overnight outbound" });
+}
+
+/**
  * An automation's own page, under "Growth Desk / Automations": its switch and
  * Start a run at the top, then its instructions, written straight into, and its
  * triggers. The bot's sidebar marks its Automations, one of whose last runs failed.
  */
 export const Default = meta.story({
 	play: async ({ canvas }) => {
-		const page = await canvas.findByRole("region", { name: "Automation" });
+		const page = await loadedPage(canvas);
 		await expect(
 			await within(page).findByRole("heading", { name: "Overnight outbound" }),
 		).toBeVisible();
@@ -303,6 +313,29 @@ export const Default = meta.story({
 			"aria-current",
 			"page",
 		);
+	},
+});
+
+/**
+ * On a phone the automation covers the list, under Back, which has the same
+ * touch target as its ⋯ and Start a run; whether it runs still shows beside
+ * its switch.
+ */
+export const OnAPhone = meta.story({
+	globals: { viewport: { value: "mobile1" } },
+	play: async ({ canvas }) => {
+		const page = within(await loadedPage(canvas));
+		await expect(page.getByText("On", { exact: true })).toBeVisible();
+		await expect(page.getByRole("switch", { name: "Automation on" })).toBeVisible();
+		const [back, ...others] = [
+			page.getByRole("button", { name: "Back" }),
+			page.getByRole("button", { name: "More for Overnight outbound" }),
+			page.getByRole("button", { name: "Start a run" }),
+		].map((control) => {
+			const { width, height } = control.getBoundingClientRect();
+			return { width, height };
+		});
+		for (const other of others) await expect(other).toEqual(back);
 	},
 });
 
@@ -333,7 +366,7 @@ export const EditingInstructions = meta.story({
 		await userEvent.tab();
 
 		// Back to the list, and the automation opened again, reads what was saved.
-		const page = canvas.getByRole("region", { name: "Automation" });
+		const page = canvas.getByRole("region", { name: "Overnight outbound" });
 		await userEvent.click(within(page).getByRole("link", { name: "Automations" }));
 		await userEvent.click(await canvas.findByRole("link", { name: /^Overnight outbound/ }));
 		await waitFor(() =>

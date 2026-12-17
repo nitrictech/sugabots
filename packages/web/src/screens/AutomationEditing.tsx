@@ -1,11 +1,12 @@
 import type { Bot } from "@sugabots/contracts";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { useAutomations } from "@/lib/automations.ts";
 import { useLeave } from "@/lib/back-navigation.ts";
 import { API_DID_NOT_ANSWER } from "@/lib/failure.ts";
 import { botAutomationsLink } from "@/lib/links.ts";
 import {
 	ownerLink,
+	ownerLinkOptions,
 	ownerName,
 	type ResourceOwner,
 	resourcePermissions,
@@ -13,11 +14,15 @@ import {
 	useNavigateToOwnerPage,
 } from "@/lib/resource-owner.tsx";
 import { useListedAutomations } from "@/shell/Automations.tsx";
-import { OwnerPageCrumb } from "@/shell/BotCrumb.tsx";
+import { CrumbSeparator, OwnerPageCrumb } from "@/shell/BotCrumb.tsx";
 import { PageHeader } from "@/shell/Page.tsx";
+import { type CloseStage, Stage } from "@/shell/Stage.tsx";
 import { EmptyState } from "@/ui/patterns/empty-state.tsx";
 import { SettingsGroup, SettingsRow } from "@/ui/patterns/settings-page.tsx";
+import { Stack } from "@/ui/primitives/layout.tsx";
 import { RowValue } from "@/ui/primitives/list-row.tsx";
+import { Skeleton } from "@/ui/primitives/skeleton.tsx";
+import { Surface } from "@/ui/primitives/surface.tsx";
 import { NewAutomationPage } from "./AutomationEditor.tsx";
 import { AutomationPanel } from "./AutomationPanel.tsx";
 import { PageBack } from "./page-back.tsx";
@@ -88,43 +93,95 @@ export function AutomationSetup({
 	const listed = useListedAutomations(owner).automations?.find(
 		(row) => row.automation.id === automationId,
 	);
-	if (automations.isPending) return null;
+	const navigate = useNavigate();
+	const router = useRouter();
+	const { leaveForPage } = useLeave();
+	const listHref = router.buildLocation(ownerLinkOptions(owner, { page: "automations" })).href;
+	const navigation = <AutomationBreadcrumb owner={owner} />;
+	const close: CloseStage = (how) =>
+		how?.replace ? leaveForPage(listHref) : void navigate({ href: listHref });
+	if (automations.isPending) {
+		const name = listed?.automation.name;
+		return (
+			<Stage
+				label={name ?? "Automation"}
+				navigation={navigation}
+				icon={null}
+				title={name ?? <span className="sr-only">Automation</span>}
+				toolbar={
+					<>
+						<Skeleton aria-hidden className="h-5 w-16" />
+						{resourcePermissions(owner).runAutomations && (
+							<Skeleton aria-hidden className="h-7 w-24 max-md:size-11" />
+						)}
+					</>
+				}
+				onClose={close}
+			>
+				<span role="status" className="sr-only">
+					Loading automation
+				</span>
+				<Surface aria-hidden variant="card" padding={6} className="mx-auto w-full max-w-3xl">
+					<Stack gap={3}>
+						<Skeleton className="mb-2 h-4 w-1/3" />
+						<Skeleton className="h-2 w-3/4" />
+						<Skeleton className="h-2 w-1/2" />
+					</Stack>
+				</Surface>
+			</Stage>
+		);
+	}
 	const automation = automations.data?.find((one) => one.id === automationId);
 	if (!automation) {
 		return (
-			<EmptyState
-				title={automations.isError ? "Couldn't load this automation" : "Automation not found"}
+			<Stage
+				label="Automation"
+				navigation={navigation}
+				icon={null}
+				title="Automation"
+				onClose={close}
 			>
-				{automations.isError ? API_DID_NOT_ANSWER : "It may have been removed."}
-			</EmptyState>
+				<EmptyState
+					title={automations.isError ? "Couldn't load this automation" : "Automation not found"}
+				>
+					{automations.isError ? API_DID_NOT_ANSWER : "It may have been removed."}
+				</EmptyState>
+			</Stage>
 		);
 	}
 	return (
-		<div className="group/automation flex min-h-0 flex-1 flex-col">
-			<BackToAutomations owner={owner} />
-			<AutomationPanel
-				owner={owner}
-				chatId={listed?.chat?.id}
-				standing={{
-					id: automation.id,
-					projectId: automation.projectId,
-					state: automation.state,
-					pausedAfterFailures: automation.pausedAfterFailures,
-				}}
-				onClose={undefined}
-			/>
-		</div>
+		<AutomationPanel
+			owner={owner}
+			chatId={listed?.chat?.id}
+			standing={{
+				id: automation.id,
+				projectId: automation.projectId,
+				state: automation.state,
+				pausedAfterFailures: automation.pausedAfterFailures,
+			}}
+			onClose={close}
+			page={{ navigation }}
+		/>
 	);
 }
 
-/** On a phone, where the automation covers the list, the way back to the owner's automations. */
+function AutomationBreadcrumb({ owner }: { owner: ResourceOwner }) {
+	return (
+		<nav aria-label="Breadcrumb" className="hidden min-w-0 max-w-2/5 items-center gap-1.5 md:flex">
+			<OwnerPageCrumb owner={owner} page="automations" />
+			<CrumbSeparator />
+		</nav>
+	);
+}
+
+/** On a phone, where the new automation covers the list, the way back to the owner's automations. */
 function BackToAutomations({ owner }: { owner: ResourceOwner }) {
 	return (
 		<PageBack
 			compact
 			label="Automations"
 			render={ownerLink(owner, { page: "automations" })}
-			className="group-has-[[data-page-back]]/automation:hidden md:hidden"
+			className="md:hidden"
 		/>
 	);
 }

@@ -1,7 +1,6 @@
 import { type ChatDetails, MAX_AUTOMATION_INSTRUCTIONS_CHARACTERS } from "@sugabots/contracts";
-import { cn } from "cn";
 import { ChevronRight, Play } from "lucide-react";
-import { type FormEvent, useId, useState } from "react";
+import { type FormEvent, type ReactNode, useId, useState } from "react";
 import { useAutomationActions, useAutomations } from "@/lib/automations.ts";
 import { useAutomationControls } from "@/lib/chats.ts";
 import { failureMessage } from "@/lib/failure.ts";
@@ -14,8 +13,7 @@ import {
 	useNavigateToOwnerPage,
 } from "@/lib/resource-owner.tsx";
 import { useSaving } from "@/lib/saving.ts";
-import { OwnerPageCrumb } from "@/shell/BotCrumb.tsx";
-import { PageHeader } from "@/shell/Page.tsx";
+import { type CloseStage, Stage } from "@/shell/Stage.tsx";
 import {
 	DialogForm,
 	DialogFormBody,
@@ -28,6 +26,7 @@ import { Button } from "@/ui/primitives/button.tsx";
 import { Dialog } from "@/ui/primitives/dialog.tsx";
 import { ExpandableText } from "@/ui/primitives/expandable-text.tsx";
 import { Field, FieldDescription } from "@/ui/primitives/field.tsx";
+import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { Row, Stack } from "@/ui/primitives/layout.tsx";
 import { Surface } from "@/ui/primitives/surface.tsx";
 import { Switch } from "@/ui/primitives/switch.tsx";
@@ -67,15 +66,16 @@ type PanelDialog =
  * renames, duplicates or deletes it. Somebody who may not manage its bot's or
  * project's automations sees it without being able to change it.
  *
- * Without `onClose` it is the automation's own page rather than beside its
- * feed: under its breadcrumb, with whether it runs, Start a run and its ⋯ at the
- * top, and its instructions written straight into.
+ * With `page` it is the automation's own page rather than beside its feed:
+ * opened large under its breadcrumb, with whether it runs, Start a run and its
+ * ⋯ in its header, and its instructions written straight into.
  */
 export function AutomationPanel({
 	owner,
 	chatId,
 	standing,
 	onClose,
+	page,
 }: {
 	/** The bot or project whose automation it is. */
 	owner: ResourceOwner;
@@ -83,8 +83,10 @@ export function AutomationPanel({
 	chatId: string | undefined;
 	/** How the automation stands, as its feed knows it. */
 	standing: PanelStanding;
-	/** Closes it beside the feed; undefined where it is the page. */
-	onClose: (() => void) | undefined;
+	/** Closes it beside the feed, or closes its page as a stage is closed. */
+	onClose: CloseStage;
+	/** As the automation's own page, under `navigation`, its breadcrumb. */
+	page?: { navigation: ReactNode };
 }) {
 	const projectId = resourceProjectId(owner);
 	const may = resourcePermissions(owner);
@@ -117,10 +119,16 @@ export function AutomationPanel({
 			owner={owner}
 			automation={automation}
 			chatId={chatId}
-			onDeleted={() => void navigateToOwnerPage(owner, { page: "automations" }, { replace: true })}
+			onDeleted={() => {
+				// In the deleted automation's place, so Back doesn't return to it.
+				if (page) onClose({ replace: true });
+				else void navigateToOwnerPage(owner, { page: "automations" }, { replace: true });
+			}}
 			onFailure={setControlFailure}
 		/>
 	);
+
+	const name = automation?.name ?? "Automation";
 
 	// Why the switch is held, shown in the panel and read with the switch.
 	const toggleHeldReason = mayToggle
@@ -154,161 +162,142 @@ export function AutomationPanel({
 	// On a phone, across from Back at the top, as a phone's page has its actions; else beside the name.
 	const phone = !useMediaQuery(SIDE_BY_SIDE);
 
-	const asPage = onClose === undefined;
+	const asPage = page !== undefined;
 	const moreInBar = phone && !asPage;
 	const settings = (
 		<>
-			<div className="tab-bar-clearance flex min-h-0 flex-1 flex-col overflow-y-auto">
-				{!asPage && (
-					<div className="flex h-14 shrink-0 items-center gap-2 pr-3 pl-5 max-md:pl-4">
-						<Heading level={3} variant="toolbar" size="sm" className="min-w-0 flex-1 truncate">
-							{automation?.name ?? "Automation"}
-						</Heading>
-						{!moreInBar && more}
-					</div>
-				)}
-				<div
-					className={cn(
-						"flex flex-col gap-3 px-4 pt-1 pb-6",
-						asPage && "mx-auto w-full max-w-3xl pt-6",
-					)}
-				>
-					{actions.update.error && (
-						<Alert variant="destructive">{failureMessage(actions.update.error)}</Alert>
-					)}
-					{controlFailure !== undefined && (
-						<Alert variant="destructive">{failureMessage(controlFailure)}</Alert>
-					)}
-					{toggleHeldReason && (
-						<Text as="p" id={toggleHeldReasonId} size="xs" tone="muted">
-							{toggleHeldReason}
-						</Text>
-					)}
-					{!asPage && (
-						<Surface variant="card" padding={{ x: 3.5 }} className="flex h-12 items-center gap-2.5">
-							<span className="flex-1">
-								<RunStatus outcome={automationOutcome(standing)} />
-							</span>
-							{stateSwitch}
-						</Surface>
-					)}
-					{automation && (
-						<>
-							{asPage ? (
-								<InlineInstructions
-									key={automation.instructions}
-									instructions={automation.instructions}
-									editable={mayManage}
-									onSave={(instructions) =>
-										actions.update.mutateAsync({
-											projectId: projectId,
-											automationId: automation.id,
-											json: { instructions },
-										})
-									}
-								/>
-							) : (
-								<Instructions
-									instructions={automation.instructions}
-									onEdit={mayManage ? () => setDialog({ kind: "instructions" }) : undefined}
-								/>
-							)}
-							{(["routines", "triggers"] as const).map((section) => (
-								<TriggersGroup
-									key={section}
-									section={section}
-									triggers={automation.triggers.map((trigger) => ({ key: trigger.id, trigger }))}
-									editable={mayManage}
-									onOpen={(triggerId) => setDialog({ kind: "trigger", triggerId })}
-									onAdd={() => setDialog({ kind: "new_trigger", section })}
-									headingLevel={asPage ? 2 : 3}
-								/>
-							))}
-						</>
-					)}
-					{!asPage && may.runAutomations && (
-						<Button
-							variant="secondary"
-							disabled={controls.pending}
-							onClick={() => void control(() => controls.runAgain())}
-						>
-							<Play aria-hidden size={12} strokeWidth={2} fill="currentColor" />
-							Start a run
-						</Button>
-					)}
-				</div>
-			</div>
+			{actions.update.error && (
+				<Alert variant="destructive">{failureMessage(actions.update.error)}</Alert>
+			)}
+			{controlFailure !== undefined && (
+				<Alert variant="destructive">{failureMessage(controlFailure)}</Alert>
+			)}
+			{toggleHeldReason && (
+				<Text as="p" id={toggleHeldReasonId} size="xs" tone="muted">
+					{toggleHeldReason}
+				</Text>
+			)}
+			{!asPage && (
+				<Surface variant="card" padding={{ x: 3.5 }} className="flex h-12 items-center gap-2.5">
+					<span className="flex-1">
+						<RunStatus outcome={automationOutcome(standing)} />
+					</span>
+					{stateSwitch}
+				</Surface>
+			)}
 			{automation && (
 				<>
-					<Dialog
-						open={dialog?.kind === "instructions"}
-						onOpenChange={(opened) => !opened && close()}
-					>
-						{dialog?.kind === "instructions" && (
-							<InstructionsDialog
-								botName={runner?.name ?? "the bot"}
-								instructions={automation.instructions}
-								onSave={async (instructions) => {
-									await actions.update.mutateAsync({
-										projectId: projectId,
-										automationId: automation.id,
-										json: { instructions },
-									});
-									close();
-								}}
-							/>
-						)}
-					</Dialog>
-					<Dialog
-						open={dialog?.kind === "trigger" || dialog?.kind === "new_trigger"}
-						onOpenChange={(opened) => !opened && close()}
-					>
-						{(dialog?.kind === "trigger" || dialog?.kind === "new_trigger") && (
-							<AutomationTriggerDialog
-								placed={{ automation, owner }}
-								opened={dialog}
-								actions={actions}
-								done={close}
-							/>
-						)}
-					</Dialog>
+					{asPage ? (
+						<InlineInstructions
+							key={automation.instructions}
+							instructions={automation.instructions}
+							editable={mayManage}
+							onSave={(instructions) =>
+								actions.update.mutateAsync({
+									projectId: projectId,
+									automationId: automation.id,
+									json: { instructions },
+								})
+							}
+						/>
+					) : (
+						<Instructions
+							instructions={automation.instructions}
+							onEdit={mayManage ? () => setDialog({ kind: "instructions" }) : undefined}
+						/>
+					)}
+					{(["routines", "triggers"] as const).map((section) => (
+						<TriggersGroup
+							key={section}
+							section={section}
+							triggers={automation.triggers.map((trigger) => ({ key: trigger.id, trigger }))}
+							editable={mayManage}
+							onOpen={(triggerId) => setDialog({ kind: "trigger", triggerId })}
+							onAdd={() => setDialog({ kind: "new_trigger", section })}
+						/>
+					))}
 				</>
+			)}
+			{!asPage && may.runAutomations && (
+				<Button
+					variant="secondary"
+					disabled={controls.pending}
+					onClick={() => void control(() => controls.runAgain())}
+				>
+					<Play aria-hidden size={12} strokeWidth={2} fill="currentColor" />
+					Start a run
+				</Button>
 			)}
 		</>
 	);
-	if (asPage) {
+	const dialogs = automation && (
+		<>
+			<Dialog open={dialog?.kind === "instructions"} onOpenChange={(opened) => !opened && close()}>
+				{dialog?.kind === "instructions" && (
+					<InstructionsDialog
+						botName={runner?.name ?? "the bot"}
+						instructions={automation.instructions}
+						onSave={async (instructions) => {
+							await actions.update.mutateAsync({
+								projectId: projectId,
+								automationId: automation.id,
+								json: { instructions },
+							});
+							close();
+						}}
+					/>
+				)}
+			</Dialog>
+			<Dialog
+				open={dialog?.kind === "trigger" || dialog?.kind === "new_trigger"}
+				onOpenChange={(opened) => !opened && close()}
+			>
+				{(dialog?.kind === "trigger" || dialog?.kind === "new_trigger") && (
+					<AutomationTriggerDialog
+						placed={{ automation, owner }}
+						opened={dialog}
+						actions={actions}
+						done={close}
+					/>
+				)}
+			</Dialog>
+		</>
+	);
+	if (page) {
 		return (
-			<section aria-label="Automation" className="flex min-h-0 min-w-0 flex-1 flex-col">
-				<PageHeader
-					title={automation?.name ?? "Automation"}
-					parent={<OwnerPageCrumb owner={owner} page="automations" />}
-					place={{ kind: "owner", owner }}
-					actions={
-						<Row gap={2} className="shrink-0">
-							{/* Whether it runs, and running it now, at the top as a page's own actions. */}
-							<Row gap={2}>
-								<Text size="xs" tone="muted" className="max-md:sr-only">
-									{RUN_OUTCOME_LABELS[automationOutcome(standing)]}
-								</Text>
-								{stateSwitch}
-							</Row>
-							{may.runAutomations && (
-								<Button
-									variant="secondary"
-									size="sm"
-									disabled={controls.pending}
-									onClick={() => void control(() => controls.runAgain())}
-								>
-									<Play aria-hidden size={12} strokeWidth={2} fill="currentColor" />
-									Start a run
-								</Button>
-							)}
-							{more}
+			<Stage
+				label={name}
+				navigation={page.navigation}
+				icon={null}
+				title={name}
+				toolbar={
+					<>
+						<Row gap={2}>
+							<Text size="xs" tone="muted">
+								{RUN_OUTCOME_LABELS[automationOutcome(standing)]}
+							</Text>
+							{stateSwitch}
 						</Row>
-					}
-				/>
-				{settings}
-			</section>
+						{may.runAutomations && (
+							<StartRunButton
+								disabled={controls.pending}
+								onClick={() => void control(() => controls.runAgain())}
+							/>
+						)}
+						{more}
+					</>
+				}
+				bare
+				onClose={onClose}
+			>
+				{/* Scrolling at the stage's edges, with the stage's own room around its parts. */}
+				<div className="tab-bar-clearance flex min-h-0 flex-1 flex-col overflow-y-auto">
+					<div className="mx-auto flex w-full max-w-3xl flex-col gap-3 p-6 max-md:px-3 max-md:pt-4 max-md:pb-3">
+						{settings}
+					</div>
+				</div>
+				{dialogs}
+			</Stage>
 		);
 	}
 	return (
@@ -319,8 +308,34 @@ export function AutomationPanel({
 			className="xl:w-80"
 			actions={moreInBar && more}
 		>
-			{settings}
+			<div className="tab-bar-clearance flex min-h-0 flex-1 flex-col overflow-y-auto">
+				<div className="flex h-14 shrink-0 items-center gap-2 pr-3 pl-5 max-md:pl-4">
+					<Heading level={3} variant="toolbar" size="sm" className="min-w-0 flex-1 truncate">
+						{name}
+					</Heading>
+					{!moreInBar && more}
+				</div>
+				<div className="flex flex-col gap-3 px-4 pt-1 pb-6">{settings}</div>
+			</div>
+			{dialogs}
 		</SidePanel>
+	);
+}
+
+/** Start a run, in the header of the automation's page: round on a phone, as an open file's Present is. */
+function StartRunButton({ disabled, onClick }: { disabled: boolean; onClick: () => void }) {
+	const desktop = useMediaQuery(SIDE_BY_SIDE);
+	if (!desktop)
+		return (
+			<IconButton label="Start a run" floatsOnPhone disabled={disabled} onClick={onClick}>
+				<Play aria-hidden />
+			</IconButton>
+		);
+	return (
+		<Button variant="outline" size="sm" disabled={disabled} onClick={onClick}>
+			<Play aria-hidden data-icon="inline-start" />
+			Start a run
+		</Button>
 	);
 }
 
