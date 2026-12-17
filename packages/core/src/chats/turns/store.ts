@@ -7,7 +7,7 @@ import {
 	messagePartsFor,
 	stepThinkingSchema,
 } from "@sugabots/contracts";
-import type { ActionForbidden, ResourceHidden } from "@sugabots/contracts/errors/proofs";
+import { type ActionForbidden, ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { type DomainError, type UserText, userText } from "@sugabots/errors";
 import type { ModelMessage, ToolModelMessage, ToolResultPart } from "ai";
 import { and, asc, eq, inArray, or, type SQL, sql } from "drizzle-orm";
@@ -27,16 +27,19 @@ import {
 	chat,
 	message,
 	messageReaction,
+	placedChat,
 	type StoredMessagePart,
 	type TurnEndRequest,
 	type TurnReason,
 	type TurnSteer,
 	turn,
+	workspace,
 } from "../../database/schema.ts";
 import { ChatFileStore } from "../../files/chat-file-store.ts";
 import type { AdmittedProject, Principal } from "../../principal.ts";
 import type { EndsTurn } from "../../proofs/ends-turn.ts";
-import type { RunsTurn } from "../../proofs/runs-turn.ts";
+import { lostTurnSource, type RunsTurn } from "../../proofs/runs-turn.ts";
+import { readCommittedTransaction } from "../../proofs/workspace-lock.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { ChatEvents } from "../chat-events.ts";
 import { ChatEvent } from "../events.ts";
@@ -461,7 +464,7 @@ export const make = Effect.gen(function* () {
 	) =>
 		Effect.gen(function* () {
 			const ended = endedAs(state);
-			const withheld = state.endRequested === "lost_reach" || closedBecause === "chatUnavailable";
+			const withheld = state.endRequested === "lost_reach";
 			const [reply] = yield* query((db) =>
 				db
 					.update(message)
@@ -490,21 +493,17 @@ export const make = Effect.gen(function* () {
 			return ended;
 		});
 
-	const abandon = (
-		locked: { id: string; state: TurnState },
-		{ handOnSteers, closedBecause, ...outcome }: Abandonment,
-	) =>
+	const abandon = (locked: { id: string; state: TurnState }, outcome: Abandonment) =>
 		Effect.gen(function* () {
 			const decided = transition(locked.state, TurnEvent.Abandon(outcome));
 			if (decided._tag !== "Next" || decided.followUp?._tag !== "End") return undefined;
-			const writtenAt = yield* write(locked.id, decided.state, {}, { handOnSteers });
-			return yield* endRun(
-				locked.id,
-				decided.state,
-				decided.followUp.userMessage,
-				writtenAt,
-				closedBecause,
-			);
+			// A check at execution time can discover lost access before an interrupt does.
+			const state =
+				outcome.closedBecause === "chatUnavailable"
+					? { ...decided.state, endRequested: "lost_reach" as const }
+					: decided.state;
+			const writtenAt = yield* write(locked.id, state, {}, { handOnSteers: outcome.handOnSteers });
+			return yield* endRun(locked.id, state, decided.followUp.userMessage, writtenAt);
 		});
 
 	/** Locks the turn found by `condition` and asks the lifecycle what `event` makes of it. */
@@ -845,7 +844,6 @@ export const make = Effect.gen(function* () {
 									status: "cancelled",
 									userMessage: TURN_CANCELLED,
 									closedBecause: "chatUnavailable",
-									handOnSteers: false,
 								}));
 							return notRunnable("The chat is unavailable", ended);
 						}
@@ -1342,30 +1340,20 @@ export const make = Effect.gen(function* () {
 					Effect.gen(function* () {
 						// Fenced like any write the loop makes: an execution a newer one
 						// took over ends nothing.
-						const locked = yield* lockAndTransition(
-							currentExecution(endsTurn),
-							ending._tag === "AsRequested"
-								? TurnEvent.EndAsRequested()
-								: TurnEvent.Abandon({ status: "failed", userMessage: ending.userMessage }),
-						);
+						const locked = yield* lockedTurn(currentExecution(endsTurn));
 						if (!locked) return yield* Effect.fail(yield* fenceRefusal(endsTurn));
-						const { decided } = locked;
+						if (ending._tag !== "AsRequested") {
+							yield* abandon(locked, {
+								status: "failed",
+								userMessage: ending.userMessage,
+								...(ending._tag === "LostReach" && { closedBecause: "chatUnavailable" }),
+							});
+							return;
+						}
+						const decided = transition(locked.state, TurnEvent.EndAsRequested());
 						if (decided._tag !== "Next" || decided.followUp?._tag !== "End") return;
-						const writtenAt = yield* write(
-							locked.id,
-							decided.state,
-							{},
-							{
-								handOnSteers: ending._tag !== "LostReach",
-							},
-						);
-						yield* endRun(
-							locked.id,
-							decided.state,
-							decided.followUp.userMessage,
-							writtenAt,
-							ending._tag === "LostReach" ? "chatUnavailable" : undefined,
-						);
+						const writtenAt = yield* write(locked.id, decided.state);
+						yield* endRun(locked.id, decided.state, decided.followUp.userMessage, writtenAt);
 					}),
 				),
 			),
@@ -2086,6 +2074,61 @@ function replyParts(reply: ReplyDraft): StoredMessagePart[] {
 		...(reply.thinking ?? []).map((part) => ({ ...part, type: "thinking" as const })),
 	];
 }
+
+/**
+ * Record only the results about to enter a private turn. Take a share of the
+ * workspace lock before the turn lock, so a removal either sees these sources
+ * or commits first and prevents the tool from returning the result.
+ */
+export const recordTurnSources = (
+	principal: Principal,
+	{ projects = [], chats = [] }: { projects?: readonly string[]; chats?: readonly string[] },
+) => {
+	if (
+		principal._tag !== "BotForAsker" ||
+		principal.bounds.kind !== "member" ||
+		!principal.admission ||
+		(!projects.length && !chats.length)
+	)
+		return Effect.void;
+	return readCommittedTransaction(
+		Effect.gen(function* () {
+			yield* query((db) =>
+				db
+					.select({ id: workspace.id })
+					.from(workspace)
+					.where(eq(workspace.id, principal.workspace))
+					.for("share"),
+			);
+			const sources = Object.fromEntries(projects.map((id) => [id, true]));
+			const hidden = new ResourceHidden({ resource: "project" });
+			if (chats.length) {
+				const rows = yield* query((db) =>
+					db
+						.select({ projectId: placedChat.projectId })
+						.from(placedChat)
+						.where(inArray(placedChat.id, chats)),
+				);
+				if (rows.length !== new Set(chats).size) return yield* hidden;
+				for (const { projectId } of rows) {
+					if (!projectId) return yield* hidden;
+					sources[projectId] = true;
+				}
+			}
+			const [saved] = yield* query((db) =>
+				db
+					.update(turn)
+					.set({
+						admission: sql`jsonb_set(${turn.admission}, '{sourceProjectIds}',
+						coalesce(${turn.admission} -> 'sourceProjectIds', '{}'::jsonb) || ${JSON.stringify(sources)}::jsonb)`,
+					})
+					.where(fenced(executionFence(principal.turn, principal.executionNumber)))
+					.returning({ lostSource: lostTurnSource() }),
+			);
+			if (!saved || saved.lostSource) return yield* hidden;
+		}),
+	);
+};
 
 /** recordTurnProjectGrant saves newly gained reach in the transaction that grants it. */
 export const recordTurnProjectGrant = (principal: Principal, projectId: string) =>

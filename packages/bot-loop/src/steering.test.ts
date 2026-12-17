@@ -42,7 +42,6 @@ import {
 	botLoopOnPostgres,
 	callsOf,
 	controlledClock,
-	openTurnInChat,
 	parkedCallOf,
 	type ScriptedStep,
 	scriptedSteps,
@@ -152,53 +151,132 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 		],
 	});
 
-	it("stops a private answer when a possible source is revoked and leaves other project work alone", async () => {
+	const askPrivately = async (content: string) => {
 		const assistant = await seedBot(workspaceId, { visibility: "personal", createdById: sam });
 		await onDatabase((db) => db.update(bot).set({ model: "m" }).where(eq(bot.id, assistant.id)));
-		const direct = await startBotChat(chatsAs(sam), {
+		const { chat } = await startBotChat(chatsAs(sam), {
 			botId: assistant.id,
 			messageId: randomUUID(),
-			content: "What did we decide in Finance?",
+			content,
 		});
-		const other = await seedProject(workspaceId, { leadBotId: botId, members: [sam] });
-		const otherChat = await seedProjectChat(workspaceId, other, sam);
-		await say(sam, "What did we decide here?", otherChat);
+		return chat.id;
+	};
 
-		const otherLoop = await loop.loopOver(scriptedSteps({ text: ["Other decision."] }));
-		const { run, opened } = await openTurnInChat(otherChat, otherLoop.steps);
-		const principal = await otherLoop.authentication.authenticate(opened.turnId);
-
-		let whileStopping: string[] | undefined;
-		const workflow = await loop.runWorkflow(
-			direct.chat.id,
-			scriptedSteps({ text: ["Finance decision."], thinking: ["Earlier draft."] }),
-			{
+	it.each(["Finance", "Marketing"])(
+		"applies loss of Finance access to the actual search results from %s",
+		async (source) => {
+			const marketing = await seedProject(workspaceId, { leadBotId: botId, members: [sam] });
+			await chatsAs(sam).startProjectChat({
+				projectId: source === "Finance" ? projectId : marketing,
+				retryKey: randomUUID(),
+				message: "The launch is Friday.",
+			});
+			await chatsAs(sam).startProjectChat({
+				projectId,
+				retryKey: randomUUID(),
+				message: "Budget approved.",
+			});
+			const direct = await askPrivately("Any budget news?");
+			const earlier = scriptedSteps(
+				{
+					calls: [
+						{ toolCallId: "check", toolName: "search_workspace", input: { query: "budget" } },
+					],
+				},
+				{ text: ["The budget was approved."] },
+			);
+			await (await loop.runWorkflow(direct, earlier)).completed();
+			expect(JSON.stringify(toolResultFor(earlier.requests[1], "check"))).toContain("approved");
+			await chatsAs(sam).send({
+				chatId: direct,
+				retryKey: randomUUID(),
+				message: "When is the launch?",
+			});
+			const script = scriptedSteps(
+				{
+					calls: [{ toolCallId: "find", toolName: "search_workspace", input: { query: "launch" } }],
+				},
+				{ text: ["On Friday."], thinking: ["Earlier draft."] },
+			);
+			let whileStopping: string[] | undefined;
+			const workflow = await loop.runWorkflow(direct, script, {
 				beforeRecord: async (method) => {
 					if (method !== "end") return;
 					await loop.call(await chatsAs(admin).principal(), "projects.removeMember", {
 						projectId,
 						memberId: sam,
 					});
-					const reloaded = await chatsAs(sam).get(direct.chat.id);
+					const reloaded = await chatsAs(sam).get(direct);
 					whileStopping = reloaded.messages.map((message) => message.content);
 				},
+			});
+			await workflow.completed();
+			expect(JSON.stringify(toolResultFor(script.requests[1], "find"))).toContain("Friday");
+			const chat = await chatsAs(sam).get(direct);
+			expect(readOf(script.requests[0])).toContain("The budget was approved.");
+			expect(chat.messages.map((message) => message.content)).toContain("The budget was approved.");
+			if (source === "Marketing") {
+				expect(chat.messages.at(-1)).toMatchObject({ status: "complete", content: "On Friday." });
+				return;
+			}
+			expect(whileStopping).not.toContain("On Friday.");
+			expect(chat.messages).toContainEqual(
+				expect.objectContaining({ status: "cancelled", content: "" }),
+			);
+			expect(JSON.stringify(chat.messages)).not.toContain("Earlier draft.");
+			expect(delivered.map(({ event }) => event.content)).not.toContain("On Friday.");
+		},
+	);
+
+	it("withdraws a private approval when the first of two project sources is revoked", async () => {
+		const marketing = await seedProject(workspaceId, { leadBotId: botId, members: [sam] });
+		for (const [id, message] of [
+			[projectId, "Budget approved."],
+			[marketing, "Launch on Friday."],
+		] as const) {
+			await chatsAs(sam).startProjectChat({ projectId: id, retryKey: randomUUID(), message });
+		}
+		const direct = await askPrivately("Check the budget and launch, then create the project.");
+		const script = scriptedSteps(
+			{
+				calls: [
+					{
+						toolCallId: "finance",
+						toolName: "search_history",
+						input: { chat: "all", query: "budget" },
+					},
+				],
+			},
+			{
+				calls: [
+					{ toolCallId: "marketing", toolName: "search_workspace", input: { query: "launch" } },
+				],
+			},
+			{
+				calls: [
+					{
+						toolCallId: "create",
+						toolName: "create_project",
+						input: { workspace: workspaceId, name: "Friday budget approved", leadBotId: botId },
+					},
+				],
 			},
 		);
-		await workflow.completed();
-		expect(whileStopping).not.toContain("Finance decision.");
-		const chat = await chatsAs(sam).get(direct.chat.id);
-		expect(chat.messages).toContainEqual(
-			expect.objectContaining({ status: "cancelled", content: "" }),
-		);
-		expect(JSON.stringify(chat.messages)).not.toContain("Earlier draft.");
-		expect(delivered.map(({ event }) => event.content)).not.toContain("Finance decision.");
+		const ran = await loop.runTurn(direct, script);
+		expect(JSON.stringify(toolResultFor(script.requests[1], "finance"))).toContain("approved");
+		expect(JSON.stringify(toolResultFor(script.requests[2], "marketing"))).toContain("Friday");
+		const approvals = () => chatsAs(sam).approvals(workspaceId);
+		expect((await approvals()).waiting).toMatchObject([
+			{ call: { input: { name: "Friday budget approved" } } },
+		]);
 
-		await otherLoop.steps.step(run.request, principal, {
-			turnId: opened.turnId,
-			attempt: 0,
-			step: 0,
+		await loop.call(await chatsAs(admin).principal(), "projects.removeMember", {
+			projectId,
+			memberId: sam,
 		});
-		expect(await storedReply(opened.turnId)).toMatchObject({ content: "Other decision." });
+
+		expect(await approvals()).toEqual({ waiting: [], answered: [] });
+		expect(await storedTurn(ran.turnId)).toMatchObject({ status: "cancelled" });
 	});
 
 	it("withholds the model's answer when the asker loses access after a tool result", async () => {

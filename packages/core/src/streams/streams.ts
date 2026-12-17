@@ -426,13 +426,18 @@ export const make = Effect.gen(function* () {
 				),
 			);
 			if (!revoked.length) return batch;
-			return batch.filter(
-				({ event }) =>
-					(event.type === "message.completed" &&
-						event.status === "cancelled" &&
-						event.content === "") ||
-					!revoked.some(({ id }) => id === event.messageId),
-			);
+			return batch.flatMap((delivery): Delivery[] => {
+				const { event } = delivery;
+				if (!revoked.some(({ id }) => id === event.messageId)) return [delivery];
+				if (event.type === "message.failed" && typeof event.chatId === "string") {
+					return [{ ...delivery, event: streamEvent("chat.changed", { chatId: event.chatId }) }];
+				}
+				return event.type === "message.completed" &&
+					event.status === "cancelled" &&
+					event.content === ""
+					? [delivery]
+					: [];
+			});
 		});
 
 	/** The project the chat `chatId` is in, if it is in one. */

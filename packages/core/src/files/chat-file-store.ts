@@ -41,10 +41,13 @@ import {
 	blobDeletion,
 	chatFile,
 	message,
+	toolCall,
 	toolCallLongResult,
+	turn,
 	unsentAttachment,
 } from "../database/schema.ts";
 import { Ids, isUuid } from "../ids/ids.ts";
+import { turnKeepsResults } from "../proofs/runs-turn.ts";
 import { processLayer, Tier } from "../tiers.ts";
 
 /**
@@ -415,12 +418,7 @@ export const make = Effect.gen(function* () {
 			operation(
 				"resultFiles",
 				Effect.gen(function* () {
-					const rows = yield* query((db) =>
-						db
-							.select({ id: toolCallLongResult.id, toolCallId: toolCallLongResult.toolCallId })
-							.from(toolCallLongResult)
-							.where(eq(toolCallLongResult.chatId, chatId)),
-					);
+					const rows = yield* keptResults(chatId);
 					return new Map(rows.map(({ id, toolCallId }) => [toolCallId, id]));
 				}),
 			),
@@ -612,15 +610,26 @@ const findMessageFile = (chatId: string, fileId: string) =>
 		([found]): FoundFile | undefined => found,
 	);
 
+const keptResults = (chatId: string, fileId?: string) =>
+	query((db) =>
+		db
+			.select({ id: toolCallLongResult.id, toolCallId: toolCallLongResult.toolCallId })
+			.from(toolCallLongResult)
+			.innerJoin(toolCall, eq(toolCall.id, toolCallLongResult.toolCallId))
+			.innerJoin(turn, eq(turn.id, toolCall.turnId))
+			.where(
+				and(
+					eq(toolCallLongResult.chatId, chatId),
+					fileId ? eq(toolCallLongResult.id, fileId) : undefined,
+					turnKeepsResults(),
+				),
+			),
+	);
+
 /** A tool call's result kept in the chat. */
 const findToolCallLongResult = (chatId: string, fileId: string) =>
 	Effect.map(
-		query((db) =>
-			db
-				.select({ id: toolCallLongResult.id })
-				.from(toolCallLongResult)
-				.where(and(eq(toolCallLongResult.id, fileId), eq(toolCallLongResult.chatId, chatId))),
-		),
+		keptResults(chatId, fileId),
 		([found]): FoundFile | undefined => found && { id: found.id, name: undefined },
 	);
 

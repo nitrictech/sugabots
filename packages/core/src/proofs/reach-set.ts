@@ -7,7 +7,7 @@ import {
 } from "../authorization/access.ts";
 import { bot, project, projectBot } from "../database/schema.ts";
 import { among, outerColumn } from "../database/sql.ts";
-import type { Principal } from "../principal.ts";
+import type { Principal, TurnAdmission } from "../principal.ts";
 import { admittedProjectReach, botRemovalStarted } from "./facts.ts";
 import type { InWorkspace } from "./in-workspace.ts";
 import { defineProof, type Named, type Proof } from "./proof.ts";
@@ -90,6 +90,14 @@ const projectHasBot = (projectId: string | SQLWrapper, botId: SQLWrapper) =>
 				))
 	)`;
 
+/** A bot's original project determines who can read its configuration. */
+export const admittedBotProjects = (admission: TurnAdmission) =>
+	new Map(
+		Object.entries(admission.projects).flatMap(([id, { project, memberReaches }]) =>
+			project.defaultOf && memberReaches ? [[project.defaultOf.id, id] as const] : [],
+		),
+	);
+
 /** Admission limits a turn's reach. A saved grant never replaces the current access check. */
 function predicatesOf(principal: Principal) {
 	const live = currentPredicates(principal);
@@ -105,9 +113,7 @@ function predicatesOf(principal: Principal) {
 	const bots =
 		principal._tag === "AutomationRun"
 			? admission.chatProjectBotIds
-			: Object.values(admission.projects).flatMap(({ project, memberReaches }) =>
-					project.defaultOf && memberReaches ? [project.defaultOf.id] : [],
-				);
+			: [...admittedBotProjects(admission).keys()];
 	return {
 		reachesProject: (id: SQLWrapper) =>
 			sql<boolean>`(${among(id, projects)} and ${live.reachesProject(id)})`,

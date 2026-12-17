@@ -817,6 +817,15 @@ describe.skipIf(!process.env.DATABASE_URL)("following streams, which prove again
 			chatStream(chatId),
 			streamEvent("message.delta", { chatId, messageId, execution: 1, text: "Private", offset: 0 }),
 		);
+		await commit(
+			chatStream(chatId),
+			streamEvent("message.failed", {
+				chatId,
+				messageId,
+				error: "Private failure",
+			}),
+		);
+		expect(await chat.next()).toMatchObject({ event: streamEvent("chat.changed", { chatId }) });
 		const ended = streamEvent("message.completed", {
 			chatId,
 			messageId,

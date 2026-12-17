@@ -28,10 +28,15 @@ export interface RunsTurn<P, T> extends Proof<"RunsTurn", [P, T]> {
 
 const RunsTurnProof = defineProof("RunsTurn");
 
+/** A withdrawn reply's inputs and results stay hidden even if its chat is still readable. */
+export const turnKeepsResults = () =>
+	sql<boolean>`${turn.endRequested} is distinct from 'lost_reach'`;
+
 /** Queries over a turn and its placed chat. An automation runs independently of who approved a call. */
 export const turnHasAccess = () => sql<boolean>`(
-	${turn.endRequested} is distinct from 'lost_reach'
+	${turnKeepsResults()}
 	and ${botReachesProject(placedChat.projectId, turn.botId, turn.askerId)}
+	and not ${lostTurnSource()}
 	and case when ${turn.askerId} is null
 		then ${turn.askedByAutomation} and exists (
 			select 1 from ${project} as running_project
@@ -43,19 +48,19 @@ export const turnHasAccess = () => sql<boolean>`(
 	end
 )`;
 
-/**
- * A private answer may already contain work from any project it could search.
- * Only member bounds have an empty project bot list. Check these sources when
- * access changes, so streaming a reply doesn't scan the workspace per batch.
- */
-export const lostTurnSource = () => sql<boolean>`(
-	${turn.admission} -> 'chatProjectBotIds' = '[]'::jsonb and exists (
-		select 1 from jsonb_each(
-			(${turn.admission} -> 'projects') || coalesce(${turn.admission} -> 'projectGrants', '{}'::jsonb)
-		) as source
-		where source.value @> '{"memberReaches":true,"botReaches":true}'::jsonb
-			and not ${reachesProjectFor(sql`source.key::uuid`, turn.askerId)}
-	)
+// Before source tracking, admission stored the workspace role. A parked turn from
+// that version may replay a result from any project it could read.
+const turnSources = sql`case
+	when ${turn.admission} ? 'role' and ${turn.admission} -> 'chatProjectBotIds' = '[]'::jsonb
+	then (${turn.admission} -> 'projects') || coalesce(${turn.admission} -> 'projectGrants', '{}'::jsonb)
+	else ${turn.admission} -> 'sourceProjectIds'
+end`;
+
+/** Check returned sources when recording results and when access changes. */
+export const lostTurnSource = () => sql<boolean>`exists (
+	select 1 from jsonb_each(${turnSources}) as source
+	where (source.value = 'true'::jsonb or source.value @> '{"memberReaches":true,"botReaches":true}'::jsonb)
+		and not ${reachesProjectFor(sql`source.key::uuid`, turn.askerId)}
 )`;
 
 export const proveRunsTurn = <P, T>(principal: Named<P, Principal>, turnId: Named<T, string>) =>

@@ -19,6 +19,8 @@ export interface TurnAdmission {
 
 export interface StoredTurnAdmission extends TurnAdmission {
 	readonly projectGrants?: TurnAdmission["projects"];
+	/** Projects that supplied work to this turn. Recording a source never grants access. */
+	readonly sourceProjectIds?: Readonly<Record<string, true>>;
 }
 
 export interface AdmittedProject {

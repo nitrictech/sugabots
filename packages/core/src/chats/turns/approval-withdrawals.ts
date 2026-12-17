@@ -6,7 +6,7 @@ import { Context, DateTime, Duration, Effect, Layer } from "effect";
 import { type Database, query, transaction } from "../../database/database.ts";
 import { ACTIVE_TURN_STATUSES, chat, placedChat, toolCall, turn } from "../../database/schema.ts";
 import type { DoesStoredWork } from "../../proofs/does-stored-work.ts";
-import { lostTurnSource, turnHasAccess } from "../../proofs/runs-turn.ts";
+import { turnHasAccess, turnKeepsResults } from "../../proofs/runs-turn.ts";
 import type { HoldsWorkspaceLock } from "../../proofs/workspace-lock.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { awaitsDecisions } from "./lifecycle.ts";
@@ -45,8 +45,8 @@ export const make = Effect.gen(function* () {
 								eq(placedChat.workspaceId, lock.workspace.value),
 								or(inArray(turn.status, [...ACTIVE_TURN_STATUSES]), eq(turn.retrying, true)),
 								isNotNull(turn.admission),
-								sql`${turn.endRequested} is distinct from 'lost_reach'`,
-								or(not(turnHasAccess()), lostTurnSource()),
+								turnKeepsResults(),
+								not(turnHasAccess()),
 							),
 						)
 						.orderBy(asc(turn.botId), asc(turn.id))

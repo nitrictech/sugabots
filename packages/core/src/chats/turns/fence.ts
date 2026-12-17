@@ -1,11 +1,11 @@
 import { ResourceHidden, TurnEnded } from "@sugabots/contracts/errors/proofs";
 import { TurnExecutionSuperseded } from "@sugabots/contracts/errors/turns";
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import { Effect } from "effect";
 import { type Database, query } from "../../database/database.ts";
 import { ACTIVE_TURN_STATUSES, placedChat, turn } from "../../database/schema.ts";
 import type { Principal } from "../../principal.ts";
-import { type RunsTurn, turnHasAccess } from "../../proofs/runs-turn.ts";
+import { type RunsTurn, turnHasAccess, turnKeepsResults } from "../../proofs/runs-turn.ts";
 
 /**
  * A workflow that resumes elsewhere takes over by incrementing the
@@ -19,8 +19,7 @@ export const currentExecution = (proof: FencedProof) =>
 	);
 
 /** Cleanup can still end a revoked turn. Content writes cannot pass this check. */
-export const fenced = (proof: FencedProof) =>
-	and(currentExecution(proof), sql`${turn.endRequested} is distinct from 'lost_reach'`);
+export const fenced = (proof: FencedProof) => and(currentExecution(proof), turnKeepsResults());
 
 export type FencedProof = Pick<RunsTurn<unknown, unknown>, "execution"> & {
 	readonly turn: { readonly value: string };
