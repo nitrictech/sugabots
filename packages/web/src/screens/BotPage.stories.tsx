@@ -1171,13 +1171,15 @@ export const DetailsOnATablet = meta.story({
 const API = import.meta.env.VITE_API_URL as string;
 
 /** Growth Desk with the computer on, in a workspace that has computers. */
-const computerHandlers = (messages: Message[]) => [
+const computerHandlers = (messages: Message[], permissions = growthDesk.permissions) => [
 	// Before the app's own handlers, whose default has no computers.
 	http.get(`${import.meta.env.VITE_API_URL}/workspaces/:workspace/computer-providers/access`, () =>
 		HttpResponse.json({ enabled: true }),
 	),
 	...appHandlers({
-		bots: storyBots.map((bot) => (bot.id === growthDesk.id ? { ...bot, usesComputer: true } : bot)),
+		bots: storyBots.map((bot) =>
+			bot.id === growthDesk.id ? { ...bot, usesComputer: true, permissions } : bot,
+		),
 		messages: { [growthDesk.id]: messages },
 	}),
 ];
@@ -1253,6 +1255,28 @@ export const ComputerInUse = meta.story({
 		await expect(within(desktop).getByRole("button", { name: "Hand back" })).toBeVisible();
 		// Only the desktop beside the chat is connected while it is open.
 		await expect(canvas.queryByRole("article", { name: `${growthDesk.name}'s screen` })).toBeNull();
+	},
+});
+
+/** A member who can't resolve a chat reaches the active computer directly from the phone header. */
+export const ComputerInUseOnAPhone = meta.story({
+	globals: { viewport: { value: "iphone12", isRotated: false } },
+	beforeEach({ msw }) {
+		msw.use(
+			...computerHandlers([...saidInChat, browsing], {
+				...growthDesk.permissions,
+				resources: { ...growthDesk.permissions.resources, resolveChats: false },
+			}),
+		);
+	},
+	play: async ({ canvas }) => {
+		const computer = await canvas.findByRole("button", {
+			name: `${growthDesk.name} is using the computer. Open its desktop`,
+		});
+		await userEvent.click(computer);
+		await expect(
+			await screen.findByRole("button", { name: `Open ${growthDesk.name}'s computer full screen` }),
+		).toBeVisible();
 	},
 });
 

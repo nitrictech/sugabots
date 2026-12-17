@@ -34,9 +34,6 @@
 @utility pb-tab-bar {
 	padding-bottom: var(--tab-bar-space, 0px);
 }
-@utility pb-tab-bar-offset-3 {
-	padding-bottom: calc(var(--tab-bar-space, 0px) + 0.75rem);
-}
 @utility w-chat-pane {
 	width: clamp(320px, var(--pane-width, 440px), calc(100% - 360px));
 }

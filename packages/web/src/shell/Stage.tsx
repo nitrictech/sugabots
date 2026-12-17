@@ -3,8 +3,12 @@ import { ChevronLeft, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { useLeave } from "@/lib/back-navigation.ts";
 import { usePanelKeys } from "@/lib/panel-keys.ts";
-import { BackButton } from "@/ui/primitives/back-button.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
+import { Row, Stack } from "@/ui/primitives/layout.tsx";
+import { PageBackLink } from "@/ui/primitives/page-actions.tsx";
+import { Separator } from "@/ui/primitives/separator.tsx";
+import { Surface } from "@/ui/primitives/surface.tsx";
+import { Heading, Text } from "@/ui/primitives/typography.tsx";
 import { SidebarToggle } from "./SidebarToggle.tsx";
 import { StageFullScreen } from "./stage-full-screen.ts";
 
@@ -65,7 +69,7 @@ export function StageClose({ onClose }: { onClose: () => void }) {
 const TITLE_ROOM_BESIDE_TOOLBAR = "max-w-48 min-w-full";
 
 /** The space a stage leaves around what it shows. */
-export const STAGE_BODY_PADDING = "p-6 max-md:px-3 max-md:pt-4 max-md:pb-tab-bar-offset-3";
+export const STAGE_BODY_PADDING = "tab-bar-clearance p-6 max-md:px-3 max-md:pt-4 max-md:pb-3";
 
 /**
  * Something a bot made or is doing, opened large beside its chat or a
@@ -124,18 +128,19 @@ export function Stage({
 		return parent ? parent.onBack() : onClose();
 	});
 	return (
-		<section
+		<Surface
+			as="section"
 			aria-label={label}
 			data-full-screen={fullScreen?.on || undefined}
 			{...keys}
 			className={cn(
-				"group/stage flex min-h-0 min-w-0 flex-1 flex-col bg-background outline-none max-md:absolute max-md:inset-0 max-md:z-40",
+				"group/stage flex min-h-0 min-w-0 flex-1 flex-col max-md:absolute max-md:inset-0 max-md:z-40",
 				fullScreen?.on && "md:fixed md:inset-0 md:z-40",
 			)}
 		>
 			<header
 				className={cn(
-					"flex shrink-0 items-center gap-x-2 border-border border-b pr-3 pl-4 max-md:border-b-0 max-md:px-4 max-md:pt-safe-or-3 max-md:pb-2",
+					"relative flex shrink-0 items-center gap-x-2 pr-3 pb-px pl-4 max-md:px-4 max-md:pt-safe-or-3 max-md:pb-2",
 					showSidebarToggle && "md:gap-x-3",
 					toolbar ? "min-h-14 flex-wrap" : "h-14 max-md:h-auto",
 				)}
@@ -144,61 +149,67 @@ export function Stage({
 				{parent && <StageBack parent={parent} />}
 				{/* On a phone it covers the page it was opened from, so it goes back to it, as a phone's pages do. */}
 				{!parent && (
-					<BackButton
-						// Opened first, it is replaced, so Back from what shows does not return to it.
-						onClick={() => leave(() => onClose({ replace: true }))}
-						className="md:hidden"
-					/>
+					<div className="flex shrink-0 md:hidden">
+						<PageBackLink
+							compact
+							label="Back"
+							// Opened first, it is replaced, so Back from what shows does not return to it.
+							onClick={() => leave(() => onClose({ replace: true }))}
+						/>
+					</div>
 				)}
 				{navigation}
 				{!parent && <span className="contents max-md:hidden">{icon}</span>}
-				<div
+				<Stack
+					justify="center"
 					className={cn(
-						"flex min-w-0 flex-col justify-center leading-snug",
-						!navigation && "pl-1",
+						"min-w-0",
+						!navigation && "ms-1",
 						// Beside a toolbar the title takes the spare width, by growing far more than it.
 						toolbar ? "min-h-11 grow-999" : "flex-1",
 					)}
 				>
-					<div
-						className={cn(
-							"flex items-baseline gap-2.5",
-							toolbar ? TITLE_ROOM_BESIDE_TOOLBAR : "min-w-0",
-						)}
+					<Row
+						align="baseline"
+						gap={2.5}
+						className={toolbar ? TITLE_ROOM_BESIDE_TOOLBAR : "min-w-0"}
 					>
-						<h2
+						<Heading
+							level={2}
+							variant="subpage"
 							aria-label={label}
-							className={cn(
-								"m-0 font-medium text-sm text-foreground max-md:font-semibold max-md:text-base",
-								typeof title === "string" ? "truncate" : "min-w-0",
-							)}
+							className={typeof title === "string" ? "truncate" : "min-w-0"}
 						>
 							{title}
-						</h2>
-						{note && <span className="shrink-0 text-muted-foreground text-xs">{note}</span>}
-					</div>
+						</Heading>
+						{note && (
+							<Text size="xs" tone="muted" className="shrink-0">
+								{note}
+							</Text>
+						)}
+					</Row>
 					{byline && (
-						<p
-							className={cn(
-								"m-0 truncate text-muted-foreground text-xs",
-								toolbar && TITLE_ROOM_BESIDE_TOOLBAR,
-							)}
+						<Text
+							as="p"
+							size="xs"
+							tone="muted"
+							leading="auto"
+							className={cn("truncate", toolbar && TITLE_ROOM_BESIDE_TOOLBAR)}
 						>
 							{byline}
-						</p>
+						</Text>
 					)}
-				</div>
+				</Stack>
 				{actions}
-				<div
-					className={toolbar ? "flex min-h-11 flex-auto flex-wrap items-center gap-2" : "contents"}
-				>
+				<Row wrap gap={2} className={toolbar ? "min-h-11 flex-auto" : "contents"}>
 					{toolbar}
 					<StageClose onClose={() => onClose()} />
-				</div>
+				</Row>
+				<Separator className="absolute inset-x-0 bottom-0 max-md:hidden" />
 			</header>
 			<div className={cn("flex min-h-0 flex-1 flex-col", !bare && STAGE_BODY_PADDING)}>
 				<StageFullScreen value={fullScreen?.on ?? false}>{children}</StageFullScreen>
 			</div>
-		</section>
+		</Surface>
 	);
 }
