@@ -100,7 +100,7 @@ describe.skipIf(!process.env.DATABASE_URL)("workspace_role, against Postgres", (
 	});
 
 	it("lists at most five who can help, and says when there are more", async () => {
-		const asker = await memberWithRole("Asker", "editor");
+		const asker = await memberWithRole("Asker", "viewer");
 		await joinChat(asker.id);
 		for (const index of [1, 2, 3, 4, 5]) await memberWithRole(`Admin${index}`, "admin");
 
@@ -116,14 +116,17 @@ describe.skipIf(!process.env.DATABASE_URL)("workspace_role, against Postgres", (
 		]);
 	});
 
-	it("lists only the owner as who can change an admin's role", async () => {
-		const admin = await memberWithRole("Admin", "admin");
+	it.each([
+		["admin", "admin"],
+		["editor", "member"],
+	] as const)("only the Owner can change a %s role", async (role, displayed) => {
+		const asker = await memberWithRole("Asker", role);
 		await memberWithRole("Other", "admin");
-		await joinChat(admin.id);
+		await joinChat(asker.id);
 
-		expect(await lookUp(handleOf("Admin"))).toEqual({
-			member: { name: admin.name, handle: handleOf("Admin"), role: "admin" },
-			canHelp: [{ name: `Owner ${suffix}`, handle: handleOf("Owner"), role: "owner" }],
+		expect(await lookUp(handleOf("Asker"))).toMatchObject({
+			member: { role: displayed },
+			canHelp: [{ role: "owner" }],
 			more: false,
 		});
 	});

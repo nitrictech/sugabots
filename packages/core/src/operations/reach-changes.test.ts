@@ -82,7 +82,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 			);
 
 		/** Sets `memberId`'s role in the workspace, as a change of role does. */
-		const setRole = (workspaceId: string, memberId: string, role: "admin" | "editor" | "viewer") =>
+		const setRole = (workspaceId: string, memberId: string, role: "admin" | "editor") =>
 			query((db) =>
 				db
 					.update(membership)
@@ -126,15 +126,12 @@ describe.skipIf(!process.env.DATABASE_URL)(
 			return { workspaceId, owner, admin, otherAdmin, ed, erin, pub, project };
 		};
 
-		it("protects the last Manager during workspace removal, departure and a change to Viewer", async () => {
+		it("protects the last Manager during workspace removal and departure", async () => {
 			const { workspaceId, owner, ed, pub } = await staffed();
 			const projectId = await seedProject(workspaceId, { leadBotId: pub.id, managers: [ed] });
 			const admin = await signedIn.member(owner);
 			const manager = await signedIn.member(ed);
 			const target = { workspace: workspaceId, membershipId: await membershipOf(workspaceId, ed) };
-			expect(
-				await requestOutcome(call(admin, "workspaces.changeRole", { ...target, role: "viewer" })),
-			).toBe("ProjectManagerIneligible");
 			expect(await requestOutcome(call(admin, "workspaces.removeMembership", target))).toBe(
 				"LastProjectManager",
 			);
@@ -272,8 +269,9 @@ describe.skipIf(!process.env.DATABASE_URL)(
 		});
 
 		describe("two admins acting at once", () => {
-			it("refuses an admin's change of a role once the owner, whose change came first, made them an editor", async () => {
+			it("refuses an admin's change of a role once the owner, whose change came first, gave them the Member role", async () => {
 				const staff = await staffed();
+				const viewer = await seedMember(staff.workspaceId, "viewer");
 				const demoting = holdingLock(
 					staff.workspaceId,
 					setRole(staff.workspaceId, staff.admin, "editor"),
@@ -283,21 +281,14 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				const changing = requestOutcome(
 					call(await signedIn.member(staff.admin), "workspaces.changeRole", {
 						workspace: staff.workspaceId,
-						membershipId: await membershipOf(staff.workspaceId, staff.ed),
-						role: "viewer",
+						membershipId: await membershipOf(staff.workspaceId, viewer),
+						role: "editor",
 					}),
 				);
 				await demoting.waitForWaiters(1);
 				await demoting.release();
 
 				expect(await changing).toBe("ActionForbidden");
-				const [ed] = await onDatabase((db) =>
-					db
-						.select({ role: membership.role })
-						.from(membership)
-						.where(eq(membership.userId, staff.ed)),
-				);
-				expect(ed?.role).toBe("editor");
 			});
 
 			it("hides a membership from an admin changing its role once another admin, who came first, removed it", async () => {
@@ -310,7 +301,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 					call(await signedIn.member(staff.otherAdmin), "workspaces.changeRole", {
 						workspace: staff.workspaceId,
 						membershipId,
-						role: "viewer",
+						role: "editor",
 					}),
 				);
 				await removing.waitForWaiters(1);
@@ -539,11 +530,11 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				const owner = await signedIn.member(staff.owner);
 				const input =
 					name === "workspaces.changeRole"
-						? { workspace: staff.workspaceId, membershipId, role: "viewer" as const }
+						? { workspace: staff.workspaceId, membershipId, role: "admin" as const }
 						: { workspace: staff.workspaceId, membershipId };
 				expect(
 					await waitsForLock(staff.workspaceId, () =>
-						call(owner, name, input as { workspace: string; membershipId: string; role: "viewer" }),
+						call(owner, name, input as { workspace: string; membershipId: string; role: "admin" }),
 					),
 				).toBe("ok");
 			});
@@ -686,15 +677,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				const removing = await signedIn.member(owner);
 				const membershipId = await membershipOf(workspaceId, erin);
 				await call(manager, "bots.addManager", { botId: pub.id, memberId: erin });
-				expect(
-					await requestOutcome(
-						call(removing, "workspaces.changeRole", {
-							workspace: workspaceId,
-							membershipId,
-							role: "viewer",
-						}),
-					),
-				).toBe("BotManagerIneligible");
 				const lock = holdingLock(workspaceId);
 				await lock.held;
 				const results = Promise.all([

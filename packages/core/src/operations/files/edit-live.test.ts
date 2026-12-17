@@ -206,24 +206,23 @@ describe.skipIf(!process.env.DATABASE_URL)("a member's editor in a live document
 		expect(await vi.stillOpen()).toBe(true);
 	});
 
-	it("reconnects with read-only access after an editor becomes a viewer", async () => {
-		const world = await staffed();
-		const session = await signedIn.member(world.ed);
-		const before = await edit(session, world.file);
-		const admin = await signedIn.member(world.admin);
-		const memberships = await call(admin, "workspaces.memberships", { workspace: world.workspace });
-		const membership = memberships.find((row) => row.member.id === world.ed);
-		if (!membership) throw new Error("Missing editor membership");
-		await call(admin, "workspaces.changeRole", {
-			workspace: world.workspace,
+	it("reconnects a Viewer with write access after promotion to Member", async () => {
+		const { workspace, admin, vi, file } = await staffed();
+		const session = await signedIn.member(vi);
+		const before = await edit(session, file);
+		const administrator = await signedIn.member(admin);
+		const memberships = await call(administrator, "workspaces.memberships", { workspace });
+		const membership = memberships.find((row) => row.member.id === vi);
+		if (!membership) throw new Error("Missing Viewer membership");
+		await call(administrator, "workspaces.changeRole", {
+			workspace,
 			membershipId: membership.id,
-			role: "viewer",
+			role: "editor",
 		});
 		expect(await before.ends()).toBe(true);
-		const after = await edit(session, world.file);
-		const reader = await editorOver(after.joined, world.file);
-		expect(reader.authorizedScope).toBe("readonly");
-		reader.destroy();
+		const editor = await editorOver((await edit(session, file)).joined, file);
+		expect(editor.authorizedScope).toBe("read-write");
+		editor.destroy();
 	});
 
 	it("closes when its session ends", async () => {

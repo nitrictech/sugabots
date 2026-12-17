@@ -35,13 +35,17 @@ file backup.
 
 ## What changes
 
+- **Editor becomes Member.** Existing memberships and Editor invitations
+  keep the same permissions. Viewer access stays unchanged. Pending Viewer
+  invitations close. Review each one before inviting someone as a Member.
+  Reload open tabs and update API clients to send and read `member` in place
+  of `editor`.
 - **Shared pods become private projects** with the same members. Each bot of
   a shared pod becomes a private bot whose members are exactly the pod's
   members, and stays in the project. Open the new project to find the pod's
   shared chats and computer. To find a bot's own chats, files, connectors
   and automations, open that bot. A creator who was outside the pod at the time
-  of the upgrade stays outside the bot and can't manage it. The bot's other
-  members (except viewers), the owner or an admin can add them back.
+  of the upgrade stays outside the bot and can't manage it.
 - **Project memberships stay in place.** Existing project members who managed
   the project as workspace owners or admins become Managers. Other members
   become Contributors. Viewers keep their restrictions. New workspace admins

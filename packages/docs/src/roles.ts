@@ -72,7 +72,7 @@ export const roleAbilities: readonly RoleAbility[] = [
 	{
 		label: "Answer a request to add an allowed host",
 		roles: EVERYONE,
-		note: "Anyone for their own Personal Assistants, and anyone but a viewer for their other personal bots. Editors, in the own chats of a public or private bot that they made and can talk to. The owner and admins for public or private bots. Project Managers for project computers",
+		note: "Project Managers for project computers. For a Shared or restricted bot’s original computer, the Owner, Admins and the creator if they have access. For a Personal bot, only its creator. Legacy Viewers can approve for their own Personal Assistants",
 	},
 	{
 		label: "Create and edit documents and decks, including edits with a bot",
@@ -110,9 +110,16 @@ export const roleAbilities: readonly RoleAbility[] = [
 	{ label: "Connect models and web search", roles: ADMINISTRATORS },
 	{ label: "See what the workspace's models cost", roles: ADMINISTRATORS },
 	{ label: "Rename the workspace and set its time zone", roles: ADMINISTRATORS },
-	{ label: "Invite and manage editors and viewers", roles: ADMINISTRATORS },
-	{ label: "Make, unmake and remove admins", roles: ["owner"] },
-	{ label: "Hand over ownership", roles: ["owner"] },
+	{
+		label: "Invite members and manage existing Members and Viewers",
+		roles: ADMINISTRATORS,
+	},
+	{ label: "Invite, appoint, demote and remove Admins", roles: ["owner"] },
+	{
+		label: "Hand over ownership",
+		roles: ["owner"],
+		note: "To an Admin or someone with the Member role",
+	},
 	{ label: "Delete the workspace", roles: ["owner"] },
 ];
 

@@ -38,7 +38,7 @@ function member(n: number, name: string, email: string, role: string) {
 
 const rowan = member(1, "Rowan Ellis", "rowan@example.com", "owner");
 const jay = member(2, "Jay Young", "jay@nitric.io", "admin");
-const mara = member(3, "Mara Kent", "mara@nitric.io", "editor");
+const mara = member(3, "Mara Kent", "mara@nitric.io", "member");
 const sam = member(4, "Sam Park", "sam@nitric.io", "viewer");
 
 const manager = testProjectMember(rowan.member, "manager");
@@ -52,7 +52,7 @@ const HOUR_MS = 60 * 60 * 1000;
 const alex = {
 	id: "0199a3a0-0000-7000-8000-0000000000e1",
 	email: "alex@nitric.io",
-	role: "editor",
+	role: "member",
 	sentAt: new Date(Date.now() - 36 * HOUR_MS).toISOString(),
 	expiresAt: new Date(Date.now() + 12 * HOUR_MS).toISOString(),
 };
@@ -157,7 +157,7 @@ const meta = preview.meta({
 export const Managing = meta.story({
 	play: async ({ canvas }) => {
 		const mara = await canvas.findByRole("link", { name: /Mara Kent/ });
-		await expect(mara).toHaveTextContent("Editor");
+		await expect(mara).toHaveTextContent("Member");
 		await expect(canvas.getByRole("link", { name: /Rowan Ellis/ })).toHaveTextContent("(you)");
 		// Members and invitations are two requests, so the invitation is awaited.
 		await expect(await canvas.findByText("alex@nitric.io")).toBeInTheDocument();
@@ -185,7 +185,7 @@ export const Member = meta.story({
 	args: { selectedMembershipId: mara.id },
 	play: async ({ canvas }) => {
 		await expect(await canvas.findByRole("heading", { name: "Mara Kent" })).toBeInTheDocument();
-		await expect(canvas.getByRole("radio", { name: "Editor" })).toBeChecked();
+		await expect(canvas.getByRole("radio", { name: "Member" })).toBeChecked();
 		await expect(
 			await canvas.findByRole("switch", { name: "Mara Kent is in Revenue", checked: true }),
 		).toBeEnabled();
@@ -220,7 +220,7 @@ export const You = meta.story({
 	play: async ({ canvas }) => {
 		await expect(await canvas.findByRole("heading", { name: "Rowan Ellis" })).toBeInTheDocument();
 		await expect(canvas.getByText("Owner")).toBeInTheDocument();
-		await expect(canvas.queryByRole("radio", { name: "Editor" })).toBeNull();
+		await expect(canvas.queryByRole("radio", { name: "Member" })).toBeNull();
 		await expect(canvas.queryByRole("button", { name: "Leave workspace" })).toBeNull();
 		await expect(
 			canvas.getByText(/To leave, hand ownership over to somebody else first/),
@@ -228,17 +228,17 @@ export const You = meta.story({
 	},
 });
 
-/** An admin manages editors and viewers, but only the owner makes or unmakes an admin. */
+/** An Admin can promote an existing Viewer to Member. Only the Owner can appoint an Admin. */
 export const AdminManaging = meta.story({
 	args: {
 		canManageAdmins: false,
 		canHandOverOwnership: false,
 		currentUserId: jay.member.id,
-		selectedMembershipId: mara.id,
+		selectedMembershipId: sam.id,
 	},
 	play: async ({ canvas }) => {
-		await expect(await canvas.findByRole("radio", { name: "Editor" })).toBeChecked();
-		await expect(canvas.getByRole("radio", { name: "Viewer" })).toBeInTheDocument();
+		await expect(await canvas.findByText("Viewer (legacy)")).toBeInTheDocument();
+		await expect(canvas.getByRole("button", { name: "Promote to Member" })).toBeInTheDocument();
 		await expect(canvas.queryByRole("radio", { name: "Admin" })).toBeNull();
 		await expect(canvas.queryByRole("button", { name: /the owner$/ })).toBeNull();
 		await expect(canvas.getByRole("button", { name: "Remove from workspace" })).toBeInTheDocument();
@@ -282,8 +282,8 @@ export const Reading = meta.story({
 	args: { canManage: false, currentUserId: mara.member.id, selectedMembershipId: sam.id },
 	play: async ({ canvas }) => {
 		await expect(await canvas.findByRole("heading", { name: "Sam Park" })).toBeInTheDocument();
-		await expect(canvas.getByText("Viewer")).toBeInTheDocument();
-		await expect(canvas.queryByRole("radio", { name: "Viewer" })).toBeNull();
+		await expect(canvas.getByText("Viewer (legacy)")).toBeInTheDocument();
+		await expect(canvas.queryByRole("radio")).toBeNull();
 		await expect(
 			canvas.getByRole("switch", { name: "Sam Park is in Engineering" }),
 		).toHaveAttribute("aria-disabled", "true");

@@ -1,10 +1,11 @@
-import type { Connector } from "@sugabots/contracts";
+import type { AssignableWorkspaceRole, Connector } from "@sugabots/contracts";
 import type { InputOf, OutputOf, RequestOperationName } from "@sugabots/contracts/operations";
 import { and, eq, isNotNull } from "drizzle-orm";
 import { Effect, type Layer } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Accounts } from "../../accounts/accounts.ts";
 import {
+	addMembership,
 	seedAutomation,
 	seedBot,
 	seedModelProvider,
@@ -201,7 +202,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Membership, against Postgres", () =>
 		workspaceId: string,
 		inviterId: string,
 		invitee: { id: string; email: string },
-		role: "admin" | "editor" | "viewer" = "editor",
+		role: AssignableWorkspaceRole = "editor",
 	) {
 		const invitation = await run(inviterId, (m) =>
 			m.invite({
@@ -499,10 +500,10 @@ describe.skipIf(!process.env.DATABASE_URL)("Membership, against Postgres", () =>
 			await run(ada.id, (m) =>
 				m.invite({
 					workspace: workspace.id,
-					invitation: { email: bob.email, role: "viewer", resend: true },
+					invitation: { email: bob.email, role: "admin", resend: true },
 				}),
 			),
-		).toMatchObject({ id: first.id, role: "viewer" });
+		).toMatchObject({ id: first.id, role: "admin" });
 		expect(
 			await run(ada.id, (m) =>
 				m.invite({
@@ -575,7 +576,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Membership, against Postgres", () =>
 		const bob = await newMember("Bob");
 		const kim = await newMember("Kim");
 		const bobMembership = await join(workspace.id, ada.id, bob);
-		await join(workspace.id, ada.id, kim, "viewer");
+		await addMembership(workspace.id, kim.id, "viewer");
 
 		await run(ada.id, (m) =>
 			m.changeRole({
@@ -701,7 +702,8 @@ describe.skipIf(!process.env.DATABASE_URL)("Membership, against Postgres", () =>
 		const lee = await newMember("Lee");
 		await join(workspace.id, ada.id, bob, "admin");
 		const kimMembership = await join(workspace.id, ada.id, kim, "admin");
-		const leeMembership = await join(workspace.id, ada.id, lee);
+		await addMembership(workspace.id, lee.id, "viewer");
+		const leeMembership = await membershipOf(workspace.id, lee.id);
 
 		expect(
 			await run(bob.id, (m) =>
@@ -727,11 +729,10 @@ describe.skipIf(!process.env.DATABASE_URL)("Membership, against Postgres", () =>
 			),
 		).toEqual({ failed: "ActionForbidden" });
 
-		// Everybody who is not an administrator is still an administrator's to manage.
 		await run(bob.id, (m) =>
-			m.changeRole({ workspace: workspace.id, membershipId: leeMembership.id, role: "viewer" }),
+			m.changeRole({ workspace: workspace.id, membershipId: leeMembership.id, role: "editor" }),
 		);
-		expect(await membershipOf(workspace.id, lee.id)).toMatchObject({ role: "viewer" });
+		expect(await membershipOf(workspace.id, lee.id)).toMatchObject({ role: "editor" });
 
 		await run(ada.id, (m) =>
 			m.changeRole({ workspace: workspace.id, membershipId: kimMembership.id, role: "editor" }),
@@ -746,14 +747,17 @@ describe.skipIf(!process.env.DATABASE_URL)("Membership, against Postgres", () =>
 	it("hands over ownership without changing project membership", async () => {
 		const { ada, workspace } = await workspaceOfAda();
 		const bob = await newMember("Bob");
-		const bobMembership = await join(workspace.id, ada.id, bob, "viewer");
+		await addMembership(workspace.id, bob.id, "viewer");
 		const projectId = await newProject(workspace.id, "Launch", [ada.id]);
+		const target = {
+			workspace: workspace.id,
+			membershipId: (await membershipOf(workspace.id, bob.id)).id,
+		};
+		const handOver = () => run(ada.id, (m) => m.handOverOwnership(target));
 
-		expect(
-			await run(ada.id, (m) =>
-				m.handOverOwnership({ workspace: workspace.id, membershipId: bobMembership.id }),
-			),
-		).toBeUndefined();
+		expect(await handOver()).toEqual({ failed: "ActionForbidden" });
+		await run(ada.id, (m) => m.changeRole({ ...target, role: "editor" }));
+		expect(await handOver()).toBeUndefined();
 
 		expect(await membershipOf(workspace.id, bob.id)).toMatchObject({ role: "owner" });
 		expect(await membershipOf(workspace.id, ada.id)).toMatchObject({ role: "admin" });
@@ -1092,7 +1096,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Membership, against Postgres", () =>
 		const { ada, workspace } = await workspaceOfAda();
 		const bob = await newMember("Bob");
 		const eve = await newMember("Eve");
-		await join(workspace.id, ada.id, bob, "viewer");
+		await addMembership(workspace.id, bob.id, "viewer");
 
 		expect(await run(ada.id, (m) => m.access({ workspace: workspace.slug }))).toMatchObject({
 			role: "owner",

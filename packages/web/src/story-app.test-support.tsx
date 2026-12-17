@@ -10,6 +10,7 @@ import {
 	type ProjectChat,
 	type SystemBot,
 	type WorkspaceRole,
+	workspaceRoleName,
 } from "@sugabots/contracts";
 import {
 	connectorWithTools,
@@ -285,6 +286,7 @@ const noNotificationChoices: NotificationSettings = {
  * something else.
  */
 export function appHandlers(data: StoryAppData = {}): RequestHandler[] {
+	const role = workspaceRoleName(data.role ?? "owner");
 	const projects = data.projects ?? storyProjects;
 	const bots = data.bots ?? storyBots;
 	const messages = data.messages ?? {};
@@ -298,7 +300,7 @@ export function appHandlers(data: StoryAppData = {}): RequestHandler[] {
 			HttpResponse.json([
 				{
 					id: "0199a3a0-0000-7000-8000-0000000000d1",
-					role: data.role ?? "owner",
+					role,
 					member: storyMember,
 					joinedAt: "2026-09-01T00:00:00.000Z",
 				},
@@ -314,7 +316,7 @@ export function appHandlers(data: StoryAppData = {}): RequestHandler[] {
 		),
 		http.get(api("/workspaces/:workspace/me"), () =>
 			HttpResponse.json({
-				role: data.role ?? "owner",
+				role,
 				permissions: testWorkspacePermissions(data.role ?? "owner"),
 			}),
 		),

@@ -172,7 +172,7 @@ async function workspaceMadeBy(app: App, token: string, slug: string) {
 }
 
 function invite(app: App, token: string, workspaceId: string, email: string) {
-	return post(app, `/workspaces/${workspaceId}/invitations`, { email, role: "editor" }, token);
+	return post(app, `/workspaces/${workspaceId}/invitations`, { email, role: "member" }, token);
 }
 
 /** Signs somebody up and returns the session cookie they were given. */
@@ -235,7 +235,8 @@ it("allows the first sign-up on a closed server and keeps the user after their l
 	for (const workspace of [first, second]) {
 		const invited = await invite(app, ada, workspace.id, email);
 		expect(invited.status).toBe(201);
-		const { id } = (await invited.json()) as { id: string };
+		const { id, role } = (await invited.json()) as { id: string; role: string };
+		expect(role).toBe("member");
 		invitations.push(id);
 	}
 	const bob = await signUp(app, "Bob", email);
@@ -292,19 +293,20 @@ describe("accounts", () => {
 		expect(refused.status).toBe(401);
 	});
 
-	it("refuses an invitation to a role the product does not implement", async () => {
+	it("refuses invitations with unassignable or retired roles", async () => {
 		const unique = crypto.randomUUID().slice(0, 8);
 		const ada = await signUp(app, "Ada", `ada-${unique}@example.com`);
 		const workspace = await workspaceMadeBy(app, ada, `roles-${unique}`);
 
-		const invited = await post(
-			app,
-			`/workspaces/${workspace.id}/invitations`,
-			{ email: `kim-${unique}@example.com`, role: "owner" },
-			ada,
-		);
-
-		expect(invited.status).toBe(400);
+		for (const role of ["owner", "viewer", "editor", "guest"]) {
+			const invited = await post(
+				app,
+				`/workspaces/${workspace.id}/invitations`,
+				{ email: `kim-${unique}@example.com`, role },
+				ada,
+			);
+			expect(invited.status).toBe(400);
+		}
 	});
 
 	it("resets a forgotten password from the emailed link, ending every session", async () => {

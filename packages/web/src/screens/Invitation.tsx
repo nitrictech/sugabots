@@ -1,4 +1,4 @@
-import type { WorkspaceRole } from "@sugabots/contracts";
+import type { AssignableWorkspaceRole } from "@sugabots/contracts";
 import { isEmailUnverified } from "@sugabots/sdk";
 import { useQueryClient } from "@tanstack/react-query";
 import { Effect } from "effect";
@@ -39,7 +39,7 @@ export function Invitation({ id, onDone }: { id: string; onDone: () => Promise<v
 	const [pending, setPending] = useState<{
 		workspaceName: string;
 		inviterName: string;
-		role: WorkspaceRole;
+		role: AssignableWorkspaceRole;
 	}>();
 	const [error, setError] = useState<string>();
 	const [busy, setBusy] = useState(false);
@@ -134,7 +134,7 @@ export function Invitation({ id, onDone }: { id: string; onDone: () => Promise<v
 			}
 			subtitle={
 				pending &&
-				`${pending.inviterName} invited you as ${pending.role === "admin" ? "an admin" : `a ${pending.role}`}. A project's chats are seen by everyone in it.`
+				`${pending.inviterName} invited you as ${pending.role === "admin" ? "an Admin" : "a Member"}. A project's chats are seen by everyone in it.`
 			}
 		>
 			<Button size="lg" onClick={accept} disabled={busy || !pending} className="w-full">

@@ -172,7 +172,7 @@ const WORKSPACE_GRANTS: Record<WorkspaceRole, ReadonlySet<WorkspacePermission>> 
 	viewer: new Set<WorkspacePermission>(["workspace.read"]),
 };
 
-/** Existing workspace Viewers keep their restrictions until workspace roles migrate. */
+/** Only existing Viewers can hold this role. */
 const VIEWER_GRANTS: readonly ProjectPermission[] = [
 	"project.read",
 	"project.leave",
@@ -367,13 +367,7 @@ export function mayOnBot(actor: Actor, permission: BotPermission, bot: BotFacts)
 	return reaches && botTalkerGrants(role).has(permission);
 }
 
-/**
- * The role whose grants decide what `actor` may do with the bot: their own,
- * but on a Personal Assistant of their own at least an editor's, as a member
- * manages and runs their assistants whatever their role. Their other personal
- * bots keep their role's rules. Anything an assistant does for them elsewhere
- * still has only their own role.
- */
+/** A legacy Viewer has Member permissions on their own Personal Assistant only. */
 function roleOnBot(actor: Actor, bot: BotFacts): WorkspaceRole | undefined {
 	const ownAssistant = bot.assistantOf !== null && bot.createdById === actor.memberId;
 	return ownAssistant && actor.workspaceRole === "viewer" ? "editor" : actor.workspaceRole;
