@@ -257,7 +257,7 @@ interface FileDirectoryProps {
 export function FileBreadcrumb({ owner }: { owner: ResourceOwner }) {
 	return (
 		<nav aria-label="Breadcrumb" className="hidden min-w-0 max-w-2/5 items-center gap-1.5 md:flex">
-			<OwnerPageCrumb owner={owner} page="files" pageLinkClassName="ms-1.5" />
+			<OwnerPageCrumb owner={owner} page="files" />
 			<CrumbSeparator />
 		</nav>
 	);

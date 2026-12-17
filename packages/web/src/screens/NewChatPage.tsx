@@ -13,11 +13,10 @@ import {
 import { useSession } from "@/lib/session.ts";
 import { WatchingAvatar } from "@/shell/Bot.tsx";
 import { OwnerCrumb } from "@/shell/BotCrumb.tsx";
-import { SidebarToggle } from "@/shell/SidebarToggle.tsx";
+import { PageHeader } from "@/shell/Page.tsx";
 import { Row, Stack } from "@/ui/primitives/layout.tsx";
 import { Heading, Text } from "@/ui/primitives/typography.tsx";
 import { ChatComposer } from "./ChatComposer.tsx";
-import { backToOwner, PlainChatHeader } from "./ChatHeader.tsx";
 import { draftAudience, useChatBots } from "./chat-recipients.ts";
 import { composerReplies } from "./composer-replies.tsx";
 import { composerMentionable } from "./mentions.tsx";
@@ -71,12 +70,6 @@ export function NewChatPage({ owner }: { owner: ResourceOwner }) {
 			? { pending: membersQuery.isPending, retry: () => void membersQuery.refetch() }
 			: undefined,
 	);
-	// The page names itself in its middle; the header is kept on a phone for its Back.
-	const header = (
-		<div className="md:hidden">
-			<PlainChatHeader title="New chat" back={backToOwner(owner)} />
-		</div>
-	);
 	async function submit() {
 		setFailedDraft(undefined);
 		const sentFrom = historyEntryKey(router);
@@ -93,8 +86,11 @@ export function NewChatPage({ owner }: { owner: ResourceOwner }) {
 
 	return (
 		<div className="flex min-h-0 min-w-0 flex-1 flex-col">
-			{header}
-			<OwnerPageBar owner={owner} />
+			<PageHeader
+				title="New chat"
+				parent={<OwnerCrumb owner={owner} />}
+				place={{ kind: "owner", owner }}
+			/>
 			<div className="flex flex-chat-viewport flex-col items-center overflow-y-auto px-5 max-md:mb-chat md:justify-center-safe">
 				<div className="flex w-full max-w-3xl flex-col items-center max-md:min-h-0 max-md:flex-1 md:mb-24 md:short-view:mb-0">
 					{/* On phones the greeting gets only the space left above the composer. */}
@@ -195,19 +191,6 @@ function historyEntryKey(router: ReturnType<typeof useRouter>): string | undefin
 function useWaitingOnViewer(owner: ResourceOwner): number {
 	const chats = useProjectChats(resourceProjectId(owner)).data?.chats;
 	return (chats ?? []).filter(needsViewer).length;
-}
-
-/**
- * From a tablet up, the top of the page: its breadcrumb, the bot or project
- * alone, after the button that puts the sidebar away.
- */
-function OwnerPageBar({ owner }: { owner: ResourceOwner }) {
-	return (
-		<div className="hidden h-14 shrink-0 items-center pr-4 pl-4 md:flex">
-			<SidebarToggle />
-			<OwnerCrumb owner={owner} />
-		</div>
-	);
 }
 
 /** When a chat needs the viewer, give that work priority over starting a new one. */

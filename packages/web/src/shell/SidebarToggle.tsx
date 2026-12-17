@@ -6,8 +6,10 @@ import { useInShell } from "@/lib/sidebar-open.tsx";
 import { ApprovalsBadge } from "@/shell/ApprovalsBadge.tsx";
 import { useNestedSidebarOpen } from "@/shell/Sidebar.tsx";
 import { buttonVariants } from "@/ui/primitives/button.tsx";
+import { Row } from "@/ui/primitives/layout.tsx";
 import { Separator } from "@/ui/primitives/separator.tsx";
 import { SidebarTrigger, useSidebar } from "@/ui/primitives/sidebar.tsx";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/primitives/tooltip.tsx";
 
 /**
  * The start of a page's header from a tablet up: the button that puts the
@@ -23,14 +25,16 @@ function ShellSidebarToggle() {
 	const { isMobile, open } = useSidebar();
 	if (isMobile) return null;
 	return (
-		<>
-			<SidebarTrigger className="-ml-1" />
+		<Row gap={1.5} className="shrink-0">
+			<Tooltip>
+				<TooltipTrigger render={<SidebarTrigger className="-ml-1" aria-expanded={open} />} />
+				<TooltipContent side="bottom">
+					{open ? "Collapse sidebar" : "Expand sidebar"}
+				</TooltipContent>
+			</Tooltip>
 			{!open && <FoldedSidebarApprovals />}
-			<Separator
-				orientation="vertical"
-				className="mr-2 data-vertical:h-4 data-vertical:self-auto"
-			/>
-		</>
+			<Separator orientation="vertical" className="data-vertical:h-4 data-vertical:self-auto" />
+		</Row>
 	);
 }
 

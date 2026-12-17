@@ -118,6 +118,7 @@ export function Stage({
 	children: ReactNode;
 }) {
 	const { leave } = useLeave();
+	const showSidebarToggle = navigation && !fullScreen?.on;
 	const keys = usePanelKeys<HTMLElement>(() => {
 		if (fullScreen?.on) return fullScreen.onExit();
 		return parent ? parent.onBack() : onClose();
@@ -135,10 +136,11 @@ export function Stage({
 			<header
 				className={cn(
 					"flex shrink-0 items-center gap-x-2 border-border border-b pr-3 pl-4 max-md:border-b-0 max-md:px-4 max-md:pt-safe-or-3 max-md:pb-2",
+					showSidebarToggle && "md:gap-x-3",
 					toolbar ? "min-h-14 flex-wrap" : "h-14 max-md:h-auto",
 				)}
 			>
-				{navigation && !fullScreen?.on && <SidebarToggle />}
+				{showSidebarToggle && <SidebarToggle />}
 				{parent && <StageBack parent={parent} />}
 				{/* On a phone it covers the page it was opened from, so it goes back to it, as a phone's pages do. */}
 				{!parent && (
