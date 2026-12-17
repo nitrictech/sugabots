@@ -1343,6 +1343,7 @@ function firstBotMade(name: string) {
 		id: "0199a3a0-0000-7000-8000-0000000000c8",
 		name,
 		handle: name.toLowerCase(),
+		address: name.toLowerCase(),
 	};
 	client.api.bots.create.mockImplementation(() => {
 		client.api.bots.list.mockReturnValue(Effect.succeed([personalAssistant, made]));

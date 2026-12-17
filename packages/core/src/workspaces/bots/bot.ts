@@ -43,22 +43,21 @@ export function defaultProjectIdOf(botId: SQLWrapper): SQL<string> {
  * SQL for where the bot's pages are for the member `memberId`, to select from
  * the `bot` table beside it for {@link toBot}: its handle, or `~` and its id
  * where its handle doesn't name it alone for them. That is another member's
- * personal bot, as members' personal bots share handles, or their own once a
- * public or private bot has taken its handle, which then keeps it.
+ * personal bot, as members' personal bots share handles, or a public or
+ * private bot that has taken the handle of one of their own, which keeps it.
  */
 export function botAddressFor(memberId: string): SQL<string> {
 	return sql<string>`case
-		when ${bot.visibility} = 'personal' and (
-			${bot.createdById} is distinct from ${memberId}::uuid
-			or exists (
-				select 1 from ${bot} as handle_holder
-				where handle_holder.workspace_id = ${outerColumn(bot.workspaceId)}
-					and handle_holder.handle = ${outerColumn(bot.handle)}
-					and handle_holder.visibility <> 'personal'
-					and handle_holder.system_bot_key is null
-			)
+		when ${bot.visibility} = 'personal' and ${bot.createdById} is distinct from ${memberId}::uuid
+			then '~' || ${bot.id}
+		when ${bot.visibility} <> 'personal' and exists (
+			select 1 from ${bot} as members_own_bot
+			where members_own_bot.workspace_id = ${outerColumn(bot.workspaceId)}
+				and members_own_bot.handle = ${outerColumn(bot.handle)}
+				and members_own_bot.visibility = 'personal'
+				and members_own_bot.created_by_id = ${memberId}::uuid
 		)
-		then '~' || ${bot.id}
+			then '~' || ${bot.id}
 		else ${bot.handle}
 	end`;
 }
