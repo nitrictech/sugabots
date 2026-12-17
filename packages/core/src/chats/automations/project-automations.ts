@@ -30,7 +30,7 @@ import type {
 	WebhookSecretTooShort,
 } from "@sugabots/contracts/errors/automations";
 import type { InvalidCursor } from "@sugabots/contracts/errors/chat-reads";
-import { ApprovalNeeded } from "@sugabots/contracts/errors/proofs";
+import { ApprovalNeeded, type ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { Context, Effect, Layer } from "effect";
 import { serviceOperations } from "../../database/database.ts";
 import type { Approved } from "../../proofs/approved.ts";
@@ -55,7 +55,7 @@ import { type FenceRefusal, holdTurnOf } from "../turns/turns.ts";
 import { findSoleRoutineId, type RoutineInput, type Scope } from "./automation.ts";
 import { automationsOf, projectRunsPage, restrictableAutomations } from "./automation-view.ts";
 import { makeAcceptWebhook, type WebhookAnswer } from "./automation-webhooks.ts";
-import { type Defined, makeAutomationWrites } from "./automation-writes.ts";
+import { type Defined, holdMembership, makeAutomationWrites } from "./automation-writes.ts";
 import { AutomationStore } from "./store.ts";
 import type { Delivery } from "./webhook-auth.ts";
 
@@ -94,6 +94,7 @@ export interface Interface {
 		input: NewAutomation,
 	) => Effect.Effect<
 		Defined,
+		| ResourceHidden
 		| AutomationNameTaken
 		| InvalidRoutineSchedule
 		| WebhookSecretTooShort
@@ -108,7 +109,7 @@ export interface Interface {
 		approved: Approved<P, X, [J], "automations.createWithRoutine">,
 	) => Effect.Effect<
 		Automation,
-		ApprovalNeeded | AutomationNameTaken | InvalidRoutineSchedule | FenceRefusal
+		ResourceHidden | ApprovalNeeded | AutomationNameTaken | InvalidRoutineSchedule | FenceRefusal
 	>;
 	/**
 	 * Changes an automation's own settings. Pausing it stops its routines;
@@ -120,7 +121,10 @@ export interface Interface {
 		target: ReachesProjectAutomation<P, J, A>,
 		member: SignedInUser<P>,
 		input: AutomationUpdate,
-	) => Effect.Effect<Defined, AutomationNotFound | AutomationNameTaken | InvalidRoutineSchedule>;
+	) => Effect.Effect<
+		Defined,
+		ResourceHidden | AutomationNotFound | AutomationNameTaken | InvalidRoutineSchedule
+	>;
 	readonly findSoleRoutineId: <P, J, A>(
 		target: ReachesProjectAutomation<P, J, A>,
 	) => Effect.Effect<string | null, TriggerSetInSettings>;
@@ -134,6 +138,7 @@ export interface Interface {
 		approved: Approved<P, X, [J, A], "automations.updateInChat">,
 	) => Effect.Effect<
 		Automation,
+		| ResourceHidden
 		| ApprovalNeeded
 		| AutomationNotFound
 		| AutomationNameTaken
@@ -235,7 +240,7 @@ export interface Interface {
 		requestId: string,
 	) => Effect.Effect<
 		AcceptedRun,
-		AutomationNotFound | AutomationTriggerConflict | AutomationTriggerRejected
+		ResourceHidden | AutomationNotFound | AutomationTriggerConflict | AutomationTriggerRejected
 	>;
 	/**
 	 * A page of the runs of every automation of the project, the latest to
@@ -295,7 +300,7 @@ export const make = Effect.gen(function* () {
 					projectOf(canManage.reach),
 					{ createdById: member.userId, createdByBotId: null },
 					input,
-					Effect.void,
+					holdMembership(canManage.reach.workspace, member.userId),
 				),
 			),
 
@@ -313,18 +318,25 @@ export const make = Effect.gen(function* () {
 					},
 					{ name, instructions },
 					cronRoutine(routineExpression, timeZone),
-					holdTurnOf(approved.principal.value),
+					holdForBot(canManage),
 				),
 			);
 		},
 
-		update: (_canManage, automation, target, _member, input) =>
-			operation("update", writes.update(scopeOf(target, automation.value), input, Effect.void)),
+		update: (_canManage, automation, target, member, input) =>
+			operation(
+				"update",
+				writes.update(
+					scopeOf(target, automation.value),
+					input,
+					holdMembership(target.workspace, member.userId),
+				),
+			),
 
 		findSoleRoutineId: (target) =>
 			operation("findSoleRoutineId", findSoleRoutineId(target.automation.value)),
 
-		updateInChat: (_canManage, automation, target, approved) => {
+		updateInChat: (canManage, automation, target, approved) => {
 			const { name, instructions, paused, routineExpression } = approved.input;
 			const input: AutomationUpdate = {
 				name,
@@ -332,7 +344,7 @@ export const make = Effect.gen(function* () {
 				state: paused === undefined ? undefined : paused ? "paused" : "enabled",
 			};
 			const scope = scopeOf(target, automation.value);
-			const fence = holdTurnOf(approved.principal.value);
+			const fence = holdForBot(canManage);
 			return operation(
 				"updateInChat",
 				Effect.gen(function* () {
@@ -425,6 +437,12 @@ export const layerNoDeps = processLayer(Layer.effect(Service, make));
  * (`AutomationRuns`), which the chat services' composition provides.
  */
 export const layer = layerNoDeps.pipe(Layer.provide([AutomationStore.layer, ChatStore.layer]));
+
+const holdForBot = <P, J>({ member, reach }: CanManageProject<P, J>) =>
+	Effect.andThen(
+		holdMembership(reach.workspace, member.actor.memberId),
+		holdTurnOf(reach.principal.value),
+	);
 
 /** The automation `automationId` of the project `reach` was proved for. */
 function scopeOf<J>(

@@ -41,7 +41,7 @@ import {
 } from "@sugabots/contracts/errors/workspace";
 import { and, asc, eq, gt, sql } from "drizzle-orm";
 import { Context, DateTime, Duration, Effect, Layer } from "effect";
-import { pauseDepartingMembersAutomations } from "../../chats/automations/store.ts";
+import { AutomationSettlement } from "../../chats/automations/settlement.ts";
 import { Turns } from "../../chats/turns/turns.ts";
 import { ProjectComputers } from "../../computers/project-computers.ts";
 import {
@@ -242,6 +242,7 @@ export const make = Effect.gen(function* () {
 	const ids = yield* Ids.Service;
 	const outbox = yield* EventOutbox.Service;
 	const withdrawals = yield* Turns.ApprovalWithdrawals.Service;
+	const runs = yield* AutomationSettlement.Service;
 
 	/** Records, in the transaction that changed it, that `memberId`'s place in the workspace changed. */
 	const membershipChanged = (workspaceId: string, memberId: string) =>
@@ -256,7 +257,7 @@ export const make = Effect.gen(function* () {
 		);
 
 	const forgetDepartingMember = (departing: { workspaceId: string; memberId: string }) =>
-		Effect.andThen(memberSignIns.forget(departing), pauseDepartingMembersAutomations(departing));
+		Effect.andThen(memberSignIns.forget(departing), runs.stopRuns(departing));
 
 	const revokeMembership = (departing: { workspaceId: string; memberId: string }) =>
 		Effect.gen(function* () {

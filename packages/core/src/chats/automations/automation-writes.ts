@@ -26,7 +26,7 @@ import {
 	WebhookSecretRestricted,
 	WebhookSecretTooShort,
 } from "@sugabots/contracts/errors/automations";
-import { ApprovalNeeded } from "@sugabots/contracts/errors/proofs";
+import { ApprovalNeeded, ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { and, eq } from "drizzle-orm";
 import { DateTime, Effect } from "effect";
 import type { Actor } from "../../authorization/permissions.ts";
@@ -35,6 +35,7 @@ import type * as schema from "../../database/schema.ts";
 import { automation, automationTrigger, connector } from "../../database/schema.ts";
 import { administers } from "../../proofs/facts.ts";
 import { Secrets } from "../../secrets/secrets.ts";
+import { inWorkspaceUnderMembershipLock } from "../../workspaces/membership/member-reads.ts";
 import { makeAcceptTrigger } from "./acceptance.ts";
 import {
 	automationWithTriggers,
@@ -62,6 +63,14 @@ interface Maker {
 	readonly createdById: string;
 	readonly createdByBotId: string | null;
 }
+
+/** A departure must see the new work to pause it, or finish first and refuse the write. */
+export const holdMembership = (workspaceId: string, memberId: string) =>
+	Effect.gen(function* () {
+		if (!(yield* inWorkspaceUnderMembershipLock(workspaceId, memberId))) {
+			return yield* new ResourceHidden({ resource: "project" });
+		}
+	});
 
 /** The writes, built over the automation store and the secrets cipher. */
 export const makeAutomationWrites = Effect.gen(function* () {
@@ -468,11 +477,12 @@ export const makeAutomationWrites = Effect.gen(function* () {
 			mayResumeAfterFailures: boolean,
 		): Effect.Effect<
 			AcceptedRun,
-			AutomationNotFound | AutomationTriggerConflict | AutomationTriggerRejected,
+			ResourceHidden | AutomationNotFound | AutomationTriggerConflict | AutomationTriggerRejected,
 			Database
 		> =>
 			transaction(
 				Effect.gen(function* () {
+					yield* holdMembership(scope.workspaceId, requestedByMemberId);
 					const accepted = yield* acceptTrigger({
 						...scope,
 						triggerId: null,

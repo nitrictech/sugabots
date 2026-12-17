@@ -20,6 +20,7 @@ import { Context, Effect, Layer, type Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { Accounts } from "../../accounts/accounts.ts";
+import { addMembership, seedMember } from "../../authentication/seed.test-support.ts";
 import { query } from "../../database/database.ts";
 import { EventBus } from "../../database/events/bus.ts";
 import { EventStore } from "../../database/events/store.ts";
@@ -52,7 +53,7 @@ import { asMember } from "../../operations/chats/testing.ts";
 import { layer as operationsLayer } from "../../operations/layer.ts";
 import type { Call } from "../../operations/operation.ts";
 import { Operations } from "../../operations/registry.ts";
-import { servedOperations } from "../../operations/testing.ts";
+import { operationOutcome, servedOperations } from "../../operations/testing.ts";
 import type { UserSession } from "../../principal.ts";
 import { authenticators, principals } from "../../proofs/world.test-support.ts";
 import { Models } from "../../providers/models/models.ts";
@@ -1531,14 +1532,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 	});
 
 	describe("who reaches an automation", () => {
-		/** A member with `role` in the workspace. */
-		const somebody = async (role: "admin" | "editor") => {
-			const somebody = await createTestUser(
-				{ name: role, email: `${role}-${crypto.randomUUID()}@example.com` },
-				{ workspaceId, role },
-			);
-			return somebody.id;
-		};
+		const somebody = (role: "admin" | "editor") => seedMember(workspaceId, role);
 		const anAutomationWithARun = async () => {
 			const created = await automations.create(
 				{ projectId: ownProjectId },
@@ -1611,17 +1605,23 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 			await expect(outsider.list({ projectId: ownProjectId })).rejects.toThrow(ResourceHidden);
 		});
 
-		it("keeps a Shared bot’s personal run and approval private to the member", async () => {
-			const editor = await somebody("editor");
-			const member = asMember(call, editor);
-			const { projectId } = await member.openBot(botId);
-			const mine = automationsAs(editor);
+		async function startPrivateRun(userId: string) {
+			const { projectId } = await asMember(call, userId).openBot(botId);
+			const mine = automationsAs(userId);
 			const { automation } = await mine.create(
 				{ projectId },
 				{ name: "My report", instructions: "Run.", triggers: [{ kind: "webhook" }] },
 			);
-			await mine.run({ projectId, automationId: automation.id, requestId: crypto.randomUUID() });
-			const { pending } = await startAndParkRun(automation.id);
+			const target = { projectId, automationId: automation.id };
+			await mine.run({ ...target, requestId: crypto.randomUUID() });
+			return target;
+		}
+
+		it("keeps a Shared bot’s personal run and approval private to the member", async () => {
+			const editor = await somebody("editor");
+			const member = asMember(call, editor);
+			const { automationId } = await startPrivateRun(editor);
+			const { pending } = await startAndParkRun(automationId);
 			const decision = { toolCallId: pending.id, decision: "allow_once" as const };
 			const admin = asMember(call, memberId);
 			expect((await admin.approvals(workspaceId)).waiting).toEqual([]);
@@ -1630,6 +1630,66 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 				{ call: { id: pending.id } },
 			]);
 			await member.decide(decision);
+		});
+
+		it("stops private runs and withdraws approvals on departure without resuming on return", async () => {
+			const editor = await somebody("editor");
+			const mine = automationsAs(editor);
+			const target = await startPrivateRun(editor);
+			await startAndParkRun(target.automationId);
+			await mine.run({ ...target, requestId: crypto.randomUUID() });
+			const other = await startPrivateRun(memberId);
+
+			await call(await signIn(editor), "workspaces.leave", { workspace: workspaceId });
+			await addMembership(workspaceId, editor, "editor");
+			expect(await mine.list(target)).toMatchObject([{ state: "paused" }]);
+			expect((await mine.listProjectRuns(target)).items).toMatchObject([
+				{ state: "cancelled" },
+				{ state: "cancelled" },
+			]);
+			expect((await asMember(call, editor).approvals(workspaceId)).waiting).toEqual([]);
+			expect(await automations.list(other)).toMatchObject([{ state: "enabled" }]);
+			expect(await runsOf(other)).toMatchObject([{ state: "queued" }]);
+		});
+
+		it("refuses a late start, resume or creation while removing a member", async () => {
+			const editor = await somebody("editor");
+			const session = await signIn(editor);
+			const target = await startPrivateRun(editor);
+			const members = await call(await signIn(memberId), "workspaces.memberships", {
+				workspace: workspaceId,
+			});
+			const removed = members.find((row) => row.member.id === editor);
+			if (!removed) throw new Error("Expected the editor to be a member");
+
+			// Let the requests pass their first permission check while removal waits to pause the automation.
+			const triggers = holdTransaction(lockTriggers(target.automationId));
+			await triggers.held;
+			const removing = call(await signIn(memberId), "workspaces.removeMembership", {
+				workspace: workspaceId,
+				membershipId: removed.id,
+			});
+			await triggers.waitForWaiters(1);
+			const late = Promise.all([
+				operationOutcome(call, session, "automations.run", {
+					...target,
+					requestId: crypto.randomUUID(),
+				}),
+				operationOutcome(call, session, "automations.update", {
+					...target,
+					changes: { state: "enabled" },
+				}),
+				operationOutcome(call, session, "automations.create", {
+					projectId: target.projectId,
+					name: "New report",
+					instructions: "Summarize the week.",
+					triggers: [],
+				}),
+			]);
+			await triggers.waitForWaiters(4);
+			await triggers.release();
+			await removing;
+			expect(await late).toEqual(["ResourceHidden", "ResourceHidden", "ResourceHidden"]);
 		});
 
 		it("refuses an editor the approval an automation's run asks for, which only an administrator gives", async () => {
