@@ -641,7 +641,6 @@ function ChatMessage({
 								botName={bot.name}
 								onOpen={onOpenFile}
 								previews={previews}
-								className="pt-1"
 							/>
 						)}
 						{sideLines}

@@ -105,13 +105,6 @@
 		"<button> classes": 2,
 		"<div> classes": 6
 	},
-	"packages/web/src/screens/FileCards.tsx": {
-		"<article> classes": 8,
-		"<button> classes": 7,
-		"<div> classes": 3,
-		"<span> classes": 11,
-		"<ul> classes": 2
-	},
 	"packages/web/src/screens/FileChatPanel.tsx": {
 		"<aside> classes": 4,
 		"<button> classes": 5,
