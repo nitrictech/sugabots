@@ -6,10 +6,12 @@ import {
 	canBeManager,
 	INVITATION_LIFETIME_DAYS,
 	type InvitationPreview,
+	type ManagerReplacement,
 	type Membership,
 	type MembershipDeparture,
 	type NewWorkspace,
 	type NewWorkspaceInvitation,
+	type RequiredReplacement,
 	streamEvent,
 	type Workspace,
 	type WorkspaceAccess,
@@ -29,6 +31,7 @@ import {
 	AlreadyInvited,
 	AlreadyInWorkspace,
 	EmailUnverified,
+	type InvalidManagerReplacements,
 	MembershipRemovalPending,
 	OwnerStays,
 	SlugShapedLikeUuid,
@@ -61,11 +64,12 @@ import type { DeletionStarted, ProjectDeletionStarted } from "../../proofs/delet
 import type { HoldsInvitation } from "../../proofs/holds-invitation.ts";
 import type { IsMember } from "../../proofs/is-member.ts";
 import type {
-	CanChangeMembership,
+	CanChangeRole,
 	CanDeleteWorkspace,
 	CanHandOverOwnership,
 	CanInvite,
 	CanLeaveWorkspace,
+	CanRemoveMember,
 } from "../../proofs/membership-changes.ts";
 import type { Named } from "../../proofs/proof.ts";
 import { workspacePermissionsShown } from "../../proofs/shown-permissions.ts";
@@ -82,6 +86,7 @@ import { processLayer, Tier } from "../../tiers.ts";
 import { BotStore } from "../bots/bot-store.ts";
 import { StarterBots } from "../bots/starter-bots.ts";
 import { ProjectStore } from "../projects/project-store.ts";
+import { assignReplacements, requiredReplacements } from "./manager-replacements.ts";
 import { assistantProjectsFor, membershipOf } from "./member-reads.ts";
 
 /**
@@ -122,24 +127,36 @@ export interface Interface {
 		member: IsMember<P>,
 		canRead: CanReadWorkspace<P, W>,
 	) => Effect.Effect<readonly Membership[]>;
-	/** Gives the member the role their proof says. A proof of a removal is a defect here. */
+	/** Gives the member the role their proof says. */
 	readonly changeRole: <P, W, U>(
-		canChange: CanChangeMembership<P, W, U>,
+		canChange: CanChangeRole<P, W, U>,
 	) => Effect.Effect<void, ProjectManagerIneligible | BotManagerIneligible, Transaction>;
+	readonly requiredReplacements: <P, W, U>(
+		canRemove: CanRemoveMember<P, W, U>,
+	) => Effect.Effect<readonly RequiredReplacement[], never, Transaction>;
 	/**
 	 * Takes the member out. Their Personal Assistants, pins and project
 	 * memberships go with them, and so does what signs in as them (see
 	 * `MemberSignIns`); nobody is removed while a model provider signs in with
 	 * their subscription. Approvals their Personal Assistants are waiting for
 	 * are withdrawn first, since they were the only one who could decide them.
-	 * A proof of a role change is a defect here.
 	 */
 	readonly beginRemoval: <P, W, U>(
 		lock: HoldsWorkspaceLock<P, W>,
-		canChange: CanChangeMembership<P, W, U>,
+		canRemove: CanRemoveMember<P, W, U>,
 	) => Effect.Effect<
 		MembershipDeparture,
 		LastProjectManager | LastBotManager | SubscriptionInUse,
+		Transaction
+	>;
+	/** Assigns only the Managers needed for this removal and commits both changes together. */
+	readonly removeWithReplacements: <P, W, U>(
+		lock: HoldsWorkspaceLock<P, W>,
+		canRemove: CanRemoveMember<P, W, U>,
+		replacements: readonly ManagerReplacement[],
+	) => Effect.Effect<
+		MembershipDeparture,
+		LastProjectManager | LastBotManager | SubscriptionInUse | InvalidManagerReplacements,
 		Transaction
 	>;
 	/**
@@ -332,6 +349,16 @@ export const make = Effect.gen(function* () {
 			);
 		});
 
+	const removeMember = <P, W, U>(
+		lock: HoldsWorkspaceLock<P, W>,
+		canRemove: CanRemoveMember<P, W, U>,
+	) =>
+		recordDeparture(lock, {
+			workspaceId: canRemove.workspace.value,
+			memberId: canRemove.member.value,
+			actorId: canRemove.actorId,
+		});
+
 	return Service.of({
 		rename: (isMember, name) =>
 			operation(
@@ -460,9 +487,6 @@ export const make = Effect.gen(function* () {
 				Effect.gen(function* () {
 					yield* Transaction;
 					const { change } = canChange;
-					if (change.kind !== "role") {
-						return yield* Effect.die(new Error("A role change was given a removal's proof"));
-					}
 					const workspaceId = canChange.workspace.value;
 					if (!canBeManager(change.role)) {
 						yield* projects.requireNoManagedProjects(workspaceId, canChange.member.value);
@@ -473,20 +497,18 @@ export const make = Effect.gen(function* () {
 				}),
 			),
 
-		beginRemoval: (lock, canChange) =>
+		requiredReplacements: (canRemove) =>
+			operation("requiredReplacements", requiredReplacements(canRemove)),
+
+		beginRemoval: (lock, canRemove) => operation("beginRemoval", removeMember(lock, canRemove)),
+
+		removeWithReplacements: (lock, canRemove, replacements) =>
 			operation(
-				"beginRemoval",
+				"removeWithReplacements",
 				Effect.gen(function* () {
-					yield* Transaction;
-					if (canChange.change.kind !== "removal") {
-						return yield* Effect.die(new Error("A removal was given a role change's proof"));
-					}
-					const removed = {
-						workspaceId: canChange.workspace.value,
-						memberId: canChange.member.value,
-						actorId: canChange.actorId,
-					};
-					return yield* recordDeparture(lock, removed);
+					const changes = yield* assignReplacements(canRemove, replacements);
+					yield* outbox.publish(changes);
+					return yield* removeMember(lock, canRemove);
 				}),
 			),
 

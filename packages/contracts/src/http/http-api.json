@@ -2761,6 +2761,44 @@
 				"SubscriptionInUse": 409
 			}
 		},
+		"workspaces.removeWithReplacements": {
+			"route": "POST /workspaces/:workspace/memberships/:membershipId/remove",
+			"answers": [
+				200
+			],
+			"params": {
+				"workspace": "string",
+				"membershipId": "uuid"
+			},
+			"query": {},
+			"body": {
+				"replacements": "[{ kind: \"project\" | \"bot\"; id: uuid; successorMembershipId: uuid }]"
+			},
+			"errors": {
+				"ActionForbidden": 403,
+				"InvalidManagerReplacements": 409,
+				"LastBotManager": 409,
+				"LastProjectManager": 409,
+				"ResourceHidden": 404,
+				"SubscriptionInUse": 409
+			}
+		},
+		"workspaces.requiredReplacements": {
+			"route": "GET /workspaces/:workspace/memberships/:membershipId/manager-replacements",
+			"answers": [
+				200
+			],
+			"params": {
+				"workspace": "string",
+				"membershipId": "uuid"
+			},
+			"query": {},
+			"body": {},
+			"errors": {
+				"ActionForbidden": 403,
+				"ResourceHidden": 404
+			}
+		},
 		"workspaces.search": {
 			"route": "POST /workspaces/:workspace/search",
 			"answers": [

@@ -54,14 +54,14 @@ describe("the workspace operations the permission table leaves out", () => {
 		await closeDatabase();
 	});
 
-	it("hides a missing or foreign workspace membership from role changes", async () => {
+	it("requires a current membership ID in this workspace for role changes", async () => {
 		const foreign = await seedMember(world.b.workspace, "editor");
 		const [row] = await onDatabase((db) =>
 			db.select({ id: membership.id }).from(membership).where(eq(membership.memberId, foreign)),
 		);
 		if (!row) throw new Error("Expected the foreign membership");
 
-		for (const membershipId of [row.id, crypto.randomUUID()]) {
+		for (const membershipId of [row.id, a.ed, crypto.randomUUID()]) {
 			await expect(
 				call(who.admin, "workspaces.changeRole", {
 					workspace: a.workspace,

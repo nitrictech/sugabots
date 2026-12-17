@@ -158,7 +158,7 @@ export class LastBotManager
 		return "The last Manager must stay on the Shared bot";
 	}
 	get userMessage() {
-		return userText`The last Manager of a Shared bot must appoint another Manager before they can leave or be removed.`;
+		return userText`Choose another Manager first. Every Shared bot needs at least one Manager.`;
 	}
 }
 
