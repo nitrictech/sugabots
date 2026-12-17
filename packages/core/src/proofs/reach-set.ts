@@ -135,11 +135,11 @@ function admittedPredicates(
 /** The predicates for `principal`, before each is kept to the workspace. */
 function predicatesOf(principal: Principal) {
 	switch (principal._tag) {
-		case "MemberSession":
+		case "UserSession":
 			return {
-				reachesProject: (projectId: SQLWrapper) => reachesProjectFor(projectId, principal.member),
-				reachesChat: (chat: ChatColumns) => reachesChatFor(chat, principal.member),
-				reachesBot: (botId: SQLWrapper) => reachesBotFor(botId, principal.member),
+				reachesProject: (projectId: SQLWrapper) => reachesProjectFor(projectId, principal.userId),
+				reachesChat: (chat: ChatColumns) => reachesChatFor(chat, principal.userId),
+				reachesBot: (botId: SQLWrapper) => reachesBotFor(botId, principal.userId),
 			};
 		case "BotForAsker": {
 			if (principal.admission) return admittedPredicates(principal, principal.admission);
@@ -225,8 +225,8 @@ export const proveReachSet = <P, W>(inWorkspace: InWorkspace<P, W>): ReachSet<P,
 		hearsAboutBot: (botId: SQLWrapper) => {
 			const principal = inWorkspace.principal.value;
 			const hears =
-				principal._tag === "MemberSession"
-					? reachedBotUntilDeletionFor(botId, principal.member)
+				principal._tag === "UserSession"
+					? reachedBotUntilDeletionFor(botId, principal.userId)
 					: predicates.reachesBot(botId);
 			return sql<boolean>`(${inWorkspaceBot(botId)} and ${hears})`;
 		},

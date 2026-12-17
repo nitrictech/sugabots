@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
-import { currentUserSchema, healthResponseSchema, memberNameSchema } from "../../api.ts";
+import { currentUserSchema, healthResponseSchema, userNameSchema } from "../../api.ts";
 import { meSchema } from "../../me.ts";
 import { Unauthorized } from "../errors.ts";
 import { Session } from "../middleware.ts";
@@ -8,9 +8,9 @@ import { ServedOperation } from "../served.ts";
 
 /**
  * Liveness, which needs nobody signed in and so is no operation, and the
- * member the session is for. Written by hand: `me` reads the session's row
- * and lists the member's workspaces in one answer, and `rename` renews the
- * session's cookie, which caches the member's name.
+ * user the session is for. Written by hand: `me` reads the session's row
+ * and lists the user's workspaces in one answer, and `rename` renews the
+ * session's cookie, which caches the user's name.
  */
 export class SessionApi extends HttpApiGroup.make("session", { topLevel: true }).add(
 	HttpApiEndpoint.get("health", "/health", { success: healthResponseSchema }),
@@ -18,7 +18,7 @@ export class SessionApi extends HttpApiGroup.make("session", { topLevel: true })
 	HttpApiEndpoint.get("me", "/me", { success: meSchema, error: Unauthorized }).middleware(Session),
 	/** Changes the caller's own name, which other members see and which makes their handle. */
 	HttpApiEndpoint.patch("rename", "/me", {
-		payload: Schema.Struct({ name: memberNameSchema }),
+		payload: Schema.Struct({ name: userNameSchema }),
 		success: currentUserSchema,
 	})
 		.middleware(Session)

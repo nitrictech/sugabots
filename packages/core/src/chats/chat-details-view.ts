@@ -19,11 +19,11 @@ import {
 	ACTIVE_TURN_STATUSES,
 	automation,
 	chatCompaction,
-	member,
 	message,
 	placedChat,
 	toolCall,
 	turn,
+	user,
 } from "../database/schema.ts";
 import { approvedBy, approverStandingWhere } from "../proofs/approvers.ts";
 import type { ReachesChat } from "../proofs/reaches-chat.ts";
@@ -178,9 +178,9 @@ const loadChat = Effect.fn("ChatDetailsView.loadChat")(function* (
 			membersReachingProject: (row) =>
 				includeProjectRoster
 					? sql<MemberIdentity[]>`(
-				select coalesce(json_agg(${memberJson} order by ${member.name}), '[]'::json)
-				from ${member}
-				where ${member.id} in (${membersReachingProject(sql`${row.projectId}`)})
+				select coalesce(json_agg(${memberJson} order by ${user.name}), '[]'::json)
+				from ${user}
+				where ${user.id} in (${membersReachingProject(sql`${row.projectId}`)})
 			)`
 					: sql<MemberIdentity[]>`'[]'::json`,
 		},

@@ -36,7 +36,7 @@ export function NewChatPage({ owner }: { owner: ResourceOwner }) {
 	const [failedDraft, setFailedDraft] = useState<string>();
 	const name = ownerName(owner);
 	const waiting = useWaitingOnViewer(owner);
-	const viewer = useSession().member;
+	const viewer = useSession().user;
 	const project = "project" in owner ? owner.project : undefined;
 	const chatBots = useChatBots(owner);
 	const { projectBots, lead } = chatBots;

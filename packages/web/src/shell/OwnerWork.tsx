@@ -66,7 +66,7 @@ export function OwnerWork({
 	search?: string;
 	className?: string;
 }) {
-	const memberId = useSession().member?.id;
+	const memberId = useSession().user?.id;
 	const searching = search.trim() !== "";
 	// Nothing until the chats are in, rather than No chats yet, or runs the chats would push down.
 	if (work.chatsPending) return <div className="flex min-h-0 flex-1 flex-col" />;

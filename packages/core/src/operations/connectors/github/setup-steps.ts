@@ -34,7 +34,7 @@ export const finishSetupStep = (
 	Effect.gen(function* () {
 		const gitHubApps = yield* GitHubApps.Service;
 		const setup = yield* gitHubApps.setupStep(state, step);
-		if (!setup || principal._tag !== "MemberSession" || principal.member !== setup.memberId) {
+		if (!setup || principal._tag !== "UserSession" || principal.userId !== setup.memberId) {
 			return expired;
 		}
 		return yield* named(principal, setup.projectId, (principal, project) =>

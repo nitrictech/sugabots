@@ -49,7 +49,7 @@ export const relations = defineRelations(schema, (r) => ({
 	},
 	message: {
 		fileEditRequest: r.one.fileEditRequest({ from: r.message.id, to: r.fileEditRequest.messageId }),
-		authorMember: r.one.member({ from: r.message.authorMemberId, to: r.member.id }),
+		authorMember: r.one.user({ from: r.message.authorMemberId, to: r.user.id }),
 		authorBot: r.one.bot({ from: r.message.authorBotId, to: r.bot.id }),
 		turn: r.one.turn({ from: r.message.turnId, to: r.turn.id }),
 		toolCalls: r.many.toolCall({ from: r.message.id, to: r.toolCall.messageId }),
@@ -63,17 +63,17 @@ export const relations = defineRelations(schema, (r) => ({
 	},
 	messageReaction: {
 		// One of the two, by `message_reaction_one_reactor`.
-		member: r.one.member({ from: r.messageReaction.memberId, to: r.member.id }),
+		member: r.one.user({ from: r.messageReaction.memberId, to: r.user.id }),
 		bot: r.one.bot({ from: r.messageReaction.botId, to: r.bot.id }),
 	},
 	readCursor: {
-		member: r.one.member({ from: r.readCursor.memberId, to: r.member.id, optional: false }),
+		member: r.one.user({ from: r.readCursor.memberId, to: r.user.id, optional: false }),
 	},
 	chatParticipant: {
-		member: r.one.member({ from: r.chatParticipant.memberId, to: r.member.id }),
+		member: r.one.user({ from: r.chatParticipant.memberId, to: r.user.id }),
 		bot: r.one.bot({ from: r.chatParticipant.botId, to: r.bot.id }),
 	},
 	toolCall: {
-		decidedBy: r.one.member({ from: r.toolCall.decidedById, to: r.member.id }),
+		decidedBy: r.one.user({ from: r.toolCall.decidedById, to: r.user.id }),
 	},
 }));

@@ -20,9 +20,9 @@ import {
 	useTurnAdmission,
 	whoActs,
 } from "./facts.ts";
-import type { IsMember } from "./is-member.ts";
 import { defineProof, type Named, type Proof } from "./proof.ts";
 import { proveReachesChat } from "./reaches-chat.ts";
+import type { SignedInUser } from "./signed-in-user.ts";
 
 /** P reaches written file F in its owning project. */
 export interface ReachesFile<P, F> extends Proof<"ReachesFile", [P, F]> {
@@ -202,21 +202,21 @@ export const proveReachesMessageFile = <P, C, F>(
 	});
 
 export const proveOwnsUnsentAttachment = <P, C, F>(
-	isMember: IsMember<P>,
+	signedIn: SignedInUser<P>,
 	chatId: Named<C, string>,
 	fileId: Named<F, string>,
 ) =>
 	Effect.gen(function* () {
-		const { principal, member } = isMember;
+		const { principal, userId } = signedIn;
 		yield* checkFileInChat(
 			principal,
 			chatId,
 			fileId,
-			sql`${unsentAttachment} and ${eq(chatFile.uploaderId, member)}`,
+			sql`${unsentAttachment} and ${eq(chatFile.uploaderId, userId)}`,
 		);
 		const proof: OwnsUnsentAttachment<P, F> = OwnsUnsentAttachmentProof.prove([principal, fileId], {
 			chat: chatId.value,
-			uploader: member,
+			uploader: userId,
 		});
 		return proof;
 	});

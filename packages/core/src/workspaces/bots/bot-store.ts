@@ -489,7 +489,7 @@ const lockedPersonalAssistants = (member: { workspaceId: string; memberId: strin
 				.where(
 					and(
 						eq(membership.workspaceId, member.workspaceId),
-						eq(membership.memberId, member.memberId),
+						eq(membership.userId, member.memberId),
 						eq(membership.leaving, false),
 					),
 				)

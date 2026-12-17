@@ -332,7 +332,7 @@ describe.skipIf(!process.env.DATABASE_URL)("the chat store, against Postgres", a
 		});
 		await addTestMemberships({
 			workspaceId: otherWorkspace.id,
-			memberId: memberId,
+			userId: memberId,
 			role: "editor",
 		});
 		const foreignProject = await onDatabase((db) =>

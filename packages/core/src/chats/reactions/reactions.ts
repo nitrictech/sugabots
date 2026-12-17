@@ -4,8 +4,8 @@ import type { MessageReaction } from "@sugabots/contracts";
 import type { MessageNotFinished, TooManyReactionEmoji } from "@sugabots/contracts/errors/chats";
 import { Context, Effect, Layer } from "effect";
 import { serviceOperations, transaction } from "../../database/database.ts";
-import type { IsMember } from "../../proofs/is-member.ts";
 import type { ReachesMessage } from "../../proofs/reaches-message.ts";
+import type { SignedInUser } from "../../proofs/signed-in-user.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { ChatStore } from "../store/store.ts";
 
@@ -20,13 +20,13 @@ export interface Interface {
 	 * with all its reactions. Adding one already there changes nothing.
 	 */
 	readonly add: <P, M>(
-		isMember: IsMember<P>,
+		signedIn: SignedInUser<P>,
 		reach: ReachesMessage<P, M>,
 		emoji: string,
 	) => Effect.Effect<MessageReaction[], MessageNotFinished | TooManyReactionEmoji>;
 	/** Takes the member's `emoji` off the message, if it is there, answering with what is left. */
 	readonly remove: <P, M>(
-		isMember: IsMember<P>,
+		signedIn: SignedInUser<P>,
 		reach: ReachesMessage<P, M>,
 		emoji: string,
 	) => Effect.Effect<MessageReaction[]>;
@@ -41,18 +41,22 @@ export const make = Effect.gen(function* () {
 	const chats = yield* ChatStore.Service;
 
 	/** The member's reaction with `emoji` to the message `reach` is about, in its chat. */
-	const reactionOf = <P, M>(isMember: IsMember<P>, reach: ReachesMessage<P, M>, emoji: string) => ({
+	const reactionOf = <P, M>(
+		signedIn: SignedInUser<P>,
+		reach: ReachesMessage<P, M>,
+		emoji: string,
+	) => ({
 		chatId: reach.chat,
 		messageId: reach.message.value,
-		memberId: isMember.member,
+		memberId: signedIn.userId,
 		emoji,
 	});
 
 	return Service.of({
-		add: (isMember, reach, emoji) =>
-			operation("add", transaction(chats.addReaction(reactionOf(isMember, reach, emoji)))),
-		remove: (isMember, reach, emoji) =>
-			operation("remove", transaction(chats.removeReaction(reactionOf(isMember, reach, emoji)))),
+		add: (signedIn, reach, emoji) =>
+			operation("add", transaction(chats.addReaction(reactionOf(signedIn, reach, emoji)))),
+		remove: (signedIn, reach, emoji) =>
+			operation("remove", transaction(chats.removeReaction(reactionOf(signedIn, reach, emoji)))),
 	});
 });
 

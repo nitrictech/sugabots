@@ -19,7 +19,7 @@ import {
 	runOnPostgres,
 	servedOnPostgres,
 } from "../../database/testing.ts";
-import type { MemberSession, Principal } from "../../principal.ts";
+import type { Principal, UserSession } from "../../principal.ts";
 import {
 	type Authenticators,
 	authenticators,
@@ -270,8 +270,8 @@ describe("the connectors operations, beyond who may call them", () => {
 	});
 
 	describe("connectors.oauthCallback", () => {
-		const signInStartedBy = async (session: MemberSession) => {
-			const made = await store.create(a.workspace, a.project, session.member, {
+		const signInStartedBy = async (session: UserSession) => {
+			const made = await store.create(a.workspace, a.project, session.userId, {
 				name: `Signs in ${crypto.randomUUID().slice(0, 8)}`,
 				url: `${NOWHERE}/mcp`,
 				auth: "oauth",
@@ -282,7 +282,7 @@ describe("the connectors operations, beyond who may call them", () => {
 				made.id,
 				{
 					state,
-					startedByMemberId: session.member,
+					startedByMemberId: session.userId,
 					startedBySessionId: session.session,
 				},
 				{ kind: "since", version: null },

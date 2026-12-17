@@ -24,7 +24,7 @@ export function MobileTabBar() {
 	const tab = useMobileTab();
 	const typing = useTyping();
 	const { waitingApprovals } = useAttentionCounts();
-	const { member: signedIn } = useSession();
+	const { user: signedIn } = useSession();
 	if (typing) return null;
 	return (
 		<nav

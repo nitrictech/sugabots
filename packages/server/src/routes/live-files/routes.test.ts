@@ -23,9 +23,9 @@ import {
 	BASE_URL,
 	createTestApp,
 	identifiedBy,
-	type MemberResolver,
 	sessionTokenIn,
 	signedInWith,
+	type UserResolver,
 } from "../../http/app.test-support.ts";
 
 /**
@@ -37,7 +37,7 @@ import {
 const FILE = "0199a3a0-0000-7000-8000-000000000002";
 const IMAGES = `/files/${FILE}/images`;
 
-const resolveMember: MemberResolver = async (headers) =>
+const resolveUser: UserResolver = async (headers) =>
 	sessionTokenIn(headers) === "sam"
 		? {
 				id: "0199a3a0-0000-7000-8000-0000000000ff",
@@ -50,7 +50,7 @@ const resolveMember: MemberResolver = async (headers) =>
 /** The app with `operations` as the only operations it has, every other one dying if called. */
 const app = (operations: Partial<Operations.Interface>) =>
 	createTestApp(
-		Layer.merge(identifiedBy(resolveMember), unimplemented(Operations.Service, operations)),
+		Layer.merge(identifiedBy(resolveUser), unimplemented(Operations.Service, operations)),
 	);
 
 const signedIn = signedInWith("sam");

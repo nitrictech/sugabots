@@ -3,7 +3,7 @@ import { and, asc, eq, inArray, type SQL } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
 import { Effect } from "effect";
 import { query } from "../../database/database.ts";
-import { bot, member, membership, project, workspace } from "../../database/schema.ts";
+import { bot, membership, project, user, workspace } from "../../database/schema.ts";
 import { isUuid } from "../../ids/ids.ts";
 
 /** The names of the members `memberIds` name, by id; a null id names nobody. */
@@ -13,10 +13,7 @@ export const memberNamesOf = (memberIds: ReadonlyArray<string | null>) => {
 		ids.length === 0
 			? Effect.succeed([])
 			: query((db) =>
-					db
-						.select({ id: member.id, name: member.name })
-						.from(member)
-						.where(inArray(member.id, ids)),
+					db.select({ id: user.id, name: user.name }).from(user).where(inArray(user.id, ids)),
 				),
 		(rows): ReadonlyMap<string, string> => new Map(rows.map((row) => [row.id, row.name])),
 	);
@@ -30,7 +27,7 @@ export const memberNamesOf = (memberIds: ReadonlyArray<string | null>) => {
 export function membershipOf(workspaceId: PgColumn, memberId: PgColumn | string): SQL | undefined {
 	return and(
 		eq(membership.workspaceId, workspaceId),
-		eq(membership.memberId, memberId),
+		eq(membership.userId, memberId),
 		eq(membership.leaving, false),
 	);
 }
@@ -58,7 +55,7 @@ export const inWorkspaceUnderMembershipLock = (workspaceId: string, memberId: st
 				.where(
 					and(
 						eq(membership.workspaceId, workspaceId),
-						eq(membership.memberId, memberId),
+						eq(membership.userId, memberId),
 						eq(membership.leaving, false),
 					),
 				),
@@ -86,7 +83,7 @@ export const memberOfMembership = (workspaceId: string, membershipId: string) =>
 		if (!isUuid(workspaceId)) return yield* new ResourceHidden({ resource: "workspace" });
 		const [found] = yield* query((db) =>
 			db
-				.select({ memberId: membership.memberId })
+				.select({ memberId: membership.userId })
 				.from(membership)
 				.where(and(eq(membership.id, membershipId), eq(membership.workspaceId, workspaceId))),
 		);

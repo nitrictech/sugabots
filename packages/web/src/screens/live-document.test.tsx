@@ -803,9 +803,7 @@ describe("the live document stage", () => {
 		return render(
 			<TooltipProvider>
 				<InRoute history={history} queries={queries}>
-					<SessionContext
-						value={{ member: storyMember, error: undefined, refresh: async () => {} }}
-					>
+					<SessionContext value={{ user: storyMember, error: undefined, refresh: async () => {} }}>
 						<FileEditorStage
 							place={{
 								file: currentFile,
@@ -1887,9 +1885,7 @@ describe("the live document stage", () => {
 		render(
 			<TooltipProvider>
 				<InRoute queries={queries}>
-					<SessionContext
-						value={{ member: storyMember, error: undefined, refresh: async () => {} }}
-					>
+					<SessionContext value={{ user: storyMember, error: undefined, refresh: async () => {} }}>
 						<FileStage
 							owner={{ bot: growthDesk }}
 							fileId={current.id}
@@ -2935,7 +2931,7 @@ describe("importing from the Files page", () => {
 				<TooltipProvider>
 					<ToastProvider>
 						<SessionContext
-							value={{ member: storyMember, error: undefined, refresh: async () => {} }}
+							value={{ user: storyMember, error: undefined, refresh: async () => {} }}
 						>
 							<RouterProvider router={router} />
 						</SessionContext>

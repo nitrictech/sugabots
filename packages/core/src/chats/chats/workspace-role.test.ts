@@ -3,9 +3,9 @@ import { Effect } from "effect";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { seedTurnAnswering } from "../../authentication/seed.test-support.ts";
 import { TurnAuthentication } from "../../authentication/turn.ts";
-import { bot, chatParticipant, type member } from "../../database/schema.ts";
+import { bot, chatParticipant, type user } from "../../database/schema.ts";
 import { closeDatabase, onDatabase, runOnPostgres } from "../../database/testing.ts";
-import { createTestMember, createTestWorkspace } from "../../database/workspace.test-support.ts";
+import { createTestUser, createTestWorkspace } from "../../database/workspace.test-support.ts";
 import { type CallOperation, servedOperations } from "../../operations/testing.ts";
 import { seedChat } from "../seed.test-support.ts";
 
@@ -13,7 +13,7 @@ describe.skipIf(!process.env.DATABASE_URL)("workspace_role, against Postgres", (
 	let suffix: string;
 	let workspaceId: string;
 	let chatId: string;
-	let owner: typeof member.$inferSelect;
+	let owner: typeof user.$inferSelect;
 	let botId: string;
 	let call: CallOperation;
 	let authentication: TurnAuthentication.Interface;
@@ -31,7 +31,7 @@ describe.skipIf(!process.env.DATABASE_URL)("workspace_role, against Postgres", (
 
 	/** A member in the workspace with `role`, named so their handle is unique to this test. */
 	async function memberWithRole(name: string, role: WorkspaceRole) {
-		const somebody = await createTestMember(
+		const somebody = await createTestUser(
 			{ name: `${name} ${suffix}`, email: `${name}-${suffix}@example.com` },
 			{ workspaceId, role },
 		);
@@ -150,7 +150,7 @@ describe.skipIf(!process.env.DATABASE_URL)("workspace_role, against Postgres", (
 	});
 
 	it("says someone who has left the workspace has no role", async () => {
-		const former = await createTestMember({
+		const former = await createTestUser({
 			name: `Former ${suffix}`,
 			email: `former-${suffix}@example.com`,
 		});

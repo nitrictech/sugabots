@@ -7,8 +7,8 @@ import { query } from "../database/database.ts";
 import { membership } from "../database/schema.ts";
 import { isUuid } from "../ids/ids.ts";
 import type { Principal } from "../principal.ts";
-import { proveIsMember } from "./is-member.ts";
 import { defineProof, type Named, type Proof } from "./proof.ts";
+import { proveSignedInUser } from "./signed-in-user.ts";
 import type { HoldsWorkspaceLock } from "./workspace-lock.ts";
 
 /**
@@ -89,7 +89,7 @@ const CanDeleteWorkspaceProof = defineProof("CanDeleteWorkspace");
 
 /** The member whose role decides for `principal`: a member signed in, or an asker in member bounds. */
 function memberDeciding(principal: Principal): string | undefined {
-	if (principal._tag === "MemberSession") return principal.member;
+	if (principal._tag === "UserSession") return principal.userId;
 	if (principal._tag === "BotForAsker" && principal.bounds.kind === "member")
 		return principal.asker;
 	return undefined;
@@ -100,12 +100,12 @@ const rolesIn = (workspaceId: string, memberIds: readonly string[]) =>
 	Effect.map(
 		query((db) =>
 			db
-				.select({ member: membership.memberId, role: membership.role })
+				.select({ member: membership.userId, role: membership.role })
 				.from(membership)
 				.where(
 					and(
 						eq(membership.workspaceId, workspaceId),
-						inArray(membership.memberId, [...memberIds]),
+						inArray(membership.userId, [...memberIds]),
 						eq(membership.leaving, false),
 					),
 				),
@@ -152,7 +152,7 @@ export const proveCanChangeMembership = <P, W, U, Change extends MembershipChang
 		const { principal, workspace: workspaceId } = lock;
 		const deciding =
 			change.kind === "removal"
-				? (yield* proveIsMember(principal)).member
+				? (yield* proveSignedInUser(principal)).userId
 				: memberDeciding(principal.value);
 		const workspace = workspaceId.value;
 		const target = memberId.value;

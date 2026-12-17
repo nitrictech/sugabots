@@ -35,7 +35,6 @@ import type { Approved } from "../../proofs/approved.ts";
 import type { CanEditFile } from "../../proofs/can-edit-file.ts";
 import type { CanManageBot } from "../../proofs/can-manage-bot.ts";
 import type { CanManageChats, CanResolveChat } from "../../proofs/chat-permissions.ts";
-import type { IsMember } from "../../proofs/is-member.ts";
 import type { MayBrief } from "../../proofs/may-brief.ts";
 import type { CanTakePart } from "../../proofs/project-permissions.ts";
 import type { Named } from "../../proofs/proof.ts";
@@ -43,6 +42,7 @@ import type { ReachesAutomation } from "../../proofs/reaches-automation.ts";
 import type { ReachesBot } from "../../proofs/reaches-bot.ts";
 import type { ReachesChat } from "../../proofs/reaches-chat.ts";
 import type { ReachesProject } from "../../proofs/reaches-project.ts";
+import type { SignedInUser } from "../../proofs/signed-in-user.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { INTERVIEW_PROMPT } from "../../workspaces/bots/interview-prompt.ts";
 import { ProjectStore } from "../../workspaces/projects/project-store.ts";
@@ -62,7 +62,7 @@ import { reachedChatOfKind } from "./reached-chat.ts";
  * members start chats, in projects and with bots, post in them and read them,
  * and whoever has the floor after a message is asked to speak. Each method
  * takes the chat, project or workspace from its proofs, and the member from
- * `IsMember`.
+ * `SignedInUser`.
  */
 export interface Interface {
 	/**
@@ -72,7 +72,7 @@ export interface Interface {
 	 * Null when it is not due one, as for a manager who didn't make it.
 	 */
 	readonly startInterview: <P, B>(
-		isMember: IsMember<P>,
+		signedIn: SignedInUser<P>,
 		reach: ReachesBot<P, B>,
 		canManage: CanManageBot<P, B>,
 	) => Effect.Effect<ProjectChat | null>;
@@ -86,7 +86,7 @@ export interface Interface {
 	 * a chat.
 	 */
 	readonly startProjectChat: <P, J>(
-		isMember: IsMember<P>,
+		signedIn: SignedInUser<P>,
 		reach: ReachesProject<P, J>,
 		first: { retryKey: string; content: string },
 	) => Effect.Effect<StartedChat, BotHasNoModel | MessageRetryKeyConflict>;
@@ -111,7 +111,7 @@ export interface Interface {
 	 * run takes messages.
 	 */
 	readonly post: <P, C>(
-		isMember: IsMember<P>,
+		signedIn: SignedInUser<P>,
 		canTakePart: CanTakePart<P, C>,
 		posted: {
 			retryKey: string;
@@ -132,12 +132,12 @@ export interface Interface {
 	>;
 	/** Reserves a project chat for attachments before the first edit request gives its bot the floor. */
 	readonly startEditChat: <P, F>(
-		member: IsMember<P>,
+		member: SignedInUser<P>,
 		file: CanEditFile<P, F>,
 		first: { retryKey: string; instruction: string },
 	) => Effect.Effect<{ chatId: string }, ResourceHidden>;
 	readonly requestEdit: <P, C, F>(
-		member: IsMember<P>,
+		member: SignedInUser<P>,
 		takePart: CanTakePart<P, C> | null,
 		file: CanEditFile<P, F>,
 		request: {
@@ -174,7 +174,7 @@ export interface Interface {
 	 * newest finished message. Only a chat members open; any other is hidden.
 	 */
 	readonly markRead: <P, C>(
-		isMember: IsMember<P>,
+		signedIn: SignedInUser<P>,
 		reach: ReachesChat<P, C>,
 	) => Effect.Effect<void, ResourceHidden>;
 }
@@ -348,17 +348,17 @@ export const make = Effect.gen(function* () {
 		});
 
 	return Service.of({
-		startInterview: (isMember, reach, canManage) =>
+		startInterview: (signedIn, reach, canManage) =>
 			operation(
 				"startInterview",
 				transaction(
 					Effect.gen(function* () {
-						const due = yield* dueInterview(canManage.bot.value, isMember.member);
+						const due = yield* dueInterview(canManage.bot.value, signedIn.userId);
 						if (!due) return null;
 						const interview = yield* chats.startChat({
 							workspaceId: canManage.workspace,
-							projectId: yield* ProjectStore.personalProjectFor(reach.facts, isMember.member),
-							startedById: isMember.member,
+							projectId: yield* ProjectStore.personalProjectFor(reach.facts, signedIn.userId),
+							startedById: signedIn.userId,
 							title: `Setting up ${due.name}`,
 						});
 						yield* turns.ask({
@@ -372,18 +372,18 @@ export const make = Effect.gen(function* () {
 				),
 			),
 
-		startProjectChat: (isMember, reach, first) =>
+		startProjectChat: (signedIn, reach, first) =>
 			operation(
 				"startProjectChat",
 				transaction(
 					Effect.gen(function* () {
 						const chat = yield* startForMessage(
 							{ workspaceId: reach.workspace, projectId: reach.project.value },
-							isMember.member,
+							signedIn.userId,
 							first.retryKey,
 							first.content,
 						);
-						const message = yield* postIn(chat, isMember.member, undefined, first).pipe(
+						const message = yield* postIn(chat, signedIn.userId, undefined, first).pipe(
 							Effect.catchTags({
 								DeckHtmlUnreadable: Effect.die,
 								ResourceHidden: Effect.die,
@@ -431,12 +431,12 @@ export const make = Effect.gen(function* () {
 				),
 			),
 
-		post: (isMember, canTakePart, posted) =>
+		post: (signedIn, canTakePart, posted) =>
 			operation(
 				"post",
 				transaction(
 					Effect.flatMap(reachedChatOfKind(canTakePart.reach, OPENABLE_CHAT_KINDS), (chat) =>
-						postIn(chat, isMember.member, canTakePart.reach, posted).pipe(
+						postIn(chat, signedIn.userId, canTakePart.reach, posted).pipe(
 							Effect.catchTag("DeckHtmlUnreadable", Effect.die),
 						),
 					),
@@ -450,7 +450,7 @@ export const make = Effect.gen(function* () {
 					if (file.reach.chat !== null) return yield* new ResourceHidden({ resource: "file" });
 					const chat = yield* startForMessage(
 						{ workspaceId: file.reach.workspace, projectId: file.reach.project.id },
-						member.member,
+						member.userId,
 						first.retryKey,
 						first.instruction,
 					);
@@ -469,11 +469,11 @@ export const make = Effect.gen(function* () {
 							? yield* reachedChatOfKind(takePart.reach, OPENABLE_CHAT_KINDS)
 							: yield* startForMessage(
 									{ workspaceId: file.reach.workspace, projectId: file.reach.project.id },
-									member.member,
+									member.userId,
 									request.retryKey,
 									request.instruction,
 								);
-						return yield* postIn(chat, member.member, takePart?.reach, {
+						return yield* postIn(chat, member.userId, takePart?.reach, {
 							retryKey: request.retryKey,
 							content: request.content,
 							attachments: request.attachments,
@@ -540,12 +540,12 @@ export const make = Effect.gen(function* () {
 				),
 			),
 
-		markRead: (isMember, reach) =>
+		markRead: (signedIn, reach) =>
 			operation(
 				"markRead",
 				transaction(
 					Effect.flatMap(reachedChatOfKind(reach, OPENABLE_CHAT_KINDS), (chat) =>
-						chats.markRead(isMember.member, chat.id),
+						chats.markRead(signedIn.userId, chat.id),
 					),
 				),
 			),
@@ -565,7 +565,7 @@ export const layer = layerNoDeps.pipe(
 /** The member `memberId` as the author of their messages. */
 const authorOf = (memberId: string) =>
 	Effect.flatMap(
-		query((db) => db.query.member.findFirst({ where: { id: memberId }, ...memberColumns })),
+		query((db) => db.query.user.findFirst({ where: { id: memberId }, ...memberColumns })),
 		(author) =>
 			author ? Effect.succeed(author) : Effect.die(new Error("The member has no account")),
 	);

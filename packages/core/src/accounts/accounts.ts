@@ -7,27 +7,27 @@ import { type DomainError, userText } from "@sugabots/errors";
 import { and, eq, gt } from "drizzle-orm";
 import { Config, Context, DateTime, Effect, ErrorReporter, Layer, Schema } from "effect";
 import { Database, query } from "../database/database.ts";
-import { invitation, member } from "../database/schema.ts";
-import type { IsMember } from "../proofs/is-member.ts";
+import { invitation, user } from "../database/schema.ts";
+import type { SignedInUser } from "../proofs/signed-in-user.ts";
 import { ServerSettings } from "../server-settings/server-settings.ts";
 import { referralPath } from "../server-settings/web-app-paths.ts";
 import { processLayer, Tier } from "../tiers.ts";
 
-/** Who may have an account here. */
+/** Who may sign up on this server. */
 export interface Interface {
 	/**
-	 * Fails unless `applicant` may create an account, whichever sign-up method
+	 * Fails unless `applicant` may sign up, whichever sign-up method
 	 * it uses. An applicant let in by a referral link is told who sent it.
 	 */
 	readonly admit: (
 		applicant: Applicant,
 	) => Effect.Effect<Admission, SignUpClosed | ReferralLinkInvalid>;
-	/** Whether an account must prove its address before it gets a session or joins a workspace. */
+	/** Whether a user must verify their email before they get a session or join a workspace. */
 	readonly requireEmailVerification: boolean;
-	/** The link the member can send others to let them sign up, or `undefined` when sign-up is not by referral. */
-	readonly referralLink: <P>(isMember: IsMember<P>) => Effect.Effect<string | undefined>;
-	/** Stops the member's referral link working, and returns the one that replaces it. */
-	readonly resetReferralLink: <P>(isMember: IsMember<P>) => Effect.Effect<string, ReferralsOff>;
+	/** The link the user can send others to let them sign up, or `undefined` when sign-up is not by referral. */
+	readonly referralLink: <P>(signedIn: SignedInUser<P>) => Effect.Effect<string | undefined>;
+	/** Stops the user's referral link working, and returns the one that replaces it. */
+	readonly resetReferralLink: <P>(signedIn: SignedInUser<P>) => Effect.Effect<string, ReferralsOff>;
 }
 
 export class Service extends Context.Service<Service, Interface>()("@sugabots/core/Accounts") {
@@ -60,13 +60,13 @@ export const make = Effect.gen(function* () {
 				return yield* new SignUpClosed();
 			}).pipe(Effect.provideService(Database, database)),
 		requireEmailVerification,
-		referralLink: (isMember) =>
+		referralLink: (signedIn) =>
 			referrals
-				? referrals.linkFor(isMember.member).pipe(Effect.provideService(Database, database))
+				? referrals.linkFor(signedIn.userId).pipe(Effect.provideService(Database, database))
 				: Effect.undefined,
-		resetReferralLink: (isMember) =>
+		resetReferralLink: (signedIn) =>
 			referrals
-				? referrals.reset(isMember.member).pipe(Effect.provideService(Database, database))
+				? referrals.reset(signedIn.userId).pipe(Effect.provideService(Database, database))
 				: Effect.fail(new ReferralsOff()),
 	});
 });
@@ -74,9 +74,9 @@ export const make = Effect.gen(function* () {
 export const layer = processLayer(Layer.effect(Service, make));
 
 /**
- * `closed`: nobody signs themselves up. Members arrive by invitation to a workspace, except
- * the server's first account.
- * `referral`: those, and anybody holding a member's referral link.
+ * `closed`: nobody signs themselves up. Users sign up by invitation to a workspace, except
+ * the server's first user.
+ * `referral`: those, and anybody holding a user's referral link.
  * `open`: anybody.
  */
 const SIGNUP_MODES = ["closed", "referral", "open"] as const;
@@ -90,7 +90,7 @@ interface Applicant {
 }
 
 interface Admission {
-	/** The member whose referral link let the applicant in. */
+	/** The user whose referral link let the applicant in. */
 	referredBy?: string;
 }
 
@@ -117,11 +117,11 @@ export class ReferralLinkInvalid
 }
 
 /**
- * An empty server admits its first account, or it could never be opened.
+ * An empty server needs a first user who can create a workspace.
  * Unlocked: two simultaneous first sign-ups would both get in, which is harmless.
  */
 const isEmpty = Effect.map(
-	query((db) => db.select({ id: member.id }).from(member).limit(1)),
+	query((db) => db.select({ id: user.id }).from(user).limit(1)),
 	([existing]) => existing === undefined,
 );
 
@@ -149,50 +149,47 @@ const REFERRAL_CODE_ALPHABET = "0123456789abcdefghjkmnpqrstvwxyz";
 const REFERRAL_CODE_LENGTH = 13;
 
 /**
- * Referral links: a random code kept on the member's row, made the first time
+ * Referral links: a random code kept on the user's row, made the first time
  * they ask for their link. Resetting replaces it, so the old one finds nobody.
  */
 function referralLinks(webAppUrl: string) {
 	const linkTo = (code: string) => `${webAppUrl}${referralPath(code)}`;
 
-	const replaceCode = (memberId: string) =>
+	const replaceCode = (userId: string) =>
 		query((db) =>
 			db
-				.update(member)
+				.update(user)
 				.set({ referralCode: newReferralCode() })
-				.where(eq(member.id, memberId))
-				.returning({ code: member.referralCode }),
+				.where(eq(user.id, userId))
+				.returning({ code: user.referralCode }),
 		).pipe(
 			Effect.flatMap(([referrer]) =>
-				// Links are asked for by signed-in members, so a missing row is a defect rather than a refusal.
+				// Links are asked for by signed-in users, so a missing row is a defect rather than a refusal.
 				referrer?.code
 					? Effect.succeed(linkTo(referrer.code))
-					: Effect.die(new Error(`No member ${memberId}`)),
+					: Effect.die(new Error(`No user ${userId}`)),
 			),
 		);
 
 	return {
-		linkFor: (memberId: string) =>
+		linkFor: (userId: string) =>
 			query((db) =>
-				db.select({ code: member.referralCode }).from(member).where(eq(member.id, memberId)),
+				db.select({ code: user.referralCode }).from(user).where(eq(user.id, userId)),
 			).pipe(
 				Effect.flatMap(([referrer]) =>
-					referrer?.code ? Effect.succeed(linkTo(referrer.code)) : replaceCode(memberId),
+					referrer?.code ? Effect.succeed(linkTo(referrer.code)) : replaceCode(userId),
 				),
 			),
 
 		reset: replaceCode,
 
-		/** The member whose link carries `code`, while they still have an account and have not reset it since. */
+		/** The user who currently holds this referral code. */
 		referrerOf: (code: string) =>
 			// Longer than any code, such as a link pasted with a character after it.
 			code.length > REFERRAL_CODE_LENGTH
 				? Effect.fail(new ReferralLinkInvalid())
 				: query((db) =>
-						db
-							.select({ id: member.id })
-							.from(member)
-							.where(eq(member.referralCode, code.toLowerCase())),
+						db.select({ id: user.id }).from(user).where(eq(user.referralCode, code.toLowerCase())),
 					).pipe(
 						Effect.flatMap(([referrer]) =>
 							referrer ? Effect.succeed(referrer.id) : Effect.fail(new ReferralLinkInvalid()),

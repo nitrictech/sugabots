@@ -8,8 +8,8 @@ import { chat, membership, toolCall, workspace } from "../database/schema.ts";
 import { isUuid } from "../ids/ids.ts";
 import type { Principal } from "../principal.ts";
 import { type ApproverRule, approverFacts } from "./approvers.ts";
-import type { IsMember } from "./is-member.ts";
 import { defineProof, type Named, type Proof } from "./proof.ts";
+import type { SignedInUser } from "./signed-in-user.ts";
 
 /**
  * P is a member and an approver for the tool call X, by the first approver
@@ -29,7 +29,7 @@ export interface CanDecide<P, X> extends Proof<"CanDecide", [P, X]> {
 
 const CanDecideProof = defineProof("CanDecide");
 
-export const proveCanDecide = <P, X>(isMember: IsMember<P>, callId: Named<X, string>) =>
+export const proveCanDecide = <P, X>(signedIn: SignedInUser<P>, callId: Named<X, string>) =>
 	Effect.gen(function* () {
 		const hidden = new ResourceHidden({ resource: "approval" });
 		const id = callId.value;
@@ -51,7 +51,7 @@ export const proveCanDecide = <P, X>(isMember: IsMember<P>, callId: Named<X, str
 							membership,
 							and(
 								eq(membership.workspaceId, chat.workspaceId),
-								eq(membership.memberId, isMember.member),
+								eq(membership.userId, signedIn.userId),
 								eq(membership.leaving, false),
 							),
 						)
@@ -65,15 +65,15 @@ export const proveCanDecide = <P, X>(isMember: IsMember<P>, callId: Named<X, str
 		const computerProjectId = computerRequest ? (call.computerProjectId ?? undefined) : undefined;
 		if (computerRequest && !computerProjectId) return yield* hidden;
 		const { rule, approver, reachesChat } = yield* approverFacts(
-			isMember.member,
+			signedIn.userId,
 			facts,
 			computerProjectId,
 		);
 		if (!approver) {
 			return yield* Effect.fail(reachesChat ? new ActionForbidden({ proof: "CanDecide" }) : hidden);
 		}
-		const proof: CanDecide<P, X> = CanDecideProof.prove([isMember.principal, callId], {
-			principal: isMember.principal,
+		const proof: CanDecide<P, X> = CanDecideProof.prove([signedIn.principal, callId], {
+			principal: signedIn.principal,
 			call: callId,
 			rule,
 			computerProjectId,

@@ -261,7 +261,7 @@ export const approvalAudience = Effect.fn("Approvers.approvalAudience")(function
 	recipientId?: string,
 ) {
 	if (callIds.length === 0) return [];
-	const member = sql`audience.member_id`;
+	const member = sql`audience.user_id`;
 	const rule = approverRule(asksToChangeComputer(sql`candidates.tool`));
 	const reachesChat = reachesChatFor(APPROVER_CHAT, member);
 	type Call = Pick<typeof toolCall.$inferSelect, "id" | "tool" | "input" | "executionInput">;
@@ -300,7 +300,7 @@ export const approvalAudience = Effect.fn("Approvers.approvalAudience")(function
 		inner join ${workspace} as audience_workspace on audience_workspace.id = approver_chat.workspace_id
 			and not audience_workspace.deleting
 		inner join ${membership} as audience on audience.workspace_id = audience_workspace.id and not audience.leaving
-			${recipientId === undefined ? sql`` : sql`and audience.member_id = ${recipientId}::uuid`}
+			${recipientId === undefined ? sql`` : sql`and audience.user_id = ${recipientId}::uuid`}
 		left join ${automationRun} as approver_run on approver_run.chat_id = approver_turn.chat_id
 		left join ${project} as run_bot_project on run_bot_project.default_of_bot_id = approver_run.bot_id
 			and run_bot_project.personal_member_id is null and not run_bot_project.deleting

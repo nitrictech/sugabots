@@ -59,7 +59,7 @@ export const desktopViewerRoutes = Layer.effectDiscard(
 				const principal = yield* sessions.authenticate(headers).pipe(
 					Effect.provideService(SessionAuthentication.Cookies, {
 						read: () =>
-							Effect.succeed(holder && { session: holder.session, member: holder.member.id }),
+							Effect.succeed(holder && { session: holder.session, userId: holder.user.id }),
 					}),
 					Effect.option,
 				);

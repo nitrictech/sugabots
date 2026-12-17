@@ -126,7 +126,7 @@ function WorkspaceSetupSteps({ session, workspace, onAddress, onCancel }: Worksp
 	// and the first Shared bot they create during setup.
 	const [assistant] = ownAssistants(bots);
 	const firstBot = bots?.find(
-		(bot) => !bot.assistant && bot.createdBy !== null && bot.createdBy.id === session.member?.id,
+		(bot) => !bot.assistant && bot.createdBy !== null && bot.createdBy.id === session.user?.id,
 	);
 	const offered = models.data?.models ?? [];
 	// Without an assistant, as for a maker who deleted theirs, a model the workspace offers will do.
@@ -182,7 +182,7 @@ function WorkspaceSetupSteps({ session, workspace, onAddress, onCancel }: Worksp
 			) : step === "workspace" ? (
 				<WorkspaceStep
 					workspace={workspace}
-					firstName={session.member?.name.split(" ")[0]}
+					firstName={session.user?.name.split(" ")[0]}
 					onAddress={onAddress}
 					onContinue={() => setChosen("model")}
 				/>

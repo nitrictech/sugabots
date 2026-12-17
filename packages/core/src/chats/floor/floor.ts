@@ -16,12 +16,12 @@ import {
 	automationRun,
 	bot,
 	chatParticipant,
-	member,
 	message,
 	placedChat,
 	project,
 	type TurnReason,
 	turn,
+	user,
 } from "../../database/schema.ts";
 import { inProject } from "../store/participants.ts";
 
@@ -108,9 +108,9 @@ export const loadFloorScope = Effect.fn("Floor.loadFloorScope")(function* (
 			// Not only those who reach the project: members who left it stay in its
 			// chats, and can still be mentioned there.
 			membersNames: sql<string[]>`(
-				select coalesce(json_agg(${member.name}), '[]'::json)
-				from ${member}
-				where ${member.id} in (
+				select coalesce(json_agg(${user.name}), '[]'::json)
+				from ${user}
+				where ${user.id} in (
 					${membersReachingProject(placedChat.projectId)}
 					union
 					select ${chatParticipant.memberId} from ${chatParticipant} where ${chatParticipant.chatId} = ${placedChat.id}

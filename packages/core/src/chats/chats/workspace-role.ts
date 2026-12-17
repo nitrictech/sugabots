@@ -7,7 +7,7 @@ import {
 	type WorkspacePermission,
 } from "../../authorization/permissions.ts";
 import { type Database, query } from "../../database/database.ts";
-import { chatParticipant, member, membership } from "../../database/schema.ts";
+import { chatParticipant, membership, user } from "../../database/schema.ts";
 
 import type { Approved } from "../../proofs/approved.ts";
 import type { ReachesChat } from "../../proofs/reaches-chat.ts";
@@ -28,13 +28,13 @@ export const lookUpWorkspaceRole = Effect.fn("ChatMembership.lookUpWorkspaceRole
 	const handle = approved.input.member;
 	const members = yield* query((db) =>
 		db
-			.select({ name: member.name, role: membership.role })
+			.select({ name: user.name, role: membership.role })
 			.from(chatParticipant)
-			.innerJoin(member, eq(member.id, chatParticipant.memberId))
+			.innerJoin(user, eq(user.id, chatParticipant.memberId))
 			.leftJoin(
 				membership,
 				and(
-					eq(membership.memberId, member.id),
+					eq(membership.userId, user.id),
 					eq(membership.workspaceId, workspace),
 					eq(membership.leaving, false),
 				),
@@ -54,9 +54,9 @@ export const lookUpWorkspaceRole = Effect.fn("ChatMembership.lookUpWorkspaceRole
 	if (changedBy.length === 0) return { member: memberAccess(found), canHelp: [], more: false };
 	const helpers = yield* query((db) =>
 		db
-			.select({ name: member.name, role: membership.role })
+			.select({ name: user.name, role: membership.role })
 			.from(membership)
-			.innerJoin(member, eq(member.id, membership.memberId))
+			.innerJoin(user, eq(user.id, membership.userId))
 			.where(
 				and(
 					eq(membership.workspaceId, workspace),

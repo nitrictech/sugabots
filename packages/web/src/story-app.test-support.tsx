@@ -459,7 +459,7 @@ export function StoryApp({ path }: { path: string }) {
 		}),
 	);
 	useEffect(() => () => queryClient.clear(), [queryClient]);
-	const session = { member: storyMember, error: undefined, refresh: async () => {} };
+	const session = { user: storyMember, error: undefined, refresh: async () => {} };
 	return (
 		<QueryClientProvider client={queryClient}>
 			<div className="h-screen">

@@ -8,8 +8,8 @@ import {
 	automation,
 	automationRun,
 	automationTrigger,
-	member,
 	project,
+	user,
 } from "../../database/schema.ts";
 import { ChatStore } from "../store/store.ts";
 import {
@@ -219,10 +219,7 @@ const membersToMentionOf = (createdById: string | null, trigger: RunTrigger) =>
 			ids.length === 0
 				? []
 				: yield* query((db) =>
-						db
-							.select({ id: member.id, name: member.name })
-							.from(member)
-							.where(inArray(member.id, ids)),
+						db.select({ id: user.id, name: user.name }).from(user).where(inArray(user.id, ids)),
 					);
 		const handleOf = (id: string | null) => {
 			const member = members.find((candidate) => candidate.id === id);

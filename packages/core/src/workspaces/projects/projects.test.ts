@@ -52,7 +52,7 @@ import {
 	createWorkspaceFixture,
 } from "../../database/workspace.test-support.ts";
 import { type CallOperation, servedOperations } from "../../operations/testing.ts";
-import type { MemberSession } from "../../principal.ts";
+import type { UserSession } from "../../principal.ts";
 import { authenticators, principals } from "../../proofs/world.test-support.ts";
 import { LeadsProjects } from "./project-leads.ts";
 import { ProjectStore } from "./project-store.ts";
@@ -62,7 +62,7 @@ describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
 		Pick<ProjectStore.Interface, "update" | "remove" | "addBot" | "removeBot">
 	>;
 	let callOperation: CallOperation;
-	let signIn: (memberId: string) => Promise<MemberSession>;
+	let signIn: (memberId: string) => Promise<UserSession>;
 
 	let workspaceId: string;
 	let otherWorkspaceId: string;
@@ -171,8 +171,8 @@ describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
 		outsiderId = kim.id;
 		viewerId = lee.id;
 		await addTestMemberships(
-			{ workspaceId: otherWorkspaceId, memberId: adminId, role: "admin" },
-			{ workspaceId: otherWorkspaceId, memberId: outsiderId, role: "editor" },
+			{ workspaceId: otherWorkspaceId, userId: adminId, role: "admin" },
+			{ workspaceId: otherWorkspaceId, userId: outsiderId, role: "editor" },
 		);
 
 		const leads = await onDatabase((db) =>
@@ -344,9 +344,9 @@ describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
 			await onDatabase((db) =>
 				db
 					.delete(membership)
-					.where(and(eq(membership.workspaceId, workspaceId), eq(membership.memberId, editorId))),
+					.where(and(eq(membership.workspaceId, workspaceId), eq(membership.userId, editorId))),
 			);
-			await addTestMemberships({ workspaceId, memberId: editorId, role: "editor" });
+			await addTestMemberships({ workspaceId, userId: editorId, role: "editor" });
 
 			expect(await visibleTo(editorId)).toEqual([]);
 			expect((await membersOf(made.id)).map(({ memberId }) => memberId)).not.toContain(editorId);
@@ -607,7 +607,7 @@ describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
 				db
 					.update(membership)
 					.set({ role: "editor" })
-					.where(and(eq(membership.workspaceId, workspaceId), eq(membership.memberId, adminId))),
+					.where(and(eq(membership.workspaceId, workspaceId), eq(membership.userId, adminId))),
 			);
 
 			await expect(

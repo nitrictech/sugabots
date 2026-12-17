@@ -364,7 +364,7 @@ export function AppRouterProvider({
 	const queries = useQueryClient();
 	return (
 		<SessionContext value={session}>
-			<RouterProvider router={router} context={{ member: session.member, queries }} />
+			<RouterProvider router={router} context={{ user: session.user, queries }} />
 		</SessionContext>
 	);
 }

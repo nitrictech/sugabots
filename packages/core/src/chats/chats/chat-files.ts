@@ -16,7 +16,6 @@ import { query, serviceOperations } from "../../database/database.ts";
 import { OPENABLE_CHAT_KINDS, turn } from "../../database/schema.ts";
 import { ChatFileStore } from "../../files/chat-file-store.ts";
 import type { Approved } from "../../proofs/approved.ts";
-import type { IsMember } from "../../proofs/is-member.ts";
 import type { CanTakePart } from "../../proofs/project-permissions.ts";
 import type { Named } from "../../proofs/proof.ts";
 import type {
@@ -24,6 +23,7 @@ import type {
 	ReachesChatFile,
 	ReachesMessageFile,
 } from "../../proofs/reaches-file.ts";
+import type { SignedInUser } from "../../proofs/signed-in-user.ts";
 import { modelAcceptsImages } from "../../providers/model-providers/model-provider-reads.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { reachedChatOfKind } from "./reached-chat.ts";
@@ -46,7 +46,7 @@ export interface Interface {
 	 * has a message's worth unsent.
 	 */
 	readonly upload: <P, C>(
-		isMember: IsMember<P>,
+		signedIn: SignedInUser<P>,
 		canTakePart: CanTakePart<P, C>,
 		file: {
 			name: string;
@@ -82,14 +82,14 @@ export const make = Effect.gen(function* () {
 	const files = yield* ChatFileStore.Service;
 
 	return Service.of({
-		upload: (isMember, canTakePart, { name, type, stream }) =>
+		upload: (signedIn, canTakePart, { name, type, stream }) =>
 			operation(
 				"upload",
 				Effect.gen(function* () {
 					const chat = yield* reachedChatOfKind(canTakePart.reach, OPENABLE_CHAT_KINDS);
 					return yield* files.upload({
 						chatId: chat.id,
-						uploaderId: isMember.member,
+						uploaderId: signedIn.userId,
 						name,
 						maxSize: MAX_ATTACHMENT_BYTES,
 						maxUnsent: MAX_ATTACHMENTS_PER_MESSAGE,

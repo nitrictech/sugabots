@@ -88,7 +88,7 @@ export function MemberRows<Member extends ListedMember>({
 				key={member.memberId}
 				icon={<MemberAvatar member={member} size={24} />}
 				label={<Text className="whitespace-normal wrap-anywhere">{member.name}</Text>}
-				sub={member.memberId === session.member?.id ? "You" : undefined}
+				sub={member.memberId === session.user?.id ? "You" : undefined}
 				trailing={
 					<>
 						{role?.(member)}

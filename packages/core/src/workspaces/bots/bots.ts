@@ -42,9 +42,9 @@ import type {
 } from "../../proofs/bot-permissions.ts";
 import type { CanManageBot } from "../../proofs/can-manage-bot.ts";
 import type { ProjectDeletionStarted } from "../../proofs/deletion-started.ts";
-import type { IsMember } from "../../proofs/is-member.ts";
 import type { Named } from "../../proofs/proof.ts";
 import type { ReachesBot } from "../../proofs/reaches-bot.ts";
+import type { SignedInUser } from "../../proofs/signed-in-user.ts";
 import type {
 	CanCreateBots,
 	CanManageWorkspace,
@@ -71,7 +71,7 @@ export interface Interface {
 	/** The bots the reader sees, by name: those they reach, and every personal one for an admin. */
 	readonly list: <P, W>(canRead: CanReadWorkspace<P, W>) => Effect.Effect<Bot[]>;
 	readonly open: <P, B>(
-		member: IsMember<P>,
+		member: SignedInUser<P>,
 		reach: ReachesBot<P, B>,
 	) => Effect.Effect<string, never, Transaction>;
 	/** A bot made by the member who may make one, and pinned for them. */
@@ -139,7 +139,7 @@ export interface Interface {
 	 * is the only other way one is made.
 	 */
 	readonly createAssistant: <P, W>(
-		isMember: IsMember<P>,
+		signedIn: SignedInUser<P>,
 		canRead: CanReadWorkspace<P, W>,
 	) => Effect.Effect<Bot, ResourceHidden>;
 	/** The workspace's system bots, with the model each runs on. */
@@ -178,7 +178,7 @@ export const make = Effect.gen(function* () {
 			),
 
 		open: (member, reach) =>
-			operation("open", ProjectStore.personalProjectFor(reach.facts, member.member)),
+			operation("open", ProjectStore.personalProjectFor(reach.facts, member.userId)),
 
 		create: (canCreate, bot) =>
 			operation(
@@ -310,7 +310,7 @@ export const make = Effect.gen(function* () {
 				}),
 			),
 
-		createAssistant: (isMember, canRead) =>
+		createAssistant: (signedIn, canRead) =>
 			operation(
 				"createAssistant",
 				transaction(
@@ -318,7 +318,7 @@ export const make = Effect.gen(function* () {
 						const workspaceId = canRead.inWorkspace.workspace.value;
 						const assistant = yield* personalAssistants.add({
 							workspaceId,
-							memberId: isMember.member,
+							memberId: signedIn.userId,
 						});
 						yield* outbox.publish([
 							reachChanged(workspaceId, { kind: "bot", botId: assistant.id }),

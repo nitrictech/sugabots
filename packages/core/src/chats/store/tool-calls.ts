@@ -2,7 +2,7 @@ import type { ToolCallPart } from "@sugabots/contracts";
 import { eq, inArray } from "drizzle-orm";
 import { Effect } from "effect";
 import type { Executor } from "../../database/database.ts";
-import { member, type ToolCallRow, toolCall } from "../../database/schema.ts";
+import { type ToolCallRow, toolCall, user } from "../../database/schema.ts";
 import { approversOf } from "../tools/approvers.ts";
 
 /**
@@ -24,9 +24,9 @@ export const loadToolCallParts = Effect.fn("ToolCalls.loadToolCallParts")(functi
 		return byMessage;
 	}
 	const rows = yield* db
-		.select({ call: toolCall, decidedByName: member.name })
+		.select({ call: toolCall, decidedByName: user.name })
 		.from(toolCall)
-		.leftJoin(member, eq(member.id, toolCall.decidedById))
+		.leftJoin(user, eq(user.id, toolCall.decidedById))
 		.where(inArray(toolCall.messageId, [...messageIds]))
 		.orderBy(toolCall.startedAt, toolCall.id);
 	for (const { call, decidedByName } of rows) {

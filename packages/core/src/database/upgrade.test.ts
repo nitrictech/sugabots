@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { NodeFileSystem } from "@effect/platform-node";
 import { PgClient } from "@effect/sql-pg";
-import { botUpdateSchema, filesWrittenBy, memberStream, streamEvent } from "@sugabots/contracts";
+import { botUpdateSchema, filesWrittenBy, streamEvent, userStream } from "@sugabots/contracts";
 import { AutomationRepositoryNotConnected } from "@sugabots/contracts/errors/automations";
 import { ActionForbidden, ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { automationsContracts } from "@sugabots/contracts/operations/automations";
@@ -60,7 +60,7 @@ import { viewDesktop } from "../operations/computers/view-desktop.ts";
 import { update as updateConnector } from "../operations/connectors/update.ts";
 import { servedOperations } from "../operations/testing.ts";
 import { usageMonth } from "../operations/workspace/usage-month.ts";
-import type { Principal } from "../principal.ts";
+import type { UserSession } from "../principal.ts";
 import { proveCanReachConnector } from "../proofs/can-use-connector.ts";
 import { proveCanRunAutomations } from "../proofs/project-permissions.ts";
 import { named } from "../proofs/proof.ts";
@@ -230,6 +230,11 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 					[legacy.threads.trip, WAITING_REPLY, WAITING_TURN, legacy.familyGitHubConnector],
 				);
 				await client.query(legacySessions);
+				await client.query(
+					`insert into account (account_id, provider_id, user_id, password)
+					 values ($1::text, 'credential', $1::uuid, 'saved-hash')`,
+					[legacy.members.sam],
+				);
 				const cipher = Secrets.fromKey(Buffer.alloc(32).toString("base64"));
 				await client.query("update routine_trigger set secret_encrypted = $1 where id = $2", [
 					cipher.encrypt(legacy.automaticGitHubWebhook.secret),
@@ -335,6 +340,17 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 			await rm(root, { recursive: true, force: true });
 		}, UPGRADE_TIMEOUT_MS);
 
+		it("keeps the password account and existing session on the same server user", async () => {
+			const { userId } = await upgraded.signIn(legacy.members.sam);
+			expect(userId).toBe(legacy.members.sam);
+			expect(
+				await upgraded.rows(
+					"select user_id, password from account where provider_id = 'credential' and account_id = $1",
+					[userId],
+				),
+			).toEqual([{ user_id: userId, password: "saved-hash" }]);
+		});
+
 		it("keeps the existing project roster without promoting the editor who created it", async () => {
 			expect(
 				await upgraded.rows(
@@ -373,7 +389,7 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 		});
 
 		it("records separate prune boundaries for streams after the upgrade", async () => {
-			const streams = [memberStream(legacy.members.sam), memberStream(legacy.members.ana)];
+			const streams = [userStream(legacy.members.sam), userStream(legacy.members.ana)];
 			const payload = streamEvent("approvals.changed", { toolCallId: WAITING_REPLY });
 			const stored = await upgraded.rows<{ stream: string; seq: string }>(
 				`insert into event (stream, type, payload, created_at)
@@ -2589,8 +2605,8 @@ interface Upgraded {
 	deleteQueuedBlobs: () => Promise<void>;
 	/** Runs `effect` against the upgraded database, as the server's code would. */
 	run: RunEffect<TestInfrastructure>;
-	/** `memberId`, signed in with the session main gave them in {@link legacySessions}. */
-	signIn: (memberId: string) => Promise<Principal>;
+	/** `userId`, signed in with the session main gave them in {@link legacySessions}. */
+	signIn: (userId: string) => Promise<UserSession>;
 	dispose: () => Promise<void>;
 }
 
@@ -2694,12 +2710,12 @@ function startServer(url: string, store: Store, root: string): Upgraded {
 			),
 		deleteQueuedBlobs: () => runtime.runPromise(BlobDeletions.deleteQueued),
 		run,
-		signIn: (memberId) =>
+		signIn: (userId) =>
 			run(
 				Effect.gen(function* () {
 					const sessions = yield* SessionAuthentication.Service;
 					return yield* sessions
-						.authenticate(new Headers({ authorization: `Bearer ${legacySessionToken(memberId)}` }))
+						.authenticate(new Headers({ authorization: `Bearer ${legacySessionToken(userId)}` }))
 						.pipe(
 							Effect.provideService(SessionAuthentication.Cookies, {
 								read: () => Effect.succeed(undefined),

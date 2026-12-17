@@ -360,7 +360,7 @@ const proveApproval = <
 		};
 		const call = callNamed.value;
 		if (
-			acting._tag !== "MemberSession" &&
+			acting._tag !== "UserSession" &&
 			acting._tag !== "BotForAsker" &&
 			acting._tag !== "AutomationRun"
 		) {
@@ -370,7 +370,7 @@ const proveApproval = <
 		const toolSwitch = toolSwitchFor(rule.operation);
 		if (
 			toolSwitch &&
-			acting._tag !== "MemberSession" &&
+			acting._tag !== "UserSession" &&
 			!(yield* query((db) => toolIsOn(db, acting.bot, toolSwitch)))
 		) {
 			return yield* toolSwitchedOff(toolSwitch);
@@ -386,7 +386,7 @@ const proveApproval = <
 				writeOrDelete: connectorUse?.writeOrDelete ?? rule.changes,
 			});
 		}
-		if (acting._tag === "MemberSession") return approved(null);
+		if (acting._tag === "UserSession") return approved(null);
 		const facts = yield* query((db) => turnFacts(db, acting.turn));
 		if (!facts) return yield* Effect.fail(new ApprovalRefused());
 		const need = approvalNeed(facts, rule, connectorUse);

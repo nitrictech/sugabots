@@ -2,11 +2,11 @@ import { filesContracts } from "@sugabots/contracts/operations/files";
 import { Effect } from "effect";
 import { Chats } from "../../chats/chats/chats.ts";
 import { proveCanEditFile } from "../../proofs/can-edit-file.ts";
-import { proveIsMember } from "../../proofs/is-member.ts";
 import { proveCanTakePart } from "../../proofs/project-permissions.ts";
 import { named } from "../../proofs/proof.ts";
 import { proveReachesChat } from "../../proofs/reaches-chat.ts";
 import { proveReachesFile } from "../../proofs/reaches-file.ts";
+import { proveSignedInUser } from "../../proofs/signed-in-user.ts";
 import { defineOperation } from "../operation.ts";
 
 export const startEditChat = defineOperation(
@@ -15,7 +15,7 @@ export const startEditChat = defineOperation(
 		named(principal, input.fileId.toLowerCase(), (who, file) =>
 			Effect.gen(function* () {
 				const chats = yield* Chats.Service;
-				const member = yield* proveIsMember(who);
+				const member = yield* proveSignedInUser(who);
 				const edit = yield* proveCanEditFile(yield* proveReachesFile(who, file));
 				return yield* chats.startEditChat(member, edit, input);
 			}),
@@ -28,7 +28,7 @@ export const requestEdit = defineOperation(
 		named(principal, input.fileId.toLowerCase(), (who, file) =>
 			Effect.gen(function* () {
 				const chats = yield* Chats.Service;
-				const member = yield* proveIsMember(who);
+				const member = yield* proveSignedInUser(who);
 				const edit = yield* proveCanEditFile(yield* proveReachesFile(who, file));
 				const request = {
 					retryKey: input.retryKey,

@@ -3,13 +3,13 @@ import { automationsContracts } from "@sugabots/contracts/operations/automations
 import { Effect } from "effect";
 import { ProjectAutomations } from "../../chats/automations/project-automations.ts";
 import { proveCanRestrictBotsProject } from "../../proofs/can-restrict-bot.ts";
-import { proveIsMember } from "../../proofs/is-member.ts";
 import { proveCanManageProject } from "../../proofs/project-permissions.ts";
 import { named } from "../../proofs/proof.ts";
 import {
 	proveReachesProjectAutomation,
 	proveRestrictableAutomation,
 } from "../../proofs/reaches-project-automation.ts";
+import { proveSignedInUser } from "../../proofs/signed-in-user.ts";
 import { defineOperation } from "../operation.ts";
 
 export const update = defineOperation(
@@ -30,7 +30,7 @@ export const update = defineOperation(
 							automation,
 						);
 						const canManage = yield* proveCanManageProject(reach);
-						const member = yield* proveIsMember(principal);
+						const member = yield* proveSignedInUser(principal);
 						return yield* automations.update(canManage, automation, target, member, changes);
 					}).pipe(
 						// An admin restricting a bot they can't talk to may only switch its automations off.

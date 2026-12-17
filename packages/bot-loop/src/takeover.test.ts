@@ -601,7 +601,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 			const at = { turnId: opened.turnId, attempt: 0, step: 0 };
 			const first = await authentication.authenticate(opened.turnId);
 			const second = await authentication.authenticate(opened.turnId);
-			await onDatabase((db) => db.delete(membership).where(eq(membership.memberId, adminId)));
+			await onDatabase((db) => db.delete(membership).where(eq(membership.userId, adminId)));
 
 			const stale = await steps.step(run.request, first, at);
 

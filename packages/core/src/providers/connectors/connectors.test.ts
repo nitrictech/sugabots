@@ -16,7 +16,7 @@ import {
 	runOnPostgres,
 	servedOnPostgres,
 } from "../../database/testing.ts";
-import type { MemberSession } from "../../principal.ts";
+import type { UserSession } from "../../principal.ts";
 import {
 	type CanManageProject,
 	type CanReadConnectors,
@@ -78,8 +78,8 @@ afterAll(async () => {
 
 describe.skipIf(!process.env.DATABASE_URL)("connecting a project, against Postgres", () => {
 	let connectors: Promised<ConnectorStore.Interface>;
-	let member: (memberId: string) => Promise<MemberSession>;
-	let administrator: MemberSession;
+	let member: (memberId: string) => Promise<UserSession>;
+	let administrator: UserSession;
 	let workspaceId: string;
 	let adminId: string;
 	let editorId: string;

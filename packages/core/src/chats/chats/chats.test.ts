@@ -38,7 +38,7 @@ import {
 } from "../../database/testing.ts";
 import {
 	addTestMemberships,
-	createTestMember,
+	createTestUser,
 	createTestWorkspace,
 	createWorkspaceFixture,
 } from "../../database/workspace.test-support.ts";
@@ -250,11 +250,11 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 			db.update(bot).set({ visibility: "personal" }).where(eq(bot.id, botId)),
 		);
 		const opened = await aChat();
-		const otherEditor = await createTestMember(
+		const otherEditor = await createTestUser(
 			{ name: "Another editor" },
 			{ workspaceId, role: "editor" },
 		);
-		const stranger = await createTestMember({ name: "Outside the workspace" });
+		const stranger = await createTestUser({ name: "Outside the workspace" });
 		expect(await chats.get(opened.id)).toMatchObject({ chat: { id: opened.id } });
 		for (const memberId of [otherEditor.id, stranger.id]) {
 			await expect(asMember(call, memberId).get(opened.id)).rejects.toMatchObject({
@@ -1249,7 +1249,7 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 		{
 			member: "a former member still in the chat",
 			prepareChat: async (chatId: string) => {
-				const former = await createTestMember({
+				const former = await createTestUser({
 					name: "Former teammate",
 					email: `former-${crypto.randomUUID()}@example.com`,
 				});
@@ -1568,7 +1568,7 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 			expect.objectContaining({ messageId: asked.id, reactions: [] }),
 		]);
 
-		const stranger = await createTestMember({
+		const stranger = await createTestUser({
 			name: "Stranger",
 			email: `stranger-${crypto.randomUUID()}@example.com`,
 		});
@@ -1867,7 +1867,7 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 				name: "Elsewhere",
 				slug: `elsewhere-${crypto.randomUUID()}`,
 			});
-			await addTestMemberships({ workspaceId: elsewhere.id, memberId, role: "editor" });
+			await addTestMemberships({ workspaceId: elsewhere.id, userId: memberId, role: "editor" });
 			expect((await chats.approvals(elsewhere.id)).answered).toEqual([]);
 		});
 

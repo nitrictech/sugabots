@@ -1,13 +1,13 @@
 import { Effect } from "effect";
 import { seedProject } from "../workspaces/projects/seed.test-support.ts";
 import { query, transaction } from "./database.ts";
-import { bot, member, membership, workspace } from "./schema.ts";
+import { bot, membership, user, workspace } from "./schema.ts";
 import { runOnPostgres } from "./testing.ts";
 
 type WorkspaceFields = Partial<typeof workspace.$inferInsert>;
-type MemberFields = Partial<typeof member.$inferInsert>;
+type UserFields = Partial<typeof user.$inferInsert>;
 type Role = NonNullable<(typeof membership.$inferInsert)["role"]>;
-type WorkspaceMember = MemberFields & { role?: Role };
+type WorkspaceMember = UserFields & { role?: Role };
 type BotFields = Partial<Omit<typeof bot.$inferInsert, "workspaceId">>;
 type ProjectFields = Omit<Parameters<typeof seedProject>[1], "workspaceId">;
 
@@ -28,10 +28,10 @@ const workspaceRow = (fields: WorkspaceFields) =>
 			.returning(),
 	).pipe(Effect.map(inserted));
 
-const memberRow = (fields: MemberFields) =>
+const userRow = (fields: UserFields) =>
 	query((db) =>
 		db
-			.insert(member)
+			.insert(user)
 			.values({
 				name: "Member",
 				email: `member-${crypto.randomUUID()}@example.com`,
@@ -46,16 +46,16 @@ const membershipRows = (values: (typeof membership.$inferInsert)[]) =>
 export const createTestWorkspace = (fields: WorkspaceFields = {}) =>
 	runOnPostgres(workspaceRow(fields));
 
-export function createTestMember(
-	fields: MemberFields = {},
+export function createTestUser(
+	fields: UserFields = {},
 	inWorkspace?: { workspaceId: string; role: Role },
 ) {
-	if (!inWorkspace) return runOnPostgres(memberRow(fields));
+	if (!inWorkspace) return runOnPostgres(userRow(fields));
 	return runOnPostgres(
 		transaction(
 			Effect.gen(function* () {
-				const created = yield* memberRow(fields);
-				yield* membershipRows([{ ...inWorkspace, memberId: created.id }]);
+				const created = yield* userRow(fields);
+				yield* membershipRows([{ ...inWorkspace, userId: created.id }]);
 				return created;
 			}),
 		),
@@ -67,7 +67,7 @@ export const addTestMemberships = (...values: (typeof membership.$inferInsert)[]
 
 type WorkspaceFixture<Names extends string> = {
 	workspace: typeof workspace.$inferSelect;
-	members: Record<Names, typeof member.$inferSelect>;
+	members: Record<Names, typeof user.$inferSelect>;
 };
 
 type WorkspaceProjectFixture<Names extends string> = WorkspaceFixture<Names> & {
@@ -102,9 +102,9 @@ export function createWorkspaceFixture<Names extends string>(
 				const memberships = [];
 				for (const name in members) {
 					const { role, ...fields } = members[name];
-					const created = yield* memberRow(fields);
+					const created = yield* userRow(fields);
 					namedMembers[name] = created;
-					if (role) memberships.push({ workspaceId: space.id, memberId: created.id, role });
+					if (role) memberships.push({ workspaceId: space.id, userId: created.id, role });
 				}
 				if (memberships.length) yield* membershipRows(memberships);
 				const fixture = { workspace: space, members: namedMembers };

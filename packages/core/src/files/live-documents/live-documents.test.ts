@@ -1728,7 +1728,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 		const kim = await kimJoins(made.id);
 		const member = await signedIn(await seedMember(workspaceId, "editor"));
 		await onDatabase((db) =>
-			db.insert(projectMember).values({ workspaceId, projectId, memberId: member.member }),
+			db.insert(projectMember).values({ workspaceId, projectId, memberId: member.userId }),
 		);
 		const mentioned = await seedBot(workspaceId, { createdById: editorId });
 		const handle = `quoted-${randomUUID()}`;
@@ -1823,7 +1823,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 
 		await expect(
 			joinFrom(await authenticate(turnId), made.id, DOCUMENT_EDITOR),
-		).rejects.toMatchObject({ _tag: "ActionForbidden", proof: "IsMember" });
+		).rejects.toMatchObject({ _tag: "ActionForbidden", proof: "SignedInUser" });
 		await expect(
 			joinFrom(await signedIn(outsiderId), made.id, DOCUMENT_EDITOR),
 		).rejects.toMatchObject({ _tag: "ResourceHidden" });

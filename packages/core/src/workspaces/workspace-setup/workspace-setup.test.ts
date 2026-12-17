@@ -18,12 +18,12 @@ import {
 } from "../../database/testing.ts";
 import { createWorkspaceFixture } from "../../database/workspace.test-support.ts";
 import { type CallOperation, servedOperations } from "../../operations/testing.ts";
-import type { MemberSession } from "../../principal.ts";
+import type { UserSession } from "../../principal.ts";
 import { authenticators, principals } from "../../proofs/world.test-support.ts";
 
 describe.skipIf(!process.env.DATABASE_URL)("workspace setup, against Postgres", () => {
 	let callOperation: CallOperation;
-	let signIn: (memberId: string) => Promise<MemberSession>;
+	let signIn: (memberId: string) => Promise<UserSession>;
 	let workspaceId: string;
 	let adminId: string;
 	let editorId: string;

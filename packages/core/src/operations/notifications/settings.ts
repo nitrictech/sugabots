@@ -1,8 +1,8 @@
 import { notificationsContracts } from "@sugabots/contracts/operations/notifications";
 import { Effect } from "effect";
 import { Notifications } from "../../notifications/notifications.ts";
-import { proveIsMember } from "../../proofs/is-member.ts";
 import { named } from "../../proofs/proof.ts";
+import { proveSignedInUser } from "../../proofs/signed-in-user.ts";
 import { defineOperation } from "../operation.ts";
 
 export const settings = defineOperation(
@@ -11,7 +11,7 @@ export const settings = defineOperation(
 		Effect.gen(function* () {
 			const notifications = yield* Notifications.Service;
 			return yield* named(principal, (principal) =>
-				Effect.flatMap(proveIsMember(principal), notifications.settings),
+				Effect.flatMap(proveSignedInUser(principal), notifications.settings),
 			);
 		}),
 );

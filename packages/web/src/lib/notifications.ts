@@ -1,12 +1,12 @@
 import {
 	chatNotificationTag,
-	memberUpdateEventSchema,
 	type NotificationContent,
 	type NotificationLevel,
 	type NotificationPreferences,
 	type NotificationSettings,
 	PRESENCE_LIFETIME_MS,
 	type Presence,
+	userUpdateEventSchema,
 } from "@sugabots/contracts";
 import { isApiFailure } from "@sugabots/sdk";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -216,7 +216,7 @@ export function useNotificationsInThisBrowser() {
 		const looking: LookingTabs = new Map();
 		void (async () => {
 			for await (const event of stream) {
-				const parsed = Schema.decodeUnknownResult(memberUpdateEventSchema)(event);
+				const parsed = Schema.decodeUnknownResult(userUpdateEventSchema)(event);
 				if (parsed._tag === "Failure") continue;
 				const update = parsed.success;
 				// Approvals are the only list this stream keeps current. A reset can
