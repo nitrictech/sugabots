@@ -1,7 +1,7 @@
 # A bot turn on standalone workerd
 
-This opt-in Linux x86-64 image runs a slice of the Sugabots Effect HTTP API,
-the shared bot turn and its services against PostgreSQL. The app image includes standalone workerd
+This opt-in Linux x86-64 image runs a slice of the Sugabots Effect HTTP API
+and the bot loop against PostgreSQL. The app image includes standalone workerd
 1.20261214.1 and Effect 4.2.1's experimental `CloudflareWorkflowEngine`.
 Each execution has its own SQLite Durable Object. There is no Cloudflare
 account, remote deployment, additional workflow service or model key to set up.
@@ -23,14 +23,21 @@ bash docker/workerd/verify.sh
 The script uses a unique Compose project, random keys, loopback ports,
 PostgreSQL 18 and disposable volumes. It builds the image, seeds private
 projects and signed-in members through the repository's test helpers, and
-runs [the integration tests](turn.test.ts). It removes the project and its
-volumes on exit. The tests deliberately kill their own app container and
-install fault triggers in their own database.
+runs the [startup](startup.test.ts) and [turn](turn.test.ts) tests. It
+removes the project and its volumes on exit. The tests deliberately stop
+their own containers and install fault triggers in their own databases.
 
+- First startup fails on a read-only volume and succeeds after it becomes
+  writable. The tests interrupt setup on both sides of the registration
+  commit and try an existing database and missing or mismatched disks.
 - Two authorized members follow a chat through the SDK. An outsider gets
   404. Both members reconnect with `Last-Event-ID`, replay a missed decision
-  and receive reply text and completion. A member removed during a stream
-  loses access and cannot reconnect.
+  and receive reply text and completion. Removing a member or revoking
+  their session ends the stream and prevents reconnection.
+- 32 concurrent SDK streams share one PostgreSQL listener. With eight
+  other chats busy, the API accepts both decisions and the alarm recovers
+  from two failed signal claims. The test counts database connections and
+  checks that closing the clients frees them without more chat traffic.
 - The bot asks to start two chats. One decision commits before the app dies.
   On recovery, PostgreSQL rejects the acknowledgment after SQLite accepts
   the decision. The app dies again. With clients offline, the alarm reclaims
@@ -47,6 +54,13 @@ install fault triggers in their own database.
   The existing 30-second reconciliation rule starts the turn. Killing the app
   during a model request exercises the adapter's one-minute guard alarm.
   After recovery two decisions can arrive concurrently.
+- PostgreSQL stops while the turn authenticates after both decisions have
+  been acknowledged and again, in a separate case, across the one-minute
+  guard alarm. The tests inspect the pending wake while the database is
+  offline, kill the app and restore both stores without a new request.
+- A permanent error followed by a failed attempt to record the ending leaves
+  a failure in SQLite. After restart, the tests check reply events, cancellation,
+  unfinished calls and whose turn gets the lane.
 
 The isolated npm dependencies are installed inside Docker. For local type
 checking of the Worker as well, run the following after the root install.
@@ -88,11 +102,19 @@ docker run --rm -p 127.0.0.1:3010:3000 \
   -v sugabots-proof-journal:/data/workerd sugabots-workerd:local
 ```
 
-Startup pairs the disk and database through `workerd_store` before applying
-the normal Node migrations. It refuses a populated Node database or a missing
-or mismatched disk. Keep the journal, database and keys together. Never run
-both engines on the same data. There is no transfer of in-flight executions
-between engines or recovery from losing one store.
+On first startup the launcher flushes `store-id.pending` to disk, creates
+the workerd tables and registers that ID in one PostgreSQL transaction.
+It renames the file to `store-id` before applying the normal Node migrations.
+After an interruption, restart with the **same database and volume**. An
+uncommitted setup starts over. A committed setup can finish the rename
+only with its matching pending file and before migrations.
+An old registration with neither file cannot establish its disk's identity
+and is still refused. Never point another fresh database at a pending setup.
+
+Startup refuses a populated Node database or a missing or mismatched disk.
+Keep the journal, database and keys together. Never run both engines on the
+same data. There is no transfer of in-flight executions between engines or
+recovery from losing one store.
 
 For rollback, stop the proof and use the normal Node installation with its
 original database and settings. No normal install files or schema changes
@@ -104,11 +126,11 @@ example uses its own named volume and external database.
 
 [The Worker](worker.ts) mounts the server's `apiLayer` with its existing
 authentication, permissions, chat services, model request accounting,
-operations and PostgreSQL event relay. The allowlist covers health, identity,
-chat messages and events, decisions, interrupts and project member removal.
+operations and PostgreSQL event relay. It exposes health, identity, chat
+messages and events, decisions, interrupts and project member removal.
 Only the model HTTP client in [the provider](provider.ts) gives canned
-OpenAI-format streams. The Worker network allowlist is limited to the
-database hosts. The normal web app, sign-up, scheduler, real provider
+OpenAI-format streams. The Worker can connect only to the database hosts.
+The normal web app, sign-up, scheduler, real provider
 transport, computers and member-written code are outside this proof.
 
 [Signal delivery](signals.ts) inserts a row into [a separate outbox](signals.sql)
@@ -121,10 +143,38 @@ The adapter keeps the first completion for each deferred. A new signal kind
 needs a codec here. Unsupported sends fail the transaction. A malformed
 stored row needs investigation and stays available for retry.
 
-This is a single-process experiment. Each request or workflow wake builds
-services with fresh database sockets. Live streams keep theirs open. The
-one-second delivery alarm polls even when idle. Connection counts, hosted
-limits, costs, upgrades, backups, file editing and scale need separate work.
+[Turn recovery](recovery.ts) uses the adapter's pending wake and guard alarm
+while retrying a lost database connection during service startup or turn
+authentication. Each retry goes through the ordinary authentication and
+execution checks. The retry stops at the boundary of a workflow activity.
+It never retries a tool call.
+
+SQLite can also record a terminal failure before PostgreSQL records the
+turn's ending. A completed workflow ignores further wakes. The delivery
+alarm checks up to eight active or retrying turns per sweep, including those
+waiting for approvals on an idle lane. Polling a freshly opened object can
+itself resume an interrupted step, so recent running turns get a minute
+for their own guard unless asked to stop. For a failed execution the alarm
+locks the turn, verifies ownership and uses the usual failure handler.
+The reply event, cleanup of unfinished calls and lane handoff commit together.
+A prior interrupt still cancels the turn. Another execution keeps its lane.
+
+One Durable Object serves all chat event streams through a shared event bus
+and shared database and authentication pools. PostgreSQL still relays events
+between objects and reports session ends. Each stream proves access again
+on changes and keeps its own cursor and cancellation scope. An SSE comment
+every second lets workerd notice idle disconnects. The last response to end
+closes the pools. A separate object serves short HTTP requests so stream
+traffic can't use their pools.
+
+This single-process image limits turn execution to four concurrent wakes
+in its one isolate. Each opens its own sockets and returns its place when
+it finishes or suspends. Slow turns and database retries can delay other
+turns. With the default pool size of ten, the two HTTP
+objects, four turns and delivery alarm have room on the stock 100-connection
+database alongside the two authentication pools. The alarm polls every
+second even when idle. The limit doesn't coordinate multiple isolates.
+Hosted limits, costs, upgrades, backups, file editing and scale need separate work.
 The journal inspection in [journal.mjs](journal.mjs) depends on the pinned
 adapter's storage format and runs only in the verifier.
 

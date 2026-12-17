@@ -1,5 +1,9 @@
 import { DurableObject } from "cloudflare:workers";
-import type { DurableObjectNamespace, ExecutionContext } from "@cloudflare/workers-types";
+import type {
+	DurableObjectNamespace,
+	Request as WorkerRequest,
+	Response as WorkerResponse,
+} from "@cloudflare/workers-types";
 import { setInitializer } from "@effect/platform-cloudflare/CloudflareDurableObjects";
 import * as CloudflareWorkflowEngine from "@effect/platform-cloudflare/CloudflareWorkflowEngine";
 import { BotLoop } from "@sugabots/bot-loop/bot-loop";
@@ -7,6 +11,7 @@ import { Turn, turnWorkflow } from "@sugabots/bot-loop/turn.workflow";
 import { Accounts } from "@sugabots/core/accounts/accounts";
 import { PageAuthentication } from "@sugabots/core/authentication/page";
 import { SessionAuthentication } from "@sugabots/core/authentication/session";
+import { TurnAuthentication } from "@sugabots/core/authentication/turn";
 import { WebhookAuthentication } from "@sugabots/core/authentication/webhook";
 import { BlobStore } from "@sugabots/core/blob-store/blob-store";
 import { AutomationRuns } from "@sugabots/core/chats/automations/runs";
@@ -24,17 +29,20 @@ import { Models } from "@sugabots/core/providers/models/models";
 import { Secrets } from "@sugabots/core/secrets/secrets";
 import { ServerSettings } from "@sugabots/core/server-settings/server-settings";
 import { Lanes } from "@sugabots/core/workflows/lanes";
-import { Duration, Effect, Layer, ManagedRuntime } from "effect";
+import { Duration, Effect, Layer, ManagedRuntime, Option, Schedule, Semaphore } from "effect";
 import { HttpRouter, HttpServer } from "effect/http";
 import { Authentication } from "../../packages/server/src/auth/authentication.ts";
 import { apiLayer } from "../../packages/server/src/http/app.ts";
+import { StreamTiming } from "../../packages/server/src/routes/event-streams/routes.ts";
 import { providerLayer } from "./provider.ts";
+import { endFailedTurn, findFailures, retryConnection } from "./recovery.ts";
 import { deliverSignals, signalEngineLayer } from "./signals.ts";
 
 export { ClusterWorkflow } from "@effect/platform-cloudflare/CloudflareDurableObjects";
 
 interface Bindings {
 	WORKFLOWS: DurableObjectNamespace;
+	API: DurableObjectNamespace<Api>;
 	DELIVERY: DurableObjectNamespace<Delivery>;
 }
 
@@ -67,6 +75,8 @@ const services = operationsLayer.pipe(
 const routes = apiLayer.pipe(
 	Layer.provide([
 		HttpServer.layerServices,
+		// Standalone workerd can first notice a disconnect on the next write.
+		Layer.succeed(StreamTiming, { ...StreamTiming.defaultValue(), ping: Duration.seconds(1) }),
 		Authentication.layer,
 		SessionAuthentication.layer,
 		WebhookAuthentication.layer,
@@ -78,16 +88,34 @@ const routes = apiLayer.pipe(
 const engineFor = (env: Bindings) =>
 	CloudflareWorkflowEngine.layer({ workflowNamespace: env.WORKFLOWS });
 
-// Only the registration and binding belong to the isolate. A socket opened
-// by one HTTP request or Durable Object cannot be used by the next one.
+// Four turns, two HTTP objects and the delivery alarm each get a pool
+// (10 connections by default). Leave room for authentication and upkeep
+// on the verifier's 100-connection PostgreSQL server.
+const MAX_CONCURRENT_TURNS = 4;
+
+const stepsFor = (engine: ReturnType<typeof engineFor>) =>
+	BotLoop.stepsLayer.pipe(Layer.provideMerge(services), Layer.provide(engine), Layer.orDie);
+
 const initialize = setInitializer(async (env: Bindings) => {
 	const engine = engineFor(env);
-	const steps = BotLoop.stepsLayer.pipe(
-		Layer.provideMerge(services),
-		Layer.provide(engine),
-		Layer.orDie,
+	const steps = Layer.effectContext(
+		Layer.build(Layer.fresh(stepsFor(engine))).pipe(retryConnection),
 	);
-	const workflow = Turn.toLayer((payload) => turnWorkflow.run(payload).pipe(Effect.provide(steps)));
+	// This image runs one isolate. Only share the counter between objects.
+	// Wait on each object's own timer, since sockets and pending I/O belong
+	// to the object that opened them. Suspension returns the permit.
+	const turns = Semaphore.makeUnsafe(MAX_CONCURRENT_TURNS);
+	const workflow = Turn.toLayer((payload) =>
+		turnWorkflow.run(payload).pipe(
+			Effect.updateService(TurnAuthentication.Service, (service) => ({
+				authenticate: (id) => service.authenticate(id).pipe(retryConnection),
+			})),
+			Effect.provide(steps),
+			turns.withPermitsIfAvailable(1),
+			Effect.repeat({ while: Option.isNone, schedule: Schedule.spaced("250 millis") }),
+			Effect.asVoid,
+		),
+	);
 	const runtime = ManagedRuntime.make(workflow.pipe(Layer.provide(engine)));
 	await runtime.context();
 	return engine;
@@ -98,6 +126,8 @@ const ALARM_TIMEOUT = Duration.seconds(35);
 
 /** One local alarm repairs committed starts and delivers signals even without HTTP traffic. */
 export class Delivery extends DurableObject<Bindings> {
+	#after?: string;
+
 	async start() {
 		if ((await this.ctx.storage.getAlarm()) === null)
 			await this.ctx.storage.setAlarm(Date.now() + DELIVERY_INTERVAL_MS);
@@ -107,12 +137,25 @@ export class Delivery extends DurableObject<Bindings> {
 		// Persist the next attempt before opening any connections. A failed
 		// sweep must not exhaust the runtime's finite alarm retry budget.
 		await this.ctx.storage.setAlarm(Date.now() + DELIVERY_INTERVAL_MS);
-		const repair = Effect.flatMap(Lanes.Service, (service) => service.reconcile);
+		const engine = engineFor(this.env);
+		const after = this.#after;
+		const sweep = Effect.gen(function* () {
+			yield* deliverSignals;
+			const page = yield* findFailures(after);
+			yield* (yield* Lanes.Service).reconcile;
+			return page;
+		});
 		await Effect.runPromise(
-			deliverSignals.pipe(
-				Effect.andThen(repair),
+			sweep.pipe(
 				Effect.provide(lanes.pipe(Layer.provide(signalEngineLayer))),
-				Effect.provide([databaseLayer, engineFor(this.env)]),
+				Effect.provide([databaseLayer, engine]),
+				Effect.flatMap((page) => {
+					this.#after = page.after;
+					if (page.failed.length === 0) return Effect.void;
+					return Effect.forEach(page.failed, endFailedTurn, { discard: true }).pipe(
+						Effect.provide(stepsFor(engine)),
+					);
+				}),
 				Effect.timeout(ALARM_TIMEOUT),
 				Effect.catchCause((cause) =>
 					Effect.logError("Turn delivery will retry on the next alarm", cause),
@@ -122,34 +165,68 @@ export class Delivery extends DurableObject<Bindings> {
 	}
 }
 
-export default {
-	async fetch(request: Request, env: Bindings, ctx: ExecutionContext): Promise<Response> {
-		if (!served.some((route) => route.test(`${request.method} ${new URL(request.url).pathname}`))) {
-			return new Response(null, { status: 404 });
+const openApi = (env: Bindings) =>
+	HttpRouter.toWebHandler(routes.pipe(Layer.provide(engineFor(env))), { disableLogger: true });
+
+/**
+ * One object owns the streams. A single PostgreSQL relay carries interrupts,
+ * session ends and events from the other objects to its in-memory bus.
+ * A second object serves short requests so even a burst of replay queries
+ * leaves separate pools for approvals.
+ */
+export class Api extends DurableObject<Bindings> {
+	#app?: ReturnType<typeof openApi>;
+	#active = 0;
+	#closing?: Promise<void>;
+
+	#release = async () => {
+		if (--this.#active !== 0 || !this.#app) return;
+		this.#closing = this.#app.dispose();
+		this.#app = undefined;
+		try {
+			await this.#closing;
+		} finally {
+			this.#closing = undefined;
 		}
-		const engine = await initialize(env);
-		await env.DELIVERY.getByName("signals").start();
-		const app = HttpRouter.toWebHandler(routes.pipe(Layer.provide(engine)), {
-			disableLogger: true,
-		});
+	};
+
+	override async fetch(request: WorkerRequest): Promise<WorkerResponse> {
+		// A burst of short-lived clients must not overlap generations of pools.
+		if (this.#closing) await this.#closing;
+		this.#app ??= openApi(this.env);
+		this.#active++;
 		let streaming = false;
 		try {
-			const response = await app.handler(request);
+			// Effect's shared HTTP routes use Node's type declarations for the web APIs.
+			const web = request as unknown as Request;
+			const response = await this.#app.handler(web);
 			if (!response.body || !response.headers.get("content-type")?.includes("text/event-stream"))
-				return response;
-			// The stream keeps its proofs and subscriptions until the client leaves.
+				return response as unknown as WorkerResponse;
 			const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
-			ctx.waitUntil(
+			this.ctx.waitUntil(
 				response.body
-					.pipeTo(writable)
+					.pipeTo(writable, { signal: web.signal })
 					.catch(() => {})
-					.finally(app.dispose),
+					.finally(this.#release),
 			);
 			streaming = true;
-			return new Response(readable, response);
+			return new Response(readable, response) as unknown as WorkerResponse;
 		} finally {
-			if (!streaming) await app.dispose();
+			if (!streaming) await this.#release();
 		}
+	}
+}
+
+export default {
+	async fetch(request: WorkerRequest, env: Bindings) {
+		const { pathname } = new URL(request.url);
+		if (!served.some((route) => route.test(`${request.method} ${pathname}`))) {
+			return new Response(null, { status: 404 });
+		}
+		await initialize(env);
+		await env.DELIVERY.getByName("signals").start();
+		const name = pathname.endsWith("/events") ? "streams" : "requests";
+		return env.API.getByName(name).fetch(request);
 	},
 };
 

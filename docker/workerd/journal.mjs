@@ -16,9 +16,11 @@ for (const file of globSync("/data/workerd/sugabots-turn/*.sqlite")) {
 			.prepare("select name from workflow_deferreds where name like 'approval/%' order by name")
 			.all()
 			.map(({ name }) => name);
+		const result = row.result && JSON.parse(row.result);
 		console.log(
 			JSON.stringify({
-				result: row.result && JSON.parse(row.result)._tag,
+				result: result?._tag ?? null,
+				outcome: result?.exit?._tag,
 				pending: Boolean(row.resume_pending),
 				approvals,
 			}),

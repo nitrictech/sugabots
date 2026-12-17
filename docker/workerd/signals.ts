@@ -15,6 +15,7 @@ import { Lanes } from "@sugabots/core/workflows/lanes";
 import { sql } from "drizzle-orm";
 import { Duration, Effect, Exit, Layer, Option, Schema } from "effect";
 import { type DurableDeferred, WorkflowEngine } from "effect/workflow";
+import { needsEnding } from "./recovery.ts";
 
 // The adapter retries transport failures indefinitely. A failed start must
 // leave its lane in "starting" for reconciliation. A missing poll result
@@ -42,6 +43,18 @@ export const signalEngineLayer = Layer.effect(
 				),
 			poll: (workflow, executionId) =>
 				engine.poll(workflow, executionId).pipe(
+					Effect.flatMap((result) => {
+						if (
+							Option.isNone(result) ||
+							result.value._tag !== "Complete" ||
+							Exit.isSuccess(result.value.exit)
+						)
+							return Effect.succeed(result);
+						return needsEnding(executionId).pipe(
+							Effect.provideService(Database, database),
+							Effect.map((active) => (active ? Option.none() : result)),
+						);
+					}),
 					Effect.timeoutOrElse({
 						duration: LANE_TIMEOUT,
 						orElse: () =>

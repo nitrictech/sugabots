@@ -1,17 +1,27 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { setTimeout as delay } from "node:timers/promises";
 import type { StreamEvent } from "@sugabots/contracts";
 import { query } from "@sugabots/core/database/database";
-import { chat, event, lane, modelRequest, toolCall, turn } from "@sugabots/core/database/schema";
+import {
+	chat,
+	event,
+	lane,
+	modelRequest,
+	session,
+	toolCall,
+	turn,
+} from "@sugabots/core/database/schema";
 import { closeDatabase, holdTransaction, onDatabase } from "@sugabots/core/database/testing";
-import { and, asc, eq, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { afterAll, beforeEach, expect, it, onTestFinished } from "vitest";
 import { createEventsApi } from "../../packages/sdk/src/events.ts";
 import { type Fixture, fixture, type SignedInMember } from "./fixtures.ts";
 import { FINAL_TEXT, SLOW_MARKER, START_CHAT_CALLS } from "./provider.ts";
 
 const container = process.env.WORKERD_TEST_CONTAINER;
-if (!container || !process.env.DATABASE_URL?.includes("@127.0.0.1:")) {
+const postgres = process.env.WORKERD_TEST_POSTGRES;
+if (!container || !postgres || !process.env.DATABASE_URL?.includes("@127.0.0.1:")) {
 	throw new Error("Run through docker/workerd/verify.sh with a disposable database");
 }
 
@@ -69,6 +79,9 @@ const inspectJournal = readFileSync(new URL("./journal.mjs", import.meta.url), "
 const journal = async (f: Fixture): Promise<unknown> => {
 	const [current] = await turns(f);
 	if (!current?.executionId) throw new Error("No execution for this turn");
+	return executionJournal(current.executionId);
+};
+const executionJournal = (executionId: string): unknown => {
 	const persisted = docker(
 		"exec",
 		container,
@@ -76,7 +89,7 @@ const journal = async (f: Fixture): Promise<unknown> => {
 		"--input-type=module",
 		"-e",
 		inspectJournal,
-		current.executionId,
+		executionId,
 	);
 	return persisted ? JSON.parse(persisted) : undefined;
 };
@@ -121,6 +134,7 @@ const decide = (
 async function follow(f: Fixture, member: SignedInMember, reconnect?: Promise<void>) {
 	const received: StreamEvent[] = [];
 	const resumed: string[] = [];
+	const responses: number[] = [];
 	const events = createEventsApi({
 		baseUrl: `${origin}/api`,
 		retryMs: 100,
@@ -131,6 +145,7 @@ async function follow(f: Fixture, member: SignedInMember, reconnect?: Promise<vo
 			const cursor = headers.get("last-event-id");
 			if (cursor) await reconnect;
 			const response = await fetch(origin + url.pathname, { ...init, headers });
+			responses.push(response.status);
 			if (response.ok && cursor) resumed.push(cursor);
 			return response;
 		},
@@ -145,7 +160,7 @@ async function follow(f: Fixture, member: SignedInMember, reconnect?: Promise<vo
 			.toBeGreaterThanOrEqual(count);
 	};
 	await waitFor("ready");
-	return { received, resumed, ended, waitFor };
+	return { received, resumed, responses, ended, waitFor, close: events.close };
 }
 
 async function park(f: Fixture) {
@@ -296,6 +311,7 @@ it("recovers a committed decision without traffic, deduplicates a lost acknowled
 		.poll(() => journal(f), eventually)
 		.toEqual({
 			result: "Complete",
+			outcome: "Success",
 			pending: false,
 			approvals: [`approval/${denied.approvalId}`, `approval/${allowed.approvalId}`].sort(),
 		});
@@ -305,6 +321,120 @@ it("recovers a committed decision without traffic, deduplicates a lost acknowled
 	]);
 	expect(await chats(f)).toEqual([{ title: START_CHAT_CALLS.allowed.title }, { title: "Chat" }]);
 }, 125_000);
+
+// The verifier connects through the loopback port. Only the app connects
+// from the other container on the project's private network.
+async function appConnections() {
+	const [counts] = await onDatabase((db) =>
+		db.execute<{ clients: number; listeners: number }>(
+			sql`
+				select count(*)::int as clients,
+					count(*) filter (where query ilike 'listen %')::int as listeners
+				from pg_stat_activity
+				where datname=current_database() and backend_type='client backend'
+					and client_addr <> inet_client_addr()`,
+			"objects",
+		),
+	);
+	if (!counts) throw new Error("Missing PostgreSQL connection counts");
+	return counts;
+}
+
+it("shares the relay under load, recovers failed signal claims and releases idle streams", async () => {
+	const f = await fixture();
+	const otherChats = await Promise.all(Array.from({ length: 8 }, () => fixture()));
+	const otherStatuses = () =>
+		onDatabase((db) =>
+			db
+				.select({ status: turn.status })
+				.from(turn)
+				.where(
+					inArray(
+						turn.chatId,
+						otherChats.map((chat) => chat.chatId),
+					),
+				),
+		);
+	const { allowed, denied } = await park(f);
+	await expect.poll(appConnections, eventually).toEqual({ clients: 0, listeners: 0 });
+	// The unmodified 100-connection database used to refuse the 25th stream.
+	const followers = await Promise.all(
+		Array.from({ length: 32 }, (_, i) => follow(f, i % 2 ? f.listener : f.asker)),
+	);
+	const live = await appConnections();
+	console.log("PostgreSQL connections with 32 live SDK streams", live);
+	expect(live.listeners).toBe(1);
+	// One stream pool (10), better-auth (2) and room for the delivery alarm.
+	expect(live.clients).toBeLessThanOrEqual(14);
+
+	// Saturate the turn pools in unrelated workspaces while the subscriptions
+	// stay open. The API must still be able to accept both decisions.
+	await Promise.all(otherChats.map((other) => send(other, SLOW_MARKER)));
+	await failTwoClaims();
+	await Promise.all([decide(f.asker, allowed, "allow_once"), decide(f.asker, denied, "deny")]);
+	let peak = live.clients;
+	await expect
+		.poll(
+			async () => {
+				peak = Math.max(peak, (await appConnections()).clients);
+				return otherStatuses();
+			},
+			{ ...eventually, timeout: 30_000 },
+		)
+		.toEqual(otherChats.map(() => ({ status: "waiting" })));
+	console.log("Peak sampled application connections during the turns", peak);
+	// Even with all the pools busy, leave a quarter of the default database free.
+	expect(peak).toBeLessThanOrEqual(75);
+	// The ledger keeps the full intervals, even for requests between samples.
+	const requests = (await Promise.all(otherChats.map(ledger))).flat();
+	expect(requests).toMatchObject(otherChats.map(() => ({ outcome: "completed" })));
+	for (const { startedAt } of requests) {
+		const running = requests.filter(
+			(row) => row.startedAt <= startedAt && row.endedAt && row.endedAt > startedAt,
+		);
+		expect(running.length).toBeLessThanOrEqual(4);
+	}
+	await Promise.all(followers.map((follower) => follower.waitFor("turn.completed")));
+	await expect.poll(pending, eventually).toHaveLength(0);
+	await checkClaimsRecovered();
+	expect(await turns(f)).toMatchObject([{ status: "done" }]);
+	expect(await chats(f)).toEqual([{ title: START_CHAT_CALLS.allowed.title }, { title: "Chat" }]);
+	for (const follower of followers) {
+		expect(follower.responses).toEqual([200]);
+		expect(follower.received).toContainEqual(expect.objectContaining({ type: "message.delta" }));
+	}
+	await Promise.all(
+		otherChats.map(async (other) => {
+			const [current] = await turns(other);
+			if (!current) throw new Error("Missing turn under load");
+			await interrupt(other, current.id);
+		}),
+	);
+	await expect.poll(pending, eventually).toHaveLength(0);
+	await expect
+		.poll(otherStatuses, eventually)
+		.toEqual(otherChats.map(() => ({ status: "cancelled" })));
+
+	// No further chat traffic or HTTP requests to reveal that the clients left.
+	const start = Date.now();
+	for (const follower of followers) follower.close();
+	expect(await Promise.all(followers.map(({ ended }) => ended))).toEqual(
+		followers.map(() => undefined),
+	);
+	await expect.poll(appConnections, { interval: 100, timeout: 5_000 }).toEqual({
+		clients: 0,
+		listeners: 0,
+	});
+	console.log("Time to release all stream connections in milliseconds", Date.now() - start);
+});
+
+it("ends a revoked session's stream with no further chat traffic", async () => {
+	const f = await fixture();
+	const listener = await follow(f, f.listener);
+	await onDatabase((db) => db.delete(session).where(eq(session.token, f.listener.token)));
+	expect(await listener.ended).toMatchObject({ _tag: "Unauthorized" });
+	expect(listener.responses).toEqual([200, 401]);
+});
 
 it("ends a removed member's stream and interrupts a turn waiting for approval", async () => {
 	const f = await fixture();
@@ -438,10 +568,7 @@ it("resumes an approved turn after another member's turn releases its lane", asy
 	expect(await chats(f)).toEqual([{ title: START_CHAT_CALLS.allowed.title }, { title: "Chat" }]);
 });
 
-it("retries failed signal claims and withdraws both approvals when the asker steers", async () => {
-	const f = await fixture();
-	await park(f);
-	await expect.poll(pending, eventually).toHaveLength(0);
+async function failTwoClaims() {
 	// Fail two whole alarm sweeps in PostgreSQL. Subsequent sweeps must
 	// resume on their own and deliver both withdrawals.
 	await execute(sql`create sequence claims`);
@@ -452,16 +579,231 @@ it("retries failed signal claims and withdraws both approvals when the asker ste
 		end $$`);
 	await execute(sql`create trigger fail_claim before update on workerd_signal
 		for each row when (new.attempts > old.attempts) execute function fail_claim()`);
-	await send(f, "Leave the other chats alone.");
-	await expect.poll(() => turns(f), eventually).toMatchObject([{ status: "done" }]);
-	await expect.poll(pending, eventually).toHaveLength(0);
+}
+
+async function checkClaimsRecovered() {
 	expect(await execute(sql`select last_value>=4 as recovered from claims`)).toEqual([
 		{ recovered: true },
 	]);
 	await execute(sql`drop function fail_claim() cascade`);
+	await execute(sql`drop sequence claims`);
+}
+
+it("retries failed signal claims and withdraws both approvals when the asker steers", async () => {
+	const f = await fixture();
+	await park(f);
+	await expect.poll(pending, eventually).toHaveLength(0);
+	await failTwoClaims();
+	await send(f, "Leave the other chats alone.");
+	await expect.poll(() => turns(f), eventually).toMatchObject([{ status: "done" }]);
+	await expect.poll(pending, eventually).toHaveLength(0);
+	await checkClaimsRecovered();
 	expect((await calls(f)).map((call) => call.approvalClosedBecause)).toEqual([
 		"newMessage",
 		"newMessage",
 	]);
 	expect(await chats(f)).toEqual([{ title: "Chat" }]);
+});
+
+const restorePostgres = async () => {
+	docker("start", postgres);
+	await expect
+		.poll(() => docker("inspect", "--format", "{{.State.Health.Status}}", postgres), {
+			interval: 250,
+			timeout: 30_000,
+		})
+		.toBe("healthy");
+};
+
+const restartApp = () => {
+	docker("start", container);
+	origin = address();
+};
+
+it("recovers an acknowledged approval on an idle lane after losing PostgreSQL during authentication", async () => {
+	const f = await fixture();
+	const { allowed, denied } = await park(f);
+	await decide(f.outsider, allowed, "allow_once", 404);
+	await decide(f.asker, denied, "deny");
+	await expect
+		.poll(() => journal(f), eventually)
+		.toMatchObject({
+			result: "Suspended",
+			pending: false,
+			approvals: [`approval/${denied.approvalId}`],
+		});
+	const [waiting] = await turns(f);
+	if (!waiting?.executionId) throw new Error("Missing waiting execution");
+	const executionId = waiting.executionId;
+	// Block only the new principal's fence, after both deferreds have
+	// committed in SQLite. The outbox can no longer wake this execution.
+	await execute(sql`create function hold_auth() returns trigger language plpgsql as $$
+		begin perform pg_sleep(30); return new; end $$`);
+	await execute(sql`create trigger hold_auth before update of execution_number on turn
+		for each row execute function hold_auth()`);
+	await decide(f.asker, allowed, "allow_once");
+	await expect
+		.poll(
+			() =>
+				execute(sql`select 1 from pg_stat_activity
+		where wait_event='PgSleep' and query like '%execution_number%'`),
+			eventually,
+		)
+		.toHaveLength(1);
+	await expect.poll(pending, eventually).toHaveLength(0);
+	const acknowledged = {
+		result: "Suspended",
+		pending: true,
+		approvals: [`approval/${denied.approvalId}`, `approval/${allowed.approvalId}`].sort(),
+	};
+	expect(executionJournal(executionId)).toEqual(acknowledged);
+	expect(await execute(sql`select state from lane where subject=${f.chatId}`)).toEqual([
+		{ state: "idle" },
+	]);
+	docker("stop", "--timeout", "5", postgres);
+	// Leave the database offline through more than one failed connection.
+	await delay(5_000);
+	expect(executionJournal(executionId)).toEqual(acknowledged);
+	docker("kill", container);
+	await restorePostgres();
+	await execute(sql`drop function hold_auth() cascade`);
+	restartApp();
+	await expect.poll(() => turns(f), eventually).toMatchObject([{ status: "done", executionId }]);
+	const [done] = await turns(f);
+	expect(done?.executionNumber).toBeGreaterThan(waiting.executionNumber);
+	await expect
+		.poll(() => executionJournal(executionId), eventually)
+		.toEqual({
+			...acknowledged,
+			result: "Complete",
+			outcome: "Success",
+			pending: false,
+		});
+	expect(await calls(f)).toMatchObject([
+		{ status: "completed", approvalStatus: "allowed" },
+		{ status: "completed", approvalStatus: "denied" },
+	]);
+	expect(await chats(f)).toEqual([{ title: START_CHAT_CALLS.allowed.title }, { title: "Chat" }]);
+	expect(await pending()).toHaveLength(0);
+});
+
+it("keeps the one-minute guard wake durable across a PostgreSQL outage and another hard stop", async () => {
+	const f = await fixture();
+	await send(f, SLOW_MARKER);
+	await expect.poll(() => ledger(f), eventually).toMatchObject([{ outcome: "started" }]);
+	const [running] = await turns(f);
+	if (!running?.executionId) throw new Error("Missing running execution");
+	const executionId = running.executionId;
+	docker("kill", container);
+	restartApp();
+	await ready();
+	const inFlight = { result: null, pending: true, approvals: [] };
+	expect(executionJournal(executionId)).toEqual(inFlight);
+	docker("stop", "--timeout", "5", postgres);
+	// The pinned runtime arms its guard one minute after starting the step.
+	await delay(68_000);
+	expect(executionJournal(executionId)).toEqual(inFlight);
+	docker("kill", container);
+	await restorePostgres();
+	await execute(sql`update lane set updated_at=now()-interval '11 minutes'
+		where subject=${f.chatId}`);
+	restartApp();
+	await expect
+		.poll(() => turns(f), { interval: 500, timeout: 80_000 })
+		.toMatchObject([{ status: "waiting", executionId }]);
+	await expect
+		.poll(() => journal(f), eventually)
+		.toMatchObject({ result: "Suspended", pending: false });
+	expect((await ledger(f)).map((row) => row.outcome)).toEqual(["started", "completed"]);
+	expect(await calls(f)).toHaveLength(2);
+	await interrupt(f, running.id);
+	await expect.poll(() => turns(f), eventually).toMatchObject([{ status: "cancelled" }]);
+	await expect.poll(pending, eventually).toHaveLength(0);
+	expect(await chats(f)).toEqual([{ title: "Chat" }]);
+}, 190_000);
+
+it("repairs terminal failures, honors a cancellation and hands off only the failed turn's lane", async () => {
+	const [waiting, queued, stopped] = await Promise.all([fixture(), fixture(), fixture()]);
+	const { allowed } = await park(waiting);
+	// A permanent query failure followed by a failure of the usual ending
+	// leaves a genuine Complete(Failure) in SQLite. Keep the ending blocked
+	// until restart, including when the alarm finds it first.
+	await execute(sql`create function reject_turn() returns trigger language plpgsql as $$
+		begin raise exception 'simulated permanent failure'; end $$`);
+	await execute(sql`create trigger reject_auth before update of execution_number on turn
+		for each row execute function reject_turn()`);
+	await execute(sql`create trigger reject_ending before update of status on turn
+		for each row when (new.status in ('failed','cancelled')) execute function reject_turn()`);
+	await decide(waiting.asker, allowed, "allow_once");
+	await send(queued);
+	await send(stopped);
+	const terminal = { result: "Complete", outcome: "Failure", pending: false };
+	for (const f of [waiting, queued, stopped]) {
+		await expect.poll(() => journal(f), eventually).toMatchObject(terminal);
+	}
+	await expect.poll(pending, eventually).toHaveLength(0);
+	const [cancel] = await turns(stopped);
+	if (!cancel) throw new Error("Missing interrupted turn");
+	await interrupt(stopped, cancel.id);
+	expect(await turns(stopped)).toMatchObject([{ status: "running", endRequested: "interrupted" }]);
+	await execute(sql`drop trigger reject_auth on turn`);
+	await send(queued, "Next question.", queued.listener);
+	expect(await turns(queued)).toHaveLength(1);
+	await send(waiting, SLOW_MARKER, waiting.listener);
+	await expect
+		.poll(() => ledger(waiting), eventually)
+		.toMatchObject([{ outcome: "completed" }, { outcome: "started" }]);
+	docker("kill", container);
+	const owner = (await turns(waiting)).find((row) => row.askerId === waiting.listener.memberId);
+	if (!owner) throw new Error("Missing new owner");
+	await execute(sql`drop function reject_turn() cascade`);
+	// Exercise the stale lane check in the very same sweep as the repair.
+	await execute(sql`update turn set updated_at=now()-interval '11 minutes'
+		where chat_id in (${queued.chatId}, ${stopped.chatId})`);
+	await execute(sql`update lane set updated_at=now()-interval '11 minutes'
+		where subject in (${queued.chatId}, ${stopped.chatId})`);
+	restartApp();
+
+	const firstTurn = async (f: Fixture) =>
+		(await turns(f)).find((row) => row.askerId === f.asker.memberId);
+	for (const f of [waiting, queued]) {
+		await expect
+			.poll(() => firstTurn(f), eventually)
+			.toMatchObject({ status: "failed", retrying: false, error: expect.any(String) });
+		const failures = await execute(
+			sql`select payload from event where stream=${`chat:${f.chatId}`} and type='message.failed'`,
+		);
+		expect(failures).toHaveLength(1);
+		expect(await chats(f)).toEqual([{ title: "Chat" }]);
+	}
+	expect(await calls(waiting)).toMatchObject([
+		{ status: "failed", approvalStatus: "allowed" },
+		{ status: "failed", approvalStatus: "denied", approvalClosedBecause: "replyFailed" },
+	]);
+	expect(await execute(sql`select execution_id from lane where subject=${waiting.chatId}`)).toEqual(
+		[{ execution_id: owner.executionId }],
+	);
+	await expect
+		.poll(() => turns(stopped), eventually)
+		.toMatchObject([{ status: "cancelled", error: null }]);
+	await expect.poll(() => turns(queued), eventually).toHaveLength(2);
+	const follower = (await turns(queued)).find((row) => row.askerId === queued.listener.memberId);
+	if (!follower) throw new Error("Missing queued turn");
+	await expect
+		.poll(
+			async () => (await turns(queued)).find((row) => row.id === follower.id)?.status,
+			eventually,
+		)
+		.toBe("waiting");
+	await interrupt(queued, follower.id, queued.listener);
+	await interrupt(waiting, owner.id, waiting.listener);
+	for (const f of [waiting, queued]) {
+		await expect
+			.poll(
+				async () => (await turns(f)).find((row) => row.askerId === f.listener.memberId)?.status,
+				eventually,
+			)
+			.toBe("cancelled");
+	}
+	await expect.poll(pending, eventually).toHaveLength(0);
 });

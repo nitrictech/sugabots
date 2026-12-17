@@ -8,6 +8,9 @@
 			"@sugabots/contracts/messages": ["../../packages/contracts/src/messages.ts"],
 			"@sugabots/contracts": ["../../packages/contracts/src/index.ts"],
 			"@sugabots/contracts/*": ["../../packages/contracts/src/*"],
+			"drizzle-orm/effect-core": [
+				"../../packages/server/node_modules/drizzle-orm/effect-core/index"
+			],
 			"drizzle-orm/pg-core": ["../../packages/server/node_modules/drizzle-orm/pg-core/index"],
 			"drizzle-orm": ["../../packages/server/node_modules/drizzle-orm/index"]
 		}

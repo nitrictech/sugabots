@@ -14,7 +14,9 @@ export default defineConfig({
 		},
 	},
 	test: {
-		include: ["docker/workerd/turn.test.ts"],
+		include: ["docker/workerd/startup.test.ts", "docker/workerd/turn.test.ts"],
+		// The startup cases run extra app containers. Keep them clear of the turn deadlines.
+		fileParallelism: false,
 		testTimeout: 90_000,
 		bail: 1,
 	},
