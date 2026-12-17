@@ -206,6 +206,75 @@ export const Runs = meta.story({
 	},
 });
 
+/** Long automation names leave room for Resolve and Reopen on a narrow phone. */
+export const LongRunNames = meta.story({
+	globals: { viewport: { value: "iphone5", isRotated: false } },
+	beforeEach({ msw }) {
+		const runs = [
+			{
+				...runOf("01", "completed", true, "2026-09-18T09:00:00.000Z"),
+				automationName: "Weekly Blog Content Suggestions and Publishing Schedule",
+			},
+			{
+				...runOf("02", "running", false, "2026-09-18T08:00:00.000Z"),
+				automationName: "Weekly Customer Feedback Summary and Follow-ups",
+			},
+			{
+				...runOf("03", "failed", false, "2026-09-18T07:00:00.000Z"),
+				automationName: "Weekly Sales Report and Revenue Forecast",
+			},
+			{
+				...runOf("04", "completed", true, "2026-09-17T09:00:00.000Z", "2026-09-18T06:00:00.000Z"),
+				automationName: "Last Week's Blog Content Suggestions and Publishing Schedule",
+			},
+		];
+		msw.use(
+			http.get(chatsOfGrowthDesk, () =>
+				HttpResponse.json({ chats: [], automations: [], runs: [] }),
+			),
+			http.get(`${API}/projects/${growthDesk.defaultProjectId}/runs`, ({ request }) => {
+				const resolution = new URL(request.url).searchParams.get("resolution");
+				return HttpResponse.json({
+					items: runs.filter((run) => (run.resolvedAt === null) === (resolution === "open")),
+					nextCursor: null,
+				});
+			}),
+			...appHandlers(),
+		);
+	},
+	play: async ({ canvas, userEvent }) => {
+		await userEvent.click(await canvas.findByRole("button", { name: /^Resolved/ }));
+		const actions = canvas.getAllByRole("button", { name: /^(Resolve|Reopen):/ });
+		await expect(actions).toHaveLength(4);
+		for (const action of actions) {
+			const title = action.getAttribute("aria-label")?.replace(/^(Resolve|Reopen): /, "");
+			if (!title) throw new Error("A run action must name its automation.");
+			const link = canvas.getByRole("link", { name: new RegExp(`^${title}`) });
+			const name = within(link).getByText(title, { exact: true });
+			await userEvent.hover(link);
+			await expect(name.scrollWidth).toBeGreaterThan(name.clientWidth);
+			await expect(name.getBoundingClientRect().right).toBeLessThan(
+				action.getBoundingClientRect().left,
+			);
+			await expect(action.getBoundingClientRect().right).toBeLessThanOrEqual(
+				link.getBoundingClientRect().right,
+			);
+			await userEvent.unhover(link);
+			link.focus();
+			await userEvent.tab();
+			await expect(action).toHaveFocus();
+			await expect(name.getBoundingClientRect().right).toBeLessThan(
+				action.getBoundingClientRect().left,
+			);
+		}
+	},
+});
+
+/** The same long names and actions in the desktop sidebar. */
+export const LongRunNamesInSidebar = LongRunNames.extend({
+	globals: { viewport: { value: "desktop", isRotated: false } },
+});
+
 /** NoChatsYet is a bot nobody has talked to: the list says so rather than showing nothing. */
 export const NoChatsYet = meta.story({
 	beforeEach({ msw }) {
