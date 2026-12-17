@@ -33,10 +33,9 @@ export function membershipOf(workspaceId: PgColumn, memberId: PgColumn | string)
 }
 
 /**
- * Whether `memberId` can record a sign-in, read under a share of the workspace
- * lock. A departure waits for these sign-ins, and a sign-in that waits for a
- * departure sees its intent, the membership marked leaving, even while its
- * Personal Assistants' computers are being destroyed.
+ * Check membership under the workspace lock. A departure waits for sign-ins
+ * and automation changes so it can revoke or pause them. A caller that waits
+ * for departure sees the membership marked as leaving even during cleanup.
  */
 export const inWorkspaceUnderMembershipLock = (workspaceId: string, memberId: string) =>
 	Effect.gen(function* () {

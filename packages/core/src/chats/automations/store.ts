@@ -18,6 +18,7 @@ import {
 } from "drizzle-orm";
 import { Context, DateTime, Effect, Layer } from "effect";
 import {
+	beforeCommit,
 	query,
 	queryCatching,
 	serviceOperations,
@@ -248,10 +249,7 @@ export const make = Effect.gen(function* () {
 					const affected =
 						"botId" in target
 							? eq(automationRun.botId, target.botId)
-							: inArray(
-									automationRun.automationId,
-									yield* pauseDepartingMembersAutomations(target),
-								);
+							: inArray(automationRun.automationId, target.automationIds);
 					yield* cancelQueued(affected);
 					return yield* query((db) =>
 						db
@@ -782,11 +780,12 @@ export function endingOf(run: schema.RunRow): Turns.Ended | undefined {
 }
 
 /** A deleted bot stops everywhere. A departing member stops only their own private work. */
-export type StopTarget =
-	| { readonly botId: string }
-	| { readonly workspaceId: string; readonly memberId: string };
+export type StopTarget = { readonly botId: string } | { readonly automationIds: string[] };
 
-const pauseDepartingMembersAutomations = (departing: { workspaceId: string; memberId: string }) =>
+export const pauseDepartingMembersAutomations = (departing: {
+	workspaceId: string;
+	memberId: string;
+}) =>
 	pausePrivateAutomations(
 		and(
 			eq(automation.workspaceId, departing.workspaceId),
@@ -818,13 +817,23 @@ const pausePrivateAutomations = (where: SQL | undefined) =>
 					bot,
 					and(eq(bot.id, project.defaultOfBotId), eq(bot.workspaceId, project.workspaceId)),
 				)
-				.where(and(where, isNull(automation.deletedAt)))
+				// A removed automation can still have a run waiting for approval.
+				.where(where)
 				.orderBy(asc(automation.id)),
 		);
 		if (affected.length === 0) return [];
 		const automationIds = affected.map(({ id }) => id);
 		// The scheduler takes the automation's trigger lock before locking its rows.
 		yield* Effect.forEach(automationIds, lockTriggers, { discard: true });
+		// Failed runs lock the run before the automation. Keep triggers locked,
+		// then pause after cancellation has taken the run locks, in the same transaction.
+		yield* beforeCommit(pauseAutomations(automationIds));
+		// Paused automations can still have manual runs.
+		return automationIds;
+	});
+
+const pauseAutomations = (automationIds: string[]) =>
+	Effect.gen(function* () {
 		yield* query((db) =>
 			db
 				.update(automation)
@@ -852,6 +861,4 @@ const pausePrivateAutomations = (where: SQL | undefined) =>
 					),
 				),
 		);
-		// Paused automations can still have manual runs.
-		return automationIds;
 	});

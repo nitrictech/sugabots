@@ -20,7 +20,7 @@ import { Context, Effect, Layer, type Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { Accounts } from "../../accounts/accounts.ts";
-import { addMembership, seedMember } from "../../authentication/seed.test-support.ts";
+import { addMembership, seedMember, seedRun } from "../../authentication/seed.test-support.ts";
 import { query } from "../../database/database.ts";
 import { EventBus } from "../../database/events/bus.ts";
 import { EventStore } from "../../database/events/store.ts";
@@ -66,6 +66,7 @@ import {
 	prepareTurn,
 	runningTurns,
 	runOver,
+	TurnRuns,
 } from "../turns/testing.ts";
 import { LAST_REPLY_DESTINATION } from "./acceptance.ts";
 import {
@@ -1605,16 +1606,16 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 			await expect(outsider.list({ projectId: ownProjectId })).rejects.toThrow(ResourceHidden);
 		});
 
-		async function startPrivateRun(userId: string) {
+		async function startPrivateRun(userId: string, name = "My report") {
 			const { projectId } = await asMember(call, userId).openBot(botId);
 			const mine = automationsAs(userId);
 			const { automation } = await mine.create(
 				{ projectId },
-				{ name: "My report", instructions: "Run.", triggers: [{ kind: "webhook" }] },
+				{ name, instructions: "Run.", triggers: [{ kind: "webhook" }] },
 			);
 			const target = { projectId, automationId: automation.id };
-			await mine.run({ ...target, requestId: crypto.randomUUID() });
-			return target;
+			const { runId } = await mine.run({ ...target, requestId: crypto.randomUUID() });
+			return { ...target, runId };
 		}
 
 		it("keeps a Shared bot’s personal run and approval private to the member", async () => {
@@ -1638,58 +1639,72 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 			const target = await startPrivateRun(editor);
 			await startAndParkRun(target.automationId);
 			await mine.run({ ...target, requestId: crypto.randomUUID() });
+			// Removing a definition can leave a run in progress.
+			const removed = await startPrivateRun(editor, "Old report");
+			await startAndParkRun(removed.automationId);
+			await mine.remove(removed);
 			const other = await startPrivateRun(memberId);
 
 			await call(await signIn(editor), "workspaces.leave", { workspace: workspaceId });
 			await addMembership(workspaceId, editor, "editor");
 			expect(await mine.list(target)).toMatchObject([{ state: "paused" }]);
-			expect((await mine.listProjectRuns(target)).items).toMatchObject([
-				{ state: "cancelled" },
-				{ state: "cancelled" },
+			const history = await mine.listProjectRuns(target);
+			expect(history.items.map((run) => run.state)).toEqual([
+				"cancelled",
+				"cancelled",
+				"cancelled",
 			]);
 			expect((await asMember(call, editor).approvals(workspaceId)).waiting).toEqual([]);
 			expect(await automations.list(other)).toMatchObject([{ state: "enabled" }]);
 			expect(await runsOf(other)).toMatchObject([{ state: "queued" }]);
 		});
 
-		it("refuses a late start, resume or creation while removing a member", async () => {
+		it("lets a member leave while a second failed run pauses the automation", async () => {
 			const editor = await somebody("editor");
 			const session = await signIn(editor);
 			const target = await startPrivateRun(editor);
-			const members = await call(await signIn(memberId), "workspaces.memberships", {
-				workspace: workspaceId,
+			await seedRun(workspaceId, target.automationId, botId, "routine", {
+				state: "failed",
+				acceptedAt: new Date(0),
 			});
-			const removed = members.find((row) => row.member.id === editor);
-			if (!removed) throw new Error("Expected the editor to be a member");
+			const finishing = holdTransaction(
+				query((db) =>
+					db.select().from(automationRun).where(eq(automationRun.id, target.runId)).for("update"),
+				),
+				Context.get(services, AutomationSettlement.Service).failRun({
+					automationId: target.automationId,
+					runId: target.runId,
+				}),
+			);
+			await finishing.held;
+			const leaving = call(session, "workspaces.leave", { workspace: workspaceId });
+			await finishing.waitForWaiters(1);
+			await Promise.all([finishing.release(), leaving]);
+		});
 
-			// Let the requests pass their first permission check while removal waits to pause the automation.
+		it("refuses a turn and a resume that waited for departure", async () => {
+			const editor = await somebody("editor");
+			const session = await signIn(editor);
+			const target = await startPrivateRun(editor);
+			const { execution } = await startRunning(runner, target.automationId);
+			const [turnRun] = await runOnPostgres(runningTurns(execution.chatId));
+			if (!turnRun) throw new Error("No automation turn");
+
+			// Both requests see the old membership while departure waits to pause the automation.
 			const triggers = holdTransaction(lockTriggers(target.automationId));
 			await triggers.held;
-			const removing = call(await signIn(memberId), "workspaces.removeMembership", {
-				workspace: workspaceId,
-				membershipId: removed.id,
-			});
+			const leaving = call(session, "workspaces.leave", { workspace: workspaceId });
 			await triggers.waitForWaiters(1);
-			const late = Promise.all([
-				operationOutcome(call, session, "automations.run", {
-					...target,
-					requestId: crypto.randomUUID(),
-				}),
-				operationOutcome(call, session, "automations.update", {
-					...target,
-					changes: { state: "enabled" },
-				}),
-				operationOutcome(call, session, "automations.create", {
-					projectId: target.projectId,
-					name: "New report",
-					instructions: "Summarize the week.",
-					triggers: [],
-				}),
-			]);
-			await triggers.waitForWaiters(4);
+			const opening = onPostgres(Context.get(services, TurnRuns.Service)).open(turnRun);
+			const resuming = operationOutcome(call, session, "automations.update", {
+				...target,
+				changes: { state: "enabled" },
+			});
+			await triggers.waitForWaiters(3);
 			await triggers.release();
-			await removing;
-			expect(await late).toEqual(["ResourceHidden", "ResourceHidden", "ResourceHidden"]);
+			await leaving;
+			expect(await opening).toMatchObject({ _tag: "NotRunnable" });
+			expect(await resuming).toBe("ResourceHidden");
 		});
 
 		it("refuses an editor the approval an automation's run asks for, which only an administrator gives", async () => {
