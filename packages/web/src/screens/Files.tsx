@@ -718,7 +718,7 @@ function FileDayGroup({ heading, children }: { heading?: DayGroup; children: Rea
 		<Stack gap={1.5}>
 			{heading && (
 				<Row gap={3}>
-					<Heading level={2} size="sm" id={headingId} className="shrink-0">
+					<Heading level={2} variant="section" id={headingId} className="shrink-0">
 						{heading}
 					</Heading>
 					<Separator aria-hidden className="min-w-0 flex-1" />

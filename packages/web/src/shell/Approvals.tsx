@@ -114,7 +114,7 @@ export function Approvals() {
 				)}
 				{approvals.isSuccess && waiting.length > 0 && (
 					<section aria-labelledby={waitingHeading} className="flex flex-col gap-2.5">
-						<Heading level={2} variant="label" id={waitingHeading} className="mx-0.5">
+						<Heading level={2} variant="section" id={waitingHeading} className="mx-0.5">
 							Waiting on you
 						</Heading>
 						<ul className="flex flex-col gap-3">
