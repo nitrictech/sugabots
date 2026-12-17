@@ -241,7 +241,11 @@ export async function refreshAfterBotChange(
 	workspaceId: string | undefined,
 ): Promise<void> {
 	if (queries.isMutating({ mutationKey: botUpdateKey(workspaceId) }) > 0) return;
-	await Promise.all([
+	await invalidateBotLists(queries, workspaceId);
+}
+
+function invalidateBotLists(queries: QueryClient, workspaceId: string | undefined) {
+	return Promise.all([
 		queries.invalidateQueries({ queryKey: ["bots", workspaceId] }),
 		queries.invalidateQueries({ queryKey: ["bot-managers"] }),
 		// Its name and avatar also show in the chats lists and in its projects' bots lists.
@@ -265,12 +269,8 @@ function useInvalidateBots(): () => Promise<void> {
 
 	return async () => {
 		await Promise.all([
-			queries.invalidateQueries({ queryKey: ["bots", workspaceId] }),
-			// A bot's chats list shows it.
-			queries.invalidateQueries({ queryKey: projectChatsKey(workspaceId) }),
-			// So do the bots lists of the projects it is in, which the list of
-			// projects counts. Deleting a bot removes it from those lists.
-			queries.invalidateQueries({ queryKey: ["project-bots"] }),
+			invalidateBotLists(queries, workspaceId),
+			// Deleting a bot changes the bot count shown for its projects.
 			queries.invalidateQueries({ queryKey: projectsQuery(workspaceId).queryKey }),
 		]);
 	};
@@ -285,7 +285,6 @@ export function useBotManagers(botId: string) {
 }
 
 export function useChangeBotManager(botId: string) {
-	const queries = useQueryClient();
 	const invalidate = useInvalidateBots();
 
 	return useMutation({
@@ -295,8 +294,7 @@ export function useChangeBotManager(botId: string) {
 					? client.api.bots.addManager({ params: { botId }, payload: { memberId } })
 					: client.api.bots.removeManager({ params: { botId, memberId } }),
 			),
-		onSuccess: () =>
-			Promise.all([queries.invalidateQueries({ queryKey: ["bot-managers", botId] }), invalidate()]),
+		onSuccess: invalidate,
 	});
 }
 

@@ -296,84 +296,28 @@ describe("reaching a bot", () => {
 	});
 });
 
-describe("bot actions", () => {
-	it.each(BOT_PERMISSIONS)(
-		"an editor may %s on a public bot somebody else made only to use it",
-		(permission) => {
-			expect(mayOnBot(actor("editor"), permission, publicBotBy(BOB))).toBe(
-				USING_A_BOT.includes(permission),
-			);
-		},
-	);
-
-	it.each(BOT_PERMISSIONS)("an editor may %s on a bot they made", (permission) => {
-		expect(mayOnBot(actor("editor"), permission, publicBotBy(ALICE))).toBe(true);
-		expect(mayOnBot(actor("editor"), permission, personalBotBy(ALICE))).toBe(true);
-	});
-
-	it.each(BOT_PERMISSIONS)(
-		"a viewer may %s on a Personal Assistant of their own, as an editor may",
-		(permission) => {
-			expect(mayOnBot(actor("viewer"), permission, assistantOf(ALICE))).toBe(true);
-		},
-	);
-
-	it.each(BOT_PERMISSIONS)(
-		"a viewer may %s on another personal bot of their own only to view it",
-		(permission) => {
-			expect(mayOnBot(actor("viewer"), permission, personalBotBy(ALICE))).toBe(
-				VIEWING_A_BOT.includes(permission),
-			);
-		},
-	);
-
-	it.each(BOT_PERMISSIONS)("an admin may %s on a public bot somebody else made", (permission) => {
-		expect(mayOnBot(actor("admin"), permission, publicBotBy(BOB))).toBe(true);
-	});
-
-	it.each(BOT_PERMISSIONS)(
-		"an admin may %s on another member's personal bot only to manage it",
-		(permission) => {
-			expect(mayOnBot(actor("admin"), permission, personalBotBy(BOB))).toBe(
-				MANAGING_A_BOT.includes(permission),
-			);
-		},
-	);
-
-	it.each(BOT_PERMISSIONS)(
-		"an editor may not %s on another member's personal bot",
-		(permission) => {
-			expect(mayOnBot(actor("editor"), permission, personalBotBy(BOB))).toBe(false);
-		},
-	);
-
-	it.each(BOT_PERMISSIONS)("a viewer may %s on a public bot only to view it", (permission) => {
-		expect(mayOnBot(actor("viewer"), permission, publicBotBy(BOB))).toBe(
-			VIEWING_A_BOT.includes(permission),
-		);
-	});
-
-	it("does not let a viewer manage a bot they made before they became one", () => {
-		for (const permission of MANAGING_A_BOT.filter((one) => !VIEWING_A_BOT.includes(one))) {
-			expect(mayOnBot(actor("viewer"), permission, publicBotBy(ALICE))).toBe(false);
-		}
-	});
-
-	it("lets an editor use a private bot they are a member of, and not manage it", () => {
-		for (const permission of BOT_PERMISSIONS) {
-			expect(mayOnBot(actor("editor"), permission, privateBotBy(BOB, [ALICE]))).toBe(
-				USING_A_BOT.includes(permission),
-			);
-		}
-	});
-
-	it("keeps newly promoted Admins outside a restricted bot's existing audience", () => {
-		for (const permission of BOT_PERMISSIONS) {
-			expect(mayOnBot(actor("admin"), permission, privateBotBy(BOB, [BOB]))).toBe(false);
-		}
-	});
-
-	it.each(BOT_PERMISSIONS)("somebody outside the workspace may not %s", (permission) => {
-		expect(mayOnBot(actor(undefined), permission, publicBotBy(ALICE))).toBe(false);
+describe("access to a bot's original project", () => {
+	it.each([
+		["a member using a Shared bot", actor("editor"), publicBotBy(BOB), USING_A_BOT],
+		["a Shared bot's creator", actor("editor"), publicBotBy(ALICE), BOT_PERMISSIONS],
+		["a Personal bot's creator", actor("editor"), personalBotBy(ALICE), BOT_PERMISSIONS],
+		[
+			"a Viewer with their Personal Assistant",
+			actor("viewer"),
+			assistantOf(ALICE),
+			BOT_PERMISSIONS,
+		],
+		["a Viewer with their Personal bot", actor("viewer"), personalBotBy(ALICE), VIEWING_A_BOT],
+		["an Admin with a Shared bot", actor("admin"), publicBotBy(BOB), BOT_PERMISSIONS],
+		["an Admin restricting a Personal bot", actor("admin"), personalBotBy(BOB), MANAGING_A_BOT],
+		["another member's Personal bot", actor("editor"), personalBotBy(BOB), []],
+		["a Viewer using a Shared bot", actor("viewer"), publicBotBy(BOB), VIEWING_A_BOT],
+		["a creator demoted to Viewer", actor("viewer"), publicBotBy(ALICE), VIEWING_A_BOT],
+		["a restricted bot's member", actor("editor"), privateBotBy(BOB, [ALICE]), USING_A_BOT],
+		["an Admin outside a restricted bot's audience", actor("admin"), privateBotBy(BOB, [BOB]), []],
+		["someone outside the workspace", actor(undefined), publicBotBy(ALICE), []],
+	] as const)("%s", (_, member, bot, expected) => {
+		const granted = BOT_PERMISSIONS.filter((permission) => mayOnBot(member, permission, bot));
+		expect(granted.sort()).toEqual([...expected].sort());
 	});
 });

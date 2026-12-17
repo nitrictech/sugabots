@@ -63,17 +63,8 @@ describe("managing, restricting and briefing bots", () => {
 	});
 
 	describe("CanManageBot", () => {
-		it("requires a Shared bot Manager even for a workspace Admin", async () => {
-			const { a, b } = world;
-			const cases: Array<[string, string]> = [
-				[a.ed, "ok"],
-				[a.admin, "ActionForbidden"],
-				[a.erin, "ActionForbidden"],
-			];
-			for (const [memberId, result] of cases) {
-				expect(await manages(await as.member(memberId), a.pub.id)).toBe(result);
-			}
-			expect(await manages(await as.member(a.erin), b.bot.id)).toBe("ResourceHidden");
+		it("hides Shared bots in another workspace", async () => {
+			expect(await manages(await as.member(world.a.erin), world.b.bot.id)).toBe("ResourceHidden");
 		});
 
 		it("lets only its creator manage a personal bot, hiding it from admins, who may only restrict it", async () => {

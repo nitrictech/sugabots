@@ -608,6 +608,14 @@ Start a private chat and describe the work you want help with. Your bot will sug
 
 Later, a bot Manager can ask Fig to suggest an update in their own direct chat. The instructions change only after a Manager approves the new text.
 
+### How do I share responsibility for a bot?
+
+Only you can use your Personal bot. If you want teammates to use the same instructions, create a Shared bot. Everyone in the workspace can use it and read its instructions.
+
+When you create a Shared bot, you're its first Manager. To let a teammate change the model, instructions or other settings, open the bot's settings and choose **Bot Managers** → **Add Manager**. Every Shared bot needs at least one Manager. Appoint another before removing yourself.
+
+*Update the bot rows in [Members and roles](src/roles.ts) at release. Remove the visibility switch and private bot invitations from [Bots](content/bots.mdx).*
+
 *For [Your first workspace](content/first-workspace.mdx) and [Members and roles](content/members-and-roles.mdx), replace the setup and role descriptions. Update the permissions table from the same rules.*
 
 ### What happens when I sign up?

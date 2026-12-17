@@ -101,6 +101,11 @@ describe("the bots operations, beyond who may call them", () => {
 		await call(who.ed, "bots.addManager", { botId: a.pub.id, memberId: a.erin });
 		expect((await listed(who.erin))?.permissions.update).toBe(true);
 		expect(
+			await operationOutcome(call, who.erin, "projectComputer.reset", {
+				projectId: a.pub.defaultProject,
+			}),
+		).toBe("ActionForbidden");
+		expect(
 			await operationOutcome(call, who.erin, "chats.projectChats", { projectId: a.project }),
 		).toBe("ResourceHidden");
 		for (const other of [who.erin, who.admin, who.owner]) {

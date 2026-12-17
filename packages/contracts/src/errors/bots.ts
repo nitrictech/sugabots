@@ -155,7 +155,7 @@ export class LastBotManager
 		return "The last Manager must stay on the Shared bot";
 	}
 	get userMessage() {
-		return userText`Choose another Manager first. Every Shared bot needs at least one Manager.`;
+		return userText`The last Manager of a Shared bot must appoint another Manager before they can leave or be removed.`;
 	}
 }
 
@@ -170,6 +170,6 @@ export class BotManagerIneligible
 		return "A workspace Viewer cannot manage Shared bots";
 	}
 	get userMessage() {
-		return userText`A workspace Viewer can’t be a bot Manager. Change one of these roles first.`;
+		return userText`A workspace Viewer can’t manage Shared bots. Remove their Manager role or choose a different workspace role.`;
 	}
 }
