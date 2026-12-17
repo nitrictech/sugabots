@@ -8,7 +8,7 @@ import {
 	seedProject,
 	seedProjectChat,
 } from "../authentication/seed.test-support.ts";
-import { bot, projectBot, projectMember } from "../database/schema.ts";
+import { projectBot, projectMember } from "../database/schema.ts";
 import { closeDatabase, onDatabase, runOnPostgres } from "../database/testing.ts";
 import type { Principal } from "../principal.ts";
 import { workspaceOfProject } from "../workspaces/workspace-reference.ts";
@@ -102,7 +102,7 @@ describe("reach and what it permits", () => {
 		);
 
 	describe("ReachesProject", () => {
-		it("lets a member reach a project members made only once they are in it, and admins every one", async () => {
+		it("uses project membership to decide who can reach the project", async () => {
 			const { a } = world;
 			const expected = {
 				[a.owner]: "ok",
@@ -201,20 +201,14 @@ describe("reach and what it permits", () => {
 			}
 		});
 
-		it("keeps a bot it could not reach at admission hidden when that bot becomes public", async () => {
+		it("keeps a new Shared bot outside a turn that started before it was created", async () => {
 			const { a } = world;
-			const privateBot = await seedBot(a.workspace, { visibility: "private", createdById: a.erin });
-			const admitted = await as.botFor(a.ed, a.assistant.id, a.assistantChat);
-			expect(await reachesBot(admitted, privateBot.id)).toBe("ResourceHidden");
+			const start = () => as.botFor(a.ed, a.assistant.id, a.assistantChat);
+			const admitted = await start();
+			const shared = await seedBot(a.workspace, { createdById: a.erin });
 
-			await onDatabase((db) =>
-				db.update(bot).set({ visibility: "public" }).where(eq(bot.id, privateBot.id)),
-			);
-
-			expect(await reachesBot(admitted, privateBot.id)).toBe("ResourceHidden");
-			expect(
-				await reachesBot(await as.botFor(a.ed, a.assistant.id, a.assistantChat), privateBot.id),
-			).toBe("ok");
+			expect(await reachesBot(admitted, shared.id)).toBe("ResourceHidden");
+			expect(await reachesBot(await start(), shared.id)).toBe("ok");
 		});
 
 		it("lets runs reach their project while webhooks and scheduled work use target-specific proofs", async () => {
@@ -285,7 +279,7 @@ describe("reach and what it permits", () => {
 			expect(await changesChat(visAssistant, a.chat)).toBe("ActionForbidden");
 		});
 
-		it("lets the owner and admins manage a project members made, and a bot's managers its default project", async () => {
+		it("checks project Managers separately from access to the original bot projects", async () => {
 			const { a } = world;
 			const cases: Array<[string, string, string]> = [
 				[a.owner, a.project, "ok"],

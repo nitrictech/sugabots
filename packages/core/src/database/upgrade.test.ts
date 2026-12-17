@@ -21,6 +21,7 @@ import {
 	Effect,
 	Fiber,
 	Layer,
+	Logger,
 	ManagedRuntime,
 	Option,
 	Redacted,
@@ -298,7 +299,30 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 			});
 			await storeLegacyBytes(url, store, root);
 			submitted = await submitToMainsEngine(url);
-			await Effect.runPromise(applyMigrations.pipe(Effect.provide(poolAt(url))));
+			// This workspace had no members at all. Its generated lead needs a reviewed Owner.
+			await migrateTo(url, "20261217075642_personal_projects");
+			await expect(
+				Effect.runPromise(applyMigrations.pipe(Effect.provide(poolAt(url)))),
+			).rejects.toThrow(migrationScale.memberlessWorkspace);
+			const ownerlessId = crypto.randomUUID();
+			await withClient(url, async (client) => {
+				await client.query(
+					"insert into membership (workspace_id, member_id, role) values ($1, $2, 'owner')",
+					[migrationScale.memberlessWorkspace, legacy.members.sam],
+				);
+				await client.query(
+					"insert into workspace (id, name, slug) values ($1, 'Review', 'review')",
+					[ownerlessId],
+				);
+			});
+			const warnings: string[] = [];
+			const logger = Logger.make(({ logLevel, message }) => {
+				if (logLevel === "Warn") warnings.push(String(message));
+			});
+			await Effect.runPromise(
+				applyMigrations.pipe(Effect.provide(poolAt(url)), Effect.provide(Logger.layer([logger]))),
+			);
+			expect(warnings).toContainEqual(expect.stringContaining(ownerlessId));
 			upgraded = startServer(url, store, root);
 			queuedByTheUpgrade = (
 				await upgraded.rows<{ prefix: string }>(`select prefix from blob_deletion order by prefix`)
@@ -326,6 +350,14 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 					migrationScale.memberlessPod,
 				]),
 			).toEqual([]);
+		});
+
+		it("assigns the reviewed Owner to the Shared bot without a creator", async () => {
+			expect(
+				await upgraded.rows("select member_id from bot_manager where workspace_id = $1", [
+					migrationScale.memberlessWorkspace,
+				]),
+			).toEqual([{ member_id: legacy.members.sam }]);
 		});
 
 		it("adds the indexes for stream control events and computer leases", async () => {
@@ -1263,11 +1295,10 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 			).toEqual([{ bot_id: legacy.bots.planner }, { bot_id: legacy.bots.budget }]);
 		});
 
-		it("stops delivering to a bot that gains readers outside the GitHub app's project", async () => {
+		it("stops delivery when a restricted bot has readers outside the GitHub App's project", async () => {
 			const call = await servedOperations({ runOn: upgraded.run });
-			const { sam, pat, ana } = legacy.members;
+			const { sam, pat } = legacy.members;
 			const owner = await upgraded.signIn(sam);
-			const botId = legacy.bots.planner;
 			const projectId = legacy.pods.family;
 			const connectorId = legacy.familyGitHubConnector;
 			const deliver = async (deliveryId: string) => {
@@ -1275,28 +1306,11 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 				return upgraded.rows("select bot_id from run where trigger_identity = $1", [deliveryId]);
 			};
 
-			await call(owner, "bots.addMember", { botId, memberId: ana });
-			try {
-				await expect(
-					call(await upgraded.signIn(ana), "connectors.get", { projectId, connectorId }),
-				).rejects.toBeInstanceOf(ResourceHidden);
-				expect(await deliver("bot-member-added")).toEqual([{ bot_id: legacy.bots.budget }]);
-			} finally {
-				await call(owner, "bots.removeMember", { botId, memberId: ana });
-			}
-
 			await call(owner, "projects.removeMember", { projectId, memberId: pat });
 			try {
 				expect(await deliver("app-project-member-removed")).toEqual([]);
 			} finally {
 				await call(owner, "projects.addMember", { projectId, memberId: pat });
-			}
-
-			await call(owner, "bots.update", { botId, changes: { visibility: "public" } });
-			try {
-				expect(await deliver("bot-made-public")).toEqual([{ bot_id: legacy.bots.budget }]);
-			} finally {
-				await call(owner, "bots.update", { botId, changes: { visibility: "private" } });
 			}
 		});
 
@@ -2026,6 +2040,12 @@ it.skipIf(!process.env.DATABASE_URL)(
 			});
 			await migrateTo(url, "20261203050632_run_resolved_at");
 			const before = await withClient(url, async (client) => {
+				await client.query(
+					`insert into bot (workspace_id, created_by_id, name, handle, color, eyes) values
+					 ($1, $2, 'Assistant A', 'assistant-a', 'rose', 'pill'),
+					 ($1, $3, 'Assistant B', 'assistant-b', 'rose', 'pill')`,
+					[legacy.workspace, legacy.members.ana, legacy.members.lee],
+				);
 				// The old trigger enrolled both new Admins. Demoting Ana kept her memberships.
 				await client.query(`update membership set role = 'admin' where member_id in ($1, $2)`, [
 					legacy.members.ana,
@@ -2044,6 +2064,17 @@ it.skipIf(!process.env.DATABASE_URL)(
 					(await client.query(`select id, project_id, member_id from project_member order by id`))
 						.rows,
 				).toEqual(before);
+				expect(
+					(
+						await client.query(
+							`select b.handle, m.member_id from bot_manager m join bot b on b.id = m.bot_id
+					 where b.handle in ('assistant-a', 'assistant-b', 'budget') order by b.handle`,
+						)
+					).rows,
+				).toEqual([
+					{ handle: "assistant-a", member_id: legacy.members.ana },
+					{ handle: "assistant-b", member_id: legacy.members.sam },
+				]);
 				expect(
 					(
 						await client.query(

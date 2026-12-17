@@ -1,16 +1,16 @@
 import {
-	ADMINISTERING_WORKSPACE_ROLES,
+	administersWorkspace,
 	type Bot,
-	type BotMember,
+	type BotManager,
 	type NamedMember,
 	type SystemBot,
 } from "@sugabots/contracts";
-import { and, asc, eq, inArray, isNotNull, isNull, not, sql } from "drizzle-orm";
+import { and, asc, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { Effect } from "effect";
-import { isBotMember, reachesBotFor } from "../../authorization/access.ts";
-import { type Actor, managesEveryBot } from "../../authorization/permissions.ts";
+import { isBotManager, isBotMember, reachesBotFor } from "../../authorization/access.ts";
+import type { Actor } from "../../authorization/permissions.ts";
 import { query } from "../../database/database.ts";
-import { bot, botMember, member, membership, projectBot } from "../../database/schema.ts";
+import { bot, botManager, member, projectBot } from "../../database/schema.ts";
 import {
 	creatorOf,
 	defaultProjectIdOf,
@@ -35,7 +35,10 @@ export const visibleMemberFacingBots = (workspaceId: string, actor: Actor) =>
 				and(
 					eq(bot.workspaceId, workspaceId),
 					isNull(bot.systemBotKey),
-					managesEveryBot(actor) ? undefined : reachesBotFor(bot.id, actor.memberId),
+					or(
+						reachesBotFor(bot.id, actor.memberId),
+						administersWorkspace(actor.workspaceRole) ? eq(bot.visibility, "personal") : undefined,
+					),
 				),
 			)
 			.orderBy(asc(bot.name)),
@@ -62,40 +65,25 @@ export const memberFacingBot = (botId: string, actor: Actor) =>
 		Effect.map(([row]) => (row ? shownTo(row, actor) : undefined)),
 	);
 
-/** The members of the private bot `botId`, by name. Any other bot has none. */
-export const botMembers = (botId: string) =>
+/** Current Managers of one Shared bot. */
+export const botManagers = (botId: string) =>
 	query((db) =>
 		db
-			.select({
-				memberId: member.id,
-				name: member.name,
-				email: member.email,
-				image: member.image,
-				removable: sql<boolean>`${not(inArray(membership.role, [...ADMINISTERING_WORKSPACE_ROLES]))}
-					and ${bot.createdById} is distinct from ${botMember.memberId}`,
-			})
-			.from(botMember)
-			.innerJoin(bot, eq(bot.id, botMember.botId))
-			.innerJoin(member, eq(member.id, botMember.memberId))
-			.innerJoin(
-				membership,
-				and(
-					eq(membership.workspaceId, botMember.workspaceId),
-					eq(membership.memberId, botMember.memberId),
-					eq(membership.leaving, false),
-				),
-			)
-			.where(eq(botMember.botId, botId))
+			.select({ memberId: member.id, name: member.name, email: member.email, image: member.image })
+			.from(botManager)
+			.innerJoin(member, eq(member.id, botManager.memberId))
+			.where(eq(botManager.botId, botId))
 			.orderBy(asc(member.name)),
-	).pipe(Effect.map((rows): BotMember[] => rows));
+	).pipe(Effect.map((rows): BotManager[] => rows));
 
 /** What a bot is shown with: its row, whether `actor` pinned it, whether they belong to it, its default project and who added it. */
 const shownColumns = (actor: Actor) => ({
 	bot,
+	manages: isBotManager(bot.id, actor.memberId),
 	hasMember: sql<boolean>`case when ${bot.visibility} = 'private' then ${isBotMember(bot.id, actor.memberId)} else false end`,
 	pinned: pinnedBy(bot.id, actor.memberId),
 	// An admin may still disable a Personal bot's existing tools through its restriction pages.
-	defaultProjectId: managesEveryBot(actor)
+	defaultProjectId: administersWorkspace(actor.workspaceRole)
 		? sql<
 				string | null
 			>`case when ${bot.visibility} = 'personal' and ${bot.createdById} is distinct from ${actor.memberId}::uuid
@@ -107,6 +95,7 @@ const shownColumns = (actor: Actor) => ({
 function shownTo(
 	row: {
 		bot: typeof bot.$inferSelect;
+		manages: boolean;
 		hasMember: boolean;
 		pinned: boolean;
 		defaultProjectId: string | null;
@@ -120,6 +109,7 @@ function shownTo(
 		toBot(
 			{
 				...shown,
+				managerId: row.manages ? actor.memberId : null,
 				privateMemberId: row.hasMember ? actor.memberId : null,
 				defaultProjectId: row.defaultProjectId,
 				createdBy: row.createdBy,

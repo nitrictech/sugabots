@@ -2,7 +2,7 @@ export * as Bots from "./bots.ts";
 
 import {
 	type Bot,
-	type BotMember,
+	type BotManager,
 	type BotUpdate,
 	type NewBot,
 	type SystemBot,
@@ -11,22 +11,20 @@ import {
 	workspaceStream,
 } from "@sugabots/contracts";
 import {
-	AdministratorInEveryPrivateBot,
 	AssistantHandleFixed,
 	AssistantInstructionsManaged,
 	type BotGone,
 	type BotHandleReserved,
+	type BotManagerIneligible,
 	type BotNameTaken,
-	CreatorInOwnPrivateBot,
 	EmptyBotUpdate,
-	NotBotMember,
-	PersonalVisibilityFixed,
+	type LastBotManager,
 	type SystemBotImmutable,
 	SystemBotMissing,
 } from "@sugabots/contracts/errors/bots";
 import type { ComputerMadeMeanwhile } from "@sugabots/contracts/errors/computers";
-import { type LeadsProjects, NotInWorkspace } from "@sugabots/contracts/errors/projects";
-import { ActionForbidden, ResourceHidden } from "@sugabots/contracts/errors/proofs";
+import type { LeadsProjects, NotInWorkspace } from "@sugabots/contracts/errors/projects";
+import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import type { ModelNotEnabled } from "@sugabots/contracts/errors/providers";
 import { Context, Effect, Layer } from "effect";
 import type { Actor } from "../../authorization/permissions.ts";
@@ -38,8 +36,8 @@ import { EventOutbox, type PendingEvent } from "../../database/events/outbox.ts"
 import type { ActsForMember } from "../../proofs/acts-for-member.ts";
 import type { Approved } from "../../proofs/approved.ts";
 import type {
-	CanChangeBotMembers,
-	CanChangeBotReach,
+	CanChangeBotManagers,
+	CanChangeBotSettings,
 	CanDeleteBot,
 } from "../../proofs/bot-permissions.ts";
 import type { CanManageBot } from "../../proofs/can-manage-bot.ts";
@@ -54,13 +52,11 @@ import type {
 } from "../../proofs/workspace-permissions.ts";
 import { holdingModel } from "../../providers/model-providers/held-models.ts";
 import { ModelProviderStore } from "../../providers/model-providers/model-provider-store.ts";
-import { reachChanged, reachNarrowed } from "../../streams/reach-changes.ts";
+import { reachChanged } from "../../streams/reach-changes.ts";
 import { processLayer, Tier } from "../../tiers.ts";
-import { refuseWhileLeading } from "../projects/project-leads.ts";
 import { defaultProjectOf } from "../projects/project-reads.ts";
 import { ProjectStore } from "../projects/project-store.ts";
-import { changesPersonal } from "./bot.ts";
-import { botMembers, memberFacingBot, systemBots, visibleMemberFacingBots } from "./bot-reads.ts";
+import { botManagers, memberFacingBot, systemBots, visibleMemberFacingBots } from "./bot-reads.ts";
 import { BotStore } from "./bot-store.ts";
 import { PersonalAssistants } from "./personal-assistants.ts";
 
@@ -83,32 +79,22 @@ export interface Interface {
 		canCreate: CanCreateBots<P, W>,
 		bot: NewBot,
 	) => Effect.Effect<Bot, ModelNotEnabled | BotNameTaken | BotHandleReserved | ResourceHidden>;
-	/**
-	 * Changes the bot. A Personal Assistant's member changes all but its
-	 * instructions, handle and visibility; a bot managing itself in its own chats, only its instructions and
-	 * description, which its interview writes. Changes to visibility and
-	 * computer use require `authority` to be a `CanChangeBotReach`, proved under
-	 * its workspace's lock. Made private, it leaves every public project,
-	 * refused while it leads one. Records `bot.changed` for those who reach it,
-	 * or a change of reach when its visibility or computer use changes.
-	 */
+	/** Settings changes are authorized and committed under the workspace lock. */
 	readonly update: <P, B>(
-		authority: CanManageBot<P, B> | CanChangeBotReach<P, B>,
+		authority: CanChangeBotSettings<P, B>,
 		changes: BotUpdate,
 	) => Effect.Effect<
 		Bot,
-		| ActionForbidden
 		| EmptyBotUpdate
 		| ModelNotEnabled
 		| BotNameTaken
 		| BotHandleReserved
 		| BotGone
 		| SystemBotImmutable
-		| PersonalVisibilityFixed
 		| AssistantInstructionsManaged
 		| AssistantHandleFixed
-		| LeadsProjects
-		| ResourceHidden
+		| ResourceHidden,
+		Transaction
 	>;
 	/**
 	 * Replaces the instructions and description of the bot `canManage` is
@@ -119,26 +105,20 @@ export interface Interface {
 	readonly saveInstructions: <P, B, X>(
 		canManage: CanManageBot<P, B>,
 		approved: Approved<P, X, [B], "bots.saveInstructions">,
-	) => Effect.Effect<Bot, AssistantInstructionsManaged | BotGone | ResourceHidden | FenceRefusal>;
-	/** The members of the bot, by name: a private bot's, and none of any other. */
-	readonly members: <P, B>(reach: ReachesBot<P, B>) => Effect.Effect<BotMember[]>;
-	/** Adds `member` to the private bot. Adding somebody already one of its members changes nothing. */
-	readonly addMember: <P, B, U>(
-		canChange: CanChangeBotMembers<P, B>,
-		member: Named<U, string>,
-	) => Effect.Effect<void, NotInWorkspace, Transaction>;
-	/**
-	 * Takes `member` out of the private bot. Refuses an administrator, who
-	 * belongs to every one, and its creator, who stays in their own.
-	 */
-	readonly removeMember: <P, B, U>(
-		canChange: CanChangeBotMembers<P, B>,
-		member: Named<U, string>,
 	) => Effect.Effect<
-		void,
-		AdministratorInEveryPrivateBot | CreatorInOwnPrivateBot | NotBotMember,
+		Bot,
+		AssistantInstructionsManaged | BotGone | ResourceHidden | FenceRefusal,
 		Transaction
 	>;
+	readonly managers: <P, B>(manage: CanManageBot<P, B>) => Effect.Effect<BotManager[]>;
+	readonly addManager: <P, B, U>(
+		canChange: CanChangeBotManagers<P, B>,
+		member: Named<U, string>,
+	) => Effect.Effect<void, NotInWorkspace | BotManagerIneligible, Transaction>;
+	readonly removeManager: <P, B, U>(
+		canChange: CanChangeBotManagers<P, B>,
+		member: Named<U, string>,
+	) => Effect.Effect<void, LastBotManager, Transaction>;
 	/** Records a deletion after ensuring the bot is free to delete. */
 	readonly beginRemoval: <P, B>(
 		canDelete: CanDeleteBot<P, B>,
@@ -184,16 +164,6 @@ export const make = Effect.gen(function* () {
 	const personalAssistants = yield* PersonalAssistants.Service;
 	const outbox = yield* EventOutbox.Service;
 
-	/**
-	 * Takes the bot out of every public project as it is made private, once it
-	 * leads none, and returns those projects' ids.
-	 */
-	const leavePublicProjects = (workspaceId: string, botId: string, viewerId: string) =>
-		Effect.gen(function* () {
-			yield* refuseWhileLeading(botId, { viewerId, onlyPublic: true });
-			return yield* projects.removeBotFromPublicProjects(workspaceId, botId);
-		});
-
 	/** The bot `botId` as `actor` is shown it, with whether they pinned it. */
 	const shown = (botId: string, actor: Actor) =>
 		Effect.flatMap(memberFacingBot(botId, actor), (bot) =>
@@ -228,91 +198,42 @@ export const make = Effect.gen(function* () {
 			operation(
 				"update",
 				Effect.gen(function* () {
-					const canManage = authority.kind === "CanChangeBotReach" ? authority.manage : authority;
-					const { workspace, facts, actor } = canManage;
-					const changed = changedFields(changes);
-					if (changed.length === 0) return yield* new EmptyBotUpdate();
-					const changesReach =
-						changes.visibility !== undefined || changes.usesComputer !== undefined;
-					if (changesReach && authority.kind !== "CanChangeBotReach") {
-						return yield* Effect.die(new Error("Bot reach changes require the workspace lock"));
-					}
-					if (
-						canManage.inOwnChats &&
-						changed.some((field) => !INTERVIEW_WRITTEN_FIELDS.has(field))
-					) {
-						return yield* new ActionForbidden({ proof: "CanManageBot" });
-					}
-					if (changesPersonal(facts.visibility, changes.visibility)) {
-						return yield* new PersonalVisibilityFixed();
-					}
+					yield* Transaction;
+					const { workspace, facts, actor } = authority.manage;
+					if (!Object.values(changes).some((value) => value !== undefined))
+						return yield* new EmptyBotUpdate();
 					if (facts.assistantOf !== null) yield* refuseAssistantsFixedFields(changes);
 					// A cleared model names none to check.
 					if (changes.model != null) {
 						yield* modelProviders.requireEnabled(workspace, changes.model);
 					}
-					const updated = yield* transaction(
-						Effect.gen(function* () {
-							// A private bot is only in private projects.
-							const left =
-								facts.visibility === "public" && changes.visibility === "private"
-									? yield* leavePublicProjects(workspace, facts.id, actor.memberId)
-									: [];
-							const row = yield* store.update(workspace, facts.id, changes);
-							// Who reaches a bot, and whether its desktop may stay open, follow its
-							// visibility and computer use, so streams and desktop viewers prove again.
-							if (changesReach) {
-								yield* outbox.publish([
-									row.visibility === "private" && facts.visibility !== "private"
-										? reachNarrowed(workspace)
-										: reachChanged(workspace, { kind: "bot", botId: row.id }),
-									...left.map((projectId) =>
-										reachChanged(workspace, { kind: "project", projectId }),
-									),
-								]);
-							} else {
-								// A change of reach has clients refetch the bot as well.
-								yield* outbox.publish([botChanged(workspace, row.id)]);
-							}
-							return row;
-						}),
-					);
+					const updated = yield* store.update(workspace, facts.id, changes);
+					yield* outbox.publish([
+						changes.usesComputer === undefined
+							? botChanged(workspace, updated.id)
+							: reachChanged(workspace, { kind: "bot", botId: updated.id }),
+					]);
 					return yield* shown(updated.id, actor);
 				}),
 			),
 
-		members: (reach) => operation("members", botMembers(reach.bot.value)),
+		managers: (manage) => operation("managers", botManagers(manage.bot.value)),
 
-		addMember: (canChange, member) =>
+		addManager: (change, member) =>
 			operation(
-				"addMember",
+				"addManager",
 				Effect.gen(function* () {
-					yield* Transaction;
-					const { workspace, bot } = canChange.reach;
-					if (!(yield* store.addMember(workspace, bot.value, member.value))) {
-						return yield* new NotInWorkspace();
-					}
-					yield* outbox.publish([reachChanged(workspace, { kind: "bot", botId: bot.value })]);
+					yield* BotStore.addManager({ ...change, memberId: member.value });
+					yield* outbox.publish([botChanged(change.workspaceId, change.botId)]);
 				}),
 			),
 
-		removeMember: (canChange, member) =>
+		removeManager: (change, member) =>
 			operation(
-				"removeMember",
+				"removeManager",
 				Effect.gen(function* () {
-					yield* Transaction;
-					const { workspace, bot } = canChange.reach;
-					const outcome = yield* store.removeMember(workspace, bot.value, member.value);
-					switch (outcome) {
-						case "removed":
-							return yield* outbox.publish([reachNarrowed(workspace)]);
-						case "administrator":
-							return yield* new AdministratorInEveryPrivateBot();
-						case "creator":
-							return yield* new CreatorInOwnPrivateBot();
-						case "not_a_member":
-							return yield* new NotBotMember();
-					}
+					yield* BotStore.removeManager({ ...change, memberId: member.value });
+					yield* outbox.publish([botChanged(change.workspaceId, change.botId)]);
 				}),
 			),
 
@@ -349,26 +270,22 @@ export const make = Effect.gen(function* () {
 				Effect.gen(function* () {
 					const { workspace, facts, actor } = canManage;
 					if (facts.assistantOf !== null) return yield* new AssistantInstructionsManaged();
-					const saved = yield* transaction(
-						Effect.gen(function* () {
-							// Its asker must still manage the bot as the write commits.
-							yield* holdTurnOf(approved.principal.value);
-							const row = yield* store.update(workspace, facts.id, {
-								instructions: approved.input.instructions,
-								description: approved.input.description,
-							});
-							yield* outbox.publish([botChanged(workspace, row.id)]);
-							return row;
-						}),
-					).pipe(
-						// Only a change of name, handle or visibility refuses these.
-						Effect.catchTags({
-							BotNameTaken: Effect.die,
-							BotHandleReserved: Effect.die,
-							SystemBotImmutable: Effect.die,
-							PersonalVisibilityFixed: Effect.die,
-						}),
-					);
+					yield* Transaction;
+					yield* holdTurnOf(approved.principal.value);
+					const saved = yield* store
+						.update(workspace, facts.id, {
+							instructions: approved.input.instructions,
+							description: approved.input.description,
+						})
+						.pipe(
+							// Only changes to the name or handle can cause a conflict.
+							Effect.catchTags({
+								BotNameTaken: Effect.die,
+								BotHandleReserved: Effect.die,
+								SystemBotImmutable: Effect.die,
+							}),
+						);
+					yield* outbox.publish([botChanged(workspace, saved.id)]);
 					return yield* shown(saved.id, actor);
 				}),
 			),
@@ -441,24 +358,11 @@ export const layer = layerNoDeps.pipe(
 	]),
 );
 
-/** What a bot's interview writes, which is all it changes of itself in its own chats. */
-const INTERVIEW_WRITTEN_FIELDS: ReadonlySet<keyof BotUpdate> = new Set([
-	"instructions",
-	"description",
-]);
-
 /** The event that records a change to the bot `botId`, to publish in the transaction that made it. */
 const botChanged = (workspaceId: string, botId: string): PendingEvent => ({
 	stream: workspaceStream(workspaceId),
 	event: Audience.forBot(botId, streamEvent("bot.changed", { botId })),
 });
-
-/** The fields `changes` sets. */
-function changedFields(changes: BotUpdate): (keyof BotUpdate)[] {
-	return (Object.keys(changes) as (keyof BotUpdate)[]).filter(
-		(field) => changes[field] !== undefined,
-	);
-}
 
 /**
  * Refuses `changes` to what a Personal Assistant keeps whoever manages it: its
@@ -467,9 +371,8 @@ function changedFields(changes: BotUpdate): (keyof BotUpdate)[] {
  */
 const refuseAssistantsFixedFields = (changes: BotUpdate) =>
 	Effect.gen(function* () {
-		const changed = changedFields(changes);
-		if (changed.includes("instructions")) return yield* new AssistantInstructionsManaged();
-		if (changed.includes("handle")) return yield* new AssistantHandleFixed();
+		if (changes.instructions !== undefined) return yield* new AssistantInstructionsManaged();
+		if (changes.handle !== undefined) return yield* new AssistantHandleFixed();
 	});
 
 /**

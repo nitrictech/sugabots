@@ -76,7 +76,7 @@ import { ProviderSignInRow } from "./ProviderSignIn.tsx";
 /*
  * Setting up a workspace: name it, connect a model, make the first bot, invite
  * members, then meet the bot. Signing in comes before, on the sign-in page, which
- * is the welcome. The first bot is a public bot of its own, beside the
+ * is the welcome. The first bot is a Shared bot of its own, beside the
  * member's Personal Assistant, which the workspace already made.
  */
 
@@ -123,7 +123,7 @@ function WorkspaceSetupSteps({ session, workspace, onAddress, onCancel }: Worksp
 	const { bots, isPending: botsPending, error: botsError, refetch } = useBots();
 	const [chosen, setChosen] = useState<Step>();
 	// The Personal Assistant the workspace made for its maker, which the model step sets up,
-	// and the first bot they make here, a public one of the workspace's.
+	// and the first Shared bot they create during setup.
 	const [assistant] = ownAssistants(bots);
 	const firstBot = bots?.find(
 		(bot) => !bot.assistant && bot.createdBy !== null && bot.createdBy.id === session.member?.id,
@@ -573,7 +573,7 @@ function ChooseModelStep({
 }
 
 /**
- * Making the workspace's first bot, a public one, on the model chosen for
+ * Making the workspace's first Shared bot on the model chosen for
  * the Personal Assistant. Coming back to it once made goes on with that one.
  */
 function BotStep({
@@ -618,6 +618,9 @@ function BotStep({
 	return (
 		<form onSubmit={submit} className="flex flex-col gap-4 md:gap-5">
 			<AuthHeading title="Make your first bot" />
+			{(!made || made.visibility === "public") && (
+				<Text>Everyone in the workspace can use this Shared bot and read its instructions.</Text>
+			)}
 			<Row justify="center">
 				<BotAvatar color={avatar.color} eyes={avatar.eyes} shape={avatar.shape} size={96} />
 			</Row>

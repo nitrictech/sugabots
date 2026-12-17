@@ -240,7 +240,7 @@ describe.skipIf(!process.env.DATABASE_URL)("the desktop viewer, which proves aga
 		const ed = await seedMember(workspace, "editor");
 		const vi = await seedMember(workspace, "viewer");
 		const erin = await seedMember(workspace, "editor");
-		const pub = await seedBot(workspace, { createdById: ed, usesComputer: true });
+		const pub = await seedBot(workspace, { createdById: admin, usesComputer: true });
 		const project = await seedProject(workspace, {
 			leadBotId: pub.id,
 			managers: [admin],
@@ -360,7 +360,7 @@ describe.skipIf(!process.env.DATABASE_URL)("the desktop viewer, which proves aga
 		const world = await staffed();
 		const ed = await view(await signedIn.member(world.ed), world.chat, world.pub.id);
 
-		await call(await signedIn.member(world.ed), "bots.update", {
+		await call(await signedIn.member(world.admin), "bots.update", {
 			botId: world.pub.id,
 			changes: { usesComputer: false },
 		});

@@ -1,10 +1,11 @@
-import { handleFromName, type Message } from "@sugabots/contracts";
+import type { Message } from "@sugabots/contracts";
 import { and, asc, eq, ne } from "drizzle-orm";
 import { type Context, Effect, Layer, Schema } from "effect";
+import { seedBot } from "../../authentication/seed.test-support.ts";
 import { TurnAuthentication } from "../../authentication/turn.ts";
 import { query } from "../../database/database.ts";
 import { EventBus } from "../../database/events/bus.ts";
-import { bot, connector } from "../../database/schema.ts";
+import { connector } from "../../database/schema.ts";
 import { onDatabase, runOnPostgres, type TestInfrastructure } from "../../database/testing.ts";
 import { createWorkspaceFixture } from "../../database/workspace.test-support.ts";
 import type { AsMember } from "../../operations/chats/testing.ts";
@@ -302,21 +303,7 @@ export async function aChatAwaitingReply(
 	);
 	const workspaceId = created.id;
 	const adminId = admin.id;
-	const [chatBot] = await onDatabase((db) =>
-		db
-			.insert(bot)
-			.values({
-				workspaceId,
-				name: `Bot ${suffix}`,
-				handle: handleFromName(`Bot ${suffix}`),
-				color: "rose",
-				eyes: "pill",
-				model: "m",
-				createdById: adminId,
-			})
-			.returning({ id: bot.id }),
-	);
-	if (!chatBot) throw new Error("fixture");
+	const chatBot = await seedBot(workspaceId, { createdById: adminId, model: "m" });
 	const started = await startBotChat(chatsAs(adminId), {
 		botId: chatBot.id,
 		messageId: crypto.randomUUID(),

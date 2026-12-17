@@ -1,10 +1,4 @@
-import {
-	type Bot,
-	type BotMember,
-	type Project,
-	streamEvent,
-	type WrittenFile,
-} from "@sugabots/contracts";
+import { type Project, streamEvent, type WrittenFile } from "@sugabots/contracts";
 import { NotFound, Unauthorized } from "@sugabots/contracts/http";
 import { userText } from "@sugabots/errors";
 import { screen, waitFor } from "@testing-library/react";
@@ -109,28 +103,28 @@ describe("the workspace's stream", () => {
 		return refuse;
 	}
 
-	it("shows a private bot's members as they are once who reaches what changes", async () => {
+	it("removes management controls when another Manager revokes access", async () => {
 		const updates = controlledEventStream();
 		client.events.workspace.mockReturnValue(updates.stream);
-		const diary: Bot = { ...linear, visibility: "private" };
+		mount(`/suga/bots/${linear.handle}/settings`);
+		await screen.findByRole("button", { name: "Add Manager" });
+		expect(screen.queryByRole("button", { name: "Remove yourself as Manager" })).toBeNull();
+
 		client.api.bots.list.mockReturnValue(
-			Effect.succeed(bots.map((bot) => (bot.id === diary.id ? diary : bot))),
+			Effect.succeed(
+				bots.map((bot) =>
+					bot.id === linear.id
+						? { ...bot, permissions: { ...bot.permissions, update: false, delete: false } }
+						: bot,
+				),
+			),
 		);
-		const robin: BotMember = {
-			memberId: "0199a3a0-0000-7000-8000-0000000000c9",
-			name: "Robin",
-			email: "robin@example.com",
-			image: null,
-			removable: true,
-		};
-		client.api.bots.listMembers.mockReturnValue(Effect.succeed([robin]));
-		mount(`/suga/bots/${diary.handle}/settings`);
-		await screen.findByText("Robin");
+		updates.emit(streamEvent("bot.changed", { botId: linear.id }));
 
-		client.api.bots.listMembers.mockReturnValue(Effect.succeed([]));
-		updates.emit(streamEvent("reach.changed", { about: { kind: "workspace" } }));
-
-		await waitFor(() => expect(screen.queryByText("Robin")).toBeNull());
+		await waitFor(() => expect(screen.queryByRole("button", { name: "Add Manager" })).toBeNull());
+		expect(screen.getByRole("textbox", { name: "Instructions" }).hasAttribute("readonly")).toBe(
+			true,
+		);
 	});
 
 	it("shows an open file as gone once someone deletes it", async () => {

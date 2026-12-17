@@ -20,7 +20,7 @@ import { useRequiredWorkspaceId, useWorkspace } from "@/lib/workspace.ts";
  * One query for the whole roster, which the sidebar lists and every bot route
  * resolves its handle out of.
  *
- * The API scopes it: every public bot, the private bots you are a member of,
+ * The API scopes it: every Shared bot, restricted bots you can still use,
  * and your own personal ones, your Personal Assistants included; an
  * administrator also sees others' personal bots listed, their Personal
  * Assistants included.
@@ -241,8 +241,13 @@ export async function refreshAfterBotChange(
 	workspaceId: string | undefined,
 ): Promise<void> {
 	if (queries.isMutating({ mutationKey: botUpdateKey(workspaceId) }) > 0) return;
-	await Promise.all([
+	await invalidateBotLists(queries, workspaceId);
+}
+
+function invalidateBotLists(queries: QueryClient, workspaceId: string | undefined) {
+	return Promise.all([
 		queries.invalidateQueries({ queryKey: ["bots", workspaceId] }),
+		queries.invalidateQueries({ queryKey: ["bot-managers"] }),
 		// Its name and avatar also show in the chats lists and in its projects' bots lists.
 		queries.invalidateQueries({ queryKey: projectChatsKey(workspaceId) }),
 		queries.invalidateQueries({ queryKey: ["project-bots"] }),
@@ -264,45 +269,32 @@ function useInvalidateBots(): () => Promise<void> {
 
 	return async () => {
 		await Promise.all([
-			queries.invalidateQueries({ queryKey: ["bots", workspaceId] }),
-			// A bot's chats list shows it.
-			queries.invalidateQueries({ queryKey: projectChatsKey(workspaceId) }),
-			// So do the bots lists of the projects it is in, which the list of
-			// projects counts. A bot made private leaves every public project, and
-			// a bot deleted every project.
-			queries.invalidateQueries({ queryKey: ["project-bots"] }),
+			invalidateBotLists(queries, workspaceId),
+			// Deleting a bot changes the bot count shown for its projects.
 			queries.invalidateQueries({ queryKey: projectsQuery(workspaceId).queryKey }),
 		]);
 	};
 }
 
-/** The members of a private bot: who sees it and talks to it. */
-export function useBotMembers(botId: string) {
+export function useBotManagers(botId: string) {
 	return useQuery({
-		queryKey: ["bot-members", botId],
+		queryKey: ["bot-managers", botId],
 		queryFn: ({ signal }) =>
-			Effect.runPromise(client.api.bots.listMembers({ params: { botId } }), { signal }),
+			Effect.runPromise(client.api.bots.listManagers({ params: { botId } }), { signal }),
 	});
 }
 
-/**
- * Invites a member in the workspace to a private bot, or takes them out. One
- * mutation for both directions because the caller is one list with an add
- * and a remove on it.
- */
-export function usePlaceBotMember(botId: string) {
-	const queries = useQueryClient();
+export function useChangeBotManager(botId: string) {
 	const invalidate = useInvalidateBots();
 
 	return useMutation({
-		mutationFn: ({ memberId, member }: { memberId: string; member: boolean }) =>
+		mutationFn: ({ memberId, add }: { memberId: string; add: boolean }) =>
 			Effect.runPromise(
-				member
-					? client.api.bots.addMember({ params: { botId }, payload: { memberId } })
-					: client.api.bots.removeMember({ params: { botId, memberId } }),
+				add
+					? client.api.bots.addManager({ params: { botId }, payload: { memberId } })
+					: client.api.bots.removeManager({ params: { botId, memberId } }),
 			),
-		onSuccess: () =>
-			Promise.all([queries.invalidateQueries({ queryKey: ["bot-members", botId] }), invalidate()]),
+		onSuccess: invalidate,
 	});
 }
 

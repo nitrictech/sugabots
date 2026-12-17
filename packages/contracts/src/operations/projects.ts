@@ -101,7 +101,7 @@ export const projectsContracts = {
 	}),
 	"projects.create": OperationContract.make("projects.create", {
 		description:
-			"Make a project with its creator as the first Manager. Choose a bot you can talk to as its lead. A private bot leads only a private project, and a personal bot none. Public projects are listed for anyone in the workspace to join; private ones only for the members added. Its address is derived from its name unless you give one.",
+			"Make a project with its creator as the first Manager. Choose a Shared bot to lead it. Workspace members can find and join Public projects. Only members can find Private projects.",
 		input: Schema.Struct({
 			workspace: workspaceIdOrSlugSchema.annotate({
 				description: "The workspace's id or address.",
@@ -123,7 +123,7 @@ export const projectsContracts = {
 	}),
 	"projects.update": OperationContract.make("projects.update", {
 		description:
-			"Change a project's name, address, color, description, visibility or lead bot. A private project with private bots stays private until they leave; a private bot leads only a private project.",
+			"Change a project's name, address, color, description, visibility or lead bot. Remove existing restricted bots before making a project Public.",
 		input: Schema.Struct({ projectId: uuidSchema, changes: projectUpdateSchema }),
 		output: projectSchema,
 		errors: [
@@ -243,8 +243,7 @@ export const projectsContracts = {
 		},
 	}),
 	"projects.addBot": OperationContract.make("projects.addBot", {
-		description:
-			"Add a bot you can talk to to a project, so members there can mention it: a public bot to any project, a private bot to a private one.",
+		description: "Add a Shared bot to a project so project members can mention it.",
 		input: Schema.Struct({
 			projectId: projectIdSchema,
 			botId: uuidSchema.annotate({ description: "The bot's id." }),

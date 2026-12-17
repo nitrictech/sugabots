@@ -15,6 +15,7 @@ import {
 import { localComputerEgress } from "../computers/testing.ts";
 import { type Database, query, transaction } from "../database/database.ts";
 import {
+	botManager,
 	computer,
 	computerProvider,
 	event,
@@ -601,30 +602,37 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				).toBe("ok");
 			});
 
-			it("lets an update with no change of reach proceed while the workspace lock is held", async () => {
-				const staff = await staffed();
-				const holding = holdingLock(staff.workspaceId);
-				const editor = await signedIn.member(staff.ed);
-				const stop = new AbortController();
-				await holding.held;
-
-				const changed = requestOutcome(
-					call(editor, "bots.update", {
-						botId: staff.pub.id,
-						changes: { description: "Answers questions." },
-					}),
-				);
-				try {
-					const result = await Promise.race([
-						changed,
-						holding.waitForWaiters(1, stop.signal).then(() => "waiting on the workspace lock"),
-					]);
-					expect(result).toBe("ok");
-				} finally {
-					stop.abort();
-					await holding.release();
-					await changed;
-				}
+			it("keeps one bot Manager when removal races with leaving the workspace", async () => {
+				const { workspaceId, owner, ed, erin, pub } = await staffed();
+				const manager = await signedIn.member(ed);
+				const removing = await signedIn.member(owner);
+				const membershipId = await membershipOf(workspaceId, erin);
+				await call(manager, "bots.addManager", { botId: pub.id, memberId: erin });
+				expect(
+					await requestOutcome(
+						call(removing, "workspaces.changeRole", {
+							workspace: workspaceId,
+							membershipId,
+							role: "viewer",
+						}),
+					),
+				).toBe("BotManagerIneligible");
+				const lock = holdingLock(workspaceId);
+				await lock.held;
+				const results = Promise.all([
+					requestOutcome(call(manager, "bots.removeManager", { botId: pub.id, memberId: ed })),
+					requestOutcome(
+						call(removing, "workspaces.removeMembership", { workspace: workspaceId, membershipId }),
+					),
+				]);
+				await lock.waitForWaiters(2);
+				await lock.release();
+				expect((await results).sort()).toEqual(["LastBotManager", "ok"]);
+				expect(
+					await onDatabase((db) =>
+						db.select().from(botManager).where(eq(botManager.botId, pub.id)),
+					),
+				).toHaveLength(1);
 			});
 		});
 

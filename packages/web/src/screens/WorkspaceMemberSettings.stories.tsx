@@ -171,7 +171,7 @@ export const Inviting = meta.story({
 
 		await expect(within(dialog).getByLabelText("Email addresses")).toBeInTheDocument();
 		await expect(
-			within(dialog).getByText("Makes bots and projects, and works with the public bots."),
+			within(dialog).getByText("Creates bots and projects and uses Shared bots."),
 		).toBeInTheDocument();
 		await expect(within(dialog).getByRole("button", { name: "Send" })).toBeDisabled();
 	},

@@ -40,7 +40,7 @@ const suga = {
 const nothing = { unreadMessages: 0, needsApproval: false, failedAutomations: 0 };
 
 const privateRevenue = { ...revenue, visibility: "private" as const };
-const privateAccountManager = { ...accountManager, visibility: "private" as const };
+const restrictedAccountManager = { ...accountManager, visibility: "private" as const };
 
 // The rail receives the same order as the expanded sidebar.
 const projectStandings = [
@@ -52,7 +52,7 @@ const projectStandings = [
 const botStandings = [
 	{ bot: growthDesk, ...nothing },
 	{ bot: linearHandler, ...nothing, failedAutomations: 1 },
-	{ bot: privateAccountManager, ...nothing, unreadMessages: 2 },
+	{ bot: restrictedAccountManager, ...nothing, unreadMessages: 2 },
 	{ bot: tripPlanner, ...nothing },
 ];
 
@@ -107,13 +107,13 @@ export const Default = meta.story({
 		const projects = canvas.getByRole("group", { name: "Projects" });
 		const bots = canvas.getByRole("group", { name: "Bots" });
 		await expect(within(projects).getByRole("button", { name: "Private" })).toBeVisible();
-		await expect(within(bots).getByRole("button", { name: "Private" })).toBeVisible();
+		await expect(within(bots).getByRole("button", { name: "Restricted" })).toBeVisible();
 		await expect(
 			within(projects).getByRole("link", { name: `${revenue.name} Private` }),
 		).toBeVisible();
 		await expect(canvas.getByRole("link", { name: growthDesk.name })).toBeVisible();
 		await expect(
-			canvas.getByRole("link", { name: new RegExp(`^${accountManager.name} Private`) }),
+			canvas.getByRole("link", { name: new RegExp(`^${accountManager.name} Restricted`) }),
 		).toBeVisible();
 		await expect(canvas.getByRole("link", { name: `${tripPlanner.name} Personal` })).toBeVisible();
 		await expect(canvas.getByRole("button", { name: /^Account:/ })).toBeVisible();
@@ -285,11 +285,11 @@ export const OwnerOpen = meta.story({
 		).toHaveAttribute("aria-current", "page");
 		await expect(within(rail).getByRole("link", { name: chief.name })).toBeVisible();
 		await expect(within(rail).getByRole("link", { name: growthDesk.name })).toBeVisible();
-		const label = `${accountManager.name}, Private bot, 2 unread messages`;
-		const privateBot = within(rail).getByRole("link", { name: label });
-		await userEvent.hover(privateBot);
+		const label = `${accountManager.name}, Restricted bot, 2 unread messages`;
+		const restrictedBot = within(rail).getByRole("link", { name: label });
+		await userEvent.hover(restrictedBot);
 		await expect(await screen.findByRole("tooltip")).toHaveTextContent(label);
-		await userEvent.unhover(privateBot);
+		await userEvent.unhover(restrictedBot);
 		await expect(
 			within(rail).getByRole("link", { name: `${tripPlanner.name}, Personal bot` }),
 		).toBeVisible();

@@ -100,12 +100,11 @@ const VIEWER_IN_PROJECT: ProjectPermissions = {
 	},
 };
 
-/** Every bot permission, as its creator or an administrator gets them. */
+/** A Shared bot Manager with their own direct work. */
 const MANAGER_OF_BOT: BotPermissions = {
 	update: true,
 	delete: true,
 	talk: true,
-	manageMembers: false,
 	resources: MANAGER_IN_PROJECT.resources,
 };
 
@@ -463,6 +462,7 @@ export function apiAnswers({ role = "admin" }: { role?: WorkspaceRole } = {}): v
 			: USER_OF_BOT;
 	const workspaceBots = bots.map((bot) => ({ ...bot, permissions: onBot }) satisfies Bot);
 	client.api.bots.list.mockReturnValue(Effect.succeed([...workspaceBots, personalAssistant]));
+	client.api.bots.listManagers.mockReturnValue(Effect.succeed([{ ...sam, memberId: sam.id }]));
 	// Both projects include all three bots, including their lead, Customer Research.
 	client.api.projects.listBots.mockReturnValue(Effect.succeed(workspaceBots));
 	client.api.systemBots.list.mockReturnValue(Effect.succeed(systemBots));

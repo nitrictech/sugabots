@@ -135,6 +135,7 @@ interface JsonSchema {
 	readonly anyOf?: ReadonlyArray<JsonSchema>;
 	readonly oneOf?: ReadonlyArray<JsonSchema>;
 	readonly allOf?: ReadonlyArray<JsonSchema>;
+	readonly not?: JsonSchema;
 	readonly items?: JsonSchema;
 	readonly prefixItems?: ReadonlyArray<JsonSchema>;
 	readonly properties?: Record<string, JsonSchema>;
@@ -153,6 +154,7 @@ function alternativesOf(schema: JsonSchema): ReadonlyArray<string> {
 	const union = schema.anyOf ?? schema.oneOf;
 	if (union) return [...new Set(union.flatMap(alternativesOf))];
 	if (schema.allOf) return [schema.allOf.map(describe).join(" & ")];
+	if (schema.not && Object.keys(schema.not).length === 0) return ["never"];
 	if (schema.enum) return schema.enum.map((value) => JSON.stringify(value));
 	if ("const" in schema) return [JSON.stringify(schema.const)];
 	if (Array.isArray(schema.type)) {

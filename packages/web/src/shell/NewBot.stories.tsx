@@ -174,31 +174,24 @@ export const MadeAsShown = meta.story({
 	},
 });
 
-/**
- * Who can see the new bot, chosen beside its name: Public, Private or
- * Personal, with a line saying what the choice means. A private bot is made
- * with its creator and the admins as its members.
- */
-export const MadePrivate = meta.story({
+/** Explain the audience for instructions before creating a Shared bot. */
+export const SharedBot = meta.story({
 	beforeEach({ msw }) {
 		created = [];
 		msw.use(createBot, listBots);
 	},
 	play: async ({ args, userEvent }) => {
 		const dialog = await screen.findByRole("dialog", { name: "New bot" });
-		const choice = within(dialog).getByRole("radiogroup", { name: "Who can see it?" });
-		await expect(within(choice).getByRole("radio", { name: /^Public/ })).toBeChecked();
+		const choice = within(dialog).getByRole("radiogroup", { name: "Who will use this bot?" });
+		await expect(within(choice).getByRole("radio", { name: /^Personal/ })).toBeChecked();
+		await userEvent.click(within(choice).getByRole("radio", { name: /^Shared/ }));
 		await expect(
-			within(dialog).getByText("Everyone in the workspace can see it and talk to it."),
-		).toBeInTheDocument();
-		await userEvent.click(within(choice).getByRole("radio", { name: /^Private/ }));
-		await expect(
-			within(dialog).getByText("Only its members and the workspace's admins can see it."),
+			within(dialog).getByText(/Everyone in the workspace can use it and read its instructions/),
 		).toBeInTheDocument();
 		await userEvent.type(within(dialog).getByRole("textbox", { name: "Name" }), "Payroll");
 		await userEvent.click(within(dialog).getByRole("button", { name: "Create" }));
 		await waitFor(() => expect(args.onCreated).toHaveBeenCalled());
-		await expect(created).toEqual([expect.objectContaining({ visibility: "private" })]);
+		await expect(created).toEqual([expect.objectContaining({ visibility: "public" })]);
 	},
 });
 

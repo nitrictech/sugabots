@@ -8,6 +8,7 @@ export {
 export * as ProjectStore from "./project-store.ts";
 
 import {
+	canBeManager,
 	leastUsedProjectColor,
 	type ProjectColor,
 	type ProjectRole,
@@ -25,10 +26,9 @@ import {
 	ProjectSlugTaken,
 } from "@sugabots/contracts/errors/projects";
 import { DisplayName } from "@sugabots/errors";
-import { and, asc, eq, isNull, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, type SQL } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 import { isSoleProjectManager } from "../../authorization/access.ts";
-import { canBeProjectManager } from "../../authorization/permissions.ts";
 import {
 	query,
 	queryCatching,
@@ -103,8 +103,8 @@ export const personalProjectFor = (
  * with its bot by a trigger (see `project`).
  *
  * A project's own rules are enforced here, so they hold however it is
- * reached: its slug is unique in its workspace, no personal bot is in one, a
- * private bot only in a private one, and its lead bot is one of its bots. Whether somebody may ask for any of this is
+ * reached. The slug is unique in the workspace, only Shared bots can be
+ * added, and the lead bot is among the project's bots. Authorization is
  * not decided here. `update` refuses a default project as gone, before it
  * writes anything; `remove` and the member and bot methods don't check, so their callers pass a project
  * members made, which they have already authorized.
@@ -181,30 +181,12 @@ export interface Interface {
 		workspaceId: string,
 		memberId: string,
 	) => Effect.Effect<void, ProjectManagerIneligible, Transaction>;
-	readonly checkBotAddition: (
-		workspaceId: string,
-		projectId: string,
-		botId: string,
-	) => Effect.Effect<void, BotNotPublic | PersonalBotInProject>;
-	/**
-	 * Puts a bot of the workspace in the project: a public bot in any, a
-	 * private bot in a private one, and a personal bot in none. Adding one
-	 * already in it changes nothing.
-	 */
+	/** Adds a Shared bot once, even if the request is repeated. */
 	readonly addBot: (
 		workspaceId: string,
 		projectId: string,
 		botId: string,
 	) => Effect.Effect<void, BotNotPublic | PersonalBotInProject>;
-	/**
-	 * Takes the bot out of every public project members made, as it is made
-	 * private, and returns those projects' ids. The caller first refuses while
-	 * it leads one.
-	 */
-	readonly removeBotFromPublicProjects: (
-		workspaceId: string,
-		botId: string,
-	) => Effect.Effect<string[]>;
 	/**
 	 * Refused for the project's lead bot, which stays until another is chosen;
 	 * the refusal is worded for `viewerId`.
@@ -224,35 +206,23 @@ export class Service extends Context.Service<Service, Interface>()("@sugabots/co
 export const make = Effect.gen(function* () {
 	const operation = yield* serviceOperations<Interface>("ProjectStore");
 
-	const checkBotAddition = (
-		workspaceId: string,
-		projectId: string,
-		botId: string,
-		lockRows = false,
-	) =>
-		Effect.gen(function* () {
-			const [pair] = yield* query((db) => {
-				const pair = db
-					.select({ botVisibility: bot.visibility, projectVisibility: project.visibility })
-					.from(project)
-					.innerJoin(bot, eq(bot.workspaceId, project.workspaceId))
-					.where(
-						and(
-							eq(project.id, projectId),
-							eq(project.workspaceId, workspaceId),
-							eq(bot.id, botId),
-							isNull(bot.systemBotKey),
-						),
-					);
-				return lockRows ? pair.for("share", { of: [bot, project] }) : pair;
-			});
-			yield* checkProjectBotVisibility(pair?.botVisibility, pair?.projectVisibility);
-		});
-
 	const addBot = (workspaceId: string, projectId: string, botId: string) =>
 		Effect.gen(function* () {
-			// Hold both rows so a visibility change cannot miss the new bot or project membership.
-			yield* checkBotAddition(workspaceId, projectId, botId, true);
+			const [chosen] = yield* query((db) =>
+				db
+					.select({ visibility: bot.visibility, inProject: projectBot.projectId })
+					.from(bot)
+					.leftJoin(
+						projectBot,
+						and(eq(projectBot.botId, bot.id), eq(projectBot.projectId, projectId)),
+					)
+					.where(
+						and(eq(bot.workspaceId, workspaceId), eq(bot.id, botId), isNull(bot.systemBotKey)),
+					),
+			);
+			// Selecting a restricted bot already in the project leaves its audience unchanged.
+			if (chosen?.inProject) return;
+			yield* checkProjectBotVisibility(chosen?.visibility);
 			yield* query((db) =>
 				db.insert(projectBot).values({ workspaceId, projectId, botId }).onConflictDoNothing(),
 			);
@@ -369,8 +339,6 @@ export const make = Effect.gen(function* () {
 						if (!row) {
 							return yield* new ProjectGone({ projectId });
 						}
-						// After the update, so a new lead is checked against the visibility
-						// it is changed to; a refusal rolls the update back.
 						if (changes.leadBotId !== undefined) {
 							yield* addBot(workspaceId, projectId, changes.leadBotId);
 						}
@@ -448,7 +416,7 @@ export const make = Effect.gen(function* () {
 				Effect.gen(function* () {
 					const target = yield* memberToChange(change);
 					if (target.role === role) return;
-					if (role === "manager" && !canBeProjectManager(target.workspaceRole)) {
+					if (role === "manager" && !canBeManager(target.workspaceRole)) {
 						return yield* new ProjectManagerIneligible();
 					}
 					if (target.soleManager) return yield* new LastProjectManager();
@@ -510,31 +478,8 @@ export const make = Effect.gen(function* () {
 				}),
 			),
 
-		checkBotAddition: (workspaceId, projectId, botId) =>
-			operation("checkBotAddition", checkBotAddition(workspaceId, projectId, botId)),
-
 		addBot: (workspaceId, projectId, botId) =>
 			operation("addBot", transaction(addBot(workspaceId, projectId, botId))),
-
-		removeBotFromPublicProjects: (workspaceId, botId) =>
-			operation(
-				"removeBotFromPublicProjects",
-				query((db) =>
-					db.execute<{ project_id: string }>(
-						sql`
-						delete from ${projectBot}
-						using ${project}
-						where ${projectBot.workspaceId} = ${workspaceId}
-							and ${projectBot.botId} = ${botId}
-							and ${project.id} = ${projectBot.projectId}
-							and ${project.defaultOfBotId} is null
-							and ${project.visibility} = 'public'
-						returning ${projectBot.projectId}
-					`,
-						"objects",
-					),
-				).pipe(Effect.map((left) => left.map((one) => one.project_id))),
-			),
 
 		removeBot: (workspaceId, projectId, botId, viewerId) =>
 			operation(

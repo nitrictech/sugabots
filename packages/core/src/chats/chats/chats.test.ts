@@ -14,6 +14,7 @@ import { EventBus } from "../../database/events/bus.ts";
 import {
 	automationRun,
 	bot,
+	botManager,
 	chat,
 	chatParticipant,
 	event,
@@ -222,6 +223,9 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 				.returning(),
 		);
 		if (!host || !recipient) throw new Error("Could not create chat test bots");
+		await onDatabase((db) =>
+			db.insert(botManager).values({ workspaceId, botId: host.id, memberId }),
+		);
 		botId = host.id;
 		recipientBotId = recipient.id;
 		const [own] = await onDatabase((db) =>
@@ -1102,13 +1106,10 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 		});
 
 		it("starts only for the bot's creator", async () => {
-			await interviewDue({ createdById: administratorId });
-
-			await expect(chats.startInterview(botId)).rejects.toMatchObject({
-				_tag: "ActionForbidden",
-			});
-			const creator = asMember(call, administratorId);
-			const opened = await creator.startInterview(botId);
+			await interviewDue();
+			const admin = asMember(call, administratorId);
+			await expect(admin.startInterview(botId)).rejects.toMatchObject({ _tag: "ActionForbidden" });
+			const opened = await chats.startInterview(botId);
 			if (!opened) throw new Error("The interview did not start");
 			expect(await runOnPostgres(runningTurns(opened.id))).toHaveLength(1);
 		});

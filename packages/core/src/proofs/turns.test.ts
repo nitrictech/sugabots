@@ -363,7 +363,7 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 			const privateBot = await seedBot(a.workspace, {
 				createdById: a.quinn,
 				visibility: "private",
-				members: [a.quinn, a.ed],
+				members: [a.quinn, a.ed, a.owner],
 			});
 			await onDatabase((db) =>
 				db.insert(projectBot).values({
@@ -384,7 +384,7 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 			);
 			const cases = [
 				{ call: runCall, expected: [a.quinn, a.admin, a.owner] },
-				{ call: computerCall, expected: [a.quinn, a.admin, a.owner, a.otherAdmin] },
+				{ call: computerCall, expected: [a.quinn, a.owner] },
 				{ call: projectCall, expected: [a.admin, a.owner] },
 			];
 

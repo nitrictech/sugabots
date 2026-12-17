@@ -471,11 +471,11 @@ function whoReachesYou(context: TurnContext): string {
 	}
 	switch (context.bot.visibility) {
 		case "personal":
-			return `You are a personal bot: only the member who made you can talk to you or read your chats. Workspace admins can also read your instructions and manage your settings. ${ACTS_FOR_CREATOR}`;
+			return `You are a Personal bot. Only your creator can use you, read your chats and change your settings. ${ACTS_FOR_CREATOR}`;
 		case "private":
-			return "You are private: only your members can talk to you, read your chats, and add you to their private projects. Members of a private project you are in can also talk to you there.";
+			return "You have restricted access. Only existing members can talk to you directly. You can still take part in projects you already belong to.";
 		case "public":
-			return "You are public: anyone in the workspace can talk to you, add you to their projects, and read your instructions.";
+			return "You are a Shared bot. Everyone in the workspace can use you and read your instructions. Only your Managers can change your settings.";
 	}
 }
 

@@ -194,7 +194,7 @@ export const newProjectSchema = Schema.Struct({
 	/** Public when left out. */
 	visibility: Schema.optional(projectVisibilitySchema),
 	/**
-	 * The lead bot: a public bot, or a private bot for a private project, added
+	 * The Shared bot chosen as lead, added
 	 * to the project's bots if it is not one already.
 	 */
 	leadBotId: uuidSchema,

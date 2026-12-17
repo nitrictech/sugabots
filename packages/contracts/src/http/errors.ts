@@ -156,7 +156,6 @@ export const failureForError = {
 	ModelProviderNotFound: NotFound,
 	NoComputer: NotFound,
 	NotGitHubConnector: NotFound,
-	NotBotMember: NotFound,
 	NotInProject: NotFound,
 	ProjectGone: NotFound,
 	ProviderModelNotFound: NotFound,
@@ -209,6 +208,8 @@ export const failureForError = {
 	TooManyAutomationTriggers: Conflict,
 	TooManyReactionEmoji: Conflict,
 	TooManyUnsentAttachments: Conflict,
+	LastBotManager: Conflict,
+	BotManagerIneligible: Conflict,
 	LastProjectManager: Conflict,
 	ProjectManagerIneligible: Conflict,
 	ToolApprovalConflict: Conflict,
@@ -225,8 +226,6 @@ export const failureForError = {
 	SearchTookTooLong: ServiceUnavailable,
 
 	// What was asked for can't be done as asked.
-	AdministratorInEveryPrivateBot: BadRequest,
-	CreatorInOwnPrivateBot: BadRequest,
 	AssistantHandleFixed: BadRequest,
 	AssistantInstructionsManaged: BadRequest,
 	AutomationRepositoryNotConnected: BadRequest,
@@ -265,7 +264,6 @@ export const failureForError = {
 	NotReadyToFinish: BadRequest,
 	OwnerStays: BadRequest,
 	PersonalBotInProject: BadRequest,
-	PersonalVisibilityFixed: BadRequest,
 	ProviderActivationRequiresCredential: BadRequest,
 	ProviderModelsRequireCredential: BadRequest,
 	ProviderSignInAttemptInvalid: BadRequest,

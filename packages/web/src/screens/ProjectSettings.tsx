@@ -28,7 +28,7 @@ import { useSession } from "@/lib/session.ts";
 import { ProjectColorPicker } from "@/shell/AvatarPicker.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { OwnerCrumb, OwnerPageCrumb } from "@/shell/BotCrumb.tsx";
-import { BotPicker, canBeInProject, LeadBotPicker } from "@/shell/LeadBotPicker.tsx";
+import { BotPicker, canAddToProject, LeadBotPicker } from "@/shell/LeadBotPicker.tsx";
 import { PROJECT_ACCESS_CHOICES } from "@/shell/NewProject.tsx";
 import { Page } from "@/shell/Page.tsx";
 import { ProjectInitial } from "@/shell/SidebarProject.tsx";
@@ -68,8 +68,8 @@ const SECTION_TITLES = {
 /**
  * One project's settings, as pages of its own beside its chats: its own,
  * its lead bot among them, with its members and its bots each a page under
- * it. Its computer and connectors are pages of the project's own. Public
- * bots can be added, and private ones to a private project.
+ * it. Only Shared bots can be added. Restricted bots already in the
+ * project can still be selected as its lead.
  */
 export function ProjectSettingsPage({
 	project,
@@ -184,8 +184,7 @@ function ProjectDetails({ project }: { project: Project }) {
 						<LeadBotPicker
 							id={leadPickerId}
 							value={project.leadBotId}
-							currentLead={projectBots.find((bot) => bot.id === project.leadBotId)}
-							privateProject={project.visibility === "private"}
+							projectBots={projectBots}
 							disabled={relead.isPending}
 							onChange={(leadBotId) => void relead.mutateAsync({ leadBotId }).catch(() => {})}
 						/>
@@ -290,7 +289,7 @@ function ProjectDetails({ project }: { project: Project }) {
 /** Why a project with private bots can't be made public, and what to do first. */
 function privateBotsHoldReason(names: readonly string[]) {
 	const one = names.length === 1;
-	return `It can't be public while ${listNames(names)} ${one ? "is a private bot" : "are private bots"} in it: take ${one ? "it" : "them"} out first, choosing another lead bot if needed.`;
+	return `Remove ${listNames(names)} before making this project Public. ${one ? "This bot has" : "These bots have"} restricted access.`;
 }
 
 /**
@@ -305,11 +304,7 @@ function ProjectBots({ project }: { project: Project }) {
 	const mayRemove = project.permissions.manageBots;
 	const inProject = new Set(bots.data?.map((bot) => bot.id));
 	const addable =
-		workspaceBots?.filter(
-			(bot) =>
-				canBeInProject(bot, { private: project.visibility === "private" }) &&
-				!inProject.has(bot.id),
-		) ?? [];
+		workspaceBots?.filter((bot) => canAddToProject(bot) && !inProject.has(bot.id)) ?? [];
 	const count = bots.data?.length ?? 0;
 	return (
 		<SettingsPage
@@ -397,7 +392,6 @@ function Members({ project }: { project: Project }) {
 						/>
 					)
 				}
-				workspaceId={project.workspaceId}
 				members={members}
 				emptyLabel="Nobody is in this project yet"
 				role={(member) => {

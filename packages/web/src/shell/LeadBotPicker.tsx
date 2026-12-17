@@ -16,25 +16,22 @@ import {
 } from "@/ui/primitives/combobox.tsx";
 import { Text } from "@/ui/primitives/typography.tsx";
 
-/**
- * Whether `bot` may be in a project that is `private` or not: a public bot in
- * any, a private bot only in a private one, and a personal bot in none.
- */
-export function canBeInProject(bot: Bot, project: { readonly private: boolean }): boolean {
-	if (bot.assistant) return false;
-	return bot.visibility === "public" || (bot.visibility === "private" && project.private);
+/** Existing restricted bots remain in their projects until migration. */
+export function canAddToProject(bot: Bot): boolean {
+	return bot.visibility === "public";
 }
 
-/** The bots you can talk to that may lead a project that is `private` or not. */
-export function useLeadableBots(privateProject: boolean) {
+export function useLeadableBots(projectBots: readonly Bot[] = []) {
 	const { bots, isPending, error, refetch } = useBots();
-	const leadable = bots?.filter((bot) => canBeInProject(bot, { private: privateProject })) ?? [];
-	// No bot can lead the project as it is, but one could were it private.
-	const privateBotsOnly =
-		!privateProject &&
-		leadable.length === 0 &&
-		(bots?.some((bot) => canBeInProject(bot, { private: true })) ?? false);
-	return { leadable, privateBotsOnly, isPending, error, refetch };
+	const leadable =
+		bots?.filter(
+			(bot) =>
+				canAddToProject(bot) ||
+				(bot.visibility === "private" &&
+					bot.permissions.talk &&
+					projectBots.some(({ id }) => bot.id === id)),
+		) ?? [];
+	return { leadable, isPending, error, refetch };
 }
 
 /**
@@ -45,9 +42,8 @@ export function useLeadableBots(privateProject: boolean) {
 export function LeadBotPicker({
 	id,
 	value,
-	currentLead,
+	projectBots,
 	onChange,
-	privateProject,
 	invalid = false,
 	disabled = false,
 }: {
@@ -55,21 +51,15 @@ export function LeadBotPicker({
 	id?: string;
 	/** The lead bot's id; null while none is chosen. */
 	value: string | null;
-	/**
-	 * The lead bot as the project lists it, so it shows even when it is a
-	 * private bot the viewer doesn't reach and so can't pick.
-	 */
-	currentLead?: Bot;
+	/** Existing placements also identify a lead the viewer can see only inside the project. */
+	projectBots?: readonly Bot[];
 	onChange: (botId: string) => void;
-	/** Whether the project is private, so a private bot may lead it. */
-	privateProject: boolean;
 	invalid?: boolean;
 	disabled?: boolean;
 }) {
-	const { leadable, isPending } = useLeadableBots(privateProject);
+	const { leadable, isPending } = useLeadableBots(projectBots);
 	const lead =
-		leadable.find((bot) => bot.id === value) ??
-		(currentLead?.id === value ? currentLead : undefined);
+		leadable.find((bot) => bot.id === value) ?? projectBots?.find((bot) => bot.id === value);
 	return (
 		<BotPicker
 			id={id}

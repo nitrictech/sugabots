@@ -386,7 +386,7 @@ export const bot = pgTable(
 			.references(() => workspace.id, { onDelete: "cascade" }),
 		name: text("name").notNull(),
 		// How the bot is addressed in a message: `@personal-assistant`.
-		// Derived from the name unless an admin sets one; unique per workspace.
+		// Derived from the name unless set explicitly. Unique per workspace.
 		handle: text("handle").notNull(),
 		systemBotKey: text("system_bot_key").$type<SystemBotKey>(),
 		// Whether everyone in the workspace sees the bot, only its members
@@ -411,8 +411,7 @@ export const bot = pgTable(
 		// The built-in tools switched off for this bot, by key. What is off
 		// rather than what is on, so a new tool reaches every existing bot.
 		disabledTools: jsonb("disabled_tools").$type<string[]>().notNull().default([]),
-		// Whether it may use its computer. Off until its creator or an admin
-		// turns it on: running commands is a bigger step than the other built-in tools.
+		// Computer access is off until someone who manages this bot enables it.
 		usesComputer: boolean("uses_computer").notNull().default(false),
 		// Whether it browses so members watching can follow, which is slower.
 		naturalBrowsing: boolean("natural_browsing").notNull().default(false),
@@ -457,19 +456,7 @@ export const bot = pgTable(
 	],
 );
 
-/**
- * Who is in a private bot: the members who see it, talk to it, and read its
- * chats and files. A public bot and a personal bot have none: everyone in the
- * workspace reaches a public one, and only its creator a personal one.
- *
- * Its creator is added as it is made private, by `BotStore`. The owner and
- * admins are added independently of project membership. The trigger
- * `bot_administrators` adds every owner and admin to a
- * bot as it becomes private, and `administrator_private_bots` adds a new
- * owner or admin to every private bot. Both take
- * `lock_bot_membership(workspace_id)`, as must anything that removes a row on
- * the strength of somebody's role. Demoting an admin leaves their rows.
- */
+/** Only existing restricted bots have an audience to preserve during migration. */
 export const botMember = pgTable(
 	"bot_member",
 	{
@@ -494,6 +481,40 @@ export const botMember = pgTable(
 		index("bot_member_member_id_idx").on(table.memberId),
 	],
 );
+
+/** Only Shared bots have assignable Managers. Personal bots belong to their creator. */
+export const botManager = pgTable(
+	"bot_manager",
+	{
+		workspaceId: uuid("workspace_id").notNull(),
+		botId: uuid("bot_id").notNull(),
+		memberId: uuid("member_id").notNull(),
+	},
+	(table) => [
+		compositePrimaryKey({ columns: [table.botId, table.memberId] }),
+		foreignKey({
+			columns: [table.botId, table.workspaceId],
+			foreignColumns: [bot.id, bot.workspaceId],
+			name: "bot_manager_bot_workspace_fkey",
+		}).onDelete("cascade"),
+		foreignKey({
+			columns: [table.workspaceId, table.memberId],
+			foreignColumns: [membership.workspaceId, membership.memberId],
+			name: "bot_manager_membership_fkey",
+		}).onDelete("cascade"),
+		index("bot_manager_member_idx").on(table.memberId),
+	],
+);
+
+/** Keep the original IDs when a Manager leaves or the bot is deleted. */
+export const botManagerChange = pgTable("bot_manager_change", {
+	id: primaryKey(),
+	botId: uuid("bot_id").notNull(),
+	actorId: uuid("actor_id").notNull(),
+	memberId: uuid("member_id").notNull(),
+	added: boolean("added").notNull(),
+	createdAt: stamp("created_at"),
+});
 
 export type ProjectRow = typeof project.$inferSelect;
 export type BotRow = typeof bot.$inferSelect;

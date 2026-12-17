@@ -48,7 +48,9 @@ export const PinnedBotVisibility = meta.story({
 	},
 	play: async ({ canvas }) => {
 		const bots = within(await canvas.findByRole("region", { name: "Bots" }));
-		await expect(await bots.findByRole("link", { name: /^Account Manager Private/ })).toBeVisible();
+		await expect(
+			await bots.findByRole("link", { name: /^Account Manager Restricted/ }),
+		).toBeVisible();
 		await expect(bots.getByRole("link", { name: /^Trip Planner Personal/ })).toBeVisible();
 	},
 });

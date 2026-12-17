@@ -14,7 +14,7 @@ import { defineProof, type Proof } from "./proof.ts";
  * function of `InWorkspace`, by the workspace grant table.
  */
 
-/** P may see the workspace's members, and its public bots and projects, as its directory lists them. */
+/** P may see the workspace's members, and its Shared bots and Public projects, as its directory lists them. */
 export interface CanReadWorkspace<P, W> extends Proof<"CanReadWorkspace", [P, W]> {
 	readonly inWorkspace: InWorkspace<P, W>;
 	/** The member whose role gives it: a member signed in, or a bot's asker in member bounds. */

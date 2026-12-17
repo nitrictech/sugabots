@@ -1961,7 +1961,7 @@ describe("creating a bot", () => {
 				payload: {
 					name: made.name,
 					model: made.model,
-					visibility: "public",
+					visibility: "personal",
 					color: "orange",
 					shape: expect.any(String),
 					eyes: expect.any(String),
@@ -2358,9 +2358,9 @@ describe("workspace settings", () => {
 		fireEvent.change(within(panel).getByLabelText("Email addresses"), {
 			target: { value: "juno@example.com, kim@example.com" },
 		});
-		within(panel).getByText("Makes bots and projects, and works with the public bots.");
+		within(panel).getByText("Creates bots and projects and uses Shared bots.");
 		fireEvent.click(within(panel).getByRole("radio", { name: "Viewer" }));
-		within(panel).getByText("Reads and takes part in projects and with public bots.");
+		within(panel).getByText("Takes part in projects and uses Shared bots.");
 		fireEvent.click(within(panel).getByRole("button", { name: "Send" }));
 
 		await waitFor(() => {

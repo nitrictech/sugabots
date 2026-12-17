@@ -6,15 +6,6 @@ import { isoTimestampSchema } from "./timestamps.ts";
 import { uuidSchema } from "./uuid.ts";
 
 /**
- * Bots: AI teammates, each with a name, handle, avatar, model and instructions.
- *
- * A bot belongs to its workspace. It is public, for everyone in the
- * workspace; private, for its members; or personal, for the member who made
- * it, whose permissions it acts with. A Personal Assistant is a personal bot.
- * Public bots can be added to any project, private bots to private projects.
- */
-
-/**
  * The colours a bot's avatar can be, in the order a colour picker shows them:
  * round the hue wheel from red.
  * Each names a face, eye and bubble palette; see `botPalettes` in
@@ -129,23 +120,17 @@ export function handleFromName(name: string): string {
 export const systemBotKeySchema = Schema.Literals(["compact"]);
 export type SystemBotKey = typeof systemBotKeySchema.Type;
 
-/**
- * Whether everyone in the workspace sees a bot, only its members, or only the
- * member who made it. Public and private bots may switch; whether a bot is
- * personal is chosen when it is made and never changes.
- */
+/** Stored `public` means Shared. Existing restricted bots retain their original audience. */
 const botVisibilitySchema = Schema.Literals(["public", "private", "personal"]);
 export type BotVisibility = typeof botVisibilitySchema.Type;
 
 /** What the member asking may do with a bot, resolved by the API so a client never reasons about roles. */
 export const botPermissionsSchema = Schema.Struct({
-	/** Change its name, avatar, model, instructions, tools and visibility. */
+	/** Change its name, avatar, model, instructions, and tools. */
 	update: Schema.Boolean,
 	delete: Schema.Boolean,
 	/** Read and write in its chats. False for a personal bot an admin only sees listed. */
 	talk: Schema.Boolean,
-	/** Invite and remove its members: on a private bot, any of its members but viewers. */
-	manageMembers: Schema.Boolean,
 	/** What the member may do with what its default project holds. */
 	resources: resourcePermissionsSchema,
 });
@@ -175,10 +160,8 @@ export const botSchema = Schema.Struct({
 	 */
 	disabledTools: Schema.optional(Schema.mutable(Schema.Array(Schema.String))),
 	/**
-	 * Whether it may run commands and edit files on its computer, while
-	 * the workspace has a computer provider enabled. Off until its creator or an
-	 * admin, who manage its computer, turns it on, unlike the other built-in
-	 * tools, and only they may change it. Experimental.
+	 * Whether the bot may run commands and edit files on a computer.
+	 * Requires an enabled workspace provider. Off by default.
 	 */
 	usesComputer: Schema.optional(Schema.Boolean),
 	/**
@@ -189,7 +172,7 @@ export const botSchema = Schema.Struct({
 	naturalBrowsing: Schema.optional(Schema.Boolean),
 	/** Who added it, by name: null when nobody did, or they are no longer in the workspace. */
 	createdBy: Schema.NullOr(namedMemberSchema),
-	/** Whether everyone in the workspace sees it, only its members, or only its creator. */
+	/** Shared, Personal or an existing restricted bot awaiting migration. */
 	visibility: botVisibilitySchema,
 	/**
 	 * Whether it is a Personal Assistant: a personal bot, always, whose
@@ -206,20 +189,15 @@ export const botSchema = Schema.Struct({
 
 export type Bot = typeof botSchema.Type;
 
-/** A member of a private bot, who sees it and talks to it. */
-export const botMemberSchema = Schema.Struct({
+/** A Shared bot Manager can change the bot's configuration and appoint other Managers. */
+export const botManagerSchema = Schema.Struct({
 	memberId: uuidSchema,
 	name: Schema.String,
 	email: emailSchema,
 	image: Schema.NullOr(Schema.String),
-	/**
-	 * Whether they can be taken out of it. Never an administrator, who is in
-	 * every private bot, nor its creator, who stays in their own.
-	 */
-	removable: Schema.Boolean,
 });
 
-export type BotMember = typeof botMemberSchema.Type;
+export type BotManager = typeof botManagerSchema.Type;
 
 /** How long a bot's name may be. */
 export const BOT_NAME_MAX_LENGTH = 64;
@@ -253,17 +231,19 @@ export const newBotSchema = Schema.Struct({
 	disabledTools: Schema.optional(toolKeysSchema),
 	usesComputer: Schema.optional(Schema.Boolean),
 	naturalBrowsing: Schema.optional(Schema.Boolean),
-	/** Public when left out. */
-	visibility: Schema.optional(botVisibilitySchema),
+	/** Shared when left out. */
+	visibility: Schema.optional(Schema.Literals(["public", "personal"])),
 });
 
 export type NewBot = typeof newBotSchema.Type;
 
-/** Everything its creator or an admin may change. */
-export const botUpdateSchema = newBotSchema
-	.mapFields(Struct.map(Schema.optional))
-	// A model may be cleared, which creation has no use for: a bot is made
-	// with one, and stops having one only when somebody takes it away.
-	.mapFields(Struct.assign({ model: Schema.optional(Schema.NullOr(modelIdSchema)) }));
+/** The type of a bot is fixed at creation. */
+export const botUpdateSchema = newBotSchema.mapFields(Struct.map(Schema.optional)).mapFields(
+	Struct.assign({
+		// Reject the whole edit if an older client expected these settings to become private.
+		visibility: Schema.optionalKey(Schema.Never),
+		model: Schema.optional(Schema.NullOr(modelIdSchema)),
+	}),
+);
 
 export type BotUpdate = typeof botUpdateSchema.Type;
