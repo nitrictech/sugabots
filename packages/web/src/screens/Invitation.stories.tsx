@@ -43,7 +43,7 @@ export const Invited = meta.story({
 					status: "pending",
 					workspaceName: "Nitric",
 					inviterName: "Jay Young",
-					role: "editor",
+					role: "member",
 				}),
 			),
 		);
@@ -52,7 +52,7 @@ export const Invited = meta.story({
 		await expect(
 			await canvas.findByRole("heading", { name: "You have been invited to Nitric." }),
 		).toBeInTheDocument();
-		await expect(canvas.getByText(/^Jay Young invited you/)).toBeInTheDocument();
+		await expect(canvas.getByText(/^Jay Young invited you as a Member/)).toBeInTheDocument();
 		await expect(canvas.getByRole("button", { name: "Accept invitation" })).toBeEnabled();
 	},
 });

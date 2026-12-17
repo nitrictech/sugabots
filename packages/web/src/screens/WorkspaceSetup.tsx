@@ -737,7 +737,7 @@ function InviteMembersStep({
 	return (
 		<form onSubmit={addDraft} className="flex flex-col gap-5">
 			<Stack gap={2}>
-				<AuthHeading title="Invite members">New members join as editors.</AuthHeading>
+				<AuthHeading title="Invite members">They’ll join with the Member role.</AuthHeading>
 			</Stack>
 			<Field data-invalid={Boolean(invalidEmail)}>
 				<FieldLabel htmlFor={inputId}>Email addresses</FieldLabel>

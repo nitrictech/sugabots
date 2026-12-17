@@ -316,6 +316,13 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 					[migrationScale.memberlessWorkspace, legacy.members.sam],
 				);
 				await client.query(
+					`insert into invitation (workspace_id, inviter_id, expires_at, email, role, status)
+					 values ($1, $2, now() + interval '1 day', 'member@example.com', 'editor', 'pending'),
+					        ($1, $2, now() + interval '1 day', 'viewer@example.com', 'viewer', 'pending'),
+					        ($1, $2, now(), 'lee@example.com', 'viewer', 'accepted')`,
+					[legacy.workspace, legacy.members.sam],
+				);
+				await client.query(
 					"insert into workspace (id, name, slug) values ($1, 'Review', 'review')",
 					[ownerlessId],
 				);
@@ -648,6 +655,19 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 					model: null,
 					in_project: true,
 				},
+			]);
+		});
+
+		it("closes only pending Viewer invitations", async () => {
+			expect(
+				await upgraded.rows(
+					`select email, role, status from invitation where workspace_id = $1 order by email`,
+					[legacy.workspace],
+				),
+			).toEqual([
+				{ email: "lee@example.com", role: "viewer", status: "accepted" },
+				{ email: "member@example.com", role: "editor", status: "pending" },
+				{ email: "viewer@example.com", role: "viewer", status: "canceled" },
 			]);
 		});
 

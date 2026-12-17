@@ -66,7 +66,7 @@ describe("the workspace operations the permission table leaves out", () => {
 				call(who.admin, "workspaces.changeRole", {
 					workspace: a.workspace,
 					membershipId,
-					role: "viewer",
+					role: "editor",
 				}),
 			).rejects.toMatchObject({ _tag: "ResourceHidden", resource: "membership" });
 		}
@@ -81,10 +81,10 @@ describe("the workspace operations the permission table leaves out", () => {
 		await expect(call(who.admin, "workspaces.invite", input)).rejects.toMatchObject({
 			_tag: "ActionForbidden",
 		});
-		expect(await call(who.owner, "workspaces.invite", input)).toMatchObject({
-			email: input.email,
-			role: "admin",
-		});
+		await call(who.owner, "workspaces.invite", input);
+		await expect(
+			call(who.admin, "workspaces.invite", { ...input, role: "editor", resend: true }),
+		).rejects.toMatchObject({ _tag: "ActionForbidden" });
 	});
 
 	it("leaves cancelling an administrator's invitation to the owner", async () => {

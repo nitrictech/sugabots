@@ -1,0 +1,39 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "8c97ee8c-3e91-49b0-b435-8d23fe78c23e",
+  "prevIds": [
+    "6359ad6e-0bfc-42dd-91f6-1ad11baf04d3"
+  ],
+  "footprints": [
+    {
+      "statementType": "alter_check",
+      "statementTarget": [
+        "table",
+        "public",
+        "invitation"
+      ],
+      "writes": [
+        "s|ck|public.invitation.invitation_role_check"
+      ],
+      "reads": [
+        "n|tbl|public.invitation",
+        "n|sch|public",
+        "n|col|public.invitation.role",
+        "n|col|public.invitation.status",
+        "e|col|public.invitation.role"
+      ],
+      "sqlHash": "5a40b95579185b83"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"invitation\",\"invitation_role_check\"]",
+      "set": {
+        "value": "\"role\" in ('admin', 'editor') or (\"role\" = 'viewer' and \"status\" <> 'pending')"
+      }
+    }
+  ]
+}

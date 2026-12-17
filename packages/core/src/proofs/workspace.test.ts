@@ -158,7 +158,7 @@ describe("the workspace and who is in it", () => {
 			);
 		it("lets admins manage members but not admins, and only the owner make or remove admins", async () => {
 			const staff = await staffed();
-			const toViewer: MembershipChange = { kind: "role", role: "viewer" };
+			const toMember: MembershipChange = { kind: "role", role: "editor" };
 			const toAdmin: MembershipChange = { kind: "role", role: "admin" };
 			const removal: MembershipChange = { kind: "removal" };
 			const owner = await as.member(staff.owner);
@@ -166,13 +166,13 @@ describe("the workspace and who is in it", () => {
 			const editor = await as.member(staff.editor);
 			const { workspaceId } = staff;
 
-			expect(await changes(admin, workspaceId, staff.editor, toViewer)).toBe("ok");
+			expect(await changes(admin, workspaceId, staff.viewer, toMember)).toBe("ok");
 			expect(await changes(admin, workspaceId, staff.viewer, removal)).toBe("ok");
 			expect(await changes(admin, workspaceId, staff.editor, toAdmin)).toBe("ActionForbidden");
-			expect(await changes(admin, workspaceId, staff.otherAdmin, toViewer)).toBe("ActionForbidden");
+			expect(await changes(admin, workspaceId, staff.otherAdmin, toMember)).toBe("ActionForbidden");
 			expect(await changes(owner, workspaceId, staff.editor, toAdmin)).toBe("ok");
 			expect(await changes(owner, workspaceId, staff.otherAdmin, removal)).toBe("ok");
-			expect(await changes(editor, workspaceId, staff.viewer, toViewer)).toBe("ActionForbidden");
+			expect(await changes(editor, workspaceId, staff.viewer, toMember)).toBe("ActionForbidden");
 		});
 
 		it("lets nobody change or remove the owner's membership, the owner included", async () => {
@@ -207,20 +207,6 @@ describe("the workspace and who is in it", () => {
 			).toBe("ActionForbidden");
 			const { principal: run } = await as.run(a.workspace, a.project, a.pub.id);
 			expect(await changes(run, a.workspace, a.vi, removal)).toBe("ActionForbidden");
-		});
-
-		it("carries the member's current role and the change, for the write to take", async () => {
-			const staff = await staffed();
-			const carried = await runOnPostgres(
-				underWorkspaceLock(await as.member(staff.owner), staff.workspaceId, (lock) =>
-					named(staff.editor, (u) =>
-						proveCanChangeMembership(lock, u, { kind: "role", role: "admin" }).pipe(
-							Effect.map((proof) => ({ currentRole: proof.currentRole, change: proof.change })),
-						),
-					),
-				),
-			);
-			expect(carried).toEqual({ currentRole: "editor", change: { kind: "role", role: "admin" } });
 		});
 	});
 

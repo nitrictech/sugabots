@@ -2,6 +2,7 @@ import {
 	ASSIGNABLE_WORKSPACE_ROLES,
 	type AssignableWorkspaceRole,
 	canBeManager,
+	canReceiveOwnership,
 	INVITATION_LIFETIME_DAYS,
 	type ManagerReplacement,
 	type Project,
@@ -40,7 +41,9 @@ import {
 	DialogForm,
 	DialogFormBody,
 	DialogFormFooter,
+	DialogFormFrame,
 	DialogFormHeader,
+	DialogFormStep,
 } from "@/ui/patterns/dialog-form.tsx";
 import { EmptyState } from "@/ui/patterns/empty-state.tsx";
 import {
@@ -136,12 +139,10 @@ export function WorkspaceMemberSettings({
 type Membership = NonNullable<ReturnType<typeof useMemberships>["data"]>[number];
 type Invitation = NonNullable<ReturnType<typeof useWorkspaceInvitations>["data"]>[number];
 
-/** The roles somebody can be given, without Admin for whoever may not make one. */
-function roleOptions(canManageAdmins: boolean) {
-	return ASSIGNABLE_WORKSPACE_ROLES.filter((role) => canManageAdmins || role !== "admin").map(
-		(role) => ({ value: role, label: workspaceRoleLabel(role) }),
-	);
-}
+const roleOptions = ASSIGNABLE_WORKSPACE_ROLES.map((role) => ({
+	value: role,
+	label: workspaceRoleLabel(role),
+}));
 
 function Roster({
 	workspaceId,
@@ -213,14 +214,18 @@ function Roster({
 					workspaceId={workspaceId}
 					invitations={invitations.data ?? []}
 					canManage={canManage}
+					canManageAdmins={canManageAdmins}
 				/>
 			)}
-			<Dialog open={inviting} onOpenChange={setInviting}>
-				<InviteMembersDialog
-					workspaceId={workspaceId}
-					canManageAdmins={canManageAdmins}
-					done={() => setInviting(false)}
-				/>
+			<Dialog open={canManage && inviting} onOpenChange={setInviting}>
+				<DialogFormFrame>
+					<InviteMembersForm
+						key={`${workspaceId}:${canManageAdmins}`}
+						workspaceId={workspaceId}
+						canManageAdmins={canManageAdmins}
+						done={() => setInviting(false)}
+					/>
+				</DialogFormFrame>
 			</Dialog>
 		</SettingsPage>
 	);
@@ -230,10 +235,12 @@ function Invitations({
 	workspaceId,
 	invitations,
 	canManage,
+	canManageAdmins,
 }: {
 	workspaceId: string;
 	invitations: readonly Invitation[];
 	canManage: boolean;
+	canManageAdmins: boolean;
 }) {
 	const invite = useSendInvitation(workspaceId);
 	const cancel = useCancelWorkspaceInvitation(workspaceId);
@@ -258,7 +265,7 @@ function Invitations({
 								{resent.has(invitation.id) ? "Sent again" : invitationTimes(invitation, new Date())}
 							</Text>
 						</Stack>
-						{canManage && (
+						{canManage && (invitation.role !== "admin" || canManageAdmins) && (
 							<Row gap={1} className="shrink-0">
 								<Button
 									variant="secondary"
@@ -403,15 +410,21 @@ function MemberPage({
 						: workspaceRoleDescription(role)
 				}
 			>
-				{mayManageThem ? (
+				{mayManageThem && canManageAdmins ? (
 					<SettingsChoiceRow
-						label="Role"
-						value={role}
+						label={role === "viewer" ? workspaceRoleLabel(role) : "Role"}
+						value={role === "viewer" ? undefined : role}
 						onChange={(next) => updateRole.mutate({ membershipId: membership.id, role: next })}
-						options={roleOptions(canManageAdmins)}
+						options={roleOptions}
 					/>
 				) : (
 					<SettingsRow label="Role" trailing={<RowValue>{workspaceRoleLabel(role)}</RowValue>} />
+				)}
+				{mayManageThem && !canManageAdmins && role === "viewer" && (
+					<SettingsRow
+						label="Promote to Member"
+						onClick={() => updateRole.mutate({ membershipId: membership.id, role: "editor" })}
+					/>
 				)}
 				{updateRole.error && (
 					<SettingsRowAlert>{failureMessage(updateRole.error)}</SettingsRowAlert>
@@ -433,7 +446,7 @@ function MemberPage({
 					))}
 				</SettingsGroup>
 			)}
-			{canHandOverOwnership && !isYou && (
+			{canHandOverOwnership && !isYou && canReceiveOwnership(role) && (
 				<SettingsGroup
 					label="Ownership"
 					note="The owner decides who administers the workspace, and is the only one who can hand it on."
@@ -652,7 +665,7 @@ function ProjectMembershipRow({
 }
 
 /** Emails separated by commas, spaces or new lines, each asked in with the same role. */
-function InviteMembersDialog({
+function InviteMembersForm({
 	workspaceId,
 	canManageAdmins,
 	done,
@@ -686,7 +699,7 @@ function InviteMembersDialog({
 	}
 
 	return (
-		<DialogForm onSubmit={submit}>
+		<DialogFormStep onSubmit={submit}>
 			<DialogFormHeader title="Invite members" />
 			<DialogFormBody>
 				<Field>
@@ -707,14 +720,13 @@ function InviteMembersDialog({
 						Separate addresses with commas or spaces.
 					</FieldDescription>
 				</Field>
-				<SettingsGroup note={workspaceRoleDescription(role)}>
-					<SettingsChoiceRow
-						label="Role"
-						value={role}
-						onChange={setRole}
-						options={roleOptions(canManageAdmins)}
-					/>
-				</SettingsGroup>
+				{canManageAdmins ? (
+					<SettingsGroup note={workspaceRoleDescription(role)}>
+						<SettingsChoiceRow label="Role" value={role} onChange={setRole} options={roleOptions} />
+					</SettingsGroup>
+				) : (
+					<Text>They’ll join with the Member role.</Text>
+				)}
 				{failed.length > 0 && (
 					<Alert variant="destructive">
 						{failed.map((failure) => (
@@ -731,6 +743,6 @@ function InviteMembersDialog({
 				cancelDisabled={sending}
 				onCancel={done}
 			/>
-		</DialogForm>
+		</DialogFormStep>
 	);
 }

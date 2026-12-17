@@ -28,11 +28,10 @@ import {
 } from "@sugabots/contracts/errors/projects";
 import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { DisplayName } from "@sugabots/errors";
-import { and, asc, eq, inArray, isNull, ne, notExists, type SQL } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, ne, notExists } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 import { isSoleProjectManager } from "../../authorization/access.ts";
 import {
-	type Executor,
 	query,
 	queryCatching,
 	serviceOperations,
@@ -178,10 +177,6 @@ export interface Interface {
 	readonly removeWorkspaceMember: (
 		change: Omit<MemberChange, "projectId">,
 	) => Effect.Effect<void, LastProjectManager, Transaction>;
-	readonly requireNoManagedProjects: (
-		workspaceId: string,
-		memberId: string,
-	) => Effect.Effect<void, ProjectManagerIneligible, Transaction>;
 	/** Adding a bot to an empty project also makes it the default. */
 	readonly addBot: (
 		change: BotChange,
@@ -483,18 +478,6 @@ export const make = Effect.gen(function* () {
 				}),
 			),
 
-		requireNoManagedProjects: (workspaceId, memberId) =>
-			operation(
-				"requireNoManagedProjects",
-				Effect.gen(function* () {
-					yield* Transaction;
-					const [managed] = yield* query((db) =>
-						managedProjects(db, workspaceId, memberId).limit(1),
-					);
-					if (managed) return yield* new ProjectManagerIneligible();
-				}),
-			),
-
 		addBot: (change) => operation("addBot", addBot(change)),
 
 		removeBot: (change) =>
@@ -606,30 +589,24 @@ const memberToChange = ({ workspaceId, projectId, memberId }: MemberChange) =>
 		return target;
 	});
 
-const managedProjects = (db: Executor, workspaceId: string, memberId: string, filter?: SQL) =>
-	db
-		.select({ id: project.id, name: project.name, slug: project.slug })
-		.from(projectMember)
-		.innerJoin(project, eq(project.id, projectMember.projectId))
-		.where(
-			and(
-				eq(projectMember.workspaceId, workspaceId),
-				eq(projectMember.memberId, memberId),
-				eq(projectMember.role, "manager"),
-				isNull(project.defaultOfBotId),
-				filter,
-			),
-		);
-
 /** The removal dialog and the departure guard must agree on which projects survive. */
 export const projectsNeedingManager = (workspaceId: string, memberId: string) =>
 	query((db) =>
-		managedProjects(
-			db,
-			workspaceId,
-			memberId,
-			and(eq(project.deleting, false), isSoleProjectManager()),
-		).orderBy(asc(project.name), asc(project.slug)),
+		db
+			.select({ id: project.id, name: project.name, slug: project.slug })
+			.from(projectMember)
+			.innerJoin(project, eq(project.id, projectMember.projectId))
+			.where(
+				and(
+					eq(projectMember.workspaceId, workspaceId),
+					eq(projectMember.memberId, memberId),
+					eq(projectMember.role, "manager"),
+					isNull(project.defaultOfBotId),
+					eq(project.deleting, false),
+					isSoleProjectManager(),
+				),
+			)
+			.orderBy(asc(project.name), asc(project.slug)),
 	);
 
 export const layer = processLayer(Layer.effect(Service, make));

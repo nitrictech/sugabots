@@ -515,15 +515,12 @@ describe.skipIf(!process.env.DATABASE_URL)("tool calls, against Postgres", async
 
 	it("does not withdraw an unrelated approval when a member's role changes", async () => {
 		const pending = await park(askedCall());
-		const editor = await createTestUser(
-			{ name: "Kim", email: `editor-${crypto.randomUUID()}@example.com` },
-			{ workspaceId, role: "editor" },
-		);
+		const viewer = await createTestUser({ name: "Kim" }, { workspaceId, role: "viewer" });
 		const [place] = await onDatabase((db) =>
 			db
 				.select({ id: membership.id })
 				.from(membership)
-				.where(and(eq(membership.workspaceId, workspaceId), eq(membership.userId, editor.id))),
+				.where(and(eq(membership.workspaceId, workspaceId), eq(membership.userId, viewer.id))),
 		);
 		if (!place) throw new Error("fixture");
 		await onDatabase((db) =>
@@ -533,7 +530,7 @@ describe.skipIf(!process.env.DATABASE_URL)("tool calls, against Postgres", async
 		await call(await chatsAs(adminId).principal(), "workspaces.changeRole", {
 			workspace: workspaceId,
 			membershipId: place.id,
-			role: "viewer",
+			role: "editor",
 		});
 
 		expect(await storedCall(pending.id)).toMatchObject({ approvalStatus: "pending" });

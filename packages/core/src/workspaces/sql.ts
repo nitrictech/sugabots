@@ -186,7 +186,7 @@ export const invitation = pgTable(
 			.references(() => workspace.id, { onDelete: "cascade" }),
 		// Stored lower-cased, and compared with the account's address lower-cased.
 		email: text("email").notNull(),
-		role: workspaceRole<AssignableWorkspaceRole>("role").notNull().default("editor"),
+		role: workspaceRole<AssignableWorkspaceRole | "viewer">("role").notNull().default("editor"),
 		status: text("status")
 			.$type<"pending" | "accepted" | "canceled">()
 			.notNull()
@@ -200,7 +200,10 @@ export const invitation = pgTable(
 	(table) => [
 		index("invitation_workspace_id_idx").on(table.workspaceId),
 		index("invitation_email_idx").on(table.email),
-		check("invitation_role_check", inArray(table.role, ASSIGNABLE_WORKSPACE_ROLES).inlineParams()),
+		check(
+			"invitation_role_check",
+			sql`${inArray(table.role, ASSIGNABLE_WORKSPACE_ROLES).inlineParams()} or (${table.role} = 'viewer' and ${table.status} <> 'pending')`,
+		),
 		check("invitation_status_check", sql`${table.status} in ('pending', 'accepted', 'canceled')`),
 	],
 );

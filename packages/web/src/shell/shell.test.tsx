@@ -2328,6 +2328,7 @@ describe("workspace settings", () => {
 	const samPage = "/suga/settings/members/0199a3a0-0000-7000-8000-0000000000d1";
 
 	it("invites every address typed, with the role chosen", async () => {
+		apiAnswers({ role: "owner" });
 		client.api.workspaces.invite.mockReturnValue(Effect.succeed({ id: "an-invitation" }));
 		mount("/suga/settings/members");
 		const panel = await openInviteMembersPanel();
@@ -2335,25 +2336,26 @@ describe("workspace settings", () => {
 		fireEvent.change(within(panel).getByLabelText("Email addresses"), {
 			target: { value: "juno@example.com, kim@example.com" },
 		});
-		within(panel).getByText("Creates bots and projects and uses Shared bots.");
-		fireEvent.click(within(panel).getByRole("radio", { name: "Viewer" }));
-		within(panel).getByText("Takes part in projects and uses Shared bots.");
+		fireEvent.click(within(panel).getByRole("radio", { name: "Admin" }));
 		fireEvent.click(within(panel).getByRole("button", { name: "Send" }));
 
 		await waitFor(() => {
 			expect(client.api.workspaces.invite).toHaveBeenCalledWith({
 				params: { workspace: workspace.id },
-				payload: { email: "juno@example.com", role: "viewer", resend: undefined },
+				payload: { email: "juno@example.com", role: "admin", resend: undefined },
 			});
 			expect(client.api.workspaces.invite).toHaveBeenCalledWith(
 				expect.objectContaining({
-					payload: expect.objectContaining({ email: "kim@example.com", role: "viewer" }),
+					payload: expect.objectContaining({ email: "kim@example.com", role: "admin" }),
 				}),
 			);
 		});
 		await waitFor(() =>
 			expect(screen.queryByRole("dialog", { name: "Invite members" })).toBeNull(),
 		);
+		const next = within(await openInviteMembersPanel());
+		expect((next.getByLabelText("Email addresses") as HTMLInputElement).value).toBe("");
+		expect(next.getByRole("radio", { name: "Member", checked: true })).toBeTruthy();
 	});
 
 	it("keeps only the addresses that were refused, saying why", async () => {
@@ -2378,7 +2380,7 @@ describe("workspace settings", () => {
 		const { router } = mount("/suga/settings/members");
 
 		const row = await screen.findByRole("link", { name: new RegExp(juno.name) });
-		expect(row.textContent).toContain("Editor");
+		expect(row.textContent).toContain("Member");
 		expect(screen.getByRole("link", { name: new RegExp(sam.name) }).textContent).toContain("(you)");
 		fireEvent.click(row);
 
@@ -2387,14 +2389,15 @@ describe("workspace settings", () => {
 	});
 
 	it("changes what somebody may do from their page", async () => {
+		apiAnswers({ role: "owner" });
 		mount(junoPage);
 
-		fireEvent.click(await screen.findByRole("radio", { name: "Viewer" }));
+		fireEvent.click(await screen.findByRole("radio", { name: "Admin" }));
 
 		await waitFor(() => {
 			expect(client.api.workspaces.changeRole).toHaveBeenCalledWith({
 				params: { workspace: workspace.id, membershipId: "0199a3a0-0000-7000-8000-0000000000d2" },
-				payload: { role: "viewer" },
+				payload: { role: "admin" },
 			});
 		});
 	});
@@ -2451,7 +2454,7 @@ describe("workspace settings", () => {
 		mount(samPage);
 
 		await screen.findByRole("heading", { name: sam.name });
-		expect(screen.queryByRole("radio", { name: "Viewer" })).toBeNull();
+		expect(screen.queryByRole("radio")).toBeNull();
 		expect(screen.queryByRole("button", { name: "Remove from workspace" })).toBeNull();
 		fireEvent.click(screen.getByRole("button", { name: "Leave workspace" }));
 
@@ -2516,26 +2519,26 @@ describe("workspace settings", () => {
 		await waitFor(() => {
 			expect(client.api.workspaces.invite).toHaveBeenCalledWith({
 				params: { workspace: workspace.id },
-				payload: { email: "dana@example.com", role: "viewer", resend: true },
+				payload: { email: "dana@example.com", role: "editor", resend: true },
 			});
 		});
 		await screen.findByText("Sent again");
 	});
 
-	it("shows an editor who holds what, and no way to change it", async () => {
+	it("shows a member the roster without management controls", async () => {
 		apiAnswers({ role: "editor" });
 		mount("/suga/settings/members");
 
 		expect(
 			(await screen.findByRole("link", { name: new RegExp(juno.name) })).textContent,
-		).toContain("Editor");
+		).toContain("Member");
 		expect(screen.queryByRole("button", { name: "Invite members" })).toBeNull();
 		expect(screen.queryByRole("button", { name: "Resend" })).toBeNull();
 		cleanup();
 
 		mount(junoPage);
 		await screen.findByRole("heading", { name: juno.name });
-		expect(screen.queryByRole("radio", { name: "Viewer" })).toBeNull();
+		expect(screen.queryByRole("radio")).toBeNull();
 		expect(screen.queryByRole("button", { name: "Remove from workspace" })).toBeNull();
 		expect(
 			(await screen.findByRole("switch", { name: `${juno.name} is in Suga-Team` })).hasAttribute(

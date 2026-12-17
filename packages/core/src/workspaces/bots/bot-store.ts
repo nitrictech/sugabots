@@ -477,27 +477,6 @@ export const removeManager = Effect.fn("BotStore.removeManager")(function* ({
 	);
 });
 
-export const requireNoManagedBots = Effect.fn("BotStore.requireNoManagedBots")(function* (
-	workspaceId: string,
-	memberId: string,
-) {
-	yield* Transaction;
-	const [managed] = yield* query((db) =>
-		db
-			.select({ botId: botManager.botId })
-			.from(botManager)
-			.where(
-				and(
-					eq(botManager.workspaceId, workspaceId),
-					eq(botManager.memberId, memberId),
-					not(botRemovalStarted(botManager.botId)),
-				),
-			)
-			.limit(1),
-	);
-	if (managed) return yield* new BotManagerIneligible();
-});
-
 const insertManager = ({
 	workspaceId,
 	memberId,

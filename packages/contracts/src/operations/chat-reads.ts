@@ -79,7 +79,7 @@ const refused = Schema.Struct({ refused: Schema.String });
 const memberRole = Schema.Struct({
 	name: Schema.String,
 	handle: Schema.String,
-	role: Schema.Union([workspaceRoleSchema, Schema.Literal("none")]),
+	role: Schema.Union([Schema.toEncoded(workspaceRoleSchema), Schema.Literal("none")]),
 });
 
 /** Held back: a bot reads the chat it works in from its turn, and others wait for tools to become operations. */
