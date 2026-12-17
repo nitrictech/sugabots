@@ -1024,6 +1024,7 @@ const listedMessageFilesIn = (projectId: string) =>
 			db
 				.select({
 					file: chatFile,
+					chatId: placedChat.id,
 					messageId: message.id,
 					botName: bot.name,
 					uploaderName: member.name,
@@ -1037,8 +1038,12 @@ const listedMessageFilesIn = (projectId: string) =>
 				.orderBy(desc(chatFile.updatedAt)),
 		),
 		(rows) =>
-			rows.map(({ file, messageId, botName, uploaderName }) =>
-				toListedMessageFile(file, messageId, file.kind === "attachment" ? uploaderName : botName),
+			rows.map(({ file, chatId, messageId, botName, uploaderName }) =>
+				toListedMessageFile(
+					{ ...file, chatId },
+					messageId,
+					file.kind === "attachment" ? uploaderName : botName,
+				),
 			),
 	);
 
@@ -1046,7 +1051,7 @@ const listedMessageFilesIn = (projectId: string) =>
 const newestChangeFirst = (a: ListedFile, b: ListedFile) => b.updatedAt.localeCompare(a.updatedAt);
 
 const toListedMessageFile = (
-	row: ChatFileRow,
+	row: ChatFileRow & { chatId: string },
 	messageId: string,
 	author: string | null,
 ): ListedMessageFile => ({

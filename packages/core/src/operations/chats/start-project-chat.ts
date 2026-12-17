@@ -19,6 +19,7 @@ export const startProjectChat = defineOperation(
 					return yield* chats.startProjectChat(isMember, reach, {
 						retryKey: input.retryKey,
 						content: input.message,
+						attachments: input.attachments,
 					});
 				}),
 			);

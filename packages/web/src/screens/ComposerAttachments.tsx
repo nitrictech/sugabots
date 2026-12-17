@@ -26,11 +26,14 @@ import { Text } from "@/ui/primitives/typography.tsx";
  */
 export function AttachmentTray({
 	items,
+	locked,
 	onRemove,
 	onRetry,
 	focusDraft,
 }: {
 	items: readonly ComposerAttachment[];
+	/** The entire first message is already on its way. */
+	locked?: boolean;
 	onRemove: (key: string) => void;
 	onRetry: (key: string) => void;
 	focusDraft: () => void;
@@ -70,6 +73,7 @@ export function AttachmentTray({
 						<AttachmentChip
 							key={attachment.key}
 							attachment={attachment}
+							locked={locked}
 							failureId={failureNoteId(attachment.key)}
 							onRemove={() => removeAt(index, attachment.key)}
 							onRetry={() => onRetry(attachment.key)}
@@ -144,11 +148,13 @@ export function LeftOutNote({ count }: { count: number }) {
  */
 export function AttachmentChip({
 	attachment: { file, upload },
+	locked,
 	failureId,
 	onRemove,
 	onRetry,
 }: {
 	attachment: ComposerAttachment;
+	locked?: boolean;
 	/** The explanation below the tray that describes this file's actions. */
 	failureId?: string;
 	onRemove: () => void;
@@ -168,7 +174,7 @@ export function AttachmentChip({
 				}
 			}}
 		>
-			{look === "image" ? (
+			{look === "image" && file instanceof File ? (
 				<Surface border radius="xl" className="relative aspect-square h-full overflow-hidden">
 					{upload.state === "tooLarge" || upload.state === "failed" ? (
 						<Stack align="center" justify="center" gap={1} className="h-full">
@@ -189,7 +195,7 @@ export function AttachmentChip({
 					)}
 				</Surface>
 			) : (
-				<DocumentPreview name={file.name} look={look}>
+				<DocumentPreview name={file.name} look={look === "image" ? "other" : look}>
 					{status}
 				</DocumentPreview>
 			)}
@@ -199,6 +205,7 @@ export function AttachmentChip({
 			>
 				<IconButton
 					label={`Remove ${file.name}`}
+					disabled={locked}
 					side="top"
 					size="icon-xs"
 					variant="outline"
@@ -273,7 +280,7 @@ function UploadStatus({
 	failureId,
 	onRetry,
 }: {
-	file: File;
+	file: Pick<File, "name">;
 	upload: AttachmentUpload;
 	failureId?: string;
 	onRetry: () => void;

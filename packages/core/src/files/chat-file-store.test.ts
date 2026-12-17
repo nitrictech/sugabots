@@ -12,6 +12,7 @@ import {
 	blob,
 	blobDeletion,
 	bot,
+	chat,
 	chatFile,
 	message,
 	project,
@@ -50,6 +51,7 @@ describe.skipIf(!process.env.DATABASE_URL)("chat files, against Postgres", () =>
 		);
 		return {
 			chatId: created.id,
+			ownProjectId: owner.ownProjectId,
 			botId: owner.botId,
 			memberId: owner.memberId,
 		};
@@ -507,6 +509,49 @@ describe.skipIf(!process.env.DATABASE_URL)("chat files, against Postgres", () =>
 		expect(deleted).toEqual([key]);
 		expect(await blobKeysUnder(folder)).toEqual([]);
 		expect(await queued()).toEqual([]);
+	});
+
+	it("expires abandoned first attachments and keeps sent blobs until their chat goes", async () => {
+		const { chatId, ownProjectId, memberId } = await aChat();
+		const upload = (name: string) =>
+			files.upload({
+				uploadProjectId: ownProjectId,
+				uploaderId: memberId,
+				name,
+				maxSize: 1024,
+				maxUnsent: 20,
+				content: text(name),
+			});
+		const kept = await upload("kept.txt");
+		const abandoned = await upload("abandoned.txt");
+		const discarded = await upload("discarded.txt");
+		await expect(files.read({ chatId, fileId: kept.id })).rejects.toBeInstanceOf(
+			ChatFileStore.FileNotFound,
+		);
+		await files.attach({
+			chatId,
+			firstMessageProjectId: ownProjectId,
+			messageId: await aMessage(chatId, memberId),
+			uploaderId: memberId,
+			fileIds: [kept.id],
+		});
+		const keys = () => blobKeysUnder(BlobStore.key("attachments"));
+		const keyOf = ({ id }: { id: string }) => BlobStore.key("attachments", id);
+		await files.removeUnsentAttachment({
+			uploadProjectId: ownProjectId,
+			uploaderId: memberId,
+			fileId: discarded.id,
+		});
+		await runOnPostgres(BlobDeletions.deleteQueued);
+		expect(await keys()).not.toContain(keyOf(discarded));
+		expect(await keys()).toContain(keyOf(abandoned));
+		await files.removeUnsentAttachments(Duration.zero);
+		await runOnPostgres(BlobDeletions.deleteQueued);
+		expect(await keys()).not.toContain(keyOf(abandoned));
+		expect(await keys()).toContain(keyOf(kept));
+		await onDatabase((db) => db.delete(chat).where(eq(chat.id, chatId)));
+		await runOnPostgres(BlobDeletions.deleteQueued);
+		expect(await keys()).not.toContain(keyOf(kept));
 	});
 
 	it("removes uploads left unsent, with their blobs, and nothing else", async () => {

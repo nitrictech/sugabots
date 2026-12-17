@@ -2,7 +2,7 @@ import type { BotParticipant, CurrentUser, Message } from "@sugabots/contracts";
 import { quotedPreview } from "@sugabots/contracts";
 import { cn } from "cn";
 import { type CSSProperties, type RefObject, useLayoutEffect, useRef, useState } from "react";
-import { useChatDraft, useReplyDraft } from "@/lib/chat-draft.ts";
+import { draftKey, useChatDraft, useReplyDraft } from "@/lib/chat-draft.ts";
 import {
 	useChatEvents,
 	useChatNotices,
@@ -107,7 +107,7 @@ export function ChatPane({
 	const optimistic = useOptimisticChatItems(chatId);
 	const [draft, setDraft] = useChatDraft(signedIn.id, chatId);
 	const [replyingTo, setReplyingTo] = useReplyDraft(signedIn.id, chatId);
-	const attachments = useComposerAttachments(chatId);
+	const attachments = useComposerAttachments(chatId, { draftKey: draftKey(signedIn.id, chatId) });
 	useTypingSignal(chatId, draft);
 	const membersTyping = useMembersTyping(chatId, signedIn.id);
 

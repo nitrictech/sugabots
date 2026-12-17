@@ -4,6 +4,8 @@ import {
 	type FilePart,
 	handleFromName,
 } from "@sugabots/contracts";
+import { UploadInterrupted } from "@sugabots/contracts/errors/chats";
+
 import { userText } from "@sugabots/errors";
 import { and, desc, eq, inArray, like, sql } from "drizzle-orm";
 import { Context, Effect, Layer, Stream } from "effect";
@@ -1317,6 +1319,79 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 		await expect(chats.startProjectChat({ ...input, message: "Changed" })).rejects.toMatchObject({
 			_tag: "MessageRetryKeyConflict",
 		});
+	});
+
+	const uploadFirst = async (name: string) =>
+		call(await chats.principal(), "chats.uploadFirstAttachment", {
+			projectId,
+			name,
+			content: Stream.succeed(new TextEncoder().encode(name)),
+		});
+
+	it("publishes only the uploader's first message once, without exposing an empty chat", async () => {
+		const other = asMember(call, administratorId);
+		const file = await uploadFirst("Prices.csv");
+		const input = { projectId, retryKey: crypto.randomUUID(), message: "", attachments: [file.id] };
+		await call(await other.principal(), "chats.removeFirstAttachment", {
+			projectId,
+			fileId: file.id,
+		});
+		await expect(other.startProjectChat(input)).rejects.toMatchObject({
+			_tag: "UnsentAttachmentsNotFound",
+		});
+		await expect(
+			chats.startProjectChat({ ...input, projectId: await runOnPostgres(defaultProjectOf(botId)) }),
+		).rejects.toMatchObject({ _tag: "UnsentAttachmentsNotFound" });
+		expect((await other.chats(projectId)).chats).toHaveLength(0);
+		const first = await chats.startProjectChat(input);
+		const chatId = first.chat.id;
+		expect(first.chat.title).toBe("Prices.csv");
+		expect(first.message.parts).toEqual([{ type: "file", ...file }]);
+		expect(await chats.startProjectChat(input)).toMatchObject({
+			chat: { id: chatId },
+			message: first.message,
+		});
+		expect((await other.chats(projectId)).chats).toMatchObject([
+			{ chat: { id: chatId }, messageCount: 1 },
+		]);
+		expect(await runOnPostgres(runningTurns(chatId))).toEqual([
+			expect.objectContaining({ request: expect.objectContaining({ botId }) }),
+		]);
+		await expect(
+			chats.startProjectChat({ ...input, retryKey: crypto.randomUUID() }),
+		).rejects.toMatchObject({ _tag: "UnsentAttachmentsNotFound" });
+	});
+
+	it("preserves the other files if one was removed or the bot cannot answer", async () => {
+		const principal = await chats.principal();
+		await expect(
+			call(principal, "chats.uploadFirstAttachment", {
+				projectId,
+				name: "lost.txt",
+				content: Stream.fail(new UploadInterrupted()),
+			}),
+		).rejects.toMatchObject({ _tag: "UploadInterrupted" });
+		const kept = await uploadFirst("notes.txt");
+		const discarded = await uploadFirst("extra.txt");
+		await call(principal, "chats.removeFirstAttachment", { projectId, fileId: discarded.id });
+		const send = (attachments: string[]) =>
+			chats.startProjectChat({
+				projectId,
+				retryKey: crypto.randomUUID(),
+				message: "Private draft",
+				attachments,
+			});
+		await expect(send([kept.id, discarded.id])).rejects.toMatchObject({
+			_tag: "UnsentAttachmentsNotFound",
+		});
+		await onDatabase((db) => db.update(bot).set({ model: null }).where(eq(bot.id, botId)));
+		await expect(send([kept.id])).rejects.toMatchObject({ _tag: "BotHasNoModel" });
+		expect((await asMember(call, administratorId).chats(projectId)).chats).toHaveLength(0);
+		await onDatabase((db) => db.update(bot).set({ model: "test-model" }).where(eq(bot.id, botId)));
+		expect((await send([kept.id])).message.parts).toMatchObject([
+			{ type: "text" },
+			{ id: kept.id },
+		]);
 	});
 
 	it("starts chats and posts equally with keys from a hidden chat or with fresh keys", async () => {

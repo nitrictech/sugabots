@@ -482,7 +482,7 @@ const foundFiles = (
 			...sent.map(({ rank, updatedAt, ...row }) => ({
 				rank,
 				updatedAt,
-				found: toFoundMessageFile(row, projectOf.get(row.chatId)),
+				found: toFoundMessageFile(row, projectOf),
 			})),
 		]
 			.sort(bestNamedFirst)
@@ -562,12 +562,13 @@ function bestNamedFirst(a: RankedFile, b: RankedFile): number {
 /** A file sent on a message as the API describes it, in the project whose Files list it. */
 function toFoundMessageFile(
 	row: Pick<ChatFileRow, "id" | "chatId" | "kind" | "name">,
-	projectId: string | undefined,
+	projectOf: ReadonlyMap<string, string>,
 ): FoundFile {
-	if (projectId === undefined) {
+	const projectId = row.chatId && projectOf.get(row.chatId);
+	if (!row.chatId || !projectId) {
 		throw new Error(`File ${row.id} is not one a project's Files list`);
 	}
-	return { ...row, projectId };
+	return { ...row, chatId: row.chatId, projectId };
 }
 
 type MessageMatch = ReturnType<typeof wordMatch>;

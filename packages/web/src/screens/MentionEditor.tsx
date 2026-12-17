@@ -69,6 +69,7 @@ export function MentionEditor({
 	id,
 	label,
 	placeholder,
+	readOnly = false,
 	value,
 	onValueChange,
 	onCaretChange,
@@ -86,6 +87,8 @@ export function MentionEditor({
 	label: string;
 	/** What the empty box says. */
 	placeholder: string;
+	/** Keep the draft focused while its first message is sent. */
+	readOnly?: boolean;
 	value: string;
 	/** The new text, and where the caret is in it. */
 	onValueChange: (value: string, caret: number) => void;
@@ -289,7 +292,8 @@ export function MentionEditor({
 				id={id}
 				role="textbox"
 				tabIndex={0}
-				contentEditable
+				contentEditable={!readOnly}
+				aria-readonly={readOnly}
 				suppressContentEditableWarning
 				aria-label={label}
 				aria-multiline
@@ -308,6 +312,7 @@ export function MentionEditor({
 					if (chip) openCard(event.currentTarget, chip);
 				}}
 				onKeyDown={(event) => {
+					if (readOnly) return;
 					const root = event.currentTarget;
 					const focusedChip = chipAt(root, event.target);
 					if (focusedChip) {
@@ -341,6 +346,10 @@ export function MentionEditor({
 					}
 				}}
 				onPaste={(event) => {
+					if (readOnly) {
+						event.preventDefault();
+						return;
+					}
 					onPaste(event);
 					if (event.defaultPrevented) return;
 					// Pasted as text, never as the formatting it was copied with.

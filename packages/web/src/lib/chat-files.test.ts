@@ -10,7 +10,7 @@ const FILE_ID = "0199a3a0-0000-7000-8000-0000000000f1";
 /** Starts uploading `file`, and the request it was sent as once it has gone. */
 async function startUpload(file: File) {
 	const uploaded = uploadChatFile({
-		chatId: CHAT_ID,
+		destination: CHAT_ID,
 		file,
 		onProgress: () => {},
 		signal: new AbortController().signal,

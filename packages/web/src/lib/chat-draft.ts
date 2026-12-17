@@ -179,7 +179,7 @@ function write(key: string, value: string): void {
 }
 
 /** Where `useChatDraft` keeps one member's draft in one chat. */
-function draftKey(memberId: string, chatId: string): string {
+export function draftKey(memberId: string, chatId: string): string {
 	return `sugabots-draft:${draftPlace(memberId, chatId)}`;
 }
 
