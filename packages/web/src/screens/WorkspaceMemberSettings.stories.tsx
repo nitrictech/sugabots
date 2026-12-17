@@ -137,6 +137,9 @@ const meta = preview.meta({
 				HttpResponse.json([manager, testProjectMember(sam.member, "contributor", false)]),
 			),
 			http.get(`${roster}/memberships`, () => HttpResponse.json([rowan, jay, mara, sam])),
+			http.get(`${roster}/memberships/:membershipId/manager-replacements`, () =>
+				HttpResponse.json([]),
+			),
 			http.get(`${roster}/invitations`, () => HttpResponse.json([alex])),
 			http.patch(`${roster}/memberships/:membershipId`, () =>
 				refuses("This preview does not save role changes."),
@@ -285,6 +288,38 @@ export const Reading = meta.story({
 			canvas.getByRole("switch", { name: "Sam Park is in Engineering" }),
 		).toHaveAttribute("aria-disabled", "true");
 		await expect(canvas.queryByRole("button", { name: "Remove from workspace" })).toBeNull();
+	},
+});
+
+/** Removing the only Manager needs an explicit choice for each resource. */
+export const ReplacingManagers = meta.story({
+	args: { selectedMembershipId: mara.id },
+	beforeEach({ msw }) {
+		msw.use(
+			http.get(`${roster}/memberships/${mara.id}/manager-replacements`, () =>
+				HttpResponse.json([
+					{ kind: "project", id: design.id, name: design.name, slug: design.slug },
+					{ kind: "bot", id: growthDesk.id, name: growthDesk.name },
+				]),
+			),
+			http.post(`${roster}/memberships/${mara.id}/remove`, () =>
+				refuses("This preview does not remove anybody."),
+			),
+		);
+	},
+	play: async ({ canvas, userEvent }) => {
+		await userEvent.click(await canvas.findByRole("button", { name: "Remove from workspace" }));
+		const dialog = await screen.findByRole("dialog", { name: "Remove Mara Kent?" });
+		const submit = within(dialog).getByRole("button", { name: "Assign and remove" });
+		await userEvent.click(within(dialog).getByRole("combobox", { name: /Design/ }));
+		const jay = await screen.findByRole("option", { name: /Jay Young/ });
+		await expect(screen.queryByRole("option", { name: /Sam Park|Mara Kent/ })).toBeNull();
+		await userEvent.click(jay);
+		await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+		await expect(submit).toBeDisabled();
+		await userEvent.click(within(dialog).getByRole("combobox", { name: /Growth Desk/ }));
+		await userEvent.click(await screen.findByRole("option", { name: /Rowan Ellis/ }));
+		await expect(submit).toBeEnabled();
 	},
 });
 

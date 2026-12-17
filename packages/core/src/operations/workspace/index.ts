@@ -31,7 +31,11 @@ import { leave } from "./leave.ts";
 import { list } from "./list.ts";
 import { memberships } from "./memberships.ts";
 import { referralLink } from "./referral-link.ts";
-import { removeMembership } from "./remove-membership.ts";
+import {
+	removeMembership,
+	removeWithReplacements,
+	requiredReplacements,
+} from "./remove-membership.ts";
 import { rename } from "./rename.ts";
 import { resetReferralLink } from "./reset-referral-link.ts";
 import { search } from "./search.ts";
@@ -53,6 +57,8 @@ export const workspaceOperations = {
 	"workspaces.delete": deleteWorkspace,
 	"workspaces.memberships": memberships,
 	"workspaces.changeRole": changeRole,
+	"workspaces.requiredReplacements": requiredReplacements,
+	"workspaces.removeWithReplacements": removeWithReplacements,
 	"workspaces.removeMembership": removeMembership,
 	"workspaces.handOverOwnership": handOverOwnership,
 	"workspaces.leave": leave,

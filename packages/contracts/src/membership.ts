@@ -65,6 +65,24 @@ export type Membership = typeof membershipSchema.Type;
 export const membershipDepartureSchema = Schema.Struct({ cleanupPending: Schema.Boolean });
 export type MembershipDeparture = typeof membershipDepartureSchema.Type;
 
+export const requiredReplacementSchema = Schema.Union([
+	Schema.Struct({
+		kind: Schema.Literal("project"),
+		id: uuidSchema,
+		name: Schema.String,
+		slug: slugSchema,
+	}),
+	Schema.Struct({ kind: Schema.Literal("bot"), id: uuidSchema, name: Schema.String }),
+]);
+export type RequiredReplacement = typeof requiredReplacementSchema.Type;
+
+export const managerReplacementSchema = Schema.Struct({
+	kind: Schema.Literals(["project", "bot"]),
+	id: uuidSchema,
+	successorMembershipId: uuidSchema,
+});
+export type ManagerReplacement = typeof managerReplacementSchema.Type;
+
 export const roleChangeSchema = Schema.Struct({ role: assignableWorkspaceRoleSchema });
 
 /** Who the owner hands the workspace over to: a member in it, by their membership's id. */
