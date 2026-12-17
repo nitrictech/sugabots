@@ -16,10 +16,8 @@ import {
 	eq,
 	inArray,
 	isNotNull,
-	isNull,
 	ne,
 	notInArray,
-	or,
 	type SQL,
 	type SQLWrapper,
 	sql,
@@ -607,16 +605,8 @@ export const captureTurnAdmission = (db: Executor, facts: TurnFacts) =>
 							eq(project.workspaceId, facts.workspace),
 							eq(project.deleting, false),
 							ne(project.id, facts.project),
-							or(
-								and(
-									reachesProjectFor(project.id, asker),
-									memberBounds ? undefined : inArray(project.defaultOfBotId, chatProjectBotIds),
-								),
-								// A member in these bounds can manage a bot they cannot talk to.
-								memberBounds && home.member && administers(home.member.actor)
-									? and(ne(defaultOfBot.visibility, "personal"), isNull(defaultOfBot.systemBotKey))
-									: undefined,
-							),
+							reachesProjectFor(project.id, asker),
+							memberBounds ? undefined : inArray(project.defaultOfBotId, chatProjectBotIds),
 						),
 						who,
 					);

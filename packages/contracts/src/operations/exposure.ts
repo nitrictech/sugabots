@@ -118,6 +118,11 @@ export type BotLoopDecision =
 	| { readonly kind: "heldBack"; readonly reason: string }
 	| { readonly kind: "coveredBy"; readonly operation: string; readonly reason: string };
 
+export const workspaceSettings = {
+	kind: "heldBack",
+	reason: "Only a signed-in member can use workspace settings and membership controls.",
+} as const satisfies BotLoopDecision;
+
 /** The segments of an HTTP path, between its slashes. */
 type Segments<Path extends string> = Path extends `${infer Segment}/${infer Rest}`
 	? Segment | Segments<Rest>

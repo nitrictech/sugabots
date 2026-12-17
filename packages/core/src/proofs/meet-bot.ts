@@ -5,7 +5,7 @@
  */
 
 import { Effect } from "effect";
-import type { Actor } from "../authorization/permissions.ts";
+import { type Actor, botAsker } from "../authorization/permissions.ts";
 import { type Database, query } from "../database/database.ts";
 import type { Principal } from "../principal.ts";
 import { actorOf, type BotRecord, projectHasBot, roleIn } from "./facts.ts";
@@ -55,7 +55,7 @@ export const meetBot = (principal: Principal, bot: BotRecord) =>
 				const role = principal.admission
 					? (principal.admission.role ?? undefined)
 					: yield* query((db) => roleIn(db, bot.workspace, principal.asker));
-				const actor = actorOf(principal.asker, role);
+				const actor = botAsker(principal.asker, role);
 				if (bounds.kind === "member") {
 					return { kind: "member", actor, mayManage: "always" };
 				}

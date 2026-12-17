@@ -22,8 +22,7 @@ import { defineProof, type Named, type Proof } from "./proof.ts";
  * P is an admin of the bot B's workspace, and so may delete B or switch off
  * its automations and connectors without reaching it, as admins may a
  * personal bot, a Personal Assistant included. A system bot can't be
- * restricted. A bot acting for its asker gets it only in
- * member bounds; a run never does.
+ * restricted. Only a signed-in administrator can restrict a bot.
  */
 export interface CanRestrictBot<P, B> extends Proof<"CanRestrictBot", [P, B]> {
 	readonly principal: Named<P, Principal>;
@@ -31,7 +30,7 @@ export interface CanRestrictBot<P, B> extends Proof<"CanRestrictBot", [P, B]> {
 	/** B's workspace, which services take from here. */
 	readonly workspace: string;
 	readonly facts: BotRecord;
-	/** The admin: a member signed in, or a bot's asker in member bounds. */
+	/** The signed-in administrator. */
 	readonly actor: Actor;
 }
 
@@ -47,7 +46,7 @@ export interface CanRestrictBotsProject<P, J> extends Proof<"CanRestrictBotsProj
 	readonly workspace: string;
 	/** The bot whose default project J is. */
 	readonly bot: BotRecord;
-	/** The admin: a member signed in, or a bot's asker in member bounds. */
+	/** The signed-in administrator. */
 	readonly actor: Actor;
 }
 

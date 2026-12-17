@@ -1,4 +1,9 @@
-import { type BotVisibility, WORKSPACE_ROLES, type WorkspaceRole } from "@sugabots/contracts";
+import {
+	administersWorkspace,
+	type BotVisibility,
+	WORKSPACE_ROLES,
+	type WorkspaceRole,
+} from "@sugabots/contracts";
 
 /**
  * What a member may do, as named actions rather than role comparisons.
@@ -309,8 +314,9 @@ const BOT_MANAGER_GRANTS = new Set<BotPermission>([
 	"computer.manage",
 ]);
 
-function isAdministrator(role: WorkspaceRole | undefined): boolean {
-	return role === "owner" || role === "admin";
+/** Bots can act for an asker without inheriting their workspace administration rights. */
+export function botAsker(memberId: string, role: WorkspaceRole | undefined): Actor {
+	return { memberId, workspaceRole: administersWorkspace(role) ? "editor" : role };
 }
 
 /**
@@ -319,7 +325,7 @@ function isAdministrator(role: WorkspaceRole | undefined): boolean {
  * manage.
  */
 export function managesEveryBot(actor: Actor): boolean {
-	return isAdministrator(actor.workspaceRole);
+	return administersWorkspace(actor.workspaceRole);
 }
 
 /** Whether the caller may take a workspace-addressed action. */

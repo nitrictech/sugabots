@@ -24,7 +24,7 @@ export interface CanReadWorkspace<P, W> extends Proof<"CanReadWorkspace", [P, W]
 /** P may manage the workspace's settings, providers, system bots' models and usage. */
 export interface CanManageWorkspace<P, W> extends Proof<"CanManageWorkspace", [P, W]> {
 	readonly inWorkspace: InWorkspace<P, W>;
-	/** The member whose role gives it: a member signed in, or a bot's asker in member bounds. */
+	/** The signed-in member administering the workspace. */
 	readonly actor: Actor;
 }
 

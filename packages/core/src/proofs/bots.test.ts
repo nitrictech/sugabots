@@ -149,7 +149,7 @@ describe("managing, restricting and briefing bots", () => {
 			expect(await restricts(await as.member(a.erin), b.bot.id)).toBe("ResourceHidden");
 		});
 
-		it("gives a bot an admin asker's power only in member bounds, and a run none", async () => {
+		it("withholds an admin's power to restrict bots from project bots and runs", async () => {
 			const { a } = world;
 			const adminsBot = await as.botFor(a.admin, a.pub.id, a.chat);
 			const { principal: run } = await as.run(a.workspace, a.project, a.pub.id);
@@ -172,7 +172,7 @@ describe("managing, restricting and briefing bots", () => {
 		const cases = [
 			["owner of workspace", who.owner, a.helper.id, "ok"],
 			["admin", who.admin, a.helper.id, "ok"],
-			["admin's Personal Assistant", who.adminsAssistant, a.helper.id, "ok"],
+			["admin's Personal Assistant", who.adminsAssistant, a.helper.id, "ActionForbidden"],
 			["personal bot creator", who.ed, a.personal.id, "ok"],
 			["admin restricting a personal bot", who.admin, a.personal.id, "ok"],
 			["editor with reach", who.ed, a.helper.id, "ActionForbidden"],

@@ -1,7 +1,7 @@
 import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { and, eq, type SQL, sql } from "drizzle-orm";
 import { Effect } from "effect";
-import type { Actor } from "../authorization/permissions.ts";
+import { type Actor, botAsker } from "../authorization/permissions.ts";
 import { query } from "../database/database.ts";
 import { bot, membership, workspace } from "../database/schema.ts";
 import { isUuid } from "../ids/ids.ts";
@@ -17,8 +17,8 @@ export interface InWorkspace<P, W> extends Proof<"InWorkspace", [P, W]> {
 	readonly principal: Named<P, Principal>;
 	readonly workspace: Named<W, string>;
 	/**
-	 * Whose role gives P workspace permissions: a member's own, or an asker's in
-	 * member bounds. None for a bot in chat bounds or any other principal.
+	 * A signed-in member's role, or an asker's ordinary permissions in member bounds.
+	 * Bots in chat bounds and other principals have none.
 	 */
 	readonly permissionsOf: Actor | undefined;
 }
@@ -73,14 +73,16 @@ export const proveInWorkspace = <P, W>(
 		const role =
 			acting._tag === "BotForAsker" && acting.admission ? acting.admission.role : row.role;
 		if (member !== undefined && !role) return yield* Effect.fail(hidden);
-		const givesPermissions =
-			acting._tag === "MemberSession" ||
-			(acting._tag === "BotForAsker" && acting.bounds.kind === "member");
+		let permissionsOf: Actor | undefined;
+		if (acting._tag === "MemberSession") {
+			permissionsOf = { memberId: acting.member, workspaceRole: role ?? undefined };
+		} else if (acting._tag === "BotForAsker" && acting.bounds.kind === "member") {
+			permissionsOf = botAsker(acting.asker, role ?? undefined);
+		}
 		const proof: InWorkspace<P, W> = InWorkspaceProof.prove([principal, workspaceId], {
 			principal,
 			workspace: workspaceId,
-			permissionsOf:
-				givesPermissions && member && role ? { memberId: member, workspaceRole: role } : undefined,
+			permissionsOf,
 		});
 		return proof;
 	});

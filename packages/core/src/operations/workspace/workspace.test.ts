@@ -3,8 +3,11 @@ import { Layer } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Accounts } from "../../accounts/accounts.ts";
 import {
+	seedBot,
 	seedInvitation,
 	seedMember,
+	seedProjectChat,
+	seedTurnAnswering,
 	seedWorkspace,
 } from "../../authentication/seed.test-support.ts";
 import { membership } from "../../database/schema.ts";
@@ -146,7 +149,23 @@ describe("the workspace operations the permission table leaves out", () => {
 		).toEqual({ status: "accepted", workspaceId: workspace });
 	});
 
-	it("lets a member leave, but not the owner, and no bot outside member bounds", async () => {
+	it("allows a helper to read the project without the admin asker's workspace controls", async () => {
+		const turn = await seedTurnAnswering(
+			a.chat,
+			a.helper.id,
+			{ bot: a.pub.id, turn: who.pubForAdmin.turn },
+			{ reason: "collaboration" },
+		);
+		const helper = await as.turn(turn);
+		expect(
+			await operationOutcome(call, helper, "files.listInProject", { projectId: a.project }),
+		).toBe("ok");
+		expect(
+			await operationOutcome(call, helper, "workspaces.timeZone", { workspace: a.workspace }),
+		).toBe("ActionForbidden");
+	});
+
+	it("only lets a signed-in member who is not the owner leave", async () => {
 		const workspace = await seedWorkspace();
 		const owner = await as.member(await seedMember(workspace, "owner"));
 		const editor = await as.member(await seedMember(workspace, "editor"));
@@ -178,6 +197,11 @@ describe("the workspace operations the permission table leaves out", () => {
 		const deleting = (principal: Principal) =>
 			operationOutcome(call, principal, "workspaces.delete", { workspace });
 
+		const personal = await seedBot(workspace, { visibility: "personal", createdById: owner });
+		const chat = await seedProjectChat(workspace, personal.defaultProject, owner);
+		const ownersBot = await as.botFor(owner, personal.id, chat);
+		expect(await handingOver(ownersBot)).toBe("ActionForbidden");
+		expect(await deleting(ownersBot)).toBe("ActionForbidden");
 		expect(await handingOver(await as.member(admin))).toBe("ActionForbidden");
 		expect(await deleting(await as.member(admin))).toBe("ActionForbidden");
 		expect(await deleting(who.outsider)).toBe("ResourceHidden");

@@ -199,7 +199,7 @@ describe("the workspace and who is in it", () => {
 			).toBe("ResourceHidden");
 		});
 
-		it("lets a bot change memberships only in member bounds, for an asker who may", async () => {
+		it("refuses workspace membership changes by project bots and runs", async () => {
 			const { a } = world;
 			const removal: MembershipChange = { kind: "removal" };
 			expect(

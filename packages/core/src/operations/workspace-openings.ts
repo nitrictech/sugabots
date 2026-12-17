@@ -19,6 +19,7 @@ import type { ActionForbidden, ResourceHidden } from "@sugabots/contracts/errors
 import { Effect } from "effect";
 import type { Principal } from "../principal.ts";
 import { proveInWorkspace } from "../proofs/in-workspace.ts";
+import { proveIsMember } from "../proofs/is-member.ts";
 import { type Named, named } from "../proofs/proof.ts";
 import {
 	type CanManageWorkspace,
@@ -132,6 +133,17 @@ export function readingWorkspace<Other, Success, Failure, Services>(
 			Effect.flatMap(provingReading(principal, workspace), (canRead) => body(canRead, other)),
 		);
 	});
+}
+
+/** Workspace settings that members can read only in their own session. */
+export function readingWorkspaceAsMember<Success, Failure, Services>(
+	principal: Principal,
+	reference: string,
+	body: <P, W>(canRead: CanReadWorkspace<P, W>) => Effect.Effect<Success, Failure, Services>,
+) {
+	return named(principal, (caller) =>
+		Effect.andThen(proveIsMember(caller), readingWorkspace(principal, reference, body)),
+	);
 }
 
 /** That `principal` is in `workspace` and may manage it. */
