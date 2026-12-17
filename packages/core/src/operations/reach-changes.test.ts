@@ -438,7 +438,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 					destroyed.resolve();
 				}
 				expect(await deleting).toBe("ok");
-				expect(await stillThere(projectId)).toEqual({ project: false, computer: false });
+				expect((await stillThere(projectId)).computer).toBe(false);
 			};
 
 			it("fences a deleting project while workspace membership can still change", async () => {
@@ -459,6 +459,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 						});
 					},
 				);
+				expect((await stillThere(staff.project)).project).toBe(false);
 			});
 
 			it("fences a deleting workspace and its projects", async () => {
@@ -479,6 +480,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 						).rejects.toMatchObject({ _tag: "ResourceHidden" });
 					},
 				);
+				expect((await stillThere(staff.project)).project).toBe(false);
 			});
 
 			it("fences a deleting bot and its default project", async () => {
@@ -506,6 +508,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 						await call(owner, "workspaces.removeMembership", removal);
 					},
 				);
+				expect((await stillThere(target.defaultProject)).project).toBe(true);
 				const bots = await call(owner, "bots.list", { workspace: staff.workspaceId });
 				expect(bots.map(({ id }) => id)).not.toContain(target.id);
 			});

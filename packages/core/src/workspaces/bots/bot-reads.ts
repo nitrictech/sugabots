@@ -7,7 +7,12 @@ import {
 } from "@sugabots/contracts";
 import { and, asc, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { Effect } from "effect";
-import { isBotManager, isBotMember, reachesBotFor } from "../../authorization/access.ts";
+import {
+	isBotManager,
+	isBotMember,
+	reachedBotUntilDeletionFor,
+	reachesBotFor,
+} from "../../authorization/access.ts";
 import type { Actor } from "../../authorization/permissions.ts";
 import { query } from "../../database/database.ts";
 import { bot, botManager, projectBot, user } from "../../database/schema.ts";
@@ -37,7 +42,14 @@ export const visibleMemberFacingBots = (workspaceId: string, actor: Actor) =>
 					isNull(bot.systemBotKey),
 					or(
 						reachesBotFor(bot.id, actor.memberId),
-						administersWorkspace(actor.workspaceRole) ? eq(bot.visibility, "personal") : undefined,
+						administersWorkspace(actor.workspaceRole)
+							? and(eq(bot.visibility, "personal"), eq(bot.deleted, false))
+							: undefined,
+						and(
+							eq(bot.deleted, true),
+							reachedBotUntilDeletionFor(bot.id, actor.memberId),
+							isNotNull(personalProjectIdOf(bot.id, actor.memberId)),
+						),
 					),
 				),
 			)
@@ -51,7 +63,7 @@ export const projectBots = (projectId: string, actor: Actor) =>
 			.select(shownColumns(actor))
 			.from(projectBot)
 			.innerJoin(bot, eq(bot.id, projectBot.botId))
-			.where(eq(projectBot.projectId, projectId))
+			.where(and(eq(projectBot.projectId, projectId), eq(bot.deleted, false)))
 			.orderBy(asc(bot.name)),
 	).pipe(Effect.map((rows): Bot[] => rows.flatMap((row) => shownTo(row, actor) ?? [])));
 

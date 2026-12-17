@@ -107,7 +107,7 @@ export function ChatPane({
 	const [draft, setDraft] = useChatDraft(signedIn.id, chatId);
 	const [replyingTo, setReplyingTo] = useReplyDraft(signedIn.id, chatId);
 	const attachments = useComposerAttachments(chatId);
-	useTypingSignal(chatId, draft);
+	useTypingSignal(bot?.deleted ? undefined : chatId, draft);
 	const membersTyping = useMembersTyping(chatId, signedIn.id);
 
 	const headerBox = useRef<HTMLDivElement>(null);
@@ -255,7 +255,10 @@ export function ChatPane({
 				>
 					{header}
 				</div>
-				<FileDropTarget onDropFiles={attachments.attach} className="flex min-h-0 flex-1 flex-col">
+				<FileDropTarget
+					onDropFiles={bot?.deleted ? undefined : attachments.attach}
+					className="flex min-h-0 flex-1 flex-col"
+				>
 					<ChatLog
 						position={position}
 						messages={messages}
@@ -263,22 +266,31 @@ export function ChatPane({
 						underHeader={headerOverChat}
 						clearsFloatingDetails={floatingDetails}
 						footer={
-							<ChatFooter
-								chatLocation={chatLocation}
-								details={details}
-								signedIn={signedIn}
-								chatName={bot?.name ?? projectChat.name}
-								draft={draft}
-								onDraftChange={setDraft}
-								replyingTo={replyingTo}
-								onReplyingToChange={setReplyingTo}
-								attachments={attachments}
-								chatBots={chatBots}
-								recipients={recipients}
-								sending={sending}
-								resolveFailed={chatResolved.failed}
-								typers={typersAfter(shownMessages, membersTyping)}
-							/>
+							bot?.deleted ? (
+								<div className="px-4 py-5 max-md:mb-chat">
+									<Text as="p" size="sm" tone="muted" align="center">
+										{bot.name} has been deleted. Your chats, files and settings are still here and
+										private to you.
+									</Text>
+								</div>
+							) : (
+								<ChatFooter
+									chatLocation={chatLocation}
+									details={details}
+									signedIn={signedIn}
+									chatName={bot?.name ?? projectChat.name}
+									draft={draft}
+									onDraftChange={setDraft}
+									replyingTo={replyingTo}
+									onReplyingToChange={setReplyingTo}
+									attachments={attachments}
+									chatBots={chatBots}
+									recipients={recipients}
+									sending={sending}
+									resolveFailed={chatResolved.failed}
+									typers={typersAfter(shownMessages, membersTyping)}
+								/>
+							)
 						}
 						intro={
 							<ChatIntro
@@ -307,7 +319,7 @@ export function ChatPane({
 							onOpenFile={openFile}
 							onOpenDesktop={openDesktop}
 							fileRequests={fileRequests}
-							onReply={replyTo}
+							onReply={bot?.deleted ? undefined : replyTo}
 							onJumpToMessage={jumpTo}
 						/>
 						{position.missingPoint && (

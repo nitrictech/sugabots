@@ -29,6 +29,7 @@ const actor = (workspaceRole: WorkspaceRole | undefined, memberId = ALICE): Acto
 });
 
 const publicBotBy = (createdById: string | null): BotFacts => ({
+	deleted: false,
 	visibility: "public",
 	createdById,
 	assistantOf: null,
@@ -36,6 +37,7 @@ const publicBotBy = (createdById: string | null): BotFacts => ({
 });
 
 const privateBotBy = (createdById: string, memberIds: readonly string[]): BotFacts => ({
+	deleted: false,
 	visibility: "private",
 	createdById,
 	assistantOf: null,
@@ -43,6 +45,7 @@ const privateBotBy = (createdById: string, memberIds: readonly string[]): BotFac
 });
 
 const personalBotBy = (createdById: string): BotFacts => ({
+	deleted: false,
 	visibility: "personal",
 	createdById,
 	assistantOf: null,
@@ -50,6 +53,7 @@ const personalBotBy = (createdById: string): BotFacts => ({
 });
 
 const assistantOf = (memberId: string): BotFacts => ({
+	deleted: false,
 	visibility: "personal",
 	createdById: memberId,
 	assistantOf: memberId,

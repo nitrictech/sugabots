@@ -13,6 +13,7 @@ import { and, eq } from "drizzle-orm";
 import { type Context, Effect, Layer } from "effect";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { seedModelProvider } from "../../authentication/seed.test-support.ts";
+import { AutomationSettlement } from "../../chats/automations/settlement.ts";
 import { Turns } from "../../chats/turns/turns.ts";
 import { Computers } from "../../computers/computers.ts";
 import { ProjectComputers } from "../../computers/project-computers.ts";
@@ -64,7 +65,8 @@ describe.skipIf(!process.env.DATABASE_URL)("administering bots", () => {
 		| Membership.Service
 		| Projects.Service
 		| ProjectComputers.Service
-		| Turns.ApprovalWithdrawals.Service
+		| Turns.Service
+		| AutomationSettlement.Service
 	>;
 	/** The bots operations as the workspace's administrator. */
 	let administration: ReturnType<typeof botsAs>;
@@ -86,16 +88,16 @@ describe.skipIf(!process.env.DATABASE_URL)("administering bots", () => {
 				| Membership.Service
 				| Projects.Service
 				| ProjectComputers.Service
-				| Turns.ApprovalWithdrawals.Service
+				| Turns.Service
+				| AutomationSettlement.Service
 			>().pipe(
 				Effect.provide([
 					Bots.layer.pipe(
 						Layer.provide(Layer.succeed(EventOutbox.Service, { publish: () => Effect.void })),
 					),
 					unimplemented(Membership.Service),
-					unimplemented(Turns.ApprovalWithdrawals.Service, {
-						afterDeletionStarts: () => Effect.void,
-					}),
+					unimplemented(Turns.Service, { stopBot: () => Effect.void }),
+					unimplemented(AutomationSettlement.Service, { stopBot: () => Effect.void }),
 					unimplemented(Projects.Service),
 					unimplemented(ProjectComputers.Service, {
 						destroy: ({ project }) =>
@@ -362,7 +364,7 @@ describe.skipIf(!process.env.DATABASE_URL)("administering bots", () => {
 		const ownProject = await runOnPostgres(defaultProjectOf(made.id));
 		await removeWithComputer(creatorId, made.id);
 		expect(destroyedComputers).toEqual([ownProject]);
-		expect(await onDatabase((db) => db.select().from(bot).where(eq(bot.id, made.id)))).toEqual([]);
+		expect(await listedTo(administration, made.id)).toBeUndefined();
 	});
 
 	it("pins a bot to the actor's sidebar and takes it off again", async () => {
@@ -544,9 +546,7 @@ describe.skipIf(!process.env.DATABASE_URL)("administering bots", () => {
 				administration.update({ botId: made.id, changes: { name: "Journal" } }),
 			).rejects.toBeInstanceOf(ResourceHidden);
 			await administration.remove({ botId: made.id });
-			expect(await onDatabase((db) => db.select().from(bot).where(eq(bot.id, made.id)))).toEqual(
-				[],
-			);
+			expect(await listedTo(administration, made.id)).toBeUndefined();
 		});
 
 		it("limits an editor to using a Shared bot and keeps a Personal bot exclusive to its creator", async () => {

@@ -127,12 +127,14 @@ export function MobileOwner({ owner }: { owner: ResourceOwner }) {
 		<MobilePage
 			title={name}
 			action={
-				<IconButton
-					label={"bot" in owner ? `New chat with ${name}` : `New chat in ${name}`}
-					render={ownerLink(owner, { page: "newChat" })}
-				>
-					<Plus strokeWidth={2.2} />
-				</IconButton>
+				!("bot" in owner && owner.bot.deleted) && (
+					<IconButton
+						label={"bot" in owner ? `New chat with ${name}` : `New chat in ${name}`}
+						render={ownerLink(owner, { page: "newChat" })}
+					>
+						<Plus strokeWidth={2.2} />
+					</IconButton>
+				)
 			}
 		>
 			<OwnerWork owner={owner} work={work} selectedChatId={undefined} />

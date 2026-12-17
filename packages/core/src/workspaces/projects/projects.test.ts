@@ -847,7 +847,7 @@ describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
 			return row;
 		};
 
-		it("is made with its bot, led by it alone, and goes with it", async () => {
+		it("keeps existing work when its only bot is deleted", async () => {
 			const diary = await aBot(editorId, "Diary", "personal");
 			const own = await defaultProjectOf(diary.id);
 
@@ -863,9 +863,7 @@ describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
 			).toEqual([]);
 
 			await botsAs(editorId).remove({ botId: diary.id });
-			expect(
-				await onDatabase((db) => db.select().from(project).where(eq(project.id, own.id))),
-			).toEqual([]);
+			expect(await projectsAs(editorId).bots({ projectId: own.id })).toEqual([]);
 		});
 
 		it("is never listed, and is reached by whoever reaches its bot", async () => {

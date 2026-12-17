@@ -209,6 +209,7 @@ export const make = Effect.gen(function* () {
 					.where(
 						and(
 							eq(bot.id, botId),
+							eq(bot.deleted, false),
 							eq(bot.createdById, memberId),
 							eq(bot.instructions, INTERVIEW_PROMPT),
 							isNotNull(bot.model),

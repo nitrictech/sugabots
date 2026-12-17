@@ -24,8 +24,8 @@ Owners, admins and editors can make bots. Every member can make a
   "Trip Planner" is `@trip-planner`. Names and handles are unique across the
   workspace, but for Personal Assistants': yours are `@personal-assistant`,
   then `@personal-assistant-2` and so on, as everyone else's are, and no other
-  bot may take those. A Personal Assistant you make after deleting one may take
-  its handle, so an old link to the deleted one opens the new one.
+  bot may take those. A new bot can reuse a deleted bot’s name or handle.
+  It starts with none of the deleted bot’s work.
 - **Model**: what the bot thinks with. Sugabots suggests the workspace's
   [default model](/docs/models#default-model) when one is set. If no models
   are available, ask the workspace's owner or an admin to enable one in
@@ -119,7 +119,10 @@ Sugabots, so you can't edit them, and it keeps its handle and stays personal.
 
 Removing a bot from a project's list keeps the project's chats and files.
 
-Deleting the bot from the workspace removes its own chats, files, connectors,
-automations and computer. This can't be undone. If a project loses its
-default bot, a project Manager can choose another in **Settings → Bots**.
-If you delete your last Personal Assistant, you can make another.
+Deleting a bot stops its replies and automations. Messages it already posted
+stay in project chats under its name with a **Deleted bot** label. If a project
+loses its default bot, a project Manager can choose another in **Settings → Bots**.
+
+Open **Bots** and choose the entry marked **Deleted bot** to find your private
+chats, files and settings. Only you can open that work. Deleting the bot
+doesn’t make previously shared history private or give it to another bot.

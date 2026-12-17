@@ -29,6 +29,7 @@ export const participantColumns = {
 	botColor: bot.color,
 	botEyes: bot.eyes,
 	botShape: bot.shape,
+	botDeleted: bot.deleted,
 };
 
 export interface ParticipantRow {
@@ -42,6 +43,7 @@ export interface ParticipantRow {
 	botColor: BotColor | null;
 	botEyes: schema.BotRow["eyes"] | null;
 	botShape: schema.BotRow["shape"] | null;
+	botDeleted: boolean | null;
 }
 
 export function toParticipant(row: ParticipantRow): Participant {
@@ -64,6 +66,7 @@ export function toParticipant(row: ParticipantRow): Participant {
 		return {
 			kind: "bot",
 			id: row.botId,
+			...(row.botDeleted && { deleted: true }),
 			name: row.botName,
 			handle: row.botHandle,
 			color: row.botColor,
@@ -153,7 +156,15 @@ export function toMember(row: MemberIdentity): MemberParticipant {
 
 /** A bot's columns, for a relational query that names who wrote or joined. */
 export const botColumns = {
-	columns: { id: true, name: true, handle: true, color: true, eyes: true, shape: true },
+	columns: {
+		id: true,
+		name: true,
+		handle: true,
+		color: true,
+		eyes: true,
+		shape: true,
+		deleted: true,
+	},
 } as const;
 
 /** The columns and relations a relational query reads of a message a reply quotes. */
@@ -264,7 +275,10 @@ export const replyTurnRelation = {
 
 /** Who a member is, as read with {@link memberColumns}. */
 export type MemberIdentity = { id: string; name: string; email: string; image: string | null };
-type BotIdentity = Pick<schema.BotRow, "id" | "name" | "handle" | "color" | "eyes" | "shape">;
+type BotIdentity = Pick<
+	schema.BotRow,
+	"id" | "name" | "handle" | "color" | "eyes" | "shape" | "deleted"
+>;
 
 /** A message row read with `messageRelations`. */
 interface MessageWithRelations extends schema.MessageRow {
@@ -359,6 +373,7 @@ export function authorRow(
 		botColor: author?.color ?? null,
 		botEyes: author?.eyes ?? null,
 		botShape: author?.shape ?? null,
+		botDeleted: author?.deleted ?? null,
 	};
 }
 
@@ -378,13 +393,13 @@ export const recentParticipantsOf = (chatId: SQLWrapper) => sql<ParticipantRow[]
 		'memberImage', recent.member_image,
 		'botId', recent.bot_id, 'botName', recent.bot_name, 'botHandle', recent.bot_handle,
 		'botColor', recent.bot_color, 'botEyes', recent.bot_eyes,
-		'botShape', recent.bot_shape
+		'botShape', recent.bot_shape, 'botDeleted', recent.bot_deleted
 	) order by recent.last_active_at desc), '[]'::json)
 	from (
 		select ${user.id} as member_id, ${user.name} as member_name, ${user.email} as member_email,
 			${user.image} as member_image,
 			${bot.id} as bot_id, ${bot.name} as bot_name, ${bot.handle} as bot_handle,
-			${bot.color} as bot_color, ${bot.eyes} as bot_eyes, ${bot.shape} as bot_shape,
+			${bot.color} as bot_color, ${bot.eyes} as bot_eyes, ${bot.shape} as bot_shape, ${bot.deleted} as bot_deleted,
 			max(${message.createdAt}) as last_active_at
 		from ${message}
 		left join ${user} on ${user.id} = ${message.authorMemberId}
@@ -400,7 +415,7 @@ export const recentParticipantsOf = (chatId: SQLWrapper) => sql<ParticipantRow[]
 				), '-infinity'::timestamptz),
 				now() - ${RECENT_ACTIVITY_WINDOW}
 			)
-		group by 1, 2, 3, 4, 5, 6, 7, 8, 9, 10
+		group by ${user.id}, ${bot.id}
 	) as recent
 )`;
 

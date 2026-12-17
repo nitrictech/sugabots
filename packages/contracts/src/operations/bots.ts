@@ -180,7 +180,7 @@ export const botsContracts = {
 	}),
 	"bots.remove": OperationContract.make("bots.remove", {
 		description:
-			"Delete a bot, with its chats, files, connectors, automations and computer. If a project loses its default bot, its Managers choose the replacement.",
+			"Stop a bot and its outstanding work. Keep its replies and each member’s private chats, files and settings. If a project loses its default bot, its Managers choose the replacement.",
 		input: aBot,
 		output: Schema.Void,
 		errors: [
@@ -194,7 +194,7 @@ export const botsContracts = {
 		http: { kind: "offered", method: "DELETE", path: "/bots/:botId" },
 		botLoop: {
 			kind: "heldBack",
-			reason: "Deleting a bot deletes its chats, files and computer; members do it in the web app.",
+			reason: "Members confirm deletion in the web app.",
 		},
 	}),
 	"bots.listManagers": OperationContract.make("bots.listManagers", {

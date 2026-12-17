@@ -11,6 +11,7 @@ import {
 	Database,
 	query,
 	serviceOperations,
+	type Transaction,
 	transaction,
 } from "../../database/database.ts";
 import type { DomainEvents } from "../../database/events/domain-events.ts";
@@ -48,6 +49,8 @@ import { AutomationStore, endingAfter, endingOf } from "./store.ts";
  */
 export interface Interface {
 	readonly handler: DomainEvents.Handler<ChatEvent>;
+	/** Stop runs assigned to this bot. Other bots' runs and project schedules continue. */
+	readonly stopBot: (botId: string) => Effect.Effect<void, never, Transaction>;
 	/**
 	 * Settles the run if its work is done, for the run's workflow to check in
 	 * case a signal was lost. Returns whether the run has ended.
@@ -148,6 +151,24 @@ export const make = Effect.gen(function* () {
 	);
 
 	return Service.of({
+		stopBot: (botId) =>
+			operation(
+				"stopBot",
+				Effect.gen(function* () {
+					yield* automations.stopBot(botId);
+					const running = yield* query((db) =>
+						db
+							.select({ id: automationRun.id, chatId: automationRun.chatId })
+							.from(automationRun)
+							.where(and(eq(automationRun.botId, botId), eq(automationRun.state, "running")))
+							.orderBy(asc(automationRun.id)),
+					);
+					for (const run of running) {
+						const announce = yield* automations.recordEnding(run.id, { state: "cancelled" });
+						yield* settleAfterCommit([{ chatId: run.chatId, announce }]);
+					}
+				}),
+			),
 		handler: (events) =>
 			Effect.gen(function* () {
 				const settlements = yield* Effect.forEach(

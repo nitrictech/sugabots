@@ -3,7 +3,19 @@ export * as AutomationStore from "./store.ts";
 
 import { AutomationNameTaken } from "@sugabots/contracts/errors/automations";
 import type { UserText } from "@sugabots/errors";
-import { and, asc, eq, inArray, isNotNull, isNull, lte, notInArray, or, sql } from "drizzle-orm";
+import {
+	and,
+	asc,
+	eq,
+	inArray,
+	isNotNull,
+	isNull,
+	lte,
+	notInArray,
+	or,
+	type SQL,
+	sql,
+} from "drizzle-orm";
 import { Context, DateTime, Effect, Layer } from "effect";
 import {
 	query,
@@ -61,6 +73,8 @@ export interface Interface {
 	 * automation.
 	 */
 	readonly remove: (scope: Scope) => Effect.Effect<boolean>;
+	/** Pause this bot's own schedules and cancel its queued runs, including those in projects. */
+	readonly stopBot: (botId: string) => Effect.Effect<void, never, Transaction>;
 	/** Adds `triggers` to the automation `scope` names, in order. */
 	readonly addTriggers: (
 		scope: Scope,
@@ -209,7 +223,30 @@ export const make = Effect.gen(function* () {
 			]);
 		});
 
+	const cancelQueued = (where: SQL) =>
+		Effect.gen(function* () {
+			const cancelled = yield* query((db) =>
+				db
+					.update(automationRun)
+					.set({ state: "cancelled", finishedAt: sql`now()` })
+					.where(and(where, eq(automationRun.state, "queued")))
+					.returning(),
+			);
+			for (const run of cancelled) {
+				yield* announceEnded(run);
+				yield* runs.settled({ automationId: run.automationId, runId: run.id });
+			}
+		});
+
 	return Service.of({
+		stopBot: (botId) =>
+			operation(
+				"stopBot",
+				Effect.gen(function* () {
+					yield* pausePrivateAutomations(eq(project.defaultOfBotId, botId));
+					yield* cancelQueued(eq(automationRun.botId, botId));
+				}),
+			),
 		setResolved: (chat, resolved) =>
 			operation(
 				"setResolved",
@@ -330,22 +367,7 @@ export const make = Effect.gen(function* () {
 								.set({ nextScheduledAt: null })
 								.where(eq(automationTrigger.automationId, removed.id)),
 						);
-						const cancelled = yield* query((db) =>
-							db
-								.update(automationRun)
-								.set({ state: "cancelled", finishedAt: now })
-								.where(
-									and(
-										eq(automationRun.automationId, removed.id),
-										eq(automationRun.state, "queued"),
-									),
-								)
-								.returning(),
-						);
-						for (const run of cancelled) {
-							yield* announceEnded(run);
-							yield* runs.settled({ automationId: run.automationId, runId: run.id });
-						}
+						yield* cancelQueued(eq(automationRun.automationId, removed.id));
 						return true;
 					}),
 				),
@@ -743,6 +765,17 @@ export const pauseDepartingMembersAutomations = (departing: {
 	workspaceId: string;
 	memberId: string;
 }) =>
+	pausePrivateAutomations(
+		and(
+			eq(automation.workspaceId, departing.workspaceId),
+			or(
+				eq(project.personalMemberId, departing.memberId),
+				and(eq(bot.createdById, departing.memberId), eq(bot.visibility, "personal")),
+			),
+		),
+	);
+
+const pausePrivateAutomations = (where: SQL | undefined) =>
 	Effect.gen(function* () {
 		yield* Transaction;
 		const affected = yield* query((db) =>
@@ -760,16 +793,7 @@ export const pauseDepartingMembersAutomations = (departing: {
 					bot,
 					and(eq(bot.id, project.defaultOfBotId), eq(bot.workspaceId, project.workspaceId)),
 				)
-				.where(
-					and(
-						eq(automation.workspaceId, departing.workspaceId),
-						or(
-							eq(project.personalMemberId, departing.memberId),
-							and(eq(bot.createdById, departing.memberId), eq(bot.visibility, "personal")),
-						),
-						isNull(automation.deletedAt),
-					),
-				)
+				.where(and(where, isNull(automation.deletedAt)))
 				.orderBy(asc(automation.id)),
 		);
 		if (affected.length === 0) return;
@@ -782,7 +806,6 @@ export const pauseDepartingMembersAutomations = (departing: {
 				.set({ state: "paused", pausedAfterFailuresAt: null, pauseAfterFailuresPendingAt: null })
 				.where(
 					and(
-						eq(automation.workspaceId, departing.workspaceId),
 						inArray(automation.id, automationIds),
 						isNull(automation.deletedAt),
 						or(

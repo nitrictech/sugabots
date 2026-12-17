@@ -1,13 +1,18 @@
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
+	seedAutomation,
 	seedBot,
 	seedConnector,
 	seedMember,
+	seedMessage,
 	seedModelProvider,
+	seedProject,
+	seedProjectChat,
+	seedTurnAnswering,
 } from "../../authentication/seed.test-support.ts";
 import { query } from "../../database/database.ts";
-import { bot, membership, project } from "../../database/schema.ts";
+import { bot, membership, project, turn } from "../../database/schema.ts";
 import { closeDatabase, holdTransaction, onDatabase } from "../../database/testing.ts";
 import type { Principal } from "../../principal.ts";
 import {
@@ -130,6 +135,84 @@ describe("the bots operations, beyond who may call them", () => {
 		).toBe("ActionForbidden");
 	});
 
+	it("keeps private work separate from project replies and a new bot with the same name", async () => {
+		const config = { workspace: a.workspace, name: "Fig", model: OFFERED };
+		const { id: botId } = await call(who.ed, "bots.create", config);
+		const personal = await call(who.erin, "bots.open", { botId });
+		const file = await call(who.erin, "files.create", { ...personal, kind: "markdown" });
+		const finance = await seedProject(a.workspace, { leadBotId: botId, managers: [a.admin] });
+		const chatId = await seedProjectChat(a.workspace, finance, a.admin);
+		await seedMessage(chatId, { bot: botId });
+		const active = await seedTurnAnswering(chatId, botId, { member: a.admin });
+		await call(who.ed, "bots.remove", { botId });
+
+		const archive = (member: Principal) =>
+			call(member, "bots.list", { workspace: a.workspace }).then((bots) =>
+				bots.find((b) => b.id === botId),
+			);
+		expect(await archive(who.ed)).toBeUndefined();
+		expect(await archive(who.erin)).toMatchObject({
+			deleted: true,
+			name: "Fig",
+			defaultProjectId: personal.projectId,
+			permissions: { talk: false, update: false, delete: false },
+		});
+		expect(await operationOutcome(call, who.erin, "files.get", { fileId: file.fileId })).toBe("ok");
+		expect(await operationOutcome(call, who.ed, "files.get", { fileId: file.fileId })).toBe(
+			"ResourceHidden",
+		);
+		expect(
+			await operationOutcome(call, who.erin, "chats.startProjectChat", {
+				...personal,
+				message: "hello",
+				retryKey: crypto.randomUUID(),
+			}),
+		).toBe("ActionForbidden");
+		const replacement = await call(who.ed, "bots.create", config);
+		expect((await call(who.erin, "bots.open", { botId: replacement.id })).projectId).not.toBe(
+			personal.projectId,
+		);
+		const details = await call(who.admin, "chats.get", { chatId, limit: 5 });
+		expect(details.messages).toMatchObject([
+			{ author: { id: botId, name: "Fig", deleted: true } },
+			{ author: { id: a.admin } },
+		]);
+		expect(
+			await onDatabase((db) =>
+				db.select({ stop: turn.endRequested }).from(turn).where(eq(turn.id, active)),
+			),
+		).toEqual([{ stop: "interrupted" }]);
+		await call(who.erin, "files.remove", { fileId: file.fileId });
+	});
+
+	it("keeps the creator's work when an Admin deletes a Personal bot and stops its automations", async () => {
+		const { id: botId } = await seedBot(a.workspace, {
+			createdById: a.ed,
+			visibility: "personal",
+			model: OFFERED,
+		});
+		const personal = await call(who.ed, "bots.open", { botId });
+		const automationId = await seedAutomation(a.workspace, personal.projectId);
+		const start = { ...personal, automationId, requestId: crypto.randomUUID() };
+		const { chatId } = await call(who.ed, "automations.run", start);
+		await call(who.admin, "bots.remove", { botId });
+		expect(await call(who.ed, "chats.get", { chatId, limit: 5 })).toMatchObject({
+			automationRun: { state: "cancelled" },
+		});
+		expect(await operationOutcome(call, who.admin, "chats.get", { chatId, limit: 5 })).toBe(
+			"ResourceHidden",
+		);
+		expect(await call(who.ed, "automations.list", personal)).toMatchObject([
+			{ id: automationId, state: "paused" },
+		]);
+		expect(
+			await operationOutcome(call, who.ed, "automations.run", {
+				...start,
+				requestId: crypto.randomUUID(),
+			}),
+		).toBe("ActionForbidden");
+	});
+
 	it("keeps direct connectors out of projects even for a Manager with the connector ID", async () => {
 		const { projectId } = await call(who.erin, "bots.open", { botId: a.pub.id });
 		const connectorId = await seedConnector(a.workspace, projectId);
@@ -204,8 +287,8 @@ describe("the bots operations, beyond who may call them", () => {
 			}),
 		).toBe("ResourceHidden");
 		await call(who.ed, "bots.remove", { botId: deleting.id });
-		expect(await onDatabase((db) => db.select().from(bot).where(eq(bot.id, deleting.id)))).toEqual(
-			[],
+		expect(await operationOutcome(call, who.ed, "bots.open", { botId: deleting.id })).toBe(
+			"ResourceHidden",
 		);
 	});
 

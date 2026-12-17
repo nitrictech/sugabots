@@ -1,4 +1,4 @@
-import type { Bot, ChatDetails } from "@sugabots/contracts";
+import { type Bot, botLabel, type ChatDetails } from "@sugabots/contracts";
 import { isApiFailure } from "@sugabots/sdk";
 import {
 	createRoute,
@@ -81,12 +81,12 @@ function BotRoute() {
 	const { resources } = bot.permissions;
 	const seesAutomations = resources.manageAutomations || resources.pauseAutomations;
 	const seesConnectors =
-		resources.manageConnectors || (!bot.permissions.talk && resources.openSettings);
+		resources.manageConnectors || (!resources.readHistory && resources.openSettings);
 	const managing =
 		(seesAutomations && onAutomations) ||
 		(seesConnectors && onConnectors) ||
 		(resources.openSettings && onSettings);
-	if (!bot.permissions.talk && !managing) {
+	if (!resources.readHistory && !managing) {
 		return (
 			<Panes>
 				<EmptyState
@@ -152,6 +152,14 @@ export const botNewChatRoute = createRoute({
 
 /** Starting a chat with `bot` from its first message. */
 function BotNewChat({ bot }: { bot: Bot }) {
+	if (bot.deleted)
+		return (
+			<EmptyState title={botLabel(bot)}>
+				{bot.name} has been deleted. Your chats, files and settings are still here and private to
+				you. {bot.name} can no longer reply or run automations. No other bot gets access to your
+				work.
+			</EmptyState>
+		);
 	return <NewChatPage key={bot.id} owner={{ bot }} />;
 }
 

@@ -7,21 +7,8 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { askerColumns } from "../../authentication/turn-facts.ts";
 import { EventBus } from "../../database/events/bus.ts";
 import { EventStore } from "../../database/events/store.ts";
-import {
-	bot,
-	chat,
-	message,
-	project,
-	projectBot,
-	projectMember,
-	turn,
-} from "../../database/schema.ts";
-import {
-	closeDatabase,
-	onDatabase,
-	runOnPostgres,
-	servedOnPostgres,
-} from "../../database/testing.ts";
+import { bot, message, project, projectBot, projectMember, turn } from "../../database/schema.ts";
+import { closeDatabase, onDatabase, runOnPostgres } from "../../database/testing.ts";
 import {
 	addTestMemberships,
 	createTestWorkspace,
@@ -29,7 +16,6 @@ import {
 } from "../../database/workspace.test-support.ts";
 import { asMember } from "../../operations/chats/testing.ts";
 import { servedRegistry } from "../../operations/testing.ts";
-import { BotStore } from "../../workspaces/bots/bot-store.ts";
 import { defaultProjectOf } from "../../workspaces/projects/project-reads.ts";
 import { seedProject } from "../../workspaces/projects/seed.test-support.ts";
 import { seedChat } from "../seed.test-support.ts";
@@ -393,20 +379,6 @@ describe.skipIf(!process.env.DATABASE_URL)("the chat store, against Postgres", a
 				}),
 			),
 		).rejects.toSatisfy(violatedProjectWorkspaceConstraint);
-	});
-
-	it("deletes a bot's chat history with the bot", async () => {
-		const details = await startChatShown({
-			botId,
-			startedById: memberId,
-			message: "Keep this history",
-		});
-
-		const bots = await servedOnPostgres(BotStore.Service, BotStore.layer);
-		await bots.remove(workspaceId, botId);
-		expect(
-			await onDatabase((db) => db.select().from(chat).where(eq(chat.id, details.chat.id))),
-		).toHaveLength(0);
 	});
 
 	it("adds each member who writes to the participant stack", async () => {

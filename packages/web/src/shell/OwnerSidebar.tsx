@@ -85,12 +85,14 @@ export function OwnerSidebar({
 									icon={<ChevronLeft />}
 									label="All projects and bots"
 								/>
-								<PageItem
-									link={ownerLink(owner, { page: "newChat" })}
-									selected={newChatOpen}
-									icon={<SquarePen />}
-									label="New chat"
-								/>
+								{!("bot" in owner && owner.bot.deleted) && (
+									<PageItem
+										link={ownerLink(owner, { page: "newChat" })}
+										selected={newChatOpen}
+										icon={<SquarePen />}
+										label="New chat"
+									/>
+								)}
 								{ownerPages(owner, { computersOn }).map(({ to, label, icon: Icon }) => (
 									<PageItem
 										key={to.page}

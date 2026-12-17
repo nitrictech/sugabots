@@ -11,6 +11,7 @@ import {
 	project,
 	user,
 } from "../../database/schema.ts";
+import { botRemovalStarted } from "../../proofs/facts.ts";
 import { ChatStore } from "../store/store.ts";
 import {
 	AutomationNotFound,
@@ -54,7 +55,11 @@ export const makeAcceptTrigger = Effect.gen(function* () {
 				yield* lockTriggers(input.automationId);
 				const [definition] = yield* query((db) =>
 					db
-						.select({ automation, leadBotId: project.leadBotId })
+						.select({
+							automation,
+							leadBotId: project.leadBotId,
+							stopped: botRemovalStarted(project.leadBotId),
+						})
 						.from(automation)
 						.innerJoin(
 							project,
@@ -102,7 +107,8 @@ export const makeAcceptTrigger = Effect.gen(function* () {
 					return { runId: existing.id, chatId: existing.chatId, duplicate: true };
 				}
 				const { leadBotId } = definition;
-				if (!leadBotId) return yield* new AutomationTriggerRejected({ reason: "noDefaultBot" });
+				if (!leadBotId || definition.stopped)
+					return yield* new AutomationTriggerRejected({ reason: "noDefaultBot" });
 
 				// The feed the run is listed in, opened before the run's own chat.
 				yield* chats.openAutomationFeed(definition.automation, leadBotId);

@@ -39,7 +39,14 @@ import {
 	transaction,
 } from "../../database/database.ts";
 import { violatedUniqueConstraint } from "../../database/errors.ts";
-import { bot, botManager, botManagerChange, membership, pinnedBot } from "../../database/schema.ts";
+import {
+	bot,
+	botManager,
+	botManagerChange,
+	membership,
+	pinnedBot,
+	project,
+} from "../../database/schema.ts";
 import { botRemovalStarted, roleIn } from "../../proofs/facts.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { membershipOf } from "../membership/member-reads.ts";
@@ -67,7 +74,7 @@ export interface Interface {
 		MemberFacingBotRow,
 		BotNameTaken | BotHandleReserved | BotGone | SystemBotImmutable
 	>;
-	/** Removes the bot and its default project once the computer is gone. */
+	/** Retains the identity and history once the original computer is gone. */
 	readonly remove: (workspaceId: string, botId: string) => Effect.Effect<void, SystemBotImmutable>;
 	/**
 	 * `memberId`'s oldest Personal Assistant, made on `model`, or with no model,
@@ -245,7 +252,17 @@ export const make = Effect.gen(function* () {
 					Effect.gen(function* () {
 						if (yield* isSystemBot(workspaceId, botId)) return yield* new SystemBotImmutable();
 						yield* query((db) =>
-							db.delete(bot).where(and(eq(bot.id, botId), eq(bot.workspaceId, workspaceId))),
+							db
+								.update(bot)
+								// No subsequent membership deletion should cascade through an old assistant.
+								.set({ deleted: true, assistantOf: null })
+								.where(and(eq(bot.id, botId), eq(bot.workspaceId, workspaceId))),
+						);
+						yield* query((db) =>
+							db
+								.update(project)
+								.set({ deleting: false })
+								.where(and(eq(project.defaultOfBotId, botId), isNull(project.personalMemberId))),
 						);
 					}),
 				),
@@ -446,7 +463,13 @@ export const requireNoManagedBots = Effect.fn("BotStore.requireNoManagedBots")(f
 		db
 			.select({ botId: botManager.botId })
 			.from(botManager)
-			.where(and(eq(botManager.workspaceId, workspaceId), eq(botManager.memberId, memberId)))
+			.where(
+				and(
+					eq(botManager.workspaceId, workspaceId),
+					eq(botManager.memberId, memberId),
+					not(botRemovalStarted(botManager.botId)),
+				),
+			)
 			.limit(1),
 	);
 	if (managed) return yield* new BotManagerIneligible();
@@ -523,6 +546,7 @@ const insertPersonalAssistant = (
 						eq(bot.workspaceId, member.workspaceId),
 						isNull(bot.assistantOf),
 						isNull(bot.systemBotKey),
+						eq(bot.deleted, false),
 						like(bot.handle, `${PERSONAL_ASSISTANT_HANDLE}%`),
 					),
 				),

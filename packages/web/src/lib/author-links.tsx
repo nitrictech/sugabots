@@ -22,7 +22,8 @@ export function useAuthorLinks(): (author: PagedAuthor) => AuthorLink | undefine
 	const { workspace } = useWorkspace();
 	const memberships = useMemberships(workspace?.id);
 	return (author) => {
-		if (author.kind === "bot") return <Link {...botSettingsLink(author)} />;
+		if (author.kind === "bot")
+			return author.deleted ? undefined : <Link {...botSettingsLink(author)} />;
 		const membership = memberships.data?.find((one) => one.member.id === author.id);
 		if (!membership) return undefined;
 		return <Link {...memberSettingsLink(membership)} />;

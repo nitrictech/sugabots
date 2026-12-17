@@ -473,6 +473,7 @@ const MAX_HISTORY_MESSAGES = 1_000;
 const NOT_HERE = userText`The bot asked to reply doesn't answer here, so it can't reply.`;
 
 const SPEAKER_COLUMNS = {
+	deleted: true,
 	id: true,
 	name: true,
 	handle: true,
@@ -557,6 +558,6 @@ type Speaker = NonNullable<LoadedChat["bot"]>;
  * be that bot. This is what stops a turn request naming a bot from elsewhere.
  */
 function speakerIn(loaded: LoadedChat, botId: string): Speaker | undefined {
-	if (loaded.project) return loaded.project.bots.find(({ id }) => id === botId);
-	return loaded.bot?.id === botId ? loaded.bot : undefined;
+	const speaker = loaded.project ? loaded.project.bots.find(({ id }) => id === botId) : loaded.bot;
+	return speaker?.id === botId && !speaker.deleted ? speaker : undefined;
 }

@@ -1,4 +1,4 @@
-import type { Bot, MemberParticipant, Project } from "@sugabots/contracts";
+import { type Bot, botLabel, type MemberParticipant, type Project } from "@sugabots/contracts";
 import { useRouter } from "@tanstack/react-router";
 import {
 	CircleCheck,
@@ -182,7 +182,7 @@ export function ChatHeader({
 	return (
 		<ChatHeaderBar
 			back={back}
-			title={title ?? bot.name}
+			title={title ?? botLabel(bot)}
 			details={details}
 			titleOpensDetailsOnDesktop
 			beforeTitle={
@@ -206,7 +206,9 @@ export function ChatHeader({
 				)
 			}
 			phoneSubtitle={
-				title === undefined ? (
+				bot.deleted ? (
+					botLabel(bot)
+				) : title === undefined ? (
 					bot.model && <ModelName modelId={bot.model} />
 				) : (
 					<SpacedText parts={[`in ${bot.name}`, bot.model && <ModelName modelId={bot.model} />]} />
@@ -226,7 +228,7 @@ export function ChatHeader({
 					onOpenDesktop={openComputer}
 				/>
 			) : (
-				<ChatComputer bot={bot} chatId={chatId} onOpen={openComputer} />
+				!bot.deleted && <ChatComputer bot={bot} chatId={chatId} onOpen={openComputer} />
 			)}
 			{members.length > 1 && <MembersInChat members={members} />}
 			{resolved?.onChange && (

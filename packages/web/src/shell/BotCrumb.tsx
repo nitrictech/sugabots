@@ -1,4 +1,4 @@
-import type { Bot, Project } from "@sugabots/contracts";
+import { type Bot, botLabel, type Project } from "@sugabots/contracts";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
 import { botLink, projectLink } from "@/lib/links.ts";
@@ -23,7 +23,7 @@ export function BotCrumb({ bot }: { bot: Bot }) {
 	return (
 		<Link {...botLink(bot)} className={CRUMB}>
 			<BotCrumbFace bot={bot} />
-			<span className="min-w-0 truncate">{bot.name}</span>
+			<span className="min-w-0 truncate">{botLabel(bot)}</span>
 		</Link>
 	);
 }

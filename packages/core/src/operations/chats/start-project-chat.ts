@@ -1,3 +1,4 @@
+import { ActionForbidden } from "@sugabots/contracts/errors/proofs";
 import { chatsContracts } from "@sugabots/contracts/operations/chats";
 import { Effect } from "effect";
 import { Chats } from "../../chats/chats/chats.ts";
@@ -14,8 +15,9 @@ export const startProjectChat = defineOperation(
 			return yield* named(principal, input.projectId, (principal, project) =>
 				Effect.gen(function* () {
 					const signedIn = yield* proveSignedInUser(principal);
-					// A member who reaches a project takes part in its chats.
 					const reach = yield* proveReachesProject(principal, project);
+					if (reach.facts.defaultOf?.deleted)
+						return yield* new ActionForbidden({ proof: "CanTakePart" });
 					return yield* chats.startProjectChat(signedIn, reach, {
 						retryKey: input.retryKey,
 						content: input.message,

@@ -74,11 +74,12 @@ export function toBot(
 		createdBy: row.createdBy,
 		visibility: row.visibility,
 		assistant: row.assistantOf !== null,
+		...(row.deleted && { deleted: true }),
 		pinned: viewer.pinned,
 		defaultProjectId: row.defaultProjectId,
 		permissions,
 	};
-	if (!permissions.talk) return identity;
+	if (!permissions.resources.readHistory) return identity;
 	return {
 		...identity,
 		description: row.description,
