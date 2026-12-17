@@ -29,6 +29,7 @@ import {
 	storyProjectChatFor,
 	storyWorkspace,
 } from "@/story-app.test-support.tsx";
+import { Stack } from "@/ui/primitives/layout.tsx";
 import {
 	chartImageHandler,
 	DECK_FILE_ID,
@@ -1375,8 +1376,7 @@ export const InAChatOnAPhone = meta.story({
 	render: InAChat.input.render,
 	globals: { viewport: { value: "mobile1" } },
 	play: async ({ canvas }) => {
-		// The line's facts truncate together, in the span holding them, not in each fact's own.
-		const facts = canvas.getByText("Document by Growth Desk").parentElement as HTMLElement;
+		const facts = canvas.getByText("Document by Growth Desk");
 		const card = canvas.getByRole("article", { name: "Q4 outreach plan" });
 		await expect(facts.scrollWidth).toBeLessThanOrEqual(facts.clientWidth);
 		await expect(card.getBoundingClientRect().right).toBeLessThanOrEqual(window.innerWidth);
@@ -1407,6 +1407,48 @@ const asWritten = (summary: ListedWrittenFile, title = summary.title): FileAsWri
 	kind: summary.kind,
 	title,
 	version: summary.version,
+});
+
+/** The full title, bot name and deleted status stay readable in a narrow chat. */
+export const FileCardsOnAPhone = meta.story({
+	globals: { viewport: { value: "mobile1" } },
+	args: { onOpen: fn() },
+	render: ({ onOpen }) => (
+		<div className="w-full p-6 pl-12">
+			<Stack gap={2}>
+				<FileCardView
+					file={asWritten(plan, longTitle)}
+					botName="Customer Success Operations"
+					content={planContent}
+					preview={false}
+					onOpen={onOpen}
+				/>
+				<FileCardView
+					file={asWritten(dashboard)}
+					botName="Customer Success Operations"
+					content="deleted"
+					onOpen={onOpen}
+				/>
+			</Stack>
+		</div>
+	),
+	play: async ({ args, canvas, userEvent }) => {
+		const author = "Document by Customer Success Operations";
+		const deleted = "Page by Customer Success Operations, deleted";
+		for (const text of [longTitle, author, deleted]) {
+			const label = canvas.getByText(text);
+			await expect(label.scrollWidth).toBeLessThanOrEqual(label.clientWidth);
+			await expect(label.scrollHeight).toBeLessThanOrEqual(label.clientHeight);
+		}
+		await expect(canvas.getByRole("article", { name: longTitle })).toHaveAccessibleDescription(
+			author,
+		);
+		const open = canvas.getByRole("button", { name: `Open ${longTitle}` });
+		await userEvent.tab();
+		await expect(open).toHaveFocus();
+		await userEvent.keyboard("{Enter}");
+		await expect(args.onOpen).toHaveBeenCalledOnce();
+	},
 });
 
 /**

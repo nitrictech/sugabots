@@ -6,13 +6,14 @@ import {
 	type WrittenFilePart,
 } from "@sugabots/contracts";
 import { isApiFailure } from "@sugabots/sdk";
-import { cn } from "cn";
 import { ChevronRight } from "lucide-react";
-import { Suspense, useState } from "react";
+import { Suspense, useId, useState } from "react";
 import { useFile } from "@/lib/files.ts";
 import { Button } from "@/ui/primitives/button.tsx";
-import { IconTile } from "@/ui/primitives/icon-tile.tsx";
-import { SpacedText } from "@/ui/primitives/spaced-text.tsx";
+import { ListRow } from "@/ui/primitives/list-row.tsx";
+import { Separator } from "@/ui/primitives/separator.tsx";
+import { Surface } from "@/ui/primitives/surface.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
 import { FILE_KINDS, OutsideRunPageNote } from "./file-kinds.tsx";
 
 /** A file as a message shows it: at the version written. */
@@ -28,7 +29,6 @@ export function FileCards({
 	botName,
 	onOpen,
 	previews = true,
-	className,
 }: {
 	parts: readonly MessagePart[];
 	/** The bot that wrote the reply, whom each card names as its maker. */
@@ -36,16 +36,13 @@ export function FileCards({
 	onOpen: (fileId: string) => void;
 	/** Whether each card shows its preview over its line; without, it is only its line. */
 	previews?: boolean;
-	className?: string;
 }) {
 	const written = writtenIn(parts);
 	if (written.length === 0) return null;
 	return (
-		<ul
-			className={cn("m-0 flex w-full list-none flex-col items-start gap-2 p-0 pb-1.5", className)}
-		>
+		<ul className="flex w-full flex-col gap-2 pt-1 pb-1.5">
 			{written.map((file) => (
-				<li key={file.fileId} className="w-full">
+				<li key={file.fileId}>
 					<FileCard
 						file={file}
 						botName={botName}
@@ -88,9 +85,6 @@ function FileCard({
 	);
 }
 
-/** How wide every card stands, whatever it shows. */
-const CARD_WIDTH = "max-w-md";
-
 /**
  * A file among the messages: a preview of its content on top, as its kind
  * shows it in place, over a line that says which bot made it, so a page is
@@ -119,47 +113,23 @@ export function FileCardView({
 	onOpen: () => void;
 }) {
 	const [pageLoaded, setPageLoaded] = useState(false);
+	const detailsId = useId();
 	const kind = FILE_KINDS[file.kind];
 	const outsidePage = file.kind === "html" ? outsideRun : undefined;
-	if (content === "deleted") {
-		return (
-			<article
-				aria-label={file.title}
-				className={cn(
-					"flex items-center gap-3 rounded-2xl border border-border border-dashed px-3.5 py-3",
-					CARD_WIDTH,
-				)}
-			>
-				<IconTile size="md" tone="faded">
-					<kind.Icon strokeWidth={2} />
-				</IconTile>
-				<span className="flex min-w-0 flex-1 flex-col gap-0.5">
-					<span className="truncate font-medium text-muted-foreground text-sm leading-snug line-through">
-						{file.title}
-					</span>
-					<span className="truncate text-muted-foreground text-xs leading-snug">
-						{kind.label} by {botName}, deleted
-					</span>
-				</span>
-			</article>
-		);
-	}
-	const previewed = preview && content !== "failed";
-	const loadedContent = content === undefined || content === "failed" ? undefined : content;
+	const deleted = content === "deleted";
+	const available = !deleted && content !== "failed";
 	return (
-		<article
+		<Surface
+			as="article"
+			variant="card"
 			aria-label={file.title}
-			className={cn(
-				// Pointing anywhere on it, its preview included, shades its line, which says it opens.
-				"group/card flex min-w-0 flex-col rounded-2xl border border-border bg-card",
-				CARD_WIDTH,
-			)}
+			aria-describedby={deleted ? undefined : detailsId}
+			className="max-w-md"
 		>
-			{previewed && (
-				// Clipped here rather than by the card, so the line's focus ring shows whole.
-				<div className="min-w-0 overflow-hidden rounded-t-2xl border-border border-b">
+			{preview && available && (
+				<>
 					{outsidePage && !pageLoaded ? (
-						<div className="flex flex-col items-start gap-2.5 px-4 py-3.5">
+						<div className="flex flex-col items-start gap-2 px-4 py-3">
 							<OutsideRunPageNote source={outsidePage} />
 							<Button
 								variant="secondary"
@@ -178,40 +148,38 @@ export function FileCardView({
 							onOpen={onOpen}
 						/>
 					)}
-				</div>
+					<Separator />
+				</>
 			)}
-			<button
-				type="button"
-				onClick={onOpen}
-				aria-label={`Open ${file.title}`}
-				className={cn(
-					"focus-ring flex min-w-0 items-center gap-3 px-3.5 py-3 text-left transition-colors group-hover/card:bg-accent",
-					previewed ? "rounded-b-2xl" : "rounded-2xl",
-				)}
-			>
-				<IconTile size="md" tone="tile">
-					<kind.Icon strokeWidth={2} />
-				</IconTile>
-				<span className="flex min-w-0 flex-1 flex-col gap-0.5">
-					<span className="truncate font-medium text-sm leading-snug">{file.title}</span>
-					<SpacedText
-						parts={[
-							`${kind.label} by ${botName}`,
-							kind.Detail && loadedContent !== undefined && (
-								<Suspense fallback={null}>
-									<kind.Detail content={loadedContent} />
-								</Suspense>
-							),
-						]}
-						className="truncate text-muted-foreground text-xs leading-snug"
-					/>
+			<ListRow onClick={deleted ? undefined : onOpen}>
+				<kind.Icon aria-hidden size={16} className="shrink-0" />
+				<span className="flex min-w-0 flex-1 flex-col gap-0.5 wrap-anywhere">
+					{!deleted && <span className="sr-only">Open </span>}
+					<Text size="sm" weight="medium" tone={deleted ? "muted" : "foreground"}>
+						{deleted ? <s>{file.title}</s> : file.title}
+					</Text>
+					{/* The details describe the card without changing the button's name as a deck loads. */}
+					<Text
+						id={detailsId}
+						aria-hidden={!deleted}
+						size="xs"
+						tone="muted"
+						className="flex flex-wrap gap-x-3"
+					>
+						<span>
+							{kind.label} by {botName}
+							{deleted && ", deleted"}
+						</span>
+						{kind.Detail && available && content !== undefined && (
+							<Suspense fallback={null}>
+								<kind.Detail content={content} />
+							</Suspense>
+						)}
+					</Text>
 				</span>
-				<ChevronRight
-					aria-hidden
-					className="size-4 shrink-0 text-muted-foreground transition group-hover/card:translate-x-0.5 group-hover/card:text-foreground motion-reduce:transition-none"
-				/>
-			</button>
-		</article>
+				{!deleted && <ChevronRight aria-hidden size={16} className="shrink-0" />}
+			</ListRow>
+		</Surface>
 	);
 }
 
