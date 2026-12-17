@@ -714,7 +714,11 @@ export const AttachmentActions = meta.story({
 			...appHandlers({ projectChatMessages: { [revenue.id]: [briefMessage] } }),
 		);
 	},
-	render: () => <StoryApp path={`/${storyWorkspace.slug}/projects/${revenue.slug}/files`} />,
+	render: () => (
+		<div className="min-w-0 flex-1">
+			<StoryApp path={`/${storyWorkspace.slug}/projects/${revenue.slug}/files`} />
+		</div>
+	),
 	play: async ({ canvas, userEvent }) => {
 		await userEvent.click(
 			await canvas.findByRole("button", { name: `File actions for ${brief.name}` }),

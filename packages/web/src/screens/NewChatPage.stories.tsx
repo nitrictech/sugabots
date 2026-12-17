@@ -1,6 +1,6 @@
 import { BOT_NAME_MAX_LENGTH } from "@sugabots/contracts";
 import { HttpResponse, http } from "msw";
-import { expect, waitFor } from "storybook/test";
+import { expect, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
 import { CHAT_NOT_STARTED } from "@/lib/chats.ts";
 import {
@@ -30,6 +30,28 @@ const meta = preview.meta({
 export const NewBotChat = meta.story({
 	play: async ({ canvas }) => {
 		await expect(await canvas.findByRole("textbox", { name: "Message Growth Desk" })).toBeVisible();
+	},
+});
+
+/** Switching from Files to New chat keeps the bot's face and name in place. */
+export const FromFiles = meta.story({
+	beforeEach({ msw }) {
+		msw.use(
+			http.get(`${import.meta.env.VITE_API_URL}/projects/:projectId/files`, () =>
+				HttpResponse.json([]),
+			),
+		);
+	},
+	render: () => <StoryApp path={`/${storyWorkspace.slug}/bots/${growthDesk.handle}/files`} />,
+	play: async ({ canvas, userEvent }) => {
+		const page = within(await canvas.findByRole("main"));
+		const botPosition = () =>
+			page.getByRole("link", { name: growthDesk.name }).getBoundingClientRect();
+		await expect(await page.findByRole("heading", { level: 1, name: "Files" })).toBeVisible();
+		const { left, top } = botPosition();
+		await userEvent.click(await canvas.findByRole("link", { name: "New chat" }));
+		await expect(await page.findByRole("heading", { level: 1, name: "New chat" })).toBeVisible();
+		await expect(botPosition()).toMatchObject({ left, top });
 	},
 });
 
