@@ -74,7 +74,7 @@ describe.skipIf(!process.env.DATABASE_URL)("turns, against Postgres", async () =
 		await onDatabase((db) =>
 			db.update(turn).set({ askedByAutomation: true }).where(eq(turn.id, opened.turnId)),
 		);
-		return turns.cancelAutomationTurns([chatId]);
+		return turns.cancelAutomationTurns([chatId], "settle");
 	};
 
 	const deliveredEvents = () => delivered.map(({ event }) => event);

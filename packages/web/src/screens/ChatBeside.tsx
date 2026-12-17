@@ -115,7 +115,7 @@ export function ChatBeside({
 			<AutomationPanel
 				owner={owner}
 				chatId={chatId}
-				standing={details.automation}
+				automationId={details.automation.id}
 				onClose={closeDetails}
 			/>
 		);

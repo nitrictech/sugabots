@@ -565,7 +565,7 @@ const failingAutomation = {
 };
 
 /** The automation's feed, with its two failed runs and the line saying it paused itself. */
-function failingAutomationHandlers() {
+function failingAutomationHandlers(deleted = false) {
 	const feed = {
 		...storyChatDetails(growthDesk),
 		chat: {
@@ -579,7 +579,7 @@ function failingAutomationHandlers() {
 			id: failingAutomation.id,
 			projectId: growthDesk.defaultProjectId,
 			state: "paused" as const,
-			failed: true,
+			failed: !deleted,
 			pausedAfterFailures: true,
 		},
 	};
@@ -595,6 +595,24 @@ function failingAutomationHandlers() {
 		createdAt: at,
 	});
 	return [
+		http.get(`${API}/projects/${growthDesk.defaultProjectId}/automations`, () =>
+			HttpResponse.json(
+				deleted
+					? []
+					: [
+							{
+								...feed.automation,
+								workspaceId: growthDesk.workspaceId,
+								name: feed.chat.title,
+								instructions: "Check overnight activity.",
+								triggers: [],
+								createdById: null,
+								createdAt: feed.chat.createdAt,
+								updatedAt: feed.chat.updatedAt,
+							},
+						],
+			),
+		),
 		http.get(`${API}/chats/${failingAutomation.feed}`, () => HttpResponse.json(feed)),
 		http.get(`${API}/chats/${failingAutomation.feed}/messages`, () =>
 			HttpResponse.json({
@@ -646,7 +664,25 @@ export const FailingAutomation = meta.story({
 			within(log).getByText("Paused after two failed runs in a row."),
 		).toBeInTheDocument();
 		await userEvent.click(canvas.getByRole("button", { name: "Details" }));
-		await expect(canvas.getByRole("switch", { name: "Resume automation" })).not.toBeChecked();
+		await expect(
+			await canvas.findByRole("switch", { name: "Resume automation" }),
+		).not.toBeChecked();
+	},
+});
+
+/** Opening a saved link after deletion still shows past runs, without actions that could restart them. */
+export const DeletedAutomation = meta.story({
+	beforeEach({ msw }) {
+		msw.use(...failingAutomationHandlers(true));
+	},
+	render: failingAutomationFeed,
+	play: async ({ canvas, userEvent }) => {
+		const log = await canvas.findByRole("log", { name: "Chat messages" });
+		await expect(await within(log).findAllByRole("article", { name: /: Failed$/ })).toHaveLength(2);
+		await expect(within(log).queryByRole("button", { name: "Retry" })).toBeNull();
+		await userEvent.click(canvas.getByRole("button", { name: "Details" }));
+		await expect(await canvas.findByText("Automation not found")).toBeVisible();
+		await expect(canvas.queryByRole("button", { name: "Start a run" })).toBeNull();
 	},
 });
 

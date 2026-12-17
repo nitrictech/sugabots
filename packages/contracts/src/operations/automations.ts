@@ -266,7 +266,7 @@ export const automationsContracts = {
 	}),
 	"automations.run": OperationContract.make("automations.run", {
 		description:
-			"Start one run without changing whether the automation is paused. Reusing the same request ID returns that run.",
+			"Start one run by hand. A paused automation stays paused. Reusing the same request ID returns that run.",
 		input: Schema.Struct({ ...anAutomation, ...manualAutomationRunSchema.fields }),
 		output: acceptedRunSchema,
 		errors: [...refusals, AutomationNotFound, AutomationTriggerConflict, AutomationTriggerRejected],

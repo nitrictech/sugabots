@@ -1229,7 +1229,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 		]);
 	});
 
-	it("keeps routines paused through a manual run until someone resumes the automation", async () => {
+	it("keeps the schedule paused when starting a run and enabled when stopping one after Resume", async () => {
 		const created = await automations.create(
 			{ projectId: ownProjectId },
 			{
@@ -1271,11 +1271,13 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 		expect(nextTimes(enabled)).toEqual([expect.any(String), expect.any(String)]);
 		expect(nextTimes(enabled)[0]).not.toBe(nextTimes(enabled)[1]);
 
-		const scheduled = await nextTimesOf(addressed.automationId);
+		const scheduled = await triggersOf(addressed);
 		const { chatId, prepared } = await startAndParkRun(addressed.automationId);
 		await asMember(call, memberId).interruptTurn({ chatId, turnId: prepared.turnId });
 		expect(await runsOf(addressed)).toMatchObject([{ state: "cancelled" }]);
-		expect(await nextTimesOf(addressed.automationId)).toEqual(scheduled);
+		expect(await automations.list({ projectId: ownProjectId })).toMatchObject([
+			{ state: "enabled", triggers: scheduled },
+		]);
 	});
 
 	it("keeps each webhook of an automation to its own secret, and its own deliveries", async () => {

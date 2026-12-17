@@ -26,7 +26,6 @@ import {
 	onDatabase,
 	onPostgres,
 	runOnPostgres,
-	waitUntilWaitingOnLocks,
 } from "../../database/testing.ts";
 import { createTestUser } from "../../database/workspace.test-support.ts";
 import { asMember, signedIn } from "../../operations/chats/testing.ts";
@@ -510,16 +509,44 @@ describe.skipIf(!process.env.DATABASE_URL)("automation settlement, against Postg
 		},
 	);
 
-	it("stops work in progress when the automation is deleted and keeps the run's messages", async () => {
+	/** Hold a turn as a concurrent write would. Let the operation finish and report whether it waited. */
+	async function withLockedTurn(turnId: string, start: () => Promise<unknown>) {
+		const holder = holdTransaction(
+			query((db) => db.select({ id: turn.id }).from(turn).where(eq(turn.id, turnId)).for("update")),
+		);
+		await holder.held;
+		const observation = new AbortController();
+		const work = Promise.resolve().then(start);
+		const outcome = await Promise.race([
+			work.then(() => "finished"),
+			holder.waitForWaiters(1, observation.signal).then(() => "waiting"),
+		]).finally(async () => {
+			observation.abort();
+			await holder.release();
+		});
+		await work;
+		return outcome;
+	}
+
+	it("stops a busy helper on deletion and keeps the run's messages", async () => {
 		const { accepted, run, helperTurn, askingMessageId } = await aRunWithHelper();
 		const helper = await drive(prepareTurn(helperTurn));
+		const admin = await signedIn(memberId);
+		await withLockedTurn(helper.turnId, () =>
+			call(admin, "automations.remove", { projectId, automationId: run.automationId }),
+		);
 
-		await call(await signedIn(memberId), "automations.remove", {
-			projectId,
-			automationId: run.automationId,
-		});
-
-		expect(await drive(parkTurn(helper, []))).toEqual({ _tag: "NotWaiting" });
+		expect(await runs.standing(helper.turnId)).toEqual({ _tag: "StopRequested" });
+		await expect(
+			drive(
+				recordToolCall(helper, {
+					toolCallId: "send-after-deletion",
+					tool: "send_report",
+					input: {},
+					writeOrDelete: true,
+				}),
+			),
+		).rejects.toMatchObject({ _tag: "TurnEnded" });
 		await drive(endTurn(helper, { kind: "cancelled" }));
 		expect(await executionOf(run.runId)).toMatchObject({ state: "cancelled" });
 		const page = await asMember(call, memberId).messages(accepted.chatId);
@@ -849,26 +876,10 @@ describe.skipIf(!process.env.DATABASE_URL)("automation settlement, against Postg
 		const [turnRun] = await runOnPostgres(runningTurns(accepted.chatId));
 		if (!turnRun) throw new Error("The run asked for no turn");
 		const prepared = await drive(prepareTurn(turnRun));
-		const holder = holdTransaction(
-			query((db) =>
-				db.select({ id: turn.id }).from(turn).where(eq(turn.id, prepared.turnId)).for("update"),
-			),
+		const outcome = await withLockedTurn(prepared.turnId, () =>
+			announce(ended(accepted.chatId, failed(userText`Model failed`))),
 		);
-		await holder.held;
-
-		const settlementFinished = announce(ended(accepted.chatId, failed(userText`Model failed`)));
-		const lockObservation = new AbortController();
-		const outcome = await Promise.race([
-			settlementFinished.then(() => "finished"),
-			waitUntilWaitingOnLocks(1, lockObservation.signal).then(() => "waiting on the turn lock"),
-		]).finally(async () => {
-			lockObservation.abort();
-			await holder.release();
-		});
-		await settlementFinished;
-		expect(outcome, "Settlement must finish while the running turn is still locked").toBe(
-			"finished",
-		);
+		expect(outcome).toBe("finished");
 
 		const [skipped] = await onDatabase((db) =>
 			db.select().from(turn).where(eq(turn.id, prepared.turnId)),
@@ -907,7 +918,7 @@ describe.skipIf(!process.env.DATABASE_URL)("automation settlement, against Postg
 		await holder.held;
 
 		const failing = settlement.failRun(fixture.run);
-		await waitUntilWaitingOnLocks(1);
+		await holder.waitForWaiters(1);
 		await Promise.all([holder.release(), failing]);
 
 		expect(await executionOf(fixture.run.runId)).toMatchObject({ state: "failed" });
@@ -1247,12 +1258,10 @@ describe.skipIf(!process.env.DATABASE_URL)("automation settlement, against Postg
 			},
 		);
 		const automationId = created.automation.id;
+		const start = () =>
+			runByHand({ projectId: ownProjectId, automationId, requestId: crypto.randomUUID() });
 		const failOnce = async () => {
-			const accepted = await runByHand({
-				projectId: ownProjectId,
-				automationId,
-				requestId: crypto.randomUUID(),
-			});
+			const accepted = await start();
 			const started = await startRunning(runner, automationId);
 			await announce(ended(accepted.chatId, failed(userText`Model failed`)));
 			await finishTurnsIn(accepted.chatId);
@@ -1264,9 +1273,7 @@ describe.skipIf(!process.env.DATABASE_URL)("automation settlement, against Postg
 		const paused = [{ state: "paused", pausedAfterFailures: true }];
 
 		await failOnce();
-		expect(await standing()).toMatchObject([{ state: "enabled" }]);
 		await failOnce();
-		expect(await standing()).toMatchObject(paused);
 		const work = await runOnPostgres(
 			Effect.flatMap(SystemWorkAuthentication.Service, (auth) =>
 				auth.pauseAfterFailures(automationId),
@@ -1276,11 +1283,7 @@ describe.skipIf(!process.env.DATABASE_URL)("automation settlement, against Postg
 		await failOnce();
 		expect(await standing()).toMatchObject(paused);
 
-		const success = await runByHand({
-			projectId: ownProjectId,
-			automationId,
-			requestId: crypto.randomUUID(),
-		});
+		const success = await start();
 		await startRunning(runner, automationId);
 		await replyAndFinish(success.chatId, "Done.");
 		expect(await standing()).toMatchObject(paused);

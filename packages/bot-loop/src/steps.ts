@@ -87,7 +87,7 @@ const layerWith = ({ stepTimeout, checkEvery }: Timing) =>
 			 */
 			const endLost = (
 				principal: BotPrincipal,
-				ending: { _tag: "Failed" | "LostReach"; userMessage: UserText },
+				ending: Parameters<RunningTurn.Interface["endLost"]>[1],
 			) =>
 				runningTurn.endLost(principal, ending).pipe(
 					Effect.as(finished),
@@ -107,6 +107,9 @@ const layerWith = ({ stepTimeout, checkEvery }: Timing) =>
 			const afterEnded = (principal: BotPrincipal, turnId: string) =>
 				Effect.gen(function* (): Effect.fn.Return<StepResult> {
 					const standing = yield* runs.standing(turnId);
+					// A tool call can see the stop request before the interruption reaches this step.
+					if (standing._tag === "StopRequested")
+						return yield* endLost(principal, { _tag: "AsRequested" });
 					if (
 						"executionNumber" in standing &&
 						standing.executionNumber > principal.executionNumber

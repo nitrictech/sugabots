@@ -425,16 +425,13 @@ export const makeAutomationWrites = Effect.gen(function* () {
 				}),
 			),
 
-		remove: (scope: MemberScope) =>
-			memberTransaction(
-				scope,
-				Effect.gen(function* () {
-					yield* lockTriggers(scope.automationId);
-					// End runs before updating the automation, as a second failed run does.
-					yield* settlement.stopRuns({ automationIds: [scope.automationId] });
-					if (!(yield* store.remove(scope))) return yield* new AutomationNotFound();
-				}),
-			),
+		remove: (scope: Scope) =>
+			Effect.gen(function* () {
+				yield* lockTriggers(scope.automationId);
+				// Settlement locks the run before it updates the automation on a second failure.
+				yield* settlement.stopRuns({ automationIds: [scope.automationId] });
+				if (!(yield* store.remove(scope))) return yield* new AutomationNotFound();
+			}),
 
 		/** A webhook trigger's current secret. */
 		currentSecret: (scope: MemberScope, triggerId: string) =>

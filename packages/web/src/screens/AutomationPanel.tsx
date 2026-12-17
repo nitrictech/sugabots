@@ -1,10 +1,10 @@
-import { type ChatDetails, MAX_AUTOMATION_INSTRUCTIONS_CHARACTERS } from "@sugabots/contracts";
+import { MAX_AUTOMATION_INSTRUCTIONS_CHARACTERS } from "@sugabots/contracts";
 import { cn } from "cn";
 import { ChevronRight, Play } from "lucide-react";
 import { type FormEvent, useId, useState } from "react";
 import { useAutomationActions, useAutomations } from "@/lib/automations.ts";
 import { useAutomationControls } from "@/lib/chats.ts";
-import { failureMessage } from "@/lib/failure.ts";
+import { API_DID_NOT_ANSWER, failureMessage } from "@/lib/failure.ts";
 import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import {
 	automationBotProblem,
@@ -23,6 +23,7 @@ import {
 	DialogFormFooter,
 	DialogFormHeader,
 } from "@/ui/patterns/dialog-form.tsx";
+import { EmptyState } from "@/ui/patterns/empty-state.tsx";
 import { SettingsGroup } from "@/ui/patterns/settings-page.tsx";
 import { Tip } from "@/ui/patterns/tip.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
@@ -47,12 +48,6 @@ import {
 import { WebhookGroups } from "./AutomationWebhook.tsx";
 import { ShowMore, SidePanel } from "./SidePanel.tsx";
 
-/** What the panel reads of how the automation stands. */
-type PanelStanding = Pick<
-	NonNullable<ChatDetails["automation"]>,
-	"id" | "projectId" | "state" | "pausedAfterFailures"
->;
-
 /** What the panel has open over the page, if anything. */
 type PanelDialog =
 	| { kind: "instructions" }
@@ -74,15 +69,14 @@ type PanelDialog =
 export function AutomationPanel({
 	owner,
 	chatId,
-	standing,
+	automationId,
 	onClose,
 }: {
 	/** The bot or project whose automation it is. */
 	owner: ResourceOwner;
 	/** Its feed, refreshed when it changes; undefined where it is shown without one. */
 	chatId: string | undefined;
-	/** How the automation stands, as its feed knows it. */
-	standing: PanelStanding;
+	automationId: string;
 	/** Closes it beside the feed; undefined where it is the page. */
 	onClose: (() => void) | undefined;
 }) {
@@ -91,15 +85,37 @@ export function AutomationPanel({
 	// The bot that runs it, which its instructions are written to.
 	const runner = useDefaultBot(owner);
 	const problem = automationBotProblem(owner);
-	const automation = useAutomations(projectId).data?.find((one) => one.id === standing.id);
-	const controls = useAutomationControls(chatId, standing);
+	const automations = useAutomations(projectId);
+	const controls = useAutomationControls(chatId, { id: automationId, projectId });
 	const actions = useAutomationActions();
 	const navigateToOwnerPage = useNavigateToOwnerPage();
 	const [dialog, setDialog] = useState<PanelDialog>();
 	// Pausing and Start a run go through the feed's own controls, so why they failed is kept here.
 	const [controlFailure, setControlFailure] = useState<unknown>();
+	const phone = !useMediaQuery(SIDE_BY_SIDE);
+	const toggleHeldReasonId = useId();
+	if (automations.isPending) return null;
+	const automation = automations.data?.find((one) => one.id === automationId);
+	if (!automation) {
+		const empty = (
+			<EmptyState
+				title={automations.isError ? "Couldn't load this automation" : "Automation not found"}
+			>
+				{automations.isError
+					? API_DID_NOT_ANSWER
+					: "It may have been removed. Past runs are still available."}
+			</EmptyState>
+		);
+		return onClose ? (
+			<SidePanel label="Automation" onClose={onClose}>
+				{empty}
+			</SidePanel>
+		) : (
+			empty
+		);
+	}
 	const mayManage = may.manageAutomations;
-	const active = standing.state === "enabled";
+	const active = automation.state === "enabled";
 	const mayResume = mayManage && !active;
 	// An admin restricting another member's personal bot may pause its automations, and nothing more.
 	const mayToggle = mayManage || (may.pauseAutomations && active);
@@ -114,7 +130,7 @@ export function AutomationPanel({
 		}
 	}
 
-	const more = mayManage && automation && (
+	const more = mayManage && (
 		<AutomationMoreMenu
 			owner={owner}
 			automation={automation}
@@ -130,9 +146,8 @@ export function AutomationPanel({
 		: may.pauseAutomations
 			? "Only someone who may change this automation can turn it back on."
 			: "Only someone who may change this automation can turn it on or off.";
-	const toggleHeldReasonId = useId();
 	const stateSwitch = (
-		<Tip label={active ? "Pause automation" : "Resume automation"} side="top" disabled={!mayToggle}>
+		<Tip label="Pause automation" side="top" disabled={!active || !mayToggle}>
 			<Label className="shrink-0">
 				{mayResume && "Resume"}
 				<Switch
@@ -147,7 +162,6 @@ export function AutomationPanel({
 	);
 
 	const asPage = onClose === undefined;
-	const phone = !useMediaQuery(SIDE_BY_SIDE);
 	const moreInBar = phone && !asPage;
 	const startRun = may.runAutomations && !problem && (
 		<Button
@@ -166,7 +180,7 @@ export function AutomationPanel({
 				{!asPage && (
 					<div className="flex h-14 shrink-0 items-center gap-2 pr-3 pl-5 max-md:pl-4">
 						<h3 className="m-0 min-w-0 flex-1 truncate font-semibold text-sm text-foreground">
-							{automation?.name ?? "Automation"}
+							{automation.name}
 						</h3>
 						{!moreInBar && more}
 					</div>
@@ -191,96 +205,85 @@ export function AutomationPanel({
 					)}
 					<Surface variant="card" padding={{ x: 3.5 }} className="flex h-12 items-center gap-2.5">
 						<span className="flex-1">
-							<RunStatus outcome={automationOutcome(standing)} />
+							<RunStatus outcome={automationOutcome(automation)} />
 						</span>
 						{stateSwitch}
 					</Surface>
 					{!active && startRun && (
 						<Text as="p" size="sm" tone="muted">
-							You can run this automation once while it's paused.
+							Starting a run keeps this automation paused.
 							{mayResume && " Choose Resume to turn routines and triggers back on."}
 						</Text>
 					)}
-					{automation && (
-						<>
-							{asPage ? (
-								<InlineInstructions
-									key={automation.instructions}
-									instructions={automation.instructions}
-									editable={mayManage}
-									onSave={(instructions) =>
-										actions.update.mutateAsync({
-											projectId: projectId,
-											automationId: automation.id,
-											json: { instructions },
-										})
-									}
-								/>
-							) : (
-								<Instructions
-									instructions={automation.instructions}
-									onEdit={mayManage ? () => setDialog({ kind: "instructions" }) : undefined}
-								/>
-							)}
-							{(["routines", "triggers"] as const).map((section) => (
-								<TriggersGroup
-									key={section}
-									section={section}
-									triggers={automation.triggers.map((trigger) => ({ key: trigger.id, trigger }))}
-									editable={mayManage}
-									onOpen={(triggerId) => setDialog({ kind: "trigger", triggerId })}
-									onAdd={() => setDialog({ kind: "new_trigger", section })}
-									headingLevel={asPage ? 2 : 3}
-								/>
-							))}
-						</>
+					{asPage ? (
+						<InlineInstructions
+							key={automation.instructions}
+							instructions={automation.instructions}
+							editable={mayManage}
+							onSave={(instructions) =>
+								actions.update.mutateAsync({
+									projectId: projectId,
+									automationId: automation.id,
+									json: { instructions },
+								})
+							}
+						/>
+					) : (
+						<Instructions
+							instructions={automation.instructions}
+							onEdit={mayManage ? () => setDialog({ kind: "instructions" }) : undefined}
+						/>
 					)}
+					{(["routines", "triggers"] as const).map((section) => (
+						<TriggersGroup
+							key={section}
+							section={section}
+							triggers={automation.triggers.map((trigger) => ({ key: trigger.id, trigger }))}
+							editable={mayManage}
+							onOpen={(triggerId) => setDialog({ kind: "trigger", triggerId })}
+							onAdd={() => setDialog({ kind: "new_trigger", section })}
+							headingLevel={asPage ? 2 : 3}
+						/>
+					))}
 					{!asPage && startRun}
 				</div>
 			</div>
-			{automation && (
-				<>
-					<Dialog
-						open={dialog?.kind === "instructions"}
-						onOpenChange={(opened) => !opened && close()}
-					>
-						{dialog?.kind === "instructions" && (
-							<InstructionsDialog
-								botName={runner?.name ?? "the bot"}
-								instructions={automation.instructions}
-								onSave={async (instructions) => {
-									await actions.update.mutateAsync({
-										projectId: projectId,
-										automationId: automation.id,
-										json: { instructions },
-									});
-									close();
-								}}
-							/>
-						)}
-					</Dialog>
-					<Dialog
-						open={dialog?.kind === "trigger" || dialog?.kind === "new_trigger"}
-						onOpenChange={(opened) => !opened && close()}
-					>
-						{(dialog?.kind === "trigger" || dialog?.kind === "new_trigger") && (
-							<AutomationTriggerDialog
-								placed={{ automation, owner }}
-								opened={dialog}
-								actions={actions}
-								done={close}
-							/>
-						)}
-					</Dialog>
-				</>
-			)}
+			<Dialog open={dialog?.kind === "instructions"} onOpenChange={(opened) => !opened && close()}>
+				{dialog?.kind === "instructions" && (
+					<InstructionsDialog
+						botName={runner?.name ?? "the bot"}
+						instructions={automation.instructions}
+						onSave={async (instructions) => {
+							await actions.update.mutateAsync({
+								projectId: projectId,
+								automationId: automation.id,
+								json: { instructions },
+							});
+							close();
+						}}
+					/>
+				)}
+			</Dialog>
+			<Dialog
+				open={dialog?.kind === "trigger" || dialog?.kind === "new_trigger"}
+				onOpenChange={(opened) => !opened && close()}
+			>
+				{(dialog?.kind === "trigger" || dialog?.kind === "new_trigger") && (
+					<AutomationTriggerDialog
+						placed={{ automation, owner }}
+						opened={dialog}
+						actions={actions}
+						done={close}
+					/>
+				)}
+			</Dialog>
 		</>
 	);
 	if (asPage) {
 		return (
 			<section aria-label="Automation" className="flex min-h-0 min-w-0 flex-1 flex-col">
 				<PageHeader
-					title={automation?.name ?? "Automation"}
+					title={automation.name}
 					parent={<OwnerPageCrumb owner={owner} page="automations" />}
 					place={{ kind: "owner", owner }}
 					actions={

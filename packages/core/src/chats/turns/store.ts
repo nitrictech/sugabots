@@ -298,14 +298,11 @@ export interface Interface {
 	 * next step finds. A turn that has ended is left as it is.
 	 */
 	readonly interrupt: (turnId: string) => Effect.Effect<{ readonly executionToTell?: string }>;
-	/**
-	 * Cancels the turns waiting in these chats, and asks the running ones to
-	 * stop, because the automation run they work for ended. A running turn another
-	 * transaction holds is skipped: its workflow is recording how it ended.
-	 * Returns the workflow executions of the waiting turns it cancelled, which
-	 * are still waiting and have to be told.
-	 */
-	readonly cancelAutomationTurns: (chatIds: readonly string[]) => Effect.Effect<readonly string[]>;
+	/** Cancel waiting work, request a stop for running turns and return the workflows to tell. */
+	readonly cancelAutomationTurns: (
+		chatIds: readonly string[],
+		phase: "stop" | "settle",
+	) => Effect.Effect<readonly string[]>;
 }
 
 export const AUTOMATION_RUN_ENDED = "The automation run has ended";
@@ -1568,39 +1565,34 @@ export const make = Effect.gen(function* () {
 				),
 			),
 
-		cancelAutomationTurns: (chatIds) =>
+		cancelAutomationTurns: (chatIds, phase) =>
 			operation(
 				"cancelAutomationTurns",
 				transaction(
 					Effect.gen(function* () {
 						if (chatIds.length === 0) return [];
 						const under = and(inArray(turn.chatId, [...chatIds]), eq(turn.askedByAutomation, true));
-						// Settlement runs in a transaction of its own, after its trigger
-						// commits, so whoever holds a waiting turn is not waiting on it.
-						const waiting = yield* query((db) =>
-							db
-								.select({ ...stateColumns, chatId: turn.chatId })
-								.from(turn)
-								.where(
-									and(
-										under,
-										or(
-											eq(turn.status, "waiting"),
-											and(eq(turn.status, "failed"), eq(turn.retrying, true)),
-										),
-									),
-								)
-								.orderBy(asc(turn.botId), asc(turn.id))
-								.for("update"),
+						const lock = (states: SQL | undefined, skipLocked = false) =>
+							query((db) =>
+								db
+									.select({ ...stateColumns, chatId: turn.chatId })
+									.from(turn)
+									.where(and(under, states))
+									.orderBy(asc(turn.botId), asc(turn.id))
+									.for("update", skipLocked ? { skipLocked: true } : undefined),
+							);
+						const waiting = or(
+							eq(turn.status, "waiting"),
+							and(eq(turn.status, "failed"), eq(turn.retrying, true)),
 						);
-						const running = yield* query((db) =>
-							db
-								.select({ ...stateColumns, chatId: turn.chatId })
-								.from(turn)
-								.where(and(under, eq(turn.status, "running")))
-								.for("update", { skipLocked: true }),
-						);
-						const executionsToTell = yield* Effect.forEach([...waiting, ...running], (row) =>
+						const running = and(eq(turn.status, "running"), isNull(turn.endRequested));
+						// Settlement can return to a busy turn. An explicit stop must reach
+						// every turn before the deletion or departure commits.
+						const turns =
+							phase === "stop"
+								? yield* lock(or(waiting, running))
+								: [...(yield* lock(waiting)), ...(yield* lock(running, true))];
+						const executionsToTell = yield* Effect.forEach(turns, (row) =>
 							Effect.gen(function* () {
 								const decided = transition(stateOf(row), TurnEvent.AutomationEnded());
 								if (decided._tag === "Refused") return [];

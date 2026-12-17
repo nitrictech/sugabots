@@ -114,7 +114,7 @@ export const make = Effect.gen(function* () {
 				if (!run) return;
 				const wasEnding = endingOf(run);
 				const ending = endingAfter(wasEnding, options.outcome);
-				if (ending) yield* turns.stopAutomationTurns([run.chatId]);
+				if (ending) yield* turns.stopAutomationTurns([run.chatId], "settle");
 				if (ending && (options.announce || !wasEnding)) {
 					yield* emit([
 						ChatEvent.AutomationWorkCancelled({
@@ -158,6 +158,14 @@ export const make = Effect.gen(function* () {
 				"stopRuns",
 				Effect.gen(function* () {
 					const running = yield* automations.beginStopping(target);
+					// The workspace lock prevents new work. Withdraw approvals and stop
+					// running turns before the change becomes visible, in turn then run order.
+					if ("automationIds" in target && running.length) {
+						yield* turns.stopAutomationTurns(
+							running.map((run) => run.chatId),
+							"stop",
+						);
+					}
 					for (const run of running) {
 						const announce = yield* automations.recordEnding(run.id, { state: "cancelled" });
 						yield* settleAfterCommit([{ chatId: run.chatId, announce }]);

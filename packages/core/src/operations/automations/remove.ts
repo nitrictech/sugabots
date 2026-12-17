@@ -5,26 +5,26 @@ import { proveCanManageProject } from "../../proofs/project-permissions.ts";
 import { named } from "../../proofs/proof.ts";
 import { proveReachesProjectAutomation } from "../../proofs/reaches-project-automation.ts";
 import { defineOperation } from "../operation.ts";
+import { underProjectsLock } from "../projects/locking.ts";
 
 export const remove = defineOperation(
 	automationsContracts["automations.remove"],
 	(principal, input) =>
 		Effect.gen(function* () {
 			const automations = yield* ProjectAutomations.Service;
-			return yield* named(
-				principal,
-				input.projectId,
-				input.automationId,
-				(principal, project, automation) =>
+			// Hold off new turns and approvals until the run cancellations commit.
+			return yield* underProjectsLock(principal, input.projectId, (lock) =>
+				named(input.projectId, input.automationId, (project, automation) =>
 					Effect.gen(function* () {
 						const { reach, target } = yield* proveReachesProjectAutomation(
-							principal,
+							lock.principal,
 							project,
 							automation,
 						);
 						const canManage = yield* proveCanManageProject(reach);
 						return yield* automations.remove(canManage, automation, target);
 					}),
+				),
 			);
 		}),
 );

@@ -70,13 +70,11 @@ export interface Interface {
 	readonly ask: (request: TurnRequest) => Effect.Effect<void>;
 	/** Interrupt this bot's unfinished replies wherever it was working. */
 	readonly stopBot: (botId: string) => Effect.Effect<void, never, Transaction>;
-	/**
-	 * Stops the automation’s turns in the chats `chatIds`, in the caller's transaction:
-	 * cancels those waiting for approvals, tells their workflows once it
-	 * commits, and drops the turns still waiting to start. A running turn is
-	 * left to finish.
-	 */
-	readonly stopAutomationTurns: (chatIds: readonly string[]) => Effect.Effect<void>;
+	/** Stop the run's own turns under the workspace lock or as the run settles after commit. */
+	readonly stopAutomationTurns: (
+		chatIds: readonly string[],
+		phase: "stop" | "settle",
+	) => Effect.Effect<void>;
 	/**
 	 * Records `work` as a system bot's turn: opens the turn, runs `work` with
 	 * its id, and completes it with the prompt size `work` measured, or fails
@@ -158,7 +156,7 @@ export const make = Effect.gen(function* () {
 					}
 				}),
 			),
-		stopAutomationTurns: (chatIds) =>
+		stopAutomationTurns: (chatIds, phase) =>
 			operation(
 				"stopAutomationTurns",
 				transaction(
@@ -166,13 +164,14 @@ export const make = Effect.gen(function* () {
 						if (chatIds.length === 0) return;
 						// Workflows waiting on approvals or a retry still hold their lanes
 						// until they hear that their turns were cancelled.
-						const stillWaiting = yield* turns.cancelAutomationTurns(chatIds);
+						const stillWaiting = yield* turns.cancelAutomationTurns(chatIds, phase);
 						yield* afterCommit(
 							Effect.forEach(stillWaiting, (executionId) => signals.cancel(executionId), {
 								discard: true,
 							}),
 						);
-						yield* lanes.dropWaiting(chatIds, [TURN_WORKFLOW], automationRequest);
+						if (phase === "settle")
+							yield* lanes.dropWaiting(chatIds, [TURN_WORKFLOW], automationRequest);
 					}),
 				),
 			),

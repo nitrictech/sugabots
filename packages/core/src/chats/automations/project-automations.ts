@@ -33,7 +33,7 @@ import type { InvalidCursor } from "@sugabots/contracts/errors/chat-reads";
 import { ApprovalNeeded, type ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { Context, Effect, Layer } from "effect";
 import type { Actor } from "../../authorization/permissions.ts";
-import { serviceOperations } from "../../database/database.ts";
+import { serviceOperations, type Transaction } from "../../database/database.ts";
 import type { Approved } from "../../proofs/approved.ts";
 import type { CallsWebhook } from "../../proofs/calls-webhook.ts";
 import type { CanRestrictBotsProject } from "../../proofs/can-restrict-bot.ts";
@@ -160,7 +160,7 @@ export interface Interface {
 		canManage: CanManageProject<P, J>,
 		automation: Named<A, string>,
 		target: ReachesProjectAutomation<P, J, A>,
-	) => Effect.Effect<void, ResourceHidden | AutomationNotFound>;
+	) => Effect.Effect<void, AutomationNotFound, Transaction>;
 	/** Adds a trigger to an automation, returning a secret made for a webhook. */
 	readonly addTrigger: <P, J, A>(
 		canManage: CanManageProject<P, J>,
