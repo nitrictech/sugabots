@@ -344,9 +344,7 @@ export const WithARoutine = meta.story({
 		await expect(await sectionRows(canvas, "Routines")).toHaveLength(2);
 		await expect(panel.getByRole("button", { name: /^Daily at 6:00/ })).toBeInTheDocument();
 		await expect(panel.getByRole("button", { name: "Start a run" })).toBeInTheDocument();
-		await expect(
-			panel.getByRole("button", { name: "More for Overnight outbound" }),
-		).toBeInTheDocument();
+		await expect(panel.getByRole("button", { name: "Automation actions" })).toBeInTheDocument();
 	},
 });
 
@@ -484,20 +482,21 @@ export const Monthly = meta.story({
 	},
 });
 
-/** ⋯ beside Start a run holds what else can be done: Duplicate, and Delete automation. */
-export const MoreMenu = meta.story({
+/** Automation actions, beside the automation's name, holds what else can be done: Rename automation, Duplicate and Delete. */
+export const AutomationActions = meta.story({
 	render: () => <StoryApp path={feedPath(overnight)} />,
 	play: async ({ canvas, userEvent }) => {
 		const panel = await openPanel(canvas);
-		await userEvent.click(
-			await panel.findByRole("button", { name: "More for Overnight outbound" }),
-		);
-		const menu = await screen.findByRole("menu");
-		await expect(within(menu).getByRole("menuitem", { name: "Rename" })).toBeInTheDocument();
-		await expect(within(menu).getByRole("menuitem", { name: "Duplicate" })).toBeInTheDocument();
-		await expect(
-			within(menu).getByRole("menuitem", { name: "Delete automation" }),
-		).toBeInTheDocument();
+		const actions = await panel.findByRole("button", { name: "Automation actions" });
+		await userEvent.hover(actions);
+		await waitFor(() => expect(screen.getByText("Automation actions")).toBeVisible());
+		await userEvent.click(actions);
+		await screen.findByRole("menu", { name: "Automation actions" });
+		await expect(screen.getAllByRole("menuitem").map((item) => item.textContent?.trim())).toEqual([
+			"Rename automation",
+			"Duplicate",
+			"Delete",
+		]);
 	},
 });
 
@@ -954,7 +953,7 @@ export const AsAnEditor = meta.story({
 			"Only someone who may change this automation can turn it on or off.",
 		);
 		await expect(panel.queryByRole("button", { name: "Start a run" })).toBeNull();
-		await expect(panel.queryByRole("button", { name: /^More for / })).toBeNull();
+		await expect(panel.queryByRole("button", { name: "Automation actions" })).toBeNull();
 		await expect(canvas.queryByRole("link", { name: "New automation" })).toBeNull();
 		await expect(panel.getByText("Daily at 6:00")).toBeInTheDocument();
 		await expect(panel.queryByRole("button", { name: /^Daily at 6:00/ })).toBeNull();

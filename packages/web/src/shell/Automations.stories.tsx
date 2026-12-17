@@ -306,6 +306,67 @@ export const Default = meta.story({
 	},
 });
 
+const renameOpenAutomation = fn<(changes: AutomationUpdate) => void>();
+
+/** Rename an open automation with its pencil or choosing Rename automation in Automation actions. */
+export const RenameOpenAutomation = meta.story({
+	beforeEach({ msw }) {
+		// The API as it keeps the automation: what is saved is what the automation is read as after.
+		let saved = outboundAutomation;
+		msw.use(
+			http.patch(`${API}/projects/:projectId/automations/${outbound.id}`, async ({ request }) => {
+				const { changes } = (await request.json()) as { changes: AutomationUpdate };
+				renameOpenAutomation(changes);
+				saved = { ...saved, ...changes };
+				return HttpResponse.json({ automation: saved, secrets: [] });
+			}),
+			http.get(`${API}/projects/:projectId/automations`, ({ params }) =>
+				HttpResponse.json(
+					params.projectId === growthDesk.defaultProjectId ? [saved, renewalsAutomation] : [],
+				),
+			),
+		);
+	},
+	play: async ({ canvas, userEvent }) => {
+		const page = within(await canvas.findByRole("region", { name: "Automation" }));
+		const actions = await page.findByRole("button", { name: "Automation actions" });
+		const startFromMenu = async () => {
+			await userEvent.click(actions);
+			await userEvent.click(await screen.findByRole("menuitem", { name: "Rename automation" }));
+			await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+			await waitFor(() =>
+				expect(page.getByRole("textbox", { name: "Automation name" })).toHaveFocus(),
+			);
+		};
+		const titleButton = () =>
+			page.getByRole("button", { name: `${outboundAutomation.name}, rename automation` });
+		await userEvent.click(titleButton());
+		const input = page.getByRole("textbox", { name: "Automation name" });
+		await expect(input).toHaveFocus();
+		await expect(input).toHaveValue(outboundAutomation.name);
+		await userEvent.keyboard("{Escape}");
+		await waitFor(() => expect(titleButton()).toHaveFocus());
+		await startFromMenu();
+		await userEvent.keyboard("{Escape}");
+		await waitFor(() => expect(actions).toHaveFocus());
+		await startFromMenu();
+		await userEvent.keyboard("{Enter}");
+		await expect(renameOpenAutomation).not.toHaveBeenCalled();
+		await userEvent.click(titleButton());
+		await userEvent.keyboard("Overnight leads{Enter}");
+		await expect(await page.findByRole("heading", { name: "Overnight leads" })).toBeVisible();
+		// Saved once, as the new name: Enter on the unchanged one sent nothing.
+		await expect(renameOpenAutomation).toHaveBeenCalledTimes(1);
+		await expect(renameOpenAutomation).toHaveBeenCalledWith({ name: "Overnight leads" });
+	},
+});
+
+/** The same rename controls work on a phone, where the menu also holds Start a run. */
+export const RenameOpenAutomationOnAPhone = meta.story({
+	...RenameOpenAutomation.input,
+	globals: { viewport: { value: "mobile1" } },
+});
+
 const editedInstructions = `${outboundAutomation.instructions} Skip weekends.`;
 
 /** The automation's instructions, written straight into on its page and saved once the box is left. */

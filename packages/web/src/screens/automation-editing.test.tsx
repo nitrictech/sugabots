@@ -625,7 +625,7 @@ describe("a bot's automations", () => {
 		);
 		const { panel } = await openPanel(webhook);
 
-		fireEvent.click(within(panel).getByRole("button", { name: "More for Morning brief" }));
+		fireEvent.click(within(panel).getByRole("button", { name: "Automation actions" }));
 		fireEvent.click(await screen.findByRole("menuitem", { name: "Duplicate" }));
 
 		await waitFor(() =>
@@ -748,7 +748,7 @@ describe("a bot's automations", () => {
 		// Its bot already has one copy, so this one takes the next name.
 		const { router, panel } = await openPanel(morningBrief, [firstCopy.automation]);
 
-		fireEvent.click(within(panel).getByRole("button", { name: "More for Morning brief" }));
+		fireEvent.click(within(panel).getByRole("button", { name: "Automation actions" }));
 		fireEvent.click(await screen.findByRole("menuitem", { name: "Duplicate" }));
 
 		await waitFor(() =>
@@ -793,9 +793,7 @@ describe("a bot's automations", () => {
 		client.api.automations.run.mockReturnValue(Effect.void);
 		const { panel } = await openPanel(churnReport);
 
-		fireEvent.click(
-			within(panel).getByRole("button", { name: `More for ${churnReport.automation.name}` }),
-		);
+		fireEvent.click(within(panel).getByRole("button", { name: "Automation actions" }));
 		fireEvent.click(await screen.findByRole("menuitem", { name: "Start a run" }));
 
 		await waitFor(() =>
@@ -961,8 +959,8 @@ describe("a bot's automations", () => {
 		client.api.automations.remove.mockReturnValue(Effect.void);
 		const { router, panel } = await openPanel(morningBrief);
 
-		fireEvent.click(within(panel).getByRole("button", { name: "More for Morning brief" }));
-		fireEvent.click(await screen.findByRole("menuitem", { name: "Delete automation" }));
+		fireEvent.click(within(panel).getByRole("button", { name: "Automation actions" }));
+		fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
 		const confirm = await screen.findByRole("dialog", { name: "Delete Morning brief?" });
 		expect(client.api.automations.remove).not.toHaveBeenCalled();
 		fireEvent.click(within(confirm).getByRole("button", { name: "Delete" }));
@@ -997,7 +995,7 @@ describe("a bot's automations", () => {
 		const { panel } = await openPanel(morningBrief);
 
 		expect(within(panel).queryByRole("button", { name: "Start a run" })).toBeNull();
-		expect(within(panel).queryByRole("button", { name: /^More for / })).toBeNull();
+		expect(within(panel).queryByRole("button", { name: "Automation actions" })).toBeNull();
 		expect(screen.queryByRole("link", { name: "New automation" })).toBeNull();
 		expect(
 			within(panel).getByRole("switch", { name: "Automation on" }).hasAttribute("data-disabled"),

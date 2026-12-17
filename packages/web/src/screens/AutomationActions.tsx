@@ -1,6 +1,14 @@
 import { MAX_AUTOMATION_NAME_CHARACTERS } from "@sugabots/contracts";
-import { CircleAlert, Copy, Ellipsis, Pencil, Trash2 } from "lucide-react";
-import { type FormEvent, type ReactNode, useId, useState } from "react";
+import { CircleAlert, Copy, Ellipsis, Pencil, Play, Trash2 } from "lucide-react";
+import {
+	type ComponentProps,
+	type FormEvent,
+	type ReactNode,
+	type Ref,
+	useId,
+	useRef,
+	useState,
+} from "react";
 import { failureMessage } from "@/lib/failure.ts";
 import { useSaving } from "@/lib/saving.ts";
 import { DeleteDialog } from "@/ui/patterns/delete-dialog.tsx";
@@ -22,18 +30,107 @@ import {
 import { Field, FieldLabel } from "@/ui/primitives/field.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { Input } from "@/ui/primitives/input.tsx";
+import { Row } from "@/ui/primitives/layout.tsx";
+import { AutomationNameInput } from "./AutomationNameInput.tsx";
+
+type StartRunAction = { start: () => void; pending: boolean };
+
+/** A manager can rename an open automation from the pencil or its actions menu. */
+export function AutomationTitle({
+	heading,
+	name,
+	run,
+	onRename,
+	onDelete,
+	children,
+}: {
+	heading: ReactNode;
+	name: string;
+	/** On a phone, Start a run shares the page's actions menu. */
+	run?: StartRunAction;
+	onRename: (name: string) => Promise<unknown>;
+	onDelete: () => void;
+	children?: ReactNode;
+}) {
+	const [editing, setEditing] = useState<{ name: string; from: "pencil" | "menu" }>();
+	const renameButton = useRef<HTMLButtonElement>(null);
+	const actionsButton = useRef<HTMLButtonElement>(null);
+	const input = useRef<HTMLInputElement>(null);
+
+	let title: ReactNode;
+	if (editing) {
+		title = (
+			<div className="min-w-0">
+				<div className="sr-only">{heading}</div>
+				<AutomationNameInput
+					input={input}
+					initialName={editing.name}
+					onRename={onRename}
+					onFinish={(returnFocus) => {
+						setEditing(undefined);
+						if (!returnFocus) return;
+						const trigger = editing.from === "pencil" ? renameButton : actionsButton;
+						requestAnimationFrame(() => {
+							if (document.activeElement === document.body) trigger.current?.focus();
+						});
+					}}
+				/>
+			</div>
+		);
+	} else {
+		title = (
+			<>
+				{heading}
+				<IconButton
+					ref={renameButton}
+					label={`${name}, rename automation`}
+					size="icon-xs"
+					onClick={() => setEditing({ name, from: "pencil" })}
+				>
+					<Pencil aria-hidden />
+				</IconButton>
+			</>
+		);
+	}
+	return (
+		<Row gap={1.5} className="min-w-0">
+			{title}
+			<AutomationActions
+				label="Automation actions"
+				inHeader
+				buttonRef={actionsButton}
+				run={run}
+				finalFocus={editing !== undefined ? input : undefined}
+				onRename={() => setEditing({ name, from: "menu" })}
+				onDelete={onDelete}
+			>
+				{children}
+			</AutomationActions>
+		</Row>
+	);
+}
 
 /**
- * An automation's ⋯ and its menu, in its row: Rename automation and Delete for
- * those who may, with anything else, such as Duplicate, between.
+ * An automation's ⋯ and its menu, the same in its row and on its page: Rename
+ * automation and Delete for those who may, with anything else, such as
+ * Duplicate, between.
  */
 export function AutomationActions({
 	label,
+	inHeader = false,
+	buttonRef,
+	finalFocus,
+	run,
 	onRename,
 	onDelete,
 	children,
 }: {
 	label: string;
+	inHeader?: boolean;
+	/** The ⋯ itself, which an open automation's title returns focus to once a rename ends. */
+	buttonRef?: Ref<HTMLButtonElement>;
+	finalFocus?: ComponentProps<typeof DropdownMenuContent>["finalFocus"];
+	run?: StartRunAction;
 	onRename?: () => void;
 	onDelete?: () => void;
 	children?: ReactNode;
@@ -44,12 +141,22 @@ export function AutomationActions({
 				label="Automation actions"
 				aria-label={label}
 				shape="square"
-				size="icon-lg"
-				render={<DropdownMenuTrigger />}
+				floatsOnPhone={inHeader}
+				render={<DropdownMenuTrigger ref={buttonRef} />}
 			>
 				<Ellipsis aria-hidden />
 			</IconButton>
-			<DropdownMenuContent aria-label="Automation actions" align="end" className="w-auto">
+			<DropdownMenuContent
+				aria-label="Automation actions"
+				align="end"
+				className="w-auto"
+				finalFocus={finalFocus}
+			>
+				{run && (
+					<DropdownMenuItem disabled={run.pending} onClick={run.start}>
+						<Play aria-hidden /> Start a run
+					</DropdownMenuItem>
+				)}
 				{onRename && (
 					<DropdownMenuItem onClick={onRename}>
 						<Pencil aria-hidden /> Rename automation
@@ -58,7 +165,7 @@ export function AutomationActions({
 				{children}
 				{onDelete && (
 					<>
-						{(onRename || children) && <DropdownMenuSeparator />}
+						{(run || onRename || children) && <DropdownMenuSeparator />}
 						<DropdownMenuItem variant="destructive" onClick={onDelete}>
 							<Trash2 aria-hidden /> Delete
 						</DropdownMenuItem>
