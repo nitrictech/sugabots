@@ -299,11 +299,17 @@ export interface Interface {
 	 */
 	readonly interrupt: (turnId: string) => Effect.Effect<{ readonly executionToTell?: string }>;
 	/** Cancel waiting work, request a stop for running turns and return the workflows to tell. */
-	readonly cancelAutomationTurns: (
-		chatIds: readonly string[],
-		phase: "stop" | "settle",
-	) => Effect.Effect<readonly string[]>;
+	readonly cancelTurns: (work: Cancellation) => Effect.Effect<readonly string[]>;
 }
+
+/** A deleted bot stops everywhere, including outside the runs it started. */
+export type Cancellation =
+	| {
+			readonly kind: "removal";
+			readonly runChatIds: readonly string[];
+			readonly deletedBotId: string | undefined;
+	  }
+	| { readonly kind: "settlement"; readonly runChatId: string };
 
 export const AUTOMATION_RUN_ENDED = "The automation run has ended";
 
@@ -498,6 +504,23 @@ export const make = Effect.gen(function* () {
 				yield* emit([endAnnouncement({ turnId, finishedAt, ...reply }, ended)]);
 			}
 			return ended;
+		});
+
+	const stopTurn = (
+		{ id, chatId }: { id: string; chatId: string },
+		state: TurnState,
+		event: Extract<TurnEvent, { _tag: "Interrupt" | "AutomationEnded" }>,
+	) =>
+		Effect.gen(function* () {
+			const decided = transition(state, event);
+			if (decided._tag === "Refused") return;
+			const writtenAt = yield* write(id, decided.state);
+			if (decided.followUp?._tag === "AnnounceCancelRequest") {
+				yield* emit([ChatEvent.TurnInterruptRequested({ chatId, turnId: id })]);
+			}
+			if (decided.followUp?._tag !== "End") return;
+			yield* endRun(id, decided.state, decided.followUp.userMessage, writtenAt);
+			return state.executionId ?? undefined;
 		});
 
 	const abandon = (
@@ -1527,16 +1550,8 @@ export const make = Effect.gen(function* () {
 								.for("update"),
 						);
 						if (!locked) return {};
-						const decided = transition(stateOf(locked), TurnEvent.Interrupt());
-						if (decided._tag === "Refused") return {};
-						const writtenAt = yield* write(locked.id, decided.state);
-						if (decided.followUp?._tag === "AnnounceCancelRequest") {
-							yield* emit([ChatEvent.TurnInterruptRequested({ chatId: locked.chatId, turnId })]);
-							return {};
-						}
-						if (decided.followUp?._tag !== "End") return {};
-						yield* endRun(locked.id, decided.state, decided.followUp.userMessage, writtenAt);
-						return locked.executionId ? { executionToTell: locked.executionId } : {};
+						const executionToTell = yield* stopTurn(locked, stateOf(locked), TurnEvent.Interrupt());
+						return executionToTell ? { executionToTell } : {};
 					}),
 				),
 			),
@@ -1565,17 +1580,24 @@ export const make = Effect.gen(function* () {
 				),
 			),
 
-		cancelAutomationTurns: (chatIds, phase) =>
+		cancelTurns: (work) =>
 			operation(
-				"cancelAutomationTurns",
+				"cancelTurns",
 				transaction(
 					Effect.gen(function* () {
-						if (chatIds.length === 0) return [];
-						const under = and(inArray(turn.chatId, [...chatIds]), eq(turn.askedByAutomation, true));
+						const chatIds = work.kind === "settlement" ? [work.runChatId] : work.runChatIds;
+						const deletedBotId = work.kind === "removal" ? work.deletedBotId : undefined;
+						if (!deletedBotId && chatIds.length === 0) return [];
+						// Lock the deleted bot and any helpers together in bot order. A member's
+						// own question in a run chat is separate from the run.
+						const under = or(
+							deletedBotId ? eq(turn.botId, deletedBotId) : undefined,
+							and(inArray(turn.chatId, [...chatIds]), eq(turn.askedByAutomation, true)),
+						);
 						const lock = (states: SQL | undefined, skipLocked = false) =>
 							query((db) =>
 								db
-									.select({ ...stateColumns, chatId: turn.chatId })
+									.select({ ...stateColumns, chatId: turn.chatId, botId: turn.botId })
 									.from(turn)
 									.where(and(under, states))
 									.orderBy(asc(turn.botId), asc(turn.id))
@@ -1589,28 +1611,17 @@ export const make = Effect.gen(function* () {
 						// Settlement can return to a busy turn. An explicit stop must reach
 						// every turn before the deletion or departure commits.
 						const turns =
-							phase === "stop"
+							work.kind === "removal"
 								? yield* lock(or(waiting, running))
 								: [...(yield* lock(waiting)), ...(yield* lock(running, true))];
-						const executionsToTell = yield* Effect.forEach(turns, (row) =>
-							Effect.gen(function* () {
-								const decided = transition(stateOf(row), TurnEvent.AutomationEnded());
-								if (decided._tag === "Refused") return [];
-								const writtenAt = yield* write(row.id, decided.state);
-								if (decided.followUp?._tag === "AnnounceCancelRequest") {
-									yield* emit([
-										ChatEvent.TurnInterruptRequested({
-											chatId: row.chatId,
-											turnId: row.id,
-										}),
-									]);
-								}
-								if (decided.followUp?._tag !== "End") return [];
-								yield* endRun(row.id, decided.state, decided.followUp.userMessage, writtenAt);
-								return row.executionId ? [row.executionId] : [];
-							}),
-						);
-						return executionsToTell.flat();
+						const executionsToTell: string[] = [];
+						for (const row of turns) {
+							const event =
+								row.botId === deletedBotId ? TurnEvent.Interrupt() : TurnEvent.AutomationEnded();
+							const execution = yield* stopTurn(row, stateOf(row), event);
+							if (execution) executionsToTell.push(execution);
+						}
+						return executionsToTell;
 					}),
 				),
 			),
@@ -1995,7 +2006,7 @@ function stateOf(row: {
  *    row last, to post the result there, holding only the run's own turns
  *    and lanes, which a post in the feed never takes.
  * 1. An automation run's settlement lock (`lockAutomationSettlement`), which
- *    settling the run takes before it ends the run's turns (`cancelAutomationTurns`),
+ *    settling the run takes before it ends the run's turns (`cancelTurns`),
  *    and admitting work into the run before it opens a turn.
  * 2. The workspace's row: `FOR SHARE` to park calls for approval, ordered
  *    with deletion, which holds the row `FOR NO KEY UPDATE` until it has

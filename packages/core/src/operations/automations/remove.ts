@@ -22,7 +22,7 @@ export const remove = defineOperation(
 							automation,
 						);
 						const canManage = yield* proveCanManageProject(reach);
-						return yield* automations.remove(canManage, automation, target);
+						return yield* automations.remove(lock, canManage, target);
 					}),
 				),
 			);

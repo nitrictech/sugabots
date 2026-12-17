@@ -12,6 +12,7 @@ import type { CommittedEvent } from "../../database/events/outbox.ts";
 import {
 	automationRun,
 	bot,
+	botManager,
 	laneRequest,
 	message,
 	placedChat,
@@ -528,33 +529,40 @@ describe.skipIf(!process.env.DATABASE_URL)("automation settlement, against Postg
 		return outcome;
 	}
 
-	it("stops a busy helper on deletion and keeps the run's messages", async () => {
-		const { accepted, run, helperTurn, askingMessageId } = await aRunWithHelper();
-		const helper = await drive(prepareTurn(helperTurn));
-		const admin = await signedIn(memberId);
-		await withLockedTurn(helper.turnId, () =>
-			call(admin, "automations.remove", { projectId, automationId: run.automationId }),
-		);
+	it.each(["automation", "bot"] as const)(
+		"stops a busy helper and keeps run messages when the %s is deleted",
+		async (deleted) => {
+			const { accepted, run, helperTurn, askingMessageId } = await aRunWithHelper();
+			const helper = await drive(prepareTurn(helperTurn));
+			const admin = await signedIn(memberId);
+			if (deleted === "bot")
+				await onDatabase((db) => db.insert(botManager).values({ workspaceId, botId, memberId }));
+			await withLockedTurn(helper.turnId, () =>
+				deleted === "bot"
+					? call(admin, "bots.remove", { botId })
+					: call(admin, "automations.remove", { projectId, automationId: run.automationId }),
+			);
 
-		expect(await runs.standing(helper.turnId)).toEqual({ _tag: "StopRequested" });
-		await expect(
-			drive(
-				recordToolCall(helper, {
-					toolCallId: "send-after-deletion",
-					tool: "send_report",
-					input: {},
-					writeOrDelete: true,
-				}),
-			),
-		).rejects.toMatchObject({ _tag: "TurnEnded" });
-		await drive(endTurn(helper, { kind: "cancelled" }));
-		expect(await executionOf(run.runId)).toMatchObject({ state: "cancelled" });
-		const page = await asMember(call, memberId).messages(accepted.chatId);
-		expect(page.items).toContainEqual({
-			kind: "message",
-			message: expect.objectContaining({ id: askingMessageId }),
-		});
-	});
+			expect(await runs.standing(helper.turnId)).toEqual({ _tag: "StopRequested" });
+			await expect(
+				drive(
+					recordToolCall(helper, {
+						toolCallId: "send-after-deletion",
+						tool: "send_report",
+						input: {},
+						writeOrDelete: true,
+					}),
+				),
+			).rejects.toMatchObject({ _tag: "TurnEnded" });
+			await drive(endTurn(helper, { kind: "cancelled" }));
+			expect(await executionOf(run.runId)).toMatchObject({ state: "cancelled" });
+			const page = await asMember(call, memberId).messages(accepted.chatId);
+			expect(page.items).toContainEqual({
+				kind: "message",
+				message: expect.objectContaining({ id: askingMessageId }),
+			});
+		},
+	);
 
 	it("settles without waiting on the Compaction bot compacting the run's chat", async () => {
 		const { accepted, run } = await aRunningRun();

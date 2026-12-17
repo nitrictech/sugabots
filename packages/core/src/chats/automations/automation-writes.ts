@@ -32,6 +32,7 @@ import { type Database, query, transaction } from "../../database/database.ts";
 import type * as schema from "../../database/schema.ts";
 import { automation, automationTrigger, connector } from "../../database/schema.ts";
 import { administers } from "../../proofs/facts.ts";
+import type { HoldsWorkspaceLock } from "../../proofs/workspace-lock.ts";
 import { Secrets } from "../../secrets/secrets.ts";
 import { inWorkspaceUnderMembershipLock } from "../../workspaces/membership/member-reads.ts";
 import { makeAcceptTrigger } from "./acceptance.ts";
@@ -425,11 +426,11 @@ export const makeAutomationWrites = Effect.gen(function* () {
 				}),
 			),
 
-		remove: (scope: Scope) =>
+		remove: <P, W>(lock: HoldsWorkspaceLock<P, W>, scope: Scope) =>
 			Effect.gen(function* () {
 				yield* lockTriggers(scope.automationId);
 				// Settlement locks the run before it updates the automation on a second failure.
-				yield* settlement.stopRuns({ automationIds: [scope.automationId] });
+				yield* settlement.stopForRemoval(lock, { automationIds: [scope.automationId] });
 				if (!(yield* store.remove(scope))) return yield* new AutomationNotFound();
 			}),
 

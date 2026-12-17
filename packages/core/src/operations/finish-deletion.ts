@@ -53,7 +53,7 @@ export const finishDeletion = (principal: Principal, workspaceId: string, target
 							case "bot":
 								return yield* (yield* Bots.Service).finishRemoval(proof);
 							case "membership":
-								return yield* (yield* Membership.Service).finishRemoval(proof);
+								return yield* (yield* Membership.Service).finishRemoval(lock, proof);
 							case "project":
 								return yield* (yield* Projects.Service).remove(proof);
 						}

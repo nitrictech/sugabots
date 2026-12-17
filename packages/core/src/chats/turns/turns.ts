@@ -29,15 +29,9 @@ import type {
 import type { ConnectorToolsUnavailable } from "@sugabots/contracts/errors/connectors";
 import type { ActionForbidden, ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import type { DomainError, UserText } from "@sugabots/errors";
-import { and, asc, eq, inArray, or, type SQLWrapper, sql } from "drizzle-orm";
+import { and, eq, inArray, or, type SQLWrapper, sql } from "drizzle-orm";
 import { Cause, Context, Effect, Exit, Layer, Option } from "effect";
-import {
-	afterCommit,
-	query,
-	serviceOperations,
-	type Transaction,
-	transaction,
-} from "../../database/database.ts";
+import { afterCommit, query, serviceOperations, transaction } from "../../database/database.ts";
 import {
 	ACTIVE_TURN_STATUSES,
 	fileEditRequest,
@@ -68,13 +62,8 @@ export interface Interface {
 	 * `TurnRequests.admission`).
 	 */
 	readonly ask: (request: TurnRequest) => Effect.Effect<void>;
-	/** Interrupt this bot's unfinished replies wherever it was working. */
-	readonly stopBot: (botId: string) => Effect.Effect<void, never, Transaction>;
-	/** Stop the run's own turns under the workspace lock or as the run settles after commit. */
-	readonly stopAutomationTurns: (
-		chatIds: readonly string[],
-		phase: "stop" | "settle",
-	) => Effect.Effect<void>;
+	/** Stop turns of a deleted bot and helpers working on a run that is ending. */
+	readonly stopTurns: (work: TurnStore.Cancellation) => Effect.Effect<void>;
 	/**
 	 * Records `work` as a system bot's turn: opens the turn, runs `work` with
 	 * its id, and completes it with the prompt size `work` measured, or fails
@@ -139,39 +128,21 @@ export const make = Effect.gen(function* () {
 
 	return {
 		ask: (request) => operation("ask", turns.ask(request)),
-		stopBot: (botId) =>
+		stopTurns: (work) =>
 			operation(
-				"stopBot",
-				Effect.gen(function* () {
-					const work = yield* query((db) =>
-						db
-							.select({ id: turn.id })
-							.from(turn)
-							.where(and(eq(turn.botId, botId), or(isActive, eq(turn.retrying, true))))
-							.orderBy(asc(turn.id)),
-					);
-					for (const { id } of work) {
-						const { executionToTell } = yield* turns.interrupt(id);
-						if (executionToTell) yield* afterCommit(signals.cancel(executionToTell));
-					}
-				}),
-			),
-		stopAutomationTurns: (chatIds, phase) =>
-			operation(
-				"stopAutomationTurns",
+				"stopTurns",
 				transaction(
 					Effect.gen(function* () {
-						if (chatIds.length === 0) return;
 						// Workflows waiting on approvals or a retry still hold their lanes
 						// until they hear that their turns were cancelled.
-						const stillWaiting = yield* turns.cancelAutomationTurns(chatIds, phase);
+						const stillWaiting = yield* turns.cancelTurns(work);
 						yield* afterCommit(
 							Effect.forEach(stillWaiting, (executionId) => signals.cancel(executionId), {
 								discard: true,
 							}),
 						);
-						if (phase === "settle")
-							yield* lanes.dropWaiting(chatIds, [TURN_WORKFLOW], automationRequest);
+						if (work.kind === "settlement")
+							yield* lanes.dropWaiting([work.runChatId], [TURN_WORKFLOW], automationRequest);
 					}),
 				),
 			),

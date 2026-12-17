@@ -50,6 +50,7 @@ import type {
 	ReachesProjectAutomation,
 } from "../../proofs/reaches-project-automation.ts";
 import type { SignedInUser } from "../../proofs/signed-in-user.ts";
+import type { HoldsWorkspaceLock } from "../../proofs/workspace-lock.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { ChatStore } from "../store/store.ts";
 import { type FenceRefusal, holdTurnOf } from "../turns/turns.ts";
@@ -156,9 +157,9 @@ export interface Interface {
 		{ automation: RestrictableAutomation; secrets: readonly [] },
 		ResourceHidden | AutomationNotFound | AutomationNameTaken | InvalidRoutineSchedule
 	>;
-	readonly remove: <P, J, A>(
+	readonly remove: <P, W, J, A>(
+		lock: HoldsWorkspaceLock<P, W>,
 		canManage: CanManageProject<P, J>,
-		automation: Named<A, string>,
 		target: ReachesProjectAutomation<P, J, A>,
 	) => Effect.Effect<void, AutomationNotFound, Transaction>;
 	/** Adds a trigger to an automation, returning a secret made for a webhook. */
@@ -368,8 +369,8 @@ export const make = Effect.gen(function* () {
 					),
 			),
 
-		remove: (canManage, _automation, target) =>
-			operation("remove", writes.remove(automationScope(target, canManage.member.actor))),
+		remove: (lock, canManage, target) =>
+			operation("remove", writes.remove(lock, automationScope(target, canManage.member.actor))),
 
 		addTrigger: (canManage, _automation, target, input) =>
 			operation(

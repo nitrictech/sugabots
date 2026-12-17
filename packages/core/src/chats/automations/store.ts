@@ -72,6 +72,7 @@ export interface Interface {
 	readonly remove: (scope: Scope) => Effect.Effect<boolean, never, Transaction>;
 	/** Cancel queued runs and return the active runs whose turns must stop. */
 	readonly beginStopping: (
+		workspaceId: string,
 		target: StopTarget,
 	) => Effect.Effect<readonly Pick<schema.RunRow, "id" | "chatId">[], never, Transaction>;
 	/** Adds `triggers` to the automation `scope` names, in order. */
@@ -217,31 +218,28 @@ export const make = Effect.gen(function* () {
 			]);
 		});
 
-	const cancelQueued = (where: SQL) =>
-		Effect.gen(function* () {
-			const cancelled = yield* query((db) =>
-				db
-					.update(automationRun)
-					.set({ state: "cancelled", finishedAt: sql`now()` })
-					.where(and(where, eq(automationRun.state, "queued")))
-					.returning(),
-			);
-			for (const run of cancelled) {
-				yield* announceEnded(run);
-				yield* runs.settled({ automationId: run.automationId, runId: run.id });
-			}
-		});
-
 	return Service.of({
-		beginStopping: (target) =>
+		beginStopping: (workspaceId, target) =>
 			operation(
 				"beginStopping",
 				Effect.gen(function* () {
-					const affected =
+					const affected = and(
+						eq(automationRun.workspaceId, workspaceId),
 						"botId" in target
 							? eq(automationRun.botId, target.botId)
-							: inArray(automationRun.automationId, target.automationIds);
-					yield* cancelQueued(affected);
+							: inArray(automationRun.automationId, target.automationIds),
+					);
+					const cancelled = yield* query((db) =>
+						db
+							.update(automationRun)
+							.set({ state: "cancelled", finishedAt: sql`now()` })
+							.where(and(affected, eq(automationRun.state, "queued")))
+							.returning(),
+					);
+					for (const run of cancelled) {
+						yield* announceEnded(run);
+						yield* runs.settled({ automationId: run.automationId, runId: run.id });
+					}
 					return yield* query((db) =>
 						db
 							.select({ id: automationRun.id, chatId: automationRun.chatId })
