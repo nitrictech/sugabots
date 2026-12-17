@@ -7,7 +7,6 @@
 	"exports": {
 		"./accounting/model-requests": "./src/accounting/model-requests.ts",
 		"./accounts/accounts": "./src/accounts/accounts.ts",
-		"./authentication/page": "./src/authentication/page.ts",
 		"./authentication/session": "./src/authentication/session.ts",
 		"./authentication/system-work": "./src/authentication/system-work.ts",
 		"./authentication/turn": "./src/authentication/turn.ts",

@@ -5,6 +5,18 @@
  * the same theme, so the pieces live here, beside each other.
  */
 
+import { Schema } from "effect";
+import { MAX_URL_CHARACTERS } from "./urls.ts";
+
+/** Where the web app opens a page address with the viewer's own session. */
+export const PAGE_VIEWER_PATH = "/files/preview";
+
+/** One URL-safe path segment, with exactly the four parts of an encrypted secret. */
+export const pageTokenSchema = Schema.String.check(
+	Schema.isMaxLength(MAX_URL_CHARACTERS),
+	Schema.isPattern(/^[\w-]+\.[\w-]+\.[\w-]+\.[\w-]+$/),
+);
+
 /** Inline code and styles, scripts from one CDN, and data the page embeds; nothing else fetched. */
 export const PAGE_CONTENT_POLICY = [
 	"default-src 'none'",
@@ -15,6 +27,9 @@ export const PAGE_CONTENT_POLICY = [
 	"media-src data: blob:",
 	"form-action 'none'",
 ].join("; ");
+
+/** The isolated frame sends its parent a private port to receive this page's HTML. */
+export const PAGE_READY_MESSAGE = "sugabots:page-ready";
 
 /** The `type` of the message a page posts its parent with its height. */
 export const PAGE_HEIGHT_MESSAGE = "sugabots:frame-height";

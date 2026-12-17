@@ -222,13 +222,11 @@ describe("reach and what it permits", () => {
 			const webhook = await as.webhook(a.workspace, a.project);
 			const sleep = who.computerSleep;
 			const compaction = await as.compaction(a.chat, a.pub.id);
-			const page = await as.page(a.chat, a.ed);
 			expect(await reachesProject(run, a.project)).toBe("ok");
 			expect(await reachesProject(run, a.otherProject)).toBe("ResourceHidden");
 			expect(await reachesProject(webhook, a.project)).toBe("ResourceHidden");
 			expect(await reachesProject(sleep, a.project)).toBe("ResourceHidden");
 			expect(await reachesProject(compaction, a.project)).toBe("ResourceHidden");
-			expect(await reachesProject(page, a.project)).toBe("ResourceHidden");
 		});
 	});
 
@@ -345,9 +343,9 @@ describe("reach and what it permits", () => {
 					),
 				),
 			);
-		const { admin, ed, vi, erin, pubForAdmin, pubForEd, run, page } = who;
+		const { admin, ed, vi, erin, pubForAdmin, pubForEd, run } = who;
 		expect(
-			await outcomesFor({ admin, ed, vi, erin, pubForAdmin, pubForEd, run, page }, (principal) =>
+			await outcomesFor({ admin, ed, vi, erin, pubForAdmin, pubForEd, run }, (principal) =>
 				manages(principal, a.chat),
 			),
 		).toEqual({
@@ -358,7 +356,6 @@ describe("reach and what it permits", () => {
 			pubForAdmin: "ok",
 			pubForEd: "ActionForbidden",
 			run: "ActionForbidden",
-			page: "ResourceHidden",
 		});
 		expect(await manages(ed, a.pubChat)).toBe("ok");
 		expect(await manages(admin, a.pubChat)).toBe("ok");
@@ -389,7 +386,6 @@ describe("reach and what it permits", () => {
 			webhook,
 			computerSleep,
 			compaction,
-			page,
 		} = who;
 		expect(
 			await outcomesFor(
@@ -405,7 +401,6 @@ describe("reach and what it permits", () => {
 					webhook,
 					computerSleep,
 					compaction,
-					page,
 				},
 				(principal) => reads(principal, a.project, connectorId),
 			),
@@ -421,7 +416,6 @@ describe("reach and what it permits", () => {
 			webhook: "ResourceHidden",
 			computerSleep: "ResourceHidden",
 			compaction: "ResourceHidden",
-			page: "ResourceHidden",
 		});
 		expect(await reads(admin, a.otherProject, connectorId)).toBe("ResourceHidden");
 		expect(await reads(admin, a.project, crypto.randomUUID())).toBe("ResourceHidden");
@@ -439,7 +433,7 @@ describe("reach and what it permits", () => {
 					named(projectId, (project) => proveCanJoinProject(lock, project).pipe(Effect.asVoid)),
 				),
 			);
-		const { ed, erin, outsider, edsAssistant, pubForEd, run, webhook, page } = who;
+		const { ed, erin, outsider, edsAssistant, pubForEd, run, webhook } = who;
 
 		expect(await join(erin, publicProject)).toBe("ok");
 		expect(await join(edsAssistant, publicProject)).toBe("ok");
@@ -450,7 +444,6 @@ describe("reach and what it permits", () => {
 		expect(await join(pubForEd, a.project)).toBe("ActionForbidden");
 		expect(await join(run, a.project)).toBe("ActionForbidden");
 		expect(await join(webhook, a.project)).toBe("ResourceHidden");
-		expect(await join(page, a.project)).toBe("ResourceHidden");
 		expect(await join(ed, a.pub.defaultProject)).toBe("ResourceHidden");
 	});
 
@@ -467,11 +460,9 @@ describe("reach and what it permits", () => {
 					),
 				),
 			);
-		const { ed, vi, admin, erin, pubForEd, edsAssistant, run, page } = who;
+		const { ed, vi, admin, erin, pubForEd, edsAssistant, run } = who;
 
-		expect(
-			await outcomesFor({ ed, vi, admin, erin, pubForEd, edsAssistant, run, page }, leave),
-		).toEqual({
+		expect(await outcomesFor({ ed, vi, admin, erin, pubForEd, edsAssistant, run }, leave)).toEqual({
 			ed: "ok",
 			vi: "ok",
 			admin: "ActionForbidden",
@@ -479,7 +470,6 @@ describe("reach and what it permits", () => {
 			pubForEd: "ActionForbidden",
 			edsAssistant: "ok",
 			run: "ActionForbidden",
-			page: "ResourceHidden",
 		});
 	});
 
@@ -526,10 +516,10 @@ describe("reach and what it permits", () => {
 
 	it("proves who may start automation runs in a project", async () => {
 		const { a } = world;
-		const { ed, admin, vi, erin, pubForEd, helperInK, run, webhook, computerSleep, page } = who;
+		const { ed, admin, vi, erin, pubForEd, helperInK, run, webhook, computerSleep } = who;
 		expect(
 			await outcomesFor(
-				{ ed, admin, vi, erin, pubForEd, helperInK, run, webhook, computerSleep, page },
+				{ ed, admin, vi, erin, pubForEd, helperInK, run, webhook, computerSleep },
 				(principal) =>
 					outcome(
 						named(principal, a.project, (principal, project) =>
@@ -550,7 +540,6 @@ describe("reach and what it permits", () => {
 			run: "ActionForbidden",
 			webhook: "ResourceHidden",
 			computerSleep: "ResourceHidden",
-			page: "ResourceHidden",
 		});
 	});
 
@@ -567,7 +556,6 @@ describe("reach and what it permits", () => {
 			run,
 			webhook,
 			computerSleep,
-			page,
 		} = who;
 		expect(
 			await outcomesFor(
@@ -582,7 +570,6 @@ describe("reach and what it permits", () => {
 					run,
 					webhook,
 					computerSleep,
-					page,
 				},
 				(principal) =>
 					outcome(
@@ -605,7 +592,6 @@ describe("reach and what it permits", () => {
 			run: "ActionForbidden",
 			webhook: "ResourceHidden",
 			computerSleep: "ResourceHidden",
-			page: "ResourceHidden",
 		});
 	});
 
@@ -625,7 +611,6 @@ describe("reach and what it permits", () => {
 			webhook,
 			computerSleep,
 			compaction,
-			page,
 		} = who;
 		const cases = [
 			["owner", owner, "ok"],
@@ -641,7 +626,6 @@ describe("reach and what it permits", () => {
 			["webhook", webhook, "ResourceHidden"],
 			["computer sleep", computerSleep, "ResourceHidden"],
 			["compaction", compaction, "ResourceHidden"],
-			["page address", page, "ResourceHidden"],
 		] as const;
 		for (const [caseName, principal, expected] of cases) {
 			const change = outcome(

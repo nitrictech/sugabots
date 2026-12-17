@@ -181,7 +181,6 @@ describe("managing, restricting and briefing bots", () => {
 			["bot outside bounds", who.pubInOwnChats, a.helper.id, "ResourceHidden"],
 			["run outside bounds", who.run, (await seedBot(a.workspace)).id, "ResourceHidden"],
 			["webhook", who.webhook, a.helper.id, "ResourceHidden"],
-			["page address", who.page, a.helper.id, "ResourceHidden"],
 			["own Personal Assistant", who.ed, a.assistant.id, "ok"],
 			["admin restricting another member’s Personal Assistant", who.admin, a.assistant.id, "ok"],
 			[

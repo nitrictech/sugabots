@@ -1,7 +1,6 @@
 import { NodeRuntime } from "@effect/platform-node";
 import { BotLoop } from "@sugabots/bot-loop/bot-loop";
 import { Accounts } from "@sugabots/core/accounts/accounts";
-import { PageAuthentication } from "@sugabots/core/authentication/page";
 import { SessionAuthentication } from "@sugabots/core/authentication/session";
 import { WebhookAuthentication } from "@sugabots/core/authentication/webhook";
 import { BlobStore } from "@sugabots/core/blob-store/blob-store";
@@ -116,7 +115,6 @@ const Http = listeningLayer.pipe(
 		Authentication.layer,
 		SessionAuthentication.layer,
 		WebhookAuthentication.layer,
-		PageAuthentication.layer,
 		requestSpanNames,
 	]),
 	Layer.provide(nodeServerLayer),

@@ -88,8 +88,6 @@ const PRINCIPALS = [
 	"webhook",
 	/** Putting J's computer to sleep. */
 	"systemWork",
-	/** Whoever holds the address of a page in J's chat. */
-	"page",
 ] as const;
 
 type Caller = (typeof PRINCIPALS)[number];
@@ -152,7 +150,6 @@ const outsideJ = {
 	botOutsideBounds: "ResourceHidden",
 	webhook: "ResourceHidden",
 	systemWork: "ResourceHidden",
-	page: "ResourceHidden",
 } as const;
 
 /** Reading J: whoever reaches it, within a turn's bounds. */
@@ -1033,7 +1030,6 @@ const rows: {
 				botOutsideBounds: "ResourceHidden",
 				webhook: "ResourceHidden",
 				systemWork: "ResourceHidden",
-				page: "ResourceHidden",
 			},
 			["admin", "editor", "botInMemberBounds"],
 		),
@@ -1171,7 +1167,7 @@ const rows: {
 	},
 	"files.servePage": {
 		testedIn:
-			"The address must name that page: files/files.test.ts. Expiry and deletion: proofs/reaches-page.test.ts.",
+			"Viewer access in packages/server/src/http/content-pages.test.ts. Version and expiry in files/files.test.ts.",
 	},
 	"files.write": {
 		testedIn:
@@ -1258,7 +1254,6 @@ describe("who may call each operation", () => {
 			run: who.run,
 			webhook: who.webhook,
 			systemWork: who.computerSleep,
-			page: who.page,
 		};
 		await seedModelProvider(a.workspace, { models: [{ modelId: OFFERED }] });
 		// Every bot answers, so a call reaches whatever it proves after finding the bot's model.

@@ -1,99 +1,76 @@
-import { MAX_URL_CHARACTERS } from "@sugabots/contracts";
 import {
 	PAGE_CONTENT_POLICY,
-	PAGE_HEIGHT_REPORT,
-	PAGE_THEME_FROM_FRAGMENT,
-	withLeadingTags,
+	PAGE_READY_MESSAGE,
+	PAGE_VIEWER_PATH,
+	pageTokenSchema,
 } from "@sugabots/contracts/file-pages";
-import { PageAuthentication } from "@sugabots/core/authentication/page";
 import { FilePages } from "@sugabots/core/files/pages";
-import { Operations } from "@sugabots/core/operations/registry";
 import { ServerSettings } from "@sugabots/core/server-settings/server-settings";
 import { processLayer } from "@sugabots/core/tiers";
-import { Effect, Layer, Option, Schema } from "effect";
+import { Effect, Layer, Schema } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
 /**
- * Bot-made HTML pages, served from the server's content origin when
- * one is set, at addresses `FilePages` seals. Only the content origin
- * answers here, and it answers nothing else (see `onlyPagesOnContentHost`).
- *
- * The page's policy comes as a header, which the page cannot remove, and
- * includes `sandbox`, so the page has an opaque origin even if it is opened
- * outside its frame. `Allow-CSP-From` agrees to the policy the web app's frame
- * asks for in its `csp` attribute; a site the page navigates to won't, so
- * Chromium refuses to show it in the frame.
+ * The content origin has no session and serves only the empty frame. Opened
+ * on its own, it sends the viewer to the app to sign in and open the address.
+ * In the app it asks its parent for the authorized HTML over a private port.
+ * The sandbox gives the frame an opaque origin even outside the app.
  */
 export const contentPageRoutes = Layer.effectDiscard(
 	Effect.gen(function* () {
 		const router = yield* HttpRouter.HttpRouter;
-		const serverSettings = yield* ServerSettings.Service;
-		const pageAddresses = yield* PageAuthentication.Service;
-		const operations = yield* Operations.Service;
-		const { contentOrigin } = serverSettings;
+		const { contentOrigin, webAppUrl, trustedOrigins } = yield* ServerSettings.Service;
 		if (!contentOrigin) return;
 		const sentToContentOrigin = contentOriginMatcher(contentOrigin);
-		const headers = {
-			"content-security-policy": `sandbox allow-scripts; ${PAGE_CONTENT_POLICY}; frame-ancestors ${serverSettings.trustedOrigins.join(" ")}`,
-			"allow-csp-from": new URL(serverSettings.webAppUrl).origin,
-			"x-content-type-options": "nosniff",
-			"referrer-policy": "no-referrer",
-			// The address stops working within minutes, and the page is for whoever may see its file.
-			"cache-control": "private, no-store",
-		};
+		const appOrigin = new URL(webAppUrl).origin;
+		const frame = HttpServerResponse.html(pageFrame(appOrigin)).pipe(
+			HttpServerResponse.setHeaders({
+				"content-security-policy": `sandbox allow-scripts; ${PAGE_CONTENT_POLICY}; frame-ancestors ${trustedOrigins.join(" ")}`,
+				"allow-csp-from": appOrigin,
+				"x-content-type-options": "nosniff",
+				"referrer-policy": "no-referrer",
+				"cache-control": "private, no-store",
+			}),
+		);
 
-		// A wildcard rather than a `:token` parameter: the router matches no
-		// parameter over 100 characters, and a sealed token is longer.
+		// The router caps a path parameter at 100 characters, shorter than a token.
 		yield* router.add(
 			"GET",
 			`${FilePages.PAGE_PATH}/*`,
 			Effect.gen(function* () {
 				const request = yield* HttpServerRequest.HttpServerRequest;
-				if (!sentToContentOrigin(request)) return HttpServerResponse.empty({ status: 404 });
-				const token = tokenIn(request.url);
-				if (!token) return HttpServerResponse.empty({ status: 404 });
-				return yield* Effect.gen(function* () {
-					const principal = yield* pageAddresses.open(token);
-					return yield* operations["files.servePage"](
-						principal,
-						{ fileId: principal.file },
-						{
-							kind: "request",
-						},
-					);
-				}).pipe(
-					Effect.map(({ html }) =>
-						HttpServerResponse.html(
-							`${withLeadingTags(html, PAGE_THEME_FROM_FRAGMENT)}${PAGE_HEIGHT_REPORT}`,
-						).pipe(HttpServerResponse.setHeaders(headers)),
-					),
-					Effect.catchTag(["PageAddressUnavailable", "ResourceHidden"], () =>
-						Effect.succeed(
-							HttpServerResponse.text(
-								"This page's address has expired. Open it again in Sugabots.",
-								{
-									status: 404,
-								},
-							),
-						),
-					),
-				);
+				const path = request.url.split("?")[0] ?? "";
+				if (!sentToContentOrigin(request) || !isToken(path.slice(FilePages.PAGE_PATH.length + 1))) {
+					return HttpServerResponse.empty({ status: 404 });
+				}
+				return frame;
 			}),
 		);
 	}),
 ).pipe(processLayer);
 
-/** A page's sealed token: one path segment, no longer than an address may be. */
-const pageTokenSchema = Schema.String.check(
-	Schema.isMaxLength(MAX_URL_CHARACTERS),
-	Schema.isPattern(/^[^/]+$/),
-);
+const isToken = Schema.is(pageTokenSchema);
 
-/** The token in a page's path, `/pages/<token>`, without any query. */
-function tokenIn(url: string): string | undefined {
-	const path = url.split("?")[0] ?? "";
-	const token = path.slice(`${FilePages.PAGE_PATH}/`.length);
-	return Option.getOrUndefined(Schema.decodeUnknownOption(pageTokenSchema)(token));
+function pageFrame(appOrigin: string) {
+	const app = JSON.stringify(appOrigin);
+	return `<!doctype html><script>
+if (parent === window) {
+	location.replace(${app} + "${PAGE_VIEWER_PATH}?token=" + location.pathname.split("/").pop());
+} else {
+	const { port1, port2 } = new MessageChannel();
+	const waiting = setTimeout(() => {
+		document.body.textContent = "Open this page again in Sugabots.";
+	}, 5000);
+	port1.onmessage = ({ data }) => {
+		clearTimeout(waiting);
+		port1.close();
+		document.open();
+		document.write(data);
+		document.close();
+	};
+	parent.postMessage("${PAGE_READY_MESSAGE}", ${app}, [port2]);
+}
+</script>`;
 }
 
 /**

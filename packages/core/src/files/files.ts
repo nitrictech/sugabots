@@ -87,7 +87,6 @@ import type { IsMember } from "../proofs/is-member.ts";
 import { type CanChangeChat, changesIn } from "../proofs/project-permissions.ts";
 import type { ReachesChat } from "../proofs/reaches-chat.ts";
 import type { ReachesFile } from "../proofs/reaches-file.ts";
-import type { ReachesPage } from "../proofs/reaches-page.ts";
 import type { ReachesProject } from "../proofs/reaches-project.ts";
 import { reachNarrowed } from "../streams/reach-changes.ts";
 import { processLayer, Tier } from "../tiers.ts";
@@ -147,9 +146,6 @@ export interface Interface {
 		reach: ReachesFile<P, F>,
 		version: number,
 	) => Effect.Effect<WrittenFile, ResourceHidden>;
-	readonly servePage: <P, F>(
-		reach: ReachesPage<P, F>,
-	) => Effect.Effect<{ title: string; html: string }, ResourceHidden>;
 	/** Deletes the written file with every version of it; its stored content is removed after. */
 	readonly remove: <P, F>(
 		reach: ReachesFile<P, F>,
@@ -434,16 +430,6 @@ export const make = Effect.gen(function* () {
 			),
 
 		getVersion: (reach, version) => operation("getVersion", readVersion(reach, version)),
-
-		servePage: (reach) =>
-			operation(
-				"servePage",
-				Effect.gen(function* () {
-					const found = yield* requireWrittenFile(reach.file.value, reach.project);
-					const shown = yield* shownOrHidden(atVersion(found, reach.version));
-					return { title: shown.title, html: shown.content };
-				}),
-			),
 
 		remove: (reach, _canManage) =>
 			operation(
