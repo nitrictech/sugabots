@@ -30,7 +30,6 @@
 	"packages/web/src/screens/ChatHeader.tsx": {
 		"<a> classes": 1,
 		"<button> classes": 18,
-		"<h1> classes": 6,
 		"<header> classes": 11,
 		"<span> classes": 15
 	},
