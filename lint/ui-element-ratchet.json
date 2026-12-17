@@ -303,8 +303,8 @@
 		"<div> classes": 3,
 		"<li> classes": 2,
 		"<p> classes": 4,
-		"<span> classes": 27,
-		"<time> classes": 9,
+		"<span> classes": 20,
+		"<time> classes": 5,
 		"<ul> classes": 2
 	},
 	"packages/web/src/shell/SearchDialog.tsx": {

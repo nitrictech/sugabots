@@ -34,8 +34,10 @@ import { Tip } from "@/ui/patterns/tip.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
 import { FoldSection } from "@/ui/primitives/fold-section.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
+import { Row } from "@/ui/primitives/layout.tsx";
 import { sidebarRow } from "@/ui/primitives/sidebar-row.ts";
 import { SpacedText } from "@/ui/primitives/spaced-text.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
 
 const HIDE_TIME_WHEN_ACTION_VISIBLE =
 	"group-has-focus-visible/chat:invisible group-hover/chat:invisible [@media(hover:none)]:invisible";
@@ -550,16 +552,21 @@ function RunEntry({
 	const showTime = resolved || outcome === "posted" || outcome === "nothingToReport";
 	// When it last moved, as a chat's row shows, which is what orders it.
 	const at = run.lastMovedAt;
-	const inTimesPlace = cn("shrink-0", mayChange && HIDE_TIME_WHEN_ACTION_VISIBLE);
+	const statusPosition = cn("justify-self-end", mayChange && HIDE_TIME_WHEN_ACTION_VISIBLE);
+	const actionPosition = cn(
+		"col-start-2 row-start-1 mr-0.5 self-center justify-self-end",
+		SHOW_CHAT_ACTION,
+	);
 
 	const entry = (
-		<div className="group/chat relative">
+		// Reserve room for the wider of the status and action so revealing Resolve cannot cover the title.
+		<div className="group/chat grid min-w-0 auto-cols-max grid-cols-1 gap-x-2">
 			<OwnerLink
 				owner={owner}
 				to={{ page: "chat", chatId: run.chatId }}
 				aria-current={selected ? "page" : undefined}
 				onDoubleClick={hideSidebar}
-				className={
+				className={cn(
 					resolved
 						? cn(
 								sidebarRow({ selected, radius: "md" }),
@@ -567,71 +574,66 @@ function RunEntry({
 									"text-muted-foreground hover:text-foreground group-hover/chat:bg-sidebar-accent group-hover/chat:text-foreground",
 							)
 						: cn(
-								"focus-ring flex min-w-0 items-center justify-between gap-2 rounded-md px-2 py-2 transition-colors",
+								"focus-ring min-w-0 rounded-md px-2 py-2 transition-colors",
 								selected ? "bg-sidebar-accent" : "group-hover/chat:bg-sidebar-accent",
-							)
-				}
-			>
-				{resolved && (
-					<span aria-hidden className="flex shrink-0 opacity-70">
-						<Zap />
-					</span>
+							),
+					"col-start-1 col-end-3 row-start-1 grid grid-cols-subgrid items-center gap-x-2",
 				)}
-				<span
-					className={cn(
-						"min-w-0 truncate",
-						resolved ? "flex-1" : "text-sm leading-snug",
-						!resolved && (unread ? "font-semibold text-foreground" : "text-foreground"),
+			>
+				<Row gap={2.5} className="min-w-0">
+					{resolved && (
+						<Text aria-hidden tone="muted" className="flex shrink-0">
+							<Zap />
+						</Text>
 					)}
-				>
-					{run.automationName}
-				</span>
+					<Text
+						size="sm"
+						tone={resolved ? undefined : "foreground"}
+						weight={unread ? "semibold" : undefined}
+						className="min-w-0 truncate"
+					>
+						{run.automationName}
+					</Text>
+				</Row>
 				{needsYou ? (
-					<span className={cn(inTimesPlace, "flex justify-end")}>
+					<span className={statusPosition}>
 						<NeedsYouLabel approval={mark?.needsApproval === true} />
 					</span>
 				) : showTime ? (
-					<time
-						dateTime={at}
-						className={cn(
-							inTimesPlace,
-							"text-xs tabular-nums",
-							!resolved && "text-muted-foreground",
-						)}
+					<Text
+						size="xs"
+						tabularNumbers
+						tone={resolved ? undefined : "muted"}
+						className={statusPosition}
 					>
-						{formatListTime(new Date(at), new Date())}
-					</time>
+						<time dateTime={at}>{formatListTime(new Date(at), new Date())}</time>
+					</Text>
 				) : (
-					<RunStatus outcome={outcome} className={inTimesPlace} />
+					<RunStatus outcome={outcome} className={statusPosition} />
 				)}
 			</OwnerLink>
 			{mayChange &&
 				(resolved ? (
 					<IconButton
 						label={`Reopen: ${run.automationName}`}
+						shape="square"
 						disabled={setResolved.isPending}
 						onClick={() => setResolved.mutate(false)}
-						className={cn(
-							"absolute top-1 right-1 rounded-md text-muted-foreground",
-							SHOW_CHAT_ACTION,
-						)}
+						className={actionPosition}
 					>
 						<RotateCcw aria-hidden />
 					</IconButton>
 				) : (
 					<Button
 						variant="ghost"
-						size="sm"
+						size="xs"
 						disabled={setResolved.isPending}
 						onClick={() => setResolved.mutate(true)}
 						aria-label={`Resolve: ${run.automationName}`}
-						className={cn(
-							"absolute top-1.5 right-0.5 h-6 gap-1 px-1.5 font-normal text-muted-foreground text-xs",
-							SHOW_CHAT_ACTION,
-						)}
+						className={actionPosition}
 					>
 						Resolve
-						<Check aria-hidden />
+						<Check aria-hidden data-icon="inline-end" />
 					</Button>
 				))}
 		</div>
