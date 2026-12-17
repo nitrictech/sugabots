@@ -24,7 +24,15 @@ Pass layout classes only. This includes plain HTML in screens, routes and the sh
 
 ## Layout and typography
 
-Use [Sign In](../screens/SignIn.tsx) as a reference. Choose the HTML element for its meaning and the props for its appearance. For instance, a small section heading still belongs at level two under a page title.
+Use [Sign In](../screens/SignIn.tsx) as a reference. Choose a heading's level from the document outline. Give sibling sections the same heading style, even when one contains cards and another contains a list.
+
+| What the text names | What to use |
+|---|---|
+| A page | Let `PageHeader` or `SettingsPage` supply the title. When composing a header, use `Heading` with `variant="page"` for tabs, `"subpage"` for pages with Back or `"toolbar"` to align a title with actions. |
+| A section of the page | Pass `label` to `SettingsGroup` for a card of rows. For other layouts use `Heading variant="section"`. Let the variant set the size. |
+| A form control | Use [Label](http://localhost:6006/?path=/docs/primitives-label-shadcn-examples--docs) or [FieldLabel](http://localhost:6006/?path=/docs/primitives-field-shadcn-examples--docs) with `htmlFor` pointing to the control's ID. |
+| A secondary group within a section | Use `Heading variant="label"` for groups such as suggested models. |
+| A group of navigation items | Use `SidebarGroupLabel` or `DropdownMenuLabel` in the corresponding component. |
 
 ```tsx
 import { Stack } from "@/ui/primitives/layout.tsx";
@@ -33,7 +41,7 @@ import { Heading, Text } from "@/ui/primitives/typography.tsx";
 
 <Surface as="section" aria-labelledby="access" variant="muted" padding={4} radius="xl">
 	<Stack gap={1}>
-		<Heading id="access" level={2} size="base">Project access</Heading>
+		<Heading id="access" level={2} variant="section">Project access</Heading>
 		<Text as="p" size="sm" tone="muted">Only invited members can join this project.</Text>
 	</Stack>
 </Surface>
@@ -42,8 +50,6 @@ import { Heading, Text } from "@/ui/primitives/typography.tsx";
 Use `Stack` for a column and [Row](http://localhost:6006/?path=/docs/primitives-row--docs) for items side by side. Set `wrap` on `Row` when items can flow onto another line.
 
 Use `<Surface variant="card">` for a group of rows sharing a border. Use `ListRow` for a clickable row inside it and `Skeleton` for a loading placeholder. Choose `Card` when its header, content and footer fit the task.
-
-Use [Label](http://localhost:6006/?path=/docs/primitives-label-shadcn-examples--docs) or [FieldLabel](http://localhost:6006/?path=/docs/primitives-field-shadcn-examples--docs) to name a control. A styled paragraph doesn't provide that association.
 
 | Task | Example |
 |---|---|

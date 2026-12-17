@@ -8,12 +8,12 @@ const meta = preview.meta({
 	component: Heading,
 });
 
-/** The page heading can be compact without changing its level. */
+/** A tab title in the desktop header. */
 export const PageTitle = meta.story({
-	args: { level: 1, size: "3xl", children: "Workspace settings" },
+	args: { level: 1, variant: "page", children: "Projects" },
 });
 
-/** A tab title grows on a phone and stays compact in the desktop header. */
+/** The same tab title grows on a phone. */
 export const TabTitle = meta.story({
 	args: { level: 1, variant: "page", children: "Projects" },
 	globals: { viewport: { value: "mobile1" } },
@@ -25,14 +25,16 @@ export const SubpageTitle = meta.story({
 	globals: { viewport: { value: "mobile1" } },
 });
 
-/** Two sections have the same rank even when one is visually quieter. */
+/** Peer sections share a heading style beneath the page title. */
 export const Sections = meta.story({
-	args: { level: 2, size: "lg", children: "Members" },
+	args: { level: 2, variant: "section", children: "Members" },
 	render: (args) => (
 		<Stack gap={4}>
-			<Heading level={1}>Workspace settings</Heading>
+			<Heading level={1} variant="toolbar">
+				Workspace settings
+			</Heading>
 			<Heading {...args} />
-			<Heading level={2} size="sm">
+			<Heading level={2} variant="section">
 				Pending invitations
 			</Heading>
 		</Stack>
