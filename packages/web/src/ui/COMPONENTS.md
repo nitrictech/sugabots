@@ -50,6 +50,7 @@ Use [Label](http://localhost:6006/?path=/docs/primitives-label-shadcn-examples--
 | Inset a region's contents | Keep the structural HTML. A `main`, `section`, `form`, list or layout `div` can use Tailwind spacing steps such as `px-4 md:px-6`. Breakpoints and container queries can adjust them. Safe-area padding such as `pt-safe-or-3` takes the same steps. |
 | Change the space inside a control or surface | Use its props, such as `<Button size="sm">` or `<Surface padding={4}>`. Padding classes on primitives, patterns, text or controls and padding applied through a child selector fail lint. |
 | Fit a long name or URL | Use `wrap-anywhere` to break a word only when needed. Use `truncate` when the full text is available elsewhere. |
+| Preview a long paragraph | Pass plain text to [ExpandableText](http://localhost:6006/?path=/docs/primitives-expandable-text--docs). It shows three full lines by default, then fades the start of the next line. Set `lines` to change the number of readable lines. Keep structured fields, links and controls outside the preview. |
 | Move focus after navigation | A heading or structural container can take `tabIndex={-1}` for programmatic focus. |
 | Let the keyboard scroll a region | Give the region an accessible name. Use `tabIndex={0}` with `overflow-x-auto` on the scrolling container. Use a primitive for a region that acts as a control. |
 
