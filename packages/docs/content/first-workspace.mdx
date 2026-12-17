@@ -3,8 +3,8 @@ title: Your first workspace
 description: Name it, connect a provider, make your first bot and invite your members.
 ---
 
-The first time you sign in, Sugabots walks you through five short steps. Only
-an admin can finish them, and whoever creates a workspace is its owner.
+Signing up makes you a user on the server. When you create a workspace, you
+become its first member and owner. The owner and admins can finish setup.
 
 ## The five steps
 
@@ -18,15 +18,17 @@ an admin can finish them, and whoever creates a workspace is its owner.
 2. Connect a provider
 
    Bots need a model to think with, from a provider. Choose one, such as
-   **Anthropic**, **OpenAI** or **OpenRouter**, and paste an API key; sign in
-   with **ChatGPT**; or give Ollama's server URL if it runs on your own
-   machine. Then choose a model: your first bot thinks with it. You can switch
+   **Anthropic**, **OpenAI** or **OpenRouter**, and paste an API key. For
+   Ollama on your own machine, enter its server URL. Only sign in with
+   **ChatGPT** if you're the only user of this installation. Other members'
+   bots could use [your subscription](/docs/models#providers-sugabots-knows).
+   Then choose a model for your first bot. You can switch
    on more, or add other providers, later in **Settings → Models**.
 
 3. Make your first bot
 
    Give it a shape, some eyes, a color and a name. Everyone in the workspace
-   can talk to it. You can [make more bots](/docs/bots) for particular jobs
+   can talk to it and read its chats and files. You can [make more bots](/docs/bots) for particular jobs
    once you're in, and your own
    [Personal Assistant](/docs/bots#personal-assistants) is already there.
 
@@ -38,8 +40,9 @@ an admin can finish them, and whoever creates a workspace is its owner.
 
    <Tip title="Sharing with others">
 
-   If you want to share Sugabots with others, you'll need to get it
-   [hosted](/docs/deploy-with-docker).
+   Before inviting anyone, [host Sugabots](/docs/deploy-with-docker) and
+   [set up email](/docs/deploy-with-docker#email). Local setup prints
+   invitation and password-reset links in the server logs.
    Running it on your own computer, as in the Quickstart? Skip this step for
    now.
 
