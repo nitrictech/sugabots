@@ -457,7 +457,7 @@ describe("the connectors operations, beyond who may call them", () => {
 			]);
 		});
 
-		it("lets a Manager turn off another bot's sign-in without disclosing it or granting the right to turn it on", async () => {
+		it("requires both project management and workspace administration to switch a bot's connector on or off", async () => {
 			const privateBot = await seedBot(a.workspace, {
 				createdById: a.admin,
 				visibility: "private",
@@ -469,28 +469,22 @@ describe("the connectors operations, beyond who may call them", () => {
 			});
 			const connectorId = await seedConnector(a.workspace, privateBot.defaultProject);
 			const [connector] = await call(who.admin, "connectors.listProjectBots", { projectId });
-			const enable = {
-				projectId,
-				connectorId,
-				on: true,
-				addressRevision: connector?.addressRevision ?? 0,
-			};
-			expect(await operationOutcome(call, who.ed, "connectors.setOnInProject", enable)).toBe(
-				"ActionForbidden",
-			);
-			expect(await operationOutcome(call, who.owner, "connectors.setOnInProject", enable)).toBe(
-				"ActionForbidden",
-			);
-			await call(who.admin, "connectors.setOnInProject", enable);
-			expect(await call(who.ed, "connectors.listProjectBots", { projectId })).toMatchObject([
-				{ on: true, url: null },
-			]);
-			expect(
-				await call(who.ed, "connectors.setOnInProject", { projectId, connectorId, on: false }),
-			).toMatchObject({ on: false, url: null });
+			const addressRevision = connector?.addressRevision ?? 0;
+			for (const on of [true, false]) {
+				const change = { projectId, connectorId, on, addressRevision };
+				for (const member of [who.ed, who.owner]) {
+					expect(await operationOutcome(call, member, "connectors.setOnInProject", change)).toBe(
+						"ActionForbidden",
+					);
+				}
+				await call(who.admin, "connectors.setOnInProject", change);
+				expect(await call(who.ed, "connectors.listProjectBots", { projectId })).toMatchObject([
+					{ on, url: null },
+				]);
+			}
 			const listed = await call(who.ed, "projects.list", { workspace: a.workspace });
 			expect(listed.find((p) => p.id === projectId)?.permissions).toMatchObject({
-				enableBotConnectors: false,
+				manageBotConnectors: false,
 				resources: { manageConnectors: true },
 			});
 		});

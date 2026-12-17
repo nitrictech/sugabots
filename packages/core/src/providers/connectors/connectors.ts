@@ -33,7 +33,7 @@ import { proveIsMember } from "../../proofs/is-member.ts";
 import {
 	type CanManageProject,
 	type CanReadConnectors,
-	memberEnablingBotConnector,
+	memberManagingBotConnectors,
 } from "../../proofs/project-permissions.ts";
 import type { Named } from "../../proofs/proof.ts";
 import type {
@@ -79,7 +79,7 @@ export interface Interface {
 	 */
 	readonly setOnInProject: <P, J, K>(
 		canSet: CanSetProjectBotConnector<P, J, K>,
-		addressRevision: number | undefined,
+		change: { readonly on: boolean; readonly addressRevision?: number | undefined },
 	) => Effect.Effect<ProjectBotConnector, ConnectorNotFound | ConnectorAddressChanged>;
 	readonly listForRestriction: <P, J>(
 		canRestrict: CanRestrictBotsProject<P, J>,
@@ -335,7 +335,7 @@ export const make = Effect.gen(function* () {
 				}),
 			),
 
-		setOnInProject: (canSet, addressRevision) =>
+		setOnInProject: (canSet, { on, addressRevision }) =>
 			operation(
 				"setOnInProject",
 				Effect.gen(function* () {
@@ -347,7 +347,7 @@ export const make = Effect.gen(function* () {
 					yield* connectors.setOnInProject({
 						...where,
 						botId: canSet.bot,
-						on: canSet.on,
+						on,
 						addressRevision,
 					});
 					const [row] = yield* projectBotConnectorsIn(
@@ -356,11 +356,7 @@ export const make = Effect.gen(function* () {
 						where.connectorId,
 					);
 					if (!row) return yield* new ConnectorNotFound();
-					const visible = yield* botProjectsShowingAddresses(
-						canSet.reach,
-						new Set([row.botProjectId]),
-					);
-					return visible.has(row.botProjectId) ? row.shown : { ...row.shown, url: null };
+					return row.shown;
 				}),
 			),
 
@@ -589,7 +585,7 @@ const botProjectsShowingAddresses = <P, J>(
 	Effect.gen(function* () {
 		const member = memberActing(reach.as);
 		if (!member) return new Set<string>();
-		if (memberEnablingBotConnector(reach.as, reach.facts)) return botProjects;
+		if (memberManagingBotConnectors(reach.as, reach.facts)) return botProjects;
 		const shown = new Set<string>();
 		for (const projectId of botProjects) {
 			const place = yield* query((db) =>

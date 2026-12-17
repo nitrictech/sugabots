@@ -702,7 +702,7 @@ describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
 				manageMembers: false,
 				manageBots: false,
 				addMembersAndBots: true,
-				enableBotConnectors: false,
+				manageBotConnectors: false,
 				leave: true,
 				join: false,
 				delete: false,

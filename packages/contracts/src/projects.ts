@@ -126,8 +126,8 @@ export const projectPermissionsSchema = Schema.Struct({
 	rename: Schema.Boolean,
 	/** Add workspace members as Contributors or add bots to this project. */
 	addMembersAndBots: Schema.Boolean,
-	/** Allow a bot to use its own connector here. Any Manager can turn it off. */
-	enableBotConnectors: Schema.Boolean,
+	/** Switch a bot's own connectors on or off in this project. */
+	manageBotConnectors: Schema.Boolean,
 	/** Change roles and remove members. */
 	manageMembers: Schema.Boolean,
 	/** Remove bots from this project. */

@@ -6,9 +6,9 @@ import { connector, project, projectBot } from "../database/schema.ts";
 import { isUuid } from "../ids/ids.ts";
 import type { Principal } from "../principal.ts";
 import type { CanRestrictBotsProject } from "./can-restrict-bot.ts";
-import { type CanManageProject, memberEnablingBotConnector } from "./project-permissions.ts";
+import { memberManagingBotConnectors } from "./project-permissions.ts";
 import { defineProof, type Named, type Proof } from "./proof.ts";
-import { proveReachesProject } from "./reaches-project.ts";
+import { proveReachesProject, type ReachesProject } from "./reaches-project.ts";
 
 export interface ReachesConnector<P, J, K> extends Proof<"ReachesConnector", [P, J, K]> {
 	readonly workspace: string;
@@ -22,17 +22,12 @@ export interface CanSwitchOffConnector<P, J, K> extends Proof<"CanSwitchOffConne
 	readonly connector: Named<K, string>;
 }
 
-/**
- * P can turn bot connector K on or off in project J. The proof records
- * the approved direction because enabling it requires additional authority.
- */
+/** P manages project J and administers its workspace, so can switch bot connector K on or off. */
 export interface CanSetProjectBotConnector<P, J, K>
 	extends Proof<"CanSetProjectBotConnector", [P, J, K]> {
 	readonly workspace: string;
 	readonly project: Named<J, string>;
 	readonly connector: Named<K, string>;
-	readonly reach: CanManageProject<P, J>["reach"];
-	readonly on: boolean;
 	/** The bot whose own connector K is. */
 	readonly bot: string;
 }
@@ -93,15 +88,13 @@ export const proveRestrictableConnector = <P, J, K>(
 	});
 
 export const proveCanSetProjectBotConnector = <P, J, K>(
-	canManage: CanManageProject<P, J>,
+	reach: ReachesProject<P, J>,
 	connectorId: Named<K, string>,
-	on: boolean,
 ) =>
 	Effect.gen(function* () {
 		const id = connectorId.value;
 		if (!isUuid(id)) return yield* hidden;
-		const { reach } = canManage;
-		if (on && !memberEnablingBotConnector(reach.as, reach.facts)) {
+		if (!memberManagingBotConnectors(reach.as, reach.facts)) {
 			return yield* new ActionForbidden({ proof: "CanSetProjectBotConnector" });
 		}
 		const own = sql`(select ${project.defaultOfBotId} from ${project} where ${project.id} = ${connector.projectId})`;
@@ -134,8 +127,6 @@ export const proveCanSetProjectBotConnector = <P, J, K>(
 				project: reach.project,
 				connector: connectorId,
 				bot: found.bot,
-				reach,
-				on,
 			},
 		);
 		return proof;

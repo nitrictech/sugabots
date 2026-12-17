@@ -36,9 +36,9 @@ import {
 	memberChangingMembers,
 	memberChangingSettings,
 	memberDeleting,
-	memberEnablingBotConnector,
 	memberLeaving,
 	memberManaging,
+	memberManagingBotConnectors,
 	memberStartingRuns,
 } from "./project-permissions.ts";
 import { createsBots, createsProjects, managesWorkspace } from "./workspace-permissions.ts";
@@ -69,7 +69,7 @@ export function projectPermissionsShown(
 	return {
 		rename: decides(memberChangingSettings),
 		addMembersAndBots: decides(memberAddingToProject),
-		enableBotConnectors: decides(memberEnablingBotConnector),
+		manageBotConnectors: decides(memberManagingBotConnectors),
 		manageMembers: decides(memberChangingMembers),
 		manageBots: decides(memberChangingMembers),
 		leave: !place.soleManager && decides(memberLeaving),

@@ -201,7 +201,7 @@ export const connectorListItemSchema = Schema.Union([connectorSchema, restrictab
 /**
  * One of a project bot's own connectors, as the project's settings show it:
  * whether it is on in this project, where the bot may use it in the
- * project's chats. Enabling it requires both project management and workspace administration.
+ * project's chats. Changing this requires both project management and workspace administration.
  */
 export const projectBotConnectorSchema = Schema.Struct({
 	id: uuidSchema,

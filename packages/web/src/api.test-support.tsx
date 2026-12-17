@@ -116,7 +116,7 @@ const USER_OF_RESOURCES: ResourcePermissions = {
 const MANAGER_IN_PROJECT: ProjectPermissions = {
 	rename: true,
 	addMembersAndBots: true,
-	enableBotConnectors: true,
+	manageBotConnectors: true,
 	manageMembers: true,
 	manageBots: true,
 	leave: false,
@@ -128,7 +128,7 @@ const MANAGER_IN_PROJECT: ProjectPermissions = {
 /** A Contributor in a Public project. */
 const CONTRIBUTOR_IN_PROJECT: ProjectPermissions = {
 	...MANAGER_IN_PROJECT,
-	enableBotConnectors: false,
+	manageBotConnectors: false,
 	manageMembers: false,
 	manageBots: false,
 	rename: false,

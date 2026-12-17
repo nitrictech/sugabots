@@ -183,8 +183,8 @@ export function memberManaging(as: ReachedAs, project: ProjectFacts): MemberPlac
 	return member && managesProject(member, project) ? member : undefined;
 }
 
-/** Sharing a bot's own sign-in still requires the existing workspace authority as well. */
-export function memberEnablingBotConnector(
+/** Controlling a bot's own sign-in in a project also requires workspace administration. */
+export function memberManagingBotConnectors(
 	as: ReachedAs,
 	project: ProjectFacts,
 ): MemberPlace | undefined {

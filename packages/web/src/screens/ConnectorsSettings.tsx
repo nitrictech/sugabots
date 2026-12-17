@@ -174,7 +174,6 @@ function AddConnectorLink({ owner }: { owner: ResourceOwner }) {
  * start off in the project. Open a bot's row to see which connectors it can use.
  */
 export function ProjectBotsConnectors({ project }: { project: Project }) {
-	const canManage = resourcePermissions({ project }).manageConnectors;
 	const bots = useProjectBots(project.id);
 	const connectors = useProjectBotConnectors(project.id);
 	if (!bots.data || !connectors.data) {
@@ -189,7 +188,7 @@ export function ProjectBotsConnectors({ project }: { project: Project }) {
 		<SettingsGroup
 			label="Its bots' own"
 			headingLevel={2}
-			note={`Only a project Manager who is also the workspace owner or an admin can turn these on. While one is on, its bot can send it what it reads in ${project.name}'s chats.`}
+			note={`Only a project Manager who is also the workspace owner or an admin can turn these on or off. While one is on, its bot can send it what it reads in ${project.name}'s chats.`}
 		>
 			<Accordion.Root multiple>
 				{withConnectors.map((bot) => (
@@ -198,7 +197,6 @@ export function ProjectBotsConnectors({ project }: { project: Project }) {
 						bot={bot}
 						project={project}
 						connectors={listed.filter((one) => one.botId === bot.id)}
-						canManage={canManage}
 					/>
 				))}
 			</Accordion.Root>
@@ -210,12 +208,10 @@ function BotConnectors({
 	bot,
 	project,
 	connectors,
-	canManage,
 }: {
 	bot: Bot;
 	project: Project;
 	connectors: readonly ProjectBotConnector[];
-	canManage: boolean;
 }) {
 	const setOn = useSetProjectBotConnectorOn(project.id);
 	const on = connectors.filter((one) => one.on).length;
@@ -258,7 +254,6 @@ function BotConnectors({
 							bot={bot}
 							project={project}
 							connector={connector}
-							canManage={canManage && (connector.on || project.permissions.enableBotConnectors)}
 							pending={setOn.isPending}
 							refusal={
 								setOn.error && setOn.variables?.connectorId === connector.id
@@ -301,7 +296,6 @@ function BotConnectorRow({
 	bot,
 	project,
 	connector,
-	canManage,
 	pending,
 	refusal,
 	onChange,
@@ -309,12 +303,12 @@ function BotConnectorRow({
 	bot: Bot;
 	project: Project;
 	connector: ProjectBotConnector;
-	canManage: boolean;
 	pending: boolean;
 	refusal: string | undefined;
 	onChange: (on: boolean) => void;
 }) {
 	const lineId = useId();
+	const canManage = project.permissions.manageBotConnectors;
 	const line = refusal ?? botConnectorLine(connector, canManage);
 	return (
 		<div className="flex min-w-0 items-center gap-3 py-1.5">
@@ -359,25 +353,13 @@ function BotConnectorRow({
 	);
 }
 
-/**
- * What a bot's own connector's line says under its name: whether its address
- * changed since it was turned on here, where it sends data, to those who may
- * see that, and, to those who can't turn it on or off, who can.
- */
 function botConnectorLine(connector: ProjectBotConnector, canManage: boolean): string | undefined {
 	if (connector.addressChanged) {
 		const changed =
 			connector.url === null ? "Its address changed" : `Its address changed to ${connector.url}`;
-		return canManage
-			? `${changed}. Turn it on to use the new address`
-			: `${changed}. Review the new address before enabling it again`;
+		return canManage ? `${changed}. Turn it on to use the new address` : changed;
 	}
-	const sendsTo = connector.url === null ? undefined : `Sends data to ${connector.url}`;
-	if (canManage) return sendsTo;
-	const whoChanges = connector.on
-		? "Only a project Manager can turn this off"
-		: "A project Manager with workspace admin access can turn this on";
-	return sendsTo ? `${sendsTo}. ${whoChanges}` : whoChanges;
+	return connector.url === null ? undefined : `Sends data to ${connector.url}`;
 }
 
 /**

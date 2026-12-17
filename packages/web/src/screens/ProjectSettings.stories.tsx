@@ -143,7 +143,7 @@ export const AsAnEditor = meta.story({
 			permissions: {
 				...project.permissions,
 				addMembersAndBots: false,
-				enableBotConnectors: false,
+				manageBotConnectors: false,
 				rename: false,
 				manageMembers: false,
 				manageBots: false,
