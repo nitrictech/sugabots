@@ -1,0 +1,14 @@
+{
+	"name": "sugabots-workerd-chat-proof",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"build": "node build.mjs",
+		"test": "bun run build && (cd ../.. && bun run test --config docker/workerd-chat/vitest.config.mjs) && bun verify.mjs"
+	},
+	"devDependencies": {
+		"@cloudflare/workers-types": "5.20261216.1",
+		"esbuild": "0.28.2",
+		"workerd": "1.20261216.1"
+	}
+}

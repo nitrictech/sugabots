@@ -1,0 +1,12 @@
+{
+	"extends": "../../tsconfig.base.json",
+	"compilerOptions": {
+		"types": ["node"],
+		"paths": {
+			"effect": ["../../packages/core/node_modules/effect/dist/index"],
+			"ai": ["../../packages/core/node_modules/ai"],
+			"@ai-sdk/openai-compatible": ["../../packages/core/node_modules/@ai-sdk/openai-compatible"]
+		}
+	},
+	"include": ["*.ts"]
+}
