@@ -351,6 +351,27 @@ export const WithARoutine = meta.story({
 	},
 });
 
+/** The panel beside a feed groups the instructions with Edit, above Routines and Triggers. */
+export const BesideTheFeed = meta.story({
+	render: () => (
+		<StoryApp
+			path={`/${storyWorkspace.slug}/bots/${growthDesk.handle}/chats/${feedId(overnight)}`}
+		/>
+	),
+	play: async ({ canvas, userEvent }) => {
+		await canvas.findByRole("log", { name: "Chat messages" });
+		const details = canvas.getByRole("button", { name: /^Details\b/ });
+		if (details.getAttribute("aria-pressed") !== "true") await userEvent.click(details);
+		const instructions = await canvas.findByRole("region", { name: "Instructions" });
+		await expect(
+			within(instructions).getByRole("button", { name: "Edit instructions" }),
+		).toBeVisible();
+		for (const name of ["Instructions", "Routines", "Triggers"]) {
+			await expect(canvas.getByRole("heading", { name, level: 3 })).toBeVisible();
+		}
+	},
+});
+
 /** A routine opens in a dialog: when it runs, the note saying so in its time zone, Save and Remove. */
 export const Trigger = meta.story({
 	render: () => <StoryApp path={feedPath(overnight)} />,
