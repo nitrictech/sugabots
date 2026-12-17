@@ -100,7 +100,7 @@ describe("the automations operations, beyond who may call them", () => {
 			expect(await operationOutcome(call, who.admin, "automations.remove", target)).toBe("ok");
 		});
 
-		it("lets an editor run a self-paused automation and only a manager resume its routines", async () => {
+		it("keeps self-paused routines paused after manual runs by contributors and managers", async () => {
 			const projectId = a.project;
 			const automationId = await seedAutomation(a.workspace, projectId, { state: "paused" });
 			const triggerId = await seedRoutine(automationId, a.workspace, 3_600);
@@ -137,6 +137,12 @@ describe("the automations operations, beyond who may call them", () => {
 
 			const resumed = await start(who.admin);
 			expect(resumed).toMatchObject({ duplicate: false });
+			expect(await schedule()).toEqual([{ state: "paused", next: null }]);
+			await call(who.admin, "automations.update", {
+				projectId,
+				automationId,
+				changes: { state: "enabled" },
+			});
 			expect(await schedule()).toEqual([{ state: "enabled", next: expect.any(Date) }]);
 		});
 

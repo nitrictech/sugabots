@@ -154,7 +154,8 @@ export function NextRunDivider({
 	automation: NonNullable<ChatDetails["automation"]>;
 }) {
 	const full = useAutomations(automation.projectId).data?.find((one) => one.id === automation.id);
-	const words = automation.state === "paused" ? "Paused" : full && nextRunWords(full);
+	if (!full) return null;
+	const words = full.state === "paused" ? "Paused" : nextRunWords(full);
 	if (!words) return null;
 	return <FieldSeparator className="mx-5 mt-6 mb-0">{words}</FieldSeparator>;
 }

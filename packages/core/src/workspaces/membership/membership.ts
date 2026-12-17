@@ -172,7 +172,8 @@ export interface Interface {
 		OwnerStays | LastProjectManager | LastBotManager | SubscriptionInUse,
 		Transaction
 	>;
-	readonly finishRemoval: <W, J>(
+	readonly finishRemoval: <P, W, J>(
+		lock: HoldsWorkspaceLock<P, W>,
 		started: ProjectDeletionStarted<W, J, "membership">,
 	) => Effect.Effect<void, ComputerMadeMeanwhile, Transaction>;
 	/**
@@ -262,11 +263,12 @@ export const make = Effect.gen(function* () {
 				.where(and(eq(membership.workspaceId, workspaceId), eq(membership.userId, memberId))),
 		);
 
-	const forgetDepartingMember = (departing: { workspaceId: string; memberId: string }) =>
+	const forgetDepartingMember = <P, W>(lock: HoldsWorkspaceLock<P, W>, memberId: string) =>
 		Effect.gen(function* () {
+			const departing = { workspaceId: lock.workspace.value, memberId };
 			yield* memberSignIns.forget(departing);
 			const automationIds = yield* pauseDepartingMembersAutomations(departing);
-			if (automationIds.length) yield* runs.stopRuns({ automationIds });
+			if (automationIds.length) yield* runs.stopForRemoval(lock, { automationIds });
 		});
 
 	const revokeMembership = (departing: { workspaceId: string; memberId: string }) =>
@@ -317,7 +319,7 @@ export const make = Effect.gen(function* () {
 			}
 			// Before the membership goes, taking the assistants' turns with it.
 			yield* withdrawals.afterAccessChange(lock);
-			yield* forgetDepartingMember(departing);
+			yield* forgetDepartingMember(lock, memberId);
 			if (yield* anyHasComputer(workspaceId, assistants)) return { cleanupPending: true };
 			yield* deleteMembership(departing);
 			return { cleanupPending: false };
@@ -544,7 +546,7 @@ export const make = Effect.gen(function* () {
 				}),
 			),
 
-		finishRemoval: ({ workspace, project, targetId: memberId }) =>
+		finishRemoval: (lock, { workspace, project, targetId: memberId }) =>
 			operation(
 				"finishRemoval",
 				Effect.gen(function* () {
@@ -559,7 +561,7 @@ export const make = Effect.gen(function* () {
 					);
 					if (yield* anyHasComputer(workspaceId, others)) return;
 					// A backfilled departure may still have sign-ins and automations to clear.
-					yield* forgetDepartingMember({ workspaceId, memberId }).pipe(Effect.orDie);
+					yield* forgetDepartingMember(lock, memberId).pipe(Effect.orDie);
 					yield* deleteMembership({ workspaceId, memberId });
 					yield* membershipChanged(workspaceId, memberId);
 				}),
