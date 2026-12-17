@@ -154,9 +154,12 @@ async function openPanel(one: BotsAutomation, others: readonly Automation[] = []
 	return { router, panel };
 }
 
-/** The automation's own page, once it shows. */
+/** The automation's own page, once it has loaded: named by the automation, with its switch, which the page loading it has not. */
 async function showPanel() {
-	return screen.findByRole("region", { name: "Automation" }, { timeout: 5000 });
+	const on = await screen.findByRole("switch", { name: "Automation on" }, { timeout: 5000 });
+	const page = on.closest("section");
+	if (!page) throw new Error("The automation's switch is outside its page");
+	return page;
 }
 
 /** Opens the dialog of the trigger whose row's name matches `row`. */

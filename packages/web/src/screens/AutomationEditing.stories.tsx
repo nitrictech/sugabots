@@ -290,9 +290,12 @@ const feedPath = (one: BotsAutomation) =>
 
 type Canvas = ReturnType<typeof within>;
 
-/** The automation's own page, once it has loaded. */
+/** The automation's own page, once it has loaded: named by the automation, with its switch, which the page loading it has not. */
 async function openPanel(canvas: Canvas) {
-	return within(await canvas.findByRole("region", { name: "Automation" }));
+	const on = await canvas.findByRole("switch", { name: "Automation on" });
+	const page = on.closest("section");
+	if (!page) throw new Error("The automation's switch is outside its page");
+	return within(page);
 }
 
 /** The rows of the panel's Routines or Triggers, its add row last, once the automation has loaded. */
@@ -479,6 +482,21 @@ export const Paused = meta.story({
 		const panel = await openPanel(canvas);
 		await expect(await panel.findByRole("switch", { name: "Automation on" })).not.toBeChecked();
 		await expect(panel.getByRole("button", { name: "Start a run" })).toBeInTheDocument();
+	},
+});
+
+/**
+ * An automation opened from the list while its setup loads: named as the list
+ * names it, with placeholders where its controls and setup will be.
+ */
+export const Loading = meta.story({
+	beforeEach({ msw }) {
+		msw.use(http.get(`${API}/projects/:projectId/automations`, () => delay("infinite")));
+	},
+	render: () => <StoryApp path={feedPath(overnight)} />,
+	play: async ({ canvas }) => {
+		await expect(await canvas.findByRole("heading", { name: "Overnight outbound" })).toBeVisible();
+		await expect(canvas.getByText("Loading automation")).toHaveAttribute("role", "status");
 	},
 });
 
