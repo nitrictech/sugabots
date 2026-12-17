@@ -24,6 +24,7 @@ import type {
 	ReachesChatFile,
 	ReachesMessageFile,
 } from "../../proofs/reaches-file.ts";
+import type { ReachesProject } from "../../proofs/reaches-project.ts";
 import { modelAcceptsImages } from "../../providers/model-providers/model-provider-reads.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { reachedChatOfKind } from "./reached-chat.ts";
@@ -39,7 +40,7 @@ import { readChatFileContent } from "./read-chat-file-content.ts";
 export interface Interface {
 	/**
 	 * Keeps `stream` as an unsent attachment the member can put on a message
-	 * they send to the chat `canTakePart` is about, as `type`, or, when that is
+	 * they send to the chat or to start a chat in the project, as `type`, or, when that is
 	 * missing or says only that it is bytes, as the type its name suggests.
 	 * Fails with `FileTooLarge` past `MAX_ATTACHMENT_BYTES`, or below it past
 	 * what the chat keeps, and with `TooManyUnsentAttachments` once the member
@@ -47,7 +48,7 @@ export interface Interface {
 	 */
 	readonly upload: <P, C>(
 		isMember: IsMember<P>,
-		canTakePart: CanTakePart<P, C>,
+		destination: CanTakePart<P, C> | ReachesProject<P, C>,
 		file: {
 			name: string;
 			type: string | undefined;
@@ -57,6 +58,12 @@ export interface Interface {
 		ChatFileStore.UnsentAttachment,
 		ResourceHidden | FileTooLarge | TooManyUnsentAttachments | UploadInterrupted
 	>;
+	/** Only the uploader can discard an unsent file for a new chat in this project. */
+	readonly removeFirstAttachment: <P, J>(
+		member: IsMember<P>,
+		project: ReachesProject<P, J>,
+		fileId: string,
+	) => Effect.Effect<void>;
 	/** Removes a member's upload to the chat before it is sent. */
 	readonly removeUnsentAttachment: <P, F>(
 		file: Named<F, string>,
@@ -82,13 +89,16 @@ export const make = Effect.gen(function* () {
 	const files = yield* ChatFileStore.Service;
 
 	return Service.of({
-		upload: (isMember, canTakePart, { name, type, stream }) =>
+		upload: (isMember, destination, { name, type, stream }) =>
 			operation(
 				"upload",
 				Effect.gen(function* () {
-					const chat = yield* reachedChatOfKind(canTakePart.reach, OPENABLE_CHAT_KINDS);
+					const target =
+						"reach" in destination
+							? { chatId: (yield* reachedChatOfKind(destination.reach, OPENABLE_CHAT_KINDS)).id }
+							: { uploadProjectId: destination.project.value };
 					return yield* files.upload({
-						chatId: chat.id,
+						...target,
 						uploaderId: isMember.member,
 						name,
 						maxSize: MAX_ATTACHMENT_BYTES,
@@ -96,6 +106,16 @@ export const make = Effect.gen(function* () {
 						content: { stream, contentType: mediaTypeOf(name, type) },
 					});
 				}).pipe(Effect.catchTags(storeOutagesAsDefects)),
+			),
+
+		removeFirstAttachment: (member, project, fileId) =>
+			operation(
+				"removeFirstAttachment",
+				files.removeUnsentAttachment({
+					uploadProjectId: project.project.value,
+					uploaderId: member.member,
+					fileId,
+				}),
 			),
 
 		removeUnsentAttachment: (file, owns) =>

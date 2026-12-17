@@ -8,7 +8,7 @@ import {
 } from "@sugabots/contracts";
 import { type Emoji, emojiNamed, findByShortcode } from "@sugabots/emoji";
 import { cn } from "cn";
-import { ArrowUp, AtSign, Paperclip, Plus, Square, X } from "lucide-react";
+import { ArrowUp, AtSign, Paperclip, Plus, Square, Trash2, X } from "lucide-react";
 import {
 	type KeyboardEvent,
 	type MouseEvent,
@@ -138,8 +138,8 @@ function textWidthIn(box: HTMLElement, text: string): number {
  * grows with its text and sends on Enter (Shift+Enter for a new line), with
  * + at its start and Send at its end. The + attaches files, as dropping or
  * pasting them does, or starts a mention; files sit above the text as they
- * upload. Send shows once there is something to send, and is off until every
- * file has uploaded, and while `sending` or `held`. Typing `@`, or choosing a mention
+ * upload. Send waits for uploads in progress, and for `sending` or `held` to
+ * clear. Typing `@`, or choosing a mention
  * from the +, offers everyone in `mentionable` whose name or handle matches
  * what follows it; choosing one writes their handle into the draft, where it
  * shows as a chip of their face and name. Typing `:` and two letters of a
@@ -155,9 +155,10 @@ export function ChatComposer({
 	label,
 	placeholder,
 	model,
-	tall = false,
+	newChat = false,
 	value,
 	onValueChange,
+	onDiscard,
 	onSubmit,
 	submitLabel,
 	maxLength = MESSAGE_MAX_LENGTH,
@@ -178,10 +179,12 @@ export function ChatComposer({
 	placeholder?: string;
 	/** The model of the bot the message goes to, shown by Send while nothing holds the message back. */
 	model?: ReactNode;
-	/** A few lines above the buttons to start a chat, with the buttons beside the draft on short screens. */
-	tall?: boolean;
+	/** The new chat page gives the draft more room and opens the chat as soon as Send succeeds. */
+	newChat?: boolean;
 	value: string;
 	onValueChange: (value: string) => void;
+	/** Forgets a previous failed send when the member explicitly clears this draft. */
+	onDiscard?: () => void;
 	onSubmit: () => void | Promise<void>;
 	submitLabel: string;
 	maxLength?: number;
@@ -202,12 +205,11 @@ export function ChatComposer({
 		/** Takes off the bots inherited from the last message, leaving those the draft names. */
 		onClearInherited: () => void;
 	};
-	/**
-	 * The files attached to the message, and what attaches, removes and
-	 * retries them. Without them nothing can be attached, as before a chat
-	 * starts, since a file uploads to its chat.
-	 */
-	attachments?: Pick<ComposerAttachments, "items" | "leftOut" | "attach" | "remove" | "retry">;
+	/** The draft's files and what attaches, removes and retries them. */
+	attachments: Pick<
+		ComposerAttachments,
+		"items" | "leftOut" | "attach" | "remove" | "retry" | "storageError"
+	>;
 	/** A strip over everything else in the box, of what the member should know before sending, such as a connector bots can't use. */
 	notice?: ReactNode;
 	/**
@@ -222,13 +224,16 @@ export function ChatComposer({
 	 */
 	interrupt?: { label: string; pending: boolean; onInterrupt: () => void };
 }) {
-	const attachedFiles = attachments?.items ?? [];
+	const attachedFiles = attachments.items;
+	const canSubmit = !held && !sending && canSend(value, attachedFiles);
+	// Only this page leaves the draft on success. Accepting another file or edit now would lose it.
+	const starting = newChat && sending;
 	const id = useId();
 	const menuId = `${id}-suggestions`;
 	const editor = useRef<MentionEditorHandle>(null);
 	const draftBox = useRef<HTMLDivElement>(null);
 	// The tall draft starts above its buttons unless only a single row fits.
-	const wrapped = useDraftWrapped(draftBox, value) || tall;
+	const wrapped = useDraftWrapped(draftBox, value) || newChat;
 	const composerBox = useRef<HTMLDivElement>(null);
 	useAnimatedRelayout(composerBox, draftBox, wrapped);
 	const form = useRef<HTMLFormElement>(null);
@@ -239,20 +244,24 @@ export function ChatComposer({
 	const shortcodeTyped = shortcodeBeingTyped(value, cursor);
 	const availableEmoji = useAvailableEmoji()?.emojis;
 	const mentionTyped = mentionBeingTyped(value, cursor);
-	const menu = openMenu(
-		shortcodeTyped && availableEmoji
-			? {
-					kind: "emoji",
-					typed: shortcodeTyped,
-					matches: findByShortcode(availableEmoji, shortcodeTyped.query),
-				}
-			: mentionTyped && {
-					kind: "mention",
-					typed: mentionTyped,
-					matches: mentionable.filter((candidate) => matchesQuery(candidate, mentionTyped.query)),
-				},
-		dismissedMenuAt,
-	);
+	const menu = starting
+		? undefined
+		: openMenu(
+				shortcodeTyped && availableEmoji
+					? {
+							kind: "emoji",
+							typed: shortcodeTyped,
+							matches: findByShortcode(availableEmoji, shortcodeTyped.query),
+						}
+					: mentionTyped && {
+							kind: "mention",
+							typed: mentionTyped,
+							matches: mentionable.filter((candidate) =>
+								matchesQuery(candidate, mentionTyped.query),
+							),
+						},
+				dismissedMenuAt,
+			);
 	const selectedSuggestion = menu ? Math.min(activeSuggestion, menu.matches.length - 1) : 0;
 
 	// Choosing Reply on a message goes straight on to writing the reply.
@@ -344,7 +353,7 @@ export function ChatComposer({
 			ref={form}
 			onSubmit={(event) => {
 				event.preventDefault();
-				if (!held) void onSubmit();
+				if (canSubmit) void onSubmit();
 			}}
 			className="relative flex w-full shrink-0 flex-col"
 		>
@@ -402,17 +411,14 @@ export function ChatComposer({
 					{addressed && addressed.bots.length > 0 && (
 						<AddressedStrip bots={addressed.bots} onRemove={addressed.onRemove} />
 					)}
-					{attachments && (
-						<>
-							<AttachmentTray
-								items={attachments.items}
-								onRemove={attachments.remove}
-								onRetry={attachments.retry}
-								focusDraft={() => editor.current?.focus()}
-							/>
-							<LeftOutNote count={attachments.leftOut} />
-						</>
-					)}
+					<AttachmentTray
+						items={attachments.items}
+						locked={starting}
+						onRemove={attachments.remove}
+						onRetry={attachments.retry}
+						focusDraft={() => editor.current?.focus()}
+					/>
+					<LeftOutNote count={attachments.leftOut} />
 				</div>
 				<div
 					ref={draftBox}
@@ -422,7 +428,7 @@ export function ChatComposer({
 						// Once it runs past a line, the draft has the whole width, over + and Send.
 						wrapped &&
 							"order-0 basis-full px-1.5 pt-1 pb-1.5 compact-chat:order-2 compact-chat:basis-0",
-						tall && "min-h-20 px-2.5 pt-2 compact-chat:min-h-0",
+						newChat && "min-h-20 px-2.5 pt-2 compact-chat:min-h-0",
 					)}
 				>
 					<MentionEditor
@@ -430,6 +436,7 @@ export function ChatComposer({
 						id={id}
 						label={label}
 						placeholder={placeholder ?? label}
+						readOnly={starting}
 						value={value}
 						mentionable={mentionable}
 						maxLength={maxLength}
@@ -447,7 +454,7 @@ export function ChatComposer({
 						onPaste={(event) => {
 							const { files, types } = event.clipboardData;
 							// Office apps put a picture of what was copied beside its text, which is what was meant.
-							if (!attachments || files.length === 0 || types.includes("text/plain")) return;
+							if (files.length === 0 || types.includes("text/plain")) return;
 							event.preventDefault();
 							attachments.attach([...files]);
 						}}
@@ -456,9 +463,20 @@ export function ChatComposer({
 					/>
 				</div>
 				<AttachButton
+					disabled={starting}
 					full={attachedFiles.length >= MAX_ATTACHMENTS_PER_MESSAGE}
-					onAttach={attachments?.attach}
+					onAttach={attachments.attach}
 					onMention={startMention}
+					onDiscard={
+						value || attachedFiles.length || replyingTo
+							? () => {
+									onDiscard?.();
+									onValueChange("");
+									replyingTo?.onCancel();
+									for (const item of attachedFiles) attachments.remove(item.key);
+								}
+							: undefined
+					}
 				/>
 				{value.trim() === "" && attachedFiles.length === 0 && interrupt && (
 					<button
@@ -477,7 +495,7 @@ export function ChatComposer({
 						type="submit"
 						aria-label={submitLabel}
 						onMouseDown={keepDraftFocus}
-						disabled={!!held || sending || !canSend(value, attachedFiles)}
+						disabled={!canSubmit}
 						className="focus-ring order-4 ml-auto grid size-8 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground transition-colors hover:bg-primary/80 disabled:bg-muted max-md:order-3 max-md:size-9 motion-safe:animate-rise"
 					>
 						<ArrowUp size={16} strokeWidth={2.25} className="max-md:size-5" />
@@ -486,7 +504,7 @@ export function ChatComposer({
 			</div>
 			<div className="flex items-start gap-3 px-1 pt-1.5 text-xs empty:hidden">
 				<div aria-live="polite" className="min-w-0 text-destructive empty:hidden">
-					{error}
+					{error ?? attachments.storageError}
 				</div>
 				{!error && status && (
 					<div className="min-w-0 wrap-anywhere text-muted-foreground">{status}</div>
@@ -622,26 +640,29 @@ function RemovableChip({
 
 /**
  * The + at the start, opening a menu of what can be added: files, through the
- * system's file picker, or a mention. Upload is off until the chat exists, and
- * once the message has as many files as one can carry, saying so.
+ * system's file picker, or a mention. At the file limit the menu says so.
  */
 function AttachButton({
+	disabled,
 	full,
 	onAttach,
 	onMention,
+	onDiscard,
 }: {
+	disabled: boolean;
 	full: boolean;
-	onAttach: ((files: File[]) => void) | undefined;
+	onAttach: (files: File[]) => void;
 	/** Starts a mention in the draft, from the + menu. */
 	onMention: () => void;
+	onDiscard?: () => void;
 }) {
 	const picker = useRef<HTMLInputElement>(null);
-	const unavailable = full || onAttach === undefined;
 	// Run once the menu has closed, as closing gives focus back to the + and would take it from the draft.
 	const afterClose = useRef<() => void>(undefined);
 	const input = (
 		<input
 			type="file"
+			disabled={disabled}
 			ref={picker}
 			multiple
 			hidden
@@ -649,7 +670,7 @@ function AttachButton({
 				const files = [...(event.currentTarget.files ?? [])];
 				// Cleared, so choosing the same file again still counts as a change.
 				event.currentTarget.value = "";
-				if (files.length > 0) onAttach?.(files);
+				if (files.length > 0) onAttach(files);
 			}}
 		/>
 	);
@@ -666,14 +687,14 @@ function AttachButton({
 				<IconButton
 					label="Add"
 					side="top"
-					render={<DropdownMenuTrigger />}
+					render={<DropdownMenuTrigger disabled={disabled} />}
 					className="order-1 size-8 data-popup-open:bg-accent data-popup-open:text-foreground max-md:size-9 [&_svg]:size-5"
 				>
 					<Plus aria-hidden strokeWidth={2} />
 				</IconButton>
 				<DropdownMenuContent side="top" align="start" className="min-w-56">
 					<DropdownMenuItem
-						disabled={unavailable}
+						disabled={full}
 						// Straight from the click, as a browser opens its file picker only in answer to one.
 						onClick={() => picker.current?.click()}
 					>
@@ -688,6 +709,12 @@ function AttachButton({
 						<AtSign aria-hidden size={16} />
 						Mention a bot or member
 					</DropdownMenuItem>
+					{onDiscard && (
+						<DropdownMenuItem variant="destructive" onClick={onDiscard}>
+							<Trash2 aria-hidden size={16} />
+							Discard draft
+						</DropdownMenuItem>
+					)}
 				</DropdownMenuContent>
 			</DropdownMenu>
 		</>

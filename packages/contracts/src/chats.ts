@@ -7,8 +7,9 @@ import {
 } from "./automations.ts";
 import {
 	botParticipantSchema,
-	MESSAGE_MAX_LENGTH,
+	messageHasTextOrFile,
 	messageSchema,
+	newMessageSchema,
 	participantSchema,
 	toolCallPartSchema,
 } from "./messages.ts";
@@ -285,8 +286,9 @@ export type AttentionCounts = typeof attentionCountsSchema.Type;
  */
 export const firstChatMessageSchema = Schema.Struct({
 	retryKey: uuidSchema,
-	message: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(MESSAGE_MAX_LENGTH)),
-});
+	message: newMessageSchema.fields.message,
+	attachments: newMessageSchema.fields.attachments,
+}).check(messageHasTextOrFile);
 
 export type FirstChatMessage = typeof firstChatMessageSchema.Type;
 

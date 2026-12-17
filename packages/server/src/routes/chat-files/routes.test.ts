@@ -64,10 +64,10 @@ const serving = (file: { name: string; contentType: string; bytes: Uint8Array })
 				: Effect.fail(new ChatFileNotFound({ fileId })),
 	});
 
-describe("chat file addresses with uppercase ids", () => {
+describe("chat file requests against Postgres", () => {
 	afterAll(closeDatabase);
 
-	it("serves the same blob through a chat and file address written in uppercase", async () => {
+	async function projectWithEditor() {
 		const workspaceId = await seedWorkspace();
 		const memberId = await seedMember(workspaceId, "editor");
 		const lead = await seedBot(workspaceId);
@@ -75,7 +75,6 @@ describe("chat file addresses with uppercase ids", () => {
 			db.update(bot).set({ model: "test-model" }).where(eq(bot.id, lead.id)),
 		);
 		const projectId = await seedProject(workspaceId, { leadBotId: lead.id, members: [memberId] });
-		const chatId = await seedProjectChat(workspaceId, projectId, memberId);
 		const operations = await operationsForTests();
 		const server = createTestApp(
 			Layer.merge(
@@ -83,6 +82,53 @@ describe("chat file addresses with uppercase ids", () => {
 				Layer.succeed(Operations.Service, operations),
 			),
 		);
+		return { workspaceId, memberId, projectId, server };
+	}
+
+	it("keeps uploads private until their first message and serves them in the order sent", async () => {
+		const { projectId, server } = await projectWithEditor();
+		const upload = async (name: string, body: string) => {
+			const response = await server.request(
+				`/projects/${projectId}/chat-attachments?name=${encodeURIComponent(name)}`,
+				{ method: "POST", headers: signedIn, body },
+			);
+			expect(response.status).toBe(201);
+			return ((await response.json()) as { id: string }).id;
+		};
+		const notes = await upload("notes été.txt", "hello");
+		const data = await upload("data.json", "{}");
+		const send = (attachments: string[]) =>
+			server.request(`/projects/${projectId}/chats`, {
+				method: "POST",
+				headers: { ...signedIn, "content-type": "application/json" },
+				body: JSON.stringify({ message: "", retryKey: crypto.randomUUID(), attachments }),
+			});
+		expect((await send([])).status).toBe(400);
+		const response = await send([data, notes]);
+		expect(response.status).toBe(201);
+		const started = (await response.json()) as { chat: { id: string } };
+		expect(started).toMatchObject({
+			chat: { title: "Data.json" },
+			message: {
+				parts: [
+					{ type: "file", name: "data.json", size: 2 },
+					{ type: "file", name: "notes été.txt", size: 5 },
+				],
+			},
+		});
+		await server.request(`/projects/${projectId}/chat-attachments/${notes}`, {
+			method: "DELETE",
+			headers: signedIn,
+		});
+		const download = await server.request(`/chats/${started.chat.id}/files/${notes}`, {
+			headers: signedIn,
+		});
+		expect(await download.text()).toBe("hello");
+	});
+
+	it("serves the same blob through a chat and file address written in uppercase", async () => {
+		const { workspaceId, memberId, projectId, server } = await projectWithEditor();
+		const chatId = await seedProjectChat(workspaceId, projectId, memberId);
 
 		const upload = await server.request(`/chats/${chatId.toUpperCase()}/files?name=notes.txt`, {
 			method: "POST",

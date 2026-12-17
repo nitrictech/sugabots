@@ -12,6 +12,7 @@ import {
 	blob,
 	blobDeletion,
 	bot,
+	chat,
 	chatFile,
 	message,
 	project,
@@ -50,6 +51,7 @@ describe.skipIf(!process.env.DATABASE_URL)("chat files, against Postgres", () =>
 		);
 		return {
 			chatId: created.id,
+			ownProjectId: owner.ownProjectId,
 			botId: owner.botId,
 			memberId: owner.memberId,
 		};
@@ -402,13 +404,7 @@ describe.skipIf(!process.env.DATABASE_URL)("chat files, against Postgres", () =>
 		await flaky.removeUnsentAttachment({ chatId, uploaderId: memberId, fileId: upload.id });
 		const key = BlobStore.key("chats", chatId, "files", upload.id);
 		const leftAtOnce = await blobKeysUnder(BlobStore.key("chats", chatId));
-		await onDatabase((db) =>
-			db
-				.update(blobDeletion)
-				.set({ dueAt: new Date(0) })
-				.where(eq(blobDeletion.prefix, key)),
-		);
-		await runOnPostgres(BlobDeletions.deleteQueued);
+		await deleteQueuedBlobsUnder(key);
 
 		expect(leftAtOnce).toEqual([key]);
 		expect(await blobKeysUnder(BlobStore.key("chats", chatId))).toEqual([]);
@@ -449,13 +445,7 @@ describe.skipIf(!process.env.DATABASE_URL)("chat files, against Postgres", () =>
 		);
 		const folder = BlobStore.key("chats", chatId);
 		const leftBehind = await blobKeysUnder(folder);
-		await onDatabase((db) =>
-			db
-				.update(blobDeletion)
-				.set({ dueAt: new Date(0) })
-				.where(like(blobDeletion.prefix, `${folder}%`)),
-		);
-		await runOnPostgres(BlobDeletions.deleteQueued);
+		await deleteQueuedBlobsUnder(folder);
 
 		expect(refused._tag).toBe("Failure");
 		expect(leftBehind).toHaveLength(1);
@@ -507,6 +497,49 @@ describe.skipIf(!process.env.DATABASE_URL)("chat files, against Postgres", () =>
 		expect(deleted).toEqual([key]);
 		expect(await blobKeysUnder(folder)).toEqual([]);
 		expect(await queued()).toEqual([]);
+	});
+
+	it("expires abandoned first attachments and keeps sent blobs until their chat goes", async () => {
+		const { chatId, ownProjectId, memberId } = await aChat();
+		const upload = (name: string) =>
+			files.upload({
+				uploadProjectId: ownProjectId,
+				uploaderId: memberId,
+				name,
+				maxSize: 1024,
+				maxUnsent: 20,
+				content: text(name),
+			});
+		const kept = await upload("kept.txt");
+		const abandoned = await upload("abandoned.txt");
+		const discarded = await upload("discarded.txt");
+		await expect(files.read({ chatId, fileId: kept.id })).rejects.toBeInstanceOf(
+			ChatFileStore.FileNotFound,
+		);
+		await files.attach({
+			chatId,
+			firstMessageProjectId: ownProjectId,
+			messageId: await aMessage(chatId, memberId),
+			uploaderId: memberId,
+			fileIds: [kept.id],
+		});
+		const keys = () => blobKeysUnder(BlobStore.key("attachments"));
+		const keyOf = ({ id }: { id: string }) => BlobStore.key("attachments", id);
+		await files.removeUnsentAttachment({
+			uploadProjectId: ownProjectId,
+			uploaderId: memberId,
+			fileId: discarded.id,
+		});
+		await deleteQueuedBlobsUnder(keyOf(discarded));
+		expect(await keys()).not.toContain(keyOf(discarded));
+		expect(await keys()).toContain(keyOf(abandoned));
+		await files.removeUnsentAttachments(Duration.zero);
+		await deleteQueuedBlobsUnder(keyOf(abandoned));
+		expect(await keys()).not.toContain(keyOf(abandoned));
+		expect(await keys()).toContain(keyOf(kept));
+		await onDatabase((db) => db.delete(chat).where(eq(chat.id, chatId)));
+		await deleteQueuedBlobsUnder(keyOf(kept));
+		expect(await keys()).not.toContain(keyOf(kept));
 	});
 
 	it("removes uploads left unsent, with their blobs, and nothing else", async () => {
@@ -613,11 +646,10 @@ describe.skipIf(!process.env.DATABASE_URL)("chat files, against Postgres", () =>
 		});
 
 		await onDatabase((db) => db.delete(toolCall).where(eq(toolCall.id, forgottenCallId)));
-		await runOnPostgres(BlobDeletions.deleteQueued);
+		const folder = BlobStore.key("chats", chatId);
+		await deleteQueuedBlobsUnder(folder);
 
-		expect(await blobKeysUnder(BlobStore.key("chats", chatId))).toEqual([
-			BlobStore.key("chats", chatId, "files", kept.id),
-		]);
+		expect(await blobKeysUnder(folder)).toEqual([BlobStore.key("chats", chatId, "files", kept.id)]);
 	});
 
 	it("deletes a chat's blobs once a cascade has deleted the chat, queuing only its folder", async () => {
@@ -651,7 +683,7 @@ describe.skipIf(!process.env.DATABASE_URL)("chat files, against Postgres", () =>
 		).toEqual([{ prefix: folder }]);
 		expect(await blobsUnder()).toHaveLength(1);
 
-		await runOnPostgres(BlobDeletions.deleteQueued);
+		await deleteQueuedBlobsUnder(folder);
 
 		expect(await blobsUnder()).toEqual([]);
 		expect(
@@ -661,6 +693,17 @@ describe.skipIf(!process.env.DATABASE_URL)("chat files, against Postgres", () =>
 		).toEqual([]);
 	});
 });
+
+/** PostgreSQL can queue a deletion a fraction of a millisecond ahead of the worker's clock. */
+async function deleteQueuedBlobsUnder(prefix: BlobStore.Key) {
+	await onDatabase((db) =>
+		db
+			.update(blobDeletion)
+			.set({ dueAt: new Date(0) })
+			.where(like(blobDeletion.prefix, `${prefix}%`)),
+	);
+	await runOnPostgres(BlobDeletions.deleteQueued);
+}
 
 /** The keys of the blobs stored under `prefix`, read from the store's table. */
 async function blobKeysUnder(prefix: BlobStore.Key) {

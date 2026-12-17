@@ -131,10 +131,16 @@ const proveChatFileWhere = <P, F>(
 						),
 				),
 				(rows) =>
-					rows.map(({ chat }) => ({
-						chat,
-						project: sql`(select ${placedChat.projectId} from ${placedChat} where ${placedChat.id} = ${chat}::uuid)`,
-					})),
+					rows.flatMap(({ chat }) =>
+						chat === null
+							? []
+							: [
+									{
+										chat,
+										project: sql`(select ${placedChat.projectId} from ${placedChat} where ${placedChat.id} = ${chat}::uuid)`,
+									},
+								],
+					),
 			),
 		);
 		const proof: ReachesChatFile<P, F> = ReachesChatFileProof.prove([principal, fileId], {

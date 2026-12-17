@@ -122,9 +122,11 @@ export const chatsContracts = {
 	"chats.startProjectChat": OperationContract.make("chats.startProjectChat", {
 		description:
 			"Start a project chat with a first message. Mention a project bot to ask it, or the lead bot answers by default. A message mentioning only members may get no reply. A bot's own chat starts in its default project.",
-		input: Schema.Struct({ projectId: uuidOrStringSchema, ...firstChatMessageSchema.fields }),
+		input: Schema.Struct({ projectId: uuidOrStringSchema, ...firstChatMessageSchema.fields }).check(
+			messageHasTextOrFile,
+		),
 		output: startedChatSchema,
-		errors: [...refusals, BotHasNoModel, MessageRetryKeyConflict],
+		errors: [...refusals, BotHasNoModel, MessageRetryKeyConflict, UnsentAttachmentsNotFound],
 		changes: true,
 		http: { kind: "offered", method: "POST", path: "/projects/:projectId/chats", status: 201 },
 		botLoop: {
@@ -217,6 +219,32 @@ export const chatsContracts = {
 			reason:
 				"A bot's message is its turn's reply, which the bot loop writes; it posts nothing as its asker.",
 		},
+	}),
+	"chats.uploadFirstAttachment": OperationContract.make("chats.uploadFirstAttachment", {
+		description: "Upload a private attachment for the first message in a new chat in this project.",
+		input: Schema.Struct({
+			projectId: uuidOrStringSchema,
+			...uploadAttachmentQuerySchema.fields,
+			content: uploadedBytesSchema,
+		}),
+		output: uploadedAttachmentSchema,
+		errors: [...refusals, FileTooLarge, TooManyUnsentAttachments, UploadInterrupted],
+		changes: true,
+		http: { kind: "ownEndpoint", reason: "The file's bytes stream into the blob store." },
+		botLoop: membersOwn,
+	}),
+	"chats.removeFirstAttachment": OperationContract.make("chats.removeFirstAttachment", {
+		description: "Discard your unsent attachment before starting a chat.",
+		input: Schema.Struct({ projectId: uuidOrStringSchema, fileId: uuidOrStringSchema }),
+		output: Schema.Void,
+		errors: refusals,
+		changes: true,
+		http: {
+			kind: "offered",
+			method: "DELETE",
+			path: "/projects/:projectId/chat-attachments/:fileId",
+		},
+		botLoop: membersOwn,
 	}),
 	"chats.uploadFile": OperationContract.make("chats.uploadFile", {
 		description:

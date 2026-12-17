@@ -20,31 +20,31 @@ export function FileDropTarget({
 	const [filesOver, setFilesOver] = useState(false);
 	// Entering a child leaves its parent, so the area is left only once every enter has its leave.
 	const enters = useRef(0);
-	const takesFiles = (event: DragEvent) =>
-		!!onDropFiles && event.dataTransfer.types.includes("Files");
+	const hasFiles = (event: DragEvent) => event.dataTransfer.types.includes("Files");
 
 	return (
 		// biome-ignore lint/a11y/noStaticElementInteractions: dropping is a pointer shortcut; the composer's + and paste attach the same files from a keyboard.
 		<div
 			className={cn("relative", className)}
 			onDragEnter={(event) => {
-				if (!takesFiles(event)) return;
+				if (!hasFiles(event)) return;
 				event.preventDefault();
 				enters.current += 1;
 				setFilesOver(true);
 			}}
 			onDragOver={(event) => {
-				if (!takesFiles(event)) return;
+				// Keep the browser from opening a dropped file over a send in progress.
+				if (!hasFiles(event)) return;
 				event.preventDefault();
-				event.dataTransfer.dropEffect = "copy";
+				event.dataTransfer.dropEffect = onDropFiles ? "copy" : "none";
 			}}
 			onDragLeave={(event) => {
-				if (!takesFiles(event)) return;
+				if (!hasFiles(event)) return;
 				enters.current = Math.max(0, enters.current - 1);
 				if (enters.current === 0) setFilesOver(false);
 			}}
 			onDrop={(event) => {
-				if (!takesFiles(event)) return;
+				if (!hasFiles(event)) return;
 				event.preventDefault();
 				enters.current = 0;
 				setFilesOver(false);
@@ -53,7 +53,7 @@ export function FileDropTarget({
 			}}
 		>
 			{children}
-			{filesOver && (
+			{onDropFiles && filesOver && (
 				<div
 					aria-hidden
 					className="pointer-events-none absolute inset-0 z-40 flex bg-background/80 px-5 pt-4 pb-10"
