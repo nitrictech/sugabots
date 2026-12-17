@@ -8,9 +8,6 @@
 	"packages/web/src/screens/AutomationRepository.tsx": {
 		"<span> classes": 4
 	},
-	"packages/web/src/screens/AutomationsStage.tsx": {
-		"<ul> classes": 1
-	},
 	"packages/web/src/screens/BotStartedChatLine.tsx": {
 		"<span> classes": 12
 	},
@@ -296,13 +293,6 @@
 	"packages/web/src/shell/AccountMenu.tsx": {
 		"<div> classes": 2,
 		"<span> classes": 7
-	},
-	"packages/web/src/shell/Automations.tsx": {
-		"<div> classes": 3,
-		"<li> classes": 2,
-		"<p> classes": 2,
-		"<span> classes": 14,
-		"<ul> classes": 1
 	},
 	"packages/web/src/shell/Bot.stories.tsx": {
 		"<div> classes": 3,

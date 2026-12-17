@@ -7,6 +7,7 @@ import {
 	withoutSettings,
 } from "@/lib/open-settings.ts";
 import type { SettingSection } from "@/lib/workspace-settings.ts";
+import { type ChatSearch, stagedSearchOf } from "@/routes/search.ts";
 
 /*
  * Where a project or a bot lives in the workspace being looked at.
@@ -321,6 +322,17 @@ export function chatLink(
 	return "project" in place
 		? projectChatLink(place.project, place.chatId, search)
 		: botChatLink(place.bot, place.chatId, search);
+}
+
+/** One automation open large beside the chat that is open, in place of anything else beside it. */
+export function automationBesideChatLink(automationId: string) {
+	return linkOptions({
+		to: ".",
+		search: (search: ChatSearch) => ({
+			...search,
+			...stagedSearchOf({ kind: "automations", view: { kind: "automation", automationId } }),
+		}),
+	});
 }
 
 /** A bot's settings: its look, model, instructions and tools. */

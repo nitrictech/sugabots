@@ -1,16 +1,26 @@
 import type { Bot, CurrentUser } from "@sugabots/contracts";
+import { Link } from "@tanstack/react-router";
 import { Plus, RefreshCcw } from "lucide-react";
 import { type ReactNode, useState } from "react";
+import { useAutomationActions, useAutomations } from "@/lib/automations.ts";
 import { useOpenAutomationFeed } from "@/lib/chats.ts";
 import { API_DID_NOT_ANSWER } from "@/lib/failure.ts";
+import { automationBesideChatLink } from "@/lib/links.ts";
 import { usePanelKeys } from "@/lib/panel-keys.ts";
-import { AutomationRow, NoAutomations, useListedAutomations } from "@/shell/Automations.tsx";
+import {
+	AutomationRowDialog,
+	AutomationRows,
+	NoAutomations,
+	useListedAutomations,
+	useRenameListedAutomation,
+	useRowDialog,
+} from "@/shell/Automations.tsx";
 import { Stage, StageClose, type StageParent } from "@/shell/Stage.tsx";
 import { EmptyState } from "@/ui/patterns/empty-state.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { Surface } from "@/ui/primitives/surface.tsx";
-import { NewAutomationPage } from "./AutomationEditor.tsx";
+import { buildAutomationCopy, NewAutomationPage } from "./AutomationEditor.tsx";
 import { ChatPane } from "./ChatPane.tsx";
 import type { StagedChange } from "./staged.ts";
 
@@ -103,7 +113,7 @@ export function AutomationsStage({
 			}
 			onClose={onClose}
 		>
-			<AutomationList
+			<AutomationsBesideChat
 				bot={bot}
 				onOpen={(automationId) => onViewChange({ kind: "automation", automationId })}
 				onNew={() => onViewChange({ kind: "new" })}
@@ -112,8 +122,11 @@ export function AutomationsStage({
 	);
 }
 
-/** The bot's automations, each with how it stands, which opens it; with none, how one is made. */
-function AutomationList({
+/**
+ * The bot's automations, each with how it stands, which opens it in the
+ * list's place, as a copy Duplicate makes does; with none, how one is made.
+ */
+function AutomationsBesideChat({
 	bot,
 	onOpen,
 	onNew,
@@ -122,7 +135,14 @@ function AutomationList({
 	onOpen: (automationId: string) => void;
 	onNew: () => void;
 }) {
-	const list = useListedAutomations({ bot });
+	const owner = { bot };
+	const projectId = bot.defaultProjectId;
+	const list = useListedAutomations(owner);
+	const siblingNames = useAutomations(projectId).data?.map(({ name }) => name) ?? [];
+	const { create, remove } = useAutomationActions();
+	const renameListedAutomation = useRenameListedAutomation(projectId, list.automations);
+	const { dialog, openDialog, closeDialog } = useRowDialog();
+	const mayManage = bot.permissions.resources.manageAutomations;
 	if (list.isError) {
 		return <EmptyState title="Couldn't load these automations">{API_DID_NOT_ANSWER}</EmptyState>;
 	}
@@ -132,7 +152,7 @@ function AutomationList({
 				title={`No automations for ${bot.name} yet`}
 				ownerName={bot.name}
 				create={
-					bot.permissions.resources.manageAutomations
+					mayManage
 						? {
 								newAutomation: (
 									<Button size="sm" onClick={onNew}>
@@ -147,19 +167,40 @@ function AutomationList({
 			/>
 		);
 	}
+	const renameAutomation = mayManage ? renameListedAutomation : undefined;
+	const deleteAutomation = mayManage
+		? (automationId: string) => remove.mutateAsync({ projectId, automationId })
+		: undefined;
 	return (
-		<ul className="m-0 flex min-h-0 flex-1 list-none flex-col gap-0.5 overflow-y-auto p-0">
-			{list.automations?.map((row) => (
-				<li key={row.automation.id}>
-					<AutomationRow
-						row={row}
-						owner={{ bot }}
-						render={<button type="button" onClick={() => onOpen(row.automation.id)} />}
-						onDuplicated={(copy) => onOpen(copy.id)}
-					/>
-				</li>
-			))}
-		</ul>
+		// As a scrolling dialog's body is: scrolling at the stage's edges, with room for the rows' focus rings.
+		<div className="-mx-6 min-h-0 flex-1 overflow-y-auto px-6 py-1 max-md:-mx-3 max-md:px-3">
+			{list.automations && (
+				<AutomationRows
+					owner={owner}
+					automations={list.automations}
+					render={(automationId) => <Link {...automationBesideChatLink(automationId)} />}
+					onRename={renameAutomation && ((automation) => openDialog("rename", automation))}
+					onDelete={deleteAutomation && ((automation) => openDialog("delete", automation))}
+					duplicateAutomation={
+						mayManage
+							? async (automation) => {
+									const { automation: copy } = await create.mutateAsync({
+										projectId,
+										json: buildAutomationCopy(automation, siblingNames),
+									});
+									onOpen(copy.id);
+								}
+							: undefined
+					}
+				/>
+			)}
+			<AutomationRowDialog
+				dialog={dialog}
+				onClose={closeDialog}
+				renameAutomation={renameAutomation}
+				deleteAutomation={deleteAutomation}
+			/>
+		</div>
 	);
 }
 
