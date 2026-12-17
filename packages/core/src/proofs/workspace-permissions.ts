@@ -16,7 +16,7 @@ import { defineProof, type Proof } from "./proof.ts";
  * function of `InWorkspace`, by the workspace grant table.
  */
 
-/** P may see the workspace's members, and its public bots and projects, as its directory lists them. */
+/** P may see the workspace's members, and its Shared bots and Public projects, as its directory lists them. */
 export interface CanReadWorkspace<P, W> extends Proof<"CanReadWorkspace", [P, W]> {
 	readonly inWorkspace: InWorkspace<P, W>;
 	/** The member whose role gives it: a member signed in, or a bot's asker in member bounds. */
@@ -36,7 +36,7 @@ export interface CanCreateBots<P, W> extends Proof<"CanCreateBots", [P, W]> {
 	/** The member whose role gives it: a member signed in, or a bot's asker in member bounds. */
 	readonly actor: Actor;
 	/** The visibility the bots P makes with this proof have. */
-	readonly visibility: BotVisibility;
+	readonly visibility: Exclude<BotVisibility, "private">;
 }
 
 /** P may make projects in the workspace. */
@@ -68,7 +68,7 @@ export function managesWorkspace(actor: Actor): boolean {
  * Whether `actor`'s role lets them make bots of `visibility`: any role but a
  * viewer's makes all three, and a viewer makes personal ones. `CanCreateBots`.
  */
-export function createsBots(actor: Actor, visibility: BotVisibility): boolean {
+export function createsBots(actor: Actor, visibility: Exclude<BotVisibility, "private">): boolean {
 	return mayInWorkspace(actor, visibility === "personal" ? "bot.createPersonal" : "bot.create");
 }
 
@@ -120,7 +120,7 @@ export const proveCanManageWorkspace = <P, W>(
 
 export const proveCanCreateBots = <P, W>(
 	inWorkspace: InWorkspace<P, W>,
-	visibility: BotVisibility,
+	visibility: Exclude<BotVisibility, "private">,
 ): Effect.Effect<CanCreateBots<P, W>, ActionForbidden> => {
 	const actor = grantedTo(inWorkspace, (actor) => createsBots(actor, visibility));
 	if (!actor) {

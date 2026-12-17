@@ -70,6 +70,11 @@ describe("bot request contracts", () => {
 		}
 	});
 
+	it("rejects the whole update when an older client tries to make instructions private", () => {
+		const update = { visibility: "private", instructions: "For my eyes only" };
+		expect(Result.isFailure(Schema.decodeUnknownResult(botUpdateSchema)(update))).toBe(true);
+	});
+
 	it("makes updates shallow partials and strips project placement", () => {
 		expect(
 			Schema.decodeUnknownSync(botUpdateSchema)({

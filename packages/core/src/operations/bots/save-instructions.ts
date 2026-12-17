@@ -1,14 +1,16 @@
 import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { botsContracts } from "@sugabots/contracts/operations/bots";
 import { Effect } from "effect";
+import type { Principal } from "../../principal.ts";
 import { approvalRule, proveApproved } from "../../proofs/approved.ts";
 import { proveCanManageBot } from "../../proofs/can-manage-bot.ts";
-import { named } from "../../proofs/proof.ts";
+import { type Named, named } from "../../proofs/proof.ts";
 import { ServerSettings } from "../../server-settings/server-settings.ts";
 import { botSettingsPath } from "../../server-settings/web-app-paths.ts";
 import { Bots } from "../../workspaces/bots/bots.ts";
 import { workspaceSlugOf } from "../../workspaces/workspace-reference.ts";
-import { defineOperation } from "../operation.ts";
+import { defineOperation, unexpectedApprovalProof } from "../operation.ts";
+import { underBotsLock } from "./locking.ts";
 
 /**
  * A bot saves its own instructions and description, as its asker, who must
@@ -22,24 +24,32 @@ export const saveInstructions = defineOperation(
 			if (principal._tag !== "BotForAsker") return yield* new ResourceHidden({ resource: "bot" });
 			const bots = yield* Bots.Service;
 			const { webAppUrl } = yield* ServerSettings.Service;
-			const saved = yield* named(
-				principal,
-				principal.bot,
-				call,
-				input,
-				(principal, bot, call, approvedInput) =>
+			const saved = yield* named(principal.bot, call, input, (bot, call, approvedInput) => {
+				const proveChange = <P>(actor: Named<P, Principal>) =>
 					Effect.gen(function* () {
-						const canManage = yield* proveCanManageBot(principal, bot);
+						const canManage = yield* proveCanManageBot(actor, bot);
 						const approved = yield* proveApproved(
-							principal,
+							actor,
 							call,
 							approvalRule("bots.saveInstructions"),
 							approvedInput,
 							bot,
 						);
+						return { canManage, approved };
+					});
+				// Checking a pending approval already runs inside the decision's transaction.
+				if (call.value.kind === "approvalCheck") {
+					return named(principal, (actor) =>
+						proveChange(actor).pipe(Effect.andThen(unexpectedApprovalProof)),
+					);
+				}
+				return underBotsLock(principal, bot.value, (lock) =>
+					Effect.gen(function* () {
+						const { canManage, approved } = yield* proveChange(lock.principal);
 						return yield* bots.saveInstructions(canManage, approved);
 					}),
-			);
+				);
+			});
 			const workspaceSlug = yield* workspaceSlugOf(principal.workspace);
 			return {
 				saved: true as const,

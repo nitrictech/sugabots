@@ -5,10 +5,12 @@ import type { ResourceOwner } from "@/lib/resource-owner.tsx";
 export const OWNER_MARK_SIZE_PX = 22;
 
 /** Personal Assistants have their own section and are always personal. */
-export function visibilityLabel(owner: ResourceOwner): "Private" | "Personal" | undefined {
+export function visibilityLabel(
+	owner: ResourceOwner,
+): "Private" | "Personal" | "Restricted" | undefined {
 	if ("project" in owner) return owner.project.visibility === "private" ? "Private" : undefined;
 	const { bot } = owner;
-	if (bot.visibility === "private") return "Private";
+	if (bot.visibility === "private") return "Restricted";
 	if (bot.visibility === "personal" && !bot.assistant) return "Personal";
 	return undefined;
 }

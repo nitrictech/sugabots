@@ -172,10 +172,30 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				expect(requests).toHaveLength(2);
 			});
 
+			const replaceManager = async () => {
+				const manager = await chatsAs(adminId).principal();
+				await loop.call(manager, "bots.addManager", {
+					botId,
+					memberId: await seedMember(workspaceId, "editor"),
+				});
+				await loop.call(manager, "bots.removeManager", { botId, memberId: adminId });
+			};
+
+			it("rechecks the Manager before saving approved instructions", async () => {
+				const ran = await loop.runTurn(chatId, calling(SAVE_INSTRUCTIONS_TOOL, written));
+				const [parked] = await callsOf(ran.turnId);
+				if (!parked) throw new Error("No call parked");
+				await chatsAs(adminId).decide({ toolCallId: parked.id, decision: "allow_once" });
+				await replaceManager();
+				await resumeAt(ran, 1);
+				expect(await callsOf(ran.turnId)).toMatchObject([
+					{ approvalStatus: "allowed", status: "failed" },
+				]);
+				expect(await storedBot()).toMatchObject({ instructions: INTERVIEW_PROMPT });
+			});
+
 			it("refuses a member who may not edit the bot, without asking them", async () => {
-				await onDatabase((db) =>
-					db.update(membership).set({ role: "viewer" }).where(eq(membership.memberId, adminId)),
-				);
+				await replaceManager();
 				const { model, requests } = calling(SAVE_INSTRUCTIONS_TOOL, written);
 
 				const ran = await loop.runTurn(chatId, { model });
@@ -396,105 +416,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
 							.where(and(eq(projectBot.projectId, projectId), eq(projectBot.botId, other.id))),
 					),
 				).toHaveLength(1);
-			});
-
-			it.each([
-				{ change: "the project became public", startsPrivate: true },
-				{ change: "the bot became private", startsPrivate: false },
-			])("closes an add-bot approval when $change", async ({ startsPrivate }) => {
-				const editor = await seedMember(workspaceId, "editor");
-				const assistant = await seedBot(workspaceId, {
-					assistantOf: editor,
-					visibility: "personal",
-				});
-				await onDatabase((db) =>
-					db.update(bot).set({ model: "m" }).where(eq(bot.id, assistant.id)),
-				);
-				const other = await seedBot(workspaceId, {
-					visibility: startsPrivate ? "private" : "public",
-					createdById: editor,
-					members: startsPrivate ? [editor] : [],
-				});
-				const projectId = await seedProject(workspaceId, {
-					managers: startsPrivate ? [adminId, editor] : [adminId],
-					leadBotId: botId,
-					members: startsPrivate ? [] : [editor],
-					visibility: startsPrivate ? "private" : "public",
-				});
-				const member = chatsAs(editor);
-				const { chat } = await member.startProjectChat({
-					projectId: assistant.defaultProject,
-					retryKey: crypto.randomUUID(),
-					message: "Add my bot to the project.",
-				});
-				const { model } = calling("add_bot_to_project", { projectId, botId: other.id });
-				const ran = await loop.runTurn(chat.id, { model });
-				const [parked] = await callsOf(ran.turnId);
-				if (!parked) throw new Error("No call parked");
-				expect(parked).toMatchObject({ approvalStatus: "pending" });
-				const admin = await chatsAs(adminId).principal();
-				if (startsPrivate) {
-					await loop.call(admin, "projects.update", {
-						projectId,
-						changes: { visibility: "public" },
-					});
-				} else {
-					await loop.call(admin, "bots.update", {
-						botId: other.id,
-						changes: { visibility: "private" },
-					});
-				}
-
-				await expect(
-					member.decide({ toolCallId: parked.id, decision: "allow_once" }),
-				).rejects.toMatchObject({
-					_tag: "ToolApprovalConflict",
-					reason: "botCanNoLongerJoinProject",
-				});
-				expect(await member.approvals(workspaceId)).toMatchObject({
-					waiting: [],
-					answered: [
-						{
-							call: {
-								id: parked.id,
-								approval: { closedBecause: "botCanNoLongerJoinProject", decidedAt: null },
-							},
-						},
-					],
-				});
-			});
-
-			it("closes a public project's approval when its proposed lead becomes private", async () => {
-				const { chat } = await assistantChat();
-				const input = { workspace: workspaceId, name: "Launch", leadBotId: botId };
-				const ran = await loop.runTurn(chat, { model: calling("create_project", input).model });
-				const [parked] = await callsOf(ran.turnId);
-				if (!parked) throw new Error("No call parked");
-				expect(parked).toMatchObject({ approvalStatus: "pending" });
-				const member = chatsAs(adminId);
-				await loop.call(await member.principal(), "bots.update", {
-					botId,
-					changes: { visibility: "private" },
-				});
-
-				await expect(
-					member.decide({ toolCallId: parked.id, decision: "allow_once" }),
-				).rejects.toMatchObject({
-					_tag: "ToolApprovalConflict",
-					reason: "botCanNoLongerLeadProject",
-				});
-				expect(await member.approvals(workspaceId)).toMatchObject({
-					waiting: [],
-					answered: [
-						{
-							call: {
-								id: parked.id,
-								approval: { closedBecause: "botCanNoLongerLeadProject", decidedAt: null },
-							},
-						},
-					],
-				});
-				expect(await projectsNamed(input.name)).toEqual([]);
 			});
 
 			it.each(["is deleted", "becomes private"] as const)(

@@ -7,14 +7,11 @@ import { uuidOrStringSchema } from "./uuid.ts";
  * - `owner` is the one member who holds the workspace: an administrator who
  *   also decides who else administers it, and who alone can hand it on.
  *   Every workspace has exactly one, from the moment its creator makes it.
- * - `admin` administers the workspace, its members, its providers and its bots.
- * - `editor` makes bots and projects, and uses the public bots and the
- *   projects they are in.
- * - `viewer` reads and takes part in the projects they are in and with the
- *   public bots, and makes and manages personal bots of their own.
+ * - `admin` administers the workspace, its members and providers.
+ * - `editor` makes bots and projects and uses Shared bots.
+ * - `viewer` can still take part in chats but cannot manage bots or projects.
  *
- * Everybody is given a starter bot whatever their role, once the workspace
- * offers a model.
+ * Everybody is given a Personal Assistant whatever their role.
  *
  * These are the whole set: the database refuses any other value.
  *
@@ -47,6 +44,11 @@ export function administersWorkspace(role: WorkspaceRole | undefined): boolean {
 	);
 }
 
+/** Only full workspace members can manage projects and Shared bots. */
+export function canBeManager(role: WorkspaceRole): boolean {
+	return role === "owner" || role === "admin" || role === "editor";
+}
+
 export const workspaceIdOrSlugSchema = uuidOrStringSchema.check(Schema.isMinLength(1));
 
 export type WorkspaceRole = typeof workspaceRoleSchema.Type;
@@ -64,24 +66,12 @@ const WORKSPACE_ROLE_LABELS: Record<WorkspaceRole, string> = {
 	viewer: "Viewer",
 };
 
-/**
- * One line saying what each role may do, shown wherever one is chosen.
- *
- * These sit beside the role list rather than in a screen, because they are
- * claims about the grants in
- * `packages/core/src/authorization/permissions.ts` — when those move, these are
- * the sentences that become lies, and they should be one edit away from them.
- *
- * Deliberately say what the role does rather than everything it cannot: an
- * Editor does not change other members' bots, and a Viewer may still take
- * part in a chat.
- */
+/** Bot and project management are assigned separately from workspace roles. */
 const WORKSPACE_ROLE_DESCRIPTIONS: Record<WorkspaceRole, string> = {
 	owner: "Administers the workspace, decides who else does, and can hand it on.",
-	admin:
-		"Administers the workspace, its providers and every public bot, and may delete others' personal bots.",
-	editor: "Makes bots and projects, and works with the public bots.",
-	viewer: "Reads and takes part in projects and with public bots, and makes personal bots.",
+	admin: "Manages workspace settings, providers and membership.",
+	editor: "Creates bots and projects and uses Shared bots.",
+	viewer: "Takes part in projects and uses Shared bots.",
 };
 
 /**

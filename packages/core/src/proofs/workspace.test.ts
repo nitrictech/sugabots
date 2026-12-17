@@ -222,6 +222,20 @@ describe("the workspace and who is in it", () => {
 			);
 			expect(carried).toEqual({ currentRole: "editor", change: { kind: "role", role: "admin" } });
 		});
+
+		it("carries the member's current role and the change, for the write to take", async () => {
+			const staff = await staffed();
+			const carried = await runOnPostgres(
+				underWorkspaceLock(await as.member(staff.owner), staff.workspaceId, (lock) =>
+					named(staff.editor, (u) =>
+						proveCanChangeMembership(lock, u, { kind: "role", role: "admin" }).pipe(
+							Effect.map((proof) => ({ currentRole: proof.currentRole, change: proof.change })),
+						),
+					),
+				),
+			);
+			expect(carried).toEqual({ currentRole: "editor", change: { kind: "role", role: "admin" } });
+		});
 	});
 
 	it("reads workspace details for signed-in members and bots in member bounds", async () => {

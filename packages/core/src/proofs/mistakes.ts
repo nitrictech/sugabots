@@ -13,6 +13,7 @@
  */
 // @effect-diagnostics missingEffectError:off missingEffectContext:off anyUnknownInErrorContext:off
 
+import type { LastBotManager } from "@sugabots/contracts/errors/bots";
 import type { ComputerMadeMeanwhile } from "@sugabots/contracts/errors/computers";
 import type { LastProjectManager, NotInWorkspace } from "@sugabots/contracts/errors/projects";
 import type { SubscriptionInUse } from "@sugabots/contracts/errors/workspace";
@@ -67,7 +68,7 @@ import type { WorkspaceTimeZone } from "../workspaces/time-zone/workspace-time-z
 import type { WorkspaceSetup } from "../workspaces/workspace-setup/workspace-setup.ts";
 import { proveActsForMember } from "./acts-for-member.ts";
 import type { Approved as RecordedApproval } from "./approved.ts";
-import { proveCanChangeBotReach, proveCanDeleteBot } from "./bot-permissions.ts";
+import { proveCanChangeBotSettings, proveCanDeleteBot } from "./bot-permissions.ts";
 import { proveCallsWebhook } from "./calls-webhook.ts";
 import { proveCanCancelInvitation } from "./can-cancel-invitation.ts";
 import { proveCanDecide } from "./can-decide.ts";
@@ -607,7 +608,7 @@ export const botsServiceMistakes = named(
 				yield* botsService.beginRemoval(canRestrict);
 
 				// A bot changed with the proof that an admin may restrict it, which changes nothing of it.
-				// @ts-expect-error TS2345 [Argument of type 'CanRestrictBot<NameA, NameC>' is not assignable]
+				// @ts-expect-error TS2741 [required in type 'CanChangeBotSettings<unknown, unknown>']
 				yield* botsService.update(canRestrict, {});
 
 				// A bot pinned for one principal with another's proof that it reaches it.
@@ -631,12 +632,12 @@ export const botDeletionMistakes = underWorkspaceLock(principal, "workspace", (l
 
 			// A bot's computer use changed with a reach proof for a principal named outside the lock.
 			// @ts-expect-error TS2345 [Argument of type 'CanManageBot<NameA, NameB>' is not assignable to parameter of type 'CanManageBot<P, NameB>']
-			yield* botsService.update(yield* proveCanChangeBotReach(lock, managedOutside), {
+			yield* botsService.update(yield* proveCanChangeBotSettings(lock, managedOutside), {
 				usesComputer: true,
 			});
 
 			yield* botsService.beginRemoval(yield* proveCanDeleteBot(lock, bot));
-			yield* botsService.update(yield* proveCanChangeBotReach(lock, canManage), {
+			yield* botsService.update(yield* proveCanChangeBotSettings(lock, canManage), {
 				usesComputer: true,
 			});
 		}),
@@ -732,10 +733,10 @@ export const membershipServiceMistakes = underWorkspaceLock(principal, "workspac
 			yield* membershipService.delete(canRead);
 
 			// A member taken out by a write taken out of the transaction that holds the lock.
-			// @ts-expect-error TS2322 [Type 'Effect<{ readonly cleanupPending: boolean; }, LastProjectManager | SubscriptionInUse, Transaction>' is not assignable to type]
+			// @ts-expect-error TS2322 [Transaction>' is not assignable to type]
 			const outsideTheLock: Effect.Effect<
 				{ cleanupPending: boolean },
-				LastProjectManager | SubscriptionInUse
+				LastBotManager | LastProjectManager | SubscriptionInUse
 			> = membershipService.beginRemoval(lock, canRemove);
 
 			// A membership changed by a principal proved in the workspace outside the lock, with no lock of its own.

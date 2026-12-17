@@ -2,8 +2,8 @@ import { Schema } from "effect";
 
 /**
  * The built-in tools the product ships: tools that do work for a bot,
- * offered to every bot unless its creator or an admin switches one off for it
- * (ADR 005). A key is what a bot's `disabledTools` lists; for every tool but
+ * offered unless switched off in the bot's settings. A key is what a bot's
+ * `disabledTools` lists. For every tool but
  * `automations` it is also what the model calls and what a `tool_call` records,
  * and `automations` covers the tools a bot reads and changes its own automations
  * with. The names and descriptions are for the bot's settings page.

@@ -15,11 +15,11 @@ import {
 	type BotColor,
 	type BotEyes,
 	type BotShape,
-	type BotVisibility,
 	type BuiltInProviderId,
 	botColors,
 	botEyes,
 	botShapes,
+	type NewBot,
 	type ProviderModelCapability,
 } from "@sugabots/contracts";
 import { ProviderLogo } from "@sugabots/provider-logos";
@@ -91,9 +91,8 @@ export type Part = "shape" | "eyes";
  * its name written over it, and a few avatars drawn at random, with Customize
  * for its color, head and eyes, which open at the right in place of the
  * models. At the right the models it can think with, the suggested first,
- * then each provider's. It has the first of `visibilities` unless another of
- * them is chosen, and starts by asking its creator what it's for in its first
- * chat.
+ * then each provider's. The creator chooses Personal or Shared before
+ * starting the setup chat.
  */
 export function NewBotDialog({
 	onCreated,
@@ -101,7 +100,7 @@ export function NewBotDialog({
 }: {
 	onCreated: (bot: Bot) => Promise<void>;
 	/** The visibilities the member may give a bot they make, in the order the choice shows them. */
-	visibilities: readonly BotVisibility[];
+	visibilities: readonly NonNullable<NewBot["visibility"]>[];
 }) {
 	const [name, setName] = useState("");
 	const [avatars, setAvatars] = useState(randomAvatars);
@@ -110,14 +109,7 @@ export function NewBotDialog({
 	const [part, setPart] = useState<Part>("shape");
 	const [chosenModel, setChosenModel] = useState<string>();
 	const create = useCreateBot();
-	const [chosenVisibility, setVisibility] = useState<BotVisibility>();
-	// Permissions may arrive, or change, after the dialog is first rendered, so a choice
-	// they no longer allow falls back to the first they do.
-	const visibility =
-		chosenVisibility && visibilities.includes(chosenVisibility)
-			? chosenVisibility
-			: (visibilities[0] ?? "personal");
-	const personalOnly = visibilities.length === 1 && visibilities[0] === "personal";
+	const [visibility, setVisibility] = useState<NonNullable<NewBot["visibility"]>>("personal");
 	const models = useModels();
 	const offered: readonly OfferedModel[] = models.data?.models ?? [];
 	// The default goes unoffered while a failed test has its provider off.
@@ -174,6 +166,12 @@ export function NewBotDialog({
 		<DialogForm width="wide" onSubmit={submit}>
 			<DialogFormHeader title="New bot" />
 			<DialogFormBody>
+				<ChoiceCards
+					label="Who will use this bot?"
+					value={visibility}
+					onChange={setVisibility}
+					options={BOT_VISIBILITY_OPTIONS.filter((option) => visibilities.includes(option.value))}
+				/>
 				<AvatarEditorLayout
 					preview={
 						<div className="flex shrink-0 flex-col items-center gap-5 p-6 md:w-72" style={stage}>
@@ -220,14 +218,6 @@ export function NewBotDialog({
 						/>
 					)}
 				</AvatarEditorLayout>
-				<ChoiceCards
-					label="Who can see it?"
-					value={visibility}
-					onChange={setVisibility}
-					options={BOT_VISIBILITY_OPTIONS.filter((option) => visibilities.includes(option.value))}
-					disabled={personalOnly}
-					description={personalOnly ? "Your role lets you make personal bots only." : undefined}
-				/>
 				{failures}
 			</DialogFormBody>
 			<DialogFormFooter
@@ -666,24 +656,14 @@ function ProviderMark({ model }: { model: OfferedModel }) {
 	);
 }
 
-/** Who can see a bot, and what each choice means, as it is made and in its settings. */
-export const BOT_VISIBILITY_OPTIONS = [
+const BOT_VISIBILITY_OPTIONS = [
+	{ value: "personal", title: "Personal", description: "Only you can use it." },
 	{
 		value: "public",
-		title: "Public",
-		description: "Everyone in the workspace can see it and talk to it.",
+		title: "Shared",
+		description: "Everyone in the workspace can use it and read its instructions.",
 	},
-	{
-		value: "private",
-		title: "Private",
-		description: "Only its members and the workspace's admins can see it.",
-	},
-	{
-		value: "personal",
-		title: "Personal",
-		description: "Only you can see it, and it acts with your access. This can't be changed later.",
-	},
-] as const satisfies readonly { value: BotVisibility; title: string; description: string }[];
+] as const;
 
 /**
  * What starts a bot, absent where the viewer may not make one, and the dialog

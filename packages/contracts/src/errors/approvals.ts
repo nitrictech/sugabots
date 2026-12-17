@@ -67,7 +67,7 @@ export class ToolApprovalConflict
 			case "automationRemoved":
 				return userText`This approval was closed because the automation was removed.`;
 			case "botCanNoLongerJoinProject":
-				return userText`This approval was closed because that bot can't join the project. Add a public bot instead.`;
+				return userText`This approval was closed because that bot can't join the project. Add a Shared bot instead.`;
 			case "botCanNoLongerLeadProject":
 				return userText`This approval was closed because that bot can't lead the new project. Choose a different lead bot.`;
 			case "connectorChanged":

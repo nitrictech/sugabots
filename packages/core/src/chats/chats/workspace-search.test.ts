@@ -105,11 +105,8 @@ describe.skipIf(!process.env.DATABASE_URL)("searching a workspace", () => {
 			"Freight in the project",
 			"Freight with the public bot",
 		]);
-		// This Admin can use both bots but hasn't joined either project.
-		expect(await chatTitles(world.admin, "freight")).toEqual([
-			"Freight with the private bot",
-			"Freight with the public bot",
-		]);
+		// Workspace administration grants no access to restricted bots or projects.
+		expect(await chatTitles(world.admin, "freight")).toEqual(["Freight with the public bot"]);
 	});
 
 	it("finds the automations still there in what the member reaches", async () => {

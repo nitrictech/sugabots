@@ -1,8 +1,7 @@
-import type { MemberParticipant, ProjectMember } from "@sugabots/contracts";
+import { canBeManager, type MemberParticipant, type ProjectMember } from "@sugabots/contracts";
 import { and, asc, count, eq, inArray, isNull, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { isSoleProjectManager, membersReachingProject } from "../../authorization/access.ts";
-import { canBeProjectManager } from "../../authorization/permissions.ts";
 import { memberColumns, toMember } from "../../chats/store/participants.ts";
 import { query } from "../../database/database.ts";
 import {
@@ -73,7 +72,7 @@ export const projectMembers = (projectId: string) =>
 		Effect.map((rows): ProjectMember[] =>
 			rows.map(({ workspaceRole, soleManager, ...member }) => ({
 				...member,
-				canBeManager: canBeProjectManager(workspaceRole),
+				canBeManager: canBeManager(workspaceRole),
 				removable: !soleManager,
 			})),
 		),

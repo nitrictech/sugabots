@@ -171,7 +171,7 @@ export const Inviting = meta.story({
 
 		await expect(within(dialog).getByLabelText("Email addresses")).toBeInTheDocument();
 		await expect(
-			within(dialog).getByText("Makes bots and projects, and works with the public bots."),
+			within(dialog).getByText("Creates bots and projects and uses Shared bots."),
 		).toBeInTheDocument();
 		await expect(within(dialog).getByRole("button", { name: "Send" })).toBeDisabled();
 	},
@@ -181,7 +181,7 @@ export const Inviting = meta.story({
 export const Member = meta.story({
 	args: { selectedMembershipId: mara.id },
 	play: async ({ canvas }) => {
-		await expect(await canvas.findByText(mara.member.email)).toBeInTheDocument();
+		await expect(await canvas.findByRole("heading", { name: "Mara Kent" })).toBeInTheDocument();
 		await expect(canvas.getByRole("radio", { name: "Editor" })).toBeChecked();
 		await expect(
 			await canvas.findByRole("switch", { name: "Mara Kent is in Revenue", checked: true }),
@@ -278,7 +278,7 @@ export const Leaving = meta.story({
 export const Reading = meta.story({
 	args: { canManage: false, currentUserId: mara.member.id, selectedMembershipId: sam.id },
 	play: async ({ canvas }) => {
-		await expect(await canvas.findByText(sam.member.email)).toBeInTheDocument();
+		await expect(await canvas.findByRole("heading", { name: "Sam Park" })).toBeInTheDocument();
 		await expect(canvas.getByText("Viewer")).toBeInTheDocument();
 		await expect(canvas.queryByRole("radio", { name: "Viewer" })).toBeNull();
 		await expect(

@@ -409,17 +409,8 @@ export function appHandlers(data: StoryAppData = {}): RequestHandler[] {
 		http.get(api("/projects/:projectId/members"), () =>
 			HttpResponse.json([testProjectMember(storyMember, "manager")]),
 		),
-		// The viewer alone is a member of each private bot.
-		http.get(api("/bots/:botId/members"), () =>
-			HttpResponse.json([
-				{
-					memberId: storyMember.id,
-					name: storyMember.name,
-					email: storyMember.email,
-					image: null,
-					removable: false,
-				},
-			]),
+		http.get(api("/bots/:botId/managers"), () =>
+			HttpResponse.json([{ ...storyMember, memberId: storyMember.id }]),
 		),
 		http.get(api("/projects/:projectId/automations"), () => HttpResponse.json([])),
 		// No computers set up, unless a story says otherwise.

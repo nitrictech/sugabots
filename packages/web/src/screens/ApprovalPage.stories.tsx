@@ -435,14 +435,14 @@ export const ConnectorSwitchedOff = meta.story({
 	},
 });
 
-/** The bot became ineligible to join, and the closed request points to a public bot. */
+/** The bot became ineligible to join, and the closed request points to a Shared bot. */
 export const BotCanNoLongerJoinProject = meta.story({
 	globals: { theme: "light" },
 	render: at(botCannotJoin.call.id),
 	play: async ({ canvas }) => {
 		await expect(
 			await canvas.findByText(
-				"This approval was closed because that bot can't join the project. Ask Growth Desk to add a public bot instead.",
+				"This approval was closed because that bot can't join the project. Ask Growth Desk to add a Shared bot instead.",
 			),
 		).toBeVisible();
 		await expect(canvas.getByRole("link", { name: "Open chat" })).toBeVisible();

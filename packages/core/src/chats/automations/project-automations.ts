@@ -1,3 +1,5 @@
+import { workspaceActor } from "../../proofs/facts.ts";
+
 export * as ProjectAutomations from "./project-automations.ts";
 
 import type {
@@ -36,7 +38,6 @@ import { serviceOperations } from "../../database/database.ts";
 import type { Approved } from "../../proofs/approved.ts";
 import type { CallsWebhook } from "../../proofs/calls-webhook.ts";
 import type { CanRestrictBotsProject } from "../../proofs/can-restrict-bot.ts";
-import { workspaceActor } from "../../proofs/facts.ts";
 import type { IsMember } from "../../proofs/is-member.ts";
 import type {
 	CanManageProject,

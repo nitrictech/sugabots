@@ -5,6 +5,7 @@ import { checkProjectAddition, proveCanAddToProject } from "../../proofs/project
 import { named } from "../../proofs/proof.ts";
 import { proveReachesBot } from "../../proofs/reaches-bot.ts";
 import { proveReachesProject, type ReachesProject } from "../../proofs/reaches-project.ts";
+import { checkProjectBotVisibility } from "../../workspaces/projects/project.ts";
 import { Projects } from "../../workspaces/projects/projects.ts";
 import { defineOperation, unexpectedApprovalProof } from "../operation.ts";
 import { underProjectsLock } from "./locking.ts";
@@ -25,7 +26,11 @@ export const addBot = defineOperation(
 							const { principal } = reach;
 							const reachesBot = yield* proveReachesBot(principal, bot);
 							if (call.value.kind === "approvalCheck")
-								yield* projects.checkBotAddition(reach, reachesBot);
+								yield* checkProjectBotVisibility(
+									reachesBot.workspace === reach.workspace
+										? reachesBot.facts.visibility
+										: undefined,
+								);
 							const approved = yield* proveApproved(
 								principal,
 								call,
