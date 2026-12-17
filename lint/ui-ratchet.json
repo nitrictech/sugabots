@@ -213,11 +213,6 @@
 	"packages/web/src/screens/TimeZoneDialog.tsx": {
 		"import Note from @/ui/primitives/note.tsx": 1
 	},
-	"packages/web/src/screens/ToolApprovalCard.tsx": {
-		"Button": 16,
-		"DialogContent": 7,
-		"import CloseButton from @/ui/patterns/close-button.tsx": 1
-	},
 	"packages/web/src/screens/ToolCallValue.tsx": {
 		"<a>": 1,
 		"Button": 1

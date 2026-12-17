@@ -1,16 +1,7 @@
-import { botColorVariables } from "@sugabots/avatars";
 import type { BotParticipant, ToolCallPart } from "@sugabots/contracts";
 import { cn } from "cn";
-import { Check, ChevronDown, type LucideIcon, X } from "lucide-react";
-import {
-	type CSSProperties,
-	Fragment,
-	type ReactNode,
-	useId,
-	useLayoutEffect,
-	useRef,
-	useState,
-} from "react";
+import { Check, ChevronDown, ChevronUp, X } from "lucide-react";
+import { Fragment, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { hostRequestPresentation } from "@/lib/approval-tool-source.ts";
 import { awaitedApprovers, closedApprovalMessage, routineChangeMessage } from "@/lib/approvals.ts";
 import { useReviewToolCall } from "@/lib/chat-query.ts";
@@ -21,27 +12,33 @@ import { timeZonePlace } from "@/lib/time-zones.ts";
 import { connectorLabel, splitToolKey, stepLabel, wordsFromKey } from "@/lib/tool-names.ts";
 import { ConnectorMark } from "@/screens/connector-mark.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
-import { CloseButton } from "@/ui/patterns/close-button.tsx";
+import { Alert } from "@/ui/primitives/alert.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
-import { Dialog, DialogClose, DialogContent } from "@/ui/primitives/dialog.tsx";
+import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/ui/primitives/card.tsx";
+import { Dialog, DialogClose, DialogDescription, DialogTrigger } from "@/ui/primitives/dialog.tsx";
+import { DialogActions, DialogPanel, DialogTitleBar } from "@/ui/primitives/dialog-panel.tsx";
+import { IconButton } from "@/ui/primitives/icon-button.tsx";
+import { Row, Stack } from "@/ui/primitives/layout.tsx";
 import { ScrollArea } from "@/ui/primitives/scroll-area.tsx";
+import { Surface } from "@/ui/primitives/surface.tsx";
+import {
+	Table,
+	TableBody,
+	TableCell,
+	TableHead,
+	TableHeader,
+	TableRow,
+} from "@/ui/primitives/table.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
 import { awaitsApproval } from "./tool-activity.ts";
-
-/*
- * A write a bot wants to make, held for someone to allow or deny, and what
- * became of it once they did. It sits under the bot's words on a raised card,
- * tucked toward them, and says what it is asking before anyone answers: who
- * wants to use what, then the request itself.
- *
- * On a wide screen the request is in the card, folded once it runs long, and
- * is answered there. On a phone the card shows the start of it and opens the
- * whole request full screen, with the answer pinned under it, so a long
- * request is read as a page rather than in a box inside the chat.
- */
 
 type Asker = Pick<BotParticipant, "name" | "color" | "eyes" | "shape"> & { id?: string };
 type Decision = "allow_once" | "deny";
 
+/**
+ * A bot's approval request and its outcome in a chat. Members can review the
+ * exact input in the card on desktop or in a full-screen dialog on a phone.
+ */
 export function ToolApprovalCard({
 	call,
 	bot,
@@ -61,6 +58,7 @@ export function ToolApprovalCard({
 }) {
 	const review = useReviewToolCall(chatId, call.approval?.id);
 	const [reviewing, setReviewing] = useState(false);
+	const panel = useRef<HTMLDivElement>(null);
 	const answerable = awaitsApproval(call) && canApprove;
 	const boundConnector = useApprovalConnector(call, projectId, bot.id, answerable);
 	const connector = call.approval?.connector ? boundConnector : legacyConnector;
@@ -68,13 +66,28 @@ export function ToolApprovalCard({
 	const where = handle ? connectorLabel(handle, connector?.name) : "";
 	const action = stepLabel(call.tool, name);
 	const hostRequest = hostRequestPresentation(call.tool, bot.name);
-	const step: Step = {
-		action,
-		who: hostRequest?.description ?? `${bot.name} wants to use ${where || "a tool"}`,
-		where,
-		connector,
-		icon: hostRequest?.icon,
-	};
+	const who = hostRequest?.description ?? `${bot.name} wants to use ${where || "a tool"}`;
+	const mark = (
+		<ConnectorMark
+			markId={connector?.markId}
+			name={where || action}
+			icon={hostRequest?.icon}
+			size="sm"
+		/>
+	);
+	const destination = (
+		<ApprovalDestination
+			botName={bot.name}
+			browserUrl={call.approval?.browserUrl}
+			gitHub={call.approval?.gitHub}
+			briefDestination={call.approval?.briefDestination}
+			routineChange={call.approval?.routineChange}
+			routineTimeZone={call.approval?.routineTimeZone}
+			connectorUrl={boundConnector?.url}
+			connectorChanged={boundConnector?.changed}
+			waiting={call.approval?.status === "pending"}
+		/>
+	);
 	// The answer stays given from when it is sent until the chat's events say
 	// the call is decided, a moment after the decision is accepted.
 	const sent = review.isPending || review.isSuccess;
@@ -85,110 +98,110 @@ export function ToolApprovalCard({
 	const announced = review.isSuccess;
 	const status =
 		awaitsApproval(call) && !canApprove ? (
-			<p className="m-0 text-pretty text-muted-foreground text-xs leading-normal">
+			<Text as="p" size="sm" tone="muted" className="wrap-anywhere">
 				{awaitedApprovers(call)}
-			</p>
+			</Text>
 		) : decided?.status === "allowed" ? (
 			<Outcome announced={announced} icon={<Check aria-hidden size={12} strokeWidth={2.8} />}>
 				Allowed{decided.decidedByName && ` by ${decided.decidedByName}`}
 			</Outcome>
 		) : decided?.closedBecause ? (
-			<p
+			<Text
+				as="p"
+				size="sm"
+				tone="muted"
 				role={review.error ? "status" : undefined}
-				className="m-0 text-pretty text-muted-foreground text-xs leading-normal"
+				className="wrap-anywhere"
 			>
 				{closedApprovalMessage(call, bot.name)}
-			</p>
+			</Text>
 		) : decided?.status === "denied" ? (
 			<Outcome announced={announced} icon={<X aria-hidden size={12} strokeWidth={2.8} />}>
 				Denied{decided.decidedByName && ` by ${decided.decidedByName}`}. {bot.name} won't go ahead.
 			</Outcome>
 		) : null;
 
+	const answer = { pending: sent, error: review.error, onDecide: decide, actionLabel: action };
+
 	return (
-		<section
-			aria-label={`Approval request: ${where ? `${action} in ${where}` : action}`}
-			className="flex animate-rise motion-reduce:animate-none"
-		>
-			<div className="flex min-w-0 max-w-md flex-1 flex-col gap-2.5 rounded-2xl bg-card pt-2.5 pr-3 pb-3 pl-2.5 text-foreground">
-				<StepHeading step={step} />
-				<div className="min-w-0 md:ml-8">
-					<ApprovalDestination
-						botName={bot.name}
-						browserUrl={call.approval?.browserUrl}
-						gitHub={call.approval?.gitHub}
-						briefDestination={call.approval?.briefDestination}
-						routineChange={call.approval?.routineChange}
-						routineTimeZone={call.approval?.routineTimeZone}
-						connectorUrl={boundConnector?.url}
-						connectorChanged={boundConnector?.changed}
-						waiting={call.approval?.status === "pending"}
-					/>
-					<FoldedRequest input={call.input} />
-				</div>
-				<div
-					className={cn(
-						"flex min-w-0 flex-col gap-2 md:ml-8",
-						// On a wide screen an answered request has nothing here; only a phone's See request is.
-						!answerable && !status && "md:hidden",
-					)}
-				>
-					{status}
-					{answerable && (
-						<div className="max-md:hidden">
-							<Answer pending={sent} error={review.error} onDecide={decide} actionLabel={action} />
-						</div>
-					)}
-					<div className="md:hidden">
-						{answerable ? (
-							<Button className={cn(TOUCH_BUTTON, "w-full")} onClick={() => setReviewing(true)}>
-								Review
-							</Button>
-						) : (
-							<Button
-								variant="secondary"
-								className={cn(TOUCH_BUTTON, "w-full")}
-								onClick={() => setReviewing(true)}
-							>
-								See request
-							</Button>
-						)}
-					</div>
-				</div>
-			</div>
-			<ReviewSheet
-				input={call.input}
-				browserUrl={call.approval?.browserUrl}
-				gitHub={call.approval?.gitHub}
-				briefDestination={call.approval?.briefDestination}
-				routineChange={call.approval?.routineChange}
-				routineTimeZone={call.approval?.routineTimeZone}
-				connectorUrl={boundConnector?.url}
-				connectorChanged={boundConnector?.changed}
-				waiting={call.approval?.status === "pending"}
-				step={step}
-				open={reviewing}
-				onOpenChange={setReviewing}
-				bot={bot}
+		<Dialog open={reviewing} onOpenChange={setReviewing}>
+			<section
+				aria-label={`Approval request: ${where ? `${action} in ${where}` : action}`}
+				className="min-w-0 max-w-md wrap-anywhere"
 			>
-				{answerable ? (
-					<Answer
-						pending={sent}
-						error={review.error}
-						onDecide={decide}
-						actionLabel={action}
-						pinned
-					/>
-				) : (
-					status
-				)}
-			</ReviewSheet>
-		</section>
+				<Card size="sm">
+					<CardHeader>
+						<Row gap={2.5}>
+							{mark}
+							<Stack gap={0.5} className="min-w-0">
+								<CardTitle>{action}</CardTitle>
+								<Text size="xs" tone="muted">
+									{who}
+								</Text>
+							</Stack>
+						</Row>
+					</CardHeader>
+					<CardContent>
+						{destination}
+						<FoldedRequest input={call.input} reviewInDialogOnPhone />
+					</CardContent>
+					<CardFooter
+						className={cn("flex-col items-stretch", !answerable && !status && "md:hidden")}
+					>
+						{status}
+						{answerable && (
+							<div className="max-md:hidden">
+								<Answer {...answer} />
+							</div>
+						)}
+						<DialogTrigger
+							render={
+								<Button
+									size="lg"
+									variant={answerable ? "default" : "secondary"}
+									className="w-full md:hidden"
+								/>
+							}
+						>
+							{answerable ? "Review" : "See request"}
+						</DialogTrigger>
+					</CardFooter>
+				</Card>
+			</section>
+			<DialogPanel ref={panel} initialFocus={panel}>
+				<DialogTitleBar
+					title={action}
+					start={
+						<IconButton label="Close" floatsOnPhone render={<DialogClose />}>
+							<X aria-hidden />
+						</IconButton>
+					}
+					end={mark}
+				/>
+				<ScrollArea className="min-h-0 max-md:flex-1">
+					<section aria-label="Tool request" className="px-4 pt-1 pb-safe-or-4">
+						<Stack gap={3}>
+							<Row gap={2.5}>
+								<BotAvatar
+									color={bot.color}
+									eyes={bot.eyes}
+									shape={bot.shape}
+									size={36}
+									className="shrink-0"
+								/>
+								<DialogDescription className="min-w-0 wrap-anywhere">{who}</DialogDescription>
+							</Row>
+							{status}
+							{destination}
+							<ExactRequest input={call.input} />
+						</Stack>
+					</section>
+				</ScrollArea>
+				{answerable && <Answer {...answer} pinned />}
+			</DialogPanel>
+		</Dialog>
 	);
 }
-
-/** A button sized for a thumb, for the phone's Review and its pinned answer. */
-const TOUCH_BUTTON = "h-11 text-sm";
 
 /**
  * What became of an answered request, with a mark for which way it went.
@@ -204,122 +217,68 @@ function Outcome({
 	children: ReactNode;
 }) {
 	return (
-		<p
+		<Text
+			as="p"
+			size="sm"
+			tone="muted"
 			role={announced ? "status" : undefined}
-			className="m-0 flex items-start gap-1.5 text-muted-foreground text-xs leading-normal"
+			className="flex items-start gap-1.5 wrap-anywhere"
 		>
-			<span className="mt-0.5 flex shrink-0">{icon}</span>
+			<span className="mt-1 shrink-0">{icon}</span>
 			<span>{children}</span>
-		</p>
+		</Text>
 	);
 }
 
-/** What a card says it is asking, in its header and the full-screen request's. */
-interface Step {
-	action: string;
-	who: string;
-	where: string;
-	connector: MarkedConnector | undefined;
-	icon: LucideIcon | undefined;
-}
-
-/** What the step uses: the connector's mark, or a globe for a host request. */
-function StepMark({ step, size }: { step: Step; size: "md" | "sm" }) {
-	return (
-		<ConnectorMark
-			markId={step.connector?.markId}
-			name={step.where || step.action}
-			icon={step.icon}
-			size={size}
-		/>
-	);
-}
-
-/** The connector's mark beside who wants to use it, and what they would do. */
-function StepHeading({ step }: { step: Step }) {
-	return (
-		<div className="flex min-w-0 items-start gap-2.5">
-			<span className="mt-px">
-				<StepMark step={step} size="md" />
-			</span>
-			<span className="flex min-w-0 flex-col gap-0.5">
-				<span className="text-muted-foreground text-xs leading-snug">{step.who}</span>
-				<span className="text-pretty font-medium text-sm leading-snug wrap-anywhere">
-					{step.action}
-				</span>
-			</span>
-		</div>
-	);
-}
-
-/** How tall a folded request stands: about three of its rows. */
-const FOLDED_HEIGHT_PX = 66;
-
-/** The folded classes cap the request at `--folded-height`, so it folds at the height it is measured against. */
-const FOLDED_HEIGHT_VARIABLE = { "--folded-height": `${FOLDED_HEIGHT_PX}px` } as CSSProperties;
-
-/**
- * The request on its hairline rule. Past about three rows it folds, fading
- * out; unfolded it scrolls inside the card past a cap, and stops at its ends
- * rather than handing the scroll to the chat. On a phone a long one is only
- * ever its folded start, since the whole of it opens full screen.
- */
-export function FoldedRequest({ input }: { input: ToolCallPart["input"] }) {
+/** Show a few lines in the chat. The full input is always available, even for short requests. */
+export function FoldedRequest({
+	input,
+	reviewInDialogOnPhone = false,
+}: {
+	input: ToolCallPart["input"];
+	/** Only the chat card has a separate Review button on phones. */
+	reviewInDialogOnPhone?: boolean;
+}) {
 	const bodyId = useId();
-	const content = useRef<HTMLDivElement>(null);
-	const [foldable, setFoldable] = useState(false);
 	const [open, setOpen] = useState(false);
-	useLayoutEffect(() => {
-		const element = content.current;
-		if (!element) return;
-		const measure = () => setFoldable(element.scrollHeight > FOLDED_HEIGHT_PX);
-		measure();
-		const observer = new ResizeObserver(measure);
-		observer.observe(element);
-		return () => observer.disconnect();
-	}, []);
-	const folded = foldable && !open;
+	const request = useRef<HTMLElement>(null);
+	// The input precedes the disclosure, so Tab would otherwise skip straight to Allow.
+	useEffect(() => {
+		if (open) request.current?.focus();
+	}, [open]);
 	return (
-		<div className="flex min-w-0 flex-col items-start gap-1">
-			<div
+		<Stack gap={2} className="min-w-0">
+			<section
+				ref={request}
 				id={bodyId}
-				style={FOLDED_HEIGHT_VARIABLE}
-				className={cn(
-					"focus-ring-within w-full min-w-0 border-border border-l-2 pl-2.5",
-					foldable && FOLDED_CLASSES_ON_PHONE,
-					folded && FOLDED_CLASSES,
-				)}
+				aria-label={open ? "Tool request" : undefined}
+				tabIndex={open ? 0 : undefined}
+				className={
+					open
+						? "max-h-tool-input overflow-y-auto overscroll-contain"
+						: "max-h-16 overflow-hidden has-[table]:max-h-36"
+				}
 			>
-				<section
-					aria-label={open ? "Tool request" : undefined}
-					tabIndex={open ? 0 : undefined}
-					className={
-						open
-							? "md:max-h-tool-input md:overflow-y-auto md:overscroll-contain md:pr-1.5"
-							: undefined
-					}
-				>
-					<div ref={content}>
-						{open ? <ExactRequest input={input} /> : <RequestValue value={input} depth={0} />}
-					</div>
-				</section>
-			</div>
+				{open ? (
+					<ExactRequest input={input} />
+				) : (
+					<Text as="div" size="sm" className="wrap-anywhere">
+						<RequestValue value={input} depth={0} />
+					</Text>
+				)}
+			</section>
 			<Button
-				variant="link"
-				size="xs"
+				variant="ghost"
+				size="sm"
 				aria-expanded={open}
 				aria-controls={bodyId}
 				onClick={() => setOpen(!open)}
-				className="gap-1 py-1.5 max-md:hidden"
+				className={cn("self-start", reviewInDialogOnPhone && "max-md:hidden")}
 			>
 				{open ? "Show less" : "Show more"}
-				<ChevronDown
-					aria-hidden
-					className={cn("size-3 transition-transform", open && "rotate-180")}
-					strokeWidth={3}
-				/>
+				{open ? <ChevronUp aria-hidden /> : <ChevronDown aria-hidden />}
 			</Button>
-		</div>
+		</Stack>
 	);
 }
 
@@ -351,10 +310,10 @@ export function ApprovalDestination({
 }) {
 	if (waiting && connectorChanged) {
 		return (
-			<p className="m-0 pb-1.5 text-muted-foreground text-xs">
+			<Text as="p" size="sm" tone="warning" className="mb-2 wrap-anywhere">
 				This connector changed after {botName} asked. Choosing Allow closes this request and tells{" "}
 				{botName} why. Ask {botName} to try again.
-			</p>
+			</Text>
 		);
 	}
 	const address = browserUrl ?? connectorUrl;
@@ -363,154 +322,40 @@ export function ApprovalDestination({
 	if (!address && !gitHubLines && !briefDestination && !routineMessage && !routineTimeZone)
 		return null;
 	return (
-		<div className="space-y-1 pb-1.5 text-muted-foreground text-xs wrap-anywhere">
+		<Text as="div" size="sm" tone="muted" className="mb-2 space-y-1 wrap-anywhere">
 			{briefDestination && (
-				<p className="m-0">
+				<p>
 					Starts a chat with {briefDestination.botName} in{" "}
 					{briefDestination.projectName ?? `${briefDestination.botName}'s own chats`}
 				</p>
 			)}
-			{routineMessage && <p className="m-0">{routineMessage}</p>}
-			{routineTimeZone && (
-				<p className="m-0">Runs in the {timeZonePlace(routineTimeZone)} time zone.</p>
-			)}
+			{routineMessage && <p>{routineMessage}</p>}
+			{routineTimeZone && <p>Runs in the {timeZonePlace(routineTimeZone)} time zone.</p>}
 			{address && (
-				<p className="m-0">
+				<p>
 					{browserUrl ? "On the page" : "Sends to"} {address}
 				</p>
 			)}
 			{browserUrl && waiting && (
-				<p className="m-0">
+				<Text as="p" tone="warning">
 					Allowing this lets {botName} act anywhere on this page, which may change before you
 					decide.
-				</p>
+				</Text>
 			)}
-			{gitHub?.baseBranch && <p className="m-0">Base branch {gitHub.baseBranch}</p>}
-			{gitHub?.reviewCommit && (
-				<p className="m-0">Reviews commit {gitHub.reviewCommit.slice(0, 7)}</p>
-			)}
-		</div>
+			{gitHub?.baseBranch && <p>Base branch {gitHub.baseBranch}</p>}
+			{gitHub?.reviewCommit && <p>Reviews commit {gitHub.reviewCommit.slice(0, 7)}</p>}
+		</Text>
 	);
 }
 
+/** Keep the original keys and JSON types visible, including null and empty strings. */
 export function ExactRequest({ input }: { input: ToolCallPart["input"] }) {
 	return (
-		<pre className="m-0 whitespace-pre-wrap wrap-anywhere rounded-md bg-muted px-2.5 py-2 font-mono text-xs">
-			{JSON.stringify(input, null, 2)}
-		</pre>
-	);
-}
-
-const FOLDED_CLASSES = "max-h-(--folded-height) overflow-hidden mask-b-from-55%";
-const FOLDED_CLASSES_ON_PHONE =
-	"max-md:max-h-(--folded-height) max-md:overflow-hidden max-md:mask-b-from-55%";
-
-/**
- * The whole request on a phone, full screen: what is asked at the top, every
- * field under it scrolling with the page, and the answer pinned along the
- * foot where a thumb reaches it. Closing it changes nothing; answering closes
- * it.
- */
-function ReviewSheet({
-	input,
-	browserUrl,
-	gitHub,
-	briefDestination,
-	routineChange,
-	routineTimeZone,
-	connectorUrl,
-	connectorChanged,
-	waiting,
-	step,
-	open,
-	onOpenChange,
-	bot,
-	children,
-}: {
-	input: ToolCallPart["input"];
-	browserUrl: string | undefined;
-	gitHub: ApprovalGitHub | undefined;
-	briefDestination: BriefDestination;
-	routineChange: RoutineChange;
-	routineTimeZone: string | undefined;
-	connectorUrl: string | null | undefined;
-	connectorChanged: boolean | undefined;
-	waiting: boolean;
-	step: Step;
-	open: boolean;
-	onOpenChange: (open: boolean) => void;
-	/** The bot asking, whose face heads the request. */
-	bot: Asker;
-	/** The answer, or what became of the request. */
-	children: ReactNode;
-}) {
-	const headingId = useId();
-	// Opening puts focus on the top of the request rather than on Close, so it
-	// is read from the start.
-	const top = useRef<HTMLDivElement>(null);
-	return (
-		<Dialog open={open} onOpenChange={onOpenChange}>
-			<DialogContent
-				showCloseButton={false}
-				initialFocus={top}
-				aria-labelledby={headingId}
-				style={botColorVariables(bot.color)}
-				className="inset-0 flex h-dvh w-full max-w-none translate-x-0 translate-y-0 flex-col gap-0 rounded-none p-0 sm:max-w-none md:inset-auto md:top-1/2 md:left-1/2 md:h-auto md:max-h-approval md:max-w-xl md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-3xl"
-			>
-				<div
-					ref={top}
-					tabIndex={-1}
-					className="flex shrink-0 justify-end px-3.5 pt-safe-or-4 outline-none max-md:justify-start max-md:px-4"
-				>
-					<CloseButton render={<DialogClose />} />
-				</div>
-				<ScrollArea className="min-h-0 flex-1">
-					<div className="flex flex-col gap-4 px-4 py-4">
-						<ReviewHeading step={step} bot={bot} headingId={headingId} />
-						<ApprovalDestination
-							botName={bot.name}
-							browserUrl={browserUrl}
-							gitHub={gitHub}
-							briefDestination={briefDestination}
-							routineChange={routineChange}
-							routineTimeZone={routineTimeZone}
-							connectorUrl={connectorUrl}
-							connectorChanged={connectorChanged}
-							waiting={waiting}
-						/>
-						<ExactRequest input={input} />
-					</div>
-				</ScrollArea>
-				<footer className="shrink-0 border-border border-t px-4 pt-3 pb-safe-or-4">
-					{children}
-				</footer>
-			</DialogContent>
-		</Dialog>
-	);
-}
-
-/**
- * The top of the full-screen request: the asking bot's face with the app's
- * mark on its corner, what it would do as the heading, and who wants to use
- * what under it.
- */
-function ReviewHeading({ step, bot, headingId }: { step: Step; bot: Asker; headingId: string }) {
-	return (
-		<div className="flex flex-col items-center gap-1 pb-2 text-center">
-			<span aria-hidden className="relative mb-2.5 inline-flex">
-				<BotAvatar color={bot.color} eyes={bot.eyes} shape={bot.shape} size={64} />
-				<span className="absolute -right-2 -bottom-1 rounded-lg ring-3 ring-popover">
-					<StepMark step={step} size="sm" />
-				</span>
-			</span>
-			<h2
-				id={headingId}
-				className="m-0 text-balance font-semibold text-xl text-foreground leading-tight tracking-tight wrap-anywhere"
-			>
-				{step.action}
-			</h2>
-			<p className="m-0 text-pretty text-sm text-muted-foreground">{step.who}</p>
-		</div>
+		<Surface variant="muted" padding={3} radius="lg">
+			<pre className="whitespace-pre-wrap wrap-anywhere">
+				<Text size="xs">{JSON.stringify(input, null, 2)}</Text>
+			</pre>
+		</Surface>
 	);
 }
 
@@ -533,13 +378,11 @@ export function Answer({
 	actionLabel: string;
 	pinned?: boolean;
 }) {
-	const buttonSize = pinned ? cn(TOUCH_BUTTON, "flex-1") : "h-8 px-4 text-xs";
 	const allow = (
 		<Button
 			disabled={pending}
 			onClick={() => onDecide("allow_once")}
 			aria-label={`Allow: ${actionLabel}`}
-			className={buttonSize}
 		>
 			Allow
 		</Button>
@@ -550,41 +393,44 @@ export function Answer({
 			disabled={pending}
 			onClick={() => onDecide("deny")}
 			aria-label={`Deny: ${actionLabel}`}
-			className={buttonSize}
 		>
 			Deny
 		</Button>
 	);
 	return (
-		<div className="flex flex-col gap-1.5">
-			<fieldset className="m-0 flex flex-wrap gap-2 border-0 p-0">
-				<legend className="sr-only">Answer this request</legend>
-				{pinned ? (
-					<>
-						{deny}
-						{allow}
-					</>
-				) : (
-					<>
-						{allow}
-						{deny}
-					</>
-				)}
-			</fieldset>
+		<fieldset className="min-w-0 shrink-0">
+			<legend className="sr-only">Answer this request</legend>
 			{error && (
-				<p role="alert" className="m-0 text-destructive text-xs">
-					{failureMessage(error)}
-				</p>
+				<div className={cn("mb-2", pinned && "px-4")}>
+					<Alert variant="destructive" className="wrap-anywhere">
+						{failureMessage(error)}
+					</Alert>
+				</div>
 			)}
-		</div>
+			{pinned ? (
+				<DialogActions>
+					{deny}
+					{allow}
+				</DialogActions>
+			) : (
+				<Row wrap gap={2}>
+					{allow}
+					{deny}
+				</Row>
+			)}
+		</fieldset>
 	);
 }
 
 type Fields = [string, unknown][];
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
 /** A value's named fields in order, or nothing when it is not a record of them. */
 function parseFields(value: unknown): Fields | undefined {
-	if (value === null || typeof value !== "object" || Array.isArray(value)) return undefined;
+	if (!isRecord(value)) return undefined;
 	const fields = Object.entries(value);
 	return fields.length > 0 ? fields : undefined;
 }
@@ -602,60 +448,46 @@ function isRecordList(value: unknown): value is unknown[] {
 /** Past this depth a value is written as JSON rather than nested any further. */
 const MAX_DEPTH = 3;
 
-/** A long list shows this many entries until asked for the rest. */
-const ENTRIES_SHOWN = 10;
+/** Bound the preview. Show more and Review open the exact input with every entry. */
+const PREVIEW_ENTRIES = 10;
 
-/**
- * A value laid out for reading: a record as its fields, a list of records as
- * numbered entries, anything too deep to lay out as indented JSON.
- */
+/** The preview contains no controls because a long request clips its later rows. */
 function RequestValue({ value, depth }: { value: unknown; depth: number }) {
-	const fields = parseFields(value);
-	if (fields && depth < MAX_DEPTH) return <FieldList fields={fields} depth={depth} />;
-	if (isRecordList(value) && depth < MAX_DEPTH) return <EntryList entries={value} depth={depth} />;
-	if (value !== null && typeof value === "object" && !isPlainList(value)) {
-		return (
-			<pre className="m-0 whitespace-pre-wrap wrap-anywhere rounded-md bg-muted px-2.5 py-2 font-mono text-xs">
-				{JSON.stringify(value, null, 2)}
-			</pre>
-		);
+	if (isRecordList(value)) {
+		if (depth >= MAX_DEPTH) return <ExactRequest input={value} />;
+		return <Entries entries={value.slice(0, PREVIEW_ENTRIES)} depth={depth} />;
+	}
+	if (isRecord(value)) {
+		const fields = Object.entries(value);
+		if (depth >= MAX_DEPTH || !fields.length) return <ExactRequest input={value} />;
+		return <FieldList fields={fields} depth={depth} />;
 	}
 	return <PlainValue value={value} />;
 }
 
-/**
- * A record's fields, named in words: each name beside its value on a wide
- * screen, and above it on a phone, where a row is too narrow for both. A
- * field holding more structure puts it under its name, indented along a guide
- * line, rather than beside it.
- */
+/** Keep labels aligned across rows. Nested fields use the full width below their label. */
 function FieldList({ fields, depth }: { fields: Fields; depth: number }) {
 	return (
-		<dl className="m-0 flex flex-col gap-3 md:grid md:grid-cols-capped-label md:gap-x-2.5 md:gap-y-0.5">
+		<dl className="grid grid-cols-capped-label gap-x-3 gap-y-0.5 wrap-anywhere">
 			{fields.map(([key, value]) => {
 				const nested = hasStructure(value);
 				return (
-					<div
-						key={key}
-						className="flex min-w-0 flex-col gap-0.5 md:col-span-2 md:grid md:grid-cols-subgrid md:gap-0"
-					>
-						<dt className="text-sm text-muted-foreground leading-normal md:min-w-20">
-							{wordsFromKey(key)}
+					<div key={key} className="col-span-2 grid min-w-0 grid-cols-subgrid">
+						<dt className={cn("min-w-0", nested && "col-span-2")}>
+							<Text tone="muted">
+								{wordsFromKey(key)}
+								{nested &&
+									Array.isArray(value) &&
+									` (${formatCount(value.length, "entry", "entries")})`}
+							</Text>
 						</dt>
-						{nested ? (
-							<dd className="col-span-2 m-0 min-w-0">
-								{Array.isArray(value) && (
-									<span className="sr-only">{formatCount(value.length, "entry", "entries")}</span>
-								)}
-								<div className="mt-1 ml-1 border-border border-l pl-3">
-									<RequestValue value={value} depth={depth + 1} />
-								</div>
-							</dd>
-						) : (
-							<dd className="m-0 min-w-0">
+						<dd className={cn("min-w-0", nested && "col-span-2 pl-3")}>
+							{nested ? (
+								<RequestValue value={value} depth={depth + 1} />
+							) : (
 								<PlainValue value={value} />
-							</dd>
-						)}
+							)}
+						</dd>
 					</div>
 				);
 			})}
@@ -668,26 +500,6 @@ function hasStructure(value: unknown): boolean {
 	return isRecordList(value) || parseFields(value) !== undefined;
 }
 
-/** A list of records, the first few until asked for the rest. */
-function EntryList({ entries, depth }: { entries: unknown[]; depth: number }) {
-	const [showAll, setShowAll] = useState(false);
-	return (
-		<div className="flex flex-col items-start gap-2">
-			<Entries entries={showAll ? entries : entries.slice(0, ENTRIES_SHOWN)} depth={depth} />
-			{entries.length > ENTRIES_SHOWN && (
-				<Button
-					variant="link"
-					size="xs"
-					onClick={() => setShowAll((was) => !was)}
-					className="ml-7 font-semibold"
-				>
-					{showAll ? "Show fewer" : `Show all ${entries.length}`}
-				</Button>
-			)}
-		</div>
-	);
-}
-
 /**
  * Records as numbered entries. Records that all share the same few fields are
  * a table, so those fields are named once rather than on every entry.
@@ -696,7 +508,7 @@ function Entries({ entries, depth }: { entries: unknown[]; depth: number }) {
 	const columns = findSharedColumns(entries);
 	if (columns) return <EntryTable columns={columns} rows={entries as Record<string, unknown>[]} />;
 	return (
-		<ol className="m-0 flex w-full list-none flex-col gap-2 p-0">
+		<ol className="flex flex-col gap-2">
 			{entries.map((entry, index) => (
 				// Entries have no identity of their own beyond where they sit.
 				// biome-ignore lint/suspicious/noArrayIndexKey: the list never reorders
@@ -731,47 +543,43 @@ function findSharedColumns(entries: unknown[]): string[] | undefined {
 
 function EntryTable({ columns, rows }: { columns: string[]; rows: Record<string, unknown>[] }) {
 	return (
-		<table className="border-collapse">
-			<thead>
-				<tr>
-					<th scope="col" className="w-7 p-0">
+		<Table className="table-fixed">
+			<TableHeader>
+				<TableRow>
+					<TableHead scope="col" className="w-9">
 						<span className="sr-only">Number</span>
-					</th>
+					</TableHead>
 					{columns.map((column) => (
-						<th
-							key={column}
-							scope="col"
-							className="pr-4 pb-1 text-left font-normal text-sm text-muted-foreground"
-						>
+						<TableHead key={column} scope="col" className="whitespace-normal wrap-anywhere">
 							{wordsFromKey(column)}
-						</th>
+						</TableHead>
 					))}
-				</tr>
-			</thead>
-			<tbody>
+				</TableRow>
+			</TableHeader>
+			<TableBody>
 				{rows.map((row, index) => (
 					// biome-ignore lint/suspicious/noArrayIndexKey: rows are where they sit, and never reorder
-					<tr key={index}>
-						<td className="py-1 pr-2.5 align-baseline">
+					<TableRow key={index}>
+						<TableCell>
 							<EntryNumber>{index + 1}</EntryNumber>
-						</td>
+						</TableCell>
 						{columns.map((column) => (
-							<td key={column} className="py-1 pr-4 align-baseline">
+							<TableCell key={column} className="whitespace-normal wrap-anywhere">
 								<PlainValue value={row[column]} />
-							</td>
+							</TableCell>
 						))}
-					</tr>
+					</TableRow>
 				))}
-			</tbody>
-		</table>
+			</TableBody>
+		</Table>
 	);
 }
 
 function EntryNumber({ children }: { children: ReactNode }) {
 	return (
-		<span className="block w-5 shrink-0 text-right font-mono text-xs text-muted-foreground leading-5">
+		<Text size="xs" tone="muted" tabularNumbers align="end" className="block w-5 shrink-0">
 			{children}
-		</span>
+		</Text>
 	);
 }
 
@@ -790,46 +598,30 @@ function isSmallRecord(value: unknown): value is Record<string, unknown> {
 /** A small flat record on one line: each field's name, then its value. */
 function SmallRecord({ fields }: { fields: Record<string, unknown> }) {
 	return (
-		<p className="m-0 leading-5">
+		<Text as="p" leading="auto">
 			{Object.entries(fields).map(([key, value], index) => (
 				<Fragment key={key}>
-					{index > 0 && <span className="text-sm text-muted-foreground">, </span>}
-					<span className="text-sm text-muted-foreground">{wordsFromKey(key)}</span>{" "}
+					<Text tone="muted">
+						{index > 0 && ", "}
+						{wordsFromKey(key)}
+					</Text>{" "}
 					<PlainValue value={value} />
 				</Fragment>
 			))}
-		</p>
+		</Text>
 	);
 }
 
-/**
- * A single value as text: words as written, numbers in even figures, and
- * true, false and emptiness in a quieter voice, since they are flags rather
- * than content. A list is shown as JSON, so each entry's boundaries are exact
- * even when an entry contains a comma.
- */
+/** Keep list boundaries exact even when an entry contains a comma. */
 function PlainValue({ value }: { value: unknown }) {
-	if (Array.isArray(value) && value.length === 0) return <Quiet>None</Quiet>;
+	if (Array.isArray(value) && value.length === 0) return <Text tone="muted">None</Text>;
 	if (isPlainList(value)) {
-		return (
-			<code className="whitespace-pre-wrap wrap-anywhere text-sm leading-normal">
-				{JSON.stringify(value)}
-			</code>
-		);
+		return <code className="whitespace-pre-wrap wrap-anywhere">{JSON.stringify(value)}</code>;
 	}
-	if (value === null || value === undefined || value === "") return <Quiet>Empty</Quiet>;
-	if (typeof value === "boolean") return <Quiet>{value ? "Yes" : "No"}</Quiet>;
-	if (typeof value === "number") {
-		return <span className="text-sm tabular-nums leading-normal">{value}</span>;
-	}
-	if (parseFields(value) === undefined && typeof value === "object") return <Quiet>None</Quiet>;
-	return (
-		<span className="whitespace-pre-wrap text-pretty text-sm leading-normal wrap-anywhere">
-			{String(value)}
-		</span>
-	);
-}
-
-function Quiet({ children }: { children: ReactNode }) {
-	return <span className="text-sm text-muted-foreground leading-normal">{children}</span>;
+	if (value === null || value === undefined || value === "") return <Text tone="muted">Empty</Text>;
+	if (typeof value === "boolean") return <Text tone="muted">{value ? "Yes" : "No"}</Text>;
+	if (typeof value === "number") return <Text tabularNumbers>{value}</Text>;
+	if (parseFields(value) === undefined && typeof value === "object")
+		return <Text tone="muted">None</Text>;
+	return <Text className="whitespace-pre-wrap wrap-anywhere">{String(value)}</Text>;
 }

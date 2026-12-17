@@ -1,6 +1,6 @@
 import type { ToolCallPart } from "@sugabots/contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { HttpResponse, http } from "msw";
+import { delay, HttpResponse, http } from "msw";
 import { useEffect, useState } from "react";
 import { expect, screen, waitFor } from "storybook/test";
 import preview from "#storybook/preview";
@@ -127,6 +127,48 @@ export const RequestUnfolded = meta.story({
 			"aria-expanded",
 			"true",
 		);
+	},
+});
+
+/** Tab reaches the visible disclosure first, even when the request contains a long list. */
+export const ReviewByKeyboard = meta.story({
+	args: {
+		call: asking({
+			input: {
+				guests: Array.from({ length: 12 }, (_, index) => ({
+					email: `guest${index + 1}@example.com`,
+				})),
+			},
+		}),
+	},
+	play: async ({ canvas, userEvent }) => {
+		await userEvent.tab();
+		await expect(canvas.getByRole("button", { name: "Show more" })).toHaveFocus();
+		await userEvent.keyboard("{Enter}");
+		const request = canvas.getByRole("region", { name: "Tool request" });
+		await expect(request).toHaveFocus();
+		await expect(request).toHaveTextContent("guest12@example.com");
+		await userEvent.tab();
+		await expect(canvas.getByRole("button", { name: "Show less" })).toHaveFocus();
+		await userEvent.keyboard("{Enter}");
+		await expect(canvas.getByRole("button", { name: "Show more" })).toHaveFocus();
+	},
+});
+
+/** Neither decision can be sent again while the first one is pending. */
+export const SendingDecision = meta.story({
+	beforeEach({ msw, args }) {
+		msw.use(
+			http.post(`${import.meta.env.VITE_API_URL}/tool-calls/${args.call.id}/approval`, () =>
+				delay("infinite"),
+			),
+		);
+	},
+	play: async ({ canvas, userEvent }) => {
+		const allow = canvas.getByRole("button", { name: "Allow: Create event" });
+		await userEvent.click(allow);
+		await waitFor(() => expect(allow).toBeDisabled());
+		await expect(canvas.getByRole("button", { name: "Deny: Create event" })).toBeDisabled();
 	},
 });
 
@@ -308,7 +350,7 @@ export const OnAPhone = meta.story({
 /** OnAPhoneInLight is the same card in the light theme. */
 export const OnAPhoneInLight = meta.story({ globals: { ...PHONE, theme: "light" } });
 
-/** ReviewOnAPhone is the whole request full screen, with Close at its top right and Deny and Allow pinned under it. */
+/** ReviewOnAPhone keeps the action and decisions in view while the request scrolls. */
 export const ReviewOnAPhone = meta.story({
 	globals: PHONE,
 	args: { call: bigLinearIssue, bot: growthDesk, connector: linear },

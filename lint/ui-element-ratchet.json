@@ -219,21 +219,6 @@
 		"<p> classes": 4,
 		"<span> classes": 17
 	},
-	"packages/web/src/screens/ToolApprovalCard.tsx": {
-		"<code> classes": 2,
-		"<div> classes": 13,
-		"<dt> classes": 3,
-		"<fieldset> classes": 1,
-		"<footer> classes": 2,
-		"<h2> classes": 5,
-		"<ol> classes": 1,
-		"<p> classes": 17,
-		"<pre> classes": 12,
-		"<section> classes": 2,
-		"<span> classes": 25,
-		"<table> classes": 1,
-		"<th> classes": 3
-	},
 	"packages/web/src/screens/ToolCallValue.tsx": {
 		"<a> classes": 2,
 		"<div> classes": 8,
