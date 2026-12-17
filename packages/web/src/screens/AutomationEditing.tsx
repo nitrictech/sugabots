@@ -1,10 +1,12 @@
 import type { Bot } from "@sugabots/contracts";
-import { Link } from "@tanstack/react-router";
+import { Link, useRouter } from "@tanstack/react-router";
 import { useAutomations } from "@/lib/automations.ts";
 import { useLeave } from "@/lib/back-navigation.ts";
 import { API_DID_NOT_ANSWER } from "@/lib/failure.ts";
 import { botAutomationsLink } from "@/lib/links.ts";
+import { usePanelKeys } from "@/lib/panel-keys.ts";
 import {
+	ownerLinkOptions,
 	ownerName,
 	type ResourceOwner,
 	resourcePermissions,
@@ -30,8 +32,7 @@ export function NewAutomation({ owner }: { owner: ResourceOwner }) {
 	const navigateToOwnerPage = useNavigateToOwnerPage();
 	const { leave } = useLeave();
 	// Leaving without making one goes back as Back does, so the automations' own Back doesn't
-	// return here. With nothing before it, the bot's or project's page takes its place: its
-	// automations would bring one with none straight back here.
+	// return here. With nothing before it, the bot's or project's page takes its place.
 	const cancel = () => {
 		leave(() => void navigateToOwnerPage(owner, { page: "home" }, { replace: true }));
 	};
@@ -72,13 +73,22 @@ export function AutomationSetup({
 	owner: ResourceOwner;
 	automationId: string;
 }) {
+	const router = useRouter();
+	const { leaveForPage } = useLeave();
+	const backToList = () =>
+		leaveForPage(router.buildLocation(ownerLinkOptions(owner, { page: "automations" })).href);
+	const keys = usePanelKeys<HTMLElement>(backToList);
 	const automations = useAutomations(resourceProjectId(owner));
 	const listed = useListedAutomations(owner).automations?.find(
 		(row) => row.automation.id === automationId,
 	);
 	const automation = automations.data?.find((one) => one.id === automationId);
 	return (
-		<section aria-label="Automation" className="flex min-h-0 min-w-0 flex-1 flex-col">
+		<section
+			{...keys}
+			aria-label={automation ? "Automation" : undefined}
+			className="flex min-h-0 min-w-0 flex-1 flex-col"
+		>
 			{automation ? (
 				<AutomationPanel
 					owner={owner}
@@ -90,9 +100,15 @@ export function AutomationSetup({
 						pausedAfterFailures: automation.pausedAfterFailures,
 					}}
 					onClose={undefined}
+					onDeleted={backToList}
 				/>
 			) : (
-				<Page title="Automation" place={{ kind: "owner", owner, under: "automations" }}>
+				<Page
+					label="Automation settings"
+					title={listed?.automation.name ?? "Automation"}
+					place={{ kind: "owner", owner, under: "automations" }}
+					loading={automations.isPending}
+				>
 					{!automations.isPending && (
 						<EmptyState
 							title={automations.isError ? "Couldn't load this automation" : "Automation not found"}
