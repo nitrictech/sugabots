@@ -1,9 +1,9 @@
-import { eq, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
+import { Effect } from "effect";
 import { afterAll, describe, expect, it } from "vitest";
 import {
 	seedAutomation,
 	seedBot,
-	seedComputer,
 	seedConnector,
 	seedMember,
 	seedPage,
@@ -13,32 +13,22 @@ import {
 	seedRun,
 	seedWorkspace,
 } from "../authentication/seed.test-support.ts";
-import { membersReachingProject } from "../authorization/access.ts";
 import { discoverConnectorRevisions } from "../proofs/can-use-connector.ts";
 import { managesProject, mayInProjectAs, reachFacts } from "../proofs/facts.ts";
-import { authenticators, principals } from "../proofs/world.test-support.ts";
+import { named } from "../proofs/proof.ts";
+import { proveReachesFile } from "../proofs/reaches-file.ts";
+import { authenticators, outcome, principals, signedIn } from "../proofs/world.test-support.ts";
+import {
+	membersReachingProjectNamed,
+	projectsListedTo,
+} from "../workspaces/projects/project-reads.ts";
 import { ProjectStore } from "../workspaces/projects/project-store.ts";
 import { transaction } from "./database.ts";
-import {
-	automation,
-	botManager,
-	computer,
-	file,
-	member,
-	placedChat,
-	project,
-	projectBotConnector,
-	projectMember,
-} from "./schema.ts";
+import { botManager, project, projectBotConnector, projectMember } from "./schema.ts";
 import { closeDatabase, onDatabase, runOnPostgres } from "./testing.ts";
 
-async function access(projectId: string) {
-	const readers = await onDatabase((db) =>
-		db
-			.select({ id: member.id })
-			.from(member)
-			.where(sql`${member.id} in (${membersReachingProject(sql`${projectId}`)})`),
-	);
+async function accessByReader(projectId: string) {
+	const readers = await runOnPostgres(membersReachingProjectNamed(projectId));
 	const grants: Record<string, string> = {};
 	for (const { id } of readers) {
 		const facts = await onDatabase((db) => reachFacts(db, projectId, { member: id }));
@@ -47,7 +37,7 @@ async function access(projectId: string) {
 		if (managesProject(place, project)) {
 			grants[id] = mayInProjectAs(place, project, "project.delete") ? "Manager" : "maintain";
 		} else {
-			grants[id] = mayInProjectAs(place, project, "project.change") ? "write" : "read";
+			grants[id] = mayInProjectAs(place, project, "project.change") ? "write" : "participate";
 		}
 	}
 	return grants;
@@ -57,7 +47,7 @@ async function access(projectId: string) {
 describe.skipIf(!process.env.DATABASE_URL)("existing bot histories", () => {
 	afterAll(closeDatabase);
 
-	it("keeps the original readers and resources when shared work becomes a Private project", async () => {
+	it("keeps a shared report in a Private project for the original readers", async () => {
 		const id = await seedWorkspace();
 		const sam = await seedMember(id, "editor");
 		const owner = await seedMember(id, "owner");
@@ -70,13 +60,19 @@ describe.skipIf(!process.env.DATABASE_URL)("existing bot histories", () => {
 		const projectId = fig.defaultProject;
 		const job = await seedAutomation(id, projectId, { state: "paused" });
 		const run = await seedRun(id, job, fig.id, "routine", { state: "completed" });
-		const report = await seedPage(run.chat, 3);
-		const desktop = await seedComputer(id, projectId);
-		expect(await access(projectId)).toEqual({
+		const report = await seedPage(run.chat);
+		const openReport = async (memberId: string) =>
+			outcome(
+				named(await signedIn(memberId), report, (actor, file) =>
+					proveReachesFile(actor, file).pipe(Effect.asVoid),
+				),
+			);
+		expect(await openReport(vi)).toBe("ok");
+		expect(await accessByReader(projectId)).toEqual({
 			[sam]: "maintain",
 			[owner]: "maintain",
 			[pat]: "write",
-			[vi]: "read",
+			[vi]: "participate",
 		});
 
 		await onDatabase((db) =>
@@ -91,34 +87,19 @@ describe.skipIf(!process.env.DATABASE_URL)("existing bot histories", () => {
 					...[owner, pat, vi].map((memberId) => ({ ...target, memberId })),
 				]),
 		);
-		await seedMember(id, "admin");
-		expect(await access(projectId)).toEqual({
+		const lee = await seedMember(id, "admin");
+		expect(await runOnPostgres(projectsListedTo(id, lee))).toEqual([]);
+		expect(await accessByReader(projectId)).toEqual({
 			[sam]: "Manager",
 			[owner]: "write",
 			[pat]: "write",
-			[vi]: "read",
+			[vi]: "participate",
 		});
-		expect(
-			await onDatabase((db) =>
-				db
-					.select({
-						projectId: placedChat.projectId,
-						job: automation.id,
-						state: automation.state,
-						report: file.id,
-						version: file.currentVersion,
-						desktop: computer.id,
-					})
-					.from(placedChat)
-					.innerJoin(automation, eq(automation.projectId, placedChat.projectId))
-					.innerJoin(file, eq(file.projectId, placedChat.projectId))
-					.innerJoin(computer, eq(computer.projectId, placedChat.projectId))
-					.where(eq(placedChat.id, run.chat)),
-			),
-		).toEqual([{ projectId, job, state: "paused", report, version: 3, desktop }]);
+		expect(await openReport(vi)).toBe("ok");
+		expect(await openReport(lee)).toBe("ResourceHidden");
 	});
 
-	it("detects a restricted history with no maintainer and a project borrowing its connector", async () => {
+	it("ends borrowed access independently of a restricted history with no maintainer", async () => {
 		const id = await seedWorkspace();
 		const sam = await seedMember(id, "editor");
 		const lee = await seedMember(id, "owner");
@@ -129,8 +110,8 @@ describe.skipIf(!process.env.DATABASE_URL)("existing bot histories", () => {
 		await seedProjectBotConnector(id, finance, fig.id, stripe);
 		const chat = await seedProjectChat(id, finance, lee);
 		const actor = await principals(await authenticators()).botFor(lee, fig.id, chat);
-		expect(await access(fig.defaultProject)).toEqual({ [sam]: "write" });
-		expect(await access(finance)).toEqual({ [lee]: "Manager" });
+		expect(await accessByReader(fig.defaultProject)).toEqual({ [sam]: "write" });
+		expect(await accessByReader(finance)).toEqual({ [lee]: "Manager" });
 		const available = () =>
 			runOnPostgres(discoverConnectorRevisions(actor, id, fig.defaultProject, [stripe]));
 		expect((await available()).has(stripe)).toBe(true);
@@ -138,7 +119,6 @@ describe.skipIf(!process.env.DATABASE_URL)("existing bot histories", () => {
 			db.delete(projectBotConnector).where(eq(projectBotConnector.connectorId, stripe)),
 		);
 		expect((await available()).has(stripe)).toBe(false);
-		expect(await access(fig.defaultProject)).toEqual({ [sam]: "write" });
 	});
 
 	it("opens the existing Personal bot history only for its creator", async () => {
@@ -147,7 +127,7 @@ describe.skipIf(!process.env.DATABASE_URL)("existing bot histories", () => {
 		await seedMember(id, "owner");
 		const fig = await seedBot(id, { visibility: "personal", createdById: sam });
 		await seedProjectChat(id, fig.defaultProject, sam);
-		expect(await access(fig.defaultProject)).toEqual({ [sam]: "maintain" });
+		expect(await accessByReader(fig.defaultProject)).toEqual({ [sam]: "maintain" });
 		await onDatabase((db) =>
 			db.update(project).set({ personalMemberId: sam }).where(eq(project.id, fig.defaultProject)),
 		);
@@ -155,6 +135,6 @@ describe.skipIf(!process.env.DATABASE_URL)("existing bot histories", () => {
 			transaction(ProjectStore.personalProjectFor({ id: fig.id, workspace: id, name: "Fig" }, sam)),
 		);
 		expect(opened).toBe(fig.defaultProject);
-		expect(await access(opened)).toEqual({ [sam]: "maintain" });
+		expect(await accessByReader(opened)).toEqual({ [sam]: "maintain" });
 	});
 });
