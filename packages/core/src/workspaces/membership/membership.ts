@@ -41,6 +41,7 @@ import {
 } from "@sugabots/contracts/errors/workspace";
 import { and, asc, eq, gt, sql } from "drizzle-orm";
 import { Context, DateTime, Duration, Effect, Layer } from "effect";
+import { AutomationSettlement } from "../../chats/automations/settlement.ts";
 import { pauseDepartingMembersAutomations } from "../../chats/automations/store.ts";
 import { Turns } from "../../chats/turns/turns.ts";
 import { ProjectComputers } from "../../computers/project-computers.ts";
@@ -242,6 +243,7 @@ export const make = Effect.gen(function* () {
 	const ids = yield* Ids.Service;
 	const outbox = yield* EventOutbox.Service;
 	const withdrawals = yield* Turns.ApprovalWithdrawals.Service;
+	const runs = yield* AutomationSettlement.Service;
 
 	/** Records, in the transaction that changed it, that `memberId`'s place in the workspace changed. */
 	const membershipChanged = (workspaceId: string, memberId: string) =>
@@ -256,12 +258,15 @@ export const make = Effect.gen(function* () {
 		);
 
 	const forgetDepartingMember = (departing: { workspaceId: string; memberId: string }) =>
-		Effect.andThen(memberSignIns.forget(departing), pauseDepartingMembersAutomations(departing));
+		Effect.gen(function* () {
+			yield* memberSignIns.forget(departing);
+			const automationIds = yield* pauseDepartingMembersAutomations(departing);
+			if (automationIds.length) yield* runs.stopRuns({ automationIds });
+		});
 
 	const revokeMembership = (departing: { workspaceId: string; memberId: string }) =>
 		Effect.gen(function* () {
 			const { workspaceId, memberId } = departing;
-			yield* forgetDepartingMember(departing);
 			yield* query((db) =>
 				db
 					.update(membership)
@@ -307,6 +312,7 @@ export const make = Effect.gen(function* () {
 			}
 			// Before the membership goes, taking the assistants' turns with it.
 			yield* withdrawals.afterDeletionStarts(lock);
+			yield* forgetDepartingMember(departing);
 			if (yield* anyHasComputer(workspaceId, assistants)) return { cleanupPending: true };
 			yield* deleteMembership(departing);
 			return { cleanupPending: false };

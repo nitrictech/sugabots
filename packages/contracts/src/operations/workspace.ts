@@ -296,7 +296,7 @@ export const workspaceContracts = {
 	}),
 	"workspaces.removeMembership": OperationContract.make("workspaces.removeMembership", {
 		description:
-			"Remove a member from the workspace immediately, revoke their connector sign-ins there, and queue any remaining cleanup of their Personal Assistants' computers. Only the owner removes an admin, and nobody removes the owner.",
+			"End a member's workspace access and connector sign-ins immediately. Their private automations stop and stay paused if they rejoin. Cleanup of old Personal Assistants' computers may finish later. Only the owner can remove an admin. Nobody can remove the owner.",
 		input: aMembership,
 		output: membershipDepartureSchema,
 		errors: removalErrors,
@@ -323,7 +323,7 @@ export const workspaceContracts = {
 	}),
 	"workspaces.leave": OperationContract.make("workspaces.leave", {
 		description:
-			"Leave the workspace immediately. This ends your connector sign-ins there and queues any remaining cleanup of your Personal Assistants' computers. The owner stays until they hand it over.",
+			"Leave the workspace immediately. Your connector sign-ins there end. Your private automations stop and stay paused if you rejoin. Cleanup of old Personal Assistants' computers may finish later. The owner must hand over ownership first.",
 		input: aWorkspace,
 		output: membershipDepartureSchema,
 		errors: [

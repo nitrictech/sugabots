@@ -7,7 +7,7 @@ import { query, serviceOperations, Transaction } from "../../database/database.t
 import { placedChat, project, turn, workspace } from "../../database/schema.ts";
 import { processLayer } from "../../tiers.ts";
 import { WorkAdmission } from "../turns/turns.ts";
-import { automationAcceptsWork } from "./execution.ts";
+import { automationAcceptsWork, lockAutomationSettlementOf } from "./execution.ts";
 
 /** Admits work while the chat's project and any automation run still take work. */
 export const make = Effect.gen(function* () {
@@ -27,10 +27,10 @@ export const make = Effect.gen(function* () {
 							.where(eq(placedChat.id, chatId)),
 					);
 					if (!placed) return "chatUnavailable" as const;
-					const acceptsAutomationWork =
-						placed.kind !== "run" ||
-						(yield* isMemberReply(work)) ||
-						(yield* automationAcceptsWork(chatId));
+					const runId =
+						placed.kind === "run" && !(yield* isMemberReply(work))
+							? yield* lockAutomationSettlementOf(chatId)
+							: undefined;
 					const [open] = yield* query((db) =>
 						db
 							.select({ id: workspace.id })
@@ -52,7 +52,8 @@ export const make = Effect.gen(function* () {
 							),
 					);
 					if (!acceptsWork) return "chatUnavailable" as const;
-					return acceptsAutomationWork ? undefined : ("automationEnded" as const);
+					if (runId && !(yield* automationAcceptsWork(runId))) return "automationEnded" as const;
+					return undefined;
 				}),
 			),
 	});

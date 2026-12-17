@@ -49,8 +49,10 @@ import { AutomationStore, endingAfter, endingOf } from "./store.ts";
  */
 export interface Interface {
 	readonly handler: DomainEvents.Handler<ChatEvent>;
-	/** Stop runs assigned to this bot. Other bots' runs and project schedules continue. */
-	readonly stopBot: (botId: string) => Effect.Effect<void, never, Transaction>;
+	/** Stop a deleted bot's runs or a departing member's private automations. */
+	readonly stopRuns: (
+		target: AutomationStore.StopTarget,
+	) => Effect.Effect<void, never, Transaction>;
 	/**
 	 * Settles the run if its work is done, for the run's workflow to check in
 	 * case a signal was lost. Returns whether the run has ended.
@@ -151,18 +153,11 @@ export const make = Effect.gen(function* () {
 	);
 
 	return Service.of({
-		stopBot: (botId) =>
+		stopRuns: (target) =>
 			operation(
-				"stopBot",
+				"stopRuns",
 				Effect.gen(function* () {
-					yield* automations.cancelQueuedForBot(botId);
-					const running = yield* query((db) =>
-						db
-							.select({ id: automationRun.id, chatId: automationRun.chatId })
-							.from(automationRun)
-							.where(and(eq(automationRun.botId, botId), eq(automationRun.state, "running")))
-							.orderBy(asc(automationRun.id)),
-					);
+					const running = yield* automations.beginStopping(target);
 					for (const run of running) {
 						const announce = yield* automations.recordEnding(run.id, { state: "cancelled" });
 						yield* settleAfterCommit([{ chatId: run.chatId, announce }]);
