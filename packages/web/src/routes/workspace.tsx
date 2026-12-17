@@ -2,7 +2,7 @@ import type { Workspace, WorkspacePermissions } from "@sugabots/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { createRoute, Navigate, Outlet, useMatch, useSearch } from "@tanstack/react-router";
 import { useState } from "react";
-import { botsQuery, useBots } from "@/lib/bots.ts";
+import { botsQuery, useBots, useOpenBot } from "@/lib/bots.ts";
 import { useComputerAccess } from "@/lib/computer-providers.ts";
 import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import { settingsSearchValue, validateSettingsSearch } from "@/lib/open-settings.ts";
@@ -100,6 +100,14 @@ function HomeRoute() {
 	const picked = chosenId === undefined ? talkable[0] : talkable.find((one) => one.id === chosenId);
 	// The page shows a bot either way; it holds the draft while none is picked.
 	const bot = picked ?? talkable[0];
+	const opening = useOpenBot(bot);
+	if (opening.error)
+		return (
+			<EmptyPage title="Couldn’t open this bot" page="min">
+				Reload the page to try again.
+			</EmptyPage>
+		);
+	if (opening.pending) return <Splash />;
 	if (!bot) {
 		return (
 			<Panes>

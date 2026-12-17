@@ -6,7 +6,7 @@ import {
 	MIN_SEARCH_CHARACTERS,
 	type WorkspaceSearchResults,
 } from "@sugabots/contracts/workspace-search";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { cn } from "cn";
 import {
@@ -21,7 +21,7 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { findBot, useBots } from "@/lib/bots.ts";
+import { findBot, openPersonalProject, useBots } from "@/lib/bots.ts";
 import { chatFileUrl } from "@/lib/chat-files.ts";
 import { useChatStarter } from "@/lib/chats.ts";
 import { failureMessage } from "@/lib/failure.ts";
@@ -342,6 +342,7 @@ function SearchPanel({
 	const navigate = useNavigate();
 	const navigateToOwnerPage = useNavigateToOwnerPage();
 	const asking = useChatStarter();
+	const queries = useQueryClient();
 	// The bot a chat is starting with, then, if it was refused, the bot it failed with.
 	const [asked, setAsked] = useState<{ bot: Bot; failed: boolean }>();
 	// Each choice, and each change to what is typed, outdates the choices before it, and so
@@ -391,7 +392,13 @@ function SearchPanel({
 			return;
 		}
 		setAsked({ bot, failed: false });
-		const started = await asking.start({ projectId: bot.defaultProjectId, draft: typed });
+		const projectId = await openPersonalProject(queries, bot).catch(() => undefined);
+		if (latestChoice.current !== choice) return;
+		if (!projectId) {
+			setAsked({ bot, failed: true });
+			return;
+		}
+		const started = await asking.start({ projectId, draft: typed });
 		if (latestChoice.current !== choice) return;
 		if (started.outcome === "refused") setAsked({ bot, failed: true });
 		if (started.outcome !== "started") return;

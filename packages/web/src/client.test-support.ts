@@ -48,6 +48,8 @@ export const client = {
 			remove: vi.fn(),
 			pin: vi.fn(),
 			unpin: vi.fn(),
+			open: vi.fn(),
+			createAssistant: vi.fn(),
 			listMembers: vi.fn(),
 			addMember: vi.fn(),
 			removeMember: vi.fn(),

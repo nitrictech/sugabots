@@ -16,6 +16,7 @@ import {
 	creatorOf,
 	defaultProjectIdOf,
 	memberFacingBotRow,
+	personalProjectIdOf,
 	pinnedBy,
 	toBot,
 } from "./bot.ts";
@@ -94,7 +95,13 @@ const shownColumns = (actor: Actor) => ({
 	bot,
 	hasMember: sql<boolean>`case when ${bot.visibility} = 'private' then ${isBotMember(bot.id, actor.memberId)} else false end`,
 	pinned: pinnedBy(bot.id, actor.memberId),
-	defaultProjectId: defaultProjectIdOf(bot.id),
+	// An admin may still disable a Personal bot's existing tools through its restriction pages.
+	defaultProjectId: managesEveryBot(actor)
+		? sql<
+				string | null
+			>`case when ${bot.visibility} = 'personal' and ${bot.createdById} is distinct from ${actor.memberId}::uuid
+			then ${defaultProjectIdOf(bot.id)} else ${personalProjectIdOf(bot.id, actor.memberId)} end`
+		: personalProjectIdOf(bot.id, actor.memberId),
 	createdBy: creatorOf(bot),
 	address: botAddressFor(actor.memberId),
 });
@@ -104,7 +111,7 @@ function shownTo(
 		bot: typeof bot.$inferSelect;
 		hasMember: boolean;
 		pinned: boolean;
-		defaultProjectId: string;
+		defaultProjectId: string | null;
 		createdBy: NamedMember | null;
 		address: string;
 	},

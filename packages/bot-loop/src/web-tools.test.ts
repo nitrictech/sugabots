@@ -1,10 +1,11 @@
-import { ActionForbidden, ResourceHidden } from "@sugabots/contracts/errors/proofs";
+import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { WebToolOff } from "@sugabots/contracts/errors/web";
 import { WEB_FETCH_TOOL, WEB_SEARCH_TOOL } from "@sugabots/contracts/operations/web";
 import {
 	seedAutomation,
 	seedBot,
 	seedMember,
+	seedProject,
 	seedRun,
 } from "@sugabots/core/authentication/seed.test-support";
 import { seedChat } from "@sugabots/core/chats/seed.test-support";
@@ -161,6 +162,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's web tools, against Postgres
 				memberBounds ? { assistantOf: member, visibility: "personal" } : { createdById: member },
 			);
 			await onDatabase((db) => db.update(bot).set({ model: "m" }).where(eq(bot.id, selected.id)));
+			const approver = source === "webhook" ? await seedMember(workspaceId, "admin") : member;
 			let sourceChat: string;
 			if (memberBounds) {
 				const { chat } = await chatsAs(member).startProjectChat({
@@ -170,7 +172,11 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's web tools, against Postgres
 				});
 				sourceChat = chat.id;
 			} else {
-				const automationId = await seedAutomation(workspaceId, selected.defaultProject);
+				const projectId = await seedProject(workspaceId, {
+					leadBotId: selected.id,
+					managers: [adminId, approver],
+				});
+				const automationId = await seedAutomation(workspaceId, projectId);
 				await onDatabase((db) =>
 					seedChat(db, {
 						workspaceId,
@@ -190,7 +196,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's web tools, against Postgres
 				);
 				sourceChat = started.chat;
 			}
-			const approver = source === "webhook" ? await seedMember(workspaceId, "admin") : member;
+
 			const other = memberBounds ? adminId : await seedMember(workspaceId, "editor");
 			const url = `${examplePage.url}?edition=full&language=en`;
 			const webFetch = vi.fn(async () => examplePage.response());
@@ -209,10 +215,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's web tools, against Postgres
 			await expect(
 				chatsAs(other).decide({ toolCallId: parked.id, decision: "allow_once" }),
 			).rejects.toMatchObject({
-				userMessage: (memberBounds
-					? new ResourceHidden({ resource: "approval" })
-					: new ActionForbidden({ proof: "CanDecide" })
-				).userMessage,
+				userMessage: new ResourceHidden({ resource: "approval" }).userMessage,
 			});
 
 			if (switchedOff) {

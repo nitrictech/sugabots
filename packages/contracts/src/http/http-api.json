@@ -344,6 +344,21 @@
 				"ResourceHidden": 404
 			}
 		},
+		"bots.open": {
+			"route": "PUT /bots/:botId/personal-project",
+			"answers": [
+				200
+			],
+			"params": {
+				"botId": "uuid"
+			},
+			"query": {},
+			"body": {},
+			"errors": {
+				"ActionForbidden": 403,
+				"ResourceHidden": 404
+			}
+		},
 		"bots.pin": {
 			"route": "PUT /bots/:botId/pin",
 			"answers": [

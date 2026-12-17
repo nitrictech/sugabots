@@ -51,11 +51,12 @@ import type { ChatColumns } from "./reach-set.ts";
  *    request: those who may manage the computer's project.
  * 2. `personalBot`: a personal bot's call, or one in its runs: only its
  *    creator, whose permissions it acts with.
- * 3. `run`: a call in an automation's run: admins and the managers of the
+ * 3. `personalRun`: only the member whose personal project holds the run.
+ * 4. `run`: a call in an automation's run: admins and the managers of the
  *    run's bot, among those who reach its chat.
- * 4. `asker`: any other turn's call, a helper's included: its asker, while they reach the chat.
+ * 5. `asker`: any other turn's call, a helper's included: its asker, while they reach the chat.
  */
-export type ApproverRule = "computerRequest" | "personalBot" | "run" | "asker";
+export type ApproverRule = "computerRequest" | "personalBot" | "personalRun" | "run" | "asker";
 
 /**
  * A call that waits for approval, or one a turn would make: the turn making
@@ -149,7 +150,7 @@ export const approverStandingIn = (
 ) =>
 	Effect.gen(function* () {
 		const role = yield* roleIn(db, workspaceId, memberId);
-		const places = yield* reachFactsIn(db, workspaceId, { member: memberId });
+		const places = yield* reachFactsIn(db, workspaceId, memberId);
 		const standing: ApproverStanding = {
 			member: memberId,
 			managedProjects: places.flatMap(({ project, member }) =>
@@ -158,7 +159,10 @@ export const approverStandingIn = (
 			administers: administers(actorOf(memberId, role)),
 			// Every bot members talk to has a default project, which names it.
 			managedBots: places.flatMap(({ project, member }) =>
-				member && project.defaultOf && managesBot(member.actor, project.defaultOf)
+				member &&
+				!project.personalMemberId &&
+				project.defaultOf &&
+				managesBot(member.actor, project.defaultOf)
 					? [project.defaultOf.id]
 					: [],
 			),
@@ -266,6 +270,7 @@ export const approvalAudience = Effect.fn("Approvers.approvalAudience")(function
 			reachesChat: boolean;
 			runBot: ProjectFacts["defaultOf"];
 			computerBot: ProjectFacts["defaultOf"];
+			personalMemberId: string | null;
 			computerProjectRole: MemberPlace["projectRole"];
 		}
 	>(
@@ -275,6 +280,7 @@ export const approvalAudience = Effect.fn("Approvers.approvalAudience")(function
 		select ${member} as "memberId", audience.role, ${rule} as rule, ${reachesChat} as "reachesChat",
 			${selectBotFacts(sql`run_bot`, member)} as "runBot",
 			${selectBotFacts(sql`computer_bot`, member)} as "computerBot",
+			computer_project.personal_member_id as "personalMemberId",
 			(
 				select computer_member.role from ${projectMember} as computer_member
 				where computer_member.project_id = computer_project.id and computer_member.member_id = ${member}
@@ -294,7 +300,7 @@ export const approvalAudience = Effect.fn("Approvers.approvalAudience")(function
 			${recipientId === undefined ? sql`` : sql`and audience.member_id = ${recipientId}::uuid`}
 		left join ${automationRun} as approver_run on approver_run.chat_id = approver_turn.chat_id
 		left join ${project} as run_bot_project on run_bot_project.default_of_bot_id = approver_run.bot_id
-			and not run_bot_project.deleting
+			and run_bot_project.personal_member_id is null and not run_bot_project.deleting
 		left join ${bot} as run_bot on run_bot.id = run_bot_project.default_of_bot_id
 		left join ${project} as computer_project on computer_project.id = candidates.approval_computer_project_id
 			and computer_project.workspace_id = audience_workspace.id and not computer_project.deleting
@@ -317,13 +323,17 @@ export const approvalAudience = Effect.fn("Approvers.approvalAudience")(function
 		runBot,
 		computerBot,
 		computerProjectRole,
+		personalMemberId,
 		...call
 	} of rows) {
 		const actor = actorOf(memberId, role);
 		if (rule === "run" && !administers(actor) && !(runBot && managesBot(actor, runBot))) continue;
 		if (
 			rule === "computerRequest" &&
-			!managesProject({ actor, projectRole: computerProjectRole }, { defaultOf: computerBot })
+			!managesProject(
+				{ actor, projectRole: computerProjectRole },
+				{ defaultOf: computerBot, personalMemberId },
+			)
 		)
 			continue;
 		const key = `${memberId}/${reachesChat}`;
@@ -356,7 +366,10 @@ function approverRule(computerRequest: SQL<boolean>): SQL<ApproverRule> {
 	return sql<ApproverRule>`case
 		when ${computerRequest} then 'computerRequest'
 		when approver_bot.visibility = 'personal' then 'personalBot'
-		when approver_turn.asked_by_automation and approver_run.id is not null then 'run'
+		when approver_turn.asked_by_automation and approver_run.id is not null then
+			case when exists (select 1 from ${project} as run_project
+				where run_project.id = approver_chat.project_id and run_project.personal_member_id is not null)
+				then 'personalRun' else 'run' end
 		else 'asker'
 	end`;
 }
@@ -388,6 +401,7 @@ function decidesByRule(
 	return sql<boolean>`case ${rule}
 		when 'computerRequest' then ${standing.managesComputer}
 		when 'personalBot' then approver_bot.created_by_id = ${standing.member}
+		when 'personalRun' then ${standing.reachesChat}
 		when 'run' then ${standing.managesRun} and ${standing.reachesChat}
 		else approver_turn.asker_id = ${standing.member} and ${standing.reachesChat}
 	end`;

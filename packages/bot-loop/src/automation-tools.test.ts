@@ -158,7 +158,7 @@ describe.skipIf(!process.env.DATABASE_URL)("automation tools through the bot loo
 					content: "Set up a standup.",
 				});
 				source = opened.chat.id;
-				projectId = assistant.defaultProject;
+				projectId = opened.chat.projectId;
 				maker = assistant.id;
 			}
 			const { model, requests } = requestTool("create_automation", {
@@ -541,12 +541,17 @@ describe.skipIf(!process.env.DATABASE_URL)("automation tools through the bot loo
 	});
 
 	it("lets a viewer list automations but refuses their bot's writes without asking for approval", async () => {
-		const { automation: created } = await defineAutomation([routine]);
 		const viewer = await seedMember(workspaceId, "viewer");
-		const started = await startBotChat(chatsAs(viewer), {
-			botId,
-			messageId: crypto.randomUUID(),
-			content: "List the standup and pause it.",
+		const projectId = await seedProject(workspaceId, {
+			managers: [adminId],
+			members: [viewer],
+			leadBotId: botId,
+		});
+		const { automation: created } = await defineAutomation([routine], projectId);
+		const started = await chatsAs(viewer).startProjectChat({
+			projectId,
+			retryKey: crypto.randomUUID(),
+			message: "List the standup and pause it.",
 		});
 		const { model, requests } = scriptedSteps(
 			{
@@ -587,7 +592,7 @@ describe.skipIf(!process.env.DATABASE_URL)("automation tools through the bot loo
 				}),
 			]),
 		);
-		expect(await automationsOf(defaultProject)).toMatchObject([{ state: "enabled" }]);
+		expect(await automationsOf(projectId)).toMatchObject([{ state: "enabled" }]);
 		expect(toolResultFor(requests[1], "list")).toMatchObject({
 			type: "json",
 			value: { automations: [{ id: created.id }] },

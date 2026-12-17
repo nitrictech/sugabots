@@ -54,6 +54,33 @@ export function botsQuery(workspaceId: string | undefined) {
 	});
 }
 
+/** Opening a bot is the first use. A roster, mention or project bot list is not. */
+export async function openPersonalProject(queries: QueryClient, bot: Bot, signal?: AbortSignal) {
+	if (bot.defaultProjectId) return bot.defaultProjectId;
+	const { projectId } = await Effect.runPromise(
+		client.api.bots.open({ params: { botId: bot.id } }),
+		{ signal },
+	);
+	queries.setQueryData(botsQuery(bot.workspaceId).queryKey, (bots) =>
+		bots?.map((one) => (one.id === bot.id ? { ...one, defaultProjectId: projectId } : one)),
+	);
+	return projectId;
+}
+
+/** Wait for the personal project before rendering pages that read or change its contents. */
+export function useOpenBot(bot: Bot | undefined) {
+	const queries = useQueryClient();
+	const opening = useQuery({
+		queryKey: ["personalProject", bot?.id],
+		staleTime: 0,
+		queryFn:
+			bot?.permissions.talk && !bot.defaultProjectId
+				? ({ signal }) => openPersonalProject(queries, bot, signal)
+				: skipToken,
+	});
+	return { pending: bot?.permissions.talk && !bot.defaultProjectId, error: opening.error };
+}
+
 /**
  * Whether `bot` is one of the member's own Personal Assistants, rather than
  * another member's, which an administrator sees listed but can't talk to.

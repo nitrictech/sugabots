@@ -8,7 +8,14 @@ import { Effect } from "effect";
 import type { Actor } from "../authorization/permissions.ts";
 import { type Database, query } from "../database/database.ts";
 import type { Principal } from "../principal.ts";
-import { actorOf, type BotRecord, projectHasBot, roleIn, workspaceActor } from "./facts.ts";
+import {
+	actorOf,
+	type BotRecord,
+	projectHasBot,
+	reachFacts,
+	roleIn,
+	workspaceActor,
+} from "./facts.ts";
 
 /**
  * The bot as `principal` meets it.
@@ -54,7 +61,12 @@ export const meetBot = (principal: Principal, bot: BotRecord) =>
 				if (bounds.kind === "member") {
 					return { kind: "member", actor, mayManage: "always" };
 				}
-				const inOwnChats = own && bot.defaultProject === bounds.project;
+				const inOwnChats =
+					own &&
+					(principal.admission
+						? principal.admission.projects[bounds.project]
+						: yield* query((db) => reachFacts(db, bounds.project, { member: principal.asker }))
+					)?.project.defaultOf?.id === bot.id;
 				return {
 					kind: "member",
 					actor,

@@ -313,7 +313,7 @@ export function useListedAutomations(owner: ResourceOwner): {
 	setupFailed: boolean;
 } {
 	const fromChats = "bot" in owner && owner.bot.permissions.talk ? owner.bot : undefined;
-	const chats = useProjectChats(fromChats?.defaultProjectId);
+	const chats = useProjectChats(fromChats?.defaultProjectId ?? undefined);
 	const definitions = useAutomations(resourceProjectId(owner));
 	if (fromChats) {
 		const definitionById = new Map(

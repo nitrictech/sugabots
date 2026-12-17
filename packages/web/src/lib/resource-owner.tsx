@@ -3,6 +3,7 @@ import type { Bot, Project, ResourcePermissions } from "@sugabots/contracts";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type ComponentProps, type ReactElement, useCallback } from "react";
 import { useBot } from "@/lib/bots.ts";
+import { NotReadyError } from "@/lib/failure.ts";
 import {
 	botAutomationLink,
 	botAutomationsLink,
@@ -35,7 +36,7 @@ import {
 /*
  * A bot or a project, whose pages look and work alike. A project holds its
  * chats, files, computer, connectors and automations; a bot's are those of
- * its hidden default project, shown as the bot's own. So the pages for them
+ * the member's personal project with it. So the pages for them
  * take either, and read the project they are about through here.
  */
 
@@ -44,7 +45,9 @@ export type ResourceOwner = { bot: Bot } | { project: Project };
 
 /** The project whose chats, files, computer, connectors and automations these are. */
 export function resourceProjectId(owner: ResourceOwner): string {
-	return "bot" in owner ? owner.bot.defaultProjectId : owner.project.id;
+	if ("project" in owner) return owner.project.id;
+	if (!owner.bot.defaultProjectId) throw new NotReadyError();
+	return owner.bot.defaultProjectId;
 }
 
 /** What the owner is called. */

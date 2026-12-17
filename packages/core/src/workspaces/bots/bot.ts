@@ -21,12 +21,6 @@ export function memberFacingBotRow(row: schema.BotRow): MemberFacingBotRow | und
 }
 
 /**
- * SQL for the id of the default project of the bot `botId` names, to select
- * beside it for {@link toBot}. Every bot but a system bot has one. The
- * projects are read under a name of their own, so `botId` may be a column of
- * an outer query over projects.
- */
-/**
  * Whether setting a bot that is `from` to `to` would make it personal, or stop
  * it being personal, which never happens: whether a bot is personal is chosen
  * when it is made. Public and private bots may switch between each other.
@@ -35,8 +29,16 @@ export function changesPersonal(from: BotVisibility, to: BotVisibility | undefin
 	return to !== undefined && to !== from && (from === "personal" || to === "personal");
 }
 
+/** The original bot-wide project, kept separate until shared histories are migrated. */
 export function defaultProjectIdOf(botId: SQLWrapper): SQL<string> {
-	return sql<string>`(select owned.id from ${project} as owned where owned.default_of_bot_id = ${outerColumn(botId)})`;
+	return sql<string>`(select owned.id from ${project} as owned
+		where owned.default_of_bot_id = ${outerColumn(botId)} and owned.personal_member_id is null)`;
+}
+
+/** Listing bots never opens a project or returns another member's project ID. */
+export function personalProjectIdOf(botId: SQLWrapper, memberId: string): SQL<string | null> {
+	return sql<string | null>`(select owned.id from ${project} as owned
+		where owned.default_of_bot_id = ${outerColumn(botId)} and owned.personal_member_id = ${memberId})`;
 }
 
 /**
@@ -80,22 +82,20 @@ export function creatorOf(bot: {
 }
 
 /**
- * The row as the API returns it to `viewer`: timestamps as ISO strings, what
- * they may do with it, and whether they pinned it. `defaultProjectId` is its
- * default project's, whose routes hold its computer, connectors and
- * automations; `createdBy` is {@link creatorOf} its `createdById`.
+ * The API shows the viewer's private project once opened. An administrator
+ * restricting someone else's Personal bot sees only its legacy settings.
  */
 export function toBot(
 	row: MemberFacingBotRow & {
 		privateMemberId: string | null;
-		defaultProjectId: string;
+		defaultProjectId: string | null;
 		createdBy: NamedMember | null;
 		/** {@link botAddressFor} the viewer. */
 		address: string;
 	},
 	viewer: { actor: Actor; pinned: boolean },
 ): Bot {
-	const permissions = botPermissionsShown(viewer.actor, row, row.defaultProjectId);
+	const permissions = botPermissionsShown(viewer.actor, row);
 	const identity = {
 		id: row.id,
 		workspaceId: row.workspaceId,

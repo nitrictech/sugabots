@@ -124,7 +124,7 @@ export function AutomationSetup({
  * changed on the bot's Automations page, which the row opens.
  */
 export function BotAutomations({ bot }: { bot: Bot }) {
-	const automations = useAutomations(bot.defaultProjectId);
+	const automations = useAutomations(resourceProjectId({ bot }));
 	const count = automations.data?.length;
 	return (
 		<SettingsGroup>

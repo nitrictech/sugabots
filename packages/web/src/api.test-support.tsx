@@ -218,7 +218,8 @@ export const modelProviders: ModelProvider[] = [
 	},
 ];
 
-export const bots: Bot[] = [
+type OpenedBot = Bot & { defaultProjectId: string };
+export const bots: OpenedBot[] = [
 	{
 		id: "0199a3a0-0000-7000-8000-0000000000b1",
 		workspaceId: WORKSPACE,
@@ -293,12 +294,12 @@ export const bots: Bot[] = [
 	},
 ];
 
-export const linear = bots[2] as Bot;
-export const triager = bots[1] as Bot;
-export const research = bots[0] as Bot;
+export const linear = bots[2] as OpenedBot;
+export const triager = bots[1] as OpenedBot;
+export const research = bots[0] as OpenedBot;
 
 /** Sam's Personal Assistant, which the default `bots` answer includes. */
-export const personalAssistant: Bot = {
+export const personalAssistant: OpenedBot = {
 	id: "0199a3a0-0000-7000-8000-0000000000bf",
 	workspaceId: WORKSPACE,
 	defaultProjectId: "0199a3a0-0000-7000-8000-0000000002bf",
@@ -346,6 +347,7 @@ export const compaction = systemBots[0] as SystemBot;
 
 /** The first chat with `bot`, one per bot, by the bot's id. */
 export function chatWith(bot: Bot): ProjectChat {
+	if (!bot.defaultProjectId) throw new Error("Open the bot before making a chat");
 	return {
 		kind: "project_chat",
 		id: `${bot.id.slice(0, -4)}c${bot.id.slice(-3)}`,

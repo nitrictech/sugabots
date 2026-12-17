@@ -36,6 +36,7 @@ export function asMember(call: CallOperation, memberId: string) {
 			session ??= signedIn(memberId);
 			return session;
 		},
+		openBot: (botId: string) => as("bots.open", { botId }),
 		startInterview: (botId: string) => as("chats.startInterview", { botId }),
 		openAutomationFeed: (input: { workspace: string; automationId: string }) =>
 			as("chats.openAutomationFeed", input),

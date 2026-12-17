@@ -1589,6 +1589,27 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 			await expect(outsider.list({ projectId: ownProjectId })).rejects.toThrow(ResourceHidden);
 		});
 
+		it("keeps a Shared bot’s personal run and approval private to the member", async () => {
+			const editor = await somebody("editor");
+			const member = asMember(call, editor);
+			const { projectId } = await member.openBot(botId);
+			const mine = automationsAs(editor);
+			const { automation } = await mine.create(
+				{ projectId },
+				{ name: "My report", instructions: "Run.", triggers: [{ kind: "webhook" }] },
+			);
+			await mine.run({ projectId, automationId: automation.id, requestId: crypto.randomUUID() });
+			const { pending } = await startAndParkRun(automation.id);
+			const decision = { toolCallId: pending.id, decision: "allow_once" as const };
+			const admin = asMember(call, memberId);
+			expect((await admin.approvals(workspaceId)).waiting).toEqual([]);
+			await expect(admin.decide(decision)).rejects.toMatchObject({ _tag: "ResourceHidden" });
+			expect((await member.approvals(workspaceId)).waiting).toMatchObject([
+				{ call: { id: pending.id } },
+			]);
+			await member.decide(decision);
+		});
+
 		it("refuses an editor the approval an automation's run asks for, which only an administrator gives", async () => {
 			const automation = await anAutomationWithARun();
 			const { pending } = await startAndParkRun(automation.automationId);

@@ -38,7 +38,7 @@ export const roleAbilities: readonly RoleAbility[] = [
 		roles: EVERYONE,
 	},
 	{
-		label: "Create public or private bots",
+		label: "Create public, private or personal bots",
 		roles: ALL_BUT_VIEWERS,
 	},
 	{

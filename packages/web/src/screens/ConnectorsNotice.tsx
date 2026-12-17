@@ -8,57 +8,15 @@ import {
 	type ResourceOwner,
 	resourcePermissions,
 	resourceProjectId,
-	useLeadBot,
 } from "@/lib/resource-owner.tsx";
 import { Button, buttonVariants } from "@/ui/primitives/button.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { WarningText } from "@/ui/primitives/warning-text.tsx";
 import { ComposerStrip } from "./ChatComposer.tsx";
 
-/**
- * Over the draft, as strips like the one for a reply, the connectors whose
- * sign-in expired, which the bots working here can't use until someone signs
- * in again. A bot in a project's chat uses the project's connectors and
- * its own, so a project's chat warns of the project's and of its lead bot's
- * own, each in its own strip; a bot's chat of the bot's. Nothing while every
- * sign-in holds.
- */
+/** A project chat never shows the member's private sign-ins with a bot. */
 export function ConnectorsNotice({ owner }: { owner: ResourceOwner }) {
-	const lead = useLeadBot(owner);
-	if ("bot" in owner) return <ExpiredConnectors owner={owner} users={owner.bot.name} />;
-	return (
-		<>
-			<ExpiredConnectors owner={owner} users="Bots here" namesOwner />
-			{/* Keyed by the lead's default project, so closing one lead's strip doesn't hide the next lead's. */}
-			{lead && (
-				<ExpiredConnectors
-					key={lead.defaultProjectId}
-					owner={{ bot: lead }}
-					users={lead.name}
-					namesOwner
-				/>
-			)}
-		</>
-	);
-}
-
-/**
- * The owner's connectors whose sign-in expired, saying that `users` can't use
- * them. Someone who manages them signs one in again from here, or opens the
- * list for several; anyone else is only told. Closing it hides it until the
- * chat is next opened. With `namesOwner`, the phone's line and the action's
- * accessible name say whose connectors they are, for a chat that warns of
- * two owners' connectors, where both could have one of the same name.
- */
-function ExpiredConnectors({
-	owner,
-	users,
-	namesOwner = false,
-}: {
-	owner: ResourceOwner;
-	users: string;
-	namesOwner?: boolean;
-}) {
+	const users = "bot" in owner ? owner.bot.name : "Bots here";
 	const [dismissed, setDismissed] = useState(false);
 	const expired = useConnectors(resourceProjectId(owner)).data?.filter(
 		(connector) => connector.signInExpired,
@@ -71,7 +29,7 @@ function ExpiredConnectors({
 	const who = canSignIn
 		? "you sign"
 		: `someone who manages ${expired.length === 1 ? "it" : "them"} signs`;
-	const whose = namesOwner ? ownerName(owner) : undefined;
+	const whose = "project" in owner ? ownerName(owner) : undefined;
 	return (
 		<ComposerStrip className="pr-1.5">
 			<WarningText className="flex-1">

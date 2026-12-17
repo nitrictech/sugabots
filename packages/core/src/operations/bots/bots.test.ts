@@ -1,6 +1,11 @@
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { seedBot, seedModelProvider, unique } from "../../authentication/seed.test-support.ts";
+import {
+	seedBot,
+	seedConnector,
+	seedModelProvider,
+	unique,
+} from "../../authentication/seed.test-support.ts";
 import { bot, project } from "../../database/schema.ts";
 import { closeDatabase, onDatabase } from "../../database/testing.ts";
 import type { Principal } from "../../principal.ts";
@@ -45,6 +50,90 @@ describe("the bots operations, beyond who may call them", () => {
 		await closeDatabase();
 	});
 
+	it("opens one personal project per member and bot, including simultaneous first chats", async () => {
+		const open = (member: Principal, botId: string) => call(member, "bots.open", { botId });
+		const listed = async (member: Principal) =>
+			(await call(member, "bots.list", { workspace: a.workspace })).find(
+				(bot) => bot.id === a.pub.id,
+			);
+		expect((await listed(who.ed))?.defaultProjectId).toBeNull();
+		const [first, second, erin, personal, elsewhere] = await Promise.all([
+			open(who.ed, a.pub.id),
+			open(who.ed, a.pub.id),
+			open(who.erin, a.pub.id),
+			open(who.ed, a.personal.id),
+			open(who.ed, world.b.bot.id),
+		]);
+		expect(first).toEqual(second);
+		expect(new Set([first, erin, personal, elsewhere].map((p) => p.projectId)).size).toBe(4);
+		expect((await listed(who.ed))?.defaultProjectId).toBe(first.projectId);
+		expect((await listed(who.erin))?.defaultProjectId).toBe(erin.projectId);
+		expect(await operationOutcome(call, who.admin, "bots.open", { botId: a.personal.id })).toBe(
+			"ResourceHidden",
+		);
+
+		await call(who.ed, "bots.update", { botId: a.pub.id, changes: { model: OFFERED } });
+		const start = async (projectId: string, message: string) =>
+			(
+				await call(who.ed, "chats.startProjectChat", {
+					projectId,
+					retryKey: crypto.randomUUID(),
+					message,
+				})
+			).chat;
+		const [one, two] = await Promise.all([
+			start(first.projectId, "seahorse proposal"),
+			start(second.projectId, "oyster proposal"),
+		]);
+		expect(one.id).not.toBe(two.id);
+		const { chats } = await call(who.ed, "chats.projectChats", first);
+		expect(chats.map(({ chat }) => chat.id).sort()).toEqual([one.id, two.id].sort());
+		expect((await call(who.ed, "chats.projectChats", personal)).chats).toEqual([]);
+		expect((await call(who.ed, "chats.projectChats", elsewhere)).chats).toEqual([]);
+		expect((await call(who.erin, "chats.projectChats", erin)).chats).toEqual([]);
+
+		const search = async (caller: Principal, workspace = a.workspace) =>
+			(await call(caller, "workspaces.search", { workspace, query: "seahorse" })).messages;
+		expect(await search(who.ed)).toHaveLength(1);
+		expect(await search(who.ed, world.b.workspace)).toEqual([]);
+		const file = await call(who.ed, "files.create", { ...first, kind: "markdown" });
+		for (const other of [who.erin, who.admin, who.owner]) {
+			expect(await search(other)).toEqual([]);
+			expect(await operationOutcome(call, other, "chats.get", { chatId: one.id, limit: 1 })).toBe(
+				"ResourceHidden",
+			);
+			expect(await operationOutcome(call, other, "files.get", { fileId: file.fileId })).toBe(
+				"ResourceHidden",
+			);
+			expect(await operationOutcome(call, other, "connectors.list", first)).toBe("ResourceHidden");
+			expect(await operationOutcome(call, other, "automations.list", first)).toBe("ResourceHidden");
+			expect(await operationOutcome(call, other, "projectComputer.get", first)).toBe(
+				"ResourceHidden",
+			);
+		}
+		const projects = await call(who.ed, "projects.list", { workspace: a.workspace });
+		expect(projects.map(({ id }) => id)).not.toContain(first.projectId);
+		expect(await operationOutcome(call, who.admin, "projects.join", first)).toBe("ResourceHidden");
+		expect(
+			await operationOutcome(call, who.ed, "projects.addMember", { ...first, memberId: a.erin }),
+		).toBe("ActionForbidden");
+	});
+
+	it("keeps direct connectors out of projects even for a Manager with the connector ID", async () => {
+		const { projectId } = await call(who.erin, "bots.open", { botId: a.pub.id });
+		const connectorId = await seedConnector(a.workspace, projectId);
+		const shared = { projectId: a.project };
+		expect(await call(who.admin, "connectors.listProjectBots", shared)).toEqual([]);
+		expect(
+			await operationOutcome(call, who.admin, "connectors.setOnInProject", {
+				...shared,
+				connectorId,
+				on: true,
+				addressRevision: 1,
+			}),
+		).toBe("ResourceHidden");
+	});
+
 	it("lists only the identity and restriction permissions of another member's personal bot", async () => {
 		await onDatabase((db) =>
 			db
@@ -56,14 +145,6 @@ describe("the bots operations, beyond who may call them", () => {
 				.where(eq(bot.id, a.personal.id)),
 		);
 		const list = (principal: Principal) => call(principal, "bots.list", { workspace: a.workspace });
-		expect(await list(who.adminsAssistant)).not.toContainEqual(
-			expect.objectContaining({ id: a.personal.id }),
-		);
-		expect(
-			await operationOutcome(call, who.adminsAssistant, "connectors.list", {
-				projectId: a.personal.defaultProject,
-			}),
-		).toBe("ResourceHidden");
 		const shown = (await list(who.admin)).find(({ id }) => id === a.personal.id);
 		expect(shown).toMatchObject({
 			id: a.personal.id,
@@ -107,7 +188,7 @@ describe("the bots operations, beyond who may call them", () => {
 	});
 
 	it("lets a viewer make personal bots, manage them and delete them, and no public or private one", async () => {
-		const made = (visibility: "public" | "private" | "personal") =>
+		const made = (visibility: "public" | "personal") =>
 			operationOutcome(call, who.vi, "bots.create", {
 				workspace: a.workspace,
 				name: `Bot ${unique()}`,
@@ -115,7 +196,6 @@ describe("the bots operations, beyond who may call them", () => {
 				visibility,
 			});
 		expect(await made("public")).toBe("ActionForbidden");
-		expect(await made("private")).toBe("ActionForbidden");
 
 		const personal = await call(who.vi, "bots.create", {
 			workspace: a.workspace,

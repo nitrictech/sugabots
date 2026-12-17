@@ -324,6 +324,7 @@ export const make = Effect.gen(function* () {
 				"listProjectBots",
 				Effect.gen(function* () {
 					const { reach } = canRead;
+					if (reach.facts.personalMemberId) return [];
 					const rows = yield* projectBotConnectorsIn(reach.workspace, reach.project.value);
 					const shownProjects = yield* botProjectsShowingAddresses(
 						reach,

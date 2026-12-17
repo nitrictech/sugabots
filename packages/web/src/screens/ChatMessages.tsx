@@ -208,8 +208,7 @@ export function ChatMessages({
 	// The turn has started but its reply has not been created yet.
 	const pendingReplier =
 		typing?.isRunning && messages.at(-1)?.author.kind === "member" ? typing.host : undefined;
-	const speakers = useMemo(() => speakersIn(messages), [messages]);
-	const findMarkedConnectors = useMarkedConnectors(speakers, projectId);
+	const markedConnectors = useMarkedConnectors(projectId);
 	const fileNames = useMemo(() => fileNamesIn(messages), [messages]);
 	const watchedWritten = useRepliesWatchedBeingWritten(messages);
 	return (
@@ -244,11 +243,7 @@ export function ChatMessages({
 							membersReachingProject={membersReachingProject}
 							chatKind={chatKind}
 							projectId={projectId}
-							markedConnectors={
-								message.author.kind === "bot"
-									? findMarkedConnectors(message.author.id)
-									: NO_MARKED_CONNECTORS
-							}
+							markedConnectors={markedConnectors}
 							fileNames={fileNames}
 							approvalPermissions={approvalPermissions}
 							compact={compact}
@@ -1019,16 +1014,4 @@ function messageStatus(message: Message, { queued }: { queued: boolean }): strin
 		return "interrupted";
 	}
 	return formatClockTime(new Date(message.createdAt));
-}
-
-/** A member's message makes no calls, so no connector names any. */
-const NO_MARKED_CONNECTORS: ReadonlyMap<string, MarkedConnector> = new Map();
-
-/** The bots who wrote in the chat, whose connectors its tool calls went through. */
-function speakersIn(messages: readonly Message[]): string[] {
-	return [
-		...new Set(
-			messages.flatMap((message) => (message.author.kind === "bot" ? [message.author.id] : [])),
-		),
-	];
 }

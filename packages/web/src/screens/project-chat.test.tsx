@@ -361,57 +361,14 @@ describe("a project's chat", () => {
 		await screen.findByText(`${lead.name} will reply here.`);
 	});
 
-	it("offers to sign one of the project's connectors in again once its sign-in expired", async () => {
-		serveConnectors(expiredConnector("0199a3a0-0000-7000-8000-0000000003f2", project.id, "Linear"));
-		mount(`/suga/projects/${project.slug}/${chatId}`);
-
-		await screen.findByRole("button", { name: `Sign in to Linear for ${project.name}` });
-	});
-
-	it("warns that its lead bot can't use one of the bot's own connectors once its sign-in expired", async () => {
+	it("warns only about expired project sign-ins, never the member's private ones with the bot", async () => {
 		serveConnectors(
+			expiredConnector("0199a3a0-0000-7000-8000-0000000003f2", project.id, "Linear"),
 			expiredConnector("0199a3a0-0000-7000-8000-0000000003f3", lead.defaultProjectId, "Sentry"),
 		);
 		mount(`/suga/projects/${project.slug}/${chatId}`);
-
-		await screen.findByText(`${lead.name} can't use Sentry until you sign in again.`);
-	});
-
-	it("says on a phone whose sign-in expired when the project and its lead bot each have a connector of the same name", async () => {
-		serveConnectors(
-			expiredConnector("0199a3a0-0000-7000-8000-0000000003f4", project.id, "Linear"),
-			expiredConnector("0199a3a0-0000-7000-8000-0000000003f5", lead.defaultProjectId, "Linear"),
-		);
-		mount(`/suga/projects/${project.slug}/${chatId}`);
-
-		await screen.findByText(`${project.name}'s Linear sign-in expired.`);
-		await screen.findByText(`${lead.name}'s Linear sign-in expired.`);
-		screen.getByRole("button", { name: `Sign in to Linear for ${project.name}` });
-		screen.getByRole("button", { name: `Sign in to Linear for ${lead.name}` });
-	});
-
-	it("warns of a new lead bot's expired connector though the old lead's warning was closed", async () => {
-		const newLead = other;
-		serveConnectors(
-			expiredConnector("0199a3a0-0000-7000-8000-0000000003f6", lead.defaultProjectId, "Sentry"),
-			expiredConnector("0199a3a0-0000-7000-8000-0000000003f7", newLead.defaultProjectId, "Notion"),
-		);
-		const { queries } = mount(`/suga/projects/${project.slug}/${chatId}`);
-		const warning = await screen.findByText(
-			`${lead.name} can't use Sentry until you sign in again.`,
-		);
-		const strip = warning.closest("p")?.parentElement as HTMLElement;
-		fireEvent.click(within(strip).getByRole("button", { name: "Dismiss" }));
-		await waitFor(() => expect(screen.queryByText(/can't use Sentry/)).toBeNull());
-
-		client.api.projects.list.mockReturnValue(
-			Effect.succeed(
-				projects.map((one) => (one.id === project.id ? { ...one, leadBotId: newLead.id } : one)),
-			),
-		);
-		await act(() => queries.invalidateQueries({ queryKey: ["projects"] }));
-
-		await screen.findByText(`${newLead.name} can't use Notion until you sign in again.`);
+		await screen.findByRole("button", { name: `Sign in to Linear for ${project.name}` });
+		expect(screen.queryByText(/Sentry/)).toBeNull();
 	});
 
 	it("titles its computer's desktop with the project", async () => {

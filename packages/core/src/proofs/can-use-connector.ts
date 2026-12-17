@@ -232,13 +232,24 @@ const connectorAccess = (
 		if (!source) return yield* hidden;
 		const place = own ? working : source;
 		if (!place) return yield* hidden;
-		if (own && (!workingProjectId || place.project.id !== workingProjectId)) return yield* hidden;
-		const decision = decideReach(acting, place, undefined);
-		if (decision.kind === "hidden") return yield* hidden;
-		if (decision.kind === "botCannotReach")
-			return yield* new BotCannotReach({ resource: "connector" });
-		if (decision.as.kind === "webhook" || decision.as.kind === "systemWork")
-			return yield* new ActionForbidden({ proof: "CanUseConnector" });
+		if (
+			source.project.id !== place.project.id &&
+			(source.project.personalMemberId || place.project.personalMemberId)
+		)
+			return yield* hidden;
+		const { member } = place;
+		if (own) {
+			if (!workingProjectId || place.project.id !== workingProjectId) return yield* hidden;
+			if (acting._tag === "BotForAsker" && !memberReaches(member, place.project))
+				return yield* hidden;
+		} else {
+			const decision = decideReach(acting, place, undefined);
+			if (decision.kind === "hidden") return yield* hidden;
+			if (decision.kind === "botCannotReach")
+				return yield* new BotCannotReach({ resource: "connector" });
+			if (decision.as.kind === "webhook" || decision.as.kind === "systemWork")
+				return yield* new ActionForbidden({ proof: "CanUseConnector" });
+		}
 
 		return (
 			acting._tag === "AutomationRun" ||
