@@ -15,6 +15,7 @@ import { Row, Stack } from "@/ui/primitives/layout.tsx";
 import { MiddleTruncated } from "@/ui/primitives/middle-truncated.tsx";
 import { Progress } from "@/ui/primitives/progress.tsx";
 import { Surface } from "@/ui/primitives/surface.tsx";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/primitives/tooltip.tsx";
 import { Text } from "@/ui/primitives/typography.tsx";
 
 /**
@@ -159,8 +160,7 @@ export function AttachmentChip({
 	);
 	return (
 		<li
-			title={look === "image" ? undefined : file.name}
-			className="relative h-20 max-w-full shrink-0 scroll-m-2 pt-1"
+			className="group/file relative h-20 max-w-full shrink-0 scroll-m-2 pt-1"
 			onFocus={(event) => {
 				// A partly visible button can get keyboard focus with its filename still off screen.
 				if (event.target.matches(":focus-visible")) {
@@ -193,19 +193,23 @@ export function AttachmentChip({
 					{status}
 				</DocumentPreview>
 			)}
-			<IconButton
-				label={`Remove ${file.name}`}
-				side="top"
-				size="icon-xs"
-				variant={look === "image" ? "secondary" : "outline"}
-				aria-describedby={failureId}
-				data-remove-chip
-				onMouseDown={(event) => event.preventDefault()}
-				onClick={onRemove}
-				className="absolute top-0 -right-1 z-1"
+			<Surface
+				radius="xl"
+				className="absolute top-0 -right-1 z-1 flex [@media(hover:hover)]:group-[:not(:hover)]/file:not-focus-within:sr-only"
 			>
-				<X aria-hidden />
-			</IconButton>
+				<IconButton
+					label={`Remove ${file.name}`}
+					side="top"
+					size="icon-xs"
+					variant="outline"
+					aria-describedby={failureId}
+					data-remove-chip
+					onMouseDown={(event) => event.preventDefault()}
+					onClick={onRemove}
+				>
+					<X aria-hidden />
+				</IconButton>
+			</Surface>
 		</li>
 	);
 }
@@ -243,9 +247,19 @@ function DocumentPreview({
 					</Stack>
 				</Surface>
 				<Stack gap={0.5} align="start" className="mr-1 min-w-0">
-					<Text size="sm" className="max-w-full">
-						<MiddleTruncated text={title} className="overflow-hidden *:whitespace-pre" />
-					</Text>
+					<Tooltip>
+						<TooltipTrigger
+							render={
+								<Text size="sm" className="max-w-full">
+									<MiddleTruncated text={title} className="overflow-hidden *:whitespace-pre" />
+								</Text>
+							}
+						/>
+						{/* Clear the remove button at the top of the file. */}
+						<TooltipContent sideOffset={24} className="wrap-anywhere">
+							{name}
+						</TooltipContent>
+					</Tooltip>
 					{children}
 				</Stack>
 			</Row>

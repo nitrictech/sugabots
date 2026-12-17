@@ -1,4 +1,4 @@
-import { expect, fn } from "storybook/test";
+import { expect, fn, within } from "storybook/test";
 import preview from "#storybook/preview";
 import {
 	acmeRequest,
@@ -84,10 +84,16 @@ export const Refused = meta.story({
 	},
 });
 
-/** Shorten the name in the middle, keeping the full name on the remove button. */
+/** Hover the shortened name for the full filename. Tab goes straight to Remove. */
 export const LongName = meta.story({
 	args: { attachment: signedOrderForm },
 	play: async ({ args, canvas, userEvent }) => {
+		const name = canvas.getByText(/^northwind-labs/);
+		await userEvent.hover(name);
+		await expect(
+			await within(document.body).findByText("northwind-labs-signed-order-form.pdf"),
+		).toBeVisible();
+		await userEvent.unhover(name);
 		await userEvent.tab();
 		const remove = canvas.getByRole("button", {
 			name: "Remove northwind-labs-signed-order-form.pdf",
