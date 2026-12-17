@@ -1,5 +1,6 @@
 import {
 	type AssignableWorkspaceRole,
+	type ManagerReplacement,
 	type TimeZone,
 	timeZoneSchema,
 	type Workspace,
@@ -16,6 +17,7 @@ import {
 } from "@tanstack/react-query";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { Effect, Option, Schema } from "effect";
+import { isReadonlyArrayNonEmpty } from "effect/Array";
 import { useSyncExternalStore } from "react";
 import { client } from "@/api.ts";
 import { createSharedStoredValue } from "@/lib/browser-storage.ts";
@@ -318,16 +320,36 @@ export function useHandOverOwnership(workspaceId: string) {
 
 const removeMembershipKey = (workspaceId: string) => ["remove-membership", workspaceId];
 
+/** Private project names belong only to the removal dialog. Fetch them afresh on each attempt. */
+export function useRequiredReplacements(workspaceId: string) {
+	return useMutation({
+		gcTime: 0,
+		mutationFn: (membershipId: string) =>
+			Effect.runPromise(
+				client.api.workspaces.requiredReplacements({
+					params: { workspace: workspaceId, membershipId },
+				}),
+			),
+	});
+}
+
 export function useRemoveMembership(workspaceId: string) {
 	const queries = useQueryClient();
 	return useMutation({
 		mutationKey: removeMembershipKey(workspaceId),
-		mutationFn: async (membershipId: string) => {
-			const departure = await Effect.runPromise(
-				client.api.workspaces.removeMembership({
-					params: { workspace: workspaceId, membershipId },
-				}),
-			);
+		mutationFn: async ({
+			membershipId,
+			replacements,
+		}: {
+			membershipId: string;
+			replacements: readonly ManagerReplacement[];
+		}) => {
+			const params = { workspace: workspaceId, membershipId };
+			const departure = isReadonlyArrayNonEmpty(replacements)
+				? await Effect.runPromise(
+						client.api.workspaces.removeWithReplacements({ params, payload: { replacements } }),
+					)
+				: await Effect.runPromise(client.api.workspaces.removeMembership({ params }));
 			await invalidateMembershipChange(queries, workspaceId);
 			return {
 				cleanupPending: departure.cleanupPending,

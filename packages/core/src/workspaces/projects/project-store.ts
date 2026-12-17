@@ -512,6 +512,25 @@ export const make = Effect.gen(function* () {
 	});
 });
 
+/** During a removal, the chosen Manager may already be a Contributor or may be joining. */
+export const appointManager = Effect.fn("ProjectStore.appointManager")(function* (
+	change: MemberChange,
+) {
+	yield* Transaction;
+	const { workspaceId, projectId, memberId } = change;
+	const previous = yield* projectMembership(workspaceId, projectId, memberId);
+	yield* query((db) =>
+		db
+			.insert(projectMember)
+			.values({ workspaceId, projectId, memberId, role: "manager" })
+			.onConflictDoUpdate({
+				target: [projectMember.projectId, projectMember.memberId],
+				set: { role: "manager" },
+			}),
+	);
+	yield* recordRoleChange(change, previous?.role ?? null, "manager");
+});
+
 const recordRoleChange = (
 	{ projectId, memberId, actorId }: MemberChange,
 	previousRole: ProjectRole | null,

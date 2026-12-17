@@ -145,6 +145,102 @@ describe.skipIf(!process.env.DATABASE_URL)(
 			]);
 		});
 
+		it("removes a sole Manager only with explicit, eligible replacements for their project and Shared bot", async () => {
+			const { workspaceId, admin, ed, erin, owner, pub } = await staffed();
+			const projectId = await seedProject(workspaceId, { leadBotId: pub.id, managers: [ed] });
+			const personal = await call(await signedIn.member(ed), "bots.open", { botId: pub.id });
+			const removing = await signedIn.member(admin);
+			const target = { workspace: workspaceId, membershipId: await membershipOf(workspaceId, ed) };
+			const required = () => call(removing, "workspaces.requiredReplacements", target);
+			expect(await required()).toMatchObject([
+				{ kind: "project", id: projectId },
+				{ kind: "bot", id: pub.id },
+			]);
+			const projectChoice = {
+				kind: "project",
+				id: projectId,
+				successorMembershipId: await membershipOf(workspaceId, erin),
+			} as const;
+			const botChoice = {
+				kind: "bot",
+				id: pub.id,
+				successorMembershipId: await membershipOf(workspaceId, owner),
+			} as const;
+			const viewer = await seedMember(workspaceId, "viewer");
+			for (const second of [
+				{ ...botChoice, successorMembershipId: await membershipOf(workspaceId, viewer) },
+				{ ...botChoice, successorMembershipId: target.membershipId },
+				{ ...projectChoice, id: personal.projectId },
+				projectChoice,
+			]) {
+				expect(
+					await requestOutcome(
+						call(removing, "workspaces.removeWithReplacements", {
+							...target,
+							replacements: [projectChoice, second],
+						}),
+					),
+				).toBe("ManagerReplacementsChanged");
+			}
+			const successor = await signedIn.member(erin);
+			// No partial grant from the valid first choice, even when the second choice failed.
+			expect(await requestOutcome(call(successor, "projects.listMembers", { projectId }))).toBe(
+				"ResourceHidden",
+			);
+
+			await call(removing, "workspaces.removeWithReplacements", {
+				...target,
+				replacements: [botChoice, projectChoice],
+			});
+			expect(await call(successor, "projects.listMembers", { projectId })).toMatchObject([
+				{ memberId: erin, role: "manager" },
+			]);
+			expect(
+				await call(await signedIn.member(owner), "bots.listManagers", { botId: pub.id }),
+			).toMatchObject([{ memberId: owner }]);
+			expect(await requestOutcome(call(removing, "projects.listMembers", { projectId }))).toBe(
+				"ResourceHidden",
+			);
+			expect(await requestOutcome(call(successor, "chats.projectChats", personal))).toBe(
+				"ResourceHidden",
+			);
+		});
+
+		it("cannot remove both a Manager and their chosen successor at the same time", async () => {
+			const { workspaceId, owner, admin, ed, erin, pub } = await staffed();
+			const removing = await signedIn.member(owner);
+			const other = await signedIn.member(admin);
+			const membershipId = await membershipOf(workspaceId, ed);
+			const successorMembershipId = await membershipOf(workspaceId, erin);
+			const lock = holdingLock(workspaceId);
+			await lock.held;
+			const results = Promise.all([
+				requestOutcome(
+					call(removing, "workspaces.removeWithReplacements", {
+						workspace: workspaceId,
+						membershipId,
+						replacements: [{ kind: "bot", id: pub.id, successorMembershipId }],
+					}),
+				),
+				requestOutcome(
+					call(other, "workspaces.removeMembership", {
+						workspace: workspaceId,
+						membershipId: successorMembershipId,
+					}),
+				),
+			]);
+			await lock.waitForWaiters(2);
+			await lock.release();
+			const [transfer, removal] = await results;
+			expect([transfer, removal]).toEqual(
+				transfer === "ok" ? ["ok", "LastBotManager"] : ["ManagerReplacementsChanged", "ok"],
+			);
+			const manager = transfer === "ok" ? erin : ed;
+			expect(
+				await call(await signedIn.member(manager), "bots.listManagers", { botId: pub.id }),
+			).toMatchObject([{ memberId: manager }]);
+		});
+
 		it("keeps one Manager when a demotion, departure and workspace removal race", async () => {
 			const { workspaceId, owner, admin, ed, erin, pub } = await staffed();
 			const projectId = await seedProject(workspaceId, {

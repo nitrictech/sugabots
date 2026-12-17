@@ -138,6 +138,8 @@ const managesA = allowing({ ...everyone("ActionForbidden"), outsider: "ResourceH
 	"adminsBotInMemberBounds",
 ]);
 
+const removingFromA = { ...managesA, adminsBotInMemberBounds: "ActionForbidden" } as const;
+
 /** Making something in A: any member but viewers, and a bot only in member bounds. */
 const makesInA = allowing({ ...everyone("ActionForbidden"), outsider: "ResourceHidden" }, [
 	"admin",
@@ -369,6 +371,11 @@ const fresh = {
 };
 
 const inA = ({ a }: Fixture) => ({ workspace: a.workspace });
+
+const memberToRemove = async (fixture: Fixture) => ({
+	workspace: fixture.a.workspace,
+	membershipId: await fresh.membership(fixture),
+});
 const inJ = ({ a }: Fixture) => ({ projectId: a.project });
 const inGitHubApp = ({ a, gitHubConnector }: Fixture) => ({
 	projectId: a.project,
@@ -489,12 +496,21 @@ const rows: {
 		}),
 		outcomes: managesA,
 	},
-	"workspaces.removeMembership": {
+	"workspaces.removeMembership": { input: memberToRemove, outcomes: removingFromA },
+	"workspaces.requiredReplacements": { input: memberToRemove, outcomes: removingFromA },
+	"workspaces.removeWithReplacements": {
 		input: async (fixture) => ({
-			workspace: fixture.a.workspace,
-			membershipId: await fresh.membership(fixture),
+			...(await memberToRemove(fixture)),
+			replacements: [
+				{
+					kind: "project",
+					id: fixture.a.project,
+					successorMembershipId: await fresh.membership(fixture),
+				},
+			],
 		}),
-		outcomes: managesA,
+		postProofFailure: "ManagerReplacementsChanged",
+		outcomes: removingFromA,
 	},
 	"workspaces.invite": {
 		input: ({ a }) => ({

@@ -359,7 +359,7 @@ export const layer = layerNoDeps.pipe(
 );
 
 /** The event that records a change to the bot `botId`, to publish in the transaction that made it. */
-const botChanged = (workspaceId: string, botId: string): PendingEvent => ({
+export const botChanged = (workspaceId: string, botId: string): PendingEvent => ({
 	stream: workspaceStream(workspaceId),
 	event: Audience.forBot(botId, streamEvent("bot.changed", { botId })),
 });

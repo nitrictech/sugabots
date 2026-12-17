@@ -6,6 +6,20 @@
 import { DisplayName, type DomainError, userText } from "@sugabots/errors";
 import { ErrorReporter, Schema } from "effect";
 
+export class ManagerReplacementsChanged
+	extends Schema.TaggedError<ManagerReplacementsChanged>()("ManagerReplacementsChanged", {})
+	implements DomainError
+{
+	readonly isRetryable = false;
+	override readonly [ErrorReporter.severity] = "Info" as const;
+	override get message() {
+		return "The proposed replacements no longer match the resources and eligible Managers";
+	}
+	get userMessage() {
+		return userText`Close this dialog and review the current list of replacement Managers before removing this member.`;
+	}
+}
+
 /** Another workspace has the address. */
 export class SlugTaken
 	extends Schema.TaggedError<SlugTaken>()("SlugTaken", {})

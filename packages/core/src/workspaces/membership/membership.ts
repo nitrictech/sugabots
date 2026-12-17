@@ -6,10 +6,12 @@ import {
 	canBeManager,
 	INVITATION_LIFETIME_DAYS,
 	type InvitationPreview,
+	type ManagerReplacement,
 	type Membership,
 	type MembershipDeparture,
 	type NewWorkspace,
 	type NewWorkspaceInvitation,
+	type RequiredReplacement,
 	streamEvent,
 	type Workspace,
 	type WorkspaceAccess,
@@ -29,6 +31,7 @@ import {
 	AlreadyInvited,
 	AlreadyInWorkspace,
 	EmailUnverified,
+	type ManagerReplacementsChanged,
 	MembershipRemovalPending,
 	OwnerStays,
 	SlugShapedLikeUuid,
@@ -82,6 +85,7 @@ import { processLayer, Tier } from "../../tiers.ts";
 import { BotStore } from "../bots/bot-store.ts";
 import { PersonalAssistants } from "../bots/personal-assistants.ts";
 import { ProjectStore } from "../projects/project-store.ts";
+import { assignReplacements, requiredReplacements } from "./manager-replacements.ts";
 import { assistantProjectsFor, membershipOf } from "./member-reads.ts";
 
 /**
@@ -122,6 +126,9 @@ export interface Interface {
 	readonly changeRole: <P, W, U>(
 		canChange: CanChangeMembership<P, W, U>,
 	) => Effect.Effect<void, ProjectManagerIneligible | BotManagerIneligible, Transaction>;
+	readonly requiredReplacements: <P, W, U>(
+		canRemove: CanChangeMembership<P, W, U>,
+	) => Effect.Effect<readonly RequiredReplacement[], never, Transaction>;
 	/**
 	 * Takes the member out. Their Personal Assistants, pins and project
 	 * memberships go with them, and so does what signs in as them (see
@@ -136,6 +143,16 @@ export interface Interface {
 	) => Effect.Effect<
 		MembershipDeparture,
 		LastProjectManager | LastBotManager | SubscriptionInUse,
+		Transaction
+	>;
+	/** Assigns only the Managers needed for this removal and commits both changes together. */
+	readonly removeWithReplacements: <P, W, U>(
+		lock: HoldsWorkspaceLock<P, W>,
+		canRemove: CanChangeMembership<P, W, U>,
+		replacements: readonly ManagerReplacement[],
+	) => Effect.Effect<
+		MembershipDeparture,
+		LastProjectManager | LastBotManager | SubscriptionInUse | ManagerReplacementsChanged,
 		Transaction
 	>;
 	/**
@@ -327,6 +344,20 @@ export const make = Effect.gen(function* () {
 			);
 		});
 
+	const removeMember = <P, W, U>(
+		lock: HoldsWorkspaceLock<P, W>,
+		canRemove: CanChangeMembership<P, W, U>,
+	) => {
+		if (canRemove.change.kind !== "removal") {
+			return Effect.die(new Error("A removal was given a role change's proof"));
+		}
+		return recordDeparture(lock, {
+			workspaceId: canRemove.workspace.value,
+			memberId: canRemove.member.value,
+			actorId: canRemove.actorId,
+		});
+	};
+
 	return Service.of({
 		rename: (isMember, name) =>
 			operation(
@@ -468,20 +499,18 @@ export const make = Effect.gen(function* () {
 				}),
 			),
 
-		beginRemoval: (lock, canChange) =>
+		requiredReplacements: (canRemove) =>
+			operation("requiredReplacements", requiredReplacements(canRemove)),
+
+		beginRemoval: (lock, canRemove) => operation("beginRemoval", removeMember(lock, canRemove)),
+
+		removeWithReplacements: (lock, canRemove, replacements) =>
 			operation(
-				"beginRemoval",
+				"removeWithReplacements",
 				Effect.gen(function* () {
-					yield* Transaction;
-					if (canChange.change.kind !== "removal") {
-						return yield* Effect.die(new Error("A removal was given a role change's proof"));
-					}
-					const removed = {
-						workspaceId: canChange.workspace.value,
-						memberId: canChange.member.value,
-						actorId: canChange.actorId,
-					};
-					return yield* recordDeparture(lock, removed);
+					const changes = yield* assignReplacements(canRemove, replacements);
+					yield* outbox.publish(changes);
+					return yield* removeMember(lock, canRemove);
 				}),
 			),
 

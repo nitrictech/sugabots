@@ -1,8 +1,11 @@
 import {
 	ASSIGNABLE_WORKSPACE_ROLES,
 	type AssignableWorkspaceRole,
+	canBeManager,
 	INVITATION_LIFETIME_DAYS,
+	type ManagerReplacement,
 	type Project,
+	type RequiredReplacement,
 	workspaceRoleDescription,
 	workspaceRoleLabel,
 } from "@sugabots/contracts";
@@ -27,6 +30,7 @@ import {
 	useMembershipCleanupPending,
 	useMemberships,
 	useRemoveMembership,
+	useRequiredReplacements,
 	useSendInvitation,
 	useWorkspaceInvitations,
 } from "@/lib/workspace.ts";
@@ -56,6 +60,13 @@ import { Input } from "@/ui/primitives/input.tsx";
 import { Row, Stack } from "@/ui/primitives/layout.tsx";
 import { ListRow, RowTitle, RowValue } from "@/ui/primitives/list-row.tsx";
 import { PageAddButton } from "@/ui/primitives/page-actions.tsx";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@/ui/primitives/select.tsx";
 import { Switch } from "@/ui/primitives/switch.tsx";
 import { Text } from "@/ui/primitives/typography.tsx";
 import { PageBack } from "./page-back.tsx";
@@ -102,6 +113,7 @@ export function WorkspaceMemberSettings({
 				key={membership.id}
 				workspaceId={workspaceId}
 				membership={membership}
+				memberships={memberships.data ?? []}
 				canManage={canManage}
 				canManageAdmins={canManageAdmins}
 				canHandOverOwnership={canHandOverOwnership}
@@ -302,6 +314,7 @@ function expiryText(leftMs: number): string {
 
 function MemberPage({
 	workspaceId,
+	memberships,
 	membership,
 	canManage,
 	canManageAdmins,
@@ -310,12 +323,14 @@ function MemberPage({
 }: {
 	workspaceId: string;
 	membership: Membership;
+	memberships: readonly Membership[];
 	canManage: boolean;
 	canManageAdmins: boolean;
 	canHandOverOwnership: boolean;
 	isYou: boolean;
 }) {
 	const updateRole = useChangeRole(workspaceId);
+	const preview = useRequiredReplacements(workspaceId);
 	const remove = useRemoveMembership(workspaceId);
 	const leave = useLeaveWorkspace(workspaceId);
 	const transfer = useHandOverOwnership(workspaceId);
@@ -343,14 +358,20 @@ function MemberPage({
 	const mayLeave = isYou && !isOwner;
 	const ending = isYou ? leave : remove;
 
-	async function confirmEnding() {
+	function closeRemoval() {
+		setConfirming(false);
+		preview.reset();
+		ending.reset();
+	}
+
+	async function confirmEnding(replacements: readonly ManagerReplacement[] = []) {
 		try {
 			if (isYou) await leave.mutateAsync();
-			else await remove.mutateAsync(membership.id);
+			else await remove.mutateAsync({ membershipId: membership.id, replacements });
 		} catch {
 			return;
 		}
-		setConfirming(false);
+		closeRemoval();
 		if (!isYou) {
 			// Back to Members, or Members in their page's place, so Back never returns to
 			// somebody no longer here.
@@ -433,8 +454,17 @@ function MemberPage({
 							: "They lose access to every project and bot straight away."
 					}
 					action={isYou ? "Leave" : "Remove"}
-					onClick={() => setConfirming(true)}
+					disabledReason={
+						preview.isPending ? "Checking for projects and bots that need a Manager…" : undefined
+					}
+					onClick={() => {
+						if (isYou) setConfirming(true);
+						else preview.mutate(membership.id, { onSuccess: () => setConfirming(true) });
+					}}
 				/>
+			)}
+			{mayManageThem && preview.error && (
+				<Alert variant="destructive">{failureMessage(preview.error)}</Alert>
 			)}
 			<DeleteDialog
 				open={transferring}
@@ -451,21 +481,134 @@ function MemberPage({
 					)
 				}
 			/>
-			<DeleteDialog
-				open={confirming}
-				onOpenChange={setConfirming}
-				title={isYou ? "Leave this workspace?" : `Remove ${member.name}?`}
-				description={
-					isYou
-						? "You leave every project in it, and your Personal Assistants and their chats are deleted. Getting back in means somebody inviting you again."
-						: "They leave this workspace and every project in it, and their Personal Assistants and their chats are deleted. Projects and other bots they made stay."
-				}
-				confirmLabel={isYou ? "Leave" : "Remove"}
-				pending={ending.isPending}
-				error={ending.error ? failureMessage(ending.error) : undefined}
-				onDelete={confirmEnding}
-			/>
+			{mayManageThem && confirming && preview.data?.length ? (
+				<ReplacementDialog
+					departing={membership}
+					memberships={memberships}
+					required={preview.data}
+					pending={remove.isPending}
+					error={remove.error}
+					onCancel={closeRemoval}
+					onConfirm={confirmEnding}
+				/>
+			) : (
+				<DeleteDialog
+					open={confirming && (mayLeave || mayManageThem)}
+					onOpenChange={closeRemoval}
+					title={isYou ? "Leave this workspace?" : `Remove ${member.name}?`}
+					description={
+						isYou
+							? "You leave every project in it, and your Personal Assistants and their chats are deleted. Getting back in means somebody inviting you again."
+							: "They leave this workspace and every project in it, and their Personal Assistants and their chats are deleted. Projects and other bots they made stay."
+					}
+					confirmLabel={isYou ? "Leave" : "Remove"}
+					pending={ending.isPending}
+					error={ending.error ? failureMessage(ending.error) : undefined}
+					onDelete={() => confirmEnding()}
+				/>
+			)}
 		</SettingsPage>
+	);
+}
+
+/** Only an explicit choice for each vacancy can grant access during removal. */
+function ReplacementDialog({
+	departing,
+	memberships,
+	required,
+	pending,
+	error,
+	onCancel,
+	onConfirm,
+}: {
+	departing: Membership;
+	memberships: readonly Membership[];
+	required: readonly RequiredReplacement[];
+	pending: boolean;
+	error: unknown;
+	onCancel: () => void;
+	onConfirm: (replacements: readonly ManagerReplacement[]) => Promise<void>;
+}) {
+	const [choices, setChoices] = useState<Record<string, string>>({});
+	const options = memberships
+		.filter(({ id, role }) => id !== departing.id && canBeManager(role))
+		.map(({ id, member }) => ({ value: id, label: `${member.name} (${member.email})` }));
+	const replacements = required.flatMap(({ kind, id }) => {
+		const successorMembershipId = choices[`${kind}-${id}`];
+		return successorMembershipId && options.some(({ value }) => value === successorMembershipId)
+			? [{ kind, id, successorMembershipId }]
+			: [];
+	});
+	const disabled = pending || replacements.length !== required.length;
+
+	return (
+		<Dialog
+			open
+			onOpenChange={(open) => {
+				if (!open && !pending) onCancel();
+			}}
+		>
+			<DialogForm
+				onSubmit={(event) => {
+					event.preventDefault();
+					if (!disabled) void onConfirm(replacements);
+				}}
+			>
+				<DialogFormHeader title={`Remove ${departing.member.name}?`} />
+				<DialogFormBody>
+					<Text>
+						Choose a new Manager for each project or Shared bot that would lose its only Manager.
+					</Text>
+					{required.some(({ kind }) => kind === "project") && (
+						<Text>
+							Project Managers join the project and can read its full chat and file history.
+						</Text>
+					)}
+					{required.some(({ kind }) => kind === "bot") && (
+						<Text>Bot Managers can change the bot’s settings. Private chats stay private.</Text>
+					)}
+					{required.map(({ kind, id, name }) => {
+						const key = `${kind}-${id}`;
+						return (
+							<Field key={key}>
+								<FieldLabel htmlFor={key}>
+									{name} ({kind === "project" ? "project" : "Shared bot"})
+								</FieldLabel>
+								<Select
+									items={options}
+									disabled={pending}
+									value={choices[key] ?? null}
+									onValueChange={(value) => {
+										if (value) setChoices({ ...choices, [key]: value });
+									}}
+								>
+									<SelectTrigger id={key} className="w-full">
+										<SelectValue placeholder="Choose a Manager" />
+									</SelectTrigger>
+									<SelectContent alignItemWithTrigger={false}>
+										{options.map(({ value, label }) => (
+											<SelectItem key={value} value={value}>
+												{label}
+											</SelectItem>
+										))}
+									</SelectContent>
+								</Select>
+							</Field>
+						);
+					})}
+					<Text tone="muted" size="sm">
+						Removing {departing.member.name} ends their workspace access and deletes their Personal
+						Assistants and those assistants’ chats.
+					</Text>
+					{error != null && <Alert variant="destructive">{failureMessage(error)}</Alert>}
+				</DialogFormBody>
+				<DialogFormFooter
+					action="Assign and remove"
+					actionDisabled={disabled}
+					cancelDisabled={pending}
+				/>
+			</DialogForm>
+		</Dialog>
 	);
 }
 
