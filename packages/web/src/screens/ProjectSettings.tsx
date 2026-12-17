@@ -7,7 +7,7 @@ import {
 } from "@sugabots/contracts";
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { Minus } from "lucide-react";
-import { useId, useState } from "react";
+import { useState } from "react";
 import { useLeave } from "@/lib/back-navigation.ts";
 import { useBots } from "@/lib/bots.ts";
 import { failureMessage } from "@/lib/failure.ts";
@@ -25,17 +25,16 @@ import {
 	useUpdateProject,
 } from "@/lib/projects.ts";
 import { useSession } from "@/lib/session.ts";
+import { AddProjectBot } from "@/shell/AddProjectBot.tsx";
 import { ProjectColorPicker } from "@/shell/AvatarPicker.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { OwnerCrumb, OwnerPageCrumb } from "@/shell/BotCrumb.tsx";
-import { BotPicker, canAddToProject, LeadBotPicker } from "@/shell/LeadBotPicker.tsx";
 import { PROJECT_ACCESS_CHOICES } from "@/shell/NewProject.tsx";
 import { Page } from "@/shell/Page.tsx";
 import { ProjectInitial } from "@/shell/SidebarProject.tsx";
 import { ChoiceCards } from "@/ui/patterns/choice-cards.tsx";
 import { DeleteDialog } from "@/ui/patterns/delete-dialog.tsx";
 import {
-	SettingsControlRow,
 	SettingsDanger,
 	SettingsGroup,
 	SettingsNameRow,
@@ -43,9 +42,10 @@ import {
 	SettingsRow,
 } from "@/ui/patterns/settings-page.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
+import { Button } from "@/ui/primitives/button.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
+import { Row } from "@/ui/primitives/layout.tsx";
 import { RowValue } from "@/ui/primitives/list-row.tsx";
-import { PageAddButton } from "@/ui/primitives/page-actions.tsx";
 import {
 	Select,
 	SelectContent,
@@ -65,12 +65,7 @@ const SECTION_TITLES = {
 	bots: "Bots",
 } as const satisfies Record<ProjectSettingsSection, string>;
 
-/**
- * One project's settings, as pages of its own beside its chats: its own,
- * its lead bot among them, with its members and its bots each a page under
- * it. Only Shared bots can be added. Restricted bots already in the
- * project can still be selected as its lead.
- */
+/** Project settings, with separate pages for members and bots. */
 export function ProjectSettingsPage({
 	project,
 	section,
@@ -125,12 +120,8 @@ function ProjectSettingsSectionContent({
 
 function ProjectDetails({ project }: { project: Project }) {
 	const may = project.permissions;
-	// Separate mutations, so a failed rename is said under the name, a failed change of access in
-	// its confirmation, and a failed change to the lead bot or to the other details
-	// (description, color) above the page.
 	const rename = useUpdateProject(project.id);
 	const updateDetails = useUpdateProject(project.id);
-	const relead = useUpdateProject(project.id);
 	const changeAccess = useUpdateProject(project.id);
 	const [confirmingDelete, setConfirmingDelete] = useState(false);
 	// The access asked about, kept while the confirmation closes so its words stay put.
@@ -142,7 +133,6 @@ function ProjectDetails({ project }: { project: Project }) {
 		.filter((bot) => bot.visibility === "private")
 		.map((bot) => bot.name);
 	const publicBlocked = project.visibility === "private" && privateBotNames.length > 0;
-	const leadPickerId = useId();
 	const remove = useDeleteProject();
 	const router = useRouter();
 	const { leaveForPage } = useLeave();
@@ -176,20 +166,6 @@ function ProjectDetails({ project }: { project: Project }) {
 		>
 			{updateDetails.error && (
 				<Alert variant="destructive">{failureMessage(updateDetails.error)}</Alert>
-			)}
-			{relead.error && <Alert variant="destructive">{failureMessage(relead.error)}</Alert>}
-			{may.rename && (
-				<SettingsGroup note="Answers chats unless you @mention another bot, and runs the project's automations.">
-					<SettingsControlRow label="Lead bot" htmlFor={leadPickerId}>
-						<LeadBotPicker
-							id={leadPickerId}
-							value={project.leadBotId}
-							projectBots={projectBots}
-							disabled={relead.isPending}
-							onChange={(leadBotId) => void relead.mutateAsync({ leadBotId }).catch(() => {})}
-						/>
-					</SettingsControlRow>
-				</SettingsGroup>
 			)}
 			<SettingsGroup>
 				<SettingsRow
@@ -292,68 +268,95 @@ function privateBotsHoldReason(names: readonly string[]) {
 	return `Remove ${listNames(names)} before making this project Public. ${one ? "This bot has" : "These bots have"} restricted access.`;
 }
 
-/**
- * The bots added to the project, which answer there when mentioned, with
- * adding another bot that may be in it and taking one out for whoever may. The lead bot
- * stays until another is chosen.
- */
+/** Adding a bot grants project access. Choosing a default only changes which bot answers. */
 function ProjectBots({ project }: { project: Project }) {
 	const bots = useProjectBots(project.id);
 	const { bots: workspaceBots } = useBots();
 	const place = usePlaceProjectBot(project.id);
-	const mayRemove = project.permissions.manageBots;
+	const choose = useUpdateProject(project.id);
+	const pending = place.isPending || choose.isPending;
 	const inProject = new Set(bots.data?.map((bot) => bot.id));
 	const addable =
-		workspaceBots?.filter((bot) => canAddToProject(bot) && !inProject.has(bot.id)) ?? [];
-	const count = bots.data?.length ?? 0;
+		workspaceBots?.filter((bot) => bot.visibility === "public" && !inProject.has(bot.id)) ?? [];
+	const count = inProject.size;
+	const error = bots.error ?? place.error ?? choose.error;
+	const defaultNote =
+		project.permissions.manageBots && count > 1
+			? "The default bot answers chats and runs automations. Choose another default before removing it."
+			: "The default bot replies when you don’t ask a specific bot. It also runs automations.";
 	return (
 		<SettingsPage
 			description={`${formatCount(count, "bot", "bots")} in ${project.name}`}
 			headerAction={
 				project.permissions.addMembersAndBots && (
-					<BotPicker
+					<AddProjectBot
 						bots={addable}
+						disabled={pending || !bots.data || !workspaceBots}
 						onChoose={(bot) => place.mutate({ botId: bot.id, added: true })}
-						disabled={place.isPending}
-						empty="Every bot you can add is here."
-						trigger={<PageAddButton aria-label="Add bot">Add bot</PageAddButton>}
 					/>
 				)
 			}
 		>
-			{place.error && <Alert variant="destructive">{failureMessage(place.error)}</Alert>}
-			<SettingsGroup>
-				{count === 0 && (
+			{error && <Alert variant="destructive">{failureMessage(error)}</Alert>}
+			<SettingsGroup
+				note={
+					count > 0 &&
+					(project.leadBotId
+						? defaultNote
+						: "Mention a bot to get a reply. Automations need a Manager to choose a default bot.")
+				}
+			>
+				{bots.data && count === 0 && (
 					<SettingsRow
-						label={<span className="text-muted-foreground">No bots in this project yet</span>}
+						label="No bots in this project"
+						sub="You can still chat and share files. The first bot added becomes the default."
 					/>
 				)}
-				{bots.data?.map((bot) => (
-					<SettingsRow
-						key={bot.id}
-						icon={<BotAvatar color={bot.color} eyes={bot.eyes} shape={bot.shape} size={24} />}
-						// The name opens the bot's settings and Remove sits beside it, so no button is inside a link.
-						label={
-							<Link {...botSettingsLink(bot)} className="focus-ring rounded-sm hover:underline">
-								{bot.name}
-							</Link>
-						}
-						sub={bot.id === project.leadBotId ? "Lead bot" : bot.description || undefined}
-						trailing={
-							mayRemove &&
-							bot.id !== project.leadBotId && (
-								<IconButton
-									variant="destructive"
-									label={`Remove ${bot.name}`}
-									disabled={place.isPending}
-									onClick={() => place.mutate({ botId: bot.id, added: false })}
-								>
-									<Minus size={13} strokeWidth={2.6} />
-								</IconButton>
-							)
-						}
-					/>
-				))}
+				{bots.data?.map((bot) => {
+					const isDefault = bot.id === project.leadBotId;
+					return (
+						<SettingsRow
+							key={bot.id}
+							icon={<BotAvatar color={bot.color} eyes={bot.eyes} shape={bot.shape} size={24} />}
+							label={
+								bot.permissions.talk ? (
+									<Link {...botSettingsLink(bot)} className="focus-ring rounded-sm hover:underline">
+										{bot.name}
+									</Link>
+								) : (
+									bot.name
+								)
+							}
+							sub={isDefault ? "Default bot" : bot.description || undefined}
+							trailing={
+								project.permissions.manageBots &&
+								(!isDefault || count === 1) && (
+									<Row gap={2}>
+										{!isDefault && (
+											<Button
+												size="xs"
+												variant="outline"
+												disabled={pending}
+												aria-label={`Make ${bot.name} the default bot`}
+												onClick={() => choose.mutate({ leadBotId: bot.id })}
+											>
+												Make default
+											</Button>
+										)}
+										<IconButton
+											variant="destructive"
+											label={`Remove ${bot.name}`}
+											disabled={pending}
+											onClick={() => place.mutate({ botId: bot.id, added: false })}
+										>
+											<Minus size={13} strokeWidth={2.6} />
+										</IconButton>
+									</Row>
+								)
+							}
+						/>
+					);
+				})}
 			</SettingsGroup>
 		</SettingsPage>
 	);

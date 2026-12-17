@@ -18,6 +18,7 @@ import {
 import {
 	type BotNotPublic,
 	LastProjectManager,
+	LeadsProjects,
 	NotInProject,
 	type PersonalBotInProject,
 	ProjectGone,
@@ -25,8 +26,9 @@ import {
 	ProjectManagerIneligible,
 	ProjectSlugTaken,
 } from "@sugabots/contracts/errors/projects";
+import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { DisplayName } from "@sugabots/errors";
-import { and, asc, eq, isNull, type SQL } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, ne, notExists, type SQL } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 import { isSoleProjectManager } from "../../authorization/access.ts";
 import {
@@ -43,19 +45,26 @@ import {
 	bot,
 	project,
 	projectBot,
+	projectBotChange,
 	projectMember,
 	projectRoleChange,
 } from "../../database/schema.ts";
-import { roleIn } from "../../proofs/facts.ts";
+import { projectHasBot, roleIn } from "../../proofs/facts.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { checkProjectBotVisibility, projectColorOf } from "./project.ts";
-import { type LeadsProjects, refuseWhileLeading } from "./project-leads.ts";
 import { projectMembership } from "./project-reads.ts";
 
 interface MemberChange {
 	readonly workspaceId: string;
 	readonly projectId: string;
 	readonly memberId: string;
+	readonly actorId: string;
+}
+
+interface BotChange {
+	readonly workspaceId: string;
+	readonly projectId: string;
+	readonly botId: string;
 	readonly actorId: string;
 }
 
@@ -105,17 +114,13 @@ export const personalProjectFor = (
  *
  * A project's own rules are enforced here, so they hold however it is
  * reached. The slug is unique in the workspace, only Shared bots can be
- * added, and the lead bot is among the project's bots. Authorization is
+ * added, and the default bot is chosen from the project's bots. Authorization is
  * not decided here. `update` refuses a default project as gone, before it
  * writes anything; `remove` and the member and bot methods don't check, so their callers pass a project
  * members made, which they have already authorized.
  */
 export interface Interface {
-	/**
-	 * Creates a project with `creatorId` as its first Manager, led by the bot
-	 * `leadBotId`, which is its first bot, on the terms of {@link Interface.addBot}.
-	 * Without a colour it takes the one fewest of the workspace's projects have.
-	 */
+	/** The creator starts as Manager. An optional first Shared bot becomes the default. */
 	readonly create: (
 		workspaceId: string,
 		input: {
@@ -125,22 +130,17 @@ export interface Interface {
 			color?: ProjectColor;
 			description?: string | null;
 			visibility?: ProjectVisibility;
-			leadBotId: string;
+			leadBotId?: string | undefined;
 		},
 	) => Effect.Effect<schema.ProjectRow, ProjectSlugTaken | BotNotPublic | PersonalBotInProject>;
-	/**
-	 * Changes a project members made; a new lead bot is added to its bots, on
-	 * the terms of {@link Interface.addBot} for the project as changed. Made
-	 * public, it is refused while it has private bots. A default project, or
-	 * one not in `workspaceId`, fails with `ProjectGone` before anything is written.
-	 */
+	/** A default must already be listed. A project with restricted bots cannot become Public. */
 	readonly update: (
 		workspaceId: string,
 		projectId: string,
 		changes: ProjectUpdate,
 	) => Effect.Effect<
 		schema.ProjectRow,
-		ProjectGone | ProjectSlugTaken | BotNotPublic | PersonalBotInProject | ProjectHasPrivateBots
+		ProjectGone | ProjectSlugTaken | ResourceHidden | ProjectHasPrivateBots
 	>;
 	/** Removes a project. One already gone counts as removed. */
 	readonly markDeleting: (workspaceId: string, projectId: string) => Effect.Effect<boolean>;
@@ -182,22 +182,12 @@ export interface Interface {
 		workspaceId: string,
 		memberId: string,
 	) => Effect.Effect<void, ProjectManagerIneligible, Transaction>;
-	/** Adds a Shared bot once, even if the request is repeated. */
+	/** Adding a bot to an empty project also makes it the default. */
 	readonly addBot: (
-		workspaceId: string,
-		projectId: string,
-		botId: string,
-	) => Effect.Effect<void, BotNotPublic | PersonalBotInProject>;
-	/**
-	 * Refused for the project's lead bot, which stays until another is chosen;
-	 * the refusal is worded for `viewerId`.
-	 */
-	readonly removeBot: (
-		workspaceId: string,
-		projectId: string,
-		botId: string,
-		viewerId: string,
-	) => Effect.Effect<void, LeadsProjects>;
+		change: BotChange,
+	) => Effect.Effect<void, BotNotPublic | PersonalBotInProject, Transaction>;
+	/** Choose another default before removing the current one if another bot remains. */
+	readonly removeBot: (change: BotChange) => Effect.Effect<void, LeadsProjects, Transaction>;
 }
 
 export class Service extends Context.Service<Service, Interface>()("@sugabots/core/ProjectStore") {
@@ -207,25 +197,46 @@ export class Service extends Context.Service<Service, Interface>()("@sugabots/co
 export const make = Effect.gen(function* () {
 	const operation = yield* serviceOperations<Interface>("ProjectStore");
 
-	const addBot = (workspaceId: string, projectId: string, botId: string) =>
+	const addBot = ({ workspaceId, projectId, botId, actorId }: BotChange) =>
 		Effect.gen(function* () {
+			yield* Transaction;
 			const [chosen] = yield* query((db) =>
 				db
-					.select({ visibility: bot.visibility, inProject: projectBot.projectId })
+					.select({ visibility: bot.visibility })
 					.from(bot)
-					.leftJoin(
-						projectBot,
-						and(eq(projectBot.botId, bot.id), eq(projectBot.projectId, projectId)),
-					)
 					.where(
 						and(eq(bot.workspaceId, workspaceId), eq(bot.id, botId), isNull(bot.systemBotKey)),
 					),
 			);
-			// Selecting a restricted bot already in the project leaves its audience unchanged.
-			if (chosen?.inProject) return;
 			yield* checkProjectBotVisibility(chosen?.visibility);
+			const [added] = yield* query((db) =>
+				db
+					.insert(projectBot)
+					.values({ workspaceId, projectId, botId })
+					.onConflictDoNothing()
+					.returning({ botId: projectBot.botId }),
+			);
+			if (!added) return;
 			yield* query((db) =>
-				db.insert(projectBot).values({ workspaceId, projectId, botId }).onConflictDoNothing(),
+				db.insert(projectBotChange).values({ projectId, botId, actorId, added: true }),
+			);
+			// Losing a default elsewhere leaves the choice open, even when another bot joins.
+			yield* query((db) =>
+				db
+					.update(project)
+					.set({ leadBotId: botId })
+					.where(
+						and(
+							eq(project.id, projectId),
+							isNull(project.leadBotId),
+							notExists(
+								db
+									.select()
+									.from(projectBot)
+									.where(and(eq(projectBot.projectId, projectId), ne(projectBot.botId, botId))),
+							),
+						),
+					),
 			);
 		});
 
@@ -302,7 +313,13 @@ export const make = Effect.gen(function* () {
 						const creator = { workspaceId, projectId: row.id, memberId: creatorId };
 						yield* query((db) => db.insert(projectMember).values({ ...creator, role: "manager" }));
 						yield* recordRoleChange({ ...creator, actorId: creatorId }, null, "manager");
-						yield* addBot(workspaceId, row.id, leadBotId);
+						if (leadBotId)
+							yield* addBot({
+								workspaceId,
+								projectId: row.id,
+								botId: leadBotId,
+								actorId: creatorId,
+							});
 						return row;
 					}),
 				),
@@ -313,20 +330,16 @@ export const make = Effect.gen(function* () {
 				"update",
 				transaction(
 					Effect.gen(function* () {
-						// Checked before anything is written, so a default project, or one
-						// gone, is refused without its lead being added to its bots. Locked,
-						// as `removeBot` locks it, so a bot is not taken out of the project
-						// between being found among its bots here and being made its lead.
 						const membersMade = and(
 							eq(project.id, projectId),
 							eq(project.workspaceId, workspaceId),
 							isNull(project.defaultOfBotId),
 						);
-						const [found] = yield* query((db) =>
-							db.select({ id: project.id }).from(project).where(membersMade).limit(1).for("update"),
-						);
-						if (!found) {
-							return yield* new ProjectGone({ projectId });
+						// The workspace lock keeps the list stable while a Manager chooses a default.
+						if (changes.leadBotId !== undefined) {
+							const botId = changes.leadBotId;
+							const listed = yield* query((db) => projectHasBot(db, projectId, botId));
+							if (!listed) return yield* new ResourceHidden({ resource: "bot" });
 						}
 						// An UPDATE has no `on conflict`, so a taken slug arrives as a unique
 						// violation. The slug is the only unique column a change can touch.
@@ -339,9 +352,6 @@ export const make = Effect.gen(function* () {
 						);
 						if (!row) {
 							return yield* new ProjectGone({ projectId });
-						}
-						if (changes.leadBotId !== undefined) {
-							yield* addBot(workspaceId, projectId, changes.leadBotId);
 						}
 						if (row.visibility === "public") yield* refuseWhilePrivateBots(projectId);
 						return row;
@@ -480,38 +490,78 @@ export const make = Effect.gen(function* () {
 				}),
 			),
 
-		addBot: (workspaceId, projectId, botId) =>
-			operation("addBot", transaction(addBot(workspaceId, projectId, botId))),
+		addBot: (change) => operation("addBot", addBot(change)),
 
-		removeBot: (workspaceId, projectId, botId, viewerId) =>
+		removeBot: (change) =>
 			operation(
 				"removeBot",
-				transaction(
-					Effect.gen(function* () {
-						// Locked first, so a lead chosen meanwhile is seen below.
-						yield* query((db) =>
-							db
-								.select({ id: project.id })
-								.from(project)
-								.where(and(eq(project.id, projectId), eq(project.workspaceId, workspaceId)))
-								.for("update"),
-						);
-						yield* refuseWhileLeading(botId, { viewerId, projectId });
-						yield* query((db) =>
-							db
-								.delete(projectBot)
-								.where(
-									and(
-										eq(projectBot.workspaceId, workspaceId),
-										eq(projectBot.projectId, projectId),
-										eq(projectBot.botId, botId),
-									),
+				Effect.gen(function* () {
+					const { projectId, botId } = change;
+					const [needsChoice] = yield* query((db) =>
+						db
+							.select({ name: project.name, botName: bot.name })
+							.from(project)
+							.innerJoin(bot, eq(bot.id, project.leadBotId))
+							.innerJoin(projectBot, eq(projectBot.projectId, project.id))
+							.where(
+								and(
+									eq(project.id, projectId),
+									eq(project.leadBotId, botId),
+									ne(projectBot.botId, botId),
 								),
-						);
-					}),
-				),
+							)
+							.limit(1),
+					);
+					if (needsChoice)
+						return yield* new LeadsProjects({
+							botName: DisplayName.fromRecord(needsChoice.botName),
+							projects: [DisplayName.fromRecord(needsChoice.name)],
+							leadsUnseenProjects: false,
+						});
+					yield* removeProjectBots(change);
+				}),
 			),
 	});
+});
+
+/** Withdraw access under the workspace lock, including when either side is deleted.
+ * A bot's own projects are outside the list members manage.
+ */
+export const removeProjectBots = Effect.fn("ProjectStore.removeProjectBots")(function* (
+	change: Pick<BotChange, "workspaceId" | "actorId"> &
+		({ projectId: string; botId?: string } | { projectId?: undefined; botId: string }),
+) {
+	yield* Transaction;
+	const { workspaceId, projectId, botId, actorId } = change;
+	const affected = and(
+		eq(project.workspaceId, workspaceId),
+		isNull(project.defaultOfBotId),
+		projectId !== undefined ? eq(project.id, projectId) : undefined,
+	);
+	const removed = yield* query((db) =>
+		db
+			.delete(projectBot)
+			.where(
+				and(
+					botId !== undefined ? eq(projectBot.botId, botId) : undefined,
+					inArray(
+						projectBot.projectId,
+						db.select({ id: project.id }).from(project).where(affected),
+					),
+				),
+			)
+			.returning({ projectId: projectBot.projectId, botId: projectBot.botId }),
+	);
+	if (!removed.length) return;
+	yield* query((db) =>
+		db
+			.update(project)
+			.set({ leadBotId: null })
+			.where(and(affected, botId !== undefined ? eq(project.leadBotId, botId) : undefined)),
+	);
+	yield* query((db) =>
+		db.insert(projectBotChange).values(removed.map((row) => ({ ...row, actorId, added: false }))),
+	);
 });
 
 /** During a removal, the chosen Manager may already be a Contributor or may be joining. */

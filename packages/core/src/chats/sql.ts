@@ -40,7 +40,7 @@ import type { StoredTurnAdmission } from "../principal.ts";
 import { bot, project, user, workspace } from "../workspaces/sql.ts";
 
 /**
- * Work a project's lead bot does on its own, in the project, on its computer
+ * Work a project's default bot does on its own, in the project, on its computer
  * and with its connectors, started by its routines and triggers. A bot's own
  * automations are its default project's.
  */
@@ -263,7 +263,7 @@ export const projectChat = pgTable(
 
 /**
  * An automation's own chat, where each of its runs posts its result.
- * It is in the automation's project, and its lead bot answers there.
+ * It is in the automation's project, and its default bot answers there.
  */
 export const automationFeed = pgTable(
 	"automation_feed",
@@ -329,7 +329,7 @@ export const automationRun = pgTable(
 		workspaceId: uuid("workspace_id")
 			.notNull()
 			.references(() => workspace.id, { onDelete: "cascade" }),
-		/** The bot that did the run: its project's lead bot when it was started. */
+		/** The bot that did the run: its project's default bot when it was started. */
 		botId: uuid("bot_id").notNull(),
 		/** The run's own chat, where its bot works. */
 		chatId: uuid("chat_id").notNull(),

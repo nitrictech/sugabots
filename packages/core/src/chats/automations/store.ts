@@ -34,7 +34,7 @@ import { AutomationRuns } from "./runs.ts";
 
 /**
  * The only writer of `automation`, `automation_trigger` and `run`:
- * what a project's lead bot does on its own, what starts it, and each run of it.
+ * what a project's default bot does on its own, what starts it, and each run of it.
  *
  * A removed automation keeps its row, so its runs keep their history, and is
  * invisible to every command. A run is `queued` until its workflow starts

@@ -56,7 +56,7 @@ const projectInWorkspace = (projectId: SQLWrapper, workspaceId: string) =>
 
 /**
  * SQL for "the bot `botId` reaches the project `projectId` names": one it is
- * in or leads, or its own default project; a personal bot, whatever its
+ * in, including its own project; a personal bot, whatever its
  * creator reaches, so only acting for `askerId`.
  */
 const botReachesProject = (projectId: SQLWrapper, botId: string, askerId: string | null) =>
@@ -68,31 +68,18 @@ const botReachesProject = (projectId: SQLWrapper, botId: string, askerId: string
 				and not exists (select 1 from ${project} as other_direct
 					where other_direct.id = ${outerColumn(projectId)} and other_direct.personal_member_id is not null)
 		)
-		or exists (
-			select 1 from ${project} as reach_set_led
-			where reach_set_led.id = ${outerColumn(projectId)}
-				and (reach_set_led.lead_bot_id = ${botId}::uuid or reach_set_led.default_of_bot_id = ${botId}::uuid)
-		)
-		or exists (
-			select 1 from ${projectBot} as reach_set_bot
-			where reach_set_bot.project_id = ${outerColumn(projectId)} and reach_set_bot.bot_id = ${botId}::uuid
-		)
+		or ${projectHasBot(projectId, botId)}
 	))`;
 
 /** SQL for "the bot `botId` names is the bot `ownBotId`, or one the project `projectId` has". */
 const ownOrProjectBot = (botId: SQLWrapper, ownBotId: string, projectId: string) =>
 	sql<boolean>`(${outerColumn(botId)} = ${ownBotId}::uuid or ${projectHasBot(projectId, botId)})`;
 
-/** SQL for "the project `projectId` has the bot `botId` names: its lead, one of its bots, or its own bot". */
-const projectHasBot = (projectId: string, botId: SQLWrapper) =>
+const projectHasBot = (projectId: string | SQLWrapper, botId: string | SQLWrapper) =>
 	sql<boolean>`exists (
-		select 1 from ${project} as reach_set_bounds
-		where reach_set_bounds.id = ${projectId}::uuid
-			and (reach_set_bounds.lead_bot_id = ${outerColumn(botId)} or reach_set_bounds.default_of_bot_id = ${outerColumn(botId)}
-				or exists (
-					select 1 from ${projectBot} as reach_set_bounds_bot
-					where reach_set_bounds_bot.project_id = reach_set_bounds.id and reach_set_bounds_bot.bot_id = ${outerColumn(botId)}
-				))
+		select 1 from ${projectBot} as reach_set_bot
+		where reach_set_bot.project_id = ${outerColumn(projectId)}::uuid
+			and reach_set_bot.bot_id = ${outerColumn(botId)}::uuid
 	)`;
 
 function admittedPredicates(

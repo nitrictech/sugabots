@@ -141,7 +141,7 @@ export const automationsContracts = {
 	}),
 	"automations.create": OperationContract.make("automations.create", {
 		description:
-			"Set up an automation in a project: work its lead bot does on its own, with instructions, started by its routines and triggers. Secrets made for its webhooks are returned once.",
+			"Set up an automation in a project: work its default bot does on its own, with instructions, started by its routines and triggers. Secrets made for its webhooks are returned once.",
 		input: Schema.Struct({ ...inProject, ...newAutomationSchema.fields }),
 		output: automationWriteResultSchema,
 		errors: [...refusals, AutomationNameTaken, ...webhookSettingRefusals],
@@ -195,7 +195,7 @@ export const automationsContracts = {
 	}),
 	"automations.createWithRoutine": OperationContract.make("automations.createWithRoutine", {
 		description:
-			"Set up an automation in this chat's project with a routine in the workspace timezone. Only do this when the asker requests or agrees to it. The project's lead bot runs it. Tell the asker when it runs and link its name to the settingsUrl you receive.",
+			"Set up an automation in this chat's project with a routine in the workspace timezone. Only do this when the asker requests or agrees to it. The project's default bot runs it. Tell the asker when it runs and link its name to the settingsUrl you receive.",
 		input: Schema.Struct({
 			name: newAutomationSchema.fields.name,
 			instructions: newAutomationSchema.fields.instructions,

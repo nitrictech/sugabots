@@ -7,10 +7,11 @@ import { useAutomationControls } from "@/lib/chats.ts";
 import { failureMessage } from "@/lib/failure.ts";
 import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import {
+	automationBotProblem,
 	type ResourceOwner,
 	resourcePermissions,
 	resourceProjectId,
-	useLeadBot,
+	useDefaultBot,
 	useNavigateToOwnerPage,
 } from "@/lib/resource-owner.tsx";
 import { useSaving } from "@/lib/saving.ts";
@@ -86,7 +87,8 @@ export function AutomationPanel({
 	const projectId = resourceProjectId(owner);
 	const may = resourcePermissions(owner);
 	// The bot that runs it, which its instructions are written to.
-	const runner = useLeadBot(owner);
+	const runner = useDefaultBot(owner);
+	const problem = automationBotProblem(owner);
 	const automation = useAutomations(projectId).data?.find((one) => one.id === standing.id);
 	const controls = useAutomationControls(chatId, standing);
 	const actions = useAutomationActions();
@@ -163,6 +165,7 @@ export function AutomationPanel({
 						asPage && "mx-auto w-full max-w-3xl pt-6",
 					)}
 				>
+					{problem && <Alert>{problem}</Alert>}
 					{actions.update.error && (
 						<Alert variant="destructive">{failureMessage(actions.update.error)}</Alert>
 					)}
@@ -216,7 +219,7 @@ export function AutomationPanel({
 							))}
 						</>
 					)}
-					{!asPage && may.runAutomations && (
+					{!asPage && may.runAutomations && !problem && (
 						<Button
 							variant="secondary"
 							disabled={controls.pending}
@@ -282,7 +285,7 @@ export function AutomationPanel({
 								</span>
 								{stateSwitch}
 							</span>
-							{may.runAutomations && (
+							{may.runAutomations && !problem && (
 								<Button
 									variant="secondary"
 									size="sm"

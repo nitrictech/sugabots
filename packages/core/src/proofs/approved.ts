@@ -507,7 +507,6 @@ const inputTargetFields = {
 	"files.edit": ["fileId"],
 	"files.readWritten": ["fileId"],
 	"projects.addBot": ["projectId", "botId"],
-	"projects.create": [undefined, "leadBotId"],
 	"projects.join": ["projectId"],
 } satisfies Partial<Record<ApprovedOperation, readonly (string | undefined)[]>>;
 

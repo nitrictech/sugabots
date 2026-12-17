@@ -12,13 +12,13 @@ const nobody: Floor = { kind: "nobody" };
  *   bot's default project included:
  *   1. Mentioning the project's bots: each of them, taking a turn at once.
  *   2. Otherwise, replying to the message of one of the project's bots: that bot.
- *   3. Otherwise, mentioning only members: the lead bot reads it and may stay
+ *   3. Otherwise, mentioning only members: the default bot reads it and may stay
  *      silent (an `optional` turn), as it may well be for them alone; a lead
  *      with no model takes no such turn, which could only fail.
- *   4. Otherwise the lead bot.
+ *   4. Otherwise the default bot.
  *   Mentions of bots outside the project are ignored, so in a bot's own
  *   chats, where it is the only bot, only it ever answers.
- * - In an automation feed or run chat, only the lead bot or the run's bot,
+ * - In an automation feed or run chat, only the default bot or the run's bot,
  *   respectively, answers. When the message mentions only members, nobody answers.
  *
  * A bot's message has its own rule, `helpersAskedBy`.
@@ -42,7 +42,7 @@ export function decideFloor(message: AddressedMessage): Floor {
 export interface AddressedMessage {
 	chatKind: ChatKind;
 	/**
-	 * The project's lead bot or, in a run chat, the run's bot, with whether it
+	 * The project's default bot or, in a run chat, the run's bot, with whether it
 	 * has a model. Null outside a project.
 	 */
 	lead: { id: string; hasModel: boolean } | null;

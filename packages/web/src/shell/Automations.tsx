@@ -8,12 +8,13 @@ import { useProjectChats } from "@/lib/chats.ts";
 import { failureMessage } from "@/lib/failure.ts";
 import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import {
+	automationBotProblem,
 	ownerLink,
 	ownerName,
 	type ResourceOwner,
 	resourcePermissions,
 	resourceProjectId,
-	useLeadBot,
+	useDefaultBot,
 } from "@/lib/resource-owner.tsx";
 import { automationStartsLabel } from "@/lib/routine-schedule.ts";
 import { AutomationMoreMenu } from "@/screens/AutomationMoreMenu.tsx";
@@ -106,7 +107,7 @@ export function AutomationsPage({
 type ShownAutomation = Omit<ListedAutomation, "status"> & {
 	/** Missing for an automation whose runs the member may not read. */
 	status?: ListedAutomation["status"];
-	bot: Bot;
+	bot: Bot | undefined;
 	definition: Automation | undefined;
 };
 
@@ -116,7 +117,7 @@ type ShownAutomation = Omit<ListedAutomation, "status"> & {
  * read its runs. A bot's come with its chats; somebody who manages the
  * automations of a bot they do not reach, as an administrator does another
  * member's personal bot, reads them as they are set up, as a project's are,
- * each run by its lead bot.
+ * each run by its default bot.
  */
 export function useListedAutomations(owner: ResourceOwner): {
 	automations: ShownAutomation[] | undefined;
@@ -125,7 +126,7 @@ export function useListedAutomations(owner: ResourceOwner): {
 	const fromChats = "bot" in owner && owner.bot.permissions.talk ? owner.bot : undefined;
 	const chats = useProjectChats(fromChats?.defaultProjectId ?? undefined);
 	const definitions = useAutomations(resourceProjectId(owner));
-	const runner = useLeadBot(owner);
+	const runner = useDefaultBot(owner);
 	if (fromChats) {
 		const definitionById = new Map(
 			definitions.data?.map((automation) => [automation.id, automation]),
@@ -140,21 +141,19 @@ export function useListedAutomations(owner: ResourceOwner): {
 		};
 	}
 	return {
-		automations:
-			runner &&
-			definitions.data?.map((automation) => ({
-				automation: {
-					id: automation.id,
-					name: automation.name,
-					state: automation.state,
-					pausedAfterFailures: automation.pausedAfterFailures,
-				},
-				bot: runner,
-				definition: automation,
-				chat: null,
-				mentionsYou: false,
-				...(automation.status && { status: automation.status }),
-			})),
+		automations: definitions.data?.map((automation) => ({
+			automation: {
+				id: automation.id,
+				name: automation.name,
+				state: automation.state,
+				pausedAfterFailures: automation.pausedAfterFailures,
+			},
+			bot: runner,
+			definition: automation,
+			chat: null,
+			mentionsYou: false,
+			...(automation.status && { status: automation.status }),
+		})),
 		isError: definitions.isError,
 	};
 }
@@ -241,13 +240,15 @@ export function AutomationRow({
 		(row.definition && automationStartsLabel(row.definition)) ??
 		(row.status?.latestRun === null ? "Not run yet" : undefined);
 	// Gone wrong: its last run failed, or it paused itself after failing again.
+	const missing = automationBotProblem(owner);
 	const problem =
-		outcome === "pausedAfterFailures"
+		missing ??
+		(outcome === "pausedAfterFailures"
 			? "Paused after its runs kept failing"
 			: outcome === "on" && lastRun?.state === "failed"
 				? "Its last run failed"
-				: undefined;
-	const why = problem && lastRun?.state === "failed" ? lastRun.error : null;
+				: undefined);
+	const why = missing ?? (problem && lastRun?.state === "failed" ? lastRun.error : null);
 	const instructions = row.definition?.instructions.trim();
 	const instructionsId = useId();
 	const opener = useRender({
@@ -302,13 +303,17 @@ export function AutomationRow({
 	});
 	return (
 		<div className="relative flex w-full gap-2.5 rounded-lg p-2.5 transition-colors hover:bg-accent">
-			<BotAvatar
-				color={row.bot.color}
-				eyes={row.bot.eyes}
-				shape={row.bot.shape}
-				size={20}
-				className={cn("shrink-0", paused && "opacity-50")}
-			/>
+			{row.bot ? (
+				<BotAvatar
+					color={row.bot.color}
+					eyes={row.bot.eyes}
+					shape={row.bot.shape}
+					size={20}
+					className={cn("shrink-0", paused && "opacity-50")}
+				/>
+			) : (
+				<RefreshCcw aria-hidden size={20} className="shrink-0" />
+			)}
 			<div className="flex min-w-0 flex-1 flex-col gap-0.5">
 				{opener}
 				{/* Outside the link, so it isn't read as part of the automation. */}

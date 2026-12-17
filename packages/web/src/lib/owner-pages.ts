@@ -5,7 +5,7 @@ import {
 	type OwnerPage,
 	type ResourceOwner,
 	resourcePermissions,
-	useLeadBot,
+	useDefaultBot,
 } from "@/lib/resource-owner.tsx";
 
 /** One of a bot's or a project's own pages, as its sidebar and a phone's page of it list them. */
@@ -64,11 +64,11 @@ const AUTOMATION_FAILED = "An automation's last run failed";
 
 /**
  * What stops the owner working that its own pages set right, checked against
- * its lead bot (the bot itself, or a project's lead bot) and the workspace's
+ * its default bot (the bot itself, or a project's default bot) and the workspace's
  * models switched on: no settings problem while either is loading.
  */
 export function useOwnerProblems(owner: ResourceOwner, automationFailed: boolean): OwnerProblems {
-	const lead = useLeadBot(owner);
+	const lead = useDefaultBot(owner);
 	const enabledModels = useModels().data?.models;
 	return {
 		settings: settingsProblem(owner, lead, enabledModels),

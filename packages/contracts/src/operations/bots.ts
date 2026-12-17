@@ -26,7 +26,7 @@ import {
 	SystemBotMissing,
 } from "../errors/bots.ts";
 import { ClaimLost, ComputerMadeMeanwhile, ComputerUnavailable } from "../errors/computers.ts";
-import { LeadsProjects, NotInWorkspace } from "../errors/projects.ts";
+import { NotInWorkspace } from "../errors/projects.ts";
 import {
 	ActionForbidden,
 	ApprovalNeeded,
@@ -180,13 +180,12 @@ export const botsContracts = {
 	}),
 	"bots.remove": OperationContract.make("bots.remove", {
 		description:
-			"Delete a bot, with its chats, files, connectors, automations and computer. It is kept while it leads a project, or when its computer provider can't be reached.",
+			"Delete a bot, with its chats, files, connectors, automations and computer. Projects that used it as their default keep their chats and files. A project Manager chooses the next default.",
 		input: aBot,
 		output: Schema.Void,
 		errors: [
 			...refusals,
 			SystemBotImmutable,
-			LeadsProjects,
 			ComputerUnavailable,
 			ComputerMadeMeanwhile,
 			ClaimLost,

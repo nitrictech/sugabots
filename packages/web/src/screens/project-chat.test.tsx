@@ -34,12 +34,12 @@ import { chatDetailsFixture, robin } from "./chat-fixtures.test-support.ts";
 vi.mock("@/api.ts", () => import("@/client.test-support.ts"));
 
 /*
- * A project's chat and its automation are the project's, not its lead bot's:
+ * A project's chat and its automation are the project's, not its default bot's:
  * what opens from them opens on the project's pages.
  */
 
 const project = projects[1] as (typeof projects)[number];
-/** The project's lead bot, which uses no computer of its own. */
+/** The project's default bot, which uses no computer of its own. */
 const lead = bots.find((bot) => bot.id === project.leadBotId) as (typeof bots)[number];
 const leadParticipant = botParticipantOf(lead);
 /** Another of the project's bots. */
@@ -81,7 +81,7 @@ const run: ListedRun = {
 	resolvedAt: null,
 	lastMovedAt: at,
 };
-/** The lead bot's reply in the project's chat. */
+/** The default bot's reply in the project's chat. */
 const result: Message = {
 	id: "0199a3a0-0000-7000-8000-0000000003f1",
 	chatId,
@@ -267,7 +267,7 @@ describe("a project's chat", () => {
 		expect(client.api.files.get).toHaveBeenCalledWith({ params: { fileId: deck.id } });
 	});
 
-	it("shows the project's computer, which its lead bot works on whether or not it has one of its own", async () => {
+	it("shows the project's computer, which its default bot works on whether or not it has one of its own", async () => {
 		client.api.computerProviders.access.mockReturnValue(Effect.succeed({ enabled: true }));
 		mount(`/suga/projects/${project.slug}/${chatId}`);
 
@@ -395,6 +395,22 @@ describe("a project's new chat", () => {
 		writeDraft(composer, `@${other.handle} check the prices`);
 		await screen.findByText(`${other.name} has no model yet.`, { exact: false });
 		expect(start.hasAttribute("disabled")).toBe(true);
+		expect(screen.queryByText(/will reply here/)).toBeNull();
+	});
+
+	it("enables member messages when the project has no bots", async () => {
+		client.api.projects.list.mockReturnValue(
+			Effect.succeed([{ ...project, leadBotId: null, botCount: 0 }]),
+		);
+		client.api.projects.listBots.mockReturnValue(Effect.succeed([]));
+		mount(path);
+		const composer = await screen.findByLabelText(`Message ${project.name}`);
+		writeDraft(composer, "Hello team");
+		await waitFor(() =>
+			expect(screen.getByRole("button", { name: "Start chat" }).hasAttribute("disabled")).toBe(
+				false,
+			),
+		);
 		expect(screen.queryByText(/will reply here/)).toBeNull();
 	});
 
@@ -714,7 +730,7 @@ describe("a project's automation feed, at its own address", () => {
 		).toBeNull();
 	});
 
-	it("sends a failed run in the feed to the project's connectors, not its lead bot's", async () => {
+	it("sends a failed run in the feed to the project's connectors, not its default bot's", async () => {
 		serveFailedRun();
 		mount(feedPage);
 

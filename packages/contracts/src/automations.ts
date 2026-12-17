@@ -282,7 +282,7 @@ export type GitHubTrigger = Omit<Extract<AutomationTrigger, { kind: "github" }>,
 export const automationSchema = Schema.Struct({
 	id: uuidSchema,
 	workspaceId: uuidSchema,
-	/** The project it belongs to, whose lead bot runs it: for a bot's own, its default project. */
+	/** The project it belongs to, whose default bot runs it: for a bot's own, its default project. */
 	projectId: uuidSchema,
 	name: automationNameSchema,
 	instructions: automationInstructionsSchema,
@@ -438,7 +438,7 @@ export const runSchema = Schema.Struct({
 	id: uuidSchema,
 	automationId: uuidSchema,
 	workspaceId: uuidSchema,
-	/** The bot that did the run: its project's lead bot when it started. */
+	/** The bot that did the run: its project's default bot when it started. */
 	botId: uuidSchema,
 	/** The run's own chat. */
 	chatId: uuidSchema,

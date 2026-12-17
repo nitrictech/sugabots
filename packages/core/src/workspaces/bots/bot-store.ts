@@ -43,7 +43,6 @@ import { bot, botManager, botManagerChange, membership, pinnedBot } from "../../
 import { botRemovalStarted, roleIn } from "../../proofs/facts.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { membershipOf } from "../membership/member-reads.ts";
-import { refuseWhileLeading } from "../projects/project-leads.ts";
 import { type MemberFacingBotRow, memberFacingBotRow } from "./bot.ts";
 import { INTERVIEW_PROMPT } from "./interview-prompt.ts";
 import { SYSTEM_BOTS } from "./system-bots.ts";
@@ -596,11 +595,10 @@ function nameTaken(
 	return undefined;
 }
 
-/** Checks the lead constraint while the workspace's lock prevents a new lead assignment. */
+/** Lock the bot before withdrawing its access to projects. */
 export const lockForRemoval = Effect.fn("BotStore.lockForRemoval")(function* (
 	workspaceId: string,
 	botId: string,
-	viewerId: string,
 ) {
 	yield* Transaction;
 	const [locked] = yield* query((db) =>
@@ -611,5 +609,4 @@ export const lockForRemoval = Effect.fn("BotStore.lockForRemoval")(function* (
 			.for("update"),
 	);
 	if (locked?.systemBotKey) return yield* new SystemBotImmutable();
-	yield* refuseWhileLeading(botId, { viewerId });
 });

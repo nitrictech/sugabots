@@ -1368,8 +1368,13 @@ const placeBots = (input: {
 			const botId = input.botIds.get(bot.name);
 			if (bot.project === "personal" || !botId) continue;
 			yield* projects
-				.addBot(input.workspaceId, input.projectIds[bot.project], botId)
-				.pipe(Effect.orDie);
+				.addBot({
+					workspaceId: input.workspaceId,
+					projectId: input.projectIds[bot.project],
+					botId,
+					actorId: input.members[OWNER],
+				})
+				.pipe(transaction, Effect.orDie);
 			yield* Effect.forEach(
 				PROJECTS[bot.project].members,
 				(member) =>

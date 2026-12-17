@@ -75,9 +75,6 @@ export const make = Effect.gen(function* () {
 					return {
 						workspaceId,
 						projects: listedProjects.map(({ project: listed, leadHandle }) => {
-							// A private project's members talk to its lead there, a private bot
-							// included, without reaching it, so its handle is read with the project.
-							if (!leadHandle) throw new Error("A project's lead bot is gone");
 							return {
 								id: listed.id,
 								name: listed.name,
@@ -86,7 +83,7 @@ export const make = Effect.gen(function* () {
 								description: listed.description,
 								private: listed.visibility === "private",
 								youAreIn: listed.isMember,
-								lead: `@${leadHandle}`,
+								lead: leadHandle ? `@${leadHandle}` : null,
 							};
 						}),
 						bots: workspaceBots.map((bot) => ({

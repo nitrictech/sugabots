@@ -72,11 +72,10 @@ import type {
 	TurnBounds,
 } from "../principal.ts";
 
-/** A project as reach is decided: its workspace and lead bot, and on a bot's default project, that bot. */
+/** A project as reach is decided: its workspace and, for a bot’s own project, that bot. */
 export interface ProjectFacts {
 	readonly id: string;
 	readonly workspace: string;
-	readonly leadBot: string;
 	/** Whether anyone in the workspace may find and join it, or only those invited. */
 	readonly visibility: ProjectVisibility;
 	readonly personalMemberId: string | null;
@@ -166,7 +165,6 @@ const reachFactsWhere = (
 				id: project.id,
 				name: project.name,
 				workspace: project.workspaceId,
-				leadBot: project.leadBotId,
 				visibility: project.visibility,
 				personalMemberId: project.personalMemberId,
 				defaultOfId: defaultOfBot.id,
@@ -217,7 +215,6 @@ const reachFactsWhere = (
 					id: row.id,
 					name: row.name,
 					workspace: row.workspace,
-					leadBot: row.leadBot,
 					visibility: row.visibility,
 					personalMemberId: row.personalMemberId,
 					defaultOf:
@@ -342,26 +339,15 @@ export const findBotRecord = (
 		return record;
 	});
 
-/**
- * Whether the bot `botId` is one the project `projectId` has: its lead, one
- * of its bots, or on a default project its own bot.
- */
+/** The default bot is always selected from this list. */
 export const projectHasBot = (db: Executor, projectId: string, botId: string) =>
 	Effect.gen(function* () {
 		if (!isUuid(projectId) || !isUuid(botId)) return false;
 		const [row] = yield* db
-			.select({
-				has: sql<boolean>`${project.leadBotId} = ${botId}::uuid
-					or ${project.defaultOfBotId} = ${botId}::uuid
-					or exists (
-						select 1 from ${projectBot}
-						where ${projectBot.projectId} = ${outerColumn(project.id)} and ${projectBot.botId} = ${botId}::uuid
-					)`,
-			})
-			.from(project)
-			.where(eq(project.id, projectId))
-			.limit(1);
-		return row?.has ?? false;
+			.select({ id: projectBot.botId })
+			.from(projectBot)
+			.where(and(eq(projectBot.projectId, projectId), eq(projectBot.botId, botId)));
+		return row !== undefined;
 	});
 
 /** Whether `place`'s member reaches the project: as `project.read` decides, by role and place. */
@@ -383,7 +369,7 @@ export function mayInProjectAs(
 }
 
 /**
- * Whether the bot reaches the project: one it is in or leads, and its own
+ * Whether the bot reaches the project: one it is in, and its own
  * default project. A personal bot reaches what its creator reaches, so only
  * acting for them.
  */
@@ -398,7 +384,7 @@ function botReaches(
 		const creator = personalBotCreator(place);
 		return creator !== null && creator === asker?.actor.memberId && memberReaches(asker, project);
 	}
-	return project.defaultOf?.id === place.id || place.inProject || project.leadBot === place.id;
+	return project.defaultOf?.id === place.id || place.inProject;
 }
 
 /** The original bot project keeps its own permissions until history migration. */
@@ -615,7 +601,7 @@ export const captureTurnAdmission = (db: Executor, facts: TurnFacts) =>
 					.where(eq(projectBot.projectId, facts.project));
 		const chatProjectBotIds = memberBounds
 			? []
-			: [...new Set([facts.bot, home.project.leadBot, ...placedBots.map(({ id }) => id)])];
+			: [...new Set([facts.bot, ...placedBots.map(({ id }) => id)])];
 
 		const places =
 			asker === undefined

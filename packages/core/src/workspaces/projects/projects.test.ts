@@ -7,12 +7,13 @@ import {
 } from "@sugabots/contracts";
 import {
 	LastProjectManager,
+	LeadsProjects,
 	ProjectManagerIneligible,
 	UnusableProjectName,
 } from "@sugabots/contracts/errors/projects";
 import { ActionForbidden, ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import type { InputOf, RequestOperationName } from "@sugabots/contracts/operations";
-import { and, eq, isNotNull, sql } from "drizzle-orm";
+import { and, eq, isNotNull } from "drizzle-orm";
 import { Effect } from "effect";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
@@ -20,6 +21,7 @@ import {
 	seedModelProvider,
 	seedProjectChat,
 } from "../../authentication/seed.test-support.ts";
+import { runningTurns } from "../../chats/turns/testing.ts";
 import { ProjectComputers } from "../../computers/project-computers.ts";
 import { recordingFirstComputer } from "../../computers/testing.ts";
 import { query } from "../../database/database.ts";
@@ -34,6 +36,7 @@ import {
 	pinnedBot,
 	project,
 	projectBot,
+	projectBotChange,
 	projectMember,
 	projectRoleChange,
 } from "../../database/schema.ts";
@@ -54,13 +57,10 @@ import {
 import { type CallOperation, servedOperations } from "../../operations/testing.ts";
 import type { UserSession } from "../../principal.ts";
 import { authenticators, principals } from "../../proofs/world.test-support.ts";
-import { LeadsProjects } from "./project-leads.ts";
 import { ProjectStore } from "./project-store.ts";
 
 describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
-	let repository: Promised<
-		Pick<ProjectStore.Interface, "update" | "remove" | "addBot" | "removeBot">
-	>;
+	let repository: Promised<Pick<ProjectStore.Interface, "update" | "remove">>;
 	let callOperation: CallOperation;
 	let signIn: (memberId: string) => Promise<UserSession>;
 
@@ -75,10 +75,10 @@ describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
 	let otherLeadId: string;
 
 	beforeAll(async () => {
-		const { update, remove, addBot, removeBot } = await runOnPostgres(
+		const { update, remove } = await runOnPostgres(
 			Effect.provide(ProjectStore.Service, ProjectStore.layer),
 		);
-		repository = onPostgres({ update, remove, addBot, removeBot });
+		repository = onPostgres({ update, remove });
 		callOperation = await servedOperations();
 		const signedIn = principals(await authenticators());
 		signIn = (memberId) => signedIn.member(memberId);
@@ -514,22 +514,6 @@ describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
 	});
 
 	describe("bots", () => {
-		it("adds a public bot to a project, lists it, and takes it out", async () => {
-			const made = await create(editorId, { name: "Suga", slug: "suga" });
-			const bot = await aBot(adminId, "Triage");
-
-			await projectsAs(editorId).addBot({ projectId: made.id, botId: bot.id });
-			await projectsAs(editorId).addBot({ projectId: made.id, botId: bot.id });
-			expect((await projectsAs(editorId).bots({ projectId: made.id })).map(({ id }) => id)).toEqual(
-				[leadId, bot.id],
-			);
-
-			await projectsAs(editorId).removeBot({ projectId: made.id, botId: bot.id });
-			expect((await projectsAs(editorId).bots({ projectId: made.id })).map(({ id }) => id)).toEqual(
-				[leadId],
-			);
-		});
-
 		it("lists each bot as pinned for whoever pinned it", async () => {
 			const made = await create(editorId, { name: "Suga", slug: "suga" });
 			const bot = await aBot(editorId, "Triage");
@@ -714,8 +698,8 @@ describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
 		});
 	});
 
-	describe("lead bots", () => {
-		it("makes a project with its lead among its bots, and refuses a personal one", async () => {
+	describe("default bots", () => {
+		it("accepts an initial Shared bot but refuses a Personal one", async () => {
 			const made = await create(editorId, { name: "Suga", slug: "suga" });
 			expect(made.leadBotId).toBe(leadId);
 			expect((await projectsAs(editorId).bots({ projectId: made.id })).map(({ id }) => id)).toEqual(
@@ -734,131 +718,119 @@ describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
 			expect((await listedTo(editorId)).map(({ id }) => id)).toEqual([made.id]);
 		});
 
-		it("lets whoever may change the project choose another lead, which joins its bots", async () => {
-			const made = await create(adminId, { name: "Suga", slug: "suga" });
-			const triage = await aBot(adminId, "Triage");
-
-			await expect(
-				projectsAs(editorId).update({
-					projectId: made.id,
-					changes: { leadBotId: triage.id },
-				}),
-			).rejects.toThrow();
-			const changed = await projectsAs(adminId).update({
-				projectId: made.id,
-				changes: { leadBotId: triage.id },
-			});
-
-			expect(changed.leadBotId).toBe(triage.id);
-			expect((await projectsAs(adminId).bots({ projectId: made.id })).map(({ id }) => id)).toEqual([
-				leadId,
-				triage.id,
-			]);
-		});
-
-		it("keeps a lead in its project and undeleted until another is chosen", async () => {
-			const sales = await create(adminId, { name: "Sales", slug: "sales" });
-			const ops = await create(adminId, { name: "Ops", slug: "ops" });
-			const triage = await aBot(adminId, "Triage");
-
-			const removing = projectsAs(adminId).removeBot({
-				projectId: sales.id,
-				botId: leadId,
-			});
-			await expect(removing).rejects.toBeInstanceOf(LeadsProjects);
-			await expect(removing).rejects.toMatchObject({
-				userMessage: "Lead leads Sales. Choose another lead bot for it first.",
-			});
-			await expect(botsAs(adminId).remove({ botId: leadId })).rejects.toMatchObject({
-				userMessage: "Lead leads Ops and Sales. Choose another lead bot for each first.",
-			});
-
-			for (const projectId of [sales.id, ops.id]) {
-				await projectsAs(adminId).update({ projectId, changes: { leadBotId: triage.id } });
-			}
-			await projectsAs(adminId).removeBot({ projectId: sales.id, botId: leadId });
-			await botsAs(adminId).remove({ botId: leadId });
-		});
-
-		it("names to whoever is refused only the projects they see among those the bot leads", async () => {
-			const triage = await aBot(editorId, "Triage");
-			const ops = await create(adminId, { name: "Ops", slug: "ops" });
-			const secret = await create(adminId, {
-				name: "Secret",
-				slug: "secret",
-				visibility: "private",
-			});
-			for (const projectId of [ops.id, secret.id]) {
-				await projectsAs(adminId).update({ projectId, changes: { leadBotId: triage.id } });
-			}
-
-			const toCreator = {
-				userMessage:
-					"Triage leads Ops and private projects you aren't in. Each needs another lead bot first.",
+		it("keeps member chat available without a default and lets members mention a remaining bot", async () => {
+			const manager = projectsAs(editorId);
+			const { id: projectId } = await manager.create({ workspace: workspaceId, name: "Support" });
+			const principal = await signIn(editorId);
+			const start = async (message: string) => {
+				const { chat } = await callOperation(principal, "chats.startProjectChat", {
+					projectId,
+					retryKey: crypto.randomUUID(),
+					message,
+				});
+				return runOnPostgres(runningTurns(chat.id));
 			};
-			await expect(botsAs(editorId).remove({ botId: triage.id })).rejects.toMatchObject(toCreator);
-			await callOperation(await signIn(editorId), "bots.addManager", {
-				botId: triage.id,
-				memberId: adminId,
-			});
-			await expect(botsAs(adminId).remove({ botId: triage.id })).rejects.toMatchObject({
-				userMessage: "Triage leads Ops and Secret. Choose another lead bot for each first.",
-			});
-		});
-
-		it("refuses to take out a bot being chosen as lead, though the choice is not yet written", async () => {
-			const made = await create(adminId, { name: "Suga", slug: "suga" });
-			const triage = await aBot(adminId, "Triage");
-			await repository.addBot(workspaceId, made.id, triage.id);
-			// Stalls the new lead's write after the choice has found Triage among
-			// the project's bots, without stopping anything from locking its row.
-			const projectWrites = holdTransaction(
-				query((db) => db.execute(sql`lock table ${project} in share mode`)),
-			);
-			await projectWrites.held;
-
-			const choosing = repository.update(workspaceId, made.id, { leadBotId: triage.id });
-			await waitUntilWaitingOnLocks(1);
-			const removing = repository.removeBot(workspaceId, made.id, triage.id, adminId);
-			await waitUntilWaitingOnLocks(2);
-			await projectWrites.release();
-
-			await expect(choosing).resolves.toMatchObject({ leadBotId: triage.id });
-			await expect(removing).rejects.toBeInstanceOf(LeadsProjects);
-			expect((await projectsAs(adminId).bots({ projectId: made.id })).map(({ id }) => id)).toEqual([
-				leadId,
-				triage.id,
+			expect(await start("Hello team")).toEqual([]);
+			const scout = await aBot(adminId, "Scout");
+			await manager.addBot({ projectId, botId: leadId });
+			await manager.addBot({ projectId, botId: scout.id });
+			await botsAs(adminId).remove({ botId: leadId });
+			expect(await start("Another update")).toEqual([]);
+			expect(await start(`@${scout.handle} Can you help?`)).toMatchObject([
+				{ request: { botId: scout.id } },
 			]);
 		});
 
-		it("puts a bot back in its project when chosen as lead while being taken out", async () => {
-			const made = await create(adminId, { name: "Suga", slug: "suga" });
-			const triage = await aBot(adminId, "Triage");
-			await repository.addBot(workspaceId, made.id, triage.id);
-			const removing = holdTransaction(
-				Effect.flatMap(ProjectStore.Service, (projects) =>
-					projects.removeBot(workspaceId, made.id, triage.id, adminId),
-				).pipe(Effect.provide(ProjectStore.layer)),
+		it("starts empty, uses its first bot and records only changes to access", async () => {
+			const manager = projectsAs(editorId);
+			const made = await manager.create({ workspace: workspaceId, name: "Launch" });
+			expect(made.leadBotId).toBeNull();
+			const change = { projectId: made.id, botId: leadId };
+			await manager.addBot(change);
+			await manager.addBot(change);
+			expect(await visibleTo(editorId)).toMatchObject([{ leadBotId: leadId }]);
+			await manager.removeBot(change);
+			await manager.removeBot(change);
+			expect(await visibleTo(editorId)).toMatchObject([{ leadBotId: null }]);
+			expect(await manager.bots({ projectId: made.id })).toEqual([]);
+			const changes = await onDatabase((db) =>
+				db
+					.select()
+					.from(projectBotChange)
+					.where(eq(projectBotChange.projectId, made.id))
+					.orderBy(projectBotChange.id),
 			);
-			await removing.held;
+			expect(changes).toMatchObject(
+				[true, false].map((added) => ({ ...change, actorId: editorId, added })),
+			);
+		});
 
-			const choosing = repository.update(workspaceId, made.id, { leadBotId: triage.id });
-			await waitUntilWaitingOnLocks(1);
-			await removing.release();
+		it("requires a Manager to choose a listed replacement before removing the default", async () => {
+			const manager = projectsAs(adminId);
+			const { id: projectId } = await create(adminId, { name: "Sales", slug: "sales" });
+			const { id: botId } = await aBot(editorId, "Triage");
+			const choice = { projectId, changes: { leadBotId: botId } };
+			await expect(manager.update(choice)).rejects.toThrow(ResourceHidden);
+			await manager.addBot({ projectId, botId });
+			await expect(manager.removeBot({ projectId, botId: leadId })).rejects.toThrow(LeadsProjects);
+			await projectsAs(editorId).join({ projectId });
+			await expect(projectsAs(editorId).update(choice)).rejects.toThrow(ActionForbidden);
+			await manager.update(choice);
+			await manager.removeBot({ projectId, botId: leadId });
+			expect(await visibleTo(adminId)).toMatchObject([{ leadBotId: botId }]);
+		});
 
-			await expect(choosing).resolves.toMatchObject({ leadBotId: triage.id });
-			expect((await projectsAs(adminId).bots({ projectId: made.id })).map(({ id }) => id)).toEqual([
-				leadId,
-				triage.id,
+		it("leaves a Private project without a default when the bot is deleted elsewhere", async () => {
+			const manager = projectsAs(adminId);
+			const { id: botId } = await aBot(editorId, "Triage");
+			const { id: projectId } = await manager.create({
+				workspace: workspaceId,
+				name: "Finance",
+				visibility: "private",
+				leadBotId: botId,
+			});
+			await manager.addBot({ projectId, botId: leadId });
+			expect(await visibleTo(editorId)).toEqual([]);
+			await botsAs(editorId).remove({ botId });
+			const other = await aBot(adminId, "Scout");
+			await manager.addBot({ projectId, botId: other.id });
+			expect(await visibleTo(adminId)).toMatchObject([{ leadBotId: null, botCount: 2 }]);
+			expect(await visibleTo(editorId)).toEqual([]);
+			const changes = await onDatabase((db) =>
+				db
+					.select()
+					.from(projectBotChange)
+					.where(eq(projectBotChange.botId, botId))
+					.orderBy(projectBotChange.id),
+			);
+			expect(changes).toMatchObject([
+				{ projectId, actorId: adminId, added: true },
+				{ projectId, actorId: editorId, added: false },
+			]);
+		});
+
+		it("cannot choose a bot at the same time as removing it", async () => {
+			const manager = projectsAs(adminId);
+			const { id: projectId } = await create(adminId, { name: "Launch", slug: "launch" });
+			const { id: botId } = await aBot(adminId, "Triage");
+			await manager.addBot({ projectId, botId });
+			const results = await Promise.allSettled([
+				manager.update({ projectId, changes: { leadBotId: botId } }),
+				manager.removeBot({ projectId, botId }),
+			]);
+			expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+			const listed = await manager.bots({ projectId });
+			expect(await visibleTo(adminId)).toMatchObject([
+				{ leadBotId: listed.some((b) => b.id === botId) ? botId : leadId },
 			]);
 		});
 	});
 
 	it("keeps restricted bots in existing projects without letting them join new ones", async () => {
 		const { id: botId } = await seedBot(workspaceId, {
-			createdById: editorId,
+			createdById: adminId,
 			visibility: "private",
-			members: [editorId],
+			members: [adminId],
 		});
 		const { id: projectId } = await create(editorId, {
 			name: "Finance",
@@ -866,11 +838,11 @@ describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
 			visibility: "private",
 		});
 		const manager = projectsAs(editorId);
-		await expect(manager.addBot({ projectId, botId })).rejects.toBeInstanceOf(
-			ProjectStore.BotNotPublic,
-		);
+		await expect(
+			projectsAs(adminId).create({ workspace: workspaceId, name: "Another", leadBotId: botId }),
+		).rejects.toBeInstanceOf(ProjectStore.BotNotPublic);
 		const choose = (leadBotId: string) => manager.update({ projectId, changes: { leadBotId } });
-		await expect(choose(botId)).rejects.toBeInstanceOf(ProjectStore.BotNotPublic);
+		await expect(choose(botId)).rejects.toBeInstanceOf(ResourceHidden);
 
 		await onDatabase((db) => db.insert(projectBot).values({ workspaceId, projectId, botId }));
 		expect((await choose(botId)).leadBotId).toBe(botId);

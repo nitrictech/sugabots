@@ -40,7 +40,7 @@ export interface Trigger extends Scope {
  * posts the trigger, and queues the run. A trigger with an identity already
  * accepted returns that run again, as a duplicate. Whoever triggers it has
  * already decided that it may run; this checks only that the automation takes
- * the trigger. The run is done by the project's lead bot as it is now, so a
+ * the trigger. The run is done by the project's default bot as it is now, so a
  * project without one runs nothing.
  */
 export const makeAcceptTrigger = Effect.gen(function* () {
@@ -102,6 +102,7 @@ export const makeAcceptTrigger = Effect.gen(function* () {
 					return { runId: existing.id, chatId: existing.chatId, duplicate: true };
 				}
 				const { leadBotId } = definition;
+				if (!leadBotId) return yield* new AutomationTriggerRejected({ reason: "noDefaultBot" });
 
 				// The feed the run is listed in, opened before the run's own chat.
 				yield* chats.openAutomationFeed(definition.automation, leadBotId);

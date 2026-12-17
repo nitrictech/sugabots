@@ -32,6 +32,7 @@ import {
 	membership,
 	message,
 	placedChat,
+	project,
 	projectMember,
 	toolCall,
 	turn,
@@ -934,7 +935,25 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 		).rejects.toThrow(ResourceHidden);
 	});
 
-	it("is run by its project's lead bot, in the project", async () => {
+	it("does not queue a run for another bot when the default is missing", async () => {
+		const { automation } = await automations.create(
+			{ projectId },
+			{ name: "Report", instructions: "Report.", triggers: [] },
+		);
+		await onDatabase((db) =>
+			db.update(project).set({ leadBotId: null }).where(eq(project.id, projectId)),
+		);
+		const input = { projectId, automationId: automation.id };
+		await expect(
+			automations.run({ ...input, requestId: crypto.randomUUID() }),
+		).rejects.toMatchObject({
+			_tag: "AutomationTriggerRejected",
+			reason: "noDefaultBot",
+		});
+		expect(await runsOf(input)).toEqual([]);
+	});
+
+	it("is run by its project's default bot, in the project", async () => {
 		const created = await automations.create(
 			{ projectId },
 			{ name: "Project report", instructions: "Report.", triggers: [] },
@@ -1625,8 +1644,8 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 			expect(undecided).toMatchObject({ approvalStatus: "pending", decidedById: null });
 		});
 
-		it("lets the lead bot's creator and admins decide what a project's run asks, and no other editor or viewer", async () => {
-			// The lead bot is an editor's, and both editors are in the project members made.
+		it("lets the default bot's creator and admins decide what a project's run asks, and no other editor or viewer", async () => {
+			// The default bot is an editor's, and both editors are in the project members made.
 			const creator = await somebody("editor");
 			const otherEditor = await somebody("editor");
 			await onDatabase((db) =>

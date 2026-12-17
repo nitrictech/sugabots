@@ -1816,36 +1816,16 @@ describe("creating a project", () => {
 		fireEvent.click(await within(page).findByRole("button", { name: "New project" }));
 	}
 
-	/** Chooses Customer Research to lead the project the dialog makes. */
-	async function chooseLead(dialog: HTMLElement) {
-		const picker = within(dialog).getByRole("combobox", { name: /^Lead bot/ });
-		fireEvent.click(picker);
-		fireEvent.click(await screen.findByRole("option", { name: /^Customer Research/ }));
-		await waitFor(() => expect(picker.textContent).toContain("Customer Research"));
-	}
-
-	it("asks for a name and a lead bot before it makes a project", async () => {
+	it("creates a project without a bot, picks an unused color and opens it", async () => {
 		onWideScreen();
-		mount("/suga/projects");
-		await openNewProject();
-
-		const dialog = await screen.findByRole("dialog", { name: "New project" });
-		const create = within(dialog).getByRole("button", { name: "Create project" });
-		fireEvent.click(create);
-		await within(dialog).findByText(/Enter a project name/);
-		fireEvent.change(within(dialog).getByLabelText("Project name"), {
-			target: { value: "Platform Team" },
-		});
-		fireEvent.click(create);
-		await within(dialog).findByText("Choose a lead bot.");
-		expect(client.api.projects.create).not.toHaveBeenCalled();
-		await chooseLead(dialog);
-		expect(within(dialog).queryByText("Choose a lead bot.")).toBeNull();
-	});
-
-	it("creates one in a color no other project has, and opens it", async () => {
-		onWideScreen();
-		const made = { ...projects[0], id: "new", name: "Platform", slug: "platform" };
+		const made = {
+			...projects[0],
+			id: "new",
+			name: "Platform",
+			slug: "platform",
+			leadBotId: null,
+			botCount: 0,
+		};
 		client.api.projects.create.mockReturnValue(Effect.succeed(made));
 
 		const { router } = mount("/suga/projects");
@@ -1855,7 +1835,6 @@ describe("creating a project", () => {
 		fireEvent.change(within(dialog).getByLabelText("Project name"), {
 			target: { value: "Platform" },
 		});
-		await chooseLead(dialog);
 
 		client.api.projects.list.mockReturnValue(Effect.succeed([...projects, made]));
 		within(dialog).getByRole("button", { name: "Create project" }).click();
@@ -1869,7 +1848,6 @@ describe("creating a project", () => {
 					color: "plum",
 					visibility: "public",
 					description: null,
-					leadBotId: "0199a3a0-0000-7000-8000-0000000000b1",
 				},
 			});
 		});
@@ -1891,7 +1869,6 @@ describe("creating a project", () => {
 		fireEvent.change(within(dialog).getByLabelText("Project name"), {
 			target: { value: "Sales" },
 		});
-		await chooseLead(dialog);
 		within(dialog).getByRole("button", { name: "Create project" }).click();
 
 		await within(dialog).findByRole("alert");

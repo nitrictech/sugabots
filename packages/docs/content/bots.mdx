@@ -4,15 +4,12 @@ description: Create a bot, choose its model and check who can read its chats and
 ---
 
 A bot is an AI teammate. It needs a model to answer. Instructions are optional.
-In this version each bot has its own chats, files, computer, connectors and
-automations.
 
 <Careful title="Check who can see your work">
 
-A new chat with a public or private bot is shared with everyone who has
-direct access to that bot. That includes the setup chat. Only you can
-open your personal bot's chats. [Check access](#public-private-and-personal)
-before sharing sensitive details.
+Existing bot chats and files can be shared with everyone who has access to
+the bot. This can include the setup chat. Check who can open the chat before
+you send sensitive details. Everyone in a project can read its chats and files.
 
 </Careful>
 
@@ -32,48 +29,25 @@ Owners, admins and editors can make bots. Every member can make a
   [default model](/docs/models#default-model) when one is set. If no models
   are available, ask the workspace's owner or an admin to enable one in
   **Settings → Models**.
-- **Public**, **private** or **personal**: who can talk to it. A public bot
-  can be made private later, and a private bot public, but whether a bot is
-  personal can't be changed afterwards. See [below](#public-private-and-personal).
+- **Personal** or **Shared**. Only you can use a Personal bot. Everyone in
+  the workspace can use a Shared bot and read its instructions. You can't
+  switch between the two later.
 
 A new bot opens in a setup chat: it interviews
 you about the work it's for, then asks you to approve the instructions it wrote
 for itself. You can read and change them afterwards in its settings. A bot
 changes its own instructions only in its own chats, and only once you approve.
 
-## Public, private and personal
+## Who can use a bot?
 
-- A **public** bot is for everyone in the workspace. Anyone can find it, talk to
-  it, and see its chats and files. It can be added to any
-  [project](/docs/projects).
-- A **private** bot is for its members. They can find it, talk to it, and see
-  its chats and files. Viewers can take part in the chats. Members of the bot,
-  except viewers, can add or remove workspace members under the bot's **Settings → Members**.
-  The owner and admins are members automatically. The creator, once a
-  member, stays a member while in the workspace. Removing someone from the bot
-  leaves their project memberships in place. The bot can be
-  added to [private projects](/docs/projects#public-and-private) only, where
-  everyone in the project can talk to it in the project's chats, but not in
-  the bot's own chats unless they're its members too. If you made a bot before
-  the upgrade to projects, [check the membership exception](/docs/upgrading-to-projects#what-changes).
-- A **personal** bot is for its creator alone, and works with their permissions:
-  it can reach whatever they can, in every project they're in, and asks them
-  before it changes anything. Nobody else can talk to it or see its chats, and
-  it can't be shared or added to projects. You manage your own personal bots
-  unless you're a viewer, and your Personal Assistants whatever your role. The workspace's owner and admins can see that it exists,
-  delete it or turn off its automations and connectors. Only you can read its
-  chats.
-
-The workspace's owner and admins can switch a bot between public and private
-in its settings. So can its creator if they can talk to the bot and have a role
-other than viewer. A bot made private stays in its private projects and leaves
-every public project. If it leads one, choose another lead bot there first.
-Making a bot public opens its chats and files to the workspace and clears its
-member list. If you make it private again, add its members back.
-
-Whether a bot is personal is chosen when it's made, and never changes: a public
-or private bot can't be made personal, and a personal bot can't be made public
-or private, since its chats hold what it found with your permissions.
+- A **Shared bot** can work in any [project](/docs/projects). A project
+  Manager can choose it as the default once it's on the project's bot list.
+- A **Personal bot** works for its creator and can't be added to a project.
+  The workspace Owner and Admins can see that it exists, delete it or turn
+  off its automations and connectors. They can't read its chats.
+- **Restricted bots** from earlier versions keep their existing audience.
+  They can still work in projects they already belong to. You can't add
+  them to other projects.
 
 ## What a bot has
 
@@ -87,10 +61,14 @@ or private, since its chats hold what it found with your permissions.
 
 ## Tell it what to do
 
-You can change your Personal Assistant's settings whatever your role, and
-your other personal bots' unless you're a viewer. For a public or
-private bot, the workspace's owner and admins can change its settings, as can
-its creator if they can talk to it and have a role other than viewer.
+The creator of a Shared bot starts as its first Manager. Only its Managers
+can change its settings. They can appoint other Managers and must keep at
+least one. Managing the bot doesn't give you access to a project that uses it.
+
+You can manage your own Personal bots unless you're a viewer. You can manage
+your Personal Assistant whatever your role. For an existing restricted bot,
+the creator, Owner and Admins can change settings if they can use the bot
+directly and aren't viewers.
 
 | Setting | What it's for |
 | --- | --- |
@@ -98,7 +76,7 @@ its creator if they can talk to it and have a role other than viewer.
 | Model | What it thinks with. Each bot can use a different one |
 | Instructions | How it should work. It follows these in every chat and project |
 | Tools | Which built-in tools it may use |
-| Computer use | Whether it may run commands and browse on a computer. The bot's creator, the workspace's owner or an admin can turn it on in the bot's settings. It works while the workspace has an enabled computer provider |
+| Computer use | Whether it may run commands and browse on a computer. It works while the workspace has an enabled computer provider |
 
 <Tip title="Writing instructions">
 
@@ -121,7 +99,7 @@ Never book anything without asking first.
 
 ## Personal Assistants
 
-A **Personal Assistant** is a [personal bot](#public-private-and-personal) that knows
+A **Personal Assistant** is a [personal bot](#who-can-use-a-bot) that knows
 the workspace. Everyone is given one when they join, and anyone can make more,
 say one for each part of their work. Only you can talk to yours or see their
 chats, admins included.
@@ -140,6 +118,7 @@ Sugabots, so you can't edit them, and it keeps its handle and stays personal.
 
 Deleting a bot removes its
 chats, files, connectors, automations and everything on its computer. This
-can't be undone. If it leads a project, choose another lead there before
-deleting it. Delete your last Personal Assistant and you have none until you
+can't be undone. If it was a project's default bot, a project Manager can
+choose a replacement in **Settings → Bots**. Removing a bot from a project's list instead
+keeps the project's chats and files. Delete your last Personal Assistant and you have none until you
 make another.

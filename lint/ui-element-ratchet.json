@@ -175,9 +175,6 @@
 	"packages/web/src/screens/ProjectComputerSettings.tsx": {
 		"<time> classes": 1
 	},
-	"packages/web/src/screens/ProjectSettings.tsx": {
-		"<span> classes": 1
-	},
 	"packages/web/src/screens/ProviderSettings.tsx": {
 		"<div> classes": 2,
 		"<li> classes": 2,

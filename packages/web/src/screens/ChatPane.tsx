@@ -41,7 +41,6 @@ import { ChatMinimap } from "./ChatMinimap.tsx";
 import { ChatNotices } from "./ChatNotices.tsx";
 import { ChatTimeline } from "./ChatTimeline.tsx";
 import { chatItemRevision, mergeChatItems, messagesIn, sendingIds } from "./chat-items.ts";
-import { leadOf } from "./chat-location.ts";
 import { type ChatLogPoint, useChatLogPosition, useChatLogTarget } from "./chat-log-position.ts";
 import { choosesBotsIn, useChatBots, useChatRecipients } from "./chat-recipients.ts";
 import { useChatResolved } from "./chat-resolved.ts";
@@ -296,7 +295,6 @@ export function ChatPane({
 							atLatestPage={!messages.hasPreviousPage}
 							details={details}
 							host={host}
-							lead={leadOf(chatLocation, details)}
 							chatId={chatId}
 							signedIn={signedIn}
 							mentionable={mentionable}

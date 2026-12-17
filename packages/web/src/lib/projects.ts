@@ -78,12 +78,7 @@ export function useUpdateProject(projectId: string) {
 			Effect.runPromise(
 				client.api.projects.update({ params: { projectId }, payload: { changes: input } }),
 			),
-		onSuccess: () =>
-			Promise.all([
-				queries.invalidateQueries({ queryKey: ["projects", workspaceId] }),
-				// A new lead bot joins the project's bots.
-				queries.invalidateQueries({ queryKey: ["project-bots", projectId] }),
-			]),
+		onSuccess: () => queries.invalidateQueries({ queryKey: ["projects", workspaceId] }),
 	});
 }
 

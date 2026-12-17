@@ -62,11 +62,19 @@ export function resourcePermissions(owner: ResourceOwner): ResourcePermissions {
 
 /**
  * The bot that works on the owner's chats and runs its automations: a bot
- * itself, or a project's lead bot. Undefined until the roster has it.
+ * itself, or a project's default bot. Undefined until the roster has it.
  */
-export function useLeadBot(owner: ResourceOwner): Bot | undefined {
+export function useDefaultBot(owner: ResourceOwner): Bot | undefined {
 	const lead = useBot("project" in owner ? owner.project.leadBotId : null);
 	return "bot" in owner ? owner.bot : lead;
+}
+
+/** A missing default is distinct from a bot whose details are still loading. */
+export function automationBotProblem(owner: ResourceOwner) {
+	if ("bot" in owner || owner.project.leadBotId !== null) return;
+	return owner.project.botCount === 0
+		? "Add a bot to this project to run automations."
+		: "A project Manager needs to choose a default bot before automations can run.";
 }
 
 /** One of the pages a bot and a project each have. */

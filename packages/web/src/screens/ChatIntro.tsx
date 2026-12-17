@@ -101,6 +101,11 @@ function ProjectChatIntro({ project, name }: { project: Project; name: string })
 				<ProjectInitial project={project} />
 				In {project.name}
 			</Text>
+			{project.leadBotId === null && project.botCount !== 0 && (
+				<Text as="p" tone="muted" size="sm">
+					Mention a bot to get a reply. This project has no default bot.
+				</Text>
+			)}
 		</div>
 	);
 }

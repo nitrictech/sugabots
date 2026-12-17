@@ -79,7 +79,7 @@ export type ProjectPermission =
 	 * you. A viewer reads and takes part, and changes nothing.
 	 */
 	| "project.change"
-	/** Change its name, address, colour, description, visibility and lead bot. */
+	/** Change its name, address, colour, description, visibility and default bot. */
 	| "project.update"
 	| "project.delete"
 	/** Rename its chats, and delete the files made in them. */

@@ -139,8 +139,8 @@ export const defaultProjectOf = (botId: string) =>
 
 /**
  * The projects of the workspace `workspaceId` that `memberId` is in, and the
- * public ones they could join, by name, as they see them, each with its lead's
- * handle, read with it. Each says how many members and bots are in it where
+ * public ones they could join, by name, as they see them, with the default bot's
+ * handle when one is set. Each says how many members and bots are in it where
  * they may list them, as its own lists would.
  */
 export const projectsListedTo = (workspaceId: string, memberId: string) =>

@@ -7,11 +7,9 @@ import {
 	slugify,
 } from "./projects.ts";
 
-const leadBotId = "0199a3a0-0000-7000-8000-0000000000b1";
-
 describe("project request contracts", () => {
 	it("trims names and rejects blank or oversized values", () => {
-		const named = (name: string) => ({ name, leadBotId });
+		const named = (name: string) => ({ name });
 		expect(Schema.decodeSync(newProjectSchema)(named("  Sales  ")).name).toBe("Sales");
 		expect(Result.isSuccess(Schema.decodeResult(newProjectSchema)(named("   ")))).toBe(false);
 		expect(
@@ -22,12 +20,6 @@ describe("project request contracts", () => {
 		expect(
 			Schema.decodeSync(newProjectSchema)(named(` ${"x".repeat(PROJECT_NAME_MAX_LENGTH)} `)).name,
 		).toHaveLength(PROJECT_NAME_MAX_LENGTH);
-	});
-
-	it("needs a lead bot for a new project", () => {
-		expect(Result.isFailure(Schema.decodeUnknownResult(newProjectSchema)({ name: "Sales" }))).toBe(
-			true,
-		);
 	});
 
 	it("validates project updates", () => {

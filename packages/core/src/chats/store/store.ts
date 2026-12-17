@@ -73,9 +73,7 @@ import {
  */
 export interface Interface {
 	/**
-	 * Starts a chat in the project, called `title`, with `startedById` and the
-	 * project's lead bot in it, and announces it. In a bot's default project
-	 * the lead bot is that bot.
+	 * Starts and announces a chat with its creator and the project's default bot, if any.
 	 */
 	readonly startChat: (placement: NewChat) => Effect.Effect<schema.PlacedChatRow>;
 	/**
@@ -106,11 +104,11 @@ export interface Interface {
 	) => Effect.Effect<void>;
 	/**
 	 * The automation's feed, where each of its runs posts, created on first use
-	 * with its project's lead bot in it.
+	 * with its project's default bot if one is set.
 	 */
 	readonly openAutomationFeed: (
 		owned: Pick<schema.AutomationRow, "id" | "workspaceId" | "name">,
-		leadBotId: string,
+		leadBotId: string | null,
 	) => Effect.Effect<schema.PlacedChatRow>;
 	/**
 	 * Posts a member's message with the files they attach, making them a
@@ -354,11 +352,6 @@ export const make = Effect.gen(function* () {
 		]);
 	});
 
-	/**
-	 * Starts a project's chat, with the member who started it in it, and the
-	 * project's lead bot, which answers it by default: in a bot's default
-	 * project, the bot.
-	 */
 	const insertProjectChat = (input: NewChat, recipientBotId?: string) =>
 		Effect.gen(function* () {
 			const created = yield* insertChat({
@@ -383,11 +376,14 @@ export const make = Effect.gen(function* () {
 					.limit(1),
 			);
 			if (!led) return yield* Effect.die(new Error("The chat's project no longer exists"));
+			const botId = recipientBotId ?? led.leadBotId;
 			yield* query((db) =>
-				db.insert(chatParticipant).values([
-					{ chatId: created.id, memberId: input.startedById },
-					{ chatId: created.id, botId: recipientBotId ?? led.leadBotId },
-				]),
+				db
+					.insert(chatParticipant)
+					.values([
+						{ chatId: created.id, memberId: input.startedById },
+						...(botId ? [{ chatId: created.id, botId }] : []),
+					]),
 			);
 			return yield* placedById(created.id);
 		});
@@ -714,9 +710,10 @@ export const make = Effect.gen(function* () {
 								.returning({ chatId: automationFeed.chatId }),
 						);
 						if (opened) {
-							yield* query((db) =>
-								db.insert(chatParticipant).values({ chatId: created.id, botId: leadBotId }),
-							);
+							if (leadBotId)
+								yield* query((db) =>
+									db.insert(chatParticipant).values({ chatId: created.id, botId: leadBotId }),
+								);
 							return yield* placedById(created.id);
 						}
 						yield* discardChat(created.id);

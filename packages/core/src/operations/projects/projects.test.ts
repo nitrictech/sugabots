@@ -103,7 +103,7 @@ describe("the projects operations, beyond who may call them", () => {
 		).rejects.toMatchObject({ _tag: "NotInProject" });
 	});
 
-	it("hides a bot the member can't reach, as a project's lead or a bot added to it, and refuses their own personal bot", async () => {
+	it("keeps Personal bots out of projects without revealing another member's bot", async () => {
 		const erinsPersonal = await seedBot(a.workspace, {
 			createdById: a.erin,
 			visibility: "personal",

@@ -48,7 +48,7 @@ export const BotWithoutAModel = meta.story({
 	},
 });
 
-/** InAProject is a project's chat, where a message goes to the project's lead bot unless it names others. */
+/** InAProject is a project's chat, where a message goes to the project's default bot unless it names others. */
 export const InAProject = meta.story({
 	beforeEach({ msw }) {
 		msw.use(...appHandlers());

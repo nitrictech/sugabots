@@ -11,7 +11,7 @@ const reviewer = "0199a3a0-0000-7000-8000-000000000005";
 const scout = "0199a3a0-0000-7000-8000-000000000009";
 
 const projectBots = [
-	{ id: lead, handle: "lead-bot" },
+	{ id: lead, handle: "default-bot" },
 	{ id: reviewer, handle: "reviewer" },
 	{ id: scout, handle: "scout" },
 ];
@@ -79,7 +79,7 @@ describe("a member's message in a project's chat", () => {
 	});
 
 	it("goes to the lead when it mentions the lead", () => {
-		expect(floorOf(input({ content: "@lead-bot can you check?" }))).toEqual(
+		expect(floorOf(input({ content: "@default-bot can you check?" }))).toEqual(
 			turns({ botId: lead, reason: "mention" }),
 		);
 	});
@@ -94,12 +94,12 @@ describe("a member's message in a project's chat", () => {
 describe("a member's message in an automation's feed", () => {
 	const feed = (content: string): FloorInput => input({ chatKind: "automation_feed", content });
 
-	it("goes to the project's lead bot, not to the bots mentioned", () => {
+	it("goes to the project's default bot, not to the bots mentioned", () => {
 		// Mentions bring in no other bot here.
 		expect(floorOf(feed("@reviewer and @scout, thoughts?"))).toEqual(
 			turns({ botId: lead, reason: "default" }),
 		);
-		expect(floorOf(feed("@lead-bot can you check?"))).toEqual(
+		expect(floorOf(feed("@default-bot can you check?"))).toEqual(
 			turns({ botId: lead, reason: "mention" }),
 		);
 	});

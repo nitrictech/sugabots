@@ -79,7 +79,7 @@ export interface Interface {
 	/**
 	 * Starts a chat for the member in the project `reach` is about, for
 	 * everyone in it, titled from its first message, which whoever has the
-	 * floor answers: the lead bot, unless it mentions others. A bot's chats are
+	 * floor answers: the default bot, unless it mentions others. A bot's chats are
 	 * started in its default project. Refused when a bot given the floor has
 	 * no model. Starting it again with the same message returns the chat it
 	 * started. Files are added once it has started, since an upload belongs to

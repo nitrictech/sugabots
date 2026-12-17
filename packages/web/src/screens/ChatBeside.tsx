@@ -12,7 +12,7 @@ import { useLeave } from "@/lib/back-navigation.ts";
 import { chatFileUrl } from "@/lib/chat-files.ts";
 import { type ChatLocation, placeBot } from "@/lib/chats.ts";
 import { fileKey, useFiles } from "@/lib/files.ts";
-import { resourceProjectId, useLeadBot } from "@/lib/resource-owner.tsx";
+import { resourceProjectId, useDefaultBot } from "@/lib/resource-owner.tsx";
 import { AutomationPanel } from "./AutomationPanel.tsx";
 import { AutomationsStage, type AutomationsView } from "./AutomationsStage.tsx";
 import type { ChatPlace } from "./ChatHeader.tsx";
@@ -64,7 +64,7 @@ export function ChatBeside({
 	const queries = useQueryClient();
 	const { pathname } = useLocation();
 	const bot = placeBot(owner);
-	const lead = useLeadBot(owner);
+	const lead = useDefaultBot(owner);
 	const detailsOpen = !staged && place.kind === "own" && place.detailsOpen && !details.automation;
 	const projectFiles = useFiles(resourceProjectId(owner), detailsOpen);
 	const closeStage = () => onStagedChange(undefined);

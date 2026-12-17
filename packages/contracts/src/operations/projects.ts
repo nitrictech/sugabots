@@ -101,7 +101,7 @@ export const projectsContracts = {
 	}),
 	"projects.create": OperationContract.make("projects.create", {
 		description:
-			"Make a project with its creator as the first Manager. Choose a Shared bot to lead it. Workspace members can find and join Public projects. Only members can find Private projects.",
+			"Make a project with its creator as the first Manager. Optionally include a Shared bot as its default. Workspace members can find and join Public projects. Only members can find Private projects.",
 		input: Schema.Struct({
 			workspace: workspaceIdOrSlugSchema.annotate({
 				description: "The workspace's id or address.",
@@ -123,7 +123,7 @@ export const projectsContracts = {
 	}),
 	"projects.update": OperationContract.make("projects.update", {
 		description:
-			"Change a project's name, address, color, description, visibility or lead bot. Remove existing restricted bots before making a project Public.",
+			"Change a project's name, address, color, description, visibility or default bot. Choose from bots already in the project. Remove existing restricted bots before making a project Public.",
 		input: Schema.Struct({ projectId: uuidSchema, changes: projectUpdateSchema }),
 		output: projectSchema,
 		errors: [
@@ -139,8 +139,7 @@ export const projectsContracts = {
 		http: { kind: "offered", method: "PATCH", path: "/projects/:projectId" },
 		botLoop: {
 			kind: "heldBack",
-			reason:
-				"No tool changes a project's settings, and its visibility and lead change who reaches it, which a bot may change only in member bounds.",
+			reason: "Project Managers choose the default bot and visibility in project settings.",
 		},
 	}),
 	"projects.remove": OperationContract.make("projects.remove", {
@@ -255,7 +254,8 @@ export const projectsContracts = {
 		botLoop: changesReachForMember("add_bot_to_project"),
 	}),
 	"projects.removeBot": OperationContract.make("projects.removeBot", {
-		description: "Take a bot out of a project. Its lead bot stays until another is chosen.",
+		description:
+			"Take a bot out of a project. When removing the default, choose another first if other bots remain.",
 		input: Schema.Struct({ projectId: uuidSchema, botId: uuidSchema }),
 		output: Schema.Void,
 		errors: [...refusals, LeadsProjects],

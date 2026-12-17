@@ -40,7 +40,7 @@ export function useChatBots(owner: ResourceOwner, runBotId?: string) {
 
 	// A past run's bot may have left the project. Only the current lead must still belong.
 	return {
-		records: !runBotId && !lead ? undefined : bots,
+		records: !runBotId && leadId && !lead ? undefined : bots,
 		projectBots,
 		lead,
 		pending: isFetching,
@@ -142,7 +142,7 @@ export function useChatRecipients({
 
 /**
  * Whether the member chooses which bots answer a message: in a
- * project's chat with more than its lead bot, as the floor gives each bot a
+ * project's chat with more than its default bot, as the floor gives each bot a
  * message names, or replies to, its turn. With the lead alone, as in a bot's own
  * chats, the lead answers whichever it is, so there is nothing to choose;
  * and in an automation's feed only the lead ever answers.
@@ -159,7 +159,7 @@ export function choosesBotsIn(
  * as the server decides it once the message is sent:
  * - `bots`: in a chat, the project's bots the message mentions, else the one
  *   it replies to; each must reply.
- * - `lead`: the project's lead bot, which must reply.
+ * - `lead`: the project's default bot, which must reply.
  * - `leadMayReply`: in a chat, the draft mentions only members, so the lead reads
  *   it and either replies or reacts 👀.
  * - `leadWontReply`: in an automation's feed, the draft mentions only members.
