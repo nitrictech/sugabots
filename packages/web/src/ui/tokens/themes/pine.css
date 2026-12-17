@@ -1,0 +1,27 @@
+.dark[data-theme="pine"] {
+	--background: #101e1b;
+	--foreground: #edf7ef;
+	--card: #182a25;
+	--popover: #1d332c;
+	--primary: #bce990;
+	--primary-foreground: #142d1e;
+	--secondary: #29443a;
+	--muted: #213931;
+	--muted-foreground: #b4cfc1;
+	--accent: #284b3e;
+	--accent-foreground: #d8f9c5;
+	--border: #344d43;
+	--input: #6a8b7b;
+	--ring: var(--primary);
+
+	--sidebar: #173129;
+	--sidebar-foreground: #eaf8e7;
+	--sidebar-accent: #2c5444;
+	--sidebar-border: #335246;
+
+	--chart-1: var(--primary);
+	--chart-2: #4ac7aa;
+	--chart-3: #93c7ff;
+	--chart-4: #ffbb79;
+	--chart-5: #d4b2ff;
+}

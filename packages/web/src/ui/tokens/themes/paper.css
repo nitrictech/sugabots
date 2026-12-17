@@ -1,0 +1,31 @@
+:root:not(.dark):not([data-theme]),
+:root:not(.dark)[data-theme="paper"] {
+	--background: #ffffff;
+	--foreground: #171613;
+	--card: #ffffff;
+	--popover: #ffffff;
+	--primary: #292722;
+	--primary-foreground: #fffaf1;
+	--secondary: #f5f3ee;
+	--muted: #f7f5f1;
+	--muted-foreground: #635f57;
+	--accent: #f7e7d7;
+	--accent-foreground: #782c0f;
+	--border: #e7e5df;
+	--input: #918c81;
+	--ring: #a83f17;
+
+	--sidebar: #f7f5ef;
+	--sidebar-foreground: var(--foreground);
+	--sidebar-accent: #ffdfbf;
+	--sidebar-accent-foreground: #4e2915;
+	--sidebar-border: #e4e0d6;
+	--rail: #efe5d1;
+	--rail-border: #d9ccb5;
+
+	--chart-1: #a83f17;
+	--chart-2: #f2632b;
+	--chart-3: #257463;
+	--chart-4: #446da6;
+	--chart-5: #906800;
+}

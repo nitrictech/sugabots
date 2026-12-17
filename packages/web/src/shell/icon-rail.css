@@ -1,0 +1,21 @@
+/* The icon sidebar of shadcn's nested sidebars, as its sidebar-09 block sizes it (its `w-[calc(var(--sidebar-width-icon)+1px)]`). */
+@utility w-sidebar-icon-rail {
+	width: calc(var(--sidebar-width-icon) + 1px);
+}
+
+:root:not(.dark) [data-icon-rail] {
+	--sidebar: var(--rail);
+	--sidebar-border: var(--rail-border);
+	--border: var(--sidebar-border);
+}
+
+/* Keep the current place distinct from a hovered tile, even on a tinted rail. */
+[data-icon-rail] [data-sidebar="menu-item"]:has([aria-current="page"])::before {
+	content: "";
+	position: absolute;
+	inset-block: 0.375rem;
+	inset-inline-start: -0.5rem;
+	width: 0.25rem;
+	border-radius: var(--radius-sm);
+	background: var(--sidebar-ring);
+}

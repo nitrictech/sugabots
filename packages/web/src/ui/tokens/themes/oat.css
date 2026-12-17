@@ -1,0 +1,30 @@
+:root:not(.dark)[data-theme="oat"] {
+	--background: #faf8f2;
+	--foreground: #171613;
+	--card: #ffffff;
+	--popover: #ffffff;
+	--primary: #252421;
+	--primary-foreground: #fff8ea;
+	--secondary: #f1ecdf;
+	--muted: #fbf4e8;
+	--muted-foreground: #514b41;
+	--accent: #ffdcc0;
+	--accent-foreground: #782c0f;
+	--border: #e3dccd;
+	--input: #97896f;
+	--ring: #a83f17;
+
+	--sidebar: #efe5d1;
+	--sidebar-foreground: #22211d;
+	--sidebar-accent: #ffae72;
+	--sidebar-accent-foreground: #4e2915;
+	--sidebar-border: #d9ccb5;
+	--rail: #e5d5b6;
+	--rail-border: #c9b691;
+
+	--chart-1: #a83f17;
+	--chart-2: #f2632b;
+	--chart-3: #257463;
+	--chart-4: #446da6;
+	--chart-5: #906800;
+}
