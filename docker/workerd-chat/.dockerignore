@@ -1,0 +1,4 @@
+*
+!config.capnp
+!dist/worker.js
+!node_modules/@cloudflare/workerd-linux-64/bin/workerd
