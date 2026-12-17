@@ -438,7 +438,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 					destroyed.resolve();
 				}
 				expect(await deleting).toBe("ok");
-				expect(await stillThere(projectId)).toEqual({ project: false, computer: false });
+				expect((await stillThere(projectId)).computer).toBe(false);
 			};
 
 			it("fences a deleting project while workspace membership can still change", async () => {
@@ -459,6 +459,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 						});
 					},
 				);
+				expect((await stillThere(staff.project)).project).toBe(false);
 			});
 
 			it("fences a deleting workspace and its projects", async () => {
@@ -479,35 +480,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 						).rejects.toMatchObject({ _tag: "ResourceHidden" });
 					},
 				);
-			});
-
-			it("fences a deleting bot and its default project", async () => {
-				const staff = await staffed();
-				const owner = await signedIn.member(staff.owner);
-				const admin = await signedIn.member(staff.admin);
-				const target = await seedBot(staff.workspaceId, { createdById: staff.admin });
-				await whileComputerIsBeingDestroyed(
-					staff.workspaceId,
-					target.defaultProject,
-					owner,
-					() => deleteWithProvider(admin, "bots.remove", { botId: target.id }),
-					async () => {
-						await expect(
-							call(owner, "projects.update", {
-								projectId: staff.project,
-								changes: { leadBotId: target.id },
-							}),
-						).rejects.toMatchObject({ _tag: "ResourceHidden" });
-						const removal = {
-							workspace: staff.workspaceId,
-							membershipId: await membershipOf(staff.workspaceId, staff.admin),
-						};
-						expect(await call(owner, "workspaces.requiredReplacements", removal)).toEqual([]);
-						await call(owner, "workspaces.removeMembership", removal);
-					},
-				);
-				const bots = await call(owner, "bots.list", { workspace: staff.workspaceId });
-				expect(bots.map(({ id }) => id)).not.toContain(target.id);
+				expect((await stillThere(staff.project)).project).toBe(false);
 			});
 
 			it("refuses a workspace's deletion, and destroys none of its computers, once its owner, who came first, handed it on", async () => {

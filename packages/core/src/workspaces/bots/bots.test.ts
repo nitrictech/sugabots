@@ -10,19 +10,13 @@ import { ActionForbidden, ResourceHidden } from "@sugabots/contracts/errors/proo
 import { ModelNotEnabled } from "@sugabots/contracts/errors/providers";
 import type { InputOf, RequestOperationName } from "@sugabots/contracts/operations";
 import { and, eq } from "drizzle-orm";
-import { type Context, Effect, Layer } from "effect";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { seedBot, seedModelProvider } from "../../authentication/seed.test-support.ts";
-import { Turns } from "../../chats/turns/turns.ts";
-import { Computers } from "../../computers/computers.ts";
-import { ProjectComputers } from "../../computers/project-computers.ts";
-import { EventOutbox } from "../../database/events/outbox.ts";
 import { bot, membership, pinnedBot, user } from "../../database/schema.ts";
 import {
 	closeDatabase,
 	onDatabase,
 	type Promised,
-	runOnPostgres,
 	servedOnPostgres,
 } from "../../database/testing.ts";
 import {
@@ -31,16 +25,10 @@ import {
 	createTestWorkspace,
 	createWorkspaceFixture,
 } from "../../database/workspace.test-support.ts";
-import { remove } from "../../operations/bots/remove.ts";
 import { type CallOperation, servedOperations } from "../../operations/testing.ts";
 import type { UserSession } from "../../principal.ts";
 import { authenticators, principals } from "../../proofs/world.test-support.ts";
-import { unimplemented } from "../../testing.ts";
-import { Membership } from "../membership/membership.ts";
-import { defaultProjectOf } from "../projects/project-reads.ts";
-import { Projects } from "../projects/projects.ts";
 import { BotStore } from "./bot-store.ts";
-import { Bots } from "./bots.ts";
 import { STARTER_BOT_INSTRUCTIONS } from "./starter-bot-instructions.ts";
 import { StarterBots } from "./starter-bots.ts";
 
@@ -59,21 +47,10 @@ describe.skipIf(!process.env.DATABASE_URL)("administering bots", () => {
 	let starterBots: Promised<StarterBots.Interface>;
 	let callOperation: CallOperation;
 	let signIn: (memberId: string) => Promise<UserSession>;
-	/** The `Bots` service over a computer provider these cases control. */
-	let deletionServices: Context.Context<
-		| Bots.Service
-		| Membership.Service
-		| Projects.Service
-		| ProjectComputers.Service
-		| Turns.ApprovalWithdrawals.Service
-	>;
 	/** The bots operations as the workspace's administrator. */
 	let administration: ReturnType<typeof botsAs>;
 	let workspaceId: string;
 	let creatorId: string;
-	/** The projects whose computers were destroyed, in order. */
-	let destroyedComputers: string[] = [];
-	let providerReachable = true;
 
 	beforeAll(async () => {
 		bots = await servedOnPostgres(BotStore.Service, BotStore.layer);
@@ -81,36 +58,6 @@ describe.skipIf(!process.env.DATABASE_URL)("administering bots", () => {
 		callOperation = await servedOperations();
 		const signedIn = principals(await authenticators());
 		signIn = (memberId) => signedIn.member(memberId);
-		deletionServices = await runOnPostgres(
-			Effect.context<
-				| Bots.Service
-				| Membership.Service
-				| Projects.Service
-				| ProjectComputers.Service
-				| Turns.ApprovalWithdrawals.Service
-			>().pipe(
-				Effect.provide([
-					Bots.layer.pipe(
-						Layer.provide(Layer.succeed(EventOutbox.Service, { publish: () => Effect.void })),
-					),
-					unimplemented(Membership.Service),
-					unimplemented(Turns.ApprovalWithdrawals.Service, {
-						afterAccessChange: () => Effect.void,
-					}),
-					unimplemented(Projects.Service),
-					unimplemented(ProjectComputers.Service, {
-						destroy: ({ project }) =>
-							providerReachable
-								? Effect.sync(() => {
-										destroyedComputers.push(project.value);
-									})
-								: Effect.fail(
-										new Computers.Unavailable({ provider: "opensandbox", cause: "unreachable" }),
-									),
-					}),
-				]),
-			),
-		);
 	});
 
 	/** The bots operations, each called for `memberId` signed in, by the names these cases use. */
@@ -142,18 +89,6 @@ describe.skipIf(!process.env.DATABASE_URL)("administering bots", () => {
 		};
 	};
 
-	/**
-	 * Deletes the bot `botId` for `memberId`, its manager, with a computer provider the test controls.
-	 */
-	const removeWithComputer = async (memberId: string, botId: string) => {
-		const principal = await signIn(memberId);
-		return runOnPostgres(
-			remove
-				.run(principal, { botId }, { kind: "request" })
-				.pipe(Effect.provideContext(deletionServices)),
-		);
-	};
-
 	/** The bot `botId` as the workspace's bots list shows it to `as`. */
 	const listedTo = async (as: ReturnType<typeof botsAs>, botId: string) =>
 		(await as.list({ workspace: workspaceId })).find((one) => one.id === botId);
@@ -163,8 +98,6 @@ describe.skipIf(!process.env.DATABASE_URL)("administering bots", () => {
 	});
 
 	beforeEach(async () => {
-		destroyedComputers = [];
-		providerReachable = true;
 		const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 		const {
 			workspace: space,
@@ -342,27 +275,6 @@ describe.skipIf(!process.env.DATABASE_URL)("administering bots", () => {
 		expect(
 			(await asEditor.update({ botId: own.id, changes: { usesComputer: false } })).usesComputer,
 		).toBe(false);
-	});
-
-	it("destroys a deleted bot's computer, and keeps the bot when its provider can't be reached", async () => {
-		const made = await administration.create({
-			workspace: workspaceId,
-			bot: { name: "Builder", model: OFFERED },
-		});
-
-		providerReachable = false;
-		await expect(removeWithComputer(creatorId, made.id)).rejects.toMatchObject({
-			_tag: "ComputerUnavailable",
-		});
-		expect(
-			await onDatabase((db) => db.select({ id: bot.id }).from(bot).where(eq(bot.id, made.id))),
-		).toEqual([{ id: made.id }]);
-
-		providerReachable = true;
-		const ownProject = await runOnPostgres(defaultProjectOf(made.id));
-		await removeWithComputer(creatorId, made.id);
-		expect(destroyedComputers).toEqual([ownProject]);
-		expect(await onDatabase((db) => db.select().from(bot).where(eq(bot.id, made.id)))).toEqual([]);
 	});
 
 	it("pins a bot to the actor's sidebar and takes it off again", async () => {
@@ -579,9 +491,7 @@ describe.skipIf(!process.env.DATABASE_URL)("administering bots", () => {
 				administration.update({ botId: made.id, changes: { name: "Journal" } }),
 			).rejects.toBeInstanceOf(ResourceHidden);
 			await administration.remove({ botId: made.id });
-			expect(await onDatabase((db) => db.select().from(bot).where(eq(bot.id, made.id)))).toEqual(
-				[],
-			);
+			expect(await listedTo(administration, made.id)).toBeUndefined();
 		});
 
 		it("limits an editor to using a Shared bot and keeps a Personal bot exclusive to its creator", async () => {

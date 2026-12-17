@@ -1,4 +1,4 @@
-import type { Bot, ChatDetails } from "@sugabots/contracts";
+import { type Bot, botLabel, type ChatDetails } from "@sugabots/contracts";
 import { isApiFailure } from "@sugabots/sdk";
 import {
 	createRoute,
@@ -8,7 +8,7 @@ import {
 	useMatchRoute,
 	useRouter,
 } from "@tanstack/react-router";
-import { botsQuery, useBotAtAddress, useOpenBot } from "@/lib/bots.ts";
+import { botsQuery, deletedBotNotice, useBotAtAddress, useOpenBot } from "@/lib/bots.ts";
 import { chatQuery } from "@/lib/chat-query.ts";
 import { CHAT_NOT_FOUND_REASON, prefetchChat, useBotChatPlace } from "@/lib/chats.ts";
 import { API_DID_NOT_ANSWER } from "@/lib/failure.ts";
@@ -24,6 +24,7 @@ import { OwnerNotFound } from "@/shell/OwnerNotFound.tsx";
 import { EmptyPage } from "@/shell/Page.tsx";
 import { Panes } from "@/shell/Shell.tsx";
 import { Splash } from "@/shell/Splash.tsx";
+import { EmptyState } from "@/ui/patterns/empty-state.tsx";
 import {
 	ChatPage,
 	ChatScreen,
@@ -81,12 +82,12 @@ function BotRoute() {
 	const { resources } = bot.permissions;
 	const seesAutomations = resources.manageAutomations || resources.pauseAutomations;
 	const seesConnectors =
-		resources.manageConnectors || (!bot.permissions.talk && resources.openSettings);
+		resources.manageConnectors || (!resources.readHistory && resources.openSettings);
 	const managing =
 		(seesAutomations && onAutomations) ||
 		(seesConnectors && onConnectors) ||
 		(resources.openSettings && onSettings);
-	if (!bot.permissions.talk && !managing) {
+	if (!resources.readHistory && !managing) {
 		return (
 			<Panes>
 				<EmptyPage
@@ -152,6 +153,13 @@ export const botNewChatRoute = createRoute({
 
 /** Starting a chat with `bot` from its first message. */
 function BotNewChat({ bot }: { bot: Bot }) {
+	if (bot.deleted)
+		return (
+			<EmptyState title={botLabel(bot)}>
+				{deletedBotNotice(bot.name)} {bot.name} can no longer reply or run automations. No other bot
+				gets access to your work.
+			</EmptyState>
+		);
 	return <NewChatPage key={bot.id} owner={{ bot }} />;
 }
 

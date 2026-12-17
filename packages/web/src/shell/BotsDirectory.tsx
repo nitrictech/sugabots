@@ -1,5 +1,6 @@
 import { Bot as BotIcon, Pin, PinOff } from "@nitric/suga-icons";
 import type { Bot } from "@sugabots/contracts";
+import { botLabel } from "@sugabots/contracts";
 import { Link } from "@tanstack/react-router";
 import { isOwnAssistant, ownAssistants, useBots, usePinBot, whoseBot } from "@/lib/bots.ts";
 import { failureMessage } from "@/lib/failure.ts";
@@ -90,7 +91,7 @@ function BotRow({
 	onPin?: (pinned: boolean) => void;
 	pinning?: boolean;
 }) {
-	const usable = bot.permissions.talk;
+	const usable = bot.permissions.talk || (bot.deleted && bot.permissions.resources.readHistory);
 	const link = usable
 		? botLink(bot)
 		: bot.permissions.resources.openSettings
@@ -100,7 +101,7 @@ function BotRow({
 		<DirectoryRow
 			icon={<BotAvatar color={bot.color} eyes={bot.eyes} shape={bot.shape} size={24} />}
 			render={link ? <Link {...link} /> : undefined}
-			name={bot.name}
+			name={botLabel(bot)}
 			details={
 				bot.assistant
 					? usable
@@ -113,14 +114,14 @@ function BotRow({
 										? usable
 											? "Personal"
 											: whoseBot(bot, "personal bot")
-										: bot.visibility === "private" && "Restricted",
+										: bot.visibility === "private" && "Private",
 									bot.description,
 								]}
 							/>
 						)
 			}
 			actions={
-				!usable ? null : onPin ? (
+				!usable || bot.deleted ? null : onPin ? (
 					<IconButton
 						label={bot.pinned ? `Unpin ${bot.name}` : `Pin ${bot.name}`}
 						size="icon-sm"

@@ -1022,6 +1022,7 @@ describe("a bot's automations", () => {
 						talk: false,
 						resources: {
 							...bot.permissions.resources,
+							readHistory: false,
 							manageAutomations: false,
 							pauseAutomations: true,
 							runAutomations: false,

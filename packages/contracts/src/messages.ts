@@ -12,7 +12,7 @@ import {
 	automationTriggerAuthorSchema,
 	runSchema,
 } from "./automations.ts";
-import { type Bot, botColorSchema, botEyesSchema, botShapeSchema } from "./bots.ts";
+import { type Bot, botColorSchema, botEyesSchema, botLabel, botShapeSchema } from "./bots.ts";
 import { emailSchema } from "./email.ts";
 import { approvalSettingsChangeSchema } from "./errors/approvals.ts";
 import { FILE_WRITING_TOOLS, fileWrittenSchema } from "./files.ts";
@@ -97,6 +97,7 @@ export type MemberParticipant = typeof memberParticipantSchema.Type;
 
 export const botParticipantSchema = Schema.Struct({
 	kind: Schema.Literal("bot"),
+	deleted: Schema.optional(Schema.Boolean),
 	id: uuidSchema,
 	name: Schema.String,
 	handle: Schema.String,
@@ -111,6 +112,7 @@ export type BotParticipant = typeof botParticipantSchema.Type;
 export function botParticipantOf(bot: Bot): BotParticipant {
 	return {
 		kind: "bot",
+		...(bot.deleted && { deleted: true }),
 		id: bot.id,
 		name: bot.name,
 		handle: bot.handle,
@@ -134,7 +136,8 @@ export type MessageAuthor = typeof messageAuthorSchema.Type;
 
 /** Who wrote a message, by name: an automation's trigger goes by the automation's. */
 export function messageAuthorName(author: MessageAuthor): string {
-	return author.kind === "automation_trigger" ? author.automationName : author.name;
+	if (author.kind === "automation_trigger") return author.automationName;
+	return author.kind === "bot" ? botLabel(author) : author.name;
 }
 
 const textPartSchema = Schema.Struct({ type: Schema.Literal("text"), text: Schema.String });

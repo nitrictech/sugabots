@@ -31,7 +31,8 @@ export const botConnectorsRoute = createRoute({
 	component: () => {
 		const signInError = useSignInErrorOnce(botConnectorsRoute);
 		const owner = useBotRouteOwner();
-		if (owner && !owner.bot.permissions.talk) return <BotConnectorRestrictions bot={owner.bot} />;
+		if (owner && !owner.bot.permissions.resources.readHistory)
+			return <BotConnectorRestrictions bot={owner.bot} />;
 		return owner ? <ConnectorsPage owner={owner} signInError={signInError} /> : null;
 	},
 });
@@ -42,7 +43,8 @@ export const botNewConnectorRoute = createRoute({
 	loader: () => NewConnector.preload(),
 	component: () => {
 		const owner = useBotRouteOwner();
-		if (owner && !owner.bot.permissions.talk) return <BotConnectorRestrictions bot={owner.bot} />;
+		if (owner && !owner.bot.permissions.resources.readHistory)
+			return <BotConnectorRestrictions bot={owner.bot} />;
 		return owner ? <NewConnector owner={owner} /> : null;
 	},
 });
@@ -55,7 +57,8 @@ export const botConnectorRoute = createRoute({
 	component: () => {
 		const { connector } = botConnectorRoute.useParams();
 		const owner = useBotRouteOwner();
-		if (owner && !owner.bot.permissions.talk) return <BotConnectorRestrictions bot={owner.bot} />;
+		if (owner && !owner.bot.permissions.resources.readHistory)
+			return <BotConnectorRestrictions bot={owner.bot} />;
 		return owner ? <ConnectorsPage owner={owner} connectorId={connector} /> : null;
 	},
 });

@@ -81,7 +81,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 		 * was withdrawn: the approval is gone, or so is the asker's sight of it.
 		 */
 		const lateDecisionRefusedWith = {
-			"bot removal": "ResourceHidden",
+			"bot removal": "ToolApprovalNotFound",
 			"project deletion": "ResourceHidden",
 			"workspace deletion": "ResourceHidden",
 			"member departure": "ResourceHidden",
@@ -124,11 +124,12 @@ describe.skipIf(!process.env.DATABASE_URL)(
 					}),
 				);
 				const { workflow, turnId, parked, requests } = await pendingBrief(inProject);
-				const error =
+				const closedBecause =
 					reason === "expiry"
-						? "This approval expired before anyone decided it."
-						: "The bot lost access before it could finish.";
-				const closedBecause = reason === "expiry" ? "approvalExpired" : "chatUnavailable";
+						? "approvalExpired"
+						: reason === "bot removal"
+							? "botStopped"
+							: "chatUnavailable";
 				// Deletion can erase the entire turn. Check what the withdrawal did as
 				// its denial commits, while the request is held before its cleanup.
 				let checked: Promise<void> | undefined;
@@ -147,7 +148,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
 								status: "failed",
 								approvalStatus: "denied",
 								approvalClosedBecause: closedBecause,
-								error,
 							},
 						]);
 						await workflow.completed();

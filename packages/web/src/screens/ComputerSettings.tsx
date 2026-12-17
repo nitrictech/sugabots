@@ -243,7 +243,7 @@ function ComputerGroups({ providers }: { providers: readonly ComputerProvider[] 
  */
 function BotsUsingAComputer() {
 	const { bots } = useBots();
-	const using = (bots ?? []).filter((bot) => bot.usesComputer);
+	const using = (bots ?? []).filter((bot) => !bot.deleted && bot.usesComputer);
 	if (!bots) return null;
 	return (
 		<SettingsGroup

@@ -391,9 +391,6 @@
 			"body": {},
 			"errors": {
 				"ActionForbidden": 403,
-				"ClaimLost": 409,
-				"ComputerMadeMeanwhile": 409,
-				"ComputerUnavailable": 409,
 				"ResourceHidden": 404,
 				"SystemBotImmutable": 400
 			}

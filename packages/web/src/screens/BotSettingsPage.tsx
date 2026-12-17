@@ -5,6 +5,7 @@ import {
 	type Bot,
 	type BotUpdate,
 	type BuiltInToolKey,
+	botLabel,
 	builtInToolCatalog,
 	connectorMarkFor,
 	DESCRIPTION_MAX_LENGTH,
@@ -136,15 +137,15 @@ function BotSettings({ bot }: { bot: Bot }) {
 					<BotAvatar color={bot.color} eyes={bot.eyes} shape={bot.shape} size={44} />
 				)
 			}
-			name={may.talk ? undefined : bot.name}
+			name={may.resources.readHistory ? undefined : botLabel(bot)}
 			description={
-				may.talk || bot.visibility !== "personal"
+				may.resources.readHistory || bot.visibility !== "personal"
 					? bot.description || undefined
 					: whoseBot(bot, bot.assistant ? "Personal Assistant" : "personal bot")
 			}
 		>
 			{update.error && <Alert variant="destructive">{failureMessage(update.error)}</Alert>}
-			{may.talk && (
+			{may.resources.readHistory && (
 				<>
 					<SettingsGroup label="Profile">
 						<SettingsNameRow
@@ -188,7 +189,7 @@ function BotSettings({ bot }: { bot: Bot }) {
 					<BotAutomations bot={bot} />
 				</>
 			)}
-			{!may.talk && (
+			{!may.resources.readHistory && (
 				<SettingsGroup label="Access">
 					<SettingsRow
 						label="Connectors"
@@ -217,7 +218,7 @@ function BotSettings({ bot }: { bot: Bot }) {
 			{may.delete && (
 				<SettingsDanger
 					label="Delete bot"
-					description="This deletes its chats, files, connectors, automations and everything on its computer."
+					description="The bot stops working. Everyone keeps their own private chats and files."
 					action="Delete"
 					onClick={() => setConfirmingDelete(true)}
 				/>
@@ -226,7 +227,7 @@ function BotSettings({ bot }: { bot: Bot }) {
 				open={confirmingDelete}
 				onOpenChange={setConfirmingDelete}
 				title={`Delete ${bot.name}?`}
-				description="This deletes its chats, files, connectors, automations and everything on its computer. This can't be undone."
+				description={`${bot.name} will stop answering and running automations. Everyone keeps their own private chats and files. ${bot.name}’s messages will stay in project chats, marked “Deleted bot”.`}
 				pending={remove.isPending}
 				error={remove.error ? failureMessage(remove.error) : undefined}
 				onDelete={deleteBot}

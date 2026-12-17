@@ -1217,6 +1217,7 @@ export const make = Effect.gen(function* () {
 				transaction(
 					Effect.gen(function* () {
 						const locked = yield* lockRunningTurn(runsTurn);
+						if (locked.state.endRequested) return yield* stopShort(runsTurn, locked);
 						const decided = transition(locked.state, TurnEvent.Complete());
 						if (decided._tag !== "Next") return;
 						const { reply } = locked;
@@ -1272,6 +1273,7 @@ export const make = Effect.gen(function* () {
 				transaction(
 					Effect.gen(function* () {
 						const locked = yield* lockRunningTurn(runsTurn);
+						if (locked.state.endRequested) return yield* stopShort(runsTurn, locked);
 						const decided = transition(locked.state, TurnEvent.Complete());
 						if (decided._tag !== "Next") return;
 						const { reply } = locked;

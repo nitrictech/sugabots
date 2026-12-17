@@ -143,6 +143,7 @@ export interface ProjectFacts {
 
 /** What a decision about a bot needs to know about it. */
 export type BotFacts = {
+	deleted: boolean;
 	visibility: BotVisibility;
 	createdById: string | null;
 	/**
@@ -294,6 +295,14 @@ export function mayInProject(
 	if (!actor.workspaceRole) return false;
 	if (project.defaultOf) {
 		const onBot = DEFAULT_PROJECT_GRANTS[permission];
+		// Keep history, settings and the separate right to delete chats and files.
+		if (
+			project.defaultOf.deleted &&
+			onBot &&
+			!BOT_VIEWER_GRANTS.has(onBot) &&
+			onBot !== "project.chats.manage"
+		)
+			return false;
 		if (project.personalMemberId !== null) {
 			return (
 				actor.memberId === project.personalMemberId &&
@@ -346,7 +355,7 @@ export function reachesBot(actor: Actor, bot: BotFacts): boolean {
 /** Managing configuration never grants access to a bot's existing work. */
 export function managesBot(actor: Actor, bot: BotFacts & { managerId: string | null }): boolean {
 	const role = roleOnBot(actor, bot);
-	if (!role || !canBeManager(role)) return false;
+	if (bot.deleted || !role || !canBeManager(role)) return false;
 	if (bot.visibility === "public") return bot.managerId === actor.memberId;
 	if (bot.visibility === "personal") return bot.createdById === actor.memberId;
 	return (

@@ -53,6 +53,7 @@ const briefRecipientAt = (handle: string, asker: string) => {
 		where askers_own_bot.workspace_id = ${outerColumn(bot.workspaceId)}
 			and askers_own_bot.visibility = 'personal'
 			and askers_own_bot.created_by_id = ${asker}::uuid
+            and not askers_own_bot.deleted
 			and lower(askers_own_bot.handle) = lower(${handle})
 	)`;
 	return and(
@@ -75,6 +76,7 @@ const findBriefRecipient = (acting: BotForAsker, recipient: string | undefined) 
 			db,
 			and(
 				eq(bot.workspaceId, acting.workspace),
+				eq(bot.deleted, false),
 				named === undefined
 					? eq(bot.id, acting.bot)
 					: isUuid(named)

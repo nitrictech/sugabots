@@ -29,9 +29,15 @@ import type {
 import type { ConnectorToolsUnavailable } from "@sugabots/contracts/errors/connectors";
 import type { ActionForbidden, ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import type { DomainError, UserText } from "@sugabots/errors";
-import { and, eq, inArray, or, type SQLWrapper, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, or, type SQLWrapper, sql } from "drizzle-orm";
 import { Cause, Context, Effect, Exit, Layer, Option } from "effect";
-import { afterCommit, query, serviceOperations, transaction } from "../../database/database.ts";
+import {
+	afterCommit,
+	query,
+	serviceOperations,
+	type Transaction,
+	transaction,
+} from "../../database/database.ts";
 import {
 	ACTIVE_TURN_STATUSES,
 	fileEditRequest,
@@ -62,6 +68,8 @@ export interface Interface {
 	 * `TurnRequests.admission`).
 	 */
 	readonly ask: (request: TurnRequest) => Effect.Effect<void>;
+	/** Interrupt this bot's unfinished replies wherever it was working. */
+	readonly stopBot: (botId: string) => Effect.Effect<void, never, Transaction>;
 	/**
 	 * Stops the automation’s turns in the chats `chatIds`, in the caller's transaction:
 	 * cancels those waiting for approvals, tells their workflows once it
@@ -133,6 +141,23 @@ export const make = Effect.gen(function* () {
 
 	return {
 		ask: (request) => operation("ask", turns.ask(request)),
+		stopBot: (botId) =>
+			operation(
+				"stopBot",
+				Effect.gen(function* () {
+					const work = yield* query((db) =>
+						db
+							.select({ id: turn.id })
+							.from(turn)
+							.where(and(eq(turn.botId, botId), or(isActive, eq(turn.retrying, true))))
+							.orderBy(asc(turn.id)),
+					);
+					for (const { id } of work) {
+						const { executionToTell } = yield* turns.interrupt(id);
+						if (executionToTell) yield* afterCommit(signals.cancel(executionToTell));
+					}
+				}),
+			),
 		stopAutomationTurns: (chatIds) =>
 			operation(
 				"stopAutomationTurns",

@@ -185,7 +185,13 @@ function clearableBotFolders(workspaceId: string, botIds: readonly string[]) {
 			db
 				.select({ id: bot.id })
 				.from(bot)
-				.where(and(eq(bot.workspaceId, workspaceId), inArray(bot.id, [...botIds]))),
+				.where(
+					and(
+						eq(bot.workspaceId, workspaceId),
+						eq(bot.deleted, false),
+						inArray(bot.id, [...botIds]),
+					),
+				),
 		);
 		const existing = new Set(found.map((row) => row.id));
 		return botIds.flatMap((botId): Clearable[] =>
