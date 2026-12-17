@@ -233,30 +233,35 @@ function useSeen(element: RefObject<HTMLElement | null>): boolean {
 	return seen;
 }
 
-/**
- * The app's color scheme and tokens, read from the root element and read
- * again when the theme there changes.
- */
+/** The app can apply its theme in the same commit that mounts the frame. */
 function useAppTheme(): PageTheme {
-	const colorScheme = useSyncExternalStore(onRootThemeChange, rootColorScheme);
-	return useMemo(() => ({ colorScheme, tokens: rootTokens() }), [colorScheme]);
+	const snapshot = useMemo(() => {
+		let palette: string | undefined;
+		let theme: PageTheme | undefined;
+		return () => {
+			const current = document.documentElement.dataset.theme;
+			if (!theme || palette !== current) {
+				palette = current;
+				theme = rootTheme();
+			}
+			return theme;
+		};
+	}, []);
+	return useSyncExternalStore(observeTheme, snapshot);
 }
 
-function onRootThemeChange(notify: () => void): () => void {
-	const observer = new MutationObserver(notify);
-	observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+function observeTheme(onChange: () => void) {
+	const observer = new MutationObserver(onChange);
+	observer.observe(document.documentElement, { attributeFilter: ["data-theme"] });
 	return () => observer.disconnect();
 }
 
-function rootColorScheme(): string {
-	return getComputedStyle(document.documentElement).colorScheme || "dark";
-}
-
-function rootTokens(): string {
+function rootTheme(): PageTheme {
 	const style = getComputedStyle(document.documentElement);
-	return Object.entries(FRAME_TOKENS)
+	const tokens = Object.entries(FRAME_TOKENS)
 		.map(([token, source]) => `${token}: ${style.getPropertyValue(source).trim()};`)
 		.join(" ");
+	return { colorScheme: style.colorScheme, tokens };
 }
 
 const POLICY_TAG = `<meta http-equiv="Content-Security-Policy" content="${PAGE_CONTENT_POLICY}">`;

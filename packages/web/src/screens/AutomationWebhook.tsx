@@ -35,18 +35,15 @@ import {
 import { failureMessage } from "@/lib/failure.ts";
 import { resourcePermissions } from "@/lib/resource-owner.tsx";
 import { ConnectorMark } from "@/screens/connector-mark.tsx";
-import { SettingsControlRow, SettingsGroup } from "@/ui/patterns/settings-page.tsx";
+import {
+	SettingsControlRow,
+	SettingsGroup,
+	SettingsSelectRow,
+} from "@/ui/patterns/settings-page.tsx";
 import { FieldError } from "@/ui/primitives/field.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { Row, Stack } from "@/ui/primitives/layout.tsx";
 import { RowInput } from "@/ui/primitives/list-row.tsx";
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "@/ui/primitives/select.tsx";
 import { Text } from "@/ui/primitives/typography.tsx";
 import { useCommittedDraft } from "@/ui/primitives/use-committed-draft.ts";
 import { useCopy } from "@/ui/primitives/use-copy.ts";
@@ -336,7 +333,7 @@ function AuthRows({
 	return (
 		<>
 			{!isSource(auth.kind) && (
-				<SelectRow
+				<SettingsSelectRow
 					label="Auth"
 					options={WEBHOOK_AUTH_OPTIONS}
 					value={auth.kind}
@@ -355,13 +352,13 @@ function AuthRows({
 			)}
 			{auth.kind === "hmac" && (
 				<>
-					<SelectRow
+					<SettingsSelectRow
 						label="Algorithm"
 						options={WEBHOOK_ALGORITHM_OPTIONS}
 						value={auth.algorithm}
 						onChange={(algorithm) => onChange({ ...auth, algorithm })}
 					/>
-					<SelectRow
+					<SettingsSelectRow
 						label="Encoding"
 						options={WEBHOOK_ENCODING_OPTIONS}
 						value={auth.encoding}
@@ -419,7 +416,7 @@ function DeliveryIdRows({
 				: "header";
 	return (
 		<>
-			<SelectRow
+			<SettingsSelectRow
 				label="Delivery ID"
 				stackOnPhone
 				value={choice}
@@ -469,7 +466,7 @@ function SourceRow({
 	onChange: (auth: WebhookAuth) => void;
 }) {
 	return (
-		<SelectRow
+		<SettingsSelectRow
 			label="Source"
 			options={SOURCE_OPTIONS}
 			value={chooseWebhookSource(auth)}
@@ -669,60 +666,6 @@ function SecretField({
 				</Row>
 				<FieldError id={validationMessageId}>{error}</FieldError>
 			</Stack>
-		</SettingsControlRow>
-	);
-}
-
-/**
- * A field row whose value is picked from a list. `mark` draws an icon beside
- * the value and each option.
- */
-function SelectRow<Value extends string>({
-	label,
-	options,
-	value,
-	mark,
-	stackOnPhone,
-	disabled,
-	onChange,
-}: {
-	label: string;
-	options: readonly { value: Value; label: string }[];
-	value: Value;
-	mark?: (value: Value) => ReactNode;
-	stackOnPhone?: boolean;
-	disabled?: boolean;
-	onChange: (value: Value) => void;
-}) {
-	const labelOf = (one: Value) => options.find((option) => option.value === one)?.label ?? one;
-	return (
-		<SettingsControlRow label={label} stackOnPhone={stackOnPhone}>
-			<Select
-				value={value}
-				itemToStringLabel={labelOf}
-				disabled={disabled}
-				onValueChange={(picked) => picked !== null && picked !== value && onChange(picked)}
-			>
-				{/* A list opener is named, not read out, so its name carries the value it shows. */}
-				<SelectTrigger aria-label={`${label}: ${labelOf(value)}`} className="w-full min-w-0">
-					<SelectValue>
-						{(shown: Value) => (
-							<>
-								{mark?.(shown)}
-								{labelOf(shown)}
-							</>
-						)}
-					</SelectValue>
-				</SelectTrigger>
-				<SelectContent alignItemWithTrigger={false} align="end">
-					{options.map((option) => (
-						<SelectItem key={option.value} value={option.value}>
-							{mark?.(option.value)}
-							{option.label}
-						</SelectItem>
-					))}
-				</SelectContent>
-			</Select>
 		</SettingsControlRow>
 	);
 }

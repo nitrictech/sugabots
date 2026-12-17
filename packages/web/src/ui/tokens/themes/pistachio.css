@@ -1,0 +1,30 @@
+:root:not(.dark)[data-theme="pistachio"] {
+	--background: #fcfbf2;
+	--foreground: #0b1910;
+	--card: #ffffff;
+	--popover: #ffffff;
+	--primary: #123f30;
+	--primary-foreground: #f7ffe8;
+	--secondary: #e4f2d7;
+	--muted: #f1f8ea;
+	--muted-foreground: #405947;
+	--accent: #d6f1ba;
+	--accent-foreground: #154935;
+	--border: #dfe7d5;
+	--input: #7d9272;
+	--ring: #26724b;
+
+	--sidebar: #e3f4c9;
+	--sidebar-foreground: #123f30;
+	--sidebar-accent: #b9e393;
+	--sidebar-accent-foreground: #123f30;
+	--sidebar-border: #c7deb3;
+	--rail: #cce9b3;
+	--rail-border: #b2d49a;
+
+	--chart-1: #26724b;
+	--chart-2: #eb6842;
+	--chart-3: #7160ab;
+	--chart-4: #446da6;
+	--chart-5: #906800;
+}

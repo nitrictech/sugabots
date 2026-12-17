@@ -27,6 +27,7 @@
 }
 
 @theme {
+	--shadow-composer: 0 2px 3px #28221205, 0 8px 23px -7px #2f24141c;
 	--animate-rise: rise 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 
 	@keyframes rise {
@@ -50,17 +51,14 @@
 	padding-right: clamp(0px, 2 * 17rem + 50rem - 100%, 17rem);
 }
 
-/* Keep links, code, mentions and the time legible on the member's indigo bubble in both themes. */
+/* Only the words sit on the primary fill. Embedded cards keep their own surface colors. */
 @utility bubble-mine {
-	--foreground: var(--color-white);
-	--primary: var(--color-white);
-	--muted-foreground: rgb(255 255 255 / 0.82);
-	--secondary: rgb(255 255 255 / 0.18);
-	--accent: rgb(255 255 255 / 0.26);
-	--border: rgb(255 255 255 / 0.4);
+	background-color: var(--primary);
+	color: var(--primary-foreground);
 }
 
-.bubble-mine [data-mention-chip] {
-	background-color: rgb(255 255 255 / 0.16);
-	color: var(--color-white);
+.bubble-mine [data-mention-chip],
+.bubble-mine .message-markdown :not(pre) > code {
+	background-color: color-mix(in srgb, currentColor 16%, transparent);
+	color: inherit;
 }

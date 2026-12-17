@@ -34,6 +34,7 @@ import { client } from "@/client.test-support.ts";
 import { REDUCED_MOTION, SIDE_BY_SIDE } from "@/lib/media.ts";
 import { createQueryClient } from "@/lib/query.ts";
 import type { Session } from "@/lib/session.ts";
+import { useStoredTheme } from "@/lib/theme.ts";
 import { AppRouterProvider, createAppRouter } from "@/router.tsx";
 import { ToastProvider } from "@/ui/primitives/toast.tsx";
 import { TooltipProvider } from "@/ui/primitives/tooltip.tsx";
@@ -731,6 +732,7 @@ export function TestApp({
 	queries: QueryClient;
 	session: Session;
 }) {
+	useStoredTheme();
 	return (
 		<QueryClientProvider client={queries}>
 			<TooltipProvider>

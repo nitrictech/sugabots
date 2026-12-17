@@ -18,7 +18,7 @@ import { type SettingsLocation, sectionOf } from "@/lib/open-settings.ts";
 import { useProjects } from "@/lib/projects.ts";
 import { useReferralLink, useResetReferralLink } from "@/lib/referrals.ts";
 import { useSession, useSignOut, useUpdateName } from "@/lib/session.ts";
-import { type Theme, useTheme } from "@/lib/theme.ts";
+import { type ColorMode, darkThemes, lightThemes, useTheme } from "@/lib/theme.ts";
 import {
 	useDeleteWorkspace,
 	useMemberships,
@@ -37,6 +37,7 @@ import {
 	SettingsPage,
 	SettingsRow,
 	SettingsRowAlert,
+	SettingsSelectRow,
 } from "@/ui/patterns/settings-page.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { Avatar, AvatarFallback, AvatarImage } from "@/ui/primitives/avatar.tsx";
@@ -254,9 +255,9 @@ function GeneralSettings({
 	);
 }
 
-const themes: readonly { value: Theme; label: string }[] = [
-	{ value: "dark", label: "Dark" },
+const modes: readonly { value: ColorMode; label: string }[] = [
 	{ value: "light", label: "Light" },
+	{ value: "dark", label: "Dark" },
 	{ value: "system", label: "System" },
 ];
 
@@ -276,7 +277,7 @@ function AccountSettings() {
 	const session = useSession();
 	const signOut = useSignOut();
 	const updateName = useUpdateName();
-	const [theme, setTheme] = useTheme();
+	const { mode, setMode, lightTheme, setLightTheme, darkTheme, setDarkTheme } = useTheme();
 	const [liveliness, setLiveliness] = useLivelinessChoice();
 	const openedFromCard = !useMediaQuery(SETTINGS_BESIDE);
 	const signedIn = session.member;
@@ -311,7 +312,21 @@ function AccountSettings() {
 				)}
 			</SettingsGroup>
 			<SettingsGroup label="Appearance">
-				<SettingsChoiceRow label="Theme" options={themes} value={theme} onChange={setTheme} />
+				<SettingsChoiceRow label="Mode" options={modes} value={mode} onChange={setMode} />
+				<SettingsSelectRow
+					className="ml-auto w-40"
+					label="Light theme"
+					options={lightThemes}
+					value={lightTheme}
+					onChange={setLightTheme}
+				/>
+				<SettingsSelectRow
+					className="ml-auto w-40"
+					label="Dark theme"
+					options={darkThemes}
+					value={darkTheme}
+					onChange={setDarkTheme}
+				/>
 				<SettingsChoiceRow
 					label="Bot face animations"
 					options={livelinessOptions}

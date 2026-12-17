@@ -20,7 +20,16 @@
 	font: 500 13px var(--font-mono);
 }
 
-/* Streamdown's code card keeps its own reading surface even inside an indigo bubble. */
+/* Quoted words sit on the bubble, while tables and code blocks have their own backgrounds. */
+.bubble-mine .message-markdown blockquote {
+	color: color-mix(in srgb, currentColor 84%, transparent);
+	border-color: currentColor;
+}
+
+.bubble-mine .message-markdown table {
+	color: var(--foreground);
+}
+
 .message-markdown [data-streamdown="code-block"] {
 	--code-line-height: calc(13px * 1.5);
 	background: var(--muted);

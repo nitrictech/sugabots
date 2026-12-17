@@ -2815,37 +2815,97 @@ describe("settings on a phone", () => {
 });
 
 describe("the theme", () => {
-	// Chosen under your account, since it is yours rather than the workspace's.
-	it("is dark until something is chosen", async () => {
+	async function pickTheme(label: string, name: string) {
+		open(await screen.findByRole("combobox", { name: label }));
+		const option = await screen.findByRole("option", { name });
+		fireEvent.pointerDown(option, { pointerType: "mouse" });
+		fireEvent.click(option);
+	}
+
+	it("starts in light mode with Paper and Espresso selected", async () => {
 		onWideScreen();
 		mount("/suga/settings/account");
 
-		const theme = await screen.findByRole("radiogroup", { name: "Theme" });
-		expect(
-			within(theme).getByRole("radio", { name: "Dark" }).getAttribute("aria-checked") === "true",
-		).toBe(true);
-		expect(document.documentElement.classList.contains("dark")).toBe(true);
+		await screen.findByRole("radio", { name: "Light", checked: true });
+		expect(screen.getByRole("combobox", { name: "Light theme: Paper" }).textContent).toContain(
+			"Paper",
+		);
+		expect(screen.getByRole("combobox", { name: "Dark theme: Espresso" }).textContent).toContain(
+			"Espresso",
+		);
+		expect(document.documentElement.classList.contains("dark")).toBe(false);
+		expect(document.documentElement.dataset.theme).toBe("paper");
 	});
 
-	it("is chosen in settings, and remembered", async () => {
+	it("lets you choose either theme without changing modes", async () => {
 		onWideScreen();
 		mount("/suga/settings/account");
 
-		fireEvent.click(await screen.findByRole("radio", { name: "Light" }));
+		await pickTheme("Dark theme: Espresso", "Pine");
+		expect(localStorage.getItem("sugabots-dark-theme")).toBe("pine");
+		expect(document.documentElement.dataset.theme).toBe("paper");
 
-		await waitFor(() => expect(document.documentElement.classList.contains("dark")).toBe(false));
+		fireEvent.click(screen.getByRole("radio", { name: "Dark" }));
+		await waitFor(() => expect(document.documentElement.dataset.theme).toBe("pine"));
+		await pickTheme("Light theme: Paper", "Oat");
+		expect(localStorage.getItem("sugabots-light-theme")).toBe("oat");
+		expect(localStorage.getItem("sugabots-theme")).toBe("dark");
+		expect(document.documentElement.dataset.theme).toBe("pine");
+
+		fireEvent.click(screen.getByRole("radio", { name: "Light" }));
+		await waitFor(() => expect(document.documentElement.dataset.theme).toBe("oat"));
 		expect(localStorage.getItem("sugabots-theme")).toBe("light");
 	});
 
-	it("stores nothing when dark is chosen, because that is the default", async () => {
+	it("switches between saved themes as the system changes", async () => {
 		onWideScreen();
-		localStorage.setItem("sugabots-theme", "light");
+		const system = Object.assign(new EventTarget(), { matches: false });
+		const matchMedia = window.matchMedia;
+		vi.stubGlobal("matchMedia", (query: string) =>
+			query === "(prefers-color-scheme: dark)" ? system : matchMedia(query),
+		);
+		localStorage.setItem("sugabots-theme", "system");
+		localStorage.setItem("sugabots-light-theme", "pistachio");
+		localStorage.setItem("sugabots-dark-theme", "dusk");
 		mount("/suga/settings/account");
 
-		fireEvent.click(await screen.findByRole("radio", { name: "Dark" }));
+		await screen.findByRole("radio", { name: "System", checked: true });
+		expect(screen.getByRole("combobox", { name: "Light theme: Pistachio" }).textContent).toContain(
+			"Pistachio",
+		);
+		expect(screen.getByRole("combobox", { name: "Dark theme: Dusk" }).textContent).toContain(
+			"Dusk",
+		);
+		expect(document.documentElement.dataset.theme).toBe("pistachio");
 
-		await waitFor(() => expect(document.documentElement.classList.contains("dark")).toBe(true));
-		expect(localStorage.getItem("sugabots-theme")).toBeNull();
+		function setSystemDark(matches: boolean) {
+			act(() => {
+				system.matches = matches;
+				system.dispatchEvent(new Event("change"));
+			});
+		}
+
+		setSystemDark(true);
+		expect(document.documentElement.dataset.theme).toBe("dusk");
+		setSystemDark(false);
+		expect(document.documentElement.dataset.theme).toBe("pistachio");
+	});
+
+	it("follows changes from another tab without opening Account", async () => {
+		mount(linearPage);
+		await screen.findByRole("main");
+
+		function changeInAnotherTab(key: string, newValue: string) {
+			localStorage.setItem(key, newValue);
+			fireEvent(window, new StorageEvent("storage", { key, newValue }));
+		}
+
+		changeInAnotherTab("sugabots-light-theme", "oat");
+		expect(document.documentElement.dataset.theme).toBe("oat");
+		changeInAnotherTab("sugabots-theme", "dark");
+		expect(document.documentElement.dataset.theme).toBe("espresso");
+		changeInAnotherTab("sugabots-dark-theme", "pine");
+		expect(document.documentElement.dataset.theme).toBe("pine");
 	});
 });
 

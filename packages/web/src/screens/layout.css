@@ -81,10 +81,6 @@
 @utility max-h-dialog-body {
 	max-height: 50vh;
 }
-/* The icon sidebar of shadcn's nested sidebars, as its sidebar-09 block sizes it (its `w-[calc(var(--sidebar-width-icon)+1px)]`). */
-@utility w-sidebar-icon-rail {
-	width: calc(var(--sidebar-width-icon) + 1px);
-}
 /* The height of New bot's editor and a bot's avatar editor, so moving between their steps does not resize them. */
 @utility h-avatar-editor {
 	height: 460px;

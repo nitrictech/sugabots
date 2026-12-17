@@ -16,6 +16,7 @@
 @import "./shell/view-transitions.css";
 @import "./ui/primitives/primitives.css";
 @import "./shell/phone.css";
+@import "./shell/icon-rail.css";
 @import "./screens/chat.css";
 @import "./screens/live-document.css";
 @import "./screens/message-markdown.css";
