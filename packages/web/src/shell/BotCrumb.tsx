@@ -66,17 +66,15 @@ const OWNER_PAGE_LABELS = {
 export function OwnerPageCrumb({
 	owner,
 	page,
-	pageLinkClassName,
 }: {
 	owner: ResourceOwner;
 	page: keyof typeof OWNER_PAGE_LABELS;
-	pageLinkClassName?: string;
 }) {
 	return (
 		<>
 			<OwnerCrumb owner={owner} />
 			<CrumbSeparator />
-			<OwnerLink owner={owner} to={{ page }} className={cn(CRUMB, "shrink-0", pageLinkClassName)}>
+			<OwnerLink owner={owner} to={{ page }} className={cn(CRUMB, "shrink-0")}>
 				{OWNER_PAGE_LABELS[page]}
 			</OwnerLink>
 		</>

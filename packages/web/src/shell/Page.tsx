@@ -5,6 +5,7 @@ import type { ResourceOwner } from "@/lib/resource-owner.tsx";
 import { backToOwner, HeaderBack } from "@/screens/ChatHeader.tsx";
 import { CrumbSeparator } from "@/shell/BotCrumb.tsx";
 import { SidebarToggle } from "@/shell/SidebarToggle.tsx";
+import { Row } from "@/ui/primitives/layout.tsx";
 import { Separator } from "@/ui/primitives/separator.tsx";
 import { Heading, Text } from "@/ui/primitives/typography.tsx";
 
@@ -59,8 +60,7 @@ export function DirectoryBody({ children }: { children: ReactNode }) {
  * `actions` at the right: the same in each, so the titles line up. On a
  * phone, a tab's page is titled large, as the tabs' are, and a project's or
  * bot's page has Back to it. From a tablet up, `parent` goes before the title
- * as a breadcrumb, and the header clears the buttons that bring the sidebar
- * back and open search while the sidebar is put away.
+ * as a breadcrumb after the sidebar controls.
  */
 export function PageHeader({
 	title,
@@ -93,15 +93,21 @@ export function PageHeader({
 					}
 				/>
 			)}
-			{parent && (
-				<span className="flex min-w-0 shrink items-center gap-1.5 max-md:hidden">
-					{parent}
-					<CrumbSeparator />
-				</span>
-			)}
-			<Heading level={1} variant={tab ? "page" : "subpage"} className="min-w-0 flex-1 truncate">
-				{title}
-			</Heading>
+			<Row gap={1.5} className="min-w-0 flex-1">
+				{parent && (
+					<span className="contents max-md:hidden">
+						{parent}
+						<CrumbSeparator />
+					</span>
+				)}
+				<Heading
+					level={1}
+					variant={tab ? "page" : "subpage"}
+					className="min-w-0 flex-auto truncate"
+				>
+					{title}
+				</Heading>
+			</Row>
 			{actions}
 			{/* With no action, room as wide as one, so the title stays centered. */}
 			{!tab && !actions && <span aria-hidden className="size-11 shrink-0 md:hidden" />}

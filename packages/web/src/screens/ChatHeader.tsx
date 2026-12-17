@@ -270,7 +270,7 @@ function HeaderBar({
 				CHAT_HEADER_CONTAINER,
 				// Above the log, so its fade covers the messages under it.
 				"relative z-10 md:bg-background md:after:pointer-events-none md:after:absolute md:after:inset-x-0 md:after:top-full md:after:h-4 md:after:bg-linear-to-b md:after:from-background",
-				"md:pl-4",
+				"md:pb-px md:pl-4",
 				"flex h-14 shrink-0 items-center gap-3 pr-4 transition-all duration-300 ease-out max-md:h-auto max-md:bg-linear-to-b max-md:from-background max-md:from-80% max-md:to-transparent max-md:px-4 max-md:pt-safe-or-3 max-md:pb-2",
 			)}
 		>
