@@ -9,7 +9,6 @@ import {
 	seedAutomation,
 	seedBot,
 	seedConnector,
-	seedMember,
 	seedProject,
 } from "../../authentication/seed.test-support.ts";
 import { automationTrigger, connector } from "../../database/schema.ts";
@@ -432,31 +431,6 @@ describe("the connectors operations, beyond who may call them", () => {
 		});
 	});
 	describe("a project's bots' own connectors", () => {
-		it("shows a private bot's connector address to the Admin managing the project but hides it from an unrelated Contributor", async () => {
-			const member = await seedMember(a.workspace, "editor");
-			const privateBot = await seedBot(a.workspace, {
-				createdById: a.admin,
-				visibility: "private",
-			});
-			const projectId = await seedProject(a.workspace, {
-				leadBotId: privateBot.id,
-				managers: [a.admin],
-				members: [member],
-			});
-			const connectorId = await seedConnector(a.workspace, privateBot.defaultProject);
-			const listed = async (principal: Principal) =>
-				(await call(principal, "connectors.listProjectBots", { projectId })).map(
-					({ id, url, on }) => ({ id, url, on }),
-				);
-
-			expect(await listed(who.admin)).toEqual([
-				{ id: connectorId, url: expect.any(String), on: false },
-			]);
-			expect(await listed(await as.member(member))).toEqual([
-				{ id: connectorId, url: null, on: false },
-			]);
-		});
-
 		it("requires both project management and workspace administration to switch a bot's connector on or off", async () => {
 			const privateBot = await seedBot(a.workspace, {
 				createdById: a.admin,
@@ -465,10 +439,14 @@ describe("the connectors operations, beyond who may call them", () => {
 			const projectId = await seedProject(a.workspace, {
 				leadBotId: privateBot.id,
 				managers: [a.ed, a.admin],
-				members: [a.owner],
+				members: [a.owner, a.quinn],
 			});
 			const connectorId = await seedConnector(a.workspace, privateBot.defaultProject);
 			const [connector] = await call(who.admin, "connectors.listProjectBots", { projectId });
+			expect(connector).toMatchObject({ url: expect.any(String), on: false });
+			expect(await call(who.quinn, "connectors.listProjectBots", { projectId })).toMatchObject([
+				{ url: null, on: false },
+			]);
 			const addressRevision = connector?.addressRevision ?? 0;
 			for (const on of [true, false]) {
 				const change = { projectId, connectorId, on, addressRevision };

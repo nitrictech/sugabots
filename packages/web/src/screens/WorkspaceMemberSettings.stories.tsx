@@ -5,6 +5,7 @@ import { type ReactNode, useEffect, useState } from "react";
 // than the story's own canvas.
 import { expect, screen, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
+import { testProjectMember } from "@/projects.test-support.ts";
 import {
 	accountManager,
 	design,
@@ -40,15 +41,7 @@ const jay = member(2, "Jay Young", "jay@nitric.io", "admin");
 const mara = member(3, "Mara Kent", "mara@nitric.io", "editor");
 const sam = member(4, "Sam Park", "sam@nitric.io", "viewer");
 
-const inProject = (membership: typeof rowan) => ({
-	memberId: membership.member.id,
-	name: membership.member.name,
-	email: membership.member.email,
-	image: null,
-	role: membership === rowan ? "manager" : "contributor",
-	canBeManager: membership.role !== "viewer",
-	removable: membership !== rowan,
-});
+const manager = testProjectMember(rowan.member, "manager");
 
 const HOUR_MS = 60 * 60 * 1000;
 
@@ -81,7 +74,16 @@ function SettingsPreview({ children }: { children: ReactNode }) {
 			[
 				{ ...revenue, memberCount: 3 },
 				{ ...engineering, memberCount: 2 },
-				{ ...design, isMember: false, memberCount: undefined, botCount: undefined },
+				{
+					...design,
+					isMember: false,
+					memberCount: undefined,
+					botCount: undefined,
+					permissions: {
+						...design.permissions,
+						resources: { ...design.permissions.resources, readHistory: false },
+					},
+				},
 			],
 		);
 		client.setQueryData(
@@ -125,10 +127,14 @@ const meta = preview.meta({
 	beforeEach({ msw }) {
 		msw.use(
 			http.get(`${import.meta.env.VITE_API_URL}/projects/${revenue.id}/members`, () =>
-				HttpResponse.json([inProject(rowan), inProject(jay), inProject(mara)]),
+				HttpResponse.json([
+					manager,
+					testProjectMember(jay.member, "contributor"),
+					testProjectMember(mara.member, "contributor"),
+				]),
 			),
 			http.get(`${import.meta.env.VITE_API_URL}/projects/${engineering.id}/members`, () =>
-				HttpResponse.json([inProject(rowan), inProject(sam)]),
+				HttpResponse.json([manager, testProjectMember(sam.member, "contributor", false)]),
 			),
 			http.get(`${roster}/memberships`, () => HttpResponse.json([rowan, jay, mara, sam])),
 			http.get(`${roster}/invitations`, () => HttpResponse.json([alex])),

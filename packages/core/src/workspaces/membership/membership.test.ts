@@ -626,30 +626,30 @@ describe.skipIf(!process.env.DATABASE_URL)("Membership, against Postgres", () =>
 		});
 	});
 
+	async function newProject(workspaceId: string, name: string, managers: string[]) {
+		const made = await onDatabase((db) =>
+			seedProject(db, { workspaceId, name, managers, slug: `${name.toLowerCase()}-${unique()}` }),
+		);
+		return made.id;
+	}
+
+	const projectRoster = (projectId: string) =>
+		onDatabase((db) =>
+			db
+				.select({ memberId: projectMember.memberId, role: projectMember.role })
+				.from(projectMember)
+				.where(eq(projectMember.projectId, projectId)),
+		);
+
 	it("keeps invited and promoted Admins outside projects they haven't joined", async () => {
 		const { ada, workspace } = await workspaceOfAda();
 		const bob = await newMember("Bob");
 		const kim = await newMember("Kim");
-		const shared = await onDatabase((db) =>
-			seedProject(db, {
-				workspaceId: workspace.id,
-				name: "Launch",
-				managers: [ada.id],
-				slug: `launch-${unique()}`,
-			}),
-		);
-		if (!shared) throw new Error("The project was not created");
-		const inShared = () =>
-			onDatabase((db) =>
-				db
-					.select({ memberId: projectMember.memberId })
-					.from(projectMember)
-					.where(eq(projectMember.projectId, shared.id)),
-			).then((rows) => rows.map((row) => row.memberId).toSorted());
+		const projectId = await newProject(workspace.id, "Launch", [ada.id]);
 
 		const bobMembership = await join(workspace.id, ada.id, bob);
 		await join(workspace.id, ada.id, kim, "admin");
-		expect(await inShared()).toEqual([ada.id]);
+		expect(await projectRoster(projectId)).toEqual([{ memberId: ada.id, role: "manager" }]);
 
 		await run(ada.id, (m) =>
 			m.changeRole({
@@ -658,7 +658,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Membership, against Postgres", () =>
 				role: "admin",
 			}),
 		);
-		expect(await inShared()).toEqual([ada.id]);
+		expect(await projectRoster(projectId)).toEqual([{ memberId: ada.id, role: "manager" }]);
 	});
 
 	/** The membership `memberId` holds in the workspace, as they see it on the roster. */
@@ -747,15 +747,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Membership, against Postgres", () =>
 		const { ada, workspace } = await workspaceOfAda();
 		const bob = await newMember("Bob");
 		const bobMembership = await join(workspace.id, ada.id, bob, "viewer");
-		const shared = await onDatabase((db) =>
-			seedProject(db, {
-				workspaceId: workspace.id,
-				name: "Launch",
-				managers: [ada.id],
-				slug: `launch-${unique()}`,
-			}),
-		);
-		if (!shared) throw new Error("The project was not created");
+		const projectId = await newProject(workspace.id, "Launch", [ada.id]);
 
 		expect(
 			await run(ada.id, (m) =>
@@ -765,14 +757,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Membership, against Postgres", () =>
 
 		expect(await membershipOf(workspace.id, bob.id)).toMatchObject({ role: "owner" });
 		expect(await membershipOf(workspace.id, ada.id)).toMatchObject({ role: "admin" });
-		expect(
-			await onDatabase((db) =>
-				db
-					.select({ memberId: projectMember.memberId })
-					.from(projectMember)
-					.where(eq(projectMember.projectId, shared.id)),
-			).then((rows) => rows.map((row) => row.memberId).toSorted()),
-		).toEqual([ada.id]);
+		expect(await projectRoster(projectId)).toEqual([{ memberId: ada.id, role: "manager" }]);
 		// Ada holds nothing of the owner's now, and Bob can leave nothing behind.
 		const adaMembership = await membershipOf(workspace.id, ada.id);
 		expect(
@@ -984,26 +969,15 @@ describe.skipIf(!process.env.DATABASE_URL)("Membership, against Postgres", () =>
 				workspaceId: workspace.id,
 				name: "Private",
 				slug: `private-${unique()}`,
+				managers: [ada.id],
+				members: [bob.id],
 			}),
-		);
-		if (!shared) throw new Error("The project was not created");
-		await onDatabase((db) =>
-			db
-				.insert(projectMember)
-				.values({ workspaceId: workspace.id, projectId: shared.id, memberId: bob.id }),
 		);
 
 		await run(ada.id, (m) => m.remove({ workspace: workspace.id, membershipId: bobMembership.id }));
 		await join(workspace.id, ada.id, bob);
 
-		expect(
-			await onDatabase((db) =>
-				db
-					.select()
-					.from(projectMember)
-					.where(and(eq(projectMember.projectId, shared.id), eq(projectMember.memberId, bob.id))),
-			),
-		).toEqual([]);
+		expect(await projectRoster(shared.id)).toEqual([{ memberId: ada.id, role: "manager" }]);
 		expect(
 			await onDatabase((db) =>
 				db
@@ -1085,16 +1059,14 @@ describe.skipIf(!process.env.DATABASE_URL)("Membership, against Postgres", () =>
 				name: "Launch",
 				slug: `launch-${unique()}`,
 				createdById: bob.id,
+				managers: [ada.id, bob.id],
 			}),
 		);
-		if (!shared) throw new Error("The project was not created");
 
 		expect(await run(bob.id, (m) => m.leave({ workspace: workspace.id }))).toEqual({
 			cleanupPending: false,
 		});
-		expect(
-			await onDatabase((db) => db.select().from(project).where(eq(project.id, shared.id))),
-		).toHaveLength(1);
+		expect(await projectRoster(shared.id)).toEqual([{ memberId: ada.id, role: "manager" }]);
 	});
 
 	it("matches an invitation to an address whatever its case", async () => {
@@ -1172,14 +1144,6 @@ describe.skipIf(!process.env.DATABASE_URL)("Membership, against Postgres", () =>
 			await join(workspace.id, ada.id, cy, "admin");
 			const builders = await newProject(workspace.id, "Builders", [ada.id, bob.id, cy.id]);
 			return { ada, bob, cy, bobMembership, workspaceId: workspace.id, projectId: builders };
-		}
-
-		async function newProject(workspaceId: string, name: string, managers: string[]) {
-			const made = await onDatabase((db) =>
-				seedProject(db, { workspaceId, name, managers, slug: `${name.toLowerCase()}-${unique()}` }),
-			);
-			if (!made) throw new Error("The project was not created");
-			return made.id;
 		}
 
 		const shownConnectors = (workspaceId: string, projectId: string) =>

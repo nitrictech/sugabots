@@ -10,23 +10,19 @@ import {
 	useProjectMembers,
 } from "@/lib/projects.ts";
 import { InRoute } from "@/lib/route.test-support.tsx";
+import { testProjectMember } from "@/projects.test-support.ts";
 
 vi.mock("@/api.ts", () => import("@/client.test-support.ts"));
 
 const project = projects[0];
 if (!project) throw new Error("The fixtures have no project");
 
-const member = (someone: typeof sam) => ({
-	memberId: someone.id,
-	name: someone.name,
-	email: someone.email,
-	image: null,
-	removable: true,
-});
+const manager = testProjectMember(sam, "manager");
+const contributor = testProjectMember(juno, "contributor");
 
 describe("a project's members and who reaches it", () => {
 	it("keeps each list in its own shape, and refreshes both when someone joins", async () => {
-		client.api.projects.listMembers.mockReturnValue(Effect.succeed([member(sam)]));
+		client.api.projects.listMembers.mockReturnValue(Effect.succeed([manager]));
 		const reaching = [testMember({ id: sam.id, name: sam.name })];
 		client.api.projects.listMembersReaching.mockReturnValue(Effect.succeed(reaching));
 		client.api.projects.addMember.mockReturnValue(Effect.void);
@@ -39,15 +35,15 @@ describe("a project's members and who reaches it", () => {
 			{ wrapper: InRoute },
 		);
 
-		await waitFor(() => expect(result.current.members.data).toEqual([member(sam)]));
+		await waitFor(() => expect(result.current.members.data).toEqual([manager]));
 		await waitFor(() => expect(result.current.reaching.data).toEqual(reaching));
 
 		const reachingAfter = [...reaching, testMember({ id: juno.id, name: juno.name })];
-		client.api.projects.listMembers.mockReturnValue(Effect.succeed([member(sam), member(juno)]));
+		client.api.projects.listMembers.mockReturnValue(Effect.succeed([manager, contributor]));
 		client.api.projects.listMembersReaching.mockReturnValue(Effect.succeed(reachingAfter));
 		await act(() => result.current.place.mutateAsync({ memberId: juno.id, member: true }));
 
-		await waitFor(() => expect(result.current.members.data).toEqual([member(sam), member(juno)]));
+		await waitFor(() => expect(result.current.members.data).toEqual([manager, contributor]));
 		await waitFor(() => expect(result.current.reaching.data).toEqual(reachingAfter));
 	});
 });

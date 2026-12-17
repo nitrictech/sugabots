@@ -32,12 +32,7 @@ import {
 	hasMemberBounds,
 	type TurnFacts,
 } from "../authentication/turn-facts.ts";
-import {
-	botMemberIds,
-	isBotMember,
-	isSoleProjectManager,
-	reachesProjectFor,
-} from "../authorization/access.ts";
+import { botMemberIds, isBotMember, reachesProjectFor } from "../authorization/access.ts";
 import {
 	type Actor,
 	type BotFacts,
@@ -82,7 +77,6 @@ export interface ProjectFacts {
 export interface MemberPlace {
 	readonly actor: Actor;
 	readonly projectRole: ProjectRole | null;
-	readonly soleManager: boolean;
 }
 
 /** A bot's place: its workspace, whether the project has it, and who it is for if it is personal. */
@@ -172,7 +166,6 @@ const reachFactsWhere = (
 				defaultOfHasMember: memberId ? isBotMember(defaultOfBot.id, memberId) : sql<boolean>`false`,
 				role: membership.role,
 				projectRole: projectMember.role,
-				soleManager: isSoleProjectManager(),
 				botWorkspace: actingBot.workspaceId,
 				botVisibility: actingBot.visibility,
 				botCreatedBy: actingBot.createdById,
@@ -231,7 +224,6 @@ const reachFactsWhere = (
 					? {
 							actor: { memberId, workspaceRole: row.role ?? undefined },
 							projectRole: row.projectRole,
-							soleManager: row.soleManager,
 						}
 					: undefined,
 				bot:
@@ -361,7 +353,7 @@ export function memberReaches(place: MemberPlace | undefined, project: ProjectFa
 
 /** Whether `place`'s member may take `permission` in the project, by the grant tables. */
 export function mayInProjectAs(
-	place: Pick<MemberPlace, "actor" | "projectRole">,
+	place: MemberPlace,
 	project: Pick<ProjectFacts, "defaultOf">,
 	permission: ProjectPermission,
 ): boolean {
@@ -408,7 +400,7 @@ export function managesBot(actor: Actor, bot: BotFacts): boolean {
  * bot's managers.
  */
 export function managesProject(
-	place: Pick<MemberPlace, "actor" | "projectRole">,
+	place: MemberPlace,
 	project: Pick<ProjectFacts, "defaultOf">,
 ): boolean {
 	return project.defaultOf
@@ -488,14 +480,15 @@ export function decideReach(
 	facts: ReachFacts,
 	chat: string | undefined,
 ): ReachDecision {
-	const { project, member } = useTurnAdmission(principal, facts);
+	const place = useTurnAdmission(principal, facts);
+	const { project, member } = place;
 	switch (principal._tag) {
 		case "MemberSession":
-			return facts.member && memberReaches(facts.member, project)
-				? { kind: "reaches", as: { kind: "member", place: facts.member } }
+			return member && memberReaches(member, project)
+				? { kind: "reaches", as: { kind: "member", place: member } }
 				: hidden;
 		case "BotForAsker": {
-			const reach = decideTurnProjectReach(principal, facts, member);
+			const reach = decideTurnProjectReach(principal, place);
 			if (!member || reach === "hidden") return hidden;
 			if (reach === "botCannotReach") return { kind: reach };
 			return {
@@ -510,7 +503,7 @@ export function decideReach(
 			};
 		}
 		case "AutomationRun": {
-			const reach = decideTurnProjectReach(principal, facts, undefined);
+			const reach = decideTurnProjectReach(principal, facts);
 			if (reach !== "reaches") return { kind: reach };
 			return { kind: "reaches", as: { kind: "run", bot: principal.bot, turn: principal.turn } };
 		}
@@ -544,7 +537,6 @@ export function useTurnAdmission(principal: Principal, facts: ReachFacts): Reach
 		member: {
 			actor: actorOf(principal.asker, principal.admission.role ?? undefined),
 			projectRole: null,
-			soleManager: false,
 		},
 	};
 }
@@ -563,21 +555,16 @@ export function botAtAdmission(principal: Principal, record: BotRecord): BotReco
 
 function decideTurnProjectReach(
 	principal: BotPrincipal,
-	{ project, bot }: ReachFacts,
-	member: MemberPlace | undefined,
+	{ project, bot, member }: ReachFacts,
 ): ReachDecision["kind"] {
 	if (principal.workspace !== project.workspace) return "hidden";
-	if (
-		project.defaultOf === null &&
-		principal._tag === "BotForAsker" &&
-		!memberReaches(member, project)
-	)
-		return "hidden";
+	if (principal._tag === "BotForAsker" && !memberReaches(member, project)) return "hidden";
 	const admitted = admittedProjectReach(principal, project.id);
 	if (admitted !== undefined) return admitted;
 	if (principal.bounds.kind === "chat" && principal.bounds.project !== project.id) return "hidden";
-	if (principal._tag === "BotForAsker" && !memberReaches(member, project)) return "hidden";
-	return botReaches(bot, project, member) ? "reaches" : "botCannotReach";
+	return botReaches(bot, project, principal._tag === "BotForAsker" ? member : undefined)
+		? "reaches"
+		: "botCannotReach";
 }
 
 export function admittedProjectReach(
@@ -742,7 +729,6 @@ export const turnChatPlace = (db: Executor, facts: TurnFacts) =>
 						: {
 								actor: actorOf(asker, admission?.role ?? undefined),
 								projectRole: null,
-								soleManager: false,
 							},
 			};
 		}

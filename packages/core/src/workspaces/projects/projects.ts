@@ -50,7 +50,12 @@ import { reachChanged, reachNarrowed } from "../../streams/reach-changes.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { projectBots } from "../bots/bot-reads.ts";
 import { newProjectSlug, projectSeenAs } from "./project.ts";
-import { membersReachingProjectNamed, projectMembers, projectsListedTo } from "./project-reads.ts";
+import {
+	membersReachingProjectNamed,
+	projectAfterChange,
+	projectMembers,
+	projectsListedTo,
+} from "./project-reads.ts";
 import { ProjectStore } from "./project-store.ts";
 
 /**
@@ -242,11 +247,14 @@ export const make = Effect.gen(function* () {
 					yield* outbox.publish([
 						reachChanged(workspaceId, { kind: "project", projectId: row.id }),
 					]);
-					return projectSeenAs(row, {
-						actor: canCreate.actor,
-						projectRole: "manager",
-						soleManager: true,
-					});
+					return projectSeenAs(
+						row,
+						{
+							actor: canCreate.actor,
+							projectRole: "manager",
+						},
+						true,
+					);
 				}),
 			),
 
@@ -275,7 +283,7 @@ export const make = Effect.gen(function* () {
 					} else if (leadBotId !== undefined) {
 						yield* membersChanged(reach);
 					}
-					return projectSeenAs(updated, member);
+					return yield* projectAfterChange(updated, member);
 				}),
 			),
 
@@ -358,7 +366,7 @@ export const make = Effect.gen(function* () {
 							projectId: canJoin.project.value,
 						}),
 					]);
-					return projectSeenAs(joined, {
+					return yield* projectAfterChange(joined, {
 						...member,
 						projectRole: member.projectRole ?? "contributor",
 					});

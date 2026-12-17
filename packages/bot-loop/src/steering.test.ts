@@ -724,7 +724,7 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 
 		it("refuses a previously approved connector call after its asker loses project membership", async () => {
 			await say(sam, "Wipe the wiki.");
-			const { workflow, turnId, parked, execute, requests } = await parkedWorkflow("Wiped.");
+			const { workflow, turnId, parked, execute } = await parkedWorkflow("Wiped.");
 			await say(vee, "What's in the wiki?");
 			const [other] = await runOnPostgres(runningTurns(chatId));
 			if (!other) throw new Error("No turn holding the lane");
@@ -739,11 +739,7 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 			await workflow.completed();
 
 			expect(execute).not.toHaveBeenCalled();
-			expect(toolResultFor(requests[1], "wipe")).toMatchObject({
-				type: "json",
-				value: { status: "failed" },
-			});
-			expect(await storedTurn(turnId)).toMatchObject({ status: "done" });
+			expect(await callsOf(turnId)).toMatchObject([{ id: parked.id, status: "failed" }]);
 		});
 
 		it("keeps an approval pending after its asker loses reach", async () => {

@@ -98,14 +98,11 @@ export function useDeleteProject() {
 	});
 }
 
-/** Who is in the project; nothing is asked while `projectId` is undefined. */
-export function useProjectMembers(projectId: string | undefined) {
+export function useProjectMembers(projectId: string) {
 	return useQuery({
 		queryKey: ["project-members", projectId, "members"],
-		queryFn: projectId
-			? ({ signal }) =>
-					Effect.runPromise(client.api.projects.listMembers({ params: { projectId } }), { signal })
-			: skipToken,
+		queryFn: ({ signal }) =>
+			Effect.runPromise(client.api.projects.listMembers({ params: { projectId } }), { signal }),
 	});
 }
 

@@ -1,4 +1,4 @@
-import type { WorkspaceRole } from "@sugabots/contracts";
+import type { ProjectRole, WorkspaceRole } from "@sugabots/contracts";
 import { describe, expect, it } from "vitest";
 import {
 	type Actor,
@@ -75,24 +75,26 @@ const WORKSPACE_PERMISSIONS = Object.keys({
 	"bot.create": true,
 } satisfies Record<WorkspacePermission, true>) as WorkspacePermission[];
 
-const PROJECT_PERMISSIONS = Object.keys({
-	"project.read": true,
-	"project.change": true,
-	"project.update": true,
-	"project.delete": true,
-	"project.members.manage": true,
-	"project.add": true,
-	"project.leave": true,
-	"project.chats.manage": true,
-	"connector.read": true,
-	"automation.read": true,
-	"automation.manage": true,
-	"automation.run": true,
-	"automation.history.read": true,
-	"computer.read": true,
-	"computer.manage": true,
-	"computer.desktop.use": true,
-} satisfies Record<ProjectPermission, true>) as ProjectPermission[];
+/** Expected grants in a project, including the restrictions on existing workspace Viewers. */
+const PROJECT_ACCESS = {
+	"project.read": "all",
+	"project.change": "except viewers",
+	"project.update": "managers",
+	"project.delete": "managers",
+	"project.members.manage": "managers",
+	"project.add": "except viewers",
+	"project.leave": "all",
+	"project.chats.manage": "managers",
+	"connector.read": "all",
+	"automation.read": "all",
+	"automation.manage": "managers",
+	"automation.run": "except viewers",
+	"automation.history.read": "all",
+	"computer.read": "all",
+	"computer.manage": "managers",
+	"computer.desktop.use": "except viewers",
+} satisfies Record<ProjectPermission, "all" | "except viewers" | "managers">;
+const PROJECT_PERMISSIONS = Object.keys(PROJECT_ACCESS) as ProjectPermission[];
 
 const BOT_PERMISSIONS = Object.keys({
 	"bot.read": true,
@@ -121,33 +123,6 @@ const EDITOR_IN_WORKSPACE: WorkspacePermission[] = [
 	"workspace.read",
 	"project.create",
 	"bot.create",
-];
-
-/** Contributors can add members and bots to Public projects. */
-const CONTRIBUTOR_IN_PROJECT: ProjectPermission[] = [
-	"project.read",
-	"project.change",
-	"project.leave",
-	"project.add",
-	"connector.read",
-	"automation.read",
-	"automation.history.read",
-	"automation.run",
-	"computer.read",
-	"computer.desktop.use",
-];
-
-/**
- * What a viewer holds in a project they are in: reading, taking part, and
- * leaving, and seeing its connectors, automations and computer.
- */
-const VIEWER_IN_PROJECT: ProjectPermission[] = [
-	"project.read",
-	"project.leave",
-	"connector.read",
-	"automation.read",
-	"automation.history.read",
-	"computer.read",
 ];
 
 /** What only a private bot's members may do with it: invite and remove its members. */
@@ -218,31 +193,20 @@ describe("workspace actions", () => {
 });
 
 describe("project actions", () => {
-	describe.each(["owner", "admin", "editor"] as const)("as a workspace %s", (role) => {
-		it.each(PROJECT_PERMISSIONS)("decides %s from the project role", (permission) => {
-			expect(
-				mayInProject(actor(role), permission, { projectRole: "manager", defaultOf: null }),
-			).toBe(true);
-			expect(
-				mayInProject(actor(role), permission, { projectRole: "contributor", defaultOf: null }),
-			).toBe(CONTRIBUTOR_IN_PROJECT.includes(permission));
-			expect(mayInProject(actor(role), permission, { projectRole: null, defaultOf: null })).toBe(
-				false,
-			);
-		});
-	});
-
-	it.each(PROJECT_PERMISSIONS)("retains the workspace Viewer limit on %s", (permission) => {
-		expect(
-			mayInProject(actor("viewer"), permission, { projectRole: "contributor", defaultOf: null }),
-		).toBe(VIEWER_IN_PROJECT.includes(permission));
-	});
-
-	it.each(PROJECT_PERMISSIONS)("somebody outside the workspace may not %s", (permission) => {
-		expect(
-			mayInProject(actor(undefined), permission, { projectRole: "manager", defaultOf: null }),
-		).toBe(false);
-	});
+	it.each(PROJECT_PERMISSIONS)(
+		"checks %s against the project role and workspace membership",
+		(permission) => {
+			const allows = (role: WorkspaceRole | undefined, projectRole: ProjectRole | null) =>
+				mayInProject(actor(role), permission, { projectRole, defaultOf: null });
+			for (const role of ["owner", "admin", "editor"] as const) {
+				expect(allows(role, "manager"), role).toBe(true);
+				expect(allows(role, "contributor"), role).toBe(PROJECT_ACCESS[permission] !== "managers");
+				expect(allows(role, null), role).toBe(false);
+			}
+			expect(allows("viewer", "contributor")).toBe(PROJECT_ACCESS[permission] === "all");
+			expect(allows(undefined, "manager")).toBe(false);
+		},
+	);
 });
 
 describe("a bot's default project", () => {

@@ -44,6 +44,7 @@ import {
 import { client } from "@/client.test-support.ts";
 import { createQueryClient } from "@/lib/query.ts";
 import { chooseWorkspace, workspacesQuery } from "@/lib/workspace.ts";
+import { testProjectMember } from "@/projects.test-support.ts";
 import { createAppRouter } from "@/router.tsx";
 
 vi.mock("@/api.ts", () => import("@/client.test-support.ts"));
@@ -2981,23 +2982,9 @@ describe("project settings", () => {
 	const projectPage = `/suga/projects/${suga.slug}/settings`;
 	const botsPage = `${projectPage}/bots`;
 	const membersPage = `${projectPage}/members`;
-	const samInProject = {
-		memberId: sam.id,
-		name: sam.name,
-		email: sam.email,
-		image: null,
-		role: "manager" as const,
-		canBeManager: true,
-		removable: false,
-	};
-	const junoInProject = {
-		...samInProject,
-		memberId: juno.id,
-		name: juno.name,
-		email: juno.email,
-		role: "contributor" as const,
-		removable: true,
-	};
+	const manager = testProjectMember(sam, "manager");
+	const managedBySam = Effect.succeed([manager, testProjectMember(juno, "contributor")]);
+
 	it("lists only the project's own bots, with nothing to say about system bots", async () => {
 		mount(botsPage);
 
@@ -3026,24 +3013,23 @@ describe("project settings", () => {
 	});
 
 	it("adds somebody from the workspace", async () => {
+		client.api.projects.listMembers.mockReturnValue(Effect.succeed([manager]));
 		client.api.projects.addMember.mockReturnValue(Effect.void);
 		mount(membersPage);
 
 		open(await screen.findByRole("button", { name: "Add members" }));
-		fireEvent.click(await screen.findByRole("menuitem", { name: sam.name }));
+		fireEvent.click(await screen.findByRole("menuitem", { name: juno.name }));
 
 		await waitFor(() =>
 			expect(client.api.projects.addMember).toHaveBeenCalledWith({
 				params: { projectId: suga.id },
-				payload: { memberId: sam.id },
+				payload: { memberId: juno.id },
 			}),
 		);
 	});
 
 	it("asks before removing somebody from the project", async () => {
-		client.api.projects.listMembers.mockImplementation(() =>
-			Effect.succeed([samInProject, junoInProject]),
-		);
+		client.api.projects.listMembers.mockReturnValue(managedBySam);
 		client.api.projects.removeMember.mockReturnValue(Effect.void);
 		mount(membersPage);
 
@@ -3062,10 +3048,13 @@ describe("project settings", () => {
 	});
 
 	it("protects the last Manager and lets them promote a Contributor", async () => {
-		client.api.projects.listMembers.mockReturnValue(Effect.succeed([samInProject, junoInProject]));
+		client.api.projects.listMembers.mockReturnValue(managedBySam);
 		client.api.projects.changeRole.mockReturnValue(Effect.void);
 		mount(membersPage);
-		open(await screen.findByRole("combobox", { name: `Project role for ${juno.name}` }));
+		const picker = await screen.findByRole("combobox", { name: `Project role for ${juno.name}` });
+		expect(screen.queryByRole("combobox", { name: `Project role for ${sam.name}` })).toBeNull();
+		expect(screen.queryByRole("button", { name: `Leave ${suga.name}` })).toBeNull();
+		open(picker);
 		const option = await screen.findByRole("option", { name: "Manager" });
 		fireEvent.pointerDown(option, { pointerType: "mouse" });
 		fireEvent.click(option);
@@ -3075,24 +3064,12 @@ describe("project settings", () => {
 				payload: { role: "manager" },
 			}),
 		);
-		expect(screen.queryByRole("combobox", { name: `Project role for ${sam.name}` })).toBeNull();
 	});
 
-	it("gives the last Manager no way off a project", async () => {
-		client.api.projects.listMembers.mockImplementation(() =>
-			Effect.succeed([samInProject, junoInProject]),
-		);
-		mount(membersPage);
-
-		await screen.findByRole("button", { name: `Remove ${juno.name}` });
-		expect(screen.queryByRole("button", { name: `Leave ${suga.name}` })).toBeNull();
-		expect(screen.queryByRole("button", { name: `Remove ${sam.name}` })).toBeNull();
-	});
-
-	it("lets an editor leave a project, and nothing more", async () => {
+	it("lets a Contributor leave without being able to remove anyone", async () => {
 		apiAnswers({ role: "editor" });
-		client.api.projects.listMembers.mockImplementation(() =>
-			Effect.succeed([samInProject, junoInProject]),
+		client.api.projects.listMembers.mockReturnValue(
+			Effect.succeed([testProjectMember(juno, "manager"), testProjectMember(sam, "contributor")]),
 		);
 		client.api.projects.leave.mockReturnValue(Effect.void);
 		mount(membersPage);
@@ -3109,9 +3086,7 @@ describe("project settings", () => {
 	});
 
 	it("says when everyone in the workspace is already in", async () => {
-		client.api.projects.listMembers.mockImplementation(() =>
-			Effect.succeed([samInProject, junoInProject]),
-		);
+		client.api.projects.listMembers.mockReturnValue(managedBySam);
 		mount(membersPage);
 
 		open(await screen.findByRole("button", { name: "Add members" }));
@@ -3123,7 +3098,12 @@ describe("project settings", () => {
 
 	it("offers a viewer the lists and none of the controls", async () => {
 		apiAnswers({ role: "viewer" });
-		client.api.projects.listMembers.mockImplementation(() => Effect.succeed([samInProject]));
+		client.api.projects.listMembers.mockReturnValue(
+			Effect.succeed([
+				testProjectMember(juno, "manager"),
+				testProjectMember(sam, "contributor", false),
+			]),
+		);
 		mount(botsPage);
 		await within(await screen.findByRole("main")).findByText(linear.name);
 		cleanup();

@@ -334,9 +334,8 @@ function MemberPage({
 	const [transferring, setTransferring] = useState(false);
 	const { member, role } = membership;
 	const isOwner = role === "owner";
-	// The directory includes a member count only where we can read the roster.
 	const listedProjects =
-		projects.data?.filter((project) => project.memberCount !== undefined) ?? [];
+		projects.data?.filter((project) => project.permissions.resources.readHistory) ?? [];
 	// Your own role is not yours to change: demoting yourself takes away the
 	// control you would need to undo it. Leaving stays, behind a confirmation.
 	// The owner's role and place change only by their handing ownership on.

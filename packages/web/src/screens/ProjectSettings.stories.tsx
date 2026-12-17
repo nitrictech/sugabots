@@ -1,6 +1,7 @@
 import { HttpResponse, http } from "msw";
 import { expect, screen, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
+import { CONTRIBUTOR_IN_PROJECT, testProjectMember } from "@/projects.test-support.ts";
 import {
 	accountManager,
 	growthDesk,
@@ -28,44 +29,30 @@ const revenueSettings = `/${storyWorkspace.slug}/projects/${revenue.slug}/settin
 const revenuePage = (page: "members" | "bots") => `${revenueSettings}/${page}`;
 const PHONE = { viewport: { value: "iphone12", isRotated: false } };
 
-const members = [
-	{ memberId: storyMember.id, name: storyMember.name, email: storyMember.email, image: null },
-	{
-		memberId: "0199a3a0-0000-7000-8000-000000000012",
-		name: "Jay Young",
-		email: "jay@nitric.io",
-		image: null,
-	},
-	{
-		memberId: "0199a3a0-0000-7000-8000-000000000013",
-		name: "Mara Kent",
-		email: "mara@nitric.io",
-		image: null,
-	},
-].map((member, index) => ({
-	...member,
-	role: index === 0 ? "manager" : "contributor",
-	canBeManager: true,
-	removable: index !== 0,
-}));
+const jay = {
+	id: "0199a3a0-0000-7000-8000-000000000012",
+	name: "Jay Young",
+	email: "jay@nitric.io",
+	image: null,
+};
+const mara = {
+	id: "0199a3a0-0000-7000-8000-000000000013",
+	name: "Mara Kent",
+	email: "mara@nitric.io",
+	image: null,
+};
 
-/** The Revenue project's members, which the example workspace has none of by default. */
-const revenueHandlers = [
-	// Jay is a workspace Admin and a Contributor here.
-	http.get(`${API}/workspaces/:workspace/memberships`, () =>
+const members = [storyMember, jay, mara];
+
+function revenueMembers(manager: typeof storyMember) {
+	return http.get(`${API}/projects/${revenue.id}/members`, () =>
 		HttpResponse.json(
-			members.map((member, index) => ({
-				id: `0199a3a0-0000-7000-8000-0000000007${index}0`,
-				role: index === 0 ? "admin" : index === 1 ? "admin" : "editor",
-				member: { id: member.memberId, name: member.name, email: member.email, image: null },
-				joinedAt: "2026-09-02T00:00:00.000Z",
-			})),
+			members.map((member) =>
+				testProjectMember(member, member.id === manager.id ? "manager" : "contributor"),
+			),
 		),
-	),
-	http.get(`${API}/projects/:projectId/members`, ({ params }) =>
-		HttpResponse.json(params.projectId === revenue.id ? members : members.slice(0, 1)),
-	),
-];
+	);
+}
 
 /** The projects, with Revenue counting the members its members list answers with. */
 const projectsWithMembers = storyProjects.map((project) =>
@@ -77,11 +64,11 @@ const meta = preview.meta({
 	tags: ["ai-generated"],
 	parameters: { layout: "fullscreen" },
 	beforeEach({ msw }) {
-		msw.use(...revenueHandlers, ...appHandlers({ projects: projectsWithMembers }));
+		msw.use(revenueMembers(storyMember), ...appHandlers({ projects: projectsWithMembers }));
 	},
 });
 
-/** A project's settings, picked out among its pages beside its chats: its name and colour, its members and bots, and deleting it. */
+/** Project settings include the project’s name, color, members, bots and deletion. */
 export const General = meta.story({
 	render: () => <StoryApp path={revenueSettings} />,
 	play: async ({ canvas }) => {
@@ -99,25 +86,16 @@ export const General = meta.story({
 	},
 });
 
-/** The sole Manager can change a Contributor's role, including a workspace Admin's. */
+/** The sole Manager can change a Contributor’s role. */
 export const Members = meta.story({
 	render: () => <StoryApp path={revenuePage("members")} />,
 	play: async ({ canvas }) => {
 		await expect(await canvas.findByRole("heading", { name: "Members" })).toBeInTheDocument();
-		await expect(await canvas.findByText("Jay Young")).toBeInTheDocument();
 		await expect(await canvas.findByText("Manager")).toBeInTheDocument();
 		await expect(
 			await canvas.findByRole("combobox", { name: "Project role for Jay Young" }),
 		).toHaveTextContent("Contributor");
-		await expect(
-			canvas.queryByRole("combobox", { name: `Project role for ${storyMember.name}` }),
-		).toBeNull();
-		await expect(
-			await canvas.findByRole("button", { name: "Remove Mara Kent" }),
-		).toBeInTheDocument();
 		await expect(canvas.getByRole("button", { name: "Remove Jay Young" })).toBeInTheDocument();
-		await expect(canvas.queryByRole("button", { name: "Leave Revenue" })).toBeNull();
-		await expect(canvas.getByRole("button", { name: "Add members" })).toBeInTheDocument();
 	},
 });
 
@@ -137,32 +115,16 @@ export const Bots = meta.story({
 /** A Contributor can leave this Private project and see the roster. */
 export const AsAnEditor = meta.story({
 	beforeEach({ msw }) {
-		const asEditor = projectsWithMembers.map((project) => ({
-			...project,
-			visibility: "private" as const,
-			permissions: {
-				...project.permissions,
-				addMembersAndBots: false,
-				manageBotConnectors: false,
-				rename: false,
-				manageMembers: false,
-				manageBots: false,
-				delete: false,
-				leave: true,
-			},
-		}));
-		msw.use(
-			http.get(`${API}/projects/:projectId/members`, () =>
-				HttpResponse.json(
-					members.map((member, index) => ({
-						...member,
-						role: index === 1 ? "manager" : "contributor",
-						removable: index !== 1,
-					})),
-				),
-			),
-			...appHandlers({ role: "editor", projects: asEditor }),
+		const projects = projectsWithMembers.map((project) =>
+			project.id === revenue.id
+				? {
+						...project,
+						visibility: "private" as const,
+						permissions: { ...CONTRIBUTOR_IN_PROJECT, addMembersAndBots: false },
+					}
+				: project,
 		);
+		msw.use(revenueMembers(jay), ...appHandlers({ role: "editor", projects }));
 	},
 	render: () => <StoryApp path={revenuePage("members")} />,
 	play: async ({ canvas }) => {
@@ -204,7 +166,7 @@ const withPrivateBots = storyBots.map((bot) =>
 export const PublicHeldByPrivateBots = meta.story({
 	beforeEach({ msw }) {
 		msw.use(
-			...revenueHandlers,
+			revenueMembers(storyMember),
 			...appHandlers({ projects: privateProjects, bots: withPrivateBots }),
 		);
 	},
@@ -223,10 +185,10 @@ export const PublicHeldByPrivateBots = meta.story({
 	},
 });
 
-/** Making a project public asks first, saying everyone in the workspace will see its chats and files. */
+/** Making a project public explains what members can read when they join. */
 export const MakingPublic = meta.story({
 	beforeEach({ msw }) {
-		msw.use(...revenueHandlers, ...appHandlers({ projects: privateProjects }));
+		msw.use(revenueMembers(storyMember), ...appHandlers({ projects: privateProjects }));
 	},
 	render: () => <StoryApp path={revenueSettings} />,
 	play: async ({ canvas, userEvent }) => {
@@ -240,7 +202,7 @@ export const MakingPublic = meta.story({
 export const PrivateBotsInLeadPicker = meta.story({
 	beforeEach({ msw }) {
 		msw.use(
-			...revenueHandlers,
+			revenueMembers(storyMember),
 			...appHandlers({ projects: privateProjects, bots: withPrivateBots }),
 		);
 	},
@@ -279,7 +241,7 @@ export const LeadYouDontReach = meta.story({
 	beforeEach({ msw }) {
 		const hiddenLead = { ...leadResearcher, visibility: "private" as const };
 		msw.use(
-			...revenueHandlers,
+			revenueMembers(storyMember),
 			http.get(`${API}/projects/:projectId/bots`, () =>
 				HttpResponse.json([growthDesk, accountManager, hiddenLead]),
 			),

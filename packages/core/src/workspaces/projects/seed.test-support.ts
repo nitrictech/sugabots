@@ -11,9 +11,14 @@ import { bot, project, projectBot, projectMember } from "../../database/schema.t
 type ProjectSeed = Omit<typeof project.$inferInsert, "leadBotId" | "defaultOfBotId"> & {
 	leadBotId?: string;
 	managers?: readonly string[];
+	members?: readonly string[];
+	bots?: readonly string[];
 };
 
-export const seedProject = (db: Executor, { leadBotId, managers, ...values }: ProjectSeed) =>
+export const seedProject = (
+	db: Executor,
+	{ leadBotId, managers = [], members = [], bots = [], ...values }: ProjectSeed,
+) =>
 	Effect.gen(function* () {
 		const lead = leadBotId ?? (yield* madeLead(db, values));
 		const [made] = yield* db
@@ -21,19 +26,16 @@ export const seedProject = (db: Executor, { leadBotId, managers, ...values }: Pr
 			.values({ ...values, leadBotId: lead })
 			.returning();
 		if (!made) return yield* Effect.die(new Error("The project was not inserted"));
-		if (managers?.length) {
-			yield* db.insert(projectMember).values(
-				managers.map((memberId) => ({
-					workspaceId: made.workspaceId,
-					projectId: made.id,
-					memberId,
-					role: "manager" as const,
-				})),
-			);
-		}
+		const target = { workspaceId: made.workspaceId, projectId: made.id };
+		const roster = [
+			...managers.map((memberId) => ({ ...target, memberId, role: "manager" as const })),
+			...members.map((memberId) => ({ ...target, memberId })),
+		];
+		if (roster.length) yield* db.insert(projectMember).values(roster);
 		yield* db
 			.insert(projectBot)
-			.values({ workspaceId: made.workspaceId, projectId: made.id, botId: lead });
+			.values([lead, ...bots].map((botId) => ({ ...target, botId })))
+			.onConflictDoNothing();
 		return made;
 	});
 

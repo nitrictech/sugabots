@@ -109,7 +109,7 @@ export const roleAbilities: readonly RoleAbility[] = [
 		label:
 			"Change project settings and roles, remove members and bots, delete the project or its files, and manage connectors, computers and automations",
 		roles: ALL_BUT_VIEWERS,
-		note: "Only as a Manager of that project. Turning on a bot's own connector also requires workspace owner or admin access",
+		note: "Only as a Manager of that project. Turning a bot's own connector on or off also requires workspace owner or admin access",
 	},
 	{ label: "See that personal bots exist, but not their chats", roles: ADMINISTRATORS },
 	{ label: "Connect models and web search", roles: ADMINISTRATORS },

@@ -34,10 +34,8 @@ import {
 	modelProvider,
 	placedChat,
 	project,
-	projectBot,
 	projectBotConnector,
 	projectChat,
-	projectMember,
 	providerModel,
 	session,
 	type ToolAccess,
@@ -46,6 +44,7 @@ import {
 	turn,
 } from "../database/schema.ts";
 import { onDatabase, runOnPostgres } from "../database/testing.ts";
+import { seedProject as insertProject } from "../workspaces/projects/seed.test-support.ts";
 import { askerColumns } from "./turn-facts.ts";
 
 /** A suffix no other fixture in this run has. */
@@ -163,45 +162,14 @@ export async function seedProject(
 	},
 ): Promise<string> {
 	const suffix = unique();
-	const row = only(
-		await onDatabase((db) =>
-			db
-				.insert(project)
-				.values({
-					workspaceId,
-					name: `Project ${suffix}`,
-					slug: `project-${suffix}`,
-					visibility: fields.visibility ?? "private",
-					leadBotId: fields.leadBotId,
-				})
-				.returning({ id: project.id }),
-		),
-	);
-	const managers = fields.managers ?? [];
-	const participants = [
-		...managers.map((memberId) => ({ memberId, role: "manager" as const })),
-		...(fields.members ?? []).map((memberId) => ({ memberId, role: "contributor" as const })),
-	];
-	if (participants.length > 0) {
-		await onDatabase((db) =>
-			db
-				.insert(projectMember)
-				.values(
-					participants.map((participant) => ({ workspaceId, projectId: row.id, ...participant })),
-				),
-		);
-	}
-	await onDatabase((db) =>
-		db
-			.insert(projectBot)
-			.values(
-				[fields.leadBotId, ...(fields.bots ?? [])].map((botId) => ({
-					workspaceId,
-					projectId: row.id,
-					botId,
-				})),
-			)
-			.onConflictDoNothing(),
+	const row = await onDatabase((db) =>
+		insertProject(db, {
+			workspaceId,
+			name: `Project ${suffix}`,
+			slug: `project-${suffix}`,
+			...fields,
+			visibility: fields.visibility ?? "private",
+		}),
 	);
 	return row.id;
 }
