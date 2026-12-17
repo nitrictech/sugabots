@@ -203,7 +203,9 @@ export const SharedBotsOnly = meta.story({
 	beforeEach: PublicHeldByPrivateBots.input.beforeEach,
 	render: () => <StoryApp path={revenuePage("bots")} />,
 	play: async ({ canvas, userEvent }) => {
-		await userEvent.click(await canvas.findByRole("combobox", { name: "Add bot" }));
+		const addBot = await canvas.findByRole("combobox", { name: "Add bot" });
+		await waitFor(() => expect(addBot).toBeEnabled());
+		await userEvent.click(addBot);
 		await screen.findByRole("listbox");
 		await expect(screen.queryByRole("option", { name: new RegExp(`^${oncall.name}`) })).toBeNull();
 		// Closed again before the accessibility check, which counts the open list's focus guards
@@ -213,31 +215,70 @@ export const SharedBotsOnly = meta.story({
 	},
 });
 
-/**
- * A lead bot that is a private bot you don't reach still shows as the lead,
- * as the project lists it, though you can't pick it.
- */
-export const LeadYouDontReach = meta.story({
+/** The bot list still shows an existing restricted default that only works here. */
+export const RestrictedDefault = meta.story({
 	beforeEach({ msw }) {
-		const hiddenLead = { ...leadResearcher, visibility: "private" as const };
+		const hidden = {
+			...leadResearcher,
+			visibility: "private" as const,
+			permissions: { ...leadResearcher.permissions, talk: false },
+		};
 		msw.use(
 			revenueMembers(storyMember),
-			http.get(`${API}/projects/:projectId/bots`, () =>
-				HttpResponse.json([growthDesk, accountManager, hiddenLead]),
-			),
+			http.get(`${API}/projects/:projectId/bots`, () => HttpResponse.json([growthDesk, hidden])),
 			...appHandlers({
 				projects: privateProjects.map((project) =>
-					project.id === revenue.id ? { ...project, leadBotId: hiddenLead.id } : project,
+					project.id === revenue.id ? { ...project, leadBotId: hidden.id, botCount: 2 } : project,
 				),
-				bots: storyBots.filter((bot) => bot.id !== leadResearcher.id),
+				bots: storyBots.filter((bot) => bot.id !== hidden.id),
 			}),
 		);
 	},
-	render: () => <StoryApp path={revenueSettings} />,
+	render: () => <StoryApp path={revenuePage("bots")} />,
 	play: async ({ canvas }) => {
-		const picker = await canvas.findByRole("combobox", { name: /^Lead bot/ });
-		// The project's own bots, which hold its lead, arrive after the bots you reach.
-		await waitFor(() => expect(picker).toHaveTextContent(leadResearcher.name));
+		await expect(await canvas.findByText("Default bot")).toBeVisible();
+		await expect(canvas.getByText(leadResearcher.name)).toBeVisible();
+		await expect(
+			canvas.getByRole("button", { name: `Make ${growthDesk.name} the default bot` }),
+		).toBeVisible();
+	},
+});
+
+/** A project without bots can still hold files and chats. */
+export const NoBots = meta.story({
+	beforeEach({ msw }) {
+		msw.use(
+			http.get(`${API}/projects/:projectId/bots`, () => HttpResponse.json([])),
+			...appHandlers({
+				projects: projectsWithMembers.map((project) =>
+					project.id === revenue.id ? { ...project, leadBotId: null, botCount: 0 } : project,
+				),
+			}),
+		);
+	},
+	render: () => <StoryApp path={revenuePage("bots")} />,
+	play: async ({ canvas }) => {
+		await expect(await canvas.findByText("No bots in this project")).toBeVisible();
+	},
+});
+
+/** Deleting the default elsewhere leaves the Manager a choice. */
+export const ChooseDefault = meta.story({
+	beforeEach({ msw }) {
+		msw.use(
+			...appHandlers({
+				projects: projectsWithMembers.map((project) =>
+					project.id === revenue.id ? { ...project, leadBotId: null } : project,
+				),
+			}),
+		);
+	},
+	render: () => <StoryApp path={revenuePage("bots")} />,
+	play: async ({ canvas }) => {
+		await expect(
+			await canvas.findByRole("button", { name: `Make ${growthDesk.name} the default bot` }),
+		).toBeVisible();
+		await expect(canvas.getByText(/Mention a bot to get a reply/)).toBeVisible();
 	},
 });
 

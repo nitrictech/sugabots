@@ -11,7 +11,7 @@ import { Effect } from "effect";
 import { client } from "@/api.ts";
 import { projectChatsKey } from "@/lib/chats.ts";
 import { botRouteAddress } from "@/lib/links.ts";
-import { projectsQuery } from "@/lib/projects.ts";
+import { projectsQuery, useProjectBots } from "@/lib/projects.ts";
 import { useRequiredWorkspaceId, useWorkspace } from "@/lib/workspace.ts";
 
 /**
@@ -110,10 +110,13 @@ export function useBotAtAddress(address: string): {
 	return { bot: findBot(bots, address), error };
 }
 
-/** The bot with `botId`, or `undefined` until the roster has it. */
-export function useBot(botId: string | null | undefined): Bot | undefined {
+/** A restricted bot may only be listed inside this project. */
+export function useBot(botId: string | null | undefined, projectId?: string): Bot | undefined {
 	const { bots } = useBots();
-	return botId ? bots?.find((one) => one.id === botId) : undefined;
+	const matches = (bot: Bot) => bot.id === botId;
+	const direct = botId ? bots?.find(matches) : undefined;
+	const listed = useProjectBots(botId && bots && !direct ? projectId : undefined);
+	return direct ?? listed.data?.find(matches);
 }
 
 /** The member's own Personal Assistants among `bots`, oldest first. */

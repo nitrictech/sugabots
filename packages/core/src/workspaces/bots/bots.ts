@@ -23,7 +23,7 @@ import {
 	SystemBotMissing,
 } from "@sugabots/contracts/errors/bots";
 import type { ComputerMadeMeanwhile } from "@sugabots/contracts/errors/computers";
-import type { LeadsProjects, NotInWorkspace } from "@sugabots/contracts/errors/projects";
+import type { NotInWorkspace } from "@sugabots/contracts/errors/projects";
 import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import type { ModelNotEnabled } from "@sugabots/contracts/errors/providers";
 import { Context, Effect, Layer } from "effect";
@@ -52,7 +52,7 @@ import type {
 } from "../../proofs/workspace-permissions.ts";
 import { holdingModel } from "../../providers/model-providers/held-models.ts";
 import { ModelProviderStore } from "../../providers/model-providers/model-provider-store.ts";
-import { reachChanged } from "../../streams/reach-changes.ts";
+import { reachChanged, reachNarrowed } from "../../streams/reach-changes.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { defaultProjectOf } from "../projects/project-reads.ts";
 import { ProjectStore } from "../projects/project-store.ts";
@@ -122,7 +122,7 @@ export interface Interface {
 	/** Records a deletion after ensuring the bot is free to delete. */
 	readonly beginRemoval: <P, B>(
 		canDelete: CanDeleteBot<P, B>,
-	) => Effect.Effect<string, SystemBotImmutable | LeadsProjects, Transaction>;
+	) => Effect.Effect<string, SystemBotImmutable, Transaction>;
 	readonly remove: <W, J>(
 		started: ProjectDeletionStarted<W, J, "bot">,
 	) => Effect.Effect<void, ComputerMadeMeanwhile, Transaction>;
@@ -242,10 +242,20 @@ export const make = Effect.gen(function* () {
 				"beginRemoval",
 				Effect.gen(function* () {
 					yield* Transaction;
-					yield* BotStore.lockForRemoval(workspace, bot.value, actor.memberId);
+					yield* BotStore.lockForRemoval(workspace, bot.value);
 					const projectId = yield* defaultProjectOf(bot.value);
 					if (yield* projects.markDeleting(workspace, projectId)) {
-						yield* outbox.publish([reachChanged(workspace, { kind: "bot", botId: bot.value })]);
+						const removedFromProjects = yield* ProjectStore.removeProjectBots({
+							workspaceId: workspace,
+							botId: bot.value,
+							actorId: actor.memberId,
+						});
+						// A project may have members who can't see the bot directly.
+						yield* outbox.publish([
+							removedFromProjects
+								? reachNarrowed(workspace)
+								: reachChanged(workspace, { kind: "bot", botId: bot.value }),
+						]);
 					}
 					return projectId;
 				}),

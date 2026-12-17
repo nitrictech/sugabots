@@ -122,7 +122,7 @@ export const resourcePermissionsSchema = Schema.Struct({
 export type ResourcePermissions = typeof resourcePermissionsSchema.Type;
 
 export const projectPermissionsSchema = Schema.Struct({
-	/** Change the project's name, address, colour, description, visibility and lead bot. */
+	/** Change the project's name, address, color, description, visibility and default bot. */
 	rename: Schema.Boolean,
 	/** Add workspace members as Contributors or add bots to this project. */
 	addMembersAndBots: Schema.Boolean,
@@ -154,11 +154,8 @@ export const projectSchema = Schema.Struct({
 	color: projectColorSchema,
 	description: Schema.NullOr(Schema.String),
 	visibility: projectVisibilitySchema,
-	/**
-	 * The bot that works on the project and answers its chats unless another
-	 * is asked: one of its bots.
-	 */
-	leadBotId: uuidSchema,
+	/** The project's default bot, if one is selected. */
+	leadBotId: Schema.NullOr(uuidSchema),
 	/** Whether the member asking is in it, rather than seeing it in the directory. */
 	isMember: Schema.Boolean,
 	/**
@@ -193,11 +190,8 @@ export const newProjectSchema = Schema.Struct({
 	),
 	/** Public when left out. */
 	visibility: Schema.optional(projectVisibilitySchema),
-	/**
-	 * The Shared bot chosen as lead, added
-	 * to the project's bots if it is not one already.
-	 */
-	leadBotId: uuidSchema,
+	/** Set the default bot. On creation this adds a Shared bot. On update it must already be listed. */
+	leadBotId: Schema.optional(uuidSchema),
 });
 
 export type NewProject = typeof newProjectSchema.Type;

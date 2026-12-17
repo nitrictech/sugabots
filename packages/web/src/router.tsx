@@ -96,7 +96,7 @@ import { workspaceSetupRoute } from "./routes/workspace-setup.tsx";
  *   /$workspace/approvals    every approval across the workspace
  *   /$workspace/approvals/$call   one of them in full, by its tool call's id
  *   /$workspace/projects     every project the member is in or could join
- *   /$workspace/projects/$project   a project, starting a chat with its lead bot; on a phone, its sidebar
+ *   /$workspace/projects/$project   a project, starting a chat with its default bot; on a phone, its sidebar
  *   /$workspace/projects/$project/new   starting a chat from its first message
  *   /$workspace/projects/$project/$chat   one of its chats
  *   /$workspace/projects/$project/files[/$file]   the files made in it

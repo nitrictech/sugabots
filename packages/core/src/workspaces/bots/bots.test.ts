@@ -20,12 +20,10 @@ import { EventOutbox } from "../../database/events/outbox.ts";
 import { bot, membership, user, workspaceDefaultModel } from "../../database/schema.ts";
 import {
 	closeDatabase,
-	holdTransaction,
 	onDatabase,
 	type Promised,
 	runOnPostgres,
 	servedOnPostgres,
-	waitUntilWaitingOnLocks,
 } from "../../database/testing.ts";
 import {
 	addTestMemberships,
@@ -39,11 +37,8 @@ import type { UserSession } from "../../principal.ts";
 import { authenticators, principals } from "../../proofs/world.test-support.ts";
 import { unimplemented } from "../../testing.ts";
 import { Membership } from "../membership/membership.ts";
-import { LeadsProjects } from "../projects/project-leads.ts";
 import { defaultProjectOf } from "../projects/project-reads.ts";
-import { ProjectStore } from "../projects/project-store.ts";
 import { Projects } from "../projects/projects.ts";
-import { seedProject } from "../projects/seed.test-support.ts";
 import { BotStore } from "./bot-store.ts";
 import { Bots } from "./bots.ts";
 import { PersonalAssistants } from "./personal-assistants.ts";
@@ -368,30 +363,6 @@ describe.skipIf(!process.env.DATABASE_URL)("administering bots", () => {
 		await removeWithComputer(creatorId, made.id);
 		expect(destroyedComputers).toEqual([ownProject]);
 		expect(await onDatabase((db) => db.select().from(bot).where(eq(bot.id, made.id)))).toEqual([]);
-	});
-
-	it("keeps a bot's computer when its deletion is refused for a lead chosen meanwhile", async () => {
-		const made = await administration.create({
-			workspace: workspaceId,
-			bot: { name: "Builder", model: OFFERED },
-		});
-		const launch = await onDatabase((db) =>
-			seedProject(db, { workspaceId, name: "Launch", slug: "launch" }),
-		);
-		if (!launch) throw new Error("could not create the project");
-		const choosing = holdTransaction(
-			Effect.flatMap(ProjectStore.Service, (projects) =>
-				projects.update(workspaceId, launch.id, { leadBotId: made.id }),
-			).pipe(Effect.provide(ProjectStore.layer)),
-		);
-		await choosing.held;
-
-		const removing = removeWithComputer(creatorId, made.id);
-		await waitUntilWaitingOnLocks(1);
-		await choosing.release();
-
-		await expect(removing).rejects.toBeInstanceOf(LeadsProjects);
-		expect(destroyedComputers).toEqual([]);
 	});
 
 	it("pins a bot to the actor's sidebar and takes it off again", async () => {

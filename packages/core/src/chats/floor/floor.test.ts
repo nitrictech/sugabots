@@ -11,12 +11,12 @@ const reviewer = "0199a3a0-0000-7000-8000-000000000005";
 const scout = "0199a3a0-0000-7000-8000-000000000009";
 
 const projectBots = [
-	{ id: lead, handle: "lead-bot" },
+	{ id: lead, handle: "default-bot" },
 	{ id: reviewer, handle: "reviewer" },
 	{ id: scout, handle: "scout" },
 ];
 
-/** A message in a chat of a project led by `lead`, with `reviewer` and `scout` in it too. */
+/** A project chat with a default bot and `reviewer` and `scout` in it too. */
 function input(overrides: Partial<FloorInput> = {}): FloorInput {
 	return {
 		chatKind: "project_chat",
@@ -53,7 +53,7 @@ describe("a member's message in a project's chat", () => {
 		);
 	});
 
-	it("gives the lead an optional turn when it mentions only members", () => {
+	it("gives the default bot an optional turn when it mentions only members", () => {
 		expect(floorOf(input({ content: "@sam can you look?" }))).toEqual(
 			turns({ botId: lead, reason: "optional" }),
 		);
@@ -62,7 +62,7 @@ describe("a member's message in a project's chat", () => {
 		);
 	});
 
-	it("goes to the lead when it mentions nobody", () => {
+	it("goes to the default bot when it mentions nobody", () => {
 		expect(floorOf(input({ content: "Morning all" }))).toEqual(
 			turns({ botId: lead, reason: "default" }),
 		);
@@ -78,13 +78,13 @@ describe("a member's message in a project's chat", () => {
 		);
 	});
 
-	it("goes to the lead when it mentions the lead", () => {
-		expect(floorOf(input({ content: "@lead-bot can you check?" }))).toEqual(
+	it("goes to the default bot when mentioned by name", () => {
+		expect(floorOf(input({ content: "@default-bot can you check?" }))).toEqual(
 			turns({ botId: lead, reason: "mention" }),
 		);
 	});
 
-	it("offers no optional turn to a lead with no model, which could only fail", () => {
+	it("skips an optional reply when the default bot has no model", () => {
 		expect(
 			floorOf(input({ lead: { id: lead, hasModel: false }, content: "@sam can you look?" })),
 		).toEqual(nobody);
@@ -94,12 +94,12 @@ describe("a member's message in a project's chat", () => {
 describe("a member's message in an automation's feed", () => {
 	const feed = (content: string): FloorInput => input({ chatKind: "automation_feed", content });
 
-	it("goes to the project's lead bot, not to the bots mentioned", () => {
+	it("goes to the project's default bot, not to the bots mentioned", () => {
 		// Mentions bring in no other bot here.
 		expect(floorOf(feed("@reviewer and @scout, thoughts?"))).toEqual(
 			turns({ botId: lead, reason: "default" }),
 		);
-		expect(floorOf(feed("@lead-bot can you check?"))).toEqual(
+		expect(floorOf(feed("@default-bot can you check?"))).toEqual(
 			turns({ botId: lead, reason: "mention" }),
 		);
 	});

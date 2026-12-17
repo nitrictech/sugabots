@@ -16,7 +16,9 @@ import type * as schema from "../../database/schema.ts";
 import type { MemberPlace, ProjectFacts } from "../../proofs/facts.ts";
 import { projectPermissionsShown } from "../../proofs/shown-permissions.ts";
 
-export function checkProjectBotVisibility(botVisibility: BotVisibility | undefined) {
+export function checkProjectBotVisibility(
+	botVisibility: BotVisibility | undefined,
+): Effect.Effect<void, BotNotPublic | PersonalBotInProject> {
 	if (botVisibility === undefined || botVisibility === "personal")
 		return Effect.fail(new PersonalBotInProject());
 	if (botVisibility === "private") return Effect.fail(new BotNotPublic());
@@ -49,7 +51,6 @@ function projectFactsOf(row: schema.ProjectRow): ProjectFacts {
 	return {
 		id: row.id,
 		workspace: row.workspaceId,
-		leadBot: row.leadBotId,
 		visibility: row.visibility,
 		personalMemberId: null,
 		defaultOf: null,

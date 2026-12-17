@@ -121,7 +121,7 @@ export const chatsContracts = {
 	}),
 	"chats.startProjectChat": OperationContract.make("chats.startProjectChat", {
 		description:
-			"Start a project chat with a first message. Mention a project bot to ask it, or the lead bot answers by default. A message mentioning only members may get no reply. A bot's own chat starts in its default project.",
+			"Start a project chat with a first message. Mention a project bot to ask it directly. Otherwise the default bot answers if there is one. A message mentioning only members may get no reply. A bot's own chat starts in its default project.",
 		input: Schema.Struct({ projectId: uuidOrStringSchema, ...firstChatMessageSchema.fields }),
 		output: startedChatSchema,
 		errors: [...refusals, BotHasNoModel, MessageRetryKeyConflict],

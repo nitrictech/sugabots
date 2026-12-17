@@ -36,7 +36,7 @@ export const Groups = meta.story({
 				</Stack>
 				<Stack gap={1}>
 					<Text size="sm" tone="muted">
-						Lead bot
+						Default bot
 					</Text>
 					<Text weight="medium">Interview assistant</Text>
 				</Stack>

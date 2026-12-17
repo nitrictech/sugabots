@@ -883,7 +883,7 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 				"select lead_bot_id as id from project where id = $1",
 				[legacy.pods.notes],
 			);
-			if (!notesLead) throw new Error("Notes has no lead bot");
+			if (!notesLead) throw new Error("Notes has no default bot");
 			const expected: Reached[] = [
 				...Object.values(legacy.members).map((member) => ({
 					member,

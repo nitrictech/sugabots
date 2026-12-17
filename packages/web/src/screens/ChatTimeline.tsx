@@ -34,7 +34,6 @@ export function ChatTimeline({
 	atLatestPage,
 	details,
 	host,
-	lead,
 	chatId,
 	signedIn,
 	mentionable,
@@ -54,8 +53,6 @@ export function ChatTimeline({
 	details: ChatDetails;
 	/** The bot whose chat it is, as the chat lists it; none in a project's chat. */
 	host: BotParticipant | undefined;
-	/** The lead bot of the chat's project, which runs its automations, as the chat lists it. */
-	lead: BotParticipant | undefined;
 	chatId: string;
 	signedIn: CurrentUser;
 	/** Everyone here and the project's bots and members. */
@@ -148,12 +145,9 @@ export function ChatTimeline({
 					) : group.item.kind === "automation_paused" ? (
 						<PausedLine at={group.item.createdAt} />
 					) : (
-						// Runs are listed only in their automation's feed, which its project's lead runs.
-						details.automation &&
-						lead && (
+						details.automation && (
 							<RunMessage
 								item={group.item}
-								bot={lead}
 								automation={details.automation}
 								chatId={chatId}
 								latest={

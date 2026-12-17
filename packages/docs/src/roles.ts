@@ -21,7 +21,7 @@ export const roleAbilities: readonly RoleAbility[] = [
 	{
 		label: "Talk to bots and take part in their chats",
 		roles: EVERYONE,
-		note: "Public bots, private bots they belong to, and their own personal bots",
+		note: "Shared bots, their own Personal bots and restricted bots they already have access to",
 	},
 	{
 		label: "Join public projects and take part",
@@ -42,13 +42,13 @@ export const roleAbilities: readonly RoleAbility[] = [
 		roles: ALL_BUT_VIEWERS,
 	},
 	{
-		label: "Create public, private or personal bots",
+		label: "Create Shared and Personal bots",
 		roles: ALL_BUT_VIEWERS,
 	},
 	{
-		label: "Change or delete public and private bots",
+		label: "Change or delete Shared bots",
 		roles: ALL_BUT_VIEWERS,
-		note: "Editors, for bots they made and can talk to. The owner and admins, for all public and private bots",
+		note: "Only as a Manager of that bot",
 	},
 	{
 		label: "Delete another member's personal bot or switch off its connectors and automations",
@@ -91,11 +91,6 @@ export const roleAbilities: readonly RoleAbility[] = [
 	},
 	{ label: "Create projects", roles: ALL_BUT_VIEWERS },
 	{
-		label: "Invite and remove members of a private bot",
-		roles: ALL_BUT_VIEWERS,
-		note: "Private bots they belong to. The owner, admins and any creator already in the bot stay members",
-	},
-	{
 		label: "Add members and bots to a project",
 		roles: ALL_BUT_VIEWERS,
 		note: "Managers in any project they manage. Contributors in Public projects they belong to",
@@ -107,7 +102,7 @@ export const roleAbilities: readonly RoleAbility[] = [
 	},
 	{
 		label:
-			"Change project settings and roles, remove members and bots, delete the project or its files, and manage connectors, computers and automations",
+			"Choose the default bot, change project settings and roles, remove members and bots, delete the project or its files, and manage connectors, computers and automations",
 		roles: ALL_BUT_VIEWERS,
 		note: "Only as a Manager of that project. Turning a bot's own connector on or off also requires workspace owner or admin access",
 	},

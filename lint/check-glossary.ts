@@ -62,6 +62,11 @@ const CHECKED_WORDS: readonly CheckedWord[] = [
 			/^packages\/web\/\.storybook\/public\/mockServiceWorker\.js$/,
 		],
 	},
+	{
+		word: "lead bot",
+		// Keep the API field, stored column and its existing index.
+		otherMeanings: /\b(?:leadBotId|lead_bot_id|project_lead_bot_idx)\b/g,
+	},
 	{ word: "main chat" },
 	{ word: "main thread" },
 	{
@@ -446,7 +451,7 @@ interface UncheckedWords {
 const UNCHECKED_WORDS: readonly UncheckedWords[] = [
 	{
 		why: "the current app and its help still use these names. Enable each check when its replacement ships",
-		words: ["personal assistant", "lead bot"],
+		words: ["personal assistant"],
 	},
 	{
 		why: "its meaning changed rather than ended, or it is plain English as often as the retired sense",

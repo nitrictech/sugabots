@@ -6,7 +6,7 @@ import preview from "#storybook/preview";
 import { Button } from "@/ui/primitives/button.tsx";
 import { Dialog } from "@/ui/primitives/dialog.tsx";
 import { NewProjectDialog } from "./NewProject.tsx";
-import { growthDesk, revenue, storyBots } from "./story-fixtures.test-support.ts";
+import { revenue } from "./story-fixtures.test-support.ts";
 
 const WORKSPACE = revenue.workspaceId;
 
@@ -17,7 +17,6 @@ function Preview({ children }: { children: React.ReactNode }) {
 		});
 		client.setQueryData(["workspaces"], [{ id: WORKSPACE, name: "Nitric", slug: "nitric" }]);
 		client.setQueryData(["projects", WORKSPACE], []);
-		client.setQueryData(["bots", WORKSPACE], storyBots);
 		return client;
 	});
 	useEffect(() => () => queryClient.clear(), [queryClient]);
@@ -48,17 +47,12 @@ export const Empty = meta.story({
 	},
 });
 
-/** Named and given a lead bot, and ready to make. */
+/** A project can start with just its name. */
 export const Named = meta.story({
 	play: async ({ userEvent }) => {
 		const dialog = await screen.findByRole("dialog", { name: "New project" });
 		await userEvent.type(within(dialog).getByLabelText("Project name"), "Support");
-		const picker = within(dialog).getByRole("combobox", { name: /^Lead bot/ });
-		await userEvent.click(picker);
-		await userEvent.click(
-			await screen.findByRole("option", { name: new RegExp(`^${growthDesk.name}`) }),
-		);
-		await expect(picker).toHaveTextContent(growthDesk.name);
+		await expect(within(dialog).getByRole("button", { name: "Create project" })).toBeEnabled();
 	},
 });
 

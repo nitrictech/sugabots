@@ -1,11 +1,11 @@
 ---
 title: Automations
-description: Work a project's lead bot does on its own, on its routines or whenever something calls it.
+description: Work a project's default bot does on its own, on its routines or whenever something calls it.
 ---
 
-An automation is work a project's [lead bot](/docs/projects) does on its own:
+An automation is work a project's [default bot](/docs/projects) does on its own:
 "every weekday at 8, sort the inbox" or "when the shop gets an order, draft a
-thank-you". The lead bot does it without being asked, in a chat of the
+thank-you". The default bot does it without being asked, in a chat of the
 project, on the project's computer and with the project's
 [connectors](/docs/connectors), plus those of its own that the project has
 turned on. It posts what it found in
@@ -21,7 +21,7 @@ automations if they can talk to it and have a role other than viewer. Anyone
 in the project or who can talk to the bot can see its automations and runs.
 The owner, admins and editors can choose **Start a run** there.
 
-A [personal bot](/docs/bots#public-private-and-personal)'s automations, a
+A [personal bot](/docs/bots#who-can-use-a-bot)'s automations, a
 [Personal Assistant](/docs/bots#personal-assistants)'s included, are its
 creator's to manage and run: a Personal Assistant's whatever their role, and
 another personal bot's unless they're a viewer. Only the creator can read
@@ -34,8 +34,10 @@ tool call.
 
 ## Who runs it
 
-Each run uses the project's lead bot when the run is queued. If you change the
-lead, the new lead handles runs queued after the change.
+Each run uses the project's default bot when the run is queued. Changing the
+default affects future runs. If the project has no bots, add one. If bots
+are listed but none is the default, ask a Manager to choose one under
+**Settings → Bots**. Scheduled runs are skipped until a default is available.
 
 <Careful title="Starting a paused automation">
 
@@ -60,7 +62,7 @@ one with none runs only when someone chooses **Start a run**.
 ## Where the result goes
 
 When a run finishes, the bot's last reply is posted in the automation feed,
-where anyone in the project can answer it and carry on. There the lead bot
+where anyone in the project can answer it and carry on. There the default bot
 answers every message, unless it mentions only members; mentioning another bot
 doesn't bring it in. Any file it wrote during the run is shown under that reply, at the version the run
 left it at. The bot is told its last reply goes there, so it writes that reply
@@ -104,7 +106,7 @@ runs twice at the same time.
 Whoever manages a project's automations can also ask a bot in one of its
 chats: "check in with me every morning at 9" or "move the inbox sweep to 10".
 In its own chats, that's the bot's own automations; in a project's chat, the
-project's, which the project's lead bot runs. It sets up, changes or pauses
+project's, which the project's default bot runs. It sets up, changes or pauses
 their routines, in the workspace's time zone, and links to the automation in its
 reply. Once an automation has more than one routine or trigger, its routine is
 changed in settings. Anyone in the project can ask what automations it has.
@@ -115,7 +117,7 @@ Turn **Manage its automations** off under a bot's **Built-in tools** to stop it.
 ## When something calls it
 
 A **Webhook** trigger runs its automation whenever its address is called, so other apps can set
-the project's lead bot to work. Each webhook has an address and a secret of its own.
+the project's default bot to work. Each webhook has an address and a secret of its own.
 
 <Careful title="Changing the secret">
 

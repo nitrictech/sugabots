@@ -127,7 +127,7 @@ function BotRoute() {
  * A bot opened without a chat chosen: on a phone, its sidebar as a page, to
  * pick from, as a project's is; on a wider screen, starting a chat with it
  * from its first message, whether or not it has chats, which are in its
- * sidebar, as a project's index does with its lead bot.
+ * sidebar, as a project's index does with its default bot.
  */
 export const botIndexRoute = createRoute({
 	getParentRoute: () => botRoute,

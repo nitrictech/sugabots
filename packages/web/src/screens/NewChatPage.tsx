@@ -117,7 +117,9 @@ export function NewChatPage({ owner }: { owner: ResourceOwner }) {
 						label={`Message ${name}`}
 						placeholder={
 							project
-								? "Use @ to mention a member or bot"
+								? project.botCount === 0
+									? "Message project members"
+									: "Use @ to mention a member or bot"
 								: `Ask ${name} to draft a document, research a topic, fix a bug…`
 						}
 						tall
@@ -136,7 +138,10 @@ export function NewChatPage({ owner }: { owner: ResourceOwner }) {
 									{hint && repliers.length > 0 && (
 										<ParticipantFaces participants={repliers} shown={3} size={16} />
 									)}
-									{hint}
+									{hint ??
+										(project.leadBotId === null && projectBots.length > 0
+											? "Mention a bot to get a reply."
+											: undefined)}
 								</Row>
 							)
 						}
