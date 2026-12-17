@@ -5,6 +5,7 @@ import {
 	mayInWorkspace,
 	type WorkspacePermission,
 } from "../authorization/permissions.ts";
+import { workspaceActor } from "./facts.ts";
 import type { InWorkspace } from "./in-workspace.ts";
 import { defineProof, type Proof } from "./proof.ts";
 
@@ -92,7 +93,7 @@ export const proveCanReadWorkspace = <P, W>(
 	}
 	const proof: CanReadWorkspace<P, W> = CanReadWorkspaceProof.prove(
 		[inWorkspace.principal, inWorkspace.workspace],
-		{ inWorkspace, actor },
+		{ inWorkspace, actor: workspaceActor(inWorkspace.principal.value, actor) },
 	);
 	return Effect.succeed(proof);
 };
@@ -101,7 +102,7 @@ export const proveCanManageWorkspace = <P, W>(
 	inWorkspace: InWorkspace<P, W>,
 ): Effect.Effect<CanManageWorkspace<P, W>, ActionForbidden> => {
 	const actor = grantedTo(inWorkspace, managesWorkspace);
-	if (!actor) {
+	if (!actor || inWorkspace.principal.value._tag !== "MemberSession") {
 		return Effect.fail(new ActionForbidden({ proof: "CanManageWorkspace" }));
 	}
 	const proof: CanManageWorkspace<P, W> = CanManageWorkspaceProof.prove(

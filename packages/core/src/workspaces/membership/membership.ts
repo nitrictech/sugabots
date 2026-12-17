@@ -108,8 +108,12 @@ export interface Interface {
 		details: WorkspaceDetails,
 	) => Effect.Effect<Workspace, SlugTaken | SlugShapedLikeUuid | ResourceHidden>;
 	/** The reader's role in the workspace and what it lets them do there. */
-	readonly access: <P, W>(canRead: CanReadWorkspace<P, W>) => Effect.Effect<WorkspaceAccess>;
+	readonly access: <P, W>(
+		member: IsMember<P>,
+		canRead: CanReadWorkspace<P, W>,
+	) => Effect.Effect<WorkspaceAccess>;
 	readonly memberships: <P, W>(
+		member: IsMember<P>,
 		canRead: CanReadWorkspace<P, W>,
 	) => Effect.Effect<readonly Membership[]>;
 	/** Gives the member the role their proof says. A proof of a removal is a defect here. */
@@ -148,6 +152,7 @@ export interface Interface {
 	) => Effect.Effect<void, never, Transaction>;
 	/** The invitations still waiting to be accepted. */
 	readonly invitations: <P, W>(
+		member: IsMember<P>,
 		canRead: CanReadWorkspace<P, W>,
 	) => Effect.Effect<readonly WorkspaceInvitation[]>;
 	/** Invites `invitation.email` with the role the proof allows, and emails them once that commits. */
@@ -393,7 +398,7 @@ export const make = Effect.gen(function* () {
 				}),
 			),
 
-		access: (canRead) =>
+		access: (_member, canRead) =>
 			operation(
 				"access",
 				Effect.succeed({
@@ -402,7 +407,7 @@ export const make = Effect.gen(function* () {
 				}),
 			),
 
-		memberships: (canRead) =>
+		memberships: (_member, canRead) =>
 			operation(
 				"memberships",
 				Effect.gen(function* () {
@@ -527,7 +532,7 @@ export const make = Effect.gen(function* () {
 				}),
 			),
 
-		invitations: (canRead) =>
+		invitations: (_member, canRead) =>
 			operation(
 				"invitations",
 				Effect.gen(function* () {

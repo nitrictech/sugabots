@@ -41,7 +41,7 @@ import { TurnExecutionSuperseded } from "../errors/turns.ts";
 import { systemBotSchema, systemBotUpdateSchema } from "../system-bots.ts";
 import { uuidSchema } from "../uuid.ts";
 import { workspaceIdOrSlugSchema } from "../workspaces.ts";
-import { workspaceSettings } from "./exposure.ts";
+import { signedInMemberOnly } from "./exposure.ts";
 import { OperationContract } from "./operation.ts";
 
 /** How an operation that proves what it may do in a workspace, or to a bot, refuses. */
@@ -270,7 +270,7 @@ export const botsContracts = {
 		errors: refusals,
 		changes: false,
 		http: { kind: "offered", method: "GET", path: "/workspaces/:workspace/system-bots" },
-		botLoop: workspaceSettings,
+		botLoop: signedInMemberOnly,
 	}),
 	"systemBots.update": OperationContract.make("systemBots.update", {
 		description: "Choose the model, one the workspace offers, that one of its system bots runs on.",
@@ -283,6 +283,6 @@ export const botsContracts = {
 		errors: [...refusals, ModelNotEnabled, SystemBotMissing],
 		changes: true,
 		http: { kind: "offered", method: "PATCH", path: "/workspaces/:workspace/system-bots/:key" },
-		botLoop: workspaceSettings,
+		botLoop: signedInMemberOnly,
 	}),
 } as const;

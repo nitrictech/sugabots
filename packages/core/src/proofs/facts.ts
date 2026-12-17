@@ -434,6 +434,13 @@ export function actorOf(memberId: string, role: WorkspaceRole | undefined): Acto
 	return { memberId, workspaceRole: role };
 }
 
+/** Only the member's own session carries workspace administration rights into bot and workspace settings. */
+export function workspaceActor(principal: Principal, actor: Actor): Actor {
+	return principal._tag !== "MemberSession" && administers(actor)
+		? actorOf(actor.memberId, "editor")
+		: actor;
+}
+
 /**
  * Whose permissions a principal has where it reaches, which the permissions
  * proved from a reach are decided from.
@@ -492,7 +499,10 @@ export function decideReach(
 				kind: "reaches",
 				as: {
 					kind: "asker",
-					place: member,
+					// A bot's own resources follow bot permissions. Other projects keep their own grants.
+					place: project.defaultOf
+						? { ...member, actor: workspaceActor(principal, member.actor) }
+						: member,
 					bot: principal.bot,
 					turn: principal.turn,
 					bounds: principal.bounds,

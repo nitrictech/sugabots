@@ -199,16 +199,6 @@ describe("the workspace and who is in it", () => {
 			).toBe("ResourceHidden");
 		});
 
-		it("refuses workspace membership changes by project bots and runs", async () => {
-			const { a } = world;
-			const removal: MembershipChange = { kind: "removal" };
-			expect(
-				await changes(await as.botFor(a.admin, a.pub.id, a.chat), a.workspace, a.vi, removal),
-			).toBe("ActionForbidden");
-			const { principal: run } = await as.run(a.workspace, a.project, a.pub.id);
-			expect(await changes(run, a.workspace, a.vi, removal)).toBe("ActionForbidden");
-		});
-
 		it("carries the member's current role and the change, for the write to take", async () => {
 			const staff = await staffed();
 			const carried = await runOnPostgres(

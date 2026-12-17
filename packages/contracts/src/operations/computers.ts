@@ -50,7 +50,7 @@ import { TurnExecutionSuperseded } from "../errors/turns.ts";
 import { providerTestResultSchema } from "../model-providers.ts";
 import { uuidOrStringSchema, uuidSchema } from "../uuid.ts";
 import { workspaceIdOrSlugSchema } from "../workspaces.ts";
-import { workspaceSettings } from "./exposure.ts";
+import { signedInMemberOnly } from "./exposure.ts";
 import { OperationContract } from "./operation.ts";
 
 /** How an operation that proves it reaches a project refuses. */
@@ -204,7 +204,7 @@ export const computersContracts = {
 		errors: workspaceRefusals,
 		changes: false,
 		http: { kind: "offered", method: "GET", path: "/workspaces/:workspace/computer-providers" },
-		botLoop: workspaceSettings,
+		botLoop: signedInMemberOnly,
 	}),
 	"computerProviders.access": OperationContract.make("computerProviders.access", {
 		description:
@@ -236,7 +236,7 @@ export const computersContracts = {
 			path: "/workspaces/:workspace/computer-providers",
 			status: 201,
 		},
-		botLoop: workspaceSettings,
+		botLoop: signedInMemberOnly,
 	}),
 	"computerProviders.update": OperationContract.make("computerProviders.update", {
 		description:
@@ -261,7 +261,7 @@ export const computersContracts = {
 			method: "PATCH",
 			path: "/workspaces/:workspace/computer-providers/:providerId",
 		},
-		botLoop: workspaceSettings,
+		botLoop: signedInMemberOnly,
 	}),
 	"computerProviders.remove": OperationContract.make("computerProviders.remove", {
 		description:
@@ -280,7 +280,7 @@ export const computersContracts = {
 			method: "DELETE",
 			path: "/workspaces/:workspace/computer-providers/:providerId",
 		},
-		botLoop: workspaceSettings,
+		botLoop: signedInMemberOnly,
 	}),
 	"computerProviders.template": OperationContract.make("computerProviders.template", {
 		description:
@@ -294,7 +294,7 @@ export const computersContracts = {
 			method: "GET",
 			path: "/workspaces/:workspace/computer-providers/:providerId/template",
 		},
-		botLoop: workspaceSettings,
+		botLoop: signedInMemberOnly,
 	}),
 	"computerProviders.prepareTemplate": OperationContract.make("computerProviders.prepareTemplate", {
 		description:
@@ -308,7 +308,7 @@ export const computersContracts = {
 			method: "POST",
 			path: "/workspaces/:workspace/computer-providers/:providerId/template",
 		},
-		botLoop: workspaceSettings,
+		botLoop: signedInMemberOnly,
 	}),
 	"computerProviders.test": OperationContract.make("computerProviders.test", {
 		description:
@@ -322,7 +322,7 @@ export const computersContracts = {
 			method: "POST",
 			path: "/workspaces/:workspace/computer-providers/:providerId/test",
 		},
-		botLoop: workspaceSettings,
+		botLoop: signedInMemberOnly,
 	}),
 	"computerProviders.disks": OperationContract.make("computerProviders.disks", {
 		description:
@@ -342,7 +342,7 @@ export const computersContracts = {
 		errors: workspaceRefusals,
 		changes: false,
 		http: { kind: "offered", method: "GET", path: "/workspaces/:workspace/computer-network" },
-		botLoop: workspaceSettings,
+		botLoop: signedInMemberOnly,
 	}),
 	"computerProviders.addHost": OperationContract.make("computerProviders.addHost", {
 		description: "Let every computer of the workspace reach a host.",
@@ -355,7 +355,7 @@ export const computersContracts = {
 			method: "POST",
 			path: "/workspaces/:workspace/computer-network/hosts",
 		},
-		botLoop: workspaceSettings,
+		botLoop: signedInMemberOnly,
 	}),
 	"computerProviders.removeHost": OperationContract.make("computerProviders.removeHost", {
 		description: "Take a host off the hosts every computer of the workspace may reach.",
@@ -368,7 +368,7 @@ export const computersContracts = {
 			method: "DELETE",
 			path: "/workspaces/:workspace/computer-network/hosts/:host",
 		},
-		botLoop: workspaceSettings,
+		botLoop: signedInMemberOnly,
 	}),
 	"computerProviders.blockHost": OperationContract.make("computerProviders.blockHost", {
 		description: "Keep every computer of the workspace from reaching a host, whatever allows it.",
@@ -381,7 +381,7 @@ export const computersContracts = {
 			method: "POST",
 			path: "/workspaces/:workspace/computer-network/blocked-hosts",
 		},
-		botLoop: workspaceSettings,
+		botLoop: signedInMemberOnly,
 	}),
 	"computerProviders.unblockHost": OperationContract.make("computerProviders.unblockHost", {
 		description: "Take a host off the workspace's blocked hosts.",
@@ -394,7 +394,7 @@ export const computersContracts = {
 			method: "DELETE",
 			path: "/workspaces/:workspace/computer-network/blocked-hosts/:host",
 		},
-		botLoop: workspaceSettings,
+		botLoop: signedInMemberOnly,
 	}),
 	"projectComputer.get": OperationContract.make("projectComputer.get", {
 		description: "Say how a project's computer stands, a bot's being its default project's.",

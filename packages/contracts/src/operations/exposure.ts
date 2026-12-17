@@ -118,7 +118,7 @@ export type BotLoopDecision =
 	| { readonly kind: "heldBack"; readonly reason: string }
 	| { readonly kind: "coveredBy"; readonly operation: string; readonly reason: string };
 
-export const workspaceSettings = {
+export const signedInMemberOnly = {
 	kind: "heldBack",
 	reason: "Only a signed-in member can use workspace settings and membership controls.",
 } as const satisfies BotLoopDecision;

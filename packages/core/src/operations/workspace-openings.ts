@@ -19,7 +19,7 @@ import type { ActionForbidden, ResourceHidden } from "@sugabots/contracts/errors
 import { Effect } from "effect";
 import type { Principal } from "../principal.ts";
 import { proveInWorkspace } from "../proofs/in-workspace.ts";
-import { proveIsMember } from "../proofs/is-member.ts";
+import { type IsMember, proveIsMember } from "../proofs/is-member.ts";
 import { type Named, named } from "../proofs/proof.ts";
 import {
 	type CanManageWorkspace,
@@ -135,14 +135,17 @@ export function readingWorkspace<Other, Success, Failure, Services>(
 	});
 }
 
-/** Workspace settings that members can read only in their own session. */
+/** For actions a member must take in their own session, even when a bot can read the directory. */
 export function readingWorkspaceAsMember<Success, Failure, Services>(
 	principal: Principal,
 	reference: string,
-	body: <P, W>(canRead: CanReadWorkspace<P, W>) => Effect.Effect<Success, Failure, Services>,
+	body: <P, W>(
+		member: IsMember<P>,
+		canRead: CanReadWorkspace<P, W>,
+	) => Effect.Effect<Success, Failure, Services>,
 ) {
-	return named(principal, (caller) =>
-		Effect.andThen(proveIsMember(caller), readingWorkspace(principal, reference, body)),
+	return readingWorkspace(principal, reference, (canRead) =>
+		Effect.flatMap(proveIsMember(canRead.inWorkspace.principal), (member) => body(member, canRead)),
 	);
 }
 

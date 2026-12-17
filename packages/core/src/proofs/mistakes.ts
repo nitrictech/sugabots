@@ -753,7 +753,7 @@ export const membershipServiceMistakes = underWorkspaceLock(principal, "workspac
 
 			yield* outsideTheLock;
 			yield* membershipService.beginRemoval(lock, canRemove);
-			yield* membershipService.memberships(canRead);
+			yield* membershipService.memberships(yield* proveIsMember(lock.principal), canRead);
 			yield* membershipService.workspaces(yield* proveIsMember(lock.principal));
 		}),
 	),

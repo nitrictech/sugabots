@@ -50,7 +50,7 @@ import { workspaceGuideSchema } from "../workspace-guide.ts";
 import { workspaceSearchQuerySchema, workspaceSearchResultsSchema } from "../workspace-search.ts";
 import { completeWorkspaceSetupSchema } from "../workspace-setup.ts";
 import { workspaceAccessSchema, workspaceIdOrSlugSchema } from "../workspaces.ts";
-import { workspaceSettings } from "./exposure.ts";
+import { signedInMemberOnly } from "./exposure.ts";
 import { OperationContract } from "./operation.ts";
 
 /** How an operation only a member signed in may call refuses anyone else. */
@@ -172,7 +172,7 @@ export const workspaceContracts = {
 		errors: [...workspaceRefusals, SlugTaken, SlugShapedLikeUuid],
 		changes: true,
 		http: { kind: "offered", method: "PATCH", path: "/workspaces/:workspace" },
-		botLoop: workspaceSettings,
+		botLoop: signedInMemberOnly,
 	}),
 	"workspaces.timeZone": OperationContract.make("workspaces.timeZone", {
 		description:
@@ -182,7 +182,7 @@ export const workspaceContracts = {
 		errors: workspaceRefusals,
 		changes: false,
 		http: { kind: "offered", method: "GET", path: "/workspaces/:workspace/time-zone" },
-		botLoop: workspaceSettings,
+		botLoop: signedInMemberOnly,
 	}),
 	"workspaces.changeTimeZone": OperationContract.make("workspaces.changeTimeZone", {
 		description:
@@ -195,7 +195,7 @@ export const workspaceContracts = {
 		errors: [...workspaceRefusals, TimeZoneUnknown],
 		changes: true,
 		http: { kind: "offered", method: "PUT", path: "/workspaces/:workspace/time-zone" },
-		botLoop: workspaceSettings,
+		botLoop: signedInMemberOnly,
 	}),
 	"workspaces.delete": OperationContract.make("workspaces.delete", {
 		description:
@@ -218,7 +218,7 @@ export const workspaceContracts = {
 		errors: workspaceRefusals,
 		changes: false,
 		http: { kind: "offered", method: "GET", path: "/workspaces/:workspace/memberships" },
-		botLoop: workspaceSettings,
+		botLoop: signedInMemberOnly,
 	}),
 	"workspaces.changeRole": OperationContract.make("workspaces.changeRole", {
 		description:
@@ -232,7 +232,7 @@ export const workspaceContracts = {
 			method: "PATCH",
 			path: "/workspaces/:workspace/memberships/:membershipId",
 		},
-		botLoop: workspaceSettings,
+		botLoop: signedInMemberOnly,
 	}),
 	"workspaces.removeMembership": OperationContract.make("workspaces.removeMembership", {
 		description:
@@ -246,7 +246,7 @@ export const workspaceContracts = {
 			method: "DELETE",
 			path: "/workspaces/:workspace/memberships/:membershipId",
 		},
-		botLoop: workspaceSettings,
+		botLoop: signedInMemberOnly,
 	}),
 	"workspaces.handOverOwnership": OperationContract.make("workspaces.handOverOwnership", {
 		description:
@@ -259,7 +259,7 @@ export const workspaceContracts = {
 		errors: workspaceRefusals,
 		changes: true,
 		http: { kind: "offered", method: "PUT", path: "/workspaces/:workspace/owner" },
-		botLoop: workspaceSettings,
+		botLoop: signedInMemberOnly,
 	}),
 	"workspaces.leave": OperationContract.make("workspaces.leave", {
 		description:
@@ -269,7 +269,7 @@ export const workspaceContracts = {
 		errors: [...workspaceRefusals, OwnerStays, SubscriptionInUse],
 		changes: true,
 		http: { kind: "offered", method: "POST", path: "/workspaces/:workspace/leave" },
-		botLoop: workspaceSettings,
+		botLoop: signedInMemberOnly,
 	}),
 	"workspaces.invitations": OperationContract.make("workspaces.invitations", {
 		description: "List the invitations to the workspace still waiting to be accepted.",
@@ -278,7 +278,7 @@ export const workspaceContracts = {
 		errors: workspaceRefusals,
 		changes: false,
 		http: { kind: "offered", method: "GET", path: "/workspaces/:workspace/invitations" },
-		botLoop: workspaceSettings,
+		botLoop: signedInMemberOnly,
 	}),
 	"workspaces.invite": OperationContract.make("workspaces.invite", {
 		description:
@@ -296,7 +296,7 @@ export const workspaceContracts = {
 			path: "/workspaces/:workspace/invitations",
 			status: 201,
 		},
-		botLoop: workspaceSettings,
+		botLoop: signedInMemberOnly,
 	}),
 	"workspaces.cancelInvitation": OperationContract.make("workspaces.cancelInvitation", {
 		description: "Cancel a pending invitation, so its link stops working.",
@@ -305,7 +305,7 @@ export const workspaceContracts = {
 		errors: workspaceRefusals,
 		changes: true,
 		http: { kind: "offered", method: "DELETE", path: "/invitations/:invitationId" },
-		botLoop: workspaceSettings,
+		botLoop: signedInMemberOnly,
 	}),
 	"workspaces.invitation": OperationContract.make("workspaces.invitation", {
 		description:
@@ -368,7 +368,7 @@ export const workspaceContracts = {
 		errors: workspaceRefusals,
 		changes: false,
 		http: { kind: "offered", method: "GET", path: "/workspaces/:workspace/usage" },
-		botLoop: workspaceSettings,
+		botLoop: signedInMemberOnly,
 	}),
 	"system.workspaceAccess": OperationContract.make("system.workspaceAccess", {
 		description: "Read your role in the workspace, and what it lets you do there.",

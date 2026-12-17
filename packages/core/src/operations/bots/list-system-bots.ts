@@ -9,8 +9,6 @@ export const listSystemBots = defineOperation(
 	(principal, input) =>
 		Effect.gen(function* () {
 			const bots = yield* Bots.Service;
-			return yield* readingWorkspaceAsMember(principal, input.workspace, (canRead) =>
-				bots.systemBots(canRead),
-			);
+			return yield* readingWorkspaceAsMember(principal, input.workspace, bots.systemBots);
 		}),
 );

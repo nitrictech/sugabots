@@ -157,9 +157,12 @@ describe("the workspace operations the permission table leaves out", () => {
 			{ reason: "collaboration" },
 		);
 		const helper = await as.turn(turn);
-		expect(
-			await operationOutcome(call, helper, "files.listInProject", { projectId: a.project }),
-		).toBe("ok");
+		const bots = await call(helper, "projects.listBots", { projectId: a.project });
+		expect(bots.find(({ id }) => id === a.pub.id)?.permissions).toMatchObject({
+			talk: true,
+			update: false,
+			delete: false,
+		});
 		expect(
 			await operationOutcome(call, helper, "workspaces.timeZone", { workspace: a.workspace }),
 		).toBe("ActionForbidden");
@@ -174,7 +177,11 @@ describe("the workspace operations the permission table leaves out", () => {
 
 		expect(await leaving(owner)).toBe("OwnerStays");
 		expect(await leaving(who.outsider)).toBe("ResourceHidden");
-		expect(await leaving(who.pubForEd)).toBe("ActionForbidden");
+		expect(
+			await operationOutcome(call, who.adminsAssistant, "workspaces.leave", {
+				workspace: a.workspace,
+			}),
+		).toBe("ActionForbidden");
 		expect(await leaving(editor)).toBe("ok");
 		expect(await leaving(editor)).toBe("ResourceHidden");
 	});
