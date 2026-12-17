@@ -706,7 +706,7 @@ function BotType({ bot }: { bot: Bot }) {
 function BotManagers({ bot }: { bot: Bot }) {
 	const managers = useBotManagers(bot.id);
 	const change = useChangeBotManager(bot.id);
-	const viewerId = useSession().member?.id;
+	const viewerId = useSession().user?.id;
 	return (
 		<SettingsGroup
 			label="Bot Managers"

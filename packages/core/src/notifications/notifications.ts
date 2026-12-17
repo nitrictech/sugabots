@@ -1,7 +1,6 @@
 export * as Notifications from "./notifications.ts";
 
 import {
-	memberStream,
 	messageAuthorName,
 	type NotificationLevel,
 	type NotificationPlaceKind,
@@ -9,6 +8,7 @@ import {
 	type NotificationSettings,
 	type Presence,
 	streamEvent,
+	userStream,
 } from "@sugabots/contracts";
 import type { UserText } from "@sugabots/errors";
 import { and, eq, gt, inArray, isNotNull, isNull, lt, lte, or, type SQL, sql } from "drizzle-orm";
@@ -33,9 +33,9 @@ import {
 	pendingNotification,
 	project,
 } from "../database/schema.ts";
-import type { IsMember } from "../proofs/is-member.ts";
 import type { ReachesBot } from "../proofs/reaches-bot.ts";
 import type { ReachesProject } from "../proofs/reaches-project.ts";
+import type { SignedInUser } from "../proofs/signed-in-user.ts";
 import { processLayer, Tier } from "../tiers.ts";
 import { defaultProjectIdOf } from "../workspaces/bots/bot.ts";
 import {
@@ -64,14 +64,14 @@ import {
  * that a member is signed in, and acts for that member.
  */
 export interface Interface {
-	readonly settings: <P>(isMember: IsMember<P>) => Effect.Effect<NotificationSettings>;
+	readonly settings: <P>(signedIn: SignedInUser<P>) => Effect.Effect<NotificationSettings>;
 	readonly updatePreferences: <P>(
-		isMember: IsMember<P>,
+		signedIn: SignedInUser<P>,
 		preferences: NotificationPreferences,
 	) => Effect.Effect<NotificationSettings>;
 	/** Sets the member's level for a project or bot they reach, which ends its mute. */
 	readonly setLevel: <P, X>(
-		isMember: IsMember<P>,
+		signedIn: SignedInUser<P>,
 		reached: PlaceReached<P, X>,
 		level: NotificationLevel,
 	) => Effect.Effect<void>;
@@ -79,19 +79,22 @@ export interface Interface {
 	 * Goes back to the level above `place`, which also ends its mute. It
 	 * removes only the member's own choice, so it needs no reach.
 	 */
-	readonly clearLevel: <P>(isMember: IsMember<P>, place: Place) => Effect.Effect<void>;
+	readonly clearLevel: <P>(signedIn: SignedInUser<P>, place: Place) => Effect.Effect<void>;
 	/** Mutes a project or bot the member reaches until `until`. */
 	readonly mute: <P, X>(
-		isMember: IsMember<P>,
+		signedIn: SignedInUser<P>,
 		reached: PlaceReached<P, X>,
 		until: Date,
 	) => Effect.Effect<void>;
 	/** Ends the member's mute of `place`, which needs no reach, as clearing a level doesn't. */
-	readonly unmute: <P>(isMember: IsMember<P>, place: Place) => Effect.Effect<void>;
+	readonly unmute: <P>(signedIn: SignedInUser<P>, place: Place) => Effect.Effect<void>;
 	/** Notifies every open tab of the member's, whatever they chose, so they can see it works. */
-	readonly sendTest: <P>(isMember: IsMember<P>) => Effect.Effect<void>;
+	readonly sendTest: <P>(signedIn: SignedInUser<P>) => Effect.Effect<void>;
 	/** Tells the member's other tabs what one of theirs is looking at. */
-	readonly reportPresence: <P>(isMember: IsMember<P>, presence: Presence) => Effect.Effect<void>;
+	readonly reportPresence: <P>(
+		signedIn: SignedInUser<P>,
+		presence: Presence,
+	) => Effect.Effect<void>;
 	/**
 	 * Notifies members of finished messages and of approvals waiting on them:
 	 * records what to send with the change, and sends it once that commits.
@@ -121,7 +124,7 @@ export const make = Effect.gen(function* () {
 	const deliver = (addressed: readonly Addressed[]) =>
 		outbox.publish(
 			addressed.map(({ memberId, notification }) => ({
-				stream: memberStream(memberId),
+				stream: userStream(memberId),
 				event: streamEvent("notification", notification),
 			})),
 		);
@@ -156,7 +159,7 @@ export const make = Effect.gen(function* () {
 				);
 				yield* outbox.publish(
 					sent.map(({ notification }) => ({
-						stream: memberStream(delivery.memberId),
+						stream: userStream(delivery.memberId),
 						event: Audience.addressedTo(audience, streamEvent("notification", notification)),
 					})),
 				);
@@ -370,13 +373,13 @@ export const make = Effect.gen(function* () {
 		});
 
 	return Service.of({
-		settings: (isMember) => operation("settings", settingsOf(isMember.member)),
+		settings: (signedIn) => operation("settings", settingsOf(signedIn.userId)),
 
-		updatePreferences: (isMember, preferences) =>
+		updatePreferences: (signedIn, preferences) =>
 			operation(
 				"updatePreferences",
 				Effect.gen(function* () {
-					const memberId = isMember.member;
+					const memberId = signedIn.userId;
 					const values = {
 						level: preferences.level,
 						pausedUntil: preferences.pausedUntil
@@ -396,15 +399,15 @@ export const make = Effect.gen(function* () {
 				}),
 			),
 
-		setLevel: (isMember, reached, level) =>
+		setLevel: (signedIn, reached, level) =>
 			operation(
 				"setLevel",
 				transaction(
 					Effect.gen(function* () {
 						const place = placeOf(reached);
-						const inherited = inheritedBotOverride(isMember.member, place);
+						const inherited = inheritedBotOverride(signedIn.userId, place);
 						if (inherited) yield* deleteOverrides(inherited);
-						const override = overrideOf(isMember.member, place);
+						const override = overrideOf(signedIn.userId, place);
 						yield* query((db) =>
 							db
 								.insert(notificationOverride)
@@ -415,27 +418,27 @@ export const make = Effect.gen(function* () {
 				),
 			),
 
-		clearLevel: (isMember, place) =>
+		clearLevel: (signedIn, place) =>
 			operation(
 				"clearLevel",
 				transaction(
 					Effect.gen(function* () {
-						const inherited = inheritedBotOverride(isMember.member, place);
+						const inherited = inheritedBotOverride(signedIn.userId, place);
 						if (inherited) yield* deleteOverrides(inherited);
-						yield* deleteOverrides(overrideOf(isMember.member, place).where);
+						yield* deleteOverrides(overrideOf(signedIn.userId, place).where);
 					}),
 				),
 			),
 
-		mute: (isMember, reached, until) =>
+		mute: (signedIn, reached, until) =>
 			operation(
 				"mute",
 				transaction(
 					Effect.gen(function* () {
 						const place = placeOf(reached);
-						const inherited = inheritedBotOverride(isMember.member, place);
+						const inherited = inheritedBotOverride(signedIn.userId, place);
 						if (inherited) yield* clearMute(inherited);
-						const override = overrideOf(isMember.member, place);
+						const override = overrideOf(signedIn.userId, place);
 						yield* query((db) =>
 							db
 								.insert(notificationOverride)
@@ -446,24 +449,24 @@ export const make = Effect.gen(function* () {
 				),
 			),
 
-		unmute: (isMember, place) =>
+		unmute: (signedIn, place) =>
 			operation(
 				"unmute",
 				transaction(
 					Effect.gen(function* () {
-						const inherited = inheritedBotOverride(isMember.member, place);
+						const inherited = inheritedBotOverride(signedIn.userId, place);
 						if (inherited) yield* clearMute(inherited);
-						yield* clearMute(overrideOf(isMember.member, place).where);
+						yield* clearMute(overrideOf(signedIn.userId, place).where);
 					}),
 				),
 			),
 
-		sendTest: (isMember) =>
+		sendTest: (signedIn) =>
 			operation(
 				"sendTest",
 				deliver([
 					{
-						memberId: isMember.member,
+						memberId: signedIn.userId,
 						notification: {
 							title: "Notifications are on",
 							body: "This is how Sugabots will tell you when something needs you.",
@@ -475,11 +478,11 @@ export const make = Effect.gen(function* () {
 				]),
 			),
 
-		reportPresence: (isMember, reported) =>
+		reportPresence: (signedIn, reported) =>
 			operation(
 				"reportPresence",
 				Effect.promise(() =>
-					bus.publish(memberStream(isMember.member), streamEvent("presence", reported)),
+					bus.publish(userStream(signedIn.userId), streamEvent("presence", reported)),
 				),
 			),
 

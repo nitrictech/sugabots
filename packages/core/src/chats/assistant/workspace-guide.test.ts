@@ -111,7 +111,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a personal bot's workspace guide", (
 			db
 				.update(membership)
 				.set({ role: "admin" })
-				.where(and(eq(membership.workspaceId, workspaceId), eq(membership.memberId, samId))),
+				.where(and(eq(membership.workspaceId, workspaceId), eq(membership.userId, samId))),
 		);
 		await aBot(adaId, "Writer");
 		await aBot(adaId, "Diary", "personal");

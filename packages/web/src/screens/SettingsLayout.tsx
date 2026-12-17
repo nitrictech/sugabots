@@ -273,7 +273,7 @@ function SettingsNavigation({ page }: { page: SettingsLocation }) {
 			/>
 			<div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3 pt-3 pb-3">
 				{/* Your own settings first: they follow you from workspace to workspace. */}
-				{session.member && (
+				{session.user && (
 					<NavigationGroup label="You">
 						{yourSettingSections.map((section) => (
 							<SectionLink
@@ -373,7 +373,7 @@ function CompactSettingsList() {
 export function SettingsListGroups() {
 	const { sections, counts } = useWorkspaceSections();
 	const { projects, bots } = useListed();
-	const { member: signedIn } = useSession();
+	const { user: signedIn } = useSession();
 	return (
 		<>
 			{/* You first, on a card that opens your account, which leads on to your Notifications. */}

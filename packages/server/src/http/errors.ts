@@ -45,11 +45,11 @@ export const asHttpError =
 export const answerAsHttp = asHttpError(failureForError);
 
 /**
- * For an operation only a member signed in may call, such as one on their own
+ * For an operation only a signed-in user may call, such as one on their own
  * settings, on an endpoint that declares no refusal: behind `Session` the
- * principal is always a member, so `IsMember`'s refusal there is a defect.
+ * principal is always a user, so `SignedInUser`'s refusal there is a defect.
  */
-export const memberOnly = <A, E, R>(
+export const signedInOnly = <A, E, R>(
 	effect: Effect.Effect<A, E | ActionForbidden, R>,
 ): Effect.Effect<A, Exclude<E, ActionForbidden>, R> =>
 	Effect.catchIf<A, E | ActionForbidden, R, ActionForbidden, never, never, never>(

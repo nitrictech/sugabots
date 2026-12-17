@@ -324,7 +324,7 @@ export function AutomationFace() {
  * which list them by name when clicked, the viewer among them as you.
  */
 function MembersInChat({ members }: { members: readonly MemberParticipant[] }) {
-	const signedIn = useSession().member;
+	const signedIn = useSession().user;
 	const label = `${members.length} members taking part in this chat`;
 	return (
 		<DropdownMenu>

@@ -13,7 +13,7 @@ import { HttpServerResponse } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
 import { longRunningCaller } from "../../auth/middleware.ts";
 import { ServerApi } from "../../http/api.ts";
-import { asHttpError, memberOnly } from "../../http/errors.ts";
+import { asHttpError, signedInOnly } from "../../http/errors.ts";
 
 /**
  * The event stream entrypoint: each stream is the long-running operation that
@@ -76,7 +76,7 @@ export const eventStreamRoutes = HttpApiBuilder.group(ServerApi, "eventStreams",
 						since: resumeFrom(request.headers["last-event-id"]),
 					}),
 					request.source,
-				).pipe(memberOnly, asHttpError(streamRefusals)),
+				).pipe(signedInOnly, asHttpError(streamRefusals)),
 			)
 			.handle("chat", ({ params, request }) =>
 				streamed(
@@ -85,13 +85,13 @@ export const eventStreamRoutes = HttpApiBuilder.group(ServerApi, "eventStreams",
 						since: resumeFrom(request.headers["last-event-id"]),
 					}),
 					request.source,
-				).pipe(memberOnly, asHttpError(streamRefusals)),
+				).pipe(signedInOnly, asHttpError(streamRefusals)),
 			)
 			.handle("me", ({ request }) =>
 				streamed(
 					follow("events.followOwn", { since: resumeFrom(request.headers["last-event-id"]) }),
 					request.source,
-				).pipe(memberOnly),
+				).pipe(signedInOnly),
 			);
 	}),
 );

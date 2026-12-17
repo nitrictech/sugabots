@@ -12,7 +12,7 @@ import type { Stream } from "effect";
 import { toolCall } from "../../database/schema.ts";
 import { onDatabase } from "../../database/testing.ts";
 import { isUuid } from "../../ids/ids.ts";
-import type { MemberSession } from "../../principal.ts";
+import type { UserSession } from "../../principal.ts";
 import { signedIn } from "../../proofs/world.test-support.ts";
 import type { CallOperation } from "../testing.ts";
 
@@ -25,7 +25,7 @@ export { signedIn };
  * on the first call.
  */
 export function asMember(call: CallOperation, memberId: string) {
-	let session: Promise<MemberSession> | undefined;
+	let session: Promise<UserSession> | undefined;
 	const as = async <Name extends RequestOperationName>(name: Name, input: InputOf<Name>) => {
 		session ??= signedIn(memberId);
 		return call(await session, name, input);

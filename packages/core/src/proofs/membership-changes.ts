@@ -7,8 +7,8 @@ import { query } from "../database/database.ts";
 import { membership } from "../database/schema.ts";
 import { isUuid } from "../ids/ids.ts";
 import type { Principal } from "../principal.ts";
-import { proveIsMember } from "./is-member.ts";
 import { defineProof, type Named, type Proof } from "./proof.ts";
+import { proveSignedInUser } from "./signed-in-user.ts";
 import type { HoldsWorkspaceLock } from "./workspace-lock.ts";
 
 /**
@@ -92,12 +92,12 @@ const rolesIn = (workspaceId: string, memberIds: readonly string[]) =>
 	Effect.map(
 		query((db) =>
 			db
-				.select({ member: membership.memberId, role: membership.role })
+				.select({ member: membership.userId, role: membership.role })
 				.from(membership)
 				.where(
 					and(
 						eq(membership.workspaceId, workspaceId),
-						inArray(membership.memberId, [...memberIds]),
+						inArray(membership.userId, [...memberIds]),
 						eq(membership.leaving, false),
 					),
 				),
@@ -142,7 +142,7 @@ export const proveCanChangeMembership = <P, W, U, Change extends MembershipChang
 ) =>
 	Effect.gen(function* () {
 		const { principal, workspace: workspaceId } = lock;
-		const { member: deciding } = yield* proveIsMember(principal);
+		const { userId: deciding } = yield* proveSignedInUser(principal);
 		const workspace = workspaceId.value;
 		const target = memberId.value;
 		if (!isUuid(workspace) || !isUuid(target))
@@ -179,7 +179,7 @@ export const proveCanInvite = <P, W>(
 ) =>
 	Effect.gen(function* () {
 		const { principal, workspace: workspaceId } = lock;
-		const { member: deciding } = yield* proveIsMember(principal);
+		const { userId: deciding } = yield* proveSignedInUser(principal);
 		const workspace = workspaceId.value;
 		if (!isUuid(workspace))
 			return yield* Effect.fail(new ResourceHidden({ resource: "workspace" }));
@@ -204,7 +204,7 @@ export const proveCanHandOverOwnership = <P, W, U>(
 ) =>
 	Effect.gen(function* () {
 		const { principal, workspace: workspaceId } = lock;
-		const { member: deciding } = yield* proveIsMember(principal);
+		const { userId: deciding } = yield* proveSignedInUser(principal);
 		const workspace = workspaceId.value;
 		const target = memberId.value;
 		if (!isUuid(workspace))
@@ -229,7 +229,7 @@ export const proveCanHandOverOwnership = <P, W, U>(
 export const proveCanLeaveWorkspace = <P, W>(lock: HoldsWorkspaceLock<P, W>) =>
 	Effect.gen(function* () {
 		const { principal, workspace: workspaceId } = lock;
-		const { member: leaving } = yield* proveIsMember(principal);
+		const { userId: leaving } = yield* proveSignedInUser(principal);
 		const workspace = workspaceId.value;
 		if (!isUuid(workspace))
 			return yield* Effect.fail(new ResourceHidden({ resource: "workspace" }));
@@ -247,7 +247,7 @@ export const proveCanLeaveWorkspace = <P, W>(lock: HoldsWorkspaceLock<P, W>) =>
 export const proveCanDeleteWorkspace = <P, W>(lock: HoldsWorkspaceLock<P, W>) =>
 	Effect.gen(function* () {
 		const { principal, workspace: workspaceId } = lock;
-		const { member: deciding } = yield* proveIsMember(principal);
+		const { userId: deciding } = yield* proveSignedInUser(principal);
 		const workspace = workspaceId.value;
 		if (!isUuid(workspace))
 			return yield* Effect.fail(new ResourceHidden({ resource: "workspace" }));

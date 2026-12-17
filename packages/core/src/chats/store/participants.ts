@@ -12,17 +12,17 @@ import type { UserText } from "@sugabots/errors";
 import { inArray, type SQLWrapper, sql } from "drizzle-orm";
 import { Schema } from "effect";
 import type * as schema from "../../database/schema.ts";
-import { bot, member, message, projectBot } from "../../database/schema.ts";
+import { bot, message, projectBot, user } from "../../database/schema.ts";
 import { type AttachedFileRow, fileColumns, toFilePart } from "./file-parts.ts";
 import type { PlacedPartsOf } from "./placed-parts.ts";
 import { toToolCallPart } from "./tool-calls.ts";
 
-/** The columns to select, left-joined from `member` and `bot`. */
+/** The columns to select, left-joined from `user` and `bot`. */
 export const participantColumns = {
-	memberId: member.id,
-	memberName: member.name,
-	memberEmail: member.email,
-	memberImage: member.image,
+	memberId: user.id,
+	memberName: user.name,
+	memberEmail: user.email,
+	memberImage: user.image,
 	botId: bot.id,
 	botName: bot.name,
 	botHandle: bot.handle,
@@ -124,8 +124,8 @@ export const memberColumns = {
 	columns: { id: true, name: true, email: true, image: true },
 } as const;
 
-/** A member as one JSON value, with the columns of {@link memberColumns}, for a SQL select over `member`. */
-export const memberJson = sql<MemberIdentity>`json_build_object('id', ${member.id}, 'name', ${member.name}, 'email', ${member.email}, 'image', ${member.image})`;
+/** A member as one JSON value, with the columns of {@link memberColumns}, for a SQL select over `user`. */
+export const memberJson = sql<MemberIdentity>`json_build_object('id', ${user.id}, 'name', ${user.name}, 'email', ${user.email}, 'image', ${user.image})`;
 
 /**
  * A member's id, name, email and image, for a select that names who did
@@ -133,10 +133,10 @@ export const memberJson = sql<MemberIdentity>`json_build_object('id', ${member.i
  * workspace is shown, is the query's to decide.
  */
 export const namedMemberColumns = {
-	id: member.id,
-	name: member.name,
-	email: member.email,
-	image: member.image,
+	id: user.id,
+	name: user.name,
+	email: user.email,
+	image: user.image,
 };
 
 /** A member read with {@link memberColumns}, as the API shows them. */
@@ -381,13 +381,13 @@ export const recentParticipantsOf = (chatId: SQLWrapper) => sql<ParticipantRow[]
 		'botShape', recent.bot_shape
 	) order by recent.last_active_at desc), '[]'::json)
 	from (
-		select ${member.id} as member_id, ${member.name} as member_name, ${member.email} as member_email,
-			${member.image} as member_image,
+		select ${user.id} as member_id, ${user.name} as member_name, ${user.email} as member_email,
+			${user.image} as member_image,
 			${bot.id} as bot_id, ${bot.name} as bot_name, ${bot.handle} as bot_handle,
 			${bot.color} as bot_color, ${bot.eyes} as bot_eyes, ${bot.shape} as bot_shape,
 			max(${message.createdAt}) as last_active_at
 		from ${message}
-		left join ${member} on ${member.id} = ${message.authorMemberId}
+		left join ${user} on ${user.id} = ${message.authorMemberId}
 		left join ${bot} on ${bot.id} = ${message.authorBotId}
 		where ${message.chatId} = ${chatId}
 			and (${message.authorMemberId} is not null or ${message.authorBotId} is not null)

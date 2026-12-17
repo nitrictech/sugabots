@@ -10,7 +10,7 @@ import { defineOperation } from "../operation.ts";
 export const servePage = defineOperation(filesContracts["files.servePage"], (principal, input) =>
 	Effect.gen(function* () {
 		const hidden = new ResourceHidden({ resource: "file" });
-		if (principal._tag !== "MemberSession") return yield* hidden;
+		if (principal._tag !== "UserSession") return yield* hidden;
 		const pages = yield* FilePages.Service;
 		const files = yield* Files.Service;
 		const { fileId, version, url } = yield* pages.resolve(input.token);

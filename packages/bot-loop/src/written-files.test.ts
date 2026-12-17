@@ -658,7 +658,7 @@ describe.skipIf(!process.env.DATABASE_URL)("written file tools, against Postgres
 
 	it("offers a viewer only the read-only file tools and refuses a write without asking for approval", async () => {
 		await onDatabase((db) =>
-			db.update(membership).set({ role: "viewer" }).where(eq(membership.memberId, adminId)),
+			db.update(membership).set({ role: "viewer" }).where(eq(membership.userId, adminId)),
 		);
 		const { model, requests } = scriptedSteps(
 			{

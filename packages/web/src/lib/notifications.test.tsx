@@ -63,7 +63,7 @@ const about = (chatId: string, title: string): NotificationContent => ({
 });
 
 /** The member's own event stream, carrying `events` and then ending. */
-function memberStream(...events: ReturnType<typeof streamEvent>[]) {
+function userStream(...events: ReturnType<typeof streamEvent>[]) {
 	client.events.me.mockReturnValue({
 		async *[Symbol.asyncIterator]() {
 			yield* events;
@@ -74,7 +74,7 @@ function memberStream(...events: ReturnType<typeof streamEvent>[]) {
 
 /** Signed in as Sam; `refresh` is what asking about the session again does. */
 function signedIn(refresh: () => Promise<void> = async () => {}) {
-	return { member: sam, error: undefined, refresh };
+	return { user: sam, error: undefined, refresh };
 }
 
 /** The browser's notifications as the app runs them: under its query cache and Sam's session. */
@@ -91,7 +91,7 @@ const withQueries = inApp();
 it("refreshes the approvals list on the member’s own stream", async () => {
 	const queries = createQueryClient();
 	const invalidate = vi.spyOn(queries, "invalidateQueries");
-	memberStream(streamEvent("approvals.changed", { toolCallId: crypto.randomUUID() }));
+	userStream(streamEvent("approvals.changed", { toolCallId: crypto.randomUUID() }));
 	renderHook(useNotificationsInThisBrowser, { wrapper: inApp(queries) });
 	await waitFor(() =>
 		expect(invalidate).toHaveBeenCalledWith(
@@ -118,7 +118,7 @@ it("asks about the member's session again when their own stream ends with it", a
 });
 
 it("shows a notification about a chat none of the member's tabs is looking at", async () => {
-	memberStream(streamEvent("notification", about(release, "Scout in Release notes")));
+	userStream(streamEvent("notification", about(release, "Scout in Release notes")));
 
 	renderHook(useNotificationsInThisBrowser, { wrapper: withQueries });
 
@@ -126,7 +126,7 @@ it("shows a notification about a chat none of the member's tabs is looking at", 
 });
 
 it("holds back a notification about a chat another of their tabs is looking at, until it looks away", async () => {
-	memberStream(
+	userStream(
 		streamEvent("presence", { clientId: otherTab, chatId: release, sequence: 2 }),
 		streamEvent("notification", about(release, "Held back")),
 		streamEvent("notification", about(crypto.randomUUID(), "Elsewhere")),

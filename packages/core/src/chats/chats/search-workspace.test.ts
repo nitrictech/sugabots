@@ -10,7 +10,7 @@ import {
 	operationsForTests,
 	servedOperations,
 } from "../../operations/testing.ts";
-import type { BotPrincipal, MemberSession } from "../../principal.ts";
+import type { BotPrincipal, UserSession } from "../../principal.ts";
 import { chatServicesForTests } from "../testing.ts";
 import { aChatAwaitingReply, openTurn, runningTurns, runOver } from "../turns/testing.ts";
 
@@ -22,7 +22,7 @@ const withBoundedSearchReads = withBoundedReads(["message", "file"], UNRELATED_M
 
 describe.skipIf(!process.env.DATABASE_URL)("searching within the reached workspace", () => {
 	let call: CallOperation;
-	let member: MemberSession;
+	let member: UserSession;
 	let acting: BotPrincipal;
 	let workspaceId: string;
 	let targetChat: string;

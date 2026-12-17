@@ -19,14 +19,7 @@ import {
 	transaction,
 	writtenRow,
 } from "../../../database/database.ts";
-import {
-	chat,
-	member,
-	message,
-	type ToolCallRow,
-	toolCall,
-	turn,
-} from "../../../database/schema.ts";
+import { chat, message, type ToolCallRow, toolCall, turn, user } from "../../../database/schema.ts";
 import type { ResolvedTargets } from "../../../operations/operation.ts";
 import { checkConnectorCallSettings } from "../../../proofs/can-use-connector.ts";
 import type { RunsTurn } from "../../../proofs/runs-turn.ts";
@@ -485,10 +478,10 @@ export const make = Effect.gen(function* () {
 							db
 								.select({
 									workspaceId: chat.workspaceId,
-									approverName: member.name,
+									approverName: user.name,
 								})
 								.from(chat)
-								.leftJoin(member, eq(member.id, input.decision.memberId))
+								.leftJoin(user, eq(user.id, input.decision.memberId))
 								.where(eq(chat.id, decided.chatId))
 								.limit(1),
 						);

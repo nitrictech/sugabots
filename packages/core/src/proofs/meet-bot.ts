@@ -37,11 +37,11 @@ type BotAsMet =
 export const meetBot = (principal: Principal, bot: BotRecord) =>
 	Effect.gen(function* (): Effect.fn.Return<BotAsMet, never, Database> {
 		switch (principal._tag) {
-			case "MemberSession": {
-				const role = yield* query((db) => roleIn(db, bot.workspace, principal.member));
+			case "UserSession": {
+				const role = yield* query((db) => roleIn(db, bot.workspace, principal.userId));
 				return {
 					kind: "member",
-					actor: actorOf(principal.member, role),
+					actor: actorOf(principal.userId, role),
 					mayManage: "always",
 				};
 			}

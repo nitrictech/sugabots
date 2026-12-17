@@ -63,7 +63,7 @@ export const eventsContracts = {
 	}),
 	"events.followOwn": OperationContract.makeLongRunning("events.followOwn", {
 		description:
-			"Follow what is for the member alone, such as their notifications and what their other tabs show.",
+			"Follow what is for the signed-in user alone, such as their notifications and what their other tabs show.",
 		input: Schema.Struct({ since }),
 		output: deliverySchema,
 		errors: [ActionForbidden],

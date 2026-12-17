@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 import { type Database, query, type RunEffect } from "../../../database/database.ts";
-import { bot, member, toolCall } from "../../../database/schema.ts";
+import { bot, toolCall, user } from "../../../database/schema.ts";
 import {
 	BOT_BRANCH_PREFIX,
 	type Connected,
@@ -130,9 +130,9 @@ const attribution = (call: { botId: string; turnId: string; sdkToolCallId: strin
 		);
 		const [approver] = yield* query((db) =>
 			db
-				.select({ name: member.name })
+				.select({ name: user.name })
 				.from(toolCall)
-				.innerJoin(member, eq(member.id, toolCall.decidedById))
+				.innerJoin(user, eq(user.id, toolCall.decidedById))
 				.where(
 					and(eq(toolCall.turnId, call.turnId), eq(toolCall.sdkToolCallId, call.sdkToolCallId)),
 				)

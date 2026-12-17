@@ -32,9 +32,9 @@ export const namedMemberSchema = Schema.Struct({
 
 export type NamedMember = typeof namedMemberSchema.Type;
 
-export const MEMBER_NAME_MAX_LENGTH = 100;
+export const USER_NAME_MAX_LENGTH = 100;
 
-export const memberNameSchema = Schema.Trim.check(
+export const userNameSchema = Schema.Trim.check(
 	Schema.isMinLength(1),
-	Schema.isMaxLength(MEMBER_NAME_MAX_LENGTH),
+	Schema.isMaxLength(USER_NAME_MAX_LENGTH),
 );

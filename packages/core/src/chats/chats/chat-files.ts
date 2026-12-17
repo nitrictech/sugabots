@@ -16,7 +16,6 @@ import { query, serviceOperations } from "../../database/database.ts";
 import { turn } from "../../database/schema.ts";
 import { ChatFileStore } from "../../files/chat-file-store.ts";
 import type { Approved } from "../../proofs/approved.ts";
-import type { IsMember } from "../../proofs/is-member.ts";
 import type { Named } from "../../proofs/proof.ts";
 import type {
 	OwnsUnsentAttachment,
@@ -24,6 +23,7 @@ import type {
 	ReachesMessageFile,
 } from "../../proofs/reaches-file.ts";
 import type { ReachesProject } from "../../proofs/reaches-project.ts";
+import type { SignedInUser } from "../../proofs/signed-in-user.ts";
 import { modelAcceptsImages } from "../../providers/model-providers/model-provider-reads.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { readChatFileContent } from "./read-chat-file-content.ts";
@@ -35,7 +35,7 @@ export interface Interface {
 	 * Each member can keep a message's worth of unsent files in a project.
 	 */
 	readonly upload: <P, J>(
-		isMember: IsMember<P>,
+		isMember: SignedInUser<P>,
 		project: ReachesProject<P, J>,
 		file: {
 			name: string;
@@ -77,7 +77,7 @@ export const make = Effect.gen(function* () {
 				files
 					.upload({
 						projectId: project.project.value,
-						uploaderId: isMember.member,
+						uploaderId: isMember.userId,
 						name,
 						maxSize: MAX_ATTACHMENT_BYTES,
 						maxUnsent: MAX_ATTACHMENTS_PER_MESSAGE,

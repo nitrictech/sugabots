@@ -11,7 +11,7 @@ import {
 	UnsupportedMediaType,
 } from "./errors.ts";
 
-/** The member whose session cookie the request carried. */
+/** The user identified by the request's session. */
 export class CurrentUserOfRequest extends Context.Service<CurrentUserOfRequest, CurrentUser>()(
 	"sugabots/http/CurrentUserOfRequest",
 ) {
@@ -19,7 +19,7 @@ export class CurrentUserOfRequest extends Context.Service<CurrentUserOfRequest, 
 }
 
 /**
- * What the server's session check found for the request, beyond the member:
+ * What the server's session check found for the request, beyond the user:
  * what it calls operations with. Empty here, where nothing reads it; the
  * server fills it in by augmenting this interface, since its parts are core's
  * types, which this package can't name.

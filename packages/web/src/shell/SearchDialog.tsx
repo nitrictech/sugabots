@@ -303,7 +303,7 @@ function SearchPanel({
 	newProject: (() => void) | undefined;
 }) {
 	const workspaceId = useWorkspace().workspace?.id;
-	const memberId = useSession().member?.id;
+	const memberId = useSession().user?.id;
 	const { bots } = useBots();
 	const { data: projects } = useProjects();
 	const routeParams = useParams({ strict: false });

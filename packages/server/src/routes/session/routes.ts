@@ -6,11 +6,11 @@ import { HttpApiBuilder } from "effect/http-api";
 import { Authentication } from "../../auth/authentication.ts";
 import { operationCaller } from "../../auth/middleware.ts";
 import { ServerApi } from "../../http/api.ts";
-import { memberOnly } from "../../http/errors.ts";
+import { signedInOnly } from "../../http/errors.ts";
 
 /**
  * Liveness, which needs nobody signed in and so is no operation, and the
- * member the session is for: who they are, read from the session's row, and
+ * user the session is for: who they are, read from the session's row, and
  * renaming them, which renews the session's cookie. `SessionApi` says why
  * each is written by hand.
  */
@@ -25,15 +25,15 @@ export const sessionRoutes = HttpApiBuilder.group(ServerApi, "session", (handler
 			.handle("me", () =>
 				Effect.all(
 					{
-						member: Effect.service(CurrentUserOfRequest),
-						workspaces: callOperation("workspaces.list", {}).pipe(memberOnly),
+						user: Effect.service(CurrentUserOfRequest),
+						workspaces: callOperation("workspaces.list", {}).pipe(signedInOnly),
 					},
 					{ concurrency: "unbounded" },
 				),
 			)
 			.handle("rename", ({ payload }) =>
 				Effect.gen(function* () {
-					const renamed = yield* callOperation("system.rename", payload).pipe(memberOnly);
+					const renamed = yield* callOperation("system.rename", payload).pipe(signedInOnly);
 					// The session's cookie cache holds the old name; renewed, `/me` answers with the new one.
 					const request = yield* HttpServerRequest.HttpServerRequest;
 					const refreshed = yield* authentication.refreshedCookies(new Headers(request.headers));

@@ -1,7 +1,7 @@
 import { Check, Copy, RotateCcw } from "@nitric/suga-icons";
 import { type Liveliness, livelinessLevels } from "@sugabots/avatars";
 import {
-	MEMBER_NAME_MAX_LENGTH,
+	USER_NAME_MAX_LENGTH,
 	WORKSPACE_NAME_MAX_LENGTH,
 	type WorkspaceRole,
 	workspaceRoleLabel,
@@ -101,7 +101,7 @@ export function WorkspaceSettings({
 							canManage={may.manageMembers}
 							canManageAdmins={may.manageAdmins}
 							canHandOverOwnership={may.handOverOwnership}
-							currentUserId={session.member?.id}
+							currentUserId={session.user?.id}
 							selectedMembershipId={selectedMembershipId}
 						/>
 					)}
@@ -278,7 +278,8 @@ function AccountSettings() {
 	const updateName = useUpdateName();
 	const { mode, setMode, lightTheme, setLightTheme, darkTheme, setDarkTheme } = useTheme();
 	const [liveliness, setLiveliness] = useLivelinessChoice();
-	const signedIn = session.member;
+
+	const signedIn = session.user;
 	if (!signedIn) return null;
 
 	return (
@@ -295,7 +296,7 @@ function AccountSettings() {
 			<SettingsGroup label="Account">
 				<SettingsNameRow
 					name={signedIn.name}
-					maxLength={MEMBER_NAME_MAX_LENGTH}
+					maxLength={USER_NAME_MAX_LENGTH}
 					savePending={updateName.isPending}
 					error={updateName.error ? failureMessage(updateName.error) : undefined}
 					onCommit={(name) => updateName.mutateAsync(name)}

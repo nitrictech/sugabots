@@ -7,9 +7,9 @@ import { describe, expect, it, vi } from "vitest";
 import {
 	createTestApp,
 	identifiedBy,
-	type MemberResolver,
 	sessionTokenIn,
 	signedInWith,
+	type UserResolver,
 } from "../../http/app.test-support.ts";
 
 /**
@@ -26,19 +26,19 @@ const PROJECT_ID = "0199a3a0-0000-7000-8000-000000000005";
 const ofProject = { workspaceId: WORKSPACE_ID, projectId: PROJECT_ID };
 const signedIn = { headers: signedInWith("good-token") };
 
-const resolveMember: MemberResolver = async (headers) =>
+const resolveUser: UserResolver = async (headers) =>
 	sessionTokenIn(headers) === "good-token"
 		? { id: USER_ID, name: "Sam", email: "sam@example.com", image: null }
 		: null;
 
 /** The member a principal is signed in as, as the session authenticator built it. */
 const memberOf = (principal: Principal) =>
-	principal._tag === "MemberSession" ? principal.member : undefined;
+	principal._tag === "UserSession" ? principal.userId : undefined;
 
 /** The app as someone signed in, with `operations` as the only operations it has. */
 const app = (operations: Partial<Operations.Interface>) =>
 	createTestApp(
-		Layer.merge(identifiedBy(resolveMember), unimplemented(Operations.Service, operations)),
+		Layer.merge(identifiedBy(resolveUser), unimplemented(Operations.Service, operations)),
 	);
 
 describe("a connector's sign-in", () => {

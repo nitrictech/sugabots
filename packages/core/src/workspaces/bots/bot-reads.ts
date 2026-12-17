@@ -10,7 +10,7 @@ import { Effect } from "effect";
 import { isBotManager, isBotMember, reachesBotFor } from "../../authorization/access.ts";
 import type { Actor } from "../../authorization/permissions.ts";
 import { query } from "../../database/database.ts";
-import { bot, botManager, member, projectBot } from "../../database/schema.ts";
+import { bot, botManager, projectBot, user } from "../../database/schema.ts";
 import {
 	botAddressFor,
 	creatorOf,
@@ -70,11 +70,11 @@ export const memberFacingBot = (botId: string, actor: Actor) =>
 export const botManagers = (botId: string) =>
 	query((db) =>
 		db
-			.select({ memberId: member.id, name: member.name, email: member.email, image: member.image })
+			.select({ memberId: user.id, name: user.name, email: user.email, image: user.image })
 			.from(botManager)
-			.innerJoin(member, eq(member.id, botManager.memberId))
+			.innerJoin(user, eq(user.id, botManager.memberId))
 			.where(eq(botManager.botId, botId))
-			.orderBy(asc(member.name)),
+			.orderBy(asc(user.name)),
 	).pipe(Effect.map((rows): BotManager[] => rows));
 
 /** What a bot is shown with: its row, whether `actor` pinned it, whether they belong to it, its default project and who added it. */

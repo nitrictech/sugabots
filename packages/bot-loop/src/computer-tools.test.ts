@@ -1,6 +1,6 @@
 import { EventEmitter } from "node:events";
 import { runInNewContext } from "node:vm";
-import { HOST_REQUEST_TOOL, memberStream } from "@sugabots/contracts";
+import { HOST_REQUEST_TOOL, userStream } from "@sugabots/contracts";
 import { ComputerHostBlocked, NoComputerProvider } from "@sugabots/contracts/errors/computers";
 import { ActionForbidden } from "@sugabots/contracts/errors/proofs";
 import {
@@ -34,8 +34,8 @@ import {
 import { closeDatabase, onDatabase, runOnPostgres } from "@sugabots/core/database/testing";
 import { asMember } from "@sugabots/core/operations/chats/testing";
 import { proveCanDecide } from "@sugabots/core/proofs/can-decide";
-import { proveIsMember } from "@sugabots/core/proofs/is-member";
 import { named } from "@sugabots/core/proofs/proof";
+import { proveSignedInUser } from "@sugabots/core/proofs/signed-in-user";
 import { authenticators, principals } from "@sugabots/core/proofs/world.test-support";
 import { ConnectorStore } from "@sugabots/core/providers/connectors/connector-store";
 import { Egress } from "@sugabots/core/providers/network/egress";
@@ -125,7 +125,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 		] as const)("refuses %s its computer, and tells the model why", async (_case, why) => {
 			if (why === "viewer") {
 				await onDatabase((db) =>
-					db.update(membership).set({ role: "viewer" }).where(eq(membership.memberId, adminId)),
+					db.update(membership).set({ role: "viewer" }).where(eq(membership.userId, adminId)),
 				);
 			} else {
 				await setComputerUse(false);
@@ -668,13 +668,11 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				expect(await projectHosts()).toEqual([]);
 				expect(delivered.filter(({ event }) => event.type === "approvals.changed")).toContainEqual(
 					expect.objectContaining({
-						stream: memberStream(adminId),
+						stream: userStream(adminId),
 						event: expect.objectContaining({ toolCallId: parked.id }),
 					}),
 				);
-				expect(delivered.filter(({ stream }) => stream === memberStream(asked.editorId))).toEqual(
-					[],
-				);
+				expect(delivered.filter(({ stream }) => stream === userStream(asked.editorId))).toEqual([]);
 				await expect(
 					loop.call(ran.principal, "computers.requestHost", input),
 				).rejects.toMatchObject({ _tag: "ApprovalNeeded" });
@@ -868,7 +866,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 					db
 						.update(membership)
 						.set({ role: "editor" })
-						.where(and(eq(membership.workspaceId, workspaceId), eq(membership.memberId, adminId))),
+						.where(and(eq(membership.workspaceId, workspaceId), eq(membership.userId, adminId))),
 				);
 				const resume = async () =>
 					ran.steps.step(ran.run.request, await ran.authentication.authenticate(ran.turnId), {
@@ -978,8 +976,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
 						const network = yield* ComputerNetwork.Service;
 						return yield* named(admin, parked.id, (principal, call) =>
 							Effect.gen(function* () {
-								const isMember = yield* proveIsMember(principal);
-								const canDecide = yield* proveCanDecide(isMember, call);
+								const signedIn = yield* proveSignedInUser(principal);
+								const canDecide = yield* proveCanDecide(signedIn, call);
 								// Made an editor after they were found the approver, before they decide.
 								yield* Effect.promise(() =>
 									onDatabase((db) =>
@@ -988,20 +986,20 @@ describe.skipIf(!process.env.DATABASE_URL)(
 											.set({ role: "editor" })
 											.where(
 												and(
-													eq(membership.memberId, adminId),
+													eq(membership.userId, adminId),
 													eq(membership.workspaceId, workspaceId),
 												),
 											),
 									),
 								);
 								return yield* controls.decide(
-									isMember,
+									signedIn,
 									canDecide,
 									parked.approvalId ?? "",
 									"allow_once",
 									(approver) =>
 										network
-											.grantHostRequest(isMember, approver)
+											.grantHostRequest(signedIn, approver)
 											.pipe(Effect.as(undefined), Effect.orDie),
 								);
 							}),

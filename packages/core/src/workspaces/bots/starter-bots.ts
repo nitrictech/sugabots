@@ -94,12 +94,12 @@ const lockMembership = (workspaceId: string, memberId: string) =>
 	Effect.gen(function* () {
 		const [found] = yield* query((db) =>
 			db
-				.select({ memberId: membership.memberId })
+				.select({ memberId: membership.userId })
 				.from(membership)
 				.where(
 					and(
 						eq(membership.workspaceId, workspaceId),
-						eq(membership.memberId, memberId),
+						eq(membership.userId, memberId),
 						eq(membership.leaving, false),
 					),
 				)

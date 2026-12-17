@@ -529,7 +529,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's replies, against Postgres",
 	});
 
 	it("ends a turn whose asker no longer reaches its chat, without asking the model", async () => {
-		await onDatabase((db) => db.delete(membership).where(eq(membership.memberId, adminId)));
+		await onDatabase((db) => db.delete(membership).where(eq(membership.userId, adminId)));
 		const { model, requests } = scriptedSteps({ text: ["Hello."] });
 
 		const ran = await loop.runTurn(chatId, { model });

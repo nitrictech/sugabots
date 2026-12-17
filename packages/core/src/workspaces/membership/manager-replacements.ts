@@ -42,13 +42,13 @@ export const assignReplacements = <P, W, U>(
 		const workspaceId = removal.workspace.value;
 		const candidates = yield* query((db) =>
 			db
-				.select({ id: membership.id, memberId: membership.memberId, role: membership.role })
+				.select({ id: membership.id, memberId: membership.userId, role: membership.role })
 				.from(membership)
 				.where(
 					and(
 						eq(membership.workspaceId, workspaceId),
 						eq(membership.leaving, false),
-						ne(membership.memberId, removal.member.value),
+						ne(membership.userId, removal.member.value),
 						inArray(membership.id, [...choices.values()]),
 					),
 				),

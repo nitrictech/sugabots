@@ -38,7 +38,7 @@ const hidden = new ResourceHidden({ resource: "project" });
 
 /** The member who would join: a member signed in, or a bot's asker in member bounds. */
 function joiner(principal: Principal, facts: ReachFacts): MemberPlace | undefined {
-	if (principal._tag === "MemberSession") return facts.member;
+	if (principal._tag === "UserSession") return facts.member;
 	if (
 		principal._tag !== "BotForAsker" ||
 		principal.bounds.kind !== "member" ||

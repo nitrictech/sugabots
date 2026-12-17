@@ -350,7 +350,7 @@ const fresh = {
 	membership: async ({ a }: Fixture) => {
 		const memberId = await seedMember(a.workspace, "editor");
 		const [row] = await onDatabase((db) =>
-			db.select({ id: membership.id }).from(membership).where(eq(membership.memberId, memberId)),
+			db.select({ id: membership.id }).from(membership).where(eq(membership.userId, memberId)),
 		);
 		if (!row) throw new Error("Expected a membership");
 		return row.id;

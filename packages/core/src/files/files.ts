@@ -73,9 +73,9 @@ import {
 	file,
 	fileEditRequest,
 	fileVersion,
-	member,
 	message,
 	placedChat,
+	user,
 } from "../database/schema.ts";
 import { Ids, isUuid } from "../ids/ids.ts";
 import type { BotPrincipal } from "../principal.ts";
@@ -83,11 +83,11 @@ import type { Approved } from "../proofs/approved.ts";
 import type { CanChangeFile } from "../proofs/can-change-file.ts";
 import type { CanEditFile } from "../proofs/can-edit-file.ts";
 import type { CanManageChats } from "../proofs/chat-permissions.ts";
-import type { IsMember } from "../proofs/is-member.ts";
 import { type CanChangeChat, changesIn } from "../proofs/project-permissions.ts";
 import type { ReachesChat } from "../proofs/reaches-chat.ts";
 import type { ReachesFile } from "../proofs/reaches-file.ts";
 import type { ReachesProject } from "../proofs/reaches-project.ts";
+import type { SignedInUser } from "../proofs/signed-in-user.ts";
 import { reachNarrowed } from "../streams/reach-changes.ts";
 import { processLayer, Tier } from "../tiers.ts";
 import { FileImages } from "./images.ts";
@@ -120,7 +120,7 @@ import { contentRevision, versionContent, versionKey } from "./versions.ts";
 export interface Interface {
 	readonly createInProject: <P, J>(
 		reach: ReachesProject<P, J>,
-		member: IsMember<P>,
+		member: SignedInUser<P>,
 		kind: LiveFileKind,
 	) => Effect.Effect<{ fileId: string }, ActionForbidden>;
 	readonly rename: <P, F>(
@@ -241,7 +241,7 @@ export const make = Effect.gen(function* () {
 			const viewer = reach.principal.value;
 			if (
 				shown.chatId !== null ||
-				viewer._tag !== "MemberSession" ||
+				viewer._tag !== "UserSession" ||
 				!isEditedLive(shown) ||
 				shown.shownVersion.number !== shown.version
 			)
@@ -255,7 +255,7 @@ export const make = Effect.gen(function* () {
 					.where(
 						and(
 							eq(fileEditRequest.fileId, shown.id),
-							eq(message.authorMemberId, viewer.member),
+							eq(message.authorMemberId, viewer.userId),
 							inArray(placedChat.kind, ["project_chat", "run"]),
 							eq(placedChat.projectId, reach.project.id),
 						),
@@ -371,7 +371,7 @@ export const make = Effect.gen(function* () {
 						ids,
 						{
 							projectId: reach.project.value,
-							memberId: member.member,
+							memberId: member.userId,
 						},
 						{ kind, title: UNTITLED_FILE_NAMES[kind], content },
 					).pipe(Effect.orDie);
@@ -986,11 +986,11 @@ const writtenFilesWithCreator = (db: Executor) =>
 		.select({
 			file,
 			creator: { id: bot.id, name: bot.name },
-			memberCreator: { id: member.id, name: member.name },
+			memberCreator: { id: user.id, name: user.name },
 		})
 		.from(file)
 		.leftJoin(bot, eq(bot.id, file.createdByBotId))
-		.leftJoin(member, eq(member.id, file.createdByMemberId));
+		.leftJoin(user, eq(user.id, file.createdByMemberId));
 
 const listedWrittenFilesWhere = (scope: SQL) =>
 	Effect.map(
@@ -1013,13 +1013,13 @@ const listedMessageFilesIn = (projectId: string) =>
 					chatId: placedChat.id,
 					messageId: message.id,
 					botName: bot.name,
-					uploaderName: member.name,
+					uploaderName: user.name,
 				})
 				.from(chatFile)
 				.innerJoin(placedChat, eq(placedChat.id, chatFile.chatId))
 				.innerJoin(message, eq(message.id, chatFile.messageId))
 				.leftJoin(bot, eq(bot.id, message.authorBotId))
-				.leftJoin(member, eq(member.id, chatFile.uploaderId))
+				.leftJoin(user, eq(user.id, chatFile.uploaderId))
 				.where(and(eq(placedChat.projectId, projectId), eq(placedChat.rootChatId, chatFile.chatId)))
 				.orderBy(desc(chatFile.updatedAt)),
 		),
@@ -1059,11 +1059,11 @@ const versionsWithAuthor = (db: Executor) =>
 		.select({
 			version: fileVersion,
 			author: { id: bot.id, name: bot.name },
-			memberAuthor: { id: member.id, name: member.name },
+			memberAuthor: { id: user.id, name: user.name },
 		})
 		.from(fileVersion)
 		.leftJoin(bot, eq(bot.id, fileVersion.authorBotId))
-		.leftJoin(member, eq(member.id, fileVersion.authorMemberId));
+		.leftJoin(user, eq(user.id, fileVersion.authorMemberId));
 
 const versionsOf = (fileId: string) =>
 	Effect.map(

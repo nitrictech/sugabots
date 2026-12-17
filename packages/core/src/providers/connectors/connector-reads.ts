@@ -17,11 +17,11 @@ import {
 	bot,
 	type ConnectorRow,
 	connector,
-	member,
 	membership,
 	project,
 	projectBot,
 	projectBotConnector,
+	user,
 } from "../../database/schema.ts";
 import type { Secrets } from "../../secrets/secrets.ts";
 import { membershipOf } from "../../workspaces/membership/member-reads.ts";
@@ -152,7 +152,7 @@ export const connectorIn = (
 	);
 
 /** The member a connector signs in as, beside whoever added it. */
-const signer = alias(member, "signer");
+const signer = alias(user, "signer");
 const signerMembership = alias(membership, "signer_membership");
 
 /** Whoever made its OAuth sign-in, or installed its GitHub app on their own account; a connector has one or neither. */
@@ -172,15 +172,15 @@ function listedRows(where: SQL | undefined) {
 			})
 			.from(connector)
 			.leftJoin(membership, membershipOf(connector.workspaceId, connector.createdById))
-			.leftJoin(member, eq(member.id, membership.memberId))
+			.leftJoin(user, eq(user.id, membership.userId))
 			.leftJoin(
 				signerMembership,
 				and(
 					eq(signerMembership.workspaceId, connector.workspaceId),
-					eq(signerMembership.memberId, signedInAsId),
+					eq(signerMembership.userId, signedInAsId),
 				),
 			)
-			.leftJoin(signer, eq(signer.id, signerMembership.memberId))
+			.leftJoin(signer, eq(signer.id, signerMembership.userId))
 			.where(where)
 			.orderBy(asc(connector.createdAt)),
 	);

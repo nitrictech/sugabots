@@ -69,7 +69,7 @@ export function MemberRows<Member extends ListedMember>({
 	}
 
 	const rows = members.data?.map((member) => {
-		const you = member.memberId === session.member?.id ? "You" : undefined;
+		const you = member.memberId === session.user?.id ? "You" : undefined;
 		const removeButton = mayRemove(member) && (
 			<IconButton
 				variant="destructive"

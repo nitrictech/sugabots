@@ -1,6 +1,6 @@
 import {
 	addTestMemberships,
-	createTestMember,
+	createTestUser,
 	createTestWorkspace,
 } from "../database/workspace.test-support.ts";
 /**
@@ -69,7 +69,7 @@ export async function seedMember(
 	fields: { readonly email?: string; readonly emailVerified?: boolean } = {},
 ): Promise<string> {
 	const suffix = unique();
-	const created = await createTestMember(
+	const created = await createTestUser(
 		{
 			name: `Member ${suffix}`,
 			email: fields.email ?? `member-${suffix}@example.com`,
@@ -81,7 +81,7 @@ export async function seedMember(
 }
 
 export async function addMembership(workspaceId: string, memberId: string, role: WorkspaceRole) {
-	await addTestMemberships({ workspaceId, memberId, role });
+	await addTestMemberships({ workspaceId, userId: memberId, role });
 }
 
 export async function setRole(workspaceId: string, memberId: string, role: WorkspaceRole) {
@@ -89,7 +89,7 @@ export async function setRole(workspaceId: string, memberId: string, role: Works
 		db
 			.update(membership)
 			.set({ role })
-			.where(and(eq(membership.workspaceId, workspaceId), eq(membership.memberId, memberId))),
+			.where(and(eq(membership.workspaceId, workspaceId), eq(membership.userId, memberId))),
 	);
 }
 
@@ -601,14 +601,14 @@ export async function seedPage(chatId: string): Promise<string> {
 	return row.id;
 }
 
-/** A session of `memberId`, expiring `expiresInSeconds` from now. */
-export async function seedSession(memberId: string, expiresInSeconds = 3600) {
+/** A session of `userId`, expiring `expiresInSeconds` from now. */
+export async function seedSession(userId: string, expiresInSeconds = 3600) {
 	const token = `token-${randomUUID()}`;
 	const row = only(
 		await onDatabase((db) =>
 			db
 				.insert(session)
-				.values({ memberId, token, expiresAt: new Date(Date.now() + expiresInSeconds * 1000) })
+				.values({ userId, token, expiresAt: new Date(Date.now() + expiresInSeconds * 1000) })
 				.returning({ id: session.id }),
 		),
 	);

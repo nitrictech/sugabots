@@ -1,11 +1,11 @@
-import { healthResponseSchema, meSchema } from "@sugabots/contracts";
+import { healthResponseSchema } from "@sugabots/contracts";
 import { SessionAuthentication } from "@sugabots/core/authentication/session";
 import { Operations } from "@sugabots/core/operations/registry";
 import { unimplemented } from "@sugabots/core/testing";
 import { Effect, Layer, Logger, References, Schema } from "effect";
 import { HttpRouter } from "effect/http";
 import { describe, expect, it } from "vitest";
-import type { MemberResolver } from "./app.test-support.ts";
+import type { UserResolver } from "./app.test-support.ts";
 import {
 	BASE_URL,
 	createTestApp,
@@ -24,10 +24,10 @@ const signedIn = {
 	image: null,
 };
 
-const resolveMember: MemberResolver = async (headers) =>
+const resolveUser: UserResolver = async (headers) =>
 	sessionTokenIn(headers) === "good-token" ? signedIn : null;
 
-const app = createTestApp(identifiedBy(resolveMember));
+const app = createTestApp(identifiedBy(resolveUser));
 
 describe("GET /health", () => {
 	it("answers without a session", async () => {
@@ -52,7 +52,7 @@ describe("GET /me", () => {
 		const response = await app.request("/me", { headers: signedInWith("good-token") });
 
 		expect(response.status).toBe(200);
-		expect(Schema.decodeUnknownSync(meSchema)(await response.json()).member).toEqual(signedIn);
+		expect(await response.json()).toMatchObject({ member: signedIn });
 	});
 });
 
@@ -60,7 +60,7 @@ describe("GET /me after the session was revoked", () => {
 	it("answers signed out, though better-auth's cookie cache still holds the session", async () => {
 		const revokedApp = createTestApp(
 			Layer.merge(
-				identifiedBy(resolveMember),
+				identifiedBy(resolveUser),
 				Layer.succeed(SessionAuthentication.Service, {
 					authenticate: () => Effect.fail(new SessionAuthentication.SessionInvalid()),
 				}),
@@ -94,7 +94,7 @@ describe("a defect", () => {
 		]);
 		const routes = testRoutes(
 			Layer.merge(
-				identifiedBy(resolveMember),
+				identifiedBy(resolveUser),
 				unimplemented(Operations.Service, {
 					"approvals.decide": () => Effect.die(new Error('relation "tool_call" does not exist')),
 				}),
@@ -133,7 +133,7 @@ describe("JSON body limit", () => {
 	let decided = false;
 	const jsonApp = createTestApp(
 		Layer.merge(
-			identifiedBy(resolveMember),
+			identifiedBy(resolveUser),
 			unimplemented(Operations.Service, {
 				"approvals.decide": () =>
 					Effect.sync(() => {
@@ -209,7 +209,7 @@ describe("JSON body limit", () => {
 
 describe("cors", () => {
 	it("allows the web origin to send its cookie and resume an event stream", async () => {
-		const app = createTestApp(identifiedBy(resolveMember));
+		const app = createTestApp(identifiedBy(resolveUser));
 
 		const response = await app.request("/workspaces/example/events", {
 			method: "OPTIONS",

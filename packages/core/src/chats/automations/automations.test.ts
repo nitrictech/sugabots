@@ -45,14 +45,14 @@ import {
 	runOnPostgres,
 	waitUntilWaitingOnLocks,
 } from "../../database/testing.ts";
-import { createTestMember } from "../../database/workspace.test-support.ts";
+import { createTestUser } from "../../database/workspace.test-support.ts";
 import { Email } from "../../email/email.ts";
 import { asMember } from "../../operations/chats/testing.ts";
 import { layer as operationsLayer } from "../../operations/layer.ts";
 import type { Call } from "../../operations/operation.ts";
 import { Operations } from "../../operations/registry.ts";
 import { servedOperations } from "../../operations/testing.ts";
-import type { MemberSession } from "../../principal.ts";
+import type { UserSession } from "../../principal.ts";
 import { authenticators, principals } from "../../proofs/world.test-support.ts";
 import { Models } from "../../providers/models/models.ts";
 import { unusedModel } from "../../providers/models/testing.ts";
@@ -115,7 +115,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 	);
 	const auth = await authenticators();
 	const signedIn = principals(auth);
-	const sessions = new Map<string, Promise<MemberSession>>();
+	const sessions = new Map<string, Promise<UserSession>>();
 	/** `memberId`, signed in once for the file. */
 	const signIn = (memberId: string) => {
 		const session = sessions.get(memberId) ?? signedIn.member(memberId);
@@ -316,7 +316,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 			db
 				.update(membership)
 				.set({ role: "viewer" })
-				.where(and(eq(membership.workspaceId, workspaceId), eq(membership.memberId, memberId))),
+				.where(and(eq(membership.workspaceId, workspaceId), eq(membership.userId, memberId))),
 		);
 
 		const calls = [
@@ -342,7 +342,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 			),
 		).toEqual([]);
 		await onDatabase((db) =>
-			db.update(membership).set({ role: "admin" }).where(eq(membership.memberId, memberId)),
+			db.update(membership).set({ role: "admin" }).where(eq(membership.userId, memberId)),
 		);
 		expect(await automations.list({ projectId: ownProjectId })).toEqual(before);
 	});
@@ -905,8 +905,8 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 			{ projectId: ownProjectId },
 			{ name: "Nightly", instructions: "Run nightly.", triggers: [{ kind: "webhook" }] },
 		);
-		const editor = await createTestMember({ name: "Editor" }, { workspaceId, role: "editor" });
-		const viewer = await createTestMember({ name: "Viewer" }, { workspaceId, role: "viewer" });
+		const editor = await createTestUser({ name: "Editor" }, { workspaceId, role: "editor" });
+		const viewer = await createTestUser({ name: "Viewer" }, { workspaceId, role: "viewer" });
 		const automation = { projectId: ownProjectId, automationId: created.automation.id };
 
 		await expect(
@@ -1511,7 +1511,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 	describe("who reaches an automation", () => {
 		/** A member with `role` in the workspace. */
 		const somebody = async (role: "admin" | "editor") => {
-			const somebody = await createTestMember(
+			const somebody = await createTestUser(
 				{ name: role, email: `${role}-${crypto.randomUUID()}@example.com` },
 				{ workspaceId, role },
 			);
@@ -1680,7 +1680,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 					db
 						.update(membership)
 						.set({ role })
-						.where(and(eq(membership.workspaceId, workspaceId), eq(membership.memberId, id))),
+						.where(and(eq(membership.workspaceId, workspaceId), eq(membership.userId, id))),
 				);
 
 			expect(await seenBy(creator)).toEqual(deciding);

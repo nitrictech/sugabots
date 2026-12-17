@@ -752,7 +752,7 @@ export function FileStage({
 	const ownerFiles = useFiles(projectId);
 	const remove = useDeleteFile();
 	const rename = useRenameFile();
-	const { member, error: sessionError } = useSession();
+	const { user, error: sessionError } = useSession();
 	const mayDelete = resourcePermissions(owner).deleteFiles;
 	// A file another project keeps is not shown here, where its link and Delete would be this owner's.
 	const ownersFile = ownerFiles.data?.find((file) => file.id === fileId);
@@ -811,14 +811,14 @@ export function FileStage({
 	const openingFile = file ?? listed ?? fileFromChat(besideChat, projectId, shown.data, preview);
 	const shownVersion = file?.shownVersion.number ?? version;
 	const memberId =
-		member?.id ?? (member === undefined && !sessionError ? besideChat?.memberId : undefined);
+		user?.id ?? (user === undefined && !sessionError ? besideChat?.memberId : undefined);
 	if (
 		openingFile &&
 		isEditedLive(openingFile) &&
 		(shownVersion === undefined || shownVersion === openingFile.version)
 	) {
 		if (!file && !besideChat)
-			return loading(member ? openingFileEditor(openingFile.kind) : undefined);
+			return loading(user ? openingFileEditor(openingFile.kind) : undefined);
 		const currentFile = file && isEditedLive(file) ? file : undefined;
 		if (memberId) {
 			return (
@@ -833,12 +833,12 @@ export function FileStage({
 					}}
 					listed={listed}
 					file={currentFile}
-					as={member ?? undefined}
+					as={user ?? undefined}
 					view={view}
 				/>
 			);
 		}
-		if (currentFile && member === undefined && !sessionError)
+		if (currentFile && user === undefined && !sessionError)
 			return (
 				<FileStageView
 					{...view}

@@ -222,8 +222,8 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's fence, against Postgres", a
 						? db
 								.update(membership)
 								.set({ role: "viewer" })
-								.where(eq(membership.memberId, principal.asker))
-						: db.delete(membership).where(eq(membership.memberId, principal.asker)),
+								.where(eq(membership.userId, principal.asker))
+						: db.delete(membership).where(eq(membership.userId, principal.asker)),
 				);
 			const input = { chatId: principal.chat, resolved: true };
 			const call = { kind: "request" } as const;

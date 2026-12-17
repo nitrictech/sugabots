@@ -101,7 +101,7 @@ export function Sidebar() {
 				view={place.view}
 				workspace={workspace}
 				workspaces={workspaces ?? []}
-				signedIn={session.member ?? undefined}
+				signedIn={session.user ?? undefined}
 				notificationSettings={notificationSettings}
 				onSignOut={() => void signOut()}
 				onNewBot={newBot.start}
@@ -122,7 +122,7 @@ export function Sidebar() {
 									view={place.view}
 									workspace={workspace}
 									workspaces={workspaces ?? []}
-									signedIn={session.member ?? undefined}
+									signedIn={session.user ?? undefined}
 									onSignOut={() => void signOut()}
 									inRail
 								/>

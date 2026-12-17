@@ -39,11 +39,11 @@ import {
 import { uuidSchema } from "@sugabots/contracts/uuid";
 import { Clock, Context, DateTime, Effect, Layer, Schema } from "effect";
 import { serviceOperations } from "../../database/database.ts";
-import { proveIsMember } from "../../proofs/is-member.ts";
 import type {
 	ReachesModelProvider,
 	ReachesProviderModel,
 } from "../../proofs/reaches-model-provider.ts";
+import { proveSignedInUser } from "../../proofs/signed-in-user.ts";
 import type { CanManageWorkspace, CanReadWorkspace } from "../../proofs/workspace-permissions.ts";
 import { Secrets } from "../../secrets/secrets.ts";
 import { processLayer, Tier } from "../../tiers.ts";
@@ -561,13 +561,13 @@ export const make = Effect.gen(function* () {
 					const workspaceId = canManage.inWorkspace.workspace.value;
 					const providerId = provider.value;
 					const { signIn, http } = yield* requireSignIn(workspaceId, providerId);
-					const session = yield* proveIsMember(canManage.inWorkspace.principal);
+					const session = yield* proveSignedInUser(canManage.inWorkspace.principal);
 					const code = yield* signIn.requestDeviceCode(http);
 					return {
 						verificationUrl: code.verificationUrl,
 						userCode: code.userCode,
 						attempt: encryptSignInAttempt({
-							memberId: session.member,
+							memberId: session.userId,
 							sessionId: session.session,
 							workspaceId,
 							providerId,
@@ -588,13 +588,13 @@ export const make = Effect.gen(function* () {
 					const { canManage, provider } = reach;
 					const workspaceId = canManage.inWorkspace.workspace.value;
 					const providerId = provider.value;
-					const session = yield* proveIsMember(canManage.inWorkspace.principal).pipe(
+					const session = yield* proveSignedInUser(canManage.inWorkspace.principal).pipe(
 						Effect.mapError(() => new ProviderSignInAttemptInvalid()),
 					);
 					const attempt = yield* openSignInAttempt(sealed, {
 						workspaceId,
 						providerId,
-						memberId: session.member,
+						memberId: session.userId,
 						sessionId: session.session,
 					});
 					const { signIn, http } = yield* requireSignIn(workspaceId, providerId);

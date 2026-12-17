@@ -24,7 +24,7 @@ import {
 } from "../../database/testing.ts";
 import {
 	addTestMemberships,
-	createTestMember,
+	createTestUser,
 	createTestWorkspace,
 	createWorkspaceFixture,
 } from "../../database/workspace.test-support.ts";
@@ -685,7 +685,7 @@ describe.skipIf(!process.env.DATABASE_URL)("model providers, against Postgres", 
 	it("names who next switches on a local provider whose key was taken away, not who gave the key", async () => {
 		const ollama = (await list(workspaceId)).find(({ builtIn }) => builtIn === "ollama");
 		if (!ollama) throw new Error("fixture");
-		const bob = await createTestMember(
+		const bob = await createTestUser(
 			{ name: "Bob", email: `bob-${workspaceId}@example.com` },
 			{ workspaceId, role: "admin" },
 		);
@@ -709,7 +709,7 @@ describe.skipIf(!process.env.DATABASE_URL)("model providers, against Postgres", 
 	});
 
 	it("names nobody as who connected a provider once they have left the workspace, though they are in another", async () => {
-		const bob = await createTestMember(
+		const bob = await createTestUser(
 			{ name: "Bob", email: `bob-${workspaceId}@example.com` },
 			{ workspaceId, role: "admin" },
 		);
@@ -723,12 +723,12 @@ describe.skipIf(!process.env.DATABASE_URL)("model providers, against Postgres", 
 			name: "Elsewhere",
 			slug: `elsewhere-${crypto.randomUUID()}`,
 		});
-		await addTestMemberships({ workspaceId: elsewhere.id, memberId: bob.id, role: "admin" });
+		await addTestMemberships({ workspaceId: elsewhere.id, userId: bob.id, role: "admin" });
 
 		await onDatabase((db) =>
 			db
 				.delete(membership)
-				.where(and(eq(membership.workspaceId, workspaceId), eq(membership.memberId, bob.id))),
+				.where(and(eq(membership.workspaceId, workspaceId), eq(membership.userId, bob.id))),
 		);
 
 		expect(await view(providerId)).toMatchObject({ connectedBy: null });
@@ -780,7 +780,7 @@ describe.skipIf(!process.env.DATABASE_URL)("model providers, against Postgres", 
 	});
 
 	it("lets an editor see the models offered, and nothing more", async () => {
-		const sam = await createTestMember(
+		const sam = await createTestUser(
 			{ name: "Sam", email: `sam-${crypto.randomUUID()}@example.com` },
 			{ workspaceId, role: "editor" },
 		);

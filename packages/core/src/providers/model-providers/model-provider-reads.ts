@@ -13,11 +13,11 @@ import { namedMemberColumns } from "../../chats/store/participants.ts";
 import { type Executor, query } from "../../database/database.ts";
 import {
 	type ModelProviderRow,
-	member,
 	membership,
 	modelProvider,
 	type ProviderModelRow,
 	providerModel,
+	user,
 } from "../../database/schema.ts";
 import { membershipOf } from "../../workspaces/membership/member-reads.ts";
 import { configurationStatus } from "../tested-configuration.ts";
@@ -138,7 +138,7 @@ function inListOrder<Row extends { provider: ModelProviderRow }>(rows: Row[]): R
 }
 
 /** The member whose subscription a provider signs in with, beside whoever connected it. */
-const signer = alias(member, "signer");
+const signer = alias(user, "signer");
 const signerMembership = alias(membership, "signer_membership");
 
 /**
@@ -154,15 +154,15 @@ function withMembers(db: Executor) {
 		})
 		.from(modelProvider)
 		.leftJoin(membership, membershipOf(modelProvider.workspaceId, modelProvider.connectedById))
-		.leftJoin(member, eq(member.id, membership.memberId))
+		.leftJoin(user, eq(user.id, membership.userId))
 		.leftJoin(
 			signerMembership,
 			and(
 				eq(signerMembership.workspaceId, modelProvider.workspaceId),
-				eq(signerMembership.memberId, modelProvider.signedInById),
+				eq(signerMembership.userId, modelProvider.signedInById),
 			),
 		)
-		.leftJoin(signer, eq(signer.id, signerMembership.memberId));
+		.leftJoin(signer, eq(signer.id, signerMembership.userId));
 }
 
 function toProvider(

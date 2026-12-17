@@ -339,10 +339,11 @@ trust with it.
 
 ## Updating
 
-If your version is older than the projects release, stop every copy of
-Sugabots. Back up the database, keys and any file volume together. Then start one copy of the new image to
-apply the migration before starting the others. See
-[Upgrading to projects](/docs/upgrading-to-projects).
+If you're upgrading to projects or applying the migration that renames
+`member` to `user`, stop every copy of Sugabots before you [back up](#backups).
+Older servers still query the old table and column names. Start one copy of
+the new image and let it finish migrating before you start the others.
+If your version predates projects, follow [Upgrading to projects](/docs/upgrading-to-projects).
 
 For other updates, [back up first](#backups), then pull the new image and
 restart:

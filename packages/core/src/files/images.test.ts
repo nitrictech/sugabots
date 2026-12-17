@@ -16,7 +16,7 @@ import { query } from "../database/database.ts";
 import { blobDeletion, fileVersion } from "../database/schema.ts";
 import { closeDatabase, onDatabase, runOnPostgres } from "../database/testing.ts";
 import { type CallOperation, servedOperations } from "../operations/testing.ts";
-import type { MemberSession } from "../principal.ts";
+import type { UserSession } from "../principal.ts";
 import { proveCanEditFile } from "../proofs/can-edit-file.ts";
 import { named } from "../proofs/proof.ts";
 import { proveReachesFile } from "../proofs/reaches-file.ts";
@@ -64,8 +64,8 @@ const SVG_WITH_HTML = Buffer.from(
 describe.skipIf(!process.env.DATABASE_URL)("the images a file keeps, against Postgres", () => {
 	let a: World["a"];
 	let call: CallOperation;
-	let ed: MemberSession;
-	let vi: MemberSession;
+	let ed: UserSession;
+	let vi: UserSession;
 
 	beforeAll(async () => {
 		a = (await buildWorld()).a;
@@ -106,14 +106,14 @@ describe.skipIf(!process.env.DATABASE_URL)("the images a file keeps, against Pos
 
 	/** `principal` keeps `chunks`, sent one after another, as an image of `type` in the file. */
 	const keep = (
-		principal: MemberSession,
+		principal: UserSession,
 		fileId: string,
 		type: FileImageType,
 		...chunks: Uint8Array[]
 	) => call(principal, "files.keepImage", { fileId, type, content: Stream.fromIterable(chunks) });
 
 	/** The image as `principal` reads it from the file. */
-	const read = async (principal: MemberSession, fileId: string, imageId: string) => {
+	const read = async (principal: UserSession, fileId: string, imageId: string) => {
 		const image = await call(principal, "files.image", { fileId, imageId });
 		const chunks = await Effect.runPromise(Stream.runCollect(image.stream).pipe(Effect.orDie));
 		return { contentType: image.contentType, bytes: new Uint8Array(Buffer.concat(chunks)) };

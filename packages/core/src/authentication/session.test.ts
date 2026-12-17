@@ -1,4 +1,4 @@
-import { memberStream, streamEvent } from "@sugabots/contracts";
+import { streamEvent, userStream } from "@sugabots/contracts";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { TestClock } from "effect/testing";
@@ -10,7 +10,8 @@ import { postgresEventRelay } from "../database/events/relay.ts";
 import { EventStore } from "../database/events/store.ts";
 import { session } from "../database/schema.ts";
 import { closeDatabase, databaseForTests, onDatabase, runOnPostgres } from "../database/testing.ts";
-import { seedMember, seedSession, seedWorkspace } from "./seed.test-support.ts";
+import { createTestUser } from "../database/workspace.test-support.ts";
+import { seedSession } from "./seed.test-support.ts";
 import { type CookieSession, expiryOf, SessionAuthentication } from "./session.ts";
 
 /** `Methods` with better-auth's reading of each request's cookie already given. */
@@ -26,7 +27,6 @@ describe("SessionAuthentication", () => {
 	/** What better-auth's cookie, or its cookie cache, says the request carries. */
 	let cookie: CookieSession | undefined;
 	let auth: WithCookie<SessionAuthentication.Interface>;
-	let workspaceId: string;
 
 	beforeAll(async () => {
 		const service = await runOnPostgres(
@@ -38,7 +38,6 @@ describe("SessionAuthentication", () => {
 		auth = {
 			authenticate: (headers) => withCookie(service.authenticate(headers)),
 		};
-		workspaceId = await seedWorkspace();
 	});
 
 	afterAll(async () => {
@@ -47,23 +46,23 @@ describe("SessionAuthentication", () => {
 
 	const bearer = (token: string) => new Headers({ authorization: `Bearer ${token}` });
 
-	it("authenticates a bearer token as its session's member, with the session's id", async () => {
+	it("authenticates a bearer token as its session's user, with the session's id", async () => {
 		cookie = undefined;
-		const memberId = await seedMember(workspaceId, "editor");
-		const signedIn = await seedSession(memberId);
+		const { id: userId } = await createTestUser();
+		const signedIn = await seedSession(userId);
 
 		const principal = await runOnPostgres(auth.authenticate(bearer(signedIn.token)));
 
-		expect(principal._tag).toBe("MemberSession");
-		expect(principal.member).toBe(memberId);
+		expect(principal._tag).toBe("UserSession");
+		expect(principal.userId).toBe(userId);
 		expect(principal.session).toBe(signedIn.id);
 	});
 
 	it("refuses a bearer token that is expired or names no session, even with a good cookie", async () => {
-		const memberId = await seedMember(workspaceId, "editor");
-		const expired = await seedSession(memberId, -60);
-		const good = await seedSession(memberId);
-		cookie = { session: good.id, member: memberId };
+		const { id: userId } = await createTestUser();
+		const expired = await seedSession(userId, -60);
+		const good = await seedSession(userId);
+		cookie = { session: good.id, userId };
 
 		await expect(runOnPostgres(auth.authenticate(bearer(expired.token)))).rejects.toBeInstanceOf(
 			SessionAuthentication.SessionInvalid,
@@ -74,8 +73,8 @@ describe("SessionAuthentication", () => {
 	});
 
 	it("uses the same expiry boundary for bearer, cookie and session rechecks", async () => {
-		const memberId = await seedMember(workspaceId, "editor");
-		const signedIn = await seedSession(memberId);
+		const { id: userId } = await createTestUser();
+		const signedIn = await seedSession(userId);
 		const expiresAt = Date.UTC(2030, 0, 1);
 		await onDatabase((db) =>
 			db
@@ -83,7 +82,7 @@ describe("SessionAuthentication", () => {
 				.set({ expiresAt: new Date(expiresAt) })
 				.where(eq(session.id, signedIn.id)),
 		);
-		cookie = { session: signedIn.id, member: memberId };
+		cookie = { session: signedIn.id, userId };
 
 		const results = await runOnPostgres(
 			Effect.gen(function* () {
@@ -110,23 +109,15 @@ describe("SessionAuthentication", () => {
 		expect(results.recheckAtExpiry).toBeUndefined();
 	});
 
-	it("takes better-auth's reading of the cookie for an ordinary request", async () => {
-		const memberId = await seedMember(workspaceId, "viewer");
-		const signedIn = await seedSession(memberId);
-		cookie = { session: signedIn.id, member: memberId };
-
-		const principal = await runOnPostgres(auth.authenticate(new Headers()));
-
-		expect(principal.member).toBe(memberId);
-		expect(principal.session).toBe(signedIn.id);
-	});
-
 	it("refuses a new request after its cached session was revoked", async () => {
-		const memberId = await seedMember(workspaceId, "editor");
-		const signedIn = await seedSession(memberId);
-		cookie = { session: signedIn.id, member: memberId };
+		const { id: userId } = await createTestUser();
+		const signedIn = await seedSession(userId);
+		cookie = { session: signedIn.id, userId };
 
-		expect((await runOnPostgres(auth.authenticate(new Headers()))).session).toBe(signedIn.id);
+		expect(await runOnPostgres(auth.authenticate(new Headers()))).toMatchObject({
+			userId,
+			session: signedIn.id,
+		});
 		await onDatabase((db) => db.delete(session).where(eq(session.id, signedIn.id)));
 
 		await expect(runOnPostgres(auth.authenticate(new Headers()))).rejects.toBeInstanceOf(
@@ -145,26 +136,26 @@ describe("SessionAuthentication", () => {
 		).rejects.toBeInstanceOf(SessionAuthentication.SessionInvalid);
 	});
 
-	it("refuses a request whose session expired, or whose cookie names another member", async () => {
-		const memberId = await seedMember(workspaceId, "editor");
-		const otherId = await seedMember(workspaceId, "editor");
-		const expired = await seedSession(memberId, -60);
-		const good = await seedSession(memberId);
+	it("refuses a request whose session expired, or whose cookie names another user", async () => {
+		const { id: userId } = await createTestUser();
+		const { id: otherId } = await createTestUser();
+		const expired = await seedSession(userId, -60);
+		const good = await seedSession(userId);
 
-		cookie = { session: expired.id, member: memberId };
+		cookie = { session: expired.id, userId };
 		await expect(runOnPostgres(auth.authenticate(new Headers()))).rejects.toBeInstanceOf(
 			SessionAuthentication.SessionInvalid,
 		);
 
-		cookie = { session: good.id, member: otherId };
+		cookie = { session: good.id, userId: otherId };
 		await expect(runOnPostgres(auth.authenticate(new Headers()))).rejects.toBeInstanceOf(
 			SessionAuthentication.SessionInvalid,
 		);
 	});
 
-	it("tells the member's streams, in every process, once a session is deleted", async () => {
-		const memberId = await seedMember(workspaceId, "editor");
-		const signedIn = await seedSession(memberId);
+	it("tells the user's streams, in every process, once a session is deleted", async () => {
+		const { id: userId } = await createTestUser();
+		const signedIn = await seedSession(userId);
 		const store = await runOnPostgres(EventStore.make);
 		const relay = await databaseForTests.runPromise(postgresEventRelay(store));
 		let listening: Promise<unknown> = Promise.resolve();
@@ -181,7 +172,7 @@ describe("SessionAuthentication", () => {
 		const stop = new AbortController();
 		try {
 			await listening;
-			const deliveries = bus.subscribe(memberStream(memberId), { signal: stop.signal });
+			const deliveries = bus.subscribe(userStream(userId), { signal: stop.signal });
 			const received = deliveries[Symbol.asyncIterator]().next();
 
 			await onDatabase((db) => db.delete(session).where(eq(session.id, signedIn.id)));
@@ -197,11 +188,11 @@ describe("SessionAuthentication", () => {
 		}
 	});
 
-	it("replays session and member events only after the transaction commits", async () => {
-		const member = await seedMember(workspaceId, "editor");
-		const ending = await seedSession(member);
-		const stillSignedIn = await seedSession(member);
-		const stream = memberStream(member);
+	it("replays session and user events only after the transaction commits", async () => {
+		const { id: userId } = await createTestUser();
+		const ending = await seedSession(userId);
+		const stillSignedIn = await seedSession(userId);
+		const stream = userStream(userId);
 		const store = await runOnPostgres(EventStore.make);
 		const bus = EventBus.inProcess();
 		const ended = streamEvent("session.ended", { sessionId: ending.id });

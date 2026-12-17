@@ -8,7 +8,7 @@ import { bot, modelProvider, modelRequest, workspace } from "../database/schema.
 import { closeDatabase, onDatabase, runOnPostgres } from "../database/testing.ts";
 import { createWorkspaceFixture } from "../database/workspace.test-support.ts";
 import { type CallOperation, servedOperations } from "../operations/testing.ts";
-import type { MemberSession } from "../principal.ts";
+import type { UserSession } from "../principal.ts";
 import { authenticators, principals } from "../proofs/world.test-support.ts";
 import { ModelRequests } from "./model-requests.ts";
 
@@ -20,7 +20,7 @@ import { ModelRequests } from "./model-requests.ts";
  */
 describe.skipIf(!process.env.DATABASE_URL)("usage, against Postgres", () => {
 	let callOperation: CallOperation;
-	let signIn: (memberId: string) => Promise<MemberSession>;
+	let signIn: (memberId: string) => Promise<UserSession>;
 	let workspaceId: string;
 	let adminId: string;
 	let editorId: string;

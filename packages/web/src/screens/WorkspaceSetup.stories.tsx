@@ -18,13 +18,14 @@ const workspace = {
 	setUpAt: "2026-09-01T00:00:00.000Z",
 	createdAt: "2026-09-01T00:00:00.000Z",
 };
-const member = {
+const user: CurrentUser = {
 	id: "0199a3a0-0000-7000-8000-000000000009",
 	name: "Rowan Ellis",
 	email: "rowan@example.com",
+	image: null,
 };
 const session: Session = {
-	member: member as CurrentUser,
+	user,
 	error: undefined,
 	refresh: async () => {},
 };
@@ -43,7 +44,7 @@ const placeholder = {
 	disabledTools: [],
 	usesComputer: false,
 	naturalBrowsing: false,
-	createdBy: { ...member, image: null },
+	createdBy: user,
 	visibility: "personal",
 	assistant: true,
 	pinned: false,

@@ -37,7 +37,7 @@ import {
 import { primaryKey, stamp, updatedStamp } from "../database/sql.ts";
 import type { ResolvedTargets } from "../operations/operation.ts";
 import type { StoredTurnAdmission } from "../principal.ts";
-import { bot, member, project, workspace } from "../workspaces/sql.ts";
+import { bot, project, user, workspace } from "../workspaces/sql.ts";
 
 /**
  * Work a project's lead bot does on its own, in the project, on its computer
@@ -63,7 +63,7 @@ export const automation = pgTable(
 		pauseAfterFailuresPendingAt: timestamp("pause_after_failures_pending_at", {
 			withTimezone: true,
 		}),
-		createdById: uuid("created_by_id").references(() => member.id, { onDelete: "set null" }),
+		createdById: uuid("created_by_id").references(() => user.id, { onDelete: "set null" }),
 		/** Set when a bot working in the project made it, at `createdById`'s request. */
 		createdByBotId: uuid("created_by_bot_id").references(() => bot.id, { onDelete: "set null" }),
 		deletedAt: timestamp("deleted_at", { withTimezone: true }),
@@ -245,7 +245,7 @@ export const projectChat = pgTable(
 		resolvedAt: timestamp("resolved_at", { withTimezone: true }),
 		startRetryKey: uuid("start_retry_key"),
 		/** The member who started it, when known for an upgraded chat. */
-		startedById: uuid("started_by_id").references(() => member.id, { onDelete: "restrict" }),
+		startedById: uuid("started_by_id").references(() => user.id, { onDelete: "restrict" }),
 	},
 	(table) => [
 		chatOfKind(table, "project_chat_chat_fkey"),
@@ -417,7 +417,7 @@ export const chatParticipant = pgTable(
 		chatId: uuid("chat_id")
 			.notNull()
 			.references(() => chat.id, { onDelete: "cascade" }),
-		memberId: uuid("member_id").references(() => member.id, { onDelete: "cascade" }),
+		memberId: uuid("member_id").references(() => user.id, { onDelete: "cascade" }),
 		botId: uuid("bot_id").references(() => bot.id, { onDelete: "cascade" }),
 		createdAt: stamp("created_at"),
 	},
@@ -514,7 +514,7 @@ export const turn = pgTable(
 		 * None for another run's turn, and for one whose message comes back to
 		 * nobody.
 		 */
-		askerId: uuid("asker_id").references((): AnyPgColumn => member.id, { onDelete: "restrict" }),
+		askerId: uuid("asker_id").references((): AnyPgColumn => user.id, { onDelete: "restrict" }),
 		/** Whether the message the turn answers comes back to its automation's trigger, as a run's does. */
 		askedByAutomation: boolean("asked_by_automation").notNull().default(false),
 		/**
@@ -596,7 +596,7 @@ export const message = pgTable(
 			.notNull()
 			.references(() => chat.id, { onDelete: "cascade" }),
 		retryKey: uuid("retry_key"),
-		authorMemberId: uuid("author_member_id").references(() => member.id, { onDelete: "restrict" }),
+		authorMemberId: uuid("author_member_id").references(() => user.id, { onDelete: "restrict" }),
 		authorBotId: uuid("author_bot_id").references(() => bot.id, { onDelete: "cascade" }),
 		automationTrigger: jsonb("automation_trigger").$type<AutomationTriggerAuthor>(),
 		briefTurnRule: text("brief_turn_rule").$type<BriefTurnRule>(),
@@ -676,7 +676,7 @@ export const messageReaction = pgTable(
 		messageId: uuid("message_id")
 			.notNull()
 			.references(() => message.id, { onDelete: "cascade" }),
-		memberId: uuid("member_id").references(() => member.id, { onDelete: "cascade" }),
+		memberId: uuid("member_id").references(() => user.id, { onDelete: "cascade" }),
 		botId: uuid("bot_id").references(() => bot.id, { onDelete: "cascade" }),
 		emoji: text("emoji").notNull(),
 		createdAt: stamp("created_at"),
@@ -756,7 +756,7 @@ export const toolCall = pgTable(
 		 * approving again. Null for a call whose tool resolves nothing.
 		 */
 		approvalResolvedTargets: jsonb("approval_resolved_targets").$type<ResolvedTargets>(),
-		decidedById: uuid("decided_by_id").references(() => member.id, { onDelete: "set null" }),
+		decidedById: uuid("decided_by_id").references(() => user.id, { onDelete: "set null" }),
 		decidedAt: timestamp("decided_at", { withTimezone: true }),
 		connectorId: uuid("connector_id"),
 		connectorRevision: integer("connector_revision"),
@@ -835,7 +835,7 @@ export const readCursor = pgTable(
 			.references(() => chat.id, { onDelete: "cascade" }),
 		memberId: uuid("member_id")
 			.notNull()
-			.references(() => member.id, { onDelete: "cascade" }),
+			.references(() => user.id, { onDelete: "cascade" }),
 		readThrough: timestamp("read_through", { withTimezone: true }).notNull(),
 		createdAt: stamp("created_at"),
 		updatedAt: updatedStamp("updated_at"),

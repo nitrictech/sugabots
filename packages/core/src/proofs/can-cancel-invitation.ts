@@ -27,7 +27,7 @@ export const proveCanCancelInvitation = <P, W, I>(
 		const hidden = new ResourceHidden({ resource: "invitation" });
 		const id = invitationId.value;
 		const acting = principal.value;
-		if (acting._tag !== "MemberSession" || !isUuid(id)) return yield* hidden;
+		if (acting._tag !== "UserSession" || !isUuid(id)) return yield* hidden;
 		const { permissionsOf: actor } = yield* proveInWorkspace(principal, workspace);
 		const forbidden = new ActionForbidden({ proof: "CanInvite" });
 		if (!actor || !managesMembers(actor)) return yield* forbidden;
