@@ -592,6 +592,10 @@ async function applyWorkspaceEvent(
  * interrupt in a chat. A stream that lost what it follows ends on its own.
  */
 function refreshAfterReachChange(queries: QueryClient, workspaceId: string) {
+	// Deleting a file is a reach change too, so an open file finds out it's gone. Not awaited, as
+	// in `refreshFilesAfter`: files carry their content, and the stream's next events shouldn't
+	// wait for it to download.
+	void queries.invalidateQueries({ queryKey: ["files"] });
 	return Promise.all([
 		// Reset, so what each found is searched for again, not kept: it may hold what the member no longer reaches.
 		queries.resetQueries({ queryKey: ["workspace-search"] }),

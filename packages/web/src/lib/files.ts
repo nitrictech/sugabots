@@ -6,6 +6,7 @@ import {
 	type WrittenFile,
 } from "@sugabots/contracts";
 import type { FileImageIds } from "@sugabots/contracts/http";
+import { isApiFailure } from "@sugabots/sdk";
 import {
 	type QueryClient,
 	queryOptions,
@@ -91,6 +92,12 @@ export function useRenameFile() {
 		mutationFn: ({ fileId, title }: { fileId: string; title: string }) =>
 			Effect.runPromise(client.api.files.rename({ params: { fileId }, payload: { title } })),
 		onSuccess: () => queries.invalidateQueries({ queryKey: ["files"] }),
+		// A file deleted since it was shown is refused as not found. Fetching it again before the
+		// refusal settles lets the page say the file is gone, instead of the rename failing over it.
+		onError: (failure) =>
+			isApiFailure(failure) && failure._tag === "NotFound"
+				? queries.invalidateQueries({ queryKey: ["files"] })
+				: undefined,
 	});
 }
 

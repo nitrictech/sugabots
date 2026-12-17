@@ -127,9 +127,6 @@
 	"packages/web/src/screens/FileEditorPanes.tsx": {
 		"<div> classes": 2
 	},
-	"packages/web/src/screens/FileNameInput.tsx": {
-		"<span> classes": 2
-	},
 	"packages/web/src/screens/FileRequestCard.tsx": {
 		"<div> classes": 10,
 		"<p> classes": 3,
