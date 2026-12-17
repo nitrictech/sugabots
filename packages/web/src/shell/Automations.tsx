@@ -1,12 +1,10 @@
-import { useRender } from "@base-ui/react/use-render";
-import type { Automation, Bot, ListedAutomation } from "@sugabots/contracts";
+import type { Automation, ListedAutomation } from "@sugabots/contracts";
 import { cn } from "cn";
-import { RefreshCcw } from "lucide-react";
-import { type ReactNode, useId, useState } from "react";
-import { useAutomations } from "@/lib/automations.ts";
-import { useProjectChats } from "@/lib/chats.ts";
-import { failureMessage } from "@/lib/failure.ts";
-import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
+import { CircleAlert, RefreshCcw } from "lucide-react";
+import { type ReactElement, type ReactNode, useRef, useState } from "react";
+import { useAutomationActions, useAutomations } from "@/lib/automations.ts";
+import { useProjectChats, useRefreshAutomationFeed } from "@/lib/chats.ts";
+import { API_DID_NOT_ANSWER, failureMessage } from "@/lib/failure.ts";
 import {
 	OwnerLink,
 	ownerLink,
@@ -14,23 +12,39 @@ import {
 	type ResourceOwner,
 	resourcePermissions,
 	resourceProjectId,
-	useLeadBot,
+	useNavigateToOwnerPage,
 } from "@/lib/resource-owner.tsx";
 import { automationStartsLabel } from "@/lib/routine-schedule.ts";
-import { AutomationMoreMenu } from "@/screens/AutomationMoreMenu.tsx";
-import { automationOutcome, RunStatus } from "@/screens/AutomationRun.tsx";
-import { ProblemMark } from "@/shell/attention-dot.tsx";
-import { BotAvatar } from "@/shell/Bot.tsx";
+import { useSaving } from "@/lib/saving.ts";
+import { noMatchesLabel, useSearchFilter } from "@/lib/search-filter.ts";
+import {
+	AutomationActions,
+	DeleteAutomationDialog,
+	DuplicateItem,
+	RenameAutomationForm,
+} from "@/screens/AutomationActions.tsx";
+import { buildAutomationCopy } from "@/screens/AutomationEditor.tsx";
+import { automationOutcome, RUN_OUTCOME_LABELS } from "@/screens/AutomationRun.tsx";
 import { OwnerCrumb } from "@/shell/BotCrumb.tsx";
-import { PageHeader } from "@/shell/Page.tsx";
+import { DirectoryBody, Page } from "@/shell/Page.tsx";
 import { EmptyState } from "@/ui/patterns/empty-state.tsx";
+import { FilterField } from "@/ui/patterns/filter-field.tsx";
+import { Alert, AlertDescription, AlertTitle } from "@/ui/primitives/alert.tsx";
 import { buttonVariants } from "@/ui/primitives/button.tsx";
-import { PageAddButton } from "@/ui/primitives/page-actions.tsx";
+import { Dialog } from "@/ui/primitives/dialog.tsx";
+import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "@/ui/primitives/empty.tsx";
+import { Item, ItemMedia } from "@/ui/primitives/item.tsx";
+import { Row, Stack } from "@/ui/primitives/layout.tsx";
+import { SpacedText } from "@/ui/primitives/spaced-text.tsx";
+import { Spinner } from "@/ui/primitives/spinner.tsx";
+import { Surface } from "@/ui/primitives/surface.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
+
+type Loading = "loading" | "failed";
 
 /**
- * A bot's or a project's automations as a page, each with how it stands. One
- * chosen, or one being made, takes the page's place as `children`, its
- * breadcrumb the way back. With no automations, the page says how one is made.
+ * Lists a bot's or a project's automations, each with how it stands. One
+ * chosen, or one being made, takes the list's place as `children`.
  */
 export function AutomationsPage({
 	owner,
@@ -44,64 +58,42 @@ export function AutomationsPage({
 	making?: boolean;
 	children: ReactNode;
 }) {
+	const projectId = resourceProjectId(owner);
 	const list = useListedAutomations(owner);
-	const automations = list.automations ?? [];
-	const name = ownerName(owner);
-	// "Growth Desk / Automations" from a tablet up; a phone, with no room for the breadcrumb, names the owner.
-	const phone = !useMediaQuery(SIDE_BY_SIDE);
-	const title = phone ? `${name}'s automations` : "Automations";
-	const chosen = selectedAutomationId !== undefined || making;
-	const newAutomation = resourcePermissions(owner).manageAutomations && (
-		<PageAddButton render={ownerLink(owner, { page: "newAutomation" })}>
-			New automation
-		</PageAddButton>
-	);
-	const none = list.automations?.length === 0;
+	const siblingNames = useAutomations(projectId).data?.map(({ name }) => name) ?? [];
+	const { create, remove } = useAutomationActions();
+	const renameListedAutomation = useRenameListedAutomation(projectId, list.automations);
+	const navigateToOwnerPage = useNavigateToOwnerPage();
+	const mayManage = resourcePermissions(owner).manageAutomations;
+	if (selectedAutomationId !== undefined || making) {
+		return <div className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</div>;
+	}
 	return (
-		<div className="flex min-h-0 min-w-0 flex-1">
-			<section
-				aria-label="Automations"
-				className={cn("flex min-h-0 min-w-0 flex-1 flex-col", chosen && "hidden")}
-			>
-				<PageHeader
-					title={title}
-					parent={<OwnerCrumb owner={owner} />}
-					place={{ kind: "owner", owner }}
-					actions={newAutomation}
-				/>
-				{none ? (
-					<NoAutomations
-						title={`No automations for ${name} yet`}
-						ownerName={name}
-						page="fill"
-						create={
-							resourcePermissions(owner).manageAutomations
-								? { newAutomation: <NewAutomationLink owner={owner} /> }
-								: undefined
+		<AutomationListView
+			owner={owner}
+			automations={list.automations ?? (list.isError ? "failed" : "loading")}
+			newAutomation={mayManage ? <NewAutomationLink owner={owner} /> : undefined}
+			renameAutomation={mayManage ? renameListedAutomation : undefined}
+			duplicateAutomation={
+				mayManage
+					? async (automation) => {
+							const { automation: copy } = await create.mutateAsync({
+								projectId,
+								json: buildAutomationCopy(automation, siblingNames),
+							});
+							await navigateToOwnerPage(owner, { page: "automation", automationId: copy.id });
 						}
-					/>
-				) : (
-					<ul className="tab-bar-clearance m-0 flex min-h-0 w-full flex-1 list-none flex-col gap-0.5 overflow-y-auto p-2 md:mx-auto md:max-w-3xl md:pt-4">
-						{list.isError && (
-							<li className="px-2.5 py-2 text-xs text-muted-foreground">
-								Automations couldn't be loaded.
-							</li>
-						)}
-						{automations.map((row) => (
-							<li key={row.automation.id}>
-								<AutomationRow row={row} owner={owner} />
-							</li>
-						))}
-					</ul>
-				)}
-			</section>
-			<div className={cn("flex min-w-0 flex-1 flex-col", !chosen && "hidden")}>{children}</div>
-		</div>
+					: undefined
+			}
+			deleteAutomation={
+				mayManage ? (automationId) => remove.mutateAsync({ projectId, automationId }) : undefined
+			}
+		/>
 	);
 }
 
 /** New automation, which opens the form for one in the list's place. */
-function NewAutomationLink({ owner }: { owner: ResourceOwner }) {
+export function NewAutomationLink({ owner }: { owner: ResourceOwner }) {
 	return (
 		<OwnerLink
 			owner={owner}
@@ -113,14 +105,124 @@ function NewAutomationLink({ owner }: { owner: ResourceOwner }) {
 	);
 }
 
+/** What a row's ⋯ does, each for those who may. */
+interface RowActions {
+	/** Renames it, and its feed with it. Without it, no row has Rename automation. */
+	renameAutomation?: (automationId: string, name: string) => Promise<unknown>;
+	/** Makes a paused copy, then opens it. Without it, no row has Duplicate. */
+	duplicateAutomation?: (automation: Automation) => Promise<unknown>;
+	/** Without it, no row has Delete. */
+	deleteAutomation?: (automationId: string) => Promise<unknown>;
+}
+
+interface AutomationDirectoryProps extends RowActions {
+	owner: ResourceOwner;
+	/** By name. */
+	automations: readonly ShownAutomation[] | Loading;
+	/** Without it, there is no New automation. */
+	newAutomation?: ReactNode;
+}
+
+/** A bot's or a project's automations by name, filtered in place, or how one is made while there are none. */
+export function AutomationListView(directory: AutomationDirectoryProps) {
+	const { owner, automations, newAutomation } = directory;
+	const name = ownerName(owner);
+	const empty = automations !== "loading" && automations !== "failed" && automations.length === 0;
+	return (
+		<Page
+			title="Automations"
+			parent={<OwnerCrumb owner={owner} />}
+			place={{ kind: "owner", owner }}
+		>
+			{empty ? (
+				<NoAutomations
+					title={`No automations for ${name} yet`}
+					ownerName={name}
+					page="fill"
+					create={newAutomation ? { newAutomation } : undefined}
+				/>
+			) : (
+				<AutomationDirectory {...directory} />
+			)}
+		</Page>
+	);
+}
+
+function AutomationDirectory({
+	owner,
+	automations,
+	newAutomation,
+	renameAutomation,
+	duplicateAutomation,
+	deleteAutomation,
+}: AutomationDirectoryProps) {
+	const { dialog, openDialog, closeDialog } = useRowDialog();
+	const loaded = automations === "loading" || automations === "failed" ? [] : automations;
+	const search = useSearchFilter(loaded, (row) => [row.automation.name]);
+	// Kept in the list's order, by name, rather than best match first.
+	const matched = new Set(search.matches);
+	return (
+		<DirectoryBody>
+			<Stack gap={4}>
+				<Row justify="between" gap={2}>
+					{/* The page header already announces the title. */}
+					<Text aria-hidden size="2xl" weight="semibold">
+						Automations
+					</Text>
+					{/* An empty list moves New automation into the empty state. */}
+					{automations !== "loading" && newAutomation}
+				</Row>
+				{loaded.length > 0 && (
+					<FilterField label="Filter automations" value={search.query} onChange={search.setQuery} />
+				)}
+			</Stack>
+			{automations === "failed" ? (
+				<Alert variant="destructive">
+					<CircleAlert />
+					<AlertTitle>Couldn't load the automations</AlertTitle>
+					<AlertDescription>{API_DID_NOT_ANSWER}</AlertDescription>
+				</Alert>
+			) : automations === "loading" ? (
+				<Empty>
+					<EmptyHeader>
+						<EmptyMedia variant="icon">
+							<Spinner />
+						</EmptyMedia>
+						<EmptyTitle>Loading automations…</EmptyTitle>
+					</EmptyHeader>
+				</Empty>
+			) : search.searching && matched.size === 0 ? (
+				<Empty role="status">
+					<EmptyHeader>
+						<EmptyTitle>{noMatchesLabel("automations", search.query)}</EmptyTitle>
+					</EmptyHeader>
+				</Empty>
+			) : (
+				<AutomationRows
+					owner={owner}
+					automations={automations.filter((row) => matched.has(row))}
+					onRename={renameAutomation && ((automation) => openDialog("rename", automation))}
+					onDelete={deleteAutomation && ((automation) => openDialog("delete", automation))}
+					duplicateAutomation={duplicateAutomation}
+				/>
+			)}
+			<AutomationRowDialog
+				dialog={dialog}
+				onClose={closeDialog}
+				renameAutomation={renameAutomation}
+				deleteAutomation={deleteAutomation}
+			/>
+		</DirectoryBody>
+	);
+}
+
 /**
- * One of the automations a list shows, with the bot that runs it, and how it
- * is set up, which says when it runs, once that is loaded.
+ * One of the automations a list shows, with how it is set up, which says when
+ * it runs, once that is loaded.
  */
 type ShownAutomation = Omit<ListedAutomation, "status"> & {
 	/** Missing for an automation whose runs the member may not read. */
 	status?: ListedAutomation["status"];
-	bot: Bot;
 	definition: Automation | undefined;
 };
 
@@ -129,8 +231,7 @@ type ShownAutomation = Omit<ListedAutomation, "status"> & {
  * undefined until they are loaded, each with how it stands for whoever may
  * read its runs. A bot's come with its chats; somebody who manages the
  * automations of a bot they do not reach, as an administrator does another
- * member's personal bot, reads them as they are set up, as a project's are,
- * each run by its lead bot.
+ * member's personal bot, reads them as they are set up, as a project's are.
  */
 export function useListedAutomations(owner: ResourceOwner): {
 	automations: ShownAutomation[] | undefined;
@@ -139,7 +240,6 @@ export function useListedAutomations(owner: ResourceOwner): {
 	const fromChats = "bot" in owner && owner.bot.permissions.talk ? owner.bot : undefined;
 	const chats = useProjectChats(fromChats?.defaultProjectId);
 	const definitions = useAutomations(resourceProjectId(owner));
-	const runner = useLeadBot(owner);
 	if (fromChats) {
 		const definitionById = new Map(
 			definitions.data?.map((automation) => [automation.id, automation]),
@@ -147,29 +247,42 @@ export function useListedAutomations(owner: ResourceOwner): {
 		return {
 			automations: chats.data?.automations.map((row) => ({
 				...row,
-				bot: fromChats,
 				definition: definitionById.get(row.automation.id),
 			})),
 			isError: chats.isError,
 		};
 	}
 	return {
-		automations:
-			runner &&
-			definitions.data?.map((automation) => ({
-				automation: {
-					id: automation.id,
-					name: automation.name,
-					state: automation.state,
-					pausedAfterFailures: automation.pausedAfterFailures,
-				},
-				bot: runner,
-				definition: automation,
-				chat: null,
-				mentionsYou: false,
-				...(automation.status && { status: automation.status }),
-			})),
+		automations: definitions.data?.map((automation) => ({
+			automation: {
+				id: automation.id,
+				name: automation.name,
+				state: automation.state,
+				pausedAfterFailures: automation.pausedAfterFailures,
+			},
+			definition: automation,
+			chat: null,
+			mentionsYou: false,
+			...(automation.status && { status: automation.status }),
+		})),
 		isError: definitions.isError,
+	};
+}
+
+/**
+ * Renames one of the automations `useListedAutomations` gives, then fetches
+ * its feed again, since the feed shows its name.
+ */
+export function useRenameListedAutomation(
+	projectId: string,
+	automations: readonly ShownAutomation[] | undefined,
+) {
+	const { update } = useAutomationActions();
+	const refreshFeed = useRefreshAutomationFeed();
+	return async (automationId: string, name: string) => {
+		await update.mutateAsync({ projectId, automationId, json: { name } });
+		const feed = automations?.find((row) => row.automation.id === automationId)?.chat;
+		if (feed) await refreshFeed(feed.id);
 	};
 }
 
@@ -219,126 +332,209 @@ export function NoAutomations({
 	);
 }
 
+/** A row's Rename automation or Delete, kept while its dialog closes so the dialog keeps its words. */
+interface RowDialog {
+	action: "rename" | "delete";
+	automation: ShownAutomation["automation"];
+	open: boolean;
+	/** Counts openings, so each starts afresh rather than with the last one's draft or failure. */
+	opening: number;
+}
+
 /**
- * An automation: the bot that runs it, its name, the start of its
- * instructions, and under them whether it runs and when, with a mark when it
- * is failing and why. A paused one is greyer; one whose feed mentions the
- * viewer is bright. It opens the automation's own page, or does what `render`
- * does instead, such as opening its feed beside a chat. Its ⋯, for somebody who may manage it, sits above the row, so no
- * button is inside the link; a phone has it on the automation's page instead.
+ * Which row's Rename automation or Delete is open. The list keeps it, rather
+ * than its rows, so the dialog stays while a rename or delete takes its row
+ * out of what the filter shows.
  */
-export function AutomationRow({
-	row,
-	owner,
-	render,
-	onDuplicated,
-}: {
-	row: ShownAutomation;
-	/** The bot or project whose automation it is. */
-	owner: ResourceOwner;
-	/** The element the row is, such as a button that opens the automation where the list is. */
-	render?: useRender.RenderProp;
-	/** Opens its copy once Duplicate has made it; its page, unless given. */
-	onDuplicated?: (copy: Automation) => void;
+export function useRowDialog() {
+	const [dialog, setDialog] = useState<RowDialog>();
+	const openings = useRef(0);
+	function openDialog(action: RowDialog["action"], automation: RowDialog["automation"]) {
+		openings.current += 1;
+		setDialog({ action, automation, open: true, opening: openings.current });
+	}
+	const closeDialog = () => setDialog((shown) => shown && { ...shown, open: false });
+	return { dialog, openDialog, closeDialog };
+}
+
+/** The dialog `useRowDialog` has open, for the row actions given. */
+export function AutomationRowDialog({
+	dialog,
+	onClose,
+	renameAutomation,
+	deleteAutomation,
+}: Pick<RowActions, "renameAutomation" | "deleteAutomation"> & {
+	dialog: RowDialog | undefined;
+	onClose: () => void;
 }) {
-	const [duplicateFailure, setDuplicateFailure] = useState<unknown>();
+	if (dialog?.action === "rename" && renameAutomation) {
+		return (
+			<Dialog
+				key={dialog.opening}
+				open={dialog.open}
+				onOpenChange={(open) => {
+					if (!open) onClose();
+				}}
+			>
+				<RenameAutomationForm
+					name={dialog.automation.name}
+					onRename={(name) => renameAutomation(dialog.automation.id, name)}
+					onRenamed={onClose}
+				/>
+			</Dialog>
+		);
+	}
+	if (dialog?.action === "delete" && deleteAutomation) {
+		return (
+			<DeleteAutomationDialog
+				key={dialog.opening}
+				name={dialog.automation.name}
+				open={dialog.open}
+				onOpenChange={(open) => {
+					if (!open) onClose();
+				}}
+				onDelete={() => deleteAutomation(dialog.automation.id)}
+			/>
+		);
+	}
+	return null;
+}
+
+/**
+ * Automations as rows, each a link to its automation: its page, or where
+ * `render` links instead, such as beside a chat. A row's ⋯ has the actions
+ * given, once its automation's setup is loaded.
+ */
+export function AutomationRows({
+	owner,
+	automations,
+	render,
+	onRename,
+	onDelete,
+	duplicateAutomation,
+}: Pick<RowActions, "duplicateAutomation"> & {
+	owner: ResourceOwner;
+	automations: readonly ShownAutomation[];
+	/** The link each row is, given its automation's id; to its page, unless given. */
+	render?: (automationId: string) => ReactElement;
+	/** Opens a row's Rename automation. Without it, no row has it. */
+	onRename?: (automation: ShownAutomation["automation"]) => void;
+	/** Opens a row's Delete. Without it, no row has it. */
+	onDelete?: (automation: ShownAutomation["automation"]) => void;
+}) {
+	return (
+		<ul className="flex flex-col gap-1">
+			{automations.map((row) => (
+				<AutomationRow
+					key={row.automation.id}
+					row={row}
+					render={
+						render?.(row.automation.id) ??
+						ownerLink(owner, { page: "automation", automationId: row.automation.id })
+					}
+					onRename={onRename && (() => onRename(row.automation))}
+					onDelete={onDelete && (() => onDelete(row.automation))}
+					duplicateAutomation={duplicateAutomation}
+				/>
+			))}
+		</ul>
+	);
+}
+
+/**
+ * An automation: its name, and whether it runs and when; while it is failing,
+ * why. Its name is bolder while a message in its feed that the viewer hasn't
+ * read mentions them. The whole row is `render`. Its ⋯ stays a separate
+ * keyboard stop, and why its Duplicate failed shows under the row.
+ */
+function AutomationRow({
+	row,
+	render,
+	onRename,
+	onDelete,
+	duplicateAutomation,
+}: Pick<RowActions, "duplicateAutomation"> & {
+	row: ShownAutomation;
+	render: ReactElement;
+	onRename: (() => void) | undefined;
+	onDelete: (() => void) | undefined;
+}) {
+	// Each row makes its own copy, so one waiting or failing leaves the others' Duplicate alone.
+	const duplicating = useSaving();
+	const { definition } = row;
+	const actions = definition && (onRename || duplicateAutomation || onDelete) && (
+		<AutomationActions
+			label={`Automation actions for ${row.automation.name}`}
+			onRename={onRename}
+			onDelete={onDelete}
+		>
+			{duplicateAutomation && (
+				<DuplicateItem
+					duplicating={duplicating.pending}
+					onDuplicate={() => void duplicating.save(() => duplicateAutomation(definition))}
+				/>
+			)}
+		</AutomationActions>
+	);
+	const outcome = automationOutcome(row.automation);
 	// How it last ran is history, left out for somebody who may not read it.
 	const lastRun = row.status?.latestRun ?? undefined;
-	const outcome = automationOutcome(row.automation);
-	const paused = outcome !== "on";
 	const when =
 		(row.definition && automationStartsLabel(row.definition)) ??
 		(row.status?.latestRun === null ? "Not run yet" : undefined);
-	// Gone wrong: its last run failed, or it paused itself after failing again.
+	// Gone wrong: it paused itself after failing again and again, or its last run failed.
 	const problem =
 		outcome === "pausedAfterFailures"
 			? "Paused after its runs kept failing"
 			: outcome === "on" && lastRun?.state === "failed"
 				? "Its last run failed"
 				: undefined;
-	const why = problem && lastRun?.state === "failed" ? lastRun.error : null;
-	const instructions = row.definition?.instructions.trim();
-	const instructionsId = useId();
-	const opener = useRender({
-		render: render ?? ownerLink(owner, { page: "automation", automationId: row.automation.id }),
-		props: {
-			// Its name says which it is and how it stands; its instructions describe it.
-			"aria-describedby": instructions ? instructionsId : undefined,
-			// Its link covers the whole row; the ⋯ sits above it.
-			className:
-				"focus-ring flex min-w-0 flex-col gap-0.5 rounded-sm text-left after:absolute after:inset-0 after:rounded-lg",
-			children: (
-				<>
-					<span className="flex min-w-0 items-baseline gap-2">
-						<span
-							className={cn(
-								"min-w-0 flex-1 truncate-fade text-xs",
-								row.mentionsYou
-									? "text-foreground"
-									: paused
-										? "text-muted-foreground"
-										: "text-muted-foreground",
-								row.mentionsYou && "font-semibold",
-							)}
-						>
-							{row.automation.name}
-							{row.mentionsYou && <span className="sr-only">, mentions you</span>}
-						</span>
-						{problem && (
-							<span className="flex shrink-0 self-center">
-								<ProblemMark label={problem} />
-							</span>
-						)}
-					</span>
-					{instructions && (
-						<span
-							id={instructionsId}
-							aria-hidden
-							className="line-clamp-2 text-muted-foreground text-xs"
-						>
-							{instructions}
-						</span>
-					)}
-					<span className="flex min-w-0 items-center gap-3 text-xs">
-						<RunStatus outcome={outcome} />
-						{when && <span className="min-w-0 truncate text-muted-foreground">{when}</span>}
-					</span>
-					{/* Why, in its own words, so what to do about it is on the list. */}
-					{why && <span className="line-clamp-2 text-destructive text-xs">{why}</span>}
-				</>
-			),
-		},
-	});
+	const why = problem && lastRun?.state === "failed" ? lastRun.error : undefined;
+	// Paused after failures is what the problem under it says.
+	const details = [
+		outcome === "pausedAfterFailures" ? undefined : RUN_OUTCOME_LABELS[outcome],
+		when,
+	].filter((part) => part !== undefined);
 	return (
-		<div className="relative flex w-full gap-2.5 rounded-lg p-2.5 transition-colors hover:bg-accent">
-			<BotAvatar
-				color={row.bot.color}
-				eyes={row.bot.eyes}
-				shape={row.bot.shape}
-				size={20}
-				className={cn("shrink-0", paused && "opacity-50")}
-			/>
-			<div className="flex min-w-0 flex-1 flex-col gap-0.5">
-				{opener}
-				{/* Outside the link, so it isn't read as part of the automation. */}
-				{duplicateFailure !== undefined && (
-					<p role="alert" className="m-0 text-destructive text-xs">
-						{failureMessage(duplicateFailure)}
-					</p>
+		<li>
+			<div className="relative">
+				<Item size="xs" render={render} className="flex-nowrap">
+					<Row gap={3} className={cn("min-w-0 flex-1", actions && "me-9")}>
+						<ItemMedia variant="icon">
+							<Surface variant="muted" padding={2} radius="md" aria-hidden>
+								<RefreshCcw />
+							</Surface>
+						</ItemMedia>
+						<Stack gap={0.5} className="min-w-0 flex-1">
+							<Text weight={row.mentionsYou ? "semibold" : "medium"} className="wrap-anywhere">
+								{row.automation.name}
+								{row.mentionsYou && <span className="sr-only">, mentions you</span>}
+							</Text>
+							{details.length > 0 && (
+								<Text tone="muted" size="xs" className="wrap-anywhere">
+									<SpacedText parts={details} />
+								</Text>
+							)}
+							{problem && (
+								<Text tone="destructive" size="xs" className="wrap-anywhere">
+									<SpacedText parts={[problem, why]} />
+								</Text>
+							)}
+						</Stack>
+					</Row>
+				</Item>
+				{actions && (
+					<div className="absolute inset-y-0 end-0 flex w-11 items-center justify-center">
+						{actions}
+					</div>
 				)}
 			</div>
-			{resourcePermissions(owner).manageAutomations && row.definition && (
-				<span className="relative flex shrink-0 self-start">
-					<AutomationMoreMenu
-						owner={owner}
-						automation={row.definition}
-						chatId={row.chat?.id}
-						onDuplicated={onDuplicated}
-						onFailure={setDuplicateFailure}
-						className="max-md:hidden"
-					/>
-				</span>
+			{/* Outside the row's link, so it isn't read as part of the automation. */}
+			{duplicating.failure !== undefined && (
+				<Alert variant="destructive" className="mt-1">
+					{failureMessage(duplicating.failure)}
+				</Alert>
 			)}
-		</div>
+		</li>
 	);
 }

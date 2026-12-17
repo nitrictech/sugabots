@@ -691,15 +691,10 @@ export function useAutomationControls(
 	chatId: string | undefined,
 	automation: { id: string; projectId: string },
 ) {
-	const queries = useQueryClient();
 	const actions = useAutomationActions();
+	const refreshFeed = useRefreshAutomationFeed();
 	const mutationKey = ["automation-controls", automation.id];
-	const refresh = () =>
-		chatId &&
-		Promise.all([
-			queries.invalidateQueries({ queryKey: chatQuery(chatId).queryKey }),
-			queries.invalidateQueries({ queryKey: chatMessagesKey(chatId) }),
-		]);
+	const refresh = () => chatId && refreshFeed(chatId);
 	const scope = { projectId: automation.projectId, automationId: automation.id };
 	const runAgain = useMutation({
 		mutationKey,
@@ -718,6 +713,16 @@ export function useAutomationControls(
 		rename: (name: string) => update.mutateAsync({ name }),
 		pending: useIsMutating({ mutationKey }) > 0,
 	};
+}
+
+/** Fetches an automation's feed again once the automation changes, since the feed shows its name and how it stands. */
+export function useRefreshAutomationFeed() {
+	const queries = useQueryClient();
+	return (chatId: string) =>
+		Promise.all([
+			queries.invalidateQueries({ queryKey: chatQuery(chatId).queryKey }),
+			queries.invalidateQueries({ queryKey: chatMessagesKey(chatId) }),
+		]);
 }
 
 /** Renames the chat `chatId`. The lists and the chat show it once it has. */

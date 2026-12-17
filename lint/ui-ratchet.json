@@ -21,9 +21,6 @@
 	"packages/web/src/screens/AutomationRepository.tsx": {
 		"import Note from @/ui/primitives/note.tsx": 1
 	},
-	"packages/web/src/screens/AutomationsStage.tsx": {
-		"<button>": 1
-	},
 	"packages/web/src/screens/BotsWithoutModelNotice.tsx": {
 		"import WarningText from @/ui/primitives/warning-text.tsx": 1
 	},
@@ -265,10 +262,6 @@
 	"packages/web/src/shell/AccountMenu.tsx": {
 		"SidebarMenuButton": 1,
 		"import MemberAvatar from @/screens/member-avatar.tsx": 1
-	},
-	"packages/web/src/shell/Automations.tsx": {
-		"import ProblemMark from @/shell/attention-dot.tsx": 1,
-		"import useRender from @base-ui/react/use-render": 1
 	},
 	"packages/web/src/shell/BotsDirectory.tsx": {
 		"IconButton": 1
