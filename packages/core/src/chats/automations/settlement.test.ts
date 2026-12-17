@@ -10,7 +10,6 @@ import { askerColumns } from "../../authentication/turn-facts.ts";
 import { beforeCommit, type Database, query, transaction } from "../../database/database.ts";
 import type { CommittedEvent } from "../../database/events/outbox.ts";
 import {
-	automation,
 	automationRun,
 	bot,
 	laneRequest,
@@ -30,7 +29,7 @@ import {
 	waitUntilWaitingOnLocks,
 } from "../../database/testing.ts";
 import { createTestUser } from "../../database/workspace.test-support.ts";
-import { asMember } from "../../operations/chats/testing.ts";
+import { asMember, signedIn } from "../../operations/chats/testing.ts";
 import { servedOperations } from "../../operations/testing.ts";
 import { unimplemented } from "../../testing.ts";
 import { Lanes } from "../../workflows/lanes.ts";
@@ -510,6 +509,25 @@ describe.skipIf(!process.env.DATABASE_URL)("automation settlement, against Postg
 			});
 		},
 	);
+
+	it("stops work in progress when the automation is deleted and keeps the run's messages", async () => {
+		const { accepted, run, helperTurn, askingMessageId } = await aRunWithHelper();
+		const helper = await drive(prepareTurn(helperTurn));
+
+		await call(await signedIn(memberId), "automations.remove", {
+			projectId,
+			automationId: run.automationId,
+		});
+
+		expect(await drive(parkTurn(helper, []))).toEqual({ _tag: "NotWaiting" });
+		await drive(endTurn(helper, { kind: "cancelled" }));
+		expect(await executionOf(run.runId)).toMatchObject({ state: "cancelled" });
+		const page = await asMember(call, memberId).messages(accepted.chatId);
+		expect(page.items).toContainEqual({
+			kind: "message",
+			message: expect.objectContaining({ id: askingMessageId }),
+		});
+	});
 
 	it("settles without waiting on the Compaction bot compacting the run's chat", async () => {
 		const { accepted, run } = await aRunningRun();
@@ -1219,7 +1237,7 @@ describe.skipIf(!process.env.DATABASE_URL)("automation settlement, against Postg
 		expect(await resultsOf(run.runId)).toEqual([]);
 	});
 
-	it("pauses an automation after two failed runs in a row, and running it again turns it back on", async () => {
+	it("stays paused after two failures even if a manual run fails or succeeds", async () => {
 		const created = await automations.create(
 			{ projectId: ownProjectId },
 			{
@@ -1242,54 +1260,30 @@ describe.skipIf(!process.env.DATABASE_URL)("automation settlement, against Postg
 			// As the run's workflow does once it ends, so the next run can start.
 			await runOnPostgres(releaseRun(started.run));
 		};
-		const standing = async () => {
-			const [row] = await onDatabase((db) =>
-				db
-					.select({
-						state: automation.state,
-						pausedAfterFailuresAt: automation.pausedAfterFailuresAt,
-						pausePending: automation.pauseAfterFailuresPendingAt,
-					})
-					.from(automation)
-					.where(eq(automation.id, automationId)),
-			);
-			return row;
-		};
+		const standing = () => automations.list({ projectId: ownProjectId });
+		const paused = [{ state: "paused", pausedAfterFailures: true }];
 
 		await failOnce();
-		expect(await standing()).toEqual({
-			state: "enabled",
-			pausedAfterFailuresAt: null,
-			pausePending: null,
-		});
+		expect(await standing()).toMatchObject([{ state: "enabled" }]);
 		await failOnce();
-		expect(await standing()).toEqual({
-			state: "enabled",
-			pausedAfterFailuresAt: null,
-			pausePending: expect.any(Date),
-		});
+		expect(await standing()).toMatchObject(paused);
 		const work = await runOnPostgres(
 			Effect.flatMap(SystemWorkAuthentication.Service, (auth) =>
 				auth.pauseAfterFailures(automationId),
 			).pipe(Effect.provide(SystemWorkAuthentication.layer)),
 		);
 		await call(work, "automations.pauseAfterFailures", { automationId });
-		expect(await standing()).toEqual({
-			state: "paused",
-			pausedAfterFailuresAt: expect.any(Date),
-			pausePending: null,
-		});
+		await failOnce();
+		expect(await standing()).toMatchObject(paused);
 
-		await runByHand({
+		const success = await runByHand({
 			projectId: ownProjectId,
 			automationId,
 			requestId: crypto.randomUUID(),
 		});
-		expect(await standing()).toEqual({
-			state: "enabled",
-			pausedAfterFailuresAt: null,
-			pausePending: null,
-		});
+		await startRunning(runner, automationId);
+		await replyAndFinish(success.chatId, "Done.");
+		expect(await standing()).toMatchObject(paused);
 	});
 
 	it("posts nothing for a run that failed", async () => {

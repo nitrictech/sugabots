@@ -248,7 +248,8 @@ export const automationsContracts = {
 		},
 	}),
 	"automations.remove": OperationContract.make("automations.remove", {
-		description: "Delete an automation. Its runs and their chats are kept.",
+		description:
+			"Delete an automation, stop active runs, cancel queued runs and withdraw pending approvals. Past runs, chats and files are kept. Actions already sent cannot be undone.",
 		input: Schema.Struct(anAutomation),
 		output: Schema.Void,
 		errors: [...refusals, AutomationNotFound],
@@ -265,7 +266,7 @@ export const automationsContracts = {
 	}),
 	"automations.run": OperationContract.make("automations.run", {
 		description:
-			"Start a run by hand, even if the automation is paused. The workspace's owner, admins and editors can start runs in projects they belong to and for bots they can talk to. Viewers can start runs for their own personal bots. Asking again with the same request id returns that run.",
+			"Start one run without changing whether the automation is paused. Reusing the same request ID returns that run.",
 		input: Schema.Struct({ ...anAutomation, ...manualAutomationRunSchema.fields }),
 		output: acceptedRunSchema,
 		errors: [...refusals, AutomationNotFound, AutomationTriggerConflict, AutomationTriggerRejected],

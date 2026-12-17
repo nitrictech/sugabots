@@ -28,14 +28,16 @@ import { Tip } from "@/ui/patterns/tip.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
 import { Dialog } from "@/ui/primitives/dialog.tsx";
+import { Label } from "@/ui/primitives/label.tsx";
 import { Stack } from "@/ui/primitives/layout.tsx";
 import { Surface } from "@/ui/primitives/surface.tsx";
 import { Switch } from "@/ui/primitives/switch.tsx";
 import { Textarea } from "@/ui/primitives/textarea.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
 import { useCommittedDraft } from "@/ui/primitives/use-committed-draft.ts";
 import { InstructionsCard, instructionsNote, type PlacedAutomation } from "./AutomationEditor.tsx";
 import { AutomationMoreMenu } from "./AutomationMoreMenu.tsx";
-import { automationOutcome, RUN_OUTCOME_LABELS, RunStatus } from "./AutomationRun.tsx";
+import { automationOutcome, RunStatus } from "./AutomationRun.tsx";
 import {
 	buildTriggerDraft,
 	TriggerDialog,
@@ -98,6 +100,7 @@ export function AutomationPanel({
 	const [controlFailure, setControlFailure] = useState<unknown>();
 	const mayManage = may.manageAutomations;
 	const active = standing.state === "enabled";
+	const mayResume = mayManage && !active;
 	// An admin restricting another member's personal bot may pause its automations, and nothing more.
 	const mayToggle = mayManage || (may.pauseAutomations && active);
 	const close = () => setDialog(undefined);
@@ -130,24 +133,33 @@ export function AutomationPanel({
 	const toggleHeldReasonId = useId();
 	const stateSwitch = (
 		<Tip label={active ? "Pause automation" : "Resume automation"} side="top" disabled={!mayToggle}>
-			{/* On a wrapper, because a disabled switch receives no pointer events. */}
-			<span className="inline-flex shrink-0">
+			<Label className="shrink-0">
+				{mayResume && "Resume"}
 				<Switch
-					aria-label="Automation on"
+					aria-label={mayResume ? "Resume automation" : "Automation on"}
 					aria-describedby={toggleHeldReason && toggleHeldReasonId}
 					checked={active}
 					disabled={!mayToggle || controls.pending}
 					onCheckedChange={(on) => void control(() => controls.setPaused(!on))}
 				/>
-			</span>
+			</Label>
 		</Tip>
 	);
 
-	// On a phone, across from Back at the top, as a phone's page has its actions; else beside the name.
-	const phone = !useMediaQuery(SIDE_BY_SIDE);
-
 	const asPage = onClose === undefined;
+	const phone = !useMediaQuery(SIDE_BY_SIDE);
 	const moreInBar = phone && !asPage;
+	const startRun = may.runAutomations && !problem && (
+		<Button
+			variant="secondary"
+			size={asPage ? "sm" : "default"}
+			disabled={controls.pending}
+			onClick={() => void control(() => controls.runAgain())}
+		>
+			<Play aria-hidden size={12} strokeWidth={2} fill="currentColor" />
+			Start a run
+		</Button>
+	);
 	const settings = (
 		<>
 			<div className="tab-bar-clearance flex min-h-0 flex-1 flex-col overflow-y-auto">
@@ -177,13 +189,17 @@ export function AutomationPanel({
 							{toggleHeldReason}
 						</p>
 					)}
-					{!asPage && (
-						<Surface variant="card" padding={{ x: 3.5 }} className="flex h-12 items-center gap-2.5">
-							<span className="flex-1">
-								<RunStatus outcome={automationOutcome(standing)} />
-							</span>
-							{stateSwitch}
-						</Surface>
+					<Surface variant="card" padding={{ x: 3.5 }} className="flex h-12 items-center gap-2.5">
+						<span className="flex-1">
+							<RunStatus outcome={automationOutcome(standing)} />
+						</span>
+						{stateSwitch}
+					</Surface>
+					{!active && startRun && (
+						<Text as="p" size="sm" tone="muted">
+							You can run this automation once while it's paused.
+							{mayResume && " Choose Resume to turn routines and triggers back on."}
+						</Text>
 					)}
 					{automation && (
 						<>
@@ -219,16 +235,7 @@ export function AutomationPanel({
 							))}
 						</>
 					)}
-					{!asPage && may.runAutomations && !problem && (
-						<Button
-							variant="secondary"
-							disabled={controls.pending}
-							onClick={() => void control(() => controls.runAgain())}
-						>
-							<Play aria-hidden size={12} strokeWidth={2} fill="currentColor" />
-							Start a run
-						</Button>
-					)}
+					{!asPage && startRun}
 				</div>
 			</div>
 			{automation && (
@@ -278,24 +285,7 @@ export function AutomationPanel({
 					place={{ kind: "owner", owner }}
 					actions={
 						<span className="flex shrink-0 items-center gap-2">
-							{/* Whether it runs, and running it now, at the top as a page's own actions. */}
-							<span className="flex items-center gap-2 text-muted-foreground text-xs">
-								<span className="max-md:sr-only">
-									{RUN_OUTCOME_LABELS[automationOutcome(standing)]}
-								</span>
-								{stateSwitch}
-							</span>
-							{may.runAutomations && !problem && (
-								<Button
-									variant="secondary"
-									size="sm"
-									disabled={controls.pending}
-									onClick={() => void control(() => controls.runAgain())}
-								>
-									<Play aria-hidden size={12} strokeWidth={2} fill="currentColor" />
-									Start a run
-								</Button>
-							)}
+							{startRun}
 							{more}
 						</span>
 					}

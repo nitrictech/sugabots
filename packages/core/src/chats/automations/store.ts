@@ -68,12 +68,8 @@ export interface Interface {
 		scope: Scope,
 		definition: Definition & { pausedAfterFailuresAt?: null },
 	) => Effect.Effect<schema.AutomationRow | undefined, AutomationNameTaken>;
-	/**
-	 * Removes an automation, pausing it and cancelling the runs still queued, and
-	 * announces each of those runs ended. `false` when there is no such
-	 * automation.
-	 */
-	readonly remove: (scope: Scope) => Effect.Effect<boolean>;
+	/** Mark the automation deleted and clear its schedule in the transaction stopping its runs. */
+	readonly remove: (scope: Scope) => Effect.Effect<boolean, never, Transaction>;
 	/** Cancel queued runs and return the active runs whose turns must stop. */
 	readonly beginStopping: (
 		target: StopTarget,
@@ -156,11 +152,6 @@ export interface Interface {
 	 * Does nothing once the run has ended.
 	 */
 	readonly fail: (runId: string, userMessage: UserText) => Effect.Effect<void>;
-	/**
-	 * Turns on again the automation `automationId` when it paused itself after
-	 * failing. `true` when it did, so when its routines next run is due to be set again.
-	 */
-	readonly resumeAfterFailures: (automationId: string) => Effect.Effect<boolean>;
 	/**
 	 * Marks the run's `chat` resolved, or reopens it, and announces it to the
 	 * chat and its project's runs when that changed it. Any other chat is left
@@ -301,34 +292,6 @@ export const make = Effect.gen(function* () {
 				),
 			),
 
-		resumeAfterFailures: (automationId) =>
-			operation(
-				"resumeAfterFailures",
-				Effect.map(
-					query((db) =>
-						db
-							.update(automation)
-							.set({
-								state: "enabled",
-								pausedAfterFailuresAt: null,
-								pauseAfterFailuresPendingAt: null,
-							})
-							.where(
-								and(
-									eq(automation.id, automationId),
-									or(
-										isNotNull(automation.pausedAfterFailuresAt),
-										isNotNull(automation.pauseAfterFailuresPendingAt),
-									),
-									isNull(automation.deletedAt),
-								),
-							)
-							.returning({ id: automation.id }),
-					),
-					(resumed) => resumed.length > 0,
-				),
-			),
-
 		create: (definition) =>
 			operation(
 				"create",
@@ -363,27 +326,24 @@ export const make = Effect.gen(function* () {
 		remove: (scope) =>
 			operation(
 				"remove",
-				transaction(
-					Effect.gen(function* () {
-						const now = yield* DateTime.nowAsDate;
-						const [removed] = yield* query((db) =>
-							db
-								.update(automation)
-								.set({ deletedAt: now, state: "paused", pauseAfterFailuresPendingAt: null })
-								.where(inScope(scope))
-								.returning({ id: automation.id }),
-						);
-						if (!removed) return false;
-						yield* query((db) =>
-							db
-								.update(automationTrigger)
-								.set({ nextScheduledAt: null })
-								.where(eq(automationTrigger.automationId, removed.id)),
-						);
-						yield* cancelQueued(eq(automationRun.automationId, removed.id));
-						return true;
-					}),
-				),
+				Effect.gen(function* () {
+					const now = yield* DateTime.nowAsDate;
+					const [removed] = yield* query((db) =>
+						db
+							.update(automation)
+							.set({ deletedAt: now, state: "paused", pauseAfterFailuresPendingAt: null })
+							.where(inScope(scope))
+							.returning({ id: automation.id }),
+					);
+					if (!removed) return false;
+					yield* query((db) =>
+						db
+							.update(automationTrigger)
+							.set({ nextScheduledAt: null })
+							.where(eq(automationTrigger.automationId, removed.id)),
+					);
+					return true;
+				}),
 			),
 
 		addTriggers: (scope, triggers) =>

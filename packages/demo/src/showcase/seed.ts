@@ -12,6 +12,7 @@ import { SessionAuthentication } from "@sugabots/core/authentication/session";
 import { BlobStore } from "@sugabots/core/blob-store/blob-store";
 import { ProjectAutomations } from "@sugabots/core/chats/automations/project-automations";
 import { AutomationRuns } from "@sugabots/core/chats/automations/runs";
+import { AutomationSettlement } from "@sugabots/core/chats/automations/settlement";
 import { ChatEvents } from "@sugabots/core/chats/chat-events";
 import { ComputerSignIn } from "@sugabots/core/computers/computer-sign-in";
 import { layer as databaseLayer, query, transaction } from "@sugabots/core/database/database";
@@ -1715,6 +1716,7 @@ seed.pipe(
 			ProjectAutomations.layer.pipe(
 				Layer.provide([
 					unimplemented(AutomationRuns.Service, {}),
+					unimplemented(AutomationSettlement.Service, {}),
 					unimplemented(ChatEvents.Service, {}),
 				]),
 			),

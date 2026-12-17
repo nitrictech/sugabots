@@ -49,7 +49,7 @@ import { AutomationStore, endingAfter, endingOf } from "./store.ts";
  */
 export interface Interface {
 	readonly handler: DomainEvents.Handler<ChatEvent>;
-	/** Stop a deleted bot's runs or a departing member's private automations. */
+	/** Cancel queued and active work for a bot or a set of automations. */
 	readonly stopRuns: (
 		target: AutomationStore.StopTarget,
 	) => Effect.Effect<void, never, Transaction>;

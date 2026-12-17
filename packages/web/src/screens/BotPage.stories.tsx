@@ -646,7 +646,7 @@ export const FailingAutomation = meta.story({
 			within(log).getByText("Paused after two failed runs in a row."),
 		).toBeInTheDocument();
 		await userEvent.click(canvas.getByRole("button", { name: "Details" }));
-		await expect(canvas.getByRole("switch", { name: "Automation on" })).not.toBeChecked();
+		await expect(canvas.getByRole("switch", { name: "Resume automation" })).not.toBeChecked();
 	},
 });
 

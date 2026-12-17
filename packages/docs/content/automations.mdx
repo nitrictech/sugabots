@@ -39,13 +39,21 @@ default affects future runs. If the project has no bots, add one. If bots
 are listed but none is the default, ask a Manager to choose one under
 **Settings → Bots**. Scheduled runs are skipped until a default is available.
 
-<Careful title="Starting a paused automation">
+## Run once or resume
 
-After two failures in a row, the automation pauses. In this version, choosing
-**Start a run** on a paused automation also turns its routines and triggers
-back on. Check the settings before starting it.
+After two failed runs in a row, the automation pauses. You can still choose
+**Start a run** to try it once. Its routines and triggers stay paused whether
+that run succeeds or fails. If you can edit the automation, choose **Resume**
+to turn them back on.
 
-</Careful>
+Stopping a single run leaves future runs scheduled.
+
+## Delete an automation
+
+Choose **Delete automation** from the automation's menu. Deleting it stops
+active runs, cancels queued runs and withdraws pending approval requests.
+Past runs, messages and files stay available. Actions already sent, such as
+emails, can't be undone.
 
 ## Make an automation
 

@@ -408,11 +408,7 @@ export const make = Effect.gen(function* () {
 		run: (canRun, _automation, target, requestId) =>
 			operation(
 				"run",
-				writes.startManualRun(
-					automationScope(target, canRun.member.actor),
-					requestId,
-					canRun.mayResumeAfterFailures,
-				),
+				writes.startManualRun(automationScope(target, canRun.member.actor), requestId),
 			),
 
 		projectRuns: ({ reach }, page) =>
@@ -426,8 +422,8 @@ export const make = Effect.gen(function* () {
 export const layerNoDeps = processLayer(Layer.effect(Service, make));
 
 /**
- * Over the event outbox's `ChatEvents` and how runs' workflows are started
- * (`AutomationRuns`), which the chat services' composition provides.
+ * The chat services supply events, run workflows and settlement so a
+ * deletion can stop runs in the same transaction.
  */
 export const layer = layerNoDeps.pipe(Layer.provide([AutomationStore.layer, ChatStore.layer]));
 
