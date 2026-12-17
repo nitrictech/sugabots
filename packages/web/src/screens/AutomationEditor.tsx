@@ -275,7 +275,8 @@ export function DeleteAutomation({
 			open={open}
 			onOpenChange={onOpenChange}
 			title={`Delete ${placed.automation.name}?`}
-			description="It stops running. Runs already in its feed stay there."
+			description="This stops active runs, cancels queued runs and withdraws pending approval requests. Past runs, messages and files stay available. Actions already sent, such as emails, can't be undone."
+			confirmLabel="Delete automation"
 			pending={actions.remove.isPending}
 			error={actions.remove.error ? failureMessage(actions.remove.error) : undefined}
 			onDelete={async () => {

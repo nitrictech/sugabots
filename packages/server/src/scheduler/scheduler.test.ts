@@ -910,7 +910,7 @@ describe("the scheduler, against Postgres", () => {
 		]);
 	});
 
-	it("applies the pending pause after two failures and leaves a manually retried automation enabled", async () => {
+	it("applies a pending pause even if someone starts a manual run before the scheduler catches up", async () => {
 		const { workspaceId, projectId, adminId } = await projectWithAdmin();
 		const admin = await principals(await authenticators()).member(adminId);
 		const chats = await chatServicesForTests({ publishCommitted: async () => {} });
@@ -993,10 +993,7 @@ describe("the scheduler, against Postgres", () => {
 				request(),
 			),
 		);
-		expect((await feed()).items.find(({ kind }) => kind === "automation_paused")).toEqual(
-			pendingMarker,
-		);
-
+		await prepareRun();
 		await runOnPostgres(scheduler.pauseFailingAutomations);
 		expect((await feed()).items.find(({ kind }) => kind === "automation_paused")).toEqual(
 			pendingMarker,
@@ -1010,8 +1007,13 @@ describe("the scheduler, against Postgres", () => {
 		);
 		expect(pausedRoutine?.nextScheduledAt).toBeNull();
 
-		await prepareRun();
-		await runOnPostgres(scheduler.pauseFailingAutomations);
+		await runOnPostgres(
+			operations["automations.update"](
+				admin,
+				{ projectId, automationId, changes: { state: "enabled" } },
+				request(),
+			),
+		);
 		expect((await feed()).items.some(({ kind }) => kind === "automation_paused")).toBe(false);
 		expect(await readAutomation()).toMatchObject({
 			state: "enabled",

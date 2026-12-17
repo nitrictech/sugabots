@@ -681,15 +681,17 @@ export const projectAutomationsServiceMistakes = named(
 			yield* automationsService.create(canManage, member, settings);
 
 			// An automation run with the proof that its project may be managed, not that a run may be started there.
-			// @ts-expect-error TS2741 [Property 'mayResumeAfterFailures' is missing in type 'CanManageProject<NameA, NameB>']
+			// @ts-expect-error TS2345 [parameter of type 'CanRunAutomations<NameA, NameB>']
 			yield* automationsService.run(canManage, automation, target, "request");
 
 			// An automation changed at will by an admin who may only switch it off.
 			// @ts-expect-error TS2739 [from type 'CanManageProject<NameA, NameB>']
 			yield* automationsService.update(canRestrict, automation, target, member, { name: "Mine" });
 
-			// @ts-expect-error TS2345 [parameter of type 'ReachesProjectAutomation<NameA, NameB, NameD>] The target proves reach to a different automation.
-			yield* automationsService.remove(canManage, otherAutomation, target);
+			// @ts-expect-error TS2345 [parameter of type 'ReachesProjectAutomation<NameA, NameB, NameD>'] The target proves reach to a different automation.
+			yield* automationsService.update(canManage, otherAutomation, target, member, {
+				name: "Mine",
+			});
 
 			yield* automationsService.run(
 				yield* proveCanRunAutomations(reach),

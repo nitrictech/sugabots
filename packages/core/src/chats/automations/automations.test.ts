@@ -1229,7 +1229,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 		]);
 	});
 
-	it("pauses every routine of a paused automation, and sets when each runs next once it is enabled", async () => {
+	it("keeps the schedule paused when starting a run and enabled when stopping one after Resume", async () => {
 		const created = await automations.create(
 			{ projectId: ownProjectId },
 			{
@@ -1260,6 +1260,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 
 		const paused = await automations.update(addressed, { state: "paused" });
 		expect(nextTimes(paused)).toEqual([null, null]);
+		await automations.run({ ...addressed, requestId: crypto.randomUUID() });
 		expect((await nextTimesOf(created.automation.id)).map(({ at }) => at)).toEqual([
 			null,
 			null,
@@ -1269,6 +1270,14 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 		const enabled = await automations.update(addressed, { state: "enabled" });
 		expect(nextTimes(enabled)).toEqual([expect.any(String), expect.any(String)]);
 		expect(nextTimes(enabled)[0]).not.toBe(nextTimes(enabled)[1]);
+
+		const scheduled = await triggersOf(addressed);
+		const { chatId, prepared } = await startAndParkRun(addressed.automationId);
+		await asMember(call, memberId).interruptTurn({ chatId, turnId: prepared.turnId });
+		expect(await runsOf(addressed)).toMatchObject([{ state: "cancelled" }]);
+		expect(await automations.list({ projectId: ownProjectId })).toMatchObject([
+			{ state: "enabled", triggers: scheduled },
+		]);
 	});
 
 	it("keeps each webhook of an automation to its own secret, and its own deliveries", async () => {
@@ -1606,12 +1615,12 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 			await expect(outsider.list({ projectId: ownProjectId })).rejects.toThrow(ResourceHidden);
 		});
 
-		async function startPrivateRun(userId: string, name = "My report") {
+		async function startPrivateRun(userId: string) {
 			const { projectId } = await asMember(call, userId).openBot(botId);
 			const mine = automationsAs(userId);
 			const { automation } = await mine.create(
 				{ projectId },
-				{ name, instructions: "Run.", triggers: [{ kind: "webhook" }] },
+				{ name: "My report", instructions: "Run.", triggers: [{ kind: "webhook" }] },
 			);
 			const target = { projectId, automationId: automation.id };
 			const { runId } = await mine.run({ ...target, requestId: crypto.randomUUID() });
@@ -1633,27 +1642,37 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 			await member.decide(decision);
 		});
 
+		it("withdraws pending approvals and cancels queued work when an automation is deleted", async () => {
+			const target = await startPrivateRun(memberId);
+			const { pending } = await startAndParkRun(target.automationId);
+			await automations.run({ ...target, requestId: crypto.randomUUID() });
+			const member = asMember(call, memberId);
+			expect((await member.approvals(workspaceId)).waiting).toMatchObject([
+				{ call: { id: pending.id } },
+			]);
+
+			await automations.remove(target);
+
+			expect((await member.approvals(workspaceId)).waiting).toEqual([]);
+			expect((await runsOf(target)).map((run) => run.state)).toEqual(["cancelled", "cancelled"]);
+			await expect(automations.run({ ...target, requestId: crypto.randomUUID() })).rejects.toThrow(
+				ResourceHidden,
+			);
+		});
+
 		it("stops private runs and withdraws approvals on departure without resuming on return", async () => {
 			const editor = await somebody("editor");
 			const mine = automationsAs(editor);
 			const target = await startPrivateRun(editor);
 			await startAndParkRun(target.automationId);
 			await mine.run({ ...target, requestId: crypto.randomUUID() });
-			// Removing a definition can leave a run in progress.
-			const removed = await startPrivateRun(editor, "Old report");
-			await startAndParkRun(removed.automationId);
-			await mine.remove(removed);
 			const other = await startPrivateRun(memberId);
 
 			await call(await signIn(editor), "workspaces.leave", { workspace: workspaceId });
 			await addMembership(workspaceId, editor, "editor");
 			expect(await mine.list(target)).toMatchObject([{ state: "paused" }]);
 			const history = await mine.listProjectRuns(target);
-			expect(history.items.map((run) => run.state)).toEqual([
-				"cancelled",
-				"cancelled",
-				"cancelled",
-			]);
+			expect(history.items.map((run) => run.state)).toEqual(["cancelled", "cancelled"]);
 			expect((await asMember(call, editor).approvals(workspaceId)).waiting).toEqual([]);
 			expect(await automations.list(other)).toMatchObject([{ state: "enabled" }]);
 			expect(await runsOf(other)).toMatchObject([{ state: "queued" }]);

@@ -477,7 +477,7 @@ export const Paused = meta.story({
 	render: () => <StoryApp path={feedPath(churnReport)} />,
 	play: async ({ canvas }) => {
 		const panel = await openPanel(canvas);
-		await expect(await panel.findByRole("switch", { name: "Automation on" })).not.toBeChecked();
+		await expect(await panel.findByRole("switch", { name: "Resume automation" })).not.toBeChecked();
 		await expect(panel.getByRole("button", { name: "Start a run" })).toBeInTheDocument();
 	},
 });

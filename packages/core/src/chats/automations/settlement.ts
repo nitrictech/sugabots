@@ -17,6 +17,7 @@ import {
 import type { DomainEvents } from "../../database/events/domain-events.ts";
 import type * as schema from "../../database/schema.ts";
 import { automationRun, message, type TurnReason, toolCall, turn } from "../../database/schema.ts";
+import type { HoldsWorkspaceLock } from "../../proofs/workspace-lock.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { Lanes } from "../../workflows/lanes.ts";
 import { ChatEvents } from "../chat-events.ts";
@@ -49,8 +50,9 @@ import { AutomationStore, endingAfter, endingOf } from "./store.ts";
  */
 export interface Interface {
 	readonly handler: DomainEvents.Handler<ChatEvent>;
-	/** Stop a deleted bot's runs or a departing member's private automations. */
-	readonly stopRuns: (
+	/** Cancel queued and active runs, their helpers and the deleted bot's other turns. */
+	readonly stopForRemoval: <P, W>(
+		lock: HoldsWorkspaceLock<P, W>,
 		target: AutomationStore.StopTarget,
 	) => Effect.Effect<void, never, Transaction>;
 	/**
@@ -114,7 +116,7 @@ export const make = Effect.gen(function* () {
 				if (!run) return;
 				const wasEnding = endingOf(run);
 				const ending = endingAfter(wasEnding, options.outcome);
-				if (ending) yield* turns.stopAutomationTurns([run.chatId]);
+				if (ending) yield* turns.stopTurns({ kind: "settlement", runChatId: run.chatId });
 				if (ending && (options.announce || !wasEnding)) {
 					yield* emit([
 						ChatEvent.AutomationWorkCancelled({
@@ -153,11 +155,18 @@ export const make = Effect.gen(function* () {
 	);
 
 	return Service.of({
-		stopRuns: (target) =>
+		stopForRemoval: (lock, target) =>
 			operation(
-				"stopRuns",
+				"stopForRemoval",
 				Effect.gen(function* () {
-					const running = yield* automations.beginStopping(target);
+					const running = yield* automations.beginStopping(lock.workspace.value, target);
+					// The workspace lock prevents new work. Withdraw approvals and stop
+					// running turns before the change becomes visible, in turn then run order.
+					yield* turns.stopTurns({
+						kind: "removal",
+						runChatIds: running.map((run) => run.chatId),
+						deletedBotId: "botId" in target ? target.botId : undefined,
+					});
 					for (const run of running) {
 						const announce = yield* automations.recordEnding(run.id, { state: "cancelled" });
 						yield* settleAfterCommit([{ chatId: run.chatId, announce }]);

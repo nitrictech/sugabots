@@ -9,7 +9,7 @@ import { Effect } from "effect";
 import { type Executor, query } from "../../database/database.ts";
 import { automation, automationRun, message, placedChat } from "../../database/schema.ts";
 import { earlierThan, encodeCursor, InvalidCursor, parseCursor } from "../cursor.ts";
-import { toAutomation, triggersOf } from "./automation.ts";
+import { stateWithPendingPause, toAutomation, triggersOf } from "./automation.ts";
 import { latestRunOf, listStatusColumns, resultPosted, toListStatus, toRun } from "./execution.ts";
 
 /**
@@ -44,13 +44,23 @@ export const restrictableAutomations = (project: {
 }) =>
 	query((db) =>
 		db
-			.select({ id: automation.id, name: automation.name, state: automation.state })
+			.select({
+				id: automation.id,
+				name: automation.name,
+				state: automation.state,
+				pauseAfterFailuresPendingAt: automation.pauseAfterFailuresPendingAt,
+			})
 			.from(automation)
 			.where(automationsIn(project))
 			.orderBy(asc(automation.name), asc(automation.id)),
 	).pipe(
 		Effect.map((rows): RestrictableAutomation[] =>
-			rows.map((row) => ({ ...row, restricted: true })),
+			rows.map((row) => ({
+				id: row.id,
+				name: row.name,
+				state: stateWithPendingPause(row),
+				restricted: true,
+			})),
 		),
 	);
 

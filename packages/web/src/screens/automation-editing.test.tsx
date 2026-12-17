@@ -777,7 +777,7 @@ describe("a bot's automations", () => {
 		);
 		const { panel } = await openPanel(churnReport);
 
-		const on = within(panel).getByRole("switch", { name: "Automation on" });
+		const on = within(panel).getByRole("switch", { name: "Resume automation" });
 		expect(on.getAttribute("aria-checked")).toBe("false");
 		fireEvent.click(on);
 
@@ -962,7 +962,7 @@ describe("a bot's automations", () => {
 		fireEvent.click(await screen.findByRole("menuitem", { name: "Delete automation" }));
 		const confirm = await screen.findByRole("dialog", { name: "Delete Morning brief?" });
 		expect(client.api.automations.remove).not.toHaveBeenCalled();
-		fireEvent.click(within(confirm).getByRole("button", { name: "Delete" }));
+		fireEvent.click(within(confirm).getByRole("button", { name: "Delete automation" }));
 
 		await waitFor(() =>
 			expect(client.api.automations.remove).toHaveBeenCalledWith({

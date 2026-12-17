@@ -1,5 +1,4 @@
 import type {
-	AcceptedRun,
 	Automation,
 	AutomationState,
 	AutomationTriggerInput,
@@ -17,7 +16,6 @@ import {
 import {
 	AutomationNotFound,
 	AutomationRepositoryNotConnected,
-	type AutomationTriggerConflict,
 	AutomationTriggerKindChanged,
 	AutomationTriggerNotFound,
 	AutomationTriggerRejected,
@@ -34,6 +32,7 @@ import { type Database, query, transaction } from "../../database/database.ts";
 import type * as schema from "../../database/schema.ts";
 import { automation, automationTrigger, connector } from "../../database/schema.ts";
 import { administers } from "../../proofs/facts.ts";
+import type { HoldsWorkspaceLock } from "../../proofs/workspace-lock.ts";
 import { Secrets } from "../../secrets/secrets.ts";
 import { inWorkspaceUnderMembershipLock } from "../../workspaces/membership/member-reads.ts";
 import { makeAcceptTrigger } from "./acceptance.ts";
@@ -49,6 +48,7 @@ import {
 	triggersOf,
 } from "./automation.ts";
 import { type InvalidRoutineSchedule, nextOccurrence } from "./schedule.ts";
+import { AutomationSettlement } from "./settlement.ts";
 import { AutomationStore } from "./store.ts";
 import { generateSecret } from "./webhook-auth.ts";
 
@@ -81,9 +81,9 @@ const memberTransaction = <A, E, R>(
 		}),
 	);
 
-/** The writes, built over the automation store and the secrets cipher. */
 export const makeAutomationWrites = Effect.gen(function* () {
 	const store = yield* AutomationStore.Service;
+	const settlement = yield* AutomationSettlement.Service;
 	const secrets = yield* Secrets.Service;
 	const acceptTrigger = yield* makeAcceptTrigger;
 
@@ -426,14 +426,13 @@ export const makeAutomationWrites = Effect.gen(function* () {
 				}),
 			),
 
-		remove: (scope: MemberScope) =>
-			memberTransaction(
-				scope,
-				Effect.gen(function* () {
-					yield* lockTriggers(scope.automationId);
-					if (!(yield* store.remove(scope))) return yield* new AutomationNotFound();
-				}),
-			),
+		remove: <P, W>(lock: HoldsWorkspaceLock<P, W>, scope: Scope) =>
+			Effect.gen(function* () {
+				yield* lockTriggers(scope.automationId);
+				// Settlement locks the run before it updates the automation on a second failure.
+				yield* settlement.stopForRemoval(lock, { automationIds: [scope.automationId] });
+				if (!(yield* store.remove(scope))) return yield* new AutomationNotFound();
+			}),
 
 		/** A webhook trigger's current secret. */
 		currentSecret: (scope: MemberScope, triggerId: string) =>
@@ -482,19 +481,11 @@ export const makeAutomationWrites = Effect.gen(function* () {
 		 * posts the trigger, and queues the run. Asking again with the same
 		 * `requestId` returns that run again, as a duplicate.
 		 */
-		startManualRun: (
-			scope: MemberScope,
-			requestId: string,
-			mayResumeAfterFailures: boolean,
-		): Effect.Effect<
-			AcceptedRun,
-			ResourceHidden | AutomationNotFound | AutomationTriggerConflict | AutomationTriggerRejected,
-			Database
-		> =>
+		startManualRun: (scope: MemberScope, requestId: string) =>
 			memberTransaction(
 				scope,
 				Effect.gen(function* () {
-					const accepted = yield* acceptTrigger({
+					return yield* acceptTrigger({
 						...scope,
 						triggerId: null,
 						triggerIdentity: requestId,
@@ -505,12 +496,6 @@ export const makeAutomationWrites = Effect.gen(function* () {
 							requestedByMemberId: scope.actor.memberId,
 						},
 					});
-					if (accepted.duplicate || !mayResumeAfterFailures) return accepted;
-					if (yield* store.resumeAfterFailures(scope.automationId)) {
-						// A routine it was saved with is one that has a next time.
-						yield* Effect.orDie(reschedule(scope.automationId, "enabled"));
-					}
-					return accepted;
 				}),
 			),
 	};

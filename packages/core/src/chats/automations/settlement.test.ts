@@ -10,9 +10,9 @@ import { askerColumns } from "../../authentication/turn-facts.ts";
 import { beforeCommit, type Database, query, transaction } from "../../database/database.ts";
 import type { CommittedEvent } from "../../database/events/outbox.ts";
 import {
-	automation,
 	automationRun,
 	bot,
+	botManager,
 	laneRequest,
 	message,
 	placedChat,
@@ -27,10 +27,9 @@ import {
 	onDatabase,
 	onPostgres,
 	runOnPostgres,
-	waitUntilWaitingOnLocks,
 } from "../../database/testing.ts";
 import { createTestUser } from "../../database/workspace.test-support.ts";
-import { asMember } from "../../operations/chats/testing.ts";
+import { asMember, signedIn } from "../../operations/chats/testing.ts";
 import { servedOperations } from "../../operations/testing.ts";
 import { unimplemented } from "../../testing.ts";
 import { Lanes } from "../../workflows/lanes.ts";
@@ -511,6 +510,60 @@ describe.skipIf(!process.env.DATABASE_URL)("automation settlement, against Postg
 		},
 	);
 
+	/** Hold a turn as a concurrent write would. Let the operation finish and report whether it waited. */
+	async function withLockedTurn(turnId: string, start: () => Promise<unknown>) {
+		const holder = holdTransaction(
+			query((db) => db.select({ id: turn.id }).from(turn).where(eq(turn.id, turnId)).for("update")),
+		);
+		await holder.held;
+		const observation = new AbortController();
+		const work = Promise.resolve().then(start);
+		const outcome = await Promise.race([
+			work.then(() => "finished"),
+			holder.waitForWaiters(1, observation.signal).then(() => "waiting"),
+		]).finally(async () => {
+			observation.abort();
+			await holder.release();
+		});
+		await work;
+		return outcome;
+	}
+
+	it.each(["automation", "bot"] as const)(
+		"stops a busy helper and keeps run messages when the %s is deleted",
+		async (deleted) => {
+			const { accepted, run, helperTurn, askingMessageId } = await aRunWithHelper();
+			const helper = await drive(prepareTurn(helperTurn));
+			const admin = await signedIn(memberId);
+			if (deleted === "bot")
+				await onDatabase((db) => db.insert(botManager).values({ workspaceId, botId, memberId }));
+			await withLockedTurn(helper.turnId, () =>
+				deleted === "bot"
+					? call(admin, "bots.remove", { botId })
+					: call(admin, "automations.remove", { projectId, automationId: run.automationId }),
+			);
+
+			expect(await runs.standing(helper.turnId)).toEqual({ _tag: "StopRequested" });
+			await expect(
+				drive(
+					recordToolCall(helper, {
+						toolCallId: "send-after-deletion",
+						tool: "send_report",
+						input: {},
+						writeOrDelete: true,
+					}),
+				),
+			).rejects.toMatchObject({ _tag: "TurnEnded" });
+			await drive(endTurn(helper, { kind: "cancelled" }));
+			expect(await executionOf(run.runId)).toMatchObject({ state: "cancelled" });
+			const page = await asMember(call, memberId).messages(accepted.chatId);
+			expect(page.items).toContainEqual({
+				kind: "message",
+				message: expect.objectContaining({ id: askingMessageId }),
+			});
+		},
+	);
+
 	it("settles without waiting on the Compaction bot compacting the run's chat", async () => {
 		const { accepted, run } = await aRunningRun();
 		await finishTurnsIn(accepted.chatId);
@@ -831,26 +884,10 @@ describe.skipIf(!process.env.DATABASE_URL)("automation settlement, against Postg
 		const [turnRun] = await runOnPostgres(runningTurns(accepted.chatId));
 		if (!turnRun) throw new Error("The run asked for no turn");
 		const prepared = await drive(prepareTurn(turnRun));
-		const holder = holdTransaction(
-			query((db) =>
-				db.select({ id: turn.id }).from(turn).where(eq(turn.id, prepared.turnId)).for("update"),
-			),
+		const outcome = await withLockedTurn(prepared.turnId, () =>
+			announce(ended(accepted.chatId, failed(userText`Model failed`))),
 		);
-		await holder.held;
-
-		const settlementFinished = announce(ended(accepted.chatId, failed(userText`Model failed`)));
-		const lockObservation = new AbortController();
-		const outcome = await Promise.race([
-			settlementFinished.then(() => "finished"),
-			waitUntilWaitingOnLocks(1, lockObservation.signal).then(() => "waiting on the turn lock"),
-		]).finally(async () => {
-			lockObservation.abort();
-			await holder.release();
-		});
-		await settlementFinished;
-		expect(outcome, "Settlement must finish while the running turn is still locked").toBe(
-			"finished",
-		);
+		expect(outcome).toBe("finished");
 
 		const [skipped] = await onDatabase((db) =>
 			db.select().from(turn).where(eq(turn.id, prepared.turnId)),
@@ -889,7 +926,7 @@ describe.skipIf(!process.env.DATABASE_URL)("automation settlement, against Postg
 		await holder.held;
 
 		const failing = settlement.failRun(fixture.run);
-		await waitUntilWaitingOnLocks(1);
+		await holder.waitForWaiters(1);
 		await Promise.all([holder.release(), failing]);
 
 		expect(await executionOf(fixture.run.runId)).toMatchObject({ state: "failed" });
@@ -1219,7 +1256,7 @@ describe.skipIf(!process.env.DATABASE_URL)("automation settlement, against Postg
 		expect(await resultsOf(run.runId)).toEqual([]);
 	});
 
-	it("pauses an automation after two failed runs in a row, and running it again turns it back on", async () => {
+	it("stays paused after two failures even if a manual run fails or succeeds", async () => {
 		const created = await automations.create(
 			{ projectId: ownProjectId },
 			{
@@ -1229,12 +1266,10 @@ describe.skipIf(!process.env.DATABASE_URL)("automation settlement, against Postg
 			},
 		);
 		const automationId = created.automation.id;
+		const start = () =>
+			runByHand({ projectId: ownProjectId, automationId, requestId: crypto.randomUUID() });
 		const failOnce = async () => {
-			const accepted = await runByHand({
-				projectId: ownProjectId,
-				automationId,
-				requestId: crypto.randomUUID(),
-			});
+			const accepted = await start();
 			const started = await startRunning(runner, automationId);
 			await announce(ended(accepted.chatId, failed(userText`Model failed`)));
 			await finishTurnsIn(accepted.chatId);
@@ -1242,54 +1277,24 @@ describe.skipIf(!process.env.DATABASE_URL)("automation settlement, against Postg
 			// As the run's workflow does once it ends, so the next run can start.
 			await runOnPostgres(releaseRun(started.run));
 		};
-		const standing = async () => {
-			const [row] = await onDatabase((db) =>
-				db
-					.select({
-						state: automation.state,
-						pausedAfterFailuresAt: automation.pausedAfterFailuresAt,
-						pausePending: automation.pauseAfterFailuresPendingAt,
-					})
-					.from(automation)
-					.where(eq(automation.id, automationId)),
-			);
-			return row;
-		};
+		const standing = () => automations.list({ projectId: ownProjectId });
+		const paused = [{ state: "paused", pausedAfterFailures: true }];
 
 		await failOnce();
-		expect(await standing()).toEqual({
-			state: "enabled",
-			pausedAfterFailuresAt: null,
-			pausePending: null,
-		});
 		await failOnce();
-		expect(await standing()).toEqual({
-			state: "enabled",
-			pausedAfterFailuresAt: null,
-			pausePending: expect.any(Date),
-		});
 		const work = await runOnPostgres(
 			Effect.flatMap(SystemWorkAuthentication.Service, (auth) =>
 				auth.pauseAfterFailures(automationId),
 			).pipe(Effect.provide(SystemWorkAuthentication.layer)),
 		);
 		await call(work, "automations.pauseAfterFailures", { automationId });
-		expect(await standing()).toEqual({
-			state: "paused",
-			pausedAfterFailuresAt: expect.any(Date),
-			pausePending: null,
-		});
+		await failOnce();
+		expect(await standing()).toMatchObject(paused);
 
-		await runByHand({
-			projectId: ownProjectId,
-			automationId,
-			requestId: crypto.randomUUID(),
-		});
-		expect(await standing()).toEqual({
-			state: "enabled",
-			pausedAfterFailuresAt: null,
-			pausePending: null,
-		});
+		const success = await start();
+		await startRunning(runner, automationId);
+		await replyAndFinish(success.chatId, "Done.");
+		expect(await standing()).toMatchObject(paused);
 	});
 
 	it("posts nothing for a run that failed", async () => {

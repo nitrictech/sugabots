@@ -2,7 +2,6 @@ import type { Bot } from "@sugabots/contracts";
 import { Link } from "@tanstack/react-router";
 import { useAutomations } from "@/lib/automations.ts";
 import { useLeave } from "@/lib/back-navigation.ts";
-import { API_DID_NOT_ANSWER } from "@/lib/failure.ts";
 import { botAutomationsLink } from "@/lib/links.ts";
 import {
 	ownerLink,
@@ -84,33 +83,16 @@ export function AutomationSetup({
 	owner: ResourceOwner;
 	automationId: string;
 }) {
-	const automations = useAutomations(resourceProjectId(owner));
 	const listed = useListedAutomations(owner).automations?.find(
 		(row) => row.automation.id === automationId,
 	);
-	if (automations.isPending) return null;
-	const automation = automations.data?.find((one) => one.id === automationId);
-	if (!automation) {
-		return (
-			<EmptyState
-				title={automations.isError ? "Couldn't load this automation" : "Automation not found"}
-			>
-				{automations.isError ? API_DID_NOT_ANSWER : "It may have been removed."}
-			</EmptyState>
-		);
-	}
 	return (
 		<div className="group/automation flex min-h-0 flex-1 flex-col">
 			<BackToAutomations owner={owner} />
 			<AutomationPanel
 				owner={owner}
 				chatId={listed?.chat?.id}
-				standing={{
-					id: automation.id,
-					projectId: automation.projectId,
-					state: automation.state,
-					pausedAfterFailures: automation.pausedAfterFailures,
-				}}
+				automationId={automationId}
 				onClose={undefined}
 			/>
 		</div>
