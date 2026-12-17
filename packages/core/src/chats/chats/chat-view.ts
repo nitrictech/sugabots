@@ -844,6 +844,7 @@ const unreadMentionRows = Effect.fn("ChatView.unreadMentionRows")(function* (
 				color: author.color,
 				eyes: author.eyes,
 				shape: author.shape,
+				deleted: author.deleted,
 			},
 		})
 		.from(unread)

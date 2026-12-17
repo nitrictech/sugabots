@@ -1,27 +1,23 @@
 import { botsContracts } from "@sugabots/contracts/operations/bots";
 import { Effect } from "effect";
+import { AutomationSettlement } from "../../chats/automations/settlement.ts";
 import { Turns } from "../../chats/turns/turns.ts";
 import { proveCanDeleteBot } from "../../proofs/bot-permissions.ts";
 import { named } from "../../proofs/proof.ts";
 import { Bots } from "../../workspaces/bots/bots.ts";
-
-import { finishDeletion } from "../finish-deletion.ts";
 import { defineOperation } from "../operation.ts";
 import { underBotsLock } from "./locking.ts";
 
 /** Deleting a bot changes who reaches what, so it is proved and made under its workspace's lock. */
 export const remove = defineOperation(botsContracts["bots.remove"], (principal, input) =>
-	Effect.gen(function* () {
-		const withdrawals = yield* Turns.ApprovalWithdrawals.Service;
-		const bots = yield* Bots.Service;
-		const { workspaceId, projectId } = yield* underBotsLock(principal, input.botId, (lock) =>
-			named(input.botId, (bot) =>
-				Effect.gen(function* () {
-					const projectId = yield* bots.beginRemoval(yield* proveCanDeleteBot(lock, bot));
-					return { workspaceId: lock.workspace.value, projectId };
-				}),
-			).pipe(Effect.tap(() => withdrawals.afterDeletionStarts(lock))),
-		);
-		yield* finishDeletion(principal, workspaceId, { kind: "project", id: projectId });
-	}),
+	underBotsLock(principal, input.botId, (lock) =>
+		named(input.botId, (bot) =>
+			Effect.gen(function* () {
+				const bots = yield* Bots.Service;
+				yield* bots.remove(yield* proveCanDeleteBot(lock, bot));
+				yield* (yield* Turns.Service).stopBot(bot.value);
+				yield* (yield* AutomationSettlement.Service).stopBot(bot.value);
+			}),
+		),
+	),
 );

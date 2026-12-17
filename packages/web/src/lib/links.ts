@@ -20,11 +20,15 @@ import type { SettingSection } from "@/lib/workspace-settings.ts";
  */
 
 type ProjectRef = Pick<Project, "slug">;
-type BotRef = Pick<Bot, "handle"> | Pick<Bot, "handle" | "assistant" | "id" | "permissions">;
+type BotRef =
+	| Pick<Bot, "id" | "handle" | "deleted">
+	| Pick<Bot, "handle" | "assistant" | "id" | "permissions" | "deleted">;
 
-/** Administrative links need the id because each member can have assistants with the same handles. */
+/** Assistants can share a handle and a deleted bot’s handle can be reused. */
 export function botRouteAddress(bot: BotRef): string {
-	return "assistant" in bot && bot.assistant && !bot.permissions.talk ? `~${bot.id}` : bot.handle;
+	return bot.deleted || ("assistant" in bot && bot.assistant && !bot.permissions.talk)
+		? `~${bot.id}`
+		: bot.handle;
 }
 
 /** Approvals waiting on the member across the workspace and their latest resolved requests. */

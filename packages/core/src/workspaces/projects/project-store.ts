@@ -205,7 +205,12 @@ export const make = Effect.gen(function* () {
 					.select({ visibility: bot.visibility })
 					.from(bot)
 					.where(
-						and(eq(bot.workspaceId, workspaceId), eq(bot.id, botId), isNull(bot.systemBotKey)),
+						and(
+							eq(bot.workspaceId, workspaceId),
+							eq(bot.id, botId),
+							eq(bot.deleted, false),
+							isNull(bot.systemBotKey),
+						),
 					),
 			);
 			yield* checkProjectBotVisibility(chosen?.visibility);

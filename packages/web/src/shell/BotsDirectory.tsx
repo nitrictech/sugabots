@@ -1,4 +1,4 @@
-import type { Bot } from "@sugabots/contracts";
+import { type Bot, botLabel } from "@sugabots/contracts";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Pin, PinOff, Plus } from "lucide-react";
 import {
@@ -123,9 +123,9 @@ function BotRow({
 		<SettingsRow
 			icon={<BotAvatar color={bot.color} eyes={bot.eyes} shape={bot.shape} size={24} />}
 			label={
-				usable ? (
+				bot.permissions.resources.readHistory ? (
 					<Link {...botLink(bot)} className={nameClassName}>
-						{bot.name}
+						{botLabel(bot)}
 					</Link>
 				) : bot.permissions.resources.openSettings ? (
 					<Link {...botSettingsLink(bot)} className={nameClassName}>
@@ -136,22 +136,24 @@ function BotRow({
 				)
 			}
 			sub={
-				bot.assistant
-					? usable
-						? "Your Personal Assistant"
-						: whoseBot(bot, "Personal Assistant")
-					: (bot.visibility !== "public" || bot.description) && (
-							<SpacedText
-								parts={[
-									bot.visibility === "personal"
-										? usable
-											? "Personal"
-											: whoseBot(bot, "personal bot")
-										: bot.visibility === "private" && "Restricted",
-									bot.description,
-								]}
-							/>
-						)
+				bot.deleted
+					? "Your private chats, files and settings"
+					: bot.assistant
+						? usable
+							? "Your Personal Assistant"
+							: whoseBot(bot, "Personal Assistant")
+						: (bot.visibility !== "public" || bot.description) && (
+								<SpacedText
+									parts={[
+										bot.visibility === "personal"
+											? usable
+												? "Personal"
+												: whoseBot(bot, "personal bot")
+											: bot.visibility === "private" && "Restricted",
+										bot.description,
+									]}
+								/>
+							)
 			}
 			trailing={
 				!usable ? null : onPin ? (

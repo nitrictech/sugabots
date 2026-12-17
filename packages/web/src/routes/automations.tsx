@@ -49,7 +49,7 @@ function OwnerAutomations({
 }) {
 	const { automation } = useParams({ strict: false });
 	if (!owner) return null;
-	if ("bot" in owner && !owner.bot.permissions.talk) {
+	if ("bot" in owner && !owner.bot.permissions.resources.readHistory) {
 		return <BotAutomationRestrictions bot={owner.bot} />;
 	}
 	return (

@@ -8,6 +8,7 @@ import {
 	automation,
 	automationRun,
 	automationTrigger,
+	bot,
 	project,
 	user,
 } from "../../database/schema.ts";
@@ -54,7 +55,10 @@ export const makeAcceptTrigger = Effect.gen(function* () {
 				yield* lockTriggers(input.automationId);
 				const [definition] = yield* query((db) =>
 					db
-						.select({ automation, leadBotId: project.leadBotId })
+						.select({
+							automation,
+							leadBotId: project.leadBotId,
+						})
 						.from(automation)
 						.innerJoin(
 							project,
@@ -103,6 +107,16 @@ export const makeAcceptTrigger = Effect.gen(function* () {
 				}
 				const { leadBotId } = definition;
 				if (!leadBotId) return yield* new AutomationTriggerRejected({ reason: "noDefaultBot" });
+				// Deletion waits for accepted runs to commit before cancelling them. If it won,
+				// PostgreSQL rechecks the updated bot after the wait.
+				const [active] = yield* query((db) =>
+					db
+						.select({ id: bot.id })
+						.from(bot)
+						.where(and(eq(bot.id, leadBotId), eq(bot.deleted, false)))
+						.for("share"),
+				);
+				if (!active) return yield* new AutomationTriggerRejected({ reason: "noDefaultBot" });
 
 				// The feed the run is listed in, opened before the run's own chat.
 				yield* chats.openAutomationFeed(definition.automation, leadBotId);

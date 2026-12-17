@@ -277,7 +277,9 @@ function ProjectBots({ project }: { project: Project }) {
 	const pending = place.isPending || choose.isPending;
 	const inProject = new Set(bots.data?.map((bot) => bot.id));
 	const addable =
-		workspaceBots?.filter((bot) => bot.visibility === "public" && !inProject.has(bot.id)) ?? [];
+		workspaceBots?.filter(
+			(bot) => bot.visibility === "public" && bot.permissions.talk && !inProject.has(bot.id),
+		) ?? [];
 	const count = inProject.size;
 	const error = bots.error ?? place.error ?? choose.error;
 	const defaultNote =

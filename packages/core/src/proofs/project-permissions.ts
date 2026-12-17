@@ -253,7 +253,8 @@ export const proveCanTakePart = <P, C>(
 	reach: ReachesChat<P, C>,
 ): Effect.Effect<CanTakePart<P, C>, ActionForbidden> => {
 	const { as } = reach;
-	const takesPart = as.kind === "member" || changesIn(as, reach.project);
+	const takesPart =
+		!reach.project.defaultOf?.deleted && (as.kind === "member" || changesIn(as, reach.project));
 	if (!takesPart) return Effect.fail(new ActionForbidden({ proof: "CanTakePart" }));
 	const proof: CanTakePart<P, C> = CanTakePartProof.prove([reach.principal, reach.chat], { reach });
 	return Effect.succeed(proof);

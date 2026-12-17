@@ -1,4 +1,5 @@
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
+import { botLabel } from "@sugabots/contracts";
 import { CatchBoundary, Link, Navigate } from "@tanstack/react-router";
 import { cn } from "cn";
 import { ChevronRight } from "lucide-react";
@@ -420,7 +421,7 @@ export function SettingsListGroups() {
 						<SettingsRow
 							key={bot.id}
 							icon={<BotAvatar color={bot.color} eyes={bot.eyes} shape={bot.shape} size={20} />}
-							label={bot.name}
+							label={botLabel(bot)}
 							chevron
 							render={<Link {...botSettingsLink(bot)} />}
 						/>

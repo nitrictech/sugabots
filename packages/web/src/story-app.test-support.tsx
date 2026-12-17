@@ -24,6 +24,7 @@ import { createMemoryHistory } from "@tanstack/react-router";
 import { HttpResponse, http, type RequestHandler, ws } from "msw";
 import { useEffect, useState } from "react";
 import { chatItemCreatedAt } from "@/lib/chats.ts";
+import { botRouteAddress } from "@/lib/links.ts";
 import { createQueryClient } from "@/lib/query.ts";
 import { testProjectMember } from "@/projects.test-support.ts";
 import { AppRouterProvider, createAppRouter } from "@/router.tsx";
@@ -183,15 +184,7 @@ export function storyMessage({
 		author:
 			by === "you"
 				? testMember({ id: storyMember.id, name: storyMember.name })
-				: {
-						kind: "bot",
-						id: by.id,
-						name: by.name,
-						handle: by.handle,
-						color: by.color,
-						eyes: by.eyes,
-						shape: by.shape,
-					},
+				: botParticipantOf(by),
 		status: "complete",
 		parts: [{ type: "text", text }],
 		content: text,
@@ -471,5 +464,5 @@ export function StoryApp({ path }: { path: string }) {
 
 /** Where a bot's first chat is. */
 export function chatPath(bot: Bot): string {
-	return `/${storyWorkspace.slug}/bots/${bot.handle}/chats/${storyChatFor(bot).id}`;
+	return `/${storyWorkspace.slug}/bots/${botRouteAddress(bot)}/chats/${storyChatFor(bot).id}`;
 }

@@ -1,5 +1,5 @@
 import { useRender } from "@base-ui/react/use-render";
-import type { Bot, Project, ResourcePermissions } from "@sugabots/contracts";
+import { type Bot, botLabel, type Project, type ResourcePermissions } from "@sugabots/contracts";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type ComponentProps, type ReactElement, useCallback } from "react";
 import { useBot } from "@/lib/bots.ts";
@@ -52,7 +52,7 @@ export function resourceProjectId(owner: ResourceOwner): string {
 
 /** What the owner is called. */
 export function ownerName(owner: ResourceOwner): string {
-	return "bot" in owner ? owner.bot.name : owner.project.name;
+	return "bot" in owner ? botLabel(owner.bot) : owner.project.name;
 }
 
 /** What the member may do with the owner's computer, connectors and automations, as the API resolved it. */
@@ -69,7 +69,11 @@ export function useDefaultBot(owner: ResourceOwner): Bot | undefined {
 
 /** A missing default is distinct from a bot whose details are still loading. */
 export function automationBotProblem(owner: ResourceOwner) {
-	if ("bot" in owner || owner.project.leadBotId !== null) return;
+	if ("bot" in owner)
+		return owner.bot.deleted
+			? "This bot has been deleted. Its automations can no longer run."
+			: undefined;
+	if (owner.project.leadBotId !== null) return;
 	return owner.project.botCount === 0
 		? "Add a bot to this project to run automations."
 		: "A project Manager needs to choose a default bot before automations can run.";

@@ -40,6 +40,7 @@ export const eligibleSetupBot = <P, W, B>(
 ) =>
 	and(
 		eq(bot.id, botId.value),
+		eq(bot.deleted, false),
 		eq(bot.workspaceId, canManage.inWorkspace.workspace.value),
 		eq(bot.createdById, canManage.actor.memberId),
 		isNull(bot.systemBotKey),

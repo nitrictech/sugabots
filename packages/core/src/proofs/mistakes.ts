@@ -607,11 +607,11 @@ export const botsServiceMistakes = named(
 
 				// A bot deleted with the proof that it may be managed, not that it may be deleted.
 				// @ts-expect-error TS2345 [Argument of type 'CanManageBot<NameA, NameC>' is not assignable to parameter of type 'CanDeleteBot<unknown, unknown>']
-				yield* botsService.beginRemoval(canManage);
+				yield* botsService.remove(canManage);
 
 				// A bot deleted with the proof that it may be restricted, not that it may be deleted.
 				// @ts-expect-error TS2345 [Argument of type 'CanRestrictBot<NameA, NameC>' is not assignable to parameter of type 'CanDeleteBot<unknown, unknown>']
-				yield* botsService.beginRemoval(canRestrict);
+				yield* botsService.remove(canRestrict);
 
 				// A bot changed with the proof that an admin may restrict it, which changes nothing of it.
 				// @ts-expect-error TS2741 [required in type 'CanChangeBotSettings<unknown, unknown>']
@@ -642,7 +642,7 @@ export const botDeletionMistakes = underWorkspaceLock(principal, "workspace", (l
 				usesComputer: true,
 			});
 
-			yield* botsService.beginRemoval(yield* proveCanDeleteBot(lock, bot));
+			yield* botsService.remove(yield* proveCanDeleteBot(lock, bot));
 			yield* botsService.update(yield* proveCanChangeBotSettings(lock, canManage), {
 				usesComputer: true,
 			});
