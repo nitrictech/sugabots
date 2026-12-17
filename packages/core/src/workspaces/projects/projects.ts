@@ -209,7 +209,7 @@ export const make = Effect.gen(function* () {
 				"create",
 				Effect.gen(function* () {
 					yield* Transaction;
-					yield* holdTurnOf(lock.principal.value, "update");
+					yield* holdTurnOf(lock.principal.value);
 					// The project's workspace and lead are the proved ones, not the input's.
 					const { workspace: _workspace, leadBotId: _leadBotId, ...input } = approved.input;
 					const workspaceId = lock.workspace.value;
@@ -313,7 +313,7 @@ export const make = Effect.gen(function* () {
 				"join",
 				Effect.gen(function* () {
 					yield* Transaction;
-					yield* holdTurnOf(lock.principal.value, "update");
+					yield* holdTurnOf(lock.principal.value);
 					const { member } = canJoin;
 					const joined = yield* store.join(
 						canJoin.workspace,

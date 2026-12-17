@@ -147,16 +147,18 @@ export const make = Effect.gen(function* () {
 			([made, left]) => made.length + left.length > 0,
 		);
 
-	/** The provider's row, locked until the transaction ends, so its computers are counted against what is changed. */
-	const lockForUpdate = (workspaceId: string, providerId: string) =>
+	/**
+	 * The provider's row, read in the caller's transaction, which no other write
+	 * interleaves with, so its computers are counted against what is changed.
+	 */
+	const currentRow = (workspaceId: string, providerId: string) =>
 		query((db) =>
 			db
 				.select()
 				.from(computerProvider)
 				.where(
 					and(eq(computerProvider.workspaceId, workspaceId), eq(computerProvider.id, providerId)),
-				)
-				.for("update"),
+				),
 		).pipe(Effect.map(([row]) => row));
 
 	/** Disables the workspace's other providers, so this one can be the enabled one. */
@@ -216,7 +218,7 @@ export const make = Effect.gen(function* () {
 				"update",
 				transaction(
 					Effect.gen(function* () {
-						const current = yield* lockForUpdate(workspaceId, providerId);
+						const current = yield* currentRow(workspaceId, providerId);
 						if (!current) return undefined;
 						if (changes.settings && changes.settings.builtIn !== current.builtIn) {
 							return yield* new ComputerProviderBuiltInFixed();

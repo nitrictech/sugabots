@@ -41,7 +41,9 @@ export function defaultProjectIdOf(botId: SQLWrapper): SQL<string> {
 
 /** SQL for whether the member `memberId` pinned the bot `botId` names, to select beside it for {@link toBot}. */
 export function pinnedBy(botId: SQLWrapper, memberId: string): SQL<boolean> {
-	return sql<boolean>`exists (select 1 from ${pinnedBot} where ${pinnedBot.botId} = ${botId} and ${pinnedBot.memberId} = ${memberId})`;
+	return sql<boolean>`exists (select 1 from ${pinnedBot} where ${pinnedBot.botId} = ${botId} and ${pinnedBot.memberId} = ${memberId})`.mapWith(
+		Boolean,
+	);
 }
 
 /**
@@ -53,7 +55,9 @@ export function creatorOf(bot: {
 	createdById: SQLWrapper;
 	workspaceId: SQLWrapper;
 }): SQL<NamedMember | null> {
-	return sql<NamedMember | null>`(select ${memberJson} from ${membership} inner join ${member} on ${member.id} = ${membership.memberId} where ${membership.workspaceId} = ${bot.workspaceId} and ${membership.memberId} = ${bot.createdById} and not ${membership.leaving})`;
+	return sql<NamedMember | null>`(select ${memberJson} from ${membership} inner join ${member} on ${member.id} = ${membership.memberId} where ${membership.workspaceId} = ${bot.workspaceId} and ${membership.memberId} = ${bot.createdById} and not ${membership.leaving})`.mapWith(
+		(creator: unknown): NamedMember => JSON.parse(String(creator)),
+	);
 }
 
 /**

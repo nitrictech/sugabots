@@ -1,5 +1,3 @@
-import { IncomingMessage } from "node:http";
-import { Readable } from "node:stream";
 import type { StreamEvent } from "@sugabots/contracts";
 import { NotFound } from "@sugabots/contracts/http";
 import {
@@ -9,7 +7,7 @@ import {
 } from "@sugabots/contracts/operations/events";
 import type { Running } from "@sugabots/core/operations/operation";
 import { Context, Deferred, Duration, Effect, Exit, Schedule, Schema, Scope, Stream } from "effect";
-import { HttpServerResponse } from "effect/http";
+import { HttpServerRequest, HttpServerResponse } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
 import { longRunningCaller } from "../../auth/middleware.ts";
 import { ServerApi } from "../../http/api.ts";
@@ -64,10 +62,8 @@ export const eventStreamRoutes = HttpApiBuilder.group(ServerApi, "eventStreams",
 	Effect.gen(function* () {
 		const follow = yield* longRunningCaller;
 		const timing = yield* StreamTiming;
-		const streamed = <E, R>(
-			following: Effect.Effect<Running<Delivery>, E, Scope.Scope | R>,
-			source: object,
-		) => respond(following, timing, source instanceof IncomingMessage);
+		const streamed = <E, R>(following: Effect.Effect<Running<Delivery>, E, Scope.Scope | R>) =>
+			respond(following, timing);
 		return handlers
 			.handle("workspace", ({ params, request }) =>
 				streamed(
@@ -75,7 +71,6 @@ export const eventStreamRoutes = HttpApiBuilder.group(ServerApi, "eventStreams",
 						workspace: params.workspace,
 						since: resumeFrom(request.headers["last-event-id"]),
 					}),
-					request.source,
 				).pipe(memberOnly, asHttpError(streamRefusals)),
 			)
 			.handle("chat", ({ params, request }) =>
@@ -84,13 +79,11 @@ export const eventStreamRoutes = HttpApiBuilder.group(ServerApi, "eventStreams",
 						chatId: params.chatId,
 						since: resumeFrom(request.headers["last-event-id"]),
 					}),
-					request.source,
 				).pipe(memberOnly, asHttpError(streamRefusals)),
 			)
 			.handle("me", ({ request }) =>
 				streamed(
 					follow("events.followOwn", { since: resumeFrom(request.headers["last-event-id"]) }),
-					request.source,
 				).pipe(memberOnly),
 			);
 	}),
@@ -106,11 +99,11 @@ export const eventStreamRoutes = HttpApiBuilder.group(ServerApi, "eventStreams",
 const respond = <E, R>(
 	following: Effect.Effect<Running<Delivery>, E, Scope.Scope | R>,
 	{ ping, maxAge }: Timing,
-	node: boolean,
 ) =>
 	Effect.suspend(() => {
 		const scope = Scope.makeUnsafe();
 		return Effect.gen(function* () {
+			const { source } = yield* HttpServerRequest.HttpServerRequest;
 			const { stream, ended } = yield* Scope.provide(scope)(following);
 			const frames = Stream.merge(
 				stream.pipe(Stream.map(({ seq, event }) => frame(seq, event))),
@@ -123,7 +116,6 @@ const respond = <E, R>(
 				Stream.toReadableStreamEffect({ strategy: { highWaterMark: 0 } }),
 			)).getReader();
 			const cancelled = Deferred.makeUnsafe<void>();
-			const transport = new AbortController();
 			let finished = false;
 			const body = new ReadableStream<Uint8Array>(
 				{
@@ -133,14 +125,14 @@ const respond = <E, R>(
 								ended.pipe(Effect.as("revoked" as const)),
 								Effect.sleep(maxAge).pipe(Effect.as("expired" as const)),
 								Deferred.await(cancelled).pipe(Effect.as("cancelled" as const)),
+								// A raw body is not cancelled when the connection drops, only its signal tells.
+								disconnected(source).pipe(Effect.as("disconnected" as const)),
 							]).pipe(
 								Effect.tap((reason) =>
 									Effect.sync(() => {
 										finished = true;
-										if (reason === "revoked") {
-											const error = new Error("The event stream ended");
-											controller.error(error);
-											transport.abort(error);
+										if (reason === "revoked" || reason === "disconnected") {
+											controller.error(new Error("The event stream ended"));
 										} else if (reason === "expired") {
 											controller.close();
 										}
@@ -175,15 +167,24 @@ const respond = <E, R>(
 				},
 				{ highWaterMark: 0 },
 			);
-			// The Node pipeline also needs cancellation when it is waiting for the socket to drain.
-			const writer = node ? Readable.fromWeb(body, { signal: transport.signal }) : body;
-			if (writer instanceof Readable) writer.on("error", () => {});
-			return HttpServerResponse.raw(writer, {
+			return HttpServerResponse.raw(body, {
 				headers: STREAM_HEADERS,
 				contentType: STREAM_CONTENT_TYPE,
 			});
 		}).pipe(Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))));
 	});
+
+/** Succeeds once the client behind `source`, a web request, goes away. */
+function disconnected(source: unknown): Effect.Effect<void> {
+	if (!(source instanceof Request)) return Effect.never;
+	const { signal } = source;
+	return Effect.callback<void>((resume) => {
+		if (signal.aborted) return resume(Effect.void);
+		const onAbort = () => resume(Effect.void);
+		signal.addEventListener("abort", onAbort, { once: true });
+		return Effect.sync(() => signal.removeEventListener("abort", onAbort));
+	});
+}
 
 /** One event, as the wire format. */
 function frame(seq: StreamCursor | undefined, event: StreamEvent): string {

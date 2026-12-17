@@ -1,29 +1,21 @@
-import { NodeRuntime } from "@effect/platform-node";
 import { ComputerSignIn } from "@sugabots/core/computers/computer-sign-in";
-import { layer as databaseLayer, query } from "@sugabots/core/database/database";
-import { EventOutbox } from "@sugabots/core/database/events/outbox";
+import { query } from "@sugabots/core/database/database";
 import { bot as botTable, workspace } from "@sugabots/core/database/schema";
-import { Email } from "@sugabots/core/email/email";
-import { Ids } from "@sugabots/core/ids/ids";
 import { ModelProviderStore } from "@sugabots/core/providers/model-providers/model-provider-store";
-import { Egress } from "@sugabots/core/providers/network/egress";
 import { SearchProviderStore } from "@sugabots/core/providers/search-providers/search-provider-store";
-import { Secrets } from "@sugabots/core/secrets/secrets";
 import { ServerSettings } from "@sugabots/core/server-settings/server-settings";
-import { processLayer } from "@sugabots/core/tiers";
 import { BotStore } from "@sugabots/core/workspaces/bots/bot-store";
 import { PersonalAssistants } from "@sugabots/core/workspaces/bots/personal-assistants";
 import { Membership } from "@sugabots/core/workspaces/membership/membership";
 import { ProjectStore } from "@sugabots/core/workspaces/projects/project-store";
 import { WorkspaceSetup } from "@sugabots/core/workspaces/workspace-setup/workspace-setup";
-import { Authentication } from "@sugabots/server/auth/authentication";
 import { and, eq, type SQL } from "drizzle-orm";
-import { Effect, Layer } from "effect";
-import { ensureAccount, seedAccountsLayer } from "./accounts.ts";
+import { Console, Effect, Layer } from "effect";
+import { ensureAccount, seedAuthenticationLayer } from "./accounts.ts";
 
 /**
  * Development seed: the smallest amount of data that makes the app worth
- * opening. Run it with `bun run db:seed`, against a migrated database.
+ * opening. Run as `command(["development"])` (see `command.ts`).
  *
  * It creates an account you can sign in as, the workspace everything else
  * hangs off, the membership joining them, the member's Personal Assistant,
@@ -113,8 +105,8 @@ const seed = Effect.gen(function* () {
 			);
 	}
 
-	console.log(`workspace dev, administered by ${EMAIL} (password: ${PASSWORD})`);
-	console.log("project Support, and three bots: two personal, one public leading Support");
+	yield* Console.log(`workspace dev, administered by ${EMAIL} (password: ${PASSWORD})`);
+	yield* Console.log("project Support, and three bots: two personal, one public leading Support");
 });
 
 /** The id of the one row of `table` matching `where`, which a previous run made. */
@@ -124,11 +116,10 @@ const idOf = (table: typeof workspace | typeof botTable, where: SQL | undefined)
 		([row]) => (row ? Effect.succeed(row.id) : Effect.die(new Error("A seeded row is missing"))),
 	);
 
-seed.pipe(
-	Effect.scoped,
+/** The development seed, over the server's infrastructure. */
+export const development = seed.pipe(
 	Effect.provide(
 		Layer.mergeAll(
-			Authentication.layer,
 			ProjectStore.layer,
 			BotStore.layer,
 			// What a workspace is made with: its providers and the owner's Personal Assistant.
@@ -136,22 +127,10 @@ seed.pipe(
 			SearchProviderStore.layer,
 			ModelProviderStore.layer,
 		).pipe(
-			Layer.provideMerge(
-				Layer.mergeAll(
-					Ids.layer,
-					Secrets.layer,
-					// Leaving and deleting go through the bots' computers; the seed never makes one.
-					Egress.layer,
-					ComputerSignIn.none,
-					seedAccountsLayer,
-					// No server runs, so no stream follows a session to hear it end.
-					Layer.succeed(EventOutbox.Service, { publish: () => Effect.void }).pipe(processLayer),
-					Layer.succeed(Email.Service, Email.Service.of({ send: () => Effect.void })).pipe(
-						processLayer,
-					),
-				).pipe(Layer.provideMerge(ServerSettings.layer), Layer.provideMerge(databaseLayer)),
-			),
+			Layer.provideMerge(seedAuthenticationLayer),
+			// Leaving and deleting go through the bots' computers; the seed never makes one.
+			Layer.provideMerge(ComputerSignIn.none),
 		),
 	),
-	NodeRuntime.runMain,
+	Effect.scoped,
 );

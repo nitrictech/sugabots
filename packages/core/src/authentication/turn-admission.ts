@@ -23,7 +23,9 @@ export const refreshTurnAdmission = (principal: Principal) =>
 				.select({
 					grants: sql<
 						StoredTurnAdmission["projectGrants"] | null
-					>`${turn.admission} -> 'projectGrants'`,
+					>`${turn.admission} -> 'projectGrants'`.mapWith((stored) =>
+						JSON.parse(stored as unknown as string),
+					),
 				})
 				.from(turn)
 				.where(

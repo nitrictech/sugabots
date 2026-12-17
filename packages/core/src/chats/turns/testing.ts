@@ -5,7 +5,7 @@ import { TurnAuthentication } from "../../authentication/turn.ts";
 import { query } from "../../database/database.ts";
 import { EventBus } from "../../database/events/bus.ts";
 import { bot, connector } from "../../database/schema.ts";
-import { onDatabase, runOnPostgres, type TestInfrastructure } from "../../database/testing.ts";
+import { onDatabase, runOnDatabase, type TestInfrastructure } from "../../database/testing.ts";
 import { createWorkspaceFixture } from "../../database/workspace.test-support.ts";
 import type { AsMember } from "../../operations/chats/testing.ts";
 import { askForApprovals, asRunningTurn } from "../../operations/running-turn.ts";
@@ -64,7 +64,7 @@ export const turnInternalsForTests = Layer.mergeAll(
 );
 
 /*
- * Turns for the Postgres cases. They are asked for through real lanes, but
+ * Turns for the SQLite cases. They are asked for through real lanes, but
  * their workflows here only hold their lanes: a case runs a turn itself, with
  * `openTurn` and the helpers after it, and frees the lane with `releaseTurn`.
  * `lanesForTests` is read only when a helper runs, as `../testing.ts` imports
@@ -168,7 +168,7 @@ export function replyTurnOf(turn: OpenedTurnForTests): ReplyTurn {
 export const runOver =
 	<Services>(services: Context.Context<Services>) =>
 	<A, E>(effect: Effect.Effect<A, E, Services | TestInfrastructure>): Promise<A> =>
-		runOnPostgres(
+		runOnDatabase(
 			// What `services` doesn't hold, the test infrastructure does.
 			Effect.provideContext(effect, services) as Effect.Effect<A, E, TestInfrastructure>,
 		);

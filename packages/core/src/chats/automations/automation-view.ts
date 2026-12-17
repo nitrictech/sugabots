@@ -10,7 +10,14 @@ import { type Executor, query } from "../../database/database.ts";
 import { automation, automationRun, message, placedChat } from "../../database/schema.ts";
 import { earlierThan, encodeCursor, InvalidCursor, parseCursor } from "../cursor.ts";
 import { toAutomation, triggersOf } from "./automation.ts";
-import { latestRunOf, listStatusColumns, resultPosted, toListStatus, toRun } from "./execution.ts";
+import {
+	isLatestRun,
+	latestRun,
+	listStatusColumns,
+	resultPosted,
+	toListStatus,
+	toRun,
+} from "./execution.ts";
 
 /**
  * automationsOf lists a reached project's automations by name, with their
@@ -72,15 +79,13 @@ export const projectRunsPage = (
  * The automations `which` picks, by name, each with its latest run and whether
  * it is failing, for {@link toListStatus}.
  */
-const listedRows = (db: Executor, which: SQL | undefined) => {
-	const latest = latestRunOf(db);
-	return db
-		.select({ automation, ...listStatusColumns(latest) })
+const listedRows = (db: Executor, which: SQL | undefined) =>
+	db
+		.select({ automation, ...listStatusColumns() })
 		.from(automation)
-		.leftJoinLateral(latest, sql`true`)
+		.leftJoin(latestRun, isLatestRun)
 		.where(which)
 		.orderBy(asc(automation.name), asc(automation.id));
-};
 
 /**
  * A page of the runs `which` picks, by the run and its automation, open or
@@ -133,11 +138,10 @@ const runsPage = (which: SQL, page: RunPageQuery) =>
 /**
  * When a run last moved, as a chat's newest message orders it among chats:
  * its chat's newest message with words in it, else when it was accepted, so
- * a run somebody writes in comes back to the top. To the millisecond, which
- * is as precise as a page's cursor keeps it.
+ * a run somebody writes in comes back to the top.
  */
-const runMovedAt = sql<Date>`date_trunc('milliseconds', coalesce(
+const runMovedAt = sql<Date>`coalesce(
 	(select max(${message.createdAt}) from ${message}
 		where ${message.chatId} = ${automationRun.chatId} and ${message.content} <> ''),
 	${automationRun.acceptedAt}
-))`.mapWith(automationRun.acceptedAt);
+)`.mapWith(automationRun.acceptedAt);

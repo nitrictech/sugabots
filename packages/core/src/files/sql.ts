@@ -1,18 +1,16 @@
 import type { WrittenFile, WrittenFileKind } from "@sugabots/contracts";
 import { sql } from "drizzle-orm";
 import {
-	boolean,
-	bytea,
+	blob,
 	check,
 	index,
 	integer,
-	pgTable,
+	sqliteTable,
 	text,
 	uniqueIndex,
-	uuid,
-} from "drizzle-orm/pg-core";
+} from "drizzle-orm/sqlite-core";
 import { chat, message, toolCall } from "../chats/sql.ts";
-import { primaryKey, stamp, updatedStamp } from "../database/sql.ts";
+import { boolean, primaryKey, stamp, updatedStamp, uuid } from "../database/sql.ts";
 import { bot, member, project } from "../workspaces/sql.ts";
 
 /**
@@ -25,7 +23,7 @@ import { bot, member, project } from "../workspaces/sql.ts";
  * write names the version it started from so a stale write is refused rather
  * than overwriting a newer one.
  */
-export const file = pgTable(
+export const file = sqliteTable(
 	"file",
 	{
 		id: primaryKey(),
@@ -78,7 +76,7 @@ export type FileRow = typeof file.$inferSelect;
  * One version of a written file, numbered from 1. Its content is in the blob
  * store under `files/<fileId>/versions/<id>` (see `files.ts`).
  */
-export const fileVersion = pgTable(
+export const fileVersion = sqliteTable(
 	"file_version",
 	{
 		id: primaryKey(),
@@ -98,7 +96,7 @@ export const fileVersion = pgTable(
 
 export type FileVersionRow = typeof fileVersion.$inferSelect;
 
-export const fileEditRequest = pgTable(
+export const fileEditRequest = sqliteTable(
 	"file_edit_request",
 	{
 		messageId: uuid("message_id")
@@ -115,11 +113,11 @@ export const fileEditRequest = pgTable(
 	(table) => [index("file_edit_request_file_idx").on(table.fileId)],
 );
 
-export const fileLiveState = pgTable("file_live_state", {
+export const fileLiveState = sqliteTable("file_live_state", {
 	fileId: uuid("file_id")
 		.primaryKey()
 		.references(() => file.id, { onDelete: "cascade" }),
-	state: bytea("state").notNull(),
+	state: blob("state", { mode: "buffer" }).notNull(),
 });
 
 /**
@@ -133,7 +131,7 @@ export type ChatFileKind = "attachment" | "bot_attachment";
  * A file attached to a message, kept whole as one blob in its chat's folder
  * (see `chat-file-store.ts`), and gone with its chat.
  */
-export const chatFile = pgTable(
+export const chatFile = sqliteTable(
 	"chat_file",
 	{
 		id: primaryKey(),
@@ -161,9 +159,7 @@ export const chatFile = pgTable(
 	(table) => [
 		index("chat_file_chat_updated_at_idx").on(table.chatId, table.updatedAt),
 		index("chat_file_message_idx").on(table.messageId),
-		index("chat_file_name_trigram_idx")
-			.using("gin", table.name.op("gin_trgm_ops"))
-			.where(sql`${table.messageId} is not null`),
+		index("chat_file_unsent_idx").on(table.createdAt).where(sql`${table.kind} = 'attachment' and ${table.messageId} is null`),
 		check("chat_file_kind_valid", sql`${table.kind} in ('attachment', 'bot_attachment')`),
 		check(
 			"chat_file_source_valid",
@@ -190,7 +186,7 @@ export const unsentAttachment = sql`(${chatFile.kind} = 'attachment' and ${chatF
  * the `tool_call_long_result_blob_deletion` trigger then queues its blob for
  * deletion, or leaves it to the chat's folder when the chat goes too.
  */
-export const toolCallLongResult = pgTable(
+export const toolCallLongResult = sqliteTable(
 	"tool_call_long_result",
 	{
 		id: primaryKey(),

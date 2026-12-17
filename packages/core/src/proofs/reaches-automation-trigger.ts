@@ -36,7 +36,7 @@ export const proveReachesAutomationTrigger = <P, J, A, T>(
 				select 1 from ${automationTrigger}
 				join ${automation} on ${automation.id} = ${automationTrigger.automationId}
 					and ${automation.workspaceId} = ${automationTrigger.workspaceId}
-				where ${automationTrigger.id} = ${id}::uuid and ${automation.id} = ${parent}::uuid
+				where ${automationTrigger.id} = ${id} and ${automation.id} = ${parent}
 					and ${automation.projectId} = ${project.id}
 					and ${automation.workspaceId} = ${project.workspaceId} and ${automation.deletedAt} is null
 			)`,

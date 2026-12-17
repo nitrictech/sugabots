@@ -1,6 +1,16 @@
 import { ComputerUnavailable } from "@sugabots/contracts/errors/computers";
 import { eq, inArray } from "drizzle-orm";
-import { DateTime, type Duration, Effect, Exit, Fiber, Layer, Redacted, Scope } from "effect";
+import {
+	DateTime,
+	type Duration,
+	Effect,
+	Exit,
+	Fiber,
+	Layer,
+	Option,
+	Redacted,
+	Scope,
+} from "effect";
 import { afterAll, afterEach, describe, expect, it, onTestFinished } from "vitest";
 import { query, transaction } from "../database/database.ts";
 import {
@@ -11,7 +21,7 @@ import {
 	project as projectTable,
 	workspace,
 } from "../database/schema.ts";
-import { closeDatabase, holdTransaction, onDatabase, runOnPostgres } from "../database/testing.ts";
+import { closeDatabase, holdTransaction, onDatabase, runOnDatabase } from "../database/testing.ts";
 import { createWorkspaceFixture } from "../database/workspace.test-support.ts";
 import { Egress } from "../providers/network/egress.ts";
 import { unimplemented } from "../testing.ts";
@@ -24,7 +34,7 @@ import { ProjectComputers } from "./project-computers.ts";
 import { inMemoryComputers, type ProviderHold } from "./testing.ts";
 
 /**
- * A project's one computer, against Postgres and a provider that keeps its
+ * A project's one computer, against the database and a provider that keeps its
  * computers in memory, so what is decided above a provider (leases, sleeping,
  * upgrades) runs without a server. What a real provider does with containers,
  * volumes and shells is in `project-computers.opensandbox.test.ts`.
@@ -87,7 +97,7 @@ async function startWorld(providerOptions: Parameters<typeof inMemoryComputers>[
 	const signedInAs = new Map<string, ComputerSignIn.Source>();
 
 	const startProcess = () =>
-		runOnPostgres(
+		runOnDatabase(
 			Effect.all([ProjectComputers.Service, ComputerProviderStore.Service]).pipe(
 				Effect.provide(
 					Layer.merge(
@@ -122,7 +132,7 @@ async function startWorld(providerOptions: Parameters<typeof inMemoryComputers>[
 
 	/** A provider for the workspace at `serverUrl`, enabled, which disables any other. */
 	const addProvider = (serverUrl = FIRST_SERVER) =>
-		runOnPostgres(
+		runOnDatabase(
 			providers.create(project.workspaceId, {
 				createdById: owner.id,
 				provider: {
@@ -135,7 +145,7 @@ async function startWorld(providerOptions: Parameters<typeof inMemoryComputers>[
 	await addProvider();
 
 	const enabledProvider = async () => {
-		const enabled = await runOnPostgres(providers.enabled(project.workspaceId));
+		const enabled = await runOnDatabase(providers.enabled(project.workspaceId));
 		if (!enabled) throw new Error("no enabled provider");
 		return enabled;
 	};
@@ -172,12 +182,12 @@ async function startWorld(providerOptions: Parameters<typeof inMemoryComputers>[
 		addProvider,
 		enabledProvider,
 		open: async (holder = TURN, inProject = project) =>
-			runOnPostgres(projectComputers.open(inProject, await enabledProvider(), holder)),
-		release: (holder = TURN) => runOnPostgres(projectComputers.release(holder)),
-		status: async () => runOnPostgres(projectComputers.status(project, await enabledProvider())),
+			runOnDatabase(projectComputers.open(inProject, await enabledProvider(), holder)),
+		release: (holder = TURN) => runOnDatabase(projectComputers.release(holder)),
+		status: async () => runOnDatabase(projectComputers.status(project, await enabledProvider())),
 		/** Changes the provider's image, as a workspace admin would, or as a release moves its tag. */
 		changeImage: async (image: string) =>
-			runOnPostgres(
+			runOnDatabase(
 				providers.update(project.workspaceId, (await enabledProvider()).id, {
 					settings: { builtIn: "opensandbox", serverUrl: FIRST_SERVER, image },
 				}),
@@ -191,7 +201,7 @@ async function startWorld(providerOptions: Parameters<typeof inMemoryComputers>[
 					.where(eq(computer.projectId, project.projectId)),
 			),
 		/** Runs the scheduler's idle sweep: the computers idle now are put to sleep. */
-		sleepIdle: () => runOnPostgres(sweepIdleComputers(projectComputers)),
+		sleepIdle: () => runOnDatabase(sweepIdleComputers(projectComputers)),
 	};
 	return world;
 }
@@ -256,7 +266,7 @@ describe("a project's computer, over an in-memory provider", () => {
 		const provider = await world.enabledProvider();
 		const creating = world.holdCreations();
 
-		const [one, other] = await runOnPostgres(
+		const [one, other] = await runOnDatabase(
 			Effect.gen(function* () {
 				// Each runs at once until it first waits, so both are opening before either can finish.
 				const opening = (holder: ProjectComputers.Holder) =>
@@ -340,12 +350,12 @@ describe("a project's computer, over an in-memory provider", () => {
 		await world.open();
 		const provider = await world.enabledProvider();
 
-		await runOnPostgres(
+		await runOnDatabase(
 			world.projectComputers.destroyAllMadeBy(world.project.workspaceId, provider),
 		);
 
 		expect(
-			await runOnPostgres(world.projectComputers.anyMadeBy(world.project.workspaceId, provider.id)),
+			await runOnDatabase(world.projectComputers.anyMadeBy(world.project.workspaceId, provider.id)),
 		).toBe(false);
 		expect(world.provider.computers()).toEqual([]);
 	});
@@ -399,7 +409,7 @@ describe("a project's computer, over an in-memory provider", () => {
 				db.update(computerLease).set({ expiresAt: new Date(Date.now() - 1000) }),
 			);
 			await world.idleForAnHour();
-			if (renewed) await runOnPostgres(Effect.scoped(world.projectComputers.renew(TURN)));
+			if (renewed) await runOnDatabase(Effect.scoped(world.projectComputers.renew(TURN)));
 
 			await world.sleepIdle();
 
@@ -415,11 +425,11 @@ describe("a project's computer, over an in-memory provider", () => {
 			await world.changeImage(PYTHON);
 			await world.idleForAnHour();
 
-			await runOnPostgres(world.projectComputers.upgradeIdle);
+			await runOnDatabase(world.projectComputers.upgradeIdle);
 			const whileUsed = theOnly(world.provider.computers());
 			await world.release();
 			await world.idleForAnHour();
-			await runOnPostgres(world.projectComputers.upgradeIdle);
+			await runOnDatabase(world.projectComputers.upgradeIdle);
 
 			expect(whileUsed).toMatchObject({
 				id: first.computer.id,
@@ -441,12 +451,12 @@ describe("a project's computer, over an in-memory provider", () => {
 			await world.release();
 			await world.idleForAnHour();
 
-			await runOnPostgres(world.projectComputers.upgradeIdle);
+			await runOnDatabase(world.projectComputers.upgradeIdle);
 			const onItsTag = theOnly(world.provider.computers());
 			const status = await world.status();
 			await world.changeImage(PYTHON);
 			await world.idleForAnHour();
-			await runOnPostgres(world.projectComputers.upgradeIdle);
+			await runOnDatabase(world.projectComputers.upgradeIdle);
 
 			expect(onItsTag).toMatchObject({ id: first.computer.id, madeFrom: DEBIAN });
 			expect(status).toMatchObject({ upgradeAvailable: false });
@@ -479,7 +489,7 @@ describe("a project's computer, over an in-memory provider", () => {
 			await world.release();
 			await world.changeImage(PYTHON);
 
-			await runOnPostgres(
+			await runOnDatabase(
 				world.projectComputers.upgrade(world.project, await world.enabledProvider()),
 			);
 			const upgraded = await world.open();
@@ -501,7 +511,7 @@ describe("a project's computer, over an in-memory provider", () => {
 			world.provider.serveDownloadsAt(FIRST_SERVER, packedWork);
 			await world.addProvider(SECOND_SERVER);
 
-			await runOnPostgres(
+			await runOnDatabase(
 				world.projectComputers.upgrade(world.project, await world.enabledProvider()),
 			);
 
@@ -526,7 +536,7 @@ describe("a project's computer, over an in-memory provider", () => {
 					(computerId === first.computer.id) === (failsIn === "old") ? 1 : 0,
 				);
 
-				const refused = await runOnPostgres(
+				const refused = await runOnDatabase(
 					Effect.flip(world.projectComputers.upgrade(world.project, await world.enabledProvider())),
 				);
 
@@ -544,7 +554,7 @@ describe("a project's computer, over an in-memory provider", () => {
 			const provider = await world.enabledProvider();
 			const creating = world.holdCreations();
 
-			const upgraded = await runOnPostgres(
+			const upgraded = await runOnDatabase(
 				Effect.gen(function* () {
 					const upgrading = yield* Effect.forkChild(
 						world.projectComputers.upgrade(world.project, provider),
@@ -572,7 +582,7 @@ describe("a project's computer, over an in-memory provider", () => {
 			const first = await world.open();
 			const again = await world.open();
 			await world.release();
-			await runOnPostgres(world.projectComputers.reset(world.project));
+			await runOnDatabase(world.projectComputers.reset(world.project));
 
 			const replacement = await world.open();
 
@@ -584,10 +594,10 @@ describe("a project's computer, over an in-memory provider", () => {
 			const world = await startWorld();
 			await world.open();
 
-			const refused = await runOnPostgres(Effect.flip(world.projectComputers.reset(world.project)));
+			const refused = await runOnDatabase(Effect.flip(world.projectComputers.reset(world.project)));
 			const keptWhileUsed = world.provider.computers();
 			await world.release();
-			await runOnPostgres(world.projectComputers.reset(world.project));
+			await runOnDatabase(world.projectComputers.reset(world.project));
 
 			expect(refused).toBeInstanceOf(ProjectComputers.ComputerInUse);
 			expect(keptWhileUsed).toHaveLength(1);
@@ -605,7 +615,7 @@ describe("a project's computer, over an in-memory provider", () => {
 					.set({ dueAt: new Date(0) })
 					.where(eq(computerDestruction.workspaceId, world.project.workspaceId)),
 			);
-			await runOnPostgres(world.projectComputers.destroyLeftBehind);
+			await runOnDatabase(world.projectComputers.destroyLeftBehind);
 		};
 
 		it("keeps the record of a computer still being made through its provider's removal, and holds the removal until it is made", async () => {
@@ -622,11 +632,11 @@ describe("a project's computer, over an in-memory provider", () => {
 						.where(eq(computerDestruction.workspaceId, world.project.workspaceId)),
 				);
 
-			await runOnPostgres(
+			await runOnDatabase(
 				world.projectComputers.destroyAllMadeBy(world.project.workspaceId, provider),
 			);
 			const whileBeingMade = await recordsOfIt();
-			const removal = await runOnPostgres(
+			const removal = await runOnDatabase(
 				Effect.exit(
 					transaction(
 						ProjectComputers.lockProviderWithoutComputers(world.project.workspaceId, provider.id),
@@ -655,7 +665,7 @@ describe("a project's computer, over an in-memory provider", () => {
 					.where(eq(computerDestruction.workspaceId, world.project.workspaceId)),
 			);
 			const lookingUp = world.holdLabelledLookups();
-			const removing = runOnPostgres(
+			const removing = runOnDatabase(
 				world.projectComputers.destroyAllMadeBy(world.project.workspaceId, provider),
 			);
 			await lookingUp.started(1);
@@ -740,7 +750,7 @@ describe("a project's computer, over an in-memory provider", () => {
 			await world.idleForAnHour();
 			world.provider.failDestroys(1);
 
-			await runOnPostgres(world.projectComputers.upgradeIdle);
+			await runOnDatabase(world.projectComputers.upgradeIdle);
 			const afterUpgrade = world.provider.computers().map(({ id }) => id);
 			await sweepLeftBehind(world);
 
@@ -764,6 +774,34 @@ describe("a project's computer, over an in-memory provider", () => {
 			expect(theOnly(world.provider.computersAt(SECOND_SERVER)).id).toBe(moved.computer.id);
 		});
 
+		it("asks to be swept again when a machine left behind falls due, and destroys it then", async () => {
+			const world = await startWorld();
+			await world.open();
+			await world.addProvider(SECOND_SERVER);
+			world.provider.failDestroys(1);
+			await world.open();
+			const [left] = await onDatabase((db) =>
+				db
+					.select({ dueAt: computerDestruction.dueAt })
+					.from(computerDestruction)
+					.where(eq(computerDestruction.workspaceId, world.project.workspaceId)),
+			);
+
+			const nextAt = await runOnDatabase(world.projectComputers.nextSweepAt);
+			await onDatabase((db) =>
+				db
+					.update(computerDestruction)
+					.set({ dueAt: new Date(0) })
+					.where(eq(computerDestruction.workspaceId, world.project.workspaceId)),
+			);
+			const afterSweep = await runOnDatabase(world.projectComputers.sweep);
+
+			expect(Option.getOrThrow(nextAt).getTime()).toBeLessThanOrEqual(left?.dueAt.getTime() ?? 0);
+			expect(world.provider.computersAt(FIRST_SERVER)).toEqual([]);
+			// The project's computer at the second provider is still checked on.
+			expect(Option.getOrThrow(afterSweep).getTime()).toBeLessThanOrEqual(Date.now() + 60_000);
+		});
+
 		it("keeps the record of a computer its provider lacks the settings to destroy", async () => {
 			const world = await startWorld();
 			await world.open();
@@ -776,7 +814,7 @@ describe("a project's computer, over an in-memory provider", () => {
 					.where(eq(computerProvider.workspaceId, world.project.workspaceId)),
 			);
 
-			const refused = await runOnPostgres(Effect.flip(world.projectComputers.reset(world.project)));
+			const refused = await runOnDatabase(Effect.flip(world.projectComputers.reset(world.project)));
 
 			expect(userMessageOf(refused)).toBe(
 				"The computer provider lacks the settings to reach its computers. Restore its key or address, then try again.",
@@ -813,23 +851,23 @@ describe("a project's computer, over an in-memory provider", () => {
 			world.signInAs(original, project, "original");
 			const opened = await world.open();
 			const check = () =>
-				runOnPostgres(projectComputers.checkSettings(project, provider.id, opened));
+				runOnDatabase(projectComputers.checkSettings(project, provider.id, opened));
 			await check();
 
 			world.signInAs(updated, project, "updated");
 			await expect(check()).rejects.toBeInstanceOf(ComputerUnavailable);
-			await runOnPostgres(otherProcess.applyNetwork(project));
+			await runOnDatabase(otherProcess.applyNetwork(project));
 			await check();
 
 			world.signInAs(original, project, "original");
 			await expect(check()).rejects.toBeInstanceOf(ComputerUnavailable);
 			world.provider.failNetworkUpdates(1);
-			await runOnPostgres(otherProcess.applyNetwork(project));
+			await runOnDatabase(otherProcess.applyNetwork(project));
 			await expect(check()).rejects.toBeInstanceOf(ComputerUnavailable);
 			world.signInAs(updated, project, "updated");
 			await expect(check()).rejects.toBeInstanceOf(ComputerUnavailable);
 			world.signInAs(original, project, "original");
-			await runOnPostgres(otherProcess.applyNetwork(project));
+			await runOnDatabase(otherProcess.applyNetwork(project));
 			await check();
 		});
 
@@ -840,15 +878,15 @@ describe("a project's computer, over an in-memory provider", () => {
 			const provider = await world.enabledProvider();
 			world.signInAs(signedInUntil("Bearer original", "2 hours"), project, "original");
 			const opened = await world.open();
-			await runOnPostgres(otherProcess.applyNetwork(project));
+			await runOnDatabase(otherProcess.applyNetwork(project));
 			world.signInAs(signedInUntil("Bearer updated", "2 hours"), project, "updated");
 
 			const turnScope = Scope.makeUnsafe();
 			onTestFinished(() => Effect.runPromise(Scope.close(turnScope, Exit.void)));
-			await runOnPostgres(projectComputers.renew(TURN).pipe(Scope.provide(turnScope)));
+			await runOnDatabase(projectComputers.renew(TURN).pipe(Scope.provide(turnScope)));
 
 			await expect
-				.poll(() => runOnPostgres(otherProcess.checkSettings(project, provider.id, opened)))
+				.poll(() => runOnDatabase(otherProcess.checkSettings(project, provider.id, opened)))
 				.toBeUndefined();
 			expect(
 				theOnly(world.provider.computers())
@@ -864,10 +902,10 @@ describe("a project's computer, over an in-memory provider", () => {
 			const opened = await world.open();
 			const turnScope = Scope.makeUnsafe();
 			onTestFinished(() => Effect.runPromise(Scope.close(turnScope, Exit.void)));
-			await runOnPostgres(projectComputers.renew(TURN).pipe(Scope.provide(turnScope)));
+			await runOnDatabase(projectComputers.renew(TURN).pipe(Scope.provide(turnScope)));
 			await expect.poll(() => fibersRunningIn(turnScope)).toBe(0);
 
-			await runOnPostgres(projectComputers.checkSettings(project, provider.id, opened));
+			await runOnDatabase(projectComputers.checkSettings(project, provider.id, opened));
 			expect(theOnly(world.provider.computers()).networks).toHaveLength(1);
 		});
 
@@ -883,15 +921,15 @@ describe("a project's computer, over an in-memory provider", () => {
 
 			const turnScope = Scope.makeUnsafe();
 			onTestFinished(() => Effect.runPromise(Scope.close(turnScope, Exit.void)));
-			await runOnPostgres(projectComputers.renew(TURN).pipe(Scope.provide(turnScope)));
+			await runOnDatabase(projectComputers.renew(TURN).pipe(Scope.provide(turnScope)));
 			await refreshing.started(1);
 			const check = () => projectComputers.checkSettings(project, provider.id, opened);
-			const duringRefresh = await runOnPostgres(Effect.exit(check()));
+			const duringRefresh = await runOnDatabase(Effect.exit(check()));
 			refreshing.release();
 			await expect.poll(() => fibersRunningIn(turnScope)).toBe(0);
 
 			expect(duringRefresh).toEqual(Exit.void);
-			await runOnPostgres(check());
+			await runOnDatabase(check());
 			world.signInAs(undefined);
 			await world.open();
 			expect(theOnly(world.provider.computers()).networks).toHaveLength(1);
@@ -935,7 +973,7 @@ describe("a project's computer, over an in-memory provider", () => {
 			const turnScope = Scope.makeUnsafe();
 			onTestFinished(() => Effect.runPromise(Scope.close(turnScope, Exit.void)));
 
-			await runOnPostgres(world.projectComputers.renew(TURN).pipe(Scope.provide(turnScope)));
+			await runOnDatabase(world.projectComputers.renew(TURN).pipe(Scope.provide(turnScope)));
 			await refreshing.started(1);
 			refreshing.release();
 			await refreshed;

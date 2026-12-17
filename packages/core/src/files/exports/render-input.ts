@@ -1,20 +1,14 @@
 import {
 	type FileImageType,
 	imageTypeOf,
-	LIVE_FILE_KINDS,
 	type LiveFileKind,
 	SVG_TYPE,
-	writtenFileSchema,
+	type WrittenFile,
 } from "@sugabots/contracts";
-import { SlidePictureExportFailed, WordExportFailed } from "@sugabots/contracts/errors/files";
 import type { FileImageIds } from "@sugabots/contracts/http";
 import type { Node } from "@tiptap/pm/model";
-import { Effect, Predicate, Schema, SchemaGetter } from "effect";
-import * as Rpc from "effect/rpc/Rpc";
-import * as RpcGroup from "effect/rpc/RpcGroup";
-import * as Transferable from "effect/workers/Transferable";
-import { rasterHeaderOf, rasterHeaderSchema } from "./image-headers.ts";
-import { officePackageSchema } from "./package-images.ts";
+import { Effect, type Schema } from "effect";
+import { type RasterHeader, rasterHeaderOf } from "./image-headers.ts";
 import { ownImagesIn } from "./slide-design.ts";
 
 export const EXPORT_FORMATS = {
@@ -41,15 +35,22 @@ export const SLIDE_PDF_IMAGE_TYPES: ReadonlySet<FileImageType> = new Set([
 	SVG_TYPE,
 ]);
 
-const exportSvgSchema = Schema.Struct({
-	contentType: Schema.Literal(SVG_TYPE),
-	bytes: Transferable.Uint8Array,
-});
-export type ExportSvg = typeof exportSvgSchema.Type;
+/**
+ * What the export renderer is given of an image: a raster image's header, or
+ * an SVG whole, without its bytes when it has more than a deck may draw
+ * (`MOST_DRAWN_SVG_BYTES`).
+ */
+export type ExportImage =
+	| RasterHeader
+	| { readonly contentType: typeof SVG_TYPE; readonly bytes: Uint8Array | undefined };
 
-/** What the render worker is given of an image: a raster image's header, or an SVG whole. */
-const exportImageSchema = Schema.Union([rasterHeaderSchema, exportSvgSchema]);
-export type ExportImage = typeof exportImageSchema.Type;
+/**
+ * The most bytes an SVG may have for a deck to draw it: resvg, whose
+ * WebAssembly keeps the most memory it has ever held for the renderer's life,
+ * kept about 30 MB to read and draw one this large, as measured, of the 128 MB
+ * a hosted renderer's isolate has (`svg-images.ts`).
+ */
+export const MOST_DRAWN_SVG_BYTES = 1024 * 1024;
 
 /** The images a file keeps that its content shows, by address. */
 export type KeptImages = ReadonlyMap<
@@ -81,7 +82,7 @@ export function exportImageIn(bytes: Uint8Array<ArrayBuffer>): ExportImage | und
 	return rasterHeaderOf(bytes);
 }
 
-/** `bytes`, copied if they are a view into a larger buffer, so they can move to or from the render worker. */
+/** `bytes`, copied if they are a view into a larger buffer, so they fill their own buffer. */
 export const owned = (bytes: Uint8Array): Uint8Array<ArrayBuffer> =>
 	bytes.buffer instanceof ArrayBuffer &&
 	bytes.byteOffset === 0 &&
@@ -90,50 +91,15 @@ export const owned = (bytes: Uint8Array): Uint8Array<ArrayBuffer> =>
 		: Uint8Array.from(bytes);
 
 /**
- * A document's JSON as ProseMirror writes it, sent to a worker as structured
- * clone carries it: unchecked, as JSON would refuse an attribute left
- * `undefined` or `NaN`.
+ * The snapshot of a file to export and its images, by id, handed to the
+ * export renderer after the reader's access check. The document is its JSON
+ * as ProseMirror writes it, carried as structured clone carries it,
+ * unchecked, as JSON would refuse an attribute left `undefined` or `NaN`.
  */
-const documentJsonSchema = Schema.declare((u): u is Schema.JsonObject => Predicate.isObject(u), {
-	expected: "a document's JSON",
-	toCodecJson: () =>
-		Schema.link()(Schema.Any, {
-			decode: SchemaGetter.passthrough(),
-			encode: SchemaGetter.passthrough(),
-		}),
-});
-
-const snapshotFields = {
-	kind: Schema.Literals(LIVE_FILE_KINDS),
-	file: Schema.Struct({ id: writtenFileSchema.fields.id, title: writtenFileSchema.fields.title }),
-	document: documentJsonSchema,
-	images: Schema.ReadonlyMap(Schema.String, exportImageSchema),
-};
-
-const officeInputSchema = Schema.Struct({
-	format: Schema.Literals(["docx", "pptx"]),
-	...snapshotFields,
-});
-const pdfInputSchema = Schema.Struct({ format: Schema.Literal("pdf"), ...snapshotFields });
-
-/** The snapshot and its images, by id, sent to the render worker after the reader's access check. */
-export type ExportInput = typeof officeInputSchema.Type | typeof pdfInputSchema.Type;
-
-/**
- * What the export worker (`render-worker.ts`) does. A PDF streams back,
- * asking on its `images` port for each raster image's bytes by id. A
- * `SlidePictureExportFailed` numbers the deck's slides as drawn.
- */
-export const ExportRenders = RpcGroup.make(
-	Rpc.make("RenderOffice", {
-		payload: officeInputSchema,
-		success: officePackageSchema,
-		error: Schema.Union([SlidePictureExportFailed, WordExportFailed]),
-	}),
-	Rpc.make("RenderPdf", {
-		payload: { input: pdfInputSchema, images: Transferable.MessagePort },
-		success: Transferable.Uint8Array,
-		error: SlidePictureExportFailed,
-		stream: true,
-	}),
-);
+export interface ExportInput {
+	readonly format: keyof typeof EXPORT_FORMATS;
+	readonly kind: LiveFileKind;
+	readonly file: Pick<WrittenFile, "id" | "title">;
+	readonly document: Schema.JsonObject;
+	readonly images: ReadonlyMap<string, ExportImage>;
+}

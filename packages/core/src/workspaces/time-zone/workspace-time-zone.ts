@@ -3,16 +3,16 @@ export * as WorkspaceTimeZone from "./workspace-time-zone.ts";
 import type { TimeZone, WorkspaceTimeZone as WorkspaceTimeZoneView } from "@sugabots/contracts";
 import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { TimeZoneUnknown } from "@sugabots/contracts/errors/workspace";
-import { and, asc, countDistinct, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, countDistinct, eq, isNull, sql } from "drizzle-orm";
 import { Context, DateTime, Effect, Layer } from "effect";
-import { lockTriggers } from "../../chats/automations/automation.ts";
 import { nextOccurrence } from "../../chats/automations/schedule.ts";
 import { AutomationStore } from "../../chats/automations/store.ts";
 import { query, serviceOperations, transaction } from "../../database/database.ts";
 import { automation, automationTrigger, workspace } from "../../database/schema.ts";
+import { among } from "../../database/sql.ts";
 import type { CanManageWorkspace } from "../../proofs/workspace-permissions.ts";
 import { processLayer, Tier } from "../../tiers.ts";
-import { requireTimeZoneKnownToPostgres } from "../membership/membership.ts";
+import { requireKnownTimeZone } from "../membership/membership.ts";
 
 /**
  * Where a workspace's days begin. Its automations' routines in its zone are
@@ -54,8 +54,6 @@ export const make = Effect.gen(function* () {
 			);
 			if (affected.length === 0) return;
 			const automationIds = affected.map(({ id }) => id);
-			// Departure takes these locks in ascending id order before it writes any rows.
-			yield* Effect.forEach(automationIds, lockTriggers, { discard: true });
 			const routines = yield* query((db) =>
 				db
 					.select({
@@ -68,11 +66,10 @@ export const make = Effect.gen(function* () {
 					.where(
 						and(
 							eq(automationTrigger.workspaceId, workspaceId),
-							inArray(automationTrigger.automationId, automationIds),
+							among(automationTrigger.automationId, automationIds),
 							inZone(from),
 						),
-					)
-					.for("update", { of: automationTrigger }),
+					),
 			);
 			const now = yield* DateTime.nowAsDate;
 			yield* Effect.forEach(
@@ -95,7 +92,7 @@ export const make = Effect.gen(function* () {
 				{ discard: true },
 			);
 		}).pipe(
-			// Automations run only in the zones this runtime's Intl knows, and Postgres may know others.
+			// `change` checked the zone first, with the same Intl the schedule uses.
 			Effect.catchTag("InvalidRoutineSchedule", () => Effect.fail(new TimeZoneUnknown())),
 		);
 
@@ -131,16 +128,14 @@ export const make = Effect.gen(function* () {
 				"change",
 				Effect.gen(function* () {
 					const workspaceId = canManage.inWorkspace.workspace.value;
-					yield* requireTimeZoneKnownToPostgres(timeZone);
+					yield* requireKnownTimeZone(timeZone);
 					yield* transaction(
 						Effect.gen(function* () {
-							// Runs can still add rows that reference the workspace while this waits for trigger locks.
 							const [current] = yield* query((db) =>
 								db
 									.select({ timeZone: workspace.timeZone })
 									.from(workspace)
-									.where(eq(workspace.id, workspaceId))
-									.for("no key update"),
+									.where(eq(workspace.id, workspaceId)),
 							);
 							if (!current) return yield* new ResourceHidden({ resource: "workspace" });
 							if (current.timeZone === timeZone) return;

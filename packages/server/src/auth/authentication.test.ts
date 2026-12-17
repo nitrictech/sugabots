@@ -92,7 +92,7 @@ async function appWith(
 				ConfigProvider.layer(
 					ConfigProvider.fromEnv({
 						env: {
-							DATABASE_URL: process.env.DATABASE_URL ?? "",
+
 							PUBLIC_URL: "http://localhost:3000",
 							WEB_APP_URL: ORIGIN,
 							BETTER_AUTH_SECRET: "test-secret-not-used-anywhere-else",
@@ -139,6 +139,14 @@ function sessionCookieOf(response: Response): string | undefined {
 		.getSetCookie()
 		.map((cookie) => cookie.split(";", 1)[0])
 		.find((cookie) => cookie?.startsWith("better-auth.session_token="));
+}
+
+/** Every cookie a response set, the session's cached copy included, as a later request sends them back. */
+function everyCookieOf(response: Response): string {
+	return response.headers
+		.getSetCookie()
+		.map((cookie) => cookie.split(";", 1)[0])
+		.join("; ");
 }
 
 function post(app: App, path: string, body: unknown, token?: string) {
@@ -381,6 +389,30 @@ describe("accounts", () => {
 
 	it("rejects a token it never issued", async () => {
 		expect((await me("not-a-real-token")).status).toBe(401);
+	});
+
+	it("refuses a session revoked elsewhere, though its cached copy has not expired", async () => {
+		const email = `revoked-${crypto.randomUUID().slice(0, 8)}@example.com`;
+		const revoked = everyCookieOf(await signUpAt(app, "Rosa", email));
+		const other = await post(app, "/auth/sign-in/email", {
+			email,
+			password: "correct-horse-battery",
+		});
+		expect(revoked).toContain("better-auth.session_data=");
+
+		const revokedElsewhere = await post(
+			app,
+			"/auth/revoke-other-sessions",
+			{},
+			sessionCookieOf(other),
+		);
+
+		expect(revokedElsewhere.status).toBe(200);
+		expect((await me(revoked)).status).toBe(401);
+		const listed = await app.request(`${API_BASE_PATH}/auth/list-sessions`, {
+			headers: { cookie: revoked },
+		});
+		expect(listed.status).toBe(404);
 	});
 });
 

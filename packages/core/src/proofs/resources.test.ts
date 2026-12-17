@@ -24,7 +24,7 @@ import {
 	providerModel,
 	searchProvider,
 } from "../database/schema.ts";
-import { closeDatabase, onDatabase, runOnPostgres } from "../database/testing.ts";
+import { closeDatabase, onDatabase, runOnDatabase } from "../database/testing.ts";
 import { search } from "../operations/web/search.ts";
 import type { Principal } from "../principal.ts";
 import { encryptAppCredential } from "../providers/connectors/github/credential.ts";
@@ -429,7 +429,7 @@ describe("resource proofs", () => {
 			});
 			const other = await seedConnector(a.workspace, a.project, { tools });
 			const body = "{}";
-			const call = await runOnPostgres(
+			const call = await runOnDatabase(
 				auth.webhook.github(app, {
 					headers: {
 						"x-hub-signature-256": `sha256=${createHmac("sha256", secret).update(body).digest("hex")}`,
@@ -450,7 +450,7 @@ describe("resource proofs", () => {
 				tools,
 				toolAccess: { create_issue: "off" },
 			});
-			const carried = await runOnPostgres(
+			const carried = await runOnDatabase(
 				named(await as.member(a.ed), connectorId, (p, k) =>
 					Effect.all([
 						proveCanUseConnector(p, k, "create_issue"),
@@ -540,7 +540,7 @@ describe("resource proofs", () => {
 			});
 			const web = Web.layer.pipe(Layer.provide(egress));
 			const request = () =>
-				runOnPostgres(
+				runOnDatabase(
 					search
 						.run(principal, { query: "field notes", count: 5 }, { kind: "request" })
 						.pipe(Effect.provide([web, providers])),

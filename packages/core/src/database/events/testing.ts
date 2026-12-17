@@ -22,7 +22,7 @@ export interface InMemoryEventStore extends EventStore.Interface {
 
 /**
  * The same store, in an array. Sequence numbers are global and monotonic here
- * too, so anything that depends on ordering behaves as it does in Postgres.
+ * * too, so anything that depends on ordering behaves as it does in SQLite.
  */
 export function inMemoryEventStore({
 	now = () => new Date(),

@@ -13,7 +13,7 @@ import {
 } from "../authentication/seed.test-support.ts";
 import { pageAddressForTests } from "../authentication/testing.ts";
 import { project, workspace } from "../database/schema.ts";
-import { closeDatabase, onDatabase, runOnPostgres } from "../database/testing.ts";
+import { closeDatabase, onDatabase, runOnDatabase } from "../database/testing.ts";
 import { named } from "./proof.ts";
 import { proveReachesPage } from "./reaches-page.ts";
 
@@ -43,7 +43,7 @@ describe("proveReachesPage", () => {
 			expiresAt: 60_000,
 		});
 		const reach = () =>
-			runOnPostgres(
+			runOnDatabase(
 				named(address, fileId, (principal, file) =>
 					Effect.map(proveReachesPage(principal, file), (proof) => proof.version),
 				).pipe(Effect.provide(TestClock.layer())),
@@ -72,7 +72,7 @@ describe("proveReachesPage", () => {
 			expiresAt: 60_000,
 		});
 		await expect(
-			runOnPostgres(
+			runOnDatabase(
 				Effect.gen(function* () {
 					yield* TestClock.setTime(address.expiresAt);
 					return yield* named(address, fileId, (principal, file) =>

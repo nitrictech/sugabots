@@ -18,8 +18,8 @@ import {
 	holdTransaction,
 	onDatabase,
 	type Promised,
-	runOnPostgres,
-	servedOnPostgres,
+	runOnDatabase,
+	servedOnDatabase,
 } from "../../database/testing.ts";
 import {
 	addTestMemberships,
@@ -44,10 +44,10 @@ import type { OAuthTokens } from "./sign-in/sign-in.ts";
  * updates a fetched row, leaves a manual one alone, and counts each exactly
  * once. Needs a migrated database and skips without one; CI always has one.
  */
-describe.skipIf(!process.env.DATABASE_URL)("model providers, against Postgres", () => {
+describe("model providers", () => {
 	let store: Promised<ModelProviderStore.Interface>;
 	beforeAll(async () => {
-		store = await servedOnPostgres(ModelProviderStore.Service, ModelProviderStore.layer);
+		store = await servedOnDatabase(ModelProviderStore.Service, ModelProviderStore.layer);
 	});
 
 	let signIn: ReturnType<typeof principals>["member"];
@@ -96,13 +96,13 @@ describe.skipIf(!process.env.DATABASE_URL)("model providers, against Postgres", 
 		};
 	};
 
-	const view = (providerId: string) => runOnPostgres(providerIn(workspaceId, providerId));
+	const view = (providerId: string) => runOnDatabase(providerIn(workspaceId, providerId));
 	const revisionOf = async (providerId: string) => {
 		const access = await store.access(workspaceId, providerId);
 		if (!access) throw new Error("fixture");
 		return access.configurationRevision;
 	};
-	const list = (inWorkspace: string) => runOnPostgres(providersIn(inWorkspace));
+	const list = (inWorkspace: string) => runOnDatabase(providersIn(inWorkspace));
 	const create = (provider: NewModelProvider) =>
 		store.create(workspaceId, { createdById: memberId, provider });
 	/** Switches a provider on as a fixture, the way only a passing test does in the product. */
@@ -306,20 +306,20 @@ describe.skipIf(!process.env.DATABASE_URL)("model providers, against Postgres", 
 		const first = store.renewOAuthTokens(workspaceId, chatgpt.id, renewal);
 		await refreshing.promise;
 		const second = store.renewOAuthTokens(workspaceId, chatgpt.id, renewal);
-		const lockingTheRow = holdTransaction(
+		// A refresh holding a transaction open across the call would keep this one waiting.
+		const writing = holdTransaction(
 			query((db) =>
 				db
-					.select({ id: modelProvider.id })
-					.from(modelProvider)
-					.where(eq(modelProvider.id, chatgpt.id))
-					.for("update", { noWait: true }),
+					.update(modelProvider)
+					.set({ lastTestError: null })
+					.where(eq(modelProvider.id, chatgpt.id)),
 			),
 		);
-		const rowFree = await lockingTheRow.held.then(
-			() => true,
-			() => false,
-		);
-		await lockingTheRow.release().catch(() => undefined);
+		const rowFree = await Promise.race([
+			writing.held.then(() => true),
+			new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 1_000)),
+		]);
+		await writing.release().catch(() => undefined);
 		answered.resolve();
 
 		expect(rowFree).toBe(true);
@@ -1001,6 +1001,19 @@ describe.skipIf(!process.env.DATABASE_URL)("model providers, against Postgres", 
 		return store.recordDiscovery(workspace, provider, row.revision, models, false);
 	};
 
+	it("records a discovery of more models than one statement can carry", async () => {
+		const models = Array.from({ length: 150 }, (_, index) => ({
+			modelId: `model-${String(index).padStart(3, "0")}`,
+			displayName: null,
+			capabilities: [],
+			contextLength: null,
+		}));
+
+		expect(await discovered(workspaceId, providerId, models)).toEqual({ added: 150, updated: 0 });
+		expect(await discovered(workspaceId, providerId, models)).toEqual({ added: 0, updated: 0 });
+		expect((await view(providerId))?.models).toHaveLength(150);
+	});
+
 	it("adds what is new, updates what changed, and counts each once", async () => {
 		const first = await discovered(workspaceId, providerId, [
 			{ modelId: "alpha", displayName: "Alpha", capabilities: [], contextLength: null },
@@ -1126,7 +1139,7 @@ describe.skipIf(!process.env.DATABASE_URL)("model providers, against Postgres", 
 	});
 
 	describe("the default model and the system bots' models", () => {
-		const botsOnPostgres = () => servedOnPostgres(BotStore.Service, BotStore.layer);
+		const botsOnDatabase = () => servedOnDatabase(BotStore.Service, BotStore.layer);
 
 		/** Adds models to the gateway by hand, switches it on, and returns their row ids by model id. */
 		const offerable = async (...modelIds: string[]) => {
@@ -1157,7 +1170,7 @@ describe.skipIf(!process.env.DATABASE_URL)("model providers, against Postgres", 
 			).then((rows) => rows.map(({ model }) => model));
 
 		it("makes the first model switched on the default and every system bot's and Personal Assistant's", async () => {
-			const bots = await botsOnPostgres();
+			const bots = await botsOnDatabase();
 			await bots.createSystemBots({ workspaceId, createdById: memberId });
 			// Made while the workspace offered no model, as for somebody who joined then.
 			const assistant = await bots.ensurePersonalAssistant({ workspaceId, memberId });
@@ -1225,7 +1238,7 @@ describe.skipIf(!process.env.DATABASE_URL)("model providers, against Postgres", 
 		});
 
 		it("refuses to switch off a model a system bot runs on", async () => {
-			await (await botsOnPostgres()).createSystemBots({ workspaceId, createdById: memberId });
+			await (await botsOnDatabase()).createSystemBots({ workspaceId, createdById: memberId });
 			const ids = await offerable("first", "second");
 			const setup = await answering();
 			for (const modelId of ["first", "second"]) {
@@ -1366,7 +1379,7 @@ describe.skipIf(!process.env.DATABASE_URL)("model providers, against Postgres", 
 		describe("switching off the model new bots and system bots use", () => {
 			/** `first` and `second` on, with `first` the default and every system bot's. */
 			const withSettingsOnFirst = async () => {
-				await (await botsOnPostgres()).createSystemBots({ workspaceId, createdById: memberId });
+				await (await botsOnDatabase()).createSystemBots({ workspaceId, createdById: memberId });
 				const ids = await offerable("first", "second");
 				const setup = await answering();
 				for (const modelId of ["first", "second"]) {

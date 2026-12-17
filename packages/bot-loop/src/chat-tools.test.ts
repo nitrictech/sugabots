@@ -12,22 +12,22 @@ import { aChatAwaitingReply } from "@sugabots/core/chats/turns/testing";
 import { Turns } from "@sugabots/core/chats/turns/turns";
 import type { CommittedEvent } from "@sugabots/core/database/events/outbox";
 import { membership, message, placedChat } from "@sugabots/core/database/schema";
-import { closeDatabase, onDatabase, runOnPostgres } from "@sugabots/core/database/testing";
+import { closeDatabase, onDatabase, runOnDatabase } from "@sugabots/core/database/testing";
 import { asMember } from "@sugabots/core/operations/chats/testing";
 import { operationsForTests } from "@sugabots/core/operations/testing";
 import { eq } from "drizzle-orm";
 import { Context, Stream } from "effect";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { botLoopOnPostgres, callsOf, failedCall, scriptedSteps, toolResultFor } from "./testing.ts";
+import { botLoopOnDatabase, callsOf, failedCall, scriptedSteps, toolResultFor } from "./testing.ts";
 
 /**
- * The chat tools through the bot loop on Postgres: what a turn may change or
+ * The chat tools through the bot loop on SQLite: what a turn may change or
  * read of the chats within its bounds, as its asker could.
  */
-describe.skipIf(!process.env.DATABASE_URL)("a turn's chat tools, against Postgres", async () => {
+describe("a turn's chat tools", async () => {
 	const delivered: CommittedEvent[] = [];
 	let afterCommit: ((events: readonly CommittedEvent[]) => Promise<void>) | undefined;
-	const loop = await botLoopOnPostgres(delivered, async (events) => afterCommit?.(events));
+	const loop = await botLoopOnDatabase(delivered, async (events) => afterCommit?.(events));
 	const chatsAs = (memberId: string) => asMember(loop.call, memberId);
 	let chatId: string;
 	let workspaceId: string;
@@ -231,7 +231,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's chat tools, against Postgre
 				.set({ briefTurnRule: "askBeforeAllTools" })
 				.where(eq(message.id, triggerMessageId)),
 		);
-		await runOnPostgres(
+		await runOnDatabase(
 			Context.get(loop.services, Turns.Service).ask({
 				chatId: destination,
 				botId,
@@ -262,7 +262,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's chat tools, against Postgre
 		const principal = await ran.authentication.authenticate(ran.turnId);
 		const operations = await operationsForTests({ chats: loop.services });
 		await expect(
-			runOnPostgres(
+			runOnDatabase(
 				operations["chats.readDocs"](
 					principal,
 					{ ...input, sections: [] },

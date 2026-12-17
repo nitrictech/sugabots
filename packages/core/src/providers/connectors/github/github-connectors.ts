@@ -183,7 +183,11 @@ export const make = Effect.gen(function* () {
 		if (!row?.enabled || !row.settings) return undefined;
 		const app = installedApp(secrets, row);
 		return app
-			? new Connected(row, app, row.settings, { api: gitHubApi(), storage: egress.webFetch })
+			? new Connected(row, app, row.settings, {
+					api: gitHubApi(),
+					storage: egress.webFetch,
+					git: egress.providers.for({ baseUrl: GitHub.WEB_URL }),
+				})
 			: undefined;
 	};
 

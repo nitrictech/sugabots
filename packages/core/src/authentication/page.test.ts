@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { file } from "../database/schema.ts";
-import { closeDatabase, onDatabase, runOnPostgres } from "../database/testing.ts";
+import { closeDatabase, onDatabase, runOnDatabase } from "../database/testing.ts";
 import { FilePages } from "../files/pages.ts";
 import { Secrets } from "../secrets/secrets.ts";
 import { PageAuthentication } from "./page.ts";
@@ -23,10 +23,10 @@ describe("PageAuthentication", () => {
 	let memberId: string;
 
 	beforeAll(async () => {
-		auth = await runOnPostgres(
+		auth = await runOnDatabase(
 			Effect.provide(PageAuthentication.Service, PageAuthentication.layer),
 		);
-		secrets = await runOnPostgres(
+		secrets = await runOnDatabase(
 			Effect.gen(function* () {
 				return yield* Secrets.Service;
 			}),
@@ -53,7 +53,7 @@ describe("PageAuthentication", () => {
 	it("opens the version of the page its address names, in the page's workspace", async () => {
 		const pageId = await seedPage(chatId, 2);
 
-		const principal = await runOnPostgres(
+		const principal = await runOnDatabase(
 			auth.open(tokenFor({ fileId: pageId.toUpperCase(), version: 1, expiresAt: inTenMinutes() })),
 		);
 
@@ -72,7 +72,7 @@ describe("PageAuthentication", () => {
 			{ fileId: pageId, version: 3, expiresAt: inTenMinutes() },
 			{ fileId: pageId, version: 0, expiresAt: inTenMinutes() },
 		]) {
-			await expect(runOnPostgres(auth.open(tokenFor(address)))).rejects.toBeInstanceOf(
+			await expect(runOnDatabase(auth.open(tokenFor(address)))).rejects.toBeInstanceOf(
 				PageAuthentication.PageAddressUnavailable,
 			);
 		}
@@ -88,7 +88,7 @@ describe("PageAuthentication", () => {
 			tokenFor({ fileId: pageId, version: 1, expiresAt: inTenMinutes() }, "webhook-secret"),
 			secrets.encrypt("not json", FilePages.SECRET_PURPOSE),
 		]) {
-			await expect(runOnPostgres(auth.open(token))).rejects.toBeInstanceOf(
+			await expect(runOnDatabase(auth.open(token))).rejects.toBeInstanceOf(
 				PageAuthentication.PageAddressUnavailable,
 			);
 		}
@@ -104,7 +104,7 @@ describe("PageAuthentication", () => {
 
 		for (const fileId of [markdownId, goneId]) {
 			await expect(
-				runOnPostgres(auth.open(tokenFor({ fileId, version: 1, expiresAt: inTenMinutes() }))),
+				runOnDatabase(auth.open(tokenFor({ fileId, version: 1, expiresAt: inTenMinutes() }))),
 			).rejects.toBeInstanceOf(PageAuthentication.PageAddressUnavailable);
 		}
 	});

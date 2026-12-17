@@ -2,11 +2,11 @@ import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { Effect } from "effect";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { closeDatabase, runOnPostgres as run } from "../../../database/testing.ts";
+import { closeDatabase, runOnDatabase as run } from "../../../database/testing.ts";
 import type { ConnectorTarget } from "../../../providers/connectors/connector-target.ts";
 import {
-	type ClosableEgressHttpClients,
 	createEgressHttpClients,
+	type EgressHttpClients,
 } from "../../../providers/network/egress.ts";
 import { ConnectorCatalog } from "../connector-catalog.ts";
 import { withRecordedCall } from "../recorded-call.ts";
@@ -29,7 +29,7 @@ interface Received {
 
 let http: Server;
 let base: string;
-let clients: ClosableEgressHttpClients;
+let clients: EgressHttpClients;
 let received: Received[] = [];
 let reach: Awaited<ReturnType<typeof catalogReachFixture>>;
 let connectorId: string;
@@ -63,7 +63,6 @@ beforeAll(async () => {
 
 afterAll(async () => {
 	await closeDatabase();
-	await clients.close();
 	http.closeAllConnections();
 	await new Promise<void>((resolve) => http.close(() => resolve()));
 });

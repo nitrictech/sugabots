@@ -22,8 +22,8 @@ import {
 	holdTransaction,
 	onDatabase,
 	type Promised,
-	runOnPostgres,
-	servedOnPostgres,
+	runOnDatabase,
+	servedOnDatabase,
 	waitUntilWaitingOnLocks,
 } from "../../database/testing.ts";
 import {
@@ -53,11 +53,11 @@ const ALSO_OFFERED = "also-offered-model";
 
 /**
  * A workspace's bots, through the bots operations as a member signed in calls
- * them, against Postgres: what the `Bots` service and its store do with what
+ * them: what the `Bots` service and its store do with what
  * each is asked. Which principal may call each is the table in
  * `operations/bots/bots.test.ts`.
  */
-describe.skipIf(!process.env.DATABASE_URL)("administering bots", () => {
+describe("administering bots", () => {
 	let bots: Promised<BotStore.Interface>;
 	let assistants: Promised<PersonalAssistants.Interface>;
 	let callOperation: CallOperation;
@@ -79,12 +79,12 @@ describe.skipIf(!process.env.DATABASE_URL)("administering bots", () => {
 	let providerReachable = true;
 
 	beforeAll(async () => {
-		bots = await servedOnPostgres(BotStore.Service, BotStore.layer);
-		assistants = await servedOnPostgres(PersonalAssistants.Service, PersonalAssistants.layer);
+		bots = await servedOnDatabase(BotStore.Service, BotStore.layer);
+		assistants = await servedOnDatabase(PersonalAssistants.Service, PersonalAssistants.layer);
 		callOperation = await servedOperations();
 		const signedIn = principals(await authenticators());
 		signIn = (memberId) => signedIn.member(memberId);
-		deletionServices = await runOnPostgres(
+		deletionServices = await runOnDatabase(
 			Effect.context<
 				| Bots.Service
 				| Membership.Service
@@ -94,7 +94,12 @@ describe.skipIf(!process.env.DATABASE_URL)("administering bots", () => {
 			>().pipe(
 				Effect.provide([
 					Bots.layer.pipe(
-						Layer.provide(Layer.succeed(EventOutbox.Service, { publish: () => Effect.void })),
+						Layer.provide(
+							Layer.succeed(EventOutbox.Service, {
+								publish: () => Effect.void,
+								deliverEndedSessions: Effect.void,
+							}),
+						),
 					),
 					unimplemented(Membership.Service),
 					unimplemented(Turns.ApprovalWithdrawals.Service, {
@@ -148,7 +153,7 @@ describe.skipIf(!process.env.DATABASE_URL)("administering bots", () => {
 	 */
 	const removeWithComputer = async (memberId: string, botId: string) => {
 		const principal = await signIn(memberId);
-		return runOnPostgres(
+		return runOnDatabase(
 			remove
 				.run(principal, { botId }, { kind: "request" })
 				.pipe(Effect.provideContext(deletionServices)),
@@ -369,7 +374,7 @@ describe.skipIf(!process.env.DATABASE_URL)("administering bots", () => {
 		).toEqual([{ id: made.id }]);
 
 		providerReachable = true;
-		const ownProject = await runOnPostgres(defaultProjectOf(made.id));
+		const ownProject = await runOnDatabase(defaultProjectOf(made.id));
 		await removeWithComputer(creatorId, made.id);
 		expect(destroyedComputers).toEqual([ownProject]);
 		expect(await onDatabase((db) => db.select().from(bot).where(eq(bot.id, made.id)))).toEqual([]);

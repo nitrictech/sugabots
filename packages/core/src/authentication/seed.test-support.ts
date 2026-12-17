@@ -45,7 +45,7 @@ import {
 	type TurnStatus,
 	turn,
 } from "../database/schema.ts";
-import { onDatabase, runOnPostgres } from "../database/testing.ts";
+import { onDatabase, runOnDatabase } from "../database/testing.ts";
 import { askerColumns } from "./turn-facts.ts";
 
 /** A suffix no other fixture in this run has. */
@@ -208,7 +208,7 @@ export async function seedProjectChat(
 	startedById: string,
 ): Promise<string> {
 	const id = randomUUID();
-	await runOnPostgres(
+	await runOnDatabase(
 		transaction(
 			Effect.gen(function* () {
 				yield* query((db) =>
@@ -413,7 +413,7 @@ export async function seedRun(
 		}
 	})();
 	const state = fields.state ?? "queued";
-	await runOnPostgres(
+	await runOnDatabase(
 		transaction(
 			Effect.gen(function* () {
 				yield* query((db) =>
@@ -598,7 +598,7 @@ export async function seedModelProvider(
 
 /** A bot-made HTML page in `chatId`, in its project, with `versions` versions. */
 export async function seedPage(chatId: string, versions = 1): Promise<string> {
-	const chatsProject = sql<string>`(select ${placedChat.projectId} from ${placedChat} where ${placedChat.id} = ${chatId}::uuid)`;
+	const chatsProject = sql<string>`(select ${placedChat.projectId} from ${placedChat} where ${placedChat.id} = ${chatId})`;
 	const row = only(
 		await onDatabase((db) =>
 			db

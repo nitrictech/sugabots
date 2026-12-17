@@ -163,7 +163,9 @@ const wasBriefRecipient = (turnId: string, botId: string) =>
 	query((db) =>
 		db
 			.select({
-				admitted: sql<boolean | null>`${botId}::uuid = any(${storedTurn.briefRecipientBotIds})`,
+				admitted: sql<boolean>`exists (
+					select 1 from json_each(${storedTurn.briefRecipientBotIds}) where value = ${botId}
+				)`.mapWith(Boolean),
 			})
 			.from(storedTurn)
 			.where(eq(storedTurn.id, turnId)),

@@ -8,8 +8,7 @@ runs:
       with:
         bun-version: "1.4.2"
 
-    # Bun installs and runs the scripts; Node runs tsc, Vitest and packages/server,
-    # and the server relies on unflagged type stripping. Pin it.
+    # Node runs the test suite and builds the Workers.
     - uses: actions/setup-node@v6
       with:
         node-version-file: .nvmrc

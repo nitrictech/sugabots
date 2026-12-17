@@ -133,7 +133,7 @@ const proveChatFileWhere = <P, F>(
 				(rows) =>
 					rows.map(({ chat }) => ({
 						chat,
-						project: sql`(select ${placedChat.projectId} from ${placedChat} where ${placedChat.id} = ${chat}::uuid)`,
+						project: sql`(select ${placedChat.projectId} from ${placedChat} where ${placedChat.id} = ${chat})`,
 					})),
 			),
 		);
@@ -236,6 +236,6 @@ const checkFileInChat = <P, C, F>(
 			chatId,
 			sql`${inArray(placedChat.kind, [...OPENABLE_CHAT_KINDS])}
 				and exists (select 1 from ${chatFile}
-					where ${chatFile.id} = ${id}::uuid and ${chatFile.chatId} = ${placedChat.id} and ${matches})`,
+					where ${chatFile.id} = ${id} and ${chatFile.chatId} = ${placedChat.id} and ${matches})`,
 		).pipe(Effect.mapError(() => hidden));
 	});

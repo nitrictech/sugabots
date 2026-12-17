@@ -10,8 +10,8 @@ import {
 	type QuietHours,
 } from "@sugabots/contracts";
 import type { UserText } from "@sugabots/errors";
-import { type AnyColumn, and, eq, inArray, isNotNull, isNull, type SQL, sql } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
+import { type AnyColumn, and, eq, isNotNull, isNull, type SQL, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/sqlite-core";
 import { Duration, Effect } from "effect";
 import { membersReachingProject, reachesChatFor } from "../authorization/access.ts";
 import { fixedApprovalInput } from "../chats/tools/approvers.ts";
@@ -34,6 +34,7 @@ import {
 	turn,
 	workspace,
 } from "../database/schema.ts";
+import { among } from "../database/sql.ts";
 import { approvalAudience } from "../proofs/approvers.ts";
 import { approvalPath, chatPath } from "../server-settings/web-app-paths.ts";
 
@@ -264,8 +265,8 @@ export const forApprovals = Effect.fn("Notifications.forApprovals")(function* (
 			and(
 				eq(toolCall.turnId, waiting.turnId),
 				eq(toolCall.approvalStatus, "pending"),
-				inArray(toolCall.id, waiting.approvalCallIds),
-				waiting.approvalIds ? inArray(toolCall.approvalId, waiting.approvalIds) : undefined,
+				among(toolCall.id, waiting.approvalCallIds),
+				waiting.approvalIds ? among(toolCall.approvalId, waiting.approvalIds) : undefined,
 			),
 		)
 		.orderBy(toolCall.startedAt, toolCall.id);
@@ -549,19 +550,19 @@ const membersReaching = Effect.fn("Notifications.membersReaching")(function* (
 			and(
 				eq(membership.workspaceId, place.workspaceId),
 				approvalRecipients
-					? inArray(member.id, approvalRecipients)
-					: sql`${member.id} in (${membersReachingProject(sql`${place.projectId}::uuid`)})`,
+					? among(member.id, approvalRecipients)
+					: sql`${member.id} in (${membersReachingProject(sql`${place.projectId}`)})`,
 			),
 		);
 });
 
 /** `nothing` while `override` is muted, else null. */
 function mutedOf(override: { mutedUntil: AnyColumn }, now: Date): SQL<NotificationLevel | null> {
-	return sql`case when ${override.mutedUntil} > ${now} then 'nothing' end`;
+	return sql`case when ${override.mutedUntil} > ${now.getTime()} then 'nothing' end`;
 }
 
 function exists(subquery: SQL): SQL<boolean> {
-	return sql<boolean>`exists (${subquery})`;
+	return sql<boolean>`exists (${subquery})`.mapWith(Boolean);
 }
 
 /** Whether `member` would be notified now of something they care about for `reason`. */

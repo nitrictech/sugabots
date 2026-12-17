@@ -8,7 +8,6 @@
 		"typecheck": "tsc --noEmit"
 	},
 	"dependencies": {
-		"@effect/platform-node": "catalog:",
 		"@sugabots/contracts": "workspace:*",
 		"@sugabots/core": "workspace:*",
 		"@sugabots/errors": "workspace:*",

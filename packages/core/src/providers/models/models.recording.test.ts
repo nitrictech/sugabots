@@ -7,7 +7,7 @@ import { seedMember, seedWorkspace } from "../../authentication/seed.test-suppor
 import { withImages } from "../../chats/tools/images.ts";
 import { effectRunner } from "../../database/database.ts";
 import { providerModel } from "../../database/schema.ts";
-import { noDatabase, onDatabase, runOnPostgres } from "../../database/testing.ts";
+import { noDatabase, onDatabase, runOnDatabase } from "../../database/testing.ts";
 import type { ProviderIdentity } from "../model-providers/dialects/index.ts";
 import { IMAGE_MOVED_NOTE } from "../model-providers/dialects/tool-images.ts";
 import { ModelProviderStore } from "../model-providers/model-provider-store.ts";
@@ -930,24 +930,24 @@ describe("recorded thinking paths", () => {
 	});
 });
 
-describe.skipIf(!process.env.DATABASE_URL)("a workspace's per-model Thinking switch", () => {
+describe("a workspace's per-model Thinking switch", () => {
 	it.each([
 		["anthropic", "claude-sonnet-4-6", "thinking"],
 		["openai", "gpt-5", "reasoning"],
 		["gemini", "gemini-2.5-flash", "generationConfig.thinkingConfig"],
 	] as const)("honors disabledCapabilities for %s", async (builtIn, modelId, field) => {
-		const store = await runOnPostgres(
+		const store = await runOnDatabase(
 			Effect.provide(ModelProviderStore.Service, ModelProviderStore.layer),
 		);
 		const workspaceId = await seedWorkspace();
 		const memberId = await seedMember(workspaceId, "admin");
-		const provider = await runOnPostgres(
+		const provider = await runOnDatabase(
 			store.create(workspaceId, {
 				createdById: memberId,
 				provider: { builtIn, apiKey: "test-key" },
 			}),
 		);
-		await runOnPostgres(store.update(workspaceId, provider.id, { active: true }, memberId));
+		await runOnDatabase(store.update(workspaceId, provider.id, { active: true }, memberId));
 		const [modelRow] = await onDatabase((db) =>
 			db
 				.insert(providerModel)
@@ -971,7 +971,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a workspace's per-model Thinking swi
 		);
 
 		await answer(model, { ...input, workspaceId, model: modelId });
-		await runOnPostgres(
+		await runOnDatabase(
 			store.updateModel(workspaceId, provider.id, modelRow.id, {
 				disabledCapabilities: ["thinking"],
 			}),

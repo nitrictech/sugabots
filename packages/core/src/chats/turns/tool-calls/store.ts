@@ -10,7 +10,7 @@ import type {
 import { ApprovalRefused } from "@sugabots/contracts/errors/proofs";
 import { type UserText, userText } from "@sugabots/errors";
 import { and, desc, eq, inArray, isNotNull, type SQL, sql } from "drizzle-orm";
-import { Context, DateTime, Effect, Layer } from "effect";
+import { Array as Arr, Context, DateTime, Effect, Layer } from "effect";
 import {
 	type Database,
 	query,
@@ -27,6 +27,7 @@ import {
 	toolCall,
 	turn,
 } from "../../../database/schema.ts";
+import { among } from "../../../database/sql.ts";
 import type { ResolvedTargets } from "../../../operations/operation.ts";
 import { checkConnectorCallSettings } from "../../../proofs/can-use-connector.ts";
 import type { RunsTurn } from "../../../proofs/runs-turn.ts";
@@ -61,7 +62,7 @@ import {
  * The only writer of `tool_call`: what a bot's reply asked a tool, whether
  * a member allowed it, and what it got.
  *
- * Each command locks the call, asks `lifecycle.ts` what the command makes of
+ * Each command reads the call, asks `lifecycle.ts` what the command makes of
  * it, writes that and emits it, in one transaction. A command the lifecycle
  * refuses writes nothing.
  *
@@ -201,7 +202,7 @@ export const make = Effect.gen(function* () {
 	const { emit } = yield* ChatEvents.Service;
 	const admission = yield* WorkAdmission.Service;
 
-	/** Applies `event` to a locked call and writes the result. `undefined` when the lifecycle refuses. */
+	/** Applies `event` to a call read in the transaction and writes the result. `undefined` when the lifecycle refuses. */
 	const apply = Effect.fn("ToolCallStore.apply")(function* (
 		row: ToolCallRow,
 		event: ToolCallEvent,
@@ -235,7 +236,7 @@ export const make = Effect.gen(function* () {
 				"open",
 				transaction(
 					Effect.gen(function* () {
-						yield* holdRunningTurn(runsTurn, "share");
+						yield* holdRunningTurn(runsTurn);
 						const startedAt = yield* DateTime.nowAsDate;
 						const [row] = yield* query((db) =>
 							db
@@ -273,7 +274,7 @@ export const make = Effect.gen(function* () {
 				"sent",
 				transaction(
 					Effect.gen(function* () {
-						yield* holdRunningTurn(runsTurn, "update");
+						yield* holdRunningTurn(runsTurn);
 						const [row] = yield* query((db) =>
 							db
 								.select()
@@ -314,7 +315,7 @@ export const make = Effect.gen(function* () {
 				"claim",
 				transaction(
 					Effect.gen(function* () {
-						yield* holdRunningTurn(runsTurn, "share");
+						yield* holdRunningTurn(runsTurn);
 						const claimed = yield* query((db) =>
 							db
 								.update(toolCall)
@@ -324,7 +325,7 @@ export const make = Effect.gen(function* () {
 										eq(toolCall.id, callId),
 										eq(toolCall.turnId, runsTurn.turn.value),
 										eq(toolCall.status, "running"),
-										sql`${toolCall.sentInExecution} is distinct from ${runsTurn.execution}`,
+										sql`${toolCall.sentInExecution} is not ${runsTurn.execution}`,
 									),
 								)
 								.returning({ id: toolCall.id }),
@@ -339,7 +340,7 @@ export const make = Effect.gen(function* () {
 				"interrupt",
 				transaction(
 					Effect.gen(function* () {
-						yield* holdRunningTurn(runsTurn, "share");
+						yield* holdRunningTurn(runsTurn);
 						const row = yield* lockedCall(
 							and(eq(toolCall.id, callId), eq(toolCall.turnId, runsTurn.turn.value)),
 						);
@@ -360,7 +361,7 @@ export const make = Effect.gen(function* () {
 				"close",
 				transaction(
 					Effect.gen(function* () {
-						yield* holdRunningTurn(runsTurn, "share");
+						yield* holdRunningTurn(runsTurn);
 						const row = yield* lockedCall(
 							and(eq(toolCall.id, toolCallId), eq(toolCall.turnId, runsTurn.turn.value)),
 						);
@@ -389,38 +390,40 @@ export const make = Effect.gen(function* () {
 						if (approvals.length === 0) return;
 						const askedAt = yield* DateTime.nowAsDate;
 						const fresh = approvals.filter((call) => !call.reopen);
-						const rows =
-							fresh.length === 0
-								? []
-								: yield* query((db) =>
-										db
-											.insert(toolCall)
-											.values(
-												fresh.map((approval) => ({
-													id: approval.id,
-													chatId: reply.chatId,
-													messageId: reply.messageId,
-													turnId: reply.turnId,
-													step: approval.step,
-													tool: approval.tool,
-													sdkToolCallId: approval.sdkToolCallId,
-													approvalId: approval.approvalId,
-													approvalStatus: "pending" as const,
-													approvalReason: approval.reason ?? null,
-													approvalComputerProjectId: approval.computerProjectId ?? null,
-													approvalResolvedTargets: approval.resolvedTargets ?? null,
-													approvalConnectorAccess: approval.connectorAccess ?? null,
-													approvalAskedAt: askedAt,
-													...bindingColumns(approval.binding),
-													input: boundedJson(approval.input),
-													executionInput: asRecordedJson(approval.input),
-													status: "awaiting_approval" as const,
-													writeOrDelete: approval.writeOrDelete,
-													atOffset: approval.atOffset,
-												})),
-											)
-											.returning(),
-									);
+						const rows = yield* Effect.map(
+							Effect.forEach(Arr.chunksOf(fresh, APPROVALS_PER_INSERT), (group) =>
+								query((db) =>
+									db
+										.insert(toolCall)
+										.values(
+											group.map((approval) => ({
+												id: approval.id,
+												chatId: reply.chatId,
+												messageId: reply.messageId,
+												turnId: reply.turnId,
+												step: approval.step,
+												tool: approval.tool,
+												sdkToolCallId: approval.sdkToolCallId,
+												approvalId: approval.approvalId,
+												approvalStatus: "pending" as const,
+												approvalReason: approval.reason ?? null,
+												approvalComputerProjectId: approval.computerProjectId ?? null,
+												approvalResolvedTargets: approval.resolvedTargets ?? null,
+												approvalConnectorAccess: approval.connectorAccess ?? null,
+												approvalAskedAt: askedAt,
+												...bindingColumns(approval.binding),
+												input: boundedJson(approval.input),
+												executionInput: asRecordedJson(approval.input),
+												status: "awaiting_approval" as const,
+												writeOrDelete: approval.writeOrDelete,
+												atOffset: approval.atOffset,
+											})),
+										)
+										.returning(),
+								),
+							),
+							Arr.flatten,
+						);
 						for (const approval of approvals.filter((call) => call.reopen)) {
 							const row = yield* lockedCall(
 								and(
@@ -513,13 +516,12 @@ export const make = Effect.gen(function* () {
 						FenceRefusal,
 						Database | Transaction
 					> {
-						// Settlement locks the automation run before it locks any turn.
 						const refused = yield* admission.refusal({ turnId: runsTurn.turn.value });
 						if (refused === "chatUnavailable") return refusedExecution("The chat is unavailable");
 						if (refused === "automationEnded") {
 							return refusedExecution("The automation run takes no more work");
 						}
-						yield* holdRunningTurn(runsTurn, "update");
+						yield* holdRunningTurn(runsTurn);
 						const [scope] = yield* query((db) =>
 							db
 								.select({
@@ -593,12 +595,11 @@ export const make = Effect.gen(function* () {
 								.from(toolCall)
 								.where(
 									and(
-										inArray(toolCall.turnId, [...turnIds]),
+										among(toolCall.turnId, turnIds),
 										inArray(toolCall.status, [...UNFINISHED_STATUSES]),
 									),
 								)
-								.orderBy(toolCall.createdAt, toolCall.id)
-								.for("update"),
+								.orderBy(toolCall.createdAt, toolCall.id),
 						);
 						const abandoned = yield* Effect.forEach(unfinished, (row) =>
 							apply(
@@ -637,8 +638,7 @@ export const make = Effect.gen(function* () {
 										approvalId === undefined ? undefined : eq(toolCall.approvalId, approvalId),
 									),
 								)
-								.orderBy(toolCall.createdAt, toolCall.id)
-								.for("update"),
+								.orderBy(toolCall.createdAt, toolCall.id),
 						);
 						const withdrawn = yield* Effect.forEach(pending, (row) =>
 							apply(row, ToolCallEvent.Abandon(ending)),
@@ -667,12 +667,7 @@ export const make = Effect.gen(function* () {
 										error: toolCall.error,
 									})
 									.from(toolCall)
-									.where(
-										and(
-											eq(toolCall.turnId, turnId),
-											inArray(toolCall.approvalId, [...approvalIds]),
-										),
-									),
+									.where(and(eq(toolCall.turnId, turnId), among(toolCall.approvalId, approvalIds))),
 					),
 					(rows) =>
 						new Map(
@@ -697,6 +692,9 @@ export const layer = processLayer(Layer.effect(Service, make));
 
 /** Stored inputs and outputs are cut at this many characters of JSON. */
 const MAX_STORED_JSON_CHARACTERS = 64_000;
+
+/** Approvals in one insert: about twenty bound columns each keep it under SQLite's 100 parameters. */
+const APPROVALS_PER_INSERT = 4;
 
 type ToolCallOutcome = { output: unknown } | { error: UserText };
 
@@ -754,7 +752,7 @@ function boundedJson(value: unknown): JsonValue {
 
 export const replayWrittenFile = (fence: FencedProof, toolCallId: string) =>
 	Effect.gen(function* () {
-		const { receipt } = yield* fileWriteCall(fence, toolCallId, false);
+		const { receipt } = yield* fileWriteCall(fence, toolCallId);
 		if (receipt) yield* transaction(holdTurnForToolWrite(fence));
 		return receipt;
 	});
@@ -773,8 +771,8 @@ export const commitWrittenFile = <E>(
 	transaction(
 		Effect.gen(function* () {
 			yield* holdTurnForToolWrite(fence);
-			// Lock the call before changing any file so concurrent retries share one receipt.
-			const { receipt: replay } = yield* fileWriteCall(fence, toolCallId, true);
+			// Read in the same transaction as the write, so concurrent retries share one receipt.
+			const { receipt: replay } = yield* fileWriteCall(fence, toolCallId);
 			if (replay) return { receipt: replay, usedContent: false };
 
 			const receipt = yield* write;
@@ -791,22 +789,21 @@ export const commitWrittenFile = <E>(
 const fileWriteCallScope = (fence: FencedProof, toolCallId: string) =>
 	and(eq(toolCall.id, toolCallId), eq(toolCall.turnId, fence.turn.value));
 
-const fileWriteCall = (fence: FencedProof, toolCallId: string, lock: boolean) =>
+const fileWriteCall = (fence: FencedProof, toolCallId: string) =>
 	Effect.gen(function* () {
-		const [row] = yield* query((db) => {
-			const select = db
+		const [row] = yield* query((db) =>
+			db
 				.select({ receipt: toolCall.writtenFileReceipt })
 				.from(toolCall)
-				.where(fileWriteCallScope(fence, toolCallId));
-			return lock ? select.for("update") : select;
-		});
+				.where(fileWriteCallScope(fence, toolCallId)),
+		);
 		if (!row) return yield* new ApprovalRefused();
 		return row;
 	});
 
 const lockedCall = (condition: SQL | undefined) =>
 	Effect.map(
-		query((db) => db.select().from(toolCall).where(condition).limit(1).for("update")),
+		query((db) => db.select().from(toolCall).where(condition).limit(1)),
 		([row]) => row,
 	);
 

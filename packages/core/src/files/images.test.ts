@@ -14,7 +14,7 @@ import { seedPage, seedProjectChat } from "../authentication/seed.test-support.t
 import { BlobStore } from "../blob-store/blob-store.ts";
 import { query } from "../database/database.ts";
 import { blobDeletion, fileVersion } from "../database/schema.ts";
-import { closeDatabase, onDatabase, runOnPostgres } from "../database/testing.ts";
+import { closeDatabase, onDatabase, runOnDatabase } from "../database/testing.ts";
 import { type CallOperation, servedOperations } from "../operations/testing.ts";
 import type { MemberSession } from "../principal.ts";
 import { proveCanEditFile } from "../proofs/can-edit-file.ts";
@@ -34,7 +34,7 @@ import { versionKey } from "./versions.ts";
 
 /**
  * The images a file members edit live keeps, kept and read through their
- * operations against Postgres and the blob store, as members keep them from
+ * operations against SQLite and the blob store, as members keep them from
  * their editors. The world is `buildWorld`'s: Ed (an editor) and Vi (a viewer)
  * are in the project J, which Pub leads, and Erin isn't.
  */
@@ -61,7 +61,7 @@ const SVG_WITH_HTML = Buffer.from(
 	'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><foreignObject width="1" height="1"><p xmlns="http://www.w3.org/1999/xhtml">Hi</p></foreignObject></svg>',
 );
 
-describe.skipIf(!process.env.DATABASE_URL)("the images a file keeps, against Postgres", () => {
+describe("the images a file keeps", () => {
 	let a: World["a"];
 	let call: CallOperation;
 	let ed: MemberSession;
@@ -80,7 +80,7 @@ describe.skipIf(!process.env.DATABASE_URL)("the images a file keeps, against Pos
 	/** A markdown file Pub made in a new chat in J, holding `content`. */
 	const markdownFile = async (content = "# Plan") =>
 		(
-			await runOnPostgres(
+			await runOnDatabase(
 				Files.seedWrittenFile(
 					{ botId: a.pub.id, chatId: await seedProjectChat(a.workspace, a.project, a.ed) },
 					{ kind: "markdown", title: "Launch plan", content },
@@ -91,7 +91,7 @@ describe.skipIf(!process.env.DATABASE_URL)("the images a file keeps, against Pos
 	/** A deck Pub made in a new chat in J, holding a title slide. */
 	const deckFile = async () =>
 		(
-			await runOnPostgres(
+			await runOnDatabase(
 				Files.seedWrittenFile(
 					{ botId: a.pub.id, chatId: await seedProjectChat(a.workspace, a.project, a.ed) },
 					{
@@ -121,7 +121,7 @@ describe.skipIf(!process.env.DATABASE_URL)("the images a file keeps, against Pos
 
 	/** The keys of the images the blob store holds for the file. */
 	const keptKeys = (fileId: string) =>
-		runOnPostgres(
+		runOnDatabase(
 			Effect.flatMap(BlobStore.Service, (blobs) =>
 				blobs.list(BlobStore.key("files", fileId, "images")),
 			).pipe(Effect.map((entries) => entries.map((entry) => entry.key))),
@@ -182,7 +182,7 @@ describe.skipIf(!process.env.DATABASE_URL)("the images a file keeps, against Pos
 			contentType: "image/png",
 			size: MAX_FILE_IMAGES_BYTES - GIF.byteLength,
 		};
-		const nearlyFull = await runOnPostgres(
+		const nearlyFull = await runOnDatabase(
 			Effect.map(
 				BlobStore.Service,
 				(blobs): BlobStore.Interface => ({
@@ -191,14 +191,14 @@ describe.skipIf(!process.env.DATABASE_URL)("the images a file keeps, against Pos
 				}),
 			),
 		);
-		const images = await runOnPostgres(
+		const images = await runOnDatabase(
 			FileImages.make.pipe(
 				Effect.provide(ChatFileStore.layer),
 				Effect.provideService(BlobStore.Service, nearlyFull),
 			),
 		);
 		const keepIn = (type: "image/png" | "image/gif", bytes: Uint8Array) =>
-			runOnPostgres(
+			runOnDatabase(
 				named(ed, fileId, (member, file) =>
 					proveReachesFile(member, file).pipe(
 						Effect.flatMap(proveCanEditFile),
@@ -385,7 +385,7 @@ describe.skipIf(!process.env.DATABASE_URL)("the images a file keeps, against Pos
 		);
 
 		const pdf = await call(vi, "files.downloadPdf", { fileId });
-		await runOnPostgres(
+		await runOnDatabase(
 			Effect.flatMap(BlobStore.Service, (blobs) =>
 				blobs.deletePrefix(BlobStore.key("files", fileId, "images")),
 			),
@@ -415,7 +415,7 @@ describe.skipIf(!process.env.DATABASE_URL)("the images a file keeps, against Pos
 	 * writing one that shows an image kept since would.
 	 */
 	const writeLastVersion = (fileId: string, content: string) =>
-		runOnPostgres(
+		runOnDatabase(
 			Effect.gen(function* () {
 				const blobs = yield* BlobStore.Service;
 				const [version] = yield* query((db) =>

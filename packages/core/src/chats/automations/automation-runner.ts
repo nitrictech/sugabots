@@ -12,7 +12,6 @@ import { processLayer, Tier } from "../../tiers.ts";
 import { ChatStore } from "../store/store.ts";
 import { Turns } from "../turns/turns.ts";
 import { makeAcceptTrigger } from "./acceptance.ts";
-import { lockTriggers } from "./automation.ts";
 import type { AutomationRun } from "./automation.workflow.ts";
 import { latestMissedAndNextOccurrence } from "./schedule.ts";
 import { AutomationStore } from "./store.ts";
@@ -49,7 +48,6 @@ export const make = Effect.gen(function* () {
 			"runDueRoutine",
 			transaction(
 				Effect.gen(function* () {
-					yield* lockTriggers(scope.automationId);
 					const now = yield* DateTime.nowAsDate;
 					const due = yield* store.lockDueRoutine(now, scope, triggerId);
 					if (due?.settings.kind !== "routine") return undefined;
@@ -120,7 +118,6 @@ export const make = Effect.gen(function* () {
 						if (retry) return "retry" as const;
 						yield* transaction(
 							Effect.gen(function* () {
-								yield* lockTriggers(scope.automationId);
 								const current = yield* store.lockDueRoutine(
 									yield* DateTime.nowAsDate,
 									scope,

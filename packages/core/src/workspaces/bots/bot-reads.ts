@@ -65,7 +65,7 @@ export const botMembers = (botId: string) =>
 				email: member.email,
 				image: member.image,
 				removable: sql<boolean>`${not(inArray(membership.role, [...ADMINISTERING_WORKSPACE_ROLES]))}
-					and ${bot.createdById} is distinct from ${botMember.memberId}`,
+					and ${bot.createdById} is not ${botMember.memberId}`.mapWith(Boolean),
 			})
 			.from(botMember)
 			.innerJoin(bot, eq(bot.id, botMember.botId))
@@ -85,7 +85,10 @@ export const botMembers = (botId: string) =>
 /** What a bot is shown with: its row, whether `actor` pinned it, whether they belong to it, its default project and who added it. */
 const shownColumns = (actor: Actor) => ({
 	bot,
-	hasMember: sql<boolean>`case when ${bot.visibility} = 'private' then ${isBotMember(bot.id, actor.memberId)} else false end`,
+	hasMember:
+		sql<boolean>`case when ${bot.visibility} = 'private' then ${isBotMember(bot.id, actor.memberId)} else false end`.mapWith(
+			Boolean,
+		),
 	pinned: pinnedBy(bot.id, actor.memberId),
 	defaultProjectId: defaultProjectIdOf(bot.id),
 	createdBy: creatorOf(bot),

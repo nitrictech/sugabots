@@ -9,14 +9,12 @@ import {
 import { Context, Effect, Layer } from "effect";
 import { processLayer, Tier } from "../../tiers.ts";
 import type { CommittedEvent } from "./outbox.ts";
-import { type EventRelay, postgresEventRelay } from "./relay.ts";
-import { EventStore } from "./store.ts";
 
 /**
  * Publish and fan-out for live updates, in order within each stream.
  *
- * The bus sends events to local subscribers and hands them to the relay for
- * other processes. It delivers events from the relay to the same subscribers.
+ * One object holds the database and runs every workflow that changes it, so
+ * the bus needs no relay: what commits here is heard here.
  */
 
 export interface Interface {
@@ -26,7 +24,7 @@ export interface Interface {
 	publishCommitted(events: CommittedEvent[]): Promise<void>;
 	subscribe(stream: EventStream, options?: SubscribeOptions): AsyncIterable<Delivery>;
 	/**
-	 * Stops listening to other processes and ends every subscription here.
+	 * Ends every subscription.
 	 *
 	 * Ending them is what lets the process stop. A subscriber parks forever
 	 * waiting for the next event, and behind each one is an open response
@@ -40,21 +38,11 @@ export class Service extends Context.Service<Service, Interface>()("@sugabots/co
 	declare readonly [Tier]: "process";
 }
 
-/**
- * The process's bus, over the event store and relayed to the other processes
- * through Postgres: every process runs workflows, so what one writes the
- * others must hear about. Closed when the layer's scope is.
- */
-export const make = Effect.gen(function* () {
-	const store = yield* EventStore.Service;
-	const runFork = Effect.runForkWith(yield* Effect.context<never>());
-	const log = (message: string, cause: unknown) => void runFork(Effect.logError(message, cause));
-	const relay = yield* postgresEventRelay(store, { log });
-	return yield* Effect.acquireRelease(
-		Effect.sync(() => inProcess({ relay, log })),
-		(bus) => Effect.promise(() => bus.close()),
-	);
-});
+/** The process's bus, closed when the layer's scope is. */
+export const make = Effect.acquireRelease(
+	Effect.sync(() => inProcess()),
+	(bus) => Effect.promise(() => bus.close()),
+);
 
 export const layer = processLayer(Layer.effect(Service, make));
 
@@ -81,55 +69,17 @@ interface Subscriber {
 }
 
 interface InProcessOptions {
-	/** Without one, deliveries stay in this process: right for tests, wrong for a server. */
-	relay?: EventRelay;
 	maxBuffered?: number;
-	log?: (message: string, cause: unknown) => void;
 }
 
-/** The bus in this process, with `relay` carrying its deliveries to other processes. */
-export function inProcess({
-	relay,
-	maxBuffered = MAX_BUFFERED,
-	log = console.error,
-}: InProcessOptions = {}): Interface {
+/**
+ * The bus in this process. Each publish hands its events to every subscriber
+ * before it returns, so subscribers receive a stream's events in the order
+ * they were published.
+ */
+export function inProcess({ maxBuffered = MAX_BUFFERED }: InProcessOptions = {}): Interface {
 	const streams = new Map<EventStream, Set<Subscriber>>();
 	let closed = false;
-
-	// Failing to tell the other processes must not fail the publish: the change
-	// is committed and this process's subscribers have it.
-	const broadcast = relay
-		? (stream: EventStream, delivery: Delivery) =>
-				relay
-					.broadcast(stream, delivery)
-					.catch((cause) => log("Relaying an event to other processes failed", cause))
-		: async () => {};
-	const listening = relay ? superviseListening(relay, deliver, log) : undefined;
-
-	/**
-	 * One publish at a time per stream.
-	 *
-	 * Subscribers, here and in other processes, receive a stream's events in
-	 * the order they were published, because each waits for the relay to send
-	 * the one before it.
-	 */
-	const publishing = new Map<EventStream, Promise<void>>();
-
-	function serialize(stream: EventStream, publishOne: () => Promise<void>): Promise<void> {
-		const done = (publishing.get(stream) ?? Promise.resolve()).then(publishOne, publishOne);
-		// The queue holds a promise that never rejects, so one failed publish
-		// does not reject every publish queued behind it.
-		const queued = done.catch(() => {});
-		publishing.set(stream, queued);
-
-		void queued.then(() => {
-			if (publishing.get(stream) === queued) {
-				publishing.delete(stream);
-			}
-		});
-
-		return done;
-	}
 
 	function deliver(stream: EventStream, delivery: Delivery): void {
 		for (const subscriber of streams.get(stream) ?? []) {
@@ -149,26 +99,14 @@ export function inProcess({
 	}
 
 	return {
-		publish(stream, event) {
-			return serialize(stream, async () => {
-				const delivery: Delivery = { event };
-				deliver(stream, delivery);
-				// Inside the serialised publish so this stream's notices leave in
-				// the order its events were published.
-				await broadcast(stream, delivery);
-			});
+		async publish(stream, event) {
+			deliver(stream, { event });
 		},
 
 		async publishCommitted(events) {
-			await Promise.all(
-				events.map((committed) =>
-					serialize(committed.stream, async () => {
-						const delivery: Delivery = { seq: committed.seq, event: committed.event };
-						deliver(committed.stream, delivery);
-						await broadcast(committed.stream, delivery);
-					}),
-				),
-			);
+			for (const { stream, seq, event } of events) {
+				deliver(stream, { seq, event });
+			}
 		},
 
 		async close() {
@@ -178,7 +116,6 @@ export function inProcess({
 					subscriber.wake?.();
 				}
 			}
-			await listening?.stop();
 		},
 
 		async *subscribe(stream, { signal } = {}) {
@@ -207,67 +144,6 @@ export function inProcess({
 					streams.delete(stream);
 				}
 			}
-		},
-	};
-}
-
-/** The wait before the first retry of listening to other processes, doubled after each failure. */
-const FIRST_LISTEN_RETRY_MS = 1000;
-const MAX_LISTEN_RETRY_MS = 60_000;
-
-/**
- * Listens to other processes through `relay`, retrying a start that fails,
- * its probe included, with a doubling wait, until it starts or `stop` is
- * called. A failure is often brief, such as Postgres restarting while the
- * process starts, so the process serves its own events meanwhile and joins
- * the others once it can, rather than staying alone until it restarts. Once
- * listening, the relay replaces a dropped connection itself.
- */
-function superviseListening(
-	relay: EventRelay,
-	receive: (stream: EventStream, delivery: Delivery) => void,
-	log: (message: string, cause: unknown) => void,
-): { stop(): Promise<void> } {
-	let stopped = false;
-	let stopListening: (() => Promise<void>) | undefined;
-	let cancelWait = () => {};
-
-	const waitToRetry = (milliseconds: number) =>
-		new Promise<void>((resolve) => {
-			const timer = setTimeout(resolve, milliseconds);
-			cancelWait = () => {
-				clearTimeout(timer);
-				resolve();
-			};
-		});
-
-	const starting = (async () => {
-		for (
-			let wait = FIRST_LISTEN_RETRY_MS;
-			!stopped;
-			wait = Math.min(wait * 2, MAX_LISTEN_RETRY_MS)
-		) {
-			try {
-				stopListening = await relay.listen(receive);
-				return;
-			} catch (cause) {
-				// Stopped while this start was under way: there is nothing to wait for.
-				if (stopped) return;
-				log(
-					`Listening for other processes' events failed; live updates are local only until it starts. Trying again in ${wait / 1000} s`,
-					cause,
-				);
-				await waitToRetry(wait);
-			}
-		}
-	})();
-
-	return {
-		async stop() {
-			stopped = true;
-			cancelWait();
-			await starting;
-			await stopListening?.();
 		},
 	};
 }

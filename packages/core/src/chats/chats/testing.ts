@@ -1,4 +1,4 @@
-import { runOnPostgres } from "../../database/testing.ts";
+import { runOnDatabase } from "../../database/testing.ts";
 import type { AsMember } from "../../operations/chats/testing.ts";
 import { defaultProjectOf } from "../../workspaces/projects/project-reads.ts";
 
@@ -11,7 +11,7 @@ export async function startBotChat(
 	input: { botId: string; messageId: string; content: string },
 ) {
 	return chats.startProjectChat({
-		projectId: await runOnPostgres(defaultProjectOf(input.botId)),
+		projectId: await runOnDatabase(defaultProjectOf(input.botId)),
 		retryKey: input.messageId,
 		message: input.content,
 	});

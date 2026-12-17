@@ -22,7 +22,7 @@ import {
 /**
  * The turn workflow on its own, on the memory engine: the order of its
  * steps, when it authenticates, how it waits for approvals, retries and ends.
- * What each step does is a fake; the files beside this one run real steps on Postgres.
+ * What each step does is a fake; the files beside this one run real steps on SQLite.
  */
 
 type TurnRequest = Turns.TurnRequests.TurnRequest;

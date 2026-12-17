@@ -486,7 +486,8 @@ export const make = Effect.gen(function* () {
 							db
 								.select({ id: placedChat.id, workspace: placedChat.workspaceId })
 								.from(placedChat)
-								.where(eq(placedChat.id, chatId))
+								// Ids are stored lowercase, and SQLite compares text exactly.
+								.where(eq(placedChat.id, chatId.toLowerCase()))
 								.limit(1),
 						).pipe(Effect.map(([row]) => row)),
 					)
@@ -593,10 +594,20 @@ export const make = Effect.gen(function* () {
 						if (event.type === "session.ended") {
 							return endsSession(event, principal) ? END : SKIP;
 						}
+						const before = current;
 						if (event.type === "reach.changed" && !(yield* proveForSending(delivery.seq)))
 							return END;
 						const heard = yield* heardBy(current, audience, projects);
 						if (heard === "heard") return sent;
+						// A bot or project deleted since is in no proof made now, so whoever
+						// reached it when they last proved hears that it is gone.
+						if (
+							event.type === "reach.changed" &&
+							heard === "unknown" &&
+							(yield* heardBy(before, audience, projects)) === "heard"
+						) {
+							return sent;
+						}
 						if (heard === "unheard" || (audience && gone.has(idOf(audience)))) return SKIP;
 						if (!(yield* proveForSending())) return END;
 						const heardNow = yield* heardBy(current, audience, projects);

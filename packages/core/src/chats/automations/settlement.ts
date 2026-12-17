@@ -23,7 +23,7 @@ import { ChatEvent } from "../events.ts";
 import { ChatStore } from "../store/store.ts";
 import { Turns } from "../turns/turns.ts";
 import { Automation, type AutomationRun } from "./automation.workflow.ts";
-import { lockAutomationSettlement, lockAutomationSettlementOf } from "./execution.ts";
+import { runIdOfChat } from "./execution.ts";
 import { AutomationRuns } from "./runs.ts";
 import { AutomationStore, endingAfter, endingOf } from "./store.ts";
 
@@ -103,7 +103,7 @@ export const make = Effect.gen(function* () {
 	const settle = (chatId: string, options: { outcome?: Turns.Ended; announce?: boolean } = {}) =>
 		transaction(
 			Effect.gen(function* () {
-				const runId = yield* lockAutomationSettlementOf(chatId);
+				const runId = yield* runIdOfChat(chatId);
 				if (!runId) return;
 				const run = yield* runningRun(runId);
 				if (!run) return;
@@ -193,7 +193,6 @@ export const make = Effect.gen(function* () {
 						const error = UserText.unchecked(
 							`The automation run stopped unexpectedly. Reference: ${referenceId}.`,
 						);
-						yield* lockAutomationSettlement(run.runId);
 						const chatId = yield* runChatOf(run.runId);
 						if (chatId) {
 							yield* settle(chatId, {
@@ -395,7 +394,7 @@ const runChatOf = (runId: string) =>
 const stillBusy = (chatId: string, ending: boolean) =>
 	Effect.map(
 		query((db) =>
-			db.execute<{ busy: boolean }>(
+			db.all<{ busy: number }>(
 				sql`select (
 					exists (
 						select 1 from ${turn}
@@ -405,10 +404,9 @@ const stillBusy = (chatId: string, ending: boolean) =>
 					)
 					${ending ? sql`` : sql`or ${Turns.automationBusyIn(sql`${chatId}`)}`}
 				) as busy`,
-				"objects",
 			),
 		),
-		([row]) => row?.busy ?? false,
+		([row]) => Boolean(row?.busy),
 	);
 
 /**

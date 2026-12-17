@@ -12,7 +12,7 @@ import { aChatAwaitingReply } from "@sugabots/core/chats/turns/testing";
 import { Turns } from "@sugabots/core/chats/turns/turns";
 import type { CommittedEvent } from "@sugabots/core/database/events/outbox";
 import { bot, turn, workspace } from "@sugabots/core/database/schema";
-import { closeDatabase, onDatabase, runOnPostgres } from "@sugabots/core/database/testing";
+import { closeDatabase, onDatabase, runOnDatabase } from "@sugabots/core/database/testing";
 import { asMember } from "@sugabots/core/operations/chats/testing";
 import { Egress } from "@sugabots/core/providers/network/egress";
 import { unimplemented } from "@sugabots/core/testing";
@@ -20,7 +20,7 @@ import { eq } from "drizzle-orm";
 import { Context } from "effect";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-	botLoopOnPostgres,
+	botLoopOnDatabase,
 	calling,
 	callsOf,
 	enableWebSearch,
@@ -32,14 +32,14 @@ import {
 } from "./testing.ts";
 
 /**
- * The web tools through the bot loop on Postgres: web_fetch and web_search
+ * The web tools through the bot loop on SQLite: web_fetch and web_search
  * through egress, what the model is given back, and when a run's calls wait
  * for approval or are refused.
  */
-describe.skipIf(!process.env.DATABASE_URL)("a turn's web tools, against Postgres", async () => {
+describe("a turn's web tools", async () => {
 	const delivered: CommittedEvent[] = [];
 	let afterCommit: ((events: readonly CommittedEvent[]) => Promise<void>) | undefined;
-	const loop = await botLoopOnPostgres(delivered, async (events) => afterCommit?.(events));
+	const loop = await botLoopOnDatabase(delivered, async (events) => afterCommit?.(events));
 	const chatsAs = (memberId: string) => asMember(loop.call, memberId);
 	let chatId: string;
 	let workspaceId: string;
@@ -176,7 +176,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's web tools, against Postgres
 					}),
 				);
 				const started = await seedRun(workspaceId, automationId, selected.id, source);
-				await runOnPostgres(
+				await runOnDatabase(
 					Context.get(loop.services, Turns.Service).ask({
 						chatId: started.chat,
 						botId: selected.id,
@@ -363,7 +363,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's web tools, against Postgres
 			);
 			const automation = await seedAutomation(workspaceId, assistant.defaultProject);
 			const started = await seedRun(workspaceId, automation, assistant.id, "webhook");
-			await runOnPostgres(
+			await runOnDatabase(
 				Context.get(loop.services, Turns.Service).ask({
 					chatId: started.chat,
 					botId: assistant.id,
@@ -415,7 +415,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's web tools, against Postgres
 			await onDatabase((db) => db.update(bot).set({ model: "m" }).where(eq(bot.id, assistant.id)));
 			const automation = await seedAutomation(workspaceId, assistant.defaultProject);
 			const started = await seedRun(workspaceId, automation, assistant.id, trigger);
-			await runOnPostgres(
+			await runOnDatabase(
 				Context.get(loop.services, Turns.Service).ask({
 					chatId: started.chat,
 					botId: assistant.id,

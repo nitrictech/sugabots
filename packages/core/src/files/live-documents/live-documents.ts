@@ -109,7 +109,7 @@ import { changedTo, type Refused } from "./suggestions.ts";
  * schema can't hold it.
  *
  * A file becomes live the first time a member opens it, starting from its
- * last version. PostgreSQL keeps its shared state with the file. A bot's
+ * last version. The database keeps its shared state with the file. A bot's
  * change commits that state with its receipt, and each new version is
  * the live document's text as the change left it (see `files.ts`).
  */
@@ -230,6 +230,8 @@ export const make = Effect.gen(function* () {
 			),
 		);
 	const unsaved = new Map<string, Uint8Array>();
+	// The object's storage transactions run one at a time, so the file row read inside one
+	// stays as read until it commits: the transaction holds the file.
 	const lockFile = (id: string) =>
 		query((db) =>
 			db
@@ -240,8 +242,7 @@ export const make = Effect.gen(function* () {
 					kind: file.kind,
 				})
 				.from(file)
-				.where(eq(file.id, id))
-				.for("update"),
+				.where(eq(file.id, id)),
 		);
 	const stored = (id: string) =>
 		query((db) =>
@@ -282,7 +283,7 @@ export const make = Effect.gen(function* () {
 					.where(
 						and(
 							eq(fileLiveState.fileId, id),
-							sql`octet_length(${fileLiveState.state}) >= ${bytes.byteLength}`,
+							sql`length(${fileLiveState.state}) >= ${bytes.byteLength}`,
 						),
 					)
 					.returning({ id: fileLiveState.fileId }),

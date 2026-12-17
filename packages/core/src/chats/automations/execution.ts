@@ -1,9 +1,11 @@
 import type { AutomationListStatus, Run, RunState } from "@sugabots/contracts";
-import { desc, eq, type SQL, type SQLWrapper, sql } from "drizzle-orm";
+import { eq, type SQL, type SQLWrapper, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/sqlite-core";
 import { Effect } from "effect";
-import { type Executor, query } from "../../database/database.ts";
+import { query } from "../../database/database.ts";
 import type * as schema from "../../database/schema.ts";
 import { automation, automationRun, message } from "../../database/schema.ts";
+import { outerColumn } from "../../database/sql.ts";
 
 /**
  * A run as the API describes it, listed in the chat `rootChatId`,
@@ -35,7 +37,9 @@ export function toRun(row: schema.RunRow, rootChatId: string, posted: boolean): 
  * result is posted in the automation's feed, whatever else it goes to.
  */
 export const resultPosted = (runId: SQLWrapper) =>
-	sql<boolean>`exists (select 1 from ${message} where ${message.runId} = ${runId})`;
+	sql<boolean>`exists (select 1 from ${message} where ${message.runId} = ${runId})`.mapWith(
+		Boolean,
+	);
 
 /** The id of the automation run whose chat is `chatId`, as a scalar subquery; null for any other chat. */
 const runIdOf = (chatId: SQLWrapper) => sql<string | null>`(
@@ -44,58 +48,28 @@ const runIdOf = (chatId: SQLWrapper) => sql<string | null>`(
 	where chat_run.chat_id = ${chatId}
 )`;
 
-const findRunId = Effect.fn("Run.findRunId")(function* (db: Executor, chatId: string) {
-	const rows = yield* db.execute<{ id: string | null }>(
-		sql`select ${runIdOf(sql`${chatId}`)} as id`,
-		"objects",
+/**
+ * The id of the automation run the chat `chatId` belongs to, if any.
+ * Settlement and work admission read it inside their transaction, and the
+ * database runs one transaction at a time, so what they read about the run
+ * stands until their transaction ends.
+ */
+export const runIdOfChat = Effect.fn("Run.runIdOfChat")(function* (chatId: string) {
+	const rows = yield* query((db) =>
+		db.all<{ id: string | null }>(sql`select ${runIdOf(sql`${chatId}`)} as id`),
 	);
 	return rows[0]?.id ?? undefined;
 });
 
 /**
- * lockAutomationSettlement holds the settlement lock of the automation run
- * `runId` until the transaction ends. Settling the run holds it, so an
- * answer read under it about whether the run still takes work stands until
- * the transaction ends.
- *
- * Lock order: only settlement, in a transaction of its own after the events
- * that trigger it commit, and a transaction admitting work into the run
- * (`automationAcceptsWork`) take this lock, both before any row they lock.
- * Settlement skips the running turns and waiting lane requests another
- * transaction holds; that transaction's own events settle
- * the run again.
- */
-export const lockAutomationSettlement = (runId: string) =>
-	query((db) =>
-		db.execute(
-			sql`select pg_advisory_xact_lock(hashtextextended(${`automation-settle:${runId}`}, 0))`,
-		),
-	).pipe(Effect.asVoid);
-
-/**
- * lockAutomationSettlementOf holds the settlement lock of the automation run the
- * chat `chatId` belongs to, if any, as `lockAutomationSettlement` does, and
- * returns the run's id.
- */
-export const lockAutomationSettlementOf = Effect.fn("Run.lockAutomationSettlementOf")(function* (
-	chatId: string,
-) {
-	const runId = yield* query((db) => findRunId(db, chatId));
-	if (runId) yield* lockAutomationSettlement(runId);
-	return runId;
-});
-
-/**
  * automationAcceptsWork reports whether the automation run the chat `chatId`
  * belongs to still takes turns and tool calls: it is queued or running, and
- * nothing has started ending it. A chat outside any run takes work. The
- * run's settlement lock is held until the transaction ends, so the answer
- * stands while the caller admits the work.
+ * nothing has started ending it. A chat outside any run takes work.
  */
 export const automationAcceptsWork = Effect.fn("Run.automationAcceptsWork")(function* (
 	chatId: string,
 ) {
-	const runId = yield* lockAutomationSettlementOf(chatId);
+	const runId = yield* runIdOfChat(chatId);
 	if (!runId) return true;
 	const [execution] = yield* query((db) =>
 		db
@@ -119,55 +93,55 @@ export const automationAcceptsWork = Effect.fn("Run.automationAcceptsWork")(func
  * `automation`: it paused itself after its runs kept failing, or it is
  * enabled and its latest run failed. One paused by hand is not failing,
  * whatever its last run did. `latestRunState` is the state of its latest
- * run, null before it has one: a column of `latestRunOf` where a query joins
+ * run, null before it has one: a column of `latestRun` where a query joins
  * it, else looked up. The lists, the sidebar, the details panel and the
  * Personal Assistant all count failing automations by this.
  */
 export function automationFailing(
 	latestRunState: SQLWrapper = latestRunStateOf(automation.id),
 ): SQL<boolean> {
-	return sql<boolean>`(${automation.pausedAfterFailuresAt} is not null or ${automation.pauseAfterFailuresPendingAt} is not null or (${automation.state} = 'enabled' and coalesce(${latestRunState} = 'failed', false)))`;
+	return sql<boolean>`(${automation.pausedAfterFailuresAt} is not null or ${automation.pauseAfterFailuresPendingAt} is not null or (${automation.state} = 'enabled' and coalesce(${latestRunState} = 'failed', false)))`.mapWith(
+		Boolean,
+	);
 }
 
 /**
- * The latest run of each automation in a query over `automation`, by when it
- * was accepted, the later id breaking a tie, as a subquery to left join
- * laterally: `.leftJoinLateral(latest, sql\`true\`)`. No row before it has run.
+ * The latest run of an automation, by when it was accepted, the later id
+ * breaking a tie: a query over `automation` left joins it on
+ * `isLatestRun` and selects `listStatusColumns()`. No row before it has run.
  */
-export function latestRunOf(db: Executor) {
-	return db
-		.select({
-			id: automationRun.id,
-			state: automationRun.state,
-			error: automationRun.error,
-			acceptedAt: automationRun.acceptedAt,
-			posted: sql<boolean>`${resultPosted(automationRun.id)}`.as("latest_run_posted"),
-		})
-		.from(automationRun)
-		.where(eq(automationRun.automationId, automation.id))
-		.orderBy(desc(automationRun.acceptedAt), desc(automationRun.id))
-		.limit(1)
-		.as("latest_run");
-}
+export const latestRun = alias(automationRun, "latest_run");
+
+/** The join condition for `latestRun` in a query over `automation`. */
+export const isLatestRun = sql`${latestRun.id} = (
+	select ${automationRun.id} from ${automationRun}
+	where ${automationRun.automationId} = ${outerColumn(automation.id)}
+	order by ${automationRun.acceptedAt} desc, ${automationRun.id} desc
+	limit 1
+)`;
 
 /**
  * The columns {@link toListStatus} reads, to select in a query over
- * `automation` that left joins `latest`, a {@link latestRunOf}, laterally.
+ * `automation` that left joins {@link latestRun}.
  */
-export function listStatusColumns(latest: ReturnType<typeof latestRunOf>) {
+export function listStatusColumns() {
 	return {
 		latestRun: {
-			id: latest.id,
-			state: latest.state,
-			error: latest.error,
-			acceptedAt: latest.acceptedAt,
-			posted: latest.posted,
+			id: latestRun.id,
+			state: latestRun.state,
+			error: latestRun.error,
+			acceptedAt: latestRun.acceptedAt,
+			// Null without a run, so drizzle reads the joined run as absent.
+			posted:
+				sql<boolean>`case when ${latestRun.id} is not null then ${resultPosted(latestRun.id)} end`.mapWith(
+					Boolean,
+				),
 		},
-		failing: automationFailing(latest.state),
+		failing: automationFailing(latestRun.state),
 	};
 }
 
-/** How a listed automation stands, from its `latestRunOf` row, none before it has run, and whether it is failing. */
+/** How a listed automation stands, from its {@link listStatusColumns} row, none before it has run, and whether it is failing. */
 export function toListStatus(row: {
 	failing: boolean;
 	latestRun: {

@@ -47,7 +47,7 @@ export const proveReachesMessage = <P, M>(
 				)
 			: [];
 		if (!found) return yield* Effect.fail(hidden);
-		const chatsProject = sql`(select ${placedChat.projectId} from ${placedChat} where ${placedChat.id} = ${found.chat}::uuid)`;
+		const chatsProject = sql`(select ${placedChat.projectId} from ${placedChat} where ${placedChat.id} = ${found.chat})`;
 		const facts = yield* query((db) => reachFacts(db, chatsProject, whoActs(acting)));
 		if (!facts) return yield* Effect.fail(hidden);
 		const decision = decideReach(acting, facts, found.chat);

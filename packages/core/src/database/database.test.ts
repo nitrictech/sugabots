@@ -7,42 +7,42 @@ import {
 	beforeCommit,
 	type Database,
 	effectRunner,
-	layer,
 	query,
 	queryCatching,
 	transaction,
 } from "./database.ts";
+import { testDatabaseLayer } from "./sqlite.test-support.ts";
 import { isUniqueViolation } from "./errors.ts";
 
 /**
- * What `transaction` has to guarantee, against a real Postgres: the
+ * What `transaction` has to guarantee, against a SQLite: the
  * transaction ends the way the Effect did, nested ones are savepoints, and
  * deferred work waits for the commit. None of that is visible from the types,
  * so it is checked.
  */
 
-const database = layer;
+const database = testDatabaseLayer;
 const table = `database_test_${Date.now().toString(36)}`;
 
-/** One runtime, so every case shares one pool and the layer is built once. */
+/** One runtime, so every case shares one connection and the layer is built once. */
 const runtime = ManagedRuntime.make(database);
 const run = <A, E>(effect: Effect.Effect<A, E, Database>) => runtime.runPromiseExit(effect);
 
 beforeAll(async () => {
-	await run(query((db) => db.execute(sql.raw(`create table "${table}" (n int primary key)`))));
+	await run(query((db) => db.run(sql.raw(`create table "${table}" (n int primary key)`))));
 });
 
 afterAll(async () => {
-	await run(query((db) => db.execute(sql.raw(`drop table if exists "${table}"`))));
+	await run(query((db) => db.run(sql.raw(`drop table if exists "${table}"`))));
 	await runtime.dispose();
 });
 
 const insert = (n: number) =>
-	query((db) => db.execute(sql.raw(`insert into "${table}" (n) values (${n})`)));
+	query((db) => db.run(sql.raw(`insert into "${table}" (n) values (${n})`)));
 
 const count = query((db) =>
 	Effect.map(
-		db.execute<{ n: number }>(sql.raw(`select count(*)::int as n from "${table}"`), "objects"),
+		db.all<{ n: number }>(sql.raw(`select count(*) as n from "${table}"`), "objects"),
 		([row]) => row?.n,
 	),
 );
@@ -172,17 +172,15 @@ it("rolls back only the inner work when a nested transaction fails", async () =>
 	);
 
 	expect(exit).toStrictEqual(Exit.succeed(2));
-	await run(query((db) => db.execute(sql.raw(`delete from "${table}" where n = 10`))));
+	await run(query((db) => db.run(sql.raw(`delete from "${table}" where n = 10`))));
 });
 
 it("leaves a transaction usable after a recognised conflict is recovered", async () => {
 	const exit = await run(
 		transaction(
 			Effect.gen(function* () {
-				// Postgres aborts a transaction on a constraint violation. Recovering
-				// without a savepoint would leave every later statement failing.
 				yield* queryCatching(
-					(db) => db.execute(sql.raw(`insert into "${table}" (n) values (1)`)),
+					(db) => db.run(sql.raw(`insert into "${table}" (n) values (1)`)),
 					(failure) => (isUniqueViolation(failure) ? new Rejected() : undefined),
 				).pipe(Effect.catchTag("Rejected", () => Effect.void));
 				yield* insert(99);
@@ -192,7 +190,7 @@ it("leaves a transaction usable after a recognised conflict is recovered", async
 	);
 
 	expect(exit).toStrictEqual(Exit.succeed(2));
-	await run(query((db) => db.execute(sql.raw(`delete from "${table}" where n = 99`))));
+	await run(query((db) => db.run(sql.raw(`delete from "${table}" where n = 99`))));
 });
 
 it("commits a nested transaction with the one that contains it", async () => {
@@ -230,7 +228,7 @@ it("runs work deferred with afterCommit only once the transaction has committed"
 	);
 
 	expect(order).toEqual(["body done", "after-commit sees 4"]);
-	await run(query((db) => db.execute(sql.raw(`delete from "${table}" where n = 7`))));
+	await run(query((db) => db.run(sql.raw(`delete from "${table}" where n = 7`))));
 });
 
 it("drops deferred work when the transaction rolls back", async () => {

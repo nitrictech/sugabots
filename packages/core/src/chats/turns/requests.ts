@@ -133,20 +133,14 @@ export const heldInLane = (
 	);
 
 /**
- * Holds the opening of the bot `request.botId`'s turns in the chat
- * `request.chatId` until the caller's transaction ends, and says which turn its
- * lane runs: none when it is idle, and whether that turn has opened. Opening a
- * turn holds the same (see `TurnStore.openReplyTurn`), so a message deciding
- * whether to join a turn not yet opened, or to steer it once it has, sees it
- * one way or the other, never in between.
- *
- * An advisory lock rather than the lane's row: ending a turn locks its row and
- * then may ask for a turn in its lane, which locks the lane's row, so a steer
- * locking the lane's row before the turn's could deadlock with it.
+ * Says which turn the lane of the bot `request.botId` in the chat
+ * `request.chatId` runs: none when it is idle, and whether that turn has
+ * opened. Transactions run one at a time, so a message deciding whether to
+ * join a turn not yet opened, or to steer it once it has, sees it one way or
+ * the other until its transaction ends, never in between.
  */
 export const holdOpening = (request: Pick<TurnRequest, "chatId" | "botId">) =>
 	Effect.gen(function* () {
-		yield* lockOpening(request);
 		const [held] = yield* query((db) =>
 			db
 				.select({ state: lane.state, workflow: lane.workflow, payload: lane.payload })
@@ -175,14 +169,6 @@ export const holdOpening = (request: Pick<TurnRequest, "chatId" | "botId">) =>
  */
 export const joinsUnopened = (request: TurnRequest, running: TurnRequest) =>
 	admission(request).whenBusy === "coalesce" && admission(request).joins(running);
-
-/** Holds the opening of the bot `request.botId`'s turns in its chat until the transaction ends (see `holdOpening`). */
-export const lockOpening = (request: Pick<TurnRequest, "chatId" | "botId">) =>
-	query((db) =>
-		db.execute(
-			sql`select pg_advisory_xact_lock(hashtextextended(${`turn-opening:${turnLane(request)}`}, 0))`,
-		),
-	).pipe(Effect.asVoid);
 
 /**
  * The turn waiting in the lane of `request` that `request` joined, as

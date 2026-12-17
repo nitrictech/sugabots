@@ -14,17 +14,16 @@ import type { ProjectVisibility, WorkspaceRole } from "@sugabots/contracts";
 import {
 	and,
 	eq,
-	inArray,
 	isNotNull,
 	isNull,
 	ne,
-	notInArray,
+	not,
 	or,
 	type SQL,
 	type SQLWrapper,
 	sql,
 } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
+import { alias } from "drizzle-orm/sqlite-core";
 import { Effect } from "effect";
 import {
 	askerOf,
@@ -53,7 +52,7 @@ import {
 	turn,
 	workspace,
 } from "../database/schema.ts";
-import { outerColumn } from "../database/sql.ts";
+import { among, outerColumn } from "../database/sql.ts";
 import { isUuid } from "../ids/ids.ts";
 import type {
 	AdmittedProject,
@@ -173,8 +172,8 @@ const reachFactsWhere = (
 				botDeleting: botRemovalStarted(actingBot.id),
 				botInProject: sql<boolean>`exists (
 					select 1 from ${projectBot}
-					where ${projectBot.projectId} = ${project.id} and ${projectBot.botId} = ${botId}::uuid
-				)`,
+					where ${projectBot.projectId} = ${project.id} and ${projectBot.botId} = ${botId}
+				)`.mapWith(Boolean),
 			})
 			.from(project)
 			.innerJoin(
@@ -187,17 +186,14 @@ const reachFactsWhere = (
 				and(
 					eq(membership.workspaceId, project.workspaceId),
 					eq(membership.leaving, false),
-					eq(membership.memberId, sql`${memberId}::uuid`),
+					eq(membership.memberId, sql`${memberId}`),
 				),
 			)
 			.leftJoin(
 				projectMember,
-				and(
-					eq(projectMember.projectId, project.id),
-					eq(projectMember.memberId, sql`${memberId}::uuid`),
-				),
+				and(eq(projectMember.projectId, project.id), eq(projectMember.memberId, sql`${memberId}`)),
 			)
-			.leftJoin(actingBot, eq(actingBot.id, sql`${botId}::uuid`))
+			.leftJoin(actingBot, eq(actingBot.id, sql`${botId}`))
 			.where(where)
 			.$dynamic();
 		const rows = yield* limit === undefined ? selected : selected.limit(limit);
@@ -291,7 +287,9 @@ export const findBotRecord = (
 				visibility: bot.visibility,
 				createdById: bot.createdById,
 				assistantOf: bot.assistantOf,
-				memberIds: who ? sql<string[]>`'[]'::json` : botMemberIds(bot.id),
+				memberIds: who
+					? sql<string[]>`json_array()`.mapWith((stored) => JSON.parse(stored as unknown as string))
+					: botMemberIds(bot.id),
 				hasMember: memberId ? isBotMember(bot.id, memberId) : sql<boolean>`false`,
 				systemBotKey: bot.systemBotKey,
 				defaultProject: project.id,
@@ -333,12 +331,12 @@ export const projectHasBot = (db: Executor, projectId: string, botId: string) =>
 		if (!isUuid(projectId) || !isUuid(botId)) return false;
 		const [row] = yield* db
 			.select({
-				has: sql<boolean>`${project.leadBotId} = ${botId}::uuid
-					or ${project.defaultOfBotId} = ${botId}::uuid
+				has: sql<boolean>`${project.leadBotId} = ${botId}
+					or ${project.defaultOfBotId} = ${botId}
 					or exists (
 						select 1 from ${projectBot}
-						where ${projectBot.projectId} = ${outerColumn(project.id)} and ${projectBot.botId} = ${botId}::uuid
-					)`,
+						where ${projectBot.projectId} = ${outerColumn(project.id)} and ${projectBot.botId} = ${botId}
+					)`.mapWith(Boolean),
 			})
 			.from(project)
 			.where(eq(project.id, projectId))
@@ -610,7 +608,7 @@ export const captureTurnAdmission = (db: Executor, facts: TurnFacts) =>
 							or(
 								and(
 									reachesProjectFor(project.id, asker),
-									memberBounds ? undefined : inArray(project.defaultOfBotId, chatProjectBotIds),
+									memberBounds ? undefined : among(project.defaultOfBotId, chatProjectBotIds),
 								),
 								// A member in these bounds can manage a bot they cannot talk to.
 								memberBounds && home.member && administers(home.member.actor)
@@ -630,7 +628,7 @@ export const captureTurnAdmission = (db: Executor, facts: TurnFacts) =>
 								eq(project.workspaceId, facts.workspace),
 								eq(project.deleting, false),
 								isNotNull(project.defaultOfBotId),
-								notInArray(project.defaultOfBotId, chatProjectBotIds),
+								not(among(project.defaultOfBotId, chatProjectBotIds)),
 								reachesProjectFor(project.id, facts.askedBy.member),
 							),
 						)
@@ -685,7 +683,7 @@ export const botRemovalStarted = (botId: SQLWrapper) =>
 		select 1 from ${project} as removing_bot_project
 		where removing_bot_project.default_of_bot_id = ${outerColumn(botId)}
 			and removing_bot_project.deleting
-	)`;
+	)`.mapWith(Boolean);
 
 /**
  * The places of the turn's asker and bot in its chat's project, while both can
@@ -706,7 +704,10 @@ export const turnChatPlace = (db: Executor, facts: TurnFacts) =>
 			const [admission] = yield* db
 				.select({
 					role: sql<WorkspaceRole | null>`${turn.admission} ->> 'role'`,
-					place: sql<AdmittedProject | null>`${turn.admission} -> 'projects' -> ${facts.project}::text`,
+					place:
+						sql<AdmittedProject | null>`${turn.admission} -> 'projects' -> ${facts.project}`.mapWith(
+							(stored) => JSON.parse(stored as unknown as string),
+						),
 				})
 				.from(turn)
 				.where(eq(turn.id, facts.turn));

@@ -113,9 +113,9 @@ const newExecution = (
 				.set({
 					executionNumber: sql`${turn.executionNumber} + 1`,
 					...(captured && {
-						admission: sql`coalesce(${turn.admission}, ${JSON.stringify(captured.admission)}::jsonb)`,
+						admission: sql`coalesce(${turn.admission}, ${JSON.stringify(captured.admission)})`,
 						briefRecipientBotIds: sql`case when ${turn.admission} is null
-							then ${sql.param(captured.briefRecipientBotIds.length > 0 ? captured.briefRecipientBotIds : null)}::uuid[]
+							then ${captured.briefRecipientBotIds.length > 0 ? JSON.stringify(captured.briefRecipientBotIds) : null}
 							else ${turn.briefRecipientBotIds} end`,
 					}),
 				})

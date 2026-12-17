@@ -60,7 +60,7 @@ import {
 	projectMember,
 	toolCall,
 } from "../../database/schema.ts";
-import { closeDatabase, onDatabase, runOnPostgres } from "../../database/testing.ts";
+import { closeDatabase, onDatabase, runOnDatabase } from "../../database/testing.ts";
 import { createWorkspaceFixture } from "../../database/workspace.test-support.ts";
 import { asMember } from "../../operations/chats/testing.ts";
 import { type CallOperation, servedRegistry } from "../../operations/testing.ts";
@@ -145,7 +145,7 @@ const SIX_SLIDES = deckOf(
 	slideOf("section", ["label", "<p></p>"], ["title", "<h2>Questions</h2>"]),
 );
 
-describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", () => {
+describe("a live document, against the database", () => {
 	/** The operations, and the live documents they change, as the server builds them for its process. */
 	let registry: Awaited<ReturnType<typeof servedRegistry>>;
 	let by: { chatId: string; botId: string };
@@ -250,11 +250,11 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 
 	/** A markdown file the bot made in the chat, at its first version. */
 	const seed = (content: string, kind: "markdown" | "html" = "markdown") =>
-		runOnPostgres(Files.seedWrittenFile(by, { kind, title: "Launch plan", content }));
+		runOnDatabase(Files.seedWrittenFile(by, { kind, title: "Launch plan", content }));
 
 	/** A deck the bot made in the chat, holding `content`, at its first version. */
 	const seedDeck = (content: string) =>
-		runOnPostgres(Files.seedWrittenFile(by, { kind: "slides", title: "Launch review", content }));
+		runOnDatabase(Files.seedWrittenFile(by, { kind: "slides", title: "Launch review", content }));
 
 	const launchPicture = { name: "launch.png", type: "image/png", bytes: LAUNCH_PNG };
 	const uploadPicture = async ({ name, type, bytes } = launchPicture) =>
@@ -266,7 +266,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 		});
 
 	const attachToRequest = (...fileIds: string[]) =>
-		runOnPostgres(
+		runOnDatabase(
 			ChatFileStore.Service.use((files) =>
 				files.attach({
 					chatId: by.chatId,
@@ -278,7 +278,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 		);
 
 	const authenticate = (id: string) =>
-		runOnPostgres(
+		runOnDatabase(
 			TurnAuthentication.Service.use((auth) => auth.authenticate(id)).pipe(
 				Effect.provide(TurnAuthentication.layer),
 			),
@@ -317,7 +317,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 		if (!row) throw new Error("Missing approved call");
 		const principal = await authenticate(inTurn);
 		return (execution: Principal = principal): Promise<FileWriteOutcome> =>
-			runOnPostgres(
+			runOnDatabase(
 				registry.operations[name](execution, input, { kind: "toolCall", toolCall: row.id }),
 			);
 	};
@@ -342,15 +342,21 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 	/** Reject subsequent writes to this file, including updates to a row that already exists. */
 	const withSavesRefused = async (fileId: string, check: () => Promise<void>) => {
 		await onDatabase((db) =>
-			db.execute(
-				sql`alter table file_live_state add constraint refuse_test_save check (file_id <> ${fileId}::uuid) not valid`.inlineParams(),
+			Effect.forEach(["insert", "update"], (write) =>
+				db.run(
+					sql`create trigger ${sql.raw(`refuse_test_${write}`)} before ${sql.raw(write)} on file_live_state
+						when new.file_id = ${fileId}
+						begin select raise(abort, 'refused for the test'); end`.inlineParams(),
+				),
 			),
 		);
 		try {
 			await check();
 		} finally {
 			await onDatabase((db) =>
-				db.execute(sql`alter table file_live_state drop constraint refuse_test_save`),
+				Effect.forEach(["insert", "update"], (write) =>
+					db.run(sql`drop trigger ${sql.raw(`refuse_test_${write}`)}`),
+				),
 			);
 		}
 	};
@@ -532,7 +538,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 			contentType: "image/png",
 			size: MAX_FILE_IMAGES_BYTES - LAUNCH_PNG.length,
 		};
-		const blobs = await runOnPostgres(BlobStore.Service);
+		const blobs = await runOnDatabase(BlobStore.Service);
 		const list = blobs.list;
 		const listing = vi
 			.spyOn(blobs, "list")
@@ -674,10 +680,10 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 				const { signal } = cancel;
 				const request =
 					operation === "files.downloadWord"
-						? runOnPostgres(registry.operations[operation](viewer, input, { kind: "request" }), {
+						? runOnDatabase(registry.operations[operation](viewer, input, { kind: "request" }), {
 								signal,
 							})
-						: runOnPostgres(registry.operations[operation](viewer, input, { kind: "request" }), {
+						: runOnDatabase(registry.operations[operation](viewer, input, { kind: "request" }), {
 								signal,
 							});
 				return { cancel, request };
@@ -1019,7 +1025,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 			content: "Text with a [^1] footnote, kept as written.",
 		});
 		expect(
-			await runOnPostgres(
+			await runOnDatabase(
 				named(await signedIn(editorId), made.id, (member, file) =>
 					Effect.flatMap(proveReachesFile(member, file), registry.liveDocuments.textForBots),
 				),
@@ -1265,7 +1271,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 		});
 		const saving = Promise.withResolvers<void>();
 		const resume = Promise.withResolvers<void>();
-		const blobs = await runOnPostgres(BlobStore.Service);
+		const blobs = await runOnDatabase(BlobStore.Service);
 		const put = blobs.put;
 		const paused = vi.spyOn(blobs, "put").mockImplementation((key, content) =>
 			put(key, content).pipe(
@@ -1337,7 +1343,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 		fileId: string,
 		builtFor: LiveEditorBuiltFor | undefined,
 	) =>
-		runOnPostgres(
+		runOnDatabase(
 			named(principal, fileId, (acting, file) =>
 				proveReachesFile(acting, file).pipe(
 					Effect.flatMap((reach) =>
@@ -1502,7 +1508,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 					limit: 10,
 				});
 				expect(reopenedChat.messages).toContainEqual(expect.objectContaining(expectedPost));
-				expect(await runOnPostgres(runningTurns(posted.chatId))).toMatchObject([
+				expect(await runOnDatabase(runningTurns(posted.chatId))).toMatchObject([
 					{ request: { triggerMessageId: posted.id, botId: by.botId } },
 				]);
 				await until(() => editor.document.getMap("editRequests").has(posted.id));
@@ -1671,7 +1677,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 		const ran = await seedRun(workspaceId, automationId, by.botId, "manual", {
 			state: "completed",
 		});
-		const made = await runOnPostgres(
+		const made = await runOnDatabase(
 			Files.seedWrittenFile(
 				{ botId: by.botId, chatId: ran.chat },
 				{ kind: "markdown", title: "Run notes", content: "Ship on Friday." },
@@ -1789,7 +1795,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 		});
 		expect(await unrelated()).toMatchObject({ status: "written" });
 
-		await runOnPostgres(
+		await runOnDatabase(
 			transaction(
 				registry.liveDocuments.settleEditRequests([
 					ChatEvent.TurnAbandoned({
@@ -2504,7 +2510,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 	 * by a version of Sugabots that kept what this one can't read.
 	 */
 	const writeLastVersion = (fileId: string, content: string) =>
-		runOnPostgres(
+		runOnDatabase(
 			Effect.gen(function* () {
 				const blobs = yield* BlobStore.Service;
 				const [version] = yield* query((db) =>
@@ -2525,12 +2531,12 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 		 */
 		const liveDocumentsIn = (running = Scope.makeUnsafe()) => {
 			onTestFinished(() => Effect.runPromise(Scope.close(running, Exit.void)));
-			return runOnPostgres(LiveDocuments.make.pipe(Scope.provide(running)));
+			return runOnDatabase(LiveDocuments.make.pipe(Scope.provide(running)));
 		};
 
 		/** What `live` gives a bot of the file, through a member's reach of it. */
 		const textIn = async (live: LiveDocuments.Interface, fileId: string) =>
-			runOnPostgres(
+			runOnDatabase(
 				named(await signedIn(editorId), fileId, (member, file) =>
 					Effect.flatMap(proveReachesFile(member, file), live.textForBots),
 				),
@@ -2661,7 +2667,7 @@ async function joinAs(
 
 		constructor() {
 			super();
-			void runOnPostgres(
+			void runOnDatabase(
 				named(principal, fileId, (acting, file) =>
 					proveReachesFile(acting, file).pipe(
 						Effect.flatMap((reach) =>

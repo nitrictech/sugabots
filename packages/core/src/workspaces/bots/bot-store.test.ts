@@ -7,7 +7,7 @@ import {
 	holdTransaction,
 	onDatabase,
 	type Promised,
-	servedOnPostgres,
+	servedOnDatabase,
 } from "../../database/testing.ts";
 import { createWorkspaceFixture } from "../../database/workspace.test-support.ts";
 import { type CallOperation, servedOperations } from "../../operations/testing.ts";
@@ -15,7 +15,7 @@ import { authenticators, principals } from "../../proofs/world.test-support.ts";
 import { BotStore } from "./bot-store.ts";
 import { INTERVIEW_PROMPT } from "./interview-prompt.ts";
 
-describe.skipIf(!process.env.DATABASE_URL)("bots, against Postgres", () => {
+describe("bots", () => {
 	let repository: Promised<BotStore.Interface>;
 	let callOperation: CallOperation;
 	let signedIn: ReturnType<typeof principals>;
@@ -24,7 +24,7 @@ describe.skipIf(!process.env.DATABASE_URL)("bots, against Postgres", () => {
 	let editorId: string;
 
 	beforeAll(async () => {
-		repository = await servedOnPostgres(BotStore.Service, BotStore.layer);
+		repository = await servedOnDatabase(BotStore.Service, BotStore.layer);
 		callOperation = await servedOperations();
 		signedIn = principals(await authenticators());
 	});

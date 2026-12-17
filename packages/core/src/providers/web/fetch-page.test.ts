@@ -211,17 +211,13 @@ describe("fetching a page", () => {
 			lookup: async () => [{ address: "10.0.0.8", family: 4 }],
 			fetch: dispatch,
 		});
-		try {
-			expect(
-				await pageFetcher({ ...WEB_FETCH_LIMITS, fetch: client })("https://intranet.example/"),
-			).toEqual({
-				ok: false,
-				reason:
-					"That address is on a local or private network, which this server doesn't connect to, so other services on the network stay out of reach. Use a public address, or ask whoever runs Sugabots to allow local network addresses.",
-			});
-			expect(dispatch).not.toHaveBeenCalled();
-		} finally {
-			await client.close();
-		}
+		expect(
+			await pageFetcher({ ...WEB_FETCH_LIMITS, fetch: client })("https://intranet.example/"),
+		).toEqual({
+			ok: false,
+			reason:
+				"That address is on a local or private network, which this server doesn't connect to, so other services on the network stay out of reach. Use a public address, or ask whoever runs Sugabots to allow local network addresses.",
+		});
+		expect(dispatch).not.toHaveBeenCalled();
 	});
 });

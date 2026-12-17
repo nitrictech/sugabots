@@ -2,6 +2,7 @@ import type { NewBot } from "@sugabots/contracts";
 import type { InputOf } from "@sugabots/contracts/operations";
 import { userText } from "@sugabots/errors";
 import { and, eq } from "drizzle-orm";
+import { Effect } from "effect";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { seedModelProvider, seedProjectChat } from "../../authentication/seed.test-support.ts";
 import {
@@ -12,18 +13,18 @@ import {
 	projectMember,
 	readCursor,
 } from "../../database/schema.ts";
-import { closeDatabase, onDatabase, runOnPostgres } from "../../database/testing.ts";
+import { closeDatabase, onDatabase, runOnDatabase } from "../../database/testing.ts";
 import { createWorkspaceFixture } from "../../database/workspace.test-support.ts";
 import { type CallOperation, servedOperations } from "../../operations/testing.ts";
 import { authenticators, principals } from "../../proofs/world.test-support.ts";
 import { defaultProjectOf } from "../../workspaces/projects/project-reads.ts";
-import { seedChat } from "../seed.test-support.ts";
+import { insertGroups, seedChat } from "../seed.test-support.ts";
 
 /**
  * A Personal Assistant's view of its member's workspace, against real SQL: it
  * reads only what its member reaches, in its own turns' member bounds.
  */
-describe.skipIf(!process.env.DATABASE_URL)("a Personal Assistant's workspace guide", () => {
+describe("a Personal Assistant's workspace guide", () => {
 	let callOperation: CallOperation;
 	let signedIn: ReturnType<typeof principals>;
 
@@ -71,7 +72,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a Personal Assistant's workspace gui
 	/** The guide Sam's Personal Assistant reads in a chat of its own, for Sam. */
 	const guideForSam = async () => {
 		const assistant = await botsAs(samId).createAssistant({ workspace: workspaceId });
-		const own = await runOnPostgres(defaultProjectOf(assistant.id));
+		const own = await runOnDatabase(defaultProjectOf(assistant.id));
 		const chat = await seedProjectChat(workspaceId, own, samId);
 		return callOperation(await signedIn.botFor(samId, assistant.id, chat), "workspaces.guide", {});
 	};
@@ -203,14 +204,14 @@ describe.skipIf(!process.env.DATABASE_URL)("a Personal Assistant's workspace gui
 				]),
 			);
 		};
-		const own = await runOnPostgres(defaultProjectOf(writer.id));
+		const own = await runOnDatabase(defaultProjectOf(writer.id));
 		await anAutomation(own, "Failed last", "enabled", "failed");
 		await anAutomation(own, "Gave up", "paused", "failed", true);
 		await anAutomation(own, "Paused by hand", "paused", "failed");
 		await anAutomation(own, "Fine", "enabled", "completed");
 		await anAutomation(launch.id, "Launch report", "enabled", "failed");
 		const assistant = await botsAs(samId).createAssistant({ workspace: workspaceId });
-		const assistantProject = await runOnPostgres(defaultProjectOf(assistant.id));
+		const assistantProject = await runOnDatabase(defaultProjectOf(assistant.id));
 		await anAutomation(assistantProject, "Morning brief", "enabled", "failed");
 		// Sam isn't in the project, so its automations aren't theirs to hear about.
 		await anAutomation(hidden.id, "Secret report", "enabled", "failed");
@@ -259,19 +260,22 @@ describe.skipIf(!process.env.DATABASE_URL)("a Personal Assistant's workspace gui
 			createdAt,
 		});
 		const start = Date.now() - 60 * 60 * 1000;
+		const rows = [
+			said("@SAM can you look?", new Date(start)),
+			said("@sam-slater this is for someone else", new Date(start + 1000)),
+			said("@sam this is old", new Date(start - 31 * 24 * 60 * 60 * 1000)),
+			{
+				...said("@here we'll share more later", new Date(start + 2000)),
+				status: "writing" as const,
+			},
+			...Array.from({ length: 60 }, (_, index) =>
+				said(`Update ${index}`, new Date(start + (index + 1) * 1000)),
+			),
+		];
 		await onDatabase((db) =>
-			db.insert(message).values([
-				said("@SAM can you look?", new Date(start)),
-				said("@sam-slater this is for someone else", new Date(start + 1000)),
-				said("@sam this is old", new Date(start - 31 * 24 * 60 * 60 * 1000)),
-				{
-					...said("@here we'll share more later", new Date(start + 2000)),
-					status: "writing" as const,
-				},
-				...Array.from({ length: 60 }, (_, index) =>
-					said(`Update ${index}`, new Date(start + (index + 1) * 1000)),
-				),
-			]),
+			Effect.forEach(insertGroups(rows, 10), (group) => db.insert(message).values(group), {
+				discard: true,
+			}),
 		);
 
 		const seen = await guideForSam();
@@ -285,7 +289,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a Personal Assistant's workspace gui
 		const writer = await aBot(adaId, "Writer");
 		const chat = await seedProjectChat(
 			workspaceId,
-			await runOnPostgres(defaultProjectOf(writer.id)),
+			await runOnDatabase(defaultProjectOf(writer.id)),
 			samId,
 		);
 

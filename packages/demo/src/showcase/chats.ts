@@ -5,7 +5,7 @@ import { askerColumns } from "@sugabots/core/authentication/turn-facts";
 import { reachesChatFor } from "@sugabots/core/authorization/access";
 import { chatTitleFrom } from "@sugabots/core/chats/chats/chat-title";
 import { seedChat } from "@sugabots/core/chats/seed.test-support";
-import { query } from "@sugabots/core/database/database";
+import { query, transaction } from "@sugabots/core/database/database";
 import {
 	automation,
 	automationFeed,
@@ -204,11 +204,9 @@ export const ensureConnectors = (input: {
 								handle: sql<string>`${seed.handle}`.as("handle"),
 								url: sql<string>`${seed.url}`.as("url"),
 								authKind: sql<"oauth">`'oauth'`.as("auth_kind"),
-								tools: sql<ConnectorTool[]>`${JSON.stringify(seed.tools)}::jsonb`.as("tools"),
-								toolAccess: sql<ToolAccess>`${JSON.stringify(seed.toolAccess)}::jsonb`.as(
-									"tool_access",
-								),
-								createdById: sql<string>`${input.createdById}::uuid`.as("created_by_id"),
+								tools: sql<ConnectorTool[]>`${JSON.stringify(seed.tools)}`.as("tools"),
+								toolAccess: sql<ToolAccess>`${JSON.stringify(seed.toolAccess)}`.as("tool_access"),
+								createdById: sql<string>`${input.createdById}`.as("created_by_id"),
 							})
 							.from(bot)
 							.innerJoin(projectBot, eq(projectBot.botId, bot.id))
@@ -278,16 +276,14 @@ const botChatOf = <Member extends string>(
 		if (existing) return existing.chat;
 		const startedById = cast.members[first.from.member];
 		const at = timeOn(day, first.at);
-		const { id } = yield* query((db) =>
-			seedChat(db, {
-				workspaceId: cast.workspaceId,
-				kind: "project_chat",
-				botId,
-				startedById,
-				title,
-				createdAt: at,
-			}),
-		);
+		const { id } = yield* seedChatRow({
+			workspaceId: cast.workspaceId,
+			kind: "project_chat",
+			botId,
+			startedById,
+			title,
+			createdAt: at,
+		});
 		yield* query((db) =>
 			db.insert(chatParticipant).values([
 				{ chatId: id, memberId: startedById, createdAt: at },
@@ -320,16 +316,14 @@ const projectChatOf = <Member extends string>(
 		const [first] = scene.messages;
 		const startedById = cast.members[first.from.member];
 		const at = timeOn(day, first.at);
-		const { id } = yield* query((db) =>
-			seedChat(db, {
-				workspaceId: cast.workspaceId,
-				kind: "project_chat",
-				projectId,
-				startedById,
-				title: scene.chat,
-				createdAt: at,
-			}),
-		);
+		const { id } = yield* seedChatRow({
+			workspaceId: cast.workspaceId,
+			kind: "project_chat",
+			projectId,
+			startedById,
+			title: scene.chat,
+			createdAt: at,
+		});
 		return yield* placedById(id);
 	});
 
@@ -346,14 +340,12 @@ const automationFeedOf = (
 				.where(eq(automationFeed.automationId, automationRow.id)),
 		);
 		if (existing) return yield* placedById(existing.id);
-		const { id } = yield* query((db) =>
-			seedChat(db, {
-				workspaceId: cast.workspaceId,
-				kind: "automation_feed",
-				automationId: automationRow.id,
-				title: automationRow.name,
-			}),
-		);
+		const { id } = yield* seedChatRow({
+			workspaceId: cast.workspaceId,
+			kind: "automation_feed",
+			automationId: automationRow.id,
+			title: automationRow.name,
+		});
 		yield* query((db) =>
 			db.insert(chatParticipant).values({ chatId: id, botId: automationRow.botId }),
 		);
@@ -664,7 +656,7 @@ const writeToolCall = (
 							.from(connector)
 							.where(
 								and(
-									eq(connector.projectId, defaultProjectIdOf(sql`${input.botId}::uuid`)),
+									eq(connector.projectId, defaultProjectIdOf(sql`${input.botId}`)),
 									eq(connector.handle, handle),
 								),
 							),
@@ -804,7 +796,7 @@ const writeAutomationRun = (cast: Cast<string>, day: Date, run: AutomationRun) =
 				.from(automation)
 				.where(
 					and(
-						eq(automation.projectId, defaultProjectIdOf(sql`${botId}::uuid`)),
+						eq(automation.projectId, defaultProjectIdOf(sql`${botId}`)),
 						eq(automation.name, run.automation),
 						isNull(automation.deletedAt),
 					),
@@ -829,36 +821,34 @@ const writeAutomationRun = (cast: Cast<string>, day: Date, run: AutomationRun) =
 		const feed = yield* automationFeedOf(cast, { id: defined.id, botId, name: defined.name });
 		const finishedAt = timeOn(day, run.finishedAt);
 		const runId = randomUUID();
-		const runChat = yield* query((db) =>
-			seedChat(db, {
-				workspaceId: cast.workspaceId,
-				kind: "run",
-				title: `${run.automation} - ${scheduledAt.toISOString()}`,
+		const runChat = yield* seedChatRow({
+			workspaceId: cast.workspaceId,
+			kind: "run",
+			title: `${run.automation} - ${scheduledAt.toISOString()}`,
+			createdAt: scheduledAt,
+			updatedAt: finishedAt,
+			run: {
+				id: runId,
+				automationId: defined.id,
+				botId,
+				triggerKind: "routine",
+				triggerIdentity: scheduledAt.toISOString(),
+				trigger: {
+					kind: "routine",
+					scheduledAt: scheduledAt.toISOString(),
+					acceptedAt: scheduledAt.toISOString(),
+				},
+				automationName: defined.name,
+				instructions: defined.instructions,
+				state: run.failed ? "failed" : "completed",
+				error: run.failed ?? null,
+				acceptedAt: scheduledAt,
+				startedAt: scheduledAt,
+				finishedAt,
 				createdAt: scheduledAt,
 				updatedAt: finishedAt,
-				run: {
-					id: runId,
-					automationId: defined.id,
-					botId,
-					triggerKind: "routine",
-					triggerIdentity: scheduledAt.toISOString(),
-					trigger: {
-						kind: "routine",
-						scheduledAt: scheduledAt.toISOString(),
-						acceptedAt: scheduledAt.toISOString(),
-					},
-					automationName: defined.name,
-					instructions: defined.instructions,
-					state: run.failed ? "failed" : "completed",
-					error: run.failed ?? null,
-					acceptedAt: scheduledAt,
-					startedAt: scheduledAt,
-					finishedAt,
-					createdAt: scheduledAt,
-					updatedAt: finishedAt,
-				},
-			}),
-		);
+			},
+		});
 		yield* query((db) => db.insert(chatParticipant).values({ chatId: runChat.id, botId }));
 		const triggerId = randomUUID();
 		yield* query((db) =>
@@ -940,17 +930,22 @@ const markEverythingRead = (cast: Cast<string>) =>
 					),
 				),
 		);
-		if (rows.length === 0) return;
-		yield* query((db) =>
-			db
-				.insert(readCursor)
-				.values(rows.map((row) => ({ ...row, readThrough: now })))
-				.onConflictDoUpdate({
-					target: [readCursor.memberId, readCursor.chatId],
-					set: { readThrough: now },
-				}),
-		);
+		for (let start = 0; start < rows.length; start += READ_CURSOR_INSERT_BATCH) {
+			const batch = rows.slice(start, start + READ_CURSOR_INSERT_BATCH);
+			yield* query((db) =>
+				db
+					.insert(readCursor)
+					.values(batch.map((row) => ({ ...row, readThrough: now })))
+					.onConflictDoUpdate({
+						target: [readCursor.memberId, readCursor.chatId],
+						set: { readThrough: now },
+					}),
+			);
+		}
 	});
+
+/** Rows per insert: three values each and the update's one, under the 100 a statement takes. */
+const READ_CURSOR_INSERT_BATCH = 30;
 
 type PlacedPart<Member extends string> = Exclude<ScriptedPart<Member>, { text: string }>;
 
@@ -999,3 +994,10 @@ export const placedById = (id: string) =>
 		query((db) => db.select().from(placedChat).where(eq(placedChat.id, id)).limit(1)),
 		([found]) => (found ? Effect.succeed(found) : Effect.die(new Error(`Chat ${id} is not there`))),
 	);
+
+/**
+ * Writes a chat and its kind row in one transaction: the chat names its kind
+ * row through a deferred foreign key, which a chat written alone fails.
+ */
+const seedChatRow = (seed: Parameters<typeof seedChat>[1]) =>
+	transaction(query((db) => seedChat(db, seed)));

@@ -10,6 +10,7 @@ import {
 	type NewWorkspace,
 	type NewWorkspaceInvitation,
 	streamEvent,
+	timeZoneSchema,
 	type Workspace,
 	type WorkspaceAccess,
 	type WorkspaceDetails,
@@ -31,7 +32,7 @@ import {
 	TimeZoneUnknown,
 } from "@sugabots/contracts/errors/workspace";
 import { and, asc, eq, gt, sql } from "drizzle-orm";
-import { Context, DateTime, Duration, Effect, Layer } from "effect";
+import { Context, DateTime, Duration, Effect, Layer, Schema } from "effect";
 import { pauseDepartingMembersAutomations } from "../../chats/automations/store.ts";
 import { Turns } from "../../chats/turns/turns.ts";
 import { ProjectComputers } from "../../computers/project-computers.ts";
@@ -246,14 +247,6 @@ export const make = Effect.gen(function* () {
 	) =>
 		Effect.gen(function* () {
 			const { workspaceId, memberId } = departing;
-			// A concurrent first provision needs a foreign-key lock on this membership.
-			yield* query((db) =>
-				db
-					.select({ id: membership.id })
-					.from(membership)
-					.where(and(eq(membership.workspaceId, workspaceId), eq(membership.memberId, memberId)))
-					.for("update"),
-			);
 			yield* revokeMembership(departing);
 			const assistants = yield* assistantProjectsFor(workspaceId, memberId);
 			for (const assistant of assistants) {
@@ -366,7 +359,7 @@ export const make = Effect.gen(function* () {
 				Effect.gen(function* () {
 					yield* requireSlugUnlikeUuid(details.slug);
 					if (details.timeZone !== undefined) {
-						yield* requireTimeZoneKnownToPostgres(details.timeZone);
+						yield* requireKnownTimeZone(details.timeZone);
 					}
 					return yield* createWorkspace(isMember.member, details).pipe(
 						Effect.provideContext(provisioning),
@@ -873,17 +866,11 @@ function requireSlugUnlikeUuid(slug: string) {
 	return isUuid(slug) ? Effect.fail(new SlugShapedLikeUuid()) : Effect.void;
 }
 
-export function requireTimeZoneKnownToPostgres(timeZone: string) {
-	return query((db) =>
-		db
-			.select({ name: sql<string>`name` })
-			.from(sql`pg_timezone_names`)
-			.where(sql`name = ${timeZone}`),
-	).pipe(
-		Effect.flatMap((known) =>
-			known.length > 0 ? Effect.void : Effect.fail(new TimeZoneUnknown()),
-		),
-	);
+const isTimeZone = Schema.is(timeZoneSchema);
+
+/** Fails with `TimeZoneUnknown` unless `timeZone` is an IANA time zone the runtime knows. */
+export function requireKnownTimeZone(timeZone: string) {
+	return isTimeZone(timeZone) ? Effect.void : Effect.fail(new TimeZoneUnknown());
 }
 
 function invitationView(row: {

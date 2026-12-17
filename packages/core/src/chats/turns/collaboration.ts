@@ -22,7 +22,9 @@ import {
 	type TurnReason,
 	turn,
 } from "../../database/schema.ts";
+import { among } from "../../database/sql.ts";
 import { lane, laneRequest } from "../../workflows/sql.ts";
+import { namesJoinedTurn } from "./joins.ts";
 import { heldInLane, TURN_WORKFLOW } from "./requests.ts";
 
 /**
@@ -45,7 +47,7 @@ export const botsAskedBefore = Effect.fn("Collaboration.botsAskedBefore")(functi
 	db: Executor,
 	messageId: string,
 ) {
-	const rows = yield* db.execute<{ bot_id: string }>(
+	const rows = yield* db.all<{ bot_id: string }>(
 		sql`with recursive asking (message_id, turn_id) as (
 			select ${message.id}, ${message.turnId} from ${message} where ${message.id} = ${messageId}
 			union all
@@ -57,7 +59,6 @@ export const botsAskedBefore = Effect.fn("Collaboration.botsAskedBefore")(functi
 		select distinct ${turn.botId} as bot_id from ${turn}
 		where ${turn.reason} = ${"collaboration" satisfies TurnReason}
 			and ${turn.triggerMessageId} in (select message_id from asking)`,
-		"objects",
 	);
 	return new Set(rows.map((row) => row.bot_id));
 });
@@ -155,7 +156,7 @@ export const readingLimitOf = (
 					eq(message.chatId, reading.chatId),
 					or(
 						eq(message.id, reading.triggerMessageId),
-						sql`${message.joinedTurns} @> ${JSON.stringify([joined])}::jsonb`,
+						namesJoinedTurn(message.joinedTurns, joined),
 					),
 				),
 			)
@@ -203,16 +204,13 @@ export const withinReadingLimit = (
 			select 1 from ${turn} as helping
 			where helping.id = ${row.turnId}
 				and helping.reason = ${"collaboration" satisfies TurnReason}
-				and helping.trigger_message_id in (${uuidList(limit.helpersOf)})
+				and ${among(sql`helping.trigger_message_id`, limit.helpersOf)}
 		)`
 			: sql`false`;
-	const asking =
-		limit.askingMessageIds.length > 0
-			? sql`${row.id} in (${uuidList(limit.askingMessageIds)})`
-			: sql`false`;
+	const asking = among(row.id, limit.askingMessageIds);
 	return sql`((${row.createdAt}, ${row.id}) <= ${upTo}
 		or ${asking}
-		or (${row.authorBotId} in (${uuidList(limit.ownBotIds)}) and exists (
+		or (${among(row.authorBotId, limit.ownBotIds)} and exists (
 			select 1 from ${turn} as replying
 			inner join ${message} as answered on answered.id = replying.trigger_message_id
 			where replying.id = ${row.turnId}
@@ -271,11 +269,11 @@ export const handBackOwed = Effect.fn("Collaboration.handBackOwed")(function* (
 	const endedForGood = (helperBotId: SQL) => sql`exists (
 		select 1 from ${turn}
 		where ${turn.triggerMessageId} = ${asking.messageId}
-			and ${turn.botId}::text = ${helperBotId}
+			and ${turn.botId} = ${helperBotId}
 			and ${notInArray(turn.status, [...ACTIVE_TURN_STATUSES])}
 			and not ${turn.retrying}
 	)`;
-	const [row] = yield* db.execute<{ owed: boolean }>(
+	const [row] = yield* db.all<{ owed: number }>(
 		sql`select (
 			exists (select 1 from ${turn} where ${helperTurns})
 			and not exists (
@@ -297,9 +295,8 @@ export const handBackOwed = Effect.fn("Collaboration.handBackOwed")(function* (
 			)
 			and not ${heldInLane(asking.chatId, { triggerMessageId: asking.messageId, reason: "hand_back" })}
 		) as owed`,
-		"objects",
 	);
-	return row?.owed ?? false;
+	return Boolean(row?.owed);
 });
 
 /**
@@ -314,16 +311,16 @@ export const handBackOwed = Effect.fn("Collaboration.handBackOwed")(function* (
  */
 export const earliestAnsweredByTurnToCome = Effect.fn("Collaboration.earliestAnsweredByTurnToCome")(
 	function* (db: Executor, chatId: string) {
-		const [earliest] = yield* db.execute<{ id: string }>(
+		const [earliest] = yield* db.all<{ id: string }>(
 			sql`with recursive to_come(trigger_id) as (
 				select ${turn.triggerMessageId} from ${turn}
 				where ${turn.chatId} = ${chatId}
 					and (${inArray(turn.status, [...ACTIVE_TURN_STATUSES])} or ${turn.retrying})
 				union all
-				select (${lane.payload}->>'triggerMessageId')::uuid from ${lane}
+				select ${lane.payload}->>'triggerMessageId' from ${lane}
 				where ${lane.subject} = ${chatId} and ${lane.workflow} = ${TURN_WORKFLOW} and ${lane.state} <> 'idle'
 				union all
-				select (waiting.payload->>'triggerMessageId')::uuid
+				select waiting.payload->>'triggerMessageId'
 				from ${laneRequest} as waiting
 				join ${lane} on ${lane.key} = waiting.lane_key
 				where ${lane.subject} = ${chatId} and waiting.workflow = ${TURN_WORKFLOW}
@@ -344,7 +341,6 @@ export const earliestAnsweredByTurnToCome = Effect.fn("Collaboration.earliestAns
 			from answered join ${message} on ${message.id} = answered.id
 			order by ${message.createdAt}, ${message.id}
 			limit 1`,
-			"objects",
 		);
 		if (!earliest) return undefined;
 		const [found] = yield* db
@@ -355,9 +351,3 @@ export const earliestAnsweredByTurnToCome = Effect.fn("Collaboration.earliestAns
 		return found;
 	},
 );
-
-const uuidList = (ids: readonly string[]) =>
-	sql.join(
-		ids.map((id) => sql`${id}::uuid`),
-		sql`, `,
-	);

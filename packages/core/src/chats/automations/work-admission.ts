@@ -35,8 +35,7 @@ export const make = Effect.gen(function* () {
 						db
 							.select({ id: workspace.id })
 							.from(workspace)
-							.where(and(eq(workspace.id, placed.workspaceId), eq(workspace.deleting, false)))
-							.for("share"),
+							.where(and(eq(workspace.id, placed.workspaceId), eq(workspace.deleting, false))),
 					);
 					if (!open) return "chatUnavailable" as const;
 					const [acceptsWork] = yield* query((db) =>

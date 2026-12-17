@@ -1,10 +1,11 @@
 import { Activities } from "@sugabots/workflow/activities";
 import { WorkflowEngines } from "@sugabots/workflow/engine";
 import { eq, sql } from "drizzle-orm";
-import { Context, Duration, Effect, Layer, ManagedRuntime, Option, Schedule, Schema } from "effect";
+import { Cause, Context, Duration, Effect, Layer, ManagedRuntime, Option, Schedule, Schema } from "effect";
 import { DurableDeferred, Workflow, WorkflowEngine } from "effect/workflow";
-import { afterAll, describe, expect, it, onTestFinished, vi } from "vitest";
-import { type Database, layer as databaseLayer, query, transaction } from "../database/database.ts";
+import { afterAll, describe, expect, it, vi } from "vitest";
+import { type Database, query, transaction } from "../database/database.ts";
+import { testDatabaseLayer } from "../database/sqlite.test-support.ts";
 import { Lanes } from "./lanes.ts";
 import { lane, laneRequest } from "./sql.ts";
 
@@ -91,8 +92,8 @@ const runtime = ManagedRuntime.make(
 	Layer.mergeAll(HeldLive, DoneLive, EndingWorkflow.layer).pipe(
 		Layer.provideMerge(endingSteps),
 		Layer.provideMerge(Lanes.layerFor([Held, Done, Ending])),
-		Layer.provideMerge(WorkflowEngine.layerMemory),
-		Layer.provideMerge(databaseLayer),
+		Layer.provideMerge(WorkflowEngines.layer),
+		Layer.provideMerge(testDatabaseLayer),
 	),
 );
 const run = <A, E>(effect: Effect.Effect<A, E, Lanes.Service | WorkflowEngine.WorkflowEngine>) =>
@@ -109,9 +110,14 @@ const waitingIn = (key: string) =>
 	);
 const executionIdOf = (key: string, request: string) => Lanes.executionId(Held, { key, request });
 
+/** A died execution's cause, stored as the engine stores one. */
+const diedCause = Schema.encodeSync(
+	Schema.fromJsonString(Schema.toCodecJson(Schema.Cause(Schema.Never, Schema.Defect()))),
+)(Cause.die(new Error("could not start")));
+
 afterAll(() => runtime.dispose());
 
-describe.skipIf(!process.env.DATABASE_URL)("lanes", () => {
+describe("lanes", () => {
 	it("starts the workflow when the lane is idle", async () => {
 		const key = crypto.randomUUID();
 		const service = await lanes();
@@ -127,8 +133,10 @@ describe.skipIf(!process.env.DATABASE_URL)("lanes", () => {
 			workflow: Held._tag,
 			executionId: executionIdOf(key, "a"),
 		});
-		const polled = await run(Held.poll(row?.executionId ?? ""));
-		expect(Option.isSome(polled) && polled.value._tag).toBe("Suspended");
+		await vi.waitFor(async () => {
+			const polled = await run(Held.poll(row?.executionId ?? ""));
+			expect(Option.isSome(polled) && polled.value._tag).toBe("Suspended");
+		});
 	});
 
 	it("makes a request wait, coalesce or replace while the lane is busy", async () => {
@@ -289,13 +297,12 @@ describe.skipIf(!process.env.DATABASE_URL)("lanes", () => {
 			runtime
 				.runPromise(
 					query((db) =>
-						db.execute<{ busy: boolean }>(
+						db.all<{ busy: number }>(
 							sql`select ${Lanes.laneBusy(sql`${subject}`, [Held._tag])} as busy`,
-							"objects",
 						),
 					),
 				)
-				.then(([row]) => row?.busy);
+				.then(([row]) => row?.busy === 1);
 
 		expect(await busy()).toBe(false);
 		await run(
@@ -313,80 +320,83 @@ describe.skipIf(!process.env.DATABASE_URL)("lanes", () => {
 		expect(await busy()).toBe(false);
 	});
 
-	it("starts again a lane a crash left starting", async () => {
+	it("starts nothing when the transaction that admitted the request rolls back", async () => {
 		const key = crypto.randomUUID();
-		const executionId = executionIdOf(key, "a");
+		const service = await lanes();
+		await runtime.runPromise(
+			transaction(
+				Effect.andThen(
+					service.admit({ key, workflow: Held, payload: { key, request: "a" }, whenBusy: "queue" }),
+					Effect.fail("undo"),
+				),
+			).pipe(Effect.ignore),
+		);
+
+		expect(await laneOf(key)).toBeUndefined();
+		expect(await run(Held.poll(executionIdOf(key, "a")))).toEqual(Option.none());
+	});
+
+	it("frees a lane still held by an execution that has finished, and leaves lanes of workflows no process runs", async () => {
+		const gone = crypto.randomUUID();
+		const key = crypto.randomUUID();
+		const payload = { key, request: "finished" };
+		const executionId = Lanes.executionId(Done, payload);
+		await run((await lanes()).admit({ key, workflow: Done, payload, whenBusy: "queue" }));
+		await vi.waitFor(async () => {
+			const polled = await run(Done.poll(executionId));
+			expect(Option.isSome(polled) && polled.value._tag).toBe("Complete");
+		});
 		await runtime.runPromise(
 			query((db) =>
+				// Left by a workflow since removed.
 				db.insert(lane).values({
-					key,
-					state: "starting",
-					workflow: Held._tag,
-					executionId,
-					payload: { key, request: "a" },
-					updatedAt: sql`now() - interval '1 minute'`,
+					key: gone,
+					state: "running",
+					workflow: "summary",
+					executionId: "removed",
+					payload: { sourceMessageId: gone },
 				}),
 			),
 		);
 
 		await run((await lanes()).reconcile);
 
-		expect(await laneOf(key)).toMatchObject({ state: "running", executionId });
-		const polled = await run(Held.poll(executionId));
-		expect(Option.isSome(polled)).toBe(true);
+		expect(await laneOf(key)).toMatchObject({ state: "idle", executionId: null });
+		expect(await laneOf(gone)).toMatchObject({ state: "running", workflow: "summary" });
 	});
 
-	it("repairs the other lanes when one holds a workflow no process runs", async () => {
-		const gone = crypto.randomUUID();
-		const crashed = crypto.randomUUID();
-		const executionId = executionIdOf(crashed, "a");
-		const longAgo = sql`now() - interval '1 day'`;
+	it("frees a lane held by an execution that died, and starts the request waiting in it", async () => {
+		const key = crypto.randomUUID();
+		const service = await lanes();
+		const admit = (request: string) =>
+			run(service.admit({ key, workflow: Held, payload: { key, request }, whenBusy: "queue" }));
+		await admit("a");
+		await admit("b");
+		await vi.waitFor(async () => {
+			const polled = await run(Held.poll(executionIdOf(key, "a")));
+			expect(Option.isSome(polled) && polled.value._tag).toBe("Suspended");
+		});
+		// As the engine records a run that could not start, such as one whose
+		// payload no longer decodes: its release never runs.
 		await runtime.runPromise(
 			query((db) =>
-				db.insert(lane).values([
-					// Left by a workflow since removed, starting and running.
-					{
-						key: `${gone}:starting`,
-						state: "starting",
-						workflow: "routine",
-						executionId: "removed-1",
-						payload: { routineId: gone },
-						updatedAt: longAgo,
-					},
-					{
-						key: `${gone}:running`,
-						state: "running",
-						workflow: "summary",
-						executionId: "removed-2",
-						payload: { sourceMessageId: gone },
-						updatedAt: longAgo,
-					},
-					{
-						key: crashed,
-						state: "starting",
-						workflow: Held._tag,
-						executionId,
-						payload: { key: crashed, request: "a" },
-						updatedAt: longAgo,
-					},
-				]),
+				db.run(sql`update workflow_execution
+					set state = 'died', result = ${diedCause}
+					where execution_id = ${executionIdOf(key, "a")}`),
 			),
 		);
 
-		await run((await lanes()).reconcile);
+		await run(service.reconcile);
 
-		expect(await laneOf(crashed)).toMatchObject({ state: "running", executionId });
-		expect(await laneOf(`${gone}:starting`)).toMatchObject({
-			state: "starting",
-			workflow: "routine",
-		});
-		expect(await laneOf(`${gone}:running`)).toMatchObject({
+		expect(await laneOf(key)).toMatchObject({
 			state: "running",
-			workflow: "summary",
+			executionId: executionIdOf(key, "b"),
 		});
-		await runtime.runPromise(
-			query((db) => db.delete(lane).where(sql`${lane.key} like ${`${gone}:%`}`)),
-		);
+		expect(await waitingIn(key)).toEqual([]);
+		await vi.waitFor(async () => {
+			const polled = await run(Held.poll(executionIdOf(key, "b")));
+			expect(Option.isSome(polled) && polled.value._tag).toBe("Suspended");
+		});
 	});
 
 	describe("a lane workflow", () => {
@@ -454,61 +464,42 @@ describe.skipIf(!process.env.DATABASE_URL)("lanes", () => {
 	});
 });
 
-/**
- * How long a lane granted in a transaction that stays open after the grant
- * may take to reach its execution once the transaction commits. The engine
- * polls for what it missed every ten seconds.
- */
+/** How long a lane granted in a transaction may take to reach its execution once it commits. */
 const GRANT_DELIVERY_LIMIT = Duration.seconds(2);
 
-describe.skipIf(!process.env.DATABASE_URL)(
-	"lanes on the Postgres engine",
-	{ timeout: 30_000 },
-	() => {
-		it("wakes an execution granted the lane as soon as the transaction granting it commits", async () => {
-			const durable = ManagedRuntime.make(
-				HeldLive.pipe(
-					Layer.provideMerge(Lanes.layerFor([Held])),
-					Layer.provideMerge(
-						WorkflowEngines.singleRunnerWith({ hostLockWait: Duration.seconds(30) }),
-					),
-					Layer.provideMerge(databaseLayer),
-				),
+describe("lanes granted in a transaction", () => {
+	it("wakes an execution granted the lane as soon as the transaction granting it commits", async () => {
+		const key = crypto.randomUUID();
+		const service = await lanes();
+		const executionOf = (request: string) => Lanes.executionId(Held, { key, request });
+		const admit = (request: string, resume = false) =>
+			run(
+				service.admit({
+					key,
+					workflow: Held,
+					payload: { key, request },
+					...(resume
+						? { whenBusy: "resume" as const, resumeRound: RESUME_ROUND }
+						: { whenBusy: "queue" as const }),
+				}),
 			);
-			onTestFinished(() => durable.dispose());
-			const key = crypto.randomUUID();
-			const service = await durable.runPromise(Effect.service(Lanes.Service));
-			const executionOf = (request: string) => Lanes.executionId(Held, { key, request });
-			const admit = (request: string, resume = false) =>
-				durable.runPromise(
-					service.admit({
-						key,
-						workflow: Held,
-						payload: { key, request },
-						...(resume
-							? { whenBusy: "resume" as const, resumeRound: RESUME_ROUND }
-							: { whenBusy: "queue" as const }),
-					}),
-				);
-			await admit("asking");
-			await admit("other");
-			await durable.runPromise(service.release({ key, executionId: executionOf("asking") }));
-			expect(await admit("asking", true)).toBe("waiting");
+		await admit("asking");
+		await admit("other");
+		await run(service.release({ key, executionId: executionOf("asking") }));
+		expect(await admit("asking", true)).toBe("waiting");
 
-			// Granted in a transaction that goes on, as ending a turn does.
-			const other = executionOf("other");
-			await durable.runPromise(
-				transaction(
-					Effect.andThen(
-						service.release({ key, executionId: other }),
-						Effect.sleep(Duration.millis(300)),
-					),
+		// Granted in a transaction that goes on, as ending a turn does.
+		await runtime.runPromise(
+			transaction(
+				Effect.andThen(
+					service.release({ key, executionId: executionOf("other") }),
+					Effect.sleep(Duration.millis(300)),
 				),
-			);
-			const committed = performance.now();
-			await vi.waitFor(() => expect(resumed).toContain(key), { timeout: 15_000, interval: 20 });
+			),
+		);
+		const committed = performance.now();
+		await vi.waitFor(() => expect(resumed).toContain(key), { timeout: 15_000, interval: 20 });
 
-			expect(performance.now() - committed).toBeLessThan(Duration.toMillis(GRANT_DELIVERY_LIMIT));
-		});
-	},
-);
+		expect(performance.now() - committed).toBeLessThan(Duration.toMillis(GRANT_DELIVERY_LIMIT));
+	});
+});

@@ -1,16 +1,16 @@
 import { eq } from "drizzle-orm";
-import { Context } from "effect";
+import { Context, Effect } from "effect";
 import { afterAll, describe, expect, it } from "vitest";
 import { seedBot, seedMessage, seedModelProvider } from "../../authentication/seed.test-support.ts";
 import { EventBus } from "../../database/events/bus.ts";
 import { automation, bot, message } from "../../database/schema.ts";
-import { closeDatabase, onDatabase, onPostgres, runOnPostgres } from "../../database/testing.ts";
+import { closeDatabase, onDatabase, databasePromises, runOnDatabase } from "../../database/testing.ts";
 import { asMember } from "../../operations/chats/testing.ts";
 import { servedOperations } from "../../operations/testing.ts";
 import { lane } from "../../workflows/sql.ts";
 import { COMPACT_SYSTEM_BOT } from "../../workspaces/bots/system-bots.ts";
 import { defaultProjectOf } from "../../workspaces/projects/project-reads.ts";
-import { seedChat } from "../seed.test-support.ts";
+import { insertGroups, seedChat } from "../seed.test-support.ts";
 import { chatServicesForTests } from "../testing.ts";
 import {
 	aChatAwaitingReply,
@@ -31,13 +31,13 @@ const CONDENSED = "Sam is comparing hotels for a trip.";
 const FIRST_HISTORY_AT = new Date("2025-01-01T00:00:00Z");
 const HISTORY_MESSAGE_INTERVAL_MS = 60_000;
 
-describe.skipIf(!process.env.DATABASE_URL)("compaction, against Postgres", async () => {
+describe("compaction, against SQLite", async () => {
 	const services = await chatServicesForTests(EventBus.inProcess());
 	const call = await servedOperations({ chats: services });
 	const chatsAs = (memberId: string) => asMember(call, memberId);
 	const drive = runOver(services);
 	const { prepare, complete } = Context.get(services, Compactions.Service);
-	const compactions = onPostgres({ prepare, complete });
+	const compactions = databasePromises({ prepare, complete });
 
 	afterAll(closeDatabase);
 
@@ -54,12 +54,12 @@ describe.skipIf(!process.env.DATABASE_URL)("compaction, against Postgres", async
 				{ modelId: COMPACTOR_MODEL, contextLength: compactorTokens },
 			],
 		});
-		const [run] = await runOnPostgres(runningTurns(chatId));
+		const [run] = await runOnDatabase(runningTurns(chatId));
 		if (!run) throw new Error("The chat has no turn");
 		return {
 			...chat,
 			run,
-			projectId: await runOnPostgres(defaultProjectOf(chat.botId)),
+			projectId: await runOnDatabase(defaultProjectOf(chat.botId)),
 			request: {
 				chatId,
 				botId: chat.botId,
@@ -88,18 +88,19 @@ describe.skipIf(!process.env.DATABASE_URL)("compaction, against Postgres", async
 				createdAt: new Date(firstAt.getTime() + index * HISTORY_MESSAGE_INTERVAL_MS),
 			};
 		});
+		const rows = entries.map(({ id, content, createdAt }) => ({
+			id,
+			chatId,
+			authorMemberId: adminId,
+			status: "complete" as const,
+			parts: [{ type: "text" as const, text: content }],
+			content,
+			createdAt,
+		}));
 		await onDatabase((db) =>
-			db.insert(message).values(
-				entries.map(({ id, content, createdAt }) => ({
-					id,
-					chatId,
-					authorMemberId: adminId,
-					status: "complete" as const,
-					parts: [{ type: "text" as const, text: content }],
-					content,
-					createdAt,
-				})),
-			),
+			Effect.forEach(insertGroups(rows, 10), (group) => db.insert(message).values(group), {
+				discard: true,
+			}),
 		);
 		return entries;
 	}
@@ -218,7 +219,7 @@ describe.skipIf(!process.env.DATABASE_URL)("compaction, against Postgres", async
 		const { request, earlier, chatId, botId } = await chatWithLongHistory();
 		const answered = earlier[5];
 		if (!answered) throw new Error("The message to answer is missing");
-		await runOnPostgres(
+		await runOnDatabase(
 			queueTurnForTests({
 				chatId,
 				botId,

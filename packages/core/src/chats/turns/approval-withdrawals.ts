@@ -48,8 +48,7 @@ export const make = Effect.gen(function* () {
 							executionId: turn.executionId,
 						})
 						.from(turn)
-						.where(eq(turn.id, turnId))
-						.for("update"),
+						.where(eq(turn.id, turnId)),
 				);
 				if (!waiting?.executionId || !awaitsDecisions(waiting) || !(yield* stillApplies)) return;
 				yield* turns.withdrawApprovals(turnId, request, WITHDRAWN[request]);
@@ -83,7 +82,6 @@ export const make = Effect.gen(function* () {
 								),
 							),
 						)
-						// Each turn and its calls in turn, in the lock order (see `TurnStore`'s `lockedTurn`).
 						.orderBy(asc(turn.botId), asc(turn.id)),
 				);
 				for (const { id } of waiting) {
@@ -139,7 +137,7 @@ export const dueApprovals = (condition?: SQL) =>
 						eq(turn.status, "waiting"),
 						isNull(turn.endRequested),
 						eq(toolCall.approvalStatus, "pending"),
-						sql`${askedAt} <= ${cutoff}`,
+						sql`${askedAt} <= ${cutoff.getTime()}`,
 						condition,
 					),
 				)

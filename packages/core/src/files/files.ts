@@ -284,7 +284,7 @@ export const make = Effect.gen(function* () {
 			const key = versionKey(id, versionId);
 			const staged = yield* BlobDeletions.stage(key);
 			const write = Effect.fnUntraced(function* (store: StoreContent) {
-				const found = yield* requireWrittenFile(id, canChange.reach.project.id, true);
+				const found = yield* requireWrittenFile(id, canChange.reach.project.id);
 				const row = found.file;
 				const wrongKind = change.wrongKind?.(row.kind);
 				if (wrongKind) return yield* Effect.fail(wrongKind);
@@ -394,7 +394,6 @@ export const make = Effect.gen(function* () {
 						const { file: current } = yield* requireWrittenFile(
 							reach.file.value,
 							reach.project.id,
-							true,
 						);
 						if (current.title === title && !current.titleFollowsContent) return;
 						yield* query((db) =>
@@ -972,22 +971,20 @@ function authorOf(
 const writtenFileWhere = (
 	fileId: string,
 	scope: SQL | undefined,
-	options: { lock?: boolean } = {},
 ) =>
 	Effect.gen(function* () {
 		if (!isUuid(fileId)) return undefined;
 		const [row] = yield* query((db) => {
-			const select = writtenFilesWithCreator(db)
+			return writtenFilesWithCreator(db)
 				.where(and(eq(file.id, fileId), scope))
 				.limit(1);
-			return options.lock ? select.for("update", { of: file }) : select;
 		});
 		if (!row) return undefined;
 		return { file: row.file, creator: authorOf(row.creator, row.memberCreator) };
 	});
 
-const requireWrittenFile = (fileId: string, projectId: string, lock = false) =>
-	writtenFileWhere(fileId, eq(file.projectId, projectId), { lock }).pipe(
+const requireWrittenFile = (fileId: string, projectId: string) =>
+	writtenFileWhere(fileId, eq(file.projectId, projectId)).pipe(
 		Effect.filterOrFail(
 			(found) => found !== undefined,
 			() => new ResourceHidden({ resource: "file" }),

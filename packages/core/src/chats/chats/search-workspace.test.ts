@@ -1,9 +1,8 @@
 import { sql } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { seedProjectChat } from "../../authentication/seed.test-support.ts";
 import { withBoundedReads } from "../../database/read-budget.test-support.ts";
-import { copyTestDatabase } from "../../database/test-setup.ts";
-import { closeDatabase, onDatabase, runOnPostgres } from "../../database/testing.ts";
+import { closeDatabase, onDatabase, runOnDatabase } from "../../database/testing.ts";
 import { asMember } from "../../operations/chats/testing.ts";
 import {
 	type CallOperation,
@@ -20,21 +19,15 @@ const DATABASE_HOOK_TIMEOUT_MS = 30_000;
 /** What a search may read of messages and files: a tenth of the unrelated matches. */
 const withBoundedSearchReads = withBoundedReads(["message", "file"], UNRELATED_MATCHES / 10);
 
-describe.skipIf(!process.env.DATABASE_URL)("searching within the reached workspace", () => {
+describe("searching within the reached workspace", () => {
 	let call: CallOperation;
 	let member: MemberSession;
 	let acting: BotPrincipal;
 	let workspaceId: string;
 	let targetChat: string;
 	let after: string;
-	let database: Awaited<ReturnType<typeof copyTestDatabase>> | undefined;
 
 	beforeAll(async () => {
-		const template = inject("testDatabaseTemplateUrl");
-		if (!template) throw new Error("Expected a test database template");
-		database = await copyTestDatabase(template, "search_workspace");
-		vi.stubEnv("DATABASE_URL", database.url);
-
 		const chats = await chatServicesForTests({ publishCommitted: () => Promise.resolve() });
 		const fixtures = await servedOperations({ chats });
 		const chatsAs = (memberId: string) => asMember(fixtures, memberId);
@@ -44,37 +37,39 @@ describe.skipIf(!process.env.DATABASE_URL)("searching within the reached workspa
 		member = await chatsAs(reached.adminId).principal();
 		targetChat = await seedProjectChat(workspaceId, reached.projectId, reached.adminId);
 
-		const now = new Date();
-		after = new Date(now.getTime() - 60_000).toISOString();
+		const now = Date.now();
+		after = new Date(now - 60_000).toISOString();
 		await onDatabase((db) =>
-			db.execute(
-				sql`
-			with sent as (
+			db.run(sql`
 				insert into message (chat_id, author_bot_id, status, parts, content, created_at)
-				select ${targetChat}::uuid, ${reached.botId}::uuid, 'complete', '[]'::jsonb,
-					'@sam freight ready', ${now.toISOString()}::timestamptz
-				union all
-				select ${targetChat}::uuid, ${reached.botId}::uuid, 'complete', '[]'::jsonb,
-					'freight needs booking', ${after}::timestamptz - interval '1 second'
-				union all
-				select ${targetChat}::uuid, ${reached.botId}::uuid, 'complete', '[]'::jsonb,
-					'', ${now.toISOString()}::timestamptz
-				union all
-				select ${unrelated.chatId}::uuid, ${unrelated.botId}::uuid, 'complete', '[]'::jsonb,
-					'@sam freight scheduled ' || ordinal, ${now.toISOString()}::timestamptz
-				from generate_series(1, ${UNRELATED_MATCHES}::int) as ordinal
-				returning id, chat_id, content
-			)
-			insert into chat_file (chat_id, message_id, kind, name, content_type, size, position)
-			select chat_id, id, 'bot_attachment', 'freight-manifest.pdf', 'application/pdf', 2048, 0
-			from sent where content = '' or chat_id = ${unrelated.chatId}::uuid
-		`,
-				"objects",
-			),
+				values
+					(${targetChat}, ${reached.botId}, 'complete', '[]', '@sam freight ready', ${now}),
+					(${targetChat}, ${reached.botId}, 'complete', '[]', 'freight needs booking',
+						${now - 60_000 - 1_000}),
+					(${targetChat}, ${reached.botId}, 'complete', '[]', '', ${now})
+			`),
 		);
-		await onDatabase((db) => db.execute(sql`analyze message, chat_file`, "objects"));
+		await onDatabase((db) =>
+			db.run(sql`
+				with recursive ordinal(n) as (
+					select 1 union all select n + 1 from ordinal where n < ${UNRELATED_MATCHES}
+				)
+				insert into message (chat_id, author_bot_id, status, parts, content, created_at)
+				select ${unrelated.chatId}, ${unrelated.botId}, 'complete', '[]',
+					'@sam freight scheduled ' || n, ${now}
+				from ordinal
+			`),
+		);
+		await onDatabase((db) =>
+			db.run(sql`
+				insert into chat_file (chat_id, message_id, kind, name, content_type, size, position)
+				select chat_id, id, 'bot_attachment', 'freight-manifest.pdf', 'application/pdf', 2048, 0
+				from message
+				where (chat_id = ${targetChat} and content = '') or chat_id = ${unrelated.chatId}
+			`),
+		);
 
-		const [run] = await runOnPostgres(runningTurns(reached.chatId));
+		const [run] = await runOnDatabase(runningTurns(reached.chatId));
 		if (!run) throw new Error("The chat has no turn");
 		({ principal: acting } = await runOver(chats)(openTurn(run)));
 		const operations = await operationsForTests({ chats });
@@ -82,14 +77,7 @@ describe.skipIf(!process.env.DATABASE_URL)("searching within the reached workspa
 			withBoundedSearchReads(operations[name](principal, input, { kind: "request" }));
 	}, DATABASE_HOOK_TIMEOUT_MS);
 
-	afterAll(async () => {
-		try {
-			await closeDatabase();
-			await database?.drop();
-		} finally {
-			vi.unstubAllEnvs();
-		}
-	}, DATABASE_HOOK_TIMEOUT_MS);
+	afterAll(closeDatabase, DATABASE_HOOK_TIMEOUT_MS);
 
 	it("counts unread mentions without reading matches from unrelated chats", async () => {
 		expect(await call(member, "chats.attention", { workspace: workspaceId })).toMatchObject({

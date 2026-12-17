@@ -34,13 +34,12 @@ export const webhookRoutes = HttpApiBuilder.group(ServerApi, "webhooks", (handle
 							});
 						}
 						const invalid = () => new BadRequest({ message: userText`That isn't a valid request` });
-						// The size check has read the body as text already. JSON is UTF-8,
-						// so encoding it again gives the bytes as sent, which a signature covers.
-						const text = yield* Effect.mapError(request.text, invalid);
+						// The size check has read the body already. A signature covers the
+						// bytes as sent, which decoding and encoding again need not give back.
+						const body = new Uint8Array(yield* Effect.mapError(request.arrayBuffer, invalid));
 						const payload = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json))(
-							text,
+							new TextDecoder().decode(body),
 						).pipe(Effect.mapError(invalid));
-						const body = new TextEncoder().encode(text);
 						const { headers } = request;
 						const principal = yield* webhooks.trigger(params.triggerId, {
 							headers,

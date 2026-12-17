@@ -5,7 +5,7 @@ import {
 	handleFromName,
 } from "@sugabots/contracts";
 import { userText } from "@sugabots/errors";
-import { and, desc, eq, inArray, like, sql } from "drizzle-orm";
+import { and, desc, eq, like, sql } from "drizzle-orm";
 import { Context, Effect, Layer, Stream } from "effect";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { askerColumns } from "../../authentication/turn-facts.ts";
@@ -28,12 +28,13 @@ import {
 	toolCall,
 	turn,
 } from "../../database/schema.ts";
+import { among } from "../../database/sql.ts";
 import {
 	closeDatabase,
 	holdTransaction,
 	onDatabase,
-	onPostgres,
-	runOnPostgres,
+	databasePromises,
+	runOnDatabase,
 } from "../../database/testing.ts";
 import {
 	addTestMemberships,
@@ -55,7 +56,7 @@ import {
 	type StartRun,
 	startRunning,
 } from "../automations/testing.ts";
-import { seedChat } from "../seed.test-support.ts";
+import { insertGroups, seedChat } from "../seed.test-support.ts";
 import { ChatStore } from "../store/store.ts";
 import { chatServicesForTests } from "../testing.ts";
 import {
@@ -72,7 +73,7 @@ import { Turns } from "../turns/turns.ts";
 import { WAITING_APPROVALS } from "./chat-view.ts";
 import { startBotChat } from "./testing.ts";
 
-describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () => {
+describe("chats, against SQLite", async () => {
 	const services = await chatServicesForTests(EventBus.inProcess());
 	const drive = runOver(services);
 	const call = await servedOperations({ chats: services });
@@ -139,7 +140,7 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 	}
 	/** The bot's chat `chatId` as the editor's list of the bot's chats shows it. */
 	const listedChat = async (chatId: string, chatBotId = botId) =>
-		(await chats.chats(await runOnPostgres(defaultProjectOf(chatBotId)))).chats.find(
+		(await chats.chats(await runOnDatabase(defaultProjectOf(chatBotId)))).chats.find(
 			(item) => item.chat.id === chatId,
 		);
 
@@ -293,7 +294,7 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 			retryKey: messageId,
 			chatId: started.chat.id,
 		});
-		expect(await runOnPostgres(runningTurns(started.chat.id))).toHaveLength(1);
+		expect(await runOnDatabase(runningTurns(started.chat.id))).toHaveLength(1);
 		expect((await startBotChat(chats, input)).chat.id).toBe(started.chat.id);
 		expect((await chats.messages(started.chat.id))?.items.map((item) => item.kind)).toEqual([
 			"message",
@@ -332,7 +333,7 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 			messageId,
 			content: "Can you check the renewal numbers?",
 		});
-		const [run] = await runOnPostgres(runningTurns(started.chat.id));
+		const [run] = await runOnDatabase(runningTurns(started.chat.id));
 		if (!run) throw new Error("The chat's bot was not asked");
 
 		const prepared = await drive(prepareTurn(run));
@@ -397,7 +398,7 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 				.set({
 					state: "failed",
 					startedAt: sql`${automationRun.acceptedAt}`,
-					finishedAt: sql`${automationRun.acceptedAt} + interval '1 minute'`,
+					finishedAt: sql`${automationRun.acceptedAt} + 60000`,
 					error: runError,
 				})
 				.where(eq(automationRun.id, accepted.runId)),
@@ -525,19 +526,13 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 			messageId: crypto.randomUUID(),
 			content: "Can you check the renewal numbers?",
 		});
-		const [run] = await runOnPostgres(runningTurns(started.chat.id));
+		const [run] = await runOnDatabase(runningTurns(started.chat.id));
 		if (!run) throw new Error("The chat's bot was not asked");
 		const { principal } = await drive(prepareTurn(run));
 		await chats.setResolved({ chatId: started.chat.id, resolved: true });
-		// Another write to the chat holds it, so the post and then the bot queue behind it.
+		// Another transaction holds the database, so the post and then the bot queue behind it.
 		const holding = holdTransaction(
-			query((db) =>
-				db
-					.select({ id: chat.id })
-					.from(chat)
-					.where(eq(chat.id, started.chat.id))
-					.for("no key update"),
-			),
+			query((db) => db.select({ id: chat.id }).from(chat).where(eq(chat.id, started.chat.id))),
 		);
 		await holding.held;
 
@@ -563,8 +558,8 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 		const { chatId } = await automation.run();
 		const other = await automation.run();
 		const { startRun } = Context.get(services, AutomationRunner.Service);
-		await startRunning(onPostgres({ startRun }), automation.automationId);
-		const [working] = await runOnPostgres(runningTurns(chatId));
+		await startRunning(databasePromises({ startRun }), automation.automationId);
+		const [working] = await runOnDatabase(runningTurns(chatId));
 		if (!working) throw new Error("The run did not start a turn");
 		const { principal } = await drive(prepareTurn(working));
 
@@ -647,7 +642,7 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 		return written;
 	};
 	async function parkApprovalsIn(chatId: string, tools: string[]) {
-		const [running] = await runOnPostgres(runningTurns(chatId));
+		const [running] = await runOnDatabase(runningTurns(chatId));
 		if (!running) throw new Error("The chat has no turn to park");
 		const opened = await drive(openTurn(running));
 		const parked = await drive(
@@ -667,7 +662,7 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 			db
 				.select()
 				.from(toolCall)
-				.where(inArray(toolCall.approvalId, [...parked.approvals])),
+				.where(among(toolCall.approvalId, [...parked.approvals])),
 		);
 	}
 
@@ -831,7 +826,7 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 		it("adds up each bot's unread messages for the sidebar, under its default project", async () => {
 			const current = await aChat();
 			const other = await aChat(recipientBotId);
-			const recipientProjectId = await runOnPostgres(defaultProjectOf(recipientBotId));
+			const recipientProjectId = await runOnDatabase(defaultProjectOf(recipientBotId));
 			expect(await chats.attentionMarks(workspaceId)).toEqual({ projects: {} });
 
 			await botWrites(current.id, "Hello!");
@@ -876,7 +871,7 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 					.set({
 						state: "failed",
 						startedAt: sql`${automationRun.acceptedAt}`,
-						finishedAt: sql`${automationRun.acceptedAt} + interval '1 minute'`,
+						finishedAt: sql`${automationRun.acceptedAt} + 60000`,
 						error: userText`The reply took too long and was stopped.`,
 					})
 					.where(eq(automationRun.id, accepted.runId)),
@@ -1053,7 +1048,7 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 			expect(opened).toMatchObject({ botId, title: "Setting up Own Bot" });
 			expect(await chats.startInterview(botId)).toBeNull();
 			expect((await chats.messages(opened.id)).items).toEqual([]);
-			expect(await runOnPostgres(runningTurns(opened.id))).toEqual([
+			expect(await runOnDatabase(runningTurns(opened.id))).toEqual([
 				expect.objectContaining({
 					request: expect.objectContaining({ botId, reason: "interview" }),
 				}),
@@ -1064,7 +1059,7 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 			await interviewDue();
 			const opened = await chats.startInterview(botId);
 			if (!opened) throw new Error("The interview did not start");
-			const runs = await runOnPostgres(runningTurns(opened.id));
+			const runs = await runOnDatabase(runningTurns(opened.id));
 			expect(runs).toHaveLength(1);
 			const run = runs[0];
 			if (!run) throw new Error("The interview did not start");
@@ -1084,7 +1079,7 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 			expect(resumed.replyMessageId).toBe(prepared.replyMessageId);
 			const reply = "What would you like me to help with?";
 			await drive(completeTurn(resumed, reply));
-			await runOnPostgres(releaseTurn(run));
+			await runOnDatabase(releaseTurn(run));
 
 			expect((await chats.get(opened.id)).chat.working).toBe(false);
 			const messages = (await chats.messages(opened.id)).items;
@@ -1110,7 +1105,7 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 			const creator = asMember(call, administratorId);
 			const opened = await creator.startInterview(botId);
 			if (!opened) throw new Error("The interview did not start");
-			expect(await runOnPostgres(runningTurns(opened.id))).toHaveLength(1);
+			expect(await runOnDatabase(runningTurns(opened.id))).toHaveLength(1);
 		});
 
 		it("starts only for a creator who reaches the bot", async () => {
@@ -1131,7 +1126,7 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 
 			const opened = await chats.startInterview(botId);
 			if (!opened) throw new Error("The interview did not start");
-			expect(await runOnPostgres(runningTurns(opened.id))).toHaveLength(1);
+			expect(await runOnDatabase(runningTurns(opened.id))).toHaveLength(1);
 		});
 
 		it("does not start for a bot that already has a chat", async () => {
@@ -1220,7 +1215,7 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 
 		await chats.send({ chatId, retryKey: crypto.randomUUID(), message: content, ...reply });
 
-		expect(await runOnPostgres(runningTurns(chatId))).toEqual([
+		expect(await runOnDatabase(runningTurns(chatId))).toEqual([
 			expect.objectContaining({ request: expect.objectContaining({ botId: expectedBot, reason }) }),
 		]);
 	});
@@ -1274,7 +1269,7 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 				message: `${mention} can you look at this?`,
 			});
 
-			expect(await runOnPostgres(runningTurns(chat.id))).toEqual([
+			expect(await runOnDatabase(runningTurns(chat.id))).toEqual([
 				expect.objectContaining({ request: expect.objectContaining({ botId, reason }) }),
 			]);
 		},
@@ -1310,7 +1305,7 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 		});
 		expect(started.message).toMatchObject({ retryKey: input.retryKey });
 		expect(started.message.id).not.toBe(input.retryKey);
-		expect(await runOnPostgres(runningTurns(started.chat.id))).toEqual([
+		expect(await runOnDatabase(runningTurns(started.chat.id))).toEqual([
 			expect.objectContaining({ request: expect.objectContaining({ botId }) }),
 		]);
 		expect((await chats.startProjectChat(input)).chat.id).toBe(started.chat.id);
@@ -1444,7 +1439,7 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 			expect(
 				await onDatabase((db) => db.select().from(message).where(eq(message.retryKey, messageId))),
 			).toHaveLength(0);
-			expect(await runOnPostgres(runningTurns(current.id))).toHaveLength(0);
+			expect(await runOnDatabase(runningTurns(current.id))).toHaveLength(0);
 		},
 	);
 
@@ -1458,7 +1453,7 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 		expect(
 			await onDatabase((db) => db.select().from(message).where(eq(message.retryKey, messageId))),
 		).toHaveLength(1);
-		expect(await runOnPostgres(runningTurns(chat.id))).toHaveLength(0);
+		expect(await runOnDatabase(runningTurns(chat.id))).toHaveLength(0);
 	});
 
 	it("retries the same message without creating another message or turn", async () => {
@@ -1477,7 +1472,7 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 		expect(
 			await onDatabase((db) => db.select().from(message).where(eq(message.retryKey, retryKey))),
 		).toHaveLength(1);
-		expect(await runOnPostgres(runningTurns(current.id))).toHaveLength(1);
+		expect(await runOnDatabase(runningTurns(current.id))).toHaveLength(1);
 		expect(
 			await onDatabase((db) =>
 				db
@@ -1614,7 +1609,8 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 			_tag: "TooManyReactionEmoji",
 		});
 		const joined = await reactions.add(asked.id, "😀");
-		expect(joined[0]?.members.map((somebody) => somebody.id)).toEqual([administratorId, memberId]);
+		const grinning = joined.find((reaction) => reaction.emoji === "😀");
+		expect(grinning?.members.map((somebody) => somebody.id)).toEqual([administratorId, memberId]);
 	});
 
 	it("says which messages wait for the bot's next turn, and announces when one starts waiting", async () => {
@@ -1644,9 +1640,14 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 			});
 
 		const followUp = await adminPost("The Stripe webhook too?");
-		await adminPost("Started around 9.");
+		const joining = await adminPost("Started around 9.");
 
-		expect((await chatDetailsView.get(current.id)).queuedSince).toBe(followUp.createdAt);
+		// Queued in the follow-up's transaction, which SQLite stamps statement by
+		// statement, so a little after the follow-up and before the message joining it.
+		const { queuedSince } = await chatDetailsView.get(current.id);
+		expect(
+			queuedSince && queuedSince >= followUp.createdAt && queuedSince <= joining.createdAt,
+		).toBe(true);
 		// Once, when the admin's turn started waiting; their next message joins it.
 		expect((await changesAnnounced()) - changedBefore).toBe(1);
 	});
@@ -1662,7 +1663,7 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 		});
 
 		// A hand-back answers an earlier message, which is long since answered.
-		await runOnPostgres(
+		await runOnDatabase(
 			turns.ask({
 				chatId: current.id,
 				botId,
@@ -1727,19 +1728,21 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 
 	it("opens an old message in context and reads either side without skipping messages in the same millisecond", async () => {
 		const current = await aChat();
-		const ids = Array.from({ length: 308 }, () => crypto.randomUUID());
+		// Written in one millisecond, so only their ids order them.
+		const ids = Array.from({ length: 308 }, () => crypto.randomUUID()).sort();
+		const rows = ids.map((id, index) => ({
+			id,
+			chatId: current.id,
+			authorMemberId: memberId,
+			status: "complete" as const,
+			content: `Message ${index}`,
+			parts: [],
+			createdAt: new Date("2026-09-18T09:00:00Z"),
+		}));
 		await onDatabase((db) =>
-			db.insert(message).values(
-				ids.map((id, index) => ({
-					id,
-					chatId: current.id,
-					authorMemberId: memberId,
-					status: "complete" as const,
-					content: `Message ${index}`,
-					parts: [],
-					createdAt: sql`'2026-09-18T09:00:00Z'::timestamptz + ${index} * interval '1 microsecond'`,
-				})),
-			),
+			Effect.forEach(insertGroups(rows, 10), (group) => db.insert(message).values(group), {
+				discard: true,
+			}),
 		);
 		const target = ids[4];
 		if (!target) throw new Error("Expected a message with more than 300 newer messages");
@@ -1810,7 +1813,7 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 					.set({
 						state: "completed",
 						startedAt: sql`${automationRun.acceptedAt}`,
-						finishedAt: sql`${automationRun.acceptedAt} + interval '1 minute'`,
+						finishedAt: sql`${automationRun.acceptedAt} + 60000`,
 					})
 					.where(eq(automationRun.id, run.runId)),
 			);
@@ -1886,7 +1889,7 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 				requestId: crypto.randomUUID(),
 			});
 			const { startRun } = Context.get(services, AutomationRunner.Service);
-			await startRunning(onPostgres({ startRun }), created.automation.id);
+			await startRunning(databasePromises({ startRun }), created.automation.id);
 			const backlog = await parkApprovalsIn(
 				run.chatId,
 				Array.from({ length: WAITING_APPROVALS + 1 }, () => "linear__create_issue"),

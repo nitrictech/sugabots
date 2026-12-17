@@ -456,7 +456,7 @@ export const make = Effect.gen(function* () {
 	const endAnswered = <P, T>(runsTurn: RunsTurn<P, T>, noMoreSteps: boolean) =>
 		Effect.gen(function* () {
 			const ended = { willRetry: false, steered: false };
-			yield* holdRunningTurn(runsTurn, "update");
+			yield* holdRunningTurn(runsTurn);
 			// Asked to end after the step's answer came and before the step heard:
 			// it ends as asked, not answered, so its mentions start no helpers.
 			if (yield* turns.endRequested(runsTurn)) {

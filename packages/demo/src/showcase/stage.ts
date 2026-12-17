@@ -1,4 +1,3 @@
-import { NodeRuntime } from "@effect/platform-node";
 import type { JsonValue, Message } from "@sugabots/contracts";
 import {
 	CONNECTOR_TOOL_SEPARATOR,
@@ -8,7 +7,6 @@ import {
 	streamEvent,
 } from "@sugabots/contracts";
 import { askerColumns } from "@sugabots/core/authentication/turn-facts";
-import { BlobStore } from "@sugabots/core/blob-store/blob-store";
 import { ChatEventStream } from "@sugabots/core/chats/chat-event-stream";
 import { ChatEvents } from "@sugabots/core/chats/chat-events";
 import { toProjectChat } from "@sugabots/core/chats/chats/chat";
@@ -23,11 +21,10 @@ import {
 	toReactions,
 } from "@sugabots/core/chats/store/participants";
 import { toToolCallPart } from "@sugabots/core/chats/store/tool-calls";
-import { layer as databaseLayer, query, transaction } from "@sugabots/core/database/database";
+import { query, transaction } from "@sugabots/core/database/database";
 import { EventBus } from "@sugabots/core/database/events/bus";
 import { DomainEvents } from "@sugabots/core/database/events/domain-events";
 import { EventOutbox } from "@sugabots/core/database/events/outbox";
-import { EventStore } from "@sugabots/core/database/events/store";
 import {
 	type BotRow,
 	bot as botTable,
@@ -51,13 +48,12 @@ import {
 	workspace,
 } from "@sugabots/core/database/schema";
 import { Files } from "@sugabots/core/files/files";
-import { Ids } from "@sugabots/core/ids/ids";
 import { Secrets } from "@sugabots/core/secrets/secrets";
 import { ServerSettings } from "@sugabots/core/server-settings/server-settings";
 import { processLayer } from "@sugabots/core/tiers";
 import { defaultProjectIdOf } from "@sugabots/core/workspaces/bots/bot";
 import { and, eq, getColumns, gt, inArray, sql } from "drizzle-orm";
-import { Effect, Layer } from "effect";
+import { Console, Effect, Layer } from "effect";
 import { placedById, STAGED_EXECUTION_ID, SUPPORT_HANDOVER_CHAT, textOf } from "./chats.ts";
 
 /**
@@ -66,12 +62,14 @@ import { placedById, STAGED_EXECUTION_ID, SUPPORT_HANDOVER_CHAT, textOf } from "
  * writes them and announced on its event stream, so a running server shows
  * them on the open page as it would real ones.
  *
- *   node --env-file=.env packages/demo/src/showcase/stage.ts reset
- *   node --env-file=.env packages/demo/src/showcase/stage.ts start <botId> <messageId> <text>
- *   node --env-file=.env packages/demo/src/showcase/stage.ts send <chatId> <messageId> <text>
- *   node --env-file=.env packages/demo/src/showcase/stage.ts allow <toolCallId>
- *   node --env-file=.env packages/demo/src/showcase/stage.ts cue mention
- *   node --env-file=.env packages/demo/src/showcase/stage.ts sign-in-connectors
+ *   stage reset
+ *   stage start <botId> <messageId> <text>
+ *   stage send <chatId> <messageId> <text>
+ *   stage allow <toolCallId>
+ *   stage cue mention
+ *   stage sign-in-connectors
+ *
+ * (run through `command.ts`, inside the server, so the open page hears it).
  *
  * `reset` takes the story back to where it starts. `start` starts a chat with
  * the bot, with the owner's message in it, prints them as the API would
@@ -215,9 +213,7 @@ const showcase = Effect.gen(function* () {
 	);
 	if (!found) {
 		return yield* Effect.die(
-			new Error(
-				"No showcase workspace: run `bun run db:seed:showcase` against this database first.",
-			),
+			new Error("No showcase workspace: run the showcase seed against this database first."),
 		);
 	}
 	return found;
@@ -651,7 +647,7 @@ const playTicketDeskWork = (bot: BotRow, inChat: PlacedChatRow, triggerId: strin
 				.from(connector)
 				.where(
 					and(
-						eq(connector.projectId, defaultProjectIdOf(sql`${bot.id}::uuid`)),
+						eq(connector.projectId, defaultProjectIdOf(sql`${bot.id}`)),
 						eq(connector.handle, STRIPE),
 					),
 				),
@@ -830,7 +826,7 @@ const start = (botId: string, messageId: string, text: string) =>
 		);
 		const posted = yield* postAs(owner, started, text, messageId);
 		// The first line out is the start's answer, which the autopilot hands the page.
-		console.log(JSON.stringify({ chat: toProjectChat(started), message: posted }));
+		yield* Console.log(JSON.stringify({ chat: toProjectChat(started), message: posted }));
 		const part = PARTS.get(bot.name);
 		if (part) yield* part(bot, started, messageId);
 	});
@@ -845,7 +841,7 @@ const send = (chatId: string, messageId: string, text: string) =>
 		const { owner } = yield* showcase;
 		const found = yield* chatById(chatId);
 		const posted = yield* postAs(owner, found.chat, text, messageId);
-		console.log(JSON.stringify(posted));
+		yield* Console.log(JSON.stringify(posted));
 		if (found.bot) {
 			const part = BOT_WORK.get(found.bot.name);
 			if (part) yield* part(found.bot, found.chat, messageId);
@@ -1000,7 +996,7 @@ const reset = Effect.gen(function* () {
 			return { chats: startedIds.length, messages: gone.length };
 		}),
 	);
-	console.log(
+	yield* Console.log(
 		`The story is back at its start (${removed.chats} chats and ${removed.messages} messages removed).`,
 	);
 });
@@ -1021,7 +1017,7 @@ const signInConnectors = Effect.gen(function* () {
 			.where(and(eq(connector.workspaceId, showcaseWorkspace.id), eq(connector.authKind, "oauth")))
 			.returning({ id: connector.id }),
 	);
-	console.log(`Signed in ${signedIn.length} connectors with placeholder credentials.`);
+	yield* Console.log(`Signed in ${signedIn.length} connectors with placeholder credentials.`);
 });
 
 /** Only the chat event stream hears what the stage emits: it is what tells the open page. */
@@ -1035,41 +1031,24 @@ const chatEvents = Layer.effect(
 ).pipe(processLayer);
 
 const USAGE =
-	"Usage: stage.ts reset | start <botId> <messageId> <text> | send <chatId> <messageId> <text> | allow <toolCallId> | cue mention | sign-in-connectors";
-const [command, ...args] = process.argv.slice(2);
+	"Usage: stage reset | start <botId> <messageId> <text> | send <chatId> <messageId> <text> | allow <toolCallId> | cue mention | sign-in-connectors";
 
-const program = Effect.gen(function* () {
-	const serverSettings = yield* ServerSettings.Service;
-	if (serverSettings.isProduction) {
-		return yield* Effect.die(new Error("The showcase stage cannot run in production."));
-	}
-	const [first = "", second = "", ...rest] = args;
-	if (command === "reset") return yield* reset;
-	if (command === "start" && first && second && rest.length > 0) {
-		return yield* start(first, second, rest.join(" "));
-	}
-	if (command === "send" && first && second && rest.length > 0) {
-		return yield* send(first, second, rest.join(" "));
-	}
-	if (command === "allow" && first) return yield* allow(first);
-	if (command === "cue" && first === "mention") return yield* cueMention;
-	if (command === "sign-in-connectors") return yield* signInConnectors;
-	return yield* Effect.die(new Error(USAGE));
-});
-
-program.pipe(
-	Effect.scoped,
-	Effect.provide(
-		chatEvents.pipe(
-			Layer.provideMerge(BlobStore.layer),
-			Layer.provideMerge(EventOutbox.layer),
-			Layer.provideMerge(EventBus.layer),
-			Layer.provideMerge(EventStore.layer),
-			Layer.provideMerge(Ids.layer),
-			Layer.provideMerge(Secrets.layer),
-			Layer.provideMerge(ServerSettings.layer),
-			Layer.provideMerge(databaseLayer),
-		),
-	),
-	NodeRuntime.runMain,
-);
+/** Plays the stage command `args` names, over the server's infrastructure. */
+export const stage = ([command, first = "", second = "", ...rest]: readonly string[]) =>
+	Effect.gen(function* () {
+		const serverSettings = yield* ServerSettings.Service;
+		if (serverSettings.isProduction) {
+			return yield* Effect.die(new Error("The showcase stage cannot run in production."));
+		}
+		if (command === "reset") return yield* reset;
+		if (command === "start" && first && second && rest.length > 0) {
+			return yield* start(first, second, rest.join(" "));
+		}
+		if (command === "send" && first && second && rest.length > 0) {
+			return yield* send(first, second, rest.join(" "));
+		}
+		if (command === "allow" && first) return yield* allow(first);
+		if (command === "cue" && first === "mention") return yield* cueMention;
+		if (command === "sign-in-connectors") return yield* signInConnectors;
+		return yield* Effect.die(new Error(USAGE));
+	}).pipe(Effect.provide(chatEvents));

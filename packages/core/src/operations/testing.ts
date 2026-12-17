@@ -13,7 +13,7 @@ import { noComputers } from "../computers/testing.ts";
 import type { RunEffect } from "../database/database.ts";
 import { EventBus } from "../database/events/bus.ts";
 import { EventStore } from "../database/events/store.ts";
-import { runOnPostgres, type TestInfrastructure } from "../database/testing.ts";
+import { runOnDatabase, type TestInfrastructure } from "../database/testing.ts";
 import { Email } from "../email/email.ts";
 import { LiveDocuments } from "../files/live-documents/live-documents.ts";
 import type { Principal } from "../principal.ts";
@@ -182,7 +182,7 @@ export async function servedRegistry(over: ServedOver = {}): Promise<{
 }> {
 	const withClock = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
 		over.clock ? Effect.provideService(effect, Clock.Clock, over.clock) : effect;
-	const runOn = over.runOn ?? runOnPostgres;
+	const runOn = over.runOn ?? runOnDatabase;
 	const built = await buildOperationRegistries(over);
 	const operations = Context.get(built, Operations.Service);
 	const longRunning = Context.get(built, Operations.LongRunning);
@@ -246,7 +246,7 @@ const parkedConnectorCalls: ConnectorCatalog.Interface = {
 
 async function buildOperationRegistries(over: ServedOver) {
 	const bus = EventBus.inProcess();
-	const runOn = over.runOn ?? runOnPostgres;
+	const runOn = over.runOn ?? runOnDatabase;
 	const chats = over.chats ?? (await chatServicesForTests(bus, undefined, runOn));
 	const outside = Layer.mergeAll(
 		noComputers,

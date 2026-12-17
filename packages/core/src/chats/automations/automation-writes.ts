@@ -40,7 +40,6 @@ import {
 	automationWithTriggers,
 	findSoleRoutineId,
 	inScope,
-	lockTriggers,
 	type RoutineInput,
 	type Scope,
 	stateWithPendingPause,
@@ -199,9 +198,9 @@ export const makeAutomationWrites = Effect.gen(function* () {
 		});
 
 	/**
-	 * Writes `input` over the automation `current`'s own settings, which the
-	 * caller holds the trigger lock of, and reschedules its routines when it
-	 * is paused or enabled.
+	 * Writes `input` over the automation `current`'s own settings, read in the
+	 * caller's transaction, and reschedules its routines when it is paused or
+	 * enabled.
 	 */
 	const changeSettings = (scope: Scope, current: schema.AutomationRow, input: AutomationUpdate) =>
 		Effect.gen(function* () {
@@ -295,7 +294,6 @@ export const makeAutomationWrites = Effect.gen(function* () {
 			transaction(
 				Effect.gen(function* () {
 					yield* fence;
-					yield* lockTriggers(scope.automationId);
 					const current = yield* automationIn(scope);
 					const row = yield* changeSettings(scope, current, input);
 					return { automation: yield* automationWithTriggers(row), secrets: [] } satisfies Defined;
@@ -320,7 +318,6 @@ export const makeAutomationWrites = Effect.gen(function* () {
 					yield* fence;
 					// Held across the check and both writes, so a trigger added meanwhile
 					// waits, and a refused routine leaves the settings as they were.
-					yield* lockTriggers(scope.automationId);
 					const current = yield* automationIn(scope);
 					const routineId = yield* findSoleRoutineId(scope.automationId);
 					if (routineId !== approvedRoutineId) return yield* new ApprovalNeeded();
@@ -341,7 +338,6 @@ export const makeAutomationWrites = Effect.gen(function* () {
 		addTrigger: (scope: Scope, input: AutomationTriggerInput) =>
 			transaction(
 				Effect.gen(function* () {
-					yield* lockTriggers(scope.automationId);
 					const current = yield* automationIn(scope);
 					const existing = (yield* triggersOf([scope.automationId])).get(scope.automationId) ?? [];
 					if (existing.length >= MAX_AUTOMATION_TRIGGERS) {
@@ -370,7 +366,6 @@ export const makeAutomationWrites = Effect.gen(function* () {
 				Effect.gen(function* () {
 					// Held until the change is written, so an edit made meanwhile, or a
 					// secret replaced meanwhile, is read here rather than written over.
-					yield* lockTriggers(scope.automationId);
 					const current = yield* automationIn(scope);
 					const trigger = yield* triggerIn(scope, triggerId);
 					if (trigger.kind !== input.kind) return yield* new AutomationTriggerKindChanged();
@@ -401,7 +396,6 @@ export const makeAutomationWrites = Effect.gen(function* () {
 		removeTrigger: (scope: Scope, triggerId: string) =>
 			transaction(
 				Effect.gen(function* () {
-					yield* lockTriggers(scope.automationId);
 					const current = yield* automationIn(scope);
 					if (!(yield* store.removeTrigger(scope, triggerId))) {
 						return yield* new AutomationTriggerNotFound();
@@ -413,7 +407,6 @@ export const makeAutomationWrites = Effect.gen(function* () {
 		remove: (scope: Scope) =>
 			transaction(
 				Effect.gen(function* () {
-					yield* lockTriggers(scope.automationId);
 					if (!(yield* store.remove(scope))) return yield* new AutomationNotFound();
 				}),
 			),
@@ -439,7 +432,6 @@ export const makeAutomationWrites = Effect.gen(function* () {
 		replaceSecret: (scope: Scope, triggerId: string, brought: string | null | undefined) =>
 			transaction(
 				Effect.gen(function* () {
-					yield* lockTriggers(scope.automationId);
 					yield* automationIn(scope);
 					const trigger = yield* triggerIn(scope, triggerId);
 					if (trigger.settings.kind !== "webhook") return yield* new AutomationTriggerRejected();
@@ -512,12 +504,10 @@ function secretsMade(
 	});
 }
 
-/** The automation `scope` names, locked until the transaction ends. */
+/** The automation `scope` names. */
 const automationIn = (scope: Scope) =>
 	Effect.gen(function* () {
-		const [row] = yield* query((db) =>
-			db.select().from(automation).where(inScope(scope)).limit(1).for("update"),
-		);
+		const [row] = yield* query((db) => db.select().from(automation).where(inScope(scope)).limit(1));
 		if (!row) return yield* new AutomationNotFound();
 		return row;
 	});

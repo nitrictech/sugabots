@@ -2,10 +2,12 @@ export * as Lanes from "./lanes.ts";
 
 import { createHash } from "node:crypto";
 import type { Activities } from "@sugabots/workflow/activities";
-import { and, asc, eq, lt, type SQL, type SQLWrapper, sql } from "drizzle-orm";
-import { Context, Duration, Effect, Exit, Layer, Option, Schema } from "effect";
+import { WorkflowEngines } from "@sugabots/workflow/engine";
+import { asc, eq, type SQL, type SQLWrapper, sql } from "drizzle-orm";
+import { Context, Effect, Exit, Layer, Option, Schema } from "effect";
 import { Activity, DurableDeferred, type Workflow, WorkflowEngine } from "effect/workflow";
 import { afterCommit, Database, query, transaction } from "../database/database.ts";
+import { among } from "../database/sql.ts";
 import { processLayer, Tier } from "../tiers.ts";
 import { lane, laneRequest } from "./sql.ts";
 
@@ -13,11 +15,10 @@ import { lane, laneRequest } from "./sql.ts";
  * Lanes run one workflow execution at a time per key, whichever engine runs
  * it, and hold the requests that arrive while one is running.
  *
- * A workflow is started only once the caller's transaction commits, so no
- * execution runs for a write that rolled back. Admitting a request records it
- * in the caller's transaction as `starting`; the workflow starts after commit.
- * Starting is idempotent, since the execution id comes from the payload, so
- * `reconcile` can safely start again any lane left `starting` by a crash.
+ * The engine keeps its executions in the same database, so a lane is handed
+ * to a workflow and the workflow is started in one transaction: the caller's.
+ * The execution runs once that commits, and never for a write that rolled
+ * back. Starting is idempotent, since the execution id comes from the payload.
  */
 export interface Interface {
 	/** Starts the workflow now if the lane is idle; otherwise leaves it to wait, by `whenBusy`. */
@@ -47,15 +48,18 @@ export interface Interface {
 	}) => Effect.Effect<void>;
 	/**
 	 * Drops the requests waiting in lanes about any of `subjects` for
-	 * `workflows`, so they never start. What is already running is left alone,
-	 * and so is a request another transaction holds.
+	 * `workflows`, so they never start. What is already running is left alone.
 	 */
 	readonly dropWaiting: (
 		subjects: ReadonlyArray<string>,
 		workflows: ReadonlyArray<string>,
 		matches?: (payload: SQLWrapper) => SQL,
 	) => Effect.Effect<void>;
-	/** Repairs lanes a crash left behind. Run periodically, by one process at a time. */
+	/**
+	 * Frees lanes still held by executions that have ended, completed or died,
+	 * as one whose release failed has, and starts what waits in them. The host
+	 * runs it when it starts and from its alarm.
+	 */
 	readonly reconcile: Effect.Effect<void>;
 }
 
@@ -84,9 +88,9 @@ export class Service extends Context.Service<Service, Interface>()("@sugabots/co
 }
 
 /**
- * The execution ID of a decoded request, using the hash format already stored
- * in Postgres. Effect derives a different ID, so pass this ID explicitly when
- * starting or signalling a lane workflow.
+ * The execution ID of a decoded request: a hash of the workflow's name and
+ * idempotency key. Effect derives a different ID, so pass this ID explicitly
+ * when starting or signalling a lane workflow.
  */
 export const executionId = <W extends Workflow.Any>(
 	workflow: W,
@@ -112,19 +116,19 @@ const general = (workflow: Workflow.Any) =>
 
 /**
  * Whether any lane about `subject` is running one of `workflows`, as a
- * condition for a query: "is a bot answering in this chat". A lane holds
+ * condition or a boolean column for a query: "is a bot answering in this chat". A lane holds
  * waiting requests only while it runs, so a running lane covers those too.
  */
 export const laneBusy = (subject: SQLWrapper, workflows: ReadonlyArray<string>) =>
 	sql<boolean>`exists (
 		select 1 from ${lane}
-		where ${lane.subject} = (${subject})::text
+		where ${lane.subject} = ${subject}
 			and ${lane.state} <> 'idle'
 			and ${lane.workflow} in (${sql.join(
 				workflows.map((name) => sql`${name}`),
 				sql`, `,
 			)})
-	)`;
+	)`.mapWith(Boolean);
 
 /**
  * When the request that has waited longest in a lane about `subject` running
@@ -133,10 +137,10 @@ export const laneBusy = (subject: SQLWrapper, workflows: ReadonlyArray<string>) 
  */
 export const waitingSince = (subject: SQLWrapper, workflow: string) =>
 	sql<string | null>`(
-		select to_char(min(waiting.created_at) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+		select strftime('%Y-%m-%dT%H:%M:%fZ', min(waiting.created_at) / 1000.0, 'unixepoch')
 		from ${laneRequest} waiting
 		join ${lane} on ${lane.key} = waiting.lane_key
-		where ${lane.subject} = (${subject})::text and ${lane.workflow} = ${workflow}
+		where ${lane.subject} = ${subject} and ${lane.workflow} = ${workflow}
 	)`;
 
 /**
@@ -151,17 +155,17 @@ export const holdsRequest = (
 ) =>
 	sql<boolean>`(exists (
 		select 1 from ${lane}
-		where ${lane.subject} = (${subject})::text
+		where ${lane.subject} = ${subject}
 			and ${lane.workflow} = ${workflow}
 			and ${lane.state} <> 'idle'
-			and ${matches(lane.payload) ?? sql`true`}
+			and ${matches(lane.payload) ?? sql`1`}
 	) or exists (
 		select 1 from ${laneRequest} waiting
 		join ${lane} on ${lane.key} = waiting.lane_key
-		where ${lane.subject} = (${subject})::text
+		where ${lane.subject} = ${subject}
 			and waiting.workflow = ${workflow}
-			and ${matches(sql`waiting.payload`) ?? sql`true`}
-	))`;
+			and ${matches(sql`waiting.payload`) ?? sql`1`}
+	))`.mapWith(Boolean);
 
 /** The statement behind `Interface.dropWaiting`. */
 const dropWaitingStatement = (
@@ -173,28 +177,26 @@ const dropWaitingStatement = (
 		where ${laneRequest.id} in (
 			select waiting.id from ${laneRequest} waiting
 			join ${lane} on ${lane.key} = waiting.lane_key
-			where ${lane.subject} in (${sql.join(
-				subjects.map((subject) => sql`${subject}`),
-				sql`, `,
-			)})
+			where ${among(lane.subject, subjects)}
 				and ${lane.workflow} in (${sql.join(
 					workflows.map((name) => sql`${name}`),
 					sql`, `,
 				)})
-				and ${matches?.(sql`waiting.payload`) ?? sql`true`}
-			for update of waiting skip locked
+				and ${matches?.(sql`waiting.payload`) ?? sql`1`}
 		)`;
 
-/** How long a lane may stay `starting` before `reconcile` starts its workflow again. */
-const STARTING_TIMEOUT = Duration.seconds(30);
-/** How long a lane may be `running` before `reconcile` asks the engine whether it has finished. */
-const RUNNING_CHECK_AFTER = Duration.minutes(10);
+/**
+ * Waiting requests oldest first. Requests made in the same millisecond keep
+ * the order they were written in, which their rowid records.
+ */
+const requestOrder = [asc(laneRequest.createdAt), asc(sql`${laneRequest}.rowid`)] as const;
 
 /** Lanes for these workflows: the ones whose requests may wait, and so must be started later by name. */
 export const make = (workflows: ReadonlyArray<Workflow.Any>) =>
 	Effect.gen(function* () {
 		const database = yield* Database;
 		const engine = yield* WorkflowEngine.WorkflowEngine;
+		const records = yield* Effect.serviceOption(WorkflowEngines.Service);
 		const byName = new Map(workflows.map((workflow) => [workflow._tag, workflow]));
 		const provide = Effect.provideService(Database, database);
 
@@ -205,9 +207,9 @@ export const make = (workflows: ReadonlyArray<Workflow.Any>) =>
 		};
 
 		/**
-		 * The workflow a lane a crash left behind holds, for `reconcile`; none for
-		 * one no process runs, such as a workflow since removed, which is logged
-		 * and left as it is, so one such lane never stops the others' repair.
+		 * The workflow a lane left behind holds, for `reconcile`; none for one no
+		 * process runs, such as a workflow since removed, which is logged and left
+		 * as it is, so one such lane never stops the others' repair.
 		 */
 		const repairableWorkflow = (row: { key: string; workflow: string }) => {
 			const workflow = byName.get(row.workflow);
@@ -222,54 +224,52 @@ export const make = (workflows: ReadonlyArray<Workflow.Any>) =>
 					);
 		};
 
-		// A queued execution may have been interrupted before it got the lane.
-		const releaseIfFinished = (key: string, workflow: Workflow.Any, executionId: string) =>
-			Effect.flatMap(
-				engine.poll(general(workflow), executionId) as Effect.Effect<
-					Option.Option<Workflow.Result<unknown, unknown>>
-				>,
-				(result) =>
-					Option.isSome(result) && result.value._tag === "Complete"
-						? Effect.suspend(() => release({ key, executionId }))
-						: Effect.void,
-			);
-
-		/** Starts the lane's workflow after the enclosing transaction commits. */
-		const startAfterCommit = (
-			key: string,
-			workflow: Workflow.Any,
-			executionId: string,
-			payload: unknown,
-		) =>
-			afterCommit(
-				(
-					engine.execute(general(workflow), {
-						executionId,
-						payload: decodePayload(workflow, payload),
-						discard: true,
-					}) as Effect.Effect<unknown>
-				).pipe(
-					Effect.andThen(
-						query((db) =>
-							db
-								.update(lane)
-								.set({ state: "running" })
-								.where(
-									and(
-										eq(lane.key, key),
-										eq(lane.executionId, executionId),
-										eq(lane.state, "starting"),
-									),
-								),
+		/**
+		 * Which of `executions` have ended. The SQLite engine records that durably,
+		 * whether they completed or died. An engine without that record, as the
+		 * in-memory one tests use, is polled: its runs' defects end them as complete.
+		 */
+		const ended = (
+			executions: ReadonlyArray<{ readonly workflow: Workflow.Any; readonly executionId: string }>,
+		): Effect.Effect<ReadonlySet<string>> =>
+			Option.isSome(records)
+				? records.value.ended(executions.map(({ executionId }) => executionId))
+				: Effect.map(
+						Effect.filter(executions, ({ workflow, executionId }) =>
+							Effect.map(
+								engine.poll(general(workflow), executionId) as Effect.Effect<
+									Option.Option<Workflow.Result<unknown, unknown>>
+								>,
+								(result) => Option.isSome(result) && result.value._tag === "Complete",
+							),
 						),
-					),
-					Effect.andThen(releaseIfFinished(key, workflow, executionId)),
-					provide,
-					Effect.asVoid,
-				),
+						(found) => new Set(found.map(({ executionId }) => executionId)),
+					);
+
+		// A queued execution may have been interrupted before it got the lane,
+		// or an idempotent start may find its execution already ended.
+		const releaseIfFinished = (key: string, workflow: Workflow.Any, executionId: string) =>
+			Effect.flatMap(ended([{ workflow, executionId }]), (found) =>
+				found.has(executionId) ? Effect.suspend(() => release({ key, executionId })) : Effect.void,
 			);
 
-		/** Hands the lane to a workflow; the caller holds the lane's row lock. */
+		/**
+		 * Starts the lane's workflow in the enclosing transaction, so it runs once
+		 * the handoff commits. It is detached from any execution the caller is
+		 * part of, such as the one releasing the lane.
+		 */
+		const start = (key: string, workflow: Workflow.Any, executionId: string, payload: unknown) =>
+			Effect.gen(function* () {
+				yield* engine.execute(general(workflow), {
+					executionId,
+					payload: decodePayload(workflow, payload),
+					discard: true,
+					detached: true,
+				}) as Effect.Effect<unknown>;
+				yield* afterCommit(provide(releaseIfFinished(key, workflow, executionId)));
+			});
+
+		/** Hands the lane to a workflow, in the caller's transaction. */
 		const occupy = (
 			key: string,
 			workflow: Workflow.Any,
@@ -279,16 +279,15 @@ export const make = (workflows: ReadonlyArray<Workflow.Any>) =>
 			Effect.gen(function* () {
 				const id = executionId(workflow, decodePayload(workflow, payload));
 				const round = approvalResumeRound(payload);
-				const state = alreadyExecuting || typeof round === "string" ? "running" : "starting";
 				yield* query((db) =>
 					db
 						.update(lane)
-						.set({ state, workflow: workflow._tag, executionId: id, payload })
+						.set({ state: "running", workflow: workflow._tag, executionId: id, payload })
 						.where(eq(lane.key, key)),
 				);
 				if (alreadyExecuting) return;
 				if (typeof round !== "string") {
-					yield* startAfterCommit(key, workflow, id, payload);
+					yield* start(key, workflow, id, payload);
 					return;
 				}
 				// The durable grant and the handoff commit together. A replay can
@@ -302,11 +301,7 @@ export const make = (workflows: ReadonlyArray<Workflow.Any>) =>
 					value: undefined,
 				}).pipe(Effect.provideService(WorkflowEngine.WorkflowEngine, engine));
 				yield* grant;
-				// The engine looks for the grant as it is written, before this
-				// transaction commits, and missing it there, waits for its next
-				// poll, seconds later. Sent again once committed, the grant wakes
-				// the execution at once; the first sent stands.
-				yield* afterCommit(grant.pipe(Effect.andThen(releaseIfFinished(key, workflow, id))));
+				yield* afterCommit(provide(releaseIfFinished(key, workflow, id)));
 			});
 
 		const admit: Interface["admit"] = ({
@@ -329,9 +324,7 @@ export const make = (workflows: ReadonlyArray<Workflow.Any>) =>
 							.values({ key, subject })
 							.onConflictDoUpdate({ target: lane.key, set: { subject: subject ?? null } }),
 					);
-					const [current] = yield* query((db) =>
-						db.select().from(lane).where(eq(lane.key, key)).for("update"),
-					);
+					const [current] = yield* query((db) => db.select().from(lane).where(eq(lane.key, key)));
 					const resuming = whenBusy === "resume" ? executionId(workflow, payload) : undefined;
 					if (resuming && current?.executionId === resuming) return "started" as const;
 					if (current?.state === "idle") {
@@ -347,7 +340,7 @@ export const make = (workflows: ReadonlyArray<Workflow.Any>) =>
 							})
 							.from(laneRequest)
 							.where(eq(laneRequest.laneKey, key))
-							.orderBy(asc(laneRequest.createdAt), asc(laneRequest.id)),
+							.orderBy(...requestOrder),
 					);
 					if (resuming) {
 						for (const candidate of allWaiting) {
@@ -407,7 +400,7 @@ export const make = (workflows: ReadonlyArray<Workflow.Any>) =>
 							.select()
 							.from(laneRequest)
 							.where(eq(laneRequest.laneKey, key))
-							.orderBy(asc(laneRequest.createdAt), asc(laneRequest.id))
+							.orderBy(...requestOrder)
 							.limit(1),
 					);
 					if (!next) return undefined;
@@ -421,7 +414,7 @@ export const make = (workflows: ReadonlyArray<Workflow.Any>) =>
 
 		/**
 		 * Drops the requests waiting in the lane for the execution releasing it.
-		 * The caller holds the lane's row lock.
+		 * In the caller's transaction.
 		 */
 		const dropRequestsOf = (key: string, releasing: string) =>
 			Effect.gen(function* () {
@@ -446,9 +439,7 @@ export const make = (workflows: ReadonlyArray<Workflow.Any>) =>
 		const release: Interface["release"] = ({ key, executionId }) =>
 			transaction(
 				Effect.gen(function* () {
-					const [current] = yield* query((db) =>
-						db.select().from(lane).where(eq(lane.key, key)).for("update"),
-					);
+					const [current] = yield* query((db) => db.select().from(lane).where(eq(lane.key, key)));
 					// An execution releasing a lane it doesn't hold is ending, as one
 					// interrupted while queued to resume is: it gives up its place, so
 					// the lane is never handed to it once it has finished.
@@ -472,59 +463,37 @@ export const make = (workflows: ReadonlyArray<Workflow.Any>) =>
 			).pipe(provide);
 
 		const reconcile: Interface["reconcile"] = Effect.gen(function* () {
-			const stale = yield* query((db) =>
+			const running = yield* query((db) =>
 				db
-					.select()
+					.select({ key: lane.key, workflow: lane.workflow, executionId: lane.executionId })
 					.from(lane)
-					.where(
-						and(
-							eq(lane.state, "starting"),
-							lt(
-								lane.updatedAt,
-								sql`now() - make_interval(secs => ${Duration.toSeconds(STARTING_TIMEOUT)})`,
-							),
-						),
-					),
+					.where(eq(lane.state, "running")),
 			);
-			for (const row of stale) {
+			const held: Array<{ key: string; workflow: Workflow.Any; executionId: string }> = [];
+			for (const row of running) {
 				if (!row.workflow || !row.executionId) continue;
 				const workflow = yield* repairableWorkflow({ key: row.key, workflow: row.workflow });
-				if (!workflow) continue;
-				yield* startAfterCommit(row.key, workflow, row.executionId, row.payload);
+				if (workflow) held.push({ key: row.key, workflow, executionId: row.executionId });
 			}
-			const long = yield* query((db) =>
-				db
-					.select()
-					.from(lane)
-					.where(
-						and(
-							eq(lane.state, "running"),
-							lt(
-								lane.updatedAt,
-								sql`now() - make_interval(secs => ${Duration.toSeconds(RUNNING_CHECK_AFTER)})`,
-							),
-						),
+			const finished = yield* ended(held);
+			// Only an ended execution's lane is freed. One still running keeps it.
+			for (const { key, executionId } of held) {
+				if (!finished.has(executionId)) continue;
+				yield* release({ key, executionId }).pipe(
+					Effect.catchCause((cause) =>
+						Effect.logError("Freeing a lane held by an ended execution failed", cause, {
+							key,
+							executionId,
+						}),
 					),
-			);
-			for (const row of long) {
-				if (!row.workflow || !row.executionId) continue;
-				const workflow = yield* repairableWorkflow({ key: row.key, workflow: row.workflow });
-				if (!workflow) continue;
-				const result = yield* engine.poll(general(workflow), row.executionId) as Effect.Effect<
-					Option.Option<Workflow.Result<unknown, unknown>>
-				>;
-				// Only a finished execution is released. One the engine cannot see yet
-				// may still be starting, and is left to a later pass.
-				if (Option.isSome(result) && result.value._tag === "Complete") {
-					yield* release({ key: row.key, executionId: row.executionId });
-				}
+				);
 			}
 		}).pipe(provide);
 
 		const dropWaiting: Interface["dropWaiting"] = (subjects, workflows, matches) =>
 			subjects.length === 0
 				? Effect.void
-				: query((db) => db.execute(dropWaitingStatement(subjects, workflows, matches))).pipe(
+				: query((db) => db.run(dropWaitingStatement(subjects, workflows, matches))).pipe(
 						Effect.asVoid,
 						provide,
 					);
@@ -644,34 +613,13 @@ const decodePayload = (workflow: Workflow.Any, payload: unknown): object =>
 		Schema.toCodecJson(workflow.payloadSchema) as unknown as Schema.Codec<object, unknown>,
 	)(payload);
 
-/** How often `reconcileLayer` repairs lanes. */
-const RECONCILE_INTERVAL = Duration.minutes(1);
-
 /**
- * Runs `reconcile` every minute for as long as the layer's scope is open. Every
- * process runs it; a transaction-scoped advisory lock lets one at a time do the
- * work, and a failed pass is logged and tried again next time.
+ * Runs `reconcile` once, as the layer starts. Later passes are the host's to
+ * run, from the alarm that also recovers the workflow engine, so no fiber
+ * outlives the request or alarm that started it.
  */
 export const reconcileLayer = Layer.effectDiscard(
-	Effect.gen(function* () {
-		const lanes = yield* Service;
-		const database = yield* Database;
-		const pass = transaction(
-			Effect.gen(function* () {
-				const [lock] = yield* query((db) =>
-					db.execute<{ taken: boolean }>(
-						sql`select pg_try_advisory_xact_lock(hashtextextended('lanes:reconcile', 0)) as taken`,
-						"objects",
-					),
-				);
-				if (lock?.taken) yield* lanes.reconcile;
-			}),
-		).pipe(
-			Effect.provideService(Database, database),
-			Effect.catchCause((cause) => Effect.logError("Reconciling lanes failed", cause)),
-		);
-		yield* Effect.forkScoped(
-			pass.pipe(Effect.delay(RECONCILE_INTERVAL), Effect.forever, Effect.withTracerEnabled(false)),
-		);
-	}),
+	Effect.flatMap(Service, (lanes) => lanes.reconcile).pipe(
+		Effect.catchCause((cause) => Effect.logError("Reconciling lanes failed", cause)),
+	),
 ).pipe(processLayer);

@@ -53,8 +53,6 @@ export const make = Effect.gen(function* () {
 		complete: (canManage, chosenBot, target) =>
 			operation(
 				"complete",
-				// The workspace's held-models lock comes before the chosen bot's row,
-				// as for a change of models that moves bots, so neither waits on the other.
 				withHeldModelsLocked(
 					target.workspace.value,
 					Effect.gen(function* () {
@@ -64,8 +62,7 @@ export const make = Effect.gen(function* () {
 								.select({ model: bot.model })
 								.from(bot)
 								.where(eligibleSetupBot(canManage, chosenBot))
-								.limit(1)
-								.for("update"),
+								.limit(1),
 						);
 						if (!eligible) {
 							return yield* new NotReadyToFinish();

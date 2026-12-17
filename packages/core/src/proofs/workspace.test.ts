@@ -11,7 +11,7 @@ import {
 } from "../authentication/seed.test-support.ts";
 import { query } from "../database/database.ts";
 import { bot, member, placedChat, project } from "../database/schema.ts";
-import { closeDatabase, onDatabase, runOnPostgres } from "../database/testing.ts";
+import { closeDatabase, onDatabase, runOnDatabase } from "../database/testing.ts";
 import type { Principal } from "../principal.ts";
 import { workspaceOfInvitation } from "../workspaces/workspace-reference.ts";
 import { proveCanCancelInvitation } from "./can-cancel-invitation.ts";
@@ -86,7 +86,7 @@ describe("the workspace and who is in it", () => {
 
 	describe("workspace permissions", () => {
 		const permissions = (principal: Principal) =>
-			runOnPostgres(
+			runOnDatabase(
 				named(principal, world.a.workspace, (p, w) =>
 					Effect.gen(function* () {
 						const found = yield* proveInWorkspace(p, w);
@@ -211,7 +211,7 @@ describe("the workspace and who is in it", () => {
 
 		it("carries the member's current role and the change, for the write to take", async () => {
 			const staff = await staffed();
-			const carried = await runOnPostgres(
+			const carried = await runOnDatabase(
 				underWorkspaceLock(await as.member(staff.owner), staff.workspaceId, (lock) =>
 					named(staff.editor, (u) =>
 						proveCanChangeMembership(lock, u, { kind: "role", role: "admin" }).pipe(
@@ -364,7 +364,7 @@ describe("the workspace and who is in it", () => {
 	describe("ReachSet", () => {
 		/** The projects `principal`'s reach set holds in workspace A, by id. */
 		const projectsReached = (principal: Principal, workspaceId = world.a.workspace) =>
-			runOnPostgres(
+			runOnDatabase(
 				named(principal, workspaceId, (p, w) =>
 					Effect.gen(function* () {
 						const reach = proveReachSet(yield* proveInWorkspace(p, w));
@@ -376,7 +376,7 @@ describe("the workspace and who is in it", () => {
 				),
 			);
 		const chatsReached = (principal: Principal) =>
-			runOnPostgres(
+			runOnDatabase(
 				named(principal, world.a.workspace, (p, w) =>
 					Effect.gen(function* () {
 						const reach = proveReachSet(yield* proveInWorkspace(p, w));
@@ -391,7 +391,7 @@ describe("the workspace and who is in it", () => {
 				),
 			);
 		const botsReached = (principal: Principal) =>
-			runOnPostgres(
+			runOnDatabase(
 				named(principal, world.a.workspace, (p, w) =>
 					Effect.gen(function* () {
 						const reach = proveReachSet(yield* proveInWorkspace(p, w));

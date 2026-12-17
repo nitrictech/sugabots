@@ -5,6 +5,7 @@ import { Effect } from "effect";
 import type { Accounts } from "../accounts/accounts.ts";
 import { query } from "../database/database.ts";
 import { invitation, member } from "../database/schema.ts";
+import { nowMs } from "../database/sql.ts";
 import { isUuid } from "../ids/ids.ts";
 import type { Principal } from "../principal.ts";
 import { defineProof, type Named, type Proof } from "./proof.ts";
@@ -56,14 +57,12 @@ export const proveHoldsInvitation = <P, W, I>(
 						eq(invitation.id, id),
 						eq(invitation.workspaceId, workspaceId),
 						eq(invitation.status, "pending"),
-						gt(invitation.expiresAt, sql`now()`),
+						gt(invitation.expiresAt, nowMs),
 						eq(invitation.email, sql`lower(${member.email})`),
 						accounts.requireEmailVerification ? eq(member.emailVerified, true) : undefined,
 					),
 				)
-				.limit(1)
-				// Held until it is accepted, so sending it again or cancelling it waits.
-				.for("update", { of: invitation }),
+				.limit(1),
 		);
 		if (!held) return yield* Effect.fail(hidden);
 		const proof: HoldsInvitation<P, I> = HoldsInvitationProof.prove([principal, invitationId], {

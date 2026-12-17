@@ -1,20 +1,24 @@
 import type { ComputerProviderSettings } from "@sugabots/contracts";
 import { sql } from "drizzle-orm";
 import {
-	boolean,
 	check,
 	primaryKey as compositePrimaryKey,
 	foreignKey,
 	index,
 	integer,
-	jsonb,
-	pgTable,
+	sqliteTable,
 	text,
-	timestamp,
 	uniqueIndex,
+} from "drizzle-orm/sqlite-core";
+import {
+	boolean,
+	json,
+	primaryKey,
+	stamp,
+	timestamp,
+	updatedStamp,
 	uuid,
-} from "drizzle-orm/pg-core";
-import { primaryKey, stamp, updatedStamp } from "../database/sql.ts";
+} from "../database/sql.ts";
 import { member, project, workspace } from "../workspaces/sql.ts";
 import type { DiskUsage } from "./computer-disk.ts";
 import type { Computers } from "./computers.ts";
@@ -24,7 +28,7 @@ import type { Computers } from "./computers.ts";
  * makes Linux machines. A workspace may have several, but at most one is
  * enabled, and that one makes its projects' computers.
  */
-export const computerProvider = pgTable(
+export const computerProvider = sqliteTable(
 	"computer_provider",
 	{
 		id: primaryKey(),
@@ -37,7 +41,7 @@ export const computerProvider = pgTable(
 			.generatedAlwaysAs(sql`settings->>'builtIn'`)
 			.notNull(),
 		/** What the workspace configured: where the provider is, and what to make computers from. */
-		settings: jsonb("settings").$type<ComputerProviderSettings>().notNull(),
+		settings: json<ComputerProviderSettings>("settings").notNull(),
 		enabled: boolean("enabled").notNull().default(false),
 		apiKeyEncrypted: text("api_key_encrypted"),
 		/**
@@ -45,9 +49,9 @@ export const computerProvider = pgTable(
 		 * key, such as E2B's template build; null until it makes something, and
 		 * again once the settings or key change.
 		 */
-		managedResources: jsonb("managed_resources").$type<ComputerManagedResources>(),
+		managedResources: json<ComputerManagedResources>("managed_resources"),
 		configurationRevision: integer("configuration_revision").notNull().default(0),
-		lastTestedAt: timestamp("last_tested_at", { withTimezone: true }),
+		lastTestedAt: timestamp("last_tested_at"),
 		lastTestError: text("last_test_error"),
 		createdById: uuid("created_by_id").references(() => member.id, { onDelete: "set null" }),
 		createdAt: stamp("created_at"),
@@ -75,7 +79,7 @@ type ComputerManagedResources = {
  * made the first time one of its bots needs it; a bot's own is its default
  * project's.
  */
-export const computer = pgTable(
+export const computer = sqliteTable(
 	"computer",
 	{
 		id: primaryKey(),
@@ -96,19 +100,19 @@ export const computer = pgTable(
 		 */
 		image: text("image").notNull(),
 		/** When it was asleep for sitting idle; null while it runs. */
-		sleptAt: timestamp("slept_at", { withTimezone: true }),
+		sleptAt: timestamp("slept_at"),
 		/** When it was last opened or let go of, which is when its idle time starts. */
 		lastUsedAt: stamp("last_used_at"),
 		intentId: uuid("intent_id"),
-		intentExpiresAt: timestamp("intent_expires_at", { withTimezone: true }),
+		intentExpiresAt: timestamp("intent_expires_at"),
 		/** How full its disk was at `diskMeasuredAt`; null until it is measured, and again once it is replaced. */
-		diskUsage: jsonb("disk_usage").$type<DiskUsage>(),
-		diskMeasuredAt: timestamp("disk_measured_at", { withTimezone: true }),
+		diskUsage: json<DiskUsage>("disk_usage"),
+		diskMeasuredAt: timestamp("disk_measured_at"),
 		createdAt: stamp("created_at"),
-		appliedSettings: jsonb("applied_settings").$type<{
+		appliedSettings: json<{
 			readonly revision: string;
 			readonly refreshAtMillis: number | null;
-		}>(),
+		}>("applied_settings"),
 	},
 	(table) => [
 		foreignKey({
@@ -139,7 +143,7 @@ export const computer = pgTable(
  * deletes it when done; one left behind by a process that stopped simply
  * expires.
  */
-export const computerLease = pgTable(
+export const computerLease = sqliteTable(
 	"computer_lease",
 	{
 		computerId: uuid("computer_id")
@@ -150,7 +154,7 @@ export const computerLease = pgTable(
 		holderKind: text("holder_kind").$type<ComputerLeaseHolderKind>().notNull(),
 		/** The turn's id, or the viewer's connection: one per connection, so closing one tab leaves the others' leases. */
 		holderId: text("holder_id").notNull(),
-		expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+		expiresAt: timestamp("expires_at").notNull(),
 	},
 	(table) => [
 		compositePrimaryKey({ columns: [table.computerId, table.holderKind, table.holderId] }),
@@ -174,7 +178,7 @@ export type ComputerLeaseHolderKind = "turn" | "viewer";
  * machine left. A migration writes one for a computer it found nothing to
  * keep for.
  */
-export const computerDestruction = pgTable(
+export const computerDestruction = sqliteTable(
 	"computer_destruction",
 	{
 		id: primaryKey(),
@@ -215,7 +219,7 @@ export const CREATION_LABEL = "sugabots.creation";
  * every workspace's computers reach. Added in settings by someone who manages
  * the workspace's computers.
  */
-export const allowedHost = pgTable(
+export const allowedHost = sqliteTable(
 	"allowed_host",
 	{
 		workspaceId: uuid("workspace_id")
@@ -234,7 +238,7 @@ export const allowedHost = pgTable(
  * every computer reach. Added in the project's settings, or by approving a
  * request for it from one of its bots.
  */
-export const projectAllowedHost = pgTable(
+export const projectAllowedHost = sqliteTable(
 	"project_allowed_host",
 	{
 		workspaceId: uuid("workspace_id").notNull(),
@@ -258,7 +262,7 @@ export const projectAllowedHost = pgTable(
  * project allows: blocking it takes it, and any wildcard that covers it, out of
  * every project's allowed hosts, and bots' requests for it are refused.
  */
-export const blockedHost = pgTable(
+export const blockedHost = sqliteTable(
 	"blocked_host",
 	{
 		workspaceId: uuid("workspace_id")

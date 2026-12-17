@@ -7,9 +7,8 @@ import {
 import { eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { query, transaction } from "../database.ts";
 import { event } from "../schema.ts";
-import { closeDatabase, holdTransaction, onDatabase, runOnPostgres } from "../testing.ts";
+import { closeDatabase, onDatabase, runOnDatabase } from "../testing.ts";
 import { EventBus } from "./bus.ts";
 import { type CommittedEvent, EventOutbox } from "./outbox.ts";
 import { EventStore } from "./store.ts";
@@ -39,10 +38,10 @@ async function storedThroughOutbox(stream: EventStream, stored: DurableEvent): P
 			committed = events;
 		},
 	};
-	const outbox = Effect.runSync(
+	const outbox = await runOnDatabase(
 		EventOutbox.make.pipe(Effect.provideService(EventBus.Service, bus)),
 	);
-	await runOnPostgres(outbox.publish([{ stream, event: stored }]));
+	await runOnDatabase(outbox.publish([{ stream, event: stored }]));
 	const [first] = committed;
 	if (!first) throw new Error("The outbox committed nothing");
 	return first.seq;
@@ -68,10 +67,10 @@ const stores = [
 		},
 	},
 	{
-		name: "postgres",
-		skip: !process.env.DATABASE_URL,
+		name: "sqlite",
+		skip: false,
 		make: async () => ({
-			store: await runOnPostgres(EventStore.make),
+			store: await runOnDatabase(EventStore.make),
 			append: storedThroughOutbox,
 		}),
 		backdate: async (seq: number) => {
@@ -91,8 +90,8 @@ for (const { name, skip, make, backdate } of stores) {
 	describe.skipIf(skip)(`${name} event store`, () => {
 		let store: EventStore.Interface;
 		let append: (stream: EventStream, stored: DurableEvent) => Promise<number>;
-		// Streams are per-test so a shared Postgres instance, and whatever a
-		// previous run left in it, cannot affect the result.
+		// Streams are per-test so whatever a previous test left in the
+		// database cannot affect the result.
 		let stream: EventStream;
 
 		beforeEach(async () => {
@@ -176,13 +175,14 @@ for (const { name, skip, make, backdate } of stores) {
 			await append(`chat:${crypto.randomUUID()}`, changed);
 			const first = await append(stream, changed);
 			const middleEvents = 5_000 - 2;
-			if (name === "postgres") {
+			if (name === "sqlite") {
 				await onDatabase((db) =>
-					db.execute(
-						sql`insert into event (stream, type, payload)
-							select ${stream}, ${changed.type}, ${JSON.stringify(changed)}::jsonb
-							from generate_series(1, ${middleEvents}::int)`,
-						"objects",
+					db.run(
+						sql`with recursive counted(n) as (
+								select 1 union all select n + 1 from counted where n < ${middleEvents}
+							)
+							insert into event (stream, type, payload)
+							select ${stream}, ${changed.type}, ${JSON.stringify(changed)} from counted`,
 					),
 				);
 			} else {
@@ -197,33 +197,6 @@ for (const { name, skip, make, backdate } of stores) {
 			expect(await store.replayPage({ stream, cursor, through: overflow }, 1)).toBeUndefined();
 		});
 
-		it.skipIf(name !== "postgres")(
-			"takes starting positions while another reader holds the stream lock",
-			async () => {
-				const reader = holdTransaction(
-					query((db) =>
-						db.execute(
-							sql`select pg_advisory_xact_lock_shared(hashtextextended(${stream}, 0))`,
-							"objects",
-						),
-					),
-				);
-				await reader.held;
-				const stopWatching = new AbortController();
-				try {
-					const starts = await Promise.race([
-						store.latest([stream, stream]),
-						reader.waitForWaiters(1, stopWatching.signal).then(() => null),
-					]);
-					expect(starts?.size).toBe(1);
-					expect(starts?.has(stream)).toBe(true);
-				} finally {
-					stopWatching.abort();
-					await reader.release();
-				}
-			},
-		);
-
 		it("merges live feeds in sequence order without repeating overlapping events", async () => {
 			const control: EventStream = `workspace:${crypto.randomUUID()}`;
 			const cursor = await append(stream, rawEvent("message.created"));
@@ -237,58 +210,6 @@ for (const { name, skip, make, backdate } of stores) {
 			expect(page.map(({ seq }) => seq)).toEqual([first, second]);
 		});
 
-		it.skipIf(name !== "postgres").each(["replay", "following"] as const)(
-			"does not scan unrelated events when reading sparse feeds through %s",
-			async (read) => {
-				const control: EventStream = `workspace:${crypto.randomUUID()}`;
-				const noise: EventStream = `workspace:${crypto.randomUUID()}`;
-				const cursor = await append(stream, rawEvent("message.created"));
-				await onDatabase((db) =>
-					db.execute(
-						sql`
-					insert into event (stream, type, payload)
-					select case when n % 2 = 0 then ${control} else ${noise} end,
-						case when n % 2 = 0 then 'message.created' else 'reach.changed' end, '{}'::jsonb
-					from generate_series(1, 20000) n
-				`,
-						"objects",
-					),
-				);
-				const after = await append(stream, rawEvent("message.created"));
-				const changed = await append(control, rawEvent("reach.changed"));
-				await onDatabase((db) => db.execute(sql`analyze event`, "objects"));
-
-				const countFetched = query((db) =>
-					db.execute<{ fetched: string }>(
-						sql`select seq_tup_read + idx_tup_fetch as fetched
-							from pg_stat_xact_user_tables where relname = 'event'`,
-						"objects",
-					),
-				).pipe(Effect.map(([stats]) => Number(stats?.fetched)));
-				const { page, fetched } = await runOnPostgres(
-					transaction(
-						Effect.gen(function* () {
-							const inTransaction = yield* EventStore.make;
-							const fetchedBefore = yield* countFetched;
-							const controls = [
-								{ stream: control, since: cursor, types: ["reach.changed", "session.ended"] },
-							] as const;
-							const page = yield* Effect.promise((signal) =>
-								read === "replay"
-									? inTransaction.replayPage({ stream, cursor }, 100, signal)
-									: inTransaction.following([{ stream, since: cursor }, ...controls], 100, signal),
-							);
-							const fetched = (yield* countFetched) - fetchedBefore;
-							return { page, fetched };
-						}),
-					),
-				);
-				expect(page?.map(({ seq }) => seq)).toEqual(read === "replay" ? [after] : [after, changed]);
-				expect(fetched).toBeGreaterThan(0);
-				expect(fetched).toBeLessThan(100);
-			},
-		);
-
 		it("prunes what is older than the cutoff and keeps the rest", async () => {
 			const old = await append(stream, rawEvent("message.created"));
 			await backdate(old);
@@ -297,6 +218,18 @@ for (const { name, skip, make, backdate } of stores) {
 			expect(await store.prune(new Date(Date.now() - 60_000))).toBeGreaterThanOrEqual(1);
 			expect(await store.replayPage({ stream, cursor: old }, 10)).toBeUndefined();
 			expect(await store.replayPage({ stream, cursor: kept }, 10)).toBeDefined();
+		});
+
+		it("starts a new stream past every event once all are pruned", async () => {
+			const old = await append(stream, rawEvent("message.created"));
+			await store.prune(new Date(Date.now() + DAY_MS));
+
+			const fresh: EventStream = `chat:${crypto.randomUUID()}`;
+			const cursor = (await store.latest([fresh])).get(fresh);
+			if (cursor === undefined) throw new Error("The stream has no cursor");
+
+			expect(EventStore.afterCursor(cursor)).toBeGreaterThanOrEqual(old);
+			expect(await store.replayPage({ stream: fresh, cursor }, 10)).toEqual([]);
 		});
 	});
 }

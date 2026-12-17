@@ -17,6 +17,7 @@ import {
 	projectBot,
 	projectMember,
 } from "../../database/schema.ts";
+import { among } from "../../database/sql.ts";
 import { actorOf, memberReaches } from "../../proofs/facts.ts";
 import { projectFactsOf, projectSeenAs } from "./project.ts";
 
@@ -29,7 +30,10 @@ export const projectMembers = (projectId: string) =>
 				name: member.name,
 				email: member.email,
 				image: member.image,
-				removable: sql<boolean>`${not(inArray(membership.role, [...ADMINISTERING_WORKSPACE_ROLES]))}`,
+				removable:
+					sql<boolean>`${not(inArray(membership.role, [...ADMINISTERING_WORKSPACE_ROLES]))}`.mapWith(
+						Boolean,
+					),
 			})
 			.from(projectMember)
 			.innerJoin(member, eq(member.id, projectMember.memberId))
@@ -75,7 +79,7 @@ const projectHeadcounts = (projectIds: readonly string[]) =>
 						eq(membership.leaving, false),
 					),
 				)
-				.where(inArray(projectMember.projectId, [...projectIds]))
+				.where(among(projectMember.projectId, [...projectIds]))
 				.groupBy(projectMember.projectId),
 		);
 		const bots = yield* query((db) =>
@@ -83,7 +87,7 @@ const projectHeadcounts = (projectIds: readonly string[]) =>
 				.select({ projectId: projectBot.projectId, count: count() })
 				.from(projectBot)
 				.innerJoin(bot, eq(bot.id, projectBot.botId))
-				.where(and(inArray(projectBot.projectId, [...projectIds]), isNull(bot.systemBotKey)))
+				.where(and(among(projectBot.projectId, [...projectIds]), isNull(bot.systemBotKey)))
 				.groupBy(projectBot.projectId),
 		);
 		const memberCounts = new Map(members.map((row) => [row.projectId, row.count]));

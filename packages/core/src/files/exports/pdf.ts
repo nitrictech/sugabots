@@ -1,4 +1,5 @@
-import { type FileImageType, SVG_TYPE, type WrittenFile } from "@sugabots/contracts";
+import { fliph, flipv, PhotonImage, rotate } from "@cf-wasm/photon";
+import { type FileImageType, imageTypeOf, SVG_TYPE, type WrittenFile } from "@sugabots/contracts";
 import type { SlidePictureExportFailed } from "@sugabots/contracts/errors/files";
 import type { FileImageIds } from "@sugabots/contracts/http";
 import { liveDocumentKind } from "@sugabots/contracts/live-document-text";
@@ -8,6 +9,7 @@ import type { Node } from "@tiptap/pm/model";
 import { DateTime, Effect } from "effect";
 import PDFDocument from "pdfkit";
 import { drawDocumentPages } from "./document-pdf.ts";
+import type { Drawing } from "./drawing.ts";
 import type { RasterHeader } from "./image-headers.ts";
 import {
 	type Fonts,
@@ -60,20 +62,20 @@ import { type SvgImage, svgImagesIn } from "./svg-images.ts";
  * `imageOf` is asked only for images of the kinds a PDF draws, and answers
  * `undefined` for one of another kind without reading it. Each image is read
  * with `imageBytes`, one at a time, and the PDF's bytes go to `write` as they
- * are made. The text is set in `fonts`, which the renderer reuses across
- * downloads.
+ * are made. The text is set in `drawing`'s fonts and SVGs are drawn with its
+ * resvg, which the renderer reuses across downloads.
  */
-export const pdfFileOf = <E, R>(
-	fonts: Fonts,
+export const pdfFileOf = <E, R, B>(
+	drawing: Drawing,
 	file: Pick<WrittenFile, "id" | "title">,
 	content: Node,
 	imageOf: (
 		image: FileImageIds,
 		kinds?: ReadonlySet<FileImageType>,
 	) => Effect.Effect<ExportImage | undefined, E, R>,
-	imageBytes: (imageId: string) => Effect.Effect<Uint8Array | undefined>,
+	imageBytes: (imageId: string) => Effect.Effect<Uint8Array | undefined, B>,
 	write: (bytes: Uint8Array) => Effect.Effect<void>,
-): Effect.Effect<void, E | SlidePictureExportFailed, R> =>
+): Effect.Effect<void, E | B | SlidePictureExportFailed, R> =>
 	Effect.gen(function* () {
 		const kind = liveDocumentKind(content);
 		const drawn = kind === "slides" ? presentedDeckOf(content) : content;
@@ -86,8 +88,12 @@ export const pdfFileOf = <E, R>(
 		);
 		const kept: KeptImages = new Map(found.flatMap((images) => [...images]));
 		const createdAt = DateTime.toDateUtc(yield* DateTime.now);
-		const svgs = kind === "slides" ? yield* svgImagesIn(drawn, kept) : new Map<string, SvgImage>();
-		yield* pdfOf(fonts, file.title, drawn, pdfImagesOf(kept, svgs, imageBytes), createdAt, write);
+		const svgs =
+			kind === "slides"
+				? yield* svgImagesIn(drawing.svgs, drawn, kept)
+				: new Map<string, SvgImage>();
+		const images = pdfImagesOf(kept, svgs, imageBytes);
+		yield* pdfOf(drawing, file.title, drawn, images, createdAt, write);
 	});
 
 /**
@@ -96,23 +102,25 @@ export const pdfFileOf = <E, R>(
  */
 const PAGE = { width: 720, height: 405 };
 
-const pdfOf = (
-	fonts: Fonts,
+const pdfOf = <B>(
+	{ fonts }: Drawing,
 	title: string,
 	content: Node,
-	images: ReadonlyMap<string, PdfImage>,
+	images: ReadonlyMap<string, PdfImage<B>>,
 	createdAt: Date,
 	write: (bytes: Uint8Array) => Effect.Effect<void>,
 ) =>
 	Effect.gen(function* () {
-		const document = new PDFDocument({
-			margin: 0,
-			autoFirstPage: false,
-			pdfVersion: "1.4",
-			displayTitle: true,
-			info: { Title: title, CreationDate: createdAt },
-		});
-		const output = sentOn(document, write);
+		const { document, output } = sentPdf(
+			{
+				margin: 0,
+				autoFirstPage: false,
+				pdfVersion: "1.4",
+				displayTitle: true,
+				info: { Title: title, CreationDate: createdAt },
+			},
+			write,
+		);
 		const typesetter = typesetterOn(document, fonts);
 		const drawn = yield* embeddedImagesIn(document, images, output.flush);
 		const measure: Measure = {
@@ -141,25 +149,30 @@ function drawSlides(document: PDFKit.PDFDocument, deck: Node, measure: Measure, 
 }
 
 /**
- * Hands what `document` writes to `write` on `flush`, small parts gathered
- * into one piece, as each piece is a message from the render worker.
+ * A document made with `options` whose output goes to `write` on `flush`,
+ * small parts gathered into one piece, as each piece is a chunk of the
+ * download's stream.
  */
-function sentOn(document: PDFKit.PDFDocument, write: (bytes: Uint8Array) => Effect.Effect<void>) {
+function sentPdf(
+	options: PDFKit.PDFDocumentOptions,
+	write: (bytes: Uint8Array) => Effect.Effect<void>,
+) {
 	const waiting: Uint8Array[] = [];
 	let ended = false;
-	// PDFKit's stream would hand on its bytes only from a later tick, so they are taken as it pushes each.
-	for (let written = document.read(); written !== null; written = document.read()) {
-		waiting.push(written);
+	// PDFKit's stream would hand on its bytes only from a later tick, so they are taken as it pushes
+	// each, from the header its constructor pushes on. Its Node and browser builds both push this way.
+	class SentDocument extends PDFDocument {
+		override push(bytes: Uint8Array | null) {
+			if (bytes === null) ended = true;
+			else waiting.push(bytes);
+			return true;
+		}
 	}
-	document.push = (bytes: Uint8Array | null) => {
-		if (bytes === null) ended = true;
-		else waiting.push(bytes);
-		return true;
-	};
+	const document = new SentDocument(options);
 	const flush = Effect.suspend(() =>
 		Effect.forEach(gathered(waiting.splice(0)), write, { discard: true }),
 	);
-	return {
+	const output = {
 		flush,
 		end: Effect.suspend(() => {
 			document.end();
@@ -168,6 +181,7 @@ function sentOn(document: PDFKit.PDFDocument, write: (bytes: Uint8Array) => Effe
 			return flush;
 		}),
 	};
+	return { document: document as PDFKit.PDFDocument, output };
 }
 
 /** Parts this big are sent alone rather than copied into a piece. */
@@ -192,22 +206,43 @@ function gathered(parts: readonly Uint8Array[]): Uint8Array[] {
 const hex = (color: string) => `#${color}`;
 
 /*
- * Images. PDFKit copies a JPEG's data into the file as it is, but may unpack
- * every pixel of a PNG to draw it, at once and holding the server while it
- * does: a PNG with transparency of its own, as a screenshot often has, is
- * unpacked whole, its transparency split from its colours, and both packed
- * again. Unpacking one here took 28 milliseconds and 11.5 MB at peak for each
- * million pixels, so the pixels a PNG may have, and a deck's PNGs may have in
- * all, are bounded, by its header, before PDFKit reads more of it. A GIF or
- * WebP, drawn as a PNG of its first frame, is bounded as a PNG is.
+ * Images. PDFKit copies a JPEG's data into the file as it is, and a PNG's
+ * when it is opaque and not interlaced, but unpacks every pixel of any other
+ * PNG to draw it, at once and holding the renderer while it does: a PNG with
+ * transparency of its own, as a screenshot often has, is unpacked whole, its
+ * transparency split from its colors, and both packed again. A GIF or WebP
+ * is drawn as a PNG of its first frame, which photon's WebAssembly unpacks,
+ * and whose memory keeps the most it has ever held for the renderer's life.
+ *
+ * The renderer is a Worker, whose isolate has 128 MB for everything it holds:
+ * its code and fonts, resvg's and photon's memory, and every file it is
+ * rendering. A picture is unpacked and packed again without a pause, so no
+ * two files the isolate renders unpack theirs at once, and each is bounded by
+ * its header, as measured unpacking them in V8 (the high-water mark of the
+ * process):
+ * a PNG PDFKit unpacks took about 15 MB for each million pixels, and a GIF
+ * or WebP grew photon's memory by about 14 MB for each million.
  */
 
 /**
- * The most pixels a PNG may have to be drawn: 0.7 seconds and 290 MB to
- * unpack, as measured, with room for a screenshot of a 6K screen (20 million
- * pixels) or a 24-megapixel camera's photo.
+ * The most pixels a PNG PDFKit copies as it is may have to be drawn: the
+ * time it takes to read is what bounds it, as it isn't unpacked.
  */
 const MOST_PNG_PIXELS = 25_000_000;
+
+/**
+ * The most pixels a PNG PDFKit unpacks may have to be drawn: about 32 MB at
+ * the peak, with room for a screenshot of a 1080p screen, and for the PNG
+ * of the largest SVG picture (`svg-images.ts`).
+ */
+const MOST_UNPACKED_PNG_PIXELS = 2_100_000;
+
+/**
+ * The most pixels a GIF's or WebP's first frame may have to be drawn: photon
+ * keeps about 15 MB for it, and its PNG, which PDFKit unpacks, about as much
+ * at the peak.
+ */
+const MOST_FIRST_FRAME_PIXELS = 1_000_000;
 
 /**
  * The most pixels a file's PNGs may have in all to be drawn, the first ones
@@ -220,20 +255,20 @@ const MOST_PNG_PIXELS_PER_FILE = 200_000_000;
 const MOST_PIXELS = 200_000_000;
 
 /** An image a PDF may draw, and the size it is shown at when it isn't its pixels' (an SVG's PNG). */
-interface PdfImage {
-	readonly header: Pick<RasterHeader, "contentType" | "width" | "height">;
+interface PdfImage<B> {
+	readonly header: Pick<RasterHeader, "contentType" | "width" | "height" | "orientation">;
 	readonly shownSize?: Size;
-	readonly bytes: Effect.Effect<Uint8Array | undefined>;
+	readonly bytes: Effect.Effect<Uint8Array | undefined, B>;
 }
 
 /** `kept` as the PDF draws them, in file order: each SVG as its PNG in `svgs`, left out without one. */
-function pdfImagesOf(
+function pdfImagesOf<B>(
 	kept: KeptImages,
 	svgs: ReadonlyMap<string, SvgImage>,
-	imageBytes: (imageId: string) => Effect.Effect<Uint8Array | undefined>,
-): Map<string, PdfImage> {
+	imageBytes: (imageId: string) => Effect.Effect<Uint8Array | undefined, B>,
+): Map<string, PdfImage<B>> {
 	return new Map(
-		[...kept].flatMap(([address, { imageId, image }]): [string, PdfImage][] => {
+		[...kept].flatMap(([address, { imageId, image }]): [string, PdfImage<B>][] => {
 			if (image.contentType !== SVG_TYPE) {
 				return [[address, { header: image, bytes: Effect.suspend(() => imageBytes(imageId)) }]];
 			}
@@ -286,9 +321,9 @@ interface DrawnImages {
  * each. One past the pixel limits, or that PDFKit can't read, is drawn as its
  * words.
  */
-const embeddedImagesIn = (
+const embeddedImagesIn = <B>(
 	document: PDFKit.PDFDocument,
-	images: ReadonlyMap<string, PdfImage>,
+	images: ReadonlyMap<string, PdfImage<B>>,
 	flush: Effect.Effect<void>,
 ) =>
 	Effect.gen(function* () {
@@ -300,14 +335,16 @@ const embeddedImagesIn = (
 			if (!(pixels >= 1) || pixels > MOST_PIXELS) continue;
 			if (contentType !== "image/jpeg") {
 				if (pixels > MOST_PNG_PIXELS || pixels > pngPixelsLeft) continue;
+				if (contentType !== "image/png" && pixels > MOST_FIRST_FRAME_PIXELS) continue;
 				pngPixelsLeft -= pixels;
 			}
 			const bytes = yield* image.bytes;
 			const png =
 				!bytes || contentType === "image/png" || contentType === "image/jpeg"
 					? bytes
-					: yield* firstFrameOf(bytes);
-			const opened = png && embeddedIn(document, png);
+					: firstFrameOf(bytes, image.header.orientation);
+			const fits = png && !(isUnpackedByPdfKit(png) && pixels > MOST_UNPACKED_PNG_PIXELS);
+			const opened = fits && embeddedIn(document, png);
 			if (opened) embedded.set(address, opened);
 			yield* flush;
 		}
@@ -326,16 +363,66 @@ const embeddedImagesIn = (
 		} satisfies DrawnImages;
 	});
 
-/** A PNG of the first frame of the GIF or WebP `bytes`, turned upright: `undefined` when it can't be read within the pixels a PNG may have. */
-const firstFrameOf = (bytes: Uint8Array) =>
-	Effect.promise(() => import("sharp")).pipe(
-		Effect.flatMap(({ default: sharp }) =>
-			Effect.tryPromise(() =>
-				sharp(bytes, { limitInputPixels: MOST_PNG_PIXELS }).autoOrient().png().toBuffer(),
-			),
-		),
-		Effect.orElseSucceed(() => undefined),
-	);
+/**
+ * A PNG of the first frame of the GIF or WebP `bytes`, turned upright as
+ * its EXIF `orientation` says: `undefined` when it can't be read. Its
+ * header has already been held to the pixels a PNG may have.
+ */
+function firstFrameOf(bytes: Uint8Array, orientation = 1): Uint8Array | undefined {
+	let image: PhotonImage | undefined;
+	try {
+		image = PhotonImage.new_from_byteslice(bytes);
+		const upright = uprightOf(image, orientation);
+		if (upright !== image) image.free();
+		image = upright;
+		return image.get_bytes();
+	} catch {
+		return undefined;
+	} finally {
+		image?.free();
+	}
+}
+
+/** `image` turned and mirrored as EXIF's `orientation` says it is shown: `image` itself, changed, or a new image. */
+function uprightOf(image: PhotonImage, orientation: number): PhotonImage {
+	const turned = CLOCKWISE_TURNS[orientation] ? rotate(image, CLOCKWISE_TURNS[orientation]) : image;
+	if (orientation === 4) flipv(turned);
+	if (orientation === 2 || orientation === 5 || orientation === 7) fliph(turned);
+	return turned;
+}
+
+/** How far an image of each EXIF orientation is turned clockwise to show it, in degrees, before any mirroring. */
+const CLOCKWISE_TURNS: Readonly<Record<number, number>> = { 3: 180, 5: 90, 6: 90, 7: 270, 8: 270 };
+
+/**
+ * Whether PDFKit unpacks the PNG `bytes` to draw it: when it has
+ * transparency of its own, a palette with transparency, or is interlaced.
+ * Anything else, a JPEG among it, is copied into the file as it is.
+ */
+function isUnpackedByPdfKit(bytes: Uint8Array): boolean {
+	if (imageTypeOf(bytes) !== "image/png" || bytes.byteLength < PNG_IHDR_END) return false;
+	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+	const colorType = view.getUint8(PNG_COLOR_TYPE_AT);
+	if (colorType === PNG_GREY_AND_ALPHA || colorType === PNG_COLOR_AND_ALPHA) return true;
+	if (view.getUint8(PNG_INTERLACE_AT) !== 0) return true;
+	if (colorType !== PNG_PALETTE) return false;
+	for (let at = PNG_SIGNATURE_LENGTH; at + 8 <= bytes.byteLength; ) {
+		const type = String.fromCharCode(...bytes.subarray(at + 4, at + 8));
+		if (type === "tRNS") return true;
+		if (type === "IDAT") return false;
+		at += 12 + view.getUint32(at);
+	}
+	return false;
+}
+
+// Where a PNG's header says how its pixels are kept (the PNG specification, section 11.2.2).
+const PNG_SIGNATURE_LENGTH = 8;
+const PNG_COLOR_TYPE_AT = 25;
+const PNG_INTERLACE_AT = 28;
+const PNG_IHDR_END = 33;
+const PNG_PALETTE = 3;
+const PNG_GREY_AND_ALPHA = 4;
+const PNG_COLOR_AND_ALPHA = 6;
 
 /** The image `bytes` hold, read by PDFKit and put in `document`: `undefined` when PDFKit can't do either. */
 function embeddedIn(document: PDFKit.PDFDocument, bytes: Uint8Array): OpenedImage | undefined {

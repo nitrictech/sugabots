@@ -1,7 +1,7 @@
 import { Effect } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { seedBot } from "../authentication/seed.test-support.ts";
-import { closeDatabase, runOnPostgres } from "../database/testing.ts";
+import { closeDatabase, runOnDatabase } from "../database/testing.ts";
 import type { Principal } from "../principal.ts";
 import { proveActsForMember } from "./acts-for-member.ts";
 import { proveCanDeleteBot } from "./bot-permissions.ts";
@@ -111,7 +111,7 @@ describe("managing, restricting and briefing bots", () => {
 			const personal = await as.botFor(a.ed, a.personal.id, a.personalChat);
 			const { principal: run } = await as.run(a.workspace, a.project, a.pub.id);
 
-			const ownChats = await runOnPostgres(
+			const ownChats = await runOnDatabase(
 				named(inOwnChats, a.pub.id, (p, b) =>
 					proveCanManageBot(p, b).pipe(Effect.map((proof) => proof.inOwnChats)),
 				),

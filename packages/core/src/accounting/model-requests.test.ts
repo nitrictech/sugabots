@@ -6,9 +6,9 @@ import { modelRequest } from "../database/schema.ts";
 import {
 	closeDatabase,
 	onDatabase,
-	onPostgres,
+	databasePromises,
 	type Promised,
-	runOnPostgres,
+	runOnDatabase,
 } from "../database/testing.ts";
 import { ModelRequests } from "./model-requests.ts";
 
@@ -18,10 +18,10 @@ import { ModelRequests } from "./model-requests.ts";
  * part of what this exercises. Needs a migrated database and skips without
  * one; CI always has one.
  */
-describe.skipIf(!process.env.DATABASE_URL)("model requests, against Postgres", () => {
+describe("model requests", () => {
 	let requests: Promised<ModelRequests.Interface>;
 	beforeAll(async () => {
-		requests = onPostgres(await runOnPostgres(ModelRequests.make));
+		requests = databasePromises(await runOnDatabase(ModelRequests.make));
 	});
 	afterAll(closeDatabase);
 

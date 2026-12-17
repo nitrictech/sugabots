@@ -13,10 +13,10 @@ import { EventStore } from "@sugabots/core/database/events/store";
 import { connector, message, searchProvider, toolCall, turn } from "@sugabots/core/database/schema";
 import {
 	onDatabase,
-	onPostgres,
+	databasePromises,
 	type Promised,
 	promising,
-	runOnPostgres,
+	runOnDatabase,
 	type TestInfrastructure,
 } from "@sugabots/core/database/testing";
 import { Email } from "@sugabots/core/email/email";
@@ -30,12 +30,14 @@ import { chunks, streamed } from "@sugabots/core/providers/models/testing";
 import { Egress } from "@sugabots/core/providers/network/egress";
 import { unimplemented } from "@sugabots/core/testing";
 import { Lanes } from "@sugabots/core/workflows/lanes";
+import { WorkflowEngines } from "@sugabots/workflow/engine";
 import { type AssistantModelMessage, tool } from "ai";
 import { eq } from "drizzle-orm";
 import {
 	Cause,
 	Clock,
 	Context,
+	Deferred,
 	Duration,
 	Effect,
 	Exit,
@@ -45,6 +47,7 @@ import {
 	Schema,
 	Scope,
 } from "effect";
+import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { WorkflowEngine } from "effect/workflow";
 import { onTestFinished } from "vitest";
@@ -311,8 +314,8 @@ export async function controlledClock() {
 }
 
 /**
- * How far one execution of the turn workflow on the memory engine has got,
- * as a case waits for it. A run ends suspended at rest when no deferred of
+ * How far one execution of the turn workflow has got, as a case waits for
+ * it. A run ends suspended at rest when no deferred of
  * the execution completed since the run began: each completion wakes the
  * execution for another run. A durable clock's wake-up is not counted, so a
  * sleeping execution counts as suspended.
@@ -393,12 +396,55 @@ function progressOf(executionId: string) {
 
 /**
  * The memory engine, holding a deferred's result back until the transaction
- * that sets it commits, as the Postgres engine stores it with the transaction
- * (otherwise a lane granted in a transaction would resume its turn inside
- * it), and telling `progress` how its execution's runs end and which of its
- * deferreds complete.
+ * that sets it commits, as the SQLite engine stores it with the transaction
+ * (otherwise a lane granted in a transaction would resume its turn inside it).
  */
-const observedMemoryEngine = (progress: ReturnType<typeof progressOf>) =>
+const memoryEngine = Layer.effect(
+	WorkflowEngine.WorkflowEngine,
+	Effect.map(WorkflowEngine.WorkflowEngine, (engine) =>
+		WorkflowEngine.WorkflowEngine.of({
+			...engine,
+			// The turn's deferreds' schemas need no services to encode.
+			deferredDone: (deferred, options) =>
+				afterTransaction(engine.deferredDone(deferred, options) as Effect.Effect<void>),
+		}),
+	),
+).pipe(Layer.provideMerge(WorkflowEngine.layerMemory));
+
+/**
+ * The server's SQLite engine over the test database, with an alarm that calls
+ * its `recover` once each deadline it asks for comes due on the runtime's
+ * clock, as the Durable Object's alarm does.
+ */
+const sqliteEngine = Layer.unwrap(
+	Effect.gen(function* () {
+		const scope = yield* Effect.scope;
+		const upkeep = yield* Deferred.make<WorkflowEngines.Interface>();
+		const alarm = (deadline: Date) =>
+			Clock.currentTimeMillis.pipe(
+				Effect.flatMap((now) =>
+					Effect.sleep(Duration.millis(Math.max(0, deadline.getTime() - now))),
+				),
+				Effect.andThen(Deferred.await(upkeep)),
+				Effect.flatMap((engine) => engine.recover),
+				Effect.forkIn(scope),
+				Effect.asVoid,
+			);
+		const upkeepReady = Layer.effectDiscard(
+			Effect.flatMap(WorkflowEngines.Service, (engine) => Deferred.succeed(upkeep, engine)),
+		);
+		return upkeepReady.pipe(
+			Layer.provideMerge(WorkflowEngines.layer),
+			Layer.provide(Layer.succeed(WorkflowEngines.Alarm, alarm)),
+		);
+	}),
+);
+
+/** `engine`, telling `progress` how its execution's runs end and which of its deferreds complete. */
+const observedEngine = <R>(
+	progress: ReturnType<typeof progressOf>,
+	engine: Layer.Layer<WorkflowEngine.WorkflowEngine, never, R>,
+) =>
 	Layer.effect(
 		WorkflowEngine.WorkflowEngine,
 		Effect.gen(function* () {
@@ -418,19 +464,16 @@ const observedMemoryEngine = (progress: ReturnType<typeof progressOf>) =>
 							),
 						);
 					}),
-				// The turn's deferreds' schemas need no services to encode.
 				deferredDone: (deferred, options) =>
-					afterTransaction(
-						Effect.suspend(() => {
-							if (options.executionId === progress.executionId) {
-								progress.deferredCompleted(options.deferredName);
-							}
-							return engine.deferredDone(deferred, options) as Effect.Effect<void>;
-						}),
-					),
+					Effect.suspend(() => {
+						if (options.executionId === progress.executionId) {
+							progress.deferredCompleted(options.deferredName);
+						}
+						return engine.deferredDone(deferred, options);
+					}),
 			});
 		}),
-	).pipe(Layer.provideMerge(WorkflowEngine.layerMemory));
+	).pipe(Layer.provideMerge(engine));
 
 /**
  * The memory engine, observing the execution `executionId` of a workflow, and
@@ -440,9 +483,16 @@ const observedMemoryEngine = (progress: ReturnType<typeof progressOf>) =>
  * can no longer get there: it completed, or its engine closed with the case.
  */
 export function observedExecution(executionId: string) {
+	return observing(executionId, memoryEngine);
+}
+
+function observing<R>(
+	executionId: string,
+	engine: Layer.Layer<WorkflowEngine.WorkflowEngine, never, R>,
+) {
 	const progress = progressOf(executionId);
 	return {
-		engine: observedMemoryEngine(progress),
+		engine: observedEngine(progress, engine),
 		suspended: progress.suspended,
 		laneGranted: progress.laneGranted,
 		completed: progress.completed,
@@ -496,7 +546,7 @@ export interface Outside {
  * model and the tools' outside systems. `delivered` collects what the chat
  * services' events delivered.
  */
-export async function botLoopOnPostgres(
+export async function botLoopOnDatabase(
 	delivered: CommittedEvent[],
 	afterCommit?: (events: readonly CommittedEvent[]) => Promise<void>,
 ) {
@@ -510,19 +560,15 @@ export async function botLoopOnPostgres(
 	const services = await chatServicesForTests(bus, {
 		decide: (signal) => {
 			const signals = workflows.get(signal.executionId);
-			return signals ? afterTransaction(signals.decide(signal)) : standInTurnSignals.decide(signal);
+			return signals ? signals.decide(signal) : standInTurnSignals.decide(signal);
 		},
 		cancel: (executionId) => {
 			const signals = workflows.get(executionId);
-			return signals
-				? afterTransaction(signals.cancel(executionId))
-				: standInTurnSignals.cancel(executionId);
+			return signals ? signals.cancel(executionId) : standInTurnSignals.cancel(executionId);
 		},
 		withdraw: (signal) => {
 			const signals = workflows.get(signal.executionId);
-			return signals
-				? afterTransaction(signals.withdraw(signal))
-				: standInTurnSignals.withdraw(signal);
+			return signals ? signals.withdraw(signal) : standInTurnSignals.withdraw(signal);
 		},
 	});
 	const callWithConnectorCatalog = (connectorCatalog: ConnectorCatalog.Interface) =>
@@ -578,7 +624,7 @@ export async function botLoopOnPostgres(
 			),
 			Layer.provideMerge(surroundings),
 		);
-		return runOnPostgres(Layer.buildWithScope(environment, scope));
+		return runOnDatabase(Layer.buildWithScope(environment, scope));
 	};
 
 	/**
@@ -594,17 +640,17 @@ export async function botLoopOnPostgres(
 		);
 		const scope = Scope.makeUnsafe();
 		onTestFinished(() => Effect.runPromise(Scope.close(scope, Exit.void)));
-		const built = await runOnPostgres(Layer.buildWithScope(loop, scope));
+		const built = await runOnDatabase(Layer.buildWithScope(loop, scope));
 		const { clock } = options;
 		const onClock = clock
 			? promising<TestInfrastructure>((effect) =>
-					runOnPostgres(Effect.provideService(effect, Clock.Clock, clock)),
+					runOnDatabase(Effect.provideService(effect, Clock.Clock, clock)),
 				)
-			: onPostgres;
+			: databasePromises;
 		return {
 			built,
 			steps: onClock(Context.get(built, TurnActivities)),
-			authentication: onPostgres(Context.get(built, TurnAuthentication.Service)),
+			authentication: databasePromises(Context.get(built, TurnAuthentication.Service)),
 			runningTurn: Context.get(built, RunningTurn.Service),
 		};
 	};
@@ -623,7 +669,7 @@ export async function botLoopOnPostgres(
 			readonly clock?: Clock.Clock;
 		} = {},
 	) => {
-		const [run] = await runOnPostgres(runningTurns(chatId));
+		const [run] = await runOnDatabase(runningTurns(chatId));
 		if (!run) throw new Error("no turn running");
 		const { steps, authentication } = await loopOver(outside, { clock: options.clock });
 		const opened = await steps.open(run.request, 0);
@@ -642,24 +688,26 @@ export async function botLoopOnPostgres(
 
 	/**
 	 * Runs a real turn workflow, delivering the chat services' signals to its
-	 * memory engine, until the case finishes. What it returns waits for the
+	 * SQLite engine, until the case finishes. What it returns waits for the
 	 * workflow to get somewhere: `suspended` resolves once it waits with
 	 * nothing left to wake it, `laneGranted` once its lane is granted back to
 	 * it, and `completed` once it completes. Each rejects if a run of it dies, or
 	 * once it can no longer get there.
 	 */
 	const runWorkflow = async (chatId: string, outside: Outside, options: LoopOptions = {}) => {
-		const [run] = await runOnPostgres(runningTurns(chatId));
+		const [run] = await runOnDatabase(runningTurns(chatId));
 		if (!run) throw new Error("no turn running");
 		const { built } = await loopOver(outside, options);
-		const database = await runOnPostgres(Effect.service(Database));
-		const execution = observedExecution(run.executionId);
+		const database = await runOnDatabase(Effect.service(Database));
+		const sql = await runOnDatabase(Effect.service(SqlClient.SqlClient));
+		const execution = observing(run.executionId, sqliteEngine);
 		const runtime = ManagedRuntime.make(
 			turnWorkflow.layer.pipe(
 				Layer.provideMerge(Signals.layer),
 				Layer.provideMerge(Lanes.layerFor([Turn])),
 				Layer.provideMerge(execution.engine),
 				Layer.provide(Layer.succeed(Database, database)),
+				Layer.provide(Layer.succeed(SqlClient.SqlClient, sql)),
 				Layer.provide(Layer.succeedContext(built)),
 				Layer.provideMerge(options.clock ? Layer.succeed(Clock.Clock, options.clock) : Layer.empty),
 				Layer.provideMerge(options.logger ? Logger.layer([options.logger]) : Layer.empty),
@@ -711,10 +759,10 @@ export async function botLoopOnPostgres(
 				.set({ approvalAskedAt: new Date(Date.now() - Duration.toMillis(APPROVAL_LIFETIME)) })
 				.where(eq(toolCall.id, parked.id)),
 		);
-		const systemWork = await runOnPostgres(
+		const systemWork = await runOnDatabase(
 			Effect.provide(SystemWorkAuthentication.Service, SystemWorkAuthentication.layer),
 		);
-		const principal = await runOnPostgres(systemWork.approvalExpiry(parked.approvalId));
+		const principal = await runOnDatabase(systemWork.approvalExpiry(parked.approvalId));
 		return () => call(principal, "approvals.expire", { approvalId: parked.approvalId });
 	};
 
@@ -759,7 +807,7 @@ export async function openTurnInChat(
 	chatId: string,
 	steps: Pick<Promised<TurnActivities["Service"]>, "open">,
 ) {
-	const [run] = await runOnPostgres(runningTurns(chatId));
+	const [run] = await runOnDatabase(runningTurns(chatId));
 	if (!run) throw new Error("no turn running");
 	const opened = await steps.open(run.request, 0);
 	if (opened._tag !== "Opened") throw new Error("the turn may not run");

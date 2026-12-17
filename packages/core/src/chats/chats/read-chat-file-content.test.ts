@@ -180,7 +180,7 @@ describe("read_chat_file", () => {
 	it("refuses, so the model can try again, while the blob store can't be reached", async () => {
 		const unreachable: Pick<ChatFileStore.Interface, "read"> = {
 			read: () =>
-				new BlobStore.Unavailable({ operation: "get", provider: "postgres", cause: "offline" }),
+				new BlobStore.Unavailable({ operation: "get", provider: "disk", cause: "offline" }),
 		};
 
 		expect(await readFrom(unreachable, {})).toEqual({
@@ -190,8 +190,7 @@ describe("read_chat_file", () => {
 
 	it("refuses without suggesting another try when the blob store rejects reading", async () => {
 		const rejecting: Pick<ChatFileStore.Interface, "read"> = {
-			read: () =>
-				new BlobStore.Rejected({ operation: "get", provider: "postgres", cause: "denied" }),
+			read: () => new BlobStore.Rejected({ operation: "get", provider: "disk", cause: "denied" }),
 		};
 
 		expect(await readFrom(rejecting, {})).toEqual({

@@ -4,7 +4,7 @@ import {
 	connectorToolWritesOrDeletes,
 } from "@sugabots/contracts";
 import { ActionForbidden, BotCannotReach, ResourceHidden } from "@sugabots/contracts/errors/proofs";
-import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
+import { and, eq, type SQL, sql } from "drizzle-orm";
 import { Effect, Result } from "effect";
 import { type Executor, query } from "../database/database.ts";
 import {
@@ -15,6 +15,7 @@ import {
 	projectBotConnector,
 	turn,
 } from "../database/schema.ts";
+import { among } from "../database/sql.ts";
 import { isUuid } from "../ids/ids.ts";
 import type { Principal } from "../principal.ts";
 import { toolsOf } from "../providers/connectors/connector-store.ts";
@@ -152,7 +153,7 @@ export const checkConnectorCallSettings = (
 					enabled: connector.enabled,
 					revision: connector.configurationRevision,
 					onInChatProject: sql<boolean>`(${connector.projectId} = ${placedChat.projectId}
-						or ${projectBotConnector.connectorId} is not null)`,
+						or ${projectBotConnector.connectorId} is not null)`.mapWith(Boolean),
 				})
 				.from(turn)
 				.innerJoin(placedChat, eq(placedChat.id, turn.chatId))
@@ -276,7 +277,7 @@ export const discoverConnectorRevisions = Effect.fn("Connector.discoverRevisions
 			and(
 				eq(connector.workspaceId, workspaceId),
 				eq(connector.projectId, projectId),
-				inArray(connector.id, candidates),
+				among(connector.id, candidates),
 			),
 		),
 	);

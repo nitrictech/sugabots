@@ -11,10 +11,10 @@
 		"typecheck": "tsc --noEmit"
 	},
 	"dependencies": {
-		"@effect/platform-node": "catalog:",
 		"effect": "catalog:"
 	},
 	"devDependencies": {
-		"@effect/sql-pg": "catalog:"
+		"@effect/sql-sqlite-do": "catalog:",
+		"@cloudflare/workers-types": "catalog:"
 	}
 }

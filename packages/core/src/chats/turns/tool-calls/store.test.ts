@@ -3,11 +3,10 @@ import { ActionForbidden, ResourceHidden } from "@sugabots/contracts/errors/proo
 import { userText } from "@sugabots/errors";
 import { jsonSchema, tool } from "ai";
 import { and, eq } from "drizzle-orm";
-import { Context, Duration, Effect } from "effect";
+import { Context, Effect } from "effect";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { seedBot, seedProject } from "../../../authentication/seed.test-support.ts";
 import { BlobStore } from "../../../blob-store/blob-store.ts";
-import { query } from "../../../database/database.ts";
 import type { CommittedEvent } from "../../../database/events/outbox.ts";
 import {
 	bot,
@@ -21,20 +20,17 @@ import {
 } from "../../../database/schema.ts";
 import {
 	closeDatabase,
-	holdTransaction,
 	onDatabase,
-	onPostgres,
+	databasePromises,
 	type Promised,
-	runOnPostgres,
+	runOnDatabase,
 } from "../../../database/testing.ts";
 import { createTestMember } from "../../../database/workspace.test-support.ts";
 import { asMember } from "../../../operations/chats/testing.ts";
 import { type CallOperation, servedOperations } from "../../../operations/testing.ts";
-import { Lanes } from "../../../workflows/lanes.ts";
 import { startBotChat } from "../../chats/testing.ts";
-import { chatServicesForTests, lanesForTests } from "../../testing.ts";
+import { chatServicesForTests } from "../../testing.ts";
 import { recordedCallOf } from "../../tools/recorded-call.ts";
-import { releaseParkedLanes } from "../cancel-sweep.ts";
 import type { ApprovalAsked, ApprovalBinding } from "../loop-values.ts";
 import { MISSING_APPROVAL_RECORD, TurnRecords } from "../records.ts";
 import { TurnSignals } from "../signals.ts";
@@ -51,7 +47,6 @@ import {
 	writeReply,
 } from "../testing.ts";
 import type { ToolCallRecorder } from "../tools.ts";
-import { Turns } from "../turns.ts";
 import { INTERRUPTED_CALL } from "./lifecycle.ts";
 import { MAX_RESULT_CHARACTERS } from "./long-results.ts";
 import { READ_INTERRUPTED, recorded, refused, TOOL_THREW } from "./recorded.ts";
@@ -63,11 +58,11 @@ import {
 } from "./store.ts";
 
 /**
- * Tool calls against Postgres: what recording and finishing a call write, how
+ * Tool calls against SQLite: what recording and finishing a call write, how
  * the reply reads them back where they were made, how an approval is parked,
  * decided and run, and what a turn ending early does to calls still running.
  */
-describe.skipIf(!process.env.DATABASE_URL)("tool calls, against Postgres", async () => {
+describe("tool calls, against SQLite", async () => {
 	let delivered: CommittedEvent[] = [];
 	const bus = {
 		publishCommitted: async (events: CommittedEvent[]) => {
@@ -76,7 +71,7 @@ describe.skipIf(!process.env.DATABASE_URL)("tool calls, against Postgres", async
 	};
 	const services = await chatServicesForTests(bus);
 	const run = runOver(services);
-	const calls: Promised<ToolCallStore.Interface> = onPostgres(
+	const calls: Promised<ToolCallStore.Interface> = databasePromises(
 		Context.get(services, ToolCallStore.Service),
 	);
 	const call = await servedOperations({ chats: services });
@@ -107,7 +102,7 @@ describe.skipIf(!process.env.DATABASE_URL)("tool calls, against Postgres", async
 			connectorId,
 			projectId: defaultProjectId,
 		} = await aChatWithConnectorAwaitingReply(chatsAs));
-		const [running] = await runOnPostgres(runningTurns(chatId));
+		const [running] = await runOnDatabase(runningTurns(chatId));
 		if (!running) throw new Error("no turn running");
 		opened = await run(openTurn(running));
 		delivered = [];
@@ -283,7 +278,7 @@ describe.skipIf(!process.env.DATABASE_URL)("tool calls, against Postgres", async
 					write: () =>
 						new BlobStore.Unavailable({
 							operation: "put",
-							provider: "postgres",
+							provider: "disk",
 							cause: "offline",
 						}),
 				},
@@ -492,7 +487,7 @@ describe.skipIf(!process.env.DATABASE_URL)("tool calls, against Postgres", async
 			retryKey: crypto.randomUUID(),
 		});
 		chatId = started.chat.id;
-		const [runForChat] = await runOnPostgres(runningTurns(chatId));
+		const [runForChat] = await runOnDatabase(runningTurns(chatId));
 		if (!runForChat) throw new Error("no turn running");
 		opened = await run(openTurn(runForChat));
 		expect(opened.principal.bot).toBe(botId);
@@ -550,7 +545,7 @@ describe.skipIf(!process.env.DATABASE_URL)("tool calls, against Postgres", async
 			messageId: crypto.randomUUID(),
 			content: "Create a project",
 		});
-		const [running] = await runOnPostgres(runningTurns(started.chat.id));
+		const [running] = await runOnDatabase(runningTurns(started.chat.id));
 		if (!running) throw new Error("no turn running");
 		opened = await run(openTurn(running));
 		expect(opened.principal.admission?.role).toBe("editor");
@@ -707,23 +702,6 @@ describe.skipIf(!process.env.DATABASE_URL)("tool calls, against Postgres", async
 		const workflowCall = () =>
 			askedCall({ toolCallId: "sdk-workflow", input: { title: "Workflow" } });
 
-		it("parks and decides while another approval writer shares the workspace lock", async () => {
-			const held = holdTransaction(
-				query((db) =>
-					db
-						.select({ id: workspace.id })
-						.from(workspace)
-						.where(eq(workspace.id, workspaceId))
-						.for("share"),
-				),
-			);
-			await held.held;
-			const pending = await park(workflowCall());
-			await approvalsAs(adminId).decide({ toolCallId: pending.id, decision: "allow_once" });
-			expect(await storedCall(pending.id)).toMatchObject({ approvalStatus: "allowed" });
-			await held.release();
-		});
-
 		it("records a decision and sends it to the workflow", async () => {
 			const pending = await park(workflowCall());
 
@@ -824,67 +802,6 @@ describe.skipIf(!process.env.DATABASE_URL)("tool calls, against Postgres", async
 					}),
 				}),
 			);
-		});
-
-		it("frees the lane of a parked turn whose workflow has not released it", async () => {
-			const pending = await park(workflowCall());
-			expect(await runOnPostgres(runningTurns(chatId))).toHaveLength(1);
-
-			await runOnPostgres(
-				releaseParkedLanes.pipe(Effect.provideServiceEffect(Lanes.Service, lanesForTests)),
-			);
-
-			expect(await runOnPostgres(runningTurns(chatId))).toHaveLength(0);
-			expect(await storedCall(pending.id)).toMatchObject({ approvalStatus: "pending" });
-		});
-
-		it.each(["waiting", "cancelled"] as const)(
-			"resends a missed cancel to a %s turn without a lane",
-			async (status) => {
-				await park(workflowCall());
-				await runOnPostgres(
-					releaseParkedLanes.pipe(Effect.provideServiceEffect(Lanes.Service, lanesForTests)),
-				);
-				expect(await runOnPostgres(runningTurns(chatId))).toHaveLength(0);
-				// Cancelled as its automation run ended and committed, but the process
-				// stopped before the signal left.
-				await onDatabase((db) =>
-					db
-						.update(turn)
-						.set({
-							status,
-							endRequested: "run_ended",
-							finishedAt: status === "cancelled" ? new Date() : null,
-						})
-						.where(eq(turn.id, opened.turnId)),
-				);
-
-				await runOnPostgres(
-					Turns.resendLostCancels.pipe(Effect.provideService(TurnSignals.Service, listening)),
-				);
-
-				expect(heard).toContainEqual({ cancelled: opened.run.executionId });
-			},
-		);
-
-		it("stops resending the cancel of a turn cancelled over a day ago", async () => {
-			await park(workflowCall());
-			await onDatabase((db) =>
-				db
-					.update(turn)
-					.set({
-						status: "cancelled",
-						endRequested: "run_ended",
-						finishedAt: new Date(Date.now() - Duration.toMillis(Duration.hours(25))),
-					})
-					.where(eq(turn.id, opened.turnId)),
-			);
-
-			await runOnPostgres(
-				Turns.resendLostCancels.pipe(Effect.provideService(TurnSignals.Service, listening)),
-			);
-
-			expect(heard).not.toContainEqual({ cancelled: opened.run.executionId });
 		});
 	});
 });

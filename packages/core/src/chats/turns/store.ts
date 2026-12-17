@@ -33,6 +33,7 @@ import {
 	type TurnSteer,
 	turn,
 } from "../../database/schema.ts";
+import { among } from "../../database/sql.ts";
 import { ChatFileStore } from "../../files/chat-file-store.ts";
 import type { AdmittedProject, Principal } from "../../principal.ts";
 import type { EndsTurn } from "../../proofs/ends-turn.ts";
@@ -68,7 +69,7 @@ import {
 	unfinishedCallsMessage,
 } from "./lifecycle.ts";
 import { approvalBindingSchema, type CallPlan, callPlanSchema } from "./loop-values.ts";
-import { answersAlone, lockOpening, type TurnRequest, TurnRequests } from "./requests.ts";
+import { answersAlone, type TurnRequest, TurnRequests } from "./requests.ts";
 import { ToolCallStore } from "./tool-calls/store.ts";
 import { WorkAdmission } from "./work-admission.ts";
 
@@ -76,13 +77,13 @@ import { WorkAdmission } from "./work-admission.ts";
  * The only writer of `turn`, and of a turn's reply message while the turn
  * runs: what it says so far, and how it ended.
  *
- * Each command locks the turn, asks `lifecycle.ts` what the command makes of
+ * Each command reads the turn, asks `lifecycle.ts` what the command makes of
  * it, writes that and emits it, in one transaction. A command the lifecycle
  * refuses writes nothing. Commands that end a turn's run also end its
  * unfinished tool calls, through `ToolCallStore`.
  *
  * What the bot loop records while a turn runs demands `RunsTurn`, and each
- * such write passes the turn's fence under its lock (see `fence.ts`): one for
+ * such write passes the turn's fence in its transaction (see `fence.ts`): one for
  * a turn that has ended, or for an execution a newer one has taken over,
  * fails with that refusal and writes nothing.
  *
@@ -228,7 +229,7 @@ export interface Interface {
 		runsTurn: RunsTurn<P, T>,
 		completion: TurnCompletion,
 	) => Effect.Effect<void, FenceRefusal>;
-	/** Whether the turn `runsTurn` is about was asked to end, as the caller's lock on it holds it. */
+	/** Whether the turn `runsTurn` is about was asked to end, as the caller's transaction reads it. */
 	readonly endRequested: <P, T>(runsTurn: RunsTurn<P, T>) => Effect.Effect<boolean, FenceRefusal>;
 	/**
 	 * Stops the run short, running or waiting, keeping the reply written so
@@ -283,7 +284,7 @@ export interface Interface {
 	) => Effect.Effect<void>;
 	/**
 	 * Makes the member's message `steer.messageId` a steer of the turn `turnId`, once
-	 * its row is locked, if the turn is still running or waiting for approvals
+	 * the turn is read, if it is still running or waiting for approvals
 	 * and nobody interrupted it: the turn reads it before its next step. A
 	 * waiting turn's approvals are withdrawn, so it reads the message next;
 	 * says which, with the workflow execution to tell. A turn that has ended,
@@ -291,7 +292,7 @@ export interface Interface {
 	 */
 	readonly steer: (turnId: string, steer: TurnSteer) => Effect.Effect<SteerOutcome>;
 	/**
-	 * Interrupts the turn `turnId`, once its row is locked: one waiting for
+	 * Interrupts the turn `turnId`: one waiting for
 	 * approvals or to run again ends at once, its approvals withdrawn, and its
 	 * workflow execution is returned to be told; a running one is marked
 	 * interrupted, which the process running its step hears at once and its
@@ -520,9 +521,9 @@ export const make = Effect.gen(function* () {
 			);
 		});
 
-	/** Locks the turn found by `condition` and asks the lifecycle what `event` makes of it. */
+	/** Reads the turn found by `condition` and asks the lifecycle what `event` makes of it. */
 	const lockAndTransition = (condition: SQL | undefined, event: TurnEvent) =>
-		Effect.map(lockedTurn(condition), (locked) =>
+		Effect.map(turnWhere(condition), (locked) =>
 			locked
 				? {
 						id: locked.id,
@@ -534,12 +535,12 @@ export const make = Effect.gen(function* () {
 		);
 
 	/**
-	 * Locks the turn `runsTurn` is about, with its reply and checkpoint, for a
+	 * Reads the turn `runsTurn` is about, with its reply and checkpoint, for a
 	 * write it guards, once it passes the turn's fence: fails with the fence's
 	 * refusal once the turn has ended or a newer execution took it over, so
 	 * nothing more is recorded for it.
 	 */
-	const lockRunningTurn = <P, T>(runsTurn: RunsTurn<P, T>, lock: "update" | "share" = "update") =>
+	const runningTurnOf = <P, T>(runsTurn: RunsTurn<P, T>) =>
 		Effect.gen(function* () {
 			const turnId = runsTurn.turn.value;
 			const [row] = yield* query((db) =>
@@ -552,8 +553,7 @@ export const make = Effect.gen(function* () {
 					})
 					.from(turn)
 					.where(fenced(runsTurn))
-					.limit(1)
-					.for(lock),
+					.limit(1),
 			);
 			if (!row) return yield* Effect.fail(yield* fenceRefusal(runsTurn));
 			const [reply] = yield* query((db) =>
@@ -604,7 +604,7 @@ export const make = Effect.gen(function* () {
 	 */
 	const stopShort = <P, T>(
 		runsTurn: RunsTurn<P, T>,
-		locked: Effect.Success<ReturnType<typeof lockRunningTurn>>,
+		locked: Effect.Success<ReturnType<typeof runningTurnOf>>,
 	) =>
 		Effect.gen(function* () {
 			const decided = transition(locked.state, TurnEvent.Cancel());
@@ -845,7 +845,7 @@ export const make = Effect.gen(function* () {
 					> {
 						const refused = yield* admission.refusal(request);
 						if (refused === "chatUnavailable") {
-							const retry = yield* lockedTurn(
+							const retry = yield* turnWhere(
 								and(
 									onTrigger(request),
 									eq(turn.executionId, request.executionId),
@@ -862,10 +862,7 @@ export const make = Effect.gen(function* () {
 								}));
 							return notRunnable("The chat is unavailable", ended);
 						}
-						// As a message deciding whether to join the turn or steer it holds
-						// its opening, it sees the turn opened or not, never in between.
-						yield* lockOpening(request);
-						const existing = yield* lockedTurn(onTrigger(request));
+						const existing = yield* turnWhere(onTrigger(request));
 						if (refused === "automationEnded") return yield* endForEndedAutomation(existing);
 						if (!existing) return yield* openFirstReply(request);
 						const reopened = yield* reopen(existing, request.executionId);
@@ -886,7 +883,7 @@ export const make = Effect.gen(function* () {
 						never,
 						Database | Transaction
 					> {
-						const existing = yield* lockedTurn(onTrigger(request));
+						const existing = yield* turnWhere(onTrigger(request));
 						if (!existing) return { _tag: "Opened", turnId: yield* insertTurn(request) };
 						const reopened = yield* reopen(existing, null);
 						if (reopened._tag === "NotRunnable") return reopened;
@@ -904,7 +901,7 @@ export const make = Effect.gen(function* () {
 						FenceRefusal,
 						Database | Transaction
 					> {
-						const locked = yield* lockRunningTurn(runsTurn);
+						const locked = yield* runningTurnOf(runsTurn);
 						const earlier = locked.checkpoint ?? emptyCheckpoint;
 						const executionChanged = earlier.execution !== runsTurn.execution;
 						const resumesWriting = executionChanged && locked.state.endRequested === null;
@@ -968,7 +965,7 @@ export const make = Effect.gen(function* () {
 			operation(
 				"current",
 				transaction(
-					Effect.map(lockRunningTurn(runsTurn, "share"), ({ reply, checkpoint }) => ({
+					Effect.map(runningTurnOf(runsTurn), ({ reply, checkpoint }) => ({
 						reply,
 						checkpoint,
 					})),
@@ -980,7 +977,7 @@ export const make = Effect.gen(function* () {
 				"keepReply",
 				transaction(
 					Effect.gen(function* () {
-						const locked = yield* lockRunningTurn(runsTurn);
+						const locked = yield* runningTurnOf(runsTurn);
 						const earlier = locked.checkpoint ?? emptyCheckpoint;
 						yield* writeCheckpoint(locked.id, {
 							...earlier,
@@ -997,7 +994,7 @@ export const make = Effect.gen(function* () {
 				"saveReply",
 				transaction(
 					Effect.gen(function* () {
-						const locked = yield* lockRunningTurn(runsTurn);
+						const locked = yield* runningTurnOf(runsTurn);
 						yield* writeReply(locked.reply, draft);
 					}),
 				),
@@ -1008,7 +1005,7 @@ export const make = Effect.gen(function* () {
 				"recordModelRequest",
 				transaction(
 					Effect.gen(function* () {
-						const locked = yield* lockRunningTurn(runsTurn);
+						const locked = yield* runningTurnOf(runsTurn);
 						const earlier = locked.checkpoint ?? emptyCheckpoint;
 						const checkpoint: TurnCheckpoint = {
 							...earlier,
@@ -1045,7 +1042,7 @@ export const make = Effect.gen(function* () {
 				"planCalls",
 				transaction(
 					Effect.gen(function* () {
-						const locked = yield* lockRunningTurn(runsTurn);
+						const locked = yield* runningTurnOf(runsTurn);
 						const earlier = locked.checkpoint ?? emptyCheckpoint;
 						const planOf = new Map(plans.map(({ toolCallId, plan }) => [toolCallId, plan]));
 						yield* writeCheckpoint(locked.id, {
@@ -1065,7 +1062,7 @@ export const make = Effect.gen(function* () {
 				"placeToolCall",
 				transaction(
 					Effect.gen(function* () {
-						const locked = yield* lockRunningTurn(runsTurn);
+						const locked = yield* runningTurnOf(runsTurn);
 						const earlier = locked.checkpoint ?? emptyCheckpoint;
 						const atOffset = earlier.reply.content.length;
 						if (earlier.reply.toolCalls.some((call) => call.id === toolCallId)) return atOffset;
@@ -1085,7 +1082,7 @@ export const make = Effect.gen(function* () {
 				"recordToolResults",
 				transaction(
 					Effect.gen(function* () {
-						const locked = yield* lockRunningTurn(runsTurn);
+						const locked = yield* runningTurnOf(runsTurn);
 						const earlier = locked.checkpoint ?? emptyCheckpoint;
 						const resultOf = new Map(results.map((result) => [result.toolCallId, result.output]));
 						const calls = earlier.calls.map((call) =>
@@ -1140,7 +1137,7 @@ export const make = Effect.gen(function* () {
 				"suspend",
 				transaction(
 					Effect.gen(function* () {
-						const locked = yield* lockRunningTurn(runsTurn);
+						const locked = yield* runningTurnOf(runsTurn);
 						const decided = transition(locked.state, TurnEvent.Suspend());
 						if (decided._tag !== "Next") return false;
 						const earlier = locked.checkpoint ?? emptyCheckpoint;
@@ -1197,7 +1194,7 @@ export const make = Effect.gen(function* () {
 				"staySilent",
 				transaction(
 					Effect.gen(function* () {
-						const locked = yield* lockRunningTurn(runsTurn);
+						const locked = yield* runningTurnOf(runsTurn);
 						const decided = transition(locked.state, TurnEvent.Complete());
 						if (decided._tag !== "Next") return;
 						const { reply } = locked;
@@ -1252,7 +1249,7 @@ export const make = Effect.gen(function* () {
 				"complete",
 				transaction(
 					Effect.gen(function* () {
-						const locked = yield* lockRunningTurn(runsTurn);
+						const locked = yield* runningTurnOf(runsTurn);
 						const decided = transition(locked.state, TurnEvent.Complete());
 						if (decided._tag !== "Next") return;
 						const { reply } = locked;
@@ -1291,7 +1288,7 @@ export const make = Effect.gen(function* () {
 				"fail",
 				transaction(
 					Effect.gen(function* () {
-						const locked = yield* lockRunningTurn(runsTurn);
+						const locked = yield* runningTurnOf(runsTurn);
 						// A turn asked to end ends as it was asked, rather than failing or running again.
 						if (locked.state.endRequested) {
 							yield* stopShort(runsTurn, locked);
@@ -1333,10 +1330,7 @@ export const make = Effect.gen(function* () {
 			operation(
 				"endRequested",
 				transaction(
-					Effect.map(
-						lockRunningTurn(runsTurn, "share"),
-						(locked) => locked.state.endRequested !== null,
-					),
+					Effect.map(runningTurnOf(runsTurn), (locked) => locked.state.endRequested !== null),
 				),
 			),
 
@@ -1344,7 +1338,7 @@ export const make = Effect.gen(function* () {
 			operation(
 				"cancel",
 				transaction(
-					Effect.flatMap(lockRunningTurn(runsTurn), (locked) => stopShort(runsTurn, locked)),
+					Effect.flatMap(runningTurnOf(runsTurn), (locked) => stopShort(runsTurn, locked)),
 				),
 			),
 
@@ -1454,7 +1448,7 @@ export const make = Effect.gen(function* () {
 							eq(turn.executionId, executionId),
 							or(inArray(turn.status, [...ACTIVE_TURN_STATUSES]), eq(turn.retrying, true)),
 						);
-						const locked = yield* lockedTurn(owned);
+						const locked = yield* turnWhere(owned);
 						if (!locked) return undefined;
 						return yield* abandon(locked, outcome);
 					}),
@@ -1466,7 +1460,7 @@ export const make = Effect.gen(function* () {
 				"markActed",
 				transaction(
 					Effect.gen(function* () {
-						const locked = yield* lockRunningTurn(runsTurn);
+						const locked = yield* runningTurnOf(runsTurn);
 						yield* query((db) =>
 							db.update(turn).set({ writeOrDeleteStarted: true }).where(eq(turn.id, locked.id)),
 						);
@@ -1479,12 +1473,14 @@ export const make = Effect.gen(function* () {
 				"steer",
 				transaction(
 					Effect.gen(function* (): Effect.fn.Return<SteerOutcome, never, Database | Transaction> {
-						const locked = yield* lockedTurn(eq(turn.id, turnId));
+						const locked = yield* turnWhere(eq(turn.id, turnId));
 						if (!locked || !takesSteers(locked.state)) return { _tag: "NotSteered" };
 						yield* query((db) =>
 							db
 								.update(turn)
-								.set({ steers: sql`${turn.steers} || ${JSON.stringify([steer])}::jsonb` })
+								.set({
+									steers: sql`json_insert(${turn.steers}, '$[#]', json(${JSON.stringify(steer)}))`,
+								})
 								.where(eq(turn.id, turnId)),
 						);
 						if (locked.state.status !== "waiting") return { _tag: "Steered" };
@@ -1524,8 +1520,7 @@ export const make = Effect.gen(function* () {
 								.select({ ...stateColumns, chatId: turn.chatId })
 								.from(turn)
 								.where(eq(turn.id, turnId))
-								.limit(1)
-								.for("update"),
+								.limit(1),
 						);
 						if (!locked) return {};
 						const decided = transition(stateOf(locked), TurnEvent.Interrupt());
@@ -1572,9 +1567,7 @@ export const make = Effect.gen(function* () {
 				transaction(
 					Effect.gen(function* () {
 						if (chatIds.length === 0) return [];
-						const under = and(inArray(turn.chatId, [...chatIds]), eq(turn.askedByAutomation, true));
-						// Settlement runs in a transaction of its own, after its trigger
-						// commits, so whoever holds a waiting turn is not waiting on it.
+						const under = and(among(turn.chatId, chatIds), eq(turn.askedByAutomation, true));
 						const waiting = yield* query((db) =>
 							db
 								.select({ ...stateColumns, chatId: turn.chatId })
@@ -1588,15 +1581,13 @@ export const make = Effect.gen(function* () {
 										),
 									),
 								)
-								.orderBy(asc(turn.botId), asc(turn.id))
-								.for("update"),
+								.orderBy(asc(turn.botId), asc(turn.id)),
 						);
 						const running = yield* query((db) =>
 							db
 								.select({ ...stateColumns, chatId: turn.chatId })
 								.from(turn)
-								.where(and(under, eq(turn.status, "running")))
-								.for("update", { skipLocked: true }),
+								.where(and(under, eq(turn.status, "running"))),
 						);
 						const executionsToTell = yield* Effect.forEach([...waiting, ...running], (row) =>
 							Effect.gen(function* () {
@@ -1964,7 +1955,7 @@ const stateColumns = {
 	writeOrDeleteStarted: turn.writeOrDeleteStarted,
 	error: turn.error,
 	retrying: turn.retrying,
-	waited: sql<boolean>`coalesce((${turn.checkpoint} ->> 'waited')::boolean, false)`,
+	waited: sql<boolean>`coalesce(${turn.checkpoint} ->> 'waited', 0)`.mapWith(Boolean),
 };
 
 function stateOf(row: {
@@ -1990,49 +1981,19 @@ function stateOf(row: {
 }
 
 /**
- * Locks the turn found by `condition`, and reads its state and bot.
+ * Reads the turn found by `condition`: its state and bot.
  *
- * Every transaction that works on turns takes its locks in one order, so
- * none waits on another in a cycle:
- *
- * 0. The chat's row, before its resolution (`project_chat` or the run's row):
- *    a member's post, resolving or reopening the chat, and a bot doing so
- *    before its turn's fence. Settling a run takes its automation's feed's
- *    row last, to post the result there, holding only the run's own turns
- *    and lanes, which a post in the feed never takes.
- * 1. An automation run's settlement lock (`lockAutomationSettlement`), which
- *    settling the run takes before it ends the run's turns (`cancelAutomationTurns`),
- *    and admitting work into the run before it opens a turn.
- * 2. The workspace's row: `FOR SHARE` to park calls for approval, ordered
- *    with deletion, which holds the row `FOR NO KEY UPDATE` until it has
- *    withdrawn approvals for the work it deletes.
- * 3. Each bot's turns, bot by bot in bot-id order: the opening of the bot's
- *    turns in the chat (`lockOpening`), then its turn rows in turn-id order.
- *    A tool call's row is locked only while its turn's row is held, so it
- *    never waits in a cycle itself.
- * 4. The bot's message a hand-back answers, which `FloorControl` locks
- *    (`handBackIfOwed`) before asking for the hand-back, so of two helpers'
- *    turns ending at once, the second sees the first's end.
- * 5. Lanes, in bot-id order.
- *
- * A transaction may skip a level but never go back to an earlier one. A lock
- * taken with `SKIP LOCKED` never waits, so it may come in any order. A steer
- * takes each bot's opening and active turns' rows, withdrawing a waiting
- * turn's calls, and then asks for turns in the bots' lanes; deciding,
- * withdrawing and expiring an approval take the turn's row and then its
- * calls; ending or interrupting a turn takes its row, then its calls, then
- * the lane of any turn it hands its unread steers on to; and granting a lane
- * takes only lanes.
+ * The database runs one transaction at a time, so a turn read here stays as
+ * read until the caller's transaction ends.
  */
-const lockedTurn = (condition: SQL | undefined) =>
+const turnWhere = (condition: SQL | undefined) =>
 	Effect.map(
 		query((db) =>
 			db
 				.select({ ...stateColumns, botId: turn.botId })
 				.from(turn)
 				.where(condition)
-				.limit(1)
-				.for("update"),
+				.limit(1),
 		),
 		([row]) =>
 			row && {
@@ -2135,9 +2096,10 @@ export const recordTurnProjectGrant = (principal: Principal, projectId: string) 
 			db
 				.update(turn)
 				.set({
-					admission: sql`jsonb_set(${turn.admission}, '{projectGrants}',
-						coalesce(${turn.admission} -> 'projectGrants', '{}'::jsonb)
-						|| jsonb_build_object(${projectId}::text, ${JSON.stringify(admitted)}::jsonb))`,
+					// json_set applies its paths in order: the grants object first, then the grant in it.
+					admission: sql`json_set(${turn.admission},
+						'$.projectGrants', json(coalesce(${turn.admission} -> 'projectGrants', '{}')),
+						${`$.projectGrants."${projectId}"`}, json(${JSON.stringify(admitted)}))`,
 				})
 				.where(fenced(executionFence(principal.turn, principal.executionNumber))),
 		);

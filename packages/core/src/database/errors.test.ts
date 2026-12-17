@@ -1,44 +1,26 @@
 import { sql } from "drizzle-orm";
 import { Effect, Exit } from "effect";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, expect, it } from "vitest";
 import { query } from "./database.ts";
-import { isRetryableTransactionError } from "./errors.ts";
-import { closeDatabase, runOnPostgres } from "./testing.ts";
+import { isRetryableTransactionError, isUniqueViolation, violatedUniqueConstraint } from "./errors.ts";
+import { closeDatabase, runOnDatabase } from "./testing.ts";
 
-/**
- * How a query ends when Postgres raises SQLSTATE `code`, as the cause a caller
- * catches it by, through every wrapper around the server's error.
- */
-const causeOf = (code: string) =>
-	runOnPostgres(
-		Effect.exit(
-			query((db) =>
-				db.execute(sql.raw(`do $$ begin raise exception using errcode = '${code}'; end $$`)),
-			),
-		).pipe(
-			Effect.map((ended) => {
-				if (Exit.isSuccess(ended)) throw new Error(`Postgres raised no ${code}`);
-				return ended.cause;
-			}),
-		),
+afterAll(closeDatabase);
+
+it("classifies SQLite failures through Drizzle and Effect", async () => {
+	const run = (text: string) => runOnDatabase(query((db) => db.run(sql.raw(text))));
+	await run("create table conflict (value text not null)");
+	await run("create unique index value_idx on conflict(lower(value))");
+	await run("insert into conflict values('apple')");
+	const failure = (value: string | null) => runOnDatabase(
+		Effect.exit(query((db) => db.run(sql`insert into conflict values(${value})`))),
 	);
-
-describe.skipIf(!process.env.DATABASE_URL)("which Postgres errors may be retried", () => {
-	afterAll(closeDatabase);
-
-	it.each([
-		["a deadlock", "40P01"],
-		["a serialization failure", "40001"],
-		["a lock not available", "55P03"],
-		["a cancelled statement", "57014"],
-		["an administrator's shutdown", "57P01"],
-		["too many connections", "53300"],
-		["a lost connection", "08006"],
-	])("retries a transaction Postgres refused with %s (%s)", async (_error, code) => {
-		expect(isRetryableTransactionError(await causeOf(code))).toBe(true);
-	});
-
-	it("does not retry a transaction that broke a constraint", async () => {
-		expect(isRetryableTransactionError(await causeOf("23505"))).toBe(false);
-	});
+	const duplicate = await failure("Apple");
+	if (Exit.isSuccess(duplicate)) throw new Error("Duplicate accepted");
+	expect(isUniqueViolation(duplicate.cause)).toBe(true);
+	expect(violatedUniqueConstraint(duplicate.cause)).toBe("value_idx");
+	expect(isRetryableTransactionError(duplicate.cause)).toBe(false);
+	const missing = await failure(null);
+	if (Exit.isSuccess(missing)) throw new Error("Missing value accepted");
+	expect(isUniqueViolation(missing.cause)).toBe(false);
 });

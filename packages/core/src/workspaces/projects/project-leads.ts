@@ -34,7 +34,7 @@ export const refuseWhileLeading = Effect.fn("ProjectLeads.refuseWhileLeading")(f
 					select 1 from ${projectMember}
 					where ${projectMember.projectId} = ${project.id}
 						and ${projectMember.memberId} = ${among.viewerId}
-				))`,
+				))`.mapWith(Boolean),
 			})
 			.from(project)
 			.innerJoin(bot, eq(bot.id, project.leadBotId))

@@ -3,7 +3,7 @@ import { connectorToolKey, HOST_REQUEST_TOOL } from "@sugabots/contracts";
 import { ApprovalRefused } from "@sugabots/contracts/errors/proofs";
 import type { InputOf } from "@sugabots/contracts/operations";
 import { jsonSchema, tool } from "ai";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { Effect, Redacted } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -38,7 +38,7 @@ import {
 	toolCall,
 	turn,
 } from "../database/schema.ts";
-import { closeDatabase, onDatabase, runOnPostgres } from "../database/testing.ts";
+import { closeDatabase, onDatabase, runOnDatabase } from "../database/testing.ts";
 import { callTool } from "../operations/connectors/call-tool.ts";
 import { searchTools } from "../operations/connectors/search-tools.ts";
 import { ApprovalCheckReached, type Call } from "../operations/operation.ts";
@@ -400,7 +400,7 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 								reachesChatFor(chat, member),
 							);
 							const calls = db.select().from(toolCall).where(eq(toolCall.id, callId));
-							return yield* db.execute(approvedCalls(standing, calls), "objects");
+							return yield* db.all(approvedCalls(standing, calls));
 						}),
 					);
 					expect(listed).toHaveLength(shouldApprove ? 1 : 0);
@@ -473,7 +473,7 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 			rule: ApprovalRule<OrdinaryApproval, "web.search">,
 			input: InputOf<"web.search">,
 		) =>
-			runOnPostgres(
+			runOnDatabase(
 				named(principal, call, input, "workspace", (p, x, input, workspace) =>
 					proveApproved(p, x, rule, input, workspace).pipe(Effect.map((proof) => proof.decidedBy)),
 				),
@@ -731,7 +731,7 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 						close: async () => {},
 					}),
 			});
-			await runOnPostgres(
+			await runOnDatabase(
 				calls.offer(
 					acting,
 					{ projectId: a.project, ownProjectId: a.pub.defaultProject },
@@ -743,7 +743,7 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 				),
 			);
 			const search = (query: string) =>
-				runOnPostgres(
+				runOnDatabase(
 					Effect.gen(function* () {
 						const database = yield* Database;
 						let reads = 0;
@@ -831,7 +831,7 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 			const input = { connectorId, tool, arguments: { repository: "acme/web" } };
 			const lookupStarted = Promise.withResolvers<void>();
 			const baseBranch = Promise.withResolvers<string>();
-			const approval = runOnPostgres(
+			const approval = runOnDatabase(
 				named(
 					principal,
 					principal.turn,
@@ -860,12 +860,13 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 			void approval.catch(() => {});
 			try {
 				await Promise.race([lookupStarted.promise, approval]);
+				// The database runs one transaction at a time, so this waits forever if
+				// the approval holds one open across the lookup.
 				await onDatabase((db) =>
 					db
 						.update(turn)
 						.set({ status: "done", finishedAt: new Date() })
-						.where(sql`${turn.id} = (select id from ${turn}
-							where ${turn.id} = ${principal.turn} for update nowait)`),
+						.where(eq(turn.id, principal.turn)),
 				);
 			} finally {
 				baseBranch.resolve("main");
@@ -931,7 +932,7 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 				files: { read: () => Effect.die("Unexpected chat file read") },
 				run: Effect.runPromise,
 				computer: {
-					place: { folder: "/workspace/chat", home: "/workspace/home", previousChatIds: [] },
+					place: { folder: "/workspace/chat", home: "/workspace/home" },
 					run: Effect.runPromise,
 					open: async () => ({
 						record,
@@ -986,7 +987,7 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 						close: async () => {},
 					}),
 			});
-			await runOnPostgres(
+			await runOnDatabase(
 				calls.offer(
 					acting,
 					{ projectId, ownProjectId: projectId },
@@ -1009,7 +1010,7 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 						Effect.provideService(ConnectorCalls.Service, calls),
 						Effect.provide(unimplemented(Turns.Records.Service, { markActed: () => Effect.void })),
 					);
-			const checked = await runOnPostgres(
+			const checked = await runOnDatabase(
 				call({ kind: "approvalCheck" }).pipe(
 					Effect.catchTag("ApprovalNeeded", (error) => Effect.succeed(error)),
 				),
@@ -1038,12 +1039,12 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 					.where(eq(toolCall.id, approved)),
 			);
 
-			expect(await runOnPostgres(call(toolCallOf(approved)))).toMatchObject({ status: "uploaded" });
+			expect(await runOnDatabase(call(toolCallOf(approved)))).toMatchObject({ status: "uploaded" });
 			expect(uploaded).toEqual([content]);
 			expect(read).toEqual(["/workspace/chat/report.txt", "/workspace/chat/report.txt"]);
 
 			openedMachine = Computers.ComputerId("replacement");
-			await expect(runOnPostgres(call(toolCallOf(approved)))).rejects.toMatchObject({
+			await expect(runOnDatabase(call(toolCallOf(approved)))).rejects.toMatchObject({
 				_tag: "ApprovalNeeded",
 			});
 			expect(uploaded).toHaveLength(1);
@@ -1080,7 +1081,7 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 						yield* proveComputerUseApproved(principal, call, rule, input, canUse);
 					}),
 				);
-			const checked = await runOnPostgres(
+			const checked = await runOnDatabase(
 				approvedFor({ kind: "approvalCheck" }).pipe(
 					Effect.flip,
 					Effect.map((reached) =>
@@ -1150,7 +1151,7 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 						);
 					}),
 				);
-			const checked = await runOnPostgres(
+			const checked = await runOnDatabase(
 				approvedFor({ kind: "approvalCheck" }).pipe(
 					Effect.flip,
 					Effect.map((reached) =>
@@ -1219,7 +1220,7 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 			const [first] = await provider(true);
 			const [second] = await provider(false);
 			if (!first || !second) throw new Error("fixture");
-			const checked = await runOnPostgres(approvedFor({ kind: "approvalCheck" }).pipe(Effect.flip));
+			const checked = await runOnDatabase(approvedFor({ kind: "approvalCheck" }).pipe(Effect.flip));
 			if (!(checked instanceof ApprovalCheckReached)) throw checked;
 			const allowed = await seedApprovalCall(edsBot, {
 				tool: rule.tool,
@@ -1294,7 +1295,7 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 		it("makes a personal bot ask its creator before it shares a file from its computer", async () => {
 			const { a } = world;
 			const personalBot = await as.botFor(a.ed, a.personal.id, a.personalChat);
-			const facts = await runOnPostgres(query((db) => turnFacts(db, personalBot.turn)));
+			const facts = await runOnDatabase(query((db) => turnFacts(db, personalBot.turn)));
 			if (!facts) throw new Error("fixture");
 			expect(approvalNeed(facts, approvalRule("computers.shareFile"))).toBe("approver");
 		});

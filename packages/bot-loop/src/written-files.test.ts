@@ -21,7 +21,7 @@ import {
 import { aChatAwaitingReply, releaseTurn, waitingTurns } from "@sugabots/core/chats/turns/testing";
 import { Turns } from "@sugabots/core/chats/turns/turns";
 import { bot, chat, file, membership, project, projectBot } from "@sugabots/core/database/schema";
-import { closeDatabase, onDatabase, runOnPostgres } from "@sugabots/core/database/testing";
+import { closeDatabase, onDatabase, runOnDatabase } from "@sugabots/core/database/testing";
 import { Files } from "@sugabots/core/files/files";
 import { storedEditRequest } from "@sugabots/core/files/live-documents/testing";
 import { asMember } from "@sugabots/core/operations/chats/testing";
@@ -31,10 +31,10 @@ import { DisplayName } from "@sugabots/errors";
 import { and, eq } from "drizzle-orm";
 import { Context } from "effect";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { botLoopOnPostgres, callsOf, scriptedSteps, toolResultFor } from "./testing.ts";
+import { botLoopOnDatabase, callsOf, scriptedSteps, toolResultFor } from "./testing.ts";
 
-describe.skipIf(!process.env.DATABASE_URL)("written file tools, against Postgres", async () => {
-	const loop = await botLoopOnPostgres([]);
+describe("written file tools", async () => {
+	const loop = await botLoopOnDatabase([]);
 	const chatsAs = (memberId: string) => asMember(loop.call, memberId);
 	let chatId: string;
 	let workspaceId: string;
@@ -64,7 +64,7 @@ describe.skipIf(!process.env.DATABASE_URL)("written file tools, against Postgres
 
 	describe("edit requests that steer a turn", () => {
 		const draft = () =>
-			runOnPostgres(
+			runOnDatabase(
 				Files.seedWrittenFile(
 					{ chatId, botId },
 					{ kind: "markdown", title: "Plan", content: "Friday" },
@@ -166,7 +166,7 @@ describe.skipIf(!process.env.DATABASE_URL)("written file tools, against Postgres
 						beforeSteps: async (turnId) => {
 							if (ending === "failed") {
 								const waiting = await seedMessage(chatId, { member: adminId });
-								await runOnPostgres(
+								await runOnDatabase(
 									Context.get(loop.services, Turns.Service).ask({
 										chatId,
 										botId,
@@ -188,7 +188,7 @@ describe.skipIf(!process.env.DATABASE_URL)("written file tools, against Postgres
 				);
 				if (!requestId) throw new Error("No edit was requested");
 				const afterFirst = await storedEditRequest(id, requestId);
-				await runOnPostgres(releaseTurn(first.run));
+				await runOnDatabase(releaseTurn(first.run));
 
 				const next = scriptedSteps(edit("requested", id, 1, "Friday", "Monday"), {
 					text: ["Done."],
@@ -233,14 +233,14 @@ describe.skipIf(!process.env.DATABASE_URL)("written file tools, against Postgres
 			await onDatabase((db) => db.update(bot).set({ model: null }).where(eq(bot.id, botId)));
 			await first.steps.open(first.run.request, 1);
 			expect((await storedEditRequest(id, requestId))?.answered).toBe(true);
-			expect(await runOnPostgres(waitingTurns({ chatId, botId }))).toEqual([]);
+			expect(await runOnDatabase(waitingTurns({ chatId, botId }))).toEqual([]);
 		});
 	});
 
 	const queueRun = async (projectId: string, trigger: Parameters<typeof seedRun>[3]) => {
 		const automationId = await seedAutomation(workspaceId, projectId);
 		const started = await seedRun(workspaceId, automationId, botId, trigger);
-		await runOnPostgres(
+		await runOnDatabase(
 			Context.get(loop.services, Turns.Service).ask({
 				chatId: started.chat,
 				botId,
@@ -275,7 +275,7 @@ describe.skipIf(!process.env.DATABASE_URL)("written file tools, against Postgres
 		const principal = await ran.authentication.authenticate(ran.turnId);
 		const operations = await operationsForTests({ chats: loop.services });
 		await expect(
-			runOnPostgres(
+			runOnDatabase(
 				operations["files.write"](
 					principal,
 					{ kind: "markdown", title: "Notes", content: "# Changed after approval" },
@@ -371,7 +371,7 @@ describe.skipIf(!process.env.DATABASE_URL)("written file tools, against Postgres
 
 	it("edits a routine run's own report without approval", async () => {
 		const runChat = await queueRun(defaultProject, "routine");
-		const report = await runOnPostgres(
+		const report = await runOnDatabase(
 			Files.seedWrittenFile(
 				{ chatId: runChat, botId },
 				{ kind: "markdown", title: "Report", content: "# Draft" },
@@ -409,7 +409,7 @@ describe.skipIf(!process.env.DATABASE_URL)("written file tools, against Postgres
 			if (botKind === "Personal Assistant") await makePersonalAssistant();
 			const projectId = defaultProject;
 			const otherChat = await seedProjectChat(workspaceId, projectId, adminId);
-			const report = await runOnPostgres(
+			const report = await runOnDatabase(
 				Files.seedWrittenFile(
 					{ chatId: otherChat, botId },
 					{ kind: "markdown", title: "Report", content: "# Draft" },
@@ -490,7 +490,7 @@ describe.skipIf(!process.env.DATABASE_URL)("written file tools, against Postgres
 
 	it("asks a Personal Assistant's member before editing a file", async () => {
 		await makePersonalAssistant();
-		const report = await runOnPostgres(
+		const report = await runOnDatabase(
 			Files.seedWrittenFile(
 				{ chatId, botId },
 				{ kind: "markdown", title: "Report", content: "# Draft" },
@@ -513,7 +513,7 @@ describe.skipIf(!process.env.DATABASE_URL)("written file tools, against Postgres
 
 	it("closes a file edit's approval when the file is deleted before Allow", async () => {
 		await makePersonalAssistant();
-		const report = await runOnPostgres(
+		const report = await runOnDatabase(
 			Files.seedWrittenFile(
 				{ chatId, botId },
 				{ kind: "markdown", title: "Report", content: "# Draft" },
@@ -569,7 +569,7 @@ describe.skipIf(!process.env.DATABASE_URL)("written file tools, against Postgres
 
 	it("replaces and edits a file in another chat of the same project without approval", async () => {
 		const otherChat = await seedProjectChat(workspaceId, defaultProject, adminId);
-		const made = await runOnPostgres(
+		const made = await runOnDatabase(
 			Files.seedWrittenFile(
 				{ chatId: otherChat, botId },
 				{
@@ -685,7 +685,7 @@ describe.skipIf(!process.env.DATABASE_URL)("written file tools, against Postgres
 	it("hides a file outside the turn's bounds from reads and changes", async () => {
 		const project = await seedProject(workspaceId, { leadBotId: botId });
 		const elsewhere = await seedProjectChat(workspaceId, project, adminId);
-		const made = await runOnPostgres(
+		const made = await runOnDatabase(
 			Files.seedWrittenFile(
 				{ chatId: elsewhere, botId },
 				{

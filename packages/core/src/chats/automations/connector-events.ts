@@ -1,6 +1,6 @@
 import type { AcceptedRun } from "@sugabots/contracts";
 import { and, eq, isNull, ne, or, sql } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
+import { alias } from "drizzle-orm/sqlite-core";
 import { DateTime, Effect } from "effect";
 import { type Executor, query, serviceOperations } from "../../database/database.ts";
 import {
@@ -108,7 +108,8 @@ export function findGitHubTriggers(
 		eq(automation.state, "enabled"),
 		isNull(automation.deletedAt),
 		sql`lower(${automationTrigger.settings}->>'repository') = lower(${on.repository})`,
-		sql`${automationTrigger.settings}->'events' ? ${on.event}`,
+		sql`exists (select 1 from json_each(${automationTrigger.settings}, '$.events') as subscribed
+			where subscribed.value = ${on.event})`,
 	);
 	const selectTriggers = () =>
 		db
@@ -124,10 +125,10 @@ export function findGitHubTriggers(
 				and(
 					eq(connector.id, on.connectorId),
 					eq(connector.workspaceId, automation.workspaceId),
-					sql`${connector.id}::text = ${automationTrigger.settings}->>'connectorId'`,
+					sql`${connector.id} = ${automationTrigger.settings}->>'connectorId'`,
 					// GitHub's paths ignore case.
-					sql`exists (select 1 from jsonb_array_elements(${connector.settings}->'repositories') as kept
-						where lower(kept->>'path') = lower(${on.repository}))`,
+					sql`exists (select 1 from json_each(${connector.settings}, '$.repositories') as kept
+						where lower(kept.value->>'path') = lower(${on.repository}))`,
 				),
 			);
 	const sameProject = selectTriggers().where(

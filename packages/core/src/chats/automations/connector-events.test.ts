@@ -3,9 +3,10 @@ import { eq, inArray, sql } from "drizzle-orm";
 import { Context, Effect } from "effect";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { webhookCallForTests } from "../../authentication/testing.ts";
+import type { Executor } from "../../database/database.ts";
 import { EventBus } from "../../database/events/bus.ts";
 import { automationRun, bot as botTable, connector } from "../../database/schema.ts";
-import { closeDatabase, onDatabase, runOnPostgres } from "../../database/testing.ts";
+import { closeDatabase, onDatabase, runOnDatabase } from "../../database/testing.ts";
 import { servedOperations } from "../../operations/testing.ts";
 import { named } from "../../proofs/proof.ts";
 import { proveSignedByGitHubApp } from "../../proofs/signed-by-github-app.ts";
@@ -27,8 +28,8 @@ const opened: RepositoryActivity = {
 	branch: "fix-login",
 };
 
-/** Automations run by what happens at their bot's GitHub app's repositories, against Postgres. */
-describe.skipIf(!process.env.DATABASE_URL)("connector automations, against Postgres", async () => {
+/** Automations run by what happens at their bot's GitHub app's repositories, against SQLite. */
+describe("connector automations, against SQLite", async () => {
 	const services = await chatServicesForTests(EventBus.inProcess());
 	const call = await servedOperations({ chats: services });
 	const events = Context.get(services, Automations.ConnectorEvents);
@@ -59,7 +60,7 @@ describe.skipIf(!process.env.DATABASE_URL)("connector automations, against Postg
 		);
 
 	const deliver = (deliveryId: string, activity = opened) =>
-		runOnPostgres(
+		runOnDatabase(
 			named(
 				webhookCallForTests({
 					workspace: admin.workspaceId,
@@ -109,7 +110,7 @@ describe.skipIf(!process.env.DATABASE_URL)("connector automations, against Postg
 		await onDatabase((db) =>
 			db
 				.update(connector)
-				.set({ settings: sql`${connector.settings} || '{"repositories": []}'::jsonb` })
+				.set({ settings: sql`json_set(${connector.settings}, '$.repositories', json('[]'))` })
 				.where(eq(connector.id, connectorId)),
 		);
 
@@ -158,40 +159,32 @@ describe.skipIf(!process.env.DATABASE_URL)("connector automations, against Postg
 			connectorId: otherConnectorId,
 		});
 		await onDatabase((db) =>
-			db.execute(sql`
+			db.run(sql`
 				insert into automation_trigger (workspace_id, automation_id, settings)
+				with recursive copies(n) as (select 1 union all select n + 1 from copies where n < 50000)
 				select workspace_id, automation_id, settings
-				from automation_trigger cross join generate_series(1, 50000)
+				from automation_trigger cross join copies
 				where automation_id = ${automation.id}
 			`),
 		);
-		await onDatabase((db) => db.execute(sql`analyze automation, automation_trigger, connector`));
+		await onDatabase((db) => db.run(sql`analyze`));
+		const lookup = (db: Executor) =>
+			findGitHubTriggers(db, {
+				workspaceId: admin.workspaceId,
+				connectorId,
+				repository: opened.repository,
+				event: opened.event,
+			});
 
-		const [explained] = await onDatabase((db) =>
-			db.execute<{
-				"QUERY PLAN": [
-					{
-						Plan: {
-							"Actual Rows": number;
-							"Shared Hit Blocks": number;
-							"Shared Read Blocks": number;
-						};
-					},
-				];
-			}>(
-				sql`explain (analyze, buffers, timing off, format json) ${findGitHubTriggers(db, {
-					workspaceId: admin.workspaceId,
-					connectorId,
-					repository: opened.repository,
-					event: opened.event,
-				}).getSQL(true)}`,
-				"objects",
-			),
+		const found = await onDatabase((db) => lookup(db));
+		const plan = await onDatabase((db) =>
+			db.all<{ detail: string }>(sql`explain query plan ${lookup(db).getSQL()}`),
 		);
-		const plan = explained?.["QUERY PLAN"][0].Plan;
-		if (!plan) throw new Error("Postgres did not return a plan for GitHub trigger lookup");
-		expect(plan["Actual Rows"]).toBe(1);
-		expect(plan["Shared Hit Blocks"] + plan["Shared Read Blocks"]).toBeLessThan(100);
+		expect(found).toHaveLength(1);
+		// Every step that reads triggers looks them up by an index rather than reading them all.
+		const triggerSteps = plan.filter((step) => /\bautomation_trigger\b/.test(step.detail));
+		expect(triggerSteps.length).toBeGreaterThan(0);
+		for (const step of triggerSteps) expect(step.detail).toMatch(/^SEARCH /);
 	});
 });
 
@@ -244,5 +237,5 @@ async function anotherBotOf(admin: { workspaceId: string; memberId: string }) {
 			.returning(),
 	);
 	if (!bot) throw new Error("fixture");
-	return { botId: bot.id, projectId: await runOnPostgres(defaultProjectOf(bot.id)) };
+	return { botId: bot.id, projectId: await runOnDatabase(defaultProjectOf(bot.id)) };
 }

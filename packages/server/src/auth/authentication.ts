@@ -1,5 +1,6 @@
 export * as Authentication from "./authentication.ts";
 
+import { SqliteClient } from "@effect/sql-sqlite-do";
 import {
 	type CurrentUser,
 	httpUrlSchema,
@@ -9,7 +10,7 @@ import {
 import { API_BASE_PATH } from "@sugabots/contracts/http";
 import { Accounts } from "@sugabots/core/accounts/accounts";
 import { type Database, effectRunner } from "@sugabots/core/database/database";
-import type { EventOutbox } from "@sugabots/core/database/events/outbox";
+import { EventOutbox } from "@sugabots/core/database/events/outbox";
 import { Email } from "@sugabots/core/email/email";
 import { ServerSettings } from "@sugabots/core/server-settings/server-settings";
 import { processLayer, Tier } from "@sugabots/core/tiers";
@@ -18,10 +19,9 @@ import { type DomainError, userText } from "@sugabots/errors";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { APIError } from "better-auth/api";
-import { drizzle } from "drizzle-orm/node-postgres";
+import { drizzle } from "drizzle-orm/durable-sqlite";
 import { Config, Context, Effect, ErrorReporter, Layer, Option, Redacted, Schema } from "effect";
 import { Cookies } from "effect/http";
-import { Pool } from "pg";
 
 /**
  * How the HTTP API proves who is calling: better-auth's accounts (the members
@@ -68,8 +68,6 @@ export class Service extends Context.Service<Service, Interface>()(
 	declare readonly [Tier]: "process";
 }
 
-/** Bounds the connections better-auth uses alongside the main pool. */
-const AUTH_POOL_SIZE = 2;
 const SESSION_COOKIE_CACHE_SECONDS = 5 * 60;
 
 /** Sign-up attempts one address may make per window, which an office sharing an address still fits in. */
@@ -80,7 +78,12 @@ const SIGN_UP_WINDOW_SECONDS = 60 * 60;
 /** How long a password reset link works. The email promises an hour. */
 const RESET_PASSWORD_LINK_SECONDS = 60 * 60;
 
-/** better-auth's drizzle adapter speaks only node-postgres, so it gets a pool of its own. */
+/**
+ * better-auth's drizzle adapter queries the Durable Object's SQLite storage
+ * directly, beside the database client rather than through it. Each query runs
+ * synchronously, and a database transaction closes the object's input gate, so
+ * no better-auth query lands inside another request's transaction.
+ */
 export const make = Effect.gen(function* () {
 	const serverSettings = yield* ServerSettings.Service;
 	const email = yield* Email.Service;
@@ -88,13 +91,12 @@ export const make = Effect.gen(function* () {
 	const secret = yield* signingSecret;
 	const accounts = yield* Accounts.Service;
 	const sender = yield* Email.transactionalSender;
-	const pool = yield* Effect.acquireRelease(
-		Effect.map(
-			Config.Redacted("DATABASE_URL"),
-			(url) => new Pool({ connectionString: Redacted.value(url), max: AUTH_POOL_SIZE }),
-		),
-		(pool) => Effect.promise(() => pool.end()),
-	);
+	const { storage } = (yield* SqliteClient.SqliteClient).config;
+	if (!storage) {
+		return yield* Effect.die(
+			new Error("Authentication needs the SQLite client built on Durable Object storage"),
+		);
+	}
 	const run = effectRunner({ runPromiseExit: Effect.runPromiseExitWith(database) });
 	const send = (message: Email.Message) => Effect.runPromiseWith(database)(email.send(message));
 
@@ -105,12 +107,14 @@ export const make = Effect.gen(function* () {
 		basePath: `${API_BASE_PATH}/auth`,
 		trustedOrigins: [...serverSettings.trustedOrigins],
 
-		database: drizzleAdapter(drizzle({ client: pool }), {
-			provider: "pg",
+		// The adapter's own transactions stay off: the driver runs them in
+		// `transactionSync`, which cannot wait for better-auth's awaits.
+		database: drizzleAdapter(drizzle(storage), {
+			provider: "sqlite",
 			schema: { member, session, account, verification },
 		}),
 
-		// Postgres mints the id of every row better-auth inserts, as it does
+		// The schema mints the id of every row better-auth inserts, as it does
 		// every other table's, so better-auth leaves the column alone.
 		advanced: { database: { generateId: false } },
 
@@ -125,7 +129,9 @@ export const make = Effect.gen(function* () {
 		},
 
 		// A member's name, which others see, changes through an operation that tells them.
-		disabledPaths: ["/update-user"],
+		// Listing sessions trusts the session cache, so a revoked session could
+		// read the tokens of its member's live ones until its cache expired.
+		disabledPaths: ["/update-user", "/list-sessions"],
 
 		// better-auth stores whatever name it is sent, at sign-up and after.
 		databaseHooks: {
@@ -212,7 +218,10 @@ export const make = Effect.gen(function* () {
 
 	return Service.of({
 		handler: (request) =>
-			Effect.promise(() => auth.handler(request)).pipe(Effect.withSpan("Authentication.handler")),
+			Effect.promise(() => auth.handler(request)).pipe(
+				Effect.ensuring(Effect.provide(EventOutbox.Service.use((outbox) => outbox.deliverEndedSessions), database)),
+				Effect.withSpan("Authentication.handler"),
+			),
 		identify: (headers) =>
 			Effect.map(
 				Effect.promise(() => auth.api.getSession({ headers, returnHeaders: true })),

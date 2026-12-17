@@ -1,17 +1,7 @@
 import type { BuiltInProviderId } from "@sugabots/contracts";
 import { sql } from "drizzle-orm";
-import {
-	boolean,
-	check,
-	index,
-	integer,
-	numeric,
-	pgTable,
-	text,
-	timestamp,
-	uuid,
-} from "drizzle-orm/pg-core";
-import { primaryKey } from "../database/sql.ts";
+import { check, index, integer, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { boolean, primaryKey, timestamp, uuid } from "../database/sql.ts";
 import type { ModelRequests } from "./model-requests.ts";
 
 /**
@@ -23,7 +13,7 @@ import type { ModelRequests } from "./model-requests.ts";
  * neither erases what was spent nor is blocked by it: they say who a request
  * was made for, not whether that still exists.
  */
-export const modelRequest = pgTable(
+export const modelRequest = sqliteTable(
 	"model_request",
 	{
 		id: primaryKey(),
@@ -52,11 +42,11 @@ export const modelRequest = pgTable(
 		outputTokens: integer("output_tokens"),
 		reasoningTokens: integer("reasoning_tokens"),
 		/** In US dollars. Null when the request could not be priced, which is not the same as free. */
-		costUsd: numeric("cost_usd", { precision: 18, scale: 10, mode: "number" }),
+		costUsd: real("cost_usd"),
 		costSource: text("cost_source"),
-		startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
+		startedAt: timestamp("started_at").notNull(),
 		/** Null while the request is out, and for good if the process stopped before it came back. */
-		endedAt: timestamp("ended_at", { withTimezone: true }),
+		endedAt: timestamp("ended_at"),
 	},
 	(table) => [
 		index("model_request_workspace_started_at_idx").on(table.workspaceId, table.startedAt),

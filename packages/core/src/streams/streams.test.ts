@@ -11,19 +11,7 @@ import {
 import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import type { Delivery } from "@sugabots/contracts/operations/events";
 import { and, eq, gt, sql } from "drizzle-orm";
-import {
-	Clock,
-	ConfigProvider,
-	Duration,
-	Effect,
-	Exit,
-	Fiber,
-	Layer,
-	ManagedRuntime,
-	Queue,
-	Scope,
-	Stream,
-} from "effect";
+import { Clock, Duration, Effect, Exit, Fiber, Layer, Queue, Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
 import {
@@ -37,19 +25,13 @@ import {
 } from "../authentication/seed.test-support.ts";
 import { chatServicesForTests } from "../chats/testing.ts";
 import { runningTurns } from "../chats/turns/testing.ts";
-import { Database, effectRunner, query, transaction } from "../database/database.ts";
+import { query, transaction } from "../database/database.ts";
 import { Audience } from "../database/events/audience.ts";
 import { EventBus } from "../database/events/bus.ts";
 import { EventOutbox } from "../database/events/outbox.ts";
 import { EventStore } from "../database/events/store.ts";
 import { bot, event, projectMember, session } from "../database/schema.ts";
-import {
-	closeDatabase,
-	holdTransaction,
-	onDatabase,
-	runOnPostgres,
-	testInfrastructure,
-} from "../database/testing.ts";
+import { closeDatabase, holdTransaction, onDatabase, runOnDatabase } from "../database/testing.ts";
 import type { Operations } from "../operations/registry.ts";
 import {
 	type CallOperation,
@@ -93,12 +75,12 @@ async function observeWatcherSleeps(clock: Clock.Clock, catchUp: Duration.Input)
 
 /**
  * Following streams, the registry's long-running kind of operation, against
- * Postgres: each proves what its member reaches when it starts, sends an event
+ * the database: each proves what its member reaches when it starts, sends an event
  * only to those its last proof says may hear it, proves again on each change
  * of who reaches what that operations record, and ends once what it follows
  * is hidden from its member, or their session ends or expires.
  */
-describe.skipIf(!process.env.DATABASE_URL)("following streams, which prove again", () => {
+describe("following streams, which prove again", () => {
 	/** How many subscriptions to each stream the bus holds. */
 	const subscribed = new Map<EventStream, number>();
 	/** What waits for a stream's last subscription to end. */
@@ -155,7 +137,7 @@ describe.skipIf(!process.env.DATABASE_URL)("following streams, which prove again
 		}));
 		signedIn = principals(await authenticators());
 		const outboxOver = (over: EventBus.Interface) =>
-			runOnPostgres(
+			runOnDatabase(
 				Effect.provide(
 					EventOutbox.Service,
 					EventOutbox.layer.pipe(Layer.provide(Layer.succeed(EventBus.Service, over))),
@@ -163,7 +145,7 @@ describe.skipIf(!process.env.DATABASE_URL)("following streams, which prove again
 			);
 		outbox = await outboxOver(bus);
 		unheard = await outboxOver(EventBus.inProcess());
-		stored = await runOnPostgres(EventStore.make);
+		stored = await runOnDatabase(EventStore.make);
 	});
 
 	afterAll(async () => {
@@ -203,11 +185,11 @@ describe.skipIf(!process.env.DATABASE_URL)("following streams, which prove again
 
 	/** Stores `event` on `stream` and delivers it, as the outbox does once its transaction commits. */
 	const commit = (stream: EventStream, event: StreamEvent & { type: DurableEventType }) =>
-		runOnPostgres(transaction(outbox.publish([{ stream, event }])));
+		runOnDatabase(transaction(outbox.publish([{ stream, event }])));
 
 	/** Stores `event` on `stream`, but its delivery never reaches this process's bus. */
 	const commitUnheard = (stream: EventStream, event: StreamEvent & { type: DurableEventType }) =>
-		runOnPostgres(transaction(unheard.publish([{ stream, event }])));
+		runOnDatabase(transaction(unheard.publish([{ stream, event }])));
 
 	/** The type of the next event `stream` sends, or `ended`. */
 	const nextType = async (stream: Following<Delivery>) => {
@@ -365,22 +347,21 @@ describe.skipIf(!process.env.DATABASE_URL)("following streams, which prove again
 		expect(next !== "ended" && next.event).toEqual(streamEvent("reset"));
 	});
 
-	const holdStreamWriter = (stream: EventStream) =>
-		holdTransaction(
-			query((db) =>
-				db.execute(sql`select pg_advisory_xact_lock(hashtextextended(${stream}, 0))`, "objects"),
-			),
-		);
+	/** Holds a write transaction open, which keeps every other statement waiting. */
+	const holdWriter = () => holdTransaction(query((db) => db.all(sql`select 1`)));
 
-	const observeStartupSnapshot = async (requested: () => void, clock?: Clock.Clock) =>
+	const observeStartupSnapshot = async (
+		requested: () => void | Promise<void>,
+		clock?: Clock.Clock,
+	) =>
 		(
 			await servedRegistry({
 				bus: Layer.succeed(EventBus.Service, bus),
 				clock,
 				eventStore: {
 					...stored,
-					latest(streams, signal) {
-						requested();
+					async latest(streams, signal) {
+						await requested();
 						return stored.latest(streams, signal);
 					},
 				},
@@ -394,16 +375,14 @@ describe.skipIf(!process.env.DATABASE_URL)("following streams, which prove again
 		const since = (await stored.latest([stream])).get(stream);
 		if (since === undefined) throw new Error("The stream has no cursor");
 		await commit(stream, streamEvent("chat.changed", { chatId: world.chat }));
-		const writer = holdStreamWriter(stream);
-		await writer.held;
 
-		const requestedSnapshot = Promise.withResolvers<void>();
-		const followDuringStartup = await observeStartupSnapshot(() => requestedSnapshot.resolve());
-		const starting = followDuringStartup(ed, "events.followChat", { chatId: world.chat, since });
-		await requestedSnapshot.promise;
-		await stored.prune(new Date(Date.now() + 60_000));
-		await writer.release();
-		const resumed = await starting;
+		const followDuringStartup = await observeStartupSnapshot(async () => {
+			await stored.prune(new Date(Date.now() + 60_000));
+		});
+		const resumed = await followDuringStartup(ed, "events.followChat", {
+			chatId: world.chat,
+			since,
+		});
 		onTestFinished(() => resumed.close());
 
 		expect(await nextType(resumed)).toBe("reset");
@@ -456,108 +435,74 @@ describe.skipIf(!process.env.DATABASE_URL)("following streams, which prove again
 		expect(snapshots).toBe(0);
 	});
 
-	it("ends a reconnect while the writer still holds the stream lock", async () => {
+	it("ends a reconnect whose starting positions take too long to read", async () => {
 		const world = await staffed();
 		const ed = await signedIn.member(world.ed);
 		const stream = chatStream(world.chat);
 		const since = (await stored.latest([stream])).get(stream);
 		if (since === undefined) throw new Error("The stream has no cursor");
 		const requestedSnapshot = Promise.withResolvers<void>();
-		const followDuringStartup = await observeStartupSnapshot(requestedSnapshot.resolve, clock);
-		const writer = holdStreamWriter(stream);
-		try {
-			await writer.held;
-			const starting = pastReady(followDuringStartup)(ed, "events.followChat", {
-				chatId: world.chat,
-				since,
-			});
-			await requestedSnapshot.promise;
-			await Effect.runPromise(clock.adjust("2 seconds"));
-			expect(await (await starting).next()).toBe("ended");
-		} finally {
-			await writer.release();
-		}
+		const neverRead = new Promise<void>(() => {});
+		const followDuringStartup = await observeStartupSnapshot(() => {
+			requestedSnapshot.resolve();
+			return neverRead;
+		}, clock);
+		const starting = pastReady(followDuringStartup)(ed, "events.followChat", {
+			chatId: world.chat,
+			since,
+		});
+		await requestedSnapshot.promise;
+		await Effect.runPromise(clock.adjust("2 seconds"));
+		expect(await (await starting).next()).toBe("ended");
 	});
 
-	it("leaves the only pool slot available while stream startup waits for a writer", async () => {
+	it("leaves the database usable when a startup waiting for a writer is interrupted", async () => {
 		const world = await staffed();
 		const ed = await signedIn.member(world.ed);
-		const settings = ConfigProvider.fromEnv({ env: { ...process.env, DATABASE_POOL_SIZE: "1" } });
-		const runtime = ManagedRuntime.make(
-			testInfrastructure.pipe(Layer.provide(ConfigProvider.layer(settings))),
-		);
-		const runOn = effectRunner(runtime);
-		const writer = holdStreamWriter(chatStream(world.chat));
+		const writer = holdWriter();
 		const abort = new AbortController();
 		try {
 			await writer.held;
-			const transactionStarted = Promise.withResolvers<void>();
-			const eventStore = await runOn(
-				Effect.flatMap(Database, (database) =>
-					EventStore.make.pipe(
-						Effect.provideService(Database, {
-							...database,
-							transaction: (use) =>
-								database.transaction(
-									Effect.sync(() => transactionStarted.resolve()).pipe(Effect.andThen(use)),
-								),
-						}),
-					),
-				),
-			);
-			const { longRunning: isolated } = await servedRegistry({ runOn, eventStore });
-			const starting = runOn(
+			const starting = runOnDatabase(
 				Effect.scoped(
-					isolated["events.followChat"](ed, { chatId: world.chat }, { kind: "request" }),
+					longRunning["events.followChat"](ed, { chatId: world.chat }, { kind: "request" }),
 				),
 				{ signal: abort.signal },
 			);
 			const interrupted = expect(starting).rejects.toBeDefined();
-			await transactionStarted.promise;
-			try {
-				await runOn(
-					query((db) => db.execute(sql`select 1`, "objects")).pipe(Effect.timeout("2 seconds")),
-				);
-			} finally {
-				abort.abort();
-				await interrupted;
-			}
+			await writer.waitForWaiters(1);
+			abort.abort();
+			await interrupted;
 		} finally {
 			abort.abort();
 			await writer.release();
-			await runtime.dispose();
 		}
+		await runOnDatabase(query((db) => db.all(sql`select 1`)).pipe(Effect.timeout("2 seconds")));
 	});
 
-	it("releases the only pool slot when reconnect is interrupted during replay", async () => {
+	it("leaves the database usable when a reconnect is interrupted during replay", async () => {
 		const world = await staffed();
 		const ed = await signedIn.member(world.ed);
 		const stream = chatStream(world.chat);
 		const since = (await stored.latest([stream])).get(stream);
 		if (since === undefined) throw new Error("The stream has no cursor");
-		const settings = ConfigProvider.fromEnv({ env: { ...process.env, DATABASE_POOL_SIZE: "1" } });
-		const runtime = ManagedRuntime.make(
-			testInfrastructure.pipe(Layer.provide(ConfigProvider.layer(settings))),
-		);
-		const runOn = effectRunner(runtime);
 		const replayRequested = Promise.withResolvers<void>();
 		const startReplay = Promise.withResolvers<void>();
 		const abort = new AbortController();
-		const store = await runOn(EventStore.make);
-		const streams = await runOn(
+		const streams = await runOnDatabase(
 			Streams.make.pipe(
 				Effect.provideService(EventBus.Service, bus),
 				Effect.provideService(EventStore.Service, {
-					...store,
+					...stored,
 					async replayPage(page, limit, signal) {
 						replayRequested.resolve();
 						await startReplay.promise;
-						return store.replayPage(page, limit, signal);
+						return stored.replayPage(page, limit, signal);
 					},
 				}),
 			),
 		);
-		const starting = runOn(
+		const starting = runOnDatabase(
 			Effect.scoped(
 				streams.follow({
 					principal: ed,
@@ -572,11 +517,7 @@ describe.skipIf(!process.env.DATABASE_URL)("following streams, which prove again
 		const interrupted = expect(starting).rejects.toBeDefined();
 		try {
 			await replayRequested.promise;
-			const holder = holdTransaction(
-				query((db) =>
-					db.execute(sql`lock table event_retention in access exclusive mode`, "objects"),
-				),
-			);
+			const holder = holdWriter();
 			try {
 				await holder.held;
 				startReplay.resolve();
@@ -584,16 +525,13 @@ describe.skipIf(!process.env.DATABASE_URL)("following streams, which prove again
 
 				abort.abort();
 				await interrupted;
-				await runOn(
-					query((db) => db.execute(sql`select 1`, "objects")).pipe(Effect.timeout("2 seconds")),
-				);
 			} finally {
 				await holder.release();
 			}
+			await runOnDatabase(query((db) => db.all(sql`select 1`)).pipe(Effect.timeout("2 seconds")));
 		} finally {
 			abort.abort();
 			startReplay.resolve();
-			await runtime.dispose();
 		}
 	});
 
@@ -606,7 +544,7 @@ describe.skipIf(!process.env.DATABASE_URL)("following streams, which prove again
 		const since = (await stored.latest([stream])).get(stream);
 		if (since === undefined) throw new Error("The stream has no cursor");
 		const missed = Array.from({ length: 200 }, (_, index) => changed(`missed ${index + 1}`));
-		await runOnPostgres(transaction(outbox.publish(missed.map((event) => ({ stream, event })))));
+		await runOnDatabase(transaction(outbox.publish(missed.map((event) => ({ stream, event })))));
 		await bus.publish(
 			stream,
 			streamEvent("message.delta", {
@@ -619,22 +557,14 @@ describe.skipIf(!process.env.DATABASE_URL)("following streams, which prove again
 		);
 
 		const concurrent = changed("during startup");
-		const writer = holdTransaction(
-			query((db) =>
-				db.execute(sql`select pg_advisory_xact_lock(hashtextextended(${stream}, 0))`, "objects"),
-			),
-			outbox.publish([{ stream, event: concurrent }]),
+		// Commits once the stream has proved and is about to read where to start.
+		const followDuringStartup = await observeStartupSnapshot(() =>
+			commit(stream, concurrent).then(() => {}),
 		);
-		await writer.held;
-		const requestedSnapshot = Promise.withResolvers<void>();
-		const followDuringStartup = await observeStartupSnapshot(() => requestedSnapshot.resolve());
-		const starting = pastReady(followDuringStartup)(ed, "events.followChat", {
+		const resumed = await pastReady(followDuringStartup)(ed, "events.followChat", {
 			chatId: world.chat,
 			since,
 		});
-		await requestedSnapshot.promise;
-		await writer.release();
-		const resumed = await starting;
 		for (const expected of [...missed, concurrent]) {
 			expect(await resumed.next()).toEqual({ seq: expect.any(Number), event: expected });
 		}
@@ -655,7 +585,7 @@ describe.skipIf(!process.env.DATABASE_URL)("following streams, which prove again
 			world.project,
 			streamEvent("chat.changed", { chatId: world.chat }),
 		);
-		await runOnPostgres(
+		await runOnDatabase(
 			transaction(outbox.publish(Array.from({ length: 101 }, () => ({ stream, event: hidden })))),
 		);
 		const start = (await stored.latest([stream])).get(stream);
@@ -700,7 +630,7 @@ describe.skipIf(!process.env.DATABASE_URL)("following streams, which prove again
 		await commit(stream, changed);
 		const since = (await stored.latest([stream])).get(stream);
 		if (since === undefined) throw new Error("The stream has no cursor");
-		await runOnPostgres(
+		await runOnDatabase(
 			transaction(outbox.publish(Array.from({ length: 102 }, () => ({ stream, event: changed })))),
 		);
 
@@ -972,7 +902,7 @@ describe.skipIf(!process.env.DATABASE_URL)("following streams, which prove again
 				message: "How is the launch going?",
 			});
 			expect(started.chat).toMatchObject({ projectId: shared });
-			expect(await runOnPostgres(runningTurns(started.chat.id))).toMatchObject([
+			expect(await runOnDatabase(runningTurns(started.chat.id))).toMatchObject([
 				{ request: { botId: secret.id } },
 			]);
 		});
@@ -1120,7 +1050,7 @@ describe.skipIf(!process.env.DATABASE_URL)("following streams, which prove again
 					),
 				),
 			);
-			const running = await runOnPostgres(
+			const running = await runOnDatabase(
 				clockOverride ? Effect.provideService(start, Clock.Clock, clockOverride) : start,
 			);
 			// What these cases are about comes after the `ready` the stream starts with.
@@ -1304,9 +1234,7 @@ describe.skipIf(!process.env.DATABASE_URL)("following streams, which prove again
 				{ clockOverride: sleeps.clock, principal },
 			);
 			const ended = Effect.runFork(Stream.runDrain(running.stream));
-			const stalled = holdTransaction(
-				query((db) => db.execute(sql`lock table session in access exclusive mode`)),
-			);
+			const stalled = holdTransaction(query((db) => db.all(sql`select 1`)));
 			await stalled.held;
 			await sleeps.waitForInitialSleeps();
 			await Effect.runPromise(sessionClock.adjust(checkDelay));
@@ -1471,7 +1399,7 @@ describe.skipIf(!process.env.DATABASE_URL)("following streams, which prove again
 			const signedOut = await signedIn.member(world.ed);
 			const own = await followingOnTestClock(signedOut, "events.followOwn", {});
 
-			await runOnPostgres(
+			await runOnDatabase(
 				transaction(
 					Effect.gen(function* () {
 						yield* query((db) => db.delete(session).where(eq(session.id, signedOut.session)));
@@ -1498,6 +1426,23 @@ describe.skipIf(!process.env.DATABASE_URL)("following streams, which prove again
 			expect(await nextType(own)).toBe("ended");
 		});
 
+		it("ends as soon as the database's own record of its session's deletion is delivered", async () => {
+			const world = await staffed();
+			const signedOut = await signedIn.member(world.ed);
+			const own = await followingOnTestClock(signedOut, "events.followOwn", {});
+
+			await runOnDatabase(
+				transaction(
+					Effect.gen(function* () {
+						yield* query((db) => db.delete(session).where(eq(session.id, signedOut.session)));
+						yield* outbox.deliverEndedSessions;
+					}),
+				),
+			);
+
+			expect(await nextType(own)).toBe("ended");
+		});
+
 		it("decides an event stored after a change of reach by the proof that change makes, though the event arrived first", async () => {
 			const world = await staffed();
 			const ed = await following(await signedIn.member(world.ed), "events.followChat", {
@@ -1515,7 +1460,7 @@ describe.skipIf(!process.env.DATABASE_URL)("following streams, which prove again
 			const world = await staffed();
 			const scope = await Effect.runPromise(Scope.make());
 			onTestFinished(() => Effect.runPromise(Scope.close(scope, Exit.void)));
-			const stream = await runOnPostgres(
+			const stream = await runOnDatabase(
 				Scope.provide(scope)(
 					longRunning["events.followChat"](
 						await signedIn.member(world.ed),
@@ -1533,15 +1478,15 @@ describe.skipIf(!process.env.DATABASE_URL)("following streams, which prove again
 				memberId: world.ed,
 			});
 			// Its watcher proves again as the change is delivered, apart from the client.
-			await runOnPostgres(stream.ended);
+			await runOnDatabase(stream.ended);
 
-			expect(await runOnPostgres(Stream.runCollect(stream.stream))).toEqual([]);
+			expect(await runOnDatabase(Stream.runCollect(stream.stream))).toEqual([]);
 		});
 
 		it("leaves no subscription behind when its client leaves while events wait for it", async () => {
 			const world = await staffed();
 			const scope = await Effect.runPromise(Scope.make());
-			await runOnPostgres(
+			await runOnDatabase(
 				Scope.provide(scope)(
 					longRunning["events.followChat"](
 						await signedIn.member(world.ed),

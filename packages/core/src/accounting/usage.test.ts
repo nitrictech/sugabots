@@ -5,7 +5,7 @@ import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { bot, modelProvider, modelRequest, workspace } from "../database/schema.ts";
-import { closeDatabase, onDatabase, runOnPostgres } from "../database/testing.ts";
+import { closeDatabase, onDatabase, runOnDatabase } from "../database/testing.ts";
 import { createWorkspaceFixture } from "../database/workspace.test-support.ts";
 import { type CallOperation, servedOperations } from "../operations/testing.ts";
 import type { MemberSession } from "../principal.ts";
@@ -13,12 +13,11 @@ import { authenticators, principals } from "../proofs/world.test-support.ts";
 import { ModelRequests } from "./model-requests.ts";
 
 /**
- * A month's usage, read from the request ledger in Postgres: how requests are
+ * A month's usage, read from the request ledger: how requests are
  * grouped, which month and day a request falls on in the workspace's time zone,
- * and which requests count as of unknown cost. Needs a migrated database and skips
- * without one; CI always has one.
+ * and which requests count as of unknown cost.
  */
-describe.skipIf(!process.env.DATABASE_URL)("usage, against Postgres", () => {
+describe("usage", () => {
 	let callOperation: CallOperation;
 	let signIn: (memberId: string) => Promise<MemberSession>;
 	let workspaceId: string;
@@ -201,7 +200,7 @@ describe.skipIf(!process.env.DATABASE_URL)("usage, against Postgres", () => {
 		const admins = await assistantOf(adminId);
 		/** A request of `botId`'s, through the ledger as a turn makes one. */
 		const throughTheLedger = (botId: string, startedAt: Date, usd: number) =>
-			runOnPostgres(
+			runOnDatabase(
 				Effect.gen(function* () {
 					const requests = yield* ModelRequests.make;
 					const id = yield* requests.start({

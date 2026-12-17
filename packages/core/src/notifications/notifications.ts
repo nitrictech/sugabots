@@ -12,11 +12,11 @@ import {
 } from "@sugabots/contracts";
 import type { UserText } from "@sugabots/errors";
 import { and, eq, gt, inArray, isNotNull, isNull, lt, lte, or, type SQL, sql } from "drizzle-orm";
-import { Context, DateTime, Duration, Effect, Layer, Schedule } from "effect";
+import { Array as Arr, Context, DateTime, Duration, Effect, Layer } from "effect";
 import type { ChatEvent } from "../chats/events.ts";
 import {
 	afterCommit,
-	Database,
+	type Database,
 	type Executor,
 	query,
 	serviceOperations,
@@ -180,8 +180,8 @@ export const make = Effect.gen(function* () {
 					.returning({ id: notificationDelivery.deliveryId }),
 			);
 			if (!recorded) return;
-			// On the service's own database: the transaction's Postgres session is
-			// another's once it commits.
+			// On the service's own database, outside the transaction, which has
+			// committed by the time this runs.
 			yield* afterCommit(
 				operation(
 					"handler",
@@ -257,8 +257,7 @@ export const make = Effect.gen(function* () {
 							.select({ id: pendingNotification.id })
 							.from(pendingNotification)
 							.where(lte(pendingNotification.dueAt, DateTime.toDateUtc(now)))
-							.limit(SWEEP_BATCH)
-							.for("update", { skipLocked: true }),
+							.limit(SWEEP_BATCH),
 					),
 				)
 				.returning(),
@@ -495,9 +494,10 @@ export const make = Effect.gen(function* () {
 				});
 				if (causes.length === 0) return;
 				// Written with the change, so its notifications outlive this process.
-				const pending = yield* query((db) =>
-					db.insert(pendingNotification).values(causes).returning(),
-				).pipe(Effect.orDie);
+				const pending = yield* Effect.forEach(
+					Arr.chunksOf(causes, PENDING_ROWS_PER_INSERT),
+					(rows) => query((db) => db.insert(pendingNotification).values(rows).returning()),
+				).pipe(Effect.map(Arr.flatten), Effect.orDie);
 				yield* afterCommit(runInBackground(Effect.forEach(pending, send, { discard: true })));
 			}),
 
@@ -517,31 +517,11 @@ type DeliveryToSend = Pick<
 /** How long the process that wrote a notification has to send it before the sweep does. */
 const SEND_GRACE = Duration.seconds(30);
 
-/** How often the sweep looks for notifications left unsent. */
-const SWEEP_INTERVAL = Duration.seconds(30);
-
 /** How many pending notifications one sweep sends at most. */
 const SWEEP_BATCH = 100;
 
-/**
- * Sends the notifications a process that stopped left unsent, every
- * {@link SWEEP_INTERVAL} for as long as the layer's scope is open.
- */
-export const sweepLayer = Layer.effectDiscard(
-	Effect.gen(function* () {
-		const notifications = yield* Service;
-		const database = yield* Effect.service(Database);
-		yield* Effect.forkScoped(
-			notifications.sendLeftBehind.pipe(
-				Effect.provideService(Database, database),
-				Effect.catchCause((cause) =>
-					Effect.logError("Sending notifications left behind failed", cause),
-				),
-				Effect.repeat(Schedule.spaced(SWEEP_INTERVAL)),
-			),
-		);
-	}),
-).pipe(processLayer);
+/** Pending notifications written per insert: four values each, under the hundred a statement binds. */
+const PENDING_ROWS_PER_INSERT = 20;
 
 /** What a notifying event says about whom to notify, kept as JSON until its notifications are sent. */
 export type NotificationCause =
@@ -741,7 +721,7 @@ function overrideOf(memberId: string, place: Place) {
 
 function inheritedBotOverride(memberId: string, place: Place) {
 	if (place.kind !== "bot") return undefined;
-	const projectId = defaultProjectIdOf(sql`${place.id}::uuid`);
+	const projectId = defaultProjectIdOf(sql`${place.id}`);
 	return sql`${notificationOverride.memberId} = ${memberId} and ${notificationOverride.projectId} = ${projectId}`;
 }
 

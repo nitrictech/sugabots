@@ -57,14 +57,11 @@ const loadMonth = Effect.fn("Usage.loadMonth")(function* (workspaceId: string, m
 	const interruptedBefore = DateTime.toDate(
 		DateTime.subtract(yield* DateTime.now, { minutes: INTERRUPTED_AFTER_MINUTES }),
 	);
-	const firstDay = `${month}-01`;
+	const days = daysIn(month, timeZone);
 	const inMonth = and(
 		eq(modelRequest.workspaceId, workspaceId),
-		gte(modelRequest.startedAt, sql`(${firstDay}::timestamp at time zone ${timeZone})`),
-		lt(
-			modelRequest.startedAt,
-			sql`((${firstDay}::date + interval '1 month')::timestamp at time zone ${timeZone})`,
-		),
+		gte(modelRequest.startedAt, new Date(days[0]?.startsAt ?? 0)),
+		lt(modelRequest.startedAt, new Date(days.at(-1)?.endsAt ?? 0)),
 		or(ne(modelRequest.outcome, "started"), lt(modelRequest.startedAt, interruptedBefore)),
 	);
 	const byBots = eq(modelRequest.purpose, "bot-turn");
@@ -89,17 +86,19 @@ const loadMonth = Effect.fn("Usage.loadMonth")(function* (workspaceId: string, m
 	const total = yield* usageWhere(inMonth);
 	const systemBots = yield* usageWhere(and(inMonth, bySystemBots));
 	const personalAssistants = yield* usageWhere(and(inMonth, byBots, byPersonalAssistants));
+	// SQLite knows no time zones, so each day's bounds in the workspace's are sent with the query.
+	const day = sql<string>`json_extract(day.value, '$.date')`;
 	const dayRows = yield* query((db) =>
 		db
-			.select({
-				date: sql<string>`to_char(${modelRequest.startedAt} at time zone ${timeZone}, 'YYYY-MM-DD')`,
-				usd: usageColumns.usd,
-			})
+			.select({ date: day, usd: usageColumns.usd })
 			.from(modelRequest)
+			.innerJoin(
+				sql`json_each(${JSON.stringify(days)}) as day`,
+				sql`${modelRequest.startedAt} >= json_extract(day.value, '$.startsAt')
+					and ${modelRequest.startedAt} < json_extract(day.value, '$.endsAt')`,
+			)
 			.where(inMonth)
-			// By position: the time zone is a parameter, and the same expression
-			// written again would be a different one to Postgres.
-			.groupBy(sql`1`),
+			.groupBy(day),
 	);
 	const bots = yield* query((db) =>
 		db
@@ -155,7 +154,7 @@ const loadMonth = Effect.fn("Usage.loadMonth")(function* (workspaceId: string, m
 		month,
 		timeZone,
 		...total,
-		days: datesIn(month).map((date) => ({ date, usd: costByDay.get(date) ?? 0 })),
+		days: days.map(({ date }) => ({ date, usd: costByDay.get(date) ?? 0 })),
 		bots: mostExpensiveFirst(bots),
 		models: mostExpensiveFirst(models),
 		systemBots,
@@ -173,13 +172,29 @@ function mostExpensiveFirst<Row extends { usd: number; unknownCostRequests: numb
 
 const DAYS_IN_MONTH = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31] as const;
 
-/** Every date of `month`, as `YYYY-MM-DD`, first to last. */
-function datesIn(month: UsageMonth): string[] {
+/** A day of a month in a time zone: its date, and when it starts and ends there, in milliseconds since 1970. */
+interface Day {
+	readonly date: string;
+	readonly startsAt: number;
+	readonly endsAt: number;
+}
+
+/** Every day of `month` in `timeZone`, first to last. */
+function daysIn(month: UsageMonth, timeZone: string): Day[] {
 	const [year = 0, monthNumber = 1] = month.split("-").map(Number);
 	const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
-	const days = monthNumber === 2 && leap ? 29 : (DAYS_IN_MONTH[monthNumber - 1] ?? 30);
-	return Array.from(
-		{ length: days },
-		(_, index) => `${month}-${String(index + 1).padStart(2, "0")}`,
-	);
+	const length = monthNumber === 2 && leap ? 29 : (DAYS_IN_MONTH[monthNumber - 1] ?? 30);
+	// A day past the month's last is the next month's first.
+	const midnight = (day: number) =>
+		DateTime.toEpochMillis(
+			DateTime.makeZonedUnsafe(
+				{ year, month: monthNumber, day },
+				{ timeZone, adjustForTimeZone: true },
+			),
+		);
+	return Array.from({ length }, (_, index) => ({
+		date: `${month}-${String(index + 1).padStart(2, "0")}`,
+		startsAt: midnight(index + 1),
+		endsAt: midnight(index + 2),
+	}));
 }

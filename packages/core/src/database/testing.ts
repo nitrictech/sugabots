@@ -1,9 +1,8 @@
 import { setTimeout as delay } from "node:timers/promises";
-import { sql } from "drizzle-orm";
-import { type Context, Effect, Layer, ManagedRuntime } from "effect";
-import pg from "pg";
+import { Context, Effect, Layer, ManagedRuntime } from "effect";
 import { onTestFinished } from "vitest";
 import { BlobStore } from "../blob-store/blob-store.ts";
+import { testRendererLayer } from "../files/exports/drawing.test-support.ts";
 import { Ids } from "../ids/ids.ts";
 import { Secrets } from "../secrets/secrets.ts";
 import { ServerSettings } from "../server-settings/server-settings.ts";
@@ -11,119 +10,69 @@ import {
 	Database,
 	type Executor,
 	effectRunner,
-	layer,
 	type QueryFailure,
 	query,
 	type RunEffect,
-	type Transaction,
+	Transaction,
 	transaction,
 	transactional,
 } from "./database.ts";
 
-/**
- * A real database, for the store and service tests.
- *
- * Such a test is about what the SQL does. `onPostgres(service)` hands back the
- * same service with its methods returning promises, so a case reads
- * `await projects.create(...)` rather than wrapping every line, and a failure
- * rejects with the service's own error so `rejects.toThrow(NameTaken)` still
- * means what it says.
- *
- * One runtime per test file: its cases share the runtime's pool, and the file
- * disposes of it in its `afterAll` with `closeDatabase`.
- */
+import { testDatabaseLayer } from "./sqlite.test-support.ts";
 
-/**
- * What the process provides every service once, as `index.ts` does: here the
- * test database, real ids, blobs kept in the database, and secrets encrypted
- * under a fixed test key.
+/** All service runtimes in this test file share the same SQLite client, just
+ * as all requests to a Durable Object share its one storage gate.
  */
+const sqlite = ManagedRuntime.make(Layer.mergeAll(testDatabaseLayer,BlobStore.testLayer,testRendererLayer));
+let outstanding = 0;
+function observed<A, E, R>(work: Effect.Effect<A,E,R>) {
+	return Effect.flatMap(Effect.serviceOption(Transaction), (open) => {
+		if(open._tag==="Some") return work;
+		outstanding++;
+		return Effect.ensuring(work, Effect.sync(()=>{outstanding--;}));
+	});
+}
+export const databaseLayerForTests = Layer.effectContext(Effect.promise(()=>sqlite.context())).pipe(
+	Layer.flatMap((context) => {
+		const database = Context.get(context,Database);
+		return Layer.succeedContext(Context.add(context,Database,Database.of({
+			execute: (run) => observed(database.execute(run)),
+			transaction: (work) => observed(database.transaction(work)),
+		})));
+	}),
+);
+
 export const testInfrastructure = Layer.mergeAll(
-	BlobStore.layer,
 	Layer.succeed(Secrets.Service, Secrets.fromKey(Buffer.alloc(32).toString("base64"))),
 	Layer.succeed(
 		ServerSettings.Service,
 		ServerSettings.fromUrls({ isProduction: false, publicUrl: "http://sugabots.test" }),
 	),
-).pipe(Layer.provideMerge(Ids.layer), Layer.provideMerge(layer));
+).pipe(Layer.provideMerge(Ids.layer), Layer.provideMerge(databaseLayerForTests));
 
 export type TestInfrastructure = Layer.Success<typeof testInfrastructure>;
 
 export const databaseForTests = ManagedRuntime.make(testInfrastructure);
 
-/** Closes the pool. Call from `afterAll` in any file that uses `onPostgres`. */
-export const closeDatabase = (): Promise<void> => databaseForTests.dispose();
+/** Call from the file's afterAll. */
+export const closeDatabase = async (): Promise<void> => {
+	await databaseForTests.dispose();
+	await sqlite.dispose();
+};
 
 /** Runs one Effect against the test database. */
-export const runOnPostgres = effectRunner<TestInfrastructure>(databaseForTests);
+export const runOnDatabase = effectRunner<TestInfrastructure>(databaseForTests);
 
-/** Runs one query against the test database, for a case's fixtures and checks. */
+/** One fixture or assertion is a unit, including linked inserts that must
+ * both exist when the transaction checks its deferred foreign keys. */
 export const onDatabase = <A>(run: (db: Executor) => Effect.Effect<A, QueryFailure>): Promise<A> =>
-	runOnPostgres(query(run));
+	runOnDatabase(transaction(query(run)));
 
-const LOCK_WAIT_POLL_INTERVAL_MS = 20;
-const LOCK_WAIT_DEADLINE_MS = 4_000;
-
-/**
- * Waits until `count` connections to this worker's database are waiting on locks.
- * Use a held transaction's `waitForWaiters` to limit the observation to its locks.
- */
-export function waitUntilWaitingOnLocks(count: number, signal?: AbortSignal): Promise<void> {
-	return observeLockWait(count, signal);
-}
-
-function observeLockWait(
-	count: number,
-	signal?: AbortSignal,
-	holder?: Promise<{ pid: number }>,
-): Promise<void> {
-	const finished = new AbortController();
-	const deadline = AbortSignal.timeout(LOCK_WAIT_DEADLINE_MS);
-	const stop = AbortSignal.any([deadline, finished.signal, ...(signal ? [signal] : [])]);
-	const waiting = pollLockWait(count, stop, holder).catch((error: unknown) => {
-		if (deadline.aborted && stop.reason === deadline.reason) {
-			throw new Error(
-				`Timed out waiting for ${count} Postgres connection(s) blocked on ${holder ? "the held transaction" : "locks"}`,
-			);
-		}
-		throw error;
-	});
-	onTestFinished(async () => {
-		finished.abort();
-		await waiting.catch(() => {});
-	});
-	return waiting;
-}
-
-async function pollLockWait(count: number, signal: AbortSignal, holder?: Promise<{ pid: number }>) {
-	const blockerPid = (await holder)?.pid;
-	const observation = new pg.Client({ connectionString: process.env.DATABASE_URL });
-	try {
-		await observation.connect();
-		while (true) {
-			signal.throwIfAborted();
-			const {
-				rows: [waiting],
-			} = await observation.query<{ count: number }>(
-				blockerPid === undefined
-					? `select count(*)::int as count from pg_stat_activity
-						where datname = current_database() and wait_event_type = 'Lock'`
-					: `with recursive blocked(pid) as (
-						select $1::int
-						union
-						select activity.pid from pg_stat_activity as activity
-						join blocked on blocked.pid = any(pg_blocking_pids(activity.pid))
-						where activity.datname = current_database() and activity.wait_event_type = 'Lock'
-					)
-					select count(*)::int as count from blocked where pid <> $1`,
-				blockerPid === undefined ? [] : [blockerPid],
-			);
-			if ((waiting?.count ?? 0) >= count) return;
-			await delay(LOCK_WAIT_POLL_INTERVAL_MS, undefined, { signal });
-		}
-	} finally {
-		await observation.end();
-	}
+/** The first operation owns the single connection and the others are queued. */
+export async function waitUntilWaitingOnLocks(count: number, signal?: AbortSignal): Promise<void> {
+	const deadline = AbortSignal.timeout(4000);
+	const stop = signal ? AbortSignal.any([signal,deadline]) : deadline;
+	while(outstanding < count+1) await delay(1,undefined,{signal:stop});
 }
 
 /**
@@ -142,32 +91,22 @@ async function pollLockWait(count: number, signal: AbortSignal, holder?: Promise
 export function holdTransaction<A>(
 	work: Effect.Effect<A, unknown, TestInfrastructure | Transaction>,
 	afterRelease: Effect.Effect<unknown, unknown, TestInfrastructure | Transaction> = Effect.void,
-	{ separatePostgresSession = false } = {},
 ): {
 	held: Promise<A>;
 	release: () => Promise<void>;
 	waitForWaiters: (count: number, signal?: AbortSignal) => Promise<void>;
 } {
 	const released = Promise.withResolvers<void>();
-	const acquired = Promise.withResolvers<{ value: A; pid: number }>();
-	const held = acquired.promise.then(({ value }) => value);
+	const acquired = Promise.withResolvers<A>();
+	const held = acquired.promise;
 	const holding = transaction(
 		Effect.gen(function* () {
-			const [backend] = yield* query((db) =>
-				db.execute<{ pid: number }>(sql`select pg_backend_pid() as pid`, "objects"),
-			);
-			if (!backend) return yield* Effect.die("Postgres returned no backend pid");
-			const value = yield* work;
-			acquired.resolve({ value, pid: backend.pid });
+			acquired.resolve(yield* work);
 			yield* Effect.promise(() => released.promise);
 			yield* afterRelease;
 		}),
 	);
-	const runtime = separatePostgresSession ? ManagedRuntime.make(testInfrastructure) : undefined;
-	const run = runtime ? effectRunner(runtime) : runOnPostgres;
-	const finished = run(holding)
-		.then(() => {})
-		.finally(() => runtime?.dispose());
+	const finished = runOnDatabase(holding).then(() => {});
 	void finished.catch(acquired.reject);
 	const release = () => {
 		released.resolve();
@@ -178,7 +117,7 @@ export function holdTransaction<A>(
 	return {
 		held,
 		release,
-		waitForWaiters: (count, signal) => observeLockWait(count, signal, acquired.promise),
+		waitForWaiters: waitUntilWaitingOnLocks,
 	};
 }
 
@@ -210,21 +149,20 @@ export function promising<R>(run: RunEffect<R>) {
 	};
 }
 
-export const onPostgres = promising(runOnPostgres);
+export const databasePromises = promising(runOnDatabase);
 
 /**
  * `service`, built by `layer` over the test infrastructure, with its methods
- * returning promises. Call it from `beforeAll`, so a file whose cases skip
- * without a database never connects.
+ * returning promises.
  */
-export async function servedOnPostgres<
+export async function servedOnDatabase<
 	Identifier,
 	Shape extends Record<keyof Shape, (...args: never[]) => Effect.Effect<unknown, unknown>>,
 >(
 	service: Context.Key<Identifier, Shape>,
 	layer: Layer.Layer<Identifier, never, TestInfrastructure>,
 ): Promise<Promised<Shape>> {
-	return onPostgres(await runOnPostgres(Effect.provide(service, layer)));
+	return databasePromises(await runOnDatabase(Effect.provide(service, layer)));
 }
 
 /**

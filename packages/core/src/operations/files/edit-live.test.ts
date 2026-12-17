@@ -16,7 +16,7 @@ import {
 import { chatServicesForTests } from "../../chats/testing.ts";
 import { EventBus } from "../../database/events/bus.ts";
 import { EventOutbox } from "../../database/events/outbox.ts";
-import { closeDatabase, runOnPostgres } from "../../database/testing.ts";
+import { closeDatabase, runOnDatabase } from "../../database/testing.ts";
 import { Files } from "../../files/files.ts";
 import type { Principal } from "../../principal.ts";
 import { authenticators, principals } from "../../proofs/world.test-support.ts";
@@ -24,15 +24,15 @@ import type { Operations } from "../registry.ts";
 import { type CallOperation, servedRegistry } from "../testing.ts";
 
 /**
- * A member's editor in a file's live document, as its WebSocket opens it,
- * against Postgres: it proves the member may edit the file as it opens, then
+ * A member's editor in a file's live document, as its WebSocket opens it:
+ * it proves the member may edit the file as it opens, then
  * proves again, naming its values afresh, each time who reaches what
  * changes, and ends once they may no longer edit it, their session ends, or
  * the bus every long-running operation listens on closes, as when the
  * server stops. It reads its session's row, and the stored changes, within a
  * second here, in case the bus missed one.
  */
-describe.skipIf(!process.env.DATABASE_URL)("a member's editor in a live document", () => {
+describe("a member's editor in a live document", () => {
 	const bus = EventBus.inProcess();
 	let call: CallOperation;
 	let longRunning: Operations.LongRunningInterface;
@@ -64,7 +64,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a member's editor in a live document
 		const pub = await seedBot(workspace, { createdById: ed });
 		const project = await seedProject(workspace, { leadBotId: pub.id, members: [ed, vi] });
 		const chat = await seedProjectChat(workspace, project, ed);
-		const made = await runOnPostgres(
+		const made = await runOnDatabase(
 			Files.seedWrittenFile(
 				{ botId: pub.id, chatId: chat },
 				{ kind: "markdown", title: "Launch plan", content: "Ship on Friday." },
@@ -227,7 +227,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a member's editor in a live document
 		const session = await signedIn.member(world.ed);
 		const ed = await edit(session, world.file);
 
-		await runOnPostgres(
+		await runOnDatabase(
 			Effect.flatMap(EventOutbox.Service, (outbox) =>
 				outbox.publish([
 					{

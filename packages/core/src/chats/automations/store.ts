@@ -4,7 +4,7 @@ export * as AutomationStore from "./store.ts";
 import { AutomationNameTaken } from "@sugabots/contracts/errors/automations";
 import type { UserText } from "@sugabots/errors";
 import { and, asc, eq, inArray, isNotNull, isNull, lte, notInArray, or, sql } from "drizzle-orm";
-import { Context, DateTime, Effect, Layer } from "effect";
+import { Array as Arr, Context, DateTime, Effect, Layer } from "effect";
 import {
 	query,
 	queryCatching,
@@ -22,14 +22,14 @@ import {
 	automationTrigger,
 	bot,
 	project,
-	chat as schemaChat,
 } from "../../database/schema.ts";
+import { among, nowMs } from "../../database/sql.ts";
 import type { DoesStoredWork } from "../../proofs/does-stored-work.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { ChatEvents } from "../chat-events.ts";
 import { ChatEvent } from "../events.ts";
 import type { Turns } from "../turns/turns.ts";
-import { inScope, lockTriggers, type Scope } from "./automation.ts";
+import { inScope, type Scope } from "./automation.ts";
 import { AutomationRuns } from "./runs.ts";
 
 /**
@@ -119,12 +119,8 @@ export interface Interface {
 	 */
 	readonly start: (runId: string) => Effect.Effect<schema.RunRow | undefined>;
 	/**
-	 * Adds `ending` to how a running run is ending (see `endingAfter`), locking
-	 * the run until the transaction ends. `true` when this started the ending.
-	 *
-	 * Lock order: settlement writes the run only after it has cancelled the
-	 * run's work, so a transaction that ends a turn and then records the run's
-	 * ending never waits on a turn that settlement holds.
+	 * Adds `ending` to how a running run is ending (see `endingAfter`). `true`
+	 * when this started the ending.
 	 */
 	readonly recordEnding: (runId: string, ending: Turns.Ended) => Effect.Effect<boolean>;
 	/**
@@ -186,7 +182,7 @@ export const make = Effect.gen(function* () {
 		query((db) =>
 			db
 				.update(automation)
-				.set({ pauseAfterFailuresPendingAt: sql`now()` })
+				.set({ pauseAfterFailuresPendingAt: nowMs })
 				.where(
 					and(
 						eq(automation.id, automationId),
@@ -215,20 +211,10 @@ export const make = Effect.gen(function* () {
 				"setResolved",
 				transaction(
 					Effect.gen(function* () {
-						// Locked as posting locks it, before its resolution is read, so
-						// a post waits for this change rather than reopening from what
-						// was committed before it.
-						yield* query((db) =>
-							db
-								.select({ id: schemaChat.id })
-								.from(schemaChat)
-								.where(eq(schemaChat.id, chat.id))
-								.for("no key update"),
-						);
 						const [changed] = yield* query((db) =>
 							db
 								.update(automationRun)
-								.set({ resolvedAt: resolved ? sql`now()` : null })
+								.set({ resolvedAt: resolved ? nowMs : null })
 								.where(
 									and(
 										eq(automationRun.chatId, chat.id),
@@ -354,20 +340,25 @@ export const make = Effect.gen(function* () {
 		addTriggers: (scope, triggers) =>
 			operation(
 				"addTriggers",
-				triggers.length === 0
-					? Effect.succeed([])
-					: query((db) =>
-							db
-								.insert(automationTrigger)
-								.values(
-									triggers.map((values) => ({
-										...values,
-										workspaceId: scope.workspaceId,
-										automationId: scope.automationId,
-									})),
-								)
-								.returning(),
+				transaction(
+					Effect.map(
+						Effect.forEach(Arr.chunksOf(triggers, TRIGGERS_PER_INSERT), (group) =>
+							query((db) =>
+								db
+									.insert(automationTrigger)
+									.values(
+										group.map((values) => ({
+											...values,
+											workspaceId: scope.workspaceId,
+											automationId: scope.automationId,
+										})),
+									)
+									.returning(),
+							),
 						),
+						Arr.flatten,
+					),
+				),
 			),
 
 		updateTrigger: (scope, triggerId, values) =>
@@ -423,8 +414,7 @@ export const make = Effect.gen(function* () {
 							.select({ trigger: automationTrigger })
 							.from(automationTrigger)
 							.innerJoin(automation, eq(automation.id, automationTrigger.automationId))
-							.where(and(inScope(scope), eq(automationTrigger.id, triggerId), routineDueAt(now)))
-							.for("update", { of: [automation, automationTrigger] }),
+							.where(and(inScope(scope), eq(automationTrigger.id, triggerId), routineDueAt(now))),
 					),
 					([due]) => due?.trigger,
 				),
@@ -436,7 +426,6 @@ export const make = Effect.gen(function* () {
 				transaction(
 					Effect.gen(function* () {
 						const automationId = proof.id.value;
-						yield* lockTriggers(automationId);
 						const [paused] = yield* query((db) =>
 							db
 								.update(automation)
@@ -508,12 +497,7 @@ export const make = Effect.gen(function* () {
 				transaction(
 					Effect.gen(function* () {
 						const [execution] = yield* query((db) =>
-							db
-								.select()
-								.from(automationRun)
-								.where(eq(automationRun.id, runId))
-								.limit(1)
-								.for("update"),
+							db.select().from(automationRun).where(eq(automationRun.id, runId)).limit(1),
 						);
 						if (execution?.state === "running") return execution;
 						if (execution?.state !== "queued") return undefined;
@@ -535,7 +519,7 @@ export const make = Effect.gen(function* () {
 				Effect.gen(function* () {
 					const running = and(eq(automationRun.id, runId), eq(automationRun.state, "running"));
 					const [run] = yield* query((db) =>
-						db.select().from(automationRun).where(running).limit(1).for("update"),
+						db.select().from(automationRun).where(running).limit(1),
 					);
 					if (!run) return false;
 					const was = endingOf(run);
@@ -710,6 +694,9 @@ export const pauseDue = (id: string) =>
 /** Failed runs in a row after which an automation pauses itself. */
 const FAILURES_THAT_PAUSE = 2;
 
+/** Triggers in one insert, whose seven bound columns each keep it under SQLite's 100 parameters. */
+const TRIGGERS_PER_INSERT = 10;
+
 /** How a run's work ended. */
 export type Settled = Turns.Ended | { readonly state: "completed" };
 
@@ -772,8 +759,7 @@ export const pauseDepartingMembersAutomations = (departing: {
 		);
 		if (affected.length === 0) return;
 		const automationIds = affected.map(({ id }) => id);
-		// The scheduler takes the automation's trigger lock before locking its rows.
-		yield* Effect.forEach(automationIds, lockTriggers, { discard: true });
+
 		const paused = yield* query((db) =>
 			db
 				.update(automation)
@@ -781,7 +767,7 @@ export const pauseDepartingMembersAutomations = (departing: {
 				.where(
 					and(
 						eq(automation.workspaceId, departing.workspaceId),
-						inArray(automation.id, automationIds),
+						among(automation.id, automationIds),
 						isNull(automation.deletedAt),
 						or(
 							eq(automation.state, "enabled"),
@@ -798,7 +784,7 @@ export const pauseDepartingMembersAutomations = (departing: {
 				.update(automationTrigger)
 				.set({ nextScheduledAt: null })
 				.where(
-					inArray(
+					among(
 						automationTrigger.automationId,
 						paused.map(({ id }) => id),
 					),

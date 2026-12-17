@@ -75,7 +75,7 @@ export const make = Effect.gen(function* () {
 				.innerJoin(automation, eq(automation.id, automationTrigger.automationId))
 				.where(
 					and(
-						eq(automationTrigger.id, triggerId),
+						eq(automationTrigger.id, triggerId.toLowerCase()),
 						eq(automationTrigger.kind, "webhook"),
 						isNull(automation.deletedAt),
 					),
@@ -133,7 +133,7 @@ export const make = Effect.gen(function* () {
 									.from(connector)
 									.where(
 										and(
-											eq(connector.id, connectorId),
+											eq(connector.id, connectorId.toLowerCase()),
 											eq(connector.kind, "github"),
 											eq(connector.enabled, true),
 										),

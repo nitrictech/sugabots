@@ -14,7 +14,7 @@ import {
 	UnsentAttachmentsNotFound,
 } from "@sugabots/contracts/errors/chats";
 import { type DomainError, userText } from "@sugabots/errors";
-import { and, count, eq, inArray, isNotNull, lt, sql } from "drizzle-orm";
+import { and, count, eq, isNotNull, lt, sql } from "drizzle-orm";
 import {
 	Config,
 	Context,
@@ -40,10 +40,10 @@ import {
 import {
 	blobDeletion,
 	chatFile,
-	message,
 	toolCallLongResult,
 	unsentAttachment,
 } from "../database/schema.ts";
+import { among, nowMs } from "../database/sql.ts";
 import { Ids, isUuid } from "../ids/ids.ts";
 import { processLayer, Tier } from "../tiers.ts";
 
@@ -265,9 +265,7 @@ export const make = Effect.gen(function* () {
 					return rows;
 				}),
 			);
-			// After the caller's transaction too, if it runs in one, so a rollback
-			// never leaves a row whose blob has gone; on the service's own
-			// database, as the transaction's Postgres session is another's once it commits.
+			// Wait for any outer commit so a rollback never leaves a row without its blob.
 			yield* afterCommit(
 				operation(
 					method,
@@ -309,8 +307,7 @@ export const make = Effect.gen(function* () {
 		find: (chatId: string, fileId: string) => Effect.Effect<FoundFile | undefined, never, Database>,
 	) =>
 		Effect.gen(function* () {
-			// The id comes from the model or a URL, and Postgres rejects a uuid
-			// comparison against anything that is not one.
+
 			if (!isUuid(fileId)) return yield* new FileNotFound({ fileId });
 			const found = yield* find(chatId, fileId);
 			if (!found) return yield* new FileNotFound({ fileId });
@@ -378,20 +375,16 @@ export const make = Effect.gen(function* () {
 				transaction(
 					Effect.gen(function* () {
 						const wanted = [...new Set(fileIds)];
-						// The ids come from the client, and Postgres rejects a uuid
-						// comparison against anything that is not one.
+
 						if (!wanted.every(isUuid)) return yield* new UnsentAttachmentsNotFound();
-						const listedPosition = sql`case ${chatFile.id} ${sql.join(
-							wanted.map((id, position) => sql`when ${id}::uuid then ${position}::integer`),
-							sql` `,
-						)} end`;
+						const listedPosition = sql`(select key from json_each(${JSON.stringify(wanted)}) where value = ${chatFile}.id)`;
 						const attached = yield* query((db) =>
 							db
 								.update(chatFile)
 								.set({ messageId, position: listedPosition })
 								.where(
 									and(
-										inArray(chatFile.id, wanted),
+										among(chatFile.id, wanted),
 										eq(chatFile.chatId, chatId),
 										eq(chatFile.uploaderId, uploaderId),
 										unsentAttachment,
@@ -442,14 +435,7 @@ export const make = Effect.gen(function* () {
 				transaction(
 					Effect.gen(function* () {
 						const { id, chatId, messageId, name, contentType, size } = stored;
-						// Locked, so files attached at once each take the next place, and the count holds.
-						yield* query((db) =>
-							db
-								.select({ id: message.id })
-								.from(message)
-								.where(eq(message.id, messageId))
-								.for("update"),
-						);
+						// The count and insert share a single storage transaction.
 						const [attached] = yield* query((db) =>
 							db
 								.select({ files: count() })
@@ -499,8 +485,7 @@ export const make = Effect.gen(function* () {
 			operation(
 				"removeUnsentAttachment",
 				Effect.gen(function* () {
-					// The id comes from the uploader's client, and Postgres rejects a
-					// uuid comparison against anything that is not one.
+
 					if (!isUuid(fileId)) return;
 					yield* removedWithBlobs(
 						"removeUnsentAttachment",
@@ -535,7 +520,7 @@ export const make = Effect.gen(function* () {
 										unsentAttachment,
 										lt(
 											chatFile.createdAt,
-											sql`now() - make_interval(secs => ${Duration.toSeconds(unsentFor)})`,
+											sql`${nowMs} - ${Duration.toMillis(unsentFor)}`,
 										),
 									),
 								)

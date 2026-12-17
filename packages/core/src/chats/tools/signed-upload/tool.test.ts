@@ -1,5 +1,5 @@
 import { Effect, Logger, Stream } from "effect";
-import { describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it } from "vitest";
 import { ChatFileStore } from "../../../files/chat-file-store.ts";
 import { createEgressHttpClients } from "../../../providers/network/egress.ts";
 import { SignedUploadRefused, signedUploadTool } from "./tool.ts";
@@ -54,7 +54,6 @@ function uploadWith(status = 200, answer = "") {
 			return new Response(answer, { status });
 		},
 	});
-	onTestFinished(() => upload.close());
 	const logged: unknown[] = [];
 	const logger = Logger.layer([Logger.make(({ message }) => logged.push(message))]);
 	const tool = signedUploadTool(SERVICE, {

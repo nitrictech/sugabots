@@ -249,8 +249,7 @@ export const make = Effect.gen(function* () {
 										db
 											.select({ visibility: bot.visibility })
 											.from(bot)
-											.where(and(eq(bot.id, botId), eq(bot.workspaceId, workspaceId)))
-											.for("update"),
+											.where(and(eq(bot.id, botId), eq(bot.workspaceId, workspaceId))),
 									);
 						if (current && changesPersonal(current.visibility, changes.visibility)) {
 							return yield* new PersonalVisibilityFixed();
@@ -310,9 +309,8 @@ export const make = Effect.gen(function* () {
 				"removeMember",
 				transaction(
 					Effect.gen(function* () {
-						// Held until the transaction ends, so nobody is promoted between the
-						// role check and the delete. The bot and role triggers take it too.
-						yield* query((db) => db.execute(sql`select lock_bot_membership(${workspaceId})`));
+						// In one transaction, which the database runs alone, so nobody is
+						// promoted between the role check and the delete.
 						const [held] = yield* query((db) =>
 							db
 								.select({ role: membership.role })
@@ -485,7 +483,7 @@ export const layer = processLayer(Layer.effect(Service, make));
  */
 const insertBotMember = (workspaceId: string, botId: string, memberId: string) =>
 	query((db) =>
-		db.execute<{ id: string }>(
+		db.all<{ id: string }>(
 			sql`
 			insert into ${botMember} ("workspace_id", "bot_id", "member_id")
 			select ${bot.workspaceId}, ${bot.id}, ${memberId}
@@ -500,20 +498,18 @@ const insertBotMember = (workspaceId: string, botId: string, memberId: string) =
 			on conflict ("bot_id", "member_id") do nothing
 			returning "id"
 		`,
-			"objects",
 		),
 	).pipe(Effect.map((inserted) => inserted.length > 0));
 
 /**
- * A member's Personal Assistants, oldest first, with their membership's row
- * locked, as a departure locks it, so two calls for one member take turns and
- * the second sees what the first made. A member no longer in the workspace,
- * their departure committed while this waited on its lock included, is refused
- * as anyone outside it is.
+ * A member's Personal Assistants, oldest first. Run in a transaction, which the
+ * database runs alone, so two calls for one member take turns and the second
+ * sees what the first made. A member no longer in the workspace is refused as
+ * anyone outside it is.
  */
 const lockedPersonalAssistants = (member: { workspaceId: string; memberId: string }) =>
 	Effect.gen(function* () {
-		const [locked] = yield* query((db) =>
+		const [inWorkspace] = yield* query((db) =>
 			db
 				.select({ id: membership.id })
 				.from(membership)
@@ -523,10 +519,9 @@ const lockedPersonalAssistants = (member: { workspaceId: string; memberId: strin
 						eq(membership.memberId, member.memberId),
 						eq(membership.leaving, false),
 					),
-				)
-				.for("no key update"),
+				),
 		);
-		if (!locked) return yield* new ResourceHidden({ resource: "workspace" });
+		if (!inWorkspace) return yield* new ResourceHidden({ resource: "workspace" });
 		const rows = yield* query((db) =>
 			db
 				.select()
@@ -627,20 +622,19 @@ function nameTaken(
 	return undefined;
 }
 
-/** Checks the lead constraint while the workspace's lock prevents a new lead assignment. */
+/** Checks the lead constraint inside the caller's transaction, which no new lead assignment can interleave with. */
 export const lockForRemoval = Effect.fn("BotStore.lockForRemoval")(function* (
 	workspaceId: string,
 	botId: string,
 	viewerId: string,
 ) {
 	yield* Transaction;
-	const [locked] = yield* query((db) =>
+	const [found] = yield* query((db) =>
 		db
 			.select({ systemBotKey: bot.systemBotKey })
 			.from(bot)
-			.where(and(eq(bot.id, botId), eq(bot.workspaceId, workspaceId)))
-			.for("update"),
+			.where(and(eq(bot.id, botId), eq(bot.workspaceId, workspaceId))),
 	);
-	if (locked?.systemBotKey) return yield* new SystemBotImmutable();
+	if (found?.systemBotKey) return yield* new SystemBotImmutable();
 	yield* refuseWhileLeading(botId, { viewerId });
 });

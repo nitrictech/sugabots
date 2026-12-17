@@ -29,6 +29,7 @@ import {
 	count,
 	desc,
 	eq,
+	exists,
 	getColumns,
 	gt,
 	inArray,
@@ -40,7 +41,7 @@ import {
 	type SQLWrapper,
 	sql,
 } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
+import { alias, QueryBuilder } from "drizzle-orm/sqlite-core";
 import { Context, DateTime, Effect, Layer } from "effect";
 import { type Database, type Executor, query, serviceOperations } from "../../database/database.ts";
 import type * as schema from "../../database/schema.ts";
@@ -75,7 +76,8 @@ import { processLayer, Tier } from "../../tiers.ts";
 import { stateWithPendingPause } from "../automations/automation.ts";
 import {
 	automationFailing,
-	latestRunOf,
+	isLatestRun,
+	latestRun,
 	listStatusColumns,
 	resultPosted,
 	toListStatus,
@@ -339,6 +341,13 @@ type ReachesProjectSql = (projectId: SQLWrapper) => SQL<boolean>;
 const NOBODY = "00000000-0000-0000-0000-000000000000";
 
 /**
+ * `placed_chat` under the name `name`, as a subquery: drizzle's SQLite
+ * dialect drops the view's own name when it joins an aliased view.
+ */
+const placedChatAs = <Name extends string>(name: Name) =>
+	new QueryBuilder().select().from(placedChat).as(name);
+
+/**
  * The approvals across the workspace for `memberId`: those waiting on a
  * decision they may make, and the latest resolved, in chats `reachesChat`
  * reaches.
@@ -451,17 +460,16 @@ const listedAutomations = Effect.fn("ChatView.listedAutomations")(function* (
 	db: Executor,
 	projectId: string,
 ) {
-	const feed = alias(placedChat, "feed");
-	const latest = latestRunOf(db);
+	const feed = placedChatAs("feed");
 	return yield* db
 		.select({
 			automation,
 			feed: getColumns(feed),
-			...listStatusColumns(latest),
+			...listStatusColumns(),
 		})
 		.from(automation)
 		.leftJoin(feed, eq(feed.automationId, automation.id))
-		.leftJoinLateral(latest, sql`true`)
+		.leftJoin(latestRun, isLatestRun)
 		.where(and(eq(automation.projectId, projectId), isNull(automation.deletedAt)))
 		.orderBy(asc(automation.name), asc(automation.id));
 });
@@ -500,8 +508,6 @@ const projectChatsReached = Effect.fn("ChatView.projectChatsReached")(function* 
 		.select({ id: project.id })
 		.from(project)
 		.where(and(eq(project.workspaceId, workspaceId), reachesProject(project.id)))
-		// Keep reach on the project side of the join.
-		.offset(0)
 		.as("reached_projects");
 	const chats = db
 		.select({ id: projectChat.chatId, projectId: projectChat.projectId })
@@ -533,7 +539,7 @@ const messageCounts = Effect.fn("ChatView.messageCounts")(function* (
 	const rows = yield* db
 		.select({ chatId: message.chatId, count: count() })
 		.from(message)
-		.where(inArray(message.chatId, [...chatIds]))
+		.where(among(message.chatId, chatIds))
 		.groupBy(message.chatId);
 	return new Map(rows.map((row) => [row.chatId, row.count]));
 });
@@ -550,7 +556,7 @@ const lastMessageTimesOf = Effect.fn("ChatView.lastMessageTimesOf")(function* (
 			at: sql<Date>`max(${message.createdAt})`.mapWith(message.createdAt),
 		})
 		.from(message)
-		.where(and(inArray(message.chatId, [...chatIds]), ne(message.content, "")))
+		.where(and(among(message.chatId, chatIds), ne(message.content, "")))
 		.groupBy(message.chatId);
 	return new Map(rows.map((row) => [row.chatId, row.at]));
 });
@@ -566,25 +572,18 @@ const unreadMessageCounts = Effect.fn("ChatView.unreadMessageCounts")(function* 
 	chatIds: readonly string[],
 ) {
 	if (chatIds.length === 0) return new Map<string, number>();
-	const rows = yield* db.execute<{ chatId: string; count: number }>(
-		sql`with chat_cutoffs as materialized (
-			select ${chat.id} as chat_id, ${chat.kind} as kind, ${caughtUpAt(db, memberId, chat.id)} as cutoff
+	const rows = yield* db.all<{ chatId: string; count: number }>(
+		sql`select chat_cutoffs.chat_id as "chatId", count(*) as count
+		from (
+			select ${chat.id} as chat_id, ${chat.kind} as kind, ${caughtUpAt(memberId, chat.id)} as cutoff
 			from ${chat}
 			where ${among(chat.id, chatIds)}
-		)
-		select chat_cutoffs.chat_id as "chatId", unread.count
-		from chat_cutoffs
-		cross join lateral (
-			select count(*)::int as count
-			from ${message}
-			where ${message.chatId} = chat_cutoffs.chat_id
-				and ${message.createdAt} >= coalesce(chat_cutoffs.cutoff, '-infinity'::timestamptz)
-				and coalesce(${message.createdAt} > chat_cutoffs.cutoff, true)
-				and ${finishedWordsFromOthers(memberId)}
-				and ${memberExchangeInRuns(sql`chat_cutoffs.kind`)}
-		) as unread
-		where unread.count > 0`,
-		"objects",
+		) as chat_cutoffs
+		join ${message} on ${message.chatId} = chat_cutoffs.chat_id
+		where coalesce(${message.createdAt} > chat_cutoffs.cutoff, true)
+			and ${finishedWordsFromOthers(memberId)}
+			and ${memberExchangeInRuns(sql`chat_cutoffs.kind`)}
+		group by chat_cutoffs.chat_id`,
 	);
 	return new Map(rows.map((row) => [row.chatId, row.count]));
 });
@@ -612,19 +611,23 @@ const unreadMentionsIn = Effect.fn("ChatView.unreadMentionsIn")(function* (
 	const handle = yield* memberHandleOf(db, memberId);
 	if (handle === undefined) return new Set<string>();
 	const rows = yield* db
-		.selectDistinct({ chatId: message.chatId })
+		.select({
+			chatId: message.chatId,
+			content: message.content,
+			authorMemberId: message.authorMemberId,
+		})
 		.from(message)
 		.innerJoin(chat, eq(chat.id, message.chatId))
 		.where(
 			and(
-				inArray(message.chatId, [...chatIds]),
+				among(message.chatId, chatIds),
 				finishedWordsFromOthers(memberId),
 				memberExchangeInRuns(chat.kind),
-				mentions(handle),
-				unreadBy(db, memberId, { chatId: message.chatId, at: message.createdAt }),
+				mayMention(handle),
+				unreadBy(memberId, { chatId: message.chatId, at: message.createdAt }),
 			),
 		);
-	return new Set(rows.map((row) => row.chatId));
+	return new Set(rows.filter(mentions(handle)).map((row) => row.chatId));
 });
 
 /**
@@ -680,7 +683,7 @@ const activeTurnsIn = Effect.fn("ChatView.activeTurnsIn")(function* (
 		})
 		.from(turn)
 		.leftJoin(toolCall, and(eq(toolCall.turnId, turn.id), eq(toolCall.approvalStatus, "pending")))
-		.where(and(inArray(turn.chatId, [...chatIds]), Turns.isActive))
+		.where(and(among(turn.chatId, chatIds), Turns.isActive))
 		.groupBy(turn.chatId);
 });
 
@@ -700,25 +703,31 @@ const latestEndedTurnsIn = Effect.fn("ChatView.latestEndedTurnsIn")(function* (
 			and(
 				eq(message.turnId, turn.id),
 				finishedWordsFromOthers(memberId),
-				unreadBy(db, memberId, { chatId: message.chatId, at: message.createdAt }),
+				unreadBy(memberId, { chatId: message.chatId, at: message.createdAt }),
 			),
 		);
+	const later = alias(turn, "later_turn");
+	const latestEnded = db
+		.select({ id: later.id })
+		.from(later)
+		.where(and(sql`${later.chatId} = ${outerColumn(turn.chatId)}`, isNotNull(later.finishedAt)))
+		.orderBy(desc(later.finishedAt), desc(later.id))
+		.limit(1);
 	return yield* db
-		.selectDistinctOn([turn.chatId], {
+		.select({
 			chatId: turn.chatId,
 			status: turn.status,
 			finishedAt: turn.finishedAt,
-			replyUnread: sql<boolean>`exists (${unreadReply})`,
+			replyUnread: sql<boolean>`${exists(unreadReply)}`.mapWith(Boolean),
 		})
 		.from(turn)
-		.where(and(inArray(turn.chatId, [...chatIds]), isNotNull(turn.finishedAt)))
-		.orderBy(turn.chatId, desc(turn.finishedAt), desc(turn.id));
+		.where(and(among(turn.chatId, chatIds), sql`${turn.id} = (${latestEnded})`));
 });
 
 /** A `message` with words in it, finished, written by somebody other than `memberId`. */
 function finishedWordsFromOthers(memberId: string): SQL {
 	return sql`(${message.content} <> '' and ${message.status} <> 'writing'
-		and ${message.authorMemberId} is distinct from ${memberId})`;
+		and ${message.authorMemberId} is not ${memberId})`;
 }
 
 /**
@@ -752,11 +761,10 @@ function memberExchangeInRuns(chatKind: SQLWrapper): SQL {
  * `chatId` at `at`, by `caughtUpAt`.
  */
 function unreadBy(
-	db: Executor,
 	memberId: string,
 	{ chatId, at }: { chatId: SQLWrapper; at: SQLWrapper },
 ): SQL<boolean> {
-	return sql<boolean>`coalesce(${at} > ${caughtUpAt(db, memberId, chatId)}, true)`;
+	return sql<boolean>`coalesce(${at} > ${caughtUpAt(memberId, chatId)}, true)`;
 }
 
 /**
@@ -766,11 +774,10 @@ function unreadBy(
  * its own chat, so it reads that run alone.
  */
 function nestedChatUnreadBy(
-	db: Executor,
 	memberId: string,
 	{ chatId, nestedChatId, at }: { chatId: SQLWrapper; nestedChatId: SQLWrapper; at: SQLWrapper },
 ): SQL<boolean> {
-	return sql<boolean>`(${unreadBy(db, memberId, { chatId, at })} and ${unreadBy(db, memberId, { chatId: nestedChatId, at })})`;
+	return sql<boolean>`(${unreadBy(memberId, { chatId, at })} and ${unreadBy(memberId, { chatId: nestedChatId, at })})`;
 }
 
 /**
@@ -783,33 +790,43 @@ function nestedChatUnreadBy(
  * as caught up with, even if it finished after, because a message does not
  * keep when it finished.
  */
-function caughtUpAt(db: Executor, memberId: string, chatId: SQLWrapper): SQL<Date | null> {
-	const own = alias(message, "own_message");
-	// Through `sql`, because a timestamp column selected bare is cast to text for reading.
-	const readThrough = db
-		.select({ at: sql`${readCursor.readThrough}` })
-		.from(readCursor)
-		.where(
-			and(sql`${readCursor.chatId} = ${outerColumn(chatId)}`, eq(readCursor.memberId, memberId)),
-		);
-	const lastWritten = db
-		.select({ at: sql`max(${own.createdAt})` })
-		.from(own)
-		.where(and(sql`${own.chatId} = ${outerColumn(chatId)}`, eq(own.authorMemberId, memberId)));
-	return sql<Date | null>`greatest((${readThrough}), (${lastWritten}))`;
+function caughtUpAt(memberId: string, chatId: SQLWrapper): SQL<number | null> {
+	const inChat = outerColumn(chatId);
+	// `max` over the union skips a null, where the scalar `max(a, b)` would return it.
+	return sql<number | null>`(select max(caught_up.at) from (
+		select ${readCursor.readThrough} as at from ${readCursor}
+		where ${readCursor.chatId} = ${inChat} and ${readCursor.memberId} = ${memberId}
+		union all
+		select max(own_message.created_at) from ${message} as own_message
+		where own_message.chat_id = ${inChat} and own_message.author_member_id = ${memberId}
+	) as caught_up)`;
 }
 
 /**
- * Whether a `message` mentions `handle`, or is a member's `@here` or
+ * Whether a `message` may mention `handle`, or be a member's `@here` or
+ * `@channel`: what `mentions` then reads exactly. SQLite has no regular
+ * expressions, so this narrows by the handle alone. Handles are lowercase
+ * letters, digits and hyphens, so none is a LIKE wildcard, and LIKE ignores
+ * case as `mentions` does.
+ */
+function mayMention(handle: string): SQL {
+	return sql`(${message.content} like ${`%@${handle}%`} or
+		(${message.authorMemberId} is not null and (${sql.join(
+			GROUP_MENTION_HANDLES.map((group) => sql`${message.content} like ${`%@${group}%`}`),
+			sql` or `,
+		)})))`;
+}
+
+/**
+ * Whether a message mentions `handle`, or is a member's `@here` or
  * `@channel`. A bot's or an automation's notifies nobody, so it mentions
  * nobody.
  */
-function mentions(handle: string): SQL {
-	return sql`(${message.content} like '%@%' and (${message.content} ~* ${mentionPattern(handle)} or
-		(${message.authorMemberId} is not null and (${sql.join(
-			GROUP_MENTION_HANDLES.map((group) => sql`${message.content} ~* ${mentionPattern(group)}`),
-			sql` or `,
-		)}))))`;
+function mentions(handle: string) {
+	const ofHandle = new RegExp(mentionPattern(handle), "i");
+	const ofGroup = new RegExp(mentionPattern(...GROUP_MENTION_HANDLES), "i");
+	return (row: { content: string; authorMemberId: string | null }) =>
+		ofHandle.test(row.content) || (row.authorMemberId !== null && ofGroup.test(row.content));
 }
 
 /** How far back what waits for a member goes: past this, a message is old news, read or not. */
@@ -825,34 +842,7 @@ const unreadMentionRows = Effect.fn("ChatView.unreadMentionRows")(function* (
 	input: AttentionScope,
 	limit: number,
 ) {
-	const author = alias(bot, "author_bot");
-	const unread = unreadMentionCandidates(db, input).as("unread_mentions");
-	return yield* db
-		.select({
-			id: message.id,
-			parts: message.parts,
-			content: message.content,
-			createdAt: message.createdAt,
-			chatId: message.chatId,
-			projectSlug: project.slug,
-			defaultOfBotId: project.defaultOfBotId,
-			authorMember: namedMemberColumns,
-			authorBot: {
-				id: author.id,
-				name: author.name,
-				handle: author.handle,
-				color: author.color,
-				eyes: author.eyes,
-				shape: author.shape,
-			},
-		})
-		.from(unread)
-		.innerJoin(message, eq(message.id, unread.id))
-		.innerJoin(project, eq(project.id, unread.projectId))
-		.leftJoin(member, eq(member.id, message.authorMemberId))
-		.leftJoin(author, eq(author.id, message.authorBotId))
-		.orderBy(desc(unread.createdAt))
-		.limit(limit);
+	return (yield* unreadMentionsFor(db, input)).slice(0, limit);
 });
 
 /** How many messages `unreadMentionRows` would find, with no limit. */
@@ -860,21 +850,19 @@ const unreadMentionCount = Effect.fn("ChatView.unreadMentionCount")(function* (
 	db: Executor,
 	input: AttentionScope,
 ) {
-	const [counted] = yield* db
-		.select({ count: count() })
-		.from(unreadMentionCandidates(db, input).as("unread_mentions"));
-	return counted?.count ?? 0;
+	return (yield* unreadMentionsFor(db, input)).length;
 });
 
-function unreadMentionCandidates(db: Executor, input: AttentionScope) {
+/** Every message `unreadMentionRows` would find, newest first. */
+const unreadMentionsFor = Effect.fn("ChatView.unreadMentionsFor")(function* (
+	db: Executor,
+	input: AttentionScope,
+) {
 	const reachedProjects = db
 		.select({ id: project.id })
 		.from(project)
 		.where(and(eq(project.workspaceId, input.workspaceId), input.reachesProject(project.id)))
-		.offset(0)
 		.as("mention_projects");
-	// The tables themselves rather than `placedChat`, whose joins the planner
-	// misjudges into reading every message in the workspace.
 	const projectChats = db
 		.select({
 			id: projectChat.chatId,
@@ -900,31 +888,49 @@ function unreadMentionCandidates(db: Executor, input: AttentionScope) {
 			id: placed.id,
 			projectId: placed.projectId,
 			kind: placed.kind,
-			cutoff: caughtUpAt(db, input.memberId, placed.id).as("cutoff"),
+			cutoff: caughtUpAt(input.memberId, placed.id).as("cutoff"),
 		})
 		.from(reachedProjects)
 		.innerJoin(placed, eq(placed.projectId, reachedProjects.id))
-		.offset(0)
 		.as("mention_chat_cutoffs");
-	const candidates = db
-		.select({ id: message.id, createdAt: message.createdAt })
-		.from(message)
+	const author = alias(bot, "author_bot");
+	const rows = yield* db
+		.select({
+			id: message.id,
+			parts: message.parts,
+			content: message.content,
+			createdAt: message.createdAt,
+			chatId: message.chatId,
+			authorMemberId: message.authorMemberId,
+			projectSlug: project.slug,
+			defaultOfBotId: project.defaultOfBotId,
+			authorMember: namedMemberColumns,
+			authorBot: {
+				id: author.id,
+				name: author.name,
+				handle: author.handle,
+				color: author.color,
+				eyes: author.eyes,
+				shape: author.shape,
+			},
+		})
+		.from(chats)
+		.innerJoin(message, eq(message.chatId, chats.id))
+		.innerJoin(project, eq(project.id, chats.projectId))
+		.leftJoin(member, eq(member.id, message.authorMemberId))
+		.leftJoin(author, eq(author.id, message.authorBotId))
 		.where(
 			and(
-				eq(message.chatId, chats.id),
-				sql`${message.createdAt} > greatest(${input.since.toISOString()}::timestamptz, ${chats.cutoff})`,
+				gt(message.createdAt, input.since),
+				sql`coalesce(${message.createdAt} > ${chats.cutoff}, true)`,
 				finishedWordsFromOthers(input.memberId),
 				memberExchangeInRuns(chats.kind),
-				mentions(input.handle),
+				mayMention(input.handle),
 			),
 		)
-		.offset(0)
-		.as("mention_candidates");
-	return db
-		.select({ id: candidates.id, projectId: chats.projectId, createdAt: candidates.createdAt })
-		.from(chats)
-		.crossJoinLateral(candidates);
-}
+		.orderBy(desc(message.createdAt));
+	return rows.filter(mentions(input.handle));
+});
 
 /** A message that mentions the member and that they have not read. */
 interface UnreadMention {
@@ -995,7 +1001,7 @@ const failingAutomationsByProject = Effect.fn("ChatView.failingAutomationsByProj
 	reachesProject: ReachesProjectSql,
 ) {
 	const rows = yield* db
-		.select({ projectId: automation.projectId, count: sql<number>`count(*)::int` })
+		.select({ projectId: automation.projectId, count: count() })
 		.from(automation)
 		.where(
 			and(
@@ -1017,41 +1023,41 @@ const unreadRunMentionCount = Effect.fn("ChatView.unreadRunMentionCount")(functi
 	db: Executor,
 	input: AttentionScope,
 ) {
-	const { feed, unread, mentionsYou, listed } = runAttentionTerms(db, input);
-	const [counted] = yield* db
-		.select({ count: sql<number>`count(*)::int` })
+	const { feed, unread, listed } = runAttentionTerms(input);
+	const results = yield* db
+		.select({
+			runId: automationRun.id,
+			content: message.content,
+			authorMemberId: message.authorMemberId,
+		})
 		.from(automationRun)
 		.innerJoin(placedChat, eq(placedChat.id, automationRun.chatId))
 		.innerJoin(feed, eq(feed.id, placedChat.rootChatId))
-		.where(and(listed, unread, mentionsYou));
-	return counted?.count ?? 0;
+		.innerJoin(message, eq(message.runId, automationRun.id))
+		.where(and(listed, unread, mayMention(input.handle)));
+	return new Set(results.filter(mentions(input.handle)).map((result) => result.runId)).size;
 });
 
 /**
  * How `unreadRunMentionCount` picks a run, over `automationRun` joined to its
  * own `placedChat` and that to `feed`, the automation's feed it is listed in:
  * `listed` holds for a run since `input.since` that did not complete with
- * nothing to report, and `unread` and `mentionsYou` say how it stands for the
- * member. A run is unread only once it posted a result or failed, from when
- * it ended. It mentions the member when its result, posted only in the
- * automation's feed, does.
+ * nothing to report, and `unread` says how it stands for the member. A run is
+ * unread only once it posted a result or failed, from when it ended. It
+ * mentions the member when its result, posted only in the automation's feed,
+ * does.
  */
-function runAttentionTerms(db: Executor, input: AttentionScope) {
-	const feed = alias(placedChat, "feed");
+function runAttentionTerms(input: AttentionScope) {
+	const feed = placedChatAs("feed");
 	const posted = resultPosted(automationRun.id);
-	const resultMentioningYou = db
-		.select({ id: message.id })
-		.from(message)
-		.where(and(eq(message.runId, automationRun.id), mentions(input.handle)));
 	const isNews = or(eq(automationRun.state, "failed"), posted);
 	return {
 		feed,
-		unread: sql<boolean>`(${isNews} and ${nestedChatUnreadBy(db, input.memberId, {
+		unread: sql<boolean>`(${isNews} and ${nestedChatUnreadBy(input.memberId, {
 			chatId: feed.id,
 			nestedChatId: automationRun.chatId,
 			at: sql`coalesce(${automationRun.finishedAt}, ${automationRun.acceptedAt})`,
 		})})`,
-		mentionsYou: sql<boolean>`exists (${resultMentioningYou})`,
 		listed: and(
 			eq(feed.workspaceId, input.workspaceId),
 			input.reachesChat(feed),
@@ -1075,8 +1081,8 @@ const waitingApprovalRows = Effect.fn("ChatView.waitingApprovalRows")(function* 
 	workspaceId: string,
 	approver: ApproverStanding,
 ) {
-	const asking = alias(placedChat, "asking_chat");
-	const chat = alias(placedChat, "approval_chat");
+	const asking = placedChatAs("asking_chat");
+	const chat = placedChatAs("approval_chat");
 	return yield* selectApprovals(db, asking, chat, approver.reachesChat(asking))
 		.where(waitingOn(db, workspaceId, approver, asking))
 		.orderBy(asc(toolCall.startedAt))
@@ -1089,11 +1095,11 @@ const waitingApprovalCount = Effect.fn("ChatView.waitingApprovalCount")(function
 	workspaceId: string,
 	approver: ApproverStanding,
 ) {
-	const asking = alias(placedChat, "asking_chat");
-	const chat = alias(placedChat, "approval_chat");
+	const asking = placedChatAs("asking_chat");
+	const chat = placedChatAs("approval_chat");
 	// Joined as the list joins it, so the count is of the calls it lists.
 	const [counted] = yield* db
-		.select({ waiting: sql<number>`count(*)::int` })
+		.select({ waiting: count() })
 		.from(toolCall)
 		.innerJoin(asking, eq(asking.id, toolCall.chatId))
 		.innerJoin(chat, eq(chat.id, asking.rootChatId))
@@ -1133,7 +1139,7 @@ function pendingCallsApprovedBy(
 		.from(toolCall)
 		.innerJoin(asking, eq(asking.id, toolCall.chatId))
 		.where(waitsIn);
-	return sql`${toolCall.id} in (${approvedCalls(approver, candidates)})`;
+	return sql`${toolCall.id} in (${approvedCalls(approver, candidates.getSQL())})`;
 }
 
 /**
@@ -1145,8 +1151,8 @@ const resolvedApprovalRows = Effect.fn("ChatView.resolvedApprovalRows")(function
 	workspaceId: string,
 	reachesChat: ReachesChatSql,
 ) {
-	const asking = alias(placedChat, "asking_chat");
-	const chat = alias(placedChat, "approval_chat");
+	const asking = placedChatAs("asking_chat");
+	const chat = placedChatAs("approval_chat");
 	return yield* selectApprovals(db, asking, chat)
 		.where(
 			and(
@@ -1182,7 +1188,7 @@ function selectApprovals(
 	return db
 		.select({
 			call: toolCall,
-			reachesChat,
+			reachesChat: sql<boolean>`${reachesChat}`.mapWith(Boolean),
 			projectId: listedProjectIdOf(chat),
 			computerProject: { id: computerProject.id, name: computerProject.name },
 			rootChatId: asking.rootChatId,
@@ -1206,10 +1212,10 @@ function selectApprovals(
 		.$dynamic();
 }
 
-type AskingChat = ReturnType<typeof alias<typeof placedChat, "asking_chat">>;
+type AskingChat = ReturnType<typeof placedChatAs<"asking_chat">>;
 
 /** The chat the asking chat belongs to. */
-type ApprovalChat = ReturnType<typeof alias<typeof placedChat, "approval_chat">>;
+type ApprovalChat = ReturnType<typeof placedChatAs<"approval_chat">>;
 
 type ApprovalRow = Effect.Success<ReturnType<typeof resolvedApprovalRows>>[number];
 
@@ -1257,9 +1263,9 @@ const chatsAwaitingDecisionBy = Effect.fn("ChatView.chatsAwaitingDecisionBy")(fu
 	chatIds: readonly string[],
 ) {
 	if (chatIds.length === 0) return new Set<string>();
-	const asking = alias(placedChat, "asking_chat");
+	const asking = placedChatAs("asking_chat");
 	const waitsIn = and(
-		or(inArray(asking.id, [...chatIds]), inArray(asking.rootChatId, [...chatIds])),
+		or(among(asking.id, chatIds), among(asking.rootChatId, chatIds)),
 		eq(toolCall.approvalStatus, "pending"),
 	);
 	const [waiting] = yield* query((db) =>
@@ -1309,10 +1315,6 @@ function byLatestMessage(left: ListedByLatest, right: ListedByLatest): number {
 	return rightAt.localeCompare(leftAt);
 }
 
-/** Timestamps used to seek keep PostgreSQL's microseconds, including when several items share a millisecond. */
-const cursorTime = (at: SQLWrapper) =>
-	sql<string>`to_char(${at} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
-
 type TimelineRange = { side: "before" | "through" | "after"; point: CursorPoint };
 type TimelineChat = { chatId: string; workspaceId: string };
 
@@ -1323,7 +1325,7 @@ const linkedPoint = Effect.fn("ChatView.linkedPoint")(function* (
 	messageId: string,
 ) {
 	const [point] = yield* db
-		.select({ id: message.id, at: cursorTime(message.createdAt) })
+		.select({ id: message.id, at: message.createdAt })
 		.from(message)
 		.where(and(eq(message.chatId, chatId), eq(message.id, messageId)));
 	return point;
@@ -1369,7 +1371,7 @@ const loadMessagesPage = Effect.fn("ChatView.loadMessagesPage")(function* (
 	const inRange = (at: SQLWrapper, id: SQLWrapper) => {
 		if (!range) return undefined;
 		const operator = { before: sql`<`, through: sql`<=`, after: sql`>` }[range.side];
-		return sql<boolean>`(${at}, ${id}) ${operator} (${range.point.at}::timestamptz, ${range.point.id}::uuid)`;
+		return sql<boolean>`(${at}, ${id}) ${operator} (${range.point.at.getTime()}, ${range.point.id})`;
 	};
 	const chat = yield* db.query.placedChat.findFirst({
 		where: {
@@ -1382,7 +1384,6 @@ const loadMessagesPage = Effect.fn("ChatView.loadMessagesPage")(function* (
 			messages: {
 				limit: limit + 1,
 				orderBy: { createdAt: order, id: order },
-				extras: { cursorAt: (row) => cursorTime(row.createdAt) },
 				...(range && { where: { RAW: (row) => inRange(row.createdAt, row.id) ?? sql`true` } }),
 				with: messageRelations,
 			},
@@ -1404,7 +1405,7 @@ const loadMessagesPage = Effect.fn("ChatView.loadMessagesPage")(function* (
 					sql`not exists (select 1 from ${message} posted where posted.run_id = ${outerColumn(row.id)} and posted.chat_id = ${chatId})`,
 					inRange(row.acceptedAt, row.id),
 					lastMessage &&
-						sql`(${row.acceptedAt}, ${row.id}) ${order === "asc" ? sql`<=` : sql`>=`} (${lastMessage.cursorAt}::timestamptz, ${lastMessage.id}::uuid)`,
+						sql`(${row.acceptedAt}, ${row.id}) ${order === "asc" ? sql`<=` : sql`>=`} (${lastMessage.createdAt.getTime()}, ${lastMessage.id})`,
 				) ?? sql`true`,
 		},
 		columns: {
@@ -1416,20 +1417,19 @@ const loadMessagesPage = Effect.fn("ChatView.loadMessagesPage")(function* (
 			state: true,
 			error: true,
 		},
-		extras: { cursorAt: (row) => cursorTime(row.acceptedAt) },
 	});
 	const pauseAt = sql<Date | null>`coalesce(
 		${automation.pausedAfterFailuresAt},
 		${automation.pauseAfterFailuresPendingAt}
 	)`.mapWith(automation.updatedAt);
 	const [paused] = yield* db
-		.select({ automationId: automation.id, at: pauseAt, cursorAt: cursorTime(pauseAt) })
+		.select({ automationId: automation.id, at: pauseAt })
 		.from(automation)
 		.innerJoin(placedChat, eq(placedChat.automationId, automation.id))
 		.where(and(eq(placedChat.id, chatId), inRange(pauseAt, automation.id)))
 		.limit(1);
 	const pausedAfterFailures = paused?.at
-		? { automationId: paused.automationId, at: paused.at, cursorAt: paused.cursorAt }
+		? { automationId: paused.automationId, at: paused.at }
 		: null;
 	const runChatIds = [
 		...automationRuns.map((run) => run.chatId),
@@ -1443,7 +1443,11 @@ const loadMessagesPage = Effect.fn("ChatView.loadMessagesPage")(function* (
 			: yield* db.query.placedChat.findMany({
 					// Only runs nested under this chat, its automation's feed: a result posted
 					// in a project's chat shows no run's work there.
-					where: { id: { in: runChatIds }, rootChatId: chatId, kind: "run" },
+					where: {
+						rootChatId: chatId,
+						kind: "run",
+						RAW: (runChat) => among(runChat.id, runChatIds),
+					},
 					columns: { id: true },
 					with: {
 						messages: {
@@ -1468,10 +1472,10 @@ const loadMessagesPage = Effect.fn("ChatView.loadMessagesPage")(function* (
 type LoadedMessagesPage = NonNullable<Effect.Success<ReturnType<typeof loadMessagesPage>>>;
 
 /** The automation `automationId` pausing itself at `at`, as a page lists it, by the automation's id. */
-function pausedCandidate(automationId: string, at: Date, cursorAt: string) {
+function pausedCandidate(automationId: string, at: Date) {
 	return {
 		id: automationId,
-		at: cursorAt,
+		at,
 		item: (): ChatMessageItem => ({
 			kind: "automation_paused",
 			id: automationId,
@@ -1491,7 +1495,7 @@ function timelineEntries(row: LoadedMessagesPage): TimelineEntry[] {
 	return [
 		...row.messages.map((stored) => ({
 			id: stored.id,
-			at: stored.cursorAt,
+			at: stored.createdAt,
 			item: (): ChatMessageItem => {
 				const runReply = stored.automationRun && runReplyIn(stored.automationRun.chatId);
 				return {
@@ -1502,17 +1506,11 @@ function timelineEntries(row: LoadedMessagesPage): TimelineEntry[] {
 			},
 		})),
 		...(row.pausedAfterFailures
-			? [
-					pausedCandidate(
-						row.pausedAfterFailures.automationId,
-						row.pausedAfterFailures.at,
-						row.pausedAfterFailures.cursorAt,
-					),
-				]
+			? [pausedCandidate(row.pausedAfterFailures.automationId, row.pausedAfterFailures.at)]
 			: []),
 		...row.automationRuns.map((run) => ({
 			id: run.id,
-			at: run.cursorAt,
+			at: run.acceptedAt,
 			item: (): ChatMessageItem => ({
 				kind: "run",
 				id: run.id,
@@ -1525,7 +1523,9 @@ function timelineEntries(row: LoadedMessagesPage): TimelineEntry[] {
 				createdAt: run.acceptedAt.toISOString(),
 			}),
 		})),
-	].sort((left, right) => left.at.localeCompare(right.at) || left.id.localeCompare(right.id));
+	].sort(
+		(left, right) => left.at.getTime() - right.at.getTime() || left.id.localeCompare(right.id),
+	);
 }
 
 const readTimelineSlice = Effect.fn("ChatView.readTimelineSlice")(function* (

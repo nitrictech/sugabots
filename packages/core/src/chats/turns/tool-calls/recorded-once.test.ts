@@ -4,7 +4,7 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { TurnAuthentication } from "../../../authentication/turn.ts";
 import { violatedUniqueConstraint } from "../../../database/errors.ts";
 import { toolCall, turn } from "../../../database/schema.ts";
-import { closeDatabase, onDatabase, runOnPostgres } from "../../../database/testing.ts";
+import { closeDatabase, onDatabase, runOnDatabase } from "../../../database/testing.ts";
 import { asMember } from "../../../operations/chats/testing.ts";
 import { servedOperations } from "../../../operations/testing.ts";
 import { chatServicesForTests } from "../../testing.ts";
@@ -27,8 +27,8 @@ import { INTERRUPTED_CALL } from "./lifecycle.ts";
  * turn and finds a call recorded already sends it again only if it changes
  * nothing and never finished.
  */
-describe.skipIf(!process.env.DATABASE_URL)(
-	"tool calls recorded once, against Postgres",
+describe(
+	"tool calls recorded once, against SQLite",
 	async () => {
 		const services = await chatServicesForTests({ publishCommitted: async () => undefined });
 		const run = runOver(services);
@@ -43,7 +43,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 
 		beforeEach(async () => {
 			const { chatId } = await aChatAwaitingReply(chatsAs);
-			const [running] = await runOnPostgres(runningTurns(chatId));
+			const [running] = await runOnDatabase(runningTurns(chatId));
 			if (!running) throw new Error("no turn running");
 			opened = await run(openTurn(running));
 		});
@@ -86,7 +86,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 		/** The turn as a newer execution has it, once it resumed. */
 		const resumed = async (): Promise<OpenedTurnForTests> => ({
 			...opened,
-			principal: await runOnPostgres(authentication.authenticate(opened.turnId)),
+			principal: await runOnDatabase(authentication.authenticate(opened.turnId)),
 		});
 
 		const callsOfTurn = () =>
@@ -105,7 +105,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 			await onDatabase((db) => db.insert(toolCall).values(unstepped));
 
 			await expect(onDatabase((db) => db.insert(toolCall).values(unstepped))).rejects.toSatisfy(
-				(error: unknown) => violatedUniqueConstraint(error) === "tool_call_unstepped_call_idx",
+				(cause) => violatedUniqueConstraint(cause) === "tool_call_unstepped_call_idx",
 			);
 		});
 

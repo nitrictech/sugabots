@@ -308,8 +308,6 @@ export const make = Effect.gen(function* () {
 				}),
 			]);
 			// Something new in a resolved chat is not left where nobody looks.
-			// Before the floor: a run's row is locked before its bot's lane, as
-			// starting the run locks them.
 			yield* setChatResolved(chat, false);
 			// Given once the message is known to be new, so sending it again
 			// still returns it; a refusal rolls the post back.
@@ -519,9 +517,7 @@ export const make = Effect.gen(function* () {
 				transaction(
 					Effect.gen(function* () {
 						const chat = yield* reachedChatOfKind(reach, ["project_chat", "run"]);
-						// The chat is locked before the bot's turn, as a member's post
-						// locks it before the floor locks turns. A turn that has ended
-						// fails the fence, rolling the change back.
+						// A turn that has ended fails the fence, rolling the change back.
 						yield* setChatResolved(chat, approved.input.resolved);
 						yield* holdTurnOf(approved.principal.value);
 					}),

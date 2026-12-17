@@ -2,7 +2,7 @@ export * as TurnExecution from "./execution.ts";
 
 import { helpersAskedBy, type Message, type Participant } from "@sugabots/contracts";
 import { UserText, userText } from "@sugabots/errors";
-import { eq, inArray, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 import {
 	type Database,
@@ -13,6 +13,7 @@ import {
 	transaction,
 } from "../../database/database.ts";
 import { automationRun, chatCompaction, message, turn } from "../../database/schema.ts";
+import { among } from "../../database/sql.ts";
 import { modelAcceptsImages } from "../../providers/model-providers/model-provider-reads.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { ASSISTANT_PROMPT } from "../../workspaces/bots/assistant-prompt.ts";
@@ -357,7 +358,7 @@ export const make = Effect.gen(function* () {
 					if (order.length === 0) return [];
 					const rows = yield* query((db) =>
 						db.query.message.findMany({
-							where: { id: { in: order }, status: "complete" },
+							where: { status: "complete", RAW: (row) => among(row.id, order) },
 							with: messageRelations,
 						}),
 					);
@@ -446,10 +447,10 @@ const loadAutomationInstructions = Effect.fn("TurnExecution.loadAutomationInstru
 		.select({
 			id: automationRun.id,
 			// One more than is kept, to tell a cut from an exact fit.
-			instructions: sql<string>`left(${automationRun.instructions}, ${MAX_AUTOMATION_INSTRUCTION_CHARACTERS + 1})`,
+			instructions: sql<string>`substr(${automationRun.instructions}, 1, ${MAX_AUTOMATION_INSTRUCTION_CHARACTERS + 1})`,
 		})
 		.from(automationRun)
-		.where(inArray(automationRun.id, runIds));
+		.where(among(automationRun.id, runIds));
 	return new Map(
 		runs.map((run) => [
 			run.id,
@@ -531,7 +532,7 @@ const loadTurnContext = Effect.fn("TurnExecution.loadTurnContext")(function* (
 				where: {
 					status: "complete",
 					RAW: (row) =>
-						sql`${row.createdAt} >= coalesce((select ${chatCompaction.keptFrom} from ${chatCompaction} where ${chatCompaction.chatId} = ${row.chatId}), '-infinity')
+						sql`not exists (select 1 from ${chatCompaction} where ${chatCompaction.chatId} = ${row.chatId} and ${chatCompaction.keptFrom} > ${row.createdAt})
 							and ${readingLimit === undefined ? sql`true` : withinReadingLimit(row, readingLimit)}`,
 				},
 				orderBy: { createdAt: "desc", id: "desc" },

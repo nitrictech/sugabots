@@ -13,11 +13,12 @@ export {
 
 import type { Automation, AutomationTrigger, AutomationTriggerInput } from "@sugabots/contracts";
 import { TriggerSetInSettings } from "@sugabots/contracts/errors/automations";
-import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, isNull } from "drizzle-orm";
 import { Effect } from "effect";
 import { query } from "../../database/database.ts";
 import type * as schema from "../../database/schema.ts";
 import { automation, automationTrigger } from "../../database/schema.ts";
+import { among } from "../../database/sql.ts";
 
 /** A routine as it is written: when it repeats, and in which timezone. */
 export type RoutineInput = Extract<AutomationTriggerInput, { kind: "routine" }>;
@@ -39,18 +40,6 @@ export const inScope = (scope: Scope) =>
 		eq(automation.workspaceId, scope.workspaceId),
 		eq(automation.projectId, scope.projectId),
 		isNull(automation.deletedAt),
-	);
-
-/**
- * Holds the automation's trigger lock until the transaction ends, so its
- * triggers are accepted one at a time and none lands on an automation being
- * removed or having its secret replaced.
- */
-export const lockTriggers = (automationId: string) =>
-	query((db) =>
-		db.execute(
-			sql`select pg_advisory_xact_lock(hashtextextended(${`automation-trigger:${automationId}`}, 0))`,
-		),
 	);
 
 export const stateWithPendingPause = (
@@ -98,7 +87,7 @@ export const triggersOf = (automationIds: readonly string[]) =>
 					db
 						.select()
 						.from(automationTrigger)
-						.where(inArray(automationTrigger.automationId, [...automationIds]))
+						.where(among(automationTrigger.automationId, automationIds))
 						.orderBy(asc(automationTrigger.createdAt), asc(automationTrigger.id)),
 				),
 		(rows) => Map.groupBy(rows, (row) => row.automationId),

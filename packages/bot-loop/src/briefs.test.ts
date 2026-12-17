@@ -21,14 +21,14 @@ import {
 	project,
 	projectBot,
 } from "@sugabots/core/database/schema";
-import { closeDatabase, onDatabase, runOnPostgres } from "@sugabots/core/database/testing";
+import { closeDatabase, onDatabase, runOnDatabase } from "@sugabots/core/database/testing";
 import { asMember } from "@sugabots/core/operations/chats/testing";
 import { operationsForTests } from "@sugabots/core/operations/testing";
 import { and, eq } from "drizzle-orm";
 import { Context, Schema } from "effect";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import {
-	botLoopOnPostgres,
+	botLoopOnDatabase,
 	calling,
 	callsOf,
 	parkedCallOf,
@@ -37,14 +37,14 @@ import {
 } from "./testing.ts";
 
 /**
- * Briefs through the bot loop on Postgres: start_chat, which starts a chat
+ * Briefs through the bot loop on SQLite: start_chat, which starts a chat
  * with another bot once its asker approves, and the approval rule a brief
  * carries into the briefed bot's turn.
  */
-describe.skipIf(!process.env.DATABASE_URL)("a turn's briefs, against Postgres", async () => {
+describe("a turn's briefs", async () => {
 	const delivered: CommittedEvent[] = [];
 	let afterCommit: ((events: readonly CommittedEvent[]) => Promise<void>) | undefined;
-	const loop = await botLoopOnPostgres(delivered, async (events) => afterCommit?.(events));
+	const loop = await botLoopOnDatabase(delivered, async (events) => afterCommit?.(events));
 	const chatsAs = (memberId: string) => asMember(loop.call, memberId);
 	const operations = await operationsForTests({ chats: loop.services });
 	let chatId: string;
@@ -243,7 +243,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's briefs, against Postgres", 
 		expect(
 			await onDatabase((db) => db.select().from(message).where(eq(message.chatId, started.id))),
 		).toMatchObject([{ authorBotId: botId, content: input.brief }]);
-		expect(await runOnPostgres(runningTurns(started.id))).toMatchObject([
+		expect(await runOnDatabase(runningTurns(started.id))).toMatchObject([
 			{ request: { botId: recipient.id, reason: "brief" } },
 		]);
 		const [completed] = await callsOf(ran.turnId);
@@ -292,7 +292,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's briefs, against Postgres", 
 				.delete(projectBot)
 				.where(and(eq(projectBot.projectId, projectId), eq(projectBot.botId, recipient.id))),
 		);
-		const briefing = runOnPostgres(
+		const briefing = runOnDatabase(
 			operations["chats.startBriefedChat"](principal, input, {
 				kind: "toolCall",
 				toolCall: parked.id,
@@ -524,7 +524,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's briefs, against Postgres", 
 				bot: botId,
 				...(parent && { turn: parent }),
 			});
-			await runOnPostgres(
+			await runOnDatabase(
 				Context.get(loop.services, Turns.Service).ask({
 					chatId: source,
 					botId,

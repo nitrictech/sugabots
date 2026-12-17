@@ -17,7 +17,7 @@ import {
 	UpgradeFailed,
 } from "@sugabots/contracts/errors/computers";
 import { userText } from "@sugabots/errors";
-import { and, eq, gt, inArray, isNull, lt, lte, or, type SQL, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, lt, lte, min, or, type SQL, sql } from "drizzle-orm";
 import {
 	Clock,
 	Context,
@@ -27,11 +27,12 @@ import {
 	Exit,
 	Fiber,
 	Layer,
+	Option,
 	type Scope,
 	Semaphore,
 } from "effect";
 import {
-	Database,
+	type Database,
 	query,
 	serviceOperations,
 	type Transaction,
@@ -43,11 +44,11 @@ import {
 	CREATION_LABEL,
 	computerDestruction,
 	computerLease,
-	computerProvider as computerProviderTable,
 	computer as computerTable,
 	project as projectTable,
 	workspace as workspaceTable,
 } from "../database/schema.ts";
+import { among } from "../database/sql.ts";
 import { Ids } from "../ids/ids.ts";
 import type { DeletionRecorded, ProjectDeletionRecorded } from "../proofs/deletion-started.ts";
 import type { DoesStoredWork } from "../proofs/does-stored-work.ts";
@@ -155,6 +156,18 @@ export interface Interface {
 	 * can't be reached now is tried again later.
 	 */
 	readonly destroyLeftBehind: Effect.Effect<void>;
+	/**
+	 * Runs {@link measureDisks}, {@link upgradeIdle} and {@link destroyLeftBehind}
+	 * once each, logging rather than failing on what goes wrong, and returns
+	 * {@link nextSweepAt}. For the host's alarm: nothing here waits for the next one.
+	 */
+	readonly sweep: Effect.Effect<Option.Option<Date>>;
+	/**
+	 * When {@link sweep} should run next: the next machine left behind falls
+	 * due, or within a minute while any computer exists; none when there is
+	 * neither, until a computer is made.
+	 */
+	readonly nextSweepAt: Effect.Effect<Option.Option<Date>>;
 	/** The last measurement of the project's computer's disk, if it has one. */
 	readonly diskOf: (project: Project) => Effect.Effect<MeasuredDisk | undefined>;
 	/** The last measurement of the disk of each of the workspace's projects' computers that has one. */
@@ -433,10 +446,9 @@ export const make = Effect.gen(function* () {
 			Effect.map(([row]) => row),
 		);
 
-	const lockComputer = (matching: SQL | undefined) =>
-		query((db) => db.select().from(computerTable).where(matching).for("update")).pipe(
-			Effect.map(([row]) => row),
-		);
+	/** The matching computer, read in the caller's transaction, which no other write interleaves with. */
+	const currentComputer = (matching: SQL | undefined) =>
+		query((db) => db.select().from(computerTable).where(matching)).pipe(Effect.map(([row]) => row));
 
 	/**
 	 * withComputerIntent claims a matching row in a short transaction. It
@@ -452,7 +464,7 @@ export const make = Effect.gen(function* () {
 				const intentId = yield* ids.random;
 				const attempt = transaction(
 					Effect.gen(function* () {
-						const row = yield* restore(lockComputer(matching));
+						const row = yield* restore(currentComputer(matching));
 						if (!row) return undefined;
 						const now = yield* DateTime.now;
 						if (hasFreshIntent(row, now)) return "busy" as const;
@@ -848,18 +860,10 @@ export const make = Effect.gen(function* () {
 				});
 			}
 		});
-	// Read again after taking the workspace lock so a project intent that
-	// committed while waiting for the lock is visible to the recording.
+	// The check and the record share one transaction, which no deletion's
+	// transaction interleaves with, so a deletion that committed first is seen.
 	const recordWhileOpen = <A, E, R>(project: Project, record: Effect.Effect<A, E, R>) =>
-		transaction(
-			query((db) =>
-				db
-					.select({ id: workspaceTable.id })
-					.from(workspaceTable)
-					.where(eq(workspaceTable.id, project.workspaceId))
-					.for("share"),
-			).pipe(Effect.andThen(requireProjectOpen(project)), Effect.andThen(record)),
-		);
+		transaction(Effect.andThen(requireProjectOpen(project), record));
 
 	const made = (project: Project, provider: ComputerProviderStore.Configured) =>
 		Effect.gen(function* () {
@@ -1035,7 +1039,7 @@ export const make = Effect.gen(function* () {
 			const attempt = recordWhileOpen(
 				project,
 				Effect.gen(function* () {
-					const row = yield* lockComputer(inProject(project));
+					const row = yield* currentComputer(inProject(project));
 					if (!row || row.providerComputerId !== providerComputerId || row.sleptAt)
 						return undefined;
 					const now = yield* DateTime.now;
@@ -1456,7 +1460,7 @@ export const make = Effect.gen(function* () {
 			Effect.logWarning("Could not upgrade an idle computer; trying again later", failure),
 		);
 
-	return Service.of({
+	const methods: Omit<Interface, "sweep" | "nextSweepAt"> = {
 		open: (project, provider, holder) =>
 			operation(
 				"open",
@@ -1533,8 +1537,7 @@ export const make = Effect.gen(function* () {
 									.from(computerTable)
 									.innerJoin(computerLease, leaseMatchesComputer())
 									.where(heldBy(holder))
-									.orderBy(computerTable.id)
-									.for("update", { of: computerTable }),
+									.orderBy(computerTable.id),
 							);
 							const now = yield* DateTime.now;
 							const renewable = rows.filter(
@@ -1550,7 +1553,7 @@ export const make = Effect.gen(function* () {
 									.where(
 										and(
 											heldBy(holder),
-											inArray(
+											among(
 												computerLease.computerId,
 												renewable.map(({ computer }) => computer.id),
 											),
@@ -1861,8 +1864,7 @@ export const make = Effect.gen(function* () {
 									.from(computerDestruction)
 									.where(lte(computerDestruction.dueAt, due))
 									.orderBy(computerDestruction.dueAt, computerDestruction.id)
-									.limit(LEFT_BEHIND_BATCH)
-									.for("update", { skipLocked: true }),
+									.limit(LEFT_BEHIND_BATCH),
 							),
 						)
 						.returning(),
@@ -1907,6 +1909,40 @@ export const make = Effect.gen(function* () {
 				}
 			}),
 		),
+	};
+
+	const nextSweepAt = operation(
+		"nextSweepAt",
+		Effect.gen(function* () {
+			const [[leftBehind], [anyComputer]] = yield* Effect.all([
+				query((db) =>
+					db.select({ dueAt: min(computerDestruction.dueAt) }).from(computerDestruction),
+				),
+				query((db) => db.select({ id: computerTable.id }).from(computerTable).limit(1)),
+			]);
+			const now = yield* DateTime.now;
+			const deadlines = [
+				...(leftBehind?.dueAt ? [leftBehind.dueAt.getTime()] : []),
+				// Disks fill and images move on without a write here, so any computer is checked on.
+				...(anyComputer ? [DateTime.toEpochMillis(DateTime.addDuration(now, SWEEP_INTERVAL))] : []),
+			];
+			return deadlines.length === 0
+				? Option.none<Date>()
+				: Option.some(new Date(Math.min(...deadlines)));
+		}),
+	);
+
+	return Service.of({
+		...methods,
+		nextSweepAt,
+		sweep: Effect.gen(function* () {
+			const contained = (sweep: Effect.Effect<void>, failureMessage: string) =>
+				Effect.catchCause(sweep, (cause) => Effect.logError(failureMessage, cause));
+			yield* contained(methods.measureDisks, "Measuring computers' disks failed");
+			yield* contained(methods.upgradeIdle, "Upgrading idle computers failed");
+			yield* contained(methods.destroyLeftBehind, "Destroying computers left behind failed");
+			return yield* nextSweepAt;
+		}).pipe(Effect.withSpan("ProjectComputers.sweep")),
 	});
 });
 
@@ -1915,32 +1951,6 @@ export const layerNoDeps = processLayer(Layer.effect(Service, make));
 export const layer = layerNoDeps.pipe(
 	Layer.provide([Computers.layer, ComputerProviderStore.layer]),
 );
-
-/**
- * Runs `measureDisks`, `upgradeIdle` and `destroyLeftBehind` every minute on separate fibers.
- */
-export const sweepLayer = Layer.effectDiscard(
-	Effect.gen(function* () {
-		const projectComputers = yield* Service;
-		const database = yield* Database;
-		const repeatedly = (sweep: Effect.Effect<void, never, Database>, failureMessage: string) =>
-			Effect.forkScoped(
-				sweep.pipe(
-					Effect.provideService(Database, database),
-					Effect.catchCause((cause) => Effect.logError(failureMessage, cause)),
-					Effect.delay(SWEEP_INTERVAL),
-					Effect.forever,
-					Effect.withTracerEnabled(false),
-				),
-			);
-		yield* repeatedly(projectComputers.measureDisks, "Measuring computers' disks failed");
-		yield* repeatedly(projectComputers.upgradeIdle, "Upgrading idle computers failed");
-		yield* repeatedly(
-			projectComputers.destroyLeftBehind,
-			"Destroying computers left behind failed",
-		);
-	}),
-).pipe(processLayer, Layer.provide(layer));
 
 /** The columns that record a computer's last disk measurement. */
 const MEASUREMENT_COLUMNS = {
@@ -2009,7 +2019,7 @@ const leaseMatchesComputer = () =>
 
 /** A lease on the computer that is still in force at `now`. */
 function liveLease(now: Date) {
-	return sql`exists (select 1 from ${computerLease} where ${leaseMatchesComputer()} and ${computerLease.expiresAt} > ${now})`;
+	return sql`exists (select 1 from ${computerLease} where ${leaseMatchesComputer()} and ${computerLease.expiresAt} > ${now.getTime()})`;
 }
 
 /** No lease on the computer that is still in force at `now`. */
@@ -2127,24 +2137,17 @@ function imageOf(access: Computers.ProviderAccess): string {
 }
 
 /**
- * Locks the project until the caller's transaction ends, for a caller that has
- * destroyed its computer and is about to delete it, so no computer is recorded
- * for it meanwhile: recording one waits on the lock, then fails once the
- * project is gone, and its machine is destroyed. Fails if one was recorded
- * after the computer was destroyed, so the caller deletes nothing and can try
- * again.
+ * Checks, in the transaction of a caller that has destroyed the project's
+ * computer and is about to delete it, that no computer was recorded for it
+ * meanwhile. No other write interleaves with that transaction, so one
+ * recorded after it commits finds the project gone, and its machine is
+ * destroyed. Fails if one was recorded after the computer was destroyed, so
+ * the caller deletes nothing and can try again.
  */
 export const lockWithoutComputer = (
 	project: Project,
 ): Effect.Effect<void, ComputerMadeMeanwhile, Database | Transaction> =>
 	Effect.gen(function* () {
-		yield* query((db) =>
-			db
-				.select({ id: projectTable.id })
-				.from(projectTable)
-				.where(eq(projectTable.id, project.projectId))
-				.for("update"),
-		);
 		const [madeMeanwhile] = yield* query((db) =>
 			db
 				.select({ id: computerTable.id })
@@ -2156,71 +2159,53 @@ export const lockWithoutComputer = (
 	});
 
 /**
- * Locks the provider until the caller's transaction ends, for a caller that
- * has destroyed its computers and is about to remove it, as
- * {@link lockWithoutComputer} locks a project: no computer is recorded as
- * made by it meanwhile, and it fails if one was since they were destroyed.
+ * For a caller that has destroyed the provider's computers and is about to
+ * remove it, as {@link lockWithoutComputer} is for a project: fails if one
+ * was recorded as made by it, or left behind by it, since they were destroyed.
  */
 export const lockProviderWithoutComputers = (
 	workspaceId: string,
 	providerId: string,
 ): Effect.Effect<void, ComputerMadeMeanwhile, Database | Transaction> =>
 	Effect.gen(function* () {
-		yield* query((db) =>
-			db
-				.select({ id: computerProviderTable.id })
-				.from(computerProviderTable)
-				.where(
-					and(
-						eq(computerProviderTable.id, providerId),
-						eq(computerProviderTable.workspaceId, workspaceId),
-					),
-				)
-				.for("update"),
-		);
 		const [madeMeanwhile] = yield* query((db) =>
 			db
 				.select({ id: computerTable.id })
 				.from(computerTable)
-				.where(eq(computerTable.computerProviderId, providerId))
+				.where(
+					and(
+						eq(computerTable.workspaceId, workspaceId),
+						eq(computerTable.computerProviderId, providerId),
+					),
+				)
 				.limit(1),
 		);
 		const [leftMeanwhile] = yield* query((db) =>
 			db
 				.select({ id: computerDestruction.id })
 				.from(computerDestruction)
-				.where(eq(computerDestruction.computerProviderId, providerId))
+				.where(
+					and(
+						eq(computerDestruction.workspaceId, workspaceId),
+						eq(computerDestruction.computerProviderId, providerId),
+					),
+				)
 				.limit(1),
 		);
 		if (madeMeanwhile || leftMeanwhile) return yield* new ComputerMadeMeanwhile();
 	});
 
 /**
- * Locks the workspace and its projects until the caller's transaction ends,
- * for a caller that has destroyed the workspace's computers and is about to
- * delete it: no project is made, and no project's computer recorded or moved,
- * until the workspace is gone, so recording one afterwards fails and its
- * machine is destroyed. Fails if one was recorded since they were destroyed,
- * as {@link lockWithoutComputer} does for a project.
+ * For a caller that has destroyed the workspace's computers and is about to
+ * delete it, as {@link lockWithoutComputer} is for a project: recording or
+ * moving a computer after the caller's transaction commits finds the
+ * workspace gone, and its machine is destroyed. Fails if one was recorded, or
+ * left behind, since they were destroyed.
  */
 export const lockWorkspaceWithoutComputers = (
 	workspaceId: string,
 ): Effect.Effect<void, ComputerMadeMeanwhile, Database | Transaction> =>
 	Effect.gen(function* () {
-		yield* query((db) =>
-			db
-				.select({ id: workspaceTable.id })
-				.from(workspaceTable)
-				.where(eq(workspaceTable.id, workspaceId))
-				.for("update"),
-		);
-		yield* query((db) =>
-			db
-				.select({ id: projectTable.id })
-				.from(projectTable)
-				.where(eq(projectTable.workspaceId, workspaceId))
-				.for("update"),
-		);
 		const [madeMeanwhile] = yield* query((db) =>
 			db
 				.select({ id: computerTable.id })

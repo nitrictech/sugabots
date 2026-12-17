@@ -9,12 +9,11 @@
 		"./auth/authentication": "./src/auth/authentication.ts"
 	},
 	"scripts": {
-		"dev": "node --env-file-if-exists=../../.env scripts/content-origin-alias.ts && node --watch --env-file-if-exists=../../.env src/index.ts",
-		"start": "node --env-file-if-exists=../../.env src/index.ts",
+		"dev": "node --env-file-if-exists=../../.env scripts/content-origin-alias.ts && node --env-file-if-exists=../../.env ../../scripts/serve.mjs --development",
+		"start": "node --env-file-if-exists=../../.env ../../scripts/serve.mjs",
 		"typecheck": "tsc --noEmit"
 	},
 	"dependencies": {
-		"@effect/platform-node": "catalog:",
 		"@sugabots/bot-loop": "workspace:*",
 		"@sugabots/contracts": "workspace:*",
 		"@sugabots/core": "workspace:*",
@@ -23,11 +22,11 @@
 		"better-auth": "catalog:",
 		"drizzle-orm": "catalog:",
 		"effect": "catalog:",
-		"pg": "^8.23.1"
+		"@effect/sql-sqlite-do": "catalog:"
 	},
 	"devDependencies": {
 		"@hocuspocus/provider": "^4.10.0",
-		"@types/pg": "catalog:",
-		"yjs": "^13.6.33"
+		"yjs": "^13.6.33",
+		"@cloudflare/workers-types": "catalog:"
 	}
 }

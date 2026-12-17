@@ -22,7 +22,7 @@ import {
 	ProjectSlugTaken,
 } from "@sugabots/contracts/errors/projects";
 import { DisplayName } from "@sugabots/errors";
-import { and, asc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 import { query, queryCatching, serviceOperations, transaction } from "../../database/database.ts";
 import { isUniqueViolation } from "../../database/errors.ts";
@@ -150,15 +150,10 @@ export class Service extends Context.Service<Service, Interface>()("@sugabots/co
 export const make = Effect.gen(function* () {
 	const operation = yield* serviceOperations<Interface>("ProjectStore");
 
-	const checkBotAddition = (
-		workspaceId: string,
-		projectId: string,
-		botId: string,
-		lockRows = false,
-	) =>
+	const checkBotAddition = (workspaceId: string, projectId: string, botId: string) =>
 		Effect.gen(function* () {
-			const [pair] = yield* query((db) => {
-				const pair = db
+			const [pair] = yield* query((db) =>
+				db
 					.select({ botVisibility: bot.visibility, projectVisibility: project.visibility })
 					.from(project)
 					.innerJoin(bot, eq(bot.workspaceId, project.workspaceId))
@@ -169,16 +164,16 @@ export const make = Effect.gen(function* () {
 							eq(bot.id, botId),
 							isNull(bot.systemBotKey),
 						),
-					);
-				return lockRows ? pair.for("share", { of: [bot, project] }) : pair;
-			});
+					),
+			);
 			yield* checkProjectBotVisibility(pair?.botVisibility, pair?.projectVisibility);
 		});
 
 	const addBot = (workspaceId: string, projectId: string, botId: string) =>
 		Effect.gen(function* () {
-			// Hold both rows so a visibility change cannot miss the new bot or project membership.
-			yield* checkBotAddition(workspaceId, projectId, botId, true);
+			// Callers run this in a transaction, which the database runs alone, so a
+			// visibility change cannot come between the check and the insert.
+			yield* checkBotAddition(workspaceId, projectId, botId);
 			yield* query((db) =>
 				db.insert(projectBot).values({ workspaceId, projectId, botId }).onConflictDoNothing(),
 			);
@@ -207,7 +202,7 @@ export const make = Effect.gen(function* () {
 	 */
 	const insertMember = (workspaceId: string, projectId: string, memberId: string) =>
 		query((db) =>
-			db.execute<{ id: string }>(
+			db.all<{ id: string }>(
 				sql`
 				insert into ${projectMember} ("workspace_id", "project_id", "member_id")
 				select ${project.workspaceId}, ${project.id}, ${memberId}
@@ -221,7 +216,6 @@ export const make = Effect.gen(function* () {
 				on conflict ("project_id", "member_id") do nothing
 				returning "id"
 			`,
-				"objects",
 			),
 		).pipe(Effect.map((inserted) => inserted.length > 0));
 
@@ -279,10 +273,7 @@ export const make = Effect.gen(function* () {
 									createdById: creatorId,
 									leadBotId,
 								})
-								.onConflictDoNothing({
-									target: [project.workspaceId, project.slug],
-									where: isNull(project.defaultOfBotId),
-								})
+								.onConflictDoNothing()
 								.returning(),
 						);
 						if (!row) {
@@ -308,16 +299,14 @@ export const make = Effect.gen(function* () {
 				transaction(
 					Effect.gen(function* () {
 						// Checked before anything is written, so a default project, or one
-						// gone, is refused without its lead being added to its bots. Locked,
-						// as `removeBot` locks it, so a bot is not taken out of the project
-						// between being found among its bots here and being made its lead.
+						// gone, is refused without its lead being added to its bots.
 						const membersMade = and(
 							eq(project.id, projectId),
 							eq(project.workspaceId, workspaceId),
 							isNull(project.defaultOfBotId),
 						);
 						const [found] = yield* query((db) =>
-							db.select({ id: project.id }).from(project).where(membersMade).limit(1).for("update"),
+							db.select({ id: project.id }).from(project).where(membersMade).limit(1),
 						);
 						if (!found) {
 							return yield* new ProjectGone({ projectId });
@@ -381,15 +370,14 @@ export const make = Effect.gen(function* () {
 				"join",
 				transaction(
 					Effect.gen(function* () {
-						// Shared, so a change of visibility waits for the join, and the
-						// join for it.
+						// In one transaction, which the database runs alone, so a change of
+						// visibility comes wholly before or after the join.
 						const [found] = yield* query((db) =>
 							db
 								.select()
 								.from(project)
 								.where(and(eq(project.id, projectId), eq(project.workspaceId, workspaceId)))
-								.limit(1)
-								.for("share"),
+								.limit(1),
 						);
 						if (!found) return undefined;
 						const [already] = yield* query((db) =>
@@ -415,9 +403,8 @@ export const make = Effect.gen(function* () {
 				"removeMember",
 				transaction(
 					Effect.gen(function* () {
-						// Held until the transaction ends, so nobody is promoted between the
-						// role check and the delete. The project and role triggers take it too.
-						yield* query((db) => db.execute(sql`select lock_project_membership(${workspaceId})`));
+						// In one transaction, which the database runs alone, so nobody is
+						// promoted between the role check and the delete.
 						const [held] = yield* query((db) =>
 							db
 								.select({ role: membership.role })
@@ -461,20 +448,23 @@ export const make = Effect.gen(function* () {
 			operation(
 				"removeBotFromPublicProjects",
 				query((db) =>
-					db.execute<{ project_id: string }>(
-						sql`
-						delete from ${projectBot}
-						using ${project}
-						where ${projectBot.workspaceId} = ${workspaceId}
-							and ${projectBot.botId} = ${botId}
-							and ${project.id} = ${projectBot.projectId}
-							and ${project.defaultOfBotId} is null
-							and ${project.visibility} = 'public'
-						returning ${projectBot.projectId}
-					`,
-						"objects",
-					),
-				).pipe(Effect.map((left) => left.map((one) => one.project_id))),
+					db
+						.delete(projectBot)
+						.where(
+							and(
+								eq(projectBot.workspaceId, workspaceId),
+								eq(projectBot.botId, botId),
+								inArray(
+									projectBot.projectId,
+									db
+										.select({ id: project.id })
+										.from(project)
+										.where(and(isNull(project.defaultOfBotId), eq(project.visibility, "public"))),
+								),
+							),
+						)
+						.returning({ projectId: projectBot.projectId }),
+				).pipe(Effect.map((left) => left.map((one) => one.projectId))),
 			),
 
 		removeBot: (workspaceId, projectId, botId, viewerId) =>
@@ -482,14 +472,8 @@ export const make = Effect.gen(function* () {
 				"removeBot",
 				transaction(
 					Effect.gen(function* () {
-						// Locked first, so a lead chosen meanwhile is seen below.
-						yield* query((db) =>
-							db
-								.select({ id: project.id })
-								.from(project)
-								.where(and(eq(project.id, projectId), eq(project.workspaceId, workspaceId)))
-								.for("update"),
-						);
+						// In one transaction, which the database runs alone, so no lead is
+						// chosen between this check and the delete.
 						yield* refuseWhileLeading(botId, { viewerId, projectId });
 						yield* query((db) =>
 							db

@@ -1,6 +1,7 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { botLoopOnPostgres, scriptedSteps } from "@sugabots/bot-loop/testing";
+import { setTimeout as delay } from "node:timers/promises";
+import { botLoopOnDatabase, scriptedSteps } from "@sugabots/bot-loop/testing";
 import {
 	addMembership,
 	seedAutomation,
@@ -25,6 +26,7 @@ import {
 	automationRun,
 	automationTrigger,
 	computer,
+	computerLease,
 	computerProvider,
 	gitHubUninstall,
 	membership,
@@ -37,11 +39,10 @@ import {
 	closeDatabase,
 	holdTransaction,
 	onDatabase,
-	runOnPostgres,
-	servedOnPostgres,
+	runOnDatabase,
+	servedOnDatabase,
 	type TestInfrastructure,
 } from "@sugabots/core/database/testing";
-import { Ids } from "@sugabots/core/ids/ids";
 import { asMember } from "@sugabots/core/operations/chats/testing";
 import { Operations } from "@sugabots/core/operations/registry";
 import { operationsForTests } from "@sugabots/core/operations/testing";
@@ -60,21 +61,27 @@ import {
 } from "@sugabots/core/providers/connectors/github/github.test-support";
 import { Secrets } from "@sugabots/core/secrets/secrets";
 import { unimplemented } from "@sugabots/core/testing";
-import { and, eq, inArray, sql } from "drizzle-orm";
-import { Clock, Context, Duration, Effect, Fiber, Layer } from "effect";
+import { and, eq, inArray } from "drizzle-orm";
+import { Context, Duration, Effect, Fiber, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { afterAll, beforeEach, describe, expect, it, onTestFinished } from "vitest";
-import { layer, layerNoDeps, make } from "./scheduler.ts";
+import { Scheduler } from "./scheduler.ts";
 import { emptyDatabase } from "./testing.ts";
+
+/**
+ * When a failed deletion is first tried again: sooner than its project's
+ * computers fall idle, so the sweep that retries it puts none of them to sleep.
+ */
+const FIRST_DELETION_RETRY_MS = 2 * 60 * 1000;
 
 const request = () => ({ kind: "request" as const, request: crypto.randomUUID() });
 
 const authenticator = () =>
-	runOnPostgres(Effect.provide(SystemWorkAuthentication.Service, SystemWorkAuthentication.layer));
+	runOnDatabase(Effect.provide(SystemWorkAuthentication.Service, SystemWorkAuthentication.layer));
 
 const makeScheduler = (operations: Operations.Interface) =>
-	runOnPostgres(
-		make.pipe(
+	runOnDatabase(
+		Scheduler.make.pipe(
 			Effect.provideService(Operations.Service, operations),
 			Effect.provide(SystemWorkAuthentication.layer),
 		),
@@ -83,7 +90,7 @@ const makeScheduler = (operations: Operations.Interface) =>
 const clockAt =
 	(now: Date) =>
 	<A, E>(effect: Effect.Effect<A, E, TestInfrastructure>, signal?: AbortSignal) =>
-		runOnPostgres(
+		runOnDatabase(
 			TestClock.setTime(now.getTime()).pipe(
 				Effect.andThen(effect),
 				Effect.provide(TestClock.layer()),
@@ -96,7 +103,7 @@ async function operationsWithRoutineQueue(
 ) {
 	const chats = await chatServicesForTests({ publishCommitted: async () => {} });
 	const runs = Context.get(chats, AutomationRuns.Service);
-	const runner = await runOnPostgres(
+	const runner = await runOnDatabase(
 		AutomationRunner.Service.pipe(
 			Effect.provide(AutomationRunner.layer),
 			Effect.provideContext(
@@ -110,43 +117,16 @@ async function operationsWithRoutineQueue(
 	return operationsForTests({ chats: Context.add(chats, AutomationRunner.Service, runner) });
 }
 
-async function runSchedulerUntilRoutine(
-	operations: Operations.Interface,
-	now: Date,
-	triggerId: string,
-) {
-	const accepted = Promise.withResolvers<void>();
-	const controller = new AbortController();
-	const scheduler = layer.pipe(
-		Layer.provide(
-			Layer.succeed(Operations.Service, {
-				...operations,
-				"automations.runDueRoutine": (...input) =>
-					operations["automations.runDueRoutine"](...input).pipe(
-						Effect.tap((result) =>
-							Effect.sync(() => {
-								if (input[1].triggerId === triggerId && typeof result === "object") {
-									accepted.resolve();
-								}
-							}),
-						),
-					),
-			}),
+/** Runs one sweep at `now` on a scheduler built as the server builds it. */
+async function sweepAt(operations: Operations.Interface, now: Date) {
+	await clockAt(now)(
+		Scheduler.Service.pipe(
+			Effect.flatMap((scheduler) => scheduler.sweep),
+			Effect.provide(
+				Scheduler.layer.pipe(Layer.provide(Layer.succeed(Operations.Service, operations))),
+			),
 		),
 	);
-	const running = clockAt(now)(
-		Effect.scoped(
-			Layer.build(scheduler).pipe(Effect.andThen(Effect.promise(() => accepted.promise))),
-		),
-		controller.signal,
-	);
-	// The scheduler's loops stop with its scope; the next case waits for them to
-	// have stopped, so none of them reads its database.
-	onTestFinished(async () => {
-		controller.abort();
-		await running.catch(() => undefined);
-	});
-	await running;
 }
 
 async function projectWithAdmin(adminEmail?: string) {
@@ -158,51 +138,120 @@ async function projectWithAdmin(adminEmail?: string) {
 	return { workspaceId, projectId, adminId, ownerId };
 }
 
-describe("the scheduler, against Postgres", () => {
+describe("the scheduler", () => {
 	beforeEach(emptyDatabase);
 	afterAll(closeDatabase);
 
-	it("closes its scope promptly while waiting for the next routine poll", async () => {
-		const polling = Promise.withResolvers<void>();
-		let pollingLoops = 0;
-		const scheduler = layerNoDeps.pipe(
-			Layer.provide([
-				Ids.layer,
-				unimplemented(Operations.Service, {}),
-				unimplemented(SystemWorkAuthentication.Service, {
-					nextDueRoutineId: () => Effect.succeed(undefined),
-					idleComputerIds: Effect.succeed([]),
-					pendingPauseIds: Effect.succeed([]),
-					pendingDeletions: Effect.succeed([]),
-					dueGitHubUninstallIds: Effect.succeed([]),
-				}),
-			]),
-		);
+	it("starts no work of its own when built", async () => {
 		await Effect.runPromise(
-			Clock.clockWith((clock) =>
-				Effect.scoped(
-					Effect.gen(function* () {
-						yield* Layer.build(scheduler);
-						yield* Effect.promise(() => polling.promise);
-					}),
-				).pipe(
-					Effect.provideService(Clock.Clock, {
-						...clock,
-						sleep: (duration) =>
-							Effect.suspend(() => {
-								if (Duration.toSeconds(duration) === 15 && ++pollingLoops === 2) {
-									polling.resolve();
-								}
-								return clock.sleep(duration);
-							}),
-					}),
+			Effect.scoped(
+				Layer.build(
+					Scheduler.layerNoDeps.pipe(
+						Layer.provide([
+							unimplemented(Operations.Service),
+							unimplemented(SystemWorkAuthentication.Service),
+							unimplemented(Database),
+						]),
+					),
 				),
 			),
 		);
 	});
 
+	describe("its next deadline", () => {
+		const deadlineAt = (now: Date) =>
+			clockAt(now)(
+				Scheduler.Service.pipe(
+					Effect.flatMap((scheduler) => scheduler.nextDeadline),
+					Effect.provide(Scheduler.layer.pipe(Layer.provide(unimplemented(Operations.Service)))),
+				),
+			);
+
+		it("is none while nothing is scheduled", async () => {
+			expect(await deadlineAt(new Date())).toEqual(Option.none());
+		});
+
+		it("is the next routine time of an enabled automation, ignoring paused and deleted ones", async () => {
+			const { workspaceId, projectId } = await projectWithAdmin();
+			const enabled = await seedAutomation(workspaceId, projectId);
+			const paused = await seedAutomation(workspaceId, projectId, { state: "paused" });
+			const deleted = await seedAutomation(workspaceId, projectId, { deleted: true });
+			const now = new Date("2026-09-18T12:00:00Z");
+			const scheduledAt = async (automationId: string, at: Date) => {
+				const triggerId = await seedRoutine(automationId, workspaceId, 0);
+				await onDatabase((db) =>
+					db
+						.update(automationTrigger)
+						.set({ nextScheduledAt: at })
+						.where(eq(automationTrigger.id, triggerId)),
+				);
+			};
+			await scheduledAt(paused, new Date("2026-09-18T12:00:30Z"));
+			await scheduledAt(deleted, new Date("2026-09-18T12:00:40Z"));
+			await scheduledAt(enabled, new Date("2026-09-18T13:00:00Z"));
+
+			expect(await deadlineAt(now)).toEqual(Option.some(new Date("2026-09-18T13:00:00Z")));
+		});
+
+		it("is when an awake computer has been idle long enough and its leases have run out", async () => {
+			const { workspaceId, projectId } = await projectWithAdmin();
+			const computerId = await seedComputer(workspaceId, projectId);
+			const lastUsedAt = new Date("2026-09-18T12:00:00Z");
+			await onDatabase((db) =>
+				db.update(computer).set({ lastUsedAt }).where(eq(computer.id, computerId)),
+			);
+			const idleAt = new Date(lastUsedAt.getTime() + 5 * 60_000 + 1);
+			expect(await deadlineAt(lastUsedAt)).toEqual(Option.some(idleAt));
+
+			const [row] = await onDatabase((db) =>
+				db.select().from(computer).where(eq(computer.id, computerId)),
+			);
+			if (!row) throw new Error("Missing computer");
+			const leaseEnds = new Date("2026-09-18T13:00:00Z");
+			await onDatabase((db) =>
+				db.insert(computerLease).values({
+					computerId,
+					providerComputerId: row.providerComputerId,
+					holderKind: "viewer",
+					holderId: crypto.randomUUID(),
+					expiresAt: leaseEnds,
+				}),
+			);
+			expect(await deadlineAt(lastUsedAt)).toEqual(Option.some(leaseEnds));
+
+			await onDatabase((db) =>
+				db.update(computer).set({ sleptAt: leaseEnds }).where(eq(computer.id, computerId)),
+			);
+			expect(await deadlineAt(lastUsedAt)).toEqual(Option.none());
+		});
+
+		it("is a second away while a deletion or a pause is waiting", async () => {
+			const { workspaceId, projectId } = await projectWithAdmin();
+			const now = new Date("2026-09-18T12:00:00Z");
+			const automationId = await seedAutomation(workspaceId, projectId);
+			await onDatabase((db) =>
+				db
+					.update(automation)
+					.set({ pauseAfterFailuresPendingAt: now })
+					.where(eq(automation.id, automationId)),
+			);
+			expect(await deadlineAt(now)).toEqual(Option.some(new Date(now.getTime() + 1000)));
+
+			await onDatabase((db) =>
+				db
+					.update(automation)
+					.set({ pauseAfterFailuresPendingAt: null })
+					.where(eq(automation.id, automationId)),
+			);
+			await onDatabase((db) =>
+				db.update(project).set({ deleting: true }).where(eq(project.id, projectId)),
+			);
+			expect(await deadlineAt(now)).toEqual(Option.some(new Date(now.getTime() + 1000)));
+		});
+	});
+
 	it("withdraws a parked approval once its seven days are up, and not before", async () => {
-		const loop = await botLoopOnPostgres([]);
+		const loop = await botLoopOnDatabase([]);
 		const chatsAs = (id: string) => asMember(loop.call, id);
 		const { chatId, adminId } = await aChatAwaitingReply(chatsAs);
 		const { model, requests } = scriptedSteps({
@@ -221,12 +270,15 @@ describe("the scheduler, against Postgres", () => {
 		if (!parked?.approvalAskedAt) throw new Error("No approval parked");
 		const scheduler = await makeScheduler(await operationsForTests({ chats: loop.services }));
 		const expiresAt = parked.approvalAskedAt.getTime() + Duration.toMillis(Duration.days(7));
-		await clockAt(new Date(expiresAt - 1))(scheduler.expireApprovals);
+		expect(await clockAt(new Date(expiresAt - 60_000))(scheduler.nextDeadline)).toEqual(
+			Option.some(new Date(expiresAt)),
+		);
+		await clockAt(new Date(expiresAt - 1))(scheduler.sweep);
 		const call = () =>
 			onDatabase((db) => db.select().from(toolCall).where(eq(toolCall.id, parked.id)));
 		expect(await call()).toMatchObject([{ approvalStatus: "pending" }]);
 
-		await clockAt(new Date(expiresAt))(scheduler.expireApprovals);
+		await clockAt(new Date(expiresAt))(scheduler.sweep);
 
 		expect(await call()).toMatchObject([
 			{
@@ -252,16 +304,16 @@ describe("the scheduler, against Postgres", () => {
 		);
 		const auth = await authenticator();
 		await expect(
-			runOnPostgres(auth.deletion({ kind: "workspace", id: activeId })),
+			runOnDatabase(auth.deletion({ kind: "workspace", id: activeId })),
 		).rejects.toMatchObject({ _tag: "StoredWorkGone" });
 		const operations = await operationsForTests();
-		const work = await runOnPostgres(auth.deletion({ kind: "workspace", id: workspaceId }));
+		const work = await runOnDatabase(auth.deletion({ kind: "workspace", id: workspaceId }));
 		await expect(
-			runOnPostgres(operations["deletions.finish"](work, { id: activeId }, request())),
+			runOnDatabase(operations["deletions.finish"](work, { id: activeId }, request())),
 		).rejects.toMatchObject({ _tag: "ResourceHidden" });
 		const scheduler = await makeScheduler(operations);
-		await runOnPostgres(scheduler.finishDeletions);
-		await runOnPostgres(scheduler.finishDeletions);
+		await runOnDatabase(scheduler.sweep);
+		await runOnDatabase(scheduler.sweep);
 		expect(
 			await onDatabase((db) => db.select().from(workspace).where(eq(workspace.id, workspaceId))),
 		).toEqual([]);
@@ -288,7 +340,7 @@ describe("the scheduler, against Postgres", () => {
 		await new Promise<void>((listen) => provider.listen(0, "127.0.0.1", listen));
 		onTestFinished(() => void provider.close());
 		const { port } = provider.address() as AddressInfo;
-		const apiKeyEncrypted = await runOnPostgres(
+		const apiKeyEncrypted = await runOnDatabase(
 			Effect.map(Secrets.Service, (secrets) => secrets.encrypt("api-key")),
 		);
 		await onDatabase((db) =>
@@ -307,11 +359,11 @@ describe("the scheduler, against Postgres", () => {
 		const admin = await principals(await authenticators()).member(adminId);
 		const operations = await operationsForTests({ egress: localComputerEgress });
 		await expect(
-			runOnPostgres(operations["projects.remove"](admin, { projectId }, request())),
+			runOnDatabase(operations["projects.remove"](admin, { projectId }, request())),
 		).rejects.toMatchObject({ _tag: "ComputerUnavailable" });
 		const scheduler = await makeScheduler(operations);
 		const now = Date.now();
-		await clockAt(new Date(now))(scheduler.finishDeletions);
+		await clockAt(new Date(now))(scheduler.sweep);
 		expect(
 			await onDatabase((db) => db.select().from(project).where(eq(project.id, projectId))),
 		).toMatchObject([{ deleting: true }]);
@@ -319,7 +371,7 @@ describe("the scheduler, against Postgres", () => {
 			await onDatabase((db) => db.select().from(computer).where(eq(computer.id, computerId))),
 		).toHaveLength(1);
 		available = true;
-		await clockAt(new Date(now + 5 * 60 * 1000))(scheduler.finishDeletions);
+		await clockAt(new Date(now + FIRST_DELETION_RETRY_MS))(scheduler.sweep);
 		expect(
 			await onDatabase((db) => db.select().from(project).where(eq(project.id, projectId))),
 		).toEqual([]);
@@ -357,7 +409,7 @@ describe("the scheduler, against Postgres", () => {
 		await new Promise<void>((listen) => provider.listen(0, "127.0.0.1", listen));
 		onTestFinished(() => void provider.close());
 		const { port } = provider.address() as AddressInfo;
-		const apiKeyEncrypted = await runOnPostgres(
+		const apiKeyEncrypted = await runOnDatabase(
 			Effect.map(Secrets.Service, (secrets) => secrets.encrypt("api-key")),
 		);
 		await onDatabase((db) =>
@@ -380,7 +432,7 @@ describe("the scheduler, against Postgres", () => {
 			{ workspace: workspaceId, membershipId: adminMembership.id },
 			request(),
 		);
-		expect(await runOnPostgres(removing)).toEqual({ cleanupPending: true });
+		expect(await runOnDatabase(removing)).toEqual({ cleanupPending: true });
 		const computersLeft = () =>
 			onDatabase((db) =>
 				db
@@ -393,12 +445,12 @@ describe("the scheduler, against Postgres", () => {
 
 		const scheduler = await makeScheduler(operations);
 		const now = Date.now();
-		await clockAt(new Date(now))(scheduler.finishDeletions);
+		await clockAt(new Date(now))(scheduler.sweep);
 		expect(await computersLeft()).toEqual([secondComputer]);
 		expect(await membershipLeft()).toMatchObject([{ leaving: true }]);
 
 		secondReachable = true;
-		await clockAt(new Date(now + 60 * 60 * 1000))(scheduler.finishDeletions);
+		await clockAt(new Date(now + FIRST_DELETION_RETRY_MS))(scheduler.sweep);
 		expect(await computersLeft()).toEqual([]);
 		expect(await membershipLeft()).toEqual([]);
 	});
@@ -445,7 +497,7 @@ describe("the scheduler, against Postgres", () => {
 			await new Promise<void>((listen) => provider.listen(0, "127.0.0.1", listen));
 			onTestFinished(() => void provider.close());
 			const { port } = provider.address() as AddressInfo;
-			const apiKeyEncrypted = await runOnPostgres(
+			const apiKeyEncrypted = await runOnDatabase(
 				Effect.map(Secrets.Service, (secrets) => secrets.encrypt("api-key")),
 			);
 			await onDatabase((db) =>
@@ -461,7 +513,7 @@ describe("the scheduler, against Postgres", () => {
 					})
 					.where(eq(computerProvider.workspaceId, workspaceId)),
 			);
-			const connect = await servedOnPostgres(ConnectorStore.Service, ConnectorStore.layer);
+			const connect = await servedOnDatabase(ConnectorStore.Service, ConnectorStore.layer);
 			const connector = await connect.create(workspaceId, projectId, adminId, {
 				name: "Example",
 				url: "https://example.com/mcp",
@@ -488,10 +540,10 @@ describe("the scheduler, against Postgres", () => {
 							request(),
 						)
 					: operations["workspaces.leave"](admin, { workspace: workspaceId }, request());
-			expect(await runOnPostgres(gone)).toEqual({ cleanupPending: true });
+			expect(await runOnDatabase(gone)).toEqual({ cleanupPending: true });
 			expect(providerCalls).toEqual([]);
 			await expect(
-				runOnPostgres(
+				runOnDatabase(
 					operations["workspaces.invite"](
 						admin,
 						{ workspace: workspaceId, email: "invite@example.com", role: "editor" },
@@ -500,10 +552,10 @@ describe("the scheduler, against Postgres", () => {
 				),
 			).rejects.toMatchObject({ _tag: "ResourceHidden" });
 			await expect(
-				runOnPostgres(operations["projects.list"](admin, { workspace: workspaceId }, request())),
+				runOnDatabase(operations["projects.list"](admin, { workspace: workspaceId }, request())),
 			).rejects.toMatchObject({ _tag: "ResourceHidden" });
 			expect(
-				await runOnPostgres(
+				await runOnDatabase(
 					operations["workspaces.memberships"](owner, { workspace: workspaceId }, request()),
 				),
 			).toEqual([expect.objectContaining({ role: "owner" })]);
@@ -513,10 +565,10 @@ describe("the scheduler, against Postgres", () => {
 					db.select().from(automation).where(eq(automation.id, automationId)),
 				),
 			).toMatchObject([{ state: "paused" }]);
-			expect(await runOnPostgres(expiryOf(admin))).toBeInstanceOf(Date);
-			expect(await runOnPostgres(expiryOf(otherSession))).toBeInstanceOf(Date);
+			expect(await runOnDatabase(expiryOf(admin))).toBeInstanceOf(Date);
+			expect(await runOnDatabase(expiryOf(otherSession))).toBeInstanceOf(Date);
 			await expect(
-				runOnPostgres(
+				runOnDatabase(
 					operations["projects.list"](otherSession, { workspace: otherWorkspace }, request()),
 				),
 			).resolves.toEqual([]);
@@ -525,13 +577,13 @@ describe("the scheduler, against Postgres", () => {
 				{ workspace: workspaceId, email: adminEmail, role: "editor" },
 				request(),
 			);
-			await expect(runOnPostgres(inviteAgain)).rejects.toMatchObject({
+			await expect(runOnDatabase(inviteAgain)).rejects.toMatchObject({
 				_tag: "MembershipRemovalPending",
 			});
 
 			const scheduler = await makeScheduler(operations);
 			const now = Date.now();
-			await clockAt(new Date(now))(scheduler.finishDeletions);
+			await clockAt(new Date(now))(scheduler.sweep);
 			expect(providerCalls).toContain("DELETE");
 			expect(
 				await onDatabase((db) =>
@@ -543,7 +595,7 @@ describe("the scheduler, against Postgres", () => {
 			).toHaveLength(1);
 
 			available = true;
-			await clockAt(new Date(now + 60 * 60 * 1000))(scheduler.finishDeletions);
+			await clockAt(new Date(now + FIRST_DELETION_RETRY_MS))(scheduler.sweep);
 			expect(
 				await onDatabase((db) =>
 					db.select().from(membership).where(eq(membership.id, adminMembership.id)),
@@ -552,7 +604,7 @@ describe("the scheduler, against Postgres", () => {
 			expect(
 				await onDatabase((db) => db.select().from(computer).where(eq(computer.id, computerId))),
 			).toEqual([]);
-			await expect(runOnPostgres(inviteAgain)).resolves.toMatchObject({ email: adminEmail });
+			await expect(runOnDatabase(inviteAgain)).resolves.toMatchObject({ email: adminEmail });
 		},
 	);
 
@@ -571,8 +623,8 @@ describe("the scheduler, against Postgres", () => {
 		let stalledProviderRecovered = false;
 		const auth = await authenticator();
 		const operations = await operationsForTests();
-		const scheduler = await runOnPostgres(
-			make.pipe(
+		const scheduler = await runOnDatabase(
+			Scheduler.make.pipe(
 				Effect.provideService(SystemWorkAuthentication.Service, {
 					...auth,
 					pendingDeletions: Effect.succeed([
@@ -598,18 +650,18 @@ describe("the scheduler, against Postgres", () => {
 
 		await clockAt(new Date())(
 			Effect.gen(function* () {
-				const sweep = yield* Effect.forkChild(scheduler.finishDeletions);
+				const sweep = yield* Effect.forkChild(scheduler.sweep);
 				yield* Effect.promise(() => started.promise);
 				yield* Effect.promise(() => completed.promise);
 				yield* TestClock.adjust("1 minute");
 				yield* Fiber.join(sweep);
 				yield* Effect.promise(() => cancelled.promise);
-				yield* scheduler.finishDeletions;
+				yield* scheduler.sweep;
 				expect(attempts).toBe(1);
 
 				stalledProviderRecovered = true;
 				yield* TestClock.adjust("3 minutes");
-				yield* scheduler.finishDeletions;
+				yield* scheduler.sweep;
 				expect(attempts).toBe(2);
 			}),
 		);
@@ -652,27 +704,24 @@ describe("the scheduler, against Postgres", () => {
 		).rejects.toMatchObject({ _tag: "ResourceHidden" });
 
 		const scheduler = await makeScheduler(operations);
-		const accepted = await run(scheduler.runNextRoutine);
-		expect(accepted).toMatchObject({ duplicate: false });
-		if (typeof accepted !== "object") throw new Error("Routine did not run");
+		await run(scheduler.sweep);
 		expect(
 			await run(operations["automations.runDueRoutine"](work, { triggerId }, request())),
 		).toBeUndefined();
-		const [stored] = await onDatabase((db) =>
-			db.select().from(automationRun).where(eq(automationRun.automationId, automationId)),
+		const stored = await onDatabase((db) =>
+			db.select().from(automationRun).where(eq(automationRun.triggerId, triggerId)),
 		);
-		expect(stored).toMatchObject({
-			id: accepted.runId,
-			triggerId,
-			trigger: { scheduledAt: "2026-09-18T09:00:00.000Z" },
-		});
+		expect(stored).toMatchObject([{ trigger: { scheduledAt: "2026-09-18T09:00:00.000Z" } }]);
 		const [routine] = await onDatabase((db) =>
 			db.select().from(automationTrigger).where(eq(automationTrigger.id, triggerId)),
 		);
 		expect(routine?.nextScheduledAt?.toISOString()).toBe("2026-09-19T09:00:00.000Z");
+		expect(await run(scheduler.nextDeadline)).toEqual(
+			Option.some(new Date("2026-09-19T09:00:00.000Z")),
+		);
 	});
 
-	it("clears an invalid routine's due time and immediately runs the next routine", async () => {
+	it("clears an invalid routine's due time and runs the next routine in the same sweep", async () => {
 		const { workspaceId, projectId } = await projectWithAdmin();
 		const automationId = await seedAutomation(workspaceId, projectId);
 		const invalidTrigger = await seedRoutine(automationId, workspaceId, 0);
@@ -697,11 +746,7 @@ describe("the scheduler, against Postgres", () => {
 				.where(eq(automationTrigger.id, validTrigger)),
 		);
 
-		await runSchedulerUntilRoutine(
-			await operationsForTests(),
-			new Date("2026-09-16T10:00:00Z"),
-			validTrigger,
-		);
+		await sweepAt(await operationsForTests(), new Date("2026-09-16T10:00:00Z"));
 
 		const [invalid] = await onDatabase((db) =>
 			db.select().from(automationTrigger).where(eq(automationTrigger.id, invalidTrigger)),
@@ -717,7 +762,7 @@ describe("the scheduler, against Postgres", () => {
 	});
 
 	it.each(["declined", "defective"] as const)(
-		"backs off a %s routine and runs the next one in the same poll",
+		"backs off a %s routine and runs the next one in the same sweep",
 		async (outcome) => {
 			const { workspaceId, projectId } = await projectWithAdmin();
 			const automationId = await seedAutomation(workspaceId, projectId);
@@ -737,23 +782,36 @@ describe("the scheduler, against Postgres", () => {
 					.where(eq(automationTrigger.id, healthyTrigger)),
 			);
 			const operations = await operationsForTests();
+			let deferredAttempts = 0;
 			const scheduler = await makeScheduler({
 				...operations,
 				"automations.runDueRoutine": (principal, input, call) => {
 					if (input.triggerId !== deferredTrigger) {
 						return operations["automations.runDueRoutine"](principal, input, call);
 					}
+					deferredAttempts++;
 					return outcome === "declined"
 						? Effect.succeed(undefined)
 						: Effect.die(new Error("Routine failed outside acceptance"));
 				},
 			});
 			const run = clockAt(now);
-			expect(await run(scheduler.runNextRoutine)).toBe("retry");
-			expect(await run(scheduler.runNextRoutine)).toMatchObject({ duplicate: false });
-			expect(await run(scheduler.runNextRoutine)).toBeUndefined();
-			const nextPoll = clockAt(new Date(now.getTime() + 15_000));
-			expect(await nextPoll(scheduler.runNextRoutine)).toBe("retry");
+			await run(scheduler.sweep);
+			expect(deferredAttempts).toBe(1);
+			const accepted = await onDatabase((db) =>
+				db
+					.select({ triggerId: automationRun.triggerId })
+					.from(automationRun)
+					.where(eq(automationRun.automationId, automationId)),
+			);
+			expect(accepted).toEqual([{ triggerId: healthyTrigger }]);
+			const retryAt = new Date(now.getTime() + 15_000);
+			expect(await run(scheduler.nextDeadline)).toEqual(Option.some(retryAt));
+
+			await run(scheduler.sweep);
+			expect(deferredAttempts).toBe(1);
+			await clockAt(retryAt)(scheduler.sweep);
+			expect(deferredAttempts).toBe(2);
 		},
 	);
 
@@ -782,21 +840,19 @@ describe("the scheduler, against Postgres", () => {
 		);
 		const now = new Date("2026-09-14T10:00:00Z");
 		const scheduler = await makeScheduler(operations);
-		for (let attempt = 0; attempt < 2; attempt++) {
-			expect(
-				await clockAt(new Date(now.getTime() + attempt * 15_000))(scheduler.runNextRoutine),
-			).toBe("retry");
-			const [stillDue] = await onDatabase((db) =>
+		const defective = async () => {
+			const [row] = await onDatabase((db) =>
 				db.select().from(automationTrigger).where(eq(automationTrigger.id, defectiveTrigger)),
 			);
-			expect(stillDue?.nextScheduledAt).toEqual(new Date("2026-09-13T09:00:00Z"));
+			return row?.nextScheduledAt;
+		};
+		for (let attempt = 0; attempt < 2; attempt++) {
+			await clockAt(new Date(now.getTime() + attempt * 15_000))(scheduler.sweep);
+			expect(await defective()).toEqual(new Date("2026-09-13T09:00:00Z"));
 		}
-		await runSchedulerUntilRoutine(operations, now, healthyTrigger);
+		await clockAt(new Date(now.getTime() + 30_000))(scheduler.sweep);
 
-		const [advanced] = await onDatabase((db) =>
-			db.select().from(automationTrigger).where(eq(automationTrigger.id, defectiveTrigger)),
-		);
-		expect(advanced?.nextScheduledAt).toEqual(new Date("2026-09-15T09:00:00Z"));
+		expect(await defective()).toEqual(new Date("2026-09-15T09:00:00Z"));
 		const accepted = await onDatabase((db) =>
 			db
 				.select({ triggerId: automationRun.triggerId })
@@ -806,7 +862,7 @@ describe("the scheduler, against Postgres", () => {
 		expect(accepted).toEqual([{ triggerId: healthyTrigger }]);
 	});
 
-	it("keeps a routine due after a transient Postgres error and accepts the same occurrence on retry", async () => {
+	it("keeps a routine due after a busy database and accepts the same occurrence on retry", async () => {
 		const { workspaceId, projectId } = await projectWithAdmin();
 		const automationId = await seedAutomation(workspaceId, projectId);
 		const triggerId = await seedRoutine(automationId, workspaceId, 0);
@@ -818,35 +874,25 @@ describe("the scheduler, against Postgres", () => {
 				.set({ nextScheduledAt: due })
 				.where(eq(automationTrigger.id, triggerId)),
 		);
-		const database = await runOnPostgres(Database);
-		// A deadlock; the other errors Postgres says may be retried are classified alike.
-		const sqlStates = ["40P01"];
-		const failureCount = sqlStates.length;
+		let busy = true;
 		const operations = await operationsWithRoutineQueue((run) => {
-			if (run.automationId !== automationId) return undefined;
-			const code = sqlStates.shift();
-			if (!code) return undefined;
-			return query((db) =>
-				db.execute(sql.raw(`do $$ begin raise exception using errcode = '${code}'; end $$`)),
-			).pipe(Effect.provideService(Database, database), Effect.asVoid);
+			if (run.automationId !== automationId || !busy) return undefined;
+			busy = false;
+			return Effect.die(new Error("SQLITE_BUSY: database is locked"));
 		});
 		const scheduler = await makeScheduler(operations);
 		const storedRuns = () =>
 			onDatabase((db) =>
 				db.select().from(automationRun).where(eq(automationRun.triggerId, triggerId)),
 			);
-		for (let attempt = 0; attempt < failureCount; attempt++) {
-			expect(
-				await clockAt(new Date(now.getTime() + attempt * 15_000))(scheduler.runNextRoutine),
-			).toBe("retry");
-			const [trigger] = await onDatabase((db) =>
-				db.select().from(automationTrigger).where(eq(automationTrigger.id, triggerId)),
-			);
-			expect(trigger?.nextScheduledAt).toEqual(due);
-			expect(await storedRuns()).toHaveLength(0);
-		}
+		await clockAt(now)(scheduler.sweep);
+		const [trigger] = await onDatabase((db) =>
+			db.select().from(automationTrigger).where(eq(automationTrigger.id, triggerId)),
+		);
+		expect(trigger?.nextScheduledAt).toEqual(due);
+		expect(await storedRuns()).toHaveLength(0);
 
-		await runSchedulerUntilRoutine(operations, now, triggerId);
+		await clockAt(new Date(now.getTime() + 15_000))(scheduler.sweep);
 		expect(await storedRuns()).toMatchObject([
 			{ trigger: { kind: "routine", scheduledAt: due.toISOString() } },
 		]);
@@ -871,28 +917,27 @@ describe("the scheduler, against Postgres", () => {
 				.set({ nextScheduledAt: new Date("2026-09-11T09:00:00Z") })
 				.where(eq(automationTrigger.id, healthyTrigger)),
 		);
-		const database = await runOnPostgres(Database);
-		const lockTimeout = query((db) =>
-			db.execute(sql`do $$ begin raise exception using errcode = '55P03'; end $$`),
-		).pipe(Effect.provideService(Database, database), Effect.asVoid);
 		let attempts = 0;
 		let blocked = true;
 		const operations = await operationsWithRoutineQueue(({ automationId }) =>
 			automationId === failingAutomation && blocked
 				? Effect.sync(() => {
 						attempts++;
-					}).pipe(Effect.andThen(lockTimeout))
+					}).pipe(Effect.andThen(Effect.die(new Error("SQLITE_LOCKED: database table is locked"))))
 				: undefined,
 		);
 		const now = new Date("2026-09-11T10:00:00Z");
-		await runSchedulerUntilRoutine(operations, now, healthyTrigger);
-		expect(attempts).toBe(1);
-
 		const scheduler = await makeScheduler(operations);
+		await clockAt(now)(scheduler.sweep);
+		expect(attempts).toBe(1);
+		expect(
+			await onDatabase((db) =>
+				db.select().from(automationRun).where(eq(automationRun.triggerId, healthyTrigger)),
+			),
+		).toHaveLength(1);
+
 		for (let retry = 1; retry <= 4; retry++) {
-			expect(
-				await clockAt(new Date(now.getTime() + retry * 15_000))(scheduler.runNextRoutine),
-			).toBe("retry");
+			await clockAt(new Date(now.getTime() + retry * 15_000))(scheduler.sweep);
 		}
 		expect(attempts).toBe(5);
 		const [stillDue] = await onDatabase((db) =>
@@ -901,7 +946,7 @@ describe("the scheduler, against Postgres", () => {
 		expect(stillDue?.nextScheduledAt).toEqual(new Date("2026-09-10T09:00:00Z"));
 
 		blocked = false;
-		await runSchedulerUntilRoutine(operations, new Date(now.getTime() + 75_000), failingTrigger);
+		await clockAt(new Date(now.getTime() + 75_000))(scheduler.sweep);
 		const accepted = await onDatabase((db) =>
 			db.select().from(automationRun).where(eq(automationRun.triggerId, failingTrigger)),
 		);
@@ -919,8 +964,11 @@ describe("the scheduler, against Postgres", () => {
 		const automationId = await seedAutomation(workspaceId, projectId);
 		const otherAutomationId = await seedAutomation(workspaceId, projectId);
 		const triggerId = await seedRoutine(automationId, workspaceId, -60);
+		// Sweeps run before the routine falls due, so only the pause is theirs to do.
+		const sweepBeforeTheRoutine = () =>
+			clockAt(new Date(Date.now() - 60 * 60 * 1000))(scheduler.sweep);
 		const prepareRun = () =>
-			runOnPostgres(
+			runOnDatabase(
 				operations["automations.run"](
 					admin,
 					{ projectId, automationId, requestId: crypto.randomUUID() },
@@ -930,7 +978,7 @@ describe("the scheduler, against Postgres", () => {
 		const failRun = async () => {
 			const { runId } = await prepareRun();
 			const settlement = Context.get(chats, AutomationSettlement.Service);
-			await runOnPostgres(settlement.failRun({ automationId, runId }));
+			await runOnDatabase(settlement.failRun({ automationId, runId }));
 		};
 		const readAutomation = async () => {
 			const [row] = await onDatabase((db) =>
@@ -941,16 +989,16 @@ describe("the scheduler, against Postgres", () => {
 
 		await failRun();
 
-		await runOnPostgres(scheduler.pauseFailingAutomations);
+		await sweepBeforeTheRoutine();
 		expect(await readAutomation()).toMatchObject({
 			state: "enabled",
 			pauseAfterFailuresPendingAt: null,
 		});
 		await failRun();
 		const auth = await authenticator();
-		const work = await runOnPostgres(auth.pauseAfterFailures(automationId));
+		const work = await runOnDatabase(auth.pauseAfterFailures(automationId));
 		await expect(
-			runOnPostgres(
+			runOnDatabase(
 				operations["automations.pauseAfterFailures"](
 					work,
 					{ automationId: otherAutomationId },
@@ -958,10 +1006,10 @@ describe("the scheduler, against Postgres", () => {
 				),
 			),
 		).rejects.toMatchObject({ _tag: "ResourceHidden" });
-		await expect(runOnPostgres(auth.dueRoutine(triggerId))).rejects.toMatchObject({
+		await expect(runOnDatabase(auth.dueRoutine(triggerId))).rejects.toMatchObject({
 			_tag: "StoredWorkGone",
 		});
-		const listed = await runOnPostgres(
+		const listed = await runOnDatabase(
 			operations["automations.list"](admin, { projectId }, request()),
 		);
 		expect(listed.find(({ id }) => id === automationId)).toMatchObject({
@@ -969,7 +1017,7 @@ describe("the scheduler, against Postgres", () => {
 			pausedAfterFailures: true,
 			triggers: [{ id: triggerId, nextScheduledAt: null }],
 		});
-		const { automations } = await runOnPostgres(
+		const { automations } = await runOnDatabase(
 			operations["chats.projectChats"](admin, { projectId }, request()),
 		);
 		const entry = automations.find(({ automation }) => automation.id === automationId);
@@ -977,16 +1025,16 @@ describe("the scheduler, against Postgres", () => {
 		expect(entry?.automation).toMatchObject(paused);
 		if (!entry?.chat) throw new Error("Missing automation feed");
 		const chatId = entry.chat.id;
-		const details = await runOnPostgres(
+		const details = await runOnDatabase(
 			operations["chats.get"](admin, { chatId, limit: 20 }, request()),
 		);
 		expect(details.automation).toMatchObject(paused);
 		const feed = () =>
-			runOnPostgres(operations["chats.messages"](admin, { chatId, limit: 20 }, request()));
+			runOnDatabase(operations["chats.messages"](admin, { chatId, limit: 20 }, request()));
 		const pendingMarker = (await feed()).items.find(({ kind }) => kind === "automation_paused");
 		expect(pendingMarker).toMatchObject({ id: automationId, createdAt: expect.any(String) });
 
-		await runOnPostgres(
+		await runOnDatabase(
 			operations["automations.update"](
 				admin,
 				{ projectId, automationId, changes: { name: "Renamed while pausing" } },
@@ -997,7 +1045,7 @@ describe("the scheduler, against Postgres", () => {
 			pendingMarker,
 		);
 
-		await runOnPostgres(scheduler.pauseFailingAutomations);
+		await sweepBeforeTheRoutine();
 		expect((await feed()).items.find(({ kind }) => kind === "automation_paused")).toEqual(
 			pendingMarker,
 		);
@@ -1011,7 +1059,7 @@ describe("the scheduler, against Postgres", () => {
 		expect(pausedRoutine?.nextScheduledAt).toBeNull();
 
 		await prepareRun();
-		await runOnPostgres(scheduler.pauseFailingAutomations);
+		await sweepBeforeTheRoutine();
 		expect((await feed()).items.some(({ kind }) => kind === "automation_paused")).toBe(false);
 		expect(await readAutomation()).toMatchObject({
 			state: "enabled",
@@ -1040,13 +1088,28 @@ describe("the scheduler, against Postgres", () => {
 					),
 				),
 		});
-		await clockAt(new Date("2026-09-18T12:00:00Z"))(scheduler.pauseFailingAutomations);
+		await clockAt(new Date("2026-09-18T12:00:00Z"))(scheduler.sweep);
 		expect(attempts.get(failing)).toBe(1);
 		expect(attempts.get(healthy)).toBe(1);
-		await clockAt(new Date("2026-09-18T12:00:15Z"))(scheduler.pauseFailingAutomations);
+		await onDatabase((db) =>
+			db
+				.update(automation)
+				.set({ pauseAfterFailuresPendingAt: null })
+				.where(eq(automation.id, healthy)),
+		);
+		expect(await clockAt(new Date("2026-09-18T12:00:00Z"))(scheduler.nextDeadline)).toEqual(
+			Option.some(new Date("2026-09-18T12:05:00Z")),
+		);
+		await onDatabase((db) =>
+			db
+				.update(automation)
+				.set({ pauseAfterFailuresPendingAt: new Date() })
+				.where(eq(automation.id, healthy)),
+		);
+		await clockAt(new Date("2026-09-18T12:00:15Z"))(scheduler.sweep);
 		expect(attempts.get(failing)).toBe(1);
 		expect(attempts.get(healthy)).toBe(2);
-		await clockAt(new Date("2026-09-18T12:05:00Z"))(scheduler.pauseFailingAutomations);
+		await clockAt(new Date("2026-09-18T12:05:00Z"))(scheduler.sweep);
 		expect(attempts.get(failing)).toBe(2);
 	});
 
@@ -1070,9 +1133,31 @@ describe("the scheduler, against Postgres", () => {
 		const scheduler = await makeScheduler(
 			await operationsForTests({ egress: egressToGitHub(gitHub.fetch) }),
 		);
-		await clockAt(new Date(work.nextAttemptAt.getTime() + 100))(scheduler.uninstallGitHubApps);
+		await clockAt(new Date(work.nextAttemptAt.getTime() + 100))(scheduler.sweep);
 
 		expect(attempted).toEqual([work.installationId]);
+	});
+
+	it("is due when a queued GitHub uninstall is next attempted", async () => {
+		const { projectId, adminId } = await projectWithAdmin();
+		const gitHub = standInGitHub(uninstalls(async () => new Response(null, { status: 204 })));
+		const setup = await gitHubSetupAt(gitHub.fetch, "https://sugabots.example.com");
+		const connectorId = await installedConnector(setup, { projectId, adminId });
+		await setup.call(await setup.member(adminId), "connectors.remove", { projectId, connectorId });
+		const [work] = await onDatabase((db) =>
+			db.select().from(gitHubUninstall).where(eq(gitHubUninstall.connectorId, connectorId)),
+		);
+		if (!work) throw new Error("Nothing queued to uninstall the app");
+		const scheduler = await makeScheduler(
+			await operationsForTests({ egress: egressToGitHub(gitHub.fetch) }),
+		);
+
+		expect(
+			await clockAt(new Date(work.nextAttemptAt.getTime() - 60_000))(scheduler.nextDeadline),
+		).toEqual(Option.some(work.nextAttemptAt));
+		expect(await clockAt(new Date(work.nextAttemptAt.getTime() + 100))(scheduler.sweep)).toEqual(
+			Option.none(),
+		);
 	});
 
 	it("uninstalls an app installed on a member's account who left before it was recorded", async () => {
@@ -1135,7 +1220,7 @@ describe("the scheduler, against Postgres", () => {
 		const scheduler = await makeScheduler(
 			await operationsForTests({ egress: egressToGitHub(gitHub.fetch) }),
 		);
-		await clockAt(new Date(work.nextAttemptAt.getTime() + 100))(scheduler.uninstallGitHubApps);
+		await clockAt(new Date(work.nextAttemptAt.getTime() + 100))(scheduler.sweep);
 
 		expect(outcome).toMatchObject({ kind: "failed", failure: "expired" });
 		expect(attempted).toEqual([INSTALLATION_ID]);
@@ -1168,7 +1253,7 @@ describe("the scheduler, against Postgres", () => {
 		const scheduler = await makeScheduler(
 			await operationsForTests({ egress: egressToGitHub(gitHub.fetch) }),
 		);
-		await clockAt(new Date(Date.now() + 60_000))(scheduler.uninstallGitHubApps);
+		await clockAt(new Date(Date.now() + 60_000))(scheduler.sweep);
 
 		expect(refused).toMatchObject({ kind: "failed", failure: "expired" });
 		expect(installed).toMatchObject({ kind: "done" });
@@ -1200,7 +1285,7 @@ describe("the scheduler, against Postgres", () => {
 		const scheduler = await makeScheduler(
 			await operationsForTests({ egress: egressToGitHub(gitHub.fetch) }),
 		);
-		await clockAt(new Date(work.nextAttemptAt.getTime() + 100))(scheduler.uninstallGitHubApps);
+		await clockAt(new Date(work.nextAttemptAt.getTime() + 100))(scheduler.sweep);
 
 		expect(attempted).toEqual([INSTALLATION_ID]);
 		expect(
@@ -1238,24 +1323,22 @@ describe("the scheduler, against Postgres", () => {
 			await operationsForTests({ egress: egressToGitHub(gitHub.fetch) }),
 		);
 
-		const uninstalling = clockAt(new Date(work.nextAttemptAt.getTime() + 100))(
-			scheduler.uninstallGitHubApps,
-		);
+		const uninstalling = clockAt(new Date(work.nextAttemptAt.getTime() + 100))(scheduler.sweep);
 		await asked.promise;
-		const lockingTheRow = holdTransaction(
+		// Transactions take turns, so one held across the call would keep this waiting.
+		const writing = holdTransaction(
 			query((db) =>
 				db
 					.select({ id: gitHubUninstall.id })
 					.from(gitHubUninstall)
-					.where(eq(gitHubUninstall.id, work.id))
-					.for("update", { noWait: true }),
+					.where(eq(gitHubUninstall.id, work.id)),
 			),
 		);
-		const rowFree = await lockingTheRow.held.then(
-			() => true,
-			() => false,
-		);
-		await lockingTheRow.release().catch(() => undefined);
+		const rowFree = await Promise.race([
+			writing.held.then(() => true),
+			delay(2000).then(() => false),
+		]);
+		await writing.release().catch(() => undefined);
 		answered.resolve();
 		await uninstalling;
 
@@ -1294,9 +1377,9 @@ describe("the scheduler, against Postgres", () => {
 		const buildOperations = () => operationsForTests({ egress: egressToGitHub(gitHub.fetch) });
 		const operations = await buildOperations();
 		const auth = await authenticator();
-		const principal = await runOnPostgres(auth.gitHubUninstall(work.id));
+		const principal = await runOnDatabase(auth.gitHubUninstall(work.id));
 		await expect(
-			runOnPostgres(
+			runOnDatabase(
 				operations["gitHubConnectors.uninstall"](
 					principal,
 					{ uninstallId: crypto.randomUUID() },
@@ -1308,7 +1391,7 @@ describe("the scheduler, against Postgres", () => {
 		const firstScheduler = await makeScheduler(operations);
 		const firstAttemptAt = new Date(work.nextAttemptAt.getTime() + 100);
 		await clockAt(firstAttemptAt)(
-			Effect.all([firstScheduler.uninstallGitHubApps, firstScheduler.uninstallGitHubApps], {
+			Effect.all([firstScheduler.sweep, firstScheduler.sweep], {
 				concurrency: 2,
 			}),
 		);
@@ -1320,9 +1403,9 @@ describe("the scheduler, against Postgres", () => {
 		});
 
 		const restarted = await makeScheduler(await buildOperations());
-		await clockAt(firstAttemptAt)(restarted.uninstallGitHubApps);
+		await clockAt(firstAttemptAt)(restarted.sweep);
 		expect(attempted).toHaveLength(1);
-		await clockAt(new Date(firstAttemptAt.getTime() + 1000))(restarted.uninstallGitHubApps);
+		await clockAt(new Date(firstAttemptAt.getTime() + 1000))(restarted.sweep);
 		expect(attempted).toEqual([USER_INSTALLATION_ID, USER_INSTALLATION_ID]);
 		expect(await queued()).toEqual([]);
 	});

@@ -3,6 +3,7 @@ import { and, asc, eq, gte } from "drizzle-orm";
 import { Effect } from "effect";
 import type { Executor } from "../../database/database.ts";
 import { bot, member, message, placedChat } from "../../database/schema.ts";
+import { among } from "../../database/sql.ts";
 import { messageTextWithPlacedParts } from "./message-text.ts";
 import {
 	participantColumns,
@@ -101,7 +102,7 @@ export const loadTranscript = Effect.fn("SystemBotChats.loadTranscript")(functio
 		quotedIds.length === 0
 			? []
 			: yield* db.query.message.findMany({
-					where: { id: { in: quotedIds } },
+					where: { RAW: (quotedRow) => among(quotedRow.id, quotedIds) },
 					...quotedMessageColumns,
 				});
 	const quotedById = new Map(quoted.map((row) => [row.id, toReplyTo(row)]));

@@ -41,7 +41,10 @@ export const proveRunsTurn = <P, T>(principal: Named<P, Principal>, turnId: Name
 					project: placedChat.projectId,
 					chatKind: placedChat.kind,
 					// Admission fixes what the turn may reach, but deletion takes the place it runs in away.
-					deleting: sql<boolean>`${or(workspace.deleting, project.deleting, botRemovalStarted(turn.botId))}`,
+					deleting:
+						sql<boolean>`${or(workspace.deleting, project.deleting, botRemovalStarted(turn.botId))}`.mapWith(
+							Boolean,
+						),
 				})
 				.from(turn)
 				.innerJoin(placedChat, eq(placedChat.id, turn.chatId))

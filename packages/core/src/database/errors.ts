@@ -1,60 +1,53 @@
 import { Cause } from "effect";
 import { isSqlError } from "effect/sql/SqlError";
 
-interface PostgresError {
-	code?: string;
-	constraint?: string;
-}
-
-/**
- * The error Postgres sent, dug out of the wrappers around it: drizzle's query
- * error holds a `Cause`, whose `SqlError` holds a classified reason, whose
- * own cause is the server's error with its SQLSTATE `code`.
+/** Drizzle wraps an Effect Cause, then the SQL driver wraps the SQLite
+ * error. workerd returns its SQLite result code in the message. Node's
+ * SQLite reports the same constraint text with a separate numeric code.
  */
-function postgresError(failure: unknown): PostgresError | undefined {
-	let current = failure;
+function sqliteMessage(failure: unknown): string | undefined {
+	let current: unknown = failure;
 	while (current !== null && typeof current === "object") {
 		if (Cause.isCause(current)) {
 			current = Cause.squash(current);
-			continue;
+		} else if (isSqlError(current)) {
+			current = current.reason.cause;
+		} else if ("cause" in current && current.cause !== undefined) {
+			current = current.cause;
+		} else {
+			return current instanceof Error ? current.message : undefined;
 		}
-		if (typeof (current as PostgresError).code === "string") {
-			return current as PostgresError;
-		}
-		current = isSqlError(current) ? current.reason : (current as { cause?: unknown }).cause;
 	}
 	return undefined;
 }
 
-/** Whether a query failure is a Postgres unique violation (code 23505). */
 export function isUniqueViolation(failure: unknown): boolean {
-	return postgresError(failure)?.code === "23505";
+	return sqliteMessage(failure)?.includes("UNIQUE constraint failed:") === true;
 }
 
-/** The constraint a Postgres unique violation names, or nothing for any other failure. */
-export function violatedUniqueConstraint(failure: unknown): string | undefined {
-	const error = postgresError(failure);
-	return error?.code === "23505" ? error.constraint : undefined;
-}
-
-/**
- * Whether Postgres cancelled the statement: it ran past `statement_timeout`,
- * or somebody cancelled it.
+/** SQLite reports expression indexes by name and ordinary indexes by
+ * column list. Translate only the conflicts where callers distinguish them.
  */
-export function isCanceledStatement(failure: unknown): boolean {
-	return postgresError(failure)?.code === "57014";
+export function violatedUniqueConstraint(failure: unknown): string | undefined {
+	const detail = sqliteMessage(failure)?.split("UNIQUE constraint failed: ")[1];
+	if (!detail) return undefined;
+	if (detail.startsWith("index '")) return detail.split("'")[1];
+	switch (detail.split(":")[0]?.trim()) {
+		case "bot.workspace_id, bot.handle":
+			return "bot_handle_idx";
+		case "tool_call.turn_id, tool_call.sdk_tool_call_id":
+			return "tool_call_unstepped_call_idx";
+		case "computer.project_id":
+			return "computer_project_id_idx";
+		default:
+			return undefined;
+	}
 }
 
-/** Whether Postgres refused this transaction and it can be tried again. */
+export function isCanceledStatement(failure: unknown): boolean {
+	return sqliteMessage(failure)?.includes("SQLITE_INTERRUPT") === true;
+}
+
 export function isRetryableTransactionError(failure: unknown): boolean {
-	const code = postgresError(failure)?.code;
-	return (
-		code === "40P01" ||
-		code === "40001" ||
-		code === "55P03" ||
-		code === "57014" ||
-		code === "57P01" ||
-		code === "53300" ||
-		code?.startsWith("08") === true
-	);
+	return /SQLITE_(?:BUSY|LOCKED)|database (?:table )?is locked/.test(sqliteMessage(failure) ?? "");
 }

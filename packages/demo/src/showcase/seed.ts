@@ -1,4 +1,3 @@
-import { NodeRuntime } from "@effect/platform-node";
 import type {
 	BotColor,
 	BotEyes,
@@ -9,13 +8,11 @@ import type {
 } from "@sugabots/contracts";
 import { API_BASE_PATH } from "@sugabots/contracts/http";
 import { SessionAuthentication } from "@sugabots/core/authentication/session";
-import { BlobStore } from "@sugabots/core/blob-store/blob-store";
 import { ProjectAutomations } from "@sugabots/core/chats/automations/project-automations";
 import { AutomationRuns } from "@sugabots/core/chats/automations/runs";
 import { ChatEvents } from "@sugabots/core/chats/chat-events";
 import { ComputerSignIn } from "@sugabots/core/computers/computer-sign-in";
-import { layer as databaseLayer, query } from "@sugabots/core/database/database";
-import { EventOutbox } from "@sugabots/core/database/events/outbox";
+import { query } from "@sugabots/core/database/database";
 import {
 	automationTrigger,
 	bot as botTable,
@@ -27,17 +24,12 @@ import {
 	workspace,
 	workspaceDefaultModel,
 } from "@sugabots/core/database/schema";
-import { Email } from "@sugabots/core/email/email";
-import { Ids } from "@sugabots/core/ids/ids";
 import { automationsOperations } from "@sugabots/core/operations/automations/index";
 import type { MemberSession } from "@sugabots/core/principal";
 import { ModelProviderStore } from "@sugabots/core/providers/model-providers/model-provider-store";
-import { Egress } from "@sugabots/core/providers/network/egress";
 import { SearchProviderStore } from "@sugabots/core/providers/search-providers/search-provider-store";
-import { Secrets } from "@sugabots/core/secrets/secrets";
 import { ServerSettings } from "@sugabots/core/server-settings/server-settings";
 import { unimplemented } from "@sugabots/core/testing";
-import { processLayer } from "@sugabots/core/tiers";
 import { BotStore } from "@sugabots/core/workspaces/bots/bot-store";
 import { PersonalAssistants } from "@sugabots/core/workspaces/bots/personal-assistants";
 import { Membership } from "@sugabots/core/workspaces/membership/membership";
@@ -47,8 +39,8 @@ import { WorkspaceSetup } from "@sugabots/core/workspaces/workspace-setup/worksp
 import { userText } from "@sugabots/errors";
 import { Authentication } from "@sugabots/server/auth/authentication";
 import { and, eq, isNotNull, isNull } from "drizzle-orm";
-import { Effect, Layer, Schema } from "effect";
-import { ensureAccount, seedAccountsLayer } from "../accounts.ts";
+import { Console, Effect, Layer, Schema } from "effect";
+import { ensureAccount, seedAuthenticationLayer } from "../accounts.ts";
 import {
 	type AutomationRun,
 	type BotChatScene,
@@ -63,7 +55,7 @@ import { QUEUE_REPORT, QUEUE_REPORT_TITLE } from "./queue-report.ts";
 /**
  * Showcase seed: Fieldnote, a small company with the members, projects and
  * bots the website's screenshots and demo video show. Run it with
- * `bun run db:seed:showcase`, against a migrated database.
+ * `command(["showcase"])` (see `command.ts`).
  *
  * Everyone signs in with `PASSWORD`, and has an Unsplash portrait for a face.
  * Anita owns the workspace; sign in as her.
@@ -1255,23 +1247,23 @@ const seed = Effect.gen(function* () {
 
 	const ledgerRows = yield* fillLedger({ workspaceId, botIds });
 
-	console.log(`workspace ${WORKSPACE.slug}, owned by ${MEMBERS[OWNER].email}`);
-	console.log(
+	yield* Console.log(`workspace ${WORKSPACE.slug}, owned by ${MEMBERS[OWNER].email}`);
+	yield* Console.log(
 		`members: ${Object.values(MEMBERS)
 			.map((member) => member.email)
 			.join(", ")} (password: ${PASSWORD})`,
 	);
-	console.log(
+	yield* Console.log(
 		offered.length === 0
 			? "The workspace offers no models yet: connect providers in Settings, then run this again."
 			: `bots on: ${BOTS.map((bot) => `${bot.name} → ${chooseModel(bot, offered)}`).join(", ")}`,
 	);
-	console.log(
+	yield* Console.log(
 		chats === 0
 			? "chats already there"
 			: `chats: ${chats} projects' chats, bots' chats and automation runs written`,
 	);
-	console.log(
+	yield* Console.log(
 		ledgerRows === 0
 			? "usage history already there"
 			: `usage history: ${ledgerRows} model requests over ${LEDGER_DAYS} days`,
@@ -1583,7 +1575,8 @@ const WEEKEND_SHARE = 0.25;
 const MILLISECONDS_PER_DAY = 86_400_000;
 const WORKDAY_START_HOUR = 8;
 const WORKDAY_HOURS = 10;
-const LEDGER_INSERT_BATCH = 500;
+/** Rows per insert: each binds its 17 values, under the 100 a statement takes. */
+const LEDGER_INSERT_BATCH = 5;
 
 /**
  * Six weeks of the bots' model requests, quieter at weekends, so the Usage
@@ -1688,11 +1681,10 @@ function seededRandom(seed: number): () => number {
 	};
 }
 
-seed.pipe(
-	Effect.scoped,
+/** The showcase seed, over the server's infrastructure. */
+export const showcase = seed.pipe(
 	Effect.provide(
 		Layer.mergeAll(
-			Authentication.layer,
 			SessionAuthentication.layer,
 			ProjectStore.layer,
 			BotStore.layer,
@@ -1708,26 +1700,10 @@ seed.pipe(
 				]),
 			),
 		).pipe(
-			Layer.provideMerge(
-				Layer.mergeAll(
-					Secrets.layer,
-					// Leaving and deleting go through the bots' computers; the seed never makes one.
-					Egress.layer,
-					ComputerSignIn.none,
-					seedAccountsLayer,
-					// No server runs, so no stream follows a session to hear it end.
-					Layer.succeed(EventOutbox.Service, { publish: () => Effect.void }).pipe(processLayer),
-					BlobStore.layer,
-					Layer.succeed(Email.Service, Email.Service.of({ send: () => Effect.void })).pipe(
-						processLayer,
-					),
-				).pipe(
-					Layer.provideMerge(Ids.layer),
-					Layer.provideMerge(ServerSettings.layer),
-					Layer.provideMerge(databaseLayer),
-				),
-			),
+			Layer.provideMerge(seedAuthenticationLayer),
+			// Leaving and deleting go through the bots' computers; the seed never makes one.
+			Layer.provideMerge(ComputerSignIn.none),
 		),
 	),
-	NodeRuntime.runMain,
+	Effect.scoped,
 );

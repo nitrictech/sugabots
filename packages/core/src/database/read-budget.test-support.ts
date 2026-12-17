@@ -1,71 +1,32 @@
-import { sql } from "drizzle-orm";
-import { Effect } from "effect";
-import { SqlClient, Statement } from "effect/sql";
-import { query, type RunEffect, transaction } from "./database.ts";
-import { runOnPostgres, type TestInfrastructure } from "./testing.ts";
+import { type RunEffect, transaction } from "./database.ts";
+import { traceStorage } from "./sqlite.test-support.ts";
+import { runOnDatabase, type TestInfrastructure } from "./testing.ts";
 
 /**
- * Runs an Effect against the test database in one transaction, failing it if
- * it reads `budget` rows or more of any of `tables`, with the plans of its
- * queries on them: for a read that must not grow with rows it doesn't return,
- * such as other workspaces'.
+ * Bound work even when another workspace has thousands of matching rows.
+ * SQLite exposes full scan steps and virtual machine instructions per statement.
+ * The second bound also catches unbounded walks along an index, which do not
+ * count as full scans. Include all joins, subqueries and repeated statements.
  */
 export const withBoundedReads =
 	(tables: readonly string[], budget: number): RunEffect<TestInfrastructure> =>
-	(effect) =>
-		runOnPostgres(
-			transaction(
-				Effect.gen(function* () {
-					const before = new Map(
-						(yield* readsOf(tables)).map(({ relname, read }) => [relname, Number(read)]),
-					);
-					const reading = new RegExp(`\\b(?:from|join)\\s+"?(?:${tables.join("|")})\\b`, "i");
-					const queries: ReturnType<Statement.Statement<unknown>["compile"]>[] = [];
-					const result = yield* Effect.provideService(
-						effect,
-						Statement.CurrentTransformer,
-						(statement) => {
-							const compiled = statement.compile();
-							if (reading.test(compiled[0])) {
-								queries.push(compiled);
-							}
-							return Effect.succeed(statement);
-						},
-					);
-					const reads = (yield* readsOf(tables)).map(({ relname, read }) => ({
-						table: relname,
-						rows: Number(read) - (before.get(relname) ?? 0),
-					}));
-					if (reads.some(({ rows }) => rows >= budget)) {
-						const client = yield* SqlClient.SqlClient;
-						const plans = yield* Effect.all(
-							queries.map(([queryText, params]) =>
-								client.unsafe<{ "QUERY PLAN": string }>(
-									`explain (analyze, buffers, timing off) ${queryText}`,
-									params,
-								),
-							),
-						);
-						const formatted = plans.map((plan) => plan.map((row) => row["QUERY PLAN"]).join("\n"));
-						const counts = reads.map(({ table, rows }) => `${rows} ${table} rows`).join(", ");
-						throw new Error(
-							`Read ${counts}, expected fewer than ${budget} per table\n${formatted.join("\n\n")}`,
-						);
-					}
-					return result;
-				}),
-			),
-		);
-
-/** How many rows of each of `tables` the transaction has read so far. */
-const readsOf = (tables: readonly string[]) =>
-	query((db) =>
-		db.execute<{ relname: string; read: string }>(
-			sql`
-			select relname, seq_tup_read + idx_tup_fetch as read
-			from pg_stat_xact_user_tables
-			where schemaname = 'public' and relname = any(${sql.param(tables)}::text[])
-		`,
-			"objects",
-		),
-	);
+	async (effect, options) => {
+		const reading = new RegExp(`\\b(?:from|join)\\s+["\x60]?(?:${tables.join("|")})\\b`, "i");
+		let scans = 0;
+		let steps = 0;
+		const plans: Array<() => string> = [];
+		const result = await traceStorage.run({
+			statement(text, measure) {
+				if (!reading.test(text)) return;
+				const statement = measure();
+				scans += statement.scans;
+				steps += statement.steps;
+				plans.push(statement.plan);
+			}
+		}, () => runOnDatabase(transaction(effect), options));
+		const stepsPerRow = 40;
+		if (!plans.length) throw new Error("The search executed no measured statements");
+		if(scans >= budget || steps >= budget * stepsPerRow)
+			throw new Error(`SQLite used ${scans} full scan steps and ${steps} instructions for a ${budget} row budget\n${plans.map(plan=>plan()).join("\n\n")}`);
+		return result;
+	};

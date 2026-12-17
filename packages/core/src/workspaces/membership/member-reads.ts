@@ -1,8 +1,9 @@
-import { and, asc, eq, inArray, type SQL } from "drizzle-orm";
-import type { PgColumn } from "drizzle-orm/pg-core";
+import { and, asc, eq, type SQL } from "drizzle-orm";
+import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 import { Effect } from "effect";
 import { query } from "../../database/database.ts";
-import { bot, member, membership, project, workspace } from "../../database/schema.ts";
+import { bot, member, membership, project } from "../../database/schema.ts";
+import { among } from "../../database/sql.ts";
 import { isUuid } from "../../ids/ids.ts";
 
 /** The names of the members `memberIds` name, by id; a null id names nobody. */
@@ -12,10 +13,7 @@ export const memberNamesOf = (memberIds: ReadonlyArray<string | null>) => {
 		ids.length === 0
 			? Effect.succeed([])
 			: query((db) =>
-					db
-						.select({ id: member.id, name: member.name })
-						.from(member)
-						.where(inArray(member.id, ids)),
+					db.select({ id: member.id, name: member.name }).from(member).where(among(member.id, ids)),
 				),
 		(rows): ReadonlyMap<string, string> => new Map(rows.map((row) => [row.id, row.name])),
 	);
@@ -26,7 +24,7 @@ export const memberNamesOf = (memberIds: ReadonlyArray<string | null>) => {
  * `workspaceId` names, so the member joined through it is shown only while
  * they are still in the workspace.
  */
-export function membershipOf(workspaceId: PgColumn, memberId: PgColumn): SQL | undefined {
+export function membershipOf(workspaceId: SQLiteColumn, memberId: SQLiteColumn): SQL | undefined {
 	return and(
 		eq(membership.workspaceId, workspaceId),
 		eq(membership.memberId, memberId),
@@ -35,21 +33,13 @@ export function membershipOf(workspaceId: PgColumn, memberId: PgColumn): SQL | u
 }
 
 /**
- * Whether `memberId` can record a sign-in, read under a share of the workspace
- * lock. A departure waits for these sign-ins, and a sign-in that waits for a
- * departure sees its intent, the membership marked leaving, even while its
- * Personal Assistants' computers are being destroyed.
+ * Whether `memberId` can record a sign-in. Read in the sign-in's transaction,
+ * which the database runs alone, so a departure comes wholly before it, and
+ * the sign-in sees its intent, the membership marked leaving, even while its
+ * Personal Assistants' computers are being destroyed, or wholly after it.
  */
 export const inWorkspaceUnderMembershipLock = (workspaceId: string, memberId: string) =>
 	Effect.gen(function* () {
-		yield* query((db) =>
-			db
-				.select({ id: workspace.id })
-				.from(workspace)
-				.where(eq(workspace.id, workspaceId))
-				.for("share"),
-		);
-		// A statement of its own, so it reads what a removal that held the lock committed.
 		const [found] = yield* query((db) =>
 			db
 				.select({ id: membership.id })

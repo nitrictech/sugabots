@@ -6,7 +6,7 @@ import {
 	seedProject,
 	seedWorkspace,
 } from "../../authentication/seed.test-support.ts";
-import { closeDatabase, runOnPostgres, servedOnPostgres } from "../../database/testing.ts";
+import { closeDatabase, runOnDatabase, servedOnDatabase } from "../../database/testing.ts";
 import { unimplemented } from "../../testing.ts";
 import { Egress, type EgressHttpClient } from "../network/egress.ts";
 import { ConnectorSignIn } from "./connector-sign-in.ts";
@@ -69,7 +69,7 @@ async function signedInConnector(accessToken: string) {
 	const memberId = await seedMember(workspaceId, "owner");
 	const bot = await seedBot(workspaceId, { createdById: memberId });
 	const projectId = await seedProject(workspaceId, { leadBotId: bot.id, members: [memberId] });
-	const store = await servedOnPostgres(ConnectorStore.Service, ConnectorStore.layer);
+	const store = await servedOnDatabase(ConnectorStore.Service, ConnectorStore.layer);
 	const connector = await store.create(workspaceId, projectId, memberId, {
 		name: "OAuth connector",
 		url: serverUrl,
@@ -93,7 +93,7 @@ async function signedInConnector(accessToken: string) {
 }
 
 function clientsThrough(upstream: EgressHttpClient) {
-	return runOnPostgres(
+	return runOnDatabase(
 		Effect.flatMap(ConnectorSignIn.Service, (signIn) => signIn.clients).pipe(
 			Effect.provide(
 				ConnectorSignIn.layer.pipe(
@@ -104,7 +104,7 @@ function clientsThrough(upstream: EgressHttpClient) {
 	);
 }
 
-describe.skipIf(!process.env.DATABASE_URL)("refreshing a stored connector", () => {
+describe("refreshing a stored connector", () => {
 	afterAll(closeDatabase);
 
 	it("uses the retained client's registered callback when consent is needed again", async () => {
@@ -122,7 +122,7 @@ describe.skipIf(!process.env.DATABASE_URL)("refreshing a stored connector", () =
 		const signIn = ConnectorSignIn.layer.pipe(
 			Layer.provide(unimplemented(Egress.Service, { oauth: upstream })),
 		);
-		await runOnPostgres(
+		await runOnDatabase(
 			Effect.gen(function* () {
 				const service = yield* ConnectorSignIn.Service;
 				const result = yield* service.begin({

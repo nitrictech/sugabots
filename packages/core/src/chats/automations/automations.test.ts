@@ -15,7 +15,7 @@ import { WebhookRefused } from "@sugabots/contracts/errors/automations";
 import { ActionForbidden, ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import type { InputOf, RequestOperationName } from "@sugabots/contracts/operations";
 import { userText } from "@sugabots/errors";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { Context, Effect, Layer, type Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
@@ -41,8 +41,8 @@ import {
 	closeDatabase,
 	holdTransaction,
 	onDatabase,
-	onPostgres,
-	runOnPostgres,
+	databasePromises,
+	runOnDatabase,
 	waitUntilWaitingOnLocks,
 } from "../../database/testing.ts";
 import { createTestMember } from "../../database/workspace.test-support.ts";
@@ -69,7 +69,6 @@ import { LAST_REPLY_DESTINATION } from "./acceptance.ts";
 import {
 	AutomationTriggerConflict,
 	AutomationTriggerKindChanged,
-	lockTriggers,
 	TooManyAutomationTriggers,
 	WebhookDeliveryIdHeaderRejected,
 	WebhookSecretTooShort,
@@ -87,7 +86,7 @@ import type { Delivery } from "./webhook-auth.ts";
 
 type AutomationAddress = Pick<InputOf<"automations.update">, "projectId" | "automationId">;
 
-describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", async () => {
+describe("Automations, against SQLite", async () => {
 	const bus = EventBus.inProcess();
 	const services = await chatServicesForTests(bus);
 	const call = await servedOperations({ chats: services });
@@ -95,7 +94,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 	 * The operation registry over the same chat services, whose runs the cases
 	 * drive, and over nobody's accounts or email, which no case here reaches.
 	 */
-	const operations = await runOnPostgres(
+	const operations = await runOnDatabase(
 		Effect.provide(
 			Operations.Service,
 			operationsLayer.pipe(
@@ -132,7 +131,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 		const as =
 			<Name extends RequestOperationName>(name: Name) =>
 			async (input: InputOf<Name>) =>
-				runOnPostgres(operations[name](await signIn(memberId), input, aRequest()));
+				runOnDatabase(operations[name](await signIn(memberId), input, aRequest()));
 		return {
 			...createAndListAs(call, memberId),
 			update: (automation: AutomationAddress, changes: AutomationUpdate) =>
@@ -168,7 +167,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 		accept: async ({ triggerId, delivery }: { triggerId: string; delivery: Delivery }) => {
 			const refusedAsUndefined = (failure: unknown) =>
 				failure instanceof WebhookRefused ? undefined : Promise.reject(failure);
-			const principal = await runOnPostgres(auth.webhook.trigger(triggerId, delivery)).catch(
+			const principal = await runOnDatabase(auth.webhook.trigger(triggerId, delivery)).catch(
 				refusedAsUndefined,
 			);
 			if (!principal) return undefined;
@@ -178,7 +177,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 				),
 			);
 			const input = { triggerId, headers, payload: delivery.payload as Schema.Json };
-			const answer = await runOnPostgres(
+			const answer = await runOnDatabase(
 				operations["automations.webhook"](principal, input, aRequest()),
 			).catch(refusedAsUndefined);
 			if (!answer) return undefined;
@@ -188,8 +187,8 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 		},
 	};
 	const drive = runOver(services);
-	const runner = onPostgres(Context.get(services, AutomationRunner.Service));
-	const settlement = onPostgres({
+	const runner = databasePromises(Context.get(services, AutomationRunner.Service));
+	const settlement = databasePromises({
 		settleRun: Context.get(services, AutomationSettlement.Service).settleRun,
 	});
 	let workspaceId: string;
@@ -236,7 +235,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 			.find((listed) => listed.id === addressed.automationId)?.triggers;
 	/** Runs the scheduler once, as if it were `now`. */
 	const processDueAt = (now: Date) =>
-		runOnPostgres(
+		runOnDatabase(
 			Effect.gen(function* () {
 				yield* TestClock.setTime(now.getTime());
 				const triggerId = yield* auth.systemWork.nextDueRoutineId();
@@ -849,24 +848,6 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 		});
 	});
 
-	it("refuses a wrong webhook secret without waiting on the automation's other triggers", async () => {
-		const created = await automations.create(
-			{ projectId: ownProjectId },
-			{ name: "Busy", instructions: "Handle input.", triggers: [{ kind: "webhook" }] },
-		);
-		const holding = holdTransaction(lockTriggers(created.automation.id));
-		await holding.held;
-
-		// Answers while the triggers are still locked: a wait here would never end.
-		expect(
-			await webhooks.accept({
-				triggerId: firstTriggerOf(created).addressed.triggerId,
-				delivery: bearerDelivery("incorrect"),
-			}),
-		).toBeUndefined();
-		await holding.release();
-	});
-
 	it("keeps a secret replaced while its webhook is being edited", async () => {
 		const created = await automations.create(
 			{ projectId: ownProjectId },
@@ -1082,7 +1063,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 		expect(waiting?.state).toBe("queued");
 		await finishTurnsIn(first.execution.chatId);
 		expect(await settlement.settleRun(first.run)).toBe(true);
-		await runOnPostgres(releaseRun(first.run));
+		await runOnDatabase(releaseRun(first.run));
 		const third = await startRunning(runner, firstAutomation.automation.id);
 		expect(third.execution.id).toBe(accepted[1]?.runId);
 		const queued = await onDatabase((db) =>
@@ -1439,13 +1420,13 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 		await onDatabase((db) =>
 			db
 				.update(message)
-				.set({ createdAt: sql`timestamptz '2099-01-01 00:00:01+00'` })
+				.set({ createdAt: new Date("2099-01-01T00:00:01.000Z") })
 				.where(eq(message.id, question.id)),
 		);
 		await onDatabase((db) =>
 			db
 				.update(message)
-				.set({ createdAt: sql`timestamptz '2099-01-01 00:00:00.123456+00'` })
+				.set({ createdAt: new Date("2099-01-01T00:00:00.123Z") })
 				.where(eq(message.id, otherQuestion.id)),
 		);
 		await chats.setResolved({ chatId: newest.chatId, resolved: true });
@@ -1688,12 +1669,12 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 			const automation = await anAutomationWithARun();
 			const { prepared, pending } = await startAndParkRun(automation.automationId);
 			const holding = holdTransaction(
-				query((db) => db.select().from(turn).where(eq(turn.id, prepared.turnId)).for("update")),
+				query((db) => db.select().from(turn).where(eq(turn.id, prepared.turnId))),
 			);
 			await holding.held;
 
-			// A decision locks the turn's row first, as ending the turn does, so it
-			// waits rather than racing whatever holds it.
+			// A decision runs in a transaction of its own, so it waits rather than
+			// racing whatever holds the database.
 			let decided = false;
 			const deciding = asMember(call, memberId)
 				.decide({ toolCallId: pending.id, decision: "allow_once" })
@@ -1711,7 +1692,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 
 	async function startAndParkRun(automationId: string) {
 		const { execution } = await startRunning(runner, automationId);
-		const [run] = await runOnPostgres(runningTurns(execution.chatId));
+		const [run] = await runOnDatabase(runningTurns(execution.chatId));
 		if (!run) throw new Error("The run asked for no turn");
 		const prepared = await drive(prepareTurn(run));
 		const pending = await parkForApproval(prepared);

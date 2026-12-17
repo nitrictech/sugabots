@@ -9,7 +9,7 @@ import {
 } from "@sugabots/core/authentication/seed.test-support";
 import { BlobStore } from "@sugabots/core/blob-store/blob-store";
 import { bot } from "@sugabots/core/database/schema";
-import { closeDatabase, onDatabase, runOnPostgres } from "@sugabots/core/database/testing";
+import { closeDatabase, onDatabase, runOnDatabase } from "@sugabots/core/database/testing";
 import { Operations } from "@sugabots/core/operations/registry";
 import { operationsForTests } from "@sugabots/core/operations/testing";
 import { unimplemented } from "@sugabots/core/testing";
@@ -91,7 +91,7 @@ describe("chat file addresses with uppercase ids", () => {
 		});
 		expect(upload.status).toBe(201);
 		const { id: fileId } = (await upload.json()) as { id: string };
-		const blob = await runOnPostgres(
+		const blob = await runOnDatabase(
 			Effect.flatMap(BlobStore.Service, (store) =>
 				store.get(BlobStore.key("chats", chatId, "files", fileId)),
 			),

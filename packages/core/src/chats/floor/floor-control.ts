@@ -88,8 +88,7 @@ export const make = Effect.gen(function* () {
 				return true;
 			}
 			// Several may be active once a turn waiting for approval gives up its
-			// lane; the newest the member may steer is theirs. Their rows are
-			// locked by id, in the lock order (see `TurnStore`'s `lockedTurn`).
+			// lane; the newest the member may steer is theirs.
 			const working = yield* query((db) =>
 				db
 					.select({ id: turn.id, startedAt: turn.startedAt })
@@ -103,8 +102,7 @@ export const make = Effect.gen(function* () {
 							isNull(turn.endRequested),
 						),
 					)
-					.orderBy(asc(turn.id))
-					.for("update"),
+					.orderBy(asc(turn.id)),
 			);
 			// Sorted stably from newest id first, so turns started at once keep that order.
 			const newestFirst = working
@@ -133,9 +131,8 @@ export const make = Effect.gen(function* () {
 
 	/**
 	 * Gives the floor to the bots `requests` name, each on the message they
-	 * answer, in the lock order (see `TurnStore`'s `lockedTurn`): first each
-	 * bot's turn opening and turn rows, as a steer takes them, then each bot's
-	 * lane, as asking for a turn takes it, each by bot id.
+	 * answer, by bot id: first steering each bot's turn, then asking for a
+	 * turn in each bot's lane.
 	 */
 	const answerOrAsk = <P, C>(
 		requests: ReadonlyArray<Turns.TurnRequests.TurnRequest & { reason: FloorTurnReason }>,
@@ -189,7 +186,7 @@ export const make = Effect.gen(function* () {
 	/**
 	 * Asks for the hand-back of the bot that wrote `askingMessageId`, once it
 	 * is owed (see `Turns.handBackOwed`), in the caller's transaction, which
-	 * ended a helper's turn. The asking message is locked first, so of two
+	 * ended a helper's turn. Transactions run one at a time, so of two
 	 * helpers' turns ending at once, the second sees the first's end.
 	 * `endedHelperBotId` is the helper whose turn the caller's transaction
 	 * ended or gave up on. Only a reply a turn wrote asks for help, so a
@@ -205,8 +202,7 @@ export const make = Effect.gen(function* () {
 						turnId: message.turnId,
 					})
 					.from(message)
-					.where(eq(message.id, askingMessageId))
-					.for("no key update"),
+					.where(eq(message.id, askingMessageId)),
 			);
 			const askingBotId = asking?.botId;
 			if (!askingBotId || asking.turnId === null) return;
@@ -244,7 +240,6 @@ export const make = Effect.gen(function* () {
 				yield* handBackIfOwed(replied.triggerMessageId, reply.botId);
 			}
 			const mentioned = mentionedHandles(reply.content);
-			// In one order, so two replies asking the same helpers lock their rows and lanes alike.
 			const helpers = helpersAskedBy({
 				chatKind: replied.chatKind,
 				authorBotId: reply.botId,

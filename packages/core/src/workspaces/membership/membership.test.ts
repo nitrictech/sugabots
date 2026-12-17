@@ -29,14 +29,13 @@ import {
 	projectMember,
 	searchProvider,
 	workspaceDefaultModel,
-	workspace as workspaceTable,
 } from "../../database/schema.ts";
 import {
 	closeDatabase,
 	holdTransaction,
 	onDatabase,
-	runOnPostgres,
-	servedOnPostgres,
+	runOnDatabase,
+	servedOnDatabase,
 	waitUntilWaitingOnLocks,
 } from "../../database/testing.ts";
 import { createTestMember } from "../../database/workspace.test-support.ts";
@@ -68,10 +67,10 @@ const UNREACHABLE_URL = "http://127.0.0.1:9";
 /**
  * The workspace operations, called through the registry for members signed
  * in, over a migrated database, with the emails they send kept in `sent`.
- * Needs `DATABASE_URL`, and makes a fresh workspace per case so it can run
+ * It makes a fresh workspace per case so it can run
  * against a database with the dev seed in it.
  */
-describe.skipIf(!process.env.DATABASE_URL)("Membership, against Postgres", () => {
+describe("Membership", () => {
 	const sent: Email.Message[] = [];
 	let signIn: (memberId: string) => Promise<MemberSession>;
 
@@ -784,18 +783,12 @@ describe.skipIf(!process.env.DATABASE_URL)("Membership, against Postgres", () =>
 	});
 
 	/**
-	 * Holds the workspace's membership lock, as handing over ownership to
-	 * `newOwnerId` in progress does, and hands it over once released.
+	 * Holds a transaction, as handing over ownership to `newOwnerId` in progress
+	 * does, and hands it over once released.
 	 */
 	function holdHandingOverTo(workspaceId: string, newOwnerId: string) {
 		return holdTransaction(
-			query((db) =>
-				db
-					.select({ id: workspaceTable.id })
-					.from(workspaceTable)
-					.where(eq(workspaceTable.id, workspaceId))
-					.for("no key update"),
-			),
+			Effect.void,
 			query((db) =>
 				Effect.gen(function* () {
 					yield* db
@@ -867,7 +860,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Membership, against Postgres", () =>
 
 	it("keeps a workspace while its computers' provider can't be reached to destroy them", async () => {
 		const { ada, workspace } = await workspaceOfAda();
-		const provider = await runOnPostgres(
+		const provider = await runOnDatabase(
 			Effect.flatMap(ComputerProviderStore.Service, (providers) =>
 				providers.create(workspace.id, {
 					createdById: ada.id,
@@ -909,7 +902,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Membership, against Postgres", () =>
 		const { ada, workspace } = await workspaceOfAda();
 		const bob = await newMember("Bob");
 		const bobMembership = await join(workspace.id, ada.id, bob);
-		const provider = await runOnPostgres(
+		const provider = await runOnDatabase(
 			Effect.flatMap(ComputerProviderStore.Service, (providers) =>
 				providers.create(workspace.id, {
 					createdById: ada.id,
@@ -1012,67 +1005,6 @@ describe.skipIf(!process.env.DATABASE_URL)("Membership, against Postgres", () =>
 		).toHaveLength(1);
 	});
 
-	it("lets the workspace's projects be made while a membership's removal waits", async () => {
-		const { ada, workspace } = await workspaceOfAda();
-		const bob = await newMember("Bob");
-		const bobMembership = await join(workspace.id, ada.id, bob);
-		const [lead] = await onDatabase((db) =>
-			db
-				.insert(bot)
-				.values({
-					workspaceId: workspace.id,
-					name: "Lead",
-					handle: "lead",
-					color: "sky",
-					eyes: "pill",
-				})
-				.returning(),
-		);
-		if (!lead) throw new Error("The bot was not created");
-		// Holds Bob's membership, so his removal waits there with the workspace locked,
-		// before recording the departure.
-		const hold = holdTransaction(
-			query((db) =>
-				db
-					.select({ id: membership.id })
-					.from(membership)
-					.where(eq(membership.id, bobMembership.id))
-					.for("update"),
-			),
-		);
-		await hold.held;
-		const removed = run(ada.id, (m) =>
-			m.remove({ workspace: workspace.id, membershipId: bobMembership.id }),
-		);
-		await waitUntilWaitingOnLocks(1);
-
-		const made = onDatabase((db) =>
-			seedProject(db, {
-				workspaceId: workspace.id,
-				name: "Launch",
-				slug: `launch-${unique()}`,
-				leadBotId: lead.id,
-			}),
-		);
-		expect(
-			await Promise.race([
-				made.then(() => "made"),
-				waitUntilWaitingOnLocks(2).then(
-					() => "held up",
-					() => "never held up",
-				),
-			]),
-		).toBe("made");
-
-		await hold.release();
-		await removed;
-		expect(
-			await onDatabase((db) =>
-				db.select().from(membership).where(eq(membership.id, bobMembership.id)),
-			),
-		).toEqual([]);
-	});
-
 	it("lets somebody who created a project leave, and keeps the project", async () => {
 		const { ada, workspace } = await workspaceOfAda();
 		const bob = await newMember("Bob");
@@ -1149,9 +1081,9 @@ describe.skipIf(!process.env.DATABASE_URL)("Membership, against Postgres", () =>
 		let connectors: Awaited<ReturnType<typeof servedConnectors>>;
 		let modelProviders: Awaited<ReturnType<typeof servedModelProviders>>;
 
-		const servedConnectors = () => servedOnPostgres(ConnectorStore.Service, ConnectorStore.layer);
+		const servedConnectors = () => servedOnDatabase(ConnectorStore.Service, ConnectorStore.layer);
 		const servedModelProviders = () =>
-			servedOnPostgres(ModelProviderStore.Service, ModelProviderStore.layer);
+			servedOnDatabase(ModelProviderStore.Service, ModelProviderStore.layer);
 
 		beforeAll(async () => {
 			connectors = await servedConnectors();
@@ -1181,7 +1113,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Membership, against Postgres", () =>
 		}
 
 		const shownConnectors = (workspaceId: string, projectId: string) =>
-			runOnPostgres(
+			runOnDatabase(
 				Effect.flatMap(Secrets.Service, (cipher) => connectorsIn(workspaceId, projectId, cipher)),
 			);
 
@@ -1252,10 +1184,10 @@ describe.skipIf(!process.env.DATABASE_URL)("Membership, against Postgres", () =>
 						.set({ pauseAfterFailuresPendingAt: new Date() })
 						.where(eq(automation.id, pending)),
 				);
-				const auth = await runOnPostgres(
+				const auth = await runOnDatabase(
 					Effect.provide(SystemWorkAuthentication.Service, SystemWorkAuthentication.layer),
 				);
-				const alreadyDue = await runOnPostgres(auth.dueRoutine(ownRoutine));
+				const alreadyDue = await runOnDatabase(auth.dueRoutine(ownRoutine));
 				const { actorId, operation } = depart(departing);
 
 				expect(await run(actorId, operation)).toEqual({ cleanupPending: false });
@@ -1276,7 +1208,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Membership, against Postgres", () =>
 					pauseAfterFailuresPendingAt: null,
 					pausedAfterFailuresAt: null,
 				});
-				await expect(runOnPostgres(auth.dueRoutine(ownRoutine))).rejects.toMatchObject({
+				await expect(runOnDatabase(auth.dueRoutine(ownRoutine))).rejects.toMatchObject({
 					_tag: "StoredWorkGone",
 				});
 				const call = await servedOperations();
@@ -1284,7 +1216,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Membership, against Postgres", () =>
 					await call(alreadyDue, "automations.runDueRoutine", { triggerId: ownRoutine }),
 				).toBeUndefined();
 
-				const sharedWork = await runOnPostgres(auth.dueRoutine(sharedRoutine));
+				const sharedWork = await runOnDatabase(auth.dueRoutine(sharedRoutine));
 				expect(
 					await call(sharedWork, "automations.runDueRoutine", { triggerId: sharedRoutine }),
 				).toMatchObject({
@@ -1301,7 +1233,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Membership, against Postgres", () =>
 		);
 
 		const shownProviders = async (workspaceId: string) => {
-			const providers = await runOnPostgres(providersIn(workspaceId));
+			const providers = await runOnDatabase(providersIn(workspaceId));
 			return (builtIn: string) => providers.find((one) => one.builtIn === builtIn);
 		};
 
@@ -1322,26 +1254,15 @@ describe.skipIf(!process.env.DATABASE_URL)("Membership, against Postgres", () =>
 		};
 
 		/**
-		 * Holds the workspace's membership lock with `memberId`'s membership
-		 * deleted, as their removal in progress does, and commits once released.
+		 * Holds a transaction with `memberId`'s membership deleted, as their
+		 * removal in progress does, and commits once released.
 		 */
 		function holdRemovingUnderLock(workspaceId: string, memberId: string) {
 			return holdTransaction(
-				Effect.andThen(
-					query((db) =>
-						db
-							.select({ id: workspaceTable.id })
-							.from(workspaceTable)
-							.where(eq(workspaceTable.id, workspaceId))
-							.for("no key update"),
-					),
-					query((db) =>
-						db
-							.delete(membership)
-							.where(
-								and(eq(membership.workspaceId, workspaceId), eq(membership.memberId, memberId)),
-							),
-					),
+				query((db) =>
+					db
+						.delete(membership)
+						.where(and(eq(membership.workspaceId, workspaceId), eq(membership.memberId, memberId))),
 				),
 			);
 		}

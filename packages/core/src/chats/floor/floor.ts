@@ -8,7 +8,7 @@ import {
 	mentionsOnlyMembers,
 } from "@sugabots/contracts";
 import { eq, sql } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
+import { alias } from "drizzle-orm/sqlite-core";
 import { Effect } from "effect";
 import { membersReachingProject } from "../../authorization/access.ts";
 import type { Executor, QueryFailure } from "../../database/database.ts";
@@ -100,22 +100,25 @@ export const loadFloorScope = Effect.fn("Floor.loadFloorScope")(function* (
 		.select({
 			chatKind: placedChat.kind,
 			leadBotId: sql<string | null>`coalesce(${automationRun.botId}, ${project.leadBotId})`,
-			mentionableBots: sql<Array<{ id: string; handle: string; hasModel: boolean }>>`(
-				select coalesce(json_agg(json_build_object('id', ${bot.id}, 'handle', ${bot.handle}, 'hasModel', ${bot.model} is not null)), '[]'::json)
+			mentionableBots: sql`(
+				select json_group_array(json_object('id', ${bot.id}, 'handle', ${bot.handle}, 'hasModel', json(iif(${bot.model} is not null, 'true', 'false'))))
 				from ${bot}
 				where ${inProject(placedChat.projectId)}
-			)`,
+			)`.mapWith(
+				(bots: unknown): Array<{ id: string; handle: string; hasModel: boolean }> =>
+					JSON.parse(String(bots)),
+			),
 			// Not only those who reach the project: members who left it stay in its
 			// chats, and can still be mentioned there.
-			membersNames: sql<string[]>`(
-				select coalesce(json_agg(${member.name}), '[]'::json)
+			membersNames: sql`(
+				select json_group_array(${member.name})
 				from ${member}
 				where ${member.id} in (
 					${membersReachingProject(placedChat.projectId)}
 					union
 					select ${chatParticipant.memberId} from ${chatParticipant} where ${chatParticipant.chatId} = ${placedChat.id}
 				)
-			)`,
+			)`.mapWith((names: unknown): string[] => JSON.parse(String(names))),
 			repliedToBotId: sql<string | null>`(${db
 				.select({ authorBotId: repliedTo.authorBotId })
 				.from(message)
@@ -163,11 +166,13 @@ export const loadRepliedTurn = Effect.fn("Floor.loadRepliedTurn")(function* (
 			askedByAutomation: turn.askedByAutomation,
 			triggerMessageId: turn.triggerMessageId,
 			chatKind: placedChat.kind,
-			modelledBots: sql<Array<{ id: string; handle: string }>>`(
-				select coalesce(json_agg(json_build_object('id', ${bot.id}, 'handle', ${bot.handle})), '[]'::json)
+			modelledBots: sql`(
+				select json_group_array(json_object('id', ${bot.id}, 'handle', ${bot.handle}))
 				from ${bot}
 				where ${inProject(placedChat.projectId)} and ${bot.model} is not null
-			)`,
+			)`.mapWith(
+				(bots: unknown): Array<{ id: string; handle: string }> => JSON.parse(String(bots)),
+			),
 		})
 		.from(turn)
 		.innerJoin(placedChat, eq(placedChat.id, turn.chatId))

@@ -35,7 +35,7 @@ import { SessionAuthentication } from "../authentication/session.ts";
 import { SystemWorkAuthentication } from "../authentication/system-work.ts";
 import { TurnAuthentication } from "../authentication/turn.ts";
 import { WebhookAuthentication } from "../authentication/webhook.ts";
-import { runOnPostgres, type TestInfrastructure } from "../database/testing.ts";
+import { runOnDatabase, type TestInfrastructure } from "../database/testing.ts";
 import { FilePages } from "../files/pages.ts";
 import type { Principal } from "../principal.ts";
 import { Secrets } from "../secrets/secrets.ts";
@@ -146,7 +146,7 @@ export async function buildWorld(): Promise<World> {
 
 /** The authenticators, which build every principal the tests use. */
 export async function authenticators() {
-	return runOnPostgres(
+	return runOnDatabase(
 		Effect.all({
 			session: Effect.provide(SessionAuthentication.Service, SessionAuthentication.layer),
 			turn: Effect.provide(TurnAuthentication.Service, TurnAuthentication.layer),
@@ -172,11 +172,11 @@ export async function signedIn(
 ) {
 	const sessions =
 		sessionAuth ??
-		(await runOnPostgres(
+		(await runOnDatabase(
 			Effect.provide(SessionAuthentication.Service, SessionAuthentication.layer),
 		));
 	const { token } = await seedSession(memberId, expiresInSeconds);
-	return runOnPostgres(
+	return runOnDatabase(
 		sessions
 			.authenticate(new Headers({ authorization: `Bearer ${token}` }))
 			.pipe(Effect.provideService(SessionAuthentication.Cookies, noCookie)),
@@ -192,12 +192,12 @@ export function principals(auth: Authenticators) {
 		/** `botId` answering a message `askerId` writes in `chatId`. */
 		botFor: async (askerId: string, botId: string, chatId: string) => {
 			const turnId = await seedTurnAnswering(chatId, botId, { member: askerId });
-			const principal = await runOnPostgres(auth.turn.authenticate(turnId));
+			const principal = await runOnDatabase(auth.turn.authenticate(turnId));
 			if (principal._tag !== "BotForAsker") throw new Error("Expected a bot acting for its asker");
 			return principal;
 		},
 		/** The principal of the turn `turnId`. */
-		turn: (turnId: string) => runOnPostgres(auth.turn.authenticate(turnId)),
+		turn: (turnId: string) => runOnDatabase(auth.turn.authenticate(turnId)),
 		/** `botId` in a new run of an automation of `projectId`, started as `startedBy` says. */
 		run: async (
 			workspaceId: string,
@@ -208,7 +208,7 @@ export function principals(auth: Authenticators) {
 			const automationId = await seedAutomation(workspaceId, projectId);
 			const run = await seedRun(workspaceId, automationId, botId, startedBy);
 			const turnId = await seedTurn(run.chat, botId, run.triggerMessage, { reason: "automation" });
-			return { principal: await runOnPostgres(auth.turn.authenticate(turnId)), run, turnId };
+			return { principal: await runOnDatabase(auth.turn.authenticate(turnId)), run, turnId };
 		},
 		/** A call to a webhook trigger, left without a secret, of an automation of `projectId`. */
 		webhook: async (workspaceId: string, projectId: string) => {
@@ -219,20 +219,20 @@ export function principals(auth: Authenticators) {
 				{ kind: "bearer" },
 				null,
 			);
-			return runOnPostgres(
+			return runOnDatabase(
 				auth.webhook.trigger(triggerId, { headers: {}, body: new Uint8Array(), payload: {} }),
 			);
 		},
 		/** Compacting `chatId`, as a stored request from a reply of `botId` there asks. */
 		compaction: async (chatId: string, botId: string) => {
 			const reply = await seedMessage(chatId, { bot: botId });
-			return runOnPostgres(auth.systemWork.compaction({ chatId, botId, sourceMessageId: reply }));
+			return runOnDatabase(auth.systemWork.compaction({ chatId, botId, sourceMessageId: reply }));
 		},
 		/** Putting the computer of `projectId` to sleep. */
 		computerSleep: async (workspaceId: string, projectId: string) => {
 			const computerId = await seedComputer(workspaceId, projectId);
 			return {
-				principal: await runOnPostgres(auth.systemWork.computerSleep(computerId)),
+				principal: await runOnDatabase(auth.systemWork.computerSleep(computerId)),
 				computerId,
 			};
 		},
@@ -243,7 +243,7 @@ export function principals(auth: Authenticators) {
 				JSON.stringify({ fileId: pageId, memberId, version: 1, expiresAt: Date.now() + 60_000 }),
 				FilePages.SECRET_PURPOSE,
 			);
-			return runOnPostgres(auth.page.open(token));
+			return runOnDatabase(auth.page.open(token));
 		},
 	};
 }
@@ -255,7 +255,7 @@ export function principals(auth: Authenticators) {
 export const outcome = <A, E extends { readonly _tag: string }>(
 	effect: Effect.Effect<A, E, TestInfrastructure>,
 ): Promise<"ok" | E["_tag"]> =>
-	runOnPostgres(
+	runOnDatabase(
 		effect.pipe(
 			Effect.as("ok" as const),
 			Effect.catch((failure: E) => Effect.succeed(failure._tag)),

@@ -30,7 +30,7 @@ interface DepartingMember {
  */
 export interface Interface {
 	/**
-	 * For a member going from the workspace, under its membership lock in the
+	 * For a member going from the workspace, in the
 	 * transaction that takes their membership away. Fails with
 	 * `SubscriptionInUse`, changing nothing, while any of its model providers
 	 * signs in with their subscription. Otherwise signs out the connectors they

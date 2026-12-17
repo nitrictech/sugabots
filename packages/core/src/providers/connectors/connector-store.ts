@@ -11,7 +11,7 @@ import {
 	UnknownConnectorTool,
 } from "@sugabots/contracts/errors/connectors";
 import type { UserText } from "@sugabots/errors";
-import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import { Context, DateTime, Effect, Layer, Order } from "effect";
 import stringify from "fast-json-stable-stringify";
 import { query, queryCatching, serviceOperations, transaction } from "../../database/database.ts";
@@ -25,6 +25,7 @@ import {
 	projectBotConnector,
 	type ToolAccess,
 } from "../../database/schema.ts";
+import { nowMs, outerColumn, UUID_V7_SQL } from "../../database/sql.ts";
 import type { MemberSession } from "../../principal.ts";
 import { Secrets } from "../../secrets/secrets.ts";
 import { processLayer, Tier } from "../../tiers.ts";
@@ -83,8 +84,9 @@ export interface Interface {
 	 * on again, and `installedById`, the member who installed it there when the
 	 * account is their own; answers whether it was recorded. An installation
 	 * that is a member's is recorded only while they are in the workspace, read
-	 * under its membership lock, so one that lands during their removal waits
-	 * for it and is refused, or is forgotten by it.
+	 * in the same transaction, which the database runs alone, so one that lands
+	 * during their removal comes wholly before it, and is forgotten by it, or
+	 * wholly after, and is refused.
 	 */
 	readonly installed: (
 		workspaceId: string,
@@ -102,7 +104,7 @@ export interface Interface {
 	) => Effect.Effect<readonly ForgottenInstallation[]>;
 	/**
 	 * Changes a GitHub connector's repositories to what `change` makes of
-	 * them, with the connector locked meanwhile, so two changes made at once
+	 * them, read and written in one transaction, so two changes made at once
 	 * both land. A change to which repositories it has, not only to how they
 	 * are written, is a change of configuration. Answers the repositories as
 	 * they now are, or undefined for no such GitHub connector.
@@ -211,8 +213,9 @@ export interface Interface {
 	 * it saved, or undefined when it was refused:
 	 *
 	 * - a sign-in's tokens are saved only while the member who finished it is
-	 *   in the workspace, read under its membership lock, so one that finishes
-	 *   during their removal waits for it and is refused, or is signed out by it;
+	 *   in the workspace, read in the same transaction, so one that finishes
+	 *   during their removal comes wholly before it, and is signed out by it, or
+	 *   wholly after, and is refused;
 	 * - anything else, such as refreshed tokens or the start of a sign-in, is
 	 *   saved only while the record is still the version it was built from, so
 	 *   nothing read before a sign-out writes the signed-out tokens back.
@@ -330,7 +333,7 @@ export const make = Effect.gen(function* () {
 						fingerprint === undefined
 							? undefined
 							: sql`case
-								when ${connector.toolDefinitionsFingerprint} is distinct from ${fingerprint}
+								when ${connector.toolDefinitionsFingerprint} is not ${fingerprint}
 								then ${connector.configurationRevision} + 1 else ${connector.configurationRevision} end`,
 					updatedAt: test ? undefined : sql`${connector.updatedAt}`,
 				})
@@ -472,12 +475,7 @@ export const make = Effect.gen(function* () {
 							eq(connector.kind, "github"),
 						);
 						const [row] = yield* query((db) =>
-							db
-								.select({ settings: connector.settings })
-								.from(connector)
-								.where(where)
-								.limit(1)
-								.for("update"),
+							db.select({ settings: connector.settings }).from(connector).where(where).limit(1),
 						);
 						const settings = row?.settings;
 						if (!settings) return undefined;
@@ -529,8 +527,7 @@ export const make = Effect.gen(function* () {
 									.select({ kind: connector.kind, url: connector.url, names: listedToolNames })
 									.from(connector)
 									.where(ofProject)
-									.limit(1)
-									.for("update"),
+									.limit(1),
 							);
 							if (!current) return undefined;
 							moved = changesAddress(changes.url, current.url);
@@ -567,7 +564,7 @@ export const make = Effect.gen(function* () {
 										oauthState: moved ? null : undefined,
 										signedInById: moved ? null : undefined,
 										toolAccess: chosen
-											? sql`${connector.toolAccess} || ${JSON.stringify(chosen)}::jsonb`
+											? sql`json_patch(${connector.toolAccess}, ${JSON.stringify(chosen)})`
 											: undefined,
 										configurationRevision: configurationChanged
 											? sql`${connector.configurationRevision} + 1`
@@ -615,15 +612,11 @@ export const make = Effect.gen(function* () {
 				"setOnInProject",
 				transaction(
 					Effect.gen(function* () {
-						// The connector before its row in the project, the order deleting the
-						// connector takes them in; shared, so its address can't change until
-						// this commits.
 						const [current] = yield* query((db) =>
 							db
 								.select({ addressRevision: connector.addressRevision })
 								.from(connector)
-								.where(and(eq(connector.id, connectorId), eq(connector.workspaceId, workspaceId)))
-								.for("share"),
+								.where(and(eq(connector.id, connectorId), eq(connector.workspaceId, workspaceId))),
 						);
 						if (!current) return;
 						if (!on) {
@@ -645,8 +638,7 @@ export const make = Effect.gen(function* () {
 							db
 								.select({ botId: projectBot.botId })
 								.from(projectBot)
-								.where(and(eq(projectBot.projectId, projectId), eq(projectBot.botId, botId)))
-								.for("key share"),
+								.where(and(eq(projectBot.projectId, projectId), eq(projectBot.botId, botId))),
 						);
 						if (!placed) return yield* new ConnectorNotFound();
 						const turnedOn = { botId, addressRevision };
@@ -768,14 +760,17 @@ export const make = Effect.gen(function* () {
 						db
 							.update(connector)
 							.set({
-								oauthExchangeId: sql`uuidv7()`,
-								oauthExchangeUntil: sql`clock_timestamp() + ${OAUTH_EXCHANGE_CLAIM_MS} * interval '1 millisecond'`,
+								oauthExchangeId: sql.raw(`(${UUID_V7_SQL})`),
+								oauthExchangeUntil: sql`${nowMs} + ${OAUTH_EXCHANGE_CLAIM_MS}`,
 								updatedAt: sql`${connector.updatedAt}`,
 							})
 							.where(
 								and(
 									target,
-									sql`coalesce(${connector.oauthExchangeUntil}, '-infinity') <= clock_timestamp()`,
+									or(
+										isNull(connector.oauthExchangeUntil),
+										lte(connector.oauthExchangeUntil, nowMs),
+									),
 								),
 							)
 							.returning({ id: connector.oauthExchangeId }),
@@ -875,12 +870,12 @@ export const make = Effect.gen(function* () {
 									and(
 										eq(connector.id, connectorId),
 										eq(connector.workspaceId, workspaceId),
-										sql`${connector.oauthEncrypted} is not distinct from ${save.version}`,
+										sql`${connector.oauthEncrypted} is ${save.version}`,
 										save.claim === undefined
 											? undefined
 											: and(
 													eq(connector.oauthExchangeId, save.claim.id),
-													sql`${connector.oauthExchangeUntil} > clock_timestamp()`,
+													gt(connector.oauthExchangeUntil, nowMs),
 												),
 									),
 								)
@@ -930,8 +925,7 @@ export const make = Effect.gen(function* () {
 										eq(connector.kind, "github"),
 										eq(connector.installedById, memberId),
 									),
-								)
-								.for("update"),
+								),
 						);
 						const forgotten: ForgottenInstallation[] = [];
 						for (const { id, settings, appCredentialEncrypted } of installed) {
@@ -1044,7 +1038,10 @@ function gitHubAppUrl(slug: string) {
 }
 
 /** The names of the tools the server listed when last asked, leaving their descriptions in the database. */
-const listedToolNames = sql<string[]>`jsonb_path_query_array(${connector.tools}, '$[*].name')`;
+const listedToolNames =
+	sql<string>`(select json_group_array(json_extract(listed.value, '$.name')) from json_each(${outerColumn(connector.tools)}) as listed)`.mapWith(
+		(text: string): string[] => JSON.parse(text),
+	);
 
 /**
  * The choices `changes` makes: `access` for every tool the server listed, or
@@ -1168,7 +1165,7 @@ const recordInstallation = (
 				url: `https://github.com/${account}`,
 				addressRevision: addressRevisionAfter(`https://github.com/${account}`),
 				// Merged in SQL, so the app's own settings are kept as they are.
-				settings: sql`${connector.settings} || ${JSON.stringify({ installationId, account })}::jsonb`,
+				settings: sql`json_patch(${connector.settings}, ${JSON.stringify({ installationId, account })})`,
 				installedById,
 				configurationRevision: sql`${connector.configurationRevision} + 1`,
 			})

@@ -11,6 +11,7 @@ import {
 	NotBotMember,
 	PersonalVisibilityFixed,
 } from "@sugabots/contracts/errors/bots";
+import { ComputerUnavailable } from "@sugabots/contracts/errors/computers";
 import {
 	AdministratorInEveryProject,
 	NotInProject,
@@ -19,11 +20,10 @@ import {
 } from "@sugabots/contracts/errors/projects";
 import { ActionForbidden, ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import type { InputOf, RequestOperationName } from "@sugabots/contracts/operations";
-import { and, eq, isNotNull, sql } from "drizzle-orm";
+import { and, eq, isNotNull } from "drizzle-orm";
 import { Effect } from "effect";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { seedModelProvider, seedProjectChat } from "../../authentication/seed.test-support.ts";
-import { ProjectComputers } from "../../computers/project-computers.ts";
 import { recordingFirstComputer } from "../../computers/testing.ts";
 import { query } from "../../database/database.ts";
 import {
@@ -42,7 +42,7 @@ import {
 	holdTransaction,
 	onDatabase,
 	type Promised,
-	servedOnPostgres,
+	servedOnDatabase,
 	waitUntilWaitingOnLocks,
 } from "../../database/testing.ts";
 import {
@@ -56,7 +56,7 @@ import { authenticators, principals } from "../../proofs/world.test-support.ts";
 import { LeadsProjects } from "./project-leads.ts";
 import { ProjectStore } from "./project-store.ts";
 
-describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
+describe("projects", () => {
 	let repository: Promised<ProjectStore.Interface>;
 	let callOperation: CallOperation;
 	let signIn: (memberId: string) => Promise<MemberSession>;
@@ -72,7 +72,7 @@ describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
 	let otherLeadId: string;
 
 	beforeAll(async () => {
-		repository = await servedOnPostgres(ProjectStore.Service, ProjectStore.layer);
+		repository = await servedOnDatabase(ProjectStore.Service, ProjectStore.layer);
 		callOperation = await servedOperations();
 		const signedIn = principals(await authenticators());
 		signIn = (memberId) => signedIn.member(memberId);
@@ -858,11 +858,8 @@ describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
 			const made = await create(adminId, { name: "Suga", slug: "suga" });
 			const triage = await aBot(adminId, "Triage");
 			await repository.addBot(workspaceId, made.id, triage.id);
-			// Stalls the new lead's write after the choice has found Triage among
-			// the project's bots, without stopping anything from locking its row.
-			const projectWrites = holdTransaction(
-				query((db) => db.execute(sql`lock table ${project} in share mode`)),
-			);
+			// Holds the database, so the choice and then the removal wait their turns.
+			const projectWrites = holdTransaction(Effect.void);
 			await projectWrites.held;
 
 			const choosing = repository.update(workspaceId, made.id, { leadBotId: triage.id });
@@ -1224,6 +1221,10 @@ describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
 				db.select({ id: computer.id }).from(computer).where(eq(computer.projectId, projectId)),
 			);
 
+		// No read interleaves with the recording's transaction, so the deletion
+		// finds the computer once it commits and, unable to reach its unconfigured
+		// provider, keeps everything. A computer recorded after that read is
+		// refused by the deletion's own transaction as made meanwhile.
 		it("keeps the project, and its computer's record", async () => {
 			const made = await create(adminId, { name: "Suga", slug: "suga" });
 			const recording = await recordingFirstComputerOf(made.id);
@@ -1232,7 +1233,7 @@ describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
 			await waitUntilWaitingOnLocks(1);
 			await recording.release();
 
-			await expect(removing).rejects.toBeInstanceOf(ProjectComputers.ComputerMadeMeanwhile);
+			await expect(removing).rejects.toBeInstanceOf(ComputerUnavailable);
 			expect(await computersOf(made.id)).toHaveLength(1);
 		});
 
@@ -1248,7 +1249,7 @@ describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
 			await waitUntilWaitingOnLocks(1);
 			await recording.release();
 
-			await expect(removing).rejects.toBeInstanceOf(ProjectComputers.ComputerMadeMeanwhile);
+			await expect(removing).rejects.toBeInstanceOf(ComputerUnavailable);
 			expect(await computersOf(own.id)).toHaveLength(1);
 		});
 	});

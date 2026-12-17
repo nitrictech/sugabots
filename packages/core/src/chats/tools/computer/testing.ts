@@ -5,7 +5,7 @@ import { ComputerSignIn } from "../../../computers/computer-sign-in.ts";
 import type { ProjectComputers } from "../../../computers/project-computers.ts";
 import { localComputerEgress, recordingIds } from "../../../computers/testing.ts";
 import type { Database } from "../../../database/database.ts";
-import { runOnPostgres } from "../../../database/testing.ts";
+import { runOnDatabase } from "../../../database/testing.ts";
 import {
 	copyChatFile,
 	readFile,
@@ -40,7 +40,7 @@ export async function stepOnComputer(
 	turn: TurnComputers.Turn,
 	scope: Scope.Scope,
 ) {
-	const step = await runOnPostgres(Scope.provide(scope)(computers.forStep(principal, turn)));
+	const step = await runOnDatabase(Scope.provide(scope)(computers.forStep(principal, turn)));
 	const call = async <Name extends WorkOnComputer>(
 		name: Name,
 		input: InputOf<Name>,
@@ -49,7 +49,7 @@ export async function stepOnComputer(
 			name
 		].run(principal, input as never, { kind: "request" });
 		return {
-			...(await runOnPostgres(Effect.provideService(called, TurnComputers.Service, computers))),
+			...(await runOnDatabase(Effect.provideService(called, TurnComputers.Service, computers))),
 		};
 	};
 	return { step, call };
@@ -62,9 +62,9 @@ export async function destroyWorkspaceComputers(
 	workspaceId: string,
 	computers: ProjectComputers.Interface,
 ) {
-	const providers = await runOnPostgres(
+	const providers = await runOnDatabase(
 		Effect.provide(ComputerProviderStore.Service, ComputerProviderStore.layer),
 	);
-	const provider = await runOnPostgres(providers.enabled(workspaceId));
-	if (provider) await runOnPostgres(computers.destroyAllMadeBy(workspaceId, provider));
+	const provider = await runOnDatabase(providers.enabled(workspaceId));
+	if (provider) await runOnDatabase(computers.destroyAllMadeBy(workspaceId, provider));
 }

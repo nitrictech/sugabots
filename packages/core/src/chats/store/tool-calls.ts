@@ -1,8 +1,9 @@
 import type { ToolCallPart } from "@sugabots/contracts";
-import { eq, inArray } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import type { Executor } from "../../database/database.ts";
 import { member, type ToolCallRow, toolCall } from "../../database/schema.ts";
+import { among } from "../../database/sql.ts";
 import { approversOf } from "../tools/approvers.ts";
 
 /**
@@ -27,7 +28,7 @@ export const loadToolCallParts = Effect.fn("ToolCalls.loadToolCallParts")(functi
 		.select({ call: toolCall, decidedByName: member.name })
 		.from(toolCall)
 		.leftJoin(member, eq(member.id, toolCall.decidedById))
-		.where(inArray(toolCall.messageId, [...messageIds]))
+		.where(among(toolCall.messageId, messageIds))
 		.orderBy(toolCall.startedAt, toolCall.id);
 	for (const { call, decidedByName } of rows) {
 		const parts = byMessage.get(call.messageId) ?? [];

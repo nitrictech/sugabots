@@ -2,7 +2,9 @@ import { API_BASE_PATH } from "@sugabots/contracts/http";
 import { Accounts } from "@sugabots/core/accounts/accounts";
 import { query } from "@sugabots/core/database/database";
 import { member } from "@sugabots/core/database/schema";
+import { Email } from "@sugabots/core/email/email";
 import { ServerSettings } from "@sugabots/core/server-settings/server-settings";
+import { processLayer } from "@sugabots/core/tiers";
 import { Authentication } from "@sugabots/server/auth/authentication";
 import { eq } from "drizzle-orm";
 import { ConfigProvider, Effect, Layer } from "effect";
@@ -65,12 +67,24 @@ const signUp = (seed: SeedMember) =>
 	});
 
 /** Whoever may sign up and whether they must verify is the server's to configure, so a seed configures its own. */
-export const seedAccountsLayer = Accounts.layer.pipe(
+const seedAccountsLayer = Accounts.layer.pipe(
 	Layer.provide(
 		ConfigProvider.layer(
 			ConfigProvider.fromEnv({
 				env: { SIGNUP_MODE: "open", REQUIRE_EMAIL_VERIFICATION: "false" },
 			}),
 		),
+	),
+);
+
+/**
+ * Sign-up and sign-in as a seed does them: open to anybody, with nothing to
+ * verify, and sending no email. Better-auth mails a link on every sign-up, and
+ * the seeds' addresses belong to nobody.
+ */
+export const seedAuthenticationLayer = Authentication.layer.pipe(
+	Layer.provideMerge(seedAccountsLayer),
+	Layer.provide(
+		Layer.succeed(Email.Service, Email.Service.of({ send: () => Effect.void })).pipe(processLayer),
 	),
 );

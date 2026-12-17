@@ -1,3 +1,4 @@
+import { PhotonImage } from "@cf-wasm/photon";
 import type { FileImageType } from "@sugabots/contracts";
 import type { FileImageIds } from "@sugabots/contracts/http";
 import type { Frame } from "@sugabots/contracts/slide-geometry";
@@ -6,12 +7,11 @@ import { Effect } from "effect";
 import { imageSize } from "image-size";
 import JSZip from "jszip";
 import { SaxesParser } from "saxes";
-import sharp from "sharp";
 import { getDocumentProxy } from "unpdf";
 import { describe, expect, it } from "vitest";
+import { testDrawing } from "./drawing.test-support.ts";
 import { type KeptBytes, keptImagesOf, officeFileOf, writtenBy } from "./exports.test-support.ts";
 import { pdfFileOf } from "./pdf.ts";
-import { appFonts } from "./pdf-fonts.ts";
 import { powerPointFileOf } from "./powerpoint.ts";
 import {
 	boxHtml,
@@ -35,15 +35,12 @@ import {
  * PowerPoint makes of what each holds.
  */
 
-/** The app's fonts, read once for every file here, as the process reads them once for every deck. */
-const FONTS = appFonts();
-
 /** The PowerPoint file of `deck`, and the images it asked for. */
 async function powerPointOfDeck(deck: Node, images = keptImages) {
 	const asked: FileImageIds[] = [];
 	const { imageOf, imageBytes } = keptImagesOf(images, FILE.id);
 	const office = await Effect.runPromise(
-		powerPointFileOf(FONTS, FILE, deck, (image) => {
+		powerPointFileOf(testDrawing, FILE, deck, (image) => {
 			asked.push(image);
 			return imageOf(image);
 		}),
@@ -119,7 +116,10 @@ const bytesOf = async (file: File, part: string | undefined) =>
 
 /** The colour of the pixel `across` and `down` a share of the way across and down `png`, as `#rrggbb`, and how opaque it is, out of 255. */
 async function colourIn(png: Uint8Array, across: number, down: number) {
-	const { data, info } = await sharp(png).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+	const image = PhotonImage.new_from_byteslice(png);
+	const info = { width: image.get_width(), height: image.get_height() };
+	const data = image.get_raw_pixels();
+	image.free();
 	const rgbaBytes = 4;
 	const at =
 		(Math.floor(info.height * down) * info.width + Math.floor(info.width * across)) * rgbaBytes;
@@ -201,7 +201,7 @@ async function pdfStepOf(html: string, fullSize: number): Promise<number> {
 	const file = await Effect.runPromise(
 		writtenBy((write) =>
 			pdfFileOf(
-				FONTS,
+				testDrawing,
 				FILE,
 				deckOf(html),
 				() => Effect.undefined,
@@ -594,6 +594,23 @@ describe("a deck's PowerPoint file", () => {
 		expect(await colourIn(png, 0.5, 0.5)).toEqual(RED);
 	});
 
+	it("draws an SVG's text in the app's fonts in its PNG", async () => {
+		const drawing =
+			'<svg xmlns="http://www.w3.org/2000/svg" width="200" height="50"><text x="0" y="40" font-family="sans-serif" font-size="40" fill="#ff0000">WWWWWWW</text></svg>';
+		const { file } = await powerPointWithImages(
+			bulletsSlide("Artwork", `<p>${imageHtml("Lettering", keptImage("lettering"))}</p>`),
+			{ lettering: svgImage(drawing) },
+		);
+
+		const [lettering] = await picturesOf(file, 1);
+		const png = await bytesOf(file, lettering?.image);
+		const image = PhotonImage.new_from_byteslice(png);
+		const alphas = image.get_raw_pixels().filter((_, index) => index % 4 === 3);
+		image.free();
+		// Seven Ws cover a good share of their line, where a missing font draws nothing.
+		expect(alphas.filter((alpha) => alpha > 0).length / alphas.length).toBeGreaterThan(0.2);
+	});
+
 	it("identifies the first affected slide and picture when the PNG fallback cannot be produced", async () => {
 		const description = "Sales by region and quarter. ".repeat(12);
 		const broken = imageHtml(description, keptImage("broken"));
@@ -611,6 +628,39 @@ describe("a deck's PowerPoint file", () => {
 			description: description.slice(0, 200),
 		});
 	});
+
+	it("names the picture whose SVG is too large to draw, and the pictures that take the deck past what it may hold", async () => {
+		const shapes = (count: number) =>
+			Array.from(
+				{ length: count },
+				(_, index) => `<rect x="${index % 200}" width="1" height="1"/>`,
+			);
+		const large = `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100">${shapes(40_000).join("")}</svg>`;
+		await expect(
+			powerPointWithImages(
+				[
+					bulletsSlide("Small", `<p>${imageHtml("A small chart", keptImage("small"))}</p>`),
+					bulletsSlide("Large", `<p>${imageHtml("A detailed map", keptImage("large"))}</p>`),
+				].join(""),
+				{ small: svgImage(twoSquares()), large: svgImage(large) },
+			),
+		).rejects.toMatchObject({ _tag: "SlidePictureExportFailed", slideNumber: 2 });
+
+		// Each just under what may be drawn, so together they come to more than a deck may hold.
+		const names = Array.from({ length: 17 }, (_, index) => `part ${index}`);
+		const part = (name: string) =>
+			svgImage(
+				`<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><!-- ${name} -->${shapes(28_000).join("")}</svg>`,
+			);
+		await expect(
+			powerPointWithImages(
+				names
+					.map((name) => bulletsSlide(name, `<p>${imageHtml(name, keptImage(name))}</p>`))
+					.join(""),
+				Object.fromEntries(names.map((name) => [name, part(name)])),
+			),
+		).rejects.toMatchObject({ _tag: "SlidePictureExportFailed", slideNumber: 17 });
+	}, 30_000);
 
 	it("draws an SVG of a vast viewBox only as sharp as it is shown", async () => {
 		const { file } = await powerPointWithImages(
@@ -960,7 +1010,7 @@ describe("a deck's PowerPoint file", () => {
 
 		const file = await JSZip.loadAsync(
 			await officeFileOf(
-				await Effect.runPromise(powerPointFileOf(FONTS, titled, deck, imageOf)),
+				await Effect.runPromise(powerPointFileOf(testDrawing, titled, deck, imageOf)),
 				imageBytes,
 			),
 		);
@@ -983,7 +1033,7 @@ describe("a deck's PowerPoint file", () => {
 			"32767",
 		]);
 		const pdf = await Effect.runPromise(
-			writtenBy((write) => pdfFileOf(FONTS, titled, deck, imageOf, imageBytes, write)),
+			writtenBy((write) => pdfFileOf(testDrawing, titled, deck, imageOf, imageBytes, write)),
 		);
 		expect(Buffer.from(pdf.subarray(0, 5)).toString()).toBe("%PDF-");
 	});

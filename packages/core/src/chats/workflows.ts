@@ -6,7 +6,6 @@ import { automationWorkflow } from "./automations/automation.workflow.ts";
 import { Automations } from "./automations/automations.ts";
 import { compactionStepsLayer } from "./compaction/compaction.steps.ts";
 import { compactionWorkflow } from "./compaction/compaction.workflow.ts";
-import { Turns } from "./turns/turns.ts";
 
 /**
  * Core's durable workflows: compactions and automation runs. A turn's
@@ -19,10 +18,9 @@ export const definitions = all.map((workflow) => workflow.definition);
 
 /**
  * The workflows in {@link all}, run by the engine, each over its steps, and
- * the repair of lanes and turn cancels a crash left behind.
+ * the repair of lanes a crash left behind.
  */
 export const layer = Layer.mergeAll(
 	Lanes.reconcileLayer,
-	Turns.cancelSweepLayer,
 	...all.map((workflow) => workflow.layer),
 ).pipe(Layer.provide(Layer.mergeAll(compactionStepsLayer, Automations.stepsLayer)));

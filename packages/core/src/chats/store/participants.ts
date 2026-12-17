@@ -13,6 +13,7 @@ import { inArray, type SQLWrapper, sql } from "drizzle-orm";
 import { Schema } from "effect";
 import type * as schema from "../../database/schema.ts";
 import { bot, member, message, projectBot } from "../../database/schema.ts";
+import { nowMs } from "../../database/sql.ts";
 import { type AttachedFileRow, fileColumns, toFilePart } from "./file-parts.ts";
 import type { PlacedPartsOf } from "./placed-parts.ts";
 import { toToolCallPart } from "./tool-calls.ts";
@@ -125,7 +126,7 @@ export const memberColumns = {
 } as const;
 
 /** A member as one JSON value, with the columns of {@link memberColumns}, for a SQL select over `member`. */
-export const memberJson = sql<MemberIdentity>`json_build_object('id', ${member.id}, 'name', ${member.name}, 'email', ${member.email}, 'image', ${member.image})`;
+export const memberJson = sql<MemberIdentity>`json_object('id', ${member.id}, 'name', ${member.name}, 'email', ${member.email}, 'image', ${member.image})`;
 
 /**
  * A member's id, name, email and image, for a select that names who did
@@ -258,7 +259,7 @@ export const replyTurnRelation = {
 	columns: { error: true, finishedAt: true, executionNumber: true },
 	extras: {
 		execution: (row: { checkpoint: SQLWrapper }) =>
-			sql<number | null>`(${row.checkpoint} ->> 'execution')::int`,
+			sql<number | null>`cast(${row.checkpoint} ->> 'execution' as integer)`,
 	},
 } as const;
 
@@ -364,7 +365,7 @@ export function authorRow(
 
 /** However quiet a chat is, its latest messages still count as recent. */
 const RECENT_MESSAGE_COUNT = 100;
-const RECENT_ACTIVITY_WINDOW = sql`interval '7 days'`;
+const RECENT_ACTIVITY_WINDOW_MILLISECONDS = 7 * 24 * 60 * 60 * 1000;
 
 /**
  * Who has written in a chat lately, most recently active first, as a scalar
@@ -372,14 +373,15 @@ const RECENT_ACTIVITY_WINDOW = sql`interval '7 days'`;
  * its last 100 when that reaches further back. An automation's trigger is not
  * somebody, so its messages are not counted.
  */
-export const recentParticipantsOf = (chatId: SQLWrapper) => sql<ParticipantRow[]>`(
-	select coalesce(json_agg(json_build_object(
+export const recentParticipantsOf = (chatId: SQLWrapper) =>
+	sql`(
+	select json_group_array(json_object(
 		'memberId', recent.member_id, 'memberName', recent.member_name, 'memberEmail', recent.member_email,
 		'memberImage', recent.member_image,
 		'botId', recent.bot_id, 'botName', recent.bot_name, 'botHandle', recent.bot_handle,
 		'botColor', recent.bot_color, 'botEyes', recent.bot_eyes,
 		'botShape', recent.bot_shape
-	) order by recent.last_active_at desc), '[]'::json)
+	) order by recent.last_active_at desc)
 	from (
 		select ${member.id} as member_id, ${member.name} as member_name, ${member.email} as member_email,
 			${member.image} as member_image,
@@ -391,18 +393,19 @@ export const recentParticipantsOf = (chatId: SQLWrapper) => sql<ParticipantRow[]
 		left join ${bot} on ${bot.id} = ${message.authorBotId}
 		where ${message.chatId} = ${chatId}
 			and (${message.authorMemberId} is not null or ${message.authorBotId} is not null)
-			and ${message.createdAt} >= least(
-				coalesce((
+			-- A chat with fewer messages than counted has no such one, and counts them all.
+			and ${message.createdAt} >= coalesce(min(
+				(
 					select latest.created_at from ${message} as latest
 					where latest.chat_id = ${chatId}
 					order by latest.created_at desc, latest.id desc
-					offset ${RECENT_MESSAGE_COUNT - 1} limit 1
-				), '-infinity'::timestamptz),
-				now() - ${RECENT_ACTIVITY_WINDOW}
-			)
+					limit 1 offset ${RECENT_MESSAGE_COUNT - 1}
+				),
+				${nowMs} - ${RECENT_ACTIVITY_WINDOW_MILLISECONDS}
+			), ${message.createdAt})
 		group by 1, 2, 3, 4, 5, 6, 7, 8, 9, 10
 	) as recent
-)`;
+)`.mapWith((participants: unknown): ParticipantRow[] => JSON.parse(String(participants)));
 
 /** The condition on `bot` that selects the bots added to the project `projectId`. */
 export const inProject = (projectId: SQLWrapper | string) =>

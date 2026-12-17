@@ -2,7 +2,7 @@ import { tool } from "ai";
 import { Effect, Schema } from "effect";
 import { Computers } from "../../../computers/computers.ts";
 import { BOT_BRANCH_PREFIX } from "../../../providers/connectors/github/connected.ts";
-import { BUNDLE_REF, pushBundle } from "../../../providers/connectors/github/push.ts";
+import { BUNDLE_REF } from "../../../providers/connectors/github/push.ts";
 import { type ComputerAtPlace, inComputer, type Place } from "../computer/tools.ts";
 import {
 	botBranchSchema,
@@ -13,7 +13,7 @@ import {
 } from "./shared.ts";
 
 /** The largest bundle a push carries: a whole branch's history, read into the API's memory. */
-const MAX_BUNDLE_BYTES = 256 * 1024 * 1024;
+const MAX_BUNDLE_BYTES = 24 * 1024 * 1024;
 
 /** `push_branch`, refused when `computer` is undefined because the turn has no computer. */
 export function pushTool(
@@ -53,12 +53,9 @@ export function pushTool(
 				if (!("bundle" in bundled)) return bundled;
 				return onRepository(path, (target) =>
 					Effect.gen(function* () {
-						const credential = yield* connected.writeCredential(target);
-						yield* pushBundle({
+						yield* connected.push(target, {
 							bundle: bundled.bundle,
 							commit,
-							remoteUrl: `https://github.com/${target}.git`,
-							credential,
 							branch,
 							force,
 						});

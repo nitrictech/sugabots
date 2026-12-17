@@ -4,7 +4,7 @@ import { Effect } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { query, transaction } from "../database/database.ts";
 import { bot, chat, message, project, systemChat, turn } from "../database/schema.ts";
-import { closeDatabase, onDatabase, runOnPostgres } from "../database/testing.ts";
+import { closeDatabase, onDatabase, runOnDatabase } from "../database/testing.ts";
 import type { BotForAsker } from "../principal.ts";
 import { proveInWorkspace } from "../proofs/in-workspace.ts";
 import { named } from "../proofs/proof.ts";
@@ -34,7 +34,7 @@ describe("TurnAuthentication", () => {
 	let chatId: string;
 
 	beforeAll(async () => {
-		auth = await runOnPostgres(
+		auth = await runOnDatabase(
 			Effect.provide(TurnAuthentication.Service, TurnAuthentication.layer),
 		);
 		workspaceId = await seedWorkspace();
@@ -54,7 +54,7 @@ describe("TurnAuthentication", () => {
 		await closeDatabase();
 	});
 
-	const authenticate = (turnId: string) => runOnPostgres(auth.authenticate(turnId));
+	const authenticate = (turnId: string) => runOnDatabase(auth.authenticate(turnId));
 
 	const seedHandBacks = async (inChat: string, firstTurn: string) => {
 		let asking = firstTurn;
@@ -102,10 +102,13 @@ describe("TurnAuthentication", () => {
 		const lead = await seedBot(workspaceId);
 		const source = await seedProjectChat(workspaceId, lead.defaultProject, asker);
 		await onDatabase((db) =>
-			db.execute(sql`
+			db.run(sql`
+				with recursive series(number) as (
+					select 1 union all select number + 1 from series where number < 5000
+				)
 				insert into bot (workspace_id, name, handle, color, eyes, visibility)
-				select ${workspaceId}::uuid, 'Other bot ' || number, 'other-bot-' || number, 'green', 'pill', 'public'
-				from generate_series(1, 5000) as series(number)
+				select ${workspaceId}, 'Other bot ' || number, 'other-bot-' || number, 'green', 'pill', 'public'
+				from series
 			`),
 		);
 		const turnId = await seedTurnAnswering(source, lead.id, { member: asker });
@@ -114,8 +117,8 @@ describe("TurnAuthentication", () => {
 		const [size] = await onDatabase((db) =>
 			db
 				.select({
-					bytes: sql<number>`octet_length(${turn.admission}::text)`,
-					briefRecipients: sql<number>`cardinality(${turn.briefRecipientBotIds})`,
+					bytes: sql<number>`length(cast(${turn.admission} as blob))`,
+					briefRecipients: sql<number>`json_array_length(${turn.briefRecipientBotIds})`,
 				})
 				.from(turn)
 				.where(eq(turn.id, turnId)),
@@ -139,7 +142,7 @@ describe("TurnAuthentication", () => {
 		if (!admission || !admittedProject?.project.defaultOf)
 			throw new Error("Expected the Personal Assistant to admit the public bot's default project");
 
-		// 35,000 bot and project pairs exceed PostgreSQL's 65,535 parameters if each ID is bound
+		// 35,000 bot and project pairs exceed the 100 parameters in a Durable Object if each ID is bound
 		// separately. The extra pairs need to be in the admission only.
 		const projects = { ...admission.projects };
 		for (let publicBots = 1; publicBots < 35_000; publicBots++) {
@@ -156,7 +159,7 @@ describe("TurnAuthentication", () => {
 		);
 		const botAddedAfterAdmission = await seedBot(workspaceId, { visibility: "public" });
 		const principal = await asBotForAsker(turnId);
-		const reached = await runOnPostgres(
+		const reached = await runOnDatabase(
 			named(principal, workspaceId, (acting, workspace) =>
 				Effect.gen(function* () {
 					const reach = proveReachSet(yield* proveInWorkspace(acting, workspace));
@@ -443,7 +446,7 @@ describe("TurnAuthentication", () => {
 		it("refuses a turn in a chat in no project", async () => {
 			const compactor = await seedBot(workspaceId, { systemBotKey: "compact" });
 			const systemChatId = randomUUID();
-			await runOnPostgres(
+			await runOnDatabase(
 				transaction(
 					Effect.gen(function* () {
 						yield* query((db) =>

@@ -1,4 +1,5 @@
 import { and, eq } from "drizzle-orm";
+import { Effect } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
 	seedBot,
@@ -140,11 +141,9 @@ describe("the bots operations, beyond who may call them", () => {
 			eq(membership.workspaceId, a.workspace),
 			eq(membership.memberId, memberId),
 		);
-		// A departure, holding the membership's row as one does, until it commits.
+		// A departure, in a transaction held open until it commits.
 		const departure = holdTransaction(
-			query((db) =>
-				db.select({ id: membership.id }).from(membership).where(ofMember).for("update"),
-			),
+			Effect.void,
 			query((db) => db.delete(membership).where(ofMember)),
 		);
 		await departure.held;
