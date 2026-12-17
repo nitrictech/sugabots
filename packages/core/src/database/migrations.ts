@@ -1,9 +1,10 @@
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { PgClient } from "@effect/sql-pg";
+import { PgClient } from "@effect/sql-pg";
 import { makeWithDefaults } from "drizzle-orm/effect-postgres";
 import { migrate } from "drizzle-orm/effect-postgres/migrator";
 import { Effect } from "effect";
+import { migrationError } from "./errors.ts";
 
 /** Where `drizzle-kit generate` writes migrations. */
 const MIGRATIONS_FOLDER = join(dirname(fileURLToPath(import.meta.url)), "../../drizzle");
@@ -20,5 +21,16 @@ export const applyMigrations: Effect.Effect<void, never, PgClient.PgClient> = Ef
 			migrationsFolder: MIGRATIONS_FOLDER,
 			migrationsTable: "__drizzle_migrations",
 		});
+		// The driver discards PostgreSQL warnings. Report missing Owners to the Operator here.
+		const client = yield* PgClient.PgClient;
+		const ownerless = yield* client<{ id: string }>`
+			select w.id from workspace w where not exists (
+				select 1 from membership m where m.workspace_id = w.id and m.role = 'owner' and not m.leaving
+			) order by w.id`;
+		if (ownerless.length) {
+			yield* Effect.logWarning(
+				`Review workspaces with no eligible Owner: ${ownerless.map(({ id }) => id).join(", ")}`,
+			);
+		}
 	},
-).pipe(Effect.orDie);
+).pipe(Effect.mapError(migrationError), Effect.orDie);

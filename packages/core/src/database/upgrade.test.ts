@@ -21,6 +21,7 @@ import {
 	Effect,
 	Fiber,
 	Layer,
+	Logger,
 	ManagedRuntime,
 	Option,
 	Redacted,
@@ -302,14 +303,26 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 			await migrateTo(url, "20261217075642_personal_projects");
 			await expect(
 				Effect.runPromise(applyMigrations.pipe(Effect.provide(poolAt(url)))),
-			).rejects.toThrow(/no eligible creator or Owner/);
+			).rejects.toThrow(migrationScale.memberlessWorkspace);
+			const ownerlessId = crypto.randomUUID();
 			await withClient(url, async (client) => {
 				await client.query(
 					"insert into membership (workspace_id, member_id, role) values ($1, $2, 'owner')",
 					[migrationScale.memberlessWorkspace, legacy.members.sam],
 				);
+				await client.query(
+					"insert into workspace (id, name, slug) values ($1, 'Review', 'review')",
+					[ownerlessId],
+				);
 			});
-			await Effect.runPromise(applyMigrations.pipe(Effect.provide(poolAt(url))));
+			const warnings: string[] = [];
+			const logger = Logger.make(({ logLevel, message }) => {
+				if (logLevel === "Warn") warnings.push(String(message));
+			});
+			await Effect.runPromise(
+				applyMigrations.pipe(Effect.provide(poolAt(url)), Effect.provide(Logger.layer([logger]))),
+			);
+			expect(warnings).toContainEqual(expect.stringContaining(ownerlessId));
 			upgraded = startServer(url, store, root);
 			queuedByTheUpgrade = (
 				await upgraded.rows<{ prefix: string }>(`select prefix from blob_deletion order by prefix`)

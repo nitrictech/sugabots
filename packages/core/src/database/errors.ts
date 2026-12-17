@@ -26,6 +26,12 @@ function postgresError(failure: unknown): PostgresError | undefined {
 	return undefined;
 }
 
+/** Surface a migration's RAISE EXCEPTION (P0001) with its actual values. Drizzle only shows the SQL. */
+export function migrationError(failure: unknown) {
+	const error = postgresError(failure);
+	return error?.code === "P0001" ? error : failure;
+}
+
 /** Whether a query failure is a Postgres unique violation (code 23505). */
 export function isUniqueViolation(failure: unknown): boolean {
 	return postgresError(failure)?.code === "23505";
