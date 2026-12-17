@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
+import type { ManagerReplacement } from "@sugabots/contracts";
 import { and, eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
@@ -145,63 +146,60 @@ describe.skipIf(!process.env.DATABASE_URL)(
 			]);
 		});
 
-		it("removes a sole Manager only with explicit, eligible replacements for their project and Shared bot", async () => {
+		it("transfers only the departing member's sole assignments and keeps their direct chats private", async () => {
 			const { workspaceId, admin, ed, erin, owner, pub } = await staffed();
-			const projectId = await seedProject(workspaceId, { leadBotId: pub.id, managers: [ed] });
+			const solo = { leadBotId: pub.id, managers: [ed] };
+			const joining = await seedProject(workspaceId, solo);
+			const contributing = await seedProject(workspaceId, { ...solo, members: [erin] });
 			const personal = await call(await signedIn.member(ed), "bots.open", { botId: pub.id });
 			const removing = await signedIn.member(admin);
 			const target = { workspace: workspaceId, membershipId: await membershipOf(workspaceId, ed) };
-			const required = () => call(removing, "workspaces.requiredReplacements", target);
-			expect(await required()).toMatchObject([
-				{ kind: "project", id: projectId },
-				{ kind: "bot", id: pub.id },
-			]);
-			const projectChoice = {
-				kind: "project",
-				id: projectId,
-				successorMembershipId: await membershipOf(workspaceId, erin),
-			} as const;
+			const required = await call(removing, "workspaces.requiredReplacements", target);
+			expect(required.map(({ id }) => id).sort()).toEqual([joining, contributing, pub.id].sort());
+
+			const successorMembershipId = await membershipOf(workspaceId, erin);
+			const projectChoice = { kind: "project", id: joining, successorMembershipId } as const;
 			const botChoice = {
 				kind: "bot",
 				id: pub.id,
 				successorMembershipId: await membershipOf(workspaceId, owner),
 			} as const;
+			const remove = (choice: ManagerReplacement) =>
+				call(removing, "workspaces.removeWithReplacements", {
+					...target,
+					replacements: [choice, projectChoice, { ...projectChoice, id: contributing }],
+				});
 			const viewer = await seedMember(workspaceId, "viewer");
-			for (const second of [
+			for (const invalid of [
 				{ ...botChoice, successorMembershipId: await membershipOf(workspaceId, viewer) },
 				{ ...botChoice, successorMembershipId: target.membershipId },
 				{ ...projectChoice, id: personal.projectId },
 				projectChoice,
 			]) {
-				expect(
-					await requestOutcome(
-						call(removing, "workspaces.removeWithReplacements", {
-							...target,
-							replacements: [projectChoice, second],
-						}),
-					),
-				).toBe("ManagerReplacementsChanged");
+				expect(await requestOutcome(remove(invalid))).toBe("InvalidManagerReplacements");
 			}
-			const successor = await signedIn.member(erin);
-			// No partial grant from the valid first choice, even when the second choice failed.
-			expect(await requestOutcome(call(successor, "projects.listMembers", { projectId }))).toBe(
-				"ResourceHidden",
-			);
-
-			await call(removing, "workspaces.removeWithReplacements", {
-				...target,
-				replacements: [botChoice, projectChoice],
-			});
-			expect(await call(successor, "projects.listMembers", { projectId })).toMatchObject([
-				{ memberId: erin, role: "manager" },
-			]);
+			const projectSuccessor = await signedIn.member(erin);
+			// Refusal must roll back even the valid project assignment.
 			expect(
-				await call(await signedIn.member(owner), "bots.listManagers", { botId: pub.id }),
-			).toMatchObject([{ memberId: owner }]);
-			expect(await requestOutcome(call(removing, "projects.listMembers", { projectId }))).toBe(
-				"ResourceHidden",
-			);
-			expect(await requestOutcome(call(successor, "chats.projectChats", personal))).toBe(
+				await requestOutcome(
+					call(projectSuccessor, "projects.listMembers", { projectId: joining }),
+				),
+			).toBe("ResourceHidden");
+
+			await remove(botChoice);
+			for (const projectId of [joining, contributing]) {
+				expect(await call(projectSuccessor, "projects.listMembers", { projectId })).toMatchObject([
+					{ memberId: erin, role: "manager" },
+				]);
+			}
+			expect(
+				await requestOutcome(call(removing, "projects.listMembers", { projectId: joining })),
+			).toBe("ResourceHidden");
+			const botSuccessor = await signedIn.member(owner);
+			expect(await call(botSuccessor, "bots.listManagers", { botId: pub.id })).toMatchObject([
+				{ memberId: owner },
+			]);
+			expect(await requestOutcome(call(botSuccessor, "chats.projectChats", personal))).toBe(
 				"ResourceHidden",
 			);
 		});
@@ -233,7 +231,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 			await lock.release();
 			const [transfer, removal] = await results;
 			expect([transfer, removal]).toEqual(
-				transfer === "ok" ? ["ok", "LastBotManager"] : ["ManagerReplacementsChanged", "ok"],
+				transfer === "ok" ? ["ok", "LastBotManager"] : ["InvalidManagerReplacements", "ok"],
 			);
 			const manager = transfer === "ok" ? erin : ed;
 			expect(
@@ -500,6 +498,12 @@ describe.skipIf(!process.env.DATABASE_URL)(
 								changes: { leadBotId: target.id },
 							}),
 						).rejects.toMatchObject({ _tag: "ResourceHidden" });
+						const removal = {
+							workspace: staff.workspaceId,
+							membershipId: await membershipOf(staff.workspaceId, staff.admin),
+						};
+						expect(await call(owner, "workspaces.requiredReplacements", removal)).toEqual([]);
+						await call(owner, "workspaces.removeMembership", removal);
 					},
 				);
 				const bots = await call(owner, "bots.list", { workspace: staff.workspaceId });

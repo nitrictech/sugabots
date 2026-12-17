@@ -509,7 +509,7 @@ const rows: {
 				},
 			],
 		}),
-		postProofFailure: "ManagerReplacementsChanged",
+		postProofFailure: "InvalidManagerReplacements",
 		outcomes: removingFromA,
 	},
 	"workspaces.invite": {

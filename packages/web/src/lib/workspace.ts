@@ -333,17 +333,11 @@ export function useRequiredReplacements(workspaceId: string) {
 	});
 }
 
-export function useRemoveMembership(workspaceId: string) {
+export function useRemoveMembership(workspaceId: string, membershipId: string) {
 	const queries = useQueryClient();
 	return useMutation({
 		mutationKey: removeMembershipKey(workspaceId),
-		mutationFn: async ({
-			membershipId,
-			replacements,
-		}: {
-			membershipId: string;
-			replacements: readonly ManagerReplacement[];
-		}) => {
+		mutationFn: async (replacements: readonly ManagerReplacement[]) => {
 			const params = { workspace: workspaceId, membershipId };
 			const departure = isReadonlyArrayNonEmpty(replacements)
 				? await Effect.runPromise(

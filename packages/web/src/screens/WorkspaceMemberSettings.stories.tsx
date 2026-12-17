@@ -298,7 +298,7 @@ export const ReplacingManagers = meta.story({
 		msw.use(
 			http.get(`${roster}/memberships/${mara.id}/manager-replacements`, () =>
 				HttpResponse.json([
-					{ kind: "project", id: design.id, name: design.name },
+					{ kind: "project", id: design.id, name: design.name, slug: design.slug },
 					{ kind: "bot", id: growthDesk.id, name: growthDesk.name },
 				]),
 			),
@@ -312,8 +312,10 @@ export const ReplacingManagers = meta.story({
 		const dialog = await screen.findByRole("dialog", { name: "Remove Mara Kent?" });
 		const submit = within(dialog).getByRole("button", { name: "Assign and remove" });
 		await userEvent.click(within(dialog).getByRole("combobox", { name: /Design/ }));
+		const jay = await screen.findByRole("option", { name: /Jay Young/ });
 		await expect(screen.queryByRole("option", { name: /Sam Park|Mara Kent/ })).toBeNull();
-		await userEvent.click(await screen.findByRole("option", { name: /Jay Young/ }));
+		await userEvent.click(jay);
+		await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
 		await expect(submit).toBeDisabled();
 		await userEvent.click(within(dialog).getByRole("combobox", { name: /Growth Desk/ }));
 		await userEvent.click(await screen.findByRole("option", { name: /Rowan Ellis/ }));

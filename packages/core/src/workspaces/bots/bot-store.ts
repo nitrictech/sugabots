@@ -27,7 +27,8 @@ import {
 } from "@sugabots/contracts/errors/bots";
 import { NotInWorkspace } from "@sugabots/contracts/errors/projects";
 import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
-import { and, asc, eq, inArray, isNotNull, isNull, like, type SQL } from "drizzle-orm";
+import { and, asc, eq, isNotNull, isNull, like, ne, not, notExists, type SQL } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { Context, Effect, Layer } from "effect";
 import {
 	type QueryFailure,
@@ -39,8 +40,9 @@ import {
 } from "../../database/database.ts";
 import { violatedUniqueConstraint } from "../../database/errors.ts";
 import { bot, botManager, botManagerChange, membership, pinnedBot } from "../../database/schema.ts";
-import { roleIn } from "../../proofs/facts.ts";
+import { botRemovalStarted, roleIn } from "../../proofs/facts.ts";
 import { processLayer, Tier } from "../../tiers.ts";
+import { membershipOf } from "../membership/member-reads.ts";
 import { refuseWhileLeading } from "../projects/project-leads.ts";
 import { type MemberFacingBotRow, memberFacingBotRow } from "./bot.ts";
 import { INTERVIEW_PROMPT } from "./interview-prompt.ts";
@@ -373,6 +375,38 @@ export const addManager = Effect.fn("BotStore.addManager")(function* (
 	yield* insertManager(change);
 });
 
+/** A bot marked for deletion cannot be managed and already has a committed cleanup. */
+export const botsNeedingManager = (
+	workspaceId: string,
+	memberId: string,
+	botId: string | null = null,
+) => {
+	const other = alias(botManager, "other");
+	return query((db) =>
+		db
+			.select({ id: bot.id, name: bot.name })
+			.from(botManager)
+			.innerJoin(bot, eq(bot.id, botManager.botId))
+			.where(
+				and(
+					eq(botManager.workspaceId, workspaceId),
+					eq(botManager.memberId, memberId),
+					botId === null ? undefined : eq(botManager.botId, botId),
+					eq(bot.visibility, "public"),
+					not(botRemovalStarted(bot.id)),
+					notExists(
+						db
+							.select({ id: other.memberId })
+							.from(other)
+							.innerJoin(membership, membershipOf(other.workspaceId, other.memberId))
+							.where(and(eq(other.botId, botManager.botId), ne(other.memberId, memberId))),
+					),
+				),
+			)
+			.orderBy(asc(bot.name)),
+	);
+};
+
 /** A workspace departure removes every assignment in that workspace. */
 export const removeManager = Effect.fn("BotStore.removeManager")(function* ({
 	workspaceId,
@@ -381,6 +415,9 @@ export const removeManager = Effect.fn("BotStore.removeManager")(function* ({
 	botId,
 }: ManagerChange & { botId: string | null }) {
 	yield* Transaction;
+	if ((yield* botsNeedingManager(workspaceId, memberId, botId)).length > 0) {
+		return yield* new LastBotManager();
+	}
 	const removed = yield* query((db) =>
 		db
 			.delete(botManager)
@@ -394,16 +431,6 @@ export const removeManager = Effect.fn("BotStore.removeManager")(function* ({
 			.returning({ botId: botManager.botId }),
 	);
 	if (!removed.length) return;
-	// Under the workspace lock, each bot this member left must still have a Manager.
-	// A refusal rolls back the whole departure.
-	const affected = removed.map((row) => row.botId);
-	const remaining = yield* query((db) =>
-		db
-			.selectDistinct({ botId: botManager.botId })
-			.from(botManager)
-			.where(inArray(botManager.botId, affected)),
-	);
-	if (remaining.length !== removed.length) return yield* new LastBotManager();
 	yield* query((db) =>
 		db
 			.insert(botManagerChange)

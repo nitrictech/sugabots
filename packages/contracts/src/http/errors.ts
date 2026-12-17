@@ -208,7 +208,7 @@ export const failureForError = {
 	TooManyAutomationTriggers: Conflict,
 	TooManyReactionEmoji: Conflict,
 	TooManyUnsentAttachments: Conflict,
-	ManagerReplacementsChanged: Conflict,
+	InvalidManagerReplacements: Conflict,
 	LastBotManager: Conflict,
 	BotManagerIneligible: Conflict,
 	LastProjectManager: Conflict,

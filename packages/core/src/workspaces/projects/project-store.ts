@@ -30,6 +30,7 @@ import { and, asc, eq, isNull, type SQL } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 import { isSoleProjectManager } from "../../authorization/access.ts";
 import {
+	type Executor,
 	query,
 	queryCatching,
 	serviceOperations,
@@ -444,8 +445,7 @@ export const make = Effect.gen(function* () {
 				Effect.gen(function* () {
 					yield* Transaction;
 					const { workspaceId, memberId, actorId } = change;
-					const orphaned = and(eq(project.deleting, false), isSoleProjectManager());
-					if (yield* managesProjects(workspaceId, memberId, orphaned)) {
+					if ((yield* projectsNeedingManager(workspaceId, memberId)).length > 0) {
 						return yield* new LastProjectManager();
 					}
 					const removed = yield* query((db) =>
@@ -473,8 +473,10 @@ export const make = Effect.gen(function* () {
 				"requireNoManagedProjects",
 				Effect.gen(function* () {
 					yield* Transaction;
-					if (yield* managesProjects(workspaceId, memberId))
-						return yield* new ProjectManagerIneligible();
+					const [managed] = yield* query((db) =>
+						managedProjects(db, workspaceId, memberId).limit(1),
+					);
+					if (managed) return yield* new ProjectManagerIneligible();
 				}),
 			),
 
@@ -548,21 +550,30 @@ const memberToChange = ({ workspaceId, projectId, memberId }: MemberChange) =>
 		return target;
 	});
 
-const managesProjects = (workspaceId: string, memberId: string, filter?: SQL) =>
+const managedProjects = (db: Executor, workspaceId: string, memberId: string, filter?: SQL) =>
+	db
+		.select({ id: project.id, name: project.name, slug: project.slug })
+		.from(projectMember)
+		.innerJoin(project, eq(project.id, projectMember.projectId))
+		.where(
+			and(
+				eq(projectMember.workspaceId, workspaceId),
+				eq(projectMember.memberId, memberId),
+				eq(projectMember.role, "manager"),
+				isNull(project.defaultOfBotId),
+				filter,
+			),
+		);
+
+/** The removal dialog and the departure guard must agree on which projects survive. */
+export const projectsNeedingManager = (workspaceId: string, memberId: string) =>
 	query((db) =>
-		db
-			.select({ id: projectMember.id })
-			.from(projectMember)
-			.innerJoin(project, eq(project.id, projectMember.projectId))
-			.where(
-				and(
-					eq(projectMember.workspaceId, workspaceId),
-					eq(projectMember.memberId, memberId),
-					eq(projectMember.role, "manager"),
-					filter,
-				),
-			)
-			.limit(1),
-	).pipe(Effect.map(([row]) => row !== undefined));
+		managedProjects(
+			db,
+			workspaceId,
+			memberId,
+			and(eq(project.deleting, false), isSoleProjectManager()),
+		).orderBy(asc(project.name), asc(project.slug)),
+	);
 
 export const layer = processLayer(Layer.effect(Service, make));

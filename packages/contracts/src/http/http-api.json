@@ -2794,9 +2794,9 @@
 			},
 			"errors": {
 				"ActionForbidden": 403,
+				"InvalidManagerReplacements": 409,
 				"LastBotManager": 409,
 				"LastProjectManager": 409,
-				"ManagerReplacementsChanged": 409,
 				"ResourceHidden": 404,
 				"SubscriptionInUse": 409
 			}

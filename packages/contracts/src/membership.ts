@@ -65,13 +65,20 @@ export type Membership = typeof membershipSchema.Type;
 export const membershipDepartureSchema = Schema.Struct({ cleanupPending: Schema.Boolean });
 export type MembershipDeparture = typeof membershipDepartureSchema.Type;
 
-const managedResource = { kind: Schema.Literals(["project", "bot"]), id: uuidSchema };
-
-export const requiredReplacementSchema = Schema.Struct({ ...managedResource, name: Schema.String });
+export const requiredReplacementSchema = Schema.Union([
+	Schema.Struct({
+		kind: Schema.Literal("project"),
+		id: uuidSchema,
+		name: Schema.String,
+		slug: slugSchema,
+	}),
+	Schema.Struct({ kind: Schema.Literal("bot"), id: uuidSchema, name: Schema.String }),
+]);
 export type RequiredReplacement = typeof requiredReplacementSchema.Type;
 
 export const managerReplacementSchema = Schema.Struct({
-	...managedResource,
+	kind: Schema.Literals(["project", "bot"]),
+	id: uuidSchema,
 	successorMembershipId: uuidSchema,
 });
 export type ManagerReplacement = typeof managerReplacementSchema.Type;

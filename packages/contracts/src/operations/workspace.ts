@@ -18,7 +18,7 @@ import {
 	AlreadyInvited,
 	AlreadyInWorkspace,
 	EmailUnverified,
-	ManagerReplacementsChanged,
+	InvalidManagerReplacements,
 	MembershipRemovalPending,
 	NoModelChosen,
 	NotReadyToFinish,
@@ -288,7 +288,7 @@ export const workspaceContracts = {
 			replacements: Schema.NonEmptyArray(managerReplacementSchema),
 		}),
 		output: membershipDepartureSchema,
-		errors: [...removalErrors, ManagerReplacementsChanged],
+		errors: [...removalErrors, InvalidManagerReplacements],
 		changes: true,
 		http: {
 			kind: "offered",

@@ -6,17 +6,17 @@
 import { DisplayName, type DomainError, userText } from "@sugabots/errors";
 import { ErrorReporter, Schema } from "effect";
 
-export class ManagerReplacementsChanged
-	extends Schema.TaggedError<ManagerReplacementsChanged>()("ManagerReplacementsChanged", {})
+export class InvalidManagerReplacements
+	extends Schema.TaggedError<InvalidManagerReplacements>()("InvalidManagerReplacements", {})
 	implements DomainError
 {
 	readonly isRetryable = false;
 	override readonly [ErrorReporter.severity] = "Info" as const;
 	override get message() {
-		return "The proposed replacements no longer match the resources and eligible Managers";
+		return "The replacements must match the current projects, Shared bots and eligible Managers";
 	}
 	get userMessage() {
-		return userText`Close this dialog and review the current list of replacement Managers before removing this member.`;
+		return userText`Reopen the removal dialog and choose an eligible Manager for each listed project and bot.`;
 	}
 }
 

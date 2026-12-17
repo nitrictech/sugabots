@@ -331,7 +331,7 @@ function MemberPage({
 }) {
 	const updateRole = useChangeRole(workspaceId);
 	const preview = useRequiredReplacements(workspaceId);
-	const remove = useRemoveMembership(workspaceId);
+	const remove = useRemoveMembership(workspaceId, membership.id);
 	const leave = useLeaveWorkspace(workspaceId);
 	const transfer = useHandOverOwnership(workspaceId);
 	const projects = useProjects();
@@ -345,7 +345,7 @@ function MemberPage({
 			onClick={backToMembers}
 		/>
 	);
-	const [confirming, setConfirming] = useState(false);
+	const [confirmingLeave, setConfirmingLeave] = useState(false);
 	const [transferring, setTransferring] = useState(false);
 	const { member, role } = membership;
 	const isOwner = role === "owner";
@@ -359,7 +359,7 @@ function MemberPage({
 	const ending = isYou ? leave : remove;
 
 	function closeRemoval() {
-		setConfirming(false);
+		setConfirmingLeave(false);
 		preview.reset();
 		ending.reset();
 	}
@@ -367,7 +367,7 @@ function MemberPage({
 	async function confirmEnding(replacements: readonly ManagerReplacement[] = []) {
 		try {
 			if (isYou) await leave.mutateAsync();
-			else await remove.mutateAsync({ membershipId: membership.id, replacements });
+			else await remove.mutateAsync(replacements);
 		} catch {
 			return;
 		}
@@ -458,8 +458,8 @@ function MemberPage({
 						preview.isPending ? "Checking for projects and bots that need a Manager…" : undefined
 					}
 					onClick={() => {
-						if (isYou) setConfirming(true);
-						else preview.mutate(membership.id, { onSuccess: () => setConfirming(true) });
+						if (isYou) setConfirmingLeave(true);
+						else preview.mutate(membership.id);
 					}}
 				/>
 			)}
@@ -481,7 +481,7 @@ function MemberPage({
 					)
 				}
 			/>
-			{mayManageThem && confirming && preview.data?.length ? (
+			{mayManageThem && preview.data?.length ? (
 				<ReplacementDialog
 					departing={membership}
 					memberships={memberships}
@@ -493,13 +493,13 @@ function MemberPage({
 				/>
 			) : (
 				<DeleteDialog
-					open={confirming && (mayLeave || mayManageThem)}
+					open={(mayLeave && confirmingLeave) || (mayManageThem && preview.isSuccess)}
 					onOpenChange={closeRemoval}
 					title={isYou ? "Leave this workspace?" : `Remove ${member.name}?`}
 					description={
 						isYou
 							? "You leave every project in it, and your Personal Assistants and their chats are deleted. Getting back in means somebody inviting you again."
-							: "They leave this workspace and every project in it, and their Personal Assistants and their chats are deleted. Projects and other bots they made stay."
+							: removalWarning(member.name)
 					}
 					confirmLabel={isYou ? "Leave" : "Remove"}
 					pending={ending.isPending}
@@ -511,7 +511,11 @@ function MemberPage({
 	);
 }
 
-/** Only an explicit choice for each vacancy can grant access during removal. */
+function removalWarning(name: string) {
+	return `${name} loses workspace access immediately, and their Personal Assistants and their chats are deleted. Other bots and projects stay.`;
+}
+
+/** Choose each replacement explicitly. Workspace roles alone never grant project access. */
 function ReplacementDialog({
 	departing,
 	memberships,
@@ -534,7 +538,7 @@ function ReplacementDialog({
 		.filter(({ id, role }) => id !== departing.id && canBeManager(role))
 		.map(({ id, member }) => ({ value: id, label: `${member.name} (${member.email})` }));
 	const replacements = required.flatMap(({ kind, id }) => {
-		const successorMembershipId = choices[`${kind}-${id}`];
+		const successorMembershipId = choices[`${kind}:${id}`];
 		return successorMembershipId && options.some(({ value }) => value === successorMembershipId)
 			? [{ kind, id, successorMembershipId }]
 			: [];
@@ -556,23 +560,22 @@ function ReplacementDialog({
 			>
 				<DialogFormHeader title={`Remove ${departing.member.name}?`} />
 				<DialogFormBody>
-					<Text>
-						Choose a new Manager for each project or Shared bot that would lose its only Manager.
-					</Text>
+					<Text>Choose a replacement for each Manager role.</Text>
 					{required.some(({ kind }) => kind === "project") && (
-						<Text>
-							Project Managers join the project and can read its full chat and file history.
-						</Text>
+						<Text>Project Managers join the project and can read all past chats and files.</Text>
 					)}
 					{required.some(({ kind }) => kind === "bot") && (
-						<Text>Bot Managers can change the bot’s settings. Private chats stay private.</Text>
+						<Text>
+							Bot Managers can change the bot’s settings. Other members’ direct chats stay private.
+						</Text>
 					)}
-					{required.map(({ kind, id, name }) => {
-						const key = `${kind}-${id}`;
+					{required.map((resource) => {
+						const key = `${resource.kind}:${resource.id}`;
 						return (
 							<Field key={key}>
 								<FieldLabel htmlFor={key}>
-									{name} ({kind === "project" ? "project" : "Shared bot"})
+									{resource.name} (
+									{resource.kind === "project" ? `/projects/${resource.slug}` : "Shared bot"})
 								</FieldLabel>
 								<Select
 									items={options}
@@ -597,8 +600,7 @@ function ReplacementDialog({
 						);
 					})}
 					<Text tone="muted" size="sm">
-						Removing {departing.member.name} ends their workspace access and deletes their Personal
-						Assistants and those assistants’ chats.
+						{removalWarning(departing.member.name)}
 					</Text>
 					{error != null && <Alert variant="destructive">{failureMessage(error)}</Alert>}
 				</DialogFormBody>
