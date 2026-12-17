@@ -3,14 +3,19 @@ title: Connectors
 description: Connect services like Linear and Notion to a bot or a project, so its bots can work with them.
 ---
 
-A connector links a [project](/docs/projects) to a service through the
-[Model Context Protocol](https://modelcontextprotocol.io) (MCP). Once it's
-connected, the project's bots can use the service's tools, with the
-[tool access](/docs/tools-and-approvals#tools-from-connectors) you choose. A
-connector can also be an [HTTP endpoint](#http-endpoints): a web API bots
-send requests to, or the project's own [GitHub app](#github).
+A connector links a bot or [project](/docs/projects) to a service. Choose a
+service from the list or enter its address. You can use the
+[Model Context Protocol](https://modelcontextprotocol.io) (MCP), an
+[HTTP endpoint](#http-endpoints) or a [GitHub App](#github). Each tool follows
+the [access setting](/docs/tools-and-approvals#tools-from-connectors) you choose.
 
-Each connector belongs to one project or one bot.
+<Careful title="Before signing in for a project">
+
+Other project members can ask bots to use the service through this sign-in.
+Leaving the project can leave the sign-in active. Disconnect it before
+leaving or revoke access at the service if needed.
+
+</Careful>
 
 ## Which connectors a bot uses
 
@@ -56,9 +61,10 @@ turn off another member's personal bot's connectors.
 
 ## Add one
 
-### Built-in connectors
+### Choose a service
 
-These sign in with one click. Pick one, then **Connect** and sign in to the service.
+Pick a service, choose **Connect** and sign in. For GitHub, follow the
+[GitHub App setup](#github).
 
 | Connector | What bots can reach |
 | --- | --- |

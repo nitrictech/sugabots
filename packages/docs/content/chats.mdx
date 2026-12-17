@@ -7,8 +7,9 @@ There are two places to chat:
 
 - A [project](/docs/projects)'s **chats** are shared by all its members and
   bots. Each is about one piece of work.
-- A **bot's chats** are chats with that one bot. They work just as a
-  project's chats do, and whoever can talk to the bot can read and join them.
+- A **bot's chats** are shared with everyone who has direct access to that
+  bot. Starting a new chat doesn't change its audience. Only you can open
+  your personal bot's chats.
 
 Members talk to each other in a project's chats: there are no chats
 between members alone.
@@ -42,7 +43,9 @@ who the message is for, not who's in charge. Try it:
 <WhoReplies />
 
 Mentions use a member's or bot's handle at the start of a word, like
-`@budget-keeper`. Email addresses don't count as mentions.
+`@budget-keeper`. Email addresses don't count as mentions. In this version
+similar member names can produce the same handle and notify both members.
+A mention doesn't limit who can read the message.
 
 `@here` and `@channel` mention everyone who can see the chat, and
 notify each of them as a mention does. They're for members: a message with
@@ -113,10 +116,9 @@ can watch its desktop. See [the project's computer](/docs/projects#computer).
 
 ## Seeing what a bot thought
 
-Some models think before they answer. When the bot's model does, and its
-provider sends that thinking back as text, you can read it with the reply,
-step by step, next to the tools it used. Anyone who can read the chat can read
-its thinking.
+When the model provider returns extra text about how a reply was prepared,
+you can expand **Thinking** beside the tools the bot used. Anyone who can
+read the chat can read that text.
 
 ## Notifications
 

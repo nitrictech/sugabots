@@ -47,15 +47,14 @@ const CHECKED_WORDS: readonly CheckedWord[] = [
 	{ word: "crew" },
 	{
 		word: "channel",
-		// Others' channels: Slack's `@channel`, which a member writes to mention
-		// everyone in a chat, the Postgres notification channel, Node's
+		// Existing `@channel` mentions, the Postgres notification channel, Node's
 		// diagnostics channels and the MessageChannel its worker threads talk
-		// over, and the colour channels SVG's displacement map filter reads and
+		// over, and the color channels SVG's displacement map filter reads and
 		// PDFKit keeps a PNG's transparency in.
 		otherMeanings:
 			/@channel|"here", "channel"|handle: "channel"|name: "Channel"|\[\["channel", "reviewer"\]\]|`here` or `channel`|"here and channel"|NOTIFY_CHANNEL|notification channel|diagnostics_channel|diagnosticsChannel|diagnostics channel|[xy]ChannelSelector|\bMessageChannel\b|\balphaChannel\b/g,
 		keptIn: [
-			// A colour's red, green and blue channels.
+			// A color's red, green and blue channels.
 			/^docker\/computer\/sugabots-desktop-look$/,
 			// Xfce's settings, kept in channels.
 			/^docker\/computer\/xfce\//,
@@ -121,7 +120,7 @@ const CHECKED_WORDS: readonly CheckedWord[] = [
 		word: "direct message",
 	},
 
-	// Members and the workspace
+	// Users and workspaces
 	{ word: "tenant" },
 	{
 		word: "person",
@@ -130,10 +129,6 @@ const CHECKED_WORDS: readonly CheckedWord[] = [
 		otherMeanings: /person_profiles|PERSONAL_/g,
 	},
 	{ word: "people", plural: "people", formOf: "person" },
-	{
-		word: "session user",
-		formOf: "user",
-	},
 	{
 		word: "transfer ownership",
 		formOf: "transfer",
@@ -148,7 +143,6 @@ const CHECKED_WORDS: readonly CheckedWord[] = [
 	{ word: "sysadmin" },
 
 	// Bots
-	{ word: "shared bot" },
 	{
 		word: "unlisted bot",
 	},
@@ -175,16 +169,6 @@ const CHECKED_WORDS: readonly CheckedWord[] = [
 		// The protocol's own word for a tool's result, and Exa's search tool.
 		otherMeanings: /MCP tool result|Exa's MCP tool/g,
 	},
-	{
-		word: "preset",
-		// Others' presets: Biome's rules, ffmpeg's encoder speed, and shadcn's Calendar option of that name.
-		otherMeanings: /"preset": "recommended"|"-preset",|\*\*Presets\*\*/g,
-	},
-	{
-		word: "catalog entry",
-		// A tool that tool search can find, in the turn's catalog of them.
-		otherMeanings: /CatalogEntry/g,
-	},
 
 	// Projects and chats
 	{
@@ -196,7 +180,6 @@ const CHECKED_WORDS: readonly CheckedWord[] = [
 			/forum thread|review thread|reviewThreadId|\/workspace\/threads\b|\bthreadPage\b|\bworker_threads\b/g,
 	},
 	{ word: "conversation" },
-	{ word: "default bot" },
 	{
 		word: "home project",
 	},
@@ -215,12 +198,7 @@ const CHECKED_WORDS: readonly CheckedWord[] = [
 	{
 		word: "subagent",
 	},
-	{
-		word: "kickoff message",
-	},
-	{ word: "handover note" },
 	{ word: "decider" },
-	{ word: "chat type" },
 	{
 		word: "read state",
 	},
@@ -228,7 +206,7 @@ const CHECKED_WORDS: readonly CheckedWord[] = [
 		word: "read receipt",
 	},
 
-	// A project's resources
+	// Project resources
 	{
 		word: "sealed address",
 	},
@@ -300,8 +278,6 @@ const CHECKED_WORDS: readonly CheckedWord[] = [
 	{
 		word: "remote view",
 	},
-	{ word: "ad-hoc run" },
-	{ word: "run now", plural: "run now" },
 	{
 		word: "approval app",
 		formOf: "app",
@@ -375,12 +351,10 @@ const CHECKED_WORDS: readonly CheckedWord[] = [
 
 	// Phrases and jargon no other sense shares
 	{ word: "@all" },
-	{ word: "@everyone" },
 	{ word: "access level" },
 	{ word: "account link" },
 	{ word: "allowed site" },
 	{ word: "allowlist request" },
-	{ word: "app directory" },
 	{ word: "auth middleware" },
 	{ word: "authorizer" },
 	{ word: "bot channel" },
@@ -397,7 +371,7 @@ const CHECKED_WORDS: readonly CheckedWord[] = [
 	{ word: "delegation" },
 	{ word: "destructive call" },
 	{ word: "dm" },
-	{ word: "enrolment" },
+	{ word: "enrollment" },
 	{ word: "free request" },
 	{ word: "git credentials" },
 	{ word: "github bot" },
@@ -411,28 +385,24 @@ const CHECKED_WORDS: readonly CheckedWord[] = [
 	{ word: "join link" },
 	{ word: "live query" },
 	{ word: "main bot" },
-	{ word: "marketplace" },
 	{ word: "moderator" },
 	{ word: "mutating tool call" },
 	{ word: "mutex" },
 	{ word: "outstanding invite" },
 	{ word: "permission level" },
 	{ word: "personal pod" },
-	{ word: "personal project" },
 	{ word: "pod chat" },
 	{ word: "primary bot" },
 	{ word: "publication list" },
 	{ word: "read-only member" },
 	{ word: "recurrence" },
 	{ word: "requester" },
-	{ word: "search backend" },
 	{ word: "service bot" },
 	{ word: "setup wizard" },
 	{ word: "shell access" },
 	{ word: "shim" },
 	{ word: "subtask" },
 	{ word: "system tool" },
-	{ word: "tagline" },
 	{ word: "tool part" },
 	{ word: "truncated output" },
 	{ word: "turn-taking" },
@@ -475,6 +445,10 @@ interface UncheckedWords {
  */
 const UNCHECKED_WORDS: readonly UncheckedWords[] = [
 	{
+		why: "the current app and its help still use these names. Enable each check when its replacement ships",
+		words: ["personal assistant", "lead bot"],
+	},
+	{
 		why: "its meaning changed rather than ended, or it is plain English as often as the retired sense",
 		words: ["task", "schedule", "document", "routine", "summary", "archive"],
 	},
@@ -488,29 +462,21 @@ const UNCHECKED_WORDS: readonly UncheckedWords[] = [
 			"callback",
 			"endpoint",
 			"hook",
-			"sender",
-			"condition",
 			"system prompt",
 			"function call",
-			"organisation",
+			"organization",
 			"org",
-			"activity",
 			"websocket",
 			"oauth",
-			"llm",
 			"model",
 			"token",
 			"cron",
-			"bucket",
-			"s3",
 			"inference",
 			"completion",
 			"container",
 			"environment",
-			"worker",
 			"handler",
 			"adapter",
-			"table",
 			"layer",
 			"queue",
 			"scope",
@@ -521,13 +487,10 @@ const UNCHECKED_WORDS: readonly UncheckedWords[] = [
 			"workflow",
 			"mutation",
 			"listener",
-			"listeners",
-			"subscribers",
 			"instance",
 			"deployment",
 			"backend",
 			"vendor",
-			"engine",
 			"runner",
 			"executor",
 			"harness",
@@ -535,17 +498,11 @@ const UNCHECKED_WORDS: readonly UncheckedWords[] = [
 			"helper",
 			"firewall",
 			"keepalive",
-			"workdir",
-			"working directory",
 			"identity",
 			"actor",
 			"caller",
 			"assertion",
 			"guard",
-			"policy",
-			"checker",
-			"entity",
-			"storage",
 			"vault",
 			"integration",
 			"plugin",
@@ -564,48 +521,32 @@ const UNCHECKED_WORDS: readonly UncheckedWords[] = [
 			"revision",
 			"lock",
 			"slot",
-			"iteration",
 			"lifetime",
 			"generation",
 			"profile",
 			"assistant",
-			"function",
 			"key",
-			"upload",
 			"response",
 			"update",
-			"format",
 			"log",
 			"exception",
 			"crash",
 			"panic",
 			"ai",
-			"pa",
 			"persona",
-			"session check",
 			"event bus",
 			"sandbox access",
-			"skill",
-			"truncation",
-			"transient",
-			"unauthorised",
+			"unauthorized",
 			"inject",
 			"seal",
 			"meter",
 			"billing",
 			"username",
 			"tag",
-			"search engine",
-			"rejection",
-			"test run",
 			"save state",
-			"cloud",
 			"server tool",
 			"remote tool",
 			"presentation",
-			"text box",
-			"element",
-			"master",
 		],
 	},
 	{
@@ -618,7 +559,6 @@ const UNCHECKED_WORDS: readonly UncheckedWords[] = [
 			"creator",
 			"owner",
 			"manager",
-			"guest",
 			"observer",
 			"alert",
 			"ping",
@@ -630,9 +570,7 @@ const UNCHECKED_WORDS: readonly UncheckedWords[] = [
 			"internal bot",
 			"directory",
 			"overview",
-			"brain",
 			"onboarding",
-			"bio",
 			"space",
 			"room",
 			"team",
@@ -654,9 +592,6 @@ const UNCHECKED_WORDS: readonly UncheckedWords[] = [
 			"reject",
 			"permission",
 			"closed",
-			"enclosure",
-			"answer",
-			"poster",
 			"member",
 			"reviewer",
 			"seen",
@@ -677,9 +612,6 @@ const UNCHECKED_WORDS: readonly UncheckedWords[] = [
 			"suspended",
 			"asleep",
 			"no price",
-			"rule",
-			"match",
-			"scratch",
 			"hold",
 			"door",
 			"right",
@@ -689,12 +621,8 @@ const UNCHECKED_WORDS: readonly UncheckedWords[] = [
 			"standing",
 			"evidence",
 			"level",
-			"round",
-			"cycle",
-			"turn",
 			"nudge",
 			"follow-up",
-			"stop",
 			"cancel",
 			"halt",
 			"kill",
@@ -706,17 +634,13 @@ const UNCHECKED_WORDS: readonly UncheckedWords[] = [
 			"error text",
 			"copy",
 			"details",
-			"label",
-			"title",
 			"restart",
-			"reason",
-			"kind",
-			"flavour",
-			"recap",
-			"recoverable",
 			"watcher",
-			"page",
 		],
+	},
+	{
+		why: "a user is a server identity, and only context distinguishes that from a role, principal or asker",
+		words: ["user"],
 	},
 	{
 		why: "it turns up inside longer names that mean something else, such as the project_bot table's project_bot_project_workspace_fkey",
