@@ -16,6 +16,19 @@
 	max-height: min(10rem, 33cqh);
 }
 
+/* Keep the remove button at full size so its built-in transition only fades it. */
+@media (hover: hover) {
+	li:not(:hover) > [data-remove-chip]:not(:focus-visible) {
+		opacity: 0;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	[data-remove-chip] {
+		transition: none;
+	}
+}
+
 /* Three image tiles, each as wide as one of two in a 320px row. */
 @theme {
 	--container-image-grid-3: 482px;

@@ -160,7 +160,7 @@ export function AttachmentChip({
 	return (
 		<li
 			title={look === "image" ? undefined : file.name}
-			className="group/file relative h-20 max-w-full shrink-0 scroll-m-2 pt-1"
+			className="relative h-20 max-w-full shrink-0 scroll-m-2 pt-1"
 			onFocus={(event) => {
 				// A partly visible button can get keyboard focus with its filename still off screen.
 				if (event.target.matches(":focus-visible")) {
@@ -200,8 +200,9 @@ export function AttachmentChip({
 				variant={look === "image" ? "secondary" : "outline"}
 				aria-describedby={failureId}
 				data-remove-chip
+				onMouseDown={(event) => event.preventDefault()}
 				onClick={onRemove}
-				className="absolute top-0 -right-1 z-1 [@media(hover:hover)]:group-[:not(:hover,:focus-within)]/file:sr-only"
+				className="absolute top-0 -right-1 z-1"
 			>
 				<X aria-hidden />
 			</IconButton>
@@ -242,7 +243,7 @@ function DocumentPreview({
 					</Stack>
 				</Surface>
 				<Stack gap={0.5} align="start" className="mr-1 min-w-0">
-					<Text size="base" className="max-w-full">
+					<Text size="sm" className="max-w-full">
 						<MiddleTruncated text={title} className="overflow-hidden *:whitespace-pre" />
 					</Text>
 					{children}
@@ -285,6 +286,7 @@ function UploadStatus({
 				size="xs"
 				aria-label={`Retry ${file.name}`}
 				aria-describedby={failureId}
+				onMouseDown={(event) => event.preventDefault()}
 				onClick={onRetry}
 			>
 				<RotateCcw aria-hidden />
@@ -300,7 +302,7 @@ function UploadStatus({
 		);
 	}
 	return (
-		<Text size="sm" tone="muted">
+		<Text size="xs" tone="muted">
 			{upload.state === "queued" ? "Ready to send" : fileSizeLabel(upload.attachment.size)}
 		</Text>
 	);

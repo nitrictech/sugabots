@@ -622,8 +622,11 @@ export const Attaching = meta.story({
 		await expect(
 			canvas.queryByRole("button", { name: "Retry sales-call-recording.mp4" }),
 		).not.toBeInTheDocument();
+		const draft = canvas.getByRole("textbox", { name: "Message Growth Desk" });
+		await userEvent.click(draft);
 		await userEvent.click(canvas.getByRole("button", { name: "Remove sales-call-recording.mp4" }));
 		await expect(args.attachments.remove).toHaveBeenCalledWith(callRecordingTooLarge.key);
+		await expect(draft).toHaveFocus();
 	},
 });
 
@@ -663,8 +666,11 @@ export const FailedBlocksSend = meta.story({
 		await expect(
 			canvas.getByRole("button", { name: "Remove q3-board-pack-v2.pdf" }),
 		).toHaveAccessibleDescription(/The upload didn't finish/);
+		const draft = canvas.getByRole("textbox", { name: "Message Growth Desk" });
+		await userEvent.click(draft);
 		await userEvent.click(retry);
 		await expect(args.attachments.retry).toHaveBeenCalledWith(boardPackFailed.key);
+		await expect(draft).toHaveFocus();
 	},
 });
 
