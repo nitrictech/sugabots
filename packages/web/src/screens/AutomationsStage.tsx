@@ -3,13 +3,11 @@ import { RefreshCcw } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { useOpenAutomationFeed } from "@/lib/chats.ts";
 import { API_DID_NOT_ANSWER } from "@/lib/failure.ts";
-import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import { usePanelKeys } from "@/lib/panel-keys.ts";
 import { AutomationRow, NoAutomations, useListedAutomations } from "@/shell/Automations.tsx";
 import { Stage, StageClose, type StageParent } from "@/shell/Stage.tsx";
 import { EmptyState } from "@/ui/patterns/empty-state.tsx";
 import { IconTile } from "@/ui/primitives/icon-tile.tsx";
-import { Row } from "@/ui/primitives/layout.tsx";
 import { PageAddButton } from "@/ui/primitives/page-actions.tsx";
 import { NewAutomationPage } from "./AutomationEditor.tsx";
 import { ChatPane } from "./ChatPane.tsx";
@@ -46,7 +44,6 @@ export function AutomationsStage({
 	onStagedChange,
 	onClose,
 }: AutomationsStageProps) {
-	const wide = useMediaQuery(SIDE_BY_SIDE);
 	const title = `${bot.name}'s automations`;
 	const parent = { name: title, onBack: () => onViewChange({ kind: "list" }) };
 	if (view.kind === "automation") {
@@ -90,9 +87,6 @@ export function AutomationsStage({
 			</Stage>
 		);
 	}
-	const add = bot.permissions.resources.manageAutomations && (
-		<PageAddButton onClick={() => onViewChange({ kind: "new" })}>New automation</PageAddButton>
-	);
 	return (
 		<Stage
 			// Its own, apart from a new one's, so each takes the focus as it opens.
@@ -100,14 +94,15 @@ export function AutomationsStage({
 			label={title}
 			icon={mark}
 			title={title}
-			actions={!wide && add}
+			actions={
+				bot.permissions.resources.manageAutomations && (
+					<PageAddButton onClick={() => onViewChange({ kind: "new" })}>
+						New automation
+					</PageAddButton>
+				)
+			}
 			onClose={onClose}
 		>
-			{wide && add && (
-				<Row justify="end" className="mb-4">
-					{add}
-				</Row>
-			)}
 			<AutomationList
 				bot={bot}
 				onOpen={(automationId) => onViewChange({ kind: "automation", automationId })}

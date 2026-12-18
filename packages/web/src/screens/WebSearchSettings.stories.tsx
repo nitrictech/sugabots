@@ -51,7 +51,6 @@ function SettingsPreview({ children }: { children: ReactNode }) {
 const meta = preview.meta({
 	title: "Views/WebSearchSettings",
 	component: WebSearchSettings,
-	args: { headingLevel: 3 },
 	parameters: {
 		layout: "fullscreen",
 		// Inline docs examples share MSW handlers; separate frames keep their responses independent.

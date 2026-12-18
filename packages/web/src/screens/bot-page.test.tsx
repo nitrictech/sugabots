@@ -127,7 +127,6 @@ describe("what everybody sees", () => {
 	it("shows the bot name and a way to change its avatar in settings", async () => {
 		mount(page);
 
-		await screen.findByRole("heading", { name: "Settings", level: 1 });
 		await screen.findByDisplayValue(linear.name);
 		screen.getByRole("button", { name: "Change avatar" });
 		expect(screen.queryByRole("tab")).toBeNull();

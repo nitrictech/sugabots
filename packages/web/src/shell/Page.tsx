@@ -1,7 +1,6 @@
 import { cn } from "cn";
 import { type ComponentProps, type ReactElement, type ReactNode, useId } from "react";
 import { approvalsLink } from "@/lib/links.ts";
-import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import type { ResourceOwner } from "@/lib/resource-owner.tsx";
 import { backToOwner, HeaderBack } from "@/screens/ChatHeader.tsx";
 import {
@@ -103,19 +102,36 @@ export function DirectoryPage({
 	children,
 	...page
 }: ComponentProps<typeof Page> & { toolbar?: ReactNode }) {
-	const wide = useMediaQuery(SIDE_BY_SIDE);
 	return (
-		<Page {...page} actions={!wide && actions}>
+		<Page {...page} actions={actions && <div className="md:hidden">{actions}</div>}>
 			<DirectoryBody>
-				{(toolbar || (wide && actions)) && (
-					<Row gap={3} justify="end">
-						{toolbar && <div className="min-w-0 flex-1">{toolbar}</div>}
-						{wide && actions}
-					</Row>
-				)}
+				<DirectoryToolbar actions={actions}>{toolbar}</DirectoryToolbar>
 				{children}
 			</DirectoryBody>
 		</Page>
+	);
+}
+
+/** Keep the desktop action next to the list controls. The phone header has its own trigger. */
+export function DirectoryToolbar({
+	actions,
+	children,
+}: {
+	actions?: ReactNode;
+	children?: ReactNode;
+}) {
+	if (!children && !actions) return null;
+	return (
+		<Row
+			role="group"
+			aria-label="List controls"
+			gap={3}
+			justify="end"
+			className={cn(!children && "max-md:hidden")}
+		>
+			{children && <div className="min-w-0 flex-1">{children}</div>}
+			{actions && <div className="max-md:hidden">{actions}</div>}
+		</Row>
 	);
 }
 

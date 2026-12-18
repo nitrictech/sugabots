@@ -83,7 +83,7 @@ export function SettingsGroup({
 	description,
 	note,
 	action,
-	headingLevel = 3,
+	headingLevel = 2,
 	children,
 	className,
 }: {
@@ -94,7 +94,7 @@ export function SettingsGroup({
 	note?: ReactNode;
 	/** A control at the right of the label, such as Invite members. */
 	action?: ReactNode;
-	/** Use 2 directly under a page title. Groups in a dialog or panel default to 3. */
+	/** Groups follow the page heading. Use 3 under a dialog or panel title. */
 	headingLevel?: 2 | 3;
 	children: ReactNode;
 	className?: string;

@@ -19,7 +19,7 @@ export function ModelChoiceList({
 	onChoose,
 	empty,
 }: {
-	headingLevel: 2 | 3;
+	headingLevel?: 2 | 3;
 	models: readonly ModelChoice[];
 	chosen: string | null | undefined;
 	onChoose?: (modelId: string) => void;

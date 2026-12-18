@@ -25,11 +25,6 @@ export const SubpageTitle = meta.story({
 	globals: { viewport: { value: "mobile1" } },
 });
 
-/** The current page sits next to its ancestor links. */
-export const BreadcrumbTitle = meta.story({
-	args: { level: 1, variant: "breadcrumb", children: "Add connector" },
-});
-
 /** Peer sections share a heading style beneath the page title. */
 export const Sections = meta.story({
 	args: { level: 2, variant: "section", children: "Members" },

@@ -1125,7 +1125,6 @@ describe("a bot's chat", () => {
 		fireEvent.click(
 			(await within(messages).findAllByRole("link", { name: triager.name }))[0] as HTMLElement,
 		);
-		await screen.findByRole("heading", { level: 1, name: "Settings" });
 		await screen.findByDisplayValue(triager.name);
 		expect(router.state.location.pathname).toBe(`/suga/bots/${triager.handle}/settings`);
 		fireEvent.click(await backFromBotPage());

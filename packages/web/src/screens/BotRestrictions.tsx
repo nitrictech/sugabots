@@ -72,9 +72,7 @@ function Restrictions({
 		<Page title={title} place={{ kind: "owner", owner: { bot } }}>
 			<SettingsPage>
 				{error != null && <Alert variant="destructive">{failureMessage(error)}</Alert>}
-				<SettingsGroup label="Turn off" headingLevel={2}>
-					{children}
-				</SettingsGroup>
+				<SettingsGroup label="Turn off">{children}</SettingsGroup>
 			</SettingsPage>
 		</Page>
 	);

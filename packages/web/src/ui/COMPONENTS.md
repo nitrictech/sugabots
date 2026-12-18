@@ -66,7 +66,7 @@ Use the same pattern for the same task across the app. Import its building block
 
 | Task | Composition |
 |---|---|
-| Settings | Use [SettingsPage](http://localhost:6006/?path=/docs/patterns-settings-page--docs) for the body, with a `SettingsGroup` per named section. Pass `headingLevel={2}` under an h1. Groups in dialogs default to level 3. For a new layout, see shadcn's [controls][preferences], [text fields][account] and [linked rows][payments]. |
+| Settings | Use [SettingsPage](http://localhost:6006/?path=/docs/patterns-settings-page--docs) for the body. The active page has one h1 at every width. `SettingsGroup` labels are h2 by default. Use `headingLevel={3}` inside a dialog or panel with an h2 title. For a new layout, see shadcn's [controls][preferences], [text fields][account] and [linked rows][payments]. |
 | Form rows | Put `FieldDescription` below `FieldLabel` in `FieldContent`. Connect help and errors to the control with `aria-describedby`. Keep a labeled `Switch` in the row for an on/off setting. [Field examples](primitives/combinations/field.stories.tsx) |
 | Compare records by column | Put `Table` in `Card` with a `CardTitle` and a labeled small outline button in `CardAction`. Use medium-weight names and muted details. [Table example](primitives/combinations/card.stories.tsx) |
 | Browse a list by name or group | Use an open list of `Item` links when members scan names and open individual entries. Separate rows with space. For groups such as Today and Yesterday, see [Grouped lists](#grouped-lists). |
@@ -90,7 +90,7 @@ Use the same pattern for the same task across the app. Import its building block
 
 See [Files](http://localhost:6006/?path=/story/views-files--list) and [long names on a phone](http://localhost:6006/?path=/story/views-files--long-names-on-a-phone) in Storybook. The [Files screen](../screens/Files.tsx) composes the list from existing primitives.
 
-- Use `DirectoryPage` for a list with a creation action. Pass the filter or summary as `toolbar` and the action as `actions`. On desktop they share the first row of the list. On a phone the action moves opposite Back and the filter fills the row. Keep the action available when the list is empty.
+- Use `DirectoryPage` for a list with a creation action. Pass the filter or summary as `toolbar` and the trigger as `actions`. CSS shows the desktop trigger beside the filter and the phone trigger opposite Back. Keep shared state and file inputs outside the triggers. Leave creation available when the list is empty.
 - Use `DirectoryGroup` and `DirectoryRow` for grouped lists. Keep independent actions and alerts outside the row's link.
 - Use `Stack gap={6}` between groups. Put each level-two `Heading` and a flexible `Separator` side by side in a `Row`. Name the `ul` with `aria-labelledby` pointing to the heading. Omit empty groups when filtering.
 - In Files, keep Today and Yesterday above rows that show only a time. Show Earlier only after another visible group. When [only older files](http://localhost:6006/?path=/story/views-files--only-older-files) remain, including after filtering, put the dated rows directly below the filter.

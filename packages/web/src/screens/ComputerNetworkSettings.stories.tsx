@@ -37,7 +37,6 @@ const meta = preview.meta({
 	tags: ["ai-generated"],
 	parameters: { layout: "fullscreen" },
 	args: {
-		headingLevel: 3,
 		modeRow: <SettingsRow label="Allowed hosts only" sub="Only the hosts below" />,
 		settings,
 		pending: false,

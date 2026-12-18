@@ -14,7 +14,6 @@ import { useLeave } from "@/lib/back-navigation.ts";
 import { failureMessage } from "@/lib/failure.ts";
 import { memberSettingsLink, settingsSectionLink } from "@/lib/links.ts";
 import { formatDate, formatTimeAfterVerb } from "@/lib/list-time.ts";
-import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import { gravatarUrl, memberInitials } from "@/lib/member-avatar.ts";
 import { formatCount } from "@/lib/name-list.ts";
 import { projectHeadcount } from "@/lib/project-headcount.ts";
@@ -32,7 +31,7 @@ import {
 	useSendInvitation,
 	useWorkspaceInvitations,
 } from "@/lib/workspace.ts";
-import { DirectoryGroup, DirectoryRow } from "@/shell/Page.tsx";
+import { DirectoryGroup, DirectoryRow, DirectoryToolbar } from "@/shell/Page.tsx";
 import { ProjectInitial } from "@/shell/SidebarProject.tsx";
 import { DeleteDialog } from "@/ui/patterns/delete-dialog.tsx";
 import {
@@ -70,7 +69,6 @@ import { Text } from "@/ui/primitives/typography.tsx";
  * without them. The API decides either way.
  */
 export function WorkspaceMemberSettings({
-	headingLevel,
 	workspaceId,
 	canManage,
 	canManageAdmins,
@@ -78,7 +76,6 @@ export function WorkspaceMemberSettings({
 	currentUserId,
 	selectedMembershipId,
 }: {
-	headingLevel: 2 | 3;
 	workspaceId: string;
 	/** `workspace.members.manage`, as the API resolved it. */
 	canManage: boolean;
@@ -103,7 +100,6 @@ export function WorkspaceMemberSettings({
 		}
 		return (
 			<MemberPage
-				headingLevel={headingLevel}
 				key={membership.id}
 				workspaceId={workspaceId}
 				membership={membership}
@@ -118,7 +114,6 @@ export function WorkspaceMemberSettings({
 	return (
 		<Roster
 			canManageAdmins={canManageAdmins}
-			headingLevel={headingLevel}
 			workspaceId={workspaceId}
 			canManage={canManage}
 			currentUserId={currentUserId}
@@ -139,33 +134,31 @@ function roleOptions(canManageAdmins: boolean) {
 
 function Roster({
 	canManageAdmins,
-	headingLevel,
 	workspaceId,
 	canManage,
 	currentUserId,
 	memberships,
 }: {
 	canManageAdmins: boolean;
-	headingLevel: 2 | 3;
 	workspaceId: string;
 	canManage: boolean;
 	currentUserId?: string;
 	memberships: ReturnType<typeof useMemberships>;
 }) {
-	const wide = useMediaQuery(SIDE_BY_SIDE);
 	const invitations = useWorkspaceInvitations(workspaceId);
 	const cleanupPending = useMembershipCleanupPending(workspaceId, memberships.dataUpdatedAt);
 
 	return (
 		<SettingsPage>
-			<Row gap={3}>
-				<Text as="p" size="xs" tone="muted" className="min-w-0 flex-1">
+			<DirectoryToolbar
+				actions={
+					canManage && <InviteMembers workspaceId={workspaceId} canManageAdmins={canManageAdmins} />
+				}
+			>
+				<Text as="p" size="xs" tone="muted">
 					{canManage ? "Manage roles and project access." : "View roles and project access."}
 				</Text>
-				{wide && canManage && (
-					<InviteMembers workspaceId={workspaceId} canManageAdmins={canManageAdmins} />
-				)}
-			</Row>
+			</DirectoryToolbar>
 			{cleanupPending && (
 				<Alert role="status">
 					<CircleCheck aria-hidden />
@@ -204,7 +197,6 @@ function Roster({
 			)}
 			{(invitations.data?.length ?? 0) > 0 && (
 				<Invitations
-					headingLevel={headingLevel}
 					workspaceId={workspaceId}
 					invitations={invitations.data ?? []}
 					canManage={canManage}
@@ -238,12 +230,10 @@ export function InviteMembers({
 }
 
 function Invitations({
-	headingLevel,
 	workspaceId,
 	invitations,
 	canManage,
 }: {
-	headingLevel: 2 | 3;
 	workspaceId: string;
 	invitations: readonly Invitation[];
 	canManage: boolean;
@@ -255,7 +245,6 @@ function Invitations({
 
 	return (
 		<SettingsGroup
-			headingLevel={headingLevel}
 			label="Invitations"
 			note={`Invitations expire after ${INVITATION_LIFETIME_DAYS} days.`}
 		>
@@ -327,7 +316,6 @@ function expiryText(leftMs: number): string {
 }
 
 function MemberPage({
-	headingLevel,
 	workspaceId,
 	membership,
 	canManage,
@@ -335,7 +323,6 @@ function MemberPage({
 	canHandOverOwnership,
 	isYou,
 }: {
-	headingLevel: 2 | 3;
 	workspaceId: string;
 	membership: Membership;
 	canManage: boolean;
@@ -417,7 +404,6 @@ function MemberPage({
 			</SettingsGroup>
 			{listedProjects.length > 0 && (
 				<SettingsGroup
-					headingLevel={headingLevel}
 					label="Projects"
 					note={
 						administersWorkspace(role)
@@ -438,7 +424,6 @@ function MemberPage({
 			)}
 			{canHandOverOwnership && !isYou && (
 				<SettingsGroup
-					headingLevel={headingLevel}
 					label="Ownership"
 					note="The owner decides who administers the workspace, and is the only one who can hand it on."
 				>

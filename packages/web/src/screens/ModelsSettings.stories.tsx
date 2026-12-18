@@ -277,7 +277,6 @@ function Preview({
 const meta = preview.meta({
 	title: "Views/ModelsSettings",
 	component: ModelsSettings,
-	args: { headingLevel: 3 },
 	tags: ["ai-generated"],
 	parameters: { layout: "fullscreen" },
 	decorators: [
@@ -350,7 +349,7 @@ export const DidNotAnswer = meta.story({
 /** Switched off, it still names who connected it, until Disconnect takes the key away. */
 export const SwitchedOffProvider = meta.story({
 	parameters: { providers: [...providers, pausedDeepseek] },
-	render: () => <ProviderSettings headingLevel={3} providerId={pausedDeepseek.id} />,
+	render: () => <ProviderSettings providerId={pausedDeepseek.id} />,
 	play: async ({ canvas }) => {
 		await expect(await canvas.findByRole("switch", { name: "Use DeepSeek" })).not.toBeChecked();
 		await expect(canvas.getByText(/Connected by Theo Hart$/)).toBeInTheDocument();
@@ -362,7 +361,7 @@ export const SwitchedOffProvider = meta.story({
  * and who uses each. Sonnet is the default and Haiku the system bots'.
  */
 export const Provider = meta.story({
-	render: () => <ProviderSettings headingLevel={3} providerId={anthropic.id} />,
+	render: () => <ProviderSettings providerId={anthropic.id} />,
 	play: async ({ canvas }) => {
 		await expect(await canvas.findByRole("switch", { name: "Use Anthropic" })).toBeChecked();
 		await expect(canvas.getByText("Default")).toBeInTheDocument();
@@ -406,7 +405,7 @@ const everyModelOn = providers.map((one) =>
  */
 export const SwitchOffModelLongLists = meta.story({
 	parameters: { bots: crowdOnGpt5, providers: everyModelOn },
-	render: () => <ProviderSettings headingLevel={3} providerId={openai.id} />,
+	render: () => <ProviderSettings providerId={openai.id} />,
 	play: async ({ canvas, userEvent }) => {
 		await userEvent.click(await canvas.findByRole("switch", { name: "Bots can use GPT-5" }));
 		const dialog = await screen.findByRole("dialog", { name: "Turn off GPT-5" });
@@ -432,7 +431,7 @@ export const SwitchOffModelLongLists = meta.story({
  * leaves new bots where they were, so the default moves only when chosen.
  */
 export const SwitchOffDefaultModel = meta.story({
-	render: () => <ProviderSettings headingLevel={3} providerId={anthropic.id} />,
+	render: () => <ProviderSettings providerId={anthropic.id} />,
 	play: async ({ canvas, userEvent }) => {
 		await userEvent.click(
 			await canvas.findByRole("switch", { name: "Bots can use Claude Sonnet" }),
@@ -459,7 +458,7 @@ export const SwitchOffDefaultModel = meta.story({
  * each of those moves, beside each model's bots.
  */
 export const SwitchOffProviderWithDefaults = meta.story({
-	render: () => <ProviderSettings headingLevel={3} providerId={anthropic.id} />,
+	render: () => <ProviderSettings providerId={anthropic.id} />,
 	play: async ({ canvas, userEvent }) => {
 		await userEvent.click(await canvas.findByRole("switch", { name: "Use Anthropic" }));
 		const dialog = await screen.findByRole("dialog", { name: "Turn off Anthropic" });
@@ -481,7 +480,7 @@ export const SwitchOffProviderWithDefaults = meta.story({
  */
 export const SwitchOffLastModel = meta.story({
 	parameters: { providers: [openai], defaultModel: "gpt-5", systemBotsModel: "gpt-5" },
-	render: () => <ProviderSettings headingLevel={3} providerId={openai.id} />,
+	render: () => <ProviderSettings providerId={openai.id} />,
 	play: async ({ canvas, userEvent }) => {
 		await userEvent.click(await canvas.findByRole("switch", { name: "Bots can use GPT-5" }));
 		const dialog = await screen.findByRole("dialog", { name: "Turn off GPT-5" });
@@ -499,7 +498,7 @@ export const SwitchOffLastModel = meta.story({
  * to, starting on the one new bots use.
  */
 export const SwitchOffModelInUse = meta.story({
-	render: () => <ProviderSettings headingLevel={3} providerId={openai.id} />,
+	render: () => <ProviderSettings providerId={openai.id} />,
 	play: async ({ canvas, userEvent }) => {
 		await userEvent.click(await canvas.findByRole("switch", { name: "Bots can use GPT-5" }));
 		const dialog = await screen.findByRole("dialog", { name: "Turn off GPT-5" });
@@ -523,7 +522,7 @@ export const SwitchOffModelInUse = meta.story({
  */
 export const SwitchOffProviderLongLists = meta.story({
 	parameters: { bots: crowdOnGpt5, providers: everyModelOn },
-	render: () => <ProviderSettings headingLevel={3} providerId={openai.id} />,
+	render: () => <ProviderSettings providerId={openai.id} />,
 	play: async ({ canvas, userEvent }) => {
 		await userEvent.click(await canvas.findByRole("switch", { name: "Use OpenAI" }));
 		const dialog = await screen.findByRole("dialog", { name: "Turn off OpenAI" });
@@ -537,7 +536,7 @@ export const SwitchOffProviderLongLists = meta.story({
  * move, and says what disconnecting does, as the plain confirmation would.
  */
 export const DisconnectProviderInUse = meta.story({
-	render: () => <ProviderSettings headingLevel={3} providerId={openai.id} />,
+	render: () => <ProviderSettings providerId={openai.id} />,
 	play: async ({ canvas, userEvent }) => {
 		await userEvent.click(await canvas.findByRole("button", { name: "Disconnect OpenAI" }));
 		const dialog = await screen.findByRole("dialog", { name: "Disconnect OpenAI" });
@@ -555,7 +554,7 @@ export const DisconnectProviderInUse = meta.story({
  * those models, which model at another provider its bots move to.
  */
 export const SwitchOffProviderInUse = meta.story({
-	render: () => <ProviderSettings headingLevel={3} providerId={openai.id} />,
+	render: () => <ProviderSettings providerId={openai.id} />,
 	play: async ({ canvas, userEvent }) => {
 		await userEvent.click(await canvas.findByRole("switch", { name: "Use OpenAI" }));
 		const dialog = await screen.findByRole("dialog", { name: "Turn off OpenAI" });
@@ -571,7 +570,7 @@ export const SwitchOffProviderInUse = meta.story({
 
 /** A provider that resells hundreds of models: a search, which also finds them by who makes them. */
 export const ManyBuiltInProviders = meta.story({
-	render: () => <ProviderSettings headingLevel={3} providerId={openrouter.id} />,
+	render: () => <ProviderSettings providerId={openrouter.id} />,
 	play: async ({ canvas, userEvent }) => {
 		const search = await canvas.findByRole("searchbox", { name: "Filter models" });
 		await expect(canvas.getByText("Connected by Theo Hart")).toBeInTheDocument();
@@ -583,7 +582,7 @@ export const ManyBuiltInProviders = meta.story({
 
 /** A server you run: its address, and a key only if you set one. */
 export const LocalServer = meta.story({
-	render: () => <ProviderSettings headingLevel={3} providerId={ollama.id} />,
+	render: () => <ProviderSettings providerId={ollama.id} />,
 	play: async ({ canvas }) => {
 		await expect(await canvas.findByText(ollama.baseUrl)).toBeInTheDocument();
 		await expect(canvas.getByText("None")).toBeInTheDocument();
@@ -592,7 +591,7 @@ export const LocalServer = meta.story({
 
 /** ChatGPT is signed in to rather than given a key, after a warning that a plan is one member's. */
 export const ChatgptSignIn = meta.story({
-	render: () => <ProviderSettings headingLevel={3} providerId={chatgpt.id} />,
+	render: () => <ProviderSettings providerId={chatgpt.id} />,
 	beforeEach({ msw }) {
 		msw.use(
 			http.post(`${API}/workspaces/:workspace/model-providers/:providerId/sign-in`, () =>
@@ -627,7 +626,7 @@ export const ChatgptSignIn = meta.story({
 /** SuperGrok is signed in to at xAI, the same way, with xAI's terms in the warning. */
 export const SupergrokSignIn = meta.story({
 	parameters: { providers: [...providers, supergrok] },
-	render: () => <ProviderSettings headingLevel={3} providerId={supergrok.id} />,
+	render: () => <ProviderSettings providerId={supergrok.id} />,
 	beforeEach({ msw }) {
 		msw.use(
 			http.post(`${API}/workspaces/:workspace/model-providers/:providerId/sign-in`, () =>
@@ -660,7 +659,7 @@ export const SupergrokSignIn = meta.story({
 /** A signed-in ChatGPT provider, with the plan's models. */
 export const ChatgptSignedIn = meta.story({
 	parameters: { providers: [chatgptSignedIn] },
-	render: () => <ProviderSettings headingLevel={3} providerId={chatgptSignedIn.id} />,
+	render: () => <ProviderSettings providerId={chatgptSignedIn.id} />,
 	play: async ({ canvas }) => {
 		await expect(await canvas.findByText("Signed in as Theo Hart")).toBeInTheDocument();
 		await expect(canvas.getByRole("button", { name: "Sign out" })).toBeInTheDocument();
@@ -670,7 +669,7 @@ export const ChatgptSignedIn = meta.story({
 
 /** One model for every system bot, from the models that are switched on. */
 export const SystemBots = meta.story({
-	render: () => <SystemModelSettings headingLevel={3} />,
+	render: () => <SystemModelSettings />,
 	play: async ({ canvas }) => {
 		await expect(
 			await canvas.findByRole("button", { name: "Claude Haiku", pressed: true }),
@@ -682,7 +681,7 @@ export const SystemBots = meta.story({
 
 /** The model new bots start on, from the models that are switched on. */
 export const NewBots = meta.story({
-	render: () => <DefaultModelSettings headingLevel={3} />,
+	render: () => <DefaultModelSettings />,
 	play: async ({ canvas }) => {
 		await expect(
 			await canvas.findByRole("button", { name: "Claude Sonnet", pressed: true }),

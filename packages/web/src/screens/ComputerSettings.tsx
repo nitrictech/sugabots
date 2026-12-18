@@ -58,21 +58,15 @@ const networkModes: readonly { value: ComputerNetworkMode; label: string }[] = [
 	{ value: "allowed-hosts-only", label: "Allowed hosts only" },
 ];
 
-export function ComputerSettings({ headingLevel }: { headingLevel: 2 | 3 }) {
+export function ComputerSettings() {
 	const providers = useComputerProviders();
 	if (providers.isPending) return null;
 	if (providers.isError)
 		return <Alert variant="destructive">{failureMessage(providers.error)}</Alert>;
-	return <ComputerGroups headingLevel={headingLevel} providers={providers.data} />;
+	return <ComputerGroups providers={providers.data} />;
 }
 
-function ComputerGroups({
-	headingLevel,
-	providers,
-}: {
-	headingLevel: 2 | 3;
-	providers: readonly ComputerProvider[];
-}) {
+function ComputerGroups({ providers }: { providers: readonly ComputerProvider[] }) {
 	const actions = useComputerProviderActions();
 	const enabled = providers.find((provider) => provider.enabled);
 	const [chosen, setChosen] = useState<BuiltInComputerProviderId>(
@@ -167,7 +161,6 @@ function ComputerGroups({
 				}}
 			/>
 			<ProviderSettings
-				headingLevel={headingLevel}
 				key={chosen}
 				chosen={chosen}
 				provider={configured}
@@ -186,7 +179,6 @@ function ComputerGroups({
 			/>
 			{error && <Alert variant="destructive">{error}</Alert>}
 			<ComputerNetworkSection
-				headingLevel={headingLevel}
 				modeRow={
 					<SettingsRow
 						label={
@@ -211,8 +203,8 @@ function ComputerGroups({
 					/>
 				}
 			/>
-			<BotsUsingAComputer headingLevel={headingLevel} />
-			<ProjectDisks headingLevel={headingLevel} />
+			<BotsUsingAComputer />
+			<ProjectDisks />
 		</>
 	);
 }
@@ -222,13 +214,12 @@ function ComputerGroups({
  * where that switch is. A bot can have one only while the workspace does, so
  * the list says so when there is none.
  */
-function BotsUsingAComputer({ headingLevel }: { headingLevel: 2 | 3 }) {
+function BotsUsingAComputer() {
 	const { bots } = useBots();
 	const using = (bots ?? []).filter((bot) => bot.usesComputer);
 	if (!bots) return null;
 	return (
 		<SettingsGroup
-			headingLevel={headingLevel}
 			label="Bots using a computer"
 			note="Turn a computer on or off in each bot's settings."
 		>
@@ -254,7 +245,7 @@ function BotsUsingAComputer({ headingLevel }: { headingLevel: 2 | 3 }) {
  * opening its Computer page, which shows what fills it. Hidden until one has
  * been measured.
  */
-function ProjectDisks({ headingLevel }: { headingLevel: 2 | 3 }) {
+function ProjectDisks() {
 	const { data: disks } = useComputerDisks();
 	const { bots } = useBots();
 	const { data: projects } = useProjects();
@@ -271,7 +262,6 @@ function ProjectDisks({ headingLevel }: { headingLevel: 2 | 3 }) {
 	if (measured.length === 0) return null;
 	return (
 		<SettingsGroup
-			headingLevel={headingLevel}
 			label="Disk use"
 			note="Measured every few minutes while each computer is on. Once a computer's disk fills, its commands fail."
 		>
@@ -296,7 +286,6 @@ function ProjectDisks({ headingLevel }: { headingLevel: 2 | 3 }) {
 
 /** The chosen provider's account: where it is, its key, what computers are made from. */
 function ProviderSettings({
-	headingLevel,
 	chosen,
 	provider,
 	pending,
@@ -306,7 +295,6 @@ function ProviderSettings({
 	onTest,
 	onRemove,
 }: {
-	headingLevel: 2 | 3;
 	chosen: BuiltInComputerProviderId;
 	provider: ComputerProvider | undefined;
 	pending: boolean;
@@ -325,11 +313,7 @@ function ProviderSettings({
 	const hasKey = provider?.hasApiKey === true;
 
 	return (
-		<SettingsGroup
-			headingLevel={headingLevel}
-			label={builtIn.name}
-			note={testStanding(provider, testResult) ?? hint(chosen)}
-		>
+		<SettingsGroup label={builtIn.name} note={testStanding(provider, testResult) ?? hint(chosen)}>
 			{settings.builtIn === "opensandbox" && (
 				<TextEntryRow
 					label="Server URL"

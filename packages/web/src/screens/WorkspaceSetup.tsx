@@ -408,7 +408,7 @@ function ConnectProviderStep({
 				</AuthHeading>
 			</Stack>
 			{ready.length > 0 && (
-				<SettingsGroup label="Connected" headingLevel={2}>
+				<SettingsGroup label="Connected">
 					{ready.map((provider) => (
 						<SettingsRow
 							key={provider.id}

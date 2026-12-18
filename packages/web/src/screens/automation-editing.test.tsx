@@ -150,7 +150,7 @@ async function openPanel(one: BotsAutomation, others: readonly Automation[] = []
 	serveAutomation(one, others);
 	const { router } = mount(automationPage(one));
 	const panel = await showPanel();
-	await within(panel).findByRole("heading", { name: one.automation.name, level: 1 });
+	await within(panel).findByRole("heading", { name: one.automation.name });
 	return { router, panel };
 }
 

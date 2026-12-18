@@ -17,13 +17,7 @@ import { Input } from "@/ui/primitives/input.tsx";
  * provider that can't block hosts. `modeRow` leads the Network group: the
  * switch between open and allowed hosts only, which is the provider's.
  */
-export function ComputerNetworkSection({
-	headingLevel,
-	modeRow,
-}: {
-	headingLevel: 2 | 3;
-	modeRow: ReactNode;
-}) {
+export function ComputerNetworkSection({ modeRow }: { modeRow: ReactNode }) {
 	const { settings, addHost, removeHost, blockHost, unblockHost } = useComputerNetwork();
 	if (settings.isPending) return null;
 	if (settings.isError)
@@ -31,7 +25,6 @@ export function ComputerNetworkSection({
 	const changes = [addHost, removeHost, blockHost, unblockHost];
 	return (
 		<ComputerNetworkGroups
-			headingLevel={headingLevel}
 			modeRow={modeRow}
 			settings={settings.data}
 			pending={changes.some((change) => change.isPending)}
@@ -45,7 +38,6 @@ export function ComputerNetworkSection({
 }
 
 export function ComputerNetworkGroups({
-	headingLevel,
 	modeRow,
 	settings,
 	pending,
@@ -55,7 +47,6 @@ export function ComputerNetworkGroups({
 	onBlock,
 	onUnblock,
 }: {
-	headingLevel: 2 | 3;
 	/** The switch between open and allowed hosts only, leading the Network group. */
 	modeRow: ReactNode;
 	settings: ComputerNetworkSettings;
@@ -74,7 +65,6 @@ export function ComputerNetworkGroups({
 		<>
 			{open ? (
 				<SettingsGroup
-					headingLevel={headingLevel}
 					label="Network"
 					description={approvalNote}
 					note={
@@ -87,7 +77,6 @@ export function ComputerNetworkGroups({
 				</SettingsGroup>
 			) : (
 				<SettingsGroup
-					headingLevel={headingLevel}
 					label="Network"
 					description={approvalNote}
 					note="Every computer connects to these hosts, and each project or bot adds its own on its Computer page. Blocked hosts still apply. When a bot needs another, it asks in a chat, and someone who manages the project or bot decides."
@@ -116,7 +105,6 @@ export function ComputerNetworkGroups({
 			)}
 			{settings.blocking && (
 				<SettingsGroup
-					headingLevel={headingLevel}
 					label="Blocked hosts"
 					note={
 						open

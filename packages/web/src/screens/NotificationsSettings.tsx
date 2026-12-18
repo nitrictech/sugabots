@@ -40,19 +40,19 @@ import { Switch } from "@/ui/primitives/switch.tsx";
 import { NotificationLevelPicker } from "./NotificationLevelMenu.tsx";
 
 /** What Sugabots notifies the member about, where, and when not. */
-export function NotificationsSettings({ headingLevel }: { headingLevel: 2 | 3 }) {
+export function NotificationsSettings() {
 	const { data: settings, error } = useNotificationSettings();
 	return (
 		<SettingsPage description="What Sugabots tells you about, and when.">
-			<ThisBrowser headingLevel={headingLevel} />
+			<ThisBrowser />
 			{error && <Alert variant="destructive">{failureMessage(error)}</Alert>}
 			{settings && (
 				<>
-					<NotifyAbout headingLevel={headingLevel} settings={settings} />
-					<AlsoNotifyAbout headingLevel={headingLevel} settings={settings} />
+					<NotifyAbout settings={settings} />
+					<AlsoNotifyAbout settings={settings} />
 					<Pause settings={settings} />
-					<QuietHoursSettings headingLevel={headingLevel} settings={settings} />
-					<ProjectLevels headingLevel={headingLevel} settings={settings} />
+					<QuietHoursSettings settings={settings} />
+					<ProjectLevels settings={settings} />
 				</>
 			)}
 		</SettingsPage>
@@ -60,14 +60,13 @@ export function NotificationsSettings({ headingLevel }: { headingLevel: 2 | 3 })
 }
 
 /** Turning notifications on or off in this browser, and why it can't be when it can't. */
-function ThisBrowser({ headingLevel }: { headingLevel: 2 | 3 }) {
+function ThisBrowser() {
 	const { status, enable, disable, sendTest } = useBrowserNotifications();
 	const failure = enable.error ?? disable.error ?? sendTest.error;
 	const on = status.state === "on";
 
 	return (
 		<SettingsGroup
-			headingLevel={headingLevel}
 			label="This browser"
 			note={
 				failure
@@ -119,20 +118,10 @@ const LEVEL_OPTIONS = NOTIFICATION_LEVELS.map((value) => ({
 	label: NOTIFICATION_LEVEL_LABELS[value],
 }));
 
-function NotifyAbout({
-	headingLevel,
-	settings,
-}: {
-	headingLevel: 2 | 3;
-	settings: NotificationSettings;
-}) {
+function NotifyAbout({ settings }: { settings: NotificationSettings }) {
 	const change = useChangeNotificationPreferences();
 	return (
-		<SettingsGroup
-			headingLevel={headingLevel}
-			label="Notify me about"
-			note={NOTIFICATION_LEVEL_NOTES[settings.level]}
-		>
+		<SettingsGroup label="Notify me about" note={NOTIFICATION_LEVEL_NOTES[settings.level]}>
 			<SettingsChoiceRow
 				label="Notify me about"
 				options={LEVEL_OPTIONS}
@@ -189,17 +178,10 @@ const AUTOMATION_RUN_OPTIONS: { value: AutomationRunNotifications; label: string
 ];
 
 /** What besides messages the member hears of, unless their level is Nothing. */
-function AlsoNotifyAbout({
-	headingLevel,
-	settings,
-}: {
-	headingLevel: 2 | 3;
-	settings: NotificationSettings;
-}) {
+function AlsoNotifyAbout({ settings }: { settings: NotificationSettings }) {
 	const change = useChangeNotificationPreferences();
 	return (
 		<SettingsGroup
-			headingLevel={headingLevel}
 			label="Also notify me when"
 			note="Runs of automations you made or started. Muting a project or bot quiets these too."
 		>
@@ -223,13 +205,7 @@ function AlsoNotifyAbout({
 	);
 }
 
-function QuietHoursSettings({
-	headingLevel,
-	settings,
-}: {
-	headingLevel: 2 | 3;
-	settings: NotificationSettings;
-}) {
+function QuietHoursSettings({ settings }: { settings: NotificationSettings }) {
 	const change = useChangeNotificationPreferences();
 	const fromId = useId();
 	const toId = useId();
@@ -239,7 +215,6 @@ function QuietHoursSettings({
 
 	return (
 		<SettingsGroup
-			headingLevel={headingLevel}
 			label="Quiet hours"
 			note={
 				quietHours
@@ -303,18 +278,11 @@ function TimeInput({
 }
 
 /** A level for each project, in place of the member's own. */
-function ProjectLevels({
-	headingLevel,
-	settings,
-}: {
-	headingLevel: 2 | 3;
-	settings: NotificationSettings;
-}) {
+function ProjectLevels({ settings }: { settings: NotificationSettings }) {
 	const { data: projects } = useProjects();
 	if (!projects || projects.length === 0) return null;
 	return (
 		<SettingsGroup
-			headingLevel={headingLevel}
 			label="Projects"
 			note="A project or bot set to Default follows what you chose above. Right-click a project or a bot in the sidebar to change it there."
 		>

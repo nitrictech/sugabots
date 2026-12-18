@@ -66,7 +66,7 @@ const POPULAR_BUILT_INS: readonly BuiltInProviderId[] = [
  * What bots think with: the models new bots and the system bots use, then the
  * popular providers and any other connected one, and adding another.
  */
-export function ModelsSettings({ headingLevel }: { headingLevel: 2 | 3 }) {
+export function ModelsSettings() {
 	const providers = useModelProviders();
 	const may = useWorkspacePermissions();
 	// `true` for the whole list; a built-in provider for Connect beside that provider.
@@ -103,11 +103,11 @@ export function ModelsSettings({ headingLevel }: { headingLevel: 2 | 3 }) {
 
 	return (
 		<SettingsPage description="Which models bots can think with. Each bot picks one of these.">
-			<SettingsGroup headingLevel={headingLevel} label="Defaults">
+			<SettingsGroup label="Defaults">
 				<DefaultModelRow providers={all} />
 				{may.chooseSystemModel && <SystemModelRow providers={all} />}
 			</SettingsGroup>
-			<SettingsGroup headingLevel={headingLevel} label="Providers">
+			<SettingsGroup label="Providers">
 				{providers.error && <SettingsRowAlert>{failureMessage(providers.error)}</SettingsRowAlert>}
 				{connected.map((provider) => (
 					<ProviderRow key={provider.id} provider={provider} render={providerLink(provider)} />
@@ -308,12 +308,11 @@ function chosenModelName(providers: readonly ModelProvider[], modelId: string | 
  * refused until another is chosen here, so once any model is on there is
  * always one.
  */
-export function DefaultModelSettings({ headingLevel }: { headingLevel: 2 | 3 }) {
+export function DefaultModelSettings() {
 	const models = useModels();
 	const chooseDefault = useChooseDefaultModel();
 	return (
 		<ModelChoicePage
-			headingLevel={headingLevel}
 			description="The model a new bot starts on. Each bot can move to another model in its own settings."
 			current={models.data?.defaultModel ?? null}
 			pending={chooseDefault.isPending}
@@ -327,13 +326,12 @@ export function DefaultModelSettings({ headingLevel }: { headingLevel: 2 | 3 }) 
  * compacting long chats for a bot with no model of its own. Choosing
  * it sets it for every system bot at once.
  */
-export function SystemModelSettings({ headingLevel }: { headingLevel: 2 | 3 }) {
+export function SystemModelSettings() {
 	const systemBots = useSystemBots();
 	const compact = useChooseSystemBotModel("compact");
 	const choosers = { compact };
 	return (
 		<ModelChoicePage
-			headingLevel={headingLevel}
 			description="The model Sugabots uses for its own work behind the scenes, like compacting a long chat whose bot has no model of its own. A fast, cheap model works best."
 			current={systemBots.data?.find((bot) => bot.key === "compact")?.model ?? null}
 			pending={compact.isPending}
@@ -346,13 +344,11 @@ export function SystemModelSettings({ headingLevel }: { headingLevel: 2 | 3 }) {
 
 /** Picking one of the models that are switched on, grouped by provider. */
 function ModelChoicePage({
-	headingLevel,
 	description,
 	current,
 	pending,
 	choose,
 }: {
-	headingLevel: 2 | 3;
 	description: string;
 	current: string | null;
 	pending: boolean;
@@ -381,7 +377,6 @@ function ModelChoicePage({
 		<SettingsPage description={description}>
 			{error !== undefined && <Alert variant="destructive">{failureMessage(error)}</Alert>}
 			<ModelChoiceList
-				headingLevel={headingLevel}
 				models={choices}
 				chosen={current}
 				onChoose={pending ? undefined : (modelId) => void chooseModel(modelId)}
@@ -472,7 +467,7 @@ function AddProviderSteps({
 				{/* The built-in providers run longer than a short window, so the list scrolls inside the dialog. */}
 				<DialogFormScroll height="picker-tall">
 					{groups.map((group) => (
-						<SettingsGroup key={group.label} label={group.label}>
+						<SettingsGroup key={group.label} headingLevel={3} label={group.label}>
 							{group.builtIns.map((builtIn) => (
 								<SettingsRow
 									key={builtIn.id}
@@ -485,7 +480,7 @@ function AddProviderSteps({
 							))}
 						</SettingsGroup>
 					))}
-					<SettingsGroup label="Something else">
+					<SettingsGroup headingLevel={3} label="Something else">
 						<SettingsRow
 							icon={
 								<RowIcon>

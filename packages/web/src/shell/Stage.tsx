@@ -113,7 +113,7 @@ export function Stage({
 	fullScreen?: { on: boolean; onExit: () => void };
 	/** What is shown reaches the stage's edges, and leaves `STAGE_BODY_PADDING` around its own parts. */
 	bare?: boolean;
-	/** Controls for what is shown, before Close. */
+	/** An action above the list, opposite Back on a phone. */
 	actions?: ReactNode;
 	/** Controls for what is shown, before Close, that take a row below the title where they don't fit beside it. */
 	toolbar?: ReactNode;
@@ -206,7 +206,7 @@ export function Stage({
 						)}
 					</Stack>
 				</Row>
-				{actions}
+				{actions && <div className="md:hidden">{actions}</div>}
 				<Row wrap gap={2} className={toolbar ? "min-h-11 flex-auto" : "contents"}>
 					{toolbar}
 					<StageClose onClose={() => onClose()} />
@@ -214,6 +214,11 @@ export function Stage({
 				<Separator className="absolute inset-x-0 bottom-0 max-md:hidden" />
 			</header>
 			<div className={cn("flex min-h-0 flex-1 flex-col", !bare && STAGE_BODY_PADDING)}>
+				{actions && (
+					<Row justify="end" className="mb-4 max-md:hidden">
+						{actions}
+					</Row>
+				)}
 				<StageFullScreen value={fullScreen?.on ?? false}>{children}</StageFullScreen>
 			</div>
 		</Surface>

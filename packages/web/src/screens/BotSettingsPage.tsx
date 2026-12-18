@@ -146,7 +146,7 @@ function BotSettings({ bot }: { bot: Bot }) {
 			{update.error && <Alert variant="destructive">{failureMessage(update.error)}</Alert>}
 			{may.talk && (
 				<>
-					<SettingsGroup label="Profile" headingLevel={2}>
+					<SettingsGroup label="Profile">
 						<SettingsNameRow
 							name={bot.name}
 							maxLength={BOT_NAME_MAX_LENGTH}
@@ -190,7 +190,7 @@ function BotSettings({ bot }: { bot: Bot }) {
 				</>
 			)}
 			{!may.talk && (
-				<SettingsGroup label="Access" headingLevel={2}>
+				<SettingsGroup label="Access">
 					<SettingsRow
 						label="Connectors"
 						trailing={
@@ -406,7 +406,6 @@ function Instructions({
 
 	return (
 		<SettingsGroup
-			headingLevel={2}
 			label="Instructions"
 			description={`How ${bot.name} should work. It follows these in every chat.`}
 			note={
@@ -519,7 +518,6 @@ function BotConnectors({ bot }: { bot: Bot }) {
 	const reachable = connectors.data?.filter((connector) => usableToolCount(connector) > 0);
 	return (
 		<SettingsGroup
-			headingLevel={2}
 			label="Connectors"
 			action={
 				<Link
@@ -584,7 +582,6 @@ function BuiltInTools({
 
 	return (
 		<SettingsGroup
-			headingLevel={2}
 			label="Built-in tools"
 			action={
 				bot.usesComputer &&
@@ -779,7 +776,6 @@ function BotMembers({ bot }: { bot: Bot }) {
 	const isYou = (memberId: string) => memberId === viewerId;
 	return (
 		<SettingsGroup
-			headingLevel={2}
 			label="Members"
 			description="Who can see it and talk to it, and read its chats and files. Its creator and admins are always members."
 			action={

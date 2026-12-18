@@ -19,7 +19,6 @@ import {
 	settingsLink,
 	settingsSectionLink,
 } from "@/lib/links.ts";
-import { SETTINGS_BESIDE, useMediaQuery } from "@/lib/media.ts";
 import { useModelProviders } from "@/lib/model-providers.ts";
 import {
 	type ModelChoice,
@@ -69,19 +68,9 @@ const WorkspaceSettings = lazyNamed(
 );
 
 /**
- * Settings, from a tablet up as a dialog over the page they were opened on,
- * which stays as it was beneath them: your own and the workspace's sections
- * down the left, the open page beside them under a trail of where it sits.
- * A bot's and a project's settings are its own pages, beside its chats.
- * Below a laptop's width there is no room for both, so settings drill down
- * as a phone's do: the sections as one list, and each opening with a way
- * back to it. On a phone they are pages over the page, which stays as it was
- * beneath them, as it does beneath the dialog.
- *
- * The frame is deliberately NOT part of the settings bundle. The sections
- * behind it are a chunk of their own, and while it is on its way the click has
- * to land on something: the navigation is there to choose from, and the
- * section fills in beside it.
+ * The shell makes the underlying page inert, so the active settings page owns the h1 at every width.
+ * Desktop shows navigation alongside the page. Tablets show one at a time. Phones open pages
+ * from the You tab. The frame loads separately so navigation works while a section loads.
  */
 export function SettingsLayout({
 	page,
@@ -126,10 +115,7 @@ export function SettingsLayout({
 						 * the click, and a shape that flashes beside it reads as a fault.
 						 */}
 						<Suspense fallback={null}>
-							<WorkspaceSettings
-								headingLevel={dialog ? 3 : 2}
-								page={index ? { kind: "section", section: "general" } : page}
-							/>
+							<WorkspaceSettings page={index ? { kind: "section", section: "general" } : page} />
 						</Suspense>
 					</CatchBoundary>
 				</div>
@@ -366,10 +352,10 @@ function CompactSettingsList() {
 			aria-label="Settings sections"
 			className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto bg-background px-4 pt-4 pb-8 *:mx-auto *:w-full *:max-w-xl *:shrink-0 md:px-8 md:pt-9 lg:hidden"
 		>
-			<Heading level={2} variant="toolbar">
+			<Heading level={1} variant="toolbar">
 				Settings
 			</Heading>
-			<SettingsListGroups headingLevel={3} />
+			<SettingsListGroups />
 		</nav>
 	);
 }
@@ -379,7 +365,7 @@ function CompactSettingsList() {
  * projects and its bots. A phone's You tab lists them too. A project's and a
  * bot's settings are their own pages, with Back of their own.
  */
-export function SettingsListGroups({ headingLevel }: { headingLevel: 2 | 3 }) {
+export function SettingsListGroups() {
 	const { sections, counts } = useWorkspaceSections();
 	const { projects, bots } = useListed();
 	const { member: signedIn } = useSession();
@@ -402,7 +388,7 @@ export function SettingsListGroups({ headingLevel }: { headingLevel: 2 | 3 }) {
 					</ListRow>
 				</Surface>
 			)}
-			<SettingsGroup label="Workspace" headingLevel={headingLevel}>
+			<SettingsGroup label="Workspace">
 				{sections.map((section) => (
 					<SettingsRow
 						key={section.id}
@@ -414,7 +400,7 @@ export function SettingsListGroups({ headingLevel }: { headingLevel: 2 | 3 }) {
 				))}
 			</SettingsGroup>
 			{projects.length > 0 && (
-				<SettingsGroup label="Projects" headingLevel={headingLevel}>
+				<SettingsGroup label="Projects">
 					{projects.map((project) => (
 						<SettingsRow
 							key={project.id}
@@ -427,7 +413,7 @@ export function SettingsListGroups({ headingLevel }: { headingLevel: 2 | 3 }) {
 				</SettingsGroup>
 			)}
 			{bots.length > 0 && (
-				<SettingsGroup label="Bots" headingLevel={headingLevel}>
+				<SettingsGroup label="Bots">
 					{bots.map((bot) => (
 						<SettingsRow
 							key={bot.id}
@@ -443,13 +429,11 @@ export function SettingsListGroups({ headingLevel }: { headingLevel: 2 | 3 }) {
 	);
 }
 
-/** Keep the title, Back and primary action available while the pane loads or scrolls. */
 function SettingsHeader({ page, phone }: { page: SettingsLocation; phone: boolean }) {
 	const { workspace } = useWorkspace();
 	const may = useWorkspacePermissions();
 	const goToParent = useBackToLinkedPage();
 	const parent = parentSectionId(page);
-	const showTrail = useMediaQuery(SETTINGS_BESIDE) && parent;
 	const invite =
 		phone &&
 		page.kind === "section" &&
@@ -463,16 +447,18 @@ function SettingsHeader({ page, phone }: { page: SettingsLocation; phone: boolea
 					<CompactPageBack page={page} phone={phone} />
 				</div>
 			)}
-			{showTrail && (
-				<Breadcrumb>
-					<CrumbLink {...settingsSectionLink(parent)} onClick={goToParent}>
-						{workspaceSettingSection(parent)?.label}
-					</CrumbLink>
-				</Breadcrumb>
+			{parent && (
+				<div className="hidden lg:contents">
+					<Breadcrumb>
+						<CrumbLink {...settingsSectionLink(parent)} onClick={goToParent}>
+							{workspaceSettingSection(parent)?.label}
+						</CrumbLink>
+					</Breadcrumb>
+				</div>
 			)}
 			<Heading
-				level={phone ? 1 : 2}
-				variant={showTrail ? "breadcrumb" : phone ? "subpage" : "toolbar"}
+				level={1}
+				variant={parent ? "wideBreadcrumb" : phone ? "subpage" : "toolbar"}
 				className="min-w-0 flex-1 truncate"
 			>
 				{settingsTitle(page)}

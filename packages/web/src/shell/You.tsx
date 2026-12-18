@@ -27,8 +27,8 @@ export function You() {
 				data-scroll-restoration-id="settings-tab"
 				className="tab-bar-clearance flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-4 pt-1.5 pb-6 md:mx-auto md:w-full md:max-w-xl md:pt-6"
 			>
-				<SettingsListGroups headingLevel={2} />
-				<SettingsGroup label={others.length > 0 ? "Other workspaces" : undefined} headingLevel={2}>
+				<SettingsListGroups />
+				<SettingsGroup label={others.length > 0 ? "Other workspaces" : undefined}>
 					{others.map((other) => (
 						<SettingsRow
 							key={other.id}

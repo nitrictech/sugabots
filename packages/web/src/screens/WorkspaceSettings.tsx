@@ -11,7 +11,6 @@ import { useState } from "react";
 import { failureMessage } from "@/lib/failure.ts";
 import { settingsSectionLink } from "@/lib/links.ts";
 import { useLivelinessChoice } from "@/lib/liveliness.tsx";
-import { SETTINGS_BESIDE, useMediaQuery } from "@/lib/media.ts";
 import { gravatarUrl, memberInitials } from "@/lib/member-avatar.ts";
 import { formatCount } from "@/lib/name-list.ts";
 import { type SettingsLocation, sectionOf } from "@/lib/open-settings.ts";
@@ -56,10 +55,8 @@ import { WebSearchSettings } from "./WebSearchSettings.tsx";
 import { WorkspaceMemberSettings } from "./WorkspaceMemberSettings.tsx";
 
 export function WorkspaceSettings({
-	headingLevel,
 	page,
 }: {
-	headingLevel: 2 | 3;
 	/** The page open: a section, or one of a section's own pages; not the list of them. */
 	page: Exclude<SettingsLocation, { kind: "sections" }>;
 }) {
@@ -79,13 +76,13 @@ export function WorkspaceSettings({
 		<div className="flex flex-1 flex-col">
 			{section === "providers" && may.manageProviders ? (
 				modelChoice === "system" && may.chooseSystemModel ? (
-					<SystemModelSettings headingLevel={headingLevel} />
+					<SystemModelSettings />
 				) : modelChoice === "default" ? (
-					<DefaultModelSettings headingLevel={headingLevel} />
+					<DefaultModelSettings />
 				) : selectedProviderId ? (
-					<ProviderSettings headingLevel={headingLevel} providerId={selectedProviderId} />
+					<ProviderSettings providerId={selectedProviderId} />
 				) : (
-					<ModelsSettings headingLevel={headingLevel} />
+					<ModelsSettings />
 				)
 			) : (
 				<>
@@ -96,11 +93,10 @@ export function WorkspaceSettings({
 							canDelete={may.deleteWorkspace}
 						/>
 					)}
-					{section === "account" && <AccountSettings headingLevel={headingLevel} />}
-					{section === "notifications" && <NotificationsSettings headingLevel={headingLevel} />}
+					{section === "account" && <AccountSettings />}
+					{section === "notifications" && <NotificationsSettings />}
 					{section === "members" && (
 						<WorkspaceMemberSettings
-							headingLevel={headingLevel}
 							workspaceId={workspace.id}
 							canManage={may.manageMembers}
 							canManageAdmins={may.manageAdmins}
@@ -112,7 +108,7 @@ export function WorkspaceSettings({
 					{section === "search" && (
 						<SettingsPage description="Lets bots look things up and cite the pages they used.">
 							{may.manageProviders ? (
-								<WebSearchSettings headingLevel={headingLevel} />
+								<WebSearchSettings />
 							) : (
 								<Alert variant="destructive">
 									Only workspace administrators can manage web search.
@@ -123,7 +119,7 @@ export function WorkspaceSettings({
 					{section === "computers" && (
 						<SettingsPage description="Give each project and each bot a computer to run commands, browse and edit files on.">
 							{may.manageProviders ? (
-								<ComputerSettings headingLevel={headingLevel} />
+								<ComputerSettings />
 							) : (
 								<Alert variant="destructive">
 									Only workspace administrators can manage computers.
@@ -133,7 +129,7 @@ export function WorkspaceSettings({
 					)}
 					{section === "usage" &&
 						(may.manageUsage ? (
-							<UsageSettings headingLevel={headingLevel} />
+							<UsageSettings />
 						) : (
 							<SettingsPage>
 								<Alert variant="destructive">
@@ -267,13 +263,12 @@ const livelinessOptions = livelinessLevels.map((level) => ({
 	label: livelinessNames[level],
 }));
 
-function AccountSettings({ headingLevel }: { headingLevel: 2 | 3 }) {
+function AccountSettings() {
 	const session = useSession();
 	const signOut = useSignOut();
 	const updateName = useUpdateName();
 	const { mode, setMode, lightTheme, setLightTheme, darkTheme, setDarkTheme } = useTheme();
 	const [liveliness, setLiveliness] = useLivelinessChoice();
-	const openedFromCard = !useMediaQuery(SETTINGS_BESIDE);
 	const signedIn = session.member;
 	if (!signedIn) return null;
 
@@ -287,7 +282,7 @@ function AccountSettings({ headingLevel }: { headingLevel: 2 | 3 }) {
 			}
 			description={<Text className="break-all">{signedIn.email}</Text>}
 		>
-			<SettingsGroup headingLevel={headingLevel} label="Account">
+			<SettingsGroup label="Account">
 				<SettingsNameRow
 					name={signedIn.name}
 					maxLength={MEMBER_NAME_MAX_LENGTH}
@@ -296,15 +291,13 @@ function AccountSettings({ headingLevel }: { headingLevel: 2 | 3 }) {
 					onCommit={(name) => updateName.mutateAsync(name)}
 				/>
 				{/* The side navigation already links to Notifications on wide screens. */}
-				{openedFromCard && (
-					<SettingsRow
-						label="Notifications"
-						chevron
-						render={<Link {...settingsSectionLink("notifications")} />}
-					/>
-				)}
+				<SettingsRow
+					label="Notifications"
+					chevron
+					render={<Link {...settingsSectionLink("notifications")} className="lg:hidden" />}
+				/>
 			</SettingsGroup>
-			<SettingsGroup headingLevel={headingLevel} label="Appearance">
+			<SettingsGroup label="Appearance">
 				<SettingsChoiceRow label="Mode" options={modes} value={mode} onChange={setMode} />
 				<SettingsSelectRow
 					className="ml-auto w-40"
@@ -327,7 +320,7 @@ function AccountSettings({ headingLevel }: { headingLevel: 2 | 3 }) {
 					onChange={setLiveliness}
 				/>
 			</SettingsGroup>
-			<ReferralLinkSettings headingLevel={headingLevel} />
+			<ReferralLinkSettings />
 			<SettingsDanger
 				label="Sign out"
 				description="Signs you out on this device."
@@ -339,7 +332,7 @@ function AccountSettings({ headingLevel }: { headingLevel: 2 | 3 }) {
 }
 
 /** The link that lets somebody new sign up, where the server signs members up by referral. */
-function ReferralLinkSettings({ headingLevel }: { headingLevel: 2 | 3 }) {
+function ReferralLinkSettings() {
 	const { data: link } = useReferralLink();
 	const reset = useResetReferralLink();
 	const { copied, label, copy } = useCopy("Copy");
@@ -347,7 +340,6 @@ function ReferralLinkSettings({ headingLevel }: { headingLevel: 2 | 3 }) {
 
 	return (
 		<SettingsGroup
-			headingLevel={headingLevel}
 			label="Share your referral link"
 			description="Anyone with this link can sign up and get their own workspace."
 			note={

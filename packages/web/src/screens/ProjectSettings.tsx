@@ -160,7 +160,7 @@ function ProjectDetails({ project }: { project: Project }) {
 				/>
 			</SettingsGroup>
 			{may.rename && (
-				<SettingsGroup label="Project" headingLevel={2}>
+				<SettingsGroup label="Project">
 					<SettingsNameRow
 						name={project.name}
 						maxLength={PROJECT_NAME_MAX_LENGTH}

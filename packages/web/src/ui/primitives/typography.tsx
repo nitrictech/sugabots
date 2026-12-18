@@ -79,6 +79,8 @@ const headings = {
 	page: "font-semibold text-lg tracking-tight max-md:text-3xl",
 	subpage: "font-semibold text-lg md:tracking-tight max-md:text-center max-md:text-base",
 	breadcrumb: breadcrumbText,
+	// When the trail only fits at lg, a tablet shows the title beside Back.
+	wideBreadcrumb: cn(breadcrumbText, "md:max-lg:text-lg md:max-lg:leading-8"),
 	// Align a title with a standard 32px control, including when it wraps.
 	toolbar: "font-semibold text-lg leading-8 tracking-tight text-foreground",
 	section: "font-semibold text-sm leading-tight tracking-tight",

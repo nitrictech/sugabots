@@ -42,7 +42,7 @@ export const General = meta.story({
 		).toHaveAttribute("aria-current", "page");
 		await expect(await canvas.findByText("Time zone")).toBeInTheDocument();
 		await expect(
-			canvas.getByRole("heading", { name: "Workspace settings", level: 2 }),
+			canvas.getByRole("heading", { name: "Workspace settings", level: 1 }),
 		).toBeVisible();
 		await expect(canvas.queryByRole("navigation", { name: "Breadcrumb" })).toBeNull();
 	},
@@ -67,10 +67,7 @@ export const DeleteWorkspace = meta.story({
 export const Account = meta.story({
 	render: () => <StoryApp path={settingsAt("account")} />,
 	play: async ({ canvas }) => {
-		await expect(
-			await canvas.findByRole("heading", { name: "Your settings", level: 2 }),
-		).toBeInTheDocument();
-		const nav = canvas.getByRole("navigation", { name: "Settings" });
+		const nav = await canvas.findByRole("navigation", { name: "Settings" });
 		await expect(
 			within(within(nav).getByRole("group", { name: "You" })).getByRole("link", {
 				name: "General",
@@ -149,7 +146,7 @@ export const TabletList = meta.story({
 	render: () => <StoryApp path={settingsAt()} />,
 	play: async ({ canvas }) => {
 		const list = await canvas.findByRole("navigation", { name: "Settings sections" });
-		await expect(within(list).getByRole("heading", { name: "Workspace", level: 3 })).toBeVisible();
+		await expect(within(list).getByRole("heading", { name: "Workspace", level: 2 })).toBeVisible();
 		// The sidebar beside it is the way out, so there is no Done.
 		await expect(within(list).queryByRole("link", { name: "Done" })).toBeNull();
 		await expect(
@@ -210,9 +207,6 @@ export const OverABotsPage = meta.story({
 	play: async ({ canvas, userEvent }) => {
 		const dialog = await canvas.findByRole("dialog", { name: "Settings" });
 		await expect(
-			await within(dialog).findByRole("heading", { name: "Members", level: 2 }),
-		).toBeVisible();
-		await expect(
 			await canvas.findByRole("navigation", { name: `${growthDesk.name}'s pages`, hidden: true }),
 		).toBeInTheDocument();
 		const invite = await within(dialog).findByRole("button", { name: "Invite members" });
@@ -221,7 +215,6 @@ export const OverABotsPage = meta.story({
 			member.getBoundingClientRect().right,
 			0,
 		);
-		await expect(invite.closest("header")).toBeNull();
 		// Once the bot's page beneath has loaded, which hides the app while it does.
 		await userEvent.click(await within(dialog).findByRole("link", { name: "Close settings" }));
 		await waitFor(() => expect(canvas.queryByRole("dialog", { name: "Settings" })).toBeNull());

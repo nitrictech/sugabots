@@ -329,13 +329,7 @@ function heldReason({ newBots, systemBots }: ModelHolders, subject: string): str
 	return `${holders} ${subject}. Choose another model for them under Models → Defaults first.`;
 }
 
-export function ProviderSettings({
-	headingLevel,
-	providerId,
-}: {
-	headingLevel: 2 | 3;
-	providerId: string;
-}) {
+export function ProviderSettings({ providerId }: { providerId: string }) {
 	const providers = useModelProviders();
 	if (providers.isPending) return null;
 	const provider = providers.data?.find((one) => one.id === providerId);
@@ -351,16 +345,10 @@ export function ProviderSettings({
 			</EmptyState>
 		);
 	}
-	return <ProviderPage headingLevel={headingLevel} key={provider.id} provider={provider} />;
+	return <ProviderPage key={provider.id} provider={provider} />;
 }
 
-function ProviderPage({
-	headingLevel,
-	provider,
-}: {
-	headingLevel: 2 | 3;
-	provider: ModelProvider;
-}) {
+function ProviderPage({ provider }: { provider: ModelProvider }) {
 	const actions = useProviderActions();
 	const router = useRouter();
 	const { leaveForPage } = useLeave();
@@ -480,12 +468,8 @@ function ProviderPage({
 					}
 				/>
 			</SettingsGroup>
-			<ProviderAccessGroup
-				headingLevel={headingLevel}
-				provider={provider}
-				local={builtIn?.hosting === "local"}
-			/>
-			<Models headingLevel={headingLevel} provider={provider} />
+			<ProviderAccessGroup provider={provider} local={builtIn?.hosting === "local"} />
+			<Models provider={provider} />
 			<SettingsDanger
 				label={`Disconnect ${provider.name}`}
 				description="Bots using these models move to the ones you pick."
@@ -538,15 +522,7 @@ function ProviderPage({
  * subscription a sign-in; one you run is its address and an optional key; a custom one also
  * says which API it speaks.
  */
-function ProviderAccessGroup({
-	headingLevel,
-	provider,
-	local,
-}: {
-	headingLevel: 2 | 3;
-	provider: ModelProvider;
-	local: boolean;
-}) {
+function ProviderAccessGroup({ provider, local }: { provider: ModelProvider; local: boolean }) {
 	const actions = useProviderActions();
 	const custom = provider.builtIn === null;
 	const signInService = builtInSignInService(provider.builtIn);
@@ -556,7 +532,6 @@ function ProviderAccessGroup({
 
 	return (
 		<SettingsGroup
-			headingLevel={headingLevel}
 			label="Access"
 			note={
 				// The result sits beside the button, so a test never moves what is below it.
@@ -1212,7 +1187,7 @@ function makerLabel(maker: string): string {
 	return MODEL_MAKER_NAMES[maker] ?? maker.charAt(0).toUpperCase() + maker.slice(1);
 }
 
-function Models({ headingLevel, provider }: { headingLevel: 2 | 3; provider: ModelProvider }) {
+function Models({ provider }: { provider: ModelProvider }) {
 	const actions = useProviderActions();
 	const usage = useModelUsage();
 	const findHolders = useModelHolders();
@@ -1250,7 +1225,6 @@ function Models({ headingLevel, provider }: { headingLevel: 2 | 3; provider: Mod
 
 	return (
 		<SettingsGroup
-			headingLevel={headingLevel}
 			label="Models"
 			action={
 				<Button

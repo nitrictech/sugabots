@@ -64,6 +64,12 @@ async function openWorkspaceMenu() {
 	fireEvent.click(await screen.findByRole("menuitem", { name: workspace.name }));
 }
 
+/** jsdom exposes both triggers. Use the one beside the list, away from the header and sidebar. */
+async function listButton(name: string) {
+	const controls = await screen.findByRole("group", { name: "List controls" });
+	return within(controls).findByRole("button", { name });
+}
+
 describe("the shell", () => {
 	it("ignores a panel name it does not know rather than failing the route", async () => {
 		// `bot` and `history` were panels until the design made a bot a page
@@ -852,10 +858,9 @@ describe("someone else's personal bot an administrator sees listed", () => {
 
 		fireEvent.click(await screen.findByRole("link", { name: new RegExp(`^${assistant.name}`) }));
 
-		await screen.findByRole("heading", { name: "Settings", level: 1 });
-		await screen.findByRole("link", { name: assistant.name });
+		const connectors = await screen.findByRole("link", { name: "Open connectors" });
 		expect(screen.queryByRole("textbox", { name: "Name" })).toBeNull();
-		fireEvent.click(screen.getByRole("link", { name: "Open connectors" }));
+		fireEvent.click(connectors);
 		await waitFor(() =>
 			expect(client.api.connectors.list).toHaveBeenCalledWith({
 				params: { projectId: assistant.defaultProjectId },
@@ -1811,10 +1816,8 @@ describe("creating a project", () => {
 		expect(screen.queryByRole("button", { name: "New project" })).toBeNull();
 	});
 
-	/** Opens New project, at the head of the projects rather than the sidebar's. */
 	async function openNewProject() {
-		const page = await screen.findByRole("main");
-		fireEvent.click(await within(page).findByRole("button", { name: "New project" }));
+		fireEvent.click(await listButton("New project"));
 	}
 
 	/** Chooses Customer Research to lead the project the dialog makes. */
@@ -1901,22 +1904,16 @@ describe("creating a project", () => {
 });
 
 describe("creating a bot", () => {
-	/** New bot at the head of the bots, rather than the sidebar's. */
-	async function newBotButton() {
-		const page = await screen.findByRole("main");
-		return within(page).findByRole("button", { name: "New bot" });
-	}
-
 	it("offers an editor the same New bot action as an admin", async () => {
 		mount("/suga/bots");
 
-		await newBotButton();
+		await listButton("New bot");
 		cleanup();
 
 		apiAnswers({ role: "editor" });
 		mount("/suga/bots");
 
-		await newBotButton();
+		await listButton("New bot");
 	});
 
 	it("keeps deleting projects to those allowed them", async () => {
@@ -1927,10 +1924,7 @@ describe("creating a bot", () => {
 
 		apiAnswers({ role: "viewer" });
 		mount(`/suga/projects/${projects[0]?.slug}/settings`);
-		await screen.findByRole("heading", { name: "Settings", level: 1 });
-		within(screen.getByRole("navigation", { name: "Breadcrumb" })).getByRole("link", {
-			name: projects[0]?.name,
-		});
+		await screen.findByRole("heading", { name: "Settings" });
 
 		expect(screen.queryByRole("button", { name: "Delete project" })).toBeNull();
 	});
@@ -1946,7 +1940,7 @@ describe("creating a bot", () => {
 		};
 		client.api.bots.create.mockReturnValue(Effect.succeed(made));
 		const { router } = mount("/suga/bots");
-		(await newBotButton()).click();
+		(await listButton("New bot")).click();
 
 		const dialog = await screen.findByRole("dialog", { name: "New bot" });
 		fireEvent.change(within(dialog).getByLabelText("Name"), {
@@ -1984,7 +1978,7 @@ describe("creating a bot", () => {
 			Effect.fail(new Conflict({ message: userText`already exists` })),
 		);
 		mount("/suga/bots");
-		(await newBotButton()).click();
+		(await listButton("New bot")).click();
 
 		const dialog = await screen.findByRole("dialog", { name: "New bot" });
 		fireEvent.change(within(dialog).getByLabelText("Name"), {
@@ -2346,7 +2340,7 @@ describe("workspace settings", () => {
 	});
 
 	const openInviteMembersPanel = async () => {
-		fireEvent.click(await screen.findByRole("button", { name: "Invite members" }));
+		fireEvent.click(await listButton("Invite members"));
 		return screen.findByRole("dialog", { name: "Invite members" });
 	};
 
@@ -2686,7 +2680,7 @@ describe("settings, over the page they were opened on", () => {
 		const list = await screen.findByRole("navigation", { name: "Settings sections" });
 		fireEvent.click(await within(list).findByRole("link", { name: /^Members/ }));
 		const dialog = await screen.findByRole("dialog", { name: "Settings" });
-		await within(dialog).findByRole("heading", { name: "Members", level: 2 });
+		await within(dialog).findByRole("heading", { name: "Members" });
 
 		fireEvent.click(
 			within(within(dialog).getByRole("region", { name: "Settings" })).getByRole("link", {
@@ -2738,22 +2732,21 @@ describe("settings, over the page they were opened on", () => {
 	});
 
 	it.each([
-		["a wide screen", onWideScreen, "/suga/settings/members", "/suga?settings=members", 2],
-		["a phone", () => {}, "/suga/settings/members", "/suga/you?settings=members", 1],
+		["a wide screen", onWideScreen, "/suga/settings/members", "/suga?settings=members"],
+		["a phone", () => {}, "/suga/settings/members", "/suga/you?settings=members"],
 		[
 			"the phone Home address on a wide screen",
 			onWideScreen,
 			"/suga/home?settings=members",
 			"/suga?settings=members",
-			2,
 		],
 	])(
 		"preserves the settings section when redirecting from %s",
-		async (_where, screenSize, from, address, level) => {
+		async (_where, screenSize, from, address) => {
 			screenSize();
 			const { router } = mount(from);
 
-			await screen.findByRole("heading", { name: "Members", level });
+			await screen.findByRole("heading", { name: "Members" });
 			expect(router.state.location.href).toBe(address);
 		},
 	);
@@ -2765,7 +2758,7 @@ describe("settings on a phone", () => {
 		const you = await screen.findByRole("region", { name: "Settings" });
 
 		fireEvent.click(await within(you).findByRole("link", { name: /^Members/ }));
-		await screen.findByRole("heading", { name: "Members", level: 1 });
+		await screen.findByRole("heading", { name: "Members" });
 		expect(router.state.location.href).toBe("/suga/you?settings=members");
 		fireEvent.click(within(screen.getByRole("main")).getByRole("link", { name: "Back" }));
 
@@ -3031,7 +3024,7 @@ describe("project settings", () => {
 		client.api.projects.addMember.mockReturnValue(Effect.void);
 		mount(membersPage);
 
-		open(await screen.findByRole("button", { name: "Add members" }));
+		open(await listButton("Add members"));
 		fireEvent.click(await screen.findByRole("menuitem", { name: sam.name }));
 
 		await waitFor(() =>
@@ -3100,7 +3093,7 @@ describe("project settings", () => {
 		);
 		mount(membersPage);
 
-		open(await screen.findByRole("button", { name: "Add members" }));
+		open(await listButton("Add members"));
 
 		await screen.findByRole("menuitem", {
 			name: "Everyone in the workspace is here.",
@@ -3121,10 +3114,7 @@ describe("project settings", () => {
 		cleanup();
 
 		mount(projectPage);
-		await screen.findByRole("heading", { name: "Settings", level: 1 });
-		within(screen.getByRole("navigation", { name: "Breadcrumb" })).getByRole("link", {
-			name: suga.name,
-		});
+		await screen.findByRole("heading", { name: "Settings" });
 		expect(screen.queryByRole("button", { name: "Delete project" })).toBeNull();
 		expect(screen.queryByLabelText("Name")).toBeNull();
 	});

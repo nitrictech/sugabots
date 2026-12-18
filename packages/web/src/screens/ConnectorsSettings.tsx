@@ -101,10 +101,7 @@ export function ConnectorsSettings({
 	if (listed.length === 0) {
 		// A row rather than NoConnectors, which fills the page: its bots' own may be listed below.
 		return (
-			<SettingsGroup
-				label={"project" in owner ? `${ownerName(owner)}'s own` : undefined}
-				headingLevel={2}
-			>
+			<SettingsGroup label={"project" in owner ? `${ownerName(owner)}'s own` : undefined}>
 				<SettingsRow
 					label="No connectors yet"
 					sub={
@@ -167,7 +164,6 @@ export function ProjectBotsConnectors({ project }: { project: Project }) {
 	return (
 		<SettingsGroup
 			label="Its bots' own"
-			headingLevel={2}
 			note={`These stay off in ${project.name} until an admin turns them on. While one is on, its bot can send it what it reads in ${project.name}'s chats.`}
 		>
 			<Accordion.Root multiple>
@@ -550,7 +546,7 @@ function BuiltInConnectorList({
 		<>
 			<FilterField label="Filter connectors" value={query} onChange={setQuery} />
 			{matches.length > 0 && (
-				<SettingsGroup label="Built in" headingLevel={2}>
+				<SettingsGroup label="Built in">
 					{matches.map((offered) => (
 						<SettingsRow
 							key={offered.id}
@@ -568,7 +564,7 @@ function BuiltInConnectorList({
 					{noMatchesLabel("connectors", query)}
 				</p>
 			)}
-			<SettingsGroup label="Custom" headingLevel={2}>
+			<SettingsGroup label="Custom">
 				<SettingsRow
 					icon={
 						<RowIcon size="lg">

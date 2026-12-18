@@ -89,8 +89,13 @@ export function TriggerKindStep({
 			<DialogFormBody>
 				<FilterField label="Filter triggers" value={query} onChange={setQuery} />
 				<DialogFormScroll height="picker">
-					{own.length > 0 && <SettingsGroup label="Built in">{own.map(row)}</SettingsGroup>}
+					{own.length > 0 && (
+						<SettingsGroup headingLevel={3} label="Built in">
+							{own.map(row)}
+						</SettingsGroup>
+					)}
 					<SettingsGroup
+						headingLevel={3}
 						label={"bot" in owner ? "From this bot's connectors" : "From this project's connectors"}
 					>
 						{connectorTriggers.map(row)}

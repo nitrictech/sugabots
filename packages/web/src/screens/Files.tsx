@@ -108,6 +108,7 @@ import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { Input } from "@/ui/primitives/input.tsx";
 import { Item, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@/ui/primitives/item.tsx";
 import { Row, Stack } from "@/ui/primitives/layout.tsx";
+import { PageAddButton } from "@/ui/primitives/page-actions.tsx";
 import { Skeleton } from "@/ui/primitives/skeleton.tsx";
 import { SpacedText } from "@/ui/primitives/spaced-text.tsx";
 import { Spinner } from "@/ui/primitives/spinner.tsx";
@@ -123,7 +124,7 @@ import type { FileChatPoint } from "./file-requests.ts";
 import type { JoinedLiveFile, LiveFileExports } from "./LiveFileEditor.tsx";
 import type { Editing, Present } from "./live-editor.tsx";
 import { OutOfDateNotice } from "./live-editor-notices.tsx";
-import { NewFile, type NewFileProps } from "./NewFile.tsx";
+import { NewFileMenu, type NewFileProps } from "./NewFile.tsx";
 
 type Loading = "loading" | "failed";
 
@@ -420,11 +421,17 @@ export function FileListView({
 		setDialog({ action, file, open: true, opening: openings.current });
 	}
 	const closeDialog = () => setDialog((shown) => shown && { ...shown, open: false });
-	return (
+	const directory = (
 		<DirectoryPage
 			title="Files"
 			place={{ kind: "owner", owner }}
-			actions={newFile && <NewFile {...newFile} />}
+			actions={
+				newFile && (
+					<PageAddButton menu pending={Boolean(newFile.creating)}>
+						New file
+					</PageAddButton>
+				)
+			}
 			toolbar={
 				loaded.length > 0 && (
 					<FilterField label="Filter files" value={search.query} onChange={search.setQuery} />
@@ -512,6 +519,7 @@ export function FileListView({
 			)}
 		</DirectoryPage>
 	);
+	return newFile ? <NewFileMenu {...newFile}>{directory}</NewFileMenu> : directory;
 }
 
 /** Renaming a file from its row. Save is off until the name changes; while saving fails, the dialog stays open and says why. */

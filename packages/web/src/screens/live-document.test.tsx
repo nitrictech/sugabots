@@ -2948,7 +2948,8 @@ describe("importing from the Files page", () => {
 
 	/** Picks `picked` with Import, in the Files page's New file menu. */
 	async function pick(picked: File) {
-		fireEvent.click(await screen.findByRole("button", { name: "New file" }));
+		const controls = await screen.findByRole("group", { name: "List controls" });
+		fireEvent.click(within(controls).getByRole("button", { name: "New file" }));
 		fireEvent.click(await screen.findByRole("menuitem", { name: "Import" }));
 		fireEvent.change(screen.getByLabelText("Word or PowerPoint file"), {
 			target: { files: [picked] },
@@ -2970,7 +2971,7 @@ describe("importing from the Files page", () => {
 		expect(history.location.pathname).toBe(`${directory}/${fileId}`);
 
 		await act(() => history.back());
-		await screen.findByRole("button", { name: "New file" });
+		await screen.findByRole("heading", { name: "Files" });
 		await act(() => history.forward());
 		const reopened = await screen.findByRole("textbox", { name: "Launch notes" });
 		await within(reopened).findByText("Ship on Friday.");
@@ -2987,7 +2988,7 @@ describe("importing from the Files page", () => {
 		expect(notice.textContent).toContain("Couldn't read this file as a Word document.");
 		await waitFor(() => expect(history.location.pathname).toBe(directory));
 		expect(removed).toHaveBeenCalledWith(expect.objectContaining({ params: { fileId } }));
-		await screen.findByRole("button", { name: "New file" });
+		await screen.findByRole("heading", { name: "Files" });
 		expect(notice.isConnected).toBe(true);
 		expect(screen.queryByRole("textbox", { name: "Launch notes" })).toBeNull();
 	});

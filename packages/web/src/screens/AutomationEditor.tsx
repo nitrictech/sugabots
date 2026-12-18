@@ -52,7 +52,7 @@ export interface PlacedAutomation {
  * shown there.
  */
 export function NewAutomationPage({
-	headingLevel = 2,
+	headingLevel,
 	owner,
 	onCancel,
 	onCreated,

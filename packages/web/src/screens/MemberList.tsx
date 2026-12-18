@@ -16,7 +16,7 @@ import {
 } from "@/ui/primitives/dropdown-menu.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { RowValue } from "@/ui/primitives/list-row.tsx";
-import { PageAddButton } from "@/ui/primitives/page-actions.tsx";
+import { PageAddButton, usePageMenu } from "@/ui/primitives/page-actions.tsx";
 import { Text } from "@/ui/primitives/typography.tsx";
 
 /*
@@ -180,11 +180,12 @@ export function AddMembersMenu({
 	error?: unknown;
 }) {
 	const memberships = useMemberships(workspaceId);
+	const menu = usePageMenu();
 	const inIt = new Set(present?.map((member) => member.memberId));
 	const addable = memberships.data?.filter((membership) => !inIt.has(membership.member.id)) ?? [];
 	return (
 		<div className="flex flex-col items-end gap-2">
-			<DropdownMenu>
+			<DropdownMenu {...menu}>
 				<PageAddButton variant={variant} disabled={pending} menu>
 					Add members
 				</PageAddButton>

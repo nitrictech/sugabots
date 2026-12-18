@@ -28,21 +28,15 @@ import { TextEntryRow } from "./text-entry-row.tsx";
  * switch disabled until the key is added.
  */
 
-export function WebSearchSettings({ headingLevel }: { headingLevel: 2 | 3 }) {
+export function WebSearchSettings() {
 	const provider = useSearchProvider();
 	if (provider.isPending) return null;
 	if (provider.isError)
 		return <Alert variant="destructive">{failureMessage(provider.error)}</Alert>;
-	return <WebSearchGroups headingLevel={headingLevel} provider={provider.data ?? null} />;
+	return <WebSearchGroups provider={provider.data ?? null} />;
 }
 
-function WebSearchGroups({
-	headingLevel,
-	provider,
-}: {
-	headingLevel: 2 | 3;
-	provider: SearchProvider | null;
-}) {
+function WebSearchGroups({ provider }: { provider: SearchProvider | null }) {
 	const actions = useSearchProviderActions();
 	const chosen = provider?.builtIn ?? DEFAULT_SEARCH_BUILT_IN;
 	const builtIn = searchBuiltInProvider(chosen);
@@ -127,7 +121,6 @@ function WebSearchGroups({
 							onChange={choose}
 						/>
 						<ProviderSettings
-							headingLevel={headingLevel}
 							key={chosen}
 							chosen={chosen}
 							provider={provider}
@@ -146,7 +139,6 @@ function WebSearchGroups({
 
 /** The chosen provider's address, when it is a server you run, and its key. */
 function ProviderSettings({
-	headingLevel,
 	chosen,
 	provider,
 	pending,
@@ -154,7 +146,6 @@ function ProviderSettings({
 	onConfigure,
 	onTest,
 }: {
-	headingLevel: 2 | 3;
 	chosen: BuiltInSearchProviderId;
 	provider: SearchProvider | null;
 	pending: boolean;
@@ -168,7 +159,6 @@ function ProviderSettings({
 
 	return (
 		<SettingsGroup
-			headingLevel={headingLevel}
 			label={builtIn.name}
 			note={testStanding(provider, testResult) ?? keyHint(chosen)}
 		>

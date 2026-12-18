@@ -538,7 +538,6 @@ export const AdminOnPersonalBot = meta.story({
 export const Phone = meta.story({
 	globals: { viewport: { value: "iphone12", isRotated: false } },
 	play: async ({ canvas }) => {
-		await expect(await canvas.findByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
 		await expect(await canvas.findByRole("textbox", { name: "Name" })).toHaveValue(growthDesk.name);
 		await expect(
 			canvas.getByRole("link", { name: `Back to ${growthDesk.name}` }),

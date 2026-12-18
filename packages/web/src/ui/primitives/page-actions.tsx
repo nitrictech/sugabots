@@ -1,12 +1,12 @@
 import { useRender } from "@base-ui/react/use-render";
 import { cn } from "cn";
 import { ChevronLeft, Plus } from "lucide-react";
-import type { ComponentProps, ReactElement, ReactNode } from "react";
+import { type ComponentProps, type ReactElement, type ReactNode, useEffect, useState } from "react";
 
 import { Button, buttonVariants } from "./button.tsx";
 import { DropdownMenuTrigger } from "./dropdown-menu.tsx";
 import { FLOATING_ON_PHONE } from "./icon-button.tsx";
-import { SIDE_BY_SIDE, useMediaQuery } from "./media.ts";
+import { SIDE_BY_SIDE } from "./media.ts";
 import { Spinner } from "./spinner.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./tooltip.tsx";
 
@@ -51,6 +51,19 @@ export function PageBackLink({
 	});
 }
 
+/** A portalled popup loses its anchor when CSS hides the trigger. Listen only while it is open. */
+export function usePageMenu() {
+	const [open, setOpen] = useState(false);
+	useEffect(() => {
+		if (!open) return;
+		const layout = window.matchMedia(SIDE_BY_SIDE);
+		const close = () => setOpen(false);
+		layout.addEventListener("change", close);
+		return () => layout.removeEventListener("change", close);
+	}, [open]);
+	return { open, onOpenChange: setOpen };
+}
+
 /** On a phone, a floating plus without the outline. */
 const ADD_ON_PHONE = cn(FLOATING_ON_PHONE, "max-md:border-0 max-md:p-0");
 
@@ -65,7 +78,7 @@ const ADD_ON_PHONE = cn(FLOATING_ON_PHONE, "max-md:border-0 max-md:p-0");
  */
 export function PageAddButton({
 	children,
-	variant: desktopVariant = "default",
+	variant = "default",
 	menu = false,
 	pending = false,
 	render,
@@ -77,9 +90,6 @@ export function PageAddButton({
 	  > & { menu?: boolean; render?: never; pending?: boolean })
 	| { render: ReactElement; menu?: never; onClick?: never; disabled?: never; pending?: never }
 )) {
-	// The label is hidden below Tailwind's `md`, as `max-md:sr-only` says.
-	const labelHidden = !useMediaQuery(SIDE_BY_SIDE);
-	const variant = labelHidden ? "outline" : desktopVariant;
 	const label = (
 		<>
 			{pending ? <Spinner aria-hidden /> : <Plus aria-hidden />}
@@ -100,7 +110,7 @@ export function PageAddButton({
 		</Button>
 	);
 	return (
-		<Tooltip disabled={!labelHidden}>
+		<Tooltip>
 			{render ? (
 				// The link itself, not Base UI's Button, which would announce it as a button.
 				<TooltipTrigger
@@ -114,7 +124,9 @@ export function PageAddButton({
 					render={menu ? <DropdownMenuTrigger disabled={disabled} render={button} /> : button}
 				/>
 			)}
-			<TooltipContent side="bottom">{children}</TooltipContent>
+			<TooltipContent side="bottom" className="md:hidden">
+				{children}
+			</TooltipContent>
 		</Tooltip>
 	);
 }

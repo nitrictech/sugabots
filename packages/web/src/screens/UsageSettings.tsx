@@ -52,10 +52,8 @@ const BarChart = lazyNamed(() => import("@/ui/primitives/bar-chart.tsx"), "BarCh
  * not be priced is counted, not guessed at.
  */
 export function UsageSettings({
-	headingLevel,
 	now = new Date(),
 }: {
-	headingLevel: 2 | 3;
 	/** What decides this month and today, in the workspace's time zone. */
 	now?: Date;
 }) {
@@ -99,11 +97,7 @@ export function UsageSettings({
 						stale={usage.isPlaceholderData}
 						stepper={stepper}
 					/>
-					<Breakdown
-						headingLevel={headingLevel}
-						usage={usage.data}
-						stale={usage.isPlaceholderData}
-					/>
+					<Breakdown usage={usage.data} stale={usage.isPlaceholderData} />
 				</>
 			) : (
 				<Skeleton aria-hidden className="h-56" />
@@ -231,19 +225,10 @@ const SYSTEM_BOTS_WORK = "Compaction, model tests";
 
 const PERSONAL_ASSISTANTS_WORK = "Everyone's, together";
 
-function Breakdown({
-	headingLevel,
-	usage,
-	stale,
-}: {
-	headingLevel: 2 | 3;
-	usage: WorkspaceUsage;
-	stale: boolean;
-}) {
+function Breakdown({ usage, stale }: { usage: WorkspaceUsage; stale: boolean }) {
 	return (
 		<Tabs defaultValue="bot">
 			<SettingsGroup
-				headingLevel={headingLevel}
 				label="Breakdown"
 				action={
 					<TabsList aria-label="Break the month down by">

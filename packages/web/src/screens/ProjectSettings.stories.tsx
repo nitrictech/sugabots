@@ -162,7 +162,7 @@ export const GeneralAsAnEditor = meta.story({
 	beforeEach: AsAnEditor.input.beforeEach,
 	render: () => <StoryApp path={revenueSettings} />,
 	play: async ({ canvas }) => {
-		await expect(await canvas.findByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
+		await canvas.findByRole("link", { name: /^Members/ });
 		await expect(canvas.queryByRole("button", { name: "Delete project" })).toBeNull();
 		await expect(canvas.queryByRole("textbox", { name: "Name" })).toBeNull();
 	},
@@ -291,7 +291,6 @@ export const Phone = meta.story({
 			"href",
 			`/${storyWorkspace.slug}/projects/${revenue.slug}`,
 		);
-		await expect(await canvas.findByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
 	},
 });
 

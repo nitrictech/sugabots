@@ -188,7 +188,7 @@ function ConnectorCard({
 		>
 			{error && <Alert variant="destructive">{failureMessage(error)}</Alert>}
 			{canManage && (
-				<SettingsGroup label="Access" headingLevel={2}>
+				<SettingsGroup label="Access">
 					<SettingsRow
 						label="Connector on"
 						trailing={
@@ -206,7 +206,6 @@ function ConnectorCard({
 			)}
 			<SettingsGroup
 				label={connector.auth === "oauth" || !isServer ? "Account" : "Connector"}
-				headingLevel={2}
 				note={isServer && <TestConnector connector={connector} projectId={projectId} />}
 			>
 				{(connector.auth === "oauth" || !isServer) && (
@@ -561,7 +560,7 @@ function ToolSettings({
 	const kinds = toolKinds(tools.data.tools);
 	if (kinds.length === 0) {
 		return (
-			<SettingsGroup label="Tools" headingLevel={2}>
+			<SettingsGroup label="Tools">
 				<SettingsRow label={<Text tone="muted">No tools found yet</Text>} />
 			</SettingsGroup>
 		);
@@ -575,7 +574,6 @@ function ToolSettings({
 					<SettingsGroup
 						key={kind}
 						label={words.heading}
-						headingLevel={2}
 						note={
 							kind === "change"
 								? "Ask first sends the call to Approvals before it runs."

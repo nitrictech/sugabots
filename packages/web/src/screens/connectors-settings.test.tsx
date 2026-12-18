@@ -99,7 +99,8 @@ async function showConnectors() {
 
 /** Opens Add connector, and the page it opens. */
 async function openAdd() {
-	fireEvent.click(await screen.findByRole("link", { name: "Add connector" }));
+	const controls = await screen.findByRole("group", { name: "List controls" });
+	fireEvent.click(await within(controls).findByRole("link", { name: "Add connector" }));
 	return screen.findByRole("region", { name: "Add connector" });
 }
 

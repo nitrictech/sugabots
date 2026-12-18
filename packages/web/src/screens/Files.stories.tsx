@@ -192,8 +192,6 @@ export const List = meta.story({
 	play: async ({ canvas, userEvent }) => {
 		const title = canvas.getByRole("heading", { level: 1, name: "Files" });
 		await expect(title.closest("header")).toHaveTextContent(`${revenue.name}/Files`);
-		const trail = canvas.getByRole("navigation", { name: "Breadcrumb" });
-		await expect(trail).not.toContainElement(title);
 		const action = canvas.getByRole("button", { name: "New file" });
 		const filter = canvas.getByRole("searchbox", { name: "Filter files" });
 		await expect(action.getBoundingClientRect().top).toBeCloseTo(
@@ -221,7 +219,7 @@ export const List = meta.story({
 			const actions = within(row).getByRole("button", { name: /File actions for/ });
 			await expect(hitAtCenter(actions)?.closest("button")).toBe(actions);
 		}
-		await userEvent.click(canvas.getByRole("searchbox", { name: "Filter files" }));
+		await userEvent.click(filter);
 		await userEvent.tab();
 		await expect(action).toHaveFocus();
 		await userEvent.tab();
@@ -230,7 +228,7 @@ export const List = meta.story({
 		await expect(
 			canvas.getByRole("button", { name: `File actions for ${deck.title}` }),
 		).toHaveFocus();
-		await userEvent.click(canvas.getByRole("button", { name: "New file" }));
+		await userEvent.click(action);
 		await userEvent.click(await screen.findByRole("menuitem", { name: "Document" }));
 		await expect(createFile).toHaveBeenCalledWith("markdown");
 		const opened = canvas.getByRole("link", { name: /Q4 outreach plan/ });

@@ -15,7 +15,7 @@ import {
 	revenue,
 } from "@/shell/story-fixtures.test-support.ts";
 import { Surface } from "@/ui/primitives/surface.tsx";
-import { InviteMembers, WorkspaceMemberSettings } from "./WorkspaceMemberSettings.tsx";
+import { WorkspaceMemberSettings } from "./WorkspaceMemberSettings.tsx";
 
 const workspace = {
 	id: "0199a3a0-0000-7000-8000-000000000001",
@@ -100,7 +100,6 @@ const meta = preview.meta({
 	component: WorkspaceMemberSettings,
 	tags: ["ai-generated"],
 	args: {
-		headingLevel: 3,
 		workspaceId: workspace.id,
 		canManage: true,
 		canManageAdmins: true,
@@ -156,9 +155,6 @@ export const Managing = meta.story({
 
 /** Addresses in one field, and the role described as it is picked. */
 export const Inviting = meta.story({
-	render: (args) => (
-		<InviteMembers workspaceId={args.workspaceId} canManageAdmins={args.canManageAdmins} />
-	),
 	play: async ({ canvas, userEvent }) => {
 		await userEvent.click(await canvas.findByRole("button", { name: "Invite members" }));
 		const dialog = await screen.findByRole("dialog", { name: "Invite members" });
