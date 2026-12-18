@@ -1,7 +1,7 @@
-import { type ChatDetails, MAX_AUTOMATION_INSTRUCTIONS_CHARACTERS } from "@sugabots/contracts";
+import type { ChatDetails } from "@sugabots/contracts";
 import { cn } from "cn";
-import { ChevronRight, Play } from "lucide-react";
-import { type FormEvent, useId, useState } from "react";
+import { ChevronDown, ChevronRight, ChevronUp, Play } from "lucide-react";
+import { useId, useRef, useState } from "react";
 import { useAutomationActions, useAutomations } from "@/lib/automations.ts";
 import { useAutomationControls } from "@/lib/chats.ts";
 import { failureMessage } from "@/lib/failure.ts";
@@ -22,20 +22,19 @@ import {
 	DialogFormFooter,
 	DialogFormHeader,
 } from "@/ui/patterns/dialog-form.tsx";
-import { SettingsGroup, SettingsRow } from "@/ui/patterns/settings-page.tsx";
+import { SettingsGroup } from "@/ui/patterns/settings-page.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
-import { Dialog } from "@/ui/primitives/dialog.tsx";
-import { ExpandableText } from "@/ui/primitives/expandable-text.tsx";
-import { Field, FieldDescription } from "@/ui/primitives/field.tsx";
-import { Row, Stack } from "@/ui/primitives/layout.tsx";
+import { Dialog, DialogTrigger } from "@/ui/primitives/dialog.tsx";
+import { Row } from "@/ui/primitives/layout.tsx";
+import { ListRow } from "@/ui/primitives/list-row.tsx";
+import { OverflowFade } from "@/ui/primitives/overflow-fade.tsx";
 import { Surface } from "@/ui/primitives/surface.tsx";
 import { Switch } from "@/ui/primitives/switch.tsx";
-import { Textarea } from "@/ui/primitives/textarea.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/primitives/tooltip.tsx";
 import { Heading, Text } from "@/ui/primitives/typography.tsx";
 import { useCommittedDraft } from "@/ui/primitives/use-committed-draft.ts";
-import { InstructionsCard, instructionsNote, type PlacedAutomation } from "./AutomationEditor.tsx";
+import { InstructionsField, type PlacedAutomation } from "./AutomationEditor.tsx";
 import { AutomationMoreMenu } from "./AutomationMoreMenu.tsx";
 import { automationOutcome, RUN_OUTCOME_LABELS, RunStatus } from "./AutomationRun.tsx";
 import {
@@ -90,7 +89,8 @@ export function AutomationPanel({
 	const may = resourcePermissions(owner);
 	// The bot that runs it, which its instructions are written to.
 	const runner = useLeadBot(owner);
-	const automation = useAutomations(projectId).data?.find((one) => one.id === standing.id);
+	const { data: automations, isPending, error } = useAutomations(projectId);
+	const automation = automations?.find((one) => one.id === standing.id);
 	const controls = useAutomationControls(chatId, standing);
 	const actions = useAutomationActions();
 	const navigateToOwnerPage = useNavigateToOwnerPage();
@@ -98,6 +98,9 @@ export function AutomationPanel({
 	// Pausing and Start a run go through the feed's own controls, so why they failed is kept here.
 	const [controlFailure, setControlFailure] = useState<unknown>();
 	const mayManage = may.manageAutomations;
+	const savingInstructions = useRef<Promise<unknown> | undefined>(undefined);
+	const [waitingForSave, setWaitingForSave] = useState(false);
+	const pending = controls.pending || waitingForSave;
 	const active = standing.state === "enabled";
 	// An admin restricting another member's personal bot may pause its automations, and nothing more.
 	const mayToggle = mayManage || (may.pauseAutomations && active);
@@ -105,11 +108,38 @@ export function AutomationPanel({
 
 	async function control(work: () => Promise<unknown>) {
 		setControlFailure(undefined);
+		// Clicking Start a run blurs the editor first. Keep that click and run only after the save.
+		if (savingInstructions.current) {
+			setWaitingForSave(true);
+			try {
+				await savingInstructions.current;
+			} catch {
+				// The instructions already show the failure.
+				return;
+			} finally {
+				setWaitingForSave(false);
+			}
+		}
 		try {
 			await work();
 		} catch (error) {
 			setControlFailure(error);
 		}
+	}
+
+	function saveInstructions(instructions: string) {
+		const write = () =>
+			actions.update.mutateAsync({
+				projectId,
+				automationId: standing.id,
+				json: { instructions },
+			});
+		// A second edit can be ready while the previous one is still saving.
+		const request = savingInstructions.current?.then(write, write) ?? write();
+		savingInstructions.current = request;
+		return request.finally(() => {
+			if (savingInstructions.current === request) savingInstructions.current = undefined;
+		});
 	}
 
 	const more = mayManage && automation && (
@@ -139,7 +169,7 @@ export function AutomationPanel({
 							aria-label="Automation on"
 							aria-describedby={toggleHeldReason && toggleHeldReasonId}
 							checked={active}
-							disabled={!mayToggle || controls.pending}
+							disabled={!mayToggle || pending}
 							onCheckedChange={(on) => void control(() => controls.setPaused(!on))}
 						/>
 					</span>
@@ -160,8 +190,8 @@ export function AutomationPanel({
 		<>
 			<div className="tab-bar-clearance flex min-h-0 flex-1 flex-col overflow-y-auto">
 				{!asPage && (
-					<div className="flex h-14 shrink-0 items-center gap-2 pr-3 pl-5 max-md:pl-4">
-						<Heading level={3} variant="toolbar" size="sm" className="min-w-0 flex-1 truncate">
+					<div className="flex min-h-14 shrink-0 items-center gap-2 pr-3 pl-5 max-md:pl-4">
+						<Heading level={2} variant="toolbar" className="min-w-0 flex-1 truncate">
 							{automation?.name ?? "Automation"}
 						</Heading>
 						{!moreInBar && more}
@@ -173,7 +203,7 @@ export function AutomationPanel({
 						asPage && "mx-auto w-full max-w-3xl pt-6",
 					)}
 				>
-					{actions.update.error && (
+					{asPage && actions.update.error && (
 						<Alert variant="destructive">{failureMessage(actions.update.error)}</Alert>
 					)}
 					{controlFailure !== undefined && (
@@ -192,36 +222,57 @@ export function AutomationPanel({
 							{stateSwitch}
 						</Surface>
 					)}
+					{!automation && isPending && (
+						<Text role="status" size="sm" tone="muted">
+							Loading automation…
+						</Text>
+					)}
+					{!automation && !isPending && (
+						<Alert variant="destructive">
+							{error ? failureMessage(error) : "Automation not found"}
+						</Alert>
+					)}
 					{automation && (
 						<>
 							{asPage ? (
 								<InlineInstructions
-									key={automation.instructions}
 									instructions={automation.instructions}
 									editable={mayManage}
-									onSave={(instructions) =>
-										actions.update.mutateAsync({
-											projectId: projectId,
-											automationId: automation.id,
-											json: { instructions },
-										})
-									}
+									onSave={saveInstructions}
 								/>
 							) : (
-								<Instructions
-									instructions={automation.instructions}
-									onEdit={mayManage ? () => setDialog({ kind: "instructions" }) : undefined}
-								/>
+								<Dialog
+									open={dialog?.kind === "instructions"}
+									onOpenChange={(open) => {
+										if (!actions.update.isPending)
+											setDialog(open ? { kind: "instructions" } : undefined);
+									}}
+								>
+									<InstructionsPreview
+										instructions={automation.instructions}
+										editable={mayManage}
+									/>
+									{dialog?.kind === "instructions" && (
+										<InstructionsDialog
+											botName={runner?.name ?? "the bot"}
+											instructions={automation.instructions}
+											onSave={async (instructions) => {
+												await saveInstructions(instructions);
+												close();
+											}}
+										/>
+									)}
+								</Dialog>
 							)}
 							{(["routines", "triggers"] as const).map((section) => (
 								<TriggersGroup
+									headingLevel={asPage ? 2 : 3}
 									key={section}
 									section={section}
 									triggers={automation.triggers.map((trigger) => ({ key: trigger.id, trigger }))}
 									editable={mayManage}
 									onOpen={(triggerId) => setDialog({ kind: "trigger", triggerId })}
 									onAdd={() => setDialog({ kind: "new_trigger", section })}
-									headingLevel={asPage ? 2 : 3}
 								/>
 							))}
 						</>
@@ -229,7 +280,7 @@ export function AutomationPanel({
 					{!asPage && may.runAutomations && (
 						<Button
 							variant="secondary"
-							disabled={controls.pending}
+							disabled={pending}
 							onClick={() => void control(() => controls.runAgain())}
 						>
 							<Play aria-hidden size={12} strokeWidth={2} fill="currentColor" />
@@ -239,43 +290,31 @@ export function AutomationPanel({
 				</div>
 			</div>
 			{automation && (
-				<>
-					<Dialog
-						open={dialog?.kind === "instructions"}
-						onOpenChange={(opened) => !opened && close()}
-					>
-						{dialog?.kind === "instructions" && (
-							<InstructionsDialog
-								botName={runner?.name ?? "the bot"}
-								instructions={automation.instructions}
-								onSave={async (instructions) => {
-									await actions.update.mutateAsync({
-										projectId: projectId,
-										automationId: automation.id,
-										json: { instructions },
-									});
-									close();
-								}}
-							/>
-						)}
-					</Dialog>
-					<Dialog
-						open={dialog?.kind === "trigger" || dialog?.kind === "new_trigger"}
-						onOpenChange={(opened) => !opened && close()}
-					>
-						{(dialog?.kind === "trigger" || dialog?.kind === "new_trigger") && (
-							<AutomationTriggerDialog
-								placed={{ automation, owner }}
-								opened={dialog}
-								actions={actions}
-								done={close}
-							/>
-						)}
-					</Dialog>
-				</>
+				<Dialog
+					open={dialog?.kind === "trigger" || dialog?.kind === "new_trigger"}
+					onOpenChange={(opened) => {
+						if (
+							!opened &&
+							!actions.addTrigger.isPending &&
+							!actions.updateTrigger.isPending &&
+							!actions.removeTrigger.isPending
+						)
+							close();
+					}}
+				>
+					{(dialog?.kind === "trigger" || dialog?.kind === "new_trigger") && (
+						<AutomationTriggerDialog
+							placed={{ automation, owner }}
+							opened={dialog}
+							actions={actions}
+							done={close}
+						/>
+					)}
+				</Dialog>
 			)}
 		</>
 	);
+
 	if (asPage) {
 		return (
 			<section aria-label="Automation" className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -296,7 +335,7 @@ export function AutomationPanel({
 								<Button
 									variant="secondary"
 									size="sm"
-									disabled={controls.pending}
+									disabled={pending}
 									onClick={() => void control(() => controls.runAgain())}
 								>
 									<Play aria-hidden size={12} strokeWidth={2} fill="currentColor" />
@@ -324,52 +363,64 @@ export function AutomationPanel({
 	);
 }
 
-/** What the automation tells its bot, with Edit for somebody who may change it. */
-function Instructions({
+/** One action opens the complete instructions for editing. Readers can unfold long text in place. */
+function InstructionsPreview({
 	instructions,
-	onEdit,
+	editable,
 }: {
 	instructions: string;
-	onEdit: (() => void) | undefined;
+	editable: boolean;
 }) {
-	const phone = !useMediaQuery(SIDE_BY_SIDE);
-	// On a phone, a row as settings' are, its first line cut short, which opens them all to change.
-	if (phone && onEdit) {
-		return (
-			<SettingsGroup label="Instructions">
-				<SettingsRow
-					label={
-						<>
-							{/* Named for what it does, as Edit is on a wider screen, rather than read out whole. */}
-							<Text className="sr-only">Edit instructions</Text>
-							<Text aria-hidden>{instructions}</Text>
-						</>
-					}
-					chevron
-					onClick={onEdit}
-				/>
-			</SettingsGroup>
-		);
-	}
+	const id = useId();
+	const [overflowing, setOverflowing] = useState(false);
+	const [expanded, setExpanded] = useState(false);
+	const preview = (
+		<Text
+			id={id}
+			size="sm"
+			leading="normal"
+			className="min-w-0 flex-1 whitespace-pre-wrap wrap-anywhere"
+		>
+			<OverflowFade
+				as="span"
+				lines={4}
+				expanded={!editable && expanded}
+				onOverflowChange={editable ? undefined : setOverflowing}
+			>
+				{instructions}
+			</OverflowFade>
+		</Text>
+	);
 	return (
-		<Surface variant="card">
-			<Stack gap={1.5} className="mx-3.5 mt-3 mb-3.5">
-				<Row gap={2}>
-					<Heading level={4} variant="label" className="flex-1">
-						Instructions
-					</Heading>
-					{onEdit && (
-						<Button variant="ghost" size="xs" aria-label="Edit instructions" onClick={onEdit}>
-							Edit
-							<ChevronRight aria-hidden data-icon="inline-end" />
-						</Button>
-					)}
-				</Row>
-				<Text as="div" size="xs" tone="foreground">
-					<ExpandableText lines={4}>{instructions}</ExpandableText>
-				</Text>
-			</Stack>
-		</Surface>
+		<SettingsGroup
+			label="Instructions"
+			action={
+				!editable &&
+				overflowing && (
+					<Button
+						variant="ghost"
+						size="sm"
+						aria-controls={id}
+						aria-expanded={expanded}
+						onClick={() => setExpanded(!expanded)}
+					>
+						{expanded ? "Show less" : "Show more"}
+						{expanded ? <ChevronUp aria-hidden /> : <ChevronDown aria-hidden />}
+					</Button>
+				)
+			}
+		>
+			{editable ? (
+				<ListRow render={<DialogTrigger aria-label="Edit instructions" />}>
+					{preview}
+					<Text tone="muted" className="shrink-0">
+						<ChevronRight aria-hidden size={14} />
+					</Text>
+				</ListRow>
+			) : (
+				<ListRow>{preview}</ListRow>
+			)}
+		</SettingsGroup>
 	);
 }
 
@@ -388,7 +439,7 @@ function InlineInstructions({
 	onSave: (instructions: string) => Promise<unknown>;
 }) {
 	const { fieldProps } = useCommittedDraft(instructions, onSave);
-	return <InstructionsCard {...fieldProps} readOnly={!editable} />;
+	return <InstructionsField headingLevel={2} {...fieldProps} readOnly={!editable} />;
 }
 
 /**
@@ -470,20 +521,7 @@ function AutomationTriggerDialog({
 	);
 }
 
-/**
- * A form's submit that waits on `onSave`, keeping the dialog open with why
- * when it fails.
- */
-function useSubmit(onSave: () => Promise<unknown>) {
-	const { pending, failure, save } = useSaving();
-	function submit(event: FormEvent) {
-		event.preventDefault();
-		void save(onSave);
-	}
-	return { saving: pending, failure, submit };
-}
-
-/** What the automation tells its bot each time it runs, with room to write. */
+/** The dialog saves explicitly so Cancel always leaves the original instructions in place. */
 function InstructionsDialog({
 	botName,
 	instructions,
@@ -495,33 +533,32 @@ function InstructionsDialog({
 }) {
 	const [draft, setDraft] = useState(instructions);
 	const next = draft.trim();
-	const { saving, failure, submit } = useSubmit(() => onSave(next));
-	const noteId = useId();
+	const { pending, failure, save } = useSaving();
+	const changed = next !== "" && next !== instructions;
 	return (
-		<DialogForm width="wide" onSubmit={submit}>
+		<DialogForm
+			width="wide"
+			onSubmit={(event) => {
+				event.preventDefault();
+				if (changed) void save(() => onSave(next));
+			}}
+		>
 			<DialogFormHeader title="Instructions" />
 			<DialogFormBody gap="compact">
 				<Text as="p" align="center" size="xs" tone="muted">
 					What {botName} does each time this runs.
 				</Text>
-				{/* Tall enough to write in, as the instructions on the automation's own page are. */}
-				<Field className="min-h-64">
-					<Textarea
-						aria-label="Instructions"
-						aria-describedby={noteId}
-						value={draft}
-						onChange={(event) => setDraft(event.target.value)}
-						maxLength={MAX_AUTOMATION_INSTRUCTIONS_CHARACTERS}
-						placeholder="e.g. Summarize this week's replies and flag anything that has stalled."
-						className="grow"
-					/>
-					<FieldDescription id={noteId}>{instructionsNote(draft)}</FieldDescription>
-				</Field>
+				<InstructionsField
+					value={draft}
+					onChange={(event) => setDraft(event.target.value)}
+					disabled={pending}
+				/>
 				{failure !== undefined && <Alert variant="destructive">{failureMessage(failure)}</Alert>}
 			</DialogFormBody>
 			<DialogFormFooter
-				action={saving ? "Saving…" : "Save"}
-				actionDisabled={saving || next === "" || next === instructions}
+				action={pending ? "Saving…" : "Save"}
+				actionDisabled={pending || !changed}
+				cancelDisabled={pending}
 			/>
 		</DialogForm>
 	);

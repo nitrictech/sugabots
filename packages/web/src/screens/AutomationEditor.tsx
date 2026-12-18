@@ -31,6 +31,7 @@ import { Field, FieldDescription, FieldLabel } from "@/ui/primitives/field.tsx";
 import { Row } from "@/ui/primitives/layout.tsx";
 import { RowValue } from "@/ui/primitives/list-row.tsx";
 import { Textarea } from "@/ui/primitives/textarea.tsx";
+import { Heading } from "@/ui/primitives/typography.tsx";
 import {
 	buildTriggerDraft,
 	buildTriggerInput,
@@ -114,7 +115,8 @@ export function NewAutomationPage({
 					trailing={<RowValue>{ownerName(owner)}</RowValue>}
 				/>
 			</SettingsGroup>
-			<InstructionsCard
+			<InstructionsField
+				headingLevel={3}
 				value={instructions}
 				onChange={(event) => setInstructions(event.target.value)}
 			/>
@@ -226,35 +228,48 @@ function copyName(name: string, taken: readonly string[]): string {
 	}
 }
 
-/** Show writing guidance and the character count only when the member can edit the instructions. */
-export function InstructionsCard({
+/** The page supplies a section level. In a dialog the dialog title already names the field. */
+export function InstructionsField({
 	value,
+	headingLevel,
 	...field
-}: { value: string } & Omit<ComponentProps<"textarea">, "id" | "className" | "value">) {
+}: {
+	value: string;
+	headingLevel?: 2 | 3;
+} & Pick<
+	ComponentProps<"textarea">,
+	"onChange" | "onBlur" | "onKeyDown" | "readOnly" | "disabled"
+>) {
 	const id = useId();
 	const descriptionId = useId();
 	return (
-		<Field className="min-h-64">
-			<FieldLabel htmlFor={id}>Instructions</FieldLabel>
+		<Field>
+			{headingLevel && (
+				<Heading level={headingLevel} variant="section">
+					Instructions
+				</Heading>
+			)}
+			<FieldLabel htmlFor={id} className="sr-only">
+				Instructions
+			</FieldLabel>
 			<Textarea
 				id={id}
 				aria-describedby={field.readOnly ? undefined : descriptionId}
 				value={value}
 				maxLength={MAX_AUTOMATION_INSTRUCTIONS_CHARACTERS}
 				placeholder="What it should do each time it runs."
-				className="grow"
+				rows={8}
+				className="field-sizing-fixed"
 				{...field}
 			/>
 			{!field.readOnly && (
-				<FieldDescription id={descriptionId}>{instructionsNote(value)}</FieldDescription>
+				<FieldDescription id={descriptionId}>
+					Say what to look at, what to do, and what a good result looks like.{" "}
+					{characterCount(value.length, MAX_AUTOMATION_INSTRUCTIONS_CHARACTERS)}.
+				</FieldDescription>
 			)}
 		</Field>
 	);
-}
-
-/** The note under an automation's instructions while they are written: what to say, and how much room is left. */
-export function instructionsNote(instructions: string): string {
-	return `Say what to look at, what to do, and what a good result looks like. ${characterCount(instructions.length, MAX_AUTOMATION_INSTRUCTIONS_CHARACTERS)}.`;
 }
 
 export function DeleteAutomation({
