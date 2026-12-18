@@ -19,6 +19,7 @@ import { expect, fn, screen, spyOn, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
 import { SessionContext } from "@/lib/session.ts";
 import { SuggestionAuthor, useWorkspaceSuggestionAuthors } from "@/lib/suggestion-author.ts";
+import { OwnerPageCrumb } from "@/shell/BotCrumb.tsx";
 import { growthDesk, revenue, storyBots } from "@/shell/story-fixtures.test-support.ts";
 import {
 	appHandlers,
@@ -42,7 +43,7 @@ import {
 	withBotSuggestion,
 } from "./deck-story.test-support.ts";
 import { type FileAsWritten, FileCards, FileCardView } from "./FileCards.tsx";
-import { FileBreadcrumb, FileEditorStageView, FileListView, FileStageView } from "./Files.tsx";
+import { FileEditorStageView, FileListView, FileStageView } from "./Files.tsx";
 import { useFileChat } from "./file-chat.ts";
 import {
 	BUSY_EARLIER_COUNT,
@@ -169,6 +170,11 @@ const createFile = fn();
 const renameFile = fn<(name: string) => void>();
 const newFile = { create: createFile, importFile: fn() };
 
+/** The breadcrumb above the files also has a list of its own. */
+function fileRows(canvas: ReturnType<typeof within>): HTMLElement[] {
+	return canvas.queryAllByRole("listitem").filter((row: HTMLElement) => !row.closest("nav"));
+}
+
 /**
  * A project's files grouped by when they last changed. Files a bot wrote
  * open in the editor and show their kind, version and author. Attachments
@@ -185,13 +191,31 @@ export const List = meta.story({
 	),
 	play: async ({ canvas, userEvent }) => {
 		const title = canvas.getByRole("heading", { level: 1, name: "Files" });
-		await expect(title.closest("header")).toHaveTextContent(`${revenue.name}/Files`);
+		await expect(title.closest("header")).toBeNull();
+		const action = canvas.getByRole("button", { name: "New file" });
+		const filter = canvas.getByRole("searchbox", { name: "Filter files" });
+		await expect(title.getBoundingClientRect().left).toBeCloseTo(
+			canvas.getByRole("group", { name: "List controls" }).getBoundingClientRect().left,
+			0,
+		);
+		await expect(title.getBoundingClientRect().bottom).toBeLessThan(
+			filter.getBoundingClientRect().top,
+		);
+		await expect(action.getBoundingClientRect().top).toBeCloseTo(
+			filter.getBoundingClientRect().top,
+			0,
+		);
+		const today = canvas.getByRole("list", { name: "Today" });
+		await expect(action.getBoundingClientRect().right).toBeCloseTo(
+			today.getBoundingClientRect().right,
+			0,
+		);
 		// The row link covers the icon and time but leaves File actions clickable.
 		function hitAtCenter(target: Element) {
 			const { x, y, width, height } = target.getBoundingClientRect();
 			return target.ownerDocument.elementFromPoint(x + width / 2, y + height / 2);
 		}
-		for (const row of canvas.getAllByRole("listitem")) {
+		for (const row of fileRows(canvas)) {
 			const link = within(row).getByRole("link");
 			const icon = row.querySelector("svg");
 			if (!icon) throw new Error("Missing file icon");
@@ -202,14 +226,16 @@ export const List = meta.story({
 			const actions = within(row).getByRole("button", { name: /File actions for/ });
 			await expect(hitAtCenter(actions)?.closest("button")).toBe(actions);
 		}
-		await userEvent.click(canvas.getByRole("searchbox", { name: "Filter files" }));
+		await userEvent.click(filter);
+		await userEvent.tab();
+		await expect(action).toHaveFocus();
 		await userEvent.tab();
 		await expect(canvas.getByRole("link", { name: /Q4 outreach review/ })).toHaveFocus();
 		await userEvent.tab();
 		await expect(
 			canvas.getByRole("button", { name: `File actions for ${deck.title}` }),
 		).toHaveFocus();
-		await userEvent.click(canvas.getByRole("button", { name: "New file" }));
+		await userEvent.click(action);
 		await userEvent.click(await screen.findByRole("menuitem", { name: "Document" }));
 		await expect(createFile).toHaveBeenCalledWith("markdown");
 		const opened = canvas.getByRole("link", { name: /Q4 outreach plan/ });
@@ -241,7 +267,7 @@ export const OnlyOlderFiles = meta.story({
 	),
 	play: async ({ canvas }) => {
 		await expect(canvas.queryByRole("heading", { level: 2 })).toBeNull();
-		const rows = within(canvas.getByRole("list")).getAllByRole("listitem");
+		const rows = fileRows(canvas);
 		await expect(rows).toHaveLength(4);
 		for (const row of rows) {
 			await expect(timeIn(row)).toBeVisible();
@@ -256,7 +282,7 @@ export const FilterFiles = meta.story({
 	),
 	play: async ({ canvas, userEvent }) => {
 		const filter = canvas.getByRole("searchbox", { name: "Filter files" });
-		const rows = () => canvas.getAllByRole("listitem");
+		const rows = () => fileRows(canvas);
 		await userEvent.type(filter, "outreach");
 		await waitFor(() => expect(rows()).toHaveLength(2));
 		const [first, second] = rows();
@@ -290,12 +316,14 @@ export const FilterWithNoMatches = meta.story({
 	play: async ({ canvas, userEvent }) => {
 		await userEvent.type(canvas.getByRole("searchbox", { name: "Filter files" }), "budget");
 		await expect(await canvas.findByRole("status")).toHaveTextContent("No files match “budget”");
-		await expect(canvas.queryByRole("list")).toBeNull();
+		await expect(canvas.getByRole("heading", { level: 1, name: "Files" })).toBeVisible();
+		await expect(fileRows(canvas)).toHaveLength(0);
 	},
 });
 
 /** While a file is made, New file waits for it. */
 export const Creating = meta.story({
+	globals: { viewport: { value: "iphone12", isRotated: false } },
 	render: () => (
 		<FileListView
 			owner={{ project: revenue }}
@@ -305,7 +333,12 @@ export const Creating = meta.story({
 		/>
 	),
 	play: async ({ canvas }) => {
-		await expect(canvas.getByRole("button", { name: /New file/ })).toBeDisabled();
+		const action = canvas.getByRole("button", { name: "New file" });
+		await expect(action).toBeDisabled();
+		await expect(action).toHaveAttribute("aria-busy", "true");
+		await expect(action.closest("header")).not.toBeNull();
+		const spinner = within(action).getByRole("status", { hidden: true });
+		await expect(spinner.getBoundingClientRect().width).toBeGreaterThan(1);
 	},
 });
 
@@ -327,13 +360,14 @@ export const CreateFailed = meta.story({
 	},
 });
 
-/** Wait for the list to load before placing New file in the header or the empty state. */
+/** Wait for the list before choosing where to show New file. */
 export const Loading = meta.story({
 	render: () => (
 		<FileListView owner={{ project: revenue }} files="loading" now={now} newFile={newFile} />
 	),
 	play: async ({ canvas }) => {
-		await expect(canvas.getByText("Loading files…")).toBeVisible();
+		await expect(await canvas.findByRole("status", { name: "Loading files" })).toBeVisible();
+		await expect(canvas.queryByRole("heading", { level: 1 })).toBeNull();
 		await expect(canvas.queryByRole("button", { name: "New file" })).toBeNull();
 	},
 });
@@ -373,7 +407,7 @@ export const LongNamesOnAPhone = meta.story({
 				actions.getBoundingClientRect().left,
 			);
 		}
-		for (const row of canvas.getAllByRole("listitem")) {
+		for (const row of fileRows(canvas)) {
 			await expect(row.getBoundingClientRect().right).toBeLessThanOrEqual(window.innerWidth);
 			const time = within(row).getByRole("time");
 			await expect(time).toBeVisible();
@@ -416,13 +450,13 @@ export const HundredsOfFiles = meta.story({
 	},
 });
 
-/** Rename an open document by clicking its title or choosing Rename file in File actions. */
+/** Rename an open document by clicking its name or choosing Rename file in File actions. */
 export const ListWithOneOpen = meta.story({
 	render: function OpenDocument() {
 		const [title, setTitle] = useState(plan.title);
 		return (
 			<FileStageView
-				navigation={<FileBreadcrumb owner={{ project: revenue }} />}
+				navigation={<OwnerPageCrumb page="files" owner={{ project: revenue }} />}
 				file={atVersion({ ...plan, title }, 3, planContent)}
 				versions={versions}
 				now={now}
@@ -444,7 +478,10 @@ export const ListWithOneOpen = meta.story({
 			await waitFor(() => expect(canvas.getByRole("textbox", { name: "File name" })).toHaveFocus());
 		};
 		const titleButton = () => canvas.getByRole("button", { name: `${plan.title}, rename file` });
-		await userEvent.click(titleButton());
+		const name = within(titleButton()).getByText(plan.title);
+		await userEvent.hover(name);
+		await waitFor(() => expect(screen.getByText("Rename")).toBeVisible());
+		await userEvent.click(name);
 		const input = canvas.getByRole("textbox", { name: "File name" });
 		await expect(input).toHaveFocus();
 		await expect(input).toHaveValue(plan.title);
@@ -475,8 +512,13 @@ export const Empty = meta.story({
 		<FileListView owner={{ project: revenue }} files={[]} now={now} newFile={newFile} />
 	),
 	play: async ({ canvas, userEvent }) => {
-		await expect(canvas.getByText(`No files from ${revenue.name} yet`)).toBeVisible();
-		await userEvent.click(canvas.getByRole("button", { name: "New file" }));
+		const heading = canvas.getByRole("heading", { level: 1 });
+		await expect(heading).toHaveTextContent(`No files from ${revenue.name} yet`);
+		const action = canvas.getByRole("button", { name: "New file" });
+		await expect(action.getBoundingClientRect().top).toBeGreaterThan(
+			heading.getBoundingClientRect().bottom,
+		);
+		await userEvent.click(action);
 		await userEvent.click(await screen.findByRole("menuitem", { name: "Slide deck" }));
 		await expect(createFile).toHaveBeenCalledWith("slides");
 	},
@@ -765,6 +807,7 @@ export const Document = meta.story({
 		).toBeVisible();
 		await expect(canvas.getByRole("button", { name: "Version history" })).toBeVisible();
 		await expect(canvas.queryByRole("button", { name: "File actions" })).toBeNull();
+		await expect(canvas.queryByRole("button", { name: /rename file/i })).toBeNull();
 		const exportButton = canvas.getByRole("button", { name: "Export" });
 		await userEvent.click(exportButton);
 		const markdown = await screen.findByRole("menuitem", { name: /^Markdown/ });
@@ -1213,7 +1256,9 @@ export const DeckSuggestionsInTheChat = meta.story({
 export const ListWithADeckOpen = meta.story({
 	beforeEach: DeckEditedLive.input.beforeEach,
 	render: () => (
-		<DeckEditedLiveStage navigation={<FileBreadcrumb owner={{ project: revenue }} />} />
+		<DeckEditedLiveStage
+			navigation={<OwnerPageCrumb page="files" owner={{ project: revenue }} />}
+		/>
 	),
 	play: async ({ canvas }) => {
 		const breadcrumb = within(canvas.getByRole("navigation", { name: "Breadcrumb" }));
@@ -1265,7 +1310,7 @@ export const HtmlPage = meta.story({
 		const file = atVersion({ ...dashboard, title }, 1, pageContent);
 		return (
 			<FileStageView
-				navigation={<FileBreadcrumb owner={{ project: revenue }} />}
+				navigation={<OwnerPageCrumb page="files" owner={{ project: revenue }} />}
 				file={file}
 				versions={[file.shownVersion]}
 				now={now}
@@ -1651,6 +1696,8 @@ export const InlinePageTall = meta.story({
 	},
 });
 
+const previewToken = "v1.abc.def.ghi";
+const previewUrl = `https://pages.example-content.test/pages/${previewToken}`;
 const pageAddress = (url: string | null) =>
 	http.get(`${import.meta.env.VITE_API_URL}/files/:fileId/versions/:version/page`, () =>
 		HttpResponse.json({ url }),
@@ -1672,7 +1719,7 @@ function ContentOriginPreview({ children }: { children: ReactNode }) {
  */
 export const PageFromContentOrigin = meta.story({
 	beforeEach({ msw }) {
-		msw.use(pageAddress("https://pages.example-content.com/pages/sealed"));
+		msw.use(pageAddress(previewUrl));
 	},
 	render: () => (
 		<ContentOriginPreview>
@@ -1689,9 +1736,7 @@ export const PageFromContentOrigin = meta.story({
 	play: async ({ canvas }) => {
 		const frame = await canvas.findByTitle("Pipeline by stage");
 		await waitFor(() =>
-			expect(frame.getAttribute("src")).toMatch(
-				/^https:\/\/pages\.example-content\.com\/pages\/sealed#%7B%22colorScheme%22/,
-			),
+			expect(frame.getAttribute("src")).toContain(`${previewUrl}#%7B%22colorScheme%22`),
 		);
 		await expect(frame).toHaveAttribute("csp", PAGE_CONTENT_POLICY);
 		await expect(frame).toHaveAttribute("sandbox", "allow-scripts");
@@ -1724,7 +1769,7 @@ export const PageAddressFailed = meta.story({
 				asked += 1;
 				return asked === 1
 					? HttpResponse.json({ message: "unavailable" }, { status: 503 })
-					: HttpResponse.json({ url: "https://pages.example-content.com/pages/sealed" });
+					: HttpResponse.json({ url: previewUrl });
 			}),
 		);
 	},
@@ -1738,6 +1783,55 @@ export const PageAddressFailed = meta.story({
 		await userEvent.click(canvas.getByRole("button", { name: "Try again" }));
 
 		const frame = await canvas.findByTitle("Pipeline by stage");
-		await expect(frame.getAttribute("src")).toMatch(/^https:\/\/pages\.example-content\.com\//);
+		await expect(frame.getAttribute("src")).toContain(previewUrl);
+	},
+});
+
+/** A forwarded page from an outside run keeps the same confirmation as the file. */
+export const ForwardedOutsideRunPage = meta.story({
+	beforeEach({ msw }) {
+		msw.use(
+			http.post(`${import.meta.env.VITE_API_URL}/pages/open`, () =>
+				HttpResponse.json({
+					url: previewUrl,
+					title: "Pipeline by stage",
+					html: chartPage,
+					outsideRun: "webhook",
+				}),
+			),
+		);
+	},
+	render: () => (
+		<div className="min-w-0 flex-1">
+			<StoryApp path={`/files/preview?token=${previewToken}`} />
+		</div>
+	),
+	play: async ({ canvas, userEvent }) => {
+		await expect(await canvas.findByText("HTML preview")).toBeVisible();
+		await expect(canvas.getByText(/started by a webhook/)).toBeVisible();
+		await expect(canvas.queryByTitle("Pipeline by stage")).toBeNull();
+		await userEvent.click(canvas.getByRole("button", { name: "Load page" }));
+		const frame = await canvas.findByTitle("Pipeline by stage");
+		await expect(frame).toHaveAttribute("sandbox", "allow-scripts");
+		await expect(canvas.getByText("HTML preview")).toBeVisible();
+	},
+});
+
+/** A hidden file and an expired address reveal the same thing. */
+export const ForwardedPageUnavailable = meta.story({
+	beforeEach({ msw }) {
+		msw.use(
+			http.post(`${import.meta.env.VITE_API_URL}/pages/open`, () =>
+				HttpResponse.json(
+					new NotFound({ message: userText`There's no such file, or you can't see it` }),
+					{ status: 404 },
+				),
+			),
+		);
+	},
+	render: ForwardedOutsideRunPage.input.render,
+	play: async ({ canvas }) => {
+		await expect(await canvas.findByText("Page unavailable")).toBeVisible();
+		await expect(canvas.queryByText("HTML preview")).toBeNull();
 	},
 });

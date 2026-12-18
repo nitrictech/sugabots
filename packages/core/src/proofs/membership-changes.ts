@@ -7,6 +7,7 @@ import { query } from "../database/database.ts";
 import { membership } from "../database/schema.ts";
 import { isUuid } from "../ids/ids.ts";
 import type { Principal } from "../principal.ts";
+import { proveIsMember } from "./is-member.ts";
 import { defineProof, type Named, type Proof } from "./proof.ts";
 import type { HoldsWorkspaceLock } from "./workspace-lock.ts";
 
@@ -16,7 +17,7 @@ import type { HoldsWorkspaceLock } from "./workspace-lock.ts";
  * can't each act on a role the other has just changed. Admins manage members
  * but not admins; only the owner makes or removes admins; nobody, the owner
  * included, changes or removes the owner's membership, which changes only by
- * handing over ownership. A bot may only in member bounds, for its asker.
+ * handing over ownership. Only a signed-in member can make these changes.
  * The workspace deletion intent takes that same lock, so the ownership
  * check and the decision to delete commit together.
  */
@@ -40,7 +41,7 @@ export interface CanInvite<P, W> extends Proof<"CanInvite", [P, W]> {
 	readonly principal: Named<P, Principal>;
 	readonly workspace: Named<W, string>;
 	readonly role: AssignableWorkspaceRole;
-	/** The member inviting: a member signed in, or a bot's asker. */
+	/** The signed-in member inviting someone. */
 	readonly inviter: string;
 }
 
@@ -60,7 +61,7 @@ export interface CanHandOverOwnership<P, W, U> extends Proof<"CanHandOverOwnersh
 export interface CanLeaveWorkspace<P, W> extends Proof<"CanLeaveWorkspace", [P, W]> {
 	readonly principal: Named<P, Principal>;
 	readonly workspace: Named<W, string>;
-	/** The member leaving: a member signed in, or a bot's asker. */
+	/** The signed-in member leaving. */
 	readonly member: string;
 	readonly role: WorkspaceRole;
 }
@@ -80,14 +81,6 @@ const CanInviteProof = defineProof("CanInvite");
 const CanHandOverOwnershipProof = defineProof("CanHandOverOwnership");
 const CanLeaveWorkspaceProof = defineProof("CanLeaveWorkspace");
 const CanDeleteWorkspaceProof = defineProof("CanDeleteWorkspace");
-
-/** The member whose role decides for `principal`: a member signed in, or an asker in member bounds. */
-function memberDeciding(principal: Principal): string | undefined {
-	if (principal._tag === "MemberSession") return principal.member;
-	if (principal._tag === "BotForAsker" && principal.bounds.kind === "member")
-		return principal.asker;
-	return undefined;
-}
 
 /** `memberIds`' roles in the workspace, by member, read in a statement of its own. */
 const rolesIn = (workspaceId: string, memberIds: readonly string[]) =>
@@ -144,16 +137,11 @@ export const proveCanChangeMembership = <P, W, U>(
 ) =>
 	Effect.gen(function* () {
 		const { principal, workspace: workspaceId } = lock;
-		const deciding = memberDeciding(principal.value);
+		const { member: deciding } = yield* proveIsMember(principal);
 		const workspace = workspaceId.value;
 		const target = memberId.value;
-		if (!deciding || !isUuid(workspace) || !isUuid(target)) {
-			return yield* Effect.fail(
-				deciding
-					? new ResourceHidden({ resource: "membership" })
-					: new ActionForbidden({ proof: "CanChangeMembership" }),
-			);
-		}
+		if (!isUuid(workspace) || !isUuid(target))
+			return yield* new ResourceHidden({ resource: "membership" });
 		const roles = yield* rolesIn(workspace, [deciding, target]);
 		const actor = actorFrom(deciding, roles);
 		const currentRole = roles.get(target);
@@ -179,9 +167,8 @@ export const proveCanInvite = <P, W>(
 ) =>
 	Effect.gen(function* () {
 		const { principal, workspace: workspaceId } = lock;
-		const deciding = memberDeciding(principal.value);
+		const { member: deciding } = yield* proveIsMember(principal);
 		const workspace = workspaceId.value;
-		if (!deciding) return yield* Effect.fail(new ActionForbidden({ proof: "CanInvite" }));
 		if (!isUuid(workspace))
 			return yield* Effect.fail(new ResourceHidden({ resource: "workspace" }));
 		const actor = actorFrom(deciding, yield* rolesIn(workspace, [deciding]));
@@ -205,12 +192,9 @@ export const proveCanHandOverOwnership = <P, W, U>(
 ) =>
 	Effect.gen(function* () {
 		const { principal, workspace: workspaceId } = lock;
-		const deciding = memberDeciding(principal.value);
+		const { member: deciding } = yield* proveIsMember(principal);
 		const workspace = workspaceId.value;
 		const target = memberId.value;
-		if (!deciding) {
-			return yield* Effect.fail(new ActionForbidden({ proof: "CanHandOverOwnership" }));
-		}
 		if (!isUuid(workspace))
 			return yield* Effect.fail(new ResourceHidden({ resource: "workspace" }));
 		if (!isUuid(target)) return yield* Effect.fail(new ResourceHidden({ resource: "membership" }));
@@ -233,9 +217,8 @@ export const proveCanHandOverOwnership = <P, W, U>(
 export const proveCanLeaveWorkspace = <P, W>(lock: HoldsWorkspaceLock<P, W>) =>
 	Effect.gen(function* () {
 		const { principal, workspace: workspaceId } = lock;
-		const leaving = memberDeciding(principal.value);
+		const { member: leaving } = yield* proveIsMember(principal);
 		const workspace = workspaceId.value;
-		if (!leaving) return yield* Effect.fail(new ActionForbidden({ proof: "CanLeaveWorkspace" }));
 		if (!isUuid(workspace))
 			return yield* Effect.fail(new ResourceHidden({ resource: "workspace" }));
 		const role = (yield* rolesIn(workspace, [leaving])).get(leaving);
@@ -252,9 +235,8 @@ export const proveCanLeaveWorkspace = <P, W>(lock: HoldsWorkspaceLock<P, W>) =>
 export const proveCanDeleteWorkspace = <P, W>(lock: HoldsWorkspaceLock<P, W>) =>
 	Effect.gen(function* () {
 		const { principal, workspace: workspaceId } = lock;
-		const deciding = memberDeciding(principal.value);
+		const { member: deciding } = yield* proveIsMember(principal);
 		const workspace = workspaceId.value;
-		if (!deciding) return yield* Effect.fail(new ActionForbidden({ proof: "CanDeleteWorkspace" }));
 		if (!isUuid(workspace))
 			return yield* Effect.fail(new ResourceHidden({ resource: "workspace" }));
 		const actor = actorFrom(deciding, yield* rolesIn(workspace, [deciding]));

@@ -178,10 +178,11 @@ both the web app and the API. It stores everything in PostgreSQL 18.
    sudo certbot --nginx -d sugabots.example.com
    ```
 
-5. Create your account
+5. Sign up and create a workspace
 
-   Open `https://sugabots.example.com` and sign up. A new server lets its
-   first account in without an invitation, and you own the workspace you create.
+   Open `https://sugabots.example.com` and sign up. The first user on a new
+   server can sign up without an invitation. When you create a workspace,
+   you become its first member and owner.
 
 </Steps>
 
@@ -264,9 +265,10 @@ it's replaced.
 
 ## Email
 
-Sugabots sends email for invitations and address verification. Without a provider,
-emails are only printed to the logs, and you have to send members their links
-yourself.
+Before inviting anyone, set up an email provider. The default **console**
+provider is for local setup. It prints complete emails, including invitation,
+verification and password-reset links, in the server logs. Keep that output
+private.
 
 ### Resend
 

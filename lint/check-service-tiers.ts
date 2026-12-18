@@ -25,7 +25,7 @@
  * listing where.
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import { join, normalize, posix, relative, resolve, sep } from "node:path";
 import {
 	type CallExpression,
 	type ClassDeclaration,
@@ -94,7 +94,7 @@ const MENTIONS_LAYERS_OR_SERVICES = /\bLayer\b|\bService\b/;
 
 /** Code the check does not cover: what only tests and test doubles use, and what cannot import the markers. */
 const NOT_CHECKED =
-	/\.test\.tsx?$|\.test-support\.ts$|\/testing\.ts$|\/test-[\w-]+\.ts$|\/packages\/workflow\/src\//;
+	/\.test\.tsx?$|\.test-support\.ts$|\/testing\.ts$|\/test-[\w-]+\.ts$|^packages\/workflow\/src\//;
 
 /** A service or layer that breaks the tier rules. */
 export interface Violation {
@@ -109,20 +109,22 @@ export interface Scan {
 	readonly root: string;
 	/** The `tsconfig.json` of each project to scan. */
 	readonly tsconfigs: readonly string[];
-	/** Whether the check covers a source file, by its absolute path. */
+	/** Whether the check covers a source file, by its native absolute path. */
 	readonly isChecked: (file: string) => boolean;
 }
 
 /** Every first-party package's own sources, except what {@link NOT_CHECKED} leaves out. */
 export function repositoryScan(root: string): Scan {
 	const packages = join(root, "packages");
-	const sources = new RegExp(`^${escapeForPattern(packages)}/[^/]+/src/`);
 	return {
 		root,
 		tsconfigs: readdirSync(packages)
 			.map((name) => join(packages, name, "tsconfig.json"))
 			.filter(existsSync),
-		isChecked: (file) => sources.test(file) && !NOT_CHECKED.test(file),
+		isChecked: (file) => {
+			const path = relative(root, file).replaceAll(sep, posix.sep);
+			return /^packages\/[^/]+\/src\//.test(path) && !NOT_CHECKED.test(path);
+		},
 	};
 }
 
@@ -135,7 +137,7 @@ export function tierViolations({ root, tsconfigs, isChecked }: Scan): Violation[
 		const walked = new Set<string>();
 		for (const project of snapshot.getProjects()) {
 			for (const file of project.rootFiles) {
-				if (!isChecked(file) || walked.has(file)) continue;
+				if (!isChecked(normalize(file)) || walked.has(file)) continue;
 				walked.add(file);
 				if (!MENTIONS_LAYERS_OR_SERVICES.test(readFileSync(file, "utf8"))) continue;
 				violations.push(...new FileCheck(project, file, root).violations());
@@ -379,10 +381,6 @@ function isDeclared(member: PropertyDeclaration): boolean {
 /** Whether two nodes are the same one of a file; nodes are made anew each time they are walked to. */
 function same(a: Node, b: Node): boolean {
 	return a.kind === b.kind && a.pos === b.pos && a.end === b.end;
-}
-
-function escapeForPattern(text: string): string {
-	return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 if (import.meta.main) {

@@ -1,4 +1,4 @@
-import { BookOpen, ChevronLeft, Lock, X } from "lucide-react";
+import { BookOpen, Lock, X } from "lucide-react";
 import { type FormEvent, useId, useState } from "react";
 import { failureMessage } from "@/lib/failure.ts";
 import {
@@ -9,6 +9,7 @@ import {
 } from "@/lib/github-connectors.ts";
 import { noMatchesLabel, useSearchFilter } from "@/lib/search-filter.ts";
 import { ConnectorMark } from "@/screens/connector-mark.tsx";
+import { DirectoryBody, Page } from "@/shell/Page.tsx";
 import {
 	DialogFormBody,
 	DialogFormFooter,
@@ -30,6 +31,7 @@ import { Dialog } from "@/ui/primitives/dialog.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { Input } from "@/ui/primitives/input.tsx";
 import { RowValue } from "@/ui/primitives/list-row.tsx";
+import { PageBackLink } from "@/ui/primitives/page-actions.tsx";
 
 /**
  * Connecting a project to GitHub: the project gets a private GitHub App of its
@@ -55,45 +57,42 @@ export function GitHubConnectStep({
 	}
 
 	return (
-		<>
-			<Button
-				variant="ghost"
-				size="sm"
-				className="self-start"
-				onClick={onBack}
-				disabled={make.isPending}
-			>
-				<ChevronLeft data-icon="inline-start" aria-hidden />
-				Back
-			</Button>
-			<form onSubmit={submit} className="flex flex-col gap-4">
-				<SettingsGroup note="The organization whose repositories the project works on. Leave it empty for your own account. Making an app for an organization takes an owner or app manager there.">
-					<SettingsRow
-						icon={<ConnectorMark markId="github" name="GitHub" size="tile" />}
-						label="GitHub"
-						sub="The project gets a private GitHub App of its own: you make it on GitHub, then install it on the account it works on."
-					/>
-					<SettingsControlRow label="Organization" htmlFor={id}>
-						<Input
-							id={id}
-							type="text"
-							autoComplete="off"
-							spellCheck={false}
-							value={organization}
-							onChange={(event) => setOrganization(event.target.value)}
-							placeholder="Optional"
-							className="flex-1"
+		<Page
+			title="GitHub"
+			back={
+				<PageBackLink autoFocus label="Add connector" onClick={onBack} disabled={make.isPending} />
+			}
+		>
+			<DirectoryBody>
+				<form onSubmit={submit} className="flex flex-col gap-4">
+					<SettingsGroup note="The organization whose repositories the project works on. Leave it empty for your own account. Making an app for an organization takes an owner or app manager there.">
+						<SettingsRow
+							icon={<ConnectorMark markId="github" name="GitHub" size="tile" />}
+							label="GitHub"
+							sub="The project gets a private GitHub App of its own: you make it on GitHub, then install it on the account it works on."
 						/>
-					</SettingsControlRow>
-				</SettingsGroup>
-				{make.error && <Alert variant="destructive">{failureMessage(make.error)}</Alert>}
-				<div className="flex justify-end gap-2">
-					<Button type="submit" disabled={make.isPending}>
-						Make on GitHub
-					</Button>
-				</div>
-			</form>
-		</>
+						<SettingsControlRow label="Organization" htmlFor={id}>
+							<Input
+								id={id}
+								type="text"
+								autoComplete="off"
+								spellCheck={false}
+								value={organization}
+								onChange={(event) => setOrganization(event.target.value)}
+								placeholder="Optional"
+								className="flex-1"
+							/>
+						</SettingsControlRow>
+					</SettingsGroup>
+					{make.error && <Alert variant="destructive">{failureMessage(make.error)}</Alert>}
+					<div className="flex justify-end gap-2">
+						<Button type="submit" disabled={make.isPending}>
+							Make on GitHub
+						</Button>
+					</div>
+				</form>
+			</DirectoryBody>
+		</Page>
 	);
 }
 
@@ -132,7 +131,6 @@ export function GitHubRepositoriesGroup({
 			<SettingsGroup
 				label="Repositories"
 				// On the connector's page, straight under the page's own heading.
-				headingLevel={2}
 				note={
 					<>
 						The project's bots read these from its computer, and work on them with the tools below.

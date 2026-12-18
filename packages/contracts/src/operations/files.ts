@@ -38,6 +38,7 @@ import {
 	TurnEnded,
 } from "../errors/proofs.ts";
 import { TurnExecutionSuperseded } from "../errors/turns.ts";
+import { pageTokenSchema } from "../file-pages.ts";
 import {
 	FILE_EDIT_TOOL,
 	FILE_LIST_TOOL,
@@ -51,6 +52,7 @@ import {
 	liveEditorQuerySchema,
 	MAX_FILE_CONTENT_CHARACTERS,
 	writtenFileKindSchema,
+	writtenFileSchema,
 } from "../files.ts";
 import { messageSchema, newMessageSchema } from "../messages.ts";
 import { isoTimestampSchema } from "../timestamps.ts";
@@ -135,11 +137,6 @@ const modelOnly = {
  */
 const inTurn = { kind: "offered", offeredIn: "everywhere", approval: { kind: "never" } } as const;
 
-const contentOriginOnly = {
-	kind: "heldBack",
-	reason: "Only the content origin serves pages from their secret addresses.",
-} as const;
-
 /** A file members edit live, by its id; one that is no id is refused as one nobody reaches. */
 const aLiveFile = Schema.Struct({ fileId: uuidOrStringSchema });
 
@@ -211,13 +208,18 @@ export const filesContracts = {
 		botLoop: { kind: "heldBack", reason: "Bots can supply a title with file_write." },
 	}),
 	"files.servePage": OperationContract.make("files.servePage", {
-		description: "Serve the version of an HTML page that its content-origin address opens.",
-		input: Schema.Struct({ fileId }),
-		output: Schema.Struct({ title: Schema.String, html: Schema.String }),
+		description: "Open an unexpired page address as the signed-in viewer.",
+		input: Schema.Struct({ token: pageTokenSchema }),
+		output: Schema.Struct({
+			url: Schema.String,
+			title: Schema.String,
+			html: Schema.String,
+			outsideRun: writtenFileSchema.fields.outsideRun,
+		}),
 		errors: [ResourceHidden],
 		changes: false,
-		http: contentOriginOnly,
-		botLoop: contentOriginOnly,
+		http: { kind: "offered", method: "POST", path: "/pages/open" },
+		botLoop: readByBotsAsText("an HTML page"),
 	}),
 	"files.listWritten": OperationContract.make("files.listWritten", {
 		description:

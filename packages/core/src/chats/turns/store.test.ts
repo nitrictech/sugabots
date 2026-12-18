@@ -9,6 +9,8 @@ import { blob, bot, message, turn } from "../../database/schema.ts";
 import { closeDatabase, onDatabase, onPostgres, runOnPostgres } from "../../database/testing.ts";
 import { asMember } from "../../operations/chats/testing.ts";
 import { servedOperations } from "../../operations/testing.ts";
+import { proveEndsTurn } from "../../proofs/ends-turn.ts";
+import { named } from "../../proofs/proof.ts";
 import { chatServicesForTests, lanesForTests } from "../testing.ts";
 import { gaveUpAfter, MAX_TURN_RUNS } from "./lifecycle.ts";
 import { TurnRecords } from "./records.ts";
@@ -181,6 +183,54 @@ describe.skipIf(!process.env.DATABASE_URL)("turns, against Postgres", async () =
 			await run(endTurn(second, { kind: "failed", userMessage: providerDown, mayRunAgain: true })),
 		).toEqual({ willRetry: false, steered: false });
 	});
+
+	const losingAccess = {
+		"its asker's access is revoked while it runs": () =>
+			turns.interrupt(opened.turnId, "lost_reach"),
+		"the run itself finds the access gone": () =>
+			run(
+				named(opened.principal, opened.turnId, (principal, found) =>
+					Effect.flatMap(proveEndsTurn(principal, found), (endsTurn) =>
+						Effect.flatMap(TurnStore.Service, (store) =>
+							store.endLost(endsTurn, {
+								_tag: "LostReach",
+								userMessage: userText`The bot lost access to this chat.`,
+							}),
+						),
+					),
+				),
+			),
+	};
+
+	it.each(Object.keys(losingAccess) as (keyof typeof losingAccess)[])(
+		"takes back the files a reply shared, as it does the reply's text, when %s",
+		async (how) => {
+			const shared = await turns.attachFile(
+				{ ...replyTurnOf(opened), executionNumber: opened.principal.executionNumber },
+				{
+					name: "refunds.csv",
+					contentType: "text/csv",
+					content: new TextEncoder().encode("Fig,40"),
+				},
+			);
+			const replyAsShown = async () =>
+				(await chatsAs(adminId).get(chatId)).messages.find(
+					(shown) => shown.id === opened.replyMessageId,
+				);
+			const download = () => chatsAs(adminId).chatFiles.read({ chatId, fileId: shared.id });
+			expect((await replyAsShown())?.parts).toContainEqual(shared);
+			expect(await download()).toMatchObject({ id: shared.id });
+
+			await losingAccess[how]();
+
+			expect(deliveredEvents()).toContainEqual(
+				expect.objectContaining({ type: "message.files_changed", files: [] }),
+			);
+			expect((await replyAsShown())?.parts).toEqual([]);
+			await expect(download()).rejects.toMatchObject({ _tag: "ResourceHidden" });
+			expect(await blobKeysUnder(BlobStore.key("chats", chatId))).toEqual([]);
+		},
+	);
 
 	it("does not run a failed turn again when its failure rules that out", async () => {
 		const told = userText`The reply stopped before answering.`;

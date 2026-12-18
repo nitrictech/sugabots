@@ -150,6 +150,7 @@ export function ChatBeside({
 	return (
 		<DetailsPanel
 			bot={owner.bot}
+			chatTitle={details.automationRun?.automationName ?? details.chat.title}
 			chatId={details.chat.id}
 			contents={contents}
 			onOpenDesktop={() => onStagedChange({ kind: "desktop" })}

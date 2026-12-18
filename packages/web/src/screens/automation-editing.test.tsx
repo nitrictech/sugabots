@@ -789,11 +789,14 @@ describe("a bot's automations", () => {
 		);
 	});
 
-	it("runs a paused automation now", async () => {
+	it("runs a paused automation from the menu on a phone", async () => {
 		client.api.automations.run.mockReturnValue(Effect.void);
-		await openPanel(churnReport);
+		const { panel } = await openPanel(churnReport);
 
-		fireEvent.click(await screen.findByRole("button", { name: "Start a run" }));
+		fireEvent.click(
+			within(panel).getByRole("button", { name: `More for ${churnReport.automation.name}` }),
+		);
+		fireEvent.click(await screen.findByRole("menuitem", { name: "Start a run" }));
 
 		await waitFor(() =>
 			expect(client.api.automations.run).toHaveBeenCalledWith({

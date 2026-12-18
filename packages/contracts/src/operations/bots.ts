@@ -41,6 +41,7 @@ import { TurnExecutionSuperseded } from "../errors/turns.ts";
 import { systemBotSchema, systemBotUpdateSchema } from "../system-bots.ts";
 import { uuidSchema } from "../uuid.ts";
 import { workspaceIdOrSlugSchema } from "../workspaces.ts";
+import { signedInMemberOnly } from "./exposure.ts";
 import { OperationContract } from "./operation.ts";
 
 /** How an operation that proves what it may do in a workspace, or to a bot, refuses. */
@@ -77,13 +78,6 @@ const changesWhoReaches = {
 		"It changes who reaches a bot, which a bot may do only in member bounds, and no tool does it yet.",
 } as const;
 
-/** Held back: it manages the workspace or a bot, which a bot may do only in member bounds. */
-const managesInMemberBounds = {
-	kind: "heldBack",
-	reason:
-		"It manages the workspace or a bot, which a bot may do only in member bounds, and no tool does it yet.",
-} as const;
-
 export const botsContracts = {
 	"bots.list": OperationContract.make("bots.list", {
 		description:
@@ -107,7 +101,10 @@ export const botsContracts = {
 		errors: [...refusals, ModelNotEnabled, BotNameTaken, BotHandleReserved],
 		changes: true,
 		http: { kind: "offered", method: "POST", path: "/workspaces/:workspace/bots", status: 201 },
-		botLoop: managesInMemberBounds,
+		botLoop: {
+			kind: "heldBack",
+			reason: "Bots have no tool for creating another bot.",
+		},
 	}),
 	"bots.update": OperationContract.make("bots.update", {
 		description:
@@ -273,11 +270,7 @@ export const botsContracts = {
 		errors: refusals,
 		changes: false,
 		http: { kind: "offered", method: "GET", path: "/workspaces/:workspace/system-bots" },
-		botLoop: {
-			kind: "heldBack",
-			reason:
-				"It is the workspace settings' list of the system bots' models, which no bot chooses.",
-		},
+		botLoop: signedInMemberOnly,
 	}),
 	"systemBots.update": OperationContract.make("systemBots.update", {
 		description: "Choose the model, one the workspace offers, that one of its system bots runs on.",
@@ -290,6 +283,6 @@ export const botsContracts = {
 		errors: [...refusals, ModelNotEnabled, SystemBotMissing],
 		changes: true,
 		http: { kind: "offered", method: "PATCH", path: "/workspaces/:workspace/system-bots/:key" },
-		botLoop: managesInMemberBounds,
+		botLoop: signedInMemberOnly,
 	}),
 } as const;

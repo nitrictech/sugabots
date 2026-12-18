@@ -156,7 +156,9 @@ function TimeZoneStep({
 					{!search.searching && !region ? (
 						<>
 							{deviceChoice && <SettingsGroup>{zoneRow(deviceChoice)}</SettingsGroup>}
-							<SettingsGroup label="Regions">{regions.map(regionRow)}</SettingsGroup>
+							<SettingsGroup headingLevel={3} label="Regions">
+								{regions.map(regionRow)}
+							</SettingsGroup>
 						</>
 					) : (
 						<SettingsGroup>

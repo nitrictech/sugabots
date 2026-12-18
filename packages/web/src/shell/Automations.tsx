@@ -1,14 +1,11 @@
-import { useRender } from "@base-ui/react/use-render";
 import type { Automation, Bot, ListedAutomation } from "@sugabots/contracts";
 import { cn } from "cn";
 import { RefreshCcw } from "lucide-react";
-import { type ReactNode, useId, useState } from "react";
+import { type ReactElement, type ReactNode, useId, useState } from "react";
 import { useAutomations } from "@/lib/automations.ts";
 import { useProjectChats } from "@/lib/chats.ts";
 import { failureMessage } from "@/lib/failure.ts";
-import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import {
-	OwnerLink,
 	ownerLink,
 	ownerName,
 	type ResourceOwner,
@@ -21,11 +18,9 @@ import { AutomationMoreMenu } from "@/screens/AutomationMoreMenu.tsx";
 import { automationOutcome, RunStatus } from "@/screens/AutomationRun.tsx";
 import { ProblemMark } from "@/shell/attention-dot.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
-import { OwnerCrumb } from "@/shell/BotCrumb.tsx";
-import { PageHeader } from "@/shell/Page.tsx";
-import { EmptyState } from "@/ui/patterns/empty-state.tsx";
-import { buttonVariants } from "@/ui/primitives/button.tsx";
-import { PageAddButton } from "@/ui/primitives/page-actions.tsx";
+import { DirectoryGroup, DirectoryPage, DirectoryRow } from "@/shell/Page.tsx";
+import { Alert } from "@/ui/primitives/alert.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
 
 /**
  * A bot's or a project's automations as a page, each with how it stands. One
@@ -46,70 +41,34 @@ export function AutomationsPage({
 }) {
 	const list = useListedAutomations(owner);
 	const automations = list.automations ?? [];
-	const name = ownerName(owner);
-	// "Growth Desk / Automations" from a tablet up; a phone, with no room for the breadcrumb, names the owner.
-	const phone = !useMediaQuery(SIDE_BY_SIDE);
-	const title = phone ? `${name}'s automations` : "Automations";
 	const chosen = selectedAutomationId !== undefined || making;
-	const newAutomation = resourcePermissions(owner).manageAutomations && (
-		<PageAddButton render={ownerLink(owner, { page: "newAutomation" })}>
-			New automation
-		</PageAddButton>
-	);
-	const none = list.automations?.length === 0;
+	const empty = !list.isError && list.automations?.length === 0;
 	return (
 		<div className="flex min-h-0 min-w-0 flex-1">
-			<section
-				aria-label="Automations"
-				className={cn("flex min-h-0 min-w-0 flex-1 flex-col", chosen && "hidden")}
+			<DirectoryPage
+				hidden={chosen}
+				title="Automations"
+				loading={!list.isError && list.automations === undefined}
+				place={{ kind: "owner", owner }}
+				empty={empty && emptyAutomations(owner)}
+				add={
+					resourcePermissions(owner).manageAutomations && {
+						label: "New automation",
+						render: ownerLink(owner, { page: "newAutomation" }),
+					}
+				}
 			>
-				<PageHeader
-					title={title}
-					parent={<OwnerCrumb owner={owner} />}
-					place={{ kind: "owner", owner }}
-					actions={newAutomation}
-				/>
-				{none ? (
-					<NoAutomations
-						title={`No automations for ${name} yet`}
-						ownerName={name}
-						page="fill"
-						create={
-							resourcePermissions(owner).manageAutomations
-								? { newAutomation: <NewAutomationLink owner={owner} /> }
-								: undefined
-						}
-					/>
-				) : (
-					<ul className="tab-bar-clearance m-0 flex min-h-0 w-full flex-1 list-none flex-col gap-0.5 overflow-y-auto p-2 md:mx-auto md:max-w-3xl md:pt-4">
-						{list.isError && (
-							<li className="px-2.5 py-2 text-xs text-muted-foreground">
-								Automations couldn't be loaded.
-							</li>
-						)}
+				{list.isError && <Alert variant="destructive">Automations couldn't be loaded.</Alert>}
+				{automations.length > 0 && (
+					<DirectoryGroup>
 						{automations.map((row) => (
-							<li key={row.automation.id}>
-								<AutomationRow row={row} owner={owner} />
-							</li>
+							<AutomationRow key={row.automation.id} row={row} owner={owner} />
 						))}
-					</ul>
+					</DirectoryGroup>
 				)}
-			</section>
+			</DirectoryPage>
 			<div className={cn("flex min-w-0 flex-1 flex-col", !chosen && "hidden")}>{children}</div>
 		</div>
-	);
-}
-
-/** New automation, which opens the form for one in the list's place. */
-function NewAutomationLink({ owner }: { owner: ResourceOwner }) {
-	return (
-		<OwnerLink
-			owner={owner}
-			to={{ page: "newAutomation" }}
-			className={buttonVariants({ size: "sm" })}
-		>
-			New automation
-		</OwnerLink>
 	);
 }
 
@@ -173,60 +132,25 @@ export function useListedAutomations(owner: ResourceOwner): {
 	};
 }
 
-/**
- * No automations yet, what one does, and how one is made: for someone who may
- * make one, New automation, with asking the bot instead under it when
- * `whoToAsk` is given. Anyone else is sent to whoever manages the bot or
- * project.
- */
-export function NoAutomations({
-	title,
-	ownerName,
-	page,
-	create,
-}: {
-	title: string;
-	/** The bot's or project's name, whose managers make its automations. */
-	ownerName: string;
-	/** As `EmptyState`'s: standing in for a whole page. */
-	page?: "min" | "fill";
-	/** For a viewer who may manage the bot's automations; omitted for anyone else. */
-	create?: {
-		/** New automation: a link to the form, or a button that opens it. */
-		newAutomation: ReactNode;
-		/** Who could set one up instead, such as the bot, linked to it. */
-		whoToAsk?: ReactNode;
+/** Explain how automations work before the first one has been created. */
+export function emptyAutomations(owner: ResourceOwner) {
+	const name = ownerName(owner);
+	return {
+		title: `No automations for ${name} yet`,
+		icon: <RefreshCcw strokeWidth={1.75} />,
+		description: (
+			<>
+				An automation runs on a timetable, or when a webhook or a GitHub event arrives, and posts
+				what it did to its own feed.
+				{!resourcePermissions(owner).manageAutomations && (
+					<> Ask someone who manages {name} to set one up.</>
+				)}
+			</>
+		),
 	};
-}) {
-	return (
-		<EmptyState
-			title={title}
-			page={page}
-			icon={<RefreshCcw strokeWidth={1.75} />}
-			actions={
-				create && (
-					<>
-						{create.newAutomation}
-						{create.whoToAsk && <span>Or ask {create.whoToAsk} to set one up.</span>}
-					</>
-				)
-			}
-		>
-			An automation runs on a timetable, or when a webhook or a GitHub event arrives, and posts what
-			it did to its own feed.
-			{!create && <> Ask someone who manages {ownerName} to set one up.</>}
-		</EmptyState>
-	);
 }
 
-/**
- * An automation: the bot that runs it, its name, the start of its
- * instructions, and under them whether it runs and when, with a mark when it
- * is failing and why. A paused one is greyer; one whose feed mentions the
- * viewer is bright. It opens the automation's own page, or does what `render`
- * does instead, such as opening its feed beside a chat. Its ⋯, for somebody who may manage it, sits above the row, so no
- * button is inside the link; a phone has it on the automation's page instead.
- */
+/** Open the automation or its feed. Its menu acts on that automation independently of the link. */
 export function AutomationRow({
 	row,
 	owner,
@@ -237,7 +161,7 @@ export function AutomationRow({
 	/** The bot or project whose automation it is. */
 	owner: ResourceOwner;
 	/** The element the row is, such as a button that opens the automation where the list is. */
-	render?: useRender.RenderProp;
+	render?: ReactElement;
 	/** Opens its copy once Duplicate has made it; its page, unless given. */
 	onDuplicated?: (copy: Automation) => void;
 }) {
@@ -245,7 +169,6 @@ export function AutomationRow({
 	// How it last ran is history, left out for somebody who may not read it.
 	const lastRun = row.status?.latestRun ?? undefined;
 	const outcome = automationOutcome(row.automation);
-	const paused = outcome !== "on";
 	const when =
 		(row.definition && automationStartsLabel(row.definition)) ??
 		(row.status?.latestRun === null ? "Not run yet" : undefined);
@@ -259,76 +182,44 @@ export function AutomationRow({
 	const why = problem && lastRun?.state === "failed" ? lastRun.error : null;
 	const instructions = row.definition?.instructions.trim();
 	const instructionsId = useId();
-	const opener = useRender({
-		render: render ?? ownerLink(owner, { page: "automation", automationId: row.automation.id }),
-		props: {
-			// Its name says which it is and how it stands; its instructions describe it.
-			"aria-describedby": instructions ? instructionsId : undefined,
-			// Its link covers the whole row; the ⋯ sits above it.
-			className:
-				"focus-ring flex min-w-0 flex-col gap-0.5 rounded-sm text-left after:absolute after:inset-0 after:rounded-lg",
-			children: (
-				<>
-					<span className="flex min-w-0 items-baseline gap-2">
-						<span
-							className={cn(
-								"min-w-0 flex-1 truncate-fade text-xs",
-								row.mentionsYou
-									? "text-foreground"
-									: paused
-										? "text-muted-foreground"
-										: "text-muted-foreground",
-								row.mentionsYou && "font-semibold",
-							)}
-						>
+	return (
+		<DirectoryRow
+			render={render ?? ownerLink(owner, { page: "automation", automationId: row.automation.id })}
+			aria-describedby={instructions ? instructionsId : undefined}
+			icon={<BotAvatar color={row.bot.color} eyes={row.bot.eyes} shape={row.bot.shape} size={24} />}
+			name={
+				<span className="flex items-center gap-1.5">
+					{row.mentionsYou ? (
+						<Text weight="semibold">
 							{row.automation.name}
-							{row.mentionsYou && <span className="sr-only">, mentions you</span>}
-						</span>
-						{problem && (
-							<span className="flex shrink-0 self-center">
-								<ProblemMark label={problem} />
-							</span>
-						)}
-					</span>
+							<span className="sr-only">, mentions you</span>
+						</Text>
+					) : (
+						row.automation.name
+					)}
+					{problem && <ProblemMark label={problem} />}
+				</span>
+			}
+			details={
+				<>
+					{when && <span className="block">{when}</span>}
 					{instructions && (
-						<span
-							id={instructionsId}
-							aria-hidden
-							className="line-clamp-2 text-muted-foreground text-xs"
-						>
+						<span id={instructionsId} aria-hidden className="line-clamp-2">
 							{instructions}
 						</span>
 					)}
-					<span className="flex min-w-0 items-center gap-3 text-xs">
-						<RunStatus outcome={outcome} />
-						{when && <span className="min-w-0 truncate text-muted-foreground">{when}</span>}
-					</span>
-					{/* Why, in its own words, so what to do about it is on the list. */}
-					{why && <span className="line-clamp-2 text-destructive text-xs">{why}</span>}
+					{why && (
+						<Text className="block" tone="destructive">
+							{why}
+						</Text>
+					)}
 				</>
-			),
-		},
-	});
-	return (
-		<div className="relative flex w-full gap-2.5 rounded-lg p-2.5 transition-colors hover:bg-accent">
-			<BotAvatar
-				color={row.bot.color}
-				eyes={row.bot.eyes}
-				shape={row.bot.shape}
-				size={20}
-				className={cn("shrink-0", paused && "opacity-50")}
-			/>
-			<div className="flex min-w-0 flex-1 flex-col gap-0.5">
-				{opener}
-				{/* Outside the link, so it isn't read as part of the automation. */}
-				{duplicateFailure !== undefined && (
-					<p role="alert" className="m-0 text-destructive text-xs">
-						{failureMessage(duplicateFailure)}
-					</p>
-				)}
-			</div>
-			{resourcePermissions(owner).manageAutomations && row.definition && (
-				<span className="relative flex shrink-0 self-start">
+			}
+			error={duplicateFailure === undefined ? undefined : failureMessage(duplicateFailure)}
+			status={<RunStatus outcome={outcome} />}
+			actions={
+				resourcePermissions(owner).manageAutomations &&
+				row.definition && (
 					<AutomationMoreMenu
 						owner={owner}
 						automation={row.definition}
@@ -337,8 +228,8 @@ export function AutomationRow({
 						onFailure={setDuplicateFailure}
 						className="max-md:hidden"
 					/>
-				</span>
-			)}
-		</div>
+				)
+			}
+		/>
 	);
 }

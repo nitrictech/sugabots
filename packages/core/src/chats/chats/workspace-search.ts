@@ -603,7 +603,8 @@ const foundMessages = (
 			...[...Map.groupBy(said, ({ chatId }) => chatId)].flatMap(
 				([chatId, candidates]): Chosen[] => {
 					const [best] = candidates.toSorted(byBestMatch);
-					if (!best) return [];
+					const projectId = projectOf.get(chatId);
+					if (!best || !projectId) return [];
 					return [
 						{
 							kind: "chat",
@@ -611,7 +612,7 @@ const foundMessages = (
 							shown: candidates.sort(byNewest).slice(0, size.perChat),
 							matches: candidates.length,
 							chatId,
-							projectId: projectOf.get(chatId) ?? "",
+							projectId,
 						},
 					];
 				},
@@ -619,7 +620,8 @@ const foundMessages = (
 			...ran.flatMap((candidate): Chosen[] => {
 				const feedId = feedOf.get(candidate.automationId);
 				if (feedId === undefined) return [];
-				return [{ kind: "run", candidate, feedId, projectId: projectOf.get(feedId) ?? "" }];
+				const projectId = projectOf.get(feedId);
+				return projectId ? [{ kind: "run", candidate, feedId, projectId }] : [];
 			}),
 		]
 			.sort((one, other) => byBestMatch(one.candidate, other.candidate))

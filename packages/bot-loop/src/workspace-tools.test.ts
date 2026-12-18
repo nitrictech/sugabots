@@ -24,6 +24,7 @@ import {
 	openTurnInChat,
 	resumeAt,
 	scriptedSteps,
+	toolResultFor,
 } from "./testing.ts";
 
 const SAVE_INSTRUCTIONS_TOOL = "save_instructions";
@@ -264,24 +265,21 @@ describe.skipIf(!process.env.DATABASE_URL)(
 						.where(and(eq(project.workspaceId, workspaceId), eq(project.name, name))),
 				);
 
-			it("reads the workspace guide as its member, with the ids its other tools take", async () => {
+			it("keeps new private projects and bots out of a running turn’s workspace guide", async () => {
+				const projectId = await seedProject(workspaceId, { leadBotId: botId, members: [adminId] });
 				const { chat } = await assistantChat();
-				const { model, requests } = calling("workspace_guide", {});
-
-				const ran = await loop.runTurn(chat, { model });
-
-				expect(ran.outcomes).toEqual([{ _tag: "Continue" }, { _tag: "Finished" }]);
-				const [read] = await callsOf(ran.turnId);
-				expect(read).toMatchObject({
-					tool: "workspace_guide",
-					status: "completed",
-					approvalStatus: null,
+				const guide = calling("workspace_guide", {});
+				const workflow = await loop.runWorkflow(chat, guide, {
+					beforeRecord: async (method) => {
+						if (method !== "recordToolCall") return;
+						await seedProject(workspaceId, { leadBotId: botId, members: [adminId] });
+						await seedBot(workspaceId, { visibility: "private", members: [adminId] });
+					},
 				});
-				expect(read?.output).toMatchObject({
-					workspaceId,
-					bots: [expect.objectContaining({ id: botId })],
+				await workflow.completed();
+				expect(toolResultFor(guide.requests[1], "sdk-1")).toMatchObject({
+					value: { workspaceId, projects: [{ id: projectId }], bots: [{ id: botId }] },
 				});
-				expect(JSON.stringify(requests[1]?.continuationMessages)).toContain(botId);
 			});
 
 			it("makes a project only once its member approves, under the workspace's lock", async () => {
@@ -413,7 +411,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				);
 				const other = await seedBot(workspaceId, {
 					visibility: startsPrivate ? "private" : "public",
-					createdById: adminId,
+					createdById: editor,
 					members: startsPrivate ? [editor] : [],
 				});
 				const projectId = await seedProject(workspaceId, {

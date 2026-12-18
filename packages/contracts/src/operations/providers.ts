@@ -56,6 +56,7 @@ import {
 } from "../search-providers.ts";
 import { uuidSchema } from "../uuid.ts";
 import { workspaceIdOrSlugSchema } from "../workspaces.ts";
+import { signedInMemberOnly } from "./exposure.ts";
 import { OperationContract } from "./operation.ts";
 
 /** How an operation that proves what it may do in a workspace refuses. */
@@ -82,13 +83,6 @@ const aProvider = { ...aWorkspace, providerId: uuidSchema };
 /** One of a model provider's models, by the id of its row. */
 const aModel = { ...aProvider, modelId: uuidSchema };
 
-/** Held back: managing the workspace's providers, which a bot may do only in member bounds. */
-const managesProviders = {
-	kind: "heldBack",
-	reason:
-		"It manages the workspace's providers, which a bot may do only in member bounds, and no tool does it yet.",
-} as const;
-
 /** Held back: it takes a key, which belongs in the web app's settings, not a chat a model reads. */
 const takesKey = {
 	kind: "heldBack",
@@ -112,7 +106,7 @@ export const providersContracts = {
 		errors: workspaceRefusals,
 		changes: false,
 		http: { kind: "offered", method: "GET", path: "/workspaces/:workspace/model-providers" },
-		botLoop: managesProviders,
+		botLoop: signedInMemberOnly,
 	}),
 	"modelProviders.listEnabledModels": OperationContract.make("modelProviders.listEnabledModels", {
 		description:
@@ -139,7 +133,7 @@ export const providersContracts = {
 			method: "PUT",
 			path: "/workspaces/:workspace/model-providers/models/default",
 		},
-		botLoop: managesProviders,
+		botLoop: signedInMemberOnly,
 	}),
 	"modelProviders.create": OperationContract.make("modelProviders.create", {
 		description:
@@ -188,7 +182,7 @@ export const providersContracts = {
 			method: "DELETE",
 			path: "/workspaces/:workspace/model-providers/:providerId",
 		},
-		botLoop: managesProviders,
+		botLoop: signedInMemberOnly,
 	}),
 	"modelProviders.switchOff": OperationContract.make("modelProviders.switchOff", {
 		description:
@@ -202,7 +196,7 @@ export const providersContracts = {
 			method: "POST",
 			path: "/workspaces/:workspace/model-providers/:providerId/switch-off",
 		},
-		botLoop: managesProviders,
+		botLoop: signedInMemberOnly,
 	}),
 	"modelProviders.test": OperationContract.make("modelProviders.test", {
 		description:
@@ -216,7 +210,7 @@ export const providersContracts = {
 			method: "POST",
 			path: "/workspaces/:workspace/model-providers/:providerId/test",
 		},
-		botLoop: managesProviders,
+		botLoop: signedInMemberOnly,
 	}),
 	"modelProviders.startSignIn": OperationContract.make("modelProviders.startSignIn", {
 		description:
@@ -262,7 +256,7 @@ export const providersContracts = {
 			method: "DELETE",
 			path: "/workspaces/:workspace/model-providers/:providerId/sign-in",
 		},
-		botLoop: managesProviders,
+		botLoop: signedInMemberOnly,
 	}),
 	"modelProviders.discoverModels": OperationContract.make("modelProviders.discoverModels", {
 		description:
@@ -276,7 +270,7 @@ export const providersContracts = {
 			method: "POST",
 			path: "/workspaces/:workspace/model-providers/:providerId/discover-models",
 		},
-		botLoop: managesProviders,
+		botLoop: signedInMemberOnly,
 	}),
 	"modelProviders.addModel": OperationContract.make("modelProviders.addModel", {
 		description:
@@ -296,7 +290,7 @@ export const providersContracts = {
 			path: "/workspaces/:workspace/model-providers/:providerId/models",
 			status: 201,
 		},
-		botLoop: managesProviders,
+		botLoop: signedInMemberOnly,
 	}),
 	"modelProviders.updateModel": OperationContract.make("modelProviders.updateModel", {
 		description:
@@ -317,7 +311,7 @@ export const providersContracts = {
 			method: "PATCH",
 			path: "/workspaces/:workspace/model-providers/:providerId/models/:modelId",
 		},
-		botLoop: managesProviders,
+		botLoop: signedInMemberOnly,
 	}),
 	"modelProviders.switchOffModel": OperationContract.make("modelProviders.switchOffModel", {
 		description:
@@ -338,7 +332,7 @@ export const providersContracts = {
 			method: "POST",
 			path: "/workspaces/:workspace/model-providers/:providerId/models/:modelId/switch-off",
 		},
-		botLoop: managesProviders,
+		botLoop: signedInMemberOnly,
 	}),
 	"searchProviders.get": OperationContract.make("searchProviders.get", {
 		description: "Show the workspace's search provider, if it has one.",
@@ -347,7 +341,7 @@ export const providersContracts = {
 		errors: workspaceRefusals,
 		changes: false,
 		http: { kind: "offered", method: "GET", path: "/workspaces/:workspace/search-provider" },
-		botLoop: managesProviders,
+		botLoop: signedInMemberOnly,
 	}),
 	"searchProviders.webAccess": OperationContract.make("searchProviders.webAccess", {
 		description: "Say whether the workspace's bots are offered the web tools.",
@@ -403,7 +397,7 @@ export const providersContracts = {
 		errors: [...workspaceRefusals, SearchProviderNotFound],
 		changes: true,
 		http: { kind: "offered", method: "DELETE", path: "/workspaces/:workspace/search-provider" },
-		botLoop: managesProviders,
+		botLoop: signedInMemberOnly,
 	}),
 	"searchProviders.test": OperationContract.make("searchProviders.test", {
 		description:
@@ -413,6 +407,6 @@ export const providersContracts = {
 		errors: [...workspaceRefusals, SearchProviderNotFound],
 		changes: true,
 		http: { kind: "offered", method: "POST", path: "/workspaces/:workspace/search-provider/test" },
-		botLoop: managesProviders,
+		botLoop: signedInMemberOnly,
 	}),
 } as const;

@@ -379,6 +379,26 @@ export const List = meta.story({
 	},
 });
 
+/** A failed copy is announced independently of the original automation. */
+export const DuplicateFailed = meta.story({
+	render: List.input.render,
+	beforeEach({ msw }) {
+		msw.use(http.post(`${API}/projects/:projectId/automations`, () => HttpResponse.error()));
+	},
+	play: async ({ canvas, userEvent }) => {
+		const link = await canvas.findByRole("link", { name: /^Overnight outbound/ });
+		await userEvent.click(
+			await canvas.findByRole("button", { name: "More for Overnight outbound" }),
+		);
+		await userEvent.click(
+			await within(document.body).findByRole("menuitem", { name: "Duplicate" }),
+		);
+		const alert = await canvas.findByRole("alert");
+		await expect(alert).toBeVisible();
+		await expect(link).not.toContainElement(alert);
+	},
+});
+
 /** On a phone the list is the page, until an automation is chosen. */
 export const Phone = meta.story({
 	globals: { viewport: { value: "iphone12", isRotated: false } },
@@ -397,9 +417,7 @@ export const BotWithNone = meta.story({
 		await expect(
 			await canvas.findByText(`No automations for ${leadResearcher.name} yet`),
 		).toBeVisible();
-		// The header's New automation, then the empty state's under its sentence.
-		const [, fromEmptyState] = canvas.getAllByRole("link", { name: "New automation" });
-		await userEvent.click(fromEmptyState as HTMLElement);
+		await userEvent.click(canvas.getByRole("link", { name: "New automation" }));
 		await expect(
 			await canvas.findByRole("heading", { level: 1, name: "New automation" }),
 		).toBeVisible();

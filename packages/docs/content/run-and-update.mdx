@@ -22,8 +22,9 @@ Stopping keeps your data. By default, PostgreSQL stores it in the
 docker compose logs -f sugabots
 ```
 
-Until you [set up email](/docs/deploy-with-docker#email), this is also where
-emails such as verification links are printed.
+With the default console email provider, logs include entire emails and
+password-reset links. Keep them private and
+[set up email](/docs/deploy-with-docker#email) before inviting anyone.
 
 ## Update
 
@@ -53,8 +54,8 @@ docker compose up -d
 
 <Careful>
 
-`docker compose down -v` deletes the database volume: every account, workspace,
-chat and saved API key. It can't be undone.
+`docker compose down -v` deletes the database volume, including every user,
+sign-in method, workspace, chat and saved API key. It can't be undone.
 
 </Careful>
 

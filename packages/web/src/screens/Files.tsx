@@ -80,9 +80,9 @@ import { useSaving } from "@/lib/saving.ts";
 import { noMatchesLabel, useSearchFilter } from "@/lib/search-filter.ts";
 import { useSession } from "@/lib/session.ts";
 import { lazyNamed } from "@/routes/lazy-screen.tsx";
-import { CrumbSeparator, OwnerCrumb, OwnerPageCrumb } from "@/shell/BotCrumb.tsx";
-import { DirectoryBody, Page } from "@/shell/Page.tsx";
-import { type CloseStage, Stage } from "@/shell/Stage.tsx";
+import { OwnerPageCrumb } from "@/shell/BotCrumb.tsx";
+import { DirectoryGroup, DirectoryPage } from "@/shell/Page.tsx";
+import { type CloseStage, type RenderStageHeading, Stage } from "@/shell/Stage.tsx";
 import { DeleteDialog } from "@/ui/patterns/delete-dialog.tsx";
 import {
 	DialogForm,
@@ -102,19 +102,18 @@ import {
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "@/ui/primitives/dropdown-menu.tsx";
-import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "@/ui/primitives/empty.tsx";
+import { Empty, EmptyHeader, EmptyTitle } from "@/ui/primitives/empty.tsx";
 import { Field, FieldLabel } from "@/ui/primitives/field.tsx";
+import { HeaderTitle } from "@/ui/primitives/header-title.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { Input } from "@/ui/primitives/input.tsx";
 import { Item, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@/ui/primitives/item.tsx";
 import { Row, Stack } from "@/ui/primitives/layout.tsx";
-import { Separator } from "@/ui/primitives/separator.tsx";
 import { Skeleton } from "@/ui/primitives/skeleton.tsx";
 import { SpacedText } from "@/ui/primitives/spaced-text.tsx";
-import { Spinner } from "@/ui/primitives/spinner.tsx";
 import { Surface } from "@/ui/primitives/surface.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/primitives/tooltip.tsx";
-import { Heading, Text } from "@/ui/primitives/typography.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
 import { useFileEditorPanes } from "./FileEditorPanes.tsx";
 import { type ExportOption, FileExport } from "./FileExport.tsx";
 import { FileNameInput } from "./FileNameInput.tsx";
@@ -124,7 +123,7 @@ import type { FileChatPoint } from "./file-requests.ts";
 import type { JoinedLiveFile, LiveFileExports } from "./LiveFileEditor.tsx";
 import type { Editing, Present } from "./live-editor.tsx";
 import { OutOfDateNotice } from "./live-editor-notices.tsx";
-import { NewFile, type NewFileProps } from "./NewFile.tsx";
+import { NewFileMenu, type NewFileProps } from "./NewFile.tsx";
 
 type Loading = "loading" | "failed";
 
@@ -201,7 +200,7 @@ export function FilesPage({
 			<FileStage
 				key={selectedId}
 				owner={owner}
-				navigation={<FileBreadcrumb owner={owner} />}
+				navigation={<OwnerPageCrumb owner={owner} page="files" />}
 				fileId={selectedId}
 				version={version}
 				onVersionChange={(version) => void navigate({ href: fileHref(owner, selectedId, version) })}
@@ -254,48 +253,13 @@ interface FileDirectoryProps {
 	now: Date;
 }
 
-export function FileBreadcrumb({ owner }: { owner: ResourceOwner }) {
-	return (
-		<nav aria-label="Breadcrumb" className="hidden min-w-0 max-w-2/5 items-center gap-1.5 md:flex">
-			<OwnerPageCrumb owner={owner} page="files" />
-			<CrumbSeparator />
-		</nav>
-	);
-}
-
-export function FileListView(directory: FileDirectoryProps) {
-	const { owner, files, newFile, createError } = directory;
-	const empty = files !== "loading" && files !== "failed" && files.length === 0;
-	return (
-		<Page title="Files" parent={<OwnerCrumb owner={owner} />} place={{ kind: "owner", owner }}>
-			{empty ? (
-				<>
-					{createError && (
-						<div className="px-4 pt-4">
-							<Alert variant="destructive">{createError}</Alert>
-						</div>
-					)}
-					<EmptyState
-						title={`No files from ${ownerName(owner)} yet`}
-						page="fill"
-						icon={<FolderOpen strokeWidth={1.75} />}
-						actions={newFile && <NewFile {...newFile} />}
-					>
-						Documents, slide decks and files shared in chats appear here.
-					</EmptyState>
-				</>
-			) : (
-				<FileDirectory {...directory} />
-			)}
-		</Page>
-	);
-}
-
 function FileTitle({
+	renderHeading,
 	title,
 	onRename,
 	onDelete,
 }: {
+	renderHeading: RenderStageHeading;
 	title: string;
 	onRename?: (title: string) => Promise<void>;
 	onDelete?: () => void;
@@ -305,49 +269,40 @@ function FileTitle({
 	const actionsButton = useRef<HTMLButtonElement>(null);
 	const input = useRef<HTMLInputElement>(null);
 
-	let name = <span className="min-w-0 truncate">{title}</span>;
+	let name: ReactNode;
 	if (editing !== undefined && onRename) {
-		name = (
-			<span className="min-w-0">
-				<FileNameInput
-					input={input}
-					initialTitle={editing.title}
-					onRename={onRename}
-					onFinish={(returnFocus) => {
-						setEditing(undefined);
-						if (!returnFocus) return;
-						const trigger = editing.from === "title" ? titleButton : actionsButton;
-						requestAnimationFrame(() => {
-							if (document.activeElement === document.body) trigger.current?.focus();
-						});
-					}}
-				/>
-			</span>
+		name = renderHeading(
+			<FileNameInput
+				input={input}
+				initialTitle={editing.title}
+				onRename={onRename}
+				onFinish={(returnFocus) => {
+					setEditing(undefined);
+					if (!returnFocus) return;
+					const trigger = editing.from === "title" ? titleButton : actionsButton;
+					requestAnimationFrame(() => {
+						if (document.activeElement === document.body) trigger.current?.focus();
+					});
+				}}
+			/>,
 		);
 	} else if (onRename) {
-		name = (
-			<Tooltip>
-				<TooltipTrigger
-					closeOnClick
-					render={
-						<Button
-							ref={titleButton}
-							variant="ghost"
-							className="min-w-0 shrink"
-							aria-label={`${title}, rename file`}
-							onClick={() => setEditing({ title, from: "title" })}
-						>
-							<span className="truncate">{title}</span>
-						</Button>
-					}
-				/>
-				<TooltipContent side="bottom">Rename file</TooltipContent>
-			</Tooltip>
+		name = renderHeading(
+			<HeaderTitle
+				ref={titleButton}
+				variant="inline"
+				title={title}
+				label={`${title}, rename file`}
+				tooltip="Rename"
+				onClick={() => setEditing({ title, from: "title" })}
+			/>,
 		);
+	} else {
+		name = renderHeading();
 	}
 	if (!onRename && !onDelete) return name;
 	return (
-		<span className="flex min-w-0 items-center gap-1.5">
+		<Row gap={1.5} className="min-w-0">
 			{name}
 			<FileActions
 				label="File actions"
@@ -357,7 +312,7 @@ function FileTitle({
 				onRename={onRename && (() => setEditing({ title, from: "menu" }))}
 				onDelete={onDelete}
 			/>
-		</span>
+		</Row>
 	);
 }
 
@@ -441,7 +396,7 @@ interface RowDialog {
 	opening: number;
 }
 
-function FileDirectory({
+export function FileListView({
 	owner,
 	files,
 	newFile,
@@ -461,38 +416,34 @@ function FileDirectory({
 		setDialog({ action, file, open: true, opening: openings.current });
 	}
 	const closeDialog = () => setDialog((shown) => shown && { ...shown, open: false });
-	return (
-		<DirectoryBody>
-			<Stack gap={4}>
-				<Row justify="between" gap={2}>
-					{/* The page header already announces the title. */}
-					<Text aria-hidden size="2xl" weight="semibold">
-						Files
-					</Text>
-					{/* An empty list moves New file into the empty state, closing an open menu. */}
-					{files !== "loading" && newFile && <NewFile {...newFile} />}
-				</Row>
-				{createError && <Alert variant="destructive">{createError}</Alert>}
-				{loaded.length > 0 && (
+	const empty = Array.isArray(files) && files.length === 0;
+	const directory = (
+		<DirectoryPage
+			title="Files"
+			loading={files === "loading"}
+			empty={
+				empty && {
+					title: `No files from ${ownerName(owner)} yet`,
+					icon: <FolderOpen strokeWidth={1.75} />,
+					description: "Documents, slide decks and files shared in chats appear here.",
+				}
+			}
+			place={{ kind: "owner", owner }}
+			add={newFile && { label: "New file", menu: true, pending: Boolean(newFile.creating) }}
+			toolbar={
+				loaded.length > 0 && (
 					<FilterField label="Filter files" value={search.query} onChange={search.setQuery} />
-				)}
-			</Stack>
+				)
+			}
+		>
+			{createError && <Alert variant="destructive">{createError}</Alert>}
 			{files === "failed" ? (
 				<Alert variant="destructive">
 					<CircleAlert />
 					<AlertTitle>Couldn't load the files</AlertTitle>
 					<AlertDescription>{API_DID_NOT_ANSWER}</AlertDescription>
 				</Alert>
-			) : files === "loading" ? (
-				<Empty>
-					<EmptyHeader>
-						<EmptyMedia variant="icon">
-							<Spinner />
-						</EmptyMedia>
-						<EmptyTitle>Loading files…</EmptyTitle>
-					</EmptyHeader>
-				</Empty>
-			) : search.searching && matched.size === 0 ? (
+			) : !empty && search.searching && matched.size === 0 ? (
 				<Empty role="status">
 					<EmptyHeader>
 						<EmptyTitle>{noMatchesLabel("files", search.query)}</EmptyTitle>
@@ -500,10 +451,10 @@ function FileDirectory({
 				</Empty>
 			) : (
 				byDay(
-					files.filter((file) => matched.has(file)),
+					loaded.filter((file) => matched.has(file)),
 					now,
 				).map(({ day, files }, index) => (
-					<FileDayGroup key={day} heading={index === 0 && day === "Earlier" ? undefined : day}>
+					<DirectoryGroup key={day} heading={index === 0 && day === "Earlier" ? undefined : day}>
 						{files.map((file) => {
 							const changedAt = fileTime(file.updatedAt, day, now);
 							return isMessageFile(file) ? (
@@ -519,7 +470,7 @@ function FileDirectory({
 								/>
 							);
 						})}
-					</FileDayGroup>
+					</DirectoryGroup>
 				))
 			)}
 			{dialog?.action === "rename" && renameFile && (
@@ -548,8 +499,9 @@ function FileDirectory({
 					onDelete={() => deleteFile(dialog.file.id)}
 				/>
 			)}
-		</DirectoryBody>
+		</DirectoryPage>
 	);
+	return newFile ? <NewFileMenu {...newFile}>{directory}</NewFileMenu> : directory;
 }
 
 /** Renaming a file from its row. Save is off until the name changes; while saving fails, the dialog stays open and says why. */
@@ -710,25 +662,6 @@ function byDay(files: readonly ListedFile[], now: Date) {
 		const files = groups[day];
 		return files ? [{ day, files }] : [];
 	});
-}
-
-function FileDayGroup({ heading, children }: { heading?: DayGroup; children: ReactNode }) {
-	const headingId = useId();
-	return (
-		<Stack gap={1.5}>
-			{heading && (
-				<Row gap={3}>
-					<Heading level={2} variant="section" id={headingId} className="shrink-0">
-						{heading}
-					</Heading>
-					<Separator aria-hidden className="min-w-0 flex-1" />
-				</Row>
-			)}
-			<ul aria-labelledby={heading && headingId} className="flex flex-col gap-1">
-				{children}
-			</ul>
-		</Stack>
-	);
 }
 
 /** Today and Yesterday already give the date, so their rows need only the time. */
@@ -1251,14 +1184,15 @@ export function FileStageView({
 		<FileStageFrame
 			file={file}
 			navigation={navigation}
-			title={
+			renderTitle={(renderHeading) => (
 				<FileTitle
 					key={file.id}
+					renderHeading={renderHeading}
 					title={file.title}
 					onRename={openingEditor ? undefined : onRename}
 					onDelete={deletion ? () => setConfirmingDelete(true) : undefined}
 				/>
-			}
+			)}
 			editing={editing}
 			present={live?.present}
 			exportMenu={<FileExport exports={exports} />}
@@ -1323,7 +1257,7 @@ export function FileStageView({
 function FileStageFrame({
 	file,
 	navigation,
-	title,
+	renderTitle,
 	editing,
 	byline,
 	note,
@@ -1337,7 +1271,7 @@ function FileStageFrame({
 }: {
 	file: ListedWrittenFile | undefined;
 	navigation?: ReactNode;
-	title?: ReactNode;
+	renderTitle?: ComponentProps<typeof Stage>["renderTitle"];
 	editing: boolean;
 	byline?: ReactNode;
 	note?: ReactNode;
@@ -1360,7 +1294,8 @@ function FileStageFrame({
 			label={file?.title ?? "File"}
 			navigation={navigation}
 			icon={!navigation && Icon && <Icon aria-hidden size={16} />}
-			title={title ?? file?.title ?? <span className="sr-only">File</span>}
+			title={file?.title ?? <span className="sr-only">File</span>}
+			renderTitle={renderTitle}
 			byline={navigation ? undefined : byline}
 			note={note}
 			fullScreen={{ on: desktop && fullScreen, onExit: () => setFullScreen(false) }}
