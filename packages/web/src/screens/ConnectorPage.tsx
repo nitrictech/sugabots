@@ -627,7 +627,7 @@ function ToolSection({
 			<Surface variant="muted" padding={{ x: 4, y: 3 }} className="sticky top-0 z-10">
 				<Row gap={3}>
 					<Stack gap={0.5} className="min-w-0 flex-1">
-						<Heading level={3} size="sm" id={headingId}>
+						<Heading level={3} variant="section" id={headingId}>
 							{heading}
 						</Heading>
 						<Text size="xs" tone="muted" className="text-pretty">
