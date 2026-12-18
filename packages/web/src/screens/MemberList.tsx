@@ -1,12 +1,13 @@
 import { type ProjectMember, workspaceRoleLabel } from "@sugabots/contracts";
 import { Minus } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 import { failureMessage } from "@/lib/failure.ts";
 import { useSession } from "@/lib/session.ts";
 import { useMemberships } from "@/lib/workspace.ts";
 import { MemberAvatar } from "@/screens/member-avatar.tsx";
+import { DirectoryGroup, DirectoryRow } from "@/shell/Page.tsx";
 import { DeleteDialog } from "@/ui/patterns/delete-dialog.tsx";
-import { SettingsGroup, SettingsRow, SettingsRowAlert } from "@/ui/patterns/settings-page.tsx";
+import { SettingsRow } from "@/ui/patterns/settings-page.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import {
 	DropdownMenu,
@@ -16,6 +17,7 @@ import {
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { RowValue } from "@/ui/primitives/list-row.tsx";
 import { PageAddButton } from "@/ui/primitives/page-actions.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
 
 /*
  * The members of a project or a private bot, as their settings list them,
@@ -37,13 +39,10 @@ interface Confirmation {
 
 /**
  * The members, each with Remove where `mayRemove` allows, which asks first.
- * `onRemove` fails to keep the dialog open, showing `error`. `label`,
- * `description` and `action` head the group, as a settings group's do.
+ * A failed removal leaves the confirmation open with the error.
  */
 export function MemberRows({
-	label,
-	description,
-	action,
+	layout,
 	workspaceId,
 	members,
 	emptyLabel,
@@ -54,9 +53,8 @@ export function MemberRows({
 	pending,
 	error,
 }: {
-	label?: ReactNode;
-	description?: ReactNode;
-	action?: ReactNode;
+	/** A directory is a standalone list. Settings rows go inside the caller's SettingsGroup. */
+	layout: "settings" | "directory";
 	workspaceId: string;
 	members: { data?: readonly ListedMember[]; isError: boolean; error: unknown };
 	/** Said when there is nobody. */
@@ -87,47 +85,64 @@ export function MemberRows({
 		setAsking(false);
 	}
 
-	let rows: ReactNode;
-	if (members.isError) {
-		rows = <SettingsRowAlert>{failureMessage(members.error)}</SettingsRowAlert>;
-	} else if (members.data?.length === 0) {
-		rows = <SettingsRow label={emptyLabel} />;
-	} else {
-		rows = members.data?.map((member) => (
+	const rows = members.data?.map((member) => {
+		const role =
+			member.memberId === session.member?.id
+				? "You"
+				: memberships.data && workspaceRoleLabel(workspaceRole(member.memberId));
+		const removeButton = mayRemove(member) && (
+			<IconButton
+				variant="destructive"
+				label={removeLabel(member)}
+				disabled={pending}
+				onClick={() => {
+					setRemoving(member);
+					setAsking(true);
+				}}
+			>
+				<Minus size={13} strokeWidth={2.6} />
+			</IconButton>
+		);
+		return layout === "settings" ? (
 			<SettingsRow
 				key={member.memberId}
 				icon={<MemberAvatar member={member} size={24} />}
 				label={member.name}
 				trailing={
 					<>
-						<RowValue>
-							{member.memberId === session.member?.id
-								? "You"
-								: // Said once the workspace roster has answered, not guessed before it.
-									memberships.data && workspaceRoleLabel(workspaceRole(member.memberId))}
-						</RowValue>
-						{mayRemove(member) && (
-							<IconButton
-								variant="destructive"
-								label={removeLabel(member)}
-								disabled={pending}
-								onClick={() => {
-									setRemoving(member);
-									setAsking(true);
-								}}
-							>
-								<Minus size={13} strokeWidth={2.6} />
-							</IconButton>
-						)}
+						<RowValue>{role}</RowValue>
+						{removeButton}
 					</>
 				}
 			/>
-		));
-	}
+		) : (
+			<DirectoryRow
+				key={member.memberId}
+				icon={<MemberAvatar member={member} size={24} />}
+				name={member.name}
+				details={role}
+				actions={removeButton}
+			/>
+		);
+	});
 
 	return (
-		<SettingsGroup label={label} description={description} action={action}>
-			{rows}
+		<>
+			{members.isError ? (
+				<Alert variant="destructive">{failureMessage(members.error)}</Alert>
+			) : layout === "settings" ? (
+				rows?.length === 0 ? (
+					<SettingsRow label={emptyLabel} />
+				) : (
+					rows
+				)
+			) : rows?.length === 0 ? (
+				<Text tone="muted" size="sm">
+					{emptyLabel}
+				</Text>
+			) : (
+				<DirectoryGroup>{rows}</DirectoryGroup>
+			)}
 			<DeleteDialog
 				open={asking}
 				onOpenChange={setAsking}
@@ -140,14 +155,13 @@ export function MemberRows({
 					if (removing) await remove(removing);
 				}}
 			/>
-		</SettingsGroup>
+		</>
 	);
 }
 
 /**
- * Add members, beside a members list's title: a menu of the workspace's
- * members not in it yet, each added as they are picked. Why an add failed is
- * said under the button.
+ * List workspace members who can still be added. Picking a member adds them immediately.
+ * Show failures below the button.
  */
 export function AddMembersMenu({
 	workspaceId,
@@ -161,7 +175,7 @@ export function AddMembersMenu({
 	present: readonly ListedMember[] | undefined;
 	onAdd: (memberId: string) => void;
 	pending: boolean;
-	error: unknown;
+	error?: unknown;
 }) {
 	const memberships = useMemberships(workspaceId);
 	const inIt = new Set(present?.map((member) => member.memberId));

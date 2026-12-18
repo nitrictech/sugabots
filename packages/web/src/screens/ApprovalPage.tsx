@@ -4,23 +4,22 @@ import type {
 	Project,
 	WorkspaceApprovals,
 } from "@sugabots/contracts";
-import { Link } from "@tanstack/react-router";
 import { Check, X } from "lucide-react";
 import { useApprovalToolSource, useAskedIn } from "@/lib/approval-tool-source.ts";
 import { closedApprovalMessage } from "@/lib/approvals.ts";
 import { useReviewToolCall } from "@/lib/chat-query.ts";
 import { useWorkspaceApprovals } from "@/lib/chats.ts";
-import { approvalsLink } from "@/lib/links.ts";
 import { formatTimeAfterVerb } from "@/lib/list-time.ts";
 import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import { toolTitle } from "@/lib/tool-names.ts";
 import { ConnectorMark } from "@/screens/connector-mark.tsx";
 import { ChatLink } from "@/shell/ChatLink.tsx";
+import { DirectoryBody, Page } from "@/shell/Page.tsx";
 import { EmptyState } from "@/ui/patterns/empty-state.tsx";
 import { buttonVariants } from "@/ui/primitives/button.tsx";
 import { Row, Stack } from "@/ui/primitives/layout.tsx";
-import { Heading, Text } from "@/ui/primitives/typography.tsx";
-import { PageBack } from "./page-back.tsx";
+import { Surface } from "@/ui/primitives/surface.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
 import { Answer, ApprovalDestination, ExactRequest } from "./ToolApprovalCard.tsx";
 import { awaitsApproval } from "./tool-activity.ts";
 
@@ -36,13 +35,16 @@ type ListedRequest =
  */
 export function ApprovalPage({ callId }: { callId: string }) {
 	const approvals = useWorkspaceApprovals();
-	if (approvals.isPending) return null;
 	const found = findRequest(approvals.data, callId);
 	if (!found) {
 		return (
-			<EmptyState title="This request is no longer here">
-				It may have been answered a while ago, or its chat removed.
-			</EmptyState>
+			<Page title="Approval" place={{ kind: "approval" }}>
+				{!approvals.isPending && (
+					<EmptyState title="This request is no longer here">
+						It may have been answered a while ago, or its chat removed.
+					</EmptyState>
+				)}
+			</Page>
 		);
 	}
 	return <ApprovalDetail key={callId} found={found} />;
@@ -68,59 +70,65 @@ function ApprovalDetail({ found }: { found: ListedRequest }) {
 	const review = useReviewToolCall(request.chatId, call.approval?.id);
 	const answer = found.kind === "answered" ? found.request.answer : undefined;
 	const { project, askedIn } = useAskedIn(request);
-	const back = <Link {...approvalsLink()} aria-label="Back to Approvals" className="self-start" />;
 
 	return (
-		<div className="tab-bar-clearance min-h-0 flex-1 overflow-y-auto">
-			<article
-				aria-label={`Approval request: ${toolTitle(call.tool)}`}
-				className="mx-auto flex w-full max-w-4xl flex-col gap-4 px-8 pt-8 pb-8 max-md:gap-5 max-md:px-4 max-md:pt-safe-or-3"
-			>
-				<PageBack label="Approvals" render={back} />
-				<header className="flex items-start gap-3">
-					<ConnectorMark
-						markId={connector?.markId}
-						name={toolSourceName}
-						icon={hostRequest?.icon}
-						size="sm"
-					/>
-					<Stack gap={1} className="min-w-0 wrap-anywhere">
-						<Heading level={1}>{action}</Heading>
-						<Text size="sm">
-							{hostRequest?.description ?? `${bot.name} wants to use ${toolSourceName}`}
-						</Text>
-						<Text size="xs" tone="muted">
-							Asked {askedIn}
-						</Text>
+		<Page title={action} place={{ kind: "approval" }}>
+			<DirectoryBody>
+				<Surface
+					as="article"
+					variant="card"
+					padding={4}
+					aria-label={`Approval request: ${toolTitle(call.tool)}`}
+				>
+					<Stack gap={4}>
+						<header className="flex items-start gap-3">
+							<ConnectorMark
+								markId={connector?.markId}
+								name={toolSourceName}
+								icon={hostRequest?.icon}
+								size="sm"
+							/>
+							<Stack gap={1} className="min-w-0 wrap-anywhere">
+								<Text size="sm" weight="semibold">
+									{action}
+								</Text>
+								<Text size="sm">
+									{hostRequest?.description ?? `${bot.name} wants to use ${toolSourceName}`}
+								</Text>
+								<Text size="xs" tone="muted">
+									Asked {askedIn}
+								</Text>
+							</Stack>
+						</header>
+						<ApprovalDestination
+							botName={bot.name}
+							browserUrl={call.approval?.browserUrl}
+							gitHub={call.approval?.gitHub}
+							briefDestination={call.approval?.briefDestination}
+							routineChange={call.approval?.routineChange}
+							routineTimeZone={call.approval?.routineTimeZone}
+							connectorUrl={connector?.url}
+							connectorChanged={connector?.changed}
+							waiting={call.approval?.status === "pending"}
+						/>
+						<ExactRequest input={call.input} />
+						<Row wrap justify="between" gap={3} className="max-md:flex-col max-md:items-stretch">
+							{answer && answer.status !== "closed" ? (
+								// Announced when the member has just answered it here.
+								<AnswerGiven answer={answer} announced={review.isSuccess} />
+							) : (
+								<PendingApprovalAnswer request={request} actionLabel={action} review={review} />
+							)}
+							<RequestChatLink
+								request={request}
+								project={project}
+								className={buttonVariants({ variant: "ghost", className: "max-md:self-center" })}
+							/>
+						</Row>
 					</Stack>
-				</header>
-				<ApprovalDestination
-					botName={bot.name}
-					browserUrl={call.approval?.browserUrl}
-					gitHub={call.approval?.gitHub}
-					briefDestination={call.approval?.briefDestination}
-					routineChange={call.approval?.routineChange}
-					routineTimeZone={call.approval?.routineTimeZone}
-					connectorUrl={connector?.url}
-					connectorChanged={connector?.changed}
-					waiting={call.approval?.status === "pending"}
-				/>
-				<ExactRequest input={call.input} />
-				<Row wrap justify="between" gap={3} className="max-md:flex-col max-md:items-stretch">
-					{answer && answer.status !== "closed" ? (
-						// Announced when the member has just answered it here.
-						<AnswerGiven answer={answer} announced={review.isSuccess} />
-					) : (
-						<PendingApprovalAnswer request={request} actionLabel={action} review={review} />
-					)}
-					<RequestChatLink
-						request={request}
-						project={project}
-						className={buttonVariants({ variant: "ghost", className: "max-md:self-center" })}
-					/>
-				</Row>
-			</article>
-		</div>
+				</Surface>
+			</DirectoryBody>
+		</Page>
 	);
 }
 

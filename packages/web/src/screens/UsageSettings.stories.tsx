@@ -144,7 +144,7 @@ const NOW = new Date("2026-09-25T20:00:00Z");
 const meta = preview.meta({
 	title: "Views/UsageSettings",
 	component: UsageSettings,
-	args: { now: NOW },
+	args: { headingLevel: 3, now: NOW },
 	parameters: {
 		layout: "fullscreen",
 		// Inline docs examples share MSW handlers; separate frames keep their responses independent.

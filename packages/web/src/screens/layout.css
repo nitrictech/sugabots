@@ -3,14 +3,13 @@
  * and the patterns name.
  */
 
-/*
- * A page's phone action row is pulled up level with Back by the Back bar's
- * height under its top padding (the 44px Back and the 8px under it), and is
- * that tall, so it lines up with Back and takes no room of its own.
- */
-@utility overlay-back-bar {
-	margin-top: -52px;
-	height: 52px;
+/* The header starts at the sidebar and ends at the right edge of the centered page. */
+@utility max-w-page-header {
+	max-width: calc((100% + var(--container-3xl)) / 2);
+}
+/* Keep the column centered when the system draws a scrollbar beside it. */
+@utility scroll-gutter-centered {
+	scrollbar-gutter: stable both-edges;
 }
 
 /*
@@ -30,6 +29,9 @@
 
 @utility h-above-tab-bar {
 	height: calc(100% - var(--tab-bar-space, 0px));
+}
+@utility min-h-above-tab-bar {
+	min-height: calc(100% - var(--tab-bar-space, 0px));
 }
 @utility pb-tab-bar {
 	padding-bottom: var(--tab-bar-space, 0px);

@@ -124,10 +124,11 @@ async function openAvatar() {
 }
 
 describe("what everybody sees", () => {
-	it("shows the bot as a contact card: its name first, and a way to change its avatar", async () => {
+	it("shows the bot name and a way to change its avatar in settings", async () => {
 		mount(page);
 
-		await screen.findByRole("heading", { name: linear.name });
+		await screen.findByRole("heading", { name: "Settings", level: 1 });
+		await screen.findByDisplayValue(linear.name);
 		screen.getByRole("button", { name: "Change avatar" });
 		expect(screen.queryByRole("tab")).toBeNull();
 	});
@@ -213,7 +214,7 @@ describe("an editor", () => {
 	it("may not change a bot somebody else made", async () => {
 		mount(page);
 
-		await screen.findByRole("heading", { name: linear.name });
+		within(await screen.findByRole("region", { name: "Profile" })).getByText(linear.name);
 		expect(screen.queryByRole("textbox", { name: "Name" })).toBeNull();
 		expect(screen.queryByRole("button", { name: "Change avatar" })).toBeNull();
 		expect(screen.queryByRole("button", { name: "Delete bot" })).toBeNull();
@@ -254,7 +255,7 @@ describe("a viewer", () => {
 	it("is offered no way to rename, restyle or delete the bot", async () => {
 		mount(page);
 
-		await screen.findByRole("heading", { name: linear.name });
+		within(await screen.findByRole("region", { name: "Profile" })).getByText(linear.name);
 		expect(screen.queryByRole("button", { name: "Change avatar" })).toBeNull();
 		expect(screen.queryByRole("textbox", { name: "Name" })).toBeNull();
 		expect(screen.queryByRole("button", { name: "Delete bot" })).toBeNull();
@@ -288,8 +289,8 @@ describe("an admin", () => {
 		});
 		mount("/suga/bots");
 
-		const directory = await screen.findByRole("region", { name: "In this workspace" });
-		const settings = within(directory).getByRole("link", { name: linear.name });
+		const directory = await screen.findByRole("list", { name: "In this workspace" });
+		const settings = within(directory).getByRole("link", { name: new RegExp(`^${linear.name}`) });
 		expect(settings.getAttribute("href")).toBe(page);
 		fireEvent.click(settings);
 
@@ -315,7 +316,7 @@ describe("an admin", () => {
 		);
 		mount("/suga/bots");
 
-		const directory = await screen.findByRole("region", { name: "In this workspace" });
+		const directory = await screen.findByRole("list", { name: "In this workspace" });
 		within(directory).getByText("Juno's Personal Assistant");
 		within(directory).getByText("Sam's Personal Assistant");
 	});

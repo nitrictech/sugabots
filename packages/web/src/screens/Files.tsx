@@ -80,8 +80,8 @@ import { useSaving } from "@/lib/saving.ts";
 import { noMatchesLabel, useSearchFilter } from "@/lib/search-filter.ts";
 import { useSession } from "@/lib/session.ts";
 import { lazyNamed } from "@/routes/lazy-screen.tsx";
-import { CrumbSeparator, OwnerCrumb, OwnerPageCrumb } from "@/shell/BotCrumb.tsx";
-import { DirectoryBody, Page } from "@/shell/Page.tsx";
+import { OwnerPageCrumb } from "@/shell/BotCrumb.tsx";
+import { DirectoryGroup, DirectoryPage } from "@/shell/Page.tsx";
 import { type CloseStage, Stage } from "@/shell/Stage.tsx";
 import { DeleteDialog } from "@/ui/patterns/delete-dialog.tsx";
 import {
@@ -108,13 +108,12 @@ import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { Input } from "@/ui/primitives/input.tsx";
 import { Item, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@/ui/primitives/item.tsx";
 import { Row, Stack } from "@/ui/primitives/layout.tsx";
-import { Separator } from "@/ui/primitives/separator.tsx";
 import { Skeleton } from "@/ui/primitives/skeleton.tsx";
 import { SpacedText } from "@/ui/primitives/spaced-text.tsx";
 import { Spinner } from "@/ui/primitives/spinner.tsx";
 import { Surface } from "@/ui/primitives/surface.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/primitives/tooltip.tsx";
-import { Heading, Text } from "@/ui/primitives/typography.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
 import { useFileEditorPanes } from "./FileEditorPanes.tsx";
 import { type ExportOption, FileExport } from "./FileExport.tsx";
 import { FileNameInput } from "./FileNameInput.tsx";
@@ -201,7 +200,7 @@ export function FilesPage({
 			<FileStage
 				key={selectedId}
 				owner={owner}
-				navigation={<FileBreadcrumb owner={owner} />}
+				navigation={<OwnerPageCrumb owner={owner} page="files" />}
 				fileId={selectedId}
 				version={version}
 				onVersionChange={(version) => void navigate({ href: fileHref(owner, selectedId, version) })}
@@ -252,43 +251,6 @@ interface FileDirectoryProps {
 	/** Without it, no row has Delete. */
 	deleteFile?: (fileId: string) => Promise<unknown>;
 	now: Date;
-}
-
-export function FileBreadcrumb({ owner }: { owner: ResourceOwner }) {
-	return (
-		<nav aria-label="Breadcrumb" className="hidden min-w-0 max-w-2/5 items-center gap-1.5 md:flex">
-			<OwnerPageCrumb owner={owner} page="files" />
-			<CrumbSeparator />
-		</nav>
-	);
-}
-
-export function FileListView(directory: FileDirectoryProps) {
-	const { owner, files, newFile, createError } = directory;
-	const empty = files !== "loading" && files !== "failed" && files.length === 0;
-	return (
-		<Page title="Files" parent={<OwnerCrumb owner={owner} />} place={{ kind: "owner", owner }}>
-			{empty ? (
-				<>
-					{createError && (
-						<div className="px-4 pt-4">
-							<Alert variant="destructive">{createError}</Alert>
-						</div>
-					)}
-					<EmptyState
-						title={`No files from ${ownerName(owner)} yet`}
-						page="fill"
-						icon={<FolderOpen strokeWidth={1.75} />}
-						actions={newFile && <NewFile {...newFile} />}
-					>
-						Documents, slide decks and files shared in chats appear here.
-					</EmptyState>
-				</>
-			) : (
-				<FileDirectory {...directory} />
-			)}
-		</Page>
-	);
 }
 
 function FileTitle({
@@ -441,7 +403,7 @@ interface RowDialog {
 	opening: number;
 }
 
-function FileDirectory({
+export function FileListView({
 	owner,
 	files,
 	newFile,
@@ -462,21 +424,17 @@ function FileDirectory({
 	}
 	const closeDialog = () => setDialog((shown) => shown && { ...shown, open: false });
 	return (
-		<DirectoryBody>
-			<Stack gap={4}>
-				<Row justify="between" gap={2}>
-					{/* The page header already announces the title. */}
-					<Text aria-hidden size="2xl" weight="semibold">
-						Files
-					</Text>
-					{/* An empty list moves New file into the empty state, closing an open menu. */}
-					{files !== "loading" && newFile && <NewFile {...newFile} />}
-				</Row>
-				{createError && <Alert variant="destructive">{createError}</Alert>}
-				{loaded.length > 0 && (
+		<DirectoryPage
+			title="Files"
+			place={{ kind: "owner", owner }}
+			actions={newFile && <NewFile {...newFile} />}
+			toolbar={
+				loaded.length > 0 && (
 					<FilterField label="Filter files" value={search.query} onChange={search.setQuery} />
-				)}
-			</Stack>
+				)
+			}
+		>
+			{createError && <Alert variant="destructive">{createError}</Alert>}
 			{files === "failed" ? (
 				<Alert variant="destructive">
 					<CircleAlert />
@@ -492,6 +450,13 @@ function FileDirectory({
 						<EmptyTitle>Loading files…</EmptyTitle>
 					</EmptyHeader>
 				</Empty>
+			) : files.length === 0 ? (
+				<EmptyState
+					title={`No files from ${ownerName(owner)} yet`}
+					icon={<FolderOpen strokeWidth={1.75} />}
+				>
+					Documents, slide decks and files shared in chats appear here.
+				</EmptyState>
 			) : search.searching && matched.size === 0 ? (
 				<Empty role="status">
 					<EmptyHeader>
@@ -503,7 +468,7 @@ function FileDirectory({
 					files.filter((file) => matched.has(file)),
 					now,
 				).map(({ day, files }, index) => (
-					<FileDayGroup key={day} heading={index === 0 && day === "Earlier" ? undefined : day}>
+					<DirectoryGroup key={day} heading={index === 0 && day === "Earlier" ? undefined : day}>
 						{files.map((file) => {
 							const changedAt = fileTime(file.updatedAt, day, now);
 							return isMessageFile(file) ? (
@@ -519,7 +484,7 @@ function FileDirectory({
 								/>
 							);
 						})}
-					</FileDayGroup>
+					</DirectoryGroup>
 				))
 			)}
 			{dialog?.action === "rename" && renameFile && (
@@ -548,7 +513,7 @@ function FileDirectory({
 					onDelete={() => deleteFile(dialog.file.id)}
 				/>
 			)}
-		</DirectoryBody>
+		</DirectoryPage>
 	);
 }
 
@@ -710,25 +675,6 @@ function byDay(files: readonly ListedFile[], now: Date) {
 		const files = groups[day];
 		return files ? [{ day, files }] : [];
 	});
-}
-
-function FileDayGroup({ heading, children }: { heading?: DayGroup; children: ReactNode }) {
-	const headingId = useId();
-	return (
-		<Stack gap={1.5}>
-			{heading && (
-				<Row gap={3}>
-					<Heading level={2} variant="section" id={headingId} className="shrink-0">
-						{heading}
-					</Heading>
-					<Separator aria-hidden className="min-w-0 flex-1" />
-				</Row>
-			)}
-			<ul aria-labelledby={heading && headingId} className="flex flex-col gap-1">
-				{children}
-			</ul>
-		</Stack>
-	);
 }
 
 /** Today and Yesterday already give the date, so their rows need only the time. */

@@ -10,10 +10,11 @@ import {
 import { Link, useRouter } from "@tanstack/react-router";
 import { CircleCheck } from "lucide-react";
 import { type FormEvent, useId, useState } from "react";
-import { useBackToLinkedPage, useLeave } from "@/lib/back-navigation.ts";
+import { useLeave } from "@/lib/back-navigation.ts";
 import { failureMessage } from "@/lib/failure.ts";
 import { memberSettingsLink, settingsSectionLink } from "@/lib/links.ts";
 import { formatDate, formatTimeAfterVerb } from "@/lib/list-time.ts";
+import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import { gravatarUrl, memberInitials } from "@/lib/member-avatar.ts";
 import { formatCount } from "@/lib/name-list.ts";
 import { projectHeadcount } from "@/lib/project-headcount.ts";
@@ -31,6 +32,7 @@ import {
 	useSendInvitation,
 	useWorkspaceInvitations,
 } from "@/lib/workspace.ts";
+import { DirectoryGroup, DirectoryRow } from "@/shell/Page.tsx";
 import { ProjectInitial } from "@/shell/SidebarProject.tsx";
 import { DeleteDialog } from "@/ui/patterns/delete-dialog.tsx";
 import {
@@ -59,7 +61,6 @@ import { ListRow, RowTitle, RowValue } from "@/ui/primitives/list-row.tsx";
 import { PageAddButton } from "@/ui/primitives/page-actions.tsx";
 import { Switch } from "@/ui/primitives/switch.tsx";
 import { Text } from "@/ui/primitives/typography.tsx";
-import { PageBack } from "./page-back.tsx";
 
 /**
  * The members in a workspace and the invitations still out, each member a
@@ -69,6 +70,7 @@ import { PageBack } from "./page-back.tsx";
  * without them. The API decides either way.
  */
 export function WorkspaceMemberSettings({
+	headingLevel,
 	workspaceId,
 	canManage,
 	canManageAdmins,
@@ -76,6 +78,7 @@ export function WorkspaceMemberSettings({
 	currentUserId,
 	selectedMembershipId,
 }: {
+	headingLevel: 2 | 3;
 	workspaceId: string;
 	/** `workspace.members.manage`, as the API resolved it. */
 	canManage: boolean;
@@ -100,6 +103,7 @@ export function WorkspaceMemberSettings({
 		}
 		return (
 			<MemberPage
+				headingLevel={headingLevel}
 				key={membership.id}
 				workspaceId={workspaceId}
 				membership={membership}
@@ -113,9 +117,10 @@ export function WorkspaceMemberSettings({
 
 	return (
 		<Roster
+			canManageAdmins={canManageAdmins}
+			headingLevel={headingLevel}
 			workspaceId={workspaceId}
 			canManage={canManage}
-			canManageAdmins={canManageAdmins}
 			currentUserId={currentUserId}
 			memberships={memberships}
 		/>
@@ -133,32 +138,34 @@ function roleOptions(canManageAdmins: boolean) {
 }
 
 function Roster({
+	canManageAdmins,
+	headingLevel,
 	workspaceId,
 	canManage,
-	canManageAdmins,
 	currentUserId,
 	memberships,
 }: {
+	canManageAdmins: boolean;
+	headingLevel: 2 | 3;
 	workspaceId: string;
 	canManage: boolean;
-	canManageAdmins: boolean;
 	currentUserId?: string;
 	memberships: ReturnType<typeof useMemberships>;
 }) {
+	const wide = useMediaQuery(SIDE_BY_SIDE);
 	const invitations = useWorkspaceInvitations(workspaceId);
 	const cleanupPending = useMembershipCleanupPending(workspaceId, memberships.dataUpdatedAt);
-	const [inviting, setInviting] = useState(false);
 
 	return (
-		<SettingsPage
-			title="Members"
-			description={
-				canManage ? "Manage roles and project access." : "View roles and project access."
-			}
-			headerAction={
-				canManage && <PageAddButton onClick={() => setInviting(true)}>Invite members</PageAddButton>
-			}
-		>
+		<SettingsPage>
+			<Row gap={3}>
+				<Text as="p" size="xs" tone="muted" className="min-w-0 flex-1">
+					{canManage ? "Manage roles and project access." : "View roles and project access."}
+				</Text>
+				{wide && canManage && (
+					<InviteMembers workspaceId={workspaceId} canManageAdmins={canManageAdmins} />
+				)}
+			</Row>
 			{cleanupPending && (
 				<Alert role="status">
 					<CircleCheck aria-hidden />
@@ -174,36 +181,51 @@ function Roster({
 					Members couldn't be loaded. Reload the page to try again.
 				</Alert>
 			) : (
-				<SettingsGroup>
+				<DirectoryGroup>
 					{memberships.data?.map((membership) => {
 						const { member } = membership;
 						return (
-							<SettingsRow
+							<DirectoryRow
 								key={membership.id}
-								className="max-sm:gap-2.5"
 								icon={
 									<Avatar aria-hidden>
 										<AvatarImage src={member.image ?? gravatarUrl(member.email)} alt="" />
 										<AvatarFallback>{memberInitials(member.name)}</AvatarFallback>
 									</Avatar>
 								}
-								label={member.id === currentUserId ? `${member.name} (you)` : member.name}
-								sub={<Text className="break-all">{member.email}</Text>}
-								trailing={<RowValue>{workspaceRoleLabel(membership.role)}</RowValue>}
-								chevron
+								name={member.id === currentUserId ? `${member.name} (you)` : member.name}
+								details={member.email}
+								status={<RowValue>{workspaceRoleLabel(membership.role)}</RowValue>}
 								render={<Link {...memberSettingsLink(membership)} />}
 							/>
 						);
 					})}
-				</SettingsGroup>
+				</DirectoryGroup>
 			)}
 			{(invitations.data?.length ?? 0) > 0 && (
 				<Invitations
+					headingLevel={headingLevel}
 					workspaceId={workspaceId}
 					invitations={invitations.data ?? []}
 					canManage={canManage}
 				/>
 			)}
+		</SettingsPage>
+	);
+}
+
+/** Invite from the roster on desktop or the settings header on a phone. */
+export function InviteMembers({
+	workspaceId,
+	canManageAdmins,
+}: {
+	workspaceId: string;
+	canManageAdmins: boolean;
+}) {
+	const [inviting, setInviting] = useState(false);
+	return (
+		<>
+			<PageAddButton onClick={() => setInviting(true)}>Invite members</PageAddButton>
 			<Dialog open={inviting} onOpenChange={setInviting}>
 				<InviteMembersDialog
 					workspaceId={workspaceId}
@@ -211,15 +233,17 @@ function Roster({
 					done={() => setInviting(false)}
 				/>
 			</Dialog>
-		</SettingsPage>
+		</>
 	);
 }
 
 function Invitations({
+	headingLevel,
 	workspaceId,
 	invitations,
 	canManage,
 }: {
+	headingLevel: 2 | 3;
 	workspaceId: string;
 	invitations: readonly Invitation[];
 	canManage: boolean;
@@ -231,6 +255,7 @@ function Invitations({
 
 	return (
 		<SettingsGroup
+			headingLevel={headingLevel}
 			label="Invitations"
 			note={`Invitations expire after ${INVITATION_LIFETIME_DAYS} days.`}
 		>
@@ -302,6 +327,7 @@ function expiryText(leftMs: number): string {
 }
 
 function MemberPage({
+	headingLevel,
 	workspaceId,
 	membership,
 	canManage,
@@ -309,6 +335,7 @@ function MemberPage({
 	canHandOverOwnership,
 	isYou,
 }: {
+	headingLevel: 2 | 3;
 	workspaceId: string;
 	membership: Membership;
 	canManage: boolean;
@@ -323,14 +350,7 @@ function MemberPage({
 	const projects = useProjects();
 	const router = useRouter();
 	const { leaveForPage } = useLeave();
-	const backToMembers = useBackToLinkedPage();
-	const back = (
-		<Link
-			{...settingsSectionLink("members")}
-			aria-label="Back to Members"
-			onClick={backToMembers}
-		/>
-	);
+
 	const [confirming, setConfirming] = useState(false);
 	const [transferring, setTransferring] = useState(false);
 	const { member, role } = membership;
@@ -361,14 +381,12 @@ function MemberPage({
 
 	return (
 		<SettingsPage
-			back={<PageBack label="Members" render={back} />}
 			hero={
 				<Avatar size="lg" aria-hidden>
 					<AvatarImage src={member.image ?? gravatarUrl(member.email)} alt="" />
 					<AvatarFallback>{memberInitials(member.name)}</AvatarFallback>
 				</Avatar>
 			}
-			title={member.name}
 			description={
 				<>
 					<Text className="break-all">{member.email}</Text>
@@ -399,6 +417,7 @@ function MemberPage({
 			</SettingsGroup>
 			{listedProjects.length > 0 && (
 				<SettingsGroup
+					headingLevel={headingLevel}
 					label="Projects"
 					note={
 						administersWorkspace(role)
@@ -419,6 +438,7 @@ function MemberPage({
 			)}
 			{canHandOverOwnership && !isYou && (
 				<SettingsGroup
+					headingLevel={headingLevel}
 					label="Ownership"
 					note="The owner decides who administers the workspace, and is the only one who can hand it on."
 				>

@@ -13,13 +13,14 @@ import { failureMessage } from "@/lib/failure.ts";
 import { botLink, botSettingsLink } from "@/lib/links.ts";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { useNewBot } from "@/shell/NewBot.tsx";
-import { DirectoryBody, Page } from "@/shell/Page.tsx";
+import { DirectoryGroup, DirectoryPage, DirectoryRow } from "@/shell/Page.tsx";
 import { EmptyState } from "@/ui/patterns/empty-state.tsx";
-import { SettingsGroup, SettingsRow } from "@/ui/patterns/settings-page.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
+import { Button } from "@/ui/primitives/button.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
-import { RowValue } from "@/ui/primitives/list-row.tsx";
+import { PageAddButton } from "@/ui/primitives/page-actions.tsx";
 import { SpacedText } from "@/ui/primitives/spaced-text.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
 
 /**
  * Every bot the member reaches: their Personal Assistants, oldest first, if
@@ -37,67 +38,54 @@ export function BotsDirectory() {
 	const assistants = ownAssistants(bots);
 	const rest = bots.filter((bot) => !isOwnAssistant(bot));
 	return (
-		<Page
+		<DirectoryPage
 			title="Bots"
-			place={{ kind: "tab" }}
-			actions={
-				newBot.start && (
-					<IconButton label="New bot" shape="square" onClick={newBot.start}>
-						<Plus size={16} strokeWidth={1.75} />
-					</IconButton>
-				)
-			}
+			place={{ kind: "homeChild" }}
+			actions={newBot.start && <PageAddButton onClick={newBot.start}>New bot</PageAddButton>}
 		>
-			<DirectoryBody>
-				{error ? <Alert variant="destructive">{failureMessage(error)}</Alert> : null}
-				{pin.error ? <Alert variant="destructive">{failureMessage(pin.error)}</Alert> : null}
-				{newAssistant.error ? (
-					<Alert variant="destructive">{failureMessage(newAssistant.error)}</Alert>
-				) : null}
-				{!isPending && !error && (
-					<SettingsGroup
-						label="Yours"
-						headingLevel={2}
-						action={
-							<IconButton
-								label="New Personal Assistant"
-								size="icon-xs"
-								className="max-md:size-11"
+			{error ? <Alert variant="destructive">{failureMessage(error)}</Alert> : null}
+			{pin.error ? <Alert variant="destructive">{failureMessage(pin.error)}</Alert> : null}
+			{newAssistant.error ? (
+				<Alert variant="destructive">{failureMessage(newAssistant.error)}</Alert>
+			) : null}
+			{!isPending && !error && (
+				<DirectoryGroup heading="Yours">
+					{assistants.map((bot) => (
+						<BotRow key={bot.id} bot={bot} />
+					))}
+					<DirectoryRow
+						icon={<Plus aria-hidden size={16} />}
+						name="New Personal Assistant"
+						render={
+							<Button
+								variant="ghost"
 								disabled={newAssistant.isPending}
 								onClick={newAssistant.start}
-							>
-								<Plus strokeWidth={2.2} />
-							</IconButton>
+							/>
 						}
-					>
-						{assistants.length === 0 ? (
-							<SettingsRow label="You have no Personal Assistant" />
-						) : (
-							assistants.map((bot) => <BotRow key={bot.id} bot={bot} />)
-						)}
-					</SettingsGroup>
-				)}
-				{!isPending && !error && rest.length === 0 ? (
-					<EmptyState title={assistants.length > 0 ? "No other bots yet" : "No bots yet"}>
-						{newBot.start && "Use New bot to make one."}
-					</EmptyState>
-				) : (
-					rest.length > 0 && (
-						<SettingsGroup label="In this workspace" headingLevel={2}>
-							{rest.map((bot) => (
-								<BotRow
-									key={bot.id}
-									bot={bot}
-									onPin={(pinned) => pin.mutate({ botId: bot.id, pinned })}
-									pinning={pin.isPending && pin.variables?.botId === bot.id}
-								/>
-							))}
-						</SettingsGroup>
-					)
-				)}
-			</DirectoryBody>
+					/>
+				</DirectoryGroup>
+			)}
+			{!isPending && !error && rest.length === 0 ? (
+				<EmptyState title={assistants.length > 0 ? "No other bots yet" : "No bots yet"}>
+					{newBot.start && "Use New bot to make one."}
+				</EmptyState>
+			) : (
+				rest.length > 0 && (
+					<DirectoryGroup heading="In this workspace">
+						{rest.map((bot) => (
+							<BotRow
+								key={bot.id}
+								bot={bot}
+								onPin={(pinned) => pin.mutate({ botId: bot.id, pinned })}
+								pinning={pin.isPending && pin.variables?.botId === bot.id}
+							/>
+						))}
+					</DirectoryGroup>
+				)
+			)}
 			{newBot.dialog}
-		</Page>
+		</DirectoryPage>
 	);
 }
 
@@ -118,24 +106,17 @@ function BotRow({
 	pinning?: boolean;
 }) {
 	const usable = bot.permissions.talk;
-	const nameClassName = "focus-ring rounded-sm hover:underline";
+	const link = usable
+		? botLink(bot)
+		: bot.permissions.resources.openSettings
+			? botSettingsLink(bot)
+			: undefined;
 	return (
-		<SettingsRow
+		<DirectoryRow
 			icon={<BotAvatar color={bot.color} eyes={bot.eyes} shape={bot.shape} size={24} />}
-			label={
-				usable ? (
-					<Link {...botLink(bot)} className={nameClassName}>
-						{bot.name}
-					</Link>
-				) : bot.permissions.resources.openSettings ? (
-					<Link {...botSettingsLink(bot)} className={nameClassName}>
-						{bot.name}
-					</Link>
-				) : (
-					bot.name
-				)
-			}
-			sub={
+			render={link ? <Link {...link} /> : undefined}
+			name={bot.name}
+			details={
 				bot.assistant
 					? usable
 						? "Your Personal Assistant"
@@ -153,18 +134,20 @@ function BotRow({
 							/>
 						)
 			}
-			trailing={
+			actions={
 				!usable ? null : onPin ? (
 					<IconButton
 						label={bot.pinned ? `Unpin ${bot.name}` : `Pin ${bot.name}`}
-						size="icon-xs"
+						size="icon-sm"
 						disabled={pinning}
 						onClick={() => onPin(!bot.pinned)}
 					>
 						{bot.pinned ? <PinOff strokeWidth={2} /> : <Pin strokeWidth={2} />}
 					</IconButton>
 				) : (
-					<RowValue>Always pinned</RowValue>
+					<Text tone="muted" size="xs">
+						Always pinned
+					</Text>
 				)
 			}
 		/>

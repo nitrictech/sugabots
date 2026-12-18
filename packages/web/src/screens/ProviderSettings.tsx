@@ -17,7 +17,7 @@ import {
 	type WorkspaceModelsResponse,
 } from "@sugabots/contracts";
 import { ProviderLogo } from "@sugabots/provider-logos";
-import { Link, useRouter } from "@tanstack/react-router";
+import { useRouter } from "@tanstack/react-router";
 import { cn } from "cn";
 import {
 	Brain,
@@ -40,7 +40,7 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { useBackToLinkedPage, useLeave } from "@/lib/back-navigation.ts";
+import { useLeave } from "@/lib/back-navigation.ts";
 import { useBots, useModels } from "@/lib/bots.ts";
 import { failureMessage } from "@/lib/failure.ts";
 import { settingsSectionLink } from "@/lib/links.ts";
@@ -94,7 +94,6 @@ import { Switch } from "@/ui/primitives/switch.tsx";
 import { TitleTag } from "@/ui/primitives/title-tag.tsx";
 import { ModelChoiceList } from "./ModelChoiceList.tsx";
 import { ProviderSignInRow } from "./ProviderSignIn.tsx";
-import { PageBack } from "./page-back.tsx";
 import { ProviderFieldRow, savedKeyMask, valueText } from "./provider-field-row.tsx";
 
 /*
@@ -330,7 +329,13 @@ function heldReason({ newBots, systemBots }: ModelHolders, subject: string): str
 	return `${holders} ${subject}. Choose another model for them under Models → Defaults first.`;
 }
 
-export function ProviderSettings({ providerId }: { providerId: string }) {
+export function ProviderSettings({
+	headingLevel,
+	providerId,
+}: {
+	headingLevel: 2 | 3;
+	providerId: string;
+}) {
 	const providers = useModelProviders();
 	if (providers.isPending) return null;
 	const provider = providers.data?.find((one) => one.id === providerId);
@@ -346,10 +351,16 @@ export function ProviderSettings({ providerId }: { providerId: string }) {
 			</EmptyState>
 		);
 	}
-	return <ProviderPage key={provider.id} provider={provider} />;
+	return <ProviderPage headingLevel={headingLevel} key={provider.id} provider={provider} />;
 }
 
-function ProviderPage({ provider }: { provider: ModelProvider }) {
+function ProviderPage({
+	headingLevel,
+	provider,
+}: {
+	headingLevel: 2 | 3;
+	provider: ModelProvider;
+}) {
 	const actions = useProviderActions();
 	const router = useRouter();
 	const { leaveForPage } = useLeave();
@@ -427,10 +438,7 @@ function ProviderPage({ provider }: { provider: ModelProvider }) {
 
 	return (
 		<SettingsPage
-			back={<BackToModels />}
-			backOnWide
 			hero={<ProviderTile name={provider.name} builtIn={provider.builtIn} size={44} />}
-			title={provider.name}
 			description={
 				<SpacedText
 					parts={[
@@ -472,8 +480,12 @@ function ProviderPage({ provider }: { provider: ModelProvider }) {
 					}
 				/>
 			</SettingsGroup>
-			<ProviderAccessGroup provider={provider} local={builtIn?.hosting === "local"} />
-			<Models provider={provider} />
+			<ProviderAccessGroup
+				headingLevel={headingLevel}
+				provider={provider}
+				local={builtIn?.hosting === "local"}
+			/>
+			<Models headingLevel={headingLevel} provider={provider} />
 			<SettingsDanger
 				label={`Disconnect ${provider.name}`}
 				description="Bots using these models move to the ones you pick."
@@ -521,24 +533,20 @@ function ProviderPage({ provider }: { provider: ModelProvider }) {
 	);
 }
 
-export function BackToModels() {
-	const backToModels = useBackToLinkedPage();
-	const back = (
-		<Link
-			{...settingsSectionLink("providers")}
-			aria-label="Back to Models"
-			onClick={backToModels}
-		/>
-	);
-	return <PageBack label="Models" render={back} />;
-}
-
 /**
  * How the provider is reached. A hosted one is its key, or for a
  * subscription a sign-in; one you run is its address and an optional key; a custom one also
  * says which API it speaks.
  */
-function ProviderAccessGroup({ provider, local }: { provider: ModelProvider; local: boolean }) {
+function ProviderAccessGroup({
+	headingLevel,
+	provider,
+	local,
+}: {
+	headingLevel: 2 | 3;
+	provider: ModelProvider;
+	local: boolean;
+}) {
 	const actions = useProviderActions();
 	const custom = provider.builtIn === null;
 	const signInService = builtInSignInService(provider.builtIn);
@@ -548,6 +556,7 @@ function ProviderAccessGroup({ provider, local }: { provider: ModelProvider; loc
 
 	return (
 		<SettingsGroup
+			headingLevel={headingLevel}
 			label="Access"
 			note={
 				// The result sits beside the button, so a test never moves what is below it.
@@ -1203,7 +1212,7 @@ function makerLabel(maker: string): string {
 	return MODEL_MAKER_NAMES[maker] ?? maker.charAt(0).toUpperCase() + maker.slice(1);
 }
 
-function Models({ provider }: { provider: ModelProvider }) {
+function Models({ headingLevel, provider }: { headingLevel: 2 | 3; provider: ModelProvider }) {
 	const actions = useProviderActions();
 	const usage = useModelUsage();
 	const findHolders = useModelHolders();
@@ -1241,6 +1250,7 @@ function Models({ provider }: { provider: ModelProvider }) {
 
 	return (
 		<SettingsGroup
+			headingLevel={headingLevel}
 			label="Models"
 			action={
 				<Button
@@ -1431,6 +1441,7 @@ function MoveBotsDialog({
 						{hasBots && (
 							<DialogFormScroll height="picker-tall">
 								<ModelChoiceList
+									headingLevel={3}
 									models={shown}
 									chosen={chosen}
 									onChoose={setPicked}

@@ -10,13 +10,14 @@ import { ownerPages } from "@/lib/owner-pages.ts";
 import { useProjects } from "@/lib/projects.ts";
 import { OwnerLink, ownerLink, ownerName, type ResourceOwner } from "@/lib/resource-owner.tsx";
 import { OwnerWork, useOwnerWork } from "@/shell/OwnerWork.tsx";
+import { PageHeader } from "@/shell/Page.tsx";
 import { SearchButton } from "@/shell/SearchDialog.tsx";
 import { sidebarBots } from "@/shell/Sidebar.tsx";
 import { SidebarBot } from "@/shell/SidebarBot.tsx";
 import { ProjectInitial } from "@/shell/SidebarProject.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
-import { SectionLabel } from "@/ui/primitives/section-label.tsx";
 import { sidebarRow } from "@/ui/primitives/sidebar-row.ts";
+import { Heading } from "@/ui/primitives/typography.tsx";
 
 /** A row of Home on a phone, sized for a thumb. */
 const HOME_ROW = sidebarRow({ phone: true });
@@ -24,24 +25,25 @@ const HOME_ROW = sidebarRow({ phone: true });
 /** A page of Home on a phone, under its title, with `action` beside it. */
 function MobilePage({
 	title,
+	owner = false,
 	action,
 	children,
 }: {
 	title: string;
+	owner?: boolean;
 	action?: ReactNode;
 	children: ReactNode;
 }) {
 	return (
 		<section
 			aria-label={title}
-			className="@container/sidebar flex min-h-0 min-w-0 flex-1 flex-col bg-sidebar pt-safe-or-3"
+			className="@container/sidebar flex min-h-0 min-w-0 flex-1 flex-col bg-sidebar"
 		>
-			<header className="flex items-center gap-2 pt-4 pr-3 pb-3 pl-4">
-				<h1 className="m-0 min-w-0 flex-1 truncate font-semibold text-xl text-foreground tracking-tight">
-					{title}
-				</h1>
-				{action}
-			</header>
+			<PageHeader
+				title={title}
+				place={owner ? { kind: "homeChild" } : { kind: "tab" }}
+				actions={action}
+			/>
 			<div className="tab-bar-clearance flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pr-2 pb-4 pl-1.5">
 				{children}
 			</div>
@@ -125,9 +127,11 @@ export function MobileOwner({ owner }: { owner: ResourceOwner }) {
 	const name = ownerName(owner);
 	return (
 		<MobilePage
+			owner
 			title={name}
 			action={
 				<IconButton
+					floatsOnPhone
 					label={"bot" in owner ? `New chat with ${name}` : `New chat in ${name}`}
 					render={ownerLink(owner, { page: "newChat" })}
 				>
@@ -156,9 +160,11 @@ export function MobileOwner({ owner }: { owner: ResourceOwner }) {
 function HomeSection({ label, children }: { label: string; children: ReactNode }) {
 	return (
 		<section aria-label={label} className="flex flex-col gap-px">
-			<SectionLabel headingLevel={2} className="px-3 pb-1">
-				{label}
-			</SectionLabel>
+			<div className="px-3 pb-1">
+				<Heading level={2} variant="section">
+					{label}
+				</Heading>
+			</div>
 			{children}
 		</section>
 	);

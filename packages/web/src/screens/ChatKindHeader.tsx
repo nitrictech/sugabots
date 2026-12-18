@@ -1,6 +1,6 @@
 import type { ChatDetails, MemberParticipant } from "@sugabots/contracts";
 import type { ChatLocation } from "@/lib/chats.ts";
-import { OwnerPageCrumb, ProjectCrumb } from "@/shell/BotCrumb.tsx";
+import { Breadcrumb, OwnerPageCrumb, ProjectCrumb } from "@/shell/BotCrumb.tsx";
 import {
 	AutomationFace,
 	type BackTo,
@@ -65,7 +65,11 @@ export function ChatKindHeader({
 				{...headerPlace}
 				cards
 				title={projectChatName}
-				crumbs={<ProjectCrumb project={project} />}
+				crumbs={
+					<Breadcrumb>
+						<ProjectCrumb project={project} />
+					</Breadcrumb>
+				}
 				within={project.name}
 				resolved={resolved}
 				menu={projectChatToChange && <ProjectChatMenu {...projectChatToChange} />}

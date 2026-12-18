@@ -15,7 +15,7 @@ import {
 	revenue,
 } from "@/shell/story-fixtures.test-support.ts";
 import { Surface } from "@/ui/primitives/surface.tsx";
-import { WorkspaceMemberSettings } from "./WorkspaceMemberSettings.tsx";
+import { InviteMembers, WorkspaceMemberSettings } from "./WorkspaceMemberSettings.tsx";
 
 const workspace = {
 	id: "0199a3a0-0000-7000-8000-000000000001",
@@ -100,6 +100,7 @@ const meta = preview.meta({
 	component: WorkspaceMemberSettings,
 	tags: ["ai-generated"],
 	args: {
+		headingLevel: 3,
 		workspaceId: workspace.id,
 		canManage: true,
 		canManageAdmins: true,
@@ -155,6 +156,9 @@ export const Managing = meta.story({
 
 /** Addresses in one field, and the role described as it is picked. */
 export const Inviting = meta.story({
+	render: (args) => (
+		<InviteMembers workspaceId={args.workspaceId} canManageAdmins={args.canManageAdmins} />
+	),
 	play: async ({ canvas, userEvent }) => {
 		await userEvent.click(await canvas.findByRole("button", { name: "Invite members" }));
 		const dialog = await screen.findByRole("dialog", { name: "Invite members" });
@@ -171,7 +175,7 @@ export const Inviting = meta.story({
 export const Member = meta.story({
 	args: { selectedMembershipId: mara.id },
 	play: async ({ canvas }) => {
-		await expect(await canvas.findByRole("heading", { name: "Mara Kent" })).toBeInTheDocument();
+		await expect(await canvas.findByText(mara.member.email)).toBeInTheDocument();
 		await expect(canvas.getByRole("radio", { name: "Editor" })).toBeChecked();
 		await expect(
 			await canvas.findByRole("switch", { name: "Mara Kent is in Revenue", checked: true }),
@@ -204,7 +208,7 @@ export const TransferringOwnership = meta.story({
 export const You = meta.story({
 	args: { selectedMembershipId: rowan.id },
 	play: async ({ canvas }) => {
-		await expect(await canvas.findByRole("heading", { name: "Rowan Ellis" })).toBeInTheDocument();
+		await expect(await canvas.findByText(rowan.member.email)).toBeInTheDocument();
 		await expect(canvas.getByText("Owner")).toBeInTheDocument();
 		await expect(canvas.queryByRole("radio", { name: "Editor" })).toBeNull();
 		await expect(canvas.queryByRole("button", { name: "Leave workspace" })).toBeNull();
@@ -240,7 +244,7 @@ export const AdminOnOwner = meta.story({
 		selectedMembershipId: rowan.id,
 	},
 	play: async ({ canvas }) => {
-		await expect(await canvas.findByRole("heading", { name: "Rowan Ellis" })).toBeInTheDocument();
+		await expect(await canvas.findByText(rowan.member.email)).toBeInTheDocument();
 		await expect(canvas.getByText("Owner")).toBeInTheDocument();
 		await expect(canvas.queryByRole("radio")).toBeNull();
 		await expect(canvas.queryByRole("button", { name: "Remove from workspace" })).toBeNull();
@@ -267,7 +271,7 @@ export const Leaving = meta.story({
 export const Reading = meta.story({
 	args: { canManage: false, currentUserId: mara.member.id, selectedMembershipId: sam.id },
 	play: async ({ canvas }) => {
-		await expect(await canvas.findByRole("heading", { name: "Sam Park" })).toBeInTheDocument();
+		await expect(await canvas.findByText(sam.member.email)).toBeInTheDocument();
 		await expect(canvas.getByText("Viewer")).toBeInTheDocument();
 		await expect(canvas.queryByRole("radio", { name: "Viewer" })).toBeNull();
 		await expect(

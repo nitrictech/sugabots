@@ -1,5 +1,5 @@
 import type { Bot, MemberParticipant, Project } from "@sugabots/contracts";
-import { useRouter } from "@tanstack/react-router";
+import { linkOptions, useRouter } from "@tanstack/react-router";
 import {
 	CircleCheck,
 	Ellipsis,
@@ -11,13 +11,13 @@ import {
 } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { isPlainClick, useLeave } from "@/lib/back-navigation.ts";
-import { botLink, projectLink } from "@/lib/links.ts";
+import { approvalsLink, botLink, projectLink } from "@/lib/links.ts";
 import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import { gravatarUrl, memberInitials } from "@/lib/member-avatar.ts";
 import { ownerLinkOptions, type ResourceOwner } from "@/lib/resource-owner.tsx";
 import { useSession } from "@/lib/session.ts";
 import { BotAvatar } from "@/shell/Bot.tsx";
-import { BotCrumb, BotCrumbFace, CrumbSeparator } from "@/shell/BotCrumb.tsx";
+import { BotCrumb, BotCrumbFace, Breadcrumb, OWNER_PAGE_LABELS } from "@/shell/BotCrumb.tsx";
 import { SidebarToggle } from "@/shell/SidebarToggle.tsx";
 import { StageBack, type StageParent } from "@/shell/Stage.tsx";
 import { Avatar, AvatarFallback, AvatarImage } from "@/ui/primitives/avatar.tsx";
@@ -48,8 +48,9 @@ export type BackTo =
 	| { to: "project"; project: Project }
 	/** A bot's chat goes back to its bot. */
 	| { to: "bot"; bot: Bot }
-	/** A page under a project's or a bot's Settings, such as a project's Members, goes back to them. */
-	| { to: "ownerSettings"; owner: ResourceOwner };
+	| { to: "ownerPage"; owner: ResourceOwner; page: keyof typeof OWNER_PAGE_LABELS }
+	| { to: "home" }
+	| { to: "approvals" };
 
 /** Back to `owner`'s page: a project's, or a bot's. */
 export function backToOwner(owner: ResourceOwner): BackTo {
@@ -96,7 +97,8 @@ function ChatHeaderBar({
 	back,
 	parent,
 	title,
-	beforeTitle,
+	crumbs,
+	mark,
 	phoneFace,
 	phoneSubtitle,
 	details,
@@ -104,18 +106,20 @@ function ChatHeaderBar({
 	children,
 }: Pick<HeaderPlace, "back" | "parent" | "details"> & {
 	title: string;
-	beforeTitle?: ReactNode;
+	crumbs?: ReactNode;
+	mark?: ReactNode;
 	phoneFace?: ReactNode;
 	phoneSubtitle?: ReactNode;
 	titleOpensDetailsOnDesktop?: boolean;
 	children: ReactNode;
 }) {
+	const level = parent ? 2 : 1;
 	const toggleDetails = details && (() => details.onChange(!details.open));
 	return (
 		<FadingHeader className="z-10 flex h-14 shrink-0 items-center gap-3 max-md:h-auto">
 			<SidebarToggle />
 			{parent ? <StageBack parent={parent} /> : <HeaderBack back={back} />}
-			<Heading level={1} className="sr-only md:hidden">
+			<Heading level={level} className="sr-only md:hidden">
 				{title}
 			</Heading>
 			<div className="flex min-w-0 flex-1 md:hidden" aria-hidden={!details || undefined}>
@@ -130,8 +134,9 @@ function ChatHeaderBar({
 			</div>
 			<div className="hidden min-w-0 flex-1 items-center md:flex">
 				<Row data-header-title gap={1.5} className="min-w-0">
-					{beforeTitle}
-					<Heading level={1} variant="subpage" className="min-w-0">
+					{mark}
+					{crumbs}
+					<Heading level={level} variant={crumbs ? "breadcrumb" : "subpage"} className="min-w-0">
 						<HeaderTitle
 							variant="inline"
 							title={title}
@@ -185,14 +190,12 @@ export function ChatHeader({
 			title={title ?? bot.name}
 			details={details}
 			titleOpensDetailsOnDesktop
-			beforeTitle={
-				title === undefined ? (
-					<BotCrumbFace bot={bot} />
-				) : (
-					<>
+			mark={title === undefined && <BotCrumbFace bot={bot} />}
+			crumbs={
+				title !== undefined && (
+					<Breadcrumb>
 						<BotCrumb bot={bot} />
-						<CrumbSeparator />
-					</>
+					</Breadcrumb>
 				)
 			}
 			phoneFace={
@@ -410,14 +413,7 @@ export function PlainChatHeader({
 			parent={parent}
 			details={details}
 			title={title}
-			beforeTitle={
-				crumbs && (
-					<>
-						{crumbs}
-						<CrumbSeparator />
-					</>
-				)
-			}
+			crumbs={crumbs}
 			phoneFace={!resolved && face}
 			phoneSubtitle={resolved && within && `in ${within}`}
 		>
@@ -516,10 +512,17 @@ function backAddress(router: ReturnType<typeof useRouter>, back: BackTo) {
 			};
 		case "bot":
 			return { href: router.buildLocation(botLink(back.bot)).href, name: back.bot.name };
-		case "ownerSettings":
+		case "ownerPage":
 			return {
-				href: router.buildLocation(ownerLinkOptions(back.owner, { page: "settings" })).href,
-				name: "Settings",
+				href: router.buildLocation(ownerLinkOptions(back.owner, { page: back.page })).href,
+				name: OWNER_PAGE_LABELS[back.page],
 			};
+		case "home":
+			return {
+				href: router.buildLocation(linkOptions({ from: "/$workspace", to: "./home" })).href,
+				name: "Home",
+			};
+		case "approvals":
+			return { href: router.buildLocation(approvalsLink()).href, name: "Approvals" };
 	}
 }

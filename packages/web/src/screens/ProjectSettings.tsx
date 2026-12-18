@@ -25,10 +25,9 @@ import {
 import { useSession } from "@/lib/session.ts";
 import { ProjectColorPicker } from "@/shell/AvatarPicker.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
-import { OwnerCrumb, OwnerPageCrumb } from "@/shell/BotCrumb.tsx";
 import { BotPicker, canBeInProject, LeadBotPicker } from "@/shell/LeadBotPicker.tsx";
 import { PROJECT_ACCESS_CHOICES } from "@/shell/NewProject.tsx";
-import { Page } from "@/shell/Page.tsx";
+import { DirectoryGroup, DirectoryPage, DirectoryRow, Page } from "@/shell/Page.tsx";
 import { ProjectInitial } from "@/shell/SidebarProject.tsx";
 import { ChoiceCards } from "@/ui/patterns/choice-cards.tsx";
 import { DeleteDialog } from "@/ui/patterns/delete-dialog.tsx";
@@ -44,17 +43,11 @@ import { Alert } from "@/ui/primitives/alert.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { RowValue } from "@/ui/primitives/list-row.tsx";
 import { PageAddButton } from "@/ui/primitives/page-actions.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
 import { AddMembersMenu, MemberRows } from "./MemberList.tsx";
 
 /** Which of a project's settings pages is open: its own, its members, or its bots. */
 export type ProjectSettingsSection = "general" | "members" | "bots";
-
-/** The title of each of a project's settings pages. */
-const SECTION_TITLES = {
-	general: "Settings",
-	members: "Members",
-	bots: "Bots",
-} as const satisfies Record<ProjectSettingsSection, string>;
 
 /**
  * One project's settings, as pages of its own beside its chats: its own,
@@ -69,51 +62,17 @@ export function ProjectSettingsPage({
 	project: Project;
 	section: ProjectSettingsSection;
 }) {
-	const owner = { project };
-	const title = SECTION_TITLES[section];
-	return (
-		<Page
-			title={title}
-			label={section === "general" ? title : `${project.name}'s ${title.toLowerCase()}`}
-			parent={
-				section === "general" ? (
-					<OwnerCrumb owner={owner} />
-				) : (
-					<OwnerPageCrumb owner={owner} page="settings" />
-				)
-			}
-			place={
-				section === "general"
-					? { kind: "owner", owner }
-					: { kind: "owner", owner, under: "settings" }
-			}
-		>
-			<ProjectSettingsSectionContent key={project.id} project={project} section={section} />
-		</Page>
-	);
-}
-
-function ProjectSettingsSectionContent({
-	project,
-	section,
-}: {
-	project: Project;
-	section: ProjectSettingsSection;
-}) {
 	switch (section) {
 		case "members":
-			return (
-				<SettingsPage
-					description={`Who's in ${project.name}.`}
-					headerAction={project.permissions.manageMembers && <AddMembersButton project={project} />}
-				>
-					<Members project={project} />
-				</SettingsPage>
-			);
+			return <Members key={project.id} project={project} />;
 		case "bots":
-			return <ProjectBots project={project} />;
+			return <ProjectBots key={project.id} project={project} />;
 		case "general":
-			return <ProjectDetails project={project} />;
+			return (
+				<Page title="Settings" place={{ kind: "owner", owner: { project } }}>
+					<ProjectDetails key={project.id} project={project} />
+				</Page>
+			);
 	}
 }
 
@@ -165,7 +124,7 @@ function ProjectDetails({ project }: { project: Project }) {
 					<ProjectInitial project={project} size="lg" />
 				)
 			}
-			title={project.name}
+			name={may.rename ? undefined : project.name}
 			description={headcount}
 		>
 			{updateDetails.error && (
@@ -201,7 +160,7 @@ function ProjectDetails({ project }: { project: Project }) {
 				/>
 			</SettingsGroup>
 			{may.rename && (
-				<SettingsGroup label="Project">
+				<SettingsGroup label="Project" headingLevel={2}>
 					<SettingsNameRow
 						name={project.name}
 						maxLength={PROJECT_NAME_MAX_LENGTH}
@@ -306,9 +265,20 @@ function ProjectBots({ project }: { project: Project }) {
 		) ?? [];
 	const count = bots.data?.length ?? 0;
 	return (
-		<SettingsPage
-			description={`${formatCount(count, "bot", "bots")} in ${project.name}`}
-			headerAction={
+		<DirectoryPage
+			title="Bots"
+			toolbar={
+				bots.data && (
+					<Text size="sm" tone="muted">
+						{count
+							? `${formatCount(count, "bot", "bots")} in ${project.name}`
+							: "No bots in this project yet"}
+					</Text>
+				)
+			}
+			label={`${project.name}'s bots`}
+			place={{ kind: "owner", owner: { project }, under: "settings" }}
+			actions={
 				may && (
 					<BotPicker
 						bots={addable}
@@ -321,24 +291,17 @@ function ProjectBots({ project }: { project: Project }) {
 			}
 		>
 			{place.error && <Alert variant="destructive">{failureMessage(place.error)}</Alert>}
-			<SettingsGroup>
-				{count === 0 && (
-					<SettingsRow
-						label={<span className="text-muted-foreground">No bots in this project yet</span>}
-					/>
-				)}
+			{bots.error && <Alert variant="destructive">{failureMessage(bots.error)}</Alert>}
+
+			<DirectoryGroup>
 				{bots.data?.map((bot) => (
-					<SettingsRow
+					<DirectoryRow
 						key={bot.id}
 						icon={<BotAvatar color={bot.color} eyes={bot.eyes} shape={bot.shape} size={24} />}
-						// The name opens the bot's settings and Remove sits beside it, so no button is inside a link.
-						label={
-							<Link {...botSettingsLink(bot)} className="focus-ring rounded-sm hover:underline">
-								{bot.name}
-							</Link>
-						}
-						sub={bot.id === project.leadBotId ? "Lead bot" : bot.description || undefined}
-						trailing={
+						render={<Link {...botSettingsLink(bot)} />}
+						name={bot.name}
+						details={bot.id === project.leadBotId ? "Lead bot" : bot.description}
+						actions={
 							may &&
 							bot.id !== project.leadBotId && (
 								<IconButton
@@ -353,8 +316,8 @@ function ProjectBots({ project }: { project: Project }) {
 						}
 					/>
 				))}
-			</SettingsGroup>
-		</SettingsPage>
+			</DirectoryGroup>
+		</DirectoryPage>
 	);
 }
 
@@ -365,6 +328,7 @@ function ProjectBots({ project }: { project: Project }) {
  */
 function Members({ project }: { project: Project }) {
 	const members = useProjectMembers(project.id);
+	const invite = usePlaceProjectMember(project.id);
 	const remove = usePlaceProjectMember(project.id);
 	const leave = useLeaveProject(project.id);
 	const navigate = useNavigate();
@@ -372,55 +336,58 @@ function Members({ project }: { project: Project }) {
 	const isYou = (memberId: string) => memberId === session.member?.id;
 	const pending = remove.isPending || leave.isPending;
 	return (
-		<MemberRows
-			workspaceId={project.workspaceId}
-			members={members}
-			emptyLabel="Nobody is in this project yet"
-			mayRemove={(member) =>
-				isYou(member.memberId)
-					? project.permissions.leave
-					: project.permissions.manageMembers && member.removable
+		<DirectoryPage
+			title="Members"
+			label={`${project.name}'s members`}
+			place={{ kind: "owner", owner: { project }, under: "settings" }}
+			actions={
+				project.permissions.manageMembers && (
+					<AddMembersMenu
+						workspaceId={project.workspaceId}
+						present={members.data}
+						onAdd={(memberId) => invite.mutate({ memberId, member: true })}
+						pending={invite.isPending}
+					/>
+				)
 			}
-			removeLabel={(member) =>
-				isYou(member.memberId) ? `Leave ${project.name}` : `Remove ${member.name}`
-			}
-			confirmation={(member) =>
-				isYou(member.memberId)
-					? {
-							title: `Leave ${project.name}?`,
-							description: "You leave its chats. If it's public, you can join again.",
-							confirmLabel: "Leave",
-						}
-					: {
-							title: `Remove ${member.name} from ${project.name}?`,
-							description: "They leave its chats. You can add them back at any time.",
-							confirmLabel: "Remove",
-						}
-			}
-			onRemove={async (member) => {
-				if (!isYou(member.memberId)) {
-					return remove.mutateAsync({ memberId: member.memberId, member: false });
+		>
+			{invite.error && <Alert variant="destructive">{failureMessage(invite.error)}</Alert>}
+			<MemberRows
+				layout="directory"
+				workspaceId={project.workspaceId}
+				members={members}
+				emptyLabel="Nobody is in this project yet"
+				mayRemove={(member) =>
+					isYou(member.memberId)
+						? project.permissions.leave
+						: project.permissions.manageMembers && member.removable
 				}
-				await leave.mutateAsync();
-				await navigate(projectsLink());
-			}}
-			pending={pending}
-			error={remove.error ?? leave.error}
-		/>
-	);
-}
-
-/** Add members, beside the Members title. */
-function AddMembersButton({ project }: { project: Project }) {
-	const members = useProjectMembers(project.id);
-	const invite = usePlaceProjectMember(project.id);
-	return (
-		<AddMembersMenu
-			workspaceId={project.workspaceId}
-			present={members.data}
-			onAdd={(memberId) => invite.mutate({ memberId, member: true })}
-			pending={invite.isPending}
-			error={invite.error}
-		/>
+				removeLabel={(member) =>
+					isYou(member.memberId) ? `Leave ${project.name}` : `Remove ${member.name}`
+				}
+				confirmation={(member) =>
+					isYou(member.memberId)
+						? {
+								title: `Leave ${project.name}?`,
+								description: "You leave its chats. If it's public, you can join again.",
+								confirmLabel: "Leave",
+							}
+						: {
+								title: `Remove ${member.name} from ${project.name}?`,
+								description: "They leave its chats. You can add them back at any time.",
+								confirmLabel: "Remove",
+							}
+				}
+				onRemove={async (member) => {
+					if (!isYou(member.memberId)) {
+						return remove.mutateAsync({ memberId: member.memberId, member: false });
+					}
+					await leave.mutateAsync();
+					await navigate(projectsLink());
+				}}
+				pending={pending}
+				error={remove.error ?? leave.error}
+			/>
+		</DirectoryPage>
 	);
 }

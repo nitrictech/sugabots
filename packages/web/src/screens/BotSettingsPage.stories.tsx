@@ -165,7 +165,8 @@ const meta = preview.meta({
  */
 export const ContactCard = meta.story({
 	play: async ({ canvas }) => {
-		await expect(await canvas.findByRole("heading", { name: growthDesk.name })).toBeInTheDocument();
+		const trail = await canvas.findByRole("navigation", { name: "Breadcrumb" });
+		await expect(within(trail).getByRole("link", { name: growthDesk.name })).toBeVisible();
 		await expect(canvas.getByRole("heading", { name: "Settings", level: 1 })).toBeInTheDocument();
 		await expect(canvas.getByRole("heading", { name: "Built-in tools" })).toBeInTheDocument();
 		await expect(canvas.getByRole("heading", { name: "Connectors" })).toBeInTheDocument();
@@ -509,7 +510,8 @@ export const Editor = meta.story({
 		msw.use(...editorHandlers());
 	},
 	play: async ({ canvas }) => {
-		await expect(await canvas.findByRole("heading", { name: growthDesk.name })).toBeInTheDocument();
+		const profile = await canvas.findByRole("region", { name: "Profile" });
+		await expect(within(profile).getByText(growthDesk.name)).toBeVisible();
 		await expect(canvas.queryByRole("button", { name: "Delete bot" })).toBeNull();
 		await expect(canvas.queryByRole("button", { name: "Change avatar" })).toBeNull();
 		await expect(canvas.queryByRole("button", { name: "New bot" })).toBeNull();
@@ -523,8 +525,10 @@ export const AdminOnPersonalBot = meta.story({
 	},
 	render: () => <StoryApp path="/nitric/bots" />,
 	play: async ({ canvas }) => {
-		const directory = await canvas.findByRole("region", { name: "In this workspace" });
-		await userEvent.click(within(directory).getByRole("link", { name: personalBot.name }));
+		const directory = await canvas.findByRole("list", { name: "In this workspace" });
+		await userEvent.click(
+			within(directory).getByRole("link", { name: new RegExp(`^${personalBot.name}`) }),
+		);
 		await expect(await canvas.findByRole("button", { name: "Delete bot" })).toBeEnabled();
 		await expect(canvas.queryByRole("region", { name: "Connectors" })).toBeNull();
 	},
@@ -534,7 +538,8 @@ export const AdminOnPersonalBot = meta.story({
 export const Phone = meta.story({
 	globals: { viewport: { value: "iphone12", isRotated: false } },
 	play: async ({ canvas }) => {
-		await expect(await canvas.findByRole("heading", { name: growthDesk.name })).toBeInTheDocument();
+		await expect(await canvas.findByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
+		await expect(await canvas.findByRole("textbox", { name: "Name" })).toHaveValue(growthDesk.name);
 		await expect(
 			canvas.getByRole("link", { name: `Back to ${growthDesk.name}` }),
 		).toBeInTheDocument();

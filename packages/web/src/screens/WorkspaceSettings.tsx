@@ -56,8 +56,10 @@ import { WebSearchSettings } from "./WebSearchSettings.tsx";
 import { WorkspaceMemberSettings } from "./WorkspaceMemberSettings.tsx";
 
 export function WorkspaceSettings({
+	headingLevel,
 	page,
 }: {
+	headingLevel: 2 | 3;
 	/** The page open: a section, or one of a section's own pages; not the list of them. */
 	page: Exclude<SettingsLocation, { kind: "sections" }>;
 }) {
@@ -77,13 +79,13 @@ export function WorkspaceSettings({
 		<div className="flex flex-1 flex-col">
 			{section === "providers" && may.manageProviders ? (
 				modelChoice === "system" && may.chooseSystemModel ? (
-					<SystemModelSettings />
+					<SystemModelSettings headingLevel={headingLevel} />
 				) : modelChoice === "default" ? (
-					<DefaultModelSettings />
+					<DefaultModelSettings headingLevel={headingLevel} />
 				) : selectedProviderId ? (
-					<ProviderSettings providerId={selectedProviderId} />
+					<ProviderSettings headingLevel={headingLevel} providerId={selectedProviderId} />
 				) : (
-					<ModelsSettings />
+					<ModelsSettings headingLevel={headingLevel} />
 				)
 			) : (
 				<>
@@ -94,10 +96,11 @@ export function WorkspaceSettings({
 							canDelete={may.deleteWorkspace}
 						/>
 					)}
-					{section === "account" && <AccountSettings />}
-					{section === "notifications" && <NotificationsSettings />}
+					{section === "account" && <AccountSettings headingLevel={headingLevel} />}
+					{section === "notifications" && <NotificationsSettings headingLevel={headingLevel} />}
 					{section === "members" && (
 						<WorkspaceMemberSettings
+							headingLevel={headingLevel}
 							workspaceId={workspace.id}
 							canManage={may.manageMembers}
 							canManageAdmins={may.manageAdmins}
@@ -107,12 +110,9 @@ export function WorkspaceSettings({
 						/>
 					)}
 					{section === "search" && (
-						<SettingsPage
-							title="Web search"
-							description="Lets bots look things up and cite the pages they used."
-						>
+						<SettingsPage description="Lets bots look things up and cite the pages they used.">
 							{may.manageProviders ? (
-								<WebSearchSettings />
+								<WebSearchSettings headingLevel={headingLevel} />
 							) : (
 								<Alert variant="destructive">
 									Only workspace administrators can manage web search.
@@ -121,12 +121,9 @@ export function WorkspaceSettings({
 						</SettingsPage>
 					)}
 					{section === "computers" && (
-						<SettingsPage
-							title="Computers"
-							description="Give each project and each bot a computer to run commands, browse and edit files on."
-						>
+						<SettingsPage description="Give each project and each bot a computer to run commands, browse and edit files on.">
 							{may.manageProviders ? (
-								<ComputerSettings />
+								<ComputerSettings headingLevel={headingLevel} />
 							) : (
 								<Alert variant="destructive">
 									Only workspace administrators can manage computers.
@@ -136,16 +133,16 @@ export function WorkspaceSettings({
 					)}
 					{section === "usage" &&
 						(may.manageUsage ? (
-							<UsageSettings />
+							<UsageSettings headingLevel={headingLevel} />
 						) : (
-							<SettingsPage title="Usage">
+							<SettingsPage>
 								<Alert variant="destructive">
 									Only workspace administrators can see what the workspace's models cost.
 								</Alert>
 							</SettingsPage>
 						))}
 					{section === "providers" && (
-						<SettingsPage title="Models">
+						<SettingsPage>
 							<Alert variant="destructive">Only workspace administrators can manage models.</Alert>
 						</SettingsPage>
 					)}
@@ -195,10 +192,7 @@ function GeneralSettings({
 	}
 
 	return (
-		<SettingsPage
-			title="General"
-			description={workspaceSummary(memberships?.length, projects?.length)}
-		>
+		<SettingsPage description={workspaceSummary(memberships?.length, projects?.length)}>
 			<SettingsGroup>
 				{canUpdate ? (
 					// Keeps the slug: it is in every link to the workspace, which nothing redirects from.
@@ -273,7 +267,7 @@ const livelinessOptions = livelinessLevels.map((level) => ({
 	label: livelinessNames[level],
 }));
 
-function AccountSettings() {
+function AccountSettings({ headingLevel }: { headingLevel: 2 | 3 }) {
 	const session = useSession();
 	const signOut = useSignOut();
 	const updateName = useUpdateName();
@@ -291,10 +285,9 @@ function AccountSettings() {
 					<AvatarFallback>{memberInitials(signedIn.name)}</AvatarFallback>
 				</Avatar>
 			}
-			title={signedIn.name}
 			description={<Text className="break-all">{signedIn.email}</Text>}
 		>
-			<SettingsGroup label="Account">
+			<SettingsGroup headingLevel={headingLevel} label="Account">
 				<SettingsNameRow
 					name={signedIn.name}
 					maxLength={MEMBER_NAME_MAX_LENGTH}
@@ -311,7 +304,7 @@ function AccountSettings() {
 					/>
 				)}
 			</SettingsGroup>
-			<SettingsGroup label="Appearance">
+			<SettingsGroup headingLevel={headingLevel} label="Appearance">
 				<SettingsChoiceRow label="Mode" options={modes} value={mode} onChange={setMode} />
 				<SettingsSelectRow
 					className="ml-auto w-40"
@@ -334,7 +327,7 @@ function AccountSettings() {
 					onChange={setLiveliness}
 				/>
 			</SettingsGroup>
-			<ReferralLinkSettings />
+			<ReferralLinkSettings headingLevel={headingLevel} />
 			<SettingsDanger
 				label="Sign out"
 				description="Signs you out on this device."
@@ -346,7 +339,7 @@ function AccountSettings() {
 }
 
 /** The link that lets somebody new sign up, where the server signs members up by referral. */
-function ReferralLinkSettings() {
+function ReferralLinkSettings({ headingLevel }: { headingLevel: 2 | 3 }) {
 	const { data: link } = useReferralLink();
 	const reset = useResetReferralLink();
 	const { copied, label, copy } = useCopy("Copy");
@@ -354,6 +347,7 @@ function ReferralLinkSettings() {
 
 	return (
 		<SettingsGroup
+			headingLevel={headingLevel}
 			label="Share your referral link"
 			description="Anyone with this link can sign up and get their own workspace."
 			note={

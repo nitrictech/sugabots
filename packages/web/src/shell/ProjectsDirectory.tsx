@@ -1,17 +1,15 @@
 import type { Project } from "@sugabots/contracts";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Plus } from "lucide-react";
 import { failureMessage } from "@/lib/failure.ts";
 import { projectLink } from "@/lib/links.ts";
 import { useJoinProject, useProjects } from "@/lib/projects.ts";
 import { useNewProject } from "@/shell/NewProject.tsx";
-import { DirectoryBody, Page } from "@/shell/Page.tsx";
+import { DirectoryGroup, DirectoryPage, DirectoryRow } from "@/shell/Page.tsx";
 import { ProjectInitial } from "@/shell/SidebarProject.tsx";
 import { EmptyState } from "@/ui/patterns/empty-state.tsx";
-import { SettingsGroup, SettingsRow } from "@/ui/patterns/settings-page.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
-import { IconButton } from "@/ui/primitives/icon-button.tsx";
+import { PageAddButton } from "@/ui/primitives/page-actions.tsx";
 import { PrivateMark } from "@/ui/primitives/private-mark.tsx";
 
 /**
@@ -27,57 +25,51 @@ export function ProjectsDirectory() {
 	const yours = projects?.filter((project) => project.isMember) ?? [];
 	const others = projects?.filter((project) => !project.isMember) ?? [];
 	return (
-		<Page
+		<DirectoryPage
 			title="Projects"
-			place={{ kind: "tab" }}
+			place={{ kind: "homeChild" }}
 			actions={
-				newProject.start && (
-					<IconButton label="New project" shape="square" onClick={newProject.start}>
-						<Plus size={16} strokeWidth={1.75} />
-					</IconButton>
-				)
+				newProject.start && <PageAddButton onClick={newProject.start}>New project</PageAddButton>
 			}
 		>
-			<DirectoryBody>
-				{error && <Alert variant="destructive">{failureMessage(error)}</Alert>}
-				{join.error && <Alert variant="destructive">{failureMessage(join.error)}</Alert>}
-				{!isPending && projects?.length === 0 && (
-					<EmptyState title="No projects yet">
-						{newProject.start
-							? "Make the first one with the + above."
-							: "Ask someone in the workspace to make one."}
-					</EmptyState>
-				)}
-				{yours.length > 0 && (
-					<SettingsGroup label="Yours" headingLevel={2}>
-						{yours.map((project) => (
-							<ProjectRow key={project.id} project={project} />
-						))}
-					</SettingsGroup>
-				)}
-				{others.length > 0 && (
-					<SettingsGroup label="To join" headingLevel={2}>
-						{others.map((project) => (
-							<ProjectRow
-								key={project.id}
-								project={project}
-								onJoin={
-									project.permissions.join
-										? () =>
-												// Why it failed shows above the list.
-												join.mutate(project.id, {
-													onSuccess: () => void navigate(projectLink(project)),
-												})
-										: undefined
-								}
-								joining={join.isPending && join.variables === project.id}
-							/>
-						))}
-					</SettingsGroup>
-				)}
-			</DirectoryBody>
+			{error && <Alert variant="destructive">{failureMessage(error)}</Alert>}
+			{join.error && <Alert variant="destructive">{failureMessage(join.error)}</Alert>}
+			{!isPending && projects?.length === 0 && (
+				<EmptyState title="No projects yet">
+					{newProject.start
+						? "Use New project to make the first one."
+						: "Ask someone in the workspace to make one."}
+				</EmptyState>
+			)}
+			{yours.length > 0 && (
+				<DirectoryGroup heading="Yours">
+					{yours.map((project) => (
+						<ProjectRow key={project.id} project={project} />
+					))}
+				</DirectoryGroup>
+			)}
+			{others.length > 0 && (
+				<DirectoryGroup heading="To join">
+					{others.map((project) => (
+						<ProjectRow
+							key={project.id}
+							project={project}
+							onJoin={
+								project.permissions.join
+									? () =>
+											// Why it failed shows above the list.
+											join.mutate(project.id, {
+												onSuccess: () => void navigate(projectLink(project)),
+											})
+									: undefined
+							}
+							joining={join.isPending && join.variables === project.id}
+						/>
+					))}
+				</DirectoryGroup>
+			)}
 			{newProject.dialog}
-		</Page>
+		</DirectoryPage>
 	);
 }
 
@@ -92,29 +84,18 @@ function ProjectRow({
 	onJoin?: () => void;
 	joining?: boolean;
 }) {
-	const label = (
-		<span className="flex min-w-0 items-center gap-1.5">
-			<span className="truncate">{project.name}</span>
-			{project.visibility === "private" && <PrivateMark />}
-		</span>
-	);
-	if (project.isMember) {
-		return (
-			<SettingsRow
-				icon={<ProjectInitial project={project} />}
-				label={label}
-				sub={project.description ?? undefined}
-				chevron
-				render={<Link {...projectLink(project)} />}
-			/>
-		);
-	}
 	return (
-		<SettingsRow
+		<DirectoryRow
 			icon={<ProjectInitial project={project} />}
-			label={label}
-			sub={project.description ?? undefined}
-			trailing={
+			name={
+				<>
+					{project.name} {project.visibility === "private" && <PrivateMark />}
+				</>
+			}
+			details={project.description}
+			render={project.isMember ? <Link {...projectLink(project)} /> : undefined}
+			actions={
+				!project.isMember &&
 				onJoin && (
 					<Button
 						size="sm"

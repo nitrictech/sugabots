@@ -84,7 +84,8 @@ const meta = preview.meta({
 export const General = meta.story({
 	render: () => <StoryApp path={revenueSettings} />,
 	play: async ({ canvas }) => {
-		await expect(await canvas.findByRole("heading", { name: "Revenue" })).toBeInTheDocument();
+		await expect(await canvas.findByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
+		await expect(await canvas.findByRole("textbox", { name: "Name" })).toHaveValue(revenue.name);
 		const pages = await canvas.findByRole("navigation", { name: "Revenue's pages" });
 		await expect(within(pages).getByRole("link", { name: "Settings" })).toHaveAttribute(
 			"aria-current",
@@ -161,7 +162,7 @@ export const GeneralAsAnEditor = meta.story({
 	beforeEach: AsAnEditor.input.beforeEach,
 	render: () => <StoryApp path={revenueSettings} />,
 	play: async ({ canvas }) => {
-		await expect(await canvas.findByRole("heading", { name: "Revenue" })).toBeInTheDocument();
+		await expect(await canvas.findByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
 		await expect(canvas.queryByRole("button", { name: "Delete project" })).toBeNull();
 		await expect(canvas.queryByRole("textbox", { name: "Name" })).toBeNull();
 	},
@@ -290,7 +291,7 @@ export const Phone = meta.story({
 			"href",
 			`/${storyWorkspace.slug}/projects/${revenue.slug}`,
 		);
-		await expect(await canvas.findByRole("heading", { name: "Revenue" })).toBeInTheDocument();
+		await expect(await canvas.findByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
 	},
 });
 

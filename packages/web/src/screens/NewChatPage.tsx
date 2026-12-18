@@ -12,10 +12,9 @@ import {
 } from "@/lib/resource-owner.tsx";
 import { useSession } from "@/lib/session.ts";
 import { WatchingAvatar } from "@/shell/Bot.tsx";
-import { OwnerCrumb } from "@/shell/BotCrumb.tsx";
 import { PageHeader } from "@/shell/Page.tsx";
 import { Row, Stack } from "@/ui/primitives/layout.tsx";
-import { Heading, Text } from "@/ui/primitives/typography.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
 import { ChatComposer } from "./ChatComposer.tsx";
 import { draftAudience, useChatBots } from "./chat-recipients.ts";
 import { composerReplies } from "./composer-replies.tsx";
@@ -86,11 +85,7 @@ export function NewChatPage({ owner }: { owner: ResourceOwner }) {
 
 	return (
 		<div className="flex min-h-0 min-w-0 flex-1 flex-col">
-			<PageHeader
-				title="New chat"
-				parent={<OwnerCrumb owner={owner} />}
-				place={{ kind: "owner", owner }}
-			/>
+			<PageHeader title="New chat" place={{ kind: "owner", owner }} />
 			<div className="flex flex-chat-viewport flex-col items-center overflow-y-auto px-5 max-md:mb-chat md:justify-center-safe">
 				<div className="flex w-full max-w-3xl flex-col items-center max-md:min-h-0 max-md:flex-1 md:mb-24 md:short-view:mb-0">
 					{/* On phones the greeting gets only the space left above the composer. */}
@@ -106,9 +101,9 @@ export function NewChatPage({ owner }: { owner: ResourceOwner }) {
 							) : (
 								<Stack align="center" gap={3}>
 									<WatchingAvatar bot={owner.bot} size={64} busy={chats.isPending} watching />
-									<Heading level={2} size="2xl" align="center">
+									<Text as="p" size="xl" weight="semibold" align="center">
 										{greetingFor(waiting)}
-									</Heading>
+									</Text>
 								</Stack>
 							)}
 						</div>
@@ -172,9 +167,9 @@ function ProjectGreeting({
 				{members.length > 0 && <ParticipantFaces participants={members} shown={3} size={48} />}
 				{bots.length > 0 && <ParticipantFaces participants={bots} shown={3} size={48} />}
 			</Row>
-			<Heading level={2} size="3xl" align="center" className="max-w-full wrap-anywhere">
+			<Text as="p" size="xl" weight="semibold" align="center" className="max-w-full wrap-anywhere">
 				{greetingFor(waiting, name)}
-			</Heading>
+			</Text>
 			<Text as="p" size="base" tone="muted" align="center" className="max-w-full wrap-anywhere">
 				Everyone in {waiting ? name : "this project"} can read and reply.
 			</Text>

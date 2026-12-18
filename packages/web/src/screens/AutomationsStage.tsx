@@ -1,14 +1,16 @@
 import type { Bot, CurrentUser } from "@sugabots/contracts";
-import { Plus, RefreshCcw } from "lucide-react";
+import { RefreshCcw } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { useOpenAutomationFeed } from "@/lib/chats.ts";
 import { API_DID_NOT_ANSWER } from "@/lib/failure.ts";
+import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import { usePanelKeys } from "@/lib/panel-keys.ts";
 import { AutomationRow, NoAutomations, useListedAutomations } from "@/shell/Automations.tsx";
 import { Stage, StageClose, type StageParent } from "@/shell/Stage.tsx";
 import { EmptyState } from "@/ui/patterns/empty-state.tsx";
-import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { IconTile } from "@/ui/primitives/icon-tile.tsx";
+import { Row } from "@/ui/primitives/layout.tsx";
+import { PageAddButton } from "@/ui/primitives/page-actions.tsx";
 import { NewAutomationPage } from "./AutomationEditor.tsx";
 import { ChatPane } from "./ChatPane.tsx";
 import type { StagedChange } from "./staged.ts";
@@ -44,6 +46,7 @@ export function AutomationsStage({
 	onStagedChange,
 	onClose,
 }: AutomationsStageProps) {
+	const wide = useMediaQuery(SIDE_BY_SIDE);
 	const title = `${bot.name}'s automations`;
 	const parent = { name: title, onBack: () => onViewChange({ kind: "list" }) };
 	if (view.kind === "automation") {
@@ -76,6 +79,7 @@ export function AutomationsStage({
 			>
 				<div className="-mx-6 min-h-0 flex-1 overflow-y-auto max-md:-mx-3">
 					<NewAutomationPage
+						headingLevel={3}
 						owner={{ bot }}
 						onCancel={() => onViewChange({ kind: "list" })}
 						onCreated={(automation) =>
@@ -86,6 +90,9 @@ export function AutomationsStage({
 			</Stage>
 		);
 	}
+	const add = bot.permissions.resources.manageAutomations && (
+		<PageAddButton onClick={() => onViewChange({ kind: "new" })}>New automation</PageAddButton>
+	);
 	return (
 		<Stage
 			// Its own, apart from a new one's, so each takes the focus as it opens.
@@ -93,38 +100,24 @@ export function AutomationsStage({
 			label={title}
 			icon={mark}
 			title={title}
-			actions={
-				bot.permissions.resources.manageAutomations && (
-					<IconButton
-						label="New automation"
-						shape="square"
-						onClick={() => onViewChange({ kind: "new" })}
-					>
-						<Plus size={16} strokeWidth={1.75} />
-					</IconButton>
-				)
-			}
+			actions={!wide && add}
 			onClose={onClose}
 		>
+			{wide && add && (
+				<Row justify="end" className="mb-4">
+					{add}
+				</Row>
+			)}
 			<AutomationList
 				bot={bot}
 				onOpen={(automationId) => onViewChange({ kind: "automation", automationId })}
-				onNew={() => onViewChange({ kind: "new" })}
 			/>
 		</Stage>
 	);
 }
 
 /** The bot's automations, each with how it stands, which opens it; with none, how one is made. */
-function AutomationList({
-	bot,
-	onOpen,
-	onNew,
-}: {
-	bot: Bot;
-	onOpen: (automationId: string) => void;
-	onNew: () => void;
-}) {
+function AutomationList({ bot, onOpen }: { bot: Bot; onOpen: (automationId: string) => void }) {
 	const list = useListedAutomations({ bot });
 	if (list.isError) {
 		return <EmptyState title="Couldn't load these automations">{API_DID_NOT_ANSWER}</EmptyState>;
@@ -134,29 +127,20 @@ function AutomationList({
 			<NoAutomations
 				title={`No automations for ${bot.name} yet`}
 				ownerName={bot.name}
-				create={
-					bot.permissions.resources.manageAutomations
-						? {
-								newAutomation: <button type="button" onClick={onNew} />,
-								// Not linked: the bot's chat is already open beside this panel.
-								whoToAsk: bot.name,
-							}
-						: undefined
-				}
+				canCreate={bot.permissions.resources.manageAutomations}
 			/>
 		);
 	}
 	return (
 		<ul className="m-0 flex min-h-0 flex-1 list-none flex-col gap-0.5 overflow-y-auto p-0">
 			{list.automations?.map((row) => (
-				<li key={row.automation.id}>
-					<AutomationRow
-						row={row}
-						owner={{ bot }}
-						render={<button type="button" onClick={() => onOpen(row.automation.id)} />}
-						onDuplicated={(copy) => onOpen(copy.id)}
-					/>
-				</li>
+				<AutomationRow
+					key={row.automation.id}
+					row={row}
+					owner={{ bot }}
+					render={<button type="button" onClick={() => onOpen(row.automation.id)} />}
+					onDuplicated={(copy) => onOpen(copy.id)}
+				/>
 			))}
 		</ul>
 	);

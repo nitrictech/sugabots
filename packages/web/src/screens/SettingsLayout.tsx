@@ -3,10 +3,7 @@ import { CatchBoundary, Link, Navigate } from "@tanstack/react-router";
 import { cn } from "cn";
 import { ChevronRight } from "lucide-react";
 import {
-	cloneElement,
-	Fragment,
 	type MouseEventHandler,
-	type ReactElement,
 	type ReactNode,
 	type RefObject,
 	Suspense,
@@ -22,6 +19,7 @@ import {
 	settingsLink,
 	settingsSectionLink,
 } from "@/lib/links.ts";
+import { SETTINGS_BESIDE, useMediaQuery } from "@/lib/media.ts";
 import { useModelProviders } from "@/lib/model-providers.ts";
 import {
 	type ModelChoice,
@@ -43,6 +41,7 @@ import {
 import { lazyNamed } from "@/routes/lazy-screen.tsx";
 import { MemberAvatar } from "@/screens/member-avatar.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
+import { Breadcrumb, CrumbLink } from "@/shell/BotCrumb.tsx";
 import { PageFailure } from "@/shell/PageFailure.tsx";
 import { ProjectInitial } from "@/shell/SidebarProject.tsx";
 import { CloseButton } from "@/ui/patterns/close-button.tsx";
@@ -51,8 +50,18 @@ import { Dialog, DialogOverlay, DialogPortal } from "@/ui/primitives/dialog.tsx"
 import { ListRow, RowValue } from "@/ui/primitives/list-row.tsx";
 import { ResizeHandle } from "@/ui/primitives/resize-handle.tsx";
 import { SectionLabel } from "@/ui/primitives/section-label.tsx";
+import { Separator } from "@/ui/primitives/separator.tsx";
 import { Surface } from "@/ui/primitives/surface.tsx";
+import { Heading } from "@/ui/primitives/typography.tsx";
 import { type BackTarget, PageBack } from "./page-back.tsx";
+
+const InviteMembers = lazyNamed(
+	() =>
+		import("@/screens/WorkspaceMemberSettings.tsx").then(({ InviteMembers }) => ({
+			InviteMembers,
+		})),
+	"InviteMembers",
+);
 
 const WorkspaceSettings = lazyNamed(
 	() => import("@/screens/WorkspaceSettings.tsx"),
@@ -93,19 +102,20 @@ export function SettingsLayout({
 			{dialog && <SettingsClose close={close} />}
 			<SettingsNavigation page={page} />
 			{index && <CompactSettingsList />}
-			<div className={cn("flex min-h-0 min-w-0 flex-1 flex-col", index && "max-lg:hidden")}>
-				<SettingsTrail page={page} />
+			<section
+				aria-label="Settings"
+				className={cn("flex min-h-0 min-w-0 flex-1 flex-col", index && "max-lg:hidden")}
+			>
+				<SettingsHeader page={page} phone={!dialog} />
 				{/*
 				 * The scrollbar's room is kept whether or not the page is long enough
 				 * to need one, so a long page, such as Usage, centres its column where
 				 * a short one does.
 				 */}
-				<section
-					aria-label="Settings"
+				<div
 					data-scroll-restoration-id="settings"
-					className="tab-bar-clearance relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto bg-background scrollbar-gutter-stable max-md:scrollbar-gutter-auto"
+					className="tab-bar-clearance relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto md:scroll-gutter-centered"
 				>
-					{!index && <CompactPageBackBar page={page} phone={!dialog} />}
 					{/*
 					 * A page that fails to load fails inside the dialog, which still
 					 * closes, rather than taking the page beneath with it.
@@ -116,11 +126,14 @@ export function SettingsLayout({
 						 * the click, and a shape that flashes beside it reads as a fault.
 						 */}
 						<Suspense fallback={null}>
-							<WorkspaceSettings page={index ? { kind: "section", section: "general" } : page} />
+							<WorkspaceSettings
+								headingLevel={dialog ? 3 : 2}
+								page={index ? { kind: "section", section: "general" } : page}
+							/>
 						</Suspense>
 					</CatchBoundary>
-				</section>
-			</div>
+				</div>
+			</section>
 		</div>
 	);
 	// The shell's column holds the page beneath, so this covers it there, and the tabs stay over it.
@@ -168,7 +181,7 @@ function SettingsClose({ close }: { close: () => void }) {
 	);
 }
 
-function CompactPageBackBar({ page, phone }: { page: SettingsLocation; phone: boolean }) {
+function CompactPageBack({ page, phone }: { page: SettingsLocation; phone: boolean }) {
 	const goToParent = useBackToLinkedPage();
 	const parent = phone
 		? phoneParentPage(page)
@@ -176,22 +189,19 @@ function CompactPageBackBar({ page, phone }: { page: SettingsLocation; phone: bo
 				label: "Settings",
 				render: <Link {...settingsLink()} onClick={goToParent} />,
 			});
-	return (
-		<PageBack
-			compact
-			label={parent.label}
-			render={parent.render}
-			className="group-has-[[data-page-back]]/settings:hidden lg:hidden"
-		/>
-	);
+	return <PageBack label={parent.label} render={parent.render} />;
+}
+
+function parentSectionId(page: SettingsLocation) {
+	return page.kind === "sections" || page.kind === "section" ? undefined : sectionOf(page);
 }
 
 function parentSection(
 	page: SettingsLocation,
 	onClick?: MouseEventHandler<HTMLAnchorElement>,
 ): BackTarget | undefined {
-	if (page.kind === "sections" || page.kind === "section") return undefined;
-	const section = workspaceSettingSection(page.kind === "member" ? "members" : "providers");
+	const id = parentSectionId(page);
+	const section = id && workspaceSettingSection(id);
 	if (!section) return undefined;
 	return {
 		label: section.label,
@@ -356,8 +366,10 @@ function CompactSettingsList() {
 			aria-label="Settings sections"
 			className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto bg-background px-4 pt-4 pb-8 *:mx-auto *:w-full *:max-w-xl *:shrink-0 md:px-8 md:pt-9 lg:hidden"
 		>
-			<h1 className="m-0 font-semibold text-3xl text-foreground tracking-tight">Settings</h1>
-			<SettingsListGroups />
+			<Heading level={2} variant="toolbar">
+				Settings
+			</Heading>
+			<SettingsListGroups headingLevel={3} />
 		</nav>
 	);
 }
@@ -367,7 +379,7 @@ function CompactSettingsList() {
  * projects and its bots. A phone's You tab lists them too. A project's and a
  * bot's settings are their own pages, with Back of their own.
  */
-export function SettingsListGroups() {
+export function SettingsListGroups({ headingLevel }: { headingLevel: 2 | 3 }) {
 	const { sections, counts } = useWorkspaceSections();
 	const { projects, bots } = useListed();
 	const { member: signedIn } = useSession();
@@ -390,7 +402,7 @@ export function SettingsListGroups() {
 					</ListRow>
 				</Surface>
 			)}
-			<SettingsGroup label="Workspace" headingLevel={2}>
+			<SettingsGroup label="Workspace" headingLevel={headingLevel}>
 				{sections.map((section) => (
 					<SettingsRow
 						key={section.id}
@@ -402,7 +414,7 @@ export function SettingsListGroups() {
 				))}
 			</SettingsGroup>
 			{projects.length > 0 && (
-				<SettingsGroup label="Projects" headingLevel={2}>
+				<SettingsGroup label="Projects" headingLevel={headingLevel}>
 					{projects.map((project) => (
 						<SettingsRow
 							key={project.id}
@@ -415,7 +427,7 @@ export function SettingsListGroups() {
 				</SettingsGroup>
 			)}
 			{bots.length > 0 && (
-				<SettingsGroup label="Bots" headingLevel={2}>
+				<SettingsGroup label="Bots" headingLevel={headingLevel}>
 					{bots.map((bot) => (
 						<SettingsRow
 							key={bot.id}
@@ -431,112 +443,80 @@ export function SettingsListGroups() {
 	);
 }
 
-/**
- * The trail across the top of a settings page on a wide screen: whose
- * settings these are, then each page on the way down to this one, each a
- * link back up but the last.
- */
-function SettingsTrail({ page }: { page: SettingsLocation }) {
-	const crumbs = settingsCrumbs(page);
+/** Keep the title, Back and primary action available while the pane loads or scrolls. */
+function SettingsHeader({ page, phone }: { page: SettingsLocation; phone: boolean }) {
+	const { workspace } = useWorkspace();
+	const may = useWorkspacePermissions();
+	const goToParent = useBackToLinkedPage();
+	const parent = parentSectionId(page);
+	const showTrail = useMediaQuery(SETTINGS_BESIDE) && parent;
+	const invite =
+		phone &&
+		page.kind === "section" &&
+		page.section === "members" &&
+		may.manageMembers &&
+		workspace;
 	return (
-		<nav
-			aria-label="Breadcrumb"
-			className="flex h-14 shrink-0 items-center border-border border-b pr-14 pl-6 max-lg:hidden"
-		>
-			<ol className="m-0 flex min-w-0 list-none items-center gap-2.5 p-0 text-xs">
-				{crumbs.map((crumb, index) => {
-					const last = index === crumbs.length - 1;
-					return (
-						// Positions don't move, so the index names each crumb well enough.
-						// biome-ignore lint/suspicious/noArrayIndexKey: see above.
-						<Fragment key={index}>
-							{index > 0 && (
-								<li aria-hidden className="text-muted-foreground">
-									/
-								</li>
-							)}
-							<li className="min-w-0 truncate">
-								{last || !crumb.link ? (
-									<span
-										aria-current={last ? "page" : undefined}
-										className={last ? "text-foreground" : "text-muted-foreground"}
-									>
-										{crumb.label}
-									</span>
-								) : (
-									<CrumbLink link={crumb.link}>{crumb.label}</CrumbLink>
-								)}
-							</li>
-						</Fragment>
-					);
-				})}
-			</ol>
-		</nav>
+		<header className="relative flex h-14 shrink-0 items-center gap-1.5 pr-14 pl-4 max-lg:gap-2 max-md:h-auto max-md:px-4 max-md:pt-safe-or-3 max-md:pb-2">
+			{page.kind !== "sections" && (
+				<div className="flex shrink-0 lg:hidden">
+					<CompactPageBack page={page} phone={phone} />
+				</div>
+			)}
+			{showTrail && (
+				<Breadcrumb>
+					<CrumbLink {...settingsSectionLink(parent)} onClick={goToParent}>
+						{workspaceSettingSection(parent)?.label}
+					</CrumbLink>
+				</Breadcrumb>
+			)}
+			<Heading
+				level={phone ? 1 : 2}
+				variant={showTrail ? "breadcrumb" : phone ? "subpage" : "toolbar"}
+				className="min-w-0 flex-1 truncate"
+			>
+				{settingsTitle(page)}
+			</Heading>
+			{invite ? (
+				<CatchBoundary getResetKey={() => invite.id} errorComponent={InvitePlaceholder}>
+					<Suspense fallback={<InvitePlaceholder />}>
+						<InviteMembers workspaceId={invite.id} canManageAdmins={may.manageAdmins} />
+					</Suspense>
+				</CatchBoundary>
+			) : (
+				<InvitePlaceholder />
+			)}
+			<Separator className="absolute inset-x-0 bottom-0 max-md:hidden" />
+		</header>
 	);
 }
 
-function CrumbLink({ link, children }: { link: ReactElement; children: ReactNode }) {
-	return cloneElement(link, {
-		className:
-			"focus-ring whitespace-nowrap rounded-sm text-muted-foreground transition-colors hover:text-foreground",
-		children,
-	} as Partial<unknown>);
+// The Members pane reports a failed download. Keep Back and the title in place.
+function InvitePlaceholder() {
+	return <span className="size-11 shrink-0 md:hidden" aria-hidden />;
 }
 
-interface Crumb {
-	label: ReactNode;
-	/** The page it names, as the link element to render: `<Link … />`. Absent for the page itself. */
-	link?: ReactElement;
-}
-
-const workspaceCrumb: Crumb = {
-	label: "Workspace settings",
-	link: <Link {...settingsLink()} />,
-};
-
-function sectionCrumb(id: SettingSection["id"]): Crumb {
-	const section = workspaceSettingSection(id);
-	return { label: section?.label ?? id, link: <Link {...settingsSectionLink(id)} /> };
-}
-
-/** The trail to `page`. */
-function settingsCrumbs(page: SettingsLocation): Crumb[] {
+function settingsTitle(page: SettingsLocation): ReactNode {
 	switch (page.kind) {
 		case "sections":
-			return [workspaceCrumb, { label: "General" }];
+			return "Workspace settings";
 		case "member":
-			return [
-				workspaceCrumb,
-				sectionCrumb("members"),
-				{ label: <MemberName membershipId={page.membership} /> },
-			];
+			return <MemberName membershipId={page.membership} />;
 		case "provider":
-			return [
-				workspaceCrumb,
-				sectionCrumb("providers"),
-				{ label: <ProviderPageName id={page.provider} /> },
-			];
+			return <ProviderPageName id={page.provider} />;
 		case "model":
-			return [
-				workspaceCrumb,
-				sectionCrumb("providers"),
-				{ label: MODEL_CHOICE_NAMES[page.choice] },
-			];
-		case "section": {
-			const yours = yourSettingSections.find((section) => section.id === page.section);
-			if (yours) return [{ label: "Your settings" }, { label: yours.label }];
-			return [
-				workspaceCrumb,
-				{ label: workspaceSettingSection(page.section)?.label ?? page.section },
-			];
-		}
+			return MODEL_CHOICE_NAMES[page.choice];
+		case "section":
+			if (page.section === "account") return "Your settings";
+			if (page.section === "general") return "Workspace settings";
+			return workspaceSettingSection(page.section)?.label;
 	}
 }
 
 function MemberName({ membershipId }: { membershipId: string }) {
 	const { workspace } = useWorkspace();
 	const { data: memberships } = useMemberships(workspace?.id);
-	return memberships?.find((membership) => membership.id === membershipId)?.member.name ?? null;
+	return memberships?.find((membership) => membership.id === membershipId)?.member.name ?? "Member";
 }
 
 /** What the two models kept beside the providers are called. */
@@ -548,7 +528,7 @@ const MODEL_CHOICE_NAMES: Record<ModelChoice, string> = {
 /** The provider an address names. */
 function ProviderPageName({ id }: { id: string }) {
 	const { data: providers } = useModelProviders();
-	return providers?.find((provider) => provider.id === id)?.name ?? null;
+	return providers?.find((provider) => provider.id === id)?.name ?? "Provider";
 }
 
 /** The list of sections opens General, so General is selected on either; the rest stay selected while one of their pages is open. */

@@ -42,9 +42,7 @@ function SettingsPreview({ children }: { children: ReactNode }) {
 	return (
 		<QueryClientProvider client={queryClient}>
 			<div className="flex min-h-screen flex-col bg-background">
-				<SettingsPage title="Web search" description="How bots look things up online.">
-					{children}
-				</SettingsPage>
+				<SettingsPage description="How bots look things up online.">{children}</SettingsPage>
 			</div>
 		</QueryClientProvider>
 	);
@@ -53,6 +51,7 @@ function SettingsPreview({ children }: { children: ReactNode }) {
 const meta = preview.meta({
 	title: "Views/WebSearchSettings",
 	component: WebSearchSettings,
+	args: { headingLevel: 3 },
 	parameters: {
 		layout: "fullscreen",
 		// Inline docs examples share MSW handlers; separate frames keep their responses independent.

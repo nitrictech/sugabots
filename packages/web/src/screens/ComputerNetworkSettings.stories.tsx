@@ -37,6 +37,7 @@ const meta = preview.meta({
 	tags: ["ai-generated"],
 	parameters: { layout: "fullscreen" },
 	args: {
+		headingLevel: 3,
 		modeRow: <SettingsRow label="Allowed hosts only" sub="Only the hosts below" />,
 		settings,
 		pending: false,
@@ -48,7 +49,7 @@ const meta = preview.meta({
 	decorators: [
 		(Story) => (
 			<div className="flex min-h-screen flex-col bg-background">
-				<SettingsPage title="Computers" description="Where bots run commands and edit files.">
+				<SettingsPage description="Where bots run commands and edit files.">
 					<Story />
 				</SettingsPage>
 			</div>

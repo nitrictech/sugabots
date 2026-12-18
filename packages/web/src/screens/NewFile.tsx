@@ -1,15 +1,13 @@
 import type { LiveFileKind } from "@sugabots/contracts";
 import { FileText, Presentation, Upload } from "lucide-react";
 import { useRef } from "react";
-import { Button } from "@/ui/primitives/button.tsx";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
 	DropdownMenuItem,
-	DropdownMenuTrigger,
 } from "@/ui/primitives/dropdown-menu.tsx";
 import { Input } from "@/ui/primitives/input.tsx";
-import { Spinner } from "@/ui/primitives/spinner.tsx";
+import { PageAddButton } from "@/ui/primitives/page-actions.tsx";
 
 export interface NewFileProps {
 	creating?: LiveFileKind | "import";
@@ -26,10 +24,9 @@ export function NewFile({ creating, create, importFile }: NewFileProps) {
 	return (
 		<>
 			<DropdownMenu>
-				<DropdownMenuTrigger disabled={Boolean(creating)} render={<Button size="sm" />}>
-					{creating && <Spinner data-icon="inline-start" />}
+				<PageAddButton menu pending={Boolean(creating)}>
 					New file
-				</DropdownMenuTrigger>
+				</PageAddButton>
 				<DropdownMenuContent align="end" className="w-auto">
 					<DropdownMenuItem onClick={() => create("markdown")}>
 						<FileText aria-hidden /> Document

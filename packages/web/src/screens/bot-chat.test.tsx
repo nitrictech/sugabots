@@ -1026,8 +1026,8 @@ describe("a bot's chat", () => {
 		client.api.chats.get.mockReturnValue(Effect.succeed(botChatDetails({ messages: [] })));
 		mount(chatPage);
 
-		await screen.findByRole("heading", { name: "Chat", level: 2 });
-		screen.getByText(`With ${linear.name}`);
+		await screen.findByText(`With ${linear.name}`);
+		expect(screen.queryByRole("heading", { name: "Chat", level: 2 })).toBeNull();
 	});
 
 	it("opens Details from the chat's name, and leads back to its bot", async () => {
@@ -1084,7 +1084,7 @@ describe("a bot's chat", () => {
 		const details = await screen.findByRole("complementary", { name: "Details" });
 
 		fireEvent.click(within(details).getByRole("link", { name: "Settings" }));
-		await screen.findByRole("heading", { name: linear.name });
+		await screen.findByDisplayValue(linear.name);
 		fireEvent.click(await backFromBotPage());
 
 		await waitFor(() => expect(router.state.location.pathname).toBe(chatPage));
@@ -1125,7 +1125,8 @@ describe("a bot's chat", () => {
 		fireEvent.click(
 			(await within(messages).findAllByRole("link", { name: triager.name }))[0] as HTMLElement,
 		);
-		await screen.findByRole("heading", { name: triager.name });
+		await screen.findByRole("heading", { level: 1, name: "Settings" });
+		await screen.findByDisplayValue(triager.name);
 		expect(router.state.location.pathname).toBe(`/suga/bots/${triager.handle}/settings`);
 		fireEvent.click(await backFromBotPage());
 

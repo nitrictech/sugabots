@@ -8,10 +8,8 @@ import {
 	resourcePermissions,
 	resourceProjectId,
 } from "@/lib/resource-owner.tsx";
-import { OwnerCrumb, OwnerPageCrumb } from "@/shell/BotCrumb.tsx";
-import { Page } from "@/shell/Page.tsx";
+import { DirectoryPage, Page } from "@/shell/Page.tsx";
 import { EmptyState } from "@/ui/patterns/empty-state.tsx";
-import { SettingsPage } from "@/ui/patterns/settings-page.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { PageAddButton } from "@/ui/primitives/page-actions.tsx";
 import { ConnectorPage } from "./ConnectorPage.tsx";
@@ -56,9 +54,8 @@ function ConnectorList({ owner, signInError }: { owner: ResourceOwner; signInErr
 	const ownWaits =
 		ownEmpty && "project" in owner && botsOwn.data === undefined && !loadFailure(botsOwn);
 	return (
-		<Page
+		<DirectoryPage
 			title="Connectors"
-			parent={<OwnerCrumb owner={owner} />}
 			place={{ kind: "owner", owner }}
 			actions={
 				canManage && (
@@ -71,15 +68,15 @@ function ConnectorList({ owner, signInError }: { owner: ResourceOwner; signInErr
 			{none ? (
 				<NoConnectors owner={owner} />
 			) : (
-				<SettingsPage>
+				<>
 					{signInError && (
 						<Alert variant="destructive">Signing in didn't finish: {signInError}</Alert>
 					)}
 					{!ownWaits && <ConnectorsSettings owner={owner} />}
 					{"project" in owner && <ProjectBotsConnectors project={owner.project} />}
-				</SettingsPage>
+				</>
 			)}
-		</Page>
+		</DirectoryPage>
 	);
 }
 
@@ -87,15 +84,10 @@ function ConnectorList({ owner, signInError }: { owner: ResourceOwner; signInErr
 function OneConnector({ owner, connectorId }: { owner: ResourceOwner; connectorId: string }) {
 	const connectors = useConnectors(resourceProjectId(owner));
 	const connector = connectors.data?.find((one) => one.id === connectorId);
+	if (connector) return <ConnectorPage connector={connector} owner={owner} />;
 	return (
-		<Page
-			title={connector?.name ?? "Connector"}
-			parent={<OwnerPageCrumb owner={owner} page="connectors" />}
-			place={{ kind: "owner", owner }}
-		>
-			{connectors.isPending ? null : connector ? (
-				<ConnectorPage connector={connector} owner={owner} />
-			) : (
+		<Page title="Connector" place={{ kind: "owner", owner, under: "connectors" }}>
+			{!connectors.isPending && (
 				<EmptyState
 					page="min"
 					title={connectors.isError ? "Couldn't load this connector" : "Connector not found"}

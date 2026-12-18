@@ -49,7 +49,7 @@ import { Dialog } from "@/ui/primitives/dialog.tsx";
 import { RowIcon, RowValue } from "@/ui/primitives/list-row.tsx";
 import { StatusBadge } from "@/ui/primitives/status.tsx";
 import { ModelChoiceList } from "./ModelChoiceList.tsx";
-import { API_FORMATS, BackToModels, ProviderTile } from "./ProviderSettings.tsx";
+import { API_FORMATS, ProviderTile } from "./ProviderSettings.tsx";
 
 /**
  * The providers most members connect, listed whether or not they are, each
@@ -66,7 +66,7 @@ const POPULAR_BUILT_INS: readonly BuiltInProviderId[] = [
  * What bots think with: the models new bots and the system bots use, then the
  * popular providers and any other connected one, and adding another.
  */
-export function ModelsSettings() {
+export function ModelsSettings({ headingLevel }: { headingLevel: 2 | 3 }) {
 	const providers = useModelProviders();
 	const may = useWorkspacePermissions();
 	// `true` for the whole list; a built-in provider for Connect beside that provider.
@@ -102,15 +102,12 @@ export function ModelsSettings() {
 	);
 
 	return (
-		<SettingsPage
-			title="Models"
-			description="Which models bots can think with. Each bot picks one of these."
-		>
-			<SettingsGroup label="Defaults">
+		<SettingsPage description="Which models bots can think with. Each bot picks one of these.">
+			<SettingsGroup headingLevel={headingLevel} label="Defaults">
 				<DefaultModelRow providers={all} />
 				{may.chooseSystemModel && <SystemModelRow providers={all} />}
 			</SettingsGroup>
-			<SettingsGroup label="Providers">
+			<SettingsGroup headingLevel={headingLevel} label="Providers">
 				{providers.error && <SettingsRowAlert>{failureMessage(providers.error)}</SettingsRowAlert>}
 				{connected.map((provider) => (
 					<ProviderRow key={provider.id} provider={provider} render={providerLink(provider)} />
@@ -311,12 +308,12 @@ function chosenModelName(providers: readonly ModelProvider[], modelId: string | 
  * refused until another is chosen here, so once any model is on there is
  * always one.
  */
-export function DefaultModelSettings() {
+export function DefaultModelSettings({ headingLevel }: { headingLevel: 2 | 3 }) {
 	const models = useModels();
 	const chooseDefault = useChooseDefaultModel();
 	return (
 		<ModelChoicePage
-			title="Default for new bots"
+			headingLevel={headingLevel}
 			description="The model a new bot starts on. Each bot can move to another model in its own settings."
 			current={models.data?.defaultModel ?? null}
 			pending={chooseDefault.isPending}
@@ -330,13 +327,13 @@ export function DefaultModelSettings() {
  * compacting long chats for a bot with no model of its own. Choosing
  * it sets it for every system bot at once.
  */
-export function SystemModelSettings() {
+export function SystemModelSettings({ headingLevel }: { headingLevel: 2 | 3 }) {
 	const systemBots = useSystemBots();
 	const compact = useChooseSystemBotModel("compact");
 	const choosers = { compact };
 	return (
 		<ModelChoicePage
-			title="Default for system bots"
+			headingLevel={headingLevel}
 			description="The model Sugabots uses for its own work behind the scenes, like compacting a long chat whose bot has no model of its own. A fast, cheap model works best."
 			current={systemBots.data?.find((bot) => bot.key === "compact")?.model ?? null}
 			pending={compact.isPending}
@@ -349,13 +346,13 @@ export function SystemModelSettings() {
 
 /** Picking one of the models that are switched on, grouped by provider. */
 function ModelChoicePage({
-	title,
+	headingLevel,
 	description,
 	current,
 	pending,
 	choose,
 }: {
-	title: string;
+	headingLevel: 2 | 3;
 	description: string;
 	current: string | null;
 	pending: boolean;
@@ -381,9 +378,10 @@ function ModelChoicePage({
 	}
 
 	return (
-		<SettingsPage back={<BackToModels />} backOnWide title={title} description={description}>
+		<SettingsPage description={description}>
 			{error !== undefined && <Alert variant="destructive">{failureMessage(error)}</Alert>}
 			<ModelChoiceList
+				headingLevel={headingLevel}
 				models={choices}
 				chosen={current}
 				onChoose={pending ? undefined : (modelId) => void chooseModel(modelId)}
