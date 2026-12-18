@@ -1651,6 +1651,8 @@ export const InlinePageTall = meta.story({
 	},
 });
 
+const previewToken = "v1.abc.def.ghi";
+const previewUrl = `https://pages.example-content.test/pages/${previewToken}`;
 const pageAddress = (url: string | null) =>
 	http.get(`${import.meta.env.VITE_API_URL}/files/:fileId/versions/:version/page`, () =>
 		HttpResponse.json({ url }),
@@ -1672,7 +1674,7 @@ function ContentOriginPreview({ children }: { children: ReactNode }) {
  */
 export const PageFromContentOrigin = meta.story({
 	beforeEach({ msw }) {
-		msw.use(pageAddress("https://pages.example-content.com/pages/sealed"));
+		msw.use(pageAddress(previewUrl));
 	},
 	render: () => (
 		<ContentOriginPreview>
@@ -1689,9 +1691,7 @@ export const PageFromContentOrigin = meta.story({
 	play: async ({ canvas }) => {
 		const frame = await canvas.findByTitle("Pipeline by stage");
 		await waitFor(() =>
-			expect(frame.getAttribute("src")).toMatch(
-				/^https:\/\/pages\.example-content\.com\/pages\/sealed#%7B%22colorScheme%22/,
-			),
+			expect(frame.getAttribute("src")).toContain(`${previewUrl}#%7B%22colorScheme%22`),
 		);
 		await expect(frame).toHaveAttribute("csp", PAGE_CONTENT_POLICY);
 		await expect(frame).toHaveAttribute("sandbox", "allow-scripts");
@@ -1724,7 +1724,7 @@ export const PageAddressFailed = meta.story({
 				asked += 1;
 				return asked === 1
 					? HttpResponse.json({ message: "unavailable" }, { status: 503 })
-					: HttpResponse.json({ url: "https://pages.example-content.com/pages/sealed" });
+					: HttpResponse.json({ url: previewUrl });
 			}),
 		);
 	},
@@ -1738,6 +1738,55 @@ export const PageAddressFailed = meta.story({
 		await userEvent.click(canvas.getByRole("button", { name: "Try again" }));
 
 		const frame = await canvas.findByTitle("Pipeline by stage");
-		await expect(frame.getAttribute("src")).toMatch(/^https:\/\/pages\.example-content\.com\//);
+		await expect(frame.getAttribute("src")).toContain(previewUrl);
+	},
+});
+
+/** A forwarded page from an outside run keeps the same confirmation as the file. */
+export const ForwardedOutsideRunPage = meta.story({
+	beforeEach({ msw }) {
+		msw.use(
+			http.post(`${import.meta.env.VITE_API_URL}/pages/open`, () =>
+				HttpResponse.json({
+					url: previewUrl,
+					title: "Pipeline by stage",
+					html: chartPage,
+					outsideRun: "webhook",
+				}),
+			),
+		);
+	},
+	render: () => (
+		<div className="min-w-0 flex-1">
+			<StoryApp path={`/files/preview?token=${previewToken}`} />
+		</div>
+	),
+	play: async ({ canvas, userEvent }) => {
+		await expect(await canvas.findByText("HTML preview")).toBeVisible();
+		await expect(canvas.getByText(/started by a webhook/)).toBeVisible();
+		await expect(canvas.queryByTitle("Pipeline by stage")).toBeNull();
+		await userEvent.click(canvas.getByRole("button", { name: "Load page" }));
+		const frame = await canvas.findByTitle("Pipeline by stage");
+		await expect(frame).toHaveAttribute("sandbox", "allow-scripts");
+		await expect(canvas.getByText("HTML preview")).toBeVisible();
+	},
+});
+
+/** A hidden file and an expired address reveal the same thing. */
+export const ForwardedPageUnavailable = meta.story({
+	beforeEach({ msw }) {
+		msw.use(
+			http.post(`${import.meta.env.VITE_API_URL}/pages/open`, () =>
+				HttpResponse.json(
+					new NotFound({ message: userText`There's no such file, or you can't see it` }),
+					{ status: 404 },
+				),
+			),
+		);
+	},
+	render: ForwardedOutsideRunPage.input.render,
+	play: async ({ canvas }) => {
+		await expect(await canvas.findByText("Page unavailable")).toBeVisible();
+		await expect(canvas.queryByText("HTML preview")).toBeNull();
 	},
 });

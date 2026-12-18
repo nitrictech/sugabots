@@ -1,57 +1,44 @@
-import { PageAuthentication } from "@sugabots/core/authentication/page";
-import { pageAddressForTests } from "@sugabots/core/authentication/testing";
+import { testMember } from "@sugabots/contracts/testing";
+import { seedMember } from "@sugabots/core/authentication/seed.test-support";
+import { closeDatabase, runOnPostgres } from "@sugabots/core/database/testing";
+import { Files } from "@sugabots/core/files/files";
 import { Operations } from "@sugabots/core/operations/registry";
+import { operationsForTests } from "@sugabots/core/operations/testing";
+import { buildWorld } from "@sugabots/core/proofs/world.test-support";
 import { ServerSettings } from "@sugabots/core/server-settings/server-settings";
-import { unimplemented } from "@sugabots/core/testing";
-import { Effect, Layer } from "effect";
-import { describe, expect, it } from "vitest";
-import { BASE_URL, createTestApp, WEB_ORIGIN } from "./app.test-support.ts";
+import { Layer } from "effect";
+import { afterAll, describe, expect, it } from "vitest";
+import {
+	BASE_URL,
+	createTestApp,
+	identifiedBy,
+	sessionTokenIn,
+	signedInWith,
+	WEB_ORIGIN,
+} from "./app.test-support.ts";
 
 const CONTENT_ORIGIN = "https://pages.example-content.com";
 
-/** As long as a sealed token: over the 100 characters the router allows a path parameter. */
-const SEALED = `v1.${"x".repeat(220)}`;
+const pageSettings = (contentOrigin: string) =>
+	ServerSettings.fromUrls({
+		isProduction: false,
+		publicUrl: BASE_URL,
+		webAppUrl: WEB_ORIGIN,
+		contentOrigin,
+	});
 
-/** The app with pages at `CONTENT_ORIGIN`, where the token `SEALED` opens a page and any other is unavailable. */
-const withPages = (contentOrigin: string | undefined = CONTENT_ORIGIN) =>
-	createTestApp(
-		Layer.mergeAll(
-			Layer.succeed(
-				ServerSettings.Service,
-				ServerSettings.fromUrls({
-					isProduction: false,
-					publicUrl: BASE_URL,
-					webAppUrl: WEB_ORIGIN,
-					...(contentOrigin ? { contentOrigin } : {}),
-				}),
-			),
-			unimplemented(PageAuthentication.Service, {
-				open: (token) =>
-					token === SEALED
-						? Effect.succeed(
-								pageAddressForTests({
-									member: "0199a3a0-0000-7000-8000-0000000000a0",
-									workspace: "0199a3a0-0000-7000-8000-000000000001",
-									file: "0199a3a0-0000-7000-8000-000000000002",
-									version: 1,
-									expiresAt: 60_000,
-								}),
-							)
-						: Effect.fail(new PageAuthentication.PageAddressUnavailable()),
-			}),
-			unimplemented(Operations.Service, {
-				"files.servePage": () =>
-					Effect.succeed({ title: "Chart", html: "<!doctype html><p>chart</p>" }),
-			}),
-		),
-	);
+const withPages = (contentOrigin = CONTENT_ORIGIN) =>
+	createTestApp(Layer.succeed(ServerSettings.Service, pageSettings(contentOrigin)));
+
+/** A token longer than the router's limit for path parameters. */
+const TOKEN = `v1.abc.def.${"x".repeat(150)}`;
 
 const get = (app: ReturnType<typeof createTestApp>, origin: string, path: string) =>
 	app.fetch(new Request(new URL(path, origin), { headers: { host: new URL(origin).host } }));
 
 describe("pages on the content origin", () => {
-	it("serves a page there under its own sandboxing policy", async () => {
-		const response = await get(withPages(), CONTENT_ORIGIN, `/pages/${SEALED}`);
+	it("serves only the empty frame under its own sandboxing policy", async () => {
+		const response = await get(withPages(), CONTENT_ORIGIN, `/pages/${TOKEN}`);
 
 		expect(response.status).toBe(200);
 		expect(response.headers.get("content-security-policy")).toMatch(
@@ -59,11 +46,13 @@ describe("pages on the content origin", () => {
 		);
 		expect(response.headers.get("allow-csp-from")).toBe(WEB_ORIGIN);
 		expect(response.headers.get("x-content-type-options")).toBe("nosniff");
-		const body = await response.text();
-		expect(body).toMatch(/^<!doctype html><script>.*location\.hash.*<\/script><p>chart<\/p>/s);
+		expect(response.headers.get("cache-control")).toBe("private, no-store");
+		expect(response.headers.get("referrer-policy")).toBe("no-referrer");
+		// The frame's inline script starts the handoff to the app.
+		expect(response.headers.get("content-security-policy")).toContain("script-src 'unsafe-inline'");
 	});
 
-	it("answers an expired or forged address with not found", async () => {
+	it("refuses malformed paths", async () => {
 		expect((await get(withPages(), CONTENT_ORIGIN, "/pages/forged")).status).toBe(404);
 	});
 
@@ -84,7 +73,7 @@ describe("pages on the content origin", () => {
 		const sentTo = (path: string) =>
 			app.fetch(new Request(new URL(path, CONTENT_ORIGIN), { headers: { host } }));
 
-		expect((await sentTo(`/pages/${SEALED}`)).status).toBe(200);
+		expect((await sentTo(`/pages/${TOKEN}`)).status).toBe(200);
 		expect((await sentTo("/api/health")).status).toBe(404);
 	});
 
@@ -97,27 +86,96 @@ describe("pages on the content origin", () => {
 				}),
 			);
 
-		expect((await sentTo(`/pages/${SEALED}`)).status).toBe(200);
+		expect((await sentTo(`/pages/${TOKEN}`)).status).toBe(200);
 		expect((await sentTo("/api/health")).status).toBe(404);
 	});
 
 	it("tells another port on the content origin's hostname apart from it", async () => {
 		const app = withPages("https://pages.example-content.com:8443");
 		const sentTo = (host: string) =>
-			app.fetch(new Request(new URL(`/pages/${SEALED}`, CONTENT_ORIGIN), { headers: { host } }));
+			app.fetch(new Request(new URL(`/pages/${TOKEN}`, CONTENT_ORIGIN), { headers: { host } }));
 
 		expect((await sentTo("pages.example-content.com:8443")).status).toBe(200);
 		expect((await sentTo("pages.example-content.com:80")).status).toBe(404);
 	});
 
 	it("serves no page from the app's own origin", async () => {
-		expect((await get(withPages(), BASE_URL, `/pages/${SEALED}`)).status).toBe(404);
+		expect((await get(withPages(), BASE_URL, `/pages/${TOKEN}`)).status).toBe(404);
 	});
 
 	it("has no page route without a content origin", async () => {
-		const response = await get(withPages(undefined), BASE_URL, `/pages/${SEALED}`);
+		const response = await get(createTestApp(), CONTENT_ORIGIN, `/pages/${TOKEN}`);
 
 		expect(response.status).toBe(404);
 		expect(response.headers.get("content-security-policy")).toBeNull();
+	});
+});
+
+describe.skipIf(!process.env.DATABASE_URL)("opening a forwarded page address", () => {
+	afterAll(closeDatabase);
+
+	it("checks the viewer's current file access on every open", async () => {
+		const { a, b } = await buildWorld();
+		const outsider = await seedMember(b.workspace, "editor");
+		const page = await runOnPostgres(
+			Files.seedWrittenFile(
+				{ chatId: a.chat, botId: a.pub.id },
+				{ kind: "html", title: "Chart", content: "<p>private chart</p>" },
+			),
+		);
+		const serverSettings = pageSettings(CONTENT_ORIGIN);
+		const app = createTestApp(
+			Layer.mergeAll(
+				Layer.succeed(ServerSettings.Service, serverSettings),
+				Layer.succeed(Operations.Service, await operationsForTests({ serverSettings })),
+				identifiedBy(async (headers) => {
+					const id = sessionTokenIn(headers);
+					return id ? testMember({ id, name: "Viewer" }) : null;
+				}),
+			),
+		);
+		const issued = await app.request(`/files/${page.id}/versions/1/page`, {
+			headers: signedInWith(a.ed),
+		});
+		expect(issued.status).toBe(200);
+		const { url } = (await issued.json()) as { url: string };
+		const address = new URL(url);
+		expect(address.origin).toBe(CONTENT_ORIGIN);
+		const frame = await get(app, CONTENT_ORIGIN, address.pathname);
+		expect(frame.status).toBe(200);
+		expect(await frame.text()).not.toContain("private chart");
+
+		const token = address.pathname.split("/").at(-1);
+		const open = (viewer?: string) =>
+			app.request("/pages/open", {
+				method: "POST",
+				headers: { "content-type": "application/json", ...(viewer && signedInWith(viewer)) },
+				body: JSON.stringify({ token }),
+			});
+		expect((await open()).status).toBe(401);
+		expect((await open(outsider)).status).toBe(404);
+		expect((await open(a.erin)).status).toBe(404);
+		expect(await (await open(a.vi)).json()).toEqual({
+			title: "Chart",
+			html: "<p>private chart</p>",
+			url,
+		});
+
+		const leave = (viewer: string) =>
+			app.request(`/projects/${a.project}/membership`, {
+				method: "DELETE",
+				headers: signedInWith(viewer),
+			});
+		expect((await leave(a.vi)).ok).toBe(true);
+		expect((await open(a.vi)).status).toBe(404);
+		expect((await leave(a.ed)).ok).toBe(true);
+		expect((await open(a.quinn)).status).toBe(200);
+
+		const removed = await app.request(`/files/${page.id}`, {
+			method: "DELETE",
+			headers: signedInWith(a.admin),
+		});
+		expect(removed.ok).toBe(true);
+		expect((await open(a.quinn)).status).toBe(404);
 	});
 });

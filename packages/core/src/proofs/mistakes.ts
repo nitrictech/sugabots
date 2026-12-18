@@ -49,13 +49,7 @@ import type { FilePages } from "../files/pages.ts";
 import type { Notifications } from "../notifications/notifications.ts";
 import { type Call, defineOperation } from "../operations/operation.ts";
 import { managingWorkspace, readingWorkspace } from "../operations/workspace-openings.ts";
-import type {
-	BotForAsker,
-	MemberSession,
-	PageAddress,
-	Principal,
-	SystemWork,
-} from "../principal.ts";
+import type { BotForAsker, MemberSession, Principal, SystemWork } from "../principal.ts";
 import type { ConnectorCalls } from "../providers/connectors/connector-calls.ts";
 import type { Connectors } from "../providers/connectors/connectors.ts";
 import type { GitHubApps } from "../providers/connectors/github/github-app.ts";
@@ -118,7 +112,6 @@ import {
 } from "./reaches-file.ts";
 import { proveReachesMessage } from "./reaches-message.ts";
 import { proveReachesModelProvider } from "./reaches-model-provider.ts";
-import { proveReachesPage } from "./reaches-page.ts";
 import { proveReachesProject as proveRealReachesProject } from "./reaches-project.ts";
 import {
 	proveReachesProjectAutomation,
@@ -301,11 +294,6 @@ export const forgedWork: SystemWork = {
 	workspace: "workspace",
 	work: { kind: "compaction", chat: "someone else's chat" },
 };
-
-declare const page: PageAddress;
-// A spread copy of a page address, opening another page.
-// @ts-expect-error TS2739 [from type 'PageAddress']
-export const otherPage: PageAddress = { ...page, file: "another file" };
 
 class CurrentRequest extends Context.Service<CurrentRequest, { readonly id: string }>()(
 	"@sugabots/core/mistakes/CurrentRequest",
@@ -1449,15 +1437,6 @@ export const storedWorkMistakes = Effect.gen(function* () {
 	yield* projectComputers.sleepIfIdle(sleepWork);
 	yield* uninstalls.uninstall(uninstallWork);
 });
-
-export const pageServingMistakes = named(page, "file", (principal, file) =>
-	Effect.gen(function* () {
-		const reach = yield* proveReachesFile(principal, file);
-		// @ts-expect-error TS2741 [required in type 'ReachesPage<unknown, unknown>'] File reach does not authorize serving a page version.
-		yield* filesService.servePage(reach);
-		yield* filesService.servePage(yield* proveReachesPage(principal, file));
-	}),
-);
 
 declare const connectorEvents: Automations.ConnectorEventsInterface;
 declare const activity: Parameters<Automations.ConnectorEventsInterface["accept"]>[1];

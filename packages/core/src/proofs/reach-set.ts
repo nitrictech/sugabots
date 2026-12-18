@@ -193,8 +193,6 @@ function predicatesOf(principal: Principal) {
 				reachesBot: never,
 			};
 		}
-		case "PageAddress":
-			return { reachesProject: never, reachesChat: never, reachesBot: never };
 	}
 }
 

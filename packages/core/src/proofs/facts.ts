@@ -522,8 +522,6 @@ export function decideReach(
 				principal.work.chat === chat
 				? { kind: "reaches", as: { kind: "systemWork" } }
 				: hidden;
-		case "PageAddress":
-			return hidden;
 	}
 }
 
