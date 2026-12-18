@@ -19,7 +19,6 @@ import { automationOutcome, RunStatus } from "@/screens/AutomationRun.tsx";
 import { ProblemMark } from "@/shell/attention-dot.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { DirectoryGroup, DirectoryPage, DirectoryRow } from "@/shell/Page.tsx";
-import { EmptyState } from "@/ui/patterns/empty-state.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { PageAddButton } from "@/ui/primitives/page-actions.tsx";
 import { Text } from "@/ui/primitives/typography.tsx";
@@ -43,37 +42,30 @@ export function AutomationsPage({
 }) {
 	const list = useListedAutomations(owner);
 	const automations = list.automations ?? [];
-	const name = ownerName(owner);
 	const chosen = selectedAutomationId !== undefined || making;
-	const newAutomation = resourcePermissions(owner).manageAutomations && (
-		<PageAddButton render={ownerLink(owner, { page: "newAutomation" })}>
-			New automation
-		</PageAddButton>
-	);
-	const none = list.automations?.length === 0;
+	const empty = !list.isError && list.automations?.length === 0;
 	return (
 		<div className="flex min-h-0 min-w-0 flex-1">
 			<DirectoryPage
 				hidden={chosen}
 				title="Automations"
 				place={{ kind: "owner", owner }}
-				actions={newAutomation}
+				empty={empty && emptyAutomations(owner)}
+				actions={
+					resourcePermissions(owner).manageAutomations && (
+						<PageAddButton empty={empty} render={ownerLink(owner, { page: "newAutomation" })}>
+							New automation
+						</PageAddButton>
+					)
+				}
 			>
-				{none ? (
-					<NoAutomations
-						title={`No automations for ${name} yet`}
-						ownerName={name}
-						canCreate={resourcePermissions(owner).manageAutomations}
-					/>
-				) : (
-					<>
-						{list.isError && <Alert variant="destructive">Automations couldn't be loaded.</Alert>}
-						<DirectoryGroup>
-							{automations.map((row) => (
-								<AutomationRow key={row.automation.id} row={row} owner={owner} />
-							))}
-						</DirectoryGroup>
-					</>
+				{list.isError && <Alert variant="destructive">Automations couldn't be loaded.</Alert>}
+				{automations.length > 0 && (
+					<DirectoryGroup>
+						{automations.map((row) => (
+							<AutomationRow key={row.automation.id} row={row} owner={owner} />
+						))}
+					</DirectoryGroup>
 				)}
 			</DirectoryPage>
 			<div className={cn("flex min-w-0 flex-1 flex-col", !chosen && "hidden")}>{children}</div>
@@ -142,22 +134,21 @@ export function useListedAutomations(owner: ResourceOwner): {
 }
 
 /** Explain how automations work before the first one has been created. */
-export function NoAutomations({
-	title,
-	ownerName,
-	canCreate,
-}: {
-	title: string;
-	ownerName: string;
-	canCreate: boolean;
-}) {
-	return (
-		<EmptyState title={title} icon={<RefreshCcw strokeWidth={1.75} />}>
-			An automation runs on a timetable, or when a webhook or a GitHub event arrives, and posts what
-			it did to its own feed.
-			{!canCreate && <> Ask someone who manages {ownerName} to set one up.</>}
-		</EmptyState>
-	);
+export function emptyAutomations(owner: ResourceOwner) {
+	const name = ownerName(owner);
+	return {
+		title: `No automations for ${name} yet`,
+		icon: <RefreshCcw strokeWidth={1.75} />,
+		description: (
+			<>
+				An automation runs on a timetable, or when a webhook or a GitHub event arrives, and posts
+				what it did to its own feed.
+				{!resourcePermissions(owner).manageAutomations && (
+					<> Ask someone who manages {name} to set one up.</>
+				)}
+			</>
+		),
+	};
 }
 
 /** Open the automation or its feed. Its menu acts on that automation independently of the link. */

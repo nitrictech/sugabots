@@ -786,9 +786,7 @@ describe("the sidebar", () => {
 		});
 		const { router } = mount("/suga/bots");
 
-		const yours = await screen.findByRole("list", { name: "Yours" });
-		expect(within(yours).queryByRole("link")).toBeNull();
-		fireEvent.click(within(yours).getByRole("button", { name: "New Personal Assistant" }));
+		fireEvent.click(await screen.findByRole("button", { name: "New Personal Assistant" }));
 
 		await waitFor(() =>
 			expect(router.state.location.pathname).toBe(`/suga/bots/${personalAssistant.handle}`),
@@ -3024,7 +3022,7 @@ describe("project settings", () => {
 		client.api.projects.addMember.mockReturnValue(Effect.void);
 		mount(membersPage);
 
-		open(await listButton("Add members"));
+		open(await screen.findByRole("button", { name: "Add members" }));
 		fireEvent.click(await screen.findByRole("menuitem", { name: sam.name }));
 
 		await waitFor(() =>

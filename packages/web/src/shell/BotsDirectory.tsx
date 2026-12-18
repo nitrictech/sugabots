@@ -1,6 +1,6 @@
 import type { Bot } from "@sugabots/contracts";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Pin, PinOff, Plus } from "lucide-react";
+import { Bot as BotIcon, Pin, PinOff, Plus } from "lucide-react";
 import {
 	isOwnAssistant,
 	ownAssistants,
@@ -35,20 +35,48 @@ export function BotsDirectory() {
 	const newBot = useNewBot();
 	const newAssistant = useNewAssistant();
 	const bots = reachable ?? [];
+	const empty = !isPending && !error && bots.length === 0;
 	const assistants = ownAssistants(bots);
 	const rest = bots.filter((bot) => !isOwnAssistant(bot));
+	const addBot = newBot.start && (
+		<PageAddButton empty={empty} onClick={newBot.start}>
+			New bot
+		</PageAddButton>
+	);
 	return (
 		<DirectoryPage
 			title="Bots"
 			place={{ kind: "homeChild" }}
-			actions={newBot.start && <PageAddButton onClick={newBot.start}>New bot</PageAddButton>}
+			empty={
+				empty && {
+					title: "No bots yet",
+					icon: <BotIcon />,
+					description: newBot.start
+						? "Create a bot for your workspace or a Personal Assistant just for you."
+						: "Create a Personal Assistant just for you.",
+					actions: (
+						<>
+							{addBot}
+							<PageAddButton
+								empty
+								variant={newBot.start ? "outline" : "default"}
+								disabled={newAssistant.isPending}
+								onClick={newAssistant.start}
+							>
+								New Personal Assistant
+							</PageAddButton>
+						</>
+					),
+				}
+			}
+			actions={addBot}
 		>
 			{error ? <Alert variant="destructive">{failureMessage(error)}</Alert> : null}
 			{pin.error ? <Alert variant="destructive">{failureMessage(pin.error)}</Alert> : null}
 			{newAssistant.error ? (
 				<Alert variant="destructive">{failureMessage(newAssistant.error)}</Alert>
 			) : null}
-			{!isPending && !error && (
+			{!isPending && !error && !empty && (
 				<DirectoryGroup heading="Yours">
 					{assistants.map((bot) => (
 						<BotRow key={bot.id} bot={bot} />
@@ -66,8 +94,8 @@ export function BotsDirectory() {
 					/>
 				</DirectoryGroup>
 			)}
-			{!isPending && !error && rest.length === 0 ? (
-				<EmptyState title={assistants.length > 0 ? "No other bots yet" : "No bots yet"}>
+			{!isPending && !error && assistants.length > 0 && rest.length === 0 ? (
+				<EmptyState title="No other bots yet">
 					{newBot.start && "Use New bot to make one."}
 				</EmptyState>
 			) : (

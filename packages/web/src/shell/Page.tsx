@@ -11,6 +11,7 @@ import {
 	OwnerPageCrumb,
 } from "@/shell/BotCrumb.tsx";
 import { SidebarToggle } from "@/shell/SidebarToggle.tsx";
+import { EmptyState } from "@/ui/patterns/empty-state.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { Item } from "@/ui/primitives/item.tsx";
 import { Row, Stack } from "@/ui/primitives/layout.tsx";
@@ -65,6 +66,7 @@ function pageNavigation(place: PagePlace, current?: string) {
 /** Navigation stays in place while the title and content scroll together. */
 export function Page({
 	label,
+	empty,
 	hidden,
 	children,
 	...header
@@ -74,6 +76,15 @@ export function Page({
 	 * too, as a project's Bots is the icon rail's: "Revenue's bots".
 	 */
 	label?: string;
+	/** Only for a collection with no items. Keep the regular title when a filter has no matches. */
+	empty?:
+		| false
+		| {
+				title: string;
+				icon: ReactNode;
+				description?: ReactNode;
+				actions?: ReactNode;
+		  };
 	/** Preserve the list’s filter and scroll position while a local step is open. */
 	hidden?: boolean;
 	children: ReactNode;
@@ -87,25 +98,45 @@ export function Page({
 			<PageHeader {...header} />
 			<div className="tab-bar-clearance min-h-0 flex-1 overflow-y-auto md:scroll-gutter-centered">
 				<div className="mx-auto flex min-h-above-tab-bar w-full max-w-3xl flex-col pt-6">
-					<div className="px-4">
-						<Heading level={1} variant="page" className="wrap-anywhere">
-							{header.title}
-						</Heading>
-					</div>
+					{!empty && (
+						<div className="px-4">
+							<Heading level={1} variant="page" className="wrap-anywhere">
+								{header.title}
+							</Heading>
+						</div>
+					)}
 					{children}
+					{empty && (
+						<EmptyState
+							page="directory"
+							title={empty.title}
+							icon={empty.icon}
+							actions={empty.actions}
+						>
+							{empty.description}
+						</EmptyState>
+					)}
 				</div>
 			</div>
 		</section>
 	);
 }
 
-/** List actions sit beside the filter or summary on desktop and opposite Back on a phone. */
+/** A first item is created from the empty state. Otherwise use the desktop toolbar or phone header. */
 export function DirectoryPage({
 	actions,
+	empty,
 	toolbar,
 	children,
 	...page
 }: ComponentProps<typeof Page> & { toolbar?: ReactNode }) {
+	if (empty) {
+		return (
+			<Page {...page} empty={{ ...empty, actions: empty.actions ?? actions }}>
+				<div className="px-4">{children}</div>
+			</Page>
+		);
+	}
 	return (
 		<Page {...page} actions={actions && <div className="md:hidden">{actions}</div>}>
 			<DirectoryBody>

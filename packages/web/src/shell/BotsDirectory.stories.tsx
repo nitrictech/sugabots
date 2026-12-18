@@ -57,9 +57,8 @@ export const AssistantCreationErrorOnPhone = meta.story({
 	},
 	render: () => <StoryApp path={`/${storyWorkspace.slug}/bots`} />,
 	play: async ({ canvas, userEvent }) => {
-		const yours = await canvas.findByRole("list", { name: "Yours" });
-		await expect(within(yours).queryByRole("link")).toBeNull();
-		const create = within(yours).getByRole("button", { name: "New Personal Assistant" });
+		await canvas.findByRole("heading", { level: 1, name: "No bots yet" });
+		const create = canvas.getByRole("button", { name: "New Personal Assistant" });
 		const { width, height } = create.getBoundingClientRect();
 		await expect(Math.min(width, height)).toBeGreaterThanOrEqual(44);
 		await userEvent.click(create);

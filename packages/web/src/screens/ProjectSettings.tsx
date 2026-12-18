@@ -5,7 +5,7 @@ import {
 	type ProjectVisibility,
 } from "@sugabots/contracts";
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
-import { Minus } from "lucide-react";
+import { Bot as BotIcon, Minus, Users } from "lucide-react";
 import { useId, useState } from "react";
 import { useLeave } from "@/lib/back-navigation.ts";
 import { useBots } from "@/lib/bots.ts";
@@ -263,29 +263,39 @@ function ProjectBots({ project }: { project: Project }) {
 				canBeInProject(bot, { private: project.visibility === "private" }) &&
 				!inProject.has(bot.id),
 		) ?? [];
-	const count = bots.data?.length ?? 0;
+	const empty = bots.isSuccess && bots.data.length === 0;
 	return (
 		<DirectoryPage
 			title="Bots"
+			empty={
+				empty && {
+					title: "No bots in this project yet",
+					icon: <BotIcon />,
+					description: "Bots added to the project can answer when someone mentions them in a chat.",
+				}
+			}
 			toolbar={
 				bots.data && (
 					<Text size="sm" tone="muted">
-						{count
-							? `${formatCount(count, "bot", "bots")} in ${project.name}`
-							: "No bots in this project yet"}
+						{formatCount(bots.data.length, "bot", "bots")} in {project.name}
 					</Text>
 				)
 			}
 			label={`${project.name}'s bots`}
 			place={{ kind: "owner", owner: { project }, under: "settings" }}
 			actions={
-				may && (
+				may &&
+				bots.data && (
 					<BotPicker
 						bots={addable}
 						onChoose={(bot) => place.mutate({ botId: bot.id, added: true })}
 						disabled={place.isPending}
 						empty="Every bot you can add is here."
-						trigger={<PageAddButton aria-label="Add bot">Add bot</PageAddButton>}
+						trigger={
+							<PageAddButton empty={empty} aria-label="Add bot">
+								Add bot
+							</PageAddButton>
+						}
 					/>
 				)
 			}
@@ -293,30 +303,32 @@ function ProjectBots({ project }: { project: Project }) {
 			{place.error && <Alert variant="destructive">{failureMessage(place.error)}</Alert>}
 			{bots.error && <Alert variant="destructive">{failureMessage(bots.error)}</Alert>}
 
-			<DirectoryGroup>
-				{bots.data?.map((bot) => (
-					<DirectoryRow
-						key={bot.id}
-						icon={<BotAvatar color={bot.color} eyes={bot.eyes} shape={bot.shape} size={24} />}
-						render={<Link {...botSettingsLink(bot)} />}
-						name={bot.name}
-						details={bot.id === project.leadBotId ? "Lead bot" : bot.description}
-						actions={
-							may &&
-							bot.id !== project.leadBotId && (
-								<IconButton
-									variant="destructive"
-									label={`Remove ${bot.name}`}
-									disabled={place.isPending}
-									onClick={() => place.mutate({ botId: bot.id, added: false })}
-								>
-									<Minus size={13} strokeWidth={2.6} />
-								</IconButton>
-							)
-						}
-					/>
-				))}
-			</DirectoryGroup>
+			{!empty && (
+				<DirectoryGroup>
+					{bots.data?.map((bot) => (
+						<DirectoryRow
+							key={bot.id}
+							icon={<BotAvatar color={bot.color} eyes={bot.eyes} shape={bot.shape} size={24} />}
+							render={<Link {...botSettingsLink(bot)} />}
+							name={bot.name}
+							details={bot.id === project.leadBotId ? "Lead bot" : bot.description}
+							actions={
+								may &&
+								bot.id !== project.leadBotId && (
+									<IconButton
+										variant="destructive"
+										label={`Remove ${bot.name}`}
+										disabled={place.isPending}
+										onClick={() => place.mutate({ botId: bot.id, added: false })}
+									>
+										<Minus size={13} strokeWidth={2.6} />
+									</IconButton>
+								)
+							}
+						/>
+					))}
+				</DirectoryGroup>
+			)}
 		</DirectoryPage>
 	);
 }
@@ -335,14 +347,24 @@ function Members({ project }: { project: Project }) {
 	const session = useSession();
 	const isYou = (memberId: string) => memberId === session.member?.id;
 	const pending = remove.isPending || leave.isPending;
+	const empty = members.isSuccess && members.data.length === 0;
 	return (
 		<DirectoryPage
 			title="Members"
+			empty={
+				empty && {
+					title: "Nobody is in this project yet",
+					icon: <Users />,
+					description: "Members can join the project’s chats and work with its bots.",
+				}
+			}
 			label={`${project.name}'s members`}
 			place={{ kind: "owner", owner: { project }, under: "settings" }}
 			actions={
-				project.permissions.manageMembers && (
+				project.permissions.manageMembers &&
+				members.data && (
 					<AddMembersMenu
+						empty={empty}
 						workspaceId={project.workspaceId}
 						present={members.data}
 						onAdd={(memberId) => invite.mutate({ memberId, member: true })}
@@ -356,7 +378,6 @@ function Members({ project }: { project: Project }) {
 				layout="directory"
 				workspaceId={project.workspaceId}
 				members={members}
-				emptyLabel="Nobody is in this project yet"
 				mayRemove={(member) =>
 					isYou(member.memberId)
 						? project.permissions.leave

@@ -70,7 +70,7 @@ Use the same pattern for the same task across the app. Import its building block
 | Form rows | Put `FieldDescription` below `FieldLabel` in `FieldContent`. Connect help and errors to the control with `aria-describedby`. Keep a labeled `Switch` in the row for an on/off setting. [Field examples](primitives/combinations/field.stories.tsx) |
 | Compare records by column | Put `Table` in `Card` with a `CardTitle` and a labeled small outline button in `CardAction`. Use medium-weight names and muted details. [Table example](primitives/combinations/card.stories.tsx) |
 | Browse a list by name or group | Use an open list of `Item` links when members scan names and open individual entries. Separate rows with space. For groups such as Today and Yesterday, see [Grouped lists](#grouped-lists). |
-| Empty page | Center [EmptyState](http://localhost:6006/?path=/docs/patterns-empty-state--docs) with a title, a brief explanation and an action that gives the member a next step. |
+| Empty page | Center [EmptyState](http://localhost:6006/?path=/docs/patterns-empty-state--docs) with a title, a brief explanation and an action the member can take. For an empty directory, the visible title is the page’s h1. |
 | Create an automation or connector | Open a full-page form from each list. |
 | New project | Use [DialogForm](http://localhost:6006/?path=/docs/patterns-dialog-form--docs) with one `FieldGroup` and labels above their fields. Use [ChoiceCards](patterns/choice-cards.tsx) for who can join and [ProjectColorPicker](../shell/AvatarPicker.tsx) for the same palette as project settings. |
 | Confirm a destructive action | Use [DeleteDialog](http://localhost:6006/?path=/docs/patterns-delete-dialog--docs). Explain the consequence, name the action and let Cancel take focus. |
@@ -90,7 +90,8 @@ Use the same pattern for the same task across the app. Import its building block
 
 See [Files](http://localhost:6006/?path=/story/views-files--list) and [long names on a phone](http://localhost:6006/?path=/story/views-files--long-names-on-a-phone) in Storybook. The [Files screen](../screens/Files.tsx) composes the list from existing primitives.
 
-- Use `DirectoryPage` for a list with a creation action. Pass the filter or summary as `toolbar` and the trigger as `actions`. The toolbar sits below the page title. CSS shows the desktop trigger beside the filter and the phone trigger opposite Back. Keep shared state and file inputs outside the triggers. Leave creation available when the list is empty.
+- Use `DirectoryPage` for a list with a creation action. Pass the filter or summary as `toolbar` and the trigger as `actions`. The toolbar sits below the page title. CSS shows the desktop trigger beside the filter and the phone trigger opposite Back. Keep shared state and file inputs outside the triggers.
+- When the whole collection has loaded with no items, pass its icon, title and description as `empty`. The page centers the action below the explanation. Set `empty` on `PageAddButton` to show its full label at every width. Keep the usual title and controls when a filter finds no matches or another group still has items.
 - Use `DirectoryGroup` and `DirectoryRow` for grouped lists. Keep independent actions and alerts outside the row's link.
 - Use `Stack gap={6}` between groups. Put each level-two `Heading` and a flexible `Separator` side by side in a `Row`. Name the `ul` with `aria-labelledby` pointing to the heading. Omit empty groups when filtering.
 - In Files, keep Today and Yesterday above rows that show only a time. Show Earlier only after another visible group. When [only older files](http://localhost:6006/?path=/story/views-files--only-older-files) remain, including after filtering, put the dated rows directly below the filter.

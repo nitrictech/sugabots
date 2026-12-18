@@ -316,6 +316,7 @@ export const FilterWithNoMatches = meta.story({
 	play: async ({ canvas, userEvent }) => {
 		await userEvent.type(canvas.getByRole("searchbox", { name: "Filter files" }), "budget");
 		await expect(await canvas.findByRole("status")).toHaveTextContent("No files match “budget”");
+		await expect(canvas.getByRole("heading", { level: 1, name: "Files" })).toBeVisible();
 		await expect(fileRows(canvas)).toHaveLength(0);
 	},
 });
@@ -507,8 +508,13 @@ export const Empty = meta.story({
 		<FileListView owner={{ project: revenue }} files={[]} now={now} newFile={newFile} />
 	),
 	play: async ({ canvas, userEvent }) => {
-		await expect(canvas.getByText(`No files from ${revenue.name} yet`)).toBeVisible();
-		await userEvent.click(canvas.getByRole("button", { name: "New file" }));
+		const heading = canvas.getByRole("heading", { level: 1 });
+		await expect(heading).toHaveTextContent(`No files from ${revenue.name} yet`);
+		const action = canvas.getByRole("button", { name: "New file" });
+		await expect(action.getBoundingClientRect().top).toBeGreaterThan(
+			heading.getBoundingClientRect().bottom,
+		);
+		await userEvent.click(action);
 		await userEvent.click(await screen.findByRole("menuitem", { name: "Slide deck" }));
 		await expect(createFile).toHaveBeenCalledWith("slides");
 	},

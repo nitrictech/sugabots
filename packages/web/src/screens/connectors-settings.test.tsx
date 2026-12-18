@@ -94,13 +94,12 @@ async function openIndividualTools() {
 
 /** The bot's Connectors page, once it has loaded. */
 async function showConnectors() {
-	await screen.findByRole("heading", { name: "Connectors" });
+	await screen.findByRole("region", { name: "Connectors" });
 }
 
 /** Opens Add connector, and the page it opens. */
 async function openAdd() {
-	const controls = await screen.findByRole("group", { name: "List controls" });
-	fireEvent.click(await within(controls).findByRole("link", { name: "Add connector" }));
+	fireEvent.click(await screen.findByRole("link", { name: "Add connector" }));
 	return screen.findByRole("region", { name: "Add connector" });
 }
 

@@ -69,7 +69,7 @@ const ADD_ON_PHONE = cn(FLOATING_ON_PHONE, "max-md:border-0 max-md:p-0");
 
 /**
  * Use the primary action for a list and outline for a group within a page.
- * On phones both use a 44px plus with an accessible name and a tooltip.
+ * In an empty state, keep the full label at every width. Otherwise phones use a 44px plus.
  * While pending, the spinner replaces the plus.
  * With `menu`, it opens the DropdownMenu around it. As another trigger's `render`, such as a
  * ComboboxTrigger's, it takes that trigger's props and ref.
@@ -78,22 +78,24 @@ const ADD_ON_PHONE = cn(FLOATING_ON_PHONE, "max-md:border-0 max-md:p-0");
  */
 export function PageAddButton({
 	children,
+	empty = false,
 	variant = "default",
 	menu = false,
 	pending = false,
 	render,
 	...props
-}: { children: ReactNode; variant?: "default" | "outline" } & (
+}: { children: ReactNode; empty?: boolean; variant?: "default" | "outline" } & (
 	| (Omit<
 			ComponentProps<typeof Button>,
 			"children" | "className" | "variant" | "size" | "render"
 	  > & { menu?: boolean; render?: never; pending?: boolean })
 	| { render: ReactElement; menu?: never; onClick?: never; disabled?: never; pending?: never }
 )) {
+	const className = empty ? "max-md:min-h-11" : ADD_ON_PHONE;
 	const label = (
 		<>
-			{pending ? <Spinner aria-hidden /> : <Plus aria-hidden />}
-			<span className="max-md:sr-only">{children}</span>
+			{pending ? <Spinner aria-hidden /> : !empty && <Plus aria-hidden />}
+			<span className={empty ? undefined : "max-md:sr-only"}>{children}</span>
 		</>
 	);
 	const disabled = pending || props.disabled;
@@ -104,29 +106,29 @@ export function PageAddButton({
 			{...props}
 			aria-busy={pending || undefined}
 			disabled={disabled}
-			className={ADD_ON_PHONE}
+			className={className}
 		>
 			{label}
 		</Button>
 	);
+	const trigger = render ? (
+		// Use the link itself so a screen reader announces it as a link.
+		<TooltipTrigger render={render} className={buttonVariants({ variant, className })}>
+			{label}
+		</TooltipTrigger>
+	) : (
+		<TooltipTrigger
+			render={menu ? <DropdownMenuTrigger disabled={disabled} render={button} /> : button}
+		/>
+	);
 	return (
 		<Tooltip>
-			{render ? (
-				// The link itself, not Base UI's Button, which would announce it as a button.
-				<TooltipTrigger
-					render={render}
-					className={buttonVariants({ variant, className: ADD_ON_PHONE })}
-				>
-					{label}
-				</TooltipTrigger>
-			) : (
-				<TooltipTrigger
-					render={menu ? <DropdownMenuTrigger disabled={disabled} render={button} /> : button}
-				/>
+			{trigger}
+			{!empty && (
+				<TooltipContent side="bottom" className="md:hidden">
+					{children}
+				</TooltipContent>
 			)}
-			<TooltipContent side="bottom" className="md:hidden">
-				{children}
-			</TooltipContent>
 		</Tooltip>
 	);
 }

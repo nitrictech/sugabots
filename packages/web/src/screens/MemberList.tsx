@@ -17,7 +17,6 @@ import {
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { RowValue } from "@/ui/primitives/list-row.tsx";
 import { PageAddButton, usePageMenu } from "@/ui/primitives/page-actions.tsx";
-import { Text } from "@/ui/primitives/typography.tsx";
 
 /*
  * The members of a project or a private bot, as their settings list them,
@@ -53,12 +52,8 @@ export function MemberRows({
 	pending,
 	error,
 }: {
-	/** A directory is a standalone list. Settings rows go inside the caller's SettingsGroup. */
-	layout: "settings" | "directory";
 	workspaceId: string;
 	members: { data?: readonly ListedMember[]; isError: boolean; error: unknown };
-	/** Said when there is nobody. */
-	emptyLabel: string;
 	mayRemove: (member: ListedMember) => boolean;
 	/** The Remove button's name for `member`. */
 	removeLabel: (member: ListedMember) => string;
@@ -66,7 +61,7 @@ export function MemberRows({
 	onRemove: (member: ListedMember) => Promise<unknown>;
 	pending: boolean;
 	error: unknown;
-}) {
+} & ({ layout: "settings"; emptyLabel: string } | { layout: "directory"; emptyLabel?: never })) {
 	const memberships = useMemberships(workspaceId);
 	const session = useSession();
 	// The member asked about, kept while the confirmation closes so its words stay put.
@@ -136,11 +131,7 @@ export function MemberRows({
 				) : (
 					rows
 				)
-			) : rows?.length === 0 ? (
-				<Text tone="muted" size="sm">
-					{emptyLabel}
-				</Text>
-			) : (
+			) : rows?.length === 0 ? null : (
 				<DirectoryGroup>{rows}</DirectoryGroup>
 			)}
 			<DeleteDialog
@@ -164,6 +155,7 @@ export function MemberRows({
  * Show failures below the button.
  */
 export function AddMembersMenu({
+	empty,
 	variant,
 	workspaceId,
 	present,
@@ -171,6 +163,7 @@ export function AddMembersMenu({
 	pending,
 	error,
 }: {
+	empty?: boolean;
 	variant?: ComponentProps<typeof PageAddButton>["variant"];
 	workspaceId: string;
 	/** Who is in it already, whom the menu leaves out. */
@@ -186,7 +179,7 @@ export function AddMembersMenu({
 	return (
 		<div className="flex flex-col items-end gap-2">
 			<DropdownMenu {...menu}>
-				<PageAddButton variant={variant} disabled={pending} menu>
+				<PageAddButton empty={empty} variant={variant} disabled={pending} menu>
 					Add members
 				</PageAddButton>
 				<DropdownMenuContent align="end" className="min-w-52">

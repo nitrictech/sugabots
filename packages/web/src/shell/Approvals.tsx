@@ -45,6 +45,8 @@ export function Approvals() {
 	const waiting = approvals.data?.waiting ?? [];
 	const answered = approvals.data?.answered ?? [];
 	const hasResolved = answered.length > 0;
+	const empty = approvals.isSuccess && waiting.length === 0 && !hasResolved;
+	const description = "Bots ask here before they do anything you need to allow.";
 	const [showAll, setShowAll] = useState(false);
 	const answeredShown = showAll ? answered : answered.slice(0, ANSWERED_SHOWN);
 	const firstOlder = useRef<HTMLAnchorElement>(null);
@@ -57,6 +59,7 @@ export function Approvals() {
 	return (
 		<Page
 			title="Approvals"
+			empty={empty && { title: "Nothing waiting on you", icon: <Bell />, description }}
 			place={{ kind: "tab" }}
 			actions={
 				<Tooltip>
@@ -78,71 +81,68 @@ export function Approvals() {
 				</Tooltip>
 			}
 		>
-			<DirectoryBody>
-				{approvals.isPending && (
-					<Stack role="status" aria-label="Loading approvals" gap={3}>
-						<Skeleton aria-hidden className="h-4 w-28" />
-						<Skeleton aria-hidden className="h-44" />
-					</Stack>
-				)}
-				{approvals.isError && (
-					<Alert variant="destructive">
-						<Row wrap gap={2} justify="between">
-							<AlertTitle>Couldn't load approvals.</AlertTitle>
-							<Button
-								variant="secondary"
-								size="sm"
-								disabled={approvals.isFetching}
-								onClick={() => void approvals.refetch()}
-							>
-								Try again
-							</Button>
-						</Row>
-					</Alert>
-				)}
-				{approvals.isSuccess && waiting.length === 0 && (
-					<EmptyState
-						title="Nothing waiting on you"
-						icon={!hasResolved && <Bell />}
-						compact={hasResolved}
-						page={hasResolved ? undefined : "min"}
-					>
-						Bots ask here before they do anything you need to allow.
-					</EmptyState>
-				)}
-				{approvals.isSuccess && waiting.length > 0 && (
-					<section aria-labelledby={waitingHeading} className="flex flex-col gap-2.5">
-						<Heading level={2} variant="section" id={waitingHeading} className="mx-0.5">
-							Waiting on you
-						</Heading>
-						<ul className="flex flex-col gap-3">
-							{waiting.map((request) => (
-								<li key={request.call.id}>
-									<WaitingCard request={request} />
-								</li>
-							))}
-						</ul>
-					</section>
-				)}
-				{approvals.isSuccess && hasResolved && (
-					<DirectoryGroup heading="Resolved">
-						{answeredShown.map((request, index) => (
-							<ResolvedRow
-								key={request.call.id}
-								request={request}
-								ref={index === ANSWERED_SHOWN ? firstOlder : undefined}
-							/>
-						))}
-						{answered.length > answeredShown.length && (
-							<li className="flex justify-center">
-								<Button variant="ghost" onClick={() => setShowAll(true)}>
-									Show {answered.length - answeredShown.length} more
+			{!empty && (
+				<DirectoryBody>
+					{approvals.isPending && (
+						<Stack role="status" aria-label="Loading approvals" gap={3}>
+							<Skeleton aria-hidden className="h-4 w-28" />
+							<Skeleton aria-hidden className="h-44" />
+						</Stack>
+					)}
+					{approvals.isError && (
+						<Alert variant="destructive">
+							<Row wrap gap={2} justify="between">
+								<AlertTitle>Couldn't load approvals.</AlertTitle>
+								<Button
+									variant="secondary"
+									size="sm"
+									disabled={approvals.isFetching}
+									onClick={() => void approvals.refetch()}
+								>
+									Try again
 								</Button>
-							</li>
-						)}
-					</DirectoryGroup>
-				)}
-			</DirectoryBody>
+							</Row>
+						</Alert>
+					)}
+					{approvals.isSuccess && waiting.length === 0 && hasResolved && (
+						<EmptyState title="Nothing waiting on you" compact>
+							{description}
+						</EmptyState>
+					)}
+					{approvals.isSuccess && waiting.length > 0 && (
+						<section aria-labelledby={waitingHeading} className="flex flex-col gap-2.5">
+							<Heading level={2} variant="section" id={waitingHeading} className="mx-0.5">
+								Waiting on you
+							</Heading>
+							<ul className="flex flex-col gap-3">
+								{waiting.map((request) => (
+									<li key={request.call.id}>
+										<WaitingCard request={request} />
+									</li>
+								))}
+							</ul>
+						</section>
+					)}
+					{approvals.isSuccess && hasResolved && (
+						<DirectoryGroup heading="Resolved">
+							{answeredShown.map((request, index) => (
+								<ResolvedRow
+									key={request.call.id}
+									request={request}
+									ref={index === ANSWERED_SHOWN ? firstOlder : undefined}
+								/>
+							))}
+							{answered.length > answeredShown.length && (
+								<li className="flex justify-center">
+									<Button variant="ghost" onClick={() => setShowAll(true)}>
+										Show {answered.length - answeredShown.length} more
+									</Button>
+								</li>
+							)}
+						</DirectoryGroup>
+					)}
+				</DirectoryBody>
+			)}
 		</Page>
 	);
 }

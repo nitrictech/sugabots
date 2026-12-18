@@ -421,13 +421,21 @@ export function FileListView({
 		setDialog({ action, file, open: true, opening: openings.current });
 	}
 	const closeDialog = () => setDialog((shown) => shown && { ...shown, open: false });
+	const empty = Array.isArray(files) && files.length === 0;
 	const directory = (
 		<DirectoryPage
 			title="Files"
+			empty={
+				empty && {
+					title: `No files from ${ownerName(owner)} yet`,
+					icon: <FolderOpen strokeWidth={1.75} />,
+					description: "Documents, slide decks and files shared in chats appear here.",
+				}
+			}
 			place={{ kind: "owner", owner }}
 			actions={
 				newFile && (
-					<PageAddButton menu pending={Boolean(newFile.creating)}>
+					<PageAddButton empty={empty} menu pending={Boolean(newFile.creating)}>
 						New file
 					</PageAddButton>
 				)
@@ -454,14 +462,7 @@ export function FileListView({
 						<EmptyTitle>Loading files…</EmptyTitle>
 					</EmptyHeader>
 				</Empty>
-			) : files.length === 0 ? (
-				<EmptyState
-					title={`No files from ${ownerName(owner)} yet`}
-					icon={<FolderOpen strokeWidth={1.75} />}
-				>
-					Documents, slide decks and files shared in chats appear here.
-				</EmptyState>
-			) : search.searching && matched.size === 0 ? (
+			) : !empty && search.searching && matched.size === 0 ? (
 				<Empty role="status">
 					<EmptyHeader>
 						<EmptyTitle>{noMatchesLabel("files", search.query)}</EmptyTitle>

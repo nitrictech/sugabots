@@ -1,12 +1,12 @@
 import type { Project } from "@sugabots/contracts";
 import { Link, useNavigate } from "@tanstack/react-router";
+import { FolderOpen } from "lucide-react";
 import { failureMessage } from "@/lib/failure.ts";
 import { projectLink } from "@/lib/links.ts";
 import { useJoinProject, useProjects } from "@/lib/projects.ts";
 import { useNewProject } from "@/shell/NewProject.tsx";
 import { DirectoryGroup, DirectoryPage, DirectoryRow } from "@/shell/Page.tsx";
 import { ProjectInitial } from "@/shell/SidebarProject.tsx";
-import { EmptyState } from "@/ui/patterns/empty-state.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
 import { PageAddButton } from "@/ui/primitives/page-actions.tsx";
@@ -18,29 +18,36 @@ import { PrivateMark } from "@/ui/primitives/private-mark.tsx";
  * A + makes another.
  */
 export function ProjectsDirectory() {
-	const { data: projects, isPending, error } = useProjects();
+	const { data: projects, isSuccess, error } = useProjects();
 	const newProject = useNewProject();
 	const join = useJoinProject();
 	const navigate = useNavigate();
+	const empty = isSuccess && projects.length === 0;
 	const yours = projects?.filter((project) => project.isMember) ?? [];
 	const others = projects?.filter((project) => !project.isMember) ?? [];
 	return (
 		<DirectoryPage
 			title="Projects"
+			empty={
+				empty && {
+					title: "No projects yet",
+					icon: <FolderOpen />,
+					description: newProject.start
+						? "Share chats and files with bots and other workspace members."
+						: "Ask someone in the workspace to make one.",
+				}
+			}
 			place={{ kind: "homeChild" }}
 			actions={
-				newProject.start && <PageAddButton onClick={newProject.start}>New project</PageAddButton>
+				newProject.start && (
+					<PageAddButton empty={empty} onClick={newProject.start}>
+						New project
+					</PageAddButton>
+				)
 			}
 		>
 			{error && <Alert variant="destructive">{failureMessage(error)}</Alert>}
 			{join.error && <Alert variant="destructive">{failureMessage(join.error)}</Alert>}
-			{!isPending && projects?.length === 0 && (
-				<EmptyState title="No projects yet">
-					{newProject.start
-						? "Use New project to make the first one."
-						: "Ask someone in the workspace to make one."}
-				</EmptyState>
-			)}
 			{yours.length > 0 && (
 				<DirectoryGroup heading="Yours">
 					{yours.map((project) => (

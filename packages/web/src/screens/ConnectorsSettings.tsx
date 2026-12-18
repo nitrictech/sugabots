@@ -12,7 +12,7 @@ import {
 } from "@sugabots/contracts";
 import { isApiFailure } from "@sugabots/sdk";
 import { cn } from "cn";
-import { ArrowUpRight, ChevronDown, CircleCheck, Code, Globe, Wrench } from "lucide-react";
+import { ArrowUpRight, ChevronDown, CircleCheck, Code, Globe } from "lucide-react";
 import { type FormEvent, useId, useLayoutEffect, useRef, useState } from "react";
 import {
 	bearerAuthorization,
@@ -99,7 +99,7 @@ export function ConnectorsSettings({
 	const listed = connectors.data;
 
 	if (listed.length === 0) {
-		// A row rather than NoConnectors, which fills the page: its bots' own may be listed below.
+		// A project can still list its bots' connectors below this row.
 		return (
 			<SettingsGroup label={"project" in owner ? `${ownerName(owner)}'s own` : undefined}>
 				<SettingsRow
@@ -119,21 +119,6 @@ export function ConnectorsSettings({
 				<ConnectorRow key={one.id} connector={one} owner={owner} canManage={canManage} />
 			))}
 		</DirectoryGroup>
-	);
-}
-
-/** What a connector is, where a bot or project has none. */
-export function NoConnectors({ owner }: { owner: ResourceOwner }) {
-	const canManage = resourcePermissions(owner).manageConnectors;
-	return (
-		<EmptyState
-			title={`No connectors for ${ownerName(owner)} yet`}
-			icon={<Wrench strokeWidth={1.75} />}
-		>
-			A connector lets bots use another service, such as GitHub, Linear or Notion, with the access
-			you sign in with.
-			{!canManage && <> Ask someone who manages {ownerName(owner)} to add one.</>}
-		</EmptyState>
 	);
 }
 

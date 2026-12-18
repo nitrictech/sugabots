@@ -4,7 +4,7 @@ import { type ReactNode, useState } from "react";
 import { useOpenAutomationFeed } from "@/lib/chats.ts";
 import { API_DID_NOT_ANSWER } from "@/lib/failure.ts";
 import { usePanelKeys } from "@/lib/panel-keys.ts";
-import { AutomationRow, NoAutomations, useListedAutomations } from "@/shell/Automations.tsx";
+import { AutomationRow, emptyAutomations, useListedAutomations } from "@/shell/Automations.tsx";
 import { Stage, StageClose, type StageParent } from "@/shell/Stage.tsx";
 import { EmptyState } from "@/ui/patterns/empty-state.tsx";
 import { IconTile } from "@/ui/primitives/icon-tile.tsx";
@@ -88,56 +88,56 @@ export function AutomationsStage({
 		);
 	}
 	return (
-		<Stage
-			// Its own, apart from a new one's, so each takes the focus as it opens.
-			key="list"
-			label={title}
-			icon={mark}
+		<AutomationList
 			title={title}
-			actions={
-				bot.permissions.resources.manageAutomations && (
-					<PageAddButton onClick={() => onViewChange({ kind: "new" })}>
-						New automation
-					</PageAddButton>
-				)
-			}
+			icon={mark}
+			bot={bot}
+			onViewChange={onViewChange}
 			onClose={onClose}
-		>
-			<AutomationList
-				bot={bot}
-				onOpen={(automationId) => onViewChange({ kind: "automation", automationId })}
-			/>
-		</Stage>
+		/>
 	);
 }
 
-/** The bot's automations, each with how it stands, which opens it; with none, how one is made. */
-function AutomationList({ bot, onOpen }: { bot: Bot; onOpen: (automationId: string) => void }) {
+function AutomationList({
+	title,
+	icon,
+	bot,
+	onViewChange,
+	onClose,
+}: Pick<AutomationsStageProps, "bot" | "onViewChange" | "onClose"> & {
+	title: string;
+	icon: ReactNode;
+}) {
 	const list = useListedAutomations({ bot });
-	if (list.isError) {
-		return <EmptyState title="Couldn't load these automations">{API_DID_NOT_ANSWER}</EmptyState>;
-	}
-	if (list.automations?.length === 0) {
-		return (
-			<NoAutomations
-				title={`No automations for ${bot.name} yet`}
-				ownerName={bot.name}
-				canCreate={bot.permissions.resources.manageAutomations}
-			/>
-		);
-	}
+	const empty = !list.isError && list.automations?.length === 0 && emptyAutomations({ bot });
+	const add = bot.permissions.resources.manageAutomations && (
+		<PageAddButton empty={!!empty} onClick={() => onViewChange({ kind: "new" })}>
+			New automation
+		</PageAddButton>
+	);
+	const open = (automationId: string) => onViewChange({ kind: "automation", automationId });
 	return (
-		<ul className="m-0 flex min-h-0 flex-1 list-none flex-col gap-0.5 overflow-y-auto p-0">
-			{list.automations?.map((row) => (
-				<AutomationRow
-					key={row.automation.id}
-					row={row}
-					owner={{ bot }}
-					render={<button type="button" onClick={() => onOpen(row.automation.id)} />}
-					onDuplicated={(copy) => onOpen(copy.id)}
-				/>
-			))}
-		</ul>
+		<Stage label={title} icon={icon} title={title} actions={!empty && add} onClose={onClose}>
+			{list.isError ? (
+				<EmptyState title="Couldn't load these automations">{API_DID_NOT_ANSWER}</EmptyState>
+			) : empty ? (
+				<EmptyState title={empty.title} icon={empty.icon} actions={add}>
+					{empty.description}
+				</EmptyState>
+			) : (
+				<ul className="m-0 flex min-h-0 flex-1 list-none flex-col gap-0.5 overflow-y-auto p-0">
+					{list.automations?.map((row) => (
+						<AutomationRow
+							key={row.automation.id}
+							row={row}
+							owner={{ bot }}
+							render={<button type="button" onClick={() => open(row.automation.id)} />}
+							onDuplicated={(copy) => open(copy.id)}
+						/>
+					))}
+				</ul>
+			)}
+		</Stage>
 	);
 }
 
