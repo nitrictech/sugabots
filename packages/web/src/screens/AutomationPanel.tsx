@@ -22,7 +22,6 @@ import {
 	DialogFormHeader,
 } from "@/ui/patterns/dialog-form.tsx";
 import { SettingsGroup } from "@/ui/patterns/settings-page.tsx";
-import { Tip } from "@/ui/patterns/tip.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
 import { Dialog, DialogTrigger } from "@/ui/primitives/dialog.tsx";
@@ -31,6 +30,7 @@ import { ListRow } from "@/ui/primitives/list-row.tsx";
 import { OverflowFade } from "@/ui/primitives/overflow-fade.tsx";
 import { Surface } from "@/ui/primitives/surface.tsx";
 import { Switch } from "@/ui/primitives/switch.tsx";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/primitives/tooltip.tsx";
 import { Heading, Text } from "@/ui/primitives/typography.tsx";
 import { useCommittedDraft } from "@/ui/primitives/use-committed-draft.ts";
 import { InstructionsField, type PlacedAutomation } from "./AutomationEditor.tsx";
@@ -169,18 +169,25 @@ export function AutomationPanel({
 			: "Only someone who may change this automation can turn it on or off.";
 	const toggleHeldReasonId = useId();
 	const stateSwitch = (
-		<Tip label={active ? "Pause automation" : "Resume automation"} side="top" disabled={!mayToggle}>
-			{/* On a wrapper, because a disabled switch receives no pointer events. */}
-			<span className="inline-flex shrink-0">
-				<Switch
-					aria-label="Automation on"
-					aria-describedby={toggleHeldReason && toggleHeldReasonId}
-					checked={active}
-					disabled={!mayToggle || pending}
-					onCheckedChange={(on) => void control(() => controls.setPaused(!on))}
-				/>
-			</span>
-		</Tip>
+		<Tooltip disabled={!mayToggle}>
+			<TooltipTrigger
+				render={
+					// On a wrapper, because a disabled switch receives no pointer events.
+					<span className="inline-flex shrink-0">
+						<Switch
+							aria-label="Automation on"
+							aria-describedby={toggleHeldReason && toggleHeldReasonId}
+							checked={active}
+							disabled={!mayToggle || pending}
+							onCheckedChange={(on) => void control(() => controls.setPaused(!on))}
+						/>
+					</span>
+				}
+			/>
+			<TooltipContent side="top">
+				{active ? "Pause automation" : "Resume automation"}
+			</TooltipContent>
+		</Tooltip>
 	);
 
 	const moreInBar = phone && !asPage;

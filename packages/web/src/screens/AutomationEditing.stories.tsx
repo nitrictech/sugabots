@@ -362,12 +362,20 @@ export const BesideTheFeed = meta.story({
 		const details = canvas.getByRole("button", { name: /^Details\b/ });
 		if (details.getAttribute("aria-pressed") !== "true") await userEvent.click(details);
 		const instructions = await canvas.findByRole("region", { name: "Instructions" });
-		await expect(
-			within(instructions).getByRole("button", { name: "Edit instructions" }),
-		).toBeVisible();
+		const edit = within(instructions).getByRole("button", { name: "Edit instructions" });
+		await expect(edit).toBeVisible();
+		await expect(within(instructions).queryByRole("button", { name: "Show more" })).toBeNull();
 		for (const name of ["Instructions", "Routines", "Triggers"]) {
 			await expect(canvas.getByRole("heading", { name, level: 3 })).toBeVisible();
 		}
+		edit.focus();
+		await userEvent.keyboard("{Enter}");
+		const dialog = await screen.findByRole("dialog", { name: "Instructions" });
+		await expect(within(dialog).getByRole("textbox", { name: "Instructions" })).toHaveValue(
+			overnight.automation.instructions,
+		);
+		await userEvent.keyboard("{Escape}");
+		await waitFor(() => expect(edit).toHaveFocus());
 	},
 });
 
