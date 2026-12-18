@@ -254,10 +254,12 @@ interface FileDirectoryProps {
 }
 
 function FileTitle({
+	heading,
 	title,
 	onRename,
 	onDelete,
 }: {
+	heading: ReactNode;
 	title: string;
 	onRename?: (title: string) => Promise<void>;
 	onDelete?: () => void;
@@ -267,10 +269,11 @@ function FileTitle({
 	const actionsButton = useRef<HTMLButtonElement>(null);
 	const input = useRef<HTMLInputElement>(null);
 
-	let name = <span className="min-w-0 truncate">{title}</span>;
+	let name = heading;
 	if (editing !== undefined && onRename) {
 		name = (
-			<span className="min-w-0">
+			<div className="min-w-0">
+				<div className="sr-only">{heading}</div>
 				<FileNameInput
 					input={input}
 					initialTitle={editing.title}
@@ -284,32 +287,26 @@ function FileTitle({
 						});
 					}}
 				/>
-			</span>
+			</div>
 		);
 	} else if (onRename) {
 		name = (
-			<Tooltip>
-				<TooltipTrigger
-					closeOnClick
-					render={
-						<Button
-							ref={titleButton}
-							variant="ghost"
-							className="min-w-0 shrink"
-							aria-label={`${title}, rename file`}
-							onClick={() => setEditing({ title, from: "title" })}
-						>
-							<span className="truncate">{title}</span>
-						</Button>
-					}
-				/>
-				<TooltipContent side="bottom">Rename file</TooltipContent>
-			</Tooltip>
+			<>
+				{name}
+				<IconButton
+					ref={titleButton}
+					label={`${title}, rename file`}
+					size="icon-xs"
+					onClick={() => setEditing({ title, from: "title" })}
+				>
+					<Pencil aria-hidden />
+				</IconButton>
+			</>
 		);
 	}
 	if (!onRename && !onDelete) return name;
 	return (
-		<span className="flex min-w-0 items-center gap-1.5">
+		<Row gap={1.5} className="min-w-0">
 			{name}
 			<FileActions
 				label="File actions"
@@ -319,7 +316,7 @@ function FileTitle({
 				onRename={onRename && (() => setEditing({ title, from: "menu" }))}
 				onDelete={onDelete}
 			/>
-		</span>
+		</Row>
 	);
 }
 
@@ -1197,14 +1194,15 @@ export function FileStageView({
 		<FileStageFrame
 			file={file}
 			navigation={navigation}
-			title={
+			renderTitle={(heading) => (
 				<FileTitle
 					key={file.id}
+					heading={heading}
 					title={file.title}
 					onRename={openingEditor ? undefined : onRename}
 					onDelete={deletion ? () => setConfirmingDelete(true) : undefined}
 				/>
-			}
+			)}
 			editing={editing}
 			present={live?.present}
 			exportMenu={<FileExport exports={exports} />}
@@ -1269,7 +1267,7 @@ export function FileStageView({
 function FileStageFrame({
 	file,
 	navigation,
-	title,
+	renderTitle,
 	editing,
 	byline,
 	note,
@@ -1283,7 +1281,7 @@ function FileStageFrame({
 }: {
 	file: ListedWrittenFile | undefined;
 	navigation?: ReactNode;
-	title?: ReactNode;
+	renderTitle?: (heading: ReactNode) => ReactNode;
 	editing: boolean;
 	byline?: ReactNode;
 	note?: ReactNode;
@@ -1306,7 +1304,8 @@ function FileStageFrame({
 			label={file?.title ?? "File"}
 			navigation={navigation}
 			icon={!navigation && Icon && <Icon aria-hidden size={16} />}
-			title={title ?? file?.title ?? <span className="sr-only">File</span>}
+			title={file?.title ?? <span className="sr-only">File</span>}
+			renderTitle={renderTitle}
 			byline={navigation ? undefined : byline}
 			note={note}
 			fullScreen={{ on: desktop && fullScreen, onExit: () => setFullScreen(false) }}

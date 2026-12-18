@@ -445,7 +445,7 @@ export const HundredsOfFiles = meta.story({
 	},
 });
 
-/** Rename an open document by clicking its title or choosing Rename file in File actions. */
+/** Rename an open document with the pencil beside its title or from File actions. */
 export const ListWithOneOpen = meta.story({
 	render: function OpenDocument() {
 		const [title, setTitle] = useState(plan.title);
