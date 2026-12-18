@@ -785,6 +785,7 @@ function BotMembers({ bot }: { bot: Bot }) {
 			action={
 				may && (
 					<AddMembersMenu
+						variant="outline"
 						workspaceId={bot.workspaceId}
 						present={members.data}
 						onAdd={(memberId) => place.mutate({ memberId, member: true })}

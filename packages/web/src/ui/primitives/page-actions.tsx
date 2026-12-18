@@ -55,8 +55,9 @@ export function PageBackLink({
 const ADD_ON_PHONE = cn(FLOATING_ON_PHONE, "max-md:border-0 max-md:p-0");
 
 /**
- * Add an item from the list controls. On phones the action is a 44px plus with an accessible
- * name and a tooltip. While pending, the spinner replaces the plus.
+ * Use the primary action for a list and outline for a group within a page.
+ * On phones both use a 44px plus with an accessible name and a tooltip.
+ * While pending, the spinner replaces the plus.
  * With `menu`, it opens the DropdownMenu around it. As another trigger's `render`, such as a
  * ComboboxTrigger's, it takes that trigger's props and ref.
  * Render an empty link with `render` when adding is a page of its own, so it opens in another tab
@@ -64,11 +65,12 @@ const ADD_ON_PHONE = cn(FLOATING_ON_PHONE, "max-md:border-0 max-md:p-0");
  */
 export function PageAddButton({
 	children,
+	variant: desktopVariant = "default",
 	menu = false,
 	pending = false,
 	render,
 	...props
-}: { children: ReactNode } & (
+}: { children: ReactNode; variant?: "default" | "outline" } & (
 	| (Omit<
 			ComponentProps<typeof Button>,
 			"children" | "className" | "variant" | "size" | "render"
@@ -77,6 +79,7 @@ export function PageAddButton({
 )) {
 	// The label is hidden below Tailwind's `md`, as `max-md:sr-only` says.
 	const labelHidden = !useMediaQuery(SIDE_BY_SIDE);
+	const variant = labelHidden ? "outline" : desktopVariant;
 	const label = (
 		<>
 			{pending ? <Spinner aria-hidden /> : <Plus aria-hidden />}
@@ -87,7 +90,7 @@ export function PageAddButton({
 	const button = (
 		<Button
 			type="button"
-			variant="outline"
+			variant={variant}
 			{...props}
 			aria-busy={pending || undefined}
 			disabled={disabled}
@@ -102,7 +105,7 @@ export function PageAddButton({
 				// The link itself, not Base UI's Button, which would announce it as a button.
 				<TooltipTrigger
 					render={render}
-					className={buttonVariants({ variant: "outline", className: ADD_ON_PHONE })}
+					className={buttonVariants({ variant, className: ADD_ON_PHONE })}
 				>
 					{label}
 				</TooltipTrigger>

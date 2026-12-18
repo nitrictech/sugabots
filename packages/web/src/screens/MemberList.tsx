@@ -1,6 +1,6 @@
 import { type ProjectMember, workspaceRoleLabel } from "@sugabots/contracts";
 import { Minus } from "lucide-react";
-import { useState } from "react";
+import { type ComponentProps, useState } from "react";
 import { failureMessage } from "@/lib/failure.ts";
 import { useSession } from "@/lib/session.ts";
 import { useMemberships } from "@/lib/workspace.ts";
@@ -164,12 +164,14 @@ export function MemberRows({
  * Show failures below the button.
  */
 export function AddMembersMenu({
+	variant,
 	workspaceId,
 	present,
 	onAdd,
 	pending,
 	error,
 }: {
+	variant?: ComponentProps<typeof PageAddButton>["variant"];
 	workspaceId: string;
 	/** Who is in it already, whom the menu leaves out. */
 	present: readonly ListedMember[] | undefined;
@@ -183,7 +185,7 @@ export function AddMembersMenu({
 	return (
 		<div className="flex flex-col items-end gap-2">
 			<DropdownMenu>
-				<PageAddButton disabled={pending} menu>
+				<PageAddButton variant={variant} disabled={pending} menu>
 					Add members
 				</PageAddButton>
 				<DropdownMenuContent align="end" className="min-w-52">
