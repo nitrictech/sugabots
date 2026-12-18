@@ -11,9 +11,9 @@ import {
 	resourceProjectId,
 } from "@/lib/resource-owner.tsx";
 import { SettingsGroup, SettingsRow } from "@/ui/patterns/settings-page.tsx";
-import { Alert } from "@/ui/primitives/alert.tsx";
-import { Note } from "@/ui/primitives/note.tsx";
+import { Alert, AlertDescription } from "@/ui/primitives/alert.tsx";
 import { Switch } from "@/ui/primitives/switch.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
 
 /*
  * What a repository automation runs on: one of the repositories its project's
@@ -60,24 +60,27 @@ export function RepositoryGroups({
 	const connectors = useConnectors(projectId);
 	const connectorId = connectors.data?.find((one) => one.kind === "github")?.id;
 	const { repositories } = useConnectorRepositories(projectId, connectorId);
-	if (connectors.isPending) return null;
+	if (connectors.isPending) return <Text role="status">Loading connectors…</Text>;
 	if (connectors.isError)
 		return <Alert variant="destructive">{failureMessage(connectors.error)}</Alert>;
 	const chosen = draft.repository;
 	const usesDifferentApp = chosen !== undefined && chosen.connectorId !== connectorId;
-	if (!usesDifferentApp && connectorId && repositories.isPending) return null;
+	if (!usesDifferentApp && connectorId && repositories.isPending)
+		return <Text role="status">Loading repositories…</Text>;
 	if (!usesDifferentApp && repositories.isError)
 		return <Alert variant="destructive">{failureMessage(repositories.error)}</Alert>;
 	const choices = connectorId ? (repositories.data?.repositories ?? []) : [];
 	const connectGitHubNote = (
-		<Note>
-			{name} has no GitHub repositories to choose from. Someone who manages its connectors can add
-			one on the{" "}
-			<OwnerLink owner={owner} to={{ page: "connectors" }} className="text-primary underline">
-				Connectors page
-			</OwnerLink>
-			.
-		</Note>
+		<Alert>
+			<AlertDescription>
+				{name} has no GitHub repositories to choose from. Someone who manages its connectors can add
+				one on the{" "}
+				<OwnerLink owner={owner} to={{ page: "connectors" }}>
+					Connectors page
+				</OwnerLink>
+				.
+			</AlertDescription>
+		</Alert>
 	);
 	if (!usesDifferentApp && choices.length === 0) {
 		return connectGitHubNote;
@@ -93,10 +96,14 @@ export function RepositoryGroups({
 		choice.repository.toLowerCase() === chosen.repository.toLowerCase();
 	return (
 		<>
-			<SettingsGroup label="Repository" note={repositoryNote}>
+			<SettingsGroup headingLevel={3} label="Repository" note={repositoryNote}>
 				{usesDifferentApp && (
 					<SettingsRow
-						label={<span className="font-mono text-xs">{chosen.repository}</span>}
+						label={
+							<Text size="xs">
+								<code>{chosen.repository}</code>
+							</Text>
+						}
 						sub="Current repository"
 					/>
 				)}
@@ -104,11 +111,14 @@ export function RepositoryGroups({
 					choices.map((choice) => (
 						<SettingsRow
 							key={choice.repository}
-							label={<span className="font-mono text-xs">{choice.repository}</span>}
+							aria-pressed={isChosen(choice)}
+							label={
+								<Text size="xs">
+									<code>{choice.repository}</code>
+								</Text>
+							}
 							trailing={
-								isChosen(choice) ? (
-									<Check aria-hidden size={16} strokeWidth={2.4} className="text-primary" />
-								) : undefined
+								isChosen(choice) ? <Check aria-hidden size={16} strokeWidth={2.4} /> : undefined
 							}
 							onClick={() =>
 								onChange({
@@ -126,6 +136,7 @@ export function RepositoryGroups({
 				(!connectorId || (repositories.isSuccess && choices.length === 0)) &&
 				connectGitHubNote}
 			<SettingsGroup
+				headingLevel={3}
 				label="Runs when"
 				note={
 					draft.events.length === 0

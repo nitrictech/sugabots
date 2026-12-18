@@ -80,6 +80,22 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's fence, against Postgres", a
 		expect(await storedReply()).toMatchObject({ content: "Hello" });
 	});
 
+	it("rejects a draft proved before access was revoked, even while the turn is still running", async () => {
+		const result = await run(
+			Effect.result(
+				asRunningTurn(opened.principal, (proof) =>
+					Effect.gen(function* () {
+						const store = yield* TurnStore.Service;
+						yield* store.interrupt(opened.turnId, "lost_reach");
+						yield* store.saveReply(proof, { content: "Private answer", toolCalls: [] });
+					}),
+				),
+			),
+		);
+		expect(result).toMatchObject({ _tag: "Failure", failure: { _tag: "ResourceHidden" } });
+		expect(await storedReply()).toMatchObject({ content: "" });
+	});
+
 	it("refuses an older execution's writes once the turn resumed, writing nothing", async () => {
 		const resumed = await runOnPostgres(authentication.authenticate(opened.turnId));
 
@@ -196,7 +212,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's fence, against Postgres", a
 	});
 
 	it.each(["made a viewer", "removed from the workspace"] as const)(
-		"finishes a call admitted before its asker was %s",
+		"rolls back a write if its asker was %s after the check",
 		async (change) => {
 			const { principal } = opened;
 			if (principal._tag !== "BotForAsker") throw new Error("fixture");
@@ -234,14 +250,14 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's fence, against Postgres", a
 				),
 			);
 
-			expect(result._tag).toBe("Success");
+			expect(result._tag).toBe("Failure");
 			const [stored] = await onDatabase((db) =>
 				db
 					.select({ resolvedAt: projectChat.resolvedAt })
 					.from(projectChat)
 					.where(eq(projectChat.chatId, principal.chat)),
 			);
-			expect(stored?.resolvedAt).not.toBeNull();
+			expect(stored?.resolvedAt).toBeNull();
 		},
 	);
 });

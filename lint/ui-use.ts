@@ -194,7 +194,10 @@ export function uiViolations(
 					localName,
 					`Disallowed import of ${name} from ${forbidden}`,
 				);
-			if (/^packages\/web\/src\/ui\/(?:patterns|primitives)\//.test(path)) {
+			if (
+				/^packages\/web\/src\/ui\/(?:patterns|primitives)\//.test(path) ||
+				/^packages\/web\/src\/shell\/(?:Page|BotCrumb)(?:\.tsx)?$/.test(path)
+			) {
 				components.set(localName.value, {
 					name: name === "default" ? (posix.basename(path).split(".")[0] ?? name) : name,
 					primitive: path.includes("/ui/primitives/"),
@@ -424,11 +427,40 @@ export function uiViolations(
 	}
 
 	// JSX elements are visited in source order, including controls passed as props.
+	let pageEnd = 0;
+	let breadcrumbEnd = 0;
+	let headerEnd = 0;
 	let activeRow: { name: string; end: number; target?: JSXOpeningElement } | undefined;
 	for (const { element, attrs, end } of uses) {
 		const component = componentOf(element);
 		const tag = element.name.type === "JSXIdentifier" ? element.name.name : "";
 		const native = /^[a-z]/.test(tag);
+		const kind = component?.name;
+		const level = attrs.get("level");
+		const variant = attrs.get("variant");
+		const heading = kind === "Heading" || /^h[1-6]$/.test(tag);
+		const h1 =
+			tag === "h1" || (kind === "Heading" && level?.type === "Literal" && level.value === 1);
+		const page =
+			kind === "Page" ||
+			kind === "DirectoryPage" ||
+			(kind === "SettingsPage" && attrs.has("title"));
+		if (element.start < breadcrumbEnd && heading)
+			report(
+				"Breadcrumb",
+				element,
+				"Keep headings out of Breadcrumb. Use current for the page name.",
+			);
+		else if (element.start < pageEnd && (h1 || page))
+			report("Page", element, "The page already supplies an h1. Omit the inner page title.");
+		if (
+			element.start < headerEnd &&
+			(kind === "PageAddButton" || (h1 && variant?.type === "Literal" && variant.value === "page"))
+		)
+			report("PageHeader", element, "Use DirectoryPage for a list title and its add action.");
+		if (page) pageEnd = Math.max(pageEnd, end);
+		if (kind === "Breadcrumb") breadcrumbEnd = Math.max(breadcrumbEnd, end);
+		if (tag === "header" || kind === "PageHeader") headerEnd = Math.max(headerEnd, end);
 		if (activeRow && element.start >= activeRow.end) activeRow = undefined;
 		if (
 			activeRow &&

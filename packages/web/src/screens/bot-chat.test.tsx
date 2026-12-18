@@ -1026,8 +1026,8 @@ describe("a bot's chat", () => {
 		client.api.chats.get.mockReturnValue(Effect.succeed(botChatDetails({ messages: [] })));
 		mount(chatPage);
 
-		await screen.findByRole("heading", { name: "Chat", level: 2 });
-		screen.getByText(`With ${linear.name}`);
+		await screen.findByText(`With ${linear.name}`);
+		expect(screen.queryByRole("heading", { name: "Chat", level: 2 })).toBeNull();
 	});
 
 	it("opens Details from the chat's name, and leads back to its bot", async () => {
@@ -1071,11 +1071,8 @@ describe("a bot's chat", () => {
 
 	/** A phone's Back at the head of a bot's own page, which returns to the page it was opened from. */
 	async function backFromBotPage() {
-		const header = (await screen.findByRole("heading", { name: "Settings", level: 1 })).closest(
-			"header",
-		);
-		if (!header) throw new Error("No page header");
-		return within(header).getByRole("link", { name: "Back" });
+		const page = await screen.findByRole("region", { name: "Settings" });
+		return within(page).getByRole("link", { name: "Back" });
 	}
 
 	it("leads from its bot's settings back to the chat they were opened from", async () => {
@@ -1084,7 +1081,7 @@ describe("a bot's chat", () => {
 		const details = await screen.findByRole("complementary", { name: "Details" });
 
 		fireEvent.click(within(details).getByRole("link", { name: "Settings" }));
-		await screen.findByRole("heading", { name: linear.name });
+		await screen.findByDisplayValue(linear.name);
 		fireEvent.click(await backFromBotPage());
 
 		await waitFor(() => expect(router.state.location.pathname).toBe(chatPage));
@@ -1125,7 +1122,7 @@ describe("a bot's chat", () => {
 		fireEvent.click(
 			(await within(messages).findAllByRole("link", { name: triager.name }))[0] as HTMLElement,
 		);
-		await screen.findByRole("heading", { name: triager.name });
+		await screen.findByDisplayValue(triager.name);
 		expect(router.state.location.pathname).toBe(`/suga/bots/${triager.handle}/settings`);
 		fireEvent.click(await backFromBotPage());
 

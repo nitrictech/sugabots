@@ -949,7 +949,9 @@ export const PhoneNewAutomation = meta.story({
 		<StoryApp path={`/${storyWorkspace.slug}/bots/${accountManager.handle}/automations/new`} />
 	),
 	play: async ({ canvas, userEvent }) => {
-		await expect(await canvas.findByRole("link", { name: "Automations" })).toBeInTheDocument();
+		await expect(
+			await canvas.findByRole("link", { name: "Back to Automations" }),
+		).toBeInTheDocument();
 		await expect(
 			await canvas.findByRole("heading", { name: "New automation" }),
 		).toBeInTheDocument();

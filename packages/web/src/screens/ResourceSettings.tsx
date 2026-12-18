@@ -1,6 +1,5 @@
 import { useProjectBots } from "@/lib/projects.ts";
 import { ownerName, type ResourceOwner } from "@/lib/resource-owner.tsx";
-import { OwnerCrumb } from "@/shell/BotCrumb.tsx";
 import { Page } from "@/shell/Page.tsx";
 import { SettingsPage } from "@/ui/patterns/settings-page.tsx";
 import { ProjectComputerSettings } from "./ProjectComputerSettings.tsx";
@@ -16,7 +15,7 @@ export function ComputerSettingsPage({ owner }: { owner: ResourceOwner }) {
 	const projectBots = useProjectBots("project" in owner ? owner.project.id : undefined).data;
 	const bots = "bot" in owner ? [owner.bot] : (projectBots ?? []);
 	return (
-		<Page title="Computers" parent={<OwnerCrumb owner={owner} />} place={{ kind: "owner", owner }}>
+		<Page title="Computers" place={{ kind: "owner", owner }}>
 			<SettingsPage
 				description={
 					"bot" in owner

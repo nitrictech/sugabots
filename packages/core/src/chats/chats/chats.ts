@@ -15,7 +15,12 @@ import type {
 } from "@sugabots/contracts/errors/chats";
 import { MessageRetryKeyConflict } from "@sugabots/contracts/errors/chats";
 import type { DeckHtmlUnreadable } from "@sugabots/contracts/errors/files";
-import { ApprovalRefused, ResourceHidden } from "@sugabots/contracts/errors/proofs";
+import {
+	type ActionForbidden,
+	ApprovalRefused,
+	type BotCannotReach,
+	ResourceHidden,
+} from "@sugabots/contracts/errors/proofs";
 import { and, eq, isNotNull, isNull, notExists } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 import { query, serviceOperations, transaction } from "../../database/database.ts";
@@ -34,14 +39,18 @@ import { Ids } from "../../ids/ids.ts";
 import type { Approved } from "../../proofs/approved.ts";
 import type { CanEditFile } from "../../proofs/can-edit-file.ts";
 import type { CanManageBot } from "../../proofs/can-manage-bot.ts";
-import type { CanManageChats, CanResolveChat } from "../../proofs/chat-permissions.ts";
+import {
+	type CanManageChats,
+	type CanResolveChat,
+	proveCanResolveChat,
+} from "../../proofs/chat-permissions.ts";
 import type { IsMember } from "../../proofs/is-member.ts";
 import type { MayBrief } from "../../proofs/may-brief.ts";
 import type { CanTakePart } from "../../proofs/project-permissions.ts";
 import type { Named } from "../../proofs/proof.ts";
 import type { ReachesAutomation } from "../../proofs/reaches-automation.ts";
 import type { ReachesBot } from "../../proofs/reaches-bot.ts";
-import type { ReachesChat } from "../../proofs/reaches-chat.ts";
+import { proveReachesChat, type ReachesChat } from "../../proofs/reaches-chat.ts";
 import type { ReachesProject } from "../../proofs/reaches-project.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { INTERVIEW_PROMPT } from "../../workspaces/bots/interview-prompt.ts";
@@ -164,7 +173,7 @@ export interface Interface {
 		reach: ReachesChat<P, C>,
 		canResolve: CanResolveChat<P, C>,
 		approved: Approved<P, X, [C], "chats.setResolved">,
-	) => Effect.Effect<void, ResourceHidden | FenceRefusal>;
+	) => Effect.Effect<void, ActionForbidden | BotCannotReach | FenceRefusal>;
 	readonly startBriefedChat: <P, B, X>(
 		mayBrief: MayBrief<P, B>,
 		approved: Approved<P, X, [B], "chats.startBriefedChat">,
@@ -524,6 +533,9 @@ export const make = Effect.gen(function* () {
 						// fails the fence, rolling the change back.
 						yield* setChatResolved(chat, approved.input.resolved);
 						yield* holdTurnOf(approved.principal.value);
+						if (reach.as.kind === "asker") {
+							yield* proveCanResolveChat(yield* proveReachesChat(reach.principal, reach.chat));
+						}
 					}),
 				),
 			),

@@ -25,7 +25,7 @@ import type { ToolCallRow } from "../../database/schema.ts";
 import { ChatFileStore } from "../../files/chat-file-store.ts";
 import { Ids } from "../../ids/ids.ts";
 import type { EndsTurn } from "../../proofs/ends-turn.ts";
-import type { RunsTurn } from "../../proofs/runs-turn.ts";
+import { proveRunsTurn, type RunsTurn } from "../../proofs/runs-turn.ts";
 import { Models } from "../../providers/models/models.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { modelPrompt, steerPromptMessages } from "./context.ts";
@@ -317,6 +317,7 @@ export const make = Effect.gen(function* () {
 				// not interleave, or an older draft could land after a newer one.
 				const oneWriter = yield* Semaphore.make(1);
 				const lastSaved = yield* Ref.make(yield* Ref.get(draft));
+				const recheck = proveRunsTurn(runsTurn.principal, runsTurn.turn).pipe(Effect.asVoid);
 				const saveReply = oneWriter.withPermits(1)(
 					Effect.gen(function* () {
 						const now = yield* Ref.get(draft);
@@ -330,6 +331,7 @@ export const make = Effect.gen(function* () {
 						Effect.scoped(
 							Effect.gen(function* () {
 								const generated = yield* models.stream({
+									maySend: Effect.isSuccess(recheck),
 									workspaceId: runsTurn.workspace,
 									purpose: {
 										name: "bot-turn",
@@ -355,6 +357,7 @@ export const make = Effect.gen(function* () {
 									generated.deltas,
 									events,
 									draft,
+									recheck,
 									saveReply,
 								);
 								const periodicSave = saveReply.pipe(
@@ -369,17 +372,18 @@ export const make = Effect.gen(function* () {
 				);
 				const written = yield* Ref.get(draft);
 				if (Exit.isFailure(streamed)) {
-					// What was written stays, whatever stopped the request, unless the
-					// fence refuses it: then the turn ended, or carries on elsewhere.
-					yield* turns.keepReply(runsTurn, written).pipe(Effect.ignore);
 					const cause = streamed.cause;
 					const ended = Cause.findErrorOption(cause).pipe(
 						Option.filter(
 							(failure): failure is FenceRefusal =>
-								failure._tag === "TurnEnded" || failure._tag === "TurnExecutionSuperseded",
+								failure._tag === "ResourceHidden" ||
+								failure._tag === "TurnEnded" ||
+								failure._tag === "TurnExecutionSuperseded",
 						),
 					);
 					if (Option.isSome(ended)) return yield* Effect.fail(ended.value);
+					yield* recheck;
+					yield* turns.keepReply(runsTurn, written).pipe(Effect.ignore);
 					if (Cause.hasInterruptsOnly(cause)) return yield* Effect.interrupt;
 					return yield* requestFailed(runsTurn, cause, ids.random);
 				}
@@ -716,6 +720,7 @@ const consumeDeltas = <E, R>(
 	deltas: AsyncIterable<Models.Delta>,
 	events: Pick<EventBus.Interface, "publish">,
 	draft: Ref.Ref<ReplyDraft>,
+	recheck: Effect.Effect<void, E, R>,
 	saveReply: Effect.Effect<void, E, R>,
 ) =>
 	Effect.gen(function* () {
@@ -726,7 +731,7 @@ const consumeDeltas = <E, R>(
 		const publishPending = Effect.suspend(() => {
 			const delta = pending;
 			pending = undefined;
-			return delta ? publishDelta(reply, delta, events) : Effect.void;
+			return delta ? Effect.andThen(recheck, publishDelta(reply, delta, events)) : Effect.void;
 		});
 
 		yield* Models.forEachDelta(deltas, (delta) =>

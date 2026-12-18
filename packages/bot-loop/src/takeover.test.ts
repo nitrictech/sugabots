@@ -7,6 +7,7 @@ import {
 	type TurnCheckpoint,
 } from "@sugabots/core/chats/turns/testing";
 import type { Turns } from "@sugabots/core/chats/turns/turns";
+import { EventBus } from "@sugabots/core/database/events/bus";
 import type { CommittedEvent } from "@sugabots/core/database/events/outbox";
 import { membership, turn } from "@sugabots/core/database/schema";
 import { closeDatabase, onDatabase, runOnPostgres } from "@sugabots/core/database/testing";
@@ -286,9 +287,14 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				),
 			);
 
-			const ran = await loop.runTurn(chatId, { model });
+			const events = EventBus.inProcess();
+			const publish = vi.fn(events.publish);
+			const ran = await loop.runTurn(chatId, { model, events: { ...events, publish } });
 
 			expect(resumed).toBe(true);
+			expect(
+				publish.mock.calls.some(([, event]) => String(event.text).includes("and the rest.")),
+			).toBe(false);
 			expect(ran.outcomes).toEqual([{ _tag: "Superseded" }]);
 			// Nothing of the request was recorded for the turn, which the newer execution carries on.
 			expect(await storedTurn(ran.turnId)).toMatchObject({ status: "running" });
@@ -594,7 +600,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 			expect(requests).toEqual([]);
 		});
 
-		it("lets only the current execution finish after its asker leaves", async () => {
+		it("lets only the current execution stop the turn after its asker leaves", async () => {
 			const { model, requests } = scriptedSteps({ text: ["Hello."] });
 			const { steps, authentication } = await loop.loopOver({ model });
 			const { run, opened } = await openTurnInChat(chatId, steps);
@@ -610,9 +616,10 @@ describe.skipIf(!process.env.DATABASE_URL)(
 
 			expect(await steps.step(run.request, second, at)).toEqual({ _tag: "Finished" });
 			expect(await storedTurn(opened.turnId)).toMatchObject({
-				status: "done",
+				status: "failed",
+				retrying: false,
 			});
-			expect(requests).toHaveLength(1);
+			expect(requests).toEqual([]);
 		});
 	},
 );

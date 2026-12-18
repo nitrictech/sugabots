@@ -1,25 +1,25 @@
-import { TurnEnded } from "@sugabots/contracts/errors/proofs";
+import { ResourceHidden, TurnEnded } from "@sugabots/contracts/errors/proofs";
 import { TurnExecutionSuperseded } from "@sugabots/contracts/errors/turns";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { Effect } from "effect";
 import { type Database, query } from "../../database/database.ts";
-import { ACTIVE_TURN_STATUSES, turn } from "../../database/schema.ts";
+import { ACTIVE_TURN_STATUSES, placedChat, turn } from "../../database/schema.ts";
 import type { Principal } from "../../principal.ts";
-import type { RunsTurn } from "../../proofs/runs-turn.ts";
+import { type RunsTurn, turnHasAccess, turnKeepsResults } from "../../proofs/runs-turn.ts";
 
 /**
- * The fence every write `RunsTurn` guards checks in its own SQL: the turn
- * hasn't ended, and the principal's execution of it is still the current
- * one. A workflow may resume a turn in another process while a slow one
- * still runs a step there; the authenticator raised the turn's execution
- * number when it resumed, so the slow one's writes no longer pass.
+ * A workflow that resumes elsewhere takes over by incrementing the
+ * execution number. Only that execution can finish or clean up the turn.
  */
-export const fenced = (proof: FencedProof) =>
+export const currentExecution = (proof: FencedProof) =>
 	and(
 		eq(turn.id, proof.turn.value),
 		inArray(turn.status, [...ACTIVE_TURN_STATUSES]),
 		eq(turn.executionNumber, proof.execution),
 	);
+
+/** Cleanup can still end a revoked turn. Content writes cannot pass this check. */
+export const fenced = (proof: FencedProof) => and(currentExecution(proof), turnKeepsResults());
 
 export type FencedProof = Pick<RunsTurn<unknown, unknown>, "execution"> & {
 	readonly turn: { readonly value: string };
@@ -30,25 +30,29 @@ export const executionFence = (turnId: string, execution: number): FencedProof =
 	execution,
 });
 
-export type FenceRefusal = TurnEnded | TurnExecutionSuperseded;
+export type FenceRefusal = ResourceHidden | TurnEnded | TurnExecutionSuperseded;
 
 /**
- * Why the fence refused a write for `runsTurn`: the turn ended, or a newer
- * execution has taken it over.
+ * A turn can end, lose access, or be taken over by another execution.
  */
 export const fenceRefusal = (runsTurn: FencedProof) =>
 	Effect.gen(function* (): Effect.fn.Return<FenceRefusal, never, Database> {
 		const [found] = yield* query((db) =>
 			db
-				.select({ status: turn.status, executionNumber: turn.executionNumber })
+				.select({
+					status: turn.status,
+					endRequested: turn.endRequested,
+					executionNumber: turn.executionNumber,
+				})
 				.from(turn)
 				.where(eq(turn.id, runsTurn.turn.value))
 				.limit(1),
 		);
 		const active = found && (ACTIVE_TURN_STATUSES as readonly string[]).includes(found.status);
-		return active && found.executionNumber !== runsTurn.execution
-			? new TurnExecutionSuperseded()
-			: new TurnEnded();
+		if (!active) return new TurnEnded();
+		if (found.executionNumber !== runsTurn.execution) return new TurnExecutionSuperseded();
+		if (found.endRequested === "lost_reach") return new ResourceHidden({ resource: "turn" });
+		return new TurnEnded();
 	});
 
 /**
@@ -66,7 +70,7 @@ export const holdRunningTurn = (runsTurn: FencedProof, lock: "update" | "share")
 		if (!held) return yield* Effect.fail(yield* fenceRefusal(runsTurn));
 	});
 
-/** holdTurnForToolWrite also refuses writes once the turn has been asked to end. */
+/** Reject a write proved before removal or a request to stop. */
 export const holdTurnForToolWrite = (
 	proof: FencedProof,
 	status?: "running",
@@ -77,9 +81,17 @@ export const holdTurnForToolWrite = (
 			db
 				.select({ id: turn.id })
 				.from(turn)
-				.where(and(fenced(proof), isNull(turn.endRequested), status && eq(turn.status, status)))
+				.innerJoin(placedChat, eq(placedChat.id, turn.chatId))
+				.where(
+					and(
+						currentExecution(proof),
+						isNull(turn.endRequested),
+						status && eq(turn.status, status),
+						turnHasAccess(),
+					),
+				)
 				.limit(1)
-				.for(lock),
+				.for(lock, { of: turn }),
 		);
 		if (!held) return yield* Effect.fail(yield* fenceRefusal(proof));
 	});

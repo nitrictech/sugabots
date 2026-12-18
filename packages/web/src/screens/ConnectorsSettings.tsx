@@ -12,20 +12,12 @@ import {
 } from "@sugabots/contracts";
 import { isApiFailure } from "@sugabots/sdk";
 import { cn } from "cn";
-import {
-	ArrowUpRight,
-	ChevronDown,
-	ChevronLeft,
-	ChevronRight,
-	CircleCheck,
-	Code,
-	Globe,
-	Wrench,
-} from "lucide-react";
-import { type FormEvent, useId, useState } from "react";
+import { ArrowUpRight, ChevronDown, CircleCheck, Code, Globe } from "lucide-react";
+import { type FormEvent, useId, useLayoutEffect, useRef, useState } from "react";
 import {
 	bearerAuthorization,
 	connectorNeedsAttention,
+	usableToolCount,
 	useConnectorActions,
 	useConnectors,
 	useProjectBotConnectors,
@@ -35,6 +27,7 @@ import { failureMessage } from "@/lib/failure.ts";
 import { useProjectBots } from "@/lib/projects.ts";
 import {
 	OwnerLink,
+	ownerLink,
 	ownerName,
 	type ResourceOwner,
 	resourcePermissions,
@@ -44,8 +37,7 @@ import {
 import { noMatchesLabel, useSearchFilter } from "@/lib/search-filter.ts";
 import { ConnectorMark } from "@/screens/connector-mark.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
-import { OwnerPageCrumb } from "@/shell/BotCrumb.tsx";
-import { Page } from "@/shell/Page.tsx";
+import { DirectoryBody, DirectoryGroup, DirectoryRow, Page } from "@/shell/Page.tsx";
 import { EmptyState } from "@/ui/patterns/empty-state.tsx";
 import { FilterField } from "@/ui/patterns/filter-field.tsx";
 import {
@@ -58,9 +50,12 @@ import { Tip } from "@/ui/patterns/tip.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { Button, buttonVariants } from "@/ui/primitives/button.tsx";
 import { RowIcon, RowValue } from "@/ui/primitives/list-row.tsx";
+import { PageBackLink } from "@/ui/primitives/page-actions.tsx";
 import { SegmentedControl } from "@/ui/primitives/segmented-control.tsx";
 import { SpacedText } from "@/ui/primitives/spaced-text.tsx";
+import { StatusBadge } from "@/ui/primitives/status.tsx";
 import { Switch } from "@/ui/primitives/switch.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
 import { GitHubConnectStep } from "./GitHubConnect.tsx";
 import { accessSummaryText } from "./tool-access.tsx";
 
@@ -104,12 +99,9 @@ export function ConnectorsSettings({
 	const listed = connectors.data;
 
 	if (listed.length === 0) {
-		// A row rather than NoConnectors, which fills the page: its bots' own may be listed below.
+		// A project can still list its bots' connectors below this row.
 		return (
-			<SettingsGroup
-				label={"project" in owner ? `${ownerName(owner)}'s own` : undefined}
-				headingLevel={2}
-			>
+			<SettingsGroup label={"project" in owner ? `${ownerName(owner)}'s own` : undefined}>
 				<SettingsRow
 					label="No connectors yet"
 					sub={
@@ -117,56 +109,22 @@ export function ConnectorsSettings({
 							? `Let ${whoUsesConnectors(owner)} use GitHub, Linear, Notion and more.`
 							: `Ask someone who manages ${ownerName(owner)} to add one.`
 					}
-					trailing={canManage && <AddConnectorLink owner={owner} />}
 				/>
 			</SettingsGroup>
 		);
 	}
 	return (
-		<SettingsGroup
-			label={"project" in owner ? `${ownerName(owner)}'s own` : undefined}
-			headingLevel={2}
-			note="Bots use the credentials saved for each connector. Open a connector to choose what its tools can do."
-		>
+		<DirectoryGroup heading={"project" in owner ? `${ownerName(owner)}'s own` : undefined}>
 			{listed.map((one) => (
 				<ConnectorRow key={one.id} connector={one} owner={owner} canManage={canManage} />
 			))}
-		</SettingsGroup>
-	);
-}
-
-/** What a connector is and a link to add one, where a bot or project has none. */
-export function NoConnectors({ owner }: { owner: ResourceOwner }) {
-	const canManage = resourcePermissions(owner).manageConnectors;
-	return (
-		<EmptyState
-			title={`No connectors for ${ownerName(owner)} yet`}
-			page="fill"
-			icon={<Wrench strokeWidth={1.75} />}
-			actions={canManage && <AddConnectorLink owner={owner} />}
-		>
-			A connector lets bots use another service, such as GitHub, Linear or Notion, with the access
-			you sign in with.
-			{!canManage && <> Ask someone who manages {ownerName(owner)} to add one.</>}
-		</EmptyState>
+		</DirectoryGroup>
 	);
 }
 
 /** Who uses `owner`'s connectors, as a sentence names them: a bot, or a project's bots. */
 function whoUsesConnectors(owner: ResourceOwner): string {
 	return "bot" in owner ? ownerName(owner) : `${ownerName(owner)}'s bots`;
-}
-
-function AddConnectorLink({ owner }: { owner: ResourceOwner }) {
-	return (
-		<OwnerLink
-			owner={owner}
-			to={{ page: "newConnector" }}
-			className={buttonVariants({ size: "sm" })}
-		>
-			Add connector
-		</OwnerLink>
-	);
 }
 
 /**
@@ -191,7 +149,6 @@ export function ProjectBotsConnectors({ project }: { project: Project }) {
 	return (
 		<SettingsGroup
 			label="Its bots' own"
-			headingLevel={2}
 			note={`These stay off in ${project.name} until an admin turns them on. While one is on, its bot can send it what it reads in ${project.name}'s chats.`}
 		>
 			<Accordion.Root multiple>
@@ -409,8 +366,9 @@ function connectorLineParts(connector: Connector): readonly string[] {
 		return ["Sign-in expired. Bots can't use it until someone signs in again"];
 	if (!connector.signedIn) return ["Not signed in yet"];
 	if (connector.status === "error") return [connector.lastTestError ?? "The last check failed"];
-	const access = accessSummaryText(connector.toolCounts) ?? "No tools found yet";
-	return connector.signedInAs ? [access, `Signed in as ${connector.signedInAs.name}`] : [access];
+	const account = connector.signedInAs ? [`Signed in as ${connector.signedInAs.name}`] : [];
+	if (connector.enabled === false) return account;
+	return [accessSummaryText(connector.toolCounts) ?? "No tools found yet", ...account];
 }
 
 function ConnectorRow({
@@ -435,34 +393,31 @@ function ConnectorRow({
 			? actions.signIn.mutate({ connectorId: connector.id })
 			: void navigateToOwnerPage(owner, page);
 	const line = error ? [failureMessage(error)] : connectorLineParts(connector);
+	const needsAttention = connectorNeedsAttention(connector);
+	const enabled = connector.enabled !== false;
+	// The tool summary already explains when no tool is available.
+	const showStatus = !needsAttention && (!enabled || usableToolCount(connector) > 0);
+	const status = enabled ? "On" : "Off";
 
 	return (
-		<article
-			aria-label={connector.name}
-			className="relative flex min-h-14 items-center gap-3.5 border-border border-b px-4 py-3 transition-colors last:border-b-0 hover:bg-muted/50 active:bg-accent"
-		>
-			{/* Its link covers the whole row; the controls sit above it. */}
-			<OwnerLink
-				owner={owner}
-				to={page}
-				aria-label={`${connector.name}, ${line.join(", ")}. Open tools`}
-				className="focus-ring flex min-w-0 flex-1 items-center gap-3.5 rounded-lg text-left after:absolute after:inset-0"
-			>
+		<DirectoryRow
+			render={ownerLink(owner, page)}
+			aria-label={`${[connector.name, ...line, showStatus && status].filter(Boolean).join(", ")}. Open tools`}
+			icon={
 				<ConnectorMark markId={connectorMarkFor(connector)} name={connector.name} size="tile" />
-				<span className="flex min-w-0 flex-1 flex-col gap-0.5 leading-snug">
-					<span className="truncate text-sm text-foreground">{connector.name}</span>
-					<span
-						className={cn(
-							"text-pretty text-xs",
-							failing || error ? "line-clamp-2 text-destructive" : "text-muted-foreground",
-						)}
-					>
+			}
+			name={connector.name}
+			details={
+				line.length > 0 && (
+					<Text tone={failing || error ? "destructive" : "muted"}>
 						<SpacedText parts={line} />
-					</span>
-				</span>
-			</OwnerLink>
-			<span className="relative ml-auto flex shrink-0 items-center gap-2">
-				{canManage && connectorNeedsAttention(connector) && (
+					</Text>
+				)
+			}
+			status={showStatus && <StatusBadge tone={enabled ? "working" : "off"}>{status}</StatusBadge>}
+			actions={
+				canManage &&
+				needsAttention && (
 					<Button size="sm" variant="secondary" disabled={pending} onClick={reconnect}>
 						{connector.signInExpired
 							? "Sign in again"
@@ -472,15 +427,9 @@ function ConnectorRow({
 									? "Reconnect"
 									: "Fix"}
 					</Button>
-				)}
-			</span>
-			<ChevronRight
-				aria-hidden
-				size={14}
-				strokeWidth={2}
-				className="shrink-0 text-muted-foreground"
-			/>
-		</article>
+				)
+			}
+		/>
 	);
 }
 
@@ -501,31 +450,43 @@ export function NewConnector({ owner }: { owner: ResourceOwner }) {
 	const connectors = useConnectors(projectId);
 	const navigateToOwnerPage = useNavigateToOwnerPage();
 	const [choice, setChoice] = useState<Choice>();
+	const opener = useRef<HTMLButtonElement>(null);
 	const back = () => setChoice(undefined);
+	useLayoutEffect(() => {
+		if (!choice) opener.current?.focus({ preventScroll: true });
+	}, [choice]);
 	const listed = connectors.data ?? [];
 	const taken = new Set(listed.map((one) => builtInConnectorFor(one.url)?.id));
-	const title =
-		choice === undefined
-			? "Add a connector"
-			: choice === "github"
-				? "GitHub"
-				: choice === "custom"
-					? "Connect by URL"
-					: choice === "http"
-						? "HTTP endpoint"
-						: choice.name;
+	const canManage = resourcePermissions(owner).manageConnectors;
 	return (
-		<Page
-			title={title}
-			parent={<OwnerPageCrumb owner={owner} page="connectors" />}
-			place={{ kind: "owner", owner }}
-		>
-			<SettingsPage>
-				{!resourcePermissions(owner).manageConnectors ? (
-					<EmptyState title="No connector can be added here">
-						Only members who manage {ownerName(owner)} can add one.
-					</EmptyState>
-				) : connectors.isPending ? null : choice === "github" ? (
+		<>
+			<Page
+				title="Add connector"
+				place={{ kind: "owner", owner, under: "connectors" }}
+				hidden={canManage && choice !== undefined}
+			>
+				<DirectoryBody>
+					{!canManage ? (
+						<EmptyState title="No connector can be added here">
+							Only members who manage {ownerName(owner)} can add one.
+						</EmptyState>
+					) : (
+						!connectors.isPending && (
+							<BuiltInConnectorList
+								available={builtInConnectors.filter((builtIn) => !taken.has(builtIn.id))}
+								offersGitHub={!listed.some((one) => one.kind === "github")}
+								onChoose={(choice, button) => {
+									opener.current = button;
+									setChoice(choice);
+								}}
+							/>
+						)
+					)}
+				</DirectoryBody>
+			</Page>
+			{canManage &&
+				choice &&
+				(choice === "github" ? (
 					<GitHubConnectStep projectId={projectId} onBack={back} />
 				) : choice === "custom" || choice === "http" ? (
 					<ByUrlStep
@@ -534,17 +495,10 @@ export function NewConnector({ owner }: { owner: ResourceOwner }) {
 						onBack={back}
 						done={() => void navigateToOwnerPage(owner, { page: "connectors" }, { replace: true })}
 					/>
-				) : choice ? (
-					<BuiltInConnectorStep owner={owner} builtIn={choice} onBack={back} />
 				) : (
-					<BuiltInConnectorList
-						available={builtInConnectors.filter((builtIn) => !taken.has(builtIn.id))}
-						offersGitHub={!listed.some((one) => one.kind === "github")}
-						onChoose={setChoice}
-					/>
-				)}
-			</SettingsPage>
-		</Page>
+					<BuiltInConnectorStep owner={owner} builtIn={choice} onBack={back} />
+				))}
+		</>
 	);
 }
 
@@ -563,7 +517,7 @@ function BuiltInConnectorList({
 }: {
 	available: readonly BuiltInConnector[];
 	offersGitHub: boolean;
-	onChoose: (choice: Choice) => void;
+	onChoose: (choice: Choice, button: HTMLButtonElement) => void;
 }) {
 	const choices = [
 		...(offersGitHub ? [GITHUB_APP] : []),
@@ -577,7 +531,7 @@ function BuiltInConnectorList({
 		<>
 			<FilterField label="Filter connectors" value={query} onChange={setQuery} />
 			{matches.length > 0 && (
-				<SettingsGroup label="Built in" headingLevel={2}>
+				<SettingsGroup label="Built in">
 					{matches.map((offered) => (
 						<SettingsRow
 							key={offered.id}
@@ -585,7 +539,7 @@ function BuiltInConnectorList({
 							label={offered.name}
 							sub={offered.description}
 							chevron
-							onClick={() => onChoose(offered.choice)}
+							onClick={(event) => onChoose(offered.choice, event.currentTarget)}
 						/>
 					))}
 				</SettingsGroup>
@@ -595,7 +549,7 @@ function BuiltInConnectorList({
 					{noMatchesLabel("connectors", query)}
 				</p>
 			)}
-			<SettingsGroup label="Custom" headingLevel={2}>
+			<SettingsGroup label="Custom">
 				<SettingsRow
 					icon={
 						<RowIcon size="lg">
@@ -605,7 +559,7 @@ function BuiltInConnectorList({
 					label="Connect by URL"
 					sub="A service's tools, from the MCP server address it gives you"
 					chevron
-					onClick={() => onChoose("custom")}
+					onClick={(event) => onChoose("custom", event.currentTarget)}
 				/>
 				<SettingsRow
 					icon={
@@ -616,7 +570,7 @@ function BuiltInConnectorList({
 					label="HTTP endpoint"
 					sub="Any web API, by its base address"
 					chevron
-					onClick={() => onChoose("http")}
+					onClick={(event) => onChoose("http", event.currentTarget)}
 				/>
 			</SettingsGroup>
 		</>
@@ -644,38 +598,40 @@ function BuiltInConnectorStep({
 	}
 
 	return (
-		<>
-			<Button
-				variant="ghost"
-				size="sm"
-				className="self-start"
-				onClick={onBack}
-				disabled={actions.connect.isPending}
-			>
-				<ChevronLeft data-icon="inline-start" aria-hidden />
-				Back
-			</Button>
-			<form onSubmit={submit} className={STEP_FORM}>
-				<SettingsGroup
-					note={`${whoUsesConnectors(owner)} will use ${builtIn.name} with the account you sign in with.`}
-				>
-					<SettingsRow
-						icon={<ConnectorMark markId={builtIn.id} name={builtIn.name} size="tile" />}
-						label={builtIn.name}
-						sub={builtIn.description}
-						trailing={
-							<Button type="submit" size="sm" disabled={actions.connect.isPending}>
-								Connect {builtIn.name}
-								<ArrowUpRight data-icon="inline-end" aria-hidden />
-							</Button>
-						}
-					/>
-				</SettingsGroup>
-				{actions.connect.error && (
-					<Alert variant="destructive">{failureMessage(actions.connect.error)}</Alert>
-				)}
-			</form>
-		</>
+		<Page
+			title={builtIn.name}
+			back={
+				<PageBackLink
+					autoFocus
+					label="Add connector"
+					onClick={onBack}
+					disabled={actions.connect.isPending}
+				/>
+			}
+		>
+			<SettingsPage>
+				<form onSubmit={submit} className={STEP_FORM}>
+					<SettingsGroup
+						note={`${whoUsesConnectors(owner)} will use ${builtIn.name} with the account you sign in with.`}
+					>
+						<SettingsRow
+							icon={<ConnectorMark markId={builtIn.id} name={builtIn.name} size="tile" />}
+							label={builtIn.name}
+							sub={builtIn.description}
+							trailing={
+								<Button type="submit" size="sm" disabled={actions.connect.isPending}>
+									Connect {builtIn.name}
+									<ArrowUpRight data-icon="inline-end" aria-hidden />
+								</Button>
+							}
+						/>
+					</SettingsGroup>
+					{actions.connect.error && (
+						<Alert variant="destructive">{failureMessage(actions.connect.error)}</Alert>
+					)}
+				</form>
+			</SettingsPage>
+		</Page>
 	);
 }
 
@@ -765,104 +721,107 @@ function ByUrlStep({
 	}
 
 	return (
-		<>
-			<Button variant="ghost" size="sm" className="self-start" onClick={onBack} disabled={pending}>
-				<ChevronLeft data-icon="inline-start" aria-hidden />
-				Back
-			</Button>
-			<form onSubmit={submit} className={STEP_FORM}>
-				<SettingsGroup
-					note={
-						isEndpoint
-							? "Bots can send GET, POST, PUT, PATCH and DELETE requests to paths under this address. They never see the secret."
-							: undefined
-					}
-				>
-					<SettingsFieldRow
-						label="Name"
-						value={name}
-						onChange={setName}
-						placeholder="e.g. Team wiki"
-					/>
-					<SettingsFieldRow
-						label="Server URL"
-						value={url}
-						onChange={clearingOutcome(setUrl)}
-						placeholder={isEndpoint ? "https://api.example.com/v1" : "https://mcp.example.com/mcp"}
-						mono
-					/>
-				</SettingsGroup>
-				<SettingsGroup note={signInMethodNote[method]}>
-					<SettingsRow
-						label="Sign in with"
-						trailing={
-							<SegmentedControl
-								aria-label="How to sign in to the server"
-								value={method}
-								onValueChange={clearingOutcome(setMethod)}
-								options={
-									isEndpoint
-										? signInMethodOptions.filter((option) => option.value !== "oauth")
-										: signInMethodOptions
-								}
-							/>
+		<Page
+			title={isEndpoint ? "HTTP endpoint" : "Connect by URL"}
+			back={<PageBackLink autoFocus label="Add connector" onClick={onBack} disabled={pending} />}
+		>
+			<SettingsPage>
+				<form onSubmit={submit} className={STEP_FORM}>
+					<SettingsGroup
+						note={
+							isEndpoint
+								? "Bots can send GET, POST, PUT, PATCH and DELETE requests to paths under this address. They never see the secret."
+								: undefined
 						}
-					/>
-					{method === "token" && (
+					>
 						<SettingsFieldRow
-							label="Access token"
-							value={secret}
-							onChange={clearingOutcome(setSecret)}
-							placeholder="Optional"
-							mono
-							secret
+							label="Name"
+							value={name}
+							onChange={setName}
+							placeholder="e.g. Team wiki"
 						/>
-					)}
-					{method === "header" && (
-						<>
+						<SettingsFieldRow
+							label="Server URL"
+							value={url}
+							onChange={clearingOutcome(setUrl)}
+							placeholder={
+								isEndpoint ? "https://api.example.com/v1" : "https://mcp.example.com/mcp"
+							}
+							mono
+						/>
+					</SettingsGroup>
+					<SettingsGroup note={signInMethodNote[method]}>
+						<SettingsRow
+							label="Sign in with"
+							trailing={
+								<SegmentedControl
+									aria-label="How to sign in to the server"
+									value={method}
+									onValueChange={clearingOutcome(setMethod)}
+									options={
+										isEndpoint
+											? signInMethodOptions.filter((option) => option.value !== "oauth")
+											: signInMethodOptions
+									}
+								/>
+							}
+						/>
+						{method === "token" && (
 							<SettingsFieldRow
-								label="Header name"
-								value={secretHeader}
-								onChange={clearingOutcome(setSecretHeader)}
-								placeholder="X-API-Key"
-								mono
-							/>
-							<SettingsFieldRow
-								label="Secret"
+								label="Access token"
 								value={secret}
 								onChange={clearingOutcome(setSecret)}
 								placeholder="Optional"
 								mono
 								secret
 							/>
-						</>
-					)}
-				</SettingsGroup>
-				{outcome &&
-					(outcome.ok ? (
-						<Alert role="status">
-							<CircleCheck aria-hidden />
-							Connector answered
-						</Alert>
-					) : (
-						<Alert variant="destructive">{outcome.message}</Alert>
-					))}
-				<div className={STEP_ACTIONS}>
-					{method !== "oauth" && !isEndpoint && (
-						<Button
-							type="button"
-							variant="secondary"
-							disabled={url.trim() === "" || actions.testUnsaved.isPending}
-							onClick={() => void test()}
-						>
-							{actions.testUnsaved.isPending ? "Testing…" : "Test"}
+						)}
+						{method === "header" && (
+							<>
+								<SettingsFieldRow
+									label="Header name"
+									value={secretHeader}
+									onChange={clearingOutcome(setSecretHeader)}
+									placeholder="X-API-Key"
+									mono
+								/>
+								<SettingsFieldRow
+									label="Secret"
+									value={secret}
+									onChange={clearingOutcome(setSecret)}
+									placeholder="Optional"
+									mono
+									secret
+								/>
+							</>
+						)}
+					</SettingsGroup>
+					{outcome &&
+						(outcome.ok ? (
+							<Alert role="status">
+								<CircleCheck aria-hidden />
+								Connector answered
+							</Alert>
+						) : (
+							<Alert variant="destructive">{outcome.message}</Alert>
+						))}
+					<div className={STEP_ACTIONS}>
+						{method !== "oauth" && !isEndpoint && (
+							<Button
+								type="button"
+								variant="secondary"
+								disabled={url.trim() === "" || actions.testUnsaved.isPending}
+								onClick={() => void test()}
+							>
+								{actions.testUnsaved.isPending ? "Testing…" : "Test"}
+							</Button>
+						)}
+						<Button type="submit" disabled={!ready || pending}>
+							{method === "oauth" ? "Sign in" : "Add"}
 						</Button>
-					)}
-					<Button type="submit" disabled={!ready || pending}>
-						{method === "oauth" ? "Sign in" : "Add"}
-					</Button>
-				</div>
-			</form>
-		</>
+					</div>
+				</form>
+			</SettingsPage>
+		</Page>
 	);
 }

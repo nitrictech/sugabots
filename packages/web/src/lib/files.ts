@@ -15,6 +15,7 @@ import {
 	useQueryClient,
 } from "@tanstack/react-query";
 import { Effect, Stream } from "effect";
+import { useId } from "react";
 import { client } from "@/api.ts";
 
 /*
@@ -185,6 +186,18 @@ export function downloadBlob(blob: Blob, title: string, extension: string) {
 }
 
 const DOWNLOAD_READ_MS = 60_000;
+
+/** Recheck the viewer and the lifetime of a forwarded address each time it opens. */
+export function useOpenPage(token: string) {
+	const open = useId();
+	return useQuery({
+		queryKey: ["open-page", token, open],
+		queryFn: ({ signal }) =>
+			Effect.runPromise(client.api.files.servePage({ payload: { token } }), { signal }),
+		staleTime: Number.POSITIVE_INFINITY,
+		gcTime: 0,
+	});
+}
 
 /** One version of one page a bot made. */
 export interface PageAt {

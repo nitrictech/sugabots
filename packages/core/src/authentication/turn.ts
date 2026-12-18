@@ -15,7 +15,8 @@ import { askerOf, turnBounds, turnFacts } from "./turn-facts.ts";
  * The authenticator for a turn, which the bot loop calls each time a turn
  * starts or resumes: from the turn's stored ids, who the bot is and who it
  * acts for. The first execution checks that the bot and its asker reach
- * the chat and records its permissions for later executions.
+ * the chat. Admission bounds later executions. Each action and result still
+ * requires current access.
  *
  * Each principal it builds is a new execution of the turn: it raises the
  * turn's execution number, which the principal carries, so the writes of an

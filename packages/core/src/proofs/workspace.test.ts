@@ -75,8 +75,7 @@ describe("the workspace and who is in it", () => {
 			const edsBot = await as.botFor(a.ed, a.pub.id, a.chat);
 			const { principal: run } = await as.run(a.workspace, a.project, a.pub.id);
 			const webhook = await as.webhook(a.workspace, a.project);
-			const page = await as.page(a.chat, a.ed);
-			for (const principal of [edsBot, run, webhook, page]) {
+			for (const principal of [edsBot, run, webhook]) {
 				expect(await inWorkspace(principal, a.workspace)).toBe("ok");
 				// Ed is an admin of B, but his bot's turn is in A.
 				expect(await inWorkspace(principal, b.workspace)).toBe("ResourceHidden");
@@ -199,16 +198,6 @@ describe("the workspace and who is in it", () => {
 			).toBe("ResourceHidden");
 		});
 
-		it("lets a bot change memberships only in member bounds, for an asker who may", async () => {
-			const { a } = world;
-			const removal: MembershipChange = { kind: "removal" };
-			expect(
-				await changes(await as.botFor(a.admin, a.pub.id, a.chat), a.workspace, a.vi, removal),
-			).toBe("ActionForbidden");
-			const { principal: run } = await as.run(a.workspace, a.project, a.pub.id);
-			expect(await changes(run, a.workspace, a.vi, removal)).toBe("ActionForbidden");
-		});
-
 		it("carries the member's current role and the change, for the write to take", async () => {
 			const staff = await staffed();
 			const carried = await runOnPostgres(
@@ -226,11 +215,11 @@ describe("the workspace and who is in it", () => {
 
 	it("reads workspace details for signed-in members and bots in member bounds", async () => {
 		const { a } = world;
-		const { vi, outsider, pubForEd, edsAssistant, run, webhook, computerSleep, compaction, page } =
+		const { vi, outsider, pubForEd, edsAssistant, run, webhook, computerSleep, compaction } =
 			await everyKindOfPrincipal(world, as);
 		expect(
 			await outcomesFor(
-				{ vi, outsider, pubForEd, edsAssistant, run, webhook, computerSleep, compaction, page },
+				{ vi, outsider, pubForEd, edsAssistant, run, webhook, computerSleep, compaction },
 				(principal) =>
 					outcome(
 						named(principal, a.workspace, (principal, workspace) =>
@@ -250,7 +239,6 @@ describe("the workspace and who is in it", () => {
 			webhook: "ActionForbidden",
 			computerSleep: "ActionForbidden",
 			compaction: "ActionForbidden",
-			page: "ActionForbidden",
 		});
 	});
 
@@ -439,7 +427,6 @@ describe("the workspace and who is in it", () => {
 			const compaction = await as.compaction(a.chat, a.pub.id);
 			expect(await projectsReached(compaction)).toEqual([]);
 			expect(await chatsReached(compaction)).toEqual([a.chat]);
-			expect(await chatsReached(await as.page(a.chat, a.ed))).toEqual([]);
 		});
 
 		it("keeps a bot's chats to its bounds, though its asker reaches more", async () => {

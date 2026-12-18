@@ -596,8 +596,8 @@ export async function seedModelProvider(
 	return { id: provider.id, models: rows.map((row) => row.id) };
 }
 
-/** A bot-made HTML page in `chatId`, in its project, with `versions` versions. */
-export async function seedPage(chatId: string, versions = 1): Promise<string> {
+/** A bot-made HTML page in the project of `chatId`. */
+export async function seedPage(chatId: string): Promise<string> {
 	const chatsProject = sql<string>`(select ${placedChat.projectId} from ${placedChat} where ${placedChat.id} = ${chatId}::uuid)`;
 	const row = only(
 		await onDatabase((db) =>
@@ -608,7 +608,7 @@ export async function seedPage(chatId: string, versions = 1): Promise<string> {
 					createdInChatId: chatId,
 					kind: "html",
 					title: "Page",
-					currentVersion: versions,
+					currentVersion: 1,
 				})
 				.returning({ id: file.id }),
 		),

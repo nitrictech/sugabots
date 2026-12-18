@@ -2,6 +2,7 @@ import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { workspaceContracts } from "@sugabots/contracts/operations/workspace";
 import { Effect } from "effect";
 import { WorkspaceSearch } from "../../chats/chats/workspace-search.ts";
+import { recordTurnSources } from "../../chats/turns/turns.ts";
 import { approvalRule, proveApproved } from "../../proofs/approved.ts";
 import { proveInWorkspace } from "../../proofs/in-workspace.ts";
 import { named } from "../../proofs/proof.ts";
@@ -35,7 +36,15 @@ export const searchInChat = defineOperation(
 							approvedInput,
 							workspace,
 						);
-						return yield* searches.search(reach, approved.input.query, WorkspaceSearch.forTurns);
+						const found = yield* searches.search(
+							reach,
+							approved.input.query,
+							WorkspaceSearch.forTurns,
+						);
+						yield* recordTurnSources(principal.value, {
+							projects: Object.values(found).flatMap((hits) => hits.map((hit) => hit.projectId)),
+						});
+						return found;
 					}),
 			);
 		}),

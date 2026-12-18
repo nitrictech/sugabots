@@ -1,3 +1,4 @@
+import type { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import type { OutputOf } from "@sugabots/contracts/operations";
 import { HISTORY_SEARCH_MAX_MATCHES } from "@sugabots/contracts/operations/chat-reads";
 import {
@@ -34,6 +35,7 @@ import type { ReachesChat } from "../../proofs/reaches-chat.ts";
 import { loadFileParts } from "../store/file-parts.ts";
 import { describeAttachment, formatHistoryTime } from "../store/message-text.ts";
 import { type ParticipantRow, participantColumns, toMessage } from "../store/participants.ts";
+import { recordTurnSources } from "../turns/turns.ts";
 
 /** Enough of a message to answer from; the whole of a long one would crowd out the others. */
 const MATCH_CHARACTERS = 1_500;
@@ -50,7 +52,7 @@ type HistoryScope<P, Location> =
 export const searchHistory = Effect.fn("ChatHistory.searchHistory")(function* <P, Location, X>(
 	scope: HistoryScope<P, Location>,
 	approved: Approved<P, X, [Location], "chats.searchHistory">,
-): Effect.fn.Return<HistorySearchResult, never, Database> {
+): Effect.fn.Return<HistorySearchResult, ResourceHidden, Database> {
 	const { query: words, after, before } = approved.input;
 	if (!words && !after && !before) {
 		return { refused: EMPTY_HISTORY_SEARCH };
@@ -139,6 +141,7 @@ export const searchHistory = Effect.fn("ChatHistory.searchHistory")(function* <P
 			returned.map(({ message: row }) => row.id),
 		),
 	);
+	yield* recordTurnSources(principal, { chats: returned.map(({ message }) => message.chatId) });
 	return {
 		messages: returned.map(({ message: row, ...author }) => {
 			const usesComputer = current?.usesComputer === true && row.chatId === turnBot?.chat;

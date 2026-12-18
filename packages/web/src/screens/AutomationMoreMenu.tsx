@@ -1,5 +1,5 @@
 import { type Automation, MAX_AUTOMATION_NAME_CHARACTERS } from "@sugabots/contracts";
-import { Copy, Pencil, Trash2 } from "lucide-react";
+import { Copy, Pencil, Play, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useAutomationActions, useAutomations } from "@/lib/automations.ts";
 import { useAutomationControls } from "@/lib/chats.ts";
@@ -18,6 +18,7 @@ export function AutomationMoreMenu({
 	owner,
 	automation,
 	chatId,
+	run,
 	onDuplicated,
 	onDeleted,
 	onFailure,
@@ -28,6 +29,8 @@ export function AutomationMoreMenu({
 	automation: Automation;
 	/** Its feed, refreshed when it is renamed; undefined where it has none yet. */
 	chatId: string | undefined;
+	/** On narrow screens, Start a run shares the page menu. */
+	run?: { start: () => void; pending: boolean };
 	/** Given the copy once it is made, such as to open it beside a chat; opens its page, unless given. */
 	onDuplicated?: (copy: Automation) => void;
 	/** Called once it is deleted, such as to leave its page. */
@@ -67,6 +70,11 @@ export function AutomationMoreMenu({
 	return (
 		<>
 			<MoreMenu label={`More for ${automation.name}`} className={className}>
+				{run && (
+					<DropdownMenuItem disabled={run.pending} onClick={run.start}>
+						<Play aria-hidden /> Start a run
+					</DropdownMenuItem>
+				)}
 				<DropdownMenuItem onClick={() => setOpen("rename")}>
 					<Pencil aria-hidden size={16} />
 					Rename

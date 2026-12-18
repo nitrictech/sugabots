@@ -62,6 +62,7 @@ export function FilterGroup({
 	}
 	return (
 		<SettingsGroup
+			headingLevel={3}
 			label="Filter"
 			note="Every test must pass. Join JSON keys with dots, as in data.labels.name. Commas and whitespace count as part of a value."
 		>
