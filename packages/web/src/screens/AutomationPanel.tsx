@@ -31,6 +31,7 @@ import { Stack } from "@/ui/primitives/layout.tsx";
 import { Surface } from "@/ui/primitives/surface.tsx";
 import { Switch } from "@/ui/primitives/switch.tsx";
 import { Textarea } from "@/ui/primitives/textarea.tsx";
+import { Heading, Text } from "@/ui/primitives/typography.tsx";
 import { useCommittedDraft } from "@/ui/primitives/use-committed-draft.ts";
 import { InstructionsCard, instructionsNote, type PlacedAutomation } from "./AutomationEditor.tsx";
 import { AutomationMoreMenu } from "./AutomationMoreMenu.tsx";
@@ -151,9 +152,9 @@ export function AutomationPanel({
 			<div className="tab-bar-clearance flex min-h-0 flex-1 flex-col overflow-y-auto">
 				{!asPage && (
 					<div className="flex h-14 shrink-0 items-center gap-2 pr-3 pl-5 max-md:pl-4">
-						<h3 className="m-0 min-w-0 flex-1 truncate font-semibold text-sm text-foreground">
+						<Heading level={2} variant="toolbar" className="min-w-0 flex-1 truncate">
 							{automation?.name ?? "Automation"}
-						</h3>
+						</Heading>
 						{!moreInBar && more}
 					</div>
 				)}
@@ -170,9 +171,9 @@ export function AutomationPanel({
 						<Alert variant="destructive">{failureMessage(controlFailure)}</Alert>
 					)}
 					{toggleHeldReason && (
-						<p id={toggleHeldReasonId} className="m-0 text-muted-foreground text-xs">
+						<Text as="p" id={toggleHeldReasonId} tone="muted" size="xs">
 							{toggleHeldReason}
-						</p>
+						</Text>
 					)}
 					{!asPage && (
 						<Surface variant="card" padding={{ x: 3.5 }} className="flex h-12 items-center gap-2.5">
@@ -354,7 +355,9 @@ function Instructions({
 		<Surface variant="card">
 			<Stack gap={1.5} className="mx-3.5 mt-3 mb-3.5">
 				<div className="flex items-center gap-2">
-					<h4 className="m-0 flex-1 font-normal text-xs text-muted-foreground">Instructions</h4>
+					<Heading level={3} variant="section" className="flex-1">
+						Instructions
+					</Heading>
 					{onEdit && (
 						<Button
 							variant="ghost"
