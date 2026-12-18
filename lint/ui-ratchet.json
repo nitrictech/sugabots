@@ -18,19 +18,8 @@
 		"import MoreMenu from @/ui/primitives/more-menu.tsx": 1,
 		"import NameDialog from @/screens/name-dialog.tsx": 1
 	},
-	"packages/web/src/screens/AutomationPanel.tsx": {
-		"<button>": 1,
-		"Button": 1,
-		"SettingsGroup": 1,
-		"Textarea": 1,
-		"import Tip from @/ui/patterns/tip.tsx": 1
-	},
-	"packages/web/src/screens/AutomationRepository.tsx": {
-		"import Note from @/ui/primitives/note.tsx": 1
-	},
 	"packages/web/src/screens/AutomationsStage.tsx": {
-		"<button>": 1,
-		"import IconTile from @/ui/primitives/icon-tile.tsx": 1
+		"<button>": 1
 	},
 	"packages/web/src/screens/BotsWithoutModelNotice.tsx": {
 		"import WarningText from @/ui/primitives/warning-text.tsx": 1

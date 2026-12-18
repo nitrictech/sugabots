@@ -7,8 +7,8 @@ import { usePanelKeys } from "@/lib/panel-keys.ts";
 import { AutomationRow, emptyAutomations, useListedAutomations } from "@/shell/Automations.tsx";
 import { Stage, StageClose, type StageParent } from "@/shell/Stage.tsx";
 import { EmptyState } from "@/ui/patterns/empty-state.tsx";
-import { IconTile } from "@/ui/primitives/icon-tile.tsx";
 import { PageAddButton } from "@/ui/primitives/page-actions.tsx";
+import { Surface } from "@/ui/primitives/surface.tsx";
 import { NewAutomationPage } from "./AutomationEditor.tsx";
 import { ChatPane } from "./ChatPane.tsx";
 import type { StagedChange } from "./staged.ts";
@@ -59,11 +59,7 @@ export function AutomationsStage({
 			/>
 		);
 	}
-	const mark = (
-		<IconTile size="sm">
-			<RefreshCcw strokeWidth={2} />
-		</IconTile>
-	);
+	const mark = <RefreshCcw aria-hidden size={16} />;
 	if (view.kind === "new") {
 		return (
 			<Stage
@@ -174,10 +170,11 @@ function AutomationFeed({
 	return (
 		// In place of the list, and like it, covering the chat on a phone; there
 		// while its feed opens, so it holds the focus from the start.
-		<section
+		<Surface
+			as="section"
 			aria-label="Automation"
 			{...keys}
-			className="flex min-h-0 min-w-0 flex-1 bg-background outline-none max-md:absolute max-md:inset-0 max-md:z-40"
+			className="flex min-h-0 min-w-0 flex-1 max-md:absolute max-md:inset-0 max-md:z-40"
 		>
 			{opened.isError ? (
 				<EmptyState title="Couldn't open this automation">
@@ -194,6 +191,6 @@ function AutomationFeed({
 					/>
 				)
 			)}
-		</section>
+		</Surface>
 	);
 }
