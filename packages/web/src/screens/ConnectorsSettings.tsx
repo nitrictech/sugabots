@@ -17,6 +17,7 @@ import { type FormEvent, useId, useLayoutEffect, useRef, useState } from "react"
 import {
 	bearerAuthorization,
 	connectorNeedsAttention,
+	usableToolCount,
 	useConnectorActions,
 	useConnectors,
 	useProjectBotConnectors,
@@ -52,6 +53,7 @@ import { RowIcon, RowValue } from "@/ui/primitives/list-row.tsx";
 import { PageBackLink } from "@/ui/primitives/page-actions.tsx";
 import { SegmentedControl } from "@/ui/primitives/segmented-control.tsx";
 import { SpacedText } from "@/ui/primitives/spaced-text.tsx";
+import { StatusBadge } from "@/ui/primitives/status.tsx";
 import { Switch } from "@/ui/primitives/switch.tsx";
 import { Text } from "@/ui/primitives/typography.tsx";
 import { GitHubConnectStep } from "./GitHubConnect.tsx";
@@ -383,8 +385,9 @@ function connectorLineParts(connector: Connector): readonly string[] {
 		return ["Sign-in expired. Bots can't use it until someone signs in again"];
 	if (!connector.signedIn) return ["Not signed in yet"];
 	if (connector.status === "error") return [connector.lastTestError ?? "The last check failed"];
-	const access = accessSummaryText(connector.toolCounts) ?? "No tools found yet";
-	return connector.signedInAs ? [access, `Signed in as ${connector.signedInAs.name}`] : [access];
+	const account = connector.signedInAs ? [`Signed in as ${connector.signedInAs.name}`] : [];
+	if (connector.enabled === false) return account;
+	return [accessSummaryText(connector.toolCounts) ?? "No tools found yet", ...account];
 }
 
 function ConnectorRow({
@@ -410,11 +413,15 @@ function ConnectorRow({
 			: void navigateToOwnerPage(owner, page);
 	const line = error ? [failureMessage(error)] : connectorLineParts(connector);
 	const needsAttention = connectorNeedsAttention(connector);
+	const enabled = connector.enabled !== false;
+	// The tool summary already explains when no tool is available.
+	const showStatus = !needsAttention && (!enabled || usableToolCount(connector) > 0);
+	const status = enabled ? "On" : "Off";
 
 	return (
 		<DirectoryRow
 			render={ownerLink(owner, page)}
-			aria-label={`${connector.name}, ${line.join(", ")}. Open tools`}
+			aria-label={`${[connector.name, ...line, showStatus && status].filter(Boolean).join(", ")}. Open tools`}
 			icon={
 				<ConnectorMark markId={connectorMarkFor(connector)} name={connector.name} size="tile" />
 			}
@@ -426,6 +433,7 @@ function ConnectorRow({
 					</Text>
 				)
 			}
+			status={showStatus && <StatusBadge tone={enabled ? "working" : "off"}>{status}</StatusBadge>}
 			actions={
 				canManage &&
 				needsAttention && (

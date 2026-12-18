@@ -182,6 +182,7 @@ export const States = meta.story({
 		).toBeInTheDocument();
 		const wiki = within(canvas.getByRole("listitem", { name: "Team wiki" }));
 		await expect(wiki.getByText("Off for every bot")).toBeVisible();
+		await expect(wiki.queryByText("On")).toBeNull();
 		await expect(
 			within(canvas.getByRole("listitem", { name: "Stripe" })).getByRole("button", { name: "Fix" }),
 		).toBeInTheDocument();

@@ -326,7 +326,9 @@ describe("a bot's Connectors page", () => {
 
 		expect(screen.queryByText("Search pages")).toBeNull();
 		fireEvent.click(
-			await screen.findByRole("link", { name: "Wiki, Every tool runs without asking. Open tools" }),
+			await screen.findByRole("link", {
+				name: "Wiki, Every tool runs without asking, On. Open tools",
+			}),
 		);
 		await openedWiki();
 
