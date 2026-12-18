@@ -218,6 +218,7 @@ export function TriggersGroup({
 	editable,
 	onOpen,
 	onAdd,
+	headingLevel,
 }: {
 	section: TriggerSection;
 	/** Every trigger of the automation; the group lists those of its section. */
@@ -225,11 +226,13 @@ export function TriggersGroup({
 	editable: boolean;
 	onOpen: (key: string) => void;
 	onAdd: () => void;
+	/** 2 straight under the screen's heading, as on an automation's own page; 3 under a page's title. */
+	headingLevel?: 2 | 3;
 }) {
 	const words = SECTION_WORDS[section];
 	const listed = triggers.filter(({ trigger }) => chooseTriggerSection(trigger.kind) === section);
 	return (
-		<SettingsGroup label={words.label}>
+		<SettingsGroup label={words.label} headingLevel={headingLevel}>
 			{listed.length === 0 && (
 				<SettingsRow
 					label={words.none}

@@ -84,6 +84,7 @@ export function Stage({
 	navigation,
 	icon,
 	title,
+	headingLevel = 2,
 	byline,
 	note,
 	actions,
@@ -104,6 +105,8 @@ export function Stage({
 	 * the focus rings of controls in it aren't cropped.
 	 */
 	title: ReactNode;
+	/** Use 1 when this stage is the page, 2 for a view beside a chat. */
+	headingLevel?: 1 | 2;
 	/** A quieter line under the title, such as who made it and when. */
 	byline?: ReactNode;
 	/** A quiet word after the title, such as whether what is shown is saved. */
@@ -175,7 +178,7 @@ export function Stage({
 						className={toolbar ? TITLE_ROOM_BESIDE_TOOLBAR : "min-w-0"}
 					>
 						<Heading
-							level={2}
+							level={headingLevel}
 							variant="subpage"
 							aria-label={label}
 							className={typeof title === "string" ? "truncate" : "min-w-0"}

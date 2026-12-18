@@ -1,5 +1,5 @@
 import type { Bot } from "@sugabots/contracts";
-import { Link, useNavigate, useRouter } from "@tanstack/react-router";
+import { Link, useRouter } from "@tanstack/react-router";
 import { useAutomations } from "@/lib/automations.ts";
 import { useLeave } from "@/lib/back-navigation.ts";
 import { API_DID_NOT_ANSWER } from "@/lib/failure.ts";
@@ -21,8 +21,10 @@ import { EmptyState } from "@/ui/patterns/empty-state.tsx";
 import { SettingsGroup, SettingsRow } from "@/ui/patterns/settings-page.tsx";
 import { Stack } from "@/ui/primitives/layout.tsx";
 import { RowValue } from "@/ui/primitives/list-row.tsx";
+import { PageBackBar } from "@/ui/primitives/page-actions.tsx";
 import { Skeleton } from "@/ui/primitives/skeleton.tsx";
 import { Surface } from "@/ui/primitives/surface.tsx";
+import { Heading } from "@/ui/primitives/typography.tsx";
 import { NewAutomationPage } from "./AutomationEditor.tsx";
 import { AutomationPanel } from "./AutomationPanel.tsx";
 import { PageBack } from "./page-back.tsx";
@@ -61,6 +63,7 @@ export function NewAutomation({ owner }: { owner: ResourceOwner }) {
 				/>
 			</div>
 			<NewAutomationPage
+				headingLevel={2}
 				owner={owner}
 				onCancel={cancel}
 				onCreated={(automation) =>
@@ -93,17 +96,16 @@ export function AutomationSetup({
 	const listed = useListedAutomations(owner).automations?.find(
 		(row) => row.automation.id === automationId,
 	);
-	const navigate = useNavigate();
 	const router = useRouter();
 	const { leaveForPage } = useLeave();
 	const listHref = router.buildLocation(ownerLinkOptions(owner, { page: "automations" })).href;
 	const navigation = <AutomationBreadcrumb owner={owner} />;
-	const close: CloseStage = (how) =>
-		how?.replace ? leaveForPage(listHref) : void navigate({ href: listHref });
+	const close: CloseStage = () => leaveForPage(listHref);
 	if (automations.isPending) {
 		const name = listed?.automation.name;
 		return (
 			<Stage
+				headingLevel={1}
 				label={name ?? "Automation"}
 				navigation={navigation}
 				icon={null}
@@ -135,6 +137,7 @@ export function AutomationSetup({
 	if (!automation) {
 		return (
 			<Stage
+				headingLevel={1}
 				label="Automation"
 				navigation={navigation}
 				icon={null}
@@ -177,12 +180,13 @@ function AutomationBreadcrumb({ owner }: { owner: ResourceOwner }) {
 /** On a phone, where the new automation covers the list, the way back to the owner's automations. */
 function BackToAutomations({ owner }: { owner: ResourceOwner }) {
 	return (
-		<PageBack
-			compact
-			label="Automations"
-			render={ownerLink(owner, { page: "automations" })}
-			className="md:hidden"
-		/>
+		<PageBackBar compact className="md:hidden">
+			<PageBack label="Automations" render={ownerLink(owner, { page: "automations" })} />
+			<Heading level={1} variant="subpage" className="min-w-0 flex-1 truncate">
+				New automation
+			</Heading>
+			<span aria-hidden className="size-11 shrink-0" />
+		</PageBackBar>
 	);
 }
 

@@ -208,6 +208,7 @@ export function AutomationPanel({
 					)}
 					{(["routines", "triggers"] as const).map((section) => (
 						<TriggersGroup
+							headingLevel={asPage ? 2 : 3}
 							key={section}
 							section={section}
 							triggers={automation.triggers.map((trigger) => ({ key: trigger.id, trigger }))}
@@ -266,6 +267,7 @@ export function AutomationPanel({
 	if (page) {
 		return (
 			<Stage
+				headingLevel={1}
 				label={name}
 				navigation={page.navigation}
 				icon={null}

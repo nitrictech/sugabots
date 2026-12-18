@@ -53,11 +53,13 @@ export interface PlacedAutomation {
  */
 export function NewAutomationPage({
 	owner,
+	headingLevel = 3,
 	onCancel,
 	onCreated,
 }: {
 	/** The bot or project it is made for, whose automations it was begun from. */
 	owner: ResourceOwner;
+	headingLevel?: 2 | 3;
 	onCancel: () => void;
 	onCreated: (automation: Automation) => void;
 }) {
@@ -94,7 +96,6 @@ export function NewAutomationPage({
 
 	return (
 		<SettingsPage
-			title={name.trim() || "New automation"}
 			description={
 				runner
 					? `Something ${runner.name} does without being asked. Set it up, then create it.`
@@ -122,6 +123,7 @@ export function NewAutomationPage({
 				<TriggersGroup
 					key={section}
 					section={section}
+					headingLevel={headingLevel}
 					triggers={listed}
 					editable
 					onOpen={(key) => setOpen({ key })}
