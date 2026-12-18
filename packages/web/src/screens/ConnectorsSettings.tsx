@@ -71,9 +71,11 @@ import { accessSummaryText } from "./tool-access.tsx";
 
 export function ConnectorsSettings({
 	owner,
+	matchedIds,
 }: {
 	/** The bot or project whose connectors these are. */
 	owner: ResourceOwner;
+	matchedIds: ReadonlySet<string>;
 }) {
 	const canManage = resourcePermissions(owner).manageConnectors;
 	const projectId = resourceProjectId(owner);
@@ -96,9 +98,9 @@ export function ConnectorsSettings({
 			</div>
 		);
 	}
-	const listed = connectors.data;
+	const listed = connectors.data.filter((one) => matchedIds.has(one.id));
 
-	if (listed.length === 0) {
+	if (connectors.data.length === 0) {
 		// A project can still list its bots' connectors below this row.
 		return (
 			<SettingsGroup label={"project" in owner ? `${ownerName(owner)}'s own` : undefined}>
@@ -113,6 +115,7 @@ export function ConnectorsSettings({
 			</SettingsGroup>
 		);
 	}
+	if (listed.length === 0) return null;
 	return (
 		<DirectoryGroup heading={"project" in owner ? `${ownerName(owner)}'s own` : undefined}>
 			{listed.map((one) => (
@@ -134,7 +137,13 @@ function whoUsesConnectors(owner: ResourceOwner): string {
  * row for each bot that has any, saying how many are on, which opens in place
  * to list them, each with where it sends data and a switch.
  */
-export function ProjectBotsConnectors({ project }: { project: Project }) {
+export function ProjectBotsConnectors({
+	project,
+	matchedIds,
+}: {
+	project: Project;
+	matchedIds: ReadonlySet<string>;
+}) {
 	const canManage = resourcePermissions({ project }).manageConnectors;
 	const bots = useProjectBots(project.id);
 	const connectors = useProjectBotConnectors(project.id);
@@ -144,7 +153,9 @@ export function ProjectBotsConnectors({ project }: { project: Project }) {
 		return failed ? <Alert variant="destructive">{failureMessage(failed)}</Alert> : null;
 	}
 	const listed = connectors.data;
-	const withConnectors = bots.data.filter((bot) => listed.some((one) => one.botId === bot.id));
+	const withConnectors = bots.data.filter((bot) =>
+		listed.some((one) => one.botId === bot.id && matchedIds.has(one.id)),
+	);
 	if (withConnectors.length === 0) return null;
 	return (
 		<SettingsGroup
@@ -158,6 +169,7 @@ export function ProjectBotsConnectors({ project }: { project: Project }) {
 						bot={bot}
 						project={project}
 						connectors={listed.filter((one) => one.botId === bot.id)}
+						matchedIds={matchedIds}
 						canManage={canManage}
 					/>
 				))}
@@ -170,15 +182,18 @@ function BotConnectors({
 	bot,
 	project,
 	connectors,
+	matchedIds,
 	canManage,
 }: {
 	bot: Bot;
 	project: Project;
 	connectors: readonly ProjectBotConnector[];
+	matchedIds: ReadonlySet<string>;
 	canManage: boolean;
 }) {
 	const setOn = useSetProjectBotConnectorOn(project.id);
 	const on = connectors.filter((one) => one.on).length;
+	const listed = connectors.filter((one) => matchedIds.has(one.id));
 	return (
 		<Accordion.Item className="border-border border-b last:border-b-0">
 			<Accordion.Header className="m-0">
@@ -191,7 +206,7 @@ function BotConnectors({
 					trailing={
 						<>
 							<span aria-hidden className="flex shrink-0 gap-1">
-								{connectors.slice(0, MARKS_SHOWN).map((one) => (
+								{listed.slice(0, MARKS_SHOWN).map((one) => (
 									<ConnectorMark
 										key={one.id}
 										markId={connectorMarkFor(one)}
@@ -212,7 +227,7 @@ function BotConnectors({
 			</Accordion.Header>
 			<Accordion.Panel className="h-(--accordion-panel-height) overflow-hidden transition-height duration-200 ease-out data-ending-style:h-0 data-starting-style:h-0 motion-reduce:transition-none">
 				<div className="flex flex-col gap-1 pr-4 pb-3 pl-16">
-					{connectors.map((connector) => (
+					{listed.map((connector) => (
 						<BotConnectorRow
 							key={connector.id}
 							bot={bot}

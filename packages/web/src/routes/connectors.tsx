@@ -9,7 +9,10 @@ import { projectRoute } from "./projects.tsx";
 import { decodeRouteId, validateSignInErrorSearch } from "./search.ts";
 
 const ConnectorsPage = lazyNamed(() => import("@/screens/Connectors.tsx"), "ConnectorsPage");
-const NewConnector = lazyNamed(() => import("@/screens/ConnectorsSettings.tsx"), "NewConnector");
+const NewConnector = lazyNamed(
+	() => import("@/screens/ConnectorsSettings.tsx").then(({ NewConnector }) => ({ NewConnector })),
+	"NewConnector",
+);
 
 /*
  * A bot's connectors and a project's, the same pages at each one's address:
