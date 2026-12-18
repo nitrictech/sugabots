@@ -202,8 +202,7 @@
 		"<button>": 2,
 		"Button": 1,
 		"import BackButton from @/ui/primitives/back-button.tsx": 1,
-		"import CloseButton from @/ui/patterns/close-button.tsx": 1,
-		"import SectionLabel from @/ui/primitives/section-label.tsx": 1
+		"import CloseButton from @/ui/patterns/close-button.tsx": 1
 	},
 	"packages/web/src/screens/SlideStrip.tsx": {
 		"<div>": 1,
