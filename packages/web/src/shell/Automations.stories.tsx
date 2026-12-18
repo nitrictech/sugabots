@@ -567,7 +567,7 @@ export const DuplicateFailed = meta.story({
 export const Loading = meta.story({
 	render: () => <ListPreview automations={undefined} />,
 	play: async ({ canvas }) => {
-		await expect(canvas.getByText("Loading automations…")).toBeVisible();
+		await expect(await canvas.findByRole("status", { name: "Loading automations" })).toBeVisible();
 		await expect(canvas.queryByRole("link", { name: "New automation" })).toBeNull();
 		await expect(canvas.queryByRole("searchbox", { name: "Filter automations" })).toBeNull();
 	},
