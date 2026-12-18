@@ -41,6 +41,7 @@ export function BotsDirectory() {
 	return (
 		<DirectoryPage
 			title="Bots"
+			loading={isPending}
 			place={{ kind: "homeChild" }}
 			empty={
 				empty && {

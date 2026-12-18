@@ -93,7 +93,7 @@ Use one title per page. `place` supplies the breadcrumb and Back destination.
 ```tsx
 <Page title="Settings" place={place}><SettingsPage>{groups}</SettingsPage></Page>;
 <SettingsPage title="Workspace settings">{groups}</SettingsPage>;
-<DirectoryPage title="Projects" place={{ kind: "homeChild" }}
+<DirectoryPage title="Projects" place={{ kind: "homeChild" }} loading={isPending}
   add={canCreate && { label: "New project", onClick: create }}
   empty={loaded && projects.length === 0 && { title: "No projects yet", icon: <FolderOpen /> }}>
   {rows}
@@ -105,7 +105,7 @@ Use one title per page. `place` supplies the breadcrumb and Back destination.
 See [Files](http://localhost:6006/?path=/story/views-files--list) and [long names on a phone](http://localhost:6006/?path=/story/views-files--long-names-on-a-phone) in Storybook. The [Files screen](../screens/Files.tsx) composes the list from existing primitives.
 
 - Pass a filter or summary as `toolbar`. `DirectoryPage` puts `add` beside it on desktop, opposite Back on phones and below the explanation when empty. Keep shared state and file inputs outside the triggers.
-- Set `empty` only when the entire collection has loaded with no items. Filtering to zero matches keeps the title and controls.
+- Set `loading` only for the initial request and `empty` only for an empty collection. Refreshing or filtering to zero matches keeps the title and controls.
 - Use `DirectoryGroup` and `DirectoryRow` for grouped lists. Keep independent actions and alerts outside the row's link.
 - Use `Stack gap={6}` between groups. Put each level-two `Heading` and a flexible `Separator` side by side in a `Row`. Name the `ul` with `aria-labelledby` pointing to the heading. Omit empty groups when filtering.
 - In Files, keep Today and Yesterday above rows that show only a time. Show Earlier only after another visible group. When [only older files](http://localhost:6006/?path=/story/views-files--only-older-files) remain, including after filtering, put the dated rows directly below the filter.

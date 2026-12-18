@@ -266,6 +266,7 @@ function ProjectBots({ project }: { project: Project }) {
 	return (
 		<DirectoryPage
 			title="Bots"
+			loading={bots.isPending}
 			empty={
 				empty && {
 					title: "No bots in this project yet",
@@ -350,6 +351,7 @@ function Members({ project }: { project: Project }) {
 	return (
 		<DirectoryPage
 			title="Members"
+			loading={members.isPending}
 			empty={
 				empty && {
 					title: "Nobody is in this project yet",

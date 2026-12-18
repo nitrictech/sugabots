@@ -102,7 +102,7 @@ import {
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "@/ui/primitives/dropdown-menu.tsx";
-import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "@/ui/primitives/empty.tsx";
+import { Empty, EmptyHeader, EmptyTitle } from "@/ui/primitives/empty.tsx";
 import { Field, FieldLabel } from "@/ui/primitives/field.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { Input } from "@/ui/primitives/input.tsx";
@@ -110,7 +110,6 @@ import { Item, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@/ui/p
 import { Row, Stack } from "@/ui/primitives/layout.tsx";
 import { Skeleton } from "@/ui/primitives/skeleton.tsx";
 import { SpacedText } from "@/ui/primitives/spaced-text.tsx";
-import { Spinner } from "@/ui/primitives/spinner.tsx";
 import { Surface } from "@/ui/primitives/surface.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/primitives/tooltip.tsx";
 import { Text } from "@/ui/primitives/typography.tsx";
@@ -424,6 +423,7 @@ export function FileListView({
 	const directory = (
 		<DirectoryPage
 			title="Files"
+			loading={files === "loading"}
 			empty={
 				empty && {
 					title: `No files from ${ownerName(owner)} yet`,
@@ -446,15 +446,6 @@ export function FileListView({
 					<AlertTitle>Couldn't load the files</AlertTitle>
 					<AlertDescription>{API_DID_NOT_ANSWER}</AlertDescription>
 				</Alert>
-			) : files === "loading" ? (
-				<Empty>
-					<EmptyHeader>
-						<EmptyMedia variant="icon">
-							<Spinner />
-						</EmptyMedia>
-						<EmptyTitle>Loading files…</EmptyTitle>
-					</EmptyHeader>
-				</Empty>
 			) : !empty && search.searching && matched.size === 0 ? (
 				<Empty role="status">
 					<EmptyHeader>
@@ -463,7 +454,7 @@ export function FileListView({
 				</Empty>
 			) : (
 				byDay(
-					files.filter((file) => matched.has(file)),
+					loaded.filter((file) => matched.has(file)),
 					now,
 				).map(({ day, files }, index) => (
 					<DirectoryGroup key={day} heading={index === 0 && day === "Earlier" ? undefined : day}>

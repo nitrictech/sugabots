@@ -59,6 +59,10 @@ function ConnectorList({ owner, signInError }: { owner: ResourceOwner; signInErr
 	return (
 		<DirectoryPage
 			title="Connectors"
+			loading={
+				!signInError &&
+				(ownWaits || (own.isPending && !botsOwn.data?.length && !loadFailure(botsOwn)))
+			}
 			empty={
 				empty && {
 					title: `No connectors for ${ownerName(owner)} yet`,

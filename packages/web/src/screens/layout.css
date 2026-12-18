@@ -12,6 +12,16 @@
 	scrollbar-gutter: stable both-edges;
 }
 
+/* Keep navigation responsive. Only slow requests need a visible loading state. */
+[data-page-loading] {
+	animation: wait-for-page 800ms step-end;
+}
+@keyframes wait-for-page {
+	from {
+		visibility: hidden;
+	}
+}
+
 /*
  * Sizes that depend on the page at runtime, such as the space a phone's tabs
  * take or a pane the viewer resizes, which no standard utility can express.

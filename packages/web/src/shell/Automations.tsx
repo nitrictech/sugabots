@@ -48,6 +48,7 @@ export function AutomationsPage({
 			<DirectoryPage
 				hidden={chosen}
 				title="Automations"
+				loading={!list.isError && list.automations === undefined}
 				place={{ kind: "owner", owner }}
 				empty={empty && emptyAutomations(owner)}
 				add={

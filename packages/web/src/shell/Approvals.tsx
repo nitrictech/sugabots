@@ -25,7 +25,6 @@ import { Badge } from "@/ui/primitives/badge.tsx";
 import { Button, buttonVariants } from "@/ui/primitives/button.tsx";
 import { Row, Stack } from "@/ui/primitives/layout.tsx";
 import { ListRow } from "@/ui/primitives/list-row.tsx";
-import { Skeleton } from "@/ui/primitives/skeleton.tsx";
 import { SpacedText } from "@/ui/primitives/spaced-text.tsx";
 import { Surface } from "@/ui/primitives/surface.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/primitives/tooltip.tsx";
@@ -59,6 +58,7 @@ export function Approvals() {
 	return (
 		<Page
 			title="Approvals"
+			loading={approvals.isPending}
 			empty={empty && { title: "Nothing waiting on you", icon: <Bell />, description }}
 			place={{ kind: "tab" }}
 			actions={
@@ -83,12 +83,6 @@ export function Approvals() {
 		>
 			{!empty && (
 				<DirectoryBody>
-					{approvals.isPending && (
-						<Stack role="status" aria-label="Loading approvals" gap={3}>
-							<Skeleton aria-hidden className="h-4 w-28" />
-							<Skeleton aria-hidden className="h-44" />
-						</Stack>
-					)}
 					{approvals.isError && (
 						<Alert variant="destructive">
 							<Row wrap gap={2} justify="between">

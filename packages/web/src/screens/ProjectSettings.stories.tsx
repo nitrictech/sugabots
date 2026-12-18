@@ -123,7 +123,9 @@ export const Bots = meta.story({
 	render: () => <StoryApp path={revenuePage("bots")} />,
 	play: async ({ canvas }) => {
 		const page = await canvas.findByRole("region", { name: `${revenue.name}'s bots` });
-		await expect(within(page).getByRole("heading", { level: 1, name: "Bots" })).toBeVisible();
+		await expect(
+			await within(page).findByRole("heading", { level: 1, name: "Bots" }),
+		).toBeVisible();
 		await expect(
 			await within(page).findByRole("link", { name: /^Growth Desk/ }),
 		).toBeInTheDocument();

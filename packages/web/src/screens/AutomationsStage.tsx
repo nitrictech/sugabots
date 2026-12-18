@@ -117,7 +117,13 @@ function AutomationList({
 	);
 	const open = (automationId: string) => onViewChange({ kind: "automation", automationId });
 	return (
-		<Stage label={title} icon={icon} title={title} actions={!empty && add} onClose={onClose}>
+		<Stage
+			label={title}
+			icon={icon}
+			title={title}
+			actions={list.isError || list.automations?.length ? add : undefined}
+			onClose={onClose}
+		>
 			{list.isError ? (
 				<EmptyState title="Couldn't load these automations">{API_DID_NOT_ANSWER}</EmptyState>
 			) : empty ? (

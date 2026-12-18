@@ -360,14 +360,15 @@ export const CreateFailed = meta.story({
 	},
 });
 
-/** New file stays available while the list loads. */
+/** Wait for the list before choosing where to show New file. */
 export const Loading = meta.story({
 	render: () => (
 		<FileListView owner={{ project: revenue }} files="loading" now={now} newFile={newFile} />
 	),
 	play: async ({ canvas }) => {
-		await expect(canvas.getByText("Loading files…")).toBeVisible();
-		await expect(canvas.getByRole("button", { name: "New file" })).toBeEnabled();
+		await expect(await canvas.findByRole("status", { name: "Loading files" })).toBeVisible();
+		await expect(canvas.queryByRole("heading", { level: 1 })).toBeNull();
+		await expect(canvas.queryByRole("button", { name: "New file" })).toBeNull();
 	},
 });
 

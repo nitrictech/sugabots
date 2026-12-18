@@ -67,6 +67,7 @@ function pageNavigation(place: PagePlace, current?: string) {
 /** Navigation stays in place while the title and content scroll together. */
 export function Page({
 	label,
+	loading,
 	empty,
 	hidden,
 	children,
@@ -77,6 +78,8 @@ export function Page({
 	 * too, as a project's Bots is the icon rail's: "Revenue's bots".
 	 */
 	label?: string;
+	/** The first request is still deciding between a list and an empty page. */
+	loading?: boolean;
 	/** Only for a collection with no items. Keep the regular title when a filter has no matches. */
 	empty?:
 		| false
@@ -90,6 +93,7 @@ export function Page({
 	hidden?: boolean;
 	children: ReactNode;
 }) {
+	const loadingLabel = loading && `Loading ${header.title.toLowerCase()}`;
 	return (
 		<section
 			aria-label={label ?? header.title}
@@ -98,7 +102,24 @@ export function Page({
 		>
 			<PageHeader {...header} />
 			<div className="tab-bar-clearance min-h-0 flex-1 overflow-y-auto md:scroll-gutter-centered">
-				<div className="mx-auto flex min-h-above-tab-bar w-full max-w-3xl flex-col pt-6">
+				{loadingLabel && (
+					<Text
+						as="div"
+						data-page-loading=""
+						role="status"
+						aria-label={loadingLabel}
+						size="xs"
+						tone="muted"
+						className="grid min-h-above-tab-bar place-items-center"
+					>
+						{loadingLabel}…
+					</Text>
+				)}
+				{/* Keep the lists mounted so their requests can finish in parallel. */}
+				<div
+					hidden={loading}
+					className="mx-auto flex min-h-above-tab-bar w-full max-w-3xl flex-col pt-6"
+				>
 					{!empty && (
 						<div className="px-4">
 							<Heading level={1} variant="page" className="wrap-anywhere">
@@ -138,11 +159,12 @@ export function DirectoryPage({
 	...page
 }: ComponentProps<typeof Page> & {
 	actions?: never;
+	loading: boolean;
 	add?: DirectoryAdd | false;
 	toolbar?: ReactNode;
 }) {
 	let actions: ReactNode;
-	if (add) {
+	if (!page.loading && add) {
 		const { label, wrap, ...props } = add;
 		const trigger = (
 			<PageAddButton {...props} empty={!!empty}>

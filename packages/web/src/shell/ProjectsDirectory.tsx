@@ -17,7 +17,7 @@ import { PrivateMark } from "@/ui/primitives/private-mark.tsx";
  * A + makes another.
  */
 export function ProjectsDirectory() {
-	const { data: projects, isSuccess, error } = useProjects();
+	const { data: projects, isSuccess, isPending, error } = useProjects();
 	const newProject = useNewProject();
 	const join = useJoinProject();
 	const navigate = useNavigate();
@@ -27,6 +27,7 @@ export function ProjectsDirectory() {
 	return (
 		<DirectoryPage
 			title="Projects"
+			loading={isPending}
 			empty={
 				empty && {
 					title: "No projects yet",
