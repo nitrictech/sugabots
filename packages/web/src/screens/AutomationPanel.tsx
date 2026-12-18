@@ -144,7 +144,7 @@ export function AutomationPanel({
 				onDelete={() => setDialog({ kind: "delete" })}
 			>
 				<DuplicateItem
-					duplicating={actions.create.isPending}
+					duplicating={actions.create.isPending || actions.update.isPending || controls.pending}
 					onDuplicate={() => void control(() => duplicate(automation))}
 				/>
 			</AutomationTitle>
@@ -331,12 +331,11 @@ export function AutomationPanel({
 	return (
 		<SidePanel label="Automation" onClose={onClose} headerless className="xl:w-80">
 			<div className="tab-bar-clearance flex min-h-0 flex-1 flex-col overflow-y-auto">
-				<div className="flex h-14 shrink-0 items-center gap-2 pr-3 pl-5 max-md:pl-4">
+				<div className="flex min-h-14 shrink-0 items-center gap-2 pr-3 pl-5 max-md:pl-4">
 					{/* Only text is cut short here. The title's controls fit themselves, so their focus rings aren't cropped. */}
 					<Heading
-						level={3}
+						level={2}
 						variant="toolbar"
-						size="sm"
 						aria-label={name}
 						className={typeof title === "string" ? "min-w-0 flex-1 truncate" : "min-w-0 flex-1"}
 					>

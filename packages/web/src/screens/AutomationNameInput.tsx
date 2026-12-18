@@ -42,8 +42,10 @@ export function AutomationNameInput({
 				className="field-sizing-content w-auto min-w-20 max-w-full"
 				onChange={clearFailure}
 				onKeyDown={(event) => {
-					if (event.nativeEvent.isComposing || (event.key !== "Enter" && event.key !== "Escape"))
-						return;
+					if (event.key !== "Enter" && event.key !== "Escape") return;
+					// Escape belongs to the input method first, then this edit, then the panel.
+					event.stopPropagation();
+					if (event.nativeEvent.isComposing) return;
 					event.preventDefault();
 					if (pending) return;
 					exitKey.current = event.key;
@@ -69,7 +71,7 @@ export function AutomationNameInput({
 					role="alert"
 					size="xs"
 					tone="destructive"
-					className="block whitespace-normal"
+					className="block whitespace-normal wrap-anywhere"
 				>
 					{failureMessage(failure)}
 				</Text>

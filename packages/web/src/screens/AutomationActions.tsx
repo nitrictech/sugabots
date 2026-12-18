@@ -19,7 +19,6 @@ import {
 	DialogFormHeader,
 } from "@/ui/patterns/dialog-form.tsx";
 import { Alert, AlertDescription, AlertTitle } from "@/ui/primitives/alert.tsx";
-import { Button } from "@/ui/primitives/button.tsx";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -28,6 +27,7 @@ import {
 	DropdownMenuTrigger,
 } from "@/ui/primitives/dropdown-menu.tsx";
 import { Field, FieldLabel } from "@/ui/primitives/field.tsx";
+import { HeaderTitle } from "@/ui/primitives/header-title.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { Input } from "@/ui/primitives/input.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/primitives/tooltip.tsx";
@@ -45,8 +45,8 @@ export function AutomationTitle({
 	children,
 }: {
 	name: string;
-	onRename?: (name: string) => Promise<unknown>;
-	onDelete?: () => void;
+	onRename: (name: string) => Promise<unknown>;
+	onDelete: () => void;
 	children?: ReactNode;
 }) {
 	const [editing, setEditing] = useState<{ name: string; from: "title" | "menu" }>();
@@ -54,8 +54,8 @@ export function AutomationTitle({
 	const actionsButton = useRef<HTMLButtonElement>(null);
 	const input = useRef<HTMLInputElement>(null);
 
-	let title = <span className="min-w-0 truncate">{name}</span>;
-	if (editing !== undefined && onRename) {
+	let title: ReactNode;
+	if (editing) {
 		title = (
 			<span className="min-w-0">
 				<AutomationNameInput
@@ -73,28 +73,27 @@ export function AutomationTitle({
 				/>
 			</span>
 		);
-	} else if (onRename) {
+	} else {
 		title = (
 			<Tooltip>
 				<TooltipTrigger
 					closeOnClick
 					render={
-						<Button
-							ref={titleButton}
-							variant="ghost"
-							className="min-w-0 shrink"
-							aria-label={`${name}, rename automation`}
-							onClick={() => setEditing({ name, from: "title" })}
-						>
-							<span className="truncate">{name}</span>
-						</Button>
+						<span className="min-w-0">
+							<HeaderTitle
+								variant="inline"
+								ref={titleButton}
+								title={name}
+								label={`${name}, rename automation`}
+								onClick={() => setEditing({ name, from: "title" })}
+							/>
+						</span>
 					}
 				/>
 				<TooltipContent side="bottom">Rename automation</TooltipContent>
 			</Tooltip>
 		);
 	}
-	if (!onRename && !onDelete) return title;
 	return (
 		<span className="flex min-w-0 items-center gap-1.5">
 			{title}
@@ -103,7 +102,7 @@ export function AutomationTitle({
 				inHeader
 				buttonRef={actionsButton}
 				finalFocus={editing !== undefined ? input : undefined}
-				onRename={onRename && (() => setEditing({ name, from: "menu" }))}
+				onRename={() => setEditing({ name, from: "menu" })}
 				onDelete={onDelete}
 			>
 				{children}
