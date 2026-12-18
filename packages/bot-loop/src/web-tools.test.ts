@@ -25,7 +25,7 @@ import {
 	callsOf,
 	enableWebSearch,
 	examplePage,
-	parkedCallOf,
+	resumeAt,
 	scriptedSteps,
 	searchBaseUrl,
 	storedReply,
@@ -138,7 +138,11 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's web tools, against Postgres
 	});
 
 	it.each([
-		{ source: "webhook", switchedOff: false, name: "allows a webhook run's fetch" },
+		{
+			source: "webhook",
+			switchedOff: false,
+			name: "honors a webhook run's approval even when the approver leaves",
+		},
 		{ source: "github", switchedOff: false, name: "allows a GitHub run's fetch" },
 		{ source: "member bounds", switchedOff: false, name: "allows a fetch in member bounds" },
 		{
@@ -186,17 +190,18 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's web tools, against Postgres
 				);
 				sourceChat = started.chat;
 			}
-			const approver = memberBounds || source === "github" ? member : adminId;
+			const approver = source === "webhook" ? await seedMember(workspaceId, "admin") : member;
 			const other = memberBounds ? adminId : await seedMember(workspaceId, "editor");
 			const url = `${examplePage.url}?edition=full&language=en`;
 			const webFetch = vi.fn(async () => examplePage.response());
-			const workflow = await loop.runWorkflow(sourceChat, {
+			const ran = await loop.runTurn(sourceChat, {
 				model: calling(WEB_FETCH_TOOL, { url }).model,
 				egress: unimplemented(Egress.Service, { webFetch }),
 			});
 
-			await workflow.suspended();
-			const { turnId, parked } = await parkedCallOf(workflow.executionId);
+			const { turnId } = ran;
+			const [parked] = await callsOf(turnId);
+			if (!parked) throw new Error("No call waiting for approval");
 			expect(webFetch).not.toHaveBeenCalled();
 			expect((await chatsAs(approver).approvals(workspaceId)).waiting).toMatchObject([
 				{ call: { id: parked.id, tool: WEB_FETCH_TOOL, input: { url } } },
@@ -218,7 +223,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's web tools, against Postgres
 				await expect(
 					chatsAs(approver).decide({ toolCallId: parked.id, decision: "allow_once" }),
 				).rejects.toMatchObject({ _tag: "ToolApprovalConflict", reason: "toolSwitchedOff" });
-				await workflow.completed();
+				expect(await resumeAt(ran, 1)).toEqual({ _tag: "Finished" });
 				expect(await callsOf(turnId)).toMatchObject([
 					{ id: parked.id, status: "failed", approvalStatus: "denied", decidedById: null },
 				]);
@@ -227,7 +232,12 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's web tools, against Postgres
 			}
 
 			await chatsAs(approver).decide({ toolCallId: parked.id, decision: "allow_once" });
-			await workflow.completed();
+			if (source === "webhook") {
+				await loop.call(await chatsAs(approver).principal(), "workspaces.leave", {
+					workspace: workspaceId,
+				});
+			}
+			expect(await resumeAt(ran, 1)).toEqual({ _tag: "Finished" });
 			expect(webFetch).toHaveBeenCalledExactlyOnceWith(
 				new URL(url),
 				expect.objectContaining({ signal: expect.any(AbortSignal) }),

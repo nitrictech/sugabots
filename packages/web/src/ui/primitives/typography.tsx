@@ -71,18 +71,13 @@ export function Text({
 }
 
 const headings = {
-	default: { size: "xl", className: "font-semibold leading-tight tracking-tight" },
-	page: {
-		size: "sm",
-		className: "font-medium max-md:font-semibold max-md:text-3xl max-md:tracking-tight",
-	},
-	subpage: {
-		size: "sm",
-		className: "font-medium max-md:font-semibold max-md:text-center max-md:text-base",
-	},
+	default: "font-semibold text-xl leading-tight tracking-tight",
+	page: "font-semibold text-2xl tracking-tight",
+	subpage: "font-semibold text-lg md:tracking-tight max-md:text-center max-md:text-base",
 	// Align a title with a standard 32px control, including when it wraps.
-	toolbar: { size: "base", className: "font-semibold leading-8 tracking-tight text-foreground" },
-	label: { size: "xs", className: "font-medium text-muted-foreground" },
+	toolbar: "font-semibold text-lg leading-8 tracking-tight text-foreground",
+	section: "font-semibold text-sm leading-tight tracking-tight",
+	label: "font-medium text-xs text-muted-foreground",
 } as const;
 
 /**
@@ -93,17 +88,17 @@ const headings = {
 export function Heading({
 	level,
 	variant = "default",
-	size = headings[variant].size,
+	size,
 	align,
 	className,
 	...props
 }: TypographyProps & {
 	level: 1 | 2 | 3 | 4 | 5 | 6;
 	/**
-	 * Use page for a tab's header and subpage for a header with Back. Both are compact
-	 * on desktop. On a phone, page grows and subpage centers between the controls.
-	 * Use toolbar beside actions for a base-size title aligned with a standard button.
-	 * Use label to introduce a group of controls with muted, extra-small text.
+	 * Use page at the start of the content column, subpage in a compact header
+	 * and toolbar to align a title with actions.
+	 * Use section for peer groups of content, such as Routines and Triggers.
+	 * Use label for a quieter group within a section, such as suggested models.
 	 */
 	variant?: keyof typeof headings;
 }) {
@@ -113,8 +108,8 @@ export function Heading({
 			{...props}
 			className={cn(
 				"m-0",
-				sizes[size],
-				headings[variant].className,
+				headings[variant],
+				size && sizes[size],
 				align && alignments[align],
 				className,
 			)}

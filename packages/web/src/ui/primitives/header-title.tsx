@@ -1,5 +1,5 @@
 import { cn } from "cn";
-import type { ReactNode, Ref } from "react";
+import type { ReactNode } from "react";
 import { Text } from "./typography.tsx";
 
 /**
@@ -10,17 +10,11 @@ import { Text } from "./typography.tsx";
 export function HeaderTitle({
 	title,
 	onClick,
-	label,
-	ref,
 	...appearance
 }: {
 	title: string;
 	/** Without an action the title takes no tab stop. */
 	onClick?: () => void;
-	/** Name the action when the title alone would be ambiguous. */
-	label?: string;
-	/** The action button, for restoring focus when editing ends. */
-	ref?: Ref<HTMLButtonElement>;
 } & (
 	| { variant: "inline" }
 	| {
@@ -29,6 +23,8 @@ export function HeaderTitle({
 			face?: ReactNode;
 			/** A single line of context below the title. */
 			subtitle?: ReactNode;
+			/** Name the action when the title alone would be ambiguous. */
+			label?: string;
 	  }
 )) {
 	const glass = appearance.variant === "glass";
@@ -60,8 +56,7 @@ export function HeaderTitle({
 	return (
 		<button
 			type="button"
-			ref={ref}
-			aria-label={label}
+			aria-label={glass ? appearance.label : undefined}
 			onClick={onClick}
 			className={cn(className, "focus-ring", glass ? "active:bg-foreground/10" : "rounded-md")}
 		>

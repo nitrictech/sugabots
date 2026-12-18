@@ -428,6 +428,23 @@ describe("a rate-limited provider", () => {
 		expect(sent).toHaveLength(2);
 	});
 
+	it("does not resend a turn's prompt after access is revoked during the wait", async () => {
+		const { model, sent } = modelAnswering([rateLimited({ "retry-after": "1" }), reply]);
+		const waiting = sleepsUntilWoken();
+		let authorized = true;
+		const answering = answer(
+			model,
+			{ ...input, maySend: Effect.sync(() => authorized) },
+			waiting.clock,
+		);
+		await waiting.nextSleep;
+		authorized = false;
+		waiting.wake();
+		const { finished } = await answering;
+		expect(finished._tag).toBe("Failure");
+		expect(sent).toHaveLength(1);
+	});
+
 	it("is not asked again when it asks for a longer wait than we give it", async () => {
 		const { model, sent } = modelAnswering([rateLimited({ "retry-after": "120" }), reply]);
 

@@ -23,6 +23,7 @@ import {
 	useModelProviders,
 	useProviderActions,
 } from "@/lib/model-providers.ts";
+import { MODEL_CHOICE_NAMES } from "@/lib/open-settings.ts";
 import { NOT_A_SERVER_ADDRESS, parseProviderBaseUrl } from "@/lib/provider-url.ts";
 import { SYSTEM_BOT_KEYS, useChooseSystemBotModel, useSystemBots } from "@/lib/system-bots.ts";
 import { useWorkspacePermissions } from "@/lib/workspace.ts";
@@ -49,7 +50,7 @@ import { Dialog } from "@/ui/primitives/dialog.tsx";
 import { RowIcon, RowValue } from "@/ui/primitives/list-row.tsx";
 import { StatusBadge } from "@/ui/primitives/status.tsx";
 import { ModelChoiceList } from "./ModelChoiceList.tsx";
-import { API_FORMATS, BackToModels, ProviderTile } from "./ProviderSettings.tsx";
+import { API_FORMATS, ProviderTile } from "./ProviderSettings.tsx";
 
 /**
  * The providers most members connect, listed whether or not they are, each
@@ -240,7 +241,7 @@ function DefaultModelRow({ providers }: { providers: readonly ModelProvider[] })
 	const current = useModels().data?.defaultModel ?? null;
 	return (
 		<DefaultRow
-			label="Default for new bots"
+			label={MODEL_CHOICE_NAMES.default}
 			description="Any model from a provider that's on"
 			model={chosenModelName(providers, current)}
 			render={<Link {...settingsLink({ kind: "model", choice: "default" })} />}
@@ -290,7 +291,7 @@ function SystemModelRow({ providers }: { providers: readonly ModelProvider[] }) 
 	const current = systemBots.data?.find((bot) => bot.key === "compact")?.model ?? null;
 	return (
 		<DefaultRow
-			label="Default for system bots"
+			label={MODEL_CHOICE_NAMES.system}
 			description="Used for built-in system tasks, like compacting long chats"
 			model={chosenModelName(providers, current)}
 			render={<Link {...settingsLink({ kind: "model", choice: "system" })} />}
@@ -316,7 +317,7 @@ export function DefaultModelSettings() {
 	const chooseDefault = useChooseDefaultModel();
 	return (
 		<ModelChoicePage
-			title="Default for new bots"
+			title={MODEL_CHOICE_NAMES.default}
 			description="The model a new bot starts on. Each bot can move to another model in its own settings."
 			current={models.data?.defaultModel ?? null}
 			pending={chooseDefault.isPending}
@@ -336,7 +337,7 @@ export function SystemModelSettings() {
 	const choosers = { compact };
 	return (
 		<ModelChoicePage
-			title="Default for system bots"
+			title={MODEL_CHOICE_NAMES.system}
 			description="The model Sugabots uses for its own work behind the scenes, like compacting a long chat whose bot has no model of its own. A fast, cheap model works best."
 			current={systemBots.data?.find((bot) => bot.key === "compact")?.model ?? null}
 			pending={compact.isPending}
@@ -381,7 +382,7 @@ function ModelChoicePage({
 	}
 
 	return (
-		<SettingsPage back={<BackToModels />} backOnWide title={title} description={description}>
+		<SettingsPage title={title} description={description}>
 			{error !== undefined && <Alert variant="destructive">{failureMessage(error)}</Alert>}
 			<ModelChoiceList
 				models={choices}
@@ -474,7 +475,7 @@ function AddProviderSteps({
 				{/* The built-in providers run longer than a short window, so the list scrolls inside the dialog. */}
 				<DialogFormScroll height="picker-tall">
 					{groups.map((group) => (
-						<SettingsGroup key={group.label} label={group.label}>
+						<SettingsGroup key={group.label} headingLevel={3} label={group.label}>
 							{group.builtIns.map((builtIn) => (
 								<SettingsRow
 									key={builtIn.id}
@@ -487,7 +488,7 @@ function AddProviderSteps({
 							))}
 						</SettingsGroup>
 					))}
-					<SettingsGroup label="Something else">
+					<SettingsGroup headingLevel={3} label="Something else">
 						<SettingsRow
 							icon={
 								<RowIcon>

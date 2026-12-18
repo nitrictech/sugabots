@@ -1395,6 +1395,20 @@
 				"UnsentAttachmentsNotFound": 400
 			}
 		},
+		"files.servePage": {
+			"route": "POST /pages/open",
+			"answers": [
+				200
+			],
+			"params": {},
+			"query": {},
+			"body": {
+				"token": "string"
+			},
+			"errors": {
+				"ResourceHidden": 404
+			}
+		},
 		"files.startEditChat": {
 			"route": "POST /files/:fileId/edit-chats",
 			"answers": [

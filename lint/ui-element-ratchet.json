@@ -1,12 +1,8 @@
 {
 	"packages/web/src/screens/AuthLayout.tsx": {
 		"<div> classes": 5,
-		"<h1> classes": 4,
 		"<label> classes": 2,
 		"<p> classes": 3
-	},
-	"packages/web/src/screens/AutomationRepository.tsx": {
-		"<span> classes": 4
 	},
 	"packages/web/src/screens/BotStartedChatLine.tsx": {
 		"<span> classes": 12
@@ -53,9 +49,8 @@
 		"<button> classes": 4
 	},
 	"packages/web/src/screens/ConnectorsSettings.tsx": {
-		"<article> classes": 6,
 		"<p> classes": 3,
-		"<span> classes": 13
+		"<span> classes": 6
 	},
 	"packages/web/src/screens/DeckDrawings.tsx": {
 		"<article> classes": 3,
@@ -164,9 +159,6 @@
 	"packages/web/src/screens/ProjectComputerSettings.tsx": {
 		"<time> classes": 1
 	},
-	"packages/web/src/screens/ProjectSettings.tsx": {
-		"<span> classes": 1
-	},
 	"packages/web/src/screens/ProviderSettings.tsx": {
 		"<div> classes": 2,
 		"<li> classes": 2,
@@ -184,18 +176,13 @@
 	},
 	"packages/web/src/screens/SettingsLayout.tsx": {
 		"<div> classes": 7,
-		"<h1> classes": 4,
-		"<li> classes": 1,
-		"<nav> classes": 5,
-		"<ol> classes": 2,
-		"<section> classes": 1,
-		"<span> classes": 11
+		"<nav> classes": 3,
+		"<span> classes": 9
 	},
 	"packages/web/src/screens/SidePanel.tsx": {
 		"<aside> classes": 11,
 		"<button> classes": 7,
 		"<div> classes": 4,
-		"<h2> classes": 3,
 		"<header> classes": 3,
 		"<section> classes": 9,
 		"<ul> classes": 1
@@ -303,7 +290,6 @@
 		"<span> classes": 4
 	},
 	"packages/web/src/shell/MobileHome.tsx": {
-		"<h1> classes": 4,
 		"<section> classes": 1,
 		"<span> classes": 1,
 		"<ul> classes": 2

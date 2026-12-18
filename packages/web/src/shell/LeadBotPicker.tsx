@@ -14,6 +14,7 @@ import {
 	ComboboxList,
 	ComboboxTrigger,
 } from "@/ui/primitives/combobox.tsx";
+import { usePageMenu } from "@/ui/primitives/page-actions.tsx";
 import { Text } from "@/ui/primitives/typography.tsx";
 
 /**
@@ -125,10 +126,12 @@ export function BotPicker({
 	trigger: ReactElement<{ children?: ReactNode }>;
 	children?: ReactNode;
 }) {
+	const menu = usePageMenu();
 	const [query, setQuery] = useState("");
 	const matches = fuzzySearch(bots, [(bot) => bot.name, (bot) => bot.description], query);
 	return (
 		<Combobox
+			{...menu}
 			items={bots}
 			filteredItems={matches}
 			value={chosen ?? null}

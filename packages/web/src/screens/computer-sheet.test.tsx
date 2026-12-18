@@ -46,7 +46,7 @@ describe("a bot's computer sheet, while the workspace has no computers", () => {
 
 		fireEvent.click(await screen.findByRole("link", { name: "Set up computers" }));
 
-		await screen.findByRole("heading", { name: "Computers", level: 2 });
+		await screen.findByRole("heading", { name: "Computers", level: 1 });
 		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 	});
 });

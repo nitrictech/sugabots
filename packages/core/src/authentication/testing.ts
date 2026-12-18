@@ -1,10 +1,5 @@
 import { Effect, Layer } from "effect";
-import {
-	authenticated,
-	type BotForAsker,
-	type PageAddress,
-	type WebhookCall,
-} from "../principal.ts";
+import { authenticated, type BotForAsker, type WebhookCall } from "../principal.ts";
 import { SessionAuthentication } from "./session.ts";
 
 /** The session authenticator for HTTP cases run without a database. */
@@ -35,9 +30,6 @@ export const botForAskerForTests = (fields: {
 		admission: null,
 		bounds: { kind: "chat", project: fields.project },
 	});
-
-export const pageAddressForTests = (fields: Omit<PageAddress, "_tag">): PageAddress =>
-	authenticated.pageAddress(fields);
 
 export const webhookCallForTests = (fields: Omit<WebhookCall, "_tag">): WebhookCall =>
 	authenticated.webhookCall(fields);

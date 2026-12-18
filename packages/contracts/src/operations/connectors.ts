@@ -95,7 +95,7 @@ export const connectorsContracts = {
 			}),
 		}),
 		output: Schema.Unknown,
-		errors: [...refusals, ApprovalNeeded, ApprovalRefused, TurnEnded],
+		errors: [...refusals, ApprovalNeeded, ApprovalRefused, TurnEnded, TurnExecutionSuperseded],
 		changes: false,
 		http: { kind: "heldBack", reason: "Searches the connector tools offered to the current turn." },
 		botLoop: {

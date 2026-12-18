@@ -60,18 +60,14 @@ export const proveInWorkspace = <P, W>(
 					and(
 						eq(membership.workspaceId, workspace.id),
 						eq(membership.leaving, false),
-						eq(
-							membership.memberId,
-							sql`${acting._tag === "BotForAsker" && acting.admission ? null : (member ?? null)}::uuid`,
-						),
+						eq(membership.memberId, sql`${member ?? null}::uuid`),
 					),
 				)
 				.where(and(eq(workspace.id, id), eq(workspace.deleting, false), contains))
 				.limit(1),
 		);
 		if (!row?.botInWorkspace) return yield* Effect.fail(hidden);
-		const role =
-			acting._tag === "BotForAsker" && acting.admission ? acting.admission.role : row.role;
+		const { role } = row;
 		if (member !== undefined && !role) return yield* Effect.fail(hidden);
 		const givesPermissions =
 			acting._tag === "MemberSession" ||

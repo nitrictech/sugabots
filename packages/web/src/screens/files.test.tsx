@@ -68,13 +68,17 @@ describe("switching projects and bots on the rail from Files", () => {
 		fireEvent.change(await screen.findByLabelText("Word or PowerPoint file"), {
 			target: { files: [new File([], "Report.docx")] },
 		});
-		expect(screen.getByRole("button", { name: /New file/ })).toHaveProperty("disabled", true);
+		for (const action of screen.getAllByRole("button", { name: "New file" })) {
+			expect(action).toHaveProperty("disabled", true);
+		}
 
 		const rail = screen.getByRole("navigation", { name: "Projects and bots" });
 		fireEvent.click(within(rail).getByRole("link", { name: triager.name }));
 
 		await screen.findByText(`No files from ${triager.name} yet`);
-		expect(screen.getByRole("button", { name: /New file/ })).toHaveProperty("disabled", false);
+		for (const action of screen.getAllByRole("button", { name: "New file" })) {
+			expect(action).toHaveProperty("disabled", false);
+		}
 	});
 });
 

@@ -17,11 +17,11 @@ import {
 	storyMember,
 	storyWorkspace,
 } from "@/story-app.test-support.tsx";
-import { AutomationListView, NewAutomationLink } from "./Automations.tsx";
+import { AutomationListView } from "./Automations.tsx";
 
 /*
- * A bot's automations, opened from the sidebar: each with the bot that runs it
- * and how it stands, beside the chosen one's feed, where its runs post.
+ * A bot's automations, opened from the sidebar or beside its chat. Each row shows
+ * how the automation stands and the beginning of its instructions.
  */
 
 const API = import.meta.env.VITE_API_URL as string;
@@ -282,23 +282,13 @@ const meta = preview.meta({
 });
 
 /**
- * Overnight outbound's own page once it has loaded, named by the automation as
- * an open file is by its title. The page loading it has the name too, but not
- * its switch.
- */
-async function loadedPage(canvas: ReturnType<typeof within>) {
-	await canvas.findByRole("switch", { name: "Automation on" });
-	return canvas.getByRole("region", { name: "Overnight outbound" });
-}
-
-/**
  * An automation's own page, under "Growth Desk / Automations": its switch and
  * Start a run at the top, then its instructions, written straight into, and its
  * triggers. The bot's sidebar marks its Automations, one of whose last runs failed.
  */
 export const Default = meta.story({
 	play: async ({ canvas }) => {
-		const page = await loadedPage(canvas);
+		const page = await canvas.findByRole("region", { name: "Automation" });
 		await expect(
 			await within(page).findByRole("heading", { name: "Overnight outbound" }),
 		).toBeVisible();
@@ -318,7 +308,7 @@ export const Default = meta.story({
 
 const renameOpenAutomation = fn<(changes: AutomationUpdate) => void>();
 
-/** Rename an open automation by clicking its name or choosing Rename automation in Automation actions. */
+/** Rename an open automation with its pencil or choosing Rename automation in Automation actions. */
 export const RenameOpenAutomation = meta.story({
 	beforeEach({ msw }) {
 		// The API as it keeps the automation: what is saved is what the automation is read as after.
@@ -338,7 +328,7 @@ export const RenameOpenAutomation = meta.story({
 		);
 	},
 	play: async ({ canvas, userEvent }) => {
-		const page = within(await loadedPage(canvas));
+		const page = within(await canvas.findByRole("region", { name: "Automation" }));
 		const actions = await page.findByRole("button", { name: "Automation actions" });
 		const startFromMenu = async () => {
 			await userEvent.click(actions);
@@ -371,33 +361,10 @@ export const RenameOpenAutomation = meta.story({
 	},
 });
 
-/** On a phone, Automation actions has the same touch target as Back and Start a run. */
+/** The same rename controls work on a phone, where the menu also holds Start a run. */
 export const RenameOpenAutomationOnAPhone = meta.story({
 	...RenameOpenAutomation.input,
 	globals: { viewport: { value: "mobile1" } },
-});
-
-/**
- * On a phone the automation covers the list, under Back, which has the same
- * touch target as Automation actions and Start a run; whether it runs still
- * shows beside its switch.
- */
-export const OnAPhone = meta.story({
-	globals: { viewport: { value: "mobile1" } },
-	play: async ({ canvas }) => {
-		const page = within(await loadedPage(canvas));
-		await expect(page.getByText("On", { exact: true })).toBeVisible();
-		await expect(page.getByRole("switch", { name: "Automation on" })).toBeVisible();
-		const [back, ...others] = [
-			page.getByRole("button", { name: "Back" }),
-			page.getByRole("button", { name: "Automation actions" }),
-			page.getByRole("button", { name: "Start a run" }),
-		].map((control) => {
-			const { width, height } = control.getBoundingClientRect();
-			return { width, height };
-		});
-		for (const other of others) await expect(other).toEqual(back);
-	},
 });
 
 const editedInstructions = `${outboundAutomation.instructions} Skip weekends.`;
@@ -427,7 +394,7 @@ export const EditingInstructions = meta.story({
 		await userEvent.tab();
 
 		// Back to the list, and the automation opened again, reads what was saved.
-		const page = canvas.getByRole("region", { name: "Overnight outbound" });
+		const page = canvas.getByRole("region", { name: "Automation" });
 		await userEvent.click(within(page).getByRole("link", { name: "Automations" }));
 		await userEvent.click(await canvas.findByRole("link", { name: /^Overnight outbound/ }));
 		await waitFor(() =>
@@ -463,7 +430,7 @@ type ListViewProps = ComponentProps<typeof AutomationListView>;
 const owner = { bot: growthDesk };
 
 /** Growth Desk's automations as its list shows them: one whose last run failed, and one paused. */
-const shown: Exclude<ListViewProps["automations"], string> = chatList.automations.map((row) => ({
+const shown: NonNullable<ListViewProps["automations"]> = chatList.automations.map((row) => ({
 	...row,
 	definition: [outboundAutomation, renewalsAutomation].find(({ id }) => id === row.automation.id),
 }));
@@ -480,45 +447,40 @@ function ListPreview(props: Partial<ListViewProps>) {
 	return (
 		<QueryClientProvider client={queries}>
 			<div className="flex h-screen min-w-0">
-				<AutomationListView
-					owner={owner}
-					automations={shown}
-					newAutomation={<NewAutomationLink owner={owner} />}
-					{...props}
-				/>
+				<AutomationListView owner={owner} automations={shown} {...props} />
 			</div>
 		</QueryClientProvider>
 	);
 }
 
 /**
- * The bot's automations as a page, by name: each with whether it runs and
- * when, and why one is failing. A row opens its automation from anywhere on it
- * but its ⋯, which is the next tab stop. New automation is beside the heading.
+ * The bot's automations, with when they run, what they do and why one failed.
+ * Tab goes from the filter through New automation to each link and its menu.
  */
 export const List = meta.story({
-	render: () => (
-		<ListPreview
-			renameAutomation={renameAutomation}
-			duplicateAutomation={duplicateAutomation}
-			deleteAutomation={deleteAutomation}
-		/>
-	),
+	render: () => <StoryApp path={listPath} />,
 	play: async ({ canvas, userEvent }) => {
-		const title = canvas.getByRole("heading", { level: 1, name: "Automations" });
-		await expect(title.closest("header")).toHaveTextContent(`${growthDesk.name}/Automations`);
-		const outboundRow = canvas.getByRole("link", { name: /^Overnight outbound/ });
+		const page = within(await canvas.findByRole("region", { name: "Automations" }));
+		await expect(await page.findByRole("heading", { level: 1, name: "Automations" })).toBeVisible();
+		await expect(page.getByRole("navigation", { name: "Breadcrumb" })).toHaveTextContent(
+			`${growthDesk.name}/Automations`,
+		);
+		const outboundRow = await page.findByRole("link", { name: /^Overnight outbound/ });
 		await expect(outboundRow).toHaveAttribute(
 			"href",
 			expect.stringContaining(`/automations/${outbound.id}`),
 		);
-		await expect(outboundRow).toHaveTextContent("On Daily at 6:00");
-		// Its last run failed, said with why under whether it runs.
-		await expect(outboundRow).toHaveTextContent(`Its last run failed ${outboundError}`);
-		await expect(canvas.getByRole("link", { name: /^Renewal reminders/ })).toHaveTextContent(
-			"Paused Daily at 6:00",
+		// The instructions and schedule can arrive after the chat list.
+		await waitFor(() =>
+			expect(outboundRow).toHaveAccessibleDescription(outboundAutomation.instructions),
 		);
-		for (const row of canvas.getAllByRole("listitem")) {
+		await expect(within(outboundRow).getByText("On")).toBeVisible();
+		await expect(outboundRow).toHaveTextContent("Daily at 6:00");
+		await expect(outboundRow).toHaveTextContent(`Its last run failed ${outboundError}`);
+		const renewalRow = page.getByRole("link", { name: /^Renewal reminders/ });
+		await expect(within(renewalRow).getByText("Paused")).toBeVisible();
+		await expect(renewalRow).toHaveTextContent("Daily at 6:00");
+		for (const row of page.getAllByRole("listitem", { name: /.+/ })) {
 			const link = within(row).getByRole("link");
 			const mark = row.querySelector("svg");
 			if (!mark) throw new Error("Missing the automation's mark");
@@ -527,17 +489,17 @@ export const List = meta.story({
 			const actions = within(row).getByRole("button", { name: /^Automation actions for / });
 			await expect(hitAtCenter(actions)?.closest("button")).toBe(actions);
 		}
-		await userEvent.click(canvas.getByRole("searchbox", { name: "Filter automations" }));
+		const create = page.getByRole("link", { name: "New automation" });
+		await expect(create).toHaveAttribute("href", expect.stringContaining("/automations/new"));
+		await userEvent.click(page.getByRole("searchbox", { name: "Filter automations" }));
+		await userEvent.tab();
+		await expect(create).toHaveFocus();
 		await userEvent.tab();
 		await expect(outboundRow).toHaveFocus();
 		await userEvent.tab();
 		await expect(
-			canvas.getByRole("button", { name: "Automation actions for Overnight outbound" }),
+			page.getByRole("button", { name: "Automation actions for Overnight outbound" }),
 		).toHaveFocus();
-		await expect(canvas.getByRole("link", { name: "New automation" })).toHaveAttribute(
-			"href",
-			expect.stringContaining("/automations/new"),
-		);
 	},
 });
 
@@ -546,7 +508,7 @@ export const FilterAutomations = meta.story({
 	render: () => <ListPreview />,
 	play: async ({ canvas, userEvent }) => {
 		const filter = canvas.getByRole("searchbox", { name: "Filter automations" });
-		const rows = () => canvas.getAllByRole("listitem");
+		const rows = () => canvas.getAllByRole("listitem", { name: /.+/ });
 		// Both match, Renewal reminders better, and still by name.
 		await userEvent.type(filter, "r");
 		await waitFor(() => expect(rows()).toHaveLength(2));
@@ -576,7 +538,7 @@ export const FilterWithNoMatches = meta.story({
 		await expect(await canvas.findByRole("status")).toHaveTextContent(
 			"No automations match “budget”",
 		);
-		await expect(canvas.queryByRole("list")).toBeNull();
+		await expect(canvas.queryByRole("listitem", { name: /.+/ })).toBeNull();
 	},
 });
 
@@ -653,21 +615,20 @@ export const DuplicateFailed = meta.story({
 			canvas.getByRole("button", { name: "Automation actions for Overnight outbound" }),
 		);
 		await userEvent.click(await screen.findByRole("menuitem", { name: "Duplicate" }));
-		const row = (name: string) => {
-			const item = canvas.getAllByRole("listitem").find((one) => one.textContent?.includes(name));
-			if (!item) throw new Error(`No row for ${name}`);
-			return within(item);
-		};
-		await expect(await row("Overnight outbound").findByRole("alert")).toHaveTextContent(nameTaken);
-		await expect(row("Renewal reminders").queryByRole("alert")).toBeNull();
+		const row = within(canvas.getByRole("listitem", { name: "Overnight outbound" }));
+		const alert = await row.findByRole("alert");
+		await expect(alert).toHaveTextContent(nameTaken);
+		await expect(row.getByRole("link")).not.toContainElement(alert);
+		const other = within(canvas.getByRole("listitem", { name: "Renewal reminders" }));
+		await expect(other.queryByRole("alert")).toBeNull();
 	},
 });
 
-/** Wait for the list to load before placing New automation beside the heading or in the empty state. */
+/** Wait for the list to load before placing New automation in the toolbar or in the empty state. */
 export const Loading = meta.story({
-	render: () => <ListPreview automations="loading" />,
+	render: () => <ListPreview automations={undefined} />,
 	play: async ({ canvas }) => {
-		await expect(canvas.getByText("Loading automations…")).toBeVisible();
+		await expect(await canvas.findByRole("status", { name: "Loading automations" })).toBeVisible();
 		await expect(canvas.queryByRole("link", { name: "New automation" })).toBeNull();
 		await expect(canvas.queryByRole("searchbox", { name: "Filter automations" })).toBeNull();
 	},
@@ -675,7 +636,7 @@ export const Loading = meta.story({
 
 /** New automation is still available if the list fails to load. */
 export const LoadFailed = meta.story({
-	render: () => <ListPreview automations="failed" />,
+	render: () => <ListPreview automations={undefined} isError />,
 	play: async ({ canvas }) => {
 		await expect(canvas.getByRole("alert")).toHaveTextContent("Couldn't load the automations");
 		await expect(canvas.getByRole("link", { name: "New automation" })).toBeVisible();
@@ -712,7 +673,7 @@ export const LongNamesOnAPhone = meta.story({
 				actions.getBoundingClientRect().left,
 			);
 		}
-		for (const row of canvas.getAllByRole("listitem")) {
+		for (const row of canvas.getAllByRole("listitem", { name: /.+/ })) {
 			await expect(row.getBoundingClientRect().right).toBeLessThanOrEqual(window.innerWidth);
 		}
 	},
@@ -836,7 +797,7 @@ export const RenameOutOfTheFilter = meta.story({
 	},
 	play: async ({ canvas, userEvent }) => {
 		await userEvent.type(canvas.getByRole("searchbox", { name: "Filter automations" }), "outbound");
-		await waitFor(() => expect(canvas.getAllByRole("listitem")).toHaveLength(1));
+		await waitFor(() => expect(canvas.getAllByRole("listitem", { name: /.+/ })).toHaveLength(1));
 		await userEvent.click(
 			canvas.getByRole("button", { name: "Automation actions for Overnight outbound" }),
 		);

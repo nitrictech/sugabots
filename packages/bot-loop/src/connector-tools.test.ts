@@ -43,7 +43,6 @@ import {
 	parkedCallOf,
 	resumeAt,
 	scriptedSteps,
-	storedReply,
 	storedTurn,
 	toolResultFor,
 	wikiWipe,
@@ -85,63 +84,34 @@ describe.skipIf(!process.env.DATABASE_URL)(
 			installedId = connectorId,
 		) => wikiWipe(installedId, access, execute);
 
-		it("parks a write/delete tool call for approval without making it, then makes it once allowed", async () => {
-			const execute = vi.fn(async () => ({ removed: true }));
-			const outside = {
-				connectorTools: wiki("ask", execute),
-			};
-			const { model, requests } = scriptedSteps(
-				{
-					text: ["I need approval."],
-					calls: [
-						{
-							toolCallId: "sdk-1",
-							toolName: CALL_TOOL,
-							input: { tool: "wiki__wipe", arguments: {} },
-						},
-					],
-				},
-				{ text: [" Wiped."] },
-			);
+		it.each(["keeps", "loses"] as const)(
+			"rechecks an approved connector write when the asker %s permission",
+			async (access) => {
+				const execute = vi.fn(async () => ({ removed: true }));
+				const { model, requests } = calling(CALL_TOOL, { tool: "wiki__wipe", arguments: {} });
+				const ran = await loop.runTurn(chatId, { model, connectorTools: wiki("ask", execute) });
+				const [parked] = await callsOf(ran.turnId);
+				if (!parked?.approvalId) throw new Error("No call parked");
+				expect(parked.approvalStatus).toBe("pending");
+				expect(execute).not.toHaveBeenCalled();
 
-			const ran = await loop.runTurn(chatId, { model, ...outside });
-
-			expect(ran.outcomes).toEqual([
-				{ _tag: "Waiting", approvals: [expect.any(String)], taken: true },
-			]);
-			expect(execute).not.toHaveBeenCalled();
-			expect(await storedTurn(ran.turnId)).toMatchObject({ status: "waiting" });
-			const [parked] = await callsOf(ran.turnId);
-			expect(parked).toMatchObject({
-				tool: "wiki__wipe",
-				step: 0,
-				approvalStatus: "pending",
-				writeOrDelete: true,
-			});
-			if (!parked) throw new Error("no call parked");
-
-			await chatsAs(adminId).decide({ toolCallId: parked.id, decision: "allow_once" });
-			await setRole(workspaceId, adminId, "viewer");
-			// The workflow resumes the turn: it authenticates it again and takes the next step.
-			const principal = await ran.authentication.authenticate(ran.turnId);
-			const next = await ran.steps.step(ran.run.request, principal, {
-				turnId: ran.turnId,
-				attempt: 0,
-				step: 1,
-			});
-
-			expect(next).toEqual({ _tag: "Finished" });
-			expect(execute).toHaveBeenCalledOnce();
-			expect(requests).toHaveLength(2);
-			expect(JSON.stringify(requests[1]?.continuationMessages)).toContain('"removed":true');
-			expect(await callsOf(ran.turnId)).toMatchObject([
-				{ approvalStatus: "allowed", status: "completed", output: { removed: true } },
-			]);
-			expect(await storedReply(ran.turnId)).toMatchObject({
-				status: "complete",
-				content: "I need approval. Wiped.",
-			});
-		});
+				await chatsAs(adminId).decide({ toolCallId: parked.id, decision: "allow_once" });
+				await setRole(workspaceId, adminId, access === "loses" ? "viewer" : "editor");
+				expect(await resumeAt(ran, 1)).toEqual({ _tag: "Finished" });
+				if (access === "loses") {
+					expect(execute).not.toHaveBeenCalled();
+					expect(await callsOf(ran.turnId)).toMatchObject([
+						{ approvalStatus: "allowed", status: "failed" },
+					]);
+					return;
+				}
+				expect(execute).toHaveBeenCalledOnce();
+				expect(JSON.stringify(requests[1]?.continuationMessages)).toContain('"removed":true');
+				expect(await callsOf(ran.turnId)).toMatchObject([
+					{ approvalStatus: "allowed", status: "completed", output: { removed: true } },
+				]);
+			},
+		);
 
 		it.each([
 			"connector deleted",

@@ -88,8 +88,6 @@ const PRINCIPALS = [
 	"webhook",
 	/** Putting J's computer to sleep. */
 	"systemWork",
-	/** Whoever holds the address of a page in J's chat. */
-	"page",
 ] as const;
 
 type Caller = (typeof PRINCIPALS)[number];
@@ -132,10 +130,9 @@ const readsA = allowing({ ...everyone("ActionForbidden"), outsider: "ResourceHid
 	...IN_MEMBER_BOUNDS,
 ]);
 
-/** Managing A: its owner and admins, and a bot only in member bounds, for one of them. */
+/** Workspace administration requires the owner or an admin to be signed in. */
 const managesA = allowing({ ...everyone("ActionForbidden"), outsider: "ResourceHidden" }, [
 	"admin",
-	"adminsBotInMemberBounds",
 ]);
 
 /** Making something in A: any member but viewers, and a bot only in member bounds. */
@@ -153,7 +150,6 @@ const outsideJ = {
 	botOutsideBounds: "ResourceHidden",
 	webhook: "ResourceHidden",
 	systemWork: "ResourceHidden",
-	page: "ResourceHidden",
 } as const;
 
 /** Reading J: whoever reaches it, within a turn's bounds. */
@@ -446,12 +442,12 @@ const rows: {
 		outcomes: readsA,
 	},
 	"workspaces.searchInChat": { input: () => ({ query: "chat" }), outcomes: inItsTurn },
-	"workspaces.memberships": { input: inA, outcomes: readsA },
-	"workspaces.invitations": { input: inA, outcomes: readsA },
-	"system.workspaceAccess": { input: inA, outcomes: readsA },
+	"workspaces.memberships": { input: inA, outcomes: ownInA },
+	"workspaces.invitations": { input: inA, outcomes: ownInA },
+	"system.workspaceAccess": { input: inA, outcomes: ownInA },
 	"projects.list": { input: inA, outcomes: readsA },
 	"bots.list": { input: inA, outcomes: readsA },
-	"systemBots.list": { input: inA, outcomes: readsA },
+	"systemBots.list": { input: inA, outcomes: ownInA },
 	"computerProviders.access": { input: inA, outcomes: readsA },
 	"modelProviders.listEnabledModels": { input: inA, outcomes: readsA },
 	"searchProviders.webAccess": { input: inA, outcomes: readsA },
@@ -519,14 +515,7 @@ const rows: {
 				email: `invited-${unique()}@example.com`,
 			}),
 		}),
-		// Its invitation names the workspace, which only a member is in.
-		outcomes: {
-			...managesA,
-			run: "ResourceHidden",
-			webhook: "ResourceHidden",
-			systemWork: "ResourceHidden",
-			page: "ResourceHidden",
-		},
+		outcomes: allowing(allowing(everyone("ResourceHidden"), MEMBERS, "ActionForbidden"), ["admin"]),
 	},
 	"workspaceSetup.complete": {
 		// The first bot is one its manager made.
@@ -1033,8 +1022,7 @@ const rows: {
 
 	"bots.update": {
 		input: ({ a }) => ({ botId: a.pub.id, changes: { name: `Pub ${unique()}` } }),
-		// Pub's managers, Ed its creator and the admin, and a bot only in member bounds;
-		// hidden from whoever neither manages Pub nor reaches it.
+		// Ed can delegate his own bot's settings. The admin cannot delegate workspace authority.
 		outcomes: allowing(
 			{
 				...everyone("ActionForbidden"),
@@ -1042,9 +1030,8 @@ const rows: {
 				botOutsideBounds: "ResourceHidden",
 				webhook: "ResourceHidden",
 				systemWork: "ResourceHidden",
-				page: "ResourceHidden",
 			},
-			["admin", "editor", ...IN_MEMBER_BOUNDS],
+			["admin", "editor", "botInMemberBounds"],
 		),
 	},
 	"bots.remove": {
@@ -1056,8 +1043,9 @@ const rows: {
 				...everyone("ResourceHidden"),
 				viewer: "ActionForbidden",
 				editorOutsideJ: "ActionForbidden",
+				adminsBotInMemberBounds: "ActionForbidden",
 			},
-			["admin", "editor", ...IN_MEMBER_BOUNDS],
+			["admin", "editor", "botInMemberBounds"],
 		),
 	},
 	"chats.startInterview": {
@@ -1179,7 +1167,7 @@ const rows: {
 	},
 	"files.servePage": {
 		testedIn:
-			"The address must name that page: files/files.test.ts. Expiry and deletion: proofs/reaches-page.test.ts.",
+			"Viewer access in packages/server/src/http/content-pages.test.ts. Version and expiry in files/files.test.ts.",
 	},
 	"files.write": {
 		testedIn:
@@ -1266,7 +1254,6 @@ describe("who may call each operation", () => {
 			run: who.run,
 			webhook: who.webhook,
 			systemWork: who.computerSleep,
-			page: who.page,
 		};
 		await seedModelProvider(a.workspace, { models: [{ modelId: OFFERED }] });
 		// Every bot answers, so a call reaches whatever it proves after finding the bot's model.

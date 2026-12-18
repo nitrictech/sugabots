@@ -89,18 +89,18 @@ async function openedWiki() {
 /** The connector's Individual tools, opened from its page. */
 async function openIndividualTools() {
 	fireEvent.click(screen.getByRole("button", { name: /^Individual tools/ }));
-	await screen.findByRole("heading", { name: "Individual tools", level: 2 });
+	await screen.findByRole("heading", { name: "Individual tools", level: 1 });
 }
 
 /** The bot's Connectors page, once it has loaded. */
 async function showConnectors() {
-	await screen.findByRole("heading", { name: "Connectors" });
+	await screen.findByRole("region", { name: "Connectors" });
 }
 
 /** Opens Add connector, and the page it opens. */
 async function openAdd() {
 	fireEvent.click(await screen.findByRole("link", { name: "Add connector" }));
-	return screen.findByRole("region", { name: "Add a connector" });
+	return screen.findByRole("region", { name: "Add connector" });
 }
 
 describe("a bot's Connectors page", () => {
@@ -143,7 +143,7 @@ describe("a bot's Connectors page", () => {
 		mount(connectorsPage);
 		await showConnectors();
 
-		const row = await screen.findByRole("article", { name: "Wiki" });
+		const row = await screen.findByRole("listitem", { name: "Wiki" });
 		within(row).getByText("Not signed in yet");
 		fireEvent.click(within(row).getByRole("button", { name: "Sign in" }));
 
@@ -174,9 +174,9 @@ describe("a bot's Connectors page", () => {
 
 		mount(connectorsPage);
 		await showConnectors();
-		const row = await screen.findByRole("article", { name: "Wiki" });
+		const row = await screen.findByRole("listitem", { name: "Wiki" });
 		within(row).getByText("Signed in as Kim");
-		expect(within(account).queryByRole("button", { name: "Sign in" })).toBeNull();
+		expect(within(row).queryByRole("button", { name: "Sign in" })).toBeNull();
 		cleanup();
 
 		serveConnectors({ ...wiki, auth: "oauth", signedIn: false, secretHeader: null });
@@ -217,7 +217,7 @@ describe("a bot's Connectors page", () => {
 				},
 			},
 		});
-		await screen.findByRole("article", { name: "Wiki" });
+		await screen.findByRole("listitem", { name: "Wiki" });
 		expect(route.update).not.toHaveBeenCalled();
 	});
 
@@ -326,7 +326,9 @@ describe("a bot's Connectors page", () => {
 
 		expect(screen.queryByText("Search pages")).toBeNull();
 		fireEvent.click(
-			await screen.findByRole("link", { name: "Wiki, Every tool runs without asking. Open tools" }),
+			await screen.findByRole("link", {
+				name: "Wiki, Every tool runs without asking, On. Open tools",
+			}),
 		);
 		await openedWiki();
 
@@ -353,7 +355,7 @@ describe("a bot's Connectors page", () => {
 		const { router } = mount(connectorsPage);
 		await showConnectors();
 
-		const row = await screen.findByRole("article", { name: "Wiki" });
+		const row = await screen.findByRole("listitem", { name: "Wiki" });
 		// What its tools may do is set inside it, not from the bot's list.
 		expect(within(row).queryByRole("button")).toBeNull();
 
@@ -397,7 +399,7 @@ describe("a bot's Connectors page", () => {
 			within(screen.getByRole("group", { name: "wipe" })).getByRole("button", { name: "Off" }),
 		);
 
-		await screen.findByText("Nope");
+		await within(screen.getByRole("region", { name: "Individual tools" })).findByText("Nope");
 		within(screen.getByRole("group", { name: "wipe" })).getByRole("button", {
 			name: "Ask first",
 			pressed: true,
@@ -500,7 +502,7 @@ describe("a bot's Connectors page", () => {
 		mount(connectorsPage);
 		await showConnectors();
 
-		const row = await screen.findByRole("article", { name: "Wiki" });
+		const row = await screen.findByRole("listitem", { name: "Wiki" });
 		within(row).getByText("Custom: 1 allowed, 1 off");
 	});
 
@@ -509,7 +511,7 @@ describe("a bot's Connectors page", () => {
 		mount(connectorsPage);
 		await showConnectors();
 
-		const row = await screen.findByRole("article", { name: "Wiki" });
+		const row = await screen.findByRole("listitem", { name: "Wiki" });
 		within(row).getByText("No tools found yet");
 		expect(within(row).queryByRole("button", { name: /all tools/ })).toBeNull();
 	});
@@ -528,7 +530,7 @@ describe("a bot's Connectors page", () => {
 		mount(connectorsPage);
 		await showConnectors();
 
-		const row = await screen.findByRole("article", { name: "Wiki" });
+		const row = await screen.findByRole("listitem", { name: "Wiki" });
 		fireEvent.click(within(row).getByRole("button", { name: "Fix" }));
 		await openedWiki();
 		// Why, beside Test, with the way to fix it, so nothing moves under it.
@@ -593,7 +595,7 @@ describe("a bot's Connectors page", () => {
 		mount(connectorsPage);
 		await showConnectors();
 
-		const row = await screen.findByRole("article", { name: "Wiki" });
+		const row = await screen.findByRole("listitem", { name: "Wiki" });
 		expect(within(row).queryByRole("button")).toBeNull();
 		expect(screen.queryByRole("link", { name: "Add connector" })).toBeNull();
 
@@ -617,7 +619,7 @@ describe("coming back from a connector sign-in", () => {
 			`/connectors/oauth/return?workspace=${project.workspaceId}&project=${linear.defaultProjectId}`,
 		);
 
-		await screen.findByRole("article", { name: "Wiki" });
+		await screen.findByRole("listitem", { name: "Wiki" });
 		expect(router.state.location.href).toBe(connectorsPage);
 	});
 

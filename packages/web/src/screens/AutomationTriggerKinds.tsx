@@ -5,6 +5,7 @@ import {
 	type TriggerKindChoice,
 } from "@/lib/automation-trigger-words.ts";
 import { useConnectors } from "@/lib/connectors.ts";
+import { failureMessage } from "@/lib/failure.ts";
 import {
 	ownerLink,
 	ownerName,
@@ -20,8 +21,9 @@ import {
 	DialogFormStep,
 } from "@/ui/patterns/dialog-form.tsx";
 import { FilterField } from "@/ui/patterns/filter-field.tsx";
-import { SettingsGroup, SettingsRow } from "@/ui/patterns/settings-page.tsx";
+import { SettingsGroup, SettingsRow, SettingsRowAlert } from "@/ui/patterns/settings-page.tsx";
 import { RowIcon } from "@/ui/primitives/list-row.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
 import { AutomationTriggerIcon } from "./AutomationTriggerIcon.tsx";
 
 /*
@@ -89,29 +91,40 @@ export function TriggerKindStep({
 			<DialogFormBody>
 				<FilterField label="Filter triggers" value={query} onChange={setQuery} />
 				<DialogFormScroll height="picker">
-					{own.length > 0 && <SettingsGroup label="Built in">{own.map(row)}</SettingsGroup>}
+					{own.length > 0 && (
+						<SettingsGroup headingLevel={3} label="Built in">
+							{own.map(row)}
+						</SettingsGroup>
+					)}
 					<SettingsGroup
+						headingLevel={3}
 						label={"bot" in owner ? "From this bot's connectors" : "From this project's connectors"}
 					>
 						{connectorTriggers.map(row)}
-						<SettingsRow
-							label={
-								connectorTriggers.length > 0
-									? "Add another connector"
-									: !searching
-										? "No connectors with triggers yet"
-										: noMatchesLabel("connectors", query)
-							}
-							sub={
-								connectorTriggers.length > 0
-									? `On ${ownerName(owner)}'s Connectors page`
-									: `Add a connector on ${ownerName(owner)}'s Connectors page`
-							}
-							trailing={
-								<ArrowUpRight aria-hidden size={15} className="shrink-0 text-muted-foreground" />
-							}
-							render={ownerLink(owner, { page: "connectors" })}
-						/>
+						{connectors.isPending ? (
+							<SettingsRow label={<Text role="status">Loading connectors…</Text>} />
+						) : connectors.isError ? (
+							<SettingsRowAlert>{failureMessage(connectors.error)}</SettingsRowAlert>
+						) : (
+							<SettingsRow
+								label={
+									connectorTriggers.length > 0
+										? "Add another connector"
+										: !searching
+											? "No connectors with triggers yet"
+											: noMatchesLabel("connectors", query)
+								}
+								sub={
+									connectorTriggers.length > 0
+										? `On ${ownerName(owner)}'s Connectors page`
+										: `Add a connector on ${ownerName(owner)}'s Connectors page`
+								}
+								trailing={
+									<ArrowUpRight aria-hidden size={15} className="shrink-0 text-muted-foreground" />
+								}
+								render={ownerLink(owner, { page: "connectors" })}
+							/>
+						)}
 					</SettingsGroup>
 				</DialogFormScroll>
 			</DialogFormBody>

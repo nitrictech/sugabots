@@ -84,6 +84,7 @@ export function Stage({
 	navigation,
 	icon,
 	title,
+	renderTitle,
 	byline,
 	note,
 	actions,
@@ -96,14 +97,14 @@ export function Stage({
 }: {
 	/** Its name, as assistive technology announces it. */
 	label: string;
+	/** Only the standalone route supplies a breadcrumb. A companion panel keeps the page heading with its chat. */
 	navigation?: ReactNode;
 	/** An `IconTile`, or another mark of what is shown. */
 	icon: ReactNode;
-	/**
-	 * Text is cut short to fit. Anything else must fit itself, as a file's title does, so
-	 * the focus rings of controls in it aren't cropped.
-	 */
+	/** The visible name of the open item. */
 	title: ReactNode;
+	/** Add controls beside the heading or replace its visible text while renaming. */
+	renderTitle?: (heading: ReactNode) => ReactNode;
 	/** A quieter line under the title, such as who made it and when. */
 	byline?: ReactNode;
 	/** A quiet word after the title, such as whether what is shown is saved. */
@@ -112,7 +113,7 @@ export function Stage({
 	fullScreen?: { on: boolean; onExit: () => void };
 	/** What is shown reaches the stage's edges, and leaves `STAGE_BODY_PADDING` around its own parts. */
 	bare?: boolean;
-	/** Controls for what is shown, before Close. */
+	/** An action above the list, opposite Back on a phone. */
 	actions?: ReactNode;
 	/** Controls for what is shown, before Close, that take a row below the title where they don't fit beside it. */
 	toolbar?: ReactNode;
@@ -123,6 +124,17 @@ export function Stage({
 }) {
 	const { leave } = useLeave();
 	const showSidebarToggle = navigation && !fullScreen?.on;
+	const heading = (
+		<Heading
+			level={navigation ? 1 : 2}
+			variant="subpage"
+			size={navigation ? "sm" : undefined}
+			aria-label={label}
+			className="min-w-0 truncate"
+		>
+			{title}
+		</Heading>
+	);
 	const keys = usePanelKeys<HTMLElement>(() => {
 		if (fullScreen?.on) return fullScreen.onExit();
 		return parent ? parent.onBack() : onClose();
@@ -141,7 +153,7 @@ export function Stage({
 			<header
 				className={cn(
 					"relative flex shrink-0 items-center gap-x-2 pr-3 pb-px pl-4 max-md:px-4 max-md:pt-safe-or-3 max-md:pb-2",
-					showSidebarToggle && "md:gap-x-3",
+					navigation && "md:gap-x-3",
 					toolbar ? "min-h-14 flex-wrap" : "h-14 max-md:h-auto",
 				)}
 			>
@@ -158,10 +170,9 @@ export function Stage({
 						/>
 					</div>
 				)}
-				{navigation}
 				{!parent && <span className="contents max-md:hidden">{icon}</span>}
-				<Stack
-					justify="center"
+				<Row
+					gap={1.5}
 					className={cn(
 						"min-w-0",
 						!navigation && "ms-1",
@@ -169,38 +180,34 @@ export function Stage({
 						toolbar ? "min-h-11 grow-999" : "flex-1",
 					)}
 				>
-					<Row
-						align="baseline"
-						gap={2.5}
-						className={toolbar ? TITLE_ROOM_BESIDE_TOOLBAR : "min-w-0"}
-					>
-						<Heading
-							level={2}
-							variant="subpage"
-							aria-label={label}
-							className={typeof title === "string" ? "truncate" : "min-w-0"}
+					{navigation}
+					<Stack justify="center" className="min-w-0 flex-auto">
+						<Row
+							align="baseline"
+							gap={2.5}
+							className={toolbar ? TITLE_ROOM_BESIDE_TOOLBAR : "min-w-0"}
 						>
-							{title}
-						</Heading>
-						{note && (
-							<Text size="xs" tone="muted" className="shrink-0">
-								{note}
+							{renderTitle ? renderTitle(heading) : heading}
+							{note && (
+								<Text size="xs" tone="muted" className="shrink-0">
+									{note}
+								</Text>
+							)}
+						</Row>
+						{byline && (
+							<Text
+								as="p"
+								size="xs"
+								tone="muted"
+								leading="auto"
+								className={cn("truncate", toolbar && TITLE_ROOM_BESIDE_TOOLBAR)}
+							>
+								{byline}
 							</Text>
 						)}
-					</Row>
-					{byline && (
-						<Text
-							as="p"
-							size="xs"
-							tone="muted"
-							leading="auto"
-							className={cn("truncate", toolbar && TITLE_ROOM_BESIDE_TOOLBAR)}
-						>
-							{byline}
-						</Text>
-					)}
-				</Stack>
-				{actions}
+					</Stack>
+				</Row>
+				{actions && <div className="md:hidden">{actions}</div>}
 				<Row wrap gap={2} className={toolbar ? "min-h-11 flex-auto" : "contents"}>
 					{toolbar}
 					<StageClose onClose={() => onClose()} />
@@ -208,6 +215,11 @@ export function Stage({
 				<Separator className="absolute inset-x-0 bottom-0 max-md:hidden" />
 			</header>
 			<div className={cn("flex min-h-0 flex-1 flex-col", !bare && STAGE_BODY_PADDING)}>
+				{actions && (
+					<Row justify="end" className="mb-4 max-md:hidden">
+						{actions}
+					</Row>
+				)}
 				<StageFullScreen value={fullScreen?.on ?? false}>{children}</StageFullScreen>
 			</div>
 		</Surface>
