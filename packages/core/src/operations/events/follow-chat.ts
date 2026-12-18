@@ -2,6 +2,7 @@ import { chatStream } from "@sugabots/contracts";
 import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { eventsContracts } from "@sugabots/contracts/operations/events";
 import { Effect } from "effect";
+import { activeSessionExists } from "../../authentication/session.ts";
 import { named } from "../../proofs/proof.ts";
 import { proveReachesChat } from "../../proofs/reaches-chat.ts";
 import { Streams } from "../../streams/streams.ts";
@@ -23,7 +24,9 @@ export const followChat = defineLongRunningOperation(
 				since: input.since,
 				workspace: found.workspace,
 				prove: named(principal, found.id, (principal, chat) =>
-					Effect.map(proveReachesChat(principal, chat), streams.hearingChat),
+					Effect.flatMap(activeSessionExists(follower), (active) =>
+						Effect.map(proveReachesChat(principal, chat, active), streams.hearingChat),
+					),
 				),
 			});
 		}),

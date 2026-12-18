@@ -1,7 +1,7 @@
 export * as SessionAuthentication from "./session.ts";
 
 import { type DomainError, userText } from "@sugabots/errors";
-import { and, eq, gt, type SQL } from "drizzle-orm";
+import { and, eq, gt, type SQL, sql } from "drizzle-orm";
 import { Context, DateTime, Effect, ErrorReporter, Layer, Schema } from "effect";
 import { query, serviceOperations } from "../database/database.ts";
 import { session } from "../database/schema.ts";
@@ -109,21 +109,23 @@ export const layer = layerNoDeps;
 
 const activeSession = Effect.map(DateTime.nowAsDate, (now) => gt(session.expiresAt, now));
 
-/**
- * When `principal`'s session expires, read again from its row, for a
- * long-running operation proving again; `undefined` once it has ended or
- * expired, which ends the operation.
- */
+const matchesActiveSession = (principal: MemberSession) =>
+	Effect.map(activeSession, (unexpired) =>
+		and(eq(session.id, principal.session), eq(session.memberId, principal.member), unexpired),
+	);
+
+/** Check the session in the same query as the resource about to be delivered. */
+export const activeSessionExists = (principal: MemberSession) =>
+	Effect.map(
+		matchesActiveSession(principal),
+		(where) => sql`exists (select 1 from ${session} where ${where})`,
+	);
+
+/** The session's current expiry, or nothing if it expired or was revoked. */
 export const expiryOf = (principal: MemberSession) =>
-	Effect.flatMap(activeSession, (unexpired) =>
+	Effect.flatMap(matchesActiveSession(principal), (where) =>
 		query((db) =>
-			db
-				.select({ expiresAt: session.expiresAt })
-				.from(session)
-				.where(
-					and(eq(session.id, principal.session), eq(session.memberId, principal.member), unexpired),
-				)
-				.limit(1),
+			db.select({ expiresAt: session.expiresAt }).from(session).where(where).limit(1),
 		).pipe(Effect.map(([row]) => row?.expiresAt)),
 	);
 

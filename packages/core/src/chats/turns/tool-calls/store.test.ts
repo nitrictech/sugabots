@@ -476,7 +476,7 @@ describe.skipIf(!process.env.DATABASE_URL)("tool calls, against Postgres", async
 		});
 	});
 
-	it("starts an approved project connector call after its admitted bot leaves the project", async () => {
+	it("refuses an approved connector call after its bot leaves the project", async () => {
 		const lead = await seedBot(workspaceId);
 		const projectId = await seedProject(workspaceId, { leadBotId: lead.id, bots: [botId] });
 		const [botInChat] = await onDatabase((db) =>
@@ -496,7 +496,6 @@ describe.skipIf(!process.env.DATABASE_URL)("tool calls, against Postgres", async
 		if (!runForChat) throw new Error("no turn running");
 		opened = await run(openTurn(runForChat));
 		expect(opened.principal.bot).toBe(botId);
-		expect(opened.principal.admission?.projects[projectId]).toBeDefined();
 		const asked = askedCall();
 		await allowAndResume(asked);
 
@@ -506,7 +505,7 @@ describe.skipIf(!process.env.DATABASE_URL)("tool calls, against Postgres", async
 				.where(and(eq(projectBot.projectId, projectId), eq(projectBot.botId, botId))),
 		);
 
-		expect(await start(asked)).toMatchObject({ _tag: "Send" });
+		await expect(start(asked)).rejects.toMatchObject({ _tag: "ResourceHidden" });
 	});
 
 	it("does not withdraw an unrelated approval when a member's role changes", async () => {
@@ -553,7 +552,6 @@ describe.skipIf(!process.env.DATABASE_URL)("tool calls, against Postgres", async
 		const [running] = await runOnPostgres(runningTurns(started.chat.id));
 		if (!running) throw new Error("no turn running");
 		opened = await run(openTurn(running));
-		expect(opened.principal.admission?.role).toBe("editor");
 		const pending = await park(
 			askedCall({
 				tool: "create_project",
