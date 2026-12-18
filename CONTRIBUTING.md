@@ -83,9 +83,10 @@ when source files change. On its first run, Portless creates a local certificate
 authority, adds it to your system trust store, and may ask for administrator
 access to start its HTTPS proxy.
 
-Open <https://sugabots.localhost>, create an account, and follow the workspace setup
-flow. Development email is printed in the terminal, including the verification
-link.
+Open <https://sugabots.localhost>, sign up, and follow the workspace setup
+flow. Local development email is printed in the terminal, including verification
+and password-reset links. Keep that output private. [Configure email](packages/docs/content/deploy-with-docker.mdx#email)
+before inviting other users.
 
 The local services are:
 
@@ -258,6 +259,12 @@ When an area's errors are all `DomainError`s, add its path to two lists: the
 service override in `tsconfig.base.json`.
 
 ## Docs
+
+Use the [glossary](GLOSSARY.md) for product terms. The team's
+[architecture guides](https://github.com/nitrictech/sugabots-architecture-docs)
+require repository access. Keep the help pages accurate for the version users can run.
+Keep [release copy](packages/docs/bot-privacy.md) outside the published content
+directory until the corresponding behavior ships.
 
 The docs are part of the website, at `/docs`. Each page is an MDX file in
 `packages/docs/content/` with a `title` and `description` in its frontmatter,

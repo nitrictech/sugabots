@@ -9,17 +9,18 @@
   <img alt="" src="packages/avatars/assets/bot-crowd.svg" width="376">
 </p>
 
-Sugabots is a self-hosted workspace where members and bots work together.
-Create bots, bring them into projects with your team, and run chats that can use
-built-in tools and MCP connectors.
+Sugabots is a self-hosted server where you can create workspaces for your teams.
+Create bots, bring them into projects and work together in chats using built-in
+tools and connectors.
 
 <p align="center">
   <img alt="A Sugabots project where two members and two bots draft a pricing reply and check a discount together" src="packages/website/public/screenshots/project-chat-mac.webp" width="800">
 </p>
 
-Chats and settings are stored in your installation. Bots can send relevant
-chat content to the model providers you choose and to connectors they're
-allowed to use.
+Chats and settings are stored in your installation. Check
+[who can read a bot's chats](https://sugabots.ai/docs/bots#public-private-and-personal)
+before sharing sensitive details. Bots can send relevant content to the model
+providers you choose and to connectors they're allowed to use.
 
 ## Try it in one command
 
@@ -36,7 +37,7 @@ Or on Windows, in PowerShell:
 irm https://sugabots.ai/install.ps1 | iex
 ```
 
-It sets Sugabots up in a new `sugabots` folder and starts it. Then open <http://localhost:3000> and create your account. You can read more details in the
+It sets Sugabots up in a new `sugabots` folder and starts it. Then open <http://localhost:3000>, sign up and create your first workspace. You can read more details in the
 [Quickstart](https://sugabots.ai/docs/quickstart) guide.
 
 ## Host it for your team
@@ -49,9 +50,9 @@ a server of your own or a hosting platform.
 
 ### Projects
 
-A project is a long-running piece of work shared by a group of members and their bots. Everyone in it
-sees the same chats, results and approvals, so nobody has to forward an answer
-or explain what a bot already did.
+A project brings teammates and bots together around a piece of work.
+When you join, you can read earlier chats and open files to see what the team
+has already done.
 
 ### Bots that work together
 
@@ -78,7 +79,8 @@ starts it. The bot posts the result in the automation's feed for the team.
 
 ### Computers
 
-Bots run code, use software and browse the web on a computer of their own, or their project's.
+Bots run code, use software and browse the web. Bots using the same project
+computer can read files left there by other bots.
 
 ### And more
 
@@ -86,13 +88,11 @@ Bots run code, use software and browse the web on a computer of their own, or th
   requests once someone allows it.
 - **Files**: what members upload and bots make is kept for the team to open
   and review.
-- **Usage and costs**: see what every bot and model costs, day by day.
+- **Usage and costs** show model requests and available costs by day, bot and model.
 - **Web search**: bots search the web and read pages, through Exa, Brave Search,
   Tavily or your own SearXNG server.
-- **Roles**: owners, admins, editors and viewers, with public, private and personal bots,
-  and public and private projects.
-- **Personal Assistant**: everyone gets an assistant of their own that nobody
-  else can talk to, admins included.
+- **Memberships** determine which workspaces and projects you belong to.
+  See [roles and access](https://sugabots.ai/docs/members-and-roles).
 - **Ask a bot to set up an automation with a routine**, such as "check in
   with me every morning at 9".
 - **Signed webhooks**: automations check calls from GitHub, Stripe, Slack and Linear,
@@ -107,7 +107,8 @@ Bots run code, use software and browse the web on a computer of their own, or th
 
 ## Contributing
 
-To work on Sugabots, see [CONTRIBUTING.md](CONTRIBUTING.md).
+To work on Sugabots, see the [contributing guide](CONTRIBUTING.md) and
+[glossary](GLOSSARY.md).
 
 ## License
 
