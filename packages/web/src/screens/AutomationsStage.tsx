@@ -1,26 +1,16 @@
 import type { Bot, CurrentUser } from "@sugabots/contracts";
 import { Link } from "@tanstack/react-router";
-import { Plus, RefreshCcw } from "lucide-react";
+import { RefreshCcw } from "lucide-react";
 import { type ReactNode, useState } from "react";
-import { useAutomationActions, useAutomations } from "@/lib/automations.ts";
 import { useOpenAutomationFeed } from "@/lib/chats.ts";
-import { API_DID_NOT_ANSWER } from "@/lib/failure.ts";
 import { automationBesideChatLink } from "@/lib/links.ts";
 import { usePanelKeys } from "@/lib/panel-keys.ts";
-import {
-	AutomationRowDialog,
-	AutomationRows,
-	NoAutomations,
-	useListedAutomations,
-	useRenameListedAutomation,
-	useRowDialog,
-} from "@/shell/Automations.tsx";
-import { Stage, StageClose, type StageParent } from "@/shell/Stage.tsx";
+import { AutomationDirectory, useAutomationDirectory } from "@/shell/Automations.tsx";
+import { Stage, StageBack, StageClose, type StageParent } from "@/shell/Stage.tsx";
 import { EmptyState } from "@/ui/patterns/empty-state.tsx";
-import { Button } from "@/ui/primitives/button.tsx";
-import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { Surface } from "@/ui/primitives/surface.tsx";
-import { buildAutomationCopy, NewAutomationPage } from "./AutomationEditor.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
+import { NewAutomationPage } from "./AutomationEditor.tsx";
 import { ChatPane } from "./ChatPane.tsx";
 import type { StagedChange } from "./staged.ts";
 
@@ -71,7 +61,7 @@ export function AutomationsStage({
 		);
 	}
 	const mark = <RefreshCcw aria-hidden size={16} />;
-	if (view.kind === "new") {
+	if (view.kind === "new" && bot.permissions.resources.manageAutomations) {
 		return (
 			<Stage
 				key="new"
@@ -94,113 +84,29 @@ export function AutomationsStage({
 		);
 	}
 	return (
-		<Stage
-			// Its own, apart from a new one's, so each takes the focus as it opens.
-			key="list"
-			label={title}
-			icon={mark}
-			title={title}
-			actions={
-				bot.permissions.resources.manageAutomations && (
-					<IconButton
-						label="New automation"
-						shape="square"
-						onClick={() => onViewChange({ kind: "new" })}
-					>
-						<Plus size={16} strokeWidth={1.75} />
-					</IconButton>
-				)
-			}
-			onClose={onClose}
-		>
-			<AutomationsBesideChat
-				bot={bot}
-				onOpen={(automationId) => onViewChange({ kind: "automation", automationId })}
-				onNew={() => onViewChange({ kind: "new" })}
-			/>
+		<Stage key="list" label={title} icon={mark} title={title} onClose={onClose} bare>
+			<div className="tab-bar-clearance min-h-0 flex-1 overflow-y-auto">
+				<AutomationsBesideChat key={bot.defaultProjectId} bot={bot} onViewChange={onViewChange} />
+			</div>
 		</Stage>
 	);
 }
 
-/**
- * The bot's automations, each with how it stands, which opens it in the
- * list's place, as a copy Duplicate makes does; with none, how one is made.
- */
 function AutomationsBesideChat({
 	bot,
-	onOpen,
-	onNew,
-}: {
-	bot: Bot;
-	onOpen: (automationId: string) => void;
-	onNew: () => void;
-}) {
-	const owner = { bot };
-	const projectId = bot.defaultProjectId;
-	const list = useListedAutomations(owner);
-	const siblingNames = useAutomations(projectId).data?.map(({ name }) => name) ?? [];
-	const { create, remove } = useAutomationActions();
-	const renameListedAutomation = useRenameListedAutomation(projectId, list.automations);
-	const { dialog, openDialog, closeDialog } = useRowDialog();
-	const mayManage = bot.permissions.resources.manageAutomations;
-	if (list.isError) {
-		return <EmptyState title="Couldn't load these automations">{API_DID_NOT_ANSWER}</EmptyState>;
-	}
-	if (list.automations?.length === 0) {
-		return (
-			<NoAutomations
-				title={`No automations for ${bot.name} yet`}
-				ownerName={bot.name}
-				create={
-					mayManage
-						? {
-								newAutomation: (
-									<Button size="sm" onClick={onNew}>
-										New automation
-									</Button>
-								),
-								// Not linked: the bot's chat is already open beside this panel.
-								whoToAsk: bot.name,
-							}
-						: undefined
-				}
-			/>
-		);
-	}
-	const renameAutomation = mayManage ? renameListedAutomation : undefined;
-	const deleteAutomation = mayManage
-		? (automationId: string) => remove.mutateAsync({ projectId, automationId })
-		: undefined;
+	onViewChange,
+}: Pick<AutomationsStageProps, "bot" | "onViewChange">) {
+	const directory = useAutomationDirectory({ bot }, (automationId) =>
+		onViewChange({ kind: "automation", automationId }),
+	);
 	return (
-		// As a scrolling dialog's body is: scrolling at the stage's edges, with room for the rows' focus rings.
-		<div className="-mx-6 min-h-0 flex-1 overflow-y-auto px-6 py-1 max-md:-mx-3 max-md:px-3">
-			{list.automations && (
-				<AutomationRows
-					owner={owner}
-					automations={list.automations}
-					render={(automationId) => <Link {...automationBesideChatLink(automationId)} />}
-					onRename={renameAutomation && ((automation) => openDialog("rename", automation))}
-					onDelete={deleteAutomation && ((automation) => openDialog("delete", automation))}
-					duplicateAutomation={
-						mayManage
-							? async (automation) => {
-									const { automation: copy } = await create.mutateAsync({
-										projectId,
-										json: buildAutomationCopy(automation, siblingNames),
-									});
-									onOpen(copy.id);
-								}
-							: undefined
-					}
-				/>
-			)}
-			<AutomationRowDialog
-				dialog={dialog}
-				onClose={closeDialog}
-				renameAutomation={renameAutomation}
-				deleteAutomation={deleteAutomation}
-			/>
-		</div>
+		<AutomationDirectory
+			{...directory}
+			besideChat={{
+				onNew: () => onViewChange({ kind: "new" }),
+				render: (automationId) => <Link {...automationBesideChatLink(automationId)} />,
+			}}
+		/>
 	);
 }
 
@@ -237,20 +143,30 @@ function AutomationFeed({
 			{...keys}
 			className="flex min-h-0 min-w-0 flex-1 max-md:absolute max-md:inset-0 max-md:z-40"
 		>
-			{opened.isError ? (
-				<EmptyState title="Couldn't open this automation">
-					It may have been removed. Reload the page to try again.
-				</EmptyState>
+			{opened.data ? (
+				<ChatPane
+					chatLocation={{ bot }}
+					chatId={opened.data.id}
+					signedIn={signedIn}
+					place={{ kind: "own", detailsOpen, onDetailsChange: setDetailsOpen, parent, trailing }}
+					onStagedChange={onStagedChange}
+				/>
 			) : (
-				opened.data && (
-					<ChatPane
-						chatLocation={{ bot }}
-						chatId={opened.data.id}
-						signedIn={signedIn}
-						place={{ kind: "own", detailsOpen, onDetailsChange: setDetailsOpen, parent, trailing }}
-						onStagedChange={onStagedChange}
-					/>
-				)
+				<div className="flex min-w-0 flex-1 flex-col">
+					<header className="flex items-center justify-between px-4 py-3 max-md:pt-safe-or-3">
+						<StageBack parent={parent} />
+						{trailing}
+					</header>
+					{opened.isError ? (
+						<EmptyState title="Couldn't open this automation">
+							It may have been removed. Reload the page to try again.
+						</EmptyState>
+					) : (
+						<Text role="status" align="center" tone="muted" size="sm">
+							Loading automation…
+						</Text>
+					)}
+				</div>
 			)}
 		</Surface>
 	);

@@ -84,7 +84,8 @@ Use the same pattern for the same task across the app. Import its building block
 
 See [Files](http://localhost:6006/?path=/story/views-files--list) and [long names on a phone](http://localhost:6006/?path=/story/views-files--long-names-on-a-phone) in Storybook. The [Files screen](../screens/Files.tsx) composes the list from existing primitives.
 
-- Keep one page heading with the primary action at the other end of the row. Put a full-width `FilterField` below it.
+- For a filterable list, keep the primary action inside `DirectoryBody`, aligned with the right edge of the filter. Put the list title and action in a `Row` above a full-width `FilterField`. The page or stage supplies the accessible heading. Hide a repeated visual title from screen readers.
+- Show the creation action once. Wait for loading to finish, then put it beside the list title or in `EmptyState` when there are no items. A filter with no matches keeps the title, action and filter in place.
 - Use `Stack gap={6}` between groups. Put each level-two `Heading` and a flexible `Separator` side by side in a `Row`. Name the `ul` with `aria-labelledby` pointing to the heading. Omit empty groups when filtering.
 - In Files, keep Today and Yesterday above rows that show only a time. Show Earlier only after another visible group. When [only older files](http://localhost:6006/?path=/story/views-files--only-older-files) remain, including after filtering, put the dated rows directly below the filter.
 - In each `li`, render the whole `Item` as the link so its focus ring includes the icon, name, details and time. Keep the actions button beside the link as a separate tab stop.

@@ -17,7 +17,7 @@ import {
 	storyMember,
 	storyWorkspace,
 } from "@/story-app.test-support.tsx";
-import { AutomationListView, NewAutomationLink } from "./Automations.tsx";
+import { AutomationListView } from "./Automations.tsx";
 
 /*
  * A bot's automations, opened from the sidebar: each with the bot that runs it
@@ -386,12 +386,7 @@ function ListPreview(props: Partial<ListViewProps>) {
 	return (
 		<QueryClientProvider client={queries}>
 			<div className="flex h-screen min-w-0">
-				<AutomationListView
-					owner={owner}
-					automations={shown}
-					newAutomation={<NewAutomationLink owner={owner} />}
-					{...props}
-				/>
+				<AutomationListView owner={owner} automations={shown} {...props} />
 			</div>
 		</QueryClientProvider>
 	);
