@@ -93,9 +93,11 @@ export function WorkspaceMemberSettings({
 		const membership = memberships.data?.find((one) => one.id === selectedMembershipId);
 		if (!membership) {
 			return (
-				<EmptyState page="min" title="Member not found">
-					They may have left the workspace, or been removed from it.
-				</EmptyState>
+				<SettingsPage title="Member">
+					<EmptyState page="min" title="Member not found">
+						They may have left the workspace, or been removed from it.
+					</EmptyState>
+				</SettingsPage>
 			);
 		}
 		return (
@@ -149,7 +151,7 @@ function Roster({
 	const cleanupPending = useMembershipCleanupPending(workspaceId, memberships.dataUpdatedAt);
 
 	return (
-		<SettingsPage>
+		<SettingsPage title="Members">
 			<DirectoryToolbar
 				actions={
 					canManage && <InviteMembers workspaceId={workspaceId} canManageAdmins={canManageAdmins} />
@@ -368,6 +370,7 @@ function MemberPage({
 
 	return (
 		<SettingsPage
+			title={member.name}
 			hero={
 				<Avatar size="lg" aria-hidden>
 					<AvatarImage src={member.image ?? gravatarUrl(member.email)} alt="" />

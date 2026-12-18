@@ -29,7 +29,7 @@ type PageHeaderProps = {
 	actions?: ReactNode;
 } & ({ place: PagePlace; back?: never } | { place?: never; back: ReactElement });
 
-function pageNavigation(place: PagePlace) {
+function pageNavigation(place: PagePlace, current?: string) {
 	switch (place.kind) {
 		case "tab":
 			return {};
@@ -39,7 +39,7 @@ function pageNavigation(place: PagePlace) {
 			return {
 				back: <HeaderBack back={{ to: "approvals" }} />,
 				trail: (
-					<Breadcrumb>
+					<Breadcrumb current={current}>
 						<CrumbLink {...approvalsLink()}>Approvals</CrumbLink>
 					</Breadcrumb>
 				),
@@ -51,9 +51,9 @@ function pageNavigation(place: PagePlace) {
 					<HeaderBack back={under ? { to: "ownerPage", owner, page: under } : backToOwner(owner)} />
 				),
 				trail: under ? (
-					<OwnerPageCrumb owner={owner} page={under} />
+					<OwnerPageCrumb owner={owner} page={under} current={current} />
 				) : (
-					<Breadcrumb>
+					<Breadcrumb current={current}>
 						<OwnerCrumb owner={owner} />
 					</Breadcrumb>
 				),
@@ -62,10 +62,7 @@ function pageNavigation(place: PagePlace) {
 	}
 }
 
-/**
- * A page beside the sidebar, such as Approvals: its `PageHeader`, and what it
- * holds scrolling under it.
- */
+/** Navigation stays in place while the title and content scroll together. */
 export function Page({
 	label,
 	hidden,
@@ -89,7 +86,14 @@ export function Page({
 		>
 			<PageHeader {...header} />
 			<div className="tab-bar-clearance min-h-0 flex-1 overflow-y-auto md:scroll-gutter-centered">
-				{children}
+				<div className="mx-auto flex min-h-above-tab-bar w-full max-w-3xl flex-col pt-6">
+					<div className="px-4">
+						<Heading level={1} variant="page" className="wrap-anywhere">
+							{header.title}
+						</Heading>
+					</div>
+					{children}
+				</div>
 			</div>
 		</section>
 	);
@@ -135,13 +139,9 @@ export function DirectoryToolbar({
 	);
 }
 
-/** Keep the list and its controls in one centered column. */
+/** Space the controls and list groups below the page title. */
 export function DirectoryBody({ children }: { children: ReactNode }) {
-	return (
-		<div className="mx-auto flex min-h-above-tab-bar w-full max-w-3xl flex-col gap-6 px-4 pt-6 pb-12">
-			{children}
-		</div>
-	);
+	return <div className="flex flex-1 flex-col gap-6 px-4 pt-4 pb-12">{children}</div>;
 }
 
 /** A named group of destinations, or an ungrouped list when the page already names it. */
@@ -214,10 +214,16 @@ export function DirectoryRow({
 	);
 }
 
-/** Keep the title, navigation and any header actions in place while the body scrolls. */
-export function PageHeader({ title, place, back, actions }: PageHeaderProps) {
+/** Only compact views without a separate content heading put their title in the bar. */
+export function PageHeader({
+	title,
+	place,
+	back,
+	actions,
+	compact,
+}: PageHeaderProps & { compact?: boolean }) {
 	const tab = place?.kind === "tab";
-	const navigation = place && pageNavigation(place);
+	const navigation = place && pageNavigation(place, compact ? undefined : title);
 	return (
 		<header className="relative flex shrink-0">
 			<div
@@ -232,17 +238,20 @@ export function PageHeader({ title, place, back, actions }: PageHeaderProps) {
 				{back ? <div className="flex min-w-0 max-w-2/5">{back}</div> : navigation?.back}
 				<Row gap={1.5} className="min-w-0 flex-1">
 					{navigation?.trail}
-					<Heading
-						level={1}
-						variant={tab ? "page" : navigation?.trail ? "breadcrumb" : "subpage"}
-						className="min-w-0 flex-auto truncate"
-					>
-						<span title={title}>{title}</span>
-					</Heading>
+					{compact && (
+						<Heading
+							level={1}
+							variant={tab ? "page" : "subpage"}
+							size={navigation?.trail ? "sm" : undefined}
+							className="min-w-0 flex-auto truncate"
+						>
+							<span title={title}>{title}</span>
+						</Heading>
+					)}
 				</Row>
 				{actions}
 				{/* With no action, room as wide as one, so the title stays centered. */}
-				{!tab && !actions && <span aria-hidden className="size-11 shrink-0 md:hidden" />}
+				{compact && !tab && !actions && <span aria-hidden className="size-11 shrink-0 md:hidden" />}
 			</div>
 			{/* Over the header's last pixel of padding, where a bottom border would sit. */}
 			<Separator className="absolute inset-x-0 bottom-0 max-md:hidden" />

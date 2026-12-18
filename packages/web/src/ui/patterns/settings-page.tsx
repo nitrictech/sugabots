@@ -27,16 +27,19 @@ import { Heading, Text } from "@/ui/primitives/typography.tsx";
 import { useCommittedDraft } from "@/ui/primitives/use-committed-draft.ts";
 
 /**
- * The body of a settings page. The surrounding page or dialog owns its title and navigation.
+ * A settings page with a title above its groups. Omit the title inside a Page or panel that already supplies it.
  * Group related rows with SettingsGroup. Put SettingsDanger last and confirm destructive actions
  * with DeleteDialog. Use DialogForm for a short task with one submit action.
  */
 export function SettingsPage({
+	title,
 	name,
 	description,
 	hero,
 	children,
 }: {
+	/** The page heading, separate from any breadcrumb. */
+	title?: string;
 	/** The name of a bot or project when there is no editable name row. */
 	name?: string;
 	/** One sentence about what the member can do here. */
@@ -48,10 +51,15 @@ export function SettingsPage({
 	return (
 		<div className="mx-auto w-full max-w-3xl px-4 pt-6 pb-20">
 			<Stack gap={6}>
-				{(hero || name || description) && (
+				{(title || hero || name || description) && (
 					<Row gap={3.5} wrap>
 						{hero && <span className="grid size-11 shrink-0 place-items-center">{hero}</span>}
 						<Stack gap={0.5} className="min-w-field flex-1">
+							{title && (
+								<Heading level={1} variant="page" className="wrap-anywhere">
+									{title}
+								</Heading>
+							)}
 							{name && (
 								<Text size="sm" weight="medium" className="wrap-anywhere">
 									{name}

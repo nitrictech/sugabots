@@ -136,7 +136,12 @@ function ChatHeaderBar({
 				<Row data-header-title gap={1.5} className="min-w-0">
 					{mark}
 					{crumbs}
-					<Heading level={level} variant={crumbs ? "breadcrumb" : "subpage"} className="min-w-0">
+					<Heading
+						level={level}
+						variant="subpage"
+						size={crumbs ? "sm" : undefined}
+						className="min-w-0"
+					>
 						<HeaderTitle
 							variant="inline"
 							title={title}

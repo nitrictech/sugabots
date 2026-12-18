@@ -12,7 +12,7 @@ import {
 	useNavigateToOwnerPage,
 } from "@/lib/resource-owner.tsx";
 import { useListedAutomations } from "@/shell/Automations.tsx";
-import { Page, PageHeader } from "@/shell/Page.tsx";
+import { Page } from "@/shell/Page.tsx";
 import { EmptyState } from "@/ui/patterns/empty-state.tsx";
 import { SettingsGroup, SettingsRow } from "@/ui/patterns/settings-page.tsx";
 import { RowValue } from "@/ui/primitives/list-row.tsx";
@@ -92,8 +92,7 @@ export function AutomationSetup({
 					onClose={undefined}
 				/>
 			) : (
-				<>
-					<PageHeader title="Automation" place={{ kind: "owner", owner, under: "automations" }} />
+				<Page title="Automation" place={{ kind: "owner", owner, under: "automations" }}>
 					{!automations.isPending && (
 						<EmptyState
 							title={automations.isError ? "Couldn't load this automation" : "Automation not found"}
@@ -101,7 +100,7 @@ export function AutomationSetup({
 							{automations.isError ? API_DID_NOT_ANSWER : "It may have been removed."}
 						</EmptyState>
 					)}
-				</>
+				</Page>
 			)}
 		</section>
 	);

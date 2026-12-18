@@ -106,7 +106,10 @@ export function WorkspaceSettings({
 						/>
 					)}
 					{section === "search" && (
-						<SettingsPage description="Lets bots look things up and cite the pages they used.">
+						<SettingsPage
+							title="Web search"
+							description="Lets bots look things up and cite the pages they used."
+						>
 							{may.manageProviders ? (
 								<WebSearchSettings />
 							) : (
@@ -117,7 +120,10 @@ export function WorkspaceSettings({
 						</SettingsPage>
 					)}
 					{section === "computers" && (
-						<SettingsPage description="Give each project and each bot a computer to run commands, browse and edit files on.">
+						<SettingsPage
+							title="Computers"
+							description="Give each project and each bot a computer to run commands, browse and edit files on."
+						>
 							{may.manageProviders ? (
 								<ComputerSettings />
 							) : (
@@ -131,14 +137,14 @@ export function WorkspaceSettings({
 						(may.manageUsage ? (
 							<UsageSettings />
 						) : (
-							<SettingsPage>
+							<SettingsPage title="Usage">
 								<Alert variant="destructive">
 									Only workspace administrators can see what the workspace's models cost.
 								</Alert>
 							</SettingsPage>
 						))}
 					{section === "providers" && (
-						<SettingsPage>
+						<SettingsPage title="Models">
 							<Alert variant="destructive">Only workspace administrators can manage models.</Alert>
 						</SettingsPage>
 					)}
@@ -188,7 +194,10 @@ function GeneralSettings({
 	}
 
 	return (
-		<SettingsPage description={workspaceSummary(memberships?.length, projects?.length)}>
+		<SettingsPage
+			title="Workspace settings"
+			description={workspaceSummary(memberships?.length, projects?.length)}
+		>
 			<SettingsGroup>
 				{canUpdate ? (
 					// Keeps the slug: it is in every link to the workspace, which nothing redirects from.
@@ -274,6 +283,7 @@ function AccountSettings() {
 
 	return (
 		<SettingsPage
+			title="Your settings"
 			hero={
 				<Avatar size="lg">
 					<AvatarImage src={signedIn.image ?? gravatarUrl(signedIn.email)} alt="" />

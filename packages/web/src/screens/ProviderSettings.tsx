@@ -335,14 +335,16 @@ export function ProviderSettings({ providerId }: { providerId: string }) {
 	const provider = providers.data?.find((one) => one.id === providerId);
 	if (!provider) {
 		return (
-			<EmptyState
-				page="min"
-				title={providers.error ? "Couldn't load this provider" : "Provider not found"}
-			>
-				{providers.error
-					? failureMessage(providers.error)
-					: "It may have been disconnected. Its models are no longer offered."}
-			</EmptyState>
+			<SettingsPage title="Provider">
+				<EmptyState
+					page="min"
+					title={providers.error ? "Couldn't load this provider" : "Provider not found"}
+				>
+					{providers.error
+						? failureMessage(providers.error)
+						: "It may have been disconnected. Its models are no longer offered."}
+				</EmptyState>
+			</SettingsPage>
 		);
 	}
 	return <ProviderPage key={provider.id} provider={provider} />;
@@ -426,6 +428,7 @@ function ProviderPage({ provider }: { provider: ModelProvider }) {
 
 	return (
 		<SettingsPage
+			title={provider.name}
 			hero={<ProviderTile name={provider.name} builtIn={provider.builtIn} size={44} />}
 			description={
 				<SpacedText

@@ -205,8 +205,12 @@ export const AddConnector = meta.story({
 		const picker = await screen.findByRole("region", { name: "Add connector" });
 		const trail = within(picker).getByRole("navigation", { name: "Breadcrumb" });
 		const parent = within(trail).getByRole("link", { name: "Connectors" });
-		const current = within(picker).getByRole("heading", { level: 1, name: "Add connector" });
-		await expect(trail).not.toContainElement(current);
+		const current = within(trail).getByText("Add connector");
+		await expect(current).toHaveAttribute("aria-current", "page");
+		await expect(within(trail).queryByRole("heading")).toBeNull();
+		await expect(
+			within(picker).getByRole("heading", { level: 1, name: "Add connector" }),
+		).toBeVisible();
 		await expect(parent).not.toHaveAttribute("aria-current");
 		for (const property of ["fontSize", "fontWeight", "letterSpacing", "lineHeight"] as const) {
 			await expect(getComputedStyle(parent)[property]).toBe(getComputedStyle(current)[property]);

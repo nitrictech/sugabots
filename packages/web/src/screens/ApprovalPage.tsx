@@ -89,9 +89,6 @@ function ApprovalDetail({ found }: { found: ListedRequest }) {
 								size="sm"
 							/>
 							<Stack gap={1} className="min-w-0 wrap-anywhere">
-								<Text size="sm" weight="semibold">
-									{action}
-								</Text>
 								<Text size="sm">
 									{hostRequest?.description ?? `${bot.name} wants to use ${toolSourceName}`}
 								</Text>

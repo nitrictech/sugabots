@@ -127,7 +127,8 @@ export function Stage({
 	const heading = (
 		<Heading
 			level={navigation ? 1 : 2}
-			variant={navigation ? "breadcrumb" : "subpage"}
+			variant="subpage"
+			size={navigation ? "sm" : undefined}
 			aria-label={label}
 			className="min-w-0 truncate"
 		>

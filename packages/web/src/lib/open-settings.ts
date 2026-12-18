@@ -27,6 +27,12 @@ export type SettingsLocation =
 
 export type ModelChoice = "default" | "system";
 
+/** The same label names a model choice in its row, breadcrumb and page heading. */
+export const MODEL_CHOICE_NAMES: Record<ModelChoice, string> = {
+	default: "Default for new bots",
+	system: "Default for system bots",
+};
+
 /** The search key that names the open settings page. */
 const SETTINGS_KEY = "settings";
 

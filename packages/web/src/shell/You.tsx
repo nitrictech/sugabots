@@ -4,9 +4,9 @@ import { ArrowUpRight, Plus } from "lucide-react";
 import { useSignOut } from "@/lib/session.ts";
 import { chooseWorkspace, useWorkspace, useWorkspaces } from "@/lib/workspace.ts";
 import { SettingsListGroups } from "@/screens/SettingsLayout.tsx";
-import { PageHeader } from "@/shell/Page.tsx";
 import { LetterTile } from "@/ui/patterns/letter-tile.tsx";
 import { SettingsGroup, SettingsRow } from "@/ui/patterns/settings-page.tsx";
+import { Heading } from "@/ui/primitives/typography.tsx";
 
 /**
  * Settings, as a phone's last tab, You: you first, on a card that opens your
@@ -22,11 +22,13 @@ export function You() {
 
 	return (
 		<section aria-label="Settings" className="flex min-h-0 min-w-0 flex-1 flex-col">
-			<PageHeader title="Settings" place={{ kind: "tab" }} />
 			<div
 				data-scroll-restoration-id="settings-tab"
-				className="tab-bar-clearance flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-4 pt-1.5 pb-6 md:mx-auto md:w-full md:max-w-xl md:pt-6"
+				className="tab-bar-clearance flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-4 pt-safe-or-3 pb-6 md:mx-auto md:w-full md:max-w-xl md:pt-6"
 			>
+				<Heading level={1} variant="page">
+					Settings
+				</Heading>
 				<SettingsListGroups />
 				<SettingsGroup label={others.length > 0 ? "Other workspaces" : undefined}>
 					{others.map((other) => (

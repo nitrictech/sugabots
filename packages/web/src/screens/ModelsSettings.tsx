@@ -23,6 +23,7 @@ import {
 	useModelProviders,
 	useProviderActions,
 } from "@/lib/model-providers.ts";
+import { MODEL_CHOICE_NAMES } from "@/lib/open-settings.ts";
 import { NOT_A_SERVER_ADDRESS, parseProviderBaseUrl } from "@/lib/provider-url.ts";
 import { SYSTEM_BOT_KEYS, useChooseSystemBotModel, useSystemBots } from "@/lib/system-bots.ts";
 import { useWorkspacePermissions } from "@/lib/workspace.ts";
@@ -102,7 +103,10 @@ export function ModelsSettings() {
 	);
 
 	return (
-		<SettingsPage description="Which models bots can think with. Each bot picks one of these.">
+		<SettingsPage
+			title="Models"
+			description="Which models bots can think with. Each bot picks one of these."
+		>
 			<SettingsGroup label="Defaults">
 				<DefaultModelRow providers={all} />
 				{may.chooseSystemModel && <SystemModelRow providers={all} />}
@@ -237,7 +241,7 @@ function DefaultModelRow({ providers }: { providers: readonly ModelProvider[] })
 	const current = useModels().data?.defaultModel ?? null;
 	return (
 		<DefaultRow
-			label="Default for new bots"
+			label={MODEL_CHOICE_NAMES.default}
 			description="Any model from a provider that's on"
 			model={chosenModelName(providers, current)}
 			render={<Link {...settingsLink({ kind: "model", choice: "default" })} />}
@@ -287,7 +291,7 @@ function SystemModelRow({ providers }: { providers: readonly ModelProvider[] }) 
 	const current = systemBots.data?.find((bot) => bot.key === "compact")?.model ?? null;
 	return (
 		<DefaultRow
-			label="Default for system bots"
+			label={MODEL_CHOICE_NAMES.system}
 			description="Used for built-in system tasks, like compacting long chats"
 			model={chosenModelName(providers, current)}
 			render={<Link {...settingsLink({ kind: "model", choice: "system" })} />}
@@ -313,6 +317,7 @@ export function DefaultModelSettings() {
 	const chooseDefault = useChooseDefaultModel();
 	return (
 		<ModelChoicePage
+			title={MODEL_CHOICE_NAMES.default}
 			description="The model a new bot starts on. Each bot can move to another model in its own settings."
 			current={models.data?.defaultModel ?? null}
 			pending={chooseDefault.isPending}
@@ -332,6 +337,7 @@ export function SystemModelSettings() {
 	const choosers = { compact };
 	return (
 		<ModelChoicePage
+			title={MODEL_CHOICE_NAMES.system}
 			description="The model Sugabots uses for its own work behind the scenes, like compacting a long chat whose bot has no model of its own. A fast, cheap model works best."
 			current={systemBots.data?.find((bot) => bot.key === "compact")?.model ?? null}
 			pending={compact.isPending}
@@ -344,11 +350,13 @@ export function SystemModelSettings() {
 
 /** Picking one of the models that are switched on, grouped by provider. */
 function ModelChoicePage({
+	title,
 	description,
 	current,
 	pending,
 	choose,
 }: {
+	title: string;
 	description: string;
 	current: string | null;
 	pending: boolean;
@@ -374,7 +382,7 @@ function ModelChoicePage({
 	}
 
 	return (
-		<SettingsPage description={description}>
+		<SettingsPage title={title} description={description}>
 			{error !== undefined && <Alert variant="destructive">{failureMessage(error)}</Alert>}
 			<ModelChoiceList
 				models={choices}

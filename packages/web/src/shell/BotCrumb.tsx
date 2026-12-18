@@ -1,12 +1,11 @@
 import type { Bot, Project } from "@sugabots/contracts";
 import { Link, type LinkComponentProps, type RegisteredRouter } from "@tanstack/react-router";
-import { cn } from "cn";
 import type { ReactNode } from "react";
 import { botLink, projectLink } from "@/lib/links.ts";
 import { ownerLinkOptions, type ResourceOwner } from "@/lib/resource-owner.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { ProjectInitial } from "@/shell/SidebarProject.tsx";
-import { breadcrumbText, Text } from "@/ui/primitives/typography.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
 
 /** Only an exact route match may mark a link as the current page. */
 export function CrumbLink(props: LinkComponentProps<"a", RegisteredRouter, string, string>) {
@@ -14,10 +13,7 @@ export function CrumbLink(props: LinkComponentProps<"a", RegisteredRouter, strin
 		<Link
 			{...props}
 			activeOptions={{ exact: true }}
-			className={cn(
-				breadcrumbText,
-				"focus-ring flex min-w-0 shrink items-center gap-1.5 rounded-sm text-muted-foreground transition-colors hover:text-foreground",
-			)}
+			className="focus-ring flex min-w-0 shrink items-center gap-1.5 rounded-sm text-muted-foreground transition-colors hover:text-foreground"
 		/>
 	);
 }
@@ -64,22 +60,37 @@ function CrumbSeparator() {
 	);
 }
 
-/** Only ancestors are links. The heading follows this navigation in the same row. */
-export function Breadcrumb({ children, section }: { children: ReactNode; section?: ReactNode }) {
+/** The current page is plain text. Compact chat and editor headers supply their own title beside the trail. */
+export function Breadcrumb({
+	children,
+	section,
+	current,
+}: {
+	children: ReactNode;
+	section?: ReactNode;
+	current?: ReactNode;
+}) {
 	return (
 		<nav aria-label="Breadcrumb" className="hidden min-w-0 shrink-2 md:block">
-			<ol className="flex min-w-0 items-center gap-1.5">
-				<li className="flex min-w-0 items-center gap-1.5">
-					{children}
-					<CrumbSeparator />
-				</li>
-				{section && (
-					<li className="flex shrink-0 items-center gap-1.5">
-						{section}
+			<Text as="div" size="sm" weight="semibold">
+				<ol className="flex min-w-0 items-center gap-1.5">
+					<li className="flex min-w-0 items-center gap-1.5">
+						{children}
 						<CrumbSeparator />
 					</li>
-				)}
-			</ol>
+					{section && (
+						<li className="flex shrink-0 items-center gap-1.5">
+							{section}
+							<CrumbSeparator />
+						</li>
+					)}
+					{current != null && (
+						<li aria-current="page" className="min-w-0 flex-auto truncate">
+							{current}
+						</li>
+					)}
+				</ol>
+			</Text>
 		</nav>
 	);
 }
@@ -98,12 +109,15 @@ export const OWNER_PAGE_LABELS = {
 export function OwnerPageCrumb({
 	owner,
 	page,
+	current,
 }: {
 	owner: ResourceOwner;
+	current?: string;
 	page: keyof typeof OWNER_PAGE_LABELS;
 }) {
 	return (
 		<Breadcrumb
+			current={current}
 			section={
 				<CrumbLink {...ownerLinkOptions(owner, { page })}>{OWNER_PAGE_LABELS[page]}</CrumbLink>
 			}

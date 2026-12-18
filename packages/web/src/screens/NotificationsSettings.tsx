@@ -43,7 +43,7 @@ import { NotificationLevelPicker } from "./NotificationLevelMenu.tsx";
 export function NotificationsSettings() {
 	const { data: settings, error } = useNotificationSettings();
 	return (
-		<SettingsPage description="What Sugabots tells you about, and when.">
+		<SettingsPage title="Notifications" description="What Sugabots tells you about, and when.">
 			<ThisBrowser />
 			{error && <Alert variant="destructive">{failureMessage(error)}</Alert>}
 			{settings && (

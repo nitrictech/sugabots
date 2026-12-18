@@ -28,7 +28,7 @@ Use [Sign In](../screens/SignIn.tsx) as a reference. Choose a heading's level fr
 
 | What the text names | What to use |
 |---|---|
-| A page | The page or settings header supplies the title. Use `Heading` with `variant="page"` for tabs, `"subpage"` for pages with Back, `"breadcrumb"` after ancestor links or `"toolbar"` to align a standalone title with actions. Keep the current heading outside the breadcrumb navigation. |
+| A page | `Page` puts the h1 at the start of the content column. Use `Heading` with `variant="page"` for this title. In the navigation bar, `Breadcrumb` shows ancestor links and the current page as plain text with `aria-current="page"`. Keep chat and editor titles compact with `"subpage"` beside the navigation. Use `"toolbar"` to align a title with actions. |
 | A section of the page | Pass `label` to `SettingsGroup` for a card of rows. For other layouts use `Heading variant="section"`. Let the variant set the size. |
 | A form control | Use [Label](http://localhost:6006/?path=/docs/primitives-label-shadcn-examples--docs) or [FieldLabel](http://localhost:6006/?path=/docs/primitives-field-shadcn-examples--docs) with `htmlFor` pointing to the control's ID. |
 | A secondary group within a section | Use `Heading variant="label"` for groups such as suggested models. |
@@ -66,7 +66,7 @@ Use the same pattern for the same task across the app. Import its building block
 
 | Task | Composition |
 |---|---|
-| Settings | Use [SettingsPage](http://localhost:6006/?path=/docs/patterns-settings-page--docs) for the body. The active page has one h1 at every width. `SettingsGroup` labels are h2 by default. Use `headingLevel={3}` inside a dialog or panel with an h2 title. For a new layout, see shadcn's [controls][preferences], [text fields][account] and [linked rows][payments]. |
+| Settings | Give [SettingsPage](http://localhost:6006/?path=/docs/patterns-settings-page--docs) a `title` for the h1 above the groups. Omit it inside a `Page` or panel that already supplies a title. `SettingsGroup` labels are h2 by default. Use `headingLevel={3}` inside a dialog or panel with an h2 title. For a new layout, see shadcn's [controls][preferences], [text fields][account] and [linked rows][payments]. |
 | Form rows | Put `FieldDescription` below `FieldLabel` in `FieldContent`. Connect help and errors to the control with `aria-describedby`. Keep a labeled `Switch` in the row for an on/off setting. [Field examples](primitives/combinations/field.stories.tsx) |
 | Compare records by column | Put `Table` in `Card` with a `CardTitle` and a labeled small outline button in `CardAction`. Use medium-weight names and muted details. [Table example](primitives/combinations/card.stories.tsx) |
 | Browse a list by name or group | Use an open list of `Item` links when members scan names and open individual entries. Separate rows with space. For groups such as Today and Yesterday, see [Grouped lists](#grouped-lists). |
@@ -90,7 +90,7 @@ Use the same pattern for the same task across the app. Import its building block
 
 See [Files](http://localhost:6006/?path=/story/views-files--list) and [long names on a phone](http://localhost:6006/?path=/story/views-files--long-names-on-a-phone) in Storybook. The [Files screen](../screens/Files.tsx) composes the list from existing primitives.
 
-- Use `DirectoryPage` for a list with a creation action. Pass the filter or summary as `toolbar` and the trigger as `actions`. CSS shows the desktop trigger beside the filter and the phone trigger opposite Back. Keep shared state and file inputs outside the triggers. Leave creation available when the list is empty.
+- Use `DirectoryPage` for a list with a creation action. Pass the filter or summary as `toolbar` and the trigger as `actions`. The toolbar sits below the page title. CSS shows the desktop trigger beside the filter and the phone trigger opposite Back. Keep shared state and file inputs outside the triggers. Leave creation available when the list is empty.
 - Use `DirectoryGroup` and `DirectoryRow` for grouped lists. Keep independent actions and alerts outside the row's link.
 - Use `Stack gap={6}` between groups. Put each level-two `Heading` and a flexible `Separator` side by side in a `Row`. Name the `ul` with `aria-labelledby` pointing to the heading. Omit empty groups when filtering.
 - In Files, keep Today and Yesterday above rows that show only a time. Show Earlier only after another visible group. When [only older files](http://localhost:6006/?path=/story/views-files--only-older-files) remain, including after filtering, put the dated rows directly below the filter.

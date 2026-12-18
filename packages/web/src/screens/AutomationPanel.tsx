@@ -109,6 +109,7 @@ export function AutomationPanel({
 		}
 	}
 
+	const title = automation?.name ?? "Automation";
 	const asPage = onClose === undefined;
 	const phone = !useMediaQuery(SIDE_BY_SIDE);
 	const run = () => void control(() => controls.runAgain());
@@ -160,7 +161,7 @@ export function AutomationPanel({
 				{!asPage && (
 					<div className="flex h-14 shrink-0 items-center gap-2 pr-3 pl-5 max-md:pl-4">
 						<Heading level={2} variant="toolbar" className="min-w-0 flex-1 truncate">
-							{automation?.name ?? "Automation"}
+							{title}
 						</Heading>
 						{!moreInBar && more}
 					</div>
@@ -171,6 +172,11 @@ export function AutomationPanel({
 						asPage && "mx-auto w-full max-w-3xl gap-6 pt-6",
 					)}
 				>
+					{asPage && (
+						<Heading level={1} variant="page" className="wrap-anywhere">
+							{title}
+						</Heading>
+					)}
 					{actions.update.error && (
 						<Alert variant="destructive">{failureMessage(actions.update.error)}</Alert>
 					)}
@@ -272,7 +278,7 @@ export function AutomationPanel({
 		return (
 			<>
 				<PageHeader
-					title={automation?.name ?? "Automation"}
+					title={title}
 					place={{ kind: "owner", owner, under: "automations" }}
 					actions={
 						phone ? (

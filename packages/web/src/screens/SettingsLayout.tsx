@@ -21,7 +21,7 @@ import {
 } from "@/lib/links.ts";
 import { useModelProviders } from "@/lib/model-providers.ts";
 import {
-	type ModelChoice,
+	MODEL_CHOICE_NAMES,
 	type SettingsLocation,
 	sectionOf,
 	settingsSearchValue,
@@ -95,15 +95,15 @@ export function SettingsLayout({
 				aria-label="Settings"
 				className={cn("flex min-h-0 min-w-0 flex-1 flex-col", index && "max-lg:hidden")}
 			>
-				<SettingsHeader page={page} phone={!dialog} />
+				{!index && <SettingsHeader page={page} phone={!dialog} />}
 				{/*
 				 * The scrollbar's room is kept whether or not the page is long enough
 				 * to need one, so a long page, such as Usage, centres its column where
-				 * a short one does.
+				 * a short one does. On desktop the padding keeps rows clear of Close.
 				 */}
 				<div
 					data-scroll-restoration-id="settings"
-					className="tab-bar-clearance relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto md:scroll-gutter-centered"
+					className="tab-bar-clearance relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto md:scroll-gutter-centered lg:px-6"
 				>
 					{/*
 					 * A page that fails to load fails inside the dialog, which still
@@ -352,7 +352,7 @@ function CompactSettingsList() {
 			aria-label="Settings sections"
 			className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto bg-background px-4 pt-4 pb-8 *:mx-auto *:w-full *:max-w-xl *:shrink-0 md:px-8 md:pt-9 lg:hidden"
 		>
-			<Heading level={1} variant="toolbar">
+			<Heading level={1} variant="page">
 				Settings
 			</Heading>
 			<SettingsListGroups />
@@ -429,7 +429,13 @@ export function SettingsListGroups() {
 	);
 }
 
-function SettingsHeader({ page, phone }: { page: SettingsLocation; phone: boolean }) {
+function SettingsHeader({
+	page,
+	phone,
+}: {
+	page: Exclude<SettingsLocation, { kind: "sections" }>;
+	phone: boolean;
+}) {
 	const { workspace } = useWorkspace();
 	const may = useWorkspacePermissions();
 	const goToParent = useBackToLinkedPage();
@@ -441,51 +447,43 @@ function SettingsHeader({ page, phone }: { page: SettingsLocation; phone: boolea
 		may.manageMembers &&
 		workspace;
 	return (
-		<header className="relative flex h-14 shrink-0 items-center gap-1.5 pr-14 pl-4 max-lg:gap-2 max-md:h-auto max-md:px-4 max-md:pt-safe-or-3 max-md:pb-2">
-			{page.kind !== "sections" && (
-				<div className="flex shrink-0 lg:hidden">
-					<CompactPageBack page={page} phone={phone} />
-				</div>
+		<header
+			className={cn(
+				"relative flex h-14 shrink-0 items-center justify-between gap-2 pr-14 pl-4 max-md:h-auto max-md:px-4 max-md:pt-safe-or-3 max-md:pb-2",
+				!parent && "lg:hidden",
 			)}
+		>
+			<div className="flex shrink-0 lg:hidden">
+				<CompactPageBack page={page} phone={phone} />
+			</div>
 			{parent && (
 				<div className="hidden lg:contents">
-					<Breadcrumb>
+					<Breadcrumb current={settingsCrumb(page)}>
 						<CrumbLink {...settingsSectionLink(parent)} onClick={goToParent}>
 							{workspaceSettingSection(parent)?.label}
 						</CrumbLink>
 					</Breadcrumb>
 				</div>
 			)}
-			<Heading
-				level={1}
-				variant={parent ? "wideBreadcrumb" : phone ? "subpage" : "toolbar"}
-				className="min-w-0 flex-1 truncate"
-			>
-				{settingsTitle(page)}
-			</Heading>
-			{invite ? (
+			{invite && (
 				<CatchBoundary getResetKey={() => invite.id} errorComponent={InvitePlaceholder}>
 					<Suspense fallback={<InvitePlaceholder />}>
 						<InviteMembers workspaceId={invite.id} canManageAdmins={may.manageAdmins} />
 					</Suspense>
 				</CatchBoundary>
-			) : (
-				<InvitePlaceholder />
 			)}
 			<Separator className="absolute inset-x-0 bottom-0 max-md:hidden" />
 		</header>
 	);
 }
 
-// The Members pane reports a failed download. Keep Back and the title in place.
+// The Members pane reports a failed download. Back stays available.
 function InvitePlaceholder() {
 	return <span className="size-11 shrink-0 md:hidden" aria-hidden />;
 }
 
-function settingsTitle(page: SettingsLocation): ReactNode {
+function settingsCrumb(page: SettingsLocation): ReactNode {
 	switch (page.kind) {
-		case "sections":
-			return "Workspace settings";
 		case "member":
 			return <MemberName membershipId={page.membership} />;
 		case "provider":
@@ -493,9 +491,8 @@ function settingsTitle(page: SettingsLocation): ReactNode {
 		case "model":
 			return MODEL_CHOICE_NAMES[page.choice];
 		case "section":
-			if (page.section === "account") return "Your settings";
-			if (page.section === "general") return "Workspace settings";
-			return workspaceSettingSection(page.section)?.label;
+		case "sections":
+			return null;
 	}
 }
 
@@ -504,12 +501,6 @@ function MemberName({ membershipId }: { membershipId: string }) {
 	const { data: memberships } = useMemberships(workspace?.id);
 	return memberships?.find((membership) => membership.id === membershipId)?.member.name ?? "Member";
 }
-
-/** What the two models kept beside the providers are called. */
-const MODEL_CHOICE_NAMES: Record<ModelChoice, string> = {
-	default: "Default for new bots",
-	system: "Default for system bots",
-};
 
 /** The provider an address names. */
 function ProviderPageName({ id }: { id: string }) {

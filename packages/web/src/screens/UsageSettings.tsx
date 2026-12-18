@@ -70,7 +70,7 @@ export function UsageSettings({
 	);
 
 	return (
-		<SettingsPage description="Estimated model costs for this workspace.">
+		<SettingsPage title="Usage" description="Estimated model costs for this workspace.">
 			{usage.error ? (
 				<Stack gap={4}>
 					<Row justify="end">{stepper}</Row>

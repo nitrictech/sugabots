@@ -63,7 +63,7 @@ const meta = preview.meta({
 /** Hero is a page about one thing, such as the workspace or you: its picture first, then its groups. */
 export const Hero = meta.story({
 	render: () => (
-		<SettingsPage hero={<RowIcon size="xl">N</RowIcon>} name="Nitric" description="4 members">
+		<SettingsPage hero={<RowIcon size="xl">N</RowIcon>} title="Nitric" description="4 members">
 			<SettingsGroup label="Workspace">
 				<SettingsRow label="Name" trailing={<RowValue>Nitric</RowValue>} />
 				<SettingsRow label="Your access" trailing={<RowValue>Admin</RowValue>} />
@@ -87,7 +87,10 @@ const opened = fn();
 /** Listing is a page of things to open, each row a way in, with a note under its group. */
 export const Listing = meta.story({
 	render: () => (
-		<SettingsPage description="What your bots do on a schedule, or when called.">
+		<SettingsPage
+			title="Automations"
+			description="What your bots do on a schedule, or when called."
+		>
 			<SettingsGroup
 				label="Growth Desk"
 				note="Each automation posts into its own chat when it runs."

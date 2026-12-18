@@ -191,9 +191,16 @@ export const List = meta.story({
 	),
 	play: async ({ canvas, userEvent }) => {
 		const title = canvas.getByRole("heading", { level: 1, name: "Files" });
-		await expect(title.closest("header")).toHaveTextContent(`${revenue.name}/Files`);
+		await expect(title.closest("header")).toBeNull();
 		const action = canvas.getByRole("button", { name: "New file" });
 		const filter = canvas.getByRole("searchbox", { name: "Filter files" });
+		await expect(title.getBoundingClientRect().left).toBeCloseTo(
+			canvas.getByRole("group", { name: "List controls" }).getBoundingClientRect().left,
+			0,
+		);
+		await expect(title.getBoundingClientRect().bottom).toBeLessThan(
+			filter.getBoundingClientRect().top,
+		);
 		await expect(action.getBoundingClientRect().top).toBeCloseTo(
 			filter.getBoundingClientRect().top,
 			0,
@@ -328,9 +335,7 @@ export const Creating = meta.story({
 		const action = canvas.getByRole("button", { name: "New file" });
 		await expect(action).toBeDisabled();
 		await expect(action).toHaveAttribute("aria-busy", "true");
-		await expect(action.closest("header")).toContainElement(
-			canvas.getByRole("heading", { name: "Files" }),
-		);
+		await expect(action.closest("header")).not.toBeNull();
 		const spinner = within(action).getByRole("status", { hidden: true });
 		await expect(spinner.getBoundingClientRect().width).toBeGreaterThan(1);
 	},

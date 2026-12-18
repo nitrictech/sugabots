@@ -40,6 +40,7 @@ function MobilePage({
 			className="@container/sidebar flex min-h-0 min-w-0 flex-1 flex-col bg-sidebar"
 		>
 			<PageHeader
+				compact
 				title={title}
 				place={owner ? { kind: "homeChild" } : { kind: "tab" }}
 				actions={action}

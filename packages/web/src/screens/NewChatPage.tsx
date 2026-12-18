@@ -85,7 +85,7 @@ export function NewChatPage({ owner }: { owner: ResourceOwner }) {
 
 	return (
 		<div className="flex min-h-0 min-w-0 flex-1 flex-col">
-			<PageHeader title="New chat" place={{ kind: "owner", owner }} />
+			<PageHeader compact title="New chat" place={{ kind: "owner", owner }} />
 			<div className="flex flex-chat-viewport flex-col items-center overflow-y-auto px-5 max-md:mb-chat md:justify-center-safe">
 				<div className="flex w-full max-w-3xl flex-col items-center max-md:min-h-0 max-md:flex-1 md:mb-24 md:short-view:mb-0">
 					{/* On phones the greeting gets only the space left above the composer. */}

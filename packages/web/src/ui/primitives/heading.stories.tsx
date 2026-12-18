@@ -8,12 +8,12 @@ const meta = preview.meta({
 	component: Heading,
 });
 
-/** A tab title in the desktop header. */
+/** A page title above its content. */
 export const PageTitle = meta.story({
 	args: { level: 1, variant: "page", children: "Projects" },
 });
 
-/** The same tab title grows on a phone. */
+/** The same page title on a phone. */
 export const TabTitle = meta.story({
 	args: { level: 1, variant: "page", children: "Projects" },
 	globals: { viewport: { value: "mobile1" } },
@@ -30,7 +30,7 @@ export const Sections = meta.story({
 	args: { level: 2, variant: "section", children: "Members" },
 	render: (args) => (
 		<Stack gap={4}>
-			<Heading level={1} variant="toolbar">
+			<Heading level={1} variant="page">
 				Workspace settings
 			</Heading>
 			<Heading {...args} />
