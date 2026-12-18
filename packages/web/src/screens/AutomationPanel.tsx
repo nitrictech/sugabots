@@ -75,6 +75,7 @@ export function AutomationPanel({
 	chatId,
 	standing,
 	onClose,
+	onDeleted,
 }: {
 	/** The bot or project whose automation it is. */
 	owner: ResourceOwner;
@@ -84,6 +85,8 @@ export function AutomationPanel({
 	standing: PanelStanding;
 	/** Closes it beside the feed; undefined where it is the page. */
 	onClose: (() => void) | undefined;
+	/** A standalone page returns to the list without reopening the deleted automation on Back. */
+	onDeleted?: () => void;
 }) {
 	const projectId = resourceProjectId(owner);
 	const may = resourcePermissions(owner);
@@ -157,7 +160,10 @@ export function AutomationPanel({
 			owner={owner}
 			automation={automation}
 			chatId={chatId}
-			onDeleted={() => void navigateToOwnerPage(owner, { page: "automations" }, { replace: true })}
+			onDeleted={
+				onDeleted ??
+				(() => void navigateToOwnerPage(owner, { page: "automations" }, { replace: true }))
+			}
 			onFailure={setControlFailure}
 		/>
 	);

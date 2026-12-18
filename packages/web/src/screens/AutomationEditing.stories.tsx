@@ -511,6 +511,20 @@ export const Paused = meta.story({
 	},
 });
 
+/** The list supplies a name for the breadcrumb while the page loads. */
+export const Loading = meta.story({
+	beforeEach({ msw }) {
+		msw.use(http.get(`${API}/projects/:projectId/automations`, () => delay("infinite")));
+	},
+	render: () => <StoryApp path={feedPath(overnight)} />,
+	play: async ({ canvas }) => {
+		await expect(
+			await canvas.findByRole("status", { name: "Loading overnight outbound" }),
+		).toBeVisible();
+		await expect(canvas.queryByRole("switch", { name: "Automation on" })).toBeNull();
+	},
+});
+
 /** A webhook: its address, its auth, and its saved secret, hidden until Show, edited in place. */
 export const Webhook = meta.story({
 	render: () => <StoryApp path={feedPath(incidentIntake)} />,
