@@ -112,9 +112,17 @@ export function AutomationPanel({
 	const asPage = onClose === undefined;
 	const phone = !useMediaQuery(SIDE_BY_SIDE);
 	const run = () => void control(() => controls.runAgain());
+	const runPlacement = startRunPlacement();
+	function startRunPlacement() {
+		if (!may.runAutomations) return;
+		if (!asPage) return "inline";
+		if (!phone) return "header";
+		return mayManage && automation ? "menu" : "inline";
+	}
 
 	const more = mayManage && automation && (
 		<AutomationMoreMenu
+			run={runPlacement === "menu" ? { start: run, pending: controls.pending } : undefined}
 			owner={owner}
 			automation={automation}
 			chatId={chatId}
@@ -214,7 +222,7 @@ export function AutomationPanel({
 							))}
 						</>
 					)}
-					{(!asPage || phone) && may.runAutomations && (
+					{runPlacement === "inline" && (
 						<Button variant="secondary" disabled={controls.pending} onClick={run}>
 							<Play aria-hidden size={12} strokeWidth={2} fill="currentColor" />
 							Start a run
@@ -271,7 +279,7 @@ export function AutomationPanel({
 							more
 						) : (
 							<Row gap={2} className="shrink-0">
-								{may.runAutomations && (
+								{runPlacement === "header" && (
 									<Button variant="secondary" size="sm" disabled={controls.pending} onClick={run}>
 										<Play aria-hidden size={12} strokeWidth={2} fill="currentColor" />
 										Start a run
