@@ -28,7 +28,7 @@ Use [Sign In](../screens/SignIn.tsx) as a reference. Choose a heading's level fr
 
 | What the text names | What to use |
 |---|---|
-| A page | `Page` puts the h1 at the start of the content column. Use `Heading` with `variant="page"` for this title. In the navigation bar, `Breadcrumb` shows ancestor links and the current page as plain text with `aria-current="page"`. Keep chat and editor titles compact with `"subpage"` beside the navigation. Use `"toolbar"` to align a title with actions. |
+| [A page](#page-layouts) | `Page` supplies the h1 in the content column. `Breadcrumb` shows ancestor links and the current page as plain text with `aria-current="page"`. Keep chat and editor titles compact with `"subpage"` beside the navigation. Use `"toolbar"` to align a title with actions. |
 | A section of the page | Pass `label` to `SettingsGroup` for a card of rows. For other layouts use `Heading variant="section"`. Let the variant set the size. |
 | A form control | Use [Label](http://localhost:6006/?path=/docs/primitives-label-shadcn-examples--docs) or [FieldLabel](http://localhost:6006/?path=/docs/primitives-field-shadcn-examples--docs) with `htmlFor` pointing to the control's ID. |
 | A secondary group within a section | Use `Heading variant="label"` for groups such as suggested models. |
@@ -86,12 +86,26 @@ Use the same pattern for the same task across the app. Import its building block
 [account]: https://github.com/shadcn-ui/ui/blob/main/apps/v4/registry/bases/base/blocks/preview-02/cards/account-access.tsx
 [payments]: https://github.com/shadcn-ui/ui/blob/main/apps/v4/registry/bases/base/blocks/preview-02/cards/payments.tsx
 
+## Page layouts
+
+Use one title per page. `place` supplies the breadcrumb and Back destination.
+
+```tsx
+<Page title="Settings" place={place}><SettingsPage>{groups}</SettingsPage></Page>;
+<SettingsPage title="Workspace settings">{groups}</SettingsPage>;
+<DirectoryPage title="Projects" place={{ kind: "homeChild" }}
+  add={canCreate && { label: "New project", onClick: create }}
+  empty={loaded && projects.length === 0 && { title: "No projects yet", icon: <FolderOpen /> }}>
+  {rows}
+</DirectoryPage>;
+```
+
 ## Grouped lists
 
 See [Files](http://localhost:6006/?path=/story/views-files--list) and [long names on a phone](http://localhost:6006/?path=/story/views-files--long-names-on-a-phone) in Storybook. The [Files screen](../screens/Files.tsx) composes the list from existing primitives.
 
-- Use `DirectoryPage` for a list with a creation action. Pass the filter or summary as `toolbar` and the trigger as `actions`. The toolbar sits below the page title. CSS shows the desktop trigger beside the filter and the phone trigger opposite Back. Keep shared state and file inputs outside the triggers.
-- When the whole collection has loaded with no items, pass its icon, title and description as `empty`. The page centers the action below the explanation. Set `empty` on `PageAddButton` to show its full label at every width. Keep the usual title and controls when a filter finds no matches or another group still has items.
+- Pass a filter or summary as `toolbar`. `DirectoryPage` puts `add` beside it on desktop, opposite Back on phones and below the explanation when empty. Keep shared state and file inputs outside the triggers.
+- Set `empty` only when the entire collection has loaded with no items. Filtering to zero matches keeps the title and controls.
 - Use `DirectoryGroup` and `DirectoryRow` for grouped lists. Keep independent actions and alerts outside the row's link.
 - Use `Stack gap={6}` between groups. Put each level-two `Heading` and a flexible `Separator` side by side in a `Row`. Name the `ul` with `aria-labelledby` pointing to the heading. Omit empty groups when filtering.
 - In Files, keep Today and Yesterday above rows that show only a time. Show Earlier only after another visible group. When [only older files](http://localhost:6006/?path=/story/views-files--only-older-files) remain, including after filtering, put the dated rows directly below the filter.

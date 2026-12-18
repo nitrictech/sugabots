@@ -12,7 +12,6 @@ import {
 import { DirectoryPage, Page } from "@/shell/Page.tsx";
 import { EmptyState } from "@/ui/patterns/empty-state.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
-import { PageAddButton } from "@/ui/primitives/page-actions.tsx";
 import { ConnectorPage } from "./ConnectorPage.tsx";
 import { ConnectorsSettings, ProjectBotsConnectors } from "./ConnectorsSettings.tsx";
 
@@ -74,12 +73,8 @@ function ConnectorList({ owner, signInError }: { owner: ResourceOwner; signInErr
 				}
 			}
 			place={{ kind: "owner", owner }}
-			actions={
-				canManage && (
-					<PageAddButton empty={empty} render={ownerLink(owner, { page: "newConnector" })}>
-						Add connector
-					</PageAddButton>
-				)
+			add={
+				canManage && { label: "Add connector", render: ownerLink(owner, { page: "newConnector" }) }
 			}
 		>
 			{!empty && (

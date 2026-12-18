@@ -67,6 +67,13 @@ export function usePageMenu() {
 /** On a phone, a floating plus without the outline. */
 const ADD_ON_PHONE = cn(FLOATING_ON_PHONE, "max-md:border-0 max-md:p-0");
 
+export type PageAddAction =
+	| (Omit<
+			ComponentProps<typeof Button>,
+			"children" | "className" | "variant" | "size" | "render"
+	  > & { menu?: boolean; render?: never; pending?: boolean })
+	| { render: ReactElement; menu?: never; onClick?: never; disabled?: never; pending?: never };
+
 /**
  * Use the primary action for a list and outline for a group within a page.
  * In an empty state, keep the full label at every width. Otherwise phones use a 44px plus.
@@ -84,13 +91,7 @@ export function PageAddButton({
 	pending = false,
 	render,
 	...props
-}: { children: ReactNode; empty?: boolean; variant?: "default" | "outline" } & (
-	| (Omit<
-			ComponentProps<typeof Button>,
-			"children" | "className" | "variant" | "size" | "render"
-	  > & { menu?: boolean; render?: never; pending?: boolean })
-	| { render: ReactElement; menu?: never; onClick?: never; disabled?: never; pending?: never }
-)) {
+}: { children: ReactNode; empty?: boolean; variant?: "default" | "outline" } & PageAddAction) {
 	const className = empty ? "max-md:min-h-11" : ADD_ON_PHONE;
 	const label = (
 		<>

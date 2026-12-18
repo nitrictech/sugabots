@@ -20,7 +20,6 @@ import { ProblemMark } from "@/shell/attention-dot.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { DirectoryGroup, DirectoryPage, DirectoryRow } from "@/shell/Page.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
-import { PageAddButton } from "@/ui/primitives/page-actions.tsx";
 import { Text } from "@/ui/primitives/typography.tsx";
 
 /**
@@ -51,12 +50,11 @@ export function AutomationsPage({
 				title="Automations"
 				place={{ kind: "owner", owner }}
 				empty={empty && emptyAutomations(owner)}
-				actions={
-					resourcePermissions(owner).manageAutomations && (
-						<PageAddButton empty={empty} render={ownerLink(owner, { page: "newAutomation" })}>
-							New automation
-						</PageAddButton>
-					)
+				add={
+					resourcePermissions(owner).manageAutomations && {
+						label: "New automation",
+						render: ownerLink(owner, { page: "newAutomation" }),
+					}
 				}
 			>
 				{list.isError && <Alert variant="destructive">Automations couldn't be loaded.</Alert>}

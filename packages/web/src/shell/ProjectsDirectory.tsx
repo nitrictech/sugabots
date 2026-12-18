@@ -9,7 +9,6 @@ import { DirectoryGroup, DirectoryPage, DirectoryRow } from "@/shell/Page.tsx";
 import { ProjectInitial } from "@/shell/SidebarProject.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
-import { PageAddButton } from "@/ui/primitives/page-actions.tsx";
 import { PrivateMark } from "@/ui/primitives/private-mark.tsx";
 
 /**
@@ -38,13 +37,7 @@ export function ProjectsDirectory() {
 				}
 			}
 			place={{ kind: "homeChild" }}
-			actions={
-				newProject.start && (
-					<PageAddButton empty={empty} onClick={newProject.start}>
-						New project
-					</PageAddButton>
-				)
-			}
+			add={newProject.start && { label: "New project", onClick: newProject.start }}
 		>
 			{error && <Alert variant="destructive">{failureMessage(error)}</Alert>}
 			{join.error && <Alert variant="destructive">{failureMessage(join.error)}</Alert>}

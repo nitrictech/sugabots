@@ -38,11 +38,6 @@ export function BotsDirectory() {
 	const empty = !isPending && !error && bots.length === 0;
 	const assistants = ownAssistants(bots);
 	const rest = bots.filter((bot) => !isOwnAssistant(bot));
-	const addBot = newBot.start && (
-		<PageAddButton empty={empty} onClick={newBot.start}>
-			New bot
-		</PageAddButton>
-	);
 	return (
 		<DirectoryPage
 			title="Bots"
@@ -55,21 +50,18 @@ export function BotsDirectory() {
 						? "Create a bot for your workspace or a Personal Assistant just for you."
 						: "Create a Personal Assistant just for you.",
 					actions: (
-						<>
-							{addBot}
-							<PageAddButton
-								empty
-								variant={newBot.start ? "outline" : "default"}
-								disabled={newAssistant.isPending}
-								onClick={newAssistant.start}
-							>
-								New Personal Assistant
-							</PageAddButton>
-						</>
+						<PageAddButton
+							empty
+							variant={newBot.start ? "outline" : "default"}
+							disabled={newAssistant.isPending}
+							onClick={newAssistant.start}
+						>
+							New Personal Assistant
+						</PageAddButton>
 					),
 				}
 			}
-			actions={addBot}
+			add={newBot.start && { label: "New bot", onClick: newBot.start }}
 		>
 			{error ? <Alert variant="destructive">{failureMessage(error)}</Alert> : null}
 			{pin.error ? <Alert variant="destructive">{failureMessage(pin.error)}</Alert> : null}

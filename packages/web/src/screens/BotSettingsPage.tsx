@@ -78,6 +78,7 @@ import {
 import { FieldError } from "@/ui/primitives/field.tsx";
 import { Stack } from "@/ui/primitives/layout.tsx";
 import { RowValue } from "@/ui/primitives/list-row.tsx";
+import { PageAddButton } from "@/ui/primitives/page-actions.tsx";
 import { Switch } from "@/ui/primitives/switch.tsx";
 import { Textarea } from "@/ui/primitives/textarea.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/primitives/tooltip.tsx";
@@ -781,11 +782,14 @@ function BotMembers({ bot }: { bot: Bot }) {
 			action={
 				may && (
 					<AddMembersMenu
-						variant="outline"
+						trigger={
+							<PageAddButton variant="outline" disabled={place.isPending} menu>
+								Add members
+							</PageAddButton>
+						}
 						workspaceId={bot.workspaceId}
 						present={members.data}
 						onAdd={(memberId) => place.mutate({ memberId, member: true })}
-						pending={place.isPending}
 						error={place.error}
 					/>
 				)

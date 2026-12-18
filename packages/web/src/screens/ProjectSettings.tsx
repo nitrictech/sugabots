@@ -42,7 +42,6 @@ import {
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { RowValue } from "@/ui/primitives/list-row.tsx";
-import { PageAddButton } from "@/ui/primitives/page-actions.tsx";
 import { Text } from "@/ui/primitives/typography.tsx";
 import { AddMembersMenu, MemberRows } from "./MemberList.tsx";
 
@@ -283,21 +282,21 @@ function ProjectBots({ project }: { project: Project }) {
 			}
 			label={`${project.name}'s bots`}
 			place={{ kind: "owner", owner: { project }, under: "settings" }}
-			actions={
+			add={
 				may &&
-				bots.data && (
-					<BotPicker
-						bots={addable}
-						onChoose={(bot) => place.mutate({ botId: bot.id, added: true })}
-						disabled={place.isPending}
-						empty="Every bot you can add is here."
-						trigger={
-							<PageAddButton empty={empty} aria-label="Add bot">
-								Add bot
-							</PageAddButton>
-						}
-					/>
-				)
+				bots.data && {
+					label: "Add bot",
+					"aria-label": "Add bot",
+					wrap: (trigger) => (
+						<BotPicker
+							bots={addable}
+							onChoose={(bot) => place.mutate({ botId: bot.id, added: true })}
+							disabled={place.isPending}
+							empty="Every bot you can add is here."
+							trigger={trigger}
+						/>
+					),
+				}
 			}
 		>
 			{place.error && <Alert variant="destructive">{failureMessage(place.error)}</Alert>}
@@ -360,17 +359,21 @@ function Members({ project }: { project: Project }) {
 			}
 			label={`${project.name}'s members`}
 			place={{ kind: "owner", owner: { project }, under: "settings" }}
-			actions={
+			add={
 				project.permissions.manageMembers &&
-				members.data && (
-					<AddMembersMenu
-						empty={empty}
-						workspaceId={project.workspaceId}
-						present={members.data}
-						onAdd={(memberId) => invite.mutate({ memberId, member: true })}
-						pending={invite.isPending}
-					/>
-				)
+				members.data && {
+					label: "Add members",
+					menu: true,
+					disabled: invite.isPending,
+					wrap: (trigger) => (
+						<AddMembersMenu
+							trigger={trigger}
+							workspaceId={project.workspaceId}
+							present={members.data}
+							onAdd={(memberId) => invite.mutate({ memberId, member: true })}
+						/>
+					),
+				}
 			}
 		>
 			{invite.error && <Alert variant="destructive">{failureMessage(invite.error)}</Alert>}

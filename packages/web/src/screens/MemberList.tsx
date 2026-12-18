@@ -1,6 +1,6 @@
 import { type ProjectMember, workspaceRoleLabel } from "@sugabots/contracts";
 import { Minus } from "lucide-react";
-import { type ComponentProps, useState } from "react";
+import { type ReactElement, useState } from "react";
 import { failureMessage } from "@/lib/failure.ts";
 import { useSession } from "@/lib/session.ts";
 import { useMemberships } from "@/lib/workspace.ts";
@@ -16,7 +16,7 @@ import {
 } from "@/ui/primitives/dropdown-menu.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { RowValue } from "@/ui/primitives/list-row.tsx";
-import { PageAddButton, usePageMenu } from "@/ui/primitives/page-actions.tsx";
+import { usePageMenu } from "@/ui/primitives/page-actions.tsx";
 
 /*
  * The members of a project or a private bot, as their settings list them,
@@ -155,21 +155,17 @@ export function MemberRows({
  * Show failures below the button.
  */
 export function AddMembersMenu({
-	empty,
-	variant,
+	trigger,
 	workspaceId,
 	present,
 	onAdd,
-	pending,
 	error,
 }: {
-	empty?: boolean;
-	variant?: ComponentProps<typeof PageAddButton>["variant"];
+	trigger: ReactElement;
 	workspaceId: string;
 	/** Who is in it already, whom the menu leaves out. */
 	present: readonly ListedMember[] | undefined;
 	onAdd: (memberId: string) => void;
-	pending: boolean;
 	error?: unknown;
 }) {
 	const memberships = useMemberships(workspaceId);
@@ -179,9 +175,7 @@ export function AddMembersMenu({
 	return (
 		<div className="flex flex-col items-end gap-2">
 			<DropdownMenu {...menu}>
-				<PageAddButton empty={empty} variant={variant} disabled={pending} menu>
-					Add members
-				</PageAddButton>
+				{trigger}
 				<DropdownMenuContent align="end" className="min-w-52">
 					{memberships.isPending ? (
 						<DropdownMenuItem disabled>Loading…</DropdownMenuItem>

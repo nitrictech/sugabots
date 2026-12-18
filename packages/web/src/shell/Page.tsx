@@ -15,6 +15,7 @@ import { EmptyState } from "@/ui/patterns/empty-state.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { Item } from "@/ui/primitives/item.tsx";
 import { Row, Stack } from "@/ui/primitives/layout.tsx";
+import { type PageAddAction, PageAddButton } from "@/ui/primitives/page-actions.tsx";
 import { Separator } from "@/ui/primitives/separator.tsx";
 import { Heading, Text } from "@/ui/primitives/typography.tsx";
 
@@ -122,17 +123,44 @@ export function Page({
 	);
 }
 
+type DirectoryAdd = PageAddAction & {
+	label: string;
+	/** Let a picker or menu supply its choices around the trigger. */
+	wrap?: (trigger: ReactElement<{ children?: ReactNode }>) => ReactNode;
+};
+
 /** A first item is created from the empty state. Otherwise use the desktop toolbar or phone header. */
 export function DirectoryPage({
-	actions,
+	add,
 	empty,
 	toolbar,
 	children,
 	...page
-}: ComponentProps<typeof Page> & { toolbar?: ReactNode }) {
+}: ComponentProps<typeof Page> & {
+	actions?: never;
+	add?: DirectoryAdd | false;
+	toolbar?: ReactNode;
+}) {
+	let actions: ReactNode;
+	if (add) {
+		const { label, wrap, ...props } = add;
+		const trigger = (
+			<PageAddButton {...props} empty={!!empty}>
+				{label}
+			</PageAddButton>
+		);
+		actions = wrap ? wrap(trigger) : trigger;
+	}
 	if (empty) {
+		if (empty.actions)
+			actions = (
+				<>
+					{actions}
+					{empty.actions}
+				</>
+			);
 		return (
-			<Page {...page} empty={{ ...empty, actions: empty.actions ?? actions }}>
+			<Page {...page} empty={{ ...empty, actions }}>
 				<div className="px-4">{children}</div>
 			</Page>
 		);

@@ -108,7 +108,6 @@ import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { Input } from "@/ui/primitives/input.tsx";
 import { Item, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@/ui/primitives/item.tsx";
 import { Row, Stack } from "@/ui/primitives/layout.tsx";
-import { PageAddButton } from "@/ui/primitives/page-actions.tsx";
 import { Skeleton } from "@/ui/primitives/skeleton.tsx";
 import { SpacedText } from "@/ui/primitives/spaced-text.tsx";
 import { Spinner } from "@/ui/primitives/spinner.tsx";
@@ -433,13 +432,7 @@ export function FileListView({
 				}
 			}
 			place={{ kind: "owner", owner }}
-			actions={
-				newFile && (
-					<PageAddButton empty={empty} menu pending={Boolean(newFile.creating)}>
-						New file
-					</PageAddButton>
-				)
-			}
+			add={newFile && { label: "New file", menu: true, pending: Boolean(newFile.creating) }}
 			toolbar={
 				loaded.length > 0 && (
 					<FilterField label="Filter files" value={search.query} onChange={search.setQuery} />
