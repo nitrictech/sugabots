@@ -273,6 +273,12 @@ export const BotChat = meta.story({
 			expect(within(menu).getByRole("menuitem", { name: "Resolve" })).toBeVisible(),
 		);
 		await expect(within(menu).getByRole("menuitem", { name: "Computer" })).toBeVisible();
+		await userEvent.keyboard("{Escape}");
+		await userEvent.click(canvas.getByRole("button", { name: `Details for ${LONG_TITLE}` }));
+		const details = await canvas.findByRole("region", { name: "Bot details" });
+		const title = within(details).getByRole("heading", { name: LONG_TITLE });
+		await expect(title).toBeVisible();
+		await expect(title.scrollWidth).toBeLessThanOrEqual(title.clientWidth);
 	},
 });
 
