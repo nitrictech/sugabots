@@ -13,7 +13,8 @@ import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 /**
  * The content origin has no session and serves only the empty frame. Opened
  * on its own, it sends the viewer to the app to sign in and open the address.
- * In the app it asks its parent for the authorized HTML over a private port.
+ * In the app it asks its parent for the authorized HTML over a private port,
+ * each time it loads.
  * The sandbox gives the frame an opaque origin even outside the app.
  */
 export const contentPageRoutes = Layer.effectDiscard(
@@ -68,7 +69,7 @@ if (parent === window) {
 		document.write(data);
 		document.close();
 	};
-	parent.postMessage("${PAGE_READY_MESSAGE}", ${app}, [port2]);
+	parent.postMessage({ type: "${PAGE_READY_MESSAGE}", path: location.pathname }, ${app}, [port2]);
 }
 </script>`;
 }

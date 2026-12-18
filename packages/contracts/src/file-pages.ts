@@ -28,7 +28,12 @@ export const PAGE_CONTENT_POLICY = [
 	"form-action 'none'",
 ].join("; ");
 
-/** The isolated frame sends its parent a private port to receive this page's HTML. */
+/**
+ * The `type` of the message the isolated frame posts its parent, with a
+ * private port to receive its page's HTML and the `path` of the address it
+ * was loaded from. It posts one each time it loads, as when the page reloads
+ * itself.
+ */
 export const PAGE_READY_MESSAGE = "sugabots:page-ready";
 
 /** The `type` of the message a page posts its parent with its height. */

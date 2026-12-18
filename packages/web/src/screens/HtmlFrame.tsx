@@ -160,18 +160,27 @@ export function HtmlFrame({
 function IsolatedFrame({
 	frame,
 	html,
+	src,
 	...props
-}: ComponentProps<"iframe"> & { frame: RefObject<HTMLIFrameElement | null>; html: string }) {
+}: ComponentProps<"iframe"> & {
+	frame: RefObject<HTMLIFrameElement | null>;
+	html: string;
+	src: string;
+}) {
 	const [initialHtml] = useState(html);
+	const path = new URL(src).pathname;
 	useLayoutEffect(() => {
-		// The frame has an opaque origin. Its window identifies it, and its
-		// private port stays with the initial document even if it navigates.
+		// The frame has an opaque origin, so its window identifies it. It asks
+		// again each time it loads, as when the page reloads itself, so every
+		// ask from the page's own address is answered. A site the page links to
+		// can ask from the same window, but isn't sent the address, so can't
+		// name it.
 		const ready = (event: MessageEvent) => {
-			if (event.source !== frame.current?.contentWindow || event.data !== PAGE_READY_MESSAGE)
-				return;
+			if (event.source !== frame.current?.contentWindow) return;
+			const asked = (event.data as { type?: unknown; path?: unknown } | null) ?? {};
+			if (asked.type !== PAGE_READY_MESSAGE || asked.path !== path) return;
 			const [port] = event.ports;
 			if (!port) return;
-			window.removeEventListener("message", ready);
 			port.postMessage(
 				`${withLeadingTags(initialHtml, PAGE_THEME_FROM_FRAGMENT)}${PAGE_HEIGHT_REPORT}`,
 			);
@@ -179,11 +188,12 @@ function IsolatedFrame({
 		};
 		window.addEventListener("message", ready);
 		return () => window.removeEventListener("message", ready);
-	}, [frame, initialHtml]);
+	}, [frame, initialHtml, path]);
 
 	return (
 		<iframe
 			{...props}
+			src={src}
 			ref={frame}
 			sandbox="allow-scripts"
 			referrerPolicy="no-referrer"
