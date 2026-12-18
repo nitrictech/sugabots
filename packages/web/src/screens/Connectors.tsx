@@ -1,6 +1,7 @@
 import { Wrench } from "lucide-react";
 import { useConnectors, useProjectBotConnectors } from "@/lib/connectors.ts";
 import { failureMessage } from "@/lib/failure.ts";
+import { useProjectBots } from "@/lib/projects.ts";
 import { loadFailure } from "@/lib/query.ts";
 import {
 	ownerLink,
@@ -9,9 +10,12 @@ import {
 	resourcePermissions,
 	resourceProjectId,
 } from "@/lib/resource-owner.tsx";
+import { noMatchesLabel, useSearchFilter } from "@/lib/search-filter.ts";
 import { DirectoryPage, Page } from "@/shell/Page.tsx";
 import { EmptyState } from "@/ui/patterns/empty-state.tsx";
+import { FilterField } from "@/ui/patterns/filter-field.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
 import { ConnectorPage } from "./ConnectorPage.tsx";
 import { ConnectorsSettings, ProjectBotsConnectors } from "./ConnectorsSettings.tsx";
 
@@ -44,6 +48,13 @@ function ConnectorList({ owner, signInError }: { owner: ResourceOwner; signInErr
 	const projectId = resourceProjectId(owner);
 	const own = useConnectors(projectId);
 	const botsOwn = useProjectBotConnectors(projectId, "project" in owner);
+	const bots = useProjectBots("project" in owner ? projectId : undefined);
+	const loaded = [...(own.data ?? []), ...(botsOwn.data ?? [])];
+	const search = useSearchFilter(loaded, (connector) => [
+		connector.name,
+		"botId" in connector ? bots.data?.find((bot) => bot.id === connector.botId)?.name : undefined,
+	]);
+	const matchedIds = new Set(search.matches.map((connector) => connector.id));
 	const ownEmpty = own.isSuccess && own.data.length === 0;
 	// With nothing at all to list, the empty state fills the page, as Automations' does,
 	// unless a sign-in that didn't finish has to be said.
@@ -77,6 +88,11 @@ function ConnectorList({ owner, signInError }: { owner: ResourceOwner; signInErr
 				}
 			}
 			place={{ kind: "owner", owner }}
+			toolbar={
+				loaded.length > 0 && (
+					<FilterField label="Filter connectors" value={search.query} onChange={search.setQuery} />
+				)
+			}
 			add={
 				canManage && { label: "Add connector", render: ownerLink(owner, { page: "newConnector" }) }
 			}
@@ -86,8 +102,18 @@ function ConnectorList({ owner, signInError }: { owner: ResourceOwner; signInErr
 					{signInError && (
 						<Alert variant="destructive">Signing in didn't finish: {signInError}</Alert>
 					)}
-					{!ownWaits && <ConnectorsSettings owner={owner} />}
-					{"project" in owner && <ProjectBotsConnectors project={owner.project} />}
+					{!ownWaits && <ConnectorsSettings owner={owner} matchedIds={matchedIds} />}
+					{"project" in owner && (
+						<ProjectBotsConnectors project={owner.project} matchedIds={matchedIds} />
+					)}
+					{search.searching &&
+						matchedIds.size === 0 &&
+						own.isSuccess &&
+						("bot" in owner || botsOwn.isSuccess) && (
+							<Text as="p" size="sm" tone="muted">
+								{noMatchesLabel("connectors", search.query)}
+							</Text>
+						)}
 				</>
 			)}
 		</DirectoryPage>
