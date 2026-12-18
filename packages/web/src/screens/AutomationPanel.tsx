@@ -31,7 +31,7 @@ import { Dialog } from "@/ui/primitives/dialog.tsx";
 import { ExpandableText } from "@/ui/primitives/expandable-text.tsx";
 import { Field, FieldDescription } from "@/ui/primitives/field.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
-import { Row, Stack } from "@/ui/primitives/layout.tsx";
+import { Row } from "@/ui/primitives/layout.tsx";
 import { Surface } from "@/ui/primitives/surface.tsx";
 import { Switch } from "@/ui/primitives/switch.tsx";
 import { Textarea } from "@/ui/primitives/textarea.tsx";
@@ -334,9 +334,8 @@ export function AutomationPanel({
 				<div className="flex h-14 shrink-0 items-center gap-2 pr-3 pl-5 max-md:pl-4">
 					{/* Only text is cut short here. The title's controls fit themselves, so their focus rings aren't cropped. */}
 					<Heading
-						level={3}
+						level={2}
 						variant="toolbar"
-						size="sm"
 						aria-label={name}
 						className={typeof title === "string" ? "min-w-0 flex-1 truncate" : "min-w-0 flex-1"}
 					>
@@ -376,10 +375,20 @@ function Instructions({
 	onEdit: (() => void) | undefined;
 }) {
 	const phone = !useMediaQuery(SIDE_BY_SIDE);
-	// On a phone, a row as settings' are, its first line cut short, which opens them all to change.
-	if (phone && onEdit) {
-		return (
-			<SettingsGroup label="Instructions">
+	return (
+		<SettingsGroup
+			label="Instructions"
+			action={
+				!phone &&
+				onEdit && (
+					<Button variant="ghost" size="xs" aria-label="Edit instructions" onClick={onEdit}>
+						Edit
+						<ChevronRight aria-hidden data-icon="inline-end" />
+					</Button>
+				)
+			}
+		>
+			{phone && onEdit ? (
 				<SettingsRow
 					label={
 						<>
@@ -391,28 +400,12 @@ function Instructions({
 					chevron
 					onClick={onEdit}
 				/>
-			</SettingsGroup>
-		);
-	}
-	return (
-		<Surface variant="card">
-			<Stack gap={1.5} className="mx-3.5 mt-3 mb-3.5">
-				<Row gap={2}>
-					<Heading level={4} variant="label" className="flex-1">
-						Instructions
-					</Heading>
-					{onEdit && (
-						<Button variant="ghost" size="xs" aria-label="Edit instructions" onClick={onEdit}>
-							Edit
-							<ChevronRight aria-hidden data-icon="inline-end" />
-						</Button>
-					)}
-				</Row>
-				<Text as="div" size="xs" tone="foreground">
+			) : (
+				<Text as="div" size="xs" className="mx-3.5 mt-3 mb-3.5">
 					<ExpandableText lines={4}>{instructions}</ExpandableText>
 				</Text>
-			</Stack>
-		</Surface>
+			)}
+		</SettingsGroup>
 	);
 }
 
