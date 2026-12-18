@@ -34,9 +34,16 @@ export const turnKeepsResults = () =>
 
 /** Queries over a turn and its placed chat. An automation runs independently of who approved a call. */
 export const turnHasAccess = () => sql<boolean>`(
-	${turnKeepsResults()}
-	and ${botReachesProject(placedChat.projectId, turn.botId, turn.askerId)}
-	and not ${lostTurnSource()}
+	${turnKeepsResults()} and ${turnReachesChat()} and not ${lostTurnSource()}
+)`;
+
+/**
+ * Queries over a turn and its placed chat: its bot and asker, or for an
+ * automation's turn its running project, still reach the chat, whatever
+ * became of the projects the turn read from.
+ */
+export const turnReachesChat = () => sql<boolean>`(
+	${botReachesProject(placedChat.projectId, turn.botId, turn.askerId)}
 	and case when ${turn.askerId} is null
 		then ${turn.askedByAutomation} and exists (
 			select 1 from ${project} as running_project

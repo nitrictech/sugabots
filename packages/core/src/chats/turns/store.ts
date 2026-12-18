@@ -38,7 +38,7 @@ import {
 import { ChatFileStore } from "../../files/chat-file-store.ts";
 import type { AdmittedProject, Principal } from "../../principal.ts";
 import type { EndsTurn } from "../../proofs/ends-turn.ts";
-import { lostTurnSource, type RunsTurn } from "../../proofs/runs-turn.ts";
+import { lostTurnSource, type RunsTurn, turnReachesChat } from "../../proofs/runs-turn.ts";
 import { readCommittedTransaction } from "../../proofs/workspace-lock.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { ChatEvents } from "../chat-events.ts";
@@ -339,7 +339,11 @@ export const make = Effect.gen(function* () {
 			const active = next.status === "running" || next.status === "waiting";
 			const unanswered =
 				next.status === "cancelled" || (next.status === "failed" && !recorded.retrying);
-			if (unanswered && handOnSteers && next.endRequested !== "lost_reach") {
+			if (
+				unanswered &&
+				handOnSteers &&
+				(next.endRequested !== "lost_reach" || (yield* reachesItsChat(turnId)))
+			) {
 				yield* handOnUnreadSteers(turnId);
 			}
 			yield* query((db) =>
@@ -361,6 +365,23 @@ export const make = Effect.gen(function* () {
 					.where(eq(turn.id, turnId)),
 			);
 			return now;
+		});
+
+	/**
+	 * Whether the turn `turnId` still reaches its chat. A turn ends for lost
+	 * reach when its asker loses a project it read from, not only its chat.
+	 */
+	const reachesItsChat = (turnId: string) =>
+		Effect.gen(function* () {
+			const [found] = yield* query((db) =>
+				db
+					.select({ reaches: turnReachesChat() })
+					.from(turn)
+					.innerJoin(placedChat, eq(placedChat.id, turn.chatId))
+					.where(eq(turn.id, turnId))
+					.limit(1),
+			);
+			return found?.reaches === true;
 		});
 
 	/**

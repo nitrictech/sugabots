@@ -681,6 +681,42 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 			);
 			expect(joined?.joinedTurns).toEqual([{ botId, triggerMessageId: waitingFor }]);
 		});
+
+		it("asks for a turn when its turn stops for a project its asker lost, not the chat", async () => {
+			await chatsAs(sam).startProjectChat({
+				projectId,
+				retryKey: randomUUID(),
+				message: "Budget approved.",
+			});
+			const direct = await askPrivately("Any budget news?");
+			let steer: string | undefined;
+			const { model } = scriptedWith(
+				async (request) => {
+					if (request.step !== 1) return;
+					steer = (
+						await chatsAs(sam).send({
+							chatId: direct,
+							retryKey: randomUUID(),
+							message: "And the launch?",
+						})
+					).id;
+					await loop.call(await chatsAs(admin).principal(), "projects.removeMember", {
+						projectId,
+						memberId: sam,
+					});
+				},
+				{
+					calls: [{ toolCallId: "find", toolName: "search_workspace", input: { query: "budget" } }],
+				},
+				{ text: ["The budget was approved."] },
+			);
+			const ran = await loop.runTurn(direct, { model });
+
+			expect(await storedTurn(ran.turnId)).toMatchObject({ status: "cancelled" });
+			expect(
+				await runOnPostgres(waitingTurns({ chatId: direct, botId: ran.run.request.botId })),
+			).toEqual([expect.objectContaining({ triggerMessageId: steer, askerId: sam })]);
+		});
 	});
 
 	describe("a turn waiting for approval, which gives up its lane while it waits", () => {
