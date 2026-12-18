@@ -16,10 +16,8 @@ import {
 	eq,
 	inArray,
 	isNotNull,
-	isNull,
 	ne,
 	notInArray,
-	or,
 	type SQL,
 	type SQLWrapper,
 	sql,
@@ -436,6 +434,13 @@ export function actorOf(memberId: string, role: WorkspaceRole | undefined): Acto
 	return { memberId, workspaceRole: role };
 }
 
+/** Only the member's own session carries workspace administration rights into bot and workspace settings. */
+export function workspaceActor(principal: Principal, actor: Actor): Actor {
+	return principal._tag !== "MemberSession" && administers(actor)
+		? actorOf(actor.memberId, "editor")
+		: actor;
+}
+
 /**
  * Whose permissions a principal has where it reaches, which the permissions
  * proved from a reach are decided from.
@@ -494,7 +499,10 @@ export function decideReach(
 				kind: "reaches",
 				as: {
 					kind: "asker",
-					place: member,
+					// A bot's own resources follow bot permissions. Other projects keep their own grants.
+					place: project.defaultOf
+						? { ...member, actor: workspaceActor(principal, member.actor) }
+						: member,
 					bot: principal.bot,
 					turn: principal.turn,
 					bounds: principal.bounds,
@@ -607,16 +615,8 @@ export const captureTurnAdmission = (db: Executor, facts: TurnFacts) =>
 							eq(project.workspaceId, facts.workspace),
 							eq(project.deleting, false),
 							ne(project.id, facts.project),
-							or(
-								and(
-									reachesProjectFor(project.id, asker),
-									memberBounds ? undefined : inArray(project.defaultOfBotId, chatProjectBotIds),
-								),
-								// A member in these bounds can manage a bot they cannot talk to.
-								memberBounds && home.member && administers(home.member.actor)
-									? and(ne(defaultOfBot.visibility, "personal"), isNull(defaultOfBot.systemBotKey))
-									: undefined,
-							),
+							reachesProjectFor(project.id, asker),
+							memberBounds ? undefined : inArray(project.defaultOfBotId, chatProjectBotIds),
 						),
 						who,
 					);

@@ -132,10 +132,9 @@ const readsA = allowing({ ...everyone("ActionForbidden"), outsider: "ResourceHid
 	...IN_MEMBER_BOUNDS,
 ]);
 
-/** Managing A: its owner and admins, and a bot only in member bounds, for one of them. */
+/** Workspace administration requires the owner or an admin to be signed in. */
 const managesA = allowing({ ...everyone("ActionForbidden"), outsider: "ResourceHidden" }, [
 	"admin",
-	"adminsBotInMemberBounds",
 ]);
 
 /** Making something in A: any member but viewers, and a bot only in member bounds. */
@@ -446,12 +445,12 @@ const rows: {
 		outcomes: readsA,
 	},
 	"workspaces.searchInChat": { input: () => ({ query: "chat" }), outcomes: inItsTurn },
-	"workspaces.memberships": { input: inA, outcomes: readsA },
-	"workspaces.invitations": { input: inA, outcomes: readsA },
-	"system.workspaceAccess": { input: inA, outcomes: readsA },
+	"workspaces.memberships": { input: inA, outcomes: ownInA },
+	"workspaces.invitations": { input: inA, outcomes: ownInA },
+	"system.workspaceAccess": { input: inA, outcomes: ownInA },
 	"projects.list": { input: inA, outcomes: readsA },
 	"bots.list": { input: inA, outcomes: readsA },
-	"systemBots.list": { input: inA, outcomes: readsA },
+	"systemBots.list": { input: inA, outcomes: ownInA },
 	"computerProviders.access": { input: inA, outcomes: readsA },
 	"modelProviders.listEnabledModels": { input: inA, outcomes: readsA },
 	"searchProviders.webAccess": { input: inA, outcomes: readsA },
@@ -519,14 +518,7 @@ const rows: {
 				email: `invited-${unique()}@example.com`,
 			}),
 		}),
-		// Its invitation names the workspace, which only a member is in.
-		outcomes: {
-			...managesA,
-			run: "ResourceHidden",
-			webhook: "ResourceHidden",
-			systemWork: "ResourceHidden",
-			page: "ResourceHidden",
-		},
+		outcomes: allowing(allowing(everyone("ResourceHidden"), MEMBERS, "ActionForbidden"), ["admin"]),
 	},
 	"workspaceSetup.complete": {
 		// The first bot is one its manager made.
@@ -1033,8 +1025,7 @@ const rows: {
 
 	"bots.update": {
 		input: ({ a }) => ({ botId: a.pub.id, changes: { name: `Pub ${unique()}` } }),
-		// Pub's managers, Ed its creator and the admin, and a bot only in member bounds;
-		// hidden from whoever neither manages Pub nor reaches it.
+		// Ed can delegate his own bot's settings. The admin cannot delegate workspace authority.
 		outcomes: allowing(
 			{
 				...everyone("ActionForbidden"),
@@ -1044,7 +1035,7 @@ const rows: {
 				systemWork: "ResourceHidden",
 				page: "ResourceHidden",
 			},
-			["admin", "editor", ...IN_MEMBER_BOUNDS],
+			["admin", "editor", "botInMemberBounds"],
 		),
 	},
 	"bots.remove": {
@@ -1056,8 +1047,9 @@ const rows: {
 				...everyone("ResourceHidden"),
 				viewer: "ActionForbidden",
 				editorOutsideJ: "ActionForbidden",
+				adminsBotInMemberBounds: "ActionForbidden",
 			},
-			["admin", "editor", ...IN_MEMBER_BOUNDS],
+			["admin", "editor", "botInMemberBounds"],
 		),
 	},
 	"chats.startInterview": {

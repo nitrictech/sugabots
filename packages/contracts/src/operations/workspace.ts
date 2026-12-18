@@ -50,6 +50,7 @@ import { workspaceGuideSchema } from "../workspace-guide.ts";
 import { workspaceSearchQuerySchema, workspaceSearchResultsSchema } from "../workspace-search.ts";
 import { completeWorkspaceSetupSchema } from "../workspace-setup.ts";
 import { workspaceAccessSchema, workspaceIdOrSlugSchema } from "../workspaces.ts";
+import { signedInMemberOnly } from "./exposure.ts";
 import { OperationContract } from "./operation.ts";
 
 /** How an operation only a member signed in may call refuses anyone else. */
@@ -71,20 +72,6 @@ const anInvitation = Schema.Struct({ invitationId: uuidSchema });
 
 /** Nothing: the operation acts on the member signed in. */
 const nothing = Schema.Struct({});
-
-/** Held back: it changes who is in the workspace, which a bot may do only in member bounds. */
-const changesWhoIsIn = {
-	kind: "heldBack",
-	reason:
-		"It changes who is in the workspace, which a bot may do only in member bounds, and no tool does it yet.",
-} as const;
-
-/** Held back: it manages the workspace, which a bot may do only in member bounds. */
-const managesWorkspace = {
-	kind: "heldBack",
-	reason:
-		"It manages the workspace, which a bot may do only in member bounds, and no tool does it yet.",
-} as const;
 
 /** Held back: only the member an invitation is addressed to answers it, before they are in its workspace. */
 const answersInvitation = {
@@ -185,7 +172,7 @@ export const workspaceContracts = {
 		errors: [...workspaceRefusals, SlugTaken, SlugShapedLikeUuid],
 		changes: true,
 		http: { kind: "offered", method: "PATCH", path: "/workspaces/:workspace" },
-		botLoop: managesWorkspace,
+		botLoop: signedInMemberOnly,
 	}),
 	"workspaces.timeZone": OperationContract.make("workspaces.timeZone", {
 		description:
@@ -195,7 +182,7 @@ export const workspaceContracts = {
 		errors: workspaceRefusals,
 		changes: false,
 		http: { kind: "offered", method: "GET", path: "/workspaces/:workspace/time-zone" },
-		botLoop: managesWorkspace,
+		botLoop: signedInMemberOnly,
 	}),
 	"workspaces.changeTimeZone": OperationContract.make("workspaces.changeTimeZone", {
 		description:
@@ -208,7 +195,7 @@ export const workspaceContracts = {
 		errors: [...workspaceRefusals, TimeZoneUnknown],
 		changes: true,
 		http: { kind: "offered", method: "PUT", path: "/workspaces/:workspace/time-zone" },
-		botLoop: managesWorkspace,
+		botLoop: signedInMemberOnly,
 	}),
 	"workspaces.delete": OperationContract.make("workspaces.delete", {
 		description:
@@ -231,11 +218,7 @@ export const workspaceContracts = {
 		errors: workspaceRefusals,
 		changes: false,
 		http: { kind: "offered", method: "GET", path: "/workspaces/:workspace/memberships" },
-		botLoop: {
-			kind: "heldBack",
-			reason:
-				"No tool lists the workspace's members; offering one waits for tools to become operations.",
-		},
+		botLoop: signedInMemberOnly,
 	}),
 	"workspaces.changeRole": OperationContract.make("workspaces.changeRole", {
 		description:
@@ -249,7 +232,7 @@ export const workspaceContracts = {
 			method: "PATCH",
 			path: "/workspaces/:workspace/memberships/:membershipId",
 		},
-		botLoop: changesWhoIsIn,
+		botLoop: signedInMemberOnly,
 	}),
 	"workspaces.removeMembership": OperationContract.make("workspaces.removeMembership", {
 		description:
@@ -263,7 +246,7 @@ export const workspaceContracts = {
 			method: "DELETE",
 			path: "/workspaces/:workspace/memberships/:membershipId",
 		},
-		botLoop: changesWhoIsIn,
+		botLoop: signedInMemberOnly,
 	}),
 	"workspaces.handOverOwnership": OperationContract.make("workspaces.handOverOwnership", {
 		description:
@@ -276,7 +259,7 @@ export const workspaceContracts = {
 		errors: workspaceRefusals,
 		changes: true,
 		http: { kind: "offered", method: "PUT", path: "/workspaces/:workspace/owner" },
-		botLoop: changesWhoIsIn,
+		botLoop: signedInMemberOnly,
 	}),
 	"workspaces.leave": OperationContract.make("workspaces.leave", {
 		description:
@@ -286,7 +269,7 @@ export const workspaceContracts = {
 		errors: [...workspaceRefusals, OwnerStays, SubscriptionInUse],
 		changes: true,
 		http: { kind: "offered", method: "POST", path: "/workspaces/:workspace/leave" },
-		botLoop: changesWhoIsIn,
+		botLoop: signedInMemberOnly,
 	}),
 	"workspaces.invitations": OperationContract.make("workspaces.invitations", {
 		description: "List the invitations to the workspace still waiting to be accepted.",
@@ -295,11 +278,7 @@ export const workspaceContracts = {
 		errors: workspaceRefusals,
 		changes: false,
 		http: { kind: "offered", method: "GET", path: "/workspaces/:workspace/invitations" },
-		botLoop: {
-			kind: "heldBack",
-			reason:
-				"No tool lists the workspace's invitations; offering one waits for tools to become operations.",
-		},
+		botLoop: signedInMemberOnly,
 	}),
 	"workspaces.invite": OperationContract.make("workspaces.invite", {
 		description:
@@ -317,7 +296,7 @@ export const workspaceContracts = {
 			path: "/workspaces/:workspace/invitations",
 			status: 201,
 		},
-		botLoop: changesWhoIsIn,
+		botLoop: signedInMemberOnly,
 	}),
 	"workspaces.cancelInvitation": OperationContract.make("workspaces.cancelInvitation", {
 		description: "Cancel a pending invitation, so its link stops working.",
@@ -326,7 +305,7 @@ export const workspaceContracts = {
 		errors: workspaceRefusals,
 		changes: true,
 		http: { kind: "offered", method: "DELETE", path: "/invitations/:invitationId" },
-		botLoop: changesWhoIsIn,
+		botLoop: signedInMemberOnly,
 	}),
 	"workspaces.invitation": OperationContract.make("workspaces.invitation", {
 		description:
@@ -389,11 +368,7 @@ export const workspaceContracts = {
 		errors: workspaceRefusals,
 		changes: false,
 		http: { kind: "offered", method: "GET", path: "/workspaces/:workspace/usage" },
-		botLoop: {
-			kind: "heldBack",
-			reason:
-				"No tool reads the workspace's usage, which shows every bot's; offering one, in member bounds, waits for tools to become operations.",
-		},
+		botLoop: signedInMemberOnly,
 	}),
 	"system.workspaceAccess": OperationContract.make("system.workspaceAccess", {
 		description: "Read your role in the workspace, and what it lets you do there.",

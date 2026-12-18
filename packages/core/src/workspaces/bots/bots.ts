@@ -159,7 +159,10 @@ export interface Interface {
 		canRead: CanReadWorkspace<P, W>,
 	) => Effect.Effect<Bot, ResourceHidden>;
 	/** The workspace's system bots, with the model each runs on. */
-	readonly systemBots: <P, W>(canRead: CanReadWorkspace<P, W>) => Effect.Effect<SystemBot[]>;
+	readonly systemBots: <P, W>(
+		member: IsMember<P>,
+		canRead: CanReadWorkspace<P, W>,
+	) => Effect.Effect<SystemBot[]>;
 	/** Points a system bot at a model the workspace offers. */
 	readonly setSystemBotModel: <P, W>(
 		canManage: CanManageWorkspace<P, W>,
@@ -404,7 +407,7 @@ export const make = Effect.gen(function* () {
 				),
 			),
 
-		systemBots: (canRead) =>
+		systemBots: (_member, canRead) =>
 			operation("systemBots", systemBots(canRead.inWorkspace.workspace.value)),
 
 		setSystemBotModel: (canManage, key, model) =>

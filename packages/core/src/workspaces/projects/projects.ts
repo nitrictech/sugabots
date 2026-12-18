@@ -31,7 +31,7 @@ import { EventOutbox } from "../../database/events/outbox.ts";
 import type { Approved } from "../../proofs/approved.ts";
 import type { CanJoinProject } from "../../proofs/can-join-project.ts";
 import type { ProjectDeletionStarted } from "../../proofs/deletion-started.ts";
-import { type MemberPlace, memberActing } from "../../proofs/facts.ts";
+import { memberActing, workspaceActor } from "../../proofs/facts.ts";
 import type {
 	CanChangeProjectMembers,
 	CanChangeProjectSettings,
@@ -332,8 +332,7 @@ export const make = Effect.gen(function* () {
 				}),
 			),
 
-		bots: (reach) =>
-			operation("bots", projectBots(reach.project.value, viewerOf(memberActing(reach.as)))),
+		bots: (reach) => operation("bots", projectBots(reach.project.value, viewerOf(reach))),
 
 		checkBotAddition: (reach, bot) =>
 			operation(
@@ -380,8 +379,9 @@ export const layer = layerNoDeps.pipe(Layer.provide(ProjectStore.layer));
  * principal acting for no member, such as an automation's run, nobody, who may
  * do nothing and has pinned nothing.
  */
-function viewerOf(member: MemberPlace | undefined): Actor {
-	return member?.actor ?? NOBODY;
+function viewerOf<P, J>(reach: ReachesProject<P, J>): Actor {
+	const member = memberActing(reach.as);
+	return member ? workspaceActor(reach.principal.value, member.actor) : NOBODY;
 }
 
 /** A viewer with no role, whose id is no member's. */
