@@ -173,6 +173,7 @@ export const AddProviderOnAPhone = meta.story({
 		await expect(await canvas.findByRole("heading", { name: "Providers", level: 2 })).toBeVisible();
 		await userEvent.click(canvas.getByRole("button", { name: /^Add a provider/ }));
 		const dialog = await screen.findByRole("dialog", { name: "Add provider" });
+		await waitFor(() => expect(dialog).toBeVisible());
 		await expect(
 			within(dialog).getByRole("heading", { name: "Add provider", level: 2 }),
 		).toBeVisible();
