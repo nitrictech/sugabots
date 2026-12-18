@@ -1,6 +1,6 @@
 import { Minus } from "@nitric/suga-icons";
-import { type ProjectMember, workspaceRoleLabel } from "@sugabots/contracts";
-import { type ReactElement, useState } from "react";
+import { type BotMember, type ProjectMember, workspaceRoleLabel } from "@sugabots/contracts";
+import { type ReactElement, type ReactNode, useState } from "react";
 import { failureMessage } from "@/lib/failure.ts";
 import { useSession } from "@/lib/session.ts";
 import { useMemberships } from "@/lib/workspace.ts";
@@ -17,17 +17,9 @@ import {
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { RowValue } from "@/ui/primitives/list-row.tsx";
 import { usePageMenu } from "@/ui/primitives/page-actions.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
 
-/*
- * The members of a project or a private bot, as their settings list them,
- * and the menu that adds more. Neither has roles of its own, so the label
- * after a name is their standing in the workspace. Who can be taken out is
- * the API's answer: the owner and admins are in every one, and a private
- * bot's creator in theirs.
- */
-
-/** A member as a project's or a private bot's members list gives them. */
-type ListedMember = ProjectMember;
+type ListedMember = ProjectMember | BotMember;
 
 /** What a dialog asks before `member` is taken out, and what its button says. */
 interface Confirmation {
@@ -40,11 +32,12 @@ interface Confirmation {
  * The members, each with Remove where `mayRemove` allows, which asks first.
  * A failed removal leaves the confirmation open with the error.
  */
-export function MemberRows({
+export function MemberRows<Member extends ListedMember>({
 	layout,
 	workspaceId,
 	members,
 	emptyLabel,
+	role,
 	mayRemove,
 	removeLabel,
 	confirmation,
@@ -53,25 +46,27 @@ export function MemberRows({
 	error,
 }: {
 	workspaceId: string;
-	members: { data?: readonly ListedMember[]; isError: boolean; error: unknown };
-	mayRemove: (member: ListedMember) => boolean;
+	members: { data?: readonly Member[]; isError: boolean; error: unknown };
+	/** Project settings display the role in this project. Private bots show workspace roles. */
+	role?: (member: Member) => ReactNode;
+	mayRemove: (member: Member) => boolean;
 	/** The Remove button's name for `member`. */
-	removeLabel: (member: ListedMember) => string;
-	confirmation: (member: ListedMember) => Confirmation;
-	onRemove: (member: ListedMember) => Promise<unknown>;
+	removeLabel: (member: Member) => string;
+	confirmation: (member: Member) => Confirmation;
+	onRemove: (member: Member) => Promise<unknown>;
 	pending: boolean;
 	error: unknown;
 } & ({ layout: "settings"; emptyLabel: string } | { layout: "directory"; emptyLabel?: never })) {
-	const memberships = useMemberships(workspaceId);
+	const memberships = useMemberships(role ? undefined : workspaceId);
 	const session = useSession();
 	// The member asked about, kept while the confirmation closes so its words stay put.
-	const [removing, setRemoving] = useState<ListedMember>();
+	const [removing, setRemoving] = useState<Member>();
 	const [asking, setAsking] = useState(false);
 	const workspaceRole = (memberId: string) =>
 		memberships.data?.find((membership) => membership.member.id === memberId)?.role;
 	const asked = removing && confirmation(removing);
 
-	async function remove(member: ListedMember) {
+	async function remove(member: Member) {
 		try {
 			await onRemove(member);
 		} catch {
@@ -81,10 +76,11 @@ export function MemberRows({
 	}
 
 	const rows = members.data?.map((member) => {
-		const role =
-			member.memberId === session.member?.id
-				? "You"
-				: memberships.data && workspaceRoleLabel(workspaceRole(member.memberId));
+		const you = member.memberId === session.member?.id;
+		// Said once the workspace roster has answered, not guessed before it.
+		const workspaceStanding = you
+			? "You"
+			: memberships.data && workspaceRoleLabel(workspaceRole(member.memberId));
 		const removeButton = mayRemove(member) && (
 			<IconButton
 				variant="destructive"
@@ -102,10 +98,11 @@ export function MemberRows({
 			<SettingsRow
 				key={member.memberId}
 				icon={<MemberAvatar member={member} size={24} />}
-				label={member.name}
+				label={<Text className="whitespace-normal wrap-anywhere">{member.name}</Text>}
+				sub={role && you ? "You" : undefined}
 				trailing={
 					<>
-						<RowValue>{role}</RowValue>
+						{role ? role(member) : <RowValue>{workspaceStanding}</RowValue>}
 						{removeButton}
 					</>
 				}
@@ -115,8 +112,13 @@ export function MemberRows({
 				key={member.memberId}
 				icon={<MemberAvatar member={member} size={24} />}
 				name={member.name}
-				details={role}
-				actions={removeButton}
+				details={role ? you && "You" : workspaceStanding}
+				actions={
+					<>
+						{role?.(member)}
+						{removeButton}
+					</>
+				}
 			/>
 		);
 	});

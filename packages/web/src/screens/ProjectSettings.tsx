@@ -3,6 +3,7 @@ import {
 	PROJECT_DESCRIPTION_MAX_LENGTH,
 	PROJECT_NAME_MAX_LENGTH,
 	type Project,
+	type ProjectRole,
 	type ProjectVisibility,
 } from "@sugabots/contracts";
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
@@ -14,6 +15,7 @@ import { botSettingsLink, projectBotsLink, projectMembersLink, projectsLink } fr
 import { formatCount, listNames } from "@/lib/name-list.ts";
 import { projectHeadcount } from "@/lib/project-headcount.ts";
 import {
+	useChangeProjectRole,
 	useDeleteProject,
 	useLeaveProject,
 	usePlaceProjectBot,
@@ -42,6 +44,13 @@ import {
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { RowValue } from "@/ui/primitives/list-row.tsx";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@/ui/primitives/select.tsx";
 import { Text } from "@/ui/primitives/typography.tsx";
 import { AddMembersMenu, MemberRows } from "./MemberList.tsx";
 
@@ -221,7 +230,7 @@ function ProjectDetails({ project }: { project: Project }) {
 				description={
 					switching === "public"
 						? "Everyone in the workspace will be able to find it, and read its chats and files once they join."
-						: "Only its members, and the workspace owner and admins, will be able to see it."
+						: "Only project members will be able to find it. Existing members keep their roles."
 				}
 				confirmLabel={`Make ${switching ?? ""}`}
 				pending={changeAccess.isPending}
@@ -254,7 +263,7 @@ function ProjectBots({ project }: { project: Project }) {
 	const bots = useProjectBots(project.id);
 	const { bots: workspaceBots } = useBots();
 	const place = usePlaceProjectBot(project.id);
-	const may = project.permissions.manageBots;
+	const mayRemove = project.permissions.manageBots;
 	const inProject = new Set(bots.data?.map((bot) => bot.id));
 	const addable =
 		workspaceBots?.filter(
@@ -284,7 +293,7 @@ function ProjectBots({ project }: { project: Project }) {
 			label={`${project.name}'s bots`}
 			place={{ kind: "owner", owner: { project }, under: "settings" }}
 			add={
-				may &&
+				project.permissions.addMembersAndBots &&
 				bots.data && {
 					label: "Add bot",
 					"aria-label": "Add bot",
@@ -313,7 +322,7 @@ function ProjectBots({ project }: { project: Project }) {
 							name={bot.name}
 							details={bot.id === project.leadBotId ? "Lead bot" : bot.description}
 							actions={
-								may &&
+								mayRemove &&
 								bot.id !== project.leadBotId && (
 									<IconButton
 										variant="destructive"
@@ -333,20 +342,21 @@ function ProjectBots({ project }: { project: Project }) {
 	);
 }
 
-/*
- * The members in the project. Anyone in the workspace can be added.
- * Administrators are in every project, so who can be taken out, and whether
- * you may leave, is the API's answer.
- */
+const projectRoleLabels: Record<ProjectRole, string> = {
+	manager: "Manager",
+	contributor: "Contributor",
+};
+
 function Members({ project }: { project: Project }) {
 	const members = useProjectMembers(project.id);
 	const invite = usePlaceProjectMember(project.id);
 	const remove = usePlaceProjectMember(project.id);
+	const changeRole = useChangeProjectRole(project.id);
 	const leave = useLeaveProject(project.id);
 	const navigate = useNavigate();
 	const session = useSession();
 	const isYou = (memberId: string) => memberId === session.member?.id;
-	const pending = remove.isPending || leave.isPending;
+	const pending = invite.isPending || remove.isPending || leave.isPending || changeRole.isPending;
 	const empty = members.isSuccess && members.data.length === 0;
 	return (
 		<DirectoryPage
@@ -359,14 +369,19 @@ function Members({ project }: { project: Project }) {
 					description: "Members can join the project’s chats and work with its bots.",
 				}
 			}
+			toolbar={
+				<Text size="sm" tone="muted">
+					Managers can change settings and roles. Every project needs at least one Manager.
+				</Text>
+			}
 			label={`${project.name}'s members`}
 			place={{ kind: "owner", owner: { project }, under: "settings" }}
 			add={
-				project.permissions.manageMembers &&
+				project.permissions.addMembersAndBots &&
 				members.data && {
 					label: "Add members",
 					menu: true,
-					disabled: invite.isPending,
+					disabled: pending,
 					wrap: (trigger) => (
 						<AddMembersMenu
 							trigger={trigger}
@@ -379,10 +394,35 @@ function Members({ project }: { project: Project }) {
 			}
 		>
 			{invite.error && <Alert variant="destructive">{failureMessage(invite.error)}</Alert>}
+			{changeRole.error && <Alert variant="destructive">{failureMessage(changeRole.error)}</Alert>}
 			<MemberRows
 				layout="directory"
 				workspaceId={project.workspaceId}
 				members={members}
+				role={(member) => {
+					if (!project.permissions.manageMembers || !member.canBeManager || !member.removable) {
+						return <RowValue>{projectRoleLabels[member.role]}</RowValue>;
+					}
+					return (
+						<Select<ProjectRole>
+							value={member.role}
+							items={projectRoleLabels}
+							disabled={pending}
+							onValueChange={(role) => {
+								if (role && role !== member.role)
+									changeRole.mutate({ memberId: member.memberId, role });
+							}}
+						>
+							<SelectTrigger size="sm" aria-label={`Project role for ${member.name}`}>
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent align="end" alignItemWithTrigger={false}>
+								<SelectItem value="manager">Manager</SelectItem>
+								<SelectItem value="contributor">Contributor</SelectItem>
+							</SelectContent>
+						</Select>
+					);
+				}}
 				mayRemove={(member) =>
 					isYou(member.memberId)
 						? project.permissions.leave

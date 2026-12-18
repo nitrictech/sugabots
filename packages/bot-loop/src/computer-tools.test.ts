@@ -647,7 +647,11 @@ describe.skipIf(!process.env.DATABASE_URL)(
 			/** A project members made, led by the bot, with a chat an editor in it asked the bot in. */
 			const anEditorsChat = async () => {
 				const editorId = await seedMember(workspaceId, "editor");
-				const projectId = await seedProject(workspaceId, { leadBotId: botId, members: [editorId] });
+				const projectId = await seedProject(workspaceId, {
+					managers: [adminId],
+					leadBotId: botId,
+					members: [editorId],
+				});
 				const started = await chatsAs(editorId).startProjectChat({
 					projectId,
 					retryKey: crypto.randomUUID(),

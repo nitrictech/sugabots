@@ -1,4 +1,4 @@
-import type { Bot, Project } from "@sugabots/contracts";
+import type { Bot } from "@sugabots/contracts";
 import { HOST_REQUEST_TOOL } from "@sugabots/contracts";
 import type { FailureOf, InputOf, RequestOperationName } from "@sugabots/contracts/operations";
 import { eq } from "drizzle-orm";
@@ -32,6 +32,7 @@ const REFUSALS: ReadonlySet<string> = new Set([
 	"ResourceHidden",
 	"ActionForbidden",
 	"BotCannotReach",
+	"LastProjectManager",
 ]);
 
 /**
@@ -193,15 +194,9 @@ describe("what the API tells a member agrees with what its operations let them d
 	});
 
 	describe("on a project members made, as the project list tells it", () => {
-		/** The project as the workspace's project list shows it to `principal`, if it does. */
-		const listed = async (principal: Principal, projectId: string): Promise<Project | undefined> =>
-			(await call(principal, "projects.list", { workspace: a.workspace })).find(
-				(shown) => shown.id === projectId,
-			);
-
-		/** The flags the project list gives `principal` on the project that these cases check. */
 		const told = async (principal: Principal, projectId: string) => {
-			const shown = await listed(principal, projectId);
+			const projects = await call(principal, "projects.list", { workspace: a.workspace });
+			const shown = projects.find((project) => project.id === projectId);
 			if (!shown) return undefined;
 			const { permissions } = shown;
 			return {
@@ -210,6 +205,7 @@ describe("what the API tells a member agrees with what its operations let them d
 				editFiles: permissions.resources.editFiles,
 				rename: permissions.rename,
 				manageMembers: permissions.manageMembers,
+				addMembersAndBots: permissions.addMembersAndBots,
 				manageAutomations: permissions.resources.manageAutomations,
 				pauseAutomations: permissions.resources.pauseAutomations,
 				leave: permissions.leave,
@@ -229,7 +225,12 @@ describe("what the API tells a member agrees with what its operations let them d
 					projectId,
 					changes: { description: "Checked" },
 				}),
-				manageMembers: await allowed(principal, "projects.addMember", {
+				manageMembers: await allowed(principal, "projects.changeRole", {
+					projectId,
+					memberId: a.ed,
+					role: "contributor",
+				}),
+				addMembersAndBots: await allowed(principal, "projects.addMember", {
 					projectId,
 					memberId: a.erin,
 				}),
@@ -249,59 +250,19 @@ describe("what the API tells a member agrees with what its operations let them d
 			};
 		};
 
-		const agrees = async (
-			memberId: string,
-			expected: NonNullable<Awaited<ReturnType<typeof told>>>,
-		) => {
+		it.each([
+			{ member: "admin", role: "sole Manager" },
+			{ member: "quinn", role: "Contributor" },
+			{ member: "vi", role: "Contributor with workspace Viewer restrictions" },
+		] as const)("shows the actions a $role can perform", async ({ member }) => {
 			const projectId = await seedProject(a.workspace, {
 				leadBotId: a.pub.id,
 				members: [a.ed, a.vi, a.quinn],
+				managers: [a.admin],
 			});
-			const principal = await as.member(memberId);
-			expect(await told(principal, projectId)).toEqual(expected);
-			expect(await tried(principal, projectId)).toEqual(expected);
-		};
-
-		it("tells an admin they manage the project and may not leave it", async () => {
-			await agrees(a.admin, {
-				readHistory: true,
-				resolveChats: true,
-				editFiles: true,
-				rename: true,
-				manageMembers: true,
-				manageAutomations: true,
-				pauseAutomations: true,
-				leave: false,
-				delete: true,
-			});
-		});
-
-		it("tells an editor in the project they may resolve its chats, staff it and leave it, and manage nothing", async () => {
-			await agrees(a.quinn, {
-				readHistory: true,
-				resolveChats: true,
-				editFiles: true,
-				rename: false,
-				manageMembers: true,
-				manageAutomations: false,
-				pauseAutomations: false,
-				leave: true,
-				delete: false,
-			});
-		});
-
-		it("tells a viewer in the project they may read it and leave it, and not resolve its chats", async () => {
-			await agrees(a.vi, {
-				readHistory: true,
-				resolveChats: false,
-				editFiles: false,
-				rename: false,
-				manageMembers: false,
-				manageAutomations: false,
-				pauseAutomations: false,
-				leave: true,
-				delete: false,
-			});
+			const principal = await as.member(a[member]);
+			const shown = await told(principal, projectId);
+			expect(shown).toEqual(await tried(principal, projectId));
 		});
 	});
 

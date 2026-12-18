@@ -109,7 +109,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a tool's writes after an interrupt",
 	it("leaves the chat unresolved", async () => {
 		const inProject = await seedProjectChat(
 			workspaceId,
-			await seedProject(workspaceId, { leadBotId: botId, members: [adminId] }),
+			await seedProject(workspaceId, { leadBotId: botId, managers: [adminId] }),
 			adminId,
 		);
 		await chatsAs(adminId).send({

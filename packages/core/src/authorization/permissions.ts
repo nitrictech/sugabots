@@ -1,4 +1,10 @@
-import { type BotVisibility, WORKSPACE_ROLES, type WorkspaceRole } from "@sugabots/contracts";
+import {
+	type BotVisibility,
+	PROJECT_ROLES,
+	type ProjectRole,
+	WORKSPACE_ROLES,
+	type WorkspaceRole,
+} from "@sugabots/contracts";
 
 /**
  * What a member may do, as named actions rather than role comparisons.
@@ -15,7 +21,7 @@ import { type BotVisibility, WORKSPACE_ROLES, type WorkspaceRole } from "@sugabo
  *   the caller's role alone.
  * - **Project actions** concern a project and what is in it: its chats,
  *   connectors, automations and computer. They are answered from the
- *   caller's role and whether they are in it. A bot's default project is the
+ *   caller's project role. A bot's default project is the
  *   exception: it follows its bot (see `mayInProject`).
  * - **Bot actions** concern a bot, and what its default project holds, as
  *   that project's actions are decided. They are answered from the caller's
@@ -82,11 +88,11 @@ export type ProjectPermission =
 	| "project.delete"
 	/** Rename its chats, and delete the files made in them. */
 	| "project.chats.manage"
-	/** Invite and remove members. */
+	/** Add a Contributor or a bot to a Public project. */
+	| "project.add"
+	/** Manage project membership, roles and bots. */
 	| "project.members.manage"
-	/** Add and remove bots. */
-	| "project.bots.manage"
-	/** Take yourself out. Administrators stay in every project members made. */
+	/** Leave the project if another Manager will remain. */
 	| "project.leave";
 
 /**
@@ -142,8 +148,8 @@ export interface Actor {
 
 /** What a decision about a project needs to know about it. */
 export interface ProjectFacts {
-	/** Whether a `project_member` row puts the caller in this project. */
-	isMember: boolean;
+	/** Null for nonmembers and bots' default projects. */
+	projectRole: ProjectRole | null;
 	/** On a bot's default project: the bot, which decides who reaches it. Null on any other. */
 	defaultOf: BotFacts | null;
 }
@@ -186,62 +192,41 @@ const WORKSPACE_GRANTS: Record<WorkspaceRole, ReadonlySet<WorkspacePermission>> 
 	viewer: new Set<WorkspacePermission>(["workspace.read", "bot.createPersonal"]),
 };
 
-/**
- * The project permissions each role holds in the projects members made that it
- * is a member of.
- *
- * Nobody reaches a project members made without a `project_member` row.
- * Administrators are no exception: database triggers make them members of
- * every project members made, as `projectMember` in
- * `packages/core/src/workspaces/sql.ts` describes. A bot's default project
- * has no members; what may be done there is `DEFAULT_PROJECT_GRANTS`.
- */
-const ADMINISTRATOR_PROJECT_GRANTS = new Set<ProjectPermission>([
+/** Existing workspace Viewers keep their restrictions until workspace roles migrate. */
+const VIEWER_GRANTS: readonly ProjectPermission[] = [
 	"project.read",
-	"project.change",
-	"project.update",
-	"project.delete",
-	"project.chats.manage",
-	"project.members.manage",
-	"project.bots.manage",
-	"connector.read",
-	"automation.read",
-	"automation.manage",
-	"automation.run",
-	"automation.history.read",
-	"computer.read",
-	"computer.manage",
-	"computer.desktop.use",
-]);
-
-/**
- * What every project member who reads its connectors, automations and
- * computer may do with them, as anyone who reaches a public bot may with its.
- */
-const PROJECT_RESOURCE_READS: readonly ProjectPermission[] = [
+	"project.leave",
 	"connector.read",
 	"automation.read",
 	"automation.history.read",
 	"computer.read",
 ];
 
-const PROJECT_GRANTS: Record<WorkspaceRole, ReadonlySet<ProjectPermission>> = {
-	// Administrators change the project, so they manage what it holds.
-	owner: ADMINISTRATOR_PROJECT_GRANTS,
-	admin: ADMINISTRATOR_PROJECT_GRANTS,
-	editor: new Set<ProjectPermission>([
-		"project.read",
-		"project.change",
-		"project.leave",
+const CONTRIBUTOR_GRANTS: readonly ProjectPermission[] = [
+	...VIEWER_GRANTS,
+	"project.change",
+	"project.add",
+	"automation.run",
+	"computer.desktop.use",
+];
+
+const PROJECT_GRANTS: Record<ProjectRole, ReadonlySet<ProjectPermission>> = {
+	contributor: new Set(CONTRIBUTOR_GRANTS),
+	manager: new Set<ProjectPermission>([
+		...CONTRIBUTOR_GRANTS,
+		"project.update",
+		"project.delete",
+		"project.chats.manage",
 		"project.members.manage",
-		"project.bots.manage",
-		...PROJECT_RESOURCE_READS,
-		"automation.run",
-		"computer.desktop.use",
+		"automation.manage",
+		"computer.manage",
 	]),
-	// A viewer reads and takes part, which `project.read` grants, and changes nothing.
-	viewer: new Set<ProjectPermission>(["project.read", "project.leave", ...PROJECT_RESOURCE_READS]),
 };
+
+/** The legacy Viewer role cannot acquire management rights through a project. */
+export function canBeProjectManager(role: WorkspaceRole): boolean {
+	return role !== "viewer";
+}
 
 /**
  * What may be done in a bot's default project, as what it takes on the bot.
@@ -361,7 +346,9 @@ export function mayInProject(
 			mayOnBot(actor, onBot, project.defaultOf)
 		);
 	}
-	return project.isMember && PROJECT_GRANTS[actor.workspaceRole].has(permission);
+	if (project.projectRole === null) return false;
+	if (actor.workspaceRole === "viewer" && !VIEWER_GRANTS.includes(permission)) return false;
+	return PROJECT_GRANTS[project.projectRole].has(permission);
 }
 
 /**
@@ -438,6 +425,6 @@ export function rolesGrantedInWorkspace(permission: WorkspacePermission): Worksp
  * than asking about one caller. The equivalent single-resource answer is
  * `mayInProject`, which also decides for a bot's default project.
  */
-export function rolesGrantedInProject(permission: ProjectPermission): WorkspaceRole[] {
-	return WORKSPACE_ROLES.filter((role) => PROJECT_GRANTS[role].has(permission));
+export function rolesGrantedInProject(permission: ProjectPermission): ProjectRole[] {
+	return PROJECT_ROLES.filter((role) => PROJECT_GRANTS[role].has(permission));
 }

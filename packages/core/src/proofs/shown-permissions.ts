@@ -32,11 +32,13 @@ import {
 } from "./membership-changes.ts";
 import {
 	changesIn,
+	memberAddingToProject,
 	memberChangingMembers,
 	memberChangingSettings,
 	memberDeleting,
 	memberLeaving,
 	memberManaging,
+	memberManagingBotConnectors,
 	memberStartingRuns,
 } from "./project-permissions.ts";
 import { createsBots, createsProjects, managesWorkspace } from "./workspace-permissions.ts";
@@ -63,14 +65,18 @@ export function workspacePermissionsShown(actor: Actor): WorkspacePermissions {
 export function projectPermissionsShown(
 	place: MemberPlace,
 	project: ProjectFacts,
+	soleManager: boolean,
 ): ProjectPermissions {
 	const { decides } = asMember(place, project);
+	const manageMembers = decides(memberChangingMembers);
 	return {
 		rename: decides(memberChangingSettings),
-		manageMembers: decides(memberChangingMembers),
-		manageBots: decides(memberChangingMembers),
-		leave: decides(memberLeaving),
-		join: !place.inProject && mayJoin(place, project),
+		addMembersAndBots: decides(memberAddingToProject),
+		manageBotConnectors: decides(memberManagingBotConnectors),
+		manageMembers,
+		manageBots: manageMembers,
+		leave: !soleManager && decides(memberLeaving),
+		join: place.projectRole === null && mayJoin(place, project),
 		delete: decides(memberDeleting),
 		resources: resourcePermissionsShown(place, project),
 	};
@@ -94,7 +100,7 @@ export function botPermissionsShown(
 		manageMembers: mayOnBot(actor, "bot.members.manage", bot),
 		// Nobody is in a default project: it is reached through its bot.
 		resources: resourcePermissionsShown(
-			{ actor, inProject: false },
+			{ actor, projectRole: null },
 			{
 				id: defaultProject,
 				workspace: bot.workspaceId,

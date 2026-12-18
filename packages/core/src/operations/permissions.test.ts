@@ -178,14 +178,6 @@ const reachesPrivateBot = allowing(everyone("ResourceHidden"), [
 /** Changing who is in that private bot: its members but viewers, and a bot only in member bounds. */
 const changesWhoIsInPrivateBot = { ...reachesPrivateBot, viewer: "ActionForbidden" } as const;
 
-/** Changing who is in J: anyone in it but viewers, and a bot only in member bounds. */
-const changesWhoIsInJ = {
-	...changesJsChats,
-	botInChatBounds: "ActionForbidden",
-	adminsBotInChatBounds: "ActionForbidden",
-	run: "ActionForbidden",
-} as const satisfies Rule;
-
 /** Managing J: those who manage it, and a bot within its bounds acting for one; never a run. */
 const managesJ = {
 	...readsJ,
@@ -307,6 +299,7 @@ const fresh = {
 		seedProject(a.workspace, {
 			leadBotId: a.pub.id,
 			bots: [a.helper.id],
+			managers: [a.admin, a.owner],
 			members: [a.ed, a.vi, a.quinn],
 			visibility,
 		}),
@@ -830,14 +823,22 @@ const rows: {
 			projectId: a.project,
 			memberId: await seedMember(a.workspace, "editor"),
 		}),
-		outcomes: changesWhoIsInJ,
+		outcomes: managesJInMemberBounds,
+	},
+	"projects.changeRole": {
+		input: async (fixture) => ({
+			projectId: fixture.a.project,
+			memberId: await fresh.editorInJ(fixture),
+			role: "manager",
+		}),
+		outcomes: managesJInMemberBounds,
 	},
 	"projects.removeMember": {
 		input: async (fixture) => ({
 			projectId: fixture.a.project,
 			memberId: await fresh.editorInJ(fixture),
 		}),
-		outcomes: changesWhoIsInJ,
+		outcomes: managesJInMemberBounds,
 	},
 	"projects.addBot": {
 		admitAfterInput: true,
@@ -845,27 +846,22 @@ const rows: {
 			projectId: a.project,
 			botId: (await seedBot(a.workspace, { createdById: a.erin })).id,
 		}),
-		outcomes: askingEveryBot(changesWhoIsInJ),
+		outcomes: askingEveryBot(managesJInMemberBounds),
 	},
 	"projects.removeBot": {
 		input: async (fixture) => {
 			const { a } = fixture;
 			const { id: botId } = await seedBot(a.workspace, { createdById: a.erin });
-			await fixture.call(fixture.who.ed, "projects.addBot", { projectId: a.project, botId });
+			await fixture.call(fixture.who.admin, "projects.addBot", { projectId: a.project, botId });
 			return { projectId: a.project, botId };
 		},
-		outcomes: changesWhoIsInJ,
+		outcomes: managesJInMemberBounds,
 	},
 	"projects.leave": {
 		input: freshProject,
 		admitAfterInput: true,
-		// Anyone in it but an administrator, who is in every project.
-		outcomes: onAnotherProject({
-			...changesWhoIsInJ,
-			admin: "ActionForbidden",
-			viewer: "ok",
-			adminsBotInMemberBounds: "ActionForbidden",
-		}),
+		// Another Manager remains, so every member can leave.
+		outcomes: onAnotherProject({ ...readsJ, run: "ActionForbidden" }),
 	},
 	"projects.join": {
 		input: async (fixture) => ({ projectId: await fresh.project(fixture, "public") }),

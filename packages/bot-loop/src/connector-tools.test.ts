@@ -124,7 +124,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 		] as const)("closes the approval on Allow and wakes the turn after %s", async (change) => {
 			let sourceChatId = chatId;
 			if (change === "off in the project" || change === "address changed in the project") {
-				const projectId = await seedProject(workspaceId, { leadBotId: botId });
+				const projectId = await seedProject(workspaceId, { managers: [adminId], leadBotId: botId });
 				await seedProjectBotConnector(workspaceId, projectId, botId, connectorId);
 				const started = await chatsAs(adminId).startProjectChat({
 					projectId,
@@ -1171,6 +1171,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 			await onDatabase((db) => db.update(bot).set({ model: "m" }).where(eq(bot.id, helper.id)));
 			const editor = await seedMember(workspaceId, "editor");
 			const projectId = await seedProject(workspaceId, {
+				managers: [adminId],
 				leadBotId: botId,
 				bots: [helper.id],
 				members: [editor],
@@ -1261,7 +1262,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 		}, 15_000);
 
 		it("hides a connector outside chat bounds even when the catalog offers it", async () => {
-			const project = await seedProject(workspaceId, { leadBotId: botId });
+			const project = await seedProject(workspaceId, { managers: [adminId], leadBotId: botId });
 			const outside = await seedConnector(workspaceId, project);
 			const execute = vi.fn(async () => ({ removed: true }));
 			const { model, requests } = calling(CALL_TOOL, { tool: "wiki__wipe", arguments: {} });

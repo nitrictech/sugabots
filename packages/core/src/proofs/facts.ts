@@ -10,7 +10,7 @@
  * (`shown-permissions.ts`).
  */
 
-import type { ProjectVisibility, WorkspaceRole } from "@sugabots/contracts";
+import type { ProjectRole, ProjectVisibility, WorkspaceRole } from "@sugabots/contracts";
 import {
 	and,
 	eq,
@@ -64,10 +64,10 @@ export interface ProjectFacts {
 	readonly defaultOf: (BotFacts & { readonly id: string }) | null;
 }
 
-/** A member's role in a project's workspace, if they are in it, and whether they are in the project. */
+/** The member's workspace and project roles, checked independently. */
 export interface MemberPlace {
 	readonly actor: Actor;
-	readonly inProject: boolean;
+	readonly projectRole: ProjectRole | null;
 }
 
 /** A bot's place: its workspace, whether the project has it, and who it is for if it is personal. */
@@ -156,7 +156,7 @@ const reachFactsWhere = (
 				defaultOfAssistantOf: defaultOfBot.assistantOf,
 				defaultOfHasMember: memberId ? isBotMember(defaultOfBot.id, memberId) : sql<boolean>`false`,
 				role: membership.role,
-				projectMemberId: projectMember.id,
+				projectRole: projectMember.role,
 				botWorkspace: actingBot.workspaceId,
 				botVisibility: actingBot.visibility,
 				botCreatedBy: actingBot.createdById,
@@ -214,7 +214,7 @@ const reachFactsWhere = (
 				member: memberId
 					? {
 							actor: { memberId, workspaceRole: row.role ?? undefined },
-							inProject: row.projectMemberId !== null,
+							projectRole: row.projectRole,
 						}
 					: undefined,
 				bot:
@@ -349,7 +349,7 @@ export function mayInProjectAs(
 	permission: ProjectPermission,
 ): boolean {
 	return mayInProject(place.actor, permission, {
-		isMember: place.inProject,
+		projectRole: place.projectRole,
 		defaultOf: project.defaultOf,
 	});
 }
@@ -387,7 +387,7 @@ export function managesBot(actor: Actor, bot: BotFacts): boolean {
 
 /**
  * Whether `place`'s member manages the project: in a project members made, by
- * `project.update`, the owner and admins; in a bot's default project, the
+ * `project.update`, the project's Managers; in a bot's default project, the
  * bot's managers.
  */
 export function managesProject(
@@ -481,11 +481,11 @@ export function decideReach(
 	const { project, member } = facts;
 	switch (principal._tag) {
 		case "MemberSession":
-			return facts.member && memberReaches(facts.member, project)
-				? { kind: "reaches", as: { kind: "member", place: facts.member } }
+			return member && memberReaches(member, project)
+				? { kind: "reaches", as: { kind: "member", place: member } }
 				: hidden;
 		case "BotForAsker": {
-			const reach = decideTurnProjectReach(principal, facts, member);
+			const reach = decideTurnProjectReach(principal, facts);
 			if (!member || reach === "hidden") return hidden;
 			if (reach === "botCannotReach") return { kind: reach };
 			return {
@@ -503,7 +503,7 @@ export function decideReach(
 			};
 		}
 		case "AutomationRun": {
-			const reach = decideTurnProjectReach(principal, facts, undefined);
+			const reach = decideTurnProjectReach(principal, facts);
 			if (reach !== "reaches") return { kind: reach };
 			return { kind: "reaches", as: { kind: "run", bot: principal.bot, turn: principal.turn } };
 		}
@@ -532,15 +532,16 @@ export function botAtAdmission(principal: Principal, record: BotRecord): BotReco
 
 function decideTurnProjectReach(
 	principal: BotPrincipal,
-	{ project, bot }: ReachFacts,
-	member: MemberPlace | undefined,
+	{ project, bot, member }: ReachFacts,
 ): ReachDecision["kind"] {
 	if (principal.workspace !== project.workspace) return "hidden";
+	if (principal._tag === "BotForAsker" && !memberReaches(member, project)) return "hidden";
 	const admitted = admittedProjectReach(principal, project.id);
 	if (admitted !== undefined && admitted !== "reaches") return admitted;
 	if (principal.bounds.kind === "chat" && principal.bounds.project !== project.id) return "hidden";
-	if (principal._tag === "BotForAsker" && !memberReaches(member, project)) return "hidden";
-	return botReaches(bot, project, member) ? "reaches" : "botCannotReach";
+	return botReaches(bot, project, principal._tag === "BotForAsker" ? member : undefined)
+		? "reaches"
+		: "botCannotReach";
 }
 
 export function admittedProjectReach(

@@ -26,7 +26,7 @@ export const memberNamesOf = (memberIds: ReadonlyArray<string | null>) => {
  * `workspaceId` names, so the member joined through it is shown only while
  * they are still in the workspace.
  */
-export function membershipOf(workspaceId: PgColumn, memberId: PgColumn): SQL | undefined {
+export function membershipOf(workspaceId: PgColumn, memberId: PgColumn | string): SQL | undefined {
 	return and(
 		eq(membership.workspaceId, workspaceId),
 		eq(membership.memberId, memberId),

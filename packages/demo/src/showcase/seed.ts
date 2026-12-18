@@ -14,7 +14,7 @@ import { ProjectAutomations } from "@sugabots/core/chats/automations/project-aut
 import { AutomationRuns } from "@sugabots/core/chats/automations/runs";
 import { ChatEvents } from "@sugabots/core/chats/chat-events";
 import { ComputerSignIn } from "@sugabots/core/computers/computer-sign-in";
-import { layer as databaseLayer, query } from "@sugabots/core/database/database";
+import { layer as databaseLayer, query, transaction } from "@sugabots/core/database/database";
 import { EventOutbox } from "@sugabots/core/database/events/outbox";
 import {
 	automationTrigger,
@@ -96,7 +96,7 @@ const WORKSPACE = { name: "Fieldnote", slug: "fieldnote" };
 
 type MemberKey = "anita" | "gary" | "lorraine" | "doreen" | "rob";
 
-/** Anita owns the workspace, which puts her in every project members made. */
+/** Anita owns the workspace and creates each project as its first Manager. */
 const OWNER: MemberKey = "anita";
 
 /**
@@ -1325,9 +1325,15 @@ const ensureProjects = (
 						);
 					yield* Effect.forEach(
 						members,
-						(member) => projectStore.addMember(workspaceId, projectId, memberIds[member]),
+						(member) =>
+							projectStore.addMember({
+								workspaceId,
+								projectId,
+								memberId: memberIds[member],
+								actorId: memberIds[OWNER],
+							}),
 						{ discard: true },
-					);
+					).pipe(transaction);
 					return [key, projectId] as const;
 				}),
 		);

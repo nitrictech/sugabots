@@ -192,6 +192,7 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 			seedProject(db, {
 				workspaceId,
 				name: "Chat project",
+				managers: [administratorId],
 				slug: `chat-${suffix}`,
 				createdById: memberId,
 			}),

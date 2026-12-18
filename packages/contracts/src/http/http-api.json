@@ -2083,6 +2083,28 @@
 				"ResourceHidden": 404
 			}
 		},
+		"projects.changeRole": {
+			"route": "PATCH /projects/:projectId/members/:memberId",
+			"answers": [
+				204
+			],
+			"params": {
+				"projectId": "uuid",
+				"memberId": "uuid"
+			},
+			"query": {},
+			"body": {
+				"role": "\"manager\" | \"contributor\""
+			},
+			"errors": {
+				"ActionForbidden": 403,
+				"BotCannotReach": 403,
+				"LastProjectManager": 409,
+				"NotInProject": 404,
+				"ProjectManagerIneligible": 409,
+				"ResourceHidden": 404
+			}
+		},
 		"projects.create": {
 			"route": "POST /workspaces/:workspace/projects",
 			"answers": [
@@ -2144,8 +2166,8 @@
 			"body": {},
 			"errors": {
 				"ActionForbidden": 403,
-				"AdministratorInEveryProject": 400,
 				"BotCannotReach": 403,
+				"LastProjectManager": 409,
 				"NotInProject": 404,
 				"ResourceHidden": 404
 			}
@@ -2260,8 +2282,8 @@
 			"body": {},
 			"errors": {
 				"ActionForbidden": 403,
-				"AdministratorInEveryProject": 400,
 				"BotCannotReach": 403,
+				"LastProjectManager": 409,
 				"NotInProject": 404,
 				"ResourceHidden": 404
 			}
@@ -2532,6 +2554,7 @@
 			},
 			"errors": {
 				"ActionForbidden": 403,
+				"ProjectManagerIneligible": 409,
 				"ResourceHidden": 404
 			}
 		},
@@ -2672,6 +2695,7 @@
 			"body": {},
 			"errors": {
 				"ActionForbidden": 403,
+				"LastProjectManager": 409,
 				"OwnerStays": 400,
 				"ResourceHidden": 404,
 				"SubscriptionInUse": 409
@@ -2717,6 +2741,7 @@
 			"body": {},
 			"errors": {
 				"ActionForbidden": 403,
+				"LastProjectManager": 409,
 				"ResourceHidden": 404,
 				"SubscriptionInUse": 409
 			}

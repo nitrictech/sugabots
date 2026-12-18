@@ -214,7 +214,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's replies, against Postgres",
 	it.each(["its bot", "its project", "its workspace"] as const)(
 		"stops a running turn before its model request once %s starts being deleted",
 		async (deleted) => {
-			const projectId = await seedProject(workspaceId, { leadBotId: botId });
+			const projectId = await seedProject(workspaceId, { managers: [adminId], leadBotId: botId });
 			const inProject = await seedProjectChat(workspaceId, projectId, adminId);
 			const triggerMessageId = await seedMessage(inProject, { member: adminId });
 			await runOnPostgres(

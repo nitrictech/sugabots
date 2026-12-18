@@ -324,6 +324,7 @@ const editorProjects = storyProjects.map((project) => ({
 		...project.permissions,
 		rename: false,
 		manageMembers: false,
+		manageBotConnectors: false,
 		resources: {
 			...project.permissions.resources,
 			manageConnectors: false,
@@ -414,8 +415,8 @@ const botsOwn: ProjectBotConnector[] = [
 ];
 
 /**
- * The project's bots' own connectors, each off here until the workspace's
- * owner or an admin turns it on: one bot's row says how many are on and opens
+ * The project's bots' own connectors. A Manager who administers the
+ * workspace can enable them. Each bot's row says how many are on and opens
  * to list them, each with where it sends data and a switch, which says what
  * it does to a keyboard's focus as to a pointer.
  */
@@ -439,6 +440,25 @@ export const BotsOwnConnectors = meta.story({
 		await expect(
 			await canvas.findByRole("switch", { name: "Growth Desk's Billing API", checked: true }),
 		).toBeInTheDocument();
+	},
+});
+
+/** A Manager without workspace administration can edit project connectors but not a bot's own. */
+export const ManagerWithoutWorkspaceAdmin = meta.story({
+	beforeEach({ msw }) {
+		const projects = storyProjects.map((project) => ({
+			...project,
+			permissions: { ...project.permissions, manageBotConnectors: false },
+		}));
+		msw.use(...botConnectorHandlers(botsOwn), ...appHandlers({ role: "editor", projects }));
+	},
+	play: async ({ canvas }) => {
+		await userEvent.click(await canvas.findByRole("button", { name: /Growth Desk/ }));
+		await expect(await canvas.findByText("Notion")).toBeVisible();
+		await expect(canvas.getByText("Billing API")).toBeVisible();
+		await expect(canvas.queryByRole("switch")).toBeNull();
+		await expect(canvas.getByRole("link", { name: "Add connector" })).toBeVisible();
+		await expect(canvas.getByText(/mcp\.notion\.com/)).toBeVisible();
 	},
 });
 
@@ -631,16 +651,11 @@ export const BotsOwnConnectorsWithoutAddresses = meta.story({
 	},
 	play: async ({ canvas }) => {
 		await userEvent.click(await canvas.findByRole("button", { name: /Account Manager/ }));
-		await expect(
-			await canvas.findByText(
-				"Its address changed. It's off until the workspace's owner or an admin turns it on again",
-			),
-		).toBeInTheDocument();
+		await expect(await canvas.findByText("Its address changed")).toBeInTheDocument();
 		await expect(canvas.queryByText(/crm\.example\.com/)).toBeNull();
 		await userEvent.click(canvas.getByRole("button", { name: /Growth Desk/ }));
-		await expect(
-			await canvas.findAllByText("Only the workspace's owner and admins can change this"),
-		).toHaveLength(2);
+		await expect(await canvas.findByText("On")).toBeVisible();
+		await expect(canvas.getAllByText("Off")).toHaveLength(2);
 		await expect(canvas.queryByRole("switch")).toBeNull();
 	},
 });

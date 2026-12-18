@@ -34,6 +34,7 @@ export interface CanChangeMembership<P, W, U> extends Proof<"CanChangeMembership
 	readonly member: Named<U, string>;
 	readonly currentRole: WorkspaceRole;
 	readonly change: MembershipChange;
+	readonly actorId: string;
 }
 
 /** P may invite someone to W with `role`. */
@@ -156,7 +157,14 @@ export const proveCanChangeMembership = <P, W, U>(
 		if (!allowed) return yield* Effect.fail(new ActionForbidden({ proof: "CanChangeMembership" }));
 		const proof: CanChangeMembership<P, W, U> = CanChangeMembershipProof.prove(
 			[principal, workspaceId, memberId],
-			{ principal, workspace: workspaceId, member: memberId, currentRole, change },
+			{
+				principal,
+				workspace: workspaceId,
+				member: memberId,
+				currentRole,
+				change,
+				actorId: deciding,
+			},
 		);
 		return proof;
 	});

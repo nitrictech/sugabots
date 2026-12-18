@@ -21,6 +21,8 @@ import {
 	member,
 	membership,
 	project,
+	projectMember,
+	projectRoleChange,
 	workspace,
 } from "../database/schema.ts";
 import { closeDatabase, holdTransaction, onDatabase, runOnPostgres } from "../database/testing.ts";
@@ -115,9 +117,64 @@ describe.skipIf(!process.env.DATABASE_URL)(
 			const ed = await seedMember(workspaceId, "editor");
 			const erin = await seedMember(workspaceId, "editor");
 			const pub = await seedBot(workspaceId, { createdById: ed });
-			const project = await seedProject(workspaceId, { leadBotId: pub.id, members: [ed] });
+			const project = await seedProject(workspaceId, {
+				leadBotId: pub.id,
+				managers: [ed, admin, owner],
+			});
 			return { workspaceId, owner, admin, otherAdmin, ed, erin, pub, project };
 		};
+
+		it("protects the last Manager during workspace removal, departure and a change to Viewer", async () => {
+			const { workspaceId, owner, ed, pub } = await staffed();
+			const projectId = await seedProject(workspaceId, { leadBotId: pub.id, managers: [ed] });
+			const admin = await signedIn.member(owner);
+			const manager = await signedIn.member(ed);
+			const target = { workspace: workspaceId, membershipId: await membershipOf(workspaceId, ed) };
+			expect(
+				await requestOutcome(call(admin, "workspaces.changeRole", { ...target, role: "viewer" })),
+			).toBe("ProjectManagerIneligible");
+			expect(await requestOutcome(call(admin, "workspaces.removeMembership", target))).toBe(
+				"LastProjectManager",
+			);
+			expect(
+				await requestOutcome(call(manager, "workspaces.leave", { workspace: workspaceId })),
+			).toBe("LastProjectManager");
+			expect(await call(manager, "projects.listMembers", { projectId })).toMatchObject([
+				{ memberId: ed, role: "manager" },
+			]);
+		});
+
+		it("keeps one Manager when a demotion, departure and workspace removal race", async () => {
+			const { workspaceId, owner, admin, ed, erin, pub } = await staffed();
+			const projectId = await seedProject(workspaceId, {
+				leadBotId: pub.id,
+				managers: [ed, admin, erin],
+			});
+			const manager = await signedIn.member(ed);
+			const leaving = await signedIn.member(admin);
+			const removing = await signedIn.member(owner);
+			const membershipId = await membershipOf(workspaceId, erin);
+			const lock = holdingLock(workspaceId);
+			await lock.held;
+			const results = Promise.all([
+				requestOutcome(
+					call(manager, "projects.changeRole", { projectId, memberId: ed, role: "contributor" }),
+				),
+				requestOutcome(call(leaving, "projects.leave", { projectId })),
+				requestOutcome(
+					call(removing, "workspaces.removeMembership", { workspace: workspaceId, membershipId }),
+				),
+			]);
+			await lock.waitForWaiters(3);
+			await lock.release();
+			expect((await results).sort()).toEqual(["LastProjectManager", "ok", "ok"]);
+			const members = await call(manager, "projects.listMembers", { projectId });
+			expect(members.filter((member) => member.role === "manager")).toHaveLength(1);
+			const changes = await onDatabase((db) =>
+				db.select().from(projectRoleChange).where(eq(projectRoleChange.projectId, projectId)),
+			);
+			expect(changes).toMatchObject([{ previousRole: "manager" }, { previousRole: "manager" }]);
+		});
 
 		describe("two admins acting at once", () => {
 			it("refuses an admin's change of a role once the owner, whose change came first, made them an editor", async () => {
@@ -180,12 +237,22 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				return { project: kept !== undefined, computer: machine !== undefined };
 			};
 
-			it("refuses a project's deletion, and keeps its computer, once the owner, who came first, made its admin an editor", async () => {
+			it("refuses deletion and keeps the computer when a Manager becomes a Contributor while waiting for the lock", async () => {
 				const staff = await staffed();
 				await seedComputer(staff.workspaceId, staff.project);
 				const demoting = holdingLock(
 					staff.workspaceId,
-					setRole(staff.workspaceId, staff.admin, "editor"),
+					query((db) =>
+						db
+							.update(projectMember)
+							.set({ role: "contributor" })
+							.where(
+								and(
+									eq(projectMember.projectId, staff.project),
+									eq(projectMember.memberId, staff.admin),
+								),
+							),
+					),
 				);
 				await demoting.held;
 
@@ -394,7 +461,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				"workspaces.handOverOwnership",
 			] as const)("%s", async (name) => {
 				const staff = await staffed();
-				const membershipId = await membershipOf(staff.workspaceId, staff.ed);
+				const membershipId = await membershipOf(staff.workspaceId, staff.erin);
 				const owner = await signedIn.member(staff.owner);
 				const input =
 					name === "workspaces.changeRole"
@@ -464,6 +531,12 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				});
 				const changes: Array<() => Promise<unknown>> = [
 					() => call(ed, "projects.addMember", { projectId: staff.project, memberId: staff.erin }),
+					() =>
+						call(ed, "projects.changeRole", {
+							projectId: staff.project,
+							memberId: staff.erin,
+							role: "manager",
+						}),
 					() =>
 						call(ed, "projects.removeMember", { projectId: staff.project, memberId: staff.erin }),
 					() => call(ed, "projects.addBot", { projectId: staff.project, botId: helper.id }),

@@ -1,12 +1,8 @@
-import {
-	ADMINISTERING_WORKSPACE_ROLES,
-	type MemberParticipant,
-	type Project,
-	type ProjectMember,
-} from "@sugabots/contracts";
-import { and, asc, count, eq, inArray, isNull, not, sql } from "drizzle-orm";
+import type { MemberParticipant, ProjectMember } from "@sugabots/contracts";
+import { and, asc, count, eq, inArray, isNull, sql } from "drizzle-orm";
 import { Effect } from "effect";
-import { membersReachingProject } from "../../authorization/access.ts";
+import { isSoleProjectManager, membersReachingProject } from "../../authorization/access.ts";
+import { canBeProjectManager } from "../../authorization/permissions.ts";
 import { memberColumns, toMember } from "../../chats/store/participants.ts";
 import { query } from "../../database/database.ts";
 import {
@@ -17,10 +13,45 @@ import {
 	projectBot,
 	projectMember,
 } from "../../database/schema.ts";
-import { actorOf, memberReaches } from "../../proofs/facts.ts";
-import { projectFactsOf, projectSeenAs } from "./project.ts";
+import { isUuid } from "../../ids/ids.ts";
+import { actorOf, type MemberPlace } from "../../proofs/facts.ts";
+import { membershipOf } from "../membership/member-reads.ts";
+import { projectSeenAs } from "./project.ts";
 
-/** The members in the project, by name. Administrators, who are in every one, can't be taken out. */
+/** An active membership for role changes and the caller's updated project. */
+export const projectMembership = (workspaceId: string, projectId: string, memberId: string) =>
+	Effect.gen(function* () {
+		if (!isUuid(memberId)) return undefined;
+		const [row] = yield* query((db) =>
+			db
+				.select({
+					id: projectMember.id,
+					role: projectMember.role,
+					workspaceRole: membership.role,
+					soleManager: isSoleProjectManager(),
+				})
+				.from(projectMember)
+				.innerJoin(membership, membershipOf(projectMember.workspaceId, projectMember.memberId))
+				.where(
+					and(
+						eq(projectMember.workspaceId, workspaceId),
+						eq(projectMember.projectId, projectId),
+						eq(projectMember.memberId, memberId),
+					),
+				),
+		);
+		return row;
+	});
+
+/** Only the project response needs to know whether the caller can leave. */
+export const projectAfterChange = (row: typeof project.$inferSelect, place: MemberPlace) =>
+	Effect.gen(function* () {
+		if (place.projectRole !== "manager") return projectSeenAs(row, place, false);
+		const manager = yield* projectMembership(row.workspaceId, row.id, place.actor.memberId);
+		return projectSeenAs(row, place, manager?.soleManager ?? true);
+	});
+
+/** Show the same eligibility and last-Manager limits the write enforces. */
 export const projectMembers = (projectId: string) =>
 	query((db) =>
 		db
@@ -29,21 +60,24 @@ export const projectMembers = (projectId: string) =>
 				name: member.name,
 				email: member.email,
 				image: member.image,
-				removable: sql<boolean>`${not(inArray(membership.role, [...ADMINISTERING_WORKSPACE_ROLES]))}`,
+				role: projectMember.role,
+				workspaceRole: membership.role,
+				soleManager: isSoleProjectManager(),
 			})
 			.from(projectMember)
 			.innerJoin(member, eq(member.id, projectMember.memberId))
-			.innerJoin(
-				membership,
-				and(
-					eq(membership.workspaceId, projectMember.workspaceId),
-					eq(membership.memberId, projectMember.memberId),
-					eq(membership.leaving, false),
-				),
-			)
+			.innerJoin(membership, membershipOf(projectMember.workspaceId, projectMember.memberId))
 			.where(eq(projectMember.projectId, projectId))
 			.orderBy(asc(member.name)),
-	).pipe(Effect.map((rows): ProjectMember[] => rows));
+	).pipe(
+		Effect.map((rows): ProjectMember[] =>
+			rows.map(({ workspaceRole, soleManager, ...member }) => ({
+				...member,
+				canBeManager: canBeProjectManager(workspaceRole),
+				removable: !soleManager,
+			})),
+		),
+	);
 
 /** The members who reach the project (see `membersReachingProject`), by name. */
 export const membersReachingProjectNamed = (projectId: string) =>
@@ -67,14 +101,7 @@ const projectHeadcounts = (projectIds: readonly string[]) =>
 			db
 				.select({ projectId: projectMember.projectId, count: count() })
 				.from(projectMember)
-				.innerJoin(
-					membership,
-					and(
-						eq(membership.workspaceId, projectMember.workspaceId),
-						eq(membership.memberId, projectMember.memberId),
-						eq(membership.leaving, false),
-					),
-				)
+				.innerJoin(membership, membershipOf(projectMember.workspaceId, projectMember.memberId))
 				.where(inArray(projectMember.projectId, [...projectIds]))
 				.groupBy(projectMember.projectId),
 		);
@@ -120,19 +147,13 @@ export const projectsListedTo = (workspaceId: string, memberId: string) =>
 				.select({
 					project,
 					role: membership.role,
-					projectMemberId: projectMember.id,
+					projectRole: projectMember.role,
+					soleManager: isSoleProjectManager(),
 					leadHandle: bot.handle,
 				})
 				.from(project)
 				.leftJoin(bot, eq(bot.id, project.leadBotId))
-				.leftJoin(
-					membership,
-					and(
-						eq(membership.workspaceId, project.workspaceId),
-						eq(membership.memberId, memberId),
-						eq(membership.leaving, false),
-					),
-				)
+				.innerJoin(membership, membershipOf(project.workspaceId, memberId))
 				.leftJoin(
 					projectMember,
 					and(eq(projectMember.projectId, project.id), eq(projectMember.memberId, memberId)),
@@ -140,30 +161,26 @@ export const projectsListedTo = (workspaceId: string, memberId: string) =>
 				.where(
 					and(
 						eq(project.workspaceId, workspaceId),
+						eq(project.deleting, false),
 						isNull(project.defaultOfBotId),
 						sql`(${project.visibility} = 'public' or ${projectMember.id} is not null)`,
 					),
 				)
 				.orderBy(asc(project.name)),
 		);
-		const listed = rows.map((row) => {
-			const place = {
-				actor: actorOf(memberId, row.role ?? undefined),
-				inProject: row.projectMemberId !== null,
-			};
-			return {
-				row: row.project,
-				place,
-				leadHandle: row.leadHandle,
-				reaches: memberReaches(place, projectFactsOf(row.project)),
-			};
-		});
+		const listed = rows.map(({ project, role, projectRole, soleManager, leadHandle }) => ({
+			project: projectSeenAs(project, { actor: actorOf(memberId, role), projectRole }, soleManager),
+			leadHandle,
+		}));
 		const headcountOf = yield* projectHeadcounts(
-			listed.filter(({ reaches }) => reaches).map(({ row }) => row.id),
+			listed
+				.filter(({ project }) => project.permissions.resources.readHistory)
+				.map(({ project }) => project.id),
 		);
-		return listed.map(({ row, place, leadHandle, reaches }) => {
-			const seen = projectSeenAs(row, place);
-			const project: Project = reaches ? { ...seen, ...headcountOf(seen.id) } : seen;
-			return { project, leadHandle };
-		});
+		return listed.map(({ project, leadHandle }) => ({
+			project: project.permissions.resources.readHistory
+				? { ...project, ...headcountOf(project.id) }
+				: project,
+			leadHandle,
+		}));
 	});

@@ -22,7 +22,7 @@ An issue records what its author thought was needed, not a verified requirement.
 
 ## Style and Practices
 
-Write only what the current task needs. Keep behavior, preconditions, and side effects clear without tracing distant definitions.
+Write only what the current task needs. In every PR, prioritize removing unnecessary code and tests that duplicate coverage or depend on implementation details. Keep behavior, preconditions, and side effects clear without tracing distant definitions.
 
 ### Readability
 

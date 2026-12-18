@@ -92,7 +92,11 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 		if (!named) throw new Error("fixture");
 		handle = named.handle;
 		connectorId = await seedConnector(workspaceId, seeded.defaultProject);
-		projectId = await seedProject(workspaceId, { leadBotId: botId, members: [sam, vee] });
+		projectId = await seedProject(workspaceId, {
+			managers: [admin],
+			leadBotId: botId,
+			members: [sam, vee],
+		});
 		await seedProjectBotConnector(workspaceId, projectId, botId, connectorId);
 		chatId = await seedProjectChat(workspaceId, projectId, sam);
 		delivered.length = 0;
@@ -1248,6 +1252,12 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 					.set({ role: "admin" })
 					.where(and(eq(membership.memberId, vee), eq(membership.workspaceId, workspaceId))),
 			);
+			expect(await interruptibleFor(vee)).toEqual([]);
+			await loop.call(await chatsAs(admin).principal(), "projects.changeRole", {
+				projectId,
+				memberId: vee,
+				role: "manager",
+			});
 			expect(await interruptibleFor(vee)).toEqual(interruptible);
 
 			await chatsAs(sam).interruptTurn({ chatId, turnId: ran.turnId });

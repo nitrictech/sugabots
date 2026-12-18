@@ -97,9 +97,14 @@ export async function buildWorld(): Promise<World> {
 	const project = await seedProject(a, {
 		leadBotId: pub.id,
 		bots: [helper.id],
+		managers: [admin, owner],
 		members: [ed, vi, quinn],
 	});
-	const otherProject = await seedProject(a, { leadBotId: helper.id, members: [ed] });
+	const otherProject = await seedProject(a, {
+		leadBotId: helper.id,
+		managers: [admin],
+		members: [ed],
+	});
 	const chat = await seedProjectChat(a, project, ed);
 	const otherChat = await seedProjectChat(a, otherProject, ed);
 	const pubChat = await seedProjectChat(a, pub.defaultProject, ed);
@@ -109,7 +114,7 @@ export async function buildWorld(): Promise<World> {
 	const b = await seedWorkspace();
 	await addMembership(b, ed, "admin");
 	const bBot = await seedBot(b, { createdById: ed });
-	const bProject = await seedProject(b, { leadBotId: bBot.id, members: [ed] });
+	const bProject = await seedProject(b, { leadBotId: bBot.id, managers: [ed] });
 	const bChat = await seedProjectChat(b, bProject, ed);
 
 	return {
