@@ -7,7 +7,7 @@ import {
 } from "../authorization/access.ts";
 import { bot, project, projectBot } from "../database/schema.ts";
 import { among, outerColumn } from "../database/sql.ts";
-import type { BotPrincipal, Principal } from "../principal.ts";
+import type { Principal, TurnAdmission } from "../principal.ts";
 import { admittedProjectReach, botRemovalStarted } from "./facts.ts";
 import type { InWorkspace } from "./in-workspace.ts";
 import { defineProof, type Named, type Proof } from "./proof.ts";
@@ -59,33 +59,30 @@ const projectInWorkspace = (projectId: SQLWrapper, workspaceId: string) =>
  * in or leads, or its own default project; a personal bot, whatever its
  * creator reaches, so only acting for `askerId`.
  */
-const botReachesProject = (projectId: SQLWrapper, botId: string, askerId: string | null) =>
-	sql<boolean>`(not ${botRemovalStarted(sql`${botId}::uuid`)} and (
-		exists (
-			select 1 from ${bot} as reach_set_personal
-			where reach_set_personal.id = ${botId}::uuid and reach_set_personal.visibility = 'personal'
-				and reach_set_personal.created_by_id = ${askerId}::uuid
-		)
-		or exists (
-			select 1 from ${project} as reach_set_led
-			where reach_set_led.id = ${outerColumn(projectId)}
-				and (reach_set_led.lead_bot_id = ${botId}::uuid or reach_set_led.default_of_bot_id = ${botId}::uuid)
-		)
-		or exists (
-			select 1 from ${projectBot} as reach_set_bot
-			where reach_set_bot.project_id = ${outerColumn(projectId)} and reach_set_bot.bot_id = ${botId}::uuid
-		)
-	))`;
+export const botReachesProject = (
+	projectId: SQLWrapper,
+	botId: string | SQLWrapper,
+	askerId: string | SQLWrapper | null,
+) =>
+	sql<boolean>`exists (
+		select 1 from ${bot} as working_bot
+		where working_bot.id = ${outerColumn(botId)}::uuid
+			and not ${botRemovalStarted(sql`working_bot.id`)}
+			and case when working_bot.visibility = 'personal'
+				then working_bot.created_by_id = ${askerId === null ? null : outerColumn(askerId)}::uuid
+				else ${projectHasBot(projectId, sql`working_bot.id`)}
+			end
+	)`;
 
 /** SQL for "the bot `botId` names is the bot `ownBotId`, or one the project `projectId` has". */
 const ownOrProjectBot = (botId: SQLWrapper, ownBotId: string, projectId: string) =>
 	sql<boolean>`(${outerColumn(botId)} = ${ownBotId}::uuid or ${projectHasBot(projectId, botId)})`;
 
 /** SQL for "the project `projectId` has the bot `botId` names: its lead, one of its bots, or its own bot". */
-const projectHasBot = (projectId: string, botId: SQLWrapper) =>
+const projectHasBot = (projectId: string | SQLWrapper, botId: SQLWrapper) =>
 	sql<boolean>`exists (
 		select 1 from ${project} as reach_set_bounds
-		where reach_set_bounds.id = ${projectId}::uuid
+		where reach_set_bounds.id = ${outerColumn(projectId)}::uuid
 			and (reach_set_bounds.lead_bot_id = ${outerColumn(botId)} or reach_set_bounds.default_of_bot_id = ${outerColumn(botId)}
 				or exists (
 					select 1 from ${projectBot} as reach_set_bounds_bot
@@ -93,40 +90,41 @@ const projectHasBot = (projectId: string, botId: SQLWrapper) =>
 				))
 	)`;
 
-function admittedPredicates(
-	principal: BotPrincipal,
-	admission: NonNullable<BotPrincipal["admission"]>,
-) {
-	const { bounds } = principal;
-	const projects = Object.values(admission.projects);
-	const reachedProjects = Object.keys(admission.projects).filter(
-		(projectId) => admittedProjectReach(principal, projectId) === "reaches",
+/** A bot's original project determines who can read its configuration. */
+export const admittedBotProjects = (admission: TurnAdmission) =>
+	new Map(
+		Object.entries(admission.projects).flatMap(([id, { project, memberReaches }]) =>
+			project.defaultOf && memberReaches ? [[project.defaultOf.id, id] as const] : [],
+		),
 	);
-	const reachedBots =
+
+/** Admission limits a turn's reach. A saved grant never replaces the current access check. */
+function predicatesOf(principal: Principal) {
+	const live = currentPredicates(principal);
+	if (
+		(principal._tag !== "BotForAsker" && principal._tag !== "AutomationRun") ||
+		!principal.admission
+	)
+		return live;
+	const { admission } = principal;
+	const projects = Object.keys(admission.projects).filter(
+		(id) => admittedProjectReach(principal, id) === "reaches",
+	);
+	const bots =
 		principal._tag === "AutomationRun"
 			? admission.chatProjectBotIds
-			: projects.flatMap(({ project, memberReaches }) =>
-					project.defaultOf && memberReaches ? [project.defaultOf.id] : [],
-				);
-	const projectIsActive = (projectId: SQLWrapper) => sql<boolean>`exists (
-		select 1 from ${project} as admitted_project
-		where admitted_project.id = ${outerColumn(projectId)} and not admitted_project.deleting
-	)`;
-	const reachesProject = (projectId: SQLWrapper) =>
-		sql<boolean>`(${among(projectId, reachedProjects)} and ${projectIsActive(projectId)})`;
+			: [...admittedBotProjects(admission).keys()];
 	return {
-		reachesProject,
-		reachesChat: (chat: ChatColumns) => reachesProject(chat.projectId),
-		reachesBot: (botId: SQLWrapper) =>
-			sql<boolean>`(${among(botId, reachedBots)}
-				and not ${botRemovalStarted(botId)}
-				and ${principal._tag === "AutomationRun" ? projectIsActive(sql`${principal.bounds.project}::uuid`) : sql`true`}
-				and ${bounds.kind === "member" ? sql`true` : among(botId, admission.chatProjectBotIds)})`,
+		reachesProject: (id: SQLWrapper) =>
+			sql<boolean>`(${among(id, projects)} and ${live.reachesProject(id)})`,
+		reachesChat: (chat: ChatColumns) =>
+			sql<boolean>`(${among(chat.projectId, projects)} and ${live.reachesChat(chat)})`,
+		reachesBot: (id: SQLWrapper) => sql<boolean>`(${among(id, bots)} and ${live.reachesBot(id)})`,
 	};
 }
 
 /** The predicates for `principal`, before each is kept to the workspace. */
-function predicatesOf(principal: Principal) {
+function currentPredicates(principal: Principal) {
 	switch (principal._tag) {
 		case "MemberSession":
 			return {
@@ -135,7 +133,6 @@ function predicatesOf(principal: Principal) {
 				reachesBot: (botId: SQLWrapper) => reachesBotFor(botId, principal.member),
 			};
 		case "BotForAsker": {
-			if (principal.admission) return admittedPredicates(principal, principal.admission);
 			const { asker, bounds } = principal;
 			const withinBounds = (projectId: SQLWrapper) =>
 				bounds.kind === "member"
@@ -153,7 +150,6 @@ function predicatesOf(principal: Principal) {
 			};
 		}
 		case "AutomationRun": {
-			if (principal.admission) return admittedPredicates(principal, principal.admission);
 			const { project: runProject } = principal.bounds;
 			const runProjectIsActive = sql<boolean>`exists (
 				select 1 from ${project} as reach_set_run_project
@@ -193,8 +189,6 @@ function predicatesOf(principal: Principal) {
 				reachesBot: never,
 			};
 		}
-		case "PageAddress":
-			return { reachesProject: never, reachesChat: never, reachesBot: never };
 	}
 }
 

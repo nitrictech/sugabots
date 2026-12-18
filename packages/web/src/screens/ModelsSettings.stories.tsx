@@ -351,8 +351,7 @@ export const SwitchedOffProvider = meta.story({
 	parameters: { providers: [...providers, pausedDeepseek] },
 	render: () => <ProviderSettings providerId={pausedDeepseek.id} />,
 	play: async ({ canvas }) => {
-		await expect(await canvas.findByRole("heading", { name: "DeepSeek" })).toBeInTheDocument();
-		await expect(canvas.getByRole("switch", { name: "Use DeepSeek" })).not.toBeChecked();
+		await expect(await canvas.findByRole("switch", { name: "Use DeepSeek" })).not.toBeChecked();
 		await expect(canvas.getByText(/Connected by Theo Hart$/)).toBeInTheDocument();
 	},
 });
@@ -364,7 +363,7 @@ export const SwitchedOffProvider = meta.story({
 export const Provider = meta.story({
 	render: () => <ProviderSettings providerId={anthropic.id} />,
 	play: async ({ canvas }) => {
-		await expect(await canvas.findByRole("heading", { name: "Anthropic" })).toBeInTheDocument();
+		await expect(await canvas.findByRole("switch", { name: "Use Anthropic" })).toBeChecked();
 		await expect(canvas.getByText("Default")).toBeInTheDocument();
 		await expect(canvas.getByText("3 bots")).toBeInTheDocument();
 		await expect(canvas.getByText("System bots")).toBeInTheDocument();
@@ -673,7 +672,7 @@ export const SystemBots = meta.story({
 	render: () => <SystemModelSettings />,
 	play: async ({ canvas }) => {
 		await expect(
-			await canvas.findByRole("heading", { name: "Default for system bots" }),
+			await canvas.findByRole("button", { name: "Claude Haiku", pressed: true }),
 		).toBeInTheDocument();
 		await expect(canvas.queryByRole("button", { name: "Claude Opus" })).toBeNull();
 		await expect(canvas.getByRole("button", { name: "GPT-5" })).toBeInTheDocument();
@@ -685,10 +684,7 @@ export const NewBots = meta.story({
 	render: () => <DefaultModelSettings />,
 	play: async ({ canvas }) => {
 		await expect(
-			await canvas.findByRole("heading", { name: "Default for new bots" }),
-		).toBeInTheDocument();
-		await expect(
-			canvas.getByRole("button", { name: "Claude Sonnet", pressed: true }),
+			await canvas.findByRole("button", { name: "Claude Sonnet", pressed: true }),
 		).toBeInTheDocument();
 		await expect(canvas.getByRole("button", { name: "GPT-5" })).toBeInTheDocument();
 	},

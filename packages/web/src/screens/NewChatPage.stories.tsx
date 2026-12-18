@@ -47,7 +47,9 @@ export const FromFiles = meta.story({
 		const page = within(await canvas.findByRole("main"));
 		const botPosition = () =>
 			page.getByRole("link", { name: growthDesk.name }).getBoundingClientRect();
-		await expect(await page.findByRole("heading", { level: 1, name: "Files" })).toBeVisible();
+		await expect(
+			await page.findByRole("heading", { level: 1, name: `No files from ${growthDesk.name} yet` }),
+		).toBeVisible();
 		const { left, top } = botPosition();
 		await userEvent.click(await canvas.findByRole("link", { name: "New chat" }));
 		await expect(await page.findByRole("heading", { level: 1, name: "New chat" })).toBeVisible();

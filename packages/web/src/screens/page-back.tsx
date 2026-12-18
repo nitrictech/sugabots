@@ -1,29 +1,16 @@
 import { cloneElement, isValidElement, type MouseEvent, type ReactElement } from "react";
 import { isPlainClick, useLeave } from "@/lib/back-navigation.ts";
 import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
-import { PageBackBar, PageBackLink } from "@/ui/primitives/page-actions.tsx";
+import { PageBackLink } from "@/ui/primitives/page-actions.tsx";
 
 export interface BackTarget {
 	label: string;
 	render: ReactElement;
 }
 
-/** Keep browser history in sync with the phone Back action. Compact bars float over a narrow pane. */
-export function PageBack({
-	label,
-	render,
-	compact,
-	className,
-}: BackTarget & ({ compact: true; className?: string } | { compact?: false; className?: never })) {
-	const link = usePhoneBack(render);
-	const back = <PageBackLink label={label} render={link} compact={compact} />;
-	return compact ? (
-		<PageBackBar compact className={className}>
-			{back}
-		</PageBackBar>
-	) : (
-		back
-	);
+/** Keep browser history in sync with the phone Back action. */
+export function PageBack({ label, render }: BackTarget) {
+	return <PageBackLink label={label} render={usePhoneBack(render)} />;
 }
 
 /**

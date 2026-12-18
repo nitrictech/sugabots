@@ -24,7 +24,15 @@ Pass layout classes only. This includes plain HTML in screens, routes and the sh
 
 ## Layout and typography
 
-Use [Sign In](../screens/SignIn.tsx) as a reference. Choose the HTML element for its meaning and the props for its appearance. For instance, a small section heading still belongs at level two under a page title.
+Use [Sign In](../screens/SignIn.tsx) as a reference. Choose a heading's level from the document outline. Give sibling sections the same heading style, even when one contains cards and another contains a list.
+
+| What the text names | What to use |
+|---|---|
+| [A page](#page-layouts) | `Page` supplies the h1 in the content column. `Breadcrumb` shows ancestor links and the current page as plain text with `aria-current="page"`. Keep chat and editor titles compact with `"subpage"` beside the navigation. Use `"toolbar"` to align a title with actions. |
+| A section of the page | Pass `label` to `SettingsGroup` for a card of rows. For other layouts use `Heading variant="section"`. Let the variant set the size. |
+| A form control | Use [Label](http://localhost:6006/?path=/docs/primitives-label-shadcn-examples--docs) or [FieldLabel](http://localhost:6006/?path=/docs/primitives-field-shadcn-examples--docs) with `htmlFor` pointing to the control's ID. |
+| A secondary group within a section | Use `Heading variant="label"` for groups such as suggested models. |
+| A group of navigation items | Use `SidebarGroupLabel` or `DropdownMenuLabel` in the corresponding component. |
 
 ```tsx
 import { Stack } from "@/ui/primitives/layout.tsx";
@@ -33,7 +41,7 @@ import { Heading, Text } from "@/ui/primitives/typography.tsx";
 
 <Surface as="section" aria-labelledby="access" variant="muted" padding={4} radius="xl">
 	<Stack gap={1}>
-		<Heading id="access" level={2} size="base">Project access</Heading>
+		<Heading id="access" level={2} variant="section">Project access</Heading>
 		<Text as="p" size="sm" tone="muted">Only invited members can join this project.</Text>
 	</Stack>
 </Surface>
@@ -43,14 +51,12 @@ Use `Stack` for a column and [Row](http://localhost:6006/?path=/docs/primitives-
 
 Use `<Surface variant="card">` for a group of rows sharing a border. Use `ListRow` for a clickable row inside it and `Skeleton` for a loading placeholder. Choose `Card` when its header, content and footer fit the task.
 
-Use [Label](http://localhost:6006/?path=/docs/primitives-label-shadcn-examples--docs) or [FieldLabel](http://localhost:6006/?path=/docs/primitives-field-shadcn-examples--docs) to name a control. A styled paragraph doesn't provide that association.
-
 | Task | Example |
 |---|---|
 | Inset a region's contents | Keep the structural HTML. A `main`, `section`, `form`, list or layout `div` can use Tailwind spacing steps such as `px-4 md:px-6`. Breakpoints and container queries can adjust them. Safe-area padding such as `pt-safe-or-3` takes the same steps. |
 | Change the space inside a control or surface | Use its props, such as `<Button size="sm">` or `<Surface padding={4}>`. Padding classes on primitives, patterns, text or controls and padding applied through a child selector fail lint. |
 | Fit a long name or URL | Use `wrap-anywhere` to break a word only when needed. Use `truncate` when the full text is available elsewhere. |
-| Preview a long paragraph | Pass plain text to [ExpandableText](http://localhost:6006/?path=/docs/primitives-expandable-text--docs). It shows three full lines by default, then fades the start of the next line. Set `lines` to change the number of readable lines. Keep structured fields, links and controls outside the preview. |
+| Preview long content | Wrap noninteractive content in [OverflowFade](http://localhost:6006/?path=/docs/primitives-overflow-fade--docs). Set `lines` for the number of readable lines before the fade. Use `as="span"` inside a `ListRow` that opens the full content. For an inline disclosure, use `onOverflowChange` to decide when to offer it, pass `expanded`, and keep the button outside the preview. Always offer the full version when the preview omits or reformats information. |
 | Move focus after navigation | A heading or structural container can take `tabIndex={-1}` for programmatic focus. |
 | Let the keyboard scroll a region | Give the region an accessible name. Use `tabIndex={0}` with `overflow-x-auto` on the scrolling container. Use a primitive for a region that acts as a control. |
 
@@ -60,11 +66,11 @@ Use the same pattern for the same task across the app. Import its building block
 
 | Task | Composition |
 |---|---|
-| Settings | Use [SettingsPage](http://localhost:6006/?path=/docs/patterns-settings-page--docs) with a `SettingsGroup` per named section. For a new layout, see shadcn's [controls][preferences], [text fields][account] and [linked rows][payments]. |
+| Settings | Give [SettingsPage](http://localhost:6006/?path=/docs/patterns-settings-page--docs) a `title` for the h1 above the groups. Omit it inside a `Page` or panel that already supplies a title. `SettingsGroup` labels are h2 by default. Use `headingLevel={3}` inside a dialog or panel with an h2 title. For a new layout, see shadcn's [controls][preferences], [text fields][account] and [linked rows][payments]. |
 | Form rows | Put `FieldDescription` below `FieldLabel` in `FieldContent`. Connect help and errors to the control with `aria-describedby`. Keep a labeled `Switch` in the row for an on/off setting. [Field examples](primitives/combinations/field.stories.tsx) |
 | Compare records by column | Put `Table` in `Card` with a `CardTitle` and a labeled small outline button in `CardAction`. Use medium-weight names and muted details. [Table example](primitives/combinations/card.stories.tsx) |
 | Browse a list by name or group | Use an open list of `Item` links when members scan names and open individual entries. Separate rows with space. For groups such as Today and Yesterday, see [Grouped lists](#grouped-lists). |
-| Empty page | Center [EmptyState](http://localhost:6006/?path=/docs/patterns-empty-state--docs) with a title, a brief explanation and an action that gives the member a next step. |
+| Empty page | Center [EmptyState](http://localhost:6006/?path=/docs/patterns-empty-state--docs) with a title, a brief explanation and an action the member can take. For an empty directory, the visible title is the page’s h1. |
 | Create an automation or connector | Open a full-page form from each list. |
 | New project | Use [DialogForm](http://localhost:6006/?path=/docs/patterns-dialog-form--docs) with one `FieldGroup` and labels above their fields. Use [ChoiceCards](patterns/choice-cards.tsx) for who can join and [ProjectColorPicker](../shell/AvatarPicker.tsx) for the same palette as project settings. |
 | Confirm a destructive action | Use [DeleteDialog](http://localhost:6006/?path=/docs/patterns-delete-dialog--docs). Explain the consequence, name the action and let Cancel take focus. |
@@ -80,12 +86,27 @@ Use the same pattern for the same task across the app. Import its building block
 [account]: https://github.com/shadcn-ui/ui/blob/main/apps/v4/registry/bases/base/blocks/preview-02/cards/account-access.tsx
 [payments]: https://github.com/shadcn-ui/ui/blob/main/apps/v4/registry/bases/base/blocks/preview-02/cards/payments.tsx
 
+## Page layouts
+
+Use one title per page. `place` supplies the breadcrumb and Back destination.
+
+```tsx
+<Page title="Settings" place={place}><SettingsPage>{groups}</SettingsPage></Page>;
+<SettingsPage title="Workspace settings">{groups}</SettingsPage>;
+<DirectoryPage title="Projects" place={{ kind: "homeChild" }} loading={isPending}
+  add={canCreate && { label: "New project", onClick: create }}
+  empty={loaded && projects.length === 0 && { title: "No projects yet", icon: <FolderOpen /> }}>
+  {rows}
+</DirectoryPage>;
+```
+
 ## Grouped lists
 
 See [Files](http://localhost:6006/?path=/story/views-files--list) and [long names on a phone](http://localhost:6006/?path=/story/views-files--long-names-on-a-phone) in Storybook. The [Files screen](../screens/Files.tsx) composes the list from existing primitives.
 
-- For a filterable list, keep the primary action inside `DirectoryBody`, aligned with the right edge of the filter. Put the list title and action in a `Row` above a full-width `FilterField`. The page or stage supplies the accessible heading. Hide a repeated visual title from screen readers.
-- Show the creation action once. Wait for loading to finish, then put it beside the list title or in `EmptyState` when there are no items. A filter with no matches keeps the title, action and filter in place.
+- Pass a filter or summary as `toolbar`. `DirectoryPage` puts `add` beside it on desktop, opposite Back on phones and below the explanation when empty. Keep shared state and file inputs outside the triggers.
+- Set `loading` only for the initial request and `empty` only for an empty collection. Refreshing or filtering to zero matches keeps the title and controls.
+- Use `DirectoryGroup` and `DirectoryRow` for grouped lists. Keep independent actions and alerts outside the row's link.
 - Use `Stack gap={6}` between groups. Put each level-two `Heading` and a flexible `Separator` side by side in a `Row`. Name the `ul` with `aria-labelledby` pointing to the heading. Omit empty groups when filtering.
 - In Files, keep Today and Yesterday above rows that show only a time. Show Earlier only after another visible group. When [only older files](http://localhost:6006/?path=/story/views-files--only-older-files) remain, including after filtering, put the dated rows directly below the filter.
 - In each `li`, render the whole `Item` as the link so its focus ring includes the icon, name, details and time. Keep the actions button beside the link as a separate tab stop.

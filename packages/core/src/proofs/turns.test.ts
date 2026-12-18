@@ -17,7 +17,6 @@ import {
 	seedProjectChat,
 	seedTurnAnswering,
 	seedWorkspace,
-	setRole,
 } from "../authentication/seed.test-support.ts";
 import { turnFacts } from "../authentication/turn-facts.ts";
 import { reachesChatFor } from "../authorization/access.ts";
@@ -248,7 +247,7 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 			expect(await ends(edsBot, edsBot.turn)).toBe("TurnEnded");
 		});
 
-		it("lets an admitted turn carry on after its asker loses reach", async () => {
+		it("lets a turn end but do no more work after its asker loses access", async () => {
 			const { a } = world;
 			const projectId = await seedProject(a.workspace, {
 				leadBotId: a.pub.id,
@@ -261,7 +260,7 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 					.delete(projectMember)
 					.where(and(eq(projectMember.projectId, projectId), eq(projectMember.memberId, a.quinn))),
 			);
-			expect(await runs(quinnsBot, chatId, quinnsBot.turn)).toBe("ok");
+			expect(await runs(quinnsBot, chatId, quinnsBot.turn)).toBe("ResourceHidden");
 			expect(await ends(quinnsBot, quinnsBot.turn)).toBe("ok");
 		});
 
@@ -498,7 +497,6 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 			const principals = [
 				await as.webhook(a.workspace, a.project),
 				await as.compaction(a.chat, a.pub.id),
-				await as.page(a.chat, a.ed),
 			];
 			for (const principal of principals) {
 				expect(await approved(principal, request, never, input)).toBe("ApprovalRefused");
@@ -805,19 +803,6 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 					.where(eq(connector.id, local)),
 			);
 			expect(await search("list_routes")).toMatchObject({ tools: [] });
-		});
-
-		it("keeps a decision made before its approver was demoted", async () => {
-			const { a } = world;
-			const { principal, run, turnId } = await as.run(a.workspace, a.project, a.pub.id);
-			const approver = await seedMember(a.workspace, "admin");
-			const allowed = await seedApprovalCall(
-				{ chat: run.chat, turn: turnId, bot: a.pub.id },
-				{ status: "allowed", decidedBy: approver },
-			);
-			expect(await approved(principal, toolCallOf(allowed), always, input)).toBe("ok");
-			await setRole(a.workspace, approver, "editor");
-			expect(await approved(principal, toolCallOf(allowed), always, input)).toBe("ok");
 		});
 
 		it("lets a turn end while GitHub resolves an approval target", async () => {

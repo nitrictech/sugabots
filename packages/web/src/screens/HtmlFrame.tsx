@@ -2,12 +2,15 @@ import {
 	PAGE_CONTENT_POLICY,
 	PAGE_HEIGHT_MESSAGE,
 	PAGE_HEIGHT_REPORT,
+	PAGE_READY_MESSAGE,
+	PAGE_THEME_FROM_FRAGMENT,
 	type PageTheme,
 	pageThemeCss,
 	withLeadingTags,
 } from "@sugabots/contracts/file-pages";
 import { cn } from "cn";
 import {
+	type ComponentProps,
 	type CSSProperties,
 	createContext,
 	type ReactNode,
@@ -15,6 +18,7 @@ import {
 	useContext,
 	useEffect,
 	useId,
+	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
@@ -65,8 +69,8 @@ export function HtmlFrame({
 }: {
 	html: string;
 	title: string;
-	/** Which page this is, to load it from the content origin. */
-	at?: PageAt;
+	/** The file version to open, or its address after checking the viewer. */
+	at?: PageAt | { url: string };
 	fitHeight?: boolean;
 	/** In pixels. */
 	onPageHeight?: (height: number) => void;
@@ -121,7 +125,21 @@ export function HtmlFrame({
 			{...picture}
 		/>
 	);
-	if (!fromContentOrigin || !at) return written;
+	if (!at) return written;
+	const isolated = (url: string) => (
+		<IsolatedFrame
+			key={url}
+			frame={frame}
+			html={html}
+			title={title}
+			src={`${url}#${encodeURIComponent(JSON.stringify(theme))}`}
+			style={height}
+			className={classes}
+			{...picture}
+		/>
+	);
+	if ("url" in at) return isolated(at.url);
+	if (!fromContentOrigin) return written;
 	return (
 		<AddressedPage
 			at={at}
@@ -130,21 +148,58 @@ export function HtmlFrame({
 			placeholderStyle={height ?? { height: FIT_HEIGHT_PX.min }}
 			fill={fill}
 		>
-			{(url) => (
-				<iframe
-					ref={frame}
-					title={title}
-					src={`${url}#${encodeURIComponent(JSON.stringify(theme))}`}
-					sandbox="allow-scripts"
-					referrerPolicy="no-referrer"
-					style={height}
-					className={classes}
-					{...picture}
-					// Not yet in React's types: Chromium's embedded enforcement.
-					{...{ csp: PAGE_CONTENT_POLICY }}
-				/>
-			)}
+			{isolated}
 		</AddressedPage>
+	);
+}
+
+/**
+ * Each address gets a fresh frame. While a new address loads the old frame
+ * can stay on screen, but it must never receive the new version's HTML.
+ */
+function IsolatedFrame({
+	frame,
+	html,
+	src,
+	...props
+}: ComponentProps<"iframe"> & {
+	frame: RefObject<HTMLIFrameElement | null>;
+	html: string;
+	src: string;
+}) {
+	const [initialHtml] = useState(html);
+	const path = new URL(src).pathname;
+	useLayoutEffect(() => {
+		// The frame has an opaque origin, so its window identifies it. It asks
+		// again each time it loads, as when the page reloads itself, so every
+		// ask from the page's own address is answered. A site the page links to
+		// can ask from the same window, but isn't sent the address, so can't
+		// name it.
+		const ready = (event: MessageEvent) => {
+			if (event.source !== frame.current?.contentWindow) return;
+			const asked = (event.data as { type?: unknown; path?: unknown } | null) ?? {};
+			if (asked.type !== PAGE_READY_MESSAGE || asked.path !== path) return;
+			const [port] = event.ports;
+			if (!port) return;
+			port.postMessage(
+				`${withLeadingTags(initialHtml, PAGE_THEME_FROM_FRAGMENT)}${PAGE_HEIGHT_REPORT}`,
+			);
+			port.close();
+		};
+		window.addEventListener("message", ready);
+		return () => window.removeEventListener("message", ready);
+	}, [frame, initialHtml, path]);
+
+	return (
+		<iframe
+			{...props}
+			src={src}
+			ref={frame}
+			sandbox="allow-scripts"
+			referrerPolicy="no-referrer"
+			// Chromium's embedded enforcement isn't in React's types yet.
+			{...{ csp: PAGE_CONTENT_POLICY }}
+		/>
 	);
 }
 

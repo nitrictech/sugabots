@@ -1,12 +1,14 @@
 export * as WorkspaceGuide from "./workspace-guide.ts";
 
+import type { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import type { WorkspaceGuide as Guide } from "@sugabots/contracts/workspace-guide";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 import { type Executor, query, serviceOperations } from "../../database/database.ts";
 import { automation, project } from "../../database/schema.ts";
 import type { Approved } from "../../proofs/approved.ts";
-import type { ReachSet } from "../../proofs/reach-set.ts";
+import { admittedProjectReach } from "../../proofs/facts.ts";
+import { admittedBotProjects, type ReachSet } from "../../proofs/reach-set.ts";
 import type { CanReadWorkspace } from "../../proofs/workspace-permissions.ts";
 import { ServerSettings } from "../../server-settings/server-settings.ts";
 import {
@@ -22,6 +24,7 @@ import { projectsListedTo } from "../../workspaces/projects/project-reads.ts";
 import { workspaceSlugOf } from "../../workspaces/workspace-reference.ts";
 import { automationFailing } from "../automations/execution.ts";
 import { ChatView } from "../chats/chat-view.ts";
+import { recordTurnSources } from "../turns/turns.ts";
 
 /**
  * A Personal Assistant's view of its member's workspace, for an operation
@@ -37,7 +40,7 @@ export interface Interface {
 		canRead: CanReadWorkspace<P, W>,
 		reach: ReachSet<P, W>,
 		approved: Approved<NoInfer<P>, X, [W], "workspaces.guide">,
-	) => Effect.Effect<Guide>;
+	) => Effect.Effect<Guide, ResourceHidden>;
 }
 
 export class Service extends Context.Service<Service, Interface>()(
@@ -62,22 +65,43 @@ export const make = Effect.gen(function* () {
 				Effect.gen(function* () {
 					const workspaceId = reach.workspace.value;
 					const workspaceSlug = yield* workspaceSlugOf(workspaceId);
-					const listedProjects = yield* projectsListedTo(workspaceId, canRead.actor.memberId);
+					const principal = reach.principal.value;
+					const turn =
+						principal._tag === "BotForAsker" && principal.admission ? principal : undefined;
+					const botProjects = turn?.admission && admittedBotProjects(turn.admission);
+					const listedProjects = (yield* projectsListedTo(
+						workspaceId,
+						canRead.actor.memberId,
+					)).filter(
+						({ project }) =>
+							!turn ||
+							project.visibility === "public" ||
+							admittedProjectReach(turn, project.id) === "reaches",
+					);
 					// The member's own Personal Assistant is among the bots they reach, but is
 					// no bot to suggest to them: it is only named for its failing automations.
 					// Nor is a bot they see but can't talk to, as an admin sees others'
 					// personal bots.
-					const reachedBots = yield* bots.list(canRead);
+					const reachedBots = (yield* bots.list(canRead)).filter(
+						(bot) => !botProjects || botProjects.has(bot.id),
+					);
 					const workspaceBots = reachedBots.filter((bot) => !bot.assistant && bot.permissions.talk);
 					const failing = yield* query((db) => failingAutomationsByProject(db, workspaceId, reach));
 					const unreadMentions = yield* view.unreadMentions(canRead, reach, LISTED_ITEMS);
 					const approvals = yield* view.approvals(canRead, reach);
-					return {
+					const waiting = approvals.waiting.slice(0, LISTED_ITEMS);
+					// Public listings stay visible after leaving. Private descriptions and activity do not.
+					const sources = workspaceBots.flatMap((bot) => {
+						const id = botProjects?.get(bot.id);
+						return id && bot.visibility !== "public" ? [id] : [];
+					});
+					const guide = {
 						workspaceId,
 						projects: listedProjects.map(({ project: listed, leadHandle }) => {
 							// A private project's members talk to its lead there, a private bot
 							// included, without reaching it, so its handle is read with the project.
 							if (!leadHandle) throw new Error("A project's lead bot is gone");
+							if (listed.visibility === "private") sources.push(listed.id);
 							return {
 								id: listed.id,
 								name: listed.name,
@@ -99,7 +123,7 @@ export const make = Effect.gen(function* () {
 							pinned: bot.pinned,
 						})),
 						waitingOnYou: {
-							approvals: approvals.waiting.slice(0, LISTED_ITEMS).map((request) => ({
+							approvals: waiting.map((request) => ({
 								bot: request.bot.name,
 								tool: request.call.tool,
 								link: linkTo(approvalPath(workspaceSlug, request.call.id)),
@@ -118,6 +142,7 @@ export const make = Effect.gen(function* () {
 								({ projectId, defaultOfBotId, count }): FailingAutomations[] => {
 									const bot = reachedBots.find((one) => one.id === defaultOfBotId);
 									if (bot) {
+										sources.push(projectId);
 										return [
 											{
 												bot: bot.name,
@@ -129,21 +154,29 @@ export const make = Effect.gen(function* () {
 									const inProject = listedProjects.find(
 										({ project }) => project.id === projectId,
 									)?.project;
-									return inProject
-										? [
-												{
-													project: inProject.name,
-													failing: count,
-													link: linkTo(
-														automationsPagePath({ workspaceSlug, projectSlug: inProject.slug }),
-													),
-												},
-											]
-										: [];
+									if (!inProject) return [];
+									sources.push(projectId);
+									return [
+										{
+											project: inProject.name,
+											failing: count,
+											link: linkTo(
+												automationsPagePath({ workspaceSlug, projectSlug: inProject.slug }),
+											),
+										},
+									];
 								},
 							),
 						},
 					} satisfies Guide;
+					yield* recordTurnSources(principal, {
+						projects: sources,
+						chats: [
+							...unreadMentions.map(({ chatId }) => chatId),
+							...waiting.flatMap(({ chatId }) => (chatId ? [chatId] : [])),
+						],
+					});
+					return guide;
 				}),
 			),
 	});

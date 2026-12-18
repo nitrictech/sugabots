@@ -6,7 +6,7 @@ import { usePanelKeys } from "@/lib/panel-keys.ts";
 import { CloseButton } from "@/ui/patterns/close-button.tsx";
 import { BackButton } from "@/ui/primitives/back-button.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
-import { SectionLabel } from "@/ui/primitives/section-label.tsx";
+import { Heading } from "@/ui/primitives/typography.tsx";
 
 /**
  * The column beside a chat: its Details, or an automation's panel. Only a
@@ -72,23 +72,25 @@ export function SidePanel({
 				<header
 					className={cn(
 						"flex h-14 shrink-0 items-center gap-2 border-border border-b pr-3 pl-4",
-						headerless && (floating ? "md:hidden" : "xl:hidden"),
+						// Floating cards still need a heading above their sections when the chat owns Close.
+						headerless && (floating ? "md:sr-only" : "xl:hidden"),
 						// On a phone, what it shows heads it, so its header is only the round Back.
 						headerless &&
 							"max-md:h-auto max-md:border-b-0 max-md:px-4 max-md:pt-safe-or-3 max-md:pb-2",
 					)}
 				>
 					{headerless && <BackButton onClick={onClose} className="md:hidden" />}
-					<h2
-						className={cn(
-							"m-0 min-w-0 flex-1 truncate font-semibold text-sm text-foreground",
-							headerless && "max-md:sr-only",
-						)}
+					<Heading
+						level={2}
+						variant="toolbar"
+						className={cn("min-w-0 flex-1 truncate", headerless && "max-md:sr-only")}
 					>
 						{label}
-					</h2>
+					</Heading>
 					{actions}
-					<CloseButton onClick={onClose} className={headerless ? "max-md:hidden" : undefined} />
+					{!(floating && headerless) && (
+						<CloseButton onClick={onClose} className={headerless ? "max-md:hidden" : undefined} />
+					)}
 				</header>
 				<FloatingCards value={floating}>{children}</FloatingCards>
 			</aside>
@@ -126,7 +128,7 @@ export function PanelSection({
 		return (
 			<section className={cn("flex flex-col gap-2 px-3.5 py-3", FLOATING_CARD)}>
 				<div className="flex items-center gap-2">
-					<h3 className="m-0 flex-1">
+					<Heading level={3} variant="section" className="flex-1">
 						<button
 							type="button"
 							aria-expanded={!folded}
@@ -141,7 +143,7 @@ export function PanelSection({
 								className={cn("text-muted-foreground transition-transform", folded && "-rotate-90")}
 							/>
 						</button>
-					</h3>
+					</Heading>
 					{!folded && end}
 				</div>
 				{children && !folded && (
@@ -153,9 +155,9 @@ export function PanelSection({
 	return (
 		<section className="flex flex-col gap-2.5 border-border border-t px-5 py-4 max-md:gap-2 max-md:border-t-0 max-md:px-4 max-md:py-2.5">
 			<div className="flex items-center gap-2 max-md:px-1">
-				<SectionLabel headingLevel={3} className="flex-1">
+				<Heading level={3} variant="label" className="flex-1">
 					{title}
-				</SectionLabel>
+				</Heading>
 				{end}
 			</div>
 			{children && (

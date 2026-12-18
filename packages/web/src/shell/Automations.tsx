@@ -1,13 +1,10 @@
 import type { Automation, ListedAutomation } from "@sugabots/contracts";
-import { cn } from "cn";
 import { CircleAlert, RefreshCcw } from "lucide-react";
-import { type ReactElement, type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactElement, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { useAutomationActions, useAutomations } from "@/lib/automations.ts";
 import { useProjectChats, useRefreshAutomationFeed } from "@/lib/chats.ts";
 import { API_DID_NOT_ANSWER, failureMessage } from "@/lib/failure.ts";
-import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import {
-	OwnerLink,
 	ownerLink,
 	ownerName,
 	type ResourceOwner,
@@ -25,22 +22,18 @@ import {
 	RenameAutomationDialog,
 } from "@/screens/AutomationActions.tsx";
 import { buildAutomationCopy } from "@/screens/AutomationEditor.tsx";
-import { automationOutcome, RUN_OUTCOME_LABELS } from "@/screens/AutomationRun.tsx";
-import { OwnerCrumb } from "@/shell/BotCrumb.tsx";
-import { DirectoryBody, Page } from "@/shell/Page.tsx";
+import { automationOutcome, RunStatus } from "@/screens/AutomationRun.tsx";
+import { DirectoryGroup, DirectoryPage, DirectoryRow, DirectoryToolbar } from "@/shell/Page.tsx";
 import { EmptyState } from "@/ui/patterns/empty-state.tsx";
 import { FilterField } from "@/ui/patterns/filter-field.tsx";
 import { Alert, AlertDescription, AlertTitle } from "@/ui/primitives/alert.tsx";
-import { Button, buttonVariants } from "@/ui/primitives/button.tsx";
-import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "@/ui/primitives/empty.tsx";
-import { Item, ItemMedia } from "@/ui/primitives/item.tsx";
-import { Row, Stack } from "@/ui/primitives/layout.tsx";
+import { Empty, EmptyHeader, EmptyTitle } from "@/ui/primitives/empty.tsx";
+import { ItemMedia } from "@/ui/primitives/item.tsx";
+import { Stack } from "@/ui/primitives/layout.tsx";
+import { OverflowFade } from "@/ui/primitives/overflow-fade.tsx";
 import { SpacedText } from "@/ui/primitives/spaced-text.tsx";
-import { Spinner } from "@/ui/primitives/spinner.tsx";
 import { Surface } from "@/ui/primitives/surface.tsx";
 import { Text } from "@/ui/primitives/typography.tsx";
-
-type Loading = "loading" | "failed";
 
 /**
  * Lists a bot's or a project's automations, each with how it stands. One
@@ -65,10 +58,7 @@ export function AutomationsPage({
 	const selected = selectedAutomationId !== undefined || making;
 	return (
 		<>
-			{/* Keep the filter and scroll position when returning from an automation. */}
-			<div className={selected ? "hidden" : "flex min-h-0 min-w-0 flex-1"}>
-				<AutomationListView key={resourceProjectId(owner)} {...directory} />
-			</div>
+			<AutomationListView key={resourceProjectId(owner)} {...directory} hidden={selected} />
 			{selected && <div className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</div>}
 		</>
 	);
@@ -82,7 +72,8 @@ interface RowActions {
 
 interface AutomationDirectoryProps extends RowActions {
 	owner: ResourceOwner;
-	automations: readonly ShownAutomation[] | Loading;
+	automations: readonly ShownAutomation[] | undefined;
+	isError?: boolean;
 	setupFailed?: boolean;
 }
 
@@ -95,11 +86,7 @@ export function useAutomationDirectory(
 	const list = useListedAutomations(owner);
 	const { create, update, remove } = useAutomationActions();
 	const refreshFeed = useRefreshAutomationFeed();
-	const directory: AutomationDirectoryProps = {
-		owner,
-		automations: list.automations ?? (list.isError ? "failed" : "loading"),
-		setupFailed: list.setupFailed,
-	};
+	const directory = { owner, ...list };
 	if (!resourcePermissions(owner).manageAutomations) return directory;
 	return {
 		...directory,
@@ -120,36 +107,44 @@ export function useAutomationDirectory(
 	};
 }
 
-/** The owner stays visible when there is no room for the breadcrumb. */
-export function AutomationListView(directory: AutomationDirectoryProps) {
-	const { owner } = directory;
-	const phone = !useMediaQuery(SIDE_BY_SIDE);
-	return (
-		<Page
-			title={phone ? `${ownerName(owner)}'s automations` : "Automations"}
-			parent={<OwnerCrumb owner={owner} />}
-			place={{ kind: "owner", owner }}
-		>
-			<AutomationDirectory {...directory} />
-		</Page>
-	);
+/** Explain how automations work before the first one has been created. */
+function emptyAutomations(owner: ResourceOwner) {
+	const name = ownerName(owner);
+	return {
+		title: `No automations for ${name} yet`,
+		icon: <RefreshCcw strokeWidth={1.75} />,
+		description: (
+			<>
+				An automation runs on a timetable, or when a webhook or a GitHub event arrives, and posts
+				what it did to its own feed.
+				{!resourcePermissions(owner).manageAutomations && (
+					<> Ask someone who manages {name} to set one up.</>
+				)}
+			</>
+		),
+	};
 }
 
-/** Both lists keep their dialogs outside the filtered rows, since a save can remove its own row. */
-export function AutomationDirectory({
+/** Keep the dialogs outside the filtered rows. A rename or deletion can remove its own row. */
+export function AutomationListView({
 	owner,
 	automations,
+	isError,
 	setupFailed,
+	hidden,
 	besideChat,
 	renameAutomation,
 	duplicateAutomation,
 	deleteAutomation,
 }: AutomationDirectoryProps & {
-	besideChat?: { onNew: () => void; render: (automationId: string) => ReactElement };
+	hidden?: boolean;
+	besideChat?: { add: ReactNode; render: (automationId: string) => ReactElement };
 }) {
 	const [dialog, setDialog] = useState<RowDialog>();
-	const filter = useRef<HTMLDivElement>(null);
-	const loaded = typeof automations === "string" ? [] : automations;
+	const fallback = useRef<HTMLDivElement>(null);
+	const loaded = automations ?? [];
+	const loading = !isError && automations === undefined;
+	const empty = !isError && automations?.length === 0 && emptyAutomations(owner);
 	const search = useSearchFilter(loaded, (row) => [row.automation.name]);
 	// Keep the alphabetical order from the API even for fuzzy matches.
 	const matched = new Set(search.matches);
@@ -168,104 +163,47 @@ export function AutomationDirectory({
 	}
 
 	useEffect(() => {
-		// After a rename or delete the menu button may no longer exist.
 		if (!dialog || dialog.open) return;
+		// The trigger may have gone away. After the last deletion there is only New automation.
 		const frame = requestAnimationFrame(() => {
-			if (document.activeElement === document.body) filter.current?.querySelector("input")?.focus();
+			if (document.activeElement === document.body) {
+				fallback.current?.querySelector<HTMLElement>("input, a, button")?.focus();
+			}
 		});
 		return () => cancelAnimationFrame(frame);
 	}, [dialog]);
 
-	const name = ownerName(owner);
-	const create =
-		resourcePermissions(owner).manageAutomations &&
-		automations !== "loading" &&
-		(besideChat ? (
-			<Button size="sm" onClick={besideChat.onNew}>
-				New automation
-			</Button>
-		) : (
-			<OwnerLink
-				owner={owner}
-				to={{ page: "newAutomation" }}
-				className={buttonVariants({ size: "sm" })}
-			>
-				New automation
-			</OwnerLink>
-		));
-	if (automations.length === 0) {
-		return (
-			<EmptyState
-				title={`No automations for ${name} yet`}
-				page="fill"
-				icon={<RefreshCcw strokeWidth={1.75} />}
-				actions={
-					create && (
-						<>
-							{create}
-							{besideChat && <span>Or ask {name} to set one up.</span>}
-						</>
-					)
-				}
-			>
-				An automation runs on a timetable, or when a webhook or a GitHub event arrives, and posts
-				what it did to its own feed.
-				{!create && <> Ask someone who manages {name} to set one up.</>}
-			</EmptyState>
-		);
-	}
-	return (
-		<DirectoryBody>
-			<Stack gap={4}>
-				<Row justify="between" gap={2} wrap>
-					{/* The page or stage already supplies the accessible heading. */}
-					<Text aria-hidden size="2xl" weight="semibold">
-						Automations
-					</Text>
-					{create}
-				</Row>
-				{loaded.length > 0 && (
-					<div ref={filter}>
-						<FilterField
-							label="Filter automations"
-							value={search.query}
-							onChange={search.setQuery}
-						/>
-					</div>
-				)}
-			</Stack>
-			{automations === "failed" ? (
+	const filter = loaded.length > 0 && (
+		<div ref={fallback}>
+			<FilterField label="Filter automations" value={search.query} onChange={search.setQuery} />
+		</div>
+	);
+	const rows = (
+		<>
+			{isError && (
 				<Alert variant="destructive">
 					<CircleAlert />
 					<AlertTitle>Couldn't load the automations</AlertTitle>
 					<AlertDescription>{API_DID_NOT_ANSWER}</AlertDescription>
 				</Alert>
-			) : automations === "loading" ? (
+			)}
+			{setupFailed && loaded.length > 0 && (
+				<Alert variant="destructive">
+					<AlertTitle>Couldn't load automation settings</AlertTitle>
+					<AlertDescription>{API_DID_NOT_ANSWER}</AlertDescription>
+				</Alert>
+			)}
+			{loaded.length > 0 && search.searching && matched.size === 0 && (
 				<Empty role="status">
 					<EmptyHeader>
-						<EmptyMedia variant="icon">
-							<Spinner />
-						</EmptyMedia>
-						<EmptyTitle>Loading automations…</EmptyTitle>
+						<EmptyTitle>{noMatchesLabel("automations", search.query)}</EmptyTitle>
 					</EmptyHeader>
 				</Empty>
-			) : (
-				<>
-					{setupFailed && (
-						<Alert variant="destructive">
-							<AlertTitle>Couldn't load automation settings</AlertTitle>
-							<AlertDescription>{API_DID_NOT_ANSWER}</AlertDescription>
-						</Alert>
-					)}
-					{search.searching && matched.size === 0 && (
-						<Empty role="status">
-							<EmptyHeader>
-								<EmptyTitle>{noMatchesLabel("automations", search.query)}</EmptyTitle>
-							</EmptyHeader>
-						</Empty>
-					)}
-					<ul className={matched.size === 0 ? "hidden" : "flex flex-col gap-1"}>
-						{automations.map((row) => (
+			)}
+			{loaded.length > 0 && (
+				<div hidden={matched.size === 0}>
+					<DirectoryGroup>
+						{loaded.map((row) => (
 							<AutomationRow
 								key={row.automation.id}
 								row={row}
@@ -279,8 +217,54 @@ export function AutomationDirectory({
 								duplicateAutomation={duplicateAutomation}
 							/>
 						))}
-					</ul>
-				</>
+					</DirectoryGroup>
+				</div>
+			)}
+		</>
+	);
+
+	const wrapEmptyAction = (action: ReactNode) => <div ref={fallback}>{action}</div>;
+	return (
+		<>
+			{besideChat ? (
+				<Stack gap={4} className="min-h-0 flex-1 overflow-y-auto">
+					{loading ? (
+						<Text role="status" align="center" tone="muted" size="sm">
+							Loading automations…
+						</Text>
+					) : empty ? (
+						<EmptyState
+							title={empty.title}
+							icon={empty.icon}
+							actions={besideChat.add && wrapEmptyAction(besideChat.add)}
+						>
+							{empty.description}
+						</EmptyState>
+					) : (
+						<>
+							<DirectoryToolbar actions={besideChat.add}>{filter}</DirectoryToolbar>
+							{rows}
+						</>
+					)}
+				</Stack>
+			) : (
+				<DirectoryPage
+					hidden={hidden}
+					title="Automations"
+					place={{ kind: "owner", owner }}
+					loading={loading}
+					empty={empty}
+					toolbar={filter}
+					add={
+						resourcePermissions(owner).manageAutomations && {
+							label: "New automation",
+							render: ownerLink(owner, { page: "newAutomation" }),
+							wrap: empty ? wrapEmptyAction : undefined,
+						}
+					}
+				>
+					{rows}
+				</DirectoryPage>
 			)}
 			{dialog?.action === "rename" && renameAutomation && (
 				<RenameAutomationDialog
@@ -302,7 +286,7 @@ export function AutomationDirectory({
 					onDelete={() => deleteAutomation(dialog.automation.id)}
 				/>
 			)}
-		</DirectoryBody>
+		</>
 	);
 }
 
@@ -371,11 +355,12 @@ interface RowDialog {
 	opening: number;
 }
 
+// A screen reader announces the entire description, even when the row shows only two lines.
+const MAX_INSTRUCTION_EXCERPT = 180;
+
 /**
- * An automation: its name, and whether it runs and when; while it is failing,
- * why. Its name is bolder while a message in its feed that the viewer hasn't
- * read mentions them. The whole row is `render`. Its ⋯ stays a separate
- * keyboard stop, and why its Duplicate failed shows under the row.
+ * A link to an automation and a separate menu for changes. The name is bolder
+ * when an unread message in its feed mentions the viewer.
  */
 function AutomationRow({
 	row,
@@ -393,6 +378,7 @@ function AutomationRow({
 }) {
 	// Keep an in-flight copy and its error even when the filter hides this row.
 	const duplicating = useSaving();
+	const instructionsId = useId();
 	if (!visible) return null;
 	const { definition } = row;
 	const actions = definition && (onRename || duplicateAutomation || onDelete) && (
@@ -423,51 +409,50 @@ function AutomationRow({
 				? "Its last run failed"
 				: undefined;
 	const why = problem && lastRun?.state === "failed" ? lastRun.error : undefined;
-	// Paused after failures is what the problem under it says.
-	const details = [
-		outcome === "pausedAfterFailures" ? undefined : RUN_OUTCOME_LABELS[outcome],
-		when,
-	].filter((part) => part !== undefined);
+	const instructions = definition?.instructions.trim();
 	return (
-		<li>
-			<div className="relative">
-				<Item size="xs" render={render} className="flex-nowrap">
-					<Row gap={3} className={cn("min-w-0 flex-1", actions && "me-9")}>
-						<ItemMedia variant="icon">
-							<Surface variant="muted" padding={2} radius="md" aria-hidden>
-								<RefreshCcw />
-							</Surface>
-						</ItemMedia>
-						<Stack gap={0.5} className="min-w-0 flex-1">
-							<Text weight={row.mentionsYou ? "semibold" : "medium"} className="wrap-anywhere">
-								{row.automation.name}
-								{row.mentionsYou && <span className="sr-only">, mentions you</span>}
-							</Text>
-							{details.length > 0 && (
-								<Text tone="muted" size="xs" className="wrap-anywhere">
-									<SpacedText parts={details} />
-								</Text>
-							)}
-							{problem && (
-								<Text tone="destructive" size="xs" className="wrap-anywhere">
-									<SpacedText parts={[problem, why]} />
-								</Text>
-							)}
-						</Stack>
-					</Row>
-				</Item>
-				{actions && (
-					<div className="absolute inset-y-0 end-0 flex w-11 items-center justify-center">
-						{actions}
-					</div>
-				)}
-			</div>
-			{/* Outside the row's link, so it isn't read as part of the automation. */}
-			{duplicating.failure !== undefined && (
-				<Alert variant="destructive" className="mt-1">
-					{failureMessage(duplicating.failure)}
-				</Alert>
-			)}
-		</li>
+		<DirectoryRow
+			render={render}
+			aria-describedby={instructions ? instructionsId : undefined}
+			icon={
+				<ItemMedia variant="icon">
+					<Surface variant="muted" padding={2} radius="md" aria-hidden>
+						<RefreshCcw />
+					</Surface>
+				</ItemMedia>
+			}
+			name={
+				row.mentionsYou ? (
+					<Text weight="semibold">
+						{row.automation.name}
+						<span className="sr-only">, mentions you</span>
+					</Text>
+				) : (
+					row.automation.name
+				)
+			}
+			details={
+				<>
+					{when && <Text className="block">{when}</Text>}
+					{instructions && (
+						<Text id={instructionsId} aria-hidden>
+							<OverflowFade as="span" lines={2}>
+								{instructions.length > MAX_INSTRUCTION_EXCERPT
+									? `${instructions.slice(0, MAX_INSTRUCTION_EXCERPT).trimEnd()}…`
+									: instructions}
+							</OverflowFade>
+						</Text>
+					)}
+					{problem && (
+						<Text tone="destructive" className="block">
+							<SpacedText parts={[problem, why]} />
+						</Text>
+					)}
+				</>
+			}
+			status={<RunStatus outcome={outcome} />}
+			actions={actions}
+			error={duplicating.failure === undefined ? undefined : failureMessage(duplicating.failure)}
+		/>
 	);
 }

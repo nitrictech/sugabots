@@ -459,9 +459,7 @@ export const ProjectOpensNewChat = meta.story({
 	},
 	render: () => <StoryApp path={`/${storyWorkspace.slug}/projects/${revenue.slug}`} />,
 	play: async ({ canvas, userEvent }) => {
-		await expect(
-			await canvas.findByRole("heading", { name: `Start a chat in ${revenue.name}` }),
-		).toBeVisible();
+		await expect(await canvas.findByText(`Start a chat in ${revenue.name}`)).toBeVisible();
 		await expect(
 			await canvas.findByRole("group", { name: /Gary Lum.*Growth Desk.*Lead Researcher/ }),
 		).toBeVisible();
@@ -551,9 +549,7 @@ export const ProjectChatEmpty = meta.story({
 	),
 	play: async ({ canvas }) => {
 		const log = await canvas.findByRole("log", { name: "Chat messages" });
-		await expect(
-			await within(log).findByRole("heading", { name: "Planning", level: 2 }),
-		).toBeVisible();
+		await expect(await canvas.findByRole("heading", { name: "Planning", level: 1 })).toBeVisible();
 		await expect(within(log).getByText(`In ${revenue.name}`)).toBeVisible();
 	},
 });
@@ -727,7 +723,7 @@ export const RunOpenedFromNotification = meta.story({
 	render: () => <StoryApp path={`/${storyWorkspace.slug}/chats/${failingAutomation.runs[0]}`} />,
 	play: async ({ canvas }) => {
 		await expect(
-			await canvas.findByRole("heading", { level: 2, name: "Overnight outbound" }),
+			await canvas.findByRole("heading", { level: 1, name: "Overnight outbound" }),
 		).toBeVisible();
 		await expect(canvas.queryByText(/Overnight outbound - /)).toBeNull();
 		const log = await canvas.findByRole("log", { name: "Chat messages" });

@@ -60,6 +60,7 @@ const DETAILS_FACE_PX = 88;
  */
 export function DetailsPanel({
 	bot,
+	chatTitle,
 	chatId,
 	contents,
 	onOpenAutomations,
@@ -67,6 +68,8 @@ export function DetailsPanel({
 	onClose,
 }: {
 	bot: Bot;
+	/** Show the full chat name here when the phone header has to truncate it. */
+	chatTitle?: string;
 	chatId: string;
 	/** Who is in the chat, and the files shared in it. */
 	contents: ChatContents;
@@ -89,8 +92,13 @@ export function DetailsPanel({
 						<BotAvatar color={bot.color} eyes={bot.eyes} shape={bot.shape} size={DETAILS_FACE_PX} />
 						<Stack gap={1} className="w-full">
 							<Heading level={3} align="center" className="wrap-anywhere">
-								{bot.name}
+								{chatTitle || bot.name}
 							</Heading>
+							{chatTitle && chatTitle !== bot.name && (
+								<Text align="center" size="sm" className="wrap-anywhere">
+									{bot.name}
+								</Text>
+							)}
 							<Text align="center" size="sm" tone="muted" className="wrap-anywhere">
 								{bot.model ? <ModelName modelId={bot.model} /> : "No model chosen"}
 							</Text>

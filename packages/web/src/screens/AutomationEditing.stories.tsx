@@ -350,6 +350,35 @@ export const WithARoutine = meta.story({
 	},
 });
 
+/** Beside the feed, Instructions opens the editor and has the same level as Routines and Triggers. */
+export const BesideTheFeed = meta.story({
+	render: () => (
+		<StoryApp
+			path={`/${storyWorkspace.slug}/bots/${growthDesk.handle}/chats/${feedId(overnight)}`}
+		/>
+	),
+	play: async ({ canvas, userEvent }) => {
+		await canvas.findByRole("log", { name: "Chat messages" });
+		const details = canvas.getByRole("button", { name: /^Details\b/ });
+		if (details.getAttribute("aria-pressed") !== "true") await userEvent.click(details);
+		const instructions = await canvas.findByRole("region", { name: "Instructions" });
+		const edit = within(instructions).getByRole("button", { name: "Edit instructions" });
+		await expect(edit).toBeVisible();
+		await expect(within(instructions).queryByRole("button", { name: "Show more" })).toBeNull();
+		for (const name of ["Instructions", "Routines", "Triggers"]) {
+			await expect(canvas.getByRole("heading", { name, level: 3 })).toBeVisible();
+		}
+		edit.focus();
+		await userEvent.keyboard("{Enter}");
+		const dialog = await screen.findByRole("dialog", { name: "Instructions" });
+		await expect(within(dialog).getByRole("textbox", { name: "Instructions" })).toHaveValue(
+			overnight.automation.instructions,
+		);
+		await userEvent.keyboard("{Escape}");
+		await waitFor(() => expect(edit).toHaveFocus());
+	},
+});
+
 /** A routine opens in a dialog: when it runs, the note saying so in its time zone, Save and Remove. */
 export const Trigger = meta.story({
 	render: () => <StoryApp path={feedPath(overnight)} />,
@@ -928,7 +957,9 @@ export const PhoneNewAutomation = meta.story({
 		<StoryApp path={`/${storyWorkspace.slug}/bots/${accountManager.handle}/automations/new`} />
 	),
 	play: async ({ canvas, userEvent }) => {
-		await expect(await canvas.findByRole("link", { name: "Automations" })).toBeInTheDocument();
+		await expect(
+			await canvas.findByRole("link", { name: "Back to Automations" }),
+		).toBeInTheDocument();
 		await expect(
 			await canvas.findByRole("heading", { name: "New automation" }),
 		).toBeInTheDocument();

@@ -30,7 +30,7 @@ import { ActionForbidden, ResourceHidden } from "@sugabots/contracts/errors/proo
 import type { ModelNotEnabled } from "@sugabots/contracts/errors/providers";
 import { Context, Effect, Layer } from "effect";
 import type { Actor } from "../../authorization/permissions.ts";
-import { type FenceRefusal, holdTurnOf } from "../../chats/turns/turns.ts";
+import { type FenceRefusal, holdTurnOf, recordTurnSources } from "../../chats/turns/turns.ts";
 import { ProjectComputers } from "../../computers/project-computers.ts";
 import { serviceOperations, Transaction, transaction } from "../../database/database.ts";
 import { Audience } from "../../database/events/audience.ts";
@@ -159,7 +159,10 @@ export interface Interface {
 		canRead: CanReadWorkspace<P, W>,
 	) => Effect.Effect<Bot, ResourceHidden>;
 	/** The workspace's system bots, with the model each runs on. */
-	readonly systemBots: <P, W>(canRead: CanReadWorkspace<P, W>) => Effect.Effect<SystemBot[]>;
+	readonly systemBots: <P, W>(
+		member: IsMember<P>,
+		canRead: CanReadWorkspace<P, W>,
+	) => Effect.Effect<SystemBot[]>;
 	/** Points a system bot at a model the workspace offers. */
 	readonly setSystemBotModel: <P, W>(
 		canManage: CanManageWorkspace<P, W>,
@@ -382,7 +385,14 @@ export const make = Effect.gen(function* () {
 							});
 						}),
 					);
-					return yield* shown(botId, viewerOf(reach));
+					const pinnedBot = yield* shown(botId, viewerOf(reach));
+					// The result includes the bot’s instructions, even when unpinning.
+					if (reach.facts.defaultProject) {
+						yield* recordTurnSources(approved.principal.value, {
+							projects: [reach.facts.defaultProject],
+						});
+					}
+					return pinnedBot;
 				}),
 			),
 
@@ -404,7 +414,7 @@ export const make = Effect.gen(function* () {
 				),
 			),
 
-		systemBots: (canRead) =>
+		systemBots: (_member, canRead) =>
 			operation("systemBots", systemBots(canRead.inWorkspace.workspace.value)),
 
 		setSystemBotModel: (canManage, key, model) =>

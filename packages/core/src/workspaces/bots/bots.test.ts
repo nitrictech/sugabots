@@ -98,7 +98,7 @@ describe.skipIf(!process.env.DATABASE_URL)("administering bots", () => {
 					),
 					unimplemented(Membership.Service),
 					unimplemented(Turns.ApprovalWithdrawals.Service, {
-						afterDeletionStarts: () => Effect.void,
+						afterAccessChange: () => Effect.void,
 					}),
 					unimplemented(Projects.Service),
 					unimplemented(ProjectComputers.Service, {

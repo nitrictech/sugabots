@@ -4,10 +4,12 @@ import { RefreshCcw } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { useOpenAutomationFeed } from "@/lib/chats.ts";
 import { automationBesideChatLink } from "@/lib/links.ts";
+import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import { usePanelKeys } from "@/lib/panel-keys.ts";
-import { AutomationDirectory, useAutomationDirectory } from "@/shell/Automations.tsx";
+import { AutomationListView, useAutomationDirectory } from "@/shell/Automations.tsx";
 import { Stage, StageBack, StageClose, type StageParent } from "@/shell/Stage.tsx";
 import { EmptyState } from "@/ui/patterns/empty-state.tsx";
+import { PageAddButton } from "@/ui/primitives/page-actions.tsx";
 import { Surface } from "@/ui/primitives/surface.tsx";
 import { Text } from "@/ui/primitives/typography.tsx";
 import { NewAutomationPage } from "./AutomationEditor.tsx";
@@ -73,6 +75,7 @@ export function AutomationsStage({
 			>
 				<div className="-mx-6 min-h-0 flex-1 overflow-y-auto max-md:-mx-3">
 					<NewAutomationPage
+						headingLevel={3}
 						owner={{ bot }}
 						onCancel={() => onViewChange({ kind: "list" })}
 						onCreated={(automation) =>
@@ -84,29 +87,54 @@ export function AutomationsStage({
 		);
 	}
 	return (
-		<Stage key="list" label={title} icon={mark} title={title} onClose={onClose} bare>
-			<div className="tab-bar-clearance min-h-0 flex-1 overflow-y-auto">
-				<AutomationsBesideChat key={bot.defaultProjectId} bot={bot} onViewChange={onViewChange} />
-			</div>
-		</Stage>
+		<AutomationsBesideChat
+			key={bot.defaultProjectId}
+			title={title}
+			icon={mark}
+			bot={bot}
+			onViewChange={onViewChange}
+			onClose={onClose}
+		/>
 	);
 }
 
 function AutomationsBesideChat({
+	title,
+	icon,
 	bot,
 	onViewChange,
-}: Pick<AutomationsStageProps, "bot" | "onViewChange">) {
+	onClose,
+}: Pick<AutomationsStageProps, "bot" | "onViewChange" | "onClose"> & {
+	title: string;
+	icon: ReactNode;
+}) {
 	const directory = useAutomationDirectory({ bot }, (automationId) =>
 		onViewChange({ kind: "automation", automationId }),
 	);
+	const phone = !useMediaQuery(SIDE_BY_SIDE);
+	const empty = !directory.isError && directory.automations?.length === 0;
+	const add = bot.permissions.resources.manageAutomations &&
+		(directory.isError || directory.automations) && (
+			<PageAddButton empty={empty} onClick={() => onViewChange({ kind: "new" })}>
+				New automation
+			</PageAddButton>
+		);
 	return (
-		<AutomationDirectory
-			{...directory}
-			besideChat={{
-				onNew: () => onViewChange({ kind: "new" }),
-				render: (automationId) => <Link {...automationBesideChatLink(automationId)} />,
-			}}
-		/>
+		<Stage
+			label={title}
+			icon={icon}
+			title={title}
+			actions={phone && !empty && add}
+			onClose={onClose}
+		>
+			<AutomationListView
+				{...directory}
+				besideChat={{
+					add: (!phone || empty) && add,
+					render: (automationId) => <Link {...automationBesideChatLink(automationId)} />,
+				}}
+			/>
+		</Stage>
 	);
 }
 

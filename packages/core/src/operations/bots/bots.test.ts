@@ -62,6 +62,14 @@ describe("the bots operations, beyond who may call them", () => {
 				.where(eq(bot.id, a.personal.id)),
 		);
 		const list = (principal: Principal) => call(principal, "bots.list", { workspace: a.workspace });
+		expect(await list(who.adminsAssistant)).not.toContainEqual(
+			expect.objectContaining({ id: a.personal.id }),
+		);
+		expect(
+			await operationOutcome(call, who.adminsAssistant, "connectors.list", {
+				projectId: a.personal.defaultProject,
+			}),
+		).toBe("ResourceHidden");
 		const shown = (await list(who.admin)).find(({ id }) => id === a.personal.id);
 		expect(shown).toMatchObject({
 			id: a.personal.id,

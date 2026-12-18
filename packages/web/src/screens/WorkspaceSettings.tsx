@@ -11,7 +11,6 @@ import { useState } from "react";
 import { failureMessage } from "@/lib/failure.ts";
 import { settingsSectionLink } from "@/lib/links.ts";
 import { useLivelinessChoice } from "@/lib/liveliness.tsx";
-import { SETTINGS_BESIDE, useMediaQuery } from "@/lib/media.ts";
 import { gravatarUrl, memberInitials } from "@/lib/member-avatar.ts";
 import { formatCount } from "@/lib/name-list.ts";
 import { type SettingsLocation, sectionOf } from "@/lib/open-settings.ts";
@@ -196,7 +195,7 @@ function GeneralSettings({
 
 	return (
 		<SettingsPage
-			title="General"
+			title="Workspace settings"
 			description={workspaceSummary(memberships?.length, projects?.length)}
 		>
 			<SettingsGroup>
@@ -279,19 +278,18 @@ function AccountSettings() {
 	const updateName = useUpdateName();
 	const { mode, setMode, lightTheme, setLightTheme, darkTheme, setDarkTheme } = useTheme();
 	const [liveliness, setLiveliness] = useLivelinessChoice();
-	const openedFromCard = !useMediaQuery(SETTINGS_BESIDE);
 	const signedIn = session.member;
 	if (!signedIn) return null;
 
 	return (
 		<SettingsPage
+			title="Your settings"
 			hero={
 				<Avatar size="lg">
 					<AvatarImage src={signedIn.image ?? gravatarUrl(signedIn.email)} alt="" />
 					<AvatarFallback>{memberInitials(signedIn.name)}</AvatarFallback>
 				</Avatar>
 			}
-			title={signedIn.name}
 			description={<Text className="break-all">{signedIn.email}</Text>}
 		>
 			<SettingsGroup label="Account">
@@ -303,13 +301,11 @@ function AccountSettings() {
 					onCommit={(name) => updateName.mutateAsync(name)}
 				/>
 				{/* The side navigation already links to Notifications on wide screens. */}
-				{openedFromCard && (
-					<SettingsRow
-						label="Notifications"
-						chevron
-						render={<Link {...settingsSectionLink("notifications")} />}
-					/>
-				)}
+				<SettingsRow
+					label="Notifications"
+					chevron
+					render={<Link {...settingsSectionLink("notifications")} className="lg:hidden" />}
+				/>
 			</SettingsGroup>
 			<SettingsGroup label="Appearance">
 				<SettingsChoiceRow label="Mode" options={modes} value={mode} onChange={setMode} />

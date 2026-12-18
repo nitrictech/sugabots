@@ -2,6 +2,7 @@ import type { ListedWrittenFile } from "@sugabots/contracts";
 import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { filesContracts } from "@sugabots/contracts/operations/files";
 import { Effect } from "effect";
+import { recordTurnSources } from "../../chats/turns/turns.ts";
 import { Files } from "../../files/files.ts";
 import { approvalRule, proveApproved } from "../../proofs/approved.ts";
 import { named } from "../../proofs/proof.ts";
@@ -60,6 +61,7 @@ export const readWritten = defineOperation(
 							file,
 						);
 						const written = yield* files.readWritten(reach, approved);
+						yield* recordTurnSources(principal.value, { projects: [reach.project.id] });
 						return {
 							status: "found" as const,
 							...listing(written),

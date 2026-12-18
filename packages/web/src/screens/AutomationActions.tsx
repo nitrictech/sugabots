@@ -44,7 +44,7 @@ export function AutomationActions({
 				label="Automation actions"
 				aria-label={label}
 				shape="square"
-				className="after:absolute after:inset-0"
+				size="icon-lg"
 				render={<DropdownMenuTrigger />}
 			>
 				<Ellipsis aria-hidden />

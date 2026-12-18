@@ -127,12 +127,23 @@ describe.skipIf(!process.env.DATABASE_URL)("chat files, against Postgres", () =>
 		expect(read).toMatchObject(written);
 	});
 
-	it("finds the files kept as tool calls' results by call", async () => {
+	it("withholds a tool result from a revoked turn even with its file id", async () => {
 		const { chatId, botId } = await aChat();
 		const toolCallId = await aToolCall(chatId, botId);
 		const result = await files.write({ chatId, toolCallId, content: text("long result") });
 
 		expect(await files.resultFiles(chatId)).toEqual(new Map([[toolCallId, result.id]]));
+
+		await onDatabase((db) =>
+			db
+				.update(turn)
+				.set({ status: "cancelled", endRequested: "lost_reach" })
+				.where(eq(turn.chatId, chatId)),
+		);
+		expect(await files.resultFiles(chatId)).toEqual(new Map());
+		await expect(files.read({ chatId, fileId: result.id })).rejects.toBeInstanceOf(
+			ChatFileStore.FileNotFound,
+		);
 	});
 
 	it("reads a file only from its own chat", async () => {
