@@ -52,10 +52,12 @@ export interface PlacedAutomation {
  * shown there.
  */
 export function NewAutomationPage({
+	headingLevel,
 	owner,
 	onCancel,
 	onCreated,
 }: {
+	headingLevel?: 2 | 3;
 	/** The bot or project it is made for, whose automations it was begun from. */
 	owner: ResourceOwner;
 	onCancel: () => void;
@@ -94,7 +96,6 @@ export function NewAutomationPage({
 
 	return (
 		<SettingsPage
-			title={name.trim() || "New automation"}
 			description={
 				runner
 					? `Something ${runner.name} does without being asked. Set it up, then create it.`
@@ -120,6 +121,7 @@ export function NewAutomationPage({
 			/>
 			{(["routines", "triggers"] as const).map((section) => (
 				<TriggersGroup
+					headingLevel={headingLevel}
 					key={section}
 					section={section}
 					triggers={listed}

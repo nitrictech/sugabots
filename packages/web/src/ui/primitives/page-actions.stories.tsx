@@ -1,7 +1,7 @@
 import { expect, fn, screen, waitFor } from "storybook/test";
 import preview from "#storybook/preview";
 import { Row } from "./layout.tsx";
-import { PageAddButton, PageBackBar, PageBackLink } from "./page-actions.tsx";
+import { PageAddButton, PageBackLink } from "./page-actions.tsx";
 
 const submitted = fn();
 
@@ -20,12 +20,10 @@ export const BackAndAdd = meta.story({
 				submitted();
 			}}
 		>
-			<PageBackBar>
-				<Row justify="between" className="w-full">
-					<PageBackLink {...args} />
-					<PageAddButton onClick={fn()}>New project</PageAddButton>
-				</Row>
-			</PageBackBar>
+			<Row justify="between" className="w-full">
+				<PageBackLink {...args} />
+				<PageAddButton onClick={fn()}>New project</PageAddButton>
+			</Row>
 		</form>
 	),
 	play: async ({ args, canvas, userEvent }) => {
@@ -39,11 +37,7 @@ export const BackAndAdd = meta.story({
 
 /** Adding on a page of its own: a link, so the member can open it in another tab. */
 export const AddLink = meta.story({
-	render: () => (
-		<PageBackBar>
-			<PageAddButton render={<a href="#new-connector" />}>Add connector</PageAddButton>
-		</PageBackBar>
-	),
+	render: () => <PageAddButton render={<a href="#new-connector" />}>Add connector</PageAddButton>,
 	play: async ({ canvas }) => {
 		await expect(canvas.getByRole("link", { name: "Add connector" })).toHaveAttribute(
 			"href",
@@ -55,11 +49,7 @@ export const AddLink = meta.story({
 /** On a phone, the plus alone, which names itself in a tooltip as an icon button does. */
 export const AddOnAPhone = meta.story({
 	globals: { viewport: { value: "iphone12", isRotated: false } },
-	render: () => (
-		<PageBackBar>
-			<PageAddButton render={<a href="#new-connector" />}>Add connector</PageAddButton>
-		</PageBackBar>
-	),
+	render: () => <PageAddButton render={<a href="#new-connector" />}>Add connector</PageAddButton>,
 	play: async ({ canvas, userEvent }) => {
 		await userEvent.hover(canvas.getByRole("link", { name: "Add connector" }));
 		// The link's own hidden label, and the tooltip's.
@@ -69,11 +59,7 @@ export const AddOnAPhone = meta.story({
 
 /** Render the destination as a link so the member can open it in another tab. */
 export const ParentLink = meta.story({
-	render: () => (
-		<PageBackBar compact>
-			<PageBackLink compact label="Settings" render={<a href="#settings" />} />
-		</PageBackBar>
-	),
+	render: () => <PageBackLink compact label="Settings" render={<a href="#settings" />} />,
 	play: async ({ canvas }) => {
 		await expect(canvas.getByRole("link", { name: "Settings" })).toHaveAttribute(
 			"href",

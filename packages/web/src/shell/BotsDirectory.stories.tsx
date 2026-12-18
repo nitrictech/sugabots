@@ -32,11 +32,11 @@ export const SeveralAssistants = meta.story({
 	},
 	render: () => <StoryApp path={`/${storyWorkspace.slug}/bots`} />,
 	play: async ({ canvas }) => {
-		const yours = await canvas.findByRole("region", { name: "Yours" });
-		const names = within(yours)
-			.getAllByRole("link")
-			.map((link) => link.textContent);
-		await expect(names).toEqual([chief.name, deputy.name]);
+		const yours = await canvas.findByRole("list", { name: "Yours" });
+		const links = within(yours).getAllByRole("link");
+		await expect(links).toHaveLength(2);
+		await expect(links[0]).toHaveTextContent(chief.name);
+		await expect(links[1]).toHaveTextContent(deputy.name);
 		await expect(
 			within(yours).getByRole("button", { name: "New Personal Assistant" }),
 		).toBeVisible();
@@ -57,7 +57,7 @@ export const AssistantCreationErrorOnPhone = meta.story({
 	},
 	render: () => <StoryApp path={`/${storyWorkspace.slug}/bots`} />,
 	play: async ({ canvas, userEvent }) => {
-		await expect(await canvas.findByText("You have no Personal Assistant")).toBeVisible();
+		await canvas.findByRole("heading", { level: 1, name: "No bots yet" });
 		const create = canvas.getByRole("button", { name: "New Personal Assistant" });
 		const { width, height } = create.getBoundingClientRect();
 		await expect(Math.min(width, height)).toBeGreaterThanOrEqual(44);

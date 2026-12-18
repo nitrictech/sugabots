@@ -17,7 +17,7 @@ import {
 	type WorkspaceModelsResponse,
 } from "@sugabots/contracts";
 import { ProviderLogo } from "@sugabots/provider-logos";
-import { Link, useRouter } from "@tanstack/react-router";
+import { useRouter } from "@tanstack/react-router";
 import { cn } from "cn";
 import {
 	Brain,
@@ -40,7 +40,7 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { useBackToLinkedPage, useLeave } from "@/lib/back-navigation.ts";
+import { useLeave } from "@/lib/back-navigation.ts";
 import { useBots, useModels } from "@/lib/bots.ts";
 import { failureMessage } from "@/lib/failure.ts";
 import { settingsSectionLink } from "@/lib/links.ts";
@@ -94,7 +94,6 @@ import { Switch } from "@/ui/primitives/switch.tsx";
 import { TitleTag } from "@/ui/primitives/title-tag.tsx";
 import { ModelChoiceList } from "./ModelChoiceList.tsx";
 import { ProviderSignInRow } from "./ProviderSignIn.tsx";
-import { PageBack } from "./page-back.tsx";
 import { ProviderFieldRow, savedKeyMask, valueText } from "./provider-field-row.tsx";
 
 /*
@@ -336,14 +335,16 @@ export function ProviderSettings({ providerId }: { providerId: string }) {
 	const provider = providers.data?.find((one) => one.id === providerId);
 	if (!provider) {
 		return (
-			<EmptyState
-				page="min"
-				title={providers.error ? "Couldn't load this provider" : "Provider not found"}
-			>
-				{providers.error
-					? failureMessage(providers.error)
-					: "It may have been disconnected. Its models are no longer offered."}
-			</EmptyState>
+			<SettingsPage title="Provider">
+				<EmptyState
+					page="min"
+					title={providers.error ? "Couldn't load this provider" : "Provider not found"}
+				>
+					{providers.error
+						? failureMessage(providers.error)
+						: "It may have been disconnected. Its models are no longer offered."}
+				</EmptyState>
+			</SettingsPage>
 		);
 	}
 	return <ProviderPage key={provider.id} provider={provider} />;
@@ -427,10 +428,8 @@ function ProviderPage({ provider }: { provider: ModelProvider }) {
 
 	return (
 		<SettingsPage
-			back={<BackToModels />}
-			backOnWide
-			hero={<ProviderTile name={provider.name} builtIn={provider.builtIn} size={44} />}
 			title={provider.name}
+			hero={<ProviderTile name={provider.name} builtIn={provider.builtIn} size={44} />}
 			description={
 				<SpacedText
 					parts={[
@@ -519,18 +518,6 @@ function ProviderPage({ provider }: { provider: ModelProvider }) {
 			/>
 		</SettingsPage>
 	);
-}
-
-export function BackToModels() {
-	const backToModels = useBackToLinkedPage();
-	const back = (
-		<Link
-			{...settingsSectionLink("providers")}
-			aria-label="Back to Models"
-			onClick={backToModels}
-		/>
-	);
-	return <PageBack label="Models" render={back} />;
 }
 
 /**
@@ -1431,6 +1418,7 @@ function MoveBotsDialog({
 						{hasBots && (
 							<DialogFormScroll height="picker-tall">
 								<ModelChoiceList
+									headingLevel={3}
 									models={shown}
 									chosen={chosen}
 									onChoose={setPicked}

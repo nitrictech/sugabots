@@ -5,7 +5,6 @@ import { useLeave } from "@/lib/back-navigation.ts";
 import { API_DID_NOT_ANSWER } from "@/lib/failure.ts";
 import { botAutomationsLink } from "@/lib/links.ts";
 import {
-	ownerLink,
 	ownerName,
 	type ResourceOwner,
 	resourcePermissions,
@@ -13,14 +12,12 @@ import {
 	useNavigateToOwnerPage,
 } from "@/lib/resource-owner.tsx";
 import { useListedAutomations } from "@/shell/Automations.tsx";
-import { OwnerPageCrumb } from "@/shell/BotCrumb.tsx";
-import { PageHeader } from "@/shell/Page.tsx";
+import { Page } from "@/shell/Page.tsx";
 import { EmptyState } from "@/ui/patterns/empty-state.tsx";
 import { SettingsGroup, SettingsRow } from "@/ui/patterns/settings-page.tsx";
 import { RowValue } from "@/ui/primitives/list-row.tsx";
 import { NewAutomationPage } from "./AutomationEditor.tsx";
 import { AutomationPanel } from "./AutomationPanel.tsx";
-import { PageBack } from "./page-back.tsx";
 
 /*
  * Making automations among a bot's or a project's pages rather than in
@@ -38,35 +35,26 @@ export function NewAutomation({ owner }: { owner: ResourceOwner }) {
 	const cancel = () => {
 		leave(() => void navigateToOwnerPage(owner, { page: "home" }, { replace: true }));
 	};
-	if (!resourcePermissions(owner).manageAutomations) {
-		return (
-			<EmptyState title="No automation can be made here">
-				Only members who manage {ownerName(owner)} can make one.
-			</EmptyState>
-		);
-	}
 	return (
-		<div className="tab-bar-clearance min-h-0 flex-1 overflow-y-auto">
-			<BackToAutomations owner={owner} />
-			<div className="max-md:hidden">
-				<PageHeader
-					title="New automation"
-					parent={<OwnerPageCrumb owner={owner} page="automations" />}
-					place={{ kind: "owner", owner }}
+		<Page title="New automation" place={{ kind: "owner", owner, under: "automations" }}>
+			{!resourcePermissions(owner).manageAutomations ? (
+				<EmptyState title="No automation can be made here">
+					Only members who manage {ownerName(owner)} can make one.
+				</EmptyState>
+			) : (
+				<NewAutomationPage
+					owner={owner}
+					onCancel={cancel}
+					onCreated={(automation) =>
+						void navigateToOwnerPage(
+							owner,
+							{ page: "automation", automationId: automation.id },
+							{ replace: true },
+						)
+					}
 				/>
-			</div>
-			<NewAutomationPage
-				owner={owner}
-				onCancel={cancel}
-				onCreated={(automation) =>
-					void navigateToOwnerPage(
-						owner,
-						{ page: "automation", automationId: automation.id },
-						{ replace: true },
-					)
-				}
-			/>
-		</div>
+			)}
+		</Page>
 	);
 }
 
@@ -88,44 +76,33 @@ export function AutomationSetup({
 	const listed = useListedAutomations(owner).automations?.find(
 		(row) => row.automation.id === automationId,
 	);
-	if (automations.isPending) return null;
 	const automation = automations.data?.find((one) => one.id === automationId);
-	if (!automation) {
-		return (
-			<EmptyState
-				title={automations.isError ? "Couldn't load this automation" : "Automation not found"}
-			>
-				{automations.isError ? API_DID_NOT_ANSWER : "It may have been removed."}
-			</EmptyState>
-		);
-	}
 	return (
-		<div className="group/automation flex min-h-0 flex-1 flex-col">
-			<BackToAutomations owner={owner} />
-			<AutomationPanel
-				owner={owner}
-				chatId={listed?.chat?.id}
-				standing={{
-					id: automation.id,
-					projectId: automation.projectId,
-					state: automation.state,
-					pausedAfterFailures: automation.pausedAfterFailures,
-				}}
-				onClose={undefined}
-			/>
-		</div>
-	);
-}
-
-/** On a phone, where the automation covers the list, the way back to the owner's automations. */
-function BackToAutomations({ owner }: { owner: ResourceOwner }) {
-	return (
-		<PageBack
-			compact
-			label="Automations"
-			render={ownerLink(owner, { page: "automations" })}
-			className="group-has-[[data-page-back]]/automation:hidden md:hidden"
-		/>
+		<section aria-label="Automation" className="flex min-h-0 min-w-0 flex-1 flex-col">
+			{automation ? (
+				<AutomationPanel
+					owner={owner}
+					chatId={listed?.chat?.id}
+					standing={{
+						id: automation.id,
+						projectId: automation.projectId,
+						state: automation.state,
+						pausedAfterFailures: automation.pausedAfterFailures,
+					}}
+					onClose={undefined}
+				/>
+			) : (
+				<Page title="Automation" place={{ kind: "owner", owner, under: "automations" }}>
+					{!automations.isPending && (
+						<EmptyState
+							title={automations.isError ? "Couldn't load this automation" : "Automation not found"}
+						>
+							{automations.isError ? API_DID_NOT_ANSWER : "It may have been removed."}
+						</EmptyState>
+					)}
+				</Page>
+			)}
+		</section>
 	);
 }
 

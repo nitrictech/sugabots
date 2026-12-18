@@ -93,7 +93,7 @@ export function RepositoryGroups({
 		choice.repository.toLowerCase() === chosen.repository.toLowerCase();
 	return (
 		<>
-			<SettingsGroup label="Repository" note={repositoryNote}>
+			<SettingsGroup headingLevel={3} label="Repository" note={repositoryNote}>
 				{usesDifferentApp && (
 					<SettingsRow
 						label={<span className="font-mono text-xs">{chosen.repository}</span>}
@@ -126,6 +126,7 @@ export function RepositoryGroups({
 				(!connectorId || (repositories.isSuccess && choices.length === 0)) &&
 				connectGitHubNote}
 			<SettingsGroup
+				headingLevel={3}
 				label="Runs when"
 				note={
 					draft.events.length === 0

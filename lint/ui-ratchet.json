@@ -29,7 +29,7 @@
 		"import Note from @/ui/primitives/note.tsx": 1
 	},
 	"packages/web/src/screens/AutomationsStage.tsx": {
-		"<button>": 2,
+		"<button>": 1,
 		"import IconTile from @/ui/primitives/icon-tile.tsx": 1
 	},
 	"packages/web/src/screens/BotsWithoutModelNotice.tsx": {
@@ -202,8 +202,7 @@
 		"<button>": 2,
 		"Button": 1,
 		"import BackButton from @/ui/primitives/back-button.tsx": 1,
-		"import CloseButton from @/ui/patterns/close-button.tsx": 1,
-		"import SectionLabel from @/ui/primitives/section-label.tsx": 1
+		"import CloseButton from @/ui/patterns/close-button.tsx": 1
 	},
 	"packages/web/src/screens/SlideStrip.tsx": {
 		"<div>": 1,
@@ -275,11 +274,7 @@
 		"import MemberAvatar from @/screens/member-avatar.tsx": 1
 	},
 	"packages/web/src/shell/Automations.tsx": {
-		"import ProblemMark from @/shell/attention-dot.tsx": 1,
-		"import useRender from @base-ui/react/use-render": 1
-	},
-	"packages/web/src/shell/BotsDirectory.tsx": {
-		"IconButton": 1
+		"import ProblemMark from @/shell/attention-dot.tsx": 1
 	},
 	"packages/web/src/shell/HelpMenu.tsx": {
 		"DialogTitle": 1
@@ -291,8 +286,6 @@
 		"import AttentionDot from @/shell/attention-dot.tsx": 1
 	},
 	"packages/web/src/shell/MobileHome.tsx": {
-		"SectionLabel": 2,
-		"import SectionLabel from @/ui/primitives/section-label.tsx": 1,
 		"import sidebarRow from @/ui/primitives/sidebar-row.ts": 1
 	},
 	"packages/web/src/shell/MobileTabBar.tsx": {

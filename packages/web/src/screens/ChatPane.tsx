@@ -282,7 +282,6 @@ export function ChatPane({
 						intro={
 							<ChatIntro
 								chatLocation={chatLocation}
-								projectChatName={projectChat.name}
 								details={details}
 								showsRunError={shownMessages.some(
 									(message) => message.error && message.error === details.automationRun?.error,

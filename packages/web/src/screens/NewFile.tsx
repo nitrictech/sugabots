@@ -1,15 +1,13 @@
 import type { LiveFileKind } from "@sugabots/contracts";
 import { FileText, Presentation, Upload } from "lucide-react";
-import { useRef } from "react";
-import { Button } from "@/ui/primitives/button.tsx";
+import { type ReactNode, useRef } from "react";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
 	DropdownMenuItem,
-	DropdownMenuTrigger,
 } from "@/ui/primitives/dropdown-menu.tsx";
 import { Input } from "@/ui/primitives/input.tsx";
-import { Spinner } from "@/ui/primitives/spinner.tsx";
+import { usePageMenu } from "@/ui/primitives/page-actions.tsx";
 
 export interface NewFileProps {
 	creating?: LiveFileKind | "import";
@@ -17,19 +15,18 @@ export interface NewFileProps {
 	importFile: (source: File) => void;
 }
 
-/**
- * New file and its menu: a document, a slide deck, or one imported from Word
- * or PowerPoint.
- */
-export function NewFile({ creating, create, importFile }: NewFileProps) {
+/** The phone and desktop triggers share one menu and one file picker. */
+export function NewFileMenu({
+	children,
+	create,
+	importFile,
+}: NewFileProps & { children: ReactNode }) {
+	const menu = usePageMenu();
 	const picker = useRef<HTMLInputElement>(null);
 	return (
 		<>
-			<DropdownMenu>
-				<DropdownMenuTrigger disabled={Boolean(creating)} render={<Button size="sm" />}>
-					{creating && <Spinner data-icon="inline-start" />}
-					New file
-				</DropdownMenuTrigger>
+			<DropdownMenu {...menu}>
+				{children}
 				<DropdownMenuContent align="end" className="w-auto">
 					<DropdownMenuItem onClick={() => create("markdown")}>
 						<FileText aria-hidden /> Document

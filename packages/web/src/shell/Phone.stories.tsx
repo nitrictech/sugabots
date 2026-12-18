@@ -125,8 +125,10 @@ export const You = meta.story({
 export const Account = meta.story({
 	render: () => <StoryApp path={`/${storyWorkspace.slug}/you?settings=account`} />,
 	play: async ({ canvas }) => {
-		await expect(await canvas.findByRole("heading", { name: storyMember.name })).toBeVisible();
-		await expect(canvas.getByRole("link", { name: "Notifications" })).toHaveAttribute(
+		await expect(
+			await canvas.findByRole("heading", { name: "Your settings", level: 1 }),
+		).toBeVisible();
+		await expect(await canvas.findByRole("link", { name: "Notifications" })).toHaveAttribute(
 			"href",
 			`/${storyWorkspace.slug}/you?settings=notifications`,
 		);
@@ -140,7 +142,9 @@ export const ProjectPart = meta.story({
 	),
 	play: async ({ canvas }) => {
 		await expect(await canvas.findByRole("heading", { level: 1, name: "Bots" })).toBeVisible();
-		await expect(await canvas.findByRole("link", { name: growthDesk.name })).toBeVisible();
+		await expect(
+			await canvas.findByRole("link", { name: new RegExp(`^${growthDesk.name}`) }),
+		).toBeVisible();
 		await expect(canvas.queryByRole("heading", { name: "Members" })).toBeNull();
 	},
 });
@@ -255,8 +259,10 @@ export const BotChat = meta.story({
 			"href",
 			`/${storyWorkspace.slug}/bots/${growthDesk.handle}`,
 		);
-		// The chat's name heads its messages, and the pill over them, shortened to fit.
-		await expect(await canvas.findByRole("heading", { level: 2, name: LONG_TITLE })).toBeVisible();
+		// The phone exposes the whole name even when its title button is truncated.
+		await expect(
+			await canvas.findByRole("heading", { level: 1, name: LONG_TITLE }),
+		).toBeInTheDocument();
 		const pill = canvas
 			.getByRole("button", { name: `Details for ${LONG_TITLE}` })
 			.getBoundingClientRect();
@@ -267,6 +273,12 @@ export const BotChat = meta.story({
 			expect(within(menu).getByRole("menuitem", { name: "Resolve" })).toBeVisible(),
 		);
 		await expect(within(menu).getByRole("menuitem", { name: "Computer" })).toBeVisible();
+		await userEvent.keyboard("{Escape}");
+		await userEvent.click(canvas.getByRole("button", { name: `Details for ${LONG_TITLE}` }));
+		const details = await canvas.findByRole("region", { name: "Bot details" });
+		const title = within(details).getByRole("heading", { name: LONG_TITLE });
+		await expect(title).toBeVisible();
+		await expect(title.scrollWidth).toBeLessThanOrEqual(title.clientWidth);
 	},
 });
 

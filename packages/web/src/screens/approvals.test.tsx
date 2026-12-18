@@ -82,9 +82,9 @@ describe("Approvals", () => {
 		});
 		within(article).getByText(/Allowed by Mia Chen/);
 		expect(within(article).queryByRole("button", { name: /^Allow/ })).toBeNull();
-		expect(
-			within(article).getByRole("link", { name: "Back to Approvals" }).getAttribute("href"),
-		).toBe("/suga/approvals");
+		expect(screen.getByRole("link", { name: "Back to Approvals" }).getAttribute("href")).toBe(
+			"/suga/approvals",
+		);
 	});
 
 	it("answers a request where it waits, and lists it under Resolved", async () => {
