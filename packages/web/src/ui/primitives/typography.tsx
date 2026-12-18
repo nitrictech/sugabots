@@ -70,20 +70,19 @@ export function Text({
 	);
 }
 
+/** Ancestor links and the current heading share one type style. */
+export const breadcrumbText =
+	"font-semibold text-sm md:tracking-tight max-md:text-center max-md:text-base";
+
 const headings = {
-	default: { size: "xl", className: "font-semibold leading-tight tracking-tight" },
-	page: {
-		size: "lg",
-		className: "font-semibold tracking-tight max-md:text-3xl",
-	},
-	subpage: {
-		size: "lg",
-		className: "font-semibold md:tracking-tight max-md:text-center max-md:text-base",
-	},
+	default: "font-semibold text-xl leading-tight tracking-tight",
+	page: "font-semibold text-lg tracking-tight max-md:text-3xl",
+	subpage: "font-semibold text-lg md:tracking-tight max-md:text-center max-md:text-base",
+	breadcrumb: breadcrumbText,
 	// Align a title with a standard 32px control, including when it wraps.
-	toolbar: { size: "lg", className: "font-semibold leading-8 tracking-tight text-foreground" },
-	section: { size: "sm", className: "font-semibold leading-tight tracking-tight" },
-	label: { size: "xs", className: "font-medium text-muted-foreground" },
+	toolbar: "font-semibold text-lg leading-8 tracking-tight text-foreground",
+	section: "font-semibold text-sm leading-tight tracking-tight",
+	label: "font-medium text-xs text-muted-foreground",
 } as const;
 
 /**
@@ -94,7 +93,7 @@ const headings = {
 export function Heading({
 	level,
 	variant = "default",
-	size = headings[variant].size,
+	size,
 	align,
 	className,
 	...props
@@ -102,7 +101,8 @@ export function Heading({
 	level: 1 | 2 | 3 | 4 | 5 | 6;
 	/**
 	 * Use page for a tab and subpage for a page with Back. On a phone, page grows
-	 * and subpage centers between the controls. Use toolbar to align a title with actions.
+	 * and subpage centers between the controls. Use breadcrumb beside ancestor links
+	 * and toolbar to align a standalone title with actions.
 	 * Use section for peer groups of content, such as Routines and Triggers.
 	 * Use label for a quieter group within a section, such as suggested models.
 	 */
@@ -114,8 +114,8 @@ export function Heading({
 			{...props}
 			className={cn(
 				"m-0",
-				sizes[size],
-				headings[variant].className,
+				headings[variant],
+				size && sizes[size],
 				align && alignments[align],
 				className,
 			)}
