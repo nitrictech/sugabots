@@ -9,22 +9,22 @@
  * is frozen, and so is every object it holds.
  */
 
-import type { WorkspaceRole } from "@sugabots/contracts";
 import type { ProjectFacts } from "./proofs/facts.ts";
 
 export interface TurnAdmission {
-	readonly role: WorkspaceRole | null;
+	/** Empty for member bounds. A chat always includes the bot taking the turn. */
 	readonly chatProjectBotIds: readonly string[];
 	readonly projects: Readonly<Record<string, AdmittedProject>>;
 }
 
 export interface StoredTurnAdmission extends TurnAdmission {
 	readonly projectGrants?: TurnAdmission["projects"];
+	/** Projects that supplied work to this turn. Recording a source never grants access. */
+	readonly sourceProjectIds?: Readonly<Record<string, true>>;
 }
 
 export interface AdmittedProject {
 	readonly project: Pick<ProjectFacts, "defaultOf">;
-	readonly inProject: boolean;
 	readonly memberReaches: boolean;
 	readonly botReaches: boolean;
 }
@@ -208,34 +208,9 @@ class SystemWork extends Authenticated<"SystemWork"> {
 	}
 }
 
-/** Whoever holds a bot-made page's secret address, which opens only that version of that page. */
-class PageAddress extends Authenticated<"PageAddress"> {
-	readonly workspace: string;
-	readonly file: string;
-	readonly member: string;
-	readonly version: number;
-	readonly expiresAt: number;
+export type { AutomationRun, BotForAsker, MemberSession, SystemWork, WebhookCall };
 
-	constructor(fields: Omit<PageAddress, "_tag">) {
-		super("PageAddress");
-		this.workspace = fields.workspace;
-		this.file = fields.file;
-		this.member = fields.member;
-		this.version = fields.version;
-		this.expiresAt = fields.expiresAt;
-		Object.freeze(this);
-	}
-}
-
-export type { AutomationRun, BotForAsker, MemberSession, PageAddress, SystemWork, WebhookCall };
-
-export type Principal =
-	| MemberSession
-	| BotForAsker
-	| AutomationRun
-	| WebhookCall
-	| SystemWork
-	| PageAddress;
+export type Principal = MemberSession | BotForAsker | AutomationRun | WebhookCall | SystemWork;
 
 /** A bot in a turn: acting for its asker, or in an automation's run. */
 export type BotPrincipal = BotForAsker | AutomationRun;
@@ -250,5 +225,4 @@ export const authenticated = {
 	automationRun: (fields: Omit<AutomationRun, "_tag">) => new AutomationRun(fields),
 	webhookCall: (fields: Omit<WebhookCall, "_tag">) => new WebhookCall(fields),
 	systemWork: (fields: Omit<SystemWork, "_tag">) => new SystemWork(fields),
-	pageAddress: (fields: Omit<PageAddress, "_tag">) => new PageAddress(fields),
 };

@@ -1,6 +1,7 @@
 import { ChevronLeft } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "@/ui/primitives/button.tsx";
+import { Heading } from "@/ui/primitives/typography.tsx";
 
 /**
  * The centred card the pages outside the shell sit on: sign in, accept an
@@ -40,9 +41,9 @@ export function AuthLayout({
 export function AuthHeading({ title, children }: { title: ReactNode; children?: ReactNode }) {
 	return (
 		<>
-			<h1 className="m-0 text-balance text-center font-semibold text-3xl leading-tight tracking-tight">
+			<Heading level={1} size="3xl" align="center" className="text-balance">
 				{title}
-			</h1>
+			</Heading>
 			{children !== undefined && (
 				<p className="m-0 text-pretty text-center text-sm text-muted-foreground leading-normal">
 					{children}

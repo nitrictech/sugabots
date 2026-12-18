@@ -12,7 +12,6 @@
 
 import type { RunTriggerKind } from "@sugabots/contracts";
 import { Effect } from "effect";
-import { PageAuthentication } from "../authentication/page.ts";
 import {
 	addMembership,
 	type SeededBot,
@@ -21,7 +20,6 @@ import {
 	seedComputer,
 	seedMember,
 	seedMessage,
-	seedPage,
 	seedProject,
 	seedProjectChat,
 	seedRun,
@@ -36,7 +34,6 @@ import { SystemWorkAuthentication } from "../authentication/system-work.ts";
 import { TurnAuthentication } from "../authentication/turn.ts";
 import { WebhookAuthentication } from "../authentication/webhook.ts";
 import { runOnPostgres, type TestInfrastructure } from "../database/testing.ts";
-import { FilePages } from "../files/pages.ts";
 import type { Principal } from "../principal.ts";
 import { Secrets } from "../secrets/secrets.ts";
 
@@ -152,7 +149,6 @@ export async function authenticators() {
 			turn: Effect.provide(TurnAuthentication.Service, TurnAuthentication.layer),
 			webhook: Effect.provide(WebhookAuthentication.Service, WebhookAuthentication.layer),
 			systemWork: Effect.provide(SystemWorkAuthentication.Service, SystemWorkAuthentication.layer),
-			page: Effect.provide(PageAuthentication.Service, PageAuthentication.layer),
 			secrets: Effect.gen(function* () {
 				return yield* Secrets.Service;
 			}),
@@ -236,15 +232,6 @@ export function principals(auth: Authenticators) {
 				computerId,
 			};
 		},
-		/** Whoever holds the address of a page in `chatId`. */
-		page: async (chatId: string, memberId: string) => {
-			const pageId = await seedPage(chatId);
-			const token = auth.secrets.encrypt(
-				JSON.stringify({ fileId: pageId, memberId, version: 1, expiresAt: Date.now() + 60_000 }),
-				FilePages.SECRET_PURPOSE,
-			);
-			return runOnPostgres(auth.page.open(token));
-		},
 	};
 }
 
@@ -292,7 +279,6 @@ export async function everyKindOfPrincipal(world: World, as: ReturnType<typeof p
 		webhook: await as.webhook(a.workspace, a.project),
 		computerSleep: (await as.computerSleep(a.workspace, a.project)).principal,
 		compaction: await as.compaction(a.chat, a.pub.id),
-		page: await as.page(a.chat, a.ed),
 	};
 }
 

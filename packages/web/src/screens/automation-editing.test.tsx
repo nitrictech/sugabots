@@ -154,12 +154,9 @@ async function openPanel(one: BotsAutomation, others: readonly Automation[] = []
 	return { router, panel };
 }
 
-/** The automation's own page, once it has loaded: named by the automation, with its switch, which the page loading it has not. */
+/** The automation's own page, once it shows. */
 async function showPanel() {
-	const on = await screen.findByRole("switch", { name: "Automation on" }, { timeout: 5000 });
-	const page = on.closest("section");
-	if (!page) throw new Error("The automation's switch is outside its page");
-	return page;
+	return screen.findByRole("region", { name: "Automation" }, { timeout: 5000 });
 }
 
 /** Opens the dialog of the trigger whose row's name matches `row`. */
@@ -792,11 +789,14 @@ describe("a bot's automations", () => {
 		);
 	});
 
-	it("runs a paused automation now", async () => {
+	it("runs a paused automation from the menu on a phone", async () => {
 		client.api.automations.run.mockReturnValue(Effect.void);
-		await openPanel(churnReport);
+		const { panel } = await openPanel(churnReport);
 
-		fireEvent.click(await screen.findByRole("button", { name: "Start a run" }));
+		fireEvent.click(
+			within(panel).getByRole("button", { name: `More for ${churnReport.automation.name}` }),
+		);
+		fireEvent.click(await screen.findByRole("menuitem", { name: "Start a run" }));
 
 		await waitFor(() =>
 			expect(client.api.automations.run).toHaveBeenCalledWith({

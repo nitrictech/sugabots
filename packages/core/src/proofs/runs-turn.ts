@@ -1,17 +1,18 @@
 import type { ChatKind } from "@sugabots/contracts";
 import { ResourceHidden, TurnEnded } from "@sugabots/contracts/errors/proofs";
-import { eq, or, sql } from "drizzle-orm";
+import { TurnExecutionSuperseded } from "@sugabots/contracts/errors/turns";
+import { eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
+import { reachesProjectFor } from "../authorization/access.ts";
 import { query } from "../database/database.ts";
 import { ACTIVE_TURN_STATUSES, placedChat, project, turn, workspace } from "../database/schema.ts";
 import type { Principal } from "../principal.ts";
-import { botRemovalStarted } from "./facts.ts";
 import { defineProof, type Named, type Proof } from "./proof.ts";
+import { botReachesProject } from "./reach-set.ts";
 
 /**
- * P is an admitted execution of T, which has not ended, and whose bot,
- * project and workspace are not being deleted. Each write checks execution
- * ownership.
+ * P is an admitted execution of T. Its bot and any asker still reach the
+ * chat. Each write also checks execution ownership.
  */
 export interface RunsTurn<P, T> extends Proof<"RunsTurn", [P, T]> {
 	readonly principal: Named<P, Principal>;
@@ -27,6 +28,48 @@ export interface RunsTurn<P, T> extends Proof<"RunsTurn", [P, T]> {
 
 const RunsTurnProof = defineProof("RunsTurn");
 
+/** A withdrawn reply's inputs and results stay hidden even if its chat is still readable. */
+export const turnKeepsResults = () =>
+	sql<boolean>`${turn.endRequested} is distinct from 'lost_reach'`;
+
+/** Queries over a turn and its placed chat. An automation runs independently of who approved a call. */
+export const turnHasAccess = () => sql<boolean>`(
+	${turnKeepsResults()} and ${turnReachesChat()} and not ${lostTurnSource()}
+)`;
+
+/**
+ * Queries over a turn and its placed chat: its bot and asker, or for an
+ * automation's turn its running project, still reach the chat, whatever
+ * became of the projects the turn read from.
+ */
+export const turnReachesChat = () => sql<boolean>`(
+	${botReachesProject(placedChat.projectId, turn.botId, turn.askerId)}
+	and case when ${turn.askerId} is null
+		then ${turn.askedByAutomation} and exists (
+			select 1 from ${project} as running_project
+			join ${workspace} as running_workspace on running_workspace.id = running_project.workspace_id
+			where running_project.id = ${placedChat.projectId}
+				and not running_project.deleting and not running_workspace.deleting
+		)
+		else ${reachesProjectFor(placedChat.projectId, turn.askerId)}
+	end
+)`;
+
+// Before source tracking, admission stored the workspace role. A parked turn from
+// that version may replay a result from any project it could read.
+const turnSources = sql`case
+	when ${turn.admission} ? 'role' and ${turn.admission} -> 'chatProjectBotIds' = '[]'::jsonb
+	then (${turn.admission} -> 'projects') || coalesce(${turn.admission} -> 'projectGrants', '{}'::jsonb)
+	else ${turn.admission} -> 'sourceProjectIds'
+end`;
+
+/** Check returned sources when recording results and when access changes. */
+export const lostTurnSource = () => sql<boolean>`exists (
+	select 1 from jsonb_each(${turnSources}) as source
+	where (source.value = 'true'::jsonb or source.value @> '{"memberReaches":true,"botReaches":true}'::jsonb)
+		and not ${reachesProjectFor(sql`source.key::uuid`, turn.askerId)}
+)`;
+
 export const proveRunsTurn = <P, T>(principal: Named<P, Principal>, turnId: Named<T, string>) =>
 	Effect.gen(function* () {
 		const acting = principal.value;
@@ -38,21 +81,20 @@ export const proveRunsTurn = <P, T>(principal: Named<P, Principal>, turnId: Name
 			db
 				.select({
 					status: turn.status,
+					execution: turn.executionNumber,
 					project: placedChat.projectId,
 					chatKind: placedChat.kind,
-					// Admission fixes what the turn may reach, but deletion takes the place it runs in away.
-					deleting: sql<boolean>`${or(workspace.deleting, project.deleting, botRemovalStarted(turn.botId))}`,
+					hasAccess: turnHasAccess(),
 				})
 				.from(turn)
 				.innerJoin(placedChat, eq(placedChat.id, turn.chatId))
-				.innerJoin(workspace, eq(workspace.id, placedChat.workspaceId))
-				.leftJoin(project, eq(project.id, placedChat.projectId))
 				.where(eq(turn.id, acting.turn))
 				.limit(1),
 		);
-		if (!found?.project || found.deleting) return yield* hidden;
+		if (!found?.project || !found.hasAccess) return yield* hidden;
 		if (!(ACTIVE_TURN_STATUSES as readonly string[]).includes(found.status))
 			return yield* new TurnEnded();
+		if (found.execution !== acting.executionNumber) return yield* new TurnExecutionSuperseded();
 		const proof: RunsTurn<P, T> = RunsTurnProof.prove([principal, turnId], {
 			principal,
 			turn: turnId,

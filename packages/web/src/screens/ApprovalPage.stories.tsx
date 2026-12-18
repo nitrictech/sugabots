@@ -307,7 +307,11 @@ export const ClosedAfterAllow = meta.story({
 		await expect(await canvas.findByText(outcome)).toBeVisible();
 		await expect(canvas.queryByRole("button", { name: /^Allow/ })).toBeNull();
 		await expect(canvas.getByRole("link", { name: "Open chat" })).toBeVisible();
-		await userEvent.click(canvas.getByRole("link", { name: "Back to Approvals" }));
+		await userEvent.click(
+			within(canvas.getByRole("navigation", { name: "Breadcrumb" })).getByRole("link", {
+				name: "Approvals",
+			}),
+		);
 		await expect(await canvas.findByText(outcome)).toBeVisible();
 	},
 });
@@ -321,7 +325,11 @@ export const NoLongerWaiting = meta.story({
 		await expect(canvas.queryByText(/try again/)).toBeNull();
 		await expect(canvas.queryByRole("button", { name: /^Allow/ })).toBeNull();
 		await expect(await canvas.findByRole("link", { name: "Open chat" })).toBeVisible();
-		await userEvent.click(canvas.getByRole("link", { name: "Back to Approvals" }));
+		await userEvent.click(
+			within(canvas.getByRole("navigation", { name: "Breadcrumb" })).getByRole("link", {
+				name: "Approvals",
+			}),
+		);
 		const row = await canvas.findByRole("link", { name: /Send quote.*No longer waiting/ });
 		await expect(row).not.toHaveTextContent("try again");
 	},

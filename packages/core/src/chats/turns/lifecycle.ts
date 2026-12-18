@@ -25,19 +25,12 @@ export const MAX_TURN_RUNS = 3;
 /** What members are told of a turn's tool calls cut short because its automation run ended. */
 export const RUN_ENDED = userText`Automation run ended`;
 
-/**
- * What members are told of a turn's tool calls left unmade because it ended
- * first, as when its asker or bot lost the chat or an approval expired.
- */
-export const ENDED_BEFORE_IT_RAN = userText`The turn ended before this ran`;
-
 /** What members are told of a turn's tool calls cut short when it ended early for no reason it kept. */
 const ENDED_BEFORE_IT_FINISHED = userText`The turn ended before this finished`;
 
 /**
  * What members are told of the tool calls a turn ended early left
- * unfinished, by why it was asked to end (see `TurnEndRequest`). A turn loses
- * its chat or an approval only while it waits, when none of its calls runs.
+ * unfinished, by why it was asked to end (see `TurnEndRequest`).
  */
 export function unfinishedCallsMessage(request: TurnEndRequest | null): UserText {
 	switch (request) {
@@ -46,8 +39,9 @@ export function unfinishedCallsMessage(request: TurnEndRequest | null): UserText
 		case "run_ended":
 			return RUN_ENDED;
 		case "lost_reach":
+			return userText`The bot lost access before it could finish.`;
 		case "approval_expired":
-			return ENDED_BEFORE_IT_RAN;
+			return userText`This approval expired before anyone decided it.`;
 		case null:
 			return ENDED_BEFORE_IT_FINISHED;
 	}
@@ -122,7 +116,7 @@ export type TurnEvent = Data.TaggedEnum<{
 	/** The automation run the turn works for ended. */
 	AutomationEnded: Record<never, never>;
 	/** A member interrupted the turn. */
-	Interrupt: Record<never, never>;
+	Interrupt: { request: Exclude<TurnEndRequest, "run_ended"> };
 	/**
 	 * The workflow running the turn heard it was asked to end, and ends it,
 	 * telling members of its unfinished tool calls why.
@@ -182,7 +176,7 @@ export function transition(state: TurnState, event: TurnEvent): Transition {
 			);
 		},
 		AutomationEnded: () => requestEnd(state, "run_ended"),
-		Interrupt: () => requestEnd(state, "interrupted"),
+		Interrupt: ({ request }) => requestEnd(state, request),
 		EndAsRequested: () => (isActive(state) ? endAsRequested(state) : ended),
 	});
 }
@@ -190,10 +184,10 @@ export function transition(state: TurnState, event: TurnEvent): Transition {
 /**
  * Asks the turn to end, for `request`: one waiting for approvals or to run
  * again ends at once, and a running one is marked, which the step under way
- * hears and the next step finds. A turn asked once keeps the first reason.
+ * hears and the next step finds. Lost access takes precedence so even an interrupted reply stays private.
  */
 function requestEnd(state: TurnState, request: TurnEndRequest): Transition {
-	const endRequested = state.endRequested ?? request;
+	const endRequested = request === "lost_reach" ? request : (state.endRequested ?? request);
 	if (state.status === "waiting" || (state.status === "failed" && state.retrying)) {
 		return endAsRequested({ ...state, endRequested });
 	}

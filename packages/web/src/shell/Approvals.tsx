@@ -18,16 +18,13 @@ import { ConnectorMark } from "@/screens/connector-mark.tsx";
 import { ApprovalDestination, FoldedRequest } from "@/screens/ToolApprovalCard.tsx";
 import { awaitsApproval } from "@/screens/tool-activity.ts";
 import { BotAvatar } from "@/shell/Bot.tsx";
-import { DirectoryBody, Page } from "@/shell/Page.tsx";
+import { DirectoryBody, DirectoryGroup, DirectoryRow, Page } from "@/shell/Page.tsx";
 import { EmptyState } from "@/ui/patterns/empty-state.tsx";
-import { SettingsGroup } from "@/ui/patterns/settings-page.tsx";
 import { Alert, AlertTitle } from "@/ui/primitives/alert.tsx";
 import { Badge } from "@/ui/primitives/badge.tsx";
 import { Button, buttonVariants } from "@/ui/primitives/button.tsx";
 import { Row, Stack } from "@/ui/primitives/layout.tsx";
 import { ListRow } from "@/ui/primitives/list-row.tsx";
-import { Separator } from "@/ui/primitives/separator.tsx";
-import { Skeleton } from "@/ui/primitives/skeleton.tsx";
 import { SpacedText } from "@/ui/primitives/spaced-text.tsx";
 import { Surface } from "@/ui/primitives/surface.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/primitives/tooltip.tsx";
@@ -47,6 +44,8 @@ export function Approvals() {
 	const waiting = approvals.data?.waiting ?? [];
 	const answered = approvals.data?.answered ?? [];
 	const hasResolved = answered.length > 0;
+	const empty = approvals.isSuccess && waiting.length === 0 && !hasResolved;
+	const description = "Bots ask here before they do anything you need to allow.";
 	const [showAll, setShowAll] = useState(false);
 	const answeredShown = showAll ? answered : answered.slice(0, ANSWERED_SHOWN);
 	const firstOlder = useRef<HTMLAnchorElement>(null);
@@ -59,6 +58,8 @@ export function Approvals() {
 	return (
 		<Page
 			title="Approvals"
+			loading={approvals.isPending}
+			empty={empty && { title: "Nothing waiting on you", icon: <Bell />, description }}
 			place={{ kind: "tab" }}
 			actions={
 				<Tooltip>
@@ -80,81 +81,62 @@ export function Approvals() {
 				</Tooltip>
 			}
 		>
-			<DirectoryBody>
-				{approvals.isPending && (
-					<Stack role="status" aria-label="Loading approvals" gap={3}>
-						<Skeleton aria-hidden className="h-4 w-28" />
-						<Skeleton aria-hidden className="h-44" />
-					</Stack>
-				)}
-				{approvals.isError && (
-					<Alert variant="destructive">
-						<Row wrap gap={2} justify="between">
-							<AlertTitle>Couldn't load approvals.</AlertTitle>
-							<Button
-								variant="secondary"
-								size="sm"
-								disabled={approvals.isFetching}
-								onClick={() => void approvals.refetch()}
-							>
-								Try again
-							</Button>
-						</Row>
-					</Alert>
-				)}
-				{approvals.isSuccess && waiting.length === 0 && (
-					<EmptyState
-						title="Nothing waiting on you"
-						icon={!hasResolved && <Bell />}
-						compact={hasResolved}
-						page={hasResolved ? undefined : "min"}
-					>
-						Bots ask here before they do anything you need to allow.
-					</EmptyState>
-				)}
-				{approvals.isSuccess && waiting.length > 0 && (
-					<section aria-labelledby={waitingHeading} className="flex flex-col gap-2.5">
-						<Heading level={2} variant="label" id={waitingHeading} className="mx-0.5">
-							Waiting on you
-						</Heading>
-						<ul className="flex flex-col gap-3">
-							{waiting.map((request) => (
-								<li key={request.call.id}>
-									<WaitingCard request={request} />
-								</li>
-							))}
-						</ul>
-					</section>
-				)}
-				{approvals.isSuccess && hasResolved && (
-					<SettingsGroup label="Resolved" headingLevel={2}>
-						<ul>
-							{answeredShown.map((request, index) => (
-								<li key={request.call.id}>
-									{index > 0 && <Separator aria-hidden />}
-									<ResolvedRow
-										request={request}
-										ref={index === ANSWERED_SHOWN ? firstOlder : undefined}
-									/>
-								</li>
-							))}
-						</ul>
-						{answered.length > answeredShown.length && (
-							<>
-								<Separator aria-hidden />
-								<ListRow
-									onClick={() => setShowAll(true)}
-									className="justify-center scroll-mb-(--tab-bar-space)"
+			{!empty && (
+				<DirectoryBody>
+					{approvals.isError && (
+						<Alert variant="destructive">
+							<Row wrap gap={2} justify="between">
+								<AlertTitle>Couldn't load approvals.</AlertTitle>
+								<Button
+									variant="secondary"
+									size="sm"
+									disabled={approvals.isFetching}
+									onClick={() => void approvals.refetch()}
 								>
-									<Text weight="medium" size="sm">
+									Try again
+								</Button>
+							</Row>
+						</Alert>
+					)}
+					{approvals.isSuccess && waiting.length === 0 && hasResolved && (
+						<EmptyState title="Nothing waiting on you" compact>
+							{description}
+						</EmptyState>
+					)}
+					{approvals.isSuccess && waiting.length > 0 && (
+						<section aria-labelledby={waitingHeading} className="flex flex-col gap-2.5">
+							<Heading level={2} variant="section" id={waitingHeading} className="mx-0.5">
+								Waiting on you
+							</Heading>
+							<ul className="flex flex-col gap-3">
+								{waiting.map((request) => (
+									<li key={request.call.id}>
+										<WaitingCard request={request} />
+									</li>
+								))}
+							</ul>
+						</section>
+					)}
+					{approvals.isSuccess && hasResolved && (
+						<DirectoryGroup heading="Resolved">
+							{answeredShown.map((request, index) => (
+								<ResolvedRow
+									key={request.call.id}
+									request={request}
+									ref={index === ANSWERED_SHOWN ? firstOlder : undefined}
+								/>
+							))}
+							{answered.length > answeredShown.length && (
+								<li className="flex justify-center">
+									<Button variant="ghost" onClick={() => setShowAll(true)}>
 										Show {answered.length - answeredShown.length} more
-									</Text>
-								</ListRow>
-							</>
-						)}
-					</SettingsGroup>
-				)}
-			</DirectoryBody>
+									</Button>
+								</li>
+							)}
+						</DirectoryGroup>
+					)}
+				</DirectoryBody>
+			)}
 		</Page>
 	);
 }
@@ -251,38 +233,36 @@ function ResolvedRow({
 	const hostRequest = hostRequestPresentation(call.tool, bot.name);
 	const at = answer.status === "closed" ? answer.closedAt : answer.decidedAt;
 	return (
-		<ListRow
+		<DirectoryRow
 			render={<Link {...approvalLink(request)} ref={ref} />}
-			className="scroll-mb-(--tab-bar-space) items-start"
-		>
-			{hostRequest ? (
-				<ConnectorMark name={action} icon={hostRequest.icon} size="md" />
-			) : (
-				<BotAvatar color={bot.color} eyes={bot.eyes} shape={bot.shape} size={24} />
-			)}
-			<Stack gap={1} className="min-w-0 flex-1 wrap-anywhere">
-				<Row align="start" justify="between" gap={3}>
-					<Text size="sm" weight="medium" className="-mt-1">
-						{action}
-					</Text>
-					{answer.status !== "closed" && (
-						<Badge variant="secondary">{answer.status === "allowed" ? "Allowed" : "Denied"}</Badge>
+			icon={
+				hostRequest ? (
+					<ConnectorMark name={action} icon={hostRequest.icon} size="md" />
+				) : (
+					<BotAvatar color={bot.color} eyes={bot.eyes} shape={bot.shape} size={24} />
+				)
+			}
+			name={action}
+			details={
+				<>
+					<SpacedText
+						parts={[
+							hostRequest?.description ?? bot.name,
+							<time key="time" dateTime={at}>
+								{formatListTime(new Date(at), new Date())}
+							</time>,
+						]}
+					/>
+					{answer.status === "closed" && (
+						<span className="block">{closedApprovalMessage(call, bot.name)}</span>
 					)}
-				</Row>
-				<Row align="baseline" gap={2.5}>
-					<Text size="xs" tone="muted">
-						{hostRequest?.description ?? bot.name}
-					</Text>
-					<Text size="xs" tone="muted" className="shrink-0 whitespace-nowrap">
-						<time dateTime={at}>{formatListTime(new Date(at), new Date())}</time>
-					</Text>
-				</Row>
-				{answer.status === "closed" && (
-					<Text as="p" size="xs" tone="muted">
-						{closedApprovalMessage(call, bot.name)}
-					</Text>
-				)}
-			</Stack>
-		</ListRow>
+				</>
+			}
+			status={
+				answer.status !== "closed" && (
+					<Badge variant="secondary">{answer.status === "allowed" ? "Allowed" : "Denied"}</Badge>
+				)
+			}
+		/>
 	);
 }

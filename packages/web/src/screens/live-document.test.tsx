@@ -2970,7 +2970,7 @@ describe("importing from the Files page", () => {
 		expect(history.location.pathname).toBe(`${directory}/${fileId}`);
 
 		await act(() => history.back());
-		await screen.findByRole("button", { name: "New file" });
+		await screen.findByRole("heading", { name: "Files" });
 		await act(() => history.forward());
 		const reopened = await screen.findByRole("textbox", { name: "Launch notes" });
 		await within(reopened).findByText("Ship on Friday.");
@@ -2987,7 +2987,7 @@ describe("importing from the Files page", () => {
 		expect(notice.textContent).toContain("Couldn't read this file as a Word document.");
 		await waitFor(() => expect(history.location.pathname).toBe(directory));
 		expect(removed).toHaveBeenCalledWith(expect.objectContaining({ params: { fileId } }));
-		await screen.findByRole("button", { name: "New file" });
+		await screen.findByRole("heading", { level: 1, name: `No files from ${growthDesk.name} yet` });
 		expect(notice.isConnected).toBe(true);
 		expect(screen.queryByRole("textbox", { name: "Launch notes" })).toBeNull();
 	});

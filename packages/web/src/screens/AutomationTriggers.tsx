@@ -226,7 +226,7 @@ export function TriggersGroup({
 	editable: boolean;
 	onOpen: (key: string) => void;
 	onAdd: () => void;
-	/** 2 straight under the screen's heading, as on an automation's own page; 3 under a page's title. */
+	/** Use 3 when the automation opens in a panel beside a chat. */
 	headingLevel?: 2 | 3;
 }) {
 	const words = SECTION_WORDS[section];
@@ -245,7 +245,7 @@ export function TriggersGroup({
 					<SettingsRow
 						key={key}
 						icon={<TriggerKindMark choice={choice} />}
-						label={triggerLabel(trigger)}
+						label={<span className="whitespace-normal wrap-anywhere">{triggerLabel(trigger)}</span>}
 						sub={choice.label}
 						chevron={editable}
 						onClick={editable ? () => onOpen(key) : undefined}
@@ -270,6 +270,7 @@ export function TriggerDialog({
 	editing,
 	adding,
 	settings,
+	savingSettings = false,
 	onSave,
 	onRemove,
 	done,
@@ -281,6 +282,7 @@ export function TriggerDialog({
 	/** The section a new trigger is added to, while adding one. */
 	adding?: TriggerSection;
 	settings?: ReactNode;
+	savingSettings?: boolean;
 	onSave: (input: AutomationTriggerInput) => Promise<unknown> | undefined;
 	onRemove?: () => Promise<unknown> | undefined;
 	done: () => void;
@@ -317,7 +319,7 @@ export function TriggerDialog({
 					event.preventDefault();
 					if (saving && !filterEditing && "input" in written)
 						void settle(() => onSave(written.input));
-					else if (!saving) done();
+					else if (!saving && !savingSettings) done();
 				}}
 			>
 				<DialogFormHeader
@@ -352,7 +354,7 @@ export function TriggerDialog({
 								type="button"
 								variant="secondary"
 								className="mr-auto"
-								disabled={pending}
+								disabled={pending || savingSettings}
 								onClick={() => void settle(onRemove)}
 							>
 								Remove
@@ -369,7 +371,9 @@ export function TriggerDialog({
 								: SECTION_WORDS[chooseTriggerSection(draft.kind)].add
 							: "Done"
 					}
-					actionDisabled={pending || (saving && (filterEditing || !("input" in written)))}
+					actionDisabled={
+						pending || savingSettings || (saving && (filterEditing || !("input" in written)))
+					}
 				/>
 			</DialogFormStep>
 		</DialogFormFrame>

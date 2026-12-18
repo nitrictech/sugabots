@@ -16,10 +16,8 @@ import {
 	eq,
 	inArray,
 	isNotNull,
-	isNull,
 	ne,
 	notInArray,
-	or,
 	type SQL,
 	type SQLWrapper,
 	sql,
@@ -50,18 +48,11 @@ import {
 	project,
 	projectBot,
 	projectMember,
-	turn,
 	workspace,
 } from "../database/schema.ts";
 import { outerColumn } from "../database/sql.ts";
 import { isUuid } from "../ids/ids.ts";
-import type {
-	AdmittedProject,
-	BotPrincipal,
-	Principal,
-	StoredTurnAdmission,
-	TurnBounds,
-} from "../principal.ts";
+import type { BotPrincipal, Principal, StoredTurnAdmission, TurnBounds } from "../principal.ts";
 
 /** A project as reach is decided: its workspace and lead bot, and on a bot's default project, that bot. */
 export interface ProjectFacts {
@@ -436,6 +427,13 @@ export function actorOf(memberId: string, role: WorkspaceRole | undefined): Acto
 	return { memberId, workspaceRole: role };
 }
 
+/** Only the member's own session carries workspace administration rights into bot and workspace settings. */
+export function workspaceActor(principal: Principal, actor: Actor): Actor {
+	return principal._tag !== "MemberSession" && administers(actor)
+		? actorOf(actor.memberId, "editor")
+		: actor;
+}
+
 /**
  * Whose permissions a principal has where it reaches, which the permissions
  * proved from a reach are decided from.
@@ -480,7 +478,7 @@ export function decideReach(
 	facts: ReachFacts,
 	chat: string | undefined,
 ): ReachDecision {
-	const { project, member } = useTurnAdmission(principal, facts);
+	const { project, member } = facts;
 	switch (principal._tag) {
 		case "MemberSession":
 			return facts.member && memberReaches(facts.member, project)
@@ -494,7 +492,10 @@ export function decideReach(
 				kind: "reaches",
 				as: {
 					kind: "asker",
-					place: member,
+					// A bot's own resources follow bot permissions. Other projects keep their own grants.
+					place: project.defaultOf
+						? { ...member, actor: workspaceActor(principal, member.actor) }
+						: member,
 					bot: principal.bot,
 					turn: principal.turn,
 					bounds: principal.bounds,
@@ -514,28 +515,7 @@ export function decideReach(
 				principal.work.chat === chat
 				? { kind: "reaches", as: { kind: "systemWork" } }
 				: hidden;
-		case "PageAddress":
-			return hidden;
 	}
-}
-
-export function useTurnAdmission(principal: Principal, facts: ReachFacts): ReachFacts {
-	if (
-		principal._tag !== "BotForAsker" ||
-		!principal.admission ||
-		principal.workspace !== facts.project.workspace
-	)
-		return facts;
-	const admitted = principal.admission.projects[facts.project.id];
-	if (!admitted) return { ...facts, member: undefined };
-	return {
-		...facts,
-		project: { ...facts.project, defaultOf: admitted.project.defaultOf },
-		member: {
-			actor: actorOf(principal.asker, principal.admission.role ?? undefined),
-			inProject: admitted.inProject,
-		},
-	};
 }
 
 export function botAtAdmission(principal: Principal, record: BotRecord): BotRecord | undefined {
@@ -545,9 +525,9 @@ export function botAtAdmission(principal: Principal, record: BotRecord): BotReco
 		principal.workspace !== record.workspace
 	)
 		return record;
-	const saved =
-		record.defaultProject && principal.admission.projects[record.defaultProject]?.project.defaultOf;
-	return saved ? { ...record, ...saved } : undefined;
+	if (!record.defaultProject) return undefined;
+	const saved = principal.admission.projects[record.defaultProject]?.project.defaultOf;
+	return saved?.id === record.id ? record : undefined;
 }
 
 function decideTurnProjectReach(
@@ -557,7 +537,7 @@ function decideTurnProjectReach(
 ): ReachDecision["kind"] {
 	if (principal.workspace !== project.workspace) return "hidden";
 	const admitted = admittedProjectReach(principal, project.id);
-	if (admitted !== undefined) return admitted;
+	if (admitted !== undefined && admitted !== "reaches") return admitted;
 	if (principal.bounds.kind === "chat" && principal.bounds.project !== project.id) return "hidden";
 	if (principal._tag === "BotForAsker" && !memberReaches(member, project)) return "hidden";
 	return botReaches(bot, project, member) ? "reaches" : "botCannotReach";
@@ -607,16 +587,8 @@ export const captureTurnAdmission = (db: Executor, facts: TurnFacts) =>
 							eq(project.workspaceId, facts.workspace),
 							eq(project.deleting, false),
 							ne(project.id, facts.project),
-							or(
-								and(
-									reachesProjectFor(project.id, asker),
-									memberBounds ? undefined : inArray(project.defaultOfBotId, chatProjectBotIds),
-								),
-								// A member in these bounds can manage a bot they cannot talk to.
-								memberBounds && home.member && administers(home.member.actor)
-									? and(ne(defaultOfBot.visibility, "personal"), isNull(defaultOfBot.systemBotKey))
-									: undefined,
-							),
+							reachesProjectFor(project.id, asker),
+							memberBounds ? undefined : inArray(project.defaultOfBotId, chatProjectBotIds),
 						),
 						who,
 					);
@@ -636,14 +608,12 @@ export const captureTurnAdmission = (db: Executor, facts: TurnFacts) =>
 						)
 				: [];
 		const admission: StoredTurnAdmission = {
-			role: home.member?.actor.workspaceRole ?? null,
 			chatProjectBotIds,
 			projects: Object.fromEntries(
 				[home, ...places].map(({ project, member, bot }) => [
 					project.id,
 					{
 						project: { defaultOf: project.defaultOf },
-						inProject: member?.inProject ?? false,
 						memberReaches: memberReaches(member, project),
 						botReaches: botReaches(bot, project, member),
 					},
@@ -697,34 +667,8 @@ export const turnChatPlace = (db: Executor, facts: TurnFacts) =>
 		const asker = askerOf(facts);
 		if (asker === undefined && (facts.askedBy.kind !== "automation" || !facts.run))
 			return undefined;
-		const place = yield* reachFacts(db, facts.project, {
-			...(asker && !facts.hasAdmission && { member: asker }),
-			bot: facts.bot,
-		});
+		const place = yield* reachFacts(db, facts.project, { member: asker, bot: facts.bot });
 		if (!place) return undefined;
-		if (facts.hasAdmission) {
-			const [admission] = yield* db
-				.select({
-					role: sql<WorkspaceRole | null>`${turn.admission} ->> 'role'`,
-					place: sql<AdmittedProject | null>`${turn.admission} -> 'projects' -> ${facts.project}::text`,
-				})
-				.from(turn)
-				.where(eq(turn.id, facts.turn));
-			const admitted = admission?.place;
-			if (!admitted?.botReaches || (asker !== undefined && !admitted.memberReaches))
-				return undefined;
-			return {
-				...place,
-				project: { ...place.project, defaultOf: admitted.project.defaultOf },
-				member:
-					asker === undefined
-						? undefined
-						: {
-								actor: actorOf(asker, admission?.role ?? undefined),
-								inProject: admitted.inProject,
-							},
-			};
-		}
 		if (asker !== undefined && !memberReaches(place.member, place.project)) return undefined;
 		return botReaches(place.bot, place.project, place.member) ? place : undefined;
 	});

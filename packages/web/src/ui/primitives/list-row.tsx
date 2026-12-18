@@ -1,7 +1,7 @@
 import { useRender } from "@base-ui/react/use-render";
 import { cn } from "cn";
 import { ChevronDown } from "lucide-react";
-import type { ComponentProps, ReactElement, ReactNode } from "react";
+import type { ComponentProps, MouseEventHandler, ReactElement, ReactNode } from "react";
 import { DropdownMenuTrigger } from "./dropdown-menu.tsx";
 import { Input } from "./input.tsx";
 
@@ -14,7 +14,7 @@ const interactive =
 /** Pass an empty link or trigger to render, or let the row own the button. */
 export type RowAction =
 	| { render: ReactElement; onClick?: never; "aria-pressed"?: never }
-	| { render?: never; onClick?: () => void; "aria-pressed"?: boolean };
+	| { render?: never; onClick?: MouseEventHandler<HTMLButtonElement>; "aria-pressed"?: boolean };
 
 /**
  * One entry in a bordered list. Pass a link for navigation or an action for a button.

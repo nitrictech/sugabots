@@ -3,7 +3,6 @@ import { useState } from "react";
 import { expect, fn } from "storybook/test";
 import preview from "#storybook/preview";
 import { RowIcon, RowValue } from "@/ui/primitives/list-row.tsx";
-import { PageBackLink } from "@/ui/primitives/page-actions.tsx";
 import { Switch } from "@/ui/primitives/switch.tsx";
 import {
 	SettingsChoiceRow,
@@ -121,47 +120,10 @@ export const Listing = meta.story({
 	},
 });
 
-/**
- * A page opened from another, with its Back, beside the page it came from: on
- * a wide screen the Back sits above the title, so both titles are level and
- * moving between the pages doesn't move the title.
- */
-export const OpenedFromAnother = meta.story({
-	globals: { viewport: { value: "desktop", isRotated: false } },
-	render: () => (
-		<div className="flex">
-			<div className="flex-1">
-				<SettingsPage title="Models" description="What your bots think with.">
-					{null}
-				</SettingsPage>
-			</div>
-			<div className="flex-1">
-				<SettingsPage
-					back={<PageBackLink label="Models" onClick={fn()} />}
-					backOnWide
-					title="Default for new bots"
-					description="The model a new bot starts with."
-				>
-					{null}
-				</SettingsPage>
-			</div>
-		</div>
-	),
-	play: async ({ canvas }) => {
-		const page = canvas.getByRole("heading", { name: "Models" }).getBoundingClientRect();
-		const opened = canvas
-			.getByRole("heading", { name: "Default for new bots" })
-			.getBoundingClientRect();
-		const back = canvas.getByRole("button", { name: "Models" });
-		await expect(back.getBoundingClientRect().bottom).toBeLessThanOrEqual(opened.top);
-		await expect(opened.top).toBe(page.top);
-	},
-});
-
 /** RowAlert says why something failed as a row of the group, among its rows. */
 export const RowAlert = meta.story({
 	render: () => (
-		<SettingsPage title="Members">
+		<SettingsPage>
 			<SettingsGroup label="Role">
 				<SettingsRow label="Role" trailing={<RowValue>Editor</RowValue>} />
 				<SettingsRowAlert>The role could not be changed. Try again.</SettingsRowAlert>

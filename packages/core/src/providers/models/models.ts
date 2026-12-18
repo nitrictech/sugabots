@@ -143,6 +143,8 @@ export interface PromptMessage {
  * runs them and asks again.
  */
 export interface StreamRequest extends Prompt {
+	/** Checked immediately before each provider attempt, including after a rate-limit wait. */
+	maySend?: Effect.Effect<boolean, never, Database>;
 	/** What the request is for, which the ledger records as whose usage it counts as. */
 	purpose: ModelRequests.RequestPurpose;
 	/** What earlier requests of the same turn said and were given back, after the prompt. */
@@ -357,7 +359,7 @@ export function fromParts({ modelProviders, httpClients, requests, registry }: O
 			// Every error the stream reports, not just the first, so the log shows what led to the failure.
 			const streamErrors: unknown[] = [];
 			// The SDK's callbacks run outside Effect, so they log through this.
-			const services = yield* Effect.context<never>();
+			const services = yield* Effect.context<Database>();
 			const runLog = Effect.runForkWith(services);
 			const toolCalls: ToolCallRequest[] = [];
 			const result = streamText({
@@ -368,7 +370,7 @@ export function fromParts({ modelProviders, httpClients, requests, registry }: O
 						httpClients.for({ baseUrl: requestRoot }),
 						thinkingOptions,
 					),
-					middleware: openModelStream(services, context, dialect.recognizeFailure),
+					middleware: openModelStream(services, context, dialect.recognizeFailure, input.maySend),
 				}),
 				...(systemOptions
 					? {}
@@ -542,9 +544,10 @@ const RATE_LIMIT_RETRIES = 3;
  * call, as cancelling a turn does, ends the wait.
  */
 function openModelStream(
-	services: Context.Context<never>,
+	services: Context.Context<Database>,
 	provider: RequestContext,
 	recognize: RecognizeFailure | undefined,
+	maySend: StreamRequest["maySend"],
 ): LanguageModelMiddleware {
 	const run = Effect.runPromiseWith(services);
 	/** How long the provider asked to be left, when it refused for asking too often and we will wait that long. */
@@ -562,26 +565,29 @@ function openModelStream(
 			let sendRequest = doStream;
 			const send = (
 				retriesLeft: number,
-			): Effect.Effect<Awaited<ReturnType<typeof doStream>>, Cause.UnknownError> =>
-				Effect.tryPromise(() => sendRequest()).pipe(
-					Effect.catch((refused) => {
-						if (
-							sendRequest === doStream &&
-							openaiOptions?.reasoningSummary &&
-							summaryWasRefused(refused.cause)
-						) {
-							const { reasoningSummary: _, ...withoutSummary } = openaiOptions;
-							const providerOptions = { ...params.providerOptions, openai: withoutSummary };
-							sendRequest = () => model.doStream({ ...params, providerOptions });
-							return send(retriesLeft);
-						}
-						const wait = shortWait(refused.cause);
-						if (wait === undefined || retriesLeft === 0) return Effect.fail(refused);
-						return Effect.logWarning(
-							`${provider.provider} asked us to wait ${Duration.format(wait)} before asking again`,
-						).pipe(Effect.andThen(Effect.sleep(wait)), Effect.andThen(send(retriesLeft - 1)));
-					}),
-				);
+			): Effect.Effect<Awaited<ReturnType<typeof doStream>>, Cause.UnknownError, Database> =>
+				Effect.gen(function* () {
+					if (maySend && !(yield* maySend)) return yield* Effect.interrupt;
+					return yield* Effect.tryPromise(() => sendRequest()).pipe(
+						Effect.catch((refused) => {
+							if (
+								sendRequest === doStream &&
+								openaiOptions?.reasoningSummary &&
+								summaryWasRefused(refused.cause)
+							) {
+								const { reasoningSummary: _, ...withoutSummary } = openaiOptions;
+								const providerOptions = { ...params.providerOptions, openai: withoutSummary };
+								sendRequest = () => model.doStream({ ...params, providerOptions });
+								return send(retriesLeft);
+							}
+							const wait = shortWait(refused.cause);
+							if (wait === undefined || retriesLeft === 0) return Effect.fail(refused);
+							return Effect.logWarning(
+								`${provider.provider} asked us to wait ${Duration.format(wait)} before asking again`,
+							).pipe(Effect.andThen(Effect.sleep(wait)), Effect.andThen(send(retriesLeft - 1)));
+						}),
+					);
+				});
 			const sent = await run(Effect.result(send(RATE_LIMIT_RETRIES)), {
 				signal: params.abortSignal,
 			});

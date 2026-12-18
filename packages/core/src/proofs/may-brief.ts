@@ -2,12 +2,12 @@ import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { and, eq, isNull, or, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { asksBeforeAllTools, canWriteBrief, turnFacts } from "../authentication/turn-facts.ts";
-import { query } from "../database/database.ts";
+import { query, transaction } from "../database/database.ts";
 import { type BriefTurnRule, bot, turn as storedTurn } from "../database/schema.ts";
 import { isUuid } from "../ids/ids.ts";
 import type { BotForAsker, Principal } from "../principal.ts";
+import { inWorkspaceUnderMembershipLock } from "../workspaces/membership/member-reads.ts";
 import {
-	actorOf,
 	type BotRecord,
 	botAtAdmission,
 	findBotRecord,
@@ -15,8 +15,6 @@ import {
 	memberReachesBot,
 	projectHasBot,
 	reachFacts,
-	roleIn,
-	useTurnAdmission,
 } from "./facts.ts";
 import { defineProof, type Named, named, type Proof } from "./proof.ts";
 
@@ -74,7 +72,7 @@ export const briefRecipientChanged = (
 
 export const withBriefRecipient = <P, A, E, R>(
 	principal: Named<P, Principal>,
-	recipient: BriefRecipient,
+	recipient: BriefRecipient & { readonly forWrite?: boolean },
 	use: <B>(proof: MayBrief<P, B>) => Effect.Effect<A, E, R>,
 ) =>
 	Effect.gen(function* () {
@@ -82,6 +80,13 @@ export const withBriefRecipient = <P, A, E, R>(
 		const hidden = new ResourceHidden({ resource: "bot" });
 		if (acting._tag !== "BotForAsker") return yield* hidden;
 		if ("id" in recipient && !isUuid(recipient.id)) return yield* hidden;
+		// Keep the approved destination stable through the insert. An approval
+		// check only describes the destination and holds no membership lock.
+		if (
+			recipient.forWrite &&
+			!(yield* inWorkspaceUnderMembershipLock(acting.workspace, acting.asker))
+		)
+			return yield* hidden;
 		const record = yield* findBriefRecipient(acting, recipient);
 		if (!record) return yield* hidden;
 		const { turn, destination } = yield* resolveBrief(acting, record);
@@ -106,7 +111,7 @@ export const withBriefRecipient = <P, A, E, R>(
 			});
 			return use(proof);
 		});
-	});
+	}).pipe(transaction);
 
 /**
  * Who a brief from `acting` to the bot `botId` reaches and where its chat
@@ -129,27 +134,19 @@ const resolveBrief = (acting: BotForAsker, record: BotRecord) =>
 		)
 			return yield* Effect.fail(hidden);
 		const { project } = turn;
-		const role = acting.admission
-			? (acting.admission.role ?? undefined)
-			: yield* query((db) => roleIn(db, record.workspace, acting.asker));
-		const admitted = botAtAdmission(acting, record);
-		const admittedToBrief =
-			!admitted && acting.admission && (yield* wasBriefRecipient(acting.turn, record.id));
-		if (!admittedToBrief && (!admitted || !memberReachesBot(actorOf(acting.asker, role), admitted)))
-			return yield* Effect.fail(hidden);
+		if (!botAtAdmission(acting, record) && !(yield* wasBriefRecipient(acting.turn, record.id)))
+			return yield* hidden;
 		const inTurnProject = yield* query((db) => projectHasBot(db, project, record.id));
-		if (!inTurnProject && admittedToBrief)
-			return { turn, destination: { project: record.defaultProject, projectName: null } };
 		const destination = inTurnProject ? project : record.defaultProject;
-		const live = yield* query((db) => reachFacts(db, destination, { member: acting.asker }));
-		const reach = live && useTurnAdmission(acting, live);
+		const reach = yield* query((db) => reachFacts(db, destination, { member: acting.asker }));
 		if (
-			!reach ||
+			!reach?.member ||
 			reach.project.workspace !== acting.workspace ||
 			!memberReaches(reach.member, reach.project)
 		) {
 			return yield* new ResourceHidden({ resource: "project" });
 		}
+		if (!memberReachesBot(reach.member.actor, record)) return yield* hidden;
 		return {
 			turn,
 			destination: {

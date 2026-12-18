@@ -7,10 +7,10 @@ import {
 	messagePartsFor,
 	stepThinkingSchema,
 } from "@sugabots/contracts";
-import type { ActionForbidden, ResourceHidden } from "@sugabots/contracts/errors/proofs";
+import { type ActionForbidden, ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { type DomainError, type UserText, userText } from "@sugabots/errors";
 import type { ModelMessage, ToolModelMessage, ToolResultPart } from "ai";
-import { and, asc, eq, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, or, type SQL, sql } from "drizzle-orm";
 import { Context, DateTime, Duration, Effect, ErrorReporter, Layer, Schema } from "effect";
 import { askerColumns, askerOfMessage } from "../../authentication/turn-facts.ts";
 import type { BlobStore } from "../../blob-store/blob-store.ts";
@@ -27,16 +27,19 @@ import {
 	chat,
 	message,
 	messageReaction,
+	placedChat,
 	type StoredMessagePart,
 	type TurnEndRequest,
 	type TurnReason,
 	type TurnSteer,
 	turn,
+	workspace,
 } from "../../database/schema.ts";
 import { ChatFileStore } from "../../files/chat-file-store.ts";
 import type { AdmittedProject, Principal } from "../../principal.ts";
 import type { EndsTurn } from "../../proofs/ends-turn.ts";
-import type { RunsTurn } from "../../proofs/runs-turn.ts";
+import { lostTurnSource, type RunsTurn, turnReachesChat } from "../../proofs/runs-turn.ts";
+import { readCommittedTransaction } from "../../proofs/workspace-lock.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { ChatEvents } from "../chat-events.ts";
 import { ChatEvent } from "../events.ts";
@@ -48,6 +51,7 @@ import {
 } from "../store/participants.ts";
 import { STEERED_AWAY } from "../tool-call-end-messages.ts";
 import {
+	currentExecution,
 	executionFence,
 	type FenceRefusal,
 	fenced,
@@ -269,19 +273,6 @@ export interface Interface {
 	 */
 	readonly markActed: <P, T>(runsTurn: RunsTurn<P, T>) => Effect.Effect<void, FenceRefusal>;
 	/**
-	 * Withdraws the approvals nobody has decided that the turn `turnId` waits
-	 * for, telling members `userMessage` of each, and asks the turn to end for
-	 * `request`: its asker or bot lost the chat, or the approval expired. Its
-	 * workflow, told to stop, ends it through `turns.endLost`. A turn not
-	 * waiting, or already asked to stop, is left as it is. Withdraws as a steer
-	 * does (see `ToolCallStore.withdrawPending`), but a steered turn goes on.
-	 */
-	readonly withdrawApprovals: (
-		turnId: string,
-		request: Extract<TurnEndRequest, "lost_reach" | "approval_expired">,
-		userMessage: UserText,
-	) => Effect.Effect<void>;
-	/**
 	 * Makes the member's message `steer.messageId` a steer of the turn `turnId`, once
 	 * its row is locked, if the turn is still running or waiting for approvals
 	 * and nobody interrupted it: the turn reads it before its next step. A
@@ -297,7 +288,10 @@ export interface Interface {
 	 * interrupted, which the process running its step hears at once and its
 	 * next step finds. A turn that has ended is left as it is.
 	 */
-	readonly interrupt: (turnId: string) => Effect.Effect<{ readonly executionToTell?: string }>;
+	readonly interrupt: (
+		turnId: string,
+		request?: Exclude<TurnEndRequest, "run_ended">,
+	) => Effect.Effect<{ readonly executionToTell?: string }>;
 	/**
 	 * Cancels the turns waiting in these chats, and asks the running ones to
 	 * stop, because the automation run they work for ended. A running turn another
@@ -345,7 +339,11 @@ export const make = Effect.gen(function* () {
 			const active = next.status === "running" || next.status === "waiting";
 			const unanswered =
 				next.status === "cancelled" || (next.status === "failed" && !recorded.retrying);
-			if (unanswered && handOnSteers && next.endRequested !== "lost_reach") {
+			if (
+				unanswered &&
+				handOnSteers &&
+				(next.endRequested !== "lost_reach" || (yield* reachesItsChat(turnId)))
+			) {
 				yield* handOnUnreadSteers(turnId);
 			}
 			yield* query((db) =>
@@ -367,6 +365,23 @@ export const make = Effect.gen(function* () {
 					.where(eq(turn.id, turnId)),
 			);
 			return now;
+		});
+
+	/**
+	 * Whether the turn `turnId` still reaches its chat. A turn ends for lost
+	 * reach when its asker loses a project it read from, not only its chat.
+	 */
+	const reachesItsChat = (turnId: string) =>
+		Effect.gen(function* () {
+			const [found] = yield* query((db) =>
+				db
+					.select({ reaches: turnReachesChat() })
+					.from(turn)
+					.innerJoin(placedChat, eq(placedChat.id, turn.chatId))
+					.where(eq(turn.id, turnId))
+					.limit(1),
+			);
+			return found?.reaches === true;
 		});
 
 	/**
@@ -470,27 +485,23 @@ export const make = Effect.gen(function* () {
 	) =>
 		Effect.gen(function* () {
 			const ended = endedAs(state);
+			const withheld = state.endRequested === "lost_reach";
 			const [reply] = yield* query((db) =>
 				db
-					.select({
+					.update(message)
+					.set({ status: ended.state, ...(withheld && { content: "", parts: [] }) })
+					.from(turn)
+					.innerJoin(chat, eq(chat.id, turn.chatId))
+					.where(and(eq(message.turnId, turn.id), eq(turn.id, turnId)))
+					.returning({
 						messageId: message.id,
 						content: message.content,
 						chatId: turn.chatId,
 						botId: turn.botId,
 						workspaceId: chat.workspaceId,
 						execution: turn.executionNumber,
-					})
-					.from(message)
-					.innerJoin(turn, eq(turn.id, message.turnId))
-					.innerJoin(chat, eq(chat.id, turn.chatId))
-					.where(eq(message.turnId, turnId))
-					.limit(1),
+					}),
 			);
-			if (reply) {
-				yield* query((db) =>
-					db.update(message).set({ status: ended.state }).where(eq(message.id, reply.messageId)),
-				);
-			}
 			yield* toolCalls.abandonUnfinished([turnId], {
 				userMessage,
 				closedBecause: state.endRequested
@@ -498,26 +509,35 @@ export const make = Effect.gen(function* () {
 					: closedBecause,
 			});
 			if (reply) {
+				if (withheld) yield* removeWithheldFiles(reply);
 				yield* emit([endAnnouncement({ turnId, finishedAt, ...reply }, ended)]);
 			}
 			return ended;
 		});
 
-	const abandon = (
-		locked: { id: string; state: TurnState },
-		{ handOnSteers, closedBecause, ...outcome }: Abandonment,
-	) =>
+	/**
+	 * Removes the files a withheld reply shared, which could hold what its asker
+	 * can no longer reach, as its text does, and tells the chat it has none.
+	 */
+	const removeWithheldFiles = (reply: { chatId: string; messageId: string }) =>
+		Effect.gen(function* () {
+			const shared = yield* files.replyAttachments(reply.messageId);
+			if (shared.length === 0) return;
+			yield* files.removeReplyAttachments(reply);
+			yield* emit([ChatEvent.MessageFilesChanged({ ...reply, files: [] })]);
+		});
+
+	const abandon = (locked: { id: string; state: TurnState }, outcome: Abandonment) =>
 		Effect.gen(function* () {
 			const decided = transition(locked.state, TurnEvent.Abandon(outcome));
 			if (decided._tag !== "Next" || decided.followUp?._tag !== "End") return undefined;
-			const writtenAt = yield* write(locked.id, decided.state, {}, { handOnSteers });
-			return yield* endRun(
-				locked.id,
-				decided.state,
-				decided.followUp.userMessage,
-				writtenAt,
-				closedBecause,
-			);
+			// A check at execution time can discover lost access before an interrupt does.
+			const state =
+				outcome.closedBecause === "chatUnavailable"
+					? { ...decided.state, endRequested: "lost_reach" as const }
+					: decided.state;
+			const writtenAt = yield* write(locked.id, state, {}, { handOnSteers: outcome.handOnSteers });
+			return yield* endRun(locked.id, state, decided.followUp.userMessage, writtenAt);
 		});
 
 	/** Locks the turn found by `condition` and asks the lifecycle what `event` makes of it. */
@@ -858,7 +878,6 @@ export const make = Effect.gen(function* () {
 									status: "cancelled",
 									userMessage: TURN_CANCELLED,
 									closedBecause: "chatUnavailable",
-									handOnSteers: false,
 								}));
 							return notRunnable("The chat is unavailable", ended);
 						}
@@ -1355,30 +1374,20 @@ export const make = Effect.gen(function* () {
 					Effect.gen(function* () {
 						// Fenced like any write the loop makes: an execution a newer one
 						// took over ends nothing.
-						const locked = yield* lockAndTransition(
-							fenced(endsTurn),
-							ending._tag === "AsRequested"
-								? TurnEvent.EndAsRequested()
-								: TurnEvent.Abandon({ status: "failed", userMessage: ending.userMessage }),
-						);
+						const locked = yield* lockedTurn(currentExecution(endsTurn));
 						if (!locked) return yield* Effect.fail(yield* fenceRefusal(endsTurn));
-						const { decided } = locked;
+						if (ending._tag !== "AsRequested") {
+							yield* abandon(locked, {
+								status: "failed",
+								userMessage: ending.userMessage,
+								...(ending._tag === "LostReach" && { closedBecause: "chatUnavailable" }),
+							});
+							return;
+						}
+						const decided = transition(locked.state, TurnEvent.EndAsRequested());
 						if (decided._tag !== "Next" || decided.followUp?._tag !== "End") return;
-						const writtenAt = yield* write(
-							locked.id,
-							decided.state,
-							{},
-							{
-								handOnSteers: ending._tag !== "LostReach",
-							},
-						);
-						yield* endRun(
-							locked.id,
-							decided.state,
-							decided.followUp.userMessage,
-							writtenAt,
-							ending._tag === "LostReach" ? "chatUnavailable" : undefined,
-						);
+						const writtenAt = yield* write(locked.id, decided.state);
+						yield* endRun(locked.id, decided.state, decided.followUp.userMessage, writtenAt);
 					}),
 				),
 			),
@@ -1514,7 +1523,7 @@ export const make = Effect.gen(function* () {
 				),
 			),
 
-		interrupt: (turnId) =>
+		interrupt: (turnId, request = "interrupted") =>
 			operation(
 				"interrupt",
 				transaction(
@@ -1528,40 +1537,27 @@ export const make = Effect.gen(function* () {
 								.for("update"),
 						);
 						if (!locked) return {};
-						const decided = transition(stateOf(locked), TurnEvent.Interrupt());
+						const decided = transition(stateOf(locked), TurnEvent.Interrupt({ request }));
 						if (decided._tag === "Refused") return {};
 						const writtenAt = yield* write(locked.id, decided.state);
 						if (decided.followUp?._tag === "AnnounceCancelRequest") {
+							// A reload can read the draft before the worker receives the interrupt.
+							if (request === "lost_reach") {
+								const [reply] = yield* query((db) =>
+									db
+										.update(message)
+										.set({ content: "", parts: [] })
+										.where(eq(message.turnId, turnId))
+										.returning({ chatId: message.chatId, messageId: message.id }),
+								);
+								if (reply) yield* removeWithheldFiles(reply);
+							}
 							yield* emit([ChatEvent.TurnInterruptRequested({ chatId: locked.chatId, turnId })]);
 							return {};
 						}
 						if (decided.followUp?._tag !== "End") return {};
 						yield* endRun(locked.id, decided.state, decided.followUp.userMessage, writtenAt);
 						return locked.executionId ? { executionToTell: locked.executionId } : {};
-					}),
-				),
-			),
-
-		withdrawApprovals: (turnId, request, userMessage) =>
-			operation(
-				"withdrawApprovals",
-				transaction(
-					Effect.gen(function* () {
-						const [withdrawn] = yield* query((db) =>
-							db
-								.update(turn)
-								.set({ endRequested: request })
-								.where(
-									and(eq(turn.id, turnId), eq(turn.status, "waiting"), isNull(turn.endRequested)),
-								)
-								.returning({ id: turn.id }),
-						);
-						if (withdrawn) {
-							yield* toolCalls.withdrawPending(turnId, {
-								userMessage,
-								closedBecause: closureByTurnEndRequest[request],
-							});
-						}
 					}),
 				),
 			),
@@ -2115,6 +2111,61 @@ function replyParts(reply: ReplyDraft): StoredMessagePart[] {
 	];
 }
 
+/**
+ * Record only the results about to enter a private turn. Take a share of the
+ * workspace lock before the turn lock, so a removal either sees these sources
+ * or commits first and prevents the tool from returning the result.
+ */
+export const recordTurnSources = (
+	principal: Principal,
+	{ projects = [], chats = [] }: { projects?: readonly string[]; chats?: readonly string[] },
+) => {
+	if (
+		principal._tag !== "BotForAsker" ||
+		principal.bounds.kind !== "member" ||
+		!principal.admission ||
+		(!projects.length && !chats.length)
+	)
+		return Effect.void;
+	return readCommittedTransaction(
+		Effect.gen(function* () {
+			yield* query((db) =>
+				db
+					.select({ id: workspace.id })
+					.from(workspace)
+					.where(eq(workspace.id, principal.workspace))
+					.for("share"),
+			);
+			const sources = Object.fromEntries(projects.map((id) => [id, true]));
+			const hidden = new ResourceHidden({ resource: "project" });
+			if (chats.length) {
+				const rows = yield* query((db) =>
+					db
+						.select({ projectId: placedChat.projectId })
+						.from(placedChat)
+						.where(inArray(placedChat.id, chats)),
+				);
+				if (rows.length !== new Set(chats).size) return yield* hidden;
+				for (const { projectId } of rows) {
+					if (!projectId) return yield* hidden;
+					sources[projectId] = true;
+				}
+			}
+			const [saved] = yield* query((db) =>
+				db
+					.update(turn)
+					.set({
+						admission: sql`jsonb_set(${turn.admission}, '{sourceProjectIds}',
+						coalesce(${turn.admission} -> 'sourceProjectIds', '{}'::jsonb) || ${JSON.stringify(sources)}::jsonb)`,
+					})
+					.where(fenced(executionFence(principal.turn, principal.executionNumber)))
+					.returning({ lostSource: lostTurnSource() }),
+			);
+			if (!saved || saved.lostSource) return yield* hidden;
+		}),
+	);
+};
+
 /** recordTurnProjectGrant saves newly gained reach in the transaction that grants it. */
 export const recordTurnProjectGrant = (principal: Principal, projectId: string) =>
 	Effect.gen(function* () {
@@ -2127,7 +2178,6 @@ export const recordTurnProjectGrant = (principal: Principal, projectId: string) 
 		yield* Transaction;
 		const admitted: AdmittedProject = {
 			project: { defaultOf: null },
-			inProject: true,
 			memberReaches: true,
 			botReaches: true,
 		};

@@ -488,7 +488,7 @@ export const make = Effect.gen(function* () {
 								.select({ id: project.id })
 								.from(project)
 								.where(and(eq(project.id, projectId), eq(project.workspaceId, workspaceId)))
-								.for("update"),
+								.for("no key update"),
 						);
 						yield* refuseWhileLeading(botId, { viewerId, projectId });
 						yield* query((db) =>

@@ -290,12 +290,9 @@ const feedPath = (one: BotsAutomation) =>
 
 type Canvas = ReturnType<typeof within>;
 
-/** The automation's own page, once it has loaded: named by the automation, with its switch, which the page loading it has not. */
+/** The automation's own page, once it has loaded. */
 async function openPanel(canvas: Canvas) {
-	const on = await canvas.findByRole("switch", { name: "Automation on" });
-	const page = on.closest("section");
-	if (!page) throw new Error("The automation's switch is outside its page");
-	return within(page);
+	return within(await canvas.findByRole("region", { name: "Automation" }));
 }
 
 /** The rows of the panel's Routines or Triggers, its add row last, once the automation has loaded. */
@@ -350,6 +347,35 @@ export const WithARoutine = meta.story({
 		await expect(
 			panel.getByRole("button", { name: "More for Overnight outbound" }),
 		).toBeInTheDocument();
+	},
+});
+
+/** Beside the feed, Instructions opens the editor and has the same level as Routines and Triggers. */
+export const BesideTheFeed = meta.story({
+	render: () => (
+		<StoryApp
+			path={`/${storyWorkspace.slug}/bots/${growthDesk.handle}/chats/${feedId(overnight)}`}
+		/>
+	),
+	play: async ({ canvas, userEvent }) => {
+		await canvas.findByRole("log", { name: "Chat messages" });
+		const details = canvas.getByRole("button", { name: /^Details\b/ });
+		if (details.getAttribute("aria-pressed") !== "true") await userEvent.click(details);
+		const instructions = await canvas.findByRole("region", { name: "Instructions" });
+		const edit = within(instructions).getByRole("button", { name: "Edit instructions" });
+		await expect(edit).toBeVisible();
+		await expect(within(instructions).queryByRole("button", { name: "Show more" })).toBeNull();
+		for (const name of ["Instructions", "Routines", "Triggers"]) {
+			await expect(canvas.getByRole("heading", { name, level: 3 })).toBeVisible();
+		}
+		edit.focus();
+		await userEvent.keyboard("{Enter}");
+		const dialog = await screen.findByRole("dialog", { name: "Instructions" });
+		await expect(within(dialog).getByRole("textbox", { name: "Instructions" })).toHaveValue(
+			overnight.automation.instructions,
+		);
+		await userEvent.keyboard("{Escape}");
+		await waitFor(() => expect(edit).toHaveFocus());
 	},
 });
 
@@ -485,18 +511,17 @@ export const Paused = meta.story({
 	},
 });
 
-/**
- * An automation opened from the list while its setup loads: named as the list
- * names it, with placeholders where its controls and setup will be.
- */
+/** The list supplies a name for the breadcrumb while the page loads. */
 export const Loading = meta.story({
 	beforeEach({ msw }) {
 		msw.use(http.get(`${API}/projects/:projectId/automations`, () => delay("infinite")));
 	},
 	render: () => <StoryApp path={feedPath(overnight)} />,
 	play: async ({ canvas }) => {
-		await expect(await canvas.findByRole("heading", { name: "Overnight outbound" })).toBeVisible();
-		await expect(canvas.getByText("Loading automation")).toHaveAttribute("role", "status");
+		await expect(
+			await canvas.findByRole("status", { name: "Loading overnight outbound" }),
+		).toBeVisible();
+		await expect(canvas.queryByRole("switch", { name: "Automation on" })).toBeNull();
 	},
 });
 
@@ -946,7 +971,9 @@ export const PhoneNewAutomation = meta.story({
 		<StoryApp path={`/${storyWorkspace.slug}/bots/${accountManager.handle}/automations/new`} />
 	),
 	play: async ({ canvas, userEvent }) => {
-		await expect(await canvas.findByRole("link", { name: "Automations" })).toBeInTheDocument();
+		await expect(
+			await canvas.findByRole("link", { name: "Back to Automations" }),
+		).toBeInTheDocument();
 		await expect(
 			await canvas.findByRole("heading", { name: "New automation" }),
 		).toBeInTheDocument();

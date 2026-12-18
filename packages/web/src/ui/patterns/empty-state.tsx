@@ -2,7 +2,7 @@ import { cn } from "cn";
 import type { ReactNode } from "react";
 import { Stack } from "@/ui/primitives/layout.tsx";
 import { Surface } from "@/ui/primitives/surface.tsx";
-import { Text } from "@/ui/primitives/typography.tsx";
+import { Heading, Text } from "@/ui/primitives/typography.tsx";
 
 /**
  * Explain what is missing and how to proceed. Use Alert for a problem alongside working content.
@@ -20,11 +20,12 @@ export function EmptyState({
 	/** Name what is missing. The title must make sense without the icon. */
 	title: ReactNode;
 	/**
+	 * A directory uses this title as its page heading, with the primary action below.
 	 * Standing in for a whole page: `min`, such as one whose address names
 	 * nothing, is held at least 320px tall; `fill` is as tall as the page leaves
 	 * above the tabs, so there is nothing to scroll.
 	 */
-	page?: "min" | "fill";
+	page?: "min" | "fill" | "directory";
 	/** In a small surface such as a sheet: no padding of its own, and its actions as wide as it is. */
 	compact?: boolean;
 	/** A mark of what would be here, on a tile above the title. */
@@ -38,6 +39,7 @@ export function EmptyState({
 		<div
 			className={cn(
 				"grid place-items-center",
+				page === "directory" && "pb-6",
 				!compact && (page === "fill" ? "h-above-tab-bar" : "flex-1"),
 				page === "min" && "min-h-80",
 			)}
@@ -59,9 +61,15 @@ export function EmptyState({
 						<Text tone="muted">{icon}</Text>
 					</Surface>
 				)}
-				<Text size="base" weight="semibold" tone="foreground">
-					{title}
-				</Text>
+				{page === "directory" ? (
+					<Heading level={1} variant="page" size="base" className="wrap-anywhere">
+						{title}
+					</Heading>
+				) : (
+					<Text size="base" weight="semibold" tone="foreground">
+						{title}
+					</Text>
+				)}
 				{children !== undefined && (
 					<Text as="div" size="xs" tone="muted" leading="relaxed">
 						{children}

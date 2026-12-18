@@ -11,6 +11,7 @@ import {
 	DialogFormHeader,
 } from "@/ui/patterns/dialog-form.tsx";
 import { Alert, AlertDescription, AlertTitle } from "@/ui/primitives/alert.tsx";
+import { Dialog } from "@/ui/primitives/dialog.tsx";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -43,7 +44,7 @@ export function AutomationActions({
 				label="Automation actions"
 				aria-label={label}
 				shape="square"
-				className="after:absolute after:inset-0"
+				size="icon-lg"
 				render={<DropdownMenuTrigger />}
 			>
 				<Ellipsis aria-hidden />
@@ -84,14 +85,16 @@ export function DuplicateItem({
 }
 
 /** Renaming an automation. Save is off until the name changes; while saving fails, the dialog stays open and says why. */
-export function RenameAutomationForm({
+export function RenameAutomationDialog({
 	name,
+	open,
 	onRename,
-	onRenamed,
+	onClose,
 }: {
 	name: string;
 	onRename: (name: string) => Promise<unknown>;
-	onRenamed: () => void;
+	open: boolean;
+	onClose: () => void;
 }) {
 	const [draft, setDraft] = useState(name);
 	const next = draft.trim();
@@ -99,36 +102,44 @@ export function RenameAutomationForm({
 	const nameId = useId();
 	async function submit(event: FormEvent) {
 		event.preventDefault();
-		if (await save(() => onRename(next))) onRenamed();
+		if (next && next !== name && (await save(() => onRename(next)))) onClose();
 	}
 	return (
-		<DialogForm width="compact" onSubmit={(event) => void submit(event)}>
-			<DialogFormHeader title="Rename automation" />
-			<DialogFormBody>
-				<Field>
-					<FieldLabel htmlFor={nameId}>Name</FieldLabel>
-					<Input
-						id={nameId}
-						value={draft}
-						onChange={(event) => setDraft(event.target.value)}
-						maxLength={MAX_AUTOMATION_NAME_CHARACTERS}
-						autoComplete="off"
-					/>
-				</Field>
-				{failure !== undefined && (
-					<Alert variant="destructive">
-						<CircleAlert />
-						<AlertTitle>Couldn't rename the automation</AlertTitle>
-						<AlertDescription>{failureMessage(failure)}</AlertDescription>
-					</Alert>
-				)}
-			</DialogFormBody>
-			<DialogFormFooter
-				action="Save"
-				actionDisabled={pending || next === "" || next === name}
-				cancelDisabled={pending}
-			/>
-		</DialogForm>
+		<Dialog
+			open={open}
+			onOpenChange={(opened) => {
+				if (!opened && !pending) onClose();
+			}}
+		>
+			<DialogForm width="compact" onSubmit={(event) => void submit(event)}>
+				<DialogFormHeader title="Rename automation" />
+				<DialogFormBody>
+					<Field>
+						<FieldLabel htmlFor={nameId}>Name</FieldLabel>
+						<Input
+							id={nameId}
+							readOnly={pending}
+							value={draft}
+							onChange={(event) => setDraft(event.target.value)}
+							maxLength={MAX_AUTOMATION_NAME_CHARACTERS}
+							autoComplete="off"
+						/>
+					</Field>
+					{failure !== undefined && (
+						<Alert variant="destructive">
+							<CircleAlert />
+							<AlertTitle>Couldn't rename the automation</AlertTitle>
+							<AlertDescription>{failureMessage(failure)}</AlertDescription>
+						</Alert>
+					)}
+				</DialogFormBody>
+				<DialogFormFooter
+					action="Save"
+					actionDisabled={pending || next === "" || next === name}
+					cancelDisabled={pending}
+				/>
+			</DialogForm>
+		</Dialog>
 	);
 }
 
