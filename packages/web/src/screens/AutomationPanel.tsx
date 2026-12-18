@@ -2,6 +2,7 @@ import type { ChatDetails } from "@sugabots/contracts";
 import { cn } from "cn";
 import { ChevronDown, ChevronRight, ChevronUp, Play } from "lucide-react";
 import { useId, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { useAutomationActions, useAutomations } from "@/lib/automations.ts";
 import { useAutomationControls } from "@/lib/chats.ts";
 import { failureMessage } from "@/lib/failure.ts";
@@ -388,25 +389,7 @@ function InstructionsPreview({
 		</Text>
 	);
 	return (
-		<SettingsGroup
-			headingLevel={3}
-			label="Instructions"
-			action={
-				!editable &&
-				overflowing && (
-					<Button
-						variant="ghost"
-						size="sm"
-						aria-controls={id}
-						aria-expanded={expanded}
-						onClick={() => setExpanded(!expanded)}
-					>
-						{expanded ? "Show less" : "Show more"}
-						{expanded ? <ChevronUp aria-hidden /> : <ChevronDown aria-hidden />}
-					</Button>
-				)
-			}
-		>
+		<SettingsGroup headingLevel={3} label="Instructions">
 			{editable ? (
 				<ListRow render={<DialogTrigger aria-label="Edit instructions" />}>
 					{preview}
@@ -415,7 +398,27 @@ function InstructionsPreview({
 					</Text>
 				</ListRow>
 			) : (
-				<ListRow>{preview}</ListRow>
+				<ListRow className="flex-col items-stretch gap-1">
+					{preview}
+					{overflowing && (
+						<Button
+							variant="ghost"
+							size="sm"
+							className="self-start"
+							aria-controls={id}
+							aria-expanded={expanded}
+							onClick={({ currentTarget }) => {
+								if (!expanded) return setExpanded(true);
+								// The button can move above the viewport when a long preview collapses.
+								flushSync(() => setExpanded(false));
+								currentTarget.scrollIntoView({ block: "nearest" });
+							}}
+						>
+							{expanded ? "Show less" : "Show more"}
+							{expanded ? <ChevronUp aria-hidden /> : <ChevronDown aria-hidden />}
+						</Button>
+					)}
+				</ListRow>
 			)}
 		</SettingsGroup>
 	);
