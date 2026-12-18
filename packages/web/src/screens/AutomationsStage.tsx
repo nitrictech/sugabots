@@ -1,14 +1,17 @@
 import type { Bot, CurrentUser } from "@sugabots/contracts";
+import { Link } from "@tanstack/react-router";
 import { RefreshCcw } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { useOpenAutomationFeed } from "@/lib/chats.ts";
-import { API_DID_NOT_ANSWER } from "@/lib/failure.ts";
+import { automationBesideChatLink } from "@/lib/links.ts";
+import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import { usePanelKeys } from "@/lib/panel-keys.ts";
-import { AutomationRow, emptyAutomations, useListedAutomations } from "@/shell/Automations.tsx";
-import { Stage, StageClose, type StageParent } from "@/shell/Stage.tsx";
+import { AutomationListView, useAutomationDirectory } from "@/shell/Automations.tsx";
+import { Stage, StageBack, StageClose, type StageParent } from "@/shell/Stage.tsx";
 import { EmptyState } from "@/ui/patterns/empty-state.tsx";
 import { PageAddButton } from "@/ui/primitives/page-actions.tsx";
 import { Surface } from "@/ui/primitives/surface.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
 import { NewAutomationPage } from "./AutomationEditor.tsx";
 import { ChatPane } from "./ChatPane.tsx";
 import type { StagedChange } from "./staged.ts";
@@ -60,7 +63,7 @@ export function AutomationsStage({
 		);
 	}
 	const mark = <RefreshCcw aria-hidden size={16} />;
-	if (view.kind === "new") {
+	if (view.kind === "new" && bot.permissions.resources.manageAutomations) {
 		return (
 			<Stage
 				key="new"
@@ -84,7 +87,8 @@ export function AutomationsStage({
 		);
 	}
 	return (
-		<AutomationList
+		<AutomationsBesideChat
+			key={bot.defaultProjectId}
 			title={title}
 			icon={mark}
 			bot={bot}
@@ -94,7 +98,7 @@ export function AutomationsStage({
 	);
 }
 
-function AutomationList({
+function AutomationsBesideChat({
 	title,
 	icon,
 	bot,
@@ -104,41 +108,32 @@ function AutomationList({
 	title: string;
 	icon: ReactNode;
 }) {
-	const list = useListedAutomations({ bot });
-	const empty = !list.isError && list.automations?.length === 0 && emptyAutomations({ bot });
-	const add = bot.permissions.resources.manageAutomations && (
-		<PageAddButton empty={!!empty} onClick={() => onViewChange({ kind: "new" })}>
-			New automation
-		</PageAddButton>
+	const directory = useAutomationDirectory({ bot }, (automationId) =>
+		onViewChange({ kind: "automation", automationId }),
 	);
-	const open = (automationId: string) => onViewChange({ kind: "automation", automationId });
+	const phone = !useMediaQuery(SIDE_BY_SIDE);
+	const empty = !directory.isError && directory.automations?.length === 0;
+	const add = bot.permissions.resources.manageAutomations &&
+		(directory.isError || directory.automations) && (
+			<PageAddButton empty={empty} onClick={() => onViewChange({ kind: "new" })}>
+				New automation
+			</PageAddButton>
+		);
 	return (
 		<Stage
 			label={title}
 			icon={icon}
 			title={title}
-			actions={list.isError || list.automations?.length ? add : undefined}
+			actions={phone && !empty && add}
 			onClose={onClose}
 		>
-			{list.isError ? (
-				<EmptyState title="Couldn't load these automations">{API_DID_NOT_ANSWER}</EmptyState>
-			) : empty ? (
-				<EmptyState title={empty.title} icon={empty.icon} actions={add}>
-					{empty.description}
-				</EmptyState>
-			) : (
-				<ul className="m-0 flex min-h-0 flex-1 list-none flex-col gap-0.5 overflow-y-auto p-0">
-					{list.automations?.map((row) => (
-						<AutomationRow
-							key={row.automation.id}
-							row={row}
-							owner={{ bot }}
-							render={<button type="button" onClick={() => open(row.automation.id)} />}
-							onDuplicated={(copy) => open(copy.id)}
-						/>
-					))}
-				</ul>
-			)}
+			<AutomationListView
+				{...directory}
+				besideChat={{
+					add: (!phone || empty) && add,
+					render: (automationId) => <Link {...automationBesideChatLink(automationId)} />,
+				}}
+			/>
 		</Stage>
 	);
 }
@@ -176,20 +171,30 @@ function AutomationFeed({
 			{...keys}
 			className="flex min-h-0 min-w-0 flex-1 max-md:absolute max-md:inset-0 max-md:z-40"
 		>
-			{opened.isError ? (
-				<EmptyState title="Couldn't open this automation">
-					It may have been removed. Reload the page to try again.
-				</EmptyState>
+			{opened.data ? (
+				<ChatPane
+					chatLocation={{ bot }}
+					chatId={opened.data.id}
+					signedIn={signedIn}
+					place={{ kind: "own", detailsOpen, onDetailsChange: setDetailsOpen, parent, trailing }}
+					onStagedChange={onStagedChange}
+				/>
 			) : (
-				opened.data && (
-					<ChatPane
-						chatLocation={{ bot }}
-						chatId={opened.data.id}
-						signedIn={signedIn}
-						place={{ kind: "own", detailsOpen, onDetailsChange: setDetailsOpen, parent, trailing }}
-						onStagedChange={onStagedChange}
-					/>
-				)
+				<div className="flex min-w-0 flex-1 flex-col">
+					<header className="flex items-center justify-between px-4 py-3 max-md:pt-safe-or-3">
+						<StageBack parent={parent} />
+						{trailing}
+					</header>
+					{opened.isError ? (
+						<EmptyState title="Couldn't open this automation">
+							It may have been removed. Reload the page to try again.
+						</EmptyState>
+					) : (
+						<Text role="status" align="center" tone="muted" size="sm">
+							Loading automation…
+						</Text>
+					)}
+				</div>
 			)}
 		</Surface>
 	);
