@@ -196,7 +196,7 @@ export function useAttentionCounts(): AttentionCounts {
  * Records that the member has read the chat up to its newest message, and
  * clears its dot and its count in the sidebar.
  */
-function useMarkChatRead(chatId: string | undefined) {
+export function useMarkChatRead(chatId: string | undefined) {
 	const queries = useQueryClient();
 	const workspaceId = useWorkspace().workspace?.id;
 	return useMutation({
