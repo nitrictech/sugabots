@@ -19,8 +19,9 @@ CREATE TABLE "project_role_change" (
 );
 --> statement-breakpoint
 ALTER TABLE "project_member" ADD COLUMN "role" text DEFAULT 'contributor' NOT NULL;--> statement-breakpoint
--- Keep every membership. Only existing project members who already managed
--- the project keep those powers. An editor who created it had no such grant.
+-- Keep every membership. Editors, including project creators, could manage
+-- members and bots. Making them Managers would also let them change project
+-- settings and delete the project.
 UPDATE project_member pm SET role = 'manager'
 FROM membership m
 WHERE m.workspace_id = pm.workspace_id AND m.member_id = pm.member_id
