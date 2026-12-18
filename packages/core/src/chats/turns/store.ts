@@ -488,9 +488,22 @@ export const make = Effect.gen(function* () {
 					: closedBecause,
 			});
 			if (reply) {
+				if (withheld) yield* removeWithheldFiles(reply);
 				yield* emit([endAnnouncement({ turnId, finishedAt, ...reply }, ended)]);
 			}
 			return ended;
+		});
+
+	/**
+	 * Removes the files a withheld reply shared, which could hold what its asker
+	 * can no longer reach, as its text does, and tells the chat it has none.
+	 */
+	const removeWithheldFiles = (reply: { chatId: string; messageId: string }) =>
+		Effect.gen(function* () {
+			const shared = yield* files.replyAttachments(reply.messageId);
+			if (shared.length === 0) return;
+			yield* files.removeReplyAttachments(reply);
+			yield* emit([ChatEvent.MessageFilesChanged({ ...reply, files: [] })]);
 		});
 
 	const abandon = (locked: { id: string; state: TurnState }, outcome: Abandonment) =>
@@ -1509,12 +1522,14 @@ export const make = Effect.gen(function* () {
 						if (decided.followUp?._tag === "AnnounceCancelRequest") {
 							// A reload can read the draft before the worker receives the interrupt.
 							if (request === "lost_reach") {
-								yield* query((db) =>
+								const [reply] = yield* query((db) =>
 									db
 										.update(message)
 										.set({ content: "", parts: [] })
-										.where(eq(message.turnId, turnId)),
+										.where(eq(message.turnId, turnId))
+										.returning({ chatId: message.chatId, messageId: message.id }),
 								);
+								if (reply) yield* removeWithheldFiles(reply);
 							}
 							yield* emit([ChatEvent.TurnInterruptRequested({ chatId: locked.chatId, turnId })]);
 							return {};
