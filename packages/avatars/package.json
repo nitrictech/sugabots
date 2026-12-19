@@ -21,7 +21,7 @@
 		"@sugabots/contracts": "workspace:*",
 		"cn": "^0.5.2",
 		"es-toolkit": "1.54.0",
-		"motion": "14.14.0"
+		"motion": "15.0.3"
 	},
 	"peerDependencies": {
 		"react": "^19.3.1"
