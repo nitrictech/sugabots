@@ -26,7 +26,7 @@
 		"pg": "^8.23.1"
 	},
 	"devDependencies": {
-		"@hocuspocus/provider": "^4.10.0",
+		"@hocuspocus/provider": "^4.11.0",
 		"@types/pg": "catalog:",
 		"yjs": "^13.6.33"
 	}

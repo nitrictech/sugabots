@@ -535,5 +535,5 @@ git checkout -- .claude/skills/ui-components
 
 ### Storybook versions
 
-Storybook packages are pinned to `11.0.2`, whose Vitest addon supports this
+Storybook packages are pinned to `11.0.7`, whose Vitest addon supports this
 repo's Vitest 5. Upgrade all Storybook packages together.
