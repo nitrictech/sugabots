@@ -450,7 +450,7 @@ export const HundredsOfFiles = meta.story({
 	},
 });
 
-/** Rename an open document with the pencil beside its title or from File actions. */
+/** Rename an open document by clicking its name or choosing Rename file in File actions. */
 export const ListWithOneOpen = meta.story({
 	render: function OpenDocument() {
 		const [title, setTitle] = useState(plan.title);
@@ -478,7 +478,10 @@ export const ListWithOneOpen = meta.story({
 			await waitFor(() => expect(canvas.getByRole("textbox", { name: "File name" })).toHaveFocus());
 		};
 		const titleButton = () => canvas.getByRole("button", { name: `${plan.title}, rename file` });
-		await userEvent.click(titleButton());
+		const name = within(titleButton()).getByText(plan.title);
+		await userEvent.hover(name);
+		await waitFor(() => expect(screen.getByText("Rename")).toBeVisible());
+		await userEvent.click(name);
 		const input = canvas.getByRole("textbox", { name: "File name" });
 		await expect(input).toHaveFocus();
 		await expect(input).toHaveValue(plan.title);
@@ -804,6 +807,7 @@ export const Document = meta.story({
 		).toBeVisible();
 		await expect(canvas.getByRole("button", { name: "Version history" })).toBeVisible();
 		await expect(canvas.queryByRole("button", { name: "File actions" })).toBeNull();
+		await expect(canvas.queryByRole("button", { name: /rename file/i })).toBeNull();
 		const exportButton = canvas.getByRole("button", { name: "Export" });
 		await userEvent.click(exportButton);
 		const markdown = await screen.findByRole("menuitem", { name: /^Markdown/ });

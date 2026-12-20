@@ -1,6 +1,6 @@
 import { cn } from "cn";
 import { ChevronLeft, X } from "lucide-react";
-import type { ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { useLeave } from "@/lib/back-navigation.ts";
 import { usePanelKeys } from "@/lib/panel-keys.ts";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
@@ -71,6 +71,9 @@ const TITLE_ROOM_BESIDE_TOOLBAR = "max-w-48 min-w-full";
 /** The space a stage leaves around what it shows. */
 export const STAGE_BODY_PADDING = "tab-bar-clearance p-6 max-md:px-3 max-md:pt-4 max-md:pb-3";
 
+/** Supply a title control in place of the text, keeping the stage's heading level and name. */
+export type RenderStageHeading = (control?: ReactElement) => ReactElement;
+
 /**
  * Something a bot made or is doing, opened large beside its chat or a
  * list so it can be talked about while it is looked at. On a phone it covers
@@ -104,7 +107,7 @@ export function Stage({
 	/** The visible name of the open item. */
 	title: ReactNode;
 	/** Add controls beside the heading or replace its visible text while renaming. */
-	renderTitle?: (heading: ReactNode) => ReactNode;
+	renderTitle?: (renderHeading: RenderStageHeading) => ReactNode;
 	/** A quieter line under the title, such as who made it and when. */
 	byline?: ReactNode;
 	/** A quiet word after the title, such as whether what is shown is saved. */
@@ -124,15 +127,15 @@ export function Stage({
 }) {
 	const { leave } = useLeave();
 	const showSidebarToggle = navigation && !fullScreen?.on;
-	const heading = (
+	const renderHeading: RenderStageHeading = (control) => (
 		<Heading
 			level={navigation ? 1 : 2}
 			variant="subpage"
 			size={navigation ? "sm" : undefined}
 			aria-label={label}
-			className="min-w-0 truncate"
+			className={cn("min-w-0", !control && "truncate")}
 		>
-			{title}
+			{control ?? title}
 		</Heading>
 	);
 	const keys = usePanelKeys<HTMLElement>(() => {
@@ -172,7 +175,7 @@ export function Stage({
 				)}
 				{!parent && <span className="contents max-md:hidden">{icon}</span>}
 				<Row
-					gap={1.5}
+					gap={2.5}
 					className={cn(
 						"min-w-0",
 						!navigation && "ms-1",
@@ -187,7 +190,7 @@ export function Stage({
 							gap={2.5}
 							className={toolbar ? TITLE_ROOM_BESIDE_TOOLBAR : "min-w-0"}
 						>
-							{renderTitle ? renderTitle(heading) : heading}
+							{renderTitle ? renderTitle(renderHeading) : renderHeading()}
 							{note && (
 								<Text size="xs" tone="muted" className="shrink-0">
 									{note}
