@@ -82,7 +82,7 @@ import { useSession } from "@/lib/session.ts";
 import { lazyNamed } from "@/routes/lazy-screen.tsx";
 import { OwnerPageCrumb } from "@/shell/BotCrumb.tsx";
 import { DirectoryGroup, DirectoryPage } from "@/shell/Page.tsx";
-import { type CloseStage, Stage } from "@/shell/Stage.tsx";
+import { type CloseStage, type RenderStageHeading, Stage } from "@/shell/Stage.tsx";
 import { DeleteDialog } from "@/ui/patterns/delete-dialog.tsx";
 import {
 	DialogForm,
@@ -104,6 +104,7 @@ import {
 } from "@/ui/primitives/dropdown-menu.tsx";
 import { Empty, EmptyHeader, EmptyTitle } from "@/ui/primitives/empty.tsx";
 import { Field, FieldLabel } from "@/ui/primitives/field.tsx";
+import { HeaderTitle } from "@/ui/primitives/header-title.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { Input } from "@/ui/primitives/input.tsx";
 import { Item, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@/ui/primitives/item.tsx";
@@ -253,12 +254,12 @@ interface FileDirectoryProps {
 }
 
 function FileTitle({
-	heading,
+	renderHeading,
 	title,
 	onRename,
 	onDelete,
 }: {
-	heading: ReactNode;
+	renderHeading: RenderStageHeading;
 	title: string;
 	onRename?: (title: string) => Promise<void>;
 	onDelete?: () => void;
@@ -268,40 +269,36 @@ function FileTitle({
 	const actionsButton = useRef<HTMLButtonElement>(null);
 	const input = useRef<HTMLInputElement>(null);
 
-	let name = heading;
+	let name: ReactNode;
 	if (editing !== undefined && onRename) {
-		name = (
-			<div className="min-w-0">
-				<div className="sr-only">{heading}</div>
-				<FileNameInput
-					input={input}
-					initialTitle={editing.title}
-					onRename={onRename}
-					onFinish={(returnFocus) => {
-						setEditing(undefined);
-						if (!returnFocus) return;
-						const trigger = editing.from === "title" ? titleButton : actionsButton;
-						requestAnimationFrame(() => {
-							if (document.activeElement === document.body) trigger.current?.focus();
-						});
-					}}
-				/>
-			</div>
+		name = renderHeading(
+			<FileNameInput
+				input={input}
+				initialTitle={editing.title}
+				onRename={onRename}
+				onFinish={(returnFocus) => {
+					setEditing(undefined);
+					if (!returnFocus) return;
+					const trigger = editing.from === "title" ? titleButton : actionsButton;
+					requestAnimationFrame(() => {
+						if (document.activeElement === document.body) trigger.current?.focus();
+					});
+				}}
+			/>,
 		);
 	} else if (onRename) {
-		name = (
-			<>
-				{name}
-				<IconButton
-					ref={titleButton}
-					label={`${title}, rename file`}
-					size="icon-xs"
-					onClick={() => setEditing({ title, from: "title" })}
-				>
-					<Pencil aria-hidden />
-				</IconButton>
-			</>
+		name = renderHeading(
+			<HeaderTitle
+				ref={titleButton}
+				variant="inline"
+				title={title}
+				label={`${title}, rename file`}
+				tooltip="Rename"
+				onClick={() => setEditing({ title, from: "title" })}
+			/>,
 		);
+	} else {
+		name = renderHeading();
 	}
 	if (!onRename && !onDelete) return name;
 	return (
@@ -1187,10 +1184,10 @@ export function FileStageView({
 		<FileStageFrame
 			file={file}
 			navigation={navigation}
-			renderTitle={(heading) => (
+			renderTitle={(renderHeading) => (
 				<FileTitle
 					key={file.id}
-					heading={heading}
+					renderHeading={renderHeading}
 					title={file.title}
 					onRename={openingEditor ? undefined : onRename}
 					onDelete={deletion ? () => setConfirmingDelete(true) : undefined}
@@ -1274,7 +1271,7 @@ function FileStageFrame({
 }: {
 	file: ListedWrittenFile | undefined;
 	navigation?: ReactNode;
-	renderTitle?: (heading: ReactNode) => ReactNode;
+	renderTitle?: ComponentProps<typeof Stage>["renderTitle"];
 	editing: boolean;
 	byline?: ReactNode;
 	note?: ReactNode;

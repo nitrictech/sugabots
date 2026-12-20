@@ -1,18 +1,15 @@
 import { cn } from "cn";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode, Ref } from "react";
+import { Tooltip, TooltipContent, TooltipTrigger } from "./tooltip.tsx";
 import { Text } from "./typography.tsx";
 
-/**
- * Show a title inline with a breadcrumb or on 44px glass over scrolling content.
- * The title is a button only when it has an action. Supply the heading level
- * and choose which variant to show in the surrounding layout.
- */
-export function HeaderTitle({
-	title,
-	onClick,
-	...appearance
-}: {
+type DisplayTitle = {
 	title: string;
+	ref?: Ref<HTMLButtonElement>;
+	/** Name the action when the title alone would be ambiguous. */
+	label?: string;
+	/** A short action hint on hover and keyboard focus. */
+	tooltip?: string;
 	/** Without an action the title takes no tab stop. */
 	onClick?: () => void;
 } & (
@@ -23,17 +20,48 @@ export function HeaderTitle({
 			face?: ReactNode;
 			/** A single line of context below the title. */
 			subtitle?: ReactNode;
-			/** Name the action when the title alone would be ambiguous. */
-			label?: string;
 	  }
-)) {
+);
+
+type EditingTitle = { variant: "editing" } & Omit<
+	ComponentProps<"input">,
+	"children" | "className" | "type"
+>;
+
+const INLINE_TITLE = "block max-w-full text-left";
+// Extend the hit area around the text without moving it as the title becomes editable.
+const INLINE_CONTROL = cn(
+	INLINE_TITLE,
+	"focus-ring -mx-1 -my-0.5 box-content rounded-md px-1 py-0.5",
+);
+
+/**
+ * Show a title inline with a breadcrumb or on 44px glass over scrolling content.
+ * Supply the heading level in the surrounding layout. Editing keeps the inline
+ * title's typography and position while the member types.
+ */
+export function HeaderTitle(props: DisplayTitle | EditingTitle) {
+	if (props.variant === "editing") {
+		const { variant, ...input } = props;
+		return (
+			<input
+				{...input}
+				type="text"
+				className={cn(
+					INLINE_CONTROL,
+					"field-sizing-content w-auto min-w-4 bg-muted aria-invalid:ring-destructive/50",
+				)}
+			/>
+		);
+	}
+	const { title, ref, label, tooltip, onClick, ...appearance } = props;
 	const glass = appearance.variant === "glass";
 	const className = glass
 		? cn(
 				"glass flex h-11 min-w-0 max-w-full items-center gap-2 rounded-full pr-4",
 				appearance.face ? "pl-1.5" : "pl-4",
 			)
-		: "block max-w-full truncate text-left";
+		: INLINE_TITLE;
 	const content = glass ? (
 		<>
 			{appearance.face}
@@ -49,18 +77,30 @@ export function HeaderTitle({
 			</span>
 		</>
 	) : (
-		title
+		<span className="block truncate">{title}</span>
 	);
 
 	if (!onClick) return <span className={className}>{content}</span>;
-	return (
+	const button = (
 		<button
+			ref={ref}
 			type="button"
-			aria-label={glass ? appearance.label : undefined}
+			aria-label={label}
 			onClick={onClick}
-			className={cn(className, "focus-ring", glass ? "active:bg-foreground/10" : "rounded-md")}
+			className={
+				glass
+					? cn(className, "focus-ring active:bg-foreground/10")
+					: cn(INLINE_CONTROL, "transition-colors hover:bg-muted active:bg-accent")
+			}
 		>
 			{content}
 		</button>
+	);
+	if (!tooltip) return button;
+	return (
+		<Tooltip>
+			<TooltipTrigger closeOnClick render={button} />
+			<TooltipContent side="bottom">{tooltip}</TooltipContent>
+		</Tooltip>
 	);
 }
