@@ -3,8 +3,9 @@ title: Usage
 description: See what your bots cost, a month at a time, broken down by bot or model.
 ---
 
-The owner and admins can see what the workspace's models have cost in
-**Settings → Usage**. Editors and viewers don't see the page.
+The owner and admins can review model requests and their costs in
+**Settings → Usage**. The workspace time zone determines which day and month
+each request falls in.
 
 ## What it shows
 
@@ -18,9 +19,13 @@ ways.
 
 ## How it's worked out
 
-The amounts are estimates, from each provider's published prices and the
-number of tokens each request used. A request Sugabots can't price, such as one
-to a model whose price it doesn't know, is counted but not included in the total.
+For a paid request, Sugabots uses the cost from the provider when available.
+Otherwise it estimates the amount from token usage and published prices.
+If neither source gives a usable amount, the request is counted and its cost
+is excluded from the total.
+
+Local models and subscription sign-ins show no separate per-request charge.
+The total excludes the cost of running your hardware and subscription fees.
 
 Your provider bills you directly, so its own dashboard has the exact figure. To
 spend less, give a bot a cheaper model in its settings, or pick a fast, cheap
