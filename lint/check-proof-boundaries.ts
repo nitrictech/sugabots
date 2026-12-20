@@ -1,5 +1,5 @@
 import { globSync, readFileSync } from "node:fs";
-import { posix, resolve } from "node:path";
+import { posix, resolve, sep } from "node:path";
 import {
 	type Node,
 	type Program,
@@ -298,7 +298,9 @@ export function proofBoundaryViolations(
 if (import.meta.main) {
 	const root = resolve(import.meta.dirname, "..");
 	const read = (file: string) => readFileSync(resolve(root, file), "utf8");
-	const files = globSync("packages/*/src/**/*.{ts,tsx}", { cwd: root });
+	const files = globSync("packages/*/src/**/*.{ts,tsx}", { cwd: root }).map((file) =>
+		file.replaceAll(sep, posix.sep),
+	);
 	const proofs = declaredProofs(
 		files.filter((file) => file.startsWith(PROOFS) && !file.endsWith(".test.ts")).map(read),
 	);
