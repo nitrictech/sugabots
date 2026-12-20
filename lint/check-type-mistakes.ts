@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { join, normalize, relative } from "node:path";
 import { API, type Diagnostic, DiagnosticCategory } from "typescript/unstable/sync";
 
 const root = join(import.meta.dirname, "..");
@@ -23,7 +23,7 @@ for (const [directory, fixture] of fixtures) {
 	const unsuppressed = source.replace(/^([ \t]*\/\/ )@ts-expect-error/gm, "$1@expected-error");
 	const api = new API({
 		cwd: root,
-		fs: { readFile: (path) => (path === file ? unsuppressed : undefined) },
+		fs: { readFile: (path) => (normalize(path) === file ? unsuppressed : undefined) },
 	});
 	try {
 		const project = api.updateSnapshot({ openProjects: [config] }).getProject(config);
