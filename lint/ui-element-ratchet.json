@@ -197,9 +197,6 @@
 		"<div> classes": 17,
 		"<span> classes": 2
 	},
-	"packages/web/src/screens/floating-menu.stories.tsx": {
-		"<button> classes": 16
-	},
 	"packages/web/src/screens/leaving-the-app.tsx": {
 		"<a> classes": 1,
 		"<p> classes": 5
@@ -213,12 +210,6 @@
 	},
 	"packages/web/src/screens/live-editor-notices.tsx": {
 		"<div> classes": 7
-	},
-	"packages/web/src/screens/live-editor-overlays.tsx": {
-		"<button> classes": 34,
-		"<div> classes": 18,
-		"<p> classes": 13,
-		"<span> classes": 10
 	},
 	"packages/web/src/screens/live-editor.tsx": {
 		"<span> classes": 6,
