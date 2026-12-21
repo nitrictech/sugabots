@@ -1,6 +1,6 @@
+import { FileText, type IconComponent, PanelsTopLeft, Presentation } from "@nitric/suga-icons";
 import type { WrittenFile, WrittenFileKind } from "@sugabots/contracts";
 import { cn } from "cn";
-import { FileText, type LucideIcon, PanelsTopLeft, Presentation } from "lucide-react";
 import { type ReactNode, Suspense, useLayoutEffect, useRef, useState } from "react";
 import { FILE_KIND_DOWNLOADS, FILE_KIND_LABELS } from "@/lib/file-kind-catalog.ts";
 import type { PageAt } from "@/lib/files.ts";
@@ -16,7 +16,7 @@ import { DocumentMarkdown } from "./MessageMarkdown.tsx";
 interface WrittenFileKindView {
 	/** What it is called beside its title, such as "Document". */
 	label: string;
-	Icon: LucideIcon;
+	Icon: IconComponent;
 	/** How Download saves it: as `type`, ending in `.extension`, holding `formatContent` its content. */
 	file: { extension: string; type: string; formatContent: (content: string) => string };
 	/** A preview of its content, version `at`, on a card among the messages; `undefined` while it loads. */

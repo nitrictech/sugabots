@@ -1,16 +1,16 @@
-import { SugabotsMark } from "@sugabots/avatars";
-import { projectLinks } from "@sugabots/contracts/project-links";
 import {
 	ArrowUpRight,
 	BookOpen,
 	Bug,
 	Check,
 	Copy,
+	type IconComponent,
 	Info,
-	type LucideIcon,
 	MessageCircle,
 	Sparkles,
-} from "lucide-react";
+} from "@nitric/suga-icons";
+import { SugabotsMark } from "@sugabots/avatars";
+import { projectLinks } from "@sugabots/contracts/project-links";
 import {
 	bugReportUrl,
 	debugDetails,
@@ -79,7 +79,7 @@ function ExternalItem({
 	children,
 }: {
 	href: string;
-	icon: LucideIcon;
+	icon: IconComponent;
 	disabled?: boolean;
 	children: string;
 }) {
@@ -91,7 +91,7 @@ function ExternalItem({
 			<Icon aria-hidden className="text-muted-foreground" />
 			<span className="flex-1">{children}</span>
 			<span className="sr-only">(opens in a new tab)</span>
-			<ArrowUpRight aria-hidden className="size-3.5 text-muted-foreground" />
+			<ArrowUpRight aria-hidden className="text-muted-foreground" />
 		</DropdownMenuItem>
 	);
 }

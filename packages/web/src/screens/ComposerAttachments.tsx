@@ -1,5 +1,13 @@
+import {
+	CircleAlert,
+	File as FileIcon,
+	FileSpreadsheet,
+	FileText,
+	Info,
+	RotateCcw,
+	X,
+} from "@nitric/suga-icons";
 import { MAX_ATTACHMENT_MEGABYTES, MAX_ATTACHMENTS_PER_MESSAGE } from "@sugabots/contracts";
-import { CircleAlert, FileIcon, FileSpreadsheet, FileText, Info, RotateCcw, X } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import type { AttachmentUpload, ComposerAttachment } from "@/lib/composer-attachments.ts";
 import {
@@ -81,7 +89,7 @@ export function AttachmentTray({
 				{failures.map((note, index) => (
 					<Row key={note.reason} id={`${failureIdPrefix}-${index}`} gap={2} align="start">
 						<Text tone="destructive">
-							<CircleAlert aria-hidden size={16} />
+							<CircleAlert aria-hidden />
 						</Text>
 						<Text size="xs" className="min-w-0 wrap-anywhere">
 							<Text weight="medium" tone="destructive">
@@ -126,7 +134,7 @@ export function LeftOutNote({ count }: { count: number }) {
 		<Row role="status" gap={2} align="start" className="mx-3 mt-2 empty:hidden">
 			{count > 0 && (
 				<>
-					<Info aria-hidden size={16} className="shrink-0" />
+					<Info aria-hidden className="shrink-0" />
 					<Text size="xs">
 						{formatCount(count, "file wasn't", "files weren't")} added. A message can have{" "}
 						{MAX_ATTACHMENTS_PER_MESSAGE} at most.
@@ -173,7 +181,7 @@ export function AttachmentChip({
 					{upload.state === "tooLarge" || upload.state === "failed" ? (
 						<Stack align="center" justify="center" gap={1} className="h-full">
 							<Text tone="destructive">
-								<CircleAlert aria-hidden size={18} />
+								<CircleAlert aria-hidden />
 							</Text>
 							{status}
 						</Stack>
@@ -237,7 +245,7 @@ function DocumentPreview({
 				<Surface border radius="sm" className="h-14 w-12 shrink-0">
 					<Stack align="center" justify="center" gap={1} className="h-full">
 						<Text tone="muted">
-							<Icon aria-hidden size={22} strokeWidth={1.5} />
+							<Icon aria-hidden />
 						</Text>
 						{extension && (
 							<Text size="xs" tone="muted" className="max-w-full truncate">
@@ -334,7 +342,7 @@ function ImageThumbnail({ file }: { file: File }) {
 	if (broken) {
 		return (
 			<Stack gap={1} align="center" justify="center" className="mx-1 h-full">
-				<FileIcon aria-hidden size={18} />
+				<FileIcon aria-hidden />
 				<Text size="xs" className="max-w-full">
 					<MiddleTruncated text={file.name} className="overflow-hidden" />
 				</Text>

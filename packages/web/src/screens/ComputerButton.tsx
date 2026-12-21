@@ -1,5 +1,5 @@
+import { Monitor20 } from "@nitric/suga-icons";
 import type { Bot } from "@sugabots/contracts";
-import { Monitor } from "lucide-react";
 import { useComputerGap } from "@/lib/computer-providers.ts";
 import { useDesktopInUse } from "@/lib/desktop.ts";
 import { LiveDot } from "@/screens/live-dot.tsx";
@@ -29,7 +29,7 @@ export function ChatComputer({
 			onClick={onOpen}
 			className="relative md:hidden"
 		>
-			<Monitor aria-hidden strokeWidth={1.75} />
+			<Monitor20 aria-hidden />
 			{inUse && (
 				<span className="absolute top-1.5 end-1.5">
 					<LiveDot />

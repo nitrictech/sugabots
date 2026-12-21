@@ -1,3 +1,4 @@
+import { ChevronRight } from "@nitric/suga-icons";
 import {
 	filesWrittenBy,
 	type MessagePart,
@@ -6,7 +7,6 @@ import {
 	type WrittenFilePart,
 } from "@sugabots/contracts";
 import { isApiFailure } from "@sugabots/sdk";
-import { ChevronRight } from "lucide-react";
 import { Suspense, useId, useState } from "react";
 import { useFile } from "@/lib/files.ts";
 import { Button } from "@/ui/primitives/button.tsx";
@@ -152,7 +152,7 @@ export function FileCardView({
 				</>
 			)}
 			<ListRow onClick={deleted ? undefined : onOpen}>
-				<kind.Icon aria-hidden size={16} className="shrink-0" />
+				<kind.Icon aria-hidden className="shrink-0" />
 				<span className="flex min-w-0 flex-1 flex-col gap-0.5 wrap-anywhere">
 					{!deleted && <span className="sr-only">Open </span>}
 					<Text size="sm" weight="medium" tone={deleted ? "muted" : "foreground"}>
@@ -177,7 +177,7 @@ export function FileCardView({
 						)}
 					</Text>
 				</span>
-				{!deleted && <ChevronRight aria-hidden size={16} className="shrink-0" />}
+				{!deleted && <ChevronRight aria-hidden className="shrink-0" />}
 			</ListRow>
 		</Surface>
 	);

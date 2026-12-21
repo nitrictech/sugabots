@@ -1,7 +1,7 @@
+import { Monitor20 } from "@nitric/suga-icons";
 import type { Bot } from "@sugabots/contracts";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
-import { Monitor } from "lucide-react";
 import { useUpdateBot } from "@/lib/bots.ts";
 import { useComputerGap } from "@/lib/computer-providers.ts";
 import { failureMessage } from "@/lib/failure.ts";
@@ -65,7 +65,7 @@ export function ComputerSheet({
 			) : missing === "bot" ? (
 				<EmptyState
 					compact
-					icon={<Monitor strokeWidth={1.75} />}
+					icon={<Monitor20 />}
 					title={`${bot.name} doesn't have a computer`}
 					actions={
 						mayGiveComputer && (
@@ -91,7 +91,7 @@ export function ComputerSheet({
 			) : missing === "workspace" ? (
 				<EmptyState
 					compact
-					icon={<Monitor strokeWidth={1.75} />}
+					icon={<Monitor20 />}
 					title="Computers aren't set up yet"
 					actions={
 						may.manageProviders && (

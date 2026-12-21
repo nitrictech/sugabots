@@ -1,6 +1,6 @@
+import { ListChecks } from "@nitric/suga-icons";
 import { SLIDE } from "@sugabots/contracts/live-slides";
 import { type Editor, useEditorState } from "@tiptap/react";
-import { ListChecks } from "lucide-react";
 import { useContext } from "react";
 import { createPortal } from "react-dom";
 import { slideIndexAt } from "@/lib/deck.ts";
@@ -75,7 +75,7 @@ export function FileChatSuggestions({
 			<Separator />
 			<header className="px-4 pt-2 pb-1">
 				<Heading level={3} variant="label" className="flex items-center gap-1.5">
-					<ListChecks aria-hidden size={14} className="shrink-0" />
+					<ListChecks aria-hidden className="shrink-0" />
 					{SUGGESTIONS_HEADING}
 					<Text aria-hidden tabularNumbers className="ml-auto">
 						{listed.length}

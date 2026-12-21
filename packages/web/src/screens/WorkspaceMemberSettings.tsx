@@ -1,3 +1,4 @@
+import { CircleCheck } from "@nitric/suga-icons";
 import {
 	ASSIGNABLE_WORKSPACE_ROLES,
 	type AssignableWorkspaceRole,
@@ -8,7 +9,6 @@ import {
 	workspaceRoleLabel,
 } from "@sugabots/contracts";
 import { Link, useRouter } from "@tanstack/react-router";
-import { CircleCheck } from "lucide-react";
 import { type FormEvent, useId, useState } from "react";
 import { useLeave } from "@/lib/back-navigation.ts";
 import { failureMessage } from "@/lib/failure.ts";

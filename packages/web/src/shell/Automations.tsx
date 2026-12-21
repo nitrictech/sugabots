@@ -1,5 +1,5 @@
+import { CircleAlert, RefreshCcw } from "@nitric/suga-icons";
 import type { Automation, ListedAutomation } from "@sugabots/contracts";
-import { CircleAlert, RefreshCcw } from "lucide-react";
 import { type ReactElement, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { useAutomationActions, useAutomations } from "@/lib/automations.ts";
 import { useProjectChats, useRefreshAutomationFeed } from "@/lib/chats.ts";
@@ -112,7 +112,7 @@ function emptyAutomations(owner: ResourceOwner) {
 	const name = ownerName(owner);
 	return {
 		title: `No automations for ${name} yet`,
-		icon: <RefreshCcw strokeWidth={1.75} />,
+		icon: <RefreshCcw />,
 		description: (
 			<>
 				An automation runs on a timetable, or when a webhook or a GitHub event arrives, and posts

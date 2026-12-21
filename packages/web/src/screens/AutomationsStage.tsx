@@ -1,6 +1,6 @@
+import { RefreshCcw } from "@nitric/suga-icons";
 import type { Bot, CurrentUser } from "@sugabots/contracts";
 import { Link } from "@tanstack/react-router";
-import { RefreshCcw } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { useOpenAutomationFeed } from "@/lib/chats.ts";
 import { automationBesideChatLink } from "@/lib/links.ts";
@@ -63,7 +63,7 @@ export function AutomationsStage({
 			/>
 		);
 	}
-	const mark = <RefreshCcw aria-hidden size={16} />;
+	const mark = <RefreshCcw aria-hidden />;
 	if (view.kind === "new" && bot.permissions.resources.manageAutomations) {
 		return (
 			<Stage

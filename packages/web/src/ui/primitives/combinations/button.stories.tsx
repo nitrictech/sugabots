@@ -1,4 +1,4 @@
-import { Trash2Icon } from "lucide-react";
+import { Trash } from "@nitric/suga-icons";
 import preview from "#storybook/preview";
 import { Button } from "@/ui/primitives/button.tsx";
 
@@ -11,7 +11,7 @@ export const SmallDestructiveWithIcon = meta.story({
 	name: "Small destructive button with a leading icon",
 	render: () => (
 		<Button variant="destructive" size="sm">
-			<Trash2Icon data-icon="inline-start" />
+			<Trash data-icon="inline-start" />
 			Delete project
 		</Button>
 	),

@@ -1,3 +1,4 @@
+import { ArrowUpRight, ChevronDown, Pencil } from "@nitric/suga-icons";
 import { botPalettes } from "@sugabots/avatars";
 import {
 	BOT_NAME_MAX_LENGTH,
@@ -11,7 +12,6 @@ import {
 } from "@sugabots/contracts";
 import { ProviderLogo } from "@sugabots/provider-logos";
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
-import { ArrowUpRight, ChevronDown, Pencil } from "lucide-react";
 import { type FormEvent, useId, useState } from "react";
 import { useLeave } from "@/lib/back-navigation.ts";
 import {

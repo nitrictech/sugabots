@@ -1,4 +1,4 @@
-import { ChevronLeft } from "lucide-react";
+import { ChevronLeft } from "@nitric/suga-icons";
 import type { ReactNode } from "react";
 import { PageTitle } from "@/shell/PageTitle.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
@@ -59,7 +59,7 @@ export function AuthHeading({ title, children }: { title: string; children?: Rea
 export function AuthBackButton({ onClick }: { onClick: () => void }) {
 	return (
 		<Button variant="link" size="xs" onClick={onClick} className="gap-0.5 text-sm">
-			<ChevronLeft aria-hidden strokeWidth={2.4} className="size-4" />
+			<ChevronLeft aria-hidden />
 			Back
 		</Button>
 	);

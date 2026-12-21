@@ -6,6 +6,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseSync } from "oxc-parser";
 import { shadcnComponents } from "../packages/web/scripts/shadcn-components.ts";
+import { adaptShadcnIcons } from "../packages/web/scripts/shadcn-icons.ts";
 
 const WEB = resolve(import.meta.dirname, "../packages/web");
 const SHADCN_CLI = "shadcn@4.23.0";
@@ -87,7 +88,7 @@ if (process.argv.includes("--refresh") && !problems.length) {
 	for (const name of Object.keys(shadcnComponents)) {
 		const code = shadcnSource(name);
 		if (!code.trim()) throw new Error(`No shadcn CLI output for ${name}`);
-		hashes[name] = fingerprint(code, name);
+		hashes[name] = fingerprint(adaptShadcnIcons(name, code), name);
 	}
 	writeFileSync(snapshot, `${JSON.stringify(hashes, null, "\t")}\n`);
 } else {
@@ -105,7 +106,16 @@ if (process.argv.includes("--refresh") && !problems.length) {
 			continue;
 		}
 		if (!existsSync(source)) continue;
-		const differs = fingerprint(readFileSync(source, "utf8"), name) !== hashes[name];
+		const installed = readFileSync(source, "utf8");
+		const adapted = adaptShadcnIcons(name, installed);
+		if (adapted !== installed) {
+			if (!process.argv.includes("--apply-icons")) {
+				problems.push(`${name}: run bun run check:shadcn --apply-icons to use Suga Icons.`);
+				continue;
+			}
+			writeFileSync(source, adapted);
+		}
+		const differs = fingerprint(adapted, name) !== hashes[name];
 		if (!change && differs) {
 			problems.push(
 				`${name}: differs from stock shadcn. Restore it with \`bunx ${SHADCN_CLI} add ${name} --overwrite\`, or record the approved change and its reason in shadcn-components.ts.`,

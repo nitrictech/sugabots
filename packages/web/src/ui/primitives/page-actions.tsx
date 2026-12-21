@@ -1,6 +1,6 @@
 import { useRender } from "@base-ui/react/use-render";
+import { ChevronLeft, ChevronLeft20, Plus, Plus20 } from "@nitric/suga-icons";
 import { cn } from "cn";
-import { ChevronLeft, Plus } from "lucide-react";
 import { type ComponentProps, type ReactElement, type ReactNode, useEffect, useState } from "react";
 
 import { Button, buttonVariants } from "./button.tsx";
@@ -38,12 +38,8 @@ export function PageBackLink({
 			),
 			children: (
 				<>
-					<ChevronLeft
-						aria-hidden
-						size={compact ? 20 : 16}
-						strokeWidth={compact ? 2.2 : 2.4}
-						className="max-md:size-6"
-					/>
+					{!compact && <ChevronLeft className="max-md:hidden" />}
+					<ChevronLeft20 className={compact ? undefined : "md:hidden"} />
 					<span className={cn("max-md:sr-only", !compact && "min-w-0 truncate")}>{label}</span>
 				</>
 			),
@@ -95,7 +91,13 @@ export function PageAddButton({
 	const className = empty ? "max-md:min-h-11" : ADD_ON_PHONE;
 	const label = (
 		<>
-			{pending ? <Spinner aria-hidden /> : !empty && <Plus aria-hidden />}
+			{pending && <Spinner aria-hidden />}
+			{!pending && !empty && (
+				<>
+					<Plus className="max-md:hidden" />
+					<Plus20 className="md:hidden" />
+				</>
+			)}
 			<span className={empty ? undefined : "max-md:sr-only"}>{children}</span>
 		</>
 	);

@@ -1,15 +1,15 @@
-import type { ChatStatus, ListedChat, ListedRun, Participant, RunMark } from "@sugabots/contracts";
-import { cn } from "cn";
 import {
 	Check,
-	Clock,
+	Clock12,
 	Hand,
-	LoaderCircle,
-	MessageSquare,
+	Loader,
+	MessageCircle,
 	Reply,
 	RotateCcw,
 	Zap,
-} from "lucide-react";
+} from "@nitric/suga-icons";
+import type { ChatStatus, ListedChat, ListedRun, Participant, RunMark } from "@sugabots/contracts";
+import { cn } from "cn";
 import { type ReactNode, useState } from "react";
 import { useProjectRuns } from "@/lib/automations.ts";
 import { lastMovedAt, needsViewer, useProjectChats, useSetResolved } from "@/lib/chats.ts";
@@ -106,7 +106,7 @@ export function OwnerWork({
 				{/* Sized as a row of the sidebar, as the pages above it are. */}
 				{nothing && (
 					<p className="m-0 flex h-8 items-center gap-2.5 pr-1.5 pl-2 text-sm text-muted-foreground">
-						<MessageSquare aria-hidden size={15} strokeWidth={1.75} className="shrink-0" />
+						<MessageCircle aria-hidden className="shrink-0" />
 						<span className="min-w-0 truncate">
 							{searching ? noMatchesLabel("chats", search) : "No chats yet"}
 						</span>
@@ -115,7 +115,7 @@ export function OwnerWork({
 				{(open.length > 0 || work.chatsFailed) && (
 					<WorkSection
 						title="Chats"
-						icon={<MessageSquare />}
+						icon={<MessageCircle />}
 						entries={open}
 						searching={searching}
 						note={work.chatsFailed ? "Couldn't load these chats." : undefined}
@@ -409,7 +409,7 @@ function ChatEntry({
 					)}
 				>
 					Resolve
-					<Check aria-hidden strokeWidth={2.25} className="size-3" />
+					<Check aria-hidden />
 				</Button>
 			)}
 		</div>
@@ -465,7 +465,7 @@ function ResolvedEntry({
 								surface="var(--sidebar)"
 							/>
 						) : (
-							<MessageSquare size={14} strokeWidth={1.75} />
+							<MessageCircle />
 						)}
 					</span>
 					<span className="min-w-0 flex-1 truncate">{row.chat.title}</span>
@@ -491,7 +491,7 @@ function ResolvedEntry({
 						SHOW_CHAT_ACTION,
 					)}
 				>
-					<RotateCcw aria-hidden strokeWidth={2} />
+					<RotateCcw aria-hidden />
 				</IconButton>
 			)}
 		</div>
@@ -549,7 +549,7 @@ function RunEntry({
 			>
 				{resolved && (
 					<span aria-hidden className="flex shrink-0 opacity-70">
-						<Zap size={14} strokeWidth={1.75} />
+						<Zap />
 					</span>
 				)}
 				<span
@@ -591,7 +591,7 @@ function RunEntry({
 							SHOW_CHAT_ACTION,
 						)}
 					>
-						<RotateCcw aria-hidden strokeWidth={2} />
+						<RotateCcw aria-hidden />
 					</IconButton>
 				) : (
 					<Button
@@ -606,7 +606,7 @@ function RunEntry({
 						)}
 					>
 						Resolve
-						<Check aria-hidden strokeWidth={2.25} className="size-3" />
+						<Check aria-hidden />
 					</Button>
 				))}
 		</div>
@@ -643,7 +643,7 @@ function ChatStatusLabel({ status }: { status: ChatStatus }) {
 		case "working":
 			return (
 				<span className={cn(label, "text-primary")}>
-					<LoaderCircle aria-hidden className="size-3 shrink-0 motion-safe:animate-spin" />
+					<Loader aria-hidden className="shrink-0 motion-safe:animate-spin" />
 					<span className="truncate">
 						Working <Elapsed since={status.since} inSeconds />
 					</span>
@@ -652,7 +652,7 @@ function ChatStatusLabel({ status }: { status: ChatStatus }) {
 		case "waiting":
 			return (
 				<span className={cn(label, "text-muted-foreground")}>
-					<Clock aria-hidden className="size-3 shrink-0" />
+					<Clock12 aria-hidden className="shrink-0" />
 					<span className="truncate">
 						Waiting <Elapsed since={status.since} />
 					</span>
@@ -661,7 +661,7 @@ function ChatStatusLabel({ status }: { status: ChatStatus }) {
 		case "replied":
 			return (
 				<span className={cn(label, "text-success")}>
-					<Reply aria-hidden className="size-3 shrink-0" />
+					<Reply aria-hidden className="shrink-0" />
 					Replied
 				</span>
 			);
@@ -676,11 +676,7 @@ function ChatStatusLabel({ status }: { status: ChatStatus }) {
 function NeedsYouLabel({ approval }: { approval: boolean }) {
 	return (
 		<span className="flex min-w-0 items-center gap-1 text-warning text-xs">
-			<Hand
-				aria-hidden
-				strokeWidth={2}
-				className="size-3 shrink-0 origin-bottom motion-safe:animate-wave"
-			/>
+			<Hand aria-hidden className="shrink-0 origin-bottom motion-safe:animate-wave" />
 			<span className="truncate">
 				Needs you<span className="sr-only">{approval ? " to approve" : " to reply"}</span>
 			</span>
@@ -719,7 +715,7 @@ function formatElapsedMinutes(ms: number): string {
 function MessageCount({ count }: { count: number }) {
 	return (
 		<span className="flex shrink-0 items-center gap-1 text-muted-foreground text-xs tabular-nums">
-			<MessageSquare aria-hidden size={12} strokeWidth={1.75} />
+			<MessageCircle aria-hidden />
 			<span aria-hidden>{count}</span>
 			<span className="sr-only">{formatCount(count, "message", "messages")}</span>
 		</span>

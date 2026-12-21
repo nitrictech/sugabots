@@ -1,5 +1,5 @@
+import { CircleAlert, Copy, Ellipsis, Pencil, Play, Trash } from "@nitric/suga-icons";
 import { MAX_AUTOMATION_NAME_CHARACTERS } from "@sugabots/contracts";
-import { CircleAlert, Copy, Ellipsis, Pencil, Play, Trash2 } from "lucide-react";
 import {
 	type ComponentProps,
 	type FormEvent,
@@ -158,7 +158,7 @@ export function AutomationActions({
 					<>
 						{(run || onRename || children) && <DropdownMenuSeparator />}
 						<DropdownMenuItem variant="destructive" onClick={onDelete}>
-							<Trash2 aria-hidden /> Delete
+							<Trash aria-hidden /> Delete
 						</DropdownMenuItem>
 					</>
 				)}

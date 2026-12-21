@@ -1,5 +1,5 @@
+import { Ellipsis } from "@nitric/suga-icons";
 import { cn } from "cn";
-import { Ellipsis } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "@/ui/primitives/button.tsx";
 import {

@@ -1,5 +1,3 @@
-import type { Bot, MemberParticipant, Project } from "@sugabots/contracts";
-import { linkOptions, useRouter } from "@tanstack/react-router";
 import {
 	CircleCheck,
 	Ellipsis,
@@ -8,7 +6,9 @@ import {
 	PanelRight,
 	RefreshCcw,
 	RotateCcw,
-} from "lucide-react";
+} from "@nitric/suga-icons";
+import type { Bot, MemberParticipant, Project } from "@sugabots/contracts";
+import { linkOptions, useRouter } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { isPlainClick, useLeave } from "@/lib/back-navigation.ts";
 import { approvalsLink, botLink, projectLink } from "@/lib/links.ts";
@@ -314,7 +314,7 @@ export function AutomationFace() {
 			radius="xl"
 			className="grid size-8 shrink-0 place-items-center"
 		>
-			<RefreshCcw size={16} />
+			<RefreshCcw />
 		</Surface>
 	);
 }
@@ -373,7 +373,7 @@ function DetailsButton({ open, onChange, cards = false }: DetailsToggle & { card
 			onClick={() => onChange(!open)}
 			className="max-md:hidden"
 		>
-			{cards ? <List size={18} strokeWidth={1.75} /> : <PanelRight size={16} strokeWidth={1.75} />}
+			{cards ? <List /> : <PanelRight />}
 		</IconButton>
 	);
 }
@@ -455,11 +455,7 @@ function ResolveButton({ isResolved, onChange }: Required<ResolvedToggle>) {
 			floatsOnPhone
 			onClick={() => void onChange(!isResolved)}
 		>
-			{isResolved ? (
-				<RotateCcw size={16} strokeWidth={1.75} />
-			) : (
-				<CircleCheck size={16} strokeWidth={1.75} />
-			)}
+			{isResolved ? <RotateCcw /> : <CircleCheck />}
 		</IconButton>
 	);
 }

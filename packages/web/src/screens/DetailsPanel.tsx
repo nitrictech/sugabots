@@ -1,3 +1,4 @@
+import { ChevronRight, Monitor, Paperclip, Pencil, RefreshCcw, Sliders } from "@nitric/suga-icons";
 import type {
 	Bot,
 	ChatContext,
@@ -11,7 +12,6 @@ import type {
 import { connectorMarkFor } from "@sugabots/contracts";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
-import { ChevronRight, Monitor, Paperclip, Pencil, RefreshCcw, Settings2 } from "lucide-react";
 import { useAutomationActions, useAutomations } from "@/lib/automations.ts";
 import { useChatContext } from "@/lib/chat-query.ts";
 import { useComputerGap } from "@/lib/computer-providers.ts";
@@ -108,7 +108,7 @@ export function DetailsPanel({
 								{...botSettingsLink(bot)}
 								className={cn(buttonVariants({ variant: "outline", size: "lg" }))}
 							>
-								<Settings2 aria-hidden />
+								<Sliders aria-hidden />
 								Settings
 							</Link>
 							<Button variant="outline" size="lg" onClick={() => onOpenAutomations()}>
@@ -247,7 +247,7 @@ function SharedFiles({
 					const Icon = file.type === "file" ? Paperclip : FILE_KINDS[file.kind].Icon;
 					const label = (
 						<>
-							<Icon aria-hidden size={16} className="shrink-0" />
+							<Icon aria-hidden className="shrink-0" />
 							<Text size="sm" weight="medium" className="wrap-anywhere">
 								{file.name}
 							</Text>

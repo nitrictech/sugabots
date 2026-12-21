@@ -1,6 +1,6 @@
+import { Check, ChevronDown, ChevronUp, X } from "@nitric/suga-icons";
 import type { BotParticipant, ToolCallPart } from "@sugabots/contracts";
 import { cn } from "cn";
-import { Check, ChevronDown, ChevronUp, X } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { hostRequestPresentation } from "@/lib/approval-tool-source.ts";
 import { awaitedApprovers, closedApprovalMessage, routineChangeMessage } from "@/lib/approvals.ts";
@@ -102,7 +102,7 @@ export function ToolApprovalCard({
 				{awaitedApprovers(call)}
 			</Text>
 		) : decided?.status === "allowed" ? (
-			<Outcome announced={announced} icon={<Check aria-hidden size={12} strokeWidth={2.8} />}>
+			<Outcome announced={announced} icon={<Check aria-hidden />}>
 				Allowed{decided.decidedByName && ` by ${decided.decidedByName}`}
 			</Outcome>
 		) : decided?.closedBecause ? (
@@ -116,7 +116,7 @@ export function ToolApprovalCard({
 				{closedApprovalMessage(call, bot.name)}
 			</Text>
 		) : decided?.status === "denied" ? (
-			<Outcome announced={announced} icon={<X aria-hidden size={12} strokeWidth={2.8} />}>
+			<Outcome announced={announced} icon={<X aria-hidden />}>
 				Denied{decided.decidedByName && ` by ${decided.decidedByName}`}. {bot.name} won't go ahead.
 			</Outcome>
 		) : null;

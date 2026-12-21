@@ -1,10 +1,10 @@
+import { Check, X } from "@nitric/suga-icons";
 import type {
 	AnsweredApproval,
 	ApprovalRequest,
 	Project,
 	WorkspaceApprovals,
 } from "@sugabots/contracts";
-import { Check, X } from "lucide-react";
 import { useApprovalToolSource, useAskedIn } from "@/lib/approval-tool-source.ts";
 import { closedApprovalMessage } from "@/lib/approvals.ts";
 import { useReviewToolCall } from "@/lib/chat-query.ts";
@@ -186,11 +186,7 @@ function AnswerGiven({
 			role={announced ? "status" : undefined}
 			className="flex items-center gap-1.5 wrap-anywhere"
 		>
-			{allowed ? (
-				<Check aria-hidden size={13} strokeWidth={2.8} />
-			) : (
-				<X aria-hidden size={13} strokeWidth={2.8} />
-			)}
+			{allowed ? <Check aria-hidden /> : <X aria-hidden />}
 			{allowed ? "Allowed" : "Denied"}
 			{answer.decidedByName && ` by ${answer.decidedByName}`}
 			{` ${formatTimeAfterVerb(new Date(answer.decidedAt), new Date())}`}

@@ -1,6 +1,6 @@
+import { Bot as BotIcon, Pin, PinOff } from "@nitric/suga-icons";
 import type { Bot } from "@sugabots/contracts";
 import { Link } from "@tanstack/react-router";
-import { Bot as BotIcon, Pin, PinOff } from "lucide-react";
 import { isOwnAssistant, ownAssistants, useBots, usePinBot, whoseBot } from "@/lib/bots.ts";
 import { failureMessage } from "@/lib/failure.ts";
 import { botLink, botSettingsLink } from "@/lib/links.ts";
@@ -127,7 +127,7 @@ function BotRow({
 						disabled={pinning}
 						onClick={() => onPin(!bot.pinned)}
 					>
-						{bot.pinned ? <PinOff strokeWidth={2} /> : <Pin strokeWidth={2} />}
+						{bot.pinned ? <PinOff /> : <Pin />}
 					</IconButton>
 				) : (
 					<Text tone="muted" size="xs">

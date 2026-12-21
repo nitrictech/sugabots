@@ -1,3 +1,4 @@
+import { Check, Copy, Eye, EyeOff, Webhook } from "@nitric/suga-icons";
 import {
 	AUTOMATIC_DELIVERY_ID,
 	type AutomationCurrentSecret,
@@ -13,7 +14,6 @@ import {
 	webhookSecretLongEnough,
 } from "@sugabots/contracts";
 import { isApiFailure } from "@sugabots/sdk";
-import { Check, Copy, Eye, EyeOff, Webhook } from "lucide-react";
 import { type ChangeEvent, type KeyboardEvent, type ReactNode, useId, useState } from "react";
 import { client } from "@/api.ts";
 import {

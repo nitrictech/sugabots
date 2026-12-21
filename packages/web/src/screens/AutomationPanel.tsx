@@ -1,6 +1,6 @@
+import { ChevronDown, ChevronRight, ChevronUp, Play } from "@nitric/suga-icons";
 import type { Automation, ChatDetails } from "@sugabots/contracts";
 import { cn } from "cn";
-import { ChevronDown, ChevronRight, ChevronUp, Play } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useAutomationActions, useAutomations } from "@/lib/automations.ts";
@@ -314,7 +314,7 @@ export function AutomationPanel({
 					)}
 					{runPlacement === "inline" && (
 						<Button variant="secondary" disabled={pending} onClick={run}>
-							<Play aria-hidden size={12} strokeWidth={2} fill="currentColor" />
+							<Play aria-hidden fill="currentColor" />
 							Start a run
 						</Button>
 					)}
@@ -376,7 +376,7 @@ export function AutomationPanel({
 							disabled={pending}
 							onClick={run}
 						>
-							<Play aria-hidden size={12} strokeWidth={2} fill="currentColor" />
+							<Play aria-hidden fill="currentColor" />
 							Start a run
 						</Button>
 					)
@@ -437,7 +437,7 @@ function InstructionsPreview({
 				<ListRow render={<DialogTrigger aria-label="Edit instructions" />}>
 					{preview}
 					<Text tone="muted" className="shrink-0">
-						<ChevronRight aria-hidden size={14} />
+						<ChevronRight aria-hidden />
 					</Text>
 				</ListRow>
 			) : (

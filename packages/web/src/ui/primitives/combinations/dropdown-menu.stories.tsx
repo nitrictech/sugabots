@@ -1,4 +1,4 @@
-import { DownloadIcon, Trash2Icon } from "lucide-react";
+import { Download, Trash } from "@nitric/suga-icons";
 import preview from "#storybook/preview";
 import { Button } from "@/ui/primitives/button.tsx";
 import {
@@ -25,11 +25,11 @@ export const DestructiveAndDisabledItems = meta.story({
 			<DropdownMenuContent align="start" className="w-auto">
 				<DropdownMenuGroup>
 					<DropdownMenuItem disabled>
-						<DownloadIcon />
+						<Download />
 						Export project
 					</DropdownMenuItem>
 					<DropdownMenuItem variant="destructive">
-						<Trash2Icon />
+						<Trash />
 						Delete project
 					</DropdownMenuItem>
 				</DropdownMenuGroup>
