@@ -1,7 +1,8 @@
-import { toPublicError, type UserText, userText } from "@sugabots/errors";
+import { toPublicError, UserText, userText } from "@sugabots/errors";
 import type { Tool } from "ai";
 import { Effect } from "effect";
 import type { RunEffect } from "../../../database/database.ts";
+import { failureDiagnostic } from "../../../providers/failure-diagnostic.ts";
 import {
 	ExternalChangeUncertain,
 	isExternalChangeUncertain,
@@ -121,13 +122,33 @@ export function recorded(key: string, tool: Tool, options: RecordingOptions): To
 			}
 			if (recorded._tag !== "Send") return recordedResult(recorded, options);
 			const opened = recorded.id;
-			const finishFailed = async (failure: ToolCallError | ExternalChangeUncertain) => {
-				const output = toPublicError(failure);
+			const finishFailed = async (
+				failure: ToolCallError | ExternalChangeUncertain,
+			) => {
+				const publicError = toPublicError(failure);
+				// The stored call ID is generated here, never supplied by the connector.
+				// Keep the turn's uncertainty message unchanged for durable settlement.
+				const output = {
+					...publicError,
+					userMessage:
+						binding.kind === "connector" &&
+						(failure instanceof ToolCallError || failure instanceof ExternalChangeUncertain)
+							? UserText.unchecked(`${publicError.userMessage} Reference: ${opened}.`)
+							: publicError.userMessage,
+				};
 				await run(recorder.close(opened, { error: output.userMessage, output }));
 				return failure instanceof ExternalChangeUncertain
 					? failure
 					: ({ status: "failed", error: output.userMessage } satisfies ToolFailedResult);
 			};
+			// A connector's error can quote its server's response, or a credential in it.
+			const logFailure = (what: string, cause: unknown) =>
+				run(
+					(binding.kind === "connector"
+						? Effect.logError(`${what}: ${failureDiagnostic(cause)}`)
+						: Effect.logError(what, cause)
+					).pipe(Effect.annotateLogs({ referenceId: opened })),
+				);
 			let output: unknown;
 			try {
 				// The record's id stays the call's when it is sent again, so a destination
@@ -143,10 +164,12 @@ export function recorded(key: string, tool: Tool, options: RecordingOptions): To
 			} catch (cause) {
 				if (cause instanceof ToolApprovalRequired) return cause;
 				const interrupted = callOptions.abortSignal?.aborted;
+				if (interrupted || !(cause instanceof ToolCallError))
+					await logFailure(`Tool ${key} threw`, cause);
 				if (binding.kind === "connector" && writeOrDelete && !(cause instanceof ToolCallError))
 					return finishFailed(new ExternalChangeUncertain());
-				if (interrupted || !(cause instanceof ToolCallError))
-					await run(Effect.logError(`Tool ${key} threw`, cause));
+				if (binding.kind === "connector" && !interrupted && !(cause instanceof ToolCallError))
+					return finishFailed(new ToolCallError({ userMessage: TOOL_THREW }));
 				const interruptedMessage = writeOrDelete ? INTERRUPTED_CALL : READ_INTERRUPTED;
 				const error = interrupted
 					? interruptedMessage
@@ -161,7 +184,7 @@ export function recorded(key: string, tool: Tool, options: RecordingOptions): To
 			} catch (cause) {
 				// The call is already finished with its output, which stays: only
 				// the model goes without it.
-				await run(Effect.logError(`Giving tool ${key}'s result to the model failed`, cause));
+				await logFailure(`Giving tool ${key}'s result to the model failed`, cause);
 				if (binding.kind === "connector" && writeOrDelete) return new ExternalChangeUncertain();
 				return { status: "failed", error: RESULT_NOT_GIVEN } satisfies ToolFailedResult;
 			}

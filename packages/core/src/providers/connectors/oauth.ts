@@ -235,19 +235,14 @@ export function oauthClient(
 	) => Promise<OAuthTokens | undefined>,
 ): OAuthClient {
 	const endpoint = new URL(serverUrl).href;
-	const sentTokens = new Set<string>();
 	return {
-		sentTokens: () => sentTokens,
 		fetch: async (input, init) => {
 			const request = new Request(input, init);
 			if (request.url !== endpoint) throw new SignInRequired();
 			const send = (accessToken: string | undefined) => {
 				request.signal.throwIfAborted();
 				const headers = new Headers(request.headers);
-				if (accessToken) {
-					headers.set("authorization", `Bearer ${accessToken}`);
-					sentTokens.add(accessToken);
-				}
+				if (accessToken) headers.set("authorization", `Bearer ${accessToken}`);
 				return fetch(input, { ...init, headers });
 			};
 			const accessToken = (await tokens())?.access_token;
@@ -261,7 +256,7 @@ export function oauthClient(
 				refreshed = tokens;
 			} catch (cause) {
 				await response.body?.cancel();
-				throw cause;
+				throw mayRepeat ? cause : new RequestSignInFailed({ cause });
 			}
 			// The MCP adapter can repeat a tool call only when its definition says it reads.
 			if (!mayRepeat) return response;
@@ -402,6 +397,24 @@ export class SignInRequired
 	}
 }
 
+/**
+ * The server refused a tool call's sign-in, and renewing it failed. Renewal
+ * can fail for reasons that don't mention the refusal, such as an outage of
+ * the authorization server, so this keeps that the server didn't take the call.
+ */
+export class RequestSignInFailed
+	extends Schema.TaggedError<RequestSignInFailed>()("RequestSignInFailed", {
+		cause: Schema.Defect(),
+	})
+	implements DomainError
+{
+	readonly isRetryable = false;
+	override readonly [ErrorReporter.severity] = "Warn" as const;
+	override readonly message = "The server refused a request's sign-in, which couldn't be renewed";
+	readonly userMessage =
+		userText`The connector's sign-in was refused and couldn't be renewed. Try again later.`;
+}
+
 /** Whether a failure, or what caused it, means the connector needs signing in again rather than fixing. */
 export function needsSignIn(cause: unknown): boolean {
 	return causesOf(cause).some(
@@ -412,7 +425,6 @@ export function needsSignIn(cause: unknown): boolean {
 /** Providers backed by the connector table, one per connector asked for. */
 export interface OAuthClient {
 	readonly fetch: EgressHttpClient;
-	readonly sentTokens: () => ReadonlySet<string>;
 }
 
 export interface OAuthProviders {

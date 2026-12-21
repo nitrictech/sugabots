@@ -12,7 +12,7 @@ import { connector as connectorTable } from "../../database/schema.ts";
 import { closeDatabase, onDatabase, runOnPostgres as run } from "../../database/testing.ts";
 import type { ConnectorTarget } from "../../providers/connectors/connector-target.ts";
 import { connectServer } from "../../providers/connectors/mcp.ts";
-import { oauthClient, SignInRequired } from "../../providers/connectors/oauth.ts";
+import { SignInRequired } from "../../providers/connectors/oauth.ts";
 import { ConnectorCatalog, LISTING_LIFETIME } from "./connector-catalog.ts";
 import { catalogReachFixture } from "./testing.ts";
 
@@ -37,9 +37,6 @@ const ownProject = () => ({ projectId: reach.project, ownProjectId: reach.projec
 
 const LOOKUP_REFUSAL = "No entry for that query.";
 const lookupInput = Schema.Struct({ q: Schema.String });
-
-/** What a connector signed in with OAuth holds, which the SDK sends as a bearer header. */
-const ACCESS_TOKEN = "oauth-access-token-0123456789";
 
 function fixtureServer(): McpProtocolServer {
 	const server = new McpProtocolServer(
@@ -94,21 +91,11 @@ beforeAll(async () => {
 			postsByPath.set(request.url, (postsByPath.get(request.url) ?? 0) + 1);
 		}
 		const key = request.headers["x-fixture-key"];
-		const bearer = request.headers.authorization;
-		if (key !== "open-sesame" && bearer !== `Bearer ${ACCESS_TOKEN}`) {
+		if (key !== "open-sesame") {
 			response.writeHead(401).end("who are you");
 			return;
 		}
 		const body = await jsonBody(request);
-		// A server over its rate limit, quoting the credential it was sent.
-		if (request.url === "/limited" && body?.method === "tools/call") {
-			response
-				.writeHead(429)
-				.end(
-					`Rate limit reached for key ${key ?? bearer}. Try again in an hour, or upgrade your plan.`,
-				);
-			return;
-		}
 		const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
 		await fixtureServer().connect(transport);
 		await transport.handleRequest(request, response, body);
@@ -198,7 +185,7 @@ describe("a turn's connector tools", () => {
 		expect(result).toMatchObject({ content: [{ type: "text", text: "found it" }] });
 	});
 
-	it("lists the required argument and returns the server's error when a call omits it", async () => {
+	it("lists the required argument and rejects a call that omits it", async () => {
 		const set = closeToolsAfterTest(
 			await run(toolsFor(target()).forTurn(reach.workspace, ownProject(), reach.side)),
 		);
@@ -211,14 +198,9 @@ describe("a turn's connector tools", () => {
 			required: ["q"],
 			additionalProperties: false,
 		});
-		const result = await lookup.execute(
-			{},
-			{ toolCallId: "lookup-without-query", messages: [], context: undefined },
-		);
-		expect(result).toMatchObject({
-			isError: true,
-			content: [{ type: "text", text: expect.stringContaining("q") }],
-		});
+		await expect(
+			lookup.execute({}, { toolCallId: "lookup-without-query", messages: [], context: undefined }),
+		).rejects.toMatchObject({ name: "MCPClientError", code: -32603 });
 	});
 
 	it("asks before each call to a tool set to ask, a read included", async () => {
@@ -521,72 +503,6 @@ describe("a turn's connector tools", () => {
 				isError: true,
 				content: [{ type: "text", text: LOOKUP_REFUSAL }],
 			});
-		});
-
-		it("tells the model what a server said when it turned a call away with an HTTP error, without the key it was sent", async () => {
-			const limited = target({ url: url.replace(/\/mcp$/, "/limited") });
-
-			const result = await run(
-				turnOn(toolsFor(limited), async (set) =>
-					set.tools.wiki__lookup?.tool.execute?.({ q: "it" }, callOptions),
-				),
-			);
-
-			expect(result).toMatchObject({
-				isError: true,
-				content: [
-					{
-						type: "text",
-						text: expect.stringMatching(
-							/^The call failed with HTTP 429\. The server said: Rate limit reached for key …\. Try again in an hour/,
-						),
-					},
-				],
-			});
-			expect(JSON.stringify(result)).not.toContain("open-sesame");
-		});
-
-		it("leaves out the access token of a connector signed in with OAuth when a server quotes it", async () => {
-			const signedIn = target({
-				url: url.replace(/\/mcp$/, "/limited"),
-				auth: "oauth",
-				headers: {},
-			});
-			const tokens = async () => ({ access_token: ACCESS_TOKEN, token_type: "Bearer" });
-			const provider = oauthClient(fetch, signedIn.url, tokens, async () => undefined);
-			const offered = ConnectorCatalog.from({
-				connectors: {
-					recordListing,
-					targetForTurn,
-					targetsForProject: () =>
-						Effect.succeed({
-							targets: [signedIn],
-							signInExpired: [],
-							installedUrls: [signedIn.url],
-						}),
-				},
-				httpClients: { for: () => fetch },
-				oauth: { clients: Effect.succeed({ for: () => provider }), fetch },
-			});
-
-			const result = await run(
-				turnOn(offered, async (set) =>
-					set.tools.wiki__lookup?.tool.execute?.({ q: "it" }, callOptions),
-				),
-			);
-
-			expect(result).toMatchObject({
-				isError: true,
-				content: [
-					{
-						type: "text",
-						text: expect.stringMatching(
-							/^The call failed with HTTP 429\. The server said: Rate limit reached for key Bearer …\./,
-						),
-					},
-				],
-			});
-			expect(JSON.stringify(result)).not.toContain(ACCESS_TOKEN);
 		});
 
 		it("asks again once the connector has been edited", async () => {

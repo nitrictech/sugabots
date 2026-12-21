@@ -2,7 +2,7 @@ import { FILE_READ_TOOL } from "@sugabots/contracts";
 import { READ_CHAT_FILE_TOOL } from "@sugabots/contracts/operations/chat-reads";
 import { toPublicError, userText } from "@sugabots/errors";
 import { jsonSchema, tool } from "ai";
-import { Effect, Logger, ManagedRuntime, Schema, Stream } from "effect";
+import { Effect, Logger, ManagedRuntime, References, Schema, Stream } from "effect";
 import { describe, expect, it, vi } from "vitest";
 import { BlobStore } from "../../../blob-store/blob-store.ts";
 import { effectRunner } from "../../../database/database.ts";
@@ -199,6 +199,78 @@ describe("a recorded tool", () => {
 
 			expect(result).toEqual({ status: "failed", error });
 			expect(logged).toHaveBeenCalledWith(["Tool wiki__wipe threw", failure]);
+		},
+	);
+
+	it.each([true, false])(
+		"logs safe diagnostics and exposes the same reference (write: %s)",
+		async (writeOrDelete) => {
+			const logged: string[] = [];
+			const logger = Logger.layer([
+				Logger.make(({ message, fiber }) => {
+					const { referenceId } = fiber.getRef(References.CurrentLogAnnotations);
+					logged.push(JSON.stringify({ message, referenceId }));
+				}),
+			]);
+			const privateResponse = "upstream response containing a credential";
+			const recorder = { ...recorderFor(), close: vi.fn(() => Effect.void) };
+			const wipe = recorded(
+				"wiki__wipe",
+				tool({
+					inputSchema: jsonSchema({}),
+					execute: async (): Promise<{ ok: boolean }> => {
+						const sensitive = Object.assign(new Error(privateResponse), {
+							name: "SECRET_NAME",
+							code: "SECRET_API_KEY",
+							status: 123456789,
+							stack: `Error: ${privateResponse}\n    at https://upstream.test/?token=SECRET_FRAME:1:1`,
+						});
+						const lost = Object.assign(new Error(privateResponse, { cause: sensitive }), {
+							code: "ECONNRESET",
+						});
+						throw new TypeError(privateResponse, { cause: lost });
+					},
+				}),
+				{
+					recorder,
+					files: noFiles,
+					run: (effect) => run(effect.pipe(Effect.provide(logger))),
+					chatId,
+					writeOrDelete,
+					binding: {
+						kind: "connector",
+						connectorId: "0199a3a0-0000-7000-8000-000000000021",
+						connectorRevision: 1,
+						remoteToolName: "wipe",
+					},
+				},
+			);
+
+			const result = await wipe.execute?.({}, callOptions);
+			if (writeOrDelete) expect(result).toBeInstanceOf(ExternalChangeUncertain);
+			else
+				expect(result).toMatchObject({
+					status: "failed",
+					error: expect.stringContaining(`Reference: ${callId}.`),
+				});
+			expect(recorder.close).toHaveBeenCalledWith(
+				callId,
+				expect.objectContaining({
+					error: expect.stringContaining(`Reference: ${callId}.`),
+					output: expect.objectContaining({
+						userMessage: expect.stringContaining(`Reference: ${callId}.`),
+					}),
+				}),
+			);
+			expect(logged).toEqual([expect.stringContaining("Tool wiki__wipe threw")]);
+			expect(logged[0]).toContain(callId);
+			expect(logged[0]).toContain("TypeError");
+			expect(logged[0]).toContain("ECONNRESET");
+			expect(logged[0]).toContain("recorded.test.ts");
+			expect(logged[0]).not.toContain(privateResponse);
+			expect(logged[0]).not.toContain("SECRET");
+			expect(logged[0]).not.toContain("123456789");
+			expect(JSON.stringify(recorder.close.mock.calls)).not.toContain("SECRET");
 		},
 	);
 

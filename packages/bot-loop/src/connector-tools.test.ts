@@ -1,3 +1,4 @@
+import { inspect } from "node:util";
 import { ActionForbidden, ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { toolCallPartSchema } from "@sugabots/contracts/messages";
 import {
@@ -14,7 +15,11 @@ import {
 } from "@sugabots/core/authentication/seed.test-support";
 import { ConnectorCatalog } from "@sugabots/core/chats/tools/connector-catalog";
 import { CALL_TOOL } from "@sugabots/core/chats/tools/tool-search/tool";
-import { aChatWithConnectorAwaitingReply, runningTurns } from "@sugabots/core/chats/turns/testing";
+import {
+	aChatWithConnectorAwaitingReply,
+	releaseTurn,
+	runningTurns,
+} from "@sugabots/core/chats/turns/testing";
 import { Turns } from "@sugabots/core/chats/turns/turns";
 import type { CommittedEvent } from "@sugabots/core/database/events/outbox";
 import { bot, connector, connectorGrant, membership } from "@sugabots/core/database/schema";
@@ -35,7 +40,7 @@ import { Models } from "@sugabots/core/providers/models/models";
 import { type JSONSchema7, jsonSchema, tool } from "ai";
 import { eq } from "drizzle-orm";
 import { Context, Effect, Layer, Schema } from "effect";
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import {
 	botLoopOnPostgres,
 	calling,
@@ -49,6 +54,43 @@ import {
 	toolResultFor,
 	wikiWipe,
 } from "./testing.ts";
+
+const rpcRequest = Schema.Struct({ id: Schema.optional(Schema.Unknown), method: Schema.String });
+
+/** An MCP server offering `wipe`, answering each call to it with `answerCall` until it is stopped. */
+function wikiServer(answerCall: (id: unknown) => Response) {
+	let calls = 0;
+	let stopped = false;
+	return {
+		toolCalls: () => calls,
+		stop: () => {
+			stopped = true;
+		},
+		fetch: async (input: string | URL | Request, init?: RequestInit) => {
+			if (stopped) throw new TypeError("The server is stopped");
+			const request = new Request(input, init);
+			if (request.method !== "POST") return new Response(null, { status: 405 });
+			const { id, method } = Schema.decodeUnknownSync(rpcRequest)(await request.json());
+			const answer = (result: object) =>
+				Response.json({
+					jsonrpc: "2.0",
+					id,
+					result: { resultType: "complete", ...result },
+				});
+			if (method === "server/discover")
+				return answer({
+					supportedVersions: [request.headers.get("mcp-protocol-version")],
+					capabilities: { tools: {} },
+				});
+			if (method === "tools/list")
+				return answer({
+					tools: [{ name: "wipe", description: "Wipe", inputSchema: { type: "object" } }],
+				});
+			calls++;
+			return answerCall(id);
+		},
+	};
+}
 
 /**
  * Connector tools through the bot loop on Postgres: calls parked for
@@ -1076,11 +1118,80 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				expect(calls).toMatchObject([
 					{
 						status: "failed",
-						error: new Turns.Tools.ExternalChangeUncertain().userMessage,
+						error: `${new Turns.Tools.ExternalChangeUncertain().userMessage} Reference: ${calls[0]?.id}.`,
 						output: { _tag: "ExternalChangeUncertain", isRetryable: false },
 					},
 				]);
 				expect(JSON.stringify(calls)).not.toContain(privateDiagnostic);
+			},
+		);
+
+		it.each([
+			{ failure: "session", sent: 0, uncertain: false },
+			{ failure: "HTTP 401", sent: 1, uncertain: false },
+			{ failure: "HTTP 429", sent: 1, uncertain: true },
+			{ failure: "JSON-RPC -32602", sent: 1, uncertain: true },
+			{ failure: "lost response", sent: 1, uncertain: true },
+		] as const)(
+			"stops after an MCP write fails ($failure) only when the server may have made the change",
+			async ({ failure, sent, uncertain }) => {
+				const described = { name: "wipe", description: "Wipe", readOnly: null, destructive: null };
+				await onDatabase((db) =>
+					db
+						.update(connector)
+						.set({ handle: "wiki", tools: [described], toolAccess: { wipe: "allow" } })
+						.where(eq(connector.id, connectorId)),
+				);
+				const privateResponse = "upstream response containing a credential";
+				const server = wikiServer((id) => {
+					if (failure === "HTTP 401") return new Response(privateResponse, { status: 401 });
+					if (failure === "HTTP 429") return new Response(privateResponse, { status: 429 });
+					if (failure === "lost response") throw new TypeError(privateResponse);
+					return Response.json({
+						jsonrpc: "2.0",
+						id,
+						error: { code: -32602, message: privateResponse },
+					});
+				});
+				const connectorTools = ConnectorCatalog.from({
+					connectors: await runOnPostgres(
+						ConnectorStore.Service.pipe(Effect.provide(ConnectorStore.layer)),
+					),
+					httpClients: { for: () => server.fetch },
+				});
+				if (failure === "session") {
+					// The first turn keeps the server's tool list, so the next opens a session only to call.
+					const { model } = scriptedSteps({ text: ["Hello."] });
+					const first = await loop.runTurn(chatId, { model, connectorTools });
+					await runOnPostgres(releaseTurn(first.run));
+					await chatsAs(adminId).send({
+						chatId,
+						retryKey: crypto.randomUUID(),
+						message: "Wipe it",
+					});
+					server.stop();
+				}
+				const printed = vi.spyOn(console, "log").mockImplementation(() => {});
+				onTestFinished(() => printed.mockRestore());
+				const { model, requests } = calling(CALL_TOOL, { tool: "wiki__wipe", arguments: {} });
+				const ran = await loop.runTurn(chatId, { model, connectorTools });
+				const logged = printed.mock.calls.map((line) => inspect(line, { depth: 10 }));
+
+				expect(server.toolCalls()).toBe(sent);
+				expect(requests).toHaveLength(uncertain ? 1 : 2);
+				expect(await storedTurn(ran.turnId)).toMatchObject({
+					status: uncertain ? "failed" : "done",
+				});
+				const [call] = await callsOf(ran.turnId);
+				expect(call).toMatchObject({
+					status: "failed",
+					error: uncertain
+						? `${new Turns.Tools.ExternalChangeUncertain().userMessage} Reference: ${call?.id}.`
+						: expect.stringContaining("the call wasn't made"),
+				});
+				const failureLog = logged.find((line) => line.includes("A connector call"));
+				for (const id of [call?.id, ran.turnId, connectorId]) expect(failureLog).toContain(id);
+				expect(JSON.stringify({ call, requests, logged })).not.toContain(privateResponse);
 			},
 		);
 
