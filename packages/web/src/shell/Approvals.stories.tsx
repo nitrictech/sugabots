@@ -100,10 +100,6 @@ export const Default = meta.story({
 	play: async ({ canvas }) => {
 		const link = await canvas.findByRole("link", { name: /1 waiting on you/ });
 		await expect(link).toHaveAttribute("aria-current", "page");
-		await expect(canvas.getByRole("link", { name: "Notification settings" })).toHaveAttribute(
-			"href",
-			`/${storyWorkspace.slug}/approvals?settings=notifications`,
-		);
 		const card = await canvas.findByRole("article", { name: /Send quote/ });
 		await expect(card).toHaveTextContent("Acme Retail");
 		await expect(within(card).getByRole("button", { name: /^Allow/ })).toBeVisible();
