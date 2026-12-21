@@ -279,8 +279,8 @@
 		"import ProblemMark from @/shell/attention-dot.tsx": 1
 	},
 	"packages/web/src/shell/OwnerWork.tsx": {
-		"Button": 22,
-		"IconButton": 14,
+		"Button": 17,
+		"IconButton": 12,
 		"import FoldSection from @/ui/primitives/fold-section.tsx": 1,
 		"import Tip from @/ui/patterns/tip.tsx": 1,
 		"import sidebarRow from @/ui/primitives/sidebar-row.ts": 1
