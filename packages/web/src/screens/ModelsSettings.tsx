@@ -1,4 +1,4 @@
-import { Code } from "@nitric/suga-icons";
+import { ChevronRight, Code } from "@nitric/suga-icons";
 import {
 	type BuiltInProvider,
 	type BuiltInProviderId,
@@ -13,7 +13,7 @@ import {
 	signInServiceNames,
 } from "@sugabots/contracts";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useId, useState } from "react";
 import { useModels } from "@/lib/bots.ts";
 import { failureMessage } from "@/lib/failure.ts";
 import { settingsLink } from "@/lib/links.ts";
@@ -38,6 +38,7 @@ import {
 import {
 	SettingsAddMark,
 	SettingsChoiceRow,
+	SettingsControlRow,
 	SettingsFieldRow,
 	SettingsGroup,
 	SettingsPage,
@@ -47,8 +48,11 @@ import {
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
 import { Dialog } from "@/ui/primitives/dialog.tsx";
-import { RowIcon, RowValue } from "@/ui/primitives/list-row.tsx";
+import { FieldError } from "@/ui/primitives/field.tsx";
+import { Row, Stack } from "@/ui/primitives/layout.tsx";
+import { ListRow, RowIcon, RowInput, RowTitle, RowValue } from "@/ui/primitives/list-row.tsx";
 import { StatusBadge } from "@/ui/primitives/status.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
 import { ModelChoiceList } from "./ModelChoiceList.tsx";
 import { API_FORMATS, ProviderTile } from "./ProviderSettings.tsx";
 
@@ -121,6 +125,7 @@ export function ModelsSettings() {
 					return (
 						<SettingsRow
 							key={builtInId}
+							className="max-sm:gap-2.5"
 							icon={<ProviderTile name={builtIn.name} builtIn={builtInId} />}
 							label={builtIn.name}
 							sub="Not connected"
@@ -133,8 +138,9 @@ export function ModelsSettings() {
 					);
 				})}
 				<SettingsRow
+					className="max-sm:gap-2.5"
 					icon={<SettingsAddMark />}
-					label={<span className="text-muted-foreground">Add a provider</span>}
+					label="Add a provider"
 					sub="Any server that speaks OpenAI's API format, or one on your own machine"
 					chevron
 					onClick={() => setAdding(true)}
@@ -167,14 +173,21 @@ function ProviderRow({
 }) {
 	const state = providerStateOf(provider);
 	return (
-		<SettingsRow
-			icon={<ProviderTile name={provider.name} builtIn={provider.builtIn} />}
-			label={provider.name}
-			sub={subLine(state, provider)}
-			trailing={<ProviderStateBadge state={state} builtIn={provider.builtIn} />}
-			chevron
-			render={render}
-		/>
+		<ListRow render={render} className="@container max-sm:gap-2.5">
+			<ProviderTile name={provider.name} builtIn={provider.builtIn} />
+			<Row gap={2} className="min-w-0 flex-1 @max-2xs:flex-col @max-2xs:items-start">
+				<Stack gap={0.5} className="min-w-0 flex-1 self-stretch">
+					<RowTitle className="break-words">{provider.name}</RowTitle>
+					<Text size="xs" tone="muted" className="break-words text-pretty">
+						{subLine(state, provider)}
+					</Text>
+				</Stack>
+				<ProviderStateBadge state={state} builtIn={provider.builtIn} />
+			</Row>
+			<Text tone="muted" className="shrink-0">
+				<ChevronRight aria-hidden />
+			</Text>
+		</ListRow>
 	);
 }
 
@@ -271,11 +284,13 @@ function DefaultRow({
 			sub={
 				<>
 					<span className="max-md:hidden">{description}</span>
-					<span className="block truncate text-foreground text-xs md:hidden">{model}</span>
+					<Text tone="foreground" className="block break-words md:hidden">
+						{model}
+					</Text>
 				</>
 			}
 			trailing={
-				<span className="max-md:hidden">
+				<span className="min-w-0 max-w-1/2 truncate max-md:hidden" title={model}>
 					<RowValue>{model}</RowValue>
 				</span>
 			}
@@ -384,15 +399,19 @@ function ModelChoicePage({
 	return (
 		<SettingsPage title={title} description={description}>
 			{error !== undefined && <Alert variant="destructive">{failureMessage(error)}</Alert>}
-			<ModelChoiceList
-				models={choices}
-				chosen={current}
-				onChoose={pending ? undefined : (modelId) => void chooseModel(modelId)}
-				empty={providers.isPending ? undefined : "No models are turned on yet."}
-			/>
-			<p className="mx-0 -mt-5 mb-0 px-0.5 text-muted-foreground text-xs">
-				Only models that are turned on appear here.
-			</p>
+			<Stack gap={2.5}>
+				<Stack gap={6}>
+					<ModelChoiceList
+						models={choices}
+						chosen={current}
+						onChoose={pending ? undefined : (modelId) => void chooseModel(modelId)}
+						empty={providers.isPending ? undefined : "No models are turned on yet."}
+					/>
+				</Stack>
+				<Text as="p" size="xs" tone="muted" className="mx-0.5">
+					Only models that are turned on appear here.
+				</Text>
+			</Stack>
 		</SettingsPage>
 	);
 }
@@ -479,6 +498,7 @@ function AddProviderSteps({
 							{group.builtIns.map((builtIn) => (
 								<SettingsRow
 									key={builtIn.id}
+									className="max-sm:gap-2.5"
 									icon={<ProviderTile name={builtIn.name} builtIn={builtIn.id} />}
 									label={builtIn.name}
 									sub={firstSentence(builtIn.hint)}
@@ -490,6 +510,7 @@ function AddProviderSteps({
 					))}
 					<SettingsGroup headingLevel={3} label="Something else">
 						<SettingsRow
+							className="max-sm:gap-2.5"
 							icon={
 								<RowIcon>
 									<Code />
@@ -569,17 +590,17 @@ function BuiltInStep({
 				<SettingsGroup note={builtIn.hint}>
 					{signInService && (
 						<SettingsRow
+							icon={<ProviderTile name={builtIn.name} builtIn={builtIn.id} />}
 							label={`${signInServiceNames[signInService]} account`}
 							sub="Sign in after you continue"
 						/>
 					)}
 					{local && (
-						<SettingsFieldRow
-							label="Server URL"
+						<ServerUrlRow
 							value={baseUrl}
 							onChange={setBaseUrl}
 							placeholder={builtIn.baseUrl}
-							mono
+							valid={typedBaseUrl !== undefined}
 						/>
 					)}
 					{!signsIn && (
@@ -593,9 +614,6 @@ function BuiltInStep({
 						/>
 					)}
 				</SettingsGroup>
-				{local && baseUrl.trim() !== "" && typedBaseUrl === undefined && (
-					<Alert variant="destructive">{NOT_A_SERVER_ADDRESS}</Alert>
-				)}
 				{error !== undefined && <Alert variant="destructive">{failureMessage(error)}</Alert>}
 			</DialogFormBody>
 			<DialogFormFooter
@@ -654,14 +672,13 @@ function CustomProviderStep({
 						label="Name"
 						value={name}
 						onChange={setName}
-						placeholder="e.g. Company gateway"
+						placeholder="e.g. Gateway"
 					/>
-					<SettingsFieldRow
-						label="Server URL"
+					<ServerUrlRow
 						value={baseUrl}
 						onChange={setBaseUrl}
-						placeholder="https://llm.example.com/v1"
-						mono
+						placeholder="https://example.com/v1"
+						valid={typedBaseUrl !== undefined}
 					/>
 					<SettingsChoiceRow
 						label="Format"
@@ -686,6 +703,43 @@ function CustomProviderStep({
 				cancel={false}
 			/>
 		</DialogFormStep>
+	);
+}
+
+/** Give the full server address the width of the row on phones. */
+function ServerUrlRow({
+	value,
+	onChange,
+	placeholder,
+	valid,
+}: {
+	value: string;
+	onChange: (value: string) => void;
+	placeholder: string;
+	valid: boolean;
+}) {
+	const id = useId();
+	const invalid = value.trim() !== "" && !valid;
+	return (
+		<SettingsControlRow label="Server URL" htmlFor={id} stackOnPhone>
+			<div className="grid min-w-0 flex-1 gap-1.5">
+				<RowInput
+					id={id}
+					mono
+					inputMode="url"
+					autoComplete="off"
+					value={value}
+					onChange={(event) => onChange(event.target.value)}
+					placeholder={placeholder}
+					aria-invalid={invalid}
+					aria-describedby={invalid ? `${id}-error` : undefined}
+				/>
+				<FieldError
+					errors={invalid ? [{ message: NOT_A_SERVER_ADDRESS }] : undefined}
+					id={`${id}-error`}
+				/>
+			</div>
+		</SettingsControlRow>
 	);
 }
 

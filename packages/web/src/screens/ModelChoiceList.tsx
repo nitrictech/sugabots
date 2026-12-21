@@ -2,6 +2,7 @@ import { Check } from "@nitric/suga-icons";
 import type { WorkspaceModelsResponse } from "@sugabots/contracts";
 import { modelName } from "@/lib/model-providers.ts";
 import { SettingsGroup, SettingsRow } from "@/ui/patterns/settings-page.tsx";
+import { ListRow, RowTitle } from "@/ui/primitives/list-row.tsx";
 
 type ModelChoice = Pick<
 	WorkspaceModelsResponse["models"][number],
@@ -45,35 +46,20 @@ export function ModelChoiceList({
 				key={providerId}
 				label={providerIds.length > 1 ? inGroup[0]?.providerName : undefined}
 			>
-				{inGroup.map((model) => (
-					<ModelChoiceRow
-						key={model.modelId}
-						label={modelName(model)}
-						chosen={model.modelId === chosen}
-						onChoose={onChoose && (() => onChoose(model.modelId))}
-					/>
-				))}
+				{inGroup.map((model) => {
+					const selected = model.modelId === chosen;
+					return (
+						<ListRow
+							key={model.modelId}
+							aria-pressed={onChoose ? selected : undefined}
+							onClick={onChoose && !selected ? () => onChoose(model.modelId) : undefined}
+						>
+							<RowTitle className="min-w-0 flex-1 break-words">{modelName(model)}</RowTitle>
+							{selected && <Check aria-hidden className="shrink-0" />}
+						</ListRow>
+					);
+				})}
 			</SettingsGroup>
 		);
 	});
-}
-
-/** One model in a {@link ModelChoiceList}, pressed while it is the one chosen. */
-function ModelChoiceRow({
-	label,
-	chosen,
-	onChoose,
-}: {
-	label: string;
-	chosen: boolean;
-	onChoose?: () => void;
-}) {
-	return (
-		<SettingsRow
-			label={label}
-			aria-pressed={onChoose ? chosen : undefined}
-			trailing={chosen && <Check aria-hidden className="shrink-0 text-primary" />}
-			onClick={chosen ? undefined : onChoose}
-		/>
-	);
 }
