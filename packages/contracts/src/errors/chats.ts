@@ -72,6 +72,10 @@ export class UnsentAttachmentsNotFound
 	get userMessage() {
 		return userText`A file to send is no longer there. Remove it and attach it again`;
 	}
+	/** Which files to attach again, so a client can mark only those. */
+	get publicDetails() {
+		return { missingFileIds: this.missingFileIds };
+	}
 }
 
 /** A reaction was added to a reply still being written. */

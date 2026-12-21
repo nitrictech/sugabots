@@ -1,4 +1,3 @@
-import { UnsentAttachmentsNotFound } from "@sugabots/contracts/errors/chats";
 import { ActionForbidden } from "@sugabots/contracts/errors/proofs";
 import { type ApiFailure, type ApiFailureClass, failureForError } from "@sugabots/contracts/http";
 import { type DomainError, toPublicError } from "@sugabots/errors";
@@ -8,8 +7,9 @@ import { HttpServerResponse } from "effect/http";
 /**
  * Turns an operation's errors into the API's, choosing each one's class, and
  * so its status, by its tag. The response carries the error's `userMessage`,
- * plus its {@link toPublicError} fields for a `DomainError`. Its internal
- * `message` and `cause` never reach a client.
+ * plus its {@link toPublicError} fields for a `DomainError`, and its
+ * `publicDetails` as `details`. Its internal `message` and `cause` never reach
+ * a client.
  * Failures already in the API's terms pass through, for a route that answers
  * one refusal itself (with `details`, say).
  *
@@ -34,9 +34,7 @@ export const asHttpError =
 			return new Failure({
 				message: failure.userMessage,
 				error: toPublicError(failure),
-				...(failure instanceof UnsentAttachmentsNotFound && {
-					details: { missingFileIds: failure.missingFileIds },
-				}),
+				...(failure.publicDetails !== undefined && { details: failure.publicDetails }),
 			}) as InstanceType<typeof Failure>;
 		});
 
