@@ -78,14 +78,13 @@ export const make = Effect.gen(function* () {
 							project.visibility === "public" ||
 							admittedProjectReach(turn, project.id) === "reaches",
 					);
-					// The member's own Personal Assistant is among the bots they reach, but is
-					// no bot to suggest to them: it is only named for its failing automations.
-					// Nor is a bot they see but can't talk to, as an admin sees others'
-					// personal bots.
+					const readingBot = principal._tag === "BotForAsker" ? principal.bot : undefined;
 					const reachedBots = (yield* bots.list(canRead)).filter(
 						(bot) => !botProjects || botProjects.has(bot.id),
 					);
-					const workspaceBots = reachedBots.filter((bot) => !bot.assistant && bot.permissions.talk);
+					const workspaceBots = reachedBots.filter(
+						(bot) => bot.id !== readingBot && !bot.assistant && bot.permissions.talk,
+					);
 					const failing = yield* query((db) => failingAutomationsByProject(db, workspaceId, reach));
 					const unreadMentions = yield* view.unreadMentions(canRead, reach, LISTED_ITEMS);
 					const approvals = yield* view.approvals(canRead, reach);

@@ -14,7 +14,8 @@ import { uuidOrStringSchema } from "./uuid.ts";
  * - `viewer` reads and takes part in the projects they are in and with the
  *   public bots, and makes and manages personal bots of their own.
  *
- * Everybody is given a Personal Assistant whatever their role.
+ * Everybody is given a starter bot whatever their role, once the workspace
+ * offers a model.
  *
  * These are the whole set: the database refuses any other value.
  *

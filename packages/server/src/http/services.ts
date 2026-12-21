@@ -9,6 +9,6 @@ import type { Operations } from "@sugabots/core/operations/registry";
  *
  * `apiLayer` requires these and nothing else from core, so a route yielding a
  * repository, a workflow's steps or a service that acts for nobody, such as
- * `TurnExecution` or `PersonalAssistants`, does not compile.
+ * `TurnExecution` or `StarterBots`, does not compile.
  */
 export type HttpServices = Operations.Service | Operations.LongRunning;

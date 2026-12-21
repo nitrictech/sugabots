@@ -632,7 +632,6 @@ describe("the sidebar", () => {
 
 		await screen.findByLabelText(`Message ${bots[0]?.name}`);
 		expect(client.api.bots.create).not.toHaveBeenCalled();
-		expect(client.api.bots.createAssistant).not.toHaveBeenCalled();
 	});
 
 	it("offers to try again on the workspace's own page when your bots could not be read", async () => {
@@ -743,24 +742,6 @@ describe("the sidebar", () => {
 		const sidebar = await screen.findByRole("navigation", { name: "Sidebar" });
 		fireEvent.click(await within(sidebar).findByRole("button", { name: "New bot" }));
 		await screen.findByRole("dialog", { name: "New bot" });
-	});
-
-	it("makes you a Personal Assistant from Bots when you have none, and opens it", async () => {
-		client.api.bots.list.mockReturnValue(Effect.succeed([]));
-		client.api.bots.createAssistant.mockImplementation(() => {
-			client.api.bots.list.mockReturnValue(Effect.succeed([personalAssistant]));
-			return Effect.succeed(personalAssistant);
-		});
-		const { router } = mount("/suga/bots");
-
-		fireEvent.click(await screen.findByRole("button", { name: "New Personal Assistant" }));
-
-		await waitFor(() =>
-			expect(router.state.location.pathname).toBe(`/suga/bots/${personalAssistant.handle}`),
-		);
-		await screen.findByRole("navigation", { name: `${personalAssistant.name}'s pages` });
-		await router.navigate({ to: "/$workspace/bots", params: { workspace: workspace.slug } });
-		await screen.findByText("No other bots yet");
 	});
 
 	it("opens your preferences from your menu", async () => {
