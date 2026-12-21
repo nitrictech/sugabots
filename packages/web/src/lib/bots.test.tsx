@@ -18,12 +18,14 @@ describe("findBot", () => {
 	const someoneElses = {
 		...personalAssistant,
 		id: "0199a3a0-0000-7000-8000-0000000000be",
+		address: "~0199a3a0-0000-7000-8000-0000000000be",
 		permissions: { ...personalAssistant.permissions, talk: false },
 	};
 	const secondAssistant = {
 		...personalAssistant,
 		id: "0199a3a0-0000-7000-8000-0000000000c1",
 		handle: "personal-assistant-2",
+		address: "personal-assistant-2",
 	};
 
 	it("finds each of the member's own Personal Assistants by the handle it shares with others'", () => {
@@ -31,6 +33,7 @@ describe("findBot", () => {
 			...someoneElses,
 			id: "0199a3a0-0000-7000-8000-0000000000c2",
 			handle: "personal-assistant-2",
+			address: "~0199a3a0-0000-7000-8000-0000000000c2",
 		};
 		const listed = [someoneElses, someoneElsesSecond, ...bots, personalAssistant, secondAssistant];
 		expect(findBot(listed, "personal-assistant")).toBe(personalAssistant);
@@ -39,6 +42,22 @@ describe("findBot", () => {
 
 	it("never finds someone else's Personal Assistant", () => {
 		expect(findBot([someoneElses, ...bots], "personal-assistant")).toBeUndefined();
+	});
+
+	it("finds a bot by the address the API gives it, and any bot by its id", () => {
+		const diary = { ...linear, id: "0199a3a0-0000-7000-8000-0000000000d3", handle: "diary" };
+		const ownDiary = {
+			...diary,
+			id: "0199a3a0-0000-7000-8000-0000000000d1",
+			visibility: "personal" as const,
+			address: "~0199a3a0-0000-7000-8000-0000000000d1",
+		};
+		const publicDiary = { ...diary, address: "diary" };
+		const listed = [ownDiary, publicDiary];
+
+		expect(findBot(listed, "diary")).toBe(publicDiary);
+		expect(findBot(listed, `~${ownDiary.id}`)).toBe(ownDiary);
+		expect(findBot(listed, `~${publicDiary.id}`)).toBe(publicDiary);
 	});
 });
 

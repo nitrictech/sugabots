@@ -21,11 +21,14 @@ import { type ChatSearch, stagedSearchOf } from "@/routes/search.ts";
  */
 
 type ProjectRef = Pick<Project, "slug">;
-type BotRef = Pick<Bot, "handle"> | Pick<Bot, "handle" | "assistant" | "id" | "permissions">;
+type BotRef = Pick<Bot, "handle"> | Pick<Bot, "handle" | "address">;
 
-/** Administrative links need the id because each member can have assistants with the same handles. */
+/**
+ * Where a bot's pages are: the address the API gives it for the member
+ * looking (`Bot.address`), or, for a bot known only by its handle, the handle.
+ */
 export function botRouteAddress(bot: BotRef): string {
-	return "assistant" in bot && bot.assistant && !bot.permissions.talk ? `~${bot.id}` : bot.handle;
+	return "address" in bot ? bot.address : bot.handle;
 }
 
 /** Approvals waiting on the member across the workspace and their latest resolved requests. */

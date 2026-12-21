@@ -105,6 +105,8 @@ export async function seedBot(
 	fields: {
 		readonly createdById?: string | null;
 		readonly visibility?: "public" | "private" | "personal";
+		/** Its handle, unique to it unless given. */
+		readonly handle?: string;
 		/** A private bot's members besides the owner and admins, whom the database adds. */
 		readonly members?: readonly string[];
 		readonly assistantOf?: string;
@@ -120,7 +122,7 @@ export async function seedBot(
 				.values({
 					workspaceId,
 					name: `Bot ${suffix}`,
-					handle: `bot-${suffix}`,
+					handle: fields.handle ?? `bot-${suffix}`,
 					color: "green",
 					eyes: "pill",
 					visibility: fields.visibility ?? "public",

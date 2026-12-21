@@ -13,7 +13,7 @@ export const startBriefedChat = defineOperation(
 		named(principal, call, input, (principal, call, approvedInput) =>
 			withBriefRecipient(
 				principal,
-				{ handle: input.with, forWrite: call.value.kind === "toolCall" },
+				{ recipient: input.with, forWrite: call.value.kind === "toolCall" },
 				(mayBrief) =>
 					Effect.gen(function* () {
 						const resolvedTargets = {

@@ -265,6 +265,7 @@ describe("an admin", () => {
 	it("opens another member's personal bot settings from the directory and offers Delete", async () => {
 		apiAnswers({ role: "admin" });
 		rosterAnswers({
+			address: `~${linear.id}`,
 			visibility: "personal",
 			permissions: {
 				update: false,
@@ -290,7 +291,7 @@ describe("an admin", () => {
 
 		const directory = await screen.findByRole("list", { name: "In this workspace" });
 		const settings = within(directory).getByRole("link", { name: new RegExp(`^${linear.name}`) });
-		expect(settings.getAttribute("href")).toBe(page);
+		expect(settings.getAttribute("href")).toBe(`/suga/bots/~${linear.id}/settings`);
 		fireEvent.click(settings);
 
 		await screen.findByRole("button", { name: "Delete bot" });

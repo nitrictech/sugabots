@@ -1,9 +1,10 @@
 import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
-import { and, eq, isNull, or, sql } from "drizzle-orm";
+import { and, eq, ne, not, or, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { asksBeforeAllTools, canWriteBrief, turnFacts } from "../authentication/turn-facts.ts";
 import { query, transaction } from "../database/database.ts";
 import { type BriefTurnRule, bot, turn as storedTurn } from "../database/schema.ts";
+import { outerColumn } from "../database/sql.ts";
 import { isUuid } from "../ids/ids.ts";
 import type { BotForAsker, Principal } from "../principal.ts";
 import { inWorkspaceUnderMembershipLock } from "../workspaces/membership/member-reads.ts";
@@ -40,52 +41,71 @@ export interface MayBrief<P, B> extends Proof<"MayBrief", [P, B]> {
 
 const MayBriefProof = defineProof("MayBrief");
 
-type BriefRecipient = { readonly id: string } | { readonly handle: string | undefined };
+/**
+ * SQL for the bot a brief names by `handle` for `asker`: a public or private
+ * bot, or one of the asker's own personal bots, which wins when both have it.
+ * Others' personal bots share handles, and are never theirs to brief.
+ */
+const briefRecipientAt = (handle: string, asker: string) => {
+	const askersOwnBotThere = sql`exists (
+		select 1 from ${bot} as askers_own_bot
+		where askers_own_bot.workspace_id = ${outerColumn(bot.workspaceId)}
+			and askers_own_bot.visibility = 'personal'
+			and askers_own_bot.created_by_id = ${asker}::uuid
+			and lower(askers_own_bot.handle) = lower(${handle})
+	)`;
+	return and(
+		sql`lower(${bot.handle}) = lower(${handle})`,
+		or(
+			and(eq(bot.visibility, "personal"), eq(bot.createdById, asker)),
+			and(ne(bot.visibility, "personal"), not(askersOwnBotThere)),
+		),
+	);
+};
 
-const findBriefRecipient = (acting: BotForAsker, recipient: BriefRecipient) =>
-	query((db) =>
+/**
+ * The bot a brief's `recipient` names: by its id, which names one bot, by its
+ * handle, or, left out, the briefing bot itself.
+ */
+const findBriefRecipient = (acting: BotForAsker, recipient: string | undefined) => {
+	const named = recipient?.trim().replace(/^@/, "");
+	return query((db) =>
 		findBotRecord(
 			db,
 			and(
 				eq(bot.workspaceId, acting.workspace),
-				"id" in recipient
-					? eq(bot.id, recipient.id)
-					: recipient.handle === undefined
-						? eq(bot.id, acting.bot)
-						: and(
-								sql`lower(${bot.handle}) = lower(${recipient.handle.trim().replace(/^@/, "")})`,
-								or(isNull(bot.assistantOf), eq(bot.createdById, acting.asker)),
-							),
+				named === undefined
+					? eq(bot.id, acting.bot)
+					: isUuid(named)
+						? eq(bot.id, named)
+						: briefRecipientAt(named, acting.asker),
 			),
 			{ member: acting.asker },
 		),
 	);
+};
 
 export const briefRecipientChanged = (
 	acting: BotForAsker,
-	handle: string | undefined,
+	recipient: string | undefined,
 	approvedBot: string,
 ) =>
-	findBriefRecipient(acting, { handle }).pipe(
+	findBriefRecipient(acting, recipient).pipe(
 		Effect.map((record) => record?.id !== approvedBot || record.deleting || !record.defaultProject),
 	);
 
 export const withBriefRecipient = <P, A, E, R>(
 	principal: Named<P, Principal>,
-	recipient: BriefRecipient & { readonly forWrite?: boolean },
+	{ recipient, forWrite }: { readonly recipient: string | undefined; readonly forWrite: boolean },
 	use: <B>(proof: MayBrief<P, B>) => Effect.Effect<A, E, R>,
 ) =>
 	Effect.gen(function* () {
 		const acting = principal.value;
 		const hidden = new ResourceHidden({ resource: "bot" });
 		if (acting._tag !== "BotForAsker") return yield* hidden;
-		if ("id" in recipient && !isUuid(recipient.id)) return yield* hidden;
 		// Keep the approved destination stable through the insert. An approval
 		// check only describes the destination and holds no membership lock.
-		if (
-			recipient.forWrite &&
-			!(yield* inWorkspaceUnderMembershipLock(acting.workspace, acting.asker))
-		)
+		if (forWrite && !(yield* inWorkspaceUnderMembershipLock(acting.workspace, acting.asker)))
 			return yield* hidden;
 		const record = yield* findBriefRecipient(acting, recipient);
 		if (!record) return yield* hidden;

@@ -41,7 +41,11 @@ describe("managing, restricting and briefing bots", () => {
 	const restricts = (principal: Principal, botId: string) =>
 		outcome(named(principal, botId, (p, b) => proveCanRestrictBot(p, b).pipe(Effect.asVoid)));
 	const briefs = (principal: Principal, botId: string) =>
-		outcome(named(principal, (p) => withBriefRecipient(p, { id: botId }, () => Effect.void)));
+		outcome(
+			named(principal, (p) =>
+				withBriefRecipient(p, { recipient: botId, forWrite: false }, () => Effect.void),
+			),
+		);
 
 	it("lets a member or their Personal Assistant act for them within member bounds", async () => {
 		const { a } = world;
@@ -216,6 +220,42 @@ describe("managing, restricting and briefing bots", () => {
 			expect(await briefs(visBot, b.bot.id)).toBe("ResourceHidden");
 			expect(await briefs(run, a.helper.id)).toBe("ResourceHidden");
 			expect(await briefs(await as.member(a.ed), a.helper.id)).toBe("ResourceHidden");
+		});
+
+		it("names by a handle a public or private bot, or the asker's own personal bot, which wins, never another member's; by an id, that bot", async () => {
+			const { a } = world;
+			const briefed = async (recipient: string) =>
+				runOnPostgres(
+					named(await as.botFor(a.ed, a.pub.id, a.chat), (principal) =>
+						withBriefRecipient(principal, { recipient, forWrite: false }, (mayBrief) =>
+							Effect.succeed(mayBrief.bot.value),
+						),
+					).pipe(Effect.catchTag("ResourceHidden", (hidden) => Effect.succeed(hidden._tag))),
+				);
+			const seeded = (handle: string, createdById?: string) =>
+				seedBot(a.workspace, {
+					handle,
+					...(createdById ? { createdById, visibility: "personal" as const } : {}),
+				});
+			const handles = {
+				ownAndTheirs: `planner-${crypto.randomUUID()}`,
+				ownAndPublic: `diary-${crypto.randomUUID()}`,
+				publicAndTheirs: `triage-${crypto.randomUUID()}`,
+				onlyTheirs: `ledger-${crypto.randomUUID()}`,
+			};
+			await seeded(handles.ownAndTheirs, a.vi);
+			const edsPlanner = await seeded(handles.ownAndTheirs, a.ed);
+			const publicDiary = await seeded(handles.ownAndPublic);
+			const edsDiary = await seeded(handles.ownAndPublic, a.ed);
+			await seeded(handles.publicAndTheirs, a.vi);
+			const publicTriage = await seeded(handles.publicAndTheirs);
+			await seeded(handles.onlyTheirs, a.vi);
+
+			expect(await briefed(`@${handles.ownAndTheirs}`)).toBe(edsPlanner.id);
+			expect(await briefed(`@${handles.ownAndPublic}`)).toBe(edsDiary.id);
+			expect(await briefed(publicDiary.id)).toBe(publicDiary.id);
+			expect(await briefed(`@${handles.publicAndTheirs}`)).toBe(publicTriage.id);
+			expect(await briefed(`@${handles.onlyTheirs}`)).toBe("ResourceHidden");
 		});
 	});
 });
