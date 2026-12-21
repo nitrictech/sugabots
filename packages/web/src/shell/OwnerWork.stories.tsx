@@ -221,7 +221,7 @@ export const LongRunNames = meta.story({
 			},
 			{
 				...runOf("03", "failed", false, "2026-09-18T07:00:00.000Z"),
-				automationName: "Weekly Sales Report and Revenue Forecast",
+				automationName: "Weekly Sales Report and Revenue Forecast by Product Line",
 			},
 			{
 				...runOf("04", "completed", true, "2026-09-17T09:00:00.000Z", "2026-09-18T06:00:00.000Z"),
@@ -244,9 +244,9 @@ export const LongRunNames = meta.story({
 	},
 	play: async ({ canvas, userEvent }) => {
 		await userEvent.click(await canvas.findByRole("button", { name: /^Resolved/ }));
-		const actions = canvas.getAllByRole("button", { name: /^(Resolve|Reopen):/ });
-		await expect(actions).toHaveLength(4);
-		for (const action of actions) {
+		const runActions = () => canvas.getAllByRole("button", { name: /^(Resolve|Reopen):/ });
+		await waitFor(() => expect(runActions()).toHaveLength(4));
+		for (const action of runActions()) {
 			const title = action.getAttribute("aria-label")?.replace(/^(Resolve|Reopen): /, "");
 			if (!title) throw new Error("A run action must name its automation.");
 			const link = canvas.getByRole("link", { name: new RegExp(`^${title}`) });
