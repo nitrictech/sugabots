@@ -1,7 +1,7 @@
 import type { ConnectorUpdate } from "@sugabots/contracts";
 import { listedConnector, type TestConnector } from "@sugabots/contracts/testing";
 import { delay, HttpResponse, http } from "msw";
-import { expect, screen, userEvent, within } from "storybook/test";
+import { expect, screen, userEvent, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
 import { revenue } from "@/shell/story-fixtures.test-support.ts";
 import {
@@ -517,7 +517,7 @@ export const RepositoryNotAdded = meta.story({
 		const choice = await dialog.findByRole("button", { name: "docs Public" });
 		await userEvent.tab();
 		await expect(choice).toHaveFocus();
-		await expect(await screen.findByText("acme/docs")).toBeVisible();
+		await waitFor(() => expect(screen.getByText("acme/docs")).toBeVisible());
 		await userEvent.keyboard("{Enter}");
 		await expect(await dialog.findByRole("alert")).toHaveTextContent("We couldn't reach GitHub");
 		await expect(filter).toHaveValue("acme/docs");
