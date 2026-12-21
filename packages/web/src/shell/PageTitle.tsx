@@ -25,7 +25,7 @@ export function PageTitle({ title }: { title?: string }) {
 
 function titleText(title: string | undefined, workspace: string | undefined, installed: boolean) {
 	if (!title) return workspace ?? APP_NAME;
-	// Chrome and Edge supply the app name in installed windows unless it already comes first.
-	if (installed && !workspace) return `${APP_NAME} - ${title}`;
+	// With one installed window open, Chromium hides the page title unless the app name comes first.
+	if (installed) return `${APP_NAME} - ${title}`;
 	return `${title} - ${workspace ?? APP_NAME}`;
 }
