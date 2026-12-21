@@ -13,7 +13,6 @@ import {
 	type ProjectFacts,
 	reachFacts,
 	turnChatPlace,
-	useTurnAdmission,
 	whoActs,
 } from "./facts.ts";
 import { defineProof, type Named, type Proof } from "./proof.ts";
@@ -130,8 +129,7 @@ export const proveCanUseChatComputer = <P, C>(
 		const as = decision.as;
 		if (
 			as.kind !== "run" &&
-			(as.kind !== "asker" ||
-				!mayInProjectAs(as.place, useTurnAdmission(acting, facts).project, "project.change"))
+			(as.kind !== "asker" || !mayInProjectAs(as.place, facts.project, "project.change"))
 		) {
 			return yield* Effect.fail(new ActionForbidden({ proof: "CanUseComputer" }));
 		}

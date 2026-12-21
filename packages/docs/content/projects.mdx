@@ -16,11 +16,11 @@ week's report, that lasts as long as members keep it going.
 When you make a project, you choose who can find it:
 
 - **Public** projects are listed in the project directory. Anyone in the
-  workspace can find one and join it, but nobody is added without choosing to.
-- **Private** projects are invitation only. Nobody sees them unless they're in
-  them.
+  workspace can find and join one. Members can also add teammates.
+- **Private** projects appear only to their members.
 
-The owner and admins are in every project members made, public or private.
+In this version the workspace owner and admins automatically belong to
+every project members create, including private projects.
 
 A project with a [private bot](/docs/bots#public-private-and-personal) in it
 stays private until every private bot leaves it. If a private bot leads the
@@ -81,17 +81,27 @@ reopen it. The owner and admins can rename a chat.
 
 ## Files
 
-A project's **Files** are the ones uploaded or made in its chats. Everyone in the project can open them. The owner and admins can delete
-them.
+Everyone in the project can open **Files**. The owner and admins can delete
+project files. When you attach a file to a message, it stays tied to that
+chat. Deleting the chat removes its attachments. Files created in the project
+or imported through **Files** keep their version history.
+
+When you use the editor to ask for changes, the bot suggests edits for review.
+An ordinary chat request can change the file immediately. Older versions
+are read-only.
+
+Keep HTML preview addresses private. While an address works, someone who has
+it may be able to open the preview. To show a teammate a page, ask them to
+open it in the project.
 
 ## Computer
 
 A project has one online **computer**, a machine its bots run commands on,
 keep files on and browse from while they work in its chats. It's made the
 first time one of its bots needs it, kept between chats, and put to sleep
-when idle. A bot working in this project's chats uses this computer, not its own,
-so everything done for the project stays on the project's machine. Each bot
-keeps a home folder of its own there, and each chat a folder of its own.
+when idle. Bots working here share the same machine and can read files left
+by other bots, including downloaded repositories. A separate folder for each
+chat helps organize work. Save finished work in **Files** before a reset.
 
 The bot's creator, the workspace's owner or an admin turns on **Computer**
 under **Built-in tools** in the bot's settings. The workspace also needs an enabled computer provider,

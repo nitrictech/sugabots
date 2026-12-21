@@ -477,10 +477,7 @@ function ChatMessage({
 			.flatMap((segment) => (segment.type === "text" && segment.text ? [segment.text] : []))
 			.join("\n\n");
 	const finished = message.status === "complete" && !sending;
-	const wordsClassName = cn(
-		"min-w-0 break-words text-foreground",
-		WORDS[compact ? "compact" : "regular"],
-	);
+	const wordsClassName = cn("min-w-0 break-words", WORDS[compact ? "compact" : "regular"]);
 	const quote = message.replyTo && (
 		<ReplyQuote
 			replyTo={message.replyTo}
@@ -644,7 +641,6 @@ function ChatMessage({
 								botName={bot.name}
 								onOpen={onOpenFile}
 								previews={previews}
-								className="pt-1"
 							/>
 						)}
 						{sideLines}
@@ -710,7 +706,7 @@ function ChatMessage({
 										className={cn(
 											"min-w-0 rounded-2xl px-3.5 py-2 transition-shadow duration-700",
 											highlighted && "ring-2 ring-ring ring-offset-2 ring-offset-background",
-											side === "mine" ? "bubble-mine bg-indigo-600 text-white" : "bg-muted",
+											side === "mine" ? "bubble-mine" : "bg-muted",
 										)}
 									>
 										{memberHeader}

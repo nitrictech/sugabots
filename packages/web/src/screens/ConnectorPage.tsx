@@ -8,7 +8,15 @@ import {
 } from "@sugabots/contracts";
 import { projectLinks } from "@sugabots/contracts/project-links";
 import { cn } from "cn";
-import { type FormEvent, type ReactNode, useId, useState } from "react";
+import {
+	type FormEvent,
+	type MouseEventHandler,
+	type ReactNode,
+	useId,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
 import {
 	bearerAuthorization,
 	useConnectorActions,
@@ -29,6 +37,7 @@ import { noMatchesLabel, useSearchFilter } from "@/lib/search-filter.ts";
 import { TOOL_ACCESS_LABELS } from "@/lib/tool-access-labels.ts";
 import { wordsFromKey } from "@/lib/tool-names.ts";
 import { ConnectorMark } from "@/screens/connector-mark.tsx";
+import { Page } from "@/shell/Page.tsx";
 import { DeleteDialog } from "@/ui/patterns/delete-dialog.tsx";
 import { FilterField } from "@/ui/patterns/filter-field.tsx";
 import {
@@ -72,7 +81,11 @@ export function ConnectorPage({
 	/** The bot or project the connector is of. */
 	owner: ResourceOwner;
 }) {
-	const [page, setPage] = useState<"connector" | "tools">("connector");
+	const [showTools, setShowTools] = useState(false);
+	const toolsButton = useRef<HTMLButtonElement>(null);
+	useLayoutEffect(() => {
+		if (!showTools) toolsButton.current?.focus({ preventScroll: true });
+	}, [showTools]);
 	const canManage = resourcePermissions(owner).manageConnectors;
 	const projectId = resourceProjectId(owner);
 	const actions = useConnectorActions(projectId);
@@ -80,39 +93,44 @@ export function ConnectorPage({
 	const setToolAccess = (toolAccess: Record<string, ConnectorAccess>) =>
 		actions.update.mutate({ connectorId: connector.id, json: { toolAccess } });
 
-	if (page === "tools" && detail.data) {
-		return (
-			<section aria-label="Individual tools" ref={focusIndividualTools}>
-				<IndividualTools
-					connector={connector}
-					tools={detail.data.tools}
-					canManage={canManage}
-					setToolAccess={setToolAccess}
-					error={actions.update.error}
-					onBack={() => setPage("connector")}
-				/>
-			</section>
-		);
-	}
+	const tools = showTools && detail.data;
 	return (
-		<ConnectorCard
-			connector={connector}
-			owner={owner}
-			tools={detail}
-			toolError={actions.update.error}
-			setToolAccess={setToolAccess}
-			onOpenTools={() => setPage("tools")}
-		/>
+		<>
+			<Page
+				title={connector.name}
+				place={{ kind: "owner", owner, under: "connectors" }}
+				hidden={Boolean(tools)}
+			>
+				<ConnectorCard
+					connector={connector}
+					owner={owner}
+					tools={detail}
+					toolError={actions.update.error}
+					setToolAccess={setToolAccess}
+					onOpenTools={(event) => {
+						toolsButton.current = event.currentTarget;
+						setShowTools(true);
+					}}
+				/>
+			</Page>
+			{tools && (
+				<Page
+					title="Individual tools"
+					back={
+						<PageBackLink autoFocus label={connector.name} onClick={() => setShowTools(false)} />
+					}
+				>
+					<IndividualTools
+						connector={connector}
+						tools={tools.tools}
+						canManage={canManage}
+						setToolAccess={setToolAccess}
+						error={actions.update.error}
+					/>
+				</Page>
+			)}
+		</>
 	);
-}
-
-// The two views share a scroll container. Start at Back without opening the phone keyboard.
-function focusIndividualTools(section: HTMLElement | null) {
-	if (!section) return;
-	section.scrollIntoView({ block: "start" });
-	section
-		.querySelector<HTMLButtonElement>("[data-page-back] button")
-		?.focus({ preventScroll: true });
 }
 
 type ToolsQuery = ReturnType<typeof useConnectorWithTools>;
@@ -130,7 +148,7 @@ function ConnectorCard({
 	tools: ToolsQuery;
 	toolError: unknown;
 	setToolAccess: (toolAccess: Record<string, ConnectorAccess>) => void;
-	onOpenTools: () => void;
+	onOpenTools: MouseEventHandler<HTMLButtonElement>;
 }) {
 	const canManage = resourcePermissions(owner).manageConnectors;
 	const projectId = resourceProjectId(owner);
@@ -170,7 +188,7 @@ function ConnectorCard({
 		>
 			{error && <Alert variant="destructive">{failureMessage(error)}</Alert>}
 			{canManage && (
-				<SettingsGroup label="Access" headingLevel={2}>
+				<SettingsGroup label="Access">
 					<SettingsRow
 						label="Connector on"
 						trailing={
@@ -188,7 +206,6 @@ function ConnectorCard({
 			)}
 			<SettingsGroup
 				label={connector.auth === "oauth" || !isServer ? "Account" : "Connector"}
-				headingLevel={2}
 				note={isServer && <TestConnector connector={connector} projectId={projectId} />}
 			>
 				{(connector.auth === "oauth" || !isServer) && (
@@ -529,7 +546,7 @@ function ToolSettings({
 	tools: ToolsQuery;
 	canManage: boolean;
 	setToolAccess: (toolAccess: Record<string, ConnectorAccess>) => void;
-	onOpenTools: () => void;
+	onOpenTools: MouseEventHandler<HTMLButtonElement>;
 }) {
 	if (tools.isPending) {
 		return (
@@ -543,7 +560,7 @@ function ToolSettings({
 	const kinds = toolKinds(tools.data.tools);
 	if (kinds.length === 0) {
 		return (
-			<SettingsGroup label="Tools" headingLevel={2}>
+			<SettingsGroup label="Tools">
 				<SettingsRow label={<Text tone="muted">No tools found yet</Text>} />
 			</SettingsGroup>
 		);
@@ -557,7 +574,6 @@ function ToolSettings({
 					<SettingsGroup
 						key={kind}
 						label={words.heading}
-						headingLevel={2}
 						note={
 							kind === "change"
 								? "Ask first sends the call to Approvals before it runs."
@@ -627,7 +643,7 @@ function ToolSection({
 			<Surface variant="muted" padding={{ x: 4, y: 3 }} className="sticky top-0 z-10">
 				<Row gap={3}>
 					<Stack gap={0.5} className="min-w-0 flex-1">
-						<Heading level={3} size="sm" id={headingId}>
+						<Heading level={2} variant="section" id={headingId}>
 							{heading}
 						</Heading>
 						<Text size="xs" tone="muted" className="text-pretty">
@@ -658,14 +674,12 @@ function IndividualTools({
 	canManage,
 	setToolAccess,
 	error,
-	onBack,
 }: {
 	connector: Connector;
 	tools: readonly ConnectorToolSetting[];
 	canManage: boolean;
 	setToolAccess: (toolAccess: Record<string, ConnectorAccess>) => void;
 	error: unknown;
-	onBack: () => void;
 }) {
 	const filter = useSearchFilter(tools, (tool) => [tool.name, wordsFromKey(tool.name)]);
 	const matched = new Set(filter.matches);
@@ -702,10 +716,7 @@ function IndividualTools({
 
 	return (
 		<SettingsPage
-			back={<PageBackLink label={connector.name} onClick={onBack} />}
-			backOnWide
 			hero={<ConnectorPageMark connector={connector} />}
-			title="Individual tools"
 			description={
 				<Text className="wrap-anywhere">
 					{canManage

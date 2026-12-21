@@ -226,7 +226,7 @@ const meta = preview.meta({
 /** Opens the connector's Individual tools, as a member would. */
 async function openIndividualTools() {
 	await userEvent.click(await screen.findByRole("button", { name: /^Individual tools/ }));
-	await screen.findByRole("heading", { name: "Individual tools", level: 2 });
+	await screen.findByRole("heading", { name: "Individual tools", level: 1 });
 }
 
 /**

@@ -1,5 +1,6 @@
 import {
 	type ListedWrittenFile,
+	type MemberParticipant,
 	type Message,
 	type Run,
 	type StreamEvent,
@@ -9,7 +10,12 @@ import { listedChat, testMember } from "@sugabots/contracts/testing";
 import { delay, HttpResponse, http, type WebSocketHandler } from "msw";
 import { expect, screen, userEvent, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
-import { growthDesk, revenue, storyBots } from "@/shell/story-fixtures.test-support.ts";
+import {
+	growthDesk,
+	leadResearcher,
+	revenue,
+	storyBots,
+} from "@/shell/story-fixtures.test-support.ts";
 import {
 	appHandlers,
 	chatPath,
@@ -435,14 +441,61 @@ export const SignInExpiredOnAPhone = meta.story({
 	},
 });
 
-/** A project opened from the sidebar starts a chat with its lead bot, as a bot opened there does. */
+function membersReachingRevenue(...others: MemberParticipant[]) {
+	return http.get(`${API}/projects/${revenue.id}/members-reaching`, () =>
+		HttpResponse.json([
+			testMember(storyMember),
+			testMember({ id: "0199a3a0-0000-7000-8000-000000000013", name: "Gary Lum" }),
+			testMember({ id: "0199a3a0-0000-7000-8000-000000000014", name: "Lorraine Delgado" }),
+			...others,
+		]),
+	);
+}
+
+/** A new project chat shows who can take part and which bot will answer first. */
 export const ProjectOpensNewChat = meta.story({
+	beforeEach({ msw }) {
+		msw.use(membersReachingRevenue());
+	},
 	render: () => <StoryApp path={`/${storyWorkspace.slug}/projects/${revenue.slug}`} />,
-	play: async ({ canvas }) => {
-		await expect(await canvas.findByText("What do you need help with?")).toBeVisible();
+	play: async ({ canvas, userEvent }) => {
+		await expect(await canvas.findByText(`Start a chat in ${revenue.name}`)).toBeVisible();
+		await expect(
+			await canvas.findByRole("group", { name: /Gary Lum.*Growth Desk.*Lead Researcher/ }),
+		).toBeVisible();
+		const hint = await canvas.findByText("Growth Desk will reply here.");
+		await expect(hint).toHaveAttribute("role", "status");
+		const draft = canvas.getByRole("textbox", { name: "Message Revenue" });
+		await userEvent.click(draft);
+		await userEvent.paste(`@${leadResearcher.handle} check the forecast`);
+		await waitFor(() => expect(hint).toHaveTextContent("Lead Researcher will reply here."));
+		await userEvent.clear(draft);
+		await waitFor(() => expect(hint).toHaveTextContent("Growth Desk will reply here."));
 		const list = await canvas.findByRole("region", { name: "Chats" });
 		await expect(await within(list).findByRole("link", { name: /^Planning/ })).not.toHaveAttribute(
 			"aria-current",
+		);
+	},
+});
+
+/** On a phone, the member count leaves room for the bots and the reply hint clears the tabs. */
+export const NewProjectChatOnAPhone = meta.story({
+	globals: { viewport: { value: "iphone12", isRotated: false } },
+	beforeEach({ msw }) {
+		msw.use(
+			membersReachingRevenue(
+				testMember({ id: "0199a3a0-0000-7000-8000-000000000012", name: "Jay Young" }),
+			),
+		);
+	},
+	render: () => <StoryApp path={`/${storyWorkspace.slug}/projects/${revenue.slug}/new`} />,
+	play: async ({ canvas }) => {
+		const faces = await canvas.findByRole("group", { name: /Gary Lum.*Lead Researcher/ });
+		await expect(within(faces).getByText("+1")).toBeVisible();
+		const hint = await canvas.findByText("Growth Desk will reply here.");
+		const tabs = await canvas.findByRole("navigation", { name: "Tabs" });
+		await expect(hint.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+			tabs.getBoundingClientRect().top,
 		);
 	},
 });
@@ -496,9 +549,7 @@ export const ProjectChatEmpty = meta.story({
 	),
 	play: async ({ canvas }) => {
 		const log = await canvas.findByRole("log", { name: "Chat messages" });
-		await expect(
-			await within(log).findByRole("heading", { name: "Planning", level: 2 }),
-		).toBeVisible();
+		await expect(await canvas.findByRole("heading", { name: "Planning", level: 1 })).toBeVisible();
 		await expect(within(log).getByText(`In ${revenue.name}`)).toBeVisible();
 	},
 });
@@ -672,7 +723,7 @@ export const RunOpenedFromNotification = meta.story({
 	render: () => <StoryApp path={`/${storyWorkspace.slug}/chats/${failingAutomation.runs[0]}`} />,
 	play: async ({ canvas }) => {
 		await expect(
-			await canvas.findByRole("heading", { level: 2, name: "Overnight outbound" }),
+			await canvas.findByRole("heading", { level: 1, name: "Overnight outbound" }),
 		).toBeVisible();
 		await expect(canvas.queryByText(/Overnight outbound - /)).toBeNull();
 		const log = await canvas.findByRole("log", { name: "Chat messages" });
@@ -1116,13 +1167,15 @@ export const DetailsOnATablet = meta.story({
 const API = import.meta.env.VITE_API_URL as string;
 
 /** Growth Desk with the computer on, in a workspace that has computers. */
-const computerHandlers = (messages: Message[]) => [
+const computerHandlers = (messages: Message[], permissions = growthDesk.permissions) => [
 	// Before the app's own handlers, whose default has no computers.
 	http.get(`${import.meta.env.VITE_API_URL}/workspaces/:workspace/computer-providers/access`, () =>
 		HttpResponse.json({ enabled: true }),
 	),
 	...appHandlers({
-		bots: storyBots.map((bot) => (bot.id === growthDesk.id ? { ...bot, usesComputer: true } : bot)),
+		bots: storyBots.map((bot) =>
+			bot.id === growthDesk.id ? { ...bot, usesComputer: true, permissions } : bot,
+		),
 		messages: { [growthDesk.id]: messages },
 	}),
 ];
@@ -1198,6 +1251,28 @@ export const ComputerInUse = meta.story({
 		await expect(within(desktop).getByRole("button", { name: "Hand back" })).toBeVisible();
 		// Only the desktop beside the chat is connected while it is open.
 		await expect(canvas.queryByRole("article", { name: `${growthDesk.name}'s screen` })).toBeNull();
+	},
+});
+
+/** A member who can't resolve a chat reaches the active computer directly from the phone header. */
+export const ComputerInUseOnAPhone = meta.story({
+	globals: { viewport: { value: "iphone12", isRotated: false } },
+	beforeEach({ msw }) {
+		msw.use(
+			...computerHandlers([...saidInChat, browsing], {
+				...growthDesk.permissions,
+				resources: { ...growthDesk.permissions.resources, resolveChats: false },
+			}),
+		);
+	},
+	play: async ({ canvas }) => {
+		const computer = await canvas.findByRole("button", {
+			name: `${growthDesk.name} is using the computer. Open its desktop`,
+		});
+		await userEvent.click(computer);
+		await expect(
+			await screen.findByRole("button", { name: `Open ${growthDesk.name}'s computer full screen` }),
+		).toBeVisible();
 	},
 });
 
@@ -1429,10 +1504,9 @@ export const AttachAndSend = meta.story({
 			new File(["%PDF"], "acme-retail-request.pdf", { type: "application/pdf" }),
 		);
 		const files = canvas.getByRole("list", { name: "Attached files" });
-		await expect(within(files).getByRole("listitem")).toHaveAttribute(
-			"title",
-			expect.stringContaining("acme-retail-request.pdf"),
-		);
+		await expect(
+			within(files).getByRole("button", { name: "Remove acme-retail-request.pdf" }),
+		).toBeInTheDocument();
 		const send = canvas.getByRole("button", { name: "Send message" });
 		await waitFor(() => expect(send).toBeEnabled());
 		await userEvent.click(send);

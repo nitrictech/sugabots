@@ -18,6 +18,7 @@ import {
 	linear,
 	mount,
 	onWideScreen,
+	pendingAnswer,
 	projects,
 	sam,
 	serveConnectors,
@@ -25,6 +26,8 @@ import {
 	writeDraft,
 } from "@/api.test-support.tsx";
 import { client } from "@/client.test-support.ts";
+import { CHAT_NOT_STARTED } from "@/lib/chats.ts";
+import { recordSending, settleNotSent } from "@/lib/unsent-messages.ts";
 
 import { chatDetailsFixture, robin } from "./chat-fixtures.test-support.ts";
 
@@ -122,6 +125,24 @@ const projectChatDetails = chatDetailsFixture(chat, {
 	projectBots: [leadParticipant, otherParticipant],
 	membersReachingProject: [robin],
 });
+
+function serveLeadWithoutModel() {
+	const noModel = { ...lead, model: null };
+	client.api.bots.list.mockReturnValue(Effect.succeed([noModel, other, linear]));
+	client.api.projects.listBots.mockReturnValue(Effect.succeed([noModel, other]));
+}
+
+function servePrivateBots() {
+	client.api.projects.list.mockReturnValue(Effect.succeed([{ ...project, visibility: "private" }]));
+	client.api.bots.list.mockReturnValue(Effect.succeed([linear]));
+	client.api.projects.listBots.mockReturnValue(
+		Effect.succeed([
+			{ ...lead, visibility: "private" },
+			{ ...other, visibility: "private", model: null },
+		]),
+	);
+}
+
 const chats: Record<string, ChatDetails> = {
 	[chatId]: projectChatDetails({ messages: [result] }),
 	[feedId]: projectChatDetails({
@@ -268,9 +289,7 @@ describe("a project's chat", () => {
 	});
 
 	it("promises no reply to a draft for members when the lead has no model to answer with", async () => {
-		client.api.bots.list.mockReturnValue(
-			Effect.succeed(bots.map((bot) => (bot.id === lead.id ? { ...bot, model: null } : bot))),
-		);
+		serveLeadWithoutModel();
 		mount(`/suga/projects/${project.slug}/${chatId}`);
 
 		writeDraft(await screen.findByRole("textbox"), `@${robin.handle} can you check?`);
@@ -279,12 +298,13 @@ describe("a project's chat", () => {
 		expect(screen.queryByText(`${lead.name} may reply.`)).toBeNull();
 	});
 
-	it("holds a draft for a bot with no model, not one for the lead, which has one", async () => {
-		client.api.bots.list.mockReturnValue(
-			Effect.succeed(bots.map((bot) => (bot.id === other.id ? { ...bot, model: null } : bot))),
-		);
+	it("checks the private lead and holds a draft for a private bot with no model", async () => {
+		servePrivateBots();
 		mount(`/suga/projects/${project.slug}/${chatId}`);
 		const composer = await screen.findByRole("textbox");
+
+		writeDraft(composer, `@${robin.handle} can you check?`);
+		await screen.findByText(`${lead.name} may reply.`);
 
 		writeDraft(composer, `@${other.handle} can you check?`);
 		await screen.findByText(`${other.name} has no model yet.`, {
@@ -297,6 +317,26 @@ describe("a project's chat", () => {
 		writeDraft(composer, "Can you check?");
 		await waitFor(() => expect(send.disabled).toBe(false));
 		expect(screen.queryByText(/has no model yet/)).toBeNull();
+	});
+
+	it("checks a restored recipient missing from the project list before resending", async () => {
+		const draft = "Can you check the prices?";
+		const retryKey = "unconfirmed-prices";
+		recordSending(sam.id, chatId, {
+			draft,
+			sent: { retryKey, message: `@${other.handle} ${draft}`, bots: [otherParticipant], files: [] },
+		});
+		settleNotSent(sam.id, chatId, retryKey);
+		client.api.projects.listBots.mockReturnValueOnce(Effect.succeed([lead]));
+		mount(`/suga/projects/${project.slug}/${chatId}`);
+		await screen.findByText(draft);
+		const send = screen.getByRole("button", { name: "Send message" });
+		const retry = await screen.findByRole("button", { name: "Retry loading project bots" });
+		expect(send.hasAttribute("disabled")).toBe(true);
+		fireEvent.click(retry);
+		await waitFor(() => expect(send.hasAttribute("disabled")).toBe(false));
+		expect(screen.getByRole("textbox").textContent).toBe(draft);
+		expect(client.api.chats.send).not.toHaveBeenCalled();
 	});
 
 	it("names a bot once when the draft both replies to it and mentions it", async () => {
@@ -374,7 +414,7 @@ describe("a project's chat", () => {
 		const desktop = await screen.findByRole("region", { name: `${project.name}'s computer` });
 
 		fireEvent.click(await within(desktop).findByRole("link", { name: "Set up computers" }));
-		await screen.findByRole("heading", { name: "Computers", level: 2 });
+		await screen.findByRole("heading", { name: "Computers", level: 1 });
 		expect(desktop.isConnected).toBe(true);
 		fireEvent.click(screen.getByRole("link", { name: "Back" }));
 
@@ -384,12 +424,105 @@ describe("a project's chat", () => {
 });
 
 describe("a project's new chat", () => {
-	it("starts a chat for a bot with a model, though the lead has none", async () => {
-		client.api.bots.list.mockReturnValue(
-			Effect.succeed(bots.map((bot) => (bot.id === lead.id ? { ...bot, model: null } : bot))),
+	const path = `/suga/projects/${project.slug}/new`;
+
+	it("uses private bots in the project even when neither is in the workspace list", async () => {
+		servePrivateBots();
+		mount(path);
+		const composer = await screen.findByLabelText(`Message ${project.name}`);
+		await screen.findByText(`${lead.name} will reply here.`);
+		writeDraft(composer, "Check the prices");
+		const start = screen.getByRole("button", { name: "Start chat" });
+		expect(start.hasAttribute("disabled")).toBe(false);
+
+		writeDraft(composer, `@${other.handle} check the prices`);
+		await screen.findByText(`${other.name} has no model yet.`, { exact: false });
+		expect(start.hasAttribute("disabled")).toBe(true);
+		expect(screen.queryByText(/will reply here/)).toBeNull();
+	});
+
+	it("waits for the project bots before promising a reply or sending the draft", async () => {
+		const loading = pendingAnswer();
+		client.api.projects.listBots.mockReturnValue(loading.effect);
+		mount(path);
+		const composer = await screen.findByLabelText(`Message ${project.name}`);
+		writeDraft(composer, `@${other.handle} check the prices`);
+		const start = screen.getByRole("button", { name: "Start chat" });
+		expect(start.hasAttribute("disabled")).toBe(true);
+		expect(screen.queryByText(/will reply here/)).toBeNull();
+
+		loading.answer(Effect.succeed([lead, other]));
+		await screen.findByText(`${other.name} will reply here.`);
+		expect(start.hasAttribute("disabled")).toBe(false);
+	});
+
+	it("keeps the draft when retrying after the project replaced its lead", async () => {
+		client.api.projects.listBots.mockReturnValue(Effect.succeed([other]));
+		mount(path);
+		const retry = await screen.findByRole("button", { name: "Retry loading project bots" });
+		const composer = screen.getByLabelText(`Message ${project.name}`);
+		writeDraft(composer, "Check the prices");
+		client.api.projects.list.mockReturnValue(Effect.succeed([{ ...project, leadBotId: other.id }]));
+		fireEvent.click(retry);
+
+		await screen.findByText(`${other.name} will reply here.`);
+		expect(composer.textContent).toBe("Check the prices");
+		expect(client.api.chats.startProjectChat).not.toHaveBeenCalled();
+	});
+
+	it("waits for members only when a mention could change who replies", async () => {
+		const members = pendingAnswer();
+		client.api.projects.listMembersReaching.mockReturnValue(members.effect);
+		mount(path);
+		const composer = await screen.findByLabelText(`Message ${project.name}`);
+		await screen.findByText(`${lead.name} will reply here.`);
+		writeDraft(composer, `@${other.handle} check prices`);
+		await screen.findByText(`${other.name} will reply here.`);
+		writeDraft(composer, "@here check prices");
+		await screen.findByText(`${lead.name} may reply.`);
+
+		writeDraft(composer, `@${robin.handle} check prices`);
+		expect(screen.queryByText(/will reply here|may reply/)).toBeNull();
+		members.answer(Effect.succeed([robin]));
+		await screen.findByText(`${lead.name} may reply.`);
+	});
+
+	it("can retry loading members for a draft the lead cannot answer", async () => {
+		serveLeadWithoutModel();
+		client.api.projects.listMembersReaching
+			.mockReturnValueOnce(Effect.fail(new Conflict({ message: userText`Try again.` })))
+			.mockReturnValue(Effect.succeed([robin]));
+		mount(path);
+		const composer = await screen.findByLabelText(`Message ${project.name}`);
+		writeDraft(composer, `@${robin.handle} check prices`);
+		const start = screen.getByRole("button", { name: "Start chat" });
+		const retry = await screen.findByRole("button", { name: "Retry loading project members" });
+		expect(start.hasAttribute("disabled")).toBe(true);
+		expect(screen.queryByText(/has no model yet/)).toBeNull();
+		fireEvent.click(retry);
+		await waitFor(() => expect(start.hasAttribute("disabled")).toBe(false));
+		expect(composer.textContent).toContain("check prices");
+		expect(client.api.chats.startProjectChat).not.toHaveBeenCalled();
+	});
+
+	it("shows who replies to an edited draft after a failed start", async () => {
+		client.api.chats.startProjectChat.mockReturnValue(
+			Effect.fail(new Conflict({ message: userText`Try again.` })),
 		);
-		client.api.projects.listBots.mockReturnValue(Effect.succeed([lead, other]));
-		mount(`/suga/projects/${project.slug}/new`);
+		mount(path);
+		const composer = await screen.findByLabelText(`Message ${project.name}`);
+		await screen.findByText(`${lead.name} will reply here.`);
+		writeDraft(composer, "Check prices");
+		fireEvent.click(screen.getByRole("button", { name: "Start chat" }));
+		await screen.findByText(CHAT_NOT_STARTED);
+		writeDraft(composer, `@${other.handle} check prices`);
+		expect(screen.queryByText(CHAT_NOT_STARTED)).toBeNull();
+		await screen.findByText(`${other.name} will reply here.`);
+	});
+
+	it("starts a chat for a bot with a model, though the lead has none", async () => {
+		serveLeadWithoutModel();
+		mount(path);
 		const composer = await screen.findByLabelText(`Message ${project.name}`);
 
 		writeDraft(composer, "Check the prices");
@@ -405,14 +538,11 @@ describe("a project's new chat", () => {
 	});
 
 	it("starts a chat for a member the first message names, though the lead has no model", async () => {
-		client.api.bots.list.mockReturnValue(
-			Effect.succeed(bots.map((bot) => (bot.id === lead.id ? { ...bot, model: null } : bot))),
-		);
-		client.api.projects.listBots.mockReturnValue(Effect.succeed([lead, other]));
+		serveLeadWithoutModel();
 		client.api.projects.listMembersReaching.mockReturnValue(
 			Effect.succeed([testMember({ id: sam.id, name: sam.name }), robin]),
 		);
-		mount(`/suga/projects/${project.slug}/new`);
+		mount(path);
 		const composer = await screen.findByLabelText(`Message ${project.name}`);
 
 		writeDraft(composer, `@${robin.handle} can you check the prices?`);
@@ -426,7 +556,7 @@ describe("a project's new chat", () => {
 		client.api.projects.listMembersReaching.mockReturnValue(
 			Effect.succeed([testMember({ id: sam.id, name: sam.name }), robin]),
 		);
-		mount(`/suga/projects/${project.slug}/new`);
+		mount(path);
 		const composer = await screen.findByLabelText(`Message ${project.name}`);
 		await waitFor(() => expect(client.api.projects.listMembersReaching).toHaveBeenCalled());
 		writeDraft(composer, "@");

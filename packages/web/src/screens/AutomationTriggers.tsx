@@ -226,7 +226,7 @@ export function TriggersGroup({
 	editable: boolean;
 	onOpen: (key: string) => void;
 	onAdd: () => void;
-	/** 2 straight under the screen's heading, as on an automation's own page; 3 under a page's title. */
+	/** Use 3 when the automation opens in a panel beside a chat. */
 	headingLevel?: 2 | 3;
 }) {
 	const words = SECTION_WORDS[section];

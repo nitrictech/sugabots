@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, assert, beforeAll, describe, expect, it } from "vitest";
 import {
 	type SeededBot,
 	seedAutomation,
@@ -92,6 +92,14 @@ describe("the automations operations, beyond who may call them", () => {
 	});
 
 	describe("managing a project's automations", () => {
+		it("keeps an admin's bot from managing another creator's automations through that bot's project", async () => {
+			const target = await anAutomation(a.pub.defaultProject);
+			expect(await operationOutcome(call, who.adminsAssistant, "automations.remove", target)).toBe(
+				"ActionForbidden",
+			);
+			expect(await operationOutcome(call, who.admin, "automations.remove", target)).toBe("ok");
+		});
+
 		it("lets an editor run a self-paused automation and only a manager resume its routines", async () => {
 			const projectId = a.project;
 			const automationId = await seedAutomation(a.workspace, projectId, { state: "paused" });
@@ -180,6 +188,33 @@ describe("the automations operations, beyond who may call them", () => {
 				creator: "ok",
 			});
 		});
+	});
+
+	it("keeps a webhook secret restricted to workspace admins out of their bot turns", async () => {
+		const target = await anAutomation(a.project);
+		const {
+			secrets: [webhook],
+		} = await call(who.admin, "automations.addTrigger", {
+			...target,
+			trigger: { kind: "webhook", auth: { kind: "bearer" } },
+		});
+		assert.isDefined(webhook);
+		const { triggerId, secret } = webhook;
+		const address = { ...target, triggerId };
+		await onDatabase((db) =>
+			db
+				.update(automationTrigger)
+				.set({ secretRestrictedToAdmins: true })
+				.where(eq(automationTrigger.id, triggerId)),
+		);
+
+		expect(await call(who.admin, "automations.getSecret", address)).toEqual({
+			kind: "set",
+			secret,
+		});
+		expect(
+			await operationOutcome(call, who.adminsAssistant, "automations.getSecret", address),
+		).toBe("WebhookSecretRestricted");
 	});
 
 	it("hides child ids from a new turn whose bot no longer reaches the project", async () => {

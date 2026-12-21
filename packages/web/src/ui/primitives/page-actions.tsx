@@ -1,12 +1,13 @@
 import { useRender } from "@base-ui/react/use-render";
 import { cn } from "cn";
 import { ChevronLeft, Plus } from "lucide-react";
-import type { ComponentProps, ReactElement, ReactNode } from "react";
+import { type ComponentProps, type ReactElement, type ReactNode, useEffect, useState } from "react";
 
 import { Button, buttonVariants } from "./button.tsx";
 import { DropdownMenuTrigger } from "./dropdown-menu.tsx";
 import { FLOATING_ON_PHONE } from "./icon-button.tsx";
-import { SIDE_BY_SIDE, useMediaQuery } from "./media.ts";
+import { SIDE_BY_SIDE } from "./media.ts";
+import { Spinner } from "./spinner.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./tooltip.tsx";
 
 /**
@@ -16,19 +17,20 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "./tooltip.tsx";
 export function PageBackLink({
 	label,
 	compact,
+	autoFocus,
 	render,
 	onClick,
 	disabled,
 }: { label: string; compact?: boolean } & (
-	| { render: ReactElement; onClick?: never; disabled?: never }
-	| { render?: never; onClick: () => void; disabled?: boolean }
+	| { render: ReactElement; onClick?: never; disabled?: never; autoFocus?: never }
+	| { render?: never; onClick: () => void; disabled?: boolean; autoFocus?: boolean }
 )) {
 	return useRender({
 		render,
 		defaultTagName: "button",
 		props: {
 			...((!render || render.type === "button") && { type: "button" as const }),
-			...(!render && { onClick, disabled }),
+			...(!render && { onClick, disabled, autoFocus }),
 			className: cn(
 				"focus-ring inline-flex items-center rounded-md font-medium text-sm text-primary disabled:text-muted-foreground",
 				compact ? "gap-0.5" : "min-h-8 min-w-0 gap-1",
@@ -49,40 +51,33 @@ export function PageBackLink({
 	});
 }
 
-/** A sticky navigation bar. At phone widths its controls float below the safe area. */
-export function PageBackBar({
-	children,
-	compact,
-	className,
-	...props
-}: {
-	children: ReactNode;
-	compact?: boolean;
-	className?: string;
-	"data-page-back"?: string;
-}) {
-	return (
-		<div
-			{...props}
-			className={cn(
-				"sticky top-0 z-10 flex items-center bg-background/90 backdrop-blur max-md:bg-transparent max-md:pt-safe-or-3 max-md:pb-2 max-md:backdrop-blur-none",
-				compact
-					? "h-12 px-2.5 max-md:h-auto max-md:px-4"
-					: "shrink-0 px-4 pt-5 pb-3 lg:pt-2 lg:pb-0",
-				className,
-			)}
-		>
-			{children}
-		</div>
-	);
+/** A portalled popup loses its anchor when CSS hides the trigger. Listen only while it is open. */
+export function usePageMenu() {
+	const [open, setOpen] = useState(false);
+	useEffect(() => {
+		if (!open) return;
+		const layout = window.matchMedia(SIDE_BY_SIDE);
+		const close = () => setOpen(false);
+		layout.addEventListener("change", close);
+		return () => layout.removeEventListener("change", close);
+	}, [open]);
+	return { open, onOpenChange: setOpen };
 }
 
 /** On a phone, a floating plus without the outline. */
 const ADD_ON_PHONE = cn(FLOATING_ON_PHONE, "max-md:border-0 max-md:p-0");
 
+export type PageAddAction =
+	| (Omit<
+			ComponentProps<typeof Button>,
+			"children" | "className" | "variant" | "size" | "render"
+	  > & { menu?: boolean; render?: never; pending?: boolean })
+	| { render: ReactElement; menu?: never; onClick?: never; disabled?: never; pending?: never };
+
 /**
- * Add an item beside a page title. On a phone the same action is a 44px plus with a spoken name,
- * and a tooltip, as an icon button has.
+ * Use the primary action for a list and outline for a group within a page.
+ * In an empty state, keep the full label at every width. Otherwise phones use a 44px plus.
+ * While pending, the spinner replaces the plus.
  * With `menu`, it opens the DropdownMenu around it. As another trigger's `render`, such as a
  * ComboboxTrigger's, it takes that trigger's props and ref.
  * Render an empty link with `render` when adding is a page of its own, so it opens in another tab
@@ -90,45 +85,51 @@ const ADD_ON_PHONE = cn(FLOATING_ON_PHONE, "max-md:border-0 max-md:p-0");
  */
 export function PageAddButton({
 	children,
+	empty = false,
+	variant = "default",
 	menu = false,
+	pending = false,
 	render,
 	...props
-}: { children: ReactNode } & (
-	| (Omit<
-			ComponentProps<typeof Button>,
-			"children" | "className" | "variant" | "size" | "render"
-	  > & { menu?: boolean; render?: never })
-	| { render: ReactElement; menu?: never; onClick?: never; disabled?: never }
-)) {
-	// The label is hidden below Tailwind's `md`, as `max-md:sr-only` says.
-	const labelHidden = !useMediaQuery(SIDE_BY_SIDE);
+}: { children: ReactNode; empty?: boolean; variant?: "default" | "outline" } & PageAddAction) {
+	const className = empty ? "max-md:min-h-11" : ADD_ON_PHONE;
 	const label = (
 		<>
-			<Plus aria-hidden />
-			<span className="max-md:sr-only">{children}</span>
+			{pending ? <Spinner aria-hidden /> : !empty && <Plus aria-hidden />}
+			<span className={empty ? undefined : "max-md:sr-only"}>{children}</span>
 		</>
 	);
+	const disabled = pending || props.disabled;
 	const button = (
-		<Button type="button" variant="outline" {...props} className={ADD_ON_PHONE}>
+		<Button
+			type="button"
+			variant={variant}
+			{...props}
+			aria-busy={pending || undefined}
+			disabled={disabled}
+			className={className}
+		>
 			{label}
 		</Button>
 	);
+	const trigger = render ? (
+		// Use the link itself so a screen reader announces it as a link.
+		<TooltipTrigger render={render} className={buttonVariants({ variant, className })}>
+			{label}
+		</TooltipTrigger>
+	) : (
+		<TooltipTrigger
+			render={menu ? <DropdownMenuTrigger disabled={disabled} render={button} /> : button}
+		/>
+	);
 	return (
-		<Tooltip disabled={!labelHidden}>
-			{render ? (
-				// The link itself, not Base UI's Button, which would announce it as a button.
-				<TooltipTrigger
-					render={render}
-					className={buttonVariants({ variant: "outline", className: ADD_ON_PHONE })}
-				>
-					{label}
-				</TooltipTrigger>
-			) : (
-				<TooltipTrigger
-					render={menu ? <DropdownMenuTrigger disabled={props.disabled} render={button} /> : button}
-				/>
+		<Tooltip>
+			{trigger}
+			{!empty && (
+				<TooltipContent side="bottom" className="md:hidden">
+					{children}
+				</TooltipContent>
 			)}
-			<TooltipContent side="bottom">{children}</TooltipContent>
 		</Tooltip>
 	);
 }

@@ -392,7 +392,7 @@ export function ChatComposer({
 				}}
 				// Its lines sit at its foot (`content-end items-end`), so as it grows up + and Send stay put
 				// and the draft is uncovered above them.
-				className="focus-ring-within flex cursor-text flex-wrap content-end items-end gap-x-1 overflow-hidden rounded-3xl border border-input bg-transparent dark:bg-input/30 p-1.5 transition-colors max-md:rounded-3xl max-md:p-1"
+				className="focus-ring-within flex cursor-text flex-wrap content-end items-end gap-x-1 overflow-hidden rounded-3xl border border-input bg-card dark:bg-input/30 p-1.5 not-dark:shadow-composer transition-colors max-md:p-1"
 			>
 				<div className="-mx-1.5 -mt-1.5 mb-1 flex grow basis-full flex-col empty:hidden max-md:-mx-1 max-md:-mt-1">
 					{notice}
@@ -488,7 +488,9 @@ export function ChatComposer({
 				<div aria-live="polite" className="min-w-0 text-destructive empty:hidden">
 					{error}
 				</div>
-				{!error && status && <div className="min-w-0 text-muted-foreground">{status}</div>}
+				{!error && status && (
+					<div className="min-w-0 wrap-anywhere text-muted-foreground">{status}</div>
+				)}
 				{held ? (
 					<HeldNote>{held}</HeldNote>
 				) : (

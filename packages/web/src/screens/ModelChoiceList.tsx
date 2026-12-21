@@ -13,11 +13,13 @@ type ModelChoice = Pick<
  * Without `onChoose` the list only shows which one is chosen.
  */
 export function ModelChoiceList({
+	headingLevel,
 	models,
 	chosen,
 	onChoose,
 	empty,
 }: {
+	headingLevel?: 2 | 3;
 	models: readonly ModelChoice[];
 	chosen: string | null | undefined;
 	onChoose?: (modelId: string) => void;
@@ -39,6 +41,7 @@ export function ModelChoiceList({
 		return (
 			// Headed by its provider only among others, where it tells them apart.
 			<SettingsGroup
+				headingLevel={headingLevel}
 				key={providerId}
 				label={providerIds.length > 1 ? inGroup[0]?.providerName : undefined}
 			>

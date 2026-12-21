@@ -6,8 +6,13 @@ import { sanitize } from "storybook/internal/csf";
 import type { ComposedStoryFn, Parameters } from "storybook/internal/types";
 import { afterEach, expect } from "vitest";
 import { page } from "vitest/browser";
-import { applyTheme, type Theme } from "@/lib/theme.ts";
-import { nameInStoryId, type StoryCapture, THEMES } from "./screenshot-outcomes.ts";
+import { applyTheme } from "@/lib/theme.ts";
+import {
+	type CapturedTheme,
+	nameInStoryId,
+	type StoryCapture,
+	THEMES,
+} from "./screenshot-outcomes.ts";
 import { SCREENSHOT_SECTIONS } from "./screenshot-sections.ts";
 import { waitForStillness } from "./stillness.ts";
 
@@ -42,13 +47,16 @@ afterEach(async ({ task, story }) => {
 	// vitest.config.ts puts the captures in a folder for each segment of the story's title.
 	const nameInId = nameInStoryId(storyId);
 	// The preview's own hook has already waited for the story to be still in its own theme.
-	const ownTheme: Theme = story.globals.theme;
+	const { lightTheme, darkTheme } = story.globals;
+	const ownTheme: CapturedTheme = document.documentElement.classList.contains("dark")
+		? "dark"
+		: "light";
 	let shownTheme = ownTheme;
 	const captures: StoryCapture[] = [];
 	try {
 		for (const theme of THEMES) {
 			if (theme !== shownTheme) {
-				applyTheme(theme);
+				applyTheme({ mode: theme, lightTheme, darkTheme });
 				shownTheme = theme;
 				await waitForStillness({
 					after: `switching to the ${theme} theme`,
@@ -61,7 +69,7 @@ afterEach(async ({ task, story }) => {
 			captures.push({ name, theme, outcome: await compareScreenshot(name) });
 		}
 	} finally {
-		if (shownTheme !== ownTheme) applyTheme(ownTheme);
+		if (shownTheme !== ownTheme) applyTheme({ mode: ownTheme, lightTheme, darkTheme });
 	}
 	task.meta.screenshots = { captures };
 }, CAPTURES_TIMEOUT_MS);

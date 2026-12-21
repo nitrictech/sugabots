@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" class="dark">
+<html lang="en">
 	<head>
 		<meta charset="UTF-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -10,17 +10,16 @@
 		<link rel="preconnect" href="https://gravatar.com" />
 		<title>Sugabots</title>
 		<script>
-			// Match applyTheme before the first paint, so a light page never flashes dark.
+			// Match applyTheme before the first paint, including an explicit system preference.
 			try {
-				const chosen = localStorage.getItem("sugabots-theme");
-				if (
-					chosen === "light" ||
-					(chosen === "system" && !matchMedia("(prefers-color-scheme: dark)").matches)
-				) {
-					document.documentElement.classList.remove("dark");
-				}
+				const mode = localStorage.getItem("sugabots-theme");
+				const dark = mode === "dark" ||
+					(mode === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
+				const palette = localStorage.getItem(dark ? "sugabots-dark-theme" : "sugabots-light-theme");
+				if (dark) document.documentElement.classList.add("dark");
+				if (palette) document.documentElement.dataset.theme = palette;
 			} catch {
-				/* Private mode, or storage turned off. Dark is a fine answer. */
+				/* Keep the default light theme when storage is unavailable. */
 			}
 		</script>
 	</head>

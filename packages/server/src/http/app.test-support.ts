@@ -1,6 +1,5 @@
 import type { CurrentUser } from "@sugabots/contracts";
 import { API_BASE_PATH } from "@sugabots/contracts/http";
-import { PageAuthentication } from "@sugabots/core/authentication/page";
 import type { SessionAuthentication } from "@sugabots/core/authentication/session";
 import { sessionsFromCookies } from "@sugabots/core/authentication/testing";
 import { WebhookAuthentication } from "@sugabots/core/authentication/webhook";
@@ -58,7 +57,6 @@ type TestServices =
 	| Authentication.Service
 	| SessionAuthentication.Service
 	| WebhookAuthentication.Service
-	| PageAuthentication.Service
 	| Ids.Service
 	| ServerSettings.Service
 	| EventBus.Service
@@ -124,7 +122,6 @@ const fakes: Layer.Layer<TestServices, never, Database> = Layer.mergeAll(
 	unimplemented(Operations.Service, { "workspaces.list": () => Effect.succeed([]) }),
 	// A stream's case supplies the operation it follows.
 	unimplemented(Operations.LongRunning),
-	unimplemented(PageAuthentication.Service),
 	identifiedBy(async () => null),
 	sessionsFromCookies,
 	// A webhook route's case supplies who its calls authenticate as.

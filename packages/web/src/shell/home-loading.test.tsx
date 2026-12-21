@@ -37,13 +37,7 @@ it("keeps a put-away sidebar out of view from the first appearance of home", asy
 	await screen.findByLabelText(`Message ${personalAssistant.name}`);
 	const sidebar = screen.getByRole("navigation", { name: "Sidebar", hidden: true });
 	expect(sidebar.closest("[inert]")).not.toBeNull();
-	// The page's own bar's, after the phone's header, which the test's document draws though a tablet hides it.
-	const toggles = within(screen.getByRole("main")).getAllByRole("button", {
-		name: "Toggle Sidebar",
-	});
-	const toggle = toggles.at(-1);
-	if (!toggle) throw new Error("No button to bring the sidebar back");
-	fireEvent.click(toggle);
+	fireEvent.click(within(screen.getByRole("main")).getByRole("button", { name: "Toggle Sidebar" }));
 	for (const link of within(sidebar).getAllByRole("link")) {
 		expect(link.closest("[inert]")).toBeNull();
 	}

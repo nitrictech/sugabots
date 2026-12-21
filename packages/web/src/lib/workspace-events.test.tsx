@@ -1,4 +1,10 @@
-import { type Bot, type BotMember, type Project, streamEvent } from "@sugabots/contracts";
+import {
+	type Bot,
+	type BotMember,
+	type Project,
+	streamEvent,
+	type WrittenFile,
+} from "@sugabots/contracts";
 import { NotFound, Unauthorized } from "@sugabots/contracts/http";
 import { userText } from "@sugabots/errors";
 import { screen, waitFor } from "@testing-library/react";
@@ -125,6 +131,41 @@ describe("the workspace's stream", () => {
 		updates.emit(streamEvent("reach.changed", { about: { kind: "workspace" } }));
 
 		await waitFor(() => expect(screen.queryByText("Robin")).toBeNull());
+	});
+
+	it("shows an open file as gone once someone deletes it", async () => {
+		const updates = controlledEventStream();
+		client.events.workspace.mockReturnValue(updates.stream);
+		const [project] = projects;
+		if (!project) throw new Error("The fixtures have no project");
+		const at = "2026-09-18T08:00:00.000Z";
+		const plan: WrittenFile = {
+			id: "0199a3a0-0000-7000-8000-000000000f01",
+			chatId: null,
+			kind: "markdown",
+			title: "Sales plan",
+			version: 1,
+			createdBy: null,
+			createdAt: at,
+			updatedAt: at,
+			content: "# Plan",
+			shownVersion: { number: 1, author: null, createdAt: at },
+		};
+		client.api.files.listInProject.mockReturnValue(Effect.succeed([plan]));
+		client.api.files.get.mockReturnValue(Effect.succeed(plan));
+		client.api.files.versions.mockReturnValue(Effect.succeed([plan.shownVersion]));
+		mount(`/suga/projects/${project.slug}/files/${plan.id}`);
+		await screen.findByRole("heading", { name: plan.title });
+
+		client.api.files.listInProject.mockReturnValue(Effect.succeed([]));
+		client.api.files.get.mockReturnValue(
+			Effect.fail(new NotFound({ message: userText`There's no such file, or you can't see it` })),
+		);
+		// Deleting a file says so with the workspace-wide reach change.
+		updates.emit(streamEvent("reach.changed", { about: { kind: "workspace" } }));
+
+		await screen.findByText("File not found");
+		expect(screen.queryByRole("heading", { name: plan.title })).toBeNull();
 	});
 
 	it("asks again which workspaces and projects the member reaches once it says they reach it no more", async () => {

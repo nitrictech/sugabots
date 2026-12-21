@@ -9,6 +9,25 @@ function keys(source: string, path = file) {
 	return uiViolations(path, source).map(({ key }) => key);
 }
 
+it("keeps one page title outside navigation and list actions out of custom headers", () => {
+	expect(
+		keys(`
+		import { Page, DirectoryPage as List } from "@/shell/Page.tsx";
+		import { Breadcrumb } from "@/shell/BotCrumb.tsx";
+		import { SettingsPage } from "@/ui/patterns/settings-page.tsx";
+		import { Heading } from "@/ui/primitives/typography.tsx";
+		import { PageAddButton } from "@/ui/primitives/page-actions.tsx";
+		<Page title="Settings"><SettingsPage title="Settings" /></Page>;
+		<List title="Files"><Heading level={1}>Files</Heading></List>;
+		<Breadcrumb><Heading level={2}>Files</Heading></Breadcrumb>;
+		<header><PageAddButton>New file</PageAddButton></header>;
+		<header><Heading variant="page" level={1}>Files</Heading><Button>New file</Button></header>;
+		<Page title="Settings"><SettingsPage><Heading level={2}>General</Heading></SettingsPage></Page>;
+		<header><Breadcrumb current="Files" /><Heading variant="subpage" level={1}>Chat</Heading></header>;
+	`),
+	).toEqual(["Page", "Page", "Breadcrumb", "PageHeader", "PageHeader"]);
+});
+
 it("allows layout and icon sizing, including through renamed and namespace imports", () => {
 	expect(
 		keys(`

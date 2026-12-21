@@ -14,7 +14,6 @@ import {
 	useNavigateToOwnerPage,
 } from "@/lib/resource-owner.tsx";
 import { useSaving } from "@/lib/saving.ts";
-import { OwnerPageCrumb } from "@/shell/BotCrumb.tsx";
 import { PageHeader } from "@/shell/Page.tsx";
 import {
 	DialogForm,
@@ -27,14 +26,15 @@ import { Tip } from "@/ui/patterns/tip.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
 import { Dialog } from "@/ui/primitives/dialog.tsx";
-import { Stack } from "@/ui/primitives/layout.tsx";
+import { Row, Stack } from "@/ui/primitives/layout.tsx";
 import { Surface } from "@/ui/primitives/surface.tsx";
 import { Switch } from "@/ui/primitives/switch.tsx";
 import { Textarea } from "@/ui/primitives/textarea.tsx";
+import { Heading, Text } from "@/ui/primitives/typography.tsx";
 import { useCommittedDraft } from "@/ui/primitives/use-committed-draft.ts";
 import { InstructionsCard, instructionsNote, type PlacedAutomation } from "./AutomationEditor.tsx";
 import { AutomationMoreMenu } from "./AutomationMoreMenu.tsx";
-import { automationOutcome, RUN_OUTCOME_LABELS, RunStatus } from "./AutomationRun.tsx";
+import { automationOutcome, RunStatus } from "./AutomationRun.tsx";
 import {
 	buildTriggerDraft,
 	TriggerDialog,
@@ -109,8 +109,21 @@ export function AutomationPanel({
 		}
 	}
 
+	const title = automation?.name ?? "Automation";
+	const asPage = onClose === undefined;
+	const phone = !useMediaQuery(SIDE_BY_SIDE);
+	const run = () => void control(() => controls.runAgain());
+	const runPlacement = startRunPlacement();
+	function startRunPlacement() {
+		if (!may.runAutomations) return;
+		if (!asPage) return "inline";
+		if (!phone) return "header";
+		return mayManage && automation ? "menu" : "inline";
+	}
+
 	const more = mayManage && automation && (
 		<AutomationMoreMenu
+			run={runPlacement === "menu" ? { start: run, pending: controls.pending } : undefined}
 			owner={owner}
 			automation={automation}
 			chatId={chatId}
@@ -141,28 +154,29 @@ export function AutomationPanel({
 		</Tip>
 	);
 
-	// On a phone, across from Back at the top, as a phone's page has its actions; else beside the name.
-	const phone = !useMediaQuery(SIDE_BY_SIDE);
-
-	const asPage = onClose === undefined;
 	const moreInBar = phone && !asPage;
 	const settings = (
 		<>
-			<div className="tab-bar-clearance flex min-h-0 flex-1 flex-col overflow-y-auto">
+			<div className="tab-bar-clearance flex min-h-0 flex-1 flex-col overflow-y-auto md:scroll-gutter-centered">
 				{!asPage && (
 					<div className="flex h-14 shrink-0 items-center gap-2 pr-3 pl-5 max-md:pl-4">
-						<h3 className="m-0 min-w-0 flex-1 truncate font-semibold text-sm text-foreground">
-							{automation?.name ?? "Automation"}
-						</h3>
+						<Heading level={2} variant="toolbar" className="min-w-0 flex-1 truncate">
+							{title}
+						</Heading>
 						{!moreInBar && more}
 					</div>
 				)}
 				<div
 					className={cn(
 						"flex flex-col gap-3 px-4 pt-1 pb-6",
-						asPage && "mx-auto w-full max-w-3xl pt-6",
+						asPage && "mx-auto w-full max-w-3xl gap-6 pt-6",
 					)}
 				>
+					{asPage && (
+						<Heading level={1} variant="page" className="wrap-anywhere">
+							{title}
+						</Heading>
+					)}
 					{actions.update.error && (
 						<Alert variant="destructive">{failureMessage(actions.update.error)}</Alert>
 					)}
@@ -170,18 +184,16 @@ export function AutomationPanel({
 						<Alert variant="destructive">{failureMessage(controlFailure)}</Alert>
 					)}
 					{toggleHeldReason && (
-						<p id={toggleHeldReasonId} className="m-0 text-muted-foreground text-xs">
+						<Text as="p" id={toggleHeldReasonId} tone="muted" size="xs">
 							{toggleHeldReason}
-						</p>
+						</Text>
 					)}
-					{!asPage && (
-						<Surface variant="card" padding={{ x: 3.5 }} className="flex h-12 items-center gap-2.5">
-							<span className="flex-1">
-								<RunStatus outcome={automationOutcome(standing)} />
-							</span>
-							{stateSwitch}
-						</Surface>
-					)}
+					<Surface variant="card" padding={{ x: 3.5 }} className="flex h-12 items-center gap-2.5">
+						<span className="flex-1">
+							<RunStatus outcome={automationOutcome(standing)} />
+						</span>
+						{stateSwitch}
+					</Surface>
 					{automation && (
 						<>
 							{asPage ? (
@@ -216,12 +228,8 @@ export function AutomationPanel({
 							))}
 						</>
 					)}
-					{!asPage && may.runAutomations && (
-						<Button
-							variant="secondary"
-							disabled={controls.pending}
-							onClick={() => void control(() => controls.runAgain())}
-						>
+					{runPlacement === "inline" && (
+						<Button variant="secondary" disabled={controls.pending} onClick={run}>
 							<Play aria-hidden size={12} strokeWidth={2} fill="currentColor" />
 							Start a run
 						</Button>
@@ -268,37 +276,28 @@ export function AutomationPanel({
 	);
 	if (asPage) {
 		return (
-			<section aria-label="Automation" className="flex min-h-0 min-w-0 flex-1 flex-col">
+			<>
 				<PageHeader
-					title={automation?.name ?? "Automation"}
-					parent={<OwnerPageCrumb owner={owner} page="automations" />}
-					place={{ kind: "owner", owner }}
+					title={title}
+					place={{ kind: "owner", owner, under: "automations" }}
 					actions={
-						<span className="flex shrink-0 items-center gap-2">
-							{/* Whether it runs, and running it now, at the top as a page's own actions. */}
-							<span className="flex items-center gap-2 text-muted-foreground text-xs">
-								<span className="max-md:sr-only">
-									{RUN_OUTCOME_LABELS[automationOutcome(standing)]}
-								</span>
-								{stateSwitch}
-							</span>
-							{may.runAutomations && (
-								<Button
-									variant="secondary"
-									size="sm"
-									disabled={controls.pending}
-									onClick={() => void control(() => controls.runAgain())}
-								>
-									<Play aria-hidden size={12} strokeWidth={2} fill="currentColor" />
-									Start a run
-								</Button>
-							)}
-							{more}
-						</span>
+						phone ? (
+							more
+						) : (
+							<Row gap={2} className="shrink-0">
+								{runPlacement === "header" && (
+									<Button variant="secondary" size="sm" disabled={controls.pending} onClick={run}>
+										<Play aria-hidden size={12} strokeWidth={2} fill="currentColor" />
+										Start a run
+									</Button>
+								)}
+								{more}
+							</Row>
+						)
 					}
 				/>
 				{settings}
-			</section>
+			</>
 		);
 	}
 	return (
@@ -354,7 +353,9 @@ function Instructions({
 		<Surface variant="card">
 			<Stack gap={1.5} className="mx-3.5 mt-3 mb-3.5">
 				<div className="flex items-center gap-2">
-					<h4 className="m-0 flex-1 font-normal text-xs text-muted-foreground">Instructions</h4>
+					<Heading level={3} variant="section" className="flex-1">
+						Instructions
+					</Heading>
 					{onEdit && (
 						<Button
 							variant="ghost"

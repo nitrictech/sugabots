@@ -39,7 +39,7 @@ const connectors: TestConnector[] = [
 		},
 	}),
 	{
-		...storyConnector("0806", {
+		...storyConnector("0807", {
 			name: "GitHub",
 			handle: "github",
 			url: "https://api.githubcopilot.com/mcp/",
@@ -166,32 +166,32 @@ export const ListLoadError = meta.story({
  */
 export const States = meta.story({
 	play: async ({ canvas }) => {
-		const github = await canvas.findByRole("article", { name: "GitHub" });
+		const github = await canvas.findByRole("listitem", { name: "GitHub" });
 		await expect(
 			within(github).getByText("Custom: 2 allowed, 1 ask first, 1 off"),
 		).toBeInTheDocument();
 		// What its tools may do is said, and set inside the connector, not here.
 		await expect(within(github).queryByRole("button")).toBeNull();
-		const linear = canvas.getByRole("article", { name: "Linear" });
+		const linear = canvas.getByRole("listitem", { name: "Linear" });
 		await expect(within(linear).getByText("Every tool runs without asking")).toBeInTheDocument();
 		await expect(
 			within(linear).getByText("Signed in as Rowan Alexandria Ellis"),
 		).toBeInTheDocument();
 		await expect(
-			within(canvas.getByRole("article", { name: "Sentry" })).getByText("Every tool asks first"),
+			within(canvas.getByRole("listitem", { name: "Sentry" })).getByText("Every tool asks first"),
+		).toBeInTheDocument();
+		const wiki = within(canvas.getByRole("listitem", { name: "Team wiki" }));
+		await expect(wiki.getByText("Off for every bot")).toBeVisible();
+		await expect(wiki.queryByText("On")).toBeNull();
+		await expect(
+			within(canvas.getByRole("listitem", { name: "Stripe" })).getByRole("button", { name: "Fix" }),
 		).toBeInTheDocument();
 		await expect(
-			within(canvas.getByRole("article", { name: "Team wiki" })).getByText("Off for every bot"),
-		).toBeInTheDocument();
-		await expect(
-			within(canvas.getByRole("article", { name: "Stripe" })).getByRole("button", { name: "Fix" }),
-		).toBeInTheDocument();
-		await expect(
-			within(canvas.getByRole("article", { name: "Notion" })).getByRole("button", {
+			within(canvas.getByRole("listitem", { name: "Notion" })).getByRole("button", {
 				name: "Sign in",
 			}),
 		).toBeInTheDocument();
-		const asana = canvas.getByRole("article", { name: "Asana" });
+		const asana = canvas.getByRole("listitem", { name: "Asana" });
 		await expect(within(asana).getByText(/^Sign-in expired/)).toBeInTheDocument();
 		await expect(within(asana).getByRole("button", { name: "Sign in again" })).toBeInTheDocument();
 		await expect(canvas.getByRole("link", { name: "Add connector" })).toBeInTheDocument();
@@ -202,11 +202,23 @@ export const States = meta.story({
 export const AddConnector = meta.story({
 	play: async ({ canvas }) => {
 		await userEvent.click(await canvas.findByRole("link", { name: "Add connector" }));
-		const dialog = await screen.findByRole("region", { name: "Add a connector" });
-		await expect(await within(dialog).findByRole("button", { name: /^Jira/ })).toBeInTheDocument();
-		await expect(within(dialog).queryByRole("button", { name: /^Linear/ })).toBeNull();
+		const picker = await screen.findByRole("region", { name: "Add connector" });
+		const trail = within(picker).getByRole("navigation", { name: "Breadcrumb" });
+		const parent = within(trail).getByRole("link", { name: "Connectors" });
+		const current = within(trail).getByText("Add connector");
+		await expect(current).toHaveAttribute("aria-current", "page");
+		await expect(within(trail).queryByRole("heading")).toBeNull();
 		await expect(
-			within(dialog).getByRole("button", { name: /Connect by URL/ }),
+			within(picker).getByRole("heading", { level: 1, name: "Add connector" }),
+		).toBeVisible();
+		await expect(parent).not.toHaveAttribute("aria-current");
+		for (const property of ["fontSize", "fontWeight", "letterSpacing", "lineHeight"] as const) {
+			await expect(getComputedStyle(parent)[property]).toBe(getComputedStyle(current)[property]);
+		}
+		await expect(await within(picker).findByRole("button", { name: /^Jira/ })).toBeInTheDocument();
+		await expect(within(picker).queryByRole("button", { name: /^Linear/ })).toBeNull();
+		await expect(
+			within(picker).getByRole("button", { name: /Connect by URL/ }),
 		).toBeInTheDocument();
 	},
 });
@@ -215,7 +227,7 @@ export const AddConnector = meta.story({
 export const AddingAnApp = meta.story({
 	play: async ({ canvas }) => {
 		await userEvent.click(await canvas.findByRole("link", { name: "Add connector" }));
-		const list = await screen.findByRole("region", { name: "Add a connector" });
+		const list = await screen.findByRole("region", { name: "Add connector" });
 		await userEvent.click(await within(list).findByRole("button", { name: /^Jira/ }));
 		const step = await screen.findByRole("region", { name: "Jira" });
 		await expect(within(step).getByRole("button", { name: /Connect Jira/ })).toBeInTheDocument();
@@ -232,16 +244,24 @@ export const AddingAnApp = meta.story({
 export const AddingGitHub = meta.story({
 	play: async ({ canvas }) => {
 		await userEvent.click(await canvas.findByRole("link", { name: "Add connector" }));
-		const list = await screen.findByRole("region", { name: "Add a connector" });
+		const list = await screen.findByRole("region", { name: "Add connector" });
 		await expect(within(list).queryByText("Code")).toBeNull();
 		await userEvent.type(
 			await within(list).findByRole("searchbox", { name: "Filter connectors" }),
 			"pull",
 		);
-		await userEvent.click(within(list).getByRole("button", { name: /^GitHub/ }));
+		const github = within(list).getByRole("button", { name: /^GitHub/ });
+		// A pointer click can activate a button without moving focus from the filter.
+		github.click();
 		const step = await screen.findByRole("region", { name: "GitHub" });
+		await expect(within(step).getByRole("button", { name: "Add connector" })).toHaveFocus();
 		await expect(within(step).getByLabelText("Organization")).toHaveValue("");
 		await expect(within(step).getByRole("button", { name: "Make on GitHub" })).toBeEnabled();
+		await userEvent.click(within(step).getByRole("button", { name: "Add connector" }));
+		await expect(github).toHaveFocus();
+		await expect(within(list).getByRole("searchbox", { name: "Filter connectors" })).toHaveValue(
+			"pull",
+		);
 	},
 });
 
@@ -269,7 +289,7 @@ export const AddingByUrlWithHeader = meta.story({
 export const AddingAnHttpEndpoint = meta.story({
 	play: async ({ canvas }) => {
 		await userEvent.click(await canvas.findByRole("link", { name: "Add connector" }));
-		const list = await screen.findByRole("region", { name: "Add a connector" });
+		const list = await screen.findByRole("region", { name: "Add connector" });
 		await userEvent.click(await within(list).findByRole("button", { name: /HTTP endpoint/ }));
 		const step = await screen.findByRole("region", { name: "HTTP endpoint" });
 		await expect(within(step).getByLabelText("Access token")).toBeInTheDocument();
@@ -280,7 +300,7 @@ export const AddingAnHttpEndpoint = meta.story({
 
 async function openConnectByUrl(canvas: ReturnType<typeof within>) {
 	await userEvent.click(await canvas.findByRole("link", { name: "Add connector" }));
-	const list = await screen.findByRole("region", { name: "Add a connector" });
+	const list = await screen.findByRole("region", { name: "Add connector" });
 	await userEvent.click(await within(list).findByRole("button", { name: /Connect by URL/ }));
 	return screen.findByRole("region", { name: "Connect by URL" });
 }
@@ -292,9 +312,8 @@ export const Empty = meta.story({
 	},
 	play: async ({ canvas }) => {
 		await expect(await canvas.findByText(`No connectors for ${revenue.name} yet`)).toBeVisible();
-		// The page header's Add connector, and the empty page's own.
-		await expect(canvas.getAllByRole("link", { name: "Add connector" })).toHaveLength(2);
-		await expect(canvas.queryByRole("article")).toBeNull();
+		await expect(canvas.getByRole("link", { name: "Add connector" })).toBeVisible();
+		await expect(canvas.queryByRole("link", { name: /Open tools$/ })).toBeNull();
 	},
 });
 
@@ -323,7 +342,7 @@ export const Editor = meta.story({
 		);
 	},
 	play: async ({ canvas }) => {
-		const linear = await canvas.findByRole("article", { name: "Linear" });
+		const linear = await canvas.findByRole("listitem", { name: "Linear" });
 		await expect(within(linear).queryByRole("radio", { name: "Allow" })).toBeNull();
 		await expect(canvas.queryByRole("link", { name: "Add connector" })).toBeNull();
 	},
@@ -352,7 +371,7 @@ export const OwnEmptyBesideBotsOwnForAnEditor = meta.story({
 export const Phone = meta.story({
 	globals: { viewport: { value: "iphone12", isRotated: false } },
 	play: async ({ canvas }) => {
-		const github = await canvas.findByRole("article", { name: "GitHub" });
+		const github = await canvas.findByRole("listitem", { name: "GitHub" });
 		await waitFor(() =>
 			expect(within(github).getByText("Custom: 2 allowed, 1 ask first, 1 off")).toBeVisible(),
 		);
@@ -440,7 +459,7 @@ export const OwnEmptyBesideBotsOwn = meta.story({
 		await expect(
 			within(own).getByText(`Let ${revenue.name}'s bots use GitHub, Linear, Notion and more.`),
 		).toBeVisible();
-		await expect(within(own).getByRole("link", { name: "Add connector" })).toBeVisible();
+		await expect(canvas.getByRole("link", { name: "Add connector" })).toBeVisible();
 		const botsOwn = await canvas.findByRole("region", { name: "Its bots' own" });
 		await expect(within(botsOwn).getByRole("button", { name: /Growth Desk/ })).toBeVisible();
 	},

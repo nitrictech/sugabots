@@ -310,7 +310,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's briefs, against Postgres", 
 		).toEqual([]);
 	});
 
-	it("keeps the brief recipient admitted after Allow checks the asker's current access", async () => {
+	it("checks access to the recipient when approving and again before starting a chat", async () => {
 		const asker = await seedMember(workspaceId, "editor");
 		const recipient = await seedBot(workspaceId, { createdById: adminId });
 		await onDatabase((db) =>
@@ -341,16 +341,16 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's briefs, against Postgres", 
 		await setVisibility("private");
 		expect(await resumeAt(ran, 1)).toEqual({ _tag: "Finished" });
 		expect(await callsOf(ran.turnId)).toMatchObject([
-			{ approvalStatus: "allowed", status: "completed" },
+			{ approvalStatus: "allowed", status: "failed" },
 		]);
 		expect(
 			await onDatabase((db) =>
 				db
-					.select({ project: placedChat.projectId })
+					.select({ id: placedChat.id })
 					.from(placedChat)
 					.where(and(eq(placedChat.workspaceId, workspaceId), eq(placedChat.title, title))),
 			),
-		).toEqual([{ project: recipient.defaultProject }]);
+		).toEqual([]);
 	});
 
 	it.each([

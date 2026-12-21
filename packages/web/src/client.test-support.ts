@@ -158,6 +158,8 @@ export const client = {
 			versions: vi.fn(),
 			getVersion: vi.fn(),
 			pageAddress: vi.fn(),
+			servePage: vi.fn(),
+			rename: vi.fn(),
 			remove: vi.fn(),
 		},
 		automations: {

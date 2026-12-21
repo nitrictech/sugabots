@@ -12,9 +12,14 @@ import {
 	RowInput,
 	RowTitle,
 } from "@/ui/primitives/list-row.tsx";
-import { SIDE_BY_SIDE, useMediaQuery } from "@/ui/primitives/media.ts";
-import { PageBackBar } from "@/ui/primitives/page-actions.tsx";
 import { SegmentedControl } from "@/ui/primitives/segmented-control.tsx";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@/ui/primitives/select.tsx";
 import { StatusMessage } from "@/ui/primitives/status.tsx";
 import { Surface } from "@/ui/primitives/surface.tsx";
 import { Textarea } from "@/ui/primitives/textarea.tsx";
@@ -22,100 +27,61 @@ import { Heading, Text } from "@/ui/primitives/typography.tsx";
 import { useCommittedDraft } from "@/ui/primitives/use-committed-draft.ts";
 
 /**
- * Group related settings under a title. Use DialogForm for a short task with one submit action.
- * Start with the title and optional hero. Use SettingsGroup to name related rows. Choose a
- * SettingsFieldRow for controlled input or SettingsNameRow to save on blur or Enter.
- * Use SettingsChoiceRow for short choices and ChoiceCards for options with descriptions. Keep interactive controls out of rows that are themselves links.
- * Supply navigation, data and callbacks from the screen. Put SettingsDanger last and confirm
- * irreversible actions with DeleteDialog.
+ * A settings page with a title above its groups. Omit the title inside a Page or panel that already supplies it.
+ * Group related rows with SettingsGroup. Put SettingsDanger last and confirm destructive actions
+ * with DeleteDialog. Use DialogForm for a short task with one submit action.
  */
 export function SettingsPage({
 	title,
+	name,
 	description,
 	hero,
-	back,
-	backOnWide = false,
-	headerAction,
 	children,
 }: {
-	/** The level-two heading for this page. Omit it if the surrounding panel already names the page. */
-	title?: ReactNode;
+	/** The page heading, separate from any breadcrumb. */
+	title?: string;
+	/** The name of a bot or project when there is no editable name row. */
+	name?: string;
 	/** One sentence about what the member can do here. */
 	description?: ReactNode;
-	/** A 44px picture beside the title, such as a bot's face or your avatar. */
+	/** A 44px picture such as a bot's face or a member's avatar. */
 	hero?: ReactNode;
-	/** The link back to where this page was opened from, at the panel's top left: a `PageBackLink`. */
-	back?: ReactNode;
-	/**
-	 * Whether `back` shows on a wide screen too, where it otherwise gives way to
-	 * the trail: for a step inside another page with no address of its own,
-	 * such as an automation's Instructions, which the trail can't lead back from, and
-	 * for a page opened from one beside it, such as a provider from Models.
-	 */
-	backOnWide?: boolean;
-	/** A control beside the title, such as Invite members. */
-	headerAction?: ReactNode;
 	children: ReactNode;
 }) {
-	const phone = !useMediaQuery(SIDE_BY_SIDE);
-	const besideTitle = headerAction && !phone && <div className="shrink-0">{headerAction}</div>;
 	return (
-		<>
-			{back && (
-				// Marked, so the settings frame leaves out its own Back beside this one.
-				<PageBackBar data-page-back="" className={backOnWide ? undefined : "lg:hidden"}>
-					{back}
-				</PageBackBar>
-			)}
-			{headerAction && phone && (
-				<div className="pointer-events-none sticky top-safe-or-3 z-20 mr-4 flex overlay-back-bar shrink-0 justify-end">
-					<span className="pointer-events-auto">{headerAction}</span>
-				</div>
-			)}
-			<div className="mx-auto flow-root w-full max-w-3xl">
-				<Stack
-					gap={8}
-					className={cn(
-						"mx-4 mb-20 md:mx-8",
-						// A wide Back fits in the space above the title so opening a page keeps its title level.
-						!back ? "mt-10 max-md:mt-3" : backOnWide ? "mt-3 lg:mt-0" : "mt-3 lg:mt-10",
-					)}
-				>
-					{(hero || title || description) && (
-						<Row
-							wrap
-							align={hero ? "center" : "start"}
-							className={cn("gap-y-3", hero ? "gap-x-3.5" : "gap-x-4")}
-						>
-							{hero && <span className="grid size-11 shrink-0 place-items-center">{hero}</span>}
-							<Stack
-								gap={hero ? 0.5 : 1}
-								className={cn("flex-1", hero ? "min-w-field" : "min-w-field-wide")}
-							>
-								{title && (
-									<Heading level={2} variant="toolbar" className={hero ? "truncate" : undefined}>
-										{title}
-									</Heading>
-								)}
-								{description && (
-									<Text
-										as="p"
-										size="xs"
-										tone="muted"
-										leading={hero ? "auto" : "normal"}
-										className={hero ? undefined : "text-pretty"}
-									>
-										{description}
-									</Text>
-								)}
-							</Stack>
-							{besideTitle}
-						</Row>
-					)}
-					{children}
-				</Stack>
-			</div>
-		</>
+		<div className="mx-auto w-full max-w-3xl px-4 pt-6 pb-20">
+			<Stack gap={6}>
+				{(title || hero || name || description) && (
+					<Row gap={3.5} wrap>
+						{hero && <span className="grid size-11 shrink-0 place-items-center">{hero}</span>}
+						<Stack gap={0.5} className="min-w-field flex-1">
+							{title && (
+								<Heading level={1} variant="page" className="wrap-anywhere">
+									{title}
+								</Heading>
+							)}
+							{name && (
+								<Text size="sm" weight="medium" className="wrap-anywhere">
+									{name}
+								</Text>
+							)}
+							{description && (
+								<Text
+									as="p"
+									size="xs"
+									tone="muted"
+									leading={hero ? "auto" : "normal"}
+									className="text-pretty"
+								>
+									{description}
+								</Text>
+							)}
+						</Stack>
+					</Row>
+				)}
+				{children}
+			</Stack>
+		</div>
 	);
 }
 
@@ -125,7 +91,7 @@ export function SettingsGroup({
 	description,
 	note,
 	action,
-	headingLevel = 3,
+	headingLevel = 2,
 	children,
 	className,
 }: {
@@ -136,7 +102,7 @@ export function SettingsGroup({
 	note?: ReactNode;
 	/** A control at the right of the label, such as Invite members. */
 	action?: ReactNode;
-	/** 3 under a page's title; 2 where the groups sit straight under the screen's heading. */
+	/** Groups follow the page heading. Use 3 under a dialog or panel title. */
 	headingLevel?: 2 | 3;
 	children: ReactNode;
 	className?: string;
@@ -148,7 +114,12 @@ export function SettingsGroup({
 			{(label || action) && (
 				<Row gap={2} className={cn("mx-0.5", description ? "mb-1" : "mb-2.5")}>
 					{label && (
-						<Heading level={headingLevel} variant="label" id={headingId} className="min-w-0 flex-1">
+						<Heading
+							level={headingLevel}
+							variant="section"
+							id={headingId}
+							className="min-w-0 flex-1"
+						>
 							{label}
 						</Heading>
 					)}
@@ -357,6 +328,66 @@ export function SettingsControlRow({
 			)}
 			{children}
 		</ListRow>
+	);
+}
+
+/**
+ * A field row whose value is picked from a list. `mark` draws an icon beside
+ * the value and each option.
+ */
+export function SettingsSelectRow<Value extends string>({
+	label,
+	options,
+	value,
+	mark,
+	className,
+	stackOnPhone,
+	disabled,
+	onChange,
+}: {
+	label: string;
+	options: readonly { value: Value; label: string }[];
+	value: Value;
+	mark?: (value: Value) => ReactNode;
+	/** Layout of the trigger when it should take less than the available width. */
+	className?: string;
+	stackOnPhone?: boolean;
+	disabled?: boolean;
+	onChange: (value: Value) => void;
+}) {
+	const labelOf = (one: Value) => options.find((option) => option.value === one)?.label ?? one;
+	return (
+		<SettingsControlRow label={label} stackOnPhone={stackOnPhone}>
+			<Select
+				value={value}
+				itemToStringLabel={labelOf}
+				disabled={disabled}
+				onValueChange={(picked) => picked !== null && picked !== value && onChange(picked)}
+			>
+				{/* A list opener is named, not read out, so its name carries the value it shows. */}
+				<SelectTrigger
+					aria-label={`${label}: ${labelOf(value)}`}
+					className={cn("w-full min-w-0", className)}
+				>
+					<SelectValue>
+						{(shown: Value) => (
+							<>
+								{mark?.(shown)}
+								{labelOf(shown)}
+							</>
+						)}
+					</SelectValue>
+				</SelectTrigger>
+				<SelectContent alignItemWithTrigger={false} align="end">
+					{options.map((option) => (
+						<SelectItem key={option.value} value={option.value}>
+							{mark?.(option.value)}
+							{option.label}
+						</SelectItem>
+					))}
+				</SelectContent>
+			</Select>
+		</SettingsControlRow>
 	);
 }
 

@@ -42,8 +42,8 @@ new name, keep the existing value to preserve access to saved secrets.
 
 | Variable                     | Default  | Description                                                                                                                                                                                                                                                                    |
 | ---------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `SIGNUP_MODE`                | `closed` | Who may create an account. `closed`: nobody signs themselves up; members arrive by invitation to a workspace, except the first account on a new server. `referral`: also anybody with a member's [referral link](/docs/members-and-roles#referral-links). `open`: anybody. |
-| `REQUIRE_EMAIL_VERIFICATION` | `false`  | Whether a new account must open a link in its inbox before it gets a session. With the console email provider, the link is printed to the server's console.                                                                                                                    |
+| `SIGNUP_MODE`                | `closed` | A new server accepts its first user. After that, `closed` requires a workspace invitation. `referral` also accepts [referral links](/docs/members-and-roles#referral-links). With `open`, anyone can sign up. |
+| `REQUIRE_EMAIL_VERIFICATION` | `false`  | Whether a new user must verify their email address before signing in. |
 
 ## Network
 
@@ -56,6 +56,10 @@ The IPv4 link-local range `169.254.0.0/16` and the IPv6 link-local range
 `fe80::/10` are blocked with either setting.
 
 ## Email
+
+Use `console` only for local setup. It prints complete emails in the server
+logs, including password-reset links. [Configure an email provider](/docs/deploy-with-docker#email)
+before inviting anyone.
 
 | Variable                   | Default                | Description                                                                                                                                                                                                           |
 | -------------------------- | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

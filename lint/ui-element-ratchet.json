@@ -1,16 +1,13 @@
 {
 	"packages/web/src/screens/AuthLayout.tsx": {
 		"<div> classes": 5,
-		"<h1> classes": 4,
 		"<label> classes": 2,
 		"<p> classes": 3
 	},
 	"packages/web/src/screens/AutomationPanel.tsx": {
 		"<button> classes": 8,
-		"<h3> classes": 3,
-		"<h4> classes": 3,
-		"<p> classes": 8,
-		"<span> classes": 6
+		"<p> classes": 6,
+		"<span> classes": 4
 	},
 	"packages/web/src/screens/AutomationRepository.tsx": {
 		"<span> classes": 4
@@ -27,13 +24,6 @@
 		"<div> classes": 29,
 		"<span> classes": 18
 	},
-	"packages/web/src/screens/ChatHeader.tsx": {
-		"<a> classes": 1,
-		"<button> classes": 18,
-		"<h1> classes": 6,
-		"<header> classes": 11,
-		"<span> classes": 15
-	},
 	"packages/web/src/screens/ChatLog.tsx": {
 		"<div> classes": 9
 	},
@@ -43,9 +33,9 @@
 	"packages/web/src/screens/ChatMessages.tsx": {
 		"<article> classes": 6,
 		"<button> classes": 3,
-		"<div> classes": 35,
+		"<div> classes": 31,
 		"<header> classes": 5,
-		"<p> classes": 10,
+		"<p> classes": 9,
 		"<span> classes": 21,
 		"<time> classes": 1
 	},
@@ -57,22 +47,6 @@
 	"packages/web/src/screens/ChatTimeline.tsx": {
 		"<p> classes": 5,
 		"<span> classes": 3
-	},
-	"packages/web/src/screens/ComposerAttachments.stories.tsx": {
-		"<ul> classes": 2
-	},
-	"packages/web/src/screens/ComposerAttachments.tsx": {
-		"<div> classes": 7,
-		"<i> classes": 12,
-		"<img> classes": 1,
-		"<li> classes": 7,
-		"<p> classes": 1,
-		"<span> classes": 54,
-		"<ul> classes": 3
-	},
-	"packages/web/src/screens/ComputerButton.tsx": {
-		"<button> classes": 10,
-		"<span> classes": 2
 	},
 	"packages/web/src/screens/ComputerNetworkSettings.stories.tsx": {
 		"<div> classes": 1
@@ -87,9 +61,8 @@
 		"<button> classes": 4
 	},
 	"packages/web/src/screens/ConnectorsSettings.tsx": {
-		"<article> classes": 6,
 		"<p> classes": 3,
-		"<span> classes": 13
+		"<span> classes": 6
 	},
 	"packages/web/src/screens/DeckDrawings.tsx": {
 		"<article> classes": 3,
@@ -117,13 +90,6 @@
 		"<button> classes": 2,
 		"<div> classes": 6
 	},
-	"packages/web/src/screens/FileCards.tsx": {
-		"<article> classes": 8,
-		"<button> classes": 7,
-		"<div> classes": 3,
-		"<span> classes": 11,
-		"<ul> classes": 2
-	},
 	"packages/web/src/screens/FileChatPanel.tsx": {
 		"<aside> classes": 4,
 		"<button> classes": 5,
@@ -138,9 +104,6 @@
 	},
 	"packages/web/src/screens/FileEditorPanes.tsx": {
 		"<div> classes": 2
-	},
-	"packages/web/src/screens/FileNameInput.tsx": {
-		"<span> classes": 2
 	},
 	"packages/web/src/screens/FileRequestCard.tsx": {
 		"<div> classes": 10,
@@ -199,9 +162,6 @@
 		"<p> classes": 3,
 		"<span> classes": 3
 	},
-	"packages/web/src/screens/NewChatPage.tsx": {
-		"<h2> classes": 4
-	},
 	"packages/web/src/screens/NotificationLevelMenu.tsx": {
 		"<span> classes": 2
 	},
@@ -210,9 +170,6 @@
 	},
 	"packages/web/src/screens/ProjectComputerSettings.tsx": {
 		"<time> classes": 1
-	},
-	"packages/web/src/screens/ProjectSettings.tsx": {
-		"<span> classes": 1
 	},
 	"packages/web/src/screens/ProviderSettings.tsx": {
 		"<div> classes": 2,
@@ -231,18 +188,13 @@
 	},
 	"packages/web/src/screens/SettingsLayout.tsx": {
 		"<div> classes": 7,
-		"<h1> classes": 4,
-		"<li> classes": 1,
-		"<nav> classes": 5,
-		"<ol> classes": 2,
-		"<section> classes": 1,
-		"<span> classes": 11
+		"<nav> classes": 3,
+		"<span> classes": 9
 	},
 	"packages/web/src/screens/SidePanel.tsx": {
 		"<aside> classes": 11,
 		"<button> classes": 7,
 		"<div> classes": 4,
-		"<h2> classes": 3,
 		"<header> classes": 3,
 		"<section> classes": 9,
 		"<ul> classes": 1
@@ -254,21 +206,6 @@
 		"<ol> classes": 1,
 		"<p> classes": 4,
 		"<span> classes": 17
-	},
-	"packages/web/src/screens/ToolApprovalCard.tsx": {
-		"<code> classes": 2,
-		"<div> classes": 13,
-		"<dt> classes": 3,
-		"<fieldset> classes": 1,
-		"<footer> classes": 2,
-		"<h2> classes": 5,
-		"<ol> classes": 1,
-		"<p> classes": 17,
-		"<pre> classes": 12,
-		"<section> classes": 2,
-		"<span> classes": 25,
-		"<table> classes": 1,
-		"<th> classes": 3
 	},
 	"packages/web/src/screens/ToolCallValue.tsx": {
 		"<a> classes": 2,
@@ -357,11 +294,7 @@
 		"<span> classes": 7
 	},
 	"packages/web/src/shell/Automations.tsx": {
-		"<div> classes": 3,
-		"<li> classes": 2,
-		"<p> classes": 2,
-		"<span> classes": 14,
-		"<ul> classes": 1
+		"<span> classes": 1
 	},
 	"packages/web/src/shell/Bot.stories.tsx": {
 		"<div> classes": 3,
@@ -372,7 +305,6 @@
 		"<span> classes": 4
 	},
 	"packages/web/src/shell/MobileHome.tsx": {
-		"<h1> classes": 4,
 		"<section> classes": 1,
 		"<span> classes": 1,
 		"<ul> classes": 2
@@ -403,14 +335,6 @@
 	},
 	"packages/web/src/shell/SidebarProject.tsx": {
 		"<span> classes": 15
-	},
-	"packages/web/src/shell/Stage.tsx": {
-		"<div> classes": 2,
-		"<h2> classes": 5,
-		"<header> classes": 3,
-		"<p> classes": 2,
-		"<section> classes": 2,
-		"<span> classes": 2
 	},
 	"packages/web/src/shell/You.tsx": {
 		"<span> classes": 6

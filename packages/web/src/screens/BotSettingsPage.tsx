@@ -37,7 +37,6 @@ import { useSession } from "@/lib/session.ts";
 import { useWorkspace } from "@/lib/workspace.ts";
 import { ConnectorMark } from "@/screens/connector-mark.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
-import { BotCrumb } from "@/shell/BotCrumb.tsx";
 import {
 	type Avatar,
 	AvatarEditorLayout,
@@ -79,6 +78,7 @@ import {
 import { FieldError } from "@/ui/primitives/field.tsx";
 import { Stack } from "@/ui/primitives/layout.tsx";
 import { RowValue } from "@/ui/primitives/list-row.tsx";
+import { PageAddButton } from "@/ui/primitives/page-actions.tsx";
 import { Switch } from "@/ui/primitives/switch.tsx";
 import { Textarea } from "@/ui/primitives/textarea.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/primitives/tooltip.tsx";
@@ -98,11 +98,7 @@ import { AddMembersMenu, MemberRows } from "./MemberList.tsx";
  */
 export function BotSettingsPage({ bot }: { bot: Bot }) {
 	return (
-		<Page
-			title="Settings"
-			parent={<BotCrumb bot={bot} />}
-			place={{ kind: "owner", owner: { bot } }}
-		>
+		<Page title="Settings" place={{ kind: "owner", owner: { bot } }}>
 			<BotSettings bot={bot} />
 		</Page>
 	);
@@ -141,11 +137,11 @@ function BotSettings({ bot }: { bot: Bot }) {
 					<BotAvatar color={bot.color} eyes={bot.eyes} shape={bot.shape} size={44} />
 				)
 			}
-			title={bot.name}
+			name={may.talk ? undefined : bot.name}
 			description={
-				may.talk || bot.visibility !== "personal"
-					? bot.description || undefined
-					: whoseBot(bot, bot.assistant ? "Personal Assistant" : "personal bot")
+				!may.talk && bot.visibility === "personal"
+					? whoseBot(bot, bot.assistant ? "Personal Assistant" : "personal bot")
+					: bot.description || undefined
 			}
 		>
 			{update.error && <Alert variant="destructive">{failureMessage(update.error)}</Alert>}
@@ -780,48 +776,56 @@ function BotMembers({ bot }: { bot: Bot }) {
 	const may = bot.permissions.manageMembers;
 	const isYou = (memberId: string) => memberId === viewerId;
 	return (
-		<MemberRows
+		<SettingsGroup
 			label="Members"
 			description="Who can see it and talk to it, and read its chats and files. Its creator and admins are always members."
 			action={
 				may && (
 					<AddMembersMenu
+						trigger={
+							<PageAddButton variant="outline" disabled={place.isPending} menu>
+								Add members
+							</PageAddButton>
+						}
 						workspaceId={bot.workspaceId}
 						present={members.data}
 						onAdd={(memberId) => place.mutate({ memberId, member: true })}
-						pending={place.isPending}
 						error={place.error}
 					/>
 				)
 			}
-			workspaceId={bot.workspaceId}
-			members={members}
-			emptyLabel="Nobody is a member yet"
-			mayRemove={(member) => may && member.removable}
-			removeLabel={(member) =>
-				isYou(member.memberId) ? "Remove yourself" : `Remove ${member.name}`
-			}
-			confirmation={(member) =>
-				isYou(member.memberId)
-					? {
-							title: `Remove yourself from ${bot.name}?`,
-							description:
-								"You'll lose access to this bot's own chats and files. You can still talk to it in private projects you belong to.",
-							confirmLabel: "Remove",
-						}
-					: {
-							title: `Remove ${member.name} from ${bot.name}?`,
-							description:
-								"They'll lose access to this bot's own chats and files. They can still talk to it in private projects they belong to.",
-							confirmLabel: "Remove",
-						}
-			}
-			onRemove={async (member) => {
-				await place.mutateAsync({ memberId: member.memberId, member: false });
-				if (isYou(member.memberId)) await navigate(botsLink());
-			}}
-			pending={place.isPending}
-			error={place.error}
-		/>
+		>
+			<MemberRows
+				layout="settings"
+				workspaceId={bot.workspaceId}
+				members={members}
+				emptyLabel="Nobody is a member yet"
+				mayRemove={(member) => may && member.removable}
+				removeLabel={(member) =>
+					isYou(member.memberId) ? "Remove yourself" : `Remove ${member.name}`
+				}
+				confirmation={(member) =>
+					isYou(member.memberId)
+						? {
+								title: `Remove yourself from ${bot.name}?`,
+								description:
+									"You'll lose access to this bot's own chats and files. You can still talk to it in private projects you belong to.",
+								confirmLabel: "Remove",
+							}
+						: {
+								title: `Remove ${member.name} from ${bot.name}?`,
+								description:
+									"They'll lose access to this bot's own chats and files. They can still talk to it in private projects they belong to.",
+								confirmLabel: "Remove",
+							}
+				}
+				onRemove={async (member) => {
+					await place.mutateAsync({ memberId: member.memberId, member: false });
+					if (isYou(member.memberId)) await navigate(botsLink());
+				}}
+				pending={place.isPending}
+				error={place.error}
+			/>
+		</SettingsGroup>
 	);
 }

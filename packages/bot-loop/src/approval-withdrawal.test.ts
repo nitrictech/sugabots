@@ -126,7 +126,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				const error =
 					reason === "expiry"
 						? "This approval expired before anyone decided it."
-						: "This approval was withdrawn because its chat is no longer available.";
+						: "The bot lost access before it could finish.";
 				const closedBecause = reason === "expiry" ? "approvalExpired" : "chatUnavailable";
 				// Deletion can erase the entire turn. Check what the withdrawal did as
 				// its denial commits, while the request is held before its cleanup.

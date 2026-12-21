@@ -61,7 +61,7 @@ function Preview({ children }: { children: ReactNode }) {
 	return (
 		<QueryClientProvider client={queryClient}>
 			<Surface className="flex min-h-screen flex-col">
-				<SettingsPage title={project.name}>{children}</SettingsPage>
+				<SettingsPage>{children}</SettingsPage>
 			</Surface>
 		</QueryClientProvider>
 	);

@@ -2,10 +2,9 @@ import { MAX_FILE_CONTENT_CHARACTERS } from "@sugabots/contracts";
 import { deckFromHtml, htmlOfDeck } from "@sugabots/contracts/deck-html";
 import { ApprovalRefused } from "@sugabots/contracts/errors/proofs";
 import type { InputOf } from "@sugabots/contracts/operations";
-import { and, eq, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { Effect, Layer, Stream } from "effect";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished } from "vitest";
-import { PageAuthentication } from "../authentication/page.ts";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { seedMessage, seedTurnAnswering } from "../authentication/seed.test-support.ts";
 import { TurnAuthentication } from "../authentication/turn.ts";
 import { askerColumns } from "../authentication/turn-facts.ts";
@@ -30,16 +29,11 @@ import { createWorkspaceFixture } from "../database/workspace.test-support.ts";
 import { asMember } from "../operations/chats/testing.ts";
 import type { Operations } from "../operations/registry.ts";
 import { type CallOperation, operationsForTests, servedOperations } from "../operations/testing.ts";
-import { Secrets } from "../secrets/secrets.ts";
 import { ServerSettings } from "../server-settings/server-settings.ts";
 import { defaultProjectOf } from "../workspaces/projects/project-reads.ts";
 import { ChatFileStore } from "./chat-file-store.ts";
 import { Files } from "./files.ts";
 import { readHtml } from "./live-documents/html-reader.ts";
-import { FilePages } from "./pages.ts";
-
-/** Seals as the test infrastructure's credentials do, to forge tokens in a case. */
-const testCredentials = Secrets.fromKey(Buffer.alloc(32).toString("base64"));
 
 describe.skipIf(!process.env.DATABASE_URL)("files, against Postgres", () => {
 	let by: { chatId: string; botId: string };
@@ -223,117 +217,61 @@ describe.skipIf(!process.env.DATABASE_URL)("files, against Postgres", () => {
 		},
 	);
 
-	describe("pages on the content origin", () => {
-		/**
-		 * A server with its content origin at `contentOrigin`: what a member,
-		 * signed in, is given of its pages' addresses, and what an address opens.
-		 */
-		const pagesAt = async (contentOrigin: string | undefined) => {
-			const settings = ServerSettings.fromUrls({
-				isProduction: false,
-				publicUrl: "https://sugabots.example.com",
-				...(contentOrigin ? { contentOrigin } : {}),
+	describe("page addresses", () => {
+		const serverSettings = ServerSettings.fromUrls({
+			isProduction: false,
+			publicUrl: "https://sugabots.example.com",
+			contentOrigin: "https://pages.example-content.com",
+		});
+		let served: CallOperation;
+		beforeAll(async () => {
+			served = await servedOperations({ serverSettings });
+		});
+
+		it("opens only the addressed version until the address expires", async () => {
+			const made = await seed({ kind: "html", title: "Chart", content: "<p>original</p>" });
+			const member = asMember(served, editorId);
+			const { url } = await member.files.pageAddress(made.id, 1);
+			if (!url) throw new Error("Expected a page address");
+			const token = new URL(url).pathname.split("/").at(-1) ?? "";
+			const viewer = await member.principal();
+			const write = await allowedChange("files.write", {
+				fileId: made.id,
+				baseVersion: 1,
+				content: "<p>later</p>",
 			});
-			const served = await servedOperations({ serverSettings: settings });
-			const pages = await runOnPostgres(
-				Effect.provide(PageAuthentication.Service, PageAuthentication.layer),
-			);
-			return (memberId: string) => ({
-				address: async (at: { fileId: string; version: number }) =>
-					(await asMember(served, memberId).files.pageAddress(at.fileId, at.version)).url ??
-					undefined,
-				open: async (token: string, fileId?: string) => {
-					const principal = await runOnPostgres(pages.open(token));
-					return served(principal, "files.servePage", { fileId: fileId ?? principal.file });
-				},
+			await write();
+			expect(await served(viewer, "files.servePage", { token })).toMatchObject({
+				html: "<p>original</p>",
 			});
-		};
-		const aPage = () => seed({ kind: "html", title: "Chart", content: "<p>chart</p>" });
 
-		it("gives the project's members an address on the content origin that opens the page", async () => {
-			const made = await aPage();
-			const pages = (await pagesAt("https://pages.example-content.com"))(editorId);
-
-			const address = await pages.address({ fileId: made.id, version: 1 });
-
-			expect(address).toMatch(/^https:\/\/pages\.example-content\.com\/pages\/.+/);
-			const token = address?.split("/pages/")[1] ?? "";
-			expect(await pages.open(token)).toEqual({ title: "Chart", html: "<p>chart</p>" });
-			const another = await seed({ kind: "html", title: "Notes", content: "<p>notes</p>" });
-			await expect(pages.open(token, another.id)).rejects.toMatchObject({
+			const tampered = token.slice(0, -4) + (token.at(-4) === "A" ? "B" : "A") + token.slice(-3);
+			await expect(served(viewer, "files.servePage", { token: tampered })).rejects.toMatchObject({
 				_tag: "ResourceHidden",
-				resource: "file",
+			});
+
+			vi.useFakeTimers({ toFake: ["Date"] });
+			onTestFinished(() => {
+				vi.useRealTimers();
+			});
+			vi.setSystemTime(Date.now() + 10 * 60_000);
+			await expect(served(viewer, "files.servePage", { token })).rejects.toMatchObject({
+				_tag: "ResourceHidden",
 			});
 		});
 
-		it("refuses a fresh page load after the member who opened it is removed", async () => {
-			const made = await aPage();
-			const pages = (await pagesAt("https://pages.example-content.com"))(editorId);
-			const address = await pages.address({ fileId: made.id, version: 1 });
-			const token = address?.split("/pages/")[1] ?? "";
-			expect(await pages.open(token)).toMatchObject({ title: "Chart" });
-
-			await onDatabase((db) =>
-				db
-					.delete(projectMember)
-					.where(and(eq(projectMember.projectId, projectId), eq(projectMember.memberId, editorId))),
-			);
-
-			await expect(pages.open(token)).rejects.toMatchObject({ _tag: "ResourceHidden" });
-		});
-
-		it("gives no address without a content origin, nor for a document", async () => {
-			const made = await aPage();
+		it("only issues addresses for accessible HTML versions on a configured server", async () => {
+			const page = await seed({ kind: "html", title: "Chart", content: "<p>chart</p>" });
 			const notes = await seed({ kind: "markdown", title: "Notes", content: "# Notes" });
-
-			const unset = (await pagesAt(undefined))(editorId);
-			const set = (await pagesAt("https://pages.example-content.com"))(editorId);
-
-			expect(await unset.address({ fileId: made.id, version: 1 })).toBeUndefined();
-			expect(await set.address({ fileId: notes.id, version: 1 })).toBeUndefined();
-		});
-
-		it("gives no address for a version the page doesn't have", async () => {
-			const made = await aPage();
-			const pages = (await pagesAt("https://pages.example-content.com"))(editorId);
-
-			await expect(pages.address({ fileId: made.id, version: 2 })).rejects.toMatchObject({
-				_tag: "ResourceHidden",
-			});
-		});
-
-		it("hides a page from members outside its project", async () => {
-			const made = await aPage();
-			const pages = (await pagesAt("https://pages.example-content.com"))(outsiderId);
-
-			await expect(pages.address({ fileId: made.id, version: 1 })).rejects.toMatchObject({
-				_tag: "ResourceHidden",
-			});
-		});
-
-		it("refuses a tampered or expired token, and a value sealed for something else", async () => {
-			const made = await aPage();
-			const pages = (await pagesAt("https://pages.example-content.com"))(editorId);
-			const sealed = (expiresAt: number, purpose?: string) =>
-				testCredentials.encrypt(
-					JSON.stringify({ fileId: made.id, memberId: editorId, version: 1, expiresAt }),
-					purpose,
-				);
-
-			const good = sealed(Date.now() + 60_000, FilePages.SECRET_PURPOSE);
-			const flipped = `${good.slice(0, -4)}${good.at(-4) === "A" ? "B" : "A"}${good.slice(-3)}`;
-			await expect(pages.open(flipped)).rejects.toMatchObject({
-				_tag: "PageAddressUnavailable",
-			});
+			const files = asMember(served, editorId).files;
+			expect(await filesAs(editorId).pageAddress(page.id, 1)).toEqual({ url: null });
+			expect(await files.pageAddress(notes.id, 1)).toEqual({ url: null });
+			await expect(files.pageAddress(page.id, 2)).rejects.toMatchObject({ _tag: "ResourceHidden" });
 			await expect(
-				pages.open(sealed(Date.now() - 1, FilePages.SECRET_PURPOSE)),
+				asMember(served, outsiderId).files.pageAddress(page.id, 1),
 			).rejects.toMatchObject({
-				_tag: "PageAddressUnavailable",
+				_tag: "ResourceHidden",
 			});
-			await expect(pages.open(sealed(Date.now() + 60_000))).rejects.toMatchObject({
-				_tag: "PageAddressUnavailable",
-			});
-			expect(await pages.open(good)).toMatchObject({ title: "Chart" });
 		});
 	});
 

@@ -29,7 +29,7 @@
 		"import Note from @/ui/primitives/note.tsx": 1
 	},
 	"packages/web/src/screens/AutomationsStage.tsx": {
-		"<button>": 2,
+		"<button>": 1,
 		"import IconTile from @/ui/primitives/icon-tile.tsx": 1
 	},
 	"packages/web/src/screens/BotsWithoutModelNotice.tsx": {
@@ -43,14 +43,6 @@
 		"SectionLabel": 3,
 		"import SectionLabel from @/ui/primitives/section-label.tsx": 1,
 		"import Tip from @/ui/patterns/tip.tsx": 1
-	},
-	"packages/web/src/screens/ChatHeader.tsx": {
-		"<a>": 1,
-		"<button>": 3,
-		"import BACK_BUTTON from @/ui/primitives/back-button.tsx": 1,
-		"import BackChevron from @/ui/primitives/back-button.tsx": 1,
-		"import MemberAvatar from @/screens/member-avatar.tsx": 1,
-		"import MoreMenu from @/ui/primitives/more-menu.tsx": 1
 	},
 	"packages/web/src/screens/ChatLog.tsx": {
 		"Button": 8
@@ -66,14 +58,6 @@
 	},
 	"packages/web/src/screens/ChatPane.tsx": {
 		"import ResizeHandle from @/ui/primitives/resize-handle.tsx": 1
-	},
-	"packages/web/src/screens/ComposerAttachments.tsx": {
-		"IconButton": 16,
-		"MiddleTruncated": 4
-	},
-	"packages/web/src/screens/ComputerButton.tsx": {
-		"<button>": 1,
-		"IconButton": 1
 	},
 	"packages/web/src/screens/ComputerNetworkSettings.tsx": {
 		"Input": 1
@@ -111,11 +95,6 @@
 	},
 	"packages/web/src/screens/EditSubmissionStatus.tsx": {
 		"<button>": 1
-	},
-	"packages/web/src/screens/FileCards.tsx": {
-		"<button>": 1,
-		"SpacedText": 3,
-		"import IconTile from @/ui/primitives/icon-tile.tsx": 1
 	},
 	"packages/web/src/screens/FileChatPanel.tsx": {
 		"<button>": 2,
@@ -223,8 +202,7 @@
 		"<button>": 2,
 		"Button": 1,
 		"import BackButton from @/ui/primitives/back-button.tsx": 1,
-		"import CloseButton from @/ui/patterns/close-button.tsx": 1,
-		"import SectionLabel from @/ui/primitives/section-label.tsx": 1
+		"import CloseButton from @/ui/patterns/close-button.tsx": 1
 	},
 	"packages/web/src/screens/SlideStrip.tsx": {
 		"<div>": 1,
@@ -233,11 +211,6 @@
 	},
 	"packages/web/src/screens/TimeZoneDialog.tsx": {
 		"import Note from @/ui/primitives/note.tsx": 1
-	},
-	"packages/web/src/screens/ToolApprovalCard.tsx": {
-		"Button": 16,
-		"DialogContent": 7,
-		"import CloseButton from @/ui/patterns/close-button.tsx": 1
 	},
 	"packages/web/src/screens/ToolCallValue.tsx": {
 		"<a>": 1,
@@ -297,15 +270,11 @@
 		"Input": 1
 	},
 	"packages/web/src/shell/AccountMenu.tsx": {
-		"SidebarMenuButton": 3,
+		"SidebarMenuButton": 1,
 		"import MemberAvatar from @/screens/member-avatar.tsx": 1
 	},
 	"packages/web/src/shell/Automations.tsx": {
-		"import ProblemMark from @/shell/attention-dot.tsx": 1,
-		"import useRender from @base-ui/react/use-render": 1
-	},
-	"packages/web/src/shell/BotsDirectory.tsx": {
-		"IconButton": 1
+		"import ProblemMark from @/shell/attention-dot.tsx": 1
 	},
 	"packages/web/src/shell/HelpMenu.tsx": {
 		"DialogTitle": 1
@@ -317,8 +286,6 @@
 		"import AttentionDot from @/shell/attention-dot.tsx": 1
 	},
 	"packages/web/src/shell/MobileHome.tsx": {
-		"SectionLabel": 2,
-		"import SectionLabel from @/ui/primitives/section-label.tsx": 1,
 		"import sidebarRow from @/ui/primitives/sidebar-row.ts": 1
 	},
 	"packages/web/src/shell/MobileTabBar.tsx": {
@@ -355,9 +322,6 @@
 		"import Attention from @/shell/attention-dot.tsx": 1,
 		"import AttentionDot from @/shell/attention-dot.tsx": 1,
 		"import ProblemMark from @/shell/attention-dot.tsx": 1
-	},
-	"packages/web/src/shell/Stage.tsx": {
-		"import BackButton from @/ui/primitives/back-button.tsx": 1
 	},
 	"packages/web/src/shell/You.tsx": {
 		"<a>": 1,

@@ -31,6 +31,7 @@ import {
 	pendingAnswer,
 	personalAssistant,
 	projects,
+	research,
 	sam,
 	serveProjectRuns,
 	settingsOpenIn,
@@ -61,6 +62,12 @@ async function openWorkspaceMenu() {
 	const sidebar = await screen.findByRole("navigation", { name: "Sidebar" });
 	fireEvent.click(await within(sidebar).findByRole("button", { name: /^Account:/ }));
 	fireEvent.click(await screen.findByRole("menuitem", { name: workspace.name }));
+}
+
+/** jsdom exposes both triggers. Use the one beside the list, away from the header and sidebar. */
+async function listButton(name: string) {
+	const controls = await screen.findByRole("group", { name: "List controls" });
+	return within(controls).findByRole("button", { name });
 }
 
 describe("the shell", () => {
@@ -405,7 +412,8 @@ describe("the workspace choice", () => {
 		onWideScreen();
 		mount("/suga/settings");
 
-		await screen.findByRole("heading", { name: "General" });
+		await screen.findByRole("heading", { name: "Workspace settings" });
+		await screen.findByText("Your access");
 		expect(screen.queryByRole("button", { name: "Delete workspace" })).toBeNull();
 	});
 
@@ -778,9 +786,7 @@ describe("the sidebar", () => {
 		});
 		const { router } = mount("/suga/bots");
 
-		const yours = await screen.findByRole("region", { name: "Yours" });
-		within(yours).getByText("You have no Personal Assistant");
-		fireEvent.click(within(yours).getByRole("button", { name: "New Personal Assistant" }));
+		fireEvent.click(await screen.findByRole("button", { name: "New Personal Assistant" }));
 
 		await waitFor(() =>
 			expect(router.state.location.pathname).toBe(`/suga/bots/${personalAssistant.handle}`),
@@ -834,9 +840,9 @@ describe("someone else's personal bot an administrator sees listed", () => {
 		const pin = await screen.findByRole("button", { name: `Unpin ${linear.name}` });
 		expect(pin.closest("a")).toBeNull();
 		expect(screen.queryByRole("button", { name: new RegExp(`Pin ${theirs.name}`) })).toBeNull();
-		expect(screen.getByRole("link", { name: theirs.name }).getAttribute("href")).toBe(
-			`/suga/bots/~${theirs.id}/settings`,
-		);
+		expect(
+			screen.getByRole("link", { name: new RegExp(`^${theirs.name}`) }).getAttribute("href"),
+		).toBe(`/suga/bots/~${theirs.id}/settings`);
 	});
 
 	it("opens the selected member's Personal Assistant settings even when assistants share its handle", async () => {
@@ -849,11 +855,11 @@ describe("someone else's personal bot an administrator sees listed", () => {
 		client.api.bots.list.mockReturnValue(Effect.succeed([assistant, personalAssistant]));
 		mount("/suga/bots");
 
-		fireEvent.click(await screen.findByRole("link", { name: assistant.name }));
+		fireEvent.click(await screen.findByRole("link", { name: new RegExp(`^${assistant.name}`) }));
 
-		await screen.findByRole("heading", { name: assistant.name });
+		const connectors = await screen.findByRole("link", { name: "Open connectors" });
 		expect(screen.queryByRole("textbox", { name: "Name" })).toBeNull();
-		fireEvent.click(screen.getByRole("link", { name: "Open connectors" }));
+		fireEvent.click(connectors);
 		await waitFor(() =>
 			expect(client.api.connectors.list).toHaveBeenCalledWith({
 				params: { projectId: assistant.defaultProjectId },
@@ -902,7 +908,7 @@ describe("a public project you're not in", () => {
 		);
 		mount("/suga/projects");
 
-		const group = await screen.findByRole("region", { name: "To join" });
+		const group = await screen.findByRole("list", { name: "To join" });
 		fireEvent.click(within(group).getByRole("button", { name: "Join Sales" }));
 
 		await screen.findByText("Could not join");
@@ -946,7 +952,10 @@ describe("a project's chats", () => {
 		);
 		const { router } = mount(`/suga/projects/${sales.slug}`);
 
-		await screen.findByText("What do you need help with?");
+		await screen.findByText(`Start a chat in ${sales.name}`);
+		await screen.findByRole("group", {
+			name: `${sam.name}. ${research.name}, ${triager.name} and ${linear.name}`,
+		});
 		await screen.findByText("Launch");
 		expect(router.state.location.pathname).toBe(`/suga/projects/${sales.slug}`);
 	});
@@ -1072,7 +1081,7 @@ describe("a project's chats", () => {
 		);
 		const { router } = mount(`/suga/projects/${sales.slug}`);
 
-		await screen.findByText("What do you need help with?");
+		await screen.findByText(`Start a chat in ${sales.name}`);
 		const composer = await screen.findByLabelText(`Message ${sales.name}`);
 		composer.textContent = "Plan the kickoff";
 		fireEvent.input(composer);
@@ -1806,10 +1815,8 @@ describe("creating a project", () => {
 		expect(screen.queryByRole("button", { name: "New project" })).toBeNull();
 	});
 
-	/** Opens New project, at the head of the projects rather than the sidebar's. */
 	async function openNewProject() {
-		const page = await screen.findByRole("main");
-		fireEvent.click(await within(page).findByRole("button", { name: "New project" }));
+		fireEvent.click(await listButton("New project"));
 	}
 
 	/** Chooses Customer Research to lead the project the dialog makes. */
@@ -1896,22 +1903,16 @@ describe("creating a project", () => {
 });
 
 describe("creating a bot", () => {
-	/** New bot at the head of the bots, rather than the sidebar's. */
-	async function newBotButton() {
-		const page = await screen.findByRole("main");
-		return within(page).findByRole("button", { name: "New bot" });
-	}
-
 	it("offers an editor the same New bot action as an admin", async () => {
 		mount("/suga/bots");
 
-		await newBotButton();
+		await listButton("New bot");
 		cleanup();
 
 		apiAnswers({ role: "editor" });
 		mount("/suga/bots");
 
-		await newBotButton();
+		await listButton("New bot");
 	});
 
 	it("keeps deleting projects to those allowed them", async () => {
@@ -1922,7 +1923,7 @@ describe("creating a bot", () => {
 
 		apiAnswers({ role: "viewer" });
 		mount(`/suga/projects/${projects[0]?.slug}/settings`);
-		await screen.findByRole("heading", { name: projects[0]?.name });
+		await screen.findByRole("heading", { name: "Settings" });
 
 		expect(screen.queryByRole("button", { name: "Delete project" })).toBeNull();
 	});
@@ -1939,7 +1940,7 @@ describe("creating a bot", () => {
 		};
 		client.api.bots.create.mockReturnValue(Effect.succeed(made));
 		const { router } = mount("/suga/bots");
-		(await newBotButton()).click();
+		(await listButton("New bot")).click();
 
 		const dialog = await screen.findByRole("dialog", { name: "New bot" });
 		fireEvent.change(within(dialog).getByLabelText("Name"), {
@@ -1977,7 +1978,7 @@ describe("creating a bot", () => {
 			Effect.fail(new Conflict({ message: userText`already exists` })),
 		);
 		mount("/suga/bots");
-		(await newBotButton()).click();
+		(await listButton("New bot")).click();
 
 		const dialog = await screen.findByRole("dialog", { name: "New bot" });
 		fireEvent.change(within(dialog).getByLabelText("Name"), {
@@ -2339,7 +2340,7 @@ describe("workspace settings", () => {
 	});
 
 	const openInviteMembersPanel = async () => {
-		fireEvent.click(await screen.findByRole("button", { name: "Invite members" }));
+		fireEvent.click(await listButton("Invite members"));
 		return screen.findByRole("dialog", { name: "Invite members" });
 	};
 
@@ -2679,7 +2680,7 @@ describe("settings, over the page they were opened on", () => {
 		const list = await screen.findByRole("navigation", { name: "Settings sections" });
 		fireEvent.click(await within(list).findByRole("link", { name: /^Members/ }));
 		const dialog = await screen.findByRole("dialog", { name: "Settings" });
-		await within(dialog).findByRole("heading", { name: "Members", level: 2 });
+		await within(dialog).findByRole("heading", { name: "Members" });
 
 		fireEvent.click(
 			within(within(dialog).getByRole("region", { name: "Settings" })).getByRole("link", {
@@ -2702,9 +2703,7 @@ describe("settings, over the page they were opened on", () => {
 		fireEvent.click(await within(dialog).findByRole("link", { name: new RegExp(juno.name) }));
 		await within(dialog).findByRole("heading", { name: juno.name });
 
-		// The member's page draws its own Back, which stands in for the frame's.
-		const pageBack = dialog.querySelector("[data-page-back]") as HTMLElement;
-		fireEvent.click(within(pageBack).getByRole("link", { name: "Back to Members" }));
+		fireEvent.click(within(dialog).getByRole("link", { name: "Back to Members" }));
 		await waitFor(() => expect(settingsOpenIn(router)).toBe("members"));
 		router.history.back();
 
@@ -2747,7 +2746,7 @@ describe("settings, over the page they were opened on", () => {
 			screenSize();
 			const { router } = mount(from);
 
-			await screen.findByRole("heading", { name: "Members", level: 2 });
+			await screen.findByRole("heading", { name: "Members" });
 			expect(router.state.location.href).toBe(address);
 		},
 	);
@@ -2759,7 +2758,7 @@ describe("settings on a phone", () => {
 		const you = await screen.findByRole("region", { name: "Settings" });
 
 		fireEvent.click(await within(you).findByRole("link", { name: /^Members/ }));
-		await screen.findByRole("heading", { name: "Members", level: 2 });
+		await screen.findByRole("heading", { name: "Members" });
 		expect(router.state.location.href).toBe("/suga/you?settings=members");
 		fireEvent.click(within(screen.getByRole("main")).getByRole("link", { name: "Back" }));
 
@@ -2817,37 +2816,97 @@ describe("settings on a phone", () => {
 });
 
 describe("the theme", () => {
-	// Chosen under your account, since it is yours rather than the workspace's.
-	it("is dark until something is chosen", async () => {
+	async function pickTheme(label: string, name: string) {
+		open(await screen.findByRole("combobox", { name: label }));
+		const option = await screen.findByRole("option", { name });
+		fireEvent.pointerDown(option, { pointerType: "mouse" });
+		fireEvent.click(option);
+	}
+
+	it("starts in light mode with Paper and Espresso selected", async () => {
 		onWideScreen();
 		mount("/suga/settings/account");
 
-		const theme = await screen.findByRole("radiogroup", { name: "Theme" });
-		expect(
-			within(theme).getByRole("radio", { name: "Dark" }).getAttribute("aria-checked") === "true",
-		).toBe(true);
-		expect(document.documentElement.classList.contains("dark")).toBe(true);
+		await screen.findByRole("radio", { name: "Light", checked: true });
+		expect(screen.getByRole("combobox", { name: "Light theme: Paper" }).textContent).toContain(
+			"Paper",
+		);
+		expect(screen.getByRole("combobox", { name: "Dark theme: Espresso" }).textContent).toContain(
+			"Espresso",
+		);
+		expect(document.documentElement.classList.contains("dark")).toBe(false);
+		expect(document.documentElement.dataset.theme).toBe("paper");
 	});
 
-	it("is chosen in settings, and remembered", async () => {
+	it("lets you choose either theme without changing modes", async () => {
 		onWideScreen();
 		mount("/suga/settings/account");
 
-		fireEvent.click(await screen.findByRole("radio", { name: "Light" }));
+		await pickTheme("Dark theme: Espresso", "Pine");
+		expect(localStorage.getItem("sugabots-dark-theme")).toBe("pine");
+		expect(document.documentElement.dataset.theme).toBe("paper");
 
-		await waitFor(() => expect(document.documentElement.classList.contains("dark")).toBe(false));
+		fireEvent.click(screen.getByRole("radio", { name: "Dark" }));
+		await waitFor(() => expect(document.documentElement.dataset.theme).toBe("pine"));
+		await pickTheme("Light theme: Paper", "Oat");
+		expect(localStorage.getItem("sugabots-light-theme")).toBe("oat");
+		expect(localStorage.getItem("sugabots-theme")).toBe("dark");
+		expect(document.documentElement.dataset.theme).toBe("pine");
+
+		fireEvent.click(screen.getByRole("radio", { name: "Light" }));
+		await waitFor(() => expect(document.documentElement.dataset.theme).toBe("oat"));
 		expect(localStorage.getItem("sugabots-theme")).toBe("light");
 	});
 
-	it("stores nothing when dark is chosen, because that is the default", async () => {
+	it("switches between saved themes as the system changes", async () => {
 		onWideScreen();
-		localStorage.setItem("sugabots-theme", "light");
+		const system = Object.assign(new EventTarget(), { matches: false });
+		const matchMedia = window.matchMedia;
+		vi.stubGlobal("matchMedia", (query: string) =>
+			query === "(prefers-color-scheme: dark)" ? system : matchMedia(query),
+		);
+		localStorage.setItem("sugabots-theme", "system");
+		localStorage.setItem("sugabots-light-theme", "pistachio");
+		localStorage.setItem("sugabots-dark-theme", "dusk");
 		mount("/suga/settings/account");
 
-		fireEvent.click(await screen.findByRole("radio", { name: "Dark" }));
+		await screen.findByRole("radio", { name: "System", checked: true });
+		expect(screen.getByRole("combobox", { name: "Light theme: Pistachio" }).textContent).toContain(
+			"Pistachio",
+		);
+		expect(screen.getByRole("combobox", { name: "Dark theme: Dusk" }).textContent).toContain(
+			"Dusk",
+		);
+		expect(document.documentElement.dataset.theme).toBe("pistachio");
 
-		await waitFor(() => expect(document.documentElement.classList.contains("dark")).toBe(true));
-		expect(localStorage.getItem("sugabots-theme")).toBeNull();
+		function setSystemDark(matches: boolean) {
+			act(() => {
+				system.matches = matches;
+				system.dispatchEvent(new Event("change"));
+			});
+		}
+
+		setSystemDark(true);
+		expect(document.documentElement.dataset.theme).toBe("dusk");
+		setSystemDark(false);
+		expect(document.documentElement.dataset.theme).toBe("pistachio");
+	});
+
+	it("follows changes from another tab without opening Account", async () => {
+		mount(linearPage);
+		await screen.findByRole("main");
+
+		function changeInAnotherTab(key: string, newValue: string) {
+			localStorage.setItem(key, newValue);
+			fireEvent(window, new StorageEvent("storage", { key, newValue }));
+		}
+
+		changeInAnotherTab("sugabots-light-theme", "oat");
+		expect(document.documentElement.dataset.theme).toBe("oat");
+		changeInAnotherTab("sugabots-theme", "dark");
+		expect(document.documentElement.dataset.theme).toBe("espresso");
+		changeInAnotherTab("sugabots-dark-theme", "pine");
+		expect(document.documentElement.dataset.theme).toBe("pine");
 	});
 });
 
@@ -2892,11 +2951,11 @@ describe("your account", () => {
 			/>
 		);
 		const { rerender } = render(signedInAs(sam));
-		await screen.findByRole("heading", { name: sam.name });
+		await screen.findByDisplayValue(sam.name);
 
 		rerender(signedInAs({ ...sam, name: "Samantha" }));
 
-		await screen.findByRole("heading", { name: "Samantha" });
+		await screen.findByDisplayValue("Samantha");
 	});
 
 	it("puts your name back, and says why, when the change is refused", async () => {
@@ -3034,7 +3093,7 @@ describe("project settings", () => {
 		);
 		mount(membersPage);
 
-		open(await screen.findByRole("button", { name: "Add members" }));
+		open(await listButton("Add members"));
 
 		await screen.findByRole("menuitem", {
 			name: "Everyone in the workspace is here.",
@@ -3055,7 +3114,7 @@ describe("project settings", () => {
 		cleanup();
 
 		mount(projectPage);
-		await screen.findByRole("heading", { name: suga.name });
+		await screen.findByRole("heading", { name: "Settings" });
 		expect(screen.queryByRole("button", { name: "Delete project" })).toBeNull();
 		expect(screen.queryByLabelText("Name")).toBeNull();
 	});

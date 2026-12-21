@@ -6,6 +6,7 @@ import {
 	type WrittenFile,
 } from "@sugabots/contracts";
 import type { FileImageIds } from "@sugabots/contracts/http";
+import { isApiFailure } from "@sugabots/sdk";
 import {
 	type QueryClient,
 	queryOptions,
@@ -14,6 +15,7 @@ import {
 	useQueryClient,
 } from "@tanstack/react-query";
 import { Effect, Stream } from "effect";
+import { useId } from "react";
 import { client } from "@/api.ts";
 
 /*
@@ -91,6 +93,12 @@ export function useRenameFile() {
 		mutationFn: ({ fileId, title }: { fileId: string; title: string }) =>
 			Effect.runPromise(client.api.files.rename({ params: { fileId }, payload: { title } })),
 		onSuccess: () => queries.invalidateQueries({ queryKey: ["files"] }),
+		// A file deleted since it was shown is refused as not found. Fetching it again before the
+		// refusal settles lets the page say the file is gone, instead of the rename failing over it.
+		onError: (failure) =>
+			isApiFailure(failure) && failure._tag === "NotFound"
+				? queries.invalidateQueries({ queryKey: ["files"] })
+				: undefined,
 	});
 }
 
@@ -178,6 +186,18 @@ export function downloadBlob(blob: Blob, title: string, extension: string) {
 }
 
 const DOWNLOAD_READ_MS = 60_000;
+
+/** Recheck the viewer and the lifetime of a forwarded address each time it opens. */
+export function useOpenPage(token: string) {
+	const open = useId();
+	return useQuery({
+		queryKey: ["open-page", token, open],
+		queryFn: ({ signal }) =>
+			Effect.runPromise(client.api.files.servePage({ payload: { token } }), { signal }),
+		staleTime: Number.POSITIVE_INFINITY,
+		gcTime: 0,
+	});
+}
 
 /** One version of one page a bot made. */
 export interface PageAt {

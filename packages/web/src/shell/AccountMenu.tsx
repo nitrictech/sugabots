@@ -1,6 +1,5 @@
 import type { Workspace } from "@sugabots/contracts";
 import { Link } from "@tanstack/react-router";
-import { cn } from "cn";
 import {
 	Check,
 	ChevronsUpDownIcon,
@@ -28,6 +27,7 @@ import {
 	DropdownMenuSubTrigger,
 	DropdownMenuTrigger,
 } from "@/ui/primitives/dropdown-menu.tsx";
+import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { initialOf } from "@/ui/primitives/initial.ts";
 import {
 	SidebarMenu,
@@ -69,6 +69,7 @@ export function AccountMenu({
 	const { isMobile } = useSidebar();
 	const [menuOpen, setMenuOpen] = useState(false);
 	const [aboutOpen, setAboutOpen] = useState(false);
+	const label = `Account: ${signedIn.name}`;
 	// Asks the API for the running version only once the menu or About is open.
 	const running = useRunningBuild(menuOpen || aboutOpen);
 	const environment = useMemo(() => describeEnvironment(navigator.userAgent), []);
@@ -77,18 +78,19 @@ export function AccountMenu({
 			<SidebarMenu>
 				<SidebarMenuItem>
 					<DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
-						<DropdownMenuTrigger
-							aria-label={`Account: ${signedIn.name}`}
-							render={
-								<SidebarMenuButton
-									size="lg"
-									className={cn("aria-expanded:bg-muted", inRail && "md:h-8 md:p-0")}
-								/>
-							}
-						>
-							<You signedIn={signedIn} />
-							<ChevronsUpDownIcon className="ml-auto size-4" />
-						</DropdownMenuTrigger>
+						{inRail ? (
+							<IconButton label={label} size="icon" side="top" render={<DropdownMenuTrigger />}>
+								<MemberAvatar member={signedIn} />
+							</IconButton>
+						) : (
+							<DropdownMenuTrigger
+								aria-label={label}
+								render={<SidebarMenuButton size="lg" className="aria-expanded:bg-muted" />}
+							>
+								<You signedIn={signedIn} />
+								<ChevronsUpDownIcon className="ml-auto size-4" />
+							</DropdownMenuTrigger>
+						)}
 						<DropdownMenuContent
 							className="w-fit"
 							side={isMobile ? "bottom" : "right"}

@@ -45,6 +45,7 @@ import {
 	projectMembersRoute,
 	projectSettingsRoute,
 } from "./routes/owner-settings.tsx";
+import { pageRoute } from "./routes/page.tsx";
 import {
 	projectChatRoute,
 	projectFileRoute,
@@ -88,6 +89,7 @@ import { workspaceSetupRoute } from "./routes/workspace-setup.tsx";
  *   /invite/$id              where invitations emailed before the move to /invitations land
  *   /connectors/oauth/return        where a connector's sign-in comes back
  *   /connectors/github/return       where installing a project's GitHub app comes back
+ *   /files/preview          an HTML page opened from its address
  *   /workspace-setup         setting up a workspace, the first or another
  *   /$workspace              the member's oldest Personal Assistant
  *   /$workspace/home         on a phone, Home: the Personal Assistants, projects and pinned bots
@@ -144,6 +146,7 @@ const routeTree = rootRoute.addChildren([
 	signInReturnRoute,
 	gitHubSetupReturnRoute,
 	workspaceSetupRoute,
+	pageRoute,
 	shellRoute.addChildren([
 		workspaceIndexRoute,
 		settingsRoute,

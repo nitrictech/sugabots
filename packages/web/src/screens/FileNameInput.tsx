@@ -2,7 +2,8 @@ import { MAX_FILE_TITLE_CHARACTERS } from "@sugabots/contracts";
 import { type RefObject, useId, useLayoutEffect, useRef } from "react";
 import { failureMessage } from "@/lib/failure.ts";
 import { useSaving } from "@/lib/saving.ts";
-import { Input } from "@/ui/primitives/input.tsx";
+import { HeaderTitle } from "@/ui/primitives/header-title.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
 
 export function FileNameInput({
 	initialTitle,
@@ -25,7 +26,8 @@ export function FileNameInput({
 
 	return (
 		<>
-			<Input
+			<HeaderTitle
+				variant="editing"
 				ref={input}
 				aria-label="File name"
 				aria-invalid={failure !== undefined || undefined}
@@ -34,7 +36,6 @@ export function FileNameInput({
 				maxLength={MAX_FILE_TITLE_CHARACTERS}
 				readOnly={pending}
 				enterKeyHint="done"
-				className="field-sizing-content w-auto min-w-20 max-w-full"
 				onChange={clearFailure}
 				onKeyDown={(event) => {
 					if (event.nativeEvent.isComposing || (event.key !== "Enter" && event.key !== "Escape"))
@@ -59,13 +60,16 @@ export function FileNameInput({
 				}}
 			/>
 			{failure !== undefined && (
-				<span
+				<Text
+					as="span"
 					id={failureMessageId}
 					role="alert"
-					className="block whitespace-normal text-xs text-destructive"
+					size="xs"
+					tone="destructive"
+					className="block whitespace-normal"
 				>
 					{failureMessage(failure)}
-				</span>
+				</Text>
 			)}
 		</>
 	);

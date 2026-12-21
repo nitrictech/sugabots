@@ -2,6 +2,7 @@ import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { chatReadsContracts } from "@sugabots/contracts/operations/chat-reads";
 import { Effect } from "effect";
 import { ChatFiles } from "../../chats/chats/chat-files.ts";
+import { recordTurnSources } from "../../chats/turns/turns.ts";
 import { approvalRule, proveApproved } from "../../proofs/approved.ts";
 import { named } from "../../proofs/proof.ts";
 import { proveReachesChatFile, proveReachesChatFileInChat } from "../../proofs/reaches-file.ts";
@@ -29,7 +30,10 @@ export const readChatFile = defineOperation(
 					approvedInput,
 					file,
 				);
-				return yield* files.readForTurn(reach, approved);
+				const result = yield* files.readForTurn(reach, approved);
+				// Even a refusal can describe the file's type or size.
+				yield* recordTurnSources(principal.value, { chats: [reach.chat] });
+				return result;
 			}),
 		);
 	},

@@ -41,7 +41,11 @@ describe("managing, restricting and briefing bots", () => {
 	const restricts = (principal: Principal, botId: string) =>
 		outcome(named(principal, botId, (p, b) => proveCanRestrictBot(p, b).pipe(Effect.asVoid)));
 	const briefs = (principal: Principal, botId: string) =>
-		outcome(named(principal, (p) => withBriefRecipient(p, botId, () => Effect.void)));
+		outcome(
+			named(principal, (p) =>
+				withBriefRecipient(p, { recipient: botId, forWrite: false }, () => Effect.void),
+			),
+		);
 
 	it("lets a member or their Personal Assistant act for them within member bounds", async () => {
 		const { a } = world;
@@ -149,7 +153,7 @@ describe("managing, restricting and briefing bots", () => {
 			expect(await restricts(await as.member(a.erin), b.bot.id)).toBe("ResourceHidden");
 		});
 
-		it("gives a bot an admin asker's power only in member bounds, and a run none", async () => {
+		it("never lets a bot exercise a workspace restriction", async () => {
 			const { a } = world;
 			const adminsBot = await as.botFor(a.admin, a.pub.id, a.chat);
 			const { principal: run } = await as.run(a.workspace, a.project, a.pub.id);
@@ -172,7 +176,7 @@ describe("managing, restricting and briefing bots", () => {
 		const cases = [
 			["owner of workspace", who.owner, a.helper.id, "ok"],
 			["admin", who.admin, a.helper.id, "ok"],
-			["admin's Personal Assistant", who.adminsAssistant, a.helper.id, "ok"],
+			["admin's Personal Assistant", who.adminsAssistant, a.helper.id, "ActionForbidden"],
 			["personal bot creator", who.ed, a.personal.id, "ok"],
 			["admin restricting a personal bot", who.admin, a.personal.id, "ok"],
 			["editor with reach", who.ed, a.helper.id, "ActionForbidden"],
@@ -181,7 +185,6 @@ describe("managing, restricting and briefing bots", () => {
 			["bot outside bounds", who.pubInOwnChats, a.helper.id, "ResourceHidden"],
 			["run outside bounds", who.run, (await seedBot(a.workspace)).id, "ResourceHidden"],
 			["webhook", who.webhook, a.helper.id, "ResourceHidden"],
-			["page address", who.page, a.helper.id, "ResourceHidden"],
 			["own Personal Assistant", who.ed, a.assistant.id, "ok"],
 			["admin restricting another member’s Personal Assistant", who.admin, a.assistant.id, "ok"],
 			[
@@ -224,7 +227,7 @@ describe("managing, restricting and briefing bots", () => {
 			const briefed = async (recipient: string) =>
 				runOnPostgres(
 					named(await as.botFor(a.ed, a.pub.id, a.chat), (principal) =>
-						withBriefRecipient(principal, recipient, (mayBrief) =>
+						withBriefRecipient(principal, { recipient, forWrite: false }, (mayBrief) =>
 							Effect.succeed(mayBrief.bot.value),
 						),
 					).pipe(Effect.catchTag("ResourceHidden", (hidden) => Effect.succeed(hidden._tag))),

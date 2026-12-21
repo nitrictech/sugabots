@@ -71,8 +71,6 @@ const PLUGIN_ANIMATION =
 // Product colors are limited to the exact classes and screens that use them.
 const ALLOWED_COLORS: Readonly<Record<string, ReadonlySet<string>>> = {
 	"packages/web/src/screens/ChatMessages.tsx": new Set([
-		"bg-indigo-600",
-		"text-white",
 		...[
 			"pink",
 			"blue",

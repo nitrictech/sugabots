@@ -3,13 +3,14 @@ title: Members and roles
 description: Who can join a workspace, and what its owner, admins, editors and viewers can do.
 ---
 
-Everyone in a workspace has a role: owner, admin, editor or viewer. The role decides
-what they can change. A bot's visibility and their project memberships decide what they can see.
+Signing up creates a user on the server. You become a member of a workspace
+when you create or join it. Your role in that workspace determines what
+you can change there. Each workspace has its own members and roles.
 
 ## Who gets in
 
-Whoever creates a workspace owns it. Anyone can sign up to a new server, so
-its first account can be made. After that, sign-up is closed and members arrive
+Whoever creates a workspace owns it. A new server accepts its first user
+without an invitation. After that, sign-up is closed and new users arrive
 by invitation, unless the server sets
 [`SIGNUP_MODE`](/docs/configuration#access) to `referral` or `open`.
 
@@ -27,16 +28,17 @@ Invitations expire after two days. Anyone who joins gets their own
 ### Referral links
 
 On a server whose `SIGNUP_MODE` is `referral`, everyone has a link that
-lets somebody new make an account. In **Settings**, open **General** under **You**, then find
-**Share your referral link**. Whoever signs up with it sets up a workspace of their own;
-it doesn't add them to yours.
+lets someone new sign up. In **Settings**, open **General** under **You**, then find
+**Share your referral link**. Whoever signs up with it sets up a workspace of
+their own. To join your workspace, they still need an invitation.
 
 The link keeps working until you choose **Reset link**, which replaces it and
 stops the old one working.
 
 ## Roles
 
-There are four. Pick one to see what it can do.
+This version has four workspace roles. Pick owner, admin, editor or viewer to
+see what each can do.
 
 <RoleMatrix />
 
@@ -58,22 +60,27 @@ talk to a personal bot and read its chats. The workspace's owner and admins
 can see that it exists, turn off its connectors and automations, or delete
 it.
 
-Each workspace has exactly one owner: whoever created it. The owner can do
+Each workspace has exactly one owner, initially its creator. The owner can do
 everything an admin can, and is the only one who can make someone an admin, stop
 them being one, or remove them.
 
 ## Leaving and removing
 
 Open a member in **Settings → Members** to change their role or remove them.
-Removing someone takes away their access to the workspace and every project in
-it. Their Personal Assistants and their chats are deleted, but the projects and
+Removing someone takes away their access to this workspace and its projects.
+They keep their server identity and membership in other workspaces.
+Their Personal Assistants and their chats are deleted, but the projects and
 other bots they made stay, and their personal bots' automations are turned off.
 
-Sugabots checks a member's access when a request, bot reply or automation run
-starts. If the member loses access after it starts, the work can finish, even
-if the bot was waiting for approval. New requests, replies, runs and approval
-decisions use the member's current access. If access was lost, live updates
-and open desktop views stop the next time Sugabots checks.
+If a bot reads Finance while answering you and you lose access before it
+finishes, Sugabots stops that reply and hides the unfinished work. This also
+applies while the bot waits for approval or retries. A reply about Marketing
+can still finish if it hasn’t used Finance. Earlier replies and messages
+you’ve already shared stay in the chats where they were delivered.
+
+An automation can still carry out an action you approved before leaving if
+the automation and its bot still have permission. Live updates and open
+desktop views stop the next time Sugabots checks access.
 
 The owner can't be removed or lose their role, and can't leave. To hand the
 workspace on, the owner opens another member in **Settings → Members** and makes

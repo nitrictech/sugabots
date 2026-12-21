@@ -1,4 +1,4 @@
-import { expect, fn } from "storybook/test";
+import { expect, fn, screen, waitFor } from "storybook/test";
 import preview from "#storybook/preview";
 import {
 	acmeRequest,
@@ -13,11 +13,6 @@ import {
 } from "./attachment-story-fixtures.test-support.ts";
 import { AttachmentChip } from "./ComposerAttachments.tsx";
 
-/*
- * A file attached in the composer, at size, on the message box's surface.
- * Pointing at one shows its name and how its upload stands; every chip keeps
- * its remove button.
- */
 const meta = preview.meta({
 	title: "Product/AttachmentChip",
 	component: AttachmentChip,
@@ -25,31 +20,40 @@ const meta = preview.meta({
 	args: { attachment: acmeRequest, onRemove: fn(), onRetry: fn() },
 	decorators: [
 		(Story) => (
-			<ul aria-label="Attached files" className="m-0 flex rounded-xl bg-popover p-4">
+			<ul aria-label="Attached files" className="flex">
 				<Story />
 			</ul>
 		),
 	],
 });
 
-/** An image uploading: its thumbnail faded until done, with a bar filling along the foot. */
+/** Upload progress stays visible beside the percentage. */
 export const ImageUploading = meta.story({
 	args: { attachment: pricingPageUploading },
 	play: async ({ canvas }) => {
 		await expect(canvas.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "64");
+		await expect(canvas.getByText("64%")).toBeVisible();
 	},
 });
 
-/** Another kind of file uploading: a file icon, with its extension as the badge. */
+/** Files without a preview keep their extension beside the shortened name. */
 export const FileUploading = meta.story({ args: { attachment: brandGuideUploading } });
 
-/** An image uploaded: the thumbnail is the image, cropped to fill. */
+/** In a new chat, files wait for the first message before uploading. */
+export const Queued = meta.story({
+	args: { attachment: { ...acmeRequest, upload: { state: "queued" } } },
+	play: async ({ canvas }) => {
+		await expect(canvas.getByText("Ready to send")).toBeVisible();
+		await expect(canvas.queryByRole("progressbar")).not.toBeInTheDocument();
+	},
+});
+
+/** The picture fills the tile without a caption. Remove still names the image. */
 export const ImageReady = meta.story({ args: { attachment: pricingPageReady } });
 
-/** A PDF uploaded: a page, badged in grey, since red is kept for errors. */
+/** A document shows its type, name and size. */
 export const PdfReady = meta.story({});
 
-/** A sheet uploaded: a ruled page, badged in green. */
 export const SheetReady = meta.story({ args: { attachment: pipelineSheet } });
 
 /** Too large to upload, which is checked first, so nothing was sent. Remove is all it offers. */
@@ -80,13 +84,16 @@ export const Refused = meta.story({
 	},
 });
 
-/**
- * A long name, cut from the middle so its end and extension stay readable.
- * Focusing the remove button shows the name and the button, as pointing does.
- */
+/** Hover the shortened name for the full filename. Tab goes straight to Remove. */
 export const LongName = meta.story({
 	args: { attachment: signedOrderForm },
 	play: async ({ args, canvas, userEvent }) => {
+		const name = canvas.getByText(/^northwind-labs/);
+		await userEvent.hover(name);
+		await waitFor(() =>
+			expect(screen.getByText("northwind-labs-signed-order-form.pdf")).toBeVisible(),
+		);
+		await userEvent.unhover(name);
 		await userEvent.tab();
 		const remove = canvas.getByRole("button", {
 			name: "Remove northwind-labs-signed-order-form.pdf",

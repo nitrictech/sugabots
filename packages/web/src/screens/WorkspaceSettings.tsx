@@ -11,14 +11,13 @@ import { useState } from "react";
 import { failureMessage } from "@/lib/failure.ts";
 import { settingsSectionLink } from "@/lib/links.ts";
 import { useLivelinessChoice } from "@/lib/liveliness.tsx";
-import { SETTINGS_BESIDE, useMediaQuery } from "@/lib/media.ts";
 import { gravatarUrl, memberInitials } from "@/lib/member-avatar.ts";
 import { formatCount } from "@/lib/name-list.ts";
 import { type SettingsLocation, sectionOf } from "@/lib/open-settings.ts";
 import { useProjects } from "@/lib/projects.ts";
 import { useReferralLink, useResetReferralLink } from "@/lib/referrals.ts";
 import { useSession, useSignOut, useUpdateName } from "@/lib/session.ts";
-import { type Theme, useTheme } from "@/lib/theme.ts";
+import { type ColorMode, darkThemes, lightThemes, useTheme } from "@/lib/theme.ts";
 import {
 	useDeleteWorkspace,
 	useMemberships,
@@ -37,6 +36,7 @@ import {
 	SettingsPage,
 	SettingsRow,
 	SettingsRowAlert,
+	SettingsSelectRow,
 } from "@/ui/patterns/settings-page.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { Avatar, AvatarFallback, AvatarImage } from "@/ui/primitives/avatar.tsx";
@@ -195,7 +195,7 @@ function GeneralSettings({
 
 	return (
 		<SettingsPage
-			title="General"
+			title="Workspace settings"
 			description={workspaceSummary(memberships?.length, projects?.length)}
 		>
 			<SettingsGroup>
@@ -254,9 +254,9 @@ function GeneralSettings({
 	);
 }
 
-const themes: readonly { value: Theme; label: string }[] = [
-	{ value: "dark", label: "Dark" },
+const modes: readonly { value: ColorMode; label: string }[] = [
 	{ value: "light", label: "Light" },
+	{ value: "dark", label: "Dark" },
 	{ value: "system", label: "System" },
 ];
 
@@ -276,21 +276,20 @@ function AccountSettings() {
 	const session = useSession();
 	const signOut = useSignOut();
 	const updateName = useUpdateName();
-	const [theme, setTheme] = useTheme();
+	const { mode, setMode, lightTheme, setLightTheme, darkTheme, setDarkTheme } = useTheme();
 	const [liveliness, setLiveliness] = useLivelinessChoice();
-	const openedFromCard = !useMediaQuery(SETTINGS_BESIDE);
 	const signedIn = session.member;
 	if (!signedIn) return null;
 
 	return (
 		<SettingsPage
+			title="Your settings"
 			hero={
 				<Avatar size="lg">
 					<AvatarImage src={signedIn.image ?? gravatarUrl(signedIn.email)} alt="" />
 					<AvatarFallback>{memberInitials(signedIn.name)}</AvatarFallback>
 				</Avatar>
 			}
-			title={signedIn.name}
 			description={<Text className="break-all">{signedIn.email}</Text>}
 		>
 			<SettingsGroup label="Account">
@@ -302,16 +301,28 @@ function AccountSettings() {
 					onCommit={(name) => updateName.mutateAsync(name)}
 				/>
 				{/* The side navigation already links to Notifications on wide screens. */}
-				{openedFromCard && (
-					<SettingsRow
-						label="Notifications"
-						chevron
-						render={<Link {...settingsSectionLink("notifications")} />}
-					/>
-				)}
+				<SettingsRow
+					label="Notifications"
+					chevron
+					render={<Link {...settingsSectionLink("notifications")} className="lg:hidden" />}
+				/>
 			</SettingsGroup>
 			<SettingsGroup label="Appearance">
-				<SettingsChoiceRow label="Theme" options={themes} value={theme} onChange={setTheme} />
+				<SettingsChoiceRow label="Mode" options={modes} value={mode} onChange={setMode} />
+				<SettingsSelectRow
+					className="ml-auto w-40"
+					label="Light theme"
+					options={lightThemes}
+					value={lightTheme}
+					onChange={setLightTheme}
+				/>
+				<SettingsSelectRow
+					className="ml-auto w-40"
+					label="Dark theme"
+					options={darkThemes}
+					value={darkTheme}
+					onChange={setDarkTheme}
+				/>
 				<SettingsChoiceRow
 					label="Bot face animations"
 					options={livelinessOptions}

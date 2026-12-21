@@ -327,7 +327,7 @@ function ModelPicker({
 	return (
 		<section aria-label="Model" className="flex min-h-0 flex-1 flex-col">
 			<div className="flex shrink-0 flex-col gap-4 px-5 pt-5 pb-3">
-				<Heading level={2} size="sm" className={HEADER_ROW}>
+				<Heading level={2} variant="section" className={HEADER_ROW}>
 					Model
 				</Heading>
 				<FilterField

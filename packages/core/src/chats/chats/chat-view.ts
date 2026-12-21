@@ -70,6 +70,7 @@ import { memberActing } from "../../proofs/facts.ts";
 import type { ChatColumns, ReachSet } from "../../proofs/reach-set.ts";
 import type { ReachesChat } from "../../proofs/reaches-chat.ts";
 import type { ReachesProject } from "../../proofs/reaches-project.ts";
+import { turnKeepsResults } from "../../proofs/runs-turn.ts";
 import type { CanReadWorkspace } from "../../proofs/workspace-permissions.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { stateWithPendingPause } from "../automations/automation.ts";
@@ -1199,7 +1200,7 @@ function selectApprovals(
 		.from(toolCall)
 		.innerJoin(asking, eq(asking.id, toolCall.chatId))
 		.innerJoin(chat, eq(chat.id, asking.rootChatId))
-		.innerJoin(turn, eq(turn.id, toolCall.turnId))
+		.innerJoin(turn, and(eq(turn.id, toolCall.turnId), turnKeepsResults()))
 		.innerJoin(bot, eq(bot.id, turn.botId))
 		.leftJoin(approver, eq(approver.id, toolCall.decidedById))
 		.leftJoin(computerProject, eq(computerProject.id, toolCall.approvalComputerProjectId))

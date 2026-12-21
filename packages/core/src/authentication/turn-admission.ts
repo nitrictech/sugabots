@@ -39,8 +39,8 @@ export const refreshTurnAdmission = (principal: Principal) =>
 
 export function freezeAdmission(admission: StoredTurnAdmission | null): TurnAdmission | null {
 	if (!admission) return null;
-	const { projectGrants, ...captured } = admission;
-	const projects = projectGrants ? { ...captured.projects, ...projectGrants } : captured.projects;
+	const { projectGrants, chatProjectBotIds } = admission;
+	const projects = projectGrants ? { ...admission.projects, ...projectGrants } : admission.projects;
 	for (const place of Object.values(projects)) {
 		const bot = place.project.defaultOf;
 		if (bot) {
@@ -51,6 +51,6 @@ export function freezeAdmission(admission: StoredTurnAdmission | null): TurnAdmi
 		Object.freeze(place);
 	}
 	Object.freeze(projects);
-	Object.freeze(captured.chatProjectBotIds);
-	return Object.freeze({ ...captured, projects });
+	Object.freeze(chatProjectBotIds);
+	return Object.freeze({ chatProjectBotIds, projects });
 }

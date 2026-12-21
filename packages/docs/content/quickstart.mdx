@@ -52,9 +52,9 @@ docker compose version
 
 2. Say hello
 
-   Open [http://localhost:3000](http://localhost:3000) and create your account.
-   You're the first one in, so the server is yours. Emails, such as your
-   verification link, are printed in the logs:
+   Open [http://localhost:3000](http://localhost:3000) and sign up. This makes you
+   the first user on the server. You'll create a workspace next.
+   To find emails such as your verification link, check the local logs.
 
    ```sh
    cd sugabots
@@ -62,6 +62,14 @@ docker compose version
    ```
 
 </Steps>
+
+<Careful title="Before inviting anyone">
+
+The default console email provider prints full emails in the logs, including
+verification and password-reset links. Keep these logs private and
+[set up email](/docs/deploy-with-docker#email) before sharing your server.
+
+</Careful>
 
 <Careful title="Keep .env safe">
 
@@ -105,5 +113,5 @@ run `docker compose up -d`.
 
 ## Next
 
-Your workspace is empty. [Set up your first workspace](/docs/first-workspace)
+[Create your first workspace](/docs/first-workspace)
 to connect a model and meet your first bot.

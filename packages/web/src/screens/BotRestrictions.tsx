@@ -3,7 +3,6 @@ import type { ReactNode } from "react";
 import { useAutomationActions, useRestrictableAutomations } from "@/lib/automations.ts";
 import { useConnectorActions, useRestrictableConnectors } from "@/lib/connectors.ts";
 import { failureMessage } from "@/lib/failure.ts";
-import { BotCrumb } from "@/shell/BotCrumb.tsx";
 import { Page } from "@/shell/Page.tsx";
 import { SettingsGroup, SettingsPage, SettingsRow } from "@/ui/patterns/settings-page.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
@@ -70,12 +69,10 @@ function Restrictions({
 	children: ReactNode;
 }) {
 	return (
-		<Page title={title} parent={<BotCrumb bot={bot} />} place={{ kind: "owner", owner: { bot } }}>
+		<Page title={title} place={{ kind: "owner", owner: { bot } }}>
 			<SettingsPage>
 				{error != null && <Alert variant="destructive">{failureMessage(error)}</Alert>}
-				<SettingsGroup label="Turn off" headingLevel={2}>
-					{children}
-				</SettingsGroup>
+				<SettingsGroup label="Turn off">{children}</SettingsGroup>
 			</SettingsPage>
 		</Page>
 	);

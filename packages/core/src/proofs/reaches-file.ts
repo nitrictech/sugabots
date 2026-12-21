@@ -12,14 +12,7 @@ import {
 } from "../database/schema.ts";
 import { isUuid } from "../ids/ids.ts";
 import type { Principal } from "../principal.ts";
-import {
-	decideReach,
-	type ProjectFacts,
-	type ReachedAs,
-	reachFacts,
-	useTurnAdmission,
-	whoActs,
-} from "./facts.ts";
+import { decideReach, type ProjectFacts, type ReachedAs, reachFacts, whoActs } from "./facts.ts";
 import type { IsMember } from "./is-member.ts";
 import { defineProof, type Named, type Proof } from "./proof.ts";
 import { proveReachesChat } from "./reaches-chat.ts";
@@ -68,7 +61,7 @@ export const proveReachesFile = <P, F>(principal: Named<P, Principal>, fileId: N
 			file: fileId,
 			chat: reached.chat,
 			workspace: reached.facts.project.workspace,
-			project: useTurnAdmission(principal.value, reached.facts).project,
+			project: reached.facts.project,
 			as: reached.as,
 		});
 		return proof;

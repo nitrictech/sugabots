@@ -42,9 +42,7 @@ function SettingsPreview({ children }: { children: ReactNode }) {
 	return (
 		<QueryClientProvider client={queryClient}>
 			<div className="flex min-h-screen flex-col bg-background">
-				<SettingsPage title="Web search" description="How bots look things up online.">
-					{children}
-				</SettingsPage>
+				<SettingsPage description="How bots look things up online.">{children}</SettingsPage>
 			</div>
 		</QueryClientProvider>
 	);

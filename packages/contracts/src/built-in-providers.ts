@@ -103,7 +103,7 @@ export const builtInProviders: readonly BuiltInProvider[] = [
 		dialect: "anthropic",
 		hosting: "remote",
 		credential: "api-key",
-		hint: "Claude models. Keys are issued at console.anthropic.com.",
+		hint: "Claude models. A Claude Pro or Max subscription cannot be used. An API key from console.anthropic.com is required.",
 		models: [],
 	},
 	{

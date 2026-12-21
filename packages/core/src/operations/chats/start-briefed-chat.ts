@@ -11,31 +11,35 @@ export const startBriefedChat = defineOperation(
 	chatsContracts["chats.startBriefedChat"],
 	(principal, input, call) =>
 		named(principal, call, input, (principal, call, approvedInput) =>
-			withBriefRecipient(principal, input.with, (mayBrief) =>
-				Effect.gen(function* () {
-					const resolvedTargets = {
-						bot: mayBrief.bot.value,
-						project: mayBrief.project,
-						briefBotName: mayBrief.name,
-						briefProjectName: mayBrief.projectName,
-					};
-					const decision = call.value.kind === "approvalCheck" ? call.value.forDecision : undefined;
-					if (
-						(!decision || sameResolvedTargets(decision.recordedTargets, resolvedTargets)) &&
-						mayBrief.model === null
-					)
-						return yield* new BotHasNoModel();
-					const approved = yield* proveApprovedAsResolved(
-						principal,
-						call,
-						approvalRule("chats.startBriefedChat"),
-						approvedInput,
-						resolvedTargets,
-						mayBrief.bot,
-					);
-					const chats = yield* Chats.Service;
-					return { chat: yield* chats.startBriefedChat(mayBrief, approved) };
-				}),
+			withBriefRecipient(
+				principal,
+				{ recipient: input.with, forWrite: call.value.kind === "toolCall" },
+				(mayBrief) =>
+					Effect.gen(function* () {
+						const resolvedTargets = {
+							bot: mayBrief.bot.value,
+							project: mayBrief.project,
+							briefBotName: mayBrief.name,
+							briefProjectName: mayBrief.projectName,
+						};
+						const decision =
+							call.value.kind === "approvalCheck" ? call.value.forDecision : undefined;
+						if (
+							(!decision || sameResolvedTargets(decision.recordedTargets, resolvedTargets)) &&
+							mayBrief.model === null
+						)
+							return yield* new BotHasNoModel();
+						const approved = yield* proveApprovedAsResolved(
+							principal,
+							call,
+							approvalRule("chats.startBriefedChat"),
+							approvedInput,
+							resolvedTargets,
+							mayBrief.bot,
+						);
+						const chats = yield* Chats.Service;
+						return { chat: yield* chats.startBriefedChat(mayBrief, approved) };
+					}),
 			),
 		),
 );

@@ -3,7 +3,6 @@ import { useState } from "react";
 import { expect, fn } from "storybook/test";
 import preview from "#storybook/preview";
 import { RowIcon, RowValue } from "@/ui/primitives/list-row.tsx";
-import { PageBackLink } from "@/ui/primitives/page-actions.tsx";
 import { Switch } from "@/ui/primitives/switch.tsx";
 import {
 	SettingsChoiceRow,
@@ -12,19 +11,37 @@ import {
 	SettingsPage,
 	SettingsRow,
 	SettingsRowAlert,
+	SettingsSelectRow,
 } from "./settings-page.tsx";
 
-function Theme() {
-	const [theme, setTheme] = useState<"dark" | "light" | "system">("dark");
+function Mode() {
+	const [mode, setMode] = useState<"dark" | "light" | "system">("light");
 	return (
 		<SettingsChoiceRow
-			label="Theme"
+			label="Mode"
+			value={mode}
+			onChange={setMode}
+			options={[
+				{ value: "light", label: "Light" },
+				{ value: "dark", label: "Dark" },
+				{ value: "system", label: "System" },
+			]}
+		/>
+	);
+}
+
+function LightTheme() {
+	const [theme, setTheme] = useState("paper");
+	return (
+		<SettingsSelectRow
+			label="Light theme"
+			className="ml-auto w-40"
 			value={theme}
 			onChange={setTheme}
 			options={[
-				{ value: "dark", label: "Dark" },
-				{ value: "light", label: "Light" },
-				{ value: "system", label: "System" },
+				{ value: "paper", label: "Paper" },
+				{ value: "oat", label: "Oat" },
+				{ value: "pistachio", label: "Pistachio" },
 			]}
 		/>
 	);
@@ -52,7 +69,8 @@ export const Hero = meta.story({
 				<SettingsRow label="Your access" trailing={<RowValue>Admin</RowValue>} />
 			</SettingsGroup>
 			<SettingsGroup label="Appearance">
-				<Theme />
+				<Mode />
+				<LightTheme />
 			</SettingsGroup>
 			<SettingsDanger
 				label="Delete workspace"
@@ -102,47 +120,10 @@ export const Listing = meta.story({
 	},
 });
 
-/**
- * A page opened from another, with its Back, beside the page it came from: on
- * a wide screen the Back sits above the title, so both titles are level and
- * moving between the pages doesn't move the title.
- */
-export const OpenedFromAnother = meta.story({
-	globals: { viewport: { value: "desktop", isRotated: false } },
-	render: () => (
-		<div className="flex">
-			<div className="flex-1">
-				<SettingsPage title="Models" description="What your bots think with.">
-					{null}
-				</SettingsPage>
-			</div>
-			<div className="flex-1">
-				<SettingsPage
-					back={<PageBackLink label="Models" onClick={fn()} />}
-					backOnWide
-					title="Default for new bots"
-					description="The model a new bot starts with."
-				>
-					{null}
-				</SettingsPage>
-			</div>
-		</div>
-	),
-	play: async ({ canvas }) => {
-		const page = canvas.getByRole("heading", { name: "Models" }).getBoundingClientRect();
-		const opened = canvas
-			.getByRole("heading", { name: "Default for new bots" })
-			.getBoundingClientRect();
-		const back = canvas.getByRole("button", { name: "Models" });
-		await expect(back.getBoundingClientRect().bottom).toBeLessThanOrEqual(opened.top);
-		await expect(opened.top).toBe(page.top);
-	},
-});
-
 /** RowAlert says why something failed as a row of the group, among its rows. */
 export const RowAlert = meta.story({
 	render: () => (
-		<SettingsPage title="Members">
+		<SettingsPage>
 			<SettingsGroup label="Role">
 				<SettingsRow label="Role" trailing={<RowValue>Editor</RowValue>} />
 				<SettingsRowAlert>The role could not be changed. Try again.</SettingsRowAlert>

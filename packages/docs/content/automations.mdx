@@ -38,6 +38,14 @@ tool call.
 Each run uses the project's lead bot when the run is queued. If you change the
 lead, the new lead handles runs queued after the change.
 
+<Careful title="Starting a paused automation">
+
+After two failures in a row, the automation pauses. In this version, choosing
+**Start a run** on a paused automation also turns its routines and triggers
+back on. Check the settings before starting it.
+
+</Careful>
+
 ## Make an automation
 
 An automation has:
@@ -84,8 +92,10 @@ of your choosing, or at several. Have a go:
 
 <RoutineBuilder />
 
-A routine you add in settings uses your browser's time zone and keeps it.
+A routine you add in settings starts in your browser's time zone.
 A routine a bot sets up in chat uses the workspace's time zone.
+Changing the workspace time zone also moves routines saved in the previous
+workspace zone. Check their times after a change.
 If Sugabots was down when a run was due, it
 does one catch-up run rather than all the missed ones, and an automation never
 runs twice at the same time.
@@ -134,7 +144,15 @@ webhook's **Source** and **Auth** say:
     password.
 
 The secret goes in a header, never in the address. A secret you make up needs at
-least 16 characters. A webhook with no secret is run by anyone who has its address.
+least 16 characters.
+
+<Careful title="Protect the webhook">
+
+With no secret, anyone with the address can start a run. That can use paid
+models and tools set to **Allowed**. Configure authentication before sharing
+the address.
+
+</Careful>
 
 For example, with **Bearer** auth:
 

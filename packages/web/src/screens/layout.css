@@ -3,20 +3,23 @@
  * and the patterns name.
  */
 
-/*
- * A page's phone action row is pulled up level with Back by the Back bar's
- * height under its top padding (the 44px Back and the 8px under it), and is
- * that tall, so it lines up with Back and takes no room of its own.
- */
-@utility overlay-back-bar {
-	margin-top: -52px;
-	height: 52px;
+/* The header starts at the sidebar and ends at the right edge of the centered page. */
+@utility max-w-page-header {
+	max-width: calc((100% + var(--container-3xl)) / 2);
+}
+/* Keep the column centered when the system draws a scrollbar beside it. */
+@utility scroll-gutter-centered {
+	scrollbar-gutter: stable both-edges;
 }
 
-/* An attachment tile on a phone, small enough for four across. */
-@utility size-attachment-tile-phone {
-	width: 72px;
-	height: 72px;
+/* Keep navigation responsive. Only slow requests need a visible loading state. */
+[data-page-loading] {
+	animation: wait-for-page 800ms step-end;
+}
+@keyframes wait-for-page {
+	from {
+		visibility: hidden;
+	}
 }
 
 /*
@@ -37,11 +40,11 @@
 @utility h-above-tab-bar {
 	height: calc(100% - var(--tab-bar-space, 0px));
 }
+@utility min-h-above-tab-bar {
+	min-height: calc(100% - var(--tab-bar-space, 0px));
+}
 @utility pb-tab-bar {
 	padding-bottom: var(--tab-bar-space, 0px);
-}
-@utility pb-tab-bar-offset-3 {
-	padding-bottom: calc(var(--tab-bar-space, 0px) + 0.75rem);
 }
 @utility w-chat-pane {
 	width: clamp(320px, var(--pane-width, 440px), calc(100% - 360px));
@@ -71,19 +74,12 @@
 	--bot-mono: initial;
 	--bot-tint: initial;
 }
-@utility max-w-attachment-preview {
-	max-width: calc(100% - 10px);
-}
 @utility max-w-composer-menu {
 	max-width: calc(100% - 12px);
 }
 /* A dialog body that scrolls, as shadcn's Dialog "Sticky Footer" example sizes it (its `max-h-[50vh]`). */
 @utility max-h-dialog-body {
 	max-height: 50vh;
-}
-/* The icon sidebar of shadcn's nested sidebars, as its sidebar-09 block sizes it (its `w-[calc(var(--sidebar-width-icon)+1px)]`). */
-@utility w-sidebar-icon-rail {
-	width: calc(var(--sidebar-width-icon) + 1px);
 }
 /* The height of New bot's editor and a bot's avatar editor, so moving between their steps does not resize them. */
 @utility h-avatar-editor {
