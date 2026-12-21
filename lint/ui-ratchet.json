@@ -165,14 +165,6 @@
 	"packages/web/src/screens/TimeZoneDialog.tsx": {
 		"import Note from @/ui/primitives/note.tsx": 1
 	},
-	"packages/web/src/screens/ToolCallValue.tsx": {
-		"<a>": 1,
-		"Button": 1
-	},
-	"packages/web/src/screens/activity.tsx": {
-		"CollapsibleContent": 2,
-		"CollapsibleTrigger": 8
-	},
 	"packages/web/src/screens/box-outlines.tsx": {
 		"<button>": 2,
 		"import Tip from @/ui/patterns/tip.tsx": 1

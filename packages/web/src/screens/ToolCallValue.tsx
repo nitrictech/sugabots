@@ -1,9 +1,13 @@
-import { ChevronDown } from "@nitric/suga-icons";
-import { cn } from "cn";
+import { ArrowUpRight, ChevronDown, ChevronUp } from "@nitric/suga-icons";
 import { type CSSProperties, useId, useLayoutEffect, useRef, useState } from "react";
 import { formatCount } from "@/lib/name-list.ts";
 import { wordsFromKey } from "@/lib/tool-names.ts";
 import { Button } from "@/ui/primitives/button.tsx";
+import { Item } from "@/ui/primitives/item.tsx";
+import { Stack } from "@/ui/primitives/layout.tsx";
+import { Separator } from "@/ui/primitives/separator.tsx";
+import { Surface } from "@/ui/primitives/surface.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
 
 /** Text longer than this, or on more than one line, is a block of its own rather than inline. */
 const INLINE_TEXT_CHARACTERS = 120;
@@ -26,7 +30,7 @@ const PREVIEW_HEIGHT_VARIABLE = { "--preview-height": `${PREVIEW_HEIGHT_PX}px` }
  * a list as its items. An object that only wraps a piece of text, such as
  * `{ text }`, is that text. Images a tool was shown are counted, not printed.
  * `otherArguments`, when the value is an input's main text, go under it. A
- * long one is a preview that scrolls within itself, with See more under it to
+ * long one is a preview that scrolls within itself, with Show more under it to
  * show the whole of it.
  */
 export function ToolCallValue({
@@ -54,48 +58,48 @@ export function ToolCallValue({
 	}, []);
 	const previewing = long && !open;
 	return (
-		<div className="flex min-w-0 flex-col items-start gap-1">
-			<div
-				id={bodyId}
-				style={PREVIEW_HEIGHT_VARIABLE}
-				className={cn(
-					"focus-ring-within w-full min-w-0 overflow-hidden rounded-md bg-secondary text-xs",
-					failed ? "text-destructive" : "text-foreground",
-				)}
-			>
+		<Stack align="start" gap={1}>
+			<Surface id={bodyId} variant="muted" radius="md" className="w-full min-w-0">
 				<section
 					aria-label={previewing ? "Tool value" : undefined}
 					tabIndex={previewing ? 0 : undefined}
+					style={PREVIEW_HEIGHT_VARIABLE}
 					className={
 						previewing ? "max-h-(--preview-height) overflow-y-auto overscroll-contain" : undefined
 					}
 				>
-					<div ref={content}>
-						<div className="px-3 py-2">
+					<div ref={content} className="px-3 py-2">
+						<Text
+							as="div"
+							size="xs"
+							leading="relaxed"
+							tone={failed ? "destructive" : "foreground"}
+							className="wrap-anywhere"
+						>
 							{text === undefined ? <Value value={value} depth={0} /> : <TextBlock text={text} />}
-						</div>
-						{otherArguments !== undefined && (
-							<div className="border-border border-t px-3 py-2">
-								<Value value={otherArguments} depth={0} />
-							</div>
-						)}
+							{otherArguments !== undefined && (
+								<>
+									<Separator className="my-2" />
+									<Value value={otherArguments} depth={0} />
+								</>
+							)}
+						</Text>
 					</div>
 				</section>
-			</div>
+			</Surface>
 			{long && (
 				<Button
 					variant="link"
-					size="xs"
+					size="sm"
 					aria-expanded={open}
 					aria-controls={bodyId}
 					onClick={() => setOpen(!open)}
-					className="gap-1 py-1"
 				>
 					{open ? "Show less" : "Show more"}
-					<ChevronDown aria-hidden className={cn("transition-transform", open && "rotate-180")} />
+					{open ? <ChevronUp aria-hidden /> : <ChevronDown aria-hidden />}
 				</Button>
 			)}
-		</div>
+		</Stack>
 	);
 }
 
@@ -110,10 +114,10 @@ function soleText(value: unknown): string | undefined {
 function Value({ value, depth }: { value: unknown; depth: number }) {
 	if (value === null || value === undefined) return <Empty />;
 	if (typeof value === "boolean") return <span>{value ? "Yes" : "No"}</span>;
-	if (typeof value === "string") return <Text text={value} />;
-	if (typeof value !== "object") return <span className="font-mono">{String(value)}</span>;
+	if (typeof value === "string") return <StringValue text={value} />;
+	if (typeof value !== "object") return <code>{String(value)}</code>;
 	if (depth >= NESTED_FIELDS_DEPTH) {
-		return <span className="break-all font-mono text-xs">{JSON.stringify(value)}</span>;
+		return <code>{JSON.stringify(value)}</code>;
 	}
 	if (Array.isArray(value)) return <Items items={value} depth={depth} />;
 	return <Fields fields={value as Record<string, unknown>} depth={depth} />;
@@ -123,11 +127,14 @@ function Fields({ fields, depth }: { fields: Record<string, unknown>; depth: num
 	const entries = Object.entries(fields);
 	if (entries.length === 0) return <Empty />;
 	return (
-		<dl className="m-0 grid min-w-0 grid-cols-fit-label gap-x-4 gap-y-1.5">
+		<dl className="m-0 grid min-w-0 grid-cols-capped-label gap-x-3 gap-y-1.5">
 			{entries.map(([key, value]) => (
-				<div key={key} className="contents">
-					<dt title={key} className="max-w-40 break-words text-muted-foreground">
-						{wordsFromKey(key)}
+				<div
+					key={key}
+					className={value !== null && typeof value === "object" ? "col-span-full" : "contents"}
+				>
+					<dt title={key}>
+						<Text tone="muted">{wordsFromKey(key)}</Text>
 					</dt>
 					<dd className="m-0 min-w-0">
 						{key === "images" && Array.isArray(value) ? (
@@ -147,32 +154,36 @@ function Items({ items, depth }: { items: readonly unknown[]; depth: number }) {
 	if (items.every(isShortScalar)) return <span>{items.map(String).join(", ")}</span>;
 	const hidden = items.length - SHOWN_ITEMS;
 	return (
-		<div className="flex min-w-0 flex-col">
-			<ol className="m-0 flex list-none flex-col divide-y divide-border p-0">
+		<Stack gap={1.5}>
+			<ol className="m-0 p-0">
 				{items.slice(0, SHOWN_ITEMS).map((item, index) => (
 					// biome-ignore lint/suspicious/noArrayIndexKey: a call's output never changes once it is shown.
-					<li key={index} className="min-w-0 py-1.5 first:pt-0 last:pb-0">
+					<li key={index} className="min-w-0">
+						{index > 0 && <Separator className="my-1.5" />}
 						<Value value={item} depth={depth + 1} />
 					</li>
 				))}
 			</ol>
-			{hidden > 0 && <span className="pt-1.5 text-muted-foreground">And {hidden} more</span>}
-		</div>
+			{hidden > 0 && <Text tone="muted">And {hidden} more</Text>}
+		</Stack>
 	);
 }
 
-function Text({ text }: { text: string }) {
+function StringValue({ text }: { text: string }) {
 	if (text.includes("\n") || text.length > INLINE_TEXT_CHARACTERS) {
 		return <TextBlock text={text} scrolls />;
 	}
 	if (/^https?:\/\/\S+$/.test(text)) {
 		return (
-			<a href={text} target="_blank" rel="noreferrer" className="break-all text-primary underline">
-				{text}
-			</a>
+			<Item size="xs" variant="outline" render={<a href={text} target="_blank" rel="noreferrer" />}>
+				<Text size="xs" className="min-w-0 flex-1 wrap-anywhere">
+					{text}
+				</Text>
+				<ArrowUpRight aria-hidden />
+			</Item>
 		);
 	}
-	return <span className="break-words">{text}</span>;
+	return text;
 }
 
 function TextBlock({ text, scrolls = false }: { text: string; scrolls?: boolean }) {
@@ -182,15 +193,13 @@ function TextBlock({ text, scrolls = false }: { text: string; scrolls?: boolean 
 			tabIndex={scrolls ? 0 : undefined}
 			className={scrolls ? "max-h-40 overflow-auto" : undefined}
 		>
-			<pre className="m-0 whitespace-pre-wrap break-words font-mono text-xs leading-relaxed">
-				{text}
-			</pre>
+			<pre className="m-0 wrap-anywhere whitespace-pre-wrap">{text}</pre>
 		</section>
 	);
 }
 
 function Empty() {
-	return <span className="text-muted-foreground">None</span>;
+	return <Text tone="muted">None</Text>;
 }
 
 function isShortScalar(value: unknown): boolean {
