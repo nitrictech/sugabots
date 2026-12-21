@@ -613,14 +613,12 @@ type ChatStart =
  * message; files are added once it has started. The bot's or project's list
  * shows each chat once it has.
  */
-export function useChatStarter(starting: { projectId: string }) {
+export function useChatStarter() {
 	const queries = useQueryClient();
 	const workspaceId = useWorkspace().workspace?.id;
 	const startChat = useMutation({
-		mutationFn: (payload: FirstChatMessage) =>
-			Effect.runPromise(
-				client.api.chats.startProjectChat({ params: { projectId: starting.projectId }, payload }),
-			),
+		mutationFn: ({ projectId, payload }: { projectId: string; payload: FirstChatMessage }) =>
+			Effect.runPromise(client.api.chats.startProjectChat({ params: { projectId }, payload })),
 		onSettled: () => queries.invalidateQueries({ queryKey: projectChatsKey(workspaceId) }),
 	});
 	/**
@@ -630,17 +628,21 @@ export function useChatStarter(starting: { projectId: string }) {
 	 * with the chat it started rather than starting a second.
 	 */
 	const unconfirmed = useRef<{ projectId: string; message: string; retryKey: string }>(undefined);
-	async function start(draft: string): Promise<ChatStart> {
+	async function start({
+		projectId,
+		draft,
+	}: {
+		projectId: string;
+		draft: string;
+	}): Promise<ChatStart> {
 		const message = draft.trim();
 		if (startChat.isPending || message === "") return { outcome: "notSent" };
 		const retried = unconfirmed.current;
 		const retryKey =
-			retried?.projectId === starting.projectId && retried.message === message
-				? retried.retryKey
-				: uuidv4();
-		unconfirmed.current = { projectId: starting.projectId, message, retryKey };
+			retried?.projectId === projectId && retried.message === message ? retried.retryKey : uuidv4();
+		unconfirmed.current = { projectId, message, retryKey };
 		try {
-			const chat = await startChat.mutateAsync({ retryKey, message });
+			const chat = await startChat.mutateAsync({ projectId, payload: { retryKey, message } });
 			unconfirmed.current = undefined;
 			return { outcome: "started", chat };
 		} catch {

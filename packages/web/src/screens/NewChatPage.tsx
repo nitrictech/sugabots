@@ -38,7 +38,7 @@ export function NewChatPage({
 	/** Why the draft can't be sent yet, said by the box, which keeps it until it can. */
 	held?: ReactNode;
 }) {
-	const chats = useChatStarter({ projectId: resourceProjectId(owner) });
+	const chats = useChatStarter();
 	const navigateToOwnerPage = useNavigateToOwnerPage();
 	const router = useRouter();
 	const [draft, setDraft] = useState("");
@@ -87,7 +87,7 @@ export function NewChatPage({
 	async function submit() {
 		setFailedDraft(undefined);
 		const sentFrom = historyEntryKey(router);
-		const started = await chats.start(draft);
+		const started = await chats.start({ projectId: resourceProjectId(owner), draft });
 		if (started.outcome === "refused") setFailedDraft(draft);
 		if (started.outcome !== "started") return;
 		// Somebody who went elsewhere while it started stays there; the chat is in its list.
