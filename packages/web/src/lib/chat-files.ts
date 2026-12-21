@@ -29,7 +29,7 @@ export class UploadInterrupted extends Error {
  * it refuses the file, or `UploadInterrupted` when there is no answer,
  * including when `signal` aborts it.
  */
-export function uploadChatFile({
+export function uploadAttachment({
 	projectId,
 	file,
 	onProgress,
@@ -90,7 +90,7 @@ export function chatFileUrl(chatId: string, fileId: string): string {
  * files a member can have waiting. Nothing waits on it, and a failure is left
  * alone: the API clears unsent uploads by itself after a day.
  */
-export function removeChatFile(projectId: string, fileId: string): void {
+export function removeUnsentAttachment(projectId: string, fileId: string): void {
 	Effect.runPromise(client.api.chats.removeFile({ params: { projectId, fileId } })).catch(() => {});
 }
 

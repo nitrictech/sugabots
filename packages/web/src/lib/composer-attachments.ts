@@ -11,7 +11,7 @@ import { isApiFailure } from "@sugabots/sdk";
 import { Option, Schema } from "effect";
 import { useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { v4 as uuidv4 } from "uuid";
-import { removeChatFile, UploadInterrupted, uploadChatFile } from "@/lib/chat-files.ts";
+import { removeUnsentAttachment, UploadInterrupted, uploadAttachment } from "@/lib/chat-files.ts";
 import { readDraftFiles, type SavedFile, writeDraftFiles } from "@/lib/draft-files.ts";
 
 /** Where a file attached in the composer has got to. */
@@ -81,6 +81,7 @@ export function sendReadiness(items: readonly ComposerAttachment[]): SendReadine
 	return failed === 0 && uploading === 0 ? { ready: true } : { ready: false, failed, uploading };
 }
 
+/** Whether Send is available: every file has uploaded, and there is text or a file to send. */
 export function canSend(draftText: string, items: readonly ComposerAttachment[]): boolean {
 	return sendReadiness(items).ready && (draftText.trim() !== "" || items.length > 0);
 }
@@ -166,7 +167,7 @@ export function useComposerAttachments(projectId: string | undefined, draftKey?:
 		followUpload(key, pending);
 		setUpload(key, { state: "uploading", progress: 0 });
 		const signal = pending.controller.signal;
-		void uploadChatFile({
+		void uploadAttachment({
 			projectId,
 			file,
 			signal,
@@ -179,7 +180,7 @@ export function useComposerAttachments(projectId: string | undefined, draftKey?:
 			(uploaded) => {
 				backgroundUploads.delete(key);
 				if (signal.aborted) {
-					removeChatFile(projectId, uploaded.id);
+					removeUnsentAttachment(projectId, uploaded.id);
 					return;
 				}
 				if (pending.update) {
@@ -192,7 +193,7 @@ export function useComposerAttachments(projectId: string | undefined, draftKey?:
 							draftKey,
 							saved.map((file) => (file.key === key ? { ...file, uploaded } : file)),
 						);
-					} else removeChatFile(projectId, uploaded.id);
+					} else removeUnsentAttachment(projectId, uploaded.id);
 				}
 			},
 			(failure: unknown) => {
@@ -223,7 +224,7 @@ export function useComposerAttachments(projectId: string | undefined, draftKey?:
 		inFlight.current.get(key)?.controller.abort();
 		inFlight.current.delete(key);
 		if (item.upload.state === "uploaded" && projectId)
-			removeChatFile(projectId, item.upload.attachment.id);
+			removeUnsentAttachment(projectId, item.upload.attachment.id);
 		setLeftOut(0);
 		commit((items) => items.filter((candidate) => candidate.key !== key));
 	}
@@ -270,7 +271,7 @@ export function useComposerAttachments(projectId: string | undefined, draftKey?:
 				if (openDraft.current !== takenFrom) {
 					if (!draftKey)
 						for (const fileId of uploadedFileIds(taken))
-							removeChatFile(takenFrom.projectId, fileId);
+							removeUnsentAttachment(takenFrom.projectId, fileId);
 					return;
 				}
 				const missing = missingUploads(sendFailure, taken);
@@ -299,7 +300,8 @@ export function useComposerAttachments(projectId: string | undefined, draftKey?:
 			}
 			pendingUploads.clear();
 			if (!draftKey && projectId) {
-				for (const fileId of uploadedFileIds(current.current)) removeChatFile(projectId, fileId);
+				for (const fileId of uploadedFileIds(current.current))
+					removeUnsentAttachment(projectId, fileId);
 			}
 		};
 	}, [projectId, draftKey]);

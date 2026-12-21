@@ -594,11 +594,17 @@ export function useSendMessage(chatId: string, signedIn: CurrentUser) {
 	});
 }
 
+/** What a new chat's composer says when its first message was refused or not answered. */
 export const CHAT_NOT_STARTED = "Couldn't send your message. Your draft is still here.";
 
 /** The line under "Chat not found". */
 export const CHAT_NOT_FOUND_REASON = "It may have been deleted, or you don't have access to it.";
 
+/**
+ * How starting a chat from a draft went: started; refused, with the API's
+ * failure or a timeout; or not sent, because a start is already on its way or
+ * the draft has nothing ready to send.
+ */
 type ChatStart =
 	| { outcome: "started"; chatId: string }
 	| { outcome: "refused"; failure: unknown }

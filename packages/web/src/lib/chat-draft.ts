@@ -8,6 +8,8 @@ import { readStored, readStoredJson, writeStored } from "@/lib/browser-storage.t
  * so it survives switching chats, projects, or reloading. A blank draft removes
  * its key, so only chats with something waiting to be sent take up room. Two
  * tabs on the same chat do not sync; whichever wrote last is what comes back.
+ * While `chatId` is undefined, as while a new chat's draft is held, the text is
+ * kept in memory only.
  */
 export function useChatDraft(
 	memberId: string,
@@ -18,8 +20,8 @@ export function useChatDraft(
 	const [previousKey, setPreviousKey] = useState(key);
 	if (key !== previousKey) {
 		setPreviousKey(key);
-		// If the selected bot disappeared, hold the text until the member picks
-		// a replacement. Never overwrite a draft already saved for that bot.
+		// A draft already saved in the new place wins. Text kept in memory while
+		// there was no place moves to the new one; text from another chat does not.
 		if (key) setDraft(readStored(key) ?? (previousKey ? "" : draft));
 	}
 

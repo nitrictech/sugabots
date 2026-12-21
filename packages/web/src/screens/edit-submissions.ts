@@ -5,7 +5,7 @@ import { useEffectEvent, useLayoutEffect, useSyncExternalStore } from "react";
 import { client } from "@/api.ts";
 import { readStoredJson, writeStored } from "@/lib/browser-storage.ts";
 import { settleFileDraftChat, type useFileChatDraft } from "@/lib/chat-draft.ts";
-import { removeChatFile } from "@/lib/chat-files.ts";
+import { removeUnsentAttachment } from "@/lib/chat-files.ts";
 import { isFileGoneRefusal } from "@/lib/composer-attachments.ts";
 import { failureMessage } from "@/lib/failure.ts";
 
@@ -109,7 +109,8 @@ export function useEditSubmissions(
 			const entry = entries.find((entry) => entry.payload.retryKey === retryKey);
 			if (!entry?.error) return;
 			if (entry.uploadProjectId) {
-				for (const id of entry.payload.attachments ?? []) removeChatFile(entry.uploadProjectId, id);
+				for (const id of entry.payload.attachments ?? [])
+					removeUnsentAttachment(entry.uploadProjectId, id);
 			}
 			replace(retryKey);
 		},
