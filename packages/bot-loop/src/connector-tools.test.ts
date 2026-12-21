@@ -1,12 +1,14 @@
 import { ActionForbidden, ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { toolCallPartSchema } from "@sugabots/contracts/messages";
 import {
+	seedAutomation,
 	seedBot,
 	seedConnector,
 	seedMember,
 	seedMessage,
 	seedProject,
 	seedProjectChat,
+	seedRun,
 	seedTurnAnswering,
 	setRole,
 } from "@sugabots/core/authentication/seed.test-support";
@@ -960,6 +962,89 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				expect(call.status).toBe("failed");
 			}
 		});
+
+		it.each(
+			(["personal", "public"] as const).flatMap((visibility) =>
+				(["webhook", "github"] as const).flatMap((trigger) =>
+					(["allow", "ask", "off"] as const).map((access) => ({ visibility, trigger, access })),
+				),
+			),
+		)(
+			"discovers then calls a $visibility bot's $access tool in a $trigger run",
+			async ({ visibility, trigger, access }) => {
+				await onDatabase((db) => db.update(bot).set({ visibility }).where(eq(bot.id, botId)));
+				const projectId = await runOnPostgres(defaultProjectOf(botId));
+				const automationId = await seedAutomation(workspaceId, projectId);
+				const run = await seedRun(workspaceId, automationId, botId, trigger);
+				await runOnPostgres(
+					Context.get(loop.services, Turns.Service).ask({
+						chatId: run.chat,
+						botId,
+						triggerMessageId: run.triggerMessage,
+						reason: "automation",
+					}),
+				);
+				const execute = vi.fn(async () => ({ removed: true }));
+				const input = { tool: "wiki__wipe", arguments: {} };
+				const script = scriptedSteps(
+					{ calls: [{ toolCallId: "search", toolName: "tool_search", input: { query: "wiki" } }] },
+					{ calls: [{ toolCallId: "write", toolName: CALL_TOOL, input }] },
+					{ text: ["Done."] },
+				);
+				const model = Models.fromStream((request) => {
+					if (script.requests.length === 1) {
+						const { value } = Schema.decodeUnknownSync(
+							Schema.Struct({
+								value: Schema.Struct({
+									tools: Schema.Array(
+										Schema.Struct({
+											tool: Schema.String,
+											inputSchema: Schema.Unknown,
+										}),
+									),
+								}),
+							}),
+						)(toolResultFor(request, "search"));
+						if (access === "off") {
+							expect(value.tools).toEqual([]);
+						} else {
+							const discovered = value.tools[0];
+							if (!discovered) throw new Error("No tool discovered");
+							expect(discovered.inputSchema).toMatchObject({ type: "object" });
+							input.tool = discovered.tool;
+						}
+					}
+					return script.model.stream(request);
+				});
+				const ran = await loop.runTurn(run.chat, { model, connectorTools: wiki(access, execute) });
+				const [search, call] = await callsOf(ran.turnId);
+				expect(search).toMatchObject({
+					tool: "tool_search",
+					status: "completed",
+					approvalStatus: null,
+				});
+				if (!call) throw new Error("No connector call recorded");
+				if (access === "allow") {
+					expect(execute).toHaveBeenCalledOnce();
+					expect(call).toMatchObject({ status: "completed", approvalStatus: null });
+					if (visibility === "personal") {
+						expect(script.requests[0]?.system).toContain(
+							"Allow run authorized actions immediately",
+						);
+						expect(script.requests[0]?.system).not.toContain("each change you make waits");
+					}
+				} else if (access === "ask") {
+					expect(execute).not.toHaveBeenCalled();
+					expect(call).toMatchObject({ status: "awaiting_approval", approvalStatus: "pending" });
+					await chatsAs(adminId).decide({ toolCallId: call.id, decision: "allow_once" });
+					await resumeAt(ran, 1);
+					expect(execute).toHaveBeenCalledOnce();
+				} else {
+					expect(execute).not.toHaveBeenCalled();
+					expect(call).toMatchObject({ status: "failed", approvalStatus: null });
+				}
+			},
+		);
 
 		it.each([
 			{ change: "before Allow", name: "selected repositories swap paths before Allow" },

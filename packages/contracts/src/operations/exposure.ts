@@ -46,9 +46,12 @@ export type HttpDecision =
 
 /**
  * When a bot's call waits for an approver before it runs. A personal bot's
- * call waits for its creator wherever its tool's `personalBotAsks` says so,
- * and so does every call in its runs that a webhook or GitHub event started,
- * whatever this says.
+ * call normally waits for its creator where `personalBotAsks` says so, and
+ * calls in its webhook or GitHub runs normally wait too. Connector calls
+ * instead follow tool access; authorized catalog discovery needs no prompt.
+ * Creating or editing files in a Personal bot's own chats, and reading files
+ * it may edit there, need no extra prompt. File authority still confines runs
+ * to editing their own files and keeps sharing separate.
  *
  * - `never`: it runs at once.
  * - `always`: it waits for an approver. `turn`: by the turn's rule, its
@@ -94,11 +97,10 @@ export type OfferedIn = "everywhere" | "chatBounds" | "ownChats" | "memberBounds
  * A tool offered in `chatBounds` or `ownChats` manages a project for the
  * asker, so it always waits for the asker's approval.
  *
- * `personalBotAsks` says whether a personal bot's call waits for its creator,
- * since it acts across everything its creator reaches, and so does a call in
- * a turn a personal bot's brief started. It is the tool's approval policy, set
- * apart from the contract's `changes`, which says only whether the operation
- * writes something.
+ * `personalBotAsks` adds an approval requirement for a Personal bot or a
+ * turn briefed by one, subject to the exceptions described in `Approval`.
+ * It is separate from `changes`, which only records whether the operation
+ * writes something. Connector calls follow `byToolAccess`, not write hints.
  */
 export type BotLoopDecision =
 	| {

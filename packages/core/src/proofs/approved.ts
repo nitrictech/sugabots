@@ -27,9 +27,12 @@ import {
 	sameResolvedTargets,
 } from "../operations/operation.ts";
 import type { Principal } from "../principal.ts";
+import { proveCanChangeFile } from "./can-change-file.ts";
 import type { CanUseChatComputer } from "./can-use-computer.ts";
 import { type CanUseConnector, connectorApprovalNeedsRefresh } from "./can-use-connector.ts";
-import { defineProof, type Named, type Proof } from "./proof.ts";
+import { defineProof, type Named, named, type Proof } from "./proof.ts";
+import { proveReachesChat } from "./reaches-chat.ts";
+import { proveReachesFile } from "./reaches-file.ts";
 import { toolIsOn, toolSwitchedOff, toolSwitchFor } from "./tool-switches.ts";
 
 export type ApprovedOperation =
@@ -385,7 +388,27 @@ const proveApproval = <
 		if (acting._tag === "UserSession") return approved(null);
 		const facts = yield* query((db) => turnFacts(db, acting.turn));
 		if (!facts) return yield* Effect.fail(new ApprovalRefused());
-		const need = approvalNeed(facts, rule, connectorUse);
+		let need = approvalNeed(facts, rule, connectorUse);
+		if (
+			asksBeforeAllTools(facts) &&
+			rule.operation === "files.readWritten" &&
+			facts.personalBotCreator !== null &&
+			facts.inOwnChats
+		) {
+			// Reading before an edit needs no extra prompt only where the edit
+			// itself is authorized. Reuse its prover, including the run-file boundary.
+			const canChange = yield* named(acting.chat, (chat) =>
+				Effect.gen(function* () {
+					const working = yield* proveReachesChat(principal, chat);
+					const reach = yield* proveReachesFile(principal, targets[0]);
+					return yield* proveCanChangeFile(working, reach);
+				}).pipe(
+					Effect.as(true),
+					Effect.orElseSucceed(() => false),
+				),
+			);
+			need = canChange ? "nothing" : "approver";
+		}
 		if (need === "refused") return yield* Effect.fail(new ApprovalRefused());
 		if (call.kind !== "toolCall" || !isUuid(call.toolCall))
 			return need === "nothing" && !connectorUse ? approved(null) : yield* new ApprovalNeeded();
@@ -538,6 +561,8 @@ function matchesApprovalTargets(
 /**
  * Connector access applies to both bot types, including external runs and
  * briefs. These choices restrict an authorized call; they grant no authority.
+ * Private file reads defer their target-dependent approval check to
+ * proveApproval, before the file service runs.
  */
 export function approvalNeed(
 	facts: TurnFacts,
@@ -548,12 +573,17 @@ export function approvalNeed(
 		if (!connectorUse || connectorUse.access === "off") return "refused";
 		return connectorUse.access === "ask" ? "approver" : "nothing";
 	}
-	// CanChangeFile confines these edits to this project. Sharing and work in
-	// another project still need their own authority.
+	// Discovery exposes only the authorized catalog, not a connector action.
+	if (rule.operation === "connectors.searchTools") return "nothing";
+	// CanChangeFile confines edits to this project. Read approval is deferred
+	// to proveApproval, which checks the same permission for the named file.
+	// Sharing and work in another project still need their own authority.
 	if (
 		facts.personalBotCreator !== null &&
 		facts.inOwnChats &&
-		(rule.operation === "files.write" || rule.operation === "files.edit")
+		(rule.operation === "files.write" ||
+			rule.operation === "files.edit" ||
+			rule.operation === "files.readWritten")
 	)
 		return "nothing";
 	if (

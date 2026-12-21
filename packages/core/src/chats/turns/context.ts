@@ -462,7 +462,7 @@ const BROWSE_NATURALLY = [
 
 /** What a personal bot is told of the permissions it works with. */
 const ACTS_FOR_CREATOR =
-	"You work with their permissions, across everything they can reach, and each change you make waits for their approval.";
+	"You work within their permissions and this turn's bounds. Connector tools set to Allow run authorized actions immediately, including external changes; Ask waits for a decision on the exact call, and Deny blocks it. Creating or editing files in your own chats, and reading files you may edit there, need no extra access prompt. In an automation, edits are limited to its own run's files. Sharing and work in another project require their own authority. Other tools keep their approval requirements; do not treat a tool call as a proposal that always waits for review.";
 
 /** Who can talk to the bot and read its instructions. */
 function whoReachesYou(context: TurnContext): string {

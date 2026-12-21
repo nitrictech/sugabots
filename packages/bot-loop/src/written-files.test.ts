@@ -32,7 +32,7 @@ import { asMember } from "@sugabots/core/operations/chats/testing";
 import { Models } from "@sugabots/core/providers/models/models";
 import { DisplayName } from "@sugabots/errors";
 import { and, eq } from "drizzle-orm";
-import { Context } from "effect";
+import { Context, Schema } from "effect";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { botLoopOnPostgres, callsOf, scriptedSteps, toolResultFor } from "./testing.ts";
 
@@ -329,39 +329,80 @@ describe.skipIf(!process.env.DATABASE_URL)("written file tools, against Postgres
 		},
 	);
 
-	it("edits a routine run's own report without approval", async () => {
-		const runChat = await queueRun(defaultProject, "routine");
-		const report = await runOnPostgres(
-			Files.seedWrittenFile(
-				{ chatId: runChat, botId },
-				{ kind: "markdown", title: "Report", content: "# Draft" },
-			),
-		);
-		const { model, requests } = scriptedSteps(
-			{
-				calls: [
-					{
-						toolCallId: "edit-report",
-						toolName: FILE_EDIT_TOOL,
-						input: { fileId: report.id, baseVersion: 1, oldText: "Draft", newText: "Final" },
-					},
-				],
-			},
-			{ text: ["Done."] },
-		);
-		const ran = await loop.runTurn(runChat, { model });
+	it.each(
+		(["personal", "public"] as const).flatMap((visibility) =>
+			(["routine", "webhook", "github"] as const).map((trigger) => ({ visibility, trigger })),
+		),
+	)(
+		"reads then edits a $visibility bot's own $trigger run file without approval",
+		async ({ visibility, trigger }) => {
+			await onDatabase((db) => db.update(bot).set({ visibility }).where(eq(bot.id, botId)));
+			const runChat = await queueRun(defaultProject, trigger);
+			const report = await runOnPostgres(
+				Files.seedWrittenFile(
+					{ chatId: runChat, botId },
+					{ kind: "markdown", title: "Report", content: "# Draft" },
+				),
+			);
+			const editInput = { fileId: report.id, baseVersion: 0, oldText: "", newText: "# Final" };
+			const script = scriptedSteps(
+				{ calls: [{ toolCallId: "read", toolName: FILE_READ_TOOL, input: { fileId: report.id } }] },
+				{ calls: [{ toolCallId: "edit", toolName: FILE_EDIT_TOOL, input: editInput }] },
+				{ text: ["Done."] },
+			);
+			const model = Models.fromStream((request) => {
+				if (script.requests.length === 1) {
+					const { value } = Schema.decodeUnknownSync(
+						Schema.Struct({
+							value: Schema.Struct({ version: Schema.Int, content: Schema.String }),
+						}),
+					)(toolResultFor(request, "read"));
+					editInput.baseVersion = value.version;
+					editInput.oldText = value.content;
+				}
+				return script.model.stream(request);
+			});
+			const ran = await loop.runTurn(runChat, { model });
 
-		expect(requests[0]?.tools).toHaveProperty(FILE_EDIT_TOOL);
-		expect(await callsOf(ran.turnId)).toMatchObject([
-			{
-				tool: FILE_EDIT_TOOL,
-				status: "completed",
-				approvalStatus: null,
-				output: { fileId: report.id, version: 2 },
-			},
-		]);
-		expect((await chatsAs(adminId).files.getVersion(report.id, 2)).content).toBe("# Final");
-	});
+			expect(ran.outcomes.at(-1)).toMatchObject({ _tag: "Finished" });
+			expect(await callsOf(ran.turnId)).toMatchObject([
+				{ tool: FILE_READ_TOOL, status: "completed", approvalStatus: null },
+				{
+					tool: FILE_EDIT_TOOL,
+					status: "completed",
+					approvalStatus: null,
+					output: { fileId: report.id, version: 2 },
+				},
+			]);
+			expect((await chatsAs(adminId).files.getVersion(report.id, 2)).content).toBe("# Final");
+		},
+	);
+
+	it.each(["webhook", "github"] as const)(
+		"still asks before reading a file outside a Personal bot's %s run",
+		async (trigger) => {
+			await makePersonalAssistant();
+			const report = await runOnPostgres(
+				Files.seedWrittenFile(
+					{ chatId, botId },
+					{ kind: "markdown", title: "Other work", content: "Outside this run" },
+				),
+			);
+			const runChat = await queueRun(defaultProject, trigger);
+			const { model } = scriptedSteps({
+				calls: [{ toolCallId: "read", toolName: FILE_READ_TOOL, input: { fileId: report.id } }],
+			});
+			const ran = await loop.runTurn(runChat, { model });
+			expect(await callsOf(ran.turnId)).toMatchObject([
+				{
+					tool: FILE_READ_TOOL,
+					status: "awaiting_approval",
+					approvalStatus: "pending",
+					output: null,
+				},
+			]);
+		},
+	);
 
 	it.each(["ordinary bot", "Personal Assistant"])(
 		"refuses a GitHub run's cross-chat file changes for a %s",
