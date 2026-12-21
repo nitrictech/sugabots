@@ -623,6 +623,24 @@ describe("coming back from a connector sign-in", () => {
 		expect(router.state.location.href).toBe(connectorsPage);
 	});
 
+	it("opens that bot's Connectors when its handle names one of the member's own bots for them", async () => {
+		serveConnectors(wiki);
+		const sharing = { ...linear, address: `~${linear.id}` };
+		const own = {
+			...triager,
+			handle: linear.handle,
+			address: linear.handle,
+			visibility: "personal" as const,
+		};
+		client.api.bots.list.mockReturnValue(Effect.succeed([sharing, own]));
+		const { router } = mount(
+			`/connectors/oauth/return?workspace=${project.workspaceId}&project=${linear.defaultProjectId}`,
+		);
+
+		await screen.findByRole("listitem", { name: "Wiki" });
+		expect(router.state.location.href).toBe(`/suga/bots/~${linear.id}/connectors`);
+	});
+
 	it("says once why a sign-in for a bot did not finish", async () => {
 		serveConnectors(wiki);
 		const { router } = mount(

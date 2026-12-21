@@ -172,7 +172,7 @@ function ownerConnectorsLink(workspaceSlug: string, owner: ResourceOwner) {
 	return "bot" in owner
 		? ({
 				to: "/$workspace/bots/$bot/connectors",
-				params: { workspace: workspaceSlug, bot: owner.bot.handle },
+				params: { workspace: workspaceSlug, bot: owner.bot.address },
 			} as const)
 		: ({
 				to: "/$workspace/projects/$project/connectors",
@@ -184,7 +184,7 @@ function ownerConnectorLink(workspaceSlug: string, owner: ResourceOwner, connect
 	return "bot" in owner
 		? ({
 				to: "/$workspace/bots/$bot/connectors/$connector",
-				params: { workspace: workspaceSlug, bot: owner.bot.handle, connector },
+				params: { workspace: workspaceSlug, bot: owner.bot.address, connector },
 			} as const)
 		: ({
 				to: "/$workspace/projects/$project/connectors/$connector",
