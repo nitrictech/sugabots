@@ -24,7 +24,7 @@
 		"prepare": "effect-tsgo patch --typescript --no-oxlint",
 		"check": "bun run lint && bun run typecheck && bun run test",
 		"lint": "biome ci . && node lint/check-glossary.ts && bun run lint:ui && node lint/check-package-manifests.ts && node lint/check-proof-boundaries.ts && node lint/check-service-tiers.ts && node lint/check-type-mistakes.ts && node lint/check-tailwind-values.ts",
-		"lint:ui": "bun lint/check-dependencies.ts",
+		"lint:ui": "node lint/check-dependencies.ts",
 		"glossary:report": "node lint/check-glossary.ts --report",
 		"format": "biome check --write .",
 		"typecheck": "tsc --noEmit && bun run --filter '*' typecheck",
@@ -60,7 +60,7 @@
 		"micromark-extension-gfm-table": "2.1.2",
 		"oxc-parser": "0.163.0",
 		"portless": "^0.19.0",
-		"typescript": "^7.0.2",
+		"typescript": "^7.1.2",
 		"vite": "catalog:",
 		"vitest": "^5.1.2"
 	},

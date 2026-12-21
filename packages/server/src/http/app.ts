@@ -97,7 +97,14 @@ export const apiLayer: Layer.Layer<never, never, HttpServices | ApiInfrastructur
 	// router hands to it per request rather than capturing it once.
 	HttpRouter.provideRequest(processLayer(Layer.effectContext(Effect.context<Database>()))),
 	Layer.provide(
-		HttpRouter.middleware(
+		// TypeScript 7.1 infers the middleware's error and requirements as `unknown`.
+		HttpRouter.middleware<
+			Types.unhandled,
+			HttpServerRequest.HttpServerRequest,
+			never,
+			ServerSettings.Service | Ids.Service,
+			true
+		>(
 			Effect.gen(function* () {
 				const { trustedOrigins, contentOrigin } = yield* ServerSettings.Service;
 				return everyRequest(trustedOrigins, contentOrigin, yield* Ids.Service);
