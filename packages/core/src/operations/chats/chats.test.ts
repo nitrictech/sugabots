@@ -52,12 +52,12 @@ describe("attachments and approvals in a chat", () => {
 		await closeDatabase();
 	});
 
-	it("hides a file in another chat and a missing file when reading or removing attachments", async () => {
+	it("hides a file in another project and a missing file when reading or removing attachments", async () => {
 		const [elsewhere] = await onDatabase((db) =>
 			db
 				.insert(chatFile)
 				.values({
-					chatId: a.otherChat,
+					uploadProjectId: a.otherProject,
 					kind: "attachment",
 					uploaderId: a.admin,
 					name: "notes.txt",
@@ -66,19 +66,22 @@ describe("attachments and approvals in a chat", () => {
 				})
 				.returning({ id: chatFile.id }),
 		);
-		if (!elsewhere) throw new Error("Expected a file in the other chat");
+		if (!elsewhere) throw new Error("Expected a file in the other project");
 		for (const fileId of [elsewhere.id, crypto.randomUUID()]) {
 			const address = { chatId: a.chat, fileId };
 			expect(await operationOutcome(call, who.admin, "chats.file", address)).toBe("ResourceHidden");
-			expect(await operationOutcome(call, who.admin, "chats.removeFile", address)).toBe(
-				"ResourceHidden",
-			);
+			expect(
+				await operationOutcome(call, who.admin, "chats.removeFile", {
+					projectId: a.project,
+					fileId,
+				}),
+			).toBe("ResourceHidden");
 		}
 	});
 
 	it("hides an unsent upload like a missing file and lets only its uploader remove it", async () => {
 		const uploaded = await call(who.ed, "chats.uploadFile", {
-			chatId: a.chat,
+			projectId: a.project,
 			name: "notes.txt",
 			type: "text/plain",
 			content: Stream.make(new TextEncoder().encode("notes")),
@@ -91,12 +94,14 @@ describe("attachments and approvals in a chat", () => {
 					resource: "file",
 				});
 			}
-			await expect(call(who.admin, "chats.removeFile", address)).rejects.toMatchObject({
+			await expect(
+				call(who.admin, "chats.removeFile", { projectId: a.project, fileId }),
+			).rejects.toMatchObject({
 				_tag: "ResourceHidden",
 				resource: "file",
 			});
 		}
-		const address = { chatId: a.chat, fileId: uploaded.id };
+		const address = { projectId: a.project, fileId: uploaded.id };
 		expect(await operationOutcome(call, who.ed, "chats.removeFile", address)).toBe("ok");
 		expect(await operationOutcome(call, who.ed, "chats.removeFile", address)).toBe(
 			"ResourceHidden",
@@ -106,21 +111,27 @@ describe("attachments and approvals in a chat", () => {
 	it("allows reading an attachment on a message and hides it from removal", async () => {
 		const chatId = await seedProjectChat(a.workspace, a.project, a.ed);
 		const uploaded = await call(who.ed, "chats.uploadFile", {
-			chatId,
+			projectId: a.project,
 			name: "notes.txt",
 			type: "text/plain",
 			content: Stream.make(new TextEncoder().encode("notes")),
 		});
 		const messageId = await seedMessage(chatId, { member: a.ed });
 		await onDatabase((db) =>
-			db.update(chatFile).set({ messageId, position: 0 }).where(eq(chatFile.id, uploaded.id)),
+			db
+				.update(chatFile)
+				.set({ chatId, messageId, position: 0 })
+				.where(eq(chatFile.id, uploaded.id)),
 		);
 
 		const address = { chatId, fileId: uploaded.id };
 		expect(await call(who.admin, "chats.file", address)).toMatchObject({ id: uploaded.id });
-		expect(await operationOutcome(call, who.ed, "chats.removeFile", address)).toBe(
-			"ResourceHidden",
-		);
+		expect(
+			await operationOutcome(call, who.ed, "chats.removeFile", {
+				projectId: a.project,
+				fileId: uploaded.id,
+			}),
+		).toBe("ResourceHidden");
 	});
 
 	it("never runs an operation on an input its contract refuses, whatever calls it", async () => {

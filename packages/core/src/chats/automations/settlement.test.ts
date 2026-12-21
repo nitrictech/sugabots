@@ -971,7 +971,7 @@ describe.skipIf(!process.env.DATABASE_URL)("automation settlement, against Postg
 			]),
 		);
 		const attachment = await chats.chatFiles.upload({
-			chatId,
+			projectId,
 			name: "prices.txt",
 			type: "text/plain",
 			stream: Stream.make(new TextEncoder().encode("Competitor price list")),

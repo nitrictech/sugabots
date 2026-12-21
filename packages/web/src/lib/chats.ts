@@ -9,7 +9,6 @@ import {
 	type ChatPageQuery,
 	type CurrentUser,
 	type FilePart,
-	type FirstChatMessage,
 	handleFromName,
 	type ListedChat,
 	type MemberParticipant,
@@ -18,7 +17,6 @@ import {
 	type NewMessage,
 	type Project,
 	type Run,
-	type StartedChat,
 } from "@sugabots/contracts";
 import {
 	type InfiniteData,
@@ -32,7 +30,7 @@ import {
 	useQuery,
 	useQueryClient,
 } from "@tanstack/react-query";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { useEffect, useEffectEvent, useRef } from "react";
 import { v4 as uuidv4 } from "uuid";
 import { client } from "@/api.ts";
@@ -41,7 +39,10 @@ import {
 	refreshProjectRuns,
 	useAutomationActions,
 } from "@/lib/automations.ts";
+import { readStored, readStoredJson, writeStored } from "@/lib/browser-storage.ts";
 import { chatQuery } from "@/lib/chat-query.ts";
+import type { ComposerAttachment } from "@/lib/composer-attachments.ts";
+import { readDraftFiles, writeDraftFiles } from "@/lib/draft-files.ts";
 import { findProject, useProjects } from "@/lib/projects.ts";
 import type { ResourceOwner } from "@/lib/resource-owner.tsx";
 import { useWorkspace } from "@/lib/workspace.ts";
@@ -593,63 +594,125 @@ export function useSendMessage(chatId: string, signedIn: CurrentUser) {
 	});
 }
 
-/** What the composer says when the API did not start a chat. */
-export const CHAT_NOT_STARTED = "The chat wasn't started. Your draft is still here.";
+/** What a new chat's composer says when its first message was refused or not answered. */
+export const CHAT_NOT_STARTED = "Couldn't send your message. Your draft is still here.";
 
 /** The line under "Chat not found". */
 export const CHAT_NOT_FOUND_REASON = "It may have been deleted, or you don't have access to it.";
 
 /**
- * How starting a chat from a draft went: started; refused by the API; or not
- * sent, because the draft has no words to title it.
+ * How starting a chat from a draft went: started; refused, with the API's
+ * failure or a timeout; or not sent, because a start is already on its way or
+ * the draft has nothing ready to send.
  */
 type ChatStart =
-	| { outcome: "started"; chat: StartedChat }
-	| { outcome: "refused" }
+	| { outcome: "started"; chatId: string }
+	| { outcome: "refused"; failure: unknown }
 	| { outcome: "notSent" };
 
-/**
- * Starts chats with a bot, or in a project, each with a draft as its first
- * message; files are added once it has started. The bot's or project's list
- * shows each chat once it has.
- */
-export function useChatStarter() {
+type FirstMessage = {
+	projectId: string;
+	draft: string;
+	retryKey: string;
+	attachments: readonly string[];
+};
+
+const pendingStart = Schema.Struct({
+	signature: Schema.String,
+	retryKey: Schema.String.check(Schema.isUUID()),
+});
+
+/** Starts a chat with its entire first message, including the ids of its private uploads. */
+export function useChatStarter(draftKey?: string) {
 	const queries = useQueryClient();
 	const workspaceId = useWorkspace().workspace?.id;
+	const mutationKey = ["start-chat", draftKey ?? "search"];
+	const pendingKey = draftKey && `${draftKey}:pending`;
+	const unconfirmed = useRef<typeof pendingStart.Type>(undefined);
+	const pending = useIsMutating({ mutationKey }) > 0;
 	const startChat = useMutation({
-		mutationFn: ({ projectId, payload }: { projectId: string; payload: FirstChatMessage }) =>
-			Effect.runPromise(client.api.chats.startProjectChat({ params: { projectId }, payload })),
-		onSettled: () => queries.invalidateQueries({ queryKey: projectChatsKey(workspaceId) }),
+		mutationKey,
+		gcTime: 0,
+		networkMode: "always",
+		mutationFn: ({ projectId, draft, retryKey, attachments }: FirstMessage) =>
+			Effect.runPromise(
+				client.api.chats
+					.startProjectChat({
+						params: { projectId },
+						payload: {
+							message: draft.trim(),
+							retryKey,
+							...(attachments.length ? { attachments } : {}),
+						},
+					})
+					.pipe(Effect.timeout("30 seconds")),
+			),
+		onSuccess: (_, { draft, retryKey, attachments }) => {
+			unconfirmed.current = undefined;
+			if (!draftKey || !pendingKey) return;
+			// Another tab may already have started a different draft here.
+			if (readStoredJson(pendingKey, pendingStart, undefined)?.retryKey !== retryKey) return;
+			writeStored(pendingKey, null);
+			if (readStored(draftKey) === draft) writeStored(draftKey, null);
+			if (attachments.length)
+				writeDraftFiles(
+					draftKey,
+					readDraftFiles(draftKey).filter(
+						(file) => !file.uploaded || !attachments.includes(file.uploaded.id),
+					),
+				);
+		},
+		onSettled: () => {
+			void queries.invalidateQueries({ queryKey: projectChatsKey(workspaceId) });
+		},
 	});
-	/**
-	 * The last draft sent that did not come back started, with its retry key.
-	 * Its chat may have started all the same, its answer lost, so sending the
-	 * same draft to the same project again reuses the key, which the API answers
-	 * with the chat it started rather than starting a second.
-	 */
-	const unconfirmed = useRef<{ projectId: string; message: string; retryKey: string }>(undefined);
+
+	function clearRetry() {
+		unconfirmed.current = undefined;
+		if (pendingKey) writeStored(pendingKey, null);
+	}
+
 	async function start({
 		projectId,
 		draft,
+		files = [],
 	}: {
 		projectId: string;
 		draft: string;
+		files?: readonly ComposerAttachment[];
 	}): Promise<ChatStart> {
-		const message = draft.trim();
-		if (startChat.isPending || message === "") return { outcome: "notSent" };
-		const retried = unconfirmed.current;
-		const retryKey =
-			retried?.projectId === projectId && retried.message === message ? retried.retryKey : uuidv4();
-		unconfirmed.current = { projectId, message, retryKey };
+		const attachments = files.flatMap(({ upload }) =>
+			upload.state === "uploaded" ? [upload.attachment.id] : [],
+		);
+		if (
+			pending ||
+			startChat.isPending ||
+			(!draft.trim() && !attachments.length) ||
+			attachments.length !== files.length
+		)
+			return { outcome: "notSent" };
+		// The response may have been lost after the server committed the whole message.
+		const signature = JSON.stringify([projectId, draft.trim(), attachments]);
+		const previous = pendingKey
+			? readStoredJson(pendingKey, pendingStart, unconfirmed.current)
+			: unconfirmed.current;
+		const retryKey = previous?.signature === signature ? previous.retryKey : uuidv4();
+		unconfirmed.current = { signature, retryKey };
+		if (pendingKey) writeStored(pendingKey, JSON.stringify(unconfirmed.current));
 		try {
-			const chat = await startChat.mutateAsync({ projectId, payload: { retryKey, message } });
-			unconfirmed.current = undefined;
-			return { outcome: "started", chat };
-		} catch {
-			return { outcome: "refused" };
+			const { chat } = await startChat.mutateAsync({ projectId, draft, attachments, retryKey });
+			return { outcome: "started", chatId: chat.id };
+		} catch (failure) {
+			return { outcome: "refused", failure };
 		}
 	}
-	return { start, isPending: startChat.isPending };
+
+	return {
+		start,
+		clearRetry,
+		isPending: pending || startChat.isPending,
+		returningDuringSend: pending && startChat.isIdle,
+	};
 }
 
 /**

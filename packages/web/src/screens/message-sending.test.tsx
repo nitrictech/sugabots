@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { linear, pendingAnswer, sam, triager } from "@/api.test-support.tsx";
 import { client } from "@/client.test-support.ts";
 import { FakeRequest, stubAttachmentUploads } from "@/lib/attachment-upload.test-support.ts";
-import { useChatDraft, useFileChatDraft, useReplyDraft } from "@/lib/chat-draft.ts";
+import { draftKey, useChatDraft, useFileChatDraft, useReplyDraft } from "@/lib/chat-draft.ts";
 import { useComposerAttachments } from "@/lib/composer-attachments.ts";
 import { InRoute } from "@/lib/route.test-support.tsx";
 import { useChatRecipients } from "./chat-recipients.ts";
@@ -64,7 +64,7 @@ function useComposer() {
 	const [draft, setDraft] = useChatDraft(sam.id, chatId);
 	const [replyingTo, setReplyingTo] = useReplyDraft(sam.id, chatId);
 	const [shownMessages, setShownMessages] = useState<Message[]>([]);
-	const attachments = useComposerAttachments(chatId);
+	const attachments = useComposerAttachments(triager.defaultProjectId, draftKey(sam.id, chatId));
 	const recipients = useChatRecipients({
 		memberId: sam.id,
 		chatId,
@@ -135,6 +135,35 @@ afterEach(() => {
 });
 
 describe("a message that is not sent", () => {
+	it("keeps a later file-only draft separate from a failed send when reopening the chat", async () => {
+		const first = pendingAnswer();
+		client.api.chats.send.mockReturnValueOnce(first.effect as never);
+		const open = renderHook(useComposer, { wrapper: InRoute });
+		await waitFor(() => expect(open.result.current).not.toBeNull());
+		await attachUploaded(open.result, "first.pdf", "0199a3a0-0000-7000-8000-0000000000a1");
+		act(() => void open.result.current.sending.submit());
+		await waitFor(() => expect(client.api.chats.send).toHaveBeenCalledTimes(1));
+		await attachUploaded(open.result, "second.pdf", "0199a3a0-0000-7000-8000-0000000000a2");
+		open.unmount();
+		await act(async () => {
+			first.answer(Effect.fail(new InternalServerError({ message: userText`Nope` })));
+		});
+
+		const { result } = renderHook(useComposer, { wrapper: InRoute });
+		await waitFor(() => expect(result.current).not.toBeNull());
+		const names = () => result.current.attachments.items.map(({ file }) => file.name);
+		expect(names()).toEqual(["second.pdf"]);
+		client.api.chats.send.mockReturnValue(Effect.succeed({}) as never);
+		await act(() => result.current.sending.submit());
+		await waitFor(() => expect(names()).toEqual(["first.pdf"]));
+		await act(() => result.current.sending.submit());
+		const [sent, second, retry] = sentPayloads();
+		expect(second?.attachments).toEqual(["0199a3a0-0000-7000-8000-0000000000a2"]);
+		expect(retry).toEqual(sent);
+		expect(FakeRequest.made).toHaveLength(2);
+		expect(client.api.chats.removeFile).not.toHaveBeenCalled();
+	});
+
 	it("comes back whole once the composer is empty, mixing in nothing written meanwhile", async () => {
 		const first = pendingAnswer();
 		client.api.chats.send.mockReturnValueOnce(first.effect as never);

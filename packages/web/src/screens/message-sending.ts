@@ -14,6 +14,7 @@ import {
 	isFileGoneRefusal,
 } from "@/lib/composer-attachments.ts";
 import {
+	discardRestored,
 	recordSending,
 	restoreLatest,
 	settleNotSent,
@@ -29,6 +30,7 @@ export interface MessageSending {
 	 * once the composer is empty.
 	 */
 	submit: () => Promise<void>;
+	discard: () => void;
 	/** Whether a message is on its way. */
 	pending: boolean;
 	/** Why the last message was not sent, to show under the composer. */
@@ -43,8 +45,7 @@ export interface MessageSending {
  *
  * A message that is not sent is kept as it was: its text, the reply it
  * answers, its files, the bots it went to and its retry key, beside the draft,
- * so it outlasts leaving the chat as the draft does; its files do not, as
- * leaving removes them. It comes back to the composer as soon as the composer
+ * so it outlasts leaving the chat as the draft does. It comes back as soon as the composer
  * is empty, so nothing written meanwhile is mixed into it, and sending it
  * again unchanged sends it as it went, to the same bots under the same key.
  */
@@ -65,7 +66,7 @@ export function useMessageSending({
 	setDraft: Dispatch<SetStateAction<string>>;
 	replyingTo: MessageReplyTo | undefined;
 	setReplyingTo: Dispatch<SetStateAction<MessageReplyTo | undefined>>;
-	attachments: Pick<ComposerAttachments, "items" | "takeForSending">;
+	attachments: Pick<ComposerAttachments, "items" | "takeForSending" | "restoreFilesIfEmpty">;
 	recipients: Pick<ChatRecipients, "named" | "answering">;
 	scrollToLatest: () => void;
 }): MessageSending {
@@ -75,7 +76,7 @@ export function useMessageSending({
 	const unsent = useUnsentMessages(memberId, chatId);
 	/**
 	 * The files each message not sent took, and why it was not sent, by its
-	 * retry key, while the chat is open: leaving it removes the files.
+	 * retry key, while the chat is open. After a reload we have the uploaded file ids.
 	 */
 	const takenFiles = useRef(new Map<string, { files: FilesForSending; failure: unknown }>());
 	const open = useRef(true);
@@ -94,14 +95,24 @@ export function useMessageSending({
 
 	useEffect(() => {
 		if (!waiting || !composerEmpty || send.isPending) return;
+		const taken = takenFiles.current.get(waiting.sent.retryKey);
+		if (!taken && !attachments.restoreFilesIfEmpty(waiting.sent.files)) return;
 		restoreLatest(memberId, chatId, waiting);
 		setDraft(waiting.draft);
 		setReplyingTo(waiting.replyingTo);
-		const taken = takenFiles.current.get(waiting.sent.retryKey);
 		takenFiles.current.delete(waiting.sent.retryKey);
 		taken?.files.putBack(taken.failure);
 		setPutBackAfter(taken?.failure ?? NOT_HEARD_BACK);
-	}, [waiting, composerEmpty, send.isPending, memberId, chatId, setDraft, setReplyingTo]);
+	}, [
+		waiting,
+		composerEmpty,
+		send.isPending,
+		memberId,
+		chatId,
+		setDraft,
+		setReplyingTo,
+		attachments.restoreFilesIfEmpty,
+	]);
 
 	async function submit() {
 		if (send.isPending) return;
@@ -152,13 +163,17 @@ export function useMessageSending({
 		} catch (failure) {
 			settleNotSent(memberId, chatId, retryKey);
 			if (open.current) takenFiles.current.set(retryKey, { files, failure });
-			// Left, the files go: putting them back removes them.
 			else files.putBack(failure);
 		}
 	}
 
 	return {
 		submit,
+		discard: () => {
+			setStartError(undefined);
+			setPutBackAfter(undefined);
+			discardRestored(memberId, chatId);
+		},
 		pending: send.isPending,
 		error:
 			startError ??
@@ -204,7 +219,7 @@ function withBotsNamed(message: string, bots: readonly BotParticipant[]): string
  */
 function sendFailureMessage(failure: unknown): string {
 	if (isFileGoneRefusal(failure)) {
-		return "Message not sent. Some files were no longer there. Retry them to send.";
+		return "Message not sent. Retry or reattach the unavailable files.";
 	}
 	if (isApiFailure(failure) && failure._tag === "BadRequest") {
 		return `Message not sent. ${failure.message}.`;

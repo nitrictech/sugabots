@@ -5,7 +5,7 @@ import { useEffectEvent, useLayoutEffect, useSyncExternalStore } from "react";
 import { client } from "@/api.ts";
 import { readStoredJson, writeStored } from "@/lib/browser-storage.ts";
 import { settleFileDraftChat, type useFileChatDraft } from "@/lib/chat-draft.ts";
-import { removeChatFile } from "@/lib/chat-files.ts";
+import { removeUnsentAttachment } from "@/lib/chat-files.ts";
 import { isFileGoneRefusal } from "@/lib/composer-attachments.ts";
 import { failureMessage } from "@/lib/failure.ts";
 
@@ -16,13 +16,12 @@ const submissionSchema = Schema.Struct({
 	payload: request.mapFields(Struct.omit(["fileId"])),
 	error: Schema.optional(Schema.String),
 	needsAttachments: Schema.optional(Schema.Boolean),
-	startsChat: Schema.optional(Schema.Boolean),
+	uploadProjectId: Schema.optional(Schema.String),
 });
-type Submission = typeof submissionSchema.Type & { preparing?: boolean };
+type Submission = typeof submissionSchema.Type;
 type Payload = Submission["payload"];
 
-const startsFileChat = (entry: Submission) =>
-	entry.payload.chatId === null || entry.startsChat === true;
+const startsFileChat = (entry: Submission) => entry.payload.chatId === null;
 const startsPendingChat = (entry: Submission) => startsFileChat(entry) && entry.error === undefined;
 
 const storageKey = "sugabots-edit-submissions";
@@ -54,8 +53,11 @@ function replace(retryKey: string, entry?: Submission, event?: FileEditEvent) {
 	submissions = submissions.filter(({ payload }) => payload.retryKey !== retryKey);
 	if (entry) submissions.push(entry);
 	// `submissions` still holds what storage refuses, so it lasts in this tab until a reload.
-	const ready = submissions.filter((submission) => !submission.preparing);
-	writeStored(storageKey, ready.length ? JSON.stringify(ready) : null, "sessionStorage");
+	writeStored(
+		storageKey,
+		submissions.length ? JSON.stringify(submissions) : null,
+		"sessionStorage",
+	);
 	notify(event);
 }
 
@@ -106,38 +108,30 @@ export function useEditSubmissions(
 		dismiss(retryKey: string) {
 			const entry = entries.find((entry) => entry.payload.retryKey === retryKey);
 			if (!entry?.error) return;
-			const { chatId, attachments } = entry.payload;
-			if (chatId) for (const id of attachments ?? []) removeChatFile(chatId, id);
+			if (entry.uploadProjectId) {
+				for (const id of entry.payload.attachments ?? [])
+					removeUnsentAttachment(entry.uploadProjectId, id);
+			}
 			replace(retryKey);
 		},
-		async send(
-			payload: Payload,
-			prepareFiles?: () => Promise<{ chatId: string; attachments: string[] } | undefined>,
-		): Promise<string | undefined> {
+		async send(payload: Payload, uploadProjectId?: string): Promise<string | undefined> {
 			const startsChat = payload.chatId === null;
 			const previous = submissions.find((entry) => entry.payload.retryKey === payload.retryKey);
 			if (startsChat && submissions.some((entry) => forThisFile(entry) && startsPendingChat(entry)))
 				return undefined;
-			const firstMessage = startsChat || previous?.startsChat === true;
-			if (firstMessage)
+			if (startsChat)
 				notify({
 					kind: previous ? "resumingChatStart" : "startingChat",
 					fileId,
 					memberId,
 					firstMessageKey: payload.retryKey,
 				});
-			if (prepareFiles) {
-				// A restored retry must include every attachment, even if the tab closes during upload.
-				replace(payload.retryKey, { fileId, memberId, payload, preparing: true });
-				try {
-					const files = await prepareFiles();
-					if (!files) return undefined;
-					payload = { ...payload, ...files };
-				} finally {
-					replace(payload.retryKey);
-				}
-			}
-			const entry = { fileId, memberId, payload, startsChat: firstMessage };
+			const entry = {
+				fileId,
+				memberId,
+				payload,
+				uploadProjectId: uploadProjectId ?? previous?.uploadProjectId,
+			};
 			replace(payload.retryKey, entry);
 			let message: Message;
 			try {
@@ -162,7 +156,7 @@ export function useEditSubmissions(
 				fileId,
 				memberId,
 				chatId: message.chatId,
-				firstMessageKey: entry.startsChat ? payload.retryKey : undefined,
+				firstMessageKey: startsChat ? payload.retryKey : undefined,
 			};
 			settleFileDraftChat(posted);
 			replace(payload.retryKey, undefined, posted);

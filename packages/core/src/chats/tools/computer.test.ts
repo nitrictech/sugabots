@@ -531,7 +531,7 @@ describe.skipIf(!configured)("computer tools, against Postgres and OpenSandbox",
 			const files = await runOnPostgres(Effect.provide(ChatFileStore.Service, ChatFileStore.layer));
 			const uploaded = await runOnPostgres(
 				files.upload({
-					chatId: where,
+					projectId: await runOnPostgres(defaultProjectOf(host.id)),
 					uploaderId: ownerId,
 					name: "../dot.png",
 					maxSize: 1_000,

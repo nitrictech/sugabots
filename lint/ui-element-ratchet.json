@@ -73,7 +73,7 @@
 		"<button> classes": 5,
 		"<div> classes": 2,
 		"<h2> classes": 2,
-		"<p> classes": 9,
+		"<p> classes": 7,
 		"<span> classes": 2
 	},
 	"packages/web/src/screens/FileDropTarget.tsx": {

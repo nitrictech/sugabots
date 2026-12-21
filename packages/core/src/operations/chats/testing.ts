@@ -50,22 +50,21 @@ export function asMember(call: CallOperation, memberId: string) {
 			add: (messageId: string, emoji: string) => as("chats.react", { messageId, emoji }),
 			remove: (messageId: string, emoji: string) => as("chats.unreact", { messageId, emoji }),
 		},
-		/** The member's uploads to a chat, and the files sent on its messages. */
+		/** The member's project uploads and the files sent on chat messages. */
 		chatFiles: {
 			upload: (input: {
-				chatId: string;
+				projectId: string;
 				name: string;
 				type: string | undefined;
 				stream: Stream.Stream<Uint8Array, UploadInterrupted>;
 			}) =>
 				as("chats.uploadFile", {
-					chatId: input.chatId,
+					projectId: input.projectId,
 					name: input.name,
 					...(input.type !== undefined && { type: input.type }),
 					content: input.stream,
 				}),
-			removeUnsentAttachment: (input: { chatId: string; fileId: string }) =>
-				as("chats.removeFile", input),
+			removeUnsentAttachment: (input: InputOf<"chats.removeFile">) => as("chats.removeFile", input),
 			read: (input: { chatId: string; fileId: string }) => as("chats.file", input),
 		},
 		chats: (projectId: string) => as("chats.projectChats", { projectId }),

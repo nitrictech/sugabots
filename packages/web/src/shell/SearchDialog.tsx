@@ -396,7 +396,7 @@ function SearchPanel({
 		if (started.outcome === "refused") setAsked({ bot, failed: true });
 		if (started.outcome !== "started") return;
 		close();
-		await navigateToOwnerPage({ bot }, { page: "chat", chatId: started.chat.chat.id });
+		await navigateToOwnerPage({ bot }, { page: "chat", chatId: started.chatId });
 	}
 	function choose(row: Row) {
 		const { does } = row;

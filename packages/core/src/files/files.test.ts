@@ -581,7 +581,7 @@ describe.skipIf(!process.env.DATABASE_URL)("files, against Postgres", () => {
 		const upload = (name: string) =>
 			runOnPostgres(
 				files.upload({
-					chatId: by.chatId,
+					projectId,
 					uploaderId: editorId,
 					name,
 					maxSize: 1024,

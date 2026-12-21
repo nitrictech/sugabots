@@ -5,6 +5,7 @@ import { flushSync } from "react-dom";
 import { useChatEvents } from "@/lib/chat-events.ts";
 import { useComposerAttachments } from "@/lib/composer-attachments.ts";
 import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
+import { resourceProjectId } from "@/lib/resource-owner.tsx";
 import { STAGE_BODY_PADDING } from "@/shell/Stage.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
 import { useFileDraftSubmissions } from "./edit-submissions.ts";
@@ -31,8 +32,7 @@ export function useFileEditorPanes(chat: FileChat, access: FileEditorAccess) {
 	}, []);
 	const chatOpen = chatFitsBeside || compactChatOpen;
 	const attachments = useComposerAttachments(
-		panel && !panel.readOnly ? panel.bot.chatId : undefined,
-		fileDraft.startedChatId,
+		panel && !panel.readOnly ? resourceProjectId(owner) : undefined,
 	);
 	useFileDraftSubmissions(
 		file.chatId === null ? file.id : undefined,

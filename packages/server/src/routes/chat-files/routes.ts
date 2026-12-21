@@ -23,7 +23,7 @@ export const chatFileRoutes = HttpApiBuilder.group(ServerApi, "chatFiles", (hand
 						return yield* new FileTooLarge({ maxSize: MAX_ATTACHMENT_BYTES });
 					}
 					return yield* callOperation("chats.uploadFile", {
-						chatId: params.chatId,
+						projectId: params.projectId,
 						...query,
 						content: request.stream.pipe(Stream.mapError(() => new UploadInterrupted())),
 					});

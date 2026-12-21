@@ -23,25 +23,25 @@ export class UploadInterrupted extends Error {
 }
 
 /**
- * Uploads `file` to the chat, ready to attach to a message, reporting how much
+ * Uploads `file` to the project, ready to attach to a message, reporting how much
  * of it has gone as a fraction from 0 to 1. Sent with XMLHttpRequest, because
  * fetch cannot report an upload's progress. Fails with the API's failure when
  * it refuses the file, or `UploadInterrupted` when there is no answer,
  * including when `signal` aborts it.
  */
-export function uploadChatFile({
-	chatId,
+export function uploadAttachment({
+	projectId,
 	file,
 	onProgress,
 	signal,
 }: {
-	chatId: string;
+	projectId: string;
 	file: File;
 	onProgress: (fraction: number) => void;
 	signal: AbortSignal;
 }): Promise<UploadedAttachment> {
 	return new Promise((resolve, reject) => {
-		const url = buildUploadUrl(chatId, file);
+		const url = buildUploadUrl(projectId, file);
 		if (url === undefined) {
 			reject(
 				failureForStatus(
@@ -90,8 +90,8 @@ export function chatFileUrl(chatId: string, fileId: string): string {
  * files a member can have waiting. Nothing waits on it, and a failure is left
  * alone: the API clears unsent uploads by itself after a day.
  */
-export function removeChatFile(chatId: string, fileId: string): void {
-	Effect.runPromise(client.api.chats.removeFile({ params: { chatId, fileId } })).catch(() => {});
+export function removeUnsentAttachment(projectId: string, fileId: string): void {
+	Effect.runPromise(client.api.chats.removeFile({ params: { projectId, fileId } })).catch(() => {});
 }
 
 /**
@@ -100,12 +100,10 @@ export function removeChatFile(chatId: string, fileId: string): void {
  * the URL is built. A media type the API won't take is left out, as is a
  * missing one, so the API works the type out from the name.
  */
-function buildUploadUrl(chatId: string, file: File): string | undefined {
+function buildUploadUrl(projectId: string, file: File): string | undefined {
 	const name = Option.getOrUndefined(decodeAttachmentName(file.name));
 	if (name === undefined) return undefined;
 	const type = Option.getOrUndefined(decodeMediaType(file.type));
-	return client.urls.chatFiles.uploadFile({
-		params: { chatId },
-		query: type === undefined ? { name } : { name, type },
-	});
+	const query = type === undefined ? { name } : { name, type };
+	return client.urls.chatFiles.uploadFile({ params: { projectId }, query });
 }

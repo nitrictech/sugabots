@@ -1,6 +1,7 @@
 import type { Bot, MemberParticipant, Message } from "@sugabots/contracts";
 import { testMember } from "@sugabots/contracts/testing";
-import { expect, within } from "storybook/test";
+import { HttpResponse, http } from "msw";
+import { expect, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
 import { accountManager, growthDesk, revenue } from "@/shell/story-fixtures.test-support.ts";
 import {
@@ -114,6 +115,63 @@ export const BotChat = meta.story({
 			await within(log).findByText("Drafted both. They're ready for a last look."),
 		).toBeInTheDocument();
 		await expect(canvas.getByRole("textbox", { name: /^Message / })).toBeVisible();
+	},
+});
+
+/** Returning to a chat reuses its completed upload. Discarding the draft clears the file and text. */
+export const DiscardRestoredDraft = meta.story({
+	beforeEach({ msw }) {
+		const api = import.meta.env.VITE_API_URL;
+		let uploaded = false;
+		msw.use(
+			...appHandlers(),
+			http.post(`${api}/projects/:projectId/uploads`, () => {
+				if (uploaded) return new HttpResponse(null, { status: 409 });
+				uploaded = true;
+				return HttpResponse.json(
+					{
+						id: "0199a3a0-0000-7000-8000-0000000000b1",
+						name: "notes.txt",
+						contentType: "text/plain",
+						size: 5,
+					},
+					{ status: 201 },
+				);
+			}),
+			http.delete(
+				`${api}/projects/:projectId/uploads/:fileId`,
+				() => new HttpResponse(null, { status: 204 }),
+			),
+		);
+	},
+	play: async ({ mount, userEvent, canvasElement }) => {
+		const path = chatPath(growthDesk);
+		const first = await mount(<StoryApp path={path} key="first" />);
+		const draft = await first.findByRole("textbox", { name: /^Message / });
+		await userEvent.click(draft);
+		await userEvent.paste("Read this");
+		const picker = canvasElement.querySelector<HTMLInputElement>('input[type="file"]');
+		if (!picker) throw new Error("The composer has no file picker");
+		await userEvent.upload(picker, new File(["Notes"], "notes.txt", { type: "text/plain" }));
+		await first.findByRole("button", { name: "Remove notes.txt" });
+		await waitFor(() => expect(first.getByRole("button", { name: "Send message" })).toBeEnabled());
+
+		const restored = await mount(<StoryApp path={path} key="restored" />);
+		await expect(await restored.findByRole("textbox", { name: /^Message / })).toHaveTextContent(
+			"Read this",
+		);
+		await restored.findByRole("button", { name: "Remove notes.txt" });
+		await waitFor(() =>
+			expect(restored.getByRole("button", { name: "Send message" })).toBeEnabled(),
+		);
+		await userEvent.click(restored.getByRole("button", { name: "Add" }));
+		await userEvent.click(
+			await within(document.body).findByRole("menuitem", { name: "Discard draft" }),
+		);
+
+		const next = await mount(<StoryApp path={path} key="next" />);
+		await expect(await next.findByRole("textbox", { name: /^Message / })).toHaveTextContent(/^$/);
+		await expect(next.queryByRole("button", { name: "Remove notes.txt" })).toBeNull();
 	},
 });
 

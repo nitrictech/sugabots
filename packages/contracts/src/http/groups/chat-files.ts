@@ -17,8 +17,8 @@ export class ChatFilesApi extends HttpApiGroup.make("chatFiles")
 		 * Uploads a file to attach to a message the caller then sends. The body
 		 * is the file's bytes, and `Content-Type` its media type.
 		 */
-		HttpApiEndpoint.post("uploadFile", "/chats/:chatId/files", {
-			params: { chatId: uuidOrStringSchema },
+		HttpApiEndpoint.post("uploadFile", "/projects/:projectId/uploads", {
+			params: { projectId: uuidOrStringSchema },
 			query: uploadAttachmentQuerySchema,
 			payload: Schema.Uint8Array.pipe(HttpApiSchema.asUint8Array()),
 			success: uploadedAttachmentSchema.pipe(HttpApiSchema.status(201)),

@@ -8,16 +8,25 @@ import { readStored, readStoredJson, writeStored } from "@/lib/browser-storage.t
  * so it survives switching chats, projects, or reloading. A blank draft removes
  * its key, so only chats with something waiting to be sent take up room. Two
  * tabs on the same chat do not sync; whichever wrote last is what comes back.
+ * While `chatId` is undefined, as while a new chat's draft is held, the text is
+ * kept in memory only.
  */
 export function useChatDraft(
 	memberId: string,
-	chatId: string,
+	chatId: string | undefined,
 ): [string, Dispatch<SetStateAction<string>>] {
-	const key = draftKey(memberId, chatId);
-	const [draft, setDraft] = useState(() => readStored(key) ?? "");
+	const key = chatId === undefined ? undefined : draftKey(memberId, chatId);
+	const [draft, setDraft] = useState(() => (key && readStored(key)) ?? "");
+	const [previousKey, setPreviousKey] = useState(key);
+	if (key !== previousKey) {
+		setPreviousKey(key);
+		// A draft already saved in the new place wins. Text kept in memory while
+		// there was no place moves to the new one; text from another chat does not.
+		if (key) setDraft(readStored(key) ?? (previousKey ? "" : draft));
+	}
 
 	useEffect(() => {
-		write(key, draft);
+		if (key) write(key, draft);
 	}, [key, draft]);
 
 	return [draft, setDraft];
@@ -118,7 +127,6 @@ export function useFileChatDraft(memberId: string, fileId: string, defaultChatId
 		rememberFirstMessage,
 		resumeFirstMessage,
 		followPostedChat,
-		startedChatId: state.firstMessageKey ? (state.chatId ?? undefined) : undefined,
 	};
 }
 
@@ -179,7 +187,7 @@ function write(key: string, value: string): void {
 }
 
 /** Where `useChatDraft` keeps one member's draft in one chat. */
-function draftKey(memberId: string, chatId: string): string {
+export function draftKey(memberId: string, chatId: string): string {
 	return `sugabots-draft:${draftPlace(memberId, chatId)}`;
 }
 

@@ -130,16 +130,18 @@ export const fileLiveState = pgTable("file_live_state", {
 export type ChatFileKind = "attachment" | "bot_attachment";
 
 /**
- * A file attached to a message, kept whole as one blob in its chat's folder
- * (see `chat-file-store.ts`), and gone with its chat.
+ * A file attached to a message. Project uploads keep their original blob key
+ * after the message gives them a chat.
  */
 export const chatFile = pgTable(
 	"chat_file",
 	{
 		id: primaryKey(),
-		chatId: uuid("chat_id")
-			.notNull()
-			.references(() => chat.id, { onDelete: "cascade" }),
+		chatId: uuid("chat_id").references(() => chat.id, { onDelete: "cascade" }),
+		/** The project this file was uploaded to, if it has a project blob key. */
+		uploadProjectId: uuid("upload_project_id").references(() => project.id, {
+			onDelete: "cascade",
+		}),
 		kind: text("kind").$type<ChatFileKind>().notNull(),
 		/** As the member's computer had it, or as the bot gave it. */
 		name: text("name").notNull(),
@@ -160,6 +162,16 @@ export const chatFile = pgTable(
 	},
 	(table) => [
 		index("chat_file_chat_updated_at_idx").on(table.chatId, table.updatedAt),
+		index("chat_file_upload_project_idx")
+			.on(table.uploadProjectId, table.uploaderId)
+			.where(sql`${table.uploadProjectId} is not null`),
+		check(
+			"chat_file_destination_valid",
+			sql`case
+			when ${table.uploadProjectId} is null then ${table.chatId} is not null
+			else ${table.kind} = 'attachment' and (${table.chatId} is null) = (${table.messageId} is null)
+		end`,
+		),
 		index("chat_file_message_idx").on(table.messageId),
 		index("chat_file_name_trigram_idx")
 			.using("gin", table.name.op("gin_trgm_ops"))

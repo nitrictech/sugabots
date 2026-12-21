@@ -122,9 +122,11 @@ export const chatsContracts = {
 	"chats.startProjectChat": OperationContract.make("chats.startProjectChat", {
 		description:
 			"Start a project chat with a first message. Mention a project bot to ask it, or the lead bot answers by default. A message mentioning only members may get no reply. A bot's own chat starts in its default project.",
-		input: Schema.Struct({ projectId: uuidOrStringSchema, ...firstChatMessageSchema.fields }),
+		input: Schema.Struct({ projectId: uuidOrStringSchema, ...firstChatMessageSchema.fields }).check(
+			messageHasTextOrFile,
+		),
 		output: startedChatSchema,
-		errors: [...refusals, BotHasNoModel, MessageRetryKeyConflict],
+		errors: [...refusals, BotHasNoModel, MessageRetryKeyConflict, UnsentAttachmentsNotFound],
 		changes: true,
 		http: { kind: "offered", method: "POST", path: "/projects/:projectId/chats", status: 201 },
 		botLoop: {
@@ -220,9 +222,9 @@ export const chatsContracts = {
 	}),
 	"chats.uploadFile": OperationContract.make("chats.uploadFile", {
 		description:
-			"Upload a file to a chat, to attach to a message you send there. It is kept as the type given, or else the type its name suggests.",
+			"Upload a private attachment for a message in this project. Its media type defaults to the type its name suggests.",
 		input: Schema.Struct({
-			chatId: uuidOrStringSchema,
+			projectId: uuidOrStringSchema,
 			...uploadAttachmentQuerySchema.fields,
 			content: uploadedBytesSchema,
 		}),
@@ -236,13 +238,16 @@ export const chatsContracts = {
 		botLoop: membersOwn,
 	}),
 	"chats.removeFile": OperationContract.make("chats.removeFile", {
-		description:
-			"Remove one of your unsent attachments from a chat. You can only remove an attachment you added before sending it.",
-		input: Schema.Struct({ chatId: uuidOrStringSchema, fileId: uuidOrStringSchema }),
+		description: "Remove one of your unsent attachments from this project.",
+		input: Schema.Struct({ projectId: uuidOrStringSchema, fileId: uuidOrStringSchema }),
 		output: Schema.Void,
 		errors: refusals,
 		changes: true,
-		http: { kind: "offered", method: "DELETE", path: "/chats/:chatId/files/:fileId" },
+		http: {
+			kind: "offered",
+			method: "DELETE",
+			path: "/projects/:projectId/uploads/:fileId",
+		},
 		botLoop: membersOwn,
 	}),
 	"chats.react": OperationContract.make("chats.react", {

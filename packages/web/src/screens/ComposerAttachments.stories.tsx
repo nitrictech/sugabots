@@ -39,15 +39,6 @@ export const ImageUploading = meta.story({
 /** Files without a preview keep their extension beside the shortened name. */
 export const FileUploading = meta.story({ args: { attachment: brandGuideUploading } });
 
-/** In a new chat, files wait for the first message before uploading. */
-export const Queued = meta.story({
-	args: { attachment: { ...acmeRequest, upload: { state: "queued" } } },
-	play: async ({ canvas }) => {
-		await expect(canvas.getByText("Ready to send")).toBeVisible();
-		await expect(canvas.queryByRole("progressbar")).not.toBeInTheDocument();
-	},
-});
-
 /** The picture fills the tile without a caption. Remove still names the image. */
 export const ImageReady = meta.story({ args: { attachment: pricingPageReady } });
 

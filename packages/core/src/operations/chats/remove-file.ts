@@ -9,10 +9,10 @@ import { defineOperation } from "../operation.ts";
 export const removeFile = defineOperation(chatsContracts["chats.removeFile"], (principal, input) =>
 	Effect.gen(function* () {
 		const files = yield* ChatFiles.Service;
-		return yield* named(principal, input.chatId, input.fileId, (principal, chat, file) =>
+		return yield* named(principal, input.projectId, input.fileId, (principal, project, file) =>
 			Effect.gen(function* () {
 				const isMember = yield* proveIsMember(principal);
-				const reach = yield* proveOwnsUnsentAttachment(isMember, chat, file);
+				const reach = yield* proveOwnsUnsentAttachment(isMember, project, file);
 				return yield* files.removeUnsentAttachment(file, reach);
 			}),
 		);

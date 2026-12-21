@@ -994,6 +994,25 @@ export const ExitFullScreen = meta.story({
 
 /** A member picks a brief for a new file chat and writes the instruction that will start the chat. */
 export const FirstEditWithAnAttachment = meta.story({
+	beforeEach({ msw }) {
+		const uploads = `${import.meta.env.VITE_API_URL}/projects/${revenue.id}/uploads`;
+		const fileId = "0199a3a0-0000-7000-8000-0000000000f6";
+		msw.use(
+			http.post(uploads, async ({ request }) => {
+				const query = new URL(request.url).searchParams;
+				return HttpResponse.json(
+					{
+						id: fileId,
+						name: query.get("name"),
+						contentType: query.get("type"),
+						size: (await request.blob()).size,
+					},
+					{ status: 201 },
+				);
+			}),
+			http.delete(`${uploads}/${fileId}`, () => new HttpResponse(null, { status: 204 })),
+		);
+	},
 	render: () => (
 		<EditedLive file={{ ...livePlan, id: "0199a3a0-0000-7000-8000-0000000000f5", chatId: null }} />
 	),
@@ -1005,13 +1024,12 @@ export const FirstEditWithAnAttachment = meta.story({
 		await userEvent.clear(message);
 		const picker = panel.querySelector<HTMLInputElement>('input[type="file"]');
 		if (!picker) throw new Error("Missing file chat picker");
-		await userEvent.upload(
-			picker,
-			new File(["Launch on Tuesday"], "launch-brief.txt", { type: "text/plain" }),
-		);
+		const launchBrief = new File(["Launch on Tuesday"], "launch-brief.txt", { type: "text/plain" });
+		await userEvent.upload(picker, launchBrief);
+		await expect(await chat.findByText(`${launchBrief.size} B`)).toBeVisible();
 		await expect(chat.getByRole("button", { name: "Send message" })).toBeDisabled();
 		await userEvent.type(message, "Update the goals using this brief.");
-		await expect(chat.getByRole("button", { name: "Send message" })).toBeEnabled();
+		await waitFor(() => expect(chat.getByRole("button", { name: "Send message" })).toBeEnabled());
 		await expect(chat.getByRole("heading", { name: /New chat/ })).toBeVisible();
 	},
 });

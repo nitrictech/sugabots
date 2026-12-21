@@ -1,7 +1,14 @@
-import { type BotParticipant, type MemberParticipant, mentionedHandles } from "@sugabots/contracts";
+import {
+	type BotParticipant,
+	type CurrentUser,
+	type MemberParticipant,
+	mentionedHandles,
+} from "@sugabots/contracts";
 import { useRouter } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
+import { draftKey, useChatDraft } from "@/lib/chat-draft.ts";
 import { CHAT_NOT_STARTED, needsViewer, useChatStarter, useProjectChats } from "@/lib/chats.ts";
+import { isFileGoneRefusal, useComposerAttachments } from "@/lib/composer-attachments.ts";
 import { listNames } from "@/lib/name-list.ts";
 import { useMembersReachingProject } from "@/lib/projects.ts";
 import {
@@ -18,6 +25,7 @@ import { Heading, Text } from "@/ui/primitives/typography.tsx";
 import { ChatComposer } from "./ChatComposer.tsx";
 import { draftAudience, useChatBots } from "./chat-recipients.ts";
 import { composerReplies } from "./composer-replies.tsx";
+import { FileDropTarget } from "./FileDropTarget.tsx";
 import { composerMentionable } from "./mentions.tsx";
 import { ParticipantFaces } from "./ParticipantFaces.tsx";
 
@@ -25,7 +33,7 @@ import { ParticipantFaces } from "./ParticipantFaces.tsx";
  * Where a chat starts from its first message: a bot's or a project's new
  * chat, and a bot's own page on a wider screen. A project shows its members
  * and bots. A bot's own page shows that bot alone.
- * Sending starts the chat and opens it. Files are added once it has started.
+ * Uploads stay private until Send starts the chat.
  */
 export function NewChatPage({
 	owner,
@@ -38,26 +46,61 @@ export function NewChatPage({
 	/** Why the draft can't be sent yet, said by the box, which keeps it until it can. */
 	held?: ReactNode;
 }) {
-	const chats = useChatStarter();
+	const viewer = useSession().member;
+	const projectId = resourceProjectId(owner);
+	const destination = held ? undefined : `new:${projectId}`;
+	const key = viewer && destination ? draftKey(viewer.id, destination) : undefined;
+	const chats = useChatStarter(key);
+	if (!viewer) return null;
+	// A send started on a previous visit can settle while we're here. Reopen
+	// the saved draft then, so a successful send leaves an empty composer.
+	return (
+		<NewChat
+			key={`${viewer.id}:${chats.returningDuringSend}`}
+			viewer={viewer}
+			heading={heading}
+			held={held}
+			owner={owner}
+			chats={chats}
+			destination={destination}
+		/>
+	);
+}
+
+function NewChat({
+	heading,
+	held,
+	viewer,
+	owner,
+	chats,
+	destination,
+}: {
+	heading?: ReactNode;
+	held?: ReactNode;
+	viewer: CurrentUser;
+	owner: ResourceOwner;
+	chats: ReturnType<typeof useChatStarter>;
+	destination: string | undefined;
+}) {
+	const key = destination && draftKey(viewer.id, destination);
+	const attachments = useComposerAttachments(held ? undefined : resourceProjectId(owner), key);
 	const navigateToOwnerPage = useNavigateToOwnerPage();
 	const router = useRouter();
-	const [draft, setDraft] = useState("");
+	const [draft, setDraft] = useChatDraft(viewer.id, destination);
 	const [failedDraft, setFailedDraft] = useState<string>();
+	const signature = JSON.stringify([draft.trim(), attachments.items.map((item) => item.key)]);
 	const name = ownerName(owner);
 	const waiting = useWaitingOnViewer(owner);
-	const viewer = useSession().member;
 	const project = "project" in owner ? owner.project : undefined;
 	const chatBots = useChatBots(owner);
 	const { projectBots, lead } = chatBots;
 	const membersQuery = useMembersReachingProject(resourceProjectId(owner));
 	const members = membersQuery.data ?? [];
-	const mentionable = viewer
-		? composerMentionable(
-				{ participants: [], projectBots, membersReachingProject: [...members] },
-				viewer,
-				"project_chat",
-			)
-		: [];
+	const mentionable = composerMentionable(
+		{ participants: [], projectBots, membersReachingProject: [...members] },
+		viewer,
+		"project_chat",
+	);
 	// The first message is a chat's like any other, so the floor's rule says who must reply to it.
 	const { floor } = draftAudience({
 		draft,
@@ -87,21 +130,31 @@ export function NewChatPage({
 	async function submit() {
 		setFailedDraft(undefined);
 		const sentFrom = historyEntryKey(router);
-		const started = await chats.start({ projectId: resourceProjectId(owner), draft });
-		if (started.outcome === "refused") setFailedDraft(draft);
+		const started = await chats.start({
+			projectId: resourceProjectId(owner),
+			draft,
+			files: attachments.items,
+		});
+		if (started.outcome === "refused") {
+			if (isFileGoneRefusal(started.failure)) attachments.markMissingFiles(started.failure);
+			else setFailedDraft(signature);
+		}
 		if (started.outcome !== "started") return;
 		// Somebody who went elsewhere while it started stays there; the chat is in its list.
 		if (historyEntryKey(router) !== sentFrom) return;
 		await navigateToOwnerPage(owner, {
 			page: "chat",
-			chatId: started.chat.chat.id,
+			chatId: started.chatId,
 		});
 	}
 
 	return (
 		<div className="flex min-h-0 min-w-0 flex-1 flex-col">
 			<PageHeader compact title="New chat" place={{ kind: "owner", owner }} />
-			<div className="flex flex-chat-viewport flex-col items-center overflow-y-auto px-5 max-md:mb-chat md:justify-center-safe">
+			<FileDropTarget
+				onDropFiles={held || chats.isPending ? undefined : attachments.attach}
+				className="flex flex-chat-viewport flex-col items-center overflow-y-auto px-5 max-md:mb-chat md:justify-center-safe"
+			>
 				<div className="flex w-full max-w-3xl flex-col items-center max-md:min-h-0 max-md:flex-1 md:mb-24 md:short-view:mb-0">
 					{/* On phones the greeting gets only the space left above the composer. */}
 					<div className="flex w-full flex-col items-center justify-end max-md:flex-chat-viewport md:short-view:hidden">
@@ -136,10 +189,12 @@ export function NewChatPage({
 								? "Use @ to mention a member or bot"
 								: `Ask ${name} to draft a document, research a topic, fix a bug…`
 						}
-						tall
+						newChat
 						model={model}
+						attachments={attachments}
 						value={draft}
 						onValueChange={(next) => {
+							chats.clearRetry();
 							setFailedDraft(undefined);
 							setDraft(next);
 						}}
@@ -147,21 +202,25 @@ export function NewChatPage({
 						submitLabel="Start chat"
 						sending={chats.isPending}
 						status={
-							project && (
-								<Row role="status" aria-live="polite" gap={1.5}>
-									{hint && repliers.length > 0 && (
-										<ParticipantFaces participants={repliers} shown={3} size={16} />
-									)}
-									{hint}
-								</Row>
+							chats.isPending ? (
+								<Text role="status">Sending…</Text>
+							) : (
+								project && (
+									<Row role="status" aria-live="polite" gap={1.5}>
+										{hint && repliers.length > 0 && (
+											<ParticipantFaces participants={repliers} shown={3} size={16} />
+										)}
+										{hint}
+									</Row>
+								)
 							)
 						}
 						held={held || replyHeld}
-						error={draft === failedDraft ? CHAT_NOT_STARTED : undefined}
+						error={signature === failedDraft ? CHAT_NOT_STARTED : undefined}
 						mentionable={mentionable}
 					/>
 				</div>
-			</div>
+			</FileDropTarget>
 		</div>
 	);
 }

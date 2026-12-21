@@ -2,23 +2,13 @@ import { ChevronDown, Plus } from "@nitric/suga-icons";
 import { MESSAGE_MAX_LENGTH } from "@sugabots/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { cn } from "cn";
-import { Effect } from "effect";
-import {
-	type Dispatch,
-	type SetStateAction,
-	useContext,
-	useLayoutEffect,
-	useRef,
-	useState,
-} from "react";
+import { type Dispatch, type SetStateAction, useContext, useLayoutEffect, useRef } from "react";
 import { v4 as uuidv4 } from "uuid";
-import { client } from "@/api.ts";
 import { useBot } from "@/lib/bots.ts";
 import { useMembersTyping, useTypingSignal } from "@/lib/chat-events.ts";
 import { chatFileUrl } from "@/lib/chat-files.ts";
 import { chatQuery, useChat, useInterruptTurns } from "@/lib/chat-query.ts";
-import { canSend, type useComposerAttachments } from "@/lib/composer-attachments.ts";
-import { failureMessage } from "@/lib/failure.ts";
+import type { useComposerAttachments } from "@/lib/composer-attachments.ts";
 import { useFiles } from "@/lib/files.ts";
 import { usePaneWidth } from "@/lib/pane-width.ts";
 import { type ResourceOwner, resourceProjectId } from "@/lib/resource-owner.tsx";
@@ -161,48 +151,21 @@ export function FileChatPanel({
 	const context = `About the ${file.kind === "slides" ? "deck" : "document"} "${file.title}" (file ${file.id}).${previousRequestContext}\n\n`;
 	const maxLength = MESSAGE_MAX_LENGTH - context.length;
 	const chatUnavailable = !!chatId && (!details || chat.isError);
-	const [uploadError, setUploadError] = useState<string>();
-	async function prepareAttachments(instruction: string) {
-		const startChat = (retryKey: string) =>
-			Effect.runPromise(
-				client.api.files
-					.startEditChat({
-						params: { fileId: file.id },
-						payload: { retryKey, instruction },
-					})
-					.pipe(
-						Effect.map(({ chatId }) => chatId),
-						Effect.timeout("30 seconds"),
-					),
-			);
-		const files = await attachments.takeForEdit(instruction, startChat, onChooseChat);
-		if (files) onDraftChange((value) => (value === draft ? "" : value));
-		return files;
-	}
-
 	function send() {
 		const instruction = draft.trim();
-		if (
-			!instruction ||
-			instruction.length > maxLength ||
-			sending ||
-			chatUnavailable ||
-			!canSend(draft, attachments.items)
-		)
-			return;
-		setUploadError(undefined);
+		if (!instruction || instruction.length > maxLength || sending || chatUnavailable) return;
+		const files = attachments.takeForSending(draft);
+		if (!files) return;
 		const payload = {
 			chatId,
 			botId: bot.id,
 			retryKey: uuidv4(),
 			instruction,
 			message: context + instruction,
+			...(files.parts.length ? { attachments: files.parts.map(({ id }) => id) } : {}),
 		};
-		const prepare = attachments.items.length ? () => prepareAttachments(instruction) : undefined;
-		if (!prepare) onDraftChange("");
-		void submissions
-			.send(payload, prepare)
-			.catch((failure: unknown) => setUploadError(failureMessage(failure)));
+		onDraftChange("");
+		void submissions.send(payload, resourceProjectId(owner));
 		atBottom.current = true;
 	}
 	return (
@@ -341,11 +304,6 @@ export function FileChatPanel({
 					<>
 						<EditSubmissionStatus submissions={submissions} />
 						<div className="mx-auto w-full max-w-3xl shrink-0 px-4 pb-3 md:px-5 md:pb-4">
-							{uploadError && (
-								<p role="alert" className="text-destructive text-sm">
-									{uploadError}
-								</p>
-							)}
 							<ChatComposer
 								label={`Message ${bot.name} about this file`}
 								value={draft}

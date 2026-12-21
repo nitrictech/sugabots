@@ -113,6 +113,11 @@ export interface DomainError extends PublicError, Cause.YieldableError {
 	readonly message: string;
 	/** `Info` for a refusal we expect, `Warn` for a failure outside our control. */
 	readonly [ErrorReporter.severity]: LogLevel.Severity;
+	/**
+	 * Facts a client acts on, beyond what the message says, sent as an API
+	 * failure's `details`. Shown outside the system, as the public fields are.
+	 */
+	readonly publicDetails?: unknown;
 }
 
 const publicFields = Object.keys(publicErrorFields.fields) as ReadonlyArray<keyof PublicError>;

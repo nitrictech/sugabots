@@ -259,7 +259,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 	const launchPicture = { name: "launch.png", type: "image/png", bytes: LAUNCH_PNG };
 	const uploadPicture = async ({ name, type, bytes } = launchPicture) =>
 		registry.call(await signedIn(editorId), "chats.uploadFile", {
-			chatId: by.chatId,
+			projectId,
 			name,
 			type,
 			content: Stream.make(bytes),
@@ -508,7 +508,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 		const { id: fileId } = await seed(text);
 		const first = await uploadPicture();
 		const second = await registry.call(await signedIn(editorId), "chats.uploadFile", {
-			chatId: by.chatId,
+			projectId,
 			name: "other.gif",
 			type: "image/gif",
 			content: Stream.make(
@@ -1577,24 +1577,19 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 		}
 	});
 
-	it("sends the first edit request with its attachments once, in the chat prepared for them", async () => {
+	it("starts a chat and sends the first edit request with its attachments once", async () => {
 		const who = await signedIn(editorId);
 		const { fileId } = await registry.call(who, "files.create", { projectId, kind: "slides" });
 		const first = { fileId, retryKey: randomUUID(), instruction: "Use the brief for slide 2" };
-		const started = await registry.call(who, "files.startEditChat", first);
-		expect(await registry.call(who, "files.startEditChat", first)).toEqual(started);
-		expect(await registry.call(who, "chats.get", { ...started, limit: 10 })).toMatchObject({
-			messages: [],
-		});
 		const upload = await registry.call(who, "chats.uploadFile", {
-			...started,
+			projectId,
 			name: "brief.txt",
 			type: "text/plain",
 			content: Stream.make(new TextEncoder().encode("Launch Tuesday")),
 		});
 		const request = {
 			...first,
-			...started,
+			chatId: null,
 			botId: by.botId,
 			message: `Edit the open slide deck.\n\n${first.instruction}`,
 			attachments: [upload.id],
@@ -1606,6 +1601,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 			}),
 		).rejects.toMatchObject({ _tag: "UnsentAttachmentsNotFound" });
 		const posted = await registry.call(who, "files.requestEdit", request);
+		const started = { chatId: posted.chatId };
 		expect(posted.parts).toContainEqual({ type: "file", ...upload });
 		expect((await registry.call(who, "files.requestEdit", request)).id).toBe(posted.id);
 		await expect(
@@ -1652,14 +1648,13 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 			chatId: otherChat,
 			fileEdit: { fileId, instruction: request.instruction },
 		});
-		const started = await registry.call(member, "files.startEditChat", {
-			fileId,
+		const posted = await registry.call(member, "files.requestEdit", {
+			...request,
+			chatId: null,
 			retryKey: randomUUID(),
-			instruction: "Draft a new section",
 		});
-		expect(await registry.call(member, "chats.get", { ...started, limit: 1 })).toMatchObject({
-			messages: [],
-		});
+		expect(posted.chatId).not.toBe(otherChat);
+		expect(posted.fileEdit).toMatchObject({ fileId });
 	});
 
 	it("takes a request about a file a run made in the run's own chat, not its automation's feed", async () => {

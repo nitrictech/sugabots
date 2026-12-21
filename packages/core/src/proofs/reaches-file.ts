@@ -7,6 +7,7 @@ import {
 	file,
 	OPENABLE_CHAT_KINDS,
 	placedChat,
+	project,
 	toolCallLongResult,
 	unsentAttachment,
 } from "../database/schema.ts";
@@ -16,6 +17,7 @@ import { decideReach, type ProjectFacts, type ReachedAs, reachFacts, whoActs } f
 import type { IsMember } from "./is-member.ts";
 import { defineProof, type Named, type Proof } from "./proof.ts";
 import { proveReachesChat } from "./reaches-chat.ts";
+import { proveReachesProject } from "./reaches-project.ts";
 
 /** P reaches written file F in its owning project. */
 export interface ReachesFile<P, F> extends Proof<"ReachesFile", [P, F]> {
@@ -124,10 +126,16 @@ const proveChatFileWhere = <P, F>(
 						),
 				),
 				(rows) =>
-					rows.map(({ chat }) => ({
-						chat,
-						project: sql`(select ${placedChat.projectId} from ${placedChat} where ${placedChat.id} = ${chat}::uuid)`,
-					})),
+					rows.flatMap(({ chat }) =>
+						chat === null
+							? []
+							: [
+									{
+										chat,
+										project: sql`(select ${placedChat.projectId} from ${placedChat} where ${placedChat.id} = ${chat}::uuid)`,
+									},
+								],
+					),
 			),
 		);
 		const proof: ReachesChatFile<P, F> = ReachesChatFileProof.prove([principal, fileId], {
@@ -174,7 +182,7 @@ export interface ReachesMessageFile<P, F> extends Proof<"ReachesMessageFile", [P
 }
 
 export interface OwnsUnsentAttachment<P, F> extends Proof<"OwnsUnsentAttachment", [P, F]> {
-	readonly chat: string;
+	readonly project: string;
 	readonly uploader: string;
 }
 
@@ -187,40 +195,6 @@ export const proveReachesMessageFile = <P, C, F>(
 	fileId: Named<F, string>,
 ) =>
 	Effect.gen(function* () {
-		yield* checkFileInChat(principal, chatId, fileId, isNotNull(chatFile.messageId));
-		const proof: ReachesMessageFile<P, F> = ReachesMessageFileProof.prove([principal, fileId], {
-			chat: chatId.value,
-		});
-		return proof;
-	});
-
-export const proveOwnsUnsentAttachment = <P, C, F>(
-	isMember: IsMember<P>,
-	chatId: Named<C, string>,
-	fileId: Named<F, string>,
-) =>
-	Effect.gen(function* () {
-		const { principal, member } = isMember;
-		yield* checkFileInChat(
-			principal,
-			chatId,
-			fileId,
-			sql`${unsentAttachment} and ${eq(chatFile.uploaderId, member)}`,
-		);
-		const proof: OwnsUnsentAttachment<P, F> = OwnsUnsentAttachmentProof.prove([principal, fileId], {
-			chat: chatId.value,
-			uploader: member,
-		});
-		return proof;
-	});
-
-const checkFileInChat = <P, C, F>(
-	principal: Named<P, Principal>,
-	chatId: Named<C, string>,
-	fileId: Named<F, string>,
-	matches: SQL,
-) =>
-	Effect.gen(function* () {
 		const hidden = new ResourceHidden({ resource: "file" });
 		const id = fileId.value;
 		if (!isUuid(id)) return yield* hidden;
@@ -229,6 +203,34 @@ const checkFileInChat = <P, C, F>(
 			chatId,
 			sql`${inArray(placedChat.kind, [...OPENABLE_CHAT_KINDS])}
 				and exists (select 1 from ${chatFile}
-					where ${chatFile.id} = ${id}::uuid and ${chatFile.chatId} = ${placedChat.id} and ${matches})`,
+					where ${chatFile.id} = ${id}::uuid and ${chatFile.chatId} = ${placedChat.id} and ${isNotNull(chatFile.messageId)})`,
 		).pipe(Effect.mapError(() => hidden));
+		const proof: ReachesMessageFile<P, F> = ReachesMessageFileProof.prove([principal, fileId], {
+			chat: chatId.value,
+		});
+		return proof;
+	});
+
+export const proveOwnsUnsentAttachment = <P, J, F>(
+	isMember: IsMember<P>,
+	projectId: Named<J, string>,
+	fileId: Named<F, string>,
+) =>
+	Effect.gen(function* () {
+		const { principal, member } = isMember;
+		const hidden = new ResourceHidden({ resource: "file" });
+		if (!isUuid(fileId.value)) return yield* hidden;
+		yield* proveReachesProject(
+			principal,
+			projectId,
+			false,
+			sql`exists (select 1 from ${chatFile}
+				where ${chatFile.id} = ${fileId.value}::uuid and ${chatFile.uploadProjectId} = ${project.id}
+				and ${chatFile.uploaderId} = ${member}::uuid and ${unsentAttachment})`,
+		).pipe(Effect.mapError(() => hidden));
+		const proof: OwnsUnsentAttachment<P, F> = OwnsUnsentAttachmentProof.prove([principal, fileId], {
+			project: projectId.value,
+			uploader: member,
+		});
+		return proof;
 	});

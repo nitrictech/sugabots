@@ -1,16 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeRequest, stubAttachmentUploads } from "@/lib/attachment-upload.test-support.ts";
-import { uploadChatFile } from "@/lib/chat-files.ts";
+import { uploadAttachment } from "@/lib/chat-files.ts";
 
 vi.mock("@/api.ts", () => import("@/client.test-support.ts"));
 
-const CHAT_ID = "0199a3a0-0000-7000-8000-0000000000c4";
+const PROJECT_ID = "0199a3a0-0000-7000-8000-0000000000c4";
 const FILE_ID = "0199a3a0-0000-7000-8000-0000000000f1";
 
 /** Starts uploading `file`, and the request it was sent as once it has gone. */
 async function startUpload(file: File) {
-	const uploaded = uploadChatFile({
-		chatId: CHAT_ID,
+	const uploaded = uploadAttachment({
+		projectId: PROJECT_ID,
 		file,
 		onProgress: () => {},
 		signal: new AbortController().signal,
@@ -20,7 +20,7 @@ async function startUpload(file: File) {
 	return { uploaded, sentTo: new URL(request.url), request };
 }
 
-describe("uploading a file to a chat", () => {
+describe("uploading an attachment to a project", () => {
 	beforeEach(stubAttachmentUploads);
 	afterEach(() => vi.unstubAllGlobals());
 

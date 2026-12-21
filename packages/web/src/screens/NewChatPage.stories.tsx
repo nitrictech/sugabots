@@ -1,16 +1,27 @@
 import { BOT_NAME_MAX_LENGTH } from "@sugabots/contracts";
 import { HttpResponse, http } from "msw";
-import { expect, waitFor, within } from "storybook/test";
+import { expect, fn, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
+import { writeStored } from "@/lib/browser-storage.ts";
+import { draftKey } from "@/lib/chat-draft.ts";
 import { CHAT_NOT_STARTED } from "@/lib/chats.ts";
+import { writeDraftFiles } from "@/lib/draft-files.ts";
 import {
 	accountManager,
 	growthDesk,
 	leadResearcher,
 	revenue,
 } from "@/shell/story-fixtures.test-support.ts";
-import { appHandlers, StoryApp, storyWorkspace } from "@/story-app.test-support.tsx";
+import {
+	appHandlers,
+	StoryApp,
+	storyChatFor,
+	storyMember,
+	storyMessage,
+	storyWorkspace,
+} from "@/story-app.test-support.tsx";
 
+const newBotChatPath = `/${storyWorkspace.slug}/bots/${growthDesk.handle}/new`;
 const longDraft = "Please check the customer feedback and group it by theme. ".repeat(12);
 const longNamedBots = [leadResearcher, growthDesk, accountManager].map((bot) => ({
 	...bot,
@@ -20,9 +31,44 @@ const longNamedBots = [leadResearcher, growthDesk, accountManager].map((bot) => 
 const meta = preview.meta({
 	title: "Views/New Chat Page",
 	parameters: { layout: "fullscreen" },
-	render: () => <StoryApp path={`/${storyWorkspace.slug}/bots/${growthDesk.handle}/new`} />,
+	render: () => <StoryApp path={newBotChatPath} />,
 	beforeEach({ msw }) {
-		msw.use(...appHandlers());
+		let uploaded = 0;
+		msw.use(
+			...appHandlers(),
+			http.post(
+				`${import.meta.env.VITE_API_URL}/projects/:projectId/uploads`,
+				async ({ request }) => {
+					const url = new URL(request.url);
+					const name = url.searchParams.get("name");
+					const body = await request.blob();
+					if (name === "totals.csv" && (await body.text()) !== "sales,42")
+						return new HttpResponse(null, { status: 400 });
+					return HttpResponse.json(
+						{
+							id: `0199a3a0-0000-7000-8000-${String(++uploaded).padStart(12, "0")}`,
+							name,
+							contentType: url.searchParams.get("type") ?? "application/octet-stream",
+							size: body.size,
+						},
+						{ status: 201 },
+					);
+				},
+			),
+			http.delete(
+				`${import.meta.env.VITE_API_URL}/projects/:projectId/uploads/:fileId`,
+				() => new HttpResponse(null, { status: 204 }),
+			),
+		);
+		return () => {
+			for (const id of [growthDesk.defaultProjectId, revenue.id]) {
+				const key = draftKey(storyMember.id, `new:${id}`);
+
+				writeDraftFiles(key, []);
+				writeStored(key, null);
+				writeStored(`${key}:pending`, null);
+			}
+		};
 	},
 });
 
@@ -54,6 +100,115 @@ export const FromFiles = meta.story({
 		await userEvent.click(await canvas.findByRole("link", { name: "New chat" }));
 		await expect(await page.findByRole("heading", { level: 1, name: "New chat" })).toBeVisible();
 		await expect(botPosition()).toMatchObject({ left, top });
+	},
+});
+
+/** A first message can be just a file. Picking, pasting and dropping all add to the same draft. */
+export const FirstMessageWithFiles = meta.story({
+	play: async ({ canvas, canvasElement, userEvent }) => {
+		const draft = await canvas.findByRole("textbox", { name: "Message Growth Desk" });
+		await userEvent.click(canvas.getByRole("button", { name: "Add" }));
+		const upload = await within(document.body).findByRole("menuitem", { name: "Upload files" });
+		await expect(upload).not.toHaveAttribute("aria-disabled", "true");
+		const picker = canvasElement.querySelector<HTMLInputElement>('input[type="file"]');
+		if (!picker) throw new Error("The composer has no file picker");
+		const opened = fn((event: Event) => event.preventDefault());
+		picker.addEventListener("click", opened, { once: true });
+		await userEvent.click(upload);
+		await expect(opened).toHaveBeenCalledOnce();
+		await userEvent.upload(picker, new File(["%PDF"], "brief.pdf", { type: "application/pdf" }));
+		await expect(await canvas.findByRole("button", { name: "Remove brief.pdf" })).toBeVisible();
+		await waitFor(() => expect(canvas.getByRole("button", { name: "Start chat" })).toBeEnabled());
+
+		const clipboard = new DataTransfer();
+		clipboard.items.add(new File(["name,total"], "sales.csv", { type: "text/csv" }));
+		draft.dispatchEvent(
+			new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: clipboard }),
+		);
+		const dropped = new DataTransfer();
+		dropped.items.add(new File(["Notes"], "notes.txt", { type: "text/plain" }));
+		canvas
+			.getByText("What do you need help with?")
+			.dispatchEvent(
+				new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dropped }),
+			);
+		await expect(await canvas.findByRole("button", { name: "Remove sales.csv" })).toBeVisible();
+		await expect(await canvas.findByRole("button", { name: "Remove notes.txt" })).toBeVisible();
+		await waitFor(() => expect(canvas.getByRole("button", { name: "Start chat" })).toBeEnabled());
+	},
+});
+
+/** Reopening after a lost response restores the file and retries the same first message. */
+export const RestoredDraft = meta.story({
+	beforeEach({ msw }) {
+		let firstAttempt: string | undefined;
+		msw.use(
+			http.get(`${import.meta.env.VITE_API_URL}/projects/:projectId/files`, () =>
+				HttpResponse.json([]),
+			),
+			http.post(
+				`${import.meta.env.VITE_API_URL}/projects/:projectId/chats`,
+				async ({ request }) => {
+					const body = await request.text();
+					const input = JSON.parse(body);
+					if (
+						input.message !== "Review this" ||
+						input.attachments?.[0] !== "0199a3a0-0000-7000-8000-000000000001"
+					)
+						return new HttpResponse(null, { status: 400 });
+					if (!firstAttempt) {
+						firstAttempt = body;
+						return new HttpResponse(null, { status: 503 });
+					}
+					if (body !== firstAttempt) return new HttpResponse(null, { status: 409 });
+					const chat = storyChatFor(growthDesk);
+					return HttpResponse.json(
+						{
+							chat,
+							message: storyMessage({
+								id: "c1",
+								chatId: chat.id,
+								by: "you",
+								text: "Review this",
+								at: chat.createdAt,
+							}),
+						},
+						{ status: 201 },
+					);
+				},
+			),
+		);
+	},
+	play: async ({ mount, userEvent }) => {
+		const first = await mount(<StoryApp path={newBotChatPath} key="first" />);
+		const draft = await first.findByRole("textbox", { name: "Message Growth Desk" });
+		await userEvent.click(draft);
+		await userEvent.paste("Review this");
+		const drop = new DataTransfer();
+		drop.items.add(new File(["sales,42"], "totals.csv", { type: "text/csv" }));
+		draft.dispatchEvent(
+			new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: drop }),
+		);
+		await first.findByRole("button", { name: "Remove totals.csv" });
+		await waitFor(() => expect(first.getByRole("button", { name: "Start chat" })).toBeEnabled());
+		await userEvent.click(first.getByRole("button", { name: "Start chat" }));
+		await first.findByText(CHAT_NOT_STARTED);
+
+		const restored = await mount(<StoryApp path={newBotChatPath} key="restored" />);
+		await expect(
+			await restored.findByRole("textbox", { name: "Message Growth Desk" }),
+		).toHaveTextContent("Review this");
+		await restored.findByRole("button", { name: "Remove totals.csv" });
+		const send = restored.getByRole("button", { name: "Start chat" });
+		await waitFor(() => expect(send).toBeEnabled());
+		await userEvent.click(send);
+		await restored.findByRole("log", { name: "Chat messages" });
+
+		const next = await mount(<StoryApp path={newBotChatPath} key="next" />);
+		await expect(
+			await next.findByRole("textbox", { name: "Message Growth Desk" }),
+		).toHaveTextContent(/^$/);
+		await expect(next.queryByRole("button", { name: "Remove totals.csv" })).toBeNull();
 	},
 });
 
