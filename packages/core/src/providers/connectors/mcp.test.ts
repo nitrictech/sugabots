@@ -2,8 +2,9 @@ import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { listServerTools } from "./mcp.ts";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { connectServer, listServerTools } from "./mcp.ts";
+import { oauthClient } from "./oauth.ts";
 
 /**
  * The tool lister against a real MCP server in this process, so the whole
@@ -124,4 +125,58 @@ describe("listing a server's tools", () => {
 		});
 		expect(JSON.stringify(found.ok ? found : found.reason)).not.toContain(networkDetail);
 	});
+});
+
+describe("calling a server's tools", () => {
+	it.each(["lookup", "wipe"] as const)(
+		"refreshes sign-in after a %s call returns 401, repeating only a known read",
+		async (name) => {
+			let tokens = { access_token: "before-refresh", token_type: "Bearer" };
+			const calls: Array<string | null> = [];
+			const upstream: typeof fetch = async (input, init) => {
+				const request = new Request(input, init);
+				if (request.method === "POST") {
+					const message = await request.json();
+					if (
+						typeof message === "object" &&
+						message !== null &&
+						"method" in message &&
+						message.method === "tools/call"
+					) {
+						calls.push(request.headers.get("authorization"));
+						if (calls.length === 1) return new Response(null, { status: 401 });
+					}
+				}
+				return fetch(input, init);
+			};
+			const refresh = vi.fn(async () => {
+				tokens = { access_token: "after-refresh", token_type: "Bearer" };
+				return tokens;
+			});
+			const oauth = oauthClient(upstream, url, async () => tokens, refresh);
+			const session = await connectServer(
+				{ url, headers: { "x-fixture-key": "open-sesame" }, oauth },
+				upstream,
+			);
+			try {
+				const listing = await session.list();
+				const result = await session.run(
+					listing,
+					name,
+					{},
+					{ toolCallId: name, messages: [], context: undefined },
+				);
+				expect(refresh).toHaveBeenCalledOnce();
+				if (name === "lookup") {
+					expect(result).toMatchObject({ content: [{ type: "text", text: "found" }] });
+					expect(calls).toEqual(["Bearer before-refresh", "Bearer after-refresh"]);
+				} else {
+					expect(result).toMatchObject({ isError: true });
+					expect(calls).toEqual(["Bearer before-refresh"]);
+				}
+			} finally {
+				await session.close();
+			}
+		},
+	);
 });

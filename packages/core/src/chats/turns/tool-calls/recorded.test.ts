@@ -1,6 +1,6 @@
 import { FILE_READ_TOOL } from "@sugabots/contracts";
 import { READ_CHAT_FILE_TOOL } from "@sugabots/contracts/operations/chat-reads";
-import { userText } from "@sugabots/errors";
+import { toPublicError, userText } from "@sugabots/errors";
 import { jsonSchema, tool } from "ai";
 import { Effect, Logger, ManagedRuntime, Schema, Stream } from "effect";
 import { describe, expect, it, vi } from "vitest";
@@ -8,6 +8,7 @@ import { BlobStore } from "../../../blob-store/blob-store.ts";
 import { effectRunner } from "../../../database/database.ts";
 import { noDatabase } from "../../../database/testing.ts";
 import { ChatFileStore } from "../../../files/chat-file-store.ts";
+import { ExternalChangeUncertain } from "../../tools/failed.ts";
 import { recordedCallOf } from "../../tools/recorded-call.ts";
 import type { CallRecord } from "../loop-values.ts";
 import type { ToolCallRecorder } from "../tools.ts";
@@ -65,6 +66,17 @@ describe("a refused tool", () => {
 		{
 			record: { _tag: "Interrupted", id: callId, error: interruptedCall },
 			result: { status: "failed", error: interruptedCall },
+		},
+		{
+			record: {
+				_tag: "Finished",
+				id: callId,
+				outcome: {
+					error: new ExternalChangeUncertain().userMessage,
+					output: toPublicError(new ExternalChangeUncertain()),
+				},
+			},
+			result: new ExternalChangeUncertain(),
 		},
 	])(
 		"returns the recorded outcome of a $record._tag call to a tool that is off",

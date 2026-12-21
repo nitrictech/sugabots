@@ -35,6 +35,7 @@ import { logTurnDefect } from "./lifecycle.ts";
 import type {
 	ApprovalAsked,
 	ApprovalBinding,
+	CallOutcome,
 	CallPlan,
 	CallRecord,
 	DecidedStepApproval,
@@ -120,7 +121,7 @@ export interface Interface {
 	readonly finishToolCall: <P, T>(
 		runsTurn: RunsTurn<P, T>,
 		callId: string,
-		outcome: { readonly output: unknown } | { readonly error: UserText },
+		outcome: CallOutcome,
 	) => Effect.Effect<void, FenceRefusal>;
 	/** Records that a permitted write has reached dispatch. */
 	readonly markActed: <P, T>(runsTurn: RunsTurn<P, T>) => Effect.Effect<void, FenceRefusal>;
@@ -211,6 +212,7 @@ type LoadedStep =
 			readonly steered: boolean;
 	  }
 	| { readonly _tag: "Waiting"; readonly approvals: readonly string[] }
+	| { readonly _tag: "ChangeUncertain" }
 	| { readonly _tag: "Ended" };
 
 /** How a step's model request ended. */
@@ -261,9 +263,21 @@ export const make = Effect.gen(function* () {
 			const withdrawn = new Set(begun.checkpoint?.withdrawnApprovals ?? []);
 			const calls = begun.checkpoint?.calls ?? [];
 			const callsStep = Math.max(0, (begun.checkpoint?.steps ?? 1) - 1);
-			const recordedCallIds = calls.some((call) => call.result === undefined)
-				? yield* toolCalls.recordedCallIds(runsTurn.turn.value, callsStep)
+			const recorded = calls.some((call) => call.result === undefined)
+				? yield* toolCalls.recordedCalls(runsTurn.turn.value, callsStep)
 				: [];
+			for (const call of recorded) {
+				if (call.status === "running" && call.connectorId !== null && call.writeOrDelete) {
+					yield* toolCalls.interrupt(runsTurn, call.id, INTERRUPTED_CALL);
+					return { _tag: "ChangeUncertain" };
+				}
+				if (
+					call.status === "failed" &&
+					(call.outputTag === "ExternalChangeUncertain" ||
+						(call.connectorId !== null && call.writeOrDelete && call.error === INTERRUPTED_CALL))
+				)
+					return { _tag: "ChangeUncertain" };
+			}
 			const loaded: LoadedStep = {
 				_tag: "Begun",
 				setting,
@@ -271,7 +285,9 @@ export const make = Effect.gen(function* () {
 				requested: (begun.checkpoint?.steps ?? 0) > step,
 				calls,
 				callsStep,
-				recordedCallIds,
+				recordedCallIds: recorded.flatMap(({ sdkToolCallId }) =>
+					sdkToolCallId === null ? [] : [sdkToolCallId],
+				),
 				approvals: bound.map((approval) => {
 					if (withdrawn.has(approval.approvalId)) return { ...approval, decision: "withdrawn" };
 					const recorded = decided.get(approval.approvalId);
@@ -431,7 +447,10 @@ export const make = Effect.gen(function* () {
 				return {
 					_tag: "Finished",
 					id: row.id,
-					outcome: { error: row.error ?? TOOL_CALL_FAILED },
+					outcome: {
+						error: row.error ?? TOOL_CALL_FAILED,
+						...(row.output === null ? {} : { output: row.output }),
+					},
 				};
 			}
 			if (row.status === "awaiting_approval") {

@@ -1,4 +1,4 @@
-import { createMCPClient, type ListToolsResult } from "@ai-sdk/mcp";
+import { createMCPClient, type ListToolsResult, MCPClientError } from "@ai-sdk/mcp";
 import type { ConnectorTool } from "@sugabots/contracts";
 import { type UserText, userText } from "@sugabots/errors";
 import type { JSONSchema7, Tool, ToolExecutionOptions } from "ai";
@@ -135,7 +135,16 @@ export async function connectServer(
 			const execute = client.toolsFromDefinitions({ tools: [definition] })[name]?.execute;
 			if (!execute) throw new Error(`The listing has no tool called ${name}`);
 			try {
-				return await execute(input, options);
+				return await Promise.resolve(execute(input, options)).catch((cause: unknown) => {
+					if (
+						target.oauth &&
+						definition.annotations?.readOnlyHint === true &&
+						MCPClientError.isInstance(cause) &&
+						cause.statusCode === 401
+					)
+						return execute(input, options);
+					throw cause;
+				});
 			} catch (cause) {
 				// The model is told why a server rejected a call, so it can correct it.
 				const said = isServerError(cause) ? cause.message : httpErrorAnswer(cause);

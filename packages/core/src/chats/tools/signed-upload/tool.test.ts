@@ -114,19 +114,20 @@ describe("a signed upload tool", () => {
 		expect(sent).toEqual([]);
 	});
 
-	it("gives the bot the HTTP status and keeps the upload service's body in the log", async () => {
+	it("gives the bot the HTTP status without exposing the upload service's body", async () => {
 		const httpStatus = 400;
-		const upstreamMessage = "<Error><Code>ExpiredToken</Code></Error>";
+		const upstreamMessage = `<Error><SignedUrl>${SIGNED_URL}</SignedUrl></Error>`;
 		const { call, logged } = uploadWith(httpStatus, upstreamMessage);
 
 		const result = await call({ file: FILE, uploadUrl: SIGNED_URL, headers: SIGNED_HEADERS });
 
 		expect(result).toEqual({
 			status: "failed",
-			error: new SignedUploadRefused({ httpStatus, upstreamMessage: "" }).userMessage,
+			error: new SignedUploadRefused({ httpStatus }).userMessage,
 		});
 		expect(result).toMatchObject({ error: expect.stringContaining(String(httpStatus)) });
-		expect(logged).toContainEqual([expect.stringContaining(upstreamMessage)]);
+		expect(logged).toContainEqual([expect.stringContaining(`HTTP ${httpStatus}`)]);
+		expect(JSON.stringify({ result, logged })).not.toContain(SIGNED_URL);
 	});
 
 	it("says when the chat has no such file", async () => {

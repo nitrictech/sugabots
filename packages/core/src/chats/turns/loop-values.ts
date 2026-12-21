@@ -221,7 +221,9 @@ export type TurnEnding =
 	| { readonly kind: "cancelled" };
 
 /** What a tool call returned, or how it failed. */
-type CallOutcome = { readonly output: unknown } | { readonly error: UserText };
+export type CallOutcome =
+	| { readonly output: unknown }
+	| { readonly error: UserText; readonly output?: unknown };
 
 /**
  * What recording a tool call as sent found, before it is sent. Each call is

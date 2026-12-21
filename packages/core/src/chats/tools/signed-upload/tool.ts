@@ -26,9 +26,6 @@ import { unreadableFileRefusal } from "../unreadable-file.ts";
 /** Longer than a signed URL lives, which is a minute for Linear's. */
 const TIMEOUT_MS = 60_000;
 
-/** Of a refused upload's response, which says why, such as an expired signature. */
-const MAX_REFUSAL_CHARACTERS = 1_000;
-
 const MAX_CHAT_FILE_MEGABYTES = MAX_ATTACHMENT_BYTES / (1024 * 1024);
 
 type Source = { kind: "chat"; fileId: string } | { kind: "computer"; path: string };
@@ -201,6 +198,7 @@ async function put(
 		if (timeout.aborted) {
 			return failed(
 				userText`The upload took longer than ${TIMEOUT_MS / 1000} seconds and was stopped.`,
+				true,
 			);
 		}
 		throw cause;
@@ -209,25 +207,23 @@ async function put(
 		await response.body?.cancel();
 		return { status: "uploaded", bytes: content.byteLength };
 	}
-	const refusal = new SignedUploadRefused({
-		httpStatus: response.status,
-		upstreamMessage: (await response.text()).slice(0, MAX_REFUSAL_CHARACTERS),
-	});
+	await response.body?.cancel();
+	const refusal = new SignedUploadRefused({ httpStatus: response.status });
 	await run(Effect.logWarning(refusal.message));
-	return failed(refusal.userMessage);
+	// A 4xx refusal, such as for an expired address, means nothing was stored; after a 5xx it may have been.
+	return failed(refusal.userMessage, response.status >= 500);
 }
 
 export class SignedUploadRefused
 	extends Schema.TaggedError<SignedUploadRefused>()("SignedUploadRefused", {
 		httpStatus: Schema.Int,
-		upstreamMessage: Schema.String,
 	})
 	implements DomainError
 {
 	readonly isRetryable = false;
 	override readonly [ErrorReporter.severity] = "Warn" as const;
 	override get message() {
-		return `The signed upload was refused with HTTP ${this.httpStatus}: ${this.upstreamMessage}`;
+		return `The signed upload was refused with HTTP ${this.httpStatus}`;
 	}
 	get userMessage() {
 		return userText`The upload service refused the file with HTTP ${this.httpStatus}. Request a new signed upload address and try again.`;

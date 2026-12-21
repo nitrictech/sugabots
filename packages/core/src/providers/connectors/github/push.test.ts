@@ -98,7 +98,9 @@ describe("pushing a bundle", () => {
 		const refused = await push({ ...rewritten, branch: "sugabots/work" });
 		const forced = await push({ ...rewritten, branch: "sugabots/work", force: true });
 
-		expect(Exit.isFailure(refused)).toBe(true);
+		expect(Exit.isFailure(refused) && Cause.squash(refused.cause)).toMatchObject({
+			pushed: "refused",
+		});
 		expect(Exit.isSuccess(forced)).toBe(true);
 		expect(git(remote, "rev-parse", "refs/heads/sugabots/work")).toBe(rewritten.commit);
 	});

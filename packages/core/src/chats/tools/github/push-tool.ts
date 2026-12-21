@@ -1,3 +1,4 @@
+import { userText } from "@sugabots/errors";
 import { tool } from "ai";
 import { Effect, Schema } from "effect";
 import { Computers } from "../../../computers/computers.ts";
@@ -42,8 +43,8 @@ export function pushTool(
 				{ abortSignal, context },
 			) => {
 				const path = connected.repository(repository);
-				if (!path) return notConnectorRepository(repository, connected.repositories);
-				if (!computer) return failed("This bot has no computer to push from in this turn.");
+				if (!path) return notConnectorRepository(connected.repositories);
+				if (!computer) return failed(userText`This bot has no computer to push from in this turn.`);
 				const bundled = await inComputer(
 					computer,
 					abortSignal,
@@ -115,15 +116,17 @@ function bundleCommit(
 				break;
 			case SHALLOW_EXIT_CODE:
 				return failed(
-					`${directory} is a shallow clone. Run git fetch --unshallow there, then push again.`,
+					userText`The checkout is a shallow clone. Run git fetch --unshallow there, then push again.`,
 				);
 			case MISSING_COMMIT_EXIT_CODE:
-				return failed(`${directory} has no commit ${commit}.`);
+				return failed(userText`The checkout doesn't contain that commit.`);
 			case TOO_LARGE_EXIT_CODE:
-				return failed(`The branch's history is larger than ${MAX_BUNDLE_BYTES / 1024 / 1024} MB.`);
+				return failed(
+					userText`The branch's history is larger than ${MAX_BUNDLE_BYTES / 1024 / 1024} MB.`,
+				);
 			default:
 				return failed(
-					`Couldn't bundle the commit in ${directory}: ${made.stderr.text.trim() || `exit ${made.exitCode ?? "timed out"}`}`,
+					userText`Couldn't bundle the commit. Check the checkout before pushing again.`,
 				);
 		}
 		const bundle = yield* computer.downloadFile(bundlePath);

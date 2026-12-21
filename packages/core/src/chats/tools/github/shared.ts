@@ -1,3 +1,4 @@
+import { type UserText, userText } from "@sugabots/errors";
 import { and, eq } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 import { type Database, query, type RunEffect } from "../../../database/database.ts";
@@ -5,7 +6,14 @@ import { bot, toolCall, user } from "../../../database/schema.ts";
 import {
 	BOT_BRANCH_PREFIX,
 	type Connected,
+	PermissionNotGranted,
+	WriteNotStarted,
 } from "../../../providers/connectors/github/connected.ts";
+import { GitHubRequestFailed } from "../../../providers/connectors/github/github.ts";
+import { PushFailed } from "../../../providers/connectors/github/push.ts";
+import { type Failed, failed } from "../failed.ts";
+
+export { failed } from "../failed.ts";
 
 /** What every tool of a bot's GitHub connector works with in a turn. */
 export type ToolContext = ReturnType<typeof toolContext>;
@@ -34,10 +42,15 @@ export function toolContext({
 		work: (path: string) => Effect.Effect<A, unknown, Database>,
 	): Promise<A | Failed> => {
 		const path = connected.repository(repository);
-		if (!path) return notConnectorRepository(repository, connected.repositories);
+		if (!path) return notConnectorRepository(connected.repositories);
 		return run(
-			work(path).pipe(Effect.catch((failure) => Effect.succeed(failed(describeFailure(failure))))),
-		) as Promise<A | Failed>;
+			work(path).pipe(
+				Effect.catch((failure) => {
+					const unchanged = unchangedFailure(failure);
+					return unchanged ? Effect.succeed(failed(unchanged)) : Effect.die(failure);
+				}),
+			),
+		);
 	};
 
 	/**
@@ -54,31 +67,27 @@ export function toolContext({
 	return { connected, turnId, repositorySchema, onRepository, sign };
 }
 
-export interface Failed {
-	readonly status: "failed";
-	readonly error: string;
+/** Returns a safe message only when the failure is known to leave GitHub unchanged. */
+function unchangedFailure(failure: unknown): UserText | undefined {
+	if (failure instanceof PermissionNotGranted) return failure.userMessage;
+	if (failure instanceof WriteNotStarted) return failure.userMessage;
+	if (failure instanceof PushFailed && failure.pushed !== "maybe") return failure.userMessage;
+	if (
+		failure instanceof GitHubRequestFailed &&
+		failure.status !== undefined &&
+		failure.status >= 400 &&
+		failure.status < 500
+	)
+		return userText`GitHub refused the request with HTTP ${failure.status}. Check the repository and what was asked, then try again.`;
+	return undefined;
 }
 
-export const failed = (error: string): Failed => ({ status: "failed", error });
-
-export function notConnectorRepository(
-	repository: string,
-	repositories: readonly string[],
-): Failed {
+export function notConnectorRepository(repositories: readonly string[]): Failed {
 	return failed(
 		repositories.length === 0
-			? "The GitHub connector has no repositories. Someone who manages the bot or project that holds it adds them from Connectors, beside its chats, then the GitHub connector."
-			: `${repository} isn't one of the GitHub connector's repositories: ${repositories.join(", ")}.`,
+			? userText`The GitHub connector has no repositories. Someone who manages the bot or project that holds it adds them from Connectors, beside its chats, then the GitHub connector.`
+			: userText`That repository isn't selected for this GitHub connector. Choose one listed in the tool description.`,
 	);
-}
-
-/** What the bot is told of a failure: GitHub's or git's own words where there are some. */
-function describeFailure(failure: unknown): string {
-	if (typeof failure === "object" && failure !== null && "reason" in failure) {
-		const tag = "_tag" in failure ? String(failure._tag) : "Failed";
-		return `${tag === "PushFailed" ? "git push" : "GitHub"}: ${String(failure.reason)}`;
-	}
-	return failure instanceof Error ? failure.message : String(failure);
 }
 
 export const commitSchema = Schema.String.check(

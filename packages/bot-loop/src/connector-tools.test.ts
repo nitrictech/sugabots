@@ -27,6 +27,7 @@ import {
 	gitHubSetupAt,
 	installedConnector,
 	json,
+	listsRepositories,
 	mintsTokens,
 	standInGitHub,
 } from "@sugabots/core/providers/connectors/github/github.test-support";
@@ -576,7 +577,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 					httpClients: { for: () => fetch },
 					connect: async () => ({ list, run, close: async () => {} }),
 				});
-				const { model } = calling(CALL_TOOL, {
+				const { model, requests } = calling(CALL_TOOL, {
 					tool: "files__upload_file",
 					arguments: {
 						uploadUrl: "https://storage.googleapis.com/uploads.linear.app/example",
@@ -597,15 +598,17 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				expect(list).toHaveBeenCalledTimes(3);
 				expect(run).not.toHaveBeenCalled();
 				if (!serverOffersUpload) {
+					expect(requests).toHaveLength(2);
+					expect(JSON.stringify(requests[1]?.continuationMessages)).toContain(
+						"Give the file to upload",
+					);
 					expect(resumed).toEqual({ _tag: "Finished" });
 					expect(await callsOf(ran.turnId)).toMatchObject([
 						{
 							id: parked.id,
 							approvalStatus: "allowed",
-							output: {
-								status: "failed",
-								error: expect.stringContaining("Give the file to upload"),
-							},
+							status: "failed",
+							error: expect.stringContaining("Give the file to upload"),
 						},
 					]);
 					return;
@@ -1045,12 +1048,89 @@ describe.skipIf(!process.env.DATABASE_URL)(
 			},
 		);
 
+		it.each(["throws", "MCP error"])(
+			"stops after an uncertain external write (%s), keeping only a safe failure",
+			async (failure) => {
+				const privateDiagnostic = "upstream response containing a credential";
+				const execute = vi.fn(async () => {
+					if (failure === "throws") throw new Error(privateDiagnostic);
+					return { isError: true, content: [{ type: "text", text: privateDiagnostic }] };
+				});
+				const call = {
+					toolCallId: "first",
+					toolName: CALL_TOOL,
+					input: { tool: "wiki__wipe", arguments: {} },
+				};
+				const { model, requests } = scriptedSteps(
+					{ calls: [call] },
+					{ calls: [{ ...call, toolCallId: "retry" }] },
+				);
+				const ran = await loop.runTurn(chatId, { model, connectorTools: wiki("allow", execute) });
+				expect(execute).toHaveBeenCalledOnce();
+				expect(requests).toHaveLength(1);
+				expect(await storedTurn(ran.turnId)).toMatchObject({
+					status: "failed",
+					writeOrDeleteStarted: true,
+				});
+				const calls = await callsOf(ran.turnId);
+				expect(calls).toMatchObject([
+					{
+						status: "failed",
+						error: new Turns.Tools.ExternalChangeUncertain().userMessage,
+						output: { _tag: "ExternalChangeUncertain", isRetryable: false },
+					},
+				]);
+				expect(JSON.stringify(calls)).not.toContain(privateDiagnostic);
+			},
+		);
+
+		it.each([
+			{ method: "get", status: 502, uncertain: false },
+			{ method: "post", status: 502, uncertain: true },
+			{ method: "post", status: 422, uncertain: true },
+		] as const)(
+			"keeps an HTTP $method $status failure safe and stops only a possible external change",
+			async ({ method, status, uncertain }) => {
+				await onDatabase((db) =>
+					db
+						.update(connector)
+						.set({ kind: "http", handle: "wiki", toolAccess: { post: "allow" } })
+						.where(eq(connector.id, connectorId)),
+				);
+				const privateDiagnostic = "upstream response containing a credential";
+				const fetch = vi.fn(async () => new Response(privateDiagnostic, { status }));
+				const connectorTools = ConnectorCatalog.from({
+					connectors: await runOnPostgres(
+						ConnectorStore.Service.pipe(Effect.provide(ConnectorStore.layer)),
+					),
+					httpClients: { for: () => fetch },
+				});
+				const { model, requests } = calling(CALL_TOOL, {
+					tool: `wiki__${method}`,
+					arguments: { path: "/entries" },
+				});
+				const ran = await loop.runTurn(chatId, { model, connectorTools });
+				expect(fetch).toHaveBeenCalledOnce();
+				expect(requests).toHaveLength(uncertain ? 1 : 2);
+				const calls = await callsOf(ran.turnId);
+				expect(calls).toMatchObject([
+					{
+						status: "failed",
+						output: { _tag: uncertain ? "ExternalChangeUncertain" : "ToolCallError" },
+					},
+				]);
+				expect(JSON.stringify({ calls, requests })).not.toContain(privateDiagnostic);
+			},
+		);
+
 		it.each([
 			{ change: "before Allow", name: "selected repositories swap paths before Allow" },
 			{ change: "after Allow", name: "selected repositories swap paths after Allow" },
 			{ change: "branch before Allow", name: "the default base branch changes before Allow" },
 			{ change: "branch after Allow", name: "the default base branch changes after Allow" },
 			{ change: "outage at Allow", name: "GitHub fails to answer at Allow" },
+			{ change: "refused write", name: "GitHub refuses the write with HTTP 422" },
+			{ change: "lost result", name: "GitHub's successful write response is cut short" },
 		] as const)(
 			"sends a GitHub call only to the target it was allowed for, when $name",
 			async ({ change }) => {
@@ -1074,6 +1154,16 @@ describe.skipIf(!process.env.DATABASE_URL)(
 							: json({ default_branch: defaultBase });
 					}
 					if (method === "POST" && path === "/repos/acme/web/pulls") {
+						if (change === "refused write") return json({ message: "Invalid base branch" }, 422);
+						if (change === "lost result")
+							return new Response(
+								new ReadableStream({
+									start(controller) {
+										controller.error(new Error("The successful response was cut short"));
+									},
+								}),
+								{ status: 201 },
+							);
 						return json({ number: 15, html_url: "https://github.com/acme/web/pull/15" }, 201);
 					}
 					return undefined;
@@ -1109,7 +1199,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 						),
 					),
 				);
-				const { model } = calling(CALL_TOOL, {
+				const { model, requests } = calling(CALL_TOOL, {
 					tool: `${before.handle}__open_pull_request`,
 					arguments: {
 						repository: "acme/web",
@@ -1137,6 +1227,21 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				};
 				const adminChat = asMember(await loop.callWithConnectorCatalog(connectorTools), adminId);
 				const allow = () => adminChat.decide({ toolCallId: parked.id, decision: "allow_once" });
+				if (change === "refused write" || change === "lost result") {
+					await allow();
+					await resumeAt(ran, 1);
+					expect(opened()).toHaveLength(1);
+					expect(requests).toHaveLength(change === "lost result" ? 1 : 2);
+					expect(await callsOf(ran.turnId)).toMatchObject([
+						{
+							status: "failed",
+							output: {
+								_tag: change === "lost result" ? "ExternalChangeUncertain" : "ToolCallError",
+							},
+						},
+					]);
+					return;
+				}
 				if (change === "outage at Allow") {
 					// An outage isn't a change: the request stays open for Allow to be tried again.
 					gitHubDown = true;
@@ -1188,6 +1293,87 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				await adminChat.decide({ toolCallId: fresh.call.id, decision: "allow_once" });
 				expect(await resumeAt(ran, 1)).toEqual({ _tag: "Finished" });
 				expect(opened()).toMatchObject([{ body: { base: defaultBase } }]);
+			},
+		);
+
+		it.each(["credential", "lookup", "after draft change"] as const)(
+			"continues after GitHub fails at %s only when no change was sent",
+			async (stage) => {
+				let fail = false;
+				const github = standInGitHub(
+					({ method, path }) => {
+						if (fail && stage === "credential" && path.endsWith("/access_tokens"))
+							return json({ message: "Service unavailable" }, 503);
+						if (method === "GET" && path === "/repos/acme/web/pulls/5")
+							return stage === "lookup"
+								? json({ message: "Service unavailable" }, 503)
+								: json({
+										node_id: "PR_5",
+										draft: true,
+										head: {
+											ref: "sugabots/fix-login",
+											sha: "1".repeat(40),
+											repo: { full_name: "acme/web" },
+										},
+									});
+						if (path === "/graphql") return json({ data: {} });
+						if (method === "PATCH" && path === "/repos/acme/web/pulls/5")
+							return json({ message: "Invalid base branch" }, 422);
+						return undefined;
+					},
+					mintsTokens,
+					listsRepositories,
+				);
+				const setup = await gitHubSetupAt(github.fetch, "https://sugabots.example.com");
+				const installed = await installedConnector(setup, { projectId, adminId });
+				await setup.call(await setup.member(adminId), "gitHubConnectors.addRepository", {
+					projectId,
+					connectorId: installed,
+					repository: "acme/web",
+				});
+				const [configured] = await onDatabase((db) =>
+					db
+						.update(connector)
+						.set({ toolAccess: { update_pull_request: "allow" } })
+						.where(eq(connector.id, installed))
+						.returning(),
+				);
+				if (!configured) throw new Error("No GitHub connector");
+				await onDatabase((db) =>
+					db.insert(connectorGrant).values({
+						projectId,
+						botId,
+						connectorId: installed,
+						addressRevision: configured.addressRevision,
+					}),
+				);
+				const connectorTools = await runOnPostgres(
+					ConnectorCatalog.Service.pipe(
+						Effect.provide(
+							ConnectorCatalog.layer.pipe(Layer.provide(egressToGitHub(github.fetch))),
+						),
+					),
+				);
+				const { model, requests } = calling(CALL_TOOL, {
+					tool: `${configured.handle}__update_pull_request`,
+					arguments: { repository: "acme/web", number: 5, draft: false, base: "release" },
+				});
+				fail = true;
+				const ran = await loop.runTurn(chatId, { model, connectorTools });
+				const partial = stage === "after draft change";
+				expect(
+					github.asked.filter(
+						({ method, path }) =>
+							path === "/graphql" || (method === "PATCH" && path === "/repos/acme/web/pulls/5"),
+					),
+				).toHaveLength(partial ? 2 : 0);
+				expect(requests).toHaveLength(partial ? 1 : 2);
+				expect(await callsOf(ran.turnId)).toMatchObject([
+					{
+						status: "failed",
+						output: { _tag: partial ? "ExternalChangeUncertain" : "ToolCallError" },
+					},
+				]);
 			},
 		);
 

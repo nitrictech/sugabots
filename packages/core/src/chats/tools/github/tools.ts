@@ -10,6 +10,7 @@ import type { ResolvedTargets } from "../../../operations/operation.ts";
 import {
 	BOT_BRANCH_PREFIX,
 	type Connected,
+	WriteNotStarted,
 } from "../../../providers/connectors/github/connected.ts";
 import {
 	GITHUB_CONNECTOR_TOOLS,
@@ -111,8 +112,10 @@ export function resolveGitHubTargets(
 }
 
 /** GitHub's answer that the pull request or comment asked about isn't there. */
-const isMissingTarget = (error: unknown) =>
-	error instanceof GitHubRequestFailed && (error.status === 404 || error.status === 422);
+const isMissingTarget = (error: unknown) => {
+	const cause = error instanceof WriteNotStarted ? error.cause : error;
+	return cause instanceof GitHubRequestFailed && (cause.status === 404 || cause.status === 422);
+};
 
 /** What the model is told of the bot's GitHub connector with the turn. */
 export function gitHubNote(connected: Connected, signedIn: boolean): string {

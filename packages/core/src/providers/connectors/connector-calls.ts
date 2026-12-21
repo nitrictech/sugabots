@@ -4,10 +4,12 @@ import { safeValidateTypes } from "@ai-sdk/provider-utils";
 import { connectorToolKey } from "@sugabots/contracts";
 import type { ConnectorToolsUnavailable } from "@sugabots/contracts/errors/connectors";
 import { ApprovalNeeded, ResourceHidden } from "@sugabots/contracts/errors/proofs";
+import { userText } from "@sugabots/errors";
 import { asSchema } from "ai";
 import { Context, Duration, Effect, Layer, Option } from "effect";
 import { withComputerApproval } from "../../chats/tools/computer/tools.ts";
 import { ConnectorCatalog, type OfferedTool } from "../../chats/tools/connector-catalog.ts";
+import { ExternalChangeUncertain, ToolCallError, ToolFailure } from "../../chats/tools/failed.ts";
 import { withRecordedCall } from "../../chats/tools/recorded-call.ts";
 import { buildCatalog } from "../../chats/tools/tool-search/catalog.ts";
 import { searchOfferedTools } from "../../chats/tools/tool-search/tool.ts";
@@ -252,7 +254,13 @@ export function from(discovery: ConnectorCatalog.Interface): Interface {
 					withRecordedCall(undefined, call.toolCall, approved.resolvedTargets),
 					approved.computer,
 				);
-				return yield* Effect.tryPromise({
+				const failure = () =>
+					use.writeOrDelete
+						? new ExternalChangeUncertain()
+						: new ToolCallError({
+								userMessage: userText`The connector call failed. Check the service and its sign-in before trying again.`,
+							});
+				const output = yield* Effect.tryPromise({
 					try: async (signal) =>
 						execute(approvedTool.arguments, {
 							toolCallId: approved.sdkToolCallId ?? call.toolCall,
@@ -263,9 +271,22 @@ export function from(discovery: ConnectorCatalog.Interface): Interface {
 					catch: (cause) => cause,
 				}).pipe(
 					Effect.catch((cause) =>
-						cause instanceof ApprovalNeeded ? Effect.fail(cause) : Effect.die(cause),
+						cause instanceof ApprovalNeeded ? Effect.fail(cause) : Effect.succeed(failure()),
 					),
 				);
+				if (output instanceof ToolFailure) {
+					return output.changePossible && use.writeOrDelete
+						? new ExternalChangeUncertain()
+						: new ToolCallError({ userMessage: output.error });
+				}
+				if (
+					typeof output === "object" &&
+					output !== null &&
+					"isError" in output &&
+					output.isError === true
+				)
+					return failure();
+				return output;
 			}),
 	});
 }

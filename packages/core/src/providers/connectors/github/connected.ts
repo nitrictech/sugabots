@@ -155,7 +155,9 @@ export class Connected {
 			const token = yield* granted;
 			return yield* GitHub.openPullRequest(http, token, {
 				...request,
-				base: request.base ?? (yield* GitHub.defaultBranch(http, token, request.repository)),
+				base:
+					request.base ??
+					(yield* beforeWrite(GitHub.defaultBranch(http, token, request.repository))),
 			});
 		});
 	}
@@ -181,20 +183,23 @@ export class Connected {
 		});
 		return Effect.gen(function* () {
 			const token = yield* granted;
-			const head = yield* GitHub.pullRequestHead(http, token, request);
+			const head = yield* beforeWrite(GitHub.pullRequestHead(http, token, request));
 			const fromBotBranch =
 				head.branch.startsWith(BOT_BRANCH_PREFIX) &&
 				head.branchRepository?.toLowerCase() === request.repository.toLowerCase();
 			if (!fromBotBranch) {
 				return yield* new NotBotPullRequest({ number: request.number, branch: head.branch });
 			}
+			const updated = GitHub.updatePullRequest(http, token, request);
 			if (request.draft !== undefined && request.draft !== head.draft) {
 				yield* GitHub.setPullRequestDraft(http, token, {
 					nodeId: head.nodeId,
 					draft: request.draft,
 				});
+				// The draft change is made, so a refusal now leaves the update half done.
+				return yield* Effect.orDie(updated);
 			}
-			return yield* GitHub.updatePullRequest(http, token, request);
+			return yield* updated;
 		});
 	}
 
@@ -238,6 +243,9 @@ export class Connected {
 					UNGRANTED_PERMISSIONS_REASON.test(failure.reason),
 				() =>
 					Effect.fail(new PermissionNotGranted({ permissions: describedPermissions(permissions) })),
+			),
+			Effect.catchTag("GitHubRequestFailed", (cause) =>
+				Effect.fail(new WriteNotStarted({ cause })),
 			),
 		);
 	}
@@ -296,7 +304,7 @@ export class Connected {
 			request.kind === "code_comment" ? { pull_requests: "write" } : { issues: "write" };
 		return Effect.flatMap(this.tokenFor(request.repository, permissions), (token) =>
 			Effect.gen(function* () {
-				const { author } = yield* GitHub.findComment(http, token, request);
+				const { author } = yield* beforeWrite(GitHub.findComment(http, token, request));
 				if (author !== botLogin) {
 					return yield* new NotBotComment({
 						commentId: request.commentId,
@@ -345,7 +353,7 @@ export class Connected {
 					const changesWords = request.title !== undefined || request.body !== undefined;
 					const changesState = request.state !== undefined || request.closedReason !== undefined;
 					if (changesWords || changesState) {
-						const found = yield* GitHub.findIssue(http, token, request);
+						const found = yield* beforeWrite(GitHub.findIssue(http, token, request));
 						if (found.isPullRequest) {
 							return yield* new IssueIsPullRequest({ number: request.number });
 						}
@@ -390,11 +398,13 @@ export class Connected {
 			Effect.gen(function* () {
 				const reviewThreadId =
 					request.replyCommentId ??
-					(yield* GitHub.findComment(http, token, {
-						repository: request.repository,
-						kind: "code_comment",
-						commentId: request.commentId,
-					})).reviewThreadId;
+					(yield* beforeWrite(
+						GitHub.findComment(http, token, {
+							repository: request.repository,
+							kind: "code_comment",
+							commentId: request.commentId,
+						}),
+					)).reviewThreadId;
 				return yield* GitHub.replyToCodeComment(http, token, {
 					...request,
 					commentId: reviewThreadId,
@@ -416,6 +426,26 @@ export class Connected {
 	) {
 		return Effect.flatMap(this.readToken(), (token) => read(this.http, token));
 	}
+}
+
+/** A credential or repository read failed before any change was sent. */
+export class WriteNotStarted
+	extends Schema.TaggedError<WriteNotStarted>()("GitHubWriteNotStarted", {
+		cause: GitHub.GitHubRequestFailed,
+	})
+	implements DomainError
+{
+	override readonly [ErrorReporter.severity] = "Warn" as const;
+	get isRetryable() {
+		return this.cause.isRetryable;
+	}
+	get userMessage() {
+		return userText`GitHub couldn't prepare the change. No change was sent. Try again.`;
+	}
+}
+
+function beforeWrite<A, R>(work: Effect.Effect<A, GitHub.GitHubRequestFailed, R>) {
+	return Effect.mapError(work, (cause) => new WriteNotStarted({ cause }));
 }
 
 /** A pull request that isn't from a bot's branch, which bots may comment on but not change. */
@@ -512,7 +542,7 @@ function describedPermissions(permissions: GitHub.Permissions): string {
  * app's owner on GitHub adds it in the app's settings there, then the account
  * it is installed on accepts it.
  */
-class PermissionNotGranted
+export class PermissionNotGranted
 	extends Schema.TaggedError<PermissionNotGranted>()("GitHubPermissionNotGranted", {
 		permissions: Schema.String,
 	})

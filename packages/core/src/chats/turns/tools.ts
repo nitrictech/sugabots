@@ -4,7 +4,6 @@ import { safeValidateTypes } from "@ai-sdk/provider-utils";
 import { FILE_TOOLS, FILE_WRITING_TOOLS } from "@sugabots/contracts";
 import type { RequestOperationName } from "@sugabots/contracts/operations";
 import { WEB_FETCH_TOOL, WEB_SEARCH_TOOL } from "@sugabots/contracts/operations/web";
-import type { UserText } from "@sugabots/errors";
 import { asSchema, type JSONSchema7, type Tool, type ToolResultPart, type ToolSet } from "ai";
 import { Context, Effect, Layer, type Scope } from "effect";
 import { type Database, effectRunner } from "../../database/database.ts";
@@ -26,6 +25,7 @@ import { executionFence, holdTurnForToolWrite } from "./fence.ts";
 import type {
 	ApprovalAsked,
 	ApprovalBinding,
+	CallOutcome,
 	CallRecord,
 	OfferedTool as OfferedToolDefinition,
 	StepApproval,
@@ -92,10 +92,7 @@ export interface ToolCallRecorder {
 		readonly binding: ApprovalBinding;
 	}) => Effect.Effect<CallRecord>;
 	/** Records what the recorded call `callId` returned, or how it failed. */
-	readonly close: (
-		callId: string,
-		outcome: { readonly output: unknown } | { readonly error: UserText },
-	) => Effect.Effect<void>;
+	readonly close: (callId: string, outcome: CallOutcome) => Effect.Effect<void>;
 	/**
 	 * Starts the allowed call, or undefined when its approval no longer holds,
 	 * as when its connector changed after it was allowed.
@@ -121,6 +118,7 @@ export interface StepTurn {
 	readonly approvals: readonly StepApproval[];
 }
 
+export { ExternalChangeUncertain } from "../tools/failed.ts";
 export { type ApprovalAsked, ToolApprovalRequired };
 
 /** The tools one step offers, and what the loop needs to make their calls. */

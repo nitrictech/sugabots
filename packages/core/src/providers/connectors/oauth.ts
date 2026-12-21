@@ -253,12 +253,38 @@ export function oauthClient(
 			const accessToken = (await tokens())?.access_token;
 			const response = await send(accessToken);
 			if (response.status !== 401 || request.method === "DELETE") return response;
+			const mayRepeat = await canRetryAfterSignIn(request);
+			let refreshed: OAuthTokens;
+			try {
+				const tokens = await refresh(request.signal, response, accessToken);
+				if (!tokens) throw new SignInRequired();
+				refreshed = tokens;
+			} catch (cause) {
+				await response.body?.cancel();
+				throw cause;
+			}
+			// The MCP adapter can repeat a tool call only when its definition says it reads.
+			if (!mayRepeat) return response;
 			await response.body?.cancel();
-			const refreshed = await refresh(request.signal, response, accessToken);
-			if (!refreshed) throw new SignInRequired();
 			return send(refreshed.access_token);
 		},
 	};
+}
+
+async function canRetryAfterSignIn(request: Request): Promise<boolean> {
+	if (request.method === "GET") return true;
+	if (request.method !== "POST") return false;
+	return Schema.is(
+		Schema.Struct({
+			method: Schema.Literals([
+				"server/discover",
+				"initialize",
+				"notifications/initialized",
+				"tools/list",
+				"ping",
+			]),
+		}),
+	)(await request.json().catch(() => undefined));
 }
 
 export async function refreshAuthorization(

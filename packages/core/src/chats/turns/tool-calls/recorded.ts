@@ -1,8 +1,12 @@
-import { type UserText, userText } from "@sugabots/errors";
+import { toPublicError, type UserText, userText } from "@sugabots/errors";
 import type { Tool } from "ai";
 import { Effect } from "effect";
 import type { RunEffect } from "../../../database/database.ts";
-import { ToolCallError } from "../../tools/failed.ts";
+import {
+	ExternalChangeUncertain,
+	isExternalChangeUncertain,
+	ToolCallError,
+} from "../../tools/failed.ts";
 import { withRecordedCall } from "../../tools/recorded-call.ts";
 import type { ApprovalAsked, ApprovalBinding, CallRecord } from "../loop-values.ts";
 import type { ToolCallRecorder } from "../tools.ts";
@@ -40,10 +44,16 @@ export const RESULT_NOT_GIVEN = userText`The tool finished, but its result could
 
 async function recordedResult(
 	call: Exclude<CallRecord, { _tag: "Send" }>,
-	{ files, run, chatId }: Pick<RecordingOptions, "files" | "run" | "chatId">,
+	{ files, run, chatId, binding }: Pick<RecordingOptions, "files" | "run" | "chatId" | "binding">,
 ): Promise<unknown> {
+	// A call can be read again within a step, after load's recovery check.
+	if (call._tag === "Interrupted" && binding?.kind === "connector")
+		return new ExternalChangeUncertain();
 	if (call._tag !== "Finished") return { status: "failed", error: call.error };
-	if ("error" in call.outcome) return { status: "failed", error: call.outcome.error };
+	if ("error" in call.outcome) {
+		if (isExternalChangeUncertain(call.outcome.output)) return new ExternalChangeUncertain();
+		return { status: "failed", error: call.outcome.error };
+	}
 	return run(forModel(call.outcome.output, { files, chatId, toolCallId: call.id }));
 }
 
@@ -66,11 +76,9 @@ export class ToolApprovalRequired extends Error {
  * unless it is longer than `MAX_RESULT_CHARACTERS`: then it is kept as a
  * file in the chat and the model gets its start (see `long-results.ts`).
  *
- * A tool that throws is recorded as failed and the model is told so as an
- * ordinary result, so the bot can recover or explain rather than
- * the turn dying. The SDK's own tool-error path would also reach the model,
- * but through a shape this codebase does not otherwise handle, and with
- * whatever text was thrown.
+ * Failures keep safe public error fields. An uncertain external change stops
+ * the turn before the model can propose a duplicate. Other failures reach
+ * the model so it can correct its input or explain what the member can do.
  */
 export function recorded(key: string, tool: Tool, options: RecordingOptions): Tool {
 	const execute = tool.execute;
@@ -113,6 +121,13 @@ export function recorded(key: string, tool: Tool, options: RecordingOptions): To
 			}
 			if (recorded._tag !== "Send") return recordedResult(recorded, options);
 			const opened = recorded.id;
+			const finishFailed = async (failure: ToolCallError | ExternalChangeUncertain) => {
+				const output = toPublicError(failure);
+				await run(recorder.close(opened, { error: output.userMessage, output }));
+				return failure instanceof ExternalChangeUncertain
+					? failure
+					: ({ status: "failed", error: output.userMessage } satisfies ToolFailedResult);
+			};
 			let output: unknown;
 			try {
 				// The record's id stays the call's when it is sent again, so a destination
@@ -121,11 +136,15 @@ export function recorded(key: string, tool: Tool, options: RecordingOptions): To
 					...callOptions,
 					context: withRecordedCall(callOptions.context, opened),
 				});
+				if (output instanceof ToolCallError || output instanceof ExternalChangeUncertain)
+					return await finishFailed(output);
 				if (writeOrDelete) callOptions.abortSignal?.throwIfAborted();
 				await run(recorder.close(opened, { output }));
 			} catch (cause) {
 				if (cause instanceof ToolApprovalRequired) return cause;
 				const interrupted = callOptions.abortSignal?.aborted;
+				if (binding.kind === "connector" && writeOrDelete && !(cause instanceof ToolCallError))
+					return finishFailed(new ExternalChangeUncertain());
 				if (interrupted || !(cause instanceof ToolCallError))
 					await run(Effect.logError(`Tool ${key} threw`, cause));
 				const interruptedMessage = writeOrDelete ? INTERRUPTED_CALL : READ_INTERRUPTED;
@@ -143,6 +162,7 @@ export function recorded(key: string, tool: Tool, options: RecordingOptions): To
 				// The call is already finished with its output, which stays: only
 				// the model goes without it.
 				await run(Effect.logError(`Giving tool ${key}'s result to the model failed`, cause));
+				if (binding.kind === "connector" && writeOrDelete) return new ExternalChangeUncertain();
 				return { status: "failed", error: RESULT_NOT_GIVEN } satisfies ToolFailedResult;
 			}
 		},

@@ -36,7 +36,7 @@ import {
 	holdTurnForToolWrite,
 } from "../fence.ts";
 import { mayRunTools } from "../lifecycle.ts";
-import type { ApprovalBinding } from "../loop-values.ts";
+import type { ApprovalBinding, CallOutcome } from "../loop-values.ts";
 import { WorkAdmission } from "../work-admission.ts";
 import {
 	APPROVAL_NO_LONGER_APPLIES,
@@ -108,8 +108,16 @@ export interface Interface {
 		runsTurn: RunsTurn<P, T>,
 		key: { readonly step?: number; readonly toolCallId: string },
 	) => Effect.Effect<ToolCallRow | undefined, FenceRefusal>;
-	/** The model's ids for calls already recorded for this step of the turn. */
-	readonly recordedCallIds: (turnId: string, step: number) => Effect.Effect<readonly string[]>;
+	/** Stored call state for recovery, independent of current tool settings. */
+	readonly recordedCalls: (
+		turnId: string,
+		step: number,
+	) => Effect.Effect<
+		readonly (Pick<
+			ToolCallRow,
+			"id" | "sdkToolCallId" | "connectorId" | "status" | "writeOrDelete" | "error"
+		> & { readonly outputTag: string | null })[]
+	>;
 	/**
 	 * Ends the call `callId`, sent but not finished, as interrupted, telling
 	 * members `userMessage` of it; a pending approval is denied. `undefined`
@@ -124,7 +132,7 @@ export interface Interface {
 	readonly close: <P, T>(
 		runsTurn: RunsTurn<P, T>,
 		toolCallId: string,
-		outcome: ToolCallOutcome,
+		outcome: CallOutcome,
 	) => Effect.Effect<ToolCallPart | undefined, FenceRefusal>;
 	/** Parks the calls a reply asked for until members decide them. */
 	readonly requestApprovals: (
@@ -288,17 +296,22 @@ export const make = Effect.gen(function* () {
 				),
 			),
 
-		recordedCallIds: (turnId, step) =>
+		recordedCalls: (turnId, step) =>
 			operation(
-				"recordedCallIds",
-				Effect.map(
-					query((db) =>
-						db
-							.select({ id: toolCall.sdkToolCallId })
-							.from(toolCall)
-							.where(and(eq(toolCall.turnId, turnId), eq(toolCall.step, step))),
-					),
-					(rows) => rows.flatMap(({ id }) => (id === null ? [] : [id])),
+				"recordedCalls",
+				query((db) =>
+					db
+						.select({
+							id: toolCall.id,
+							sdkToolCallId: toolCall.sdkToolCallId,
+							connectorId: toolCall.connectorId,
+							status: toolCall.status,
+							writeOrDelete: toolCall.writeOrDelete,
+							error: toolCall.error,
+							outputTag: sql<string | null>`${toolCall.output} ->> '_tag'`,
+						})
+						.from(toolCall)
+						.where(and(eq(toolCall.turnId, turnId), eq(toolCall.step, step))),
 				),
 			),
 
@@ -363,7 +376,12 @@ export const make = Effect.gen(function* () {
 							ToolCallEvent.Close({
 								outcome:
 									"error" in outcome
-										? outcome
+										? {
+												error: outcome.error,
+												...(outcome.output === undefined
+													? {}
+													: { output: boundedJson(outcome.output) }),
+											}
 										: { output: boundedJson(withImagesCounted(outcome.output)) },
 							}),
 						);
@@ -690,8 +708,6 @@ export const layer = processLayer(Layer.effect(Service, make));
 
 /** Stored inputs and outputs are cut at this many characters of JSON. */
 const MAX_STORED_JSON_CHARACTERS = 64_000;
-
-type ToolCallOutcome = { output: unknown } | { error: UserText };
 
 export const APPROVED_CALL_MISMATCH =
 	"The call was already claimed, or no longer matches what was approved";
