@@ -220,37 +220,11 @@ export const chatsContracts = {
 				"A bot's message is its turn's reply, which the bot loop writes; it posts nothing as its asker.",
 		},
 	}),
-	"chats.uploadFirstAttachment": OperationContract.make("chats.uploadFirstAttachment", {
-		description: "Upload a private attachment for the first message in a new chat in this project.",
-		input: Schema.Struct({
-			projectId: uuidOrStringSchema,
-			...uploadAttachmentQuerySchema.fields,
-			content: uploadedBytesSchema,
-		}),
-		output: uploadedAttachmentSchema,
-		errors: [...refusals, FileTooLarge, TooManyUnsentAttachments, UploadInterrupted],
-		changes: true,
-		http: { kind: "ownEndpoint", reason: "The file's bytes stream into the blob store." },
-		botLoop: membersOwn,
-	}),
-	"chats.removeFirstAttachment": OperationContract.make("chats.removeFirstAttachment", {
-		description: "Discard your unsent attachment before starting a chat.",
-		input: Schema.Struct({ projectId: uuidOrStringSchema, fileId: uuidOrStringSchema }),
-		output: Schema.Void,
-		errors: refusals,
-		changes: true,
-		http: {
-			kind: "offered",
-			method: "DELETE",
-			path: "/projects/:projectId/chat-attachments/:fileId",
-		},
-		botLoop: membersOwn,
-	}),
 	"chats.uploadFile": OperationContract.make("chats.uploadFile", {
 		description:
-			"Upload a file to a chat, to attach to a message you send there. It is kept as the type given, or else the type its name suggests.",
+			"Upload a private attachment for a message in this project. Its media type defaults to the type its name suggests.",
 		input: Schema.Struct({
-			chatId: uuidOrStringSchema,
+			projectId: uuidOrStringSchema,
 			...uploadAttachmentQuerySchema.fields,
 			content: uploadedBytesSchema,
 		}),
@@ -264,13 +238,16 @@ export const chatsContracts = {
 		botLoop: membersOwn,
 	}),
 	"chats.removeFile": OperationContract.make("chats.removeFile", {
-		description:
-			"Remove one of your unsent attachments from a chat. You can only remove an attachment you added before sending it.",
-		input: Schema.Struct({ chatId: uuidOrStringSchema, fileId: uuidOrStringSchema }),
+		description: "Remove one of your unsent attachments from this project.",
+		input: Schema.Struct({ projectId: uuidOrStringSchema, fileId: uuidOrStringSchema }),
 		output: Schema.Void,
 		errors: refusals,
 		changes: true,
-		http: { kind: "offered", method: "DELETE", path: "/chats/:chatId/files/:fileId" },
+		http: {
+			kind: "offered",
+			method: "DELETE",
+			path: "/projects/:projectId/chat-attachments/:fileId",
+		},
 		botLoop: membersOwn,
 	}),
 	"chats.react": OperationContract.make("chats.react", {

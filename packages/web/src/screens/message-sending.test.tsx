@@ -64,7 +64,7 @@ function useComposer() {
 	const [draft, setDraft] = useChatDraft(sam.id, chatId);
 	const [replyingTo, setReplyingTo] = useReplyDraft(sam.id, chatId);
 	const [shownMessages, setShownMessages] = useState<Message[]>([]);
-	const attachments = useComposerAttachments(chatId, { draftKey: draftKey(sam.id, chatId) });
+	const attachments = useComposerAttachments(triager.defaultProjectId, draftKey(sam.id, chatId));
 	const recipients = useChatRecipients({
 		memberId: sam.id,
 		chatId,

@@ -83,10 +83,7 @@ function NewChat({
 	destination: string | undefined;
 }) {
 	const key = destination && draftKey(viewer.id, destination);
-	const attachments = useComposerAttachments(held ? undefined : null, {
-		draftKey: key,
-		newChatProjectId: resourceProjectId(owner),
-	});
+	const attachments = useComposerAttachments(held ? undefined : resourceProjectId(owner), key);
 	const navigateToOwnerPage = useNavigateToOwnerPage();
 	const router = useRouter();
 	const [draft, setDraft] = useChatDraft(viewer.id, destination);
@@ -139,7 +136,7 @@ function NewChat({
 			files: attachments.items,
 		});
 		if (started.outcome === "refused") {
-			if (isFileGoneRefusal(started.failure)) attachments.markMissingFiles();
+			if (isFileGoneRefusal(started.failure)) attachments.markMissingFiles(started.failure);
 			else setFailedDraft(signature);
 		}
 		if (started.outcome !== "started") return;

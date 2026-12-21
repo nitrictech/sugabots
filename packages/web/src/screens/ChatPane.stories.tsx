@@ -125,7 +125,7 @@ export const DiscardRestoredDraft = meta.story({
 		let uploaded = false;
 		msw.use(
 			...appHandlers(),
-			http.post(`${api}/chats/:chatId/files`, () => {
+			http.post(`${api}/projects/:projectId/chat-attachments`, () => {
 				if (uploaded) return new HttpResponse(null, { status: 409 });
 				uploaded = true;
 				return HttpResponse.json(
@@ -139,7 +139,7 @@ export const DiscardRestoredDraft = meta.story({
 				);
 			}),
 			http.delete(
-				`${api}/chats/:chatId/files/:fileId`,
+				`${api}/projects/:projectId/chat-attachments/:fileId`,
 				() => new HttpResponse(null, { status: 204 }),
 			),
 		);

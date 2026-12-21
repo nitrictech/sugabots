@@ -130,15 +130,15 @@ export const fileLiveState = pgTable("file_live_state", {
 export type ChatFileKind = "attachment" | "bot_attachment";
 
 /**
- * A file attached to a message. Files uploaded before the chat exists keep
- * their own blob key even after the first message gives them a chat.
+ * A file attached to a message. Project uploads keep their original blob key
+ * after the message gives them a chat.
  */
 export const chatFile = pgTable(
 	"chat_file",
 	{
 		id: primaryKey(),
 		chatId: uuid("chat_id").references(() => chat.id, { onDelete: "cascade" }),
-		/** The project this file was uploaded to before starting a chat, if any. */
+		/** The project this file was uploaded to, if it has a project blob key. */
 		uploadProjectId: uuid("upload_project_id").references(() => project.id, {
 			onDelete: "cascade",
 		}),

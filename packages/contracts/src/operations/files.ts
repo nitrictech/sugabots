@@ -309,19 +309,6 @@ export const filesContracts = {
 		http: modelOnly,
 		botLoop: { ...inTurn, tool: FILE_EDIT_TOOL, personalBotAsks: true },
 	}),
-	"files.startEditChat": OperationContract.make("files.startEditChat", {
-		description: "Start the chat for a project file's first edit request with attachments.",
-		input: Schema.Struct({
-			fileId,
-			retryKey: uuidSchema,
-			instruction: newMessageSchema.fields.message.check(Schema.isMinLength(1)),
-		}),
-		output: Schema.Struct({ chatId: uuidSchema }),
-		errors: [ResourceHidden, BotCannotReach, ActionForbidden],
-		changes: true,
-		http: { kind: "offered", method: "POST", path: "/files/:fileId/edit-chats", status: 201 },
-		botLoop: { kind: "heldBack", reason: "Members start file chats from their editor." },
-	}),
 	"files.requestEdit": OperationContract.make("files.requestEdit", {
 		description: "Post a request for one bot to suggest an edit to this file.",
 		input: Schema.Struct({

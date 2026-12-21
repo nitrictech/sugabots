@@ -810,7 +810,7 @@ export const newMessageSchema = Schema.Struct({
 	retryKey: uuidSchema,
 	/** May be empty when the message carries files. */
 	message: Schema.Trim.check(Schema.isMaxLength(MESSAGE_MAX_LENGTH)),
-	/** Files the author uploaded to the chat and has not sent yet. They show in the order listed. */
+	/** Files the author uploaded to this project and has not sent yet. They show in the order listed. */
 	attachments: Schema.optional(
 		Schema.Array(uuidSchema).check(Schema.isMaxLength(MAX_ATTACHMENTS_PER_MESSAGE)),
 	),

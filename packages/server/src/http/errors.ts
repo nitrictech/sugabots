@@ -1,3 +1,4 @@
+import { UnsentAttachmentsNotFound } from "@sugabots/contracts/errors/chats";
 import { ActionForbidden } from "@sugabots/contracts/errors/proofs";
 import { type ApiFailure, type ApiFailureClass, failureForError } from "@sugabots/contracts/http";
 import { type DomainError, toPublicError } from "@sugabots/errors";
@@ -33,6 +34,9 @@ export const asHttpError =
 			return new Failure({
 				message: failure.userMessage,
 				error: toPublicError(failure),
+				...(failure instanceof UnsentAttachmentsNotFound && {
+					details: { missingFileIds: failure.missingFileIds },
+				}),
 			}) as InstanceType<typeof Failure>;
 		});
 

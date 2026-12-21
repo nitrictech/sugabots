@@ -446,7 +446,7 @@ describe("a project's new chat", () => {
 	};
 	beforeEach(() => {
 		stubAttachmentUploads();
-		client.api.chats.removeFirstAttachment.mockReturnValue(Effect.void);
+		client.api.chats.removeFile.mockReturnValue(Effect.void);
 	});
 	afterEach(() => vi.unstubAllGlobals());
 
@@ -455,6 +455,57 @@ describe("a project's new chat", () => {
 		fireEvent.drop(composer, { dataTransfer: { types: ["Files"], files: [file] } });
 		return file;
 	}
+
+	async function chooseBot(name: string) {
+		fireEvent.click(screen.getByRole("combobox", { name: /^Bot: / }));
+		fireEvent.click(await screen.findByRole("option", { name: new RegExp(`^${name}`) }));
+		return screen.findByLabelText(`Message ${name}`);
+	}
+
+	function missingPrices() {
+		const message = userText`A file is no longer available`;
+		return Effect.fail(
+			new BadRequest({
+				message,
+				error: { _tag: "UnsentAttachmentsNotFound", userMessage: message, isRetryable: false },
+				details: { missingFileIds: [uploaded.id] },
+			}),
+		);
+	}
+
+	it("keeps a late refusal with the original bot when a different draft is open on Home", async () => {
+		onWideScreen();
+		const sending = pendingAnswer();
+		client.api.chats.startProjectChat.mockReturnValue(sending.effect);
+		client.api.bots.list.mockReturnValue(Effect.succeed([triager, linear]));
+		mount("/suga");
+		dropPrices(await screen.findByLabelText(`Message ${triager.name}`));
+		await act(async () => FakeRequest.made[0]?.answer(201, uploaded));
+		const start = () => screen.getByRole("button", { name: "Start chat" });
+		await waitFor(() => expect(start()).toHaveProperty("disabled", false));
+		fireEvent.click(start());
+		await waitFor(() => expect(client.api.chats.startProjectChat).toHaveBeenCalledOnce());
+		const other = await chooseBot(linear.name);
+		const file = new File(["Review"], "notes.txt", { type: "text/plain" });
+		fireEvent.drop(other, { dataTransfer: { types: ["Files"], files: [file] } });
+		await act(async () =>
+			FakeRequest.made[1]?.answer(201, {
+				...uploaded,
+				id: "0199a3a0-0000-7000-8000-000000000f03",
+				name: file.name,
+			}),
+		);
+		await act(async () => sending.answer(missingPrices()));
+		await waitFor(() => expect(start()).toHaveProperty("disabled", false));
+		expect(screen.getByRole("button", { name: "Remove notes.txt" })).toBeDefined();
+		await chooseBot(triager.name);
+		await screen.findByText(/attach the file again/);
+		expect(screen.getByRole("button", { name: "Remove prices.txt" })).toBeDefined();
+		expect(screen.queryByRole("button", { name: "Remove notes.txt" })).toBeNull();
+		await chooseBot(linear.name);
+		expect(start()).toHaveProperty("disabled", false);
+		expect(client.api.chats.removeFile).not.toHaveBeenCalled();
+	});
 
 	it("keeps draft text and uploads with the selected bot when switching on Home", async () => {
 		onWideScreen();
@@ -465,12 +516,6 @@ describe("a project's new chat", () => {
 		dropPrices(composer);
 		await act(async () => FakeRequest.made[0]?.answer(201, uploaded));
 		await screen.findByRole("button", { name: "Remove prices.txt" });
-
-		async function chooseBot(name: string) {
-			fireEvent.click(screen.getByRole("combobox", { name: /^Bot: / }));
-			fireEvent.click(await screen.findByRole("option", { name: new RegExp(`^${name}`) }));
-			return screen.findByLabelText(`Message ${name}`);
-		}
 
 		expect((await chooseBot(linear.name)).textContent).toBe("");
 		expect(screen.queryByRole("button", { name: "Remove prices.txt" })).toBeNull();
@@ -528,7 +573,7 @@ describe("a project's new chat", () => {
 			expect(send).toHaveBeenCalledTimes(2);
 			expect(send.mock.calls[1]).toEqual(send.mock.calls[0]);
 			expect(FakeRequest.made).toHaveLength(1);
-			expect(client.api.chats.removeFirstAttachment).not.toHaveBeenCalled();
+			expect(client.api.chats.removeFile).not.toHaveBeenCalled();
 		},
 	);
 
@@ -555,7 +600,7 @@ describe("a project's new chat", () => {
 		sending.answer(Effect.fail(new Conflict({ message: userText`Try again.` })));
 		await screen.findByText(CHAT_NOT_STARTED);
 		fireEvent.click(screen.getByRole("button", { name: "Remove prices.txt" }));
-		expect(client.api.chats.removeFirstAttachment).toHaveBeenCalledWith({
+		expect(client.api.chats.removeFile).toHaveBeenCalledWith({
 			params: { projectId: project.id, fileId: uploaded.id },
 		});
 		expect(screen.queryByText(CHAT_NOT_STARTED)).toBeNull();
@@ -568,23 +613,18 @@ describe("a project's new chat", () => {
 		);
 	});
 
-	it("asks for an expired upload to be attached again after a reload", async () => {
+	it("keeps a valid upload ready when another expires after a reload", async () => {
 		mount(path);
 		dropPrices(await screen.findByLabelText(label));
 		await act(async () => FakeRequest.made[0]?.answer(201, uploaded));
+		const second = new File(["Review"], "notes.txt", { type: "text/plain" });
+		const kept = { ...uploaded, id: "0199a3a0-0000-7000-8000-000000000f03", name: second.name };
+		fireEvent.drop(screen.getByLabelText(label), {
+			dataTransfer: { types: ["Files"], files: [second] },
+		});
+		await act(async () => FakeRequest.made[1]?.answer(201, kept));
 		cleanup();
-		client.api.chats.startProjectChat.mockReturnValue(
-			Effect.fail(
-				new BadRequest({
-					message: userText`A file is no longer available`,
-					error: {
-						_tag: "UnsentAttachmentsNotFound",
-						userMessage: userText`A file is no longer available`,
-						isRetryable: false,
-					},
-				}),
-			),
-		);
+		client.api.chats.startProjectChat.mockReturnValue(missingPrices());
 		mount(path);
 		await screen.findByRole("button", { name: "Remove prices.txt" });
 		const start = screen.getByRole("button", { name: "Start chat" });
@@ -593,7 +633,18 @@ describe("a project's new chat", () => {
 		await screen.findByText(/attach the file again/);
 		expect(start.hasAttribute("disabled")).toBe(true);
 		expect(screen.queryByRole("button", { name: "Retry prices.txt" })).toBeNull();
-		expect(FakeRequest.made).toHaveLength(1);
+		expect(client.api.chats.removeFile).not.toHaveBeenCalled();
+		fireEvent.click(screen.getByRole("button", { name: "Remove prices.txt" }));
+		await waitFor(() => expect(start).toHaveProperty("disabled", false));
+		client.api.chats.startProjectChat.mockReturnValue(Effect.succeed({ chat, message: result }));
+		fireEvent.click(start);
+		await waitFor(() =>
+			expect(client.api.chats.startProjectChat).toHaveBeenLastCalledWith({
+				params: { projectId: project.id },
+				payload: { message: "", retryKey: expect.any(String), attachments: [kept.id] },
+			}),
+		);
+		expect(FakeRequest.made).toHaveLength(2);
 	});
 
 	it("waits for a first send already in progress when the member leaves and comes back", async () => {

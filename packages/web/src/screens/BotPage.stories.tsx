@@ -1462,7 +1462,7 @@ const uploadedFileId = "0199a3a0-0000-7000-8000-000000000a51";
 let lastSent: { message: string; attachments?: string[] } | undefined;
 
 const attachmentHandlers = [
-	http.post(`${API}/chats/:chatId/files`, ({ request }) => {
+	http.post(`${API}/projects/:projectId/chat-attachments`, ({ request }) => {
 		const query = new URL(request.url).searchParams;
 		return HttpResponse.json(
 			{

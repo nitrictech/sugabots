@@ -332,7 +332,7 @@ function UploadStatus({
 	}
 	return (
 		<Text size="xs" tone="muted">
-			{upload.state === "queued" ? "Ready to send" : fileSizeLabel(upload.attachment.size)}
+			{fileSizeLabel(upload.attachment.size)}
 		</Text>
 	);
 }

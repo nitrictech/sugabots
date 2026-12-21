@@ -1321,8 +1321,8 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 		});
 	});
 
-	const uploadFirst = async (name: string) =>
-		call(await chats.principal(), "chats.uploadFirstAttachment", {
+	const uploadToProject = async (name: string) =>
+		call(await chats.principal(), "chats.uploadFile", {
 			projectId,
 			name,
 			content: Stream.succeed(new TextEncoder().encode(name)),
@@ -1330,12 +1330,11 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 
 	it("publishes only the uploader's first message once, without exposing an empty chat", async () => {
 		const other = asMember(call, administratorId);
-		const file = await uploadFirst("Prices.csv");
+		const file = await uploadToProject("Prices.csv");
 		const input = { projectId, retryKey: crypto.randomUUID(), message: "", attachments: [file.id] };
-		await call(await other.principal(), "chats.removeFirstAttachment", {
-			projectId,
-			fileId: file.id,
-		});
+		await expect(
+			call(await other.principal(), "chats.removeFile", { projectId, fileId: file.id }),
+		).rejects.toMatchObject({ _tag: "ResourceHidden" });
 		await expect(other.startProjectChat(input)).rejects.toMatchObject({
 			_tag: "UnsentAttachmentsNotFound",
 		});
@@ -1365,15 +1364,15 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 	it("preserves the other files if one was removed or the bot cannot answer", async () => {
 		const principal = await chats.principal();
 		await expect(
-			call(principal, "chats.uploadFirstAttachment", {
+			call(principal, "chats.uploadFile", {
 				projectId,
 				name: "lost.txt",
 				content: Stream.fail(new UploadInterrupted()),
 			}),
 		).rejects.toMatchObject({ _tag: "UploadInterrupted" });
-		const kept = await uploadFirst("notes.txt");
-		const discarded = await uploadFirst("extra.txt");
-		await call(principal, "chats.removeFirstAttachment", { projectId, fileId: discarded.id });
+		const kept = await uploadToProject("notes.txt");
+		const discarded = await uploadToProject("extra.txt");
+		await call(principal, "chats.removeFile", { projectId, fileId: discarded.id });
 		const send = (attachments: string[]) =>
 			chats.startProjectChat({
 				projectId,
@@ -2164,13 +2163,13 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 	});
 
 	describe("sending files", () => {
-		/** The chat, with the editor's uploads to it. */
+		/** The chat and the editor's uploads to its project. */
 		async function aChatWithFiles() {
 			const { id: chatId } = await aChat();
 			const files = asMember(call, memberId).chatFiles;
 			const upload = (name: string) =>
 				files.upload({
-					chatId,
+					projectId: botProjectId,
 					name,
 					type: "text/plain",
 					stream: Stream.succeed(new TextEncoder().encode(name)),
@@ -2222,6 +2221,14 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 			});
 		});
 
+		it("rejects an upload from another project in an existing chat", async () => {
+			const { id: chatId } = await aChat();
+			const file = await uploadToProject("prices.txt");
+			await expect(
+				chats.send({ chatId, retryKey: crypto.randomUUID(), message: "", attachments: [file.id] }),
+			).rejects.toBeInstanceOf(ChatFileStore.UnsentAttachmentsNotFound);
+		});
+
 		it("posts nothing when a file is not one of the author's unsent uploads", async () => {
 			const { chatId, upload } = await aChatWithFiles();
 			const sentBefore = await upload("sent.txt");
@@ -2266,11 +2273,10 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 	});
 
 	it("keeps an uploaded file as the type it was given, or else the type its name suggests", async () => {
-		const { id: chatId } = await aChat();
 		const files = asMember(call, memberId).chatFiles;
 		const upload = (name: string, type: string | undefined) =>
 			files.upload({
-				chatId,
+				projectId: botProjectId,
 				name,
 				type,
 				stream: Stream.succeed(new TextEncoder().encode("x")),

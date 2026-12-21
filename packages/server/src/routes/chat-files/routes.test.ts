@@ -29,6 +29,7 @@ import { MAX_JSON_BODY_BYTES } from "../../http/validation.ts";
  * the real operations and blob store to check that both spellings find the same file.
  */
 
+const PROJECT = "0199a3a0-0000-7000-8000-000000000400";
 const CHAT = "0199a3a0-0000-7000-8000-000000000401";
 const FILE = "0199a3a0-0000-7000-8000-000000000501";
 
@@ -104,6 +105,13 @@ describe("chat file requests against Postgres", () => {
 				body: JSON.stringify({ message: "", retryKey: crypto.randomUUID(), attachments }),
 			});
 		expect((await send([])).status).toBe(400);
+		const missing = crypto.randomUUID();
+		const refused = await send([data, missing, notes]);
+		expect(refused.status).toBe(400);
+		expect(await refused.json()).toMatchObject({
+			error: { _tag: "UnsentAttachmentsNotFound" },
+			details: { missingFileIds: [missing] },
+		});
 		const response = await send([data, notes]);
 		expect(response.status).toBe(201);
 		const started = (await response.json()) as { chat: { id: string } };
@@ -116,10 +124,11 @@ describe("chat file requests against Postgres", () => {
 				],
 			},
 		});
-		await server.request(`/projects/${projectId}/chat-attachments/${notes}`, {
+		const discard = await server.request(`/projects/${projectId}/chat-attachments/${notes}`, {
 			method: "DELETE",
 			headers: signedIn,
 		});
+		expect(discard.status).toBe(404);
 		const download = await server.request(`/chats/${started.chat.id}/files/${notes}`, {
 			headers: signedIn,
 		});
@@ -130,17 +139,18 @@ describe("chat file requests against Postgres", () => {
 		const { workspaceId, memberId, projectId, server } = await projectWithEditor();
 		const chatId = await seedProjectChat(workspaceId, projectId, memberId);
 
-		const upload = await server.request(`/chats/${chatId.toUpperCase()}/files?name=notes.txt`, {
-			method: "POST",
-			headers: signedIn,
-			body: "hello",
-		});
+		const upload = await server.request(
+			`/projects/${projectId.toUpperCase()}/chat-attachments?name=notes.txt`,
+			{
+				method: "POST",
+				headers: signedIn,
+				body: "hello",
+			},
+		);
 		expect(upload.status).toBe(201);
 		const { id: fileId } = (await upload.json()) as { id: string };
 		const blob = await runOnPostgres(
-			Effect.flatMap(BlobStore.Service, (store) =>
-				store.get(BlobStore.key("chats", chatId, "files", fileId)),
-			),
+			Effect.flatMap(BlobStore.Service, (store) => store.get(BlobStore.key("attachments", fileId))),
 		);
 		expect(blob.size).toBe(5);
 
@@ -172,13 +182,13 @@ describe("uploading a chat file", () => {
 		const name = encodeURIComponent("notes été.txt");
 		const type = encodeURIComponent("text/plain; charset=utf-8");
 		const response = await app({
-			"chats.uploadFile": (_principal, { chatId, name, type, content }) =>
+			"chats.uploadFile": (_principal, { projectId, name, type, content }) =>
 				Effect.gen(function* () {
 					const chunks = yield* Stream.runCollect(content).pipe(Effect.orDie);
-					kept = { chatId, name, type, text: Buffer.concat(chunks).toString() };
+					kept = { projectId, name, type, text: Buffer.concat(chunks).toString() };
 					return { id: FILE, name, contentType: type ?? "", size: 5 };
 				}),
-		}).request(`/chats/${CHAT}/files?name=${name}&type=${type}`, {
+		}).request(`/projects/${PROJECT}/chat-attachments?name=${name}&type=${type}`, {
 			method: "POST",
 			headers: signedIn,
 			body: "hello",
@@ -186,7 +196,7 @@ describe("uploading a chat file", () => {
 
 		expect(response.status).toBe(201);
 		expect(kept).toEqual({
-			chatId: CHAT,
+			projectId: PROJECT,
 			name: "notes été.txt",
 			type: "text/plain; charset=utf-8",
 			text: "hello",
@@ -212,7 +222,7 @@ describe("uploading a chat file", () => {
 					received = Buffer.concat(chunks).toString();
 					return { id: FILE, name, contentType: "application/json", size: received.length };
 				}),
-		}).request(`/chats/${CHAT}/files?name=data.json&type=application%2Fjson`, {
+		}).request(`/projects/${PROJECT}/chat-attachments?name=data.json&type=application%2Fjson`, {
 			method: "POST",
 			headers: { ...signedIn, "content-type": "application/json" },
 			body: json,
@@ -234,7 +244,7 @@ describe("uploading a chat file", () => {
 					size: 0,
 				});
 			},
-		}).request(`/chats/${CHAT}/files?name=notes.md`, {
+		}).request(`/projects/${PROJECT}/chat-attachments?name=notes.md`, {
 			method: "POST",
 			headers: signedIn,
 			body: "# notes",
@@ -246,17 +256,20 @@ describe("uploading a chat file", () => {
 
 	it("refuses a type that could break out of the file's header", async () => {
 		const type = encodeURIComponent("text/plain\r\nset-cookie: a=b");
-		const response = await app({}).request(`/chats/${CHAT}/files?name=a.txt&type=${type}`, {
-			method: "POST",
-			headers: signedIn,
-			body: "a",
-		});
+		const response = await app({}).request(
+			`/projects/${PROJECT}/chat-attachments?name=a.txt&type=${type}`,
+			{
+				method: "POST",
+				headers: signedIn,
+				body: "a",
+			},
+		);
 
 		expect(response.status).toBe(400);
 	});
 
 	it("refuses a file that says it is over the limit before reading it", async () => {
-		const response = await app({}).request(`/chats/${CHAT}/files?name=huge.zip`, {
+		const response = await app({}).request(`/projects/${PROJECT}/chat-attachments?name=huge.zip`, {
 			method: "POST",
 			headers: {
 				...signedIn,

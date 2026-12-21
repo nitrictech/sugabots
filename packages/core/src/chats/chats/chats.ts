@@ -142,12 +142,6 @@ export interface Interface {
 		| UnsentAttachmentsNotFound
 		| BotHasNoModel
 	>;
-	/** Reserves a project chat for attachments before the first edit request gives its bot the floor. */
-	readonly startEditChat: <P, F>(
-		member: IsMember<P>,
-		file: CanEditFile<P, F>,
-		first: { retryKey: string; instruction: string },
-	) => Effect.Effect<{ chatId: string }, ResourceHidden>;
 	readonly requestEdit: <P, C, F>(
 		member: IsMember<P>,
 		takePart: CanTakePart<P, C> | null,
@@ -250,7 +244,6 @@ export const make = Effect.gen(function* () {
 			retryKey: string;
 			content: string;
 			attachments?: readonly string[];
-			firstMessageProjectId?: string;
 			replyTo?: string;
 			edit?: { file: CanEditFile<P, F>; botId: string; instruction: string };
 		},
@@ -263,7 +256,6 @@ export const make = Effect.gen(function* () {
 				content: input.content,
 				replyTo: input.replyTo,
 				attachments: input.attachments ?? [],
-				firstMessageProjectId: input.firstMessageProjectId,
 			});
 			const edit = input.edit;
 			if (posted._tag === "AlreadyPosted") {
@@ -408,10 +400,7 @@ export const make = Effect.gen(function* () {
 							first.retryKey,
 							titleFrom,
 						);
-						const message = yield* postIn(chat, isMember.member, undefined, {
-							...first,
-							firstMessageProjectId: projectId,
-						}).pipe(
+						const message = yield* postIn(chat, isMember.member, undefined, first).pipe(
 							Effect.catchTags({
 								DeckHtmlUnreadable: Effect.die,
 								ResourceHidden: Effect.die,
@@ -468,21 +457,6 @@ export const make = Effect.gen(function* () {
 						),
 					),
 				),
-			),
-
-		startEditChat: (member, file, first) =>
-			operation(
-				"startEditChat",
-				Effect.gen(function* () {
-					if (file.reach.chat !== null) return yield* new ResourceHidden({ resource: "file" });
-					const chat = yield* startForMessage(
-						{ workspaceId: file.reach.workspace, projectId: file.reach.project.id },
-						member.member,
-						first.retryKey,
-						first.instruction,
-					);
-					return { chatId: chat.id };
-				}),
 			),
 
 		requestEdit: (member, takePart, file, request) =>

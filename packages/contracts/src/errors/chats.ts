@@ -5,6 +5,7 @@
 
 import { type DomainError, userText } from "@sugabots/errors";
 import { ErrorReporter, Schema } from "effect";
+import { missingAttachmentsSchema } from "../attachments.ts";
 
 /** A retry key was used again in the same destination with a different message. */
 export class MessageRetryKeyConflict
@@ -57,7 +58,10 @@ export class BotHasNoModel
  * tag rather than its wording.
  */
 export class UnsentAttachmentsNotFound
-	extends Schema.TaggedError<UnsentAttachmentsNotFound>()("UnsentAttachmentsNotFound", {})
+	extends Schema.TaggedError<UnsentAttachmentsNotFound>()(
+		"UnsentAttachmentsNotFound",
+		missingAttachmentsSchema.fields,
+	)
 	implements DomainError
 {
 	readonly isRetryable = false;
@@ -119,10 +123,10 @@ export class FileTooLarge
 	}
 }
 
-/** The uploader already has `maxUnsent` attachments in the chat waiting to be sent. */
+/** The uploader already has `maxUnsent` attachments in the project waiting to be sent. */
 export class TooManyUnsentAttachments
 	extends Schema.TaggedError<TooManyUnsentAttachments>()("TooManyUnsentAttachments", {
-		/** How many unsent attachments one member may have in a chat. */
+		/** How many unsent attachments one member may have in a project. */
 		maxUnsent: Schema.Int,
 	})
 	implements DomainError
@@ -130,10 +134,10 @@ export class TooManyUnsentAttachments
 	readonly isRetryable = false;
 	override readonly [ErrorReporter.severity] = "Info" as const;
 	override get message() {
-		return `An uploader already had ${this.maxUnsent} unsent attachments in the chat`;
+		return `An uploader already had ${this.maxUnsent} unsent attachments in the project`;
 	}
 	get userMessage() {
-		return userText`You can have ${this.maxUnsent} files waiting to be sent at most. Send or remove some first`;
+		return userText`You can have ${this.maxUnsent} files waiting to be sent in this project. Send or remove some first`;
 	}
 }
 

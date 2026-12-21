@@ -51,7 +51,7 @@ describe.skipIf(!process.env.DATABASE_URL)("chat files, against Postgres", () =>
 		);
 		return {
 			chatId: created.id,
-			ownProjectId: owner.ownProjectId,
+			projectId: owner.ownProjectId,
 			botId: owner.botId,
 			memberId: owner.memberId,
 		};
@@ -223,12 +223,35 @@ describe.skipIf(!process.env.DATABASE_URL)("chat files, against Postgres", () =>
 			fileIds,
 		});
 
-	it("attaches only the uploader's own unsent uploads, all of them or none", async () => {
+	it("keeps a pending upload made directly to a chat restricted to that chat", async () => {
 		const { chatId, memberId } = await aChat();
+		const other = await aChat();
+		const [upload] = await onDatabase((db) =>
+			db
+				.insert(chatFile)
+				.values({
+					chatId,
+					uploaderId: memberId,
+					kind: "attachment",
+					name: "notes.txt",
+					contentType: "text/plain",
+					size: 5,
+				})
+				.returning({ id: chatFile.id }),
+		);
+		if (!upload) throw new Error("Expected an upload");
+		await expect(send(other.chatId, memberId, [upload.id])).rejects.toBeInstanceOf(
+			ChatFileStore.UnsentAttachmentsNotFound,
+		);
+		await expect(send(chatId, memberId, [upload.id])).resolves.toMatchObject([{ id: upload.id }]);
+	});
+
+	it("attaches only the uploader's own unsent uploads, all of them or none", async () => {
+		const { chatId, projectId, memberId } = await aChat();
 		const other = await anAutomationAdmin();
 		const upload = (uploaderId: string, name: string) =>
 			files.upload({
-				chatId,
+				projectId,
 				uploaderId,
 				name,
 				maxSize: 1024,
@@ -254,9 +277,9 @@ describe.skipIf(!process.env.DATABASE_URL)("chat files, against Postgres", () =>
 	});
 
 	it("keeps an upload unreadable until it is attached to a message", async () => {
-		const { chatId, memberId } = await aChat();
+		const { chatId, projectId, memberId } = await aChat();
 		const uploaded = await files.upload({
-			chatId,
+			projectId,
 			uploaderId: memberId,
 			name: "notes.txt",
 			maxSize: 1024,
@@ -282,14 +305,14 @@ describe.skipIf(!process.env.DATABASE_URL)("chat files, against Postgres", () =>
 	});
 
 	it("reads as a message's file only one attached to a message", async () => {
-		const { chatId, memberId, botId } = await aChat();
+		const { chatId, projectId, memberId, botId } = await aChat();
 		const result = await files.write({
 			chatId,
 			toolCallId: await aToolCall(chatId, botId),
 			content: text("long result"),
 		});
 		const uploaded = await files.upload({
-			chatId,
+			projectId,
 			uploaderId: memberId,
 			name: "notes.txt",
 			maxSize: 1024,
@@ -307,11 +330,11 @@ describe.skipIf(!process.env.DATABASE_URL)("chat files, against Postgres", () =>
 	});
 
 	it("refuses an upload over its own limit, keeping nothing", async () => {
-		const { chatId, memberId } = await aChat();
+		const { projectId, memberId } = await aChat();
 
 		await expect(
 			files.upload({
-				chatId,
+				projectId,
 				uploaderId: memberId,
 				name: "big.bin",
 				maxSize: 4,
@@ -320,16 +343,18 @@ describe.skipIf(!process.env.DATABASE_URL)("chat files, against Postgres", () =>
 			}),
 		).rejects.toEqual(new ChatFileStore.FileTooLarge({ maxSize: 4 }));
 		expect(
-			await onDatabase((db) => db.select().from(chatFile).where(eq(chatFile.chatId, chatId))),
+			await onDatabase((db) =>
+				db.select().from(chatFile).where(eq(chatFile.uploadProjectId, projectId)),
+			),
 		).toEqual([]);
 	});
 
 	it("refuses an upload past its uploader's unsent ones, counting only those", async () => {
-		const { chatId, memberId } = await aChat();
+		const { chatId, projectId, memberId } = await aChat();
 		const other = await anAutomationAdmin();
 		const upload = (uploaderId: string, name: string) =>
 			files.upload({
-				chatId,
+				projectId,
 				uploaderId,
 				name,
 				maxSize: 1024,
@@ -352,11 +377,11 @@ describe.skipIf(!process.env.DATABASE_URL)("chat files, against Postgres", () =>
 	});
 
 	it("removes an unsent upload for its uploader only, and never a sent one", async () => {
-		const { chatId, memberId } = await aChat();
+		const { chatId, projectId, memberId } = await aChat();
 		const other = await anAutomationAdmin();
 		const upload = (name: string) =>
 			files.upload({
-				chatId,
+				projectId,
 				uploaderId: memberId,
 				name,
 				maxSize: 1024,
@@ -369,20 +394,23 @@ describe.skipIf(!process.env.DATABASE_URL)("chat files, against Postgres", () =>
 		await send(chatId, memberId, [sent.id]);
 		const rows = () =>
 			onDatabase((db) =>
-				db.select({ id: chatFile.id }).from(chatFile).where(eq(chatFile.chatId, chatId)),
+				db
+					.select({ id: chatFile.id })
+					.from(chatFile)
+					.where(eq(chatFile.uploadProjectId, projectId)),
 			);
 
-		await files.removeUnsentAttachment({ chatId, uploaderId: other.memberId, fileId: kept.id });
-		await files.removeUnsentAttachment({ chatId, uploaderId: memberId, fileId: sent.id });
-		await files.removeUnsentAttachment({ chatId, uploaderId: memberId, fileId: removed.id });
+		await files.removeUnsentAttachment({ projectId, uploaderId: other.memberId, fileId: kept.id });
+		await files.removeUnsentAttachment({ projectId, uploaderId: memberId, fileId: sent.id });
+		await files.removeUnsentAttachment({ projectId, uploaderId: memberId, fileId: removed.id });
 		// Again, once it is gone.
-		await files.removeUnsentAttachment({ chatId, uploaderId: memberId, fileId: removed.id });
+		await files.removeUnsentAttachment({ projectId, uploaderId: memberId, fileId: removed.id });
 
 		expect((await rows()).map(({ id }) => id).sort()).toEqual([kept.id, sent.id].sort());
 	});
 
 	it("deletes a removed upload's blob later when the store can't delete it at once", async () => {
-		const { chatId, memberId } = await aChat();
+		const { projectId, memberId } = await aChat();
 		const deletesFailing = Layer.effect(
 			BlobStore.Service,
 			Effect.map(BlobStore.Service, (store) =>
@@ -404,7 +432,7 @@ describe.skipIf(!process.env.DATABASE_URL)("chat files, against Postgres", () =>
 			ChatFileStore.layer.pipe(Layer.provide(deletesFailing), Layer.orDie),
 		);
 		const upload = await flaky.upload({
-			chatId,
+			projectId,
 			uploaderId: memberId,
 			name: "draft.txt",
 			maxSize: 1024,
@@ -412,13 +440,13 @@ describe.skipIf(!process.env.DATABASE_URL)("chat files, against Postgres", () =>
 			content: text("draft"),
 		});
 
-		await flaky.removeUnsentAttachment({ chatId, uploaderId: memberId, fileId: upload.id });
-		const key = BlobStore.key("chats", chatId, "files", upload.id);
-		const leftAtOnce = await blobKeysUnder(BlobStore.key("chats", chatId));
+		await flaky.removeUnsentAttachment({ projectId, uploaderId: memberId, fileId: upload.id });
+		const key = BlobStore.key("attachments", upload.id);
+		const leftAtOnce = await blobKeysUnder(BlobStore.key("attachments"));
 		await deleteQueuedBlobsUnder(key);
 
-		expect(leftAtOnce).toEqual([key]);
-		expect(await blobKeysUnder(BlobStore.key("chats", chatId))).toEqual([]);
+		expect(leftAtOnce).toContain(key);
+		expect(await blobKeysUnder(BlobStore.key("attachments"))).not.toContain(key);
 	});
 
 	it("deletes what a write stored when it never recorded it and the store couldn't take it back", async () => {
@@ -464,9 +492,9 @@ describe.skipIf(!process.env.DATABASE_URL)("chat files, against Postgres", () =>
 	});
 
 	it("cleans up a removed upload after commit and keeps it after rollback", async () => {
-		const { chatId, memberId } = await aChat();
+		const { projectId, memberId } = await aChat();
 		const upload = await files.upload({
-			chatId,
+			projectId,
 			uploaderId: memberId,
 			name: "draft.txt",
 			maxSize: 1024,
@@ -485,36 +513,30 @@ describe.skipIf(!process.env.DATABASE_URL)("chat files, against Postgres", () =>
 			})),
 		);
 		const remove = Effect.flatMap(ChatFileStore.Service, (service) =>
-			service.removeUnsentAttachment({ chatId, uploaderId: memberId, fileId: upload.id }),
+			service.removeUnsentAttachment({ projectId, uploaderId: memberId, fileId: upload.id }),
 		).pipe(Effect.provide(ChatFileStore.layer.pipe(Layer.provide(observesDeletion))));
-		const folder = BlobStore.key("chats", chatId);
+		const key = BlobStore.key("attachments", upload.id);
 		const queued = () =>
-			onDatabase((db) =>
-				db
-					.select()
-					.from(blobDeletion)
-					.where(like(blobDeletion.prefix, `${folder}%`)),
-			);
+			onDatabase((db) => db.select().from(blobDeletion).where(eq(blobDeletion.prefix, key)));
 
 		await expect(
 			runOnPostgres(transaction(remove.pipe(Effect.andThen(Effect.fail("rolled back"))))),
 		).rejects.toBe("rolled back");
-		const key = BlobStore.key("chats", chatId, "files", upload.id);
 		expect(deleted).toEqual([]);
-		expect(await blobKeysUnder(folder)).toEqual([key]);
+		expect(await blobKeysUnder(BlobStore.key("attachments"))).toContain(key);
 		expect(await queued()).toEqual([]);
 
 		await runOnPostgres(transaction(remove));
 		expect(deleted).toEqual([key]);
-		expect(await blobKeysUnder(folder)).toEqual([]);
+		expect(await blobKeysUnder(BlobStore.key("attachments"))).not.toContain(key);
 		expect(await queued()).toEqual([]);
 	});
 
-	it("expires abandoned first attachments and keeps sent blobs until their chat goes", async () => {
-		const { chatId, ownProjectId, memberId } = await aChat();
+	it("expires abandoned uploads and keeps sent blobs until their chat goes", async () => {
+		const { chatId, projectId, memberId } = await aChat();
 		const upload = (name: string) =>
 			files.upload({
-				uploadProjectId: ownProjectId,
+				projectId,
 				uploaderId: memberId,
 				name,
 				maxSize: 1024,
@@ -529,7 +551,6 @@ describe.skipIf(!process.env.DATABASE_URL)("chat files, against Postgres", () =>
 		);
 		await files.attach({
 			chatId,
-			firstMessageProjectId: ownProjectId,
 			messageId: await aMessage(chatId, memberId),
 			uploaderId: memberId,
 			fileIds: [kept.id],
@@ -537,7 +558,7 @@ describe.skipIf(!process.env.DATABASE_URL)("chat files, against Postgres", () =>
 		const keys = () => blobKeysUnder(BlobStore.key("attachments"));
 		const keyOf = ({ id }: { id: string }) => BlobStore.key("attachments", id);
 		await files.removeUnsentAttachment({
-			uploadProjectId: ownProjectId,
+			projectId,
 			uploaderId: memberId,
 			fileId: discarded.id,
 		});
@@ -554,10 +575,10 @@ describe.skipIf(!process.env.DATABASE_URL)("chat files, against Postgres", () =>
 	});
 
 	it("removes uploads left unsent, with their blobs, and nothing else", async () => {
-		const { chatId, memberId, botId } = await aChat();
+		const { chatId, projectId, memberId, botId } = await aChat();
 		const upload = (name: string) =>
 			files.upload({
-				chatId,
+				projectId,
 				uploaderId: memberId,
 				name,
 				maxSize: 1024,
@@ -580,7 +601,7 @@ describe.skipIf(!process.env.DATABASE_URL)("chat files, against Postgres", () =>
 			db
 				.select({ id: chatFile.id })
 				.from(chatFile)
-				.where(eq(chatFile.chatId, chatId))
+				.where(eq(chatFile.uploadProjectId, projectId))
 				.unionAll(
 					db
 						.select({ id: toolCallLongResult.id })
@@ -589,8 +610,9 @@ describe.skipIf(!process.env.DATABASE_URL)("chat files, against Postgres", () =>
 				),
 		);
 		expect(left.map(({ id }) => id).sort()).toEqual([sent.id, result.id].sort());
-		expect((await blobsUnder()).sort()).toEqual(
-			[sent.id, result.id].map((id) => BlobStore.key("chats", chatId, "files", id)).sort(),
+		expect(await blobsUnder()).toEqual([BlobStore.key("chats", chatId, "files", result.id)]);
+		expect(await blobKeysUnder(BlobStore.key("attachments"))).toContain(
+			BlobStore.key("attachments", sent.id),
 		);
 	});
 

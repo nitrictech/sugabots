@@ -13,11 +13,10 @@ import { eq } from "drizzle-orm";
 import { Context, Effect, Layer, type Stream } from "effect";
 import { contentType as mediaTypeForName } from "mime-types";
 import { query, serviceOperations } from "../../database/database.ts";
-import { OPENABLE_CHAT_KINDS, turn } from "../../database/schema.ts";
+import { turn } from "../../database/schema.ts";
 import { ChatFileStore } from "../../files/chat-file-store.ts";
 import type { Approved } from "../../proofs/approved.ts";
 import type { IsMember } from "../../proofs/is-member.ts";
-import type { CanTakePart } from "../../proofs/project-permissions.ts";
 import type { Named } from "../../proofs/proof.ts";
 import type {
 	OwnsUnsentAttachment,
@@ -27,28 +26,17 @@ import type {
 import type { ReachesProject } from "../../proofs/reaches-project.ts";
 import { modelAcceptsImages } from "../../providers/model-providers/model-provider-reads.ts";
 import { processLayer, Tier } from "../../tiers.ts";
-import { reachedChatOfKind } from "./reached-chat.ts";
 import { readChatFileContent } from "./read-chat-file-content.ts";
 
-/**
- * Files members attach to messages in a chat, kept in its chat. Anyone
- * who takes part in a chat members open can upload to it, and anyone who
- * reaches it read what was attached there. The blob store failing to keep
- * or open a file is the server's fault, not the member's: a defect. A file's
- * bytes fail as `ChatFileStore.StoredFile`'s do.
- */
+/** Members upload privately to a project. A file becomes readable through its chat on send. */
 export interface Interface {
 	/**
-	 * Keeps `stream` as an unsent attachment the member can put on a message
-	 * they send to the chat or to start a chat in the project, as `type`, or, when that is
-	 * missing or says only that it is bytes, as the type its name suggests.
-	 * Fails with `FileTooLarge` past `MAX_ATTACHMENT_BYTES`, or below it past
-	 * what the chat keeps, and with `TooManyUnsentAttachments` once the member
-	 * has a message's worth unsent.
+	 * Keeps an unsent attachment, inferring the media type from its name if needed.
+	 * Each member can keep a message's worth of unsent files in a project.
 	 */
-	readonly upload: <P, C>(
+	readonly upload: <P, J>(
 		isMember: IsMember<P>,
-		destination: CanTakePart<P, C> | ReachesProject<P, C>,
+		project: ReachesProject<P, J>,
 		file: {
 			name: string;
 			type: string | undefined;
@@ -56,15 +44,9 @@ export interface Interface {
 		},
 	) => Effect.Effect<
 		ChatFileStore.UnsentAttachment,
-		ResourceHidden | FileTooLarge | TooManyUnsentAttachments | UploadInterrupted
+		FileTooLarge | TooManyUnsentAttachments | UploadInterrupted
 	>;
-	/** Only the uploader can discard an unsent file for a new chat in this project. */
-	readonly removeFirstAttachment: <P, J>(
-		member: IsMember<P>,
-		project: ReachesProject<P, J>,
-		fileId: string,
-	) => Effect.Effect<void>;
-	/** Removes a member's upload to the chat before it is sent. */
+	/** Removes the member's private upload before it is sent. */
 	readonly removeUnsentAttachment: <P, F>(
 		file: Named<F, string>,
 		owns: OwnsUnsentAttachment<P, F>,
@@ -89,40 +71,26 @@ export const make = Effect.gen(function* () {
 	const files = yield* ChatFileStore.Service;
 
 	return Service.of({
-		upload: (isMember, destination, { name, type, stream }) =>
+		upload: (isMember, project, { name, type, stream }) =>
 			operation(
 				"upload",
-				Effect.gen(function* () {
-					const target =
-						"reach" in destination
-							? { chatId: (yield* reachedChatOfKind(destination.reach, OPENABLE_CHAT_KINDS)).id }
-							: { uploadProjectId: destination.project.value };
-					return yield* files.upload({
-						...target,
+				files
+					.upload({
+						projectId: project.project.value,
 						uploaderId: isMember.member,
 						name,
 						maxSize: MAX_ATTACHMENT_BYTES,
 						maxUnsent: MAX_ATTACHMENTS_PER_MESSAGE,
 						content: { stream, contentType: mediaTypeOf(name, type) },
-					});
-				}).pipe(Effect.catchTags(storeOutagesAsDefects)),
-			),
-
-		removeFirstAttachment: (member, project, fileId) =>
-			operation(
-				"removeFirstAttachment",
-				files.removeUnsentAttachment({
-					uploadProjectId: project.project.value,
-					uploaderId: member.member,
-					fileId,
-				}),
+					})
+					.pipe(Effect.catchTags(storeOutagesAsDefects)),
 			),
 
 		removeUnsentAttachment: (file, owns) =>
 			operation(
 				"removeUnsentAttachment",
 				files.removeUnsentAttachment({
-					chatId: owns.chat,
+					projectId: owns.project,
 					uploaderId: owns.uploader,
 					fileId: file.value,
 				}),

@@ -125,7 +125,6 @@ export function useFileChatDraft(memberId: string, fileId: string, defaultChatId
 		rememberFirstMessage,
 		resumeFirstMessage,
 		followPostedChat,
-		startedChatId: state.firstMessageKey ? (state.chatId ?? undefined) : undefined,
 	};
 }
 

@@ -13,7 +13,7 @@ import { interruptTurn } from "./interrupt-turn.ts";
 import { markRead } from "./mark-read.ts";
 import { openAutomationFeed } from "./open-automation-feed.ts";
 import { react } from "./react.ts";
-import { removeFile, removeFirstAttachment } from "./remove-file.ts";
+import { removeFile } from "./remove-file.ts";
 import { removeWrittenFile } from "./remove-written-file.ts";
 import { renameChat } from "./rename-chat.ts";
 import { send } from "./send.ts";
@@ -22,7 +22,7 @@ import { startBriefedChat } from "./start-briefed-chat.ts";
 import { startInterview } from "./start-interview.ts";
 import { startProjectChat } from "./start-project-chat.ts";
 import { unreact } from "./unreact.ts";
-import { uploadFile, uploadFirstAttachment } from "./upload-file.ts";
+import { uploadFile } from "./upload-file.ts";
 
 export const chatsOperations = {
 	"chats.startBriefedChat": startBriefedChat,
@@ -34,8 +34,6 @@ export const chatsOperations = {
 	"chats.markRead": markRead,
 	"chats.send": send,
 	"chats.uploadFile": uploadFile,
-	"chats.uploadFirstAttachment": uploadFirstAttachment,
-	"chats.removeFirstAttachment": removeFirstAttachment,
 	"chats.removeFile": removeFile,
 	"chats.react": react,
 	"chats.unreact": unreact,

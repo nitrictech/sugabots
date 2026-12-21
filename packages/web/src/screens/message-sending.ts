@@ -219,7 +219,7 @@ function withBotsNamed(message: string, bots: readonly BotParticipant[]): string
  */
 function sendFailureMessage(failure: unknown): string {
 	if (isFileGoneRefusal(failure)) {
-		return "Message not sent. Some files were no longer there. Retry them to send.";
+		return "Message not sent. Retry or reattach the unavailable files.";
 	}
 	if (isApiFailure(failure) && failure._tag === "BadRequest") {
 		return `Message not sent. ${failure.message}.`;

@@ -3,23 +3,19 @@ import {
 	type FilePart,
 	MAX_ATTACHMENT_BYTES,
 	MAX_ATTACHMENTS_PER_MESSAGE,
+	missingAttachmentsSchema,
 	type UploadedAttachment,
 } from "@sugabots/contracts";
+import type { ApiFailure } from "@sugabots/contracts/http";
 import { isApiFailure } from "@sugabots/sdk";
 import { Option, Schema } from "effect";
-import { useCallback, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import { useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { v4 as uuidv4 } from "uuid";
-import {
-	removeChatFile,
-	type UploadDestination,
-	UploadInterrupted,
-	uploadChatFile,
-} from "@/lib/chat-files.ts";
+import { removeChatFile, UploadInterrupted, uploadChatFile } from "@/lib/chat-files.ts";
 import { readDraftFiles, type SavedFile, writeDraftFiles } from "@/lib/draft-files.ts";
 
 /** Where a file attached in the composer has got to. */
 export type AttachmentUpload =
-	| { state: "queued" }
 	/** `progress` runs from 0 to 1. */
 	| { state: "uploading"; progress: number }
 	/** `attachment` is the file as the API kept it, which may not be as the browser said. */
@@ -85,9 +81,6 @@ export function sendReadiness(items: readonly ComposerAttachment[]): SendReadine
 	return failed === 0 && uploading === 0 ? { ready: true } : { ready: false, failed, uploading };
 }
 
-/**
- * Whether Send is available. Only file edit requests can queue uploads until Send.
- */
 export function canSend(draftText: string, items: readonly ComposerAttachment[]): boolean {
 	return sendReadiness(items).ready && (draftText.trim() !== "" || items.length > 0);
 }
@@ -102,28 +95,16 @@ type PendingUpload = {
 };
 const backgroundUploads = new Map<string, PendingUpload>();
 
-/**
- * A new chat uploads into its project. A file edit with no chat yet (null)
- * queues files until the edit starts a chat. An unavailable composer
- * (undefined) accepts none.
- */
-export function useComposerAttachments(
-	chatId: string | null | undefined,
-	{
-		draftKey,
-		startedChatId,
-		newChatProjectId,
-	}: { draftKey?: string; startedChatId?: string; newChatProjectId?: string } = {},
-) {
+/** All composers upload to a project. Only a composer with a draft key keeps files across visits. */
+export function useComposerAttachments(projectId: string | undefined, draftKey?: string) {
 	const [items, setItems] = useState<readonly ComposerAttachment[]>([]);
 	const [leftOut, setLeftOut] = useState(0);
 	const [storageError, setStorageError] = useState<string>();
 	// The source of truth, so a handler reads what the last one wrote without waiting for a render.
 	const current = useRef<readonly ComposerAttachment[]>([]);
 	const inFlight = useRef(new Map<string, PendingUpload>());
-	/** The chat the composer is open on: files taken from any other cannot come back. */
-	const openChatId = useRef<string | null | undefined>(undefined);
-	const startKey = useRef<string | undefined>(undefined);
+	// A failed send can return only to the draft it came from, even within one project.
+	const openDraft = useRef<{ projectId: string; draftKey?: string } | undefined>(undefined);
 
 	function commit(
 		change: (items: readonly ComposerAttachment[]) => readonly ComposerAttachment[],
@@ -174,12 +155,8 @@ export function useComposerAttachments(
 		return { key, file: { name, type: "" }, upload: REATTACH_FILE };
 	}
 
-	function destination(): UploadDestination | null | undefined {
-		if (openChatId.current === null && newChatProjectId) return { projectId: newChatProjectId };
-		return openChatId.current;
-	}
-
-	function startUpload(key: string, file: File, target: UploadDestination): Promise<void> {
+	function startUpload(key: string, file: File): void {
+		if (!projectId) return;
 		const pending: PendingUpload = {
 			draftKey,
 			file,
@@ -189,8 +166,8 @@ export function useComposerAttachments(
 		followUpload(key, pending);
 		setUpload(key, { state: "uploading", progress: 0 });
 		const signal = pending.controller.signal;
-		return uploadChatFile({
-			destination: target,
+		void uploadChatFile({
+			projectId,
 			file,
 			signal,
 			onProgress: (progress) => {
@@ -202,7 +179,7 @@ export function useComposerAttachments(
 			(uploaded) => {
 				backgroundUploads.delete(key);
 				if (signal.aborted) {
-					removeChatFile(target, uploaded.id);
+					removeChatFile(projectId, uploaded.id);
 					return;
 				}
 				if (pending.update) {
@@ -215,7 +192,7 @@ export function useComposerAttachments(
 							draftKey,
 							saved.map((file) => (file.key === key ? { ...file, uploaded } : file)),
 						);
-					} else removeChatFile(target, uploaded.id);
+					} else removeChatFile(projectId, uploaded.id);
 				}
 			},
 			(failure: unknown) => {
@@ -226,19 +203,17 @@ export function useComposerAttachments(
 	}
 
 	function attach(files: readonly File[]): void {
-		const target = destination();
-		if (target === undefined) return;
+		if (!projectId) return;
 		const room = Math.max(0, MAX_ATTACHMENTS_PER_MESSAGE - current.current.length);
 		const added = files.slice(0, room).map((file) => ({
 			key: uuidv4(),
 			file,
-			upload: uploadToStart(file, target === null),
+			upload: uploadToStart(file),
 		}));
 		setLeftOut(files.length - added.length);
 		commit((items) => [...items, ...added]);
 		for (const item of added) {
-			if (target && item.upload.state === "uploading")
-				void startUpload(item.key, item.file, target);
+			if (item.upload.state === "uploading") startUpload(item.key, item.file);
 		}
 	}
 
@@ -247,43 +222,41 @@ export function useComposerAttachments(
 		if (!item) return;
 		inFlight.current.get(key)?.controller.abort();
 		inFlight.current.delete(key);
-		const target = destination();
-		if (item.upload.state === "uploaded" && target)
-			removeChatFile(target, item.upload.attachment.id);
+		if (item.upload.state === "uploaded" && projectId)
+			removeChatFile(projectId, item.upload.attachment.id);
 		setLeftOut(0);
 		commit((items) => items.filter((candidate) => candidate.key !== key));
 	}
 
 	function retry(key: string): void {
 		const item = current.current.find((candidate) => candidate.key === key);
-		const target = destination();
-		if (
-			item?.upload.state !== "failed" ||
-			!item.upload.retryable ||
-			!target ||
-			!(item.file instanceof File)
-		)
+		if (item?.upload.state !== "failed" || !item.upload.retryable || !(item.file instanceof File))
 			return;
-		void startUpload(key, item.file, target);
+		startUpload(key, item.file);
 	}
 
-	function markMissingFiles() {
-		const target = destination();
-		if (!target) return;
-		for (const fileId of uploadedFileIds(current.current)) removeChatFile(target, fileId);
-		commit((items) => items.map(missingFile));
+	function markMissingFiles(failure: unknown) {
+		const missing = missingUploads(failure, items);
+		if (!missing.size) return;
+		if (openDraft.current?.projectId === projectId && openDraft.current?.draftKey === draftKey) {
+			commit((files) => files.map((file) => markMissing(file, missing)));
+			return;
+		}
+		// The member changed bots or left while sending. Update only the original saved draft.
+		if (!draftKey) return;
+		const saved = readDraftFiles(draftKey);
+		writeDraftFiles(
+			draftKey,
+			saved.map((file) =>
+				file.uploaded && missing.has(file.uploaded.id) ? { key: file.key, name: file.name } : file,
+			),
+		);
 	}
 
 	function takeForSending(draftText: string): FilesForSending | undefined {
 		const taken = current.current;
-		const takenFrom = openChatId.current;
-		if (
-			!takenFrom ||
-			!canSend(draftText, taken) ||
-			taken.some(({ upload }) => upload.state === "queued")
-		)
-			return undefined;
-		const fileIds = uploadedFileIds(taken);
+		const takenFrom = openDraft.current;
+		if (!takenFrom || !canSend(draftText, taken)) return undefined;
 		setLeftOut(0);
 		commit(() => []);
 		let returned = false;
@@ -294,103 +267,42 @@ export function useComposerAttachments(
 			putBack: (sendFailure) => {
 				if (returned) return;
 				returned = true;
-				if (openChatId.current !== takenFrom) {
-					if (!draftKey) for (const fileId of fileIds) removeChatFile(takenFrom, fileId);
+				if (openDraft.current !== takenFrom) {
+					if (!draftKey)
+						for (const fileId of uploadedFileIds(taken))
+							removeChatFile(takenFrom.projectId, fileId);
 					return;
 				}
-				if (!isFileGoneRefusal(sendFailure)) {
-					commit((items) => [...taken, ...items]);
-					return;
-				}
-				// The API attaches all of a message's files or none, without saying
-				// which was missing, so each uploads again. The ones still there go,
-				// so they stop counting toward the files a member can have waiting.
-				for (const fileId of fileIds) removeChatFile(takenFrom, fileId);
-				commit((items) => [...taken.map(missingFile), ...items]);
+				const missing = missingUploads(sendFailure, taken);
+				commit((items) => [...taken.map((file) => markMissing(file, missing)), ...items]);
 			},
 		};
 	}
 
-	/** Uploads files picked before the chat existed. Retrying Send reuses the chat and completed uploads. */
-	async function takeForEdit(
-		draftText: string,
-		start: (retryKey: string) => Promise<string>,
-		onStarted: (id: string) => void,
-	) {
-		const picked = current.current;
-		if (!picked.length || !canSend(draftText, picked)) return undefined;
-		const pickedKeys = new Set(picked.map(({ key }) => key));
-		if (openChatId.current === null) {
-			startKey.current ??= crypto.randomUUID();
-			const key = startKey.current;
-			const id = await start(key);
-			if (startKey.current !== key || openChatId.current === undefined) return undefined;
-			openChatId.current = id;
-			onStarted(id);
-		}
-		const destination = openChatId.current;
-		if (!destination) return undefined;
-		await uploadQueued(destination, pickedKeys);
-		if (destination !== openChatId.current) return undefined;
-		const attachments = uploadedFileIds(current.current.filter(({ key }) => pickedKeys.has(key)));
-		if (attachments.length !== picked.length) return undefined;
-		commit((items) => items.filter(({ key }) => !pickedKeys.has(key)));
-		setLeftOut(0);
-		return { chatId: destination, attachments };
-	}
-
-	function uploadQueued(destination: string, waitForKeys?: ReadonlySet<string>) {
-		return Promise.all(
-			current.current
-				.filter(({ upload }) => upload.state === "queued")
-				.map(({ key, file }) => {
-					if (!(file instanceof File)) return undefined;
-					const upload = startUpload(key, file, destination);
-					return waitForKeys === undefined || waitForKeys.has(key) ? upload : undefined;
-				}),
-		);
-	}
-
-	const followStartedChat = useEffectEvent((id: string) => {
-		openChatId.current = id;
-		void uploadQueued(id);
+	const restoreDraft = useEffectEvent((saved: readonly SavedFile[]) => {
+		commit(() => saved.map(restoreDraftFile), false);
 	});
-	const reset = useCallback(
-		(next: string | null | undefined) => {
-			const destination = openChatId.current;
-			openChatId.current = next;
-			startKey.current = undefined;
-			for (const [key, pending] of inFlight.current) {
+	useLayoutEffect(() => {
+		openDraft.current = projectId ? { projectId, draftKey } : undefined;
+		setLeftOut(0);
+		setStorageError(undefined);
+		restoreDraft(projectId && draftKey ? readDraftFiles(draftKey) : []);
+		const pendingUploads = inFlight.current;
+		return () => {
+			openDraft.current = undefined;
+			for (const [key, pending] of pendingUploads) {
 				if (!draftKey) pending.controller.abort();
 				else {
 					pending.update = undefined;
 					backgroundUploads.set(key, pending);
 				}
 			}
-			inFlight.current.clear();
-			for (const fileId of uploadedFileIds(current.current)) {
-				if (!draftKey && destination) removeChatFile(destination, fileId);
+			pendingUploads.clear();
+			if (!draftKey && projectId) {
+				for (const fileId of uploadedFileIds(current.current)) removeChatFile(projectId, fileId);
 			}
-			current.current = [];
-			setItems([]);
-			setLeftOut(0);
-			setStorageError(undefined);
-		},
-		[draftKey],
-	);
-	const restoreDraft = useEffectEvent((saved: readonly SavedFile[]) => {
-		commit(() => saved.map(restoreDraftFile), false);
-	});
-	useLayoutEffect(() => {
-		if (openChatId.current === chatId) return;
-		if (openChatId.current === null && chatId && chatId === startedChatId)
-			followStartedChat(chatId);
-		else {
-			reset(chatId);
-			if (draftKey && chatId !== undefined) restoreDraft(readDraftFiles(draftKey));
-		}
-	}, [chatId, startedChatId, reset, draftKey]);
-	useLayoutEffect(() => () => reset(undefined), [reset]);
+		};
+	}, [projectId, draftKey]);
 
 	return {
 		items,
@@ -402,7 +314,6 @@ export function useComposerAttachments(
 		remove,
 		retry,
 		takeForSending,
-		takeForEdit,
 	};
 }
 
@@ -431,14 +342,24 @@ const REATTACH_FILE: AttachmentUpload = {
 	retryable: false,
 };
 
-function missingFile(item: ComposerAttachment): ComposerAttachment {
+const hasMissingFiles = Schema.is(missingAttachmentsSchema);
+
+function missingUploads(failure: unknown, sent: readonly ComposerAttachment[]) {
+	if (!isFileGoneRefusal(failure)) return new Set<string>();
+	if (hasMissingFiles(failure.details)) return new Set(failure.details.missingFileIds);
+	// Without file IDs in the response, only a single-file message identifies the missing upload.
+	return new Set(sent.length === 1 ? uploadedFileIds(sent) : []);
+}
+
+function markMissing(item: ComposerAttachment, missing: ReadonlySet<string>): ComposerAttachment {
+	if (item.upload.state !== "uploaded" || !missing.has(item.upload.attachment.id)) return item;
 	return { ...item, upload: item.file instanceof File ? FILE_GONE : REATTACH_FILE };
 }
 
 const decodeAttachmentName = Schema.decodeUnknownOption(attachmentNameSchema);
 
 /** Where a newly attached file starts: uploading, or refused before it goes. */
-function uploadToStart(file: File, queued: boolean): AttachmentUpload {
+function uploadToStart(file: File): AttachmentUpload {
 	if (file.size > MAX_ATTACHMENT_BYTES) return { state: "tooLarge" };
 	if (Option.isNone(decodeAttachmentName(file.name))) {
 		return {
@@ -448,7 +369,7 @@ function uploadToStart(file: File, queued: boolean): AttachmentUpload {
 			retryable: false,
 		};
 	}
-	return queued ? { state: "queued" } : { state: "uploading", progress: 0 };
+	return { state: "uploading", progress: 0 };
 }
 
 /**
@@ -484,7 +405,7 @@ const FILE_GONE: AttachmentUpload = {
  * Whether a send was refused because a file it carried was gone, such as one
  * the API cleared for waiting too long.
  */
-export function isFileGoneRefusal(failure: unknown): boolean {
+export function isFileGoneRefusal(failure: unknown): failure is ApiFailure {
 	return isApiFailure(failure) && failure.error?._tag === "UnsentAttachmentsNotFound";
 }
 

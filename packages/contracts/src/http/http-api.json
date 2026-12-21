@@ -631,23 +631,6 @@
 			}
 		},
 		"chats.removeFile": {
-			"route": "DELETE /chats/:chatId/files/:fileId",
-			"answers": [
-				204
-			],
-			"params": {
-				"chatId": "string",
-				"fileId": "string"
-			},
-			"query": {},
-			"body": {},
-			"errors": {
-				"ActionForbidden": 403,
-				"BotCannotReach": 403,
-				"ResourceHidden": 404
-			}
-		},
-		"chats.removeFirstAttachment": {
 			"route": "DELETE /projects/:projectId/chat-attachments/:fileId",
 			"answers": [
 				204
@@ -1410,25 +1393,6 @@
 				"token": "string"
 			},
 			"errors": {
-				"ResourceHidden": 404
-			}
-		},
-		"files.startEditChat": {
-			"route": "POST /files/:fileId/edit-chats",
-			"answers": [
-				201
-			],
-			"params": {
-				"fileId": "uuid"
-			},
-			"query": {},
-			"body": {
-				"retryKey": "uuid",
-				"instruction": "string"
-			},
-			"errors": {
-				"ActionForbidden": 403,
-				"BotCannotReach": 403,
 				"ResourceHidden": 404
 			}
 		},
@@ -2847,27 +2811,6 @@
 			}
 		},
 		"chatFiles.uploadFile": {
-			"route": "POST /chats/:chatId/files",
-			"answers": [
-				201
-			],
-			"params": {
-				"chatId": "string"
-			},
-			"query": {
-				"name": "string",
-				"type": "optional string"
-			},
-			"body": "byte",
-			"errors": {
-				"BadRequest": 400,
-				"Conflict": 409,
-				"Forbidden": 403,
-				"NotFound": 404,
-				"PayloadTooLarge": 413
-			}
-		},
-		"chatFiles.uploadFirstAttachment": {
 			"route": "POST /projects/:projectId/chat-attachments",
 			"answers": [
 				201

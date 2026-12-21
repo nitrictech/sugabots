@@ -9,7 +9,7 @@ export const MAX_ATTACHMENT_BYTES = 30 * BYTES_PER_MEGABYTE;
 /** `MAX_ATTACHMENT_BYTES` in megabytes, as members are told it. */
 export const MAX_ATTACHMENT_MEGABYTES = MAX_ATTACHMENT_BYTES / BYTES_PER_MEGABYTE;
 
-/** The most files one message can carry, and so the most a member can have uploaded and not yet sent. */
+/** The most files one message can carry, also the limit on one member's unsent uploads per project. */
 export const MAX_ATTACHMENTS_PER_MESSAGE = 20;
 
 const MAX_ATTACHMENT_NAME_CHARACTERS = 255;
@@ -43,7 +43,12 @@ export const uploadAttachmentQuerySchema = Schema.Struct({
 	type: Schema.optional(mediaTypeSchema),
 });
 
-/** A file uploaded to a chat, ready to attach to a message. */
+/** Only IDs from the rejected request. Missing, inaccessible and already used files look alike. */
+export const missingAttachmentsSchema = Schema.Struct({
+	missingFileIds: Schema.Array(Schema.String),
+});
+
+/** A member's private upload, ready to attach to a message in its project. */
 export const uploadedAttachmentSchema = Schema.Struct({
 	id: uuidSchema,
 	name: attachmentNameSchema,

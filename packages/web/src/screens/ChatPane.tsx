@@ -108,7 +108,10 @@ export function ChatPane({
 	const optimistic = useOptimisticChatItems(chatId);
 	const [draft, setDraft] = useChatDraft(signedIn.id, chatId);
 	const [replyingTo, setReplyingTo] = useReplyDraft(signedIn.id, chatId);
-	const attachments = useComposerAttachments(chatId, { draftKey: draftKey(signedIn.id, chatId) });
+	const attachments = useComposerAttachments(
+		resourceProjectId(chatLocation),
+		draftKey(signedIn.id, chatId),
+	);
 	useTypingSignal(chatId, draft);
 	const membersTyping = useMembersTyping(chatId, signedIn.id);
 

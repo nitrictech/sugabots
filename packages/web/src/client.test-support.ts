@@ -139,7 +139,6 @@ export const client = {
 			messages: vi.fn(),
 			send: vi.fn(),
 			removeFile: vi.fn(),
-			removeFirstAttachment: vi.fn(),
 			get: vi.fn(),
 			react: vi.fn(),
 			unreact: vi.fn(),

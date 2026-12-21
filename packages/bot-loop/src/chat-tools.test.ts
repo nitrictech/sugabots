@@ -110,9 +110,9 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's chat tools, against Postgre
 		});
 		const outside = await seedProjectChat(workspaceId, outsideProject, adminId);
 		const member = chatsAs(adminId);
-		const attachmentIn = async (chatId: string, content: string) => {
+		const attachmentIn = async (projectId: string, chatId: string, content: string) => {
 			const attached = await member.chatFiles.upload({
-				chatId,
+				projectId,
 				name: "notes.txt",
 				type: "text/plain",
 				stream: Stream.succeed(new TextEncoder().encode(content)),
@@ -125,8 +125,8 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's chat tools, against Postgre
 			});
 			return attached.id;
 		};
-		const reachedFile = await attachmentIn(sibling, "Budget: 150 euros");
-		const hiddenFile = await attachmentIn(outside, "Budget: private");
+		const reachedFile = await attachmentIn(current.chat.projectId, sibling, "Budget: 150 euros");
+		const hiddenFile = await attachmentIn(outsideProject, outside, "Budget: private");
 		await onDatabase((db) =>
 			db.insert(message).values({
 				chatId,

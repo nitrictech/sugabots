@@ -13,9 +13,6 @@ const decodeUploadedAttachment = Schema.decodeUnknownSync(uploadedAttachmentSche
 const decodeAttachmentName = Schema.decodeUnknownOption(attachmentNameSchema);
 const decodeMediaType = Schema.decodeUnknownOption(mediaTypeSchema);
 
-/** An existing chat id, or the project for a new chat's first message. */
-export type UploadDestination = string | { projectId: string };
-
 /** An upload that never got an answer from the API: the connection dropped, or it was stopped. */
 // biome-ignore lint/plugin/errors-implement-domain-error: Browser transport signal from XMLHttpRequest.
 export class UploadInterrupted extends Error {
@@ -26,25 +23,25 @@ export class UploadInterrupted extends Error {
 }
 
 /**
- * Uploads `file` to the chat, ready to attach to a message, reporting how much
+ * Uploads `file` to the project, ready to attach to a message, reporting how much
  * of it has gone as a fraction from 0 to 1. Sent with XMLHttpRequest, because
  * fetch cannot report an upload's progress. Fails with the API's failure when
  * it refuses the file, or `UploadInterrupted` when there is no answer,
  * including when `signal` aborts it.
  */
 export function uploadChatFile({
-	destination,
+	projectId,
 	file,
 	onProgress,
 	signal,
 }: {
-	destination: UploadDestination;
+	projectId: string;
 	file: File;
 	onProgress: (fraction: number) => void;
 	signal: AbortSignal;
 }): Promise<UploadedAttachment> {
 	return new Promise((resolve, reject) => {
-		const url = buildUploadUrl(destination, file);
+		const url = buildUploadUrl(projectId, file);
 		if (url === undefined) {
 			reject(
 				failureForStatus(
@@ -93,14 +90,8 @@ export function chatFileUrl(chatId: string, fileId: string): string {
  * files a member can have waiting. Nothing waits on it, and a failure is left
  * alone: the API clears unsent uploads by itself after a day.
  */
-export function removeChatFile(destination: UploadDestination, fileId: string): void {
-	const remove =
-		typeof destination === "string"
-			? client.api.chats.removeFile({ params: { chatId: destination, fileId } })
-			: client.api.chats.removeFirstAttachment({
-					params: { projectId: destination.projectId, fileId },
-				});
-	Effect.runPromise(remove).catch(() => {});
+export function removeChatFile(projectId: string, fileId: string): void {
+	Effect.runPromise(client.api.chats.removeFile({ params: { projectId, fileId } })).catch(() => {});
 }
 
 /**
@@ -109,12 +100,10 @@ export function removeChatFile(destination: UploadDestination, fileId: string): 
  * the URL is built. A media type the API won't take is left out, as is a
  * missing one, so the API works the type out from the name.
  */
-function buildUploadUrl(destination: UploadDestination, file: File): string | undefined {
+function buildUploadUrl(projectId: string, file: File): string | undefined {
 	const name = Option.getOrUndefined(decodeAttachmentName(file.name));
 	if (name === undefined) return undefined;
 	const type = Option.getOrUndefined(decodeMediaType(file.type));
 	const query = type === undefined ? { name } : { name, type };
-	return typeof destination === "string"
-		? client.urls.chatFiles.uploadFile({ params: { chatId: destination }, query })
-		: client.urls.chatFiles.uploadFirstAttachment({ params: destination, query });
+	return client.urls.chatFiles.uploadFile({ params: { projectId }, query });
 }

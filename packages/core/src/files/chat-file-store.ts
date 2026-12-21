@@ -14,7 +14,7 @@ import {
 	UnsentAttachmentsNotFound,
 } from "@sugabots/contracts/errors/chats";
 import { type DomainError, userText } from "@sugabots/errors";
-import { and, count, eq, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
+import { and, count, eq, inArray, isNotNull, lt, or, sql } from "drizzle-orm";
 import {
 	Config,
 	Context,
@@ -41,6 +41,7 @@ import {
 	blobDeletion,
 	chatFile,
 	message,
+	placedChat,
 	toolCall,
 	toolCallLongResult,
 	turn,
@@ -82,22 +83,21 @@ export interface Interface {
 		fence?: Effect.Effect<void, G, Database | Transaction>;
 	}) => Effect.Effect<FileDescription, E | G | FileTooLarge | BlobStore.Failure>;
 	/**
-	 * Keeps `content` as a file `uploaderId` uploaded to a chat or project, unsent
+	 * Keeps `content` as a file `uploaderId` uploaded to a project, unsent
 	 * until it is attached to a message. Fails as `write` does, with
 	 * `FileTooLarge` past `maxSize` bytes, and with `TooManyUnsentAttachments`,
 	 * keeping nothing, when the uploader already has `maxUnsent` unsent
-	 * attachments at the same destination. Uploads at the same moment may each pass that
+	 * attachments in the project. Uploads at the same moment may each pass that
 	 * check, so it bounds them only roughly.
 	 */
-	readonly upload: <E>(
-		file: UploadDestination & {
-			uploaderId: string;
-			name: string;
-			maxSize: number;
-			maxUnsent: number;
-			content: BlobStore.Content<E>;
-		},
-	) => Effect.Effect<
+	readonly upload: <E>(file: {
+		projectId: string;
+		uploaderId: string;
+		name: string;
+		maxSize: number;
+		maxUnsent: number;
+		content: BlobStore.Content<E>;
+	}) => Effect.Effect<
 		UnsentAttachment,
 		E | FileTooLarge | TooManyUnsentAttachments | BlobStore.Failure
 	>;
@@ -122,13 +122,12 @@ export interface Interface {
 	/**
 	 * Attaches the unsent attachments `fileIds` to `messageId` in the order listed, and
 	 * returns them in that order. Each must be one of `uploaderId`'s unsent
-	 * attachments in the chat, or in `firstMessageProjectId` when starting one.
+	 * attachments in the chat's project.
 	 * When any is missing, including one removed for
 	 * waiting too long, fails with `UnsentAttachmentsNotFound` and attaches none.
 	 */
 	readonly attach: (input: {
 		chatId: string;
-		firstMessageProjectId?: string;
 		messageId: string;
 		uploaderId: string;
 		fileIds: readonly string[];
@@ -169,16 +168,15 @@ export interface Interface {
 		messageId: string;
 	}) => Effect.Effect<void>;
 	/**
-	 * Removes `fileId` when it is one of `uploaderId`'s unsent attachments at the
-	 * given destination, such as one taken off a message before it was sent. Anything
+	 * Removes `fileId` when it is one of `uploaderId`'s unsent attachments in the
+	 * given project, such as one taken off a message before it was sent. Anything
 	 * else, a file already gone included, is left as it is.
 	 */
-	readonly removeUnsentAttachment: (
-		file: UploadDestination & {
-			uploaderId: string;
-			fileId: string;
-		},
-	) => Effect.Effect<void>;
+	readonly removeUnsentAttachment: (file: {
+		projectId: string;
+		uploaderId: string;
+		fileId: string;
+	}) => Effect.Effect<void>;
 	/**
 	 * Removes every attachment still unsent `unsentFor` after it was uploaded, and
 	 * returns how many. Deletions that cannot finish now stay queued.
@@ -249,29 +247,24 @@ export const make = Effect.gen(function* () {
 
 	/**
 	 * Queues blob deletion in the same transaction that removes the files.
-	 * For files in chat folders we also try immediate deletion after commit.
-	 * The worker handles first-message uploads and any failed deletions.
+	 * After commit we try immediate deletion. The worker retries any failures.
 	 */
 	const removedWithBlobs = <E, R>(
 		method: keyof Interface & string,
 		remove: Effect.Effect<ReadonlyArray<{ id: string; chatId: string | null }>, E, R>,
 	) =>
 		Effect.gen(function* () {
-			const { queued, removedCount } = yield* transaction(
+			const prefixes = yield* transaction(
 				Effect.gen(function* () {
 					const removed = yield* remove;
 					// first_attachment_blob_deletion queues uploads outside a chat's folder.
-					const prefixes = removed.flatMap(({ id, chatId }) =>
+					const chatPrefixes = removed.flatMap(({ id, chatId }) =>
 						chatId === null ? [] : [{ prefix: fileKey(chatId, id) }],
 					);
-					if (prefixes.length === 0) return { queued: [], removedCount: removed.length };
-					const rows = yield* query((db) =>
-						db
-							.insert(blobDeletion)
-							.values(prefixes)
-							.returning({ id: blobDeletion.id, prefix: blobDeletion.prefix }),
-					);
-					return { queued: rows, removedCount: removed.length };
+					if (chatPrefixes.length > 0) {
+						yield* query((db) => db.insert(blobDeletion).values(chatPrefixes));
+					}
+					return removed.map(({ id, chatId }) => fileKey(chatId, id));
 				}),
 			);
 			// After the caller's transaction too, if it runs in one, so a rollback
@@ -281,11 +274,11 @@ export const make = Effect.gen(function* () {
 				operation(
 					method,
 					Effect.forEach(
-						queued,
-						({ id, prefix }) =>
+						prefixes,
+						(prefix) =>
 							blobs.delete(prefix).pipe(
 								Effect.andThen(
-									query((db) => db.delete(blobDeletion).where(eq(blobDeletion.id, id))),
+									query((db) => db.delete(blobDeletion).where(eq(blobDeletion.prefix, prefix))),
 								),
 								Effect.catchCause((cause) =>
 									Effect.logWarning(
@@ -298,7 +291,7 @@ export const make = Effect.gen(function* () {
 					),
 				),
 			);
-			return removedCount;
+			return prefixes.length;
 		});
 
 	/** Tries to remove a staged blob whose row was never kept. */
@@ -346,7 +339,7 @@ export const make = Effect.gen(function* () {
 					fence,
 				),
 			),
-		upload: ({ uploaderId, name, maxSize, maxUnsent, content, ...destination }) =>
+		upload: ({ projectId, uploaderId, name, maxSize, maxUnsent, content }) =>
 			operation(
 				"upload",
 				Effect.gen(function* () {
@@ -354,19 +347,21 @@ export const make = Effect.gen(function* () {
 						db
 							.select({ unsent: count() })
 							.from(chatFile)
-							.where(
-								and(uploadedTo(destination), eq(chatFile.uploaderId, uploaderId), unsentAttachment),
-							),
+							.where(unsentProjectUpload(projectId, uploaderId)),
 					);
 					if (unsent >= maxUnsent) return yield* new TooManyUnsentAttachments({ maxUnsent });
 					const kept = yield* keep(
-						"chatId" in destination ? destination.chatId : null,
+						null,
 						content,
 						(kept) =>
 							query((db) =>
-								db
-									.insert(chatFile)
-									.values({ ...kept, ...destination, kind: "attachment", uploaderId, name }),
+								db.insert(chatFile).values({
+									...kept,
+									uploadProjectId: projectId,
+									kind: "attachment",
+									uploaderId,
+									name,
+								}),
 							),
 						maxSize,
 					);
@@ -377,7 +372,7 @@ export const make = Effect.gen(function* () {
 			operation("read", readFound(chatId, fileId, findMessageFileOrResult)),
 		readMessageFile: ({ chatId, fileId }) =>
 			operation("readMessageFile", readFound(chatId, fileId, findMessageFile)),
-		attach: ({ chatId, firstMessageProjectId, messageId, uploaderId, fileIds }) =>
+		attach: ({ chatId, messageId, uploaderId, fileIds }) =>
 			operation(
 				"attach",
 				transaction(
@@ -385,22 +380,28 @@ export const make = Effect.gen(function* () {
 						const wanted = [...new Set(fileIds)];
 						// The ids come from the client, and Postgres rejects a uuid
 						// comparison against anything that is not one.
-						if (!wanted.every(isUuid)) return yield* new UnsentAttachmentsNotFound();
+						const invalid = wanted.filter((id) => !isUuid(id));
+						if (invalid.length)
+							return yield* new UnsentAttachmentsNotFound({ missingFileIds: invalid });
 						const listedPosition = sql`case ${chatFile.id} ${sql.join(
 							wanted.map((id, position) => sql`when ${id}::uuid then ${position}::integer`),
 							sql` `,
 						)} end`;
-						const attached = yield* query((db) =>
-							db
+						const attached = yield* query((db) => {
+							const projectOfChat = db
+								.select({ projectId: placedChat.projectId })
+								.from(placedChat)
+								.where(eq(placedChat.id, chatId));
+							return db
 								.update(chatFile)
 								.set({ chatId, messageId, position: listedPosition })
 								.where(
 									and(
 										inArray(chatFile.id, wanted),
-										uploadedTo(
-											firstMessageProjectId
-												? { uploadProjectId: firstMessageProjectId }
-												: { chatId },
+										or(
+											eq(chatFile.uploadProjectId, projectOfChat),
+											// An upload made directly to a chat can only be sent there.
+											eq(chatFile.chatId, chatId),
 										),
 										eq(chatFile.uploaderId, uploaderId),
 										unsentAttachment,
@@ -411,11 +412,15 @@ export const make = Effect.gen(function* () {
 									name: chatFile.name,
 									contentType: chatFile.contentType,
 									size: chatFile.size,
-								}),
-						);
-						// Failing rolls back the ones that were found.
-						if (attached.length !== wanted.length) return yield* new UnsentAttachmentsNotFound();
+								});
+						});
 						const listed = new Map(attached.map((one) => [one.id, one]));
+						// Failing rolls back every claim, so the other files are still ready to send.
+						if (attached.length !== wanted.length) {
+							return yield* new UnsentAttachmentsNotFound({
+								missingFileIds: wanted.filter((id) => !listed.has(id)),
+							});
+						}
 						return wanted.flatMap((id) => listed.get(id) ?? []);
 					}),
 				),
@@ -499,7 +504,7 @@ export const make = Effect.gen(function* () {
 					),
 				).pipe(Effect.asVoid),
 			),
-		removeUnsentAttachment: ({ uploaderId, fileId, ...destination }) =>
+		removeUnsentAttachment: ({ projectId, uploaderId, fileId }) =>
 			operation(
 				"removeUnsentAttachment",
 				Effect.gen(function* () {
@@ -511,14 +516,7 @@ export const make = Effect.gen(function* () {
 						query((db) =>
 							db
 								.delete(chatFile)
-								.where(
-									and(
-										eq(chatFile.id, fileId),
-										uploadedTo(destination),
-										eq(chatFile.uploaderId, uploaderId),
-										unsentAttachment,
-									),
-								)
+								.where(and(eq(chatFile.id, fileId), unsentProjectUpload(projectId, uploaderId)))
 								.returning({ id: chatFile.id, chatId: chatFile.chatId }),
 						),
 					);
@@ -596,12 +594,12 @@ export interface UnsentAttachment extends FileDescription {
 	name: string;
 }
 
-type UploadDestination = { chatId: string } | { uploadProjectId: string };
-
-function uploadedTo(destination: UploadDestination) {
-	return "chatId" in destination
-		? eq(chatFile.chatId, destination.chatId)
-		: and(isNull(chatFile.chatId), eq(chatFile.uploadProjectId, destination.uploadProjectId));
+function unsentProjectUpload(projectId: string, uploaderId: string) {
+	return and(
+		eq(chatFile.uploadProjectId, projectId),
+		eq(chatFile.uploaderId, uploaderId),
+		unsentAttachment,
+	);
 }
 
 /** A file found in a chat, before its blob is opened: an attachment's name; a tool result has none. */
@@ -666,8 +664,7 @@ export class TooManyReplyFiles
 }
 
 /**
- * The key depends on where the upload began. Files uploaded before the chat
- * existed keep their original key after Send so no bytes need to move.
+ * Project uploads keep their original key on send so no bytes need to move.
  * The first_attachment_blob_deletion trigger queues those keys individually.
  * The chat_blob_deletion trigger queues the rest with their chat's folder.
  */

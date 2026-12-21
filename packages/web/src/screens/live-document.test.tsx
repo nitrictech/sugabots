@@ -1453,9 +1453,6 @@ describe("the live document stage", () => {
 
 	it.each([null, CHAT_ID])("sends the instruction with its file from chat %s", async (chatId) => {
 		stubAttachmentUploads();
-		const start = vi
-			.spyOn(client.api.files, "startEditChat")
-			.mockReturnValue(Effect.succeed({ chatId: CHAT_ID }));
 		const send = vi
 			.spyOn(client.api.files, "requestEdit")
 			.mockReturnValue(Effect.succeed({ id: "request", chatId: CHAT_ID } as Message));
@@ -1479,23 +1476,20 @@ describe("the live document stage", () => {
 		});
 		composer.textContent = "Use the brief for slide 2";
 		fireEvent.input(composer);
-		expect(start).not.toHaveBeenCalled();
 		const submit = screen.getByRole("button", { name: "Send message" });
-		if (chatId === null) {
-			expect(FakeRequest.made).toHaveLength(0);
-			fireEvent.click(submit);
-			await waitFor(() => expect(start).toHaveBeenCalledOnce());
-		} else {
-			expect(submit).toHaveProperty("disabled", true);
-		}
-		await waitFor(() => expect(FakeRequest.made[0]?.url).toContain(`/chats/${CHAT_ID}/files`));
+		expect(submit).toHaveProperty("disabled", true);
+		await waitFor(() =>
+			expect(FakeRequest.made[0]?.url).toContain(
+				`/projects/${growthDesk.defaultProjectId}/chat-attachments`,
+			),
+		);
 		expect(send).not.toHaveBeenCalled();
 		const attachment = { id: FILE_ID, name: brief.name, contentType: brief.type, size: brief.size };
 		await act(async () => FakeRequest.made[0]?.answer(201, attachment));
-		if (chatId !== null) fireEvent.click(submit);
+		fireEvent.click(submit);
 		await waitFor(() =>
 			expect(send.mock.calls[0]?.[0].payload).toMatchObject({
-				chatId: CHAT_ID,
+				chatId,
 				instruction: "Use the brief for slide 2",
 				attachments: [FILE_ID],
 			}),
@@ -1546,14 +1540,18 @@ describe("the live document stage", () => {
 			);
 		});
 
-		it("uploads a file attached meanwhile to the chat the first message started", async () => {
+		it("keeps a file attached while the first message starts a chat", async () => {
 			stubAttachmentUploads();
 			const { sent, composer, write, submit, posted } = await sendFirstMessage();
 			const brief = new File(["Tuesday"], "brief.txt", { type: "text/plain" });
 			fireEvent.paste(composer, { clipboardData: { files: [brief], types: ["Files"] } });
 			expect(screen.getByRole("button", { name: "Remove brief.txt" })).toBeDefined();
 			await posted();
-			await waitFor(() => expect(FakeRequest.made[0]?.url).toContain(`/chats/${CHAT_ID}/files`));
+			await waitFor(() =>
+				expect(FakeRequest.made[0]?.url).toContain(
+					`/projects/${growthDesk.defaultProjectId}/chat-attachments`,
+				),
+			);
 			await act(async () =>
 				FakeRequest.made[0]?.answer(201, {
 					id: FILE_ID,
@@ -1710,7 +1708,7 @@ describe("the live document stage", () => {
 		}
 		async function upload(file: File, id: string) {
 			const request = FakeRequest.made.find((request) => request.body === file);
-			expect(request?.url).toContain(`/chats/${CHAT_ID}/files`);
+			expect(request?.url).toContain(`/projects/${growthDesk.defaultProjectId}/chat-attachments`);
 			await act(async () =>
 				request?.answer(201, { id, name: file.name, contentType: file.type, size: file.size }),
 			);
@@ -1759,46 +1757,39 @@ describe("the live document stage", () => {
 			);
 		});
 
-		it.each(["start", "upload"])(
-			"keeps a file added during the first %s for the next message",
-			async (during) => {
-				const start = Promise.withResolvers<{ chatId: string }>();
-				const started = vi
-					.spyOn(client.api.files, "startEditChat")
-					.mockReturnValue(Effect.promise(() => start.promise));
-				const sent = vi
-					.spyOn(client.api.files, "requestEdit")
-					.mockReturnValue(Effect.succeed({ id: "request", chatId: CHAT_ID } as Message));
-				openStage("0199a3a0-0000-7000-8000-0000000001e2", { chatId: null });
-				fireEvent.click(await screen.findByRole("button", { name: "Chat" }));
-				attach(firstFile);
-				write("Review the plan");
-				fireEvent.click(submit());
-				await waitFor(() => expect(started).toHaveBeenCalledOnce());
-				if (during === "start") attach(nextFile);
-				await act(async () => start.resolve({ chatId: CHAT_ID }));
-				if (during === "upload") attach(nextFile);
-				await upload(firstFile, FILE_ID);
-				await waitFor(() =>
-					expect(sent.mock.calls[0]?.[0].payload).toMatchObject({
-						instruction: "Review the plan",
-						chatId: CHAT_ID,
-						attachments: [FILE_ID],
-					}),
-				);
-				await upload(nextFile, nextFileId);
-				write("Use the revised dates");
-				await waitFor(() => expect(submit()).toHaveProperty("disabled", false));
-				fireEvent.click(submit());
-				await waitFor(() =>
-					expect(sent.mock.calls[1]?.[0].payload).toMatchObject({
-						instruction: "Use the revised dates",
-						chatId: CHAT_ID,
-						attachments: [nextFileId],
-					}),
-				);
-			},
-		);
+		it("sends the same uploads on retry and keeps a later attachment for the next message", async () => {
+			const sent = vi
+				.spyOn(client.api.files, "requestEdit")
+				.mockReturnValueOnce(Effect.die(new Error("Response lost")))
+				.mockReturnValue(Effect.succeed({ id: "request", chatId: CHAT_ID } as Message));
+			openStage("0199a3a0-0000-7000-8000-0000000001e2", { chatId: null });
+			fireEvent.click(await screen.findByRole("button", { name: "Chat" }));
+			attach(firstFile);
+			write("Review the plan");
+			await upload(firstFile, FILE_ID);
+			fireEvent.click(submit());
+			const retry = await screen.findByRole("button", { name: "Retry" });
+			expect(sent.mock.calls[0]?.[0].payload).toMatchObject({
+				instruction: "Review the plan",
+				chatId: null,
+				attachments: [FILE_ID],
+			});
+			attach(nextFile);
+			await upload(nextFile, nextFileId);
+			write("Use the revised dates");
+			fireEvent.click(retry);
+			await waitFor(() => expect(sent.mock.calls[1]?.[0]).toEqual(sent.mock.calls[0]?.[0]));
+			await waitFor(() => expect(submit()).toHaveProperty("disabled", false));
+			fireEvent.click(submit());
+			await waitFor(() =>
+				expect(sent.mock.calls[2]?.[0].payload).toMatchObject({
+					instruction: "Use the revised dates",
+					chatId: CHAT_ID,
+					attachments: [nextFileId],
+				}),
+			);
+			expect(FakeRequest.made).toHaveLength(2);
+		});
 	});
 
 	it("waits for the panel's first chat before sending a second request from selected text", async () => {
