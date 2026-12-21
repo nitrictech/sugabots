@@ -113,10 +113,10 @@ export interface Interface {
 		turnId: string,
 		step: number,
 	) => Effect.Effect<
-		readonly (Pick<
+		readonly Pick<
 			ToolCallRow,
-			"id" | "sdkToolCallId" | "connectorId" | "status" | "writeOrDelete" | "error"
-		> & { readonly outputTag: string | null })[]
+			"id" | "sdkToolCallId" | "connectorId" | "status" | "writeOrDelete"
+		>[]
 	>;
 	/**
 	 * Ends the call `callId`, sent but not finished, as interrupted, telling
@@ -307,8 +307,6 @@ export const make = Effect.gen(function* () {
 							connectorId: toolCall.connectorId,
 							status: toolCall.status,
 							writeOrDelete: toolCall.writeOrDelete,
-							error: toolCall.error,
-							outputTag: sql<string | null>`${toolCall.output} ->> '_tag'`,
 						})
 						.from(toolCall)
 						.where(and(eq(toolCall.turnId, turnId), eq(toolCall.step, step))),
@@ -755,6 +753,9 @@ function boundedJson(value: unknown): JsonValue {
 		return JSON.parse(text);
 	}
 	return {
+		// Unversioned previews can hide legacy connector error fields. New calls
+		// record their outcome separately before their result is shortened.
+		formatVersion: 1,
 		truncated: true,
 		characters: text.length,
 		preview: text.slice(0, MAX_STORED_JSON_CHARACTERS),

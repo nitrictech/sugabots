@@ -6,17 +6,17 @@ import {
 	aChatWithConnectorAwaitingReply,
 	type TurnCheckpoint,
 } from "@sugabots/core/chats/turns/testing";
-import type { Turns } from "@sugabots/core/chats/turns/turns";
+import { Turns } from "@sugabots/core/chats/turns/turns";
 import { EventBus } from "@sugabots/core/database/events/bus";
 import type { CommittedEvent } from "@sugabots/core/database/events/outbox";
-import { connector, membership, turn } from "@sugabots/core/database/schema";
+import { connector, membership, toolCall, turn } from "@sugabots/core/database/schema";
 import { closeDatabase, onDatabase, runOnPostgres } from "@sugabots/core/database/testing";
 import { asMember } from "@sugabots/core/operations/chats/testing";
 import { Models } from "@sugabots/core/providers/models/models";
 import { streamed } from "@sugabots/core/providers/models/testing";
 import { Egress } from "@sugabots/core/providers/network/egress";
 import { unimplemented } from "@sugabots/core/testing";
-import { DisplayName } from "@sugabots/errors";
+import { DisplayName, userText } from "@sugabots/errors";
 import { eq, sql } from "drizzle-orm";
 import { Duration, Effect, Option, Schema } from "effect";
 import { afterAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
@@ -28,6 +28,7 @@ import {
 	enableWebSearch,
 	examplePage,
 	openTurnInChat,
+	resumeAt,
 	scriptedSteps,
 	storedReply,
 	storedTurn,
@@ -437,6 +438,110 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				status: "failed",
 				writeOrDeleteStarted: true,
 			});
+		});
+
+		it.each([
+			{
+				stored: "a thrown error",
+				call: {
+					status: "failed",
+					error: userText`The tool failed before it finished.`,
+					output: null,
+				},
+			},
+			{ stored: "an MCP error", call: { status: "completed", output: { isError: true } } },
+			{ stored: "a failed result", call: { status: "completed", output: { status: "failed" } } },
+			{ stored: "an HTTP error", call: { status: "completed", output: { status: 502 } } },
+			...[
+				{ status: 500, body: "x".repeat(64_001) },
+				{ content: [{ type: "text", text: "x".repeat(64_001) }], isError: true },
+			].map((output) => {
+				const text = JSON.stringify(output);
+				return {
+					stored: "a legacy long error result",
+					call: {
+						status: "completed" as const,
+						output: { truncated: true, characters: text.length, preview: text.slice(0, 64_000) },
+					},
+				};
+			}),
+			{ stored: "an HTTP success", call: { status: "completed", output: { status: 201 } } },
+		] as const)(
+			"checks a write stored as $stored before uncertain changes were recorded, once an unrelated approval resumes its turn",
+			async ({ stored, call }) => {
+				const execute = vi.fn(async () => ({ removed: true }));
+				const { model, requests } = scriptedSteps(
+					{
+						calls: [
+							{
+								toolCallId: "write",
+								toolName: CALL_TOOL,
+								input: { tool: "wiki__wipe", arguments: {} },
+							},
+						],
+					},
+					{
+						calls: [
+							{
+								toolCallId: "unrelated",
+								toolName: CALL_TOOL,
+								input: { tool: "wiki__wipe", arguments: { reason: "Something else" } },
+							},
+						],
+					},
+					{ text: ["Done."] },
+				);
+				const ran = await loop.runTurn(chatId, {
+					model,
+					connectorTools: {
+						...ConnectorCatalog.none,
+						forTurn: (...args) =>
+							wiki(requests.length === 0 ? "allow" : "ask", execute).forTurn(...args),
+					},
+				});
+				const calls = await callsOf(ran.turnId);
+				const written = calls.find(({ sdkToolCallId }) => sdkToolCallId === "write");
+				const parked = calls.find(({ status }) => status === "awaiting_approval");
+				if (!written || !parked) throw new Error("Expected a finished write and a parked call");
+				await onDatabase((db) => db.update(toolCall).set(call).where(eq(toolCall.id, written.id)));
+				await chatsAs(adminId).decide({ toolCallId: parked.id, decision: "allow_once" });
+				expect(await resumeAt(ran, 2)).toEqual({ _tag: "Finished" });
+
+				const succeeded = stored === "an HTTP success";
+				expect(execute).toHaveBeenCalledTimes(succeeded ? 2 : 1);
+				expect(requests).toHaveLength(succeeded ? 3 : 2);
+				expect(await storedTurn(ran.turnId)).toMatchObject(
+					succeeded
+						? { status: "done" }
+						: {
+								status: "failed",
+								error: new Turns.Tools.ExternalChangeUncertain().userMessage,
+							},
+				);
+			},
+		);
+
+		it("continues after a new successful write with a long stored result", async () => {
+			const execute = vi.fn(async () => ({ content: "x".repeat(64_001) }));
+			const { model, requests } = scriptedSteps(
+				{
+					calls: [
+						{
+							toolCallId: "large",
+							toolName: CALL_TOOL,
+							input: { tool: "wiki__wipe", arguments: {} },
+						},
+					],
+				},
+				{ text: ["Done."] },
+			);
+			const ran = await loop.runTurn(chatId, { model, connectorTools: wiki("allow", execute) });
+			expect(execute).toHaveBeenCalledOnce();
+			expect(requests).toHaveLength(2);
+			expect(await callsOf(ran.turnId)).toMatchObject([
+				{ status: "completed", output: { truncated: true, formatVersion: 1 } },
+			]);
+			expect(await storedTurn(ran.turnId)).toMatchObject({ status: "done" });
 		});
 
 		it("stops a step a newer execution took over while its call runs, aborting the call", async () => {

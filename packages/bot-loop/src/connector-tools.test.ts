@@ -37,6 +37,7 @@ import {
 	standInGitHub,
 } from "@sugabots/core/providers/connectors/github/github.test-support";
 import { Models } from "@sugabots/core/providers/models/models";
+import { DisplayName } from "@sugabots/errors";
 import { type JSONSchema7, jsonSchema, tool } from "ai";
 import { eq } from "drizzle-orm";
 import { Context, Effect, Layer, Schema } from "effect";
@@ -1193,6 +1194,110 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				for (const id of [call?.id, ran.turnId, connectorId]) expect(failureLog).toContain(id);
 				expect(JSON.stringify({ call, requests, logged })).not.toContain(privateResponse);
 			},
+		);
+
+		it.each([
+			{ helpers: "one helper", uncertain: true },
+			{ helpers: "a helper that finishes before another", uncertain: true },
+			{ helpers: "a helper whose reply failed", uncertain: false },
+		] as const)(
+			"hands work back to the asking bot after $helpers only when no change is uncertain",
+			async ({ helpers, uncertain }) => {
+				const editor = await seedMember(workspaceId, "editor");
+				const asked = await Promise.all(
+					Array.from({ length: helpers === "a helper that finishes before another" ? 2 : 1 }, () =>
+						seedBot(workspaceId, { createdById: adminId }),
+					),
+				);
+				for (const { id } of asked)
+					await onDatabase((db) => db.update(bot).set({ model: "m" }).where(eq(bot.id, id)));
+				const projectId = await seedProject(workspaceId, {
+					leadBotId: botId,
+					managers: [adminId],
+					bots: asked.map(({ id }) => id),
+					members: [editor],
+				});
+				const installedId = await seedConnector(workspaceId, projectId);
+				await onDatabase((db) =>
+					db
+						.insert(connectorGrant)
+						.values(
+							asked.map(({ id }) => ({
+								projectId,
+								botId: id,
+								connectorId: installedId,
+								addressRevision: 1,
+							})),
+						),
+				);
+				const chatId = await seedProjectChat(workspaceId, projectId, editor);
+				const parent = await seedTurnAnswering(
+					chatId,
+					botId,
+					{ member: editor },
+					{ status: "done" },
+				);
+				const triggerMessageId = await seedMessage(chatId, { bot: botId, turn: parent });
+				const turns = Context.get(loop.services, Turns.Service);
+				for (const { id } of asked)
+					await runOnPostgres(
+						turns.ask({ chatId, botId: id, triggerMessageId, reason: "collaboration" }),
+					);
+				const execute = vi.fn(async () => {
+					throw new Error("The response was lost");
+				});
+				const connectorTools = wiki("allow", execute, installedId);
+				const wipe = {
+					calls: [
+						{
+							toolCallId: "wipe",
+							toolName: CALL_TOOL,
+							input: { tool: "wiki__wipe", arguments: {} },
+						},
+					],
+				};
+				const first = scriptedSteps(
+					uncertain
+						? wipe
+						: new Models.ModelNotOffered({ model: DisplayName.fromRecord("test-model") }),
+				);
+				const helped = await loop.runTurn(chatId, { model: first.model, connectorTools });
+				expect(await storedTurn(helped.turnId)).toMatchObject({ status: "failed" });
+				await runOnPostgres(releaseTurn(helped.run));
+				if (asked.length > 1) {
+					const { model } = scriptedSteps({ text: ["My part is done."] });
+					const sibling = await loop.runTurn(chatId, { model, connectorTools });
+					expect(await storedTurn(sibling.turnId)).toMatchObject({ status: "done" });
+					await runOnPostgres(releaseTurn(sibling.run));
+				}
+
+				const back = scriptedSteps({ text: ["Here is what happened."] });
+				const handedBack = await loop.runTurn(chatId, { model: back.model, connectorTools });
+				expect(handedBack.run.request).toMatchObject({ botId, reason: "hand_back" });
+				expect(back.requests).toHaveLength(uncertain ? 0 : 1);
+				expect(execute).toHaveBeenCalledTimes(uncertain ? 1 : 0);
+				expect(await storedTurn(handedBack.turnId)).toMatchObject(
+					uncertain
+						? {
+								status: "failed",
+								error: new Turns.Tools.ExternalChangeUncertain().userMessage,
+							}
+						: { status: "done" },
+				);
+				if (!uncertain) return;
+
+				// A member who has checked the service can ask again.
+				await runOnPostgres(releaseTurn(handedBack.run));
+				await chatsAs(editor).send({
+					chatId,
+					retryKey: crypto.randomUUID(),
+					message: "I checked. Carry on.",
+				});
+				const again = scriptedSteps({ text: ["Carrying on."] });
+				const answered = await loop.runTurn(chatId, { model: again.model, connectorTools });
+				expect(await storedTurn(answered.turnId)).toMatchObject({ status: "done" });
+			},
+			15_000,
 		);
 
 		it.each([

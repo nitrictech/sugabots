@@ -19,7 +19,7 @@ import {
 	Schema,
 	Semaphore,
 } from "effect";
-import { type Database, transaction } from "../../database/database.ts";
+import { type Database, query, transaction } from "../../database/database.ts";
 import { EventBus } from "../../database/events/bus.ts";
 import type { ToolCallRow } from "../../database/schema.ts";
 import { ChatFileStore } from "../../files/chat-file-store.ts";
@@ -50,6 +50,7 @@ import type {
 import { type LostEnding, type ReplyDraft, type TurnCheckpoint, TurnStore } from "./store.ts";
 import { INTERRUPTED_CALL } from "./tool-calls/lifecycle.ts";
 import { sameCallAsSent, ToolCallStore } from "./tool-calls/store.ts";
+import { continuesUncertainChange } from "./uncertain-change.ts";
 import type { WorkAdmission } from "./work-admission.ts";
 
 /**
@@ -212,6 +213,7 @@ type LoadedStep =
 			readonly steered: boolean;
 	  }
 	| { readonly _tag: "Waiting"; readonly approvals: readonly string[] }
+	/** The turn, or work it continues, made an external change nobody can confirm. */
 	| { readonly _tag: "ChangeUncertain" }
 	| { readonly _tag: "Ended" };
 
@@ -271,13 +273,11 @@ export const make = Effect.gen(function* () {
 					yield* toolCalls.interrupt(runsTurn, call.id, INTERRUPTED_CALL);
 					return { _tag: "ChangeUncertain" };
 				}
-				if (
-					call.status === "failed" &&
-					(call.outputTag === "ExternalChangeUncertain" ||
-						(call.connectorId !== null && call.writeOrDelete && call.error === INTERRUPTED_CALL))
-				)
-					return { _tag: "ChangeUncertain" };
 			}
+			const uncertain = yield* query((db) =>
+				continuesUncertainChange(db, runsTurn.turn.value),
+			).pipe(Effect.provide(database));
+			if (uncertain) return { _tag: "ChangeUncertain" };
 			const loaded: LoadedStep = {
 				_tag: "Begun",
 				setting,
