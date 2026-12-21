@@ -292,7 +292,10 @@ type Canvas = ReturnType<typeof within>;
 
 /** The automation's own page, once it has loaded. */
 async function openPanel(canvas: Canvas) {
-	return within(await canvas.findByRole("region", { name: "Automation" }));
+	const toggle = await canvas.findByRole("switch", { name: "Automation on" });
+	const page = toggle.closest("section");
+	if (!page) throw new Error("The automation's switch is outside its page");
+	return within(page);
 }
 
 /** The rows of the panel's Routines or Triggers, its add row last, once the automation has loaded. */
@@ -344,9 +347,7 @@ export const WithARoutine = meta.story({
 		await expect(await sectionRows(canvas, "Routines")).toHaveLength(2);
 		await expect(panel.getByRole("button", { name: /^Daily at 6:00/ })).toBeInTheDocument();
 		await expect(panel.getByRole("button", { name: "Start a run" })).toBeInTheDocument();
-		await expect(
-			panel.getByRole("button", { name: "More for Overnight outbound" }),
-		).toBeInTheDocument();
+		await expect(panel.getByRole("button", { name: "Automation actions" })).toBeInTheDocument();
 	},
 });
 
@@ -362,6 +363,14 @@ export const BesideTheFeed = meta.story({
 		const details = canvas.getByRole("button", { name: /^Details\b/ });
 		if (details.getAttribute("aria-pressed") !== "true") await userEvent.click(details);
 		const instructions = await canvas.findByRole("region", { name: "Instructions" });
+		const panel = within(canvas.getByRole("complementary", { name: "Automation" }));
+		const title = panel.getByRole("heading", { level: 2, name: overnight.automation.name });
+		const rename = () => within(title).getByRole("button", { name: /rename automation/i });
+		rename().focus();
+		await userEvent.keyboard("{Enter}");
+		await expect(within(title).getByRole("textbox", { name: "Automation name" })).toHaveFocus();
+		await userEvent.keyboard("{Escape}");
+		await waitFor(() => expect(rename()).toHaveFocus());
 		const edit = within(instructions).getByRole("button", { name: "Edit instructions" });
 		await expect(edit).toBeVisible();
 		await expect(within(instructions).queryByRole("button", { name: "Show more" })).toBeNull();
@@ -484,20 +493,21 @@ export const Monthly = meta.story({
 	},
 });
 
-/** ⋯ beside Start a run holds what else can be done: Duplicate, and Delete automation. */
-export const MoreMenu = meta.story({
+/** Automation actions, beside the automation's name, holds what else can be done: Rename automation, Duplicate and Delete. */
+export const AutomationActions = meta.story({
 	render: () => <StoryApp path={feedPath(overnight)} />,
 	play: async ({ canvas, userEvent }) => {
 		const panel = await openPanel(canvas);
-		await userEvent.click(
-			await panel.findByRole("button", { name: "More for Overnight outbound" }),
-		);
-		const menu = await screen.findByRole("menu");
-		await expect(within(menu).getByRole("menuitem", { name: "Rename" })).toBeInTheDocument();
-		await expect(within(menu).getByRole("menuitem", { name: "Duplicate" })).toBeInTheDocument();
-		await expect(
-			within(menu).getByRole("menuitem", { name: "Delete automation" }),
-		).toBeInTheDocument();
+		const actions = await panel.findByRole("button", { name: "Automation actions" });
+		await userEvent.hover(actions);
+		await waitFor(() => expect(screen.getByText("Automation actions")).toBeVisible());
+		await userEvent.click(actions);
+		await screen.findByRole("menu", { name: "Automation actions" });
+		await expect(screen.getAllByRole("menuitem").map((item) => item.textContent?.trim())).toEqual([
+			"Rename automation",
+			"Duplicate",
+			"Delete",
+		]);
 	},
 });
 
@@ -511,7 +521,7 @@ export const Paused = meta.story({
 	},
 });
 
-/** The list supplies a name for the breadcrumb while the page loads. */
+/** The list supplies a name for the header while the automation loads. */
 export const Loading = meta.story({
 	beforeEach({ msw }) {
 		msw.use(http.get(`${API}/projects/:projectId/automations`, () => delay("infinite")));
@@ -519,8 +529,9 @@ export const Loading = meta.story({
 	render: () => <StoryApp path={feedPath(overnight)} />,
 	play: async ({ canvas }) => {
 		await expect(
-			await canvas.findByRole("status", { name: "Loading overnight outbound" }),
+			await canvas.findByRole("heading", { level: 1, name: overnight.automation.name }),
 		).toBeVisible();
+		await expect(canvas.getByRole("status")).toHaveTextContent("Loading automation…");
 		await expect(canvas.queryByRole("switch", { name: "Automation on" })).toBeNull();
 	},
 });
@@ -954,7 +965,8 @@ export const AsAnEditor = meta.story({
 			"Only someone who may change this automation can turn it on or off.",
 		);
 		await expect(panel.queryByRole("button", { name: "Start a run" })).toBeNull();
-		await expect(panel.queryByRole("button", { name: /^More for / })).toBeNull();
+		await expect(panel.queryByRole("button", { name: "Automation actions" })).toBeNull();
+		await expect(panel.queryByRole("button", { name: /rename automation/i })).toBeNull();
 		await expect(canvas.queryByRole("link", { name: "New automation" })).toBeNull();
 		await expect(panel.getByText("Daily at 6:00")).toBeInTheDocument();
 		await expect(panel.queryByRole("button", { name: /^Daily at 6:00/ })).toBeNull();

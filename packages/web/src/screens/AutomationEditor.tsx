@@ -17,7 +17,6 @@ import {
 	resourceProjectId,
 	useLeadBot,
 } from "@/lib/resource-owner.tsx";
-import { DeleteDialog } from "@/ui/patterns/delete-dialog.tsx";
 import {
 	SettingsFieldRow,
 	SettingsGroup,
@@ -271,40 +270,5 @@ export function InstructionsField({
 				</FieldDescription>
 			)}
 		</Field>
-	);
-}
-
-export function DeleteAutomation({
-	placed,
-	open,
-	onOpenChange,
-	onDeleted,
-}: {
-	placed: PlacedAutomation;
-	open: boolean;
-	onOpenChange: (open: boolean) => void;
-	onDeleted: () => void;
-}) {
-	const actions = useAutomationActions();
-	return (
-		<DeleteDialog
-			open={open}
-			onOpenChange={onOpenChange}
-			title={`Delete ${placed.automation.name}?`}
-			description="It stops running. Runs already in its feed stay there."
-			pending={actions.remove.isPending}
-			error={actions.remove.error ? failureMessage(actions.remove.error) : undefined}
-			onDelete={async () => {
-				try {
-					await actions.remove.mutateAsync({
-						projectId: placed.automation.projectId,
-						automationId: placed.automation.id,
-					});
-				} catch {
-					return;
-				}
-				onDeleted();
-			}}
-		/>
 	);
 }

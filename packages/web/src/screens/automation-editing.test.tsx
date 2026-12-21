@@ -149,14 +149,15 @@ function serveAutomation(one: BotsAutomation, others: readonly Automation[] = []
 async function openPanel(one: BotsAutomation, others: readonly Automation[] = []) {
 	serveAutomation(one, others);
 	const { router } = mount(automationPage(one));
-	const panel = await showPanel();
+	const panel = await showPanel(one.automation.name);
 	await within(panel).findByRole("heading", { name: one.automation.name });
 	return { router, panel };
 }
 
 /** The automation's own page, once it shows. */
-async function showPanel() {
-	return screen.findByRole("region", { name: "Automation" }, { timeout: 5000 });
+async function showPanel(name: string) {
+	await screen.findByRole("switch", { name: "Automation on" }, { timeout: 5000 });
+	return screen.getByRole("region", { name });
 }
 
 /** Opens the dialog of the trigger whose row's name matches `row`. */
@@ -371,7 +372,7 @@ describe("a bot's automations", () => {
 		);
 		// Made, it opens its feed; its panel beside it has the address and the secret.
 		await waitFor(() => expect(router.state.location.pathname).toBe(automationPage(webhook)));
-		const panel = await showPanel();
+		const panel = await showPanel(webhook.automation.name);
 		fireEvent.click(await within(panel).findByRole("button", { name: /^Webhook/ }));
 		await screen.findByText(new RegExp(`/webhooks/triggers/${webhook.automation.id}$`));
 		const secret = await screen.findByLabelText("Signing secret");
@@ -625,7 +626,7 @@ describe("a bot's automations", () => {
 		);
 		const { panel } = await openPanel(webhook);
 
-		fireEvent.click(within(panel).getByRole("button", { name: "More for Morning brief" }));
+		fireEvent.click(within(panel).getByRole("button", { name: "Automation actions" }));
 		fireEvent.click(await screen.findByRole("menuitem", { name: "Duplicate" }));
 
 		await waitFor(() =>
@@ -748,7 +749,7 @@ describe("a bot's automations", () => {
 		// Its bot already has one copy, so this one takes the next name.
 		const { router, panel } = await openPanel(morningBrief, [firstCopy.automation]);
 
-		fireEvent.click(within(panel).getByRole("button", { name: "More for Morning brief" }));
+		fireEvent.click(within(panel).getByRole("button", { name: "Automation actions" }));
 		fireEvent.click(await screen.findByRole("menuitem", { name: "Duplicate" }));
 
 		await waitFor(() =>
@@ -793,9 +794,7 @@ describe("a bot's automations", () => {
 		client.api.automations.run.mockReturnValue(Effect.void);
 		const { panel } = await openPanel(churnReport);
 
-		fireEvent.click(
-			within(panel).getByRole("button", { name: `More for ${churnReport.automation.name}` }),
-		);
+		fireEvent.click(within(panel).getByRole("button", { name: "Automation actions" }));
 		fireEvent.click(await screen.findByRole("menuitem", { name: "Start a run" }));
 
 		await waitFor(() =>
@@ -961,8 +960,8 @@ describe("a bot's automations", () => {
 		client.api.automations.remove.mockReturnValue(Effect.void);
 		const { router, panel } = await openPanel(morningBrief);
 
-		fireEvent.click(within(panel).getByRole("button", { name: "More for Morning brief" }));
-		fireEvent.click(await screen.findByRole("menuitem", { name: "Delete automation" }));
+		fireEvent.click(within(panel).getByRole("button", { name: "Automation actions" }));
+		fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
 		const confirm = await screen.findByRole("dialog", { name: "Delete Morning brief?" });
 		expect(client.api.automations.remove).not.toHaveBeenCalled();
 		fireEvent.click(within(confirm).getByRole("button", { name: "Delete" }));
@@ -997,7 +996,7 @@ describe("a bot's automations", () => {
 		const { panel } = await openPanel(morningBrief);
 
 		expect(within(panel).queryByRole("button", { name: "Start a run" })).toBeNull();
-		expect(within(panel).queryByRole("button", { name: /^More for / })).toBeNull();
+		expect(within(panel).queryByRole("button", { name: "Automation actions" })).toBeNull();
 		expect(screen.queryByRole("link", { name: "New automation" })).toBeNull();
 		expect(
 			within(panel).getByRole("switch", { name: "Automation on" }).hasAttribute("data-disabled"),

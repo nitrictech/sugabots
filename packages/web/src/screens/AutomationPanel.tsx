@@ -1,4 +1,4 @@
-import type { ChatDetails } from "@sugabots/contracts";
+import type { Automation, ChatDetails } from "@sugabots/contracts";
 import { cn } from "cn";
 import { ChevronDown, ChevronRight, ChevronUp, Play } from "lucide-react";
 import { useId, useRef, useState } from "react";
@@ -15,7 +15,8 @@ import {
 	useNavigateToOwnerPage,
 } from "@/lib/resource-owner.tsx";
 import { useSaving } from "@/lib/saving.ts";
-import { PageHeader } from "@/shell/Page.tsx";
+import { OwnerPageCrumb } from "@/shell/BotCrumb.tsx";
+import { type RenderStageHeading, Stage } from "@/shell/Stage.tsx";
 import {
 	DialogForm,
 	DialogFormBody,
@@ -26,7 +27,6 @@ import { SettingsGroup } from "@/ui/patterns/settings-page.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
 import { Dialog, DialogTrigger } from "@/ui/primitives/dialog.tsx";
-import { Row } from "@/ui/primitives/layout.tsx";
 import { ListRow } from "@/ui/primitives/list-row.tsx";
 import { OverflowFade } from "@/ui/primitives/overflow-fade.tsx";
 import { Surface } from "@/ui/primitives/surface.tsx";
@@ -34,8 +34,12 @@ import { Switch } from "@/ui/primitives/switch.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/primitives/tooltip.tsx";
 import { Heading, Text } from "@/ui/primitives/typography.tsx";
 import { useCommittedDraft } from "@/ui/primitives/use-committed-draft.ts";
-import { InstructionsField, type PlacedAutomation } from "./AutomationEditor.tsx";
-import { AutomationMoreMenu } from "./AutomationMoreMenu.tsx";
+import { AutomationTitle, DeleteAutomationDialog, DuplicateItem } from "./AutomationActions.tsx";
+import {
+	buildAutomationCopy,
+	InstructionsField,
+	type PlacedAutomation,
+} from "./AutomationEditor.tsx";
 import { automationOutcome, RunStatus } from "./AutomationRun.tsx";
 import {
 	buildTriggerDraft,
@@ -54,6 +58,7 @@ type PanelStanding = Pick<
 
 /** What the panel has open over the page, if anything. */
 type PanelDialog =
+	| { kind: "delete" }
 	| { kind: "instructions" }
 	/** A trigger, by its id. */
 	| { kind: "trigger"; triggerId: string }
@@ -62,20 +67,19 @@ type PanelDialog =
 
 /**
  * An automation beside its feed, set up in place: whether it is on, what it
- * is told, what starts it, and where its results go, then Start a run. Its ⋯
- * renames, duplicates or deletes it. Somebody who may not manage its bot's or
- * project's automations sees it without being able to change it.
+ * is told, what starts it, and where its results go, then Start a run.
+ * Managers can rename it from its title or the menu, which also offers
+ * Duplicate and Delete. Other members see the title as plain text.
  *
- * Without `onClose` it is the automation's own page rather than beside its
- * feed: under its breadcrumb, with whether it runs, Start a run and its ⋯ at the
- * top, and its instructions written straight into.
+ * On its own page the full name heads the settings. The name beside the
+ * breadcrumb stays available for renaming while the settings scroll.
  */
 export function AutomationPanel({
 	owner,
 	chatId,
 	standing,
+	asPage = false,
 	onClose,
-	onDeleted,
 }: {
 	/** The bot or project whose automation it is. */
 	owner: ResourceOwner;
@@ -83,10 +87,9 @@ export function AutomationPanel({
 	chatId: string | undefined;
 	/** How the automation stands, as its feed knows it. */
 	standing: PanelStanding;
-	/** Closes it beside the feed; undefined where it is the page. */
-	onClose: (() => void) | undefined;
-	/** A standalone page returns to the list without reopening the deleted automation on Back. */
-	onDeleted?: () => void;
+	asPage?: boolean;
+	/** Returns to the list on the standalone page or closes the panel beside the feed. */
+	onClose: () => void;
 }) {
 	const projectId = resourceProjectId(owner);
 	const may = resourcePermissions(owner);
@@ -143,7 +146,6 @@ export function AutomationPanel({
 	}
 
 	const title = automation?.name ?? "Automation";
-	const asPage = onClose === undefined;
 	const phone = !useMediaQuery(SIDE_BY_SIDE);
 	const run = () => void control(() => controls.runAgain());
 	const runPlacement = startRunPlacement();
@@ -154,19 +156,45 @@ export function AutomationPanel({
 		return mayManage && automation ? "menu" : "inline";
 	}
 
-	const more = mayManage && automation && (
-		<AutomationMoreMenu
-			run={runPlacement === "menu" ? { start: run, pending } : undefined}
-			owner={owner}
-			automation={automation}
-			chatId={chatId}
-			onDeleted={
-				onDeleted ??
-				(() => void navigateToOwnerPage(owner, { page: "automations" }, { replace: true }))
-			}
-			onFailure={setControlFailure}
-		/>
-	);
+	async function duplicate(original: Automation) {
+		const created = await actions.create.mutateAsync({
+			projectId,
+			json: buildAutomationCopy(original, automations?.map(({ name }) => name) ?? []),
+		});
+		await navigateToOwnerPage(owner, { page: "automation", automationId: created.automation.id });
+	}
+
+	const renderName: RenderStageHeading = (control) => {
+		const content = control ?? <span title={title}>{title}</span>;
+		const className = cn("min-w-0", !control && "truncate");
+		return asPage ? (
+			<Text size="sm" weight="semibold" className={className}>
+				{content}
+			</Text>
+		) : (
+			<Heading level={2} variant="toolbar" aria-label={title} className={className}>
+				{content}
+			</Heading>
+		);
+	};
+	const headerTitle =
+		mayManage && automation ? (
+			<AutomationTitle
+				key={automation.id}
+				renderHeading={renderName}
+				name={automation.name}
+				run={runPlacement === "menu" ? { start: run, pending } : undefined}
+				onRename={controls.rename}
+				onDelete={() => setDialog({ kind: "delete" })}
+			>
+				<DuplicateItem
+					duplicating={actions.create.isPending || actions.update.isPending || pending}
+					onDuplicate={() => void control(() => duplicate(automation))}
+				/>
+			</AutomationTitle>
+		) : (
+			renderName()
+		);
 
 	// Why the switch is held, shown in the panel and read with the switch.
 	const toggleHeldReason = mayToggle
@@ -197,18 +225,9 @@ export function AutomationPanel({
 		</Tooltip>
 	);
 
-	const moreInBar = phone && !asPage;
 	const settings = (
 		<>
 			<div className="tab-bar-clearance flex min-h-0 flex-1 flex-col overflow-y-auto md:scroll-gutter-centered">
-				{!asPage && (
-					<div className="flex min-h-14 shrink-0 items-center gap-2 pr-3 pl-5 max-md:pl-4">
-						<Heading level={2} variant="toolbar" className="min-w-0 flex-1 truncate">
-							{title}
-						</Heading>
-						{!moreInBar && more}
-					</div>
-				)}
 				<div
 					className={cn(
 						"flex flex-col gap-3 px-4 pt-1 pb-6",
@@ -302,6 +321,18 @@ export function AutomationPanel({
 				</div>
 			</div>
 			{automation && (
+				<DeleteAutomationDialog
+					name={automation.name}
+					open={dialog?.kind === "delete"}
+					onOpenChange={(opened) => !opened && close()}
+					onDelete={async () => {
+						await actions.remove.mutateAsync({ projectId, automationId: automation.id });
+						if (asPage) onClose();
+						else void navigateToOwnerPage(owner, { page: "automations" }, { replace: true });
+					}}
+				/>
+			)}
+			{automation && (
 				<Dialog
 					open={dialog?.kind === "trigger" || dialog?.kind === "new_trigger"}
 					onOpenChange={(opened) => {
@@ -329,28 +360,31 @@ export function AutomationPanel({
 
 	if (asPage) {
 		return (
-			<>
-				<PageHeader
-					title={title}
-					place={{ kind: "owner", owner, under: "automations" }}
-					actions={
-						phone ? (
-							more
-						) : (
-							<Row gap={2} className="shrink-0">
-								{runPlacement === "header" && (
-									<Button variant="secondary" size="sm" disabled={pending} onClick={run}>
-										<Play aria-hidden size={12} strokeWidth={2} fill="currentColor" />
-										Start a run
-									</Button>
-								)}
-								{more}
-							</Row>
-						)
-					}
-				/>
+			<Stage
+				label={title}
+				navigation={<OwnerPageCrumb owner={owner} page="automations" />}
+				icon={null}
+				title={title}
+				renderTitle={() => headerTitle}
+				bare
+				toolbar={
+					runPlacement === "header" && (
+						<Button
+							variant="secondary"
+							size="sm"
+							className="ml-auto"
+							disabled={pending}
+							onClick={run}
+						>
+							<Play aria-hidden size={12} strokeWidth={2} fill="currentColor" />
+							Start a run
+						</Button>
+					)
+				}
+				onClose={onClose}
+			>
 				{settings}
-			</>
+			</Stage>
 		);
 	}
 	return (
@@ -359,8 +393,11 @@ export function AutomationPanel({
 			onClose={onClose}
 			headerless
 			className="xl:w-80"
-			actions={moreInBar && more}
+			actions={phone && headerTitle}
 		>
+			{!phone && (
+				<header className="flex min-h-14 shrink-0 items-center pr-3 pl-5">{headerTitle}</header>
+			)}
 			{settings}
 		</SidePanel>
 	);
