@@ -123,7 +123,7 @@
 		"<table> classes": 2
 	},
 	"packages/web/src/screens/MessageReactions.tsx": {
-		"<button> classes": 10,
+		"<button> classes": 9,
 		"<p> classes": 6,
 		"<span> classes": 12,
 		"<ul> classes": 1
