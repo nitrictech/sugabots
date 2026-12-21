@@ -1,13 +1,20 @@
-import { X } from "@nitric/suga-icons";
-import type { BlockedHost, ComputerAddedHost, ComputerNetworkSettings } from "@sugabots/contracts";
+import { ChevronDown, ChevronUp, X } from "@nitric/suga-icons";
+import type { ComputerAddedHost, ComputerNetworkSettings } from "@sugabots/contracts";
 import { type FormEvent, type ReactNode, useId, useState } from "react";
 import { useComputerNetwork } from "@/lib/computer-providers.ts";
 import { failureMessage } from "@/lib/failure.ts";
-import { SettingsControlRow, SettingsGroup, SettingsRow } from "@/ui/patterns/settings-page.tsx";
+import { SettingsGroup, SettingsRow } from "@/ui/patterns/settings-page.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
+import {
+	Collapsible,
+	CollapsibleContent,
+	CollapsibleTrigger,
+} from "@/ui/primitives/collapsible.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
-import { Input } from "@/ui/primitives/input.tsx";
+import { Row, Stack } from "@/ui/primitives/layout.tsx";
+import { ListRow, RowFieldLabel, RowInput } from "@/ui/primitives/list-row.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
 
 /**
  * What every computer may connect to. Allowed hosts only, the trusted
@@ -91,16 +98,25 @@ export function ComputerNetworkGroups({
 						/>
 					))}
 					<AddHostRow label="Allow host" action="Allow" disabled={pending} onAdd={onAdd} />
-					<SettingsRow
-						label="Trusted hosts"
-						sub={
-							showingTrusted
-								? settings.trustedHosts.join(", ")
-								: `${settings.trustedHosts.length} hosts every workspace reaches: GitHub, package registries and Linux mirrors`
-						}
-						chevron={!showingTrusted}
-						onClick={() => setShowingTrusted((showing) => !showing)}
-					/>
+					<Collapsible open={showingTrusted} onOpenChange={setShowingTrusted}>
+						<SettingsRow
+							render={<CollapsibleTrigger />}
+							label="Trusted hosts"
+							sub={`${settings.trustedHosts.length} hosts every workspace reaches: GitHub, package registries and Linux mirrors`}
+							trailing={
+								<Text tone="muted" className="shrink-0">
+									{showingTrusted ? <ChevronUp /> : <ChevronDown />}
+								</Text>
+							}
+						/>
+						<CollapsibleContent>
+							<ListRow variant="message">
+								<Text size="xs" className="wrap-anywhere">
+									<code>{settings.trustedHosts.join(", ")}</code>
+								</Text>
+							</ListRow>
+						</CollapsibleContent>
+					</Collapsible>
 				</SettingsGroup>
 			)}
 			{settings.blocking && (
@@ -113,11 +129,13 @@ export function ComputerNetworkGroups({
 					}
 				>
 					{settings.blockedHosts.map((blocked) => (
-						<BlockedHostRow
+						<HostRow
 							key={blocked.host}
-							blocked={blocked}
+							host={blocked.host}
+							detail={`Blocked by ${blocked.blockedByName ?? "someone who has left"}`}
+							action="Unblock"
 							disabled={pending}
-							onUnblock={() => onUnblock(blocked.host)}
+							onClick={() => onUnblock(blocked.host)}
 						/>
 					))}
 					<AddHostRow label="Block host" action="Block" disabled={pending} onAdd={onBlock} />
@@ -145,41 +163,47 @@ export function AddedHostRow({
 }) {
 	const by = added.addedByName ?? "someone who has left";
 	return (
-		<SettingsRow
-			label={<span className="font-mono text-xs">{added.host}</span>}
-			sub={
+		<HostRow
+			host={added.host}
+			detail={
 				blockedBy ? `Blocked for the workspace by ${blockedBy}. Added by ${by}` : `Added by ${by}`
 			}
-			trailing={
-				onRemove && (
-					<IconButton label={`Remove ${added.host}`} disabled={disabled} onClick={onRemove}>
-						<X />
-					</IconButton>
-				)
-			}
+			action="Remove"
+			disabled={disabled}
+			onClick={onRemove}
 		/>
 	);
 }
 
-function BlockedHostRow({
-	blocked,
+function HostRow({
+	host,
+	detail,
+	action,
 	disabled,
-	onUnblock,
+	onClick,
 }: {
-	blocked: BlockedHost;
+	host: string;
+	detail: string;
+	action: "Remove" | "Unblock";
 	disabled: boolean;
-	onUnblock: () => void;
+	onClick?: () => void;
 }) {
 	return (
-		<SettingsRow
-			label={<span className="font-mono text-xs">{blocked.host}</span>}
-			sub={`Blocked by ${blocked.blockedByName ?? "someone who has left"}`}
-			trailing={
-				<IconButton label={`Unblock ${blocked.host}`} disabled={disabled} onClick={onUnblock}>
+		<ListRow>
+			<Stack gap={0.5} className="min-w-0 flex-1 wrap-anywhere">
+				<Text size="sm">
+					<code>{host}</code>
+				</Text>
+				<Text size="xs" tone="muted">
+					{detail}
+				</Text>
+			</Stack>
+			{onClick && (
+				<IconButton label={`${action} ${host}`} size="icon" disabled={disabled} onClick={onClick}>
 					<X />
 				</IconButton>
-			}
-		/>
+			)}
+		</ListRow>
 	);
 }
 
@@ -198,30 +222,49 @@ export function AddHostRow({
 	const id = useId();
 	const [draft, setDraft] = useState("");
 
-	function submit(event: FormEvent) {
+	async function submit(event: FormEvent) {
 		event.preventDefault();
 		const host = draft.trim().toLowerCase();
-		if (!host) return;
-		void onAdd(host).then(() => setDraft(""));
+		if (!host || disabled) return;
+		try {
+			await onAdd(host);
+			setDraft("");
+		} catch {
+			// The group shows the request error. Keep the host available for correction.
+		}
 	}
 
 	return (
-		<form onSubmit={submit}>
-			<SettingsControlRow label={label} htmlFor={id}>
-				<Input
-					id={id}
-					type="text"
-					autoComplete="off"
-					spellCheck={false}
-					value={draft}
-					onChange={(event) => setDraft(event.target.value)}
-					placeholder="api.example.com or *.example.com"
-					className="flex-1 font-mono"
-				/>
-				<Button type="submit" variant="link" size="xs" disabled={disabled || draft.trim() === ""}>
-					{action}
-				</Button>
-			</SettingsControlRow>
-		</form>
+		<ListRow variant="field">
+			<form
+				className="flex w-full min-w-0 flex-col gap-2 sm:flex-row sm:items-baseline sm:gap-3.5"
+				onSubmit={submit}
+			>
+				<RowFieldLabel htmlFor={id}>{label}</RowFieldLabel>
+				<Stack gap={1.5} className="min-w-0 flex-1">
+					<Row gap={2}>
+						<RowInput
+							mono
+							id={id}
+							aria-describedby={`${id}-example`}
+							type="text"
+							autoComplete="off"
+							autoCapitalize="none"
+							spellCheck={false}
+							readOnly={disabled}
+							value={draft}
+							onChange={(event) => setDraft(event.target.value)}
+							placeholder="api.example.com"
+						/>
+						<Button type="submit" variant="outline" disabled={disabled || draft.trim() === ""}>
+							{action}
+						</Button>
+					</Row>
+					<Text size="xs" tone="muted" id={`${id}-example`}>
+						Use <code>*.example.com</code> for subdomains.
+					</Text>
+				</Stack>
+			</form>
+		</ListRow>
 	);
 }
