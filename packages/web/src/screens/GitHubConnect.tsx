@@ -1,4 +1,5 @@
 import { ArrowUpRight, BookOpen, Lock, X } from "@nitric/suga-icons";
+import { Link } from "@tanstack/react-router";
 import { type FormEvent, type UIEvent, useId, useState } from "react";
 import { failureMessage } from "@/lib/failure.ts";
 import {
@@ -25,11 +26,12 @@ import {
 	SettingsRow,
 } from "@/ui/patterns/settings-page.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
-import { Badge } from "@/ui/primitives/badge.tsx";
-import { Button } from "@/ui/primitives/button.tsx";
+import { Button, buttonVariants } from "@/ui/primitives/button.tsx";
 import { Dialog } from "@/ui/primitives/dialog.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { Input } from "@/ui/primitives/input.tsx";
+import { Stack } from "@/ui/primitives/layout.tsx";
+import { ListRow } from "@/ui/primitives/list-row.tsx";
 import { PageBackLink } from "@/ui/primitives/page-actions.tsx";
 import { Skeleton } from "@/ui/primitives/skeleton.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/primitives/tooltip.tsx";
@@ -150,12 +152,14 @@ export function GitHubRepositoriesGroup({
 			<SettingsGroup
 				label="Repositories"
 				action={
-					<Badge
-						variant="link"
-						render={<a href={appSettingsUrl} target="_blank" rel="noreferrer" />}
+					<Link
+						to={appSettingsUrl}
+						target="_blank"
+						rel="noreferrer"
+						className={buttonVariants({ variant: "link" })}
 					>
 						GitHub App settings <ArrowUpRight data-icon="inline-end" />
-					</Badge>
+					</Link>
 				}
 				note={
 					<Text className="wrap-anywhere">
@@ -168,37 +172,44 @@ export function GitHubRepositoriesGroup({
 					<SettingsRow label={<Text tone="muted">No repositories yet</Text>} />
 				)}
 				{listed.map((item) => (
-					<SettingsRow
-						key={item.repository}
-						className="wrap-anywhere"
-						label={
+					<ListRow key={item.repository}>
+						<Stack gap={1} align="start" className="min-w-0 flex-1">
 							<Tooltip>
 								<TooltipTrigger
-									render={<span />}
-									role="group"
-									aria-label={item.repository}
-									tabIndex={0}
-									onScroll={revealScrolledName}
-									className="block truncate pointer-coarse:overflow-x-auto data-scrolled:text-clip"
+									render={
+										<Link
+											to={new URL(`https://github.com/${item.repository}`).href}
+											target="_blank"
+											rel="noreferrer"
+											className={buttonVariants({
+												variant: "link",
+												className: "-mt-1 -ml-2.5 max-w-full",
+											})}
+										/>
+									}
+									aria-label={`${item.repository} on GitHub (opens in a new tab)`}
+									onScrollCapture={revealScrolledName}
 								>
-									{repositoryName(item.repository, account)}
+									<Text className="truncate pointer-coarse:overflow-x-auto data-scrolled:text-clip">
+										{repositoryName(item.repository, account)}
+									</Text>
 								</TooltipTrigger>
 								<TooltipContent className="wrap-anywhere">{item.repository}</TooltipContent>
 							</Tooltip>
-						}
-						sub={`Added by ${item.addedByName ?? "someone who has left"}`}
-						trailing={
-							canManage && (
-								<IconButton
-									label={`Remove ${item.repository}`}
-									disabled={remove.isPending}
-									onClick={() => remove.mutate(item.repository)}
-								>
-									<X />
-								</IconButton>
-							)
-						}
-					/>
+							<Text size="xs" tone="muted" className="wrap-anywhere text-pretty">
+								Added by {item.addedByName ?? "someone who has left"}
+							</Text>
+						</Stack>
+						{canManage && (
+							<IconButton
+								label={`Remove ${item.repository}`}
+								disabled={remove.isPending}
+								onClick={() => remove.mutate(item.repository)}
+							>
+								<X />
+							</IconButton>
+						)}
+					</ListRow>
 				))}
 				{canManage && (
 					<SettingsAddRow
@@ -278,13 +289,28 @@ function AddRepositoryDialog({
 					<DialogFormScroll height="repos">
 						<SettingsGroup>
 							{shown.map((choice) => (
-								<Tooltip key={choice.repository}>
+								<Tooltip
+									key={choice.repository}
+									onOpenChange={(open, details) => {
+										// The row receives keyboard focus, but only the name responds to hover.
+										if (open && details.reason === "trigger-hover") details.cancel();
+									}}
+								>
 									<SettingsRow
 										icon={choice.private ? <Lock /> : <BookOpen />}
 										label={
-											<Text className="block truncate pointer-coarse:overflow-x-auto data-scrolled:text-clip">
-												{repositoryName(choice.repository, account)}
-											</Text>
+											<Tooltip>
+												<TooltipTrigger
+													render={<span />}
+													onScroll={revealScrolledName}
+													className="block w-fit max-w-full truncate pointer-coarse:overflow-x-auto data-scrolled:text-clip"
+												>
+													{repositoryName(choice.repository, account)}
+												</TooltipTrigger>
+												<TooltipContent className="wrap-anywhere">
+													{choice.repository}
+												</TooltipContent>
+											</Tooltip>
 										}
 										sub={choice.private ? "Private" : "Public"}
 										trailing={
@@ -299,7 +325,6 @@ function AddRepositoryDialog({
 											<TooltipTrigger
 												type="button"
 												aria-disabled={add.isPending}
-												onScrollCapture={revealScrolledName}
 												onClick={
 													add.isPending
 														? undefined

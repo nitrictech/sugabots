@@ -380,7 +380,12 @@ export const GitHubApp = meta.story({
 	render: () => <StoryApp path={pagePath(gitHubApp)} />,
 	play: async ({ canvas }) => {
 		const repositories = await canvas.findByRole("region", { name: "Repositories" });
-		await expect(within(repositories).getByText("web")).toBeVisible();
+		const repository = within(repositories).getByRole("link", {
+			name: "acme/web on GitHub (opens in a new tab)",
+		});
+		await expect(repository).toHaveTextContent("web");
+		await expect(repository).toHaveAttribute("href", "https://github.com/acme/web");
+		await expect(repository).toHaveAttribute("target", "_blank");
 		await expect(
 			within(repositories).getByRole("link", { name: "GitHub App settings" }),
 		).toHaveAttribute(
