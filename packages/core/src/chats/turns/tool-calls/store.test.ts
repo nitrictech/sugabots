@@ -608,34 +608,54 @@ describe.skipIf(!process.env.DATABASE_URL)("tool calls, against Postgres", async
 		]);
 	});
 
-	it("refuses an allowed call after the reviewed connector configuration changes", async () => {
-		const asked = askedCall({ toolCallId: "sdk-revision" });
-		await allowAndResume(asked);
-		await onDatabase((db) =>
-			db.update(connector).set({ configurationRevision: 2 }).where(eq(connector.id, connectorId)),
-		);
-
-		expect(await start(asked)).toMatchObject({
-			_tag: "Refused",
+	it.each([
+		{
+			change: "configuration",
+			settings: { configurationRevision: 2 },
 			reason: APPROVED_CONNECTOR_CHANGED,
-		});
-	});
-
-	it("refuses an allowed call to a tool somebody turned off after it was allowed", async () => {
-		const asked = askedCall({ toolCallId: "sdk-turned-off" });
-		await allowAndResume(asked);
-		await onDatabase((db) =>
-			db
-				.update(connector)
-				.set({ toolAccess: { create_issue: "off" } })
-				.where(eq(connector.id, connectorId)),
-		);
-
-		expect(await start(asked)).toMatchObject({
-			_tag: "Refused",
+		},
+		{
+			change: "Deny",
+			settings: { toolAccess: { create_issue: "off" as const } },
 			reason: APPROVED_TOOL_TURNED_OFF,
-		});
-	});
+		},
+		{
+			change: "disabled connector",
+			settings: { enabled: false },
+			reason: APPROVED_TOOL_TURNED_OFF,
+		},
+	])(
+		"preserves the allowed decision and structured refusal after $change",
+		async ({ settings, reason }) => {
+			const asked = askedCall();
+			await allowAndResume(asked);
+			const [allowed] = await onDatabase((db) =>
+				db
+					.select()
+					.from(toolCall)
+					.where(and(eq(toolCall.chatId, chatId), eq(toolCall.sdkToolCallId, asked.toolCallId))),
+			);
+			if (!allowed) throw new Error("No allowed call");
+			await onDatabase((db) =>
+				db.update(connector).set(settings).where(eq(connector.id, connectorId)),
+			);
+
+			expect(await start(asked)).toMatchObject({ _tag: "Refused", reason });
+			const refused = await storedCall(allowed.id);
+			expect(refused).toMatchObject({
+				status: "failed",
+				approvalStatus: "allowed",
+				decidedById: adminId,
+				decidedAt: allowed.decidedAt,
+				output: { _tag: "ApprovalRefused", isRetryable: false, userMessage: refused?.error },
+			});
+			// Resuming again reads the refusal; it cannot dispatch the approved write.
+			expect(await start(asked)).toMatchObject({
+				_tag: "Finished",
+				outcome: { output: { _tag: "ApprovalRefused" } },
+			});
+		},
+	);
 
 	it("conceals a pending approval from somebody who cannot reach the bot", async () => {
 		const pending = await park(askedCall({ toolCallId: "sdk-stranger" }));

@@ -124,8 +124,52 @@ describe("a reply's tool line", () => {
 			action: "Wipe in Acme Wiki",
 			subject: undefined,
 		});
-		expect(describeNote(denied)).toEqual({ text: "Denied", failed: true });
+		expect(describeNote(denied)).toEqual({ text: denied.error, failed: true });
 		expect(toolLineText([denied], new Map([["wiki", connector]]))).toBe("Acme Wiki denied");
+	});
+
+	it.each([
+		"This wasn't allowed, so it didn't run",
+		"The tool wasn't run because the connector is off or its tool is set to Deny.",
+		"The tool wasn't run: its approval no longer applies.",
+	])("shows a later refusal without attributing it to the member: %s", (error) => {
+		const refused = call("wiki__wipe", {
+			status: "failed",
+			error,
+			output: { _tag: "ApprovalRefused", userMessage: error, isRetryable: false },
+			approval: { ...waiting.approval, status: "allowed", decidedByName: "Sam" },
+		});
+		expect(describeNote(refused)).toEqual({ text: error, failed: true });
+		expect(toolLineText([refused], new Map([["wiki", { name: "Acme Wiki" }]]))).toBe(
+			"Acme Wiki denied",
+		);
+		expect(describeStep(refused, new Map(), { name: "Acme Wiki" }).action).toBe(
+			"Wipe in Acme Wiki",
+		);
+	});
+
+	it("names a member only for their denied decision", () => {
+		expect(
+			describeNote(
+				call("wiki__wipe", {
+					approval: { ...waiting.approval, status: "denied", decidedByName: "Sam" },
+				}),
+			),
+		).toEqual({ text: "Denied by Sam", failed: true });
+	});
+
+	it("keeps an uncertain write distinct from a refusal before dispatch", () => {
+		const error = "Check the service before trying again.";
+		const uncertain = call("wiki__wipe", {
+			status: "failed",
+			error,
+			output: { _tag: "ExternalChangeUncertain", userMessage: error, isRetryable: false },
+			approval: { ...waiting.approval, status: "allowed", decidedByName: "Sam" },
+		});
+		expect(describeNote(uncertain)).toEqual({ text: error, failed: true });
+		expect(toolLineText([uncertain], new Map([["wiki", { name: "Acme Wiki" }]]))).toBe(
+			"Used Acme Wiki for 2s",
+		);
 	});
 
 	it("says what is still running", () => {

@@ -197,6 +197,36 @@ describe.skipIf(!process.env.DATABASE_URL)(
 			},
 		);
 
+		it("keeps the member's Allow when a live proof refuses the call before dispatch", async () => {
+			const execute = vi.fn(async () => ({ removed: true }));
+			const { model } = calling(CALL_TOOL, { tool: "wiki__wipe", arguments: {} });
+			const ran = await loop.runTurn(chatId, { model, connectorTools: wiki("ask", execute) });
+			const [parked] = await callsOf(ran.turnId);
+			if (!parked) throw new Error("No call parked");
+			await chatsAs(adminId).decide({ toolCallId: parked.id, decision: "allow_once" });
+			afterCommit = async () => {
+				const [current] = await callsOf(ran.turnId);
+				if (current?.status !== "running") return;
+				afterCommit = undefined;
+				await onDatabase((db) =>
+					db
+						.update(connector)
+						.set({ toolAccess: { wipe: "off" } })
+						.where(eq(connector.id, connectorId)),
+				);
+			};
+			await resumeAt(ran, 1);
+			expect(execute).not.toHaveBeenCalled();
+			expect(await callsOf(ran.turnId)).toMatchObject([
+				{
+					status: "failed",
+					approvalStatus: "allowed",
+					decidedById: adminId,
+					output: { _tag: "ApprovalRefused", isRetryable: false },
+				},
+			]);
+		});
+
 		it.each([
 			"connector deleted",
 			"connector disabled",

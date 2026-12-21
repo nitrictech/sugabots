@@ -2,16 +2,11 @@ import { Bell, ChevronRight } from "@nitric/suga-icons";
 import type { AnsweredApproval, ApprovalRequest } from "@sugabots/contracts";
 import { Link, linkOptions } from "@tanstack/react-router";
 import { type Ref, useEffect, useId, useRef, useState } from "react";
-import {
-	hostRequestPresentation,
-	useApprovalToolSource,
-	useAskedIn,
-} from "@/lib/approval-tool-source.ts";
+import { useApprovalToolSource, useAskedIn } from "@/lib/approval-tool-source.ts";
 import { closedApprovalMessage } from "@/lib/approvals.ts";
 import { useReviewToolCall } from "@/lib/chat-query.ts";
 import { useWorkspaceApprovals } from "@/lib/chats.ts";
 import { formatListTime } from "@/lib/list-time.ts";
-import { stepLabel } from "@/lib/tool-names.ts";
 import { PendingApprovalAnswer, RequestChatLink } from "@/screens/ApprovalPage.tsx";
 import { ConnectorMark } from "@/screens/connector-mark.tsx";
 import { ApprovalDestination, FoldedRequest } from "@/screens/ToolApprovalCard.tsx";
@@ -161,6 +156,11 @@ function WaitingCard({ request }: { request: ApprovalRequest }) {
 					<Heading level={3} size="base">
 						{action}
 					</Heading>
+					{toolSourceName !== action && (
+						<Text tone="muted" size="sm">
+							{toolSourceName}
+						</Text>
+					)}
 					<Text tone="muted" size="xs">
 						{hostRequest ? (
 							<SpacedText parts={[hostRequest.description, asked]} />
@@ -208,8 +208,7 @@ function ResolvedRow({
 	ref?: Ref<HTMLAnchorElement>;
 }) {
 	const { bot, answer, call } = request;
-	const action = stepLabel(call.tool);
-	const hostRequest = hostRequestPresentation(call.tool, bot.name);
+	const { action, hostRequest, toolSourceName } = useApprovalToolSource(request, false);
 	const at = answer.status === "closed" ? answer.closedAt : answer.decidedAt;
 	return (
 		<DirectoryRow
@@ -226,6 +225,7 @@ function ResolvedRow({
 				<>
 					<SpacedText
 						parts={[
+							toolSourceName !== action ? toolSourceName : undefined,
 							hostRequest?.description ?? bot.name,
 							<time key="time" dateTime={at}>
 								{formatListTime(new Date(at), new Date())}

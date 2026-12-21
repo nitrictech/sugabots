@@ -439,7 +439,7 @@ function formatTotal(ms: number): string {
 export function describeNote(call: ToolCallPart): { text: string; failed: boolean } | undefined {
 	const failed = (text: string) => ({ text, failed: true });
 	const said = (text: string) => ({ text, failed: false });
-	if (wasDenied(call)) {
+	if (call.approval?.status === "denied") {
 		return failed(
 			call.approval?.decidedByName ? `Denied by ${call.approval.decidedByName}` : "Denied",
 		);

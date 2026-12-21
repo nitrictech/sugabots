@@ -59,6 +59,8 @@ export interface ToolCallState {
 export interface ToolCallAbandonment {
 	readonly userMessage: UserText;
 	readonly closedBecause: ApprovalClosureReason;
+	/** Structured public failure when the call was refused before dispatch. */
+	readonly output?: JsonValue;
 }
 
 export type ToolCallEvent = Data.TaggedEnum<{
@@ -109,7 +111,7 @@ export function transition(state: ToolCallState, event: ToolCallEvent): Transiti
 				? next({ ...state, status: "running" })
 				: refused("The call is not approved for execution"),
 		// A pending approval becomes denied: nobody may allow a call whose turn is over.
-		Abandon: ({ userMessage, closedBecause }) => {
+		Abandon: ({ userMessage, closedBecause, output }) => {
 			if (isFinished(state.status)) return refused("The call has already finished");
 			return next({
 				...state,
@@ -117,6 +119,7 @@ export function transition(state: ToolCallState, event: ToolCallEvent): Transiti
 				approvalStatus: state.approvalStatus === "pending" ? "denied" : state.approvalStatus,
 				approvalClosedBecause: state.approvalStatus === "pending" ? closedBecause : null,
 				error: userMessage,
+				output: output ?? state.output,
 			});
 		},
 	});
