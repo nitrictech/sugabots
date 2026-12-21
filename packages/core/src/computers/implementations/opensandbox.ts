@@ -345,7 +345,17 @@ class EgressConnectionConfig extends ConnectionConfig {
 		return this.fetchStreaming;
 	}
 
+	override get uploadFetch() {
+		return this.fetchWithTimeout;
+	}
+
 	override withTransportIfMissing(): ConnectionConfig {
+		return this;
+	}
+
+	// The SDK's fresh transport, which it resumes a sandbox with, is a plain
+	// copy of this config that would go around the egress clients.
+	override withFreshTransport(): ConnectionConfig {
 		return this;
 	}
 }
@@ -448,12 +458,23 @@ function isOpen(policy: NetworkPolicy) {
 
 /** What the policy's rules name: the hosts a closed policy allows, or an open policy denies. */
 function targetsOf(policy: NetworkPolicy) {
-	return (policy.egress ?? []).map((rule) => rule.target);
+	return (policy.egress ?? []).flatMap((rule) => rule.target ?? []);
 }
 
+/** Whether every rule names a host, as `rulesFor`'s do; a port-only rule names none. */
+function namesOnlyHosts(policy: NetworkPolicy) {
+	return (policy.egress ?? []).every((rule) => typeof rule.target === "string");
+}
+
+/** Whether `a` and `b` let through the same hosts; a policy with a port-only rule never matches, so it's replaced. */
 function isSamePolicy(a: NetworkPolicy, b: NetworkPolicy) {
 	const sorted = (policy: NetworkPolicy) => targetsOf(policy).toSorted();
-	return isOpen(a) === isOpen(b) && sorted(a).join() === sorted(b).join();
+	return (
+		namesOnlyHosts(a) &&
+		namesOnlyHosts(b) &&
+		isOpen(a) === isOpen(b) &&
+		sorted(a).join() === sorted(b).join()
+	);
 }
 
 function rulesFor(action: NetworkRuleAction, hosts: readonly string[]): NetworkRule[] {

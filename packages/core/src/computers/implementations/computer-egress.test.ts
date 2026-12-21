@@ -38,17 +38,19 @@ function network(dispatch: EgressDispatch) {
 const requestedUrl = (input: Parameters<EgressDispatch>[0]) =>
 	new URL(input instanceof Request ? input.url : input.toString());
 
-it("connects OpenSandbox through egress and checks the desktop address from the provider", async () => {
+it("resumes and uploads to OpenSandbox through egress, and checks the desktop address from the provider", async () => {
+	let state = "Paused";
 	const dispatch = vi.fn<EgressDispatch>(async (input) => {
 		const url = requestedUrl(input);
 		if (url.origin === computerUrl && url.pathname === "/ping") return new Response("ok");
+		if (url.origin === computerUrl && url.pathname === "/files/upload") return new Response(null);
 		if (url.origin !== baseUrl) throw new Error(`Unexpected address ${url}`);
 		if (url.pathname === "/v1/sandboxes/desktop") {
-			return Response.json({
-				id: "desktop",
-				status: { state: "Running" },
-				createdAt: "2026-01-01T00:00:00Z",
-			});
+			return Response.json({ id: "desktop", status: { state }, createdAt: "2026-01-01T00:00:00Z" });
+		}
+		if (url.pathname === "/v1/sandboxes/desktop/resume") {
+			state = "Running";
+			return new Response(null, { status: 204 });
 		}
 		if (url.pathname === "/v1/sandboxes/desktop/endpoints/5900") {
 			return Response.json({ endpoint: privateHostname, headers: {} });
@@ -64,7 +66,10 @@ it("connects OpenSandbox through egress and checks the desktop address from the 
 		await Effect.runPromise(Ids.make),
 		egress,
 	);
-	const { computer } = await Effect.runPromise(provider.open(Computers.ComputerId("desktop")));
+	const { computer, resumed } = await Effect.runPromise(
+		provider.open(Computers.ComputerId("desktop")),
+	);
+	await Effect.runPromise(computer.uploadFile("/tmp/notes.txt", new TextEncoder().encode("notes")));
 	const refusal = new EgressRefused({ reason: "privateNetwork" });
 	await expect(Effect.runPromise(computer.endpoint(5900))).rejects.toMatchObject({
 		userMessage: expect.stringContaining(
@@ -72,8 +77,12 @@ it("connects OpenSandbox through egress and checks the desktop address from the 
 		),
 	});
 	expect(egress.lookup).toHaveBeenCalledWith(privateHostname);
-	expect(dispatch.mock.calls.map(([request]) => requestedUrl(request).host)).toContain(
-		new URL(computerUrl).host,
+	expect(resumed).toBe(true);
+	expect(dispatch.mock.calls.map(([request]) => requestedUrl(request).href)).toEqual(
+		expect.arrayContaining([
+			`${baseUrl}/v1/sandboxes/desktop/resume`,
+			`${computerUrl}/files/upload`,
+		]),
 	);
 	expect(
 		dispatch.mock.calls.every(
