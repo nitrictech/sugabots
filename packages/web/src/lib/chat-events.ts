@@ -19,7 +19,6 @@ import { Effect, Schema } from "effect";
 import { useEffect, useRef, useState } from "react";
 import { v4 as uuidv4 } from "uuid";
 import { client } from "@/api.ts";
-import { refreshAutomations, refreshProjectRuns } from "@/lib/automations.ts";
 import { refreshAfterBotChange } from "@/lib/bots.ts";
 import {
 	findCachedMessage,
@@ -79,7 +78,9 @@ function dropUnreachedChat(queries: QueryClient, chatId: string, workspaceId: st
 	return Promise.all([
 		queries.resetQueries({ queryKey: ["chat", chatId], exact: true }),
 		queries.resetQueries({ queryKey: ["chat-messages", chatId] }),
-		...(workspaceId ? [refreshAfterReachChange(queries, workspaceId)] : []),
+		...(workspaceId
+			? [refreshAfterReachChange(queries), refreshAfterChatChange(queries, workspaceId)]
+			: []),
 	]);
 }
 
@@ -192,6 +193,8 @@ function withMemberTyping(typing: TypingMember[], member: MemberParticipant): Ty
 		: [...current, { member, shownUntil }];
 }
 
+type RefreshChats = (change?: { runProjectId?: string } | "allAutomations") => void;
+
 export function useWorkspaceEvents(): void {
 	const queries = useQueryClient();
 	const workspaceId = useWorkspace().workspace?.id;
@@ -202,16 +205,49 @@ export function useWorkspaceEvents(): void {
 			return;
 		}
 		const stream = client.events.workspace(workspaceId);
+		let closed = false;
+		let refreshing = false;
+		// Even an empty set requests the chat lists. Refreshing all automations covers every run.
+		let pending: Set<string> | "allAutomations" | undefined;
+
+		// Keep reading the stream for access changes. Changes during a read share the next one.
+		const refreshChats: RefreshChats = async (change) => {
+			if (change === "allAutomations") {
+				pending = "allAutomations";
+			} else if (pending !== "allAutomations") {
+				pending ??= new Set();
+				if (change?.runProjectId) pending.add(change.runProjectId);
+			}
+			if (refreshing) return;
+
+			refreshing = true;
+			while (pending && !closed) {
+				const runProjects = pending;
+				pending = undefined;
+				await refreshAfterChatChange(queries, workspaceId, runProjects);
+			}
+			refreshing = false;
+		};
+
 		// A stream the server ended for good may have missed anything, and may
 		// mean the member left the workspace, so all it keeps fresh is fetched
 		// again; a signed-out member's session is asked about again.
-		void consume(stream, (event) => applyWorkspaceEvent(queries, workspaceId, event)).catch(
-			(refusal) => {
-				if (isSignedOut(refusal)) return void refreshSession().catch(() => {});
-				void refreshAfterReachChange(queries, workspaceId);
-			},
-		);
-		return () => stream.close();
+		void consume(stream, (event) => {
+			if (closed) return;
+			return applyWorkspaceEvent(queries, workspaceId, event, refreshChats);
+		}).catch((refusal) => {
+			if (closed) return;
+			if (isSignedOut(refusal)) {
+				closed = true;
+				return void refreshSession().catch(() => {});
+			}
+			refreshChats();
+			void refreshAfterReachChange(queries);
+		});
+		return () => {
+			closed = true;
+			stream.close();
+		};
 	}, [queries, workspaceId, refreshSession]);
 }
 
@@ -532,6 +568,7 @@ async function applyWorkspaceEvent(
 	queries: QueryClient,
 	workspaceId: string,
 	event: StreamEvent,
+	refreshChats: RefreshChats,
 ): Promise<void> {
 	const parsed = Schema.decodeUnknownResult(workspaceUpdateEventSchema)(event);
 	if (parsed._tag === "Failure") {
@@ -540,26 +577,22 @@ async function applyWorkspaceEvent(
 	const update = parsed.success;
 	switch (update.type) {
 		case "chat.nested_chat_changed":
+			// A run being accepted or settled changes its automation's feed.
+			refreshChats("allAutomations");
 			await Promise.all([
 				queries.invalidateQueries({ queryKey: ["chat", update.chatId] }),
 				queries.invalidateQueries({
 					queryKey: ["chat-messages", update.rootChatId],
 				}),
-				// Only a run being accepted or settled changes what an automation's feed shows beside it.
-				refreshAutomations(queries),
-				// A new message moves its chat up the list, changes its preview, and may leave it unread.
-				refreshAfterChatChange(queries, workspaceId),
 			]);
 			return;
 		case "chat.changed":
 			// A message, a reply, or an approval asked for may change how a chat stands in the lists.
-			await Promise.all([
-				refreshAfterChatChange(queries, workspaceId),
-				update.runProjectId && refreshProjectRuns(queries, update.runProjectId),
-			]);
+			refreshChats(update);
 			return;
 		case "reach.changed":
-			await refreshAfterReachChange(queries, workspaceId);
+			refreshChats();
+			await refreshAfterReachChange(queries);
 			return;
 		case "member.changed":
 			// A member's name, and so their handle, shows wherever they do.
@@ -573,11 +606,8 @@ async function applyWorkspaceEvent(
 			// What the lists were fetched before may be behind the stream, or any
 			// number of the events above were missed, so everything they keep fresh
 			// is fetched again.
-			await Promise.all([
-				queries.invalidateQueries({ queryKey: ["chat-messages"] }),
-				refreshAutomations(queries),
-				refreshAfterReachChange(queries, workspaceId),
-			]);
+			refreshChats("allAutomations");
+			await refreshAfterReachChange(queries);
 			return;
 		default:
 			update satisfies never;
@@ -591,7 +621,7 @@ async function applyWorkspaceEvent(
  * what the member may do in the workspace, and whose turns each member may
  * interrupt in a chat. A stream that lost what it follows ends on its own.
  */
-function refreshAfterReachChange(queries: QueryClient, workspaceId: string) {
+function refreshAfterReachChange(queries: QueryClient) {
 	// Deleting a file is a reach change too, so an open file finds out it's gone. Not awaited, as
 	// in `refreshFilesAfter`: files carry their content, and the stream's next events shouldn't
 	// wait for it to download.
@@ -608,7 +638,6 @@ function refreshAfterReachChange(queries: QueryClient, workspaceId: string) {
 		queries.invalidateQueries({ queryKey: ["bot-managers"] }),
 		queries.invalidateQueries({ queryKey: ["workspaces"] }),
 		queries.invalidateQueries({ queryKey: ["workspace-standing"] }),
-		refreshAfterChatChange(queries, workspaceId),
 	]);
 }
 

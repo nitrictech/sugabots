@@ -1,15 +1,17 @@
 import { type Project, streamEvent, type WrittenFile } from "@sugabots/contracts";
 import { NotFound, Unauthorized } from "@sugabots/contracts/http";
 import { userText } from "@sugabots/errors";
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import { Effect } from "effect";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	apiAnswers,
 	bots,
 	controlledEventStream,
+	juno,
 	linear,
 	mount,
+	pendingAnswer,
 	projects,
 	sam,
 	workspace,
@@ -49,18 +51,22 @@ function demotedToViewer() {
 }
 
 describe("the workspace's stream", () => {
-	it("takes away what a member may no longer do once their role changes", async () => {
+	it("applies a role change even while a sidebar read is pending", async () => {
 		const updates = controlledEventStream();
 		client.events.workspace.mockReturnValue(updates.stream);
 		mount("/suga/projects");
 		await screen.findAllByRole("button", { name: "New project" });
 
+		const held = pendingAnswer();
+		client.api.chats.attention.mockReturnValueOnce(held.effect);
+		updates.emit(streamEvent("chat.changed", { chatId: "0199a3a0-0000-7000-8000-0000000003b1" }));
 		demotedToViewer();
 		updates.emit(streamEvent("reach.changed", { about: { kind: "membership", memberId: sam.id } }));
 
 		await waitFor(() =>
 			expect(screen.queryAllByRole("button", { name: "New project" })).toHaveLength(0),
 		);
+		held.answer(Effect.succeed({ waitingApprovals: 0, unreadForYou: 0 }));
 	});
 
 	it.each(["ready", "reset"] as const)(
@@ -125,6 +131,26 @@ describe("the workspace's stream", () => {
 		expect(screen.getByRole("textbox", { name: "Instructions" }).hasAttribute("readonly")).toBe(
 			true,
 		);
+	});
+
+	it("shows a new Manager when access changes while the first list is loading", async () => {
+		const updates = controlledEventStream();
+		client.events.workspace.mockReturnValue(updates.stream);
+		const first = pendingAnswer();
+		const manager = { ...sam, memberId: sam.id };
+		client.api.bots.listManagers
+			.mockReturnValueOnce(first.effect)
+			.mockReturnValue(Effect.succeed([manager, { ...juno, memberId: juno.id }]));
+		mount(`/suga/bots/${linear.handle}/settings`);
+		await waitFor(() => expect(client.api.bots.listManagers).toHaveBeenCalled());
+
+		await act(async () => {
+			updates.emit(streamEvent("member.changed", { memberId: juno.id }));
+			updates.emit(streamEvent("reach.changed", { about: { kind: "workspace" } }));
+		});
+		first.answer(Effect.succeed([manager]));
+
+		await screen.findByRole("button", { name: "Remove Juno as Manager" });
 	});
 
 	it("shows an open file as gone once someone deletes it", async () => {
