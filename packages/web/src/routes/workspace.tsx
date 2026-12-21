@@ -1,16 +1,18 @@
 import type { Workspace, WorkspacePermissions } from "@sugabots/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { createRoute, Navigate, Outlet, useMatch, useSearch } from "@tanstack/react-router";
-import { botsQuery, ownAssistants, useBots, useCreateAssistant } from "@/lib/bots.ts";
+import { useState } from "react";
+import { botsQuery, useBots } from "@/lib/bots.ts";
 import { useComputerAccess } from "@/lib/computer-providers.ts";
-import { failureMessage } from "@/lib/failure.ts";
 import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import { settingsSearchValue, validateSettingsSearch } from "@/lib/open-settings.ts";
 import { useProjects } from "@/lib/projects.ts";
 import { loadFailure } from "@/lib/query.ts";
 import { useWorkspace, useWorkspaceStanding, useWorkspaces } from "@/lib/workspace.ts";
+import { BotPicker } from "@/shell/LeadBotPicker.tsx";
 import { LoadFailure } from "@/shell/LoadFailure.tsx";
 import { MobileHome } from "@/shell/MobileHome.tsx";
+import { useNewBot } from "@/shell/NewBot.tsx";
 import { Panes, Shell } from "@/shell/Shell.tsx";
 import { Splash } from "@/shell/Splash.tsx";
 import { You } from "@/shell/You.tsx";
@@ -72,53 +74,73 @@ export const shellRoute = createRoute({
 });
 
 /**
- * Where the workspace opens: the member's oldest Personal Assistant's page,
- * where something new is asked of it, or, for a member with none, a way to
- * make one. Nothing makes one for them unasked. It is shown
- * here rather than at the assistant's own address, so the sidebar beside it
- * stays the workspace's.
+ * Where the workspace opens: a new chat with a bot the member picks, starting
+ * with their first pinned bot. Nothing is made for them unasked.
  */
 export const workspaceIndexRoute = createRoute({
 	getParentRoute: () => shellRoute,
 	path: "/",
+	// The bot chosen in one workspace isn't in the next.
+	remountDeps: ({ params }) => params.workspace,
 	loader: preloadChatScreensForWideLayout,
-	component: AssistantRoute,
+	component: HomeRoute,
 });
 
-function AssistantRoute() {
+function HomeRoute() {
 	const { bots } = useBots();
-	const [assistant] = ownAssistants(bots);
-	if (assistant) {
+	const newBot = useNewBot();
+	const [chosenId, setChosenId] = useState<string>();
+	// Pinned first, as the sidebar lists them.
+	const talkable = (bots ?? [])
+		.filter((bot) => bot.permissions.talk)
+		.sort((one, other) => Number(other.pinned) - Number(one.pinned));
+	// Keep the bot first shown, so unpinning it doesn't move a draft to another bot.
+	if (chosenId === undefined && talkable[0]) setChosenId(talkable[0].id);
+	// None once the chosen bot is deleted: the member picks the next, which may share its name.
+	const picked = chosenId === undefined ? talkable[0] : talkable.find((one) => one.id === chosenId);
+	// The page shows a bot either way; it holds the draft while none is picked.
+	const bot = picked ?? talkable[0];
+	if (!bot) {
 		return (
 			<Panes>
-				<NewChatPage key={assistant.id} owner={{ bot: assistant }} />
+				<EmptyState
+					title="No bots yet"
+					page="min"
+					actions={newBot.start && <Button onClick={newBot.start}>New bot</Button>}
+				>
+					Make a bot to start a chat with it.
+				</EmptyState>
+				{newBot.dialog}
 			</Panes>
 		);
 	}
 	return (
 		<Panes>
-			<NoAssistant />
+			<NewChatPage
+				owner={{ bot }}
+				held={!picked && "The bot you chose is gone. Choose another to start this chat."}
+				heading={
+					<>
+						What can{" "}
+						<BotPicker
+							bots={talkable}
+							chosen={picked}
+							onChoose={(chosen) => setChosenId(chosen.id)}
+							trigger={
+								// A list opener is named, not read out, so its name carries the bot it shows.
+								<Button
+									variant="outline"
+									aria-label={picked ? `Bot: ${picked.name}` : "Choose a bot"}
+								>
+									{picked?.name ?? "Choose a bot"}
+								</Button>
+							}
+						/>{" "}
+						help you with?
+					</>
+				}
+			/>
 		</Panes>
-	);
-}
-
-/** The workspace's home for a member with no Personal Assistant: a way to make one. */
-function NoAssistant() {
-	const create = useCreateAssistant();
-	return (
-		<EmptyState
-			title="You have no Personal Assistant"
-			page="min"
-			actions={
-				<Button disabled={create.isPending} onClick={() => create.mutate()}>
-					Make a Personal Assistant
-				</Button>
-			}
-		>
-			{create.error
-				? failureMessage(create.error)
-				: "Make one to find your way around the workspace."}
-		</EmptyState>
 	);
 }
 

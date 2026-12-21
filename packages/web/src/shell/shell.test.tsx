@@ -625,35 +625,14 @@ describe("the sidebar", () => {
 		await screen.findByRole("group", { name: "Bots" });
 	});
 
-	it("makes you no Personal Assistant unasked when you have none, and says so on the workspace's own page", async () => {
+	it("opens the workspace's own page on a new chat with your first pinned bot, making none", async () => {
 		onWideScreen();
 		client.api.bots.list.mockReturnValue(Effect.succeed(bots));
 		mount("/suga");
 
-		await screen.findByText("You have no Personal Assistant");
-		const sidebar = screen.getByRole("navigation", { name: "Sidebar" });
-		expect(sidebar.closest("[inert]")).toBeNull();
-		expect(within(sidebar).queryByRole("link", { name: personalAssistant.name })).toBeNull();
+		await screen.findByLabelText(`Message ${bots[0]?.name}`);
+		expect(client.api.bots.create).not.toHaveBeenCalled();
 		expect(client.api.bots.createAssistant).not.toHaveBeenCalled();
-	});
-
-	it("makes you a Personal Assistant from the workspace's own page when you ask, and opens it", async () => {
-		onWideScreen();
-		client.api.bots.list.mockReturnValue(Effect.succeed(bots));
-		client.api.bots.createAssistant.mockImplementation(() =>
-			Effect.sync(() => {
-				client.api.bots.list.mockReturnValue(Effect.succeed([...bots, personalAssistant]));
-				return personalAssistant;
-			}),
-		);
-		mount("/suga");
-
-		fireEvent.click(await screen.findByRole("button", { name: "Make a Personal Assistant" }));
-
-		const sidebar = screen.getByRole("navigation", { name: "Sidebar" });
-		const opened = await within(sidebar).findByRole("link", { name: personalAssistant.name });
-		expect(opened.getAttribute("aria-current")).toBe("page");
-		expect(client.api.bots.createAssistant).toHaveBeenCalledTimes(1);
 	});
 
 	it("offers to try again on the workspace's own page when your bots could not be read", async () => {
@@ -664,21 +643,9 @@ describe("the sidebar", () => {
 
 		await screen.findByText("Couldn't load your workspace");
 		expect(screen.queryByRole("navigation", { name: "Sidebar" })).toBeNull();
-		client.api.bots.list.mockReturnValue(Effect.succeed([...bots, personalAssistant]));
-		fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-		await screen.findByLabelText(`Message ${personalAssistant.name}`);
-	});
-
-	it("says so on the workspace's own page when your Personal Assistant could not be made", async () => {
 		client.api.bots.list.mockReturnValue(Effect.succeed(bots));
-		client.api.bots.createAssistant.mockReturnValue(
-			Effect.fail(new InternalServerError({ message: userText`Nope` })),
-		);
-		mount("/suga");
-
-		fireEvent.click(await screen.findByRole("button", { name: "Make a Personal Assistant" }));
-
-		await screen.findByText("Nope");
+		fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+		await screen.findByLabelText(`Message ${bots[0]?.name}`);
 	});
 
 	it("narrows to a rail beside a project's own sidebar, and lists every project again away from it", async () => {
@@ -1358,16 +1325,78 @@ function firstBotMade(name: string) {
 }
 
 describe("routes", () => {
-	it("lands on your Personal Assistant's page, at the workspace's own address", async () => {
+	it("lands on a new chat at the workspace's own address, with no bot in the sidebar marked open", async () => {
 		onWideScreen();
 		const { router } = mount("/");
 
 		await waitFor(() => expect(router.state.location.pathname).toBe("/suga"));
-		const sidebar = await screen.findByRole("navigation", { name: "Sidebar" });
+		const picker = await screen.findByRole("combobox", { name: /^Bot: / });
+		expect(picker.closest("h2")?.textContent).toMatch(/^What can .+ help you with\?$/);
+		const sidebar = screen.getByRole("navigation", { name: "Sidebar" });
 		const assistant = await within(sidebar).findByRole("link", {
 			name: new RegExp(`^${personalAssistant.name}`),
 		});
-		expect(assistant.getAttribute("aria-current")).toBe("page");
+		expect(assistant.getAttribute("aria-current")).toBeNull();
+	});
+
+	it("keeps the new chat with the bot it opened on once that bot is unpinned", async () => {
+		onWideScreen();
+		client.api.bots.list.mockReturnValue(Effect.succeed([triager, linear]));
+		const { queries } = mount("/suga");
+		const picker = await screen.findByRole("combobox", { name: `Bot: ${triager.name}` });
+
+		client.api.bots.list.mockReturnValue(Effect.succeed([{ ...triager, pinned: false }, linear]));
+		await queries.invalidateQueries();
+		const sidebar = screen.getByRole("navigation", { name: "Sidebar" });
+		await waitFor(() =>
+			expect(
+				within(sidebar).queryByRole("link", { name: new RegExp(`^${triager.name}`) }),
+			).toBeNull(),
+		);
+
+		expect(picker.getAttribute("aria-label")).toBe(`Bot: ${triager.name}`);
+	});
+
+	it("holds the new chat's draft for another bot once the bot it was for is deleted", async () => {
+		onWideScreen();
+		const namesake = { ...linear, name: triager.name };
+		client.api.bots.list.mockReturnValue(Effect.succeed([triager, namesake]));
+		const { queries } = mount("/suga");
+		await screen.findByRole("combobox", { name: `Bot: ${triager.name}` });
+		const composer = await screen.findByLabelText(`Message ${triager.name}`);
+		composer.textContent = "Plan the kickoff";
+		fireEvent.input(composer);
+		const startChat = screen.getByRole("button", { name: "Start chat" });
+		await waitFor(() => expect(startChat.hasAttribute("disabled")).toBe(false));
+
+		client.api.bots.list.mockReturnValue(Effect.succeed([namesake]));
+		await queries.invalidateQueries();
+		const picker = await screen.findByRole("combobox", { name: "Choose a bot" });
+		expect(startChat.hasAttribute("disabled")).toBe(true);
+
+		fireEvent.click(picker);
+		fireEvent.click(await screen.findByRole("option", { name: new RegExp(`^${namesake.name}`) }));
+		await waitFor(() => expect(picker.getAttribute("aria-label")).toBe(`Bot: ${namesake.name}`));
+		expect(startChat.hasAttribute("disabled")).toBe(false);
+		expect(composer.textContent).toBe("Plan the kickoff");
+	});
+
+	it("opens each workspace's new chat with that workspace's bot, coming back to one too", async () => {
+		onWideScreen();
+		const nitric = { ...workspace, id: "0199a3a0-0000-7000-8000-0000000000f9", slug: "nitric" };
+		const scout = { ...linear, id: "0199a3a0-0000-7000-8000-0000000000fa", name: "Scout" };
+		client.api.workspaces.list.mockReturnValue(Effect.succeed([workspace, nitric]));
+		client.api.bots.list.mockImplementation(({ params }) =>
+			Effect.succeed(params.workspace === nitric.id ? [scout] : [triager, linear]),
+		);
+		const { router } = mount("/suga");
+		await screen.findByRole("combobox", { name: `Bot: ${triager.name}` });
+
+		await router.navigate({ to: "/$workspace", params: { workspace: nitric.slug } });
+		await screen.findByRole("combobox", { name: `Bot: ${scout.name}` });
+		await router.navigate({ to: "/$workspace", params: { workspace: workspace.slug } });
+
+		await screen.findByRole("combobox", { name: `Bot: ${triager.name}` });
 	});
 
 	it("sends somebody signed out to the sign-in page, remembering where they were going", async () => {
