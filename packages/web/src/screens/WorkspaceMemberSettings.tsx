@@ -470,8 +470,8 @@ function MemberPage({
 				title={isYou ? "Leave this workspace?" : `Remove ${member.name}?`}
 				description={
 					isYou
-						? "You leave every project in it, and your Personal Assistants and their chats are deleted. Getting back in means somebody inviting you again."
-						: "They leave this workspace and every project in it, and their Personal Assistants and their chats are deleted. Projects and other bots they made stay."
+						? "You leave every project in it. Getting back in means somebody inviting you again."
+						: "They leave this workspace and every project in it. Projects and bots they made stay."
 				}
 				confirmLabel={isYou ? "Leave" : "Remove"}
 				pending={ending.isPending}

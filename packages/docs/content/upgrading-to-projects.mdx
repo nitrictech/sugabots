@@ -64,6 +64,10 @@ file backup.
   such as their Personal Assistant and the bots of their personal pod, show in
   owners' and admins' lists of bots. Admins still can't talk to them or read
   their chats and files.
+- **Personal Assistants become ordinary personal bots.** Each keeps its name,
+  handle and chats, is pinned to its member's sidebar, and is given the
+  [starter bot](/docs/bots#your-starter-bot)'s instructions, which its member
+  can now change.
 - **Each bot gets its own connectors.** A pod's connectors are copied to each
   of its bots. The upgrade turns on the shared pod's bots' own connectors in
   the project the pod becomes. A shared pod with no bots keeps its connectors
@@ -128,9 +132,8 @@ file backup.
   A shared pod's computer stays with the project it becomes. A personal pod's
   computer goes to its oldest bot other than a Personal Assistant, or to the
   Personal Assistant if it's the only bot. If a personal pod has no bots,
-  its files, computer, allowed hosts and connectors go to a new Personal
-  Assistant. Only the member it was made for can reach
-  them. They choose its model and can turn on computer use. The new server
+  its files, computer, allowed hosts and connectors go to a new personal bot of
+  the member's. Only that member can reach them. They choose its model and can turn on computer use. The new server
   moves files kept on disk to their new folders before serving them.
 - **Old docs links.** Links to renamed docs pages, such as `/docs/pods`,
   redirect to the page that replaced them.

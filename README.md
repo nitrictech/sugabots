@@ -93,6 +93,7 @@ computer can read files left there by other bots.
   Tavily or your own SearXNG server.
 - **Memberships** determine which workspaces and projects you belong to.
   See [roles and access](https://sugabots.ai/docs/members-and-roles).
+- **Starter bot** is a personal bot that knows the workspace. Only you can talk to yours.
 - **Ask a bot to set up an automation with a routine**, such as "check in
   with me every morning at 9".
 - **Signed webhooks**: automations check calls from GitHub, Stripe, Slack and Linear,

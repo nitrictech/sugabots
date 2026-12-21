@@ -315,18 +315,21 @@ export const make = Effect.gen(function* () {
 
 	/**
 	 * Gives a workspace that has started offering a model its default, and
-	 * every system bot and Personal Assistant without a model that default.
-	 * Run after anything that can switch a model or a provider on.
+	 * every system bot without a model that default. When the default is new,
+	 * so are personal bots without a model: those made before the workspace
+	 * offered one. Later, a personal bot without a model is one whose member
+	 * cleared it, and it stays so. Run after anything that can switch a model
+	 * or a provider on.
 	 */
 	const adoptFirstModel = (workspaceId: string) =>
 		withHeldModelsLocked(
 			workspaceId,
 			Effect.gen(function* () {
+				const earlier = yield* providers.defaultModel(workspaceId);
 				const model = yield* providers.ensureDefaultModel(workspaceId);
-				if (model !== undefined) {
-					yield* bots.fillMissingSystemBotModels(workspaceId, model);
-					yield* bots.fillMissingAssistantModels(workspaceId, model);
-				}
+				if (model === undefined) return;
+				yield* bots.fillMissingSystemBotModels(workspaceId, model);
+				if (earlier === undefined) yield* bots.fillMissingPersonalBotModels(workspaceId, model);
 			}),
 		);
 
