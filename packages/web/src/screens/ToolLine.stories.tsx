@@ -131,10 +131,7 @@ export const BuiltInTools = meta.story({
 	},
 });
 
-/**
- * FailedAmongSeveral: a call that failed among several to one tool source, so
- * the line summing them up is red, and, like a grey line, brightens on hover.
- */
+/** The group gives a failure count before the member opens the individual steps. */
 export const FailedAmongSeveral = meta.story({
 	args: {
 		message: {
@@ -155,7 +152,89 @@ export const FailedAmongSeveral = meta.story({
 	},
 	play: async ({ canvas, userEvent }) => {
 		await userEvent.click(canvas.getByRole("button", { name: "Worked for 3s" }));
-		await expect(await canvas.findByRole("button", { name: /3 steps/ })).toBeVisible();
+		const group = await canvas.findByRole("button", { name: /3 steps, 1 failed/ });
+		group.focus();
+		await userEvent.keyboard("{Enter}");
+		await expect(await canvas.findByRole("button", { name: /Read a file Failed/ })).toBeVisible();
+		await userEvent.keyboard(" ");
+		await expect(group).toHaveAttribute("aria-expanded", "false");
+	},
+});
+
+/** A refused call never ran, so only the other call counts as a failure. */
+export const RefusedAndFailed = meta.story({
+	args: {
+		markedConnectors: new Map([["wiki", { name: "Acme Wiki" }]]),
+		message: {
+			...message,
+			content: "",
+			parts: [
+				{
+					...call("35", "wiki__search", { query: "Changelog" }),
+					status: "failed",
+					output: null,
+					error: "The search timed out.",
+				},
+				{
+					...call("36", "wiki__publish", {}, { _tag: "ApprovalRefused", isRetryable: false }),
+					status: "failed",
+					error: "The tool wasn't run because the connector is off or its tool is set to Deny.",
+				},
+			],
+		},
+	},
+	play: async ({ canvas, userEvent }) => {
+		await userEvent.click(canvas.getByRole("button", { name: "Worked for 3s" }));
+		await userEvent.click(
+			await canvas.findByRole("button", { name: "Acme Wiki 2 steps, 1 denied, 1 failed" }),
+		);
+		await expect(canvas.getByRole("button", { name: /Search\s*Changelog Failed/ })).toBeVisible();
+		const refused = canvas.getByRole("button", { name: /Publish .*The tool wasn't run/ });
+		refused.focus();
+		await userEvent.keyboard("{Enter}");
+		await expect(await canvas.findByRole("figure", { name: "Error" })).toHaveTextContent(
+			"The tool wasn't run because the connector is off or its tool is set to Deny.",
+		);
+		await userEvent.keyboard(" ");
+		await expect(refused).toHaveAttribute("aria-expanded", "false");
+	},
+});
+
+/** A long result stays scrollable and its links stay usable at phone width. */
+export const LongResults = meta.story({
+	globals: { viewport: { value: "iphone12", isRotated: false } },
+	args: {
+		message: {
+			...message,
+			content: "",
+			parts: [
+				call(
+					"34",
+					"web_search",
+					{ query: "Postgres releases" },
+					{
+						results: Array.from({ length: 6 }, (_, index) => ({
+							title: `PostgreSQL ${18 - index} release notes`,
+							url: `https://www.postgresql.org/docs/release/${18 - index}.0/`,
+						})),
+					},
+				),
+			],
+		},
+	},
+	play: async ({ canvas, userEvent }) => {
+		await userEvent.click(canvas.getByRole("button", { name: "Worked for 3s" }));
+		await userEvent.click(await canvas.findByRole("button", { name: /Searched the web/ }));
+		const preview = await canvas.findByRole("region", { name: "Tool value" });
+		preview.focus();
+		await userEvent.tab();
+		await expect(canvas.getByRole("link", { name: /release\/18\.0/ })).toHaveFocus();
+		const more = canvas.getByRole("button", { name: "Show more" });
+		await userEvent.click(more);
+		await expect(more).toHaveAttribute("aria-expanded", "true");
+		await expect(canvas.queryByRole("region", { name: "Tool value" })).toBeNull();
+		await userEvent.click(canvas.getByRole("button", { name: "Show less" }));
+		await expect(more).toHaveAttribute("aria-expanded", "false");
 	},
 });
 

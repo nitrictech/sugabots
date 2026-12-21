@@ -161,28 +161,8 @@
 		"<p> classes": 4,
 		"<span> classes": 17
 	},
-	"packages/web/src/screens/ToolCallValue.tsx": {
-		"<a> classes": 2,
-		"<div> classes": 8,
-		"<dt> classes": 1,
-		"<li> classes": 2,
-		"<ol> classes": 3,
-		"<pre> classes": 3,
-		"<span> classes": 6
-	},
-	"packages/web/src/screens/ToolLine.tsx": {
-		"<code> classes": 2,
-		"<div> classes": 5,
-		"<figcaption> classes": 3,
-		"<p> classes": 8,
-		"<span> classes": 3
-	},
 	"packages/web/src/screens/TypingIndicator.tsx": {
 		"<div> classes": 1
-	},
-	"packages/web/src/screens/activity.tsx": {
-		"<div> classes": 7,
-		"<span> classes": 16
 	},
 	"packages/web/src/screens/connector-mark.tsx": {
 		"<span> classes": 14,

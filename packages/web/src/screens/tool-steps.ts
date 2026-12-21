@@ -378,7 +378,7 @@ export function toolLineText(
 			],
 			{ maxNamed: Number.POSITIVE_INFINITY },
 		);
-	const denied = (call: ToolCallPart) => call.approval?.status === "denied";
+	const denied = wasDenied;
 	const waiting = awaitsApproval;
 	// An allowed call is as good as running: its turn starts it a moment later.
 	const running = (call: ToolCallPart) =>
@@ -388,19 +388,26 @@ export function toolLineText(
 		(call.status === "completed" || call.status === "failed") && !denied(call);
 
 	const used = toolSources(finished);
-	const tail = calls.some(waiting)
-		? `waiting on ${toolSources(waiting)} approval`
-		: calls.some(running)
-			? `using ${toolSources(running)}`
-			: calls.some(denied)
-				? `${toolSources(denied)} denied`
-				: undefined;
-
-	if (!tail) {
+	let tail: string;
+	if (calls.some(waiting)) {
+		tail = `waiting on ${toolSources(waiting)} approval`;
+	} else if (calls.some(running)) {
+		tail = `using ${toolSources(running)}`;
+	} else if (calls.some(denied)) {
+		const refused = toolSources(denied);
+		if (refused === used) return `${used}, ${calls.filter(denied).length} denied`;
+		tail = `${refused} denied`;
+	} else {
 		const totalMs = calls.filter(finished).reduce((sum, call) => sum + measureDuration(call), 0);
 		return `Used ${used} for ${formatTotal(totalMs)}`;
 	}
 	return used ? `Used ${used}, ${tail}` : capitalise(tail);
+}
+
+/** Access can stop a call before it runs, even after a member has allowed it. */
+export function toolCallFailure(call: ToolCallPart): "denied" | "failed" | undefined {
+	if (wasDenied(call)) return "denied";
+	return call.status === "failed" ? "failed" : undefined;
 }
 
 function measureDuration(call: ToolCallPart): number {
@@ -442,6 +449,13 @@ export function describeNote(call: ToolCallPart): { text: string; failed: boolea
 	if (call.status === "running") return said("Running");
 	const count = resultCountIn(outputValue(call.output));
 	return count === undefined ? undefined : said(formatCount(count, "result", "results"));
+}
+
+function wasDenied(call: ToolCallPart): boolean {
+	return (
+		call.approval?.status === "denied" ||
+		(call.status === "failed" && asRecord(call.output)._tag === "ApprovalRefused")
+	);
 }
 
 /**

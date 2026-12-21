@@ -1,59 +1,40 @@
-import { Search } from "@nitric/suga-icons";
 import { expect } from "storybook/test";
 import preview from "#storybook/preview";
-import {
-	Activity,
-	ActivityCollapsible,
-	ActivityCollapsibleContent,
-	ActivityCollapsibleTrigger,
-	ActivityDescription,
-	ActivityIcon,
-	ActivityLine,
-	ActivityTitle,
-} from "./activity.tsx";
+import { ActivityCollapsible } from "./activity.tsx";
 
 const meta = preview.meta({
 	title: "Product/Activity",
-	component: Activity,
+	component: ActivityCollapsible,
 	tags: ["ai-generated"],
+	args: {
+		summary: "Searched for release notes",
+		children: "Linear's changelog, its blog, and a forum thread about the release.",
+	},
 });
 
-/**
- * Lines shows a turn's steps: one still running, one that failed, and one that
- * opens onto what it found.
- */
+/** A completed step can be opened from the keyboard. */
 export const Lines = meta.story({
-	render: () => (
-		<div className="w-96 p-4">
-			<Activity>
-				<ActivityLine status="running">
-					<ActivityTitle>Searching the web</ActivityTitle>
-				</ActivityLine>
-				<ActivityLine status="error">
-					<ActivityTitle>Read linear.app/changelog</ActivityTitle>
-					<ActivityDescription>Failed</ActivityDescription>
-				</ActivityLine>
-				<ActivityCollapsible>
-					<ActivityCollapsibleTrigger>
-						<ActivityLine>
-							<ActivityIcon>
-								<Search />
-							</ActivityIcon>
-							<ActivityTitle>Searched for release notes</ActivityTitle>
-							<ActivityDescription>3 results</ActivityDescription>
-						</ActivityLine>
-					</ActivityCollapsibleTrigger>
-					<ActivityCollapsibleContent>
-						Linear's changelog, its blog, and a forum thread about the release.
-					</ActivityCollapsibleContent>
-				</ActivityCollapsible>
-			</Activity>
-		</div>
-	),
 	play: async ({ canvas, userEvent }) => {
-		const trigger = canvas.getByRole("button", { name: /Searched for release notes/ });
-		await userEvent.click(trigger);
+		const trigger = canvas.getByRole("button", {
+			name: "Searched for release notes",
+			expanded: false,
+		});
+		trigger.focus();
+		await userEvent.keyboard("{Enter}");
 		await expect(trigger).toHaveAttribute("aria-expanded", "true");
-		await expect(canvas.getByText(/a forum thread about the release/)).toBeVisible();
+		await expect(await canvas.findByText(/a forum thread about the release/)).toBeVisible();
+	},
+});
+
+/** The member can close a group while the bot is still working on it. */
+export const Current = meta.story({
+	args: { current: true, summary: "Using Files", children: "Reading the release checklist" },
+	play: async ({ canvas, userEvent }) => {
+		const trigger = canvas.getByRole("button", { name: "Using Files", expanded: true });
+		await expect(canvas.getByText("Reading the release checklist")).toBeVisible();
+		trigger.focus();
+		await userEvent.keyboard(" ");
+		await expect(trigger).toHaveAttribute("aria-expanded", "false");
+		await expect(trigger).toHaveFocus();
 	},
 });

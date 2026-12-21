@@ -5,18 +5,20 @@ import { useId, useState } from "react";
 import type { MarkedConnector } from "@/lib/connectors.ts";
 import { useNow } from "@/lib/now.ts";
 import { BUILT_IN_HANDLE, splitToolKey } from "@/lib/tool-names.ts";
-import {
-	Activity,
-	ActivityCollapsible,
-	ActivityCollapsibleContent,
-	ActivityCollapsibleTrigger,
-	ActivityDescription,
-	ActivityIcon,
-	ActivityLine,
-	ActivityTitle,
-} from "@/screens/activity.tsx";
+import { ActivityCollapsible } from "@/screens/activity.tsx";
 import { ConnectorMark } from "@/screens/connector-mark.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
+import {
+	Collapsible,
+	CollapsibleContent,
+	CollapsibleTrigger,
+} from "@/ui/primitives/collapsible.tsx";
+import { Row, Stack } from "@/ui/primitives/layout.tsx";
+import { Separator } from "@/ui/primitives/separator.tsx";
+import { Spinner } from "@/ui/primitives/spinner.tsx";
+import { StatusBadge } from "@/ui/primitives/status.tsx";
+import { Surface } from "@/ui/primitives/surface.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
 import { ToolCallValue } from "./ToolCallValue.tsx";
 import { awaitsApproval, formatElapsed } from "./tool-activity.ts";
 import {
@@ -25,11 +27,12 @@ import {
 	describeToolSource,
 	stepDetails,
 	stepIcon,
+	toolCallFailure,
 	toolLineText,
 	toolStepRuns,
 } from "./tool-steps.ts";
 
-/** A labelled part of a call: its input, its output or its error. */
+/** A call's input or error, with a visible label. */
 function DetailBlock({
 	label,
 	value,
@@ -44,8 +47,10 @@ function DetailBlock({
 	const labelId = useId();
 	return (
 		<figure aria-labelledby={labelId} className="m-0 flex min-w-0 flex-col gap-1">
-			<figcaption id={labelId} className="font-medium text-xs text-muted-foreground">
-				{label}
+			<figcaption id={labelId}>
+				<Text weight="medium" size="xs" tone="muted">
+					{label}
+				</Text>
 			</figcaption>
 			<ToolCallValue value={value} otherArguments={otherArguments} failed={failed} />
 		</figure>
@@ -58,7 +63,7 @@ function DetailBlock({
  * lists what the bot did on the way, step by step: what it thought, which
  * opens to the whole thought; what it said it was doing; then a line for each
  * tool source it used, which opens to its calls, each of which opens to what
- * came back. Every level sits flush with the one above.
+ * came back.
  */
 export function WorkedFor({
 	message,
@@ -72,8 +77,6 @@ export function WorkedFor({
 	fileNames: ReadonlyMap<string, string>;
 	className?: string;
 }) {
-	// Open while the bot works, so its steps show as it takes them; shut once it is done, unless toggled.
-	const [toggled, setToggled] = useState<boolean>();
 	// A reply stopped on a call someone has to approve isn't being worked on.
 	const waiting = message.parts.some((part) => part.type === "tool_call" && awaitsApproval(part));
 	const working = message.status === "writing" && !waiting;
@@ -88,106 +91,96 @@ export function WorkedFor({
 		thoughts
 			.filter((thought) => thought.step === step)
 			.map((thought) => <Thought key={`thought@${thought.step}`} text={thought.text} />);
-	// With no time or calls to tell, there is nothing to open: its thoughts stand on their own.
-	if (!label) {
-		if (thoughts.length === 0) return null;
-		return (
-			<Activity className={cn("border-border border-b pb-2.5", className)}>
-				{thoughts.map((thought) => (
+	if (!label && thoughts.length === 0) return null;
+
+	const summary = (
+		<>
+			{working && <Spinner aria-hidden />}
+			<Text size="sm" tone="muted" weight="normal" tabularNumbers className="truncate">
+				{label}
+			</Text>
+		</>
+	);
+
+	// Each thought comes before its calls. The last step often has no calls.
+	const steps = (
+		<Stack gap={1}>
+			{runs.flatMap((run, index) => {
+				const sections = byToolSource(run.calls);
+				return [
+					...thoughtFor(index),
+					run.narration && (
+						<Text
+							as="p"
+							key={`narration@${run.calls[0]?.id}`}
+							size="sm"
+							leading="relaxed"
+							className="wrap-anywhere"
+						>
+							{run.narration}
+						</Text>
+					),
+					...sections.map((section, sectionIndex) => (
+						<ToolSourceSection
+							key={`steps@${section[0]?.id}`}
+							calls={section}
+							markedConnectors={markedConnectors}
+							fileNames={fileNames}
+							current={working && index === runs.length - 1 && sectionIndex === sections.length - 1}
+						/>
+					)),
+				];
+			})}
+			{thoughts
+				.filter((thought) => thought.step >= runs.length)
+				.map((thought) => (
 					<Thought key={`thought@${thought.step}`} text={thought.text} />
 				))}
-			</Activity>
-		);
-	}
-	// A step's thought comes before the calls it made; a step that made none, as the last
-	// usually doesn't, thought after them all.
-	const laterThoughts = thoughts
-		.filter((thought) => thought.step >= runs.length)
-		.map((thought) => <Thought key={`thought@${thought.step}`} text={thought.text} />);
-	const line = (
-		<ActivityLine status={working ? "running" : undefined}>
-			<ActivityTitle className="tabular-nums">{label}</ActivityTitle>
-		</ActivityLine>
+		</Stack>
 	);
 	return (
-		<Activity className={cn("border-border border-b pb-2.5", className)}>
-			{calls.length === 0 && thoughts.length === 0 ? (
-				line
+		<Stack gap={2} className={cn("w-full min-w-0", className)}>
+			{!label ? (
+				steps
+			) : calls.length === 0 && thoughts.length === 0 ? (
+				<Row gap={2}>{summary}</Row>
 			) : (
-				<ActivityCollapsible open={toggled ?? working} onOpenChange={setToggled}>
-					<ActivityCollapsibleTrigger>{line}</ActivityCollapsibleTrigger>
-					<ActivityCollapsibleContent className={FLUSH}>
-						<Activity>
-							{runs.flatMap((run, index) => {
-								const sections = byToolSource(run.calls);
-								return [
-									...thoughtFor(index),
-									run.narration && (
-										<p
-											key={`narration@${run.calls[0]?.id}`}
-											className="m-0 text-foreground text-sm leading-relaxed"
-										>
-											{run.narration}
-										</p>
-									),
-									...sections.map((section, sectionIndex) => (
-										<ToolSourceSection
-											key={`steps@${section[0]?.id}`}
-											calls={section}
-											markedConnectors={markedConnectors}
-											fileNames={fileNames}
-											current={
-												working && index === runs.length - 1 && sectionIndex === sections.length - 1
-											}
-										/>
-									)),
-								];
-							})}
-							{laterThoughts}
-						</Activity>
-					</ActivityCollapsibleContent>
+				<ActivityCollapsible current={working} summary={summary}>
+					{steps}
 				</ActivityCollapsible>
 			)}
-		</Activity>
+			<Separator />
+		</Stack>
 	);
 }
 
-/**
- * One step's thought, in a reply's work: shut, a brain and its first line,
- * cut short; opened, "Thought" over the whole of it.
- */
+/** A thought opens from its first line to the full text, keeping focus on the same button. */
 function Thought({ text }: { text: string }) {
-	const [open, setOpen] = useState(false);
 	const firstLine = text.trim().split("\n", 1)[0];
 	return (
-		<ActivityCollapsible open={open} onOpenChange={setOpen}>
-			<ActivityCollapsibleTrigger>
-				<ActivityLine>
-					<ActivityIcon>
-						<Brain />
-					</ActivityIcon>
-					<ActivityTitle>
+		<ActivityCollapsible
+			summary={(open) => (
+				<>
+					<Brain aria-hidden />
+					<Text tone="muted" weight="normal" align="start" className="flex-1 truncate">
 						{open ? (
 							"Thought"
 						) : (
 							<>
-								{/* Read as what it is, not only as its first words. */}
 								<span className="sr-only">Thought: </span>
 								{firstLine}
 							</>
 						)}
-					</ActivityTitle>
-				</ActivityLine>
-			</ActivityCollapsibleTrigger>
-			<ActivityCollapsibleContent className={cn(FLUSH, "text-foreground text-sm")}>
-				<p className="m-0 whitespace-pre-wrap">{text}</p>
-			</ActivityCollapsibleContent>
+					</Text>
+				</>
+			)}
+		>
+			<Text as="p" size="sm" leading="relaxed" className="wrap-anywhere whitespace-pre-wrap">
+				{text}
+			</Text>
 		</ActivityCollapsible>
 	);
 }
-
-/** What a collapsible's contents lose of `Activity`'s indent and rule, so each level sits flush with the one above. */
-const FLUSH = "ml-0 border-l-0 pl-0 pr-0";
 
 /**
  * The work line's words. A reply with no `finishedAt` has no time to give, so
@@ -246,28 +239,45 @@ function ToolSourceSection({
 	/** The calls the bot is making now, open so the running one shows. */
 	current: boolean;
 }) {
-	const [toggled, setToggled] = useState<boolean>();
 	const first = calls[0];
 	if (!first) return null;
 	if (calls.length === 1)
 		return <CallLine call={first} markedConnectors={markedConnectors} fileNames={fileNames} />;
-	const failed = calls.some((call) => call.status === "failed");
+	const connector = markedConnectors.get(splitToolKey(first.tool).handle);
+	const failures = calls.map(toolCallFailure);
+	const failed = failures.filter((reason) => reason === "failed").length;
+	const denied = failures.filter((reason) => reason === "denied").length;
+	const running = calls.some((call) => call.status === "running");
+	const showDeniedCount =
+		denied > 0 && !running && !calls.some((call) => call.status === "awaiting_approval");
 	return (
-		<ActivityCollapsible open={toggled ?? current} onOpenChange={setToggled}>
-			<ActivityCollapsibleTrigger>
-				<ActivityLine status={lineStatus(calls)}>
-					<CallMark
-						call={first}
-						connector={markedConnectors.get(splitToolKey(first.tool).handle)}
-					/>
-					<ActivityTitle>{toolLineText(calls, markedConnectors)}</ActivityTitle>
-					<ActivityDescription className={failed ? "text-destructive" : undefined}>
-						{calls.length} steps
-					</ActivityDescription>
-				</ActivityLine>
-			</ActivityCollapsibleTrigger>
-			<ActivityCollapsibleContent className={FLUSH}>
-				<Activity className="scrollbar-on-hover max-h-80 overflow-y-auto overscroll-contain">
+		<ActivityCollapsible
+			current={current}
+			mark={<CallMark call={first} connector={connector} />}
+			summary={
+				<>
+					<Text align="start" className="min-w-0 flex-1">
+						<Text weight="medium" className="block truncate">
+							{showDeniedCount
+								? describeToolSource(first, connector)
+								: toolLineText(calls, markedConnectors)}
+						</Text>
+						<Text size="xs" tone="muted" tabularNumbers className="mt-0.5 block">
+							{calls.length} steps
+							{showDeniedCount && `, ${denied} denied`}
+							{failed > 0 && (
+								<Text tone="destructive" weight="medium">
+									, {failed} failed
+								</Text>
+							)}
+						</Text>
+					</Text>
+					{running && <Spinner aria-hidden />}
+				</>
+			}
+		>
+			<div className="max-h-80 overflow-y-auto overscroll-contain py-1 ps-3 pe-1">
+				<Stack gap={1}>
 					{calls.map((call) => (
 						<CallLine
 							key={call.id}
@@ -276,40 +286,25 @@ function ToolSourceSection({
 							fileNames={fileNames}
 						/>
 					))}
-				</Activity>
-			</ActivityCollapsibleContent>
+				</Stack>
+			</div>
 		</ActivityCollapsible>
 	);
 }
 
-/** How a line for `calls` reads: shimmering while one runs, red once one has failed. */
-function lineStatus(calls: readonly ToolCallPart[]): "running" | "error" | undefined {
-	if (calls.some((call) => call.status === "running")) return "running";
-	if (calls.some((call) => call.status === "failed")) return "error";
-	return undefined;
-}
-
-/** A call's tool source's mark, or a tool's for one built into every bot. */
+/** The tool source's mark, or the icon of a tool built into every bot. */
 function CallMark({ call, connector }: { call: ToolCallPart; connector?: MarkedConnector }) {
+	if (splitToolKey(call.tool).handle === BUILT_IN_HANDLE) {
+		const Icon = stepIcon(call);
+		return <Icon aria-hidden className="mt-1 size-4 shrink-0" />;
+	}
 	return (
-		<ActivityIcon>
-			{splitToolKey(call.tool).handle === BUILT_IN_HANDLE ? (
-				<BuiltInToolIcon call={call} />
-			) : (
-				<ConnectorMark
-					markId={connector?.markId}
-					name={describeToolSource(call, connector)}
-					size="xs"
-				/>
-			)}
-		</ActivityIcon>
+		<ConnectorMark
+			markId={connector?.markId}
+			name={describeToolSource(call, connector)}
+			size="md"
+		/>
 	);
-}
-
-/** One of the product's own tools, by what it does. */
-function BuiltInToolIcon({ call }: { call: ToolCallPart }) {
-	const Icon = stepIcon(call);
-	return <Icon />;
 }
 
 /** One call: its mark, what it did to what, and how it went; opened, what came back. */
@@ -327,64 +322,101 @@ function CallLine({
 	const { action, subject } = describeStep(call, fileNames);
 	const note = describeNote(call);
 	const details = stepDetails(call);
+	// An explicit decision already has a note naming the member who denied it.
+	const failure = call.approval?.status === "denied" ? undefined : toolCallFailure(call);
+	const error = call.error ?? (failure === "denied" ? "Access denied" : undefined);
+	// Move the whole approval or refusal into the panel when it opens.
+	const detailNote = !failure && (note?.failed || call.approval) ? note : undefined;
 	return (
-		<ActivityCollapsible>
-			<ActivityCollapsibleTrigger>
-				<ActivityLine status={lineStatus([call])}>
-					<CallMark call={call} connector={connector} />
-					<ActivityTitle>
-						{action}
-						{subject && (
-							<span
-								title={subject.text}
-								className={cn("text-muted-foreground", subject.asCode && "font-mono")}
+		<ActivityCollapsible
+			mark={<CallMark call={call} connector={connector} />}
+			summary={(open) => (
+				<>
+					<Text align="start" className="min-w-0 flex-1">
+						<Text weight="medium" className="block truncate">
+							{action}
+							{subject && (
+								<Text tone="muted" weight="normal" size={subject.asCode ? "xs" : undefined}>
+									{" "}
+									<span title={subject.text}>
+										{subject.asCode ? <code>{subject.text}</code> : subject.text}
+									</span>
+								</Text>
+							)}
+						</Text>
+						{failure === "denied" && !open && (
+							<Text
+								tone="destructive"
+								size="xs"
+								weight="normal"
+								className="mt-1 block wrap-anywhere"
 							>
-								{" "}
-								{subject.text}
-							</span>
+								{error}
+							</Text>
 						)}
-					</ActivityTitle>
-					{note && (
-						<ActivityDescription
-							title={note.text}
-							className={cn("max-w-2/5 truncate", note.failed && "text-destructive")}
-						>
-							{note.text}
-						</ActivityDescription>
+					</Text>
+					{call.status === "running" && <Spinner aria-hidden />}
+					{failure === "failed" ? (
+						<StatusBadge tone="failed">
+							<span title={call.error ?? undefined}>Failed</span>
+						</StatusBadge>
+					) : (
+						!failure &&
+						note &&
+						!(open && detailNote) && (
+							<Text
+								tone={note.failed ? "destructive" : "muted"}
+								size="xs"
+								tabularNumbers
+								className="max-w-2/5 self-center truncate"
+							>
+								<span title={note.text}>{note.text}</span>
+							</Text>
+						)
 					)}
-				</ActivityLine>
-			</ActivityCollapsibleTrigger>
-			<ActivityCollapsibleContent className={FLUSH}>
-				<div className="flex min-w-0 flex-col gap-2.5 rounded-xl border border-border bg-muted px-3.5 py-3 text-xs">
-					{call.error ? (
-						<DetailBlock label="Error" value={call.error} failed />
+				</>
+			)}
+		>
+			<Surface variant="card" padding={3}>
+				<Stack gap={2}>
+					{detailNote && (
+						<Text
+							as="p"
+							size="sm"
+							tone={detailNote.failed ? "destructive" : "muted"}
+							className="wrap-anywhere"
+						>
+							{detailNote.text}
+						</Text>
+					)}
+					{error ? (
+						<DetailBlock label="Error" value={error} failed />
 					) : details.output !== undefined ? (
 						<>
 							<ToolCallValue value={details.output} />
 							{details.outputCut && (
-								<p className="m-0 text-xs text-muted-foreground">{details.outputCut}</p>
+								<Text as="p" size="xs" tone="muted">
+									{details.outputCut}
+								</Text>
 							)}
 						</>
 					) : (
-						<p className="m-0 text-muted-foreground">
+						<Text as="p" size="sm" tone="muted">
 							{call.status === "running" ? "Still running" : "Nothing came back"}
-						</p>
+						</Text>
 					)}
-					<Button
-						variant="ghost"
-						size="xs"
-						aria-expanded={inputShown}
-						onClick={() => setInputShown(!inputShown)}
-						className="self-start"
-					>
-						{inputShown ? "Hide input" : "Show input"}
-					</Button>
-					{inputShown && (
-						<>
-							<p className="m-0 flex items-baseline gap-1.5 text-xs text-muted-foreground">
-								<span className="font-medium">Tool</span>
-								<code className="font-mono text-foreground">{call.tool}</code>
-							</p>
+					<Collapsible open={inputShown} onOpenChange={setInputShown}>
+						<Row gap={2} wrap>
+							<CollapsibleTrigger render={<Button variant="outline" size="sm" />}>
+								{inputShown ? "Hide input" : "Show input"}
+							</CollapsibleTrigger>
+							{inputShown && (
+								<Text tone="muted" size="xs" className="wrap-anywhere">
+									Tool <code>{call.tool}</code>
+								</Text>
+							)}
+						</Row>
+						<CollapsibleContent className="mt-2">
 							{details.input !== undefined && (
 								<DetailBlock
 									label="Input"
@@ -392,10 +424,10 @@ function CallLine({
 									otherArguments={details.otherArguments}
 								/>
 							)}
-						</>
-					)}
-				</div>
-			</ActivityCollapsibleContent>
+						</CollapsibleContent>
+					</Collapsible>
+				</Stack>
+			</Surface>
 		</ActivityCollapsible>
 	);
 }
