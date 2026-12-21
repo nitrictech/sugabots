@@ -14,6 +14,7 @@ import { growthDesk } from "@/shell/story-fixtures.test-support.ts";
 import { Button } from "@/ui/primitives/button.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { Row } from "@/ui/primitives/layout.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
 import { FloatingMenu, MenuDivider } from "./floating-menu.tsx";
 
 /** The least room `FloatingMenu` keeps from the window's edges, which these stories check it keeps. */
@@ -26,31 +27,32 @@ const NEAR_RIGHT_EDGE_PX = 48;
 function SelectedTextTools() {
 	return (
 		<>
-			<Button variant="ghost" size="sm">
-				<BotAvatar {...growthDesk} size={16} />
-				Edit with bot
-			</Button>
-			<MenuDivider />
-			<Button variant="ghost" size="sm" aria-label="Text style, now Text">
-				<Type aria-hidden />
-				Text
-				<ChevronDown aria-hidden />
-			</Button>
-			<Row gap={0.5}>
-				<IconButton label="Bold" shape="square" side="top">
+			<Row gap={1} className="min-w-0 grow">
+				<Button variant="secondary" className="grow">
+					<BotAvatar {...growthDesk} size={16} />
+					Edit with bot
+				</Button>
+				<Button variant="ghost" className="min-w-0 grow shrink" aria-label="Text style, now Text">
+					<Type aria-hidden />
+					<Text className="truncate">Text</Text>
+					<ChevronDown aria-hidden />
+				</Button>
+			</Row>
+			<Row gap={0.5} className="grow">
+				<IconButton label="Bold" size="icon" shape="square" side="top" className="grow">
 					<Bold aria-hidden />
 				</IconButton>
-				<IconButton label="Italic" shape="square" side="top">
+				<IconButton label="Italic" size="icon" shape="square" side="top" className="grow">
 					<Italic aria-hidden />
 				</IconButton>
-				<IconButton label="Underline" shape="square" side="top">
+				<IconButton label="Underline" size="icon" shape="square" side="top" className="grow">
 					<Underline aria-hidden />
 				</IconButton>
-				<IconButton label="Strikethrough" shape="square" side="top">
+				<IconButton label="Strikethrough" size="icon" shape="square" side="top" className="grow">
 					<Strikethrough aria-hidden />
 				</IconButton>
 				<MenuDivider />
-				<IconButton label="Link" shape="square" side="top">
+				<IconButton label="Link" size="icon" shape="square" side="top" className="grow">
 					<Link2 aria-hidden />
 				</IconButton>
 			</Row>

@@ -1,7 +1,9 @@
 import type { HocuspocusProvider } from "@hocuspocus/provider";
 import {
+	ArrowRight,
 	ArrowUp,
 	Bold,
+	Check,
 	ChevronDown,
 	type IconComponent,
 	Italic,
@@ -52,12 +54,12 @@ import {
 } from "@/ui/primitives/dropdown-menu.tsx";
 import { FieldError } from "@/ui/primitives/field.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
-import { InputGroup, InputGroupAddon, InputGroupTextarea } from "@/ui/primitives/input-group.tsx";
 import { Label } from "@/ui/primitives/label.tsx";
 import { Row, Stack } from "@/ui/primitives/layout.tsx";
 import { NativeSelect, NativeSelectOption } from "@/ui/primitives/native-select.tsx";
 import { OverflowFade } from "@/ui/primitives/overflow-fade.tsx";
 import { Surface } from "@/ui/primitives/surface.tsx";
+import { Textarea } from "@/ui/primitives/textarea.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/primitives/tooltip.tsx";
 import { Text } from "@/ui/primitives/typography.tsx";
 import { EditSubmissionStatus } from "./EditSubmissionStatus.tsx";
@@ -291,26 +293,25 @@ export function SuggestionCard({
 	onUndo: () => void;
 }) {
 	const { name: authorName, avatar } = useContext(SuggestionAuthor)(suggestion.by);
-	const mark = avatar ? <BotAvatar {...avatar} size={20} /> : <PencilLine aria-hidden />;
+	const mark = avatar ? (
+		<BotAvatar {...avatar} size={20} className="shrink-0" />
+	) : (
+		<PencilLine aria-hidden className="shrink-0" />
+	);
 	const settle = <SettleButtons onAccept={onAccept} onUndo={onUndo} />;
 	const label = `Suggestion from ${authorName}`;
-	const author = (
-		<Text size="xs" weight="medium" className="truncate">
-			{authorName}
-		</Text>
-	);
+	const sentence = <SuggestionSentence suggestion={suggestion} authorName={authorName} />;
 	if (shape === "card") {
 		return (
 			<Surface variant="card" padding={3} role="group" aria-label={label} className="w-64">
-				<Stack gap={1.5}>
-					<Row gap={2}>
+				<Stack gap={3}>
+					<Row gap={2} align="start">
 						{mark}
-						{author}
+						<Text as="div" size="sm" className="min-w-0 wrap-anywhere">
+							<OverflowFade lines={2}>{sentence}</OverflowFade>
+						</Text>
 					</Row>
-					<Text as="div" size="xs" className="wrap-anywhere">
-						<OverflowFade lines={2}>{changeInWords(suggestion)}</OverflowFade>
-					</Text>
-					<Row justify="end" gap={2}>
+					<Row justify="end" gap={1}>
 						{settle}
 					</Row>
 				</Stack>
@@ -328,15 +329,30 @@ export function SuggestionCard({
 			aria-label={label}
 			className="@container"
 		>
-			<Row gap={2}>
-				<span className="hidden shrink-0 @xs:flex">{mark}</span>
-				<Stack className="min-w-0 flex-1">
-					{author}
-					<Text size="xs" className="truncate">
-						{removes && adds && !slides && !design
-							? `“${removes}” to “${adds}”`
-							: changeInWords(suggestion)}
+			<Row gap={1}>
+				<span className="mr-1 hidden shrink-0 @2xs:flex">{mark}</span>
+				<Text size="sm" className="min-w-0 flex-1 truncate @max-md:sr-only">
+					{sentence}
+				</Text>
+				<Stack aria-hidden className="min-w-0 flex-1 @md:hidden">
+					<Text size="xs" tone="muted" className="truncate">
+						{authorName}
 					</Text>
+					{removes && adds && !slides && !design ? (
+						<Row gap={1}>
+							<Text size="sm" className="max-w-1/2 truncate">
+								{removes}
+							</Text>
+							<ArrowRight aria-hidden className="shrink-0" />
+							<Text size="sm" weight="medium" className="truncate">
+								{adds}
+							</Text>
+						</Row>
+					) : (
+						<Text size="sm" className="truncate">
+							{changeInWords(suggestion)}
+						</Text>
+					)}
 				</Stack>
 				{settle}
 			</Row>
@@ -348,10 +364,11 @@ export function SuggestionCard({
 export function SettleButtons({ onAccept, onUndo }: { onAccept: () => void; onUndo: () => void }) {
 	return (
 		<>
-			<Button variant="outline" size="sm" onClick={onUndo}>
+			<Button variant="ghost" size="sm" onClick={onUndo}>
 				Undo
 			</Button>
-			<Button size="sm" onClick={onAccept}>
+			<Button variant="outline" size="sm" onClick={onAccept}>
+				<Check aria-hidden data-icon="inline-start" />
 				Accept
 			</Button>
 		</>
@@ -484,22 +501,23 @@ function SelectionMenu({
 				/>
 			) : (
 				<>
-					{editWith && (
-						<>
+					<Row gap={1} className="min-w-0 grow">
+						{editWith && (
 							<Tooltip>
 								<TooltipTrigger
-									render={<Button variant="ghost" size="sm" onClick={editWith.onStart} />}
+									render={
+										<Button variant="secondary" className="grow" onClick={editWith.onStart} />
+									}
 								>
 									<BotAvatar {...editWith.bot} size={16} />
 									Edit with bot
 								</TooltipTrigger>
 								<TooltipContent>Ask {editWith.bot.name}</TooltipContent>
 							</Tooltip>
-							<MenuDivider />
-						</>
-					)}
-					<BlockKindPicker editor={editor} onOpenChange={onHold} />
-					<Row gap={0.5}>
+						)}
+						<BlockKindPicker editor={editor} onOpenChange={onHold} />
+					</Row>
+					<Row gap={0.5} className="grow">
 						<FormatButton editor={editor} label="Bold" Icon={Bold} mark="bold" />
 						<FormatButton editor={editor} label="Italic" Icon={Italic} mark="italic" />
 						<FormatButton editor={editor} label="Underline" Icon={Underline} mark="underline" />
@@ -525,7 +543,15 @@ function LinkButton({ editor, onClick }: { editor: Editor; onClick: () => void }
 		selector: ({ editor: current }) => current.isActive("link"),
 	});
 	return (
-		<IconButton label="Link" shape="square" side="top" aria-pressed={linked} onClick={onClick}>
+		<IconButton
+			label="Link"
+			size="icon"
+			shape="square"
+			side="top"
+			className="grow"
+			aria-pressed={linked}
+			onClick={onClick}
+		>
 			<Link2 aria-hidden />
 		</IconButton>
 	);
@@ -556,17 +582,17 @@ function BlockKindPicker({
 					render={
 						<DropdownMenuTrigger
 							aria-label={`Text style, now ${shown.label}`}
-							render={<Button variant="ghost" size="sm" />}
+							render={<Button variant="ghost" className="min-w-0 grow shrink" />}
 						/>
 					}
 				>
 					<shown.Icon aria-hidden />
-					{shown.label}
+					<Text className="truncate">{shown.label}</Text>
 					<ChevronDown aria-hidden />
 				</TooltipTrigger>
 				<TooltipContent>Text style</TooltipContent>
 			</Tooltip>
-			<DropdownMenuContent className="w-auto min-w-56">
+			<DropdownMenuContent className="w-auto min-w-56" side="top">
 				<DropdownMenuGroup>
 					<DropdownMenuLabel>Turn into</DropdownMenuLabel>
 					<DropdownMenuRadioGroup value={current}>
@@ -607,7 +633,15 @@ function FormatButton({
 	});
 	const toggle = () => editor.chain().focus().toggleMark(mark).run();
 	return (
-		<IconButton label={label} shape="square" side="top" aria-pressed={active} onClick={toggle}>
+		<IconButton
+			label={label}
+			size="icon"
+			shape="square"
+			side="top"
+			className="grow"
+			aria-pressed={active}
+			onClick={toggle}
+		>
 			<Icon aria-hidden />
 		</IconButton>
 	);
@@ -870,10 +904,19 @@ function AskBox({
 	const newChatProject = chatId === null && bot.projectName;
 	const hintId = useId();
 	const feedbackId = useId();
-	// The member clicked to open this box, so typing goes here.
 	const field = useRef<HTMLTextAreaElement>(null);
-	useEffect(() => field.current?.focus(), []);
 	const box = useRef<HTMLFormElement>(null);
+	useEffect(() => {
+		const form = box.current;
+		if (!form) return;
+		field.current?.focus({ preventScroll: true });
+		// Near the foot of the page, focusing just the field can leave Send or an error out of view.
+		const resized = new ResizeObserver(() => {
+			form.scrollIntoView({ block: "nearest", inline: "nearest" });
+		});
+		resized.observe(form);
+		return () => resized.disconnect();
+	}, []);
 	useEffect(() => {
 		const pressed = (event: PointerEvent) => {
 			if (event.target instanceof Element && !box.current?.contains(event.target)) {
@@ -897,20 +940,20 @@ function AskBox({
 				right: ASK_BOX_MARGIN_PX,
 				maxWidth: ASK_BOX_WIDTH_PX,
 			}}
-			className="absolute z-10"
+			className="absolute z-10 scroll-mb-2"
 			onSubmit={(event) => {
 				event.preventDefault();
 				send();
 			}}
 			onKeyDown={(event) => {
-				if (event.key !== "Escape") return;
+				if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
 				event.preventDefault();
 				event.stopPropagation();
 				onCancel();
 			}}
 		>
-			<Surface variant="floating" border radius="xl" padding={2}>
-				<Stack gap={2}>
+			<Surface variant="floating" border radius="xl" padding={3}>
+				<Stack gap={3}>
 					{bot.chats && (
 						<FileChatDestination chats={bot.chats} chatId={chatId} onChange={selectChat} />
 					)}
@@ -919,47 +962,35 @@ function AskBox({
 							Sending starts a chat in {newChatProject}.
 						</Text>
 					)}
-					<Row gap={2} align="stretch" className="max-h-40">
-						<InputGroup className="flex-1">
-							<InputGroupTextarea
-								ref={field}
-								rows={1}
-								className="min-w-0 self-stretch"
-								aria-label={`What ${bot.name} should ${writing ? "write" : "change"}`}
-								placeholder={`Tell ${bot.name} what to ${writing ? "write" : "change"}`}
-								aria-invalid={!!notSent}
-								aria-describedby={notSent ? feedbackId : newChatProject ? hintId : undefined}
-								value={instruction}
-								onChange={(event) => setInstruction(event.target.value)}
-								onKeyDown={(event) => {
-									if (event.key === "Enter" && !event.shiftKey) {
-										event.preventDefault();
-										send();
-									}
-								}}
-							/>
-							<InputGroupAddon>
-								<BotAvatar {...bot} size={16} />
-							</InputGroupAddon>
-						</InputGroup>
-						<Tooltip>
-							<TooltipTrigger
-								render={
-									<Button
-										type="submit"
-										size="icon"
-										className="self-center"
-										aria-label={sendLabel}
-										disabled={unsendable}
-									/>
+					<Stack gap={3} className="max-h-52">
+						<Textarea
+							ref={field}
+							rows={2}
+							aria-label={`What ${bot.name} should ${writing ? "write" : "change"}`}
+							placeholder={writing ? "What should the bot write?" : "What should change?"}
+							aria-invalid={!!notSent}
+							aria-describedby={notSent ? feedbackId : newChatProject ? hintId : undefined}
+							value={instruction}
+							onChange={(event) => setInstruction(event.target.value)}
+							onKeyDown={(event) => {
+								if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+									event.preventDefault();
+									send();
 								}
-							>
-								<ArrowUp aria-hidden />
-							</TooltipTrigger>
-							<TooltipContent>{sendLabel}</TooltipContent>
-						</Tooltip>
-					</Row>
-					<FieldError id={feedbackId}>{notSent}</FieldError>
+							}}
+						/>
+						<FieldError id={feedbackId}>{notSent}</FieldError>
+						<Row gap={2} className="shrink-0">
+							<BotAvatar {...bot} size={20} className="shrink-0" />
+							<Text size="sm" weight="medium" className="min-w-0 flex-1 truncate">
+								{bot.name}
+							</Text>
+							<Button type="submit" aria-label={sendLabel} disabled={unsendable}>
+								Send
+								<ArrowUp aria-hidden data-icon="inline-end" />
+							</Button>
+						</Row>
+					</Stack>
 				</Stack>
 			</Surface>
 		</form>
@@ -967,7 +998,7 @@ function AskBox({
 }
 
 /** The widest the request box gets and the space it keeps from the page's edges. */
-const ASK_BOX_WIDTH_PX = 320;
+const ASK_BOX_WIDTH_PX = 384;
 const ASK_BOX_MARGIN_PX = 16;
 
 /**
