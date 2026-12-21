@@ -37,7 +37,7 @@ const meta = preview.meta({
 		msw.use(
 			...appHandlers(),
 			http.post(
-				`${import.meta.env.VITE_API_URL}/projects/:projectId/chat-attachments`,
+				`${import.meta.env.VITE_API_URL}/projects/:projectId/uploads`,
 				async ({ request }) => {
 					const url = new URL(request.url);
 					const name = url.searchParams.get("name");
@@ -56,7 +56,7 @@ const meta = preview.meta({
 				},
 			),
 			http.delete(
-				`${import.meta.env.VITE_API_URL}/projects/:projectId/chat-attachments/:fileId`,
+				`${import.meta.env.VITE_API_URL}/projects/:projectId/uploads/:fileId`,
 				() => new HttpResponse(null, { status: 204 }),
 			),
 		);

@@ -556,7 +556,7 @@ describe("a project's new chat", () => {
 			const start = screen.getByRole("button", { name: "Start chat" });
 			expect(start.hasAttribute("disabled")).toBe(true);
 			expect(send).not.toHaveBeenCalled();
-			expect(FakeRequest.made[0]?.url).toContain(`/projects/${project.id}/chat-attachments`);
+			expect(FakeRequest.made[0]?.url).toContain(`/projects/${project.id}/uploads`);
 			expect(FakeRequest.made[0]?.body).toBe(file);
 			await act(async () => FakeRequest.made[0]?.answer(201, uploaded));
 			fireEvent.click(start);

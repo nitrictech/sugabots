@@ -90,7 +90,7 @@ describe("chat file requests against Postgres", () => {
 		const { projectId, server } = await projectWithEditor();
 		const upload = async (name: string, body: string) => {
 			const response = await server.request(
-				`/projects/${projectId}/chat-attachments?name=${encodeURIComponent(name)}`,
+				`/projects/${projectId}/uploads?name=${encodeURIComponent(name)}`,
 				{ method: "POST", headers: signedIn, body },
 			);
 			expect(response.status).toBe(201);
@@ -124,7 +124,7 @@ describe("chat file requests against Postgres", () => {
 				],
 			},
 		});
-		const discard = await server.request(`/projects/${projectId}/chat-attachments/${notes}`, {
+		const discard = await server.request(`/projects/${projectId}/uploads/${notes}`, {
 			method: "DELETE",
 			headers: signedIn,
 		});
@@ -140,7 +140,7 @@ describe("chat file requests against Postgres", () => {
 		const chatId = await seedProjectChat(workspaceId, projectId, memberId);
 
 		const upload = await server.request(
-			`/projects/${projectId.toUpperCase()}/chat-attachments?name=notes.txt`,
+			`/projects/${projectId.toUpperCase()}/uploads?name=notes.txt`,
 			{
 				method: "POST",
 				headers: signedIn,
@@ -188,7 +188,7 @@ describe("uploading a chat file", () => {
 					kept = { projectId, name, type, text: Buffer.concat(chunks).toString() };
 					return { id: FILE, name, contentType: type ?? "", size: 5 };
 				}),
-		}).request(`/projects/${PROJECT}/chat-attachments?name=${name}&type=${type}`, {
+		}).request(`/projects/${PROJECT}/uploads?name=${name}&type=${type}`, {
 			method: "POST",
 			headers: signedIn,
 			body: "hello",
@@ -222,7 +222,7 @@ describe("uploading a chat file", () => {
 					received = Buffer.concat(chunks).toString();
 					return { id: FILE, name, contentType: "application/json", size: received.length };
 				}),
-		}).request(`/projects/${PROJECT}/chat-attachments?name=data.json&type=application%2Fjson`, {
+		}).request(`/projects/${PROJECT}/uploads?name=data.json&type=application%2Fjson`, {
 			method: "POST",
 			headers: { ...signedIn, "content-type": "application/json" },
 			body: json,
@@ -244,7 +244,7 @@ describe("uploading a chat file", () => {
 					size: 0,
 				});
 			},
-		}).request(`/projects/${PROJECT}/chat-attachments?name=notes.md`, {
+		}).request(`/projects/${PROJECT}/uploads?name=notes.md`, {
 			method: "POST",
 			headers: signedIn,
 			body: "# notes",
@@ -256,20 +256,17 @@ describe("uploading a chat file", () => {
 
 	it("refuses a type that could break out of the file's header", async () => {
 		const type = encodeURIComponent("text/plain\r\nset-cookie: a=b");
-		const response = await app({}).request(
-			`/projects/${PROJECT}/chat-attachments?name=a.txt&type=${type}`,
-			{
-				method: "POST",
-				headers: signedIn,
-				body: "a",
-			},
-		);
+		const response = await app({}).request(`/projects/${PROJECT}/uploads?name=a.txt&type=${type}`, {
+			method: "POST",
+			headers: signedIn,
+			body: "a",
+		});
 
 		expect(response.status).toBe(400);
 	});
 
 	it("refuses a file that says it is over the limit before reading it", async () => {
-		const response = await app({}).request(`/projects/${PROJECT}/chat-attachments?name=huge.zip`, {
+		const response = await app({}).request(`/projects/${PROJECT}/uploads?name=huge.zip`, {
 			method: "POST",
 			headers: {
 				...signedIn,

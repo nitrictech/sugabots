@@ -56,7 +56,7 @@ describe("useComposerAttachments", () => {
 		const [request] = FakeRequest.made;
 		expect(request?.method).toBe("POST");
 		expect(request?.url).toBe(
-			`https://api.test/projects/${projectId}/chat-attachments?name=report.pdf&type=application%2Fpdf`,
+			`https://api.test/projects/${projectId}/uploads?name=report.pdf&type=application%2Fpdf`,
 		);
 		expect(request?.withCredentials).toBe(true);
 		expect(request?.body).toBe(file);
@@ -78,7 +78,7 @@ describe("useComposerAttachments", () => {
 		const { result } = renderHook(() => useComposerAttachments(projectId));
 		act(() => result.current.attach?.([new File(["x"], "notes.weird")]));
 		expect(FakeRequest.made[0]?.url).toBe(
-			`https://api.test/projects/${projectId}/chat-attachments?name=notes.weird`,
+			`https://api.test/projects/${projectId}/uploads?name=notes.weird`,
 		);
 	});
 

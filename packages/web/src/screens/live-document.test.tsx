@@ -1480,7 +1480,7 @@ describe("the live document stage", () => {
 		expect(submit).toHaveProperty("disabled", true);
 		await waitFor(() =>
 			expect(FakeRequest.made[0]?.url).toContain(
-				`/projects/${growthDesk.defaultProjectId}/chat-attachments`,
+				`/projects/${growthDesk.defaultProjectId}/uploads`,
 			),
 		);
 		expect(send).not.toHaveBeenCalled();
@@ -1549,7 +1549,7 @@ describe("the live document stage", () => {
 			await posted();
 			await waitFor(() =>
 				expect(FakeRequest.made[0]?.url).toContain(
-					`/projects/${growthDesk.defaultProjectId}/chat-attachments`,
+					`/projects/${growthDesk.defaultProjectId}/uploads`,
 				),
 			);
 			await act(async () =>
@@ -1708,7 +1708,7 @@ describe("the live document stage", () => {
 		}
 		async function upload(file: File, id: string) {
 			const request = FakeRequest.made.find((request) => request.body === file);
-			expect(request?.url).toContain(`/projects/${growthDesk.defaultProjectId}/chat-attachments`);
+			expect(request?.url).toContain(`/projects/${growthDesk.defaultProjectId}/uploads`);
 			await act(async () =>
 				request?.answer(201, { id, name: file.name, contentType: file.type, size: file.size }),
 			);

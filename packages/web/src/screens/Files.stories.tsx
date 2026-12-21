@@ -995,7 +995,7 @@ export const ExitFullScreen = meta.story({
 /** A member picks a brief for a new file chat and writes the instruction that will start the chat. */
 export const FirstEditWithAnAttachment = meta.story({
 	beforeEach({ msw }) {
-		const uploads = `${import.meta.env.VITE_API_URL}/projects/${revenue.id}/chat-attachments`;
+		const uploads = `${import.meta.env.VITE_API_URL}/projects/${revenue.id}/uploads`;
 		const fileId = "0199a3a0-0000-7000-8000-0000000000f6";
 		msw.use(
 			http.post(uploads, async ({ request }) => {

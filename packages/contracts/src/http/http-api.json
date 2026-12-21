@@ -631,7 +631,7 @@
 			}
 		},
 		"chats.removeFile": {
-			"route": "DELETE /projects/:projectId/chat-attachments/:fileId",
+			"route": "DELETE /projects/:projectId/uploads/:fileId",
 			"answers": [
 				204
 			],
@@ -2811,7 +2811,7 @@
 			}
 		},
 		"chatFiles.uploadFile": {
-			"route": "POST /projects/:projectId/chat-attachments",
+			"route": "POST /projects/:projectId/uploads",
 			"answers": [
 				201
 			],

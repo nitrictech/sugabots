@@ -246,7 +246,7 @@ export const chatsContracts = {
 		http: {
 			kind: "offered",
 			method: "DELETE",
-			path: "/projects/:projectId/chat-attachments/:fileId",
+			path: "/projects/:projectId/uploads/:fileId",
 		},
 		botLoop: membersOwn,
 	}),
