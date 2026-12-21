@@ -11,6 +11,7 @@ import {
 } from "react";
 import { failureMessage } from "@/lib/failure.ts";
 import { useSaving } from "@/lib/saving.ts";
+import type { RenderStageHeading } from "@/shell/Stage.tsx";
 import { DeleteDialog } from "@/ui/patterns/delete-dialog.tsx";
 import {
 	DialogForm,
@@ -28,6 +29,7 @@ import {
 	DropdownMenuTrigger,
 } from "@/ui/primitives/dropdown-menu.tsx";
 import { Field, FieldLabel } from "@/ui/primitives/field.tsx";
+import { HeaderTitle } from "@/ui/primitives/header-title.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { Input } from "@/ui/primitives/input.tsx";
 import { Row } from "@/ui/primitives/layout.tsx";
@@ -35,16 +37,16 @@ import { AutomationNameInput } from "./AutomationNameInput.tsx";
 
 type StartRunAction = { start: () => void; pending: boolean };
 
-/** A manager can rename an open automation from the pencil or its actions menu. */
+/** A manager can rename an open automation from its title or its actions menu. */
 export function AutomationTitle({
-	heading,
+	renderHeading,
 	name,
 	run,
 	onRename,
 	onDelete,
 	children,
 }: {
-	heading: ReactNode;
+	renderHeading: RenderStageHeading;
 	name: string;
 	/** On a phone, Start a run shares the page's actions menu. */
 	run?: StartRunAction;
@@ -52,49 +54,38 @@ export function AutomationTitle({
 	onDelete: () => void;
 	children?: ReactNode;
 }) {
-	const [editing, setEditing] = useState<{ name: string; from: "pencil" | "menu" }>();
-	const renameButton = useRef<HTMLButtonElement>(null);
+	const [editing, setEditing] = useState<{ name: string; from: "title" | "menu" }>();
+	const titleButton = useRef<HTMLButtonElement>(null);
 	const actionsButton = useRef<HTMLButtonElement>(null);
 	const input = useRef<HTMLInputElement>(null);
 
-	let title: ReactNode;
-	if (editing) {
-		title = (
-			<div className="min-w-0">
-				<div className="sr-only">{heading}</div>
-				<AutomationNameInput
-					input={input}
-					initialName={editing.name}
-					onRename={onRename}
-					onFinish={(returnFocus) => {
-						setEditing(undefined);
-						if (!returnFocus) return;
-						const trigger = editing.from === "pencil" ? renameButton : actionsButton;
-						requestAnimationFrame(() => {
-							if (document.activeElement === document.body) trigger.current?.focus();
-						});
-					}}
-				/>
-			</div>
-		);
-	} else {
-		title = (
-			<>
-				{heading}
-				<IconButton
-					ref={renameButton}
-					label={`${name}, rename automation`}
-					size="icon-xs"
-					onClick={() => setEditing({ name, from: "pencil" })}
-				>
-					<Pencil aria-hidden />
-				</IconButton>
-			</>
-		);
-	}
+	const title = editing ? (
+		<AutomationNameInput
+			input={input}
+			initialName={editing.name}
+			onRename={onRename}
+			onFinish={(returnFocus) => {
+				setEditing(undefined);
+				if (!returnFocus) return;
+				const trigger = editing.from === "title" ? titleButton : actionsButton;
+				requestAnimationFrame(() => {
+					if (document.activeElement === document.body) trigger.current?.focus();
+				});
+			}}
+		/>
+	) : (
+		<HeaderTitle
+			ref={titleButton}
+			variant="inline"
+			title={name}
+			label={`${name}, rename automation`}
+			tooltip="Rename"
+			onClick={() => setEditing({ name, from: "title" })}
+		/>
+	);
 	return (
 		<Row gap={1.5} className="min-w-0">
-			{title}
+			{renderHeading(title)}
 			<AutomationActions
 				label="Automation actions"
 				inHeader

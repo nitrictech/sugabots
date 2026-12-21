@@ -149,14 +149,15 @@ function serveAutomation(one: BotsAutomation, others: readonly Automation[] = []
 async function openPanel(one: BotsAutomation, others: readonly Automation[] = []) {
 	serveAutomation(one, others);
 	const { router } = mount(automationPage(one));
-	const panel = await showPanel();
+	const panel = await showPanel(one.automation.name);
 	await within(panel).findByRole("heading", { name: one.automation.name });
 	return { router, panel };
 }
 
 /** The automation's own page, once it shows. */
-async function showPanel() {
-	return screen.findByRole("region", { name: "Automation" }, { timeout: 5000 });
+async function showPanel(name: string) {
+	await screen.findByRole("switch", { name: "Automation on" }, { timeout: 5000 });
+	return screen.getByRole("region", { name });
 }
 
 /** Opens the dialog of the trigger whose row's name matches `row`. */
@@ -371,7 +372,7 @@ describe("a bot's automations", () => {
 		);
 		// Made, it opens its feed; its panel beside it has the address and the secret.
 		await waitFor(() => expect(router.state.location.pathname).toBe(automationPage(webhook)));
-		const panel = await showPanel();
+		const panel = await showPanel(webhook.automation.name);
 		fireEvent.click(await within(panel).findByRole("button", { name: /^Webhook/ }));
 		await screen.findByText(new RegExp(`/webhooks/triggers/${webhook.automation.id}$`));
 		const secret = await screen.findByLabelText("Signing secret");

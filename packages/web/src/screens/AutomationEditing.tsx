@@ -4,7 +4,6 @@ import { useAutomations } from "@/lib/automations.ts";
 import { useLeave } from "@/lib/back-navigation.ts";
 import { API_DID_NOT_ANSWER } from "@/lib/failure.ts";
 import { botAutomationsLink } from "@/lib/links.ts";
-import { usePanelKeys } from "@/lib/panel-keys.ts";
 import {
 	ownerLinkOptions,
 	ownerName,
@@ -14,10 +13,13 @@ import {
 	useNavigateToOwnerPage,
 } from "@/lib/resource-owner.tsx";
 import { useListedAutomations } from "@/shell/Automations.tsx";
+import { OwnerPageCrumb } from "@/shell/BotCrumb.tsx";
 import { Page } from "@/shell/Page.tsx";
+import { Stage } from "@/shell/Stage.tsx";
 import { EmptyState } from "@/ui/patterns/empty-state.tsx";
 import { SettingsGroup, SettingsRow } from "@/ui/patterns/settings-page.tsx";
 import { RowValue } from "@/ui/primitives/list-row.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
 import { NewAutomationPage } from "./AutomationEditor.tsx";
 import { AutomationPanel } from "./AutomationPanel.tsx";
 
@@ -77,48 +79,43 @@ export function AutomationSetup({
 	const { leaveForPage } = useLeave();
 	const backToList = () =>
 		leaveForPage(router.buildLocation(ownerLinkOptions(owner, { page: "automations" })).href);
-	const keys = usePanelKeys<HTMLElement>(backToList);
 	const automations = useAutomations(resourceProjectId(owner));
 	const listed = useListedAutomations(owner).automations?.find(
 		(row) => row.automation.id === automationId,
 	);
 	const automation = automations.data?.find((one) => one.id === automationId);
+	if (automation) {
+		return (
+			<AutomationPanel
+				owner={owner}
+				chatId={listed?.chat?.id}
+				standing={automation}
+				asPage
+				onClose={backToList}
+			/>
+		);
+	}
+	const title = listed?.automation.name ?? "Automation";
 	return (
-		<section
-			{...keys}
-			aria-label={automation ? "Automation" : undefined}
-			className="flex min-h-0 min-w-0 flex-1 flex-col"
+		<Stage
+			label={title}
+			navigation={<OwnerPageCrumb owner={owner} page="automations" />}
+			icon={null}
+			title={title}
+			onClose={backToList}
 		>
-			{automation ? (
-				<AutomationPanel
-					owner={owner}
-					chatId={listed?.chat?.id}
-					standing={{
-						id: automation.id,
-						projectId: automation.projectId,
-						state: automation.state,
-						pausedAfterFailures: automation.pausedAfterFailures,
-					}}
-					onClose={undefined}
-					onDeleted={backToList}
-				/>
+			{automations.isPending ? (
+				<Text role="status" align="center" size="sm" tone="muted">
+					Loading automation…
+				</Text>
 			) : (
-				<Page
-					label="Automation settings"
-					title={listed?.automation.name ?? "Automation"}
-					place={{ kind: "owner", owner, under: "automations" }}
-					loading={automations.isPending}
+				<EmptyState
+					title={automations.isError ? "Couldn't load this automation" : "Automation not found"}
 				>
-					{!automations.isPending && (
-						<EmptyState
-							title={automations.isError ? "Couldn't load this automation" : "Automation not found"}
-						>
-							{automations.isError ? API_DID_NOT_ANSWER : "It may have been removed."}
-						</EmptyState>
-					)}
-				</Page>
+					{automations.isError ? API_DID_NOT_ANSWER : "It may have been removed."}
+				</EmptyState>
 			)}
-		</section>
+		</Stage>
 	);
 }
 

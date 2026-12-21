@@ -15,7 +15,8 @@ import {
 	useNavigateToOwnerPage,
 } from "@/lib/resource-owner.tsx";
 import { useSaving } from "@/lib/saving.ts";
-import { PageHeader } from "@/shell/Page.tsx";
+import { OwnerPageCrumb } from "@/shell/BotCrumb.tsx";
+import { type RenderStageHeading, Stage } from "@/shell/Stage.tsx";
 import {
 	DialogForm,
 	DialogFormBody,
@@ -66,19 +67,19 @@ type PanelDialog =
 
 /**
  * An automation beside its feed, set up in place: whether it is on, what it
- * is told, what starts it, and where its results go, then Start a run. A pencil beside the name
- * renames it, and the menu also offers Duplicate and Delete. Somebody who may not manage its bot's or
- * project's automations sees it without being able to change it.
+ * is told, what starts it, and where its results go, then Start a run.
+ * Managers can rename it from its title or the menu, which also offers
+ * Duplicate and Delete. Other members see the title as plain text.
  *
- * Without `onClose` it is the automation's own page rather than beside its
- * feed: under its breadcrumb, with a full instructions field and the same controls.
+ * On its own page the full name heads the settings. The name beside the
+ * breadcrumb stays available for renaming while the settings scroll.
  */
 export function AutomationPanel({
 	owner,
 	chatId,
 	standing,
+	asPage = false,
 	onClose,
-	onDeleted,
 }: {
 	/** The bot or project whose automation it is. */
 	owner: ResourceOwner;
@@ -86,10 +87,9 @@ export function AutomationPanel({
 	chatId: string | undefined;
 	/** How the automation stands, as its feed knows it. */
 	standing: PanelStanding;
-	/** Closes it beside the feed; undefined where it is the page. */
-	onClose: (() => void) | undefined;
-	/** A standalone page returns to the list without reopening the deleted automation on Back. */
-	onDeleted?: () => void;
+	asPage?: boolean;
+	/** Returns to the list on the standalone page or closes the panel beside the feed. */
+	onClose: () => void;
 }) {
 	const projectId = resourceProjectId(owner);
 	const may = resourcePermissions(owner);
@@ -146,7 +146,6 @@ export function AutomationPanel({
 	}
 
 	const title = automation?.name ?? "Automation";
-	const asPage = onClose === undefined;
 	const phone = !useMediaQuery(SIDE_BY_SIDE);
 	const run = () => void control(() => controls.runAgain());
 	const runPlacement = startRunPlacement();
@@ -165,20 +164,24 @@ export function AutomationPanel({
 		await navigateToOwnerPage(owner, { page: "automation", automationId: created.automation.id });
 	}
 
-	const heading = asPage ? (
-		<Heading level={1} variant="page" className="min-w-0 wrap-anywhere">
-			{title}
-		</Heading>
-	) : (
-		<Heading level={2} variant="toolbar" className="min-w-0 truncate">
-			<span title={title}>{title}</span>
-		</Heading>
-	);
-	const name =
+	const renderName: RenderStageHeading = (control) => {
+		const content = control ?? <span title={title}>{title}</span>;
+		const className = cn("min-w-0", !control && "truncate");
+		return asPage ? (
+			<Text size="sm" weight="semibold" className={className}>
+				{content}
+			</Text>
+		) : (
+			<Heading level={2} variant="toolbar" aria-label={title} className={className}>
+				{content}
+			</Heading>
+		);
+	};
+	const headerTitle =
 		mayManage && automation ? (
 			<AutomationTitle
 				key={automation.id}
-				heading={heading}
+				renderHeading={renderName}
 				name={automation.name}
 				run={runPlacement === "menu" ? { start: run, pending } : undefined}
 				onRename={controls.rename}
@@ -190,7 +193,7 @@ export function AutomationPanel({
 				/>
 			</AutomationTitle>
 		) : (
-			heading
+			renderName()
 		);
 
 	// Why the switch is held, shown in the panel and read with the switch.
@@ -225,18 +228,17 @@ export function AutomationPanel({
 	const settings = (
 		<>
 			<div className="tab-bar-clearance flex min-h-0 flex-1 flex-col overflow-y-auto md:scroll-gutter-centered">
-				{!asPage && (
-					<div className="flex min-h-14 shrink-0 items-center gap-2 pr-3 pl-5 max-md:pl-4">
-						{name}
-					</div>
-				)}
 				<div
 					className={cn(
 						"flex flex-col gap-3 px-4 pt-1 pb-6",
 						asPage && "mx-auto w-full max-w-3xl gap-6 pt-6",
 					)}
 				>
-					{asPage && name}
+					{asPage && (
+						<Heading level={1} variant="page" className="wrap-anywhere">
+							{title}
+						</Heading>
+					)}
 					{asPage && actions.update.error && (
 						<Alert variant="destructive">{failureMessage(actions.update.error)}</Alert>
 					)}
@@ -325,7 +327,7 @@ export function AutomationPanel({
 					onOpenChange={(opened) => !opened && close()}
 					onDelete={async () => {
 						await actions.remove.mutateAsync({ projectId, automationId: automation.id });
-						if (onDeleted) onDeleted();
+						if (asPage) onClose();
 						else void navigateToOwnerPage(owner, { page: "automations" }, { replace: true });
 					}}
 				/>
@@ -358,25 +360,44 @@ export function AutomationPanel({
 
 	if (asPage) {
 		return (
-			<>
-				<PageHeader
-					title={title}
-					place={{ kind: "owner", owner, under: "automations" }}
-					actions={
-						runPlacement === "header" && (
-							<Button variant="secondary" size="sm" disabled={pending} onClick={run}>
-								<Play aria-hidden size={12} strokeWidth={2} fill="currentColor" />
-								Start a run
-							</Button>
-						)
-					}
-				/>
+			<Stage
+				label={title}
+				navigation={<OwnerPageCrumb owner={owner} page="automations" />}
+				icon={null}
+				title={title}
+				renderTitle={() => headerTitle}
+				bare
+				toolbar={
+					runPlacement === "header" && (
+						<Button
+							variant="secondary"
+							size="sm"
+							className="ml-auto"
+							disabled={pending}
+							onClick={run}
+						>
+							<Play aria-hidden size={12} strokeWidth={2} fill="currentColor" />
+							Start a run
+						</Button>
+					)
+				}
+				onClose={onClose}
+			>
 				{settings}
-			</>
+			</Stage>
 		);
 	}
 	return (
-		<SidePanel label="Automation" onClose={onClose} headerless className="xl:w-80">
+		<SidePanel
+			label="Automation"
+			onClose={onClose}
+			headerless
+			className="xl:w-80"
+			actions={phone && headerTitle}
+		>
+			{!phone && (
+				<header className="flex min-h-14 shrink-0 items-center pr-3 pl-5">{headerTitle}</header>
+			)}
 			{settings}
 		</SidePanel>
 	);
