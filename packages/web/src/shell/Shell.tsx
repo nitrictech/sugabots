@@ -16,6 +16,7 @@ import { useWorkspace } from "@/lib/workspace.ts";
 import { SettingsLayout } from "@/screens/SettingsLayout.tsx";
 import { MobileTabBar } from "@/shell/MobileTabBar.tsx";
 import { NotificationsPrompt } from "@/shell/NotificationsPrompt.tsx";
+import { PageTitle, WorkspaceTitle } from "@/shell/PageTitle.tsx";
 import { SearchDialogProvider } from "@/shell/SearchDialog.tsx";
 import { Sidebar, useNestedSidebarOpen } from "@/shell/Sidebar.tsx";
 import { keepFocusedFieldInView } from "@/ui/primitives/phone-fields.ts";
@@ -26,8 +27,6 @@ import {
 } from "@/ui/primitives/resizable.tsx";
 import { SidebarInset, SidebarProvider, useSidebar } from "@/ui/primitives/sidebar.tsx";
 import { Surface } from "@/ui/primitives/surface.tsx";
-
-const APP_NAME = "Sugabots";
 
 /**
  * The frame: the sidebar, then whatever the address shows beside it, under any
@@ -48,14 +47,20 @@ export function Shell() {
 	const settingsContainer = useRef<HTMLDivElement>(null);
 	const finalFocus = useRef<HTMLElement>(null);
 	const phone = !useMediaQuery(SIDE_BY_SIDE);
-	useAppBadge(
-		unreadForYou + waitingApprovals,
-		workspace ? `${APP_NAME} | ${workspace.name}` : APP_NAME,
-	);
+	const title = { name: workspace?.name, count: unreadForYou + waitingApprovals };
+	useAppBadge(title.count);
 
 	// From a tablet up, settings are a dialog over the whole app; on a phone, pages over the page.
 	const settingsOverPage = settings !== undefined && !phone;
 	const settingsOverColumn = settings !== undefined && phone;
+	const settingsPage = settings && (
+		<WorkspaceTitle value={title}>
+			<SettingsLayout
+				page={settings}
+				dialog={phone ? undefined : { container: settingsContainer, finalFocus }}
+			/>
+		</WorkspaceTitle>
+	);
 	return (
 		<SearchDialogProvider>
 			<SidebarProvider
@@ -88,11 +93,13 @@ export function Shell() {
 										// desktop viewer does, so settings cover it and the tabs stay over them.
 										className={cn("flex min-h-0 min-w-0 flex-1", settingsOverColumn && "isolate")}
 									>
-										<Suspense fallback={null}>
-											<Outlet />
-										</Suspense>
+										<WorkspaceTitle value={settings ? null : title}>
+											<Suspense fallback={<PageTitle />}>
+												<Outlet />
+											</Suspense>
+										</WorkspaceTitle>
 									</div>
-									{settingsOverColumn && <SettingsLayout page={settings} />}
+									{settingsOverColumn && settingsPage}
 								</div>
 								<MobileTabBar />
 							</div>
@@ -101,9 +108,7 @@ export function Shell() {
 				</HideSidebarProvider>
 			</SidebarProvider>
 			<div ref={settingsContainer} />
-			{settingsOverPage && (
-				<SettingsLayout page={settings} dialog={{ container: settingsContainer, finalFocus }} />
-			)}
+			{settingsOverPage && settingsPage}
 		</SearchDialogProvider>
 	);
 }

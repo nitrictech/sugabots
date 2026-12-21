@@ -42,6 +42,7 @@ import { MemberAvatar } from "@/screens/member-avatar.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { Breadcrumb, CrumbLink } from "@/shell/BotCrumb.tsx";
 import { PageFailure } from "@/shell/PageFailure.tsx";
+import { PageTitle } from "@/shell/PageTitle.tsx";
 import { ProjectInitial } from "@/shell/SidebarProject.tsx";
 import { CloseButton } from "@/ui/patterns/close-button.tsx";
 import { SettingsGroup, SettingsRow } from "@/ui/patterns/settings-page.tsx";
@@ -95,7 +96,11 @@ export function SettingsLayout({
 				aria-label="Settings"
 				className={cn("flex min-h-0 min-w-0 flex-1 flex-col", index && "max-lg:hidden")}
 			>
-				{!index && <SettingsHeader page={page} phone={!dialog} />}
+				{index ? (
+					<PageTitle title="Workspace settings" />
+				) : (
+					<SettingsHeader page={page} phone={!dialog} />
+				)}
 				{/*
 				 * The scrollbar's room is kept whether or not the page is long enough
 				 * to need one, so a long page, such as Usage, centres its column where
@@ -440,6 +445,7 @@ function SettingsHeader({
 	const may = useWorkspacePermissions();
 	const goToParent = useBackToLinkedPage();
 	const parent = parentSectionId(page);
+	const title = useSettingsPageName(page);
 	const invite =
 		phone &&
 		page.kind === "section" &&
@@ -453,12 +459,13 @@ function SettingsHeader({
 				!parent && "lg:hidden",
 			)}
 		>
+			<PageTitle title={title} />
 			<div className="flex shrink-0 lg:hidden">
 				<CompactPageBack page={page} phone={phone} />
 			</div>
 			{parent && (
 				<div className="hidden lg:contents">
-					<Breadcrumb current={settingsCrumb(page)}>
+					<Breadcrumb current={title}>
 						<CrumbLink {...settingsSectionLink(parent)} onClick={goToParent}>
 							{workspaceSettingSection(parent)?.label}
 						</CrumbLink>
@@ -482,30 +489,23 @@ function InvitePlaceholder() {
 	return <span className="size-11 shrink-0 md:hidden" aria-hidden />;
 }
 
-function settingsCrumb(page: SettingsLocation): ReactNode {
+/** Use the same name in the tab and the breadcrumb, including when a member or provider is renamed. */
+function useSettingsPageName(page: Exclude<SettingsLocation, { kind: "sections" }>) {
+	const { workspace } = useWorkspace();
+	const { data: memberships } = useMemberships(page.kind === "member" ? workspace?.id : undefined);
+	const { data: providers } = useModelProviders(page.kind === "provider");
 	switch (page.kind) {
 		case "member":
-			return <MemberName membershipId={page.membership} />;
+			return memberships?.find((one) => one.id === page.membership)?.member.name ?? "Member";
 		case "provider":
-			return <ProviderPageName id={page.provider} />;
+			return providers?.find((one) => one.id === page.provider)?.name ?? "Provider";
 		case "model":
 			return MODEL_CHOICE_NAMES[page.choice];
 		case "section":
-		case "sections":
-			return null;
+			if (page.section === "account") return "Your settings";
+			if (page.section === "general") return "Workspace settings";
+			return workspaceSettingSection(page.section)?.label ?? "Settings";
 	}
-}
-
-function MemberName({ membershipId }: { membershipId: string }) {
-	const { workspace } = useWorkspace();
-	const { data: memberships } = useMemberships(workspace?.id);
-	return memberships?.find((membership) => membership.id === membershipId)?.member.name ?? "Member";
-}
-
-/** The provider an address names. */
-function ProviderPageName({ id }: { id: string }) {
-	const { data: providers } = useModelProviders();
-	return providers?.find((provider) => provider.id === id)?.name ?? "Provider";
 }
 
 /** The list of sections opens General, so General is selected on either; the rest stay selected while one of their pages is open. */

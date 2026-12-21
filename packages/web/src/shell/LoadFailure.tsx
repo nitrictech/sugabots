@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { failureMessage } from "@/lib/failure.ts";
-import { EmptyState } from "@/ui/patterns/empty-state.tsx";
+import { EmptyPage } from "@/shell/Page.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
 import { Surface } from "@/ui/primitives/surface.tsx";
 
@@ -23,7 +23,7 @@ export function LoadFailure({
 
 	return (
 		<Surface variant="muted" padding={6} className="grid h-full place-items-center">
-			<EmptyState
+			<EmptyPage
 				title={title}
 				actions={
 					<Button
@@ -41,7 +41,7 @@ export function LoadFailure({
 				}
 			>
 				{error != null ? failureMessage(error) : undefined}
-			</EmptyState>
+			</EmptyPage>
 		</Surface>
 	);
 }

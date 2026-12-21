@@ -1,6 +1,7 @@
 import { createRoute, Navigate, redirect, useNavigate } from "@tanstack/react-router";
 import { RESET_PASSWORD_PATH } from "@/lib/password-reset.ts";
 import { useSession } from "@/lib/session.ts";
+import { Splash } from "@/shell/Splash.tsx";
 import { lazyNamed } from "./lazy-screen.tsx";
 import { rootRoute } from "./root.tsx";
 import { decodeRouteId, optionalRouteId, optionalString } from "./search.ts";
@@ -29,6 +30,7 @@ export const signInRoute = createRoute({
 		passwordChanged: search.passwordChanged === true ? true : undefined,
 		returnTo: isAppPath(search.returnTo) ? search.returnTo : undefined,
 	}),
+	pendingComponent: Splash,
 	component: SignInRoute,
 });
 
@@ -75,6 +77,7 @@ function SignInRoute() {
 export const joinRoute = createRoute({
 	getParentRoute: () => rootRoute,
 	path: "/join/$code",
+	pendingComponent: Splash,
 	component: JoinRoute,
 });
 
@@ -108,6 +111,7 @@ export const resetPasswordRoute = createRoute({
 	validateSearch: (search: Record<string, unknown>): ResetPasswordSearch => ({
 		token: optionalString(search.token),
 	}),
+	pendingComponent: Splash,
 	component: ResetPasswordRoute,
 });
 
@@ -141,6 +145,7 @@ export const invitationRoute = createRoute({
 			throw redirect({ to: "/sign-in", search: { invitation: params.id } });
 		}
 	},
+	pendingComponent: Splash,
 	component: InvitationRoute,
 });
 

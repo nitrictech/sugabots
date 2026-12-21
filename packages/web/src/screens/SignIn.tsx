@@ -8,6 +8,7 @@ import { PASSWORD_MIN_LENGTH, PASSWORD_PLACEHOLDER } from "@/lib/passwords.ts";
 import { AuthLayout, FormRow, QuietLink } from "@/screens/AuthLayout.tsx";
 import { ForgotPassword } from "@/screens/ResetPassword.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
+import { PageTitle } from "@/shell/PageTitle.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
 import { Input } from "@/ui/primitives/input.tsx";
@@ -226,6 +227,7 @@ function Welcome({ onContinue }: { onContinue: () => void }) {
 			padding={{ x: 4 }}
 			className="grid h-full place-items-center overflow-x-hidden"
 		>
+			<PageTitle title="Sign in" />
 			<Stack align="center" gap={5} className="w-full min-w-0 max-w-md text-center">
 				<Row aria-hidden justify="center" gap={3} className="mb-2">
 					{crowd.map(({ color, eyes, drop }) => (

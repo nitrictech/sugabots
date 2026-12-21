@@ -139,11 +139,13 @@ describe("the workspace choice", () => {
 		const { router } = mount(linearPage);
 
 		const name = await startNewWorkspace(router);
+		expect(document.title).toBe("Name your workspace - Sugabots");
 		expect((name as HTMLInputElement).value).toBe("");
 		fireEvent.change(name, { target: { value: " Nitric " } });
 		fireEvent.click(screen.getByRole("button", { name: "Continue" }));
 
 		await screen.findByRole("heading", { name: "Connect a provider" });
+		expect(document.title).toBe("Connect a provider - Sugabots");
 		expect(client.api.workspaces.create).toHaveBeenCalledWith({
 			payload: expect.objectContaining({ name: "Nitric", slug: "nitric" }),
 		});
@@ -1391,6 +1393,7 @@ describe("routes", () => {
 		const { router } = mount(destination, { member: null });
 
 		await screen.findByRole("heading", { name: "Welcome to Sugabots" });
+		expect(document.title).toBe("Sign in - Sugabots");
 		fireEvent.click(screen.getByRole("button", { name: "Continue with email" }));
 		await screen.findByRole("button", { name: "Sign in" });
 		await waitFor(() => {
@@ -1623,6 +1626,7 @@ describe("routes", () => {
 		await createAccount("Sam", "sam@example.com");
 
 		await screen.findByText("Check your email");
+		expect(document.title).toBe("Check your email - Sugabots");
 		expect(client.auth.signUp).toHaveBeenCalledWith({
 			name: "Sam",
 			email: "sam@example.com",
@@ -1793,6 +1797,7 @@ describe("routes", () => {
 		mount("/suga/bots/missing");
 
 		await screen.findByText("Bot not found");
+		expect(document.title).toBe("Bot not found - Suga Workspace");
 	});
 
 	it.each([linearPage, `/suga/chats/${chatWith(linear).id}`])(
@@ -2732,19 +2737,27 @@ describe("settings, over the page they were opened on", () => {
 
 	it("moves between sections and into a member's page over the same page, and closes onto it", async () => {
 		const { router, composer, sidebar } = await openBotPage();
+		const botTitle = "New chat - Suga Workspace";
+		expect(document.title).toBe(botTitle);
 		await openWorkspaceSettings(sidebar);
 		const navigation = await screen.findByRole("navigation", { name: "Settings" });
+		expect(document.title).toBe("Workspace settings - Suga Workspace");
+		expect(document.head.querySelectorAll("title")).toHaveLength(1);
 
 		fireEvent.click(await within(navigation).findByRole("link", { name: /^Members/ }));
 		const dialog = await screen.findByRole("dialog", { name: "Settings" });
 		fireEvent.click(await within(dialog).findByRole("link", { name: new RegExp(juno.name) }));
 		await within(dialog).findByRole("heading", { name: juno.name });
+		expect(document.title).toBe("Juno - Suga Workspace");
+		expect(document.head.querySelectorAll("title")).toHaveLength(1);
 		expect(router.state.location.pathname).toBe(linearPage);
 		expect(screen.getByLabelText(`Message ${linear.name}`)).toBe(composer);
 
 		fireEvent.click(within(dialog).getByRole("link", { name: "Close settings" }));
 
 		await waitFor(() => expect(router.state.location.href).toBe(linearPage));
+		await waitFor(() => expect(document.title).toBe(botTitle));
+		expect(document.head.querySelectorAll("title")).toHaveLength(1);
 		expect(screen.getByLabelText(`Message ${linear.name}`)).toBe(composer);
 		// Back past every page of the settings, so the browser's Back leaves the bot's page too.
 		expect(router.history.canGoBack()).toBe(false);
@@ -2767,6 +2780,7 @@ describe("settings, over the page they were opened on", () => {
 
 			await screen.findByRole("heading", { name: "Members" });
 			expect(router.state.location.href).toBe(address);
+			expect(document.title).toBe("Members - Suga Workspace");
 		},
 	);
 });
@@ -3218,15 +3232,6 @@ describe("the app's badge", () => {
 		return { setAppBadge, clearAppBadge };
 	}
 
-	/** The title `index.html` gives the page. */
-	function pageTitle() {
-		const before = document.title;
-		document.title = "Sugabots";
-		onTestFinished(() => {
-			document.title = before;
-		});
-	}
-
 	/** Running as an installed app, which Chrome and Edge report as standalone display. */
 	function installedApp() {
 		const matchMedia = window.matchMedia;
@@ -3251,26 +3256,23 @@ describe("the app's badge", () => {
 
 	it("counts approvals waiting on you on the app's icon and in the title", async () => {
 		const { setAppBadge } = badging();
-		pageTitle();
 		approvalsWaiting(1);
 		mount(linearPage);
 
-		await waitFor(() => expect(document.title).toBe("(1) Sugabots | Suga Workspace"));
+		await waitFor(() => expect(document.title).toBe("(1) Linear Handler - Suga Workspace"));
 		expect(setAppBadge).toHaveBeenCalledWith(1);
 	});
 
-	it("puts the count after the app's name in an installed window, which would otherwise repeat the name", async () => {
+	it("keeps the count at the end of the title in an installed window", async () => {
 		installedApp();
-		pageTitle();
 		approvalsWaiting(1);
 		mount(linearPage);
 
-		await waitFor(() => expect(document.title).toBe("Sugabots | Suga Workspace (1)"));
+		await waitFor(() => expect(document.title).toBe("Linear Handler - Suga Workspace (1)"));
 	});
 
 	it("leaves the icon and the title alone for unread messages that are not for you", async () => {
 		const { setAppBadge } = badging();
-		pageTitle();
 		client.api.chats.attentionMarks.mockReturnValue(
 			Effect.succeed({
 				projects: {
@@ -3283,38 +3285,36 @@ describe("the app's badge", () => {
 		const sidebar = await screen.findByRole("navigation", { name: "Sidebar" });
 		const projects = within(sidebar).getByRole("group", { name: "Projects" });
 		await within(projects).findByText(/2 unread messages/);
-		expect(document.title).toBe("Sugabots | Suga Workspace");
+		expect(document.title).toBe("Projects - Suga Workspace");
 		expect(setAppBadge).not.toHaveBeenCalled();
 	});
 
 	it("clears the icon and the title once nothing is waiting", async () => {
 		const { clearAppBadge } = badging();
-		pageTitle();
 		const updates = controlledEventStream();
 		client.events.workspace.mockReturnValue(updates.stream);
 		approvalsWaiting(1);
 		mount(linearPage);
-		await waitFor(() => expect(document.title).toBe("(1) Sugabots | Suga Workspace"));
+		await waitFor(() => expect(document.title).toBe("(1) Linear Handler - Suga Workspace"));
 		clearAppBadge.mockClear();
 
 		approvalsWaiting(0);
 		updates.emit(streamEvent("chat.changed", { chatId: waitingApproval.chatId ?? "" }));
 
-		await waitFor(() => expect(document.title).toBe("Sugabots | Suga Workspace"));
+		await waitFor(() => expect(document.title).toBe("Linear Handler - Suga Workspace"));
 		expect(clearAppBadge).toHaveBeenCalled();
 	});
 
 	it("counts again what is waiting when the workspace's events start over", async () => {
-		pageTitle();
 		const updates = controlledEventStream();
 		client.events.workspace.mockReturnValue(updates.stream);
 		approvalsWaiting(1);
 		mount(linearPage);
-		await waitFor(() => expect(document.title).toBe("(1) Sugabots | Suga Workspace"));
+		await waitFor(() => expect(document.title).toBe("(1) Linear Handler - Suga Workspace"));
 
 		approvalsWaiting(0);
 		updates.emit(streamEvent("reset"));
 
-		await waitFor(() => expect(document.title).toBe("Sugabots | Suga Workspace"));
+		await waitFor(() => expect(document.title).toBe("Linear Handler - Suga Workspace"));
 	});
 });

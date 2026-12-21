@@ -959,6 +959,8 @@ describe("a bot's automations", () => {
 	it("deletes an automation after asking, then goes back to its bot's automations", async () => {
 		client.api.automations.remove.mockReturnValue(Effect.void);
 		const { router, panel } = await openPanel(morningBrief);
+		expect(document.title).toBe("Morning brief - Suga Workspace");
+		expect(document.head.querySelectorAll("title")).toHaveLength(1);
 
 		fireEvent.click(within(panel).getByRole("button", { name: "Automation actions" }));
 		fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
@@ -974,6 +976,7 @@ describe("a bot's automations", () => {
 		await waitFor(() =>
 			expect(router.state.location.pathname).toBe(`/suga/bots/${linear.handle}/automations`),
 		);
+		await waitFor(() => expect(document.title).toBe("Automations - Suga Workspace"));
 	});
 
 	it("shows an automation its viewer may not manage without a way to change it", async () => {

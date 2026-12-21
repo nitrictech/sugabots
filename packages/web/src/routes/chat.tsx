@@ -6,7 +6,8 @@ import { API_DID_NOT_ANSWER } from "@/lib/failure.ts";
 import { matchesMedia, SIDE_BY_SIDE } from "@/lib/media.ts";
 import { useSession } from "@/lib/session.ts";
 import type { StagedChange } from "@/screens/staged.ts";
-import { EmptyState } from "@/ui/patterns/empty-state.tsx";
+import { EmptyPage } from "@/shell/Page.tsx";
+import { PageTitle } from "@/shell/PageTitle.tsx";
 import { lazyNamed } from "./lazy-screen.tsx";
 import { type ChatSearch, focusOf, stagedOf, stagedSearchOf } from "./search.ts";
 
@@ -90,17 +91,17 @@ export function ChatScreen<Place>({
 }) {
 	const { member: signedIn } = useSession();
 
-	if (isPending) return null;
+	if (isPending) return <PageTitle title="Chat" />;
 	if (!found) {
 		return (
 			// Lifted a little above the middle, as a project's empty pages are.
 			<div className="flex min-h-0 flex-1 pb-20">
-				<EmptyState
+				<EmptyPage
 					title={error ? "Couldn't load this chat" : "Chat not found"}
 					icon={<MessageSquareOff strokeWidth={1.75} />}
 				>
 					{error ? API_DID_NOT_ANSWER : CHAT_NOT_FOUND_REASON}
-				</EmptyState>
+				</EmptyPage>
 			</div>
 		);
 	}

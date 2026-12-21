@@ -87,6 +87,7 @@ describe("a file opened by its address", () => {
 		mount(`/suga/projects/${salesProject.slug}/files/${salesPlan.id}`);
 
 		await screen.findByRole("heading", { name: salesPlan.title });
+		expect(document.title).toBe("Sales plan - Suga Workspace");
 	});
 
 	it("reads the saved slides at an earlier version's address without joining the live deck", async () => {
@@ -113,6 +114,7 @@ describe("a file opened by its address", () => {
 		mount(`/suga/projects/${salesProject.slug}/files/${current.id}?version=1`);
 
 		await screen.findByRole("heading", { name: "Launch draft" });
+		expect(document.title).toBe("Launch deck (v1) - Suga Workspace");
 		await act(vi.dynamicImportSettled);
 		expect(connect.mock.calls.map(([url]) => new URL(url).pathname)).not.toContain(
 			`/api/files/${current.id}/live`,
@@ -141,10 +143,28 @@ describe("a file opened by its address", () => {
 
 		await screen.findByText("File not found");
 		expect(screen.queryByRole("heading", { name: salesPlan.title })).toBeNull();
+		expect(document.title).toBe("File not found - Suga Workspace");
 	});
 });
 
 describe("renaming an open file", () => {
+	it("updates the tab when the new name is saved", async () => {
+		mount(`/suga/projects/${salesProject.slug}/files/${salesPlan.id}`);
+		fireEvent.click(await screen.findByRole("button", { name: `${salesPlan.title}, rename file` }));
+		const renamed = { ...salesPlan, title: "Sales forecast" };
+		client.api.files.rename.mockReturnValue(Effect.void);
+		client.api.files.get.mockReturnValue(Effect.succeed(renamed));
+		client.api.files.listInProject.mockReturnValue(Effect.succeed([renamed]));
+
+		const input = screen.getByRole("textbox", { name: "File name" });
+		fireEvent.change(input, { target: { value: renamed.title } });
+		expect(document.title).toContain(salesPlan.title);
+		fireEvent.keyDown(input, { key: "Enter" });
+
+		await screen.findByRole("heading", { name: renamed.title });
+		expect(document.title).toBe("Sales forecast - Suga Workspace");
+	});
+
 	it("shows the file as gone when it was deleted before the rename", async () => {
 		mount(`/suga/projects/${salesProject.slug}/files/${salesPlan.id}`);
 		fireEvent.click(await screen.findByRole("button", { name: `${salesPlan.title}, rename file` }));

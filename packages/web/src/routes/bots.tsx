@@ -21,8 +21,8 @@ import { BotsDirectory } from "@/shell/BotsDirectory.tsx";
 import { LoadFailure } from "@/shell/LoadFailure.tsx";
 import { MobileOwner } from "@/shell/MobileHome.tsx";
 import { OwnerNotFound } from "@/shell/OwnerNotFound.tsx";
+import { EmptyPage } from "@/shell/Page.tsx";
 import { Panes } from "@/shell/Shell.tsx";
-import { EmptyState } from "@/ui/patterns/empty-state.tsx";
 import {
 	ChatPage,
 	ChatScreen,
@@ -86,7 +86,7 @@ function BotRoute() {
 	if (!bot.permissions.talk && !managing) {
 		return (
 			<Panes>
-				<EmptyState
+				<EmptyPage
 					title={bot.name}
 					actions={
 						<>
@@ -109,7 +109,7 @@ function BotRoute() {
 					}
 				>
 					This is someone else's personal bot, so its chats are theirs alone.
-				</EmptyState>
+				</EmptyPage>
 			</Panes>
 		);
 	}
@@ -280,7 +280,7 @@ export const chatByIdRoute = createRoute({
 		const { title, reason } = chatByIdRoute.useRouteContext();
 		return (
 			<Panes>
-				<EmptyState title={title}>{reason}</EmptyState>
+				<EmptyPage title={title}>{reason}</EmptyPage>
 			</Panes>
 		);
 	},

@@ -12,10 +12,11 @@ import { client } from "@/api.ts";
 import { botsQuery } from "@/lib/bots.ts";
 import { useRequiredWorkspaceId, useWorkspace } from "@/lib/workspace.ts";
 
-export function useModelProviders() {
+export function useModelProviders(enabled = true) {
 	const workspaceId = useWorkspace().workspace?.id;
 	return useQuery({
 		queryKey: ["model-providers", workspaceId],
+		enabled,
 		queryFn: workspaceId
 			? ({ signal }) =>
 					Effect.runPromise(

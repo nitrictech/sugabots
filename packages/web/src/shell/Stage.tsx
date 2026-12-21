@@ -9,6 +9,7 @@ import { PageBackLink } from "@/ui/primitives/page-actions.tsx";
 import { Separator } from "@/ui/primitives/separator.tsx";
 import { Surface } from "@/ui/primitives/surface.tsx";
 import { Heading, Text } from "@/ui/primitives/typography.tsx";
+import { PageTitle } from "./PageTitle.tsx";
 import { SidebarToggle } from "./SidebarToggle.tsx";
 import { StageFullScreen } from "./stage-full-screen.ts";
 
@@ -84,6 +85,7 @@ export type RenderStageHeading = (control?: ReactElement) => ReactElement;
  */
 export function Stage({
 	label,
+	pageTitle = label,
 	navigation,
 	icon,
 	title,
@@ -100,6 +102,8 @@ export function Stage({
 }: {
 	/** Its name, as assistive technology announces it. */
 	label: string;
+	/** The name in the browser tab when it differs from the stage label. */
+	pageTitle?: string;
 	/** Only the standalone route supplies a breadcrumb. A companion panel keeps the page heading with its chat. */
 	navigation?: ReactNode;
 	/** An `IconTile`, or another mark of what is shown. */
@@ -153,6 +157,7 @@ export function Stage({
 				fullScreen?.on && "md:fixed md:inset-0 md:z-40",
 			)}
 		>
+			<PageTitle title={pageTitle} />
 			<header
 				className={cn(
 					"relative flex shrink-0 items-center gap-x-2 pr-3 pb-px pl-4 max-md:px-4 max-md:pt-safe-or-3 max-md:pb-2",
