@@ -5,6 +5,7 @@ import {
 	type ConnectorToolSetting,
 	connectorMarkFor,
 	connectorToolWritesOrDeletes,
+	TOOL_ACCESS_LABELS,
 } from "@sugabots/contracts";
 import { projectLinks } from "@sugabots/contracts/project-links";
 import { cn } from "cn";
@@ -34,7 +35,6 @@ import {
 	useNavigateToOwnerPage,
 } from "@/lib/resource-owner.tsx";
 import { noMatchesLabel, useSearchFilter } from "@/lib/search-filter.ts";
-import { TOOL_ACCESS_LABELS } from "@/lib/tool-access-labels.ts";
 import { wordsFromKey } from "@/lib/tool-names.ts";
 import { ConnectorMark } from "@/screens/connector-mark.tsx";
 import { Page } from "@/shell/Page.tsx";
@@ -574,11 +574,7 @@ function ToolSettings({
 					<SettingsGroup
 						key={kind}
 						label={words.heading}
-						note={
-							kind === "change"
-								? "Ask first sends the call to Approvals before it runs."
-								: undefined
-						}
+						note={kind === "change" ? "Ask sends the call to Approvals before it runs." : undefined}
 					>
 						<SettingsRow
 							className="max-sm:flex-col max-sm:items-stretch max-sm:gap-2"
@@ -700,7 +696,7 @@ function IndividualTools({
 				</Text>
 				{changed && (
 					<Text size="xs" tone="muted">
-						Default: {TOOL_ACCESS_LABELS[setting].toLowerCase()}
+						Default: {TOOL_ACCESS_LABELS[setting]}
 					</Text>
 				)}
 			</Stack>

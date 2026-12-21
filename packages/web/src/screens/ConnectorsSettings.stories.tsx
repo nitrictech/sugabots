@@ -167,9 +167,7 @@ export const ListLoadError = meta.story({
 export const States = meta.story({
 	play: async ({ canvas }) => {
 		const github = await canvas.findByRole("listitem", { name: "GitHub" });
-		await expect(
-			within(github).getByText("Custom: 2 allowed, 1 ask first, 1 off"),
-		).toBeInTheDocument();
+		await expect(within(github).getByText("Custom: 2 allow, 1 ask, 1 deny")).toBeInTheDocument();
 		// What its tools may do is said, and set inside the connector, not here.
 		await expect(within(github).queryByRole("button")).toBeNull();
 		const linear = canvas.getByRole("listitem", { name: "Linear" });
@@ -178,10 +176,12 @@ export const States = meta.story({
 			within(linear).getByText("Signed in as Rowan Alexandria Ellis"),
 		).toBeInTheDocument();
 		await expect(
-			within(canvas.getByRole("listitem", { name: "Sentry" })).getByText("Every tool asks first"),
+			within(canvas.getByRole("listitem", { name: "Sentry" })).getByText(
+				"Every tool asks before it runs",
+			),
 		).toBeInTheDocument();
 		const wiki = within(canvas.getByRole("listitem", { name: "Team wiki" }));
-		await expect(wiki.getByText("Off for every bot")).toBeVisible();
+		await expect(wiki.getByText("Every tool is denied")).toBeVisible();
 		await expect(wiki.queryByText("On")).toBeNull();
 		await expect(
 			within(canvas.getByRole("listitem", { name: "Stripe" })).getByRole("button", { name: "Fix" }),
@@ -374,7 +374,7 @@ export const Phone = meta.story({
 	play: async ({ canvas }) => {
 		const github = await canvas.findByRole("listitem", { name: "GitHub" });
 		await waitFor(() =>
-			expect(within(github).getByText("Custom: 2 allowed, 1 ask first, 1 off")).toBeVisible(),
+			expect(within(github).getByText("Custom: 2 allow, 1 ask, 1 deny")).toBeVisible(),
 		);
 		await expect(within(github).queryByRole("button", { name: /all tools/ })).toBeNull();
 	},

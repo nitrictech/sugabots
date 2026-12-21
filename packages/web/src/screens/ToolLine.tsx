@@ -319,7 +319,7 @@ function CallLine({
 }) {
 	const [inputShown, setInputShown] = useState(false);
 	const connector = markedConnectors.get(splitToolKey(call.tool).handle);
-	const { action, subject } = describeStep(call, fileNames);
+	const { action, subject } = describeStep(call, fileNames, connector);
 	const note = describeNote(call);
 	const details = stepDetails(call);
 	// An explicit decision already has a note naming the member who denied it.

@@ -56,6 +56,36 @@ export const FailedCall = meta.story({
 	},
 });
 
+/** A tool set to Deny has no approval decision and never ran. */
+export const DeniedByAccess = meta.story({
+	args: {
+		markedConnectors: new Map([["wiki", { name: "Acme Wiki" }]]),
+		message: {
+			...message,
+			content: "The connector tool is set to Deny.",
+			parts: [
+				{
+					type: "tool_call",
+					id: "0199a3a0-0000-7000-8000-000000000614",
+					tool: "wiki__wipe",
+					input: {},
+					output: { _tag: "ApprovalRefused", isRetryable: false },
+					status: "failed",
+					error: "This wasn't allowed, so it didn't run",
+					approval: null,
+					atOffset: 0,
+					startedAt: "2026-09-22T04:30:01.000Z",
+					finishedAt: "2026-09-22T04:30:01.025Z",
+				},
+			],
+		},
+	},
+	play: async ({ canvas, userEvent }) => {
+		await userEvent.click(canvas.getByRole("button", { name: "Worked for 3s" }));
+		await expect(canvas.getByRole("button", { name: "Wipe in Acme Wiki Denied" })).toBeVisible();
+	},
+});
+
 const call = (
 	suffix: string,
 	tool: string,

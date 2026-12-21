@@ -75,7 +75,11 @@ function narrationLine(text: string): string | undefined {
 }
 
 /** `fileNames` names the chat's files by id, as the calls that read them refer to them. */
-export function describeStep(call: ToolCallPart, fileNames: ReadonlyMap<string, string>): ToolStep {
+export function describeStep(
+	call: ToolCallPart,
+	fileNames: ReadonlyMap<string, string>,
+	connector?: MarkedConnector,
+): ToolStep {
 	const input = asRecord(call.input);
 	const output = asRecord(call.output);
 	const fileName = (id: unknown) => (typeof id === "string" ? fileNames.get(id) : undefined);
@@ -132,8 +136,12 @@ export function describeStep(call: ToolCallPart, fileNames: ReadonlyMap<string, 
 		case "workspace_role":
 			return step("Checked the role of", name(input.member), "Checked a member's role");
 	}
-	const action = stepLabel(call.tool);
-	if (call.tool.startsWith(BROWSER_TOOL_PREFIX)) {
+	const { handle } = splitToolKey(call.tool);
+	const action =
+		handle !== BUILT_IN_HANDLE && (awaitsApproval(call) || wasDenied(call))
+			? `${stepLabel(call.tool)} in ${describeToolSource(call, connector)}`
+			: stepLabel(call.tool);
+	if (handle === BUILT_IN_HANDLE && call.tool.startsWith(BROWSER_TOOL_PREFIX)) {
 		return { action, subject: code(withoutScheme(input.url)) };
 	}
 	// A file in the chat, such as one a connector uploads, is named as the chat names it.
@@ -349,11 +357,10 @@ function pageTitle(output: Record<string, unknown>): unknown {
 /** The tool source a call reached, by name: the connector, or the built-in tool itself ("Web search"). */
 export function describeToolSource(call: ToolCallPart, connector?: MarkedConnector): string {
 	const { handle } = splitToolKey(call.tool);
+	if (handle !== BUILT_IN_HANDLE) return connectorLabel(handle, connector?.name);
 	if (call.tool.startsWith(BROWSER_TOOL_PREFIX)) return "Browser";
 	if (call.tool.startsWith(FILE_TOOL_PREFIX)) return "Files";
-	return handle === BUILT_IN_HANDLE
-		? wordsFromKey(call.tool)
-		: connectorLabel(handle, connector?.name);
+	return wordsFromKey(call.tool);
 }
 
 /**
@@ -432,9 +439,9 @@ function formatTotal(ms: number): string {
 export function describeNote(call: ToolCallPart): { text: string; failed: boolean } | undefined {
 	const failed = (text: string) => ({ text, failed: true });
 	const said = (text: string) => ({ text, failed: false });
-	if (call.approval?.status === "denied") {
+	if (wasDenied(call)) {
 		return failed(
-			call.approval.decidedByName ? `Denied by ${call.approval.decidedByName}` : "Denied",
+			call.approval?.decidedByName ? `Denied by ${call.approval.decidedByName}` : "Denied",
 		);
 	}
 	if (call.status === "failed") return failed(call.error ?? "Failed");

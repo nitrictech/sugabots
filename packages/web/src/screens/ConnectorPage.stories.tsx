@@ -243,12 +243,10 @@ export const Opened = meta.story({
 		await expect(canvas.getByRole("button", { name: "Disconnect Linear" })).toBeInTheDocument();
 		const reading = await canvas.findByRole("region", { name: "Tools that read" });
 		await expect(
-			within(reading).getByRole("button", { name: "Allowed", pressed: true }),
+			within(reading).getByRole("button", { name: "Allow", pressed: true }),
 		).toBeVisible();
 		const changes = canvas.getByRole("region", { name: "Tools that make changes" });
-		await expect(
-			within(changes).getByRole("button", { name: "Ask first", pressed: true }),
-		).toBeVisible();
+		await expect(within(changes).getByRole("button", { name: "Ask", pressed: true })).toBeVisible();
 		await expect(canvas.getByText("1 changed")).toBeInTheDocument();
 	},
 });
@@ -312,22 +310,22 @@ export const SupersededTest = meta.story({
 	},
 });
 
-/** A whole kind at once: Allowed for changes moves every change still asking, and leaves the one set apart off. */
+/** A whole kind at once: Allow for changes moves every change still asking, and leaves the one set apart off. */
 export const SettingAKind = meta.story({
 	play: async ({ canvas }) => {
 		const changes = await canvas.findByRole("region", { name: "Tools that make changes" });
-		const current = within(changes).getByRole("button", { name: "Ask first", pressed: true });
+		const current = within(changes).getByRole("button", { name: "Ask", pressed: true });
 		await userEvent.click(current);
 		await expect(current).toHaveAttribute("aria-pressed", "true");
 		await userEvent.keyboard("{ArrowLeft}{Enter}");
 		await expect(
-			await within(changes).findByRole("button", { name: "Allowed", pressed: true }),
+			await within(changes).findByRole("button", { name: "Allow", pressed: true }),
 		).toBeVisible();
 		await openIndividualTools();
 		const changed = canvas.getByRole("region", { name: "Changed (1)" });
 		const deletion = within(changed).getByRole("group", { name: "delete_issue" });
 		await expect(
-			within(deletion).getByRole("button", { name: "Off", pressed: true }),
+			within(deletion).getByRole("button", { name: "Deny", pressed: true }),
 		).toBeVisible();
 	},
 });
@@ -343,7 +341,7 @@ export const IndividualTools = meta.story({
 		await expect(canvas.getByRole("button", { name: "Linear" })).toHaveFocus();
 		const changed = canvas.getByRole("region", { name: "Changed (1)" });
 		await expect(within(changed).getByRole("group", { name: "delete_issue" })).toBeInTheDocument();
-		await expect(within(changed).getByText("Default: ask first")).toBeInTheDocument();
+		await expect(within(changed).getByText("Default: Ask")).toBeInTheDocument();
 		await expect(within(changed).getByRole("button", { name: "Reset all" })).toBeInTheDocument();
 		await expect(canvas.getByRole("region", { name: "Tools that read" })).toBeInTheDocument();
 		await expect(
@@ -656,7 +654,7 @@ export const Editor = meta.story({
 			await canvas.findByRole("heading", { name: "Linear", level: 1 }),
 		).toBeInTheDocument();
 		await expect(await canvas.findByText("All 2 read tools")).toBeInTheDocument();
-		await expect(canvas.queryByRole("button", { name: /^(Allowed|Ask first|Off)$/ })).toBeNull();
+		await expect(canvas.queryByRole("button", { name: /^(Allow|Ask|Deny)$/ })).toBeNull();
 		await expect(canvas.queryByRole("button", { name: "Replace secret" })).toBeNull();
 		await expect(canvas.queryByRole("button", { name: "Disconnect Linear" })).toBeNull();
 	},

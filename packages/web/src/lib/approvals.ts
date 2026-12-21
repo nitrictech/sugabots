@@ -65,7 +65,7 @@ export function closedApprovalMessage(call: ToolCallPart, botName: string): stri
 		case "connectorChanged":
 			return `This approval was closed because the connector or its tool settings changed. Ask ${botName} to try again.`;
 		case "connectorOff":
-			return "This approval was closed because the connector or its tool is off. Ask whoever manages the connector to check its settings. Only a project Manager who is also the workspace owner or an admin can turn on a bot's own connector in a project.";
+			return "This approval was closed because the connector is off or its tool is set to Deny. Ask whoever manages the connector to check its settings. Only a project Manager who is also the workspace owner or an admin can turn on a bot's own connector in a project.";
 		case "computerTargetChanged":
 			return `This approval was closed because the computer ${botName} wanted to use changed. Ask ${botName} to try again.`;
 		case "automationRemoved":

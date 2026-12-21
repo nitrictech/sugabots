@@ -1,3 +1,4 @@
+import { ApprovalRefused } from "@sugabots/contracts/errors/proofs";
 import { toPublicError, UserText, userText } from "@sugabots/errors";
 import type { Tool } from "ai";
 import { Effect } from "effect";
@@ -122,7 +123,9 @@ export function recorded(key: string, tool: Tool, options: RecordingOptions): To
 			}
 			if (recorded._tag !== "Send") return recordedResult(recorded, options);
 			const opened = recorded.id;
-			const finishFailed = async (failure: ToolCallError | ExternalChangeUncertain) => {
+			const finishFailed = async (
+				failure: ToolCallError | ExternalChangeUncertain | ApprovalRefused,
+			) => {
 				const publicError = toPublicError(failure);
 				// The stored call ID is generated here, never supplied by the connector.
 				// Keep the turn's uncertainty message unchanged for durable settlement.
@@ -161,6 +164,7 @@ export function recorded(key: string, tool: Tool, options: RecordingOptions): To
 				await run(recorder.close(opened, { output }));
 			} catch (cause) {
 				if (cause instanceof ToolApprovalRequired) return cause;
+				if (cause instanceof ApprovalRefused) return finishFailed(cause);
 				const interrupted = callOptions.abortSignal?.aborted;
 				if (interrupted || !(cause instanceof ToolCallError))
 					await logFailure(`Tool ${key} threw`, cause);

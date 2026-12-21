@@ -336,7 +336,7 @@ describe("a bot's Connectors page", () => {
 		screen.getByText("Connected by Sam");
 		const reading = screen.getByRole("region", { name: "Tools that read" });
 		within(reading).getByText("All 1 read tool");
-		within(reading).getByRole("button", { name: "Allowed", pressed: true });
+		within(reading).getByRole("button", { name: "Allow", pressed: true });
 		const changes = screen.getByRole("region", { name: "Tools that make changes" });
 		within(changes).getByText("All 1 change tool");
 		// Each tool is on Individual tools, not here.
@@ -372,7 +372,7 @@ describe("a bot's Connectors page", () => {
 
 		await openIndividualTools();
 		const wipe = screen.getByRole("group", { name: "wipe" });
-		fireEvent.click(within(wipe).getByRole("button", { name: "Off" }));
+		fireEvent.click(within(wipe).getByRole("button", { name: "Deny" }));
 
 		await waitFor(() =>
 			expect(route.update.mock.calls[0]?.[0]).toMatchObject({
@@ -382,7 +382,7 @@ describe("a bot's Connectors page", () => {
 		);
 		await waitFor(() =>
 			within(screen.getByRole("group", { name: "wipe" })).getByRole("button", {
-				name: "Off",
+				name: "Deny",
 				pressed: true,
 			}),
 		);
@@ -396,12 +396,12 @@ describe("a bot's Connectors page", () => {
 
 		await openIndividualTools();
 		fireEvent.click(
-			within(screen.getByRole("group", { name: "wipe" })).getByRole("button", { name: "Off" }),
+			within(screen.getByRole("group", { name: "wipe" })).getByRole("button", { name: "Deny" }),
 		);
 
 		await within(screen.getByRole("region", { name: "Individual tools" })).findByText("Nope");
 		within(screen.getByRole("group", { name: "wipe" })).getByRole("button", {
-			name: "Ask first",
+			name: "Ask",
 			pressed: true,
 		});
 	});
@@ -424,9 +424,9 @@ describe("a bot's Connectors page", () => {
 
 		// Most of the changes ask first, so that is the kind's setting; wipe_all is set apart from it.
 		const changes = screen.getByRole("region", { name: "Tools that make changes" });
-		within(changes).getByRole("button", { name: "Ask first", pressed: true });
+		within(changes).getByRole("button", { name: "Ask", pressed: true });
 		screen.getByText("1 changed");
-		fireEvent.click(within(changes).getByRole("button", { name: "Allowed" }));
+		fireEvent.click(within(changes).getByRole("button", { name: "Allow" }));
 
 		await waitFor(() =>
 			expect(route.update.mock.calls[0]?.[0]).toMatchObject({
@@ -457,7 +457,7 @@ describe("a bot's Connectors page", () => {
 		await openIndividualTools();
 		const changed = screen.getByRole("region", { name: "Changed (1)" });
 		within(changed).getByRole("group", { name: "wipe_all" });
-		within(changed).getByText("Default: ask first");
+		within(changed).getByText("Default: Ask");
 		screen.getByRole("region", { name: "Tools that make changes" });
 
 		// Filtering narrows every group.
@@ -503,7 +503,7 @@ describe("a bot's Connectors page", () => {
 		await showConnectors();
 
 		const row = await screen.findByRole("listitem", { name: "Wiki" });
-		within(row).getByText("Custom: 1 allowed, 1 off");
+		within(row).getByText("Custom: 1 allow, 1 deny");
 	});
 
 	it("offers nothing to set for a connector with no tools found yet", async () => {
@@ -601,13 +601,13 @@ describe("a bot's Connectors page", () => {
 
 		fireEvent.click(within(row).getByRole("link", { name: /^Wiki, / }));
 		await openedWiki();
-		expect(screen.queryByRole("button", { name: /^(Allowed|Ask first|Off)$/ })).toBeNull();
+		expect(screen.queryByRole("button", { name: /^(Allow|Ask|Deny)$/ })).toBeNull();
 		expect(screen.queryByRole("button", { name: "Disconnect Wiki" })).toBeNull();
 		screen.getByRole("button", { name: "Test connector" });
 		expect(screen.queryByRole("button", { name: "Add secret" })).toBeNull();
 		await openIndividualTools();
 		expect(screen.getAllByText("search_pages").length).toBeGreaterThan(0);
-		expect(screen.queryByRole("button", { name: /^(Allowed|Ask first|Off)$/ })).toBeNull();
+		expect(screen.queryByRole("button", { name: /^(Allow|Ask|Deny)$/ })).toBeNull();
 		expect(screen.queryByRole("button", { name: "Reset all" })).toBeNull();
 	});
 });

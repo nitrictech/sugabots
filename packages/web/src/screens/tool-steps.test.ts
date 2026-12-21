@@ -1,7 +1,7 @@
 import type { ToolCallPart } from "@sugabots/contracts";
 import { describe, expect, it } from "vitest";
 import type { MarkedConnector } from "@/lib/connectors.ts";
-import { describeStep, toolLineText } from "./tool-steps.ts";
+import { describeNote, describeStep, describeToolSource, toolLineText } from "./tool-steps.ts";
 
 let nextId = 0;
 
@@ -40,6 +40,23 @@ const waiting = {
 		decidedAt: null,
 	},
 };
+
+it.each(["pending", "denied"] as const)(
+	"identifies a %s Sugabots-supplied connector tool by its connector",
+	(status) => {
+		const upload = call("file_service__upload_file", {
+			...waiting,
+			input: { file: "file-1" },
+			approval: { ...waiting.approval, status },
+		});
+		const connector = { name: "Acme Documents" };
+		expect(describeToolSource(upload, connector)).toBe("Acme Documents");
+		expect(describeStep(upload, new Map([["file-1", "Report.pdf"]]), connector)).toMatchObject({
+			action: "Upload file in Acme Documents",
+			subject: { text: "Report.pdf" },
+		});
+	},
+);
 
 describe("a reply's tool line", () => {
 	it("names each tool source once, and how long they took together", () => {
@@ -94,6 +111,21 @@ describe("a reply's tool line", () => {
 				markedConnectors,
 			),
 		).toBe("Used Sentry, Linear denied");
+	});
+
+	it("names a connector call blocked by Deny without claiming it ran", () => {
+		const denied = call("wiki__wipe", {
+			status: "failed",
+			output: { _tag: "ApprovalRefused", isRetryable: false },
+			error: "This wasn't allowed, so it didn't run",
+		});
+		const connector = { name: "Acme Wiki" };
+		expect(describeStep(denied, new Map(), connector)).toEqual({
+			action: "Wipe in Acme Wiki",
+			subject: undefined,
+		});
+		expect(describeNote(denied)).toEqual({ text: "Denied", failed: true });
+		expect(toolLineText([denied], new Map([["wiki", connector]]))).toBe("Acme Wiki denied");
 	});
 
 	it("says what is still running", () => {

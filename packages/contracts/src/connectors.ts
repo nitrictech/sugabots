@@ -58,6 +58,12 @@ export const connectorAccesses = ["off", "ask", "allow"] as const;
 const connectorAccessSchema = Schema.Literals(connectorAccesses);
 export type ConnectorAccess = typeof connectorAccessSchema.Type;
 
+export const TOOL_ACCESS_LABELS: Record<ConnectorAccess, string> = {
+	allow: "Allow",
+	ask: "Ask",
+	off: "Deny",
+};
+
 /** A connector's tool as the server described it, with what bots may do with it. */
 const connectorToolWithAccessSchema = Schema.Struct({
 	...connectorToolSchema.fields,

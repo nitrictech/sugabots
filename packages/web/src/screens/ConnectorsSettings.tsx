@@ -78,7 +78,7 @@ import { accessSummaryText } from "./tool-access.tsx";
 /*
  * The services a project's bots can reach, as one group on its Connectors
  * page, a bot's being its default project's: each with
- * what its tools are set to, Allow, Ask or Off for all of them at once, and
+ * what its tools are set to, Allow, Ask or Deny for all of them at once, and
  * whatever it needs (a sign-in, a reconnect) on its line. A row opens the
  * connector's own page: its address, each of its tools, and removing it.
  * Adding one is a page of its own: the app and its sign-in, or any other server

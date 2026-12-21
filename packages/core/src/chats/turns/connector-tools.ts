@@ -183,6 +183,7 @@ export function connectorToolsForStep(
 														}),
 													);
 											}
+											if (error._tag === "ApprovalRefused") return yield* error;
 											return yield* Effect.fail(
 												new ToolCallError({ userMessage: error.userMessage }),
 											);

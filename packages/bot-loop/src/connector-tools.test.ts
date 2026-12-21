@@ -258,7 +258,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 
 			const switchedOff = change !== "connector deleted" && change !== "configuration changed";
 			const error = switchedOff
-				? "This approval was closed because the connector or its tool is now off."
+				? "This approval was closed because the connector is off or its tool is set to Deny."
 				: "This approval was closed because the connector or its tool settings changed.";
 			await expect(
 				chatsAs(adminId).decide({ toolCallId: parked.id, decision: "allow_once" }),
@@ -807,6 +807,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 					status: "failed",
 					approvalStatus: null,
 				});
+				if (access === "off") expect(refused?.output).toMatchObject({ _tag: "ApprovalRefused" });
 				expect(JSON.stringify(requests[1]?.continuationMessages)).toContain(refused?.error);
 			},
 		);
