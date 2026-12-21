@@ -282,7 +282,7 @@ function ConnectorCard({
 					/>
 				)}
 			</SettingsGroup>
-			{connector.kind === "github" && (
+			{connector.kind === "github" && connector.signedIn && (
 				<GitHubRepositoriesGroup
 					projectId={projectId}
 					connectorId={connector.id}
