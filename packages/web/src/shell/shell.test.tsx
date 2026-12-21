@@ -3263,12 +3263,15 @@ describe("the app's badge", () => {
 		expect(setAppBadge).toHaveBeenCalledWith(1);
 	});
 
-	it("keeps the count at the end of the title in an installed window", async () => {
+	it("keeps the app name first and the count last as an installed window changes pages", async () => {
 		installedApp();
 		approvalsWaiting(1);
-		mount(linearPage);
+		const { router } = mount(linearPage);
 
-		await waitFor(() => expect(document.title).toBe("Linear Handler - Suga Workspace (1)"));
+		await waitFor(() => expect(document.title).toBe("Sugabots - Linear Handler (1)"));
+
+		await router.navigate({ to: "/$workspace/projects", params: { workspace: workspace.slug } });
+		await waitFor(() => expect(document.title).toBe("Sugabots - Projects (1)"));
 	});
 
 	it("leaves the icon and the title alone for unread messages that are not for you", async () => {
