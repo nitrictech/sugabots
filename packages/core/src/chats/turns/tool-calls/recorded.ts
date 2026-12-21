@@ -122,9 +122,7 @@ export function recorded(key: string, tool: Tool, options: RecordingOptions): To
 			}
 			if (recorded._tag !== "Send") return recordedResult(recorded, options);
 			const opened = recorded.id;
-			const finishFailed = async (
-				failure: ToolCallError | ExternalChangeUncertain,
-			) => {
+			const finishFailed = async (failure: ToolCallError | ExternalChangeUncertain) => {
 				const publicError = toPublicError(failure);
 				// The stored call ID is generated here, never supplied by the connector.
 				// Keep the turn's uncertainty message unchanged for durable settlement.
