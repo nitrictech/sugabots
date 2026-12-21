@@ -49,8 +49,7 @@
 		"<button> classes": 4
 	},
 	"packages/web/src/screens/ConnectorsSettings.tsx": {
-		"<p> classes": 3,
-		"<span> classes": 6
+		"<p> classes": 3
 	},
 	"packages/web/src/screens/DeckDrawings.tsx": {
 		"<article> classes": 3,

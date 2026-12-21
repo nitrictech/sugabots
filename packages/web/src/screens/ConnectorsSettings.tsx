@@ -1,5 +1,12 @@
-import { Accordion } from "@base-ui/react/accordion";
-import { ArrowUpRight, ChevronDown, CircleCheck, Code, Globe } from "@nitric/suga-icons";
+import {
+	ArrowUpRight,
+	ChevronDown,
+	ChevronRight,
+	ChevronUp,
+	CircleCheck,
+	Code,
+	Globe,
+} from "@nitric/suga-icons";
 import {
 	type Bot,
 	type BuiltInConnector,
@@ -12,8 +19,8 @@ import {
 	type UnsavedConnector,
 } from "@sugabots/contracts";
 import { isApiFailure } from "@sugabots/sdk";
-import { cn } from "cn";
-import { type FormEvent, useId, useLayoutEffect, useRef, useState } from "react";
+
+import { type FormEvent, Fragment, useId, useLayoutEffect, useRef, useState } from "react";
 import {
 	bearerAuthorization,
 	connectorNeedsAttention,
@@ -41,21 +48,31 @@ import { DirectoryBody, DirectoryGroup, DirectoryRow, Page } from "@/shell/Page.
 import { EmptyState } from "@/ui/patterns/empty-state.tsx";
 import { FilterField } from "@/ui/patterns/filter-field.tsx";
 import {
+	SettingsChoiceRow,
+	SettingsControlRow,
 	SettingsFieldRow,
 	SettingsGroup,
 	SettingsPage,
 	SettingsRow,
 } from "@/ui/patterns/settings-page.tsx";
-import { Tip } from "@/ui/patterns/tip.tsx";
-import { Alert } from "@/ui/primitives/alert.tsx";
+import { Alert, AlertDescription, AlertTitle } from "@/ui/primitives/alert.tsx";
 import { Button, buttonVariants } from "@/ui/primitives/button.tsx";
-import { RowIcon, RowValue } from "@/ui/primitives/list-row.tsx";
+import {
+	Collapsible,
+	CollapsibleContent,
+	CollapsibleTrigger,
+} from "@/ui/primitives/collapsible.tsx";
+import { Row, Stack } from "@/ui/primitives/layout.tsx";
+import { ListRow, RowIcon, RowInput, RowTitle, RowValue } from "@/ui/primitives/list-row.tsx";
 import { PageBackLink } from "@/ui/primitives/page-actions.tsx";
-import { SegmentedControl } from "@/ui/primitives/segmented-control.tsx";
+import { Separator } from "@/ui/primitives/separator.tsx";
 import { SpacedText } from "@/ui/primitives/spaced-text.tsx";
 import { StatusBadge } from "@/ui/primitives/status.tsx";
+import { Surface } from "@/ui/primitives/surface.tsx";
 import { Switch } from "@/ui/primitives/switch.tsx";
-import { Text } from "@/ui/primitives/typography.tsx";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/primitives/tooltip.tsx";
+import { Heading, Text } from "@/ui/primitives/typography.tsx";
+
 import { GitHubConnectStep } from "./GitHubConnect.tsx";
 import { accessSummaryText } from "./tool-access.tsx";
 
@@ -80,22 +97,31 @@ export function ConnectorsSettings({
 	const canManage = resourcePermissions(owner).manageConnectors;
 	const projectId = resourceProjectId(owner);
 	const connectors = useConnectors(projectId);
-	if (connectors.isPending) return null;
+	if (connectors.isPending) {
+		return (
+			<Text as="p" size="xs" tone="muted" role="status">
+				Loading connectors…
+			</Text>
+		);
+	}
 	if (connectors.isError) {
 		return (
-			<div className="flex flex-col items-start gap-2">
-				<Alert variant="destructive">
-					Couldn't load connectors. {failureMessage(connectors.error)}
-				</Alert>
-				<Button
-					variant="secondary"
-					size="sm"
-					disabled={connectors.isFetching}
-					onClick={() => void connectors.refetch()}
-				>
-					{connectors.isFetching ? "Trying again…" : "Try again"}
-				</Button>
-			</div>
+			<Alert variant="destructive">
+				<Row gap={2} wrap>
+					<Stack gap={0.5} className="min-w-field flex-1 break-words">
+						<AlertTitle>Couldn't load connectors</AlertTitle>
+						<AlertDescription>{failureMessage(connectors.error)}</AlertDescription>
+					</Stack>
+					<Button
+						variant="outline"
+						size="sm"
+						disabled={connectors.isFetching}
+						onClick={() => void connectors.refetch()}
+					>
+						{connectors.isFetching ? "Trying again…" : "Try again"}
+					</Button>
+				</Row>
+			</Alert>
 		);
 	}
 	const listed = connectors.data.filter((one) => matchedIds.has(one.id));
@@ -150,7 +176,13 @@ export function ProjectBotsConnectors({
 	if (!bots.data || !connectors.data) {
 		// A reload that fails once the rows are shown leaves them in place.
 		const failed = bots.error ?? connectors.error;
-		return failed ? <Alert variant="destructive">{failureMessage(failed)}</Alert> : null;
+		return failed ? (
+			<Alert variant="destructive">{failureMessage(failed)}</Alert>
+		) : (
+			<Text as="p" size="xs" tone="muted" role="status">
+				Loading bot connectors…
+			</Text>
+		);
 	}
 	const listed = connectors.data;
 	const withConnectors = bots.data.filter((bot) =>
@@ -160,20 +192,26 @@ export function ProjectBotsConnectors({
 	return (
 		<SettingsGroup
 			label="Its bots' own"
-			note={`These stay off in ${project.name} until an admin turns them on. While one is on, its bot can send it what it reads in ${project.name}'s chats.`}
+			note={
+				<Text className="break-words">
+					A bot's own connectors stay off in {project.name} until the workspace's owner or an admin
+					turns them on here. While a connector is on, the bot can send it what it reads in this
+					project's chats. If its address changes, it turns off again.
+				</Text>
+			}
 		>
-			<Accordion.Root multiple>
-				{withConnectors.map((bot) => (
+			{withConnectors.map((bot, index) => (
+				<Fragment key={bot.id}>
+					{index > 0 && <Separator />}
 					<BotConnectors
-						key={bot.id}
 						bot={bot}
 						project={project}
-						connectors={listed.filter((one) => one.botId === bot.id)}
 						matchedIds={matchedIds}
+						connectors={listed.filter((one) => one.botId === bot.id)}
 						canManage={canManage}
 					/>
-				))}
-			</Accordion.Root>
+				</Fragment>
+			))}
 		</SettingsGroup>
 	);
 }
@@ -192,20 +230,26 @@ function BotConnectors({
 	canManage: boolean;
 }) {
 	const setOn = useSetProjectBotConnectorOn(project.id);
-	const on = connectors.filter((one) => one.on).length;
+	const [open, setOpen] = useState(false);
+	const triggerId = useId();
 	const listed = connectors.filter((one) => matchedIds.has(one.id));
+	const on = connectors.filter((one) => one.on).length;
 	return (
-		<Accordion.Item className="border-border border-b last:border-b-0">
-			<Accordion.Header className="m-0">
+		<Collapsible open={open} onOpenChange={setOpen}>
+			<Heading level={3} variant="label">
 				<SettingsRow
-					render={<Accordion.Trigger className="group/bot-connectors" />}
-					className="border-b-0"
-					icon={<BotAvatar color={bot.color} eyes={bot.eyes} shape={bot.shape} size={34} />}
+					render={<CollapsibleTrigger id={triggerId} />}
+					className="max-sm:gap-2.5"
+					icon={<BotAvatar color={bot.color} eyes={bot.eyes} shape={bot.shape} />}
 					label={bot.name}
-					sub={on === 0 ? "All off here" : `${on} of ${connectors.length} on here`}
+					sub={
+						<Text weight="normal">
+							{on === 0 ? "All off here" : `${on} of ${connectors.length} on here`}
+						</Text>
+					}
 					trailing={
 						<>
-							<span aria-hidden className="flex shrink-0 gap-1">
+							<span aria-hidden className="hidden shrink-0 gap-1 sm:flex">
 								{listed.slice(0, MARKS_SHOWN).map((one) => (
 									<ConnectorMark
 										key={one.id}
@@ -215,16 +259,16 @@ function BotConnectors({
 									/>
 								))}
 							</span>
-							<ChevronDown
-								aria-hidden
-								className="shrink-0 text-muted-foreground transition-transform group-data-panel-open/bot-connectors:rotate-180"
-							/>
+							<Text tone="muted" className="shrink-0">
+								{open ? <ChevronUp aria-hidden /> : <ChevronDown aria-hidden />}
+							</Text>
 						</>
 					}
 				/>
-			</Accordion.Header>
-			<Accordion.Panel className="h-(--accordion-panel-height) overflow-hidden transition-height duration-200 ease-out data-ending-style:h-0 data-starting-style:h-0 motion-reduce:transition-none">
-				<div className="flex flex-col gap-1 pr-4 pb-3 pl-16">
+			</Heading>
+			<CollapsibleContent render={<section aria-labelledby={triggerId} />}>
+				<Separator />
+				<Surface variant="muted">
 					{listed.map((connector) => (
 						<BotConnectorRow
 							key={connector.id}
@@ -248,20 +292,19 @@ function BotConnectors({
 						/>
 					))}
 					{bot.permissions.resources.manageConnectors && (
-						<OwnerLink
-							owner={{ bot }}
-							to={{ page: "connectors" }}
-							className={cn(
-								buttonVariants({ size: "sm", variant: "secondary" }),
-								"mt-1.5 self-start",
-							)}
-						>
-							Edit in {bot.name}
-						</OwnerLink>
+						<ListRow>
+							<OwnerLink
+								owner={{ bot }}
+								to={{ page: "connectors" }}
+								className={buttonVariants({ variant: "outline", className: "max-w-full" })}
+							>
+								<Text className="truncate">Edit in {bot.name}</Text>
+							</OwnerLink>
+						</ListRow>
 					)}
-				</div>
-			</Accordion.Panel>
-		</Accordion.Item>
+				</Surface>
+			</CollapsibleContent>
+		</Collapsible>
 	);
 }
 
@@ -290,45 +333,47 @@ function BotConnectorRow({
 	const lineId = useId();
 	const line = refusal ?? botConnectorLine(connector, canManage);
 	return (
-		<div className="flex min-w-0 items-center gap-3 py-1.5">
-			<ConnectorMark markId={connectorMarkFor(connector)} name={connector.name} size="md" />
-			<span className="flex min-w-0 flex-1 flex-col leading-snug">
-				<span className="truncate text-sm text-foreground">{connector.name}</span>
-				{line !== undefined && (
-					<span
+		<SettingsRow
+			className="max-sm:gap-2.5"
+			icon={<ConnectorMark markId={connectorMarkFor(connector)} name={connector.name} size="md" />}
+			label={connector.name}
+			sub={
+				line !== undefined && (
+					<Text
 						id={lineId}
-						className={cn(
-							"text-pretty text-xs",
-							refusal !== undefined || connector.addressChanged
-								? "text-destructive"
-								: "text-muted-foreground",
-						)}
+						className="break-words"
+						tone={refusal !== undefined || connector.addressChanged ? "destructive" : "muted"}
+						role={refusal !== undefined ? "status" : undefined}
 					>
 						{line}
-					</span>
-				)}
-			</span>
-			{canManage ? (
-				<Tip
-					label={
-						connector.on
-							? `Stop ${bot.name} using ${connector.name} in ${project.name}`
-							: `Let ${bot.name} use ${connector.name} in ${project.name}`
-					}
-					side="top"
-				>
-					<Switch
-						checked={connector.on}
-						disabled={pending}
-						aria-label={`${bot.name}'s ${connector.name}`}
-						aria-describedby={line !== undefined ? lineId : undefined}
-						onCheckedChange={onChange}
-					/>
-				</Tip>
-			) : (
-				<RowValue>{connector.on ? "On" : "Off"}</RowValue>
-			)}
-		</div>
+					</Text>
+				)
+			}
+			trailing={
+				canManage ? (
+					<Tooltip>
+						<TooltipTrigger
+							render={
+								<Switch
+									checked={connector.on}
+									disabled={pending}
+									aria-label={`${bot.name}'s ${connector.name}`}
+									aria-describedby={line !== undefined ? lineId : undefined}
+									onCheckedChange={onChange}
+								/>
+							}
+						/>
+						<TooltipContent>
+							{connector.on
+								? `Stop ${bot.name} using ${connector.name} in ${project.name}`
+								: `Let ${bot.name} use ${connector.name} in ${project.name}`}
+						</TooltipContent>
+					</Tooltip>
+				) : (
+					<RowValue>{connector.on ? "On" : "Off"}</RowValue>
+				)
+			}
+		/>
 	);
 }
 
@@ -384,6 +429,12 @@ function connectorLineParts(connector: Connector): readonly string[] {
 	return [accessSummaryText(connector.toolCounts) ?? "No tools found yet", ...account];
 }
 
+function reconnectLabel(connector: Connector) {
+	if (connector.signInExpired) return "Sign in again";
+	if (!connector.signedIn) return "Sign in";
+	return connector.auth === "oauth" ? "Reconnect" : "Fix";
+}
+
 function ConnectorRow({
 	connector,
 	owner,
@@ -396,7 +447,7 @@ function ConnectorRow({
 	const actions = useConnectorActions(resourceProjectId(owner));
 	const navigateToOwnerPage = useNavigateToOwnerPage();
 	const page = { page: "connector", connectorId: connector.id } as const;
-	const needsSignIn = !connector.signedIn;
+	const nameId = useId();
 	const failing = connector.signInExpired || (connector.signedIn && connector.status === "error");
 	const pending = actions.update.isPending || actions.signIn.isPending;
 	const error = actions.update.error ?? actions.signIn.error;
@@ -412,6 +463,53 @@ function ConnectorRow({
 	const showStatus = !needsAttention && (!enabled || usableToolCount(connector) > 0);
 	const status = enabled ? "On" : "Off";
 
+	if (canManage && needsAttention)
+		return (
+			<li aria-labelledby={nameId} className="@container min-w-0">
+				<ListRow className="relative @max-sm:items-start @max-sm:gap-2.5">
+					<ConnectorMark markId={connectorMarkFor(connector)} name={connector.name} size="sm" />
+					<Row gap={2} className="min-w-0 flex-1 @max-sm:flex-col @max-sm:items-stretch">
+						{/* The link covers the row and the sign-in button stays independently focusable. */}
+						<OwnerLink
+							owner={owner}
+							to={page}
+							aria-label={`${connector.name}, ${line.join(", ")}. Open tools`}
+							className="min-w-0 flex-1 after:absolute after:inset-0"
+						>
+							<Stack gap={0.5} className="break-words text-pretty">
+								<RowTitle>
+									<Text id={nameId}>{connector.name}</Text>
+								</RowTitle>
+								{line.map((part) => (
+									<Text
+										key={part}
+										size="xs"
+										tone={failing || error ? "destructive" : "muted"}
+										role={error ? "status" : undefined}
+									>
+										{part}
+									</Text>
+								))}
+							</Stack>
+						</OwnerLink>
+
+						<div className="relative @max-sm:self-start">
+							<Button
+								variant="secondary"
+								aria-describedby={nameId}
+								disabled={pending}
+								onClick={reconnect}
+							>
+								{reconnectLabel(connector)}
+							</Button>
+						</div>
+					</Row>
+					<Text tone="muted" className="shrink-0 @max-sm:mt-2">
+						<ChevronRight aria-hidden />
+					</Text>
+				</ListRow>
+			</li>
+		);
 	return (
 		<DirectoryRow
 			render={ownerLink(owner, page)}
@@ -428,24 +526,9 @@ function ConnectorRow({
 				)
 			}
 			status={showStatus && <StatusBadge tone={enabled ? "working" : "off"}>{status}</StatusBadge>}
-			actions={
-				canManage &&
-				needsAttention && (
-					<Button size="sm" variant="secondary" disabled={pending} onClick={reconnect}>
-						{connector.signInExpired
-							? "Sign in again"
-							: needsSignIn
-								? "Sign in"
-								: connector.auth === "oauth"
-									? "Reconnect"
-									: "Fix"}
-					</Button>
-				)
-			}
 		/>
 	);
 }
-
 const signInMethodNote: Record<SignInMethod, string> = {
 	token: "Paste the access token or API key the server gave you.",
 	oauth: "Bots will use the server with the account you sign in with.",
@@ -678,6 +761,7 @@ function ByUrlStep({
 	done: () => void;
 }) {
 	const isEndpoint = kind === "http";
+	const urlId = useId();
 	const actions = useConnectorActions(projectId);
 	const [name, setName] = useState("");
 	const [url, setUrl] = useState("");
@@ -753,30 +837,27 @@ function ByUrlStep({
 							onChange={setName}
 							placeholder="e.g. Team wiki"
 						/>
-						<SettingsFieldRow
-							label="Server URL"
-							value={url}
-							onChange={clearingOutcome(setUrl)}
-							placeholder={
-								isEndpoint ? "https://api.example.com/v1" : "https://mcp.example.com/mcp"
-							}
-							mono
-						/>
+						<SettingsControlRow label="Server URL" htmlFor={urlId} stackOnPhone>
+							<RowInput
+								id={urlId}
+								inputMode="url"
+								autoComplete="off"
+								mono
+								value={url}
+								onChange={(event) => clearingOutcome(setUrl)(event.target.value)}
+								placeholder={isEndpoint ? "https://example.com/v1" : "https://example.com/mcp"}
+							/>
+						</SettingsControlRow>
 					</SettingsGroup>
 					<SettingsGroup note={signInMethodNote[method]}>
-						<SettingsRow
-							label="Sign in with"
-							trailing={
-								<SegmentedControl
-									aria-label="How to sign in to the server"
-									value={method}
-									onValueChange={clearingOutcome(setMethod)}
-									options={
-										isEndpoint
-											? signInMethodOptions.filter((option) => option.value !== "oauth")
-											: signInMethodOptions
-									}
-								/>
+						<SettingsChoiceRow
+							label="Sign-in method"
+							value={method}
+							onChange={clearingOutcome(setMethod)}
+							options={
+								isEndpoint
+									? signInMethodOptions.filter((option) => option.value !== "oauth")
+									: signInMethodOptions
 							}
 						/>
 						{method === "token" && (
