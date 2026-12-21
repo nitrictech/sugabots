@@ -1432,7 +1432,7 @@ const samReacting = { memberId: member.id, onToggle: fn(), onAdd: fn() };
 
 /**
  * Reactions sit under a message's words, each emoji with how many reacted
- * with it, yours shaded apart. Hovering one names who reacted; clicking it
+ * with it, yours tinted and outlined. Hovering one names who reacted; clicking it
  * adds yours or takes it back. Another is added from the message's toolbar.
  */
 export const Reactions = meta.story({

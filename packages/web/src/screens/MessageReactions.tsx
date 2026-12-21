@@ -23,7 +23,7 @@ export interface Reacting {
 
 /**
  * The emoji members reacted to a message with, each with how many, in the order
- * they were first used, as filled pills, yours shaded apart. Hovering one
+ * they were first used, as filled pills, yours tinted and outlined. Hovering one
  * names who reacted with it; clicking it adds yours or takes it back. Another
  * is added from the message's toolbar. Without `reacting` they are only shown.
  */
@@ -43,9 +43,10 @@ export function MessageReactions({
 				const who = whoReacted(reaction, reacting?.memberId);
 				const count = listReactors(reaction).length;
 				const label = `${reaction.emoji} ${count}: ${who}`;
+				// Yours has only a faint fill, as a theme's primary color can be close to an emoji's own and hide it.
 				const pill = cn(
 					"flex h-6 items-center gap-1 rounded-full px-2 transition-colors",
-					mine ? "bg-primary text-primary-foreground" : "bg-secondary text-foreground",
+					mine ? "bg-accent/50 inset-ring text-primary" : "bg-secondary",
 				);
 				const face = (
 					<>
@@ -66,11 +67,7 @@ export function MessageReactions({
 									aria-pressed={mine}
 									aria-label={label}
 									onClick={() => reacting.onToggle(message, reaction.emoji)}
-									className={cn(
-										"focus-ring cursor-pointer",
-										pill,
-										!mine && "hover:bg-foreground/10",
-									)}
+									className={cn("focus-ring hover:bg-foreground/10", pill)}
 								>
 									{face}
 								</button>
