@@ -299,7 +299,7 @@ function ProviderSettings({
 	provider: ComputerProvider | undefined;
 	pending: boolean;
 	testResult: ProviderTestResult | undefined;
-	onConfigure: (changes: ComputerProviderUpdate) => Promise<void>;
+	onConfigure: (changes: ComputerProviderUpdate) => Promise<boolean>;
 	/** Says why a typed value can't be saved. */
 	onInvalid: (message: string) => void;
 	onTest: () => void;
@@ -384,7 +384,7 @@ function ProviderSettings({
 					const cpuCount = wholeNumber(typed);
 					if (typed && !Schema.is(computerCpuCountSchema)(cpuCount)) {
 						onInvalid("Enter a whole number of vCPUs, from 1 to 64.");
-						return Promise.resolve();
+						return Promise.resolve(false);
 					}
 					return onConfigure({ settings: { ...settings, cpuCount } });
 				}}
@@ -399,7 +399,7 @@ function ProviderSettings({
 					const memoryGiB = wholeNumber(typed.replace(/\s*GiB$/i, ""));
 					if (typed && !Schema.is(computerMemoryGiBSchema)(memoryGiB)) {
 						onInvalid("Enter a whole number of GiB, from 1 to 64.");
-						return Promise.resolve();
+						return Promise.resolve(false);
 					}
 					return onConfigure({ settings: { ...settings, memoryGiB } });
 				}}
