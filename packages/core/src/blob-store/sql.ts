@@ -12,7 +12,7 @@ import type { BlobStore } from "./blob-store.ts";
  * `chat` or a `file` a bot wrote, however it happens, queues its
  * folder (`chat_blob_deletion` and `file_blob_deletion`). A tool call's long
  * result and a project upload each queue their own
- * blob (`tool_call_long_result_blob_deletion` and `first_attachment_blob_deletion`).
+ * blob (`tool_call_long_result_blob_deletion` and `project_upload_blob_deletion`).
  */
 export const blobDeletion = pgTable(
 	"blob_deletion",

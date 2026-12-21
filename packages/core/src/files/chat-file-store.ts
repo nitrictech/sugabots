@@ -195,12 +195,12 @@ export const make = Effect.gen(function* () {
 	const maxFileBytes = yield* Config.option(maxFileBytesConfig);
 
 	/**
-	 * Puts `content` in the blob store as a new file in the chat, with no row
-	 * yet: a row is never without its blob. Staged, so its bytes are deleted
-	 * unless the row is written, with `BlobDeletions.keepStaged`, in time.
+	 * Puts `content` in the blob store at `keyOf`'s key for a new file id, with
+	 * no row yet: a row is never without its blob. Staged, so its bytes are
+	 * deleted unless the row is written, with `BlobDeletions.keepStaged`, in time.
 	 */
 	const putBlob = <E>(
-		chatId: string | null,
+		keyOf: (fileId: string) => BlobStore.Key,
 		content: BlobStore.Content<E>,
 		maxSize = Number.POSITIVE_INFINITY,
 	) =>
@@ -215,33 +215,34 @@ export const make = Effect.gen(function* () {
 					? content.stream
 					: BlobStore.atMost(content.stream, limit);
 			const id = yield* ids.next;
-			const staged = yield* BlobDeletions.stage(fileKey(chatId, id));
-			const { size } = yield* blobs.put(fileKey(chatId, id), { stream, contentType }).pipe(
+			const key = keyOf(id);
+			const staged = yield* BlobDeletions.stage(key);
+			const { size } = yield* blobs.put(key, { stream, contentType }).pipe(
 				Effect.catchIf(
 					(error) => error instanceof BlobStore.TooLarge,
 					({ maxSize }) => new FileTooLarge({ maxSize }),
 				),
 			);
-			return { described: { id, contentType, size } satisfies FileDescription, staged };
+			return { described: { id, contentType, size } satisfies FileDescription, staged, key };
 		});
 
-	/** Keeps `content` as a new file in the chat, whose row `insertRow` writes. */
+	/** Keeps `content` as a new file at `keyOf`'s key, whose row `insertRow` writes. */
 	const keep = <E, G = never>(
-		chatId: string | null,
+		keyOf: (fileId: string) => BlobStore.Key,
 		content: BlobStore.Content<E>,
 		insertRow: (kept: FileDescription) => Effect.Effect<unknown, never, Database | Transaction>,
 		maxSize = Number.POSITIVE_INFINITY,
 		fence: Effect.Effect<void, G, Database | Transaction> = Effect.void,
 	) =>
 		Effect.gen(function* () {
-			const { described, staged } = yield* putBlob(chatId, content, maxSize);
+			const { described, staged, key } = yield* putBlob(keyOf, content, maxSize);
 			yield* transaction(
 				Effect.gen(function* () {
 					yield* fence;
 					yield* insertRow(described);
 					yield* BlobDeletions.keepStaged(staged);
 				}),
-			).pipe(Effect.onError(() => removeBlob(chatId, described.id)));
+			).pipe(Effect.onError(() => removeBlob(key)));
 			return described;
 		});
 
@@ -251,20 +252,20 @@ export const make = Effect.gen(function* () {
 	 */
 	const removedWithBlobs = <E, R>(
 		method: keyof Interface & string,
-		remove: Effect.Effect<ReadonlyArray<{ id: string; chatId: string | null }>, E, R>,
+		remove: Effect.Effect<ReadonlyArray<BlobPlace>, E, R>,
 	) =>
 		Effect.gen(function* () {
 			const prefixes = yield* transaction(
 				Effect.gen(function* () {
 					const removed = yield* remove;
-					// first_attachment_blob_deletion queues uploads outside a chat's folder.
-					const chatPrefixes = removed.flatMap(({ id, chatId }) =>
-						chatId === null ? [] : [{ prefix: fileKey(chatId, id) }],
-					);
-					if (chatPrefixes.length > 0) {
-						yield* query((db) => db.insert(blobDeletion).values(chatPrefixes));
+					// The `project_upload_blob_deletion` trigger queues uploads, as it must when a cascade removes them.
+					const inChats = removed.filter(({ uploadProjectId }) => uploadProjectId === null);
+					if (inChats.length > 0) {
+						yield* query((db) =>
+							db.insert(blobDeletion).values(inChats.map((file) => ({ prefix: blobKeyOf(file) }))),
+						);
 					}
-					return removed.map(({ id, chatId }) => fileKey(chatId, id));
+					return removed.map(blobKeyOf);
 				}),
 			);
 			// After the caller's transaction too, if it runs in one, so a rollback
@@ -295,9 +296,9 @@ export const make = Effect.gen(function* () {
 		});
 
 	/** Tries to remove a staged blob whose row was never kept. */
-	const removeBlob = (chatId: string | null, fileId: string) =>
+	const removeBlob = (key: BlobStore.Key) =>
 		blobs
-			.delete(fileKey(chatId, fileId))
+			.delete(key)
 			.pipe(
 				Effect.catchCause((cause) =>
 					Effect.logWarning("Removing a chat file's blob failed", cause),
@@ -317,9 +318,7 @@ export const make = Effect.gen(function* () {
 			const found = yield* find(chatId, fileId);
 			if (!found) return yield* new FileNotFound({ fileId });
 			// A row is never without its blob, as `keep` puts the blob first.
-			const stored = yield* blobs
-				.get(fileKey(found.uploadProjectId ? null : chatId, found.id))
-				.pipe(Effect.catchTag("BlobNotFound", Effect.die));
+			const stored = yield* blobs.get(found.key).pipe(Effect.catchTag("BlobNotFound", Effect.die));
 			const stream = stored.stream.pipe(
 				Stream.catchTag("BlobNotFound", () => Stream.fail(new FileNotFound({ fileId }))),
 			);
@@ -331,7 +330,7 @@ export const make = Effect.gen(function* () {
 			operation(
 				"write",
 				keep(
-					chatId,
+					(fileId) => fileKey(chatId, fileId),
 					content,
 					(kept) =>
 						query((db) => db.insert(toolCallLongResult).values({ ...kept, chatId, toolCallId })),
@@ -351,7 +350,7 @@ export const make = Effect.gen(function* () {
 					);
 					if (unsent >= maxUnsent) return yield* new TooManyUnsentAttachments({ maxUnsent });
 					const kept = yield* keep(
-						null,
+						uploadKey,
 						content,
 						(kept) =>
 							query((db) =>
@@ -400,7 +399,9 @@ export const make = Effect.gen(function* () {
 										inArray(chatFile.id, wanted),
 										or(
 											eq(chatFile.uploadProjectId, projectOfChat),
-											// An upload made directly to a chat can only be sent there.
+											// Uploads made to a chat, before uploads moved to projects, are sent only
+											// there. `removeUnsentAttachments` clears the last of them after a day,
+											// and this branch can go then.
 											eq(chatFile.chatId, chatId),
 										),
 										eq(chatFile.uploaderId, uploaderId),
@@ -437,12 +438,12 @@ export const make = Effect.gen(function* () {
 			operation(
 				"withReplyFile",
 				Effect.gen(function* () {
-					const { described, staged } = yield* putBlob(chatId, {
+					const { described, staged, key } = yield* putBlob((fileId) => fileKey(chatId, fileId), {
 						stream: Stream.succeed(content),
 						contentType,
 					});
 					const stored = { ...described, chatId, messageId, name, staged } as StoredReplyFile;
-					return yield* use(stored).pipe(Effect.onError(() => removeBlob(chatId, described.id)));
+					return yield* use(stored).pipe(Effect.onError(() => removeBlob(key)));
 				}),
 			),
 		attachToReply: (stored) =>
@@ -500,7 +501,7 @@ export const make = Effect.gen(function* () {
 						db
 							.delete(chatFile)
 							.where(and(eq(chatFile.messageId, messageId), eq(chatFile.kind, "bot_attachment")))
-							.returning({ id: chatFile.id, chatId: chatFile.chatId }),
+							.returning(blobPlaceColumns),
 					),
 				).pipe(Effect.asVoid),
 			),
@@ -517,7 +518,7 @@ export const make = Effect.gen(function* () {
 							db
 								.delete(chatFile)
 								.where(and(eq(chatFile.id, fileId), unsentProjectUpload(projectId, uploaderId)))
-								.returning({ id: chatFile.id, chatId: chatFile.chatId }),
+								.returning(blobPlaceColumns),
 						),
 					);
 				}),
@@ -541,7 +542,7 @@ export const make = Effect.gen(function* () {
 										),
 									),
 								)
-								.returning({ id: chatFile.id, chatId: chatFile.chatId }),
+								.returning(blobPlaceColumns),
 						),
 					);
 				}),
@@ -606,7 +607,7 @@ function unsentProjectUpload(projectId: string, uploaderId: string) {
 interface FoundFile {
 	id: string;
 	name: string | undefined;
-	uploadProjectId?: string | null;
+	key: BlobStore.Key;
 }
 
 /** A file on a message in the chat: a sent attachment, or a bot's attachment to its reply. */
@@ -614,13 +615,14 @@ const findMessageFile = (chatId: string, fileId: string) =>
 	Effect.map(
 		query((db) =>
 			db
-				.select({ id: chatFile.id, name: chatFile.name, uploadProjectId: chatFile.uploadProjectId })
+				.select({ name: chatFile.name, ...blobPlaceColumns })
 				.from(chatFile)
 				.where(
 					and(eq(chatFile.id, fileId), eq(chatFile.chatId, chatId), isNotNull(chatFile.messageId)),
 				),
 		),
-		([found]): FoundFile | undefined => found,
+		([found]): FoundFile | undefined =>
+			found && { id: found.id, name: found.name, key: blobKeyOf(found) },
 	);
 
 const keptResults = (chatId: string, fileId?: string) =>
@@ -643,7 +645,8 @@ const keptResults = (chatId: string, fileId?: string) =>
 const findToolCallLongResult = (chatId: string, fileId: string) =>
 	Effect.map(
 		keptResults(chatId, fileId),
-		([found]): FoundFile | undefined => found && { id: found.id, name: undefined },
+		([found]): FoundFile | undefined =>
+			found && { id: found.id, name: undefined, key: fileKey(chatId, found.id) },
 	);
 
 /** Either file the chat's bots read: one on a message, or a tool call's result. */
@@ -663,13 +666,40 @@ export class TooManyReplyFiles
 	}
 }
 
+/** What a `chat_file` row says about where its blob is. */
+const blobPlaceColumns = {
+	id: chatFile.id,
+	chatId: chatFile.chatId,
+	uploadProjectId: chatFile.uploadProjectId,
+};
+type BlobPlace = { id: string; chatId: string | null; uploadProjectId: string | null };
+
 /**
- * Project uploads keep their original key on send so no bytes need to move.
- * The first_attachment_blob_deletion trigger queues those keys individually.
- * The chat_blob_deletion trigger queues the rest with their chat's folder.
+ * Where a `chat_file` row's blob is: a member's upload at its own key, sent or
+ * not, and any other file in its chat's folder.
  */
-export function fileKey(chatId: string | null, fileId: string): BlobStore.Key {
-	return chatId === null
-		? BlobStore.key("attachments", fileId)
-		: BlobStore.key("chats", chatId, "files", fileId);
+function blobKeyOf({ id, chatId, uploadProjectId }: BlobPlace): BlobStore.Key {
+	if (uploadProjectId !== null) return uploadKey(id);
+	// `chat_file_destination_valid` gives every row that is not an upload a chat.
+	if (chatId === null) throw new Error(`Chat file ${id} is neither an upload nor in a chat`);
+	return fileKey(chatId, id);
+}
+
+/**
+ * A member's upload, at a key of its own that it keeps once sent, so its
+ * bytes never move. The `project_upload_blob_deletion` trigger queues it
+ * whenever its row goes, by its own delete or a cascade's.
+ */
+function uploadKey(fileId: string): BlobStore.Key {
+	return BlobStore.key("attachments", fileId);
+}
+
+/**
+ * Under the chat's folder, `chats/<chatId>`, which the
+ * `chat_blob_deletion` trigger queues for deletion with the chat. A tool
+ * call's long result is queued on its own when its call goes first (the
+ * `tool_call_long_result_blob_deletion` trigger).
+ */
+export function fileKey(chatId: string, fileId: string): BlobStore.Key {
+	return BlobStore.key("chats", chatId, "files", fileId);
 }

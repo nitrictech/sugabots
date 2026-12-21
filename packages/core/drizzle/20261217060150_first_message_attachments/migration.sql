@@ -7,9 +7,10 @@ ALTER TABLE "chat_file" ADD CONSTRAINT "chat_file_destination_valid" CHECK (case
 			else "kind" = 'attachment' and ("chat_id" is null) = ("message_id" is null)
 		end);
 --> statement-breakpoint
--- Uploaded before a chat exists, these blobs live outside its folder. This
--- also covers cascades from deleting the project, the chat or its message.
-CREATE FUNCTION queue_deleted_first_attachment_blobs() RETURNS trigger
+-- A member's upload keeps a key of its own, outside any chat's folder, even
+-- once sent. This also covers cascades from deleting the project, the chat or
+-- its message.
+CREATE FUNCTION queue_deleted_project_upload_blobs() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
 	INSERT INTO "blob_deletion" ("prefix")
@@ -19,7 +20,7 @@ BEGIN
 END;
 $$;
 --> statement-breakpoint
-CREATE TRIGGER first_attachment_blob_deletion
+CREATE TRIGGER project_upload_blob_deletion
 AFTER DELETE ON "chat_file"
 REFERENCING OLD TABLE AS deleted_files
-FOR EACH STATEMENT EXECUTE FUNCTION queue_deleted_first_attachment_blobs();
+FOR EACH STATEMENT EXECUTE FUNCTION queue_deleted_project_upload_blobs();
