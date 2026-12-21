@@ -88,11 +88,6 @@
 		"<p> classes": 3,
 		"<span> classes": 4
 	},
-	"packages/web/src/screens/GitHubConnect.tsx": {
-		"<a> classes": 4,
-		"<p> classes": 6,
-		"<span> classes": 4
-	},
 	"packages/web/src/screens/LayoutPicker.tsx": {
 		"<button> classes": 15,
 		"<hr> classes": 1,

@@ -157,28 +157,27 @@ const alerts = storyConnector("0908", {
 	access: "ask",
 });
 
-const appRepositories = (account: string | null) => [
-	http.get(`${API}/projects/:projectId/connectors/:connectorId/repositories`, () =>
+const repositoriesUrl = `${API}/projects/:projectId/connectors/:connectorId/repositories`;
+const reachableUrl = `${API}/projects/:projectId/connectors/:connectorId/github/reachable`;
+const production = "customer-notification-delivery-service-production";
+const staging = "customer-notification-delivery-service-staging";
+const appRepositories = (account: string) => [
+	http.get(repositoriesUrl, () =>
 		HttpResponse.json({
 			account,
-			repositories:
-				account === null
-					? []
-					: ["web", "infra"].map((repository) => ({
-							repository: `${account}/${repository}`,
-							addedByName: "Rowan Ellis",
-						})),
+			repositories: ["web", production].map((repository) => ({
+				repository: `${account}/${repository}`,
+				addedByName: "Rowan Ellis",
+			})),
 		}),
 	),
-	http.get(`${API}/projects/:projectId/connectors/:connectorId/github/reachable`, async () => {
+	http.get(reachableUrl, async () => {
 		await delay(300);
 		return HttpResponse.json(
-			account === null
-				? []
-				: ["web", "infra", "docs"].map((name) => ({
-						repository: `${account}/${name}`,
-						private: name !== "docs",
-					})),
+			["web", production, "docs", staging].map((name) => ({
+				repository: `${account}/${name}`,
+				private: name !== "docs",
+			})),
 		);
 	}),
 ];
@@ -381,9 +380,9 @@ export const GitHubApp = meta.story({
 	render: () => <StoryApp path={pagePath(gitHubApp)} />,
 	play: async ({ canvas }) => {
 		const repositories = await canvas.findByRole("region", { name: "Repositories" });
-		await expect(within(repositories).getByText("acme/web")).toBeInTheDocument();
+		await expect(within(repositories).getByText("web")).toBeVisible();
 		await expect(
-			within(repositories).getByRole("link", { name: "the project's app" }),
+			within(repositories).getByRole("link", { name: "GitHub App settings" }),
 		).toHaveAttribute(
 			"href",
 			"https://github.com/organizations/acme/settings/apps/sugabots-revenue-09a7",
@@ -432,12 +431,92 @@ export const AddingARepository = meta.story({
 	},
 	render: () => <StoryApp path={pagePath(gitHubApp)} />,
 	play: async ({ canvas }) => {
+		const listed = await canvas.findByText(production);
+		const remove = canvas.getByRole("button", { name: `Remove acme/${production}` });
+		await expect(listed.clientHeight).toBe(canvas.getByText("web").clientHeight);
+		await expect(listed.getBoundingClientRect().right).toBeLessThanOrEqual(
+			remove.getBoundingClientRect().left,
+		);
 		await userEvent.click(await canvas.findByRole("button", { name: "Add repository" }));
 		const dialog = await screen.findByRole("dialog", { name: "Add from acme" });
-		await expect(
-			await within(dialog).findByRole("button", { name: /^acme\/docs/ }),
-		).toBeInTheDocument();
-		await expect(within(dialog).queryByRole("button", { name: /^acme\/web/ })).toBeNull();
+		await expect(await within(dialog).findByRole("button", { name: "docs Public" })).toBeVisible();
+		await expect(within(dialog).queryByRole("button", { name: "web Private" })).toBeNull();
+		const choice = within(dialog).getByRole("button", { name: /staging Private/ });
+		const name = within(choice).getByText(staging);
+		await expect(name.clientHeight).toBe(within(dialog).getByText("docs").clientHeight);
+		await expect(name.getBoundingClientRect().right).toBeLessThanOrEqual(
+			choice.getBoundingClientRect().right,
+		);
+	},
+});
+
+/** Long names stay readable beside Remove and in the list of available repositories. */
+export const RepositoriesOnAPhone = meta.story({
+	...AddingARepository.input,
+	globals: { viewport: { value: "iphone5", isRotated: false } },
+});
+
+/** The connector's other settings stay available while its repositories load. */
+export const LoadingRepositories = meta.story({
+	beforeEach({ msw }) {
+		msw.use(http.get(repositoriesUrl, () => delay("infinite")));
+	},
+	render: () => <StoryApp path={pagePath(gitHubApp)} />,
+	play: async ({ canvas }) => {
+		await expect(await canvas.findByRole("status", { name: "Loading repositories" })).toBeVisible();
+		await expect(canvas.getByRole("button", { name: "Manage access" })).toBeEnabled();
+	},
+});
+
+/** The GitHub App is installed but has no repositories to offer. */
+export const NoRepositories = meta.story({
+	beforeEach({ msw }) {
+		msw.use(
+			http.get(repositoriesUrl, () => HttpResponse.json({ account: "acme", repositories: [] })),
+			http.get(reachableUrl, () => HttpResponse.json([])),
+		);
+	},
+	render: () => <StoryApp path={pagePath(gitHubApp)} />,
+	play: async ({ canvas, userEvent }) => {
+		await expect(await canvas.findByText("No repositories yet")).toBeVisible();
+		await userEvent.click(canvas.getByRole("button", { name: "Add repository" }));
+		const dialog = within(await screen.findByRole("dialog", { name: "Add from acme" }));
+		await expect(await dialog.findByText(/Manage access/)).toHaveRole("status");
+	},
+});
+
+/** A failed add leaves the filter and matching repository available for another try. */
+export const RepositoryNotAdded = meta.story({
+	beforeEach({ msw }) {
+		msw.use(
+			...appRepositories("acme"),
+			http.post(repositoriesUrl, () =>
+				HttpResponse.json(
+					{ _tag: "BadRequest", message: "We couldn't reach GitHub. Try again in a few minutes." },
+					{ status: 400 },
+				),
+			),
+		);
+	},
+	render: () => <StoryApp path={pagePath(gitHubApp)} />,
+	play: async ({ canvas, userEvent }) => {
+		await userEvent.click(await canvas.findByRole("button", { name: "Add repository" }));
+		const dialog = within(await screen.findByRole("dialog", { name: "Add from acme" }));
+		const filter = dialog.getByRole("searchbox", { name: "Filter repositories" });
+		await userEvent.type(filter, "missing");
+		await expect(await dialog.findByText(/No repositories match/)).toHaveRole("status");
+		await userEvent.keyboard("{Escape}");
+		await expect(filter).toHaveFocus();
+		await expect(filter).toHaveValue("");
+		await userEvent.keyboard("acme/docs");
+		const choice = await dialog.findByRole("button", { name: "docs Public" });
+		await userEvent.tab();
+		await expect(choice).toHaveFocus();
+		await expect(await screen.findByText("acme/docs")).toBeVisible();
+		await userEvent.keyboard("{Enter}");
+		await expect(await dialog.findByRole("alert")).toHaveTextContent("We couldn't reach GitHub");
+		await expect(filter).toHaveValue("acme/docs");
+		await expect(await dialog.findByRole("button", { name: "docs Public" })).toBeEnabled();
 	},
 });
 
@@ -459,15 +538,13 @@ export const DisconnectingGitHub = meta.story({
 
 /** Made on GitHub but not installed yet: Install on GitHub, and no repositories until it is. */
 export const GitHubAppNotInstalled = meta.story({
-	beforeEach({ msw }) {
-		msw.use(...appRepositories(null));
-	},
 	render: () => <StoryApp path={pagePath(gitHubAppPending)} />,
 	play: async ({ canvas }) => {
 		await expect(
 			await canvas.findByRole("button", { name: "Install on GitHub" }),
 		).toBeInTheDocument();
 		await expect(canvas.queryByRole("button", { name: "Sign in" })).toBeNull();
+		await expect(canvas.queryByRole("status", { name: "Loading repositories" })).toBeNull();
 		await expect(canvas.queryByRole("region", { name: "Repositories" })).toBeNull();
 	},
 });
