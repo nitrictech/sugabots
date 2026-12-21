@@ -571,7 +571,7 @@ const unreadMessageCounts = Effect.fn("ChatView.unreadMessageCounts")(function* 
 		sql`with chat_cutoffs as materialized (
 			select ${chat.id} as chat_id, ${chat.kind} as kind, ${caughtUpAt(db, memberId, chat.id)} as cutoff
 			from ${chat}
-			where ${among(chat.id, chatIds)}
+			where ${among(chat.id, chatIds)} and ${chatIsUnresolved(chat.id)}
 		)
 		select chat_cutoffs.chat_id as "chatId", unread.count
 		from chat_cutoffs
@@ -583,6 +583,7 @@ const unreadMessageCounts = Effect.fn("ChatView.unreadMessageCounts")(function* 
 				and coalesce(${message.createdAt} > chat_cutoffs.cutoff, true)
 				and ${finishedWordsFromOthers(memberId)}
 				and ${memberExchangeInRuns(sql`chat_cutoffs.kind`)}
+				and ${runResultNeedsAttention(db, memberId)}
 		) as unread
 		where unread.count > 0`,
 		"objects",
@@ -619,8 +620,10 @@ const unreadMentionsIn = Effect.fn("ChatView.unreadMentionsIn")(function* (
 		.where(
 			and(
 				inArray(message.chatId, [...chatIds]),
+				chatIsUnresolved(chat.id),
 				finishedWordsFromOthers(memberId),
 				memberExchangeInRuns(chat.kind),
+				runResultNeedsAttention(db, memberId),
 				mentions(handle),
 				unreadBy(db, memberId, { chatId: message.chatId, at: message.createdAt }),
 			),
@@ -745,6 +748,29 @@ function memberExchangeInRuns(chatKind: SQLWrapper): SQL {
 	return sql`(${chatKind} <> 'run' or ${message.authorMemberId} is not null or exists (
 		select 1 from ${turn} where ${turn.id} = ${message.turnId}
 			and ${turn.askerId} is not null and not ${turn.askedByAutomation}
+	))`;
+}
+
+function chatIsUnresolved(chatId: SQLWrapper): SQL {
+	return sql`not exists (
+		select 1 from ${projectChat}
+		where ${projectChat.chatId} = ${chatId} and ${projectChat.resolvedAt} is not null
+	) and not exists (
+		select 1 from ${automationRun}
+		where ${automationRun.chatId} = ${chatId} and ${automationRun.resolvedAt} is not null
+	)`;
+}
+
+/** A result lives in the feed, but reading or resolving its run also clears its attention. */
+function runResultNeedsAttention(db: Executor, memberId: string): SQL {
+	return sql`(${message.runId} is null or exists (
+		select 1 from ${automationRun}
+		where ${automationRun.id} = ${message.runId}
+			and ${automationRun.resolvedAt} is null
+			and ${unreadBy(db, memberId, {
+				chatId: automationRun.chatId,
+				at: sql`coalesce(${automationRun.finishedAt}, ${automationRun.acceptedAt})`,
+			})}
 	))`;
 }
 
@@ -883,7 +909,7 @@ function unreadMentionCandidates(db: Executor, input: AttentionScope) {
 			kind: sql<string>`'project_chat'`.as("kind"),
 		})
 		.from(projectChat)
-		.where(eq(projectChat.workspaceId, input.workspaceId));
+		.where(and(eq(projectChat.workspaceId, input.workspaceId), isNull(projectChat.resolvedAt)));
 	const runChats = db
 		.select({
 			id: automationRun.chatId,
@@ -893,7 +919,11 @@ function unreadMentionCandidates(db: Executor, input: AttentionScope) {
 		.from(automationRun)
 		.innerJoin(automation, eq(automation.id, automationRun.automationId))
 		.where(
-			and(eq(automationRun.workspaceId, input.workspaceId), memberWroteIn(automationRun.chatId)),
+			and(
+				eq(automationRun.workspaceId, input.workspaceId),
+				isNull(automationRun.resolvedAt),
+				memberWroteIn(automationRun.chatId),
+			),
 		);
 	const placed = projectChats.unionAll(runChats).as("mention_chats");
 	const chats = db
@@ -1056,6 +1086,7 @@ function runAttentionTerms(db: Executor, input: AttentionScope) {
 		listed: and(
 			eq(feed.workspaceId, input.workspaceId),
 			input.reachesChat(feed),
+			isNull(automationRun.resolvedAt),
 			gt(automationRun.acceptedAt, input.since),
 			or(ne(automationRun.state, "completed"), posted),
 		),

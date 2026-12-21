@@ -1931,6 +1931,92 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 			expect(await unreadForYou()).toBe(0);
 		});
 
+		it("keeps a resolved project's chat quiet without marking it read", async () => {
+			const current = await namedChat(projectId, "Review");
+			await botWrites(current.id, "@chat-editor can you check it?");
+			const unread = async () =>
+				(await chats.attentionMarks(workspaceId)).projects[projectId]?.unreadMessages ?? 0;
+
+			expect(await unreadForYou()).toBe(1);
+			expect(await unread()).toBe(1);
+			await chats.setResolved({ chatId: current.id, resolved: true });
+			expect(await unreadForYou()).toBe(0);
+			expect(await unread()).toBe(0);
+			expect((await chats.get(current.id)).reads).toEqual([]);
+
+			await chats.setResolved({ chatId: current.id, resolved: false });
+			expect(await unreadForYou()).toBe(1);
+			expect(await unread()).toBe(1);
+			await chats.markRead(current.id);
+			expect(await unreadForYou()).toBe(0);
+			expect(await unread()).toBe(0);
+		});
+
+		it("keeps a resolved run's result quiet in its feed without marking either chat read", async () => {
+			const automation = await createAutomation("Overnight review", "Review it.");
+			const run = await automation.run();
+			await runPosts(run, "@chat-editor all green.");
+			const feed = await automation.openFeed();
+			const unread = async () =>
+				(await chats.attentionMarks(workspaceId)).projects[botProjectId]?.unreadMessages ?? 0;
+			const mentionsYou = async () => (await chats.chats(botProjectId)).automations[0]?.mentionsYou;
+
+			expect(await unreadForYou()).toBe(1);
+			expect(await unread()).toBe(1);
+			expect(await mentionsYou()).toBe(true);
+			await chats.setResolved({ chatId: run.chatId, resolved: true });
+			expect(await unreadForYou()).toBe(0);
+			expect(await unread()).toBe(0);
+			expect(await mentionsYou()).toBe(false);
+			expect((await chats.get(run.chatId)).reads).toEqual([]);
+			expect((await chats.get(feed.id)).reads).toEqual([]);
+
+			await chats.setResolved({ chatId: run.chatId, resolved: false });
+			expect(await unreadForYou()).toBe(1);
+			expect(await unread()).toBe(1);
+			expect(await mentionsYou()).toBe(true);
+			await chats.markRead(run.chatId);
+			expect(await unreadForYou()).toBe(0);
+			expect(await unread()).toBe(0);
+			expect(await mentionsYou()).toBe(false);
+		});
+
+		it("keeps a resolved run's member exchange quiet until reopened", async () => {
+			const automation = await createAutomation("Daily review", "Review it.");
+			const run = await automation.run();
+			await asMember(call, administratorId).send({
+				chatId: run.chatId,
+				retryKey: crypto.randomUUID(),
+				message: "@chat-editor can you check this run?",
+			});
+
+			expect(await unreadForYou()).toBe(1);
+			await chats.setResolved({ chatId: run.chatId, resolved: true });
+			expect(await unreadForYou()).toBe(0);
+			expect((await chats.attentionMarks(workspaceId)).projects).toEqual({});
+			expect((await chats.chats(botProjectId)).runs).toEqual([]);
+
+			await chats.setResolved({ chatId: run.chatId, resolved: false });
+			expect(await unreadForYou()).toBe(1);
+			expect((await chats.chats(botProjectId)).runs).toEqual([
+				{ chatId: run.chatId, unreadMessages: 1, needsApproval: false, mentionsYou: true },
+			]);
+		});
+
+		it("still counts pending approvals in a resolved chat", async () => {
+			const current = await aChat();
+			const callId = await askForApproval(current.id);
+			await chats.setResolved({ chatId: current.id, resolved: true });
+
+			expect((await chats.attention(workspaceId)).waitingApprovals).toBe(1);
+			expect((await chats.attentionMarks(workspaceId)).projects[botProjectId]?.needsApproval).toBe(
+				true,
+			);
+			expect((await chats.approvals(workspaceId)).waiting).toEqual([
+				expect.objectContaining({ call: expect.objectContaining({ id: callId }) }),
+			]);
+		});
+
 		it("does not take an email address for a mention", async () => {
 			const current = await aChat();
 			await botWrites(current.id, "Mail it to ops@chat-editor.example", 1);
