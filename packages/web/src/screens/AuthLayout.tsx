@@ -1,5 +1,6 @@
 import { ChevronLeft } from "lucide-react";
 import type { ReactNode } from "react";
+import { PageTitle } from "@/shell/PageTitle.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
 import { Heading } from "@/ui/primitives/typography.tsx";
 
@@ -14,7 +15,7 @@ export function AuthLayout({
 	onBack,
 	children,
 }: {
-	title: ReactNode;
+	title: string;
 	subtitle?: ReactNode;
 	/** A way back to the page before, such as the welcome. */
 	onBack?: () => void;
@@ -38,9 +39,10 @@ export function AuthLayout({
 }
 
 /** A page's title, and the line under it, centred, as every page outside the shell opens. */
-export function AuthHeading({ title, children }: { title: ReactNode; children?: ReactNode }) {
+export function AuthHeading({ title, children }: { title: string; children?: ReactNode }) {
 	return (
 		<>
+			<PageTitle title={title} />
 			<Heading level={1} size="3xl" align="center" className="text-balance">
 				{title}
 			</Heading>

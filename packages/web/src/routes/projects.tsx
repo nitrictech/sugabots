@@ -7,9 +7,9 @@ import { findProject, useJoinProject, useProjects } from "@/lib/projects.ts";
 import { FilesPage } from "@/screens/Files.tsx";
 import { MobileOwner } from "@/shell/MobileHome.tsx";
 import { OwnerNotFound } from "@/shell/OwnerNotFound.tsx";
+import { EmptyPage } from "@/shell/Page.tsx";
 import { ProjectsDirectory } from "@/shell/ProjectsDirectory.tsx";
 import { Panes } from "@/shell/Shell.tsx";
-import { EmptyState } from "@/ui/patterns/empty-state.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
 import {
 	ChatPage,
@@ -73,7 +73,7 @@ function ProjectRoute() {
 function JoinProject({ project }: { project: Project }) {
 	const join = useJoinProject();
 	return (
-		<EmptyState
+		<EmptyPage
 			title={project.name}
 			actions={
 				<>
@@ -89,7 +89,7 @@ function JoinProject({ project }: { project: Project }) {
 			}
 		>
 			{project.description ?? "You're not in this project yet."}
-		</EmptyState>
+		</EmptyPage>
 	);
 }
 

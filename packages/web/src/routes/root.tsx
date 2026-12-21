@@ -1,7 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { createRootRouteWithContext, type ParsedLocation, redirect } from "@tanstack/react-router";
 import type { Session } from "@/lib/session.ts";
-import { EmptyState } from "@/ui/patterns/empty-state.tsx";
+import { EmptyPage } from "@/shell/Page.tsx";
 import { Surface } from "@/ui/primitives/surface.tsx";
 
 /**
@@ -18,9 +18,9 @@ export interface RouterContext {
 export const rootRoute = createRootRouteWithContext<RouterContext>()({
 	notFoundComponent: () => (
 		<Surface variant="muted" className="grid h-full place-items-center">
-			<EmptyState title="Page not found">
+			<EmptyPage title="Page not found">
 				The link may be old, or the workspace may have moved on.
-			</EmptyState>
+			</EmptyPage>
 		</Surface>
 	),
 });

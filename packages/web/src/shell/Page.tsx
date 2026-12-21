@@ -10,6 +10,7 @@ import {
 	OwnerCrumb,
 	OwnerPageCrumb,
 } from "@/shell/BotCrumb.tsx";
+import { PageTitle } from "@/shell/PageTitle.tsx";
 import { SidebarToggle } from "@/shell/SidebarToggle.tsx";
 import { EmptyState } from "@/ui/patterns/empty-state.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
@@ -64,6 +65,16 @@ function pageNavigation(place: PagePlace, current?: string) {
 	}
 }
 
+/** An empty state in place of the whole page, so its heading also names the browser tab. */
+export function EmptyPage(props: ComponentProps<typeof EmptyState> & { title: string }) {
+	return (
+		<>
+			<PageTitle title={props.title} />
+			<EmptyState {...props} />
+		</>
+	);
+}
+
 /** Navigation stays in place while the title and content scroll together. */
 export function Page({
 	label,
@@ -100,7 +111,7 @@ export function Page({
 			hidden={hidden}
 			className="flex min-h-0 min-w-0 flex-1 flex-col"
 		>
-			<PageHeader {...header} />
+			{!hidden && <PageHeader {...header} />}
 			<div className="tab-bar-clearance min-h-0 flex-1 overflow-y-auto md:scroll-gutter-centered">
 				{loadingLabel && (
 					<Text
@@ -307,6 +318,7 @@ export function PageHeader({
 	const navigation = place && pageNavigation(place, compact ? undefined : title);
 	return (
 		<header className="relative flex shrink-0">
+			<PageTitle title={title} />
 			<div
 				className={cn(
 					"flex h-14 min-w-0 flex-1 items-center gap-3 px-4 pb-px",

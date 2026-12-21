@@ -6,6 +6,7 @@ import { matchesMedia, REDUCED_MOTION, SIDE_BY_SIDE } from "@/lib/media.ts";
 import { hasSettingsOpen, type SettingsLocation, settingsLocationOf } from "@/lib/open-settings.ts";
 import { type Session, SessionContext } from "@/lib/session.ts";
 import { PageFailure } from "@/shell/PageFailure.tsx";
+import { PageTitle } from "@/shell/PageTitle.tsx";
 import { approvalRoute, approvalsIndexRoute, approvalsRoute } from "./routes/approvals.tsx";
 import {
 	automationRoute,
@@ -348,7 +349,12 @@ export function createAppRouter(options?: {
 		stringifySearch: stringifySearchWithReadableSlashes,
 		// A boundary for every route, so a failed page is replaced inside its parent and the sidebar
 		// stays. The router's own boundary is above the root.
-		defaultErrorComponent: PageFailure,
+		defaultErrorComponent: () => (
+			<>
+				<PageTitle title="This page couldn't load" />
+				<PageFailure />
+			</>
+		),
 		// Tests mount the real tree over a memory history, so a route's guards
 		// and search params are exercised rather than mocked around.
 		...options,

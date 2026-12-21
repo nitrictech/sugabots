@@ -52,6 +52,7 @@ import {
 } from "@/lib/workspace-setup.ts";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { type Avatar, AvatarStep, type Part } from "@/shell/NewBot.tsx";
+import { PageTitle } from "@/shell/PageTitle.tsx";
 import { Splash } from "@/shell/Splash.tsx";
 import { DeleteDialog } from "@/ui/patterns/delete-dialog.tsx";
 import { FilterField } from "@/ui/patterns/filter-field.tsx";
@@ -165,6 +166,7 @@ function WorkspaceSetupSteps({ session, workspace, onAddress, onCancel }: Worksp
 					: undefined
 			}
 		>
+			{(loading || Boolean(failure)) && <PageTitle title="Workspace setup" />}
 			{workspace && step !== "ready" && (
 				<LeavingWorkspaceSetupGuard workspaceName={workspace.name} cancelling={cancelling} />
 			)}

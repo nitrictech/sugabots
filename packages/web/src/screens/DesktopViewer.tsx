@@ -24,6 +24,7 @@ import { isCommandShortcut } from "@/lib/shortcuts.ts";
 import { useWorkspacePermissions } from "@/lib/workspace.ts";
 import { LiveDot } from "@/screens/live-dot.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
+import { PageTitle } from "@/shell/PageTitle.tsx";
 import { Stage } from "@/shell/Stage.tsx";
 import { CloseButton } from "@/ui/patterns/close-button.tsx";
 import { EmptyState } from "@/ui/patterns/empty-state.tsx";
@@ -108,6 +109,7 @@ export function DesktopStage({
 				{...phoneKeys}
 				className="fixed inset-0 outline-none z-50 flex flex-col bg-background pt-safe-or-3 pb-safe-or-4 text-foreground"
 			>
+				<PageTitle title={title} />
 				<div className="shrink-0 px-4">
 					<CloseButton onClick={onClose} />
 				</div>

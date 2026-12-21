@@ -759,6 +759,8 @@ export function FileStage({
 	const notOwners = ownerFiles.isSuccess && !ownersFile && !ownerFiles.isFetching;
 	const hidden = notOwners || fileAccessDenied(ownerFiles.error) || fileAccessDenied(shown.error);
 	const loadFailed = (ownerFiles.isError && !ownersFile) || (shown.isError && !shown.data);
+	const failure = hidden ? "File not found" : loadFailed ? "Couldn't load file" : undefined;
+
 	async function deleteFile() {
 		try {
 			await remove.mutateAsync(fileId);
@@ -785,10 +787,17 @@ export function FileStage({
 				}
 			: undefined,
 	};
-	if (hidden || loadFailed) {
+	if (failure) {
 		return (
-			<Stage label="File" navigation={navigation} icon={null} title="File" onClose={onClose}>
-				<EmptyState title={hidden ? "File not found" : "Couldn't load file"}>
+			<Stage
+				label="File"
+				pageTitle={failure}
+				navigation={navigation}
+				icon={null}
+				title="File"
+				onClose={onClose}
+			>
+				<EmptyState title={failure}>
 					{hidden ? "It may have been removed or you may have lost access." : API_DID_NOT_ANSWER}
 				</EmptyState>
 			</Stage>
@@ -1269,7 +1278,7 @@ function FileStageFrame({
 	onClose,
 	children,
 }: {
-	file: ListedWrittenFile | undefined;
+	file: ListedWrittenFile | WrittenFile | undefined;
 	navigation?: ReactNode;
 	renderTitle?: ComponentProps<typeof Stage>["renderTitle"];
 	editing: boolean;
@@ -1289,9 +1298,14 @@ function FileStageFrame({
 	const Icon = file && FILE_KINDS[file.kind].Icon;
 	const showPresent = editing && file?.kind === "slides";
 	const FullScreenIcon = fullScreen ? Minimize2 : Maximize2;
+	const versionTitle =
+		file && "shownVersion" in file && file.shownVersion.number !== file.version
+			? `${file.title} (v${file.shownVersion.number})`
+			: undefined;
 	return (
 		<Stage
 			label={file?.title ?? "File"}
+			pageTitle={versionTitle}
 			navigation={navigation}
 			icon={!navigation && Icon && <Icon aria-hidden size={16} />}
 			title={file?.title ?? <span className="sr-only">File</span>}

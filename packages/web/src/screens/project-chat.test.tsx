@@ -262,9 +262,17 @@ describe("a project's chat", () => {
 		expect(await panel.findByRole("link", { name: image.name })).toHaveProperty("target", "_blank");
 		const open = await panel.findByRole("button", { name: deck.title });
 		expect(panel.queryByText("Other deck")).toBeNull();
+		expect(document.title).toBe("Pricing review - Suga Workspace");
 		fireEvent.click(open);
 		await screen.findByRole("heading", { name: deck.title });
 		expect(client.api.files.get).toHaveBeenCalledWith({ params: { fileId: deck.id } });
+		expect(document.title).toBe("Launch deck - Suga Workspace");
+		expect(document.head.querySelectorAll("title")).toHaveLength(1);
+
+		const file = screen.getByRole("region", { name: deck.title });
+		fireEvent.click(within(file).getByRole("button", { name: "Close" }));
+		await waitFor(() => expect(document.title).toBe("Pricing review - Suga Workspace"));
+		expect(document.head.querySelectorAll("title")).toHaveLength(1);
 	});
 
 	it("shows the project's computer, which its lead bot works on whether or not it has one of its own", async () => {
@@ -681,6 +689,7 @@ describe("a project's automation feed, at its own address", () => {
 
 		await waitFor(() => expect(router.state.location.href).toBe(runPage));
 		await screen.findByText("Posted the week's prices.");
+		expect(document.title).toBe("Weekly pricing check - Suga Workspace");
 		const composer = await screen.findByRole("textbox", {
 			name: `Message ${other.name} about this run`,
 		});
@@ -741,6 +750,7 @@ describe("a project's automation feed, at its own address", () => {
 	});
 
 	it("explains when the run's bot has left the project", async () => {
+		client.api.projects.listBots.mockReturnValue(Effect.succeed([lead]));
 		const details = projectChatDetails({
 			chat: { id: runChatId, rootChatId: feedId, kind: "run" },
 			automationRun: { ...run, botId: other.id },

@@ -13,10 +13,10 @@ import { BotPicker } from "@/shell/LeadBotPicker.tsx";
 import { LoadFailure } from "@/shell/LoadFailure.tsx";
 import { MobileHome } from "@/shell/MobileHome.tsx";
 import { useNewBot } from "@/shell/NewBot.tsx";
+import { EmptyPage } from "@/shell/Page.tsx";
 import { Panes, Shell } from "@/shell/Shell.tsx";
 import { Splash } from "@/shell/Splash.tsx";
 import { You } from "@/shell/You.tsx";
-import { EmptyState } from "@/ui/patterns/empty-state.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
 import { NewChatPage, preloadChatScreensForWideLayout } from "./chat.tsx";
 import { requireSignedIn, rootRoute } from "./root.tsx";
@@ -103,13 +103,13 @@ function HomeRoute() {
 	if (!bot) {
 		return (
 			<Panes>
-				<EmptyState
+				<EmptyPage
 					title="No bots yet"
 					page="min"
 					actions={newBot.start && <Button onClick={newBot.start}>New bot</Button>}
 				>
 					Make a bot to start a chat with it.
-				</EmptyState>
+				</EmptyPage>
 				{newBot.dialog}
 			</Panes>
 		);
@@ -167,9 +167,9 @@ function ShellRoute() {
 		return workspaces.data?.length === 0 ? (
 			<Navigate to="/workspace-setup" replace />
 		) : (
-			<EmptyState title="Workspace not found">
+			<EmptyPage title="Workspace not found">
 				It may have been deleted, or you're not a member of it.
-			</EmptyState>
+			</EmptyPage>
 		);
 	}
 	if (workspace.workspace.setUpAt === null) {

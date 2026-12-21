@@ -4,6 +4,7 @@ import { ArrowUpRight, Plus } from "lucide-react";
 import { useSignOut } from "@/lib/session.ts";
 import { chooseWorkspace, useWorkspace, useWorkspaces } from "@/lib/workspace.ts";
 import { SettingsListGroups } from "@/screens/SettingsLayout.tsx";
+import { PageTitle } from "@/shell/PageTitle.tsx";
 import { LetterTile } from "@/ui/patterns/letter-tile.tsx";
 import { SettingsGroup, SettingsRow } from "@/ui/patterns/settings-page.tsx";
 import { Heading } from "@/ui/primitives/typography.tsx";
@@ -22,6 +23,7 @@ export function You() {
 
 	return (
 		<section aria-label="Settings" className="flex min-h-0 min-w-0 flex-1 flex-col">
+			<PageTitle title="Settings" />
 			<div
 				data-scroll-restoration-id="settings-tab"
 				className="tab-bar-clearance flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-4 pt-safe-or-3 pb-6 md:mx-auto md:w-full md:max-w-xl md:pt-6"

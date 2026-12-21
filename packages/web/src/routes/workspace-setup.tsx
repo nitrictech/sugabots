@@ -35,6 +35,7 @@ export const workspaceSetupRoute = createRoute({
 		workspace: typeof search.workspace === "string" ? search.workspace : undefined,
 	}),
 	beforeLoad: requireSignedIn,
+	pendingComponent: Splash,
 	component: WorkspaceSetupRoute,
 });
 

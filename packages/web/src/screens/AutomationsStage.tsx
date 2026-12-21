@@ -7,6 +7,7 @@ import { automationBesideChatLink } from "@/lib/links.ts";
 import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import { usePanelKeys } from "@/lib/panel-keys.ts";
 import { AutomationListView, useAutomationDirectory } from "@/shell/Automations.tsx";
+import { PageTitle } from "@/shell/PageTitle.tsx";
 import { Stage, StageBack, StageClose, type StageParent } from "@/shell/Stage.tsx";
 import { EmptyState } from "@/ui/patterns/empty-state.tsx";
 import { PageAddButton } from "@/ui/primitives/page-actions.tsx";
@@ -122,6 +123,7 @@ function AutomationsBesideChat({
 	return (
 		<Stage
 			label={title}
+			pageTitle="Automations"
 			icon={icon}
 			title={title}
 			actions={phone && !empty && add}
@@ -181,6 +183,7 @@ function AutomationFeed({
 				/>
 			) : (
 				<div className="flex min-w-0 flex-1 flex-col">
+					<PageTitle title="Automation" />
 					<header className="flex items-center justify-between px-4 py-3 max-md:pt-safe-or-3">
 						<StageBack parent={parent} />
 						{trailing}

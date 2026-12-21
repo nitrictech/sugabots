@@ -1,8 +1,8 @@
 import { Link } from "@tanstack/react-router";
 import { API_DID_NOT_ANSWER } from "@/lib/failure.ts";
 import { botsLink, projectsLink } from "@/lib/links.ts";
+import { EmptyPage } from "@/shell/Page.tsx";
 import { Panes } from "@/shell/Shell.tsx";
-import { EmptyState } from "@/ui/patterns/empty-state.tsx";
 import { buttonVariants } from "@/ui/primitives/button.tsx";
 
 /** Why the viewer may find no bot or project at an address that names one. */
@@ -20,7 +20,7 @@ const NOT_FOUND_REASONS = {
 export function OwnerNotFound({ kind, error }: { kind: "bot" | "project"; error: unknown }) {
 	return (
 		<Panes>
-			<EmptyState
+			<EmptyPage
 				title={
 					error ? `Couldn't load this ${kind}` : `${kind === "bot" ? "Bot" : "Project"} not found`
 				}
@@ -36,7 +36,7 @@ export function OwnerNotFound({ kind, error }: { kind: "bot" | "project"; error:
 				}
 			>
 				{error ? API_DID_NOT_ANSWER : NOT_FOUND_REASONS[kind]}
-			</EmptyState>
+			</EmptyPage>
 		</Panes>
 	);
 }

@@ -24,6 +24,7 @@ import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import { usePaneWidth } from "@/lib/pane-width.ts";
 import { useRememberOpenedChat } from "@/lib/recent-chats.ts";
 import { resourcePermissions, resourceProjectId } from "@/lib/resource-owner.tsx";
+import { PageTitle } from "@/shell/PageTitle.tsx";
 import { EmptyState } from "@/ui/patterns/empty-state.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
 import { ResizeHandle } from "@/ui/primitives/resize-handle.tsx";
@@ -122,6 +123,7 @@ export function ChatPane({
 					participant.kind === "bot" && participant.id === bot.id,
 			)
 		: undefined;
+	const chatReady = details !== undefined && (!bot || host !== undefined);
 	// An older page and the live messages at the foot can have years between them.
 	const items =
 		messages.hasPreviousPage || (target && !messages.isSuccess)
@@ -139,7 +141,7 @@ export function ChatPane({
 			openLatest();
 			if (focus) onClearFocus?.();
 		},
-		logReady: details !== undefined && (!bot || host !== undefined) && !coveredByStage,
+		logReady: chatReady && !coveredByStage,
 	});
 	const oldestWriting = shownMessages.find(({ status }) => status === "writing");
 	useMarkReadWhileSeen(
@@ -195,15 +197,16 @@ export function ChatPane({
 			onOpenDesktop={openDesktop}
 		/>
 	);
-	if (!details || (bot && !host))
+	if (!chatReady) {
+		const failure = opened.isPending ? undefined : "Couldn't load this chat";
 		return (
 			<div className="flex min-w-0 flex-1 flex-col">
+				<PageTitle title={failure ?? (projectChat.name || "Chat")} />
 				{header}
-				{!opened.isPending && (
-					<EmptyState title="Couldn't load this chat">{API_DID_NOT_ANSWER}</EmptyState>
-				)}
+				{failure && <EmptyState title={failure}>{API_DID_NOT_ANSWER}</EmptyState>}
 			</div>
 		);
+	}
 
 	const mentionable = mentionableIn(details);
 	function replyTo(message: Message) {
@@ -217,6 +220,9 @@ export function ChatPane({
 	return (
 		// Not positioned on a phone, so a sidebar there covers the chat's header as well as the chat.
 		<div className="flex min-h-0 min-w-0 flex-1 md:relative">
+			{!staged && (
+				<PageTitle title={details.automationRun?.automationName ?? (projectChat.name || "Chat")} />
+			)}
 			<div
 				ref={chatColumn}
 				style={
