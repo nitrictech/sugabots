@@ -27,6 +27,7 @@ import {
 	describeToolSource,
 	stepDetails,
 	stepIcon,
+	toolCallFailure,
 	toolLineText,
 	toolStepRuns,
 } from "./tool-steps.ts";
@@ -242,32 +243,40 @@ function ToolSourceSection({
 	if (!first) return null;
 	if (calls.length === 1)
 		return <CallLine call={first} markedConnectors={markedConnectors} fileNames={fileNames} />;
-	const failed = calls.filter((call) => call.status === "failed").length;
+	const connector = markedConnectors.get(splitToolKey(first.tool).handle);
+	const failures = calls.map(toolCallFailure);
+	const failed = failures.filter((reason) => reason === "failed").length;
+	const denied = failures.filter((reason) => reason === "denied").length;
+	const running = calls.some((call) => call.status === "running");
+	const showDeniedCount =
+		denied > 0 && !running && !calls.some((call) => call.status === "awaiting_approval");
 	return (
 		<ActivityCollapsible
 			current={current}
+			mark={<CallMark call={first} connector={connector} />}
 			summary={
 				<>
-					<CallMark
-						call={first}
-						connector={markedConnectors.get(splitToolKey(first.tool).handle)}
-					/>
-					<Text align="start" className="flex-1 truncate">
-						{toolLineText(calls, markedConnectors)}
+					<Text align="start" className="min-w-0 flex-1">
+						<Text weight="medium" className="block truncate">
+							{showDeniedCount
+								? describeToolSource(first, connector)
+								: toolLineText(calls, markedConnectors)}
+						</Text>
+						<Text size="xs" tone="muted" tabularNumbers className="mt-0.5 block">
+							{calls.length} steps
+							{showDeniedCount && `, ${denied} denied`}
+							{failed > 0 && (
+								<Text tone="destructive" weight="medium">
+									, {failed} failed
+								</Text>
+							)}
+						</Text>
 					</Text>
-					{calls.some((call) => call.status === "running") && <Spinner aria-hidden />}
-					<Text size="xs" tone="muted" weight="normal" tabularNumbers className="ms-1.5">
-						{calls.length} steps
-						{failed > 0 && (
-							<Text tone="destructive" weight="medium">
-								, {failed} failed
-							</Text>
-						)}
-					</Text>
+					{running && <Spinner aria-hidden />}
 				</>
 			}
 		>
-			<div className="max-h-80 overflow-y-auto overscroll-contain p-1">
+			<div className="max-h-80 overflow-y-auto overscroll-contain py-1 ps-3 pe-1">
 				<Stack gap={1}>
 					{calls.map((call) => (
 						<CallLine
@@ -287,13 +296,13 @@ function ToolSourceSection({
 function CallMark({ call, connector }: { call: ToolCallPart; connector?: MarkedConnector }) {
 	if (splitToolKey(call.tool).handle === BUILT_IN_HANDLE) {
 		const Icon = stepIcon(call);
-		return <Icon aria-hidden />;
+		return <Icon aria-hidden className="mt-1 size-4 shrink-0" />;
 	}
 	return (
 		<ConnectorMark
 			markId={connector?.markId}
 			name={describeToolSource(call, connector)}
-			size="xs"
+			size="md"
 		/>
 	);
 }
@@ -313,39 +322,53 @@ function CallLine({
 	const { action, subject } = describeStep(call, fileNames);
 	const note = describeNote(call);
 	const details = stepDetails(call);
-	// The full error is in the panel. Leave the row's space for what the bot tried.
-	const showFailure = call.status === "failed" && call.approval?.status !== "denied";
+	// An explicit decision already has a note naming the member who denied it.
+	const failure = call.approval?.status === "denied" ? undefined : toolCallFailure(call);
+	const error = call.error ?? (failure === "denied" ? "Access denied" : undefined);
 	// Move the whole approval or refusal into the panel when it opens.
-	const detailNote = !showFailure && (note?.failed || call.approval) ? note : undefined;
+	const detailNote = !failure && (note?.failed || call.approval) ? note : undefined;
 	return (
 		<ActivityCollapsible
+			mark={<CallMark call={call} connector={connector} />}
 			summary={(open) => (
 				<>
-					<CallMark call={call} connector={connector} />
-					<Text align="start" className="flex-1 truncate">
-						{action}
-						{subject && (
-							<Text tone="muted" weight="normal" size={subject.asCode ? "xs" : undefined}>
-								{" "}
-								<span title={subject.text}>
-									{subject.asCode ? <code>{subject.text}</code> : subject.text}
-								</span>
+					<Text align="start" className="min-w-0 flex-1">
+						<Text weight="medium" className="block truncate">
+							{action}
+							{subject && (
+								<Text tone="muted" weight="normal" size={subject.asCode ? "xs" : undefined}>
+									{" "}
+									<span title={subject.text}>
+										{subject.asCode ? <code>{subject.text}</code> : subject.text}
+									</span>
+								</Text>
+							)}
+						</Text>
+						{failure === "denied" && !open && (
+							<Text
+								tone="destructive"
+								size="xs"
+								weight="normal"
+								className="mt-1 block wrap-anywhere"
+							>
+								{error}
 							</Text>
 						)}
 					</Text>
 					{call.status === "running" && <Spinner aria-hidden />}
-					{showFailure ? (
+					{failure === "failed" ? (
 						<StatusBadge tone="failed">
 							<span title={call.error ?? undefined}>Failed</span>
 						</StatusBadge>
 					) : (
+						!failure &&
 						note &&
 						!(open && detailNote) && (
 							<Text
 								tone={note.failed ? "destructive" : "muted"}
 								size="xs"
 								tabularNumbers
-								className="max-w-2/5 truncate"
+								className="max-w-2/5 self-center truncate"
 							>
 								<span title={note.text}>{note.text}</span>
 							</Text>
@@ -366,8 +389,8 @@ function CallLine({
 							{detailNote.text}
 						</Text>
 					)}
-					{call.error ? (
-						<DetailBlock label="Error" value={call.error} failed />
+					{error ? (
+						<DetailBlock label="Error" value={error} failed />
 					) : details.output !== undefined ? (
 						<>
 							<ToolCallValue value={details.output} />
