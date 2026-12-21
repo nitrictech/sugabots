@@ -1122,6 +1122,33 @@ export const DocumentEditedLiveOnAPhone = meta.story({
 	},
 });
 
+/** An edit request stays inside the document on a phone, with Send in reach. */
+export const EditRequestOnAPhone = meta.story({
+	render: () => <EditedLive />,
+	globals: { viewport: { value: "mobile1" } },
+	play: async ({ canvas, userEvent }) => {
+		const editor = await canvas.findByRole("textbox", { name: plan.title });
+		const risk = within(editor).getByText("Holiday slowdown in December");
+		editor.focus();
+		document.getSelection()?.selectAllChildren(risk);
+		const tools = await screen.findByRole("toolbar", { name: "Selected text" });
+		await userEvent.click(await within(tools).findByRole("button", { name: "Edit with bot" }));
+
+		const instruction = await canvas.findByRole("textbox", {
+			name: "What Growth Desk should change",
+		});
+		await expect(instruction).toHaveFocus();
+		const send = canvas.getByRole("button", { name: "Send" });
+		await expect(send).toBeDisabled();
+		await userEvent.type(instruction, "Suggest a way to reduce this risk.");
+		await expect(send.getBoundingClientRect().right).toBeLessThanOrEqual(
+			editor.getBoundingClientRect().right,
+		);
+		await userEvent.tab();
+		await expect(send).toHaveFocus();
+	},
+});
+
 /**
  * On a phone, with the chat over the document, the bot's suggestion is
  * listed above the composer, so a member accepts it without leaving the chat

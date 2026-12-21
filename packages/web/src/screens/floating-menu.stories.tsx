@@ -11,7 +11,9 @@ import { expect, screen, within } from "storybook/test";
 import preview from "#storybook/preview";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { growthDesk } from "@/shell/story-fixtures.test-support.ts";
+import { Button } from "@/ui/primitives/button.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
+import { Row } from "@/ui/primitives/layout.tsx";
 import { FloatingMenu, MenuDivider } from "./floating-menu.tsx";
 
 /** The least room `FloatingMenu` keeps from the window's edges, which these stories check it keeps. */
@@ -24,40 +26,34 @@ const NEAR_RIGHT_EDGE_PX = 48;
 function SelectedTextTools() {
 	return (
 		<>
-			<button
-				type="button"
-				className="focus-ring flex h-6 items-center gap-1.5 rounded-md px-2 font-medium text-suggestion text-xs transition-colors hover:bg-accent"
-			>
-				<BotAvatar {...growthDesk} size={14} />
+			<Button variant="ghost" size="sm">
+				<BotAvatar {...growthDesk} size={16} />
 				Edit with bot
-			</button>
+			</Button>
 			<MenuDivider />
-			<button
-				type="button"
-				aria-label="Text style, now Text"
-				className="focus-ring flex h-6 items-center gap-1.5 rounded-md pr-1 pl-1.5 text-foreground text-xs transition-colors hover:bg-accent"
-			>
-				<Type aria-hidden className="text-muted-foreground" />
+			<Button variant="ghost" size="sm" aria-label="Text style, now Text">
+				<Type aria-hidden />
 				Text
-				<ChevronDown aria-hidden className="text-muted-foreground" />
-			</button>
-			<MenuDivider />
-			<IconButton label="Bold" side="top">
-				<Bold aria-hidden />
-			</IconButton>
-			<IconButton label="Italic" side="top">
-				<Italic aria-hidden />
-			</IconButton>
-			<IconButton label="Underline" side="top">
-				<Underline aria-hidden />
-			</IconButton>
-			<IconButton label="Strikethrough" side="top">
-				<Strikethrough aria-hidden />
-			</IconButton>
-			<MenuDivider />
-			<IconButton label="Link" side="top">
-				<Link2 aria-hidden />
-			</IconButton>
+				<ChevronDown aria-hidden />
+			</Button>
+			<Row gap={0.5}>
+				<IconButton label="Bold" shape="square" side="top">
+					<Bold aria-hidden />
+				</IconButton>
+				<IconButton label="Italic" shape="square" side="top">
+					<Italic aria-hidden />
+				</IconButton>
+				<IconButton label="Underline" shape="square" side="top">
+					<Underline aria-hidden />
+				</IconButton>
+				<IconButton label="Strikethrough" shape="square" side="top">
+					<Strikethrough aria-hidden />
+				</IconButton>
+				<MenuDivider />
+				<IconButton label="Link" shape="square" side="top">
+					<Link2 aria-hidden />
+				</IconButton>
+			</Row>
 		</>
 	);
 }

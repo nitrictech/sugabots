@@ -2,7 +2,6 @@ import type { HocuspocusProvider } from "@hocuspocus/provider";
 import {
 	ArrowUp,
 	Bold,
-	Check,
 	ChevronDown,
 	type IconComponent,
 	Italic,
@@ -28,6 +27,7 @@ import {
 	useCallback,
 	useContext,
 	useEffect,
+	useId,
 	useLayoutEffect,
 	useRef,
 	useState,
@@ -39,17 +39,27 @@ import { SuggestionAuthor } from "@/lib/suggestion-author.ts";
 import type { DesignChanges, PendingSuggestion } from "@/lib/suggestions.ts";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { StageFullScreen } from "@/shell/stage-full-screen.ts";
-import { Tip } from "@/ui/patterns/tip.tsx";
+import { Button } from "@/ui/primitives/button.tsx";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
-	DropdownMenuItem,
+	DropdownMenuGroup,
+	DropdownMenuLabel,
+	DropdownMenuRadioGroup,
+	DropdownMenuRadioItem,
+	DropdownMenuShortcut,
 	DropdownMenuTrigger,
 } from "@/ui/primitives/dropdown-menu.tsx";
+import { FieldError } from "@/ui/primitives/field.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
+import { InputGroup, InputGroupAddon, InputGroupTextarea } from "@/ui/primitives/input-group.tsx";
+import { Label } from "@/ui/primitives/label.tsx";
+import { Row, Stack } from "@/ui/primitives/layout.tsx";
 import { NativeSelect, NativeSelectOption } from "@/ui/primitives/native-select.tsx";
-import { SectionLabel } from "@/ui/primitives/section-label.tsx";
-import { Textarea } from "@/ui/primitives/textarea.tsx";
+import { OverflowFade } from "@/ui/primitives/overflow-fade.tsx";
+import { Surface } from "@/ui/primitives/surface.tsx";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/primitives/tooltip.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
 import { EditSubmissionStatus } from "./EditSubmissionStatus.tsx";
 import { useEditSubmissions } from "./edit-submissions.ts";
 import type { AskedBot } from "./file-chat.ts";
@@ -57,12 +67,10 @@ import { FloatingMenu, MENU_GAP_PX, MenuDivider } from "./floating-menu.tsx";
 import {
 	BLOCK_KINDS,
 	BlockHandle,
-	BlockIcon,
 	blockKindAt,
 	type Range,
 	SlashMenu,
 	type TextKeys,
-	TypedHint,
 	turnInto,
 } from "./LiveDocumentBlocks.tsx";
 import { LinkBox } from "./live-document-text.tsx";
@@ -175,10 +183,9 @@ export function EditorOverlays({
 	function openAskBox({ from, to }: Range, top: number, left: number) {
 		const binding = ySyncPluginKey.getState(editor.state)?.binding;
 		if (!binding) return;
-		const roomAcross = (page.current?.clientWidth ?? 0) - ASK_BOX_WIDTH_PX - ASK_BOX_MARGIN_PX;
 		onAskingChange({
 			target: followEditTarget(editor.state.doc, { from, to }, binding),
-			at: { top, left: Math.max(ASK_BOX_MARGIN_PX, Math.min(left, roomAcross)) },
+			at: { top, left },
 		});
 	}
 	/** Opens the box under the selected text, which stays marked while the box is open. */
@@ -255,24 +262,22 @@ export function EditorOverlays({
 				/>
 			)}
 			{(!bot?.chatOpen || fullScreen) && (
-				<div className="sticky bottom-2 z-10 flex w-fit max-w-full flex-col gap-1">
+				<Stack gap={1} className="sticky bottom-2 z-10 w-fit max-w-full">
 					<EditSubmissionStatus submissions={submissions} />
 					{bot?.botsTyping && anyoneTyping(bot.botsTyping) && (
-						<TypingIndicator
-							typers={bot.botsTyping}
-							className="h-auto rounded-md border border-border bg-popover p-2 shadow-md"
-						/>
+						<Surface variant="floating" border radius="lg">
+							<TypingIndicator typers={bot.botsTyping} />
+						</Surface>
 					)}
-				</div>
+				</Stack>
 			)}
 		</>
 	);
 }
 
 /**
- * A suggestion said in words, with undoing or accepting it: a `card` for the
- * margin beside the text, or a `bar` as wide as the text, which says whose
- * the suggestion is in its sentence. Where it goes is for its editor to say.
+ * Show a suggestion beside the text in a card or across it in a compact bar.
+ * The editor reserves 136px per card and 52px above the text for the bar.
  */
 export function SuggestionCard({
 	suggestion,
@@ -286,43 +291,56 @@ export function SuggestionCard({
 	onUndo: () => void;
 }) {
 	const { name: authorName, avatar } = useContext(SuggestionAuthor)(suggestion.by);
-	const mark = (
-		<span className="grid size-7 shrink-0 place-items-center rounded-full bg-suggestion/15 text-suggestion">
-			{avatar ? <BotAvatar {...avatar} size={16} /> : <PencilLine aria-hidden />}
-		</span>
-	);
+	const mark = avatar ? <BotAvatar {...avatar} size={20} /> : <PencilLine aria-hidden />;
 	const settle = <SettleButtons onAccept={onAccept} onUndo={onUndo} />;
 	const label = `Suggestion from ${authorName}`;
+	const author = (
+		<Text size="xs" weight="medium" className="truncate">
+			{authorName}
+		</Text>
+	);
 	if (shape === "card") {
 		return (
-			// biome-ignore lint/a11y/useSemanticElements: a fieldset draws a border and legend this has no use for.
-			<div
-				role="group"
-				aria-label={label}
-				className="flex w-64 flex-col gap-2 rounded-xl border border-border bg-popover p-3"
-			>
-				<div className="flex items-center gap-2">
-					{mark}
-					<span className="min-w-0 truncate font-medium text-foreground text-xs">{authorName}</span>
-				</div>
-				<p className="m-0 line-clamp-2 text-foreground text-xs">{changeInWords(suggestion)}</p>
-				<div className="flex justify-end gap-2">{settle}</div>
-			</div>
+			<Surface variant="card" padding={3} role="group" aria-label={label} className="w-64">
+				<Stack gap={1.5}>
+					<Row gap={2}>
+						{mark}
+						{author}
+					</Row>
+					<Text as="div" size="xs" className="wrap-anywhere">
+						<OverflowFade lines={2}>{changeInWords(suggestion)}</OverflowFade>
+					</Text>
+					<Row justify="end" gap={2}>
+						{settle}
+					</Row>
+				</Stack>
+			</Surface>
 		);
 	}
+	const { removes, adds, slides, design } = suggestion;
 	return (
-		// biome-ignore lint/a11y/useSemanticElements: a fieldset draws a border and legend this has no use for.
-		<div
+		<Surface
+			variant="floating"
+			border
+			radius="xl"
+			padding={{ x: 2, y: 1 }}
 			role="group"
 			aria-label={label}
-			className="flex items-center gap-2.5 rounded-xl border border-border bg-popover py-2 pr-2 pl-2.5 shadow-md"
+			className="@container"
 		>
-			{mark}
-			<span className="min-w-0 flex-1 truncate text-foreground text-xs">
-				<SuggestionSentence suggestion={suggestion} authorName={authorName} />
-			</span>
-			{settle}
-		</div>
+			<Row gap={2}>
+				<span className="hidden shrink-0 @xs:flex">{mark}</span>
+				<Stack className="min-w-0 flex-1">
+					{author}
+					<Text size="xs" className="truncate">
+						{removes && adds && !slides && !design
+							? `“${removes}” to “${adds}”`
+							: changeInWords(suggestion)}
+					</Text>
+				</Stack>
+				{settle}
+			</Row>
+		</Surface>
 	);
 }
 
@@ -330,20 +348,12 @@ export function SuggestionCard({
 export function SettleButtons({ onAccept, onUndo }: { onAccept: () => void; onUndo: () => void }) {
 	return (
 		<>
-			<button
-				type="button"
-				onClick={onUndo}
-				className="focus-ring h-7 shrink-0 rounded-full border border-border px-3 text-foreground text-xs transition-colors hover:bg-accent"
-			>
+			<Button variant="outline" size="sm" onClick={onUndo}>
 				Undo
-			</button>
-			<button
-				type="button"
-				onClick={onAccept}
-				className="focus-ring h-7 shrink-0 rounded-full bg-suggestion px-3 font-medium text-primary-foreground text-xs transition-opacity hover:opacity-90"
-			>
+			</Button>
+			<Button size="sm" onClick={onAccept}>
 				Accept
-			</button>
+			</Button>
 		</>
 	);
 }
@@ -358,8 +368,7 @@ export function SuggestionSentence({
 }) {
 	return (
 		<>
-			<span className="font-medium text-foreground">{authorName}</span>{" "}
-			{lowerFirst(changeInWords(suggestion))}
+			<Text weight="medium">{authorName}</Text> {lowerFirst(changeInWords(suggestion))}
 		</>
 	);
 }
@@ -477,35 +486,37 @@ function SelectionMenu({
 				<>
 					{editWith && (
 						<>
-							<Tip side="top" label={`Ask ${editWith.bot.name}`}>
-								<button
-									type="button"
-									onClick={editWith.onStart}
-									className="focus-ring flex h-6 items-center gap-1.5 rounded-md px-2 font-medium text-suggestion text-xs transition-colors hover:bg-accent"
+							<Tooltip>
+								<TooltipTrigger
+									render={<Button variant="ghost" size="sm" onClick={editWith.onStart} />}
 								>
-									<BotAvatar {...editWith.bot} size={14} />
+									<BotAvatar {...editWith.bot} size={16} />
 									Edit with bot
-								</button>
-							</Tip>
+								</TooltipTrigger>
+								<TooltipContent>Ask {editWith.bot.name}</TooltipContent>
+							</Tooltip>
 							<MenuDivider />
 						</>
 					)}
 					<BlockKindPicker editor={editor} onOpenChange={onHold} />
-					<MenuDivider />
-					<FormatButton editor={editor} label="Bold" Icon={Bold} mark="bold" />
-					<FormatButton editor={editor} label="Italic" Icon={Italic} mark="italic" />
-					<FormatButton editor={editor} label="Underline" Icon={Underline} mark="underline" />
-					<FormatButton editor={editor} label="Strikethrough" Icon={Strikethrough} mark="strike" />
-					<MenuDivider />
-					<LinkButton editor={editor} onClick={startLinking} />
+					<Row gap={0.5}>
+						<FormatButton editor={editor} label="Bold" Icon={Bold} mark="bold" />
+						<FormatButton editor={editor} label="Italic" Icon={Italic} mark="italic" />
+						<FormatButton editor={editor} label="Underline" Icon={Underline} mark="underline" />
+						<FormatButton
+							editor={editor}
+							label="Strikethrough"
+							Icon={Strikethrough}
+							mark="strike"
+						/>
+						<MenuDivider />
+						<LinkButton editor={editor} onClick={startLinking} />
+					</Row>
 				</>
 			)}
 		</FloatingMenu>
 	);
 }
-
-/** A step stronger than an icon button's own shade while it is on, to read on the menu's fill. */
-const SHADED_ON_THE_MENU = "aria-pressed:bg-foreground/10 aria-pressed:hover:bg-foreground/10";
 
 /** Opens the box for a link, lit while the selected text is one. */
 function LinkButton({ editor, onClick }: { editor: Editor; onClick: () => void }) {
@@ -514,13 +525,7 @@ function LinkButton({ editor, onClick }: { editor: Editor; onClick: () => void }
 		selector: ({ editor: current }) => current.isActive("link"),
 	});
 	return (
-		<IconButton
-			label="Link"
-			side="top"
-			aria-pressed={linked}
-			onClick={onClick}
-			className={SHADED_ON_THE_MENU}
-		>
+		<IconButton label="Link" shape="square" side="top" aria-pressed={linked} onClick={onClick}>
 			<Link2 aria-hidden />
 		</IconButton>
 	);
@@ -540,29 +545,45 @@ function BlockKindPicker({
 	});
 	const shown = BLOCK_KINDS.find(({ kind }) => kind === current) ?? BLOCK_KINDS[0];
 	return (
-		<DropdownMenu onOpenChange={onOpenChange}>
-			<Tip side="top" label="Text style">
-				<DropdownMenuTrigger
-					aria-label={`Text style, now ${shown.label}`}
-					className="focus-ring flex h-6 items-center gap-1.5 rounded-md pr-1 pl-1.5 text-foreground text-xs transition-colors hover:bg-accent data-popup-open:bg-accent"
+		<DropdownMenu
+			onOpenChange={(open, details) => {
+				if (details.reason === "escape-key") editor.commands.focus();
+				onOpenChange(open);
+			}}
+		>
+			<Tooltip>
+				<TooltipTrigger
+					render={
+						<DropdownMenuTrigger
+							aria-label={`Text style, now ${shown.label}`}
+							render={<Button variant="ghost" size="sm" />}
+						/>
+					}
 				>
-					<shown.Icon aria-hidden className="text-muted-foreground" />
+					<shown.Icon aria-hidden />
 					{shown.label}
-					<ChevronDown aria-hidden className="text-muted-foreground" />
-				</DropdownMenuTrigger>
-			</Tip>
-			<DropdownMenuContent align="start" className="min-w-56">
-				<SectionLabel render={<p />} className="px-2.5 pt-2 pb-1">
-					Turn into
-				</SectionLabel>
-				{BLOCK_KINDS.map(({ kind, label, Icon, typed }) => (
-					<DropdownMenuItem key={kind} onClick={() => turnInto(editor, kind)}>
-						<BlockIcon Icon={Icon} />
-						<span className="flex-1">{label}</span>
-						<TypedHint typed={typed} />
-						<Check aria-hidden className={kind === current ? "text-suggestion" : "invisible"} />
-					</DropdownMenuItem>
-				))}
+					<ChevronDown aria-hidden />
+				</TooltipTrigger>
+				<TooltipContent>Text style</TooltipContent>
+			</Tooltip>
+			<DropdownMenuContent className="w-auto min-w-56">
+				<DropdownMenuGroup>
+					<DropdownMenuLabel>Turn into</DropdownMenuLabel>
+					<DropdownMenuRadioGroup value={current}>
+						{BLOCK_KINDS.map(({ kind, label, Icon, typed }) => (
+							<DropdownMenuRadioItem
+								key={kind}
+								value={kind}
+								closeOnClick
+								onClick={() => turnInto(editor, kind)}
+							>
+								<Icon aria-hidden />
+								{label}
+								{typed && <DropdownMenuShortcut>{typed}</DropdownMenuShortcut>}
+							</DropdownMenuRadioItem>
+						))}
+					</DropdownMenuRadioGroup>
+				</DropdownMenuGroup>
 			</DropdownMenuContent>
 		</DropdownMenu>
 	);
@@ -586,13 +607,7 @@ function FormatButton({
 	});
 	const toggle = () => editor.chain().focus().toggleMark(mark).run();
 	return (
-		<IconButton
-			label={label}
-			side="top"
-			aria-pressed={active}
-			onClick={toggle}
-			className={SHADED_ON_THE_MENU}
-		>
+		<IconButton label={label} shape="square" side="top" aria-pressed={active} onClick={toggle}>
 			<Icon aria-hidden />
 		</IconButton>
 	);
@@ -793,12 +808,13 @@ function FileChatDestination({
 	chatId: string | null;
 	onChange: (id: string | null) => void;
 }) {
+	const id = useId();
 	if (!chats.length && !chatId) return null;
 	return (
-		<div className="flex items-center gap-2 border-border border-b px-3 py-2 text-muted-foreground text-xs">
-			<span aria-hidden>Post in</span>
+		<Row gap={2}>
+			<Label htmlFor={id}>Post in</Label>
 			<NativeSelect
-				aria-label="Post in"
+				id={id}
 				size="sm"
 				className="min-w-0 flex-1"
 				value={chatId ?? ""}
@@ -814,7 +830,7 @@ function FileChatDestination({
 					</NativeSelectOption>
 				))}
 			</NativeSelect>
-		</div>
+		</Row>
 	);
 }
 
@@ -850,10 +866,14 @@ function AskBox({
 	const [chosenChat, selectChat] = useState(draft?.chosenChat);
 	const chatId = chosenChat === undefined ? bot.chatId : chosenChat;
 	const unsendable = instruction.trim() === "" || (chatId === null && startingChat);
+	const sendLabel = chatId === null ? "Start chat and send" : "Send";
+	const newChatProject = chatId === null && bot.projectName;
+	const hintId = useId();
+	const feedbackId = useId();
 	// The member clicked to open this box, so typing goes here.
 	const field = useRef<HTMLTextAreaElement>(null);
 	useEffect(() => field.current?.focus(), []);
-	const box = useRef<HTMLDivElement>(null);
+	const box = useRef<HTMLFormElement>(null);
 	useEffect(() => {
 		const pressed = (event: PointerEvent) => {
 			if (event.target instanceof Element && !box.current?.contains(event.target)) {
@@ -866,62 +886,87 @@ function AskBox({
 	function send() {
 		if (!unsendable) setNotSent(onAsk(chatId, instruction.trim()));
 	}
+	// Keep both margins when the editor narrows, including while the box is open.
+	const rightmost = `100% - ${ASK_BOX_WIDTH_PX + ASK_BOX_MARGIN_PX}px`;
 	return (
-		<div
+		<form
 			ref={box}
-			style={at}
-			className="absolute z-10 flex w-80 max-w-full flex-col rounded-xl border border-border bg-popover shadow-md"
+			style={{
+				top: at.top,
+				left: `clamp(${ASK_BOX_MARGIN_PX}px, ${at.left}px, ${rightmost})`,
+				right: ASK_BOX_MARGIN_PX,
+				maxWidth: ASK_BOX_WIDTH_PX,
+			}}
+			className="absolute z-10"
+			onSubmit={(event) => {
+				event.preventDefault();
+				send();
+			}}
+			onKeyDown={(event) => {
+				if (event.key !== "Escape") return;
+				event.preventDefault();
+				event.stopPropagation();
+				onCancel();
+			}}
 		>
-			{bot.chats && <FileChatDestination chats={bot.chats} chatId={chatId} onChange={selectChat} />}
-			{chatId === null && bot.projectName && (
-				<p className="m-0 border-border border-b px-3 py-2 text-muted-foreground text-xs">
-					Sending starts a chat in {bot.projectName}.
-				</p>
-			)}
-			<div className="flex items-end gap-2 py-1.5 pr-1.5 pl-2.5">
-				<span className="grid size-7 shrink-0 place-items-center">
-					<BotAvatar {...bot} size={16} />
-				</span>
-				<Textarea
-					ref={field}
-					rows={1}
-					aria-label={`What ${bot.name} should ${writing ? "write" : "change"}`}
-					placeholder={`Tell ${bot.name} what to ${writing ? "write" : "change"}`}
-					value={instruction}
-					onChange={(event) => setInstruction(event.target.value)}
-					onKeyDown={(event) => {
-						if (event.key === "Escape") {
-							event.preventDefault();
-							event.stopPropagation();
-							onCancel();
-						}
-						if (event.key === "Enter" && !event.shiftKey) {
-							event.preventDefault();
-							send();
-						}
-					}}
-					className="max-h-40 min-h-8 flex-1 resize-none"
-				/>
-				<button
-					type="button"
-					aria-label={chatId === null ? "Start chat and send" : "Send"}
-					disabled={unsendable}
-					onClick={send}
-					className="focus-ring grid size-7 shrink-0 place-items-center rounded-full bg-suggestion text-primary-foreground transition-opacity hover:opacity-90 disabled:bg-muted disabled:text-muted-foreground"
-				>
-					<ArrowUp aria-hidden />
-				</button>
-			</div>
-			{notSent && (
-				<p role="alert" className="m-0 px-3 pb-2 text-destructive text-xs">
-					{notSent}
-				</p>
-			)}
-		</div>
+			<Surface variant="floating" border radius="xl" padding={2}>
+				<Stack gap={2}>
+					{bot.chats && (
+						<FileChatDestination chats={bot.chats} chatId={chatId} onChange={selectChat} />
+					)}
+					{newChatProject && (
+						<Text id={hintId} as="p" size="xs" tone="muted" className="wrap-anywhere">
+							Sending starts a chat in {newChatProject}.
+						</Text>
+					)}
+					<Row gap={2} align="stretch" className="max-h-40">
+						<InputGroup className="flex-1">
+							<InputGroupTextarea
+								ref={field}
+								rows={1}
+								className="min-w-0 self-stretch"
+								aria-label={`What ${bot.name} should ${writing ? "write" : "change"}`}
+								placeholder={`Tell ${bot.name} what to ${writing ? "write" : "change"}`}
+								aria-invalid={!!notSent}
+								aria-describedby={notSent ? feedbackId : newChatProject ? hintId : undefined}
+								value={instruction}
+								onChange={(event) => setInstruction(event.target.value)}
+								onKeyDown={(event) => {
+									if (event.key === "Enter" && !event.shiftKey) {
+										event.preventDefault();
+										send();
+									}
+								}}
+							/>
+							<InputGroupAddon>
+								<BotAvatar {...bot} size={16} />
+							</InputGroupAddon>
+						</InputGroup>
+						<Tooltip>
+							<TooltipTrigger
+								render={
+									<Button
+										type="submit"
+										size="icon"
+										className="self-center"
+										aria-label={sendLabel}
+										disabled={unsendable}
+									/>
+								}
+							>
+								<ArrowUp aria-hidden />
+							</TooltipTrigger>
+							<TooltipContent>{sendLabel}</TooltipContent>
+						</Tooltip>
+					</Row>
+					<FieldError id={feedbackId}>{notSent}</FieldError>
+				</Stack>
+			</Surface>
+		</form>
 	);
 }
 
-/** How wide the box is, as its `w-80`, and the least room it keeps from the page's edge. */
+/** The widest the request box gets and the space it keeps from the page's edges. */
 const ASK_BOX_WIDTH_PX = 320;
 const ASK_BOX_MARGIN_PX = 16;
 

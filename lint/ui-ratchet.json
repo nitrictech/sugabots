@@ -185,9 +185,6 @@
 	"packages/web/src/screens/file-kinds.tsx": {
 		"<div>": 2
 	},
-	"packages/web/src/screens/floating-menu.stories.tsx": {
-		"<button>": 2
-	},
 	"packages/web/src/screens/leaving-the-app.tsx": {
 		"<a>": 1
 	},
@@ -198,15 +195,6 @@
 	},
 	"packages/web/src/screens/live-document.test.tsx": {
 		"import ToastProvider from @/ui/primitives/toast.tsx": 1
-	},
-	"packages/web/src/screens/live-editor-overlays.tsx": {
-		"<button>": 4,
-		"DropdownMenuTrigger": 9,
-		"IconButton": 4,
-		"SectionLabel": 3,
-		"Textarea": 3,
-		"import SectionLabel from @/ui/primitives/section-label.tsx": 1,
-		"import Tip from @/ui/patterns/tip.tsx": 1
 	},
 	"packages/web/src/screens/live-editor.tsx": {
 		"import MemberAvatar from @/screens/member-avatar.tsx": 1,
