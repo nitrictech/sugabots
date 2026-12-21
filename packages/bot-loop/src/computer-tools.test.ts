@@ -796,6 +796,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 									id: replacement,
 									status: { state: "Running" },
 									createdAt: "2026-01-01T00:00:00Z",
+									entrypoint: ["tail", "-f", "/dev/null"],
 								},
 								{ status: 202 },
 							);

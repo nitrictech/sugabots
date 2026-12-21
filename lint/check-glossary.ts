@@ -377,7 +377,11 @@ const CHECKED_WORDS: readonly CheckedWord[] = [
 	{ word: "github bot" },
 	{ word: "github integration" },
 	{ word: "identity provider" },
-	{ word: "initiator" },
+	{
+		word: "initiator",
+		// Mock Service Worker's own script, finding the page a request came from.
+		keptIn: [/^packages\/web\/\.storybook\/public\/mockServiceWorker\.js$/],
+	},
 	{ word: "injected credentials" },
 	{ word: "internal error" },
 	{ word: "invocation" },

@@ -48,13 +48,8 @@ import {
 	type PropertyDeclaration,
 	type SourceFile,
 	SyntaxKind,
-} from "typescript/unstable/ast";
-import {
-	API,
-	type Symbol as CheckedSymbol,
-	type Project,
-	SymbolFlags,
-} from "typescript/unstable/sync";
+} from "typescript/ast";
+import { API, type Symbol as CheckedSymbol, type Project, SymbolFlags } from "typescript/sync";
 
 /** A declaration, named by what it is called and the file that declares it. */
 interface Declaration {
@@ -132,11 +127,11 @@ export function repositoryScan(root: string): Scan {
 export function tierViolations({ root, tsconfigs, isChecked }: Scan): Violation[] {
 	const api = new API({ cwd: root });
 	try {
-		const snapshot = api.updateSnapshot({ openProjects: [...tsconfigs] });
+		const snapshot = api.createSnapshot({ openProjects: [...tsconfigs] });
 		const violations: Violation[] = [];
 		const walked = new Set<string>();
 		for (const project of snapshot.getProjects()) {
-			for (const file of project.rootFiles) {
+			for (const file of project.program.getRootFileNames()) {
 				if (!isChecked(normalize(file)) || walked.has(file)) continue;
 				walked.add(file);
 				if (!MENTIONS_LAYERS_OR_SERVICES.test(readFileSync(file, "utf8"))) continue;

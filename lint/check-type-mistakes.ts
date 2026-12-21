@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join, normalize, relative } from "node:path";
-import { API, type Diagnostic, DiagnosticCategory } from "typescript/unstable/sync";
+import { serverFS } from "typescript/fs";
+import { API, type Diagnostic, DiagnosticCategory } from "typescript/sync";
 
 const root = join(import.meta.dirname, "..");
 const fixtures = [
@@ -23,10 +24,20 @@ for (const [directory, fixture] of fixtures) {
 	const unsuppressed = source.replace(/^([ \t]*\/\/ )@ts-expect-error/gm, "$1@expected-error");
 	const api = new API({
 		cwd: root,
-		fs: { readFile: (path) => (normalize(path) === file ? unsuppressed : undefined) },
+		// The API takes all of these or none; only the fixture reads differently.
+		fs: {
+			readFile: (path) => (normalize(path) === file ? unsuppressed : serverFS.useOS),
+			fileExists: serverFS.useOS,
+			directoryExists: serverFS.useOS,
+			getAccessibleEntries: serverFS.useOS,
+			realpath: serverFS.useOS,
+			stat: serverFS.useOS,
+			writeFile: serverFS.useOS,
+			removeFile: serverFS.useOS,
+		},
 	});
 	try {
-		const project = api.updateSnapshot({ openProjects: [config] }).getProject(config);
+		const project = api.createSnapshot({ openProjects: [config] }).getProject(config);
 		if (!project) throw new Error(`Could not load ${config}`);
 		const diagnostics = new Map<number, Array<{ code: number; messages: string[] }>>();
 		for (const diagnostic of project.program.getSemanticDiagnostics(file)) {

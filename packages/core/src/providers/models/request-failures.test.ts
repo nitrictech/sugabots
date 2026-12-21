@@ -18,6 +18,8 @@ async function sentMidStream(error: unknown): Promise<unknown> {
 			}),
 		}),
 		prompt: "Plan this week's meals",
+		// As `models.ts` calls it: the SDK would otherwise retry an error that comes before any output.
+		maxRetries: 0,
 		onError: ({ error }) => {
 			reported = error;
 		},
