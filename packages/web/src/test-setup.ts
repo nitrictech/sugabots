@@ -84,16 +84,6 @@ if (!Element.prototype.scrollTo) {
 	Element.prototype.scrollTo = () => {};
 }
 
-/*
- * Pointer capture, which the select uses to decide whether a press became
- * a drag. jsdom implements the events but not the capture API.
- */
-if (!Element.prototype.hasPointerCapture) {
-	Element.prototype.hasPointerCapture = () => false;
-	Element.prototype.setPointerCapture = () => {};
-	Element.prototype.releasePointerCapture = () => {};
-}
-
 // The boxes of a stretch of text, which a text editor measures to place its menus against the selection.
 if (!Range.prototype.getClientRects) {
 	Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
@@ -111,19 +101,17 @@ if (!Element.prototype.getAnimations) {
 }
 
 /*
- * Media queries, which jsdom does not evaluate. None matches, so a test sees
- * the phone's layout choices unless it says otherwise.
+ * Media queries. None matches, so a test sees the phone's layout choices
+ * unless it says otherwise; jsdom's own would match its 1024px screen.
  */
-if (!window.matchMedia) {
-	window.matchMedia = (query: string) =>
-		({
-			matches: false,
-			media: query,
-			onchange: null,
-			addEventListener: () => {},
-			removeEventListener: () => {},
-			addListener: () => {},
-			removeListener: () => {},
-			dispatchEvent: () => false,
-		}) as MediaQueryList;
-}
+window.matchMedia = (query: string) =>
+	({
+		matches: false,
+		media: query,
+		onchange: null,
+		addEventListener: () => {},
+		removeEventListener: () => {},
+		addListener: () => {},
+		removeListener: () => {},
+		dispatchEvent: () => false,
+	}) as MediaQueryList;
