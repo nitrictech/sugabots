@@ -85,10 +85,6 @@ export function approvalRule(name: ApprovedOperation): ApprovalRule {
  * X needs none; or an approver allowed it, its tool's
  * access still lets it, and the arguments they allowed equal X's input. The
  * stored decision is checked against the call each time.
- *
- * A personal bot's call waits where its tool's policy says so, and so does
- * every call in its runs a webhook or GitHub event started, and a brief's
- * first turn follows a personal bot's rule when one wrote the brief.
  */
 export interface Approved<
 	P,
@@ -540,24 +536,29 @@ function matchesApprovalTargets(
 }
 
 /**
- * What a call needs, by its rule and the turn's: a personal bot's calls its
- * tool's policy says it asks before, since it acts across everything its
- * creator reaches, and every call in its runs that came from outside, wait for
- * its creator. An exposed tool may add its own approval rule, and a
- * connector's tool follows how that tool is configured, asking a personal
- * bot's creator before any call that may write or delete.
+ * Connector access applies to both bot types, including external runs and
+ * briefs. These choices restrict an authorized call; they grant no authority.
  */
 export function approvalNeed(
 	facts: TurnFacts,
 	rule: ApprovalRule,
-	connectorUse?: Pick<CanUseConnector<unknown, unknown>, "access" | "writeOrDelete">,
+	connectorUse?: Pick<CanUseConnector<unknown, unknown>, "access">,
 ): Need {
-	if (rule.approval.kind === "byToolAccess" && (!connectorUse || connectorUse.access === "off"))
-		return "refused";
-	const personalBotAsks = connectorUse?.writeOrDelete ?? rule.personalBotAsks;
+	if (rule.approval.kind === "byToolAccess") {
+		if (!connectorUse || connectorUse.access === "off") return "refused";
+		return connectorUse.access === "ask" ? "approver" : "nothing";
+	}
+	// CanChangeFile confines these edits to this project. Sharing and work in
+	// another project still need their own authority.
+	if (
+		facts.personalBotCreator !== null &&
+		facts.inOwnChats &&
+		(rule.operation === "files.write" || rule.operation === "files.edit")
+	)
+		return "nothing";
 	if (
 		asksBeforeAllTools(facts) ||
-		((facts.personalBotCreator !== null || facts.briefedByPersonalBot) && personalBotAsks)
+		((facts.personalBotCreator !== null || facts.briefedByPersonalBot) && rule.personalBotAsks)
 	)
 		return "approver";
 	if (rule.approval.kind === "outsideRuns" && startedFromOutside(facts)) return "approver";
@@ -566,5 +567,5 @@ export function approvalNeed(
 		(startedFromOutside(facts) || hasMemberBounds(facts))
 	)
 		return "approver";
-	return rule.approval.kind === "always" || connectorUse?.access === "ask" ? "approver" : "nothing";
+	return rule.approval.kind === "always" ? "approver" : "nothing";
 }

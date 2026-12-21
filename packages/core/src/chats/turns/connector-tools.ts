@@ -86,7 +86,6 @@ export function connectorToolsForStep(
 					if (!facts) return false as const;
 					const need = approvalNeed(facts, rule, {
 						access: toolAccessOf(policy.access, target.described),
-						writeOrDelete: target.writeOrDelete,
 					});
 					if (need === "refused") return false as const;
 					if (phase !== "requireApproval" && need !== "approver") return undefined;
@@ -102,7 +101,6 @@ export function connectorToolsForStep(
 						phase !== "requireApproval" &&
 						approvalNeed(facts, rule, {
 							access: details.connectorAccess,
-							writeOrDelete: details.writeOrDelete,
 						}) !== "approver"
 					)
 						return undefined;

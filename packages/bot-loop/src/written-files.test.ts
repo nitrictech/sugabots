@@ -5,11 +5,7 @@ import {
 	FILE_READ_TOOL,
 	FILE_WRITE_TOOL,
 } from "@sugabots/contracts";
-import {
-	ActionForbidden,
-	ApprovalRefused,
-	ResourceHidden,
-} from "@sugabots/contracts/errors/proofs";
+import { ActionForbidden, ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import {
 	seedAutomation,
 	seedBot,
@@ -20,12 +16,19 @@ import {
 } from "@sugabots/core/authentication/seed.test-support";
 import { aChatAwaitingReply, releaseTurn, waitingTurns } from "@sugabots/core/chats/turns/testing";
 import { Turns } from "@sugabots/core/chats/turns/turns";
-import { bot, chat, file, membership, project, projectBot } from "@sugabots/core/database/schema";
+import {
+	bot,
+	chat,
+	file,
+	membership,
+	message,
+	project,
+	projectBot,
+} from "@sugabots/core/database/schema";
 import { closeDatabase, onDatabase, runOnPostgres } from "@sugabots/core/database/testing";
 import { Files } from "@sugabots/core/files/files";
 import { storedEditRequest } from "@sugabots/core/files/live-documents/testing";
 import { asMember } from "@sugabots/core/operations/chats/testing";
-import { operationsForTests } from "@sugabots/core/operations/testing";
 import { Models } from "@sugabots/core/providers/models/models";
 import { DisplayName } from "@sugabots/errors";
 import { and, eq } from "drizzle-orm";
@@ -251,62 +254,19 @@ describe.skipIf(!process.env.DATABASE_URL)("written file tools, against Postgres
 		return started.chat;
 	};
 
-	it("asks a Personal Assistant's member before creating a written file", async () => {
+	it("creates a private file without another access prompt", async () => {
 		await makePersonalAssistant();
 		const input = { kind: "markdown", title: "  Notes  ", content: "# Notes" };
-		const { model, requests } = scriptedSteps(
+		const { model } = scriptedSteps(
 			{ calls: [{ toolCallId: "write-notes", toolName: FILE_WRITE_TOOL, input }] },
 			{ text: ["Done."] },
 		);
 		const ran = await loop.runTurn(chatId, { model });
-		expect(requests[0]?.tools).toHaveProperty(FILE_WRITE_TOOL);
-		expect(ran.outcomes[0]).toMatchObject({ _tag: "Waiting" });
-		const [parked] = await callsOf(ran.turnId);
-		if (!parked) throw new Error("No file write parked");
-		expect(parked).toMatchObject({
-			tool: FILE_WRITE_TOOL,
-			status: "awaiting_approval",
-			approvalStatus: "pending",
-			executionInput: { ...input, title: "Notes" },
-		});
-		expect(await filesIn(chatId)).toEqual([]);
-
-		await chatsAs(adminId).decide({ toolCallId: parked.id, decision: "allow_once" });
-		const principal = await ran.authentication.authenticate(ran.turnId);
-		const operations = await operationsForTests({ chats: loop.services });
-		await expect(
-			runOnPostgres(
-				operations["files.write"](
-					principal,
-					{ kind: "markdown", title: "Notes", content: "# Changed after approval" },
-					{ kind: "toolCall", toolCall: parked.id },
-				),
-			),
-		).rejects.toBeInstanceOf(ApprovalRefused);
-		expect(
-			await ran.steps.step(ran.run.request, principal, {
-				turnId: ran.turnId,
-				attempt: 0,
-				step: 1,
-			}),
-		).toEqual({ _tag: "Finished" });
-		const [made] = await filesIn(chatId);
-		expect(made).toMatchObject({ title: "Notes", currentVersion: 1 });
+		expect(await filesIn(chatId)).toMatchObject([{ title: "Notes", currentVersion: 1 }]);
 		expect(await callsOf(ran.turnId)).toMatchObject([
-			{
-				id: parked.id,
-				status: "completed",
-				output: {
-					status: "written",
-					fileId: made?.id,
-					kind: "markdown",
-					title: "Notes",
-					version: 1,
-				},
-			},
+			{ status: "completed", approvalStatus: null, executionInput: { ...input, title: "Notes" } },
 		]);
-		expect(JSON.stringify(requests[1]?.continuationMessages)).toContain('"status":"written"');
-	}, 15_000);
+	});
 
 	it("writes a report in a routine run without approval", async () => {
 		const projectId = await seedProject(workspaceId, { managers: [adminId], leadBotId: botId });
@@ -469,26 +429,29 @@ describe.skipIf(!process.env.DATABASE_URL)("written file tools, against Postgres
 		},
 	);
 
-	it("asks a Personal Assistant's member before its webhook run writes a file", async () => {
-		await makePersonalAssistant();
-		const runChat = await queueRun(defaultProject, "webhook");
-		const input = { kind: "markdown", title: "Report", content: "# Report" };
-		const { model, requests } = scriptedSteps(
-			{ calls: [{ toolCallId: "write-report", toolName: FILE_WRITE_TOOL, input }] },
-			{ text: ["Done."] },
-		);
-		const ran = await loop.runTurn(runChat, { model });
+	it.each(["webhook", "github"] as const)(
+		"writes private files in a %s run without another access prompt",
+		async (trigger) => {
+			await makePersonalAssistant();
+			const runChat = await queueRun(defaultProject, trigger);
+			const input = { kind: "markdown", title: "Report", content: "# Report" };
+			const { model, requests } = scriptedSteps(
+				{ calls: [{ toolCallId: "write-report", toolName: FILE_WRITE_TOOL, input }] },
+				{ text: ["Done."] },
+			);
+			const ran = await loop.runTurn(runChat, { model });
 
-		expect(ran.principal).toMatchObject({ _tag: "BotForAsker", asker: adminId });
-		expect(requests[0]?.tools).toHaveProperty(FILE_WRITE_TOOL);
-		expect(ran.outcomes[0]).toMatchObject({ _tag: "Waiting" });
-		expect(await callsOf(ran.turnId)).toMatchObject([
-			{ tool: FILE_WRITE_TOOL, status: "awaiting_approval", approvalStatus: "pending" },
-		]);
-		expect(await filesIn(runChat)).toEqual([]);
-	});
+			expect(ran.principal).toMatchObject({ _tag: "BotForAsker", asker: adminId });
+			expect(requests[0]?.tools).toHaveProperty(FILE_WRITE_TOOL);
+			expect(ran.outcomes.at(-1)).toMatchObject({ _tag: "Finished" });
+			expect(await callsOf(ran.turnId)).toMatchObject([
+				{ tool: FILE_WRITE_TOOL, status: "completed", approvalStatus: null },
+			]);
+			expect(await filesIn(runChat)).toMatchObject([{ title: "Report", currentVersion: 1 }]);
+		},
+	);
 
-	it("asks a Personal Assistant's member before editing a file", async () => {
+	it("edits private files without another access prompt", async () => {
 		await makePersonalAssistant();
 		const report = await runOnPostgres(
 			Files.seedWrittenFile(
@@ -504,18 +467,34 @@ describe.skipIf(!process.env.DATABASE_URL)("written file tools, against Postgres
 		const ran = await loop.runTurn(chatId, { model });
 
 		expect(requests[0]?.tools).toHaveProperty(FILE_EDIT_TOOL);
-		expect(ran.outcomes[0]).toMatchObject({ _tag: "Waiting" });
+		expect(ran.outcomes.at(-1)).toMatchObject({ _tag: "Finished" });
 		expect(await callsOf(ran.turnId)).toMatchObject([
-			{ tool: FILE_EDIT_TOOL, status: "awaiting_approval", approvalStatus: "pending" },
+			{ tool: FILE_EDIT_TOOL, status: "completed", approvalStatus: null },
 		]);
-		expect(await filesIn(chatId)).toMatchObject([{ id: report.id, currentVersion: 1 }]);
+		expect(await filesIn(chatId)).toMatchObject([{ id: report.id, currentVersion: 2 }]);
 	});
 
 	it("closes a file edit's approval when the file is deleted before Allow", async () => {
-		await makePersonalAssistant();
+		const projectId = await seedProject(workspaceId, { leadBotId: botId });
+		const briefed = await seedProjectChat(workspaceId, projectId, adminId);
+		const triggerMessageId = await seedMessage(briefed, { bot: botId });
+		await onDatabase((db) =>
+			db
+				.update(message)
+				.set({ briefTurnRule: "askBeforeAllTools" })
+				.where(eq(message.id, triggerMessageId)),
+		);
+		await runOnPostgres(
+			Context.get(loop.services, Turns.Service).ask({
+				chatId: briefed,
+				botId,
+				triggerMessageId,
+				reason: "brief",
+			}),
+		);
 		const report = await runOnPostgres(
 			Files.seedWrittenFile(
-				{ chatId, botId },
+				{ chatId: briefed, botId },
 				{ kind: "markdown", title: "Report", content: "# Draft" },
 			),
 		);
@@ -524,7 +503,7 @@ describe.skipIf(!process.env.DATABASE_URL)("written file tools, against Postgres
 			{ calls: [{ toolCallId: "edit-report", toolName: FILE_EDIT_TOOL, input }] },
 			{ text: ["Done."] },
 		);
-		const ran = await loop.runTurn(chatId, { model });
+		const ran = await loop.runTurn(briefed, { model });
 		const [parked] = await callsOf(ran.turnId);
 		if (!parked) throw new Error("No file edit parked");
 		await onDatabase((db) => db.delete(file).where(eq(file.id, report.id)));
