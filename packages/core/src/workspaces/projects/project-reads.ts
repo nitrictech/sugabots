@@ -139,9 +139,9 @@ export const defaultProjectOf = (botId: string) =>
 
 /**
  * The projects of the workspace `workspaceId` that `memberId` is in, and the
- * public ones they could join, by name, as they see them, with the default bot's
- * handle when one is set. Each says how many members and bots are in it where
- * they may list them, as its own lists would.
+ * public ones they could join, by name, as they see them. Only for those they are
+ * in, each comes with its default bot, if one is set, and how many members and
+ * bots are in it, as its own lists would count them.
  */
 export const projectsListedTo = (workspaceId: string, memberId: string) =>
 	Effect.gen(function* () {
@@ -180,10 +180,9 @@ export const projectsListedTo = (workspaceId: string, memberId: string) =>
 				.filter(({ project }) => project.permissions.resources.readHistory)
 				.map(({ project }) => project.id),
 		);
-		return listed.map(({ project, defaultBotHandle }) => ({
-			project: project.permissions.resources.readHistory
-				? { ...project, ...headcountOf(project.id) }
-				: project,
-			defaultBotHandle,
-		}));
+		return listed.map(({ project, defaultBotHandle }) =>
+			project.permissions.resources.readHistory
+				? { project: { ...project, ...headcountOf(project.id) }, defaultBotHandle }
+				: { project: { ...project, leadBotId: null }, defaultBotHandle: null },
+		);
 	});

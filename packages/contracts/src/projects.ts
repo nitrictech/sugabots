@@ -154,7 +154,7 @@ export const projectSchema = Schema.Struct({
 	color: projectColorSchema,
 	description: Schema.NullOr(Schema.String),
 	visibility: projectVisibilitySchema,
-	/** The project's default bot, if one is selected. */
+	/** The project's default bot, if one is selected. Always null for a member who isn't in the project. */
 	leadBotId: Schema.NullOr(uuidSchema),
 	/** Whether the member asking is in it, rather than seeing it in the directory. */
 	isMember: Schema.Boolean,

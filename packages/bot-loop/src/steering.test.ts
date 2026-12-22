@@ -305,6 +305,28 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 		expect((await storedReply(ran.turnId))?.content).not.toContain("Private result.");
 	});
 
+	it("withholds the answer when the asker leaves a Public project whose default bot the guide named", async () => {
+		const launch = await seedProject(workspaceId, {
+			leadBotId: botId,
+			managers: [admin],
+			members: [sam],
+			visibility: "public",
+		});
+		const privateChat = await askPrivately("Who answers in each project?");
+		const { model } = scriptedWith(
+			async (request) => {
+				if (request.step !== 1) return;
+				await loop.call(await chatsAs(sam).principal(), "projects.leave", { projectId: launch });
+			},
+			{ calls: [{ toolCallId: "guide", toolName: "workspace_guide", input: {} }] },
+			{ text: ["Private result."] },
+		);
+		const ran = await loop.runTurn(privateChat, { model });
+
+		expect(await callsOf(ran.turnId)).toMatchObject([{ status: "completed" }]);
+		expect(await storedTurn(ran.turnId)).toMatchObject({ status: "cancelled" });
+	});
+
 	describe("steers", () => {
 		it("reads its asker's message at its next step, rather than give it a turn of its own", async () => {
 			await say(sam, "Resolve this chat.");

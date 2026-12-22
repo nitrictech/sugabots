@@ -265,17 +265,18 @@ describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
 			]);
 		});
 
-		it("counts the members and bots in each project it lists, for those who may list them", async () => {
+		it("shows the default bot and headcounts only to the members of a project it lists", async () => {
 			const made = await create(editorId, { name: "Suga", slug: "suga" });
 			const helper = await aBot(adminId, "Triage");
 			await projectsAs(editorId).addBot({ projectId: made.id, botId: helper.id });
 
 			// The creator is the only project member. Both bots are counted separately.
 			expect(await visibleTo(editorId)).toEqual([
-				expect.objectContaining({ id: made.id, memberCount: 1, botCount: 2 }),
+				expect.objectContaining({ id: made.id, leadBotId: leadId, memberCount: 1, botCount: 2 }),
 			]);
 			// Somebody who may only join it is not told who is in it.
 			const [listed] = await visibleTo(viewerId);
+			expect(listed).toMatchObject({ id: made.id, leadBotId: null });
 			expect(listed).not.toHaveProperty("memberCount");
 			expect(listed).not.toHaveProperty("botCount");
 		});

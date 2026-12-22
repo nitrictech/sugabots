@@ -26,7 +26,10 @@ export const workspaceGuideSchema = Schema.Struct({
 			description: Schema.NullOr(Schema.String),
 			private: Schema.Boolean,
 			youAreIn: Schema.Boolean,
-			/** The default bot's handle, when selected. */
+			/**
+			 * The default bot's handle. Null when none is selected, when the member isn't
+			 * in the project, or when they joined it after the bot's turn started.
+			 */
 			defaultBot: Schema.NullOr(Schema.String),
 		}),
 	),
