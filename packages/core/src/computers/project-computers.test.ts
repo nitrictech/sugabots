@@ -168,6 +168,7 @@ async function startWorld(providerOptions: Parameters<typeof inMemoryComputers>[
 		},
 		project,
 		projectComputers,
+		providers,
 		startProcess: async () => (await startProcess())[0],
 		addProvider,
 		enabledProvider,
@@ -607,6 +608,22 @@ describe("a project's computer, over an in-memory provider", () => {
 			);
 			await runOnPostgres(world.projectComputers.destroyLeftBehind);
 		};
+
+		it("lets a provider's address be corrected after nothing answered there to make a computer", async () => {
+			const world = await startWorld();
+			world.provider.stopAnsweringAt(SECOND_SERVER);
+			const { id } = await world.addProvider(SECOND_SERVER);
+			await expect(world.open()).rejects.toBeInstanceOf(ComputerUnavailable);
+
+			await runOnPostgres(
+				world.providers.update(world.project.workspaceId, id, {
+					settings: { builtIn: "opensandbox", serverUrl: FIRST_SERVER, image: DEBIAN },
+					apiKey: "a-key",
+				}),
+			);
+
+			expect((await world.open()).arrival).toBe("made");
+		});
 
 		it("keeps the record of a computer still being made through its provider's removal, and holds the removal until it is made", async () => {
 			const world = await startWorld();

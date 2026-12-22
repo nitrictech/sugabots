@@ -185,6 +185,7 @@ export function inMemoryComputers(
 		_command: string,
 		_options: Computers.ExecOptions,
 	) => 0;
+	const unanswered = new Set<string>();
 	let destroyFailures = 0;
 	let networkFailures = 0;
 	const missing = (id: Computers.ComputerId) =>
@@ -304,8 +305,31 @@ export function inMemoryComputers(
 		};
 	};
 
+	const unanswering = (access: Computers.ProviderAccess): Computers.Provider => {
+		const noAnswer = Effect.fail(
+			new Computers.Unavailable({ provider: access.provider, cause: "connection refused" }),
+		);
+		return {
+			...provider(access),
+			check: noAnswer,
+			create: () => noAnswer,
+			open: () => noAnswer,
+			info: () => noAnswer,
+			sleep: () => noAnswer,
+			destroy: () => noAnswer,
+			labelled: () => noAnswer,
+		};
+	};
+
 	return {
-		layer: Layer.succeed(Computers.Service, { forAccess: provider }),
+		layer: Layer.succeed(Computers.Service, {
+			forAccess: (access) =>
+				unanswered.has(endpointOf(access)) ? unanswering(access) : provider(access),
+		}),
+		/** Nothing answers at `endpoint` from now on, as at a mistyped address. */
+		stopAnsweringAt: (endpoint: string) => {
+			unanswered.add(endpoint);
+		},
 		/** The computers every endpoint has now, oldest first. */
 		computers: (): readonly HeldComputer[] =>
 			[...inventories.values()]

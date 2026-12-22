@@ -804,6 +804,10 @@ export const make = Effect.gen(function* () {
 		Effect.gen(function* () {
 			const pinned = yield* pinnedAccess(provider.access);
 			const at = computers.forAccess(pinned);
+			// Until the provider answers for it, a written-down creation keeps the
+			// provider's address from being corrected, so a provider that doesn't
+			// answer, such as at a mistyped address, never gets one.
+			yield* at.check;
 			const creation = yield* recordWhileOpen(
 				project,
 				expectCreation(project.workspaceId, provider.id),
