@@ -459,9 +459,14 @@ export function describeNote(call: ToolCallPart): { text: string; failed: boolea
 }
 
 function wasDenied(call: ToolCallPart): boolean {
+	if (call.approval?.status === "denied") return true;
+	if (call.status !== "failed") return false;
+	const { _tag } = asRecord(call.output);
 	return (
-		call.approval?.status === "denied" ||
-		(call.status === "failed" && asRecord(call.output)._tag === "ApprovalRefused")
+		_tag === "ApprovalRefused" ||
+		_tag === "ActionForbidden" ||
+		_tag === "ResourceHidden" ||
+		_tag === "BotCannotReach"
 	);
 }
 

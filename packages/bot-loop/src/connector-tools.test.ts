@@ -181,7 +181,14 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				expect(next).toEqual({ _tag: "Finished" });
 				if (role === "viewer") {
 					expect(execute).not.toHaveBeenCalled();
-					expect(await callsOf(ran.turnId)).toMatchObject([{ status: "failed" }]);
+					expect(await callsOf(ran.turnId)).toMatchObject([
+						{
+							status: "failed",
+							approvalStatus: "allowed",
+							decidedById: adminId,
+							output: { _tag: "ActionForbidden", isRetryable: false },
+						},
+					]);
 					return;
 				}
 				expect(execute).toHaveBeenCalledOnce();
@@ -403,6 +410,24 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				readLookupTool,
 			};
 		};
+
+		it("records a refusal when the refreshed connector tool requires a new argument", async () => {
+			const { ran, parked, allow, run, changeDefinition } = await parkWikiCall();
+			await allow();
+			changeDefinition().required = ["reason"];
+
+			expect(await resumeAt(ran, 1)).toEqual({ _tag: "Finished" });
+			expect(run).not.toHaveBeenCalled();
+			expect(await callsOf(ran.turnId)).toMatchObject([
+				{
+					id: parked.id,
+					approvalStatus: "allowed",
+					status: "failed",
+					output: { _tag: "ApprovalRefused" },
+					error: expect.stringContaining("tool changed"),
+				},
+			]);
+		});
 
 		it("runs an allowed connector call while the server changes its informational metadata", async () => {
 			const { ran, parked, allow, run } = await parkWikiCall({ volatileMetadata: true });
@@ -837,7 +862,10 @@ describe.skipIf(!process.env.DATABASE_URL)(
 					status: "failed",
 					approvalStatus: null,
 				});
-				if (access === "off") expect(refused?.output).toMatchObject({ _tag: "ApprovalRefused" });
+				expect(refused?.output).toMatchObject({
+					_tag: access === "off" ? "ApprovalRefused" : "ResourceHidden",
+					isRetryable: false,
+				});
 				expect(JSON.stringify(requests[1]?.continuationMessages)).toContain(refused?.error);
 			},
 		);

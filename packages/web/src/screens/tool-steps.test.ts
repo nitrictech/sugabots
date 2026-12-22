@@ -129,14 +129,20 @@ describe("a reply's tool line", () => {
 	});
 
 	it.each([
-		"This wasn't allowed, so it didn't run",
-		"The tool wasn't run because the connector is off or its tool is set to Deny.",
-		"The tool wasn't run: its approval no longer applies.",
-	])("shows a later refusal without attributing it to the member: %s", (error) => {
+		["ApprovalRefused", "This wasn't allowed, so it didn't run"],
+		[
+			"ApprovalRefused",
+			"The tool wasn't run because the connector is off or its tool is set to Deny.",
+		],
+		["ApprovalRefused", "The tool wasn't run: its approval no longer applies."],
+		["ActionForbidden", "You aren't allowed to do that here."],
+		["ResourceHidden", "There's no such connector, or you can't see it"],
+		["BotCannotReach", "This bot can't reach that connector, though you can."],
+	])("shows a later %s refusal without attributing it to the member (%s)", (_tag, error) => {
 		const refused = call("wiki__wipe", {
 			status: "failed",
 			error,
-			output: { _tag: "ApprovalRefused", userMessage: error, isRetryable: false },
+			output: { _tag, userMessage: error, isRetryable: false },
 			approval: { ...waiting.approval, status: "allowed", decidedByName: "Sam" },
 		});
 		expect(describeNote(refused)).toEqual({ text: error, failed: true });
