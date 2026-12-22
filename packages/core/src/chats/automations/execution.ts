@@ -60,7 +60,7 @@ const findRunId = Effect.fn("Run.findRunId")(function* (db: Executor, chatId: st
  *
  * Lock order: only settlement, in a transaction of its own after the events
  * that trigger it commit, and a transaction admitting work into the run
- * (`automationAcceptsWork`) take this lock, both before any row they lock.
+ * (`lockAutomationSettlementOf`) take this lock, both before any row they lock.
  * Settlement skips the running turns and waiting lane requests another
  * transaction holds; that transaction's own events settle
  * the run again.
@@ -85,18 +85,10 @@ export const lockAutomationSettlementOf = Effect.fn("Run.lockAutomationSettlemen
 	return runId;
 });
 
-/**
- * automationAcceptsWork reports whether the automation run the chat `chatId`
- * belongs to still takes turns and tool calls: it is queued or running, and
- * nothing has started ending it. A chat outside any run takes work. The
- * run's settlement lock is held until the transaction ends, so the answer
- * stands while the caller admits the work.
- */
+/** Read after the settlement and workspace locks. A departure can cancel a run while work waits. */
 export const automationAcceptsWork = Effect.fn("Run.automationAcceptsWork")(function* (
-	chatId: string,
+	runId: string,
 ) {
-	const runId = yield* lockAutomationSettlementOf(chatId);
-	if (!runId) return true;
 	const [execution] = yield* query((db) =>
 		db
 			.select({

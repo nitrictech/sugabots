@@ -26,7 +26,7 @@ import {
 	WebhookSecretRestricted,
 	WebhookSecretTooShort,
 } from "@sugabots/contracts/errors/automations";
-import { ApprovalNeeded } from "@sugabots/contracts/errors/proofs";
+import { ApprovalNeeded, ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { and, eq } from "drizzle-orm";
 import { DateTime, Effect } from "effect";
 import type { Actor } from "../../authorization/permissions.ts";
@@ -35,6 +35,7 @@ import type * as schema from "../../database/schema.ts";
 import { automation, automationTrigger, connector } from "../../database/schema.ts";
 import { administers } from "../../proofs/facts.ts";
 import { Secrets } from "../../secrets/secrets.ts";
+import { inWorkspaceUnderMembershipLock } from "../../workspaces/membership/member-reads.ts";
 import { makeAcceptTrigger } from "./acceptance.ts";
 import {
 	automationWithTriggers,
@@ -57,11 +58,28 @@ export interface Defined {
 	secrets: Array<{ triggerId: string; secret: string }>;
 }
 
-/** Who an automation is recorded as made by: a member, and the bot that made it for them, if one did. */
-interface Maker {
-	readonly createdById: string;
+interface ManagedProject {
+	readonly workspaceId: string;
+	readonly id: string;
+	readonly actor: Actor;
 	readonly createdByBotId: string | null;
 }
+
+type MemberScope = Scope & { readonly actor: Actor };
+
+/** Take the workspace lock before any turn or trigger lock, as departure does. */
+const memberTransaction = <A, E, R>(
+	{ workspaceId, actor }: { workspaceId: string; actor: Actor },
+	work: Effect.Effect<A, E, R>,
+) =>
+	transaction(
+		Effect.gen(function* () {
+			if (!(yield* inWorkspaceUnderMembershipLock(workspaceId, actor.memberId))) {
+				return yield* new ResourceHidden({ resource: "project" });
+			}
+			return yield* work;
+		}),
+	);
 
 /** The writes, built over the automation store and the secrets cipher. */
 export const makeAutomationWrites = Effect.gen(function* () {
@@ -216,8 +234,7 @@ export const makeAutomationWrites = Effect.gen(function* () {
 		});
 
 	const insertAutomation = (
-		project: { id: string; workspaceId: string },
-		maker: Maker,
+		project: ManagedProject,
 		input: Pick<NewAutomation, "name" | "instructions">,
 		state: AutomationState,
 		written: Written[],
@@ -226,8 +243,8 @@ export const makeAutomationWrites = Effect.gen(function* () {
 			const row = yield* store.create({
 				workspaceId: project.workspaceId,
 				projectId: project.id,
-				createdById: maker.createdById,
-				createdByBotId: maker.createdByBotId,
+				createdById: project.actor.memberId,
+				createdByBotId: project.createdByBotId,
 				name: input.name,
 				instructions: input.instructions,
 				state,
@@ -248,41 +265,31 @@ export const makeAutomationWrites = Effect.gen(function* () {
 		});
 
 	return {
-		/**
-		 * Defines an automation in `project`, made by `maker`, returning the
-		 * secrets made for its webhook triggers.
-		 */
-		create: <E>(
-			project: { id: string; workspaceId: string },
-			maker: Maker,
-			input: NewAutomation,
-			fence: Effect.Effect<void, E, Database>,
-		) =>
-			transaction(
+		/** Defines an automation and returns any new webhook secrets. */
+		create: (project: ManagedProject, input: NewAutomation) =>
+			memberTransaction(
+				project,
 				Effect.gen(function* () {
-					yield* fence;
 					const state = input.state ?? "enabled";
 					const written = yield* Effect.forEach(input.triggers, (trigger) =>
 						triggerValues(project, trigger, undefined, state),
 					);
-					return yield* insertAutomation(project, maker, input, state, written);
+					return yield* insertAutomation(project, input, state, written);
 				}),
 			),
 
 		createWithRoutine: <E>(
-			project: { id: string; workspaceId: string },
-			maker: Maker,
+			project: ManagedProject,
 			input: Pick<NewAutomation, "name" | "instructions">,
 			routine: RoutineInput,
 			fence: Effect.Effect<void, E, Database>,
 		) =>
-			transaction(
+			memberTransaction(
+				project,
 				Effect.gen(function* () {
 					yield* fence;
 					const written = yield* routineValues(routine, "enabled");
-					const { automation } = yield* insertAutomation(project, maker, input, "enabled", [
-						written,
-					]);
+					const { automation } = yield* insertAutomation(project, input, "enabled", [written]);
 					return automation;
 				}),
 			),
@@ -291,8 +298,13 @@ export const makeAutomationWrites = Effect.gen(function* () {
 		 * Changes an automation's own settings. Pausing it stops its routines;
 		 * enabling it again sets when each runs next from now.
 		 */
-		update: <E>(scope: Scope, input: AutomationUpdate, fence: Effect.Effect<void, E, Database>) =>
-			transaction(
+		update: <E>(
+			scope: MemberScope,
+			input: AutomationUpdate,
+			fence: Effect.Effect<void, E, Database>,
+		) =>
+			memberTransaction(
+				scope,
 				Effect.gen(function* () {
 					yield* fence;
 					yield* lockTriggers(scope.automationId);
@@ -309,13 +321,14 @@ export const makeAutomationWrites = Effect.gen(function* () {
 		 * nothing, when it has another routine or a trigger.
 		 */
 		updateWithSoleRoutine: <E>(
-			scope: Scope,
+			scope: MemberScope,
 			input: AutomationUpdate,
 			routine: RoutineInput,
 			approvedRoutineId: string | null,
 			fence: Effect.Effect<void, E, Database>,
 		) =>
-			transaction(
+			memberTransaction(
+				scope,
 				Effect.gen(function* () {
 					yield* fence;
 					// Held across the check and both writes, so a trigger added meanwhile
@@ -338,8 +351,9 @@ export const makeAutomationWrites = Effect.gen(function* () {
 			),
 
 		/** Adds a trigger to an automation, returning a secret made for a webhook. */
-		addTrigger: (scope: Scope, input: AutomationTriggerInput) =>
-			transaction(
+		addTrigger: (scope: MemberScope, input: AutomationTriggerInput) =>
+			memberTransaction(
+				scope,
 				Effect.gen(function* () {
 					yield* lockTriggers(scope.automationId);
 					const current = yield* automationIn(scope);
@@ -365,8 +379,9 @@ export const makeAutomationWrites = Effect.gen(function* () {
 		 * Rewrites one of an automation's triggers, which keeps its kind. A webhook's
 		 * secret is kept unless one is brought; one made for it is returned.
 		 */
-		updateTrigger: (scope: Scope, triggerId: string, input: AutomationTriggerInput) =>
-			transaction(
+		updateTrigger: (scope: MemberScope, triggerId: string, input: AutomationTriggerInput) =>
+			memberTransaction(
+				scope,
 				Effect.gen(function* () {
 					// Held until the change is written, so an edit made meanwhile, or a
 					// secret replaced meanwhile, is read here rather than written over.
@@ -398,8 +413,9 @@ export const makeAutomationWrites = Effect.gen(function* () {
 				}),
 			),
 
-		removeTrigger: (scope: Scope, triggerId: string) =>
-			transaction(
+		removeTrigger: (scope: MemberScope, triggerId: string) =>
+			memberTransaction(
+				scope,
 				Effect.gen(function* () {
 					yield* lockTriggers(scope.automationId);
 					const current = yield* automationIn(scope);
@@ -410,8 +426,9 @@ export const makeAutomationWrites = Effect.gen(function* () {
 				}),
 			),
 
-		remove: (scope: Scope) =>
-			transaction(
+		remove: (scope: MemberScope) =>
+			memberTransaction(
+				scope,
 				Effect.gen(function* () {
 					yield* lockTriggers(scope.automationId);
 					if (!(yield* store.remove(scope))) return yield* new AutomationNotFound();
@@ -419,25 +436,29 @@ export const makeAutomationWrites = Effect.gen(function* () {
 			),
 
 		/** A webhook trigger's current secret. */
-		currentSecret: (scope: Scope, triggerId: string, actor: Actor) =>
-			Effect.gen(function* () {
-				yield* automationIn(scope);
-				const trigger = yield* triggerIn(scope, triggerId);
-				if (trigger.settings.kind !== "webhook") return yield* new AutomationTriggerRejected();
-				if (trigger.secretRestrictedToAdmins) {
-					if (trigger.legacyBearerSecretDigest !== null) return { kind: "legacy" as const };
-					if (!administers(actor)) return yield* new WebhookSecretRestricted();
-				}
-				if (trigger.secretEncrypted === null) return { kind: "none" as const };
-				return { kind: "set" as const, secret: secrets.decrypt(trigger.secretEncrypted) };
-			}),
+		currentSecret: (scope: MemberScope, triggerId: string) =>
+			memberTransaction(
+				scope,
+				Effect.gen(function* () {
+					yield* automationIn(scope);
+					const trigger = yield* triggerIn(scope, triggerId);
+					if (trigger.settings.kind !== "webhook") return yield* new AutomationTriggerRejected();
+					if (trigger.secretRestrictedToAdmins) {
+						if (trigger.legacyBearerSecretDigest !== null) return { kind: "legacy" as const };
+						if (!administers(scope.actor)) return yield* new WebhookSecretRestricted();
+					}
+					if (trigger.secretEncrypted === null) return { kind: "none" as const };
+					return { kind: "set" as const, secret: secrets.decrypt(trigger.secretEncrypted) };
+				}),
+			),
 
 		/**
 		 * Replaces a webhook trigger's secret with `brought`, with a new one when
 		 * it is absent, or with none when it is null, and returns it.
 		 */
-		replaceSecret: (scope: Scope, triggerId: string, brought: string | null | undefined) =>
-			transaction(
+		replaceSecret: (scope: MemberScope, triggerId: string, brought: string | null | undefined) =>
+			memberTransaction(
+				scope,
 				Effect.gen(function* () {
 					yield* lockTriggers(scope.automationId);
 					yield* automationIn(scope);
@@ -457,21 +478,21 @@ export const makeAutomationWrites = Effect.gen(function* () {
 			),
 
 		/**
-		 * Runs the automation now, for `requestedByMemberId`: opens its chat,
+		 * Runs the automation now, for the member: opens its chat,
 		 * posts the trigger, and queues the run. Asking again with the same
 		 * `requestId` returns that run again, as a duplicate.
 		 */
 		startManualRun: (
-			scope: Scope,
-			requestedByMemberId: string,
+			scope: MemberScope,
 			requestId: string,
 			mayResumeAfterFailures: boolean,
 		): Effect.Effect<
 			AcceptedRun,
-			AutomationNotFound | AutomationTriggerConflict | AutomationTriggerRejected,
+			ResourceHidden | AutomationNotFound | AutomationTriggerConflict | AutomationTriggerRejected,
 			Database
 		> =>
-			transaction(
+			memberTransaction(
+				scope,
 				Effect.gen(function* () {
 					const accepted = yield* acceptTrigger({
 						...scope,
@@ -481,7 +502,7 @@ export const makeAutomationWrites = Effect.gen(function* () {
 							kind: "manual",
 							requestId,
 							requestedAt: DateTime.formatIso(yield* DateTime.now),
-							requestedByMemberId,
+							requestedByMemberId: scope.actor.memberId,
 						},
 					});
 					if (accepted.duplicate || !mayResumeAfterFailures) return accepted;

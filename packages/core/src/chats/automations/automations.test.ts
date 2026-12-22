@@ -20,6 +20,7 @@ import { Context, Effect, Layer, type Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { Accounts } from "../../accounts/accounts.ts";
+import { addMembership, seedMember, seedRun } from "../../authentication/seed.test-support.ts";
 import { query } from "../../database/database.ts";
 import { EventBus } from "../../database/events/bus.ts";
 import { EventStore } from "../../database/events/store.ts";
@@ -52,7 +53,7 @@ import { asMember } from "../../operations/chats/testing.ts";
 import { layer as operationsLayer } from "../../operations/layer.ts";
 import type { Call } from "../../operations/operation.ts";
 import { Operations } from "../../operations/registry.ts";
-import { servedOperations } from "../../operations/testing.ts";
+import { operationOutcome, servedOperations } from "../../operations/testing.ts";
 import type { UserSession } from "../../principal.ts";
 import { authenticators, principals } from "../../proofs/world.test-support.ts";
 import { Models } from "../../providers/models/models.ts";
@@ -65,6 +66,7 @@ import {
 	prepareTurn,
 	runningTurns,
 	runOver,
+	TurnRuns,
 } from "../turns/testing.ts";
 import { LAST_REPLY_DESTINATION } from "./acceptance.ts";
 import {
@@ -1531,14 +1533,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 	});
 
 	describe("who reaches an automation", () => {
-		/** A member with `role` in the workspace. */
-		const somebody = async (role: "admin" | "editor") => {
-			const somebody = await createTestUser(
-				{ name: role, email: `${role}-${crypto.randomUUID()}@example.com` },
-				{ workspaceId, role },
-			);
-			return somebody.id;
-		};
+		const somebody = (role: "admin" | "editor") => seedMember(workspaceId, role);
 		const anAutomationWithARun = async () => {
 			const created = await automations.create(
 				{ projectId: ownProjectId },
@@ -1611,17 +1606,23 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 			await expect(outsider.list({ projectId: ownProjectId })).rejects.toThrow(ResourceHidden);
 		});
 
+		async function startPrivateRun(userId: string, name = "My report") {
+			const { projectId } = await asMember(call, userId).openBot(botId);
+			const mine = automationsAs(userId);
+			const { automation } = await mine.create(
+				{ projectId },
+				{ name, instructions: "Run.", triggers: [{ kind: "webhook" }] },
+			);
+			const target = { projectId, automationId: automation.id };
+			const { runId } = await mine.run({ ...target, requestId: crypto.randomUUID() });
+			return { ...target, runId };
+		}
+
 		it("keeps a Shared bot’s personal run and approval private to the member", async () => {
 			const editor = await somebody("editor");
 			const member = asMember(call, editor);
-			const { projectId } = await member.openBot(botId);
-			const mine = automationsAs(editor);
-			const { automation } = await mine.create(
-				{ projectId },
-				{ name: "My report", instructions: "Run.", triggers: [{ kind: "webhook" }] },
-			);
-			await mine.run({ projectId, automationId: automation.id, requestId: crypto.randomUUID() });
-			const { pending } = await startAndParkRun(automation.id);
+			const { automationId } = await startPrivateRun(editor);
+			const { pending } = await startAndParkRun(automationId);
 			const decision = { toolCallId: pending.id, decision: "allow_once" as const };
 			const admin = asMember(call, memberId);
 			expect((await admin.approvals(workspaceId)).waiting).toEqual([]);
@@ -1630,6 +1631,80 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 				{ call: { id: pending.id } },
 			]);
 			await member.decide(decision);
+		});
+
+		it("stops private runs and withdraws approvals on departure without resuming on return", async () => {
+			const editor = await somebody("editor");
+			const mine = automationsAs(editor);
+			const target = await startPrivateRun(editor);
+			await startAndParkRun(target.automationId);
+			await mine.run({ ...target, requestId: crypto.randomUUID() });
+			// Removing a definition can leave a run in progress.
+			const removed = await startPrivateRun(editor, "Old report");
+			await startAndParkRun(removed.automationId);
+			await mine.remove(removed);
+			const other = await startPrivateRun(memberId);
+
+			await call(await signIn(editor), "workspaces.leave", { workspace: workspaceId });
+			await addMembership(workspaceId, editor, "editor");
+			expect(await mine.list(target)).toMatchObject([{ state: "paused" }]);
+			const history = await mine.listProjectRuns(target);
+			expect(history.items.map((run) => run.state)).toEqual([
+				"cancelled",
+				"cancelled",
+				"cancelled",
+			]);
+			expect((await asMember(call, editor).approvals(workspaceId)).waiting).toEqual([]);
+			expect(await automations.list(other)).toMatchObject([{ state: "enabled" }]);
+			expect(await runsOf(other)).toMatchObject([{ state: "queued" }]);
+		});
+
+		it("lets a member leave while a second failed run pauses the automation", async () => {
+			const editor = await somebody("editor");
+			const session = await signIn(editor);
+			const target = await startPrivateRun(editor);
+			await seedRun(workspaceId, target.automationId, botId, "routine", {
+				state: "failed",
+				acceptedAt: new Date(0),
+			});
+			const finishing = holdTransaction(
+				query((db) =>
+					db.select().from(automationRun).where(eq(automationRun.id, target.runId)).for("update"),
+				),
+				Context.get(services, AutomationSettlement.Service).failRun({
+					automationId: target.automationId,
+					runId: target.runId,
+				}),
+			);
+			await finishing.held;
+			const leaving = call(session, "workspaces.leave", { workspace: workspaceId });
+			await finishing.waitForWaiters(1);
+			await Promise.all([finishing.release(), leaving]);
+		});
+
+		it("refuses a turn and a resume that waited for departure", async () => {
+			const editor = await somebody("editor");
+			const session = await signIn(editor);
+			const target = await startPrivateRun(editor);
+			const { execution } = await startRunning(runner, target.automationId);
+			const [turnRun] = await runOnPostgres(runningTurns(execution.chatId));
+			if (!turnRun) throw new Error("No automation turn");
+
+			// Both requests see the old membership while departure waits to pause the automation.
+			const triggers = holdTransaction(lockTriggers(target.automationId));
+			await triggers.held;
+			const leaving = call(session, "workspaces.leave", { workspace: workspaceId });
+			await triggers.waitForWaiters(1);
+			const opening = onPostgres(Context.get(services, TurnRuns.Service)).open(turnRun);
+			const resuming = operationOutcome(call, session, "automations.update", {
+				...target,
+				changes: { state: "enabled" },
+			});
+			await triggers.waitForWaiters(3);
+			await triggers.release();
+			await leaving;
+			expect(await opening).toMatchObject({ _tag: "NotRunnable" });
+			expect(await resuming).toBe("ResourceHidden");
 		});
 
 		it("refuses an editor the approval an automation's run asks for, which only an administrator gives", async () => {
