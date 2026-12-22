@@ -25,7 +25,7 @@
 		"@handlewithcare/prosemirror-suggest-changes": "0.1.8",
 		"@hocuspocus/provider": "^4.11.0",
 		"@leeoniya/ufuzzy": "^1.0.19",
-		"@nitric/suga-icons": "0.3.0",
+		"@nitric/suga-icons": "0.3.1",
 		"@noble/hashes": "^2.5.1",
 		"@novnc/novnc": "1.7.0",
 		"@pierre/highlights": "0.7.0",
