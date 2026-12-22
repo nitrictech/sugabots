@@ -1,4 +1,7 @@
 import { fork } from "node:child_process";
+import { realpathSync } from "node:fs";
+import { findPackageJSON } from "node:module";
+import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Effect, Option, Schema } from "effect";
 
@@ -31,9 +34,10 @@ const worker = new URL("./document-text-worker.ts", import.meta.url);
 
 // Node checks both Bun's package link and the directory it resolves to.
 function allowPackage(name: string) {
-	const link = new URL(`../../../node_modules/${name}/`, import.meta.url);
-	const target = new URL("../", import.meta.resolve(name));
-	return [link, target].map((url) => `--allow-fs-read=${fileURLToPath(url)}`);
+	const manifest = findPackageJSON(name, import.meta.url);
+	if (!manifest) return [];
+	const root = dirname(manifest);
+	return [root, realpathSync(root)].map((path) => `--allow-fs-read=${path}`);
 }
 
 /**

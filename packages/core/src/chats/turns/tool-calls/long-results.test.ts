@@ -1,5 +1,6 @@
 import type { OutputOf } from "@sugabots/contracts/operations";
-import { Effect, Stream } from "effect";
+import { chatFileLinesSchema } from "@sugabots/contracts/operations/chat-reads";
+import { Effect, Schema, Stream } from "effect";
 import { describe, expect, it } from "vitest";
 import type { ChatFileStore } from "../../../files/chat-file-store.ts";
 import { makeChatFileReader } from "../../chats/read-chat-file-content.ts";
@@ -28,25 +29,33 @@ async function kept(output: unknown) {
 
 /** Every line `read_chat_file` gives, without its number, reading on from the first until the file ends. */
 async function readOn(file: { text: string; contentType: string }) {
-	const readChatFileContent = Effect.runSync(makeChatFileReader);
-	const bytes = new TextEncoder().encode(file.text);
-	const open = Effect.succeed({
-		id: FILE_ID,
-		name: undefined,
-		contentType: file.contentType,
-		size: bytes.byteLength,
-		stream: Stream.succeed(bytes),
-	} satisfies ChatFileStore.StoredFile);
-	const lines: string[] = [];
-	for (let offset: number | undefined = 1; offset !== undefined; ) {
-		const page: OutputOf<"chats.readChatFile"> = await Effect.runPromise(
-			readChatFileContent(open, { offset }, Effect.succeed(false)),
-		);
-		if (!("lines" in page)) throw new Error(`refused: ${JSON.stringify(page)}`);
-		lines.push(...page.lines.split("\n").map((line) => line.replace(/^\d+\t/, "")));
-		offset = page.continueFrom;
-	}
-	return lines.join("\n");
+	return Effect.runPromise(
+		Effect.scoped(
+			Effect.gen(function* () {
+				const readChatFileContent = yield* makeChatFileReader;
+				const bytes = new TextEncoder().encode(file.text);
+				const open = Effect.succeed({
+					id: FILE_ID,
+					name: undefined,
+					contentType: file.contentType,
+					size: bytes.byteLength,
+					stream: Stream.succeed(bytes),
+				} satisfies ChatFileStore.StoredFile);
+				const lines: string[] = [];
+				for (let offset: number | undefined = 1; offset !== undefined; ) {
+					const page: OutputOf<"chats.readChatFile"> = yield* readChatFileContent(
+						open,
+						Schema.decodeSync(chatFileLinesSchema)({ offset }),
+						Effect.succeed(false),
+					);
+					if (!("lines" in page)) throw new Error(`refused: ${JSON.stringify(page)}`);
+					lines.push(...page.lines.split("\n").map((line) => line.replace(/^\d+\t/, "")));
+					offset = page.continueFrom;
+				}
+				return lines.join("\n");
+			}),
+		),
+	);
 }
 
 describe("a long result kept as a file", () => {

@@ -1,20 +1,25 @@
-import type { InputOf, OutputOf } from "@sugabots/contracts/operations";
-import { CHAT_FILE_READ_DEFAULT_LINES } from "@sugabots/contracts/operations/chat-reads";
+import type { OutputOf } from "@sugabots/contracts/operations";
+import {
+	CHAT_FILE_READ_DEFAULT_LINES,
+	type chatFileLinesSchema,
+} from "@sugabots/contracts/operations/chat-reads";
 
 const MAX_LINE_CHARACTERS = 2_000;
 export const MAX_READ_CHARACTERS = 40_000;
 
-export type LineRequest = Omit<InputOf<"chats.readChatFile">, "file" | "chat">;
+export type LineRequest = typeof chatFileLinesSchema.Type;
 
 /**
  * readLines numbers lines from offset and includes only matches when given a pattern.
  * The JSON for the returned lines fits in MAX_READ_CHARACTERS.
  */
 export function readLines(
-	text: string,
-	{ offset = 1, limit = CHAT_FILE_READ_DEFAULT_LINES, pattern }: LineRequest,
+	lines: readonly string[],
+	request: LineRequest,
 ): Exclude<OutputOf<"chats.readChatFile">, { images: unknown }> {
-	const lines = splitLines(text);
+	const offset = request.offset ?? 1;
+	const limit = request.limit ?? CHAT_FILE_READ_DEFAULT_LINES;
+	const { pattern } = request;
 	if (offset > lines.length) {
 		return { refused: `The file has ${lines.length} lines, so there is no line ${offset}.` };
 	}
@@ -44,6 +49,26 @@ export function splitLines(text: string): string[] {
 	if (text === "") return [];
 	const lines = text.split(/\r?\n/);
 	return text.endsWith("\n") ? lines.slice(0, -1) : lines;
+}
+
+// Documents have paragraphs rather than addressable source lines. Give each
+// passage its own line number so offset can reach the entire paragraph.
+export function documentLines(text: string): string[] {
+	const lines: string[] = [];
+	for (const paragraph of splitLines(text)) {
+		let start = 0;
+		while (paragraph.length - start > MAX_LINE_CHARACTERS) {
+			let end = start + MAX_LINE_CHARACTERS;
+			const space = paragraph.slice(start, end).lastIndexOf(" ");
+			if (space >= MAX_LINE_CHARACTERS / 2) end = start + space + 1;
+			// Keep a surrogate pair together, including in text without spaces.
+			else if (paragraph.charCodeAt(end) >= 0xdc00 && paragraph.charCodeAt(end) <= 0xdfff) end--;
+			lines.push(paragraph.slice(start, end));
+			start = end;
+		}
+		lines.push(paragraph.slice(start));
+	}
+	return lines;
 }
 
 function clip(line: string, match: RegExpExecArray | null | undefined): string {
