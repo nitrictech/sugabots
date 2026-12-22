@@ -1,4 +1,4 @@
-import { ArrowUp, AtSign, Paperclip, Plus, Square12, Trash, X12 } from "@nitric/suga-icons";
+import { ArrowUp, AtSign, Paperclip, Plus20, Square12, Trash, X12 } from "@nitric/suga-icons";
 import {
 	type BotParticipant,
 	canStartMention,
@@ -424,7 +424,7 @@ export function ChatComposer({
 					ref={draftBox}
 					className={cn(
 						// On a phone it keeps its narrower padding however it grows.
-						"order-2 flex min-w-0 flex-1 items-start px-1 py-px max-md:px-1 max-md:py-1",
+						"order-2 flex min-w-0 flex-1 items-start px-1 py-0.5 max-md:px-1 max-md:py-1",
 						// Once it runs past a line, the draft has the whole width, over + and Send.
 						wrapped &&
 							"order-0 basis-full px-1.5 pt-1 pb-1.5 compact-chat:order-2 compact-chat:basis-0",
@@ -686,10 +686,11 @@ function AttachButton({
 				<IconButton
 					label="Add"
 					side="top"
+					size="icon"
 					render={<DropdownMenuTrigger disabled={disabled} />}
-					className="order-1 size-8 data-popup-open:bg-accent data-popup-open:text-foreground max-md:size-9 [&_svg]:size-5"
+					className="order-1 data-popup-open:bg-accent data-popup-open:text-foreground max-md:size-9"
 				>
-					<Plus aria-hidden />
+					<Plus20 className="size-5 center-composer-plus" />
 				</IconButton>
 				<DropdownMenuContent side="top" align="start" className="min-w-56">
 					<DropdownMenuItem

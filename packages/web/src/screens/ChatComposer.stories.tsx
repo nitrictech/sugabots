@@ -101,8 +101,14 @@ const meta = preview.meta({
 	},
 });
 
-/** Empty is the composer before anything is typed: Send stays grey until there is something to send. */
-export const Empty = meta.story({});
+/** Add and the empty message field share a vertical center. */
+export const Empty = meta.story({
+	play: async ({ canvas }) => {
+		const add = canvas.getByRole("button", { name: "Add" }).getBoundingClientRect();
+		const field = canvas.getByRole("textbox").getBoundingClientRect();
+		await expect(field.top + field.height / 2).toBe(add.top + add.height / 2);
+	},
+});
 
 /** A new chat on a phone has room for the caret before typing and wraps the first message. */
 export const NewChatOnPhone = meta.story({
