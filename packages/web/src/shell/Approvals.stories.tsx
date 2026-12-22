@@ -113,7 +113,7 @@ export const Default = meta.story({
 });
 
 /** The bell beside a project opens the workspace's approvals, including requests from elsewhere. */
-export const ProjectRail = meta.story({
+export const ProjectSidebar = meta.story({
 	globals: { viewport: { value: "desktop", isRotated: false } },
 	beforeEach({ msw }) {
 		msw.use(attention);
@@ -121,7 +121,7 @@ export const ProjectRail = meta.story({
 	render: () => <StoryApp path={`/${storyWorkspace.slug}/projects/${engineering.slug}/new`} />,
 	play: async ({ canvas }) => {
 		await canvas.findByRole("navigation", { name: "Projects and bots" });
-		const bell = await canvas.findByRole("link", { name: "Approvals, 1 waiting on you" });
+		const bell = await canvas.findByRole("link", { name: "Approvals 1 waiting on you" });
 		await expect(bell).toHaveAttribute("href", `/${storyWorkspace.slug}/approvals`);
 	},
 });

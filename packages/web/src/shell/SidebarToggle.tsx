@@ -1,11 +1,12 @@
-import { Bell } from "@nitric/suga-icons";
-import { Link, useMatchRoute } from "@tanstack/react-router";
+import { Bell, PanelLeft } from "@nitric/suga-icons";
+import { Link } from "@tanstack/react-router";
 import { useAttentionCounts } from "@/lib/chats.ts";
 import { approvalsLink } from "@/lib/links.ts";
-import { useInShell } from "@/lib/sidebar-open.tsx";
+import { useMediaQuery } from "@/lib/media.ts";
+import { SIDEBAR_OVER_PAGE, useInShell } from "@/lib/sidebar-open.tsx";
 import { ApprovalsBadge } from "@/shell/ApprovalsBadge.tsx";
 import { useNestedSidebarOpen } from "@/shell/Sidebar.tsx";
-import { buttonVariants } from "@/ui/primitives/button.tsx";
+import { Button, buttonVariants } from "@/ui/primitives/button.tsx";
 import { Row } from "@/ui/primitives/layout.tsx";
 import { Separator } from "@/ui/primitives/separator.tsx";
 import { SidebarTrigger, useSidebar } from "@/ui/primitives/sidebar.tsx";
@@ -22,12 +23,30 @@ export function SidebarToggle() {
 }
 
 function ShellSidebarToggle() {
-	const { isMobile, open } = useSidebar();
+	const { isMobile, open: openBeside, openMobile, setOpenMobile } = useSidebar();
+	const overPage = useMediaQuery(SIDEBAR_OVER_PAGE);
 	if (isMobile) return null;
+	const open = overPage ? openMobile : openBeside;
+	// SidebarTrigger would also save a tablet's temporary choice as the desktop preference.
+	const trigger = overPage ? (
+		<Button
+			data-sidebar="trigger"
+			aria-label="Toggle Sidebar"
+			aria-expanded={open}
+			variant="ghost"
+			size="icon-sm"
+			className="-ml-1"
+			onClick={() => setOpenMobile(!open)}
+		>
+			<PanelLeft />
+		</Button>
+	) : (
+		<SidebarTrigger className="-ml-1" aria-expanded={open} />
+	);
 	return (
 		<Row gap={1.5} className="shrink-0">
 			<Tooltip>
-				<TooltipTrigger render={<SidebarTrigger className="-ml-1" aria-expanded={open} />} />
+				<TooltipTrigger render={trigger} />
 				<TooltipContent side="bottom">
 					{open ? "Collapse sidebar" : "Expand sidebar"}
 				</TooltipContent>
@@ -38,12 +57,14 @@ function ShellSidebarToggle() {
 	);
 }
 
-/** A folded workspace sidebar disappears. A bot or project keeps its bell on the rail. */
+/**
+ * The way to Approvals from a workspace page while the sidebar is folded. On
+ * Approvals it leads nowhere new, and a bot's or project's header needs the room.
+ */
 function FoldedSidebarApprovals() {
-	const matchRoute = useMatchRoute();
-	const hasRail = useNestedSidebarOpen();
+	const hasSecondColumn = useNestedSidebarOpen();
 	const { waitingApprovals } = useAttentionCounts();
-	if (hasRail || matchRoute({ to: "/$workspace/approvals" })) return null;
+	if (hasSecondColumn) return null;
 	return (
 		<Link {...approvalsLink()} className={buttonVariants({ variant: "ghost" })}>
 			<Bell />

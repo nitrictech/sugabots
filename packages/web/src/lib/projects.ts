@@ -69,6 +69,18 @@ export function useCreateProject() {
 	});
 }
 
+export function usePinProject() {
+	const queries = useQueryClient();
+	const workspaceId = useWorkspace().workspace?.id;
+	return useMutation({
+		mutationFn: ({ projectId, pinned }: { projectId: string; pinned: boolean }) =>
+			Effect.runPromise(
+				client.api.projects.setPinned({ params: { projectId }, payload: { pinned } }),
+			),
+		onSuccess: () => queries.invalidateQueries({ queryKey: projectsQuery(workspaceId).queryKey }),
+	});
+}
+
 export function useUpdateProject(projectId: string) {
 	const queries = useQueryClient();
 	const workspaceId = useWorkspace().workspace?.id;

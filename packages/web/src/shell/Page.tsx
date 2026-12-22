@@ -18,6 +18,7 @@ import { Item } from "@/ui/primitives/item.tsx";
 import { Row, Stack } from "@/ui/primitives/layout.tsx";
 import { type PageAddAction, PageAddButton } from "@/ui/primitives/page-actions.tsx";
 import { Separator } from "@/ui/primitives/separator.tsx";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/primitives/tooltip.tsx";
 import { Heading, Text } from "@/ui/primitives/typography.tsx";
 
 /** One location supplies both the wide trail and the fallback destination for Back. */
@@ -338,7 +339,10 @@ export function PageHeader({
 							size={navigation?.trail ? "sm" : undefined}
 							className="min-w-0 flex-auto truncate"
 						>
-							<span title={title}>{title}</span>
+							<Tooltip>
+								<TooltipTrigger render={<span />}>{title}</TooltipTrigger>
+								<TooltipContent side="bottom">{title}</TooltipContent>
+							</Tooltip>
 						</Heading>
 					)}
 				</Row>

@@ -12,8 +12,7 @@ import { appHandlers, StoryApp, storyWorkspace } from "@/story-app.test-support.
 
 /*
  * Home on a phone: the member's Personal Assistants, then the projects they
- * are in and the bots they pinned, each opening its chats, with the way to
- * browse the rest. `Views/Phone` shows it with the example workspace as it is.
+ * are in and their bots. `Views/Phone` shows the example workspace as it is.
  */
 
 const meta = preview.meta({
@@ -37,7 +36,7 @@ export const TwoAssistants = meta.story({
 	},
 });
 
-/** On a phone the pinned bots share one list, so visibility goes beside each name. */
+/** Pinned bots retain their visibility labels for assistive technology. */
 export const PinnedBotVisibility = meta.story({
 	beforeEach({ msw }) {
 		msw.use(
@@ -47,7 +46,7 @@ export const PinnedBotVisibility = meta.story({
 		);
 	},
 	play: async ({ canvas }) => {
-		const bots = within(await canvas.findByRole("region", { name: "Bots" }));
+		const bots = within(await canvas.findByRole("group", { name: "Pinned" }));
 		await expect(
 			await bots.findByRole("link", { name: /^Account Manager Restricted/ }),
 		).toBeVisible();
@@ -55,22 +54,19 @@ export const PinnedBotVisibility = meta.story({
 	},
 });
 
-/** NoProjects is a member in no project yet: only the way to browse them is left. */
+/** With no public projects to join, the plus button starts a new project directly. */
 export const NoProjects = meta.story({
 	beforeEach({ msw }) {
 		msw.use(...appHandlers({ projects: [] }));
 	},
 	play: async ({ canvas }) => {
-		const projects = await canvas.findByRole("region", { name: "Projects" });
-		await expect(
-			within(projects)
-				.getAllByRole("link")
-				.map((link) => link.textContent),
-		).toEqual(["Browse projects"]);
+		const projects = await canvas.findByRole("group", { name: "Projects" });
+		await expect(await within(projects).findByText("No projects joined yet")).toBeVisible();
+		await expect(within(projects).getByRole("button", { name: "New project" })).toBeVisible();
 	},
 });
 
-/** NothingPinned is a member who pinned no bot: Bots holds only the way to browse them. */
+/** Unpinned bots remain reachable in Bots, including those beyond the first three. */
 export const NothingPinned = meta.story({
 	beforeEach({ msw }) {
 		msw.use(
@@ -80,11 +76,8 @@ export const NothingPinned = meta.story({
 		);
 	},
 	play: async ({ canvas }) => {
-		const bots = await canvas.findByRole("region", { name: "Bots" });
-		await expect(
-			within(bots)
-				.getAllByRole("link")
-				.map((link) => link.textContent),
-		).toEqual(["Browse bots"]);
+		const bots = await canvas.findByRole("group", { name: "Bots" });
+		await expect(within(bots).getByRole("link", { name: growthDesk.name })).toBeVisible();
+		await expect(within(bots).getByRole("button", { name: "Show 2 more" })).toBeVisible();
 	},
 });

@@ -1,0 +1,210 @@
+import { CircleAlert, Dot, Ellipsis } from "@nitric/suga-icons";
+import type { LivelyFace } from "@sugabots/avatars";
+import type { AttentionMark, NotificationSettings } from "@sugabots/contracts";
+import { Link } from "@tanstack/react-router";
+import { type ReactNode, useEffect, useRef } from "react";
+import { formatCount } from "@/lib/name-list.ts";
+import { problemsLabel, useOwnerProblems } from "@/lib/owner-pages.ts";
+import {
+	type OwnerPage,
+	ownerLink,
+	ownerLinkOptions,
+	ownerName,
+	type ResourceOwner,
+	resourcePermissions,
+} from "@/lib/resource-owner.tsx";
+import type { SidebarShortcuts } from "@/lib/sidebar-shortcuts.ts";
+import { MutedMark, NotificationsContextMenu } from "@/screens/NotificationLevelMenu.tsx";
+import { TurnTakingAvatar } from "@/shell/Bot.tsx";
+import { ProjectInitial } from "@/shell/SidebarProject.tsx";
+import { Badge } from "@/ui/primitives/badge.tsx";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from "@/ui/primitives/dropdown-menu.tsx";
+import { SidebarMenuAction, SidebarMenuButton, SidebarMenuItem } from "@/ui/primitives/sidebar.tsx";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/primitives/tooltip.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
+
+function ShortcutMenu({
+	owner,
+	shortcuts,
+	failed,
+	phone,
+	canHover,
+}: {
+	owner: ResourceOwner;
+	shortcuts: SidebarShortcuts;
+	failed: boolean;
+	phone?: boolean;
+	canHover: boolean;
+}) {
+	const canOpenSettings = resourcePermissions(owner).openSettings;
+	const pinned = shortcuts.isPinned(owner);
+	const kind = "project" in owner ? "project" : "bot";
+	const label = `Options for ${ownerName(owner)}`;
+	return (
+		<DropdownMenu>
+			<Tooltip>
+				<DropdownMenuTrigger
+					aria-label={label}
+					render={
+						<TooltipTrigger
+							render={
+								<SidebarMenuAction
+									showOnHover={canHover && !phone}
+									className={phone ? "right-0 w-7" : "right-0 -mt-1 w-7"}
+								/>
+							}
+						/>
+					}
+				>
+					<Ellipsis />
+				</DropdownMenuTrigger>
+				<TooltipContent side="right">{label}</TooltipContent>
+			</Tooltip>
+			<DropdownMenuContent align="end" className="w-auto">
+				<DropdownMenuItem disabled={shortcuts.saving} onClick={() => shortcuts.togglePin(owner)}>
+					{pinned ? `Unpin ${kind}` : `Pin ${kind}`}
+				</DropdownMenuItem>
+				{canOpenSettings && (
+					<DropdownMenuItem render={ownerLink(owner, { page: "settings" })}>
+						{"project" in owner ? "Project settings" : "Bot settings"}
+					</DropdownMenuItem>
+				)}
+				{failed && (
+					<DropdownMenuItem render={ownerLink(owner, { page: "automations" })}>
+						View automations
+					</DropdownMenuItem>
+				)}
+			</DropdownMenuContent>
+		</DropdownMenu>
+	);
+}
+
+/** One project or bot in the workspace list, including notification and shortcut controls. */
+export function WorkspaceShortcut({
+	owner,
+	to,
+	selected,
+	shortcuts,
+	attention,
+	notificationSettings,
+	phone,
+	canHover,
+}: {
+	owner: ResourceOwner;
+	to: OwnerPage;
+	selected: boolean;
+	shortcuts: SidebarShortcuts;
+	attention: AttentionMark;
+	notificationSettings?: NotificationSettings;
+	phone?: boolean;
+	canHover: boolean;
+}) {
+	const face = useRef<LivelyFace>(null);
+	const row = useRef<HTMLLIElement>(null);
+	useEffect(() => {
+		if (selected) row.current?.scrollIntoView({ block: "nearest" });
+	}, [selected]);
+	const failed = attention.failedAutomations > 0;
+	const problem = problemsLabel(useOwnerProblems(owner, failed));
+	const visibility = visibilityLabel(owner);
+	const name = ownerName(owner);
+	const label = visibility ? `${name} (${visibility})` : name;
+	const hint = [label, attention.needsApproval && "Needs you", problem].filter(Boolean).join(". ");
+	const place =
+		"bot" in owner
+			? ({ kind: "bot", id: owner.bot.id } as const)
+			: ({ kind: "project", id: owner.project.id } as const);
+	return (
+		<SidebarMenuItem ref={row} className="flex min-w-0 items-center">
+			<NotificationsContextMenu settings={notificationSettings} place={place}>
+				<SidebarMenuButton
+					tooltip={{ children: hint, hidden: false }}
+					isActive={selected}
+					size={phone ? "lg" : "default"}
+					className="min-w-0 flex-1"
+					render={
+						<Link
+							{...ownerLinkOptions(owner, to)}
+							aria-current={selected ? "page" : undefined}
+							onPointerEnter={() => face.current?.hop()}
+						/>
+					}
+				>
+					{"bot" in owner ? (
+						<TurnTakingAvatar bot={owner.bot} size={OWNER_MARK_SIZE_PX} faceRef={face} />
+					) : (
+						<ProjectInitial project={owner.project} size="nav" />
+					)}
+					<RowName bold={attention.unreadMessages > 0 || attention.needsApproval}>{name}</RowName>
+					{visibility && <span className="sr-only">{visibility}</span>}
+					<MutedMark settings={notificationSettings} place={place} />
+					<RowEnd
+						unreadMessages={attention.unreadMessages}
+						needsApproval={attention.needsApproval}
+						problem={problem}
+					/>
+				</SidebarMenuButton>
+			</NotificationsContextMenu>
+			<ShortcutMenu
+				owner={owner}
+				shortcuts={shortcuts}
+				failed={failed}
+				phone={phone}
+				canHover={canHover}
+			/>
+		</SidebarMenuItem>
+	);
+}
+
+function RowName({ bold, children }: { bold: boolean; children: ReactNode }) {
+	return (
+		<Text weight={bold ? "semibold" : undefined} className="min-w-0 truncate">
+			{children}
+		</Text>
+	);
+}
+
+/** A bold name signals unread messages. Decisions and problems also have a visible mark. */
+function RowEnd({
+	unreadMessages,
+	needsApproval,
+	problem,
+}: Pick<AttentionMark, "unreadMessages" | "needsApproval"> & { problem?: string }) {
+	if (!unreadMessages && !needsApproval && !problem) return null;
+	const unread =
+		unreadMessages > 0
+			? formatCount(unreadMessages, "unread message", "unread messages")
+			: undefined;
+	const waiting = needsApproval ? (unread ? `${unread}, needs you` : "Needs you") : unread;
+	return (
+		<span className="ml-auto flex shrink-0 items-center gap-1.5">
+			<span className="sr-only">, {waiting}</span>
+			{needsApproval && (
+				<Badge aria-hidden>
+					<Dot />
+				</Badge>
+			)}
+			{problem && (
+				<Text tone="destructive" className="flex shrink-0">
+					<CircleAlert aria-hidden={false} role="img" aria-label={problem} />
+				</Text>
+			)}
+		</span>
+	);
+}
+
+/** The size of a bot's face in a sidebar row, in pixels. */
+const OWNER_MARK_SIZE_PX = 22;
+
+function visibilityLabel(owner: ResourceOwner): "Private" | "Personal" | "Restricted" | undefined {
+	if ("project" in owner) return owner.project.visibility === "private" ? "Private" : undefined;
+	const { bot } = owner;
+	if (bot.visibility === "private") return "Restricted";
+	if (bot.visibility === "personal" && !bot.assistant) return "Personal";
+	return undefined;
+}

@@ -2,7 +2,7 @@ import { FolderOpen } from "@nitric/suga-icons";
 import type { Project } from "@sugabots/contracts";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { failureMessage } from "@/lib/failure.ts";
-import { projectLink } from "@/lib/links.ts";
+import { PROJECTS_TO_JOIN, projectLink } from "@/lib/links.ts";
 import { useJoinProject, useProjects } from "@/lib/projects.ts";
 import { useNewProject } from "@/shell/NewProject.tsx";
 import { DirectoryGroup, DirectoryPage, DirectoryRow } from "@/shell/Page.tsx";
@@ -41,7 +41,6 @@ export function ProjectsDirectory() {
 			add={newProject.start && { label: "New project", onClick: newProject.start }}
 		>
 			{error && <Alert variant="destructive">{failureMessage(error)}</Alert>}
-			{join.error && <Alert variant="destructive">{failureMessage(join.error)}</Alert>}
 			{yours.length > 0 && (
 				<DirectoryGroup heading="Yours">
 					{yours.map((project) => (
@@ -50,24 +49,30 @@ export function ProjectsDirectory() {
 				</DirectoryGroup>
 			)}
 			{others.length > 0 && (
-				<DirectoryGroup heading="To join">
-					{others.map((project) => (
-						<ProjectRow
-							key={project.id}
-							project={project}
-							onJoin={
-								project.permissions.join
-									? () =>
-											// Why it failed shows above the list.
-											join.mutate(project.id, {
-												onSuccess: () => void navigate(projectLink(project)),
-											})
-									: undefined
-							}
-							joining={join.isPending && join.variables === project.id}
-						/>
-					))}
-				</DirectoryGroup>
+				<div id={PROJECTS_TO_JOIN}>
+					<DirectoryGroup heading="To join">
+						{others.map((project) => (
+							<ProjectRow
+								key={project.id}
+								project={project}
+								onJoin={
+									project.permissions.join
+										? () =>
+												join.mutate(project.id, {
+													onSuccess: () => void navigate(projectLink(project)),
+												})
+										: undefined
+								}
+								joining={join.isPending && join.variables === project.id}
+								joinError={
+									join.error && join.variables === project.id
+										? failureMessage(join.error)
+										: undefined
+								}
+							/>
+						))}
+					</DirectoryGroup>
+				</div>
 			)}
 			{newProject.dialog}
 		</DirectoryPage>
@@ -79,11 +84,13 @@ function ProjectRow({
 	project,
 	onJoin,
 	joining = false,
+	joinError,
 }: {
 	project: Project;
 	/** Joins it, for a project the viewer is not in and may join. */
 	onJoin?: () => void;
 	joining?: boolean;
+	joinError?: string;
 }) {
 	return (
 		<DirectoryRow
@@ -94,6 +101,7 @@ function ProjectRow({
 				</>
 			}
 			details={project.description}
+			error={joinError}
 			render={project.isMember ? <Link {...projectLink(project)} /> : undefined}
 			actions={
 				!project.isMember &&

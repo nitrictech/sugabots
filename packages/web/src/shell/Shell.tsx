@@ -10,7 +10,11 @@ import { useAttentionCounts } from "@/lib/chats.ts";
 import { matchesMedia, SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import { useNotificationsInThisBrowser } from "@/lib/notifications.ts";
 import { useOpenSettings } from "@/lib/open-settings.ts";
-import { HideSidebarProvider, useRememberedSidebarOpen } from "@/lib/sidebar-open.tsx";
+import {
+	HideSidebarProvider,
+	SIDEBAR_OVER_PAGE,
+	useRememberedSidebarOpen,
+} from "@/lib/sidebar-open.tsx";
 import { useVisibleHeight } from "@/lib/visible-height.ts";
 import { useWorkspace } from "@/lib/workspace.ts";
 import { SettingsLayout } from "@/screens/SettingsLayout.tsx";
@@ -19,6 +23,7 @@ import { NotificationsPrompt } from "@/shell/NotificationsPrompt.tsx";
 import { PageTitle, WorkspaceTitle } from "@/shell/PageTitle.tsx";
 import { SearchDialogProvider } from "@/shell/SearchDialog.tsx";
 import { Sidebar, useNestedSidebarOpen } from "@/shell/Sidebar.tsx";
+import { useSidebarOverPage } from "@/shell/sidebar-over-page.ts";
 import { keepFocusedFieldInView } from "@/ui/primitives/phone-fields.ts";
 import {
 	ResizableHandle,
@@ -29,9 +34,10 @@ import { SidebarInset, SidebarProvider, useSidebar } from "@/ui/primitives/sideb
 import { Surface } from "@/ui/primitives/surface.tsx";
 
 /**
- * The frame: the sidebar, then whatever the address shows beside it, under any
- * bar asking for notifications, and settings over it all while the address
- * has them open. On a phone, the page alone, over the tabs while it is one of
+ * The frame: the sidebar, then whatever the address shows beside it, or under
+ * it where there is no room beside, below any bar asking for notifications, and
+ * settings over it all while the address has them open. On a phone, the page
+ * alone, over the tabs while it is one of
  * theirs, and settings over the page, under the tabs, while they are open.
  * At every width the page stays as it was beneath settings, out of reach until
  * they close.
@@ -76,35 +82,40 @@ export function Shell() {
 					}
 				}}
 			>
-				<HideSidebarProvider value={() => setSidebarOpen(false)}>
-					<SidebarBeside>
-						<SidebarInset>
-							{/* Relative, so `sr-only` text deep in a long list can't lengthen the page. */}
+				<HideSidebarProvider
+					value={() => {
+						if (!matchesMedia(SIDEBAR_OVER_PAGE)) setSidebarOpen(false);
+					}}
+				>
+					<SidebarAndPage>
+						{/* Relative, so `sr-only` text deep in a long list can't lengthen the page. */}
+						<div
+							ref={keepFocusedFieldInView}
+							className="relative flex h-visible-page min-w-0 flex-col overflow-hidden"
+						>
+							<NotificationsPrompt />
 							<div
-								ref={keepFocusedFieldInView}
-								className="relative flex h-visible-page min-w-0 flex-col overflow-hidden"
+								style={{ anchorName: PAGE_ANCHOR }}
+								className="relative flex min-h-0 min-w-0 flex-1 md:overflow-hidden"
 							>
-								<NotificationsPrompt />
-								<div className="relative flex min-h-0 min-w-0 flex-1 md:overflow-hidden">
-									<div
-										inert={settings !== undefined}
-										aria-hidden={settings !== undefined || undefined}
-										// Covered, it keeps what it lays over the app to itself, as a phone's
-										// desktop viewer does, so settings cover it and the tabs stay over them.
-										className={cn("flex min-h-0 min-w-0 flex-1", settingsOverColumn && "isolate")}
-									>
-										<WorkspaceTitle value={settings ? null : title}>
-											<Suspense fallback={<PageTitle />}>
-												<Outlet />
-											</Suspense>
-										</WorkspaceTitle>
-									</div>
-									{settingsOverColumn && settingsPage}
+								<div
+									inert={settings !== undefined}
+									aria-hidden={settings !== undefined || undefined}
+									// Covered, it keeps what it lays over the app to itself, as a phone's
+									// desktop viewer does, so settings cover it and the tabs stay over them.
+									className={cn("flex min-h-0 min-w-0 flex-1", settingsOverColumn && "isolate")}
+								>
+									<WorkspaceTitle value={settings ? null : title}>
+										<Suspense fallback={<PageTitle />}>
+											<Outlet />
+										</Suspense>
+									</WorkspaceTitle>
 								</div>
-								<MobileTabBar />
+								{settingsOverColumn && settingsPage}
 							</div>
-						</SidebarInset>
-					</SidebarBeside>
+							<MobileTabBar />
+						</div>
+					</SidebarAndPage>
 				</HideSidebarProvider>
 			</SidebarProvider>
 			<div ref={settingsContainer} />
@@ -113,76 +124,137 @@ export function Shell() {
 	);
 }
 
-/** The sidebar's width before a member drags it, and the narrowest and widest they can drag it to, in pixels. */
-const SIDEBAR_WIDTH = { start: 300, min: 220, max: 480 };
+/** The width of each of the sidebar's columns before a member drags it, and the narrowest and widest, in pixels. */
+const COLUMN_WIDTH = { start: 240, min: 200, max: 320 };
 
-/** Where this device keeps the width the member last dragged the sidebar to, in pixels. */
-const SIDEBAR_WIDTH_KEY = "sugabots-sidebar-width";
+/** The line between the sidebar's two columns, in pixels. */
+const COLUMN_SEPARATOR_WIDTH = 1;
+
+/** Where this device keeps the column width the member last dragged the sidebar to, in pixels. */
+const COLUMN_WIDTH_KEY = "sugabots-sidebar-column-width";
+
+/** Names the page's place, below any bar asking for notifications, for the sidebar to open over. */
+const PAGE_ANCHOR = "--shell-page";
 
 /**
  * The page with the sidebar beside it, in shadcn's Resizable: dragging the
- * line between them widens or narrows the sidebar, and the width is kept for
- * next time on this device. Dragged past its narrowest it folds away, as the
- * sidebar's toggle folds it; on a bot's or project's pages it folds to the
- * icon rail, as shadcn's nested sidebars (its sidebar-09 block) do. Whether it
- * is open is kept by the toggle's cookie. On a phone, the page alone, as a
+ * line between them widens or narrows the sidebar's columns alike, so the first
+ * keeps its width on a page without a second. The width is kept for next time
+ * on this device. Dragged past its narrowest the sidebar folds away, as its
+ * toggle folds it. Whether it is open is kept by the toggle's cookie.
+ *
+ * Where there is no room beside the page, the sidebar opens over it, below the
+ * page's header, and its panel stays folded. On a phone, the page alone, as a
  * phone has its own home and tabs instead, so shadcn's phone sheet is never
- * drawn; the panels stay, so the page isn't drawn afresh when the window
- * crosses that width.
+ * drawn. The panels stay at every width, so neither the page nor the sidebar
+ * is drawn afresh when the window crosses from one to the other.
  */
-function SidebarBeside({ children }: { children: ReactNode }) {
-	const { open, setOpen, isMobile } = useSidebar();
-	const hasRail = useNestedSidebarOpen() && !isMobile;
-	const sidebar = usePanelRef();
-	const shown = open && !isMobile;
+function SidebarAndPage({ children }: { children: ReactNode }) {
+	const { open: openBeside, setOpen, openMobile, setOpenMobile, isMobile } = useSidebar();
+	const overPage = useMediaQuery(SIDEBAR_OVER_PAGE);
+	// The provider keeps its mobile state in memory and only saves the desktop setting.
+	const open = overPage ? openMobile : openBeside;
+	useLayoutEffect(() => {
+		if (!overPage) setOpenMobile(false);
+	}, [overPage, setOpenMobile]);
+	const beside = !isMobile && !overPage;
+	const shown = open && beside;
+	const columns = useNestedSidebarOpen() ? 2 : 1;
+	const panel = usePanelRef();
+	const sidebar = useRef<HTMLDivElement>(null);
+	const page = useRef<HTMLElement>(null);
+	const closeOnChoice = useSidebarOverPage({
+		open: open && overPage,
+		setOpen: setOpenMobile,
+		sidebar,
+		page,
+	});
 	// Folded from the start when it will be, as shadcn's `isMobile` is false until after the first paint
 	// and the page beside it shouldn't lay itself out narrower meanwhile.
-	const [startsShown] = useState(() => open && matchesMedia(SIDE_BY_SIDE));
+	const [startsShown] = useState(
+		() => open && matchesMedia(SIDE_BY_SIDE) && !matchesMedia(SIDEBAR_OVER_PAGE),
+	);
+	// The panel's new limits reach its group in a second pass before paint, so the width that needs them waits for it.
+	const [limitedTo, setLimitedTo] = useState(columns);
+	useLayoutEffect(() => setLimitedTo(columns), [columns]);
 	// Before paint, so a sidebar left folded doesn't show open for a frame. Opened at the width kept,
 	// rather than whatever the panel last had, which a fold in an earlier visit leaves unknown.
 	useLayoutEffect(() => {
-		const panel = sidebar.current;
-		if (!panel) return;
-		if (!shown) panel.collapse();
-		else if (panel.isCollapsed()) panel.resize(readSidebarWidth());
-	}, [shown, sidebar]);
+		if (shown) panel.current?.resize(sidebarWidth(limitedTo, readColumnWidth()));
+		else panel.current?.collapse();
+	}, [shown, limitedTo, panel]);
 	return (
 		<ResizablePanelGroup
-			// On a phone nothing resizes; left on, the library still takes touches near a panel's edge as a drag.
-			disabled={isMobile}
+			// With no line to drag nothing resizes; left on, the library still takes touches near a panel's edge as a drag.
+			disabled={!beside}
 			onLayoutChanged={(_layout, meta) => {
-				const panel = sidebar.current;
-				if (!meta.isUserInteraction || !panel) return;
-				const folded = panel.isCollapsed();
+				if (!meta.isUserInteraction || !panel.current) return;
+				const folded = panel.current.isCollapsed();
 				if (folded === open) setOpen(!folded);
-				if (!folded) writeStored(SIDEBAR_WIDTH_KEY, String(Math.round(panel.getSize().inPixels)));
+				if (folded) return;
+				const width = columnWidth(columns, panel.current.getSize().inPixels);
+				writeStored(COLUMN_WIDTH_KEY, String(Math.round(width)));
 			}}
 		>
 			<ResizablePanel
 				id="sidebar"
-				panelRef={sidebar}
+				panelRef={panel}
 				collapsible
-				// shadcn's `--sidebar-width-icon`; the rail's 1px border past it gives way to the line beside it.
-				collapsedSize={hasRail ? "3rem" : 0}
 				// At zero width the panel's scroll container must leave the tab order along with its links.
-				inert={!shown && !hasRail}
-				defaultSize={startsShown ? readSidebarWidth() : 0}
-				minSize={SIDEBAR_WIDTH.min}
-				maxSize={SIDEBAR_WIDTH.max}
+				inert={!open || isMobile}
+				onClick={closeOnChoice}
+				defaultSize={startsShown ? sidebarWidth(columns, readColumnWidth()) : 0}
+				minSize={sidebarWidth(columns, COLUMN_WIDTH.min)}
+				maxSize={sidebarWidth(columns, COLUMN_WIDTH.max)}
 				groupResizeBehavior="preserve-pixel-size"
 			>
-				{!isMobile && <Sidebar />}
+				{!isMobile && (
+					<div
+						ref={sidebar}
+						tabIndex={-1}
+						style={
+							overPage
+								? {
+										width: sidebarWidth(columns, COLUMN_WIDTH.start),
+										// Where a browser has no anchors, `top-14` leaves out the bar asking for notifications.
+										top: `calc(anchor(${PAGE_ANCHOR} top) + 3.5rem)`,
+									}
+								: undefined
+						}
+						// Over the page's own panels, which reach `z-40`. Neither the panel nor its group is
+						// positioned, so it is placed in, and cut off by, the whole app.
+						className={
+							overPage ? cn("absolute top-14 bottom-0 left-0 z-50", !open && "invisible") : "h-full"
+						}
+					>
+						<Surface variant={overPage ? "floating" : "background"} className="h-full">
+							<Sidebar />
+						</Surface>
+					</div>
+				)}
 			</ResizablePanel>
-			{!isMobile && <ResizableHandle aria-label="Sidebar width" />}
-			<ResizablePanel id="page">{children}</ResizablePanel>
+			{beside && <ResizableHandle aria-label="Sidebar width" />}
+			<ResizablePanel id="page">
+				<SidebarInset ref={page}>{children}</SidebarInset>
+			</ResizablePanel>
 		</ResizablePanelGroup>
 	);
 }
 
-/** The width the member last dragged the sidebar to on this device, kept within what it can be dragged to. */
-function readSidebarWidth(): number {
-	const stored = readStoredJson(SIDEBAR_WIDTH_KEY, Schema.Number, SIDEBAR_WIDTH.start);
-	return Math.min(SIDEBAR_WIDTH.max, Math.max(SIDEBAR_WIDTH.min, stored));
+/** The width of a sidebar of `columns` columns, each `column` pixels wide. */
+function sidebarWidth(columns: number, column: number): number {
+	return columns * column + (columns - 1) * COLUMN_SEPARATOR_WIDTH;
+}
+
+/** The width of each column in a sidebar `sidebar` pixels wide. */
+function columnWidth(columns: number, sidebar: number): number {
+	return (sidebar - (columns - 1) * COLUMN_SEPARATOR_WIDTH) / columns;
+}
+
+/** The column width the member last dragged the sidebar to on this device, kept within what it can be dragged to. */
+function readColumnWidth(): number {
+	const stored = readStoredJson(COLUMN_WIDTH_KEY, Schema.Finite, COLUMN_WIDTH.start);
+	return Math.min(COLUMN_WIDTH.max, Math.max(COLUMN_WIDTH.min, stored));
 }
 
 /** The chat column: everything to the right of the sidebar and any list beside it. */

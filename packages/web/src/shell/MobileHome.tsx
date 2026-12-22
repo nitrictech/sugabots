@@ -1,173 +1,68 @@
-import { Bot, Hash, Plus20, Search20 } from "@nitric/suga-icons";
-import { Link } from "@tanstack/react-router";
-import { cn } from "cn";
+import { Search20 } from "@nitric/suga-icons";
 import type { ReactNode } from "react";
-import { ownAssistants, useBots } from "@/lib/bots.ts";
-import { useAttentionMarks } from "@/lib/chats.ts";
-import { useComputerAccess } from "@/lib/computer-providers.ts";
-import { botsLink, projectLink, projectsLink } from "@/lib/links.ts";
-import { ownerPages } from "@/lib/owner-pages.ts";
-import { useProjects } from "@/lib/projects.ts";
-import { OwnerLink, ownerLink, ownerName, type ResourceOwner } from "@/lib/resource-owner.tsx";
-import { OwnerWork, useOwnerWork } from "@/shell/OwnerWork.tsx";
+import { ownerName, type ResourceOwner } from "@/lib/resource-owner.tsx";
+import { OwnerSidebar } from "@/shell/OwnerSidebar.tsx";
 import { PageHeader } from "@/shell/Page.tsx";
 import { SearchButton } from "@/shell/SearchDialog.tsx";
-import { sidebarBots } from "@/shell/Sidebar.tsx";
-import { SidebarBot } from "@/shell/SidebarBot.tsx";
-import { ProjectInitial } from "@/shell/SidebarProject.tsx";
-import { IconButton } from "@/ui/primitives/icon-button.tsx";
-import { sidebarRow } from "@/ui/primitives/sidebar-row.ts";
-import { Heading } from "@/ui/primitives/typography.tsx";
+import { WorkspaceItems } from "@/shell/WorkspaceItems.tsx";
+import { Sidebar, SidebarContent } from "@/ui/primitives/sidebar.tsx";
 
-/** A row of Home on a phone, sized for a thumb. */
-const HOME_ROW = sidebarRow({ phone: true });
-
-/** A page of Home on a phone, under its title, with `action` beside it. */
+/** Each column becomes its own page on a phone, with global search in both headers. */
 function MobilePage({
 	title,
 	owner = false,
-	action,
 	children,
 }: {
 	title: string;
 	owner?: boolean;
-	action?: ReactNode;
 	children: ReactNode;
 }) {
 	return (
-		<section
+		<Sidebar
+			role="region"
 			aria-label={title}
-			className="@container/sidebar flex min-h-0 min-w-0 flex-1 flex-col bg-sidebar"
+			collapsible="none"
+			className="@container/sidebar tab-bar-clearance min-h-0 w-full min-w-0 flex-1"
 		>
 			<PageHeader
 				compact
 				title={title}
 				place={owner ? { kind: "homeChild" } : { kind: "tab" }}
-				actions={action}
+				actions={
+					<SearchButton>
+						<Search20 className="size-5" />
+					</SearchButton>
+				}
 			/>
-			<div className="tab-bar-clearance flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pr-2 pb-4 pl-1.5">
-				{children}
-			</div>
-		</section>
-	);
-}
-
-/**
- * Home on a phone: the Personal Assistants, the projects the member is in and
- * the bots they pinned, each opening its chats.
- */
-export function MobileHome() {
-	const { data: projects } = useProjects();
-	const { bots } = useBots();
-	const assistants = ownAssistants(bots);
-	const { attentionMarkOf } = useAttentionMarks();
-	const pinned = sidebarBots(bots ?? []);
-	return (
-		<MobilePage
-			title="Home"
-			action={
-				<SearchButton>
-					<Search20 className="size-5" />
-				</SearchButton>
-			}
-		>
-			{assistants.length > 0 && (
-				<ul className="m-0 flex list-none flex-col gap-px p-0">
-					{assistants.map((assistant) => (
-						<SidebarBot
-							key={assistant.id}
-							standing={{ bot: assistant, ...attentionMarkOf(assistant.defaultProjectId) }}
-							selected={false}
-							size="lg"
-						/>
-					))}
-				</ul>
-			)}
-			<HomeSection label="Projects">
-				{projects
-					?.filter((project) => project.isMember)
-					.map((project) => (
-						<Link key={project.id} {...projectLink(project)} className={HOME_ROW}>
-							<ProjectInitial project={project} />
-							<span className="min-w-0 flex-1 truncate font-medium">{project.name}</span>
-						</Link>
-					))}
-				<Link {...projectsLink()} className={HOME_ROW}>
-					<Hash aria-hidden className="size-5 shrink-0" />
-					Browse projects
-				</Link>
-			</HomeSection>
-			<HomeSection label="Bots">
-				<ul className="m-0 flex list-none flex-col gap-px p-0">
-					{pinned.map((bot) => (
-						<SidebarBot
-							key={bot.id}
-							standing={{ bot, ...attentionMarkOf(bot.defaultProjectId) }}
-							selected={false}
-							size="lg"
-						/>
-					))}
-				</ul>
-				<Link {...botsLink()} className={HOME_ROW}>
-					<Bot aria-hidden className="size-5 shrink-0" />
-					Browse bots
-				</Link>
-			</HomeSection>
-		</MobilePage>
-	);
-}
-
-/**
- * A bot or a project on a phone, its sidebar as a page: its work, as the
- * sidebar beside it lists it on a wider screen, then its own pages, and + to
- * start a chat.
- */
-export function MobileOwner({ owner }: { owner: ResourceOwner }) {
-	const work = useOwnerWork(owner);
-	const computersOn = useComputerAccess().data?.enabled === true;
-	const name = ownerName(owner);
-	return (
-		<MobilePage
-			owner
-			title={name}
-			action={
-				!("bot" in owner && owner.bot.deleted) && (
-					<IconButton
-						label={"bot" in owner ? `New chat with ${name}` : `New chat in ${name}`}
-						render={ownerLink(owner, { page: "newChat" })}
-					>
-						<Plus20 strokeWidth={2.2} />
-					</IconButton>
-				)
-			}
-		>
-			<OwnerWork owner={owner} work={work} selectedChatId={undefined} />
-			<HomeSection label="Pages">
-				{ownerPages(owner, { computersOn }).map(({ to, label, icon: Icon }) => (
-					<OwnerLink
-						key={to.page}
-						owner={owner}
-						to={to}
-						className={cn(HOME_ROW, "[&>svg]:size-5 [&>svg]:shrink-0")}
-					>
-						<Icon />
-						{label}
-					</OwnerLink>
-				))}
-			</HomeSection>
-		</MobilePage>
-	);
-}
-
-function HomeSection({ label, children }: { label: string; children: ReactNode }) {
-	return (
-		<section aria-label={label} className="flex flex-col gap-px">
-			<div className="px-3 pb-1">
-				<Heading level={2} variant="section">
-					{label}
-				</Heading>
-			</div>
 			{children}
-		</section>
+		</Sidebar>
+	);
+}
+
+/** The same pinned shortcuts, projects and bots as in the desktop sidebar. */
+export function MobileHome() {
+	return (
+		<MobilePage title="Home">
+			<SidebarContent>
+				<WorkspaceItems phone />
+			</SidebarContent>
+		</MobilePage>
+	);
+}
+
+/** The selected project's or bot's pages and chat history, above the phone tabs. */
+export function MobileOwner({ owner }: { owner: ResourceOwner }) {
+	return (
+		<MobilePage owner title={ownerName(owner)}>
+			<div className="flex min-h-0 flex-1 flex-col">
+				<OwnerSidebar
+					owner={owner}
+					phone
+					page={undefined}
+					selectedChatId={undefined}
+					newChatOpen={false}
+				/>
+			</div>
+		</MobilePage>
 	);
 }

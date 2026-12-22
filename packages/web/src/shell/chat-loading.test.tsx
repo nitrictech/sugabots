@@ -102,9 +102,9 @@ it.each(["bots", "projects", "computer access"] as const)(
 		held.answer(Effect.succeed(requests[last].data));
 		const sidebar = await screen.findByRole("navigation", { name: "Sidebar" });
 		const pages = within(sidebar).getByRole("navigation", { name: `${linear.name}'s pages` });
-		within(pages).getByRole("link", { name: "Computers" });
-		expect(within(sidebar).queryByRole("group", { name: "Projects" })).toBeNull();
-		expect(within(sidebar).queryByRole("group", { name: "Bots" })).toBeNull();
+		expect(within(sidebar).getByRole("group", { name: "Projects" })).toBeTruthy();
+		expect(within(sidebar).getByRole("group", { name: "Bots" })).toBeTruthy();
+		await within(pages).findByRole("link", { name: "Computers" });
 	},
 );
 
@@ -117,7 +117,7 @@ it("opens a chat with the sidebar already put away when its chats take longer to
 	client.api.chats.projectChats.mockReturnValue(held.effect);
 	mount(`/suga/bots/${linear.handle}/chats/${chatWith(linear).id}`);
 	await vi.waitFor(() => expect(client.api.chats.projectChats).toHaveBeenCalled());
-	// Put away beside a chat, the bot's own sidebar is out of reach; the rail beside it stays.
+	// Both columns stay out of the tab order while chat history loads.
 	const pages = screen.queryByRole("navigation", { name: `${linear.name}'s pages`, hidden: true });
 	if (pages) expect(pages.closest("[inert]")).not.toBeNull();
 
@@ -125,7 +125,6 @@ it("opens a chat with the sidebar already put away when its chats take longer to
 	await within(await screen.findByRole("main")).findByRole("button", { name: "Toggle Sidebar" });
 	const ownPages = screen.getByRole("navigation", { name: `${linear.name}'s pages`, hidden: true });
 	expect(ownPages.closest("[inert]")).not.toBeNull();
-	// The rail stays in reach, to go elsewhere without bringing the sidebar back.
-	const rail = screen.getByRole("navigation", { name: "Projects and bots" });
-	expect(rail.closest("[inert]")).toBeNull();
+	const projects = screen.getByRole("navigation", { name: "Projects and bots", hidden: true });
+	expect(projects.closest("[inert]")).not.toBeNull();
 });

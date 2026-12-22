@@ -414,6 +414,11 @@ const botsOwn: ProjectBotConnector[] = [
 	},
 ];
 
+async function openBotConnectors(canvas: ReturnType<typeof within>, name: RegExp) {
+	const access = await canvas.findByRole("region", { name: "Bot access" });
+	await userEvent.click(within(access).getByRole("button", { name }));
+}
+
 /**
  * The project's bots' own connectors. A Manager who administers the
  * workspace can enable them. Each bot's row says how many are on and opens
@@ -425,7 +430,7 @@ export const BotsOwnConnectors = meta.story({
 		msw.use(...botConnectorHandlers(botsOwn));
 	},
 	play: async ({ canvas }) => {
-		await userEvent.click(await canvas.findByRole("button", { name: /Growth Desk/ }));
+		await openBotConnectors(canvas, /Growth Desk/);
 		await expect(canvas.getByText("1 of 2 on here")).toBeInTheDocument();
 		const billing = await canvas.findByRole("switch", { name: "Growth Desk's Billing API" });
 		await expect(billing).toHaveAttribute("aria-checked", "false");
@@ -453,7 +458,7 @@ export const ManagerWithoutWorkspaceAdmin = meta.story({
 		msw.use(...botConnectorHandlers(botsOwn), ...appHandlers({ role: "editor", projects }));
 	},
 	play: async ({ canvas }) => {
-		await userEvent.click(await canvas.findByRole("button", { name: /Growth Desk/ }));
+		await openBotConnectors(canvas, /Growth Desk/);
 		await expect(await canvas.findByText("Notion")).toBeVisible();
 		await expect(canvas.getByText("Billing API")).toBeVisible();
 		await expect(canvas.queryByRole("switch")).toBeNull();
@@ -500,7 +505,7 @@ export const BotsOwnConnectorRefused = meta.story({
 		msw.use(...botConnectorHandlers(moved, botsOwn));
 	},
 	play: async ({ canvas }) => {
-		await userEvent.click(await canvas.findByRole("button", { name: /Growth Desk/ }));
+		await openBotConnectors(canvas, /Growth Desk/);
 		const billing = await canvas.findByRole("switch", { name: "Growth Desk's Billing API" });
 		await userEvent.click(billing);
 		await waitFor(() =>
@@ -590,7 +595,7 @@ export const BotsOwnConnectorReloadFailed = meta.story({
 		);
 	},
 	play: async ({ canvas, msw }) => {
-		await userEvent.click(await canvas.findByRole("button", { name: /Growth Desk/ }));
+		await openBotConnectors(canvas, /Growth Desk/);
 		const billing = await canvas.findByRole("switch", { name: "Growth Desk's Billing API" });
 		let failedReads = 0;
 		msw.use(
@@ -626,7 +631,7 @@ export const BotsOwnConnectorMoved = meta.story({
 		);
 	},
 	play: async ({ canvas }) => {
-		await userEvent.click(await canvas.findByRole("button", { name: /Account Manager/ }));
+		await openBotConnectors(canvas, /Account Manager/);
 		await expect(
 			await canvas.findByText(
 				"Its address changed to https://crm.example.com/api. Turn it on to use the new address",
@@ -650,10 +655,10 @@ export const BotsOwnConnectorsWithoutAddresses = meta.story({
 		);
 	},
 	play: async ({ canvas }) => {
-		await userEvent.click(await canvas.findByRole("button", { name: /Account Manager/ }));
+		await openBotConnectors(canvas, /Account Manager/);
 		await expect(await canvas.findByText("Its address changed")).toBeInTheDocument();
 		await expect(canvas.queryByText(/crm\.example\.com/)).toBeNull();
-		await userEvent.click(canvas.getByRole("button", { name: /Growth Desk/ }));
+		await openBotConnectors(canvas, /Growth Desk/);
 		await expect(await canvas.findByText("On")).toBeVisible();
 		await expect(canvas.getAllByText("Off")).toHaveLength(2);
 		await expect(canvas.queryByRole("switch")).toBeNull();

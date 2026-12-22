@@ -6,7 +6,13 @@ import { createContext, use, useState } from "react";
  */
 export const SIDEBAR_COOKIE = "sidebar_state";
 
-/** Whether the sidebar is open, and the way to change it, starting as it was last left on this device. */
+/**
+ * From a tablet up, a window with too little room for both of the sidebar's
+ * columns beside a chat and its details. The sidebar opens over the page there.
+ */
+export const SIDEBAR_OVER_PAGE = "(min-width: 48rem) and (width < 68rem)";
+
+/** Whether the desktop sidebar is open, starting as it was last left on this device. */
 export function useRememberedSidebarOpen(): [boolean, (open: boolean) => void] {
 	return useState(() => readSidebarCookie() !== "false");
 }

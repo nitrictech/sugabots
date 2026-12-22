@@ -8,6 +8,7 @@ import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import { settingsSearchValue, validateSettingsSearch } from "@/lib/open-settings.ts";
 import { useProjects } from "@/lib/projects.ts";
 import { loadFailure } from "@/lib/query.ts";
+import { comparePinPositions } from "@/lib/sidebar-shortcuts.ts";
 import { useWorkspace, useWorkspaceStanding, useWorkspaces } from "@/lib/workspace.ts";
 import { BotPicker } from "@/shell/BotPicker.tsx";
 import { LoadFailure } from "@/shell/LoadFailure.tsx";
@@ -93,7 +94,9 @@ function HomeRoute() {
 	// Pinned first, as the sidebar lists them.
 	const talkable = (bots ?? [])
 		.filter((bot) => bot.permissions.talk)
-		.sort((one, other) => Number(other.pinned) - Number(one.pinned));
+		.sort(
+			(one, other) => Number(other.pinned) - Number(one.pinned) || comparePinPositions(one, other),
+		);
 	// Keep the bot first shown, so unpinning it doesn't move a draft to another bot.
 	if (chosenId === undefined && talkable[0]) setChosenId(talkable[0].id);
 	// None once the chosen bot is deleted: the member picks the next, which may share its name.

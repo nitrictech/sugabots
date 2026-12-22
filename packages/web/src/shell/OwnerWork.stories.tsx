@@ -6,17 +6,12 @@ import preview from "#storybook/preview";
 import { growthDesk } from "@/shell/story-fixtures.test-support.ts";
 import {
 	appHandlers,
+	chatPath,
 	StoryApp,
 	storyChatFor,
 	storySecondChatFor,
 	storyWorkspace,
 } from "@/story-app.test-support.tsx";
-
-/*
- * A bot's work as its page lists it on a phone, where the list has the screen
- * to itself: the chats that need the viewer, its open chats, and its resolved
- * ones folded at the foot. A wider screen shows the same list in the sidebar.
- */
 
 const API = import.meta.env.VITE_API_URL as string;
 
@@ -46,7 +41,7 @@ const meta = preview.meta({
 	render: () => <StoryApp path={botPage} />,
 });
 
-/** Sorted marks a chat waiting on the viewer with Needs you among the open chats, and folds the resolved one away. */
+/** A chat waiting on the member stays among the open chats. Resolved work opens inline below them. */
 export const Sorted = meta.story({
 	globals: { viewport: { value: "iphone5", isRotated: false } },
 	beforeEach({ msw }) {
@@ -79,37 +74,43 @@ export const Sorted = meta.story({
 			canvas.getByRole("button", { name: `Resolve: ${approvalWaiting.title}` }),
 		).toHaveFocus();
 		await expect(needsYou).toBeVisible();
-		await expect(
-			canvas.getByRole("link", { name: new RegExp(`^${pricing.title}`) }),
-		).toBeInTheDocument();
+		const pricingChat = canvas.getByRole("link", { name: new RegExp(`^${pricing.title}`) });
+		await expect(within(pricingChat).getByText("6")).toBeVisible();
+		await expect(pricingChat).toHaveAccessibleName(/Last activity.+6 messages/);
 		const resolved = canvas.getByRole("button", { name: /^Resolved/ });
 		await expect(resolved).toHaveAttribute("aria-expanded", "false");
 		const resolvedLink = { name: new RegExp(`^${resolvedChat.title}`) };
 		await expect(canvas.queryByRole("link", resolvedLink)).toBeNull();
 		await userEvent.click(resolved);
 		const report = canvas.getByRole("link", resolvedLink);
-		const pages = canvas.getByRole("region", { name: "Pages" });
+		report.scrollIntoView({ block: "end" });
+		const tabs = canvas.getByRole("navigation", { name: "Tabs" });
 		await expect(report.getBoundingClientRect().bottom).toBeLessThanOrEqual(
-			pages.getBoundingClientRect().top,
+			tabs.getBoundingClientRect().top,
 		);
 	},
 });
 
-/** Search reveals every match, including resolved chats, and clearing it restores the folded list. */
+/** The last chat still scrolls clear of the tabs when a phone is on its side. */
+export const OnItsSide = Sorted.extend({
+	globals: { viewport: { value: "phoneOnItsSide", isRotated: false } },
+});
+
+/** Older chats open in the same column without disturbing resolved work. */
 export const MoreChats = meta.story({
 	globals: { viewport: { value: "desktop", isRotated: false } },
 	beforeEach({ msw }) {
-		const open = Array.from({ length: 9 }, (_, index) =>
+		const open = Array.from({ length: 23 }, (_, index) =>
 			listedChat({
 				...pricing,
-				id: `0199a3a0-0000-7000-8000-00000000e10${index}`,
+				id: `0199a3a0-0000-7000-8000-00000000e1${String(index).padStart(2, "0")}`,
 				title: `Refund request ${index + 1}`,
 			}),
 		);
 		msw.use(
 			http.get(chatsOfGrowthDesk, () =>
 				HttpResponse.json({
-					chats: [...open, listedChat(resolvedChat)],
+					chats: [...open, listedChat(pricing), listedChat(resolvedChat)],
 					automations: [],
 					runs: [],
 				}),
@@ -119,20 +120,39 @@ export const MoreChats = meta.story({
 	},
 	play: async ({ canvas, userEvent }) => {
 		const chats = within(await canvas.findByRole("region", { name: "Chats" }));
-		const toggle = chats.getByRole("button", { name: /^Chats/ });
-		await expect(chats.getAllByRole("link")).toHaveLength(8);
-		await userEvent.click(chats.getByRole("button", { name: "Show 1 more" }));
-		await expect(chats.getAllByRole("link")).toHaveLength(9);
-		await userEvent.click(chats.getByRole("button", { name: "Show fewer" }));
+		const toggle = chats.getByRole("button", { name: /^Chats\s*24$/ });
 		await userEvent.click(toggle);
-		const search = canvas.getByRole("searchbox", { name: `Search ${growthDesk.name}'s chats` });
-		await userEvent.type(search, "refund");
-		await expect(chats.getAllByRole("link")).toHaveLength(9);
-		await expect(canvas.getByRole("link", { name: /^March refund report/ })).toBeVisible();
-		await userEvent.keyboard("{Escape}");
 		await expect(toggle).toHaveAttribute("aria-expanded", "false");
 		await userEvent.click(toggle);
 		await expect(chats.getAllByRole("link")).toHaveLength(8);
+		const last = { name: new RegExp(`^${pricing.title}`) };
+		await expect(chats.queryByRole("link", last)).toBeNull();
+		await userEvent.click(chats.getByRole("button", { name: /^Show \d+ more$/ }));
+		await expect(chats.getAllByRole("link")).toHaveLength(24);
+		await expect(chats.getByRole("link", last)).toBeVisible();
+		await expect(canvas.getByRole("button", { name: /^Resolved/ })).toHaveAttribute(
+			"aria-expanded",
+			"false",
+		);
+		await userEvent.click(chats.getByRole("button", { name: "Show fewer" }));
+		await expect(chats.queryByRole("link", last)).toBeNull();
+	},
+});
+
+/** Opening an older chat by its link brings the selected row into view without Show more. */
+export const LinkedOlderChat = MoreChats.extend({
+	render: () => <StoryApp path={chatPath(growthDesk)} />,
+	play: async ({ canvas }) => {
+		const chats = within(await canvas.findByRole("region", { name: "Chats" }));
+		const selected = await chats.findByRole("link", {
+			name: new RegExp(`^${pricing.title}`),
+			current: "page",
+		});
+		await waitFor(() => {
+			const bounds = selected.getBoundingClientRect();
+			expect(bounds.top).toBeGreaterThanOrEqual(0);
+			expect(bounds.bottom).toBeLessThanOrEqual(window.innerHeight);
+		});
 	},
 });
 
@@ -166,8 +186,8 @@ function runOf(
 }
 
 /**
- * Open runs show the time, outcome or Needs you below the automation name.
- * Unread names are bold. Resolved runs fold away alongside resolved chats.
+ * Unread runs open Automation runs. Resolved runs appear alongside
+ * resolved chats in order of activity.
  */
 export const Runs = meta.story({
 	beforeEach({ msw }) {
@@ -295,6 +315,9 @@ export const LongRunNames = meta.story({
 		);
 	},
 	play: async ({ canvas, userEvent }) => {
+		const runs = await canvas.findByRole("button", { name: /^Automation runs/ });
+		await expect(runs).toHaveAttribute("aria-expanded", "false");
+		await userEvent.click(runs);
 		await userEvent.click(await canvas.findByRole("button", { name: /^Resolved/ }));
 		const runActions = () => canvas.getAllByRole("button", { name: /^(Resolve|Reopen):/ });
 		await waitFor(() => expect(runActions()).toHaveLength(4));
@@ -305,16 +328,14 @@ export const LongRunNames = meta.story({
 			if (!title) throw new Error("A run action must name its automation.");
 			const link = canvas.getByRole("link", { name: new RegExp(`^${title}`) });
 			const name = within(link).getByText(title, { exact: true });
-			await userEvent.hover(link);
+			link.focus();
 			await expect(name.scrollWidth).toBeGreaterThan(name.clientWidth);
 			await expect(name.getBoundingClientRect().right).toBeLessThan(
 				action.getBoundingClientRect().left,
 			);
 			await expect(action.getBoundingClientRect().right).toBeLessThanOrEqual(
-				link.getBoundingClientRect().right,
+				resolved.getBoundingClientRect().right,
 			);
-			await userEvent.unhover(link);
-			link.focus();
 			await userEvent.tab();
 			await expect(action).toHaveFocus();
 			await expect(name.getBoundingClientRect().right).toBeLessThan(
@@ -347,7 +368,7 @@ export const Loading = meta.story({
 	},
 });
 
-/** NoChatsYet is a bot nobody has talked to: the list says so rather than showing nothing. */
+/** A bot nobody has talked to. */
 export const NoChatsYet = meta.story({
 	beforeEach({ msw }) {
 		msw.use(
@@ -363,7 +384,7 @@ export const NoChatsYet = meta.story({
 	},
 });
 
-/** CouldNotLoad is a list the API failed to answer: the list says so where its chats would be. */
+/** A failed request leaves an explanation where the chats would be. */
 export const CouldNotLoad = meta.story({
 	beforeEach({ msw }) {
 		msw.use(

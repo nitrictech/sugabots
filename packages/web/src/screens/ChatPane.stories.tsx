@@ -3,6 +3,7 @@ import { testMember } from "@sugabots/contracts/testing";
 import { HttpResponse, http } from "msw";
 import { expect, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
+import { readStored, writeStored } from "@/lib/browser-storage.ts";
 import {
 	accountManager,
 	growthDesk,
@@ -276,6 +277,13 @@ export const LongProjectChat = meta.story({
 	globals: { viewport: { value: "desktop", isRotated: false } },
 	beforeEach({ msw }) {
 		msw.use(...appHandlers({ projectChatMessages: { [revenue.id]: membersAndBotsTalking } }));
+		// The minimap needs room beside the messages when the sidebar is open.
+		const key = "sugabots-details-open";
+		const previous = readStored(key);
+		writeStored(key, "closed");
+		return () => {
+			writeStored(key, previous);
+		};
 	},
 	render: () => (
 		<StoryApp path={`/${storyWorkspace.slug}/projects/${revenue.slug}/${projectChatId}`} />

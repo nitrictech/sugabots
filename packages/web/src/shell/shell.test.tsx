@@ -494,28 +494,25 @@ describe("the workspace while the API is not answering", () => {
 });
 
 describe("the sidebar", () => {
-	it("lists your Personal Assistant first, then the projects you are in, then the bots you pinned", async () => {
+	it("lists assistants and pinned bots once, followed by projects and other usable bots", async () => {
 		client.api.bots.list.mockReturnValue(
 			Effect.succeed([
-				{ ...linear, pinned: true },
+				{ ...linear, pinned: true, pinPosition: 1 },
 				{ ...triager, pinned: false },
-				personalAssistant,
+				{ ...personalAssistant, pinned: true, pinPosition: 0 },
 			]),
 		);
 		mount("/suga/projects");
 
 		const sidebar = await screen.findByRole("navigation", { name: "Sidebar" });
 		const projects = within(sidebar).getByRole("group", { name: "Projects" });
-		// One row each, as a bot has: their chats are in the project's own sidebar.
 		await within(projects).findByRole("link", { name: "Sales" });
-		expect(within(projects).queryByRole("group")).toBeNull();
-		await within(sidebar).findByRole("link", { name: personalAssistant.name });
-		const bots = within(sidebar).getByRole("group", { name: "Bots" });
-		const listed = within(bots)
-			.getAllByRole("link")
-			.filter((link) => link.textContent !== "All bots");
-		expect(listed.map((link) => link.textContent)).toEqual([linear.name]);
-		const names = [personalAssistant.name, "Suga-Team", "Sales", linear.name];
+		const pinned = within(sidebar).getByRole("group", { name: "Pinned" });
+		await within(pinned).findByRole("link", { name: personalAssistant.name });
+		expect(within(pinned).getByRole("link", { name: linear.name })).toBeTruthy();
+		const others = within(sidebar).getByRole("group", { name: "Bots" });
+		expect(within(others).getByRole("link", { name: triager.name })).toBeTruthy();
+		const names = [personalAssistant.name, linear.name, "Suga-Team", "Sales", triager.name];
 		const namesByLink = new Map(
 			names.map((name) => [within(sidebar).getByRole("link", { name }), name]),
 		);
@@ -527,7 +524,58 @@ describe("the sidebar", () => {
 		).toEqual(names);
 	});
 
-	it("lists every one of your Personal Assistants first, oldest first, and nobody else's", async () => {
+	it("shows a saved project pin and picks up an unpin from another device", async () => {
+		onWideScreen();
+		const updates = controlledEventStream();
+		client.events.me.mockReturnValueOnce(updates.stream);
+		client.api.projects.setPinned.mockReturnValue(Effect.void);
+		mount("/suga/projects");
+		const pinned = within(await screen.findByRole("group", { name: "Pinned" }));
+		const others = within(screen.getByRole("group", { name: "Projects" }));
+		fireEvent.click(await others.findByRole("button", { name: "Options for Sales" }));
+		const salesPinned = projects.map((project) =>
+			project.slug === "sales" ? { ...project, pinPosition: 0 } : project,
+		);
+		client.api.projects.list.mockReturnValue(Effect.succeed(salesPinned));
+		fireEvent.click(await screen.findByRole("menuitem", { name: "Pin project" }));
+		await pinned.findByRole("link", { name: "Sales" });
+		expect(client.api.projects.setPinned).toHaveBeenCalledWith({
+			params: { projectId: projects[1]?.id },
+			payload: { pinned: true },
+		});
+		expect(others.queryByRole("link", { name: "Sales" })).toBeNull();
+
+		client.api.projects.list.mockReturnValue(Effect.succeed(projects));
+		updates.emit(streamEvent("pins.changed", { workspaceId: workspace.id, kind: "project" }));
+		await others.findByRole("link", { name: "Sales" });
+		expect(pinned.queryByRole("link", { name: "Sales" })).toBeNull();
+	});
+
+	it("lets a viewer open the chosen project's settings from another project", async () => {
+		onWideScreen();
+		apiAnswers({ role: "viewer" });
+		const { router } = mount("/suga/projects/suga-team");
+		fireEvent.click(await screen.findByRole("button", { name: "Options for Sales" }));
+		fireEvent.click(await screen.findByRole("menuitem", { name: "Project settings" }));
+		await waitFor(() =>
+			expect(router.state.location.pathname).toBe("/suga/projects/sales/settings"),
+		);
+	});
+
+	it("leaves a pinned bot in place if the server refuses to unpin it", async () => {
+		onWideScreen();
+		client.api.bots.unpin.mockReturnValue(
+			Effect.fail(new Forbidden({ message: userText`Unavailable` })),
+		);
+		mount("/suga/projects");
+		const pinned = within(await screen.findByRole("group", { name: "Pinned" }));
+		fireEvent.click(await pinned.findByRole("button", { name: `Options for ${linear.name}` }));
+		fireEvent.click(await screen.findByRole("menuitem", { name: "Unpin bot" }));
+		await screen.findByText("Couldn't update this bot's pin. Try again.");
+		expect(pinned.getByRole("link", { name: linear.name })).toBeTruthy();
+	});
+
+	it("lists personal bots in saved pin order and excludes other members' assistants", async () => {
 		const newer = {
 			...personalAssistant,
 			id: "0199a3a0-0000-7000-8000-0000000000c1",
@@ -543,7 +591,13 @@ describe("the sidebar", () => {
 			name: "Ada's assistant",
 			permissions: { ...personalAssistant.permissions, talk: false },
 		};
-		client.api.bots.list.mockReturnValue(Effect.succeed([newer, someoneElses, personalAssistant]));
+		client.api.bots.list.mockReturnValue(
+			Effect.succeed([
+				{ ...newer, pinned: true, pinPosition: 1 },
+				someoneElses,
+				{ ...personalAssistant, pinned: true, pinPosition: 0 },
+			]),
+		);
 		mount("/suga/projects");
 
 		const sidebar = await screen.findByRole("navigation", { name: "Sidebar" });
@@ -605,7 +659,7 @@ describe("the sidebar", () => {
 		await within(sidebar).findByRole("navigation", { name: `${linear.name}'s pages` });
 		const work = await within(sidebar).findByRole("region", { name: "Chats" });
 		await within(work).findByRole("link", { name: new RegExp(chatWith(linear).title) });
-		expect(within(sidebar).queryByRole("group", { name: "Projects" })).toBeNull();
+		expect(within(sidebar).getByRole("group", { name: "Projects" })).toBeTruthy();
 	});
 
 	it("lists Automations among a Personal Assistant's pages, as for any bot", async () => {
@@ -618,22 +672,26 @@ describe("the sidebar", () => {
 		await within(pages).findByRole("link", { name: /Automations/ });
 	});
 
-	it("goes back to the projects and bots from a bot's sidebar", async () => {
+	it("opens the project directory from Search beside a bot", async () => {
 		onWideScreen();
 		const { router } = mount(linearPage);
-
-		fireEvent.click(await screen.findByRole("link", { name: "All projects and bots" }));
-
-		await waitFor(() => expect(router.state.location.pathname).toBe("/suga"));
+		const workspace = within(await screen.findByRole("navigation", { name: "Projects and bots" }));
+		fireEvent.click(await workspace.findByRole("button", { name: "Search" }));
+		const search = within(await screen.findByRole("dialog", { name: "Search" }));
+		await search.findByRole("option", { name: "Bots" });
+		fireEvent.click(search.getByRole("option", { name: "Projects" }));
+		await waitFor(() => expect(router.state.location.pathname).toBe("/suga/projects"));
 		await screen.findByRole("group", { name: "Bots" });
 	});
 
 	it("opens the workspace's own page on a new chat with your first pinned bot, making none", async () => {
 		onWideScreen();
-		client.api.bots.list.mockReturnValue(Effect.succeed(bots));
+		client.api.bots.list.mockReturnValue(
+			Effect.succeed(bots.map((bot, index) => ({ ...bot, pinPosition: bots.length - index }))),
+		);
 		mount("/suga");
 
-		await screen.findByLabelText(`Message ${bots[0]?.name}`);
+		await screen.findByLabelText(`Message ${bots.at(-1)?.name}`);
 		expect(client.api.bots.create).not.toHaveBeenCalled();
 	});
 
@@ -650,7 +708,8 @@ describe("the sidebar", () => {
 		await screen.findByLabelText(`Message ${bots[0]?.name}`);
 	});
 
-	it("narrows to a rail beside a project's own sidebar, and lists every project again away from it", async () => {
+	it("keeps projects available while the second column switches to approvals", async () => {
+		onWideScreen();
 		const { router } = mount("/suga/projects/sales");
 
 		const rail = await screen.findByRole("navigation", { name: "Projects and bots" });
@@ -667,10 +726,11 @@ describe("the sidebar", () => {
 		expect(
 			within(sidebar).getByRole("link", { name: "Approvals" }).getAttribute("aria-current"),
 		).toBe("page");
-		expect(screen.queryByRole("navigation", { name: "Projects and bots" })).toBeNull();
+		expect(screen.getByRole("navigation", { name: "Projects and bots" })).toBe(rail);
+		expect(screen.queryByRole("navigation", { name: "Sales's pages" })).toBeNull();
 	});
 
-	it("opens each bot and project on the rail at the page open beside it, or at its home without that page", async () => {
+	it("keeps the open page when switching owners if the member may open it", async () => {
 		onWideScreen();
 		client.api.computerProviders.access.mockReturnValue(Effect.succeed({ enabled: true }));
 		client.api.projectComputer.get.mockReturnValue(Effect.never);
@@ -718,25 +778,21 @@ describe("the sidebar", () => {
 		await waitFor(() => expect(opens("Sales")).toBe("/suga/projects/sales"));
 	});
 
-	it("opens each bot and project on the rail at its home once the sidebar is put away", async () => {
+	it("collapses both columns together without changing the page or the selected bot", async () => {
 		onWideScreen();
-		mount(`${linearPage}/settings`);
-		const opens = (name: string) =>
-			within(screen.getByRole("navigation", { name: "Projects and bots" }))
-				.getByRole("link", { name })
-				.getAttribute("href");
-		const rail = await screen.findByRole("navigation", { name: "Projects and bots" });
-		await within(rail).findByRole("link", { name: "Sales" });
-		expect(opens(linear.name)).toBe(`${linearPage}/settings`);
-
-		fireEvent.click(
-			await within(await screen.findByRole("main")).findByRole("button", {
-				name: "Toggle Sidebar",
-			}),
-		);
-
-		expect(opens(linear.name)).toBe(linearPage);
-		expect(opens("Sales")).toBe("/suga/projects/sales");
+		const { router } = mount(`${linearPage}/settings`);
+		const sidebar = await screen.findByRole("navigation", { name: "Sidebar" });
+		const main = await screen.findByRole("main");
+		const toggle = await within(main).findByRole("button", { name: "Toggle Sidebar" });
+		fireEvent.click(toggle);
+		await waitFor(() => expect(toggle.getAttribute("aria-expanded")).toBe("false"));
+		expect(sidebar.closest("[inert]")).toBeTruthy();
+		fireEvent.click(toggle);
+		await waitFor(() => expect(toggle.getAttribute("aria-expanded")).toBe("true"));
+		expect(sidebar.closest("[inert]")).toBeNull();
+		expect(router.state.location.pathname).toBe(`${linearPage}/settings`);
+		const bot = within(sidebar).getByRole("link", { name: linear.name });
+		expect(bot.getAttribute("aria-current")).toBe("page");
 	});
 
 	it("makes a new bot from the + beside Bots", async () => {
@@ -918,12 +974,8 @@ describe("a project's chats", () => {
 		mount(`/suga/projects/${sales.slug}`);
 		await screen.findByLabelText(`Message ${sales.name}`);
 		expect(screen.queryByText("No chats yet")).toBeNull();
-		fireEvent.change(screen.getByLabelText(`Search ${sales.name}'s chats`), {
-			target: { value: "review" },
-		});
-		expect(screen.queryByText("No chats match “review”")).toBeNull();
 		runs.answer(Effect.succeed({ items: [], nextCursor: null }));
-		await screen.findByText("No chats match “review”");
+		await screen.findByText("No chats yet");
 	});
 
 	it("refreshes the sidebar immediately and once more for the rest of a burst", async () => {
@@ -959,7 +1011,7 @@ describe("a project's chats", () => {
 		first.answer(Effect.succeed({ chats: [], runs: [], automations: [] }));
 		await screen.findByText("Launch");
 		await screen.findByRole("link", { name: "Sales, 2 unread messages, needs you" });
-		await screen.findByRole("link", { name: "Approvals, 1 waiting on you" });
+		await screen.findByRole("link", { name: /^Approvals\s?1 waiting on you$/ });
 		expect(document.title).toMatch(/^\(3\)/);
 		for (const read of reads) expect(read).toHaveBeenCalledTimes(2);
 	});
@@ -1008,6 +1060,7 @@ describe("a project's chats", () => {
 			}),
 		);
 
+		fireEvent.click(await screen.findByRole("button", { name: /^Automation runs/ }));
 		await screen.findByText(run.automationName);
 		firstRuns.answer(Effect.succeed({ items: [], nextCursor: null }));
 
@@ -1379,11 +1432,8 @@ describe("routes", () => {
 		client.api.bots.list.mockReturnValue(Effect.succeed([{ ...triager, pinned: false }, linear]));
 		await queries.invalidateQueries();
 		const sidebar = screen.getByRole("navigation", { name: "Sidebar" });
-		await waitFor(() =>
-			expect(
-				within(sidebar).queryByRole("link", { name: new RegExp(`^${triager.name}`) }),
-			).toBeNull(),
-		);
+		const others = within(sidebar).getByRole("group", { name: "Bots" });
+		await within(others).findByRole("link", { name: triager.name });
 
 		expect(picker.getAttribute("aria-label")).toBe(`Bot: ${triager.name}`);
 	});
@@ -1845,6 +1895,7 @@ describe("routes", () => {
 	it.each([linearPage, `/suga/chats/${chatWith(linear).id}`])(
 		"retries the failed sidebar requests before opening %s",
 		async (path) => {
+			onWideScreen();
 			const unavailable = Effect.fail(new Forbidden({ message: userText`Unavailable` }));
 			client.api.projects.list.mockReturnValue(unavailable);
 			client.api.computerProviders.access.mockReturnValue(unavailable);
@@ -2853,7 +2904,7 @@ describe("settings on a phone", () => {
 		cleanup();
 
 		mount("/suga/settings/notifications");
-		const notifications = await screen.findByRole("main");
+		const notifications = await screen.findByRole("region", { name: "Settings" });
 		expect(
 			(await within(notifications).findByRole("link", { name: "You" })).getAttribute("href"),
 		).toBe("/suga/you?settings=account");

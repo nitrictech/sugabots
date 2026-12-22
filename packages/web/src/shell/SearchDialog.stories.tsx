@@ -833,8 +833,8 @@ export const ResultsAboveTheKeyboard = meta.story({
 	},
 });
 
-/** With a bot open, the rail's Search opens it, and closing gives focus back to it. */
-export const FromTheRail = meta.story({
+/** With a bot open, global search returns focus to the workspace column on Escape. */
+export const FromWorkspaceColumn = meta.story({
 	render: () => <StoryApp path={chatPath(growthDesk)} />,
 	play: async ({ canvas, userEvent }) => {
 		await canvas.findByRole("navigation", { name: "Projects and bots" });

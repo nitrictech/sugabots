@@ -12,7 +12,6 @@ import { EmptyState } from "@/ui/patterns/empty-state.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { SpacedText } from "@/ui/primitives/spaced-text.tsx";
-import { Text } from "@/ui/primitives/typography.tsx";
 
 /**
  * Every bot the member reaches: their Personal Assistants, oldest first, if
@@ -29,6 +28,17 @@ export function BotsDirectory() {
 	const empty = !isPending && !error && bots.length === 0;
 	const assistants = ownAssistants(bots);
 	const rest = bots.filter((bot) => !isOwnAssistant(bot));
+
+	function row(bot: Bot) {
+		return (
+			<BotRow
+				key={bot.id}
+				bot={bot}
+				onPin={(pinned) => pin.mutate({ botId: bot.id, pinned })}
+				pinning={pin.isPending && pin.variables?.botId === bot.id}
+			/>
+		);
+	}
 	return (
 		<DirectoryPage
 			title="Bots"
@@ -46,11 +56,7 @@ export function BotsDirectory() {
 			{error ? <Alert variant="destructive">{failureMessage(error)}</Alert> : null}
 			{pin.error ? <Alert variant="destructive">{failureMessage(pin.error)}</Alert> : null}
 			{!isPending && !error && assistants.length > 0 && (
-				<DirectoryGroup heading="Yours">
-					{assistants.map((bot) => (
-						<BotRow key={bot.id} bot={bot} />
-					))}
-				</DirectoryGroup>
+				<DirectoryGroup heading="Yours">{assistants.map(row)}</DirectoryGroup>
 			)}
 			{!isPending && !error && assistants.length > 0 && rest.length === 0 ? (
 				<EmptyState title="No other bots yet">
@@ -58,16 +64,7 @@ export function BotsDirectory() {
 				</EmptyState>
 			) : (
 				rest.length > 0 && (
-					<DirectoryGroup heading="In this workspace">
-						{rest.map((bot) => (
-							<BotRow
-								key={bot.id}
-								bot={bot}
-								onPin={(pinned) => pin.mutate({ botId: bot.id, pinned })}
-								pinning={pin.isPending && pin.variables?.botId === bot.id}
-							/>
-						))}
-					</DirectoryGroup>
+					<DirectoryGroup heading="In this workspace">{rest.map(row)}</DirectoryGroup>
 				)
 			)}
 			{newBot.dialog}
@@ -87,8 +84,7 @@ function BotRow({
 	pinning = false,
 }: {
 	bot: Bot;
-	/** Pins or unpins it; absent for a Personal Assistant, which is always at the sidebar's top. */
-	onPin?: (pinned: boolean) => void;
+	onPin: (pinned: boolean) => void;
 	pinning?: boolean;
 }) {
 	const usable = bot.permissions.talk || (bot.deleted && bot.permissions.resources.readHistory);
@@ -121,7 +117,7 @@ function BotRow({
 						)
 			}
 			actions={
-				!usable || bot.deleted ? null : onPin ? (
+				!usable || bot.deleted ? null : (
 					<IconButton
 						label={bot.pinned ? `Unpin ${bot.name}` : `Pin ${bot.name}`}
 						size="icon-sm"
@@ -130,10 +126,6 @@ function BotRow({
 					>
 						{bot.pinned ? <PinOff /> : <Pin />}
 					</IconButton>
-				) : (
-					<Text tone="muted" size="xs">
-						Always pinned
-					</Text>
 				)
 			}
 		/>
