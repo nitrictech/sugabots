@@ -32,6 +32,8 @@ export const client = {
 			delete: vi.fn(),
 			memberships: vi.fn(),
 			changeRole: vi.fn(),
+			requiredReplacements: vi.fn(),
+			removeWithReplacements: vi.fn(),
 			removeMembership: vi.fn(),
 			handOverOwnership: vi.fn(),
 			leave: vi.fn(),

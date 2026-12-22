@@ -18,6 +18,7 @@ import {
 	AlreadyInvited,
 	AlreadyInWorkspace,
 	EmailUnverified,
+	InvalidManagerReplacements,
 	MembershipRemovalPending,
 	NoModelChosen,
 	NotReadyToFinish,
@@ -33,11 +34,13 @@ import { FILE_READ_TOOL } from "../files.ts";
 import {
 	acceptedInvitationSchema,
 	invitationPreviewSchema,
+	managerReplacementSchema,
 	membershipDepartureSchema,
 	membershipSchema,
 	newWorkspaceInvitationSchema,
 	newWorkspaceSchema,
 	ownershipHandOverSchema,
+	requiredReplacementSchema,
 	roleChangeSchema,
 	workspaceDetailsSchema,
 	workspaceInvitationSchema,
@@ -61,7 +64,17 @@ const memberRefusals = [ActionForbidden] as const;
 /** How an operation that proves what it may do in a workspace refuses. */
 const workspaceRefusals = [ResourceHidden, ActionForbidden] as const;
 
-/** How taking a member out of the workspace can fail besides its refusals. */
+const removalErrors = [
+	...workspaceRefusals,
+	LastProjectManager,
+	LastBotManager,
+	SubscriptionInUse,
+] as const;
+
+const memberRemoval = {
+	kind: "heldBack",
+	reason: "Only a signed-in Owner or Admin can remove a member or choose replacement Managers.",
+} as const;
 
 /** A workspace, by its id or its slug. */
 const aWorkspace = Schema.Struct({ workspace: workspaceIdOrSlugSchema });
@@ -235,19 +248,50 @@ export const workspaceContracts = {
 		},
 		botLoop: signedInMemberOnly,
 	}),
+	"workspaces.requiredReplacements": OperationContract.make("workspaces.requiredReplacements", {
+		description:
+			"List the projects and Shared bots that would lose their only Manager if this member were removed.",
+		input: aMembership,
+		output: Schema.Array(requiredReplacementSchema),
+		errors: workspaceRefusals,
+		changes: false,
+		http: {
+			kind: "offered",
+			method: "GET",
+			path: "/workspaces/:workspace/memberships/:membershipId/manager-replacements",
+		},
+		botLoop: memberRemoval,
+	}),
+	"workspaces.removeWithReplacements": OperationContract.make("workspaces.removeWithReplacements", {
+		description:
+			"Assign a replacement for every project and Shared bot losing its only Manager and remove the member in one transaction.",
+		input: Schema.Struct({
+			...aMembership.fields,
+			replacements: Schema.NonEmptyArray(managerReplacementSchema),
+		}),
+		output: membershipDepartureSchema,
+		errors: [...removalErrors, InvalidManagerReplacements],
+		changes: true,
+		http: {
+			kind: "offered",
+			method: "POST",
+			path: "/workspaces/:workspace/memberships/:membershipId/remove",
+		},
+		botLoop: memberRemoval,
+	}),
 	"workspaces.removeMembership": OperationContract.make("workspaces.removeMembership", {
 		description:
 			"Remove a member from the workspace immediately, revoke their sessions and connector sign-ins, and queue any remaining cleanup of their Personal Assistants' computers. Only the owner removes an admin, and nobody removes the owner.",
 		input: aMembership,
 		output: membershipDepartureSchema,
-		errors: [...workspaceRefusals, LastProjectManager, LastBotManager, SubscriptionInUse],
+		errors: removalErrors,
 		changes: true,
 		http: {
 			kind: "offered",
 			method: "DELETE",
 			path: "/workspaces/:workspace/memberships/:membershipId",
 		},
-		botLoop: signedInMemberOnly,
+		botLoop: memberRemoval,
 	}),
 	"workspaces.handOverOwnership": OperationContract.make("workspaces.handOverOwnership", {
 		description:

@@ -1,3 +1,4 @@
+import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { and, asc, eq, inArray, type SQL } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
 import { Effect } from "effect";
@@ -79,21 +80,16 @@ export const assistantProjectsFor = (workspaceId: string, memberId: string) =>
 			.orderBy(asc(bot.createdAt), asc(bot.id)),
 	);
 
-/**
- * The member whose membership of the workspace `membershipId` is, for an
- * operation whose input names a membership, to name and prove its member. A
- * membership's member never changes, so this needn't wait for the
- * workspace's lock. A membership the workspace doesn't have comes back as
- * itself, which is no member's id, so it proves hidden like a member who
- * isn't in the workspace.
- */
+/** A member who rejoins gets a different membership. Never fall back to a server user ID. */
 export const memberOfMembership = (workspaceId: string, membershipId: string) =>
-	isUuid(workspaceId)
-		? query((db) =>
-				db
-					.select({ memberId: membership.memberId })
-					.from(membership)
-					.where(and(eq(membership.id, membershipId), eq(membership.workspaceId, workspaceId)))
-					.limit(1),
-			).pipe(Effect.map(([found]) => found?.memberId ?? membershipId))
-		: Effect.succeed(membershipId);
+	Effect.gen(function* () {
+		if (!isUuid(workspaceId)) return yield* new ResourceHidden({ resource: "workspace" });
+		const [found] = yield* query((db) =>
+			db
+				.select({ memberId: membership.memberId })
+				.from(membership)
+				.where(and(eq(membership.id, membershipId), eq(membership.workspaceId, workspaceId))),
+		);
+		if (!found) return yield* new ResourceHidden({ resource: "membership" });
+		return found.memberId;
+	});

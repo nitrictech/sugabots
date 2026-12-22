@@ -23,26 +23,30 @@ import type { HoldsWorkspaceLock } from "./workspace-lock.ts";
  */
 
 /** A role to give a member, or their removal from the workspace. */
-export type MembershipChange =
-	| { readonly kind: "role"; readonly role: AssignableWorkspaceRole }
-	| { readonly kind: "removal" };
+type RoleChange = { readonly kind: "role"; readonly role: AssignableWorkspaceRole };
+type Removal = { readonly kind: "removal" };
+export type MembershipChange = RoleChange | Removal;
 
 /** P may make `change` to U's membership of W, which is `currentRole` now. */
-export interface CanChangeMembership<P, W, U> extends Proof<"CanChangeMembership", [P, W, U]> {
+export interface CanChangeMembership<P, W, U, Change extends MembershipChange>
+	extends Proof<"CanChangeMembership", [P, W, U]> {
 	readonly principal: Named<P, Principal>;
 	readonly workspace: Named<W, string>;
 	readonly member: Named<U, string>;
 	readonly currentRole: WorkspaceRole;
-	readonly change: MembershipChange;
+	readonly change: Change;
 	readonly actorId: string;
 }
+
+export type CanRemoveMember<P, W, U> = CanChangeMembership<P, W, U, Removal>;
+export type CanChangeRole<P, W, U> = CanChangeMembership<P, W, U, RoleChange>;
 
 /** P may invite someone to W with `role`. */
 export interface CanInvite<P, W> extends Proof<"CanInvite", [P, W]> {
 	readonly principal: Named<P, Principal>;
 	readonly workspace: Named<W, string>;
 	readonly role: AssignableWorkspaceRole;
-	/** The signed-in member inviting someone. */
+	/** The member inviting: a member signed in, or a bot's asker. */
 	readonly inviter: string;
 }
 
@@ -131,10 +135,10 @@ export function deletesWorkspace(actor: Actor): boolean {
 	return mayInWorkspace(actor, "workspace.delete");
 }
 
-export const proveCanChangeMembership = <P, W, U>(
+export const proveCanChangeMembership = <P, W, U, Change extends MembershipChange>(
 	lock: HoldsWorkspaceLock<P, W>,
 	memberId: Named<U, string>,
-	change: MembershipChange,
+	change: Change,
 ) =>
 	Effect.gen(function* () {
 		const { principal, workspace: workspaceId } = lock;
@@ -155,7 +159,7 @@ export const proveCanChangeMembership = <P, W, U>(
 			mayHandle(actor, currentRole) &&
 			(change.kind === "removal" || mayHandle(actor, change.role));
 		if (!allowed) return yield* Effect.fail(new ActionForbidden({ proof: "CanChangeMembership" }));
-		const proof: CanChangeMembership<P, W, U> = CanChangeMembershipProof.prove(
+		const proof: CanChangeMembership<P, W, U, Change> = CanChangeMembershipProof.prove(
 			[principal, workspaceId, memberId],
 			{
 				principal,

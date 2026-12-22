@@ -428,6 +428,7 @@ export function apiAnswers({ role = "admin" }: { role?: WorkspaceRole } = {}): v
 		]),
 	);
 	client.api.workspaces.changeRole.mockReturnValue(Effect.succeed(undefined));
+	client.api.workspaces.requiredReplacements.mockReturnValue(Effect.succeed([]));
 	client.api.workspaces.removeMembership.mockReturnValue(Effect.succeed({ cleanupPending: false }));
 	client.api.workspaces.leave.mockReturnValue(Effect.succeed({ cleanupPending: false }));
 	client.api.workspaces.cancelInvitation.mockReturnValue(Effect.succeed(undefined));
