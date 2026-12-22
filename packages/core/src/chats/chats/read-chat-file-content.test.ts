@@ -1,5 +1,7 @@
 import { buffer } from "node:stream/consumers";
-import { Effect, Stream } from "effect";
+import { Effect, Fiber, Stream } from "effect";
+import { TestClock } from "effect/testing";
+import JSZip from "jszip";
 import PDFDocument from "pdfkit";
 import { describe, expect, it } from "vitest";
 import { BlobStore } from "../../blob-store/blob-store.ts";
@@ -7,8 +9,6 @@ import { ChatFileStore } from "../../files/chat-file-store.ts";
 import { MAX_IMAGE_BYTES } from "../tools/images.ts";
 import { makeChatFileReader } from "./read-chat-file-content.ts";
 import { MAX_READ_CHARACTERS } from "./read-lines.ts";
-
-const readChatFileContent = Effect.runSync(makeChatFileReader);
 
 const CHAT = "0199a3a0-0000-7000-8000-000000000001";
 const FILE = "0199a3a0-0000-7000-8000-0000000000f1";
@@ -49,6 +49,7 @@ function readFrom(
 	{ file = FILE, ...input }: { file?: string; offset?: number; limit?: number; pattern?: string },
 	acceptsImages = false,
 ) {
+	const readChatFileContent = Effect.runSync(makeChatFileReader);
 	return Effect.runPromise(
 		readChatFileContent(
 			files.read({ chatId: CHAT, fileId: file }),
@@ -107,6 +108,12 @@ describe("read_chat_file", () => {
 		expect(result).toHaveProperty("lines", expect.stringMatching(/^2\t…[^\n]+$/));
 	});
 
+	it("keeps clipped lines valid for storage when an emoji straddles the cut", async () => {
+		const result = await read(`${"x".repeat(1_999)}😀 followed by text`, {});
+		if (!("lines" in result)) throw new Error("refused");
+		expect(result.lines.isWellFormed()).toBe(true);
+	});
+
 	it("stops short of the character limit as JSON escapes it, at a line it can continue from", async () => {
 		const line = '"\\\u001b'.repeat(250);
 		const text = Array.from({ length: 100 }, () => line).join("\n");
@@ -141,32 +148,153 @@ describe("read_chat_file", () => {
 		expect(await readFrom(csv, {})).toEqual({ lines: "1\tcaf�", totalLines: 1 });
 	});
 
-	it("keeps text about the PDF format readable", async () => {
-		expect(await read("%PDF notes about the format", {})).toEqual({
+	it("keeps text about the PDF format readable even without a text media type", async () => {
+		const notes = holding({
+			content: "%PDF notes about the format",
+			contentType: "application/octet-stream",
+		});
+		expect(await readFrom(notes, {})).toEqual({
 			lines: "1\t%PDF notes about the format",
 			totalLines: 1,
 		});
 	});
 
-	it("lets a text-only model read and search across the pages of a PDF", async () => {
-		const invoice = holding({
-			name: "invoice.pdf",
-			contentType: "application/pdf",
-			content: await pdf((document) => {
-				document.text("Invoice 42");
-				document.addPage().text("Total due $125");
-			}),
+	it("shares a mislabeled PDF across simultaneous reads and rechecks access for later searches", async () => {
+		const bytes = await pdf((document) =>
+			document.text("Invoice 42").addPage().text("Total due $125"),
+		);
+		const readFile = Effect.runSync(makeChatFileReader);
+		let bytesRead = 0;
+		const open = Effect.succeed({
+			id: FILE,
+			name: "invoice.bin",
+			contentType: "text/plain",
+			size: bytes.length,
+			stream: Stream.make(bytes.subarray(0, 3), bytes.subarray(3)).pipe(
+				Stream.tap((chunk) =>
+					Effect.sync(() => {
+						bytesRead += chunk.length;
+					}),
+				),
+			),
 		});
+		const textOnly = Effect.succeed(false);
+		const [first, match] = await Promise.all([
+			Effect.runPromise(readFile(open, { limit: 1 }, textOnly)),
+			Effect.runPromise(readFile(open, { pattern: "total" }, textOnly)),
+		]);
+		expect(first).toEqual({ lines: "1\tInvoice 42", totalLines: 2, continueFrom: 2 });
+		expect(match).toEqual({ lines: "2\tTotal due $125", totalLines: 2 });
+		expect(await Effect.runPromise(readFile(open, { offset: 2 }, textOnly))).toEqual(match);
+		expect(bytesRead).toBe(bytes.length);
+		const removed = new ChatFileStore.FileNotFound({ fileId: FILE });
+		expect(await Effect.runPromise(Effect.flip(readFile(removed, {}, textOnly)))).toEqual(removed);
+	});
 
-		expect(await readFrom(invoice, { limit: 1 })).toEqual({
-			lines: "1\tInvoice 42",
-			totalLines: 2,
-			continueFrom: 2,
+	it("keeps a warning about unreadable pages separate from search matches", async () => {
+		const mixed = holding({
+			contentType: "application/pdf",
+			content: await pdf((document) =>
+				document.text("Cover").addPage().rect(10, 10, 50, 50).fill(),
+			),
 		});
-		expect(await readFrom(invoice, { offset: 2, pattern: "total" })).toEqual({
-			lines: "2\tTotal due $125",
-			totalLines: 2,
+		expect(await readFrom(mixed, { pattern: "page" })).toMatchObject({
+			lines: "",
+			warning: expect.stringMatching(/page 2/i),
 		});
+	});
+
+	it("keeps Word line breaks, table rows and notes and warns about omitted headers", async () => {
+		const word = new JSZip();
+		const namespace = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+		word.file(
+			"word/document.xml",
+			`<w:document xmlns:w="${namespace}">
+			<w:body><w:p><w:r><w:t>Invoice 42</w:t><w:br/><w:t>Seattle</w:t><w:footnoteReference w:id="1"/></w:r></w:p>
+			<w:tbl><w:tr>
+				<w:tc><w:p><w:r><w:t>Total due</w:t></w:r></w:p></w:tc>
+				<w:tc><w:p><w:r><w:t>$125</w:t></w:r></w:p></w:tc>
+			</w:tr></w:tbl></w:body>
+		</w:document>`,
+		);
+		word.file(
+			"word/footnotes.xml",
+			`<w:footnotes xmlns:w="${namespace}"><w:footnote w:id="1"><w:p><w:r><w:t>Excludes tax</w:t></w:r></w:p></w:footnote></w:footnotes>`,
+		);
+		word.file(
+			"word/header1.xml",
+			`<w:hdr xmlns:w="${namespace}"><w:p><w:r><w:t>Draft</w:t></w:r></w:p></w:hdr>`,
+		);
+		const invoice = holding({
+			name: "invoice.docx",
+			contentType: "application/octet-stream",
+			content: await word.generateAsync({ type: "uint8array", compression: "DEFLATE" }),
+		});
+		expect(await readFrom(invoice, {})).toMatchObject({
+			lines: expect.stringMatching(
+				/Invoice 42\n\d+\tSeattle.*\n[\s\S]*Total due.*\$125[\s\S]*Excludes tax/,
+			),
+			warning: expect.stringMatching(/header/i),
+		});
+	});
+
+	it("suggests a fresh copy for a broken Word document", async () => {
+		const broken = holding({
+			contentType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+			content: "broken",
+		});
+		expect(await readFrom(broken, {})).toEqual({ refused: expect.stringMatching(/fresh copy/i) });
+	});
+
+	it("reads three attachments requested together", async () => {
+		const readFile = Effect.runSync(makeChatFileReader);
+		const readInvoice = async (id: string) => {
+			const bytes = await pdf((document) => document.text(id));
+			const open = Effect.succeed({
+				id,
+				name: "invoice.pdf",
+				contentType: "application/pdf",
+				size: bytes.length,
+				stream: Stream.succeed(bytes),
+			});
+			return Effect.runPromise(readFile(open, {}, Effect.succeed(false)));
+		};
+		const invoices = ["first", "second", "third"];
+		expect(await Promise.all(invoices.map(readInvoice))).toEqual(
+			invoices.map((id) => ({ lines: `1\t${id}`, totalLines: 1 })),
+		);
+	});
+
+	it("bounds time spent waiting on a slow document without penalizing text files", async () => {
+		const results = await Effect.runPromise(
+			Effect.gen(function* () {
+				const readFile = yield* makeChatFileReader;
+				const slowFile = (contentType: string) => {
+					const stream = Stream.concat(
+						Stream.succeed(Buffer.from("Start of file ")),
+						Stream.fromEffect(Effect.delay(Effect.succeed(Buffer.from("end")), "16 seconds")),
+					);
+					const open = Effect.succeed({
+						id: contentType,
+						name: "example",
+						contentType,
+						size: 17,
+						stream,
+					});
+					return readFile(open, {}, Effect.succeed(false));
+				};
+				const requests = Effect.all([slowFile("application/pdf"), slowFile("text/plain")], {
+					concurrency: "unbounded",
+				});
+				const pending = yield* Effect.forkChild(requests.pipe(Effect.timeout("20 seconds")));
+				yield* TestClock.adjust("21 seconds");
+				return yield* Fiber.join(pending);
+			}).pipe(Effect.provide(TestClock.layer())),
+		);
+		expect(results).toEqual([
+			{ refused: expect.stringMatching(/try again/i) },
+			{ lines: "1\tStart of file end", totalLines: 1 },
+		]);
 	});
 
 	it("suggests a searchable copy for a PDF with no selectable text", async () => {

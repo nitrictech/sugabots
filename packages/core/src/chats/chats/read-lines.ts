@@ -1,22 +1,19 @@
-import type { OutputOf } from "@sugabots/contracts/operations";
+import type { InputOf, OutputOf } from "@sugabots/contracts/operations";
+import { CHAT_FILE_READ_DEFAULT_LINES } from "@sugabots/contracts/operations/chat-reads";
 
 const MAX_LINE_CHARACTERS = 2_000;
 export const MAX_READ_CHARACTERS = 40_000;
 
-export interface LineRequest {
-	offset: number;
-	limit: number;
-	pattern: string | undefined;
-}
+export type LineRequest = Omit<InputOf<"chats.readChatFile">, "file" | "chat">;
 
 /**
- * Up to `limit` of `text`'s lines from `offset`, numbered, or only those
- * containing `pattern`, stopping short at `MAX_READ_CHARACTERS` of JSON.
+ * readLines numbers lines from offset and includes only matches when given a pattern.
+ * The JSON for the returned lines fits in MAX_READ_CHARACTERS.
  */
 export function readLines(
 	text: string,
-	{ offset, limit, pattern }: LineRequest,
-): OutputOf<"chats.readChatFile"> {
+	{ offset = 1, limit = CHAT_FILE_READ_DEFAULT_LINES, pattern }: LineRequest,
+): Exclude<OutputOf<"chats.readChatFile">, { images: unknown }> {
 	const lines = splitLines(text);
 	if (offset > lines.length) {
 		return { refused: `The file has ${lines.length} lines, so there is no line ${offset}.` };
@@ -42,7 +39,7 @@ export function readLines(
 	return { lines: read.join("\n"), totalLines: lines.length };
 }
 
-/** Lines as an editor numbers them: a final newline ends the last line rather than starting another. */
+/** splitLines treats a final newline as the end of the last line. */
 export function splitLines(text: string): string[] {
 	if (text === "") return [];
 	const lines = text.split(/\r?\n/);
@@ -58,5 +55,7 @@ function clip(line: string, match: RegExpExecArray | null | undefined): string {
 	}
 	const end = start + MAX_LINE_CHARACTERS;
 	const remaining = line.length - end;
-	return `${start ? "…" : ""}${line.slice(start, end)}${remaining ? `… (${remaining} more characters)` : ""}`;
+	// Either edge of the excerpt can split a surrogate pair, which jsonb rejects.
+	const excerpt = line.slice(start, end).toWellFormed();
+	return `${start ? "…" : ""}${excerpt}${remaining ? `… (${remaining} more characters)` : ""}`;
 }
