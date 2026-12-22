@@ -3,9 +3,9 @@ title: Quickstart
 description: Run Sugabots on your own computer with one command.
 ---
 
-This guide runs Sugabots and its PostgreSQL database in Docker on your own
-computer, with nothing else to install. It's the quickest way to try Sugabots
-by yourself.
+This starts a new Sugabots installation in one Docker container. The web
+app, API and SQLite storage run together. You can also
+[host it on Cloudflare](/docs/deploy-on-cloudflare).
 
 <Tip title="Setting it up for a team?">
 
@@ -42,13 +42,11 @@ docker compose version
    irm https://sugabots.ai/install.ps1 | iex
    ```
 
-   This makes a `sugabots` folder in the current directory and puts two files
-   in it: [`compose.yml`](https://sugabots.ai/compose.yml), which runs
-   Sugabots and its database, and `.env`, with two freshly made secret keys.
-   Then it starts both, and waits until Sugabots answers. The first start
-   downloads the images, so give it a minute.
-
-   Running it again is safe: it keeps the files that are already there.
+   The installer makes a `sugabots` folder, downloads
+   [`compose.yml`](https://sugabots.ai/compose.yml), creates two secret keys
+   in `.env`, and waits for the container to answer. Running it again keeps
+   those files. Use a new installation for this version. It cannot open data
+   from the earlier database server.
 
 2. Say hello
 
@@ -76,8 +74,7 @@ verification and password-reset links. Keep these logs private and
 Back it up, and keep it private. Losing `SECRETS_ENCRYPTION_KEY` makes every
 saved API key unreadable. Changing `BETTER_AUTH_SECRET` signs everybody out.
 
-If your `.env` still uses `CREDENTIALS_ENCRYPTION_KEY`, see how to
-[rename it while keeping the same key](/docs/deploy-with-docker#updating).
+Back up the [data volume](/docs/deploy-with-docker#backups) as well.
 
 </Careful>
 
@@ -89,14 +86,10 @@ If your `.env` still uses `CREDENTIALS_ENCRYPTION_KEY`, see how to
 | API              | http://localhost:3000/api          |
 | API health check | http://localhost:3000/api/health   |
 
-Docker publishes port 3000 on all network interfaces. For access from this
-computer only, change the port mapping in `compose.yml` to
-`127.0.0.1:3000:3000` and run `docker compose up -d`.
-
-The web app and the API share one address: the API answers under `/api`. Your
-data lives in the `sugabots_postgres_data` Docker volume, so it survives
-restarts. In the `sugabots` folder, `docker compose down` stops Sugabots and
-`docker compose up -d` starts it again.
+The app and API are available on this computer only. Your data lives on
+the volume mounted at `/data` and survives a restart. In the `sugabots`
+folder, `docker compose down` stops Sugabots and `docker compose up -d`
+starts it again.
 
 To change a setting, add it under `environment` in `compose.yml` and run
 `docker compose up -d`. The [configuration reference](/docs/configuration) lists
@@ -106,7 +99,7 @@ the settings.
 
 `docker compose logs sugabots` shows what Sugabots printed as it started. If
 another program already uses port 3000, open `compose.yml`, change the first
-`3000` in `3000:3000` and the port in `PUBLIC_URL` to a free one, and
+`3000` in `127.0.0.1:3000:3000` and the port in `PUBLIC_URL` to a free one, and
 run `docker compose up -d`.
 
 </Tip>

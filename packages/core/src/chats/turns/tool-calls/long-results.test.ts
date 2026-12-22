@@ -2,6 +2,7 @@ import type { OutputOf } from "@sugabots/contracts/operations";
 import { Effect, Stream } from "effect";
 import { describe, expect, it } from "vitest";
 import type { ChatFileStore } from "../../../files/chat-file-store.ts";
+import { extractDocumentText } from "../../../files/exports/extract-document-text.ts";
 import { makeDocumentReader } from "../../chats/document-text.ts";
 import { readChatFileContent } from "../../chats/read-chat-file-content.ts";
 import { forModel, type LongResult, type ResultFiles } from "./long-results.ts";
@@ -41,7 +42,7 @@ async function readOn(file: { text: string; contentType: string }) {
 	for (let offset: number | undefined = 1; offset !== undefined; ) {
 		const page: OutputOf<"chats.readChatFile"> = await Effect.runPromise(
 			Effect.scoped(
-				Effect.flatMap(makeDocumentReader, (readDocument) =>
+				Effect.flatMap(makeDocumentReader(extractDocumentText), (readDocument) =>
 					readChatFileContent(readDocument, open, { offset }, Effect.succeed(false)),
 				),
 			),

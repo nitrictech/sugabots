@@ -21,7 +21,7 @@ interface DepartingMember {
  */
 export interface Interface {
 	/**
-	 * For a member going from the workspace, under its membership lock in the
+	 * For a member going from the workspace, in the
 	 * transaction that takes their membership away. Signs out their model
 	 * subscriptions and connectors, and forgets
 	 * the GitHub apps they installed on their own GitHub account, so each

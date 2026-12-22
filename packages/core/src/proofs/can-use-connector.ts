@@ -4,7 +4,7 @@ import {
 	connectorToolWritesOrDeletes,
 } from "@sugabots/contracts";
 import { ActionForbidden, BotCannotReach, ResourceHidden } from "@sugabots/contracts/errors/proofs";
-import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
+import { and, eq, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { Effect, Result } from "effect";
 import { type Executor, query } from "../database/database.ts";
 import {
@@ -15,6 +15,7 @@ import {
 	project,
 	turn,
 } from "../database/schema.ts";
+import { among } from "../database/sql.ts";
 import { isUuid } from "../ids/ids.ts";
 import type { Principal } from "../principal.ts";
 import { toolsOf } from "../providers/connectors/connector-store.ts";
@@ -82,10 +83,14 @@ const connectorToolSettings = {
 };
 
 /** The executing bot, chat and connector must all belong to this placement. */
-function grantedHere(botId: string | import("drizzle-orm").SQLWrapper) {
+function grantedHere(botId: string | SQLWrapper) {
 	return sql<boolean>`${placedChat.projectId} = ${connector.projectId} and exists (
- select 1 from ${connectorGrant} g where g.project_id=${connector.projectId}
- and g.bot_id=${botId} and g.connector_id=${connector.id} and g.address_revision=${connector.addressRevision})`;
+		select 1 from ${connectorGrant} as granted
+		where granted.project_id = ${connector.projectId}
+			and granted.bot_id = ${botId}
+			and granted.connector_id = ${connector.id}
+			and granted.address_revision = ${connector.addressRevision}
+	)`.mapWith(Boolean);
 }
 
 function enabledConnectorRows(db: Executor, acting: Principal, selected: SQL | undefined) {
@@ -256,7 +261,7 @@ export const discoverConnectorRevisions = Effect.fn("Connector.discoverRevisions
 			and(
 				eq(connector.workspaceId, workspaceId),
 				eq(connector.projectId, projectId),
-				inArray(connector.id, candidates),
+				among(connector.id, candidates),
 			),
 		),
 	);

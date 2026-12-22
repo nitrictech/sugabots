@@ -17,7 +17,7 @@ import {
 	closeDatabase,
 	onDatabase,
 	type Promised,
-	servedOnPostgres,
+	servedOnDatabase,
 } from "../../database/testing.ts";
 import {
 	addTestMemberships,
@@ -38,11 +38,11 @@ const ALSO_OFFERED = "also-offered-model";
 
 /**
  * A workspace's bots, through the bots operations as a member signed in calls
- * them, against Postgres: what the `Bots` service and its store do with what
+ * them: what the `Bots` service and its store do with what
  * each is asked. Which principal may call each is the table in
  * `operations/bots/bots.test.ts`.
  */
-describe.skipIf(!process.env.DATABASE_URL)("administering bots", () => {
+describe("administering bots", () => {
 	let bots: Promised<BotStore.Interface>;
 	let starterBots: Promised<StarterBots.Interface>;
 	let callOperation: CallOperation;
@@ -53,8 +53,8 @@ describe.skipIf(!process.env.DATABASE_URL)("administering bots", () => {
 	let creatorId: string;
 
 	beforeAll(async () => {
-		bots = await servedOnPostgres(BotStore.Service, BotStore.layer);
-		starterBots = await servedOnPostgres(StarterBots.Service, StarterBots.layer);
+		bots = await servedOnDatabase(BotStore.Service, BotStore.layer);
+		starterBots = await servedOnDatabase(StarterBots.Service, StarterBots.layer);
 		callOperation = await servedOperations();
 		const signedIn = principals(await authenticators());
 		signIn = (memberId) => signedIn.member(memberId);

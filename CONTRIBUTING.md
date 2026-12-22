@@ -2,23 +2,24 @@
 
 ## Run from source
 
-This runs PostgreSQL in Docker and the web app and API directly on your
-machine. The application is a React web app, an API built on Effect's HttpApi, and PostgreSQL.
+The React web app runs in Vite. Standalone workerd runs the same Durable Objects
+as Cloudflare. One directory owns accounts and sessions. Each workspace has its
+own SQLite database, Effect workflows and alarm. Bun installs the pinned binary.
+Local development needs neither a Cloudflare account nor a database server.
 
 ### 1. Install the prerequisites
 
 You need:
 
-- [Node.js](https://nodejs.org/) 26 or newer; `.nvmrc` contains the expected version
+- [Node.js](https://nodejs.org/) 26 or newer (see `.nvmrc`)
 - [Bun](https://bun.sh/) 1.4.2 or newer
-- [Docker](https://docs.docker.com/get-docker/) with Docker Compose
+- [Docker](https://docs.docker.com/get-docker/) with Compose for the optional container checks or OpenSandbox
 
 Check that they are available:
 
 ```sh
 node --version
 bun --version
-docker compose version
 ```
 
 ### 2. Install dependencies
@@ -36,43 +37,13 @@ Create your local environment file:
 cp .env.example .env
 ```
 
-Open `.env` and replace both development keys before storing any provider
-credentials:
+Local data goes in `data/development`. On first start, the server generates
+separate signing and encryption keys in that directory unless you set them
+in the environment. Keep both keys private. Losing `SECRETS_ENCRYPTION_KEY`
+makes saved provider credentials unreadable. Changing `BETTER_AUTH_SECRET`
+signs everyone out.
 
-```dotenv
-BETTER_AUTH_SECRET=<output of openssl rand -base64 32>
-SECRETS_ENCRYPTION_KEY=<output of another openssl rand -base64 32>
-```
-
-Generate each value separately:
-
-```sh
-openssl rand -base64 32
-```
-
-The remaining defaults are ready for a localhost installation. Keep `.env`
-private and backed up. Losing `SECRETS_ENCRYPTION_KEY` makes saved
-credentials unreadable; changing `BETTER_AUTH_SECRET` signs everyone
-out.
-
-### 4. Start PostgreSQL
-
-```sh
-docker compose up -d
-docker compose ps
-```
-
-Wait for `postgres` to report `healthy`, then create the database schema:
-
-```sh
-bun run db:migrate
-```
-
-PostgreSQL stores its data in the `sugabots_postgres_data` Docker volume, so
-restarting or recreating the container keeps your data. To start fresh, see
-[Reset a database](#reset-a-database).
-
-### 5. Start Sugabots
+### 4. Start Sugabots
 
 ```sh
 bun run dev
@@ -95,14 +66,12 @@ The local services are:
 | Web app          | <https://sugabots.localhost>                |
 | API              | <https://sugabots.localhost/api>            |
 | API health check | <https://sugabots.localhost/api/health>     |
-| PostgreSQL       | `localhost:5436`                            |
 
 The API answers under `/api` of the address the web app is served from. In
-development Vite serves the app and proxies `/api` to the API process; in a
-deployment the API serves the built app itself. Either way the browser sees
-one origin and nothing about the installation's address is built into the
-app. Hosting the web app on an origin of its own is still supported: see
-`WEB_APP_URL` and `VITE_API_URL` in `.env.example`.
+development Vite proxies API requests through Portless. For production the
+gateway serves the web build from Workers Static Assets or a read-only workerd
+disk service. See `WEB_APP_URL` and `VITE_API_URL` in `.env.example` for
+separate origins.
 
 Portless gives the app stable local names, HTTPS, and HTTP/2. Use these commands
 to inspect or troubleshoot it:
@@ -112,85 +81,29 @@ bunx portless list
 bunx portless doctor
 ```
 
-### Run it again
+### Development data
 
-After the first setup:
+Press `Ctrl-C` to stop both services. Run `bun run dev` to open the same
+installation again. An empty directory gets a schema automatically. To start
+a separate installation, set `SUGABOTS_DATA_DIR` to a fresh private local
+directory before starting the server. Only one process may use a directory.
 
-```sh
-docker compose up -d
-bun run db:migrate
-bun run dev
-```
-
-Press `Ctrl-C` to stop the web app and API. Stop PostgreSQL separately with:
-
-```sh
-docker compose stop
-```
-
-### Update an installation
-
-Stop every copy of Sugabots and back up the database, keys and any file
-volume together. Keep the encryption key to read saved credentials and the
-signing key to keep sessions. Back up work on provider computers separately.
-
-Run migrations once before starting the new servers. The migration that
-renames `member` to `user` changes table and column names that older servers
-still query. If your version predates projects, also follow
-[Upgrading to projects](https://sugabots.ai/docs/upgrading-to-projects).
-
-Update API clients with the server and reload open browser tabs. The HTTP API
-now sends and accepts `member` for the workspace role previously called `editor`.
-The database still stores `editor` for that role.
-
-For a local installation, run:
-
-```sh
-git pull --ff-only
-bun install
-docker compose up -d
-bun run db:migrate
-bun run dev
-```
-
-If your `.env` uses `CREDENTIALS_ENCRYPTION_KEY`, rename it to
-`SECRETS_ENCRYPTION_KEY` and keep its value so the server can still read saved
-secrets. The old name still works during the upgrade.
-
-### Reset a database
-
-Stop Sugabots or the tests before resetting the database they use. Only reset the
-database named in the settings for the environment you want to clear.
-`DATABASE_URL` names the development database. `TEST_DATABASE_URL` names the
-test template database. When it is unset, the template uses the
-`DATABASE_URL` database name with `_test` appended. Test workers use their own
-numbered copies.
-
-For example, with the local Compose defaults, reset the development database
-named `sugabots` and apply the migrations again:
-
-```sh
-docker compose exec -T postgres dropdb -U sugabots sugabots
-docker compose exec -T postgres createdb -U sugabots sugabots
-bun run db:migrate
-```
-
-To reset the default test template only, drop `sugabots_test` and let the
-next test run recreate it:
-
-```sh
-docker compose exec -T postgres dropdb -U sugabots sugabots_test
-```
+Run `bun run db:seed` or `bun run db:seed:showcase` from another terminal with
+the development server running. They use its private loopback command socket.
+The production build excludes both the socket and the demo code. Tests use
+disposable SQLite stores, with standalone workerd for runtime integration tests.
 
 ### Build the Docker image
 
-The `Dockerfile` at the repository root builds the image the
-[deploy guide](https://sugabots.ai/docs/deploy-with-docker) runs: the API,
-serving the built web app at every path outside `/api`.
-
 ```sh
-docker build -t sugabots .
+docker compose up --build -d
 ```
+
+This builds the [single-host distribution](packages/docs/content/deploy-with-docker.mdx)
+and opens it on <http://localhost:3000> with a separate named volume. Set
+`SUGABOTS_PORT` if that port is in use. To test the image on a disposable volume
+without starting a persistent installation, use `docker build -t sugabots .`
+and `node scripts/test-docker.mjs sugabots`.
 
 ## Commands
 
@@ -200,7 +113,12 @@ Useful project commands:
 bun run check           # lint, typecheck, and test
 bun run build           # build all packages
 bun run format          # apply Biome formatting fixes
-bun run db:studio       # inspect the database with Drizzle Studio
+bun run build:app       # web assets and the three production Worker bundles
+bun run test:workerd    # exercise that build on standalone workerd
+bun run measure:workerd # measure SQLite reads, writes and storage on a local example
+bun run measure:workerd --parallel 8 # eight simultaneous chats in one workspace
+bun run measure:workerd --parallel 8 --workspaces 8 # one chat per workspace
+bun run check:cloudflare # verify Wrangler configurations and run them locally
 bun run build:computer  # build the computer image, as sugabots-computer:dev
 ```
 
@@ -210,37 +128,18 @@ while it disagrees with the API. After changing the API on purpose, such as
 adding or moving an operation's endpoint, write it again with
 `bun run test --project contracts -u` and review its diff.
 
-`bun run db:compare-migrations <revision>` checks that the migrations after
-`main`'s newest upgrade a database the same way as the ones at a git revision.
-It runs both sets on copies of a database at `main`'s schema, one holding an
-installation's rows and one empty, then compares the copies' schemas and rows.
-Run it after changing a migration that's already been reviewed, such as when
-squashing migrations.
-
-The squashed migration `20261125093952_bots_projects_and_chats` was edited
-after it was first applied. A database that already ran it doesn't run it
-again, so any development, preview or test database built from an earlier copy
-of the branch keeps the old schema. Drop it and make it again. For the local
-development database and the test template (`sugabots_test`, or the database
-your `TEST_DATABASE_URL` names):
-
-```sh
-docker compose exec postgres dropdb -U sugabots --force sugabots
-docker compose exec postgres dropdb -U sugabots --force sugabots_test
-docker compose exec postgres createdb -U sugabots sugabots
-bun run db:migrate
-```
-
-The next test run makes and migrates the test template again.
+The [Cloudflare guide](cloudflare/README.md) covers deployment, limits and
+recovery. The new SQLite schema is for fresh installations. Before changing
+a released schema, bump the version, add a transactional upgrade, and test a
+restore with the pinned runtime. An incompatible version fails at startup.
 
 Computers are made from the published image their tag names on its registry,
 so a local build under the published name is never used. To try one, set the
 OpenSandbox provider's image to `sugabots-computer:dev` in the workspace's
 settings. Projects' computers move to it once idle.
 
-The API exports traces and logs to any OTLP/HTTP collector set by the tracing
-lines in `.env` (see `.env.example`). For local development,
-[motel](https://github.com/kitlangton/motel#readme) is one easy option.
+For optional OTLP exports use an HTTPS collector reachable from the app's
+public network binding. See `.env.example`.
 
 ## Project layout
 
@@ -248,10 +147,10 @@ lines in `.env` (see `.env.example`). For local development,
 | -------------------- | ------------------------------------------------------------------------------ |
 | `packages/errors`    | `DomainError`, user text, and what of a failure may leave the system           |
 | `packages/contracts` | Portable API schemas and shared wire types                                     |
-| `packages/core`      | Domain services, database schema and migrations, and the durable workflows     |
+| `packages/core`      | Domain services, SQLite schema, and the durable workflows     |
 | `packages/bot-loop`  | The bot loop: the turn workflow and its steps, recording through operations     |
 | `packages/server`    | HTTP API, authentication, configuration, and process composition               |
-| `packages/workflow`  | The workflow engine (single-runner on Postgres) and activities                 |
+| `packages/workflow`  | SQLite workflow engine and activities                 |
 | `packages/sdk`       | Typed API, authentication, and reconnecting SSE client                         |
 | `packages/web`       | React and Vite web app                                                         |
 | `packages/docs`      | The docs pages, which the website publishes and bots read                      |

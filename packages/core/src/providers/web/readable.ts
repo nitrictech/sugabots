@@ -47,7 +47,13 @@ export function readablePage(html: string, url: string): ReadablePage {
 	const article = isProbablyReaderable(readable) ? new Readability(readable).parse() : null;
 	const title = firstLine(article?.title ?? document.title) || null;
 	const content = article?.content ?? wholePage(document);
-	const markdown = turndown.turndown(content).trim();
+	// Handed a node, not the string: turndown parses a string with the global `document`, which a Worker has none of.
+	const { document: contentDocument } = parseHTML(
+		`<!doctype html><html><body>${content}</body></html>`,
+	);
+	const markdown = turndown
+		.turndown(contentDocument.body as unknown as Parameters<typeof turndown.turndown>[0])
+		.trim();
 	return { title, markdown: tidy(markdown) };
 }
 

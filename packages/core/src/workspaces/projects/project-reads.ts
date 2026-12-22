@@ -1,5 +1,5 @@
 import { canBeManager, type MemberParticipant, type ProjectMember } from "@sugabots/contracts";
-import { and, asc, count, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, count, eq, isNull, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { isSoleProjectManager, membersReachingProject } from "../../authorization/access.ts";
 import { memberColumns, toMember } from "../../chats/store/participants.ts";
@@ -12,6 +12,7 @@ import {
 	projectMember,
 	user,
 } from "../../database/schema.ts";
+import { among } from "../../database/sql.ts";
 import { isUuid } from "../../ids/ids.ts";
 import { actorOf, type MemberPlace } from "../../proofs/facts.ts";
 import { membershipOf } from "../membership/member-reads.ts";
@@ -101,7 +102,7 @@ const projectHeadcounts = (projectIds: readonly string[]) =>
 				.select({ projectId: projectMember.projectId, count: count() })
 				.from(projectMember)
 				.innerJoin(membership, membershipOf(projectMember.workspaceId, projectMember.memberId))
-				.where(inArray(projectMember.projectId, [...projectIds]))
+				.where(among(projectMember.projectId, projectIds))
 				.groupBy(projectMember.projectId),
 		);
 		const bots = yield* query((db) =>
@@ -109,7 +110,7 @@ const projectHeadcounts = (projectIds: readonly string[]) =>
 				.select({ projectId: projectBot.projectId, count: count() })
 				.from(projectBot)
 				.innerJoin(bot, eq(bot.id, projectBot.botId))
-				.where(and(inArray(projectBot.projectId, [...projectIds]), isNull(bot.systemBotKey)))
+				.where(and(among(projectBot.projectId, projectIds), isNull(bot.systemBotKey)))
 				.groupBy(projectBot.projectId),
 		);
 		const memberCounts = new Map(members.map((row) => [row.projectId, row.count]));

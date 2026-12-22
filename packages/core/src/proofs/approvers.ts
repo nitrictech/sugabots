@@ -9,7 +9,7 @@
  */
 
 import type { WorkspaceRole } from "@sugabots/contracts";
-import { inArray, type SQL, type SQLWrapper, sql } from "drizzle-orm";
+import { type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import type { TurnFacts } from "../authentication/turn-facts.ts";
 import { isBotMember, reachesChatFor } from "../authorization/access.ts";
@@ -26,7 +26,7 @@ import {
 	turn,
 	workspace,
 } from "../database/schema.ts";
-import { outerColumn } from "../database/sql.ts";
+import { among, outerColumn } from "../database/sql.ts";
 import {
 	actorOf,
 	type MemberPlace,
@@ -99,7 +99,8 @@ export function approvedCalls(standing: ApproverStanding, candidates: SQLWrapper
 		sql`pending_calls.approval_computer_project_id`,
 		sql`pending_calls.write_or_delete`,
 	);
-	return sql`with pending_calls as (${candidates})
+	// A query builder adds parentheses around its SELECT. SQLite requires a SELECT at the top level of a CTE.
+	return sql`with pending_calls as (select * from (${candidates}))
  select pending_calls.id from pending_calls
  inner join ${turn} as approver_turn on approver_turn.id=pending_calls.turn_id
  ${approverTurnRelations} where ${permitted}`;
@@ -161,7 +162,7 @@ export const approverStandingWhere = (
 			managedProjects: computerProjectId
 				? yield* managedComputerProjects(db, memberId, computerProjectId)
 				: [],
-			reachesChat: () => sql<boolean>`${reachesChat}::boolean`,
+			reachesChat: () => sql<boolean>`${Number(reachesChat)}`,
 		};
 		return { standing, reachesChat };
 	});
@@ -193,22 +194,21 @@ export const approverFacts = (
 		const { standing, reachesChat } = yield* query((db) =>
 			approverStandingAt(db, memberId, facts, computerProjectId),
 		);
-		const rule = approverRule(sql<boolean>`${computerProjectId !== undefined}::boolean`);
+		const rule = approverRule(sql<boolean>`${Number(computerProjectId !== undefined)}`);
 		const [decided] = yield* query((db) =>
-			db.execute<{ rule: ApproverRule; approver: boolean }>(
+			db.all<{ rule: ApproverRule; approver: number }>(
 				sql`select ${rule} as rule, coalesce(${approvalDecision(
 					standing,
 					rule,
-					computerProjectId ? sql`${computerProjectId}::uuid` : undefined,
-					sql`${writeOrDelete}::boolean`,
+					computerProjectId ? sql`${computerProjectId}` : undefined,
+					sql`${Number(writeOrDelete)}`,
 				)}, false) as approver
-					${fromApproverTurn(sql`${facts.turn}::uuid`)}`,
-				"objects",
+					${fromApproverTurn(sql`${facts.turn}`)}`,
 			),
 		);
 		return {
 			rule: decided?.rule ?? "asker",
-			approver: decided?.approver ?? false,
+			approver: decided?.approver === 1,
 			reachesChat,
 		};
 	});
@@ -227,19 +227,23 @@ export const approvalAudience = Effect.fn("Approvers.approvalAudience")(function
 	const rule = approverRule(asksToChangeComputer(sql`candidates.tool`));
 	const reachesChat = reachesChatFor(APPROVER_CHAT, member);
 	type Call = Pick<typeof toolCall.$inferSelect, "id" | "tool" | "input" | "executionInput">;
-	const rows = yield* db.execute<
-		Call & {
-			memberId: string;
-			role: WorkspaceRole;
-			rule: ApproverRule;
-			reachesChat: boolean;
-			computerBot: ProjectFacts["defaultOf"];
-			personalMemberId: string | null;
-			computerProjectRole: MemberPlace["projectRole"];
-		}
-	>(
+	// A raw query's columns come back as SQLite stores them, booleans as 0 or 1
+	// and JSON as text, and are decoded below.
+	const storedRows = yield* db.all<{
+		id: string;
+		tool: string;
+		input: string;
+		executionInput: string | null;
+		memberId: string;
+		role: WorkspaceRole;
+		rule: ApproverRule;
+		reachesChat: number;
+		computerBot: string | null;
+		personalMemberId: string | null;
+		computerProjectRole: MemberPlace["projectRole"];
+	}>(
 		sql`with candidates as (
-			select * from ${toolCall} where ${inArray(toolCall.id, callIds)}
+			select * from ${toolCall} where ${among(toolCall.id, callIds)}
 		)
 		select ${member} as "memberId", audience.role, ${rule} as rule, ${reachesChat} as "reachesChat",
 			${selectBotFacts(sql`computer_bot`, member)} as "computerBot",
@@ -252,15 +256,11 @@ export const approvalAudience = Effect.fn("Approvers.approvalAudience")(function
 		from candidates
 		inner join ${turn} as approver_turn on approver_turn.id = candidates.turn_id
 		inner join ${bot} as approver_bot on approver_bot.id = approver_turn.bot_id
-		inner join lateral (
-			select id, kind, root_chat_id, project_id, workspace_id from ${placedChat}
-			where id = approver_turn.chat_id
-			limit 1
-		) as approver_chat on true
+		inner join ${placedChat} as approver_chat on approver_chat.id = approver_turn.chat_id
 		inner join ${workspace} as audience_workspace on audience_workspace.id = approver_chat.workspace_id
 			and not audience_workspace.deleting
 		inner join ${membership} as audience on audience.workspace_id = audience_workspace.id and not audience.leaving
-			${recipientId === undefined ? sql`` : sql`and audience.user_id = ${recipientId}::uuid`}
+			${recipientId === undefined ? sql`` : sql`and audience.user_id = ${recipientId}`}
 		left join ${automationRun} as approver_run on approver_run.chat_id = approver_turn.chat_id
 		left join ${project} as computer_project on computer_project.id = candidates.approval_computer_project_id
 			and computer_project.workspace_id = audience_workspace.id and not computer_project.deleting
@@ -272,8 +272,14 @@ export const approvalAudience = Effect.fn("Approvers.approvalAudience")(function
 			reachesChat,
 		})}
 		order by candidates.started_at, candidates.id`,
-		"objects",
 	);
+	const rows = storedRows.map((row) => ({
+		...row,
+		input: JSON.parse(row.input),
+		executionInput: row.executionInput === null ? null : JSON.parse(row.executionInput),
+		reachesChat: row.reachesChat === 1,
+		computerBot: parseBotFacts(row.computerBot),
+	}));
 	const audience = new Map<string, { memberId: string; reachesChat: boolean; calls: Call[] }>();
 	for (const {
 		memberId,
@@ -302,8 +308,12 @@ export const approvalAudience = Effect.fn("Approvers.approvalAudience")(function
 	return Array.from(audience.values());
 });
 
+function parseBotFacts(stored: string | null): ProjectFacts["defaultOf"] {
+	return stored === null ? null : JSON.parse(stored);
+}
+
 function selectBotFacts(bot: SQL, member: SQL): SQL {
-	return sql`case when ${bot}.id is not null then json_build_object(
+	return sql`case when ${bot}.id is not null then json_object(
 		'id', ${bot}.id,
 		'visibility', ${bot}.visibility,
 		'createdById', ${bot}.created_by_id,
@@ -338,10 +348,10 @@ function approvalDecision(
 	writeOrDelete: SQL = sql`exists(select 1 from ${toolCall} pending where pending.turn_id=approver_turn.id and pending.approval_status='pending' and pending.write_or_delete)`,
 ): SQL<boolean> {
 	return decidesByRule(rule, {
-		member: sql`${standing.member}::uuid`,
+		member: sql`${standing.member}`,
 		writeOrDelete,
 		managesComputer: computerProjectId
-			? isOneOf(sql`${outerColumn(computerProjectId)}`, standing.managedProjects)
+			? among(computerProjectId, standing.managedProjects)
 			: sql<boolean>`false`,
 		reachesChat: standing.reachesChat(APPROVER_CHAT),
 	});
@@ -379,13 +389,4 @@ function fromApproverTurn(turnId: SQLWrapper): SQL {
 	return sql`from ${turn} as approver_turn
 		${approverTurnRelations}
 		where approver_turn.id = ${outerColumn(turnId)}`;
-}
-
-/** SQL for whether `column` is one of `ids`: `false` for none, as `in ()` is not valid SQL. */
-function isOneOf(column: SQL, ids: readonly string[]): SQL<boolean> {
-	if (ids.length === 0) return sql<boolean>`false`;
-	return sql<boolean>`${column} in (${sql.join(
-		ids.map((id) => sql`${id}::uuid`),
-		sql`, `,
-	)})`;
 }

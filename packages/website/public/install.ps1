@@ -17,7 +17,7 @@
 	$installDir = "sugabots"
 	$appUrl = "http://localhost:3000"
 	$healthUrl = "$appUrl/api/health"
-	# How long to wait for the first start, which downloads images and migrates the database.
+	# How long to wait for the first start, including the image download and storage setup.
 	$startupTimeoutSeconds = 120
 
 	# 32 random bytes, base64-encoded, as `openssl rand -base64 32` prints them.
@@ -40,6 +40,12 @@
 	Push-Location $installDir
 	try {
 		if (Test-Path compose.yml) {
+			if (Select-String -LiteralPath compose.yml -Pattern 'DATABASE_URL|postgres:' -Quiet) {
+				throw "This directory uses a previous database layout. Keep it intact and choose a new installation directory."
+			}
+			if (-not (Test-Path .env)) {
+				throw "Existing installation with no .env. Restore its original keys before starting."
+			}
 			Write-Host "Keeping the existing $installDir\compose.yml"
 		} else {
 			Invoke-WebRequest -UseBasicParsing -Uri $composeUrl -OutFile compose.yml

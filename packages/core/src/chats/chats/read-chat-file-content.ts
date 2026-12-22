@@ -66,7 +66,7 @@ export const readChatFileContent = <R>(
 				: result;
 		}
 		if (declaredText(found.contentType)) {
-			// PostgreSQL rejects NUL characters in stored tool results.
+			// NUL can truncate a line when SQLite reads the saved result.
 			const text = new TextDecoder().decode(yield* wholeFile).replaceAll("\0", "");
 			return readLines(text, {
 				offset: offset ?? 1,

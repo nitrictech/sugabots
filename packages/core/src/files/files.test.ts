@@ -2,7 +2,7 @@ import { MAX_FILE_CONTENT_CHARACTERS } from "@sugabots/contracts";
 import { deckFromHtml, htmlOfDeck } from "@sugabots/contracts/deck-html";
 import { ApprovalRefused } from "@sugabots/contracts/errors/proofs";
 import type { InputOf } from "@sugabots/contracts/operations";
-import { eq, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { Effect, Layer, Stream } from "effect";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { seedMessage, seedTurnAnswering } from "../authentication/seed.test-support.ts";
@@ -22,7 +22,8 @@ import {
 	projectMember,
 	toolCall,
 } from "../database/schema.ts";
-import { closeDatabase, holdTransaction, onDatabase, runOnPostgres } from "../database/testing.ts";
+import { traceStorage } from "../database/sqlite.test-support.ts";
+import { closeDatabase, onDatabase, runOnDatabase } from "../database/testing.ts";
 import { createWorkspaceFixture } from "../database/workspace.test-support.ts";
 import { asMember } from "../operations/chats/testing.ts";
 import type { Operations } from "../operations/registry.ts";
@@ -33,7 +34,7 @@ import { ChatFileStore } from "./chat-file-store.ts";
 import { Files } from "./files.ts";
 import { readHtml } from "./live-documents/html-reader.ts";
 
-describe.skipIf(!process.env.DATABASE_URL)("files, against Postgres", () => {
+describe("files", () => {
 	let by: { chatId: string; botId: string };
 	let editorId: string;
 	let outsiderId: string;
@@ -55,10 +56,10 @@ describe.skipIf(!process.env.DATABASE_URL)("files, against Postgres", () => {
 	const filesAs = (memberId: string) => asMember(call, memberId).files;
 
 	const seed = (input: Parameters<typeof Files.seedWrittenFile>[1], writer = by) =>
-		runOnPostgres(Files.seedWrittenFile(writer, input));
+		runOnDatabase(Files.seedWrittenFile(writer, input));
 
 	const authenticate = (id: string) =>
-		runOnPostgres(
+		runOnDatabase(
 			TurnAuthentication.Service.use((auth) => auth.authenticate(id)).pipe(
 				Effect.provide(TurnAuthentication.layer),
 			),
@@ -96,43 +97,9 @@ describe.skipIf(!process.env.DATABASE_URL)("files, against Postgres", () => {
 		if (!row) throw new Error("Missing approved call");
 		const principal = await authenticate(turnId);
 		return (execution = principal, signal?: AbortSignal) =>
-			runOnPostgres(operations[name](execution, input, { kind: "toolCall", toolCall: row.id }), {
+			runOnDatabase(operations[name](execution, input, { kind: "toolCall", toolCall: row.id }), {
 				signal,
 			});
-	};
-
-	/**
-	 * Holds the commit of every transaction that writes a version by `botId`'s
-	 * bot, until `release`: a deferred trigger on `file_version` waits at
-	 * commit for a lock the hold has.
-	 */
-	const holdVersionCommitsBy = async (botId: string) => {
-		await onDatabase((db) =>
-			db.execute(sql`
-				create or replace function wait_for_held_version_commit() returns trigger
-				language plpgsql as $$
-				begin
-					perform pg_advisory_xact_lock(hashtextextended(new.author_bot_id::text, 0));
-					return null;
-				end;
-				$$`),
-		);
-		await onDatabase((db) =>
-			db.execute(sql`
-				create constraint trigger wait_for_held_version_commit
-				after insert on file_version deferrable initially deferred
-				for each row execute function wait_for_held_version_commit()`),
-		);
-		onTestFinished(async () => {
-			await onDatabase((db) =>
-				db.execute(sql`drop function wait_for_held_version_commit() cascade`),
-			);
-		});
-		const hold = holdTransaction(
-			query((db) => db.execute(sql`select pg_advisory_xact_lock(hashtextextended(${botId}, 0))`)),
-		);
-		await hold.held;
-		return hold;
 	};
 
 	it.each(["create", "replace", "edit"] as const)(
@@ -417,7 +384,7 @@ describe.skipIf(!process.env.DATABASE_URL)("files, against Postgres", () => {
 			newText: "Two",
 		});
 
-		await runOnPostgres(switchOff("file_list", "file_read", "file_edit"));
+		await runOnDatabase(switchOff("file_list", "file_read", "file_edit"));
 
 		await expect(call(principal, "files.listWritten", {})).rejects.toBeInstanceOf(ApprovalRefused);
 		await expect(call(principal, "files.readWritten", { fileId: made.id })).rejects.toBeInstanceOf(
@@ -543,7 +510,7 @@ describe.skipIf(!process.env.DATABASE_URL)("files, against Postgres", () => {
 		expect(
 			(
 				await filesAs(editorId).listInProject(
-					await runOnPostgres(defaultProjectOf(botElsewhere.botId)),
+					await runOnDatabase(defaultProjectOf(botElsewhere.botId)),
 				)
 			).map(({ id }) => id),
 		).toEqual([made.id]);
@@ -557,13 +524,13 @@ describe.skipIf(!process.env.DATABASE_URL)("files, against Postgres", () => {
 
 	it("keeps sent files in the project independently of the chat, excluding drafts and raw tool results", async () => {
 		const written = await seed({ kind: "markdown", title: "Plan", content: "# Plan" });
-		const files = await runOnPostgres(Effect.provide(ChatFileStore.Service, ChatFileStore.layer));
+		const files = await runOnDatabase(Effect.provide(ChatFileStore.Service, ChatFileStore.layer));
 		const content = (text: string) => ({
 			stream: Stream.succeed(new TextEncoder().encode(text)),
 			contentType: "text/plain",
 		});
 		const upload = (name: string) =>
-			runOnPostgres(
+			runOnDatabase(
 				files.upload({
 					projectId,
 					uploaderId: editorId,
@@ -576,7 +543,7 @@ describe.skipIf(!process.env.DATABASE_URL)("files, against Postgres", () => {
 		const sent = await upload("brief.txt");
 		await upload("never-sent.txt");
 		const briefMessageId = await seedMessage(by.chatId, { member: editorId });
-		await runOnPostgres(
+		await runOnDatabase(
 			files.attach({
 				chatId: by.chatId,
 				messageId: briefMessageId,
@@ -599,10 +566,10 @@ describe.skipIf(!process.env.DATABASE_URL)("files, against Postgres", () => {
 				.returning({ id: toolCall.id }),
 		);
 		if (!result) throw new Error("fixture");
-		await runOnPostgres(
+		await runOnDatabase(
 			files.write({ chatId: by.chatId, toolCallId: result.id, content: content("a long result") }),
 		);
-		const chart = await runOnPostgres(
+		const chart = await runOnDatabase(
 			files.withReplyFile(
 				{
 					chatId: by.chatId,
@@ -810,7 +777,7 @@ describe.skipIf(!process.env.DATABASE_URL)("files, against Postgres", () => {
 			),
 		);
 		const title = `Late ${crypto.randomUUID()}`;
-		const writing = runOnPostgres(
+		const writing = runOnDatabase(
 			Effect.exit(
 				Files.seedWrittenFile(by, { kind: "markdown", title, content: "# Late" }).pipe(
 					Effect.provide(heldAfterStoring),
@@ -825,7 +792,7 @@ describe.skipIf(!process.env.DATABASE_URL)("files, against Postgres", () => {
 				.set({ dueAt: new Date(0) })
 				.where(eq(blobDeletion.prefix, key)),
 		);
-		await runOnPostgres(BlobDeletions.deleteQueued);
+		await runOnDatabase(BlobDeletions.sweep);
 		resume.resolve();
 		const written = await writing;
 
@@ -847,7 +814,7 @@ describe.skipIf(!process.env.DATABASE_URL)("files, against Postgres", () => {
 						return Effect.fail(
 							new BlobStore.Unavailable({
 								operation: "delete",
-								provider: "postgres",
+								provider: "disk",
 								cause: "down",
 							}),
 						);
@@ -856,7 +823,7 @@ describe.skipIf(!process.env.DATABASE_URL)("files, against Postgres", () => {
 			),
 		);
 		// Its bot is gone, so the file can't be recorded.
-		const refused = await runOnPostgres(
+		const refused = await runOnDatabase(
 			Effect.exit(
 				Files.seedWrittenFile(
 					{ ...by, botId: crypto.randomUUID() },
@@ -869,16 +836,16 @@ describe.skipIf(!process.env.DATABASE_URL)("files, against Postgres", () => {
 		const [key] = orphaned;
 		if (!key) throw new Error("The failed write left no blob to delete");
 		const readOrphan = BlobStore.Service.use((store) => store.get(key));
-		expect((await runOnPostgres(readOrphan)).size).toBeGreaterThan(0);
+		expect((await runOnDatabase(readOrphan)).size).toBeGreaterThan(0);
 		await onDatabase((db) =>
 			db
 				.update(blobDeletion)
 				.set({ dueAt: new Date(0) })
 				.where(eq(blobDeletion.prefix, key)),
 		);
-		await runOnPostgres(BlobDeletions.deleteQueued);
+		await runOnDatabase(BlobDeletions.sweep);
 
-		expect(await runOnPostgres(Effect.flip(readOrphan))).toMatchObject({ _tag: "BlobNotFound" });
+		expect(await runOnDatabase(Effect.flip(readOrphan))).toMatchObject({ _tag: "BlobNotFound" });
 	});
 
 	it("keeps the content of a version committed as its replace was interrupted", async () => {
@@ -888,16 +855,21 @@ describe.skipIf(!process.env.DATABASE_URL)("files, against Postgres", () => {
 			baseVersion: 1,
 			content: "# Two",
 		});
-		const commits = await holdVersionCommitsBy(by.botId);
 		const interrupt = new AbortController();
-		const interrupted = expect(write(undefined, interrupt.signal)).rejects.toThrow();
-		try {
-			await commits.waitForWaiters(1);
-			interrupt.abort();
-		} finally {
-			await commits.release();
-		}
-		await interrupted;
+		let writingVersion = false;
+		const replacing = traceStorage.run(
+			{
+				statement(text) {
+					if (/insert into ["`]?file_version["`]?\s/i.test(text)) writingVersion = true;
+				},
+				beforeCommit() {
+					if (writingVersion) interrupt.abort();
+				},
+			},
+			() => write(undefined, interrupt.signal),
+		);
+		await expect(replacing).rejects.toThrow();
+		expect(interrupt.signal.aborted).toBe(true);
 
 		expect(await filesAs(editorId).getVersion(made.id, 2)).toMatchObject({ content: "# Two" });
 	});

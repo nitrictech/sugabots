@@ -12,7 +12,7 @@ import {
 } from "../../authentication/seed.test-support.ts";
 import { TurnAuthentication } from "../../authentication/turn.ts";
 import { message } from "../../database/schema.ts";
-import { closeDatabase, onDatabase, runOnPostgres } from "../../database/testing.ts";
+import { closeDatabase, onDatabase, runOnDatabase } from "../../database/testing.ts";
 import { asRunningTurn } from "../../operations/running-turn.ts";
 import type { TurnReason } from "../sql.ts";
 import { chatServicesForTests } from "../testing.ts";
@@ -27,7 +27,7 @@ import { Turns } from "./turns.ts";
  * acts only within its chat. Their creator's own messages in a run's chat
  * still never join the run's turns.
  */
-describe.skipIf(!process.env.DATABASE_URL)("a personal bot's runs", async () => {
+describe("a personal bot's runs", async () => {
 	const services = await chatServicesForTests({ publishCommitted: async () => undefined });
 	const run = runOver(services);
 	const authentication = Context.get(services, TurnAuthentication.Service);
@@ -65,7 +65,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a personal bot's runs", async () => 
 			reason: "automation",
 		});
 		await seedMessage(started.chat, { bot: bot.id, turn: turnId });
-		const principal = await runOnPostgres(authentication.authenticate(turnId));
+		const principal = await runOnDatabase(authentication.authenticate(turnId));
 		const loaded = await run(
 			asRunningTurn(principal, (runsTurn) =>
 				Effect.flatMap(TurnRecords.Service, (records) => records.load(runsTurn, 0)),
@@ -89,7 +89,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a personal bot's runs", async () => 
 		if (!bot) throw new Error("No personal bot");
 		const started = await seedRun(workspaceId, bot.automation, bot.id, "routine");
 		const ask = (triggerMessageId: string, reason: TurnReason) =>
-			runOnPostgres(turns.ask({ chatId: started.chat, botId: bot.id, triggerMessageId, reason }));
+			runOnDatabase(turns.ask({ chatId: started.chat, botId: bot.id, triggerMessageId, reason }));
 		// The run's first turn holds the lane, with its next waiting behind it.
 		await ask(started.triggerMessage, "automation");
 		const runsNext = await seedMessage(started.chat, { run: started.run, triggerKind: "routine" });
@@ -100,7 +100,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a personal bot's runs", async () => 
 		const second = await seedMessage(started.chat, { member: patId });
 		await ask(second, "default");
 
-		expect(await runOnPostgres(waitingTurns({ chatId: started.chat, botId: bot.id }))).toEqual([
+		expect(await runOnDatabase(waitingTurns({ chatId: started.chat, botId: bot.id }))).toEqual([
 			expect.objectContaining({ triggerMessageId: runsNext, reason: "automation", askerId: patId }),
 			expect.objectContaining({ triggerMessageId: first, askerId: patId }),
 		]);

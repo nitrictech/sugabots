@@ -310,6 +310,9 @@ let presenceReports = 0;
 let lookingHere: string | null = null;
 
 function reportPresence(chatId: string | null) {
+	// Only a tab showing a chat has presence to renew. Report its departure
+	// once so background tabs can let the member stream go idle.
+	if (chatId === null && lookingHere === null) return;
 	lookingHere = chatId;
 	presenceReports += 1;
 	void Effect.runPromise(

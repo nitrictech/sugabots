@@ -15,7 +15,7 @@ import type { TurnBounds } from "../principal.ts";
 
 import type { RunTriggerKind } from "@sugabots/contracts";
 import { eq, isNotNull, type SQLWrapper, sql } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
+import { alias } from "drizzle-orm/sqlite-core";
 import { Effect } from "effect";
 import { personalBotCreator } from "../authorization/permissions.ts";
 import type { Executor } from "../database/database.ts";
@@ -26,10 +26,12 @@ import {
 	message,
 	placedChat,
 	project,
+	projectChat,
 	type TurnReason,
 	type TurnStatus,
 	turn,
 } from "../database/schema.ts";
+import { outerColumn } from "../database/sql.ts";
 import { isUuid } from "../ids/ids.ts";
 
 export interface TurnFacts {
@@ -224,19 +226,17 @@ export function askerOf(facts: TurnFacts): string | undefined {
  * message no turn wrote, such as a brief, acts for the member who started its
  * chat, and so does an interview's turn, which answers its own first reply.
  *
- * The one definition, the database's `turn_asker`: worked out as a turn is
- * asked for, to key its lane, and stored as the turn is made (see
- * `askerColumns`).
+ * The one definition, {@link turnAsker}: worked out as a turn is asked for,
+ * to key its lane, and stored as the turn is made (see `askerColumns`).
  */
 export const askerOfMessage = Effect.fn("TurnFacts.askerOfMessage")(function* (
 	db: Executor,
 	answering: Answering,
 ) {
-	const [row] = yield* db.execute<{ member_id: string | null; automation: boolean }>(
+	const [row] = yield* db.all<{ member_id: string | null; automation: number }>(
 		sql`select member_id, automation from ${turnAsker(answering)}`,
-		"objects",
 	);
-	return { askerId: row?.member_id ?? null, automation: row?.automation ?? false };
+	return { askerId: row?.member_id ?? null, automation: row?.automation === 1 };
 });
 
 /** A turn's place: the bot `botId` answering the message `triggerMessageId` in the chat `chatId`. */
@@ -262,5 +262,45 @@ export const answersAutomation = (answering: AnsweringValues) =>
 
 type AnsweringValues = { [Key in keyof Answering]: string | SQLWrapper };
 
-const turnAsker = ({ chatId, botId, triggerMessageId }: AnsweringValues) =>
-	sql`turn_asker((${chatId})::uuid, (${triggerMessageId})::uuid, (${botId})::uuid)`;
+/**
+ * One row, `member_id` and `automation`, for a `from`: who the bot `botId`'s
+ * turn answering `triggerMessageId` in `chatId` acts for (see
+ * `askerOfMessage`). Every table in it is aliased, so the values may be
+ * columns of the outer query.
+ */
+const turnAsker = (answering: AnsweringValues) => {
+	const chatId = outerColumn(answering.chatId);
+	const botId = outerColumn(answering.botId);
+	const triggerMessageId = outerColumn(answering.triggerMessageId);
+	return sql`(select
+		coalesce(asked.member_id, case
+			when asked.automation and turn_asker_run.id is not null
+				then coalesce(turn_asker_own.personal_member_id,
+					case when turn_asker_personal.visibility = 'personal' then turn_asker_personal.created_by_id end)
+		end) as member_id,
+		asked.automation as automation
+	from (
+		select
+			case
+				when answered.author_member_id is not null then answered.author_member_id
+				when answered.automation_trigger is not null then null
+				when writer.id is not null then writer.asker_id
+				else started.started_by_id
+			end as member_id,
+			coalesce(
+				answered.automation_trigger is not null
+					or (answered.author_member_id is null and writer.asked_by_automation),
+				false
+			) as automation
+		from (select ${chatId} as chat_id) as asking
+		left join ${message} as answered on answered.id = ${triggerMessageId} and answered.chat_id = asking.chat_id
+		left join ${turn} as writer on writer.id = answered.turn_id and answered.author_bot_id is not null
+		left join ${projectChat} as started on started.chat_id = asking.chat_id
+	) as asked
+	left join ${automationRun} as turn_asker_run on turn_asker_run.chat_id = ${chatId}
+	left join ${placedChat} as turn_asker_place on turn_asker_place.id = ${chatId}
+	left join ${project} as turn_asker_own on turn_asker_own.id = turn_asker_place.project_id
+		and turn_asker_own.default_of_bot_id = ${botId}
+	left join ${bot} as turn_asker_personal on turn_asker_personal.id = turn_asker_own.default_of_bot_id
+	) as turn_asker`;
+};

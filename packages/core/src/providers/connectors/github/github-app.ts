@@ -141,17 +141,26 @@ export const make = Effect.gen(function* () {
 			([row]) => row?.name ?? "",
 		);
 
-	/** The `state` that carries `step` through GitHub, sealed, until it expires. */
+	const { workspaceKey } = ids;
+	// The workspace's key is sealed in too, so a state whose leading key was changed doesn't open.
+	const setupPurpose =
+		workspaceKey === undefined ? SETUP_STATE_PURPOSE : `${SETUP_STATE_PURPOSE}:${workspaceKey}`;
+
+	/**
+	 * The `state` that carries `step` through GitHub, sealed, until it
+	 * expires, led by the workspace's key, when it has one, for routing.
+	 */
 	const stateFor = (step: SetupStep) =>
-		Effect.map(Clock.currentTimeMillis, (now) =>
-			secrets.encrypt(
+		Effect.map(Clock.currentTimeMillis, (now) => {
+			const sealed = secrets.encrypt(
 				Schema.encodeSync(SetupStateJson)({
 					...step,
 					expiresAt: now + SETUP_STATE_LIFETIME_MILLISECONDS,
 				}),
-				SETUP_STATE_PURPOSE,
-			),
-		);
+				setupPurpose,
+			);
+			return `${workspaceKey ?? ""}${sealed}`;
+		});
 
 	const failed = (
 		setup: SetupStep | undefined,
@@ -201,9 +210,11 @@ export const make = Effect.gen(function* () {
 				"setupStep",
 				Effect.gen(function* () {
 					if (!state) return undefined;
+					if (workspaceKey !== undefined && !state.startsWith(workspaceKey)) return undefined;
+					const sealed = state.slice(workspaceKey?.length ?? 0);
 					const now = yield* Clock.currentTimeMillis;
 					const opened = Option.liftThrowable(() =>
-						Schema.decodeSync(SetupStateJson)(secrets.decrypt(state, SETUP_STATE_PURPOSE)),
+						Schema.decodeSync(SetupStateJson)(secrets.decrypt(sealed, setupPurpose)),
 					)();
 					if (Option.isNone(opened)) return undefined;
 					const { expiresAt, ...setup } = opened.value;

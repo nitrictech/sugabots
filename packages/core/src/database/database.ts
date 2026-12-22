@@ -1,39 +1,14 @@
-import { PgClient } from "@effect/sql-pg";
+import type { DurableObjectStorage } from "@cloudflare/workers-types";
+import { SqliteClient } from "@effect/sql-sqlite-do";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
-import { type EffectPgDatabase, makeWithDefaults } from "drizzle-orm/effect-postgres";
-import {
-	Cause,
-	Config,
-	Context,
-	Effect,
-	Exit,
-	Layer,
-	type ManagedRuntime,
-	Option,
-	Schema,
-} from "effect";
-import type { SqlClient } from "effect/sql";
+import { type EffectSQLiteDoDatabase, makeWithDefaults } from "drizzle-orm/effect-sqlite-do";
+import { Cause, Context, Effect, Exit, Layer, type ManagedRuntime, Option } from "effect";
 import { isSqlError, type SqlError } from "effect/sql/SqlError";
 import { processLayer, Tier } from "../tiers.ts";
 import { relations } from "./relations.ts";
 
-/**
- * The database, as a service.
- *
- * The pool's lifetime is the layer's, so shutdown is ordered by scope exit
- * rather than by a `stop()` somebody has to remember to call. And
- * `transaction` composes: an Effect built from other Effects runs inside one
- * Postgres transaction, and a failure, or an interruption before the commit,
- * rolls it back.
- *
- * There is one drizzle handle and no transaction object to pass around.
- * `@effect/sql` keeps the open transaction on the fiber, so a query made
- * through the handle inside `transaction` runs on the transaction's
- * connection, and a nested `transaction` becomes a savepoint.
- */
-
-/** The drizzle handle every query is built on. */
-export type Executor = EffectPgDatabase<typeof relations>;
+/** A single SQLite connection to the current object's private database. */
+export type Executor = EffectSQLiteDoDatabase<typeof relations>;
 
 /** How a query run through drizzle's effect driver can fail. */
 export type QueryFailure = EffectDrizzleQueryError | SqlError;
@@ -150,7 +125,7 @@ export class Database extends Context.Service<
 }
 
 /**
- * The outermost transaction is a real `begin`/`commit`. Work deferred with
+ * A transaction uses the owning storage engine. Work deferred with
  * `beforeCommit` anywhere inside runs once its body has succeeded, still
  * inside it; work deferred with `afterCommit` runs once the commit has
  * happened. Both run in the order they were deferred.
@@ -205,63 +180,11 @@ const runBeforeCommit = (open: Transaction["Service"]) =>
 		}
 	});
 
-/** The most connections the main pool opens, from `DATABASE_POOL_SIZE`. */
-const poolSize = Config.schema(
-	Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
-	"DATABASE_POOL_SIZE",
-).pipe(Config.withDefault(10));
-
-/**
- * A direct connection to Postgres, set when `DATABASE_URL` goes through a
- * transaction pooler such as PgBouncer. Unset, `DATABASE_URL` is taken to be
- * direct.
+/** All statements on this handle share the Effect driver's transaction context.
+ * SQLite transactions use the object's storage API, including nested rollbacks.
  */
-const directUrl = Config.option(Config.Redacted("DATABASE_DIRECT_URL"));
-
-/** The connection pool at `DATABASE_URL`, closed when the layer's scope is. */
-export const clientLayer = PgClient.layerConfig({
-	url: Config.Redacted("DATABASE_URL"),
-	maxConnections: poolSize,
-	// A transaction pooler runs each statement on whichever backend is free, and
-	// one prepared on another backend has to be prepared again: a round trip.
-	prepare: Config.map(directUrl, Option.isNone),
-}).pipe(Layer.orDie);
-
-/**
- * The most connections the direct pool opens. The workflow engine's host and
- * shard locks and the event relay's `LISTEN` each hold one for the life of the
- * process; the rest serve the engine's runner bookkeeping. Its messages go
- * through the main pool, inside the app's transactions.
- */
-const DIRECT_POOL_SIZE = 6;
-
-/** The main pool, passed through as the direct one when `DATABASE_URL` is direct. */
-const mainAsDirect = processLayer(
-	Layer.effectContext(Effect.context<PgClient.PgClient | SqlClient.SqlClient>()),
-);
-
-/**
- * The pool for what needs one Postgres session across statements: session
- * advisory locks and `LISTEN`, which a transaction pooler silently breaks. A
- * pool of its own on `DATABASE_DIRECT_URL`, or the main pool without it. Keep
- * it a constant, so everything provided with it shares one pool.
- */
-export const directClientLayer: Layer.Layer<
-	PgClient.PgClient | SqlClient.SqlClient,
-	never,
-	PgClient.PgClient | SqlClient.SqlClient
-> = Layer.unwrap(
-	Effect.gen(function* () {
-		const url = yield* directUrl;
-		return Option.isSome(url)
-			? PgClient.layer({ url: url.value, maxConnections: DIRECT_POOL_SIZE })
-			: mainAsDirect;
-	}),
-).pipe(processLayer, Layer.orDie);
-
-/** Drizzle on whichever pool `PgClient` provides. */
 export const make = Effect.gen(function* () {
-	const client = yield* PgClient.PgClient;
+	const client = yield* SqliteClient.SqliteClient;
 	const root = yield* makeWithDefaults({ relations });
 	return Database.of({
 		execute: (run) => run(root),
@@ -277,12 +200,13 @@ export const make = Effect.gen(function* () {
 	});
 });
 
-export const layerNoDeps = processLayer(Layer.effect(Database, make));
+export const layer = processLayer(Layer.effect(Database, make));
 
-/** The database at `DATABASE_URL`, with its pool, which other modules also use directly. */
-export const layer = layerNoDeps.pipe(Layer.provideMerge(clientLayer));
+/** A single driver shared by Drizzle, the scheduler and any raw SQL. */
+export const layerForStorage = (storage: DurableObjectStorage) =>
+	layer.pipe(Layer.provideMerge(SqliteClient.layer({ storage })));
 
-/** A query against the pool, or the open transaction. A store's whole vocabulary. */
+/** A query against the object, joining the calling fiber's transaction if open. */
 export const query = <A>(
 	run: (executor: Executor) => Effect.Effect<A, QueryFailure>,
 ): Effect.Effect<A, never, Database> =>
@@ -318,11 +242,8 @@ export const queryCatching = <A, Failure>(
 	run: (executor: Executor) => Effect.Effect<A, QueryFailure>,
 	recognise: (failure: QueryFailure) => Failure | undefined,
 ): Effect.Effect<A, Failure, Database> =>
-	// Wrapped in `transaction` so that inside one it becomes a savepoint.
-	// Postgres aborts the whole transaction on a constraint violation, so
-	// recovering from one without a savepoint leaves every later statement
-	// failing with "current transaction is aborted" — the recovery would look
-	// like it worked and the next write would not.
+	// Roll back the entire attempted operation before converting a constraint
+	// failure into a domain answer, even if the caller recovers inside a transaction.
 	transaction(
 		Effect.flatMap(Database, ({ execute }) =>
 			execute(run).pipe(

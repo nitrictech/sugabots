@@ -45,24 +45,21 @@ type KindSeed =
 	  }
 	| { kind: "run"; run: Omit<typeof automationRun.$inferInsert, "chatId" | "workspaceId"> };
 
-/**
- * Writes `seed` as one statement, its chat and its kind's row
- * together, so the chat is never without the kind row the database
- * requires of it by the end of the transaction.
- */
+/** Writes `seed`: its chat, then its kind's row, which the database requires of it. */
 export function seedChat(db: Executor, seed: ChatSeed) {
 	const id = seed.id ?? randomUUID();
-	const shared = db.insert(chat).values({
-		id,
-		workspaceId: seed.workspaceId,
-		kind: seed.kind,
-		title: seed.title,
-		createdAt: seed.createdAt,
-		updatedAt: seed.updatedAt,
+	return Effect.gen(function* () {
+		yield* db.insert(chat).values({
+			id,
+			workspaceId: seed.workspaceId,
+			kind: seed.kind,
+			title: seed.title,
+			createdAt: seed.createdAt,
+			updatedAt: seed.updatedAt,
+		});
+		yield* kindRowOf(db, id, seed);
+		return { id };
 	});
-	return db
-		.execute(sql`with seeded as (${shared.getSQL()}) ${kindRowOf(db, id, seed).getSQL()}`)
-		.pipe(Effect.as({ id }));
 }
 
 function kindRowOf(db: Executor, chatId: string, seed: ChatSeed) {
@@ -72,8 +69,7 @@ function kindRowOf(db: Executor, chatId: string, seed: ChatSeed) {
 			return db.insert(projectChat).values({
 				chatId,
 				workspaceId,
-				projectId:
-					"projectId" in seed ? seed.projectId : defaultProjectIdOf(sql`${seed.botId}::uuid`),
+				projectId: "projectId" in seed ? seed.projectId : defaultProjectIdOf(sql`${seed.botId}`),
 				resolvedAt: seed.resolvedAt,
 				startedById: seed.startedById,
 			});
@@ -92,4 +88,14 @@ function kindRowOf(db: Executor, chatId: string, seed: ChatSeed) {
 		case "run":
 			return db.insert(automationRun).values({ ...seed.run, chatId, workspaceId });
 	}
+}
+
+/**
+ * `rows` split into groups of at most `rowsPerStatement`, one insert each, so
+ * no statement binds more parameters than a Durable Object's SQLite takes.
+ */
+export function insertGroups<Row>(rows: readonly Row[], rowsPerStatement: number): Row[][] {
+	return Array.from({ length: Math.ceil(rows.length / rowsPerStatement) }, (_, group) =>
+		rows.slice(group * rowsPerStatement, (group + 1) * rowsPerStatement),
+	);
 }

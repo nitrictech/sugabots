@@ -3,7 +3,11 @@ import { Effect, Layer } from "effect";
 import { TestClock } from "effect/testing";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { seedMember } from "../../../authentication/seed.test-support.ts";
-import { closeDatabase, runOnPostgres } from "../../../database/testing.ts";
+import { closeDatabase, runOnDatabase } from "../../../database/testing.ts";
+import { Ids } from "../../../ids/ids.ts";
+import { proveCanManageProject } from "../../../proofs/project-permissions.ts";
+import { named } from "../../../proofs/proof.ts";
+import { proveReachesProject } from "../../../proofs/reaches-project.ts";
 import { Secrets } from "../../../secrets/secrets.ts";
 import { connectorsIn } from "../connector-reads.ts";
 import {
@@ -22,7 +26,7 @@ import { GitHubApps } from "./github-app.ts";
 import { GitHubConnectors } from "./github-connectors.ts";
 
 const listedIn = (owner: { workspaceId: string; projectId: string }) =>
-	runOnPostgres(
+	runOnDatabase(
 		Effect.flatMap(Secrets.Service, (cipher) =>
 			connectorsIn(owner.workspaceId, owner.projectId, cipher),
 		),
@@ -33,16 +37,16 @@ const AFTER_STATE_EXPIRES_MILLISECONDS = 2 * 60 * 60 * 1000;
 
 /**
  * A project's own GitHub App, made and installed through GitHub's pages, by
- * its operations as an entrypoint calls them, against Postgres.
+ * its operations as an entrypoint calls them, against the database.
  */
-describe.skipIf(!process.env.DATABASE_URL)("GitHub Apps, against Postgres", () => {
+describe("GitHub Apps", () => {
 	const github = standInGitHub();
 	let setup: GitHubSetup;
 	let connectors: GitHubConnectors.Interface;
 
 	beforeAll(async () => {
 		setup = await gitHubSetupAt(github.fetch, "https://sugabots.example.com");
-		connectors = await runOnPostgres(
+		connectors = await runOnDatabase(
 			Effect.provide(
 				GitHubConnectors.Service,
 				GitHubConnectors.layer.pipe(Layer.provide(egressToGitHub(github.fetch))),
@@ -111,10 +115,10 @@ describe.skipIf(!process.env.DATABASE_URL)("GitHub Apps, against Postgres", () =
 			at: { workspaceId, projectId: botProjectId },
 		});
 		expect(
-			await runOnPostgres(connectors.forProject({ workspaceId, projectId: botProjectId })),
+			await runOnDatabase(connectors.forProject({ workspaceId, projectId: botProjectId })),
 		).toBeDefined();
 		expect(
-			await runOnPostgres(connectors.forProject({ workspaceId, projectId: fixture.projectId })),
+			await runOnDatabase(connectors.forProject({ workspaceId, projectId: fixture.projectId })),
 		).toBeUndefined();
 	});
 
@@ -144,7 +148,7 @@ describe.skipIf(!process.env.DATABASE_URL)("GitHub Apps, against Postgres", () =
 			appSettingsUrl: "https://github.com/organizations/acme/settings/apps/acme-sugabots",
 		});
 		expect(webhookUrl.endsWith(`/${pending?.id}`)).toBe(true);
-		expect(await runOnPostgres(connectors.forProject(fixture))).toBeUndefined();
+		expect(await runOnDatabase(connectors.forProject(fixture))).toBeUndefined();
 
 		const installState = stateIn(made.url);
 		await expect(
@@ -176,7 +180,7 @@ describe.skipIf(!process.env.DATABASE_URL)("GitHub Apps, against Postgres", () =
 		expect(await listedIn(fixture)).toMatchObject([
 			{ id: pending?.id, url: "https://github.com/acme", signedIn: true },
 		]);
-		const connected = await runOnPostgres(connectors.forProject(fixture));
+		const connected = await runOnDatabase(connectors.forProject(fixture));
 		expect(connected?.account).toBe("acme");
 	});
 
@@ -202,7 +206,7 @@ describe.skipIf(!process.env.DATABASE_URL)("GitHub Apps, against Postgres", () =
 			connectorId,
 		});
 		expect(await listedIn(fixture)).toMatchObject([{ url: "https://github.com/acme-labs" }]);
-		expect((await runOnPostgres(connectors.forProject(fixture)))?.account).toBe("acme-labs");
+		expect((await runOnDatabase(connectors.forProject(fixture)))?.account).toBe("acme-labs");
 	});
 
 	it("keeps a bot to one GitHub app", async () => {
@@ -255,7 +259,7 @@ describe.skipIf(!process.env.DATABASE_URL)("GitHub Apps, against Postgres", () =
 			organization: undefined,
 		});
 		const opened = (afterMilliseconds: number) =>
-			runOnPostgres(
+			runOnDatabase(
 				Effect.gen(function* () {
 					const gitHubApps = yield* GitHubApps.Service;
 					yield* TestClock.setTime(Date.now() + afterMilliseconds);
@@ -305,5 +309,63 @@ describe.skipIf(!process.env.DATABASE_URL)("GitHub Apps, against Postgres", () =
 		const manifest = JSON.parse(form.manifest);
 		expect(manifest).not.toHaveProperty("hook_attributes");
 		expect(manifest.default_events).toEqual([]);
+	});
+
+	/** The app's GitHub steps as the workspace with routing key `workspaceKey` hands them out and opens them. */
+	const gitHubAppsKeyed = (workspaceKey: string) =>
+		GitHubApps.layer.pipe(
+			Layer.provide(egressToGitHub(github.fetch)),
+			Layer.provide(
+				Layer.effect(
+					Ids.Service,
+					Effect.map(Ids.make, (ids) => ({ ...ids, workspaceKey })),
+				),
+			),
+		);
+
+	/** The state `memberId` is handed to make the project's app, in the workspace keyed `workspaceKey`. */
+	const makeState = async (workspaceKey: string, memberId: string, projectId: string) => {
+		const principal = await setup.member(memberId);
+		const form = await runOnDatabase(
+			Effect.gen(function* () {
+				const gitHubApps = yield* GitHubApps.Service;
+				return yield* named(principal, projectId, (principal, project) =>
+					Effect.gen(function* () {
+						const canManage = yield* proveCanManageProject(
+							yield* proveReachesProject(principal, project),
+						);
+						return yield* gitHubApps.start(canManage, undefined);
+					}),
+				);
+			}).pipe(Effect.provide(gitHubAppsKeyed(workspaceKey))),
+		);
+		return stateIn(form.url) ?? "";
+	};
+
+	const openedIn = (workspaceKey: string, state: string) =>
+		runOnDatabase(
+			Effect.flatMap(GitHubApps.Service, (gitHubApps) => gitHubApps.setupStep(state, "make")).pipe(
+				Effect.provide(gitHubAppsKeyed(workspaceKey)),
+			),
+		);
+
+	it("leads a step's state with its workspace's routing key, and opens it only in that workspace", async () => {
+		const { projectId, adminId } = await workspaceWithProject("Keyed");
+
+		const state = await makeState("0a1b2c3d", adminId, projectId);
+
+		expect(state.slice(0, 8)).toBe("0a1b2c3d");
+		expect(await openedIn("0a1b2c3d", state)).toMatchObject({ step: "make", projectId });
+		expect(await openedIn("9f8e7d6c", state)).toBeUndefined();
+	});
+
+	it("refuses a step's state whose routing key was changed or dropped", async () => {
+		const { projectId, adminId } = await workspaceWithProject("Rekeyed");
+		const sealed = (await makeState("0a1b2c3d", adminId, projectId)).slice(8);
+
+		for (const tampered of [`9f8e7d6c${sealed}`, sealed, `0a1b2c3e${sealed}`]) {
+			expect(await openedIn("9f8e7d6c", tampered)).toBeUndefined();
+			expect(await openedIn("0a1b2c3d", tampered)).toBeUndefined();
+		}
 	});
 });

@@ -25,7 +25,7 @@ export const workspaceSearchQuerySchema = Schema.String.annotate({
 			message: `Expected ${MIN_SEARCH_CHARACTERS} to ${MAX_SEARCH_CHARACTERS} characters, not counting spaces at either end`,
 		},
 	),
-	// Postgres refuses a NUL in text, so a search holding one could only fail.
+	// Keep embedded NULs out of SQLite full-text queries.
 	Schema.makeFilter((query) => !query.includes("\u0000"), {
 		message: "Expected no NUL characters",
 	}),

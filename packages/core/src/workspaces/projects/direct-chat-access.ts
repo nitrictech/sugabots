@@ -46,8 +46,8 @@ export function currentAccess(
 /** Always read the automation's own choices, even when it has none. */
 export const automationAccess = (id: string) =>
 	sql<DirectChatAccess | null>`(select ${automation.projectAccess} from ${automation}
-		where ${automation.id} = ${id}::uuid and ${automation.projectId} = ${project.id}
-			and ${automation.deletedAt} is null)`;
+		where ${automation.id} = ${id} and ${automation.projectId} = ${project.id}
+			and ${automation.deletedAt} is null)`.mapWith(automation.projectAccess);
 
 type Subject<P, J, A> = ReachesProject<P, J> | ReachesProjectAutomation<P, J, A>;
 

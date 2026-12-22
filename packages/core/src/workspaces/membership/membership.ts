@@ -33,6 +33,7 @@ import {
 	OwnerStays,
 	SlugShapedLikeUuid,
 	SlugTaken,
+	WorkspaceAddressUnavailable,
 } from "@sugabots/contracts/errors/workspace";
 import { and, asc, eq, gt, sql } from "drizzle-orm";
 import { Context, DateTime, Duration, Effect, Layer } from "effect";
@@ -83,7 +84,7 @@ import { reachChanged } from "../../streams/reach-changes.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { BotStore } from "../bots/bot-store.ts";
 import { StarterBots } from "../bots/starter-bots.ts";
-import { lockMemberPins } from "../pins.ts";
+import { pinsForMember } from "../pins.ts";
 import { ProjectStore } from "../projects/project-store.ts";
 import { listAccess } from "./access.ts";
 import { assignReplacements, requiredReplacements } from "./manager-replacements.ts";
@@ -113,11 +114,14 @@ export interface Interface {
 	readonly create: <P>(
 		signedIn: SignedInUser<P>,
 		details: WorkspaceDetails,
-	) => Effect.Effect<Workspace, SlugTaken | SlugShapedLikeUuid>;
+	) => Effect.Effect<Workspace, SlugTaken | SlugShapedLikeUuid | WorkspaceAddressUnavailable>;
 	readonly update: <P, W>(
 		canManage: CanManageWorkspace<P, W>,
 		details: WorkspaceDetails,
-	) => Effect.Effect<Workspace, SlugTaken | SlugShapedLikeUuid | ResourceHidden>;
+	) => Effect.Effect<
+		Workspace,
+		SlugTaken | SlugShapedLikeUuid | ResourceHidden | WorkspaceAddressUnavailable
+	>;
 	/** The reader's role in the workspace and what it lets them do there. */
 	readonly access: <P, W>(
 		member: SignedInUser<P>,
@@ -239,7 +243,31 @@ type Provisioning =
 	| ModelProviderStore.Service
 	| StarterBots.Service;
 
+/** Only the directory can allocate a workspace or a globally unique slug.
+ * Local tests and seeds can provision a database directly.
+ */
+export type Hosting =
+	| {
+			readonly kind: "directory";
+			readonly create: (
+				ownerId: string,
+				details: WorkspaceDetails,
+			) => Promise<Workspace | undefined>;
+	  }
+	| { readonly kind: "workspace"; readonly reserveSlug: (slug: string) => Promise<boolean> };
+export const Host = Context.Reference<Hosting | undefined>("@sugabots/core/Membership/Host", {
+	defaultValue: () => undefined,
+});
+
+function confirmAddress<A>(request: () => Promise<A>) {
+	return Effect.tryPromise(request).pipe(
+		Effect.tapError((error) => Effect.logWarning("Could not confirm workspace address", error)),
+		Effect.mapError(() => new WorkspaceAddressUnavailable()),
+	);
+}
+
 export const make = Effect.gen(function* () {
+	const host = yield* Host;
 	const operation = yield* serviceOperations<Interface>("Membership");
 	const email = yield* Email.Service;
 	const serverSettings = yield* ServerSettings.Service;
@@ -294,8 +322,7 @@ export const make = Effect.gen(function* () {
 				db
 					.select({ id: membership.id })
 					.from(membership)
-					.where(and(eq(membership.workspaceId, workspaceId), eq(membership.userId, memberId)))
-					.for("update"),
+					.where(and(eq(membership.workspaceId, workspaceId), eq(membership.userId, memberId))),
 			);
 			yield* projects.removeWorkspaceMember(departing);
 			yield* BotStore.removeManager({ ...departing, botId: null });
@@ -394,6 +421,9 @@ export const make = Effect.gen(function* () {
 								image: user.image,
 							}),
 						).pipe(Effect.flatMap(writtenRow("user")));
+						// The directory forwards profile changes through its durable
+						// queue and the workspace publishes the event locally.
+						if (host?.kind === "directory") return renamed;
 						const memberships = yield* query((db) =>
 							db
 								.select({ workspaceId: membership.workspaceId })
@@ -432,6 +462,14 @@ export const make = Effect.gen(function* () {
 				"create",
 				Effect.gen(function* () {
 					yield* requireSlugUnlikeUuid(details.slug);
+
+					if (host) {
+						if (host.kind !== "directory")
+							return yield* Effect.die(new Error("Only the directory creates workspaces"));
+						const created = yield* confirmAddress(() => host.create(signedIn.userId, details));
+						if (!created) return yield* new SlugTaken();
+						return created;
+					}
 					return yield* createWorkspace(signedIn.userId, details).pipe(
 						Effect.provideContext(provisioning),
 					);
@@ -441,20 +479,30 @@ export const make = Effect.gen(function* () {
 		update: (canManage, details) =>
 			operation(
 				"update",
-				Effect.gen(function* () {
-					yield* requireSlugUnlikeUuid(details.slug);
-					const [updated] = yield* queryCatching(
-						(db) =>
-							db
-								.update(workspace)
-								.set(details)
-								.where(eq(workspace.id, canManage.inWorkspace.workspace.value))
-								.returning(workspaceColumns),
-						(failure) => (isUniqueViolation(failure) ? new SlugTaken() : undefined),
-					);
-					if (!updated) return yield* new ResourceHidden({ resource: "workspace" });
-					return workspaceView(updated);
-				}),
+				transaction(
+					Effect.gen(function* () {
+						yield* requireSlugUnlikeUuid(details.slug);
+						// Keep the local input gate closed until the rename commits.
+						// An abandoned reservation can then be reconciled by a read
+						// from this object, even after a lost acknowledgment.
+						if (
+							host?.kind === "workspace" &&
+							!(yield* confirmAddress(() => host.reserveSlug(details.slug)))
+						)
+							return yield* new SlugTaken();
+						const [updated] = yield* queryCatching(
+							(db) =>
+								db
+									.update(workspace)
+									.set(details)
+									.where(eq(workspace.id, canManage.inWorkspace.workspace.value))
+									.returning(workspaceColumns),
+							(failure) => (isUniqueViolation(failure) ? new SlugTaken() : undefined),
+						);
+						if (!updated) return yield* new ResourceHidden({ resource: "workspace" });
+						return workspaceView(updated);
+					}),
+				),
 			),
 
 		access: (_member, canRead) =>
@@ -472,7 +520,7 @@ export const make = Effect.gen(function* () {
 				transaction(
 					Effect.gen(function* () {
 						const workspaceId = canRead.inWorkspace.workspace.value;
-						const pins = yield* lockMemberPins(workspaceId, member.userId);
+						const pins = yield* pinsForMember(workspaceId, member.userId);
 						if (!(yield* pins.move(pin, before))) return;
 						yield* outbox.publish([
 							pinsChanged(member.userId, workspaceId, "project"),
@@ -835,12 +883,17 @@ export const make = Effect.gen(function* () {
 
 export const layerNoDeps = processLayer(Layer.effect(Service, make));
 
+/** Shared by membership changes and the one-time workspace installation. */
+export const provisioningLayer = Layer.mergeAll(
+	StarterBots.layer,
+	BotStore.layer,
+	SearchProviderStore.layer,
+	ModelProviderStore.layer,
+);
+
 export const layer = layerNoDeps.pipe(
 	Layer.provide([
-		StarterBots.layer,
-		BotStore.layer,
-		SearchProviderStore.layer,
-		ModelProviderStore.layer,
+		provisioningLayer,
 		ProjectStore.layer,
 		MemberSignIns.layer,
 		Turns.ApprovalWithdrawals.layer,
@@ -853,14 +906,18 @@ export const layer = layerNoDeps.pipe(
  * Assistant: what `create` does once it has proved who asks. The seeds make
  * theirs with it, the way the app does.
  */
-export const createWorkspace = (ownerId: string, details: WorkspaceDetails) =>
+export const createWorkspace = (ownerId: string, details: WorkspaceDetails, allocatedId?: string) =>
 	transaction(
 		Effect.gen(function* () {
 			const bots = yield* BotStore.Service;
 			const searchProviders = yield* SearchProviderStore.Service;
 			const modelProviders = yield* ModelProviderStore.Service;
 			const [created] = yield* queryCatching(
-				(db) => db.insert(workspace).values(details).returning(workspaceColumns),
+				(db) =>
+					db
+						.insert(workspace)
+						.values({ ...details, id: allocatedId })
+						.returning(workspaceColumns),
 				(failure) => (isUniqueViolation(failure) ? new SlugTaken() : undefined),
 			);
 			if (!created) return yield* Effect.die(new Error("The workspace was not created"));

@@ -10,7 +10,7 @@ import {
 	workspaceStream,
 } from "@sugabots/contracts";
 import type { Delivery, StreamCursor } from "@sugabots/contracts/operations/events";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, type SQL, sql } from "drizzle-orm";
 import {
 	Cause,
 	Clock,
@@ -25,7 +25,7 @@ import {
 	Semaphore,
 	Stream,
 } from "effect";
-import { expiryOf } from "../authentication/session.ts";
+import { activeSessionExists, expiryOf } from "../authentication/session.ts";
 import { namedMemberColumns, toMember } from "../chats/store/participants.ts";
 import { type Database, query, serviceOperations } from "../database/database.ts";
 import { Audience } from "../database/events/audience.ts";
@@ -33,6 +33,7 @@ import { EventBus } from "../database/events/bus.ts";
 import { CONTROL_EVENT_TYPES } from "../database/events/sql.ts";
 import { EventStore } from "../database/events/store.ts";
 import { bot, message, placedChat, project, turn, user } from "../database/schema.ts";
+import { among as amongIds } from "../database/sql.ts";
 import { isUuid } from "../ids/ids.ts";
 import { isStillNews, mayStillBeTold } from "../notifications/recipients.ts";
 import type { Running } from "../operations/operation.ts";
@@ -76,6 +77,8 @@ export interface Interface {
 	 * and bots of the workspace they reach, and those they don't.
 	 */
 	readonly hearingIn: <P, W>(reach: ReachSet<P, W>) => Effect.Effect<Hearing>;
+	/** Check the session against its authority before delivering a batch of chat events. */
+	readonly activeSession: (principal: UserSession) => Effect.Effect<SQL, never, Database>;
 	/** What `reach`'s principal hears on the chat's own stream: everything on it. */
 	readonly hearingChat: <P, C>(reach: ReachesChat<P, C>) => Hearing;
 	/**
@@ -138,6 +141,25 @@ export interface TimingInterface {
 export const Timing = Context.Reference<TimingInterface>("@sugabots/core/Streams/Timing", {
 	defaultValue: () => ({ catchUp: Duration.seconds(15) }),
 });
+
+/**
+ * Where a process that doesn't hold its members' sessions, or their
+ * notifications' audiences, asks about them, such as a workspace's process
+ * asking the deployment's shared directory. Without one, or without either
+ * check, the local database answers. A check that rejects is taken as a
+ * refusal. Neither is called inside a transaction or lock.
+ */
+export interface AuthorityInterface {
+	/** When `principal`'s session expires; `undefined` once it has ended or expired. */
+	readonly expiryOf?: (principal: UserSession) => Promise<Date | undefined>;
+	/** Whether the member may still be told of an event for `audience` on their own stream. */
+	readonly mayStillBeTold?: (memberId: string, audience: Audience.Group) => Promise<boolean>;
+}
+
+export const Authority = Context.Reference<AuthorityInterface | undefined>(
+	"@sugabots/core/Streams/Authority",
+	{ defaultValue: () => undefined },
+);
 
 /**
  * What one proof found a member may hear on a stream: ids, which outlive the
@@ -232,8 +254,33 @@ export const make = Effect.gen(function* () {
 	const bus = yield* EventBus.Service;
 	const store = yield* EventStore.Service;
 	const { catchUp } = yield* Timing;
+	const authority = yield* Authority;
 	const checkInterval = Duration.toMillis(catchUp) / 2;
 	const operation = yield* serviceOperations<Interface>("Streams");
+
+	/** When `principal`'s session expires, asking the authority if there is one; `undefined` ends the operation. */
+	const sessionExpiry = (principal: UserSession) => {
+		const remote = authority?.expiryOf;
+		if (remote === undefined) return expiryOf(principal);
+		return Effect.tryPromise(() => remote(principal)).pipe(
+			Effect.catchCause((cause) =>
+				Effect.as(Effect.logWarning("Reading a session's expiry failed", cause), undefined),
+			),
+		);
+	};
+
+	/** Whether the member may still be told of an event for `audience` on their own stream. */
+	const mayStillTell = (memberId: string, audience: Audience.Group | undefined) => {
+		const remote = authority?.mayStillBeTold;
+		if (remote === undefined || audience === undefined) {
+			return query((db) => mayStillBeTold(db, memberId, audience));
+		}
+		return Effect.tryPromise(() => remote(memberId, audience)).pipe(
+			Effect.catchCause((cause) =>
+				Effect.as(Effect.logWarning("Checking who may still be told failed", cause), false),
+			),
+		);
+	};
 
 	const snapshot = (streams: readonly EventStream[]) =>
 		Effect.promise((signal) => store.latest(streams, signal)).pipe(
@@ -363,7 +410,7 @@ export const make = Effect.gen(function* () {
 					if (checkedAt >= expiry) return;
 					nextCheckAt = checkedAt + checkInterval;
 					const refreshed = yield* Effect.raceFirst(
-						operation("follow", expiryOf(principal)),
+						operation("follow", sessionExpiry(principal)),
 						Effect.sleep(Math.min(checkInterval, expiry - checkedAt)).pipe(
 							Effect.andThen(life.end),
 							Effect.as(undefined),
@@ -422,7 +469,7 @@ export const make = Effect.gen(function* () {
 						.select({ id: message.id })
 						.from(message)
 						.innerJoin(turn, eq(turn.id, message.turnId))
-						.where(and(inArray(message.id, [...ids]), eq(turn.endRequested, "lost_reach"))),
+						.where(and(amongIds(message.id, [...ids]), eq(turn.endRequested, "lost_reach"))),
 				),
 			);
 			if (!revoked.length) return batch;
@@ -464,10 +511,7 @@ export const make = Effect.gen(function* () {
 	) =>
 		Effect.gen(function* () {
 			if (hearing.kind === "own") {
-				const told = yield* operation(
-					"follow",
-					query((db) => mayStillBeTold(db, hearing.userId, audience)),
-				);
+				const told = yield* operation("follow", mayStillTell(hearing.userId, audience));
 				return told ? ("heard" satisfies Heard) : ("unheard" satisfies Heard);
 			}
 			if (hearing.kind !== "workspace") return "heard" satisfies Heard;
@@ -508,6 +552,12 @@ export const make = Effect.gen(function* () {
 				}),
 			),
 
+		// A local session can be checked in the same statement as reach. A workspace
+		// has no sessions, so ask the directory again before checking local reach.
+		activeSession: (principal) =>
+			authority?.expiryOf === undefined
+				? activeSessionExists(principal)
+				: Effect.map(sessionExpiry(principal), (expiry) => sql`${Number(expiry !== undefined)}`),
 		hearingChat: (reach) => ({ kind: "chat", workspace: reach.workspace, chat: reach.chat.value }),
 
 		hearingOwn: (signedIn) => ({ kind: "own", userId: signedIn.userId }),
@@ -520,7 +570,8 @@ export const make = Effect.gen(function* () {
 							db
 								.select({ id: placedChat.id, workspace: placedChat.workspaceId })
 								.from(placedChat)
-								.where(eq(placedChat.id, chatId))
+								// Ids are stored lowercase, and SQLite compares text exactly.
+								.where(eq(placedChat.id, chatId.toLowerCase()))
 								.limit(1),
 						).pipe(Effect.map(([row]) => row)),
 					)
@@ -580,7 +631,7 @@ export const make = Effect.gen(function* () {
 				// Changes that committed before the snapshot may be behind its control cursors.
 				const first = yield* operation("follow", prove);
 				const outbox = yield* Queue.bounded<Delivery, Cause.Done>(READ_AHEAD);
-				const expiresAt = yield* operation("follow", expiryOf(principal));
+				const expiresAt = yield* operation("follow", sessionExpiry(principal));
 				if (expiresAt === undefined || !listensWhereProved(first, workspace))
 					return yield* endStream();
 				const replay =
@@ -627,10 +678,20 @@ export const make = Effect.gen(function* () {
 						if (event.type === "session.ended") {
 							return endsSession(event, principal) ? END : SKIP;
 						}
+						const before = current;
 						if (event.type === "reach.changed" && !(yield* proveForSending(delivery.seq)))
 							return END;
 						const heard = yield* heardBy(current, audience, projects);
 						if (heard === "heard") return sent;
+						// A bot or project deleted since is in no proof made now, so whoever
+						// reached it when they last proved hears that it is gone.
+						if (
+							event.type === "reach.changed" &&
+							heard === "unknown" &&
+							(yield* heardBy(before, audience, projects)) === "heard"
+						) {
+							return sent;
+						}
 						if (heard === "unheard" || (audience && gone.has(idOf(audience)))) return SKIP;
 						if (!(yield* proveForSending())) return END;
 						const heardNow = yield* heardBy(current, audience, projects);
@@ -788,7 +849,7 @@ export const make = Effect.gen(function* () {
 					[...starts].map(([stream, cursor]) => [stream, EventStore.afterCursor(cursor)]),
 				);
 				yield* operation("keep", prove);
-				const expiresAt = yield* operation("keep", expiryOf(principal));
+				const expiresAt = yield* operation("keep", sessionExpiry(principal));
 				if (expiresAt === undefined) return Effect.void;
 				yield* Effect.forkScoped(watch(principal, life, controls, expiresAt, () => {}));
 				return Deferred.await(life.ended);

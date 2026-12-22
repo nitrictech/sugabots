@@ -1,7 +1,7 @@
 import { Effect } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { seedBot } from "../authentication/seed.test-support.ts";
-import { closeDatabase, runOnPostgres } from "../database/testing.ts";
+import { closeDatabase, runOnDatabase } from "../database/testing.ts";
 import type { Principal } from "../principal.ts";
 import { proveActsForMember } from "./acts-for-member.ts";
 import { proveCanDeleteBot } from "./bot-permissions.ts";
@@ -219,7 +219,7 @@ describe("managing, restricting and briefing bots", () => {
 		it("names by a handle a public or private bot, or the asker's own personal bot, which wins, never another member's; by an id, that bot", async () => {
 			const { a } = world;
 			const briefed = async (recipient: string) =>
-				runOnPostgres(
+				runOnDatabase(
 					named(await as.botFor(a.ed, a.pub.id, a.pubChat), (principal) =>
 						withBriefRecipient(principal, { recipient, forWrite: false }, (mayBrief) =>
 							Effect.succeed(mayBrief.bot.value),

@@ -37,7 +37,7 @@ export const docGroups: readonly DocGroup[] = [
 		pages: [
 			{ slug: "run-and-update" },
 			{ slug: "deploy-with-docker" },
-			{ slug: "upgrading-to-projects" },
+			{ slug: "deploy-on-cloudflare" },
 		],
 	},
 	{

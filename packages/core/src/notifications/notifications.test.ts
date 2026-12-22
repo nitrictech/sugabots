@@ -13,13 +13,13 @@ import {
 	userStream,
 } from "@sugabots/contracts";
 import { type UserText, userText } from "@sugabots/errors";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { Cause, Effect, Exit, Layer, Metric, Scope } from "effect";
 import { afterAll, beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { askerColumns } from "../authentication/turn-facts.ts";
 import { ChatEvent } from "../chats/events.ts";
 import { seedChat } from "../chats/seed.test-support.ts";
-import { query, transaction } from "../database/database.ts";
+import { type Database, Transaction, transaction } from "../database/database.ts";
 import { Audience } from "../database/events/audience.ts";
 import { EventBus } from "../database/events/bus.ts";
 import { EventOutbox } from "../database/events/outbox.ts";
@@ -43,12 +43,13 @@ import {
 	closeDatabase,
 	holdTransaction,
 	onDatabase,
-	runOnPostgres,
+	runOnDatabase,
 	type TestInfrastructure,
-	waitUntilWaitingOnLocks,
 } from "../database/testing.ts";
 import { createWorkspaceFixture } from "../database/workspace.test-support.ts";
 import { servedOperations, servedRegistry } from "../operations/testing.ts";
+import { named } from "../proofs/proof.ts";
+import { proveSignedInUser } from "../proofs/signed-in-user.ts";
 import { authenticators, principals } from "../proofs/world.test-support.ts";
 import { unimplemented } from "../testing.ts";
 import { seedProject } from "../workspaces/projects/seed.test-support.ts";
@@ -148,23 +149,28 @@ interface NotificationsAs {
  */
 async function served(
 	bus = capturingBus,
-	outbox: Layer.Layer<EventOutbox.Service, never, EventBus.Service> = EventOutbox.layer,
+	outbox: Layer.Layer<EventOutbox.Service, never, EventBus.Service | Database> = EventOutbox.layer,
+	otherWorkspaces?: Notifications.ReadOverrides,
 ) {
 	const scope = Scope.makeUnsafe();
-	const context = await runOnPostgres(
+	const context = await runOnDatabase(
 		Layer.buildWithScope(
-			Notifications.layer.pipe(Layer.provide(outbox), Layer.provide(bus)),
+			Notifications.layer.pipe(
+				Layer.provide(outbox),
+				Layer.provide(bus),
+				Layer.provide(Layer.succeed(Notifications.Overrides, otherWorkspaces)),
+			),
 			scope,
 		),
 	);
 	return {
 		run: <A, E>(effect: Effect.Effect<A, E, Notifications.Service | TestInfrastructure>) =>
-			runOnPostgres(Effect.provide(effect, context)),
+			runOnDatabase(Effect.provide(effect, context)),
 		close: () => Effect.runPromise(Scope.close(scope, Exit.void)),
 	};
 }
 
-describe.skipIf(!process.env.DATABASE_URL)("notifications, against Postgres", () => {
+describe("notifications", () => {
 	const service = served();
 	const run = async <A, E>(
 		effect: Effect.Effect<A, E, Notifications.Service | TestInfrastructure>,
@@ -484,11 +490,11 @@ describe.skipIf(!process.env.DATABASE_URL)("notifications, against Postgres", ()
 		const event = memberPosted(chat, members.ada, `${mention} look`);
 		const next = memberPosted(chat, members.ada, `${nextMention} next`);
 		const stream = userStream(members.bob.id);
-		const store = await runOnPostgres(EventStore.make);
+		const store = await runOnDatabase(EventStore.make);
 		const freshBus = EventBus.inProcess();
 		const marker = () => streamEvent("approvals.changed", { toolCallId: crypto.randomUUID() });
 		const commit = (event: ReturnType<typeof marker>) =>
-			runOnPostgres(
+			runOnDatabase(
 				Effect.flatMap(EventOutbox.make, (outbox) => outbox.publish([{ stream, event }])).pipe(
 					Effect.provideService(EventBus.Service, freshBus),
 				),
@@ -502,18 +508,20 @@ describe.skipIf(!process.env.DATABASE_URL)("notifications, against Postgres", ()
 		const publishing = Promise.withResolvers<void>();
 		const unblock = Promise.withResolvers<void>();
 		const sent: unknown[] = [];
-		const bus = EventBus.inProcess({
-			relay: {
-				listen: async () => async () => {},
-				broadcast: async (_stream, { event }) => {
+		const delivering = EventBus.inProcess();
+		const bus: EventBus.Interface = {
+			...delivering,
+			publishCommitted: async (events) => {
+				for (const { event } of events) {
 					sent.push(event.body);
 					if (sent.length === 1) {
 						publishing.resolve();
 						await unblock.promise;
 					}
-				},
+				}
+				await delivering.publishCommitted(events);
 			},
-		});
+		};
 		const service = await served(Layer.succeed(EventBus.Service, bus));
 		const notifications = await service.run(Notifications.Service);
 		const handle = (events: ChatEvent[]) => {
@@ -557,15 +565,17 @@ describe.skipIf(!process.env.DATABASE_URL)("notifications, against Postgres", ()
 		}
 	});
 
-	it("records a notification sent once it is published, in a Postgres session of its own", async () => {
+	it("records a notification sent once it is published, outside the transaction that sent it", async () => {
 		const chat = await projectChat();
 		let other: ReturnType<typeof holdTransaction> | undefined;
 		const bus = busPublishing(async (stream, event) => {
 			published.push({ stream, event });
-			// Another transaction takes the Postgres session the recording one let go
-			// of, and is rolled back.
+			// Another transaction can open only once the recording one has committed,
+			// as the database runs one at a time. It is rolled back at once, since
+			// the sending's own writes wait for it.
 			other = holdTransaction(Effect.void, Effect.die("rolled back"));
 			await other.held;
+			other.release().catch(() => undefined);
 		});
 		const sending = await served(bus);
 		try {
@@ -637,6 +647,7 @@ describe.skipIf(!process.env.DATABASE_URL)("notifications, against Postgres", ()
 				Layer.effect(
 					EventOutbox.Service,
 					Effect.map(EventOutbox.make, (outbox) => ({
+						...outbox,
 						publish: (pending) => {
 							sends += 1;
 							return sends === 1
@@ -822,16 +833,19 @@ describe.skipIf(!process.env.DATABASE_URL)("notifications, against Postgres", ()
 			const mention = `@${handleFromName(members.bob.name)} look`;
 			const stopped = await served();
 			const { handler } = await stopped.run(Notifications.Service);
-			// Recording whom to tell waits for another transaction that locks the deliveries' table.
-			const lockingDeliveries = holdTransaction(
-				query((db) => db.execute(sql`lock table ${notificationDelivery} in exclusive mode`)),
+			// Stands in for the handler's transaction: what it writes stays, and the
+			// work it defers until the commit never runs, as when the process stops first.
+			const stoppedBeforeTheCommit = Transaction.of({
+				beforeCommit: [],
+				batches: new Map(),
+				afterCommit: [],
+			});
+			await stopped.run(
+				handler([memberPosted(chat, members.ada, mention)]).pipe(
+					Effect.provideService(Transaction, stoppedBeforeTheCommit),
+				),
 			);
-			await lockingDeliveries.held;
-			await stopped.run(transaction(handler([memberPosted(chat, members.ada, mention)])));
-			await waitUntilWaitingOnLocks(1);
-			const stopping = stopped.close();
-			await lockingDeliveries.release();
-			await stopping;
+			await stopped.close();
 			const sentBeforeStopping = sentTo(members.bob.id).length;
 
 			await aWhileLater();
@@ -1047,6 +1061,64 @@ describe.skipIf(!process.env.DATABASE_URL)("notifications, against Postgres", ()
 		expect(sentTo(members.bob.id)).toEqual([
 			expect.objectContaining({ title: `${members.ada.name} in Launch` }),
 		]);
+	});
+
+	it("includes the member's project and bot choices from other workspaces", async () => {
+		await as(members.bob.id, (service) => service.setLevel({ kind: "bot", id: botId }, "all"));
+		const ownMute = new Date(Date.now() + 60_000).toISOString();
+		const laterMute = new Date(Date.now() + 120_000).toISOString();
+		await as(members.bob.id, (service) =>
+			service.mute({ kind: "project", id: projectId }, new Date(ownMute)),
+		);
+		const elsewhere = [
+			{
+				projectId: "project-elsewhere",
+				botId: null,
+				defaultOfBotId: null,
+				level: "mentions",
+				mutedUntil: null,
+			},
+			{
+				projectId: null,
+				botId: "bot-elsewhere",
+				defaultOfBotId: null,
+				level: "nothing",
+				mutedUntil: new Date(ownMute),
+			},
+			{
+				projectId,
+				botId: null,
+				defaultOfBotId: null,
+				level: null,
+				mutedUntil: new Date(laterMute),
+			},
+		] as const;
+		const asked: string[] = [];
+		const withOthers = await served(capturingBus, EventOutbox.layer, (memberId) => {
+			asked.push(memberId);
+			return elsewhere;
+		});
+		onTestFinished(() => withOthers.close());
+		const { callOperation, signedIn } = await operations;
+		const bob = await signedIn.member(members.bob.id);
+		const settingsOf = (service: Notifications.Interface) =>
+			named(bob, (principal) =>
+				proveSignedInUser(principal).pipe(Effect.flatMap((signedIn) => service.settings(signedIn))),
+			);
+		const own = await callOperation(bob, "notifications.settings", {});
+
+		const merged = await withOthers.run(Effect.flatMap(Notifications.Service, settingsOf));
+
+		expect(asked).toEqual([members.bob.id]);
+		expect(merged).toEqual({
+			...own,
+			projects: { ...own.projects, "project-elsewhere": "mentions" },
+			bots: { [botId]: "all", "bot-elsewhere": "nothing" },
+			mutedUntil: {
+				projects: { [projectId]: laterMute },
+				bots: { "bot-elsewhere": ownMute },
+			},
+		});
 	});
 
 	it("quiets a bot muted for a while until the mute ends, then keeps its level", async () => {
@@ -1548,7 +1620,7 @@ describe.skipIf(!process.env.DATABASE_URL)("notifications, against Postgres", ()
 		const [first, second] = callIds;
 		if (!first || !second) throw new Error("Expected two calls");
 		const stream = userStream(members.ada.id);
-		const store = await runOnPostgres(EventStore.make);
+		const store = await runOnDatabase(EventStore.make);
 		const since = (await store.latest([stream])).get(stream);
 		if (since === undefined) throw new Error("The member's stream has no cursor");
 
@@ -1560,7 +1632,7 @@ describe.skipIf(!process.env.DATABASE_URL)("notifications, against Postgres", ()
 		);
 		const marker = streamEvent("approvals.changed", { toolCallId: second });
 		const freshBus = EventBus.inProcess();
-		await runOnPostgres(
+		await runOnDatabase(
 			Effect.flatMap(EventOutbox.make, (outbox) =>
 				outbox.publish([{ stream, event: marker }]),
 			).pipe(Effect.provideService(EventBus.Service, freshBus)),

@@ -1,5 +1,5 @@
-// These suites exercise the shared domain and wire formats without
-// the backend project's PostgreSQL setup. Run from the repository root.
+// These suites exercise the shared domain and wire formats outside
+// the full backend suite. Run from the repository root.
 export default {
 	test: {
 		environment: "node",

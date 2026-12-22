@@ -5,8 +5,8 @@ import {
 	providerLacksCredential,
 	seededBuiltIns,
 } from "@sugabots/contracts";
-import { and, asc, eq, inArray } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
+import { and, asc, eq, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/sqlite-core";
 import { Effect } from "effect";
 import { namedMemberColumns } from "../../chats/store/participants.ts";
 import { type Executor, query } from "../../database/database.ts";
@@ -18,6 +18,7 @@ import {
 	providerModel,
 	user,
 } from "../../database/schema.ts";
+import { among } from "../../database/sql.ts";
 import { membershipOf } from "../../workspaces/membership/member-reads.ts";
 import { configurationStatus } from "../tested-configuration.ts";
 import { capabilitiesOn, defaultModelOf, offeredIn } from "./model-provider-store.ts";
@@ -41,13 +42,13 @@ export const providersIn = (workspaceId: string) =>
 				.where(
 					and(
 						eq(providerModel.workspaceId, workspaceId),
-						inArray(
+						among(
 							providerModel.providerId,
 							providers.map(({ provider }) => provider.id),
 						),
 					),
 				)
-				.orderBy(asc(providerModel.displayName), asc(providerModel.modelId)),
+				.orderBy(...modelOrder),
 		);
 		return inListOrder(providers).map(({ provider, connectedBy, signedInAs }) =>
 			toProvider(
@@ -74,7 +75,7 @@ export const providerIn = (workspaceId: string, providerId: string) =>
 				.where(
 					and(eq(providerModel.workspaceId, workspaceId), eq(providerModel.providerId, providerId)),
 				)
-				.orderBy(asc(providerModel.displayName), asc(providerModel.modelId)),
+				.orderBy(...modelOrder),
 		);
 		return toProvider(row.provider, row, models);
 	});
@@ -111,6 +112,8 @@ export const offeredModels = (workspaceId: string, memberId?: string) =>
 			}),
 		),
 	);
+
+const modelOrder = [sql`${providerModel.displayName} asc nulls last`, asc(providerModel.modelId)];
 
 function inListOrder<Row extends { provider: ModelProviderRow }>(rows: Row[]): Row[] {
 	const rank = ({ provider: row }: Row) => {

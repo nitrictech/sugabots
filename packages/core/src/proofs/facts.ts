@@ -19,7 +19,6 @@ import {
 import {
 	and,
 	eq,
-	inArray,
 	isNotNull,
 	isNull,
 	ne,
@@ -30,7 +29,7 @@ import {
 	type SQLWrapper,
 	sql,
 } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
+import { alias } from "drizzle-orm/sqlite-core";
 import { Effect } from "effect";
 import {
 	askerOf,
@@ -63,7 +62,7 @@ import {
 	projectMember,
 	workspace,
 } from "../database/schema.ts";
-import { outerColumn } from "../database/sql.ts";
+import { among, outerColumn } from "../database/sql.ts";
 import { isUuid } from "../ids/ids.ts";
 import type { BotPrincipal, Principal, StoredTurnAdmission, TurnBounds } from "../principal.ts";
 
@@ -167,18 +166,23 @@ const reachFactsWhere = (
 				defaultOfVisibility: defaultOfBot.visibility,
 				defaultOfCreatedBy: defaultOfBot.createdById,
 				defaultOfAssistantOf: defaultOfBot.assistantOf,
-				defaultOfHasMember: memberId ? isBotMember(defaultOfBot.id, memberId) : sql<boolean>`false`,
+				defaultOfHasMember: memberId
+					? isBotMember(defaultOfBot.id, memberId)
+					: sql<boolean>`false`.mapWith(Boolean),
 				role: membership.role,
 				projectRole: projectMember.role,
 				botWorkspace: actingBot.workspaceId,
 				botVisibility: actingBot.visibility,
 				botCreatedBy: actingBot.createdById,
-				botUsesComputer: sql<boolean>`exists(select 1 from ${projectBot} pb where pb.project_id=${project.id} and pb.bot_id=${actingBot.id} and pb.computer_granted)`,
+				botUsesComputer:
+					sql<boolean>`exists(select 1 from ${projectBot} pb where pb.project_id=${project.id} and pb.bot_id=${actingBot.id} and pb.computer_granted)`.mapWith(
+						Boolean,
+					),
 				botDeleting: botRemovalStarted(actingBot.id),
 				botInProject: sql<boolean>`exists (
 					select 1 from ${projectBot}
-					where ${projectBot.projectId} = ${project.id} and ${projectBot.botId} = ${botId}::uuid
-				)`,
+					where ${projectBot.projectId} = ${project.id} and ${projectBot.botId} = ${botId}
+				)`.mapWith(Boolean),
 			})
 			.from(project)
 			.innerJoin(
@@ -191,17 +195,14 @@ const reachFactsWhere = (
 				and(
 					eq(membership.workspaceId, project.workspaceId),
 					eq(membership.leaving, false),
-					eq(membership.userId, sql`${memberId}::uuid`),
+					eq(membership.userId, sql`${memberId}`),
 				),
 			)
 			.leftJoin(
 				projectMember,
-				and(
-					eq(projectMember.projectId, project.id),
-					eq(projectMember.memberId, sql`${memberId}::uuid`),
-				),
+				and(eq(projectMember.projectId, project.id), eq(projectMember.memberId, sql`${memberId}`)),
 			)
-			.leftJoin(actingBot, eq(actingBot.id, sql`${botId}::uuid`))
+			.leftJoin(actingBot, eq(actingBot.id, sql`${botId}`))
 			.where(where)
 			.$dynamic();
 		const rows = yield* limit === undefined ? selected : selected.limit(limit);
@@ -297,9 +298,11 @@ export const findBotRecord = (
 				visibility: bot.visibility,
 				createdById: bot.createdById,
 				assistantOf: bot.assistantOf,
-				memberIds: who ? sql<string[]>`'[]'::json` : botMemberIds(bot.id),
-				hasMember: memberId ? isBotMember(bot.id, memberId) : sql<boolean>`false`,
-				manages: memberId ? isBotManager(bot.id, memberId) : sql<boolean>`false`,
+				memberIds: who
+					? sql<string>`'[]'`.mapWith((stored): string[] => JSON.parse(stored))
+					: botMemberIds(bot.id),
+				hasMember: memberId ? isBotMember(bot.id, memberId) : sql<boolean>`false`.mapWith(Boolean),
+				manages: memberId ? isBotManager(bot.id, memberId) : sql<boolean>`false`.mapWith(Boolean),
 				systemBotKey: bot.systemBotKey,
 				defaultProject: project.id,
 				deleting: project.deleting,
@@ -602,13 +605,13 @@ export const captureTurnAdmission = (db: Executor, facts: TurnFacts) =>
 			? and(
 					isNull(project.defaultOfBotId),
 					sql`exists (select 1 from ${automation}
-					where ${automation.id} = ${privateRun.automation}::uuid
-						and ${automation.projectId} = ${facts.project}::uuid and ${automation.deletedAt} is null
-						and ${automation.projectAccess} -> 'projects' ? ${project.id}::text)`,
+					where ${automation.id} = ${privateRun.automation}
+						and ${automation.projectId} = ${facts.project} and ${automation.deletedAt} is null
+						and exists (select 1 from json_each(${automation.projectAccess}, '$.projects') where key = ${outerColumn(project.id)}))`,
 				)
 			: memberBounds
 				? undefined
-				: inArray(project.defaultOfBotId, chatProjectBotIds);
+				: among(project.defaultOfBotId, chatProjectBotIds);
 		const places =
 			asker === undefined
 				? []
@@ -696,7 +699,7 @@ export const botRemovalStarted = (botId: SQLWrapper) =>
 		select 1 from ${project} as removing_bot_project
 		where removing_bot_project.default_of_bot_id = ${outerColumn(botId)}
 			and removing_bot_project.deleting
-	))`;
+	))`.mapWith(Boolean);
 
 /** Workspace Settings lists ordinary projects, never a bot's own project or private work. */
 export const projectForWorkspaceSettings = (workspaceId: string) =>

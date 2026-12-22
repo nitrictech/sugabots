@@ -10,7 +10,7 @@ import { closeDatabase } from "../../database/testing.ts";
 import { authenticators, buildWorld, principals } from "../../proofs/world.test-support.ts";
 import { type CallOperation, servedOperations } from "../testing.ts";
 
-describe.skipIf(!process.env.DATABASE_URL)("private automation project access", () => {
+describe("private automation project access", () => {
 	let as: ReturnType<typeof principals>;
 	let call: CallOperation;
 	beforeAll(async () => {

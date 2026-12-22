@@ -55,27 +55,17 @@ export const fenceRefusal = (runsTurn: FencedProof) =>
 		return new TurnEnded();
 	});
 
-/**
- * Passes the fence for a write `runsTurn` guards, in the write's own
- * transaction: locks the turn's row until the transaction ends, for update
- * when the write changes the turn itself and for share otherwise, so ending
- * or resuming the turn waits for the write, and a write after either finds
- * the fence closed and writes nothing.
- */
-export const holdRunningTurn = (runsTurn: FencedProof, lock: "update" | "share") =>
+/** Check the fence in the write's transaction, which excludes concurrent changes to the turn. */
+export const holdRunningTurn = (runsTurn: FencedProof) =>
 	Effect.gen(function* () {
 		const [held] = yield* query((db) =>
-			db.select({ id: turn.id }).from(turn).where(fenced(runsTurn)).limit(1).for(lock),
+			db.select({ id: turn.id }).from(turn).where(fenced(runsTurn)).limit(1),
 		);
 		if (!held) return yield* Effect.fail(yield* fenceRefusal(runsTurn));
 	});
 
 /** Reject a write proved before removal or a request to stop. */
-export const holdTurnForToolWrite = (
-	proof: FencedProof,
-	status?: "running",
-	lock: "share" | "update" = "share",
-) =>
+export const holdTurnForToolWrite = (proof: FencedProof, status?: "running") =>
 	Effect.gen(function* () {
 		const [held] = yield* query((db) =>
 			db
@@ -90,17 +80,12 @@ export const holdTurnForToolWrite = (
 						turnHasAccess(),
 					),
 				)
-				.limit(1)
-				.for(lock, { of: turn }),
+				.limit(1),
 		);
 		if (!held) return yield* Effect.fail(yield* fenceRefusal(proof));
 	});
 
-export const holdTurnOf = (principal: Principal, lock: "share" | "update" = "share") =>
+export const holdTurnOf = (principal: Principal) =>
 	principal._tag === "BotForAsker" || principal._tag === "AutomationRun"
-		? holdTurnForToolWrite(
-				executionFence(principal.turn, principal.executionNumber),
-				undefined,
-				lock,
-			)
+		? holdTurnForToolWrite(executionFence(principal.turn, principal.executionNumber))
 		: Effect.void;

@@ -1,0 +1,54 @@
+{
+	"$schema": "../node_modules/wrangler/config-schema.json",
+	"name": "sugabots-app",
+	"compatibility_date": "2026-12-10",
+	"no_bundle": true,
+	"workers_dev": false,
+	"preview_urls": false,
+	"main": "../dist/worker.js",
+	"find_additional_modules": false,
+	"exports": {
+		"Server": {
+			"type": "durable-object",
+			"storage": "sqlite"
+		},
+		"Workspace": {
+			"type": "durable-object",
+			"storage": "sqlite"
+		}
+	},
+	"services": [
+		{
+			"binding": "EXPORT_RENDERER",
+			"service": "sugabots-renderer",
+			"entrypoint": "ExportRendererEntrypoint"
+		}
+	],
+	"r2_buckets": [
+		{
+			"binding": "FILES",
+			"bucket_name": "sugabots-files"
+		}
+	],
+	"vars": {
+		"NODE_ENV": "production",
+		"PUBLIC_URL": "https://sugabots.example.com",
+		"EMAIL_TRANSACTIONAL_FROM": "Sugabots <sugabots@localhost>",
+		"SIGNUP_MODE": "closed"
+	},
+	"secrets": {
+		"required": ["BETTER_AUTH_SECRET", "SECRETS_ENCRYPTION_KEY"]
+	},
+	"durable_objects": {
+		"bindings": [
+			{
+				"name": "SERVER",
+				"class_name": "Server"
+			},
+			{
+				"name": "WORKSPACES",
+				"class_name": "Workspace"
+			}
+		]
+	}
+}

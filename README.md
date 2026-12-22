@@ -22,29 +22,29 @@ Chats and settings are stored in your installation. Check
 before sharing sensitive details. Bots can send relevant content to the model
 providers you choose and to connectors they're allowed to use.
 
-## Try it in one command
+## Run this branch
 
-With [Docker](https://docs.docker.com/get-docker/) and Docker Compose installed,
-run this on macOS or Linux:
+From a fresh checkout with [Docker and Compose](https://docs.docker.com/get-docker/)
+installed, run
 
 ```sh
-curl -fsSL https://sugabots.ai/install.sh | sh
+docker compose up --build -d
 ```
 
-Or on Windows, in PowerShell:
-
-```powershell
-irm https://sugabots.ai/install.ps1 | iex
-```
-
-It sets Sugabots up in a new `sugabots` folder and starts it. Then open <http://localhost:3000>, sign up and create your first workspace. You can read more details in the
-[Quickstart](https://sugabots.ai/docs/quickstart) guide.
+Open <http://localhost:3000> and create the first account. One image runs the
+web app, API, SQLite database, bot workflows and export renderer on standalone
+workerd. A named volume holds the installation, including generated keys.
+This is a fresh-install build. It has no importer for earlier installations.
+Keep their data separate.
 
 ## Host it for your team
 
-To use Sugabots with other members, run it somewhere they can reach.
-[Deploy with Docker](https://sugabots.ai/docs/deploy-with-docker) walks through
-a server of your own or a hosting platform.
+For [Cloudflare Workers](cloudflare/README.md), the app uses Workers Static Assets,
+a shared account directory, one SQLite Durable Object per workspace and a
+private R2 bucket. One deployment serves every workspace on the same domain.
+For a [single host](packages/docs/content/deploy-with-docker.mdx), use one local
+volume and a reverse proxy for HTTPS. Both use the same application code.
+You choose your model provider. Computers and external connectors are optional.
 
 ## Features
 

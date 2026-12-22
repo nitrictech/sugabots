@@ -1,19 +1,34 @@
+import type {
+	WebSocket,
+	ResponseInit as WorkerResponseInit,
+	WebSocketPair as WorkerWebSocketPair,
+} from "@cloudflare/workers-types";
 import { API_BASE_PATH, desktopViewerEndpoint } from "@sugabots/contracts/http";
 import { computersContracts } from "@sugabots/contracts/operations/computers";
+import { SessionAuthentication } from "@sugabots/core/authentication/session";
 import {
 	answerChallenge,
 	CHALLENGE_BYTES,
 } from "@sugabots/core/chats/tools/browser/vnc-authentication";
 import type { Computers } from "@sugabots/core/computers/computers";
-import { Ids } from "@sugabots/core/ids/ids";
 import { Operations } from "@sugabots/core/operations/registry";
 import { Egress } from "@sugabots/core/providers/network/egress";
-import { processLayer } from "@sugabots/core/tiers";
+import { ServerSettings } from "@sugabots/core/server-settings/server-settings";
 import { type DomainError, userText } from "@sugabots/errors";
-import { Context, Duration, Effect, ErrorReporter, Layer, Schema, Stream } from "effect";
-import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
+import { Context, Duration, Effect, ErrorReporter, Option, Schema, Stream } from "effect";
 import { Socket } from "effect/socket";
-import { makeWebSocketAuthentication } from "./websocket-authentication.ts";
+import { Authentication } from "../auth/authentication.ts";
+
+/** workerd's pair of connected sockets, one end to keep and one to answer with. */
+declare const WebSocketPair: typeof WorkerWebSocketPair;
+
+/** What answering a desktop viewer's socket takes from the server's runtime. */
+export type DesktopViewerSocketServices =
+	| Authentication.Service
+	| SessionAuthentication.Service
+	| Operations.LongRunning
+	| Egress.Service
+	| ServerSettings.Service;
 
 /**
  * A bot's desktop in a chat, live: a WebSocket the web app's noVNC
@@ -22,72 +37,122 @@ import { makeWebSocketAuthentication } from "./websocket-authentication.ts";
  * authentication, then passes frames both ways untouched; neither the
  * password nor the computer's address reaches the browser.
  *
+ * Answers the request when it is for a desktop's address, and returns
+ * `undefined` for any other, which the caller hands to the router, which
+ * can't upgrade a request. Refusals are the status the address answers with:
+ * 403 untrusted origin, 401 signed out, 426 not a WebSocket, 404 hidden or no
+ * desktop, 403 forbidden, 502 a defect.
+ *
  * The desktop viewer is a long-running operation, `computers.viewDesktop`,
  * authenticated from the session's row: it proves again whenever who reaches
  * what changes, and the relay closes once it ends, because the member may no
  * longer see the desktop as it was opened for them, or their session ended
  * or expired. It closes after {@link DesktopViewerTiming}'s `maxAge` too, as
  * an event stream does, so a viewer that went away without its socket
- * noticing holds no computer awake for long.
+ * noticing holds no computer awake for long. The socket stays open after the
+ * response is returned, on a fiber of its own.
  */
-export const desktopViewerRoutes = Layer.effectDiscard(
-	Effect.gen(function* () {
-		const { maxAge } = yield* DesktopViewerTiming;
-		const router = yield* HttpRouter.HttpRouter;
-		const authenticate = yield* makeWebSocketAuthentication;
-		const operations = yield* Operations.LongRunning;
-		const ids = yield* Ids.Service;
-		const egress = yield* Egress.Service;
-		const decodeAddress = Schema.decodeSync(computersContracts["computers.viewDesktop"].input);
-
-		yield* router.add(
-			"GET",
-			`${API_BASE_PATH}${desktopViewerEndpoint.path}`,
-			Effect.gen(function* () {
-				const request = yield* HttpServerRequest.HttpServerRequest;
-				const session = yield* authenticate(request);
-				if (session.refusal) return session.refusal;
-				const { chatId, botId } = yield* HttpRouter.params;
-				if (!chatId || !botId) return HttpServerResponse.empty({ status: 404 });
-				const call = { kind: "request" as const, request: yield* ids.next };
-
-				return yield* Effect.scoped(
-					Effect.gen(function* () {
-						const viewing = yield* operations["computers.viewDesktop"](
-							session.principal,
-							decodeAddress({ chatId, botId }),
-							call,
-						);
-						const [desktop] = yield* Stream.runCollect(Stream.take(viewing.stream, 1));
-						if (!desktop) return HttpServerResponse.empty({ status: 404 });
-						const browserSide = yield* request.upgrade;
-						// Ending the relay closes the member's socket; the operation ending, or its
-						// time running out, ends the relay.
-						yield* Effect.raceAll([
-							relay(browserSide, upstream(desktop.endpoint, egress), desktop.password),
-							viewing.ended,
-							Effect.sleep(maxAge),
-						]);
-						return HttpServerResponse.empty();
-					}),
-				).pipe(
-					Effect.catchTags({
-						DesktopUnavailable: (failure) =>
-							Effect.succeed(HttpServerResponse.text(failure.userMessage, { status: 404 })),
-						ResourceHidden: () => Effect.succeed(HttpServerResponse.empty({ status: 404 })),
-						ActionForbidden: () => Effect.succeed(HttpServerResponse.empty({ status: 403 })),
-					}),
-				);
-			}).pipe(
+export function upgradeDesktopViewer(
+	request: Request,
+	services: Context.Context<DesktopViewerSocketServices>,
+): Promise<Response> | undefined {
+	if (request.method !== "GET") return undefined;
+	const address = DESKTOP_VIEWER_PATH.exec(new URL(request.url).pathname);
+	if (!address) return undefined;
+	const [, chatId = "", botId = ""] = address;
+	return new Promise<Response>((answer) => {
+		Effect.runForkWith(services)(
+			serveViewer(
+				request,
+				{ chatId: decodeURIComponent(chatId), botId: decodeURIComponent(botId) },
+				answer,
+			).pipe(
 				Effect.catchCause((cause) =>
 					Effect.logWarning("The desktop viewer's connection ended badly", cause).pipe(
-						Effect.as(HttpServerResponse.empty({ status: 502 })),
+						// Ignored once the socket was answered; its scope has closed it.
+						Effect.andThen(Effect.sync(() => answer(new Response(null, { status: 502 })))),
 					),
 				),
 			),
 		);
-	}),
-).pipe(processLayer);
+	});
+}
+
+/** The desktop viewer's address, capturing the chat's and the bot's ids. */
+const DESKTOP_VIEWER_PATH = new RegExp(
+	`^${API_BASE_PATH}${desktopViewerEndpoint.path
+		.replace(":chatId", "([^/]+)")
+		.replace(":botId", "([^/]+)")}$`,
+);
+
+const decodeAddress = Schema.decodeUnknownOption(computersContracts["computers.viewDesktop"].input);
+
+/** Opens the desktop for the member and relays it until the socket, the operation or its time ends. */
+function serveViewer(
+	request: Request,
+	address: { readonly chatId: string; readonly botId: string },
+	answer: (response: Response) => void,
+) {
+	return Effect.gen(function* () {
+		const authentication = yield* Authentication.Service;
+		const sessions = yield* SessionAuthentication.Service;
+		const operations = yield* Operations.LongRunning;
+		const egress = yield* Egress.Service;
+		const { trustedOrigins } = yield* ServerSettings.Service;
+		const { maxAge } = yield* DesktopViewerTiming;
+		// Any page the browser visits can open a WebSocket here with the
+		// member's cookie, so only the web app's own origin may.
+		const origin = request.headers.get("origin");
+		if (!origin || !new Set(trustedOrigins).has(origin)) {
+			return answer(new Response("Untrusted origin", { status: 403 }));
+		}
+		const holder = yield* authentication.identify(request.headers);
+		const principal = yield* sessions.authenticate(request.headers).pipe(
+			Effect.provideService(SessionAuthentication.Cookies, {
+				read: () => Effect.succeed(holder && { session: holder.session, userId: holder.user.id }),
+			}),
+			Effect.option,
+		);
+		if (Option.isNone(principal)) return answer(new Response("Sign in first", { status: 401 }));
+		if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") {
+			return answer(new Response("Open this address as a WebSocket", { status: 426 }));
+		}
+		const input = decodeAddress(address);
+		if (Option.isNone(input)) return answer(new Response(null, { status: 404 }));
+
+		yield* Effect.scoped(
+			Effect.gen(function* () {
+				const viewing = yield* operations["computers.viewDesktop"](principal.value, input.value, {
+					kind: "request",
+				});
+				const [desktop] = yield* Stream.runCollect(Stream.take(viewing.stream, 1));
+				if (!desktop) return answer(new Response(null, { status: 404 }));
+				const browserSide = yield* Effect.acquireRelease(
+					Effect.sync(() => acceptViewer(answer)),
+					(server) => Effect.sync(() => closeQuietly(server, NORMAL_CLOSURE)),
+				);
+				// Ending the relay closes the member's socket; the operation ending, or its
+				// time running out, ends the relay.
+				yield* Effect.raceAll([
+					relay(
+						yield* Socket.fromWebSocket(Effect.succeed(browserSide)),
+						upstream(desktop.endpoint, egress),
+						desktop.password,
+					),
+					viewing.ended,
+					Effect.sleep(maxAge),
+				]);
+			}),
+		).pipe(
+			Effect.catchTags({
+				DesktopUnavailable: (failure) =>
+					Effect.sync(() => answer(new Response(failure.userMessage, { status: 404 }))),
+				ResourceHidden: () => Effect.sync(() => answer(new Response(null, { status: 404 }))),
+				ActionForbidden: () => Effect.sync(() => answer(new Response(null, { status: 403 }))),
+			}),
+		);
+	});
+}
 
 /** How long a desktop viewer stays open, which a test may shorten. */
 interface DesktopViewerTimingInterface {
@@ -103,6 +168,32 @@ export const DesktopViewerTiming = Context.Reference<DesktopViewerTimingInterfac
 	"@sugabots/server/DesktopViewerTiming",
 	{ defaultValue: () => ({ maxAge: Duration.minutes(30) }) },
 );
+
+/**
+ * Accepts the viewer's socket and answers the request with its other end.
+ * The viewer sends nothing until the relay has sent the desktop's version, by
+ * which time the relay is listening.
+ */
+function acceptViewer(answer: (response: Response) => void): WebSocket {
+	const { 0: client, 1: server } = new WebSocketPair();
+	server.accept();
+	// Bytes arrive as Blobs by default, which can only be read asynchronously, out of order.
+	server.binaryType = "arraybuffer";
+	const init: WorkerResponseInit = { status: 101, webSocket: client };
+	answer(new Response(null, init as ResponseInit));
+	return server;
+}
+
+/** Closes the socket, unless the member already has. */
+function closeQuietly(socket: WebSocket, code: number) {
+	if (socket.readyState === SOCKET_CLOSING || socket.readyState === SOCKET_CLOSED) return;
+	socket.close(code);
+}
+
+const SOCKET_CLOSING = 2;
+const SOCKET_CLOSED = 3;
+
+const NORMAL_CLOSURE = 1000;
 
 /**
  * The desktop's VNC server as a WebSocket, reached through the computer

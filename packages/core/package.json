@@ -38,18 +38,19 @@
 		"./computers/computers": "./src/computers/computers.ts",
 		"./computers/project-computers": "./src/computers/project-computers.ts",
 		"./database/database": "./src/database/database.ts",
+		"./database/events/audience": "./src/database/events/audience.ts",
 		"./database/events/bus": "./src/database/events/bus.ts",
 		"./database/events/domain-events": "./src/database/events/domain-events.ts",
 		"./database/events/outbox": "./src/database/events/outbox.ts",
 		"./database/events/prune": "./src/database/events/prune.ts",
 		"./database/events/store": "./src/database/events/store.ts",
 		"./database/schema": "./src/database/schema.ts",
-		"./database/test-setup": "./src/database/test-setup.ts",
 		"./email/email": "./src/email/email.ts",
 		"./files/files": "./src/files/files.ts",
 		"./files/pages": "./src/files/pages.ts",
 		"./files/unsent-attachments": "./src/files/unsent-attachments.ts",
 		"./ids/ids": "./src/ids/ids.ts",
+		"./notifications/recipients": "./src/notifications/recipients.ts",
 		"./notifications/notifications": "./src/notifications/notifications.ts",
 		"./operations/automations/index": "./src/operations/automations/index.ts",
 		"./operations/layer": "./src/operations/layer.ts",
@@ -71,6 +72,7 @@
 		"./providers/sql": "./src/providers/sql.ts",
 		"./secrets/secrets": "./src/secrets/secrets.ts",
 		"./server-settings/server-settings": "./src/server-settings/server-settings.ts",
+		"./streams/streams": "./src/streams/streams.ts",
 		"./tiers": "./src/tiers.ts",
 		"./version": "./src/version.ts",
 		"./workflows/lanes": "./src/workflows/lanes.ts",
@@ -86,13 +88,11 @@
 		"./workspaces/workspace-setup/workspace-setup": "./src/workspaces/workspace-setup/workspace-setup.ts",
 		"./testing": "./src/testing.ts",
 		"./*/testing": "./src/*/testing.ts",
-		"./*.test-support": "./src/*.test-support.ts"
+		"./*.test-support": "./src/*.test-support.ts",
+		"./database/bootstrap": "./src/database/bootstrap.ts",
+		"./files/exports/renderer": "./src/files/exports/renderer.ts"
 	},
 	"scripts": {
-		"db:generate": "drizzle-kit generate",
-		"db:migrate": "node --env-file-if-exists=../../.env src/database/migrate.ts",
-		"db:compare-migrations": "node --env-file-if-exists=../../.env src/database/compare-migrations.ts",
-		"db:studio": "drizzle-kit studio",
 		"typecheck": "tsc --noEmit"
 	},
 	"dependencies": {
@@ -103,8 +103,6 @@
 		"@ai-sdk/openai-compatible": "^3.0.109",
 		"@ai-sdk/provider-utils": "^5.0.97",
 		"@alibaba-group/opensandbox": "1.3.1",
-		"@effect/platform-node": "catalog:",
-		"@effect/sql-pg": "catalog:",
 		"@fontsource/jetbrains-mono": "^5.3.1",
 		"@fontsource/noto-sans": "^5.3.1",
 		"@fontsource/noto-sans-math": "^5.3.1",
@@ -145,11 +143,12 @@
 		"pdfkit": "0.21.0",
 		"pptxgenjs": "4.0.1",
 		"saxes": "^6.0.0",
-		"sharp": "0.35.6",
 		"turndown": "^7.2.5",
-		"undici": "8.14.1",
 		"unpdf": "^3.1.0",
-		"yjs": "^13.6.33"
+		"yjs": "^13.6.33",
+		"@effect/sql-sqlite-do": "catalog:",
+		"@resvg/resvg-wasm": "2.6.2",
+		"@cf-wasm/photon": "0.4.0"
 	},
 	"devDependencies": {
 		"@hocuspocus/provider": "^4.11.0",
@@ -157,8 +156,10 @@
 		"@types/fontkit": "^2.0.9",
 		"@types/mime-types": "^3.0.1",
 		"@types/pdfkit": "^0.17.7",
-		"@types/pg": "catalog:",
 		"@types/turndown": "^5.0.6",
-		"pg": "^8.23.1"
+
+		"@cloudflare/workers-types": "catalog:",
+		"sharp": "0.35.6",
+		"undici": "8.14.1"
 	}
 }

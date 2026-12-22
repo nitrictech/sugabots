@@ -97,8 +97,6 @@ export type RequestPurpose =
 	/** Test questions put to a model before system bots run on it. */
 	| { readonly name: "model-test" };
 
-export type PurposeName = RequestPurpose["name"] | "legacy-facilitation";
-
 /**
  * Where a request got to. `started` until it ends; a request still `started`
  * long after it began was cut off when its process stopped.

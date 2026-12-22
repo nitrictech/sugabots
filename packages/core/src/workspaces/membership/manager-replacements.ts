@@ -1,10 +1,11 @@
 import { canBeManager, type ManagerReplacement } from "@sugabots/contracts";
 import { InvalidManagerReplacements } from "@sugabots/contracts/errors/workspace";
-import { and, eq, inArray, ne } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
 import { Effect } from "effect";
 import { query, Transaction } from "../../database/database.ts";
 import type { PendingEvent } from "../../database/events/outbox.ts";
 import { membership } from "../../database/schema.ts";
+import { among } from "../../database/sql.ts";
 import type { CanRemoveMember } from "../../proofs/membership-changes.ts";
 import { reachChanged } from "../../streams/reach-changes.ts";
 import { BotStore } from "../bots/bot-store.ts";
@@ -49,7 +50,7 @@ export const assignReplacements = <P, W, U>(
 						eq(membership.workspaceId, workspaceId),
 						eq(membership.leaving, false),
 						ne(membership.userId, removal.member.value),
-						inArray(membership.id, [...choices.values()]),
+						among(membership.id, [...new Set(choices.values())]),
 					),
 				),
 		);

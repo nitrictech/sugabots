@@ -4,7 +4,12 @@ import { Context, Effect } from "effect";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { TurnAuthentication } from "../../authentication/turn.ts";
 import { membership, message, projectChat, toolCall, turn } from "../../database/schema.ts";
-import { closeDatabase, onDatabase, onPostgres, runOnPostgres } from "../../database/testing.ts";
+import {
+	closeDatabase,
+	databasePromises,
+	onDatabase,
+	runOnDatabase,
+} from "../../database/testing.ts";
 import { asMember } from "../../operations/chats/testing.ts";
 import { asRunningTurn } from "../../operations/running-turn.ts";
 import { servedOperations } from "../../operations/testing.ts";
@@ -36,13 +41,13 @@ import {
  * its own SQL, that the turn hasn't ended and that its principal is still
  * the turn's current execution, as its authenticator last raised it.
  */
-describe.skipIf(!process.env.DATABASE_URL)("a turn's fence, against Postgres", async () => {
+describe("a turn's fence, against SQLite", async () => {
 	const services = await chatServicesForTests({ publishCommitted: async () => undefined });
 	const run = runOver(services);
 	const call = await servedOperations({ chats: services });
 	const chatsAs = (memberId: string) => asMember(call, memberId);
 	const authentication = Context.get(services, TurnAuthentication.Service);
-	const turns = onPostgres(Context.get(services, TurnStore.Service));
+	const turns = databasePromises(Context.get(services, TurnStore.Service));
 	let opened: OpenedTurnForTests;
 
 	afterAll(async () => {
@@ -51,7 +56,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's fence, against Postgres", a
 
 	beforeEach(async () => {
 		const { chatId } = await aChatAwaitingReply(chatsAs);
-		const [running] = await runOnPostgres(runningTurns(chatId));
+		const [running] = await runOnDatabase(runningTurns(chatId));
 		if (!running) throw new Error("no turn running");
 		opened = await run(openTurn(running));
 	});
@@ -97,7 +102,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's fence, against Postgres", a
 	});
 
 	it("refuses an older execution's writes once the turn resumed, writing nothing", async () => {
-		const resumed = await runOnPostgres(authentication.authenticate(opened.turnId));
+		const resumed = await runOnDatabase(authentication.authenticate(opened.turnId));
 
 		const stale = await writeAs(opened.principal, "From the old process");
 
@@ -134,7 +139,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's fence, against Postgres", a
 		);
 		const newer = {
 			...opened,
-			principal: await runOnPostgres(authentication.authenticate(opened.turnId)),
+			principal: await runOnDatabase(authentication.authenticate(opened.turnId)),
 		};
 		const loaded = await run(
 			asTheLoop(newer, (runsTurn) =>
@@ -163,7 +168,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's fence, against Postgres", a
 	});
 
 	it("refuses an older execution's ending of the turn, which the newer one carries on", async () => {
-		await runOnPostgres(authentication.authenticate(opened.turnId));
+		await runOnDatabase(authentication.authenticate(opened.turnId));
 
 		const stale = await run(
 			Effect.result(
@@ -191,7 +196,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's fence, against Postgres", a
 	});
 
 	it("shares no file an older execution's tool attaches once the turn resumed", async () => {
-		await runOnPostgres(authentication.authenticate(opened.turnId));
+		await runOnDatabase(authentication.authenticate(opened.turnId));
 
 		await expect(
 			turns.attachFile(

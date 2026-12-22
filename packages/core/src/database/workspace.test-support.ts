@@ -2,7 +2,7 @@ import { Effect } from "effect";
 import { seedProject } from "../workspaces/projects/seed.test-support.ts";
 import { query, transaction } from "./database.ts";
 import { bot, membership, user, workspace } from "./schema.ts";
-import { runOnPostgres } from "./testing.ts";
+import { runOnDatabase } from "./testing.ts";
 
 type WorkspaceFields = Partial<typeof workspace.$inferInsert>;
 type UserFields = Partial<typeof user.$inferInsert>;
@@ -44,14 +44,14 @@ const membershipRows = (values: (typeof membership.$inferInsert)[]) =>
 	query((db) => db.insert(membership).values(values));
 
 export const createTestWorkspace = (fields: WorkspaceFields = {}) =>
-	runOnPostgres(workspaceRow(fields));
+	runOnDatabase(workspaceRow(fields));
 
 export function createTestUser(
 	fields: UserFields = {},
 	inWorkspace?: { workspaceId: string; role: Role },
 ) {
-	if (!inWorkspace) return runOnPostgres(userRow(fields));
-	return runOnPostgres(
+	if (!inWorkspace) return runOnDatabase(userRow(fields));
+	return runOnDatabase(
 		transaction(
 			Effect.gen(function* () {
 				const created = yield* userRow(fields);
@@ -63,7 +63,7 @@ export function createTestUser(
 }
 
 export const addTestMemberships = (...values: (typeof membership.$inferInsert)[]) =>
-	runOnPostgres(membershipRows(values));
+	runOnDatabase(membershipRows(values));
 
 type WorkspaceFixture<Names extends string> = {
 	workspace: typeof workspace.$inferSelect;
@@ -94,7 +94,7 @@ export function createWorkspaceFixture<Names extends string>(
 		bot?: BotFields;
 	},
 ) {
-	return runOnPostgres(
+	return runOnDatabase(
 		transaction(
 			Effect.gen(function* () {
 				const space = yield* workspaceRow(fields);

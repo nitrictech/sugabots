@@ -137,7 +137,7 @@ const proveChatFileWhere = <P, F>(
 							: [
 									{
 										chat,
-										project: sql`(select ${placedChat.projectId} from ${placedChat} where ${placedChat.id} = ${chat}::uuid)`,
+										project: sql`(select ${placedChat.projectId} from ${placedChat} where ${placedChat.id} = ${chat})`,
 									},
 								],
 					),
@@ -208,7 +208,7 @@ export const proveReachesMessageFile = <P, C, F>(
 		yield* proveReachesChat(principal, chatId, {
 			contains: sql`${inArray(placedChat.kind, [...OPENABLE_CHAT_KINDS])}
 				and exists (select 1 from ${chatFile}
-					where ${chatFile.id} = ${id}::uuid and ${chatFile.chatId} = ${placedChat.id} and ${isNotNull(chatFile.messageId)})`,
+					where ${chatFile.id} = ${id} and ${chatFile.chatId} = ${placedChat.id} and ${isNotNull(chatFile.messageId)})`,
 		}).pipe(Effect.mapError(() => hidden));
 		const proof: ReachesMessageFile<P, F> = ReachesMessageFileProof.prove([principal, fileId], {
 			chat: chatId.value,
@@ -230,8 +230,8 @@ export const proveOwnsUnsentAttachment = <P, J, F>(
 			projectId,
 			false,
 			sql`exists (select 1 from ${chatFile}
-				where ${chatFile.id} = ${fileId.value}::uuid and ${chatFile.uploadProjectId} = ${project.id}
-				and ${chatFile.uploaderId} = ${member}::uuid and ${unsentAttachment})`,
+				where ${chatFile.id} = ${fileId.value} and ${chatFile.uploadProjectId} = ${project.id}
+				and ${chatFile.uploaderId} = ${member} and ${unsentAttachment})`,
 		).pipe(Effect.mapError(() => hidden));
 		const proof: OwnsUnsentAttachment<P, F> = OwnsUnsentAttachmentProof.prove([principal, fileId], {
 			project: projectId.value,

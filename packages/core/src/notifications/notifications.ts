@@ -12,11 +12,11 @@ import {
 } from "@sugabots/contracts";
 import type { UserText } from "@sugabots/errors";
 import { and, eq, gt, inArray, isNotNull, isNull, lt, lte, or, type SQL, sql } from "drizzle-orm";
-import { Context, DateTime, Duration, Effect, Layer, Schedule } from "effect";
+import { Array as Arr, Context, DateTime, Duration, Effect, Layer } from "effect";
 import type { ChatEvent } from "../chats/events.ts";
 import {
 	afterCommit,
-	Database,
+	type Database,
 	type Executor,
 	query,
 	serviceOperations,
@@ -183,8 +183,8 @@ export const make = Effect.gen(function* () {
 					.returning({ id: notificationDelivery.deliveryId }),
 			);
 			if (!recorded) return;
-			// On the service's own database: the transaction's Postgres session is
-			// another's once it commits.
+			// On the service's own database, outside the transaction, which has
+			// committed by the time this runs.
 			yield* afterCommit(
 				operation(
 					"handler",
@@ -260,8 +260,7 @@ export const make = Effect.gen(function* () {
 							.select({ id: pendingNotification.id })
 							.from(pendingNotification)
 							.where(lte(pendingNotification.dueAt, DateTime.toDateUtc(now)))
-							.limit(SWEEP_BATCH)
-							.for("update", { skipLocked: true }),
+							.limit(SWEEP_BATCH),
 					),
 				)
 				.returning(),
@@ -319,58 +318,8 @@ export const make = Effect.gen(function* () {
 			),
 		);
 
-	const settingsOf = (memberId: string) =>
-		Effect.gen(function* () {
-			const [own] = yield* query((db) =>
-				db.select().from(notificationSettings).where(eq(notificationSettings.memberId, memberId)),
-			);
-			const overrides = yield* query((db) =>
-				db
-					.select({
-						botId: notificationOverride.botId,
-						projectId: notificationOverride.projectId,
-						level: notificationOverride.level,
-						mutedUntil: notificationOverride.mutedUntil,
-						defaultOfBotId: project.defaultOfBotId,
-					})
-					.from(notificationOverride)
-					.leftJoin(project, eq(project.id, notificationOverride.projectId))
-					.where(eq(notificationOverride.memberId, memberId)),
-			);
-			const now = yield* DateTime.nowAsDate;
-			const levels = {
-				projects: {} as Record<string, NotificationLevel>,
-				bots: {} as Record<string, NotificationLevel>,
-			};
-			const mutedUntil = {
-				projects: {} as Record<string, string>,
-				bots: {} as Record<string, string>,
-			};
-			for (const override of overrides) {
-				const botId = override.botId ?? override.defaultOfBotId;
-				const [kind, id] = botId
-					? (["bots", botId] as const)
-					: (["projects", override.projectId] as const);
-				if (!id) continue;
-				if (override.level && (override.botId || !levels[kind][id])) {
-					levels[kind][id] = override.level;
-				}
-				if (override.mutedUntil && override.mutedUntil > now) {
-					const until = override.mutedUntil.toISOString();
-					const current = mutedUntil[kind][id];
-					if (!current || until > current) mutedUntil[kind][id] = until;
-				}
-			}
-			return {
-				level: own?.level ?? DEFAULT_LEVEL,
-				pausedUntil: own?.pausedUntil?.toISOString() ?? null,
-				quietHours: own?.quietHours ?? null,
-				turnFailures: own?.turnFailures ?? DEFAULT_TURN_FAILURES,
-				automationRuns: own?.automationRuns ?? DEFAULT_AUTOMATION_RUNS,
-				...levels,
-				mutedUntil,
-			} satisfies NotificationSettings;
-		});
+	const readOverrides = yield* Overrides;
+	const settingsOf = (memberId: string) => settings(memberId, readOverrides);
 
 	return Service.of({
 		settings: (signedIn) => operation("settings", settingsOf(signedIn.userId)),
@@ -498,9 +447,10 @@ export const make = Effect.gen(function* () {
 				});
 				if (causes.length === 0) return;
 				// Written with the change, so its notifications outlive this process.
-				const pending = yield* query((db) =>
-					db.insert(pendingNotification).values(causes).returning(),
-				).pipe(Effect.orDie);
+				const pending = yield* Effect.forEach(
+					Arr.chunksOf(causes, PENDING_ROWS_PER_INSERT),
+					(rows) => query((db) => db.insert(pendingNotification).values(rows).returning()),
+				).pipe(Effect.map(Arr.flatten), Effect.orDie);
 				yield* afterCommit(runInBackground(Effect.forEach(pending, send, { discard: true })));
 			}),
 
@@ -509,6 +459,77 @@ export const make = Effect.gen(function* () {
 });
 
 export const layer = processLayer(Layer.effect(Service, make));
+
+/** The same choices are used locally for delivery and listed centrally
+ * for the member's sidebar. The installation's directory only needs the
+ * chosen destinations and settings, not the projects or bots themselves. */
+export type ReadOverrides = (memberId: string) => readonly {
+	botId: string | null;
+	projectId: string | null;
+	defaultOfBotId: string | null;
+	mutedUntil: Date | null;
+	level: NotificationLevel | null;
+}[];
+export const Overrides = Context.Reference<ReadOverrides | undefined>(
+	"@sugabots/core/Notifications/Overrides",
+	{ defaultValue: () => undefined },
+);
+
+const settings = (
+	memberId: string,
+	readOverrides: ReadOverrides | undefined,
+): Effect.Effect<NotificationSettings, never, Database> =>
+	Effect.gen(function* () {
+		const [own] = yield* query((db) =>
+			db.select().from(notificationSettings).where(eq(notificationSettings.memberId, memberId)),
+		);
+		const overrides = yield* query((db) =>
+			db
+				.select({
+					botId: notificationOverride.botId,
+					projectId: notificationOverride.projectId,
+					level: notificationOverride.level,
+					mutedUntil: notificationOverride.mutedUntil,
+					defaultOfBotId: project.defaultOfBotId,
+				})
+				.from(notificationOverride)
+				.leftJoin(project, eq(project.id, notificationOverride.projectId))
+				.where(eq(notificationOverride.memberId, memberId)),
+		);
+		const now = yield* DateTime.nowAsDate;
+		const levels = {
+			projects: {} as Record<string, NotificationLevel>,
+			bots: {} as Record<string, NotificationLevel>,
+		};
+		const mutedUntil = {
+			projects: {} as Record<string, string>,
+			bots: {} as Record<string, string>,
+		};
+		for (const override of readOverrides ? overrides.concat(readOverrides(memberId)) : overrides) {
+			const botId = override.botId ?? override.defaultOfBotId;
+			const [kind, id] = botId
+				? (["bots", botId] as const)
+				: (["projects", override.projectId] as const);
+			if (!id) continue;
+			if (override.level && (override.botId || !levels[kind][id])) {
+				levels[kind][id] = override.level;
+			}
+			if (override.mutedUntil && override.mutedUntil > now) {
+				const until = override.mutedUntil.toISOString();
+				const current = mutedUntil[kind][id];
+				if (!current || until > current) mutedUntil[kind][id] = until;
+			}
+		}
+		return {
+			level: own?.level ?? DEFAULT_LEVEL,
+			pausedUntil: own?.pausedUntil?.toISOString() ?? null,
+			quietHours: own?.quietHours ?? null,
+			turnFailures: own?.turnFailures ?? DEFAULT_TURN_FAILURES,
+			automationRuns: own?.automationRuns ?? DEFAULT_AUTOMATION_RUNS,
+			...levels,
+			mutedUntil,
+		} satisfies NotificationSettings;
+	});
 
 type NotificationDeliveryRow = typeof notificationDelivery.$inferSelect;
 
@@ -520,31 +541,11 @@ type DeliveryToSend = Pick<
 /** How long the process that wrote a notification has to send it before the sweep does. */
 const SEND_GRACE = Duration.seconds(30);
 
-/** How often the sweep looks for notifications left unsent. */
-const SWEEP_INTERVAL = Duration.seconds(30);
-
 /** How many pending notifications one sweep sends at most. */
 const SWEEP_BATCH = 100;
 
-/**
- * Sends the notifications a process that stopped left unsent, every
- * {@link SWEEP_INTERVAL} for as long as the layer's scope is open.
- */
-export const sweepLayer = Layer.effectDiscard(
-	Effect.gen(function* () {
-		const notifications = yield* Service;
-		const database = yield* Effect.service(Database);
-		yield* Effect.forkScoped(
-			notifications.sendLeftBehind.pipe(
-				Effect.provideService(Database, database),
-				Effect.catchCause((cause) =>
-					Effect.logError("Sending notifications left behind failed", cause),
-				),
-				Effect.repeat(Schedule.spaced(SWEEP_INTERVAL)),
-			),
-		);
-	}),
-).pipe(processLayer);
+/** Pending notifications written per insert: four values each, under the hundred a statement binds. */
+const PENDING_ROWS_PER_INSERT = 20;
 
 /** What a notifying event says about whom to notify, kept as JSON until its notifications are sent. */
 export type NotificationCause =
@@ -744,7 +745,7 @@ function overrideOf(memberId: string, place: Place) {
 
 function inheritedBotOverride(memberId: string, place: Place) {
 	if (place.kind !== "bot") return undefined;
-	const projectId = defaultProjectIdOf(sql`${place.id}::uuid`);
+	const projectId = defaultProjectIdOf(sql`${place.id}`);
 	return sql`${notificationOverride.memberId} = ${memberId} and ${notificationOverride.projectId} = ${projectId}`;
 }
 

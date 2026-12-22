@@ -4,6 +4,7 @@ import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { uuidSchema } from "@sugabots/contracts/uuid";
 import { Clock, Context, Effect, Layer, Schema } from "effect";
 import { serviceOperations } from "../database/database.ts";
+import { Ids } from "../ids/ids.ts";
 import type { ReachesFile } from "../proofs/reaches-file.ts";
 import { Secrets } from "../secrets/secrets.ts";
 import { ServerSettings } from "../server-settings/server-settings.ts";
@@ -33,6 +34,7 @@ export const make = Effect.gen(function* () {
 	const secrets = yield* Secrets.Service;
 	const files = yield* Files.Service;
 	const url = (token: string) => `${contentOrigin}${PAGE_PATH}/${token}`;
+	const { workspaceKey } = yield* Ids.Service;
 
 	return Service.of({
 		address: (reach, version) =>
@@ -52,7 +54,7 @@ export const make = Effect.gen(function* () {
 						version,
 						expiresAt,
 					} satisfies typeof pageAddressSchema.Type;
-					return url(secrets.encrypt(JSON.stringify(address), SECRET_PURPOSE));
+					return url(sealAddress(secrets, workspaceKey, address));
 				}),
 			),
 		resolve: (token) =>
@@ -62,7 +64,7 @@ export const make = Effect.gen(function* () {
 					const hidden = new ResourceHidden({ resource: "file" });
 					if (!contentOrigin) return yield* hidden;
 					const { fileId, version, expiresAt } = yield* Effect.try({
-						try: () => decodeAddress(secrets.decrypt(token, SECRET_PURPOSE)),
+						try: () => decodeAddress(openAddress(secrets, workspaceKey, token)),
 						catch: () => hidden,
 					});
 					if (expiresAt <= (yield* Clock.currentTimeMillis)) return yield* hidden;
@@ -88,3 +90,38 @@ const pageAddressSchema = Schema.Struct({
 });
 
 const decodeAddress = Schema.decodeUnknownSync(Schema.fromJsonString(pageAddressSchema));
+type PageAddress = typeof pageAddressSchema.Type;
+
+/**
+ * The token for `address`, encrypted for page addresses. With a workspace
+ * key, the key leads the token, for routing, and is part of the purpose it
+ * is encrypted for, so a token whose key was changed doesn't open.
+ */
+export function sealAddress(
+	secrets: Secrets.Interface,
+	workspaceKey: string | undefined,
+	address: PageAddress,
+): string {
+	const sealed = secrets.encrypt(JSON.stringify(address), purposeFor(workspaceKey));
+	return `${workspaceKey ?? ""}${sealed}`;
+}
+
+/**
+ * The JSON a token from {@link sealAddress} holds. Throws unless the token
+ * was sealed for the workspace `workspaceKey` names, or for none when it is
+ * left out.
+ */
+export function openAddress(
+	secrets: Secrets.Interface,
+	workspaceKey: string | undefined,
+	token: string,
+): string {
+	if (workspaceKey !== undefined && !token.startsWith(workspaceKey)) {
+		throw new Error("The page address belongs to another workspace");
+	}
+	const sealed = token.slice(workspaceKey?.length ?? 0);
+	return secrets.decrypt(sealed, purposeFor(workspaceKey));
+}
+
+const purposeFor = (workspaceKey: string | undefined) =>
+	workspaceKey === undefined ? SECRET_PURPOSE : `${SECRET_PURPOSE}:${workspaceKey}`;

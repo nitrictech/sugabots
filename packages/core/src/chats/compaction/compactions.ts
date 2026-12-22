@@ -21,13 +21,18 @@ import type { ChatEvent } from "../events.ts";
 import { ChatStore } from "../store/store.ts";
 import {
 	loadSystemBotScope,
-	loadTranscript,
+	loadTranscriptPage,
 	type TranscriptEntry,
 } from "../store/system-bot-chats.ts";
 import { Turns } from "../turns/turns.ts";
 import { admitCompaction, type CompactionRequest } from "./compaction.workflow.ts";
 import { makeCompactionStore } from "./store.ts";
-import { type CompactionPlan, needsCompaction, planCompaction } from "./window.ts";
+import {
+	type CompactionPlan,
+	compactionLineTokens,
+	needsCompaction,
+	planCompaction,
+} from "./window.ts";
 
 /**
  * Compaction, done by the `compact` system bot, Compaction.
@@ -107,19 +112,6 @@ export const make = Effect.gen(function* () {
 						if (previous && previous.keptFrom.toISOString() !== request.readKeptFrom) {
 							return skipped("The turn was measured before the chat's latest compaction");
 						}
-						// Only what the last compaction kept can be condensed now (see
-						// `planCompaction`), so nothing before it is read.
-						const transcript = yield* query((db) =>
-							loadTranscript(db, scope.chatId, { from: previous?.keptFrom }),
-						);
-						const sourceIndex = transcript.findIndex((row) => row.id === request.sourceMessageId);
-						const history = transcript
-							.slice(0, sourceIndex + 1)
-							.flatMap(({ id, createdAt, entry }) =>
-								entry
-									? [{ ...entry, id, createdAt, tokens: Turns.estimatedTokens(entry.content) }]
-									: [],
-							);
 						// Sized to the bot that reads the chat next, and capped to what
 						// the model condensing it can read.
 						const readerModel = scope.botModel;
@@ -131,6 +123,15 @@ export const make = Effect.gen(function* () {
 							model === readerModel
 								? readerTokens
 								: yield* query((db) => Turns.loadContextWindow(db, scope.workspaceId, model));
+						const { transcript, history } = yield* query((db) =>
+							loadCompactionHistory(
+								db,
+								scope.chatId,
+								scope.source,
+								previous?.keptFrom,
+								readerTokens,
+							),
+						);
 						const planned = planCompaction(history, previous?.keptFrom, {
 							readerTokens,
 							compactorTokens,
@@ -260,6 +261,43 @@ const loadCompaction = Effect.fn("Compactions.loadCompaction")(function* (
 		.where(eq(chatCompaction.chatId, chatId))
 		.limit(1);
 	return row;
+});
+
+const TRANSCRIPT_PAGE_SIZE = 32;
+
+type TranscriptPoint = { id: string; createdAt: Date };
+
+/**
+ * The kept and condensed portions combined fit below the compaction line.
+ * The newest readable message is always kept even when it is larger than
+ * that entire window, so count from the second newest.
+ */
+const loadCompactionHistory = Effect.fn("Compactions.loadCompactionHistory")(function* (
+	db: Executor,
+	chatId: string,
+	source: TranscriptPoint,
+	from: Date | undefined,
+	readerTokens: number,
+) {
+	let end = { ...source, inclusive: true };
+	const transcript: TranscriptPoint[] = [];
+	const history: Array<TranscriptPoint & TranscriptEntry & { tokens: number }> = [];
+	let remaining = compactionLineTokens(readerTokens);
+	while (remaining > 0) {
+		const page = yield* loadTranscriptPage(db, chatId, { end, from, limit: TRANSCRIPT_PAGE_SIZE });
+		for (const { id, createdAt, entry } of page) {
+			transcript.push({ id, createdAt });
+			if (!entry) continue;
+			const tokens = Turns.estimatedTokens(entry.content);
+			if (history.length > 0) remaining -= tokens;
+			history.push({ ...entry, id, createdAt, tokens });
+			if (remaining <= 0) break;
+		}
+		const oldest = page.at(-1);
+		if (!oldest || page.length < TRANSCRIPT_PAGE_SIZE) break;
+		end = { id: oldest.id, createdAt: oldest.createdAt, inclusive: false };
+	}
+	return { transcript: transcript.reverse(), history: history.reverse() };
 });
 
 /**

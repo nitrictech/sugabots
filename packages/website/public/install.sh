@@ -12,7 +12,7 @@ COMPOSE_URL="https://sugabots.ai/compose.yml"
 INSTALL_DIR="sugabots"
 APP_URL="http://localhost:3000"
 HEALTH_URL="$APP_URL/api/health"
-# How long to wait for the first start, which downloads images and migrates the database.
+# How long to wait for the first start, including the image download and storage setup.
 STARTUP_TIMEOUT_SECONDS=120
 
 fail() {
@@ -35,6 +35,10 @@ mkdir -p "$INSTALL_DIR"
 cd "$INSTALL_DIR"
 
 if [ -f compose.yml ]; then
+	if grep -Eq 'DATABASE_URL|postgres:' compose.yml; then
+		fail "This directory uses a previous database layout. Keep it intact and choose a new installation directory."
+	fi
+	[ -f .env ] || fail "Existing installation with no .env. Restore its original keys before starting."
 	echo "Keeping the existing $INSTALL_DIR/compose.yml"
 else
 	curl -fsSL "$COMPOSE_URL" -o compose.yml

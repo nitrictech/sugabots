@@ -9,36 +9,35 @@ import type {
 	SystemBotKey,
 	WorkspaceRole,
 } from "@sugabots/contracts";
-import {
-	ASSIGNABLE_WORKSPACE_ROLES,
-	DEFAULT_TIME_ZONE,
-	PROJECT_ROLES,
-	WORKSPACE_ROLES,
-} from "@sugabots/contracts";
+import { ASSIGNABLE_WORKSPACE_ROLES, PROJECT_ROLES, WORKSPACE_ROLES } from "@sugabots/contracts";
 import { inArray, sql } from "drizzle-orm";
 import {
-	type AnyPgColumn,
-	boolean,
+	type AnySQLiteColumn,
 	check,
 	primaryKey as compositePrimaryKey,
 	foreignKey,
 	index,
 	integer,
-	jsonb,
-	pgTable,
+	sqliteTable,
 	text,
-	timestamp,
 	uniqueIndex,
+} from "drizzle-orm/sqlite-core";
+import {
+	boolean,
+	json,
+	primaryKey,
+	stamp,
+	timestamp,
+	updatedStamp,
 	uuid,
-} from "drizzle-orm/pg-core";
-import { primaryKey, stamp, updatedStamp } from "../database/sql.ts";
+} from "../database/sql.ts";
 
-/** Text with a check constraint rather than a Postgres enum, so adding a role needs no type migration. */
+/** Text with a check constraint, so the roles are the contract's to state. */
 const workspaceRole = <Role extends WorkspaceRole = WorkspaceRole>(name: string) =>
 	text(name).$type<Role>();
 
 /** A server identity. Signing up creates a user before they belong to any workspace. */
-export const user = pgTable(
+export const user = sqliteTable(
 	"user",
 	{
 		id: primaryKey(),
@@ -47,7 +46,7 @@ export const user = pgTable(
 		emailVerified: boolean("email_verified").notNull().default(false),
 		image: text("image"),
 		/** Who sent the referral link this user signed up with. */
-		referredBy: uuid("referred_by").references((): AnyPgColumn => user.id, {
+		referredBy: uuid("referred_by").references((): AnySQLiteColumn => user.id, {
 			onDelete: "set null",
 		}),
 		/** The code in this user's referral link, made when they first ask for it and replaced when they reset it. */
@@ -66,7 +65,7 @@ export const user = pgTable(
  * A signed-in client. `token` is the bearer token: the browser, Electron and
  * React Native all hold one of these and send it on every request.
  */
-export const session = pgTable(
+export const session = sqliteTable(
 	"session",
 	{
 		id: primaryKey(),
@@ -74,7 +73,7 @@ export const session = pgTable(
 		userId: uuid("user_id")
 			.notNull()
 			.references(() => user.id, { onDelete: "cascade" }),
-		expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+		expiresAt: timestamp("expires_at").notNull(),
 		ipAddress: text("ip_address"),
 		userAgent: text("user_agent"),
 		createdAt: stamp("created_at"),
@@ -89,7 +88,7 @@ export const session = pgTable(
 /**
  * A sign-in method for a server user. One user can have multiple accounts.
  */
-export const account = pgTable(
+export const account = sqliteTable(
 	"account",
 	{
 		id: primaryKey(),
@@ -102,8 +101,8 @@ export const account = pgTable(
 		accessToken: text("access_token"),
 		refreshToken: text("refresh_token"),
 		idToken: text("id_token"),
-		accessTokenExpiresAt: timestamp("access_token_expires_at", { withTimezone: true }),
-		refreshTokenExpiresAt: timestamp("refresh_token_expires_at", { withTimezone: true }),
+		accessTokenExpiresAt: timestamp("access_token_expires_at"),
+		refreshTokenExpiresAt: timestamp("refresh_token_expires_at"),
 		scope: text("scope"),
 		createdAt: stamp("created_at"),
 		updatedAt: updatedStamp("updated_at"),
@@ -112,13 +111,13 @@ export const account = pgTable(
 );
 
 /** Short-lived tokens: email verification, password reset. */
-export const verification = pgTable(
+export const verification = sqliteTable(
 	"verification",
 	{
 		id: primaryKey(),
 		identifier: text("identifier").notNull(),
 		value: text("value").notNull(),
-		expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+		expiresAt: timestamp("expires_at").notNull(),
 		createdAt: stamp("created_at"),
 		updatedAt: updatedStamp("updated_at"),
 	},
@@ -129,7 +128,7 @@ export const verification = pgTable(
  * The workspace. Every other table carries a `workspace_id`, directly or through
  * its parent, and every query is scoped by it.
  */
-export const workspace = pgTable(
+export const workspace = sqliteTable(
 	"workspace",
 	{
 		id: primaryKey(),
@@ -137,9 +136,9 @@ export const workspace = pgTable(
 		// URL-facing identifier: `/acme`. Unique across the server.
 		slug: text("slug").notNull(),
 		/** Legacy value retained for upgrades. Routines and reports choose their own time zones. */
-		timeZone: text("time_zone").notNull().default(DEFAULT_TIME_ZONE),
+
 		/** When its setup was finished; null while it is still being set up. */
-		setUpAt: timestamp("set_up_at", { withTimezone: true }),
+		setUpAt: timestamp("set_up_at"),
 		deleting: boolean("deleting").notNull().default(false),
 		createdAt: stamp("created_at"),
 		updatedAt: updatedStamp("updated_at"),
@@ -154,7 +153,7 @@ export const workspace = pgTable(
  * it has one at least is `Membership`'s to keep: the creator is made owner, and
  * the owner's row changes only when the owner hands over ownership.
  */
-export const membership = pgTable(
+export const membership = sqliteTable(
 	"membership",
 	{
 		id: primaryKey(),
@@ -179,7 +178,7 @@ export const membership = pgTable(
 );
 
 /** An invitation to join a workspace, addressed to an email. */
-export const invitation = pgTable(
+export const invitation = sqliteTable(
 	"invitation",
 	{
 		id: primaryKey(),
@@ -196,7 +195,7 @@ export const invitation = pgTable(
 		inviterId: uuid("inviter_id")
 			.notNull()
 			.references(() => user.id, { onDelete: "cascade" }),
-		expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+		expiresAt: timestamp("expires_at").notNull(),
 		createdAt: stamp("created_at"),
 	},
 	(table) => [
@@ -213,12 +212,10 @@ export const invitation = pgTable(
 /**
  * A member-created project may have no bots or no default. A bot's own
  * project always has that bot as its default. A personal project is private
- * to one member. Older shared histories stay separate until migration.
- *
- * The default bot foreign key is deferred so a bot and its own project
- * can be deleted together.
+ * to one member. SQLite checks the default bot reference at the end of
+ * the statement, so its own project can be deleted along with it.
  */
-export const project = pgTable(
+export const project = sqliteTable(
 	"project",
 	{
 		id: primaryKey(),
@@ -227,23 +224,23 @@ export const project = pgTable(
 			.references(() => workspace.id, { onDelete: "cascade" }),
 		name: text("name").notNull(),
 		slug: text("slug").notNull(),
-		// One of the contract's project colour names, as `bot.color` is a bot's.
-		// Null reads as the default colour.
+		// One of the contract's project color names, as `bot.color` is a bot's.
+		// Null reads as the default color.
 		color: text("color").$type<ProjectColor>(),
 		description: text("description"),
 		visibility: text("visibility").$type<"public" | "private">().notNull().default("public"),
 		// Who made it. Kept when they leave the workspace; cleared when their account is deleted.
 		createdById: uuid("created_by_id").references(() => user.id, { onDelete: "set null" }),
 		/** The default bot for unaddressed messages and untargeted automations. */
-		leadBotId: uuid("lead_bot_id").references((): AnyPgColumn => bot.id),
+		leadBotId: uuid("lead_bot_id").references((): AnySQLiteColumn => bot.id),
 		/** On a bot's default project: the bot, which it goes with. */
-		defaultOfBotId: uuid("default_of_bot_id").references((): AnyPgColumn => bot.id, {
+		defaultOfBotId: uuid("default_of_bot_id").references((): AnySQLiteColumn => bot.id, {
 			onDelete: "cascade",
 		}),
 		/** The server identity survives leaving and rejoining this workspace. */
 		personalMemberId: uuid("personal_member_id").references(() => user.id),
 		// Only the member's own direct chats use this. Runs never inherit it.
-		directChatAccess: jsonb("direct_chat_access").$type<DirectChatAccess>(),
+		directChatAccess: json<DirectChatAccess>("direct_chat_access"),
 		deleting: boolean("deleting").notNull().default(false),
 		createdAt: stamp("created_at"),
 		updatedAt: updatedStamp("updated_at"),
@@ -276,7 +273,7 @@ export const project = pgTable(
  * A project role belongs to a workspace member. Membership grants
  * access to the project. A bot's default project has no members or roles.
  */
-export const projectMember = pgTable(
+export const projectMember = sqliteTable(
 	"project_member",
 	{
 		id: primaryKey(),
@@ -309,7 +306,7 @@ export const projectMember = pgTable(
  * Keep the original actor and member IDs after either leaves the workspace.
  * A null role marks the start or end of membership.
  */
-export const projectRoleChange = pgTable(
+export const projectRoleChange = sqliteTable(
 	"project_role_change",
 	{
 		id: primaryKey(),
@@ -370,9 +367,9 @@ export const projectRoleChange = pgTable(
  *
  * Every bot but a system bot has a default project, where its own chats
  * live, made with it by the `bot_default_project` trigger, which Drizzle has
- * no way to declare, in `20261125093952_bots_projects_and_chats`.
+ * no way to declare, in `bootstrap.ts`.
  */
-export const bot = pgTable(
+export const bot = sqliteTable(
 	"bot",
 	{
 		id: primaryKey(),
@@ -396,8 +393,7 @@ export const bot = pgTable(
 		// is also its creator. Whose it is is read from `createdById`.
 		assistantOf: uuid("assistant_of"),
 		description: text("description"),
-		// One of the contract's colour names. Not a Postgres enum: the palette is
-		// the contract's to state, and an enum here would be a second place to change it.
+		// The contract defines the palette.
 		color: text("color").$type<BotColor>().notNull(),
 		eyes: text("eyes").$type<BotEyes>().notNull(),
 		shape: text("shape").$type<BotShape>().notNull().default("circle"),
@@ -409,7 +405,7 @@ export const bot = pgTable(
 		accessRevision: integer("access_revision").notNull().default(0),
 		// The built-in tools switched off for this bot, by key. What is off
 		// rather than what is on, so a new tool reaches every existing bot.
-		disabledTools: jsonb("disabled_tools").$type<string[]>().notNull().default([]),
+		disabledTools: json<string[]>("disabled_tools").notNull().default([]),
 		// Computer access is off until someone who manages this bot enables it.
 		usesComputer: boolean("uses_computer").notNull().default(false),
 		// Whether it browses so members watching can follow, which is slower.
@@ -435,13 +431,14 @@ export const bot = pgTable(
 		}).onDelete("cascade"),
 		// How members address a bot, so one of each per workspace. System bots
 		// and Personal bots are never addressed by others.
-		uniqueIndex("bot_name_idx")
-			.on(table.workspaceId, sql`lower(${table.name})`)
+		// SQLite checks the last index first. Report the name when both collide.
+		uniqueIndex("bot_handle_idx")
+			.on(table.workspaceId, table.handle)
 			.where(
 				sql`${table.systemBotKey} is null and ${table.visibility} <> 'personal' and not ${table.deleted}`,
 			),
-		uniqueIndex("bot_handle_idx")
-			.on(table.workspaceId, table.handle)
+		uniqueIndex("bot_name_idx")
+			.on(table.workspaceId, sql`lower(${table.name})`)
 			.where(
 				sql`${table.systemBotKey} is null and ${table.visibility} <> 'personal' and not ${table.deleted}`,
 			),
@@ -451,7 +448,7 @@ export const bot = pgTable(
 			.on(table.workspaceId, table.createdById, table.handle)
 			.where(sql`${table.visibility} = 'personal' and not ${table.deleted}`),
 		// One of each system bot per workspace. Other bots never collide here: their
-		// `system_bot_key` is null, and nulls are distinct in a btree index.
+		// `system_bot_key` is null, and nulls are distinct in a unique index.
 		// It is also the workspace-prefixed index "every bot in this workspace"
 		// scans, so a second index on `workspace_id` alone would only cost writes.
 		uniqueIndex("bot_system_bot_key_idx").on(table.workspaceId, table.systemBotKey),
@@ -460,7 +457,7 @@ export const bot = pgTable(
 );
 
 /** Only existing restricted bots have an audience to preserve during migration. */
-export const botMember = pgTable(
+export const botMember = sqliteTable(
 	"bot_member",
 	{
 		id: primaryKey(),
@@ -486,7 +483,7 @@ export const botMember = pgTable(
 );
 
 /** Only Shared bots have assignable Managers. Personal bots belong to their creator. */
-export const botManager = pgTable(
+export const botManager = sqliteTable(
 	"bot_manager",
 	{
 		workspaceId: uuid("workspace_id").notNull(),
@@ -510,7 +507,7 @@ export const botManager = pgTable(
 );
 
 /** Keep the original IDs when a Manager leaves or the bot is deleted. */
-export const botManagerChange = pgTable("bot_manager_change", {
+export const botManagerChange = sqliteTable("bot_manager_change", {
 	id: primaryKey(),
 	botId: uuid("bot_id").notNull(),
 	actorId: uuid("actor_id").notNull(),
@@ -523,7 +520,7 @@ export type ProjectRow = typeof project.$inferSelect;
 export type BotRow = typeof bot.$inferSelect;
 
 /** Keep the actor, bot and project IDs even after a deletion. Bots have no project role. */
-export const projectBotChange = pgTable("project_bot_change", {
+export const projectBotChange = sqliteTable("project_bot_change", {
 	id: primaryKey(),
 	projectId: uuid("project_id").notNull(),
 	botId: uuid("bot_id").notNull(),
@@ -532,23 +529,8 @@ export const projectBotChange = pgTable("project_bot_change", {
 	createdAt: stamp("created_at"),
 });
 
-/** Immutable cutover record. Project deletion must not erase the audit trail. */
-export const botHistoryUpgrade = pgTable("bot_history_upgrade", {
-	projectId: uuid("project_id").primaryKey(),
-	workspaceId: uuid("workspace_id").notNull(),
-	botId: uuid("bot_id").notNull(),
-	visibility: text("visibility").notNull(),
-	managerId: uuid("manager_id"),
-	personalMemberId: uuid("personal_member_id"),
-	readerIds: uuid("reader_ids").array().notNull(),
-	detachedProjectIds: uuid("detached_project_ids").array().notNull(),
-	pausedAutomationIds: uuid("paused_automation_ids").array().notNull(),
-	operator: text("operator").notNull().default(sql`session_user`),
-	createdAt: stamp("created_at"),
-});
-
 /** A bot in a project. */
-export const projectBot = pgTable(
+export const projectBot = sqliteTable(
 	"project_bot",
 	{
 		workspaceId: uuid("workspace_id").notNull(),
@@ -574,7 +556,7 @@ export const projectBot = pgTable(
 );
 
 /** A bot a member pinned to their sidebar. */
-export const pinnedBot = pgTable(
+export const pinnedBot = sqliteTable(
 	"pinned_bot",
 	{
 		workspaceId: uuid("workspace_id").notNull(),
@@ -598,16 +580,3 @@ export const pinnedBot = pgTable(
 		index("pinned_bot_bot_id_idx").on(table.botId),
 	],
 );
-
-/** IDs retained for Managers reconnecting legacy automations. No credentials or trigger payloads. */
-export const connectorReconnection = pgTable("connector_reconnection", {
-	id: primaryKey(),
-	workspaceId: uuid("workspace_id").notNull(),
-	projectId: uuid("project_id").notNull(),
-	sourceProjectId: uuid("source_project_id"),
-	connectorId: uuid("connector_id"),
-	botId: uuid("bot_id"),
-	triggerId: uuid("trigger_id"),
-	pausedAutomationIds: uuid("paused_automation_ids").array().notNull(),
-	createdAt: stamp("created_at"),
-});

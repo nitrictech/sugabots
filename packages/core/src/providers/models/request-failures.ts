@@ -388,25 +388,15 @@ export type RequestFailure = typeof RequestFailure.Type;
 /** Whether `failure` is one asking a model can end with. */
 export const isRequestFailure = Schema.is(RequestFailure);
 
-/** Socket error codes for a connection that was never made. */
-const NOT_CONNECTED = new Set([
-	"ECONNREFUSED",
-	"ENOTFOUND",
-	"EAI_AGAIN",
-	"EHOSTUNREACH",
-	"ENETUNREACH",
-	"ETIMEDOUT",
-	"UND_ERR_CONNECT_TIMEOUT",
-]);
-
-/** Socket error codes for a connection that dropped once made. */
-const CONNECTION_DROPPED = new Set([
-	"ECONNRESET",
-	"EPIPE",
-	"UND_ERR_SOCKET",
-	"UND_ERR_BODY_TIMEOUT",
-	"UND_ERR_HEADERS_TIMEOUT",
-]);
+/**
+ * workerd's `fetch` fails with a plain `Error` and no code, so its message is
+ * all there is to tell these apart: a name that didn't resolve, a TLS
+ * handshake that failed, or a connection the network policy refused (which
+ * egress has already turned into `EgressRefused`) never connected; a refused
+ * port, like a connection that dropped, reads as lost.
+ */
+const NOT_CONNECTED = /^Network connection failed: /;
+const CONNECTION_DROPPED = /^Network connection lost\.$/;
 
 /**
  * Classifies an error from a model request. `recognize` handles
@@ -459,9 +449,10 @@ export function classifyRequestFailure(cause: unknown, request: FailedRequest): 
 			? new ProviderUnreachable(fields)
 			: new ProviderAddressRefused({ ...context, cause: refused });
 	}
-	const code = findInChain(cause, hasErrorCode)?.code;
-	if (code && NOT_CONNECTED.has(code)) return new ProviderUnreachable(fields);
-	if (code && CONNECTION_DROPPED.has(code)) return new ProviderConnectionLost(fields);
+	if (findInChain(cause, isNetworkFailure(NOT_CONNECTED))) return new ProviderUnreachable(fields);
+	if (findInChain(cause, isNetworkFailure(CONNECTION_DROPPED))) {
+		return new ProviderConnectionLost(fields);
+	}
 	if (findInChain(cause, isUnreadableResponse)) {
 		return new ProviderResponseUnreadable({ ...fields, stage });
 	}
@@ -517,13 +508,9 @@ function findInChain<T>(error: unknown, matches: (link: unknown) => link is T): 
 	return causesOf(error).find(matches);
 }
 
-/** Whether `link` carries a socket or undici error code, such as `ECONNREFUSED`. */
-function hasErrorCode(link: unknown): link is { code: string } {
-	return (
-		typeof link === "object" &&
-		link !== null &&
-		typeof (link as { code?: unknown }).code === "string"
-	);
+/** Whether `link` is the runtime's network error with a message `pattern` matches. */
+function isNetworkFailure(pattern: RegExp) {
+	return (link: unknown): link is Error => link instanceof Error && pattern.test(link.message);
 }
 
 /** Whether `link` is the SDK's error for a response it couldn't parse. */

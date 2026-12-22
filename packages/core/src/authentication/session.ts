@@ -104,6 +104,26 @@ export const layerNoDeps = processLayer(Layer.effect(Service, make));
 
 export const layer = layerNoDeps;
 
+/**
+ * Only for a workspace reached over the private binding. Its Cookies
+ * service reads the identity already checked against the directory's
+ * session row. Never use an inbound bearer token as a workspace identity.
+ */
+export const directoryLayer = processLayer(
+	Layer.succeed(
+		Service,
+		Service.of({
+			authenticate: (headers) =>
+				Effect.gen(function* () {
+					const cookies = yield* Cookies;
+					const principal = yield* cookies.read(headers);
+					if (!principal) return yield* new SessionInvalid();
+					return authenticated.userSession(principal);
+				}),
+		}),
+	),
+);
+
 const activeSession = Effect.map(DateTime.nowAsDate, (now) => gt(session.expiresAt, now));
 
 const matchesActiveSession = (principal: UserSession) =>

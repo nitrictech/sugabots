@@ -7,7 +7,7 @@ import {
 	seedProjectChat,
 } from "../../authentication/seed.test-support.ts";
 import { membership } from "../../database/schema.ts";
-import { closeDatabase, onDatabase, runOnPostgres } from "../../database/testing.ts";
+import { closeDatabase, onDatabase, runOnDatabase } from "../../database/testing.ts";
 import { createWorkspaceFixture } from "../../database/workspace.test-support.ts";
 import { type CallOperation, servedOperations } from "../../operations/testing.ts";
 import { authenticators, principals } from "../../proofs/world.test-support.ts";
@@ -17,7 +17,7 @@ import { defaultProjectOf } from "../../workspaces/projects/project-reads.ts";
  * A Personal Assistant's view of its member's workspace, against real SQL: it
  * reads only what its member reaches, in its own turns' member bounds.
  */
-describe.skipIf(!process.env.DATABASE_URL)("a personal bot's workspace guide", () => {
+describe("a personal bot's workspace guide", () => {
 	let callOperation: CallOperation;
 	let signedIn: ReturnType<typeof principals>;
 
@@ -70,7 +70,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a personal bot's workspace guide", (
 	/** The guide a personal bot of Sam's reads in a chat of its own, for Sam. */
 	const guideForSam = async () => {
 		const assistant = await samsPersonalBot();
-		const own = await runOnPostgres(defaultProjectOf(assistant.id));
+		const own = await runOnDatabase(defaultProjectOf(assistant.id));
 		const chat = await seedProjectChat(workspaceId, own, samId);
 		return callOperation(await signedIn.botFor(samId, assistant.id, chat), "workspaces.guide", {});
 	};
@@ -133,7 +133,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a personal bot's workspace guide", (
 		const writer = await aBot(adaId, "Writer");
 		const chat = await seedProjectChat(
 			workspaceId,
-			await runOnPostgres(defaultProjectOf(writer.id)),
+			await runOnDatabase(defaultProjectOf(writer.id)),
 			samId,
 		);
 

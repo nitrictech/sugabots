@@ -22,7 +22,7 @@ import {
 	TooManyReactionEmoji,
 } from "@sugabots/contracts/errors/chats";
 import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
-import { and, eq, isNull, lt, ne, or, sql } from "drizzle-orm";
+import { and, eq, exists, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { Context, DateTime, Effect, Layer } from "effect";
 import {
 	query,
@@ -48,11 +48,13 @@ import {
 	systemChat,
 	turn,
 } from "../../database/schema.ts";
+import { nowMs } from "../../database/sql.ts";
 import { ChatFileStore } from "../../files/chat-file-store.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { automationFeedId } from "../automations/automation.ts";
 import { ChatEvents } from "../chat-events.ts";
 import { ChatEvent } from "../events.ts";
+import { nextMessageTime } from "../message-time.ts";
 import type { StoredMessagePart } from "../sql.ts";
 import { loadFileParts, toFilePart } from "./file-parts.ts";
 import {
@@ -326,23 +328,22 @@ export const make = Effect.gen(function* () {
 		});
 
 	/**
-	 * Moves how far `memberId` has read `chatId` on to `at`, a timestamp
-	 * as text, and tells the chat's watchers. Never moves anyone back.
+	 * Moves how far `memberId` has read `chatId` on to `at`, and tells the
+	 * chat's watchers. Never moves anyone back.
 	 */
 	const readThrough = Effect.fn("ChatStore.readThrough")(function* (
 		memberId: string,
 		chatId: string,
-		at: string,
+		at: Date,
 	) {
-		const through = sql`${at}::timestamptz`;
 		const [moved] = yield* query((db) =>
 			db
 				.insert(readCursor)
-				.values({ memberId, chatId, readThrough: through })
+				.values({ memberId, chatId, readThrough: at })
 				.onConflictDoUpdate({
 					target: [readCursor.memberId, readCursor.chatId],
-					set: { readThrough: through },
-					setWhere: lt(readCursor.readThrough, through),
+					set: { readThrough: at },
+					setWhere: lt(readCursor.readThrough, at),
 				})
 				.returning({
 					readThrough: readCursor.readThrough,
@@ -420,7 +421,6 @@ export const make = Effect.gen(function* () {
 					Effect.gen(function* () {
 						if (input.startRetryKey) {
 							const retryKey = input.startRetryKey;
-							yield* lockMessageRetry("start", input.projectId, input.startedById, retryKey);
 							const [existing] = yield* query((db) =>
 								db
 									.select({ id: projectChat.chatId })
@@ -457,7 +457,6 @@ export const make = Effect.gen(function* () {
 						// One bot per chat: the briefing bot writes the first message without joining.
 						if (input.startRetryKey) {
 							const retryKey = input.startRetryKey;
-							yield* lockMessageRetry("start", input.projectId, input.startedById, retryKey);
 							const [existing] = yield* query((db) =>
 								db
 									.select({ id: projectChat.chatId })
@@ -500,20 +499,10 @@ export const make = Effect.gen(function* () {
 				"setResolved",
 				transaction(
 					Effect.gen(function* () {
-						// Locked as posting locks it, before its resolution is read, so
-						// a post waits for this change rather than reopening from what
-						// was committed before it.
-						yield* query((db) =>
-							db
-								.select({ id: chat.id })
-								.from(chat)
-								.where(eq(chat.id, marked.id))
-								.for("no key update"),
-						);
 						const changed = yield* query((db) =>
 							db
 								.update(projectChat)
-								.set({ resolvedAt: resolved ? sql`now()` : null })
+								.set({ resolvedAt: resolved ? nowMs : null })
 								.where(
 									and(
 										eq(projectChat.chatId, marked.id),
@@ -547,10 +536,12 @@ export const make = Effect.gen(function* () {
 								.where(
 									and(
 										eq(chat.id, renaming.id),
-										sql`exists (${db
-											.select({ one: sql`1` })
-											.from(projectChat)
-											.where(eq(projectChat.chatId, renaming.id))})`,
+										exists(
+											db
+												.select({ one: sql`1` })
+												.from(projectChat)
+												.where(eq(projectChat.chatId, renaming.id)),
+										),
 									),
 								)
 								.returning({ id: chat.id }),
@@ -574,7 +565,6 @@ export const make = Effect.gen(function* () {
 				"insertMemberPost",
 				transaction(
 					Effect.gen(function* () {
-						yield* lockMessageRetry("send", input.chatId, input.author.id, input.retryKey);
 						const [existing] = yield* query((db) =>
 							db
 								.select()
@@ -797,27 +787,25 @@ export const make = Effect.gen(function* () {
 					Effect.gen(function* () {
 						if (!(yield* holdIfPresent(chatId))) return;
 						// The newest item's own time rather than this server's clock, so
-						// one stamped later is never counted as read. As text, which
-						// keeps the microseconds a `Date` would drop.
+						// one stamped later is never counted as read.
 						const [newest] = yield* query((db) => {
-							// A run's outcome has its own time, both in its chat and where
-							// its feed lists it.
 							const runAt = sql`coalesce(${automationRun.finishedAt}, ${automationRun.acceptedAt})`;
 							const newestRun = db
-								.select({ at: sql`max(${runAt})` })
+								.select({ at: sql`max(${runAt})`.as("at") })
 								.from(automationRun)
 								.innerJoin(
 									automationFeed,
 									eq(automationFeed.automationId, automationRun.automationId),
 								)
 								.where(or(eq(automationFeed.chatId, chatId), eq(automationRun.chatId, chatId)));
-							return db
-								.select({
-									at: sql<string | null>`greatest(max(${messageFinishedAt}), (${newestRun}))::text`,
-								})
+							const newestMessage = db
+								.select({ at: sql`max(${messageFinishedAt})`.as("at") })
 								.from(message)
 								.leftJoin(turn, and(eq(turn.id, message.turnId), eq(turn.chatId, chatId)))
 								.where(and(eq(message.chatId, chatId), ne(message.status, "writing")));
+							return db
+								.select({ at: sql<Date | null>`max(at)`.mapWith(message.createdAt) })
+								.from(newestMessage.unionAll(newestRun).as("last_activity"));
 						});
 						if (!newest?.at) return;
 						yield* readThrough(memberId, chatId, newest.at);
@@ -830,13 +818,13 @@ export const make = Effect.gen(function* () {
 				"addReaction",
 				transaction(
 					Effect.gen(function* () {
-						// Locked, so two members adding new emoji at once cannot both pass the limit.
 						const [target] = yield* query((db) =>
 							db
 								.select({ status: message.status })
 								.from(message)
-								.where(and(eq(message.id, reaction.messageId), eq(message.chatId, reaction.chatId)))
-								.for("update"),
+								.where(
+									and(eq(message.id, reaction.messageId), eq(message.chatId, reaction.chatId)),
+								),
 						);
 						if (target?.status !== "complete") return yield* new MessageNotFinished();
 						const used = yield* query((db) =>
@@ -898,7 +886,7 @@ export const layer = processLayer(Layer.effect(Service, make)).pipe(
 export const holdIfPresent = Effect.fn("ChatStore.holdIfPresent")(function* (chatId: string) {
 	yield* Transaction;
 	const [found] = yield* query((db) =>
-		db.select({ id: chat.id }).from(chat).where(eq(chat.id, chatId)).for("key share"),
+		db.select({ id: chat.id }).from(chat).where(eq(chat.id, chatId)),
 	);
 	return found !== undefined;
 });
@@ -915,29 +903,15 @@ export interface AlreadyPosted {
 	readonly message: Message;
 }
 
-/**
- * lockMessageRetry serializes attempts with the same retry key, author and
- * destination until the transaction ends.
- */
-const lockMessageRetry = (
-	kind: "start" | "send",
-	destinationId: string,
-	memberId: string,
-	retryKey: string,
-) =>
-	query((db) =>
-		db.execute(
-			sql`select pg_advisory_xact_lock(hashtextextended(${JSON.stringify(["message", kind, destinationId.toLowerCase(), memberId, retryKey.toLowerCase()])}, 0))`,
-		),
-	);
-
 /** The message `messageId` in `chatId`, as a reply quotes it, or nothing when it is not there. */
 /**
  * Writes a finished message of `content`, its parts being that text, unless
  * it is empty, and then `moreParts`.
  */
 const insertTextMessage = (
-	values: Omit<typeof message.$inferInsert, "status" | "parts" | "content"> & { content: string },
+	values: Omit<typeof message.$inferInsert, "status" | "parts" | "content" | "createdAt"> & {
+		content: string;
+	},
 	moreParts: readonly StoredMessagePart[] = [],
 ) =>
 	query((db) =>
@@ -945,6 +919,7 @@ const insertTextMessage = (
 			.insert(message)
 			.values({
 				...values,
+				createdAt: nextMessageTime(values.chatId),
 				status: "complete",
 				parts: [
 					...(values.content === "" ? [] : [{ type: "text" as const, text: values.content }]),

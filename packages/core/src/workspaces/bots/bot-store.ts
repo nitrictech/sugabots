@@ -1,5 +1,5 @@
 import { NotInWorkspace } from "@sugabots/contracts/errors/projects";
-import { alias } from "drizzle-orm/pg-core";
+import { alias } from "drizzle-orm/sqlite-core";
 
 export {
 	BotGone,
@@ -43,7 +43,7 @@ import {
 	type SQL,
 	sql,
 } from "drizzle-orm";
-import { Context, Effect, Layer } from "effect";
+import { Array as Arr, Context, Effect, Layer } from "effect";
 import {
 	type QueryFailure,
 	query,
@@ -228,8 +228,7 @@ export const make = Effect.gen(function* () {
 										db
 											.select({ visibility: bot.visibility })
 											.from(bot)
-											.where(and(eq(bot.id, botId), eq(bot.workspaceId, workspaceId)))
-											.for("update"),
+											.where(and(eq(bot.id, botId), eq(bot.workspaceId, workspaceId))),
 									);
 
 						if (current?.visibility === "personal" && changes.handle !== undefined) {
@@ -419,6 +418,9 @@ export const botsNeedingManager = (
 	);
 };
 
+/** A Manager change binds four of the hundred parameters per statement. */
+const MANAGER_CHANGES_PER_INSERT = 25;
+
 /** A workspace departure removes every assignment in that workspace. */
 export const removeManager = Effect.fn("BotStore.removeManager")(function* ({
 	workspaceId,
@@ -442,12 +444,13 @@ export const removeManager = Effect.fn("BotStore.removeManager")(function* ({
 			)
 			.returning({ botId: botManager.botId }),
 	);
-	if (!removed.length) return;
-	yield* query((db) =>
-		db
-			.insert(botManagerChange)
-			.values(removed.map((row) => ({ ...row, actorId, memberId, added: false }))),
-	);
+	for (const batch of Arr.chunksOf(removed, MANAGER_CHANGES_PER_INSERT)) {
+		yield* query((db) =>
+			db
+				.insert(botManagerChange)
+				.values(batch.map((row) => ({ ...row, actorId, memberId, added: false }))),
+		);
+	}
 });
 
 const insertManager = ({

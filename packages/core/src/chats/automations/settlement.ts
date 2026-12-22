@@ -6,9 +6,7 @@ import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 import { askerOfMessage } from "../../authentication/turn-facts.ts";
 import {
-	afterCommit,
 	batchedBeforeCommit,
-	Database,
 	query,
 	serviceOperations,
 	type Transaction,
@@ -32,7 +30,7 @@ import { ChatEvent } from "../events.ts";
 import { ChatStore } from "../store/store.ts";
 import { Turns } from "../turns/turns.ts";
 import { Automation, type AutomationRun } from "./automation.workflow.ts";
-import { lockAutomationSettlement, lockAutomationSettlementOf } from "./execution.ts";
+import { runIdOfChat } from "./execution.ts";
 import { AutomationRuns } from "./runs.ts";
 import { AutomationStore, endingAfter, endingOf } from "./store.ts";
 
@@ -43,17 +41,12 @@ import { AutomationStore, endingAfter, endingOf } from "./store.ts";
  * reply posted in the automation's feed. An automation that fails twice in a row gets a pending pause when the
  * second failure is recorded.
  *
- * `handler` reacts to the chat events that can end a run. In the
- * emitting transaction it only records how an event says the run should end,
- * without locking the run; the run settles once that transaction commits, in
- * its own. A turn of the run's own bot that failed for good, or was
+ * The handler batches settlement with the events that caused it. The run,
+ * turn cancellations and workflow signals commit together. A turn of the run's own bot that failed for good, or was
  * cancelled, starts ending its run early: the rest of its work is cancelled,
  * and it ends that way once what is still running stops. A helper's turn
  * ending, however it ends, only lets the run settle: the run's outcome is its
  * own bot's, and the helper's failure shows to that bot in its hand-back.
- * Every later settlement of an ending run cancels whatever work is
- * left, since some may have been held by another transaction. A settlement
- * lost to a crash after commit is made by the run's workflow's next check.
  */
 export interface Interface {
 	readonly handler: DomainEvents.Handler<ChatEvent>;
@@ -109,15 +102,11 @@ export const make = Effect.gen(function* () {
 	 * work is done, first adding `outcome` to how it is ending. `announce` says
 	 * the run started ending since it last settled, so watching clients are
 	 * told its work was cancelled.
-	 *
-	 * The run is read without locking it, and written only after its work is
-	 * cancelled (see `AutomationStore.recordEnding`). An ending recorded
-	 * after the read settles the run again once its transaction commits.
 	 */
 	const settle = (chatId: string, options: { outcome?: Turns.Ended; announce?: boolean } = {}) =>
 		transaction(
 			Effect.gen(function* () {
-				const runId = yield* lockAutomationSettlementOf(chatId);
+				const runId = yield* runIdOfChat(chatId);
 				if (!runId) return;
 				const run = yield* runningRun(runId);
 				if (!run) return;
@@ -141,23 +130,16 @@ export const make = Effect.gen(function* () {
 			}),
 		);
 
-	/**
-	 * Settles the runs of these chats once the transaction commits. Batched,
-	 * so it is registered after the chat event stream's outbox, which the handlers
-	 * reach first: clients hear what a turn did before they hear its run settled.
-	 */
-	const settleAfterCommit = batchedBeforeCommit(
+	// Flush after the handlers have queued the chat events. The outbox then
+	// records the turn's events before settlement publishes the run's events.
+	const settleBeforeCommit = batchedBeforeCommit(
 		(settlements: ReadonlyArray<{ chatId: string; announce: boolean }>) =>
-			Effect.flatMap(Database, (database) => {
+			Effect.gen(function* () {
 				const announced = new Map<string, boolean>();
 				for (const { chatId, announce } of settlements) {
 					announced.set(chatId, announce || (announced.get(chatId) ?? false));
 				}
-				return afterCommit(
-					Effect.forEach(announced, ([chatId, announce]) => settle(chatId, { announce }), {
-						discard: true,
-					}).pipe(Effect.provideService(Database, database)),
-				);
+				for (const [chatId, announce] of announced) yield* settle(chatId, { announce });
 			}),
 	);
 
@@ -176,7 +158,7 @@ export const make = Effect.gen(function* () {
 					});
 					for (const run of running) {
 						const announce = yield* automations.recordEnding(run.id, { state: "cancelled" });
-						yield* settleAfterCommit([{ chatId: run.chatId, announce }]);
+						yield* settleBeforeCommit([{ chatId: run.chatId, announce }]);
 					}
 				}),
 			),
@@ -195,7 +177,7 @@ export const make = Effect.gen(function* () {
 							return { chatId, announce: started };
 						}),
 				);
-				yield* settleAfterCommit(settlements);
+				yield* settleBeforeCommit(settlements);
 			}),
 
 		settleRun: (run) =>
@@ -225,7 +207,6 @@ export const make = Effect.gen(function* () {
 						const error = UserText.unchecked(
 							`The automation run stopped unexpectedly. Reference: ${referenceId}.`,
 						);
-						yield* lockAutomationSettlement(run.runId);
 						const chatId = yield* runChatOf(run.runId);
 						if (chatId) {
 							yield* settle(chatId, {
@@ -392,10 +373,7 @@ const filesWrittenIn = (chatId: string) =>
 				.innerJoin(turn, eq(turn.id, toolCall.turnId))
 				.innerJoin(
 					file,
-					and(
-						eq(file.createdInChatId, chatId),
-						sql`${file.id}::text = ${toolCall.output} ->> 'fileId'`,
-					),
+					and(eq(file.createdInChatId, chatId), sql`${file.id} = ${toolCall.output} ->> 'fileId'`),
 				)
 				.where(
 					and(
@@ -434,7 +412,7 @@ const runChatOf = (runId: string) =>
 const stillBusy = (chatId: string, ending: boolean) =>
 	Effect.map(
 		query((db) =>
-			db.execute<{ busy: boolean }>(
+			db.all<{ busy: number }>(
 				sql`select (
 					exists (
 						select 1 from ${turn}
@@ -444,10 +422,9 @@ const stillBusy = (chatId: string, ending: boolean) =>
 					)
 					${ending ? sql`` : sql`or ${Turns.automationBusyIn(sql`${chatId}`)}`}
 				) as busy`,
-				"objects",
 			),
 		),
-		([row]) => row?.busy ?? false,
+		([row]) => Boolean(row?.busy),
 	);
 
 /**

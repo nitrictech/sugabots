@@ -1,17 +1,8 @@
 import type { AcceptedRun } from "@sugabots/contracts";
-import { and, eq, isNull, ne, or, sql } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { DateTime, Effect } from "effect";
 import { type Executor, query, serviceOperations } from "../../database/database.ts";
-import {
-	automation,
-	automationTrigger,
-	bot,
-	botMember,
-	connector,
-	project,
-	projectMember,
-} from "../../database/schema.ts";
+import { automation, automationTrigger, connector } from "../../database/schema.ts";
 import { makeAcceptTrigger } from "./acceptance.ts";
 import type { Automations } from "./automations.ts";
 
@@ -69,35 +60,6 @@ export const makeConnectorEvents = Effect.gen(function* () {
 	} satisfies Automations.ConnectorEventsInterface;
 });
 
-const automationBot = alias(bot, "automation_bot");
-const appProject = alias(project, "app_project");
-const appBot = alias(bot, "app_bot");
-
-/** canReachMigratedTriggerApp reports whether everyone who can read the run can reach its GitHub app. */
-const canReachMigratedTriggerApp = and(
-	eq(appProject.deleting, false),
-	or(
-		and(
-			eq(automationBot.visibility, "personal"),
-			eq(appBot.visibility, "personal"),
-			eq(automationBot.createdById, appBot.createdById),
-		),
-		and(
-			isNull(appProject.defaultOfBotId),
-			eq(automationBot.visibility, "private"),
-			sql`not exists (
-				select 1 from ${botMember}
-				where ${botMember.botId} = ${automationBot.id}
-					and not exists (
-						select 1 from ${projectMember}
-						where ${projectMember.projectId} = ${appProject.id}
-							and ${projectMember.memberId} = ${botMember.memberId}
-					)
-			)`,
-		),
-	),
-);
-
 export function findGitHubTriggers(
 	db: Executor,
 	on: { workspaceId: string; connectorId: string; repository: string; event: string },
@@ -108,43 +70,27 @@ export function findGitHubTriggers(
 		eq(automation.state, "enabled"),
 		isNull(automation.deletedAt),
 		sql`lower(${automationTrigger.settings}->>'repository') = lower(${on.repository})`,
-		sql`${automationTrigger.settings}->'events' ? ${on.event}`,
+		sql`exists (select 1 from json_each(${automationTrigger.settings}, '$.events') as subscribed
+			where subscribed.value = ${on.event})`,
 	);
-	const selectTriggers = () =>
-		db
-			.select({
-				automationId: automationTrigger.automationId,
-				triggerId: automationTrigger.id,
-				projectId: automation.projectId,
-			})
-			.from(automationTrigger)
-			.innerJoin(automation, eq(automation.id, automationTrigger.automationId))
-			.innerJoin(
-				connector,
-				and(
-					eq(connector.id, on.connectorId),
-					eq(connector.workspaceId, automation.workspaceId),
-					sql`${connector.id}::text = ${automationTrigger.settings}->>'connectorId'`,
-					// GitHub's paths ignore case.
-					sql`exists (select 1 from jsonb_array_elements(${connector.settings}->'repositories') as kept
-						where lower(kept->>'path') = lower(${on.repository}))`,
-				),
-			);
-	const sameProject = selectTriggers().where(
-		and(matchesDelivery, eq(connector.projectId, automation.projectId)),
-	);
-	const migrated = selectTriggers()
-		.innerJoin(project, eq(project.id, automation.projectId))
-		.leftJoin(automationBot, eq(automationBot.id, project.defaultOfBotId))
-		.innerJoin(appProject, eq(appProject.id, connector.projectId))
-		.leftJoin(appBot, eq(appBot.id, appProject.defaultOfBotId))
-		.where(
+	return db
+		.select({
+			automationId: automationTrigger.automationId,
+			triggerId: automationTrigger.id,
+			projectId: automation.projectId,
+		})
+		.from(automationTrigger)
+		.innerJoin(automation, eq(automation.id, automationTrigger.automationId))
+		.innerJoin(
+			connector,
 			and(
-				matchesDelivery,
-				ne(connector.projectId, automation.projectId),
-				eq(automationTrigger.migratedGitHubConnectorId, connector.id),
-				canReachMigratedTriggerApp,
+				eq(connector.id, on.connectorId),
+				eq(connector.workspaceId, automation.workspaceId),
+				sql`${connector.id} = ${automationTrigger.settings}->>'connectorId'`,
+				// GitHub's paths ignore case.
+				sql`exists (select 1 from json_each(${connector.settings}, '$.repositories') as kept
+						where lower(kept.value->>'path') = lower(${on.repository}))`,
 			),
-		);
-	return sameProject.unionAll(migrated);
+		)
+		.where(and(matchesDelivery, eq(connector.projectId, automation.projectId)));
 }

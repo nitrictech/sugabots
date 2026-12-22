@@ -1,7 +1,7 @@
 import type { DurableEventType, StreamEvent } from "@sugabots/contracts";
 import { type SQLWrapper, sql } from "drizzle-orm";
-import { bigint, bigserial, index, jsonb, pgTable, text } from "drizzle-orm/pg-core";
-import { stamp } from "../sql.ts";
+import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { json, stamp } from "../sql.ts";
 
 export const CONTROL_EVENT_TYPES = [
 	"reach.changed",
@@ -14,13 +14,14 @@ export const isControlEvent = (type: SQLWrapper) =>
 		sql`, `,
 	)})`;
 
-export const event = pgTable(
+export const event = sqliteTable(
 	"event",
 	{
-		seq: bigserial("seq", { mode: "number" }).primaryKey(),
+		// AUTOINCREMENT, so a pruned seq is never handed out again.
+		seq: integer("seq").primaryKey({ autoIncrement: true }),
 		stream: text("stream").notNull(),
 		type: text("type").notNull(),
-		payload: jsonb("payload").$type<StreamEvent>().notNull(),
+		payload: json<StreamEvent>("payload").notNull(),
 		createdAt: stamp("created_at"),
 	},
 	(table) => [
@@ -34,7 +35,7 @@ export const event = pgTable(
 	],
 );
 
-export const eventRetention = pgTable("event_retention", {
+export const eventRetention = sqliteTable("event_retention", {
 	stream: text("stream").primaryKey(),
-	prunedThrough: bigint("pruned_through", { mode: "number" }).notNull(),
+	prunedThrough: integer("pruned_through").notNull(),
 });

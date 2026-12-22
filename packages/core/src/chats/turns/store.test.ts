@@ -1,12 +1,17 @@
 import { UserText, userText } from "@sugabots/errors";
-import { eq, inArray, like } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { Context, Effect, Schema } from "effect";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { seedMessage } from "../../authentication/seed.test-support.ts";
 import { BlobStore } from "../../blob-store/blob-store.ts";
 import type { CommittedEvent } from "../../database/events/outbox.ts";
-import { blob, bot, message, turn } from "../../database/schema.ts";
-import { closeDatabase, onDatabase, onPostgres, runOnPostgres } from "../../database/testing.ts";
+import { bot, message, turn } from "../../database/schema.ts";
+import {
+	closeDatabase,
+	databasePromises,
+	onDatabase,
+	runOnDatabase,
+} from "../../database/testing.ts";
 import { asMember } from "../../operations/chats/testing.ts";
 import { servedOperations } from "../../operations/testing.ts";
 import { proveEndsTurn } from "../../proofs/ends-turn.ts";
@@ -33,10 +38,10 @@ import {
 } from "./testing.ts";
 
 /**
- * Turns against Postgres: how a turn opens again for another run, gives up,
+ * Turns against SQLite: how a turn opens again for another run, gives up,
  * parks for approvals and ends, as the store writes and announces it.
  */
-describe.skipIf(!process.env.DATABASE_URL)("turns, against Postgres", async () => {
+describe("turns, against SQLite", async () => {
 	let delivered: CommittedEvent[] = [];
 	const services = await chatServicesForTests({
 		publishCommitted: async (events) => {
@@ -44,8 +49,8 @@ describe.skipIf(!process.env.DATABASE_URL)("turns, against Postgres", async () =
 		},
 	});
 	const run = runOver(services);
-	const turns = onPostgres(Context.get(services, TurnStore.Service));
-	const runs = onPostgres(Context.get(services, TurnRuns.Service));
+	const turns = databasePromises(Context.get(services, TurnStore.Service));
+	const runs = databasePromises(Context.get(services, TurnRuns.Service));
 	const call = await servedOperations({ chats: services });
 	const chatsAs = (memberId: string) => asMember(call, memberId);
 	const providerDown = userText`The model provider could not answer.`;
@@ -59,7 +64,7 @@ describe.skipIf(!process.env.DATABASE_URL)("turns, against Postgres", async () =
 
 	beforeEach(async () => {
 		({ chatId, adminId } = await aChatAwaitingReply(chatsAs));
-		const [running] = await runOnPostgres(runningTurns(chatId));
+		const [running] = await runOnDatabase(runningTurns(chatId));
 		if (!running) throw new Error("no turn running");
 		opened = await run(openTurn(running));
 		delivered = [];
@@ -561,13 +566,10 @@ describe.skipIf(!process.env.DATABASE_URL)("turns, against Postgres", async () =
 	});
 });
 
-/** The keys of the blobs stored under `prefix`, read from the store's table. */
+/** The keys of the blobs stored under `prefix`. */
 async function blobKeysUnder(prefix: BlobStore.Key) {
-	const rows = await onDatabase((db) =>
-		db
-			.select({ key: blob.key })
-			.from(blob)
-			.where(like(blob.key, `${prefix}/%`)),
+	const entries = await runOnDatabase(
+		Effect.flatMap(Effect.service(BlobStore.Service), (blobs) => blobs.list(prefix)),
 	);
-	return rows.map(({ key }) => key);
+	return entries.map(({ key }) => key);
 }

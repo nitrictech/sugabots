@@ -22,7 +22,7 @@ export interface InMemoryEventStore extends EventStore.Interface {
 
 /**
  * The same store, in an array. Sequence numbers are global and monotonic here
- * too, so anything that depends on ordering behaves as it does in Postgres.
+ * too, so anything that depends on ordering behaves as it does in SQLite.
  */
 export function inMemoryEventStore({
 	now = () => new Date(),
@@ -106,9 +106,15 @@ export function inMemoryEventStore({
 		},
 
 		async prune(before) {
+			const expired = new Set(
+				rows
+					.filter((row) => row.createdAt < before)
+					.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.seq - b.seq)
+					.slice(0, EventStore.PRUNE_BATCH_EVENTS),
+			);
 			const survivors: MemoryRow[] = [];
 			for (const row of rows) {
-				if (row.createdAt >= before) survivors.push(row);
+				if (!expired.has(row)) survivors.push(row);
 				else prunedThrough.set(row.stream, Math.max(prunedThrough.get(row.stream) ?? 0, row.seq));
 			}
 			const removed = rows.length - survivors.length;

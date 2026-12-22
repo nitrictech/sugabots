@@ -13,8 +13,7 @@ docker compose up -d    # start
 docker compose down     # stop
 ```
 
-Stopping keeps your data. By default, PostgreSQL stores it in the
-`sugabots_postgres_data` Docker volume.
+Stopping keeps SQLite data and file bytes in the volume mounted at `/data`.
 
 ## View the logs
 
@@ -28,20 +27,19 @@ password-reset links. Keep them private and
 
 ## Update
 
-If your version is older than the projects release, stop every copy of
-Sugabots. Back up the database, keys and any file volume together. Start one copy of the new image to apply the
-migration before starting the others. See
-[Upgrading to projects](/docs/upgrading-to-projects).
+[Back up first](/docs/deploy-with-docker#backups). Test the new image on a
+separate restored volume before opening the live installation. Check the
+release notes for supported versions. This image cannot upgrade an earlier
+installation that used a separate database server.
 
-For other updates, [back up first](/docs/deploy-with-docker#backups), then pull
-the latest image and restart:
+With a compatible version selected in `compose.yml`, pull it and restart.
 
 ```sh
 docker compose pull
 docker compose up -d
 ```
 
-Sugabots updates its database when it starts.
+To roll back, restore the entire backup with the original image and keys.
 
 ## Reset
 
@@ -54,8 +52,8 @@ docker compose up -d
 
 <Careful>
 
-`docker compose down -v` deletes the database volume, including every user,
-sign-in method, workspace, chat and saved API key. It can't be undone.
+`docker compose down -v` deletes every account, workspace, chat, saved API
+key and file on the installation's volume. It can't be undone.
 
 </Careful>
 

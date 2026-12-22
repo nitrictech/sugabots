@@ -24,7 +24,7 @@ import { EventBus } from "../../database/events/bus.ts";
 import { EventOutbox } from "../../database/events/outbox.ts";
 import { EventStore } from "../../database/events/store.ts";
 import { chatParticipant, computerProvider, session } from "../../database/schema.ts";
-import { closeDatabase, onDatabase, runOnPostgres } from "../../database/testing.ts";
+import { closeDatabase, onDatabase, runOnDatabase } from "../../database/testing.ts";
 import type { UserSession } from "../../principal.ts";
 import { authenticators, principals } from "../../proofs/world.test-support.ts";
 import { Streams } from "../../streams/streams.ts";
@@ -35,14 +35,14 @@ import { viewDesktop } from "./view-desktop.ts";
 type Opened = OutputOf<"computers.viewDesktop">;
 
 /**
- * The desktop viewer operation against Postgres, over a stand-in for the
+ * The desktop viewer operation, over a stand-in for the
  * computer it shows: it proves what the member may do as it opens, then
  * proves again, naming its values afresh, each time who reaches what
  * changes, and ends once they may no longer see the desktop as it was opened
  * for them, or their session ends. It reads its session's row, and the stored
  * changes, within a second here, in case the bus missed one.
  */
-describe.skipIf(!process.env.DATABASE_URL)("the desktop viewer, which proves again", () => {
+describe("the desktop viewer, which proves again", () => {
 	const bus = EventBus.inProcess();
 	let call: CallOperation;
 	let signedIn: ReturnType<typeof principals>;
@@ -127,9 +127,9 @@ describe.skipIf(!process.env.DATABASE_URL)("the desktop viewer, which proves aga
 		const chats = await chatServicesForTests(bus);
 		({ call } = await servedRegistry({ chats, bus: Layer.succeed(EventBus.Service, bus) }));
 		signedIn = principals(await authenticators());
-		database = await runOnPostgres(Effect.service(Database));
+		database = await runOnDatabase(Effect.service(Database));
 		standIn = standInOver(
-			await runOnPostgres(
+			await runOnDatabase(
 				Effect.provide(
 					DesktopViewer.Service,
 					DesktopViewer.layerNoDeps.pipe(
@@ -141,7 +141,7 @@ describe.skipIf(!process.env.DATABASE_URL)("the desktop viewer, which proves aga
 				),
 			),
 		);
-		streams = await runOnPostgres(
+		streams = await runOnDatabase(
 			Effect.provide(
 				Streams.Service,
 				Streams.layer.pipe(
@@ -185,7 +185,7 @@ describe.skipIf(!process.env.DATABASE_URL)("the desktop viewer, which proves aga
 						);
 				}),
 		};
-		const viewing = await runOnPostgres(
+		const viewing = await runOnDatabase(
 			Scope.provide(scope)(
 				viewDesktop
 					.run(principal, { chatId, botId }, { kind: "request" })
@@ -325,7 +325,7 @@ describe.skipIf(!process.env.DATABASE_URL)("the desktop viewer, which proves aga
 		const session = await signedIn.member(world.ed);
 		const ed = await view(session, world.chat, world.pub.id);
 
-		await runOnPostgres(
+		await runOnDatabase(
 			Effect.flatMap(EventOutbox.Service, (outbox) =>
 				outbox.publish([
 					{

@@ -1,10 +1,10 @@
 import { ToolApprovalConflict, ToolApprovalNotFound } from "@sugabots/contracts/errors/approvals";
 import { Effect } from "effect";
-import { query, serviceOperations, transaction } from "../../database/database.ts";
+import { serviceOperations, transaction } from "../../database/database.ts";
 import { approvalCutoff } from "./approval-withdrawals.ts";
 import { TurnSignals } from "./signals.ts";
 import { TurnStore } from "./store.ts";
-import { lockCurrentApproval, readCurrentApproval } from "./tool-calls/pending-approval.ts";
+import { currentApproval } from "./tool-calls/pending-approval.ts";
 import { ToolCallStore } from "./tool-calls/store.ts";
 import type { Turns } from "./turns.ts";
 
@@ -30,9 +30,7 @@ export const makeControls = Effect.gen(function* () {
 					const connectorCheck = yield* Effect.gen(function* () {
 						if (decision !== "allow_once" || !checkConnector) return;
 						const candidate = yield* Effect.option(
-							requirePendingApproval(
-								query((db) => readCurrentApproval(db, callId, shownApprovalId)),
-							),
+							requirePendingApproval(currentApproval(callId, shownApprovalId)),
 						);
 						if (candidate._tag === "None" || !candidate.value.call.connectorId) return;
 						return yield* checkConnector(candidate.value.call, candidate.value.executionNumber);
@@ -40,7 +38,7 @@ export const makeControls = Effect.gen(function* () {
 					const conflict = yield* transaction(
 						Effect.gen(function* () {
 							const candidate = yield* requirePendingApproval(
-								lockCurrentApproval(callId, shownApprovalId),
+								currentApproval(callId, shownApprovalId),
 							);
 							const approvalId = shownApprovalId;
 							const reason =
@@ -115,7 +113,7 @@ export const makeControls = Effect.gen(function* () {
 	} satisfies Turns.ControlsInterface;
 });
 
-function requirePendingApproval(read: ReturnType<typeof lockCurrentApproval>) {
+function requirePendingApproval(read: ReturnType<typeof currentApproval>) {
 	return Effect.gen(function* () {
 		const candidate = yield* read;
 		if (!candidate) return yield* new ToolApprovalNotFound();

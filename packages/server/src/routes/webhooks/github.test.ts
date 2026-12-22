@@ -95,6 +95,7 @@ describe("A GitHub connector's deliveries", () => {
 				"x-hub-signature-256": GOOD_SIGNATURE,
 			},
 			connectorId,
+			'\uFEFF{ "action":  "opened" }',
 		);
 
 		expect(response.status).toBe(204);
@@ -102,7 +103,7 @@ describe("A GitHub connector's deliveries", () => {
 			connectorId,
 			expect.objectContaining({
 				headers: expect.objectContaining({ "x-hub-signature-256": GOOD_SIGNATURE }),
-				body: '{ "action":  "opened" }',
+				body: new TextEncoder().encode('\uFEFF{ "action":  "opened" }'),
 			}),
 		);
 		expect(read.mock.calls[0]?.[0]).toBe(signedByTheApp);
@@ -127,7 +128,7 @@ describe("A GitHub connector's deliveries", () => {
 		const response = await deliver(app, signedHeaders, CONNECTOR_ID, body);
 
 		expect(response.status).toBe(204);
-		expect(authenticate.mock.calls[0]?.[1].body).toBe(body);
+		expect(new TextDecoder().decode(authenticate.mock.calls[0]?.[1].body)).toBe(body);
 		expect(read.mock.calls[0]?.[1]).toMatchObject({ body });
 	});
 

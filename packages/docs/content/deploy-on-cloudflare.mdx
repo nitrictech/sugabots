@@ -1,0 +1,108 @@
+---
+title: Deploy on Cloudflare
+description: Host Sugabots in your own Cloudflare account with Workers, SQLite and R2.
+---
+
+One deployment serves many workspaces under one hostname. Members sign in
+once. A shared directory keeps accounts and finds their workspaces. Each
+workspace runs its own SQLite Durable Object for permissions, chats, files,
+search, bots and scheduled work.
+
+The gateway serves the web app through Workers Static Assets. The private
+app Worker owns both kinds of object. A second private Worker renders
+downloads. A private R2 bucket holds the file bytes.
+
+## Before you start
+
+Use a fresh installation, a Workers Paid account, R2 and a domain in your
+account. See [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/),
+[Durable Objects pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/)
+and [R2 pricing](https://developers.cloudflare.com/r2/pricing/).
+The paid plan's allowances are shared across your account. Watch duration
+across active objects, especially during live editing or desktop viewing.
+Your model providers and optional computers charge separately.
+[Docker](/docs/deploy-with-docker) works without a Cloudflare account.
+
+## Build and check
+
+Install Node.js 26 and Bun 1.4.2 or later. From a checkout of the release,
+run these local checks before connecting any account.
+
+```sh
+bun install --frozen-lockfile
+bun run build:app
+bun run test:workerd
+bun run check:cloudflare
+```
+
+The last check packages the Workers and runs them locally with emulated R2
+and a test model. It cannot verify hosted quotas, billing or your domain.
+
+## Configure the installation
+
+1. Choose a hostname such as `sugabots.example.com`. Set `PUBLIC_URL` to its
+   HTTPS origin in both `cloudflare/app.jsonc` and `cloudflare/gateway.jsonc`.
+   Set the gateway's custom domain to the same hostname without `https://`.
+2. Create a private R2 bucket for this installation. Put its name in
+   `cloudflare/app.jsonc` under the `FILES` binding. Keep public access off.
+3. Generate two values independently with `openssl rand -base64 32`. In a
+   private JSON file outside the checkout, set `BETTER_AUTH_SECRET` and
+   `SECRETS_ENCRYPTION_KEY` to these values. Keep a secure backup of both.
+4. Set up [email](/docs/configuration#email) on the app Worker. Keep the
+   provider key or webhook token with the secrets. The console default sends
+   links to logs, so limit access to those logs.
+5. Protect the hostname until you create the first account. The first visitor
+   can sign up even when registration is closed. Use public HTTPS addresses
+   for providers and connectors.
+
+### Optional HTML pages
+
+To display pages written by bots, give `cloudflare/content.jsonc` a
+separate hostname, preferably on another registrable domain. Set its
+custom domain and set `CONTENT_ORIGIN` to the same HTTPS origin in both
+that file and `cloudflare/app.jsonc`. Keep the app's static assets and
+`PUBLIC_URL` off that Worker. It returns an empty frame. The app checks the
+viewer's session and current file access each time it opens the page.
+
+## Publish
+
+Authenticate Wrangler with the intended account. These commands create or
+update resources that can incur charges. Deploy the public gateway last.
+Replace the path to the JSON file with your own.
+
+```sh
+bunx wrangler deploy --config cloudflare/renderer.jsonc
+bunx wrangler deploy --config cloudflare/app.jsonc --secrets-file /secure/sugabots.json
+bunx wrangler deploy --config cloudflare/gateway.jsonc
+```
+
+If you enabled pages, also run
+`bunx wrangler deploy --config cloudflare/content.jsonc` after deploying the
+app Worker.
+
+Visit `/api/health` on the chosen hostname. Make the first account and
+create two workspaces. Check that both appear after signing in again. Try a
+chat, an approval and a file download. Invite a second account to just one
+workspace and verify it can't open a chat from the other.
+
+## Capacity and recovery
+
+The [storage limit](https://developers.cloudflare.com/durable-objects/platform/limits/)
+applies to the directory and to each workspace separately. Monitor storage
+growth, errors, alarm delays and sign-in latency. Each workspace has a
+single writer. The shared directory checks sessions for all workspaces, so
+a slow directory can affect the whole installation.
+
+Each workspace checks access against its own membership records. Directory listings, names and notification settings can
+take time to catch up after a failed delivery. If creating or renaming a
+workspace returns a temporary failure, check the workspace list again
+before trying a different address. The original request may have succeeded.
+
+Keep the Worker names, Durable Object class names and bindings stable.
+[Point-in-time recovery](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/#point-in-time-recovery)
+restores one object at a time. It cannot rewind other objects, R2 or provider
+calls. Keep independent backups of files and secrets. Stop writes before a
+recovery and reconcile the directory, affected workspaces, pending deliveries,
+sessions and external activity before resuming. Restoring one side alone can
+lose a membership change or cause a job to run again. The [operator guide](https://github.com/nitrictech/sugabots/blob/main/cloudflare/README.md)
+covers release checks, capacity and recovery in more detail.

@@ -1,52 +1,21 @@
 export * as EventPruning from "./prune.ts";
 
-import { DateTime, Duration, Effect, Layer, Schedule } from "effect";
-import { processLayer } from "../../tiers.ts";
+import { DateTime, Duration, Effect } from "effect";
 import { EventStore } from "./store.ts";
 
-/**
- * The `event` table is a resume buffer, not a log. Seven days is far longer
- * than any tab stays open and short enough that the table stays small; past it,
- * a client is told to `reset` and refetch, which costs one query instead of a
- * replay of everything since it left.
- */
-const RETENTION_DAYS = 7;
+/** A stream cursor older than this may have to reset to a fresh snapshot. */
+export const retention = Duration.days(7);
 
-const NIGHTLY = Duration.days(1);
+/** One prune of the expired backlog, and whether another sweep should follow soon. */
+export interface Swept {
+	readonly removed: number;
+	/** The sweep removed a full batch, so more events may already have expired. */
+	readonly more: boolean;
+}
 
-/**
- * Sweeps the event store nightly for as long as the layer's scope is open.
- *
- * A scoped fibre rather than a `setInterval` and a stop function: the sweep
- * ends when the process's scope closes, in order, without anyone remembering to
- * call anything. The fibre is interrupted mid-sweep if that is where it is, and
- * an interrupted sweep deletes nothing it had not already committed.
- *
- * It runs once immediately, because a process that restarts daily would
- * otherwise never prune.
- */
-export const layer = Layer.effectDiscard(
-	Effect.flatMap(EventStore.Service, (store) =>
-		Effect.forkScoped(sweep(store).pipe(Effect.repeat(Schedule.spaced(NIGHTLY)), Effect.asVoid)),
-	),
-).pipe(processLayer);
-
-/**
- * One sweep. A failure is logged and swallowed on purpose: the next sweep
- * deletes whatever this one did not, and a full table is not worth taking the
- * API down for.
- */
-const sweep = (store: EventStore.Interface) =>
-	Effect.flatMap(DateTime.now, (now) =>
-		Effect.promise(() =>
-			store.prune(DateTime.toDate(DateTime.subtract(now, { days: RETENTION_DAYS }))),
-		),
-	).pipe(
-		Effect.flatMap((removed) =>
-			removed > 0
-				? Effect.log(`Pruned ${removed} events older than ${RETENTION_DAYS} days`)
-				: Effect.void,
-		),
-		Effect.catchCause((cause) => Effect.logError("Pruning events failed", cause)),
-		Effect.withSpan("Event prune"),
-	);
+export const sweep: Effect.Effect<Swept, never, EventStore.Service> = Effect.gen(function* () {
+	const store = yield* EventStore.Service;
+	const cutoff = DateTime.subtractDuration(yield* DateTime.now, retention);
+	const removed = yield* Effect.promise(() => store.prune(DateTime.toDate(cutoff)));
+	return { removed, more: removed >= EventStore.PRUNE_BATCH_EVENTS };
+}).pipe(Effect.withSpan("Event prune"));

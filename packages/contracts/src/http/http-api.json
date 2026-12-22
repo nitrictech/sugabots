@@ -2789,7 +2789,8 @@
 			"errors": {
 				"ActionForbidden": 403,
 				"SlugShapedLikeUuid": 400,
-				"SlugTaken": 409
+				"SlugTaken": 409,
+				"WorkspaceAddressUnavailable": 503
 			}
 		},
 		"workspaces.delete": {
@@ -3048,7 +3049,8 @@
 				"ActionForbidden": 403,
 				"ResourceHidden": 404,
 				"SlugShapedLikeUuid": 400,
-				"SlugTaken": 409
+				"SlugTaken": 409,
+				"WorkspaceAddressUnavailable": 503
 			}
 		},
 		"workspaceSetup.complete": {

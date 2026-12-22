@@ -17,8 +17,8 @@ import {
 	holdTransaction,
 	onDatabase,
 	type Promised,
-	runOnPostgres,
-	servedOnPostgres,
+	runOnDatabase,
+	servedOnDatabase,
 } from "../../database/testing.ts";
 import {
 	addTestMemberships,
@@ -33,7 +33,7 @@ import { ConnectorStore } from "./connector-store.ts";
 import { GITHUB_CONNECTOR_TOOLS } from "./github/github-tools.ts";
 import { SignInRequired, storedOAuthProvider } from "./oauth.ts";
 
-describe.skipIf(!process.env.DATABASE_URL)("connectors, against Postgres", () => {
+describe("connectors", () => {
 	let connectors: Promised<ConnectorStore.Interface>;
 	let workspaceId: string;
 	let memberId: string;
@@ -41,7 +41,7 @@ describe.skipIf(!process.env.DATABASE_URL)("connectors, against Postgres", () =>
 	let otherProjectId: string;
 
 	beforeAll(async () => {
-		connectors = await servedOnPostgres(ConnectorStore.Service, ConnectorStore.layer);
+		connectors = await servedOnDatabase(ConnectorStore.Service, ConnectorStore.layer);
 	});
 
 	afterAll(async () => {
@@ -52,7 +52,7 @@ describe.skipIf(!process.env.DATABASE_URL)("connectors, against Postgres", () =>
 		connectors.create(workspaceId, projectId, memberId, input);
 	/** The connector as the settings page is shown it, through the project `owner`. */
 	const shown = (connectorId: string, owner = projectId) =>
-		runOnPostgres(
+		runOnDatabase(
 			Effect.flatMap(Secrets.Service, (cipher) =>
 				connectorIn(workspaceId, owner, connectorId, cipher),
 			),
@@ -273,7 +273,7 @@ describe.skipIf(!process.env.DATABASE_URL)("connectors, against Postgres", () =>
 		const described = { ...lookup, description: "Looks a page up by its title." };
 		await listTools(made.id, [described, edit, wipe]);
 
-		const [listed] = await runOnPostgres(
+		const [listed] = await runOnDatabase(
 			Effect.flatMap(Secrets.Service, (cipher) => connectorsIn(workspaceId, projectId, cipher)),
 		);
 		expect(listed?.toolCounts).toEqual({ allow: 1, ask: 1, off: 1 });
@@ -476,11 +476,7 @@ describe.skipIf(!process.env.DATABASE_URL)("connectors, against Postgres", () =>
 			});
 			const removing = holdTransaction(
 				query((db) =>
-					db
-						.select({ id: workspace.id })
-						.from(workspace)
-						.where(eq(workspace.id, workspaceId))
-						.for("no key update"),
+					db.select({ id: workspace.id }).from(workspace).where(eq(workspace.id, workspaceId)),
 				),
 				Effect.gen(function* () {
 					yield* query((db) =>
@@ -528,7 +524,7 @@ describe.skipIf(!process.env.DATABASE_URL)("connectors, against Postgres", () =>
 			);
 			expect(await signingIn.held).toBeTypeOf("string");
 
-			const removing = runOnPostgres(removeSigner(signer));
+			const removing = runOnDatabase(removeSigner(signer));
 			await signingIn.waitForWaiters(1);
 			await signingIn.release();
 			await removing;
@@ -566,7 +562,7 @@ describe.skipIf(!process.env.DATABASE_URL)("connectors, against Postgres", () =>
 			);
 			expect(await refreshing.tokens()).toMatchObject({ access_token: "token" });
 
-			await runOnPostgres(removeSigner(await signedIn(memberId)));
+			await runOnDatabase(removeSigner(await signedIn(memberId)));
 			const replacement = await seedMember(workspaceId, "admin");
 			await connectors.saveOauthRecord(
 				workspaceId,
@@ -637,14 +633,24 @@ describe.skipIf(!process.env.DATABASE_URL)("connectors, against Postgres", () =>
 		expect(revisions).toEqual([2, 2]);
 		const current = await connectors.target(workspaceId, projectId, made.id);
 		if (!current) throw new Error("No connector to list");
+		await onDatabase((db) =>
+			db.run(sql`create temp table if not exists connector_writes (id text)`),
+		);
+		// How many times the row was written, counted by a temporary trigger.
+		await onDatabase((db) =>
+			db.run(
+				sql.raw(`create temp trigger "count_writes_${made.id}" after update on main.connector
+				when new.id = '${made.id}'
+				begin insert into temp.connector_writes (id) values (new.id); end`),
+			),
+		);
 		const rowVersion = async () => {
 			const [row] = await onDatabase((db) =>
-				db
-					.select({ xmin: sql<string>`xmin::text` })
-					.from(connector)
-					.where(eq(connector.id, made.id)),
+				db.all<{ writes: number }>(
+					sql`select count(*) as writes from temp.connector_writes where id = ${made.id}`,
+				),
 			);
-			return row?.xmin;
+			return row?.writes;
 		};
 		const before = await rowVersion();
 		expect(await connectors.recordListing(workspaceId, current, listing)).toBe(2);

@@ -158,8 +158,7 @@ export const make = Effect.gen(function* () {
 										eq(searchProvider.workspaceId, workspaceId),
 										eq(searchProvider.id, providerId),
 									),
-								)
-								.for("update"),
+								),
 						);
 						if (!current) return undefined;
 						const dropsKey =

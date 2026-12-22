@@ -1,7 +1,7 @@
 import { createVerify, generateKeyPairSync } from "node:crypto";
 import { Effect } from "effect";
 import { bot as botTable, projectMember } from "../../../database/schema.ts";
-import { onDatabase, runOnPostgres } from "../../../database/testing.ts";
+import { onDatabase, runOnDatabase } from "../../../database/testing.ts";
 import { createWorkspaceFixture } from "../../../database/workspace.test-support.ts";
 import { type CallOperation, servedOperations } from "../../../operations/testing.ts";
 import type { Principal } from "../../../principal.ts";
@@ -197,7 +197,7 @@ export async function workspaceWithProject(label: string) {
 			.returning(),
 	);
 	if (!bot) throw new Error("fixture");
-	const ownProjectId = await runOnPostgres(defaultProjectOf(bot.id));
+	const ownProjectId = await runOnDatabase(defaultProjectOf(bot.id));
 	return {
 		workspaceId,
 		/** The project members made, whose GitHub app the tests make. */

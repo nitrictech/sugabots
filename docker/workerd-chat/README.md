@@ -1,4 +1,11 @@
-# Sugabots on standalone workerd
+# Earlier storage comparison on standalone workerd
+
+This isolated experiment predates the [full port](../../cloudflare/README.md).
+For the current app, use the [root Dockerfile](../../Dockerfile) and
+[production integration test](../../scripts/test-workerd.mjs). The experiment
+compares workspace and chat ownership. The full app keeps each workspace's
+chats together and uses a separate directory for accounts and sessions.
+Changes between them travel through durable queues.
 
 A disposable HTTP proof with one Docker image, one volume and no PostgreSQL, Cloudflare account or external service. The [architecture decision](ARCHITECTURE.md) explains the hosted design, self-hosted adapters, limits and what could actually be deleted. Nothing in the main server loads this experiment.
 

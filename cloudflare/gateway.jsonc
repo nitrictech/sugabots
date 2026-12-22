@@ -1,0 +1,38 @@
+{
+	"$schema": "../node_modules/wrangler/config-schema.json",
+	"name": "sugabots-gateway",
+	"compatibility_date": "2026-12-10",
+	"no_bundle": true,
+	"workers_dev": false,
+	"preview_urls": false,
+	"main": "../dist/gateway.js",
+	"find_additional_modules": false,
+	"vars": {
+		"PUBLIC_URL": "https://sugabots.example.com"
+	},
+	"durable_objects": {
+		"bindings": [
+			{
+				"name": "SERVER",
+				"class_name": "Server",
+				"script_name": "sugabots-app"
+			},
+			{
+				"name": "WORKSPACES",
+				"class_name": "Workspace",
+				"script_name": "sugabots-app"
+			}
+		]
+	},
+	"assets": {
+		"directory": "../packages/web/dist",
+		"not_found_handling": "single-page-application",
+		"run_worker_first": ["/api", "/api/*", "/pages/*", "/pages"]
+	},
+	"routes": [
+		{
+			"pattern": "sugabots.example.com",
+			"custom_domain": true
+		}
+	]
+}

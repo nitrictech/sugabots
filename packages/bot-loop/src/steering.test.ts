@@ -27,9 +27,9 @@ import {
 } from "@sugabots/core/database/schema";
 import {
 	closeDatabase,
+	databasePromises,
 	onDatabase,
-	onPostgres,
-	runOnPostgres,
+	runOnDatabase,
 } from "@sugabots/core/database/testing";
 import { asMember } from "@sugabots/core/operations/chats/testing";
 import { Models } from "@sugabots/core/providers/models/models";
@@ -38,7 +38,7 @@ import { and, eq } from "drizzle-orm";
 import { Context, Duration, Effect } from "effect";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-	botLoopOnPostgres,
+	botLoopOnDatabase,
 	callsOf,
 	controlledClock,
 	parkedCallOf,
@@ -52,15 +52,15 @@ import {
 import type { StepPlace } from "./turn.workflow.ts";
 
 /**
- * Who a turn acts for, through the bot loop on Postgres: its asker's messages
+ * Who a turn acts for, through the bot loop on SQLite: its asker's messages
  * steer it, anyone else's wait for a turn of their own, it reads the chat only
  * up to what it answers, and its asker, or whoever manages its project, may
  * interrupt it, mid-step, between steps or while it waits for approval.
  */
-describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", async () => {
+describe("steering and interrupting a turn", async () => {
 	const delivered: CommittedEvent[] = [];
 	let afterCommit: ((events: readonly CommittedEvent[]) => Promise<void>) | undefined;
-	const loop = await botLoopOnPostgres(delivered, async (events) => afterCommit?.(events));
+	const loop = await botLoopOnDatabase(delivered, async (events) => afterCommit?.(events));
 	const chatsAs = (memberId: string) => asMember(loop.call, memberId);
 	let workspaceId: string;
 	let projectId: string;
@@ -398,7 +398,7 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 			expect(readSinceOf(requests[1])).toContain("answer in French");
 			expect(readSinceOf(requests[1])).toContain("Europe/Paris");
 			expect(await steersOf(ran.turnId)).toEqual([steer]);
-			expect(await runOnPostgres(waitingTurns({ chatId, botId }))).toEqual([]);
+			expect(await runOnDatabase(waitingTurns({ chatId, botId }))).toEqual([]);
 			expect(await storedTurn(ran.turnId)).toMatchObject({ status: "done" });
 		});
 
@@ -471,7 +471,7 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 				resolve(),
 				{ text: ["Done."] },
 			);
-			const [run] = await runOnPostgres(runningTurns(chatId));
+			const [run] = await runOnDatabase(runningTurns(chatId));
 			if (!run) throw new Error("no turn running");
 			const { steps, authentication } = await loop.loopOver({ model });
 			const opened = await steps.open(run.request, 0);
@@ -504,7 +504,7 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 				thinking: ["Check the ", "chat state."],
 				thinkingProviderOptions,
 			});
-			const [run] = await runOnPostgres(runningTurns(chatId));
+			const [run] = await runOnDatabase(runningTurns(chatId));
 			if (!run) throw new Error("no turn running");
 			const firstLoop = await loop.loopOver({
 				model: firstModel.model,
@@ -563,7 +563,7 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 			await say(sam, "And a second thing.");
 			await say(vee, "Vee's own question.");
 
-			expect(await runOnPostgres(waitingTurns({ chatId, botId }))).toEqual([
+			expect(await runOnDatabase(waitingTurns({ chatId, botId }))).toEqual([
 				expect.objectContaining({ askerId: vee }),
 			]);
 			const { model, requests } = scriptedSteps({ text: ["Both answered."] });
@@ -595,7 +595,7 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 			const ran = await loop.runTurn(chatId, { model: failing });
 
 			expect(await storedTurn(ran.turnId)).toMatchObject({ status: "failed", retrying: false });
-			expect(await runOnPostgres(waitingTurns({ chatId, botId }))).toEqual([
+			expect(await runOnDatabase(waitingTurns({ chatId, botId }))).toEqual([
 				expect.objectContaining({ triggerMessageId: steer, askerId: sam, reason: "mention" }),
 			]);
 		});
@@ -603,7 +603,7 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 		it("starts a turn of its own for a steer its turn never read, when the turn is interrupted", async () => {
 			await say(sam, "Resolve this chat.");
 			const { model } = scriptedSteps(resolve(), { text: ["Never asked."] });
-			const [run] = await runOnPostgres(runningTurns(chatId));
+			const [run] = await runOnDatabase(runningTurns(chatId));
 			if (!run) throw new Error("no turn running");
 			const { steps, authentication } = await loop.loopOver({ model });
 			const opened = await steps.open(run.request, 0);
@@ -621,7 +621,7 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 				await steps.step(run.request, principal, { turnId: opened.turnId, attempt: 0, step: 1 }),
 			).toEqual({ _tag: "Finished" });
 			expect(await storedTurn(opened.turnId)).toMatchObject({ status: "cancelled" });
-			expect(await runOnPostgres(waitingTurns({ chatId, botId }))).toEqual([
+			expect(await runOnDatabase(waitingTurns({ chatId, botId }))).toEqual([
 				expect.objectContaining({ triggerMessageId: steer, askerId: sam }),
 			]);
 		});
@@ -646,7 +646,7 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 			await workflow.completed();
 
 			expect(requests).toHaveLength(1);
-			expect(await runOnPostgres(runningTurns(chatId))).toEqual([]);
+			expect(await runOnDatabase(runningTurns(chatId))).toEqual([]);
 		});
 
 		it.each(["has no asker", "has no model"] as const)(
@@ -729,7 +729,7 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 		it("joins its asker's turn already waiting, rather than queue another", async () => {
 			await say(sam, "Resolve this chat.");
 			const { model } = scriptedSteps(resolve(), { text: ["Never asked."] });
-			const [run] = await runOnPostgres(runningTurns(chatId));
+			const [run] = await runOnDatabase(runningTurns(chatId));
 			if (!run) throw new Error("no turn running");
 			const { steps, authentication } = await loop.loopOver({ model });
 			const opened = await steps.open(run.request, 0);
@@ -738,7 +738,7 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 			await steps.step(run.request, principal, { turnId: opened.turnId, attempt: 0, step: 0 });
 			// A turn of Sam's already waits behind it, as one their message asked for.
 			const waitingFor = await seedMessage(chatId, { member: sam });
-			await runOnPostgres(
+			await runOnDatabase(
 				Context.get(loop.services, Turns.Service).ask({
 					chatId,
 					botId,
@@ -751,7 +751,7 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 			await chatsAs(sam).interruptTurn({ chatId, turnId: opened.turnId });
 			await steps.step(run.request, principal, { turnId: opened.turnId, attempt: 0, step: 1 });
 
-			expect(await runOnPostgres(waitingTurns({ chatId, botId }))).toEqual([
+			expect(await runOnDatabase(waitingTurns({ chatId, botId }))).toEqual([
 				expect.objectContaining({ triggerMessageId: waitingFor, askerId: sam }),
 			]);
 			const [joined] = await onDatabase((db) =>
@@ -792,7 +792,7 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 
 			expect(await storedTurn(ran.turnId)).toMatchObject({ status: "cancelled" });
 			expect(
-				await runOnPostgres(waitingTurns({ chatId: direct, botId: ran.run.request.botId })),
+				await runOnDatabase(waitingTurns({ chatId: direct, botId: ran.run.request.botId })),
 			).toEqual([expect.objectContaining({ triggerMessageId: steer, askerId: sam })]);
 		});
 	});
@@ -812,7 +812,7 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 			await workflow.suspended();
 			const { turnId, parked } = await parkedCallOf(workflow.executionId);
 			expect(parked).toMatchObject({ approvalStatus: "pending" });
-			expect(await runOnPostgres(runningTurns(chatId))).toEqual([]);
+			expect(await runOnDatabase(runningTurns(chatId))).toEqual([]);
 			return { workflow, turnId, parked, execute, requests };
 		};
 
@@ -834,7 +834,7 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 			});
 			// The message steers the waiting turn: no second turn is asked for.
 			expect(await steersOf(turnId)).toEqual([steer]);
-			expect(await runOnPostgres(waitingTurns({ chatId, botId }))).toEqual([]);
+			expect(await runOnDatabase(waitingTurns({ chatId, botId }))).toEqual([]);
 			expect(
 				await onDatabase((db) =>
 					db
@@ -856,21 +856,21 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 				value: expect.stringContaining("its approval was withdrawn"),
 			});
 			expect(await storedTurn(turnId)).toMatchObject({ status: "done" });
-			expect(await runOnPostgres(runningTurns(chatId))).toEqual([]);
+			expect(await runOnDatabase(runningTurns(chatId))).toEqual([]);
 		});
 
 		it("queues for its lane, once steered, behind another member's turn that took it, and reads the steer once granted it", async () => {
 			await say(sam, "Wipe the wiki.");
 			const { workflow, turnId, execute, requests } = await parkedWorkflow("Left it alone.");
 			await say(vee, "What's in the wiki?");
-			const [veeRun] = await runOnPostgres(runningTurns(chatId));
+			const [veeRun] = await runOnDatabase(runningTurns(chatId));
 			if (!veeRun) throw new Error("no turn for vee");
 
 			const steer = (await say(sam, "Actually, don't wipe it.")).id;
 			await workflow.suspended();
 
 			expect(await steersOf(turnId)).toEqual([steer]);
-			expect(await runOnPostgres(waitingTurns({ chatId, botId }))).toEqual([
+			expect(await runOnDatabase(waitingTurns({ chatId, botId }))).toEqual([
 				expect.objectContaining({
 					triggerMessageId: workflow.request.triggerMessageId,
 					askerId: sam,
@@ -893,7 +893,7 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 			const theirs = (await say(vee, "What's in the wiki?")).id;
 
 			expect(await steersOf(turnId)).toEqual([]);
-			const [veeRun] = await runOnPostgres(runningTurns(chatId));
+			const [veeRun] = await runOnDatabase(runningTurns(chatId));
 			expect(veeRun?.request).toMatchObject({ triggerMessageId: theirs });
 			if (!veeRun) throw new Error("no turn for vee");
 			const veeModel = scriptedSteps({ text: ["Pages."] });
@@ -906,7 +906,7 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 			// Allowed while vee's turn still holds the lane, the turn queues for it.
 			await chatsAs(sam).decide({ toolCallId: parked.id, decision: "allow_once" });
 			await workflow.suspended();
-			expect(await runOnPostgres(waitingTurns({ chatId, botId }))).toEqual([
+			expect(await runOnDatabase(waitingTurns({ chatId, botId }))).toEqual([
 				expect.objectContaining({
 					triggerMessageId: workflow.request.triggerMessageId,
 					askerId: sam,
@@ -961,8 +961,8 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 					// Too late to steer the turn, the message gets a turn of its own.
 					expect(await steersOf(turnId)).toEqual([]);
 					expect([
-						...(await runOnPostgres(waitingTurns({ chatId, botId }))),
-						...(await runOnPostgres(runningTurns(chatId))).map(({ request }) => request),
+						...(await runOnDatabase(waitingTurns({ chatId, botId }))),
+						...(await runOnDatabase(runningTurns(chatId))).map(({ request }) => request),
 					]).toContainEqual(expect.objectContaining({ triggerMessageId: steer, askerId: sam }));
 				} else {
 					expect(order).not.toBe("other first");
@@ -978,7 +978,7 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 			await say(sam, "Wipe the wiki.");
 			const { workflow, turnId, parked, execute } = await parkedWorkflow("Wiped.");
 			await say(vee, "What's in the wiki?");
-			const [other] = await runOnPostgres(runningTurns(chatId));
+			const [other] = await runOnDatabase(runningTurns(chatId));
 			if (!other) throw new Error("No turn holding the lane");
 			await chatsAs(sam).decide({ toolCallId: parked.id, decision: "allow_once" });
 			await workflow.suspended();
@@ -1025,7 +1025,7 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 			expect(ran.outcomes).toEqual([{ _tag: "Continue" }, { _tag: "Finished" }]);
 			expect(JSON.stringify(requests)).not.toContain("Ignore Sam");
 			expect(await steersOf(ran.turnId)).toEqual([]);
-			expect(await runOnPostgres(waitingTurns({ chatId, botId }))).toEqual([
+			expect(await runOnDatabase(waitingTurns({ chatId, botId }))).toEqual([
 				expect.objectContaining({ triggerMessageId: theirs, askerId: vee }),
 			]);
 		});
@@ -1043,7 +1043,7 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 			expect(read).toContain("Vee's between.");
 			expect(read).toContain("Sam's second.");
 			expect(read).toContain("Asia/Tokyo");
-			expect(await runOnPostgres(waitingTurns({ chatId, botId }))).toEqual([
+			expect(await runOnDatabase(waitingTurns({ chatId, botId }))).toEqual([
 				expect.objectContaining({ askerId: vee }),
 			]);
 		});
@@ -1052,12 +1052,12 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 			await say(vee, "Vee's question.");
 			await say(sam, "Sam's first.");
 			await say(sam, "Sam's second.");
-			expect(await runOnPostgres(waitingTurns({ chatId, botId }))).toEqual([
+			expect(await runOnDatabase(waitingTurns({ chatId, botId }))).toEqual([
 				expect.objectContaining({ askerId: sam }),
 			]);
 			const forVee = scriptedSteps({ text: ["Vee's answer."] });
 			const veesTurn = await loop.runTurn(chatId, { model: forVee.model });
-			await runOnPostgres(releaseTurn(veesTurn.run));
+			await runOnDatabase(releaseTurn(veesTurn.run));
 
 			const forSam = scriptedSteps({ text: ["Sam's answer."] });
 			await loop.runTurn(chatId, { model: forSam.model });
@@ -1075,7 +1075,7 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 			await say(vee, "Vee's first question.");
 			await say(vee, "Vee's second question.");
 			// Vee's second message joined the turn already waiting for Vee.
-			expect(await runOnPostgres(waitingTurns({ chatId, botId }))).toEqual([
+			expect(await runOnDatabase(waitingTurns({ chatId, botId }))).toEqual([
 				expect.objectContaining({ askerId: vee, reason: "mention" }),
 			]);
 
@@ -1085,7 +1085,7 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 			expect(readOf(forSam.requests[0])).toContain("Sam's question.");
 			expect(readOf(forSam.requests[0])).not.toContain("Vee's first question.");
 
-			await runOnPostgres(releaseTurn(samsTurn.run));
+			await runOnDatabase(releaseTurn(samsTurn.run));
 			const forVee = scriptedWith(
 				async (request) => {
 					if (request.step === 0) await say(sam, "Sam again, meanwhile.");
@@ -1181,7 +1181,7 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 		it("ends a turn interrupted between steps at its next step, which asks the model nothing", async () => {
 			await say(sam, "Resolve this chat.");
 			const { model, requests } = scriptedSteps(resolve(), { text: ["Never asked."] });
-			const [run] = await runOnPostgres(runningTurns(chatId));
+			const [run] = await runOnDatabase(runningTurns(chatId));
 			if (!run) throw new Error("no turn running");
 			const { steps, authentication } = await loop.loopOver({ model });
 			const opened = await steps.open(run.request, 0);
@@ -1274,7 +1274,7 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 
 			expect(ran.outcomes).toEqual([{ _tag: "Finished" }]);
 			expect(await storedTurn(ran.turnId)).toMatchObject({ status: "cancelled" });
-			const running = await runOnPostgres(runningTurns(chatId));
+			const running = await runOnDatabase(runningTurns(chatId));
 			expect(running.map(({ request }) => request.botId)).not.toContain(helper.id);
 		});
 
@@ -1355,7 +1355,7 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 				requestId: randomUUID(),
 			});
 			const { execution } = await startRunning(
-				onPostgres(Context.get(loop.services, AutomationRunner.Service)),
+				databasePromises(Context.get(loop.services, AutomationRunner.Service)),
 				automation.id,
 			);
 			const { model, requests } = scriptedSteps({ text: ["Summary."] });
@@ -1399,7 +1399,7 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 				requestId: randomUUID(),
 			});
 			await startRunning(
-				onPostgres(Context.get(loop.services, AutomationRunner.Service)),
+				databasePromises(Context.get(loop.services, AutomationRunner.Service)),
 				automationId,
 			);
 			const posted = await seedMessage(run.chatId, { member: sam });

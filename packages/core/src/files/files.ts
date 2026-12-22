@@ -325,7 +325,7 @@ export const make = Effect.gen(function* () {
 			const key = versionKey(id, versionId);
 			const staged = yield* BlobDeletions.stage(key);
 			const write = Effect.fnUntraced(function* (store: StoreContent) {
-				const found = yield* requireFile(id, canChange.reach.project.id, true);
+				const found = yield* requireFile(id, canChange.reach.project.id);
 				const row = found.file;
 				if (row.kind === "upload") return yield* new ResourceHidden({ resource: "file" });
 				const kind = row.kind;
@@ -501,7 +501,7 @@ export const make = Effect.gen(function* () {
 					edit,
 					Effect.gen(function* () {
 						const { reach } = edit;
-						const { file: current } = yield* requireFile(reach.file.value, reach.project.id, true);
+						const { file: current } = yield* requireFile(reach.file.value, reach.project.id);
 						if (current.title === title && !current.titleFollowsContent) return;
 						yield* query((db) =>
 							db
@@ -1104,25 +1104,24 @@ function authorOf(
 }
 
 /** The file `fileId`, where `scope` holds of it. */
-const fileWhere = (fileId: string, scope: SQL | undefined, options: { lock?: boolean } = {}) =>
+const fileWhere = (fileId: string, scope: SQL | undefined) =>
 	Effect.gen(function* () {
 		if (!isUuid(fileId)) return undefined;
 		const [row] = yield* query((db) => {
-			const select = db
+			return db
 				.select(fileWithCreator)
 				.from(file)
 				.leftJoin(bot, eq(bot.id, file.createdByBotId))
 				.leftJoin(user, eq(user.id, file.createdByMemberId))
 				.where(and(eq(file.id, fileId), scope))
 				.limit(1);
-			return options.lock ? select.for("update", { of: file }) : select;
 		});
 		if (!row) return undefined;
 		return { file: row.file, creator: authorOf(row.creator, row.memberCreator) };
 	});
 
-const requireFile = (fileId: string, projectId: string, lock = false) =>
-	fileWhere(fileId, eq(file.projectId, projectId), { lock }).pipe(
+const requireFile = (fileId: string, projectId: string) =>
+	fileWhere(fileId, eq(file.projectId, projectId)).pipe(
 		Effect.filterOrFail(
 			(found) => found !== undefined,
 			() => new ResourceHidden({ resource: "file" }),
@@ -1290,8 +1289,7 @@ const saveUpload = (id: string, projectId: string, memberId: string, kind: LiveF
 							eq(chatFile.uploadProjectId, projectId),
 							unsentAttachment,
 						),
-					)
-					.for("update"),
+					),
 			);
 			if (!upload || importKind(upload.name) !== kind)
 				return yield* new ResourceHidden({ resource: "file" });
@@ -1350,7 +1348,7 @@ const recordImport = (
 	stored: StoredContent,
 ) =>
 	Effect.gen(function* () {
-		const found = yield* requireFile(fileId, projectId, true);
+		const found = yield* requireFile(fileId, projectId);
 		const number = yield* nextVersion(found, 1);
 		const title =
 			found.file.title === originalName ? importedTitle(originalName) : found.file.title;

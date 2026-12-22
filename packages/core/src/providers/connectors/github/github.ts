@@ -836,7 +836,7 @@ function requestFailed(failure: { status: number | undefined; reason: string }) 
  * Whether `signature`, GitHub's `X-Hub-Signature-256` header, is the
  * HMAC-SHA256 of `body` under the app's webhook secret.
  */
-export function signedDelivery(secret: string, body: string, signature: string | undefined) {
+export function signedDelivery(secret: string, body: Uint8Array, signature: string | undefined) {
 	if (!signature) return false;
 	const expected = Buffer.from(`sha256=${createHmac("sha256", secret).update(body).digest("hex")}`);
 	const given = Buffer.from(signature);

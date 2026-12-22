@@ -4,15 +4,16 @@ import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { seedBot, seedModelProvider } from "../authentication/seed.test-support.ts";
+import { insertGroups } from "../chats/seed.test-support.ts";
 import { bot, modelRequest } from "../database/schema.ts";
-import { closeDatabase, onDatabase, runOnPostgres } from "../database/testing.ts";
+import { closeDatabase, onDatabase, runOnDatabase } from "../database/testing.ts";
 import { createWorkspaceFixture } from "../database/workspace.test-support.ts";
 import { type CallOperation, servedOperations } from "../operations/testing.ts";
 import type { UserSession } from "../principal.ts";
 import { authenticators, principals } from "../proofs/world.test-support.ts";
 import { ModelRequests } from "./model-requests.ts";
 
-describe.skipIf(!process.env.DATABASE_URL)("usage, against Postgres", () => {
+describe("usage", () => {
 	let callOperation: CallOperation;
 	let signIn: (memberId: string) => Promise<UserSession>;
 	let workspaceId: string;
@@ -58,23 +59,25 @@ describe.skipIf(!process.env.DATABASE_URL)("usage, against Postgres", () => {
 	type Recorded = Partial<typeof modelRequest.$inferInsert> &
 		Pick<typeof modelRequest.$inferInsert, "startedAt">;
 
-	const recorded = (...requests: Recorded[]) =>
-		onDatabase((db) =>
-			db.insert(modelRequest).values(
-				requests.map((request) => ({
-					workspaceId,
-					purpose: "bot-turn" as const,
-					botId: firstBotId,
-					step: 0,
-					providerId,
-					builtIn: "anthropic" as const,
-					model: "claude-sonnet",
-					outcome: "completed" as const,
-					endedAt: request.startedAt,
-					...request,
-				})),
-			),
-		);
+	const recorded = async (...inputs: Recorded[]) => {
+		for (const requests of insertGroups(inputs, 4))
+			await onDatabase((db) =>
+				db.insert(modelRequest).values(
+					requests.map((request) => ({
+						workspaceId,
+						purpose: "bot-turn" as const,
+						botId: firstBotId,
+						step: 0,
+						providerId,
+						builtIn: "anthropic" as const,
+						model: "claude-sonnet",
+						outcome: "completed" as const,
+						endedAt: request.startedAt,
+						...request,
+					})),
+				),
+			);
+	};
 
 	const estimated = (costUsd: number) => ({ costUsd, costSource: "models.dev@test" });
 	const reported = (costUsd: number) => ({ costUsd, costSource: "provider-reported" });
@@ -130,7 +133,7 @@ describe.skipIf(!process.env.DATABASE_URL)("usage, against Postgres", () => {
 		const admins = await starterBot(adminId);
 		/** A request of `botId`'s, through the ledger as a turn makes one. */
 		const throughTheLedger = (botId: string, startedAt: Date, usd: number) =>
-			runOnPostgres(
+			runOnDatabase(
 				Effect.gen(function* () {
 					const requests = yield* ModelRequests.make;
 					const id = yield* requests.start({

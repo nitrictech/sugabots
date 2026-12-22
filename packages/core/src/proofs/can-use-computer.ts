@@ -118,7 +118,7 @@ export const proveCanUseChatComputer = <P, C>(
 		}
 		// A turn works on the computer of the chat it is in, and no other.
 		if (acting.chat !== id || !isUuid(id)) return yield* Effect.fail(hidden);
-		const chatsProject = sql`(select ${placedChat.projectId} from ${placedChat} where ${placedChat.id} = ${id}::uuid)`;
+		const chatsProject = sql`(select ${placedChat.projectId} from ${placedChat} where ${placedChat.id} = ${id})`;
 		const facts = yield* query((db) => reachFacts(db, chatsProject, whoActs(acting)));
 		if (!facts) return yield* Effect.fail(hidden);
 		const decision = decideReach(acting, facts, id);

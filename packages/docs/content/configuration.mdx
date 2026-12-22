@@ -6,13 +6,13 @@ description: The environment variables for hosting a Sugabots installation.
 Sugabots reads its settings from environment variables. With Docker Compose,
 set them under `environment` in `compose.yml`.
 
-## Database
+## Storage
 
-| Variable              | Default        | Description |
-| --------------------- | -------------- | ----------- |
-| `DATABASE_URL`        | Required       | PostgreSQL connection string. It may go through a transaction pooler such as PgBouncer when `DATABASE_DIRECT_URL` is set. |
-| `DATABASE_DIRECT_URL` | `DATABASE_URL` | A direct connection to PostgreSQL, set when `DATABASE_URL` goes through a transaction pooler. The workflow engine's locks and live updates use it, in a pool of up to 6 connections. |
-| `DATABASE_POOL_SIZE`  | `10`           | The most connections the server's main pool opens on `DATABASE_URL`. Sign-in holds up to 2 more. Without a pooler, keep the total under the database's `max_connections`, less what its host reserves. |
+Standalone Sugabots keeps SQLite data in `/data/state` and files in
+`/data/files`. Mount the entire `/data` directory on one persistent local
+volume. On [Cloudflare](/docs/deploy-on-cloudflare), use the app Worker's
+SQLite Durable Objects and a private R2 bucket. One object holds the account
+directory. Each workspace has its own object. There is no connection string.
 
 ## Server
 
@@ -23,20 +23,18 @@ set them under `environment` in `compose.yml`.
 | `PUBLIC_URL`               | `http://localhost:` followed by `PORT` | Where a browser reaches the API, without its `/api` path. Links in emails and OAuth redirects start here, so it must not be a container-internal address. |
 | `WEB_APP_URL`              | `PUBLIC_URL`                           | Where the web app is served, when it's hosted apart from the API. Invitation and referral links, and connector sign-ins, return here.                                      |
 | `CONTENT_ORIGIN`           | unset                                  | An origin of its own for bot-made HTML pages, e.g. `https://pages.example-content.com`, pointed at the same server. It serves pages only, isolated from the app's cookies and site; a separate domain isolates best. Its hostname must differ from the app's, and a proxy in front must pass the request's `Host` header through unchanged, which is how the server tells the two apart. Unset, pages are written into their frame instead. |
-| `SUGABOTS_SKIP_MIGRATIONS` | `false`                                | Docker image only. Set to `true` to skip applying pending migrations on start.                                                                            |
+| `TRUST_PROXY` | `false` | Standalone only. Set to `true` only behind a trusted proxy that sets or appends the real client IP to `X-Forwarded-For` and is the only route to the server. Otherwise the server uses the direct peer address. Clients behind the same proxy then share a sign-in rate limit. |
 
 ## Secrets
 
 Generate each with `openssl rand -base64 32`. Keep them private and backed up.
+The quickstart installer puts them in `.env`. The standalone image generates
+missing keys in `/data` on first start. On Cloudflare, supply both as secrets.
 
 | Variable                     | Default  | Description                                                                                                                                  |
 | ---------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | `BETTER_AUTH_SECRET`         | Required | Signing key for sessions and tokens. Changing it signs everybody out.                                                                        |
 | `SECRETS_ENCRYPTION_KEY` | Required | Encrypts every secret Sugabots stores, such as provider keys, connectors' credentials and webhook secrets. Losing it makes them unreadable. |
-
-If `SECRETS_ENCRYPTION_KEY` is unset, Sugabots uses the deprecated
-`CREDENTIALS_ENCRYPTION_KEY` and logs a warning at startup. When switching to the
-new name, keep the existing value to preserve access to saved secrets.
 
 ## Access
 
@@ -52,7 +50,8 @@ new name, keep the existing value to preserve access to saved secrets.
 | `ALLOW_UNSAFE_WORKSPACE_URLS`          | `false` | Whether the addresses a workspace gives, for its model, search and computer providers and its connectors, may be plain HTTP or on a local network such as localhost or your LAN. Unsafe because plain HTTP is unencrypted and a workspace can then reach whatever else is on your network. Turn it on for a self-hosted install using Ollama, LM Studio, vLLM, local MCP servers, or computer providers on the same server or LAN; keep it off on a server serving other members' workspaces. |
 | `ALLOW_PRIVATE_WEB_FETCH_NETWORK`      | `false` | Whether a bot's `web_fetch` tool may read pages at private addresses. Turn it on for a self-hosted install whose bots should read an intranet.                                                                                                                                                                                                                                                                                                          |
 
-The IPv4 link-local range `169.254.0.0/16` and the IPv6 link-local range
+Both network exceptions are for trusted standalone installations. On the
+hosted configuration, use public HTTPS endpoints. The IPv4 link-local range `169.254.0.0/16` and the IPv6 link-local range
 `fe80::/10` are blocked with either setting.
 
 ## Email
@@ -69,12 +68,10 @@ before inviting anyone.
 | `EMAIL_RESEND_API_KEY`     | Required for `resend`  | A [Resend API key](https://resend.com/api-keys) with permission to send.                                                                                                                                              |
 | `EMAIL_TRANSACTIONAL_FROM` | Required in production | Sender of emails a member's own action triggers, such as verification and invitations, like `Sugabots <no-reply@example.com>`.                                                                                          |
 
-## File storage
+## File size
 
 | Variable                     | Default                   | Description                                                                                                                                                                                                                                                   |
 | ---------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `BLOB_STORE_PROVIDER`        | `postgres`                | Where files are kept, such as tool results too large to hand a model whole. `postgres` keeps them in the database, up to 100 MiB each. `filesystem` keeps them on disk, for a single server. Choose before any files are kept: changing it doesn't move them. |
-| `BLOB_STORE_FILESYSTEM_ROOT` | Required for `filesystem` | The directory files are kept under. In the Docker image, mount a volume at `/data/files`. A [folder from the server](/docs/deploy-with-docker#files-on-a-volume) must be writable by uid 1000. Back it up with the database.                                  |
 | `CHAT_FILE_MAX_BYTES`      | The blob store's limit    | The largest file a chat keeps, in bytes, when lower than what the blob store keeps.                                                                                                                                                                   |
 
 ## Web app

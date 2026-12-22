@@ -199,19 +199,11 @@ export const WORK_DIRECTORY = "/workspace";
 /** Where each chat's folder is, named by the chat's id. */
 export const CHATS_DIRECTORY = `${WORK_DIRECTORY}/chats`;
 
-export const RECOVERED_COLLABORATIONS_DIRECTORY = `${WORK_DIRECTORY}/.sugabots-collaborations`;
-
 /** Where each bot's home folder is, named by the bot's id. */
 export const BOTS_DIRECTORY = `${WORK_DIRECTORY}/bots`;
 
-export const LEGACY_CHATS_DIRECTORY = "/workspace/threads";
-export const LEGACY_BOTS_DIRECTORY = "/workspace/agents";
-export const CHAT_DIRECTORIES = [
-	CHATS_DIRECTORY,
-	LEGACY_CHATS_DIRECTORY,
-	RECOVERED_COLLABORATIONS_DIRECTORY,
-] as const;
-export const BOT_DIRECTORIES = [BOTS_DIRECTORY, LEGACY_BOTS_DIRECTORY] as const;
+export const CHAT_DIRECTORIES = [CHATS_DIRECTORY] as const;
+export const BOT_DIRECTORIES = [BOTS_DIRECTORY] as const;
 
 const FOLDER_ID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 

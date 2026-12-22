@@ -261,7 +261,7 @@ export const make = Effect.gen(function* () {
 		Effect.gen(function* () {
 			const begun = yield* turns.beginStep(runsTurn, step);
 			if (begun._tag !== "Begun") return begun;
-			const setting = yield* execution.context(runsTurn.turn.value);
+			const setting = yield* execution.setting(runsTurn.turn.value);
 			const bound = begun.checkpoint?.approvals ?? [];
 			const decided = yield* toolCalls.decisions(
 				runsTurn.turn.value,
@@ -491,7 +491,7 @@ export const make = Effect.gen(function* () {
 	const endAnswered = <P, T>(runsTurn: RunsTurn<P, T>, noMoreSteps: boolean) =>
 		Effect.gen(function* () {
 			const ended = { willRetry: false, steered: false };
-			yield* holdRunningTurn(runsTurn, "update");
+			yield* holdRunningTurn(runsTurn);
 			// Asked to end after the step's answer came and before the step heard:
 			// it ends as asked, not answered, so its mentions start no helpers.
 			if (yield* turns.endRequested(runsTurn)) {
@@ -501,11 +501,11 @@ export const make = Effect.gen(function* () {
 			const { reply, checkpoint } = yield* turns.current(runsTurn);
 			const steered = (yield* unreadSteers(runsTurn.turn.value, checkpoint)).length > 0;
 			if (steered && !noMoreSteps) return { willRetry: false, steered: true };
-			const context = yield* execution.context(runsTurn.turn.value);
+			const context = yield* execution.completion(runsTurn.turn.value);
 			const completion = {
 				contextTokens: checkpoint?.contextTokens,
 				contextCapacity: context.windowTokens,
-				readKeptFrom: context.compaction?.keptFrom.toISOString() ?? null,
+				readKeptFrom: context.keptFrom?.toISOString() ?? null,
 				// Steers it may take no more steps to read each start a turn of their own.
 				handsOnUnreadSteers: steered,
 			};

@@ -6,25 +6,25 @@ import { seedMember } from "../../authentication/seed.test-support.ts";
 import {
 	closeDatabase,
 	type Promised,
-	runOnPostgres,
-	servedOnPostgres,
+	runOnDatabase,
+	servedOnDatabase,
 } from "../../database/testing.ts";
 import { createTestWorkspace } from "../../database/workspace.test-support.ts";
 import { searchProviderOf, toSearchProvider } from "./search-provider-reads.ts";
 import { SearchProviderStore } from "./search-provider-store.ts";
 
 /**
- * The search provider repository against Postgres: one per workspace, replaced
+ * The search provider repository against the database: one per workspace, replaced
  * rather than added to, and what a turn is given to search with.
  */
-describe.skipIf(!process.env.DATABASE_URL)("search providers, against Postgres", () => {
+describe("search providers", () => {
 	let providers: Promised<SearchProviderStore.Interface>;
 	let workspaceId: string;
 	let providerId: string;
 	let memberId: string;
 
 	beforeAll(async () => {
-		providers = await servedOnPostgres(SearchProviderStore.Service, SearchProviderStore.layer);
+		providers = await servedOnDatabase(SearchProviderStore.Service, SearchProviderStore.layer);
 	});
 
 	afterAll(async () => {
@@ -39,7 +39,7 @@ describe.skipIf(!process.env.DATABASE_URL)("search providers, against Postgres",
 		providerId = row.id;
 		return toSearchProvider(row);
 	};
-	const shown = () => runOnPostgres(searchProviderOf(workspaceId));
+	const shown = () => runOnDatabase(searchProviderOf(workspaceId));
 
 	beforeEach(async () => {
 		const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;

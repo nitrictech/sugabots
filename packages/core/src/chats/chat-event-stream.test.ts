@@ -22,6 +22,7 @@ describe("the chat event stream", () => {
 			Effect.sync(() => {
 				published.push(...pending);
 			}),
+		deliverEndedSessions: Effect.void,
 	});
 	const workspaceId = crypto.randomUUID();
 	const chatId = crypto.randomUUID();

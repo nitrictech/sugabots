@@ -28,9 +28,9 @@ import {
 } from "@sugabots/core/database/schema";
 import {
 	closeDatabase,
+	databasePromises,
 	onDatabase,
-	onPostgres,
-	runOnPostgres,
+	runOnDatabase,
 } from "@sugabots/core/database/testing";
 import { asMember } from "@sugabots/core/operations/chats/testing";
 import { operationsForTests } from "@sugabots/core/operations/testing";
@@ -39,7 +39,7 @@ import { eq } from "drizzle-orm";
 import { Context } from "effect";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import {
-	botLoopOnPostgres,
+	botLoopOnDatabase,
 	callsOf,
 	failedCall,
 	parkedCallOf,
@@ -59,8 +59,8 @@ const routine = {
 	timezone: "Australia/Sydney",
 } as const;
 
-describe.skipIf(!process.env.DATABASE_URL)("automation tools through the bot loop", async () => {
-	const loop = await botLoopOnPostgres([]);
+describe("automation tools through the bot loop", async () => {
+	const loop = await botLoopOnDatabase([]);
 	const chatsAs = (member: string) => asMember(loop.call, member);
 	let chatId: string;
 	let workspaceId: string;
@@ -187,7 +187,7 @@ describe.skipIf(!process.env.DATABASE_URL)("automation tools through the bot loo
 				const call = { kind: "toolCall", toolCall: parked.id } as const;
 				const current = await ran.authentication.authenticate(ran.turnId);
 				await expect(
-					runOnPostgres(
+					runOnDatabase(
 						operations["automations.createWithRoutine"](
 							current,
 							{ ...standup, instructions: "Different instructions" },
@@ -197,7 +197,7 @@ describe.skipIf(!process.env.DATABASE_URL)("automation tools through the bot loo
 				).rejects.toMatchObject({ _tag: "ApprovalRefused" });
 				await ran.authentication.authenticate(ran.turnId);
 				await expect(
-					runOnPostgres(operations["automations.createWithRoutine"](current, standup, call)),
+					runOnDatabase(operations["automations.createWithRoutine"](current, standup, call)),
 				).rejects.toMatchObject({ _tag: "TurnExecutionSuperseded" });
 				expect(await automationsOf(projectId)).toEqual([]);
 			}
@@ -676,7 +676,7 @@ describe.skipIf(!process.env.DATABASE_URL)("automation tools through the bot loo
 				timeZone: "Asia/Kathmandu",
 			});
 			await startRunning(
-				onPostgres(Context.get(loop.services, AutomationRunner.Service)),
+				databasePromises(Context.get(loop.services, AutomationRunner.Service)),
 				created.id,
 			);
 			const { model, requests } = requestTool("list_automations", {});

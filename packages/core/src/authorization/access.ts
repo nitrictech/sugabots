@@ -50,36 +50,39 @@ export function reachesProjectFor(
 				else (reach_project.personal_member_id is null or reach_project.personal_member_id = ${outerColumn(memberId)})
 					and ${reachedBotUntilDeletionFor(sql`reach_project.default_of_bot_id`, memberId)}
 			end
-	)`;
+	)`.mapWith(Boolean);
 }
 
 /** Candidate recipients for each kind of project, checked against current access. */
 export function membersReachingProject(projectId: SQLWrapper): SQL<string> {
-	return sql`select candidate.member_id
-		from ${project} as reached_project
-		left join ${bot} as reached_bot on reached_bot.id = reached_project.default_of_bot_id
-			and reached_project.personal_member_id is null
-		cross join lateral (
-			select reached_project.personal_member_id as member_id
-			where reached_project.personal_member_id is not null
-			union all
-			select project_members.member_id
-			from ${projectMember} as project_members
-			where reached_project.default_of_bot_id is null and project_members.project_id = reached_project.id
-			union all
-			select bot_members.member_id
-			from ${botMember} as bot_members
-			where reached_bot.visibility = 'private' and bot_members.bot_id = reached_bot.id
-			union all
-			select reached_bot.created_by_id
-			where reached_bot.visibility = 'personal' and reached_bot.created_by_id is not null
-			union all
-			select workspace_members.user_id
-			from ${membership} as workspace_members
-			where reached_bot.visibility = 'public' and workspace_members.workspace_id = reached_bot.workspace_id
-		) as candidate
-		where reached_project.id = ${outerColumn(projectId)}
-			and ${reachesProjectFor(sql`reached_project.id`, sql`candidate.member_id`)}`;
+	// workerd limits a compound SELECT to five terms. Keep candidates in
+	// a subquery so callers can union them with other recipients.
+	const id = outerColumn(projectId);
+	const fromBotProject = sql`from ${project} as reached_project
+		inner join ${bot} as reached_bot on reached_bot.id = reached_project.default_of_bot_id
+		and reached_project.id = ${id}`;
+	return sql`select candidate.member_id from (
+		select project_members.member_id
+		from ${projectMember} as project_members
+		inner join ${project} as member_project on member_project.id = project_members.project_id
+		where project_members.project_id = ${id} and member_project.default_of_bot_id is null
+		union all
+		select coalesce(reached_project.personal_member_id, reached_bot.created_by_id)
+		${fromBotProject}
+		where reached_project.personal_member_id is not null
+			or (reached_bot.visibility = 'personal' and reached_bot.created_by_id is not null)
+		union all
+		select bot_members.member_id
+		${fromBotProject}
+		inner join ${botMember} as bot_members on bot_members.bot_id = reached_bot.id
+		where reached_project.personal_member_id is null and reached_bot.visibility = 'private'
+		union all
+		select workspace_members.user_id
+		${fromBotProject}
+		inner join ${membership} as workspace_members on workspace_members.workspace_id = reached_bot.workspace_id
+		where reached_project.personal_member_id is null and reached_bot.visibility = 'public'
+	) as candidate
+	where ${reachesProjectFor(id, sql`candidate.member_id`)}`;
 }
 
 /**
@@ -134,14 +137,14 @@ function reachedBotFor(
 				when 'personal' then reach_bot.created_by_id = ${outerColumn(memberId)}
 				else false
 			end
-	)`;
+	)`.mapWith(Boolean);
 }
 
 export function isBotManager(botId: SQLWrapper, memberId: string): SQL<boolean> {
 	return sql`exists (
 		select 1 from ${botManager}
 		where ${botManager.botId} = ${outerColumn(botId)} and ${botManager.memberId} = ${memberId}
-	)`;
+	)`.mapWith(Boolean);
 }
 
 export function isBotMember(botId: SQLWrapper, memberId: string | SQLWrapper): SQL<boolean> {
@@ -149,7 +152,7 @@ export function isBotMember(botId: SQLWrapper, memberId: string | SQLWrapper): S
 		select 1 from ${botMember} as reach_bot_member
 		where reach_bot_member.bot_id = ${outerColumn(botId)}
 			and reach_bot_member.member_id = ${outerColumn(memberId)}
-	)`;
+	)`.mapWith(Boolean);
 }
 
 /**
@@ -158,11 +161,11 @@ export function isBotMember(botId: SQLWrapper, memberId: string | SQLWrapper): S
  * other bot, which has no `bot_member` rows.
  */
 export function botMemberIds(botId: SQLWrapper): SQL<string[]> {
-	return sql<string[]>`(
-		select coalesce(json_agg(listed_bot_member.member_id), '[]'::json)
+	return sql<string>`(
+		select json_group_array(listed_bot_member.member_id)
 		from ${botMember} as listed_bot_member
 		where listed_bot_member.bot_id = ${outerColumn(botId)}
-	)`;
+	)`.mapWith((stored): string[] => JSON.parse(stored));
 }
 
 /**
@@ -183,8 +186,8 @@ export function reachesChatFor(row: ChatReachColumns, memberId: string | SQLWrap
 }
 
 /** True only for the project_member row whose departure would orphan a project. */
-export const isSoleProjectManager =
-	() => sql<boolean>`case when ${projectMember.role} = 'manager' then not exists (
+export const isSoleProjectManager = () =>
+	sql<boolean>`case when ${projectMember.role} = 'manager' then not exists (
 	select 1 from ${projectMember} as other
 	inner join ${membership} as active
 		on active.workspace_id = other.workspace_id and active.user_id = other.member_id
@@ -192,7 +195,7 @@ export const isSoleProjectManager =
 	where other.project_id = ${projectMember.projectId}
 		and other.member_id <> ${projectMember.memberId}
 		and other.role = 'manager'
-) else false end`;
+ ) else false end`.mapWith(Boolean);
 
 /** Roles that reach a project once they have been added to it. */
 const ROLES_READING_PROJECTS = rolesGrantedInProject("project.read");

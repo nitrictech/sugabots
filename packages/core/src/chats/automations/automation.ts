@@ -13,7 +13,7 @@ export {
 
 import type { Automation, AutomationTrigger, AutomationTriggerInput } from "@sugabots/contracts";
 import { TriggerSetInSettings } from "@sugabots/contracts/errors/automations";
-import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, isNull } from "drizzle-orm";
 import { Effect } from "effect";
 import { query, Transaction } from "../../database/database.ts";
 import type * as schema from "../../database/schema.ts";
@@ -24,6 +24,7 @@ import {
 	bot,
 	projectBot,
 } from "../../database/schema.ts";
+import { among } from "../../database/sql.ts";
 
 /** A routine as it is written: when it repeats, and in which timezone. */
 export type RoutineInput = Extract<AutomationTriggerInput, { kind: "routine" }>;
@@ -63,23 +64,10 @@ export const holdProjectBot = (projectId: string, botId: string) =>
 				.select({ id: bot.id })
 				.from(bot)
 				.innerJoin(projectBot, eq(projectBot.botId, bot.id))
-				.where(and(eq(bot.id, botId), eq(bot.deleted, false), eq(projectBot.projectId, projectId)))
-				.for("share"),
+				.where(and(eq(bot.id, botId), eq(bot.deleted, false), eq(projectBot.projectId, projectId))),
 		);
 		return placement !== undefined;
 	});
-
-/**
- * Holds the automation's trigger lock until the transaction ends, so its
- * triggers are accepted one at a time and none lands on an automation being
- * removed or having its secret replaced.
- */
-export const lockTriggers = (automationId: string) =>
-	query((db) =>
-		db.execute(
-			sql`select pg_advisory_xact_lock(hashtextextended(${`automation-trigger:${automationId}`}, 0))`,
-		),
-	);
 
 export const stateWithPendingPause = (
 	row: Pick<schema.AutomationRow, "state" | "pauseAfterFailuresPendingAt">,
@@ -113,12 +101,7 @@ function toTrigger(row: schema.AutomationTriggerRow, enabled: boolean): Automati
 		return {
 			id: row.id,
 			...settings,
-			secretStatus:
-				row.secretEncrypted !== null
-					? "set"
-					: row.legacyBearerSecretDigest !== null
-						? "legacy"
-						: "none",
+			secretStatus: row.secretEncrypted !== null ? "set" : "none",
 		};
 	}
 	return settings.kind === "routine"
@@ -139,7 +122,7 @@ export const triggersOf = (automationIds: readonly string[]) =>
 					db
 						.select()
 						.from(automationTrigger)
-						.where(inArray(automationTrigger.automationId, [...automationIds]))
+						.where(among(automationTrigger.automationId, automationIds))
 						.orderBy(asc(automationTrigger.createdAt), asc(automationTrigger.id)),
 				),
 		(rows) => Map.groupBy(rows, (row) => row.automationId),

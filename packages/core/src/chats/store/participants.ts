@@ -13,6 +13,7 @@ import { inArray, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { Schema } from "effect";
 import type * as schema from "../../database/schema.ts";
 import { automationFeed, bot, message, projectBot, user } from "../../database/schema.ts";
+import { nowMs } from "../../database/sql.ts";
 import { type AttachedFileRow, fileColumns, toFilePart } from "./file-parts.ts";
 import type { PlacedPartsOf } from "./placed-parts.ts";
 import { toToolCallPart } from "./tool-calls.ts";
@@ -128,7 +129,7 @@ export const memberColumns = {
 } as const;
 
 /** A member as one JSON value, with the columns of {@link memberColumns}, for a SQL select over `user`. */
-export const memberJson = sql<MemberIdentity>`json_build_object('id', ${user.id}, 'name', ${user.name}, 'email', ${user.email}, 'image', ${user.image})`;
+export const memberJson = sql<MemberIdentity>`json_object('id', ${user.id}, 'name', ${user.name}, 'email', ${user.email}, 'image', ${user.image})`;
 
 /**
  * A member's id, name, email and image, for a select that names who did
@@ -279,7 +280,7 @@ export const replyTurnRelation = {
 	columns: { error: true, finishedAt: true, executionNumber: true },
 	extras: {
 		execution: (row: { checkpoint: SQLWrapper }) =>
-			sql<number | null>`(${row.checkpoint} ->> 'execution')::int`,
+			sql<number | null>`(${row.checkpoint} ->> 'execution')`,
 	},
 } as const;
 
@@ -389,14 +390,20 @@ export function authorRow(
 
 /** However quiet a chat is, its latest messages still count as recent. */
 const RECENT_MESSAGE_COUNT = 100;
-const RECENT_ACTIVITY_WINDOW = sql`interval '7 days'`;
+const RECENT_ACTIVITY_WINDOW_MILLISECONDS = 7 * 24 * 60 * 60 * 1000;
 
-/** A bot's reply can be empty while the bot decides whether to answer. */
-export const replyHasText = sql<boolean>`${message.content} ~ '[^[:space:]]'`;
+// SQLite trim defaults to spaces. Match String.trim on the draft when a
+// bot starts or clears a reply, including non-breaking spaces and the BOM.
+const whitespace = sql`char(9, 10, 11, 12, 13, 32, 160, 5760,
+	8192, 8193, 8194, 8195, 8196, 8197, 8198, 8199, 8200, 8201, 8202,
+	8232, 8233, 8239, 8287, 12288, 65279)`;
+export const replyHasText = sql<boolean>`trim(${message.content}, ${whitespace}) <> ''`.mapWith(
+	Boolean,
+);
 
 /** Everyone who has posted in a chat, in the order they first did, as a scalar subquery of participant rows. */
 export const participantsOf = (chatId: SQLWrapper) =>
-	authorsOf(chatId, { postedWhere: sql`true`, orderBy: sql`author.first_posted_at` });
+	authorsOf(chatId, { recent: false, orderBy: sql`author.first_posted_at` });
 
 /**
  * Who has written in a chat lately, most recently active first, as a scalar
@@ -404,51 +411,42 @@ export const participantsOf = (chatId: SQLWrapper) =>
  * its last 100 when that reaches further back.
  */
 export const recentParticipantsOf = (chatId: SQLWrapper) =>
-	authorsOf(chatId, {
-		postedWhere: sql`${message.createdAt} >= least(
-			coalesce((
-				select latest.created_at from ${message} as latest
-				where latest.chat_id = ${chatId}
-				order by latest.created_at desc, latest.id desc
-				offset ${RECENT_MESSAGE_COUNT - 1} limit 1
-			), '-infinity'::timestamptz),
-			now() - ${RECENT_ACTIVITY_WINDOW}
-		)`,
-		orderBy: sql`author.last_posted_at desc`,
-	});
+	authorsOf(chatId, { recent: true, orderBy: sql`author.last_posted_at desc` });
 
-/**
- * The authors of a chat's messages matching `postedWhere`. An automation's
- * trigger is not somebody, so its messages are not counted, nor is a reply
- * that has not finished and says nothing.
- */
-const authorsOf = (
-	chatId: SQLWrapper,
-	{ postedWhere, orderBy }: { postedWhere: SQL; orderBy: SQL },
-) => sql<ParticipantRow[]>`(
-	select coalesce(json_agg(json_build_object(
-		'memberId', author.member_id, 'memberName', author.member_name, 'memberEmail', author.member_email,
-		'memberImage', author.member_image,
-		'botId', author.bot_id, 'botName', author.bot_name, 'botHandle', author.bot_handle,
-		'botColor', author.bot_color, 'botEyes', author.bot_eyes,
-		'botShape', author.bot_shape, 'botDeleted', author.bot_deleted
-	) order by ${orderBy}), '[]'::json)
-	from (
-		select ${user.id} as member_id, ${user.name} as member_name, ${user.email} as member_email,
-			${user.image} as member_image,
-			${bot.id} as bot_id, ${bot.name} as bot_name, ${bot.handle} as bot_handle,
-			${bot.color} as bot_color, ${bot.eyes} as bot_eyes, ${bot.shape} as bot_shape, ${bot.deleted} as bot_deleted,
-			min(${message.createdAt}) as first_posted_at, max(${message.createdAt}) as last_posted_at
-		from ${message}
-		left join ${user} on ${user.id} = ${message.authorMemberId}
-		left join ${bot} on ${bot.id} = ${message.authorBotId}
-		where ${message.chatId} = ${chatId}
-			and (${message.authorMemberId} is not null or ${message.authorBotId} is not null)
-			and (${message.status} = 'complete' or ${replyHasText})
-			and ${postedWhere}
-		group by ${user.id}, ${bot.id}
-	) as author
-)`;
+/** Group before joining to fetch each author's profile only once per chat. */
+function authorsOf(chatId: SQLWrapper, { recent, orderBy }: { recent: boolean; orderBy: SQL }) {
+	// Calculate the boundary once per chat. With fewer than 100 messages
+	// the subquery returns null and the whole chat qualifies.
+	const boundary = recent
+		? sql`(
+		select min(
+			(select latest.created_at from ${message} as latest where latest.chat_id = ${chatId}
+			 order by latest.created_at desc, latest.id desc limit 1 offset ${RECENT_MESSAGE_COUNT - 1}),
+			${nowMs} - ${RECENT_ACTIVITY_WINDOW_MILLISECONDS}
+		) as since
+	) as recent_from cross join`
+		: sql``;
+	return sql`(
+		select json_group_array(json_object(
+			'memberId', ${user.id}, 'memberName', ${user.name}, 'memberEmail', ${user.email}, 'memberImage', ${user.image},
+			'botId', ${bot.id}, 'botName', ${bot.name}, 'botHandle', ${bot.handle},
+			'botColor', ${bot.color}, 'botEyes', ${bot.eyes}, 'botShape', ${bot.shape},
+			'botDeleted', json(case ${bot.deleted} when 1 then 'true' when 0 then 'false' end)
+		) order by ${orderBy})
+		from (
+			select ${message.authorMemberId} as member_id, ${message.authorBotId} as bot_id,
+				min(${message.createdAt}) as first_posted_at, max(${message.createdAt}) as last_posted_at
+			from ${boundary} ${message}
+			where ${message.chatId} = ${chatId}
+				and (${message.authorMemberId} is not null or ${message.authorBotId} is not null)
+				and (${message.status} = 'complete' or ${replyHasText})
+				${recent ? sql`and ${message.createdAt} >= coalesce(recent_from.since, ${Number.MIN_SAFE_INTEGER})` : sql``}
+			group by 1, 2
+		) as author
+		left join ${user} on ${user.id} = author.member_id
+		left join ${bot} on ${bot.id} = author.bot_id
+	)`.mapWith((rows: unknown): ParticipantRow[] => JSON.parse(String(rows)));
+}
 
 /** The condition on `bot` that selects the bots added to the project `projectId`. */
 export const inProject = (projectId: SQLWrapper | string) =>

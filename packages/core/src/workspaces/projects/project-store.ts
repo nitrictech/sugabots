@@ -29,7 +29,7 @@ import {
 import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { DisplayName } from "@sugabots/errors";
 import { and, asc, eq, inArray, isNull, ne, notExists } from "drizzle-orm";
-import { Context, Effect, Layer } from "effect";
+import { Array as Arr, Context, Effect, Layer } from "effect";
 import { isSoleProjectManager } from "../../authorization/access.ts";
 import {
 	query,
@@ -301,10 +301,7 @@ export const make = Effect.gen(function* () {
 									createdById: creatorId,
 									leadBotId,
 								})
-								.onConflictDoNothing({
-									target: [project.workspaceId, project.slug],
-									where: isNull(project.defaultOfBotId),
-								})
+								.onConflictDoNothing()
 								.returning(),
 						);
 						if (!row) {
@@ -401,8 +398,7 @@ export const make = Effect.gen(function* () {
 								.select()
 								.from(project)
 								.where(and(eq(project.id, projectId), eq(project.workspaceId, workspaceId)))
-								.limit(1)
-								.for("share"),
+								.limit(1),
 						);
 						if (!found || found.deleting || found.defaultOfBotId !== null) return undefined;
 						if (found.visibility === "private") {
@@ -469,12 +465,13 @@ export const make = Effect.gen(function* () {
 							)
 							.returning({ projectId: projectMember.projectId, previousRole: projectMember.role }),
 					);
-					if (removed.length === 0) return;
-					yield* query((db) =>
-						db
-							.insert(projectRoleChange)
-							.values(removed.map((row) => ({ ...row, actorId, memberId, nextRole: null }))),
-					);
+					for (const batch of Arr.chunksOf(removed, PROJECT_CHANGES_PER_INSERT)) {
+						yield* query((db) =>
+							db
+								.insert(projectRoleChange)
+								.values(batch.map((row) => ({ ...row, actorId, memberId, nextRole: null }))),
+						);
+					}
 				}),
 			),
 
@@ -512,6 +509,9 @@ export const make = Effect.gen(function* () {
 	});
 });
 
+/** Each role or bot change binds at most five of the hundred parameters per statement. */
+const PROJECT_CHANGES_PER_INSERT = 20;
+
 /** Withdraw access under the workspace lock, including when either side is deleted.
  * A bot's own projects are outside the list members manage.
  */
@@ -547,9 +547,11 @@ export const removeProjectBots = Effect.fn("ProjectStore.removeProjectBots")(fun
 			.where(and(affected, botId !== undefined ? eq(project.leadBotId, botId) : undefined)),
 	);
 	if (!removed.length) return false;
-	yield* query((db) =>
-		db.insert(projectBotChange).values(removed.map((row) => ({ ...row, actorId, added: false }))),
-	);
+	for (const batch of Arr.chunksOf(removed, PROJECT_CHANGES_PER_INSERT)) {
+		yield* query((db) =>
+			db.insert(projectBotChange).values(batch.map((row) => ({ ...row, actorId, added: false }))),
+		);
+	}
 	return true;
 });
 

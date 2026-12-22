@@ -61,7 +61,7 @@ import { ModelProviderStore } from "../../providers/model-providers/model-provid
 import { pinsChanged } from "../../streams/pins-changed.ts";
 import { reachChanged, reachNarrowed } from "../../streams/reach-changes.ts";
 import { processLayer, Tier } from "../../tiers.ts";
-import { lockMemberPins } from "../pins.ts";
+import { pinsForMember } from "../pins.ts";
 import { ProjectStore } from "../projects/project-store.ts";
 import {
 	botManagers,
@@ -316,7 +316,7 @@ export const make = Effect.gen(function* () {
 					const botId = reach.bot.value;
 					yield* transaction(
 						Effect.gen(function* () {
-							const pins = yield* lockMemberPins(reach.workspace, forMember.member);
+							const pins = yield* pinsForMember(reach.workspace, forMember.member);
 							yield* holdTurnOf(approved.principal.value);
 							yield* pins.setBot(botId, pinned);
 							yield* outbox.publish([pinsChanged(forMember.member, reach.workspace, "bot")]);

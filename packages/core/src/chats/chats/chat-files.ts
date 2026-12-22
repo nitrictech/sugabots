@@ -15,6 +15,7 @@ import { contentType as mediaTypeForName } from "mime-types";
 import { query, serviceOperations } from "../../database/database.ts";
 import { turn } from "../../database/schema.ts";
 import { ChatFileStore } from "../../files/chat-file-store.ts";
+import { ExportRenderer } from "../../files/exports/renderer.ts";
 import type { Approved } from "../../proofs/approved.ts";
 import type { Named } from "../../proofs/proof.ts";
 import type {
@@ -70,7 +71,8 @@ export class Service extends Context.Service<Service, Interface>()("@sugabots/co
 export const make = Effect.gen(function* () {
 	const operation = yield* serviceOperations<Interface>("ChatFiles");
 	const files = yield* ChatFileStore.Service;
-	const readDocument = yield* makeDocumentReader;
+	const renderer = yield* ExportRenderer.Service;
+	const readDocument = yield* makeDocumentReader(renderer.readDocument);
 
 	return Service.of({
 		upload: (isMember, project, { name, type, stream }) =>

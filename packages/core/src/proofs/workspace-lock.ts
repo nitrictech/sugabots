@@ -1,5 +1,5 @@
 import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
-import { eq, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { Effect, Option } from "effect";
 import { type Database, query, Transaction, transaction } from "../database/database.ts";
 import { workspace as workspaceTable } from "../database/schema.ts";
@@ -20,11 +20,11 @@ import { defineProof, type Named, named, type Proof } from "./proof.ts";
  * before it doesn't fit, and two admins can't each act on a role the other
  * has just changed.
  *
- * The lock is the workspace's row, locked for no key update. Rows that refer
- * to the workspace, such as its chats and projects, can still be added
- * meanwhile. Connector and subscription sign-ins and automation changes share
- * this lock (see `inWorkspaceUnderMembershipLock`) so departure can stop
- * work committed before it and refuse new work after it.
+ * The lock is the transaction itself: the database runs one transaction at a
+ * time, so nothing else writes between its reads and its writes. A connector
+ * or subscription sign-in shares the workspace lock (see
+ * `inWorkspaceUnderMembershipLock`), so a sign-in comes after a departure
+ * intent and is refused, or the departure comes after the sign-in and sees it.
  */
 export interface HoldsWorkspaceLock<P, W> extends Proof<"HoldsWorkspaceLock", [P, W]> {
 	readonly principal: Named<P, Principal>;
@@ -34,12 +34,12 @@ export interface HoldsWorkspaceLock<P, W> extends Proof<"HoldsWorkspaceLock", [P
 const HoldsWorkspaceLockProof = defineProof("HoldsWorkspaceLock");
 
 /**
- * Runs `body` in one `READ COMMITTED` transaction that first takes the lock
- * of the workspace `workspaceId`, with the principal and the workspace named
- * afresh inside it, and hands it the proof that it holds the lock.
- * `READ COMMITTED` reads each statement afresh, so what `body` reads after the
- * lock is what the change before it committed. A workspace that isn't there
- * has no row to lock; its provers find it hidden.
+ * Runs `body` in one transaction that holds the lock of the workspace
+ * `workspaceId`, with the principal and the workspace named afresh inside it,
+ * and hands it the proof that it holds the lock. What `body` reads is what
+ * the change before it committed. A workspace being deleted is hidden unless
+ * `allowDeleting`; one that isn't there is left to its provers, which find it
+ * hidden.
  *
  * Begins its own transaction, so it may not run inside another: a defect.
  */
@@ -55,17 +55,16 @@ export const underWorkspaceLock = <A, E, R>(
 				new Error("The workspace's lock begins its own transaction, inside no other"),
 			);
 		}
-		return yield* readCommittedTransaction(
+		return yield* transaction(
 			Effect.gen(function* () {
 				if (isUuid(workspaceId)) {
-					const [locked] = yield* query((db) =>
+					const [found] = yield* query((db) =>
 						db
 							.select({ deleting: workspaceTable.deleting })
 							.from(workspaceTable)
-							.where(eq(workspaceTable.id, workspaceId))
-							.for("no key update"),
+							.where(eq(workspaceTable.id, workspaceId)),
 					);
-					if (locked?.deleting && !allowDeleting)
+					if (found?.deleting && !allowDeleting)
 						return yield* new ResourceHidden({ resource: "workspace" });
 				}
 				return yield* named(principal, workspaceId, (principal, workspace) =>
@@ -81,11 +80,3 @@ const lockOf = <P, W>(
 	workspace: Named<W, string>,
 ): HoldsWorkspaceLock<P, W> =>
 	HoldsWorkspaceLockProof.prove([principal, workspace], { principal, workspace });
-
-export const readCommittedTransaction = <A, E, R>(body: Effect.Effect<A, E, R>) =>
-	transaction(
-		Effect.andThen(
-			query((db) => db.execute(sql`set transaction isolation level read committed`)),
-			body,
-		),
-	);

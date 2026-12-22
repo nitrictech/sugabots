@@ -7,11 +7,11 @@ import {
 	ACTIVE_TURN_STATUSES,
 	automationRun,
 	bot,
-	computerFolderMove,
 	placedChat,
 	TURN_WORKFLOW,
 	turn,
 } from "../database/schema.ts";
+import { among } from "../database/sql.ts";
 import { laneBusy } from "../workflows/lanes.ts";
 import { Computers } from "./computers.ts";
 
@@ -127,14 +127,14 @@ function clearableChats(workspaceId: string, chatIds: readonly string[]) {
 					runState: automationRun.state,
 					runResolvedAt: automationRun.resolvedAt,
 					chatResolvedAt: placedChat.resolvedAt,
-					hasTurnWork: sql<boolean>`coalesce(bool_or(
+					hasTurnWork: sql<boolean>`coalesce(max(
 						${or(inArray(turn.status, [...ACTIVE_TURN_STATUSES]), eq(turn.retrying, true))}
-					), false) or ${laneBusy(placedChat.id, [TURN_WORKFLOW])}`,
+					), 0) or ${laneBusy(placedChat.id, [TURN_WORKFLOW])}`.mapWith(Boolean),
 				})
 				.from(placedChat)
 				.leftJoin(automationRun, eq(automationRun.chatId, placedChat.id))
 				.leftJoin(turn, eq(turn.chatId, placedChat.id))
-				.where(and(eq(placedChat.workspaceId, workspaceId), inArray(placedChat.id, [...chatIds])))
+				.where(and(eq(placedChat.workspaceId, workspaceId), among(placedChat.id, chatIds)))
 				.groupBy(
 					placedChat.id,
 					placedChat.resolvedAt,
@@ -144,21 +144,8 @@ function clearableChats(workspaceId: string, chatIds: readonly string[]) {
 				.orderBy(sql`max(${turn.startedAt}) nulls first`),
 		);
 		const existing = new Set(found.map((row) => row.id));
-		const pendingMoves = yield* query((db) =>
-			db
-				.select({ id: computerFolderMove.fromChatId })
-				.from(computerFolderMove)
-				.innerJoin(placedChat, eq(placedChat.id, computerFolderMove.toChatId))
-				.where(
-					and(
-						eq(placedChat.workspaceId, workspaceId),
-						inArray(computerFolderMove.fromChatId, [...chatIds]),
-					),
-				),
-		);
-		const preserved = new Set(pendingMoves.map(({ id }) => id));
 		const deleted = chatIds
-			.filter((chatId) => !existing.has(chatId) && !preserved.has(chatId))
+			.filter((chatId) => !existing.has(chatId))
 			.map((chatId): Clearable => ({ chatId, reason: "chat_deleted" }));
 		const finished = found
 			.filter((row) => !row.hasTurnWork)
@@ -186,11 +173,7 @@ function clearableBotFolders(workspaceId: string, botIds: readonly string[]) {
 				.select({ id: bot.id })
 				.from(bot)
 				.where(
-					and(
-						eq(bot.workspaceId, workspaceId),
-						eq(bot.deleted, false),
-						inArray(bot.id, [...botIds]),
-					),
+					and(eq(bot.workspaceId, workspaceId), eq(bot.deleted, false), among(bot.id, botIds)),
 				),
 		);
 		const existing = new Set(found.map((row) => row.id));

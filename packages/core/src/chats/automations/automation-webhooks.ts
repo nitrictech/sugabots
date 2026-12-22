@@ -15,7 +15,7 @@ import { type Database, query, transaction } from "../../database/database.ts";
 import { automation, automationTrigger } from "../../database/schema.ts";
 import type { CallsWebhook } from "../../proofs/calls-webhook.ts";
 import { makeAcceptTrigger } from "./acceptance.ts";
-import { lockTriggers } from "./automation.ts";
+
 import {
 	authenticationVersion,
 	type Delivery,
@@ -60,13 +60,11 @@ export const makeAcceptWebhook = Effect.gen(function* () {
 			const triggerId = calls.trigger.value;
 			return yield* transaction(
 				Effect.gen(function* () {
-					yield* lockTriggers(calls.automation);
 					const [row] = yield* query((db) =>
 						db
 							.select({
 								settings: automationTrigger.settings,
 								secret: automationTrigger.secretEncrypted,
-								legacyBearerSecretDigest: automationTrigger.legacyBearerSecretDigest,
 							})
 							.from(automationTrigger)
 							.innerJoin(automation, eq(automation.id, automationTrigger.automationId))
@@ -81,12 +79,9 @@ export const makeAcceptWebhook = Effect.gen(function* () {
 					);
 					if (row?.settings.kind !== "webhook") return yield* new WebhookRefused();
 					const current = row.settings;
-					// A rotation may commit while the call waits for the lock.
+					// A rotation may commit before the transaction begins.
 					// Apply the latest filter and delivery ID settings if authentication is unchanged.
-					if (
-						authenticationVersion(current.auth, row.secret, row.legacyBearerSecretDigest) !==
-						calls.authenticationVersion
-					)
+					if (authenticationVersion(current.auth, row.secret) !== calls.authenticationVersion)
 						return yield* new WebhookRefused();
 					const challenge = slackChallengeOf(current.auth, delivery.payload);
 					if (challenge !== undefined) return { kind: "challenge" as const, challenge };

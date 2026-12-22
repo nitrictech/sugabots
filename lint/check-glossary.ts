@@ -47,12 +47,13 @@ const CHECKED_WORDS: readonly CheckedWord[] = [
 	{ word: "crew" },
 	{
 		word: "channel",
-		// Existing `@channel` mentions, the Postgres notification channel, Node's
+		// Others' channels: Slack's `@channel`, which a member writes to mention
+		// everyone in a chat, Node's
 		// diagnostics channels and the MessageChannel its worker threads talk
 		// over, and the color channels SVG's displacement map filter reads and
 		// PDFKit keeps a PNG's transparency in.
 		otherMeanings:
-			/@channel|"here", "channel"|handle: "channel"|name: "Channel"|\[\["channel", "reviewer"\]\]|`here` or `channel`|"here and channel"|NOTIFY_CHANNEL|notification channel|diagnostics_channel|diagnosticsChannel|diagnostics channel|[xy]ChannelSelector|\bMessageChannel\b|\balphaChannel\b/g,
+			/@channel|"here", "channel"|handle: "channel"|name: "Channel"|\[\["channel", "reviewer"\]\]|`here` or `channel`|"here and channel"|diagnostics_channel|diagnosticsChannel|diagnostics channel|[xy]ChannelSelector|\bMessageChannel\b|\balphaChannel\b/g,
 		keptIn: [
 			// A color's red, green and blue channels.
 			/^docker\/computer\/sugabots-desktop-look$/,
@@ -81,8 +82,7 @@ const CHECKED_WORDS: readonly CheckedWord[] = [
 		// container names; E2B's `sandboxUrl`; Chromium's and an iframe's
 		// sandbox. And names kept because something outside the code holds
 		// them: the published image and E2B template `sugabots-sandbox`, the
-		// certificate name in computers' homes, and the tables as a database
-		// not yet migrated has them.
+		// certificate name in computers' homes, and the browser's settings.
 		otherMeanings:
 			/OpenSandbox|SANDBOX_CONFIG_PATH|SandboxManager|listSandboxInfos|`sandbox-\$\{|sandboxUrl|E2B_SANDBOX_URL|--no-sandbox|chromium_sandbox_flags|Chromium's flags for its own sandbox|sugabots-sandbox|PROVIDER_AUTHORITY=sandbox-provider|toHaveAttribute\("sandbox"/g,
 		keptIn: [
@@ -93,6 +93,7 @@ const CHECKED_WORDS: readonly CheckedWord[] = [
 			// The browser's: an iframe's `sandbox` and Content-Security-Policy's.
 			/^packages\/web\/src\/screens\/HtmlFrame\.tsx$/,
 			/^packages\/server\/src\/http\/content-pages(\.test)?\.ts$/,
+			/^scripts\/test\/ingress\.mjs$/,
 			/^packages\/server\/src\/http\/file-response\.ts$/,
 			/^packages\/server\/src\/routes\/(chat|live)-files\/routes\.test\.ts$/,
 		],
@@ -100,15 +101,9 @@ const CHECKED_WORDS: readonly CheckedWord[] = [
 	{
 		word: "agent",
 		// Others' agents: the HTTP user agent, coding agents, crawlers and AI
-		// agents generally, and SSH's and GPG's. Upgraded computers also keep
-		// work under the old path until it is first used.
+		// agents generally, and SSH's and GPG's.
 		otherMeanings:
-			/user[-_ ]?agents?|AI agents?|your[- ]agent|(?:ssh|gpg)-agent|SSH and GPG agents|\/workspace\/agents\b/gi,
-		keptIn: [
-			// undici's Agent, the connection pool requests are sent through.
-			/^packages\/core\/src\/providers\/network\/egress(\.test)?\.ts$/,
-			/^packages\/core\/src\/computers\/implementations\/computer-egress\.test\.ts$/,
-		],
+			/user[-_ ]?agents?|AI agents?|your[- ]agent|(?:ssh|gpg)-agent|SSH and GPG agents/gi,
 	},
 	{ word: "bot summary" },
 	{ word: "summariser" },
@@ -225,7 +220,7 @@ const CHECKED_WORDS: readonly CheckedWord[] = [
 		// the live documents' sync layer's, Hocuspocus's. Authorization servers
 		// also keep the callback path they registered.
 		otherMeanings:
-			/addEventListener\("connection",|closeAllConnections|closeConnections|openDirectConnection|handleConnection|ProviderConnectionLost|ConnectionConfig|connectionConfig|ConnectionOpts|Connections Sugabots makes|viewer's connection|per connection|No connection to|connection never made|dead connection|same connection|(?:[Cc]heck|lost|dropped|refused|open|first|desktop viewer's|hidden page's) (?:the |your )?connection|connection (?:drops|dropped|refused|ended|open|could be made|is made|to (?:one|any other host|the browser|the event stream|\$\{)|holds the computer awake|pool)|(?:A|a) connection (?:to|holds)|direct connection|\/connections\/oauth\/callback\b/g,
+			/addEventListener\("connection",|closeAllConnections|closeConnections|openDirectConnection|handleConnection|Network connection (?:failed:|lost\.)|ProviderConnectionLost|ConnectionConfig|connectionConfig|ConnectionOpts|Connections Sugabots makes|viewer's connection|per connection|No connection to|connection never made|dead connection|same connection|(?:[Cc]heck|lost|dropped|refused|open|first|desktop viewer's|hidden page's) (?:the |your )?connection|connection (?:drops|dropped|refused|ended|open|could be made|is made|to (?:one|any other host|the browser|the event stream|\$\{)|holds the computer awake|pool)|(?:A|a) connection (?:to|holds)|direct connection|\/connections\/oauth\/callback\b/g,
 		keptIn: [
 			// A model request's socket, made, refused or dropped.
 			/^packages\/core\/src\/providers\/models\/request-failures\.ts$/,
@@ -234,6 +229,12 @@ const CHECKED_WORDS: readonly CheckedWord[] = [
 			/^packages\/web\/src\/screens\/live-document\.test-support\.ts$/,
 			// The HTTP headers a client owns, `Connection` among them.
 			/^packages\/contracts\/src\/model-providers(?:\.test)?\.ts$/,
+			/^packages\/server\/src\/event-response\.ts$/,
+			/^scripts\/test\/ingress\.mjs$/,
+			// Previously registered connector URLs and the routes that still serve them.
+			/^packages\/server\/src\/http\/(?:route-aliases|renamed-paths\.test)\.ts$/,
+			/^packages\/server\/src\/partition\/protocol\.ts$/,
+			/^packages\/server\/src\/workspace-route\.test\.ts$/,
 			// Database, network and socket connections.
 			/^packages\/core\/src\/database\//,
 			/^packages\/workflow\//,
@@ -306,8 +307,8 @@ const CHECKED_WORDS: readonly CheckedWord[] = [
 	// Architecture
 	{
 		word: "entry point",
-		// Docker's entrypoint, which names the program a container starts.
-		otherMeanings: /ENTRYPOINT/g,
+		// Docker's ENTRYPOINT and esbuild's option that names the input modules.
+		otherMeanings: /ENTRYPOINT|\bentryPoints:/g,
 	},
 	{ word: "agent loop" },
 	{
@@ -419,8 +420,8 @@ const CHECKED_WORDS: readonly CheckedWord[] = [
 	{ word: "witness" },
 	{
 		word: "vm",
-		// Node's module for running JavaScript in a separate context.
-		otherMeanings: /node:vm/g,
+		// Node's module and the SQLite statement counter exposed by node:sqlite.
+		otherMeanings: /node:vm|"vmStep"/g,
 	},
 
 	// Errors
@@ -662,14 +663,8 @@ const UNCHECKED_WORDS: readonly UncheckedWords[] = [
 const SKIPPED_PATHS: readonly RegExp[] = [
 	/^GLOSSARY\.md$/,
 	/^lint\/check-glossary\.ts$/,
-	/^packages\/core\/drizzle\//,
-	/^packages\/core\/src\/database\/upgrade\.test(-support)?\.ts$/,
-	// The addresses and docs pages from before projects, which other systems
-	// and links still use, and the upgrade notes, which name what an upgraded
-	// installation had.
-	/^packages\/server\/src\/http\/renamed-paths(\.test)?\.ts$/,
+	// Documentation links that other sites still use.
 	/^packages\/website\/src\/renamed-docs\.ts$/,
-	/^packages\/docs\/content\/upgrading-to-projects\.mdx$/,
 	/^packages\/emoji\/src\/emoji\.json$/,
 	/(^|\/)bun\.lock$/,
 	/\.(svg|png|jpe?g|gif|webp|ico|woff2?|ttf|otf|pdf|mp4|webm)$/,

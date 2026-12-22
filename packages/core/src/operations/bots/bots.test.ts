@@ -1,4 +1,5 @@
 import { eq } from "drizzle-orm";
+import { Effect } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
 	seedAutomation,
@@ -10,7 +11,6 @@ import {
 	seedProjectChat,
 	unique,
 } from "../../authentication/seed.test-support.ts";
-import { lockTriggers } from "../../chats/automations/automation.ts";
 import { bot, project } from "../../database/schema.ts";
 import { closeDatabase, holdTransaction, onDatabase } from "../../database/testing.ts";
 import type { Principal } from "../../principal.ts";
@@ -184,8 +184,8 @@ describe("the bots operations, beyond who may call them", () => {
 		const { id: botId } = await seedBot(a.workspace, { createdById: a.ed, model: OFFERED });
 		const projectId = await seedProject(a.workspace, { leadBotId: botId, managers: [a.admin] });
 		const automationId = await seedAutomation(a.workspace, projectId);
-		// Hold acceptance inside its own workspace transaction until deletion is waiting on it.
-		const triggers = holdTransaction(lockTriggers(automationId));
+		// Queue acceptance ahead of deletion.
+		const triggers = holdTransaction(Effect.void);
 		await triggers.held;
 		const accepting = call(who.admin, "automations.run", {
 			projectId,

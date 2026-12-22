@@ -9,11 +9,11 @@ import {
 	seedWorkspace,
 } from "../../authentication/seed.test-support.ts";
 import { query } from "../../database/database.ts";
-import { closeDatabase, runOnPostgres } from "../../database/testing.ts";
+import { closeDatabase, runOnDatabase } from "../../database/testing.ts";
 import { earliestAnsweredByTurnToCome } from "./collaboration.ts";
 
 /** What a turn still to come answers, which no compaction may condense or reach past. */
-describe.skipIf(!process.env.DATABASE_URL)("the earliest message a turn to come answers", () => {
+describe("the earliest message a turn to come answers", () => {
 	afterAll(async () => {
 		await closeDatabase();
 	});
@@ -40,7 +40,7 @@ describe.skipIf(!process.env.DATABASE_URL)("the earliest message a turn to come 
 		await seedTurn(chatId, helper, askedAgain, { reason: "collaboration" });
 		await seedMessage(chatId, { member: sam });
 
-		const earliest = await runOnPostgres(query((db) => earliestAnsweredByTurnToCome(db, chatId)));
+		const earliest = await runOnDatabase(query((db) => earliestAnsweredByTurnToCome(db, chatId)));
 
 		expect(earliest?.id).toBe(started);
 	});

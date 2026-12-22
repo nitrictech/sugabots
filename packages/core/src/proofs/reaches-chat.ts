@@ -37,7 +37,7 @@ export const proveReachesChat = <P, C>(
 		const webhook = acting._tag === "WebhookCall";
 		const reachesTarget = webhook ? webhookReachesChat(acting, placedChat.id) : sql`true`;
 		const chatsProject = sql`(select ${placedChat.projectId} from ${placedChat}
-			where ${placedChat.id} = ${id}::uuid and ${reachesTarget} and ${contains})`;
+			where ${placedChat.id} = ${id} and ${reachesTarget} and ${contains})`;
 		const facts = yield* query((db) => reachFacts(db, chatsProject, whoActs(acting)));
 		if (!facts) return yield* Effect.fail(new ResourceHidden({ resource: "chat" }));
 		const decision = webhook

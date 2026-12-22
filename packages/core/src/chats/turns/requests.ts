@@ -3,7 +3,7 @@ import { uuidSchema } from "@sugabots/contracts/uuid";
 export * as TurnRequests from "./requests.ts";
 
 import { and, asc, eq, type SQL, type SQLWrapper, sql } from "drizzle-orm";
-import { Context, Effect, Schema, SchemaGetter } from "effect";
+import { Context, Effect, Schema } from "effect";
 import { answersAutomation } from "../../authentication/turn-facts.ts";
 import { query } from "../../database/database.ts";
 import { Tier } from "../../tiers.ts";
@@ -32,43 +32,27 @@ export class Service extends Context.Service<Service, Interface>()("@sugabots/co
 
 export { TURN_WORKFLOW };
 
-/**
- * A hand-back as the workflows started before hand-backs had their name
- * stored it, `resume`, so one still running decodes as a hand-back. Its
- * execution id leaves the reason out, so it stays the same.
- */
-const HandBackStoredAsResume = Schema.Literal("resume").pipe(
-	Schema.decodeTo(Schema.Literal("hand_back"), {
-		decode: SchemaGetter.transform(() => "hand_back" as const),
-		encode: SchemaGetter.transform(() => "resume" as const),
-	}),
-);
-
 /** The turn a workflow carries out, as its payload: which bot answers which message in which chat, and why. */
 export const TurnRequest = Schema.Struct({
 	chatId: uuidSchema,
 	botId: uuidSchema,
 	triggerMessageId: uuidSchema,
-	reason: Schema.Union([
-		Schema.Literals([
-			"mention",
-			"reply",
-			"default",
-			"optional",
-			"collaboration",
-			"automation",
-			"hand_back",
-			"interview",
-			"brief",
-		]),
-		HandBackStoredAsResume,
-	]) satisfies Schema.Codec<TurnReason, TurnReason | "resume">,
+	reason: Schema.Literals([
+		"mention",
+		"reply",
+		"default",
+		"optional",
+		"collaboration",
+		"automation",
+		"hand_back",
+		"interview",
+		"brief",
+	]) satisfies Schema.Codec<TurnReason>,
 	/**
 	 * The member the turn acts for, worked out when it is asked for (see
 	 * `askerOfMessage`), so its lane can tell whose turns may join. Null for a
 	 * turn that acts for no member, such as a run's; absent on a helper's
-	 * turn, a hand-back, and requests stored before it was kept, none of
-	 * which joins another.
+	 * turn and a hand-back, neither of which joins another.
 	 */
 	askerId: Schema.optional(Schema.NullOr(Schema.String)),
 });
@@ -133,20 +117,14 @@ export const heldInLane = (
 	);
 
 /**
- * Holds the opening of the bot `request.botId`'s turns in the chat
- * `request.chatId` until the caller's transaction ends, and says which turn its
- * lane runs: none when it is idle, and whether that turn has opened. Opening a
- * turn holds the same (see `TurnStore.openReplyTurn`), so a message deciding
- * whether to join a turn not yet opened, or to steer it once it has, sees it
- * one way or the other, never in between.
- *
- * An advisory lock rather than the lane's row: ending a turn locks its row and
- * then may ask for a turn in its lane, which locks the lane's row, so a steer
- * locking the lane's row before the turn's could deadlock with it.
+ * Says which turn the lane of the bot `request.botId` in the chat
+ * `request.chatId` runs: none when it is idle, and whether that turn has
+ * opened. Transactions run one at a time, so a message deciding whether to
+ * join a turn not yet opened, or to steer it once it has, sees it one way or
+ * the other until its transaction ends, never in between.
  */
 export const holdOpening = (request: Pick<TurnRequest, "chatId" | "botId">) =>
 	Effect.gen(function* () {
-		yield* lockOpening(request);
 		const [held] = yield* query((db) =>
 			db
 				.select({ state: lane.state, workflow: lane.workflow, payload: lane.payload })
@@ -176,14 +154,6 @@ export const holdOpening = (request: Pick<TurnRequest, "chatId" | "botId">) =>
 export const joinsUnopened = (request: TurnRequest, running: TurnRequest) =>
 	admission(request).whenBusy === "coalesce" && admission(request).joins(running);
 
-/** Holds the opening of the bot `request.botId`'s turns in its chat until the transaction ends (see `holdOpening`). */
-export const lockOpening = (request: Pick<TurnRequest, "chatId" | "botId">) =>
-	query((db) =>
-		db.execute(
-			sql`select pg_advisory_xact_lock(hashtextextended(${`turn-opening:${turnLane(request)}`}, 0))`,
-		),
-	).pipe(Effect.asVoid);
-
 /**
  * The turn waiting in the lane of `request` that `request` joined, as
  * `admission` decides: at most one waits for its member, as each later one
@@ -205,7 +175,7 @@ export const waitingFor = (request: TurnRequest & { askerId: string }) =>
 						sql`${laneRequest.payload}->>'resumeAfterApproval' is null`,
 					),
 				)
-				.orderBy(asc(laneRequest.createdAt), asc(laneRequest.id)),
+				.orderBy(asc(laneRequest.createdAt), asc(sql`${laneRequest}.rowid`)),
 		),
 		(rows) =>
 			rows

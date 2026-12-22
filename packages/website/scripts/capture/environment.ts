@@ -1,29 +1,19 @@
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { once } from "node:events";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 /**
- * A Sugabots of its own for capturing the landing page's material: a
- * throwaway Postgres in Docker, migrated and seeded with the showcase, the
- * API on it, and a built web app served in front. Nothing here touches the
- * dev database or the dev servers, and `stop` takes it all down.
+ * The landing page captures use a disposable workerd process. It serves
+ * the web build and the API, with its own SQLite database and files.
  */
 
 export const REPO = new URL("../../../../", import.meta.url).pathname;
 
 /** The showcase's owner, whom every capture signs in as. */
 export const OWNER = { email: "anita@fieldnote.test", password: "showcase" };
-
-const POSTGRES_IMAGE = "postgres:18-alpine";
-const POSTGRES_USER = "capture";
-
-/** Development-only secrets, as `.env.example` gives them: nothing real is ever stored here. */
-const DEVELOPMENT_SECRETS = {
-	BETTER_AUTH_SECRET: "development-secret-not-for-production",
-	SECRETS_ENCRYPTION_KEY: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
-};
 
 export interface Environment {
 	/** Where the browser opens the app. */
@@ -34,67 +24,30 @@ export interface Environment {
 }
 
 export async function start(): Promise<Environment> {
-	const databasePort = await freePort();
-	const apiPort = await freePort();
-	const webPort = await freePort();
-	const container = `sugabots-capture-${process.pid}`;
-	const databaseUrl = `postgresql://${POSTGRES_USER}:${POSTGRES_USER}@127.0.0.1:${databasePort}/${POSTGRES_USER}`;
-	const appUrl = `http://localhost:${webPort}`;
+	const port = await freePort();
+	const appUrl = `http://127.0.0.1:${port}`;
+	const temporary = mkdtempSync(join(tmpdir(), "sugabots-capture-"));
+	const data = join(temporary, "data");
+	const webBuild = join(temporary, "web");
 	const env: NodeJS.ProcessEnv = {
 		PATH: process.env.PATH,
-		HOME: process.env.HOME,
+		HOME: temporary,
 		NODE_ENV: "development",
-		DATABASE_URL: databaseUrl,
+		PORT: String(port),
 		PUBLIC_URL: appUrl,
-		PORT: String(apiPort),
-		...DEVELOPMENT_SECRETS,
+		SUGABOTS_DATA_DIR: data,
+		SUGABOTS_WEB_DIR: webBuild,
 	};
-	const children: ChildProcess[] = [];
-	const webBuild = mkdtempSync(join(tmpdir(), "sugabots-capture-web-"));
+	let server: ChildProcess | undefined;
 	const stop = async () => {
-		for (const child of children) child.kill();
-		run("docker", ["rm", "-f", container], { quiet: true });
-		rmSync(webBuild, { recursive: true, force: true });
+		if (server && server.exitCode === null && server.signalCode === null) {
+			const closed = once(server, "close");
+			server.kill();
+			await closed;
+		}
+		rmSync(temporary, { recursive: true, force: true });
 	};
 	try {
-		step("Starting a throwaway Postgres");
-		run("docker", [
-			"run",
-			"-d",
-			"--rm",
-			"--name",
-			container,
-			"-e",
-			`POSTGRES_USER=${POSTGRES_USER}`,
-			"-e",
-			`POSTGRES_PASSWORD=${POSTGRES_USER}`,
-			"-e",
-			`POSTGRES_DB=${POSTGRES_USER}`,
-			"-p",
-			`127.0.0.1:${databasePort}:5432`,
-			POSTGRES_IMAGE,
-		]);
-		await waitFor(() => {
-			try {
-				run("docker", ["exec", container, "pg_isready", "-U", POSTGRES_USER, "-d", POSTGRES_USER], {
-					quiet: true,
-				});
-				return true;
-			} catch {
-				return false;
-			}
-		}, "Postgres");
-
-		step("Migrating and seeding the showcase");
-		await retry(() =>
-			run("node", ["src/database/migrate.ts"], { cwd: join(REPO, "packages/core"), env }),
-		);
-		run("node", ["packages/demo/src/showcase/seed.ts"], { cwd: REPO, env });
-		run("node", ["packages/demo/src/showcase/stage.ts", "sign-in-connectors"], {
-			cwd: REPO,
-			env,
-		});
-
 		step("Building the web app");
 		run(join(REPO, "packages/web/node_modules/.bin/vite"), ["build", "--outDir", webBuild], {
 			cwd: join(REPO, "packages/web"),
@@ -102,24 +55,24 @@ export async function start(): Promise<Environment> {
 			quiet: true,
 		});
 
-		step("Starting the API and the web app");
-		children.push(
-			background("node", ["src/index.ts"], { cwd: join(REPO, "packages/server"), env }),
-		);
-		children.push(
-			background(
-				join(REPO, "packages/web/node_modules/.bin/vite"),
-				["preview", "--outDir", webBuild, "--port", String(webPort), "--strictPort"],
-				{
-					cwd: join(REPO, "packages/web"),
-					env: { ...env, API_URL: `http://127.0.0.1:${apiPort}`, PORT: undefined },
-				},
-			),
-		);
-		await waitFor(
-			async () => (await fetch(`${appUrl}/api/me`).catch(() => undefined))?.status === 401,
-			"the app",
-		);
+		step("Starting Sugabots");
+		server = spawn("node", ["scripts/serve.mjs", "--development"], {
+			cwd: REPO,
+			env,
+			stdio: ["ignore", "ignore", "inherit"],
+		});
+		await waitFor(async () => {
+			if (server?.exitCode != null || server?.signalCode != null)
+				throw new Error("The capture server stopped");
+			return (
+				existsSync(join(data, "commands.json")) &&
+				(await fetch(`${appUrl}/api/me`).catch(() => undefined))?.status === 401
+			);
+		}, "the app");
+
+		step("Seeding the showcase");
+		run("node", ["scripts/demo.mjs", "showcase"], { env });
+		run("node", ["scripts/demo.mjs", "stage", "sign-in-connectors"], { env });
 		return { appUrl, env, stop };
 	} catch (error) {
 		await stop();
@@ -141,16 +94,6 @@ function run(
 		env: options.env ?? process.env,
 		stdio: options.quiet ? "ignore" : ["ignore", "ignore", "inherit"],
 	});
-}
-
-function background(
-	command: string,
-	args: string[],
-	options: { cwd: string; env: NodeJS.ProcessEnv },
-) {
-	const child = spawn(command, args, { cwd: options.cwd, env: options.env, stdio: "ignore" });
-	child.unref();
-	return child;
 }
 
 export function freePort(): Promise<number> {
@@ -177,16 +120,4 @@ async function waitFor(ready: () => boolean | Promise<boolean>, what: string) {
 		await new Promise((resolve) => setTimeout(resolve, POLL_MILLISECONDS));
 	}
 	throw new Error(`${what} didn't start within a minute`);
-}
-
-/** Postgres says it is ready a moment before it takes connections from outside the container. */
-async function retry(attempt: () => unknown, times = 10) {
-	for (let tries = 1; ; tries++) {
-		try {
-			return attempt();
-		} catch (error) {
-			if (tries >= times) throw error;
-			await new Promise((resolve) => setTimeout(resolve, POLL_MILLISECONDS * 2));
-		}
-	}
 }

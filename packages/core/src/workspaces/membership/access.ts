@@ -42,7 +42,7 @@ export const listAccess = <P, W>(canManage: CanManageWorkspace<P, W>) =>
 					visibility: bot.visibility,
 					model: bot.model,
 					createdBy: creatorOf(bot),
-					disabledToolCount: sql<number>`jsonb_array_length(${bot.disabledTools})`,
+					disabledToolCount: sql<number>`json_array_length(${bot.disabledTools})`,
 				})
 				.from(bot)
 				.where(botForWorkspaceSettings(workspaceId))

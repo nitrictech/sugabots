@@ -1,9 +1,8 @@
 import { Schema, SchemaGetter, SchemaTransformation } from "effect";
 
 /**
- * A UUID, decoded to lowercase. Postgres compares UUIDs whatever their case,
- * but keys built from an id (blob keys, stream names, lock keys) don't, so
- * every id past a contract is in one spelling.
+ * SQLite text keys, blob keys and stream names are case-sensitive.
+ * Decode UUIDs to one spelling at the contract boundary.
  */
 export const uuidSchema = Schema.String.check(Schema.isUUID()).pipe(
 	Schema.decode(SchemaTransformation.toLowerCase()),

@@ -1,8 +1,9 @@
 import { messageAuthorName } from "@sugabots/contracts";
-import { and, asc, eq, gte } from "drizzle-orm";
+import { and, desc, eq, gte, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import type { Executor } from "../../database/database.ts";
 import { bot, message, placedChat, user } from "../../database/schema.ts";
+import { among } from "../../database/sql.ts";
 import { messageTextWithPlacedParts } from "./message-text.ts";
 import {
 	participantColumns,
@@ -22,6 +23,7 @@ import { loadPlacedParts } from "./placed-parts.ts";
 
 /** The chat a system bot works on, as much of it as preparing that work needs. */
 interface SystemBotScope {
+	source: { id: string; createdAt: Date };
 	chatId: string;
 	workspaceId: string;
 	chatTitle: string;
@@ -47,6 +49,7 @@ export const loadSystemBotScope = Effect.fn("SystemBotChats.loadSystemBotScope")
 	const [row] = yield* db
 		.select({
 			chatId: placedChat.id,
+			source: { id: message.id, createdAt: message.createdAt },
 			workspaceId: placedChat.workspaceId,
 			chatTitle: placedChat.title,
 			botModel: bot.model,
@@ -57,7 +60,11 @@ export const loadSystemBotScope = Effect.fn("SystemBotChats.loadSystemBotScope")
 		.innerJoin(bot, eq(bot.id, request.botId))
 		.innerJoin(
 			message,
-			and(eq(message.id, request.sourceMessageId), eq(message.chatId, placedChat.id)),
+			and(
+				eq(message.id, request.sourceMessageId),
+				eq(message.chatId, placedChat.id),
+				eq(message.status, "complete"),
+			),
 		)
 		.where(eq(placedChat.id, request.chatId))
 		.limit(1);
@@ -65,15 +72,23 @@ export const loadSystemBotScope = Effect.fn("SystemBotChats.loadSystemBotScope")
 });
 
 /**
- * Every complete message in the chat, oldest first, or only those created
- * at or after `from`. A message with nothing to read,
- * such as a reply that only called tools that left no record, has no `entry`.
+ * One page of the transcript, newest first. Keep empty entries too, since
+ * the message a waiting turn answers can itself have nothing to read.
  */
-export const loadTranscript = Effect.fn("SystemBotChats.loadTranscript")(function* (
+export const loadTranscriptPage = Effect.fn("SystemBotChats.loadTranscriptPage")(function* (
 	db: Executor,
 	chatId: string,
-	{ from }: { from?: Date } = {},
+	{
+		from,
+		end,
+		limit,
+	}: {
+		from?: Date;
+		end: { createdAt: Date; id: string; inclusive: boolean };
+		limit: number;
+	},
 ) {
+	const comparison = end.inclusive ? sql`<=` : sql`<`;
 	const rows = yield* db
 		.select({
 			message,
@@ -87,9 +102,12 @@ export const loadTranscript = Effect.fn("SystemBotChats.loadTranscript")(functio
 				eq(message.chatId, chatId),
 				eq(message.status, "complete"),
 				from ? gte(message.createdAt, from) : undefined,
+				sql`(${message.createdAt}, ${message.id}) ${comparison} (${end.createdAt.getTime()}, ${end.id})`,
 			),
 		)
-		.orderBy(asc(message.createdAt), asc(message.id));
+		.orderBy(desc(message.createdAt), desc(message.id))
+		.limit(limit);
+	if (rows.length === 0) return [];
 	const placed = yield* loadPlacedParts(
 		db,
 		rows.map(({ message: row }) => row.id),
@@ -101,7 +119,7 @@ export const loadTranscript = Effect.fn("SystemBotChats.loadTranscript")(functio
 		quotedIds.length === 0
 			? []
 			: yield* db.query.message.findMany({
-					where: { id: { in: quotedIds } },
+					where: { RAW: (quotedRow) => among(quotedRow.id, quotedIds) },
 					...quotedMessageColumns,
 				});
 	const quotedById = new Map(quoted.map((row) => [row.id, toReplyTo(row)]));

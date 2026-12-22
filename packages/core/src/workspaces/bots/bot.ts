@@ -45,7 +45,7 @@ export function personalProjectIdOf(
 export function botAddressFor(memberId: string): SQL<string> {
 	return sql<string>`case
         when ${bot.deleted} then '~' || ${bot.id}
-		when ${bot.visibility} = 'personal' and ${bot.createdById} is distinct from ${memberId}::uuid
+		when ${bot.visibility} = 'personal' and ${bot.createdById} is distinct from ${memberId}
 			then '~' || ${bot.id}
 		when ${bot.visibility} <> 'personal' and exists (
 			select 1 from ${bot} as members_own_bot
@@ -53,7 +53,7 @@ export function botAddressFor(memberId: string): SQL<string> {
                 and not members_own_bot.deleted
 				and members_own_bot.handle = ${outerColumn(bot.handle)}
 				and members_own_bot.visibility = 'personal'
-				and members_own_bot.created_by_id = ${memberId}::uuid
+				and members_own_bot.created_by_id = ${memberId}
 		)
 			then '~' || ${bot.id}
 		else ${bot.handle}
@@ -64,7 +64,7 @@ export function botAddressFor(memberId: string): SQL<string> {
 export function pinPositionOf(botId: SQLWrapper, memberId: string): SQL<number | null> {
 	return sql<
 		number | null
-	>`(select ${pinnedBot.pinPosition} from ${pinnedBot} where ${pinnedBot.botId} = ${botId} and ${pinnedBot.memberId} = ${memberId})`;
+	>`(select ${pinnedBot.pinPosition} from ${pinnedBot} where ${pinnedBot.botId} = ${outerColumn(botId)} and ${pinnedBot.memberId} = ${memberId})`;
 }
 
 /**
@@ -76,7 +76,9 @@ export function creatorOf(bot: {
 	createdById: SQLWrapper;
 	workspaceId: SQLWrapper;
 }): SQL<NamedMember | null> {
-	return sql<NamedMember | null>`(select ${memberJson} from ${membership} inner join ${user} on ${user.id} = ${membership.userId} where ${membership.workspaceId} = ${bot.workspaceId} and ${membership.userId} = ${bot.createdById} and not ${membership.leaving})`;
+	return sql<NamedMember | null>`(select ${memberJson} from ${membership} inner join ${user} on ${user.id} = ${membership.userId} where ${membership.workspaceId} = ${bot.workspaceId} and ${membership.userId} = ${bot.createdById} and not ${membership.leaving})`.mapWith(
+		(creator: unknown): NamedMember => JSON.parse(String(creator)),
+	);
 }
 
 /**

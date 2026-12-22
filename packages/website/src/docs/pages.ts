@@ -84,7 +84,7 @@ function withoutComponentTags(line: string) {
 
 /**
  * Markdown lines as words to search. Unlike `plainText`, it keeps
- * underscores, so names such as `DATABASE_URL` can be found.
+ * underscores, so names such as `PUBLIC_URL` can be found.
  */
 function searchText(lines: readonly string[]) {
 	return (

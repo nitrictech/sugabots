@@ -50,17 +50,9 @@ class InvalidConfig
 const readEncryptionKey = Effect.gen(function* () {
 	const key = yield* Config.option(Config.Redacted("SECRETS_ENCRYPTION_KEY"));
 	if (Option.isSome(key)) return key.value;
-
-	const legacyKey = yield* Config.option(Config.Redacted("CREDENTIALS_ENCRYPTION_KEY"));
-	if (Option.isNone(legacyKey)) {
-		return yield* new InvalidConfig({
-			message: "SECRETS_ENCRYPTION_KEY is required. Generate one with `openssl rand -base64 32`.",
-		});
-	}
-	yield* Effect.logWarning(
-		"CREDENTIALS_ENCRYPTION_KEY is deprecated. Rename it to SECRETS_ENCRYPTION_KEY and keep the same value.",
-	);
-	return legacyKey.value;
+	return yield* new InvalidConfig({
+		message: "SECRETS_ENCRYPTION_KEY is required. Generate one with `openssl rand -base64 32`.",
+	});
 });
 
 /** The cipher for `encodedKey`, a base64-encoded 32-byte key. Throws for any other key. */
@@ -92,20 +84,27 @@ function aes(key: Buffer): Interface {
 			].join(".");
 		},
 		decrypt(value, purpose) {
-			const [version, nonce, tag, ciphertext] = value.split(".");
-			if (version !== "v1" || !nonce || !tag || !ciphertext)
+			const [version, nonce, tag, ciphertext, extra] = value.split(".");
+			if (version !== "v1" || !nonce || !tag || !ciphertext || extra !== undefined)
 				throw new Error("Unsupported encrypted secret");
-			const decipher = createDecipheriv("aes-256-gcm", key, Buffer.from(nonce, "base64url"), {
+			const decipher = createDecipheriv("aes-256-gcm", key, decodePart(nonce), {
 				authTagLength: GCM_TAG_BYTES,
 			});
-			decipher.setAuthTag(Buffer.from(tag, "base64url"));
+			decipher.setAuthTag(decodePart(tag));
 			if (purpose !== undefined) decipher.setAAD(purposeBytes(purpose));
-			return Buffer.concat([
-				decipher.update(Buffer.from(ciphertext, "base64url")),
-				decipher.final(),
-			]).toString("utf8");
+			return Buffer.concat([decipher.update(decodePart(ciphertext)), decipher.final()]).toString(
+				"utf8",
+			);
 		},
 	};
+}
+
+// Buffer accepts trailing characters that don't decode to a whole byte.
+// Only accept the exact spelling emitted by encrypt, including on page addresses.
+function decodePart(encoded: string) {
+	const bytes = Buffer.from(encoded, "base64url");
+	if (bytes.toString("base64url") !== encoded) throw new Error("Invalid encrypted secret encoding");
+	return bytes;
 }
 
 function purposeBytes(purpose: string) {

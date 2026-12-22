@@ -1,6 +1,5 @@
 import { Effect, Redacted } from "effect";
-import { Agent } from "undici";
-import { expect, it, onTestFinished, vi } from "vitest";
+import { expect, it, vi } from "vitest";
 import { Ids } from "../../ids/ids.ts";
 import {
 	createEgressHttpClients,
@@ -27,7 +26,6 @@ function network(dispatch: EgressDispatch) {
 		{ address: hostname === privateHostname ? "10.0.0.2" : "93.184.216.34", family: 4 },
 	]);
 	const providers = createEgressHttpClients({ lookup, fetch: dispatch });
-	onTestFinished(() => providers.close());
 	return {
 		lookup,
 		providers,
@@ -84,11 +82,7 @@ it("resumes and uploads to OpenSandbox through egress, and checks the desktop ad
 			`${computerUrl}/files/upload`,
 		]),
 	);
-	expect(
-		dispatch.mock.calls.every(
-			([, init]) => init.dispatcher instanceof Agent && init.redirect === "manual",
-		),
-	).toBe(true);
+	expect(dispatch.mock.calls.every(([, init]) => init.redirect === "manual")).toBe(true);
 });
 
 it("tells a self-hosting operator how to allow E2B Embed's local address", async () => {

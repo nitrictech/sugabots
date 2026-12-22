@@ -51,7 +51,7 @@ async function botOfDefaultProject(context: BrowserContext, url: string): Promis
 
 /**
  * Answers the page's send once the stage's own event, which reaches it through
- * Postgres and the server, has landed: the page drops its copy of the message
+ * SQLite and the server, has landed: the page drops its copy of the message
  * when this answers, so answering first makes the message vanish for a frame.
  */
 async function answerAfterEvent(route: Route, body: string) {

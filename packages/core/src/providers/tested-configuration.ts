@@ -1,8 +1,8 @@
 import type { ProviderStatus } from "@sugabots/contracts";
 import { UrlNotAllowed } from "@sugabots/contracts/errors/providers";
 import type { UserText } from "@sugabots/errors";
-import { type SQL, sql } from "drizzle-orm";
-import type { PgColumn } from "drizzle-orm/pg-core";
+import { eq, type SQL } from "drizzle-orm";
+import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 import { Clock, Effect } from "effect";
 import { type Egress, workspaceUrlRefusal } from "./network/egress.ts";
 
@@ -26,12 +26,10 @@ export function changesAddress(next: string | undefined, stored: string): boolea
 
 /**
  * SQL that is true while a row still has the configuration `testedAt` was read
- * from, `testedAt` being the row's `updatedAt` as the test loaded it. Postgres
- * stamps `updatedAt` to the microsecond and a `Date` holds only milliseconds,
- * so the two are compared at that precision.
+ * from, `testedAt` being the row's `updatedAt` as the test loaded it.
  */
-export function stillConfiguredAs(updatedAt: PgColumn, testedAt: Date): SQL {
-	return sql`date_trunc('milliseconds', ${updatedAt}) = ${testedAt}`;
+export function stillConfiguredAs(updatedAt: SQLiteColumn, testedAt: Date): SQL {
+	return eq(updatedAt, testedAt) as SQL;
 }
 
 /** How a configuration stands: a required key missing, never tried, or how its last test went. */

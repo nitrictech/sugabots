@@ -4,11 +4,12 @@ import {
 	type WorkspaceRole,
 } from "@sugabots/contracts";
 import { ActionForbidden, ResourceHidden } from "@sugabots/contracts/errors/proofs";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { type Actor, mayInWorkspace } from "../authorization/permissions.ts";
 import { query } from "../database/database.ts";
 import { membership } from "../database/schema.ts";
+import { among } from "../database/sql.ts";
 import { isUuid } from "../ids/ids.ts";
 import type { Principal } from "../principal.ts";
 import { defineProof, type Named, type Proof } from "./proof.ts";
@@ -100,7 +101,7 @@ const rolesIn = (workspaceId: string, memberIds: readonly string[]) =>
 				.where(
 					and(
 						eq(membership.workspaceId, workspaceId),
-						inArray(membership.userId, [...memberIds]),
+						among(membership.userId, memberIds),
 						eq(membership.leaving, false),
 					),
 				),

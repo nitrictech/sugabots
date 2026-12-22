@@ -29,7 +29,7 @@ import {
 	message,
 	projectBot,
 } from "../../database/schema.ts";
-import { closeDatabase, onDatabase, runOnPostgres } from "../../database/testing.ts";
+import { closeDatabase, onDatabase, runOnDatabase } from "../../database/testing.ts";
 import { createWorkspaceFixture } from "../../database/workspace.test-support.ts";
 import { ChatFileStore } from "../../files/chat-file-store.ts";
 import { authenticators, principals } from "../../proofs/world.test-support.ts";
@@ -43,7 +43,7 @@ import {
 import { ComputerUseEnded } from "./computer/tools.ts";
 import { TurnComputers } from "./computer/turn-computers.ts";
 
-describe.skipIf(!process.env.DATABASE_URL)("computer tool step lifetimes", () => {
+describe("computer tool step lifetimes", () => {
 	afterAll(closeDatabase);
 
 	it("keeps the later step registered when the earlier scope closes", async () => {
@@ -53,7 +53,7 @@ describe.skipIf(!process.env.DATABASE_URL)("computer tool step lifetimes", () =>
 		const chatId = await seedProjectChat(workspaceId, bot.defaultProject, memberId);
 		const as = principals(await authenticators());
 		const principal = await as.botFor(memberId, bot.id, chatId);
-		const computers = await runOnPostgres(
+		const computers = await runOnDatabase(
 			Effect.provide(TurnComputers.Service, TurnComputers.layer).pipe(Effect.provide(noComputers)),
 		);
 		const turn: TurnComputers.Turn = {
@@ -83,16 +83,16 @@ describe.skipIf(!process.env.DATABASE_URL)("computer tool step lifetimes", () =>
 		}
 	});
 
-	it("reuses files from the old chat and bot folders when opening the computer", async () => {
+	it("keeps files in both the chat and bot folders when reopening the computer", async () => {
 		const workspaceId = await seedWorkspace();
 		const memberId = await seedMember(workspaceId, "editor");
 		const bot = await seedBot(workspaceId, { usesComputer: true, createdById: memberId });
 		const chatId = await seedProjectChat(workspaceId, bot.defaultProject, memberId);
 		const as = principals(await authenticators());
-		const providers = await runOnPostgres(
+		const providers = await runOnDatabase(
 			Effect.provide(ComputerProviderStore.Service, ComputerProviderStore.layer),
 		);
-		await runOnPostgres(
+		await runOnDatabase(
 			providers.create(workspaceId, {
 				createdById: memberId,
 				provider: {
@@ -107,7 +107,7 @@ describe.skipIf(!process.env.DATABASE_URL)("computer tool step lifetimes", () =>
 			}),
 		);
 		const provider = inMemoryComputers();
-		const computers = await runOnPostgres(
+		const computers = await runOnDatabase(
 			Effect.provide(TurnComputers.Service, TurnComputers.layerNoDeps).pipe(
 				Effect.provide([
 					ProjectComputers.layerNoDeps,
@@ -123,9 +123,6 @@ describe.skipIf(!process.env.DATABASE_URL)("computer tool step lifetimes", () =>
 			),
 		);
 		const workspace = await mkdtemp(join(tmpdir(), "computer-folders-"));
-		const localPath = (path: string) => path.replace("/workspace", workspace);
-		const oldChat = join(localPath("/workspace/threads"), chatId);
-		const oldHome = join(localPath("/workspace/agents"), bot.id);
 		const newChat = join(workspace, "chats", chatId);
 		const newHome = join(workspace, "bots", bot.id);
 		provider.answerCommandsWith(
@@ -163,18 +160,15 @@ describe.skipIf(!process.env.DATABASE_URL)("computer tool step lifetimes", () =>
 			}
 		};
 		try {
-			await mkdir(oldChat, { recursive: true });
-			await mkdir(oldHome, { recursive: true });
-			await writeFile(join(oldChat, "checkout"), "original checkout");
-			await writeFile(join(oldHome, "notes"), "original notes");
+			await mkdir(newChat, { recursive: true });
+			await mkdir(newHome, { recursive: true });
+			await writeFile(join(newChat, "checkout"), "original checkout");
+			await writeFile(join(newHome, "notes"), "original notes");
 			expect(await readFromBothFolders()).toMatchObject({ exitCode: 0 });
 
-			await mkdir(oldChat, { recursive: true });
-			await writeFile(join(oldChat, "checkout"), "older checkout");
 			expect(await readFromBothFolders()).toMatchObject({ exitCode: 0 });
 			expect(await readFile(join(newChat, "checkout"), "utf8")).toBe("original checkout");
 			expect(await readFile(join(newHome, "notes"), "utf8")).toBe("original notes");
-			expect(await readFile(join(oldChat, "checkout"), "utf8")).toBe("older checkout");
 		} finally {
 			await rm(workspace, { recursive: true, force: true });
 		}
@@ -206,10 +200,10 @@ describe.skipIf(!process.env.DATABASE_URL)("computer tool step lifetimes", () =>
 			const bot = await seedBot(workspaceId, { usesComputer: true, createdById: memberId });
 			const chatId = await seedProjectChat(workspaceId, bot.defaultProject, memberId);
 			const principal = await principals(await authenticators()).botFor(memberId, bot.id, chatId);
-			const providers = await runOnPostgres(
+			const providers = await runOnDatabase(
 				Effect.provide(ComputerProviderStore.Service, ComputerProviderStore.layer),
 			);
-			await runOnPostgres(
+			await runOnDatabase(
 				providers.create(workspaceId, {
 					createdById: memberId,
 					provider: {
@@ -224,7 +218,7 @@ describe.skipIf(!process.env.DATABASE_URL)("computer tool step lifetimes", () =>
 					},
 				}),
 			);
-			const computers = await runOnPostgres(
+			const computers = await runOnDatabase(
 				Effect.provide(TurnComputers.Service, TurnComputers.layer).pipe(
 					Effect.provide(noComputers),
 				),
@@ -264,7 +258,7 @@ describe.skipIf(!process.env.DATABASE_URL)("computer tool step lifetimes", () =>
 		const bot = await seedBot(workspaceId, { usesComputer: true, createdById: memberId });
 		const chatId = await seedProjectChat(workspaceId, bot.defaultProject, memberId);
 		const principal = await principals(await authenticators()).botFor(memberId, bot.id, chatId);
-		const providers = await runOnPostgres(
+		const providers = await runOnDatabase(
 			Effect.provide(ComputerProviderStore.Service, ComputerProviderStore.layer),
 		);
 		const settings = {
@@ -273,14 +267,14 @@ describe.skipIf(!process.env.DATABASE_URL)("computer tool step lifetimes", () =>
 			image: "sugabots-computer:dev",
 			networkMode: "allowed-hosts-only",
 		} as const;
-		const configured = await runOnPostgres(
+		const configured = await runOnDatabase(
 			providers.create(workspaceId, {
 				createdById: memberId,
 				provider: { settings, enabled: true, apiKey: "never-used" },
 			}),
 		);
 		const provider = inMemoryComputers();
-		const computers = await runOnPostgres(
+		const computers = await runOnDatabase(
 			Effect.provide(TurnComputers.Service, TurnComputers.layerNoDeps).pipe(
 				Effect.provide([
 					ProjectComputers.layerNoDeps,
@@ -316,10 +310,10 @@ describe.skipIf(!process.env.DATABASE_URL)("computer tool step lifetimes", () =>
 			if (!opening) throw new Error("The step has no computer");
 
 			if (change === "test result") {
-				await runOnPostgres(
+				await runOnDatabase(
 					providers.recordTest(workspaceId, configured.id, configured.configurationRevision),
 				);
-				expect((await runOnPostgres(providers.list(workspaceId)))[0]?.lastTestedAt).toBeInstanceOf(
+				expect((await runOnDatabase(providers.list(workspaceId)))[0]?.lastTestedAt).toBeInstanceOf(
 					Date,
 				);
 				await expect(
@@ -328,7 +322,7 @@ describe.skipIf(!process.env.DATABASE_URL)("computer tool step lifetimes", () =>
 				return;
 			}
 
-			await runOnPostgres(
+			await runOnDatabase(
 				providers.update(workspaceId, configured.id, {
 					settings: { ...settings, image: "sugabots-computer:next" },
 				}),
@@ -345,16 +339,16 @@ describe.skipIf(!process.env.DATABASE_URL)("computer tool step lifetimes", () =>
 });
 
 /**
- * Where the computer tools work, against Postgres and a real OpenSandbox
+ * Where the computer tools work, against SQLite and a real OpenSandbox
  * server (`docker compose --profile computers up -d`, with OPENSANDBOX_URL and
  * OPENSANDBOX_API_KEY set): each chat in its own folder, each bot in its
  * own home, both kept between turns.
  */
 const env = process.env;
-const configured = env.DATABASE_URL && env.OPENSANDBOX_URL && env.OPENSANDBOX_API_KEY;
+const configured = env.OPENSANDBOX_URL && env.OPENSANDBOX_API_KEY;
 const SLOW = 180_000;
 
-describe.skipIf(!configured)("computer tools, against Postgres and OpenSandbox", () => {
+describe.skipIf(!configured)("computer tools, against SQLite and OpenSandbox", () => {
 	let turnComputers: TurnComputers.Interface;
 	let signedIn: ReturnType<typeof principals>;
 	let projectComputers: ProjectComputers.Interface;
@@ -366,7 +360,7 @@ describe.skipIf(!configured)("computer tools, against Postgres and OpenSandbox",
 
 	beforeAll(async () => {
 		signedIn = principals(await authenticators());
-		[turnComputers, projectComputers] = await runOnPostgres(
+		[turnComputers, projectComputers] = await runOnDatabase(
 			Effect.all([TurnComputers.Service, ProjectComputers.Service]).pipe(
 				Effect.provide(Layer.merge(TurnComputers.layer, ProjectComputers.layer)),
 				Effect.provide(localComputerTools(idsHandedOut)),
@@ -399,10 +393,10 @@ describe.skipIf(!configured)("computer tools, against Postgres and OpenSandbox",
 		);
 		if (!bot) throw new Error("fixture");
 		botId = bot.id;
-		const providers = await runOnPostgres(
+		const providers = await runOnDatabase(
 			Effect.provide(ComputerProviderStore.Service, ComputerProviderStore.layer),
 		);
-		await runOnPostgres(
+		await runOnDatabase(
 			providers.create(space.id, {
 				createdById: owner.id,
 				provider: {
@@ -451,7 +445,7 @@ describe.skipIf(!configured)("computer tools, against Postgres and OpenSandbox",
 			principal,
 			{
 				workspaceId,
-				projectId: await runOnPostgres(defaultProjectOf(withBot)),
+				projectId: await runOnDatabase(defaultProjectOf(withBot)),
 				turnId: principal.turn,
 				chatId,
 				botId: withBot,
@@ -534,10 +528,10 @@ describe.skipIf(!configured)("computer tools, against Postgres and OpenSandbox",
 			if (!sent) throw new Error("fixture");
 			// Not text: a NUL and bytes that aren't UTF-8 must come through as they are.
 			const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x00, 0xff, 0xfe, 0x0a]);
-			const files = await runOnPostgres(Effect.provide(ChatFileStore.Service, ChatFileStore.layer));
-			const uploaded = await runOnPostgres(
+			const files = await runOnDatabase(Effect.provide(ChatFileStore.Service, ChatFileStore.layer));
+			const uploaded = await runOnDatabase(
 				files.upload({
-					projectId: await runOnPostgres(defaultProjectOf(host.id)),
+					projectId: await runOnDatabase(defaultProjectOf(host.id)),
 					uploaderId: ownerId,
 					name: "../dot.png",
 					maxSize: 1_000,
@@ -545,7 +539,7 @@ describe.skipIf(!configured)("computer tools, against Postgres and OpenSandbox",
 					content: { stream: Stream.succeed(bytes), contentType: "image/png" },
 				}),
 			);
-			await runOnPostgres(
+			await runOnDatabase(
 				files.attach({
 					chatId: where,
 					messageId: sent.id,
@@ -656,7 +650,7 @@ describe.skipIf(!configured)("computer tools, against Postgres and OpenSandbox",
 			expect([await reaches("github.com"), await reaches("example.com")]).toEqual([true, false]);
 
 			await onDatabase((db) => db.insert(allowedHost).values({ workspaceId, host: "example.com" }));
-			await runOnPostgres(projectComputers.applyNetwork({ workspaceId }));
+			await runOnDatabase(projectComputers.applyNetwork({ workspaceId }));
 
 			expect(await reaches("example.com")).toBe(true);
 		},

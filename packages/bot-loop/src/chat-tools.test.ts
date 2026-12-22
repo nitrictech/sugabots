@@ -23,7 +23,7 @@ import {
 	placedChat,
 	turn,
 } from "@sugabots/core/database/schema";
-import { closeDatabase, onDatabase, runOnPostgres } from "@sugabots/core/database/testing";
+import { closeDatabase, onDatabase, runOnDatabase } from "@sugabots/core/database/testing";
 import { Files } from "@sugabots/core/files/files";
 import { asMember } from "@sugabots/core/operations/chats/testing";
 import { operationsForTests } from "@sugabots/core/operations/testing";
@@ -31,7 +31,7 @@ import { eq, sql } from "drizzle-orm";
 import { Context, Stream } from "effect";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import {
-	botLoopOnPostgres,
+	botLoopOnDatabase,
 	calling,
 	callsOf,
 	failedCall,
@@ -41,13 +41,13 @@ import {
 } from "./testing.ts";
 
 /**
- * The chat tools through the bot loop on Postgres: what a turn may change or
+ * The chat tools through the bot loop on SQLite: what a turn may change or
  * read of the chats within its bounds, as its asker could.
  */
-describe.skipIf(!process.env.DATABASE_URL)("a turn's chat tools, against Postgres", async () => {
+describe("a turn's chat tools", async () => {
 	const delivered: CommittedEvent[] = [];
 	let afterCommit: ((events: readonly CommittedEvent[]) => Promise<void>) | undefined;
-	const loop = await botLoopOnPostgres(delivered, async (events) => afterCommit?.(events));
+	const loop = await botLoopOnDatabase(delivered, async (events) => afterCommit?.(events));
 	const chatsAs = (memberId: string) => asMember(loop.call, memberId);
 	let chatId: string;
 	let workspaceId: string;
@@ -148,9 +148,13 @@ Use the opal account`,
 			db
 				.update(turn)
 				.set({
-					checkpoint: sql`jsonb_set(
-						${turn.checkpoint} #- '{modelInput,feedResultsOnly}', '{modelInput,messages}',
-						${JSON.stringify([notice])}::jsonb || (${turn.checkpoint} #> '{modelInput,messages}'))`,
+					checkpoint: sql`json_set(
+						json_remove(${turn.checkpoint}, '$.modelInput.feedResultsOnly'),
+						'$.modelInput.messages', (select json_group_array(json(value)) from (
+							select ${JSON.stringify(notice)} as value
+							union all select value from json_each(${turn.checkpoint}, '$.modelInput.messages')
+						))
+					)`,
 				})
 				.where(eq(turn.id, pending.turnId)),
 		);
@@ -193,7 +197,7 @@ Use the opal account`,
 		await post(marketing, "Budget for amber");
 		await post(finance, "Budget for emerald");
 
-		const report = await runOnPostgres(
+		const report = await runOnDatabase(
 			Files.seedWrittenFile(
 				{ chatId, botId },
 				{
@@ -232,7 +236,7 @@ Use the opal account`,
 			{ text: ["@ledger check the totals"] },
 		);
 		const asked = await loop.runTurn(sent.chat.id, fig);
-		await runOnPostgres(releaseTurn(asked.run));
+		await runOnDatabase(releaseTurn(asked.run));
 		const ledger = calling("search_workspace", { query: "budget" });
 		const helped = await loop.runTurn(sent.chat.id, ledger);
 		expect(helped.run.request.botId).toBe(helper.id);
@@ -455,7 +459,7 @@ Use the opal account`,
 				.set({ briefTurnRule: "askBeforeAllTools" })
 				.where(eq(message.id, triggerMessageId)),
 		);
-		await runOnPostgres(
+		await runOnDatabase(
 			Context.get(loop.services, Turns.Service).ask({
 				chatId: destination,
 				botId,
@@ -486,7 +490,7 @@ Use the opal account`,
 		const principal = await ran.authentication.authenticate(ran.turnId);
 		const operations = await operationsForTests({ chats: loop.services });
 		await expect(
-			runOnPostgres(
+			runOnDatabase(
 				operations["chats.readDocs"](
 					principal,
 					{ ...input, sections: [] },

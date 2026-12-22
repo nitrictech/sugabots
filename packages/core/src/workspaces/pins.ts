@@ -6,11 +6,11 @@ import { query, Transaction } from "../database/database.ts";
 import { membership, pinnedBot, projectMember } from "../database/schema.ts";
 
 /**
- * Project and bot pins share one order. Serialize changes on the member's row
- * so two devices appending at once cannot claim the same position. A departure
- * holds the same lock, so it also excludes pins for a member who is leaving.
+ * Project and bot pins share one order. The workspace serializes transactions,
+ * so a concurrent append or departure can't intervene between checking the
+ * membership and writing the pins.
  */
-export const lockMemberPins = Effect.fn("lockMemberPins")(function* (
+export const pinsForMember = Effect.fn("pinsForMember")(function* (
 	workspaceId: string,
 	memberId: string,
 ) {
@@ -25,8 +25,7 @@ export const lockMemberPins = Effect.fn("lockMemberPins")(function* (
 					eq(membership.userId, memberId),
 					eq(membership.leaving, false),
 				),
-			)
-			.for("no key update"),
+			),
 	);
 	if (!member) return yield* new ResourceHidden({ resource: "workspace" });
 
@@ -35,9 +34,9 @@ export const lockMemberPins = Effect.fn("lockMemberPins")(function* (
 		eq(projectMember.memberId, memberId),
 	);
 	const bots = and(eq(pinnedBot.workspaceId, workspaceId), eq(pinnedBot.memberId, memberId));
-	const next = sql<number>`greatest(-1,
-		(select max(${projectMember.pinPosition}) from ${projectMember} where ${projects}),
-		(select max(${pinnedBot.pinPosition}) from ${pinnedBot} where ${bots})
+	const next = sql<number>`max(
+		coalesce((select max(${projectMember.pinPosition}) from ${projectMember} where ${projects}), -1),
+		coalesce((select max(${pinnedBot.pinPosition}) from ${pinnedBot} where ${bots}), -1)
 	) + 1`;
 
 	return {
@@ -88,36 +87,39 @@ export const lockMemberPins = Effect.fn("lockMemberPins")(function* (
 				const pins = rows.sort((a, b) => a.position - b.position || a.id.localeCompare(b.id));
 				if (!movePinBefore(pins, pin, before, (item) => item)) return false;
 
-				const changes = (kind: WorkspacePin["kind"]) =>
-					pins.flatMap((item, position) =>
-						item.kind === kind && item.position !== position
-							? [sql`(${item.id}::uuid, ${position}::int)`]
-							: [],
-					);
+				// Bind the changed positions together so long moves fit SQLite's parameter limit.
+				const changes = (kind: WorkspacePin["kind"]) => {
+					const positions: Record<string, number> = {};
+					for (const [position, item] of pins.entries()) {
+						if (item.kind === kind && item.position !== position) positions[item.id] = position;
+					}
+					if (Object.keys(positions).length === 0) return;
+					return sql`json_each(${JSON.stringify(positions)}) as moved`;
+				};
 				const projectChanges = changes("project");
 				const botChanges = changes("bot");
-				if (projectChanges.length) {
+				if (projectChanges) {
 					yield* query((db) =>
 						db
 							.update(projectMember)
-							.set({ pinPosition: sql`moved.position` })
-							.from(sql`(values ${sql.join(projectChanges, sql`, `)}) as moved(id, position)`)
+							.set({ pinPosition: sql`moved.value` })
+							.from(projectChanges)
 							.where(
 								and(
 									projects,
 									isNotNull(projectMember.pinPosition),
-									eq(projectMember.projectId, sql`moved.id`),
+									eq(projectMember.projectId, sql`moved.key`),
 								),
 							),
 					);
 				}
-				if (botChanges.length) {
+				if (botChanges) {
 					yield* query((db) =>
 						db
 							.update(pinnedBot)
-							.set({ pinPosition: sql`moved.position` })
-							.from(sql`(values ${sql.join(botChanges, sql`, `)}) as moved(id, position)`)
-							.where(and(bots, eq(pinnedBot.botId, sql`moved.id`))),
+							.set({ pinPosition: sql`moved.value` })
+							.from(botChanges)
+							.where(and(bots, eq(pinnedBot.botId, sql`moved.key`))),
 					);
 				}
 				return true;

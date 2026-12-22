@@ -5,13 +5,14 @@ import {
 	type ModelRequestTotals,
 	type ResourceUsage,
 	type TimeZone,
+	timeZoneSchema,
 	type UsageMonth,
 	type UsageTotals,
 	type WorkspaceUsage,
 } from "@sugabots/contracts";
 import { TimeZoneUnknown } from "@sugabots/contracts/errors/workspace";
 import { and, count, eq, gte, inArray, lt, ne, or, type SQL, sql } from "drizzle-orm";
-import { Context, DateTime, Effect, Layer } from "effect";
+import { Context, DateTime, Effect, Layer, Schema } from "effect";
 import { query, serviceOperations } from "../database/database.ts";
 import {
 	bot,
@@ -149,34 +150,17 @@ function totalsById(rows: { id: string; totals: ModelRequestTotals }[]) {
 	return result;
 }
 
-function requireTimeZoneKnownToPostgres(timeZone: string) {
-	return query((db) =>
-		db
-			.select({ name: sql<string>`name` })
-			.from(sql`pg_timezone_names`)
-			.where(sql`name = ${timeZone}`),
-	).pipe(
-		Effect.flatMap((known) =>
-			known.length > 0 ? Effect.void : Effect.fail(new TimeZoneUnknown()),
-		),
-	);
-}
-
 const loadMonth = Effect.fn("Usage.loadMonth")(function* (
 	workspaceId: string,
 	month: UsageMonth,
 	timeZone: TimeZone,
 ) {
-	yield* requireTimeZoneKnownToPostgres(timeZone);
-	const firstDay = sql`${`${month}-01`}::timestamp`;
-	const localStart = sql`${modelRequest.startedAt} at time zone ${timeZone}`;
-	// Keep the index scan within a day of the month. Test the local date itself
-	// because converting midnight to an instant can skip its first occurrence.
+	if (!Schema.is(timeZoneSchema)(timeZone)) return yield* new TimeZoneUnknown();
+	const days = daysIn(month, timeZone);
 	const inMonth = and(
 		yield* countedRequests(workspaceId),
-		gte(modelRequest.startedAt, sql`(${firstDay} - interval '1 day') at time zone 'UTC'`),
-		lt(modelRequest.startedAt, sql`(${firstDay} + interval '1 month 1 day') at time zone 'UTC'`),
-		sql`date_trunc('month', ${localStart}) = ${firstDay}`,
+		gte(modelRequest.startedAt, new Date(days[0]?.startsAt ?? 0)),
+		lt(modelRequest.startedAt, new Date(days.at(-1)?.endsAt ?? 0)),
 	);
 	const byBots = eq(modelRequest.purpose, "bot-turn");
 	const bySystemBots = ne(modelRequest.purpose, "bot-turn");
@@ -200,17 +184,22 @@ const loadMonth = Effect.fn("Usage.loadMonth")(function* (
 	);
 	const systemBots = yield* usageWhere(and(inMonth, bySystemBots));
 	const personalAssistants = yield* usageWhere(and(inMonth, byBots, byPersonalAssistants));
+	// SQLite knows no time zones, so each day's bounds in the viewer's are sent with the query.
+	const day = sql<string>`json_extract(day.value, '$.date')`;
 	const dayRows = yield* query((db) =>
 		db
 			.select({
-				date: sql<string>`to_char(${localStart}, 'YYYY-MM-DD')`,
+				date: day,
 				...reportColumns,
 			})
 			.from(modelRequest)
+			.innerJoin(
+				sql`json_each(${JSON.stringify(days)}) as day`,
+				sql`${modelRequest.startedAt} >= json_extract(day.value, '$.startsAt')
+					and ${modelRequest.startedAt} < json_extract(day.value, '$.endsAt')`,
+			)
 			.where(inMonth)
-			// By position: the time zone is a parameter, and the same expression
-			// written again would be a different one to Postgres.
-			.groupBy(sql`1`),
+			.groupBy(day),
 	);
 	const botRows = yield* query((db) =>
 		db
@@ -263,7 +252,7 @@ const loadMonth = Effect.fn("Usage.loadMonth")(function* (
 		month,
 		timeZone,
 		...(total ?? { ...noRequests, reportedUsd: 0, estimatedUsd: 0 }),
-		days: datesIn(month).map((date) => byDay.get(date) ?? { date, ...noRequests }),
+		days: days.map(({ date }) => byDay.get(date) ?? { date, ...noRequests }),
 		bots: mostExpensiveFirst(bots),
 		unknownBot: botRows.find((row) => row.botId === null)?.totals,
 		models: mostExpensiveFirst(models),
@@ -282,13 +271,29 @@ function mostExpensiveFirst<Row extends { usd: number; unknownCostRequests: numb
 
 const DAYS_IN_MONTH = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31] as const;
 
-/** Every date of `month`, as `YYYY-MM-DD`, first to last. */
-function datesIn(month: UsageMonth): string[] {
+/** A day of a month in a time zone: its date, and when it starts and ends there, in milliseconds since 1970. */
+interface Day {
+	readonly date: string;
+	readonly startsAt: number;
+	readonly endsAt: number;
+}
+
+/** Every day of `month` in `timeZone`, first to last. */
+function daysIn(month: UsageMonth, timeZone: string): Day[] {
 	const [year = 0, monthNumber = 1] = month.split("-").map(Number);
 	const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
-	const days = monthNumber === 2 && leap ? 29 : (DAYS_IN_MONTH[monthNumber - 1] ?? 30);
-	return Array.from(
-		{ length: days },
-		(_, index) => `${month}-${String(index + 1).padStart(2, "0")}`,
-	);
+	const length = monthNumber === 2 && leap ? 29 : (DAYS_IN_MONTH[monthNumber - 1] ?? 30);
+	// A day past the month's last is the next month's first.
+	const midnight = (day: number) =>
+		DateTime.toEpochMillis(
+			DateTime.makeZonedUnsafe(
+				{ year, month: monthNumber, day },
+				{ timeZone, adjustForTimeZone: true },
+			),
+		);
+	return Array.from({ length }, (_, index) => ({
+		date: `${month}-${String(index + 1).padStart(2, "0")}`,
+		startsAt: midnight(index + 1),
+		endsAt: midnight(index + 2),
+	}));
 }

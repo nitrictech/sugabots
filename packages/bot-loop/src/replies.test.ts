@@ -20,7 +20,7 @@ import {
 	turn,
 	workspace,
 } from "@sugabots/core/database/schema";
-import { closeDatabase, onDatabase, runOnPostgres } from "@sugabots/core/database/testing";
+import { closeDatabase, onDatabase, runOnDatabase } from "@sugabots/core/database/testing";
 import { asMember } from "@sugabots/core/operations/chats/testing";
 import { Models } from "@sugabots/core/providers/models/models";
 import { emptyRegistry, resolvedModel, streamed } from "@sugabots/core/providers/models/testing";
@@ -30,7 +30,7 @@ import { Cause, Context, Duration, Effect, Logger } from "effect";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import * as Steps from "./steps.ts";
 import {
-	botLoopOnPostgres,
+	botLoopOnDatabase,
 	controlledClock,
 	scriptedSteps,
 	storedReply,
@@ -40,14 +40,14 @@ import {
 } from "./testing.ts";
 
 /**
- * A turn's replies through the bot loop on Postgres: one model request a
+ * A turn's replies through the bot loop on SQLite: one model request a
  * step, what it streams and keeps, and what becomes of the turn when a
  * request fails or runs too long. The model stands in for the provider.
  */
-describe.skipIf(!process.env.DATABASE_URL)("a turn's replies, against Postgres", async () => {
+describe("a turn's replies", async () => {
 	const delivered: CommittedEvent[] = [];
 	let afterCommit: ((events: readonly CommittedEvent[]) => Promise<void>) | undefined;
-	const loop = await botLoopOnPostgres(delivered, async (events) => afterCommit?.(events));
+	const loop = await botLoopOnDatabase(delivered, async (events) => afterCommit?.(events));
 	const chatsAs = (memberId: string) => asMember(loop.call, memberId);
 	const testProvider = {
 		provider: DisplayName.fromRecord("Test provider"),
@@ -112,7 +112,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's replies, against Postgres",
 
 	it("counts a provider's thinking tokens once in the turn's usage", async () => {
 		const providerId = randomUUID();
-		const requests = await runOnPostgres(ModelRequests.make);
+		const requests = await runOnDatabase(ModelRequests.make);
 		const model = Models.fromParts({
 			modelProviders: {
 				resolve: () =>
@@ -217,7 +217,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's replies, against Postgres",
 			const projectId = await seedProject(workspaceId, { managers: [adminId], leadBotId: botId });
 			const inProject = await seedProjectChat(workspaceId, projectId, adminId);
 			const triggerMessageId = await seedMessage(inProject, { member: adminId });
-			await runOnPostgres(
+			await runOnDatabase(
 				Context.get(loop.services, Turns.Service).ask({
 					chatId: inProject,
 					botId,

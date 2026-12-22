@@ -31,7 +31,7 @@ import type { ActionForbidden, ResourceHidden } from "@sugabots/contracts/errors
 import type { DomainError, UserText } from "@sugabots/errors";
 import { and, eq, inArray, or, type SQLWrapper, sql } from "drizzle-orm";
 import { Cause, Context, Effect, Exit, Layer, Option } from "effect";
-import { afterCommit, query, serviceOperations, transaction } from "../../database/database.ts";
+import { query, serviceOperations, transaction } from "../../database/database.ts";
 import {
 	ACTIVE_TURN_STATUSES,
 	fileEditRequest,
@@ -40,6 +40,7 @@ import {
 	type toolCall,
 	turn,
 } from "../../database/schema.ts";
+import { among } from "../../database/sql.ts";
 import { Ids } from "../../ids/ids.ts";
 import type { CanDecide } from "../../proofs/can-decide.ts";
 import type { SignedInUser } from "../../proofs/signed-in-user.ts";
@@ -47,6 +48,7 @@ import type { CanInterrupt, CanSteer } from "../../proofs/turn-control.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { holdsRequest, Lanes, laneBusy, waitingSince } from "../../workflows/lanes.ts";
 import { makeControls } from "./controls.ts";
+import { namesJoinedTurn } from "./joins.ts";
 import { logTurnDefect, SYSTEM_TURN_INTERRUPTED } from "./lifecycle.ts";
 import { automationRequest, TURN_WORKFLOW, type TurnRequest } from "./requests.ts";
 import { TurnSignals } from "./signals.ts";
@@ -133,17 +135,14 @@ export const make = Effect.gen(function* () {
 				"stopTurns",
 				transaction(
 					Effect.gen(function* () {
+						// The cancellation and the signal commit together. The engine
+						// starts the waiting workflow only once this transaction commits.
 						const stillWaiting = yield* turns.cancelTurns(work);
-						const wake = Effect.forEach(stillWaiting, (id) => signals.cancel(id), {
+						if (work.kind === "chatDeletion")
+							yield* lanes.dropWaiting([work.chatId], [TURN_WORKFLOW]);
+						yield* Effect.forEach(stillWaiting, (executionId) => signals.cancel(executionId), {
 							discard: true,
 						});
-						if (work.kind === "chatDeletion") {
-							// Deletion erases the turns the cancel sweep would retry.
-							// Commit their signals with the deletion.
-							yield* lanes.dropWaiting([work.chatId], [TURN_WORKFLOW]);
-							return yield* wake;
-						}
-						yield* afterCommit(wake);
 						if (work.kind === "settlement")
 							yield* lanes.dropWaiting([work.runChatId], [TURN_WORKFLOW], automationRequest);
 					}),
@@ -316,9 +315,6 @@ export const controlsLayer = processLayer(Layer.effect(Controls, makeControls)).
 	Layer.provide(Layer.mergeAll(TurnStore.layer, ToolCallStore.layer)),
 );
 
-/** Re-sends cancels lost between their commit and their signal (see `resendLostCancels`). */
-export { cancelSweepLayer, resendLostCancels } from "./cancel-sweep.ts";
-
 /** Whether an automation's turns still have work in the chat's lanes. */
 export const automationBusyIn = (chatId: SQLWrapper) =>
 	holdsRequest(chatId, TURN_WORKFLOW, automationRequest);
@@ -350,8 +346,10 @@ export const editRequestsAnsweredBy = (turnId: string) =>
 					chatId: turn.chatId,
 					triggerMessageId: turn.triggerMessageId,
 					steers: turn.steers,
-					active: isActive,
-					steersRead: sql<string[] | null>`${turn.checkpoint} -> 'steersRead'`,
+					active: sql<boolean>`${isActive}`.mapWith(Boolean),
+					steersRead: sql<string[] | null>`${turn.checkpoint} -> 'steersRead'`.mapWith(
+						(steersRead: unknown): string[] => JSON.parse(String(steersRead)),
+					),
 				})
 				.from(turn)
 				.where(eq(turn.id, turnId)),
@@ -371,7 +369,6 @@ export const editRequestsForTrigger = (
 	triggerMessageId: string,
 	steers: readonly string[],
 ) => {
-	const joined = JSON.stringify([{ botId, triggerMessageId }]);
 	return query((db) =>
 		db
 			.select({ fileId: fileEditRequest.fileId, messageId: message.id })
@@ -382,8 +379,8 @@ export const editRequestsForTrigger = (
 					eq(message.chatId, chatId),
 					eq(fileEditRequest.botId, botId),
 					or(
-						inArray(message.id, [triggerMessageId, ...steers]),
-						sql`${message.joinedTurns} @> ${joined}::jsonb`,
+						among(message.id, [triggerMessageId, ...steers]),
+						namesJoinedTurn(message.joinedTurns, { botId, triggerMessageId }),
 					),
 				),
 			),

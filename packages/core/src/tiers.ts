@@ -2,7 +2,7 @@
  * Tiers: how long something lives once built, and the check that a longer-lived
  * thing does not depend on a shorter-lived one.
  *
- * - **process**: built once, at boot, and shared by every workspace.
+ * - **process**: built once per runtime, shared across requests to that object.
  * - **workspace**: built once per workspace. Kept empty on purpose: services
  *   take the workspace as an argument instead, so none can be built for the
  *   first workspace that asks and then lent to every other.

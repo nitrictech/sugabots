@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { automation } from "../database/schema.ts";
-import { closeDatabase, onDatabase, runOnPostgres } from "../database/testing.ts";
+import { closeDatabase, onDatabase, runOnDatabase } from "../database/testing.ts";
 import {
 	seedAutomation,
 	seedBot,
@@ -26,7 +26,7 @@ describe("SystemWorkAuthentication", () => {
 	let chatId: string;
 
 	beforeAll(async () => {
-		auth = await runOnPostgres(
+		auth = await runOnDatabase(
 			Effect.provide(SystemWorkAuthentication.Service, SystemWorkAuthentication.layer),
 		);
 		workspaceId = await seedWorkspace();
@@ -43,13 +43,13 @@ describe("SystemWorkAuthentication", () => {
 	const refused = (
 		work: Effect.Effect<unknown, SystemWorkAuthentication.StoredWorkGone>,
 		kind: string,
-	) => expect(runOnPostgres(work)).rejects.toMatchObject({ _tag: "StoredWorkGone", work: kind });
+	) => expect(runOnDatabase(work)).rejects.toMatchObject({ _tag: "StoredWorkGone", work: kind });
 
 	describe("a compaction", () => {
 		it("reaches the chat its request names, when the request's message is that bot's there", async () => {
 			const reply = await seedMessage(chatId, { bot: leadId });
 
-			const principal = await runOnPostgres(
+			const principal = await runOnDatabase(
 				auth.compaction({ chatId, botId: leadId, sourceMessageId: reply }),
 			);
 
@@ -82,7 +82,7 @@ describe("SystemWorkAuthentication", () => {
 		it("reaches the computer it names, in its project", async () => {
 			const computerId = await seedComputer(workspaceId, projectId);
 
-			const principal = await runOnPostgres(auth.computerSleep(computerId));
+			const principal = await runOnDatabase(auth.computerSleep(computerId));
 
 			expect(principal.work).toEqual({
 				kind: "computerSleep",
@@ -101,7 +101,7 @@ describe("SystemWorkAuthentication", () => {
 			const automationId = await seedAutomation(workspaceId, projectId);
 			const triggerId = await seedRoutine(automationId, workspaceId, -60);
 
-			const principal = await runOnPostgres(auth.dueRoutine(triggerId));
+			const principal = await runOnDatabase(auth.dueRoutine(triggerId));
 
 			expect(principal.work).toEqual({
 				kind: "dueRoutine",
@@ -142,7 +142,7 @@ describe("SystemWorkAuthentication", () => {
 					.where(eq(automation.id, automationId)),
 			);
 
-			const principal = await runOnPostgres(auth.pauseAfterFailures(automationId));
+			const principal = await runOnDatabase(auth.pauseAfterFailures(automationId));
 
 			expect(principal.work).toEqual({
 				kind: "pauseAfterFailures",

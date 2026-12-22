@@ -31,7 +31,7 @@ import {
 	projectMember,
 	searchProvider,
 } from "../database/schema.ts";
-import { closeDatabase, onDatabase, runOnPostgres } from "../database/testing.ts";
+import { closeDatabase, onDatabase, runOnDatabase } from "../database/testing.ts";
 import { Files } from "../files/files.ts";
 import type { Principal } from "../principal.ts";
 import {
@@ -272,7 +272,7 @@ const fresh = {
 	/** A file Pub wrote, with its content stored. */
 	writtenFile: async (fixture: Fixture) => {
 		const chatId = await fresh.chat(fixture);
-		const written = await runOnPostgres(
+		const written = await runOnDatabase(
 			Files.seedWrittenFile(
 				{ botId: fixture.a.pub.id, chatId },
 				{ kind: "markdown", title: "Notes", content: "# Notes" },
@@ -282,7 +282,7 @@ const fresh = {
 	},
 	/** A deck Pub wrote, with its content stored. */
 	deck: async (fixture: Fixture) => {
-		const written = await runOnPostgres(
+		const written = await runOnDatabase(
 			Files.seedWrittenFile(
 				{ botId: fixture.a.pub.id, chatId: await fresh.chat(fixture) },
 				{

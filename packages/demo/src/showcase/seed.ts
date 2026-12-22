@@ -1,4 +1,3 @@
-import { NodeRuntime } from "@effect/platform-node";
 import type {
 	BotColor,
 	BotEyes,
@@ -7,16 +6,15 @@ import type {
 	NewAutomation,
 	ProjectColor,
 } from "@sugabots/contracts";
+import { handleFromName } from "@sugabots/contracts";
 import { API_BASE_PATH } from "@sugabots/contracts/http";
 import { SessionAuthentication } from "@sugabots/core/authentication/session";
-import { BlobStore } from "@sugabots/core/blob-store/blob-store";
 import { ProjectAutomations } from "@sugabots/core/chats/automations/project-automations";
 import { AutomationRuns } from "@sugabots/core/chats/automations/runs";
 import { AutomationSettlement } from "@sugabots/core/chats/automations/settlement";
 import { ChatEvents } from "@sugabots/core/chats/chat-events";
 import { ComputerSignIn } from "@sugabots/core/computers/computer-sign-in";
-import { layer as databaseLayer, query, transaction } from "@sugabots/core/database/database";
-import { EventOutbox } from "@sugabots/core/database/events/outbox";
+import { query, transaction } from "@sugabots/core/database/database";
 import {
 	automationTrigger,
 	bot as botTable,
@@ -25,32 +23,27 @@ import {
 	project,
 	providerModel,
 	user,
-	workspace,
 	workspaceDefaultModel,
 } from "@sugabots/core/database/schema";
-import { Email } from "@sugabots/core/email/email";
-import { Ids } from "@sugabots/core/ids/ids";
 import { automationsOperations } from "@sugabots/core/operations/automations/index";
 import type { UserSession } from "@sugabots/core/principal";
 import { ModelProviderStore } from "@sugabots/core/providers/model-providers/model-provider-store";
-import { Egress } from "@sugabots/core/providers/network/egress";
 import { SearchProviderStore } from "@sugabots/core/providers/search-providers/search-provider-store";
-import { Secrets } from "@sugabots/core/secrets/secrets";
 import { ServerSettings } from "@sugabots/core/server-settings/server-settings";
 import { unimplemented } from "@sugabots/core/testing";
-import { processLayer } from "@sugabots/core/tiers";
 import { BotStore } from "@sugabots/core/workspaces/bots/bot-store";
 import { StarterBots } from "@sugabots/core/workspaces/bots/starter-bots";
 import { Membership } from "@sugabots/core/workspaces/membership/membership";
-import { lockMemberPins } from "@sugabots/core/workspaces/pins";
+import { pinsForMember } from "@sugabots/core/workspaces/pins";
 import { defaultProjectOf } from "@sugabots/core/workspaces/projects/project-reads";
 import { ProjectStore } from "@sugabots/core/workspaces/projects/project-store";
 import { WorkspaceSetup } from "@sugabots/core/workspaces/workspace-setup/workspace-setup";
 import { userText } from "@sugabots/errors";
 import { Authentication } from "@sugabots/server/auth/authentication";
 import { and, eq, isNotNull, isNull } from "drizzle-orm";
-import { Effect, Layer, Schema } from "effect";
-import { ensureAccount, seedAccountsLayer } from "../accounts.ts";
+import { Console, Effect, Layer, Schema } from "effect";
+import { ensureAccount, seedAuthenticationLayer } from "../accounts.ts";
+import { ensureWorkspace, type Handoff, principalOf, type SignedIn } from "../handoff.ts";
 import {
 	type AutomationRun,
 	type BotChatScene,
@@ -65,7 +58,7 @@ import { QUEUE_REPORT, QUEUE_REPORT_TITLE } from "./queue-report.ts";
 /**
  * Showcase seed: Fieldnote, a small company with the members, projects and
  * bots the website's screenshots and demo video show. Run it with
- * `bun run db:seed:showcase`, against a migrated database.
+ * `command(["showcase"])` (see `command.ts`).
  *
  * Everyone signs in with `PASSWORD`, and has an Unsplash portrait for a face.
  * Anita owns the workspace; sign in as her.
@@ -1181,7 +1174,37 @@ const CONNECTORS: readonly SeedConnector[] = [
 	},
 ];
 
-const seed = Effect.gen(function* () {
+/** What a workspace is made with, and a member let in with: providers and Personal Assistants. */
+const workspaceStores = Layer.mergeAll(
+	ProjectStore.layer,
+	BotStore.layer,
+	ModelProviderStore.layer,
+	StarterBots.layer,
+	SearchProviderStore.layer,
+	// The seed defines automations and never runs one, which is all these are for.
+	ProjectAutomations.layer.pipe(
+		Layer.provide([
+			unimplemented(AutomationRuns.Service, {}),
+			unimplemented(AutomationSettlement.Service, {}),
+			unimplemented(ChatEvents.Service, {}),
+		]),
+	),
+).pipe(
+	// Leaving and deleting go through the bots' computers; the seed never makes one.
+	Layer.provideMerge(ComputerSignIn.none),
+);
+
+interface Seeded {
+	readonly members: Record<MemberKey, string>;
+	readonly owner: SignedIn;
+}
+
+/**
+ * The showcase seed's part in the directory: everyone's account and face,
+ * the workspace Anita owns, and Anita signed in, for what she makes through
+ * the app's own operations.
+ */
+export const showcaseAccounts = Effect.gen(function* () {
 	const serverSettings = yield* ServerSettings.Service;
 	if (serverSettings.isProduction) {
 		return yield* Effect.die(new Error("The showcase seed cannot run in production."));
@@ -1201,103 +1224,110 @@ const seed = Effect.gen(function* () {
 			}),
 	).pipe(Effect.map((entries) => Object.fromEntries(entries) as Record<MemberKey, string>));
 
-	const workspaceId = yield* ensureWorkspace(members[OWNER]);
-	yield* WorkspaceSetup.recordSetUp(workspaceId);
-	yield* Effect.forEach(
-		(Object.keys(MEMBERS) as MemberKey[]).filter((key) => key !== OWNER),
-		(key) => joinWorkspace({ workspaceId, memberId: members[key] }),
-		{ discard: true },
-	);
-
-	yield* ensureProviders(workspaceId, members[OWNER]);
-	const offered = yield* offeredModels(workspaceId);
-	const botIds = yield* Effect.forEach(BOTS, (bot) =>
-		Effect.map(
-			ensureBot({
-				workspaceId,
-				createdById: members[OWNER],
-				bot,
-				model: chooseModel(bot, offered),
-			}),
-			(id) => [bot.name, id] as const,
-		),
-	).pipe(Effect.map((entries) => new Map(entries)));
-	const projectIds = yield* ensureProjects(workspaceId, members, botIds);
-	yield* placeBots({ workspaceId, members, projectIds, botIds });
-
-	const owner = yield* signInOwner;
-	yield* Effect.forEach(
-		AUTOMATIONS,
-		({ bot, automation }) => {
-			const botId = botIds.get(bot);
-			return botId
-				? ensureAutomation(owner, { botId, automation })
-				: Effect.die(new Error(`No bot is named ${bot}`));
-		},
-		{ discard: true },
-	);
-	yield* holdScheduledAutomations(workspaceId);
-
-	yield* ensureConnectors({
-		workspaceId,
-		projectIds,
-		createdById: members[OWNER],
-		connectors: CONNECTORS,
+	// Made the way the app makes one, so it has its system bots, built-in providers and the owner's Personal Assistant.
+	const workspaceId = yield* ensureWorkspace(members[OWNER], {
+		...WORKSPACE,
 	});
-	const chats = yield* ensureChats(
-		{
-			workspaceId,
-			members,
-			projectIds,
-			botIds,
-			botModels: new Map(BOTS.map((bot) => [bot.name, chooseModel(bot, offered)])),
-		},
-		{ projectChats: PROJECT_CHATS, botChats: BOT_CHATS, runs: AUTOMATION_RUNS },
-	);
-
-	const ledgerRows = yield* fillLedger({ workspaceId, botIds });
-
-	console.log(`workspace ${WORKSPACE.slug}, owned by ${MEMBERS[OWNER].email}`);
-	console.log(
-		`members: ${Object.values(MEMBERS)
-			.map((member) => member.email)
-			.join(", ")} (password: ${PASSWORD})`,
-	);
-	console.log(
-		offered.length === 0
-			? "The workspace offers no models yet: connect providers in Settings, then run this again."
-			: `bots on: ${BOTS.map((bot) => `${bot.name} → ${chooseModel(bot, offered)}`).join(", ")}`,
-	);
-	console.log(
-		chats === 0
-			? "chats already there"
-			: `chats: ${chats} projects' chats, bots' chats and automation runs written`,
-	);
-	console.log(
-		ledgerRows === 0
-			? "usage history already there"
-			: `usage history: ${ledgerRows} model requests over ${LEDGER_DAYS} days`,
-	);
-});
-
-/** Made the way the app makes one, so it has its system bots, built-in providers and the owner's Personal Assistant. */
-const ensureWorkspace = (ownerId: string) =>
-	Membership.createWorkspace(ownerId, WORKSPACE).pipe(
-		Effect.map((created) => created.id),
-		Effect.catchTag("SlugTaken", () =>
-			Effect.flatMap(
-				query((db) =>
-					db.select({ id: workspace.id }).from(workspace).where(eq(workspace.slug, WORKSPACE.slug)),
-				),
-				([row]) =>
-					row ? Effect.succeed(row.id) : Effect.die(new Error("The workspace is missing")),
-			),
+	const owner = yield* signInOwner;
+	const handoff: Handoff<Seeded> = {
+		workspaceId,
+		members: (Object.keys(MEMBERS) as MemberKey[])
+			.filter((key) => key !== OWNER)
+			.map((key) => members[key]),
+		input: { members, owner },
+	};
+	return handoff;
+}).pipe(
+	Effect.provide(
+		Layer.mergeAll(workspaceStores, SessionAuthentication.layer).pipe(
+			Layer.provideMerge(seedAuthenticationLayer),
 		),
-	);
+	),
+	Effect.scoped,
+);
 
-/** As an accepted invitation lets a teammate in, with their Personal Assistant. */
-const joinWorkspace = (input: { workspaceId: string; memberId: string }) =>
-	Membership.join(input.workspaceId, input.memberId, "editor");
+/** The showcase seed's part in the workspace's database: everything else. */
+export const showcaseWorkspace = ({ workspaceId, input }: Handoff<Seeded>) =>
+	Effect.gen(function* () {
+		const { members } = input;
+		yield* WorkspaceSetup.recordSetUp(workspaceId);
+		// As an accepted invitation lets a teammate in, with their Personal Assistant.
+		yield* Effect.forEach(
+			(Object.keys(MEMBERS) as MemberKey[]).filter((key) => key !== OWNER),
+			(key) => Membership.join(workspaceId, members[key], "editor"),
+			{ discard: true },
+		);
+
+		yield* ensureProviders(workspaceId, members[OWNER]);
+		const offered = yield* offeredModels(workspaceId);
+		const botIds = yield* Effect.forEach(BOTS, (bot) =>
+			Effect.map(
+				ensureBot({
+					workspaceId,
+					createdById: members[OWNER],
+					bot,
+					model: chooseModel(bot, offered),
+				}),
+				(id) => [bot.name, id] as const,
+			),
+		).pipe(Effect.map((entries) => new Map(entries)));
+		const projectIds = yield* ensureProjects(workspaceId, members, botIds);
+		yield* placeBots({ workspaceId, members, projectIds, botIds });
+
+		const owner = yield* principalOf(input.owner);
+		yield* Effect.forEach(
+			AUTOMATIONS,
+			({ bot, automation }) => {
+				const botId = botIds.get(bot);
+				return botId
+					? ensureAutomation(owner, { botId, automation })
+					: Effect.die(new Error(`No bot is named ${bot}`));
+			},
+			{ discard: true },
+		);
+		yield* holdScheduledAutomations(workspaceId);
+
+		yield* ensureConnectors({
+			workspaceId,
+			projectIds,
+			createdById: members[OWNER],
+			connectors: CONNECTORS,
+		});
+		const chats = yield* ensureChats(
+			{
+				workspaceId,
+				members,
+				projectIds,
+				botIds,
+				botModels: new Map(BOTS.map((bot) => [bot.name, chooseModel(bot, offered)])),
+			},
+			{ projectChats: PROJECT_CHATS, botChats: BOT_CHATS, runs: AUTOMATION_RUNS },
+		);
+
+		const ledgerRows = yield* fillLedger({ workspaceId, botIds });
+
+		yield* Console.log(`workspace ${WORKSPACE.slug}, owned by ${MEMBERS[OWNER].email}`);
+		yield* Console.log(
+			`members: ${Object.values(MEMBERS)
+				.map((member) => member.email)
+				.join(", ")} (password: ${PASSWORD})`,
+		);
+		yield* Console.log(
+			offered.length === 0
+				? "The workspace offers no models yet: connect providers in Settings, then run this again."
+				: `bots on: ${BOTS.map((bot) => `${bot.name} → ${chooseModel(bot, offered)}`).join(", ")}`,
+		);
+		yield* Console.log(
+			chats === 0
+				? "chats already there"
+				: `chats: ${chats} projects' chats, bots' chats and automation runs written`,
+		);
+		yield* Console.log(
+			ledgerRows === 0
+				? "usage history already there"
+				: `usage history: ${ledgerRows} model requests over ${LEDGER_DAYS} days`,
+		);
+	}).pipe(Effect.provide(workspaceStores), Effect.scoped);
 
 /** The projects with their members, by key, each led by the first of its bots. */
 const ensureProjects = (
@@ -1375,7 +1405,7 @@ const placeBots = (input: {
 				(member) =>
 					transaction(
 						Effect.gen(function* () {
-							const pins = yield* lockMemberPins(input.workspaceId, input.members[member]);
+							const pins = yield* pinsForMember(input.workspaceId, input.members[member]);
 							yield* pins.setBot(botId, true);
 						}),
 					).pipe(Effect.orDie),
@@ -1467,6 +1497,7 @@ const ensureBot = (input: {
 				createdById: input.createdById,
 				bot: {
 					name: bot.name,
+					handle: handleFromName(bot.name),
 					visibility: bot.project === "personal" ? "personal" : "public",
 					color: bot.color,
 					eyes: bot.eyes,
@@ -1487,7 +1518,14 @@ const ensureBot = (input: {
 			db
 				.select({ id: botTable.id })
 				.from(botTable)
-				.where(and(eq(botTable.workspaceId, input.workspaceId), eq(botTable.name, bot.name))),
+				.where(
+					and(
+						eq(botTable.workspaceId, input.workspaceId),
+						eq(botTable.createdById, input.createdById),
+						eq(botTable.name, bot.name),
+						eq(botTable.deleted, false),
+					),
+				),
 		);
 		if (!existing) return yield* Effect.die(new Error(`${bot.name} was not made`));
 		yield* bots.update(input.workspaceId, existing.id, { model: input.model }).pipe(Effect.orDie);
@@ -1513,11 +1551,15 @@ const signInOwner = Effect.gen(function* () {
 	const { token } = yield* Schema.decodeUnknownEffect(Schema.Struct({ token: Schema.String }))(
 		body,
 	);
-	return yield* sessions.authenticate(new Headers({ authorization: `Bearer ${token}` })).pipe(
-		Effect.provideService(SessionAuthentication.Cookies, {
-			read: () => Effect.succeed(undefined),
-		}),
-	);
+	const principal = yield* sessions
+		.authenticate(new Headers({ authorization: `Bearer ${token}` }))
+		.pipe(
+			Effect.provideService(SessionAuthentication.Cookies, {
+				read: () => Effect.succeed(undefined),
+			}),
+		);
+	const signedIn: SignedIn = { userId: principal.userId, session: principal.session };
+	return signedIn;
 }).pipe(Effect.orDie);
 
 const ensureAutomation = (
@@ -1589,7 +1631,8 @@ const WEEKEND_SHARE = 0.25;
 const MILLISECONDS_PER_DAY = 86_400_000;
 const WORKDAY_START_HOUR = 8;
 const WORKDAY_HOURS = 10;
-const LEDGER_INSERT_BATCH = 500;
+/** Rows per insert: each binds its 17 values, under the 100 a statement takes. */
+const LEDGER_INSERT_BATCH = 5;
 
 /**
  * Six weeks of the bots' model requests, quieter at weekends, so the Usage
@@ -1693,48 +1736,3 @@ function seededRandom(seed: number): () => number {
 		return ((mixed ^ (mixed >>> 14)) >>> 0) / 4_294_967_296;
 	};
 }
-
-seed.pipe(
-	Effect.scoped,
-	Effect.provide(
-		Layer.mergeAll(
-			Authentication.layer,
-			SessionAuthentication.layer,
-			ProjectStore.layer,
-			BotStore.layer,
-			ModelProviderStore.layer,
-			// What a workspace is made with, and a member let in with: providers and Personal Assistants.
-			StarterBots.layer,
-			SearchProviderStore.layer,
-			// The seed defines automations and never runs one, which is all these are for.
-			ProjectAutomations.layer.pipe(
-				Layer.provide([
-					unimplemented(AutomationRuns.Service, {}),
-					unimplemented(AutomationSettlement.Service, {}),
-					unimplemented(ChatEvents.Service, {}),
-				]),
-			),
-		).pipe(
-			Layer.provideMerge(
-				Layer.mergeAll(
-					Secrets.layer,
-					// Leaving and deleting go through the bots' computers; the seed never makes one.
-					Egress.layer,
-					ComputerSignIn.none,
-					seedAccountsLayer,
-					// No server runs, so no stream follows a session to hear it end.
-					Layer.succeed(EventOutbox.Service, { publish: () => Effect.void }).pipe(processLayer),
-					BlobStore.layer,
-					Layer.succeed(Email.Service, Email.Service.of({ send: () => Effect.void })).pipe(
-						processLayer,
-					),
-				).pipe(
-					Layer.provideMerge(Ids.layer),
-					Layer.provideMerge(ServerSettings.layer),
-					Layer.provideMerge(databaseLayer),
-				),
-			),
-		),
-	),
-	NodeRuntime.runMain,
-);

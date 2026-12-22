@@ -88,21 +88,21 @@ export const loadFloorScope = Effect.fn("Floor.loadFloorScope")(function* (
 				coalesce(${automationRun.botId}, ${automation.targetBotId}, ${project.leadBotId})
 			`,
 			projectBots: sql<FloorInput["projectBots"]>`(
-				select coalesce(json_agg(json_build_object('id', ${bot.id}, 'handle', ${bot.handle}, 'hasModel', ${bot.model} is not null)), '[]'::json)
+				select json_group_array(json_object('id', ${bot.id}, 'handle', ${bot.handle}, 'hasModel', json(iif(${bot.model} is not null,'true','false'))))
 				from ${bot}
 				where ${inProject(placedChat.projectId)} and not ${bot.deleted}
-			)`,
+			)`.mapWith((value: unknown) => JSON.parse(String(value))),
 			// Not only those who reach the project: members who left it stay in its
 			// chats, and can still be mentioned there.
 			membersNames: sql<string[]>`(
-				select coalesce(json_agg(${user.name}), '[]'::json)
+				select json_group_array(${user.name})
 				from ${user}
 				where ${user.id} in (
 					${membersReachingProject(placedChat.projectId)}
 					union
 					select ${chatParticipant.memberId} from ${chatParticipant} where ${chatParticipant.chatId} = ${placedChat.id}
 				)
-			)`,
+			)`.mapWith((value: unknown) => JSON.parse(String(value))),
 		})
 		.from(placedChat)
 		.leftJoin(project, eq(project.id, placedChat.projectId))
@@ -148,10 +148,10 @@ export const loadRepliedTurn = Effect.fn("Floor.loadRepliedTurn")(function* (
 			triggerMessageId: turn.triggerMessageId,
 			chatKind: placedChat.kind,
 			modelledBots: sql<Array<{ id: string; handle: string }>>`(
-				select coalesce(json_agg(json_build_object('id', ${bot.id}, 'handle', ${bot.handle})), '[]'::json)
+				select json_group_array(json_object('id', ${bot.id}, 'handle', ${bot.handle}))
 				from ${bot}
 				where ${inProject(placedChat.projectId)} and ${hasWorkspaceAccess(bot.workspaceId, bot.model)}
-			)`,
+			)`.mapWith((value: unknown) => JSON.parse(String(value))),
 		})
 		.from(turn)
 		.innerJoin(placedChat, eq(placedChat.id, turn.chatId))

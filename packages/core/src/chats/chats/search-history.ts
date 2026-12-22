@@ -6,8 +6,8 @@ import {
 	asc,
 	desc,
 	eq,
+	exists,
 	gte,
-	ilike,
 	inArray,
 	lt,
 	ne,
@@ -16,9 +16,8 @@ import {
 	type SQLWrapper,
 	sql,
 } from "drizzle-orm";
-import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { DateTime, Effect } from "effect";
-import { type Database, type Executor, query } from "../../database/database.ts";
+import { type Database, type Executor, type QueryFailure, query } from "../../database/database.ts";
 import {
 	bot,
 	chatCompaction,
@@ -28,7 +27,7 @@ import {
 	placedChat,
 	user,
 } from "../../database/schema.ts";
-import { among, escapeLike } from "../../database/sql.ts";
+import { among, escapeLike, outerColumn } from "../../database/sql.ts";
 import type { Approved } from "../../proofs/approved.ts";
 import type { ReachSet } from "../../proofs/reach-set.ts";
 import type { ReachesChat } from "../../proofs/reaches-chat.ts";
@@ -82,7 +81,7 @@ export const searchHistory = Effect.fn("ChatHistory.searchHistory")(function* <P
 	const historyLimit = searchesCurrentChat
 		? outsideTurnPrompt(message, turnBot.chat, current?.keptFrom)
 		: undefined;
-	const matching = words ? wordMatch(words, scope.kind) : undefined;
+	const match = words ? wordMatch(words, scope.kind) : undefined;
 	const complete = sql`${message.status} = 'complete'`;
 	const eligibleChat =
 		scope.kind === "all"
@@ -91,9 +90,9 @@ export const searchHistory = Effect.fn("ChatHistory.searchHistory")(function* <P
 					scope.reach.reachesChat(placedChat),
 				)
 			: eq(placedChat.id, scope.reach.chat.value);
-	// PostgreSQL can use the actual chat IDs to estimate each match branch's scan.
+	// Read first, so each match branch reads only these chats' messages.
 	const reachedChats =
-		scope.kind === "all" && matching
+		scope.kind === "all" && match
 			? yield* query((db) => db.select({ id: placedChat.id }).from(placedChat).where(eligibleChat))
 			: undefined;
 	if (reachedChats?.length === 0) return { messages: [], more: false };
@@ -103,6 +102,15 @@ export const searchHistory = Effect.fn("ChatHistory.searchHistory")(function* <P
 				reachedChats.map(({ id }) => id),
 			)
 		: undefined;
+	const matching =
+		match &&
+		(yield* query((db) =>
+			messageMatching(
+				db,
+				match,
+				scope.kind === "all" ? inReachedChat : eq(message.chatId, scope.reach.chat.value),
+			),
+		));
 	const eligibleMessage = and(
 		inReachedChat,
 		complete,
@@ -118,10 +126,11 @@ export const searchHistory = Effect.fn("ChatHistory.searchHistory")(function* <P
 			.leftJoin(bot, eq(bot.id, message.authorBotId))
 			.$dynamic();
 		const matchingMessage =
+			match &&
 			matching &&
-			(inReachedChat && matching.fileName
-				? inArray(message.id, matchAcrossChats(db, matching, eligibleMessage))
-				: matchInChat(db, matching));
+			(inReachedChat && match.fileName
+				? inArray(message.id, matchAcrossChats(db, match, matching.text, eligibleMessage))
+				: matchInChat(db, match, matching.text));
 		const selected = inReachedChat
 			? selection.where(and(eligibleMessage, matchingMessage))
 			: selection
@@ -130,7 +139,7 @@ export const searchHistory = Effect.fn("ChatHistory.searchHistory")(function* <P
 		return selected
 			.orderBy(
 				...(matching
-					? [...matching.best, desc(message.createdAt)]
+					? [...matching.best, desc(message.createdAt), desc(messageRowId)]
 					: [asc(message.createdAt), asc(message.id)]),
 			)
 			.limit(HISTORY_SEARCH_MAX_MATCHES + 1);
@@ -174,13 +183,13 @@ export const searchHistory = Effect.fn("ChatHistory.searchHistory")(function* <P
  * again could hand the turn what was posted for one after it.
  */
 export function outsideTurnPrompt(
-	row: { readonly chatId: AnyPgColumn; readonly createdAt: SQLWrapper },
+	row: { readonly chatId: SQLWrapper; readonly createdAt: SQLWrapper },
 	chatId: string,
 	keptFrom: Date | null | undefined,
 ) {
 	return or(
 		ne(row.chatId, chatId),
-		keptFrom ? sql<boolean>`${row.createdAt} < ${keptFrom.toISOString()}::timestamptz` : undefined,
+		keptFrom ? sql<boolean>`${row.createdAt} < ${keptFrom.getTime()}` : undefined,
 	);
 }
 
@@ -207,84 +216,298 @@ function toHistoryMatch(
 }
 
 /**
- * Which messages match `words`, and how to put the best first. Each word is
- * looked for as written (see `searchTerms`): nothing is search syntax, so `OR`
- * and a leading `-` are words like any other. Three ways, any of which will do:
+ * Which messages match `words`. Each word is looked for as written (see
+ * `searchTerms`): nothing is search syntax, so `OR` and a leading `-` are
+ * words like any other. Two ways, either of which will do:
  *
- * - English full-text, stemmed, so "hotels" finds "hotel".
- * - Full-text without stemming or stop words, so a word the English rules
- *   drop or change (German "was", a French plural) still matches as written.
+ * - Full-text, stemmed and without stop words, so "hotels" finds "hotel" and a
+ *   word English rules would drop (German "was") still matches as written.
  * - Every word as a substring, including words inside unsegmented text.
  *   Across chats, at least one word must be long enough for a substring search.
  *
- * Full-text matches come first, ranked by the better of their two scores;
- * substring-only matches follow. Each expression is the one its index on
- * `message.content` is built on, so the indexes are used. The workspace
- * search matches messages the same way.
+ * Each is looked up in its own full-text index of `message.content`
+ * (`message_search` and `message_search_trigram`), which hold every complete
+ * message. `messageMatching` says how a search reads them, and how it puts
+ * the best first. The workspace search matches messages the same way.
  */
 export function wordMatch(words: string, scope: "chat" | "all") {
 	const terms = searchTerms(words);
-	const plain = terms.join(" ");
 	const longTerms = terms.filter((term) => term.length >= MIN_CROSS_CHAT_SUBSTRING_CHARACTERS);
 	const shortTerms = terms.filter((term) => term.length < MIN_CROSS_CHAT_SUBSTRING_CHARACTERS);
-	const fileName = and(...terms.map((term) => ilike(chatFile.name, `%${escapeLike(term)}%`)));
-	const inText = (content: SQLWrapper) => {
-		const english = sql`to_tsvector('english', ${content}) @@ plainto_tsquery('english', ${plain})`;
-		const simple = sql`to_tsvector('simple', ${content}) @@ plainto_tsquery('simple', ${plain})`;
-		const contains = (term: string) => ilike(content, `%${escapeLike(term)}%`);
-		const shortWords = and(...shortTerms.map(contains));
-		const longWords = and(...longTerms.map(contains));
-		// Require short identifiers even when English drops them as stop words, as it does for "IT".
-		const text =
-			scope === "chat" && !longWords && shortWords
-				? shortWords
-				: and(shortWords, or(longWords, english, simple));
-		return {
-			text,
-			fullText: sql<boolean>`(${english}) or (${simple})`,
-			rank: sql<number>`greatest(
-				ts_rank(to_tsvector('english', ${content}), plainto_tsquery('english', ${plain})),
-				ts_rank(to_tsvector('simple', ${content}), plainto_tsquery('simple', ${plain}))
-			)`,
-		};
-	};
-	const { text, fullText, rank } = inText(message.content);
+	const fullTextWords = terms.flatMap(wordsOf);
 	return {
+		scope,
+		shortTerms,
 		longTerms,
-		inText,
-		text,
-		fileName,
-		fullText,
-		rank,
-		best: [desc(fullText), desc(rank)],
+		/** The words a full-text match needs, each of which `fullTextQuery` makes one phrase. */
+		fullTextWords,
+		/** The `message_search` query for the words; none when no word is left. */
+		wordsQuery: fullTextQuery(fullTextWords),
+		/** The `message_search_trigram` query, which finds substrings of three characters or more, ignoring case. */
+		substringsQuery: fullTextQuery(longTerms),
+		fileName: holdsEvery(chatFile.name, terms),
 	};
 }
 
-function matchInChat(db: Executor, match: ReturnType<typeof wordMatch>) {
-	if (!match.fileName) return match.text;
+export type WordMatch = ReturnType<typeof wordMatch>;
+
+/** How a search reads which of the messages it searches match its words. */
+export interface MessageMatching {
+	/** SQL for "the message matches": as words, or as substrings, and holds every short word. */
+	readonly text: SQL<boolean>;
+	/** SQL for "the message matches as words", which puts it before substring-only matches. */
+	readonly fullText: SQL<boolean>;
+	/**
+	 * SQL for how often the words occur in a message, however long it is, for
+	 * one that matches as words; 0 for any other. BM25 would put short messages
+	 * first, and equal matches are meant to fall back to the newest. Each row
+	 * it is read for costs a full-text lookup, so read it for few.
+	 */
+	readonly rank: SQL<number>;
+	/**
+	 * What to order by first, best first: matches as words, the most
+	 * occurrences first. It reads the rank only of matches as words.
+	 */
+	readonly best: readonly SQL[];
+}
+
+/**
+ * How to read which of the messages `searched` selects match `match`, the
+ * cheaper way for them: look each of them up in the indexes, or read what
+ * the indexes match and keep those among them. A lookup costs over ten times
+ * reading a match, but the indexes also cover chats outside the search, so their
+ * matches are read only when there are at most `INDEX_MATCHES_PER_MESSAGE`
+ * for each message searched. Either way, what matches is the same.
+ */
+export const messageMatching = (
+	db: Executor,
+	match: WordMatch,
+	searched: SQL | undefined,
+): Effect.Effect<MessageMatching, QueryFailure> =>
+	Effect.map(readsIndexMatches(db, match, searched), (fromIndex) =>
+		fromIndex ? matchingFromIndexes(match) : matchingEachMessage(match),
+	);
+
+/**
+ * Whether the indexes match few enough messages for `searched` to read them
+ * all (see `messageMatching`). The matches are counted first, so the messages
+ * searched are counted only as far as they need to be: one, for a rare word.
+ */
+const readsIndexMatches = (db: Executor, match: WordMatch, searched: SQL | undefined) =>
+	Effect.gen(function* () {
+		const queries = [
+			...(match.wordsQuery ? [{ index: "message_search", query: match.wordsQuery }] : []),
+			...(match.substringsQuery
+				? [{ index: "message_search_trigram", query: match.substringsQuery }]
+				: []),
+		] as const;
+		if (queries.length === 0) return false;
+		let matches = 0;
+		for (const { index, query: matchQuery } of queries) {
+			const [counted] = yield* db.all<{ matches: number }>(
+				sql`select count(*) as matches from (
+					select 1 from ${sql.identifier(index)}
+					where ${sql.identifier(index)} match ${matchQuery}
+					limit ${INDEX_MATCHES_READ - matches + 1}
+				)`,
+			);
+			matches += counted?.matches ?? 0;
+			if (matches > INDEX_MATCHES_READ) return false;
+		}
+		if (matches === 0) return true;
+		const messagesNeeded = Math.ceil(matches / INDEX_MATCHES_PER_MESSAGE);
+		const [searchedCount] = yield* db.all<{ messages: number }>(
+			sql`select count(*) as messages from (
+				select 1 from ${message} where ${searched ?? sql`1`} limit ${messagesNeeded}
+			)`,
+		);
+		return (searchedCount?.messages ?? 0) >= messagesNeeded;
+	});
+
+/** Each message searched looked up in the indexes, by its own row of each. */
+function matchingEachMessage(match: WordMatch): MessageMatching {
+	const fullText = (
+		match.wordsQuery ? indexedMatch("message_search", match.wordsQuery) : sql<boolean>`0`
+	).mapWith(Boolean);
+	const longWords = match.substringsQuery
+		? indexedMatch("message_search_trigram", match.substringsQuery)
+		: undefined;
+	// Words first: SQLite stops at the first that holds, and a trigram lookup costs more.
+	return withRank(match, fullText, and(shortWordsIn(match), or(fullText, longWords)));
+}
+
+/** What each index matches read once, and the messages searched kept by being among them. */
+function matchingFromIndexes(match: WordMatch): MessageMatching {
+	const indexed = (rowIds: SQL) =>
+		sql<boolean>`${message.id} in (
+			select message_search_row.message_id from message_search_row
+			where message_search_row.rowid in (${rowIds})
+		)`;
+	const matchedBy = (
+		fullTextIndex: "message_search" | "message_search_trigram",
+		matchQuery: string,
+	) =>
+		sql`select rowid from ${sql.identifier(fullTextIndex)} where ${sql.identifier(fullTextIndex)} match ${matchQuery}`;
+	const words = match.wordsQuery ? matchedBy("message_search", match.wordsQuery) : undefined;
+	const substrings = match.substringsQuery
+		? matchedBy("message_search_trigram", match.substringsQuery)
+		: undefined;
+	const fullText = (words ? indexed(words) : sql<boolean>`0`).mapWith(Boolean);
+	// One `in` set for both indexes, which measured twice as fast as a set for each.
+	const either =
+		words && substrings
+			? indexed(sql`${words} union all ${substrings}`)
+			: words || substrings
+				? indexed((words ?? substrings) as SQL)
+				: sql<boolean>`0`;
+	return withRank(match, fullText, and(shortWordsIn(match), either));
+}
+
+/**
+ * `matching` with the rank of a full-text match. A chat's search may find
+ * messages by short words alone (see `shortWordsIn`), without the indexes.
+ */
+function withRank(
+	match: WordMatch,
+	fullText: SQL<boolean>,
+	matching: SQL | undefined,
+): MessageMatching {
+	const shortWords = shortWordsIn(match);
+	const text = (
+		match.scope === "chat" && !match.substringsQuery && shortWords ? shortWords : matching
+	) as SQL<boolean>;
+	const occurrences = sql`length(highlight(message_search, 0, ${OCCURRENCE_MARK}, ''))
+		- length(message_search.content)`;
+	const rank = match.wordsQuery
+		? sql<number>`coalesce(${fromMessageIndex("message_search", match.wordsQuery, occurrences)}, 0)`.mapWith(
+				Number,
+			)
+		: sql<number>`0`.mapWith(Number);
+	return {
+		text,
+		fullText,
+		rank,
+		best: [desc(fullText), desc(sql`case when ${fullText} then ${rank} else 0 end`)],
+	};
+}
+
+/** SQL for "the message holds every short word", which may be part of a longer one; none without short words. */
+function shortWordsIn(match: WordMatch) {
+	return holdsEvery(message.content, match.shortTerms);
+}
+
+/**
+ * The most index matches `messageMatching` reads: past them, a search looks
+ * up each message it searches, which costs too much only when it searches
+ * many, and the time limit decides.
+ */
+const INDEX_MATCHES_READ = 1_000_000;
+
+/**
+ * How many index matches `messageMatching` reads, at most, for each message
+ * searched, rather than look each up: a lookup measured over ten times the
+ * cost, and the margin covers matches of other chats costing more to keep out.
+ */
+const INDEX_MATCHES_PER_MESSAGE = 4;
+
+/** SQL for "the message is one `fullTextIndex` finds for `matchQuery`". */
+function indexedMatch(
+	fullTextIndex: "message_search" | "message_search_trigram",
+	matchQuery: string,
+) {
+	return sql<boolean>`exists ${fromMessageIndex(fullTextIndex, matchQuery, sql`1`)}`;
+}
+
+/**
+ * SQL for `selected`, in parentheses, from the message's row of
+ * `fullTextIndex` when it matches `matchQuery`; null when it doesn't, or the
+ * message isn't indexed. The row is joined, not looked up by a subquery: FTS5
+ * takes `rowid = null` as no constraint at all, and would match every row.
+ */
+export function fromMessageIndex(
+	fullTextIndex: "message_search" | "message_search_trigram",
+	matchQuery: string | SQL,
+	selected: SQL,
+) {
+	const index = sql.identifier(fullTextIndex);
+	return sql`(
+		select ${selected} from message_search_row
+		inner join ${index} on ${index}.rowid = message_search_row.rowid
+		where message_search_row.message_id = ${outerColumn(message.id)} and ${index} match ${matchQuery}
+	)`;
+}
+
+/**
+ * An FTS5 query for text holding every one of `phrases`, each quoted so that
+ * nothing in it is query syntax; none when there are none.
+ */
+function fullTextQuery(phrases: readonly string[]): string | undefined {
+	if (phrases.length === 0) return undefined;
+	return phrases.map(fullTextPhrase).join(" ");
+}
+
+/** `phrase` quoted for an FTS5 query, so nothing in it is query syntax. */
+export function fullTextPhrase(phrase: string): string {
+	return `"${phrase.replaceAll('"', '""')}"`;
+}
+
+/**
+ * The words of `text` as full-text search reads them, split at whatever is
+ * not a letter, digit or mark: "50%_OFF" is "50" and "OFF", each of which a
+ * message must hold, anywhere in it.
+ */
+export function wordsOf(text: string): string[] {
+	return text.split(/[^\p{L}\p{N}\p{M}\p{Co}]+/u).filter((word) => word !== "");
+}
+
+/**
+ * SQL for "`text` holds every one of `terms`", ignoring ASCII case; none when
+ * there are no terms. They are sent as one parameter, however many there are.
+ */
+export function holdsEvery(text: SQLWrapper, terms: readonly string[]): SQL<boolean> | undefined {
+	if (terms.length === 0) return undefined;
+	const patterns = JSON.stringify(terms.map((term) => `%${escapeLike(term)}%`));
+	return sql<boolean>`not exists (
+		select 1 from json_each(${patterns}) as pattern
+		where ${outerColumn(text)} not like pattern.value escape '\\'
+	)`;
+}
+
+/**
+ * The order SQLite stored messages in, which is the order they were written:
+ * of two written in the same millisecond, the later is stored after.
+ */
+export const messageRowId = sql<number>`${message}.rowid`;
+
+function matchInChat(db: Executor, match: WordMatch, text: SQL<boolean>) {
+	if (!match.fileName) return text;
 	const named = db
 		.select({ id: chatFile.id })
 		.from(chatFile)
 		.where(and(eq(chatFile.messageId, message.id), match.fileName));
-	return or(match.text, sql`exists (${named})`);
+	return or(text, exists(named));
 }
 
 function matchAcrossChats(
 	db: Executor,
-	match: ReturnType<typeof wordMatch>,
+	match: WordMatch,
+	text: SQL<boolean>,
 	eligibleMessage: SQL | undefined,
 ) {
-	const text = db.select({ id: message.id }).from(message).where(and(eligibleMessage, match.text));
+	const saying = db.select({ id: message.id }).from(message).where(and(eligibleMessage, text));
 	const named = db
 		.select({ id: message.id })
 		.from(message)
 		.innerJoin(chatFile, eq(chatFile.messageId, message.id))
 		.where(and(eligibleMessage, match.fileName));
-	return text.union(named);
+	return saying.union(named);
 }
 
 /** A shorter substring alone can occur in too many messages to search across chats. */
 const MIN_CROSS_CHAT_SUBSTRING_CHARACTERS = 3;
+
+/** A character `highlight` puts before each occurrence, to count them: one no message is expected to hold. */
+const OCCURRENCE_MARK = "\uE000";
 
 /**
  * The words searched for, each as written. Quotes only group words, and

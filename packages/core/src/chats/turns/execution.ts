@@ -3,7 +3,7 @@ export * as TurnExecution from "./execution.ts";
 import { helpersAskedBy, type Message, type Participant } from "@sugabots/contracts";
 import { unavailableAutomationBot } from "@sugabots/contracts/errors/automations";
 import { DisplayName, UserText, userText } from "@sugabots/errors";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 import {
 	type Database,
@@ -13,7 +13,15 @@ import {
 	type Transaction,
 	transaction,
 } from "../../database/database.ts";
-import { automationRun, chatCompaction, message, projectBot, turn } from "../../database/schema.ts";
+import {
+	automationRun,
+	chat,
+	chatCompaction,
+	message,
+	projectBot,
+	turn,
+} from "../../database/schema.ts";
+import { among } from "../../database/sql.ts";
 import { modelAcceptsImages } from "../../providers/model-providers/model-provider-reads.ts";
 import { hasWorkspaceAccess } from "../../providers/model-providers/model-provider-store.ts";
 import { Models } from "../../providers/models/models.ts";
@@ -37,12 +45,7 @@ import {
 	readingLimitOf,
 	withinReadingLimit,
 } from "./collaboration.ts";
-import {
-	estimatedTokens,
-	historyLimitTokens,
-	loadContextWindow,
-	newestWithinLimit,
-} from "./context-window.ts";
+import { estimatedTokens, historyLimitTokens, loadContextWindow } from "./context-window.ts";
 import { type Ended, TURN_CANCELLED } from "./lifecycle.ts";
 import type { TurnSetting } from "./loop-values.ts";
 import type { TurnRequest } from "./requests.ts";
@@ -74,6 +77,14 @@ export interface Interface {
 	 * defect, as the turn goes with them.
 	 */
 	readonly context: (turnId: string) => Effect.Effect<TurnContext>;
+	/** What the step offers tools from. A step can resume without another prompt. */
+	readonly setting: (turnId: string) => Effect.Effect<TurnSetting>;
+	/** The current context window and compaction boundary when the turn answers. */
+	readonly completion: (turnId: string) => Effect.Effect<{
+		readonly reason: TurnSetting["reason"];
+		readonly windowTokens: number;
+		readonly keptFrom: Date | null;
+	}>;
 	/** The steers of the turn `turnId`: its asker's messages that reached it while it worked, oldest first. */
 	readonly steers: (
 		turnId: string,
@@ -115,32 +126,141 @@ export const make = Effect.gen(function* () {
 			return notRunnable(reason, ended);
 		});
 
-	/**
-	 * Loads what the model is told for the turn on `request`, whose reply is
-	 * `replyId`, by the bot `speaker` with the model `model`, in one statement
-	 * and the reads that follow from it.
-	 */
-	const loadContext = (
-		request: TurnRequest,
-		replyId: string,
-		loaded: LoadedChat,
-		speaker: Speaker,
-		model: string,
-		askerId: string | null,
-		askedByAutomation: boolean,
-		timeZone: string | null,
-	) =>
+	// Read fresh permissions and settings for every step. Only building a
+	// prompt needs the collaboration boundary and the messages it permits.
+	const loadSetting = Effect.fn("TurnExecution.loadSetting")(function* (
+		turnId: string,
+		withHistory: boolean,
+	) {
+		const [found] = yield* query((db) =>
+			db
+				.select({
+					chatId: turn.chatId,
+					botId: turn.botId,
+					triggerMessageId: turn.triggerMessageId,
+					reason: turn.reason,
+					model: turn.model,
+					askerId: turn.askerId,
+					askedByAutomation: turn.askedByAutomation,
+					replyId: message.id,
+					timeZone: message.timeZone,
+				})
+				.from(turn)
+				.innerJoin(message, eq(message.turnId, turn.id))
+				.where(eq(turn.id, turnId))
+				.limit(1),
+		);
+		if (!found?.reason) return yield* Effect.die(new Error("A running turn is gone"));
+		const request: TurnRequest = {
+			chatId: found.chatId,
+			botId: found.botId,
+			triggerMessageId: found.triggerMessageId,
+			reason: found.reason,
+		};
+		const loaded = yield* query((db) => loadTurnChat(db, request.chatId, withHistory));
+		const speaker =
+			loaded &&
+			(speakerIn(loaded, request.botId) ??
+				(yield* query((db) =>
+					db.query.bot.findFirst({
+						where: { id: request.botId, workspaceId: loaded.workspaceId },
+						columns: SPEAKER_COLUMNS,
+						with: SPEAKER_RELATIONS,
+					}),
+				)));
+		if (!loaded || !speaker) {
+			return yield* Effect.die(new Error("A running turn's chat or bot is gone"));
+		}
+
+		const acceptsImages = yield* modelAcceptsImages(loaded.workspaceId, found.model);
+		const [placement] = loaded.projectId
+			? yield* query((db) =>
+					db
+						.select({ granted: projectBot.computerGranted })
+						.from(projectBot)
+						.where(
+							and(
+								eq(projectBot.projectId, loaded.projectId ?? ""),
+								eq(projectBot.botId, speaker.id),
+							),
+						),
+				)
+			: [];
+		const setting: TurnSetting = {
+			chat: {
+				id: loaded.id,
+				workspaceId: loaded.workspaceId,
+				title: loaded.title,
+				kind: loaded.kind,
+				botId: loaded.botId,
+			},
+			bot: {
+				id: speaker.id,
+				name: speaker.name,
+				handle: speaker.handle,
+				model: found.model,
+				acceptsImages,
+				instructions:
+					speaker.assistantOf === null ? speaker.instructions : STARTER_BOT_INSTRUCTIONS,
+				assistantOf: speaker.assistantOf,
+				visibility: speaker.visibility,
+				disabledTools: speaker.disabledTools,
+				usesComputer: placement?.granted ?? false,
+				naturalBrowsing: speaker.naturalBrowsing,
+				color: speaker.color,
+				defaultProjectId:
+					loaded.project?.defaultOfBotId === speaker.id
+						? loaded.project.id
+						: (speaker.defaultProject?.id ?? null),
+			},
+			projectId: loaded.projectId,
+			reason: request.reason,
+			// A bot's default project is where its own chats are, not a project members made.
+			project:
+				loaded.project && loaded.project.defaultOfBotId === null
+					? { name: loaded.project.name, slug: loaded.project.slug }
+					: null,
+			workspaceName: loaded.workspace.name,
+			workspaceSlug: loaded.workspace.slug,
+			timeZone: found.timeZone,
+			askerId: found.askerId,
+			compaction: loaded.compaction ?? undefined,
+		};
+		return {
+			request,
+			replyId: found.replyId,
+			askedByAutomation: found.askedByAutomation,
+			loaded,
+			setting,
+		};
+	});
+
+	const loadContext = (turnId: string) =>
 		Effect.gen(function* () {
-			const windowTokens = yield* query((db) => loadContextWindow(db, loaded.workspaceId, model));
-			const acceptsImages = yield* modelAcceptsImages(loaded.workspaceId, model);
-			const messages = loaded.messages.reverse().map((stored) => messageFromRelations(stored));
+			const { request, replyId, loaded, setting, askedByAutomation } = yield* loadSetting(
+				turnId,
+				true,
+			);
+			const windowTokens = yield* query((db) =>
+				loadContextWindow(db, loaded.workspaceId, setting.bot.model),
+			);
+			const readingLimit = yield* query((db) => readingLimitOf(db, { ...request, turnId }));
+			const { messages, automationInstructions } = yield* query((db) =>
+				loadHistory(
+					db,
+					request.chatId,
+					readingLimit,
+					loaded.compaction?.keptFrom,
+					historyLimitTokens(windowTokens),
+				),
+			);
 			// The bots its reply would ask if it mentioned every one with a model.
 			const modelled = (loaded.project?.bots ?? []).filter(
 				({ workspaceAccess }) => workspaceAccess,
 			);
 			const askable = helpersAskedBy({
 				chatKind: loaded.kind,
-				authorBotId: speaker.id,
+				authorBotId: setting.bot.id,
 				mayAsk: request.reason !== "collaboration" && (loaded.kind !== "run" || askedByAutomation),
 				mentionedBotIds: modelled.map(({ id }) => id),
 				alreadyAsked: yield* query((db) => botsAskedBefore(db, replyId)),
@@ -152,70 +272,8 @@ export const make = Effect.gen(function* () {
 				request.reason === "hand_back"
 					? yield* query((db) => helpersWithoutReply(db, request.triggerMessageId))
 					: [];
-			// Loaded before the history is trimmed, so what they add counts towards its limit.
-			const automationInstructions = yield* query((db) => loadAutomationInstructions(db, messages));
-			const history = newestWithinLimit(
-				messages,
-				(message) =>
-					estimatedTokens(
-						messageTextWithPlacedParts(message) +
-							(message.automationResultOf
-								? (automationInstructions.get(message.automationResultOf.runId) ?? "")
-								: ""),
-					),
-				historyLimitTokens(windowTokens),
-			);
-			const [placement] = loaded.projectId
-				? yield* query((db) =>
-						db
-							.select({ granted: projectBot.computerGranted })
-							.from(projectBot)
-							.where(
-								and(
-									eq(projectBot.projectId, loaded.projectId ?? ""),
-									eq(projectBot.botId, speaker.id),
-								),
-							),
-					)
-				: [];
 			const context: TurnContext = {
-				chat: {
-					id: loaded.id,
-					workspaceId: loaded.workspaceId,
-					title: loaded.title,
-					kind: loaded.kind,
-					botId: loaded.botId,
-				},
-				bot: {
-					id: speaker.id,
-					name: speaker.name,
-					handle: speaker.handle,
-					model,
-					acceptsImages,
-					instructions:
-						speaker.assistantOf === null ? speaker.instructions : STARTER_BOT_INSTRUCTIONS,
-					assistantOf: speaker.assistantOf,
-					visibility: speaker.visibility,
-					disabledTools: speaker.disabledTools,
-					usesComputer: placement?.granted ?? false,
-					naturalBrowsing: speaker.naturalBrowsing,
-					color: speaker.color,
-					defaultProjectId:
-						loaded.project?.defaultOfBotId === speaker.id
-							? loaded.project.id
-							: (speaker.defaultProject?.id ?? null),
-				},
-				projectId: loaded.projectId,
-				reason: request.reason,
-				// A bot's default project is where its own chats are, not a project members made.
-				project:
-					loaded.project && loaded.project.defaultOfBotId === null
-						? { name: loaded.project.name, slug: loaded.project.slug }
-						: null,
-				workspaceName: loaded.workspace.name,
-				workspaceSlug: loaded.workspace.slug,
-				timeZone,
-				askerId,
+				...setting,
 				askedByAutomation,
 				botsToAsk: botsToAsk.map(({ id, name, handle, description }) => ({
 					id,
@@ -235,8 +293,7 @@ export const make = Effect.gen(function* () {
 					toParticipant(authorRow(member, bot)),
 				),
 				windowTokens,
-				compaction: loaded.compaction ?? undefined,
-				messages: history,
+				messages,
 				automationInstructions,
 			};
 			return context;
@@ -253,7 +310,9 @@ export const make = Effect.gen(function* () {
 						Database | Transaction
 					> {
 						const request = run.request;
-						const loaded = yield* query((db) => loadTurnContext(db, request.chatId, undefined, 0));
+						const loaded = yield* query((db) =>
+							loadTurnChat(db, request.chatId, request.reason === "automation"),
+						);
 						if (!loaded) {
 							return yield* refuseRun(run, "The chat is gone", {
 								status: "cancelled",
@@ -263,7 +322,6 @@ export const make = Effect.gen(function* () {
 						}
 						const speaker = speakerIn(loaded, request.botId);
 						if (!speaker) {
-							// The run records its bot as a participant when queued, even if it has since left.
 							const missing =
 								request.reason === "automation"
 									? loaded.participants.find(({ bot }) => bot?.id === request.botId)?.bot
@@ -328,63 +386,35 @@ export const make = Effect.gen(function* () {
 				),
 			),
 
-		context: (turnId) =>
+		context: (turnId) => operation("context", transaction(loadContext(turnId))),
+		setting: (turnId) =>
 			operation(
-				"context",
+				"setting",
+				transaction(Effect.map(loadSetting(turnId, false), ({ setting }) => setting)),
+			),
+		completion: (turnId) =>
+			operation(
+				"completion",
 				transaction(
 					Effect.gen(function* () {
-						const [found] = yield* query((db) =>
+						const [row] = yield* query((db) =>
 							db
 								.select({
-									chatId: turn.chatId,
-									botId: turn.botId,
-									triggerMessageId: turn.triggerMessageId,
-									reason: turn.reason,
 									model: turn.model,
-									askerId: turn.askerId,
-									askedByAutomation: turn.askedByAutomation,
-									replyId: message.id,
-									timeZone: message.timeZone,
+									reason: turn.reason,
+									workspaceId: chat.workspaceId,
+									keptFrom: chatCompaction.keptFrom,
 								})
 								.from(turn)
-								.innerJoin(message, eq(message.turnId, turn.id))
-								.where(eq(turn.id, turnId))
-								.limit(1),
+								.innerJoin(chat, eq(chat.id, turn.chatId))
+								.leftJoin(chatCompaction, eq(chatCompaction.chatId, turn.chatId))
+								.where(eq(turn.id, turnId)),
 						);
-						if (!found?.reason) return yield* Effect.die(new Error("A running turn is gone"));
-						const request: TurnRequest = {
-							chatId: found.chatId,
-							botId: found.botId,
-							triggerMessageId: found.triggerMessageId,
-							reason: found.reason,
-						};
-						const readingLimit = yield* query((db) => readingLimitOf(db, { ...request, turnId }));
-						const loaded = yield* query((db) =>
-							loadTurnContext(db, request.chatId, readingLimit, MAX_HISTORY_MESSAGES),
+						if (!row?.reason) return yield* Effect.die(new Error("A running turn is gone"));
+						const windowTokens = yield* query((db) =>
+							loadContextWindow(db, row.workspaceId, row.model),
 						);
-						const speaker =
-							loaded &&
-							(speakerIn(loaded, request.botId) ??
-								(yield* query((db) =>
-									db.query.bot.findFirst({
-										where: { id: request.botId, workspaceId: loaded.workspaceId },
-										columns: SPEAKER_COLUMNS,
-										with: SPEAKER_RELATIONS,
-									}),
-								)));
-						if (!loaded || !speaker) {
-							return yield* Effect.die(new Error("A running turn's chat or bot is gone"));
-						}
-						return yield* loadContext(
-							request,
-							found.replyId,
-							loaded,
-							speaker,
-							found.model,
-							found.askerId,
-							found.askedByAutomation,
-							found.timeZone,
-						);
+						return { reason: row.reason, windowTokens, keptFrom: row.keptFrom };
 					}),
 				),
 			),
@@ -400,7 +430,7 @@ export const make = Effect.gen(function* () {
 					if (order.length === 0) return [];
 					const rows = yield* query((db) =>
 						db.query.message.findMany({
-							where: { id: { in: order }, status: "complete" },
+							where: { status: "complete", RAW: (row) => among(row.id, order) },
 							with: messageRelations,
 						}),
 					);
@@ -494,10 +524,10 @@ const loadAutomationInstructions = Effect.fn("TurnExecution.loadAutomationInstru
 		.select({
 			id: automationRun.id,
 			// One more than is kept, to tell a cut from an exact fit.
-			instructions: sql<string>`left(${automationRun.instructions}, ${MAX_AUTOMATION_INSTRUCTION_CHARACTERS + 1})`,
+			instructions: sql<string>`substr(${automationRun.instructions}, 1, ${MAX_AUTOMATION_INSTRUCTION_CHARACTERS + 1})`,
 		})
 		.from(automationRun)
-		.where(inArray(automationRun.id, runIds));
+		.where(among(automationRun.id, runIds));
 	return new Map(
 		runs.map((run) => [
 			run.id,
@@ -513,6 +543,62 @@ const loadAutomationInstructions = Effect.fn("TurnExecution.loadAutomationInstru
  * history limit. It bounds the query, not what the bot reads.
  */
 const MAX_HISTORY_MESSAGES = 1_000;
+
+const HISTORY_PAGE_SIZE = 32;
+
+/**
+ * Keep each message in its own SQLite row. A single JSON array of the recent
+ * history can exceed the Durable Object row limit before we get to trim it.
+ * Read newest first and stop as soon as the next message would not fit.
+ */
+const loadHistory = Effect.fn("TurnExecution.loadHistory")(function* (
+	db: Executor,
+	chatId: string,
+	readingLimit: ReadingLimit | undefined,
+	keptFrom: Date | undefined,
+	limitTokens: number,
+) {
+	let remainingTokens = limitTokens;
+	const messages: Message[] = [];
+	const automationInstructions = new Map<string, string>();
+	let before: { createdAt: Date; id: string } | undefined;
+	while (messages.length < MAX_HISTORY_MESSAGES) {
+		const limit = Math.min(HISTORY_PAGE_SIZE, MAX_HISTORY_MESSAGES - messages.length);
+		const cursor = before;
+		const rows = yield* db.query.message.findMany({
+			where: {
+				chatId,
+				status: "complete",
+				...(keptFrom && { createdAt: { gte: keptFrom } }),
+				RAW: (row) =>
+					and(
+						readingLimit && withinReadingLimit(row, readingLimit),
+						cursor &&
+							sql`(${row.createdAt}, ${row.id}) < (${cursor.createdAt.getTime()}, ${cursor.id})`,
+					) ?? sql`true`,
+			},
+			orderBy: { createdAt: "desc", id: "desc" },
+			limit,
+			with: messageRelations,
+		});
+		const page = rows.map((row) => messageFromRelations(row));
+		const instructions = yield* loadAutomationInstructions(db, page);
+		for (const item of page) {
+			const runId = item.automationResultOf?.runId;
+			const instruction = runId ? instructions.get(runId) : undefined;
+			const tokens = estimatedTokens(messageTextWithPlacedParts(item) + (instruction ?? ""));
+			// Always include the latest message, even if it alone exceeds the budget.
+			if (messages.length > 0 && tokens > remainingTokens)
+				return { messages: messages.reverse(), automationInstructions };
+			if (runId && instruction !== undefined) automationInstructions.set(runId, instruction);
+			messages.push(item);
+			remainingTokens -= tokens;
+		}
+		if (rows.length < limit) break;
+		before = rows.at(-1);
+	}
+	return { messages: messages.reverse(), automationInstructions };
+});
 
 /** What members are told when a bot asked to reply in a chat is not in its project. */
 const NOT_HERE = userText`The bot asked to reply doesn't answer here, so it can't reply.`;
@@ -538,19 +624,11 @@ const SPEAKER_COLUMNS = {
 /** Its default project, whose connectors it brings to every project it works in. */
 const SPEAKER_RELATIONS = { defaultProject: { columns: { id: true } } } as const;
 
-/**
- * Everything the model is told about the chat, in one statement: the
- * chat with its workspace, its project and the bots in it or the bot it is
- * with, the members and bots in it, its compaction, and its newest completed
- * messages since the compaction kept them, within `readingLimit` when given,
- * with the parts placed in them.
- */
-const loadTurnContext = Effect.fn("TurnExecution.loadTurnContext")(function* (
+/** The chat's current settings and the participants to name in the prompt. */
+const loadTurnChat = Effect.fn("TurnExecution.loadTurnChat")(function* (
 	db: Executor,
 	chatId: string,
-	readingLimit: ReadingLimit | undefined,
-	/** The most messages to load, newest first. */
-	messageLimit: number,
+	withParticipants: boolean,
 ) {
 	return yield* db.query.placedChat.findFirst({
 		where: { id: chatId },
@@ -576,29 +654,18 @@ const loadTurnContext = Effect.fn("TurnExecution.loadTurnContext")(function* (
 			},
 			bot: { columns: SPEAKER_COLUMNS, with: SPEAKER_RELATIONS },
 			participants: {
+				limit: withParticipants ? undefined : 0,
 				columns: {},
 				orderBy: { createdAt: "asc", id: "asc" },
 				with: { member: memberColumns, bot: botColumns },
 			},
 			compaction: { columns: { condensed: true, historyStartsAt: true, keptFrom: true } },
-			// The reply being written is `writing`, so this leaves it out.
-			messages: {
-				where: {
-					status: "complete",
-					RAW: (row) =>
-						sql`${row.createdAt} >= coalesce((select ${chatCompaction.keptFrom} from ${chatCompaction} where ${chatCompaction.chatId} = ${row.chatId}), '-infinity')
-							and ${readingLimit === undefined ? sql`true` : withinReadingLimit(row, readingLimit)}`,
-				},
-				orderBy: { createdAt: "desc", id: "desc" },
-				limit: messageLimit,
-				with: messageRelations,
-			},
 		},
 	});
 });
 
-/** A chat as `loadTurnContext` loads it. */
-type LoadedChat = NonNullable<Effect.Success<ReturnType<typeof loadTurnContext>>>;
+/** A chat as `loadTurnChat` loads it. */
+type LoadedChat = NonNullable<Effect.Success<ReturnType<typeof loadTurnChat>>>;
 
 /** A bot that may answer in a loaded chat. */
 type Speaker = NonNullable<LoadedChat["bot"]>;

@@ -1,14 +1,14 @@
 import { chatStream, handleFromName } from "@sugabots/contracts";
 import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { eq } from "drizzle-orm";
-import { Cause } from "effect";
+import { Cause, Effect } from "effect";
 import { isSqlError } from "effect/sql/SqlError";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { askerColumns } from "../../authentication/turn-facts.ts";
 import { EventBus } from "../../database/events/bus.ts";
 import { EventStore } from "../../database/events/store.ts";
 import { bot, message, project, projectBot, projectMember, turn } from "../../database/schema.ts";
-import { closeDatabase, onDatabase, runOnPostgres } from "../../database/testing.ts";
+import { closeDatabase, onDatabase, runOnDatabase } from "../../database/testing.ts";
 import {
 	addTestMemberships,
 	createTestWorkspace,
@@ -18,7 +18,7 @@ import { asMember } from "../../operations/chats/testing.ts";
 import { servedRegistry } from "../../operations/testing.ts";
 import { defaultProjectOf } from "../../workspaces/projects/project-reads.ts";
 import { seedProject } from "../../workspaces/projects/seed.test-support.ts";
-import { seedChat } from "../seed.test-support.ts";
+import { insertGroups, seedChat } from "../seed.test-support.ts";
 import { chatServicesForTests } from "../testing.ts";
 import {
 	prepareTurn,
@@ -28,9 +28,9 @@ import {
 	runOver,
 } from "../turns/testing.ts";
 
-const eventStore = await runOnPostgres(EventStore.make);
+const eventStore = await runOnDatabase(EventStore.make);
 
-describe.skipIf(!process.env.DATABASE_URL)("the chat store, against Postgres", async () => {
+describe("the chat store, against SQLite", async () => {
 	const eventBus = EventBus.inProcess();
 	const services = await chatServicesForTests(eventBus);
 	const { call, follow } = await servedRegistry({ chats: services });
@@ -46,7 +46,7 @@ describe.skipIf(!process.env.DATABASE_URL)("the chat store, against Postgres", a
 	/** A chat the member starts with the bot by sending it `message`, which the bot is asked to answer. */
 	async function startChat(input: { botId: string; startedById: string; message: string }) {
 		const started = await chatsAs(input.startedById).startProjectChat({
-			projectId: await runOnPostgres(defaultProjectOf(input.botId)),
+			projectId: await runOnDatabase(defaultProjectOf(input.botId)),
 			retryKey: crypto.randomUUID(),
 			message: input.message,
 		});
@@ -61,7 +61,7 @@ describe.skipIf(!process.env.DATABASE_URL)("the chat store, against Postgres", a
 
 	/** The bot's turn running in the chat, as its workflow runs it. */
 	async function runningTurn(chatId: string, bot = botId) {
-		const run = (await runOnPostgres(runningTurns(chatId))).find(
+		const run = (await runOnDatabase(runningTurns(chatId))).find(
 			(running) => running.request.botId === bot,
 		);
 		if (!run) throw new Error("No turn is running in the chat");
@@ -151,7 +151,7 @@ describe.skipIf(!process.env.DATABASE_URL)("the chat store, against Postgres", a
 			retryKey: crypto.randomUUID(),
 			message: "Who should answer this?",
 		});
-		await runOnPostgres(
+		await runOnDatabase(
 			queueTurnForTests({
 				chatId: projectChat.id,
 				botId: otherRow.id,
@@ -173,7 +173,7 @@ describe.skipIf(!process.env.DATABASE_URL)("the chat store, against Postgres", a
 		const workingNow = async () => (await chatsAs(memberId).get(details.chat.id))?.chat.working;
 		expect(await workingNow()).toBe(true);
 
-		await runOnPostgres(releaseTurn(await runningTurn(details.chat.id)));
+		await runOnDatabase(releaseTurn(await runningTurn(details.chat.id)));
 
 		expect(await workingNow()).toBe(false);
 	});
@@ -195,7 +195,7 @@ describe.skipIf(!process.env.DATABASE_URL)("the chat store, against Postgres", a
 				parts: [{ type: "text", text: "Check the release\nPay attention to migrations." }],
 			},
 		]);
-		expect(await runOnPostgres(runningTurns(details.chat.id))).toMatchObject([
+		expect(await runOnDatabase(runningTurns(details.chat.id))).toMatchObject([
 			{
 				request: {
 					chatId: details.chat.id,
@@ -226,32 +226,30 @@ describe.skipIf(!process.env.DATABASE_URL)("the chat store, against Postgres", a
 			{ length: 124 },
 			(_, index) => `${historyIdPrefix}${(index + 1).toString(16).padStart(12, "0")}`,
 		);
+		const history = historyIds.map((id, index) => ({
+			id,
+			chatId: details.chat.id,
+			authorMemberId: memberId,
+			status: "complete" as const,
+			parts: [{ type: "text" as const, text: `Message ${String(index + 1).padStart(3, "0")}` }],
+			content: `Message ${String(index + 1).padStart(3, "0")}`,
+			createdAt: sharedCreatedAt,
+		}));
+		const turns = historyIds.map((triggerMessageId) => ({
+			chatId: details.chat.id,
+			botId,
+			triggerMessageId,
+			status: "done" as const,
+			model: "test/model",
+			startedAt: sharedCreatedAt,
+			finishedAt: sharedCreatedAt,
+			...askerColumns({ chatId: details.chat.id, botId, triggerMessageId }),
+		}));
 		await onDatabase((db) =>
-			db.insert(message).values(
-				historyIds.map((id, index) => ({
-					id,
-					chatId: details.chat.id,
-					authorMemberId: memberId,
-					status: "complete" as const,
-					parts: [{ type: "text" as const, text: `Message ${String(index + 1).padStart(3, "0")}` }],
-					content: `Message ${String(index + 1).padStart(3, "0")}`,
-					createdAt: sharedCreatedAt,
-				})),
-			),
-		);
-		await onDatabase((db) =>
-			db.insert(turn).values(
-				historyIds.map((triggerMessageId) => ({
-					chatId: details.chat.id,
-					botId,
-					triggerMessageId,
-					status: "done" as const,
-					model: "test/model",
-					startedAt: sharedCreatedAt,
-					finishedAt: sharedCreatedAt,
-					...askerColumns({ chatId: details.chat.id, botId, triggerMessageId }),
-				})),
-			),
+			Effect.gen(function* () {
+				for (const group of insertGroups(history, 10)) yield* db.insert(message).values(group);
+				for (const group of insertGroups(turns, 4)) yield* db.insert(turn).values(group);
+			}),
 		);
 
 		const pages = [];
@@ -311,6 +309,24 @@ describe.skipIf(!process.env.DATABASE_URL)("the chat store, against Postgres", a
 		}
 	});
 
+	it("places a message after the chat's newest one, even when the clock has not moved past it", async () => {
+		const details = await startChatShown({ botId, startedById: memberId, message: "First" });
+		if (!details.chat.rootChatId) throw new Error("The chat has no root chat");
+		const chatId = details.chat.rootChatId;
+		const newest = new Date(Date.now() + 60_000);
+		await onDatabase((db) =>
+			db.update(message).set({ createdAt: newest }).where(eq(message.chatId, chatId)),
+		);
+
+		const posted = await chatsAs(memberId).send({
+			chatId,
+			retryKey: crypto.randomUUID(),
+			message: "Second",
+		});
+
+		expect(new Date(posted.createdAt).getTime()).toBe(newest.getTime() + 1);
+	});
+
 	it("rejects projects and bots from another workspace at the database boundary", async () => {
 		const otherWorkspace = await createTestWorkspace({
 			name: "Other chat workspace",
@@ -345,16 +361,19 @@ describe.skipIf(!process.env.DATABASE_URL)("the chat store, against Postgres", a
 			throw new Error("Could not create foreign chat scope");
 		}
 
-		const violatedProjectWorkspaceConstraint = ({ cause }: { cause?: unknown }) => {
-			const sqlError = Cause.isCause(cause) ? Cause.squash(cause) : cause;
-			if (!isSqlError(sqlError) || sqlError.reason._tag !== "ConstraintError") return false;
-			const constraint = sqlError.reason.cause;
-			return (
-				typeof constraint === "object" &&
-				constraint !== null &&
-				"constraint" in constraint &&
-				constraint.constraint === "project_chat_project_workspace_fkey"
-			);
+		// SQLite names no constraint; the project's workspace is the foreign key
+		// these inserts break.
+		const violatedProjectWorkspaceConstraint = (failure: unknown): boolean => {
+			let current = failure;
+			while (current !== null && typeof current === "object") {
+				if (current instanceof Error && current.message.includes("FOREIGN KEY constraint failed")) {
+					return true;
+				}
+				if (Cause.isCause(current)) current = Cause.squash(current);
+				else if (isSqlError(current)) current = current.reason.cause;
+				else current = "cause" in current ? current.cause : undefined;
+			}
+			return false;
 		};
 
 		await expect(
@@ -426,18 +445,19 @@ describe.skipIf(!process.env.DATABASE_URL)("the chat store, against Postgres", a
 				]),
 		);
 		const recentIds = async () =>
-			(await chatsAs(memberId).chats(await runOnPostgres(defaultProjectOf(botId)))).chats
+			(await chatsAs(memberId).chats(await runOnDatabase(defaultProjectOf(botId)))).chats
 				.find((listed) => listed.chat.id === details.chat.id)
 				?.participants.map(({ id }) => id);
 
 		expect(await recentIds()).toEqual([memberId, botId, outsiderId]);
 
+		const busyDay = Array.from({ length: 100 }, () =>
+			written({ authorMemberId: memberId }, daysAgo(1)),
+		);
 		await onDatabase((db) =>
-			db
-				.insert(message)
-				.values(
-					Array.from({ length: 100 }, () => written({ authorMemberId: memberId }, daysAgo(1))),
-				),
+			Effect.forEach(insertGroups(busyDay, 10), (group) => db.insert(message).values(group), {
+				discard: true,
+			}),
 		);
 		expect(await recentIds()).toEqual([memberId, botId]);
 	});

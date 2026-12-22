@@ -53,7 +53,7 @@ const briefRecipientAt = (handle: string, asker: string) => {
 		select 1 from ${bot} as askers_own_bot
 		where askers_own_bot.workspace_id = ${outerColumn(bot.workspaceId)}
 			and askers_own_bot.visibility = 'personal'
-			and askers_own_bot.created_by_id = ${asker}::uuid
+			and askers_own_bot.created_by_id = ${asker}
             and not askers_own_bot.deleted
 			and lower(askers_own_bot.handle) = lower(${handle})
 	)`;
@@ -182,7 +182,9 @@ const wasBriefRecipient = (turnId: string, botId: string) =>
 	query((db) =>
 		db
 			.select({
-				admitted: sql<boolean | null>`${botId}::uuid = any(${storedTurn.briefRecipientBotIds})`,
+				admitted: sql<boolean>`exists (
+					select 1 from json_each(${storedTurn.briefRecipientBotIds}) where value = ${botId}
+				)`.mapWith(Boolean),
 			})
 			.from(storedTurn)
 			.where(eq(storedTurn.id, turnId)),

@@ -9,7 +9,6 @@ import { anAutomationAdmin } from "../chats/automations/testing.ts";
 import { seedChat } from "../chats/seed.test-support.ts";
 import { transaction } from "../database/database.ts";
 import {
-	blob,
 	blobDeletion,
 	chat,
 	chatFile,
@@ -24,16 +23,16 @@ import {
 	closeDatabase,
 	onDatabase,
 	type Promised,
-	runOnPostgres,
-	servedOnPostgres,
+	runOnDatabase,
+	servedOnDatabase,
 } from "../database/testing.ts";
 import { ChatFileStore } from "./chat-file-store.ts";
 
-describe.skipIf(!process.env.DATABASE_URL)("chat files, against Postgres", () => {
+describe("chat files", () => {
 	let files: Promised<ChatFileStore.Interface>;
 
 	beforeAll(async () => {
-		files = await servedOnPostgres(ChatFileStore.Service, ChatFileStore.layer.pipe(Layer.orDie));
+		files = await servedOnDatabase(ChatFileStore.Service, ChatFileStore.layer.pipe(Layer.orDie));
 	});
 	afterAll(closeDatabase);
 
@@ -147,7 +146,7 @@ describe.skipIf(!process.env.DATABASE_URL)("chat files, against Postgres", () =>
 	});
 
 	it("refuses a file over CHAT_FILE_MAX_BYTES, keeping nothing", async () => {
-		const capped = await servedOnPostgres(
+		const capped = await servedOnDatabase(
 			ChatFileStore.Service,
 			ChatFileStore.layer.pipe(
 				Layer.provide(
@@ -378,14 +377,14 @@ describe.skipIf(!process.env.DATABASE_URL)("chat files, against Postgres", () =>
 						Effect.fail(
 							new BlobStore.Unavailable({
 								operation: "delete",
-								provider: "postgres",
+								provider: "disk",
 								cause: "down",
 							}),
 						),
 				}),
 			),
 		);
-		const flaky = await servedOnPostgres(
+		const flaky = await servedOnDatabase(
 			ChatFileStore.Service,
 			ChatFileStore.layer.pipe(Layer.provide(deletesFailing), Layer.orDie),
 		);
@@ -418,7 +417,7 @@ describe.skipIf(!process.env.DATABASE_URL)("chat files, against Postgres", () =>
 						Effect.fail(
 							new BlobStore.Unavailable({
 								operation: "delete",
-								provider: "postgres",
+								provider: "disk",
 								cause: "down",
 							}),
 						),
@@ -427,7 +426,7 @@ describe.skipIf(!process.env.DATABASE_URL)("chat files, against Postgres", () =>
 		);
 		const toolCallId = await aToolCall(chatId, botId);
 
-		const refused = await runOnPostgres(
+		const refused = await runOnDatabase(
 			Effect.flatMap(ChatFileStore.Service, (service) =>
 				service.write({
 					chatId,
@@ -478,13 +477,13 @@ describe.skipIf(!process.env.DATABASE_URL)("chat files, against Postgres", () =>
 			onDatabase((db) => db.select().from(blobDeletion).where(eq(blobDeletion.prefix, key)));
 
 		await expect(
-			runOnPostgres(transaction(remove.pipe(Effect.andThen(Effect.fail("rolled back"))))),
+			runOnDatabase(transaction(remove.pipe(Effect.andThen(Effect.fail("rolled back"))))),
 		).rejects.toBe("rolled back");
 		expect(deleted).toEqual([]);
 		expect(await blobKeysUnder(BlobStore.key("attachments"))).toContain(key);
 		expect(await queued()).toEqual([]);
 
-		await runOnPostgres(transaction(remove));
+		await runOnDatabase(transaction(remove));
 		expect(deleted).toEqual([key]);
 		expect(await blobKeysUnder(BlobStore.key("attachments"))).not.toContain(key);
 		expect(await queued()).toEqual([]);
@@ -535,7 +534,7 @@ describe.skipIf(!process.env.DATABASE_URL)("chat files, against Postgres", () =>
 	});
 
 	const attachReport = (chatId: string, messageId: string, name: string) =>
-		runOnPostgres(
+		runOnDatabase(
 			Effect.flatMap(ChatFileStore.Service, (service) =>
 				service.withReplyFile(
 					{
@@ -638,7 +637,7 @@ describe.skipIf(!process.env.DATABASE_URL)("chat files, against Postgres", () =>
 	});
 });
 
-/** PostgreSQL can queue a deletion a fraction of a millisecond ahead of the worker's clock. */
+/** SQLite can queue a deletion a fraction of a millisecond ahead of the worker's clock. */
 async function deleteQueuedBlobsUnder(prefix: BlobStore.Key) {
 	await onDatabase((db) =>
 		db
@@ -646,16 +645,10 @@ async function deleteQueuedBlobsUnder(prefix: BlobStore.Key) {
 			.set({ dueAt: new Date(0) })
 			.where(like(blobDeletion.prefix, `${prefix}%`)),
 	);
-	await runOnPostgres(BlobDeletions.deleteQueued);
+	await runOnDatabase(BlobDeletions.sweep);
 }
 
-/** The keys of the blobs stored under `prefix`, read from the store's table. */
 async function blobKeysUnder(prefix: BlobStore.Key) {
-	const rows = await onDatabase((db) =>
-		db
-			.select({ key: blob.key })
-			.from(blob)
-			.where(like(blob.key, `${prefix}/%`)),
-	);
+	const rows = await runOnDatabase(BlobStore.Service.use((store) => store.list(prefix)));
 	return rows.map(({ key }) => key);
 }

@@ -49,8 +49,7 @@ export const make = Effect.gen(function* () {
 								not(turnHasAccess()),
 							),
 						)
-						.orderBy(asc(turn.botId), asc(turn.id))
-						.for("update", { of: turn }),
+						.orderBy(asc(turn.botId), asc(turn.id)),
 				);
 				for (const { id } of affected) {
 					const { executionToTell } = yield* turns.interrupt(id, "lost_reach");
@@ -75,8 +74,7 @@ export const make = Effect.gen(function* () {
 									executionId: turn.executionId,
 								})
 								.from(turn)
-								.where(eq(turn.id, due.turnId))
-								.for("update"),
+								.where(eq(turn.id, due.turnId)),
 						);
 						if (
 							!waiting?.executionId ||
@@ -118,7 +116,7 @@ export const dueApprovals = (condition?: SQL) =>
 						eq(turn.status, "waiting"),
 						isNull(turn.endRequested),
 						eq(toolCall.approvalStatus, "pending"),
-						sql`${askedAt} <= ${cutoff}`,
+						sql`${askedAt} <= ${cutoff.getTime()}`,
 						condition,
 					),
 				)

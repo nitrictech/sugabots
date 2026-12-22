@@ -1,9 +1,10 @@
 import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
-import { and, asc, eq, inArray, type SQL } from "drizzle-orm";
-import type { PgColumn } from "drizzle-orm/pg-core";
+import { and, asc, eq, type SQL } from "drizzle-orm";
+import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 import { Effect } from "effect";
 import { query } from "../../database/database.ts";
-import { bot, membership, project, user, workspace } from "../../database/schema.ts";
+import { bot, membership, project, user } from "../../database/schema.ts";
+import { among } from "../../database/sql.ts";
 import { isUuid } from "../../ids/ids.ts";
 
 /** The names of the members `memberIds` name, by id; a null id names nobody. */
@@ -13,7 +14,7 @@ export const memberNamesOf = (memberIds: ReadonlyArray<string | null>) => {
 		ids.length === 0
 			? Effect.succeed([])
 			: query((db) =>
-					db.select({ id: user.id, name: user.name }).from(user).where(inArray(user.id, ids)),
+					db.select({ id: user.id, name: user.name }).from(user).where(among(user.id, ids)),
 				),
 		(rows): ReadonlyMap<string, string> => new Map(rows.map((row) => [row.id, row.name])),
 	);
@@ -24,7 +25,10 @@ export const memberNamesOf = (memberIds: ReadonlyArray<string | null>) => {
  * `workspaceId` names, so the member joined through it is shown only while
  * they are still in the workspace.
  */
-export function membershipOf(workspaceId: PgColumn, memberId: PgColumn | string): SQL | undefined {
+export function membershipOf(
+	workspaceId: SQLiteColumn,
+	memberId: SQLiteColumn | string,
+): SQL | undefined {
 	return and(
 		eq(membership.workspaceId, workspaceId),
 		eq(membership.userId, memberId),
@@ -39,14 +43,6 @@ export function membershipOf(workspaceId: PgColumn, memberId: PgColumn | string)
  */
 export const inWorkspaceUnderMembershipLock = (workspaceId: string, memberId: string) =>
 	Effect.gen(function* () {
-		yield* query((db) =>
-			db
-				.select({ id: workspace.id })
-				.from(workspace)
-				.where(eq(workspace.id, workspaceId))
-				.for("share"),
-		);
-		// A statement of its own, so it reads what a removal that held the lock committed.
 		const [found] = yield* query((db) =>
 			db
 				.select({ id: membership.id })

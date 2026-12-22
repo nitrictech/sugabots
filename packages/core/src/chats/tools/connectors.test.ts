@@ -9,7 +9,7 @@ import { Duration, Effect, Logger, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
 import { connector as connectorTable } from "../../database/schema.ts";
-import { closeDatabase, onDatabase, runOnPostgres as run } from "../../database/testing.ts";
+import { closeDatabase, onDatabase, runOnDatabase as run } from "../../database/testing.ts";
 import type { ConnectorTarget } from "../../providers/connectors/connector-target.ts";
 import { connectServer } from "../../providers/connectors/mcp.ts";
 import { SignInRequired } from "../../providers/connectors/oauth.ts";
