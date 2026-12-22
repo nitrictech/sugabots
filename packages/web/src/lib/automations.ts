@@ -22,7 +22,7 @@ import { formatTimeAhead } from "@/lib/list-time.ts";
 import { automationStartsLabel } from "@/lib/routine-schedule.ts";
 
 /** Every automation query starts with this, so one change refreshes each project's automations and runs. */
-const AUTOMATIONS_KEY = "automations";
+export const AUTOMATIONS_KEY = "automations";
 
 /**
  * Fetches again every automation's definition, status and runs, for a run
@@ -33,7 +33,8 @@ export function refreshAutomations(queries: QueryClient) {
 	return queries.invalidateQueries({ queryKey: [AUTOMATIONS_KEY] });
 }
 
-const projectRunsKey = (projectId: string) => [AUTOMATIONS_KEY, "project-runs", projectId] as const;
+export const projectRunsKey = (projectId: string) =>
+	[AUTOMATIONS_KEY, "project-runs", projectId] as const;
 
 export function refreshProjectRuns(queries: QueryClient, projectId: string) {
 	return queries.invalidateQueries({ queryKey: projectRunsKey(projectId) });

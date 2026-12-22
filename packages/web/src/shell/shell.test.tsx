@@ -926,10 +926,50 @@ describe("a project's chats", () => {
 		await screen.findByText("No chats match “review”");
 	});
 
+	it("refreshes the sidebar immediately and once more for the rest of a burst", async () => {
+		onWideScreen();
+		const updates = controlledEventStream();
+		client.events.workspace.mockReturnValue(updates.stream);
+		const { queries } = mount(`/suga/projects/${sales.slug}`);
+		await screen.findByText("No chats yet");
+		await waitFor(() => expect(queries.isFetching()).toBe(0));
+
+		const { projectChats, attentionMarks, attention } = client.api.chats;
+		const reads = [projectChats, attentionMarks, attention];
+		for (const read of reads) read.mockClear();
+		const first = pendingAnswer();
+		projectChats.mockReturnValueOnce(first.effect);
+		const latest = chatIn("0199a3a0-0000-7000-8000-0000000000f1", "Launch");
+		const changed = streamEvent("chat.changed", { chatId: latest.chat.id });
+		await act(async () => updates.emit(changed));
+		expect(projectChats).toHaveBeenCalledTimes(1);
+
+		projectChats.mockReturnValue(Effect.succeed({ chats: [latest], runs: [], automations: [] }));
+		attentionMarks.mockReturnValue(
+			Effect.succeed({
+				projects: { [sales.id]: { unreadMessages: 2, needsApproval: true, failedAutomations: 0 } },
+			}),
+		);
+		attention.mockReturnValue(Effect.succeed({ waitingApprovals: 1, unreadForYou: 2 }));
+		await act(async () => {
+			for (let i = 0; i < 7; i++) updates.emit(changed);
+		});
+		for (const read of reads) expect(read).toHaveBeenCalledTimes(1);
+
+		first.answer(Effect.succeed({ chats: [], runs: [], automations: [] }));
+		await screen.findByText("Launch");
+		await screen.findByRole("link", { name: "Sales, 2 unread messages, needs you" });
+		await screen.findByRole("link", { name: "Approvals, 1 waiting on you" });
+		expect(document.title).toMatch(/^\(3\)/);
+		for (const read of reads) expect(read).toHaveBeenCalledTimes(2);
+	});
+
 	it("lists a scheduled run that started and finished while the project was open", async () => {
 		onWideScreen();
 		const updates = controlledEventStream();
 		client.events.workspace.mockReturnValue(updates.stream);
+		const firstRuns = pendingAnswer();
+		client.api.automations.projectRuns.mockReturnValue(firstRuns.effect);
 		client.api.chats.projectChats.mockReturnValue(
 			Effect.succeed({
 				runs: [],
@@ -969,6 +1009,7 @@ describe("a project's chats", () => {
 		);
 
 		await screen.findByText(run.automationName);
+		firstRuns.answer(Effect.succeed({ items: [], nextCursor: null }));
 
 		const olderRun = {
 			...run,

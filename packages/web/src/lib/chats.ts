@@ -35,7 +35,9 @@ import { useEffect, useEffectEvent, useRef } from "react";
 import { v4 as uuidv4 } from "uuid";
 import { client } from "@/api.ts";
 import {
+	AUTOMATIONS_KEY,
 	pollWhileAutomationsRun,
+	projectRunsKey,
 	refreshProjectRuns,
 	useAutomationActions,
 } from "@/lib/automations.ts";
@@ -266,13 +268,19 @@ function readRevision(item: ChatMessageItem): string {
 	return item.kind === "run" ? `${item.id}:${item.state}` : item.id;
 }
 
+function listAndAttentionKeys(workspaceId: string | undefined) {
+	return [
+		projectChatsKey(workspaceId),
+		attentionMarksKey(workspaceId),
+		attentionCountsKey(workspaceId),
+	];
+}
+
 /** Fetches again what shows which chats are unread or resolved: the lists, the sidebar and the app's badge. */
 export function refreshListsAndAttention(queries: QueryClient, workspaceId: string | undefined) {
-	return Promise.all([
-		queries.invalidateQueries({ queryKey: projectChatsKey(workspaceId) }),
-		queries.invalidateQueries({ queryKey: attentionMarksKey(workspaceId) }),
-		queries.invalidateQueries({ queryKey: attentionCountsKey(workspaceId) }),
-	]);
+	return Promise.all(
+		listAndAttentionKeys(workspaceId).map((queryKey) => queries.invalidateQueries({ queryKey })),
+	);
 }
 
 /**
@@ -286,15 +294,29 @@ export function refreshEveryWorkspaceApprovals(queries: QueryClient) {
 	]);
 }
 
-/**
- * Fetches again everything a change in one of the workspace's chats can
- * move: the chats' attention marks, and the workspace's approvals.
- */
-export function refreshAfterChatChange(queries: QueryClient, workspaceId: string | undefined) {
-	return Promise.all([
-		refreshListsAndAttention(queries, workspaceId),
-		queries.invalidateQueries({ queryKey: workspaceApprovalsKey(workspaceId) }),
-	]);
+/** Reads the lists affected by workspace events, including the runs of each affected project. */
+export function refreshAfterChatChange(
+	queries: QueryClient,
+	workspaceId: string,
+	runProjects: ReadonlySet<string> | "allAutomations" = new Set(),
+) {
+	const runs =
+		runProjects === "allAutomations"
+			? [[AUTOMATIONS_KEY]]
+			: Array.from(runProjects, projectRunsKey);
+	const keys = [...listAndAttentionKeys(workspaceId), workspaceApprovalsKey(workspaceId), ...runs];
+	return Promise.allSettled(
+		keys.map((queryKey) => {
+			// Invalidation alone reuses a first load that can predate the change.
+			void queries.cancelQueries({
+				queryKey,
+				type: "active",
+				fetchStatus: "fetching",
+				predicate: (query) => query.state.data === undefined,
+			});
+			return queries.invalidateQueries({ queryKey });
+		}),
+	);
 }
 
 /**
