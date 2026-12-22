@@ -33,6 +33,7 @@ import {
 	SlugShapedLikeUuid,
 	SlugTaken,
 	TimeZoneUnknown,
+	WorkspaceAddressUnavailable,
 } from "../errors/workspace.ts";
 import { FILE_READ_TOOL } from "../files.ts";
 import {
@@ -192,7 +193,7 @@ export const workspaceContracts = {
 		description: "Make a workspace, owned by you, with its system bots and built-in providers.",
 		input: workspaceDetailsSchema,
 		output: workspaceSchema,
-		errors: [...signInRefusals, SlugTaken, SlugShapedLikeUuid],
+		errors: [...signInRefusals, SlugTaken, SlugShapedLikeUuid, WorkspaceAddressUnavailable],
 		changes: true,
 		http: { kind: "offered", method: "POST", path: "/workspaces", status: 201 },
 		botLoop: {
@@ -204,7 +205,7 @@ export const workspaceContracts = {
 		description: "Rename the workspace, or change its address.",
 		input: Schema.Struct({ workspace: workspaceIdOrSlugSchema, ...workspaceDetailsSchema.fields }),
 		output: workspaceSchema,
-		errors: [...workspaceRefusals, SlugTaken, SlugShapedLikeUuid],
+		errors: [...workspaceRefusals, SlugTaken, SlugShapedLikeUuid, WorkspaceAddressUnavailable],
 		changes: true,
 		http: { kind: "offered", method: "PATCH", path: "/workspaces/:workspace" },
 		botLoop: signedInMemberOnly,

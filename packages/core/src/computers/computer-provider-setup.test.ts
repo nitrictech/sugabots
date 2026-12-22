@@ -8,7 +8,7 @@ import {
 } from "../authentication/seed.test-support.ts";
 import { EventOutbox } from "../database/events/outbox.ts";
 import { computerProvider } from "../database/schema.ts";
-import { closeDatabase, onDatabase, runOnPostgres } from "../database/testing.ts";
+import { closeDatabase, onDatabase, runOnDatabase } from "../database/testing.ts";
 import { proveInWorkspace } from "../proofs/in-workspace.ts";
 import { named } from "../proofs/proof.ts";
 import { proveReachesComputerProvider } from "../proofs/reaches-computer-provider.ts";
@@ -38,7 +38,7 @@ it("keeps a provider that makes a project's first computer while it is removed",
 	);
 	if (!provider) throw new Error("Expected a computer provider");
 	const principal = await principals(await authenticators()).member(owner);
-	const setup = await runOnPostgres(
+	const setup = await runOnDatabase(
 		Effect.provide(
 			ComputerProviderSetup.Service,
 			ComputerProviderSetup.layer.pipe(
@@ -56,7 +56,7 @@ it("keeps a provider that makes a project's first computer while it is removed",
 		computerProviderId: provider.id,
 	});
 
-	const removing = runOnPostgres(
+	const removing = runOnDatabase(
 		named(principal, workspaceId, provider.id, (principal, workspace, provider) =>
 			Effect.gen(function* () {
 				const canManage = yield* proveCanManageWorkspace(
@@ -67,12 +67,19 @@ it("keeps a provider that makes a project's first computer while it is removed",
 			}),
 		),
 	);
-	const refused = expect(removing).rejects.toMatchObject({ _tag: "ComputerMadeMeanwhile" });
+	// No read interleaves with the recording's transaction, so the removal
+	// finds the computer once it commits and, without the key to destroy it,
+	// keeps the provider. A computer recorded after that read is refused by
+	// the removal's own transaction, as `project-computers.test.ts` shows.
+	const refused = expect(removing).rejects.toMatchObject({
+		_tag: "ComputersNotDestroyed",
+		reason: "incomplete",
+	});
 	await recording.waitForWaiters(1);
 	await recording.release();
 	await refused;
 
-	const listed = await runOnPostgres(
+	const listed = await runOnDatabase(
 		named(principal, workspaceId, (principal, workspace) =>
 			proveInWorkspace(principal, workspace).pipe(
 				Effect.flatMap(proveCanManageWorkspace),

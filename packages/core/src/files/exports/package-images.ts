@@ -1,24 +1,20 @@
 import { Readable } from "node:stream";
-import * as NodeStream from "@effect/platform-node/NodeStream";
-import { Cause, Effect, Exit, Schema, Stream } from "effect";
-import * as Transferable from "effect/workers/Transferable";
+import { Cause, Effect, Exit, Stream } from "effect";
 import JSZip from "jszip";
 import { placeholderOf, type RasterHeader } from "./image-headers.ts";
 
 /** Where `imageId`'s placeholder is, and whether its EXIF orientation is reset when it is put there. */
-const packagedImageSchema = Schema.Struct({
-	part: Schema.String,
-	imageId: Schema.String,
-	resetOrientation: Schema.optionalKey(Schema.Literal(true)),
-});
-export type PackagedImage = typeof packagedImageSchema.Type;
+export interface PackagedImage {
+	readonly part: string;
+	readonly imageId: string;
+	readonly resetOrientation?: true;
+}
 
-/** A Word or PowerPoint file with a placeholder per image, and where they are; its bytes must fill their own buffer. */
-export const officePackageSchema = Schema.Struct({
-	bytes: Transferable.Uint8Array,
-	images: Schema.Array(packagedImageSchema),
-});
-export type OfficePackage = typeof officePackageSchema.Type;
+/** A Word or PowerPoint file with a placeholder per image, and where they are. */
+export interface OfficePackage {
+	readonly bytes: Uint8Array;
+	readonly images: readonly PackagedImage[];
+}
 
 /** The parts in `folder` of `zip` holding the placeholder of one of `images`, whose headers they are by id. */
 export async function placedImagesIn(
@@ -62,7 +58,7 @@ export function withImagesStreamedIn<E>(
 				});
 				zip.file(image.part, bytes, { binary: true, compression: "STORE", createFolders: false });
 			}
-			return NodeStream.fromReadable({
+			return Stream.fromReadableStream({
 				evaluate: () => zippedOf(zip),
 				onError: (error) => error,
 			}).pipe(
@@ -77,20 +73,40 @@ export function withImagesStreamedIn<E>(
 }
 
 // JSZip's own generateNodeStream reads ahead of a stalled download and can't be destroyed.
-function zippedOf(zip: JSZip): Readable {
+function zippedOf(zip: JSZip): ReadableStream<Uint8Array> {
 	const zipping = zip.generateInternalStream({
-		type: "nodebuffer",
+		type: "uint8array",
 		streamFiles: false,
 		compression: "DEFLATE",
 	});
-	const zipped = new Readable({ read: () => zipping.resume() });
-	zipping
-		.on("data", (bytes) => {
-			if (!zipped.push(bytes)) zipping.pause();
-		})
-		.on("error", (error) => zipped.destroy(error))
-		.on("end", () => zipped.push(null));
-	return zipped;
+	// A pause leaves the piece JSZip is passing on to arrive, which a cancelled stream would refuse.
+	let cancelled = false;
+	return new ReadableStream<Uint8Array>(
+		{
+			start(zipped) {
+				zipping
+					.on("data", (bytes) => {
+						if (cancelled) return;
+						zipped.enqueue(bytes);
+						if ((zipped.desiredSize ?? 0) <= 0) zipping.pause();
+					})
+					.on("error", (error) => {
+						if (!cancelled) zipped.error(error);
+					})
+					.on("end", () => {
+						if (!cancelled) zipped.close();
+					});
+			},
+			pull: () => {
+				zipping.resume();
+			},
+			cancel: () => {
+				cancelled = true;
+				zipping.pause();
+			},
+		},
+		{ highWaterMark: 1 },
+	);
 }
 
 async function* wholeImage<E>(

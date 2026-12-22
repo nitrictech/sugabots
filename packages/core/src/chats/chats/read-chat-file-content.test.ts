@@ -6,6 +6,7 @@ import PDFDocument from "pdfkit";
 import { describe, expect, it } from "vitest";
 import { BlobStore } from "../../blob-store/blob-store.ts";
 import { ChatFileStore } from "../../files/chat-file-store.ts";
+import { extractDocumentText } from "../../files/exports/extract-document-text.ts";
 import { MAX_IMAGE_BYTES } from "../tools/images.ts";
 import { makeDocumentReader } from "./document-text.ts";
 import { MAX_READ_CHARACTERS, readChatFileContent } from "./read-chat-file-content.ts";
@@ -51,7 +52,7 @@ function readFrom(
 ) {
 	return Effect.runPromise(
 		Effect.scoped(
-			Effect.flatMap(makeDocumentReader, (readDocument) =>
+			Effect.flatMap(makeDocumentReader(extractDocumentText), (readDocument) =>
 				readChatFileContent(
 					readDocument,
 					files.read({ chatId: CHAT, fileId: file }),
@@ -322,7 +323,7 @@ describe("read_chat_file", () => {
 		const results = await Effect.runPromise(
 			Effect.scoped(
 				Effect.gen(function* () {
-					const readDocument = yield* makeDocumentReader;
+					const readDocument = yield* makeDocumentReader(extractDocumentText);
 					const read = (pattern: string) =>
 						readChatFileContent(readDocument, counted, { pattern }, Effect.succeed(false));
 					return yield* Effect.all([read("invoice"), read("total")], { concurrency: 2 });
@@ -342,7 +343,7 @@ describe("read_chat_file", () => {
 		const note = Buffer.from("Note");
 		const results = await Effect.runPromise(
 			Effect.gen(function* () {
-				const readDocument = yield* makeDocumentReader;
+				const readDocument = yield* makeDocumentReader(extractDocumentText);
 				const read = (open: ReturnType<typeof slow>) =>
 					readChatFileContent(readDocument, open, {}, Effect.succeed(false));
 				const late = Stream.fromEffect(Effect.delay(Effect.succeed(note), "8 seconds"));
@@ -431,7 +432,7 @@ describe("read_chat_file", () => {
 	it("refuses, so the model can try again, while the blob store can't be reached", async () => {
 		const unreachable: Pick<ChatFileStore.Interface, "read"> = {
 			read: () =>
-				new BlobStore.Unavailable({ operation: "get", provider: "postgres", cause: "offline" }),
+				new BlobStore.Unavailable({ operation: "get", provider: "disk", cause: "offline" }),
 		};
 
 		expect(await readFrom(unreachable, {})).toEqual({
@@ -441,8 +442,7 @@ describe("read_chat_file", () => {
 
 	it("refuses without suggesting another try when the blob store rejects reading", async () => {
 		const rejecting: Pick<ChatFileStore.Interface, "read"> = {
-			read: () =>
-				new BlobStore.Rejected({ operation: "get", provider: "postgres", cause: "denied" }),
+			read: () => new BlobStore.Rejected({ operation: "get", provider: "disk", cause: "denied" }),
 		};
 
 		expect(await readFrom(rejecting, {})).toEqual({

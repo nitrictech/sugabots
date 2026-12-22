@@ -235,7 +235,13 @@ describe("a failed model request", () => {
 			responseBody: typeof body === "string" ? body : JSON.stringify(body),
 			responseHeaders,
 		});
-	const unsent = (code: string) => new TypeError("fetch failed", { cause: { code } });
+	const unsent = (message: string) =>
+		new APICallError({
+			message: "Cannot connect to API",
+			url: "https://models.example/v1/chat/completions",
+			requestBodyValues: {},
+			cause: new Error(message),
+		});
 	const classify = (
 		cause: unknown,
 		dialect: ProviderDialect = openaiCompatible,
@@ -452,14 +458,17 @@ describe("a failed model request", () => {
 	});
 
 	it.each([
-		["ECONNREFUSED", "ProviderUnreachable"],
-		["ENOTFOUND", "ProviderUnreachable"],
-		["UND_ERR_CONNECT_TIMEOUT", "ProviderUnreachable"],
-		["ETIMEDOUT", "ProviderUnreachable"],
-		["ECONNRESET", "ProviderConnectionLost"],
-		["UND_ERR_SOCKET", "ProviderConnectionLost"],
-	])("tells a connection never made from one that dropped: %s", (code, tag) => {
-		expect(classify(unsent(code))).toMatchObject({
+		[
+			"Network connection failed: failed to lookup address information: Name or service not known",
+			"ProviderUnreachable",
+		],
+		[
+			"Network connection failed: TLS handshake failed: invalid peer certificate: certificate expired",
+			"ProviderUnreachable",
+		],
+		["Network connection lost.", "ProviderConnectionLost"],
+	])("tells a connection never made from one that dropped: %s", (message, tag) => {
+		expect(classify(unsent(message))).toMatchObject({
 			_tag: tag,
 			isRetryable: true,
 		});

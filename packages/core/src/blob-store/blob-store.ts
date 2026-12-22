@@ -1,14 +1,13 @@
 export * as BlobStore from "./blob-store.ts";
 
-import { NodeFileSystem } from "@effect/platform-node";
+import type { R2Bucket } from "@cloudflare/workers-types";
 import { type DomainError, userText } from "@sugabots/errors";
-import { asc, eq } from "drizzle-orm";
-import { Config, Context, Effect, ErrorReporter, Layer, Schema, Stream } from "effect";
-import { query } from "../database/database.ts";
+import { Context, Effect, ErrorReporter, Layer, Schema, Stream } from "effect";
+import { Ids } from "../ids/ids.ts";
 import { processLayer, Tier } from "../tiers.ts";
-import { fromFileSystem, moveFolderOnDisk } from "./implementations/filesystem.ts";
-import { fromPostgres, moveFolderInPostgres } from "./implementations/postgres.ts";
-import { blobFolderMove } from "./sql.ts";
+import { fromDisk } from "./implementations/disk.ts";
+import { inMemory } from "./implementations/memory.ts";
+import { fromR2 } from "./implementations/r2.ts";
 
 /**
  * Bytes kept under path-like keys, such as `chats/<chatId>/files/<fileId>`,
@@ -17,9 +16,9 @@ import { blobFolderMove } from "./sql.ts";
  * deletes its blobs itself when what owns them goes, usually with
  * `deletePrefix`.
  *
- * Bytes go in and come out as streams, so an implementation that can holds
- * only part of a blob in memory at once. A caller with the bytes in hand
- * passes `Stream.succeed(bytes)`.
+ * Bytes go in and come out as streams, so a store holds only part of a blob
+ * in memory at once. A caller with the bytes in hand passes
+ * `Stream.succeed(bytes)`.
  *
  * Every method fails with a `Failure`: `Unavailable` when the store cannot be
  * reached for now, which trying again later may fix, or `Rejected` when it
@@ -29,9 +28,10 @@ import { blobFolderMove } from "./sql.ts";
 export interface Interface {
 	/**
 	 * Stores `content` under `key`, replacing whatever was there, and returns
-	 * its size in bytes. Fails with `TooLarge`, storing nothing, when the
-	 * content is over what the store keeps, and with whatever `content.stream`
-	 * fails with.
+	 * its size in bytes. The new blob appears whole once its last byte is
+	 * stored: until then, and for good if `put` fails, `get` finds what was
+	 * there before. Fails with `TooLarge`, storing nothing, when the content is
+	 * over `MAX_SIZE` bytes, and with whatever `content.stream` fails with.
 	 */
 	readonly put: <E>(
 		key: Key,
@@ -39,8 +39,8 @@ export interface Interface {
 	) => Effect.Effect<{ size: number }, E | TooLarge | Failure>;
 	/**
 	 * What is stored under `key`. Fails with `NotFound` if nothing is. The
-	 * stream fails with `NotFound` if the blob is deleted while it is read, and
-	 * one replaced meanwhile may yield parts of both.
+	 * stream yields the blob as it was when `get` succeeded, even if it is
+	 * replaced or deleted while it is read.
 	 */
 	readonly get: (key: Key) => Effect.Effect<Blob, NotFound | Failure>;
 	/** Removes what is stored under `key`, if anything is. */
@@ -59,33 +59,30 @@ export class Service extends Context.Service<Service, Interface>()("@sugabots/co
 	declare readonly [Tier]: "process";
 }
 
+/** Blobs as objects in a private R2 bucket, for the hosted product. */
+export const r2Layer = (bucket: R2Bucket) => processLayer(Layer.succeed(Service, fromR2(bucket)));
+
 /**
- * Select the implementation using `BLOB_STORE_PROVIDER`, defaults to the
- * application database. Before it serves anything, it moves the folders a
- * migration moved (see `blob_folder_move`).
+ * Blobs as files in the directory that a standalone workerd's writable `disk`
+ * service serves, reached through its binding.
  */
-export const make = Effect.gen(function* () {
-	const provider = yield* Config.Literals(PROVIDERS, "BLOB_STORE_PROVIDER").pipe(
-		Config.withDefault("postgres"),
-	);
-	switch (provider) {
-		case "postgres": {
-			yield* moveQueuedFolders(moveFolderInPostgres);
-			return yield* fromPostgres;
-		}
-		case "filesystem": {
-			const root = yield* Config.String("BLOB_STORE_FILESYSTEM_ROOT");
-			const store = yield* fromFileSystem(root);
-			yield* moveQueuedFolders(moveFolderOnDisk(root));
-			return store;
-		}
-	}
-});
+export interface Disk {
+	fetch(url: string, init?: RequestInit): Promise<Response>;
+}
 
-export const layerNoDeps = processLayer(Layer.effect(Service, make));
+export const diskLayer = (directory: Disk) =>
+	processLayer(
+		Layer.effect(
+			Service,
+			Effect.map(Ids.Service, (ids) => fromDisk(directory, ids)),
+		),
+	).pipe(Layer.provide(Ids.layer));
 
-/** The database and `Ids` are infrastructure the server provides. */
-export const layer = layerNoDeps.pipe(Layer.provide(NodeFileSystem.layer));
+/** Blobs in memory, for tests. Each build of the layer starts empty. */
+export const testLayer = processLayer(Layer.sync(Service, inMemory));
+
+/** The largest blob a store keeps, in bytes. */
+export const MAX_SIZE = 100 * 1024 * 1024;
 
 /** A blob's path, made by `key`. */
 export type Key = string & { readonly [keyBrand]: true };
@@ -115,7 +112,7 @@ export interface Entry {
 	size: number;
 }
 
-const PROVIDERS = ["postgres", "filesystem"] as const;
+const PROVIDERS = ["r2", "disk"] as const;
 const blobOperation = Schema.Literals([
 	"put",
 	"get",
@@ -246,30 +243,3 @@ export function atMost<E>(
 		),
 	);
 }
-
-/**
- * Moves each folder `blob_folder_move` holds with `moveFolder`, dropping its
- * row once it has moved, so the blobs a migration moved are where their
- * records point. `moveFolder` leaves what has already moved alone, so moving
- * again after a crash part-way finishes the job. A failure stops the server
- * starting, rather than leave files it can't find.
- */
-const moveQueuedFolders = <E, R>(moveFolder: (from: Key, to: Key) => Effect.Effect<void, E, R>) =>
-	Effect.gen(function* () {
-		const queued = yield* query((db) =>
-			db
-				.select()
-				.from(blobFolderMove)
-				.orderBy(asc(blobFolderMove.queuedAt), asc(blobFolderMove.id)),
-		);
-		for (const { id, fromPrefix, toPrefix } of queued) {
-			yield* moveFolder(fromPrefix, toPrefix);
-			yield* query((db) => db.delete(blobFolderMove).where(eq(blobFolderMove.id, id)));
-		}
-		if (queued.length > 0) {
-			yield* Effect.logInfo(`Moved the files of ${queued.length} folders a migration moved`);
-		}
-	}).pipe(
-		Effect.mapError((cause) => new Error("Moving the files a migration moved failed", { cause })),
-		Effect.orDie,
-	);

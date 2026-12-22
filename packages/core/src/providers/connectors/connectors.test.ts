@@ -13,8 +13,8 @@ import {
 	closeDatabase,
 	onDatabase,
 	type Promised,
-	runOnPostgres,
-	servedOnPostgres,
+	runOnDatabase,
+	servedOnDatabase,
 } from "../../database/testing.ts";
 import type { UserSession } from "../../principal.ts";
 import {
@@ -36,7 +36,7 @@ import { listServerTools } from "./mcp.ts";
 import { startOAuthServer } from "./oauth-server.test-support.ts";
 
 /**
- * The connectors service over the real store and Postgres, talking to a real
+ * The connectors service over the real store and database, talking to a real
  * MCP server in this process, given proofs by the real provers for an admin
  * who manages a public bot's connectors, and a second server in this process
  * that signs in with OAuth. Who may do what is the operations' tests'.
@@ -76,7 +76,7 @@ afterAll(async () => {
 	await oauthServer.close();
 });
 
-describe.skipIf(!process.env.DATABASE_URL)("connecting a project, against Postgres", () => {
+describe("connecting a project", () => {
 	let connectors: Promised<ConnectorStore.Interface>;
 	let member: (memberId: string) => Promise<UserSession>;
 	let administrator: UserSession;
@@ -99,10 +99,10 @@ describe.skipIf(!process.env.DATABASE_URL)("connecting a project, against Postgr
 		options: ConnectorsOptions = {},
 	): Promise<A> => {
 		const principal = administrator;
-		const service = await runOnPostgres(
+		const service = await runOnDatabase(
 			Effect.provide(Connectors.Service, connectorsLayer(options)),
 		);
-		return runOnPostgres(
+		return runOnDatabase(
 			named(principal, projectId, (principal, project) =>
 				Effect.gen(function* () {
 					const reach = yield* proveReachesProject(principal, project);
@@ -213,7 +213,7 @@ describe.skipIf(!process.env.DATABASE_URL)("connecting a project, against Postgr
 		);
 
 	beforeAll(async () => {
-		connectors = await servedOnPostgres(ConnectorStore.Service, ConnectorStore.layer);
+		connectors = await servedOnDatabase(ConnectorStore.Service, ConnectorStore.layer);
 		member = principals(await authenticators()).member;
 	});
 

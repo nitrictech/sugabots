@@ -1,1 +1,0 @@
-ALTER TABLE "tool_call" ADD COLUMN "connector_write_dispatched" boolean;

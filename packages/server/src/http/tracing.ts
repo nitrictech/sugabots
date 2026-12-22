@@ -3,7 +3,7 @@ import { Layer } from "effect";
 import { FindMyWay, HttpMiddleware, type HttpServerRequest } from "effect/http";
 import { HttpApi } from "effect/http-api";
 import { ServerApi } from "./api.ts";
-import { renamedPaths } from "./renamed-paths.ts";
+import { renamedPaths } from "./route-aliases.ts";
 
 const previousRoutes = renamedPaths({});
 

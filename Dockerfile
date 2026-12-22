@@ -1,75 +1,39 @@
-# syntax=docker/dockerfile:1
-#
-# The API and the built web app in one image, listening on $PORT. Needs
-# DATABASE_URL; applies pending migrations on start unless
-# SUGABOTS_SKIP_MIGRATIONS=true. Sign-up is closed unless SIGNUP_MODE is
-# `referral` or `open`. A new installation admits its first account without an
-# invitation.
-# REQUIRE_EMAIL_VERIFICATION=true additionally withholds a session until the
-# address is proven, and then EMAIL_PROVIDER must name a service that sends mail.
-# Build from the repository root:
-#
-#   docker build -t sugabots .
-
-FROM --platform=$BUILDPLATFORM scratch AS manifests
-COPY package.json bun.lock /
-COPY patches /patches
-COPY --parents packages/*/package.json /
-
-# Bun installs, Node runs, as in CI.
-FROM node:26-slim AS base
-COPY --from=oven/bun:1.4.2 /usr/local/bin/bun /usr/local/bin/bun
+# Bundles the public gateway, the app, the export renderer and the web app.
+# The final image needs only workerd and a writable local volume at /data.
+FROM oven/bun:1.4.4-slim AS bun
+FROM node:26.13.1-bookworm-slim AS build
+COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
 WORKDIR /app
-COPY --from=manifests / ./
-
-FROM --platform=$BUILDPLATFORM oven/bun:1.4.2 AS builder-bun
-
-# --ignore-scripts: the root `prepare` script is editor tooling.
-FROM --platform=$BUILDPLATFORM node:26-slim AS web
-COPY --from=builder-bun /usr/local/bin/bun /usr/local/bin/bun
-WORKDIR /app
-COPY --from=manifests / ./
-RUN bun install --frozen-lockfile --ignore-scripts
-# Vite reads the web package's tsconfig, which extends the root one.
-COPY tsconfig.json tsconfig.base.json ./
+COPY package.json bun.lock tsconfig*.json ./
+COPY patches patches
 COPY packages packages
-RUN bun run --cwd packages/web build
+COPY scripts/build-worker.mjs scripts/
+# The platform-specific workerd binary is a pinned dependency in bun.lock.
+# Keep the install out of the image layer as well as the runtime.
+RUN bun install --frozen-lockfile --ignore-scripts \
+    && bun run build:app \
+    && node -e 'require("node:fs").copyFileSync(require("workerd").default, "/workerd")' \
+    && rm -rf node_modules packages/*/node_modules /root/.bun/install/cache
 
-# Only the server's dependency tree.
-FROM base AS server
-RUN bun install --frozen-lockfile --production --ignore-scripts --filter @sugabots/server
-
-FROM node:26-slim AS runtime
-WORKDIR /app
-
-# Bots' pushes go to their repositories from here, with git.
+FROM debian:bookworm-slim
 RUN apt-get update \
-	&& apt-get install -y --no-install-recommends git ca-certificates \
-	&& rm -rf /var/lib/apt/lists/*
+    && apt-get install -y --no-install-recommends ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY --from=build --chmod=755 /workerd /usr/local/bin/workerd
+COPY --from=build /app/dist dist
+COPY --from=build /app/packages/web/dist packages/web/dist
+COPY docker/workerd/config.capnp docker/workerd/
+COPY --chmod=755 docker/workerd/entrypoint.sh /usr/local/bin/start-sugabots
+COPY --chmod=755 docker/workerd/healthcheck.sh /usr/local/bin/check-sugabots
+RUN install -d -m 700 -o 65532 -g 65532 /data /data/state /data/files
 
-ENV NODE_ENV=production \
-    PORT=3000
-
-COPY --from=server /app ./
-# The web app arrives built, below; the website is served elsewhere, and the demo package only seeds databases.
-COPY --exclude=web --exclude=website --exclude=demo packages packages
-COPY --chmod=755 packages/server/docker-entrypoint.sh packages/server/docker-entrypoint.sh
-COPY --from=web /app/packages/web/dist packages/web/dist
-
-# Which build this is, reported by /api/health and the startup log. The publish
-# workflow sets them; without them the image reports its version as `unknown`.
-# Last, because the commit differs on every build.
-ARG SUGABOTS_VERSION SUGABOTS_COMMIT
-ENV SUGABOTS_VERSION=$SUGABOTS_VERSION \
-    SUGABOTS_COMMIT=$SUGABOTS_COMMIT
-
-# Where the deployment guide and compose.yml mount the files volume, for
-# BLOB_STORE_FILESYSTEM_ROOT. Owned by the app's user so a new volume mounted
-# on it starts out writable.
-RUN mkdir -p /data/files && chown node:node /data/files
-
-USER node
+ARG SUGABOTS_VERSION
+ARG SUGABOTS_COMMIT
+ENV NODE_ENV=production PORT=3000 \
+    SUGABOTS_VERSION=$SUGABOTS_VERSION SUGABOTS_COMMIT=$SUGABOTS_COMMIT
+USER 65532:65532
+VOLUME /data
 EXPOSE 3000
-
-ENTRYPOINT ["packages/server/docker-entrypoint.sh"]
-CMD ["node", "packages/server/src/index.ts"]
+HEALTHCHECK --interval=5m --start-period=30s --start-interval=2s --timeout=10s CMD ["check-sugabots"]
+ENTRYPOINT ["start-sugabots"]

@@ -4,8 +4,8 @@ import { CONNECTOR_TOOL_SEPARATOR, FILE_WRITE_TOOL } from "@sugabots/contracts";
 import { askerColumns } from "@sugabots/core/authentication/turn-facts";
 import { reachesChatFor } from "@sugabots/core/authorization/access";
 import { chatTitleFrom } from "@sugabots/core/chats/chats/chat-title";
-import { seedChat } from "@sugabots/core/chats/seed.test-support";
-import { query } from "@sugabots/core/database/database";
+import { insertGroups, seedChat } from "@sugabots/core/chats/seed.test-support";
+import { query, transaction } from "@sugabots/core/database/database";
 import {
 	automation,
 	automationFeed,
@@ -27,10 +27,14 @@ import {
 	turn,
 } from "@sugabots/core/database/schema";
 import { Files } from "@sugabots/core/files/files";
+import { Ids } from "@sugabots/core/ids/ids";
 import type { ToolAccess } from "@sugabots/core/providers/sql";
 import type { UserText } from "@sugabots/errors";
 import { and, eq, getColumns, isNull, max } from "drizzle-orm";
 import { Effect } from "effect";
+
+/** A row id as the app mints one: in a workspace's database, it ends with the workspace's key. */
+const nextId = Effect.flatMap(Ids.Service, (ids) => ids.next);
 
 /**
  * The showcase's chats, written straight into the tables the app reads
@@ -188,25 +192,26 @@ export const ensureConnectors = (input: {
 	createdById: string;
 	connectors: readonly SeedConnector[];
 }) =>
-	query((db) =>
-		db
-			.insert(connector)
-			.values(
-				input.connectors.flatMap(({ project, ...seed }) =>
-					input.projects
-						.filter((target) => target.project === project)
-						.map(({ id }) => ({
-							...seed,
-							tools: [...seed.tools],
-							workspaceId: input.workspaceId,
-							projectId: id,
-							createdById: input.createdById,
-							authKind: "oauth" as const,
-						})),
-				),
-			)
-			.onConflictDoNothing(),
-	);
+	Effect.gen(function* () {
+		const rows = input.connectors.flatMap(({ project, ...seed }) =>
+			input.projects
+				.filter((target) => target.project === project)
+				.map(({ id }) => ({
+					...seed,
+					tools: [...seed.tools],
+					workspaceId: input.workspaceId,
+					projectId: id,
+					createdById: input.createdById,
+					authKind: "oauth" as const,
+				})),
+		);
+		for (const batch of insertGroups(rows, CONNECTOR_INSERT_BATCH)) {
+			yield* query((db) => db.insert(connector).values(batch).onConflictDoNothing());
+		}
+	}).pipe(transaction);
+
+/** Each connector binds 13 of the 100 parameters a Durable Object allows per statement. */
+const CONNECTOR_INSERT_BATCH = 7;
 
 export const ensureChats = <Member extends string>(
 	cast: Cast<Member>,
@@ -263,16 +268,14 @@ const botChatOf = <Member extends string>(
 		if (existing) return existing.chat;
 		const startedById = cast.members[first.from.member];
 		const at = timeOn(day, first.at);
-		const { id } = yield* query((db) =>
-			seedChat(db, {
-				workspaceId: cast.workspaceId,
-				kind: "project_chat",
-				projectId,
-				startedById,
-				title,
-				createdAt: at,
-			}),
-		);
+		const { id } = yield* seedChatRow({
+			workspaceId: cast.workspaceId,
+			kind: "project_chat",
+			projectId,
+			startedById,
+			title,
+			createdAt: at,
+		});
 		yield* query((db) =>
 			db.insert(chatParticipant).values([
 				{ chatId: id, memberId: startedById, createdAt: at },
@@ -305,16 +308,14 @@ const projectChatOf = <Member extends string>(
 		const [first] = scene.messages;
 		const startedById = cast.members[first.from.member];
 		const at = timeOn(day, first.at);
-		const { id } = yield* query((db) =>
-			seedChat(db, {
-				workspaceId: cast.workspaceId,
-				kind: "project_chat",
-				projectId,
-				startedById,
-				title: scene.chat,
-				createdAt: at,
-			}),
-		);
+		const { id } = yield* seedChatRow({
+			workspaceId: cast.workspaceId,
+			kind: "project_chat",
+			projectId,
+			startedById,
+			title: scene.chat,
+			createdAt: at,
+		});
 		return yield* placedById(id);
 	});
 
@@ -331,14 +332,12 @@ const automationFeedOf = (
 				.where(eq(automationFeed.automationId, automationRow.id)),
 		);
 		if (existing) return yield* placedById(existing.id);
-		const { id } = yield* query((db) =>
-			seedChat(db, {
-				workspaceId: cast.workspaceId,
-				kind: "automation_feed",
-				automationId: automationRow.id,
-				title: automationRow.name,
-			}),
-		);
+		const { id } = yield* seedChatRow({
+			workspaceId: cast.workspaceId,
+			kind: "automation_feed",
+			automationId: automationRow.id,
+			title: automationRow.name,
+		});
 		yield* query((db) =>
 			db.insert(chatParticipant).values({ chatId: id, botId: automationRow.botId }),
 		);
@@ -466,7 +465,7 @@ const writeMemberMessage = (input: {
 				.values({ chatId: input.chatId, memberId: input.memberId, createdAt: input.at })
 				.onConflictDoNothing(),
 		);
-		const id = randomUUID();
+		const id = yield* nextId;
 		yield* query((db) =>
 			db.insert(message).values({
 				id,
@@ -503,7 +502,7 @@ const writeBotReply = <Member extends string>(
 			return yield* Effect.die(new Error(`${input.bot} replies before anyone has written`));
 		}
 		const botId = idOf(cast.botIds, input.bot);
-		const { stored, content, placed } = placeParts(input.parts);
+		const { stored, content, placed } = yield* placeParts(input.parts);
 		// A call still waiting for approval leaves its turn waiting and its reply unfinished.
 		const waiting = placed.some(
 			({ part }) => "toolCall" in part && !part.toolCall.allowed && !part.toolCall.readOnly,
@@ -520,7 +519,7 @@ const writeBotReply = <Member extends string>(
 			waiting,
 			workMilliseconds,
 		});
-		const messageId = randomUUID();
+		const messageId = yield* nextId;
 		yield* query((db) =>
 			db.insert(message).values({
 				id: messageId,
@@ -581,7 +580,7 @@ const writeTurn = (
 	},
 ) =>
 	Effect.gen(function* () {
-		const id = randomUUID();
+		const id = yield* nextId;
 		const startedAt = new Date(input.at.getTime() - (input.workMilliseconds ?? REPLY_MILLISECONDS));
 		yield* query((db) =>
 			db.insert(turn).values({
@@ -674,6 +673,7 @@ const writeToolCall = (
 						status: "awaiting_approval" as const,
 						updatedAt: input.startedAt,
 					};
+		const approvalId = input.readOnly ? null : yield* nextId;
 		yield* query((db) =>
 			db.insert(toolCall).values({
 				id: input.id,
@@ -683,7 +683,7 @@ const writeToolCall = (
 				tool:
 					handle === undefined ? input.tool : `${handle}${CONNECTOR_TOOL_SEPARATOR}${input.tool}`,
 				sdkToolCallId: randomUUID(),
-				approvalId: input.readOnly ? null : randomUUID(),
+				approvalId,
 				connectorId: used?.id ?? null,
 				connectorRevision: used?.revision ?? null,
 				remoteToolName: handle === undefined ? null : input.tool,
@@ -807,39 +807,37 @@ const writeAutomationRun = (cast: Cast<string>, day: Date, run: AutomationRun) =
 
 		const feed = yield* automationFeedOf(cast, { id: defined.id, botId, name: defined.name });
 		const finishedAt = timeOn(day, run.finishedAt);
-		const runId = randomUUID();
-		const runChat = yield* query((db) =>
-			seedChat(db, {
-				workspaceId: cast.workspaceId,
-				kind: "run",
-				title: `${run.automation} - ${scheduledAt.toISOString()}`,
+		const runId = yield* nextId;
+		const runChat = yield* seedChatRow({
+			workspaceId: cast.workspaceId,
+			kind: "run",
+			title: `${run.automation} - ${scheduledAt.toISOString()}`,
+			createdAt: scheduledAt,
+			updatedAt: finishedAt,
+			run: {
+				id: runId,
+				automationId: defined.id,
+				botId,
+				triggerKind: "routine",
+				triggerIdentity: scheduledAt.toISOString(),
+				trigger: {
+					kind: "routine",
+					scheduledAt: scheduledAt.toISOString(),
+					acceptedAt: scheduledAt.toISOString(),
+				},
+				automationName: defined.name,
+				instructions: defined.instructions,
+				state: run.failed ? "failed" : "completed",
+				error: run.failed ?? null,
+				acceptedAt: scheduledAt,
+				startedAt: scheduledAt,
+				finishedAt,
 				createdAt: scheduledAt,
 				updatedAt: finishedAt,
-				run: {
-					id: runId,
-					automationId: defined.id,
-					botId,
-					triggerKind: "routine",
-					triggerIdentity: scheduledAt.toISOString(),
-					trigger: {
-						kind: "routine",
-						scheduledAt: scheduledAt.toISOString(),
-						acceptedAt: scheduledAt.toISOString(),
-					},
-					automationName: defined.name,
-					instructions: defined.instructions,
-					state: run.failed ? "failed" : "completed",
-					error: run.failed ?? null,
-					acceptedAt: scheduledAt,
-					startedAt: scheduledAt,
-					finishedAt,
-					createdAt: scheduledAt,
-					updatedAt: finishedAt,
-				},
-			}),
-		);
+			},
+		});
 		yield* query((db) => db.insert(chatParticipant).values({ chatId: runChat.id, botId }));
-		const triggerId = randomUUID();
+		const triggerId = yield* nextId;
 		yield* query((db) =>
 			db.insert(message).values({
 				id: triggerId,
@@ -919,17 +917,22 @@ const markEverythingRead = (cast: Cast<string>) =>
 					),
 				),
 		);
-		if (rows.length === 0) return;
-		yield* query((db) =>
-			db
-				.insert(readCursor)
-				.values(rows.map((row) => ({ ...row, readThrough: now })))
-				.onConflictDoUpdate({
-					target: [readCursor.memberId, readCursor.chatId],
-					set: { readThrough: now },
-				}),
-		);
+		for (let start = 0; start < rows.length; start += READ_CURSOR_INSERT_BATCH) {
+			const batch = rows.slice(start, start + READ_CURSOR_INSERT_BATCH);
+			yield* query((db) =>
+				db
+					.insert(readCursor)
+					.values(batch.map((row) => ({ ...row, readThrough: now })))
+					.onConflictDoUpdate({
+						target: [readCursor.memberId, readCursor.chatId],
+						set: { readThrough: now },
+					}),
+			);
+		}
 	});
+
+/** Rows per insert: three values each and the update's one, under the 100 a statement takes. */
+const READ_CURSOR_INSERT_BATCH = 30;
 
 type PlacedPart<Member extends string> = Exclude<ScriptedPart<Member>, { text: string }>;
 
@@ -938,22 +941,23 @@ type PlacedPart<Member extends string> = Exclude<ScriptedPart<Member>, { text: s
  * tool call with how much text came before it. Its content
  * is the text parts run together, as the app requires.
  */
-function placeParts<Member extends string>(parts: readonly ScriptedPart<Member>[]) {
-	const stored: StoredMessagePart[] = [];
-	const placed: { id: string; atOffset: number; part: PlacedPart<Member> }[] = [];
-	let content = "";
-	for (const part of parts) {
-		if ("text" in part) {
-			stored.push({ type: "text", text: part.text });
-			content += part.text;
-			continue;
+const placeParts = <Member extends string>(parts: readonly ScriptedPart<Member>[]) =>
+	Effect.gen(function* () {
+		const stored: StoredMessagePart[] = [];
+		const placed: { id: string; atOffset: number; part: PlacedPart<Member> }[] = [];
+		let content = "";
+		for (const part of parts) {
+			if ("text" in part) {
+				stored.push({ type: "text", text: part.text });
+				content += part.text;
+				continue;
+			}
+			const id = yield* nextId;
+			stored.push({ type: "tool_call", toolCallId: id });
+			placed.push({ id, atOffset: content.length, part });
 		}
-		const id = randomUUID();
-		stored.push({ type: "tool_call", toolCallId: id });
-		placed.push({ id, atOffset: content.length, part });
-	}
-	return { stored, content, placed };
-}
+		return { stored, content, placed };
+	});
 
 /** The text of a message's parts, run together, as its content is. */
 export function textOf(parts: readonly (ScriptedPart<string> | StoredMessagePart)[]): string {
@@ -978,3 +982,10 @@ export const placedById = (id: string) =>
 		query((db) => db.select().from(placedChat).where(eq(placedChat.id, id)).limit(1)),
 		([found]) => (found ? Effect.succeed(found) : Effect.die(new Error(`Chat ${id} is not there`))),
 	);
+
+/**
+ * Writes a chat and its kind row in one transaction: the chat names its kind
+ * row through a deferred foreign key, which a chat written alone fails.
+ */
+const seedChatRow = (seed: Parameters<typeof seedChat>[1]) =>
+	transaction(query((db) => seedChat(db, seed)));

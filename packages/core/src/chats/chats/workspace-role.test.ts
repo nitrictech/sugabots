@@ -4,7 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { seedTurnAnswering } from "../../authentication/seed.test-support.ts";
 import { TurnAuthentication } from "../../authentication/turn.ts";
 import { bot, chatParticipant, type user } from "../../database/schema.ts";
-import { closeDatabase, onDatabase, runOnPostgres } from "../../database/testing.ts";
+import { closeDatabase, onDatabase, runOnDatabase } from "../../database/testing.ts";
 import {
 	createFormerMember,
 	createTestUser,
@@ -13,7 +13,7 @@ import {
 import { type CallOperation, servedOperations } from "../../operations/testing.ts";
 import { seedChat } from "../seed.test-support.ts";
 
-describe.skipIf(!process.env.DATABASE_URL)("workspace_role, against Postgres", () => {
+describe("workspace_role", () => {
 	let suffix: string;
 	let workspaceId: string;
 	let chatId: string;
@@ -24,7 +24,7 @@ describe.skipIf(!process.env.DATABASE_URL)("workspace_role, against Postgres", (
 
 	beforeAll(async () => {
 		call = await servedOperations();
-		authentication = await runOnPostgres(
+		authentication = await runOnDatabase(
 			Effect.provide(TurnAuthentication.Service, TurnAuthentication.layer),
 		);
 	});
@@ -48,7 +48,7 @@ describe.skipIf(!process.env.DATABASE_URL)("workspace_role, against Postgres", (
 
 	async function lookUp(member: string) {
 		const turnId = await seedTurnAnswering(chatId, botId, { member: owner.id });
-		const principal = await runOnPostgres(authentication.authenticate(turnId));
+		const principal = await runOnDatabase(authentication.authenticate(turnId));
 		return call(principal, "chats.workspaceRole", { member });
 	}
 

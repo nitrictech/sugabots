@@ -2,8 +2,7 @@ export * as WorkAdmission from "./work-admission.ts";
 
 import { Context, Effect, Option } from "effect";
 import type { Answering } from "../../authentication/turn-facts.ts";
-import { Transaction } from "../../database/database.ts";
-import { readCommittedTransaction } from "../../proofs/workspace-lock.ts";
+import { Transaction, transaction } from "../../database/database.ts";
 import { Tier } from "../../tiers.ts";
 
 /**
@@ -19,7 +18,7 @@ export type TurnWork = Answering | { readonly turnId: string };
 export interface Interface {
 	/**
 	 * Why the turn or request `work` cannot take on work, if it does. The answer stands until
-	 * the caller's transaction ends, so ask before locking the turn or tool
+	 * the caller's transaction ends, so ask before writing to the turn or tool
 	 * call the work is admitted into.
 	 */
 	readonly refusal: (work: TurnWork) => Effect.Effect<Refusal | undefined, never, Transaction>;
@@ -42,7 +41,7 @@ export const underApprovalAdmission = <A, E, R>(
 	work: { readonly turnId: string },
 	body: (admitted: ApprovalAdmission | undefined) => Effect.Effect<A, E, R>,
 ) =>
-	readCommittedTransaction(
+	transaction(
 		Effect.gen(function* () {
 			const admission = yield* Service;
 			const refused = yield* admission.refusal(work);

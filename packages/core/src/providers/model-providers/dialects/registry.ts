@@ -1,7 +1,7 @@
 import type { Modality, ModelCost } from "@opencode-ai/models";
-import { generatedAt, providers } from "@opencode-ai/models/snapshot";
 import type { BuiltInProviderId, ProviderModelCapability } from "@sugabots/contracts";
 import { capabilitiesFrom, type DiscoveredModel, type ProviderIdentity } from "./dialect.ts";
+import { generatedAt, loadProviders } from "./model-snapshot.ts";
 
 /**
  * What is known about a model whose provider does not say.
@@ -145,5 +145,16 @@ function capabilitiesOf(modelId: string, known: RegistryModel): ProviderModelCap
 	return capabilities;
 }
 
-/** The registry over the models.dev snapshot shipped with the installed package. */
-export const modelsDev: ModelRegistry = registryFrom(providers, `models.dev@${generatedAt}`);
+/** Index the read-only catalog once, when the first model needs it. */
+function snapshotRegistry(): ModelRegistry {
+	const version = `models.dev@${generatedAt}`;
+	let registry: ModelRegistry | undefined;
+	const current = () => (registry ??= registryFrom(loadProviders(), version));
+	return {
+		version,
+		cost: (id, provider) => current().cost(id, provider),
+		complete: (model, provider) => current().complete(model, provider),
+	};
+}
+
+export const modelsDev = snapshotRegistry();

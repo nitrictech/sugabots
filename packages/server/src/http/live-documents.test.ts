@@ -1,188 +1,101 @@
-import { createServer } from "node:http";
-import { NodeHttpServer } from "@effect/platform-node";
-import { HocuspocusProvider, HocuspocusProviderWebsocket } from "@hocuspocus/provider";
-import {
-	LIVE_EDITOR_REFUSED_CLOSE_CODE,
-	type LiveEditorBuiltFor,
-	liveEditorQuerySchema,
-} from "@sugabots/contracts";
+import { LIVE_EDITOR_REFUSED_CLOSE_CODE, type LiveEditorBuiltFor } from "@sugabots/contracts";
 import { LIVE_DOCUMENT_SCHEMA } from "@sugabots/contracts/live-document";
 import type { InputOf } from "@sugabots/contracts/operations";
-import {
-	seedBot,
-	seedMember,
-	seedMessage,
-	seedPage,
-	seedProject,
-	seedProjectChat,
-	seedSession,
-	seedTurnAnswering,
-	seedWorkspace,
-} from "@sugabots/core/authentication/seed.test-support";
-import { SessionAuthentication } from "@sugabots/core/authentication/session";
-import { TurnAuthentication } from "@sugabots/core/authentication/turn";
-import { toolCall } from "@sugabots/core/database/schema";
-import { closeDatabase, onDatabase, runOnPostgres } from "@sugabots/core/database/testing";
-import { Files } from "@sugabots/core/files/files";
+import { sessionsFromCookies } from "@sugabots/core/authentication/testing";
 import { Operations } from "@sugabots/core/operations/registry";
-import { servedRegistry } from "@sugabots/core/operations/testing";
-import { authenticators, principals } from "@sugabots/core/proofs/world.test-support";
 import { unimplemented } from "@sugabots/core/testing";
-import { Context, Effect, Exit, Layer, Schema, Scope } from "effect";
-import { HttpRouter, HttpServer } from "effect/http";
+import { Layer, ManagedRuntime } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { Doc, type XmlElement, XmlText } from "yjs";
-import { createTestApp, identifiedBy, testRoutes, WEB_ORIGIN } from "./app.test-support.ts";
-import { websocketOptions } from "./serve.ts";
+import { type Doc, type XmlElement, XmlText } from "yjs";
+import {
+	documentEditor as DOCUMENT_EDITOR,
+	liveAddress as editorAddress,
+	joinEditor,
+} from "../../test/live/editor.ts";
+import { type LiveServer, startLiveServer } from "../../test/live/workerd.ts";
+import {
+	BASE_URL,
+	identifiedBy,
+	serverSettingsWithWebAppAt,
+	WEB_ORIGIN,
+} from "./app.test-support.ts";
+import { upgradeLiveDocument } from "./live-documents.ts";
 
 /**
- * A file's live document over its WebSocket, served on a real port over the
- * real operations and the test database: the web app's sync client joins
- * through the route, as members signed in with their sessions' tokens, while
- * a bot changes the same document with its file tools in the process.
+ * A file's live document over its WebSocket, served by the server object on
+ * a disposable workerd, over the real services and the object's SQLite: the
+ * web app's sync client joins through the route, as members signed in with
+ * their sessions' tokens, while a bot changes the same document with its file
+ * tools in the object.
  */
-describe.skipIf(!process.env.DATABASE_URL)("a file's live document over its WebSocket", () => {
-	const scope = Effect.runSync(Scope.make());
-	let apiPort: number;
-	let registry: Awaited<ReturnType<typeof servedRegistry>>;
-	let world: Awaited<ReturnType<typeof staffed>>;
-	/** Each member's session token, which their browser sends as a bearer. */
-	const tokens = new Map<string, string>();
+describe("a file's live document over its WebSocket", () => {
+	let server: LiveServer;
+	let world: World;
 
-	/**
-	 * A workspace whose project J, which Kim (an editor) and Lee (a viewer)
-	 * are in and Ola (an editor) isn't, is led by Planner, which made a
-	 * markdown file and a page in a chat Kim started.
-	 */
-	const staffed = async () => {
-		const workspace = await seedWorkspace();
-		const admin = await seedMember(workspace, "admin");
-		const kim = await seedMember(workspace, "editor");
-		const lee = await seedMember(workspace, "viewer");
-		const ola = await seedMember(workspace, "editor");
-		const planner = await seedBot(workspace, { createdById: kim });
-		const project = await seedProject(workspace, {
-			leadBotId: planner.id,
-			managers: [admin],
-			members: [kim, lee],
+	beforeAll(async () => {
+		server = await startLiveServer((host) => ({
+			PUBLIC_URL: `http://${host}`,
+			WEB_APP_URL: WEB_ORIGIN,
+			BETTER_AUTH_SECRET: "live-documents-test-secret-0123456789abcdef",
+			SECRETS_ENCRYPTION_KEY: Buffer.alloc(32).toString("base64"),
+		}));
+		world = await fixture("world");
+	}, 120_000);
+
+	afterAll(() => server?.stop());
+
+	/** What the test worker's fixture `name` answers for `input`. */
+	const fixture = async <A = string>(name: string, input: unknown = {}): Promise<A> => {
+		const response = await fetch(`http://${server.host}/__fixtures/${name}`, {
+			method: "POST",
+			body: JSON.stringify(input),
 		});
-		const chat = await seedProjectChat(workspace, project, kim);
-		for (const member of [kim, lee, ola]) tokens.set(member, (await seedSession(member)).token);
-		return { admin, kim, lee, ola, planner, project, chat, page: await seedPage(chat) };
+		const body = (await response.json()) as { failure?: string; stack?: string };
+		if (!response.ok) throw new Error(`Fixture ${name} failed: ${body.stack ?? body.failure}`);
+		return body as A;
 	};
 
 	/** A markdown file Planner made in the chat, holding `content`. */
-	const markdownFile = async (content: string) =>
-		(
-			await runOnPostgres(
-				Files.seedWrittenFile(
-					{ botId: world.planner.id, chatId: world.chat },
-					{ kind: "markdown", title: "Launch plan", content },
-				),
-			)
-		).id;
+	const markdownFile = (content: string) => fixture("markdown", { content });
 
-	beforeAll(async () => {
-		world = await staffed();
-		registry = await servedRegistry({ streamsTiming: { catchUp: "1 second" } });
-		const sessions = await runOnPostgres(
-			Effect.provide(SessionAuthentication.Service, SessionAuthentication.layer),
-		);
-		apiPort = await Effect.runPromise(
-			Effect.gen(function* () {
-				const routes = testRoutes(
-					Layer.mergeAll(
-						// Nobody holds a cookie: each browser here sends its session's token.
-						identifiedBy(async () => null),
-						Layer.succeed(SessionAuthentication.Service, sessions),
-						Layer.succeed(Operations.Service, registry.operations),
-						Layer.succeed(Operations.LongRunning, registry.longRunning),
-					),
-				);
-				const context = yield* Layer.buildWithScope(
-					HttpRouter.serve(routes, { disableLogger: true, disableListenLog: true }).pipe(
-						Layer.provideMerge(
-							NodeHttpServer.layer(createServer, { port: 0, websocket: websocketOptions }),
-						),
-					),
-					scope,
-				);
-				const address = Context.get(context, HttpServer.HttpServer).address;
-				return "port" in address ? address.port : 0;
-				// The routes' requirements are the router's own, which serving provides.
-			}).pipe(Effect.orDie) as Effect.Effect<number>,
-		);
-	});
+	/** A deck Planner made in the chat, of a title slide and a slide of goals. */
+	const deck = () =>
+		fixture("deck", {
+			content: [
+				'<section data-slide data-layout="title"><div data-slide-body><div data-slide-box data-role="title"><h1>Launch review</h1></div></div></section>',
+				'<section data-slide data-layout="bullets"><div data-slide-body><div data-slide-box data-role="title"><h2>Goals</h2></div><div data-slide-box data-role="body"><ul><li><p>Ship on Friday</p></li></ul></div></div></section>',
+			].join("\n"),
+		});
 
-	afterAll(async () => {
-		await Effect.runPromise(Scope.close(scope, Exit.void));
-		await closeDatabase();
-	});
+	/** The bot's allowed call `files.edit` with `input`, in a turn answering Kim, as its tool call makes it. */
+	const botEdits = (input: InputOf<"files.edit">) => fixture<unknown>("bot-edit", input);
+
+	/** Puts `memberId` in the project, or takes them out, as the workspace's admin. */
+	const inProject = (memberId: string, present: boolean) =>
+		fixture<unknown>("project-member", { memberId, present });
 
 	/** The address of the file's live document, as an editor built for `builtFor` opens it. */
 	const liveAddress = (fileId: string, builtFor: LiveEditorBuiltFor) =>
-		`ws://127.0.0.1:${apiPort}/api/files/${fileId}/live?${new URLSearchParams(Schema.encodeSync(liveEditorQuerySchema)(builtFor))}`;
+		editorAddress(server.host, fileId, builtFor);
 
 	/** A browser's socket on the web app's origin, signed in as `memberId` unless it is `undefined`. */
 	const browserSocket = (memberId: string | undefined) =>
 		class BrowserSocket extends WebSocket {
-			constructor(url: string) {
-				const token = memberId && tokens.get(memberId);
+			constructor(url: string | URL) {
+				const token = memberId && world.tokens[memberId];
 				super(url, {
 					headers: { origin: WEB_ORIGIN, ...(token && { authorization: `Bearer ${token}` }) },
-				} as unknown as string[]);
+				});
 			}
 		};
 
-	/** A deck Planner made in the chat, of a title slide and a slide of goals. */
-	const deck = async () =>
-		(
-			await runOnPostgres(
-				Files.seedWrittenFile(
-					{ botId: world.planner.id, chatId: world.chat },
-					{
-						kind: "slides",
-						title: "Launch review",
-						content: [
-							'<section data-slide data-layout="title"><div data-slide-body><div data-slide-box data-role="title"><h1>Launch review</h1></div></div></section>',
-							'<section data-slide data-layout="bullets"><div data-slide-body><div data-slide-box data-role="title"><h2>Goals</h2></div><div data-slide-box data-role="body"><ul><li><p>Ship on Friday</p></li></ul></div></div></section>',
-						].join("\n"),
-					},
-				),
-			)
-		).id;
-
 	/** The web app's sync client in the file's live document, built for `builtFor`, signed in as `memberId`. */
-	const joinAs = async (
+	const joinAs = (
 		memberId: string,
 		fileId: string,
 		name: string,
 		builtFor: LiveEditorBuiltFor = DOCUMENT_EDITOR,
-	) => {
-		const socket = new HocuspocusProviderWebsocket({
-			url: liveAddress(fileId, builtFor),
-			WebSocketPolyfill: browserSocket(memberId),
-		});
-		const provider = new HocuspocusProvider({
-			name: fileId,
-			document: new Doc(),
-			websocketProvider: socket,
-		});
-		const synced = new Promise((resolve) => provider.on("synced", resolve));
-		// A provider handed its socket neither starts listening to it nor closes it by itself.
-		provider.attach();
-		await synced;
-		provider.setAwarenessField("user", { name });
-		return {
-			provider,
-			socket,
-			document: provider.document,
-			leave: () => {
-				provider.destroy();
-				socket.destroy();
-			},
-		};
-	};
+	) => joinEditor(server.host, fileId, name, browserSocket(memberId), builtFor);
 
 	/**
 	 * How the route answers a socket a browser signed in as `memberId` opens at
@@ -206,38 +119,6 @@ describe.skipIf(!process.env.DATABASE_URL)("a file's live document over its WebS
 		} finally {
 			socket.close();
 		}
-	};
-
-	/** The bot's allowed call `files.edit` with `input`, in a turn answering Kim, as its tool call makes it. */
-	const botEdits = async (input: InputOf<"files.edit">) => {
-		const turnId = await seedTurnAnswering(world.chat, world.planner.id, { member: world.kim });
-		const replyId = await seedMessage(world.chat, { bot: world.planner.id, turn: turnId });
-		const [call] = await onDatabase((db) =>
-			db
-				.insert(toolCall)
-				.values({
-					chatId: world.chat,
-					messageId: replyId,
-					turnId,
-					tool: "file_edit",
-					input,
-					executionInput: input,
-					status: "awaiting_approval",
-					approvalStatus: "allowed",
-					decidedById: world.kim,
-					atOffset: 0,
-				})
-				.returning({ id: toolCall.id }),
-		);
-		if (!call) throw new Error("fixture");
-		const principal = await runOnPostgres(
-			TurnAuthentication.Service.use((auth) => auth.authenticate(turnId)).pipe(
-				Effect.provide(TurnAuthentication.layer),
-			),
-		);
-		return runOnPostgres(
-			registry.operations["files.edit"](principal, input, { kind: "toolCall", toolCall: call.id }),
-		);
 	};
 
 	it("syncs two members' editors with each other and with a bot's change to the same file", async () => {
@@ -323,10 +204,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a file's live document over its WebS
 	it("closes the socket of an editor whose address says nothing of what it was built for", async () => {
 		const fileId = await markdownFile("Ship on Friday.");
 
-		const outcome = await outcomeAt(
-			`ws://127.0.0.1:${apiPort}/api/files/${fileId}/live`,
-			world.kim,
-		);
+		const outcome = await outcomeAt(`ws://${server.host}/api/files/${fileId}/live`, world.kim);
 
 		expect(outcome).toBe(LIVE_EDITOR_REFUSED_CLOSE_CODE);
 	});
@@ -351,71 +229,91 @@ describe.skipIf(!process.env.DATABASE_URL)("a file's live document over its WebS
 			leeDisconnected = true;
 		});
 
-		await registry.call(
-			await principals(await authenticators()).member(world.admin),
-			"projects.removeMember",
-			{ projectId: world.project, memberId: world.kim },
-		);
+		await inProject(world.kim, false);
 
 		await kimDisconnected;
 		expect(leeDisconnected).toBe(false);
 		kim.leave();
 		lee.leave();
 		// Put back for the cases after this one.
-		await registry.call(
-			await principals(await authenticators()).member(world.admin),
-			"projects.addMember",
-			{ projectId: world.project, memberId: world.kim },
-		);
+		await inProject(world.kim, true);
 	});
 });
 
+/**
+ * The live document's address, refused before it joins anybody to a document
+ * or asks any database, answered in Node without a server object.
+ */
 describe("the live document's WebSocket, refused before any database is asked", () => {
-	const app = () =>
-		createTestApp(
-			Layer.mergeAll(
-				identifiedBy(async (headers) =>
-					headers.get("cookie") === "session=good"
-						? {
-								id: "0199a3a0-0000-7000-8000-0000000000ff",
-								email: "sam@example.com",
-								name: "Sam",
-								image: null,
-							}
-						: null,
-				),
-				unimplemented(Operations.LongRunning),
+	const runtime = ManagedRuntime.make(
+		Layer.mergeAll(
+			identifiedBy(async (headers) =>
+				headers.get("cookie") === "session=good"
+					? {
+							id: "0199a3a0-0000-7000-8000-0000000000ff",
+							email: "sam@example.com",
+							name: "Sam",
+							image: null,
+						}
+					: null,
 			),
-		);
+			sessionsFromCookies,
+			unimplemented(Operations.LongRunning),
+			serverSettingsWithWebAppAt(WEB_ORIGIN),
+		),
+	);
+	afterAll(() => runtime.dispose());
+
 	const PATH = `/api/files/0199a3a0-0000-7000-8000-000000000001/live?schema=${LIVE_DOCUMENT_SCHEMA}&kind=markdown`;
+	const answer = async (path: string, init?: RequestInit) =>
+		upgradeLiveDocument(new Request(`${BASE_URL}${path}`, init), await runtime.context());
 
 	it("refuses a page on another origin, cookie or not", async () => {
-		const response = await app().fetch(
-			new Request(`http://localhost:3000${PATH}`, {
-				headers: { origin: "https://elsewhere.example", cookie: "session=good" },
-			}),
-		);
+		const response = await answer(PATH, {
+			headers: { origin: "https://elsewhere.example", cookie: "session=good" },
+		});
 
-		expect(response.status).toBe(403);
+		expect(response?.status).toBe(403);
 	});
 
 	it("refuses somebody who isn't signed in", async () => {
-		const response = await app().fetch(
-			new Request(`http://localhost:3000${PATH}`, { headers: { origin: WEB_ORIGIN } }),
-		);
+		const response = await answer(PATH, { headers: { origin: WEB_ORIGIN } });
 
-		expect(response.status).toBe(401);
+		expect(response?.status).toBe(401);
+	});
+
+	it("asks a member who opens it without a WebSocket to open it as one", async () => {
+		const response = await answer(PATH, {
+			headers: { origin: WEB_ORIGIN, cookie: "session=good" },
+		});
+
+		expect(response?.status).toBe(426);
+	});
+
+	it("leaves every other request to the router", async () => {
+		expect(await answer("/api/files/0199a3a0-0000-7000-8000-000000000001/images")).toBeUndefined();
+		expect(await answer(PATH, { method: "POST" })).toBeUndefined();
 	});
 });
-
-/** What the web app's editor of a markdown file says it was built for. */
-const DOCUMENT_EDITOR = { schema: LIVE_DOCUMENT_SCHEMA, kind: "markdown" } as const;
 
 /** What the web app's editor of a deck says it was built for. */
 const DECK_EDITOR = { schema: LIVE_DOCUMENT_SCHEMA, kind: "slides" } as const;
 
 /** How long a socket the route refuses may take to be closed. */
 const WAIT_MS = 3_000;
+
+/** The test worker's workspace; see `staffed` in its fixtures. */
+interface World {
+	readonly admin: string;
+	readonly kim: string;
+	readonly lee: string;
+	readonly ola: string;
+	readonly planner: string;
+	readonly project: string;
+	readonly chat: string;
+	readonly page: string;
+	readonly tokens: Record<string, string>;
+}
 
 /** The first run of text in the document, where a member's caret would be. */
 function firstTextOf(document: Doc): XmlText {

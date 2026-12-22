@@ -1,7 +1,7 @@
 export * as GitHubUninstalls from "./uninstalls.ts";
 
 import { and, asc, eq, lte } from "drizzle-orm";
-import { Context, DateTime, Duration, Effect, Layer } from "effect";
+import { Array as Arr, Context, DateTime, Duration, Effect, Layer } from "effect";
 import { query, serviceOperations, Transaction } from "../../../database/database.ts";
 import { gitHubUninstall } from "../../../database/schema.ts";
 import type { DoesStoredWork } from "../../../proofs/does-stored-work.ts";
@@ -39,14 +39,15 @@ export const make = Effect.gen(function* () {
 					yield* Transaction;
 					if (installations.length === 0) return;
 					const nextAttemptAt = yield* DateTime.nowAsDate;
-					yield* query((db) =>
-						db.insert(gitHubUninstall).values(
-							installations.map((installation) => ({
-								...installation,
-								workspaceId,
-								nextAttemptAt,
-							})),
-						),
+					const rows = installations.map((installation) => ({
+						...installation,
+						workspaceId,
+						nextAttemptAt,
+					}));
+					yield* Effect.forEach(
+						Arr.chunksOf(rows, UNINSTALLS_PER_INSERT),
+						(batch) => query((db) => db.insert(gitHubUninstall).values([...batch])),
+						{ discard: true },
 					);
 				}),
 			),
@@ -56,7 +57,7 @@ export const make = Effect.gen(function* () {
 				"uninstall",
 				Effect.gen(function* () {
 					// Claimed by moving its next attempt past the call, in a statement of
-					// its own, so no row is locked while GitHub answers; whoever claimed
+					// its own, so no transaction is held open while GitHub answers; whoever claimed
 					// it last finishes it.
 					const now = yield* DateTime.now;
 					const claimedUntil = DateTime.toDateUtc(DateTime.addDuration(now, UNINSTALL_CLAIM));
@@ -137,6 +138,8 @@ export const layerNoDeps = processLayer(Layer.effect(Service, make));
 export const layer = layerNoDeps;
 
 const UNINSTALL_RETRIES = 10;
+/** Few enough rows that one insert of them stays under the hundred parameters a statement may bind. */
+const UNINSTALLS_PER_INSERT = 10;
 const UNINSTALL_TIMEOUT = Duration.seconds(30);
 /** How long a process has an uninstall to itself: longer than GitHub is given to answer. */
 const UNINSTALL_CLAIM = Duration.minutes(1);

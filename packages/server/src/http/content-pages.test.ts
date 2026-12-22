@@ -1,6 +1,6 @@
 import { testMember } from "@sugabots/contracts/testing";
 import { seedMember } from "@sugabots/core/authentication/seed.test-support";
-import { closeDatabase, runOnPostgres } from "@sugabots/core/database/testing";
+import { closeDatabase, runOnDatabase } from "@sugabots/core/database/testing";
 import { Files } from "@sugabots/core/files/files";
 import { Operations } from "@sugabots/core/operations/registry";
 import { operationsForTests } from "@sugabots/core/operations/testing";
@@ -111,13 +111,13 @@ describe("pages on the content origin", () => {
 	});
 });
 
-describe.skipIf(!process.env.DATABASE_URL)("opening a forwarded page address", () => {
+describe("opening a forwarded page address", () => {
 	afterAll(closeDatabase);
 
 	it("checks the viewer's current file access on every open", async () => {
 		const { a, b } = await buildWorld();
 		const outsider = await seedMember(b.workspace, "editor");
-		const page = await runOnPostgres(
+		const page = await runOnDatabase(
 			Files.seedWrittenFile(
 				{ chatId: a.chat, botId: a.pub.id },
 				{ kind: "html", title: "Chart", content: "<p>private chart</p>" },

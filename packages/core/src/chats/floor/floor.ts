@@ -90,15 +90,14 @@ export const loadFloorScope = Effect.fn("Floor.loadFloorScope")(function* (
 				coalesce(${automationRun.botId}, ${automation.targetBotId}, ${project.leadBotId})
 			`,
 			projectBots: sql<FloorInput["projectBots"]>`(
-				select coalesce(json_agg(json_build_object('id', ${bot.id}, 'hasModel', ${bot.model} is not null,
-					'handle', case when ${bot.handleSince} <= ${message.createdAt} then ${bot.handle} end)), '[]'::json)
+				select json_group_array(json_object('id', ${bot.id}, 'handle', case when ${bot.handleSince} <= ${message.createdAt} then ${bot.handle} end, 'hasModel', json(iif(${bot.model} is not null,'true','false'))))
 				from ${bot}
 				where ${inProject(placedChat.projectId)} and not ${bot.deleted}
-			)`,
+			)`.mapWith((value: unknown) => JSON.parse(String(value))),
 			// Not only those who reach the project: members who left it stay in its
 			// chats, and can still be mentioned there.
 			membersHandles: sql<string[]>`(
-				select coalesce(json_agg(${memberHandle.handle}), '[]'::json)
+				select json_group_array(${memberHandle.handle})
 				from ${memberHandle}
 				where ${memberHandle.workspaceId} = ${placedChat.workspaceId}
 					and ${memberHandle.assignedAt} <= ${message.createdAt} and ${memberHandle.userId} in (
@@ -106,7 +105,7 @@ export const loadFloorScope = Effect.fn("Floor.loadFloorScope")(function* (
 					union
 					select ${chatParticipant.memberId} from ${chatParticipant} where ${chatParticipant.chatId} = ${placedChat.id}
 				)
-			)`,
+			)`.mapWith((value: unknown) => JSON.parse(String(value))),
 		})
 		.from(placedChat)
 		.innerJoin(message, and(eq(message.id, committed.id), eq(message.chatId, placedChat.id)))
@@ -153,12 +152,12 @@ export const loadRepliedTurn = Effect.fn("Floor.loadRepliedTurn")(function* (
 			triggerMessageId: turn.triggerMessageId,
 			chatKind: placedChat.kind,
 			modelledBots: sql<Array<{ id: string; handle: string }>>`(
-				select coalesce(json_agg(json_build_object('id', ${bot.id}, 'handle', ${bot.handle})), '[]'::json)
+				select json_group_array(json_object('id', ${bot.id}, 'handle', ${bot.handle}))
 				from ${bot}
 				where ${inProject(placedChat.projectId)} and not ${bot.deleted}
 					and ${bot.handleSince} <= ${turn.createdAt}
 					and ${hasWorkspaceAccess(bot.workspaceId, bot.model)}
-			)`,
+			)`.mapWith((value: unknown) => JSON.parse(String(value))),
 		})
 		.from(turn)
 		.innerJoin(placedChat, eq(placedChat.id, turn.chatId))

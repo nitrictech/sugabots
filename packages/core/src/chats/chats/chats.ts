@@ -287,6 +287,7 @@ export const make = Effect.gen(function* () {
 			const posted = yield* chats.insertMemberPost({
 				retryKey: input.retryKey,
 				timeZone: input.timeZone,
+				sentAt: input.sentAt,
 				chatId: chat.id,
 				author: yield* authorOf(chat.workspaceId, memberId),
 				content: input.content,
@@ -351,8 +352,6 @@ export const make = Effect.gen(function* () {
 				}),
 			]);
 			// Something new in a resolved chat is not left where nobody looks.
-			// Before the floor: a run's row is locked before its bot's lane, as
-			// starting the run locks them.
 			yield* setChatResolved(chat, false);
 			// Given once the message is known to be new, so sending it again
 			// still returns it; a refusal rolls the post back.
@@ -488,8 +487,7 @@ export const make = Effect.gen(function* () {
 							.select({ id: chat.id })
 							.from(chat)
 							.innerJoin(projectChat, eq(projectChat.chatId, chat.id))
-							.where(and(eq(chat.id, target.value), eq(projectChat.projectId, projectId)))
-							.for("no key update", { of: chat }),
+							.where(and(eq(chat.id, target.value), eq(projectChat.projectId, projectId))),
 					);
 					if (!found) return yield* new ResourceHidden({ resource: "chat" });
 					yield* turns.stopTurns({ kind: "chatDeletion", chatId: found.id });
@@ -618,9 +616,7 @@ export const make = Effect.gen(function* () {
 				transaction(
 					Effect.gen(function* () {
 						const chat = yield* reachedChatOfKind(reach, ["project_chat", "run"]);
-						// The chat is locked before the bot's turn, as a member's post
-						// locks it before the floor locks turns. A turn that has ended
-						// fails the fence, rolling the change back.
+						// A turn that has ended fails the fence, rolling the change back.
 						yield* setChatResolved(chat, approved.input.resolved);
 						yield* holdTurnOf(approved.principal.value);
 						if (reach.as.kind === "asker") {
@@ -655,6 +651,7 @@ export const layer = layerNoDeps.pipe(
 );
 
 interface MemberPost {
+	readonly sentAt?: number;
 	readonly retryKey: string;
 	readonly timeZone?: string;
 	/** May be empty when the message carries files. */

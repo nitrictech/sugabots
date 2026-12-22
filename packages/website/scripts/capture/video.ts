@@ -255,7 +255,7 @@ function directorFor(environment: Environment) {
 	/** Runs a stage command, resolving with the first line it prints, and leaves it to finish. */
 	const stage = (args: string[]): Promise<string> =>
 		new Promise((resolve, reject) => {
-			const child = spawn("node", ["packages/demo/src/showcase/stage.ts", ...args], {
+			const child = spawn("node", ["scripts/demo.mjs", "stage", ...args], {
 				cwd: REPO,
 				env: environment.env,
 			});

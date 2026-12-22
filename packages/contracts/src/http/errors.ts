@@ -229,6 +229,7 @@ export const failureForError = {
 
 	ConnectorToolsUnavailable: ServiceUnavailable,
 	SearchTookTooLong: ServiceUnavailable,
+	WorkspaceAddressUnavailable: ServiceUnavailable,
 
 	// What was asked for can't be done as asked.
 	AssistantHandleFixed: BadRequest,

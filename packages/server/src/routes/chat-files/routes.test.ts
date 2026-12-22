@@ -9,7 +9,7 @@ import {
 } from "@sugabots/core/authentication/seed.test-support";
 import { BlobStore } from "@sugabots/core/blob-store/blob-store";
 import { bot } from "@sugabots/core/database/schema";
-import { closeDatabase, onDatabase, runOnPostgres } from "@sugabots/core/database/testing";
+import { closeDatabase, onDatabase, runOnDatabase } from "@sugabots/core/database/testing";
 import { Operations } from "@sugabots/core/operations/registry";
 import { operationsForTests } from "@sugabots/core/operations/testing";
 import { unimplemented } from "@sugabots/core/testing";
@@ -65,7 +65,7 @@ const serving = (file: { name: string; contentType: string; bytes: Uint8Array })
 				: Effect.fail(new ChatFileNotFound({ fileId })),
 	});
 
-describe("chat file requests against Postgres", () => {
+describe("chat file requests against SQLite", () => {
 	afterAll(closeDatabase);
 
 	async function projectWithEditor() {
@@ -149,7 +149,7 @@ describe("chat file requests against Postgres", () => {
 		);
 		expect(upload.status).toBe(201);
 		const { id: fileId } = (await upload.json()) as { id: string };
-		const blob = await runOnPostgres(
+		const blob = await runOnDatabase(
 			Effect.flatMap(BlobStore.Service, (store) => store.get(BlobStore.key("attachments", fileId))),
 		);
 		expect(blob.size).toBe(5);

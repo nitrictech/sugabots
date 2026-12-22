@@ -5,20 +5,8 @@ import type { AutomationProjectAccess } from "@sugabots/contracts";
 import { AutomationNameTaken } from "@sugabots/contracts/errors/automations";
 import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import type { UserText } from "@sugabots/errors";
-import {
-	and,
-	asc,
-	eq,
-	inArray,
-	isNotNull,
-	isNull,
-	lte,
-	notInArray,
-	or,
-	type SQL,
-	sql,
-} from "drizzle-orm";
-import { Context, DateTime, Effect, Layer } from "effect";
+import { and, asc, eq, inArray, isNotNull, isNull, lte, not, or, type SQL, sql } from "drizzle-orm";
+import { Array as Arr, Context, DateTime, Effect, Layer } from "effect";
 import { reachesProjectFor } from "../../authorization/access.ts";
 import {
 	beforeCommit,
@@ -37,8 +25,8 @@ import {
 	automationTrigger,
 	bot,
 	project,
-	chat as schemaChat,
 } from "../../database/schema.ts";
+import { among, nowMs } from "../../database/sql.ts";
 import type { DoesStoredWork } from "../../proofs/does-stored-work.ts";
 import type { ReachesProjectAutomation } from "../../proofs/reaches-project-automation.ts";
 import type { SignedInUser } from "../../proofs/signed-in-user.ts";
@@ -48,7 +36,7 @@ import { nextPrivateAccess } from "../../workspaces/projects/direct-chat-access.
 import { ChatEvents } from "../chat-events.ts";
 import { ChatEvent } from "../events.ts";
 import type { Turns } from "../turns/turns.ts";
-import { automationFeedId, inScope, lockTriggers, type Scope } from "./automation.ts";
+import { automationFeedId, inScope, type Scope } from "./automation.ts";
 import { AutomationRuns } from "./runs.ts";
 
 /**
@@ -139,12 +127,7 @@ export interface Interface {
 	 */
 	readonly start: (runId: string) => Effect.Effect<schema.RunRow | undefined>;
 	/**
-	 * Adds `ending` to how a running run is ending (see `endingAfter`), locking
-	 * the run until the transaction ends. `true` when this started the ending.
-	 *
-	 * Lock order: settlement writes the run only after it has cancelled the
-	 * run's work, so a transaction that ends a turn and then records the run's
-	 * ending never waits on a turn that settlement holds.
+	 * Adds `ending` to how a running run is ending (see `endingAfter`). `true` when this started the ending.
 	 */
 	readonly recordEnding: (runId: string, ending: Turns.Ended) => Effect.Effect<boolean>;
 	/**
@@ -195,7 +178,7 @@ export const make = Effect.gen(function* () {
 		query((db) =>
 			db
 				.update(automation)
-				.set({ pauseAfterFailuresPendingAt: sql`now()` })
+				.set({ pauseAfterFailuresPendingAt: nowMs })
 				.where(
 					and(
 						eq(automation.id, automationId),
@@ -229,12 +212,12 @@ export const make = Effect.gen(function* () {
 							? eq(automationRun.id, target.runId)
 							: "botId" in target
 								? eq(automationRun.botId, target.botId)
-								: inArray(automationRun.automationId, target.automationIds),
+								: among(automationRun.automationId, target.automationIds),
 					);
 					const cancelled = yield* query((db) =>
 						db
 							.update(automationRun)
-							.set({ state: "cancelled", finishedAt: sql`now()` })
+							.set({ state: "cancelled", finishedAt: nowMs })
 							.where(and(affected, eq(automationRun.state, "queued")))
 							.returning(),
 					);
@@ -256,20 +239,10 @@ export const make = Effect.gen(function* () {
 				"setResolved",
 				transaction(
 					Effect.gen(function* () {
-						// Locked as posting locks it, before its resolution is read, so
-						// a post waits for this change rather than reopening from what
-						// was committed before it.
-						yield* query((db) =>
-							db
-								.select({ id: schemaChat.id })
-								.from(schemaChat)
-								.where(eq(schemaChat.id, chat.id))
-								.for("no key update"),
-						);
 						const [changed] = yield* query((db) =>
 							db
 								.update(automationRun)
-								.set({ resolvedAt: resolved ? sql`now()` : null })
+								.set({ resolvedAt: resolved ? nowMs : null })
 								.where(
 									and(
 										eq(automationRun.chatId, chat.id),
@@ -349,20 +322,25 @@ export const make = Effect.gen(function* () {
 		addTriggers: (scope, triggers) =>
 			operation(
 				"addTriggers",
-				triggers.length === 0
-					? Effect.succeed([])
-					: query((db) =>
-							db
-								.insert(automationTrigger)
-								.values(
-									triggers.map((values) => ({
-										...values,
-										workspaceId: scope.workspaceId,
-										automationId: scope.automationId,
-									})),
-								)
-								.returning(),
+				transaction(
+					Effect.map(
+						Effect.forEach(Arr.chunksOf(triggers, TRIGGERS_PER_INSERT), (group) =>
+							query((db) =>
+								db
+									.insert(automationTrigger)
+									.values(
+										group.map((values) => ({
+											...values,
+											workspaceId: scope.workspaceId,
+											automationId: scope.automationId,
+										})),
+									)
+									.returning(),
+							),
 						),
+						Arr.flatten,
+					),
+				),
 			),
 
 		updateTrigger: (scope, triggerId, values) =>
@@ -372,7 +350,7 @@ export const make = Effect.gen(function* () {
 					query((db) =>
 						db
 							.update(automationTrigger)
-							.set({ migratedGitHubConnectorId: null, ...values })
+							.set(values)
 							.where(ofAutomation(scope, triggerId))
 							.returning(),
 					),
@@ -418,8 +396,7 @@ export const make = Effect.gen(function* () {
 							.select({ trigger: automationTrigger })
 							.from(automationTrigger)
 							.innerJoin(automation, eq(automation.id, automationTrigger.automationId))
-							.where(and(inScope(scope), eq(automationTrigger.id, triggerId), routineDueAt(now)))
-							.for("update", { of: [automation, automationTrigger] }),
+							.where(and(inScope(scope), eq(automationTrigger.id, triggerId), routineDueAt(now))),
 					),
 					([due]) => due?.trigger,
 				),
@@ -431,7 +408,6 @@ export const make = Effect.gen(function* () {
 				transaction(
 					Effect.gen(function* () {
 						const automationId = proof.id.value;
-						yield* lockTriggers(automationId);
 						const [paused] = yield* query((db) =>
 							db
 								.update(automation)
@@ -503,12 +479,7 @@ export const make = Effect.gen(function* () {
 				transaction(
 					Effect.gen(function* () {
 						const [execution] = yield* query((db) =>
-							db
-								.select()
-								.from(automationRun)
-								.where(eq(automationRun.id, runId))
-								.limit(1)
-								.for("update"),
+							db.select().from(automationRun).where(eq(automationRun.id, runId)).limit(1),
 						);
 						if (execution?.state === "running") return execution;
 						if (execution?.state !== "queued") return undefined;
@@ -530,7 +501,7 @@ export const make = Effect.gen(function* () {
 				Effect.gen(function* () {
 					const running = and(eq(automationRun.id, runId), eq(automationRun.state, "running"));
 					const [run] = yield* query((db) =>
-						db.select().from(automationRun).where(running).limit(1).for("update"),
+						db.select().from(automationRun).where(running).limit(1),
 					);
 					if (!run) return false;
 					const was = endingOf(run);
@@ -627,19 +598,17 @@ export type Definition = Pick<
 
 export type WebhookSecretValues = Pick<
 	schema.AutomationTriggerRow,
-	"secretEncrypted" | "legacyBearerSecretDigest" | "secretRestrictedToAdmins"
+	"secretEncrypted" | "secretRestrictedToAdmins"
 >;
 
 export const NO_WEBHOOK_SECRET = {
 	secretEncrypted: null,
-	legacyBearerSecretDigest: null,
 	secretRestrictedToAdmins: null,
 } as const satisfies WebhookSecretValues;
 
 /** Trigger settings with the webhook's secret or the routine's next time. */
 export type TriggerValues = Pick<schema.AutomationTriggerRow, "settings" | "nextScheduledAt"> &
-	WebhookSecretValues &
-	Partial<Pick<schema.AutomationTriggerRow, "migratedGitHubConnectorId">>;
+	WebhookSecretValues;
 
 /** The trigger `triggerId`, when it is one of the automation `scope` names, which hasn't been removed. */
 const ofAutomation = (scope: Scope, triggerId: string) =>
@@ -681,7 +650,7 @@ export const nextDueRoutine = (now: Date, excluded: readonly string[]) =>
 			.where(
 				and(
 					routineDueAt(now),
-					excluded.length ? notInArray(automationTrigger.id, [...excluded]) : undefined,
+					excluded.length ? not(among(automationTrigger.id, excluded)) : undefined,
 				),
 			)
 			.orderBy(asc(automationTrigger.nextScheduledAt), asc(automationTrigger.id))
@@ -716,7 +685,9 @@ export const pauseDue = (id: string) =>
 /** Failed runs in a row after which an automation pauses itself. */
 const FAILURES_THAT_PAUSE = 2;
 
-/** How a run's work ended. */
+/** Triggers in one insert, whose seven bound columns each keep it under SQLite's 100 parameters. */
+const TRIGGERS_PER_INSERT = 10;
+
 export type Settled = Turns.Ended | { readonly state: "completed" };
 
 /**
@@ -761,7 +732,7 @@ export const saveProjectAccess = <P, W, J, A>(
 					.from(project)
 					.where(
 						and(
-							inArray(project.id, ids),
+							among(project.id, ids),
 							eq(project.workspaceId, reach.workspace),
 							isNull(project.defaultOfBotId),
 							reachesProjectFor(project.id, user.userId),
@@ -819,10 +790,6 @@ const pausePrivateAutomations = (where: SQL | undefined) =>
 		);
 		if (affected.length === 0) return [];
 		const automationIds = affected.map(({ id }) => id);
-		// The scheduler takes the automation's trigger lock before locking its rows.
-		yield* Effect.forEach(automationIds, lockTriggers, { discard: true });
-		// Failed runs lock the run before the automation. Keep triggers locked,
-		// then pause after cancellation has taken the run locks, in the same transaction.
 		yield* beforeCommit(pauseAutomations(automationIds));
 		// Paused automations can still have manual runs.
 		return automationIds;
@@ -836,7 +803,7 @@ const pauseAutomations = (automationIds: string[]) =>
 				.set({ state: "paused", pausedAfterFailuresAt: null, pauseAfterFailuresPendingAt: null })
 				.where(
 					and(
-						inArray(automation.id, automationIds),
+						among(automation.id, automationIds),
 						isNull(automation.deletedAt),
 						or(
 							eq(automation.state, "enabled"),
@@ -852,7 +819,7 @@ const pauseAutomations = (automationIds: string[]) =>
 				.set({ nextScheduledAt: null })
 				.where(
 					and(
-						inArray(automationTrigger.automationId, automationIds),
+						among(automationTrigger.automationId, automationIds),
 						isNotNull(automationTrigger.nextScheduledAt),
 					),
 				),

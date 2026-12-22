@@ -11,21 +11,24 @@ import type {
 } from "@sugabots/contracts";
 import { sql } from "drizzle-orm";
 import {
-	bigint,
-	boolean,
 	check,
 	primaryKey as compositePrimaryKey,
 	foreignKey,
 	index,
 	integer,
-	jsonb,
-	pgTable,
+	sqliteTable,
 	text,
-	timestamp,
 	uniqueIndex,
+} from "drizzle-orm/sqlite-core";
+import {
+	boolean,
+	json,
+	primaryKey,
+	stamp,
+	timestamp,
+	updatedStamp,
 	uuid,
-} from "drizzle-orm/pg-core";
-import { primaryKey, stamp, updatedStamp } from "../database/sql.ts";
+} from "../database/sql.ts";
 import { project, projectBot, user, workspace } from "../workspaces/sql.ts";
 
 interface EncryptedProviderHeader {
@@ -33,7 +36,7 @@ interface EncryptedProviderHeader {
 	value: string;
 }
 
-export const modelProvider = pgTable(
+export const modelProvider = sqliteTable(
 	"model_provider",
 	{
 		id: primaryKey(),
@@ -47,8 +50,7 @@ export const modelProvider = pgTable(
 		apiFormat: text("api_format").$type<ProviderApiFormat>().notNull(),
 		active: boolean("active").notNull().default(false),
 		apiKeyEncrypted: text("api_key_encrypted"),
-		customHeadersEncrypted: jsonb("custom_headers_encrypted")
-			.$type<EncryptedProviderHeader[]>()
+		customHeadersEncrypted: json<EncryptedProviderHeader[]>("custom_headers_encrypted")
 			.notNull()
 			.default([]),
 		/** The OAuth tokens of a subscription sign-in, sealed JSON; only a provider that signs in has them. */
@@ -60,7 +62,7 @@ export const modelProvider = pgTable(
 		 * across. Null while none is.
 		 */
 		oauthRefreshId: uuid("oauth_refresh_id"),
-		oauthRefreshUntil: timestamp("oauth_refresh_until", { withTimezone: true }),
+		oauthRefreshUntil: timestamp("oauth_refresh_until"),
 		/**
 		 * Which configuration it has: one more each time its address, protocol,
 		 * key, headers or sign-in change, and never otherwise, so a test, a
@@ -70,7 +72,7 @@ export const modelProvider = pgTable(
 		configurationRevision: integer("configuration_revision").notNull().default(0),
 		/** Only this member can use the subscription, in their own direct chats. */
 		signedInById: uuid("signed_in_by_id").references(() => user.id, { onDelete: "set null" }),
-		lastTestedAt: timestamp("last_tested_at", { withTimezone: true }),
+		lastTestedAt: timestamp("last_tested_at"),
 		lastTestError: text("last_test_error"),
 		/** Who connected it: who gave it its key, signed it in, or switched on one that takes neither. */
 		connectedById: uuid("connected_by_id").references(() => user.id, { onDelete: "set null" }),
@@ -84,7 +86,7 @@ export const modelProvider = pgTable(
 	],
 );
 
-export const providerModel = pgTable(
+export const providerModel = sqliteTable(
 	"provider_model",
 	{
 		id: primaryKey(),
@@ -94,10 +96,9 @@ export const providerModel = pgTable(
 		providerId: uuid("provider_id").notNull(),
 		modelId: text("model_id").notNull(),
 		displayName: text("display_name"),
-		capabilities: jsonb("capabilities").$type<ProviderModelCapability[]>().notNull().default([]),
+		capabilities: json<ProviderModelCapability[]>("capabilities").notNull().default([]),
 		/** Of `capabilities`, the ones an admin switched off for bots. */
-		disabledCapabilities: jsonb("disabled_capabilities")
-			.$type<ProviderModelCapability[]>()
+		disabledCapabilities: json<ProviderModelCapability[]>("disabled_capabilities")
 			.notNull()
 			.default([]),
 		contextLength: integer("context_length"),
@@ -123,7 +124,7 @@ export const providerModel = pgTable(
  * always has one: `ModelProviders` refuses any change that would stop
  * offering it, deleting its row included, until another replaces it.
  */
-export const workspaceDefaultModel = pgTable("workspace_default_model", {
+export const workspaceDefaultModel = sqliteTable("workspace_default_model", {
 	workspaceId: uuid("workspace_id")
 		.primaryKey()
 		.references(() => workspace.id, { onDelete: "cascade" }),
@@ -137,7 +138,7 @@ export const workspaceDefaultModel = pgTable("workspace_default_model", {
  * which the unique index on `workspace_id` says; setting another replaces it.
  * The key is sealed with the same server key as a model provider's.
  */
-export const searchProvider = pgTable(
+export const searchProvider = sqliteTable(
 	"search_provider",
 	{
 		id: primaryKey(),
@@ -148,7 +149,7 @@ export const searchProvider = pgTable(
 		baseUrl: text("base_url").notNull(),
 		enabled: boolean("enabled").notNull().default(false),
 		apiKeyEncrypted: text("api_key_encrypted"),
-		lastTestedAt: timestamp("last_tested_at", { withTimezone: true }),
+		lastTestedAt: timestamp("last_tested_at"),
 		lastTestError: text("last_test_error"),
 		createdById: uuid("created_by_id").references(() => user.id, { onDelete: "set null" }),
 		createdAt: stamp("created_at"),
@@ -173,7 +174,7 @@ export type SearchProviderRow = typeof searchProvider.$inferSelect;
  * `handle` prefixes the tool names for the model, so two connectors with a
  * `search` tool do not collide; unique per project.
  */
-export const connector = pgTable(
+export const connector = sqliteTable(
 	"connector",
 	{
 		id: primaryKey(),
@@ -190,7 +191,7 @@ export const connector = pgTable(
 		 */
 		url: text("url").notNull(),
 		/** What a connector of a kind other than MCP is, which may be shown; its shape follows `kind`. */
-		settings: jsonb("settings").$type<ConnectorSettings>(),
+		settings: json<ConnectorSettings>("settings"),
 		/** For GitHub, the connector's own app's private key and webhook secret, sealed as one document. */
 		appCredentialEncrypted: text("app_credential_encrypted"),
 		/** `header`: a pasted secret in `secret_encrypted`; `oauth`: tokens in `oauth_encrypted`. */
@@ -200,7 +201,7 @@ export const connector = pgTable(
 		/** The OAuth client, its tokens and an in-flight sign-in's verifier, sealed as one JSON document. */
 		oauthEncrypted: text("oauth_encrypted"),
 		oauthExchangeId: uuid("oauth_exchange_id"),
-		oauthExchangeUntil: timestamp("oauth_exchange_until", { withTimezone: true }),
+		oauthExchangeUntil: timestamp("oauth_exchange_until"),
 		/** The SHA-256 hash of the OAuth state for a sign-in in progress. */
 		oauthState: text("oauth_state"),
 		enabled: boolean("enabled").notNull().default(true),
@@ -224,7 +225,7 @@ export const connector = pgTable(
 		 */
 		addressRevision: integer("address_revision").notNull().default(1),
 		/** The tools the server listed when last asked, as it described them; for GitHub, Sugabots' own. */
-		tools: jsonb("tools").$type<ConnectorTool[]>().notNull().default([]),
+		tools: json<ConnectorTool[]>("tools").notNull().default([]),
 		toolDefinitionsFingerprint: text("tool_definitions_fingerprint"),
 		/**
 		 * What somebody chose for the bot to do with each tool, by the
@@ -233,8 +234,8 @@ export const connector = pgTable(
 		 * while the server stops listing its tool, so a tool turned off stays off
 		 * when the server lists it again.
 		 */
-		toolAccess: jsonb("tool_access").$type<ToolAccess>().notNull().default({}),
-		lastTestedAt: timestamp("last_tested_at", { withTimezone: true }),
+		toolAccess: json<ToolAccess>("tool_access").notNull().default({}),
+		lastTestedAt: timestamp("last_tested_at"),
 		lastTestError: text("last_test_error"),
 		createdById: uuid("created_by_id").references(() => user.id, { onDelete: "set null" }),
 		createdAt: stamp("created_at"),
@@ -279,7 +280,7 @@ export const connector = pgTable(
  * connector to another address, even back to an earlier one, turns it off in
  * every project. Goes with the bot's place in the project.
  */
-export const projectBotConnector = pgTable(
+export const projectBotConnector = sqliteTable(
 	"project_bot_connector",
 	{
 		workspaceId: uuid("workspace_id").notNull(),
@@ -362,18 +363,18 @@ export type ProviderModelRow = typeof providerModel.$inferSelect;
  * deleted. Deleting a connector whose app was made queues one, by the
  * `connector_github_uninstall` trigger, whatever deletes it.
  */
-export const gitHubUninstall = pgTable(
+export const gitHubUninstall = sqliteTable(
 	"github_uninstall",
 	{
 		id: primaryKey(),
 		workspaceId: uuid("workspace_id").notNull(),
 		connectorId: uuid("connector_id").notNull(),
-		appId: bigint("app_id", { mode: "number" }).notNull(),
+		appId: integer("app_id").notNull(),
 		/**
 		 * Null for every installation the app has, found by asking GitHub: an
 		 * app installed before its connector recorded it is installed only there.
 		 */
-		installationId: bigint("installation_id", { mode: "number" }),
+		installationId: integer("installation_id"),
 		appCredentialEncrypted: text("app_credential_encrypted").notNull(),
 		attempts: integer("attempts").notNull().default(0),
 		nextAttemptAt: stamp("next_attempt_at"),
@@ -381,7 +382,7 @@ export const gitHubUninstall = pgTable(
 	(table) => [index("github_uninstall_due_idx").on(table.nextAttemptAt, table.id)],
 );
 
-export const connectorGrant = pgTable(
+export const connectorGrant = sqliteTable(
 	"connector_grant",
 	{
 		projectId: uuid("project_id").notNull(),

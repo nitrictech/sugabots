@@ -117,7 +117,7 @@ export const proveCanStopRun = <P, W, J, R>(
 			false,
 			sql`exists (select 1 from ${automationRun}
 				join ${automation} on ${automation.id} = ${automationRun.automationId}
-				where ${automationRun.id} = ${runId}::uuid
+				where ${automationRun.id} = ${runId}
 				and ${automation.projectId} = ${project.id}
 				and ${automationRun.workspaceId} = ${project.workspaceId})`,
 		).pipe(Effect.mapError(() => hidden));

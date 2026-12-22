@@ -4,9 +4,8 @@ import { Schema } from "effect";
 const MAX_TIMEZONE_CHARACTERS = 100;
 
 /**
- * An IANA time zone, such as `Australia/Sydney`. Named zones only: an offset
- * such as `+05:00` means the opposite direction to Postgres, which reads it
- * the POSIX way.
+ * A named IANA time zone, such as `Australia/Sydney`. Scheduled work needs
+ * the zone's calendar rules across changes to its UTC offset.
  */
 export const timeZoneSchema = Schema.String.check(
 	Schema.isMaxLength(MAX_TIMEZONE_CHARACTERS),

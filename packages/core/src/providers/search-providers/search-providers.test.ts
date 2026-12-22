@@ -11,10 +11,10 @@ import { createEgressUrlValidator, Egress } from "../network/egress.ts";
 
 /**
  * Choosing and trying a workspace's search provider, through its operations
- * over the real store and Postgres, with every search answered by a stand-in
+ * over the real store and database, with every search answered by a stand-in
  * for the service.
  */
-describe.skipIf(!process.env.DATABASE_URL)("setting up search, against Postgres", () => {
+describe("setting up search", () => {
 	let workspaceId: string;
 	let adminId: string;
 	let editorId: string;

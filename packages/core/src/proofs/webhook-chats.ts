@@ -8,9 +8,9 @@ export function webhookReachesChat(call: WebhookCall, chatId: SQLWrapper) {
 	if (source.kind !== "trigger") return sql<boolean>`false`;
 	return sql<boolean>`exists (
 		select 1 from ${automation} as webhook_automation
-		where webhook_automation.id = ${source.automation}::uuid
-			and webhook_automation.workspace_id = ${workspace}::uuid
-			and webhook_automation.project_id = ${source.project}::uuid
+		where webhook_automation.id = ${source.automation}
+			and webhook_automation.workspace_id = ${workspace}
+			and webhook_automation.project_id = ${source.project}
 			and webhook_automation.deleted_at is null
 			and (
 				exists (select 1 from ${automationFeed} as webhook_feed

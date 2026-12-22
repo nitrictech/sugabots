@@ -1,19 +1,17 @@
 import type { WrittenFile, WrittenFileKind } from "@sugabots/contracts";
 import { sql } from "drizzle-orm";
 import {
-	boolean,
-	bytea,
+	blob,
 	check,
 	index,
 	integer,
-	pgTable,
+	sqliteTable,
 	text,
 	uniqueIndex,
-	uuid,
-} from "drizzle-orm/pg-core";
+} from "drizzle-orm/sqlite-core";
 import type { BlobStore } from "../blob-store/blob-store.ts";
 import { chat, message, toolCall } from "../chats/sql.ts";
-import { primaryKey, stamp, updatedStamp } from "../database/sql.ts";
+import { boolean, primaryKey, stamp, updatedStamp, uuid } from "../database/sql.ts";
 import { bot, project, user } from "../workspaces/sql.ts";
 
 /**
@@ -21,7 +19,7 @@ import { bot, project, user } from "../workspaces/sql.ts";
  * Writes name the version they started from to prevent stale overwrites.
  * Deleting the file queues its folder and any original upload for deletion.
  */
-export const file = pgTable(
+export const file = sqliteTable(
 	"file",
 	{
 		id: primaryKey(),
@@ -68,7 +66,7 @@ export type FileRow = typeof file.$inferSelect;
  * One saved state, numbered from 1. Original bytes stay at their upload key.
  * Edits live under `files/<fileId>/versions/<id>` (see `files.ts`).
  */
-export const fileVersion = pgTable(
+export const fileVersion = sqliteTable(
 	"file_version",
 	{
 		id: primaryKey(),
@@ -97,7 +95,7 @@ export const fileVersion = pgTable(
 
 export type FileVersionRow = typeof fileVersion.$inferSelect;
 
-export const fileEditRequest = pgTable(
+export const fileEditRequest = sqliteTable(
 	"file_edit_request",
 	{
 		messageId: uuid("message_id")
@@ -114,11 +112,11 @@ export const fileEditRequest = pgTable(
 	(table) => [index("file_edit_request_file_idx").on(table.fileId)],
 );
 
-export const fileLiveState = pgTable("file_live_state", {
+export const fileLiveState = sqliteTable("file_live_state", {
 	fileId: uuid("file_id")
 		.primaryKey()
 		.references(() => file.id, { onDelete: "cascade" }),
-	state: bytea("state").notNull(),
+	state: blob("state", { mode: "buffer" }).notNull(),
 });
 
 /**
@@ -132,7 +130,7 @@ export type ChatFileKind = "attachment" | "bot_attachment";
  * An unsent upload or the link from a message to a file. Sending an attachment
  * creates the file and its original version in the same transaction.
  */
-export const chatFile = pgTable(
+export const chatFile = sqliteTable(
 	"chat_file",
 	{
 		id: primaryKey(),
@@ -172,9 +170,9 @@ export const chatFile = pgTable(
 		end`,
 		),
 		index("chat_file_message_idx").on(table.messageId),
-		index("chat_file_name_trigram_idx")
-			.using("gin", table.name.op("gin_trgm_ops"))
-			.where(sql`${table.messageId} is not null`),
+		index("chat_file_unsent_idx")
+			.on(table.createdAt)
+			.where(sql`${table.kind} = 'attachment' and ${table.messageId} is null`),
 		check("chat_file_kind_valid", sql`${table.kind} in ('attachment', 'bot_attachment')`),
 		check(
 			"chat_file_source_valid",
@@ -201,7 +199,7 @@ export const unsentAttachment = sql`(${chatFile.kind} = 'attachment' and ${chatF
  * the `tool_call_long_result_blob_deletion` trigger then queues its blob for
  * deletion even when the chat goes too.
  */
-export const toolCallLongResult = pgTable(
+export const toolCallLongResult = sqliteTable(
 	"tool_call_long_result",
 	{
 		id: primaryKey(),

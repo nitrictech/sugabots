@@ -50,7 +50,7 @@ export const proveReachesConnector = <P, J, K>(
 			projectId,
 			false,
 			sql`exists (select 1 from ${connector}
-				where ${connector.id} = ${id}::uuid and ${connector.projectId} = ${project.id}
+				where ${connector.id} = ${id} and ${connector.projectId} = ${project.id}
 				and ${connector.workspaceId} = ${project.workspaceId})`,
 		).pipe(Effect.mapError(() => hidden));
 		const target: ReachesConnector<P, J, K> = ReachesConnectorProof.prove(

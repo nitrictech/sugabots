@@ -1,7 +1,7 @@
 import { Effect } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { seedBot } from "../authentication/seed.test-support.ts";
-import { closeDatabase, runOnPostgres } from "../database/testing.ts";
+import { closeDatabase, runOnDatabase } from "../database/testing.ts";
 import type { Principal } from "../principal.ts";
 import { proveActsForMember } from "./acts-for-member.ts";
 import { proveCanDeleteBot } from "./bot-permissions.ts";
@@ -186,7 +186,7 @@ describe("managing, deleting and briefing bots", () => {
 		it("resolves a Shared bot by handle or ID and a Personal handle only for its creator", async () => {
 			const { a } = world;
 			const briefed = async (recipient: string) =>
-				runOnPostgres(
+				runOnDatabase(
 					named(await as.botFor(a.ed, a.pub.id, a.pubChat), (principal) =>
 						withBriefRecipient(principal, { recipient, forWrite: false }, (mayBrief) =>
 							Effect.succeed(mayBrief.bot.value),

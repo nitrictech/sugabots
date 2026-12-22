@@ -5,6 +5,7 @@ import type { ConnectorRow, GitHubConnectorSettings } from "../../../database/sc
 import type { EgressHttpClient } from "../../network/egress.ts";
 import * as GitHub from "./github.ts";
 import * as GitHubReads from "./github-reads.ts";
+import { pushBundle } from "./push.ts";
 
 /** Bots push only to branches under this, so they can't move anyone else's. */
 export const BOT_BRANCH_PREFIX = "sugabots/";
@@ -29,12 +30,14 @@ export class Connected {
 	private readonly http: EgressHttpClient;
 	/** Reaches where GitHub's API redirects to, such as a job's log at its storage. */
 	private readonly storage: EgressHttpClient;
+	/** Reaches GitHub's git service, which pushes go to. */
+	private readonly git: EgressHttpClient;
 
 	constructor(
 		connector: ConnectorRow,
 		app: GitHub.InstalledApp,
 		settings: GitHubConnectorSettings,
-		clients: { api: EgressHttpClient; storage: EgressHttpClient },
+		clients: { api: EgressHttpClient; storage: EgressHttpClient; git: EgressHttpClient },
 	) {
 		this.connector = connector;
 		this.app = app;
@@ -43,6 +46,7 @@ export class Connected {
 		this.ids = new Map(settings.repositories.map((one) => [one.path, one.id]));
 		this.http = clients.api;
 		this.storage = clients.storage;
+		this.git = clients.git;
 	}
 
 	get account() {
@@ -105,11 +109,20 @@ export class Connected {
 		);
 	}
 
-	/** A token that can push to `repository` alone. */
-	writeCredential(repository: string) {
-		return Effect.map(
-			this.tokenFor(repository, { contents: "write" }),
-			(token): GitHub.GitCredential => ({ username: TOKEN_USERNAME, token }),
+	/**
+	 * Pushes `commit`, carried by `bundle`, to `branch` of `repository`, with a
+	 * token that can push to `repository` alone. See `pushBundle`.
+	 */
+	push(
+		repository: string,
+		input: { bundle: Uint8Array; commit: string; branch: string; force: boolean },
+	) {
+		return Effect.flatMap(this.tokenFor(repository, { contents: "write" }), (token) =>
+			pushBundle(this.git, {
+				...input,
+				repositoryUrl: `${GitHub.WEB_URL}/${repository}.git`,
+				credential: { username: TOKEN_USERNAME, token },
+			}),
 		);
 	}
 

@@ -21,9 +21,9 @@ export const refreshTurnAdmission = (principal: Principal) =>
 		const [stored] = yield* query((db) =>
 			db
 				.select({
-					grants: sql<
-						StoredTurnAdmission["projectGrants"] | null
-					>`${turn.admission} -> 'projectGrants'`,
+					grants: sql<string | null>`${turn.admission} -> 'projectGrants'`.mapWith(
+						(stored): StoredTurnAdmission["projectGrants"] => JSON.parse(stored),
+					),
 				})
 				.from(turn)
 				.where(

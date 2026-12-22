@@ -21,7 +21,7 @@ import { withImages } from "../../chats/tools/images.ts";
 import { runOver, TurnExecution, turnRunFor } from "../../chats/turns/testing.ts";
 import { effectRunner, transaction } from "../../database/database.ts";
 import { providerModel } from "../../database/schema.ts";
-import { noDatabase, onDatabase, runOnPostgres } from "../../database/testing.ts";
+import { noDatabase, onDatabase, runOnDatabase } from "../../database/testing.ts";
 import { personalProjectFor } from "../../workspaces/projects/project-store.ts";
 import type { ProviderIdentity } from "../model-providers/dialects/index.ts";
 import { IMAGE_MOVED_NOTE } from "../model-providers/dialects/tool-images.ts";
@@ -962,20 +962,20 @@ describe("recorded thinking paths", () => {
 	});
 });
 
-describe.skipIf(!process.env.DATABASE_URL)("subscription access at the provider", () => {
+describe("subscription access at the provider", () => {
 	const signedInProvider = async (apiKey?: string) => {
-		const store = await runOnPostgres(
+		const store = await runOnDatabase(
 			Effect.provide(ModelProviderStore.Service, ModelProviderStore.layer),
 		);
 		const workspaceId = await seedWorkspace();
 		const subscriber = await seedMember(workspaceId, "editor");
-		const provider = await runOnPostgres(
+		const provider = await runOnDatabase(
 			store.create(workspaceId, {
 				createdById: subscriber,
 				provider: { builtIn: "chatgpt", apiKey },
 			}),
 		);
-		await runOnPostgres(
+		await runOnDatabase(
 			store.saveOAuthTokens(workspaceId, provider.id, {
 				signedInById: subscriber,
 				tokens: {
@@ -986,7 +986,7 @@ describe.skipIf(!process.env.DATABASE_URL)("subscription access at the provider"
 				},
 			}),
 		);
-		await runOnPostgres(store.update(workspaceId, provider.id, { active: true }, subscriber));
+		await runOnDatabase(store.update(workspaceId, provider.id, { active: true }, subscriber));
 		await onDatabase((db) =>
 			db.insert(providerModel).values({
 				workspaceId,
@@ -1001,7 +1001,7 @@ describe.skipIf(!process.env.DATABASE_URL)("subscription access at the provider"
 			model: input.model,
 		});
 		const directProject = (memberId: string) =>
-			runOnPostgres(
+			runOnDatabase(
 				transaction(
 					personalProjectFor({ id: botId, name: "Shared", workspace: workspaceId }, memberId),
 				),
@@ -1037,7 +1037,7 @@ describe.skipIf(!process.env.DATABASE_URL)("subscription access at the provider"
 				purpose: { name: "bot-turn", botId, chatId, turnId },
 			});
 		const triggerMessageId = await seedMessage(direct, { member: subscriber });
-		await runOnPostgres(
+		await runOnDatabase(
 			model.checkReply(workspaceId, input.model, { botId, chatId: direct, triggerMessageId }),
 		);
 		const directTurn = await seedTurn(direct, botId, triggerMessageId);
@@ -1097,7 +1097,7 @@ describe.skipIf(!process.env.DATABASE_URL)("subscription access at the provider"
 			waiting.clock,
 		);
 		await waiting.nextSleep;
-		await runOnPostgres(store.saveOAuthTokens(workspaceId, provider.id, null));
+		await runOnDatabase(store.saveOAuthTokens(workspaceId, provider.id, null));
 		waiting.wake();
 		expect((await answering).finished._tag).toBe("Failure");
 		expect(sent).toHaveLength(1);
@@ -1145,24 +1145,24 @@ describe.skipIf(!process.env.DATABASE_URL)("subscription access at the provider"
 	});
 });
 
-describe.skipIf(!process.env.DATABASE_URL)("a workspace's per-model Thinking switch", () => {
+describe("a workspace's per-model Thinking switch", () => {
 	it.each([
 		["anthropic", "claude-sonnet-4-6", "thinking"],
 		["openai", "gpt-5", "reasoning"],
 		["gemini", "gemini-2.5-flash", "generationConfig.thinkingConfig"],
 	] as const)("honors disabledCapabilities for %s", async (builtIn, modelId, field) => {
-		const store = await runOnPostgres(
+		const store = await runOnDatabase(
 			Effect.provide(ModelProviderStore.Service, ModelProviderStore.layer),
 		);
 		const workspaceId = await seedWorkspace();
 		const memberId = await seedMember(workspaceId, "admin");
-		const provider = await runOnPostgres(
+		const provider = await runOnDatabase(
 			store.create(workspaceId, {
 				createdById: memberId,
 				provider: { builtIn, apiKey: "test-key" },
 			}),
 		);
-		await runOnPostgres(store.update(workspaceId, provider.id, { active: true }, memberId));
+		await runOnDatabase(store.update(workspaceId, provider.id, { active: true }, memberId));
 		const [modelRow] = await onDatabase((db) =>
 			db
 				.insert(providerModel)
@@ -1186,7 +1186,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a workspace's per-model Thinking swi
 		);
 
 		await answer(model, { ...input, workspaceId, model: modelId });
-		await runOnPostgres(
+		await runOnDatabase(
 			store.updateModel(workspaceId, provider.id, modelRow.id, {
 				disabledCapabilities: ["thinking"],
 			}),

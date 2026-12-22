@@ -156,7 +156,7 @@ const ENDS_IN_HIGH_SURROGATE = /[\uD800-\uDBFF]$/;
 
 /**
  * The start of `text`, at most `MAX_TEXT_CHARACTERS` long, ending before any
- * emoji the limit would split: Postgres's `jsonb` refuses half a surrogate pair.
+ * emoji the limit would split, so what is stored is never half a surrogate pair.
  */
 function cutToMaxCharacters(text: string) {
 	const cut = text.slice(0, MAX_TEXT_CHARACTERS);

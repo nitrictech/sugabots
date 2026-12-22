@@ -6,10 +6,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { query, transaction } from "../database/database.ts";
 import { EventBus } from "../database/events/bus.ts";
 import { EventOutbox } from "../database/events/outbox.ts";
-import { postgresEventRelay } from "../database/events/relay.ts";
 import { EventStore } from "../database/events/store.ts";
 import { session } from "../database/schema.ts";
-import { closeDatabase, databaseForTests, onDatabase, runOnPostgres } from "../database/testing.ts";
+import { closeDatabase, onDatabase, runOnDatabase } from "../database/testing.ts";
 import { createTestUser } from "../database/workspace.test-support.ts";
 import { seedSession } from "./seed.test-support.ts";
 import { type CookieSession, expiryOf, SessionAuthentication } from "./session.ts";
@@ -29,7 +28,7 @@ describe("SessionAuthentication", () => {
 	let auth: WithCookie<SessionAuthentication.Interface>;
 
 	beforeAll(async () => {
-		const service = await runOnPostgres(
+		const service = await runOnDatabase(
 			Effect.provide(SessionAuthentication.Service, SessionAuthentication.layer),
 		);
 		const withCookie = Effect.provideService(SessionAuthentication.Cookies, {
@@ -51,7 +50,7 @@ describe("SessionAuthentication", () => {
 		const { id: userId } = await createTestUser();
 		const signedIn = await seedSession(userId);
 
-		const principal = await runOnPostgres(auth.authenticate(bearer(signedIn.token)));
+		const principal = await runOnDatabase(auth.authenticate(bearer(signedIn.token)));
 
 		expect(principal._tag).toBe("UserSession");
 		expect(principal.userId).toBe(userId);
@@ -64,11 +63,11 @@ describe("SessionAuthentication", () => {
 		const good = await seedSession(userId);
 		cookie = { session: good.id, userId };
 
-		await expect(runOnPostgres(auth.authenticate(bearer(expired.token)))).rejects.toBeInstanceOf(
+		await expect(runOnDatabase(auth.authenticate(bearer(expired.token)))).rejects.toBeInstanceOf(
 			SessionAuthentication.SessionInvalid,
 		);
 		await expect(
-			runOnPostgres(auth.authenticate(bearer("token-nobody-has"))),
+			runOnDatabase(auth.authenticate(bearer("token-nobody-has"))),
 		).rejects.toBeInstanceOf(SessionAuthentication.SessionInvalid);
 	});
 
@@ -84,7 +83,7 @@ describe("SessionAuthentication", () => {
 		);
 		cookie = { session: signedIn.id, userId };
 
-		const results = await runOnPostgres(
+		const results = await runOnDatabase(
 			Effect.gen(function* () {
 				yield* TestClock.setTime(expiresAt - 1);
 				const principal = yield* auth.authenticate(bearer(signedIn.token));
@@ -114,13 +113,13 @@ describe("SessionAuthentication", () => {
 		const signedIn = await seedSession(userId);
 		cookie = { session: signedIn.id, userId };
 
-		expect(await runOnPostgres(auth.authenticate(new Headers()))).toMatchObject({
+		expect(await runOnDatabase(auth.authenticate(new Headers()))).toMatchObject({
 			userId,
 			session: signedIn.id,
 		});
 		await onDatabase((db) => db.delete(session).where(eq(session.id, signedIn.id)));
 
-		await expect(runOnPostgres(auth.authenticate(new Headers()))).rejects.toBeInstanceOf(
+		await expect(runOnDatabase(auth.authenticate(new Headers()))).rejects.toBeInstanceOf(
 			SessionAuthentication.SessionInvalid,
 		);
 	});
@@ -128,11 +127,11 @@ describe("SessionAuthentication", () => {
 	it("refuses a request with neither a good cookie nor a bearer token", async () => {
 		cookie = undefined;
 
-		await expect(runOnPostgres(auth.authenticate(new Headers()))).rejects.toBeInstanceOf(
+		await expect(runOnDatabase(auth.authenticate(new Headers()))).rejects.toBeInstanceOf(
 			SessionAuthentication.SessionInvalid,
 		);
 		await expect(
-			runOnPostgres(auth.authenticate(new Headers({ authorization: "Basic abc" }))),
+			runOnDatabase(auth.authenticate(new Headers({ authorization: "Basic abc" }))),
 		).rejects.toBeInstanceOf(SessionAuthentication.SessionInvalid);
 	});
 
@@ -143,39 +142,30 @@ describe("SessionAuthentication", () => {
 		const good = await seedSession(userId);
 
 		cookie = { session: expired.id, userId };
-		await expect(runOnPostgres(auth.authenticate(new Headers()))).rejects.toBeInstanceOf(
+		await expect(runOnDatabase(auth.authenticate(new Headers()))).rejects.toBeInstanceOf(
 			SessionAuthentication.SessionInvalid,
 		);
 
 		cookie = { session: good.id, userId: otherId };
-		await expect(runOnPostgres(auth.authenticate(new Headers()))).rejects.toBeInstanceOf(
+		await expect(runOnDatabase(auth.authenticate(new Headers()))).rejects.toBeInstanceOf(
 			SessionAuthentication.SessionInvalid,
 		);
 	});
 
-	it("tells the user's streams, in every process, once a session is deleted", async () => {
+	it("tells the user's streams once a session is deleted", async () => {
 		const { id: userId } = await createTestUser();
 		const signedIn = await seedSession(userId);
-		const store = await runOnPostgres(EventStore.make);
-		const relay = await databaseForTests.runPromise(postgresEventRelay(store));
-		let listening: Promise<unknown> = Promise.resolve();
-		const bus = EventBus.inProcess({
-			relay: {
-				broadcast: relay.broadcast,
-				listen: (receive) => {
-					const stop = relay.listen(receive);
-					listening = stop;
-					return stop;
-				},
-			},
-		});
+		const bus = EventBus.inProcess();
 		const stop = new AbortController();
 		try {
-			await listening;
+			const outbox = await runOnDatabase(
+				EventOutbox.make.pipe(Effect.provideService(EventBus.Service, bus)),
+			);
 			const deliveries = bus.subscribe(userStream(userId), { signal: stop.signal });
 			const received = deliveries[Symbol.asyncIterator]().next();
 
 			await onDatabase((db) => db.delete(session).where(eq(session.id, signedIn.id)));
+			await runOnDatabase(outbox.deliverEndedSessions);
 
 			const { value } = await received;
 			expect(value).toEqual({
@@ -193,7 +183,7 @@ describe("SessionAuthentication", () => {
 		const ending = await seedSession(userId);
 		const stillSignedIn = await seedSession(userId);
 		const stream = userStream(userId);
-		const store = await runOnPostgres(EventStore.make);
+		const store = await runOnDatabase(EventStore.make);
 		const bus = EventBus.inProcess();
 		const ended = streamEvent("session.ended", { sessionId: ending.id });
 		const told = streamEvent("approvals.changed", { toolCallId: crypto.randomUUID() });
@@ -211,11 +201,11 @@ describe("SessionAuthentication", () => {
 
 		try {
 			await expect(
-				runOnPostgres(transaction(change.pipe(Effect.andThen(Effect.fail("rolled back"))))),
+				runOnDatabase(transaction(change.pipe(Effect.andThen(Effect.fail("rolled back"))))),
 			).rejects.toBe("rolled back");
 			expect(await replayed()).toEqual([]);
 
-			await runOnPostgres(transaction(change));
+			await runOnDatabase(transaction(change));
 			const committed = await replayed();
 			expect(committed).toHaveLength(2);
 			expect(committed).toEqual(expect.arrayContaining([ended, told]));

@@ -22,7 +22,7 @@ import { openTurn, runOver } from "./testing.ts";
  * Who each kind of turn acts for, as the turn store writes it when it makes
  * the turn: its asker, and whether its automation's trigger asked for it.
  */
-describe.skipIf(!process.env.DATABASE_URL)("the asker a turn stores", async () => {
+describe("the asker a turn stores", async () => {
 	const services = await chatServicesForTests({ publishCommitted: async () => undefined });
 	const run = runOver(services);
 	let workspaceId: string;

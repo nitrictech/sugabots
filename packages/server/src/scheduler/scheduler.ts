@@ -1,190 +1,155 @@
+export * as Scheduler from "./scheduler.ts";
+
 import { SystemWorkAuthentication } from "@sugabots/core/authentication/system-work";
+import { Database } from "@sugabots/core/database/database";
 import type { Call } from "@sugabots/core/operations/operation";
 import { Operations } from "@sugabots/core/operations/registry";
-import { processLayer } from "@sugabots/core/tiers";
-import { Cause, Clock, Duration, Effect, Layer } from "effect";
-
-const ROUTINE_POLL_INTERVAL = Duration.seconds(15);
-const APPROVAL_EXPIRY_INTERVAL = Duration.seconds(30);
-const COMPUTER_SLEEP_INTERVAL = Duration.minutes(1);
-const PAUSE_POLL_INTERVAL = Duration.seconds(15);
-const DELETION_POLL_INTERVAL = Duration.minutes(1);
-const DELETION_CONCURRENCY = 4;
-const DELETION_TIMEOUT = Duration.seconds(45);
-const FIRST_DELETION_RETRY_MS = Duration.toMillis(Duration.minutes(2));
-const MAX_DELETION_RETRY_MS = Duration.toMillis(Duration.minutes(15));
-const UNINSTALL_POLL_INTERVAL = Duration.seconds(1);
-const SWEEP_ITEM_BACKOFF = Duration.minutes(5);
-
-/** When a sweep's item that failed is tried again, and the wait that set it. */
-interface SweepRetry {
-	readonly nextAtMs: number;
-	readonly delayMs: number;
-}
+import { processLayer, Tier } from "@sugabots/core/tiers";
+import { Cause, Clock, Context, Duration, Effect, Layer, Option, Semaphore } from "effect";
+import * as Deadlines from "./deadlines.ts";
 
 /**
- * One item's turn in a sweep. An item whose retry is not yet due is left as
- * it is. Otherwise it is attempted: once it succeeds it has no retry; when it
- * fails, the failure is logged and its retry is due after `retryDelayMs` of
- * the wait before, or of none for a first failure.
+ * The work Sugabots does on its own when it falls due: running routines,
+ * withdrawing expired approvals, putting idle computers to sleep, pausing
+ * automations whose runs keep failing, uninstalling GitHub apps and finishing
+ * deletions. It does not keep time itself: its host runs `sweep` when
+ * `nextDeadline` comes, such as from a Durable Object alarm.
  */
-function attemptSweepItem<E>({
-	previous,
-	attempt,
-	retryDelayMs,
-	logFailure,
-}: {
-	readonly previous: SweepRetry | undefined;
-	readonly attempt: Effect.Effect<void, E>;
-	readonly retryDelayMs: (previousDelayMs: number | undefined) => number;
-	readonly logFailure: (cause: Cause.Cause<E>, retryInMs: number) => Effect.Effect<void>;
-}): Effect.Effect<SweepRetry | undefined, E> {
-	return Effect.gen(function* () {
-		if (previous && (yield* Clock.currentTimeMillis) < previous.nextAtMs) return previous;
-		return yield* attempt.pipe(
-			Effect.as(undefined),
-			Effect.catchCause((cause) =>
-				Effect.gen(function* () {
-					if (Cause.hasInterrupts(cause)) return yield* Effect.failCause(cause);
-					const delayMs = retryDelayMs(previous?.delayMs);
-					yield* logFailure(cause, delayMs);
-					return { nextAtMs: (yield* Clock.currentTimeMillis) + delayMs, delayMs };
-				}),
-			),
-		);
-	});
+export interface Interface {
+	/**
+	 * Does, once, every item of scheduled work that is due, as its operation
+	 * authorized by `SystemWorkAuthentication`, and returns `nextDeadline` as it
+	 * stands afterwards. Never fails: an item that fails is logged and tried
+	 * again after a backoff. A call while a sweep runs waits for it to end.
+	 */
+	readonly sweep: Effect.Effect<Option.Option<Date>>;
+	/**
+	 * When `sweep` must next run: the earliest time stored work falls due or a
+	 * failed item's backoff ends, but never sooner than a second from now. None
+	 * when nothing is scheduled.
+	 */
+	readonly nextDeadline: Effect.Effect<Option.Option<Date>>;
+}
+
+export class Service extends Context.Service<Service, Interface>()("@sugabots/server/Scheduler") {
+	declare readonly [Tier]: "process";
 }
 
 export const make = Effect.gen(function* () {
 	const authenticate = yield* SystemWorkAuthentication.Service;
 	const operations = yield* Operations.Service;
-	const request = Effect.succeed<Call>({ kind: "request" });
+	const database = yield* Database;
+	const sweeping = yield* Semaphore.make(1);
 
-	const routineRetryAt = new Map<string, number>();
-	const runNextRoutine = Effect.gen(function* () {
+	const routineRetries: Retries = new Map();
+	const runDueRoutines = Effect.gen(function* () {
 		const now = yield* Clock.currentTimeMillis;
-		for (const [triggerId, retryAt] of routineRetryAt) {
-			if (retryAt <= now) routineRetryAt.delete(triggerId);
+		for (const [triggerId, retry] of routineRetries) {
+			if (retry.nextAtMs <= now) routineRetries.delete(triggerId);
 		}
-		const triggerId = yield* authenticate.nextDueRoutineId([...routineRetryAt.keys()]);
-		if (!triggerId) return undefined;
-		const result = yield* authenticate.dueRoutine(triggerId).pipe(
+		const ran = new Set<string>();
+		while (true) {
+			const triggerId = yield* authenticate.nextDueRoutineId([...routineRetries.keys()]);
+			if (!triggerId) return;
+			// Still due after running: leave it for its retry so the sweep ends.
+			const stillDue = ran.has(triggerId);
+			const result = stillDue ? "retry" : yield* runRoutine(triggerId);
+			ran.add(triggerId);
+			if (result === "retry") {
+				const triedAt = yield* Clock.currentTimeMillis;
+				routineRetries.set(triggerId, {
+					nextAtMs: triedAt + ROUTINE_RETRY_MS,
+					delayMs: ROUTINE_RETRY_MS,
+				});
+			}
+		}
+	});
+	const runRoutine = (triggerId: string) =>
+		authenticate.dueRoutine(triggerId).pipe(
 			Effect.flatMap((principal) =>
-				Effect.flatMap(request, (call) =>
-					operations["automations.runDueRoutine"](principal, { triggerId }, call),
-				),
+				operations["automations.runDueRoutine"](principal, { triggerId }, REQUEST),
 			),
-			Effect.catchTag("StoredWorkGone", () => Effect.succeed(undefined)),
+			Effect.map((accepted) => (accepted === undefined ? ("retry" as const) : ("ran" as const))),
+			Effect.catchTag("StoredWorkGone", () => Effect.succeed("retry" as const)),
 			Effect.catchCause((cause) =>
 				Cause.hasInterrupts(cause)
-					? Effect.failCause(cause)
+					? Effect.interrupt
 					: Effect.logError("Running a due routine failed", { triggerId, cause }).pipe(
 							Effect.as("retry" as const),
 						),
 			),
 		);
-		if (result === undefined || result === "retry") {
-			const triedAt = yield* Clock.currentTimeMillis;
-			routineRetryAt.set(triggerId, triedAt + Duration.toMillis(ROUTINE_POLL_INTERVAL));
-			return "retry" as const;
-		}
-		return result;
-	});
 
-	const sweep = <Item, E>(
-		dueItems: Effect.Effect<readonly Item[]>,
-		work: (item: Item, call: Call) => Effect.Effect<void, E>,
-		message: string,
-		options: {
-			key: (item: Item) => string;
-			idField: string;
-			concurrency?: number;
-			retryDelayMs?: (previousDelayMs: number | undefined) => number;
-		},
-	) => {
-		const retries = new Map<string, SweepRetry>();
-		const retryDelayMs = options.retryDelayMs ?? (() => Duration.toMillis(SWEEP_ITEM_BACKOFF));
-		return Effect.gen(function* () {
-			const due = new Map((yield* dueItems).map((item) => [options.key(item), item]));
-			for (const id of retries.keys()) {
-				if (!due.has(id)) retries.delete(id);
-			}
-			yield* Effect.forEach(
-				due,
-				([id, item]) =>
-					attemptSweepItem({
-						previous: retries.get(id),
-						attempt: Effect.flatMap(request, (call) => work(item, call)),
-						retryDelayMs,
-						logFailure: (cause, retryInMs) =>
-							Effect.logError(message, { [options.idField]: id, cause, retryInMs }),
-					}).pipe(
-						Effect.tap((retry) =>
-							Effect.sync(() => (retry ? retries.set(id, retry) : retries.delete(id))),
-						),
-					),
-				{ concurrency: options.concurrency ?? 1, discard: true },
-			);
-		});
-	};
-
-	const expireApprovals = sweep(
-		authenticate.expiredApprovalIds,
-		(approvalId, call) =>
+	const approvalRetries: Retries = new Map();
+	const expireApprovals = sweepItems({
+		dueItems: authenticate.expiredApprovalIds,
+		retries: approvalRetries,
+		key: (id) => id,
+		work: (approvalId, call) =>
 			authenticate.approvalExpiry(approvalId).pipe(
 				Effect.flatMap((principal) =>
 					operations["approvals.expire"](principal, { approvalId }, call),
 				),
 				Effect.catchTag("StoredWorkGone", () => Effect.void),
 			),
-		"Withdrawing an expired approval failed",
-		{ key: (id) => id, idField: "approvalId" },
-	);
+		failureMessage: "Withdrawing an expired approval failed",
+		idField: "approvalId",
+	});
 
-	const sleepIdleComputers = sweep(
-		authenticate.idleComputerIds,
-		(computerId, call) =>
+	const computerRetries: Retries = new Map();
+	const sleepIdleComputers = sweepItems({
+		dueItems: authenticate.idleComputerIds,
+		retries: computerRetries,
+		key: (id) => id,
+		work: (computerId, call) =>
 			authenticate.computerSleep(computerId).pipe(
 				Effect.flatMap((principal) =>
 					operations["projectComputer.sleepIfIdle"](principal, { computerId }, call),
 				),
 				Effect.catchTag("StoredWorkGone", () => Effect.void),
 			),
-		"Putting an idle computer to sleep failed",
-		{ key: (id) => id, idField: "computerId" },
-	);
+		failureMessage: "Putting an idle computer to sleep failed",
+		idField: "computerId",
+	});
 
-	const pauseFailingAutomations = sweep(
-		authenticate.pendingPauseIds,
-		(automationId, call) =>
+	const pauseRetries: Retries = new Map();
+	const pauseFailingAutomations = sweepItems({
+		dueItems: authenticate.pendingPauseIds,
+		retries: pauseRetries,
+		key: (id) => id,
+		work: (automationId, call) =>
 			authenticate.pauseAfterFailures(automationId).pipe(
 				Effect.flatMap((principal) =>
 					operations["automations.pauseAfterFailures"](principal, { automationId }, call),
 				),
 				Effect.catchTag("StoredWorkGone", () => Effect.void),
 			),
-		"Pausing an automation after failures failed",
-		{ key: (id) => id, idField: "automationId" },
-	);
+		failureMessage: "Pausing an automation after failures failed",
+		idField: "automationId",
+	});
 
 	const uninstallGitHubApps = Effect.gen(function* () {
 		for (const uninstallId of yield* authenticate.dueGitHubUninstallIds) {
-			const call = yield* request;
 			yield* authenticate.gitHubUninstall(uninstallId).pipe(
 				Effect.flatMap((principal) =>
-					operations["gitHubConnectors.uninstall"](principal, { uninstallId }, call),
+					operations["gitHubConnectors.uninstall"](principal, { uninstallId }, REQUEST),
 				),
 				Effect.catchTag("StoredWorkGone", () => Effect.void),
 				Effect.catchCause((cause) =>
-					Effect.logError("GitHub uninstall failed", { uninstallId, cause }),
+					Cause.hasInterrupts(cause)
+						? Effect.interrupt
+						: Effect.logError("GitHub uninstall failed", { uninstallId, cause }),
 				),
 			);
 		}
 	});
 
-	const finishDeletions = sweep(
-		authenticate.pendingDeletions,
-		(target, call) =>
+	const deletionRetries: Retries = new Map();
+	const finishDeletions = sweepItems({
+		dueItems: authenticate.pendingDeletions,
+		retries: deletionRetries,
+		key: ({ kind, id }) => `${kind}:${id}`,
+		work: (target, call) =>
 			authenticate.deletion(target).pipe(
 				Effect.flatMap((principal) =>
 					operations["deletions.finish"](principal, { id: target.id }, call),
@@ -192,75 +157,157 @@ export const make = Effect.gen(function* () {
 				Effect.timeout(DELETION_TIMEOUT),
 				Effect.catchTag("StoredWorkGone", () => Effect.void),
 			),
-		"Finishing a deletion failed",
+		failureMessage: "Finishing a deletion failed",
+		idField: "target",
+		concurrency: DELETION_CONCURRENCY,
+		retryDelayMs: (previous) =>
+			previous === undefined
+				? FIRST_DELETION_RETRY_MS
+				: Math.min(previous * 2, MAX_DELETION_RETRY_MS),
+	});
+
+	const kinds: readonly ScheduledKind[] = [
+		{ name: "routines", run: runDueRoutines, retries: routineRetries, due: Deadlines.routines },
+		{ name: "approvals", run: expireApprovals, retries: approvalRetries, due: Deadlines.approvals },
 		{
-			key: ({ kind, id }) => `${kind}:${id}`,
-			idField: "target",
-			concurrency: DELETION_CONCURRENCY,
-			retryDelayMs: (previous) =>
-				previous === undefined
-					? FIRST_DELETION_RETRY_MS
-					: Math.min(previous * 2, MAX_DELETION_RETRY_MS),
+			name: "idle computers",
+			run: sleepIdleComputers,
+			retries: computerRetries,
+			due: Deadlines.idleComputers,
 		},
-	);
+		{
+			name: "automation pauses",
+			run: pauseFailingAutomations,
+			retries: pauseRetries,
+			due: Deadlines.pendingPauses,
+		},
+		{
+			name: "GitHub uninstalls",
+			run: uninstallGitHubApps,
+			retries: new Map(),
+			due: Deadlines.gitHubUninstalls,
+		},
+		{
+			name: "deletions",
+			run: finishDeletions,
+			retries: deletionRetries,
+			due: Deadlines.pendingDeletions,
+		},
+	];
 
-	return {
-		runNextRoutine,
-		expireApprovals,
-		sleepIdleComputers,
-		pauseFailingAutomations,
-		uninstallGitHubApps,
-		finishDeletions,
-	};
-});
+	const nextDeadline = Effect.gen(function* () {
+		const deadlines = yield* Effect.forEach(kinds, ({ retries, due }) =>
+			Effect.map(due(retries.size + 1), (items) => earliestDue(items, retries)),
+		);
+		const earliest = Math.min(...deadlines);
+		if (earliest === Number.POSITIVE_INFINITY) return Option.none();
+		const soonest = (yield* Clock.currentTimeMillis) + Duration.toMillis(SHORTEST_DEADLINE);
+		return Option.some(new Date(Math.max(earliest, soonest)));
+	}).pipe(Effect.provideService(Database, database), Effect.withSpan("Scheduler.nextDeadline"));
 
-export const layerNoDeps = Layer.effectDiscard(
-	Effect.gen(function* () {
-		const scheduler = yield* make;
-		const repeat = (
-			iteration: Effect.Effect<void, unknown>,
-			message: string,
-			recoveryDelay = Effect.void,
-		) =>
-			Effect.forkScoped(
-				iteration.pipe(
-					Effect.catchCause((cause) =>
-						Effect.logError(message, cause).pipe(Effect.andThen(recoveryDelay)),
-					),
-					Effect.forever,
-					Effect.withTracerEnabled(false),
-				),
-			);
-		yield* repeat(
-			scheduler.runNextRoutine.pipe(
-				Effect.flatMap((handled) =>
-					handled === undefined ? Effect.sleep(ROUTINE_POLL_INTERVAL) : Effect.void,
+	const sweep = Effect.forEach(
+		kinds,
+		({ name, run }) =>
+			run.pipe(
+				Effect.catchCause((cause) =>
+					Cause.hasInterrupts(cause)
+						? Effect.interrupt
+						: Effect.logError("Scheduled work failed", { kind: name, cause }),
 				),
 			),
-			"Routine scheduler iteration failed",
-			Effect.sleep(ROUTINE_POLL_INTERVAL),
-		);
-		yield* repeat(
-			scheduler.expireApprovals.pipe(Effect.delay(APPROVAL_EXPIRY_INTERVAL)),
-			"Expiring approvals failed",
-		);
-		yield* repeat(
-			scheduler.sleepIdleComputers.pipe(Effect.delay(COMPUTER_SLEEP_INTERVAL)),
-			"Putting idle computers to sleep failed",
-		);
-		yield* repeat(
-			scheduler.pauseFailingAutomations.pipe(Effect.delay(PAUSE_POLL_INTERVAL)),
-			"Pausing automations after failures failed",
-		);
-		yield* repeat(
-			scheduler.uninstallGitHubApps.pipe(Effect.delay(UNINSTALL_POLL_INTERVAL)),
-			"Draining GitHub uninstalls failed",
-		);
-		yield* repeat(
-			scheduler.finishDeletions.pipe(Effect.delay(DELETION_POLL_INTERVAL)),
-			"Finishing pending deletions failed",
-		);
-	}),
-).pipe(processLayer);
+		{ concurrency: "unbounded", discard: true },
+	).pipe(Effect.withTracerEnabled(false), sweeping.withPermits(1), Effect.andThen(nextDeadline));
+
+	return Service.of({ sweep, nextDeadline });
+});
+
+export const layerNoDeps = processLayer(Layer.effect(Service, make));
 
 export const layer = layerNoDeps.pipe(Layer.provide(SystemWorkAuthentication.layer));
+
+/** Scheduled work runs as a request of its own, with no caller to answer. */
+const REQUEST: Call = { kind: "request" };
+const ROUTINE_RETRY_MS = Duration.toMillis(Duration.seconds(15));
+const SWEEP_ITEM_BACKOFF_MS = Duration.toMillis(Duration.minutes(5));
+const DELETION_CONCURRENCY = 4;
+const DELETION_TIMEOUT = Duration.seconds(45);
+const FIRST_DELETION_RETRY_MS = Duration.toMillis(Duration.minutes(2));
+const MAX_DELETION_RETRY_MS = Duration.toMillis(Duration.minutes(15));
+/** Keeps work that stays due, such as an item failing without backoff, from waking the host back to back. */
+const SHORTEST_DEADLINE = Duration.seconds(1);
+
+/** When a failed item is tried again, and the wait that set it. */
+interface SweepRetry {
+	readonly nextAtMs: number;
+	readonly delayMs: number;
+}
+
+/** The items of one kind that failed and are waiting out their backoff, by key. */
+type Retries = Map<string, SweepRetry>;
+
+interface ScheduledKind {
+	readonly name: string;
+	readonly run: Effect.Effect<void, unknown>;
+	readonly retries: Retries;
+	/** The kind's stored work, earliest first, at most `limit` items. */
+	readonly due: (limit: number) => Effect.Effect<readonly Deadlines.DueItem[], never, Database>;
+}
+
+/**
+ * The earliest time, in epoch milliseconds, `items` or `retries` need a sweep:
+ * the first item not backing off, or the soonest backoff to end. Infinity for none.
+ */
+function earliestDue(items: readonly Deadlines.DueItem[], retries: Retries): number {
+	const firstFree = items.find(({ key }) => !retries.has(key));
+	return Math.min(
+		firstFree?.dueAtMs ?? Number.POSITIVE_INFINITY,
+		...[...retries.values()].map(({ nextAtMs }) => nextAtMs),
+	);
+}
+
+/**
+ * Attempts each due item whose backoff, if it has one, has ended. An item that
+ * succeeds loses its backoff; one that fails is logged and backs off for
+ * `retryDelayMs` of its previous wait. Items no longer due lose their backoff.
+ */
+function sweepItems<Item, E>(options: {
+	readonly dueItems: Effect.Effect<readonly Item[]>;
+	readonly retries: Retries;
+	readonly key: (item: Item) => string;
+	readonly work: (item: Item, call: Call) => Effect.Effect<void, E>;
+	readonly failureMessage: string;
+	readonly idField: string;
+	readonly concurrency?: number;
+	readonly retryDelayMs?: (previousDelayMs: number | undefined) => number;
+}): Effect.Effect<void> {
+	const { retries } = options;
+	const retryDelayMs = options.retryDelayMs ?? (() => SWEEP_ITEM_BACKOFF_MS);
+	return Effect.gen(function* () {
+		const due = new Map((yield* options.dueItems).map((item) => [options.key(item), item]));
+		for (const id of retries.keys()) {
+			if (!due.has(id)) retries.delete(id);
+		}
+		const now = yield* Clock.currentTimeMillis;
+		const ready = [...due].filter(([id]) => (retries.get(id)?.nextAtMs ?? now) <= now);
+		yield* Effect.forEach(
+			ready,
+			([id, item]) =>
+				options.work(item, REQUEST).pipe(
+					Effect.andThen(Effect.sync(() => retries.delete(id))),
+					Effect.catchCause((cause) =>
+						Effect.gen(function* () {
+							if (Cause.hasInterrupts(cause)) return yield* Effect.interrupt;
+							const delayMs = retryDelayMs(retries.get(id)?.delayMs);
+							yield* Effect.logError(options.failureMessage, {
+								[options.idField]: id,
+								cause,
+								retryInMs: delayMs,
+							});
+							retries.set(id, { nextAtMs: (yield* Clock.currentTimeMillis) + delayMs, delayMs });
+						}),
+					),
+				),
+			{ concurrency: options.concurrency ?? 1, discard: true },
+		);
+	});
+}

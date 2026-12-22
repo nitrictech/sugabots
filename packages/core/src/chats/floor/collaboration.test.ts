@@ -1,6 +1,6 @@
 import { userText } from "@sugabots/errors";
 import { eq } from "drizzle-orm";
-import { Context } from "effect";
+import { Context, Effect } from "effect";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { seedModelProvider } from "../../authentication/seed.test-support.ts";
 import { askerColumns } from "../../authentication/turn-facts.ts";
@@ -13,15 +13,14 @@ import {
 	message,
 	projectBot,
 	projectMember,
-	chat as storedChat,
 	turn,
 } from "../../database/schema.ts";
 import {
 	closeDatabase,
+	databasePromises,
 	holdTransaction,
 	onDatabase,
-	onPostgres,
-	runOnPostgres,
+	runOnDatabase,
 } from "../../database/testing.ts";
 import {
 	addTestMemberships,
@@ -49,16 +48,16 @@ import {
 
 /**
  * Bots asking the project's other bots for help by mentioning them, against
- * Postgres: the turns a reply's mentions ask for, who they act for and what
+ * SQLite: the turns a reply's mentions ask for, who they act for and what
  * they read, and the asking bot's hand-back once its helpers are done. The
  * turns' workflows only hold their lanes here; each case runs a turn's steps
  * itself and frees its lane, as its workflow would.
  */
-describe.skipIf(!process.env.DATABASE_URL)("collaborations, against Postgres", async () => {
+describe("collaborations, against SQLite", async () => {
 	const services = await chatServicesForTests(EventBus.inProcess());
 	const call = await servedOperations({ chats: services });
 	const drive = runOver(services);
-	const runs = onPostgres(Context.get(services, TurnRuns.Service));
+	const runs = databasePromises(Context.get(services, TurnRuns.Service));
 	let post: (content: string, timeZone?: string) => Promise<{ id: string }>;
 	let workspaceId: string;
 	let samId: string;
@@ -144,7 +143,7 @@ describe.skipIf(!process.env.DATABASE_URL)("collaborations, against Postgres", a
 
 	/** The turn of `botId` running in the chat, as its workflow holds it. */
 	const runningTurnOf = async (botId: string) => {
-		const run = (await runOnPostgres(runningTurns(chatId))).find(
+		const run = (await runOnDatabase(runningTurns(chatId))).find(
 			({ request }) => request.botId === botId,
 		);
 		if (!run) throw new Error(`No turn of ${botId} is running`);
@@ -156,13 +155,13 @@ describe.skipIf(!process.env.DATABASE_URL)("collaborations, against Postgres", a
 		const run = await runningTurnOf(botId);
 		const prepared = await drive(prepareTurn(run));
 		await drive(completeTurn(prepared, content));
-		await runOnPostgres(releaseTurn(run));
+		await runOnDatabase(releaseTurn(run));
 		return prepared.reply;
 	};
 
 	/** The turns running in the chat, as who answers what, and why. */
 	const running = async () =>
-		(await runOnPostgres(runningTurns(chatId))).map(({ request }) => ({
+		(await runOnDatabase(runningTurns(chatId))).map(({ request }) => ({
 			botId: request.botId,
 			triggerMessageId: request.triggerMessageId,
 			reason: request.reason,
@@ -181,25 +180,29 @@ describe.skipIf(!process.env.DATABASE_URL)("collaborations, against Postgres", a
 		const asking = await drive(prepareTurn(run));
 		expect(asking.context.botsToAsk.map(({ id }) => id)).not.toContain(bots.helper.id);
 		await drive(completeTurn(asking, "@helper and @checker, can you look?"));
-		await runOnPostgres(releaseTurn(run));
+		await runOnDatabase(releaseTurn(run));
 		expect((await running()).map(({ botId }) => botId)).toEqual([bots.checker.id]);
 	});
 
-	async function giveHelperHandleToScout(change: { handle: string } | { deleted: true }) {
-		await onDatabase((db) => db.update(bot).set(change).where(eq(bot.id, bots.helper.id)));
-		await onDatabase((db) =>
-			db.update(bot).set({ handle: "helper" }).where(eq(bot.id, bots.scout.id)),
-		);
-	}
+	const giveHelperHandleToScout = (change: { handle: string } | { deleted: true }) =>
+		Effect.gen(function* () {
+			yield* query((db) => db.update(bot).set(change).where(eq(bot.id, bots.helper.id)));
+			yield* query((db) =>
+				db.update(bot).set({ handle: "helper" }).where(eq(bot.id, bots.scout.id)),
+			);
+		});
 
 	it("does not redirect a member's mention when the handle changes while the post waits", async () => {
-		const locked = holdTransaction(
-			query((db) => db.select().from(storedChat).where(eq(storedChat.id, chatId)).for("update")),
-		);
+		const member = asMember(call, samId);
+		await member.principal();
+		const locked = holdTransaction(Effect.void, giveHelperHandleToScout({ handle: "renamed" }));
 		await locked.held;
-		const posting = post("@helper and @checker, can you look?");
+		const posting = member.send({
+			chatId,
+			retryKey: crypto.randomUUID(),
+			message: "@helper and @checker, can you look?",
+		});
 		await locked.waitForWaiters(1);
-		await giveHelperHandleToScout({ handle: "renamed" });
 		await locked.release();
 		await posting;
 		expect((await running()).map(({ botId }) => botId)).toEqual([bots.checker.id]);
@@ -209,9 +212,9 @@ describe.skipIf(!process.env.DATABASE_URL)("collaborations, against Postgres", a
 		await post("@asker is the release ready?");
 		const run = await runningTurnOf(bots.asker.id);
 		const asking = await drive(prepareTurn(run));
-		await giveHelperHandleToScout({ handle: "renamed" });
+		await runOnDatabase(giveHelperHandleToScout({ handle: "renamed" }));
 		await drive(completeTurn(asking, "@helper and @checker, can you look?"));
-		await runOnPostgres(releaseTurn(run));
+		await runOnDatabase(releaseTurn(run));
 		expect((await running()).map(({ botId }) => botId)).toEqual([bots.checker.id]);
 	});
 
@@ -222,9 +225,9 @@ describe.skipIf(!process.env.DATABASE_URL)("collaborations, against Postgres", a
 		await drive(
 			endTurn(helper, { kind: "failed", userMessage: userText`Model failed`, mayRunAgain: false }),
 		);
-		await runOnPostgres(releaseTurn(helper.run));
+		await runOnDatabase(releaseTurn(helper.run));
 		await onDatabase((db) => db.delete(projectBot).where(eq(projectBot.botId, bots.helper.id)));
-		await giveHelperHandleToScout({ deleted: true });
+		await runOnDatabase(giveHelperHandleToScout({ deleted: true }));
 		const handBack = await drive(prepareTurn(await runningTurnOf(bots.asker.id)));
 		expect(handBack.context.helpersWithoutReply).toMatchObject([{ handle: null }]);
 	});
@@ -343,7 +346,7 @@ describe.skipIf(!process.env.DATABASE_URL)("collaborations, against Postgres", a
 			db.select({ steers: turn.steers }).from(turn).where(eq(turn.id, helping.turnId)),
 		);
 		expect(stored?.steers.map(({ messageId }) => messageId)).toEqual([steer.id]);
-		expect(await runOnPostgres(waitingTurns({ chatId, botId: bots.helper.id }))).toEqual([]);
+		expect(await runOnDatabase(waitingTurns({ chatId, botId: bots.helper.id }))).toEqual([]);
 	});
 
 	it("interrupts the helpers on one request, including one yet to start, without a hand-back", async () => {
@@ -357,10 +360,10 @@ describe.skipIf(!process.env.DATABASE_URL)("collaborations, against Postgres", a
 		for (const helper of [helping, checking]) {
 			expect(await runs.standing(helper.turnId)).toEqual({ _tag: "StopRequested" });
 			await drive(endTurn(helper, { kind: "cancelled" }));
-			await runOnPostgres(releaseTurn(helper.run));
+			await runOnDatabase(releaseTurn(helper.run));
 		}
 		expect(await runs.open(scout)).toMatchObject({ _tag: "NotRunnable" });
-		await runOnPostgres(releaseTurn(scout));
+		await runOnDatabase(releaseTurn(scout));
 		await runs.announceReleased(scout.request);
 		expect(await running()).toEqual([]);
 	});
@@ -373,7 +376,7 @@ describe.skipIf(!process.env.DATABASE_URL)("collaborations, against Postgres", a
 		await onDatabase((db) => db.insert(botManager).values({ workspaceId, botId, memberId: samId }));
 		await call(await asMember(call, samId).principal(), "bots.remove", { botId });
 		await runs.abandon(helping.run, { status: "cancelled", userMessage: userText`Bot deleted.` });
-		await runOnPostgres(releaseTurn(helping.run));
+		await runOnDatabase(releaseTurn(helping.run));
 
 		await answer(bots.checker.id, "The tests pass.");
 		expect(await running()).toEqual([
@@ -389,7 +392,7 @@ describe.skipIf(!process.env.DATABASE_URL)("collaborations, against Postgres", a
 
 		// The helper's turn waits behind the one answering the member, and Sam's
 		// second message joins that one, not yet opened, rather than the helper's.
-		expect(await runOnPostgres(waitingTurns({ chatId, botId: bots.helper.id }))).toEqual([
+		expect(await runOnDatabase(waitingTurns({ chatId, botId: bots.helper.id }))).toEqual([
 			expect.objectContaining({ triggerMessageId: asking.id, reason: "collaboration" }),
 		]);
 	});
@@ -467,7 +470,7 @@ describe.skipIf(!process.env.DATABASE_URL)("collaborations, against Postgres", a
 				})
 				.returning(),
 		);
-		await runOnPostgres(
+		await runOnDatabase(
 			queueTurnForTests({
 				chatId,
 				botId: bots.asker.id,
@@ -511,7 +514,7 @@ describe.skipIf(!process.env.DATABASE_URL)("collaborations, against Postgres", a
 			}),
 		);
 
-		await runOnPostgres(
+		await runOnDatabase(
 			transaction(
 				Context.get(services, ChatEvents.Service).emit([
 					ChatEvent.TurnAbandoned({

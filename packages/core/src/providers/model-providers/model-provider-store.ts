@@ -27,13 +27,14 @@ import {
 	inArray,
 	isNotNull,
 	isNull,
+	lte,
 	ne,
 	notInArray,
 	or,
 	type SQLWrapper,
 	sql,
 } from "drizzle-orm";
-import { Context, DateTime, Duration, Effect, Layer, Schema } from "effect";
+import { Array as Arr, Context, DateTime, Duration, Effect, Layer, Schema } from "effect";
 import type { ModelRequests } from "../../accounting/model-requests.ts";
 import { type Answering, askerColumns } from "../../authentication/turn-facts.ts";
 import {
@@ -53,6 +54,7 @@ import {
 	turn,
 	workspaceDefaultModel,
 } from "../../database/schema.ts";
+import { among, nowMs, UUID_V7_SQL } from "../../database/sql.ts";
 import { Secrets } from "../../secrets/secrets.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { inWorkspaceUnderMembershipLock } from "../../workspaces/membership/member-reads.ts";
@@ -313,19 +315,20 @@ export const make = Effect.gen(function* () {
 					source: "fetched" as const,
 				})),
 			);
-			if (models.length === 0) return;
-			yield* query((db) =>
-				db
-					.insert(providerModel)
-					.values(models)
-					.onConflictDoUpdate({
-						target: [providerModel.providerId, providerModel.modelId],
-						set: {
-							displayName: sql`excluded.display_name`,
-							capabilities: sql`excluded.capabilities`,
-							contextLength: sql`excluded.context_length`,
-						},
-					}),
+			yield* inBatches(models, (batch) =>
+				query((db) =>
+					db
+						.insert(providerModel)
+						.values([...batch])
+						.onConflictDoUpdate({
+							target: [providerModel.providerId, providerModel.modelId],
+							set: {
+								displayName: sql`excluded.display_name`,
+								capabilities: sql`excluded.capabilities`,
+								contextLength: sql`excluded.context_length`,
+							},
+						}),
+				),
 			);
 		});
 
@@ -368,7 +371,7 @@ export const make = Effect.gen(function* () {
 						and(
 							eq(providerModel.workspaceId, workspaceId),
 							ne(providerModel.providerId, providerId),
-							inArray(
+							among(
 								providerModel.modelId,
 								models.map(({ modelId }) => modelId),
 							),
@@ -386,24 +389,41 @@ export const make = Effect.gen(function* () {
 					source: "fetched" as const,
 				}));
 			if (offered.length === 0) return { added: 0, updated: 0 };
-			const rows = yield* query((db) =>
+			const existing = yield* query((db) =>
 				db
-					.insert(providerModel)
-					.values(offered)
-					.onConflictDoUpdate({
-						target: [providerModel.providerId, providerModel.modelId],
-						set: {
-							displayName: sql`excluded.display_name`,
-							capabilities: sql`excluded.capabilities`,
-							contextLength: sql`excluded.context_length`,
-						},
-						setWhere: sql`${providerModel.source} = 'fetched' and (${providerModel.displayName} is distinct from excluded.display_name or ${providerModel.capabilities} is distinct from excluded.capabilities or ${providerModel.contextLength} is distinct from excluded.context_length)`,
-					})
-					// Postgres leaves xmax at zero on a row this statement inserted.
-					.returning({ inserted: sql<boolean>`(xmax = 0)` }),
+					.select({ modelId: providerModel.modelId })
+					.from(providerModel)
+					.where(
+						and(
+							eq(providerModel.providerId, providerId),
+							among(
+								providerModel.modelId,
+								offered.map(({ modelId }) => modelId),
+							),
+						),
+					),
 			);
-			const added = rows.filter(({ inserted }) => inserted).length;
-			return { added, updated: rows.length - added };
+			const known = new Set(existing.map(({ modelId }) => modelId));
+			const batches = yield* inBatches(offered, (batch) =>
+				query((db) =>
+					db
+						.insert(providerModel)
+						.values([...batch])
+						.onConflictDoUpdate({
+							target: [providerModel.providerId, providerModel.modelId],
+							set: {
+								displayName: sql`excluded.display_name`,
+								capabilities: sql`excluded.capabilities`,
+								contextLength: sql`excluded.context_length`,
+							},
+							setWhere: sql`${providerModel.source} = 'fetched' and (${providerModel.displayName} is not excluded.display_name or ${providerModel.capabilities} is not excluded.capabilities or ${providerModel.contextLength} is not excluded.context_length)`,
+						})
+						.returning({ modelId: providerModel.modelId }),
+				),
+			);
+			const written = batches.flat();
+			const added = written.filter(({ modelId }) => !known.has(modelId)).length;
+			return { added, updated: written.length - added };
 		});
 
 	/**
@@ -445,8 +465,7 @@ export const make = Effect.gen(function* () {
 							eq(modelProvider.configurationRevision, outcome.builtOn),
 							outcome.whileOff ? eq(modelProvider.active, false) : undefined,
 						),
-					)
-					.for("update"),
+					),
 			);
 			if (!unchanged) return undefined;
 			const now = yield* DateTime.nowAsDate;
@@ -549,11 +568,7 @@ export const make = Effect.gen(function* () {
 							eq(modelProvider.workspaceId, workspaceId),
 						);
 						const [current] = yield* query((db) =>
-							db
-								.select({ baseUrl: modelProvider.baseUrl })
-								.from(modelProvider)
-								.where(inProvider)
-								.for("update"),
+							db.select({ baseUrl: modelProvider.baseUrl }).from(modelProvider).where(inProvider),
 						);
 						if (!current) return undefined;
 						const moved = changesAddress(changes.baseUrl, current.baseUrl);
@@ -689,15 +704,18 @@ export const make = Effect.gen(function* () {
 							db
 								.update(modelProvider)
 								.set({
-									oauthRefreshId: sql`uuidv7()`,
-									oauthRefreshUntil: sql`clock_timestamp() + ${Duration.toMillis(REFRESH_CLAIM)} * interval '1 millisecond'`,
+									oauthRefreshId: sql.raw(`(${UUID_V7_SQL})`),
+									oauthRefreshUntil: sql`${nowMs} + ${Duration.toMillis(REFRESH_CLAIM)}`,
 									...sameConfiguration,
 								})
 								.where(
 									and(
 										atRevision,
 										eq(modelProvider.oauthTokensEncrypted, sealed),
-										sql`coalesce(${modelProvider.oauthRefreshUntil}, '-infinity') <= clock_timestamp()`,
+										or(
+											isNull(modelProvider.oauthRefreshUntil),
+											lte(modelProvider.oauthRefreshUntil, nowMs),
+										),
 									),
 								)
 								.returning({ id: modelProvider.oauthRefreshId }),
@@ -728,7 +746,7 @@ export const make = Effect.gen(function* () {
 													...SIGNED_OUT_KEEPING_STATE,
 													configurationRevision: sql<number>`${modelProvider.configurationRevision} + 1`,
 													lastTestError: lapsed,
-													lastTestedAt: sql`now()`,
+													lastTestedAt: nowMs,
 												})
 												.where(
 													and(
@@ -798,14 +816,16 @@ export const make = Effect.gen(function* () {
 						providerId,
 						enabled: false,
 					}));
-					const inserted = yield* query((db) =>
-						db
-							.insert(providerModel)
-							.values(rows)
-							.onConflictDoNothing()
-							.returning({ id: providerModel.id }),
+					const inserted = yield* inBatches(rows, (batch) =>
+						query((db) =>
+							db
+								.insert(providerModel)
+								.values([...batch])
+								.onConflictDoNothing()
+								.returning({ id: providerModel.id }),
+						),
 					);
-					return inserted.length;
+					return inserted.flat().length;
 				}),
 			),
 
@@ -913,11 +933,7 @@ export const make = Effect.gen(function* () {
 							eq(modelProvider.configurationRevision, revision),
 						);
 						const [unchanged] = yield* query((db) =>
-							db
-								.select({ id: modelProvider.id })
-								.from(modelProvider)
-								.where(inProvider)
-								.for("update"),
+							db.select({ id: modelProvider.id }).from(modelProvider).where(inProvider),
 						);
 						if (!unchanged) return undefined;
 						const synced = yield* syncModels(workspaceId, providerId, models);
@@ -1205,10 +1221,28 @@ function enabledIn(workspaceId: string) {
 }
 
 /**
+ * Few enough `provider_model` rows that one insert of them stays under the
+ * hundred parameters a statement may bind.
+ */
+const MODELS_PER_INSERT = 8;
+
+/** Runs `insert` on `rows` a few at a time, in one transaction, with what each returns. */
+function inBatches<Row, A, E, R>(
+	rows: readonly Row[],
+	insert: (batch: Arr.NonEmptyReadonlyArray<Row>) => Effect.Effect<A, E, R>,
+) {
+	return transaction(Effect.forEach(Arr.chunksOf(rows, MODELS_PER_INSERT), insert));
+}
+
+/**
  * An embedding model cannot hold a chat, so no bot runs on one. It
  * is one while it has the capability and an admin has not switched it off.
  */
-const notEmbedding = sql`not (${providerModel.capabilities} @> '["embeddings"]' and not ${providerModel.disabledCapabilities} @> '["embeddings"]')`;
+const notEmbedding = sql`not (${hasEmbeddings(providerModel.capabilities)} and not ${hasEmbeddings(providerModel.disabledCapabilities)})`;
+
+function hasEmbeddings(capabilities: SQLWrapper) {
+	return sql`exists (select 1 from json_each(${capabilities}) where value = 'embeddings')`;
+}
 
 /**
  * The row a new provider is inserted as. From a built-in provider, Sugabots supplies
@@ -1281,7 +1315,7 @@ export const signOutModelProviders = (workspaceId: string, memberId: string) =>
 function connectedByAfter(changes: ModelProviderUpdate, changedById: string) {
 	if (changes.apiKey) return changedById;
 	if (changes.active !== true) return undefined;
-	return sql<string>`case when ${modelProvider.active} or ${modelProvider.apiKeyEncrypted} is not null or ${modelProvider.oauthTokensEncrypted} is not null then ${modelProvider.connectedById} else ${changedById}::uuid end`;
+	return sql<string>`case when ${modelProvider.active} or ${modelProvider.apiKeyEncrypted} is not null or ${modelProvider.oauthTokensEncrypted} is not null then ${modelProvider.connectedById} else ${changedById} end`;
 }
 
 /**

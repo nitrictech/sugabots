@@ -107,7 +107,10 @@ export const make = Effect.gen(function* () {
 								projectId: automation.projectId,
 								targetBotId: automation.targetBotId,
 								state: automation.state,
-								failed: sql<boolean>`${automation.deletedAt} is null and ${automationFailing()}`,
+								failed:
+									sql<boolean>`${automation.deletedAt} is null and ${automationFailing()}`.mapWith(
+										Boolean,
+									),
 								pausedAfterFailuresAt: automation.pausedAfterFailuresAt,
 								pauseAfterFailuresPendingAt: automation.pauseAfterFailuresPendingAt,
 							})
@@ -182,20 +185,21 @@ const loadChat = Effect.fn("ChatDetailsView.loadChat")(function* (
 			// Not the project's members: a bot's default project has none, and the
 			// floor reads mentions of everyone who reaches the project.
 			membersReachingProject: (row) =>
-				includeProjectRoster
-					? sql<MemberIdentity[]>`(
-				select coalesce(json_agg(${memberJson}::jsonb || jsonb_build_object(
-					'handle', ${memberHandle.handle}, 'handleSince', ${memberHandle.assignedAt}) order by ${user.name}), '[]'::json)
+				(includeProjectRoster
+					? sql`(
+				select json_group_array(json_set(${memberJson},
+					'$.handle', ${memberHandle.handle}, '$.handleSince', strftime('%Y-%m-%dT%H:%M:%fZ', ${memberHandle.assignedAt}/1000.0, 'unixepoch')) order by ${user.name})
 				from ${user} join ${memberHandle} on ${memberHandle.userId} = ${user.id}
 					and ${memberHandle.workspaceId} = ${chat.workspaceId}
 				where ${user.id} in (${membersReachingProject(sql`${row.projectId}`)})
 			)`
-					: sql<MemberIdentity[]>`'[]'::json`,
+					: sql`'[]'`
+				).mapWith((members: unknown): MemberIdentity[] => JSON.parse(String(members))),
 		},
 		with: {
 			project: {
 				columns: {},
-				where: { RAW: () => sql`${includeProjectRoster}` },
+				where: { RAW: () => (includeProjectRoster ? sql`true` : sql`false`) },
 				with: {
 					bots: {
 						columns: { ...botColumns.columns, handleSince: true },
@@ -267,19 +271,20 @@ function toChatDetails(row: Chat, approvals: ApprovalPermissions, limit: number)
  * the window it was read with, and when. Its own turns only: the Compaction
  * bot's are in a system chat of its own.
  */
-const latestMeasurementOf = (chatId: SQLWrapper) => sql<Measurement | null>`(
-	select json_build_object('tokens', ${turn.contextTokens}, 'window', ${turn.contextCapacity}, 'at', coalesce(${turn.finishedAt}, ${turn.createdAt}))
+const latestMeasurementOf = (chatId: SQLWrapper) =>
+	sql<Measurement | null>`(
+	select json_object('tokens', ${turn.contextTokens}, 'window', ${turn.contextCapacity}, 'at', coalesce(${turn.finishedAt}, ${turn.createdAt}))
 	from ${turn}
 	where ${turn.chatId} = ${chatId} and ${turn.contextTokens} is not null
 	order by ${turn.createdAt} desc
 	limit 1
-)`;
+)`.mapWith((measurement: unknown): Measurement => JSON.parse(String(measurement)));
 
-/** A turn's prompt size, the window it was read with (unset on a system bot's turn), and when. */
+/** A turn's prompt size, the window it was read with (unset on a system bot's turn), and when, in milliseconds since the epoch. */
 interface Measurement {
 	tokens: number;
 	window: number | null;
-	at: string;
+	at: number;
 }
 
 /** The context the chat's latest measured turn used, against the window that turn read with. */
@@ -339,7 +344,7 @@ const approvalPermissionsIn = <P, C>(reach: ReachesChat<P, C>, row: Chat) =>
 		);
 		const waitingOrActive = or(
 			inArray(turn.status, [...ACTIVE_TURN_STATUSES]),
-			sql`exists (select 1 from ${toolCall} where ${toolCall.turnId} = ${turn.id} and ${toolCall.approvalStatus} = 'pending')`,
+			sql<boolean>`exists (select 1 from ${toolCall} where ${toolCall.turnId} = ${turn.id} and ${toolCall.approvalStatus} = 'pending')`,
 		);
 		const replies = yield* query((db) =>
 			db

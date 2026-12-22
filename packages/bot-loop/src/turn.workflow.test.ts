@@ -22,7 +22,7 @@ import {
 /**
  * The turn workflow on its own, on the memory engine: the order of its
  * steps, when it authenticates, how it waits for approvals, retries and ends.
- * What each step does is a fake; the files beside this one run real steps on Postgres.
+ * What each step does is a fake; the files beside this one run real steps on SQLite.
  */
 
 type TurnRequest = Turns.TurnRequests.TurnRequest;
@@ -170,10 +170,14 @@ describe("the turn workflow", () => {
 		}
 	});
 
-	it("reads the payload of a hand-back started before hand-backs had their name as a hand-back", () => {
+	it("normalizes the chat id in a stored hand-back", () => {
 		const json = Schema.toCodecJson(Turns.TurnRequests.TurnRequest);
 		const payload = request();
-		const stored = { ...payload, chatId: payload.chatId.toUpperCase(), reason: "resume" } as const;
+		const stored = {
+			...payload,
+			chatId: payload.chatId.toUpperCase(),
+			reason: "hand_back",
+		} as const;
 
 		const decoded = Schema.decodeSync(json)(stored);
 

@@ -5,8 +5,8 @@ import { setRole } from "../../../authentication/seed.test-support.ts";
 import {
 	closeDatabase,
 	type Promised,
-	runOnPostgres,
-	servedOnPostgres,
+	runOnDatabase,
+	servedOnDatabase,
 } from "../../../database/testing.ts";
 import { createWorkspaceFixture } from "../../../database/workspace.test-support.ts";
 import { servedOperations } from "../../../operations/testing.ts";
@@ -21,7 +21,7 @@ import { withSignInAccess } from "./sign-in.ts";
  * Signing a provider in with a subscription and keeping its token alive,
  * against real SQL and stand-ins for each sign-in service and model API.
  */
-describe.skipIf(!process.env.DATABASE_URL)("a subscription provider", () => {
+describe("a subscription provider", () => {
 	let store: Promised<ModelProviderStore.Interface>;
 	let workspaceId: string;
 	let memberId: string;
@@ -50,11 +50,11 @@ describe.skipIf(!process.env.DATABASE_URL)("a subscription provider", () => {
 		};
 	};
 
-	const view = () => runOnPostgres(providerIn(workspaceId, providerId));
+	const view = () => runOnDatabase(providerIn(workspaceId, providerId));
 
 	/** The provider access ready to send, as a turn would get it. */
 	const withAccess = (access: ModelProviderStore.ProviderAccess) =>
-		runOnPostgres(
+		runOnDatabase(
 			Effect.gen(function* () {
 				const repository = yield* ModelProviderStore.Service;
 				return yield* withSignInAccess(repository, service.clients, workspaceId, access);
@@ -68,7 +68,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a subscription provider", () => {
 	};
 
 	beforeAll(async () => {
-		store = await servedOnPostgres(ModelProviderStore.Service, ModelProviderStore.layer);
+		store = await servedOnDatabase(ModelProviderStore.Service, ModelProviderStore.layer);
 		signInAs = principals(await authenticators()).member;
 	});
 
@@ -113,7 +113,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a subscription provider", () => {
 		beforeEach(async () => {
 			openai = fakeOpenAI();
 			service = openai;
-			const seeded = (await runOnPostgres(providersIn(workspaceId))).find(
+			const seeded = (await runOnDatabase(providersIn(workspaceId))).find(
 				({ builtIn }) => builtIn === "chatgpt",
 			);
 			if (!seeded) throw new Error("ChatGPT is not seeded");

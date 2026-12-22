@@ -7,7 +7,7 @@ import {
 	seedProjectChat,
 	seedWorkspace,
 } from "../../authentication/seed.test-support.ts";
-import { closeDatabase, runOnPostgres, servedOnPostgres } from "../../database/testing.ts";
+import { closeDatabase, runOnDatabase, servedOnDatabase } from "../../database/testing.ts";
 import { proveCanReachConnector } from "../../proofs/can-use-connector.ts";
 import { named } from "../../proofs/proof.ts";
 import { authenticators, principals } from "../../proofs/world.test-support.ts";
@@ -26,17 +26,17 @@ it("offers tools on later MCP pages and invalidates approval when a later page c
 	const projectId = bot.defaultProject;
 	const chatId = await seedProjectChat(workspaceId, projectId, admin);
 	const principal = await principals(await authenticators()).botFor(admin, bot.id, chatId);
-	const store = await runOnPostgres(
+	const store = await runOnDatabase(
 		ConnectorStore.Service.pipe(Effect.provide(ConnectorStore.layer)),
 	);
-	const connector = await runOnPostgres(
+	const connector = await runOnDatabase(
 		store.create(workspaceId, projectId, admin, {
 			name: "Wiki",
 			url: "https://wiki.example.com/mcp",
 			kind: "mcp",
 		}),
 	);
-	await runOnPostgres(
+	await runOnDatabase(
 		store.setOnInProject({
 			workspaceId,
 			projectId,
@@ -83,7 +83,7 @@ it("offers tools on later MCP pages and invalidates approval when a later page c
 		connectors: store,
 		httpClients: { for: () => fetchMcp },
 	});
-	const offered = await runOnPostgres(
+	const offered = await runOnDatabase(
 		catalog.forTurn(workspaceId, { projectId, ownProjectId: null }, { ...NO_TURN, principal }),
 	);
 	try {
@@ -94,7 +94,7 @@ it("offers tools on later MCP pages and invalidates approval when a later page c
 		);
 		expect(result).toMatchObject({ content: [{ type: "text", text: "Published the draft." }] });
 		const canStillApprove = () =>
-			runOnPostgres(
+			runOnDatabase(
 				named(principal, connector.id, (acting, id) =>
 					proveCanReachConnector(acting, id).pipe(
 						Effect.flatMap((reach) => catalog.checkApproval(reach, "lookup", {}, null)),
@@ -116,8 +116,8 @@ it("excludes a switched-off built-in connector from a turn’s tools and addable
 	const projectId = bot.defaultProject;
 	const chatId = await seedProjectChat(workspaceId, projectId, admin);
 	const principal = await principals(await authenticators()).botFor(admin, bot.id, chatId);
-	const store = await servedOnPostgres(ConnectorStore.Service, ConnectorStore.layer);
-	const catalog = await runOnPostgres(
+	const store = await servedOnDatabase(ConnectorStore.Service, ConnectorStore.layer);
+	const catalog = await runOnDatabase(
 		Effect.provide(
 			ConnectorCatalog.Service,
 			ConnectorCatalog.layer.pipe(
@@ -134,7 +134,7 @@ it("excludes a switched-off built-in connector from a turn’s tools and addable
 		),
 	);
 	const offer = () =>
-		runOnPostgres(
+		runOnDatabase(
 			catalog.forTurn(
 				workspaceId,
 				{ projectId, ownProjectId: null },
@@ -193,8 +193,8 @@ it("offers a local connector only once it is turned on there, for the address it
 	const projectId = await seedProject(workspaceId, { leadBotId: bot.id, members: [admin] });
 	const chatId = await seedProjectChat(workspaceId, projectId, admin);
 	const principal = await principals(await authenticators()).botFor(admin, bot.id, chatId);
-	const store = await servedOnPostgres(ConnectorStore.Service, ConnectorStore.layer);
-	const catalog = await runOnPostgres(
+	const store = await servedOnDatabase(ConnectorStore.Service, ConnectorStore.layer);
+	const catalog = await runOnDatabase(
 		Effect.provide(
 			ConnectorCatalog.Service,
 			ConnectorCatalog.layer.pipe(
@@ -211,7 +211,7 @@ it("offers a local connector only once it is turned on there, for the address it
 		),
 	);
 	const offered = async () => {
-		const offer = await runOnPostgres(
+		const offer = await runOnDatabase(
 			catalog.forTurn(
 				workspaceId,
 				{ projectId, ownProjectId: bot.defaultProject },
@@ -278,8 +278,8 @@ it("only shows an expired sign-in for a local connector when it is turned on in 
 	const projectId = await seedProject(workspaceId, { leadBotId: bot.id, members: [editor] });
 	const chatId = await seedProjectChat(workspaceId, projectId, editor);
 	const principal = await principals(await authenticators()).botFor(editor, bot.id, chatId);
-	const store = await servedOnPostgres(ConnectorStore.Service, ConnectorStore.layer);
-	const catalog = await runOnPostgres(
+	const store = await servedOnDatabase(ConnectorStore.Service, ConnectorStore.layer);
+	const catalog = await runOnDatabase(
 		Effect.provide(
 			ConnectorCatalog.Service,
 			ConnectorCatalog.layer.pipe(Layer.provide(unimplemented(Egress.Service))),
@@ -297,7 +297,7 @@ it("only shows an expired sign-in for a local connector when it is turned on in 
 		{ kind: "since", version: null },
 	);
 	const notices = async () => {
-		const offer = await runOnPostgres(
+		const offer = await runOnDatabase(
 			catalog.forTurn(
 				workspaceId,
 				{ projectId, ownProjectId: bot.defaultProject },
@@ -329,7 +329,7 @@ it("turns a local connector on from several managers at once", async () => {
 	const admin = await seedMember(workspaceId, "admin");
 	const bot = await seedBot(workspaceId, { createdById: admin });
 	const projectId = await seedProject(workspaceId, { leadBotId: bot.id, members: [admin] });
-	const store = await servedOnPostgres(ConnectorStore.Service, ConnectorStore.layer);
+	const store = await servedOnDatabase(ConnectorStore.Service, ConnectorStore.layer);
 	const own = await store.create(workspaceId, projectId, admin, {
 		name: "Tracker",
 		url: "https://tracker.example.com/api",

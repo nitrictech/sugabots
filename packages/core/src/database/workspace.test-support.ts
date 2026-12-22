@@ -1,9 +1,10 @@
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
+import { addMember } from "../workspaces/membership/add-member.ts";
 import { seedProject } from "../workspaces/projects/seed.test-support.ts";
 import { query, transaction } from "./database.ts";
 import { bot, membership, user, workspace } from "./schema.ts";
-import { runOnPostgres } from "./testing.ts";
+import { runOnDatabase } from "./testing.ts";
 
 type WorkspaceFields = Partial<typeof workspace.$inferInsert>;
 type UserFields = Partial<typeof user.$inferInsert>;
@@ -42,17 +43,17 @@ const userRow = (fields: UserFields) =>
 	).pipe(Effect.map(inserted));
 
 const membershipRows = (values: (typeof membership.$inferInsert)[]) =>
-	query((db) => db.insert(membership).values(values));
+	transaction(Effect.forEach(values, addMember, { discard: true }));
 
 export const createTestWorkspace = (fields: WorkspaceFields = {}) =>
-	runOnPostgres(workspaceRow(fields));
+	runOnDatabase(workspaceRow(fields));
 
 export function createTestUser(
 	fields: UserFields = {},
 	inWorkspace?: { workspaceId: string; role: Role },
 ) {
-	if (!inWorkspace) return runOnPostgres(userRow(fields));
-	return runOnPostgres(
+	if (!inWorkspace) return runOnDatabase(userRow(fields));
+	return runOnDatabase(
 		transaction(
 			Effect.gen(function* () {
 				const created = yield* userRow(fields);
@@ -66,12 +67,12 @@ export function createTestUser(
 /** A member who left the workspace but may still appear in chat history. */
 export async function createFormerMember(workspaceId: string, name: string) {
 	const member = await createTestUser({ name }, { workspaceId, role: "editor" });
-	await runOnPostgres(query((db) => db.delete(membership).where(eq(membership.userId, member.id))));
+	await runOnDatabase(query((db) => db.delete(membership).where(eq(membership.userId, member.id))));
 	return member;
 }
 
 export const addTestMemberships = (...values: (typeof membership.$inferInsert)[]) =>
-	runOnPostgres(membershipRows(values));
+	runOnDatabase(membershipRows(values));
 
 type WorkspaceFixture<Names extends string> = {
 	workspace: typeof workspace.$inferSelect;
@@ -102,7 +103,7 @@ export function createWorkspaceFixture<Names extends string>(
 		bot?: BotFields;
 	},
 ) {
-	return runOnPostgres(
+	return runOnDatabase(
 		transaction(
 			Effect.gen(function* () {
 				const space = yield* workspaceRow(fields);

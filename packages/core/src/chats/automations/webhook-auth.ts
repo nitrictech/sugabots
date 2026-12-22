@@ -1,5 +1,4 @@
-import { createHash, createHmac, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
-import { promisify } from "node:util";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import {
 	WEBHOOK_SECRET_PREFIXES,
 	type WebhookAuth,
@@ -28,12 +27,8 @@ const SIGNED_TIMESTAMP_TOLERANCE_SECONDS = 5 * 60;
 const LINEAR_TIMESTAMP_TOLERANCE_MILLISECONDS = 60_000;
 
 /** Bind a verified call to its authentication settings without carrying credentials on the principal. */
-export function authenticationVersion(
-	auth: WebhookAuth,
-	encrypted: string | null,
-	legacyDigest: string | null,
-): string {
-	return sha256(JSON.stringify([auth, encrypted, legacyDigest])).toString("hex");
+export function authenticationVersion(auth: WebhookAuth, encrypted: string | null): string {
+	return sha256(JSON.stringify([auth, encrypted])).toString("hex");
 }
 
 export function generateSecret(kind: WebhookAuthKind): string {
@@ -130,22 +125,9 @@ const AUTOMATIC_DELIVERY_ID_HEADERS = [
 	"webhook-id",
 ];
 
-const deriveLegacySecret = promisify(scrypt);
-
-export async function verifyLegacyBearerSecret(encoded: string, headers: Delivery["headers"]) {
-	const presented = presentedSecret({ kind: "bearer" }, headers);
-	const [algorithm, saltText, digestText] = encoded.split(":");
-	if (presented === undefined || algorithm !== "scrypt" || !saltText || !digestText) return false;
-	const salt = Buffer.from(saltText, "base64url");
-	const expected = Buffer.from(digestText, "base64url");
-	if (salt.length === 0 || expected.length === 0) return false;
-	const actual = (await deriveLegacySecret(presented, salt, expected.length)) as Buffer;
-	return timingSafeEqual(actual, expected);
-}
-
 /**
  * Automatic detection checks the headers and body in the same order for every
- * webhook source, so a retry can find a run started before the upgrade.
+ * webhook source, so a retry finds the same run.
  */
 export function deliveryIdOf(
 	auth: WebhookAuth,

@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 // Vitest loads modules its own way, in an order its other tests have already
 // warmed up, so a layer read before its module finished loading only shows in
-// a fresh Node process, as `node src/index.ts` starts one.
+// a fresh Node process, when the server bundle starts in a fresh isolate.
 const serverDirectory = fileURLToPath(new URL("..", import.meta.url));
 const coreSource = new URL("../../core/src/", import.meta.url);
 const botLoopSource = new URL("../../bot-loop/src/", import.meta.url);
@@ -39,12 +39,11 @@ const importFirst = (moduleUrl: URL) => `await import(${JSON.stringify(moduleUrl
 
 describe("loading the server in a fresh process", () => {
 	it(
-		"imports the server's main module without starting it, and its Main is a layer",
+		"imports the server services without starting them",
 		() =>
 			expectCleanExit(`
-				const { Main } = await import(${JSON.stringify(new URL("index.ts", import.meta.url).href)});
-				const { Layer } = await import("effect");
-				if (!Layer.isLayer(Main)) throw new Error("Main is not a layer");
+				const { services } = await import(${JSON.stringify(new URL("index.ts", import.meta.url).href)});
+				if (typeof services !== "function") throw new Error("Missing services");
 			`),
 		CHILD_TIMEOUT_MS,
 	);

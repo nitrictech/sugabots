@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vitest";
 import { EventBus } from "../../database/events/bus.ts";
 import { bot, chatCompaction, chatFile, message } from "../../database/schema.ts";
-import { closeDatabase, onDatabase, runOnPostgres } from "../../database/testing.ts";
+import { closeDatabase, onDatabase, runOnDatabase } from "../../database/testing.ts";
 import { asMember } from "../../operations/chats/testing.ts";
 import { servedOperations } from "../../operations/testing.ts";
 import { describeAttachment } from "../store/message-text.ts";
@@ -20,7 +20,7 @@ function matchText(result: OutputOf<"chats.searchHistory">) {
 	return result.messages.map(({ text }) => text);
 }
 
-describe.skipIf(!process.env.DATABASE_URL)("searching chat history, against Postgres", async () => {
+describe("searching chat history", async () => {
 	const services = await chatServicesForTests(EventBus.inProcess());
 	const call = await servedOperations({ chats: services });
 	const drive = runOver(services);
@@ -42,7 +42,7 @@ describe.skipIf(!process.env.DATABASE_URL)("searching chat history, against Post
 				keptFrom: KEPT_FROM,
 			}),
 		);
-		const [run] = await runOnPostgres(runningTurns(chatId));
+		const [run] = await runOnDatabase(runningTurns(chatId));
 		if (!run) throw new Error("The chat has no turn");
 		const turn = await drive(openTurn(run));
 		return {

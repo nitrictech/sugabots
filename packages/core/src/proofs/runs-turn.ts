@@ -39,19 +39,21 @@ const RunsTurnProof = defineProof("RunsTurn");
 
 /** A withdrawn reply's inputs and results stay hidden even if its chat is still readable. */
 export const turnKeepsResults = () =>
-	sql<boolean>`${turn.endRequested} is distinct from 'lost_reach'`;
+	sql<boolean>`${turn.endRequested} is distinct from 'lost_reach'`.mapWith(Boolean);
 
 /** Queries over a turn and its placed chat. An automation runs independently of who approved a call. */
-export const turnHasAccess = () => sql<boolean>`(
+export const turnHasAccess = () =>
+	sql<boolean>`(
 	${turnKeepsResults()} and ${turnReachesChat()} and not ${lostTurnSource()}
-)`;
+)`.mapWith(Boolean);
 
 /**
  * Queries over a turn and its placed chat: its bot and asker, or for an
  * automation's turn its running project, still reach the chat, whatever
  * became of the projects the turn read from.
  */
-export const turnReachesChat = () => sql<boolean>`(
+export const turnReachesChat = () =>
+	sql<boolean>`(
 	${botReachesProject(placedChat.projectId, turn.botId, turn.askerId)}
 	and case when ${turn.askerId} is null
 		then ${turn.askedByAutomation} and exists (
@@ -62,15 +64,7 @@ export const turnReachesChat = () => sql<boolean>`(
 		)
 		else ${reachesProjectFor(placedChat.projectId, turn.askerId)}
 	end
-)`;
-
-// Before source tracking, admission stored the workspace role. A parked turn from
-// that version may replay a result from any project it could read.
-const turnSources = sql`case
-	when ${turn.admission} ? 'role' and ${turn.admission} -> 'chatProjectBotIds' = '[]'::jsonb
-	then (${turn.admission} -> 'projects') || coalesce(${turn.admission} -> 'projectGrants', '{}'::jsonb)
-	else ${turn.admission} -> 'sourceProjectIds'
-end`;
+)`.mapWith(Boolean);
 
 // A missing or deleted automation has no grants. Never fall back to chat consent.
 const sourceAccess = sql`(case when ${turn.askedByAutomation} then (
@@ -80,22 +74,23 @@ const sourceAccess = sql`(case when ${turn.askedByAutomation} then (
 ) else home.direct_chat_access end)`;
 
 /** Check returned sources when recording results and when access changes. */
-export const lostTurnSource = () => sql<boolean>`(exists (
-	select 1 from jsonb_each(${turnSources}) as source
-	where (source.value = 'true'::jsonb or source.value @> '{"memberReaches":true,"botReaches":true}'::jsonb)
-		and not ${reachesProjectFor(sql`source.key::uuid`, turn.askerId)}
+export const lostTurnSource = () =>
+	sql<boolean>`(exists (
+	select 1 from json_each(${turn.admission}, '$.sourceProjectIds') as source
+	where (source.type = 'true' or (source.type = 'object' and source.value ->> 'memberReaches' and source.value ->> 'botReaches'))
+		and not ${reachesProjectFor(sql`source.key`, turn.askerId)}
 ) or exists (
-	select 1 from jsonb_each(${turn.admission} -> 'directGrants') used
+	select 1 from json_each(${turn.admission}, '$.directGrants') used
 	join ${placedChat} home_chat on home_chat.id = ${turn.chatId}
 	join ${project} home on home.id = home_chat.project_id
 	join ${bot} author on author.id = ${turn.botId}
 	where author.access_revision <> coalesce(
-		(${turn.admission}->>'approvedInstructionsRevision')::integer,
-		(${turn.admission}->>'botRevision')::integer, 0)
+		(${turn.admission}->>'approvedInstructionsRevision'),
+		(${turn.admission}->>'botRevision'), 0)
 	or coalesce(${sourceAccess} -> 'projects' -> (used.value->>'project') ->> (used.value->>'action'),
 		case when ${turn.askedByAutomation} then 'deny' else coalesce(home.direct_chat_access ->> 'default','ask') end) not in ('allow',
-			case when (used.value->>'once')::boolean then 'ask' else 'allow' end)
-))`;
+			case when (used.value->>'once') then 'ask' else 'allow' end)
+))`.mapWith(Boolean);
 
 export const proveRunsTurn = <P, T>(principal: Named<P, Principal>, turnId: Named<T, string>) =>
 	Effect.gen(function* () {

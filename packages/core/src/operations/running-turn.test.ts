@@ -3,14 +3,14 @@ import { afterAll, describe, expect, it } from "vitest";
 import { chatServicesForTests } from "../chats/testing.ts";
 import { aChatAwaitingReply, openTurn, runningTurns, runOver } from "../chats/turns/testing.ts";
 import { Turns } from "../chats/turns/turns.ts";
-import { closeDatabase, runOnPostgres } from "../database/testing.ts";
+import { closeDatabase, runOnDatabase } from "../database/testing.ts";
 import { unimplemented } from "../testing.ts";
 import { asMember } from "./chats/testing.ts";
 import { Operations } from "./registry.ts";
 import { RunningTurn } from "./running-turn.ts";
 import { servedOperations } from "./testing.ts";
 
-describe.skipIf(!process.env.DATABASE_URL)("the running turn, against Postgres", async () => {
+describe("the running turn", async () => {
 	const services = await chatServicesForTests({ publishCommitted: async () => undefined });
 	const run = runOver(services);
 	const call = await servedOperations({ chats: services });
@@ -21,7 +21,7 @@ describe.skipIf(!process.env.DATABASE_URL)("the running turn, against Postgres",
 
 	it("releases what a step's tools hold when the step ends, not when the process does", async () => {
 		const { chatId } = await aChatAwaitingReply((memberId) => asMember(call, memberId));
-		const [running] = await runOnPostgres(runningTurns(chatId));
+		const [running] = await runOnDatabase(runningTurns(chatId));
 		if (!running) throw new Error("no turn running");
 		const opened = await run(openTurn(running));
 		let stepEnded = false;

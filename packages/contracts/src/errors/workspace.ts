@@ -20,6 +20,21 @@ export class InvalidManagerReplacements
 	}
 }
 
+/** A lost response can leave an address change pending. */
+export class WorkspaceAddressUnavailable
+	extends Schema.TaggedError<WorkspaceAddressUnavailable>()("WorkspaceAddressUnavailable", {})
+	implements DomainError
+{
+	readonly isRetryable = true;
+	override readonly [ErrorReporter.severity] = "Warn" as const;
+	override get message() {
+		return "The server could not confirm the workspace address";
+	}
+	get userMessage() {
+		return userText`We couldn't confirm the workspace address. Check your workspace list before trying again.`;
+	}
+}
+
 /** Another workspace has the address. */
 export class SlugTaken
 	extends Schema.TaggedError<SlugTaken>()("SlugTaken", {})
@@ -51,9 +66,7 @@ export class SlugShapedLikeUuid
 }
 
 /**
- * Postgres does not have the time zone, though the API's own check passed:
- * their time zone databases can differ. Postgres needs the zone to work out
- * a report's days and months.
+ * The server needs the time zone for scheduling and daily usage reports.
  */
 export class TimeZoneUnknown
 	extends Schema.TaggedError<TimeZoneUnknown>()("TimeZoneUnknown", {})
@@ -62,7 +75,7 @@ export class TimeZoneUnknown
 	readonly isRetryable = false;
 	override readonly [ErrorReporter.severity] = "Info" as const;
 	override get message() {
-		return "Postgres, or the automations' runtime, doesn't know the time zone";
+		return "The server doesn't know the time zone";
 	}
 	get userMessage() {
 		return userText`That time zone isn't one the server knows`;

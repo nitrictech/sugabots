@@ -273,7 +273,6 @@ Use [US spelling](CONTRIBUTING.md#spelling) for new identifiers. Preserve existi
 | `leadBotId`, `lead_bot_id`, `project_lead_bot_idx` | [API](packages/contracts/src/projects.ts) and [database](packages/core/src/workspaces/sql.ts) | Existing clients and rows use these names for the default bot. |
 | `off` | [Connector access](packages/contracts/src/connectors.ts) | Stored and API value for **Deny**. |
 | `@personal-assistant` and numbered variants | [Reserved handles](packages/core/src/workspaces/bots/bot-store.ts) | Keep existing links and mentions valid. |
-| Old schema names | Migrations and upgrade tests | Read and upgrade existing installations. |
 | `sugabots-sandbox` | Published computer image and E2B template | Keep existing registry and provider references valid. |
 | `PROVIDER_AUTHORITY=sandbox-provider` | Desktop script | Identify the certificate in saved browser profiles. |
 | `resume` | Turn workflow payload | Resume a stored hand-back after an upgrade. |
@@ -282,4 +281,3 @@ Use [US spelling](CONTRIBUTING.md#spelling) for new identifiers. Preserve existi
 | `/api/connections/oauth/callback` | Connector sign-in | Registered callback URL. |
 | Previous webhook and GitHub App URLs | [HTTP routes](packages/server/src/http/renamed-paths.ts) | External services still call them. |
 | `/activity/…`, `threadPage` | Notification links | Open the original chat, message or run. |
-| Old help URLs and vocabulary | [Redirects](packages/website/src/renamed-docs.ts) and [upgrade notes](packages/docs/content/upgrading-to-projects.mdx) | Keep links working and let Operators identify what changes on upgrade. |

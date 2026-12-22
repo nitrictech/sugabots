@@ -3,7 +3,7 @@ import { Effect } from "effect";
 import { afterAll, describe, expect, it } from "vitest";
 import { seedBot, seedProjectChat } from "../authentication/seed.test-support.ts";
 import { bot, placedChat, project, projectBot } from "../database/schema.ts";
-import { closeDatabase, onDatabase, runOnPostgres } from "../database/testing.ts";
+import { closeDatabase, onDatabase, runOnDatabase } from "../database/testing.ts";
 import { named } from "../proofs/proof.ts";
 import { proveReachesBot } from "../proofs/reaches-bot.ts";
 import { proveReachesChat } from "../proofs/reaches-chat.ts";
@@ -168,7 +168,7 @@ describe("reach written as SQL", () => {
 						Effect.catchTag("ResourceHidden", () => Effect.succeed(false)),
 					),
 				]),
-			).pipe(runOnPostgres);
+			).pipe(runOnDatabase);
 			expect(proved).toEqual(expected);
 			expect([row?.bot, row?.project, row?.chat]).toEqual(proved);
 		}

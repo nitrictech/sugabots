@@ -23,6 +23,7 @@ import { Effect } from "effect";
 import JSZip from "jszip";
 import PDFDocument from "pdfkit";
 import PptxGenJS from "pptxgenjs";
+import type { Drawing } from "./drawing.ts";
 import { placeholderOf, type RasterHeader } from "./image-headers.ts";
 import { type OfficePackage, placedImagesIn } from "./package-images.ts";
 import { type Fonts, metricsOf, typesetterOn } from "./pdf-fonts.ts";
@@ -119,17 +120,17 @@ import { xmlText } from "./xml-text.ts";
  * table, which PowerPoint doesn't turn. A paragraph or heading holding a
  * picture is its words and pictures on lines of their own, as the PDF draws
  * them; a picture in a list, a quote or a table is its words, measured as
- * them. The renderer reuses `fonts` across downloads.
+ * them. The renderer reuses `drawing` across downloads.
  */
 export const powerPointFileOf = <E, R>(
-	fonts: Fonts,
+	drawing: Drawing,
 	file: Pick<WrittenFile, "id" | "title">,
 	deck: Node,
 	imageOf: (image: FileImageIds) => Effect.Effect<ExportImage | undefined, E, R>,
 ): Effect.Effect<OfficePackage, E | SlidePictureExportFailed, R> =>
 	Effect.gen(function* () {
 		const kept = yield* keptImagesIn(deck, file.id, imageOf);
-		const svgs = yield* svgImagesIn(deck, kept, HOLDING_NO_PICTURE);
+		const svgs = yield* svgImagesIn(drawing.svgs, deck, kept, HOLDING_NO_PICTURE);
 		const drawn = new Map(
 			[...kept].flatMap(([address, { imageId, image }]) => {
 				const svg = svgs.get(address);
@@ -143,7 +144,7 @@ export const powerPointFileOf = <E, R>(
 			file.title,
 			deck,
 			imageDrawer(drawn),
-			measureOf(fonts, drawn),
+			measureOf(drawing.fonts, drawn),
 		);
 		return yield* Effect.promise(async () =>
 			withPowerPointsOwnForms(

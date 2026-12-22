@@ -21,7 +21,6 @@ import {
 	AutomationTriggerRejected,
 	holdProjectBot,
 	inScope,
-	lockTriggers,
 	type Scope,
 	stateWithPendingPause,
 } from "./automation.ts";
@@ -55,7 +54,6 @@ export const makeAcceptTrigger = Effect.gen(function* () {
 	return (input: Trigger) =>
 		transaction(
 			Effect.gen(function* () {
-				yield* lockTriggers(input.automationId);
 				const [definition] = yield* query((db) =>
 					db
 						.select({

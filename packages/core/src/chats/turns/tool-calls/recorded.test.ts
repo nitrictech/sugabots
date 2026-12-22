@@ -453,7 +453,7 @@ describe("a recorded tool with a long result", () => {
 
 		const { given } = await callWith(output, {
 			write: () =>
-				new BlobStore.Unavailable({ operation: "put", provider: "postgres", cause: "offline" }),
+				new BlobStore.Unavailable({ operation: "put", provider: "disk", cause: "offline" }),
 		});
 
 		expect(given).not.toHaveProperty("file");
@@ -465,8 +465,7 @@ describe("a recorded tool with a long result", () => {
 		const output = "x".repeat(MAX_RESULT_CHARACTERS * 2);
 
 		const { given } = await callWith(output, {
-			write: () =>
-				new BlobStore.Rejected({ operation: "put", provider: "postgres", cause: "denied" }),
+			write: () => new BlobStore.Rejected({ operation: "put", provider: "disk", cause: "denied" }),
 		});
 
 		expect(given).not.toHaveProperty("file");

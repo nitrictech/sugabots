@@ -9,7 +9,7 @@ import {
 	seedProjectChat,
 } from "../authentication/seed.test-support.ts";
 import { projectBot, projectMember } from "../database/schema.ts";
-import { closeDatabase, onDatabase, runOnPostgres } from "../database/testing.ts";
+import { closeDatabase, onDatabase, runOnDatabase } from "../database/testing.ts";
 import type { Principal } from "../principal.ts";
 import { workspaceOfProject } from "../workspaces/workspace-reference.ts";
 import { proveCanJoinProject } from "./can-join-project.ts";
@@ -679,7 +679,7 @@ describe("reach and what it permits", () => {
 	it("carries the workspace it found, so services take it from the proof", async () => {
 		const { a } = world;
 		const principal = await as.member(a.ed);
-		const found = await runOnPostgres(
+		const found = await runOnDatabase(
 			named(principal, a.chat, (principal, chat) =>
 				proveReachesChat(principal, chat).pipe(
 					Effect.map((reach) => ({

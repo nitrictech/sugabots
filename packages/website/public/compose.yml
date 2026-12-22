@@ -1,49 +1,22 @@
-# Sugabots and its database, for one computer. https://sugabots.ai/install.sh
-# puts this file beside a .env holding the two keys, then runs
-# `docker compose up -d`. Guide: https://sugabots.ai/docs/quickstart
-
-name: sugabots
+# Start one new installation on this computer. Keep both keys in a private
+# .env beside this file, and use one local volume per installation.
+name: sugabots-workerd
 
 services:
   sugabots:
     image: ghcr.io/nitrictech/sugabots:latest
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     environment:
-      DATABASE_URL: postgres://sugabots:sugabots@postgres:5432/sugabots
-      PUBLIC_URL: http://localhost:3000
-      ALLOW_UNSAFE_WORKSPACE_URLS: "${ALLOW_UNSAFE_WORKSPACE_URLS:-true}"
-      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?Set it in .env}
-      SECRETS_ENCRYPTION_KEY:
-      CREDENTIALS_ENCRYPTION_KEY:
-      EMAIL_TRANSACTIONAL_FROM: Sugabots <sugabots@localhost>
-      # Files are kept in the database. To keep them on a volume instead, do it
-      # before you use Sugabots: uncomment the two settings, the two volumes
-      # lines below and `files:` at the end, then run `docker compose up -d`.
-      # https://sugabots.ai/docs/deploy-with-docker#files-on-a-volume
-      # BLOB_STORE_PROVIDER: filesystem
-      # BLOB_STORE_FILESYSTEM_ROOT: /data/files
-    # volumes:
-    #   - files:/data/files
-    depends_on:
-      postgres:
-        condition: service_healthy
-    restart: unless-stopped
-
-  postgres:
-    image: postgres:18-alpine
-    environment:
-      POSTGRES_USER: sugabots
-      POSTGRES_PASSWORD: sugabots
-      POSTGRES_DB: sugabots
+      PUBLIC_URL: "${PUBLIC_URL:-http://localhost:3000}"
+      BETTER_AUTH_SECRET: "${BETTER_AUTH_SECRET:?Set it in .env}"
+      SECRETS_ENCRYPTION_KEY: "${SECRETS_ENCRYPTION_KEY:?Set it in .env}"
+      ALLOW_UNSAFE_WORKSPACE_URLS: "${ALLOW_UNSAFE_WORKSPACE_URLS:-false}"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
-      - postgres_data:/var/lib/postgresql
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U sugabots -d sugabots"]
-      interval: 5s
-      retries: 12
+      - data:/data
     restart: unless-stopped
 
 volumes:
-  postgres_data:
-  # files:
+  data:

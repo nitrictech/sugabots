@@ -14,3 +14,11 @@ docs
 **/.env
 **/.env.*
 !**/.env.example
+
+# Local state and keys never enter the build context.
+data
+**/.dev.vars*
+**/.wrangler
+**/.cloudflare
+**/storybook-static
+**/screenshots

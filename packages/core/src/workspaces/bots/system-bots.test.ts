@@ -5,7 +5,7 @@ import {
 	closeDatabase,
 	onDatabase,
 	type Promised,
-	servedOnPostgres,
+	servedOnDatabase,
 } from "../../database/testing.ts";
 import {
 	addTestMemberships,
@@ -16,7 +16,7 @@ import { type CallOperation, servedOperations } from "../../operations/testing.t
 import { authenticators, principals } from "../../proofs/world.test-support.ts";
 import { BotStore } from "./bot-store.ts";
 
-describe.skipIf(!process.env.DATABASE_URL)("the workspace's system bots", () => {
+describe("the workspace's system bots", () => {
 	let bots: Promised<BotStore.Interface>;
 	let callOperation: CallOperation;
 	let signedIn: ReturnType<typeof principals>;
@@ -25,7 +25,7 @@ describe.skipIf(!process.env.DATABASE_URL)("the workspace's system bots", () => 
 	let creatorId: string;
 
 	beforeAll(async () => {
-		bots = await servedOnPostgres(BotStore.Service, BotStore.layer);
+		bots = await servedOnDatabase(BotStore.Service, BotStore.layer);
 		callOperation = await servedOperations();
 		signedIn = principals(await authenticators());
 	});

@@ -40,6 +40,18 @@ export class Service extends Context.Service<Service, Interface>()("@sugabots/co
  */
 export const make = Effect.gen(function* () {
 	const database = yield* Database;
+	const invited = yield* Invited;
+	const hasInvitation = invited
+		? (email: string) =>
+				Effect.tryPromise(() => invited(email)).pipe(
+					// Refuses rather than admits when the invitations can't be checked.
+					Effect.catch((error) =>
+						Effect.logWarning("Checking invitations failed; refusing sign-up", error).pipe(
+							Effect.as(false),
+						),
+					),
+				)
+		: hasPendingInvitation;
 	const serverSettings = yield* ServerSettings.Service;
 	const mode = yield* Config.Literals(SIGNUP_MODES, "SIGNUP_MODE").pipe(
 		Config.withDefault("closed"),
@@ -53,7 +65,7 @@ export const make = Effect.gen(function* () {
 		admit: ({ email, referralCode }) =>
 			Effect.gen(function* () {
 				if (mode === "open" || (yield* isEmpty)) return {};
-				if (yield* hasPendingInvitation(email)) return {};
+				if (yield* hasInvitation(email)) return {};
 				if (referrals && referralCode !== undefined) {
 					return { referredBy: yield* referrals.referrerOf(referralCode) };
 				}
@@ -72,6 +84,16 @@ export const make = Effect.gen(function* () {
 });
 
 export const layer = processLayer(Layer.effect(Service, make));
+
+/**
+ * Whether `email` has a pending, unexpired invitation, asked of wherever the
+ * invitations are kept when they are not in this database. Unset, `admit`
+ * looks in this database.
+ */
+export const Invited = Context.Reference<((email: string) => Promise<boolean>) | undefined>(
+	"@sugabots/core/Accounts/Invited",
+	{ defaultValue: () => undefined },
+);
 
 /**
  * `closed`: nobody signs themselves up. Users sign up by invitation to a workspace, except

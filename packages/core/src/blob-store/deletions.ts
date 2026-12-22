@@ -1,93 +1,78 @@
 export * as BlobDeletions from "./deletions.ts";
 
-import { and, eq, inArray, lte } from "drizzle-orm";
-import { DateTime, Duration, Effect, Layer, Schedule } from "effect";
+import { and, asc, eq, inArray, lte, min } from "drizzle-orm";
+import { DateTime, Duration, Effect } from "effect";
 import { type Database, query, Transaction, writtenRow } from "../database/database.ts";
 import { blobDeletion } from "../database/schema.ts";
-import { processLayer } from "../tiers.ts";
 import { BlobStore } from "./blob-store.ts";
 
-/** How long a queued deletion waits at most, which is how long an unreachable blob lingers. */
-const INTERVAL = Duration.minutes(1);
-
-/** How many queued prefixes one claim takes. */
-const BATCH_SIZE = 100;
+/** How many queued prefixes one sweep takes at most, which bounds the store calls it makes. */
+const SWEEP_SIZE = 50;
 
 /**
- * How long a worker has the prefixes it claimed to itself, after which another
+ * How long a sweep has the prefixes it claimed to itself, after which another
  * takes them up: one that stopped part-way leaves them to come due again.
  */
 const CLAIM_LEASE = Duration.minutes(5);
 
-/**
- * Works through `blob_deletion` every `INTERVAL` for as long as the layer's
- * scope is open, starting at once, so blobs queued before a restart go too.
- */
-export const layer = Layer.effectDiscard(
-	Effect.gen(function* () {
-		const context = yield* Effect.context<Database | BlobStore.Service>();
-		yield* Effect.forkScoped(
-			deleteQueued.pipe(
-				Effect.catchCause((cause) => Effect.logError("Deleting queued blobs failed", cause)),
-				Effect.repeat(Schedule.spaced(INTERVAL)),
-				Effect.provideContext(context),
-			),
-		);
-	}),
-).pipe(processLayer);
+/** What a sweep leaves: when the next queued deletion is due, if any is queued. */
+export interface Swept {
+	readonly nextDueAt: Date | undefined;
+}
 
 /**
- * Deletes the blob stored under every queued prefix that is due, and every
- * blob under it, then its queue row, a batch at a time until none are due.
+ * Deletes the blob stored under each of up to {@link SWEEP_SIZE} queued
+ * prefixes that are due, and every blob under it, then its queue row, for an
+ * alarm to run and set itself again for `nextDueAt`. One due now means more
+ * were due than one sweep takes.
  *
- * A batch is claimed in one statement that moves each row's `due_at` past
- * {@link CLAIM_LEASE}, skipping rows another worker is claiming, so no row is
- * locked while the store deletes. Each prefix's row goes once its blobs have,
- * unless it was claimed again meanwhile. A failure stops the batch; what it
- * left is taken up again once its lease has passed, and deleting a prefix
- * whose blobs are already gone does nothing, so a retry is harmless.
+ * The batch is claimed in one statement that moves each row's `due_at` past
+ * {@link CLAIM_LEASE}, so no transaction stays open while the store deletes
+ * and a sweep running meanwhile skips them. Each prefix's row goes once its
+ * blobs have, unless it was claimed again meanwhile. A failure stops the
+ * sweep; what it left is taken up again once its lease has passed, and
+ * deleting a prefix whose blobs are already gone does nothing, so a retry is
+ * harmless.
  */
-export const deleteQueued: Effect.Effect<void, BlobStore.Failure, Database | BlobStore.Service> =
+export const sweep: Effect.Effect<Swept, BlobStore.Failure, Database | BlobStore.Service> =
 	Effect.gen(function* () {
 		const blobs = yield* BlobStore.Service;
-		const deleteBatch = Effect.gen(function* () {
-			const now = yield* DateTime.now;
-			const claimed = yield* query((db) =>
-				db
-					.update(blobDeletion)
-					.set({ dueAt: DateTime.toDateUtc(DateTime.addDuration(now, CLAIM_LEASE)) })
-					.where(
-						inArray(
-							blobDeletion.id,
-							db
-								.select({ id: blobDeletion.id })
-								.from(blobDeletion)
-								.where(lte(blobDeletion.dueAt, DateTime.toDateUtc(now)))
-								.orderBy(blobDeletion.dueAt, blobDeletion.id)
-								.limit(BATCH_SIZE)
-								.for("update", { skipLocked: true }),
-						),
-					)
-					.returning(),
-			);
-			yield* Effect.forEach(
-				claimed,
-				({ id, prefix, dueAt }) =>
-					Effect.andThen(
-						Effect.andThen(blobs.delete(prefix), blobs.deletePrefix(prefix)),
-						query((db) =>
-							db
-								.delete(blobDeletion)
-								.where(and(eq(blobDeletion.id, id), eq(blobDeletion.dueAt, dueAt))),
-						),
+		const now = yield* DateTime.now;
+		const claimed = yield* query((db) =>
+			db
+				.update(blobDeletion)
+				.set({ dueAt: DateTime.toDateUtc(DateTime.addDuration(now, CLAIM_LEASE)) })
+				.where(
+					inArray(
+						blobDeletion.id,
+						db
+							.select({ id: blobDeletion.id })
+							.from(blobDeletion)
+							.where(lte(blobDeletion.dueAt, DateTime.toDateUtc(now)))
+							.orderBy(asc(blobDeletion.dueAt), asc(blobDeletion.id))
+							.limit(SWEEP_SIZE),
 					),
-				{ discard: true },
-			);
-			return claimed.length;
-		});
-		// A short batch means nothing more was due.
-		yield* Effect.repeat(deleteBatch, { while: (claimed) => claimed === BATCH_SIZE });
-	}).pipe(Effect.withSpan("BlobDeletions.deleteQueued"));
+				)
+				.returning(),
+		);
+		yield* Effect.forEach(
+			claimed,
+			({ id, prefix, dueAt }) =>
+				Effect.andThen(
+					Effect.andThen(blobs.delete(prefix), blobs.deletePrefix(prefix)),
+					query((db) =>
+						db
+							.delete(blobDeletion)
+							.where(and(eq(blobDeletion.id, id), eq(blobDeletion.dueAt, dueAt))),
+					),
+				),
+			{ discard: true },
+		);
+		const [next] = yield* query((db) =>
+			db.select({ dueAt: min(blobDeletion.dueAt) }).from(blobDeletion),
+		);
+		return { nextDueAt: next?.dueAt ?? undefined };
+	}).pipe(Effect.withSpan("BlobDeletions.sweep"));
 
 /** How long a writer has to record a blob it staged before the queue deletes it. */
 const STAGING_GRACE = Duration.hours(1);

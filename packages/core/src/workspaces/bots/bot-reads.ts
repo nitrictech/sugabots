@@ -50,7 +50,7 @@ export const personalBotsForRestriction = (workspaceId: string, actor: Actor) =>
 		and(
 			eq(bot.visibility, "personal"),
 			eq(bot.deleted, false),
-			sql`${bot.createdById} is distinct from ${actor.memberId}::uuid`,
+			sql`${bot.createdById} is distinct from ${actor.memberId}`,
 		),
 	);
 
@@ -110,17 +110,23 @@ const shownColumns = (actor: Actor) => {
 	const defaultProjectId = administersWorkspace(actor.workspaceRole)
 		? sql<
 				string | null
-			>`case when ${bot.visibility} = 'personal' and ${bot.createdById} is distinct from ${actor.memberId}::uuid
+			>`case when ${bot.visibility} = 'personal' and ${bot.createdById} is distinct from ${actor.memberId}
 			then coalesce(${personalProjectIdOf(bot.id, bot.createdById)},${defaultProjectIdOf(bot.id)}) else ${personalProjectIdOf(bot.id, actor.memberId)} end`
 		: personalProjectIdOf(bot.id, actor.memberId);
 	return {
 		bot,
 		defaultProjectId,
 		manages: isBotManager(bot.id, actor.memberId),
-		hasMember: sql<boolean>`case when ${bot.visibility} = 'private' then ${isBotMember(bot.id, actor.memberId)} else false end`,
+		hasMember:
+			sql<boolean>`case when ${bot.visibility} = 'private' then ${isBotMember(bot.id, actor.memberId)} else false end`.mapWith(
+				Boolean,
+			),
 		pinPosition: pinPositionOf(bot.id, actor.memberId),
 
-		computerGranted: sql<boolean>`exists (select 1 from ${projectBot} as access where access.project_id=${defaultProjectId} and access.bot_id=${outerColumn(bot.id)} and access.computer_granted)`,
+		computerGranted:
+			sql<boolean>`exists (select 1 from ${projectBot} as access where access.project_id=${defaultProjectId} and access.bot_id=${outerColumn(bot.id)} and access.computer_granted)`.mapWith(
+				Boolean,
+			),
 		createdBy: creatorOf(bot),
 		address: botAddressFor(actor.memberId),
 	};

@@ -5,6 +5,7 @@ import { CONNECTOR_OAUTH_REDIRECT_PATH } from "@sugabots/contracts";
 import { API_BASE_PATH } from "@sugabots/contracts/http";
 import { type DomainError, userText } from "@sugabots/errors";
 import { Context, DateTime, Effect, ErrorReporter, Layer, Schema } from "effect";
+import { Ids } from "../../ids/ids.ts";
 import { ServerSettings } from "../../server-settings/server-settings.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { Egress } from "../network/egress.ts";
@@ -73,6 +74,7 @@ export const make = Effect.gen(function* () {
 	const connectors = yield* ConnectorStore.Service;
 	const egress = yield* Egress.Service;
 	const serverSettings = yield* ServerSettings.Service;
+	const { workspaceKey } = yield* Ids.Service;
 	const redirectUrl = `${serverSettings.publicUrl}${API_BASE_PATH}${CONNECTOR_OAUTH_REDIRECT_PATH}`;
 
 	const providerFor = (
@@ -113,7 +115,7 @@ export const make = Effect.gen(function* () {
 				},
 				now: () => run(DateTime.nowAsDate),
 			},
-			{ redirectUrl, clientName: "Sugabots", ...signIn },
+			{ redirectUrl, clientName: "Sugabots", workspaceKey, ...signIn },
 		);
 	};
 

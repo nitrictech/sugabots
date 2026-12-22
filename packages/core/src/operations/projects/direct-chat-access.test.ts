@@ -4,7 +4,7 @@ import { closeDatabase } from "../../database/testing.ts";
 import { authenticators, buildWorld, principals } from "../../proofs/world.test-support.ts";
 import { type CallOperation, servedOperations } from "../testing.ts";
 
-describe.skipIf(!process.env.DATABASE_URL)("project access in direct chats", () => {
+describe("project access in direct chats", () => {
 	let as: ReturnType<typeof principals>;
 	let call: CallOperation;
 	beforeAll(async () => {

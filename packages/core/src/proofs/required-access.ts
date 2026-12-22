@@ -7,10 +7,8 @@ import { connector, connectorGrant, projectBot } from "../database/schema.ts";
 import type { ReachesProject } from "./reaches-project.ts";
 
 /**
- * Checks that the bot can use what a request requires in the project, and
- * keeps it so until the caller's transaction ends. Run it before the
- * transaction writes: taking a grant away holds its row and then the event
- * stream, so a caller already holding the stream could deadlock with it.
+ * Check the grant inside the workspace transaction that starts the chat.
+ * SQLite serializes writes, so a revocation can't intervene before commit.
  */
 export const holdRequiredAccess = <P, J>(
 	{ project: { value: projectId } }: ReachesProject<P, J>,
@@ -28,7 +26,6 @@ export const holdRequiredAccess = <P, J>(
 							eq(projectBot.computerGranted, true),
 						),
 					)
-					.for("share")
 			: db
 					.select({ botId: connectorGrant.botId })
 					.from(connector)
@@ -47,8 +44,7 @@ export const holdRequiredAccess = <P, J>(
 							eq(connector.enabled, true),
 							sql`lower(${connector.name}) = lower(${resource.name})`,
 						),
-					)
-					.for("share"),
+					),
 	).pipe(
 		Effect.flatMap((granted) => (granted.length ? Effect.void : Effect.fail(new BotLacksAccess()))),
 	);

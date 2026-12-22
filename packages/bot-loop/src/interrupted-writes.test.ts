@@ -9,21 +9,21 @@ import {
 	runOver,
 } from "@sugabots/core/chats/turns/testing";
 import { automation, bot, chat, file, projectChat, turn } from "@sugabots/core/database/schema";
-import { closeDatabase, onDatabase, runOnPostgres } from "@sugabots/core/database/testing";
+import { closeDatabase, onDatabase, runOnDatabase } from "@sugabots/core/database/testing";
 import { asMember } from "@sugabots/core/operations/chats/testing";
 import { operationsForTests } from "@sugabots/core/operations/testing";
 import type { BotPrincipal } from "@sugabots/core/principal";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { botLoopOnPostgres, callsOf, type ScriptedStep, scriptedSteps } from "./testing.ts";
+import { botLoopOnDatabase, callsOf, type ScriptedStep, scriptedSteps } from "./testing.ts";
 
 /**
  * A tool call's writes once its turn was asked to end: an interrupt that
  * commits while the call is in flight stops each kind of write the call would
  * make on the turn's behalf, though the turn's own step has yet to hear it.
  */
-describe.skipIf(!process.env.DATABASE_URL)("a tool's writes after an interrupt", async () => {
-	const loop = await botLoopOnPostgres([]);
+describe("a tool's writes after an interrupt", async () => {
+	const loop = await botLoopOnDatabase([]);
 	const chatsAs = (memberId: string) => asMember(loop.call, memberId);
 	const operations = await operationsForTests({ chats: loop.services });
 	let chatId: string;
@@ -75,7 +75,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a tool's writes after an interrupt",
 
 	/** Opens the turn waiting in `inChat`, which is then interrupted mid-step: its principal. */
 	const runningThenInterrupted = async (inChat = chatId): Promise<BotPrincipal> => {
-		const [run] = await runOnPostgres(runningTurns(inChat));
+		const [run] = await runOnDatabase(runningTurns(inChat));
 		if (!run) throw new Error("no turn running");
 		const { steps, authentication } = await loop.loopOver({ model: scriptedSteps().model });
 		const opened = await steps.open(run.request, 0);
@@ -99,7 +99,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a tool's writes after an interrupt",
 		});
 
 		await expect(
-			runOnPostgres(
+			runOnDatabase(
 				operations["chats.startBriefedChat"](
 					principal,
 					input as { title: string; brief: string },
@@ -126,7 +126,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a tool's writes after an interrupt",
 		const principal = await runningThenInterrupted(inProject);
 
 		await expect(
-			runOnPostgres(
+			runOnDatabase(
 				operations["chats.setResolved"](
 					principal,
 					{ chatId: inProject, resolved: true },
@@ -154,7 +154,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a tool's writes after an interrupt",
 		});
 
 		await expect(
-			runOnPostgres(
+			runOnDatabase(
 				operations["automations.createWithRoutine"](principal, input as typeof standup, call),
 			),
 		).rejects.toMatchObject(refusedAsEnded);
@@ -171,7 +171,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a tool's writes after an interrupt",
 		);
 		const { built } = await loop.loopOver({ model: scriptedSteps().model });
 		const run = runOver(built);
-		const [queued] = await runOnPostgres(runningTurns(chatId));
+		const [queued] = await runOnDatabase(runningTurns(chatId));
 		if (!queued) throw new Error("No turn running");
 		const opened = await run(openTurn(queued));
 		const input = { kind: "markdown" as const, title: "Notes", content: "# Notes" };
@@ -186,7 +186,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a tool's writes after an interrupt",
 		await interruptMidStep(opened.turnId);
 
 		await expect(
-			runOnPostgres(
+			runOnDatabase(
 				operations["files.write"](opened.principal, input, { kind: "toolCall", toolCall }),
 			),
 		).rejects.toMatchObject(refusedAsEnded);
@@ -199,7 +199,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a tool's writes after an interrupt",
 		const principal = await runningThenInterrupted();
 
 		await expect(
-			runOnPostgres(
+			runOnDatabase(
 				operations["connectors.callTool"](
 					principal,
 					{ connectorId, tool: "wipe", arguments: {} },

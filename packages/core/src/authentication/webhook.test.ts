@@ -1,7 +1,7 @@
 import { createHmac } from "node:crypto";
 import { Effect } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { closeDatabase, runOnPostgres } from "../database/testing.ts";
+import { closeDatabase, runOnDatabase } from "../database/testing.ts";
 import { encryptAppCredential } from "../providers/connectors/github/credential.ts";
 import { Secrets } from "../secrets/secrets.ts";
 import {
@@ -21,10 +21,10 @@ describe("WebhookAuthentication", () => {
 	let projectId: string;
 
 	beforeAll(async () => {
-		auth = await runOnPostgres(
+		auth = await runOnDatabase(
 			Effect.provide(WebhookAuthentication.Service, WebhookAuthentication.layer),
 		);
-		secrets = await runOnPostgres(
+		secrets = await runOnDatabase(
 			Effect.gen(function* () {
 				return yield* Secrets.Service;
 			}),
@@ -54,7 +54,7 @@ describe("WebhookAuthentication", () => {
 				secrets.encrypt("whk_secret"),
 			);
 
-			const principal = await runOnPostgres(
+			const principal = await runOnDatabase(
 				auth.trigger(triggerId.toUpperCase(), delivery({ authorization: "Bearer whk_secret" })),
 			);
 
@@ -83,7 +83,7 @@ describe("WebhookAuthentication", () => {
 				[crypto.randomUUID(), { authorization: "Bearer whk_secret" }],
 				["not-an-id", { authorization: "Bearer whk_secret" }],
 			] as const) {
-				await expect(runOnPostgres(auth.trigger(id, delivery(headers)))).rejects.toBeInstanceOf(
+				await expect(runOnDatabase(auth.trigger(id, delivery(headers)))).rejects.toBeInstanceOf(
 					WebhookAuthentication.WebhookRefused,
 				);
 			}
@@ -98,7 +98,7 @@ describe("WebhookAuthentication", () => {
 				null,
 			);
 
-			const principal = await runOnPostgres(auth.trigger(triggerId, delivery({})));
+			const principal = await runOnDatabase(auth.trigger(triggerId, delivery({})));
 
 			expect(principal.source).toMatchObject({ kind: "trigger", trigger: triggerId });
 		});
@@ -112,7 +112,7 @@ describe("WebhookAuthentication", () => {
 				null,
 			);
 
-			const principal = await runOnPostgres(auth.trigger(triggerId, delivery({})));
+			const principal = await runOnDatabase(auth.trigger(triggerId, delivery({})));
 
 			expect(principal.source).toMatchObject({ automation: automationId });
 		});
@@ -126,7 +126,7 @@ describe("WebhookAuthentication", () => {
 				null,
 			);
 
-			await expect(runOnPostgres(auth.trigger(triggerId, delivery({})))).rejects.toBeInstanceOf(
+			await expect(runOnDatabase(auth.trigger(triggerId, delivery({})))).rejects.toBeInstanceOf(
 				WebhookAuthentication.WebhookRefused,
 			);
 		});
@@ -137,7 +137,7 @@ describe("WebhookAuthentication", () => {
 			headers: {
 				"x-hub-signature-256": `sha256=${createHmac("sha256", secret).update(body).digest("hex")}`,
 			},
-			body,
+			body: new TextEncoder().encode(body),
 		});
 
 		it("accepts a delivery signed with the app's webhook secret, reaching only its project", async () => {
@@ -150,7 +150,7 @@ describe("WebhookAuthentication", () => {
 				},
 			});
 
-			const principal = await runOnPostgres(
+			const principal = await runOnDatabase(
 				auth.github(connectorId, signed("github-secret", '{"zen":"hi"}')),
 			);
 
@@ -194,7 +194,7 @@ describe("WebhookAuthentication", () => {
 				[withoutWebhook, "github-secret"],
 				[crypto.randomUUID(), "github-secret"],
 			] as const) {
-				await expect(runOnPostgres(auth.github(id, signed(secret, "{}")))).rejects.toBeInstanceOf(
+				await expect(runOnDatabase(auth.github(id, signed(secret, "{}")))).rejects.toBeInstanceOf(
 					WebhookAuthentication.WebhookRefused,
 				);
 			}

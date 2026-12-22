@@ -16,7 +16,7 @@ import { removeWorkVolumes } from "../../../computers/testing.ts";
 import { EventBus } from "../../../database/events/bus.ts";
 import { EventStore } from "../../../database/events/store.ts";
 import { chatParticipant, computer, computerProvider, project } from "../../../database/schema.ts";
-import { closeDatabase, onDatabase, runOnPostgres } from "../../../database/testing.ts";
+import { closeDatabase, onDatabase, runOnDatabase } from "../../../database/testing.ts";
 import { viewDesktop } from "../../../operations/computers/view-desktop.ts";
 import { named } from "../../../proofs/proof.ts";
 import { proveReachesChat } from "../../../proofs/reaches-chat.ts";
@@ -33,7 +33,7 @@ import { TurnComputers } from "../computer/turn-computers.ts";
 import { DesktopViewer } from "./viewer.ts";
 import { answerChallenge } from "./vnc-authentication.ts";
 
-describe("desktop reach against Postgres", () => {
+describe("desktop reach against SQLite", () => {
 	afterAll(closeDatabase);
 
 	it("refuses a desktop recheck for a non-default bot whose deletion started", async () => {
@@ -50,7 +50,7 @@ describe("desktop reach against Postgres", () => {
 		const chatId = await seedProjectChat(workspaceId, projectId, memberId);
 		await onDatabase((db) => db.insert(chatParticipant).values({ chatId, botId: participant.id }));
 		const computerId = await seedComputer(workspaceId, projectId);
-		const key = await runOnPostgres(
+		const key = await runOnDatabase(
 			Secrets.Service.use((secrets) => Effect.succeed(secrets.encrypt("test key"))),
 		);
 		await onDatabase((db) =>
@@ -67,7 +67,7 @@ describe("desktop reach against Postgres", () => {
 					),
 				),
 		);
-		const viewer = await runOnPostgres(
+		const viewer = await runOnDatabase(
 			Effect.provide(
 				DesktopViewer.Service,
 				DesktopViewer.layerNoDeps.pipe(
@@ -77,7 +77,7 @@ describe("desktop reach against Postgres", () => {
 		);
 		const principal = await signedIn(memberId);
 		const check = () =>
-			runOnPostgres(
+			runOnDatabase(
 				named(principal, chatId, participant.id, (principal, chat, bot) =>
 					Effect.flatMap(proveReachesChat(principal, chat), (reach) =>
 						viewer.stillShown(reach, bot),
@@ -97,7 +97,7 @@ describe("desktop reach against Postgres", () => {
 
 		await expect(check()).rejects.toMatchObject({ _tag: "DesktopUnavailable" });
 		await expect(
-			runOnPostgres(
+			runOnDatabase(
 				Effect.scoped(
 					named(principal, chatId, participant.id, (principal, chat, bot) =>
 						Effect.flatMap(proveReachesChat(principal, chat), (reach) =>
@@ -111,16 +111,16 @@ describe("desktop reach against Postgres", () => {
 });
 
 /**
- * Watching a bot's desktop, against Postgres and a real OpenSandbox server
+ * Watching a bot's desktop, against SQLite and a real OpenSandbox server
  * running the local build of the default image (`docker compose --profile
  * computers up -d` and `bun run build:computer`, with OPENSANDBOX_URL and
  * OPENSANDBOX_API_KEY set).
  */
 const env = process.env;
-const configured = env.DATABASE_URL && env.OPENSANDBOX_URL && env.OPENSANDBOX_API_KEY;
+const configured = env.OPENSANDBOX_URL && env.OPENSANDBOX_API_KEY;
 const SLOW = 180_000;
 
-describe.skipIf(!configured)("the desktop viewer, against Postgres and OpenSandbox", () => {
+describe.skipIf(!configured)("the desktop viewer, against SQLite and OpenSandbox", () => {
 	let botCalls: Awaited<ReturnType<typeof stepOnComputer>>["call"];
 	let viewer: DesktopViewer.Interface;
 	let streams: Streams.Interface;
@@ -140,7 +140,7 @@ describe.skipIf(!configured)("the desktop viewer, against Postgres and OpenSandb
 		let turnComputers: TurnComputers.Interface;
 		let providers: ComputerProviderStore.Interface;
 		signedIn = principals(await authenticators());
-		[turnComputers, viewer, projectComputers, providers, streams] = await runOnPostgres(
+		[turnComputers, viewer, projectComputers, providers, streams] = await runOnDatabase(
 			Effect.all([
 				TurnComputers.Service,
 				DesktopViewer.Service,
@@ -184,7 +184,7 @@ describe.skipIf(!configured)("the desktop viewer, against Postgres and OpenSandb
 				{ chatId, botId: computerlessId },
 			]),
 		);
-		await runOnPostgres(
+		await runOnDatabase(
 			providers.create(workspaceId, {
 				createdById: ownerId,
 				provider: {
@@ -226,7 +226,7 @@ describe.skipIf(!configured)("the desktop viewer, against Postgres and OpenSandb
 	/** Opens the desktop viewer for `memberId`, as its entrypoint does, held open for the file. */
 	const openAs = async (memberId: string, of = botId) => {
 		const principal = await signedIn.member(memberId);
-		return runOnPostgres(
+		return runOnDatabase(
 			Effect.exit(
 				Scope.provide(scope)(
 					viewDesktop.run(principal, { chatId, botId: of }, { kind: "request" }).pipe(

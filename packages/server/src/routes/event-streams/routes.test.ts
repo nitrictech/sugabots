@@ -1,5 +1,3 @@
-import { createServer } from "node:http";
-import { NodeHttpServer } from "@effect/platform-node";
 import { EVENT_VERSION, type EventType, type StreamEvent } from "@sugabots/contracts";
 import { BotCannotReach, ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import type { LongRunningOperationName } from "@sugabots/contracts/operations";
@@ -7,8 +5,7 @@ import type { Delivery } from "@sugabots/contracts/operations/events";
 import { Operations } from "@sugabots/core/operations/registry";
 import type { UserSession } from "@sugabots/core/principal";
 import { unimplemented } from "@sugabots/core/testing";
-import { type Cause, Context, Deferred, Effect, Exit, Layer, Queue, Scope, Stream } from "effect";
-import { HttpRouter, HttpServer } from "effect/http";
+import { type Cause, Deferred, Effect, Layer, Queue, type Scope, Stream } from "effect";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import {
 	createTestApp,
@@ -16,7 +13,6 @@ import {
 	sessionTokenIn,
 	signedInWith,
 	type TestApp,
-	testRoutes,
 	type UserResolver,
 } from "../../http/app.test-support.ts";
 import { StreamTiming, type Timing } from "./routes.ts";
@@ -273,7 +269,7 @@ describe("the stream", () => {
 		const listening = Promise.withResolvers<void>();
 		const released = Promise.withResolvers<void>();
 		const pumpEnded = Promise.withResolvers<void>();
-		const { services, followed } = server({
+		const { app, followed } = server({
 			startup: Effect.gen(function* () {
 				yield* Effect.addFinalizer(() => Effect.sync(() => released.resolve()));
 				yield* Effect.never.pipe(
@@ -284,28 +280,15 @@ describe("the stream", () => {
 				return yield* Effect.never;
 			}),
 		});
-		const scope = Scope.makeUnsafe();
-		onTestFinished(() => Effect.runPromise(Scope.close(scope, Exit.void)));
-		const context = await Effect.runPromise(
-			Layer.buildWithScope(
-				HttpRouter.serve(testRoutes(services), {
-					disableLogger: true,
-					disableListenLog: true,
-				}).pipe(Layer.provideMerge(NodeHttpServer.layer(createServer, { port: 0 }))),
-				scope,
-			),
-		);
-		const address = Context.get(context, HttpServer.HttpServer).address;
-		if (!("port" in address)) throw new Error("Expected a TCP server");
 		const client = new AbortController();
 		onTestFinished(() => client.abort());
-		const response = fetch(`http://127.0.0.1:${address.port}/api/workspaces/${WORKSPACE}/events`, {
+		const response = app.request(`/workspaces/${WORKSPACE}/events`, {
 			headers: signedInWith("good-token"),
 			signal: client.signal,
-		}).catch((cause: unknown) => cause);
+		});
 		await listening.promise;
 		client.abort();
-		expect(await response).toMatchObject({ name: "AbortError" });
+		await response;
 		await Promise.all([released.promise, pumpEnded.promise]);
 		expect(followed[0]?.open()).toBe(false);
 	});
@@ -361,6 +344,21 @@ describe("the stream", () => {
 
 		// Awaited on purpose: an un-awaited cancel is why this went unnoticed.
 		await stream.close();
+		await vi.waitFor(() => expect(followed[0]?.open()).toBe(false));
+	});
+
+	it("closes what the operation holds open when the connection drops mid-stream", async () => {
+		const { app, followed } = server();
+		const controller = new AbortController();
+		const response = await app.request(`/workspaces/${WORKSPACE}/events`, {
+			headers: signedInWith("good-token"),
+			signal: controller.signal,
+		});
+		await followed[0]?.yields({ seq: 1, event: rawEvent("chat.changed") });
+		await response.body?.getReader().read();
+		expect(followed[0]?.open()).toBe(true);
+
+		controller.abort();
 		await vi.waitFor(() => expect(followed[0]?.open()).toBe(false));
 	});
 

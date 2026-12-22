@@ -52,7 +52,7 @@ import { pinsChanged } from "../../streams/pins-changed.ts";
 import { reachChanged, reachNarrowed } from "../../streams/reach-changes.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { projectBots } from "../bots/bot-reads.ts";
-import { lockMemberPins } from "../pins.ts";
+import { pinsForMember } from "../pins.ts";
 import { newProjectSlug, projectSeenAs } from "./project.ts";
 import {
 	membersReachingProjectNamed,
@@ -222,7 +222,7 @@ export const make = Effect.gen(function* () {
 				"setPinned",
 				transaction(
 					Effect.gen(function* () {
-						const pins = yield* lockMemberPins(reach.workspace, member.userId);
+						const pins = yield* pinsForMember(reach.workspace, member.userId);
 						yield* pins.setProject(reach.project.value, pinned);
 						yield* outbox.publish([pinsChanged(member.userId, reach.workspace, "project")]);
 					}),
@@ -234,7 +234,7 @@ export const make = Effect.gen(function* () {
 				"create",
 				Effect.gen(function* () {
 					yield* Transaction;
-					yield* holdTurnOf(lock.principal.value, "update");
+					yield* holdTurnOf(lock.principal.value);
 					const { workspace: _workspace, ...input } = approved.input;
 					const workspaceId = lock.workspace.value;
 					const slug = yield* newProjectSlug(input);
@@ -342,7 +342,7 @@ export const make = Effect.gen(function* () {
 				"join",
 				Effect.gen(function* () {
 					yield* Transaction;
-					yield* holdTurnOf(lock.principal.value, "update");
+					yield* holdTurnOf(lock.principal.value);
 					const { member } = canJoin;
 					const joined = yield* store.join(
 						canJoin.workspace,

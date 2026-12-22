@@ -178,8 +178,7 @@ export function splitAroundMentions(content: string): string[] {
 
 /**
  * A pattern matching a mention of `handle` or any of `more` as
- * `mentionedHandles` reads one, in syntax that JavaScript and Postgres regular
- * expressions both accept. Match it case-insensitively. Handles are lowercase
+ * `mentionedHandles` reads one. Match it case-insensitively. Handles are lowercase
  * letters, digits and hyphens, so none needs escaping.
  */
 export function mentionPattern(handle: string, ...more: string[]): string {
@@ -203,8 +202,12 @@ export function isGroupMentionHandle(handle: string): handle is GroupMentionHand
 }
 
 /** Reserve @everyone before enabling it as a group mention. */
-export function isReservedGroupHandle(handle: string): handle is GroupMentionHandle | "everyone" {
-	return handle === "everyone" || isGroupMentionHandle(handle);
+export const RESERVED_GROUP_HANDLES = [...GROUP_MENTION_HANDLES, "everyone"] as const;
+
+export function isReservedGroupHandle(
+	handle: string,
+): handle is (typeof RESERVED_GROUP_HANDLES)[number] {
+	return RESERVED_GROUP_HANDLES.some((reserved) => reserved === handle);
 }
 
 /** Whether a message addresses everyone, with `@here` or `@channel`. */

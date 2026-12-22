@@ -7,7 +7,7 @@ import { query, serviceOperations, transaction } from "../../database/database.t
 import { bot } from "../../database/schema.ts";
 import { ModelProviderStore } from "../../providers/model-providers/model-provider-store.ts";
 import { processLayer, Tier } from "../../tiers.ts";
-import { lockMemberPins } from "../pins.ts";
+import { pinsForMember } from "../pins.ts";
 import type { MemberFacingBotRow } from "./bot.ts";
 import { BotStore } from "./bot-store.ts";
 import { STARTER_BOT_INSTRUCTIONS } from "./starter-bot-instructions.ts";
@@ -52,7 +52,7 @@ export const make = Effect.gen(function* () {
 				"give",
 				transaction(
 					Effect.gen(function* () {
-						const pins = yield* lockMemberPins(workspaceId, memberId);
+						const pins = yield* pinsForMember(workspaceId, memberId);
 						if (yield* hasPersonalBot(workspaceId, memberId)) return undefined;
 						if (!(yield* modelProviders.isEnabled(workspaceId, model, memberId))) {
 							return yield* new ModelProviderStore.ModelNotEnabled({ model });

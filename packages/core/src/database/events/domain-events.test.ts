@@ -1,12 +1,12 @@
 import { Data, Effect } from "effect";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { transaction } from "../database.ts";
-import { closeDatabase, runOnPostgres } from "../testing.ts";
+import { closeDatabase, runOnDatabase } from "../testing.ts";
 import { DomainEvents } from "./domain-events.ts";
 
 class Abandoned extends Data.TaggedError("Abandoned") {}
 
-describe.skipIf(!process.env.DATABASE_URL)("DomainEvents", () => {
+describe("DomainEvents", () => {
 	let heard: string[] = [];
 	const hear = (handler: string, events: ReadonlyArray<string>) =>
 		Effect.sync(() => {
@@ -29,7 +29,7 @@ describe.skipIf(!process.env.DATABASE_URL)("DomainEvents", () => {
 	});
 
 	it("hands each batch to every handler in the declared order, just before the commit", async () => {
-		const heardBeforeCommit = await runOnPostgres(
+		const heardBeforeCommit = await runOnDatabase(
 			transaction(
 				Effect.gen(function* () {
 					yield* emit(["turn ended"]);
@@ -52,14 +52,14 @@ describe.skipIf(!process.env.DATABASE_URL)("DomainEvents", () => {
 
 	it("hands nothing over when the transaction rolls back", async () => {
 		await expect(
-			runOnPostgres(transaction(Effect.andThen(emit(["turn ended"]), new Abandoned()))),
+			runOnDatabase(transaction(Effect.andThen(emit(["turn ended"]), new Abandoned()))),
 		).rejects.toBeInstanceOf(Abandoned);
 
 		expect(heard).toEqual([]);
 	});
 
 	it("drops what a rolled-back savepoint emitted and keeps the rest", async () => {
-		await runOnPostgres(
+		await runOnDatabase(
 			transaction(
 				Effect.gen(function* () {
 					yield* emit(["kept"]);

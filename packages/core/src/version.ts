@@ -10,7 +10,13 @@
  * `unknown` for any build not given one, such as `bun run dev` or a hosting
  * platform building the Dockerfile from the repository.
  */
-export const VERSION = process.env.SUGABOTS_VERSION || "unknown";
+export const VERSION = buildValue(process.env.SUGABOTS_VERSION) ?? "unknown";
 
 /** The commit the build was made from, or null when the build didn't record one. */
-export const COMMIT = process.env.SUGABOTS_COMMIT || null;
+export const COMMIT = buildValue(process.env.SUGABOTS_COMMIT);
+
+// workerd exposes an unset fromEnvironment binding as null and stringifies
+// it when populating Node's process.env.
+function buildValue(value: string | undefined) {
+	return value && value !== "null" ? value : null;
+}

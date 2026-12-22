@@ -1,11 +1,12 @@
 import { markdownPath } from "./markdown.ts";
 
 /**
- * Docs pages that were renamed when pods became projects, by their old
+ * Docs pages that have moved or were retired, by their old
  * address, with the page each became. Links to the old addresses live on
  * outside the site, so they keep working.
  */
 export const RENAMED_DOCS: Readonly<Record<string, string>> = {
+	"/docs/upgrading-to-projects": "/docs/run-and-update",
 	"/docs/pods": "/docs/projects",
 	"/docs/routines": "/docs/automations",
 	"/docs/conversations": "/docs/chats",

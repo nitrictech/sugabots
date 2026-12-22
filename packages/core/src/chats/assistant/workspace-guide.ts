@@ -2,7 +2,7 @@ export * as WorkspaceGuide from "./workspace-guide.ts";
 
 import type { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import type { WorkspaceGuide as Guide } from "@sugabots/contracts/workspace-guide";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, count, eq, isNull } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 import { type Executor, query, serviceOperations } from "../../database/database.ts";
 import { automation, project } from "../../database/schema.ts";
@@ -199,7 +199,7 @@ const failingAutomationsByProject = <P, W>(
 		.select({
 			projectId: project.id,
 			defaultOfBotId: project.defaultOfBotId,
-			count: sql<number>`count(*)::int`,
+			count: count(),
 		})
 		.from(automation)
 		.innerJoin(project, eq(project.id, automation.projectId))

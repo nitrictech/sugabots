@@ -19,13 +19,8 @@ import {
 	type SQLWrapper,
 	sql,
 } from "drizzle-orm";
-import { Context, DateTime, Duration, Effect, Layer, Semaphore } from "effect";
-import {
-	type Executor,
-	type QueryFailure,
-	queryCatching,
-	serviceOperations,
-} from "../../database/database.ts";
+import { Context, Duration, Effect, Layer, Semaphore } from "effect";
+import { type Executor, queryCatching, serviceOperations } from "../../database/database.ts";
 import { isCanceledStatement } from "../../database/errors.ts";
 import {
 	automation,
@@ -41,12 +36,24 @@ import {
 	projectChat,
 	user,
 } from "../../database/schema.ts";
-import { among, escapeLike, outerColumn } from "../../database/sql.ts";
+import { among, escapeLike, likeEscaped, outerColumn } from "../../database/sql.ts";
 import type { Principal } from "../../principal.ts";
 import type { ReachSet } from "../../proofs/reach-set.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { participantColumns, toParticipant } from "../store/participants.ts";
-import { outsideTurnPrompt, searchTerms, wordMatch } from "./search-history.ts";
+import {
+	fromMessageIndex,
+	fullTextPhrase,
+	holdsEvery,
+	type MessageMatching,
+	messageMatching,
+	messageRowId,
+	outsideTurnPrompt,
+	searchTerms,
+	type WordMatch,
+	wordMatch,
+	wordsOf,
+} from "./search-history.ts";
 
 /**
  * Finds what a member reaches across a workspace, for an operation that
@@ -84,7 +91,7 @@ export const make = Effect.gen(function* () {
 				searching
 					.withPermits(1)(
 						queryCatching(
-							(db) => withSearchSettings(db, searchIn(db, reach, words.trim(), size)),
+							(db) => searchIn(db, reach, words.trim(), size),
 							(failure) => (isCanceledStatement(failure) ? new SearchTookTooLong() : undefined),
 						),
 					)
@@ -98,7 +105,7 @@ export const make = Effect.gen(function* () {
 						),
 						Effect.map(({ found }) => found),
 						// From when it was asked, its wait for a turn included: stopping it
-						// takes it out of the queue, or stops the statement it is on.
+						// takes it out of the queue, or stops it before its next statement.
 						Effect.timeoutOrElse({
 							duration: Duration.millis(TIME_LIMIT_MS),
 							orElse: () => Effect.fail(new SearchTookTooLong()),
@@ -114,9 +121,9 @@ export const layerNoDeps = processLayer(Layer.effect(Service, make));
 export const layer = layerNoDeps;
 
 /**
- * The most searches the server runs at once. More wait their turn, so a burst
- * of them leaves the rest of the database pool, ten by default, to the work
- * members wait on, such as sending messages.
+ * The most searches run at once. More wait their turn, so a burst of them
+ * doesn't put all their statements between the work members wait on, such as
+ * sending messages.
  */
 const SEARCHES_AT_ONCE = 3;
 
@@ -151,47 +158,6 @@ const NOTHING_FOUND: Readonly<WorkspaceSearchResults> = {
 	automations: [],
 	files: [],
 };
-
-/**
- * `work`, under a search's settings, put back after for a caller's
- * transaction, which would otherwise keep them:
- *
- * - Postgres holds each statement to the time limit too, so a statement stops
- *   though the search stopping never reaches it; or to a shorter limit a
- *   caller's transaction set.
- * - Each statement is planned for the values it is given. A prepared
- *   statement run five times in one database session may otherwise be planned
- *   once without them, for good: not knowing how rare the words are, nor which
- *   chats, that plan reads every message, run and project there is rather than
- *   the matches the indexes find.
- */
-const withSearchSettings = <A>(db: Executor, work: Effect.Effect<A, QueryFailure>) =>
-	Effect.gen(function* () {
-		const [callers] = yield* db.execute<{ ms: string; planning: string }>(
-			sql`select (select setting from pg_settings where name = 'statement_timeout') as ms,
-				current_setting('plan_cache_mode') as planning`,
-			"objects",
-		);
-		const callersMs = Number(callers?.ms ?? 0);
-		yield* setSearchSettings(db, {
-			timeoutMs: callersMs > 0 ? Math.min(callersMs, TIME_LIMIT_MS) : TIME_LIMIT_MS,
-			planning: "force_custom_plan",
-		});
-		const done = yield* work;
-		yield* setSearchSettings(db, { timeoutMs: callersMs, planning: callers?.planning ?? "auto" });
-		return done;
-	});
-
-/**
- * Sets the open transaction's `statement_timeout`, in milliseconds (none at
- * 0), and its `plan_cache_mode`.
- */
-const setSearchSettings = (db: Executor, settings: { timeoutMs: number; planning: string }) =>
-	db.execute(
-		sql`select set_config('statement_timeout', ${`${settings.timeoutMs}ms`}, true),
-			set_config('plan_cache_mode', ${settings.planning}, true)`,
-		"objects",
-	);
 
 /** How much a search read, which its span records, never what it looked for. */
 interface Read {
@@ -285,14 +251,12 @@ interface NameMatch {
 function nameMatch(words: string): NameMatch | undefined {
 	const terms = searchTerms(words);
 	if (terms.length === 0) return undefined;
-	const patterns = terms.map((term) => `%${escapeLike(term)}%`);
 	const prefix = `${escapeLike(terms.join(" "))}%`;
-	const holds = (text: SQLWrapper) =>
-		sql<boolean>`${text} ilike all(${sql.param(patterns)}::text[])`;
+	const holds = (text: SQLWrapper) => holdsEvery(text, terms) ?? sql<boolean>`1`;
 	return {
 		holds,
 		rank: (name) =>
-			sql<number>`case when ${name} ilike ${prefix} then 0 when ${holds(name)} then 1 else 2 end`,
+			sql<number>`case when ${likeEscaped(name, prefix)} then 0 when ${holds(name)} then 1 else 2 end`,
 	};
 }
 
@@ -302,25 +266,28 @@ function nameMatch(words: string): NameMatch | undefined {
  * projects covers both kinds, so each is read by its own: the projects members
  * made by their addresses, and bots' default projects through the bots.
  */
-const reachedProjects = <P, W>(db: Executor, reach: ReachSet<P, W>) => {
-	const workspaceId = reach.workspace.value;
-	const madeByMembers = db
-		.select({ id: project.id })
-		.from(project)
-		.where(
-			and(
-				eq(project.workspaceId, workspaceId),
-				isNull(project.defaultOfBotId),
-				reach.reachesProject(project.id),
-			),
-		);
-	const botsDefaults = db
-		.select({ id: project.id })
-		.from(bot)
-		.innerJoin(project, eq(project.defaultOfBotId, bot.id))
-		.where(and(eq(bot.workspaceId, workspaceId), reach.reachesProject(project.id)));
-	return Effect.map(madeByMembers.unionAll(botsDefaults), (rows) => rows.map(({ id }) => id));
-};
+const reachedProjects = <P, W>(db: Executor, reach: ReachSet<P, W>) =>
+	Effect.gen(function* () {
+		const workspaceId = reach.workspace.value;
+		const madeByMembers = yield* db
+			.select({ id: sql<string>`${project.id}` })
+			// Without statistics, SQLite would read all member-made projects
+			// by `project_default_of_bot_idx`, as `default_of_bot_id is null` looks like one key.
+			.from(sql`${project} indexed by project_slug_idx`)
+			.where(
+				and(
+					eq(project.workspaceId, workspaceId),
+					isNull(project.defaultOfBotId),
+					reach.reachesProject(project.id),
+				),
+			);
+		const botsDefaults = yield* db
+			.select({ id: project.id })
+			.from(bot)
+			.innerJoin(project, eq(project.defaultOfBotId, bot.id))
+			.where(and(eq(bot.workspaceId, workspaceId), reach.reachesProject(project.id)));
+		return [...madeByMembers, ...botsDefaults].map(({ id }) => id);
+	});
 
 /** One of the chats of the reached projects, as a search reads from it. */
 interface ListedChat {
@@ -338,8 +305,8 @@ interface ListedChat {
  * The chats of the reached projects: their chats, and their automations'
  * feeds and runs, deleted automations' included, as they keep what was said
  * and made in them. The ids are read first and sent with each kind's query,
- * as the history search sends the chats it searches, so Postgres reads only
- * these chats' messages, by their indexes.
+ * as the history search sends the chats it searches, so each reads only
+ * these chats' messages and files.
  */
 const chatsIn = (db: Executor, projectIds: readonly string[]) =>
 	Effect.gen(function* () {
@@ -384,13 +351,13 @@ const chatsIn = (db: Executor, projectIds: readonly string[]) =>
  */
 const chatSearchText = sql`concat_ws(' ', ${chat.title},
 	(
-		select string_agg(participating_member.name, ' ')
+		select group_concat(participating_member.name, ' ')
 		from ${chatParticipant} as member_participant
 		inner join ${user} as participating_member on participating_member.id = member_participant.member_id
 		where member_participant.chat_id = ${outerColumn(chat.id)} and member_participant.member_id is not null
 	),
 	(
-		select string_agg(participating_bot.name, ' ')
+		select group_concat(participating_bot.name, ' ')
 		from ${chatParticipant} as bot_participant
 		inner join ${bot} as participating_bot on participating_bot.id = bot_participant.bot_id
 		where bot_participant.chat_id = ${outerColumn(chat.id)} and bot_participant.bot_id is not null
@@ -447,7 +414,6 @@ const foundFiles = (
 		.orderBy(match.rank(file.title), desc(file.updatedAt), desc(file.id))
 		.limit(size.perKind);
 
-type MessageMatch = ReturnType<typeof wordMatch>;
 type FoundMessage = WorkspaceSearchResults["messages"][number];
 
 /**
@@ -461,13 +427,21 @@ type FoundMessage = WorkspaceSearchResults["messages"][number];
 const foundMessages = (
 	db: Executor,
 	listing: readonly ListedChat[],
-	match: MessageMatch,
+	match: WordMatch,
 	searchable: SQL | undefined,
 	size: Size,
 ) =>
 	Effect.gen(function* () {
-		const said = yield* chatMessageCandidates(db, listing, match, searchable);
-		const ran = yield* runMatches(db, listing, match, searchable);
+		const matching = yield* messageMatching(
+			db,
+			match,
+			among(
+				message.chatId,
+				listing.map(({ chatId }) => chatId),
+			),
+		);
+		const said = yield* chatMessageCandidates(db, listing, matching, searchable);
+		const ran = yield* runMatches(db, listing, match, matching, searchable);
 		const projectOf = new Map(listing.map(({ chatId, projectId }) => [chatId, projectId]));
 		const feedOf = new Map(
 			listing.flatMap(({ chatId, automationId, inRun }) =>
@@ -577,8 +551,8 @@ function shownMatch(
 interface Candidate {
 	readonly id: string;
 	readonly createdAt: Date;
-	/** When it was written, in microseconds, which orders it finer than `createdAt` can. */
-	readonly createdMicros: bigint;
+	/** Where it was stored, which orders messages written in the same millisecond. */
+	readonly storedAt: number;
 	/** Whether it matched as words, rather than only as part of one. */
 	readonly fullText: boolean;
 	readonly rank: number;
@@ -626,13 +600,28 @@ const resultInItsFeed = sql<boolean>`exists (
 	where posting_run.id = ${outerColumn(message.runId)} and posting_feed.chat_id = ${outerColumn(message.chatId)}
 )`;
 
-// The run keeps the instructions it accepted. The original trigger JSON follows the last
-// heading even when the instructions quote that heading or an upgrade renames a trigger field.
-const searchableMessageContent = sql<string>`case
-	when ${message.automationTrigger} is not null and ${message.content} <> ${automationRun.instructions}
-		and strpos(${message.content}, ${TRIGGER_DATA_HEADING}) > 0
-	then ${automationRun.instructions} || E'\\n' || split_part(${message.content}, ${TRIGGER_DATA_HEADING}, -1)
-	else ${message.content} end`;
+/**
+ * What a search reads of a message: for an automation's trigger, the
+ * instructions its run accepted and the original trigger JSON after the last
+ * heading, which stays the original even when the instructions quote that
+ * heading or an upgrade renames a trigger field; for any other, what it says.
+ */
+function searchableContent(row: {
+	readonly content: string;
+	readonly automationTrigger: unknown;
+	readonly runInstructions: string | null;
+}): string {
+	const { content, runInstructions } = row;
+	if (
+		row.automationTrigger === null ||
+		runInstructions === null ||
+		content === runInstructions ||
+		!content.includes(TRIGGER_DATA_HEADING)
+	) {
+		return content;
+	}
+	return `${runInstructions}\n${content.split(TRIGGER_DATA_HEADING).at(-1)}`;
+}
 
 /**
  * The newest finished matches in the reached chats and feeds. Run results
@@ -641,36 +630,38 @@ const searchableMessageContent = sql<string>`case
 const chatMessageCandidates = (
 	db: Executor,
 	listing: readonly ListedChat[],
-	match: MessageMatch,
+	matching: MessageMatching,
 	searchable: SQL | undefined,
-) => {
-	const chats = listing.flatMap(({ chatId, automationId }) =>
-		automationId === null ? [chatId] : [],
-	);
-	const feeds = listing.flatMap(({ chatId, automationId, inRun }) =>
-		automationId !== null && !inRun ? [chatId] : [],
-	);
-	return db
-		.select({
-			id: message.id,
-			chatId: message.chatId,
-			createdAt: message.createdAt,
-			createdMicros: microsecondsOf(message.createdAt),
-			fullText: match.fullText,
-			rank: match.rank.mapWith(Number),
-		})
-		.from(message)
-		.where(
-			and(
-				or(among(message.chatId, chats), and(among(message.chatId, feeds), not(resultInItsFeed))),
-				eq(message.status, "complete"),
-				match.text,
-				searchable,
-			),
-		)
-		.orderBy(desc(message.createdAt), desc(message.id))
-		.limit(MESSAGE_CANDIDATES);
-};
+) =>
+	Effect.gen(function* () {
+		const chats = listing.flatMap(({ chatId, automationId }) =>
+			automationId === null ? [chatId] : [],
+		);
+		const feeds = listing.flatMap(({ chatId, automationId, inRun }) =>
+			automationId !== null && !inRun ? [chatId] : [],
+		);
+		const newest = yield* db
+			.select({
+				id: message.id,
+				chatId: message.chatId,
+				createdAt: message.createdAt,
+				storedAt: messageRowId,
+				fullText: matching.fullText,
+			})
+			.from(message)
+			.where(
+				and(
+					or(among(message.chatId, chats), and(among(message.chatId, feeds), not(resultInItsFeed))),
+					eq(message.status, "complete"),
+					matching.text,
+					searchable,
+				),
+			)
+			.orderBy(desc(message.createdAt), desc(messageRowId))
+			.limit(MESSAGE_CANDIDATES);
+		const ranks = yield* ranksOf(db, matching, newest);
+		return newest.map((candidate) => ({ ...candidate, rank: ranks.get(candidate.id) ?? 0 }));
+	});
 
 /**
  * For each reached automation with a feed, the best message of its newest
@@ -683,93 +674,214 @@ const chatMessageCandidates = (
 const runMatches = (
 	db: Executor,
 	listing: readonly ListedChat[],
-	match: MessageMatch,
+	match: WordMatch,
+	matching: MessageMatching,
 	searchable: SQL | undefined,
-) => {
-	const runChats = listing.flatMap(({ chatId, inRun, feedId }) =>
-		inRun && feedId !== null ? [chatId] : [],
-	);
-	const feeds = listing.flatMap(({ chatId, automationId, inRun }) =>
-		automationId !== null && !inRun ? [chatId] : [],
-	);
-	const runMessageMatch = match.inText(sql`run_message.content`);
-	const fields = (
-		score: Pick<MessageMatch, "fullText" | "rank">,
-	) => sql`${message.id} as id, ${message.createdAt} as created_at,
-		${microsecondsOf(message.createdAt)} as created_micros,
-		${score.fullText} as full_text, ${score.rank} as rank, ${automationRun.id} as run_id,
-		${automationRun.chatId} as run_chat_id, ${automationRun.automationId} as automation_id,
-		${automationRun.acceptedAt} as accepted_at`;
-	// The content indexes find candidates. A trigger that matches only on its delivery note
-	// drops out in the second check, before it can affect a run's rank or count.
-	const finishedMatch = sql`${message.status} = 'complete' and ${match.text ?? sql`false`}
-		and ${searchable ?? sql`true`}`;
-	return Effect.map(
-		db.execute<RunMatchRow>(
-			sql`
-			with matched as (
-				select ${fields(runMessageMatch)}
-				from ${message}
-				inner join ${automationRun} on ${automationRun.chatId} = ${message.chatId}
-				cross join lateral (select ${searchableMessageContent} as content) as run_message
-				where ${among(message.chatId, runChats)} and ${finishedMatch}
-					and (${message.automationTrigger} is null or ${runMessageMatch.text ?? sql`false`})
-				union all
-				select ${fields(match)}
-				from ${message}
-				inner join ${automationRun} on ${automationRun.id} = ${message.runId}
-				inner join ${automationFeed} on ${automationFeed.chatId} = ${message.chatId}
-					and ${automationFeed.automationId} = ${automationRun.automationId}
-				where ${among(message.chatId, feeds)} and ${finishedMatch}
-			), in_order as (
-				select matched.*,
-					dense_rank() over (
-						partition by automation_id order by accepted_at desc, run_id desc
-					) as run_order,
-					row_number() over (
-						partition by run_id order by full_text desc, rank desc, created_at desc, id desc
-					) as best_in_run,
-					count(*) over () as matches
-				from matched
-			), counted as (
-				select in_order.*, max(run_order) over (partition by automation_id) as runs
-				from in_order
+) =>
+	Effect.gen(function* () {
+		const runChats = listing.flatMap(({ chatId, inRun, feedId }) =>
+			inRun && feedId !== null ? [chatId] : [],
+		);
+		const feeds = listing.flatMap(({ chatId, automationId, inRun }) =>
+			automationId !== null && !inRun ? [chatId] : [],
+		);
+		const finishedMatch = and(eq(message.status, "complete"), matching.text, searchable);
+		const fields = {
+			id: message.id,
+			createdAt: message.createdAt,
+			storedAt: messageRowId,
+			fullText: matching.fullText,
+			runId: automationRun.id,
+			runChatId: automationRun.chatId,
+			automationId: automationRun.automationId,
+			acceptedAt: automationRun.acceptedAt,
+		};
+		// The content indexes find candidates. A trigger that matches only on its delivery note
+		// drops out in the second check, before it can affect a run's rank or count.
+		const inRunChats = yield* db
+			.select({
+				...fields,
+				// Only a trigger's is checked again, so only a trigger's is read.
+				content: sql<
+					string | null
+				>`case when ${message.automationTrigger} is null then null else ${message.content} end`,
+				automationTrigger: message.automationTrigger,
+				runInstructions: automationRun.instructions,
+				wordsFound: wordsFoundIn(match),
+			})
+			.from(message)
+			.innerJoin(automationRun, eq(automationRun.chatId, message.chatId))
+			.where(and(among(message.chatId, runChats), finishedMatch));
+		const postedToFeeds = yield* db
+			.select(fields)
+			.from(message)
+			.innerJoin(automationRun, eq(automationRun.id, message.runId))
+			.innerJoin(
+				automationFeed,
+				and(
+					eq(automationFeed.chatId, message.chatId),
+					eq(automationFeed.automationId, automationRun.automationId),
+				),
 			)
-			select id, created_at, created_micros, full_text, rank, run_chat_id, automation_id,
-				runs - 1 as earlier_runs, matches
-			from counted
-			where run_order = 1 and best_in_run = 1
-		`,
-			"objects",
-		),
-		(rows) =>
-			rows.map(
-				(row): RunMatch => ({
-					id: row.id,
-					createdAt: DateTime.toDate(DateTime.makeUnsafe(row.created_at)),
-					createdMicros: BigInt(row.created_micros),
-					fullText: row.full_text,
-					rank: Number(row.rank),
-					runChatId: row.run_chat_id,
-					automationId: row.automation_id,
-					earlierRuns: Number(row.earlier_runs),
-					matches: Number(row.matches),
-				}),
+			.where(and(among(message.chatId, feeds), finishedMatch));
+		const matched = [
+			...inRunChats.flatMap(
+				({ content, automationTrigger, runInstructions, wordsFound, ...row }) => {
+					if (automationTrigger === null) return [row];
+					const text = searchableContent({
+						content: content ?? "",
+						automationTrigger,
+						runInstructions,
+					});
+					const fullText = holdsWords(text, match.fullTextWords, wordsFound);
+					const found = textMatches(text, match, fullText);
+					return found ? [{ ...row, fullText }] : [];
+				},
 			),
+			...postedToFeeds,
+		];
+		const newestRuns = new Set(
+			[...Map.groupBy(matched, ({ automationId }) => automationId).values()].flatMap((messages) => {
+				const newest = newestRunOf(messages);
+				return newest ? [newest] : [];
+			}),
+		);
+		const ranks = yield* ranksOf(
+			db,
+			matching,
+			matched.filter(({ runId }) => newestRuns.has(runId)),
+		);
+		return newestRunsBest(matched.map((found) => ({ ...found, rank: ranks.get(found.id) ?? 0 })));
+	});
+
+/**
+ * The ranks of those of `candidates` that matched as words, by id, read for
+ * them alone: each is a full-text lookup, which reading it for every match
+ * would make for each.
+ */
+const ranksOf = (
+	db: Executor,
+	matching: MessageMatching,
+	candidates: readonly { readonly id: string; readonly fullText: boolean }[],
+) => {
+	const ids = candidates.flatMap(({ id, fullText }) => (fullText ? [id] : []));
+	if (ids.length === 0) return Effect.succeed(new Map<string, number>());
+	return Effect.map(
+		db.select({ id: message.id, rank: matching.rank }).from(message).where(among(message.id, ids)),
+		(rows) => new Map(rows.map(({ id, rank }) => [id, rank])),
 	);
 };
 
-/** A row `runMatches` reads, as the driver returns it. */
-interface RunMatchRow {
-	readonly id: string;
-	readonly created_at: Date | string;
-	readonly created_micros: string;
-	readonly full_text: boolean;
-	readonly rank: number | string;
-	readonly run_chat_id: string;
-	readonly automation_id: string;
-	readonly earlier_runs: number | string;
-	readonly matches: number | string;
+/** The run of `messages` accepted last, as an automation lists its runs. */
+function newestRunOf(
+	messages: readonly Pick<RunMessage, "acceptedAt" | "runId">[],
+): string | undefined {
+	return messages.toSorted(
+		(one, other) =>
+			other.acceptedAt.getTime() - one.acceptedAt.getTime() || descending(one.runId, other.runId),
+	)[0]?.runId;
+}
+
+/** A message `runMatches` found, in the run it came from. */
+interface RunMessage extends Candidate {
+	readonly runId: string;
+	readonly runChatId: string;
+	readonly automationId: string;
+	readonly acceptedAt: Date;
+}
+
+/**
+ * For each automation in `matched`, the best message of its newest run, with
+ * how many earlier runs matched and how many messages matched in all.
+ */
+function newestRunsBest(matched: readonly RunMessage[]): RunMatch[] {
+	return [...Map.groupBy(matched, ({ automationId }) => automationId).values()].flatMap(
+		(messages) => {
+			const newest = newestRunOf(messages);
+			if (!newest) return [];
+			const [best] = messages
+				.filter(({ runId }) => runId === newest)
+				.sort(
+					(one, other) =>
+						Number(other.fullText) - Number(one.fullText) ||
+						other.rank - one.rank ||
+						byNewest(one, other),
+				);
+			if (!best) return [];
+			const runs = new Set(messages.map(({ runId }) => runId)).size;
+			return [
+				{
+					id: best.id,
+					createdAt: best.createdAt,
+					storedAt: best.storedAt,
+					fullText: best.fullText,
+					rank: best.rank,
+					runChatId: best.runChatId,
+					automationId: best.automationId,
+					earlierRuns: runs - 1,
+					matches: matched.length,
+				},
+			];
+		},
+	);
+}
+
+/**
+ * SQL for the forms of each of `match.fullTextWords` a trigger message holds, as a
+ * JSON array of `[word's index, message with each form marked]`: the
+ * full-text index matches a stemmed form, which is then looked for in the
+ * part of the message a search reads. Null for any other message.
+ */
+function wordsFoundIn(match: WordMatch) {
+	const phrases = JSON.stringify(match.fullTextWords.map(fullTextPhrase));
+	// One FTS query a word: highlight() can't be read inside an aggregate over its own query.
+	return sql<string | null>`case when ${message.automationTrigger} is null then null else (
+		select json_group_array(json_array(phrase.key, ${fromMessageIndex(
+			"message_search",
+			sql`phrase.value`,
+			sql`highlight(message_search, 0, ${FORM_START}, ${FORM_END})`,
+		)}))
+		from json_each(${phrases}) as phrase
+	) end`;
+}
+
+/**
+ * Whether `text` holds every one of `words` as the full-text index matched
+ * it: the same word, ignoring case, as one of the forms `wordsFound`
+ * (from `wordsFoundIn`) marks in the whole message.
+ */
+function holdsWords(text: string, words: readonly string[], wordsFound: string | null): boolean {
+	if (words.length === 0 || wordsFound === null) return false;
+	const forms = new Map<number, Set<string>>();
+	for (const [index, marked] of JSON.parse(wordsFound) as [number, string | null][]) {
+		const found = forms.get(index) ?? new Set<string>();
+		for (const [, form = ""] of marked?.matchAll(MARKED_FORM) ?? []) {
+			found.add(form.toLowerCase());
+		}
+		forms.set(index, found);
+	}
+	const held = new Set(wordsOf(text).map((word) => word.toLowerCase()));
+	return words.every((_, index) =>
+		[...(forms.get(index) ?? [])].some((form) => {
+			const parts = wordsOf(form);
+			return parts.length > 0 && parts.every((part) => held.has(part));
+		}),
+	);
+}
+
+/** What `wordsFoundIn` marks each form with: private-use characters, which no message is expected to hold. */
+const FORM_START = "\uE000";
+const FORM_END = "\uE001";
+const MARKED_FORM = new RegExp(`${FORM_START}([^${FORM_END}]*)${FORM_END}`, "gu");
+
+/**
+ * Whether `text` matches as `match.text` matches a message's content: every
+ * short word in it, and every long word in it too or all of them as words.
+ */
+function textMatches(text: string, match: WordMatch, fullText: boolean): boolean {
+	const holds = (term: string) => indexOfIgnoringCase(text, term) !== undefined;
+	const longWords = match.longTerms.length > 0 && match.longTerms.every(holds);
+	return match.shortTerms.every(holds) && (longWords || fullText);
 }
 
 /** Orders candidates best first: matched as words, then by rank, then as `byNewest` does. */
@@ -779,56 +891,40 @@ function byBestMatch(one: Candidate, other: Candidate): number {
 	);
 }
 
-/** Orders candidates newest first, then by id. */
+/** Orders candidates newest first, then the one stored later, then by id. */
 function byNewest(one: Candidate, other: Candidate): number {
-	return descending(one.createdMicros, other.createdMicros) || descending(one.id, other.id);
+	return (
+		other.createdAt.getTime() - one.createdAt.getTime() ||
+		other.storedAt - one.storedAt ||
+		descending(one.id, other.id)
+	);
 }
 
 /** Orders `one` after `other` when it is smaller, before when larger. */
-function descending<T extends bigint | string>(one: T, other: T): number {
+function descending(one: string, other: string): number {
 	return one === other ? 0 : one < other ? 1 : -1;
 }
 
 /**
- * SQL for when `createdAt` was, in microseconds since 1970, as Postgres keeps
- * it: finer than a JavaScript date, so messages written in the same
- * millisecond still order by when each was.
- */
-function microsecondsOf(createdAt: SQLWrapper) {
-	return sql<string>`(extract(epoch from ${createdAt}) * 1000000)::bigint`.mapWith(BigInt);
-}
-
-/**
  * Who wrote the messages `ids`, the title of the chat each is in, and about
- * `characters` of each around the first of `terms` it holds as
- * written, or its start when it holds none, such as when it matched another
- * form of a word. The excerpt is cut in Postgres, so a long reply is never
- * read whole.
+ * `characters` of each around the first of `terms` it holds as written, or
+ * its start when it holds none, such as when it matched another form of a word.
  */
 const messagesShown = (
 	db: Executor,
 	ids: readonly string[],
 	terms: readonly string[],
 	characters: number,
-) => {
-	const firstTerm =
-		terms.length === 0
-			? sql<number | null>`null`
-			: sql<number | null>`(
-				select min(nullif(regexp_instr(${searchableMessageContent}, term, 1, 1, 0, 'iq'), 0))
-				from unnest(${sql.param(terms)}::text[]) as term
-			)`;
-	const start = sql<number>`greatest(coalesce(${firstTerm}, 1) - ${EXCERPT_LEAD}, 1)`;
-	return Effect.map(
+) =>
+	Effect.map(
 		db
 			.select({
 				id: message.id,
 				chatTitle: chat.title,
+				content: message.content,
 				automationTrigger: message.automationTrigger,
+				runInstructions: automationRun.instructions,
 				...participantColumns,
-				excerptStart: start.mapWith(Number),
-				excerpt: sql<string>`substring(${searchableMessageContent} from ${start} for ${characters})`,
-				contentLength: sql<number>`char_length(${searchableMessageContent})`.mapWith(Number),
 			})
 			.from(message)
 			.innerJoin(chat, eq(chat.id, message.chatId))
@@ -841,33 +937,47 @@ const messagesShown = (
 			.where(among(message.id, ids)),
 		(rows) =>
 			new Map(
-				rows.map(
-					({
+				rows.map(({ id, chatTitle, content, automationTrigger, runInstructions, ...author }) => {
+					const by = automationTrigger ?? toParticipant(author);
+					const text = searchableContent({ content, automationTrigger, runInstructions });
+					return [
 						id,
-						chatTitle,
-						automationTrigger,
-						excerptStart,
-						excerpt,
-						contentLength,
-						...author
-					}) => {
-						const by = automationTrigger ?? toParticipant(author);
-						const shown = excerpt.replace(/\s+/g, " ").trim();
-						const cutBefore = excerptStart > 1;
-						const cutAfter = excerptStart - 1 + characters < contentLength;
-						return [
-							id,
-							{
-								chatTitle,
-								author: messageAuthorName(by),
-								excerpt: `${cutBefore ? "…" : ""}${shown}${cutAfter ? "…" : ""}`,
-							},
-						];
-					},
-				),
+						{
+							chatTitle,
+							author: messageAuthorName(by),
+							excerpt: excerptOf(text, terms, characters),
+						},
+					];
+				}),
 			),
 	);
-};
+
+/**
+ * About `characters` of `text` around the first of `terms` it holds, ignoring
+ * case, its whitespace collapsed, with "…" where it was cut.
+ */
+function excerptOf(text: string, terms: readonly string[], characters: number): string {
+	const firstTerm = Math.min(
+		...terms.map((term) => indexOfIgnoringCase(text, term) ?? Number.POSITIVE_INFINITY),
+	);
+	const letters = Array.from(text);
+	const leading = Number.isFinite(firstTerm) ? Array.from(text.slice(0, firstTerm)).length : 0;
+	const start = Math.max(leading - EXCERPT_LEAD, 0);
+	const shown = letters
+		.slice(start, start + characters)
+		.join("")
+		.replace(/\s+/g, " ")
+		.trim();
+	const cutBefore = start > 0;
+	const cutAfter = start + characters < letters.length;
+	return `${cutBefore ? "…" : ""}${shown}${cutAfter ? "…" : ""}`;
+}
+
+/** Where `term` first is in `text`, ignoring case, or undefined when it isn't. */
+function indexOfIgnoringCase(text: string, term: string): number | undefined {
+	const found = text.search(new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "iu"));
+	return found === -1 ? undefined : found;
+}
 
 /** The names of the automations `ids`, by id. */
 const automationNamesOf = (db: Executor, ids: readonly string[]) =>

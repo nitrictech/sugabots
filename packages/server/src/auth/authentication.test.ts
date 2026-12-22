@@ -8,7 +8,7 @@ import { EventBus } from "@sugabots/core/database/events/bus";
 import { EventOutbox } from "@sugabots/core/database/events/outbox";
 import { EventStore } from "@sugabots/core/database/events/store";
 import { user } from "@sugabots/core/database/schema";
-import { copyTestDatabase } from "@sugabots/core/database/test-setup";
+import { testDatabaseLayer } from "@sugabots/core/database/sqlite.test-support";
 import { closeDatabase, onDatabase, testInfrastructure } from "@sugabots/core/database/testing";
 import { Email } from "@sugabots/core/email/email";
 import { layer as operationsLayer } from "@sugabots/core/operations/layer";
@@ -18,7 +18,7 @@ import { unusedModel } from "@sugabots/core/providers/models/testing";
 import { ServerSettings } from "@sugabots/core/server-settings/server-settings";
 import { eq } from "drizzle-orm";
 import { ConfigProvider, Effect, Layer, ManagedRuntime, Schema } from "effect";
-import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
 	BASE_URL,
 	createTestApp,
@@ -36,7 +36,7 @@ function atServerRoot(app: TestApp) {
 }
 
 /**
- * Signing up and into a workspace, end to end against a migrated database. Also
+ * Signing up and into a workspace, end to end against SQLite. Also
  * the only check that our Drizzle schema matches the one better-auth expects.
  */
 
@@ -57,7 +57,7 @@ afterAll(async () => {
 async function appWith(
 	policy: { SIGNUP_MODE: Accounts.SignUpMode; REQUIRE_EMAIL_VERIFICATION: "true" | "false" },
 	sent: Email.Message[],
-	databaseUrl = process.env.DATABASE_URL ?? "",
+	infrastructure = testInfrastructure,
 ) {
 	const bus = EventBus.inProcess();
 	const runtime = ManagedRuntime.make(
@@ -89,12 +89,11 @@ async function appWith(
 			// What streams read their events from.
 			Layer.provide(EventStore.layer),
 			Layer.provide(Layer.succeed(EventBus.Service, bus)),
-			Layer.provide(testInfrastructure),
+			Layer.provide(infrastructure),
 			Layer.provide(
 				ConfigProvider.layer(
 					ConfigProvider.fromEnv({
 						env: {
-							DATABASE_URL: databaseUrl,
 							PUBLIC_URL: "http://localhost:3000",
 							WEB_APP_URL: ORIGIN,
 							BETTER_AUTH_SECRET: "test-secret-not-used-anywhere-else",
@@ -141,6 +140,14 @@ function sessionCookieOf(response: Response): string | undefined {
 		.getSetCookie()
 		.map((cookie) => cookie.split(";", 1)[0])
 		.find((cookie) => cookie?.startsWith("better-auth.session_token="));
+}
+
+/** Every cookie a response set, the session's cached copy included, as a later request sends them back. */
+function everyCookieOf(response: Response): string {
+	return response.headers
+		.getSetCookie()
+		.map((cookie) => cookie.split(";", 1)[0])
+		.join("; ");
 }
 
 function post(app: App, path: string, body: unknown, token?: string) {
@@ -202,15 +209,11 @@ async function verifyEmail(app: App, sent: Email.Message[], email: string): Prom
 }
 
 it("allows the first sign-up on a closed server and keeps the user after their last membership", async () => {
-	const template = inject("testDatabaseTemplateUrl");
-	if (!template) throw new Error("Expected a test database template");
-	const database = await copyTestDatabase(template, "first_user");
-	closers.push(database.drop);
 	const sent: Email.Message[] = [];
 	const app = await appWith(
 		{ SIGNUP_MODE: "closed", REQUIRE_EMAIL_VERIFICATION: "false" },
 		sent,
-		database.url,
+		Layer.merge(testInfrastructure, testDatabaseLayer),
 	);
 	const profile = async (cookie: string) => {
 		const response = await app.request(`${API_BASE_PATH}/me`, { headers: { cookie } });
@@ -397,6 +400,30 @@ describe("accounts", () => {
 
 	it("rejects a token it never issued", async () => {
 		expect((await me("not-a-real-token")).status).toBe(401);
+	});
+
+	it("refuses a session revoked elsewhere, though its cached copy has not expired", async () => {
+		const email = `revoked-${crypto.randomUUID().slice(0, 8)}@example.com`;
+		const revoked = everyCookieOf(await signUpAt(app, "Rosa", email));
+		const other = await post(app, "/auth/sign-in/email", {
+			email,
+			password: "correct-horse-battery",
+		});
+		expect(revoked).toContain("better-auth.session_data=");
+
+		const revokedElsewhere = await post(
+			app,
+			"/auth/revoke-other-sessions",
+			{},
+			sessionCookieOf(other),
+		);
+
+		expect(revokedElsewhere.status).toBe(200);
+		expect((await me(revoked)).status).toBe(401);
+		const listed = await app.request(`${API_BASE_PATH}/auth/list-sessions`, {
+			headers: { cookie: revoked },
+		});
+		expect(listed.status).toBe(404);
 	});
 });
 

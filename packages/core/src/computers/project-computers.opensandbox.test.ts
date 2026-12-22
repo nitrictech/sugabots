@@ -5,7 +5,7 @@ import { eq } from "drizzle-orm";
 import { Effect, Layer, Redacted } from "effect";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { computer, workspace } from "../database/schema.ts";
-import { closeDatabase, onDatabase, runOnPostgres } from "../database/testing.ts";
+import { closeDatabase, onDatabase, runOnDatabase } from "../database/testing.ts";
 import { createWorkspaceFixture } from "../database/workspace.test-support.ts";
 import { Ids } from "../ids/ids.ts";
 import { ComputerProviderStore } from "./computer-provider-store.ts";
@@ -25,12 +25,12 @@ import { localComputerEgress, recordingIds, removeWorkVolumes } from "./testing.
  * Docker, which they stop containers through, as a host shutting down would.
  */
 const env = process.env;
-const configured = env.DATABASE_URL && env.OPENSANDBOX_URL && env.OPENSANDBOX_API_KEY;
+const configured = env.OPENSANDBOX_URL && env.OPENSANDBOX_API_KEY;
 const SLOW = 180_000;
 const IMAGE = "debian:bookworm-slim";
 const HOLDER: ProjectComputers.Holder = { kind: "turn", id: "turn-under-test" };
 
-describe.skipIf(!configured)("bots' computers, against Postgres and OpenSandbox", () => {
+describe.skipIf(!configured)("bots' computers, against OpenSandbox", () => {
 	const access: Computers.OpenSandboxAccess = {
 		provider: "opensandbox",
 		baseUrl: env.OPENSANDBOX_URL ?? "",
@@ -81,7 +81,7 @@ describe.skipIf(!configured)("bots' computers, against Postgres and OpenSandbox"
 			secondProviderUrl,
 			"OPENSANDBOX_URL must be a localhost address, so the second provider can be the same server by another name",
 		).not.toBe(access.baseUrl);
-		[projectComputers, providers] = await runOnPostgres(
+		[projectComputers, providers] = await runOnDatabase(
 			Effect.all([ProjectComputers.Service, ComputerProviderStore.Service]).pipe(
 				Effect.provide(
 					Layer.merge(
@@ -148,7 +148,7 @@ describe.skipIf(!configured)("bots' computers, against Postgres and OpenSandbox"
 
 	/** An OpenSandbox provider for the project's workspace at `serverUrl`, enabled, which disables any other. */
 	const addProvider = (serverUrl = access.baseUrl) =>
-		runOnPostgres(
+		runOnDatabase(
 			providers.create(theProject.workspaceId, {
 				createdById: ownerId,
 				provider: {
@@ -160,13 +160,13 @@ describe.skipIf(!configured)("bots' computers, against Postgres and OpenSandbox"
 		);
 
 	const enabledProvider = async () => {
-		const provider = await runOnPostgres(providers.enabled(theProject.workspaceId));
+		const provider = await runOnDatabase(providers.enabled(theProject.workspaceId));
 		if (!provider) throw new Error("no enabled provider");
 		return provider;
 	};
 
 	const open = async () =>
-		runOnPostgres(projectComputers.open(theProject, await enabledProvider(), HOLDER));
+		runOnDatabase(projectComputers.open(theProject, await enabledProvider(), HOLDER));
 
 	const missing = async (id: Computers.ComputerId) =>
 		(await Effect.runPromiseExit(direct.open(id))).toString().includes("ComputerMissing");
@@ -195,7 +195,7 @@ describe.skipIf(!configured)("bots' computers, against Postgres and OpenSandbox"
 	};
 
 	const stateOfComputer = async () => {
-		const status = await runOnPostgres(
+		const status = await runOnDatabase(
 			projectComputers.status(theProject, await enabledProvider()),
 		);
 		return status.kind === "present" ? status.state : status.kind;
@@ -215,7 +215,7 @@ describe.skipIf(!configured)("bots' computers, against Postgres and OpenSandbox"
 		async () => {
 			const first = await open();
 			await writeWork(first.computer);
-			await runOnPostgres(projectComputers.release(HOLDER));
+			await runOnDatabase(projectComputers.release(HOLDER));
 			// OpenSandbox names the container after its own word for a computer.
 			execFileSync("docker", ["stop", `sandbox-${first.computer.id}`]);
 
@@ -229,7 +229,7 @@ describe.skipIf(!configured)("bots' computers, against Postgres and OpenSandbox"
 		SLOW,
 	);
 
-	const measuredDisk = () => runOnPostgres(projectComputers.diskOf(theProject));
+	const measuredDisk = () => runOnDatabase(projectComputers.diskOf(theProject));
 
 	it(
 		"measures a running computer's disk, and what each bot's home, the chats' folders and /tmp take of it",
@@ -246,7 +246,7 @@ describe.skipIf(!configured)("bots' computers, against Postgres and OpenSandbox"
 				].join(" && "),
 			);
 
-			await runOnPostgres(projectComputers.measureDisks);
+			await runOnDatabase(projectComputers.measureDisks);
 
 			const disk = await measuredDisk();
 			expect(disk?.usedBytes).toBeGreaterThan(0);
@@ -272,17 +272,17 @@ describe.skipIf(!configured)("bots' computers, against Postgres and OpenSandbox"
 				);
 			// open() holds a lease until release(HOLDER): the computer is in use.
 			await open();
-			await runOnPostgres(projectComputers.measureDisks);
+			await runOnDatabase(projectComputers.measureDisks);
 			await measuredAgo(60);
 
-			await runOnPostgres(projectComputers.measureDisks);
+			await runOnDatabase(projectComputers.measureDisks);
 			const whileInUse = (await measuredDisk())?.measuredAt;
 
-			await runOnPostgres(projectComputers.release(HOLDER));
+			await runOnDatabase(projectComputers.release(HOLDER));
 			await idleForAnHour();
 			await measuredAgo(30);
 			const beforeIdleSweep = (await measuredDisk())?.measuredAt;
-			await runOnPostgres(projectComputers.measureDisks);
+			await runOnDatabase(projectComputers.measureDisks);
 
 			expect(whileInUse?.getTime()).toBeGreaterThan(Date.now() - 60 * 1000);
 			expect((await measuredDisk())?.measuredAt).toEqual(beforeIdleSweep);
@@ -294,11 +294,11 @@ describe.skipIf(!configured)("bots' computers, against Postgres and OpenSandbox"
 		"leaves a sleeping computer asleep, with its last measurement",
 		async () => {
 			await open();
-			await runOnPostgres(projectComputers.measureDisks);
+			await runOnDatabase(projectComputers.measureDisks);
 			const before = await measuredDisk();
-			await runOnPostgres(projectComputers.release(HOLDER));
+			await runOnDatabase(projectComputers.release(HOLDER));
 			await idleForAnHour();
-			await runOnPostgres(sweepIdleComputers(projectComputers));
+			await runOnDatabase(sweepIdleComputers(projectComputers));
 			await onDatabase((db) =>
 				db
 					.update(computer)
@@ -306,7 +306,7 @@ describe.skipIf(!configured)("bots' computers, against Postgres and OpenSandbox"
 					.where(eq(computer.projectId, theProject.projectId)),
 			);
 
-			await runOnPostgres(projectComputers.measureDisks);
+			await runOnDatabase(projectComputers.measureDisks);
 
 			expect(await stateOfComputer()).toBe("asleep");
 			expect((await measuredDisk())?.usedBytes).toBe(before?.usedBytes);
@@ -319,9 +319,9 @@ describe.skipIf(!configured)("bots' computers, against Postgres and OpenSandbox"
 		async () => {
 			const first = await open();
 			await writeWork(first.computer);
-			await runOnPostgres(projectComputers.release(HOLDER));
+			await runOnDatabase(projectComputers.release(HOLDER));
 			const provider = await enabledProvider();
-			await runOnPostgres(
+			await runOnDatabase(
 				providers.update(theProject.workspaceId, provider.id, {
 					settings: {
 						builtIn: "opensandbox",
@@ -331,7 +331,7 @@ describe.skipIf(!configured)("bots' computers, against Postgres and OpenSandbox"
 				}),
 			);
 
-			await runOnPostgres(projectComputers.upgrade(theProject, await enabledProvider()));
+			await runOnDatabase(projectComputers.upgrade(theProject, await enabledProvider()));
 			const upgraded = await open();
 
 			expect(upgraded.computer.id).not.toBe(first.computer.id);
@@ -347,10 +347,10 @@ describe.skipIf(!configured)("bots' computers, against Postgres and OpenSandbox"
 		async () => {
 			const first = await open();
 			await writeWork(first.computer);
-			await runOnPostgres(projectComputers.release(HOLDER));
+			await runOnDatabase(projectComputers.release(HOLDER));
 			await addProvider(secondProviderUrl);
 
-			await runOnPostgres(projectComputers.upgrade(theProject, await enabledProvider()));
+			await runOnDatabase(projectComputers.upgrade(theProject, await enabledProvider()));
 			const upgraded = await open();
 
 			expect(upgraded.computer.id).not.toBe(first.computer.id);

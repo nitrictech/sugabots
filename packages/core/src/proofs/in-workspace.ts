@@ -50,9 +50,9 @@ export const proveInWorkspace = <P, W>(
 			db
 				.select({
 					role: membership.role,
-					botInWorkspace: sql<boolean>`${botId}::uuid is null or exists (
-						select 1 from ${bot} where ${bot.id} = ${botId}::uuid and ${bot.workspaceId} = ${workspace.id}
-					)`,
+					botInWorkspace: sql<boolean>`${botId} is null or exists (
+						select 1 from ${bot} where ${bot.id} = ${botId} and ${bot.workspaceId} = ${workspace.id}
+					)`.mapWith(Boolean),
 				})
 				.from(workspace)
 				.leftJoin(
@@ -60,7 +60,7 @@ export const proveInWorkspace = <P, W>(
 					and(
 						eq(membership.workspaceId, workspace.id),
 						eq(membership.leaving, false),
-						eq(membership.userId, sql`${userId ?? null}::uuid`),
+						eq(membership.userId, sql`${userId ?? null}`),
 					),
 				)
 				.where(and(eq(workspace.id, id), eq(workspace.deleting, false), contains))

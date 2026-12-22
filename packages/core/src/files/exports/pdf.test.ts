@@ -7,9 +7,9 @@ import { Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { getDocumentProxy, getMeta, getResolvedPDFJS } from "unpdf";
 import { describe, expect, it } from "vitest";
+import { testDrawing } from "./drawing.test-support.ts";
 import { type KeptBytes, keptImagesOf, writtenBy } from "./exports.test-support.ts";
 import { pdfFileOf } from "./pdf.ts";
-import { appFonts } from "./pdf-fonts.ts";
 import {
 	boxHtml,
 	bulletsSlide,
@@ -31,9 +31,6 @@ import {
  * colours and the fonts its text is in.
  */
 
-/** The app's fonts, read once for every PDF here, as the process reads them once for every deck. */
-const FONTS = appFonts();
-
 /**
  * The PDF of `content`, made at the start of 1970 by the test clock, given
  * those of `images` of the kinds it asks for, as a download reads them.
@@ -41,7 +38,7 @@ const FONTS = appFonts();
 const pdfOfContent = (content: Node, images = keptImages) => {
 	const { imageOf, imageBytes } = keptImagesOf(images, FILE.id);
 	return Effect.runPromise(
-		writtenBy((write) => pdfFileOf(FONTS, FILE, content, imageOf, imageBytes, write)).pipe(
+		writtenBy((write) => pdfFileOf(testDrawing, FILE, content, imageOf, imageBytes, write)).pipe(
 			Effect.provide(TestClock.layer()),
 		),
 	);
@@ -109,6 +106,10 @@ const translucentPng = (width: number, height: number) =>
 			pngChunk("tRNS", Buffer.from([0x80])),
 		],
 	});
+
+/** A flat RGB image, which PDFKit copies into the file without unpacking it. */
+const opaquePng = (width: number, height: number) =>
+	png(width, height, { colorType: 2, data: deflateSync(rowsOf(width * 3, height)) });
 
 /** A flat RGBA image. */
 const rgbaPng = (width: number, height: number) =>
@@ -335,7 +336,7 @@ describe("a document's PDF", () => {
 		const file = await Effect.runPromise(
 			writtenBy((write) =>
 				pdfFileOf(
-					FONTS,
+					testDrawing,
 					FILE,
 					content,
 					imageOf,
@@ -396,7 +397,7 @@ describe("a deck's PDF", () => {
 		const file = await Effect.runPromise(
 			writtenBy((write) =>
 				pdfFileOf(
-					FONTS,
+					testDrawing,
 					FILE,
 					deck,
 					(image, kinds) => {
@@ -589,19 +590,32 @@ describe("a deck's PDF", () => {
 		expect(pages).toEqual([expect.objectContaining({ size: [0, 0, 720, 405], text: "" })]);
 	});
 
-	it("draws an image with more pixels than may be unpacked to draw it as its words, and a screenshot as itself", async () => {
-		const [slide] = await pagesOf(
+	it("draws an image with more pixels than may be unpacked to draw it as its words, and a screenshot and an opaque photo as themselves", async () => {
+		const pages = await pagesOf(
 			await pdfWithImages(
-				bulletsSlide(
-					"Charts",
-					`<p>${imageHtml("A huge chart", keptImage("huge"))}</p><p>${imageHtml("A screenshot", keptImage("screen"))}</p>`,
-				),
-				{ huge: translucentPng(6000, 4200), screen: rgbaPng(1920, 1080) },
+				[
+					bulletsSlide(
+						"Charts",
+						`<p>${imageHtml("A huge chart", keptImage("huge"))}</p><p>${imageHtml("A screenshot", keptImage("screen"))}</p>`,
+					),
+					bulletsSlide(
+						"Shots",
+						`<p>${imageHtml("A Retina screenshot", keptImage("retina"))}</p><p>${imageHtml("A photo", keptImage("photo"))}</p>`,
+					),
+				].join(""),
+				{
+					huge: translucentPng(6000, 4200),
+					screen: rgbaPng(1920, 1080),
+					retina: rgbaPng(2880, 1800),
+					photo: opaquePng(6000, 4000),
+				},
 			),
 		);
 
-		expect(slide?.images).toBe(1);
-		expect(slide?.text).toBe("Charts A huge chart");
+		expect(pages.map(({ text, images }) => ({ text, images }))).toEqual([
+			{ text: "Charts A huge chart", images: 1 },
+			{ text: "Shots A Retina screenshot", images: 1 },
+		]);
 	});
 
 	it("draws a damaged image as its words, and the rest of the deck", async () => {

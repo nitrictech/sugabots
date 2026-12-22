@@ -4,7 +4,7 @@ import { noComputers } from "../computers/testing.ts";
 import type { RunEffect } from "../database/database.ts";
 import { EventBus } from "../database/events/bus.ts";
 import { EventOutbox } from "../database/events/outbox.ts";
-import { runOnPostgres, type TestInfrastructure } from "../database/testing.ts";
+import { runOnDatabase, type TestInfrastructure } from "../database/testing.ts";
 import { Notifications } from "../notifications/notifications.ts";
 import { unimplemented } from "../testing.ts";
 import { Lanes } from "../workflows/lanes.ts";
@@ -23,7 +23,7 @@ import { ChatWorkflows } from "./workflows.ts";
 const definitions = [...ChatWorkflows.definitions, turnWorkflowForTests];
 
 /**
- * A workflow engine for the Postgres cases. The workflows it starts only hold
+ * A workflow engine for the SQLite cases. The workflows it starts only hold
  * their lanes: a case runs their steps itself, and frees each lane as the
  * workflow's last step would.
  */
@@ -98,7 +98,7 @@ export const chatServicesLayerForTests = (
 export const chatServicesForTests = (
 	bus: Pick<EventBus.Interface, "publishCommitted">,
 	signals?: Turns.TurnSignals.Interface,
-	runOn: RunEffect<TestInfrastructure> = runOnPostgres,
+	runOn: RunEffect<TestInfrastructure> = runOnDatabase,
 ) => {
 	const services = chatServicesLayerForTests(bus, signals);
 	return runOn(Effect.context<Layer.Success<typeof services>>().pipe(Effect.provide(services)));

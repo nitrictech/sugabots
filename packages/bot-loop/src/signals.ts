@@ -38,6 +38,4 @@ export const make = Effect.gen(function* () {
 	});
 });
 
-export const layer = processLayer(
-	Layer.effect(Turns.TurnSignals.Service, Effect.map(make, Turns.TurnSignals.resentOnCommit)),
-);
+export const layer = processLayer(Layer.effect(Turns.TurnSignals.Service, make));

@@ -3,16 +3,25 @@ export * as EventStore from "./store.ts";
 import { createHash } from "node:crypto";
 import type { DurableEventType, EventStream, StreamEvent } from "@sugabots/contracts";
 import type { StreamCursor } from "@sugabots/contracts/operations/events";
-import { and, asc, gt, gte, inArray, lte, or, type SQL, sql } from "drizzle-orm";
-import { Context, Effect, Layer, Random } from "effect";
-import { processLayer, Tier } from "../../tiers.ts";
 import {
-	type Database,
-	type Executor,
-	type QueryFailure,
-	query,
-	transaction,
-} from "../database.ts";
+	and,
+	asc,
+	between,
+	count,
+	eq,
+	getTableName,
+	gt,
+	gte,
+	inArray,
+	lt,
+	lte,
+	max,
+	or,
+	sql,
+} from "drizzle-orm";
+import { Context, Effect, Layer } from "effect";
+import { processLayer, Tier } from "../../tiers.ts";
+import { type Database, query, transaction } from "../database.ts";
 import { CONTROL_EVENT_TYPES, event, eventRetention, isControlEvent } from "./sql.ts";
 
 /** Durable events that streams read after a disconnect and while following. */
@@ -52,7 +61,11 @@ export interface Interface {
 		signal?: AbortSignal,
 	): Promise<StoredOn[] | undefined>;
 
-	/** Drops events older than `before`. Returns how many went. */
+	/**
+	 * Drops the oldest events stored before `before`, at most
+	 * `PRUNE_BATCH_EVENTS` of them, and returns how many went. Removing the
+	 * whole batch means more expired events may remain for another call.
+	 */
 	prune(before: Date): Promise<number>;
 }
 
@@ -62,18 +75,12 @@ export class Service extends Context.Service<Service, Interface>()("@sugabots/co
 
 export const make: Effect.Effect<Interface, never, Database> = Effect.gen(function* () {
 	const context = yield* Effect.context<Database>();
-	const runPromise = Effect.runPromiseWith(context);
-	const run = <A>(
-		statement: (db: Executor) => Effect.Effect<A, QueryFailure>,
-		signal?: AbortSignal,
-	) => runPromise(query(statement), { signal });
+	const runPromise = <A>(effect: Effect.Effect<A, never, Database>, signal?: AbortSignal) =>
+		Effect.runPromiseWith(context)(effect, { signal });
+
 	const following: Interface["following"] = async (feeds, limit, signal) => {
 		if (feeds.length === 0) return [];
-		const rows = await run(
-			(db) => db.execute<EventRow>(selectFeedRows(db, feeds, limit), "objects"),
-			signal,
-		);
-		return rows.map(storedOn);
+		return runPromise(readFeeds(feeds, limit), signal);
 	};
 
 	return {
@@ -86,52 +93,27 @@ export const make: Effect.Effect<Interface, never, Database> = Effect.gen(functi
 
 		async latest(streams, signal) {
 			if (streams.length === 0) return new Map();
-			const wanted = sql`array[${sql.join(
-				streams.map((stream) => sql`${stream}`),
-				sql`, `,
-			)}]::text[]`;
-			const attempt = transaction(
-				Effect.gen(function* () {
-					// Writers can reserve sequence numbers before their events are visible.
-					// Take a fresh snapshot after locking every stream.
-					const [locks] = yield* query((db) =>
-						db.execute<{ acquired: boolean }>(
-							sql`select bool_and(pg_try_advisory_xact_lock_shared(hashtextextended(stream, 0))) as acquired
-								from (select distinct stream collate "C" as stream from unnest(${wanted}) as stream
-									order by stream) as ordered`,
-							"objects",
-						),
-					);
-					if (!locks?.acquired) return undefined;
-					return yield* query((db) =>
-						db.execute<{ stream: EventStream; seq: string | null; position: string }>(
-							sql`select stream,
-								(select max(${event.seq}) from ${event}
-									where ${event.stream} = wanted.stream and ${event.seq} >= (${retentionBoundary(sql`wanted.stream`)})) as seq,
-								(${sequencePosition}) as position
-							from (select distinct stream from unnest(${wanted}) as stream) as wanted`,
-							"objects",
-						),
-					);
-				}),
-			);
-			const rows = await runPromise(
-				Effect.gen(function* () {
-					while (true) {
-						const starts = yield* attempt;
-						if (starts !== undefined) return starts;
-						// The attempt has returned its connection and released any locks it took.
-						const retryAfterMillis = yield* Random.nextIntBetween(100, 250);
-						yield* Effect.sleep(retryAfterMillis);
-					}
-				}),
-				{ signal },
-			);
-			return new Map(
-				rows.map(({ stream, seq, position }) => [
-					stream,
-					seq === null ? buildEmptyCursor(stream, Number(position)) : Number(seq),
-				]),
+			// One transaction, so every stream starts from the same commit.
+			return runPromise(
+				transaction(
+					Effect.gen(function* () {
+						const position = yield* sequencePosition;
+						const starts = new Map<EventStream, StreamCursor>();
+						for (const stream of new Set(streams)) {
+							const boundary = yield* retentionBoundary(stream);
+							const [last] = yield* query((db) =>
+								db
+									.select({ seq: max(event.seq) })
+									.from(event)
+									.where(and(eq(event.stream, stream), gte(event.seq, boundary))),
+							);
+							const seq = last?.seq ?? null;
+							starts.set(stream, seq === null ? buildEmptyCursor(stream, position) : seq);
+						}
+						return starts;
+					}),
+				),
+				signal,
 			);
 		},
 
@@ -139,47 +121,23 @@ export const make: Effect.Effect<Interface, never, Database> = Effect.gen(functi
 			const feed =
 				"cursor" in page ? { stream: page.stream, since: afterCursor(page.cursor) } : page.feed;
 			if (!Number.isSafeInteger(feed.since)) return undefined;
-
-			const rows = await run((db) => {
-				const withinLimit =
-					"cursor" in page
-						? sql`not exists (${firstEventOverReplayLimit(db, feed, page.through)})`
-						: sql`true`;
-				const canReplay = sql`${feed.since} >= (${retentionBoundary(feed.stream)}) and ${validReplayPosition(page)} and ${withinLimit}`;
-				const batch = selectFeedRows(db, [feed], limit, page.through);
-				// Materialize the check once. LIMIT 0 keeps Postgres from reading
-				// any payloads when the cursor needs a reset.
-				return db.execute<Omit<EventRow, "seq"> & { can_replay: boolean; seq: string | null }>(
-					sql`with replay as materialized (select ${canReplay} as can_replay)
-						select can_replay, batch.* from replay
-						left join lateral (
-							select * from (${batch}) as selected
-							limit case when replay.can_replay then null else 0 end
-						) as batch on true order by batch.seq`,
-					"objects",
-				);
-			}, signal);
-			if (!rows[0]?.can_replay) return undefined;
-			return rows.flatMap(({ seq, ...row }) => (seq === null ? [] : [storedOn({ seq, ...row })]));
+			return runPromise(
+				transaction(
+					Effect.gen(function* () {
+						if (feed.since < (yield* retentionBoundary(feed.stream))) return undefined;
+						if (!(yield* isValidReplayPosition(page))) return undefined;
+						if ("cursor" in page && (yield* exceedsReplayLimit(feed, page.through))) {
+							return undefined;
+						}
+						return yield* readFeeds([feed], limit, page.through);
+					}),
+				),
+				signal,
+			);
 		},
 
 		async prune(before) {
-			const [row] = await run((db) =>
-				db.execute<{ removed: number }>(
-					sql`with deleted as (
-						delete from ${event} where ${event.createdAt} < ${before.toISOString()}::timestamptz
-						returning stream, seq
-					), saved as (
-						insert into ${eventRetention} (stream, pruned_through)
-						select stream, max(seq) from deleted group by stream order by stream collate "C"
-						on conflict (stream) do update
-						set pruned_through = greatest(${eventRetention}.pruned_through, excluded.pruned_through)
-					)
-					select count(*)::integer as removed from deleted`,
-					"objects",
-				),
-			);
-			return row?.removed ?? 0;
+			return runPromise(transaction(pruneBatch(before)));
 		},
 	};
 });
@@ -188,93 +146,193 @@ export const layer = processLayer(Layer.effect(Service, make));
 
 export const MAX_REPLAY_EVENTS = 5_000;
 
-const sequencePosition = sql`select case when is_called then last_value else 0 end from event_seq_seq`;
+/**
+ * The most events one prune removes. Storage runs one transaction at a time,
+ * so a backlog is cleared in pieces small enough not to hold up the requests
+ * waiting behind them.
+ */
+export const PRUNE_BATCH_EVENTS = 1_000;
 
-const retentionBoundary = (stream: EventStream | SQL) =>
-	sql`select coalesce((
-		select ${eventRetention.prunedThrough} from ${eventRetention}
-		where ${eventRetention.stream} = ${stream}
-	), 0)`;
-
-function validReplayPosition(page: ReplayPage) {
-	if ("feed" in page) return sql`true`;
-	const { stream, cursor } = page;
-	if (typeof cursor === "number") {
-		return sql`exists (
-			select 1 from ${event} where ${event.seq} = ${cursor} and ${event.stream} = ${stream}
-		)`;
-	}
-	const position = afterCursor(cursor);
-	if (cursor !== buildEmptyCursor(stream, position)) return sql`false`;
-	return sql`${position} <= (${sequencePosition}) and not exists (
-		select 1 from ${event} where ${event.stream} = ${stream}
-		and ${event.seq} between (${retentionBoundary(stream)}) and ${position}
-	)`;
-}
-
-const eventSelection = {
-	seq: event.seq,
-	stream: sql<EventStream>`${event.stream}`.as("stream"),
-	payload: event.payload,
-	// As epoch milliseconds, so reading it depends on no session's date format.
-	storedAtMillis: sql<string>`(extract(epoch from ${event.createdAt}) * 1000)::bigint`.as(
-		"stored_at_millis",
-	),
-};
-
-interface EventRow {
-	seq: string;
-	stream: EventStream;
-	payload: StreamEvent;
-	stored_at_millis: string;
-}
-
-function storedOn({ seq, stream, payload, stored_at_millis }: EventRow): StoredOn {
-	return { seq: Number(seq), stream, event: payload, storedAtMillis: Number(stored_at_millis) };
-}
-
-function firstEventOverReplayLimit(db: Executor, feed: Feed, through?: number) {
-	return db
-		.select({ seq: event.seq })
-		.from(event)
-		.where(
-			and(
-				inStream(feed.stream),
-				gt(event.seq, feed.since),
-				through === undefined ? undefined : lte(event.seq, through),
+/**
+ * Removes the oldest `PRUNE_BATCH_EVENTS` events stored before `before`,
+ * ordered by `created_at` then `seq` so every step walks
+ * `event_created_at_idx`, and moves each stream's retention boundary past the
+ * newest event it lost.
+ */
+const pruneBatch = (before: Date) =>
+	Effect.gen(function* () {
+		const expired = lt(event.createdAt, before);
+		const [last] = yield* query((db) =>
+			db
+				.select({ createdAt: event.createdAt, seq: event.seq })
+				.from(event)
+				.where(expired)
+				.orderBy(asc(event.createdAt), asc(event.seq))
+				.limit(1)
+				.offset(PRUNE_BATCH_EVENTS - 1),
+		);
+		// Without a last row, fewer than a batch have expired and all of them go.
+		// With one, the plain `lte` alone sets the index range: given beside the
+		// cutoff, SQLite may take the cutoff's wider range instead.
+		const batch =
+			last === undefined
+				? expired
+				: and(
+						lte(event.createdAt, last.createdAt),
+						sql`(${event.createdAt}, ${event.seq}) <= (${last.createdAt.getTime()}, ${last.seq})`,
+					);
+		const [counted] = yield* query((db) =>
+			db.select({ removed: count() }).from(event).where(batch),
+		);
+		const removed = counted?.removed ?? 0;
+		if (removed === 0) return 0;
+		// The `where` keeps SQLite from reading `on conflict` as part of the select.
+		// The unary `+` stops SQLite grouping by walking every stream's index
+		// instead of reading only the batch.
+		yield* query((db) =>
+			db.run(
+				sql`insert into ${eventRetention} ("stream", "pruned_through")
+					select ${event.stream}, max(${event.seq}) from ${event}
+					where ${batch}
+					group by +${event.stream}
+					on conflict ("stream") do update
+					set "pruned_through" = max("pruned_through", excluded."pruned_through")`,
 			),
-		)
-		.orderBy(asc(event.stream), asc(event.seq))
-		.offset(MAX_REPLAY_EVENTS)
-		.limit(1);
-}
-
-function inStream(stream: EventStream) {
-	// Keep stream in the index order. An equality would let Postgres
-	// drop it from ORDER BY and scan the global sequence index.
-	return and(gte(event.stream, stream), lte(event.stream, stream));
-}
-
-function selectFeedRows(db: Executor, feeds: readonly Feed[], limit: number, through?: number) {
-	// Overlapping feeds on the same stream must still return each event once.
-	const batches = [...Map.groupBy(feeds, (feed) => feed.stream)].map(([stream, sameStream]) => {
-		const batch = db
-			.select(eventSelection)
-			.from(event)
-			.where(
-				and(
-					inStream(stream),
-					through === undefined ? undefined : lte(event.seq, through),
-					or(...sameStream.map(matchesFeed)),
-				),
-			)
-			.orderBy(asc(event.stream), asc(event.seq))
-			.limit(limit);
-		return sql`(${batch})`;
+		);
+		yield* query((db) => db.delete(event).where(batch));
+		return removed;
 	});
-	const combined = sql.join(batches, sql` union all `);
-	return batches.length === 1 ? combined : sql`${combined} order by seq limit ${limit}`;
+
+/**
+ * The last `seq` handed out, which AUTOINCREMENT keeps in `sqlite_sequence`
+ * and never hands out again, even once its row is pruned.
+ */
+const sequencePosition = Effect.map(
+	query((db) =>
+		db.all<{ position: number }>(
+			sql`select "seq" as position from sqlite_sequence where "name" = ${getTableName(event)}`,
+		),
+	),
+	([row]) => Number(row?.position ?? 0),
+);
+
+const retentionBoundary = (stream: EventStream) =>
+	Effect.map(
+		query((db) =>
+			db
+				.select({ prunedThrough: eventRetention.prunedThrough })
+				.from(eventRetention)
+				.where(eq(eventRetention.stream, stream)),
+		),
+		([row]) => row?.prunedThrough ?? 0,
+	);
+
+const hasEventOn = (stream: EventStream, seq: number) =>
+	Effect.map(
+		query((db) =>
+			db
+				.select({ seq: event.seq })
+				.from(event)
+				.where(and(eq(event.seq, seq), eq(event.stream, stream)))
+				.limit(1),
+		),
+		(rows) => rows.length > 0,
+	);
+
+const isValidReplayPosition = (page: ReplayPage) =>
+	Effect.gen(function* () {
+		if ("feed" in page) return true;
+		const { stream, cursor } = page;
+		if (typeof cursor === "number") return yield* hasEventOn(stream, cursor);
+		const position = afterCursor(cursor);
+		if (cursor !== buildEmptyCursor(stream, position)) return false;
+		if (position > (yield* sequencePosition)) return false;
+		const boundary = yield* retentionBoundary(stream);
+		const retained = yield* query((db) =>
+			db
+				.select({ seq: event.seq })
+				.from(event)
+				.where(and(eq(event.stream, stream), between(event.seq, boundary, position)))
+				.limit(1),
+		);
+		return retained.length === 0;
+	});
+
+const exceedsReplayLimit = (feed: Feed, through: number | undefined) =>
+	Effect.map(
+		query((db) =>
+			db
+				.select({ seq: event.seq })
+				.from(event)
+				.where(
+					and(
+						eq(event.stream, feed.stream),
+						gt(event.seq, feed.since),
+						through === undefined ? undefined : lte(event.seq, through),
+					),
+				)
+				.orderBy(asc(event.seq))
+				.limit(1)
+				.offset(MAX_REPLAY_EVENTS),
+		),
+		(rows) => rows.length > 0,
+	);
+
+/**
+ * The first `limit` events on `feeds`, in `seq` order. Several streams are
+ * read in one transaction, so none of them sees a commit the others missed.
+ */
+function readFeeds(
+	feeds: readonly Feed[],
+	limit: number,
+	through?: number,
+): Effect.Effect<StoredOn[], never, Database> {
+	// Overlapping feeds on the same stream must still return each event once.
+	const streams = [...Map.groupBy(feeds, (feed) => feed.stream)];
+	const read = Effect.map(
+		Effect.forEach(streams, ([stream, sameStream]) =>
+			readStream(stream, sameStream, limit, through),
+		),
+		(batches) =>
+			batches
+				.flat()
+				.sort((first, second) => first.seq - second.seq)
+				.slice(0, limit),
+	);
+	return streams.length === 1 ? read : transaction(read);
 }
+
+const readStream = (
+	stream: EventStream,
+	feeds: readonly Feed[],
+	limit: number,
+	through: number | undefined,
+) =>
+	Effect.map(
+		query((db) =>
+			db
+				.select({ seq: event.seq, payload: event.payload, createdAt: event.createdAt })
+				.from(event)
+				.where(
+					and(
+						eq(event.stream, stream),
+						through === undefined ? undefined : lte(event.seq, through),
+						or(...feeds.map(matchesFeed)),
+					),
+				)
+				.orderBy(asc(event.seq))
+				.limit(limit),
+		),
+		(rows) =>
+			rows.map(
+				({ seq, payload, createdAt }): StoredOn => ({
+					seq,
+					stream,
+					event: payload,
+					storedAtMillis: createdAt.getTime(),
+				}),
+			),
+	);
 
 function matchesFeed({ since, types }: Feed) {
 	return and(gt(event.seq, since), typesInFeed(types));

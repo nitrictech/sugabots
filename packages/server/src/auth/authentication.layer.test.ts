@@ -1,3 +1,5 @@
+import type { DurableObjectStorage } from "@cloudflare/workers-types";
+import { SqliteClient } from "@effect/sql-sqlite-do";
 import { Accounts } from "@sugabots/core/accounts/accounts";
 import { EventOutbox } from "@sugabots/core/database/events/outbox";
 import { noDatabase } from "@sugabots/core/database/testing";
@@ -10,9 +12,15 @@ import { Authentication } from "./authentication.ts";
 
 /** Present in every case that expects to start: what is under test here is everything else. */
 const REQUIRED = {
-	DATABASE_URL: "postgres://localhost/never-connected",
 	BETTER_AUTH_SECRET: "s",
 };
+
+/** Durable Object storage that fails any use, since starting up must not query it. */
+const neverQueried = new Proxy({} as DurableObjectStorage, {
+	get: (_target, property) => {
+		throw new Error(`Starting up used the storage's ${String(property)}`);
+	},
+});
 const PRODUCTION = {
 	...REQUIRED,
 	NODE_ENV: "production",
@@ -28,6 +36,7 @@ async function startup(env: Record<string, string>) {
 				Authentication.layer.pipe(
 					Layer.provide([
 						noDatabase,
+						unimplemented(SqliteClient.SqliteClient, { config: { storage: neverQueried } }),
 						ServerSettings.layer,
 						Layer.succeed(Email.Service, Email.Service.of({ send: () => Effect.void })),
 						unimplemented(Accounts.Service, { requireEmailVerification: false }),

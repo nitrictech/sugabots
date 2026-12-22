@@ -52,7 +52,7 @@ const never = () => sql<boolean>`false`;
 const projectInWorkspace = (projectId: SQLWrapper, workspaceId: string) =>
 	sql<boolean>`exists (
 		select 1 from ${project} as reach_set_project
-		where reach_set_project.id = ${outerColumn(projectId)} and reach_set_project.workspace_id = ${workspaceId}::uuid
+		where reach_set_project.id = ${outerColumn(projectId)} and reach_set_project.workspace_id = ${workspaceId}
 	)`;
 
 /**
@@ -67,23 +67,23 @@ export const botReachesProject = (
 ) =>
 	sql<boolean>`exists (
 		select 1 from ${bot} as working_bot
-		where working_bot.id = ${outerColumn(botId)}::uuid
+		where working_bot.id = ${outerColumn(botId)}
 			and not ${botRemovalStarted(sql`working_bot.id`)}
 			and case when working_bot.visibility = 'personal'
-				then working_bot.created_by_id = ${askerId === null ? null : outerColumn(askerId)}::uuid
+				then working_bot.created_by_id = ${askerId === null ? null : outerColumn(askerId)}
 				else ${projectHasBot(projectId, sql`working_bot.id`)}
 			end
 	)`;
 
 /** SQL for "the bot `botId` names is the bot `ownBotId`, or one the project `projectId` has". */
 const ownOrProjectBot = (botId: SQLWrapper, ownBotId: string, projectId: string) =>
-	sql<boolean>`(${outerColumn(botId)} = ${ownBotId}::uuid or ${projectHasBot(projectId, botId)})`;
+	sql<boolean>`(${outerColumn(botId)} = ${ownBotId} or ${projectHasBot(projectId, botId)})`;
 
 const projectHasBot = (projectId: string | SQLWrapper, botId: string | SQLWrapper) =>
 	sql<boolean>`exists (
 		select 1 from ${projectBot} as reach_set_bot
-		where reach_set_bot.project_id = ${outerColumn(projectId)}::uuid
-			and reach_set_bot.bot_id = ${outerColumn(botId)}::uuid
+		where reach_set_bot.project_id = ${outerColumn(projectId)}
+			and reach_set_bot.bot_id = ${outerColumn(botId)}
 	)`;
 
 /** A bot's original project determines who can read its configuration. */
@@ -133,7 +133,7 @@ function currentPredicates(principal: Principal, projectIds?: readonly string[])
 			const withinBounds = (projectId: SQLWrapper) =>
 				bounds.kind !== "chat"
 					? among(projectId, projectIds ?? [bounds.project])
-					: sql<boolean>`(${outerColumn(projectId)} = ${bounds.project}::uuid and ${botReachesProject(projectId, principal.bot, asker)})`;
+					: sql<boolean>`(${outerColumn(projectId)} = ${bounds.project} and ${botReachesProject(projectId, principal.bot, asker)})`;
 			return {
 				reachesProject: (projectId: SQLWrapper) =>
 					sql<boolean>`(${withinBounds(projectId)} and ${reachesProjectFor(projectId, asker)})`,
@@ -149,11 +149,11 @@ function currentPredicates(principal: Principal, projectIds?: readonly string[])
 			const { project: runProject } = principal.bounds;
 			const runProjectIsActive = sql<boolean>`exists (
 				select 1 from ${project} as reach_set_run_project
-				where reach_set_run_project.id = ${runProject}::uuid
+				where reach_set_run_project.id = ${runProject}
 					and not reach_set_run_project.deleting
 			)`;
 			const reachesProject = (projectId: SQLWrapper) =>
-				sql<boolean>`(${outerColumn(projectId)} = ${runProject}::uuid
+				sql<boolean>`(${outerColumn(projectId)} = ${runProject}
 					and ${runProjectIsActive}
 					and ${botReachesProject(projectId, principal.bot, null)})`;
 			return {
@@ -180,7 +180,7 @@ function currentPredicates(principal: Principal, projectIds?: readonly string[])
 				reachesProject: never,
 				reachesChat: (chat: ChatColumns) =>
 					work.kind === "compaction"
-						? sql<boolean>`${outerColumn(chat.id)} = ${work.chat}::uuid`
+						? sql<boolean>`${outerColumn(chat.id)} = ${work.chat}`
 						: never(),
 				reachesBot: never,
 			};
@@ -203,23 +203,27 @@ export const proveReachSet = <P, W, X>(
 	const workspaceId = inWorkspace.workspace.value;
 	const predicates = predicatesOf(inWorkspace.principal.value, approved?.directAccess?.projectIds);
 	const inWorkspaceBot = (botId: SQLWrapper) =>
-		sql<boolean>`exists (select 1 from ${bot} as reach_set_workspace_bot where reach_set_workspace_bot.id = ${outerColumn(botId)} and reach_set_workspace_bot.workspace_id = ${workspaceId}::uuid)`;
+		sql<boolean>`exists (select 1 from ${bot} as reach_set_workspace_bot where reach_set_workspace_bot.id = ${outerColumn(botId)} and reach_set_workspace_bot.workspace_id = ${workspaceId})`;
 	return ReachSetProof.prove([inWorkspace.principal, inWorkspace.workspace], {
 		principal: inWorkspace.principal,
 		workspace: inWorkspace.workspace,
 		reachesProject: (projectId: SQLWrapper) =>
-			sql<boolean>`(${projectInWorkspace(projectId, workspaceId)} and ${predicates.reachesProject(projectId)})`,
+			sql<boolean>`(${projectInWorkspace(projectId, workspaceId)} and ${predicates.reachesProject(projectId)})`.mapWith(
+				Boolean,
+			),
 		reachesChat: (chat: ChatColumns) =>
-			sql<boolean>`(${projectInWorkspace(chat.projectId, workspaceId)} and ${predicates.reachesChat(chat)})`,
+			sql<boolean>`(${projectInWorkspace(chat.projectId, workspaceId)} and ${predicates.reachesChat(chat)})`.mapWith(
+				Boolean,
+			),
 		reachesBot: (botId: SQLWrapper) =>
-			sql<boolean>`(${inWorkspaceBot(botId)} and ${predicates.reachesBot(botId)})`,
+			sql<boolean>`(${inWorkspaceBot(botId)} and ${predicates.reachesBot(botId)})`.mapWith(Boolean),
 		hearsAboutBot: (botId: SQLWrapper) => {
 			const principal = inWorkspace.principal.value;
 			const hears =
 				principal._tag === "UserSession"
 					? reachedBotUntilDeletionFor(botId, principal.userId)
 					: predicates.reachesBot(botId);
-			return sql<boolean>`(${inWorkspaceBot(botId)} and ${hears})`;
+			return sql<boolean>`(${inWorkspaceBot(botId)} and ${hears})`.mapWith(Boolean);
 		},
 	});
 };

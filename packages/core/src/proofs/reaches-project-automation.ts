@@ -49,7 +49,7 @@ export const proveReachesProjectAutomation = <P, J, A>(
 			projectId,
 			false,
 			sql`exists (select 1 from ${automation}
-				where ${automation.id} = ${id}::uuid and ${automation.projectId} = ${project.id}
+				where ${automation.id} = ${id} and ${automation.projectId} = ${project.id}
 				and ${automation.workspaceId} = ${project.workspaceId} and ${automation.deletedAt} is null)`,
 		).pipe(Effect.mapError(() => hidden));
 		const target: ReachesProjectAutomation<P, J, A> = ReachesProjectAutomationProof.prove(

@@ -9,7 +9,7 @@ import {
 	toolAccessCountsOf,
 } from "@sugabots/contracts";
 import { and, asc, eq, getColumns, type SQL, sql } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
+import { alias } from "drizzle-orm/sqlite-core";
 import { Effect } from "effect";
 import { namedMemberColumns } from "../../chats/store/participants.ts";
 import { query } from "../../database/database.ts";
@@ -23,6 +23,7 @@ import {
 	projectBot,
 	user,
 } from "../../database/schema.ts";
+import { outerColumn } from "../../database/sql.ts";
 import type { Secrets } from "../../secrets/secrets.ts";
 import { membershipOf } from "../../workspaces/membership/member-reads.ts";
 import { configurationStatus } from "../tested-configuration.ts";
@@ -42,11 +43,11 @@ const { tools: _, ...columnsBesideTools } = getColumns(connector);
  * The server's tools without their descriptions, which can run to many
  * kilobytes each, in the order the server listed them.
  */
-const toolsWithoutDescriptions = sql<ToolHints[]>`coalesce(
-	(select jsonb_agg(listed.tool - 'description' order by listed.position)
-	from jsonb_array_elements(${connector.tools}) with ordinality as listed(tool, position)),
-	'[]'::jsonb
-)`;
+const toolsWithoutDescriptions =
+	sql<string>`(select json_group_array(json_remove(listed.value, '$.description') order by listed.key)
+	from json_each(${outerColumn(connector.tools)}) as listed)`.mapWith((text: string): ToolHints[] =>
+		JSON.parse(text),
+	);
 
 const listedRow = { ...columnsBesideTools, tools: toolsWithoutDescriptions };
 
@@ -117,7 +118,7 @@ export const restrictableConnectorsIn = (workspaceId: string, projectId: string)
 			.select({ id: connector.id, name: connector.name, enabled: connector.enabled })
 			.from(connector)
 			.where(and(eq(connector.workspaceId, workspaceId), eq(connector.projectId, projectId)))
-			.orderBy(asc(connector.createdAt)),
+			.orderBy(asc(connector.createdAt), sql`${connector}.rowid`),
 	).pipe(
 		Effect.map((rows): RestrictableConnector[] =>
 			rows.map((row) => ({ ...row, restricted: true })),
@@ -176,7 +177,7 @@ function listedRows(where: SQL | undefined) {
 			)
 			.leftJoin(signer, eq(signer.id, signerMembership.userId))
 			.where(where)
-			.orderBy(asc(connector.createdAt)),
+			.orderBy(asc(connector.createdAt), sql`${connector}.rowid`),
 	);
 }
 

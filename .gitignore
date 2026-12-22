@@ -8,9 +8,11 @@ coverage/
 !.env.example
 .temp/
 .claude/worktrees/
-# Files the filesystem blob store keeps, at .env.example's BLOB_STORE_FILESYSTEM_ROOT,
-# and wherever else a relative root puts them.
+# Local workerd state, file bytes, keys and Wrangler's private overrides.
 data/
+.dev.vars*
+.wrangler/
+.cloudflare/
 
 # Storybook writes this when a build or test run fails.
 debug-storybook.log

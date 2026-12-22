@@ -19,13 +19,12 @@ import {
 	fileVersion,
 	projectBot,
 	projectMember,
-	workspace,
 } from "../../database/schema.ts";
 import {
 	closeDatabase,
 	holdTransaction,
 	onDatabase,
-	runOnPostgres,
+	runOnDatabase,
 } from "../../database/testing.ts";
 import { versionKey } from "../../files/versions.ts";
 import { type CallOperation, servedOperations } from "../testing.ts";
@@ -34,7 +33,7 @@ import { type AsMember, asMember, signedIn } from "./testing.ts";
 type Request = InputOf<"chats.startProjectChat">;
 
 /** Requests to Finance, where Fig may use Stripe and the computer, and Ledger, the default bot, may not. */
-describe.skipIf(!process.env.DATABASE_URL)("sending a reviewed request to a project", () => {
+describe("sending a reviewed request to a project", () => {
 	let call: CallOperation;
 	let workspaceId: string;
 	let finance: string;
@@ -101,7 +100,7 @@ describe.skipIf(!process.env.DATABASE_URL)("sending a reviewed request to a proj
 		const [version] = await onDatabase((db) =>
 			db.select({ id: fileVersion.id }).from(fileVersion).where(eq(fileVersion.fileId, fileId)),
 		);
-		await runOnPostgres(
+		await runOnDatabase(
 			Effect.flatMap(BlobStore.Service, (blobs) =>
 				blobs.put(versionKey(fileId, version?.id ?? ""), {
 					stream: Stream.succeed(new TextEncoder().encode(`# Forecast\n\n![Chart](${address})`)),
@@ -169,24 +168,16 @@ describe.skipIf(!process.env.DATABASE_URL)("sending a reviewed request to a proj
 		expect(await inFinance()).toEqual(before);
 	});
 
-	/** Takes the member out of a project as removing them does, under the workspace's lock. */
-	const leave = (projectId: string) =>
-		query((db) =>
-			Effect.andThen(
-				db
-					.select({ id: workspace.id })
-					.from(workspace)
-					.where(eq(workspace.id, workspaceId))
-					.for("no key update"),
-				db.delete(projectMember).where(eq(projectMember.projectId, projectId)),
-			),
-		);
-
 	it.each([
 		{
 			taken: "the member's place in a file's project",
 			refusal: "ResourceHidden",
-			take: (source: string) => leave(source),
+			take: (source: string) =>
+				query((db) =>
+					db
+						.delete(projectMember)
+						.where(and(eq(projectMember.projectId, source), eq(projectMember.memberId, memberId))),
+				),
 		},
 		{
 			taken: "the bot's connector",

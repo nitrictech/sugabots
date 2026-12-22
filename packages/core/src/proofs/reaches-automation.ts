@@ -28,14 +28,14 @@ export const proveReachesAutomation = <P, W, A>(
 		const source = acting._tag === "WebhookCall" ? acting.source : undefined;
 		if (source && (source.kind !== "trigger" || source.automation !== id)) return yield* hidden;
 		const reachedProject = source
-			? sql`${automation.projectId} = ${source.project}::uuid`
+			? sql`${automation.projectId} = ${source.project}`
 			: projectReachPredicate(acting, automation.projectId);
 		const inWorkspace = yield* proveInWorkspace(
 			principal,
 			workspaceId,
 			sql`exists (
 				select 1 from ${automation}
-				where ${automation.id} = ${id}::uuid and ${automation.workspaceId} = ${workspace.id}
+				where ${automation.id} = ${id} and ${automation.workspaceId} = ${workspace.id}
 					and ${automation.deletedAt} is null and ${reachedProject}
 			)`,
 		).pipe(Effect.mapError(() => hidden));

@@ -1,5 +1,5 @@
 import { NotInWorkspace } from "@sugabots/contracts/errors/projects";
-import { alias } from "drizzle-orm/pg-core";
+import { alias } from "drizzle-orm/sqlite-core";
 
 export {
 	BotGone,
@@ -29,7 +29,7 @@ import {
 	SystemBotMissing,
 } from "@sugabots/contracts/errors/bots";
 import { and, asc, eq, isNotNull, isNull, ne, not, notExists, type SQL, sql } from "drizzle-orm";
-import { Context, Effect, Layer } from "effect";
+import { Array as Arr, Context, Effect, Layer } from "effect";
 import {
 	type QueryFailure,
 	query,
@@ -40,9 +40,11 @@ import {
 } from "../../database/database.ts";
 import { violatedUniqueConstraint } from "../../database/errors.ts";
 import { bot, botManager, botManagerChange, membership, project } from "../../database/schema.ts";
+import { nowMs } from "../../database/sql.ts";
 import { botRemovalStarted, roleIn } from "../../proofs/facts.ts";
 import { hasWorkspaceAccess } from "../../providers/model-providers/model-provider-store.ts";
 import { processLayer, Tier } from "../../tiers.ts";
+import { availableHandle } from "../handles.ts";
 import { membershipOf } from "../membership/member-reads.ts";
 import { type MemberFacingBotRow, memberFacingBotRow } from "./bot.ts";
 import { INTERVIEW_PROMPT } from "./interview-prompt.ts";
@@ -158,8 +160,13 @@ export const make = Effect.gen(function* () {
 										workspaceId,
 										createdById,
 										name: input.name,
-										// The trigger numbers a generated handle, but refuses a taken explicit one.
-										handle: input.handle ?? sql`default`,
+										handle:
+											input.handle ??
+											availableHandle(
+												workspaceId,
+												handle,
+												input.visibility === "personal" ? createdById : undefined,
+											),
 										description: input.description ?? null,
 										color: input.color ?? colorFromText(input.name),
 										eyes: input.eyes ?? "pill",
@@ -210,6 +217,10 @@ export const make = Effect.gen(function* () {
 									.update(bot)
 									.set({
 										...changes,
+										handleSince:
+											changes.handle === undefined
+												? undefined
+												: sql`case when ${bot.handle} <> ${changes.handle} then ${nowMs} else ${bot.handleSince} end`,
 										...(publishBy && { visibility: "public" as const }),
 										accessRevision: accessRevisionAfter(changes),
 									})
@@ -403,6 +414,9 @@ export const botsNeedingManager = (
 	);
 };
 
+/** A Manager change binds four of the hundred parameters per statement. */
+const MANAGER_CHANGES_PER_INSERT = 25;
+
 /** A workspace departure removes every assignment in that workspace. */
 export const removeManager = Effect.fn("BotStore.removeManager")(function* ({
 	workspaceId,
@@ -426,12 +440,13 @@ export const removeManager = Effect.fn("BotStore.removeManager")(function* ({
 			)
 			.returning({ botId: botManager.botId }),
 	);
-	if (!removed.length) return;
-	yield* query((db) =>
-		db
-			.insert(botManagerChange)
-			.values(removed.map((row) => ({ ...row, actorId, memberId, added: false }))),
-	);
+	for (const batch of Arr.chunksOf(removed, MANAGER_CHANGES_PER_INSERT)) {
+		yield* query((db) =>
+			db
+				.insert(botManagerChange)
+				.values(batch.map((row) => ({ ...row, actorId, memberId, added: false }))),
+		);
+	}
 });
 
 const insertManager = ({

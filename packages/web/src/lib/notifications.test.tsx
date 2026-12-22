@@ -2,6 +2,7 @@ import {
 	type NotificationContent,
 	type NotificationPreferences,
 	type NotificationSettings,
+	PRESENCE_LIFETIME_MS,
 	streamEvent,
 } from "@sugabots/contracts";
 import { Unauthorized } from "@sugabots/contracts/http";
@@ -16,6 +17,7 @@ import { client } from "@/client.test-support.ts";
 import {
 	useChangeNotificationPreferences,
 	useNotificationsInThisBrowser,
+	usePresence,
 } from "@/lib/notifications.ts";
 import { createQueryClient } from "@/lib/query.ts";
 import { SessionContext } from "@/lib/session.ts";
@@ -87,6 +89,44 @@ const inApp =
 	);
 
 const withQueries = inApp();
+
+it("renews presence while reading a chat and reports leaving it once", () => {
+	const report = client.api.notifications.reportPresence.mockReturnValue(Effect.void);
+	const focused = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+	vi.useFakeTimers();
+	try {
+		const hook = renderHook(() => usePresence(release));
+		act(() => {
+			vi.advanceTimersByTime(PRESENCE_LIFETIME_MS);
+		});
+		expect(report).not.toHaveBeenCalled();
+		focused.mockReturnValue(true);
+		act(() => {
+			window.dispatchEvent(new Event("focus"));
+		});
+		act(() => {
+			vi.advanceTimersByTime(PRESENCE_LIFETIME_MS / 3);
+		});
+		expect(report.mock.calls.map(([{ payload }]) => payload.chatId)).toEqual([release, release]);
+		focused.mockReturnValue(false);
+		act(() => {
+			window.dispatchEvent(new Event("blur"));
+		});
+		act(() => {
+			vi.advanceTimersByTime(2 * PRESENCE_LIFETIME_MS);
+		});
+		hook.unmount();
+		expect(report.mock.calls.map(([{ payload }]) => payload.chatId)).toEqual([
+			release,
+			release,
+			null,
+		]);
+	} finally {
+		vi.useRealTimers();
+		focused.mockRestore();
+		report.mockReset();
+	}
+});
 
 it("refreshes the approvals list on the member’s own stream", async () => {
 	const queries = createQueryClient();

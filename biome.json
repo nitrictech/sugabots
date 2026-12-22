@@ -12,7 +12,6 @@
 			"!**/node_modules",
 			"!**/*.svg",
 			"!docker/computer/theme",
-			"!packages/core/drizzle",
 			"!packages/web/.storybook/public/mockServiceWorker.js",
 			"!packages/website/src/routeTree.gen.ts",
 			"!packages/emoji/src/emoji.json",
@@ -538,8 +537,8 @@
 									{
 										"group": [
 											"node:*",
-											"pg",
-											"@effect/sql-pg",
+											"@effect/sql-sqlite-do",
+											"drizzle-orm/*",
 											"@effect/platform-node",
 											"**/database/**"
 										],
@@ -577,8 +576,8 @@
 									{
 										"group": [
 											"node:*",
-											"pg",
-											"@effect/sql-pg",
+											"@effect/sql-sqlite-do",
+											"drizzle-orm/*",
 											"@effect/platform-node",
 											"**/database/**"
 										],

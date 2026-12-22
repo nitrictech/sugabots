@@ -16,7 +16,7 @@ import {
 	connectorGrant,
 	projectBot,
 } from "../../../database/schema.ts";
-import { closeDatabase, onDatabase, runOnPostgres } from "../../../database/testing.ts";
+import { closeDatabase, onDatabase, runOnDatabase } from "../../../database/testing.ts";
 import { setOnInProject } from "../../../operations/connectors/set-on-in-project.ts";
 import { update } from "../../../operations/connectors/update.ts";
 import { ConnectorSignIn } from "../connector-sign-in.ts";
@@ -47,9 +47,9 @@ const BOT_LOGIN = "acme-sugabots[bot]";
 
 /**
  * A bot's GitHub app, installed on `acme`, which reaches
- * `acme/web` and `acme/infra`, against Postgres.
+ * `acme/web` and `acme/infra`, against the database.
  */
-describe.skipIf(!process.env.DATABASE_URL)("GitHub connectors, against Postgres", () => {
+describe("GitHub connectors", () => {
 	// Once set, GitHub has renamed `acme/web` to `acme/website`, keeping its id.
 	let renamed = false;
 	const listsRenamed: Route = ({ path }) =>
@@ -195,7 +195,7 @@ describe.skipIf(!process.env.DATABASE_URL)("GitHub connectors, against Postgres"
 
 	beforeAll(async () => {
 		setup = await gitHubSetupAt(github.fetch, "https://sugabots.example.com");
-		connectors = await runOnPostgres(
+		connectors = await runOnDatabase(
 			Effect.provide(
 				GitHubConnectors.Service,
 				GitHubConnectors.layer.pipe(Layer.provide(egressToGitHub(github.fetch))),
@@ -233,7 +233,7 @@ describe.skipIf(!process.env.DATABASE_URL)("GitHub connectors, against Postgres"
 		await onDatabase((db) =>
 			db.insert(projectBot).values({ workspaceId, projectId, botId, computerGranted: true }),
 		);
-		expect(await runOnPostgres(connectors.signInComputer(project))).toBeUndefined();
+		expect(await runOnDatabase(connectors.signInComputer(project))).toBeUndefined();
 		const [source] = await onDatabase((db) =>
 			db.select().from(connector).where(eq(connector.id, connectorId)),
 		);
@@ -243,8 +243,8 @@ describe.skipIf(!process.env.DATABASE_URL)("GitHub connectors, against Postgres"
 				.insert(connectorGrant)
 				.values({ projectId, botId, connectorId, addressRevision: source.addressRevision }),
 		);
-		expect(await runOnPostgres(connectors.signInComputer(project))).toBeDefined();
-		const savedProvider = await runOnPostgres(
+		expect(await runOnDatabase(connectors.signInComputer(project))).toBeDefined();
+		const savedProvider = await runOnDatabase(
 			Effect.flatMap(ComputerProviderStore.Service, (providers) =>
 				providers.create(workspaceId, {
 					createdById: adminId,
@@ -333,7 +333,7 @@ describe.skipIf(!process.env.DATABASE_URL)("GitHub connectors, against Postgres"
 			expect.objectContaining({ host: "github.com", pathPrefix: "/acme/" }),
 		];
 
-		await runOnPostgres(
+		await runOnDatabase(
 			Effect.gen(function* () {
 				const computers = yield* ProjectComputers.Service;
 				const tools = yield* ConnectorCatalog.Service;
@@ -422,11 +422,11 @@ describe.skipIf(!process.env.DATABASE_URL)("GitHub connectors, against Postgres"
 	});
 
 	it("signs the computer in to read only the connector's repositories, with git, as its account", async () => {
-		const connected = await runOnPostgres(connectors.forProject(project()));
+		const connected = await runOnDatabase(connectors.forProject(project()));
 		if (!connected) throw new Error("Not connected");
 		github.asked.length = 0;
 
-		const signedIn = await runOnPostgres(connected.computerSignIn());
+		const signedIn = await runOnDatabase(connected.computerSignIn());
 
 		expect(signedIn.credentials.map(({ host, pathPrefix }) => ({ host, pathPrefix }))).toEqual([
 			{ host: "github.com", pathPrefix: "/acme/" },
@@ -445,7 +445,7 @@ describe.skipIf(!process.env.DATABASE_URL)("GitHub connectors, against Postgres"
 	});
 
 	it("changes a pull request from a bot's own branch, and no one else's", async () => {
-		const connected = await runOnPostgres(connectors.forProject(project()));
+		const connected = await runOnDatabase(connectors.forProject(project()));
 		if (!connected) throw new Error("Not connected");
 		github.asked.length = 0;
 		const change = {
@@ -457,10 +457,10 @@ describe.skipIf(!process.env.DATABASE_URL)("GitHub connectors, against Postgres"
 			draft: false,
 		};
 
-		const updated = await runOnPostgres(connected.updatePullRequest({ ...change, number: 5 }));
+		const updated = await runOnDatabase(connected.updatePullRequest({ ...change, number: 5 }));
 		for (const number of [6, 7]) {
 			await expect(
-				runOnPostgres(connected.updatePullRequest({ ...change, number })),
+				runOnDatabase(connected.updatePullRequest({ ...change, number })),
 			).rejects.toMatchObject({ _tag: "NotBotPullRequest" });
 		}
 
@@ -480,7 +480,7 @@ describe.skipIf(!process.env.DATABASE_URL)("GitHub connectors, against Postgres"
 	});
 
 	it("labels and closes anyone's issue, but changes the words only of the app's own, and of a pull request only its labels and assignees", async () => {
-		const connected = await runOnPostgres(connectors.forProject(project()));
+		const connected = await runOnDatabase(connectors.forProject(project()));
 		if (!connected) throw new Error("Not connected");
 		github.asked.length = 0;
 		type Change = Parameters<Connected["updateIssue"]>[0];
@@ -494,7 +494,7 @@ describe.skipIf(!process.env.DATABASE_URL)("GitHub connectors, against Postgres"
 			assignees: undefined,
 		};
 		const update = (number: number, changed: Partial<Change>) =>
-			runOnPostgres(connected.updateIssue({ ...unchanged, ...changed, number }));
+			runOnDatabase(connected.updateIssue({ ...unchanged, ...changed, number }));
 
 		await update(21, { labels: ["bug"] });
 		await update(21, { state: "closed", closedReason: "duplicate" });
@@ -520,10 +520,10 @@ describe.skipIf(!process.env.DATABASE_URL)("GitHub connectors, against Postgres"
 	});
 
 	it("replies to a comment on code in its review thread, through the comment that starts it", async () => {
-		const connected = await runOnPostgres(connectors.forProject(project()));
+		const connected = await runOnDatabase(connectors.forProject(project()));
 		if (!connected) throw new Error("Not connected");
 
-		const replied = await runOnPostgres(
+		const replied = await runOnDatabase(
 			connected.replyToCodeComment({
 				repository: "acme/web",
 				number: 5,
@@ -539,10 +539,10 @@ describe.skipIf(!process.env.DATABASE_URL)("GitHub connectors, against Postgres"
 	});
 
 	it("reads a long issue's first and newest comments, saying some between were left out", async () => {
-		const connected = await runOnPostgres(connectors.forProject(project()));
+		const connected = await runOnDatabase(connectors.forProject(project()));
 		if (!connected) throw new Error("Not connected");
 
-		const read = await runOnPostgres(
+		const read = await runOnDatabase(
 			connected.read((http, token) =>
 				GitHubReads.getIssue(http, token, { repository: "acme/web", number: 23 }),
 			),
@@ -559,11 +559,11 @@ describe.skipIf(!process.env.DATABASE_URL)("GitHub connectors, against Postgres"
 	});
 
 	it("searches issues unless asked for pull requests, which GitHub requires it to say", async () => {
-		const connected = await runOnPostgres(connectors.forProject(project()));
+		const connected = await runOnDatabase(connectors.forProject(project()));
 		if (!connected) throw new Error("Not connected");
 		github.asked.length = 0;
 		const search = (query: string) =>
-			runOnPostgres(
+			runOnDatabase(
 				connected.read((http, token) =>
 					GitHubReads.searchIssues(http, token, { repository: "acme/web", query, page: 1 }),
 				),
@@ -582,12 +582,12 @@ describe.skipIf(!process.env.DATABASE_URL)("GitHub connectors, against Postgres"
 	});
 
 	it("tells a repository the installation no longer reaches apart from a permission it lacks", async () => {
-		const connected = await runOnPostgres(connectors.forProject(project()));
+		const connected = await runOnDatabase(connectors.forProject(project()));
 		if (!connected) throw new Error("Not connected");
 		lostRepositories = true;
 		try {
 			await expect(
-				runOnPostgres(
+				runOnDatabase(
 					connected.commentOnIssue({ repository: "acme/web", number: 21, body: "On it." }),
 				),
 			).rejects.toMatchObject({
@@ -600,18 +600,18 @@ describe.skipIf(!process.env.DATABASE_URL)("GitHub connectors, against Postgres"
 	});
 
 	it("edits and deletes the app's own comments, and no one else's", async () => {
-		const connected = await runOnPostgres(connectors.forProject(project()));
+		const connected = await runOnDatabase(connectors.forProject(project()));
 		if (!connected) throw new Error("Not connected");
 		github.asked.length = 0;
 		const comment = { repository: "acme/web", kind: "comment" as const };
 
-		await runOnPostgres(connected.editComment({ ...comment, commentId: 30, body: "Fixed." }));
-		await runOnPostgres(connected.deleteComment({ ...comment, commentId: 30 }));
+		await runOnDatabase(connected.editComment({ ...comment, commentId: 30, body: "Fixed." }));
+		await runOnDatabase(connected.deleteComment({ ...comment, commentId: 30 }));
 		await expect(
-			runOnPostgres(connected.editComment({ ...comment, commentId: 31, body: "Fixed." })),
+			runOnDatabase(connected.editComment({ ...comment, commentId: 31, body: "Fixed." })),
 		).rejects.toMatchObject({ _tag: "NotBotComment", author: "octocat" });
 		await expect(
-			runOnPostgres(connected.deleteComment({ ...comment, commentId: 31 })),
+			runOnDatabase(connected.deleteComment({ ...comment, commentId: 31 })),
 		).rejects.toMatchObject({ _tag: "NotBotComment" });
 
 		const changed = github.asked.filter(({ method }) => method === "PATCH" || method === "DELETE");
@@ -622,12 +622,12 @@ describe.skipIf(!process.env.DATABASE_URL)("GitHub connectors, against Postgres"
 	});
 
 	it("says what the app must be granted when its installation hasn't been", async () => {
-		const connected = await runOnPostgres(connectors.forProject(project()));
+		const connected = await runOnDatabase(connectors.forProject(project()));
 		if (!connected) throw new Error("Not connected");
 		grantsIssues = false;
 		try {
 			await expect(
-				runOnPostgres(
+				runOnDatabase(
 					connected.commentOnIssue({ repository: "acme/web", number: 21, body: "On it." }),
 				),
 			).rejects.toMatchObject({ _tag: "GitHubPermissionNotGranted", permissions: "Issues: write" });
@@ -637,11 +637,11 @@ describe.skipIf(!process.env.DATABASE_URL)("GitHub connectors, against Postgres"
 	});
 
 	it("reads the end of a job's log from where GitHub keeps it, without sending the token there", async () => {
-		const connected = await runOnPostgres(connectors.forProject(project()));
+		const connected = await runOnDatabase(connectors.forProject(project()));
 		if (!connected) throw new Error("Not connected");
 		github.asked.length = 0;
 
-		const read = await runOnPostgres(connected.jobLog({ repository: "acme/web", jobId: 9 }));
+		const read = await runOnDatabase(connected.jobLog({ repository: "acme/web", jobId: 9 }));
 
 		expect(read).toEqual({ truncated: false, log: "Run tests\nFAIL login.test.ts\n" });
 		const fromStorage = github.asked.find(({ path }) => path === "/logs/9");
@@ -649,10 +649,10 @@ describe.skipIf(!process.env.DATABASE_URL)("GitHub connectors, against Postgres"
 	});
 
 	it("gives only the end of a long job's log, in whole lines", async () => {
-		const connected = await runOnPostgres(connectors.forProject(project()));
+		const connected = await runOnDatabase(connectors.forProject(project()));
 		if (!connected) throw new Error("Not connected");
 
-		const read = await runOnPostgres(connected.jobLog({ repository: "acme/web", jobId: 10 }));
+		const read = await runOnDatabase(connected.jobLog({ repository: "acme/web", jobId: 10 }));
 
 		expect(read.truncated).toBe(true);
 		expect(read.log.length).toBeLessThanOrEqual(30_000);
@@ -662,7 +662,7 @@ describe.skipIf(!process.env.DATABASE_URL)("GitHub connectors, against Postgres"
 
 	it("adds a repository and removes one, each a change of the connector's configuration", async () => {
 		const { projectId, adminId } = fixture;
-		const connected = await runOnPostgres(connectors.forProject(project()));
+		const connected = await runOnDatabase(connectors.forProject(project()));
 
 		const added = await as(adminId)("gitHubConnectors.addRepository", {
 			projectId,
@@ -674,7 +674,7 @@ describe.skipIf(!process.env.DATABASE_URL)("GitHub connectors, against Postgres"
 			connectorId,
 			repository: "acme/web",
 		});
-		const after = await runOnPostgres(connectors.forProject(project()));
+		const after = await runOnDatabase(connectors.forProject(project()));
 
 		expect(added.repositories.map((one) => one.repository)).toEqual(["acme/infra", "acme/web"]);
 		expect(left.repositories.map((one) => one.repository)).toEqual(["acme/infra"]);
@@ -699,11 +699,11 @@ describe.skipIf(!process.env.DATABASE_URL)("GitHub connectors, against Postgres"
 				connectorId: renamedId,
 				repository: "acme/infra",
 			});
-			const connected = await runOnPostgres(
+			const connected = await runOnDatabase(
 				connectors.forProject({ workspaceId: renaming.workspaceId, projectId }),
 			);
 			github.asked.length = 0;
-			await runOnPostgres(connected?.readToken() ?? Effect.void);
+			await runOnDatabase(connected?.readToken() ?? Effect.void);
 
 			expect(listed.repositories.map((one) => one.repository)).toEqual([
 				"acme/infra",
@@ -762,10 +762,13 @@ describe.skipIf(!process.env.DATABASE_URL)("GitHub connectors, against Postgres"
 			`sha256=${createHmac("sha256", secret).update(body).digest("hex")}`;
 		/** A delivery to `to`, signed with `signature`, admitted by core's webhook authenticator and read. */
 		const deliver = (to: string, signature: string) =>
-			runOnPostgres(
+			runOnDatabase(
 				Effect.provide(WebhookAuthentication.Service, WebhookAuthentication.layer).pipe(
 					Effect.flatMap((webhooks) =>
-						webhooks.github(to, { headers: { "x-hub-signature-256": signature }, body }),
+						webhooks.github(to, {
+							headers: { "x-hub-signature-256": signature },
+							body: new TextEncoder().encode(body),
+						}),
 					),
 				),
 			).then((principal) =>

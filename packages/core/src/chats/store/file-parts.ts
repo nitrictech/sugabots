@@ -1,8 +1,9 @@
 import type { FilePart } from "@sugabots/contracts";
-import { asc, inArray } from "drizzle-orm";
+import { asc } from "drizzle-orm";
 import { Effect } from "effect";
 import type { Executor } from "../../database/database.ts";
 import { type ChatFileRow, chatFile } from "../../database/schema.ts";
+import { among } from "../../database/sql.ts";
 
 /**
  * Reading the files attached to messages back into the parts the API hands
@@ -38,7 +39,7 @@ export const loadFileParts = Effect.fn("FileParts.loadFileParts")(function* (
 			size: chatFile.size,
 		})
 		.from(chatFile)
-		.where(inArray(chatFile.messageId, [...messageIds]))
+		.where(among(chatFile.messageId, messageIds))
 		.orderBy(asc(chatFile.position));
 	for (const { messageId, ...row } of rows) {
 		if (messageId === null) continue;

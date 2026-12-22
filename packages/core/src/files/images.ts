@@ -231,13 +231,21 @@ export const make = Effect.gen(function* () {
 				Effect.gen(function* () {
 					const ids = fileImageIds({ fileId: (yield* liveFile(reach.file.value)).id, imageId });
 					if (!ids) return yield* new FileImageNotFound({ imageId });
-					const stored = yield* blobs
+					const stored = blobs
 						.get(imageKey(ids))
 						.pipe(Effect.catchTag("BlobNotFound", () => new FileImageNotFound({ imageId })));
+					const first = yield* stored;
+					// A store's stream reads its blob once, so each later run gets what is stored then.
+					let unread: typeof first.stream | undefined = first.stream;
+					const stream = Stream.suspend(() => {
+						const opened = unread ?? Stream.unwrap(Effect.map(stored, ({ stream }) => stream));
+						unread = undefined;
+						return opened;
+					});
 					return {
-						contentType: stored.contentType,
-						size: stored.size,
-						stream: stored.stream.pipe(
+						contentType: first.contentType,
+						size: first.size,
+						stream: stream.pipe(
 							Stream.catchTag("BlobNotFound", () =>
 								Stream.fail(new FileImageNotFound({ imageId })),
 							),

@@ -5,6 +5,7 @@ import {
 	type ProjectColor,
 	type ProjectVisibility,
 } from "@sugabots/contracts";
+import { ComputerUnavailable } from "@sugabots/contracts/errors/computers";
 import {
 	LastProjectManager,
 	LeadsProjects,
@@ -24,7 +25,6 @@ import {
 	seedProjectChat,
 } from "../../authentication/seed.test-support.ts";
 import { runningTurns } from "../../chats/turns/testing.ts";
-import { ProjectComputers } from "../../computers/project-computers.ts";
 import { recordingFirstComputer } from "../../computers/testing.ts";
 import { query } from "../../database/database.ts";
 import {
@@ -44,11 +44,11 @@ import {
 } from "../../database/schema.ts";
 import {
 	closeDatabase,
+	databasePromises,
 	holdTransaction,
 	onDatabase,
-	onPostgres,
 	type Promised,
-	runOnPostgres,
+	runOnDatabase,
 	waitUntilWaitingOnLocks,
 } from "../../database/testing.ts";
 import {
@@ -61,7 +61,7 @@ import type { UserSession } from "../../principal.ts";
 import { authenticators, principals } from "../../proofs/world.test-support.ts";
 import { ProjectStore } from "./project-store.ts";
 
-describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
+describe("projects", () => {
 	let repository: Promised<Pick<ProjectStore.Interface, "update" | "remove">>;
 	let callOperation: CallOperation;
 	let signIn: (memberId: string) => Promise<UserSession>;
@@ -77,10 +77,10 @@ describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
 	let otherLeadId: string;
 
 	beforeAll(async () => {
-		const { update, remove } = await runOnPostgres(
+		const { update, remove } = await runOnDatabase(
 			Effect.provide(ProjectStore.Service, ProjectStore.layer),
 		);
-		repository = onPostgres({ update, remove });
+		repository = databasePromises({ update, remove });
 		callOperation = await servedOperations();
 		const signedIn = principals(await authenticators());
 		signIn = (memberId) => signedIn.member(memberId);
@@ -816,7 +816,7 @@ describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
 					retryKey: crypto.randomUUID(),
 					message,
 				});
-				return runOnPostgres(runningTurns(chat.id));
+				return runOnDatabase(runningTurns(chat.id));
 			};
 			expect(await start("Hello team")).toEqual([]);
 			const scout = await aBot(adminId, "Scout");
@@ -1061,6 +1061,8 @@ describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
 				db.select({ id: computer.id }).from(computer).where(eq(computer.projectId, projectId)),
 			);
 
+		// The recording transaction commits before the waiting deletion can read.
+		// With no provider available to remove the computer, both records must stay.
 		it("keeps the project, and its computer's record", async () => {
 			const made = await create(adminId, { name: "Suga", slug: "suga" });
 			const recording = await recordingFirstComputerOf(made.id);
@@ -1069,8 +1071,13 @@ describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
 			await waitUntilWaitingOnLocks(1);
 			await recording.release();
 
-			await expect(removing).rejects.toBeInstanceOf(ProjectComputers.ComputerMadeMeanwhile);
+			await expect(removing).rejects.toBeInstanceOf(ComputerUnavailable);
 			expect(await computersOf(made.id)).toHaveLength(1);
+			expect(
+				await onDatabase((db) =>
+					db.select({ id: project.id }).from(project).where(eq(project.id, made.id)),
+				),
+			).toEqual([{ id: made.id }]);
 		});
 	});
 });

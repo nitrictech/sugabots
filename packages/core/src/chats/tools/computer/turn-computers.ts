@@ -37,7 +37,7 @@ import { type Failed, failed } from "../failed.ts";
 import { MAX_IMAGE_BYTES, shownImageType } from "../images.ts";
 import { unreadableFileRefusal } from "../unreadable-file.ts";
 import { type Copy, copyIntoComputer, safeFileName } from "./attachments.ts";
-import { execWithPreparedFolders, loadComputerPlace } from "./folders.ts";
+import { execWithPreparedFolders } from "./folders.ts";
 import {
 	type AttachToReply,
 	arrivalNote,
@@ -262,11 +262,7 @@ export const make = Effect.gen(function* () {
 						.open(project, checkedProvider, holder)
 						.pipe(
 							Effect.tap(({ computer }) =>
-								operation("forStep", loadComputerPlace(turn)).pipe(
-									Effect.flatMap((placeWithFolderMoves) =>
-										prepareFolders(computer, placeWithFolderMoves, checkedProvider.access.provider),
-									),
-								),
+								prepareFolders(computer, place, checkedProvider.access.provider),
 							),
 						),
 					{ signal: stepEnded },
@@ -559,7 +555,7 @@ function openAsApproved(
 	});
 }
 
-/** prepareFolders moves existing chat and bot folders into place on first use after an upgrade. */
+/** Makes the chat's folder and the bot's home on the computer, failing as unavailable if it can't. */
 function prepareFolders(computer: Computers.Computer, place: Place, provider: string) {
 	return execWithPreparedFolders(computer, place, DIRECTORY_COMMAND).pipe(
 		Effect.flatMap(({ exitCode, stderr }) =>

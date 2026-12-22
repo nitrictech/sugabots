@@ -8,7 +8,6 @@ import {
 	authenticationVersion,
 	type Delivery,
 	deliveryAuthentic,
-	verifyLegacyBearerSecret,
 } from "../chats/automations/webhook-auth.ts";
 import { query, serviceOperations } from "../database/database.ts";
 import { automation, automationTrigger, connector } from "../database/schema.ts";
@@ -52,7 +51,7 @@ interface GitHubDelivery {
 	/** By lower-case name. */
 	readonly headers: Readonly<Record<string, string | undefined>>;
 	/** The body exactly as sent, since its signature is over it. */
-	readonly body: string;
+	readonly body: Uint8Array;
 }
 
 export const make = Effect.gen(function* () {
@@ -70,13 +69,12 @@ export const make = Effect.gen(function* () {
 					automation: automation.id,
 					settings: automationTrigger.settings,
 					secret: automationTrigger.secretEncrypted,
-					legacyBearerSecretDigest: automationTrigger.legacyBearerSecretDigest,
 				})
 				.from(automationTrigger)
 				.innerJoin(automation, eq(automation.id, automationTrigger.automationId))
 				.where(
 					and(
-						eq(automationTrigger.id, triggerId),
+						eq(automationTrigger.id, triggerId.toLowerCase()),
 						eq(automationTrigger.kind, "webhook"),
 						isNull(automation.deletedAt),
 					),
@@ -91,31 +89,22 @@ export const make = Effect.gen(function* () {
 				Effect.gen(function* () {
 					const found = isUuid(triggerId) ? yield* webhookTrigger(triggerId) : undefined;
 					if (found?.settings.kind !== "webhook") return yield* new WebhookRefused();
-					const { secret, legacyBearerSecretDigest } = found;
-					const authentic =
-						secret !== null
-							? deliveryAuthentic(
-									found.settings.auth,
-									secrets.decrypt(secret),
-									delivery,
-									yield* DateTime.nowAsDate,
-								)
-							: legacyBearerSecretDigest === null ||
-								(yield* Effect.tryPromise({
-									try: () => verifyLegacyBearerSecret(legacyBearerSecretDigest, delivery.headers),
-									catch: () => new WebhookRefused(),
-								}));
-					if (!authentic) return yield* new WebhookRefused();
+					if (
+						found.secret !== null &&
+						!deliveryAuthentic(
+							found.settings.auth,
+							secrets.decrypt(found.secret),
+							delivery,
+							yield* DateTime.nowAsDate,
+						)
+					)
+						return yield* new WebhookRefused();
 					return authenticated.webhookCall({
 						workspace: found.workspace,
 						source: {
 							kind: "trigger",
 							trigger: found.trigger,
-							authenticationVersion: authenticationVersion(
-								found.settings.auth,
-								secret,
-								legacyBearerSecretDigest,
-							),
+							authenticationVersion: authenticationVersion(found.settings.auth, found.secret),
 							automation: found.automation,
 							project: found.project,
 						},
@@ -139,7 +128,7 @@ export const make = Effect.gen(function* () {
 									.from(connector)
 									.where(
 										and(
-											eq(connector.id, connectorId),
+											eq(connector.id, connectorId.toLowerCase()),
 											eq(connector.kind, "github"),
 											eq(connector.enabled, true),
 										),

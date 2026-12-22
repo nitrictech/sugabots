@@ -15,7 +15,7 @@ import {
 	type TurnStatus,
 	turn,
 } from "../database/schema.ts";
-import { closeDatabase, onDatabase, runOnPostgres } from "../database/testing.ts";
+import { closeDatabase, onDatabase, runOnDatabase } from "../database/testing.ts";
 import { Ids } from "../ids/ids.ts";
 import { defaultProjectOf } from "../workspaces/projects/project-reads.ts";
 import { measureDisk } from "./computer-disk.ts";
@@ -39,7 +39,7 @@ const freeDiskSpace = (
 	belowShare: number,
 ) => prepareDiskClearing(computer, workspaceId, belowShare).pipe(Effect.flatten);
 
-describe.skipIf(!env.DATABASE_URL)("what may be cleared from a computer, against Postgres", () => {
+describe("what may be cleared from a computer", () => {
 	let workspaceId: string;
 	let botId: string;
 	let memberId: string;
@@ -77,7 +77,7 @@ describe.skipIf(!env.DATABASE_URL)("what may be cleared from a computer, against
 					stderr: { text: "", truncated: false },
 				}),
 		};
-		const clearing = await runOnPostgres(freeDiskSpace(holdingPaths, workspaceId, ALWAYS_FULL));
+		const clearing = await runOnDatabase(freeDiskSpace(holdingPaths, workspaceId, ALWAYS_FULL));
 		return clearing.cleared;
 	};
 
@@ -142,7 +142,7 @@ describe.skipIf(!env.DATABASE_URL)("what may be cleared from a computer, against
 
 	/** An automation run in `state`, whose turn started at `startedAt`. */
 	async function anAutomationRun(state: RunState, startedAt: Date) {
-		const projectId = await runOnPostgres(defaultProjectOf(botId));
+		const projectId = await runOnDatabase(defaultProjectOf(botId));
 		const [defined] = await onDatabase((db) =>
 			db
 				.insert(automation)
@@ -344,26 +344,24 @@ describe.skipIf(!env.DATABASE_URL)("what may be cleared from a computer, against
 		const chatFolders = () => pathsUnder(Computers.CHATS_DIRECTORY);
 
 		it(
-			"measures and clears unvisited folders from both layouts",
+			"measures and clears unvisited chat folders and homes",
 			async () => {
-				const legacyChats = Computers.LEGACY_CHATS_DIRECTORY;
-				const legacyHomes = Computers.LEGACY_BOTS_DIRECTORY;
-				const folded = crypto.randomUUID();
+				const deleted = crypto.randomUUID();
 				const resolved = await aChat(true, at(60));
 				const open = await aChat(false, at(60));
 				const deletedBot = crypto.randomUUID();
 				await run(
 					[
 						`cd ${Computers.WORK_DIRECTORY}`,
-						`mkdir -p ${legacyChats}/${folded} ${legacyChats}/${resolved} ${legacyChats}/${open} chats/${resolved}`,
-						`mkdir -p ${legacyHomes}/${deletedBot} ${legacyHomes}/${botId}/.cache bots/${botId}`,
-						`head -c 2000000 /dev/zero > ${legacyChats}/${resolved}/clone`,
-						`head -c 3000000 /dev/zero > ${legacyHomes}/${botId}/.cache/download`,
+						`mkdir -p chats/${deleted} chats/${resolved} chats/${open}`,
+						`mkdir -p bots/${deletedBot} bots/${botId}/.cache`,
+						`head -c 2000000 /dev/zero > chats/${resolved}/clone`,
+						`head -c 3000000 /dev/zero > bots/${botId}/.cache/download`,
 						`head -c 1000000 /dev/zero > bots/${botId}/notes`,
 					].join(" && "),
 				);
 
-				const { folders } = await runOnPostgres(measureDisk(computer));
+				const { folders } = await runOnDatabase(measureDisk(computer));
 				expect
 					.soft(folders?.find(({ kind }) => kind === "chats")?.bytes)
 					.toBeGreaterThanOrEqual(2_000_000);
@@ -371,10 +369,8 @@ describe.skipIf(!env.DATABASE_URL)("what may be cleared from a computer, against
 				expect.soft(homes).toHaveLength(1);
 				expect.soft(homes?.[0]?.bytes).toBeGreaterThanOrEqual(4_000_000);
 
-				await runOnPostgres(freeDiskSpace(computer, workspaceId, ALWAYS_FULL));
-				expect.soft(await pathsUnder(legacyChats)).toEqual([`./${open}`]);
-				expect.soft(await chatFolders()).toEqual([]);
-				expect.soft(await pathsUnder(legacyHomes)).toEqual([`./${botId}`]);
+				await runOnDatabase(freeDiskSpace(computer, workspaceId, ALWAYS_FULL));
+				expect.soft(await chatFolders()).toEqual([`./${open}`]);
 				expect(await pathsUnder(Computers.BOTS_DIRECTORY)).toEqual([
 					`./${botId}`,
 					`./${botId}/notes`,
@@ -398,7 +394,7 @@ describe.skipIf(!env.DATABASE_URL)("what may be cleared from a computer, against
 					].join(" && "),
 				);
 
-				const clearing = await runOnPostgres(freeDiskSpace(computer, workspaceId, ALWAYS_FULL));
+				const clearing = await runOnDatabase(freeDiskSpace(computer, workspaceId, ALWAYS_FULL));
 
 				expect(clearing).toEqual({
 					cleared: [
@@ -428,7 +424,7 @@ describe.skipIf(!env.DATABASE_URL)("what may be cleared from a computer, against
 					].join(" && "),
 				);
 
-				const clearing = await runOnPostgres(freeDiskSpace(computer, workspaceId, ALWAYS_FULL));
+				const clearing = await runOnDatabase(freeDiskSpace(computer, workspaceId, ALWAYS_FULL));
 
 				expect(clearing).toEqual({
 					cleared: [
@@ -458,7 +454,7 @@ describe.skipIf(!env.DATABASE_URL)("what may be cleared from a computer, against
 				const ended = await anAutomationRun("completed", at(60));
 				await run(`mkdir -p ${Computers.CHATS_DIRECTORY}/${ended}/repo`);
 
-				const clearing = await runOnPostgres(freeDiskSpace(computer, workspaceId, NEVER_FULL));
+				const clearing = await runOnDatabase(freeDiskSpace(computer, workspaceId, NEVER_FULL));
 
 				expect(clearing).toEqual({ cleared: [], stoppedAtTimeout: false });
 				expect(await chatFolders()).toContain(`./${ended}/repo`);
@@ -473,7 +469,7 @@ describe.skipIf(!env.DATABASE_URL)("what may be cleared from a computer, against
 					`mkdir -p ${SET_ASIDE_DIRECTORY}/1/node_modules && touch ${SET_ASIDE_DIRECTORY}/1/node_modules/a && chmod 555 ${SET_ASIDE_DIRECTORY}/1/node_modules`,
 				);
 
-				const clearing = await runOnPostgres(freeDiskSpace(computer, workspaceId, NEVER_FULL));
+				const clearing = await runOnDatabase(freeDiskSpace(computer, workspaceId, NEVER_FULL));
 
 				expect(clearing).toEqual({ cleared: [], stoppedAtTimeout: false });
 				expect(await pathsUnder(SET_ASIDE_DIRECTORY)).toEqual([]);
@@ -493,9 +489,9 @@ describe.skipIf(!env.DATABASE_URL)("what may be cleared from a computer, against
 					].join(" && "),
 				);
 
-				const first = await runOnPostgres(freeDiskSpace(computer, workspaceId, ALWAYS_FULL));
+				const first = await runOnDatabase(freeDiskSpace(computer, workspaceId, ALWAYS_FULL));
 				const leftAfterFirst = (await chatFolders()).length;
-				const second = await runOnPostgres(freeDiskSpace(computer, workspaceId, ALWAYS_FULL));
+				const second = await runOnDatabase(freeDiskSpace(computer, workspaceId, ALWAYS_FULL));
 
 				expect(first.cleared.length).toBeGreaterThan(0);
 				expect(leftAfterFirst).toBe(BACKLOG - first.cleared.length);

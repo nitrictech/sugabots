@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { allowedHost, blockedHost, projectAllowedHost } from "../database/schema.ts";
-import { closeDatabase, onDatabase, runOnPostgres } from "../database/testing.ts";
+import { closeDatabase, onDatabase, runOnDatabase } from "../database/testing.ts";
 import {
 	addTestMemberships,
 	createTestUser,
@@ -16,8 +16,8 @@ const BLOCKS_HOSTS: Computers.Capabilities = {
 	blocksHosts: true,
 };
 
-/** What a project's computer may reach, from the workspace's lists and the project's own, against Postgres. */
-describe.skipIf(!process.env.DATABASE_URL)("allowed hosts, against Postgres", () => {
+/** What a project's computer may reach, from the workspace's lists and the project's own. */
+describe("allowed hosts", () => {
 	let workspaceId: string;
 	let builders: { workspaceId: string; projectId: string };
 	let research: { workspaceId: string; projectId: string };
@@ -46,10 +46,10 @@ describe.skipIf(!process.env.DATABASE_URL)("allowed hosts, against Postgres", ()
 		onDatabase((db) =>
 			db.insert(projectAllowedHost).values({ workspaceId, projectId: target.projectId, host }),
 		);
-	const block = (host: string) =>
-		onDatabase((db) => db.insert(blockedHost).values({ workspaceId, host }));
+	const block = (host: string, createdAt?: Date) =>
+		onDatabase((db) => db.insert(blockedHost).values({ workspaceId, host, createdAt }));
 	const allowedHostsFor = async (target: { workspaceId: string; projectId: string }) => {
-		const reach = await runOnPostgres(
+		const reach = await runOnDatabase(
 			reachOf(target, { networkMode: "allowed-hosts-only", capabilities: BLOCKS_HOSTS }),
 		);
 		return reach.kind === "allowed-hosts-only" ? reach.hosts : [];
@@ -110,7 +110,7 @@ describe.skipIf(!process.env.DATABASE_URL)("allowed hosts, against Postgres", ()
 	it("gives a project allowed hosts only the hosts allowed it", async () => {
 		await allowForProject(builders, "builders.example.com");
 
-		const reach = await runOnPostgres(
+		const reach = await runOnDatabase(
 			reachOf(builders, { networkMode: "allowed-hosts-only", capabilities: BLOCKS_HOSTS }),
 		);
 
@@ -122,10 +122,10 @@ describe.skipIf(!process.env.DATABASE_URL)("allowed hosts, against Postgres", ()
 
 	it("opens every host but the blocked ones, with a blocked host's subdomains", async () => {
 		await allowForProject(builders, "builders.example.com");
-		await block("pastebin.com");
-		await block("*.example.org");
+		await block("pastebin.com", new Date(1));
+		await block("*.example.org", new Date(2));
 
-		const reach = await runOnPostgres(
+		const reach = await runOnDatabase(
 			reachOf(builders, { networkMode: "open", capabilities: BLOCKS_HOSTS }),
 		);
 
@@ -138,7 +138,7 @@ describe.skipIf(!process.env.DATABASE_URL)("allowed hosts, against Postgres", ()
 	it("opens every host, blocked or not, at a provider that can't block hosts", async () => {
 		await block("pastebin.com");
 
-		const reach = await runOnPostgres(
+		const reach = await runOnDatabase(
 			reachOf(builders, {
 				networkMode: "open",
 				capabilities: { ...BLOCKS_HOSTS, blocksHosts: false },

@@ -16,8 +16,8 @@ import {
 	closeDatabase,
 	onDatabase,
 	type Promised,
-	runOnPostgres,
-	servedOnPostgres,
+	runOnDatabase,
+	servedOnDatabase,
 } from "../../database/testing.ts";
 import type { Principal, UserSession } from "../../principal.ts";
 import {
@@ -92,7 +92,7 @@ describe("the connectors operations, beyond who may call them", () => {
 		auth = await authenticators();
 		call = await servedOperations({ egress: localEgress });
 		as = principals(auth);
-		store = await servedOnPostgres(ConnectorStore.Service, ConnectorStore.layer);
+		store = await servedOnDatabase(ConnectorStore.Service, ConnectorStore.layer);
 		who = await everyKindOfPrincipal(world, as);
 	});
 
@@ -340,7 +340,7 @@ describe("the connectors operations, beyond who may call them", () => {
 				headers: {
 					"x-hub-signature-256": `sha256=${createHmac("sha256", WEBHOOK_SECRET).update(body).digest("hex")}`,
 				},
-				body,
+				body: new TextEncoder().encode(body),
 			});
 
 		it("starts a matching automation only for a delivery signed by its GitHub app", async () => {
@@ -351,7 +351,7 @@ describe("the connectors operations, beyond who may call them", () => {
 				db
 					.update(connector)
 					.set({
-						settings: sql`${connector.settings} || '{"repositories": [{"id": 1, "path": "acme/web"}]}'::jsonb`,
+						settings: sql`json_patch(${connector.settings}, '{"repositories": [{"id": 1, "path": "acme/web"}]}')`,
 					})
 					.where(eq(connector.id, connectorId)),
 			);
@@ -370,8 +370,8 @@ describe("the connectors operations, beyond who may call them", () => {
 			await call(who.admin, "chats.openAutomationFeed", { workspace: a.workspace, automationId });
 
 			const ksApp = await gitHubAppOf(a.otherProject);
-			const jsDelivery = await runOnPostgres(signedFor(connectorId));
-			const ksDelivery = await runOnPostgres(signedFor(ksApp));
+			const jsDelivery = await runOnDatabase(signedFor(connectorId));
+			const ksDelivery = await runOnDatabase(signedFor(ksApp));
 			const deliver = (principal: Principal) =>
 				operationOutcome(call, principal, "gitHubWebhooks.delivery", {
 					connectorId,

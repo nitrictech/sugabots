@@ -2,16 +2,15 @@ import { eq } from "drizzle-orm";
 import { Duration, Effect, type Layer } from "effect";
 import { TestClock } from "effect/testing";
 import { afterAll, describe, expect, it, onTestFinished } from "vitest";
-import { query } from "../database/database.ts";
 import { blobDeletion } from "../database/schema.ts";
-import { closeDatabase, holdTransaction, onDatabase, runOnPostgres } from "../database/testing.ts";
+import { closeDatabase, onDatabase, runOnDatabase } from "../database/testing.ts";
 import { unimplemented } from "../testing.ts";
 import { BlobStore } from "./blob-store.ts";
 import { BlobDeletions } from "./deletions.ts";
 
 afterAll(closeDatabase);
 
-describe.skipIf(!process.env.DATABASE_URL)("deleting queued blobs, against Postgres", () => {
+describe("sweeping queued blob deletions", () => {
 	/** A folder queued for deletion, as deleting what owns it queues it. */
 	const queueFolder = async () => {
 		const prefix = BlobStore.key("chats", crypto.randomUUID());
@@ -38,52 +37,57 @@ describe.skipIf(!process.env.DATABASE_URL)("deleting queued blobs, against Postg
 		});
 		return { layer, started: started.promise, release: () => released.resolve() };
 	};
-	const deleteQueuedWith = (store: Layer.Layer<BlobStore.Service>, now = Date.UTC(2026, 0, 1)) =>
-		runOnPostgres(
+	const sweepWith = (store: Layer.Layer<BlobStore.Service>, now = Date.UTC(2026, 0, 1)) =>
+		runOnDatabase(
 			TestClock.setTime(now).pipe(
-				Effect.andThen(BlobDeletions.deleteQueued),
+				Effect.andThen(BlobDeletions.sweep),
 				Effect.provide([store, TestClock.layer()]),
 			),
 		);
 
-	it("deletes a folder's blobs with its queue row unlocked, and forgets the row once they're gone", async () => {
+	it("deletes a due folder's blobs, and the blob under its key, then forgets its row", async () => {
 		const prefix = await queueFolder();
-		const store = storeHolding(prefix);
-		const working = deleteQueuedWith(store.layer);
-		try {
-			await Promise.race([
-				store.started,
-				working.then(() => {
-					throw new Error("The sweep did not start deleting the folder");
-				}),
-			]);
-			const lockingTheRow = holdTransaction(
-				query((db) =>
-					db
-						.select({ id: blobDeletion.id })
-						.from(blobDeletion)
-						.where(eq(blobDeletion.prefix, prefix))
-						.for("update", { noWait: true }),
-				),
-			);
-			try {
-				expect(await lockingTheRow.held).toHaveLength(1);
-			} finally {
-				await lockingTheRow.release().catch(() => undefined);
-			}
-		} finally {
-			store.release();
-			await working;
-		}
+		const deleted: string[] = [];
+		const store = unimplemented(BlobStore.Service, {
+			delete: (key) => Effect.sync(() => deleted.push(`delete ${key}`)),
+			deletePrefix: (key) => Effect.sync(() => deleted.push(`deletePrefix ${key}`)),
+		});
+
+		await sweepWith(store);
+
+		expect(deleted).toEqual(expect.arrayContaining([`delete ${prefix}`, `deletePrefix ${prefix}`]));
 		expect(await queued(prefix)).toEqual([]);
+	});
+
+	it("says when the next queued deletion is due, for the alarm to come back then", async () => {
+		const now = Date.UTC(2026, 0, 1);
+		const staged = await runOnDatabase(
+			TestClock.setTime(now).pipe(
+				Effect.andThen(BlobDeletions.stage(BlobStore.key("chats", crypto.randomUUID()))),
+				Effect.provide(TestClock.layer()),
+			),
+		);
+		const store = unimplemented(BlobStore.Service, {
+			delete: () => Effect.void,
+			deletePrefix: () => Effect.void,
+		});
+
+		const { nextDueAt } = await sweepWith(store, now);
+
+		expect(nextDueAt?.getTime()).toBeLessThanOrEqual(staged.dueAt.getTime());
+		expect(
+			await onDatabase((db) =>
+				db.select().from(blobDeletion).where(eq(blobDeletion.id, staged.deletionId)),
+			),
+		).toHaveLength(1);
 	});
 
 	it("takes over a folder only after its claim expires and leaves the new claim intact", async () => {
 		const prefix = await queueFolder();
 		const first = storeHolding(prefix);
-		const working = deleteQueuedWith(first.layer);
+		const working = sweepWith(first.layer);
 		const second = storeHolding(prefix);
-		let takingOver: Promise<void> | undefined;
+		let takingOver: Promise<unknown> | undefined;
 		try {
 			await Promise.race([
 				first.started,
@@ -91,7 +95,7 @@ describe.skipIf(!process.env.DATABASE_URL)("deleting queued blobs, against Postg
 					throw new Error("The sweep did not claim the folder");
 				}),
 			]);
-			takingOver = deleteQueuedWith(second.layer);
+			takingOver = sweepWith(second.layer);
 			expect(
 				await Promise.race([
 					second.started.then(() => "deleted"),
@@ -99,7 +103,7 @@ describe.skipIf(!process.env.DATABASE_URL)("deleting queued blobs, against Postg
 				]),
 			).toBe("skipped");
 
-			takingOver = deleteQueuedWith(
+			takingOver = sweepWith(
 				second.layer,
 				Date.UTC(2026, 0, 1) + Duration.toMillis(Duration.hours(1)),
 			);

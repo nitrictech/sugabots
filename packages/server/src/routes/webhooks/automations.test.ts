@@ -11,7 +11,7 @@ import {
 	seedWorkspace,
 } from "@sugabots/core/authentication/seed.test-support";
 import { WebhookAuthentication } from "@sugabots/core/authentication/webhook";
-import { closeDatabase, runOnPostgres } from "@sugabots/core/database/testing";
+import { closeDatabase, runOnDatabase } from "@sugabots/core/database/testing";
 import { Operations } from "@sugabots/core/operations/registry";
 import { Secrets } from "@sugabots/core/secrets/secrets";
 import { unimplemented } from "@sugabots/core/testing";
@@ -36,10 +36,10 @@ describe("Automation webhooks", () => {
 	let triggerId: string;
 
 	beforeAll(async () => {
-		authenticator = await runOnPostgres(
+		authenticator = await runOnDatabase(
 			Effect.provide(WebhookAuthentication.Service, WebhookAuthentication.layer),
 		);
-		const secrets = await runOnPostgres(Effect.service(Secrets.Service));
+		const secrets = await runOnDatabase(Effect.service(Secrets.Service));
 		const workspaceId = await seedWorkspace();
 		const lead = await seedBot(workspaceId);
 		const projectId = await seedProject(workspaceId, { leadBotId: lead.id });
@@ -95,8 +95,8 @@ describe("Automation webhooks", () => {
 
 	it("authenticates the call by its exact body, then starts its run for the webhook call it is", async () => {
 		const { app, authenticated, webhook } = webhookApp();
-		// Spacing a signature covers, which re-encoding the JSON would lose.
-		const body = '{ "orderId":  42 }';
+		// Spacing and a byte order mark a signature covers, which re-encoding the JSON would lose.
+		const body = '\uFEFF{ "orderId":  42 }';
 
 		const response = await deliver(app, {
 			authorization: GOOD_AUTHORIZATION,
@@ -107,7 +107,7 @@ describe("Automation webhooks", () => {
 		expect(response.status).toBe(202);
 		expect(await response.json()).toEqual({ runId: RUN_ID, duplicate: false });
 		const [, delivery] = authenticated.mock.calls[0] ?? [];
-		expect(new TextDecoder().decode(delivery?.body)).toBe(body);
+		expect(delivery?.body).toEqual(new TextEncoder().encode(body));
 		const [principal, input] = webhook.mock.calls[0] ?? [];
 		expect(principal?._tag).toBe("WebhookCall");
 		expect(input?.triggerId).toBe(triggerId);

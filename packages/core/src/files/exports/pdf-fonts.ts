@@ -1,6 +1,7 @@
-import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
+/// <reference path="./modules.d.ts" />
 import { create, type Font } from "fontkit";
+import * as PdfKit from "pdfkit";
+import Helvetica from "pdfkit/standard-fonts/Helvetica";
 
 /*
  * The faces a deck's PDF draws its text in, which are the app's: Rubik, and
@@ -21,12 +22,13 @@ import { create, type Font } from "fontkit";
  * Unicode says it is, and a character that shows nothing, such as a joiner,
  * a direction mark or a soft hyphen, draws nothing and takes no room.
  *
- * The files are found where Node finds the packages, from this module, so a
- * built server finds them in the dependencies it is installed with. Each is
- * read once, the first time a deck needs it, and the font read from it is
- * kept in the `Fonts` it was read for and drawn with by every document that
- * is handed them, which would otherwise read the file again for itself. One
- * `Fonts` is kept for the life of the export worker (`appFonts`).
+ * The files' bytes come from the `FontFiles` the fonts are made with: the
+ * export renderer Worker holds every one as a module of its bundle
+ * (`scripts/exports/build.mjs`), and tests read them from the installed
+ * packages. Each is read once, the first time a deck needs it, and the font
+ * read from it is kept in the `Fonts` it was read for and drawn with by every
+ * document that is handed them, which would otherwise read the file again for
+ * itself. One `Fonts` is kept for the life of the renderer (`appFonts`).
  *
  * Text in them is set and measured on a PDFKit document (`typesetterOn`):
  * the PDF's own, which draws it, or one the PowerPoint file only measures its
@@ -98,7 +100,30 @@ const FALLBACKS: readonly FamilyFiles[] = [
 	},
 ];
 
-const resolve = createRequire(import.meta.url).resolve;
+/** A font file: its package, and its name in the package's `files` folder without `.woff`, such as `rubik-latin-400-normal`. */
+export interface FontFile {
+	readonly package: string;
+	readonly name: string;
+}
+
+/** The bytes of each font file the app's faces are drawn with. */
+export type FontFiles = (file: FontFile) => Uint8Array;
+
+/** Every font file the app's faces and their fallbacks may be drawn with. */
+export const everyFontFile = (): FontFile[] =>
+	[...Object.values(FAMILIES), ...FALLBACKS].flatMap(({ source, weights, italics, subsets }) =>
+		weightsOf(weights).flatMap((weight) =>
+			(italics ? ["normal", "italic"] : ["normal"]).flatMap((style) =>
+				subsets.map((subset) => ({
+					package: source.package,
+					name: `${source.prefix}-${subset}-${weight}-${style}`,
+				})),
+			),
+		),
+	);
+
+const weightsOf = ({ lightest, heaviest }: FamilyFiles["weights"]) =>
+	Array.from({ length: (heaviest - lightest) / 100 + 1 }, (_, step) => lightest + step * 100);
 
 /**
  * The app's fonts as far as they have been read: the files of each face, and
@@ -107,13 +132,18 @@ const resolve = createRequire(import.meta.url).resolve;
  * to every deck's export, so that no export reads a file another has read.
  */
 export interface Fonts {
+	readonly files: FontFiles;
 	/** The files of each face read, by the family's prefix, weight and style. */
 	readonly filesOfFaces: Map<string, readonly FaceFile[]>;
 	readonly metricsOfFamilies: Map<FontFamily, FamilyMetrics>;
 }
 
-/** The app's fonts, none of them read yet. */
-export const appFonts = (): Fonts => ({ filesOfFaces: new Map(), metricsOfFamilies: new Map() });
+/** The app's fonts, read from `files`, none of them read yet. */
+export const appFonts = (files: FontFiles): Fonts => ({
+	files,
+	filesOfFaces: new Map(),
+	metricsOfFamilies: new Map(),
+});
 
 /**
  * The files of `face`, most used script first, at the weight nearest the one
@@ -143,8 +173,7 @@ function familyFilesOf(
 	if (!files) {
 		files = subsets.map((subset) => {
 			const name = `${source.prefix}-${subset}-${weight}-${style}`;
-			const bytes = readFileSync(resolve(`${source.package}/files/${name}.woff`));
-			return { name, font: fontIn(name, bytes) };
+			return { name, font: fontIn(name, fonts.files({ package: source.package, name })) };
 		});
 		fonts.filesOfFaces.set(key, files);
 	}
@@ -153,8 +182,8 @@ function familyFilesOf(
 
 const nearestHundred = (weight: number) => Math.round(weight / 100) * 100;
 
-function fontIn(name: string, bytes: Buffer): Font {
-	const font = create(bytes);
+function fontIn(name: string, bytes: Uint8Array): Font {
+	const font = create(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength));
 	if (!("hasGlyphForCodePoint" in font)) throw new Error(`${name} is a collection of fonts`);
 	return font;
 }
@@ -326,6 +355,12 @@ export function typesetterOn(document: PDFKit.PDFDocument, fonts: Fonts): Typese
 		},
 	};
 }
+
+// PDFKit sets a document's font to Helvetica before any of the app's, which its browser build,
+// the one the renderer Worker is bundled with, reads only from the fonts registered with it.
+if (!("registerStdFonts" in PdfKit) || typeof PdfKit.registerStdFonts !== "function")
+	throw new Error("Missing PDFKit standard font registry");
+PdfKit.registerStdFonts(Helvetica);
 
 declare global {
 	namespace PDFKit.Mixins {

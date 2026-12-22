@@ -3,13 +3,7 @@ import { DisplayName } from "@sugabots/errors";
 import { and, eq, isNotNull } from "drizzle-orm";
 import { Effect } from "effect";
 import { query, transaction } from "../../database/database.ts";
-import {
-	bot,
-	modelProvider,
-	providerModel,
-	workspace,
-	workspaceDefaultModel,
-} from "../../database/schema.ts";
+import { bot, modelProvider, providerModel, workspaceDefaultModel } from "../../database/schema.ts";
 import { offeredModels } from "./model-provider-reads.ts";
 import { ModelNotEnabled, workspaceAccess } from "./model-provider-store.ts";
 
@@ -18,8 +12,9 @@ import { ModelNotEnabled, workspaceAccess } from "./model-provider-store.ts";
  * by its system bots, since a system bot always runs. A held model stays
  * offered: every change that could stop offering one runs through
  * {@link keepingHeldModelsOffered}, and every change that makes one held runs
- * through {@link holdingModel} or {@link withHeldModelsLocked}. All three take
- * the same lock, so neither can slip between the other's check and its write.
+ * through {@link holdingModel} or {@link withHeldModelsLocked}. All three run
+ * in a transaction, which the database runs alone, so neither can slip
+ * between the other's check and its write.
  */
 
 /** What holds one model: the workspace default, and the system bots by name. */
@@ -55,9 +50,9 @@ export const holdingModel = <A, E, R>(
  * hold itself; one that is handed the model uses {@link holdingModel}.
  */
 export const withHeldModelsLocked = <A, E, R>(
-	workspaceId: string,
+	_workspaceId: string,
 	change: Effect.Effect<A, E, R>,
-) => transaction(Effect.andThen(lockHeldModels(workspaceId), change));
+) => transaction(change);
 
 /**
  * Runs `change` in a transaction, and rolls it back with {@link ModelInUse} if
@@ -90,15 +85,6 @@ export const keepingHeldModelsOffered = <A, E, R>(
 			}
 			return result;
 		}),
-	);
-
-const lockHeldModels = (workspaceId: string) =>
-	query((db) =>
-		db
-			.select({ id: workspace.id })
-			.from(workspace)
-			.where(eq(workspace.id, workspaceId))
-			.for("update"),
 	);
 
 /** Keep the saved choice even when the change just removed its provider or key. */

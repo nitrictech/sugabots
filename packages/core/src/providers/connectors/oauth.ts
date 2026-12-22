@@ -70,6 +70,12 @@ interface OAuthProviderOptions {
 	startedBySessionId?: string;
 	/** Who is finishing a sign-in, as whom the tokens it is issued sign in. */
 	finishedByMemberId?: string;
+	/**
+	 * The workspace's routing key, which leads each `state` handed out so the
+	 * callback reaches the workspace that started the sign-in. The whole
+	 * state, key included, is still what the callback must match.
+	 */
+	workspaceKey?: string | undefined;
 }
 
 /** The SDK's provider, plus the authorization URL it was asked to send the browser to. */
@@ -87,6 +93,7 @@ export function storedOAuthProvider(
 		startedByMemberId,
 		startedBySessionId,
 		finishedByMemberId,
+		workspaceKey = "",
 	}: OAuthProviderOptions,
 ): StoredOAuthProvider {
 	let cached: Promise<OAuthRecord> | undefined;
@@ -161,7 +168,7 @@ export function storedOAuthProvider(
 		saveCodeVerifier: (codeVerifier) => change({ codeVerifier }),
 		state: async () => {
 			if (startedBySessionId === undefined) throw new SignInRequired();
-			return randomBytes(24).toString("base64url");
+			return `${workspaceKey}${randomBytes(24).toString("base64url")}`;
 		},
 		saveState: (state) => change({ state, startedByMemberId, startedBySessionId }),
 		storedState: async () => (await record()).state,

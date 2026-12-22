@@ -21,7 +21,7 @@ export const continuesUncertainChange = Effect.fn("Turns.continuesUncertainChang
 	db: Executor,
 	turnId: string,
 ) {
-	const [row] = yield* db.execute<{ uncertain: boolean }>(
+	const [row] = yield* db.all<{ uncertain: number }>(
 		sql`with recursive continuing as (
 			select ${turn.id} as id, ${turn.triggerMessageId} as trigger_message_id, ${turn.reason} as reason
 			from ${turn} where ${turn.id} = ${turnId}
@@ -57,9 +57,8 @@ export const continuesUncertainChange = Effect.fn("Turns.continuesUncertainChang
 					and ${turn.error} = ${new ExternalChangeUncertain().userMessage}
 			)
 		) as uncertain`,
-		"objects",
 	);
-	return row?.uncertain ?? false;
+	return row?.uncertain === 1;
 });
 
 /**
@@ -80,18 +79,18 @@ const uncertainChange = sql`(
 			or ${toolCall.error} = ${INTERRUPTED_CALL}
 			or (${toolCall.output} is null and ${toolCall.error} = ${TOOL_THREW})
 		when 'completed' then
-			${toolCall.output} -> 'isError' = 'true'::jsonb
+			json_type(${toolCall.output}, '$.isError') = 'true'
 			or (
-				${toolCall.output} -> 'truncated' = 'true'::jsonb
+				json_type(${toolCall.output}, '$.truncated') = 'true'
 				and ${toolCall.output} -> 'formatVersion' is null
 			)
 			or (
 				${toolCall.output} -> 'content' is null
 				and (
-					${toolCall.output} -> 'status' = '"failed"'::jsonb
+					${toolCall.output} ->> 'status' = 'failed'
 					or (
-						jsonb_typeof(${toolCall.output} -> 'status') = 'number'
-						and ${toolCall.output} -> 'status' >= '400'::jsonb
+						json_type(${toolCall.output}, '$.status') in ('integer', 'real')
+						and ${toolCall.output} ->> 'status' >= 400
 					)
 				)
 			)

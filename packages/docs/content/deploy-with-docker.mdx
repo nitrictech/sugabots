@@ -3,265 +3,79 @@ title: Deploy with Docker
 description: Host Sugabots on a server or a hosting platform so your team can use it.
 ---
 
-The [Quickstart](/docs/quickstart) runs Sugabots on your own computer. To use it
-with other members, host it somewhere they can reach over HTTPS, and set up
-email so they receive their invitations.
-
-Sugabots is a single Docker image, `ghcr.io/nitrictech/sugabots`, that serves
-both the web app and the API. It stores everything in PostgreSQL 18.
+One container runs Sugabots on [workerd](https://github.com/cloudflare/workerd).
+A single local volume holds your installation. You can also
+[deploy the same app on Cloudflare](/docs/deploy-on-cloudflare).
 
 ## Requirements
 
-- A Linux server with [Docker](https://docs.docker.com/engine/install/) and
-  Docker Compose, or a hosting platform that runs Docker images
-- A domain name, such as `sugabots.example.com`, pointed at the server
-- An email provider, such as [Resend](#resend)
+Use Docker with persistent local storage and a single running replica.
+For a team, choose a domain and an HTTPS reverse proxy that supports
+WebSockets and streams responses without buffering. Pick a new volume.
+This build cannot import an earlier installation's database or workflows.
 
 ## On your own server
 
-<Steps>
+The [quickstart](/docs/quickstart) starts the container on loopback.
+For a server, put [the Compose file](https://sugabots.ai/compose.yml) in a
+private directory and pin the image to a release with workerd support.
+Create a private `.env` beside it. Generate two **different** values with
+`openssl rand -base64 32`.
 
-1. Create `compose.yml`
+```dotenv
+PUBLIC_URL=https://sugabots.example.com
+BETTER_AUTH_SECRET=replace-with-first-key
+SECRETS_ENCRYPTION_KEY=replace-with-second-key
+```
 
-   Make a folder for Sugabots, and save this in it as `compose.yml`. Replace
-   `sugabots.example.com` with your domain, and `example.com` in the sender with
-   the domain you'll send email from.
+Start Sugabots from that directory.
 
-   ```yaml title="compose.yml"
-   name: sugabots
+```sh
+docker compose up -d
+docker compose logs sugabots
+```
 
-   services:
-     sugabots:
-       image: ghcr.io/nitrictech/sugabots:latest
-       ports:
-         - "3000:3000"
-       environment:
-         DATABASE_URL: postgres://sugabots:${POSTGRES_PASSWORD}@postgres:5432/sugabots
-         PUBLIC_URL: https://sugabots.example.com
-         BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?Set it in .env}
-         SECRETS_ENCRYPTION_KEY:
-         CREDENTIALS_ENCRYPTION_KEY:
-         EMAIL_PROVIDER: resend
-         EMAIL_RESEND_API_KEY: ${EMAIL_RESEND_API_KEY:?Set it in .env}
-         EMAIL_TRANSACTIONAL_FROM: Sugabots <no-reply@example.com>
-       depends_on:
-         postgres:
-           condition: service_healthy
-       restart: unless-stopped
+Forward HTTPS traffic to `http://127.0.0.1:3000`. Preserve the incoming
+`Host` header, including a nonstandard port. Other hostnames get a 421.
+Keep the site private until you've made the first account. Even when
+`SIGNUP_MODE` is `closed`, the first visitor can register on a new server.
+After that, only invited members can join in closed mode.
 
-     postgres:
-       image: postgres:18-alpine
-       environment:
-         POSTGRES_USER: sugabots
-         POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set it in .env}
-         POSTGRES_DB: sugabots
-       volumes:
-         - postgres_data:/var/lib/postgresql
-       healthcheck:
-         test: ["CMD-SHELL", "pg_isready -U sugabots -d sugabots"]
-         interval: 5s
-         retries: 12
-       restart: unless-stopped
+If only your proxy can reach the container, have it set `X-Forwarded-For`
+to the real client address and add `TRUST_PROXY: "true"` under
+`environment` in `compose.yml`. This gives sign-in attempts from different
+addresses separate rate limits. Leave it off when clients can reach the
+container directly.
 
-   volumes:
-     postgres_data:
-   ```
-
-   `PUBLIC_URL` must be the address members see in their browser: links in
-   emails and sign-in redirects are built from it. Every other setting is in the
-   [configuration reference](/docs/configuration).
-
-   With `3000:3000`, anyone who can reach this server can open Sugabots on port
-   3000 and skip the reverse proxy you add in step 4. Docker opens the port even
-   if a firewall such as ufw blocks it. To stop that:
-
-   - If the reverse proxy runs on this server, use `127.0.0.1:3000:3000`.
-   - If it runs on another machine, use this server's private IP, such as
-     `192.168.1.10:3000:3000`.
-
-   To keep files on a volume rather than in the database, add
-   [those settings](#files-on-a-volume) now, before anyone uses Sugabots.
-
-2. Create `.env`
-
-   In the same folder, generate the database password and the two secret keys:
-
-   ```sh
-   echo "POSTGRES_PASSWORD=$(openssl rand -hex 32)" >> .env
-   echo "BETTER_AUTH_SECRET=$(openssl rand -base64 32)" >> .env
-   echo "SECRETS_ENCRYPTION_KEY=$(openssl rand -base64 32)" >> .env
-   ```
-
-   Then add your Resend API key. If you don't have one yet, follow
-   [Resend](#resend) to get one:
-
-   ```sh title=".env"
-   EMAIL_RESEND_API_KEY=re_your_api_key
-   ```
-
-3. Start Sugabots
-
-   ```sh
-   docker compose up -d
-   ```
-
-   Sugabots sets up its database on the first start. Check that it's running
-   with `docker compose logs sugabots`.
-
-4. Add HTTPS
-
-   Sugabots serves plain HTTP on port 3000. Put a reverse proxy in front of it
-   to serve HTTPS. With [Caddy](https://caddyserver.com/docs/install),
-   which gets and renews certificates automatically, add this to
-   `/etc/caddy/Caddyfile`:
-
-   ```text title="/etc/caddy/Caddyfile"
-   sugabots.example.com {
-   	reverse_proxy 127.0.0.1:3000
-   }
-   ```
-
-   Then reload Caddy:
-
-   ```sh
-   sudo systemctl reload caddy
-   ```
-
-   Your domain's DNS must already point at the server for Caddy to get a
-   certificate.
-
-   Another reverse proxy works too, as long as it:
-
-   - passes WebSocket connections, which a bot's live desktop uses
-   - accepts uploads up to 30 MB, the largest file members can attach
-   - sets `X-Forwarded-For` to the client's address, replacing any the client
-     sent, since sign-in limits are counted per address
-
-   Caddy does all three by default. nginx does none until it's told to: without
-   these settings, a bot's desktop never connects, most phone photos are
-   refused as too large, and a few sign-in attempts from anyone briefly stop
-   everyone signing in. Add this to `/etc/nginx/sites-available/sugabots`,
-   and link it into `/etc/nginx/sites-enabled/`:
-
-   ```nginx title="/etc/nginx/sites-available/sugabots"
-   map $http_upgrade $connection_upgrade {
-   	default upgrade;
-   	''      close;
-   }
-
-   server {
-   	listen 80;
-   	server_name sugabots.example.com;
-   	# Room for a 30 MB attachment. nginx's default is 1 MB.
-   	client_max_body_size 32m;
-
-   	location / {
-   		proxy_pass http://127.0.0.1:3000;
-   		proxy_http_version 1.1;
-   		# Passes WebSocket connections on to Sugabots.
-   		proxy_set_header Upgrade $http_upgrade;
-   		proxy_set_header Connection $connection_upgrade;
-   		proxy_set_header Host $host;
-   		# The client's address, which sign-in limits are counted by. Replaces
-   		# any the client sent itself.
-   		proxy_set_header X-Forwarded-For $remote_addr;
-   	}
-   }
-   ```
-
-   Check the configuration and reload nginx, then add HTTPS with
-   [Certbot](https://certbot.eff.org), which adds the certificate to this
-   server block:
-
-   ```sh
-   sudo nginx -t && sudo systemctl reload nginx
-   sudo certbot --nginx -d sugabots.example.com
-   ```
-
-5. Sign up and create a workspace
-
-   Open `https://sugabots.example.com` and sign up. The first user on a new
-   server can sign up without an invitation. When you create a workspace,
-   you become its first member and owner.
-
-</Steps>
+To serve HTML pages made by bots from a separate site, point a second
+domain at the same proxy and set `CONTENT_ORIGIN` to its HTTPS origin. Keep
+the app's cookies off that site. See [Configuration](/docs/configuration).
 
 ## On a hosting platform
 
-Platforms such as [Suga](https://suga.app), [Railway](https://railway.com) and
-[Render](https://render.com) can run the image and provide HTTPS.
-
-On Suga, the
-[Sugabots template](https://dashboard.suga.app/new/template?id=sugabots)
-creates the service and its PostgreSQL 18 database for you. On other platforms,
-create a PostgreSQL 18 database, then a service from
-`ghcr.io/nitrictech/sugabots:latest`.
-
-Either way, the service needs these settings:
-
-- `DATABASE_URL`: the database's connection string
-- `PUBLIC_URL`: the service's HTTPS address
-- `BETTER_AUTH_SECRET` and `SECRETS_ENCRYPTION_KEY`: generate each with
-  `openssl rand -base64 32`
-- The email settings from `compose.yml` above: `EMAIL_PROVIDER`,
-  `EMAIL_RESEND_API_KEY` and `EMAIL_TRANSACTIONAL_FROM`
-
-See the [configuration reference](/docs/configuration) for what each does.
+Run the same image with one persistent volume at `/data`, route the app's
+domain to port 3000 and supply `PUBLIC_URL` plus both keys through the
+platform's secret settings. Set the health check to `GET /api/health` with
+the app's host header. Avoid overlapping old and new containers during
+a rollout. The installation needs a running process for scheduled work.
 
 ## Files on a volume
 
-Sugabots keeps files, such as attachments and large tool results, in the
-database unless told otherwise. There, every file adds to the database and its
-backups, and each one is held in memory while it's saved. To keep them on a
-volume instead, add these settings and a `files` volume to `compose.yml`,
-keeping what's already there:
+Use a named Docker volume or a private local directory writable by user
+and group `65532`. Keep the whole mount, including `state`, `files` and
+any generated keys. SQLite needs reliable file locking and durable writes.
+Avoid network shares. Never attach two running servers to the same volume.
 
-```yaml title="compose.yml"
-services:
-  sugabots:
-    environment:
-      BLOB_STORE_PROVIDER: filesystem
-      BLOB_STORE_FILESYSTEM_ROOT: /data/files
-    volumes:
-      - files:/data/files
+The account directory and each workspace have separate databases on this
+volume. The first health check schedules each workspace to reopen, which
+can repair a missing entry in the runtime's alarm index. The image refuses
+to start if it finds workspace databases without the account directory.
+It cannot detect every incomplete backup. Always restore the entire volume.
 
-volumes:
-  postgres_data:
-  files:
-```
-
-Add both: without the volume, files are lost when the container is replaced,
-such as when you update. Then run `docker compose up -d`. The `compose.yml`
-the [Quickstart](/docs/quickstart) downloads has these lines, commented out.
-
-Choose before you start using Sugabots. Files already kept stay in the
-database, and Sugabots can't open them unless you switch back.
-
-To keep files in a folder on the server rather than a Docker volume, make the
-folder and give it to the user Sugabots runs as:
-
-```sh
-sudo mkdir -p /srv/sugabots/files
-sudo chown 1000:1000 /srv/sugabots/files
-```
-
-Keep the two settings, but mount the folder in place of `files:/data/files`,
-and leave out `files:` at the end:
-
-```yaml title="compose.yml"
-services:
-  sugabots:
-    volumes:
-      - /srv/sugabots/files:/data/files
-```
-
-If Sugabots can't write to the folder, it stops, and
-`docker compose logs sugabots` says why.
-
-On a hosting platform, attach a persistent disk at `/data/files`, set the same
-two settings, and run one copy of the service: the disk belongs to one server.
-Without a disk, keep the default: files kept in the container are lost when
-it's replaced.
+If you start the image without either key, it creates the missing keys on
+the volume the first time. Anyone with a copy of that volume can decrypt
+saved credentials. For a team, set both keys outside the volume before
+starting and back them up separately. Never switch keys on a restart.
 
 ## Email
 
@@ -286,10 +100,16 @@ private.
 
 3. Configure Sugabots
 
-   Put the key in `.env` as `EMAIL_RESEND_API_KEY`, and set
-   `EMAIL_TRANSACTIONAL_FROM` in `compose.yml` to an address on the domain you
-   verified. Then restart with `docker compose up -d`, and invite someone from
-   **Workspace settings → Members** to check that email arrives.
+   Put the key in `.env` as `EMAIL_RESEND_API_KEY`. Add these settings
+   under `environment` in `compose.yml` using your verified sender address.
+
+   ```yaml
+   EMAIL_PROVIDER: resend
+   EMAIL_RESEND_API_KEY: ${EMAIL_RESEND_API_KEY}
+   EMAIL_TRANSACTIONAL_FROM: Sugabots <no-reply@example.com>
+   ```
+
+   Restart with `docker compose up -d` and check delivery by inviting a member.
 
 </Steps>
 
@@ -299,31 +119,20 @@ To send through another provider, point Sugabots at a small service of your own
 that passes each email on. See the webhook settings in the
 [configuration reference](/docs/configuration#email).
 
-Resend is the first provider built in, and more are on the way. Each one is a
-[short module](https://github.com/nitrictech/sugabots/tree/main/packages/core/src/email/implementations)
-in the Sugabots repository, so if yours isn't supported yet, adding it is a
-welcome contribution.
-
 ## Computers
 
-Set [`ALLOW_UNSAFE_WORKSPACE_URLS=true`](/docs/configuration#network) in the
-Sugabots container’s environment to use a computer provider on the same server
-or LAN. OpenSandbox’s usual local address and the local addresses it returns
-for computers both need this setting. The quickstart Compose file enables it
-for a server you run yourself. Enable it only on a trusted network where you
-trust the workspaces using this server.
+Computers are optional. Choose E2B or OpenSandbox under **Settings → Computers**
+when bots need a Linux environment. The app container never needs the Docker
+socket. Run an OpenSandbox server that controls Docker separately.
 
-To run your bots' computers on your own server with Docker, the server needs
-Linux 5.9 or later. Check which version it runs with:
-
-```sh
-uname -r
-```
-
-On an older version, computers start and bots can run commands on them, but
-nothing opens from the dock on a computer's desktop: its apps bounce and never
-appear. Ubuntu 20.04, for example, comes with 5.4. Install a newer kernel, or a
-newer release of your operating system, and restart the server.
+A workspace normally gives public HTTPS addresses for its providers and
+connectors. For a trusted, private installation with a local provider such as
+Ollama or OpenSandbox, set `ALLOW_UNSAFE_WORKSPACE_URLS=true` in the
+quickstart `.env` and restart. The Compose file makes the host reachable as
+`host.docker.internal`. A provider must listen on an address the container
+can reach. Its own `localhost` points back to the container.
+This exception applies across the installation and allows private network
+access. Keep it off for untrusted workspaces.
 
 ### What OpenSandbox can see
 
@@ -339,88 +148,44 @@ trust with it.
 
 ## Updating
 
-If you're upgrading to projects or applying the migration that renames
-`member` to `user`, stop every copy of Sugabots before you [back up](#backups).
-Older servers still query the old table and column names. Start one copy of
-the new image and let it finish migrating before you start the others.
-If your version predates projects, follow [Upgrading to projects](/docs/upgrading-to-projects).
-
-For other updates, [back up first](#backups), then pull the new image and
-restart:
-
-```sh
-docker compose pull
-docker compose up -d
-```
-
-Sugabots applies database migrations when it starts.
-
-If your installation uses `CREDENTIALS_ENCRYPTION_KEY`, the new image can still
-read it. To switch to `SECRETS_ENCRYPTION_KEY`, rename the variable in `.env`,
-keep its value, and update the `environment` section of `compose.yml` to pass
-`SECRETS_ENCRYPTION_KEY` through as shown above. On a hosting platform, rename
-the variable in the service's settings and keep its value.
-
-To try changes before they're released, use `ghcr.io/nitrictech/sugabots:edge`
-instead of `:latest`. It's rebuilt each time the main branch changes, so it can
-break. Builds from `main` also get a tag such as `sha-a1b2c3d`, so you can
-stay on a specific build.
+Stop the service and take a backup. Test the new image with a restored copy
+on an isolated host with outbound traffic blocked. A copy may immediately
+resume due work. Check sign-in, a chat, attachments and scheduled work.
+Keep the previous image and backup together. Follow
+[Run, update, and reset](/docs/run-and-update#update) for the switch.
 
 ## Backups
 
-PostgreSQL stores Sugabots data by default. Back up the database and keep the
-matching `.env` file with it. Keep the encryption key to read saved credentials
-and the signing key to keep members signed in. If you keep files on a volume,
-back it up with the database. Back up work on provider computers separately.
-
-To write the database to a file:
+Back up the **whole** volume while stopped. A live file copy can miss a
+committed change or a pending alarm. For the quickstart Compose file,
+run this in the directory containing `compose.yml` on a Unix host.
 
 ```sh
-docker compose exec -T postgres pg_dump -U sugabots sugabots > sugabots-backup.sql
-```
-
-To restore, put the `.env` from the same backup beside `compose.yml`. Then
-stop Sugabots, replace the database with an empty one, load the backup, and
-start Sugabots again:
-
-```sh
+umask 077
 docker compose stop sugabots
-docker compose exec -T postgres dropdb -U sugabots sugabots
-docker compose exec -T postgres createdb -U sugabots sugabots
-docker compose exec -T postgres psql -U sugabots -d sugabots < sugabots-backup.sql
+docker compose run --rm --no-deps -T --entrypoint tar sugabots -C /data -cf - . > sugabots-backup.tar
 docker compose start sugabots
 ```
 
-This deletes whatever is in the database before loading the backup. If the
-backup is from an older version, Sugabots applies the newer migrations when it
-starts.
+Use a fresh file name for each backup. Save the exact image version,
+`compose.yml` and keys too. Encrypt backups and test a restore. Work on
+provider computers needs a separate backup.
 
-If you keep [files on a volume](#files-on-a-volume), back it up after the
-database, and restore it from the same backup: the database lists the files,
-and the volume holds them. In the same folder, write the volume to a file:
-
-```sh
-docker run --rm -v sugabots_files:/data/files -v "$PWD":/backup alpine \
-  tar czf /backup/sugabots-files.tar.gz -C /data/files .
-```
-
-To restore it, run this before `docker compose start sugabots` above:
+To restore into a **new** Compose project, put the matching files and
+archive in a new private directory. With no server running on this new
+volume, run
 
 ```sh
-docker run --rm -v sugabots_files:/data/files -v "$PWD":/backup alpine \
-  tar xzf /backup/sugabots-files.tar.gz -C /data/files
+docker compose -p sugabots-restored run --rm --no-deps -T --entrypoint tar sugabots -C /data -xf - < sugabots-backup.tar
+docker compose -p sugabots-restored up -d
 ```
 
-For a folder on the server, archive the folder itself instead.
-
-On a hosting platform, use the platform's database backups, and its disk
-backups if you keep files on a disk. Keep a copy of the two keys too.
+The new project uses a separate named volume. Avoid a port conflict and
+keep only one copy connected to providers or serving members.
 
 ## Building the image yourself
 
-To run your own changes, build the image from a checkout of the repository and
-use it in place of `ghcr.io/nitrictech/sugabots:latest`:
-
-```sh
-docker build -t sugabots .
-```
+From the repository root, build the checked-out version with
+`docker build -t sugabots:local .`. Use `sugabots:local` as the image
+in the Compose file. The repository's own `docker compose up --build -d`
+starts a separate localhost installation with automatically generated keys.

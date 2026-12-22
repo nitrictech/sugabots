@@ -4,7 +4,12 @@ import { and, eq, ne } from "drizzle-orm";
 import { Context, Effect, Schema } from "effect";
 import { query } from "../../database/database.ts";
 import { automationRun } from "../../database/schema.ts";
-import { onDatabase, onPostgres, type Promised, runOnPostgres } from "../../database/testing.ts";
+import {
+	databasePromises,
+	onDatabase,
+	type Promised,
+	runOnDatabase,
+} from "../../database/testing.ts";
 import { createWorkspaceFixture } from "../../database/workspace.test-support.ts";
 import { signedIn } from "../../operations/chats/testing.ts";
 import {
@@ -111,7 +116,7 @@ export async function anAutomationAdmin() {
 		workspaceId,
 		projectId,
 		botId,
-		ownProjectId: await runOnPostgres(defaultProjectOf(botId)),
+		ownProjectId: await runOnDatabase(defaultProjectOf(botId)),
 	};
 }
 
@@ -120,7 +125,7 @@ export async function startRunning(
 	runner: Pick<Promised<AutomationRunner.Interface>, "startRun">,
 	automationId: string,
 ) {
-	const run = await runOnPostgres(runningRun(automationId));
+	const run = await runOnDatabase(runningRun(automationId));
 	if (!run) throw new Error("No run of the automation is running");
 	await runner.startRun(run);
 	const [execution] = await onDatabase((db) =>
@@ -132,9 +137,9 @@ export async function startRunning(
 
 /** Starts the queued run and opens its first turn with the context the bot will see. */
 export async function prepareRunTurn(services: ChatServicesForTests, automationId: string) {
-	const runner = onPostgres(Context.get(services, AutomationRunner.Service));
+	const runner = databasePromises(Context.get(services, AutomationRunner.Service));
 	const { execution } = await startRunning(runner, automationId);
-	const [run] = await runOnPostgres(runningTurns(execution.chatId));
+	const [run] = await runOnDatabase(runningTurns(execution.chatId));
 	if (!run) throw new Error("The run asked for no turn");
 	const prepared = await runOver(services)(prepareTurn(run));
 	const prompt = modelPrompt(prepared.context, {
@@ -148,7 +153,7 @@ export async function prepareRunTurn(services: ChatServicesForTests, automationI
 
 /** Ends the turns running in the chat, as their workflows do once done. */
 export async function finishTurnsIn(chatId: string) {
-	for (const run of await runOnPostgres(runningTurns(chatId))) {
-		await runOnPostgres(releaseTurn(run));
+	for (const run of await runOnDatabase(runningTurns(chatId))) {
+		await runOnDatabase(releaseTurn(run));
 	}
 }
