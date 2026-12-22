@@ -3,7 +3,6 @@ import {
 	DEFAULT_PROJECT_COLOR,
 	type Project,
 	type ProjectColor,
-	type ProjectPermissions,
 	type ProjectVisibility,
 	projectSlugSchema,
 	slugify,
@@ -29,11 +28,11 @@ export function checkProjectBotVisibility(
 	return Effect.void;
 }
 
-/** The row as the API returns it: timestamps as ISO strings, no internals. */
-function toProject(
+/** A member-created project as it appears to the caller. */
+export function projectSeenAs(
 	row: schema.ProjectRow,
-	isMember: boolean,
-	permissions: ProjectPermissions,
+	place: MemberPlace,
+	soleManager: boolean,
 ): Project {
 	return {
 		id: row.id,
@@ -44,22 +43,14 @@ function toProject(
 		description: row.description,
 		visibility: row.visibility,
 		leadBotId: row.leadBotId,
-		isMember,
-		permissions,
+		isMember: place.projectRole !== null,
+		permissions: projectPermissionsShown(place, projectFactsOf(row), soleManager),
 		createdAt: row.createdAt.toISOString(),
 	};
 }
 
-/**
- * The project, one members made, as the member at `place` sees it,
- * permissions and all.
- */
-export function projectSeenAs(row: schema.ProjectRow, place: MemberPlace): Project {
-	return toProject(row, place.inProject, projectPermissionsShown(place, projectFactsOf(row)));
-}
-
 /** The facts of `row`, a project members made, as the provers decide from them. */
-export function projectFactsOf(row: schema.ProjectRow): ProjectFacts {
+function projectFactsOf(row: schema.ProjectRow): ProjectFacts {
 	return {
 		id: row.id,
 		workspace: row.workspaceId,

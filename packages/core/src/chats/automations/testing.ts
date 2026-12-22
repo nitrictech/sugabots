@@ -96,6 +96,7 @@ export async function anAutomationAdmin() {
 			},
 			project: {
 				name: "Automation project",
+				managers: [admin.id],
 				slug: `automation-${suffix}`,
 				createdById: admin.id,
 			},

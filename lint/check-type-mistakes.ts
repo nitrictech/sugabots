@@ -37,7 +37,7 @@ for (const [directory, fixture] of fixtures) {
 		},
 	});
 	try {
-		const project = api.createSnapshot({ openProjects: [config] }).getProject(config);
+		const project = api.createSnapshot({ openProjects: [config] }).getConfiguredProject(config);
 		if (!project) throw new Error(`Could not load ${config}`);
 		const diagnostics = new Map<number, Array<{ code: number; messages: string[] }>>();
 		for (const diagnostic of project.program.getSemanticDiagnostics(file)) {

@@ -4,12 +4,14 @@ import type {
 	BotEyes,
 	BotShape,
 	ProjectColor,
+	ProjectRole,
 	SystemBotKey,
 	WorkspaceRole,
 } from "@sugabots/contracts";
 import {
 	ASSIGNABLE_WORKSPACE_ROLES,
 	DEFAULT_TIME_ZONE,
+	PROJECT_ROLES,
 	WORKSPACE_ROLES,
 } from "@sugabots/contracts";
 import { inArray, sql } from "drizzle-orm";
@@ -269,26 +271,8 @@ export const project = pgTable(
 );
 
 /**
- * Who is in a project.
- *
- * These rows are the whole answer to who is in a project members made. A public
- * project is listed to everybody in the workspace, but its chats are
- * reached only with a row: joining writes one. Every workspace admin has one in
- * every such project, and demoting them leaves their rows as they are. A bot's
- * default project has none: it is reached through its bot.
- *
- * There is no role here. What somebody may configure is their workspace role,
- * which lives on `membership`. Adding a column here later is cheaper
- * than pretending to a distinction the product does not yet make.
- *
- * The administrators' rows are written by triggers, which Drizzle has no way
- * to declare, so they live in migrations and are named here because this is
- * where somebody checking what writes these rows looks:
- * `project_administrators` adds every owner and admin to a new project members
- * made, and `administrator_projects` adds a new owner or admin to every project
- * members made. Both take
- * `lock_project_membership(workspace_id)`, as must anything that removes a row
- * on the strength of somebody's role, so a promotion cannot slip between them.
+ * A project role belongs to a workspace member. Membership grants
+ * access to the project. A bot's default project has no members or roles.
  */
 export const projectMember = pgTable(
 	"project_member",
@@ -297,9 +281,11 @@ export const projectMember = pgTable(
 		workspaceId: uuid("workspace_id").notNull(),
 		projectId: uuid("project_id").notNull(),
 		memberId: uuid("member_id").notNull(),
+		role: text("role").$type<ProjectRole>().notNull().default("contributor"),
 		createdAt: stamp("created_at"),
 	},
 	(table) => [
+		check("project_member_role_check", inArray(table.role, PROJECT_ROLES).inlineParams()),
 		foreignKey({
 			columns: [table.projectId, table.workspaceId],
 			foreignColumns: [project.id, project.workspaceId],
@@ -313,6 +299,37 @@ export const projectMember = pgTable(
 		uniqueIndex("project_member_idx").on(table.projectId, table.memberId),
 		// "Which projects can this member see", which is every sidebar load.
 		index("project_member_member_id_idx").on(table.memberId),
+	],
+);
+
+/**
+ * Keep the original actor and member IDs after either leaves the workspace.
+ * A null role marks the start or end of membership.
+ */
+export const projectRoleChange = pgTable(
+	"project_role_change",
+	{
+		id: primaryKey(),
+		projectId: uuid("project_id")
+			.notNull()
+			.references(() => project.id, { onDelete: "cascade" }),
+		actorId: uuid("actor_id").notNull(),
+		memberId: uuid("member_id").notNull(),
+		previousRole: text("previous_role").$type<ProjectRole>(),
+		nextRole: text("next_role").$type<ProjectRole>(),
+		createdAt: stamp("created_at"),
+	},
+	(table) => [
+		index("project_role_change_project_idx").on(table.projectId, table.createdAt),
+		check(
+			"project_role_change_previous_check",
+			inArray(table.previousRole, PROJECT_ROLES).inlineParams(),
+		),
+		check("project_role_change_next_check", inArray(table.nextRole, PROJECT_ROLES).inlineParams()),
+		check(
+			"project_role_change_differs",
+			sql`${table.previousRole} is distinct from ${table.nextRole}`,
+		),
 	],
 );
 
@@ -441,8 +458,8 @@ export const bot = pgTable(
  * workspace reaches a public one, and only its creator a personal one.
  *
  * Its creator is added as it is made private, by `BotStore`. The owner and
- * admins are added by triggers, as they are to every project members made
- * (see `projectMember`): `bot_administrators` adds every owner and admin to a
+ * admins are added independently of project membership. The trigger
+ * `bot_administrators` adds every owner and admin to a
  * bot as it becomes private, and `administrator_private_bots` adds a new
  * owner or admin to every private bot. Both take
  * `lock_bot_membership(workspace_id)`, as must anything that removes a row on

@@ -25,6 +25,7 @@ import { HttpResponse, http, type RequestHandler, ws } from "msw";
 import { useEffect, useState } from "react";
 import { chatItemCreatedAt } from "@/lib/chats.ts";
 import { createQueryClient } from "@/lib/query.ts";
+import { testProjectMember } from "@/projects.test-support.ts";
 import { AppRouterProvider, createAppRouter } from "@/router.tsx";
 import { projectsWithBots, storyBots } from "@/shell/story-fixtures.test-support.ts";
 
@@ -405,15 +406,7 @@ export function appHandlers(data: StoryAppData = {}): RequestHandler[] {
 			HttpResponse.json([testMember({ id: storyMember.id, name: storyMember.name })]),
 		),
 		http.get(api("/projects/:projectId/members"), () =>
-			HttpResponse.json([
-				{
-					memberId: storyMember.id,
-					name: storyMember.name,
-					email: storyMember.email,
-					image: null,
-					removable: false,
-				},
-			]),
+			HttpResponse.json([testProjectMember(storyMember, "manager")]),
 		),
 		// The viewer alone is a member of each private bot.
 		http.get(api("/bots/:botId/members"), () =>

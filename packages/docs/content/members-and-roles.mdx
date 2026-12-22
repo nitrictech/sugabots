@@ -43,16 +43,15 @@ see what each can do.
 
 <RoleMatrix />
 
-Everyone can talk to the workspace's public bots and find its public projects.
-Private bots and private projects are for their members. The workspace's owner
-and admins are members of every private bot and every project members made.
-Members can talk to the private bots they belong to. Members with any role
-except viewer can add or remove members of those bots.
+Everyone can find and join Public projects. Only project members can read
+a project's chats and files. Each member has a separate [project role](/docs/projects#members).
+Managers control access and settings. Contributors work in the project and
+can add members and bots to Public projects. Workspace viewers keep their
+existing restrictions.
 
-In a project they belong to, editors can add or remove bots and members,
-start automation runs and use the desktop. The workspace's owner and admins
-can do all of that and are the only ones who can change project settings,
-choose its lead bot or turn on a bot's own connector there.
+The workspace owner and admins still belong to every private bot. Everyone
+can talk to public bots. Members of a private bot can talk to it, and any
+member of that bot except a workspace viewer can add or remove other members.
 
 Every member can make personal bots. Whatever
 their role, members can manage or delete their own personal bots, start their
@@ -68,6 +67,10 @@ them being one, or remove them.
 ## Leaving and removing
 
 Open a member in **Settings → Members** to change their role or remove them.
+Before a project's last Manager leaves or is removed, another member of that
+project must become a Manager. A Manager must step down in each project
+before becoming a workspace viewer.
+
 Removing someone takes away their access to this workspace and its projects.
 They keep their server identity and membership in other workspaces.
 The projects and bots they made stay, and their personal bots' automations are turned off.

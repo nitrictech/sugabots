@@ -13,9 +13,8 @@ import { workspaceIdOf } from "../../workspaces/workspace-reference.ts";
 import { defineOperation, unexpectedApprovalProof } from "../operation.ts";
 
 /**
- * Making a project puts its creator, the workspace's owner and admins and its
- * lead in it, so it is proved and made under the workspace's lock, with the
- * lead named afresh there.
+ * Creation assigns the first Manager and adds the lead bot. Prove both
+ * under the workspace lock with the lead named afresh.
  */
 export const create = defineOperation(
 	projectsContracts["projects.create"],

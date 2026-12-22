@@ -185,6 +185,7 @@ export async function workspaceWithProject(label: string) {
 		seedProject(db, {
 			workspaceId,
 			name: "Builders",
+			managers: [admin.id],
 			slug: `builders-${suffix}`,
 			createdById: admin.id,
 		}),

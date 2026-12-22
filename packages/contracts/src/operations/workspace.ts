@@ -6,6 +6,7 @@
 import { Schema } from "effect";
 import { currentUserSchema, memberNameSchema } from "../api.ts";
 import { ClaimLost, ComputerMadeMeanwhile, ComputerUnavailable } from "../errors/computers.ts";
+import { LastProjectManager, ProjectManagerIneligible } from "../errors/projects.ts";
 import {
 	ActionForbidden,
 	ApprovalNeeded,
@@ -224,7 +225,7 @@ export const workspaceContracts = {
 			"Change a member's role. Only the owner makes or unmakes admins, and nobody changes the owner's.",
 		input: Schema.Struct({ ...aMembership.fields, ...roleChangeSchema.fields }),
 		output: Schema.Void,
-		errors: workspaceRefusals,
+		errors: [...workspaceRefusals, ProjectManagerIneligible],
 		changes: true,
 		http: {
 			kind: "offered",
@@ -238,7 +239,7 @@ export const workspaceContracts = {
 			"Remove a member from the workspace immediately and revoke their sessions and connector sign-ins. The bots they made stay. Only the owner removes an admin, and nobody removes the owner.",
 		input: aMembership,
 		output: membershipDepartureSchema,
-		errors: [...workspaceRefusals, SubscriptionInUse],
+		errors: [...workspaceRefusals, LastProjectManager, SubscriptionInUse],
 		changes: true,
 		http: {
 			kind: "offered",
@@ -265,7 +266,7 @@ export const workspaceContracts = {
 			"Leave the workspace immediately. This ends your sessions and connector sign-ins; the bots you made stay. The owner stays until they hand it over.",
 		input: aWorkspace,
 		output: membershipDepartureSchema,
-		errors: [...workspaceRefusals, OwnerStays, SubscriptionInUse],
+		errors: [...workspaceRefusals, OwnerStays, LastProjectManager, SubscriptionInUse],
 		changes: true,
 		http: { kind: "offered", method: "POST", path: "/workspaces/:workspace/leave" },
 		botLoop: signedInMemberOnly,

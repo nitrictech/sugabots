@@ -4,15 +4,15 @@ import { isoTimestampSchema } from "./timestamps.ts";
 import { uuidSchema } from "./uuid.ts";
 
 /**
- * Projects: long-running pieces of work where many members and many bots
- * talk, in the project's chats, each led by one lead bot.
- *
- * A project is reached by its members, and every workspace admin is one of
- * them. A public one is listed to everybody in the workspace to join; a
- * private one only to its members. Every bot also has a hidden default
- * project, where its own chats live, which is never listed: its chats are
- * reached through the bot.
+ * Workspace members join projects as Managers or Contributors. Bots are listed separately.
+ * Public projects can be found before joining. Reading the work in either a
+ * Public or Private project requires membership. A bot's hidden default project
+ * uses the bot's own access rules.
  */
+
+export const PROJECT_ROLES = ["manager", "contributor"] as const;
+export const projectRoleSchema = Schema.Literals(PROJECT_ROLES);
+export type ProjectRole = typeof projectRoleSchema.Type;
 
 const ID_SHAPED = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -124,11 +124,15 @@ export type ResourcePermissions = typeof resourcePermissionsSchema.Type;
 export const projectPermissionsSchema = Schema.Struct({
 	/** Change the project's name, address, colour, description, visibility and lead bot. */
 	rename: Schema.Boolean,
-	/** Invite and remove members. */
+	/** Add workspace members as Contributors or add bots to this project. */
+	addMembersAndBots: Schema.Boolean,
+	/** Switch a bot's own connectors on or off in this project. */
+	manageBotConnectors: Schema.Boolean,
+	/** Change roles and remove members. */
 	manageMembers: Schema.Boolean,
-	/** Add and remove bots: public ones, and in a private project private ones too. */
+	/** Remove bots from this project. */
 	manageBots: Schema.Boolean,
-	/** Take yourself out of the project. Never for an administrator, who is in every one. */
+	/** Leave the project. A sole Manager must appoint another Manager first. */
 	leave: Schema.Boolean,
 	/** Join it from the directory: a public project the member isn't in. */
 	join: Schema.Boolean,
@@ -202,16 +206,16 @@ export const projectUpdateSchema = newProjectSchema.mapFields(Struct.map(Schema.
 
 export type ProjectUpdate = typeof projectUpdateSchema.Type;
 
-/** Somebody in a project. Every administrator is in every project members made. */
+/** A project member and their role in this project. */
 export const projectMemberSchema = Schema.Struct({
 	memberId: uuidSchema,
 	name: Schema.String,
 	email: emailSchema,
 	image: Schema.NullOr(Schema.String),
-	/**
-	 * Whether they can be taken out of this project. Never the owner or an
-	 * admin, who are members of every project members made.
-	 */
+	role: projectRoleSchema,
+	/** Whether this member is eligible to become a Manager. */
+	canBeManager: Schema.Boolean,
+	/** False for the last Manager, who must stay until someone else can manage the project. */
 	removable: Schema.Boolean,
 });
 

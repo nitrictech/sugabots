@@ -108,6 +108,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				const projectId =
 					assistant?.defaultProject ??
 					(await seedProject(workspaceId, {
+						managers: [adminId],
 						leadBotId: reason === "bot removal" ? (await seedBot(workspaceId)).id : botId,
 						members: [asker],
 						bots: [botId],
@@ -187,7 +188,11 @@ describe.skipIf(!process.env.DATABASE_URL)(
 
 		it("refuses a decision after expiry wins the turn lock", async () => {
 			const asker = await seedMember(workspaceId, "editor");
-			const projectId = await seedProject(workspaceId, { leadBotId: botId, members: [asker] });
+			const projectId = await seedProject(workspaceId, {
+				managers: [adminId],
+				leadBotId: botId,
+				members: [asker],
+			});
 			const started = await chatsAs(asker).startProjectChat({
 				projectId,
 				retryKey: crypto.randomUUID(),

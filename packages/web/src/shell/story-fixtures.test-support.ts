@@ -5,8 +5,8 @@ import type {
 	BotPermissions,
 	BotShape,
 	Project,
-	ProjectPermissions,
 } from "@sugabots/contracts";
+import { MANAGER_IN_PROJECT } from "@/projects.test-support.ts";
 
 /*
  * Projects and bots for the shell's stories, shaped like the design's example
@@ -15,35 +15,13 @@ import type {
  */
 
 const WORKSPACE = "0199a3a0-0000-7000-8000-000000000001";
-const PERMISSIONS: ProjectPermissions = {
-	rename: true,
-	manageMembers: true,
-	manageBots: true,
-	leave: false,
-	join: false,
-	delete: true,
-	resources: {
-		readHistory: true,
-		resolveChats: true,
-		editFiles: true,
-		openSettings: true,
-		deleteFiles: true,
-		manageConnectors: true,
-		manageComputer: true,
-		useDesktop: true,
-		manageAutomations: true,
-		pauseAutomations: true,
-		runAutomations: true,
-	},
-};
-
 /** What the viewer may do with a bot in the stories: everything. */
 export const BOT_PERMISSIONS: BotPermissions = {
 	update: true,
 	delete: true,
 	talk: true,
 	manageMembers: false,
-	resources: PERMISSIONS.resources,
+	resources: MANAGER_IN_PROJECT.resources,
 };
 
 /**
@@ -68,7 +46,7 @@ function project(
 		leadBotId: lead.id,
 		visibility: "public",
 		isMember: true,
-		permissions: PERMISSIONS,
+		permissions: MANAGER_IN_PROJECT,
 		memberCount: 1,
 		botCount,
 		createdAt: "2026-09-01T00:00:00.000Z",

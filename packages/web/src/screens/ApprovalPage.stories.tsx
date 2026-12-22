@@ -427,11 +427,9 @@ export const ConnectorSwitchedOff = meta.story({
 	render: at(switchedOffConnector.call.id),
 	play: async ({ canvas }) => {
 		await expect(
-			await canvas.findByText(
-				/The workspace's owner or an admin can turn a connector back on for a project/,
-			),
+			await canvas.findByText(/Ask whoever manages the connector to check its settings/),
 		).toHaveTextContent(
-			"whoever manages the connector can change its access in the connector's settings",
+			"Only a project Manager who is also the workspace owner or an admin can turn on a bot's own connector in a project",
 		);
 		await expect(canvas.queryByText(/try again/)).toBeNull();
 	},

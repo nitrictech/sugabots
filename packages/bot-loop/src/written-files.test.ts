@@ -309,7 +309,7 @@ describe.skipIf(!process.env.DATABASE_URL)("written file tools, against Postgres
 	}, 15_000);
 
 	it("writes a report in a routine run without approval", async () => {
-		const projectId = await seedProject(workspaceId, { leadBotId: botId });
+		const projectId = await seedProject(workspaceId, { managers: [adminId], leadBotId: botId });
 		const runChat = await queueRun(projectId, "routine");
 		const { model, requests } = scriptedSteps(
 			{
@@ -539,7 +539,11 @@ describe.skipIf(!process.env.DATABASE_URL)("written file tools, against Postgres
 
 	it("ends a run's turn without asking the model or writing its file once its bot loses the project", async () => {
 		const replacement = await seedBot(workspaceId);
-		const projectId = await seedProject(workspaceId, { leadBotId: botId, bots: [replacement.id] });
+		const projectId = await seedProject(workspaceId, {
+			managers: [adminId],
+			leadBotId: botId,
+			bots: [replacement.id],
+		});
 		const runChat = await queueRun(projectId, "routine");
 		const input = { kind: "markdown", title: "Report", content: "# Report" } as const;
 		const { model, requests } = scriptedSteps({
@@ -683,7 +687,7 @@ describe.skipIf(!process.env.DATABASE_URL)("written file tools, against Postgres
 	});
 
 	it("hides a file outside the turn's bounds from reads and changes", async () => {
-		const project = await seedProject(workspaceId, { leadBotId: botId });
+		const project = await seedProject(workspaceId, { managers: [adminId], leadBotId: botId });
 		const elsewhere = await seedProjectChat(workspaceId, project, adminId);
 		const made = await runOnPostgres(
 			Files.seedWrittenFile(

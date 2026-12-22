@@ -1,10 +1,7 @@
 import { projectsContracts } from "@sugabots/contracts/operations/projects";
 import { Effect } from "effect";
 import { approvalRule, proveApproved } from "../../proofs/approved.ts";
-import {
-	checkProjectMembershipChange,
-	proveCanChangeProjectMembers,
-} from "../../proofs/project-permissions.ts";
+import { checkProjectAddition, proveCanAddToProject } from "../../proofs/project-permissions.ts";
 import { named } from "../../proofs/proof.ts";
 import { proveReachesBot } from "../../proofs/reaches-bot.ts";
 import { proveReachesProject, type ReachesProject } from "../../proofs/reaches-project.ts";
@@ -43,7 +40,7 @@ export const addBot = defineOperation(
 					if (call.value.kind === "approvalCheck") {
 						return named(principal, (principal) =>
 							proveReachesProject(principal, project).pipe(
-								Effect.tap(checkProjectMembershipChange),
+								Effect.tap(checkProjectAddition),
 								Effect.flatMap(approveAddition),
 								Effect.andThen(unexpectedApprovalProof),
 							),
@@ -51,7 +48,7 @@ export const addBot = defineOperation(
 					}
 					return underProjectsLock(principal, input.projectId, (lock) =>
 						Effect.gen(function* () {
-							const canChange = yield* proveCanChangeProjectMembers(
+							const canChange = yield* proveCanAddToProject(
 								lock,
 								yield* proveReachesProject(lock.principal, project),
 							);

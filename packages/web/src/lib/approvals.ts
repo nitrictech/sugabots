@@ -22,7 +22,7 @@ export function mayAnswer(
 /** Who a member who may not answer `call` is waiting for. */
 export function awaitedApprovers(call: ToolCallPart) {
 	return call.approval?.approvers === "computer-managers"
-		? "The workspace's owner or an admin can decide. In a bot's own chats, whoever made the bot can too."
+		? "Waiting for someone who manages this computer."
 		: "Waiting for someone with permission to answer this.";
 }
 
@@ -65,7 +65,7 @@ export function closedApprovalMessage(call: ToolCallPart, botName: string): stri
 		case "connectorChanged":
 			return `This approval was closed because the connector or its tool settings changed. Ask ${botName} to try again.`;
 		case "connectorOff":
-			return "This approval was closed because the connector or its tool is now off. The workspace's owner or an admin can turn a connector back on for a project. In a bot's own chats, whoever manages the bot can turn its connector back on. If only the tool is off, whoever manages the connector can change its access in the connector's settings.";
+			return "This approval was closed because the connector or its tool is off. Ask whoever manages the connector to check its settings. Only a project Manager who is also the workspace owner or an admin can turn on a bot's own connector in a project.";
 		case "computerTargetChanged":
 			return `This approval was closed because the computer ${botName} wanted to use changed. Ask ${botName} to try again.`;
 		case "automationRemoved":

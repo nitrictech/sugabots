@@ -29,9 +29,9 @@ those of its own the project has turned on.
 
 ## A bot's own connectors in a project
 
-A bot's own connectors start off in each project it's added to. The workspace's
-owner and admins can turn on each connector for that project. While it's on, the
-bot can send the connector what it reads in the project's chats.
+A bot's own connectors start off in each project it's added to. Only a project
+Manager who is also the workspace owner or an admin can turn one on or off.
+While it's on, the bot can send the connector what it reads in the project's chats.
 
 Once it's on, anyone who can talk to the bot in the project can ask it to
 use the connector, subject to their role and the tool's access setting.
@@ -40,17 +40,16 @@ This also applies to tools from the bot's own GitHub app. Opening the bot's
 connector settings requires permission on the bot itself.
 
 Changing a connector's address or server turns it off in every project it was
-turned on for, even if the address later changes back. The workspace's owner
-and admins can check the new address and turn it on again for each project. If
+turned on for, even if the address later changes back. A Manager who also
+administers the workspace can review the new address and turn it on again. If
 the address changed after you opened the page, check the new address before
 trying again. Someone who manages the bot's connectors may need to sign in
 to the connector again.
 
 ## Who manages them
 
-Whoever may change a project adds and manages its connectors, signs them in
-and chooses their tools' access: in a project members made, the owner and
-admins. Everyone in the project can see which connectors it has.
+Project Managers add and manage connectors, sign them in and choose which
+tools bots can use. Everyone in the project can see which connectors it has.
 
 Anyone who can talk to a bot can see its own connectors. For public or private
 bots, the workspace's owner and admins can manage them, as can the bot's creator

@@ -155,6 +155,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's briefs, against Postgres", 
 		const projectName = destination === "the asking project" ? "Launch" : null;
 		if (projectName) {
 			expectedProject = await seedProject(workspaceId, {
+				managers: [adminId],
 				leadBotId: botId,
 				bots: [recipient.id],
 			});
@@ -269,7 +270,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's briefs, against Postgres", 
 		const projectId = await seedProject(workspaceId, {
 			leadBotId: botId,
 			bots: [recipient.id],
-			members: [adminId],
+			managers: [adminId],
 		});
 		const asked = await chatsAs(adminId).startProjectChat({
 			projectId,
@@ -514,7 +515,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's briefs, against Postgres", 
 	it.each(["brief", "collaboration"] as const)(
 		"withholds start_chat from a %s turn",
 		async (reason) => {
-			const projectId = await seedProject(workspaceId, { leadBotId: botId });
+			const projectId = await seedProject(workspaceId, { managers: [adminId], leadBotId: botId });
 			const source = await seedProjectChat(workspaceId, projectId, adminId);
 			const parent =
 				reason === "collaboration"
