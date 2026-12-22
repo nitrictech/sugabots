@@ -10,7 +10,12 @@
  * (`shown-permissions.ts`).
  */
 
-import type { ProjectRole, ProjectVisibility, WorkspaceRole } from "@sugabots/contracts";
+import {
+	administersWorkspace,
+	type ProjectRole,
+	type ProjectVisibility,
+	type WorkspaceRole,
+} from "@sugabots/contracts";
 import {
 	and,
 	eq,
@@ -32,11 +37,15 @@ import {
 	hasMemberBounds,
 	type TurnFacts,
 } from "../authentication/turn-facts.ts";
-import { botMemberIds, isBotMember, reachesProjectFor } from "../authorization/access.ts";
+import {
+	botMemberIds,
+	isBotManager,
+	isBotMember,
+	reachesProjectFor,
+} from "../authorization/access.ts";
 import {
 	type Actor,
 	type BotFacts,
-	managesEveryBot,
 	mayInProject,
 	mayOnBot,
 	type ProjectPermission,
@@ -257,6 +266,7 @@ export const roleIn = (db: Executor, workspaceId: string, memberId: string) =>
 
 /** A bot as its managers and reachers are decided, with its workspace. */
 export type BotRecord = BotFacts & {
+	readonly managerId: string | null;
 	readonly name: string;
 	readonly model: string | null;
 	readonly id: string;
@@ -288,6 +298,7 @@ export const findBotRecord = (
 				assistantOf: bot.assistantOf,
 				memberIds: who ? sql<string[]>`'[]'::json` : botMemberIds(bot.id),
 				hasMember: memberId ? isBotMember(bot.id, memberId) : sql<boolean>`false`,
+				manages: memberId ? isBotManager(bot.id, memberId) : sql<boolean>`false`,
 				systemBotKey: bot.systemBotKey,
 				defaultProject: project.id,
 				deleting: project.deleting,
@@ -309,6 +320,7 @@ export const findBotRecord = (
 			id: row.id,
 			name: row.name,
 			model: row.model,
+			managerId: row.manages ? memberId : null,
 			workspace: row.workspace,
 			visibility: row.visibility,
 			createdById: row.createdById,
@@ -382,17 +394,12 @@ function botReaches(
 	return project.defaultOf?.id === place.id || place.inProject || project.leadBot === place.id;
 }
 
-/**
- * Whether `actor` is one of the bot's managers: its creator, while they reach
- * it, unless they are now a viewer and it isn't their Personal Assistant, and
- * an admin, for a bot that isn't personal. The grant tables' `bot.update` also
- * lets an admin manage a personal bot; the docs leave an admin only
- * restricting one, which `CanRestrictBot` proves.
- */
-export function managesBot(actor: Actor, bot: BotFacts): boolean {
-	const updates = mayOnBot(actor, "bot.update", bot);
-	if (bot.visibility !== "personal") return updates;
-	return updates && bot.createdById === actor.memberId;
+/** The original bot project keeps its own permissions until history migration. */
+export function managesLegacyBotProject(actor: Actor, bot: BotFacts): boolean {
+	return (
+		(bot.visibility !== "personal" || bot.createdById === actor.memberId) &&
+		mayOnBot(actor, "project.chats.manage", bot)
+	);
 }
 
 /** Project Managers manage shared resources. Members manage their own direct work. */
@@ -402,13 +409,13 @@ export function managesProject(
 ): boolean {
 	if (project.personalMemberId !== null) return mayInProjectAs(place, project, "computer.manage");
 	return project.defaultOf
-		? managesBot(place.actor, project.defaultOf)
+		? managesLegacyBotProject(place.actor, project.defaultOf)
 		: mayInProjectAs(place, project, "project.update");
 }
 
 /** Whether `actor` is one of the workspace's administrators: its owner or an admin. */
 export function administers(actor: Actor): boolean {
-	return managesEveryBot(actor);
+	return administersWorkspace(actor.workspaceRole);
 }
 
 /** Whether `actor` may see and talk to the bot. Nobody reaches a system bot. */
@@ -425,8 +432,11 @@ export function memberReachesBot(
  * member's personal bot, a Personal Assistant included. A system bot can't be
  * restricted.
  */
-export function restrictsBot(actor: Actor, bot: { readonly systemBot: boolean }): boolean {
-	return administers(actor) && !bot.systemBot;
+export function restrictsBot(
+	actor: Actor,
+	bot: Pick<BotFacts, "visibility"> & { readonly systemBot: boolean },
+): boolean {
+	return administers(actor) && !bot.systemBot && bot.visibility === "personal";
 }
 
 /** The actor `memberId` is, with `role` in the workspace. */
@@ -596,16 +606,8 @@ export const captureTurnAdmission = (db: Executor, facts: TurnFacts) =>
 							eq(project.deleting, false),
 							ne(project.id, facts.project),
 							isNull(project.personalMemberId),
-							or(
-								and(
-									reachesProjectFor(project.id, asker),
-									memberBounds ? undefined : inArray(project.defaultOfBotId, chatProjectBotIds),
-								),
-								// A member in these bounds can manage a bot they cannot talk to.
-								memberBounds && home.member && administers(home.member.actor)
-									? and(ne(defaultOfBot.visibility, "personal"), isNull(defaultOfBot.systemBotKey))
-									: undefined,
-							),
+							reachesProjectFor(project.id, asker),
+							memberBounds ? undefined : inArray(project.defaultOfBotId, chatProjectBotIds),
 						),
 						who,
 					);

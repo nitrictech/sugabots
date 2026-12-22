@@ -57,9 +57,7 @@ export function NewProjectDialog({
 	const nameInput = useRef<HTMLInputElement>(null);
 	const nameId = useId();
 	const leadId = useId();
-	const { leadable, privateBotsOnly, isPending, error, refetch } = useLeadableBots(
-		visibility === "private",
-	);
+	const { leadable, isPending, error, refetch } = useLeadableBots();
 	// Until somebody picks one, the color the workspace's projects have least of,
 	// so projects made without a second thought still look unlike each other.
 	const color =
@@ -67,15 +65,13 @@ export function NewProjectDialog({
 	const create = useCreateProject();
 	// The API makes the project's address from its name, so a name with nothing to make one from is no name.
 	const nameUsable = slugify(name) !== "";
-	// A bot picked before Access changed may no longer be allowed to lead, and must be picked again, never swapped
-	// for another. Until one is picked, a sole bot that can lead leads.
 	const chosenLeadAllowed = leadable.some((bot) => bot.id === chosenLeadId);
 	const onlyLeadable = leadable.length === 1 ? leadable[0] : undefined;
 	const leadBotId =
 		chosenLeadId === null ? (onlyLeadable?.id ?? null) : chosenLeadAllowed ? chosenLeadId : null;
 	const leadProblem =
 		chosenLeadId !== null && !chosenLeadAllowed && !isPending
-			? "Private bots can only lead private projects. Choose another bot."
+			? "That bot is no longer available. Choose another Shared bot."
 			: triedToCreate && !leadBotId
 				? "Choose a lead bot."
 				: undefined;
@@ -148,7 +144,6 @@ export function NewProjectDialog({
 							id={leadId}
 							value={leadBotId}
 							onChange={setChosenLeadId}
-							privateProject={visibility === "private"}
 							invalid={leadProblem !== undefined}
 						/>
 						{error ? (
@@ -161,16 +156,7 @@ export function NewProjectDialog({
 						) : (
 							!isPending &&
 							leadable.length === 0 && (
-								<FieldDescription>
-									{privateBotsOnly
-										? "Only private bots are available. Make this project private to use one."
-										: "No bots can lead a project yet. Create a public bot first."}{" "}
-									{privateBotsOnly && (
-										<Button variant="link" size="xs" onClick={() => setVisibility("private")}>
-											Make it private
-										</Button>
-									)}
-								</FieldDescription>
+								<FieldDescription>Create a Shared bot before starting a project.</FieldDescription>
 							)
 						)}
 						{leadProblem && <FieldError id={`${leadId}-problem`}>{leadProblem}</FieldError>}

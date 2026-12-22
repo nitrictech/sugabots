@@ -8,7 +8,7 @@ import {
 	streamEvent,
 	workspaceStream,
 } from "@sugabots/contracts";
-import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
+import type { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import type { Delivery } from "@sugabots/contracts/operations/events";
 import { and, eq, gt, sql } from "drizzle-orm";
 import {
@@ -38,13 +38,12 @@ import {
 	seedWorkspace,
 } from "../authentication/seed.test-support.ts";
 import { chatServicesForTests } from "../chats/testing.ts";
-import { runningTurns } from "../chats/turns/testing.ts";
 import { Database, effectRunner, query, transaction } from "../database/database.ts";
 import { Audience } from "../database/events/audience.ts";
 import { EventBus } from "../database/events/bus.ts";
 import { EventOutbox } from "../database/events/outbox.ts";
 import { EventStore } from "../database/events/store.ts";
-import { bot, event, projectMember, session, turn } from "../database/schema.ts";
+import { event, projectMember, session, turn } from "../database/schema.ts";
 import {
 	closeDatabase,
 	holdTransaction,
@@ -218,11 +217,8 @@ describe.skipIf(!process.env.DATABASE_URL)("following streams, which prove again
 	};
 
 	/**
-	 * A workspace of its own: an owner, an admin, editors Ed and Erin and the
-	 * viewer Vi. The public bot Pub leads the private project J, which Ed and
-	 * Vi are in and Erin isn't, with a chat in it; Ed also made the personal
-	 * bot Mine and the public bot Spare, which leads nothing, with a chat of
-	 * Erin's.
+	 * Ed and Vi belong to the Private project J, where Pub works. Erin
+	 * has a chat with Spare outside J. Mine is Ed's Personal bot.
 	 */
 	const staffed = async () => {
 		const workspace = await seedWorkspace();
@@ -231,9 +227,9 @@ describe.skipIf(!process.env.DATABASE_URL)("following streams, which prove again
 		const ed = await seedMember(workspace, "editor");
 		const erin = await seedMember(workspace, "editor");
 		const vi = await seedMember(workspace, "viewer");
-		const pub = await seedBot(workspace, { createdById: ed });
+		const pub = await seedBot(workspace, { createdById: admin });
 		const mine = await seedBot(workspace, { createdById: ed, visibility: "personal" });
-		const spare = await seedBot(workspace, { createdById: ed });
+		const spare = await seedBot(workspace, { createdById: admin });
 		const project = await seedProject(workspace, {
 			leadBotId: pub.id,
 			managers: [admin],
@@ -983,56 +979,6 @@ describe.skipIf(!process.env.DATABASE_URL)("following streams, which prove again
 			expect(erinHeard !== "ended" && erinHeard.event).toEqual(sentinel);
 		});
 
-		it("closes the private bot’s own chat to a removed member who can still talk to it in a private project", async () => {
-			const world = await staffed();
-			const secret = await seedBot(world.workspace, {
-				createdById: world.ed,
-				visibility: "private",
-				members: [world.ed, world.vi],
-			});
-
-			const shared = await seedProject(world.workspace, {
-				leadBotId: secret.id,
-				members: [world.vi],
-			});
-			await onDatabase((db) => db.update(bot).set({ model: "m" }).where(eq(bot.id, secret.id)));
-			const erin = await followingOnTestClock(
-				await signedIn.member(world.erin),
-				"events.followWorkspace",
-				{ workspace: world.workspace },
-			);
-			const viewer = await signedIn.member(world.vi);
-			const vi = await followingOnTestClock(viewer, "events.followWorkspace", {
-				workspace: world.workspace,
-			});
-			const chatId = await seedProjectChat(world.workspace, secret.defaultProject, world.ed);
-			const ownChat = await followingOnTestClock(viewer, "events.followChat", { chatId });
-
-			await call(await signedIn.member(world.ed), "bots.removeMember", {
-				botId: secret.id,
-				memberId: world.vi,
-			});
-
-			const unnamed = streamEvent("reach.changed", { about: { kind: "workspace" } });
-			for (const follower of [erin, vi]) {
-				const heard = await follower.next();
-				expect(heard !== "ended" && heard.event).toEqual(unnamed);
-			}
-			await expect.soft(ownChat.next()).resolves.toBe("ended");
-			await expect(call(viewer, "chats.get", { chatId, limit: 1 })).rejects.toBeInstanceOf(
-				ResourceHidden,
-			);
-			const started = await call(viewer, "chats.startProjectChat", {
-				projectId: shared,
-				retryKey: randomUUID(),
-				message: "How is the launch going?",
-			});
-			expect(started.chat).toMatchObject({ projectId: shared });
-			expect(await runOnPostgres(runningTurns(started.chat.id))).toMatchObject([
-				{ request: { botId: secret.id } },
-			]);
-		});
-
 		it("tells everyone that a project was made private, naming it to nobody", async () => {
 			const world = await staffed();
 			const open = await seedProject(world.workspace, {
@@ -1157,6 +1103,7 @@ describe.skipIf(!process.env.DATABASE_URL)("following streams, which prove again
 				principal: signedInPrincipal,
 			}: {
 				readonly clockOverride?: Clock.Clock;
+				readonly followed?: EventStream;
 				readonly principal?: MemberSession;
 			} = {},
 		) => {

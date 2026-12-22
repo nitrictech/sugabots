@@ -11,13 +11,12 @@ import type {
 	ResourcePermissions,
 	WorkspacePermissions,
 } from "@sugabots/contracts";
-import { type Actor, type BotFacts, mayOnBot } from "../authorization/permissions.ts";
+import { type Actor, type BotFacts, managesBot } from "../authorization/permissions.ts";
 import { mayJoin } from "./can-join-project.ts";
 import { takesOverDesktop } from "./can-use-computer.ts";
 import { memberManagingChats } from "./chat-permissions.ts";
 import {
 	type MemberPlace,
-	managesBot,
 	memberReaches,
 	memberReachesBot,
 	type ProjectAccess,
@@ -85,7 +84,7 @@ export function projectPermissionsShown(
 /** A member controls their work with a bot independently of managing the bot. */
 export function botPermissionsShown(
 	actor: Actor,
-	bot: BotFacts & { readonly id: string },
+	bot: BotFacts & { readonly id: string; readonly managerId: string | null },
 ): BotPermissions {
 	const memberFacing = { ...bot, systemBot: false };
 	const managesIt = managesBot(actor, bot);
@@ -93,7 +92,6 @@ export function botPermissionsShown(
 		update: managesIt,
 		delete: managesIt || restrictsBot(actor, memberFacing),
 		talk: memberReachesBot(actor, memberFacing),
-		manageMembers: mayOnBot(actor, "bot.members.manage", bot),
 		resources: resourcePermissionsShown(
 			{ actor, projectRole: null },
 			{
@@ -117,10 +115,7 @@ function resourcePermissionsShown(place: MemberPlace, project: ProjectAccess): R
 		readHistory: reaches,
 		editFiles: mayChange,
 		resolveChats: mayChange,
-		// A bot's settings are for whoever manages or restricts it; a project's for anyone in it.
-		openSettings: project.defaultOf
-			? managesBot(place.actor, project.defaultOf) || restricts
-			: reaches,
+		openSettings: reaches || restricts,
 		deleteFiles: decides(memberManagingChats),
 		manageConnectors: manages,
 		manageComputer: manages,

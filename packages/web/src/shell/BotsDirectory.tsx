@@ -113,7 +113,7 @@ function BotRow({
 										? usable
 											? "Personal"
 											: whoseBot(bot, "personal bot")
-										: bot.visibility === "private" && "Private",
+										: bot.visibility === "private" && "Restricted",
 									bot.description,
 								]}
 							/>

@@ -228,27 +228,6 @@ describe.skipIf(!process.env.DATABASE_URL)("bots, against Postgres", () => {
 		).rejects.toMatchObject({ _tag: "BotHandleReserved", handle: "personal-assistant" });
 	});
 
-	it("never makes a bot personal, nor a personal one public, however it is asked", async () => {
-		const publicBot = await create(adminId, { name: "Sorter", model: "model" });
-		const personalBot = await create(adminId, {
-			name: "Diary",
-			model: "model",
-			visibility: "personal",
-		});
-
-		await expect(
-			repository.update(workspaceId, publicBot.id, { visibility: "personal" }),
-		).rejects.toBeInstanceOf(BotStore.PersonalVisibilityFixed);
-		await expect(
-			repository.update(workspaceId, personalBot.id, { visibility: "public" }),
-		).rejects.toBeInstanceOf(BotStore.PersonalVisibilityFixed);
-		expect(
-			await repository.update(workspaceId, publicBot.id, { visibility: "public" }),
-		).toMatchObject({
-			visibility: "public",
-		});
-	});
-
 	it("says which name a renaming clashes on", async () => {
 		await create(adminId, { name: "Triage", model: "model" });
 		const other = await create(adminId, { name: "Sorter", model: "model" });

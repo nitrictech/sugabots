@@ -1,4 +1,4 @@
-import type { Bot, BotVisibility, NamedMember } from "@sugabots/contracts";
+import type { Bot, NamedMember } from "@sugabots/contracts";
 import { type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import type { Actor } from "../../authorization/permissions.ts";
 import { memberJson } from "../../chats/store/participants.ts";
@@ -18,15 +18,6 @@ export type MemberFacingBotRow = schema.BotRow & { systemBotKey: null };
 /** The row when it is a bot members talk to, or nothing when it is a system bot. */
 export function memberFacingBotRow(row: schema.BotRow): MemberFacingBotRow | undefined {
 	return row.systemBotKey === null ? { ...row, systemBotKey: null } : undefined;
-}
-
-/**
- * Whether setting a bot that is `from` to `to` would make it personal, or stop
- * it being personal, which never happens: whether a bot is personal is chosen
- * when it is made. Public and private bots may switch between each other.
- */
-export function changesPersonal(from: BotVisibility, to: BotVisibility | undefined): boolean {
-	return to !== undefined && to !== from && (from === "personal" || to === "personal");
 }
 
 /** The original bot-wide project, kept separate until shared histories are migrated. */
@@ -88,6 +79,7 @@ export function creatorOf(bot: {
 export function toBot(
 	row: MemberFacingBotRow & {
 		privateMemberId: string | null;
+		managerId: string | null;
 		defaultProjectId: string | null;
 		createdBy: NamedMember | null;
 		/** {@link botAddressFor} the viewer. */

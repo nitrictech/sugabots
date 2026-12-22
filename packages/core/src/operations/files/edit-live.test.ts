@@ -61,7 +61,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a member's editor in a live document
 		const ed = await seedMember(workspace, "editor");
 		const vi = await seedMember(workspace, "viewer");
 		const erin = await seedMember(workspace, "editor");
-		const pub = await seedBot(workspace, { createdById: ed });
+		const pub = await seedBot(workspace, { createdById: admin });
 		const project = await seedProject(workspace, {
 			leadBotId: pub.id,
 			managers: [admin],

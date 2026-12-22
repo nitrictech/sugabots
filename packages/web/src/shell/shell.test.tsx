@@ -1982,7 +1982,7 @@ describe("creating a bot", () => {
 				payload: {
 					name: made.name,
 					model: made.model,
-					visibility: "public",
+					visibility: "personal",
 					color: "orange",
 					shape: expect.any(String),
 					eyes: expect.any(String),
@@ -2379,11 +2379,9 @@ describe("workspace settings", () => {
 		fireEvent.change(within(panel).getByLabelText("Email addresses"), {
 			target: { value: "juno@example.com, kim@example.com" },
 		});
-		within(panel).getByText("Makes bots and projects, and works with the public bots.");
+		within(panel).getByText("Creates bots and projects and uses Shared bots.");
 		fireEvent.click(within(panel).getByRole("radio", { name: "Viewer" }));
-		within(panel).getByText(
-			"Reads and takes part in projects and with public bots, and makes personal bots.",
-		);
+		within(panel).getByText("Takes part in projects and uses Shared bots.");
 		fireEvent.click(within(panel).getByRole("button", { name: "Send" }));
 
 		await waitFor(() => {
@@ -3047,8 +3045,7 @@ describe("project settings", () => {
 		client.api.projects.addMember.mockReturnValue(Effect.void);
 		mount(membersPage);
 
-		const listControls = await screen.findByRole("group", { name: "List controls" });
-		open(await within(listControls).findByRole("button", { name: "Add members" }));
+		open(await listButton("Add members"));
 		fireEvent.click(await screen.findByRole("menuitem", { name: juno.name }));
 
 		await waitFor(() =>

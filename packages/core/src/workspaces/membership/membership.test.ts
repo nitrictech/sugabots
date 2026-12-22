@@ -1200,7 +1200,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Membership, against Postgres", () =>
 					createdById: departing.memberId,
 					visibility: "personal",
 				});
-				const publicBot = await seedBot(departing.workspaceId, { createdById: departing.memberId });
+				const publicBot = await seedBot(departing.workspaceId, { createdById: departing.ownerId });
 				const own = await seedAutomation(departing.workspaceId, personal.defaultProject);
 				const shared = await seedAutomation(departing.workspaceId, publicBot.defaultProject);
 				const pending = await seedAutomation(departing.workspaceId, personal.defaultProject);

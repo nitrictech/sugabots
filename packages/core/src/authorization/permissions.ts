@@ -1,5 +1,7 @@
 import {
+	administersWorkspace,
 	type BotVisibility,
+	canBeManager,
 	PROJECT_ROLES,
 	type ProjectRole,
 	WORKSPACE_ROLES,
@@ -21,10 +23,8 @@ import {
  *   the caller's role alone.
  * - **Project actions** apply to the project and its resources. A project
  *   role governs shared work. Only the member in a personal project can use it.
- * - **Bot actions** depend on the bot's visibility, creator and members,
- *   the caller's workspace role, and whether it is a personal bot of their
- *   own, which they manage and run whatever their role. They still govern
- *   older shared histories.
+ * - **Bot actions** depend on the bot's visibility, creator and members
+ *   and the caller's workspace role. They still govern older shared histories.
  *
  * Every permission here is asked for somewhere.
  *
@@ -41,7 +41,7 @@ import {
 
 /** An action addressed at a workspace. */
 export type WorkspacePermission =
-	/** Belong to the workspace: see its members, its public bots and projects, and its enabled models. */
+	/** Belong to the workspace: see its members, its Shared bots and Public projects, and its enabled models. */
 	| "workspace.read"
 	/** Rename the workspace, change its address, and move it to another time zone. */
 	| "workspace.update"
@@ -110,13 +110,7 @@ type ProjectResourcePermission =
 	/** Click and type on the computer's desktop, rather than only watch it. */
 	| "computer.desktop.use";
 
-/**
- * An action addressed at a bot, or at what its default project holds.
- * `bot.read` is reach: seeing the bot's chats, files and automations' runs,
- * and taking part in them. Its configuration is read by whoever reaches it or
- * manages it, so an administrator can manage a personal bot without seeing
- * what it was asked.
- */
+/** Access to work held in an original bot-wide project, pending history migration. */
 export type BotPermission =
 	| Exclude<ProjectResourcePermission, "computer.read">
 	| "bot.read"
@@ -124,9 +118,7 @@ export type BotPermission =
 	| "bot.use"
 	/** See the bot's settings and the state of its computer. */
 	| "bot.settings.read"
-	| "bot.update"
-	/** Invite and remove a private bot's members. */
-	| "bot.members.manage";
+	| "project.chats.manage";
 
 /**
  * The caller.
@@ -218,11 +210,6 @@ const PROJECT_GRANTS: Record<ProjectRole, ReadonlySet<ProjectPermission>> = {
 	]),
 };
 
-/** The legacy Viewer role cannot acquire management rights through a project. */
-export function canBeProjectManager(role: WorkspaceRole): boolean {
-	return role !== "viewer";
-}
-
 /**
  * A personal project belongs only to the member using the bot. The older
  * shared project still uses bot permissions until its history is migrated.
@@ -231,7 +218,7 @@ export function canBeProjectManager(role: WorkspaceRole): boolean {
 const DEFAULT_PROJECT_GRANTS: Partial<Record<ProjectPermission, BotPermission>> = {
 	"project.read": "bot.read",
 	"project.change": "bot.use",
-	"project.chats.manage": "bot.update",
+	"project.chats.manage": "project.chats.manage",
 	"connector.read": "connector.read",
 	"automation.read": "automation.read",
 	"automation.manage": "automation.manage",
@@ -260,7 +247,6 @@ const BOT_TALKER_GRANTS = new Set<BotPermission>([
 	"bot.read",
 	"bot.use",
 	"bot.settings.read",
-	"bot.members.manage",
 	"connector.read",
 	"automation.read",
 	"automation.history.read",
@@ -280,32 +266,15 @@ const BOT_VIEWER_GRANTS = new Set<BotPermission>([
 const botTalkerGrants = (role: WorkspaceRole) =>
 	role === "viewer" ? BOT_VIEWER_GRANTS : BOT_TALKER_GRANTS;
 
-/**
- * What a bot's creator, while they reach it, or an administrator, whether or
- * not they reach it, may do with it besides use it: change it, and read the
- * configuration they change.
- */
-const BOT_MANAGER_GRANTS = new Set<BotPermission>([
+/** Permissions on the original bot project until its history is migrated. */
+const LEGACY_MANAGER_GRANTS = new Set<BotPermission>([
 	"bot.settings.read",
 	"connector.read",
 	"automation.read",
-	"bot.update",
+	"project.chats.manage",
 	"automation.manage",
 	"computer.manage",
 ]);
-
-function isAdministrator(role: WorkspaceRole | undefined): boolean {
-	return role === "owner" || role === "admin";
-}
-
-/**
- * Whether the caller manages every bot in the workspace, those somebody else
- * made and keeps personal included: what lists every such bot for them to
- * manage.
- */
-export function managesEveryBot(actor: Actor): boolean {
-	return isAdministrator(actor.workspaceRole);
-}
 
 /** Whether the caller may take a workspace-addressed action. */
 export function mayInWorkspace(actor: Actor, permission: WorkspacePermission): boolean {
@@ -357,10 +326,8 @@ export function personalBotCreator(
 }
 
 /**
- * Whether the caller reaches the bot: anyone in the workspace for a public
- * bot, its members for a private one, and its creator for a personal one.
- * A private bot in a project is talked to there by the project's members,
- * which is the project's reach, not the bot's.
+ * Shared bots are available workspace-wide. Restricted bots keep their
+ * existing audience. Project membership alone never grants direct access.
  */
 export function reachesBot(actor: Actor, bot: BotFacts): boolean {
 	if (!actor.workspaceRole) return false;
@@ -376,31 +343,35 @@ export function reachesBot(actor: Actor, bot: BotFacts): boolean {
 	}
 }
 
-/**
- * Whether the caller may take a bot-addressed action. Using a bot takes
- * reach; changing it takes being its creator, while they reach it, or an
- * administrator, who may change a bot they don't reach. A private bot's
- * creator who isn't one of its members, as after an upgrade made it private
- * without them, has no say over it.
- */
+/** Managing configuration never grants access to a bot's existing work. */
+export function managesBot(actor: Actor, bot: BotFacts & { managerId: string | null }): boolean {
+	const role = roleOnBot(actor, bot);
+	if (!role || !canBeManager(role)) return false;
+	if (bot.visibility === "public") return bot.managerId === actor.memberId;
+	if (bot.visibility === "personal") return bot.createdById === actor.memberId;
+	return (
+		reachesBot(actor, bot) && (bot.createdById === actor.memberId || administersWorkspace(role))
+	);
+}
+
+/** Keep legacy resource permissions independent of new Manager appointments. */
 export function mayOnBot(actor: Actor, permission: BotPermission, bot: BotFacts): boolean {
 	const role = roleOnBot(actor, bot);
 	if (!role) return false;
-	// Only a private bot has members to invite: everyone reaches a public
-	// one, and a personal one is its creator's alone.
-	if (permission === "bot.members.manage" && bot.visibility !== "private") return false;
+	const reaches = reachesBot(actor, bot);
+	if (!reaches && bot.visibility !== "personal") return false;
 	const manages =
-		role !== "viewer" &&
-		(managesEveryBot(actor) || (bot.createdById === actor.memberId && reachesBot(actor, bot)));
-	if (manages && BOT_MANAGER_GRANTS.has(permission)) return true;
-	return reachesBot(actor, bot) && botTalkerGrants(role).has(permission);
+		role !== "viewer" && (administersWorkspace(role) || bot.createdById === actor.memberId);
+	if (manages && LEGACY_MANAGER_GRANTS.has(permission)) return true;
+	return reaches && botTalkerGrants(role).has(permission);
 }
 
 /**
  * The role whose grants decide what `actor` may do with the bot: their own,
- * but on a personal bot of their own at least an editor's, as a member
- * manages and runs their personal bots whatever their role. Anything such a
- * bot does for them elsewhere still has only their own role.
+ * but on a Personal Assistant of their own at least an editor's, as a member
+ * manages and runs their assistants whatever their role. Their other personal
+ * bots keep their role's rules. Anything an assistant does for them elsewhere
+ * still has only their own role.
  */
 function roleOnBot(actor: Actor, bot: BotFacts): WorkspaceRole | undefined {
 	const ownPersonalBot = personalBotCreator(bot) === actor.memberId;

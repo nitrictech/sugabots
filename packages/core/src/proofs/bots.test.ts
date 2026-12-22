@@ -67,17 +67,8 @@ describe("managing, restricting and briefing bots", () => {
 	});
 
 	describe("CanManageBot", () => {
-		it("lets a public bot's creator and admins manage it, and refuses those who only reach it", async () => {
-			const { a, b } = world;
-			const cases: Array<[string, string]> = [
-				[a.ed, "ok"],
-				[a.admin, "ok"],
-				[a.erin, "ActionForbidden"],
-			];
-			for (const [memberId, result] of cases) {
-				expect(await manages(await as.member(memberId), a.pub.id)).toBe(result);
-			}
-			expect(await manages(await as.member(a.erin), b.bot.id)).toBe("ResourceHidden");
+		it("hides Shared bots in another workspace", async () => {
+			expect(await manages(await as.member(world.a.erin), world.b.bot.id)).toBe("ResourceHidden");
 		});
 
 		it("lets only its creator manage a personal bot, hiding it from admins, who may only restrict it", async () => {
@@ -115,12 +106,7 @@ describe("managing, restricting and briefing bots", () => {
 			const personal = await as.botFor(a.ed, a.personal.id, a.personalChat);
 			const { principal: run } = await as.run(a.workspace, a.project, a.pub.id);
 
-			const ownChats = await runOnPostgres(
-				named(inOwnChats, a.pub.id, (p, b) =>
-					proveCanManageBot(p, b).pipe(Effect.map((proof) => proof.inOwnChats)),
-				),
-			);
-			expect(ownChats).toBe(true);
+			expect(await manages(inOwnChats, a.pub.id)).toBe("ok");
 			expect(await manages(inProject, a.pub.id)).toBe("ActionForbidden");
 			expect(await manages(inProject, a.personal.id)).toBe("ResourceHidden");
 			expect(await manages(assistant, a.pub.id)).toBe("ok");
@@ -133,12 +119,12 @@ describe("managing, restricting and briefing bots", () => {
 	});
 
 	describe("CanRestrictBot", () => {
-		it("lets admins restrict any bot members talk to, another member's Personal Assistant included", async () => {
+		it("limits workspace restrictions to Personal bots", async () => {
 			const { a } = world;
 			for (const memberId of [a.admin, a.owner]) {
 				const admin = await as.member(memberId);
 				expect(await restricts(admin, a.personal.id)).toBe("ok");
-				expect(await restricts(admin, a.pub.id)).toBe("ok");
+				expect(await restricts(admin, a.pub.id)).toBe("ActionForbidden");
 				expect(await restricts(admin, a.assistant.id)).toBe("ok");
 			}
 		});
@@ -174,9 +160,16 @@ describe("managing, restricting and briefing bots", () => {
 			);
 
 		const cases = [
-			["owner of workspace", who.owner, a.helper.id, "ok"],
-			["admin", who.admin, a.helper.id, "ok"],
+			["bot Manager", who.ed, a.pub.id, "ok"],
+			["owner of workspace", who.owner, a.helper.id, "ActionForbidden"],
+			["admin", who.admin, a.helper.id, "ActionForbidden"],
 			["admin's Personal Assistant", who.adminsAssistant, a.helper.id, "ActionForbidden"],
+			[
+				"admin's bot restricting someone else's Personal bot",
+				who.adminsAssistant,
+				a.personal.id,
+				"ResourceHidden",
+			],
 			["personal bot creator", who.ed, a.personal.id, "ok"],
 			["admin restricting a personal bot", who.admin, a.personal.id, "ok"],
 			["editor with reach", who.ed, a.helper.id, "ActionForbidden"],

@@ -131,7 +131,7 @@ export class NotInProject
 
 const LIST = new Intl.ListFormat("en", { type: "conjunction" });
 
-/** A public project has only public bots: a private bot joins and leads private projects alone. */
+/** Existing restricted bots stay in their projects until migration. */
 export class BotNotPublic
 	extends Schema.TaggedError<BotNotPublic>()("BotNotPublic", {})
 	implements DomainError
@@ -139,10 +139,10 @@ export class BotNotPublic
 	readonly isRetryable = false;
 	override readonly [ErrorReporter.severity] = "Info" as const;
 	override get message() {
-		return "The bot is not public, and the project is";
+		return "Only Shared bots can be added to projects";
 	}
 	get userMessage() {
-		return userText`A private bot can only be in private projects`;
+		return userText`Only Shared bots can be added to projects`;
 	}
 }
 
@@ -162,7 +162,7 @@ export class PersonalBotInProject
 }
 
 /**
- * The project has private bots, so it stays private until each leaves.
+ * Existing restricted bots prevent making a project Public.
  * `bots` names them, as the project's members see them in it.
  */
 export class ProjectHasPrivateBots
@@ -174,12 +174,12 @@ export class ProjectHasPrivateBots
 	readonly isRetryable = false;
 	override readonly [ErrorReporter.severity] = "Info" as const;
 	override get message() {
-		return "The project has private bots, so it can't be made public";
+		return "The project still has restricted bots";
 	}
 	get userMessage() {
 		// A list of names members see is itself a name they see.
 		const names = DisplayName.fromRecord(LIST.format(this.bots));
-		return userText`${names} ${this.bots.length === 1 ? "is a private bot" : "are private bots"}, so this project stays private until they leave it.`;
+		return userText`Remove ${names} before making this project Public.`;
 	}
 }
 

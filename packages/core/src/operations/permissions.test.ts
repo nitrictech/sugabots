@@ -164,19 +164,18 @@ const memberInJ = allowing(
 /** Changing J's chats: whoever reaches J but viewers, within a turn's bounds. */
 const changesJsChats = { ...readsJ, viewer: "ActionForbidden" } as const satisfies Rule;
 
-/**
- * Reaching a private bot Ed made, with Ed and Vi among its members, which no
- * project has: its members, and a bot acting for one in member bounds.
- */
-const reachesPrivateBot = allowing(everyone("ResourceHidden"), [
-	"admin",
-	"editor",
-	"viewer",
-	...IN_MEMBER_BOUNDS,
-]);
-
-/** Changing who is in that private bot: its members but viewers, and a bot only in member bounds. */
-const changesWhoIsInPrivateBot = { ...reachesPrivateBot, viewer: "ActionForbidden" } as const;
+/** Only Ed manages Pub. A bot cannot edit settings on Ed's behalf. */
+const managesPub = allowing(
+	{
+		...everyone("ActionForbidden"),
+		outsider: "ResourceHidden",
+		botOutsideBounds: "ResourceHidden",
+		webhook: "ResourceHidden",
+		systemWork: "ResourceHidden",
+	},
+	["editor", "botInMemberBounds"],
+);
+const memberManagingPub = { ...managesPub, botInMemberBounds: "ActionForbidden" } as const;
 
 /** Managing J: those who manage it, and a bot within its bounds acting for one; never a run. */
 const managesJ = {
@@ -362,9 +361,6 @@ const fresh = {
 		return memberId;
 	},
 	host: () => `host-${unique()}.example.com`,
-	/** A private bot Ed made, with Ed and Vi among its members, in no project. */
-	privateBot: ({ a }: Fixture) =>
-		seedBot(a.workspace, { createdById: a.ed, visibility: "private", members: [a.ed, a.vi] }),
 };
 
 const inA = ({ a }: Fixture) => ({ workspace: a.workspace });
@@ -1009,64 +1005,37 @@ const rows: {
 
 	"bots.update": {
 		input: ({ a }) => ({ botId: a.pub.id, changes: { name: `Pub ${unique()}` } }),
-		// Ed can delegate his own bot's settings. The admin cannot delegate workspace authority.
-		outcomes: allowing(
-			{
-				...everyone("ActionForbidden"),
-				outsider: "ResourceHidden",
-				botOutsideBounds: "ResourceHidden",
-				webhook: "ResourceHidden",
-				systemWork: "ResourceHidden",
-			},
-			["admin", "editor", "botInMemberBounds"],
-		),
+		outcomes: memberManagingPub,
 	},
 	"bots.remove": {
 		admitAfterInput: true,
 		input: async ({ a }) => ({ botId: (await seedBot(a.workspace, { createdById: a.ed })).id }),
-		// A bot Ed made, which no turn's bounds take in.
 		outcomes: allowing(
 			{
 				...everyone("ResourceHidden"),
+				admin: "ActionForbidden",
 				viewer: "ActionForbidden",
 				editorOutsideJ: "ActionForbidden",
 				adminsBotInMemberBounds: "ActionForbidden",
 			},
-			["admin", "editor", "botInMemberBounds"],
+			["editor", "botInMemberBounds"],
 		),
 	},
 	"chats.startInterview": {
 		input: ({ a }) => ({ botId: a.pub.id }),
-		outcomes: allowing({ ...everyone("ActionForbidden"), outsider: "ResourceHidden" }, [
-			"admin",
-			"editor",
-		]),
+		outcomes: allowing({ ...everyone("ActionForbidden"), outsider: "ResourceHidden" }, ["editor"]),
 	},
-	"bots.listMembers": {
-		admitAfterInput: true,
-		input: async (fixture) => ({ botId: (await fresh.privateBot(fixture)).id }),
-		outcomes: reachesPrivateBot,
-	},
-	"bots.addMember": {
-		admitAfterInput: true,
-		input: async (fixture) => ({
-			botId: (await fresh.privateBot(fixture)).id,
-			memberId: await seedMember(fixture.a.workspace, "editor"),
+	"bots.listManagers": { input: ({ a }) => ({ botId: a.pub.id }), outcomes: managesPub },
+	"bots.addManager": {
+		input: async ({ a }) => ({
+			botId: a.pub.id,
+			memberId: await seedMember(a.workspace, "editor"),
 		}),
-		outcomes: changesWhoIsInPrivateBot,
+		outcomes: memberManagingPub,
 	},
-	"bots.removeMember": {
-		admitAfterInput: true,
-		input: async (fixture) => {
-			const memberId = await seedMember(fixture.a.workspace, "editor");
-			const privateBot = await seedBot(fixture.a.workspace, {
-				createdById: fixture.a.ed,
-				visibility: "private",
-				members: [fixture.a.ed, fixture.a.vi, memberId],
-			});
-			return { botId: privateBot.id, memberId };
-		},
-		outcomes: changesWhoIsInPrivateBot,
+	"bots.removeManager": {
+		input: ({ a }) => ({ botId: a.pub.id, memberId: a.erin }),
+		outcomes: memberManagingPub,
 	},
 	"bots.pin": {
 		input: ({ a }) => ({ botId: a.pub.id }),

@@ -3,6 +3,7 @@ export * as Membership from "./membership.ts";
 import {
 	type AssignableWorkspaceRole,
 	type CurrentUser,
+	canBeManager,
 	INVITATION_LIFETIME_DAYS,
 	type InvitationPreview,
 	type Membership,
@@ -17,6 +18,7 @@ import {
 	type WorkspaceRole,
 	workspaceStream,
 } from "@sugabots/contracts";
+import type { BotManagerIneligible, LastBotManager } from "@sugabots/contracts/errors/bots";
 import type { ComputerMadeMeanwhile } from "@sugabots/contracts/errors/computers";
 import type {
 	LastProjectManager,
@@ -36,7 +38,6 @@ import {
 } from "@sugabots/contracts/errors/workspace";
 import { and, asc, eq, gt, sql } from "drizzle-orm";
 import { Context, DateTime, Duration, Effect, Layer } from "effect";
-import { canBeProjectManager } from "../../authorization/permissions.ts";
 import { pauseDepartingMembersAutomations } from "../../chats/automations/store.ts";
 import { Turns } from "../../chats/turns/turns.ts";
 import { ProjectComputers } from "../../computers/project-computers.ts";
@@ -124,7 +125,7 @@ export interface Interface {
 	/** Gives the member the role their proof says. A proof of a removal is a defect here. */
 	readonly changeRole: <P, W, U>(
 		canChange: CanChangeMembership<P, W, U>,
-	) => Effect.Effect<void, ProjectManagerIneligible, Transaction>;
+	) => Effect.Effect<void, ProjectManagerIneligible | BotManagerIneligible, Transaction>;
 	/**
 	 * Takes the member out. Their Personal Assistants, pins and project
 	 * memberships go with them, and so does what signs in as them (see
@@ -136,7 +137,11 @@ export interface Interface {
 	readonly beginRemoval: <P, W, U>(
 		lock: HoldsWorkspaceLock<P, W>,
 		canChange: CanChangeMembership<P, W, U>,
-	) => Effect.Effect<MembershipDeparture, LastProjectManager | SubscriptionInUse, Transaction>;
+	) => Effect.Effect<
+		MembershipDeparture,
+		LastProjectManager | LastBotManager | SubscriptionInUse,
+		Transaction
+	>;
 	/**
 	 * Takes the member leaving out, as a removal does. The owner stays until
 	 * they have handed ownership over.
@@ -146,7 +151,7 @@ export interface Interface {
 		canLeave: CanLeaveWorkspace<P, W>,
 	) => Effect.Effect<
 		MembershipDeparture,
-		OwnerStays | LastProjectManager | SubscriptionInUse,
+		OwnerStays | LastProjectManager | LastBotManager | SubscriptionInUse,
 		Transaction
 	>;
 	readonly finishRemoval: <W, J>(
@@ -269,6 +274,7 @@ export const make = Effect.gen(function* () {
 					.for("update"),
 			);
 			yield* projects.removeWorkspaceMember(departing);
+			yield* BotStore.removeManager({ ...departing, botId: null });
 			yield* revokeMembership(departing);
 			const assistants = yield* assistantProjectsFor(workspaceId, memberId);
 			for (const assistant of assistants) {
@@ -458,8 +464,9 @@ export const make = Effect.gen(function* () {
 						return yield* Effect.die(new Error("A role change was given a removal's proof"));
 					}
 					const workspaceId = canChange.workspace.value;
-					if (!canBeProjectManager(change.role)) {
+					if (!canBeManager(change.role)) {
 						yield* projects.requireNoManagedProjects(workspaceId, canChange.member.value);
+						yield* BotStore.requireNoManagedBots(workspaceId, canChange.member.value);
 					}
 					yield* setRole(workspaceId, canChange.member.value, change.role);
 					yield* membershipChanged(workspaceId, canChange.member.value);

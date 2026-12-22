@@ -30,7 +30,7 @@ export const create = defineOperation(
 						);
 						const lead = yield* proveReachesBot(principal, leadBot);
 						if (call.value.kind === "approvalCheck")
-							yield* checkProjectBotVisibility(lead.facts.visibility, input.visibility);
+							yield* checkProjectBotVisibility(lead.facts.visibility);
 						const approved = yield* proveApproved(
 							principal,
 							call,

@@ -2,8 +2,9 @@ import type { NewBot, SystemBotKey } from "@sugabots/contracts";
 import {
 	AssistantHandleFixed,
 	AssistantInstructionsManaged,
+	BotManagerIneligible,
 	EmptyBotUpdate,
-	PersonalVisibilityFixed,
+	LastBotManager,
 } from "@sugabots/contracts/errors/bots";
 import { ActionForbidden, ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { ModelNotEnabled } from "@sugabots/contracts/errors/providers";
@@ -128,6 +129,9 @@ describe.skipIf(!process.env.DATABASE_URL)("administering bots", () => {
 			create: ({ workspace, bot }: { workspace: string; bot: NewBot }) =>
 				as("bots.create")({ workspace, ...bot }),
 			update: as("bots.update"),
+			addManager: as("bots.addManager"),
+			removeManager: as("bots.removeManager"),
+			managers: as("bots.listManagers"),
 			remove: as("bots.remove"),
 			setPinned: ({ botId, pinned }: { botId: string; pinned: boolean }) =>
 				as(pinned ? "bots.pin" : "bots.unpin")({ botId }),
@@ -304,6 +308,12 @@ describe.skipIf(!process.env.DATABASE_URL)("administering bots", () => {
 				model: OFFERED,
 			}),
 		).rejects.toBeInstanceOf(ActionForbidden);
+		await expect(
+			administration.addManager({ botId: made.id, memberId: viewer.id }),
+		).rejects.toBeInstanceOf(BotManagerIneligible);
+		await expect(
+			administration.addManager({ botId: made.id, memberId: stranger.id }),
+		).rejects.toMatchObject({ _tag: "NotInWorkspace" });
 		expect(await listedTo(botsAs(viewer.id), made.id)).toMatchObject({ id: made.id });
 		await expect(botsAs(stranger.id).remove({ botId: made.id })).rejects.toBeInstanceOf(
 			ResourceHidden,
@@ -319,7 +329,7 @@ describe.skipIf(!process.env.DATABASE_URL)("administering bots", () => {
 		return editor.id;
 	};
 
-	it("lets only a bot's creator or an admin let it use its computer", async () => {
+	it("requires management rights to enable computer use on the bot", async () => {
 		const asEditor = botsAs(await anEditor());
 		const admins = await administration.create({
 			workspace: workspaceId,
@@ -488,17 +498,6 @@ describe.skipIf(!process.env.DATABASE_URL)("administering bots", () => {
 	});
 
 	describe("a Personal Assistant", () => {
-		it("can't be made public", async () => {
-			const assistant = await seedBot(workspaceId, {
-				assistantOf: creatorId,
-				visibility: "personal",
-			});
-
-			await expect(
-				administration.update({ botId: assistant.id, changes: { visibility: "public" } }),
-			).rejects.toBeInstanceOf(PersonalVisibilityFixed);
-		});
-
 		it("lets its member change all but its instructions, handle and visibility", async () => {
 			const assistant = await seedBot(workspaceId, {
 				assistantOf: creatorId,
@@ -527,7 +526,6 @@ describe.skipIf(!process.env.DATABASE_URL)("administering bots", () => {
 			const fixed = [
 				[{ handle: "friday" }, AssistantHandleFixed],
 				[{ instructions: "Be brief." }, AssistantInstructionsManaged],
-				[{ visibility: "public" }, PersonalVisibilityFixed],
 			] as const;
 			for (const [changes, refusal] of fixed) {
 				await expect(
@@ -553,20 +551,26 @@ describe.skipIf(!process.env.DATABASE_URL)("administering bots", () => {
 	});
 
 	describe("a bot the actor did not make", () => {
-		it("lets an administrator change and remove another member's public bot", async () => {
-			const made = await botsAs(await anEditor()).create({
+		it("separates Shared bot management from workspace roles and creator history", async () => {
+			const editorId = await anEditor();
+			const creator = botsAs(editorId);
+			const { id: botId } = await creator.create({
 				workspace: workspaceId,
 				bot: { name: "Triage", model: OFFERED },
 			});
+			const rename = { botId, changes: { name: "Sorter" } };
+			expect(await creator.managers({ botId })).toMatchObject([{ memberId: editorId }]);
+			await expect(administration.update(rename)).rejects.toBeInstanceOf(ActionForbidden);
+			await expect(administration.remove({ botId })).rejects.toBeInstanceOf(ActionForbidden);
 
-			expect(
-				await administration.update({ botId: made.id, changes: { name: "Sorter" } }),
-			).toMatchObject({ id: made.id, name: "Sorter" });
-			await administration.remove({ botId: made.id });
-
-			expect(await onDatabase((db) => db.select().from(bot).where(eq(bot.id, made.id)))).toEqual(
-				[],
-			);
+			await creator.addManager({ botId, memberId: creatorId });
+			await administration.removeManager({ botId, memberId: editorId });
+			await expect(creator.update(rename)).rejects.toBeInstanceOf(ActionForbidden);
+			expect(await administration.update(rename)).toMatchObject({ name: "Sorter" });
+			await expect(
+				administration.removeManager({ botId, memberId: creatorId }),
+			).rejects.toBeInstanceOf(LastBotManager);
+			expect(await administration.managers({ botId })).toMatchObject([{ memberId: creatorId }]);
 		});
 
 		it("names nobody as its creator once they have left the workspace, though they are in another", async () => {
@@ -609,7 +613,7 @@ describe.skipIf(!process.env.DATABASE_URL)("administering bots", () => {
 			);
 		});
 
-		it("lets an editor use another member's public bot but not change it, and hides a personal one", async () => {
+		it("limits an editor to using a Shared bot and keeps a Personal bot exclusive to its creator", async () => {
 			const asEditor = botsAs(await anEditor());
 			const shared = await administration.create({
 				workspace: workspaceId,
@@ -627,6 +631,9 @@ describe.skipIf(!process.env.DATABASE_URL)("administering bots", () => {
 				asEditor.update({ botId: shared.id, changes: { name: "Mine now" } }),
 			).rejects.toBeInstanceOf(ActionForbidden);
 			await expect(asEditor.remove({ botId: shared.id })).rejects.toBeInstanceOf(ActionForbidden);
+			await expect(
+				administration.addManager({ botId: hidden.id, memberId: await anEditor() }),
+			).rejects.toBeInstanceOf(ActionForbidden);
 			expect(await listedTo(asEditor, hidden.id)).toBeUndefined();
 			await expect(
 				asEditor.update({ botId: hidden.id, changes: { name: "Mine now" } }),

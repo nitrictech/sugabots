@@ -11,14 +11,14 @@ import {
 	INSTRUCTIONS_MAX_LENGTH,
 } from "@sugabots/contracts";
 import { ProviderLogo } from "@sugabots/provider-logos";
-import { Link, useNavigate, useRouter } from "@tanstack/react-router";
+import { Link, useRouter } from "@tanstack/react-router";
 import { type FormEvent, useId, useState } from "react";
 import { useLeave } from "@/lib/back-navigation.ts";
 import {
-	useBotMembers,
+	useBotManagers,
+	useChangeBotManager,
 	useDeleteBot,
 	useModels,
-	usePlaceBotMember,
 	useUpdateBot,
 	whoseBot,
 } from "@/lib/bots.ts";
@@ -42,12 +42,10 @@ import {
 	type Avatar,
 	AvatarEditorLayout,
 	AvatarStep,
-	BOT_VISIBILITY_OPTIONS,
 	type Part,
 	scrollIntoViewWhenShown,
 } from "@/shell/NewBot.tsx";
 import { Page } from "@/shell/Page.tsx";
-import { ChoiceCards } from "@/ui/patterns/choice-cards.tsx";
 import { DeleteDialog } from "@/ui/patterns/delete-dialog.tsx";
 import {
 	DialogForm,
@@ -140,9 +138,9 @@ function BotSettings({ bot }: { bot: Bot }) {
 			}
 			name={may.talk ? undefined : bot.name}
 			description={
-				!may.talk && bot.visibility === "personal"
-					? whoseBot(bot, bot.assistant ? "Personal Assistant" : "personal bot")
-					: bot.description || undefined
+				may.talk || bot.visibility !== "personal"
+					? bot.description || undefined
+					: whoseBot(bot, bot.assistant ? "Personal Assistant" : "personal bot")
 			}
 		>
 			{update.error && <Alert variant="destructive">{failureMessage(update.error)}</Alert>}
@@ -166,7 +164,7 @@ function BotSettings({ bot }: { bot: Bot }) {
 							savePending={savePending}
 							onCommit={(description) => save({ description })}
 						/>
-						{!assistant && bot.visibility === "personal" && <PersonalRow bot={bot} />}
+						{!assistant && <BotType bot={bot} />}
 						<ModelRow
 							model={bot.model ?? null}
 							canChoose={may.update}
@@ -176,8 +174,7 @@ function BotSettings({ bot }: { bot: Bot }) {
 						/>
 						{!assistant && <AddedByRow bot={bot} />}
 					</SettingsGroup>
-					{!assistant && bot.visibility !== "personal" && <VisibilityChoice bot={bot} />}
-					{bot.visibility === "private" && <BotMembers bot={bot} />}
+					{bot.visibility === "public" && may.update && <BotManagers bot={bot} />}
 					{!assistant && (
 						<Instructions bot={bot} editable={may.update} save={save} savePending={savePending} />
 					)}
@@ -409,7 +406,11 @@ function Instructions({
 	return (
 		<SettingsGroup
 			label="Instructions"
-			description={`How ${bot.name} should work. It follows these in every chat.`}
+			description={
+				bot.visibility === "public"
+					? `Everyone who uses ${bot.name} can read these instructions. Leave out private details.`
+					: `How ${bot.name} should work. It follows these in every chat.`
+			}
 			note={
 				editable
 					? `Write it like a note to a new teammate: what it's for, how to sound, and what to never do. ${characterCount(draft.length, INSTRUCTIONS_MAX_LENGTH)}.${savePending ? " Saving…" : ""}`
@@ -601,7 +602,7 @@ function BuiltInTools({
 				label="Computer"
 				sub="Run commands, browse and edit files on a computer of its own"
 				on={bot.usesComputer === true && !computersOff}
-				canChange={bot.permissions.resources.manageComputer}
+				canChange={canChange}
 				offReason={computersOff ? `Computers are off for ${workspaceName}` : undefined}
 				onChange={(next) => save({ usesComputer: next }).catch(() => {})}
 			/>
@@ -681,151 +682,70 @@ function ToolRow({
 	);
 }
 
-/** What switching a bot to each visibility changes, asked before it is switched. */
-const VISIBILITY_SWITCHES = {
-	public: {
-		label: "Make public",
-		description:
-			"Everyone in the workspace will be able to use this bot and read any previously shared chats and files. It can then join any project. Its invited members are removed, so if you make it private again, you'll invite them again.",
-	},
-	private: {
-		label: "Make private",
-		description:
-			"Its creator, the workspace's owner and admins, and any members you add can use this bot and read its shared history. It stays in its private projects. It will leave every public project it's in. If it leads one, choose another lead bot there first.",
-	},
-} as const;
-
-/** A personal bot's visibility, chosen when it was made and never changed. */
-function PersonalRow({ bot }: { bot: Bot }) {
-	const viewerId = useSession().member?.id;
-	const mine = bot.createdBy !== null && bot.createdBy.id === viewerId;
+function BotType({ bot }: { bot: Bot }) {
+	const type = {
+		public: {
+			name: "Shared",
+			description: "Everyone in the workspace can use this bot and read its instructions.",
+		},
+		personal: { name: "Personal", description: "Only you can use this bot." },
+		private: {
+			name: "Restricted",
+			description: "Only existing members can use this bot directly. Its audience is fixed.",
+		},
+	}[bot.visibility];
 	return (
 		<SettingsRow
-			label="Visibility"
-			sub={
-				mine
-					? "Only you can see it and talk to it, and it works with your permissions"
-					: "Only the member who made it can see it and talk to it"
-			}
-			trailing={<RowValue>Personal</RowValue>}
+			label="Bot type"
+			sub={type.description}
+			trailing={<RowValue>{type.name}</RowValue>}
 		/>
 	);
 }
 
-/**
- * Who sees a public or private bot: everyone in the workspace, or its members.
- * Whoever manages it may switch it between the two, after a word on what
- * changes.
- */
-function VisibilityChoice({ bot }: { bot: Bot }) {
-	const update = useUpdateBot(bot.id);
-	// The visibility asked about, kept while the confirmation closes so its words stay put.
-	const [switching, setSwitching] = useState<"public" | "private">();
-	const [asking, setAsking] = useState(false);
-	const asked = switching && VISIBILITY_SWITCHES[switching];
-	return (
-		<>
-			<ChoiceCards
-				label="Who can see it?"
-				value={bot.visibility === "private" ? "private" : "public"}
-				disabled={!bot.permissions.update}
-				onChange={(chosen) => {
-					if (chosen === bot.visibility) return;
-					setSwitching(chosen);
-					setAsking(true);
-				}}
-				// Personal is chosen when a bot is made and never changes.
-				options={BOT_VISIBILITY_OPTIONS.filter((option) => option.value !== "personal")}
-			/>
-			<DeleteDialog
-				open={asking}
-				onOpenChange={(open) => {
-					if (!open) {
-						setAsking(false);
-						update.reset();
-					}
-				}}
-				title={`Make ${bot.name} ${switching ?? ""}?`}
-				description={asked?.description ?? ""}
-				confirmLabel={asked?.label}
-				pending={update.isPending}
-				error={update.error ? failureMessage(update.error) : undefined}
-				onDelete={async () => {
-					if (!switching) return;
-					try {
-						await update.mutateAsync({ visibility: switching });
-					} catch {
-						return;
-					}
-					setAsking(false);
-				}}
-			/>
-		</>
-	);
-}
-
-/**
- * A private bot's members, who see it and talk to it: whoever made it, the
- * workspace's admins, and whoever its members invite. Any member but a
- * viewer may add and remove them.
- */
-function BotMembers({ bot }: { bot: Bot }) {
-	const members = useBotMembers(bot.id);
-	const place = usePlaceBotMember(bot.id);
-	const navigate = useNavigate();
+function BotManagers({ bot }: { bot: Bot }) {
+	const managers = useBotManagers(bot.id);
+	const change = useChangeBotManager(bot.id);
 	const viewerId = useSession().member?.id;
-	const may = bot.permissions.manageMembers;
-	const isYou = (memberId: string) => memberId === viewerId;
 	return (
 		<SettingsGroup
-			label="Members"
-			description="Members can use this bot and read any previously shared chats and files. Its creator and admins are always members."
+			label="Bot Managers"
+			description="Managers can change this bot’s settings and appoint other Managers. This gives them no access to anyone else’s direct chats or files."
 			action={
-				may && (
-					<AddMembersMenu
-						trigger={
-							<PageAddButton variant="outline" disabled={place.isPending} menu>
-								Add members
-							</PageAddButton>
-						}
-						workspaceId={bot.workspaceId}
-						present={members.data}
-						onAdd={(memberId) => place.mutate({ memberId, member: true })}
-						error={place.error}
-					/>
-				)
+				<AddMembersMenu
+					managers
+					trigger={
+						<PageAddButton variant="outline" disabled={change.isPending} menu>
+							Add Manager
+						</PageAddButton>
+					}
+					workspaceId={bot.workspaceId}
+					present={managers.data}
+					onAdd={(memberId) => change.mutate({ memberId, add: true })}
+					error={change.error}
+				/>
 			}
 		>
 			<MemberRows
 				layout="settings"
-				workspaceId={bot.workspaceId}
-				members={members}
-				emptyLabel="Nobody is a member yet"
-				mayRemove={(member) => may && member.removable}
-				removeLabel={(member) =>
-					isYou(member.memberId) ? "Remove yourself" : `Remove ${member.name}`
+				members={managers}
+				emptyLabel="Every Shared bot needs a Manager."
+				mayRemove={() => (managers.data?.length ?? 0) > 1}
+				removeLabel={({ memberId, name }) =>
+					memberId === viewerId ? "Remove yourself as Manager" : `Remove ${name} as Manager`
 				}
-				confirmation={(member) =>
-					isYou(member.memberId)
-						? {
-								title: `Remove yourself from ${bot.name}?`,
-								description:
-									"You'll lose access to this bot's own chats and files. You can still talk to it in private projects you belong to.",
-								confirmLabel: "Remove",
-							}
-						: {
-								title: `Remove ${member.name} from ${bot.name}?`,
-								description:
-									"They'll lose access to this bot's own chats and files. They can still talk to it in private projects they belong to.",
-								confirmLabel: "Remove",
-							}
-				}
-				onRemove={async (member) => {
-					await place.mutateAsync({ memberId: member.memberId, member: false });
-					if (isYou(member.memberId)) await navigate(botsLink());
-				}}
-				pending={place.isPending}
-				error={place.error}
+				confirmation={({ memberId, name }) => ({
+					title:
+						memberId === viewerId ? "Remove yourself as Manager?" : `Remove ${name} as Manager?`,
+					description:
+						memberId === viewerId
+							? `You can still use ${bot.name}, but you’ll lose the ability to change its settings and Managers.`
+							: `${name} can still use ${bot.name}, but won’t be able to change its settings or Managers.`,
+					confirmLabel: "Remove",
+				})}
+				onRemove={({ memberId }) => change.mutateAsync({ memberId, add: false })}
+				pending={change.isPending}
+				error={change.error}
 			/>
 		</SettingsGroup>
 	);

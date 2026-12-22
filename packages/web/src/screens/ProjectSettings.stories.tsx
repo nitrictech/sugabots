@@ -150,7 +150,7 @@ export const GeneralAsAnEditor = meta.story({
 	},
 });
 
-/** Revenue made private, so private bots may be in it and lead it. */
+/** Revenue with an existing restricted bot. */
 const privateProjects = projectsWithMembers.map((project) =>
 	project.id === revenue.id ? { ...project, visibility: "private" as const } : project,
 );
@@ -176,7 +176,7 @@ export const PublicHeldByPrivateBots = meta.story({
 	render: () => <StoryApp path={revenueSettings} />,
 	play: async ({ canvas }) => {
 		await expect(
-			await canvas.findByText(/Account Manager is a private bot in it/),
+			await canvas.findByText(/Remove Account Manager before making this project Public/),
 		).toBeInTheDocument();
 		await expect(canvas.getByRole("radio", { name: /^Public/ })).toHaveAttribute(
 			"aria-disabled",
@@ -184,7 +184,7 @@ export const PublicHeldByPrivateBots = meta.story({
 		);
 		await expect(
 			canvas.getByRole("radiogroup", { name: "Who can join?" }),
-		).toHaveAccessibleDescription(/Account Manager is a private bot in it/);
+		).toHaveAccessibleDescription(/Remove Account Manager before making this project Public/);
 	},
 });
 
@@ -201,34 +201,14 @@ export const MakingPublic = meta.story({
 	},
 });
 
-/** A private project's lead bot may be a private bot: the picker offers those you reach. */
-export const PrivateBotsInLeadPicker = meta.story({
-	beforeEach({ msw }) {
-		msw.use(
-			revenueMembers(storyMember),
-			...appHandlers({ projects: privateProjects, bots: withPrivateBots }),
-		);
-	},
-	render: () => <StoryApp path={revenueSettings} />,
-	play: async ({ canvas, userEvent }) => {
-		const picker = await canvas.findByRole("combobox", { name: /^Lead bot/ });
-		await waitFor(() => expect(picker).toHaveTextContent(growthDesk.name));
-		await userEvent.click(picker);
-		await expect(
-			await screen.findByRole("option", { name: new RegExp(`^${oncall.name}`) }),
-		).toBeInTheDocument();
-	},
-});
-
-/** A private project's Add bot list offers the private bots you reach that aren't in it yet. */
-export const PrivateBotsInAddBot = meta.story({
-	beforeEach: PrivateBotsInLeadPicker.input.beforeEach,
+/** Only Shared bots can be added, even to a Private project. */
+export const SharedBotsOnly = meta.story({
+	beforeEach: PublicHeldByPrivateBots.input.beforeEach,
 	render: () => <StoryApp path={revenuePage("bots")} />,
 	play: async ({ canvas, userEvent }) => {
 		await userEvent.click(await canvas.findByRole("combobox", { name: "Add bot" }));
-		await expect(
-			await screen.findByRole("option", { name: new RegExp(`^${oncall.name}`) }),
-		).toBeInTheDocument();
+		await screen.findByRole("listbox");
+		await expect(screen.queryByRole("option", { name: new RegExp(`^${oncall.name}`) })).toBeNull();
 		// Closed again before the accessibility check, which counts the open list's focus guards
 		// beside the button as focusable hidden elements.
 		await userEvent.keyboard("{Escape}");

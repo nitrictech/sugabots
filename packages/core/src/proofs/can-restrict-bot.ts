@@ -69,11 +69,13 @@ const restrictingAdmin = (
 		if (met.kind === "none") return yield* Effect.fail(hidden);
 		if (met.kind === "run") return yield* Effect.fail(forbidden);
 		const { actor } = met;
-		// Admins see every bot, without reaching it.
+		// Workspace administrators can see system and Personal bots.
 		const admitted = botAtAdmission(principal, record);
-		const seen = administers(actor) || (admitted && memberReachesBot(actor, admitted));
+		const seen =
+			(administers(actor) && (record.systemBot || record.visibility === "personal")) ||
+			(admitted && memberReachesBot(actor, admitted));
 		if (!seen) return yield* Effect.fail(hidden);
-		if (!restrictsBot(actor, record) || met.mayManage !== "always") {
+		if (principal._tag !== "MemberSession" || !restrictsBot(actor, record)) {
 			return yield* Effect.fail(forbidden);
 		}
 		return actor;

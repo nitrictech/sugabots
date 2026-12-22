@@ -73,12 +73,6 @@ import { ProjectStore } from "./project-store.ts";
 export interface Interface {
 	/** The projects of the workspace its reader is in, and the public ones they could join, by name. */
 	readonly list: <P, W>(canRead: CanReadWorkspace<P, W>) => Effect.Effect<Project[]>;
-	/**
-	 * A project with the member who may create it in it, led by `lead`, a bot
-	 * of the workspace that isn't personal, and private only for a private
-	 * project, at the address `details.slug`, or one derived from its name when
-	 * that is left out.
-	 */
 	/** Makes the project `approved.input` describes, in the workspace locked, led by `lead`. */
 	readonly create: <P, W, B, X>(
 		lock: HoldsWorkspaceLock<P, W>,
@@ -161,14 +155,7 @@ export interface Interface {
 	) => Effect.Effect<Project, ResourceHidden | FenceRefusal, Transaction>;
 	/** The project's bots, by name, as the member acting sees them. */
 	readonly bots: <P, J>(reach: ReachesProject<P, J>) => Effect.Effect<Bot[]>;
-	readonly checkBotAddition: <P, J, B>(
-		reach: ReachesProject<P, J>,
-		bot: ReachesBot<P, B>,
-	) => Effect.Effect<void, BotNotPublic | PersonalBotInProject>;
-	/**
-	 * Adds `bot`: a public bot to any project, a private bot to a private one,
-	 * and a personal bot to none. Adding one already in it changes nothing.
-	 */
+	/** Adds a Shared bot once. */
 	readonly addBot: <P, W, J, B, X>(
 		lock: HoldsWorkspaceLock<P, W>,
 		canChange: CanAddToProject<P, J>,
@@ -374,12 +361,6 @@ export const make = Effect.gen(function* () {
 			),
 
 		bots: (reach) => operation("bots", projectBots(reach.project.value, viewerOf(reach))),
-
-		checkBotAddition: (reach, bot) =>
-			operation(
-				"checkBotAddition",
-				store.checkBotAddition(reach.workspace, reach.project.value, bot.bot.value),
-			),
 
 		addBot: (lock, canChange, bot, _approved) =>
 			operation(

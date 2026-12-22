@@ -495,8 +495,8 @@ const PROJECT_VISIBILITIES: readonly VisibilityRow<ProjectVisibility>[] = [
 
 /** How the Bots group lists bots by visibility: shared first, the viewer's own personal bots last. */
 const BOT_VISIBILITIES: readonly VisibilityRow<BotVisibility>[] = [
-	{ visibility: "public", title: "Public", icon: <Users /> },
-	{ visibility: "private", title: "Private", icon: <Lock /> },
+	{ visibility: "public", title: "Shared", icon: <Users /> },
+	{ visibility: "private", title: "Restricted", icon: <Lock /> },
 	{ visibility: "personal", title: "Personal", icon: <User /> },
 ];
 
