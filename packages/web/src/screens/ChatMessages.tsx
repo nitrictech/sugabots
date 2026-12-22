@@ -545,7 +545,7 @@ function ChatMessage({
 		<MessageFiles files={files} fileUrl={sending ? notServedYet : buildFileUrl} />
 	);
 	// The bot the header names carries no head of its own.
-	const headed = startsGroup && !(bot !== undefined && bot.id === namedBotId);
+	const headed = startsGroup && (bot?.deleted || !bot || bot.id !== namedBotId);
 	const memberHeader = startsGroup && side === "member" && (
 		<header className="flex items-center gap-1.5 pb-0.5 text-xs">
 			{author.kind === "member" && (
@@ -569,7 +569,7 @@ function ChatMessage({
 
 	return (
 		<article
-			aria-label={`${author.name}, ${messageStatus(message, { queued })}`}
+			aria-label={`${messageAuthorName(author)}, ${messageStatus(message, { queued })}`}
 			aria-busy={message.status === "writing"}
 			data-message-id={message.id}
 			className={cn(
@@ -603,7 +603,7 @@ function ChatMessage({
 									/>
 								)}
 							</span>
-							<AuthorName name={author.name} link={authorLink} />
+							<AuthorName name={messageAuthorName(author)} link={authorLink} />
 							<MessageTime createdAt={message.createdAt} />
 						</header>
 					)}

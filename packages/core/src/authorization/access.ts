@@ -48,7 +48,7 @@ export function reachesProjectFor(
 						and reach_project_member.member_id = ${outerColumn(memberId)}
 				)
 				else (reach_project.personal_member_id is null or reach_project.personal_member_id = ${outerColumn(memberId)})
-					and ${reachesBotFor(sql`reach_project.default_of_bot_id`, memberId)}
+					and ${reachedBotUntilDeletionFor(sql`reach_project.default_of_bot_id`, memberId)}
 			end
 	)`;
 }
@@ -91,7 +91,7 @@ export function reachesBotFor(botId: SQLWrapper, memberId: string | SQLWrapper):
 	return reachedBotFor(
 		botId,
 		memberId,
-		sql`not exists (
+		sql`not reach_bot.deleted and not exists (
 				select 1
 				from ${project} as reach_bot_default_project
 				where reach_bot_default_project.default_of_bot_id = reach_bot.id
@@ -103,7 +103,7 @@ export function reachesBotFor(botId: SQLWrapper, memberId: string | SQLWrapper):
 
 /**
  * SQL for "`memberId` reaches the bot `botId` names, or did until its deletion
- * began": who hears that it is going, so their lists drop it.
+ * began": who hears that it is going and retains access to their work.
  */
 export function reachedBotUntilDeletionFor(
 	botId: SQLWrapper,

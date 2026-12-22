@@ -284,6 +284,7 @@ export const make = Effect.gen(function* () {
 						color: bot.color,
 						eyes: bot.eyes,
 						shape: bot.shape,
+						deleted: bot.deleted,
 					})
 					.from(bot)
 					.where(eq(bot.id, input.run.botId))

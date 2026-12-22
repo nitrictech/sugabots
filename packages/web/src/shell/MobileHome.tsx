@@ -131,13 +131,14 @@ export function MobileOwner({ owner }: { owner: ResourceOwner }) {
 			owner
 			title={name}
 			action={
-				<IconButton
-					floatsOnPhone
-					label={"bot" in owner ? `New chat with ${name}` : `New chat in ${name}`}
-					render={ownerLink(owner, { page: "newChat" })}
-				>
-					<Plus20 className="size-5" />
-				</IconButton>
+				!("bot" in owner && owner.bot.deleted) && (
+					<IconButton
+						label={"bot" in owner ? `New chat with ${name}` : `New chat in ${name}`}
+						render={ownerLink(owner, { page: "newChat" })}
+					>
+						<Plus20 strokeWidth={2.2} />
+					</IconButton>
+				)
 			}
 		>
 			<OwnerWork owner={owner} work={work} selectedChatId={undefined} />

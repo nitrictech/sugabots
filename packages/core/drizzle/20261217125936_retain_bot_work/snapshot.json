@@ -1,0 +1,137 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "6359ad6e-0bfc-42dd-91f6-1ad11baf04d3",
+  "prevIds": [
+    "46c03c9d-c9a8-40d7-a99b-d211b41eee8d"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "bot",
+        "deleted"
+      ],
+      "writes": [
+        "s|col|public.bot.deleted",
+        "n|col|public.bot.deleted",
+        "e|col|public.bot.deleted"
+      ],
+      "reads": [
+        "n|tbl|public.bot",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "recreate_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "bot",
+        "bot_name_idx"
+      ],
+      "writes": [
+        "s|idx|public.bot_name_idx",
+        "n|idx|public.bot_name_idx",
+        "e|idx|public.bot_name_idx",
+        "n|rel|public.bot_name_idx"
+      ],
+      "reads": [
+        "n|tbl|public.bot",
+        "n|sch|public",
+        "n|col|public.bot.workspace_id"
+      ],
+      "sharedWrites": [],
+      "sqlHash": "5420944e614c5caa"
+    },
+    {
+      "statementType": "recreate_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "bot",
+        "bot_handle_idx"
+      ],
+      "writes": [
+        "s|idx|public.bot_handle_idx",
+        "n|idx|public.bot_handle_idx",
+        "e|idx|public.bot_handle_idx",
+        "n|rel|public.bot_handle_idx"
+      ],
+      "reads": [
+        "n|tbl|public.bot",
+        "n|sch|public",
+        "n|col|public.bot.workspace_id",
+        "n|col|public.bot.handle"
+      ],
+      "sharedWrites": [],
+      "sqlHash": "a7d2b61157fef5db"
+    },
+    {
+      "statementType": "recreate_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "bot",
+        "bot_personal_handle_idx"
+      ],
+      "writes": [
+        "s|idx|public.bot_personal_handle_idx",
+        "n|idx|public.bot_personal_handle_idx",
+        "e|idx|public.bot_personal_handle_idx",
+        "n|rel|public.bot_personal_handle_idx"
+      ],
+      "reads": [
+        "n|tbl|public.bot",
+        "n|sch|public",
+        "n|col|public.bot.workspace_id",
+        "n|col|public.bot.created_by_id",
+        "n|col|public.bot.handle"
+      ],
+      "sharedWrites": [],
+      "sqlHash": "a33c41c77794e215"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "bot",
+        "name": "deleted",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "indexes\u0000[\"public\",\"bot_name_idx\"]",
+      "set": {
+        "where": "\"system_bot_key\" is null and \"visibility\" <> 'personal' and not \"deleted\""
+      }
+    },
+    {
+      "op": "alter",
+      "key": "indexes\u0000[\"public\",\"bot_handle_idx\"]",
+      "set": {
+        "where": "\"system_bot_key\" is null and \"visibility\" <> 'personal' and not \"deleted\""
+      }
+    },
+    {
+      "op": "alter",
+      "key": "indexes\u0000[\"public\",\"bot_personal_handle_idx\"]",
+      "set": {
+        "where": "\"visibility\" = 'personal' and not \"deleted\""
+      }
+    }
+  ]
+}

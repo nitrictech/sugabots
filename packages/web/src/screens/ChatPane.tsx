@@ -2,6 +2,7 @@ import type { BotParticipant, CurrentUser, Message } from "@sugabots/contracts";
 import { quotedPreview } from "@sugabots/contracts";
 import { cn } from "cn";
 import { type CSSProperties, type RefObject, useLayoutEffect, useRef, useState } from "react";
+import { deletedBotNotice } from "@/lib/bots.ts";
 import { draftKey, useChatDraft, useReplyDraft } from "@/lib/chat-draft.ts";
 import {
 	useChatEvents,
@@ -264,7 +265,10 @@ export function ChatPane({
 				>
 					{header}
 				</div>
-				<FileDropTarget onDropFiles={attachments.attach} className="flex min-h-0 flex-1 flex-col">
+				<FileDropTarget
+					onDropFiles={bot?.deleted ? undefined : attachments.attach}
+					className="flex min-h-0 flex-1 flex-col"
+				>
 					<ChatLog
 						position={position}
 						messages={messages}
@@ -272,22 +276,30 @@ export function ChatPane({
 						underHeader={headerOverChat}
 						clearsFloatingDetails={floatingDetails}
 						footer={
-							<ChatFooter
-								chatLocation={chatLocation}
-								details={details}
-								signedIn={signedIn}
-								chatName={bot?.name ?? projectChat.name}
-								draft={draft}
-								onDraftChange={setDraft}
-								replyingTo={replyingTo}
-								onReplyingToChange={setReplyingTo}
-								attachments={attachments}
-								chatBots={chatBots}
-								recipients={recipients}
-								sending={sending}
-								resolveFailed={chatResolved.failed}
-								typers={typersAfter(shownMessages, membersTyping)}
-							/>
+							bot?.deleted ? (
+								<div className="px-4 py-5 max-md:mb-chat">
+									<Text as="p" size="sm" tone="muted" align="center">
+										{deletedBotNotice(bot.name)}
+									</Text>
+								</div>
+							) : (
+								<ChatFooter
+									chatLocation={chatLocation}
+									details={details}
+									signedIn={signedIn}
+									chatName={bot?.name ?? projectChat.name}
+									draft={draft}
+									onDraftChange={setDraft}
+									replyingTo={replyingTo}
+									onReplyingToChange={setReplyingTo}
+									attachments={attachments}
+									chatBots={chatBots}
+									recipients={recipients}
+									sending={sending}
+									resolveFailed={chatResolved.failed}
+									typers={typersAfter(shownMessages, membersTyping)}
+								/>
+							)
 						}
 						intro={
 							<ChatIntro
@@ -315,7 +327,7 @@ export function ChatPane({
 							onOpenFile={openFile}
 							onOpenDesktop={openDesktop}
 							fileRequests={fileRequests}
-							onReply={replyTo}
+							onReply={bot?.deleted ? undefined : replyTo}
 							onJumpToMessage={jumpTo}
 						/>
 						{position.missingPoint && (

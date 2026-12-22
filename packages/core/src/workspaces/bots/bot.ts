@@ -41,11 +41,13 @@ export function personalProjectIdOf(botId: SQLWrapper, memberId: string): SQL<st
  */
 export function botAddressFor(memberId: string): SQL<string> {
 	return sql<string>`case
+        when ${bot.deleted} then '~' || ${bot.id}
 		when ${bot.visibility} = 'personal' and ${bot.createdById} is distinct from ${memberId}::uuid
 			then '~' || ${bot.id}
 		when ${bot.visibility} <> 'personal' and exists (
 			select 1 from ${bot} as members_own_bot
 			where members_own_bot.workspace_id = ${outerColumn(bot.workspaceId)}
+                and not members_own_bot.deleted
 				and members_own_bot.handle = ${outerColumn(bot.handle)}
 				and members_own_bot.visibility = 'personal'
 				and members_own_bot.created_by_id = ${memberId}::uuid
@@ -100,11 +102,12 @@ export function toBot(
 		createdBy: row.createdBy,
 		visibility: row.visibility,
 		assistant: row.assistantOf !== null,
+		...(row.deleted && { deleted: true }),
 		pinned: viewer.pinned,
 		defaultProjectId: row.defaultProjectId,
 		permissions,
 	};
-	if (!permissions.talk) return identity;
+	if (!permissions.resources.readHistory) return identity;
 	return {
 		...identity,
 		description: row.description,

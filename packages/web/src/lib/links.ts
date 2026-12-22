@@ -21,14 +21,9 @@ import { type ChatSearch, stagedSearchOf } from "@/routes/search.ts";
  */
 
 type ProjectRef = Pick<Project, "slug">;
-type BotRef = Pick<Bot, "handle"> | Pick<Bot, "handle" | "address">;
-
-/**
- * Where a bot's pages are: the address the API gives it for the member
- * looking (`Bot.address`), or, for a bot known only by its handle, the handle.
- */
+type BotRef = Pick<Bot, "handle"> & Partial<Pick<Bot, "address" | "deleted" | "id">>;
 export function botRouteAddress(bot: BotRef): string {
-	return "address" in bot ? bot.address : bot.handle;
+	return bot.deleted && bot.id ? `~${bot.id}` : (bot.address ?? bot.handle);
 }
 
 /** Approvals waiting on the member across the workspace and their latest resolved requests. */

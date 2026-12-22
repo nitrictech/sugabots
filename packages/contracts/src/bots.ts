@@ -189,6 +189,8 @@ export const botSchema = Schema.Struct({
 	 * instructions Sugabots keeps. An administrator sees others' listed.
 	 */
 	assistant: Schema.Boolean,
+	/** Only a member with existing private work sees a deleted bot here. */
+	deleted: Schema.optional(Schema.Boolean),
 	/** Whether the member asking pinned it to their sidebar. */
 	pinned: Schema.Boolean,
 	/** This member's personal project with the bot, once opened. */
@@ -198,6 +200,11 @@ export const botSchema = Schema.Struct({
 });
 
 export type Bot = typeof botSchema.Type;
+
+/** The same name can belong to a new bot. Keep its predecessor distinct in history. */
+export function botLabel(bot: Pick<Bot, "name" | "deleted">): string {
+	return bot.deleted ? `${bot.name} (Deleted bot)` : bot.name;
+}
 
 /** A Shared bot Manager can change the bot's configuration and appoint other Managers. */
 export const botManagerSchema = Schema.Struct({

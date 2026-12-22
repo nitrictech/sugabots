@@ -25,6 +25,7 @@ export function useAuthorLinks(): (author: PagedAuthor) => AuthorLink | undefine
 	const { bots } = useBots();
 	return (author) => {
 		if (author.kind === "bot") {
+			if (author.deleted) return undefined;
 			// A bot's handle may name another bot for this member, so link by its address.
 			const address = bots?.find((one) => one.id === author.id)?.address ?? `~${author.id}`;
 			return <Link {...botSettingsLink({ handle: author.handle, address })} />;

@@ -161,6 +161,7 @@ const reachFactsWhere = (
 				visibility: project.visibility,
 				personalMemberId: project.personalMemberId,
 				defaultOfId: defaultOfBot.id,
+				defaultOfDeleted: defaultOfBot.deleted,
 				defaultOfVisibility: defaultOfBot.visibility,
 				defaultOfCreatedBy: defaultOfBot.createdById,
 				defaultOfAssistantOf: defaultOfBot.assistantOf,
@@ -214,6 +215,7 @@ const reachFactsWhere = (
 						row.defaultOfId && row.defaultOfVisibility
 							? {
 									id: row.defaultOfId,
+									deleted: row.defaultOfDeleted ?? false,
 									visibility: row.defaultOfVisibility,
 									createdById: row.defaultOfCreatedBy,
 									assistantOf: row.defaultOfAssistantOf,
@@ -310,11 +312,12 @@ export const findBotRecord = (
 					eq(project.workspaceId, bot.workspaceId),
 				),
 			)
-			.where(where)
+			.where(and(where, eq(bot.deleted, false)))
 			.limit(1);
 		if (!row) return undefined;
 		const record: BotRecord = {
 			id: row.id,
+			deleted: false,
 			name: row.name,
 			model: row.model,
 			managerId: row.manages ? memberId : null,
@@ -393,6 +396,7 @@ export function managesProject(
 	place: MemberPlace,
 	project: Pick<ProjectFacts, "defaultOf" | "personalMemberId">,
 ): boolean {
+	if (project.defaultOf?.deleted) return false;
 	if (project.personalMemberId !== null) return mayInProjectAs(place, project, "computer.manage");
 	return project.defaultOf
 		? managesLegacyBotProject(place.actor, project.defaultOf)
@@ -409,7 +413,7 @@ export function memberReachesBot(
 	actor: Actor,
 	bot: BotFacts & { readonly systemBot: boolean },
 ): boolean {
-	return !bot.systemBot && reachesBot(actor, bot);
+	return !bot.systemBot && !bot.deleted && reachesBot(actor, bot);
 }
 
 /**
@@ -420,9 +424,9 @@ export function memberReachesBot(
  */
 export function restrictsBot(
 	actor: Actor,
-	bot: Pick<BotFacts, "visibility"> & { readonly systemBot: boolean },
+	bot: Pick<BotFacts, "visibility" | "deleted"> & { readonly systemBot: boolean },
 ): boolean {
-	return administers(actor) && !bot.systemBot && bot.visibility === "personal";
+	return administers(actor) && !bot.systemBot && !bot.deleted && bot.visibility === "personal";
 }
 
 /** The actor `memberId` is, with `role` in the workspace. */
@@ -658,13 +662,13 @@ export function memberActing(as: ReachedAs): MemberPlace | undefined {
 	return as.kind === "member" || as.kind === "asker" ? as.place : undefined;
 }
 
-/** Bot removal starts by marking its default project for deletion. */
+/** A bot stops when cleanup starts and stays stopped after its history reopens. */
 export const botRemovalStarted = (botId: SQLWrapper) =>
-	sql<boolean>`exists (
+	sql<boolean>`(exists (select 1 from ${bot} as removed_bot where removed_bot.id = ${outerColumn(botId)} and removed_bot.deleted) or exists (
 		select 1 from ${project} as removing_bot_project
 		where removing_bot_project.default_of_bot_id = ${outerColumn(botId)}
 			and removing_bot_project.deleting
-	)`;
+	))`;
 
 /**
  * The places of the turn's asker and bot in its chat's project, while both can

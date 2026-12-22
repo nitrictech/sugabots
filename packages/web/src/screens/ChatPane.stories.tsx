@@ -3,7 +3,12 @@ import { testMember } from "@sugabots/contracts/testing";
 import { HttpResponse, http } from "msw";
 import { expect, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
-import { accountManager, growthDesk, revenue } from "@/shell/story-fixtures.test-support.ts";
+import {
+	accountManager,
+	growthDesk,
+	leadResearcher,
+	revenue,
+} from "@/shell/story-fixtures.test-support.ts";
 import {
 	appHandlers,
 	chatPath,
@@ -118,6 +123,58 @@ export const BotChat = meta.story({
 	},
 });
 
+/** The member keeps the original bot's work even when a new bot uses its name. */
+const deletedBot: Bot = {
+	...leadResearcher,
+	name: growthDesk.name,
+	handle: growthDesk.handle,
+	deleted: true,
+	permissions: {
+		update: false,
+		delete: false,
+		talk: false,
+		resources: {
+			readHistory: true,
+			openSettings: true,
+			deleteFiles: true,
+			resolveChats: false,
+			editFiles: false,
+			manageConnectors: false,
+			manageAutomations: false,
+			pauseAutomations: false,
+			runAutomations: false,
+			useDesktop: false,
+			manageComputer: false,
+		},
+	},
+};
+
+export const DeletedBot = meta.story({
+	beforeEach({ msw }) {
+		msw.use(
+			...appHandlers({
+				bots: [growthDesk, deletedBot],
+				messages: {
+					[deletedBot.id]: [
+						storyMessage({
+							id: "a4",
+							chatId: storyChatFor(deletedBot).id,
+							by: deletedBot,
+							text: "I saved the draft in Files.",
+							at: "2026-09-18T06:07:00.000Z",
+						}),
+					],
+				},
+			}),
+		);
+	},
+	render: () => <StoryApp path={chatPath(deletedBot)} />,
+	play: async ({ canvas }) => {
+		await expect(await canvas.findByText("I saved the draft in Files.")).toBeInTheDocument();
+		await expect(canvas.queryByRole("textbox", { name: /^Message / })).toBeNull();
+		await expect(canvas.getByText(/Your chats, files and settings are still here/)).toBeVisible();
+	},
+});
 /** Returning to a chat reuses its completed upload. Discarding the draft clears the file and text. */
 export const DiscardRestoredDraft = meta.story({
 	beforeEach({ msw }) {
@@ -186,10 +243,16 @@ export const EmptyBotChat = meta.story({
 	},
 });
 
-/** ProjectChat is one of a project's chats, where the project's members and bots talk. */
+/** A deleted author's replies stay in the project while its other bots can still answer. */
 export const ProjectChat = meta.story({
 	beforeEach({ msw }) {
-		msw.use(...appHandlers());
+		msw.use(
+			...appHandlers({
+				projectChatMessages: {
+					[revenue.id]: [projectChatMessage(1, deletedBot, "The report is in Files.")],
+				},
+			}),
+		);
 	},
 	render: () => (
 		<StoryApp
@@ -199,6 +262,7 @@ export const ProjectChat = meta.story({
 	play: async ({ canvas }) => {
 		const title = storyProjectChatFor(revenue).title;
 		await expect(await canvas.findByRole("heading", { name: title, level: 1 })).toBeVisible();
+		await expect(await canvas.findByText("Growth Desk (Deleted bot)")).toBeInTheDocument();
 		await expect(canvas.getByRole("textbox", { name: /^Message / })).toBeVisible();
 	},
 });

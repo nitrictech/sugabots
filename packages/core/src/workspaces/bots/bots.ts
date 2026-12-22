@@ -28,6 +28,7 @@ import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import type { ModelNotEnabled } from "@sugabots/contracts/errors/providers";
 import { Context, Effect, Layer } from "effect";
 import type { Actor } from "../../authorization/permissions.ts";
+import { pauseBotAutomations } from "../../chats/automations/store.ts";
 import { type FenceRefusal, holdTurnOf, recordTurnSources } from "../../chats/turns/turns.ts";
 import { ProjectComputers } from "../../computers/project-computers.ts";
 import { serviceOperations, Transaction, transaction } from "../../database/database.ts";
@@ -54,7 +55,6 @@ import { holdingModel } from "../../providers/model-providers/held-models.ts";
 import { ModelProviderStore } from "../../providers/model-providers/model-provider-store.ts";
 import { reachChanged, reachNarrowed } from "../../streams/reach-changes.ts";
 import { processLayer, Tier } from "../../tiers.ts";
-import { defaultProjectOf } from "../projects/project-reads.ts";
 import { ProjectStore } from "../projects/project-store.ts";
 import { botManagers, memberFacingBot, systemBots, visibleMemberFacingBots } from "./bot-reads.ts";
 import { BotStore } from "./bot-store.ts";
@@ -118,11 +118,12 @@ export interface Interface {
 		canChange: CanChangeBotManagers<P, B>,
 		member: Named<U, string>,
 	) => Effect.Effect<void, LastBotManager, Transaction>;
-	/** Records a deletion after ensuring the bot is free to delete. */
-	readonly beginRemoval: <P, B>(
+	/** Stops new work and keeps the bot’s projects for their existing readers. */
+	readonly remove: <P, B>(
 		canDelete: CanDeleteBot<P, B>,
-	) => Effect.Effect<string, SystemBotImmutable, Transaction>;
-	readonly remove: <W, J>(
+	) => Effect.Effect<void, SystemBotImmutable, Transaction>;
+	/** Finish a computer cleanup that an older server already started. */
+	readonly finishRemoval: <W, J>(
 		started: ProjectDeletionStarted<W, J, "bot">,
 	) => Effect.Effect<void, ComputerMadeMeanwhile, Transaction>;
 	/** Pins the bot to the sidebar of the member `forMember` names, or takes it off. */
@@ -153,7 +154,7 @@ export const make = Effect.gen(function* () {
 	const operation = yield* serviceOperations<Interface>("Bots");
 	const store = yield* BotStore.Service;
 	const modelProviders = yield* ModelProviderStore.Service;
-	const projects = yield* ProjectStore.Service;
+
 	const outbox = yield* EventOutbox.Service;
 
 	/** The bot `botId` as `actor` is shown it, with whether they pinned it. */
@@ -229,33 +230,31 @@ export const make = Effect.gen(function* () {
 				}),
 			),
 
-		beginRemoval: ({ workspace, bot, actor }) =>
+		remove: ({ workspace, bot, actor }) =>
 			operation(
-				"beginRemoval",
+				"remove",
 				Effect.gen(function* () {
 					yield* Transaction;
-					yield* BotStore.lockForRemoval(workspace, bot.value);
-					const projectId = yield* defaultProjectOf(bot.value);
-					if (yield* projects.markDeleting(workspace, projectId)) {
-						const removedFromProjects = yield* ProjectStore.removeProjectBots({
-							workspaceId: workspace,
-							botId: bot.value,
-							actorId: actor.memberId,
-						});
-						// A project may have members who can't see the bot directly.
-						yield* outbox.publish([
-							removedFromProjects
-								? reachNarrowed(workspace)
-								: reachChanged(workspace, { kind: "bot", botId: bot.value }),
-						]);
-					}
-					return projectId;
+					// A trigger locks its automation before checking the bot. Take those locks in the same order.
+					yield* pauseBotAutomations(bot.value);
+					yield* store.remove(workspace, bot.value);
+					const removedFromProjects = yield* ProjectStore.removeProjectBots({
+						workspaceId: workspace,
+						botId: bot.value,
+						actorId: actor.memberId,
+					});
+					// A project may have members who can't see the bot directly.
+					yield* outbox.publish([
+						removedFromProjects
+							? reachNarrowed(workspace)
+							: reachChanged(workspace, { kind: "bot", botId: bot.value }),
+					]);
 				}),
 			),
 
-		remove: ({ workspace, project, targetId: botId }) =>
+		finishRemoval: ({ workspace, project, targetId: botId }) =>
 			operation(
-				"remove",
+				"finishRemoval",
 				Effect.gen(function* () {
 					const workspaceId = workspace.value;
 					const projectId = project.value;
@@ -340,9 +339,7 @@ export const make = Effect.gen(function* () {
 
 export const layerNoDeps = processLayer(Layer.effect(Service, make));
 
-export const layer = layerNoDeps.pipe(
-	Layer.provide([BotStore.layer, ModelProviderStore.layer, ProjectStore.layer]),
-);
+export const layer = layerNoDeps.pipe(Layer.provide([BotStore.layer, ModelProviderStore.layer]));
 
 /** The event that records a change to the bot `botId`, to publish in the transaction that made it. */
 export const botChanged = (workspaceId: string, botId: string): PendingEvent => ({

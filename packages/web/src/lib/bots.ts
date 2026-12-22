@@ -13,6 +13,10 @@ import { projectChatsKey } from "@/lib/chats.ts";
 import { projectsQuery, useProjectBots } from "@/lib/projects.ts";
 import { useRequiredWorkspaceId, useWorkspace } from "@/lib/workspace.ts";
 
+export function deletedBotNotice(name: string): string {
+	return `${name} has been deleted. Your chats, files and settings are still here and private to you.`;
+}
+
 /**
  * The bots in the workspace being looked at.
  *

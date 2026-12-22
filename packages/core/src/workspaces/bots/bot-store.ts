@@ -52,7 +52,14 @@ import {
 	transaction,
 } from "../../database/database.ts";
 import { violatedUniqueConstraint } from "../../database/errors.ts";
-import { bot, botManager, botManagerChange, membership, pinnedBot } from "../../database/schema.ts";
+import {
+	bot,
+	botManager,
+	botManagerChange,
+	membership,
+	pinnedBot,
+	project,
+} from "../../database/schema.ts";
 import { botRemovalStarted, roleIn } from "../../proofs/facts.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { membershipOf } from "../membership/member-reads.ts";
@@ -80,7 +87,7 @@ export interface Interface {
 		MemberFacingBotRow,
 		BotNameTaken | BotHandleReserved | BotGone | SystemBotImmutable
 	>;
-	/** Removes the bot and its default project once the computer is gone. */
+	/** Retains the identity and history, freeing the name and handle for a new bot. */
 	readonly remove: (workspaceId: string, botId: string) => Effect.Effect<void, SystemBotImmutable>;
 	/** Pins or unpins the bot for `memberId`. Pinning one already pinned changes nothing. */
 	readonly setPinned: (input: {
@@ -258,9 +265,32 @@ export const make = Effect.gen(function* () {
 				"remove",
 				transaction(
 					Effect.gen(function* () {
-						if (yield* isSystemBot(workspaceId, botId)) return yield* new SystemBotImmutable();
+						const [removed] = yield* query((db) =>
+							db
+								.update(bot)
+								.set({ deleted: true })
+								.where(
+									and(
+										eq(bot.id, botId),
+										eq(bot.workspaceId, workspaceId),
+										isNull(bot.systemBotKey),
+									),
+								)
+								.returning({ id: bot.id }),
+						);
+						if (!removed) return yield* new SystemBotImmutable();
+						// An older server may already have flagged the original project for deletion.
 						yield* query((db) =>
-							db.delete(bot).where(and(eq(bot.id, botId), eq(bot.workspaceId, workspaceId))),
+							db
+								.update(project)
+								.set({ deleting: false })
+								.where(
+									and(
+										eq(project.defaultOfBotId, botId),
+										isNull(project.personalMemberId),
+										eq(project.deleting, true),
+									),
+								),
 						);
 					}),
 				),
@@ -351,7 +381,12 @@ export const make = Effect.gen(function* () {
 						.update(bot)
 						.set({ model: to })
 						.where(
-							and(eq(bot.workspaceId, workspaceId), isNull(bot.systemBotKey), eq(bot.model, from)),
+							and(
+								eq(bot.workspaceId, workspaceId),
+								eq(bot.deleted, false),
+								isNull(bot.systemBotKey),
+								eq(bot.model, from),
+							),
 						)
 						.returning({ id: bot.id }),
 				).pipe(Effect.map((rows) => rows.length)),
@@ -371,7 +406,7 @@ export const addManager = Effect.fn("BotStore.addManager")(function* (
 	yield* insertManager(change);
 });
 
-/** A bot marked for deletion cannot be managed and already has a committed cleanup. */
+/** A deleted bot no longer needs a Manager. */
 export const botsNeedingManager = (
 	workspaceId: string,
 	memberId: string,
@@ -443,7 +478,13 @@ export const requireNoManagedBots = Effect.fn("BotStore.requireNoManagedBots")(f
 		db
 			.select({ botId: botManager.botId })
 			.from(botManager)
-			.where(and(eq(botManager.workspaceId, workspaceId), eq(botManager.memberId, memberId)))
+			.where(
+				and(
+					eq(botManager.workspaceId, workspaceId),
+					eq(botManager.memberId, memberId),
+					not(botRemovalStarted(botManager.botId)),
+				),
+			)
 			.limit(1),
 	);
 	if (managed) return yield* new BotManagerIneligible();
@@ -495,6 +536,7 @@ const freePersonalHandle = (workspaceId: string, createdById: string, base: stri
 					and(
 						eq(bot.workspaceId, workspaceId),
 						isNull(bot.systemBotKey),
+						eq(bot.deleted, false),
 						like(bot.handle, `${stem}%`),
 						or(ne(bot.visibility, "personal"), eq(bot.createdById, createdById)),
 					),
@@ -531,6 +573,7 @@ const refusePublicOrPrivateBotsHandle = (workspaceId: string, handle: string) =>
 				.where(
 					and(
 						eq(bot.workspaceId, workspaceId),
+						eq(bot.deleted, false),
 						eq(bot.handle, handle),
 						isNull(bot.systemBotKey),
 						ne(bot.visibility, "personal"),
@@ -561,19 +604,3 @@ function nameTaken(
 	}
 	return undefined;
 }
-
-/** Lock the bot before withdrawing its access to projects. */
-export const lockForRemoval = Effect.fn("BotStore.lockForRemoval")(function* (
-	workspaceId: string,
-	botId: string,
-) {
-	yield* Transaction;
-	const [locked] = yield* query((db) =>
-		db
-			.select({ systemBotKey: bot.systemBotKey })
-			.from(bot)
-			.where(and(eq(bot.id, botId), eq(bot.workspaceId, workspaceId)))
-			.for("update"),
-	);
-	if (locked?.systemBotKey) return yield* new SystemBotImmutable();
-});

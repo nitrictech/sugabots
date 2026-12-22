@@ -7,7 +7,7 @@ import {
 	RefreshCcw,
 	RotateCcw,
 } from "@nitric/suga-icons";
-import type { Bot, MemberParticipant, Project } from "@sugabots/contracts";
+import { type Bot, botLabel, type MemberParticipant, type Project } from "@sugabots/contracts";
 import { linkOptions, useRouter } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { isPlainClick, useLeave } from "@/lib/back-navigation.ts";
@@ -192,7 +192,7 @@ export function ChatHeader({
 	return (
 		<ChatHeaderBar
 			back={back}
-			title={title ?? bot.name}
+			title={title ?? botLabel(bot)}
 			details={details}
 			titleOpensDetailsOnDesktop
 			mark={title === undefined && <BotCrumbFace bot={bot} />}
@@ -214,7 +214,9 @@ export function ChatHeader({
 				)
 			}
 			phoneSubtitle={
-				title === undefined ? (
+				bot.deleted ? (
+					botLabel(bot)
+				) : title === undefined ? (
 					bot.model && <ModelName modelId={bot.model} />
 				) : (
 					<SpacedText parts={[`in ${bot.name}`, bot.model && <ModelName modelId={bot.model} />]} />
@@ -234,7 +236,7 @@ export function ChatHeader({
 					onOpenDesktop={openComputer}
 				/>
 			) : (
-				<ChatComputer bot={bot} chatId={chatId} onOpen={openComputer} />
+				!bot.deleted && <ChatComputer bot={bot} chatId={chatId} onOpen={openComputer} />
 			)}
 			{members.length > 1 && <MembersInChat members={members} />}
 			{resolved?.onChange && (

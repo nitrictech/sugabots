@@ -378,6 +378,8 @@ export const bot = pgTable(
 		// Derived from the name unless set explicitly. Unique per workspace.
 		handle: text("handle").notNull(),
 		systemBotKey: text("system_bot_key").$type<SystemBotKey>(),
+		// Replies and private projects keep this identity after the bot stops.
+		deleted: boolean("deleted").notNull().default(false),
 		// Whether everyone in the workspace sees the bot, only its members
 		// (`bot_member`), or only its creator.
 		visibility: text("visibility")
@@ -427,15 +429,19 @@ export const bot = pgTable(
 		// and Personal bots are never addressed by others.
 		uniqueIndex("bot_name_idx")
 			.on(table.workspaceId, sql`lower(${table.name})`)
-			.where(sql`${table.systemBotKey} is null and ${table.visibility} <> 'personal'`),
+			.where(
+				sql`${table.systemBotKey} is null and ${table.visibility} <> 'personal' and not ${table.deleted}`,
+			),
 		uniqueIndex("bot_handle_idx")
 			.on(table.workspaceId, table.handle)
-			.where(sql`${table.systemBotKey} is null and ${table.visibility} <> 'personal'`),
+			.where(
+				sql`${table.systemBotKey} is null and ${table.visibility} <> 'personal' and not ${table.deleted}`,
+			),
 		// A member's Personal bots are told apart by handle, as their
 		// addresses in the web app are.
 		uniqueIndex("bot_personal_handle_idx")
 			.on(table.workspaceId, table.createdById, table.handle)
-			.where(sql`${table.visibility} = 'personal'`),
+			.where(sql`${table.visibility} = 'personal' and not ${table.deleted}`),
 		// One of each system bot per workspace. Other bots never collide here: their
 		// `system_bot_key` is null, and nulls are distinct in a btree index.
 		// It is also the workspace-prefixed index "every bot in this workspace"

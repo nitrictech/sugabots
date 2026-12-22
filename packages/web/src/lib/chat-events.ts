@@ -600,6 +600,7 @@ function refreshAfterReachChange(queries: QueryClient, workspaceId: string) {
 		// Reset, so what each found is searched for again, not kept: it may hold what the member no longer reaches.
 		queries.resetQueries({ queryKey: ["workspace-search"] }),
 		queries.invalidateQueries({ queryKey: ["chat"] }),
+		queries.invalidateQueries({ queryKey: ["chat-messages"] }),
 		queries.invalidateQueries({ queryKey: ["projects"] }),
 		queries.invalidateQueries({ queryKey: ["project-members"] }),
 		queries.invalidateQueries({ queryKey: ["project-bots"] }),

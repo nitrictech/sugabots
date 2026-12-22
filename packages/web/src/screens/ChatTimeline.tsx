@@ -69,7 +69,7 @@ export function ChatTimeline({
 	onOpenDesktop: () => void;
 	/** The files members' edit requests are for, and where View on one goes. */
 	fileRequests: FileRequests;
-	onReply: (message: Message) => void;
+	onReply: ((message: Message) => void) | undefined;
 	onJumpToMessage: (messageId: string) => void;
 }) {
 	const findAuthorLink = useAuthorLinks();
@@ -140,7 +140,7 @@ export function ChatTimeline({
 							}}
 							findRunWork={(message) => runReplies.get(message.id)}
 							onJumpToMessage={onJumpToMessage}
-							reacting={reacting}
+							reacting={onReply && reacting}
 						/>
 					) : group.item.kind === "automation_paused" ? (
 						<PausedLine at={group.item.createdAt} />
