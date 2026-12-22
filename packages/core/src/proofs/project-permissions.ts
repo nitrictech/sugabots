@@ -2,7 +2,6 @@ import { ActionForbidden, ResourceHidden } from "@sugabots/contracts/errors/proo
 import { Effect } from "effect";
 import type { ProjectPermission } from "../authorization/permissions.ts";
 import {
-	administers,
 	type MemberPlace,
 	managesProject,
 	mayInProjectAs,
@@ -181,13 +180,12 @@ export function memberManaging(as: ReachedAs, project: ProjectAccess): MemberPla
 	return member && managesProject(member, project) ? member : undefined;
 }
 
-/** Controlling a bot's own sign-in in a project also requires workspace administration. */
+/** Project managers choose the bots that may use local sign-ins. */
 export function memberManagingBotConnectors(
 	as: ReachedAs,
 	project: ProjectAccess,
 ): MemberPlace | undefined {
-	const manager = memberManaging(as, project);
-	return manager && administers(manager.actor) ? manager : undefined;
+	return memberManaging(as, project);
 }
 
 /**

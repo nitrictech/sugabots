@@ -330,7 +330,6 @@ const approvalPermissionsIn = <P, C>(reach: ReachesChat<P, C>, row: Chat) =>
 			approverStandingWhere(db, member, {
 				project: reach.project.id,
 				computerProjectId: reach.project.id,
-				runBot: row.automationRun?.botId ?? null,
 			}),
 		);
 		const waitingOrActive = or(

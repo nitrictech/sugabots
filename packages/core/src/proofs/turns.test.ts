@@ -220,7 +220,7 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 			const { run, turnId } = await as.run(a.workspace, a.project, a.pub.id);
 			expect(await interrupts(await as.member(a.ed), run.chat, turnId)).toBe("ok");
 			expect(await interrupts(await as.member(a.admin), run.chat, turnId)).toBe("ok");
-			expect(await interrupts(await as.member(a.quinn), run.chat, turnId)).toBe("ActionForbidden");
+			expect(await interrupts(await as.member(a.quinn), run.chat, turnId)).toBe("ok");
 		});
 	});
 
@@ -347,13 +347,13 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 			);
 		});
 
-		it("lets admins and the run's bot's managers who reach its chat decide a run's call", async () => {
+		it("lets eligible project members decide a run's call", async () => {
 			const { a } = world;
 			const { run, turnId } = await as.run(a.workspace, a.project, a.pub.id);
 			const callId = await seedToolCall({ chat: run.chat, turn: turnId, bot: a.pub.id });
 			expect(await decides(await as.member(a.admin), callId)).toBe("ok");
 			expect(await decides(await as.member(a.ed), callId)).toBe("ok");
-			expect(await decides(await as.member(a.quinn), callId)).toBe("ActionForbidden");
+			expect(await decides(await as.member(a.quinn), callId)).toBe("ok");
 			expect(await decides(await as.member(a.erin), callId)).toBe("ResourceHidden");
 		});
 
@@ -382,7 +382,7 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 				{ tool: HOST_REQUEST_TOOL, computerProjectId: a.project },
 			);
 			const cases = [
-				{ call: runCall, expected: [a.quinn, a.admin, a.owner] },
+				{ call: runCall, expected: [a.quinn, a.ed, a.vi, a.admin, a.owner] },
 				{ call: computerCall, expected: [a.quinn, a.owner] },
 				{ call: projectCall, expected: [a.admin, a.owner] },
 			];
@@ -410,7 +410,7 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 			await onDatabase((db) =>
 				db.update(project).set({ deleting: true }).where(eq(project.id, privateBot.defaultProject)),
 			);
-			await expectApprovers(runCall, [a.admin, a.owner]);
+			await expectApprovers(runCall, [a.quinn, a.ed, a.vi, a.admin, a.owner]);
 			await expectApprovers(computerCall, []);
 		});
 
@@ -570,6 +570,7 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 			const { a } = world;
 			const edsBot = await as.botFor(a.ed, a.pub.id, a.chat);
 			const connectorId = await seedConnector(a.workspace, a.project, {
+				grantedTo: a.pub.id,
 				tools: [
 					{ name: "list", description: null, readOnly: true, destructive: null },
 					{ name: "create", description: null, readOnly: false, destructive: null },
@@ -625,6 +626,7 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 			const { a } = world;
 			const edsBot = await as.botFor(a.ed, a.pub.id, a.chat);
 			const connectorId = await seedConnector(a.workspace, a.project, {
+				grantedTo: a.pub.id,
 				tools: [{ name: "list", description: null, readOnly: true, destructive: null }],
 			});
 			const [installed] = await onDatabase((db) =>
@@ -692,6 +694,7 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 			}));
 			const own = await seedConnector(a.workspace, a.pub.defaultProject, { tools: [described] });
 			const local = await seedConnector(a.workspace, a.project, {
+				grantedTo: a.pub.id,
 				tools: [described, ...invoices],
 			});
 			await seedProjectBotConnector(a.workspace, a.project, a.pub.id, own);
@@ -768,7 +771,6 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 			const localTool = keyFor(local);
 			expect(await search("list_routes")).toMatchObject({
 				tools: expect.arrayContaining([
-					expect.objectContaining({ tool: ownTool, inputSchema: { type: "object" } }),
 					expect.objectContaining({ tool: localTool, inputSchema: { type: "object" } }),
 				]),
 			});
@@ -810,6 +812,7 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 			const principal = await as.botFor(a.ed, a.pub.id, a.chat);
 			const tool = "open_pull_request";
 			const connectorId = await seedConnector(a.workspace, a.project, {
+				grantedTo: a.pub.id,
 				toolAccess: { [tool]: "ask" },
 				github: { appCredentialEncrypted: "unused" },
 			});
@@ -881,6 +884,7 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 				await seedProjectChat(workspaceId, projectId, asker),
 			);
 			const connectorId = await seedConnector(workspaceId, projectId, {
+				grantedTo: bot.id,
 				toolAccess: { upload_file: "ask" },
 			});
 			const url = "https://mcp.linear.app/mcp";
@@ -1048,6 +1052,7 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 			const computerBot = await seedBot(a.workspace, { createdById: a.ed, usesComputer: true });
 			const project = await seedProject(a.workspace, {
 				leadBotId: computerBot.id,
+				computerBots: [computerBot.id],
 				members: [a.ed],
 			});
 			const computerId = await seedComputer(a.workspace, project);
@@ -1102,6 +1107,7 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 			const computerBot = await seedBot(a.workspace, { createdById: a.ed, usesComputer: true });
 			const project = await seedProject(a.workspace, {
 				leadBotId: computerBot.id,
+				computerBots: [computerBot.id],
 				members: [a.ed],
 			});
 			await seedComputer(a.workspace, project);
@@ -1170,6 +1176,7 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 			const computerBot = await seedBot(a.workspace, { usesComputer: true });
 			const project = await seedProject(a.workspace, {
 				leadBotId: computerBot.id,
+				computerBots: [computerBot.id],
 				members: [a.ed],
 			});
 			const edsBot = await as.botFor(

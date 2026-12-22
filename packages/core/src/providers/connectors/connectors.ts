@@ -69,7 +69,7 @@ import { signInStartFailure } from "./oauth.ts";
 export interface Interface {
 	/** The project's connectors, oldest first. */
 	readonly list: <P, J>(canRead: CanReadConnectors<P, J>) => Effect.Effect<Connector[]>;
-	/** The own connectors of the project's bots, each with whether it is on in the project. */
+	/** The project's connectors with each placed bot's access. */
 	readonly listProjectBots: <P, J>(
 		canRead: CanReadConnectors<P, J>,
 	) => Effect.Effect<ProjectBotConnector[]>;
@@ -324,7 +324,7 @@ export const make = Effect.gen(function* () {
 				"listProjectBots",
 				Effect.gen(function* () {
 					const { reach } = canRead;
-					if (reach.facts.personalMemberId) return [];
+
 					const rows = yield* projectBotConnectorsIn(reach.workspace, reach.project.value);
 					const shownProjects = yield* botProjectsShowingAddresses(
 						reach,
@@ -351,11 +351,13 @@ export const make = Effect.gen(function* () {
 						on,
 						addressRevision,
 					});
-					const [row] = yield* projectBotConnectorsIn(
+					yield* computers.applyNetwork(where);
+					const rows = yield* projectBotConnectorsIn(
 						where.workspaceId,
 						where.projectId,
 						where.connectorId,
 					);
+					const row = rows.find((row) => row.shown.botId === canSet.bot);
 					if (!row) return yield* new ConnectorNotFound();
 					return row.shown;
 				}),

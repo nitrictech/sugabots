@@ -22,6 +22,7 @@ import { SettingsGroup, SettingsRow } from "@/ui/patterns/settings-page.tsx";
 import { Tip } from "@/ui/patterns/tip.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { RowValue } from "@/ui/primitives/list-row.tsx";
+import { Switch } from "@/ui/primitives/switch.tsx";
 import { DiskMeter, DiskPercent, diskSummary } from "./ComputerDisk.tsx";
 import { ProjectComputerNetworkSettings } from "./ProjectComputerNetworkSettings.tsx";
 
@@ -42,6 +43,7 @@ export function ProjectComputerSettings({
 }) {
 	const projectId = resourceProjectId(owner);
 	const computer = useProjectComputer(projectId);
+	const { setBotAccess } = useProjectComputerActions(projectId);
 	if (computer.isPending) return null;
 	if (computer.isError)
 		return <Alert variant="destructive">{failureMessage(computer.error)}</Alert>;
@@ -50,6 +52,31 @@ export function ProjectComputerSettings({
 	return (
 		<>
 			<ComputerGroup owner={owner} shown={shown} />
+			{resourcePermissions(owner).manageComputer && bots.length > 0 && (
+				<SettingsGroup
+					label="Bot access"
+					headingLevel={2}
+					note="Bots with access can read working files and use signed-in services on this computer. Automatic GitHub sign-in requires every bot with computer access to have access to the GitHub connector. Save finished work to Files before resetting it."
+				>
+					{bots.map((bot) => (
+						<SettingsRow
+							key={bot.id}
+							label={bot.name}
+							trailing={
+								<Switch
+									aria-label={`Allow ${bot.name} to use this computer`}
+									checked={shown.grantedBotIds?.includes(bot.id) ?? false}
+									disabled={setBotAccess.isPending}
+									onCheckedChange={(granted) => setBotAccess.mutate({ botId: bot.id, granted })}
+								/>
+							}
+						/>
+					))}
+					{setBotAccess.error && (
+						<Alert variant="destructive">{failureMessage(setBotAccess.error)}</Alert>
+					)}
+				</SettingsGroup>
+			)}
 			{shown.computer.kind === "present" && <DiskGroup disk={shown.computer.disk} bots={bots} />}
 			<ProjectComputerNetworkSettings owner={owner} />
 		</>

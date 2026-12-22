@@ -141,8 +141,12 @@ export const make = Effect.gen(function* () {
 			}
 			const [found] = yield* query((db) =>
 				db
-					.select({ usesComputer: botTable.usesComputer, color: botTable.color })
+					.select({ usesComputer: projectBot.computerGranted, color: botTable.color })
 					.from(botTable)
+					.innerJoin(
+						projectBot,
+						and(eq(projectBot.botId, botTable.id), eq(projectBot.projectId, chat.project.id)),
+					)
 					.where(and(eq(botTable.id, bot.value), not(botRemovalStarted(botTable.id))))
 					.limit(1),
 			);

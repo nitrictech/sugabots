@@ -11,7 +11,11 @@ const meta = preview.meta({
 	title: "Product/Computer Sheet",
 	component: ComputerSheet,
 	args: {
-		bot: { ...growthDesk, usesComputer: false },
+		bot: {
+			...growthDesk,
+			defaultProjectId: "01900000-0000-7000-8000-000000000001",
+			usesComputer: false,
+		},
 		chatId: storyChatFor(growthDesk).id,
 		onDismiss: () => {},
 		onOpenFull: () => {},

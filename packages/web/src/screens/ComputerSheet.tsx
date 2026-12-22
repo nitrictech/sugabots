@@ -2,10 +2,10 @@ import { Monitor20 } from "@nitric/suga-icons";
 import type { Bot } from "@sugabots/contracts";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
-import { useUpdateBot } from "@/lib/bots.ts";
 import { useComputerGap } from "@/lib/computer-providers.ts";
 import { failureMessage } from "@/lib/failure.ts";
 import { settingsSectionLink } from "@/lib/links.ts";
+import { useProjectComputerActions } from "@/lib/project-computer.ts";
 import { useWorkspacePermissions } from "@/lib/workspace.ts";
 import { EmptyState } from "@/ui/patterns/empty-state.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
@@ -34,9 +34,9 @@ export function ComputerSheet({
 }) {
 	const missing = useComputerGap({ bot });
 	const may = useWorkspacePermissions();
-	const update = useUpdateBot(bot.id);
+	const { setBotAccess: update } = useProjectComputerActions(bot.defaultProjectId ?? "");
 	// Whether it uses a computer is the computer's to manage, not the rest of the bot's.
-	const mayGiveComputer = bot.permissions.resources.manageComputer;
+	const mayGiveComputer = !!bot.defaultProjectId && bot.permissions.resources.manageComputer;
 	const title = `${bot.name}'s computer`;
 
 	return (
@@ -73,7 +73,7 @@ export function ComputerSheet({
 								<Button
 									className="h-11 w-full text-sm"
 									disabled={update.isPending}
-									onClick={() => update.mutate({ usesComputer: true })}
+									onClick={() => update.mutate({ botId: bot.id, granted: true })}
 								>
 									Turn on computer
 								</Button>

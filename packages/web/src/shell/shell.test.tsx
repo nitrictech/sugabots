@@ -709,7 +709,7 @@ describe("the sidebar", () => {
 		});
 		await waitFor(() => expect(opens("Suga-Team")).toBe("/suga/projects/suga-team/computer"));
 		expect(opens(linear.name)).toBe(`${linearPage}/computer`);
-		expect(opens(personalAssistant.name)).toBe(`/suga/bots/${personalAssistant.handle}`);
+		expect(opens(personalAssistant.name)).toBe(`/suga/bots/${personalAssistant.handle}/computer`);
 
 		await router.navigate({ to: `${linearPage}/new` });
 		await waitFor(() => expect(opens("Sales")).toBe("/suga/projects/sales/new"));

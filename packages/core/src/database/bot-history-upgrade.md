@@ -1,6 +1,8 @@
 # Upgrading existing bot histories
 
-Review this [proposed mapping](https://linear.app/nitric/issue/SUGA-2293) against the [upgrade rules](https://github.com/nitrictech/sugabots-architecture-docs/blob/63b444fa04285c93ecba0d5c8f0151ad572f3ff2/10-bots-and-projects.md#upgrading-existing-work) before [implementing it](https://linear.app/nitric/issue/SUGA-2303). The fixtures use disposable test data. This change runs no upgrade.
+The [installation migrator](bot-history-upgrade.ts) applies the schema, grant backfill, history conversion and migration journal in one transaction. Run `bun run db:migrate` once, with all other writers, workers and event deliveries stopped. The server entrypoint calls the same migrator. Direct Drizzle commands apply only the schema phase and leave a pending checkpoint. Never start a server with that checkpoint present.
+
+**Release the entire permissions stack with this conversion and its permission checks.** Earlier layers alone cannot safely serve populated installations. Keep old instances stopped during the rollout because the server identity migration renames tables and columns the old application queries.
 
 Sharing a bot and sharing past work are separate decisions. Keep the project ID that owns the work. Never split a shared history by author, copy it into direct chats or give a bot Manager access to it by virtue of that role.
 
@@ -28,7 +30,7 @@ Keep each bot's ID, creator, model (including no model), instructions and disabl
 
 For each shared history, snapshot the readers with [`membersReachingProject`](../authorization/access.ts). Exclude revoked or departing memberships and let pending deletions settle. Use [`managesLegacyBotProject`](../proofs/facts.ts) to find **eligible existing maintainers among those readers**. A workspace role alone, a bot configuration appointment or membership in another project is insufficient.
 
-Appoint one automatically. Prefer the eligible creator, then the Owner, then an eligible Admin (lowest user ID to break ties). Only a history without an eligible maintainer needs a Manager decision. Keep it unchanged and flag it.
+Appoint one automatically. Prefer the eligible creator, then the Owner, then an eligible Admin (lowest user ID to break ties). When no eligible maintainer exists, the upgrade stops and reports the history for a Manager decision. All workspaces roll back together.
 
 The earlier [Shared bot configuration migration](../../drizzle/20261217085451_bot_managers/migration.sql) stops if neither creator nor Owner qualifies. Its [missing Owner warning](migrations.ts) is independent of history assignment.
 
@@ -36,26 +38,47 @@ Make every other reader a Contributor. They can leave the project. A legacy View
 
 Under the workspace lock, recheck the snapshot, write the roles, clear `default_of_bot_id` and keep visibility Private. Record the upgrade as the cause, who ran it, the affected users and bots, the changes and time in the same transaction. Use a unique project address in the workspace. Keep authorship, messages, file versions and blobs, run chats, approvals, read positions and notification preferences on the same IDs. Send no invitations or retrospective notifications.
 
-## Check dependencies before conversion
+## What happens to permissions
 
-After conversion [`defaultProjectOf`](../workspaces/projects/project-reads.ts) can no longer find the project. Replace dependent lookups before converting any history or retiring the placeholder trigger and empty rows.
+- The migration keeps an empty placeholder for bot lookup and turn admission, as it does for newly created bots. It contains no copied work or grants. Bot history and project access remain separate.
+- The original owner of Personal work remains its only reader. Account deletion cannot cascade through the project owner foreign key. A former member's automations are paused.
+- Restricted bots stay unpublished. Their old placements and defaults are removed and affected schedules are paused. A Manager must choose a replacement before resuming work.
+- Existing placements retain access to enabled local connectors at the original address revision and to computers the bot could already use. New placements start with neither. Members choose access for direct work. Project Managers choose access for shared work. Removing a placement removes its grants. A new address needs a fresh grant.
+- An interactive call stays with its asker. A personal run stays with its member. A project run requires current project membership, chat access and permission for the action. Lasting network changes require management of the computer. Existing approval decisions remain attached to the recorded action.
+- Automatic GitHub sign-in applies to the entire computer. Every bot with computer access must have a current grant for the GitHub connector. Changing either grant refreshes running computers. If a provider refresh fails, verify the next lease renewal or reopen before allowing further work.
+- Borrowed connections are detached without copying credentials. The upgrade records each link and holds all enabled automations in the borrowing project because helpers can use the connection. It also disables legacy cross-project GitHub trigger access and holds the affected automations. For each reconnection record below, ask the destination Manager to sign in locally, grant only the bots that need access and retarget affected triggers. Review all dependencies before explicitly resuming each paused automation. Never replay uncertain external actions.
+- Pending approvals, active turns or runs, ambiguous creators, duplicate histories and unresolved management decisions block cutover. The error includes IDs. Reconcile the work first.
 
-- [Bot deletion](https://linear.app/nitric/issue/SUGA-2296) must preserve direct work and past runs. Remove the [old Assistant](https://linear.app/nitric/issue/SUGA-2295) cleanup and cascading deletes that would erase private work on departure. Only the same user can regain access on rejoining with an eligible role. Resolve the [cascade on `personal_member_id`](../workspaces/sql.ts) before converting Personal histories. Deleting the server user would otherwise erase work that currently survives with no creator.
-- [Run approvals](../proofs/approvers.ts) depend on the old project even in other projects using the bot. Compare eligible approvers across placements, switch to [project and asker permissions](https://linear.app/nitric/issue/SUGA-2308) and hold work without an eligible approver. Keep decisions for the exact approved actions and recheck the caller's access.
-- **Restricted bots.** The bot is always its own hidden project's default. Remove both its `lead_bot_id` and `project_bot` placement there. Check every other placement, default and automation target too. Preserve project data, detach the unpublished bot and leave any missing default for a project Manager to choose. Never substitute another bot. A maintainer authorized to edit the restricted bot must review the exact instructions and audience before explicitly publishing. Publication grants no project access or tools.
-- **Connectors.** Keep credentials, revisions, enabled state and each tool's Allow, Ask or Deny setting with the owning project. Inventory `project_bot_connector` links by source, borrowing project and bot before removing them. End cross-project use. Never copy a sign-in or turn a disabled or stale link into a grant. Show affected Managers where a local connection is needed.
-- **Computers.** Keep the provider instance, working files, network rules and disabled access with the same project. Preserve only existing effective bot access to each [connector](https://linear.app/nitric/issue/SUGA-2304) and [computer](https://linear.app/nitric/issue/SUGA-2305). Adding another bot must grant neither. Do not enable the converted project until these limits can be enforced.
-- **GitHub events.** [Migrated triggers](../chats/automations/connector-events.ts) can cross projects independently of borrowed connectors. Check both `automation_trigger.migrated_github_connector_id` and `settings.connectorId`. Compare the sources that can start each run, including [two Personal bots with the same creator](upgrade.test.ts). Hold cross-project deliveries pending a local connection.
-- **Automations.** Keep schedules, triggers, webhook authentication and secret restrictions, history and the effective target. Keep paused work paused. Hold runs that require an unavailable bot, credential or permission and report the reason. Recheck queued work and pending approvals before resuming. Never replay an action that may already have happened.
+## Operator checks
+
+On a restored copy, run the application migrator twice. Compare the audit records with source membership and the resource grants with the original placements. Use these read-only queries after conversion.
+
+```sql
+SELECT workspace_id, project_id, bot_id, visibility, manager_id, personal_member_id,
+       reader_ids, detached_project_ids, paused_automation_ids, operator, created_at
+FROM bot_history_upgrade ORDER BY workspace_id, project_id;
+
+SELECT workspace_id, project_id, source_project_id, bot_id, connector_id,
+       trigger_id, paused_automation_ids
+FROM connector_reconnection ORDER BY workspace_id, project_id;
+
+SELECT project_id, bot_id, connector_id, address_revision
+FROM connector_grant ORDER BY project_id, bot_id, connector_id;
+
+SELECT project_id, bot_id FROM project_bot WHERE computer_granted
+ORDER BY project_id, bot_id;
+
+SELECT to_regclass('public.pending_bot_history_upgrade') IS NULL AS conversion_complete;
+```
 
 ## Compare access
 
-Run the [fixtures](bot-history-upgrade.test.ts) with `bun run test packages/core/src/database/bot-history-upgrade.test.ts` and a configured test database. They exercise current permissions on sample records. Replace the sample edits with the actual upgrade in SUGA-2303. Reuse the [existing upgrade cases](upgrade.test.ts) for versioned files, computers and GitHub events.
+Run `bun run test packages/core/src/database/bot-history-upgrade.test.ts packages/core/src/database/upgrade.test.ts` with a disposable test database. The [history cases](bot-history-upgrade.test.ts) apply the real conversion. The [upgrade suite](upgrade.test.ts) also checks rollback before retry, separate same-named Personal bots and a second start after grant revocation.
 
 | Example | Before | After |
 | --- | --- | --- |
 | Shared report | Sam and the Owner maintain the history. Pat manages the bot only. Vi can post but cannot edit files. | Sam manages the project. The Owner and Pat can contribute. Vi can still open the report. A new Admin cannot discover the project in regular use or open the report. |
-| Restricted bot in Finance | Sam can write to the bot's history. The bot can find its connector when working for Lee in Finance. Neither member can manage the history. | Flag the missing Manager and preserve the history. Removing the borrowed connection separately makes the connector unavailable in Finance. |
+| Restricted bot in Finance | Sam can write to the bot's history. Finance has a legacy link to the bot’s connector. Neither member can manage the history. | Flag the missing Manager and preserve the history. The new runtime never honors the borrowed link. |
 | Personal bot | Only Sam can read the history. | Opening a direct chat as Sam finds the original project. The Owner still cannot read it. |
 
 ## Rehearse and recover

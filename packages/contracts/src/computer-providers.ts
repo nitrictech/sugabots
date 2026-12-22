@@ -298,6 +298,7 @@ const projectComputerStateSchema = Schema.Union([
 ]);
 
 export const projectComputerSchema = Schema.Struct({
+	grantedBotIds: Schema.optional(Schema.Array(uuidSchema)),
 	computer: projectComputerStateSchema,
 	/** Whether the workspace has a computer provider enabled, without which nothing new is made. */
 	providerEnabled: Schema.Boolean,

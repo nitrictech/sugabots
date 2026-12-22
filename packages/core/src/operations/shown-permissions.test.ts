@@ -484,7 +484,7 @@ describe("what the API tells a member agrees with what its operations let them d
 			expect(await seenAndDecided(await as.member(a.owner), asked, projectId)).toEqual(notDeciding);
 		});
 
-		it("tells admins and the run's bot's managers, and no other member in the project, that a run's call waits on them", async () => {
+		it("shows a run approval to eligible project members", async () => {
 			const { run, turnId } = await as.run(a.workspace, a.project, a.pub.id);
 			// The feed its run belongs to, which the Approvals page and the project's mark list it under.
 			const [started] = await onDatabase((db) =>
@@ -503,11 +503,8 @@ describe("what the API tells a member agrees with what its operations let them d
 				}),
 			);
 			const asked = await waitingCallIn(run.chat, a.pub.id, turnId, "create_issue");
-			for (const approver of [a.admin, a.owner, a.ed]) {
+			for (const approver of [a.admin, a.owner, a.ed, a.quinn, a.vi]) {
 				expect(await seenAndDecided(await as.member(approver), asked, a.project)).toEqual(deciding);
-			}
-			for (const other of [a.quinn, a.vi]) {
-				expect(await seenAndDecided(await as.member(other), asked, a.project)).toEqual(notDeciding);
 			}
 		});
 	});

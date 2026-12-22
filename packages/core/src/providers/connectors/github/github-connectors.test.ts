@@ -1,5 +1,6 @@
 import { createHmac } from "node:crypto";
 import type { InputOf, OutputOf, RequestOperationName } from "@sugabots/contracts/operations";
+import { eq } from "drizzle-orm";
 import { Deferred, Effect, Layer, Redacted } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { WebhookAuthentication } from "../../../authentication/webhook.ts";
@@ -8,8 +9,15 @@ import { NO_TURN } from "../../../chats/tools/testing.ts";
 import { ComputerProviderStore } from "../../../computers/computer-provider-store.ts";
 import { Computers } from "../../../computers/computers.ts";
 import { ProjectComputers } from "../../../computers/project-computers.ts";
-import { computer, computerLease } from "../../../database/schema.ts";
+import {
+	computer,
+	computerLease,
+	connector,
+	connectorGrant,
+	projectBot,
+} from "../../../database/schema.ts";
 import { closeDatabase, onDatabase, runOnPostgres } from "../../../database/testing.ts";
+import { setOnInProject } from "../../../operations/connectors/set-on-in-project.ts";
 import { update } from "../../../operations/connectors/update.ts";
 import { ConnectorSignIn } from "../connector-sign-in.ts";
 import { ConnectorStore } from "../connector-store.ts";
@@ -213,7 +221,7 @@ describe.skipIf(!process.env.DATABASE_URL)("GitHub connectors, against Postgres"
 		{ outcome: "on switch-off", refreshFails: false },
 		{ outcome: "at lease renewal after a failed refresh", refreshFails: true },
 	])("takes GitHub credentials away $outcome", async ({ refreshFails }) => {
-		const { workspaceId, projectId, adminId } = await workspaceWithProject("Switching off");
+		const { workspaceId, projectId, adminId, botId } = await workspaceWithProject("Switching off");
 		const project = { workspaceId, projectId };
 		const connectorId = await installedConnector(setup, { projectId, adminId });
 		await as(adminId)("gitHubConnectors.addRepository", {
@@ -222,6 +230,20 @@ describe.skipIf(!process.env.DATABASE_URL)("GitHub connectors, against Postgres"
 			repository: "acme/web",
 		});
 
+		await onDatabase((db) =>
+			db.insert(projectBot).values({ workspaceId, projectId, botId, computerGranted: true }),
+		);
+		expect(await runOnPostgres(connectors.signInComputer(project))).toBeUndefined();
+		const [source] = await onDatabase((db) =>
+			db.select().from(connector).where(eq(connector.id, connectorId)),
+		);
+		if (!source) throw new Error("Missing GitHub app");
+		await onDatabase((db) =>
+			db
+				.insert(connectorGrant)
+				.values({ projectId, botId, connectorId, addressRevision: source.addressRevision }),
+		);
+		expect(await runOnPostgres(connectors.signInComputer(project))).toBeDefined();
 		const savedProvider = await runOnPostgres(
 			Effect.flatMap(ComputerProviderStore.Service, (providers) =>
 				providers.create(workspaceId, {
@@ -342,6 +364,14 @@ describe.skipIf(!process.env.DATABASE_URL)("GitHub connectors, against Postgres"
 
 				yield* setEnabled(true);
 				expect(credentials).toEqual(expectedCredentials);
+				for (const on of [false, true]) {
+					yield* setOnInProject.run(
+						principal,
+						{ projectId, botId, connectorId, on, addressRevision: source.addressRevision },
+						{ kind: "request" },
+					);
+					expect(credentials).toEqual(on ? expectedCredentials : []);
+				}
 			}).pipe(Effect.scoped, Effect.provide(services)),
 		);
 	});

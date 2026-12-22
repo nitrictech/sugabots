@@ -62,6 +62,18 @@ describe("the computers operations, beyond who may call them", () => {
 			managers: [a.admin],
 		});
 
+	it("refuses a grant for a bot outside the project", async () => {
+		const projectId = await projectLikeJ();
+		const other = await seedBot(a.workspace, { createdById: a.admin });
+		expect(
+			await operationOutcome(call, who.admin, "projectComputer.setBotAccess", {
+				projectId,
+				botId: other.id,
+				granted: true,
+			}),
+		).toBe("ResourceHidden");
+		expect((await call(who.admin, "projectComputer.get", { projectId })).grantedBotIds).toEqual([]);
+	});
 	describe("a workspace's computers", () => {
 		it("adds, removes, blocks and unblocks the workspace's hosts", async () => {
 			const input = { workspace: a.workspace, host: "packages.example.com" };

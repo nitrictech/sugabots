@@ -14,7 +14,6 @@ import {
 	builtInConnectors,
 	type Connector,
 	connectorMarkFor,
-	type Project,
 	type ProjectBotConnector,
 	type UnsavedConnector,
 } from "@sugabots/contracts";
@@ -56,7 +55,7 @@ import {
 	SettingsRow,
 } from "@/ui/patterns/settings-page.tsx";
 import { Alert, AlertDescription, AlertTitle } from "@/ui/primitives/alert.tsx";
-import { Button, buttonVariants } from "@/ui/primitives/button.tsx";
+import { Button } from "@/ui/primitives/button.tsx";
 import {
 	Collapsible,
 	CollapsibleContent,
@@ -156,44 +155,38 @@ function whoUsesConnectors(owner: ResourceOwner): string {
 	return "bot" in owner ? ownerName(owner) : `${ownerName(owner)}'s bots`;
 }
 
-/**
- * The own connectors of each of a project's bots, which live in the bot and
- * start off in the project. Open a bot's row to see which connectors it can use.
- */
+type GrantProject = { id: string; name: string; canManage: boolean };
 export function ProjectBotsConnectors({
-	project,
+	owner,
 	matchedIds,
 }: {
-	project: Project;
+	owner: ResourceOwner;
 	matchedIds: ReadonlySet<string>;
 }) {
-	const bots = useProjectBots(project.id);
-	const connectors = useProjectBotConnectors(project.id);
-	if (!bots.data || !connectors.data) {
-		// A reload that fails once the rows are shown leaves them in place.
-		const failed = bots.error ?? connectors.error;
-		return failed ? (
-			<Alert variant="destructive">{failureMessage(failed)}</Alert>
-		) : (
-			<Text as="p" size="xs" tone="muted" role="status">
-				Loading bot connectors…
-			</Text>
-		);
+	const id = resourceProjectId(owner);
+	const placed = useProjectBots("project" in owner ? id : undefined);
+	const connectors = useProjectBotConnectors(id);
+	const bots = "bot" in owner ? [owner.bot] : placed.data;
+	const project: GrantProject = {
+		id,
+		name: "bot" in owner ? owner.bot.name : owner.project.name,
+		canManage:
+			"bot" in owner
+				? resourcePermissions(owner).manageConnectors
+				: owner.project.permissions.manageBotConnectors,
+	};
+	if (!bots || !connectors.data) {
+		const failed = placed.error ?? connectors.error;
+		return failed ? <Alert variant="destructive">{failureMessage(failed)}</Alert> : null;
 	}
-	const listed = connectors.data;
-	const withConnectors = bots.data.filter((bot) =>
-		listed.some((one) => one.botId === bot.id && matchedIds.has(one.id)),
-	);
+	const listed = connectors.data.filter((one) => matchedIds.has(one.id));
+	const withConnectors = bots.filter((bot) => listed.some((one) => one.botId === bot.id));
 	if (withConnectors.length === 0) return null;
 	return (
 		<SettingsGroup
-			label="Its bots' own"
-			note={
-				<Text className="break-words">
-					Only a project Manager who is also the workspace owner or an admin can turn these on or
-					off. While one is on, its bot can send it what it reads in {project.name}'s chats.
-				</Text>
-			}
+			label="Bot access"
+			headingLevel={2}
+			note={`Choose which bots can use saved sign-ins in ${project.name}. A sign-in can stay connected when the member who added it leaves the project.`}
 		>
 			{withConnectors.map((bot, index) => (
 				<Fragment key={bot.id}>
@@ -201,7 +194,6 @@ export function ProjectBotsConnectors({
 					<BotConnectors
 						bot={bot}
 						project={project}
-						matchedIds={matchedIds}
 						connectors={listed.filter((one) => one.botId === bot.id)}
 					/>
 				</Fragment>
@@ -214,17 +206,15 @@ function BotConnectors({
 	bot,
 	project,
 	connectors,
-	matchedIds,
 }: {
 	bot: Bot;
-	project: Project;
+	project: GrantProject;
 	connectors: readonly ProjectBotConnector[];
-	matchedIds: ReadonlySet<string>;
 }) {
 	const setOn = useSetProjectBotConnectorOn(project.id);
 	const [open, setOpen] = useState(false);
 	const triggerId = useId();
-	const listed = connectors.filter((one) => matchedIds.has(one.id));
+	const listed = connectors;
 	const on = connectors.filter((one) => one.on).length;
 	return (
 		<Collapsible open={open} onOpenChange={setOpen}>
@@ -275,6 +265,7 @@ function BotConnectors({
 							}
 							onChange={(on) =>
 								setOn.mutate({
+									botId: bot.id,
 									connectorId: connector.id,
 									on,
 									addressRevision: connector.addressRevision,
@@ -282,17 +273,6 @@ function BotConnectors({
 							}
 						/>
 					))}
-					{bot.permissions.resources.manageConnectors && (
-						<ListRow>
-							<OwnerLink
-								owner={{ bot }}
-								to={{ page: "connectors" }}
-								className={buttonVariants({ variant: "outline", className: "max-w-full" })}
-							>
-								<Text className="truncate">Edit in {bot.name}</Text>
-							</OwnerLink>
-						</ListRow>
-					)}
 				</Surface>
 			</CollapsibleContent>
 		</Collapsible>
@@ -300,7 +280,7 @@ function BotConnectors({
 }
 
 /**
- * One of a bot's own connectors in the project: where it sends data, and its
+ * A local connector grant: where it sends data, and its
  * switch, or whether it is on for someone who can't change it. Why turning it
  * on or off just failed takes the place of its line.
  */
@@ -313,14 +293,14 @@ function BotConnectorRow({
 	onChange,
 }: {
 	bot: Bot;
-	project: Project;
+	project: GrantProject;
 	connector: ProjectBotConnector;
 	pending: boolean;
 	refusal: string | undefined;
 	onChange: (on: boolean) => void;
 }) {
 	const lineId = useId();
-	const canManage = project.permissions.manageBotConnectors;
+	const canManage = project.canManage;
 	const line = refusal ?? botConnectorLine(connector, canManage);
 	return (
 		<SettingsRow

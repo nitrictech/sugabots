@@ -26,10 +26,13 @@ export function defaultProjectIdOf(botId: SQLWrapper): SQL<string> {
 		where owned.default_of_bot_id = ${outerColumn(botId)} and owned.personal_member_id is null)`;
 }
 
-/** Listing bots never opens a project or returns another member's project ID. */
-export function personalProjectIdOf(botId: SQLWrapper, memberId: string): SQL<string | null> {
+/** Find an existing direct project without creating one during a roster read. */
+export function personalProjectIdOf(
+	botId: SQLWrapper,
+	memberId: string | SQLWrapper,
+): SQL<string | null> {
 	return sql<string | null>`(select owned.id from ${project} as owned
-		where owned.default_of_bot_id = ${outerColumn(botId)} and owned.personal_member_id = ${memberId})`;
+		where owned.default_of_bot_id = ${outerColumn(botId)} and owned.personal_member_id = ${typeof memberId === "string" ? memberId : outerColumn(memberId)})`;
 }
 
 /**

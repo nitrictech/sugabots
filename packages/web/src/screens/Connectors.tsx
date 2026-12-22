@@ -102,18 +102,13 @@ function ConnectorList({ owner, signInError }: { owner: ResourceOwner; signInErr
 					{signInError && (
 						<Alert variant="destructive">Signing in didn't finish: {signInError}</Alert>
 					)}
-					{!ownWaits && <ConnectorsSettings owner={owner} matchedIds={matchedIds} />}
-					{"project" in owner && (
-						<ProjectBotsConnectors project={owner.project} matchedIds={matchedIds} />
+					{loaded.length > 0 && !matchedIds.size && (
+						<Text>{noMatchesLabel("connectors", search.query)}</Text>
 					)}
-					{search.searching &&
-						matchedIds.size === 0 &&
-						own.isSuccess &&
-						("bot" in owner || botsOwn.isSuccess) && (
-							<Text as="p" size="sm" tone="muted">
-								{noMatchesLabel("connectors", search.query)}
-							</Text>
-						)}
+					{!ownWaits && <ConnectorsSettings matchedIds={matchedIds} owner={owner} />}
+					{"project" in owner || (canManage && own.data?.length) ? (
+						<ProjectBotsConnectors matchedIds={matchedIds} owner={owner} />
+					) : null}
 				</>
 			)}
 		</DirectoryPage>

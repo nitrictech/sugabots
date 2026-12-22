@@ -83,6 +83,7 @@ import { Secrets } from "../secrets/secrets.ts";
 import { Streams } from "../streams/streams.ts";
 import { unimplemented } from "../testing.ts";
 import { Lanes } from "../workflows/lanes.ts";
+import { upgradeInstallation } from "./bot-history-upgrade.ts";
 import { effectRunner, query, type RunEffect, transaction } from "./database.ts";
 import { EventBus } from "./events/bus.ts";
 import { EventStore } from "./events/store.ts";
@@ -766,11 +767,11 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 					);
 					if (!assistant) throw new Error("Ana has no Personal Assistant");
 					botId = assistant.id;
-					const call = await servedOperations({ runOn: upgraded.run });
-					await call(await upgraded.signIn(legacy.members.ana), "bots.update", {
-						botId,
-						changes: { usesComputer: true },
-					});
+					// Give the viewer a bot with access without contacting the real provider.
+					await upgraded.rows(
+						"update project_bot set computer_granted=true where bot_id=$1 and project_id in (select id from project where default_of_bot_id=$1 and personal_member_id is null) returning bot_id",
+						[botId],
+					);
 				}
 				const input = { chatId, botId };
 				const openedMachines: string[] = [];
@@ -1115,7 +1116,7 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 			expect(own.filter(({ on }) => !on)).toEqual([]);
 		});
 
-		it("lets a shared pod's bot use its own connector in a turn in the private project the pod became", async () => {
+		it("blocks historical borrowed links in the project the pod became", async () => {
 			const { planner } = legacy.bots;
 			const [own] = await upgraded.rows<{ id: string }>(
 				`select connector.id from connector
@@ -1160,7 +1161,7 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 				),
 			);
 
-			const reached = await upgraded.run(
+			const reached = upgraded.run(
 				Effect.gen(function* () {
 					const authenticator = yield* TurnAuthentication.make;
 					const principal = yield* authenticator.authenticate(turnRow?.id ?? "");
@@ -1170,7 +1171,7 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 				}),
 			);
 
-			expect(reached).toBe(own.id);
+			await expect(reached).rejects.toMatchObject({ _tag: "ResourceHidden" });
 		});
 
 		it("keeps a resolved discussion resolved", async () => {
@@ -2084,6 +2085,64 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 			);
 		});
 	},
+);
+
+it.skipIf(!process.env.DATABASE_URL)(
+	"rolls back an unknown creator and preserves separate Personal bots and revoked grants on retry",
+	async () => {
+		const url = upgradeDatabaseUrl(process.env.DATABASE_URL ?? "", "bot_histories");
+		const upgrade = () => Effect.runPromise(upgradeInstallation.pipe(Effect.provide(poolAt(url))));
+		await recreateDatabase(url);
+		try {
+			await migrateTo(url, "20261215044859_personal_assistants_become_personal_bots");
+			await withClient(url, async (client) => {
+				await client.query(`
+ insert into workspace(name,slug) values('Example','example');
+ insert into member(name,email) values('Sam','sam@example.test'),('Pat','pat@example.test');
+ insert into membership(workspace_id,member_id,role) select w.id,m.id,case when m.name='Sam' then 'owner' else 'editor' end from workspace w cross join member m;
+ insert into bot(workspace_id,created_by_id,name,handle,color,eyes,visibility,uses_computer) select w.id,m.id,'Assistant','assistant','green','pill','personal',true from workspace w cross join member m;
+ insert into automation(workspace_id,project_id,name,instructions,state) select workspace_id,id,'Report','Write a report','paused' from project;
+ update bot set created_by_id=null where created_by_id=(select id from member where name='Pat');`);
+			});
+			await expect(upgrade()).rejects.toThrow("verify personal creator");
+			await withClient(url, async (client) => {
+				expect(
+					(
+						await client.query(
+							"select to_regclass('public.bot_history_upgrade') as audit,count(*)::int as members from member",
+						)
+					).rows,
+				).toEqual([{ audit: null, members: 2 }]);
+				await client.query(
+					"update bot set created_by_id=(select id from member where name='Pat') where created_by_id is null",
+				);
+			});
+			await upgrade();
+			await withClient(url, async (client) => {
+				expect(
+					(
+						await client.query(
+							`select count(*)::int as histories,count(distinct p.personal_member_id)::int as creators from project p join bot b on b.id=p.default_of_bot_id join automation a on a.project_id=p.id join bot_history_upgrade u on u.project_id=p.id join project_bot pb on pb.project_id=p.id where p.personal_member_id=b.created_by_id and b.handle='assistant' and a.state='paused' and u.reader_ids=array[b.created_by_id] and pb.computer_granted`,
+						)
+					).rows,
+				).toEqual([{ histories: 2, creators: 2 }]);
+				await client.query("update project_bot set computer_granted=false");
+			});
+			await upgrade();
+			await withClient(url, async (client) => {
+				expect(
+					(
+						await client.query(
+							"select count(*)::int as grants from project_bot where computer_granted",
+						)
+					).rows,
+				).toEqual([{ grants: 0 }]);
+			});
+		} finally {
+			await dropDatabase(url);
+		}
+	},
+	UPGRADE_TIMEOUT_MS,
 );
 
 it.skipIf(!process.env.DATABASE_URL)(
@@ -3503,6 +3562,7 @@ function upgradeDatabaseUrl(
 	store:
 		| Store
 		| "cycle"
+		| "bot_histories"
 		| "bot_names"
 		| "project_leads"
 		| "project_roles"

@@ -10,13 +10,16 @@ import {
 	NoComputerProvider,
 	type UpgradeFailed,
 } from "@sugabots/contracts/errors/computers";
+import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { and, eq } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
-import { query, serviceOperations } from "../database/database.ts";
-import { project as projectTable } from "../database/schema.ts";
+import { query, serviceOperations, transaction } from "../database/database.ts";
+import { EventOutbox } from "../database/events/outbox.ts";
+import { projectBot, project as projectTable } from "../database/schema.ts";
 import type { CanManageProject } from "../proofs/project-permissions.ts";
 import type { ReachSet } from "../proofs/reach-set.ts";
 import type { ReachesProject } from "../proofs/reaches-project.ts";
+import { reachChanged } from "../streams/reach-changes.ts";
 import { processLayer, Tier } from "../tiers.ts";
 import { ComputerProviderStore } from "./computer-provider-store.ts";
 import { ProjectComputers } from "./project-computers.ts";
@@ -35,6 +38,11 @@ export interface Interface {
 	 * principal reaches are, bots' default projects included, of those measured.
 	 */
 	readonly disks: <P, W>(reachSet: ReachSet<P, W>) => Effect.Effect<ProjectComputerDisk[]>;
+	readonly setBotAccess: <P, J>(
+		manage: CanManageProject<P, J>,
+		botId: string,
+		granted: boolean,
+	) => Effect.Effect<ProjectComputer, ResourceHidden>;
 	readonly reset: <P, J>(
 		canManage: CanManageProject<P, J>,
 	) => Effect.Effect<ProjectComputer, ClaimLost | ComputerInUse | ComputerUnavailable>;
@@ -60,15 +68,25 @@ export class Service extends Context.Service<Service, Interface>()(
 export const make = Effect.gen(function* () {
 	const operation = yield* serviceOperations<Interface>("ProjectComputerSetup");
 	const projectComputers = yield* ProjectComputers.Service;
+	const outbox = yield* EventOutbox.Service;
 	const providers = yield* ComputerProviderStore.Service;
 
 	const shown = (project: ProjectComputers.Project) =>
 		Effect.gen(function* () {
+			const grants = yield* query((db) =>
+				db
+					.select({ id: projectBot.botId })
+					.from(projectBot)
+					.where(
+						and(eq(projectBot.projectId, project.projectId), eq(projectBot.computerGranted, true)),
+					),
+			);
+			const grantedBotIds = grants.map((row) => row.id);
 			const current = yield* providers.enabled(project.workspaceId);
 			const status = yield* projectComputers.status(project, current);
 			const providerEnabled = current !== undefined;
 			if (status.kind === "none")
-				return { computer: status, providerEnabled } satisfies ProjectComputer;
+				return { computer: status, providerEnabled, grantedBotIds } satisfies ProjectComputer;
 			const row = (yield* providers.list(project.workspaceId)).find(
 				(candidate) => candidate.id === status.providerId,
 			);
@@ -86,6 +104,7 @@ export const make = Effect.gen(function* () {
 					disk: status.disk ? shownDisk(status.disk) : null,
 				},
 				providerEnabled,
+				grantedBotIds,
 			} satisfies ProjectComputer;
 		});
 
@@ -97,6 +116,35 @@ export const make = Effect.gen(function* () {
 
 	return Service.of({
 		get: (reach) => operation("get", shown(projectOf(reach))),
+		setBotAccess: (manage, botId, granted) =>
+			operation(
+				"setBotAccess",
+				Effect.gen(function* () {
+					const project = projectOf(manage.reach);
+					yield* transaction(
+						Effect.gen(function* () {
+							const [placement] = yield* query((db) =>
+								db
+									.update(projectBot)
+									.set({ computerGranted: granted })
+									.where(
+										and(eq(projectBot.projectId, project.projectId), eq(projectBot.botId, botId)),
+									)
+									.returning({ botId: projectBot.botId }),
+							);
+							if (!placement) return yield* new ResourceHidden({ resource: "bot" });
+							yield* outbox.publish([
+								reachChanged(project.workspaceId, {
+									kind: "project",
+									projectId: project.projectId,
+								}),
+							]);
+						}),
+					);
+					yield* projectComputers.applyNetwork(project);
+					return yield* shown(project);
+				}),
+			),
 
 		disks: (reachSet) =>
 			operation(

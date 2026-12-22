@@ -236,6 +236,7 @@ describe("the bots operations, beyond who may call them", () => {
 		expect(await call(who.admin, "connectors.listProjectBots", shared)).toEqual([]);
 		expect(
 			await operationOutcome(call, who.admin, "connectors.setOnInProject", {
+				botId: a.pub.id,
 				...shared,
 				connectorId,
 				on: true,
@@ -244,6 +245,36 @@ describe("the bots operations, beyond who may call them", () => {
 		).toBe("ResourceHidden");
 	});
 
+	it("shows computer access only in the member's own direct project", async () => {
+		const bot = await seedBot(a.workspace, { createdById: a.ed });
+		const open = (who: Principal) => call(who, "bots.open", { botId: bot.id });
+		const direct = await open(who.ed);
+		await open(who.admin);
+		const access = async (who: Principal) =>
+			(await call(who, "bots.list", { workspace: a.workspace })).find((row) => row.id === bot.id)
+				?.usesComputer;
+		for (const granted of [true, false]) {
+			await call(who.ed, "projectComputer.setBotAccess", { ...direct, botId: bot.id, granted });
+			expect(await access(who.ed)).toBe(granted);
+			expect(await access(who.admin)).toBe(false);
+		}
+	});
+
+	it("targets the creator's direct resources for restriction without exposing their content", async () => {
+		const bot = await seedBot(a.workspace, { visibility: "personal", createdById: a.ed });
+		const { projectId } = await call(who.ed, "bots.open", { botId: bot.id });
+		const connectorId = await seedConnector(a.workspace, projectId);
+		const shown = (await call(who.admin, "bots.list", { workspace: a.workspace })).find(
+			(row) => row.id === bot.id,
+		);
+		expect(shown?.defaultProjectId).toBe(projectId);
+		expect(await call(who.admin, "connectors.list", { projectId })).toMatchObject([
+			{ id: connectorId, restricted: true },
+		]);
+		expect(
+			await operationOutcome(call, who.admin, "connectors.get", { projectId, connectorId }),
+		).toBe("ResourceHidden");
+	});
 	it("lists only the identity and restriction permissions of another member's personal bot", async () => {
 		await onDatabase((db) =>
 			db
@@ -255,10 +286,11 @@ describe("the bots operations, beyond who may call them", () => {
 				.where(eq(bot.id, a.personal.id)),
 		);
 		const list = (principal: Principal) => call(principal, "bots.list", { workspace: a.workspace });
+		const direct = await call(who.ed, "bots.open", { botId: a.personal.id });
 		const shown = (await list(who.admin)).find(({ id }) => id === a.personal.id);
 		expect(shown).toMatchObject({
 			id: a.personal.id,
-			defaultProjectId: a.personal.defaultProject,
+			defaultProjectId: direct.projectId,
 			permissions: { talk: false, delete: true, update: false },
 		});
 		expect(shown).not.toHaveProperty("instructions");

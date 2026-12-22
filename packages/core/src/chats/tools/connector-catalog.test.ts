@@ -36,6 +36,16 @@ it("offers tools on later MCP pages and invalidates approval when a later page c
 			kind: "mcp",
 		}),
 	);
+	await runOnPostgres(
+		store.setOnInProject({
+			workspaceId,
+			projectId,
+			botId: bot.id,
+			connectorId: connector.id,
+			on: true,
+			addressRevision: connector.addressRevision,
+		}),
+	);
 	let publishDescription = "Publishes a draft.";
 	const fetchMcp: typeof fetch = async (input, init) => {
 		const request = new Request(input, init);
@@ -147,6 +157,14 @@ it("excludes a switched-off built-in connector from a turn’s tools and addable
 		url: "https://mcp.linear.app/mcp",
 		kind: "http",
 	});
+	await store.setOnInProject({
+		workspaceId,
+		projectId,
+		botId: bot.id,
+		connectorId: connector.id,
+		on: true,
+		addressRevision: connector.addressRevision,
+	});
 	const enabled = await offer();
 	try {
 		expect(Object.values(enabled.tools).map(({ connectorId }) => connectorId)).toContain(
@@ -168,7 +186,7 @@ it("excludes a switched-off built-in connector from a turn’s tools and addable
 	}
 });
 
-it("offers a bot's own connector in another project only once it is turned on there, for the address its manager saw", async () => {
+it("offers a local connector only once it is turned on there, for the address its manager saw", async () => {
 	const workspaceId = await seedWorkspace();
 	const admin = await seedMember(workspaceId, "admin");
 	const bot = await seedBot(workspaceId, { createdById: admin });
@@ -206,13 +224,13 @@ it("offers a bot's own connector in another project only once it is turned on th
 			await offer.close();
 		}
 	};
-	const own = await store.create(workspaceId, bot.defaultProject, admin, {
+	const own = await store.create(workspaceId, projectId, admin, {
 		name: "Tracker",
 		url: "https://tracker.example.com/api",
 		kind: "http",
 	});
 
-	const reports = await store.create(workspaceId, bot.defaultProject, admin, {
+	const reports = await store.create(workspaceId, projectId, admin, {
 		name: "Reports",
 		url: "https://reports.example.com/api",
 		kind: "http",
@@ -226,7 +244,7 @@ it("offers a bot's own connector in another project only once it is turned on th
 			on: true,
 			addressRevision,
 		});
-	const moveTo = (url: string) => store.update(workspaceId, bot.defaultProject, own.id, { url });
+	const moveTo = (url: string) => store.update(workspaceId, projectId, own.id, { url });
 
 	await turnOn(reports.addressRevision, reports.id);
 	expect(await offered()).toEqual(expect.arrayContaining([reports.id]));
@@ -252,7 +270,7 @@ it("offers a bot's own connector in another project only once it is turned on th
 	expect(await offered()).toContain(own.id);
 });
 
-it("only shows an expired sign-in for a bot's own connector when it is turned on in the project", async () => {
+it("only shows an expired sign-in for a local connector when it is turned on in the project", async () => {
 	const workspaceId = await seedWorkspace();
 	const admin = await seedMember(workspaceId, "admin");
 	const editor = await seedMember(workspaceId, "editor");
@@ -267,7 +285,7 @@ it("only shows an expired sign-in for a bot's own connector when it is turned on
 			ConnectorCatalog.layer.pipe(Layer.provide(unimplemented(Egress.Service))),
 		),
 	);
-	const own = await store.create(workspaceId, bot.defaultProject, admin, {
+	const own = await store.create(workspaceId, projectId, admin, {
 		name: "Tracker",
 		url: "https://tracker.example.com/mcp",
 		auth: "oauth",
@@ -303,16 +321,16 @@ it("only shows an expired sign-in for a bot's own connector when it is turned on
 		addressRevision: own.addressRevision,
 	});
 
-	expect(await notices()).toEqual([{ handle: own.handle, projectId: bot.defaultProject }]);
+	expect(await notices()).toEqual([{ handle: own.handle, projectId }]);
 });
 
-it("turns a bot's own connector on from several managers at once", async () => {
+it("turns a local connector on from several managers at once", async () => {
 	const workspaceId = await seedWorkspace();
 	const admin = await seedMember(workspaceId, "admin");
 	const bot = await seedBot(workspaceId, { createdById: admin });
 	const projectId = await seedProject(workspaceId, { leadBotId: bot.id, members: [admin] });
 	const store = await servedOnPostgres(ConnectorStore.Service, ConnectorStore.layer);
-	const own = await store.create(workspaceId, bot.defaultProject, admin, {
+	const own = await store.create(workspaceId, projectId, admin, {
 		name: "Tracker",
 		url: "https://tracker.example.com/api",
 		kind: "http",

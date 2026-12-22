@@ -6,7 +6,6 @@ import {
 	seedMember,
 	seedMessage,
 	seedProject,
-	seedProjectBotConnector,
 	seedProjectChat,
 	seedTurnAnswering,
 	setRole,
@@ -16,7 +15,7 @@ import { CALL_TOOL } from "@sugabots/core/chats/tools/tool-search/tool";
 import { aChatWithConnectorAwaitingReply, runningTurns } from "@sugabots/core/chats/turns/testing";
 import { Turns } from "@sugabots/core/chats/turns/turns";
 import type { CommittedEvent } from "@sugabots/core/database/events/outbox";
-import { bot, connector, membership, projectBotConnector } from "@sugabots/core/database/schema";
+import { bot, connector, connectorGrant, membership } from "@sugabots/core/database/schema";
 import { closeDatabase, onDatabase, runOnPostgres } from "@sugabots/core/database/testing";
 import { asMember } from "@sugabots/core/operations/chats/testing";
 import { authenticators, principals } from "@sugabots/core/proofs/world.test-support";
@@ -30,7 +29,6 @@ import {
 	standInGitHub,
 } from "@sugabots/core/providers/connectors/github/github.test-support";
 import { Models } from "@sugabots/core/providers/models/models";
-import { defaultProjectOf } from "@sugabots/core/workspaces/projects/project-reads";
 import { type JSONSchema7, jsonSchema, tool } from "ai";
 import { eq } from "drizzle-orm";
 import { Context, Effect, Layer, Schema } from "effect";
@@ -164,14 +162,13 @@ describe.skipIf(!process.env.DATABASE_URL)(
 			let sourceChatId = chatId;
 			if (change === "off in the project" || change === "address changed in the project") {
 				const projectId = await seedProject(workspaceId, { managers: [adminId], leadBotId: botId });
-				const legacyProject = await runOnPostgres(defaultProjectOf(botId));
+
 				await onDatabase((db) =>
-					db
-						.update(connector)
-						.set({ projectId: legacyProject })
-						.where(eq(connector.id, connectorId)),
+					db.update(connector).set({ projectId }).where(eq(connector.id, connectorId)),
 				);
-				await seedProjectBotConnector(workspaceId, projectId, botId, connectorId);
+				await onDatabase((db) =>
+					db.insert(connectorGrant).values({ projectId, botId, connectorId, addressRevision: 1 }),
+				);
 				const started = await chatsAs(adminId).startProjectChat({
 					projectId,
 					retryKey: crypto.randomUUID(),
@@ -194,7 +191,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				await onDatabase((db) => db.delete(connector).where(eq(connector.id, connectorId)));
 			} else if (change === "off in the project") {
 				await onDatabase((db) =>
-					db.delete(projectBotConnector).where(eq(projectBotConnector.connectorId, connectorId)),
+					db.delete(connectorGrant).where(eq(connectorGrant.connectorId, connectorId)),
 				);
 			} else {
 				const changes = {
@@ -1109,6 +1106,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				});
 				const setup = await gitHubSetupAt(github.fetch, "https://sugabots.example.com");
 				const installed = await installedConnector(setup, { projectId, adminId });
+
 				const admin = await setup.member(adminId);
 				const addRepository = (repository: string) =>
 					setup.call(admin, "gitHubConnectors.addRepository", {
@@ -1122,6 +1120,14 @@ describe.skipIf(!process.env.DATABASE_URL)(
 					onDatabase((db) => db.select().from(connector).where(eq(connector.id, installed)));
 				const [before] = await installation();
 				if (!before) throw new Error("No GitHub connector");
+				await onDatabase((db) =>
+					db.insert(connectorGrant).values({
+						projectId,
+						botId,
+						connectorId: installed,
+						addressRevision: before.addressRevision,
+					}),
+				);
 				const connectorTools = await runOnPostgres(
 					ConnectorCatalog.Service.pipe(
 						Effect.provide(
@@ -1211,7 +1217,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 			},
 		);
 
-		it("calls a helper's own connector only after a project manager turns it on", async () => {
+		it("calls a project's connector for a helper only after a project manager turns it on", async () => {
 			const helper = await seedBot(workspaceId, { createdById: adminId });
 			await onDatabase((db) => db.update(bot).set({ model: "m" }).where(eq(bot.id, helper.id)));
 			const editor = await seedMember(workspaceId, "editor");
@@ -1227,7 +1233,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				readOnly: true,
 				destructive: false,
 			};
-			const connectorId = await seedConnector(workspaceId, helper.defaultProject, {
+			const connectorId = await seedConnector(workspaceId, projectId, {
 				tools: [described],
 			});
 			await onDatabase((db) =>
@@ -1282,10 +1288,11 @@ describe.skipIf(!process.env.DATABASE_URL)(
 			const signedIn = principals(await authenticators());
 			const manager = await signedIn.member(adminId);
 			const offered = (await loop.call(manager, "connectors.listProjectBots", { projectId })).find(
-				({ id }) => id === connectorId,
+				({ id, botId }) => id === connectorId && botId === helper.id,
 			);
 			expect(offered).toMatchObject({ id: connectorId, on: false });
 			const input = {
+				botId: helper.id,
 				projectId,
 				connectorId,
 				on: true,

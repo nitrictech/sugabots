@@ -430,8 +430,8 @@ describe("the connectors operations, beyond who may call them", () => {
 			]);
 		});
 	});
-	describe("a project's bots' own connectors", () => {
-		it("requires both project management and workspace administration to switch a bot's connector on or off", async () => {
+	describe("local connector grants", () => {
+		it("lets project Managers choose bots without workspace administration", async () => {
 			const privateBot = await seedBot(a.workspace, {
 				createdById: a.admin,
 				visibility: "private",
@@ -441,28 +441,28 @@ describe("the connectors operations, beyond who may call them", () => {
 				managers: [a.ed, a.admin],
 				members: [a.owner, a.quinn],
 			});
-			const connectorId = await seedConnector(a.workspace, privateBot.defaultProject);
+			const connectorId = await seedConnector(a.workspace, projectId);
 			const [connector] = await call(who.admin, "connectors.listProjectBots", { projectId });
 			expect(connector).toMatchObject({ url: expect.any(String), on: false });
 			expect(await call(who.quinn, "connectors.listProjectBots", { projectId })).toMatchObject([
-				{ url: null, on: false },
+				{ url: expect.any(String), on: false },
 			]);
 			const addressRevision = connector?.addressRevision ?? 0;
 			for (const on of [true, false]) {
-				const change = { projectId, connectorId, on, addressRevision };
-				for (const member of [who.ed, who.owner]) {
+				const change = { botId: privateBot.id, projectId, connectorId, on, addressRevision };
+				for (const member of [who.quinn, who.owner]) {
 					expect(await operationOutcome(call, member, "connectors.setOnInProject", change)).toBe(
 						"ActionForbidden",
 					);
 				}
-				await call(who.admin, "connectors.setOnInProject", change);
+				await call(who.ed, "connectors.setOnInProject", change);
 				expect(await call(who.ed, "connectors.listProjectBots", { projectId })).toMatchObject([
-					{ on, url: null },
+					{ on, url: expect.any(String) },
 				]);
 			}
 			const listed = await call(who.ed, "projects.list", { workspace: a.workspace });
 			expect(listed.find((p) => p.id === projectId)?.permissions).toMatchObject({
-				manageBotConnectors: false,
+				manageBotConnectors: true,
 				resources: { manageConnectors: true },
 			});
 		});
@@ -476,14 +476,15 @@ describe("the connectors operations, beyond who may call them", () => {
 				leadBotId: privateBot.id,
 				managers: [a.admin],
 			});
-			const connectorId = await seedConnector(a.workspace, privateBot.defaultProject);
+			const connectorId = await seedConnector(a.workspace, projectId);
 			const [shown] = await call(who.admin, "connectors.listProjectBots", { projectId });
-			await store.update(a.workspace, privateBot.defaultProject, connectorId, {
+			await store.update(a.workspace, projectId, connectorId, {
 				url: "https://moved.example.com/mcp",
 			});
 
 			expect(
 				await operationOutcome(call, who.admin, "connectors.setOnInProject", {
+					botId: privateBot.id,
 					projectId,
 					connectorId,
 					on: true,
@@ -494,6 +495,7 @@ describe("the connectors operations, beyond who may call them", () => {
 			expect(moved).toMatchObject({ url: "https://moved.example.com/mcp", on: false });
 			expect(
 				await call(who.admin, "connectors.setOnInProject", {
+					botId: privateBot.id,
 					projectId,
 					connectorId,
 					on: true,

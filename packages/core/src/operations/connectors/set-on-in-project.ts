@@ -12,7 +12,7 @@ export const setOnInProject = defineOperation(
 		named(principal, input.projectId, input.connectorId, (principal, project, connector) =>
 			Effect.gen(function* () {
 				const reach = yield* proveReachesProject(principal, project);
-				const canSet = yield* proveCanSetProjectBotConnector(reach, connector);
+				const canSet = yield* proveCanSetProjectBotConnector(reach, input.botId, connector);
 				const connectors = yield* Connectors.Service;
 				return yield* connectors.setOnInProject(canSet, input);
 			}),

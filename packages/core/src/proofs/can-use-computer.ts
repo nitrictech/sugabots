@@ -52,7 +52,7 @@ export const proveCanUseComputer = <P, C, M>(
 	if (reach.as.kind !== "member")
 		return Effect.fail(new ActionForbidden({ proof: "CanUseComputer" }));
 	const mayControl = takesOverDesktop(reach.as.place, reach.project);
-	if (use === "control" && !mayControl) {
+	if (!mayControl) {
 		return Effect.fail(new ActionForbidden({ proof: "CanUseComputer" }));
 	}
 	const proof: CanUseComputer<P, M> = CanUseComputerProof.prove([reach.principal, computerId], {

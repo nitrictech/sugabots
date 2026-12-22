@@ -4,10 +4,8 @@
  * one call, `CanInterrupt` of a run's turn, and the lists of approvals waiting
  * on a member select by it, so all of them decide alike. It makes no proof.
  *
- * What the rule takes from the grant tables, who manages which project and
- * bot and who is an admin, is decided by the provers' own rules
- * (`managesProject`, `managesLegacyBotProject`, `administers`) and handed to the SQL as an
- * {@link ApproverStanding}.
+ * Project membership and chat reach determine run eligibility. Lasting computer
+ * changes require management of the affected computer's project.
  */
 
 import type { WorkspaceRole } from "@sugabots/contracts";
@@ -31,16 +29,12 @@ import {
 import { outerColumn } from "../database/sql.ts";
 import {
 	actorOf,
-	administers,
-	botRecord,
 	type MemberPlace,
-	managesLegacyBotProject,
 	managesProject,
 	memberReaches,
 	type ProjectFacts,
 	reachFacts,
 	reachFactsIn,
-	roleIn,
 } from "./facts.ts";
 import type { ChatColumns } from "./reach-set.ts";
 
@@ -49,14 +43,11 @@ import type { ChatColumns } from "./reach-set.ts";
  *
  * 1. `computerRequest`: a request to change a computer, such as a host
  *    request: those who may manage the computer's project.
- * 2. `personalBot`: a personal bot's call, or one in its runs: only its
- *    creator, whose permissions it acts with.
- * 3. `personalRun`: only the member whose personal project holds the run.
- * 4. `run`: a call in an automation's run: admins and the managers of the
- *    run's bot, among those who reach its chat.
- * 5. `asker`: any other turn's call, a helper's included: its asker, while they reach the chat.
+ * 2. Personal runs stay with the member who owns the private project.
+ * 3. Project runs require membership and access to the chat.
+ * 4. Interactive work, including helpers, belongs to the asker.
  */
-export type ApproverRule = "computerRequest" | "personalBot" | "personalRun" | "run" | "asker";
+export type ApproverRule = "computerRequest" | "personalRun" | "run" | "asker";
 
 /**
  * A call that waits for approval, or one a turn would make: the turn making
@@ -69,17 +60,10 @@ interface AskedApproval {
 	readonly computerProjectId?: SQLWrapper;
 }
 
-/**
- * What a member approves by the grant tables rather than by who they are:
- * the projects whose computer requests they decide, those they manage;
- * whether they are an admin; and the bots whose runs' calls they decide, those
- * they manage, in the chats `reachesChat` says they reach.
- */
+/** The member's current chat reach and the projects whose computer they manage. */
 export interface ApproverStanding {
 	readonly member: string;
 	readonly managedProjects: readonly string[];
-	readonly administers: boolean;
-	readonly managedBots: readonly string[];
 	readonly reachesChat: (chat: ChatColumns) => SQL<boolean>;
 }
 
@@ -109,21 +93,16 @@ export function approvedBy(standing: ApproverStanding, asked: AskedApproval): SQ
  * `id`, `turn_id`, `tool` and `approval_computer_project_id`.
  */
 export function approvedCalls(standing: ApproverStanding, candidates: SQLWrapper): SQL {
-	const turnApproval = approvalDecision(standing, approverRule(sql<boolean>`false`));
-	return sql`with pending_calls as (${candidates}),
-		turn_decisions as materialized (
-			select approver_turn.id as turn_id, ${turnApproval} as allowed
-			from (select distinct turn_id from pending_calls) as pending_turns
-			inner join ${turn} as approver_turn on approver_turn.id = pending_turns.turn_id
-			${approverTurnRelations}
-		)
-		select pending_calls.id
-		from pending_calls
-		inner join turn_decisions using (turn_id)
-		where case when ${asksToChangeComputer(sql`pending_calls.tool`)}
-			then ${isOneOf(sql`pending_calls.approval_computer_project_id`, standing.managedProjects)}
-			else turn_decisions.allowed
-		end`;
+	const permitted = approvalDecision(
+		standing,
+		approverRule(asksToChangeComputer(sql`pending_calls.tool`)),
+		sql`pending_calls.approval_computer_project_id`,
+		sql`pending_calls.write_or_delete`,
+	);
+	return sql`with pending_calls as (${candidates})
+ select pending_calls.id from pending_calls
+ inner join ${turn} as approver_turn on approver_turn.id=pending_calls.turn_id
+ ${approverTurnRelations} where ${permitted}`;
 }
 
 /**
@@ -149,22 +128,11 @@ export const approverStandingIn = (
 	reachesChat: (chat: ChatColumns) => SQL<boolean>,
 ) =>
 	Effect.gen(function* () {
-		const role = yield* roleIn(db, workspaceId, memberId);
 		const places = yield* reachFactsIn(db, workspaceId, memberId);
 		const standing: ApproverStanding = {
 			member: memberId,
 			managedProjects: places.flatMap(({ project, member }) =>
 				member && managesProject(member, project) ? [project.id] : [],
-			),
-			administers: administers(actorOf(memberId, role)),
-			// Every bot members talk to has a default project, which names it.
-			managedBots: places.flatMap(({ project, member }) =>
-				member &&
-				!project.personalMemberId &&
-				project.defaultOf &&
-				managesLegacyBotProject(member.actor, project.defaultOf)
-					? [project.defaultOf.id]
-					: [],
 			),
 			reachesChat,
 		};
@@ -173,37 +141,26 @@ export const approverStandingIn = (
 
 /**
  * The standing of the member `memberId` towards the calls made in a chat of
- * the project `where.project`, in a run the bot `where.runBot` does if the
- * chat is a run's, and whether they reach that chat.
+ * the project `where.project`, and whether they reach that chat.
  */
 export const approverStandingWhere = (
 	db: Executor,
 	memberId: string,
 	where: {
 		readonly project: string | null;
-		readonly runBot: string | null;
 		readonly computerProjectId?: string | undefined;
 	},
 ) =>
 	Effect.gen(function* () {
-		const { project, runBot: runBotId, computerProjectId } = where;
+		const { project, computerProjectId } = where;
 		const reach = project ? yield* reachFacts(db, project, { member: memberId }) : undefined;
 		const place = reach?.member;
 		const reachesChat = reach !== undefined && memberReaches(place, reach.project);
-		const runBot = runBotId ? yield* botRecord(db, runBotId, { member: memberId }) : undefined;
 		const standing: ApproverStanding = {
 			member: memberId,
 			managedProjects: computerProjectId
 				? yield* managedComputerProjects(db, memberId, computerProjectId)
 				: [],
-			administers: place !== undefined && administers(place.actor),
-			managedBots:
-				runBot?.defaultProject &&
-				!runBot.deleting &&
-				place &&
-				managesLegacyBotProject(place.actor, runBot)
-					? [runBot.id]
-					: [],
 			reachesChat: () => sql<boolean>`${reachesChat}::boolean`,
 		};
 		return { standing, reachesChat };
@@ -223,11 +180,15 @@ const approverStandingAt = (
 ) =>
 	approverStandingWhere(db, memberId, {
 		project: facts.project,
-		runBot: facts.run?.bot ?? null,
 		computerProjectId,
 	});
 
-export const approverFacts = (memberId: string, facts: TurnFacts, computerProjectId?: string) =>
+export const approverFacts = (
+	memberId: string,
+	facts: TurnFacts,
+	computerProjectId?: string,
+	writeOrDelete = false,
+) =>
 	Effect.gen(function* () {
 		const { standing, reachesChat } = yield* query((db) =>
 			approverStandingAt(db, memberId, facts, computerProjectId),
@@ -239,6 +200,7 @@ export const approverFacts = (memberId: string, facts: TurnFacts, computerProjec
 					standing,
 					rule,
 					computerProjectId ? sql`${computerProjectId}::uuid` : undefined,
+					sql`${writeOrDelete}::boolean`,
 				)}, false) as approver
 					${fromApproverTurn(sql`${facts.turn}::uuid`)}`,
 				"objects",
@@ -271,7 +233,6 @@ export const approvalAudience = Effect.fn("Approvers.approvalAudience")(function
 			role: WorkspaceRole;
 			rule: ApproverRule;
 			reachesChat: boolean;
-			runBot: ProjectFacts["defaultOf"];
 			computerBot: ProjectFacts["defaultOf"];
 			personalMemberId: string | null;
 			computerProjectRole: MemberPlace["projectRole"];
@@ -281,7 +242,6 @@ export const approvalAudience = Effect.fn("Approvers.approvalAudience")(function
 			select * from ${toolCall} where ${inArray(toolCall.id, callIds)}
 		)
 		select ${member} as "memberId", audience.role, ${rule} as rule, ${reachesChat} as "reachesChat",
-			${selectBotFacts(sql`run_bot`, member)} as "runBot",
 			${selectBotFacts(sql`computer_bot`, member)} as "computerBot",
 			computer_project.personal_member_id as "personalMemberId",
 			(
@@ -302,17 +262,14 @@ export const approvalAudience = Effect.fn("Approvers.approvalAudience")(function
 		inner join ${membership} as audience on audience.workspace_id = audience_workspace.id and not audience.leaving
 			${recipientId === undefined ? sql`` : sql`and audience.user_id = ${recipientId}::uuid`}
 		left join ${automationRun} as approver_run on approver_run.chat_id = approver_turn.chat_id
-		left join ${project} as run_bot_project on run_bot_project.default_of_bot_id = approver_run.bot_id
-			and run_bot_project.personal_member_id is null and not run_bot_project.deleting
-		left join ${bot} as run_bot on run_bot.id = run_bot_project.default_of_bot_id
 		left join ${project} as computer_project on computer_project.id = candidates.approval_computer_project_id
 			and computer_project.workspace_id = audience_workspace.id and not computer_project.deleting
 		left join ${bot} as computer_bot on computer_bot.id = computer_project.default_of_bot_id
 		where ${decidesByRule(rule, {
 			member,
 			managesComputer: sql<boolean>`computer_project.id is not null`,
+			writeOrDelete: sql`candidates.write_or_delete`,
 			reachesChat,
-			managesRun: sql<boolean>`true`,
 		})}
 		order by candidates.started_at, candidates.id`,
 		"objects",
@@ -323,19 +280,12 @@ export const approvalAudience = Effect.fn("Approvers.approvalAudience")(function
 		role,
 		rule,
 		reachesChat,
-		runBot,
 		computerBot,
 		computerProjectRole,
 		personalMemberId,
 		...call
 	} of rows) {
 		const actor = actorOf(memberId, role);
-		if (
-			rule === "run" &&
-			!administers(actor) &&
-			!(runBot && managesLegacyBotProject(actor, runBot))
-		)
-			continue;
 		if (
 			rule === "computerRequest" &&
 			!managesProject(
@@ -373,10 +323,9 @@ const APPROVER_CHAT: ChatColumns = {
 function approverRule(computerRequest: SQL<boolean>): SQL<ApproverRule> {
 	return sql<ApproverRule>`case
 		when ${computerRequest} then 'computerRequest'
-		when approver_bot.visibility = 'personal' then 'personalBot'
 		when approver_turn.asked_by_automation and approver_run.id is not null then
 			case when exists (select 1 from ${project} as run_project
-				where run_project.id = approver_chat.project_id and run_project.personal_member_id is not null)
+				where run_project.id = approver_chat.project_id and (run_project.personal_member_id is not null or (run_project.default_of_bot_id=approver_bot.id and approver_bot.visibility='personal')))
 				then 'personalRun' else 'run' end
 		else 'asker'
 	end`;
@@ -386,13 +335,14 @@ function approvalDecision(
 	standing: ApproverStanding,
 	rule: SQL<ApproverRule>,
 	computerProjectId?: SQLWrapper,
+	writeOrDelete: SQL = sql`exists(select 1 from ${toolCall} pending where pending.turn_id=approver_turn.id and pending.approval_status='pending' and pending.write_or_delete)`,
 ): SQL<boolean> {
 	return decidesByRule(rule, {
 		member: sql`${standing.member}::uuid`,
+		writeOrDelete,
 		managesComputer: computerProjectId
 			? isOneOf(sql`${outerColumn(computerProjectId)}`, standing.managedProjects)
 			: sql<boolean>`false`,
-		managesRun: sql<boolean>`(${standing.administers}::boolean or ${isOneOf(sql`approver_run.bot_id`, standing.managedBots)})`,
 		reachesChat: standing.reachesChat(APPROVER_CHAT),
 	});
 }
@@ -402,15 +352,19 @@ function decidesByRule(
 	standing: {
 		member: SQL;
 		managesComputer: SQL<boolean>;
-		managesRun: SQL<boolean>;
+		writeOrDelete: SQL;
+
 		reachesChat: SQL<boolean>;
 	},
 ): SQL<boolean> {
 	return sql<boolean>`case ${rule}
 		when 'computerRequest' then ${standing.managesComputer}
-		when 'personalBot' then approver_bot.created_by_id = ${standing.member}
 		when 'personalRun' then ${standing.reachesChat}
-		when 'run' then ${standing.managesRun} and ${standing.reachesChat}
+		when 'run' then ${standing.reachesChat} and exists (
+ select 1 from ${projectMember} pm join ${membership} m on m.workspace_id=pm.workspace_id and m.user_id=pm.member_id
+ where pm.project_id=approver_chat.project_id and pm.member_id=${standing.member} and not m.leaving
+ and (not ${standing.writeOrDelete} or m.role<>'viewer')
+ )
 		else approver_turn.asker_id = ${standing.member} and ${standing.reachesChat}
 	end`;
 }

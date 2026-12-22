@@ -198,11 +198,7 @@ const restrictableConnectorSchema = Schema.Struct({
 export type RestrictableConnector = typeof restrictableConnectorSchema.Type;
 export const connectorListItemSchema = Schema.Union([connectorSchema, restrictableConnectorSchema]);
 
-/**
- * One of a project bot's own connectors, as the project's settings show it:
- * whether it is on in this project, where the bot may use it in the
- * project's chats. Changing this requires both project management and workspace administration.
- */
+/** A project connector and the grant for one bot placed in that same project. */
 export const projectBotConnectorSchema = Schema.Struct({
 	id: uuidSchema,
 	name: Schema.String,
