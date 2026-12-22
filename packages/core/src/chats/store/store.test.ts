@@ -32,7 +32,6 @@ import { servedRegistry } from "../../operations/testing.ts";
 import { BotStore } from "../../workspaces/bots/bot-store.ts";
 import { defaultProjectOf } from "../../workspaces/projects/project-reads.ts";
 import { seedProject } from "../../workspaces/projects/seed.test-support.ts";
-import { startBotChat } from "../chats/testing.ts";
 import { seedChat } from "../seed.test-support.ts";
 import { chatServicesForTests } from "../testing.ts";
 import {
@@ -60,10 +59,10 @@ describe.skipIf(!process.env.DATABASE_URL)("the chat store, against Postgres", a
 
 	/** A chat the member starts with the bot by sending it `message`, which the bot is asked to answer. */
 	async function startChat(input: { botId: string; startedById: string; message: string }) {
-		const started = await startBotChat(chatsAs(input.startedById), {
-			botId: input.botId,
-			messageId: crypto.randomUUID(),
-			content: input.message,
+		const started = await chatsAs(input.startedById).startProjectChat({
+			projectId: await runOnPostgres(defaultProjectOf(input.botId)),
+			retryKey: crypto.randomUUID(),
+			message: input.message,
 		});
 		return started.chat;
 	}

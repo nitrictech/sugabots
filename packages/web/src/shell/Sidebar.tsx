@@ -107,7 +107,8 @@ export function Sidebar() {
 				onNewBot={newBot.start}
 				onNewProject={newProject.start}
 				rail={
-					owner && (
+					owner &&
+					("project" in owner || owner.bot.defaultProjectId) && (
 						<IconRail
 							waitingApprovals={waitingApprovals}
 							projects={projectStandings}
@@ -130,7 +131,8 @@ export function Sidebar() {
 					)
 				}
 				focus={
-					owner && (
+					owner &&
+					("project" in owner || owner.bot.defaultProjectId) && (
 						<OwnerSidebar
 							key={"bot" in owner ? owner.bot.id : owner.project.id}
 							owner={owner}

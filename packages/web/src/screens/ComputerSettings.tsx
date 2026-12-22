@@ -276,7 +276,9 @@ function ProjectDisks() {
 	const { data: projects } = useProjects();
 	const ownerByProject = new Map<string, ResourceOwner>([
 		...(projects ?? []).map((project) => [project.id, { project }] as const),
-		...(bots ?? []).map((bot) => [bot.defaultProjectId, { bot }] as const),
+		...(bots ?? []).flatMap((bot) =>
+			bot.defaultProjectId ? [[bot.defaultProjectId, { bot }] as const] : [],
+		),
 	]);
 	const measured = (disks ?? [])
 		.flatMap(({ projectId, disk }) => {

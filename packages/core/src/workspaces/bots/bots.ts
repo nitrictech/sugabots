@@ -73,10 +73,11 @@ import { BotStore } from "./bot-store.ts";
 export interface Interface {
 	/** The bots the reader sees, by name: those they reach, and every personal one for an admin. */
 	readonly list: <P, W>(canRead: CanReadWorkspace<P, W>) => Effect.Effect<Bot[]>;
-	/**
-	 * A bot made by the member who may make one, and pinned for them, with the
-	 * visibility `canCreate` proved they may give it.
-	 */
+	readonly open: <P, B>(
+		member: IsMember<P>,
+		reach: ReachesBot<P, B>,
+	) => Effect.Effect<string, never, Transaction>;
+	/** A bot made by the member who may make one, and pinned for them. */
 	readonly create: <P, W>(
 		canCreate: CanCreateBots<P, W>,
 		bot: Omit<NewBot, "visibility">,
@@ -197,6 +198,9 @@ export const make = Effect.gen(function* () {
 				"list",
 				visibleMemberFacingBots(canRead.inWorkspace.workspace.value, canRead.actor),
 			),
+
+		open: (member, reach) =>
+			operation("open", ProjectStore.personalProjectFor(reach.facts, member.member)),
 
 		create: (canCreate, bot) =>
 			operation(

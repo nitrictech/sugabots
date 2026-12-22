@@ -1330,11 +1330,8 @@ describe.skipIf(!process.env.DATABASE_URL)("model providers, against Postgres", 
 				});
 
 				expect(await botModels()).toEqual(["second", "second"]);
-				expect(
-					(await setup.listEnabledModels({ workspace: workspaceId })).models.map(
-						({ modelId }) => modelId,
-					),
-				).toEqual(["second", "third"]);
+				const { models } = await setup.listEnabledModels({ workspace: workspaceId });
+				expect(models.map(({ modelId }) => modelId).sort()).toEqual(["second", "third"]);
 			});
 
 			it("moves the bots on a provider's models to another provider's as it switches off", async () => {

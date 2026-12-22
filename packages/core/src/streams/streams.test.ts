@@ -869,6 +869,26 @@ describe.skipIf(!process.env.DATABASE_URL)("following streams, which prove again
 			expect(erinHeard !== "ended" && erinHeard.event).toEqual(sentinel);
 		});
 
+		it("delivers direct chat and resource events only to the member using that bot", async () => {
+			const { workspace, ed, admin, pub } = await staffed();
+			const member = await signedIn.member(ed);
+			const other = await signedIn.member(admin);
+			const { projectId } = await call(member, "bots.open", { botId: pub.id });
+			await call(other, "bots.open", { botId: pub.id });
+			const chatId = await seedProjectChat(workspace, projectId, ed);
+			const mine = await following(member, "events.followWorkspace", { workspace });
+			const theirs = await following(other, "events.followWorkspace", { workspace });
+			const stream = workspaceStream(workspace);
+			const changed = streamEvent("chat.changed", { chatId });
+			const sentinel = streamEvent("chat.changed", { chatId: "sentinel" });
+			await commit(stream, Audience.forChat(chatId, changed));
+			await commit(stream, Audience.forProject(projectId, changed));
+			await commit(stream, Audience.forWorkspace(sentinel));
+			await expect(mine.next()).resolves.toMatchObject({ event: changed });
+			await expect(mine.next()).resolves.toMatchObject({ event: changed });
+			await expect(theirs.next()).resolves.toMatchObject({ event: sentinel });
+		});
+
 		it("sends an event about no chat to those who reach its project, and one about a bot or a membership to those who reach it", async () => {
 			const world = await staffed();
 			const ed = await following(await signedIn.member(world.ed), "events.followWorkspace", {

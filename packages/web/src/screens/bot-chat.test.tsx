@@ -162,11 +162,16 @@ beforeEach(() => {
 });
 
 describe("a bot's chat", () => {
-	it("shows the chat's messages", async () => {
+	it("opens only the selected bot’s personal project before showing its messages", async () => {
+		client.api.bots.list.mockReturnValue(
+			Effect.succeed(bots.map((bot) => ({ ...bot, defaultProjectId: null }))),
+		);
+		client.api.bots.open.mockReturnValue(Effect.succeed({ projectId: chat.projectId }));
 		mount(chatPage);
 
 		await screen.findByText(mainMessage.content);
 		screen.getByText(botMessage.content);
+		expect(client.api.bots.open).toHaveBeenCalledExactlyOnceWith({ params: { botId: linear.id } });
 	});
 
 	it("asks for a chat page's projects, bots and the bot's chats at once, each a single time, on its first load", async () => {

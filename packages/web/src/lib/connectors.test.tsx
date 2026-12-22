@@ -11,7 +11,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { Effect } from "effect";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { bots, pendingAnswer, projects } from "@/api.test-support.tsx";
+import { pendingAnswer, projects } from "@/api.test-support.tsx";
 import { client } from "@/client.test-support.ts";
 import { useConnectorActions, useMarkedConnectors } from "@/lib/connectors.ts";
 import { createQueryClient } from "@/lib/query.ts";
@@ -19,9 +19,6 @@ import { createQueryClient } from "@/lib/query.ts";
 vi.mock("@/api.ts", () => import("@/client.test-support.ts"));
 
 const project = projects[0] as (typeof projects)[number];
-/** Two of the project's bots, each with connectors of its own. */
-const [speaker, listener] = bots as [(typeof bots)[number], (typeof bots)[number]];
-
 const linear: TestConnector = {
 	id: "0199a3a0-0000-7000-8000-0000000007a1",
 	workspaceId: project.workspaceId,
@@ -51,55 +48,17 @@ describe("useMarkedConnectors", () => {
 		const wrapper = ({ children }: { children: ReactNode }) => (
 			<QueryClientProvider client={queries}>{children}</QueryClientProvider>
 		);
-		const { result } = renderHook(() => useMarkedConnectors([speaker.id], project.id), { wrapper });
-		await waitFor(() => expect(result.current(speaker.id).get("linear")?.name).toBe("Linear"));
+		const { result } = renderHook(() => useMarkedConnectors(project.id), { wrapper });
+		await waitFor(() => expect(result.current.get("linear")?.name).toBe("Linear"));
 
 		client.api.connectors.list.mockReturnValue(
 			Effect.succeed([listedConnector({ ...linear, name: "Linear (Acme)" })]),
 		);
 		await act(() => queries.invalidateQueries({ queryKey: ["connectors", project.id] }));
 
-		await waitFor(() =>
-			expect(result.current(speaker.id).get("linear")?.name).toBe("Linear (Acme)"),
-		);
-	});
-
-	it("names a bot's call by the project's connector where the bot's own has its handle too", async () => {
-		const ownLinear = { ...linear, projectId: speaker.defaultProjectId, name: "Own Linear" };
-		answerConnectors({ [project.id]: [linear], [speaker.defaultProjectId]: [ownLinear] });
-		const { result } = renderMarkedConnectors([speaker.id]);
-
-		await waitFor(() => expect(result.current(speaker.id).get("linear")?.name).toBe("Linear"));
-	});
-
-	it("never names one bot's call by another bot's own connector", async () => {
-		const othersLinear = { ...linear, projectId: listener.defaultProjectId, name: "Their Linear" };
-		answerConnectors({ [project.id]: [], [listener.defaultProjectId]: [othersLinear] });
-		const { result } = renderMarkedConnectors([speaker.id, listener.id]);
-
-		await waitFor(() =>
-			expect(result.current(listener.id).get("linear")?.name).toBe("Their Linear"),
-		);
-		expect(result.current(speaker.id).get("linear")).toBeUndefined();
+		await waitFor(() => expect(result.current.get("linear")?.name).toBe("Linear (Acme)"));
 	});
 });
-
-/** Each project's connectors, as `connectorsByProject` lists them. */
-function answerConnectors(connectorsByProject: Record<string, TestConnector[]>) {
-	client.api.connectors.list.mockImplementation(({ params }: { params: { projectId: string } }) =>
-		Effect.succeed((connectorsByProject[params.projectId] ?? []).map(listedConnector)),
-	);
-}
-
-/** The marked connectors of `project`'s chat where `botIds` spoke, with the bots' roster loaded. */
-function renderMarkedConnectors(botIds: string[]) {
-	const queries = createQueryClient();
-	queries.setQueryData(["bots", project.workspaceId], bots);
-	const wrapper = ({ children }: { children: ReactNode }) => (
-		<QueryClientProvider client={queries}>{children}</QueryClientProvider>
-	);
-	return renderHook(() => useMarkedConnectors(botIds, project.id), { wrapper });
-}
 
 describe("quick changes to what bots may do with a connector's tools", () => {
 	const withTool: TestConnector = {

@@ -40,7 +40,6 @@ import { authenticators, principals } from "@sugabots/core/proofs/world.test-sup
 import { ConnectorStore } from "@sugabots/core/providers/connectors/connector-store";
 import { Egress } from "@sugabots/core/providers/network/egress";
 import { unimplemented } from "@sugabots/core/testing";
-import { defaultProjectOf } from "@sugabots/core/workspaces/projects/project-reads";
 import { and, eq } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
@@ -63,6 +62,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 		const chatsAs = (memberId: string) => asMember(loop.call, memberId);
 		let signedIn: ReturnType<typeof principals>;
 		let chatId: string;
+		let projectId: string;
 		let workspaceId: string;
 		let botId: string;
 		let adminId: string;
@@ -76,7 +76,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 		});
 
 		beforeEach(async () => {
-			({ chatId, workspaceId, botId, adminId } = await aChatAwaitingReply(chatsAs));
+			({ chatId, workspaceId, botId, adminId, projectId } = await aChatAwaitingReply(chatsAs));
 			await setComputerUse(true);
 			delivered.length = 0;
 		});
@@ -196,7 +196,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
 		] as const)(
 			"uses the computer from %s with %s reach (approval required: %s)",
 			async (source, networkMode, asks) => {
-				const projectId = await runOnPostgres(defaultProjectOf(botId));
 				const provider = await enableComputers(networkMode);
 				const providerComputerId = Computers.ComputerId("desktop");
 				await onDatabase((db) =>
@@ -264,7 +263,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 			},
 		])("closes a command approval when a manager $change", async ({ reason, error }) => {
 			const provider = await enableComputers();
-			const source = await queueOutsideRun(await runOnPostgres(defaultProjectOf(botId)), "github");
+			const source = await queueOutsideRun(projectId, "github");
 			const { model, requests } = calling("run_command", command);
 			const workflow = await loop.runWorkflow(source, { model });
 			await workflow.suspended();
@@ -304,7 +303,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
 
 		it("closes a connector upload approval when a manager switches off computer use", async () => {
 			await enableComputers();
-			const projectId = await runOnPostgres(defaultProjectOf(botId));
 			const connectorId = await seedConnector(workspaceId, projectId, {
 				toolAccess: { upload_file: "ask" },
 			});
@@ -360,7 +358,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
 			"closes a command approval when its %s is replaced before Allow",
 			async (replacement) => {
 				const provider = await enableComputers();
-				const projectId = await runOnPostgres(defaultProjectOf(botId));
 				const providerComputerId = Computers.ComputerId("desktop");
 				const original = {
 					workspaceId,
@@ -414,10 +411,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 			"asks before %s in a GitHub run with allowed hosts only",
 			async (toolName, input) => {
 				await enableComputers("allowed-hosts-only");
-				const runChat = await queueOutsideRun(
-					await runOnPostgres(defaultProjectOf(botId)),
-					"github",
-				);
+				const runChat = await queueOutsideRun(projectId, "github");
 				const workflow = await loop.runWorkflow(runChat, { model: calling(toolName, input).model });
 
 				await workflow.suspended();
@@ -430,7 +424,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
 		);
 
 		const prepareBrowserRun = async (browser: ReturnType<typeof standInBrowser>) => {
-			const projectId = await runOnPostgres(defaultProjectOf(botId));
 			const provider = await enableComputers();
 			const providerComputerId = Computers.ComputerId("desktop");
 			await onDatabase((db) =>
@@ -448,7 +441,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				browser.fetch,
 			);
 			return {
-				projectId,
 				egress: unimplemented(Egress.Service, {
 					providers: { for: () => providerFetch },
 					validateProviderUrl: () => Effect.void,
@@ -461,7 +453,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 			model: ReturnType<typeof scriptedSteps>["model"],
 			browser: ReturnType<typeof standInBrowser>,
 		) => {
-			const { projectId, ...outside } = await prepareBrowserRun(browser);
+			const outside = await prepareBrowserRun(browser);
 			const runChat = await queueOutsideRun(projectId, "github");
 			return loop.runWorkflow(runChat, { ...outside, model });
 		};
@@ -757,7 +749,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
 							.set({ assistantOf: adminId, visibility: "personal" })
 							.where(eq(bot.id, botId)),
 					);
-					const projectId = await runOnPostgres(defaultProjectOf(botId));
 					const providerId = (
 						await runOnPostgres(
 							Effect.provide(ComputerProviderStore.Service, ComputerProviderStore.layer).pipe(

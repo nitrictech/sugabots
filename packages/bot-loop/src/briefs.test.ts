@@ -118,10 +118,10 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's briefs, against Postgres", 
 
 	it.each([
 		"the asking project",
-		"the recipient's default project",
-		"the asker's Personal Assistant's default project",
+		"the asker’s private chat with the recipient",
+		"the asker’s private chat with their Personal Assistant",
 	])("starts a brief in %s only after its asker approves", async (destination) => {
-		const toAssistant = destination === "the asker's Personal Assistant's default project";
+		const toAssistant = destination === "the asker’s private chat with their Personal Assistant";
 		if (toAssistant) {
 			const other = await seedMember(workspaceId, "editor");
 			const otherAssistant = await seedBot(workspaceId, {
@@ -151,7 +151,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's briefs, against Postgres", 
 		);
 		if (!target) throw new Error("No recipient bot");
 		let source = chatId;
-		let expectedProject = recipient.defaultProject;
+		let expectedProject: string;
 		const projectName = destination === "the asking project" ? "Launch" : null;
 		if (projectName) {
 			expectedProject = await seedProject(workspaceId, {
@@ -168,6 +168,8 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's briefs, against Postgres", 
 				message: "Ask the other bot to draft the report.",
 			});
 			source = started.chat.id;
+		} else {
+			expectedProject = (await chatsAs(adminId).openBot(recipient.id)).projectId;
 		}
 		const input = {
 			title: "Draft the report",
@@ -261,7 +263,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's briefs, against Postgres", 
 		expect(JSON.stringify(requests[1]?.continuationMessages)).toContain(started.id);
 	});
 
-	it("asks again when the recipient changes projects before the tool call starts", async () => {
+	it("keeps a project request private when the recipient is removed before the tool call starts", async () => {
 		const recipient = await seedBot(workspaceId, { createdById: adminId });
 		const [target] = await onDatabase((db) =>
 			db.update(bot).set({ model: "m" }).where(eq(bot.id, recipient.id)).returning(),
@@ -300,7 +302,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's briefs, against Postgres", 
 			}),
 		);
 
-		await expect(briefing).rejects.toMatchObject({ _tag: "ApprovalNeeded" });
+		await expect(briefing).rejects.toMatchObject({ _tag: "ResourceHidden" });
 		expect(
 			await onDatabase((db) =>
 				db
@@ -311,7 +313,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's briefs, against Postgres", 
 		).toEqual([]);
 	});
 
-	it("checks access to the recipient when approving and again before starting a chat", async () => {
+	it("stops a private message if the asker loses access before or after approval", async () => {
 		const asker = await seedMember(workspaceId, "editor");
 		const recipient = await seedBot(workspaceId, { createdById: adminId });
 		await onDatabase((db) =>

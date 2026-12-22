@@ -107,7 +107,7 @@ export const proveCanRestrictBotsProject = <P, J>(
 		const [found] = isUuid(id)
 			? yield* query((db) =>
 					db
-						.select({ bot: project.defaultOfBotId })
+						.select({ bot: project.defaultOfBotId, personalMemberId: project.personalMemberId })
 						.from(project)
 						.where(eq(project.id, id))
 						.limit(1),
@@ -117,7 +117,8 @@ export const proveCanRestrictBotsProject = <P, J>(
 		const record = defaultOf
 			? yield* query((db) => botRecord(db, defaultOf, whoActs(principal.value)))
 			: undefined;
-		if (!record) return yield* Effect.fail(hidden);
+		if (!record || (found?.personalMemberId && record.visibility !== "personal"))
+			return yield* Effect.fail(hidden);
 		// Whoever doesn't see the bot doesn't learn its project is a bot's.
 		const actor = yield* restrictingAdmin(principal.value, record, "CanRestrictBotsProject").pipe(
 			Effect.mapError((refusal) => (refusal._tag === "ResourceHidden" ? hidden : refusal)),

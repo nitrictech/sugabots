@@ -6,8 +6,8 @@ import { uuidSchema } from "./uuid.ts";
 /**
  * Workspace members join projects as Managers or Contributors. Bots are listed separately.
  * Public projects can be found before joining. Reading the work in either a
- * Public or Private project requires membership. A bot's hidden default project
- * uses the bot's own access rules.
+ * Public or Private project requires membership. A personal project belongs
+ * only to the member who opened it with that bot.
  */
 
 export const PROJECT_ROLES = ["manager", "contributor"] as const;

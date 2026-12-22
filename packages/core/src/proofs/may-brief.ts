@@ -34,7 +34,8 @@ export interface MayBrief<P, B> extends Proof<"MayBrief", [P, B]> {
 	readonly model: string | null;
 	/** B's workspace, which services take from here. */
 	readonly workspace: string;
-	readonly project: string;
+	/** Null targets the asker’s personal project with this bot, opened only after approval. */
+	readonly project: string | null;
 	readonly projectName: string | null;
 	readonly turnRule: BriefTurnRule | null;
 }
@@ -133,12 +134,7 @@ export const withBriefRecipient = <P, A, E, R>(
 		});
 	}).pipe(transaction);
 
-/**
- * Who a brief from `acting` to the bot `botId` reaches and where its chat
- * starts: the turn's project when the bot is in it, the bot's own project
- * otherwise. Hidden unless the turn may write a brief and its asker reaches
- * the bot and that project.
- */
+/** A project chat stays in that project. A direct chat can start only another private chat. */
 const resolveBrief = (acting: BotForAsker, record: BotRecord) =>
 	Effect.gen(function* () {
 		const hidden = new ResourceHidden({ resource: "bot" });
@@ -154,26 +150,28 @@ const resolveBrief = (acting: BotForAsker, record: BotRecord) =>
 		)
 			return yield* Effect.fail(hidden);
 		const { project } = turn;
-		if (!botAtAdmission(acting, record) && !(yield* wasBriefRecipient(acting.turn, record.id)))
-			return yield* hidden;
-		const inTurnProject = yield* query((db) => projectHasBot(db, project, record.id));
-		const destination = inTurnProject ? project : record.defaultProject;
-		const reach = yield* query((db) => reachFacts(db, destination, { member: acting.asker }));
+		const home = yield* query((db) => reachFacts(db, project, { member: acting.asker }));
 		if (
-			!reach?.member ||
-			reach.project.workspace !== acting.workspace ||
-			!memberReaches(reach.member, reach.project)
-		) {
+			!home?.member ||
+			home.project.workspace !== acting.workspace ||
+			!memberReaches(home.member, home.project)
+		)
 			return yield* new ResourceHidden({ resource: "project" });
-		}
-		if (!memberReachesBot(reach.member.actor, record)) return yield* hidden;
-		return {
-			turn,
-			destination: {
-				project: reach.project.id,
-				projectName: reach.project.defaultOf ? null : reach.project.name,
-			},
-		};
+
+		// Approval can outlive access to the recipient. Check both the original and current audience.
+		const { actor } = home.member;
+		if (!memberReachesBot(actor, record)) return yield* hidden;
+		const admitted = botAtAdmission(acting, record);
+		if (
+			admitted
+				? !memberReachesBot(actor, admitted)
+				: !(yield* wasBriefRecipient(acting.turn, record.id))
+		)
+			return yield* hidden;
+
+		if (turn.inOwnChats) return { turn, destination: { project: null, projectName: null } };
+		if (!(yield* query((db) => projectHasBot(db, project, record.id)))) return yield* hidden;
+		return { turn, destination: { project, projectName: home.project.name } };
 	});
 
 const wasBriefRecipient = (turnId: string, botId: string) =>

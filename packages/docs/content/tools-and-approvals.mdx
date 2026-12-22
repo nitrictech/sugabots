@@ -23,7 +23,7 @@ unless someone turns them off for it.
 In a project with several bots, a bot can
 [ask another for help](/docs/chats#bots-asking-bots).
 
-Every [personal bot](/docs/bots#public-private-and-personal) has the
+Every [personal bot](/docs/bots#who-can-use-a-bot) has the
 **workspace guide** tool (`workspace_guide`). It lists the projects and bots
 its creator can reach, and what needs their attention, such as unread mentions,
 approvals and failing automations.
@@ -82,21 +82,14 @@ The request then says why, and what you can do next.
 
 The first rule that applies decides who can answer:
 
-1. **Requests to change a computer.** A project Manager decides for
-   a project's computer. For a public or private bot's own computer, the
-   workspace owner and admins can answer. Its creator can also answer if they can talk to the bot and have
-   a role other than viewer. Only the creator answers for their own personal
-   bot's computer, whatever their role. If they can't open the chat, they
-   still see the details they need to decide, such as the requested host.
-   Approving a request to add an allowed host adds it for the project,
+1. **Computer network changes.** The computer manager decides.
+   In a project this requires a Manager. An approved host stays allowed
    even if the computer is replaced.
-2. **Other calls by a personal bot.** Only its creator can answer, including
-   for calls it makes during an automation run.
-3. **Other calls made by an automation.** The workspace's owner and admins
-   can answer if they can read the run's chat. The creator of the bot doing
-   the run can also answer if they can manage that bot and read the run's chat.
-4. **Other calls in a chat.** Only the member whose message the bot is
-   answering can decide, including when the bot has asked another bot for help.
+2. **Direct work and personal runs.** Only the member whose work it is can decide.
+3. **Project runs.** The approver needs current project membership, access
+   to the run's chat and permission for the requested action.
+4. **Interactive calls.** The member whose message the bot is answering
+   decides, including when another bot helps.
 
 Sugabots checks who can answer when they submit their decision. When the
 call starts, the current tool, connector and computer settings still apply.

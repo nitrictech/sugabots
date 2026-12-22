@@ -8,7 +8,7 @@ import {
 	useMatchRoute,
 	useRouter,
 } from "@tanstack/react-router";
-import { botsQuery, useBotAtAddress } from "@/lib/bots.ts";
+import { botsQuery, useBotAtAddress, useOpenBot } from "@/lib/bots.ts";
 import { chatQuery } from "@/lib/chat-query.ts";
 import { CHAT_NOT_FOUND_REASON, prefetchChat, useBotChatPlace } from "@/lib/chats.ts";
 import { API_DID_NOT_ANSWER } from "@/lib/failure.ts";
@@ -23,6 +23,7 @@ import { MobileOwner } from "@/shell/MobileHome.tsx";
 import { OwnerNotFound } from "@/shell/OwnerNotFound.tsx";
 import { EmptyPage } from "@/shell/Page.tsx";
 import { Panes } from "@/shell/Shell.tsx";
+import { Splash } from "@/shell/Splash.tsx";
 import {
 	ChatPage,
 	ChatScreen,
@@ -65,13 +66,15 @@ export const botRoute = createRoute({
 function BotRoute() {
 	const { bot: address } = botRoute.useParams();
 	const { bot, error } = useBotAtAddress(address);
+	const opening = useOpenBot(bot);
 	const matchRoute = useMatchRoute();
 	const onAutomations = Boolean(
 		matchRoute({ to: "/$workspace/bots/$bot/automations", fuzzy: true }),
 	);
 	const onConnectors = Boolean(matchRoute({ to: "/$workspace/bots/$bot/connectors", fuzzy: true }));
 	const onSettings = Boolean(matchRoute({ to: "/$workspace/bots/$bot/settings" }));
-	if (!bot) return <OwnerNotFound kind="bot" error={error} />;
+	if (!bot || opening.error) return <OwnerNotFound kind="bot" error={error ?? opening.error} />;
+	if (opening.pending) return <Splash />;
 	// Someone else's personal bot, which an administrator sees listed: it exists, and they may
 	// delete it from its settings and pause its automations, though its chats, what its
 	// automations posted and the rest of its settings are not theirs.

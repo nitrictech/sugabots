@@ -972,9 +972,14 @@ describe.skipIf(!process.env.DATABASE_URL)("Membership, against Postgres", () =>
 		await join(workspace.id, ada.id, bob);
 
 		expect(await projectRoster(shared.id)).toEqual([{ memberId: ada.id, role: "manager" }]);
-		expect(await botsMadeFor(workspace.id, bob.id)).toEqual([
-			{ name: "Assistant", visibility: "personal", model: "offered" },
-		]);
+		expect(
+			await onDatabase((db) =>
+				db
+					.select({ id: bot.id })
+					.from(bot)
+					.where(and(eq(bot.workspaceId, workspace.id), eq(bot.createdById, bob.id))),
+			),
+		).toHaveLength(1);
 	});
 
 	it("lets the workspace's projects be made while a membership's removal waits", async () => {

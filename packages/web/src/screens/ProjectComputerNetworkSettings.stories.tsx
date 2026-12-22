@@ -4,14 +4,13 @@ import { HttpResponse, http } from "msw";
 import { type ReactNode, useEffect, useState } from "react";
 import { expect, waitFor } from "storybook/test";
 import preview from "#storybook/preview";
-import { storyBots } from "@/shell/story-fixtures.test-support.ts";
+import { chief as bot } from "@/shell/story-fixtures.test-support.ts";
 import { SettingsPage } from "@/ui/patterns/settings-page.tsx";
 import { Surface } from "@/ui/primitives/surface.tsx";
 import { storyProjects } from "../story-app.test-support.tsx";
 import { ProjectComputerNetworkSettings } from "./ProjectComputerNetworkSettings.tsx";
 
 const project = storyProjects[0] as Project;
-const bot = storyBots[0] as Bot;
 /** The project, to someone who may not change its computer. */
 const projectReadOnly: Project = {
 	...project,

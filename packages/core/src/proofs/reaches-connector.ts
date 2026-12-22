@@ -94,10 +94,10 @@ export const proveCanSetProjectBotConnector = <P, J, K>(
 	Effect.gen(function* () {
 		const id = connectorId.value;
 		if (!isUuid(id)) return yield* hidden;
-		if (!memberManagingBotConnectors(reach.as, reach.facts)) {
+		if (reach.facts.personalMemberId || !memberManagingBotConnectors(reach.as, reach.facts)) {
 			return yield* new ActionForbidden({ proof: "CanSetProjectBotConnector" });
 		}
-		const own = sql`(select ${project.defaultOfBotId} from ${project} where ${project.id} = ${connector.projectId})`;
+		const own = sql`(select ${project.defaultOfBotId} from ${project} where ${project.id} = ${connector.projectId} and ${project.personalMemberId} is null)`;
 		const [found] = yield* query((db) =>
 			db
 				.select({ bot: projectBot.botId })

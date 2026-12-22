@@ -21,7 +21,7 @@ import { failureMessage } from "@/lib/failure.ts";
 import { botSettingsLink } from "@/lib/links.ts";
 import { formatCount } from "@/lib/name-list.ts";
 import { projectHeadcount } from "@/lib/project-headcount.ts";
-import type { ResourceOwner } from "@/lib/resource-owner.tsx";
+import { type ResourceOwner, resourceProjectId } from "@/lib/resource-owner.tsx";
 import { automationStartsLabel } from "@/lib/routine-schedule.ts";
 import { ConnectorMark } from "@/screens/connector-mark.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
@@ -315,7 +315,7 @@ function Automations({
 	/** Opens the bot's automations beside the chat: all of them, or the one `automationId` names. */
 	onOpen: (automationId?: string) => void;
 }) {
-	const automations = useAutomations(bot.defaultProjectId);
+	const automations = useAutomations(resourceProjectId({ bot }));
 	const { update } = useAutomationActions();
 	const list = automations.data ?? [];
 	if (list.length === 0) return null;
@@ -377,7 +377,7 @@ function Automations({
  * settings unless its sign-in expired, when it offers a way to sign in again.
  */
 function Context({ bot, memory }: { bot: Bot; memory: ChatContext | undefined }) {
-	const connectors = useConnectors(bot.defaultProjectId);
+	const connectors = useConnectors(resourceProjectId({ bot }));
 	const list =
 		connectors.data?.filter(
 			(connector) => connector.signInExpired || usableToolCount(connector) > 0,
@@ -468,7 +468,7 @@ function Computer({
 
 /** A connector whose sign-in expired: its name, why the bot can't use it, and a sign-in for someone who may. */
 function ExpiredConnector({ bot, connector }: { bot: Bot; connector: Connector }) {
-	const { signIn } = useConnectorActions(bot.defaultProjectId);
+	const { signIn } = useConnectorActions(resourceProjectId({ bot }));
 	return (
 		<Alert variant="destructive">
 			<Row gap={2}>

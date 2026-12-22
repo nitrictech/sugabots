@@ -1,5 +1,4 @@
 import type {
-	Bot,
 	Connector,
 	ConnectorAccess,
 	ConnectorSignInFailure,
@@ -11,13 +10,7 @@ import type {
 	UnsavedConnector,
 } from "@sugabots/contracts";
 import { connectorMarkFor, connectorSignInFailures, toolAccessCountsOf } from "@sugabots/contracts";
-import {
-	queryOptions,
-	useMutation,
-	useQueries,
-	useQuery,
-	useQueryClient,
-} from "@tanstack/react-query";
+import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Effect } from "effect";
 import { client } from "@/api.ts";
 
@@ -134,35 +127,10 @@ export interface MarkedConnector {
 	markId?: string;
 }
 
-/**
- * The connectors a bot of `botIds` used in a chat of the project
- * `projectId`, by the handle that prefixes their tool keys, so its
- * `sentry__search_issues` can be shown as Sentry's: given a bot, the
- * project's connectors and the bot's own, its default project's. Where both
- * have a handle the project's is the one, as the server uses it; another
- * bot's own connectors never name this one's calls. A handle missing from
- * the map belongs to a connector that has since been removed; callers write
- * the handle out rather than dropping the step.
- */
-export function useMarkedConnectors(
-	botIds: readonly string[],
-	projectId?: string | null,
-): (botId: string) => ReadonlyMap<string, MarkedConnector> {
-	const defaultProjects = useBotDefaultProjects(botIds);
-	const projectIds = [...new Set([...(projectId ? [projectId] : []), ...defaultProjects.values()])];
-	const lists = useQueries({
-		queries: projectIds.map((one) => connectorsQuery(one)),
-	});
-	const markedIn = new Map(
-		projectIds.map((one, index) => [one, markedConnectorsByHandle(lists[index]?.data ?? [])]),
-	);
-	const projectMarked = projectId ? markedIn.get(projectId) : undefined;
-	return (botId) => {
-		const defaultProjectId = defaultProjects.get(botId);
-		const ownMarked = defaultProjectId ? markedIn.get(defaultProjectId) : undefined;
-		// The project's entries come last, so they win a handle both have.
-		return new Map([...(ownMarked ?? []), ...(projectMarked ?? [])]);
-	};
+/** Tool labels come only from connectors in this chat's project. */
+export function useMarkedConnectors(projectId?: string | null) {
+	const { data } = useQuery({ ...connectorsQuery(projectId ?? ""), enabled: Boolean(projectId) });
+	return markedConnectorsByHandle(data ?? []);
 }
 
 function markedConnectorsByHandle(connectors: readonly Connector[]): Map<string, MarkedConnector> {
@@ -184,15 +152,12 @@ function markedConnectorsByHandle(connectors: readonly Connector[]): Map<string,
 export function useApprovalConnector(
 	call: ToolCallPart,
 	projectId: string | null | undefined,
-	botId: string | undefined,
 	canApprove: boolean,
 ) {
 	const binding = call.approval?.connector;
-	const defaultProjects = useBotDefaultProjects(botId ? [botId] : []);
-	const project = projectId ?? (botId ? defaultProjects.get(botId) : undefined);
-	const enabled = Boolean(project && binding);
-	const { data: projectConnectors } = useQuery({ ...connectorListQuery(project ?? ""), enabled });
-	const { data: botConnectors } = useProjectBotConnectors(project ?? "", enabled);
+	const enabled = Boolean(projectId && binding);
+	const { data: projectConnectors } = useQuery({ ...connectorListQuery(projectId ?? ""), enabled });
+	const { data: botConnectors } = useProjectBotConnectors(projectId ?? "", enabled);
 	if (!binding) return undefined;
 
 	const connector =
@@ -211,24 +176,6 @@ export function useApprovalConnector(
 		url: canApprove && !changed ? connector.url : null,
 		changed,
 	};
-}
-
-/**
- * The default projects of the bots `botIds`, by bot, as the bot rosters
- * already loaded say: a transcript is shown inside a workspace whose roster
- * the sidebar has loaded. A bot no roster has yet is left out.
- */
-function useBotDefaultProjects(botIds: readonly string[]): ReadonlyMap<string, string> {
-	const rosters = useQueryClient().getQueriesData<readonly Bot[]>({ queryKey: ["bots"] });
-	return new Map(
-		botIds.flatMap((botId): [string, string][] => {
-			for (const [, roster] of rosters) {
-				const found = roster?.find((one) => one.id === botId);
-				if (found) return [[botId, found.defaultProjectId]];
-			}
-			return [];
-		}),
-	);
 }
 
 export function useConnectorActions(projectId: string) {

@@ -16,8 +16,10 @@ import {
 	eq,
 	inArray,
 	isNotNull,
+	isNull,
 	ne,
 	notInArray,
+	or,
 	type SQL,
 	type SQLWrapper,
 	sql,
@@ -61,8 +63,12 @@ export interface ProjectFacts {
 	readonly leadBot: string;
 	/** Whether anyone in the workspace may find and join it, or only those invited. */
 	readonly visibility: ProjectVisibility;
+	readonly personalMemberId: string | null;
 	readonly defaultOf: (BotFacts & { readonly id: string }) | null;
 }
+
+/** Permission checks also apply before a member opens their personal project. */
+export type ProjectAccess = Pick<ProjectFacts, "defaultOf" | "personalMemberId" | "visibility">;
 
 /** The member's workspace and project roles, checked independently. */
 export interface MemberPlace {
@@ -115,21 +121,17 @@ export const reachFacts = (
 		return facts;
 	});
 
-/**
- * Every project of the workspace `workspaceId`, bots' default projects
- * included, with the places in each of `who.member` and `who.bot`, in one
- * query: what a list decides each project's rules from.
- */
-export const reachFactsIn = (
-	db: Executor,
-	workspaceId: string,
-	who: { readonly member?: string; readonly bot?: string },
-) =>
-	isUuid(workspaceId)
+/** Approval lists need workspace projects, legacy bots and only this member's private work. */
+export const reachFactsIn = (db: Executor, workspaceId: string, memberId: string) =>
+	isUuid(workspaceId) && isUuid(memberId)
 		? reachFactsWhere(
 				db,
-				and(eq(project.workspaceId, workspaceId), eq(project.deleting, false)),
-				who,
+				and(
+					eq(project.workspaceId, workspaceId),
+					eq(project.deleting, false),
+					or(isNull(project.personalMemberId), eq(project.personalMemberId, memberId)),
+				),
+				{ member: memberId },
 			)
 		: Effect.succeed([]);
 
@@ -150,6 +152,7 @@ const reachFactsWhere = (
 				workspace: project.workspaceId,
 				leadBot: project.leadBotId,
 				visibility: project.visibility,
+				personalMemberId: project.personalMemberId,
 				defaultOfId: defaultOfBot.id,
 				defaultOfVisibility: defaultOfBot.visibility,
 				defaultOfCreatedBy: defaultOfBot.createdById,
@@ -200,6 +203,7 @@ const reachFactsWhere = (
 					workspace: row.workspace,
 					leadBot: row.leadBot,
 					visibility: row.visibility,
+					personalMemberId: row.personalMemberId,
 					defaultOf:
 						row.defaultOfId && row.defaultOfVisibility
 							? {
@@ -292,7 +296,11 @@ export const findBotRecord = (
 			.innerJoin(workspace, and(eq(workspace.id, bot.workspaceId), eq(workspace.deleting, false)))
 			.leftJoin(
 				project,
-				and(eq(project.defaultOfBotId, bot.id), eq(project.workspaceId, bot.workspaceId)),
+				and(
+					eq(project.defaultOfBotId, bot.id),
+					isNull(project.personalMemberId),
+					eq(project.workspaceId, bot.workspaceId),
+				),
 			)
 			.where(where)
 			.limit(1);
@@ -338,19 +346,20 @@ export const projectHasBot = (db: Executor, projectId: string, botId: string) =>
 	});
 
 /** Whether `place`'s member reaches the project: as `project.read` decides, by role and place. */
-export function memberReaches(place: MemberPlace | undefined, project: ProjectFacts): boolean {
+export function memberReaches(place: MemberPlace | undefined, project: ProjectAccess): boolean {
 	return place !== undefined && mayInProjectAs(place, project, "project.read");
 }
 
 /** Whether `place`'s member may take `permission` in the project, by the grant tables. */
 export function mayInProjectAs(
 	place: MemberPlace,
-	project: Pick<ProjectFacts, "defaultOf">,
+	project: Pick<ProjectFacts, "defaultOf" | "personalMemberId">,
 	permission: ProjectPermission,
 ): boolean {
 	return mayInProject(place.actor, permission, {
 		projectRole: place.projectRole,
 		defaultOf: project.defaultOf,
+		personalMemberId: project.personalMemberId,
 	});
 }
 
@@ -365,6 +374,7 @@ function botReaches(
 	asker: MemberPlace | undefined,
 ): boolean {
 	if (!place || place.deleting || place.workspace !== project.workspace) return false;
+	if (project.personalMemberId && project.defaultOf?.id !== place.id) return false;
 	if (place.visibility === "personal") {
 		const creator = personalBotCreator(place);
 		return creator !== null && creator === asker?.actor.memberId && memberReaches(asker, project);
@@ -374,7 +384,7 @@ function botReaches(
 
 /**
  * Whether `actor` is one of the bot's managers: its creator, while they reach
- * it, unless they are now a viewer and it isn't a personal bot of theirs, and
+ * it, unless they are now a viewer and it isn't their Personal Assistant, and
  * an admin, for a bot that isn't personal. The grant tables' `bot.update` also
  * lets an admin manage a personal bot; the docs leave an admin only
  * restricting one, which `CanRestrictBot` proves.
@@ -385,15 +395,12 @@ export function managesBot(actor: Actor, bot: BotFacts): boolean {
 	return updates && bot.createdById === actor.memberId;
 }
 
-/**
- * Whether `place`'s member manages the project: in a project members made, by
- * `project.update`, the project's Managers; in a bot's default project, the
- * bot's managers.
- */
+/** Project Managers manage shared resources. Members manage their own direct work. */
 export function managesProject(
 	place: MemberPlace,
-	project: Pick<ProjectFacts, "defaultOf">,
+	project: Pick<ProjectFacts, "defaultOf" | "personalMemberId">,
 ): boolean {
+	if (project.personalMemberId !== null) return mayInProjectAs(place, project, "computer.manage");
 	return project.defaultOf
 		? managesBot(place.actor, project.defaultOf)
 		: mayInProjectAs(place, project, "project.update");
@@ -475,17 +482,17 @@ const hidden: ReachDecision = { kind: "hidden" };
  */
 export function decideReach(
 	principal: Principal,
-	facts: ReachFacts,
+	place: ReachFacts,
 	chat: string | undefined,
 ): ReachDecision {
-	const { project, member } = facts;
+	const { project, member } = place;
 	switch (principal._tag) {
 		case "MemberSession":
 			return member && memberReaches(member, project)
 				? { kind: "reaches", as: { kind: "member", place: member } }
 				: hidden;
 		case "BotForAsker": {
-			const reach = decideTurnProjectReach(principal, facts);
+			const reach = decideTurnProjectReach(principal, place);
 			if (!member || reach === "hidden") return hidden;
 			if (reach === "botCannotReach") return { kind: reach };
 			return {
@@ -503,7 +510,7 @@ export function decideReach(
 			};
 		}
 		case "AutomationRun": {
-			const reach = decideTurnProjectReach(principal, facts);
+			const reach = decideTurnProjectReach(principal, place);
 			if (reach !== "reaches") return { kind: reach };
 			return { kind: "reaches", as: { kind: "run", bot: principal.bot, turn: principal.turn } };
 		}
@@ -588,13 +595,25 @@ export const captureTurnAdmission = (db: Executor, facts: TurnFacts) =>
 							eq(project.workspaceId, facts.workspace),
 							eq(project.deleting, false),
 							ne(project.id, facts.project),
-							reachesProjectFor(project.id, asker),
-							memberBounds ? undefined : inArray(project.defaultOfBotId, chatProjectBotIds),
+							isNull(project.personalMemberId),
+							or(
+								and(
+									reachesProjectFor(project.id, asker),
+									memberBounds ? undefined : inArray(project.defaultOfBotId, chatProjectBotIds),
+								),
+								// A member in these bounds can manage a bot they cannot talk to.
+								memberBounds && home.member && administers(home.member.actor)
+									? and(ne(defaultOfBot.visibility, "personal"), isNull(defaultOfBot.systemBotKey))
+									: undefined,
+							),
 						),
 						who,
 					);
 		const briefRecipients =
-			!memberBounds && facts.askedBy.kind === "member" && canWriteBrief(facts.reason)
+			facts.inOwnChats &&
+			!memberBounds &&
+			facts.askedBy.kind === "member" &&
+			canWriteBrief(facts.reason)
 				? yield* db
 						.select({ id: project.defaultOfBotId })
 						.from(project)
@@ -603,6 +622,7 @@ export const captureTurnAdmission = (db: Executor, facts: TurnFacts) =>
 								eq(project.workspaceId, facts.workspace),
 								eq(project.deleting, false),
 								isNotNull(project.defaultOfBotId),
+								isNull(project.personalMemberId),
 								notInArray(project.defaultOfBotId, chatProjectBotIds),
 								reachesProjectFor(project.id, facts.askedBy.member),
 							),
@@ -668,7 +688,10 @@ export const turnChatPlace = (db: Executor, facts: TurnFacts) =>
 		const asker = askerOf(facts);
 		if (asker === undefined && (facts.askedBy.kind !== "automation" || !facts.run))
 			return undefined;
-		const place = yield* reachFacts(db, facts.project, { member: asker, bot: facts.bot });
+		const place = yield* reachFacts(db, facts.project, {
+			...(asker && { member: asker }),
+			bot: facts.bot,
+		});
 		if (!place) return undefined;
 		if (asker !== undefined && !memberReaches(place.member, place.project)) return undefined;
 		return botReaches(place.bot, place.project, place.member) ? place : undefined;

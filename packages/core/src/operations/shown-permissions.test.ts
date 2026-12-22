@@ -110,7 +110,10 @@ describe("what the API tells a member agrees with what its operations let them d
 
 		/** What `principal` may do with `bot`, by calling the operation each flag offers. */
 		const tried = async (principal: Principal, bot: SeededBot, chatStartedBy: string) => {
-			const projectId = bot.defaultProject;
+			const talk = await allowed(principal, "bots.pin", { botId: bot.id });
+			const projectId = talk
+				? (await call(principal, "bots.open", { botId: bot.id })).projectId
+				: bot.defaultProject;
 			const chatId = await seedProjectChat(a.workspace, projectId, chatStartedBy);
 			const automationId = await seedAutomation(a.workspace, projectId);
 			const connectorId = await seedConnector(a.workspace, projectId);
@@ -119,7 +122,7 @@ describe("what the API tells a member agrees with what its operations let them d
 					botId: bot.id,
 					changes: { name: "Checked" },
 				}),
-				talk: await allowed(principal, "bots.pin", { botId: bot.id }),
+				talk,
 				readHistory: await allowed(principal, "chats.projectChats", { projectId }),
 				editFiles: await allowed(principal, "files.create", { projectId, kind: "markdown" }),
 				resolveChats: await allowed(principal, "chats.setResolved", { chatId, resolved: true }),

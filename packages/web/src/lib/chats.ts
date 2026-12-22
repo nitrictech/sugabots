@@ -120,7 +120,9 @@ const NO_ATTENTION_MARK: AttentionMark = {
  * whether any chat waits on the member, and how many of its
  * automations are failing unseen. A bot's is its default project's.
  */
-export function useAttentionMarks(): { attentionMarkOf: (projectId: string) => AttentionMark } {
+export function useAttentionMarks(): {
+	attentionMarkOf: (projectId: string | null) => AttentionMark;
+} {
 	const workspaceId = useWorkspace().workspace?.id;
 	const { data } = useQuery({
 		queryKey: attentionMarksKey(workspaceId),
@@ -132,7 +134,9 @@ export function useAttentionMarks(): { attentionMarkOf: (projectId: string) => A
 					)
 			: skipToken,
 	});
-	return { attentionMarkOf: (projectId) => data?.projects[projectId] ?? NO_ATTENTION_MARK };
+	return {
+		attentionMarkOf: (projectId) => (projectId && data?.projects[projectId]) || NO_ATTENTION_MARK,
+	};
 }
 
 /**
@@ -332,7 +336,10 @@ export function useBotChatPlace(
 	bot: Bot,
 	chatId: string | undefined,
 ): { found: { bot: Bot } | undefined; isPending: boolean; error: unknown } {
-	const { inProject, isPending, error } = useChatInProject(bot.defaultProjectId, chatId);
+	const { inProject, isPending, error } = useChatInProject(
+		bot.defaultProjectId ?? undefined,
+		chatId,
+	);
 	return { found: inProject ? { bot } : undefined, isPending, error };
 }
 

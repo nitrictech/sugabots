@@ -58,6 +58,45 @@ interface MemberChange {
 	readonly actorId: string;
 }
 
+/** A concurrent first chat or setup interview must find the same project. */
+export const personalProjectFor = (
+	{ id: botId, name, workspace: workspaceId }: { id: string; name: string; workspace: string },
+	memberId: string,
+) =>
+	Effect.gen(function* () {
+		yield* Transaction;
+		const [made] = yield* query((db) =>
+			db
+				.insert(project)
+				.values({
+					workspaceId,
+					name,
+					slug: `bot-${botId}`,
+					visibility: "private",
+					createdById: memberId,
+					leadBotId: botId,
+					defaultOfBotId: botId,
+					personalMemberId: memberId,
+				})
+				.onConflictDoNothing({ target: [project.defaultOfBotId, project.personalMemberId] })
+				.returning({ id: project.id }),
+		);
+		if (made) {
+			yield* query((db) =>
+				db.insert(projectBot).values({ workspaceId, projectId: made.id, botId }),
+			);
+			return made.id;
+		}
+		const [existing] = yield* query((db) =>
+			db
+				.select({ id: project.id })
+				.from(project)
+				.where(and(eq(project.defaultOfBotId, botId), eq(project.personalMemberId, memberId))),
+		);
+		if (!existing) return yield* Effect.die(new Error("Missing personal project"));
+		return existing.id;
+	});
+
 /**
  * The only writer of `project`, `project_member` and `project_bot`: projects, the members
  * in them, and their bots. A bot's default project is the exception, made

@@ -112,9 +112,8 @@ when idle. Bots working here share the same machine and can read files left
 by other bots, including downloaded repositories. A separate folder for each
 chat helps organize work. Save finished work in **Files** before a reset.
 
-The bot's creator, the workspace's owner or an admin turns on **Computer**
-under **Built-in tools** in the bot's settings. The workspace also needs an enabled computer provider,
-which its owner and admins configure.
+Project Managers choose which bots can use the computer under **Computer →
+Bot access**. The workspace needs an enabled computer provider.
 
 Everyone in the project can see how its computer stands and watch a bot's
 desktop on it, and anyone but viewers can click and type there. Managers
@@ -125,13 +124,9 @@ project's allowed hosts.
 ## Connectors
 
 A project has its own [connectors](/docs/connectors): the services and APIs its
-bots work with, and at most one GitHub app. A bot working in the project's
-chats uses the project's connectors, and those of its own that a
-Manager who also administers the workspace has [turned on](/docs/connectors#a-bots-own-connectors-in-a-project)
-there. If a project connector and a bot's own connector have the same
-tool-name prefix, the project's connector takes precedence.
-Managers add and manage project connectors, and everyone in the
-project can see which ones it has.
+bots work with, and at most one GitHub app. Managers choose which bots may use
+each [project sign-in](/docs/connectors#which-connectors-a-bot-uses).
+Members can see the project's connectors.
 
 ## Automations
 

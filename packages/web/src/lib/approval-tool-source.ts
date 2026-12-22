@@ -20,12 +20,7 @@ export function hostRequestPresentation(tool: string, botName: string) {
  */
 export function useApprovalToolSource(request: ApprovalRequest, canApprove: boolean) {
 	const { handle, name } = splitToolKey(request.call.tool);
-	const connector = useApprovalConnector(
-		request.call,
-		request.projectId,
-		request.bot.id,
-		canApprove,
-	);
+	const connector = useApprovalConnector(request.call, request.projectId, canApprove);
 	const action = stepLabel(request.call.tool, name);
 	return {
 		connector,

@@ -7,7 +7,7 @@ import {
 	type MemberPlace,
 	mayInProjectAs,
 	memberActing,
-	type ProjectFacts,
+	type ProjectAccess,
 	type ReachedAs,
 } from "./facts.ts";
 import { changesIn } from "./project-permissions.ts";
@@ -19,7 +19,7 @@ import type { ReachesFile } from "./reaches-file.ts";
  * P may manage the chats of the project X is in, X being one of its chats or
  * a file in one: rename its chats, and delete the files written in them
  * (`project.chats.manage`). In a project members made, its Managers;
- * in a bot's default project, the bot's managers who reach it. A bot has its
+ * in a direct chat, the member whose project it is. A bot has its
  * asker's permission there; a run, a webhook call and system work manage
  * nothing. A pure function of the reach proof, by the project grant table.
  */
@@ -34,7 +34,10 @@ const CanManageChatsProof = defineProof("CanManageChats");
  * The member whose permissions let `as` rename the project's chats and delete
  * the files written in them, if they do. `CanManageChats`.
  */
-export function memberManagingChats(as: ReachedAs, project: ProjectFacts): MemberPlace | undefined {
+export function memberManagingChats(
+	as: ReachedAs,
+	project: ProjectAccess,
+): MemberPlace | undefined {
 	const member = memberActing(as);
 	return member && mayInProjectAs(member, project, "project.chats.manage") ? member : undefined;
 }

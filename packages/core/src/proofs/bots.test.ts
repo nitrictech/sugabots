@@ -203,12 +203,13 @@ describe("managing, restricting and briefing bots", () => {
 	});
 
 	describe("MayBrief", () => {
-		it("lets a bot brief any bot its asker can talk to, outside its bounds", async () => {
+		it("keeps a new project chat in the project, even when its asker can talk to another bot privately", async () => {
 			const { a } = world;
-			const edsBot = await as.botFor(a.ed, a.pub.id, a.chat);
-			expect(await briefs(edsBot, a.personal.id)).toBe("ok");
-			expect(await briefs(edsBot, a.assistant.id)).toBe("ok");
-			expect(await briefs(edsBot, a.helper.id)).toBe("ok");
+			const projectBot = await as.botFor(a.ed, a.pub.id, a.chat);
+			expect(await briefs(projectBot, a.personal.id)).toBe("ResourceHidden");
+			expect(await briefs(projectBot, a.helper.id)).toBe("ok");
+			const direct = await as.botFor(a.ed, a.pub.id, a.pubChat);
+			expect(await briefs(direct, a.personal.id)).toBe("ok");
 		});
 
 		it("hides bots the asker can't talk to, and refuses every principal with no asker", async () => {
@@ -226,7 +227,7 @@ describe("managing, restricting and briefing bots", () => {
 			const { a } = world;
 			const briefed = async (recipient: string) =>
 				runOnPostgres(
-					named(await as.botFor(a.ed, a.pub.id, a.chat), (principal) =>
+					named(await as.botFor(a.ed, a.pub.id, a.pubChat), (principal) =>
 						withBriefRecipient(principal, { recipient, forWrite: false }, (mayBrief) =>
 							Effect.succeed(mayBrief.bot.value),
 						),
