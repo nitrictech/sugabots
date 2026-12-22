@@ -35,7 +35,7 @@ import type { InvalidCursor } from "@sugabots/contracts/errors/chat-reads";
 import { ApprovalNeeded, type ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { Context, Effect, Layer } from "effect";
 import type { Actor } from "../../authorization/permissions.ts";
-import { serviceOperations } from "../../database/database.ts";
+import { serviceOperations, type Transaction } from "../../database/database.ts";
 import type { Approved } from "../../proofs/approved.ts";
 import type { CallsWebhook } from "../../proofs/calls-webhook.ts";
 import type { CanRestrictBotsProject } from "../../proofs/can-restrict-bot.ts";
@@ -52,6 +52,7 @@ import type {
 	ReachesProjectAutomation,
 } from "../../proofs/reaches-project-automation.ts";
 import type { SignedInUser } from "../../proofs/signed-in-user.ts";
+import type { HoldsWorkspaceLock } from "../../proofs/workspace-lock.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { ChatStore } from "../store/store.ts";
 import { type FenceRefusal, holdTurnOf } from "../turns/turns.ts";
@@ -158,11 +159,11 @@ export interface Interface {
 		{ automation: RestrictableAutomation; secrets: readonly [] },
 		ResourceHidden | AutomationNotFound | AutomationNameTaken | InvalidRoutineSchedule
 	>;
-	readonly remove: <P, J, A>(
+	readonly remove: <P, W, J, A>(
+		lock: HoldsWorkspaceLock<P, W>,
 		canManage: CanManageProject<P, J>,
-		automation: Named<A, string>,
 		target: ReachesProjectAutomation<P, J, A>,
-	) => Effect.Effect<void, ResourceHidden | AutomationNotFound>;
+	) => Effect.Effect<void, AutomationNotFound, Transaction>;
 	/** Adds a trigger to an automation, returning a secret made for a webhook. */
 	readonly addTrigger: <P, J, A>(
 		canManage: CanManageProject<P, J>,
@@ -370,8 +371,8 @@ export const make = Effect.gen(function* () {
 					),
 			),
 
-		remove: (canManage, _automation, target) =>
-			operation("remove", writes.remove(automationScope(target, canManage.member.actor))),
+		remove: (lock, canManage, target) =>
+			operation("remove", writes.remove(lock, automationScope(target, canManage.member.actor))),
 
 		addTrigger: (canManage, _automation, target, input) =>
 			operation(
@@ -416,11 +417,7 @@ export const make = Effect.gen(function* () {
 		run: (canRun, _automation, target, requestId) =>
 			operation(
 				"run",
-				writes.startManualRun(
-					automationScope(target, canRun.member.actor),
-					requestId,
-					canRun.mayResumeAfterFailures,
-				),
+				writes.startManualRun(automationScope(target, canRun.member.actor), requestId),
 			),
 
 		projectRuns: ({ reach }, page) =>
@@ -434,8 +431,8 @@ export const make = Effect.gen(function* () {
 export const layerNoDeps = processLayer(Layer.effect(Service, make));
 
 /**
- * Over the event outbox's `ChatEvents` and how runs' workflows are started
- * (`AutomationRuns`), which the chat services' composition provides.
+ * The chat services supply events, run workflows and settlement so a
+ * deletion can stop runs in the same transaction.
  */
 export const layer = layerNoDeps.pipe(Layer.provide([AutomationStore.layer, ChatStore.layer]));
 

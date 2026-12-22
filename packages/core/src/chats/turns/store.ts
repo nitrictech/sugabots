@@ -1,3 +1,5 @@
+import { isNull } from "drizzle-orm";
+
 export * as TurnStore from "./store.ts";
 
 import {
@@ -299,8 +301,17 @@ export interface Interface {
 	 * Returns the workflow executions of the waiting turns it cancelled, which
 	 * are still waiting and have to be told.
 	 */
-	readonly cancelAutomationTurns: (chatIds: readonly string[]) => Effect.Effect<readonly string[]>;
+	readonly cancelTurns: (work: Cancellation) => Effect.Effect<readonly string[]>;
 }
+
+/** A deleted bot stops everywhere, including outside the runs it started. */
+export type Cancellation =
+	| {
+			readonly kind: "removal";
+			readonly runChatIds: readonly string[];
+			readonly deletedBotId: string | undefined;
+	  }
+	| { readonly kind: "settlement"; readonly runChatId: string };
 
 export const AUTOMATION_RUN_ENDED = "The automation run has ended";
 
@@ -513,6 +524,23 @@ export const make = Effect.gen(function* () {
 				yield* emit([endAnnouncement({ turnId, finishedAt, ...reply }, ended)]);
 			}
 			return ended;
+		});
+
+	const stopTurn = (
+		{ id, chatId }: { id: string; chatId: string },
+		state: TurnState,
+		event: Extract<TurnEvent, { _tag: "Interrupt" | "AutomationEnded" }>,
+	) =>
+		Effect.gen(function* () {
+			const decided = transition(state, event);
+			if (decided._tag === "Refused") return;
+			const writtenAt = yield* write(id, decided.state);
+			if (decided.followUp?._tag === "AnnounceCancelRequest") {
+				yield* emit([ChatEvent.TurnInterruptRequested({ chatId, turnId: id })]);
+			}
+			if (decided.followUp?._tag !== "End") return;
+			yield* endRun(id, decided.state, decided.followUp.userMessage, writtenAt);
+			return state.executionId ?? undefined;
 		});
 
 	/**
@@ -1564,57 +1592,50 @@ export const make = Effect.gen(function* () {
 				),
 			),
 
-		cancelAutomationTurns: (chatIds) =>
+		cancelTurns: (work) =>
 			operation(
-				"cancelAutomationTurns",
+				"cancelTurns",
 				transaction(
 					Effect.gen(function* () {
-						if (chatIds.length === 0) return [];
-						const under = and(inArray(turn.chatId, [...chatIds]), eq(turn.askedByAutomation, true));
-						// Settlement runs in a transaction of its own, after its trigger
-						// commits, so whoever holds a waiting turn is not waiting on it.
-						const waiting = yield* query((db) =>
-							db
-								.select({ ...stateColumns, chatId: turn.chatId })
-								.from(turn)
-								.where(
-									and(
-										under,
-										or(
-											eq(turn.status, "waiting"),
-											and(eq(turn.status, "failed"), eq(turn.retrying, true)),
-										),
-									),
-								)
-								.orderBy(asc(turn.botId), asc(turn.id))
-								.for("update"),
+						const chatIds = work.kind === "settlement" ? [work.runChatId] : work.runChatIds;
+						const deletedBotId = work.kind === "removal" ? work.deletedBotId : undefined;
+						if (!deletedBotId && chatIds.length === 0) return [];
+						// Lock the deleted bot and any helpers together in bot order. A member's
+						// own question in a run chat is separate from the run.
+						const under = or(
+							deletedBotId ? eq(turn.botId, deletedBotId) : undefined,
+							and(inArray(turn.chatId, [...chatIds]), eq(turn.askedByAutomation, true)),
 						);
-						const running = yield* query((db) =>
-							db
-								.select({ ...stateColumns, chatId: turn.chatId })
-								.from(turn)
-								.where(and(under, eq(turn.status, "running")))
-								.for("update", { skipLocked: true }),
+						const lock = (states: SQL | undefined, skipLocked = false) =>
+							query((db) =>
+								db
+									.select({ ...stateColumns, chatId: turn.chatId, botId: turn.botId })
+									.from(turn)
+									.where(and(under, states))
+									.orderBy(asc(turn.botId), asc(turn.id))
+									.for("update", skipLocked ? { skipLocked: true } : undefined),
+							);
+						const waiting = or(
+							eq(turn.status, "waiting"),
+							and(eq(turn.status, "failed"), eq(turn.retrying, true)),
 						);
-						const executionsToTell = yield* Effect.forEach([...waiting, ...running], (row) =>
-							Effect.gen(function* () {
-								const decided = transition(stateOf(row), TurnEvent.AutomationEnded());
-								if (decided._tag === "Refused") return [];
-								const writtenAt = yield* write(row.id, decided.state);
-								if (decided.followUp?._tag === "AnnounceCancelRequest") {
-									yield* emit([
-										ChatEvent.TurnInterruptRequested({
-											chatId: row.chatId,
-											turnId: row.id,
-										}),
-									]);
-								}
-								if (decided.followUp?._tag !== "End") return [];
-								yield* endRun(row.id, decided.state, decided.followUp.userMessage, writtenAt);
-								return row.executionId ? [row.executionId] : [];
-							}),
-						);
-						return executionsToTell.flat();
+						const running = and(eq(turn.status, "running"), isNull(turn.endRequested));
+						// Settlement can return to a busy turn. An explicit stop must reach
+						// every turn before the deletion or departure commits.
+						const turns =
+							work.kind === "removal"
+								? yield* lock(or(waiting, running))
+								: [...(yield* lock(waiting)), ...(yield* lock(running, true))];
+						const executionsToTell: string[] = [];
+						for (const row of turns) {
+							const event =
+								row.botId === deletedBotId
+									? TurnEvent.Interrupt({ request: "interrupted" })
+									: TurnEvent.AutomationEnded();
+							const execution = yield* stopTurn(row, stateOf(row), event);
+							if (execution) executionsToTell.push(execution);
+						}
+						return executionsToTell;
 					}),
 				),
 			),
@@ -1999,7 +2020,7 @@ function stateOf(row: {
  *    row last, to post the result there, holding only the run's own turns
  *    and lanes, which a post in the feed never takes.
  * 1. An automation run's settlement lock (`lockAutomationSettlement`), which
- *    settling the run takes before it ends the run's turns (`cancelAutomationTurns`),
+ *    settling the run takes before it ends the run's turns (`cancelTurns`),
  *    and admitting work into the run before it opens a turn.
  * 2. The workspace's row: `FOR SHARE` to park calls for approval, ordered
  *    with deletion, which holds the row `FOR NO KEY UPDATE` until it has

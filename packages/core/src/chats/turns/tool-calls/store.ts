@@ -101,8 +101,8 @@ export interface Interface {
 	/**
 	 * The call the turn `runsTurn` is about recorded under the key of its step
 	 * `step` and the model's id `toolCallId`, if one did; with no step, its
-	 * newest call with that id that waited for approval. Locks the turn's row,
-	 * so nothing else records it meanwhile.
+	 * newest call with that id that waited for approval. Lock the turn before
+	 * sending anything so a stop request that arrived first wins.
 	 */
 	readonly sent: <P, T>(
 		runsTurn: RunsTurn<P, T>,
@@ -266,7 +266,7 @@ export const make = Effect.gen(function* () {
 				"sent",
 				transaction(
 					Effect.gen(function* () {
-						yield* holdRunningTurn(runsTurn, "update");
+						yield* holdTurnForToolWrite(runsTurn, "running", "update");
 						const [row] = yield* query((db) =>
 							db
 								.select()

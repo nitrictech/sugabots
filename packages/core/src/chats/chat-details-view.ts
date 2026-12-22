@@ -104,7 +104,7 @@ export const make = Effect.gen(function* () {
 								id: automation.id,
 								projectId: automation.projectId,
 								state: automation.state,
-								failed: automationFailing(),
+								failed: sql<boolean>`${automation.deletedAt} is null and ${automationFailing()}`,
 								pausedAfterFailuresAt: automation.pausedAfterFailuresAt,
 								pauseAfterFailuresPendingAt: automation.pauseAfterFailuresPendingAt,
 							})

@@ -509,7 +509,7 @@ Add a bot to Finance or ask a project Manager to add one. Your automation settin
 
 **Paused after two failed runs**
 
-You can run this automation once while it's paused. Choose **Resume** to turn routines and triggers back on.
+Starting a run keeps this automation paused. Choose **Resume** to turn routines and triggers back on.
 
 **Start a run** · **Resume**
 

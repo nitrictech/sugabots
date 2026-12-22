@@ -1,7 +1,6 @@
 import { botsContracts } from "@sugabots/contracts/operations/bots";
 import { Effect } from "effect";
 import { AutomationSettlement } from "../../chats/automations/settlement.ts";
-import { Turns } from "../../chats/turns/turns.ts";
 import { proveCanDeleteBot } from "../../proofs/bot-permissions.ts";
 import { named } from "../../proofs/proof.ts";
 import { Bots } from "../../workspaces/bots/bots.ts";
@@ -15,8 +14,7 @@ export const remove = defineOperation(botsContracts["bots.remove"], (principal, 
 			Effect.gen(function* () {
 				const bots = yield* Bots.Service;
 				yield* bots.remove(yield* proveCanDeleteBot(lock, bot));
-				yield* (yield* Turns.Service).stopBot(bot.value);
-				yield* (yield* AutomationSettlement.Service).stopRuns({ botId: bot.value });
+				yield* (yield* AutomationSettlement.Service).stopForRemoval(lock, { botId: bot.value });
 			}),
 		),
 	),
