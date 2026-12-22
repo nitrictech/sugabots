@@ -935,6 +935,9 @@ describe("a bot's chat", () => {
 				scrollHeight: { configurable: true, value: 1_200 },
 				clientHeight: { configurable: true, value: 400 },
 			});
+			// The log scrolls itself to its latest as it opens, before anyone can scroll back.
+			messages.scrollTop = 800;
+			fireEvent.scroll(messages);
 			messages.scrollTop = 200;
 			fireEvent.scroll(messages);
 			client.api.chats.markRead.mockClear();

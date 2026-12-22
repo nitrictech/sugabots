@@ -67,7 +67,10 @@ export function ChatLog({
 			ref={position.attachViewport}
 			onScroll={position.onScroll}
 			className={cn(
-				"flex flex-chat-viewport flex-col overflow-x-hidden overflow-y-auto pt-3 transition-all duration-300 ease-out max-md:pt-safe-offset-16 motion-reduce:transition-none",
+				// Only the right padding glides, as Details float over the log. Were the top's to glide as
+				// the header moves aside, the log would shrink and scroll itself up a little each frame,
+				// which reads as the viewer leaving the latest message.
+				"flex flex-chat-viewport flex-col overflow-x-hidden overflow-y-auto pt-3 transition-clear-details duration-300 ease-out max-md:pt-safe-offset-16 motion-reduce:transition-none",
 				underHeader && "md:pt-16",
 				clearsFloatingDetails && "md:pr-clear-details",
 			)}

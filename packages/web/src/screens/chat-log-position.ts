@@ -166,7 +166,9 @@ export function useChatLogPosition({
 		const movedUp = last !== undefined && element.scrollTop < last;
 		// Moving up near the foot leaves following as it was, as a glide away from the latest starts there.
 		if (atFoot && !movedUp) followingLatest.current = !messages.hasPreviousPage;
-		else if (!atFoot && (last === undefined || movedUp)) followingLatest.current = false;
+		// The first scroll reported is the log's own to its foot. More can have been drawn below by
+		// then, so not being at the foot doesn't mean the viewer left it.
+		else if (!atFoot && movedUp) followingLatest.current = false;
 		lastScrollTop.current = element.scrollTop;
 		setFootInView(atFoot);
 	}

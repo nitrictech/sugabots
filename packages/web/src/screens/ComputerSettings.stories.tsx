@@ -155,7 +155,9 @@ export const KeyRemovalFailed = meta.story({
 			"This preview does not save computer settings.",
 		);
 		await expect(dialog.getByRole("button", { name: "Remove" })).toBeEnabled();
-		await expect(dialog.getByText(/Projects and bots stop getting computers/)).toBeVisible();
+		await waitFor(() =>
+			expect(dialog.getByText(/Projects and bots stop getting computers/)).toBeVisible(),
+		);
 	},
 });
 

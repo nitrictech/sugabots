@@ -52,6 +52,10 @@
 	padding-right: clamp(0px, 2 * 17rem + 50rem - 100%, 17rem);
 }
 
+@utility transition-clear-details {
+	transition-property: padding-right;
+}
+
 /* Only the words sit on the primary fill. Embedded cards keep their own surface colors. */
 @utility bubble-mine {
 	background-color: var(--primary);
