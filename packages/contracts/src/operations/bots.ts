@@ -103,7 +103,7 @@ export const botsContracts = {
 	}),
 	"bots.create": OperationContract.make("bots.create", {
 		description:
-			"Create a Personal or Shared bot, pinned for you. Everyone in the workspace can use a Shared bot and read its instructions.",
+			"Create a Personal or Shared bot. Everyone in the workspace can use a Shared bot and read its instructions.",
 		input: Schema.Struct({ workspace: workspaceIdOrSlugSchema, ...newBotSchema.fields }),
 		output: botSchema,
 		errors: [...refusals, ModelNotEnabled, BotNameTaken, BotHandleReserved],

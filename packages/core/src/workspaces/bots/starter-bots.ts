@@ -52,12 +52,12 @@ export const make = Effect.gen(function* () {
 				"give",
 				transaction(
 					Effect.gen(function* () {
-						yield* lockMemberPins(workspaceId, memberId);
+						const pins = yield* lockMemberPins(workspaceId, memberId);
 						if (yield* hasPersonalBot(workspaceId, memberId)) return undefined;
 						if (!(yield* modelProviders.isEnabled(workspaceId, model))) {
 							return yield* new ModelProviderStore.ModelNotEnabled({ model });
 						}
-						return yield* bots
+						const starter = yield* bots
 							.create(workspaceId, {
 								createdById: memberId,
 								bot: {
@@ -72,6 +72,8 @@ export const make = Effect.gen(function* () {
 								},
 							})
 							.pipe(Effect.orDie);
+						yield* pins.setBot(starter.id, true);
+						return starter;
 					}),
 				),
 			),

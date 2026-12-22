@@ -284,13 +284,14 @@ describe.skipIf(!process.env.DATABASE_URL)("administering bots", () => {
 			bot: { name: "Triage", model: OFFERED },
 		});
 
+		expect(made.pinned).toBe(false);
 		expect(await asEditor.setPinned({ botId: made.id, pinned: true })).toMatchObject({
 			pinned: true,
 		});
 		expect(await asEditor.setPinned({ botId: made.id, pinned: false })).toMatchObject({
 			pinned: false,
 		});
-		expect(await listedTo(administration, made.id)).toMatchObject({ pinned: true });
+		expect(await listedTo(administration, made.id)).toMatchObject({ pinned: false });
 	});
 
 	describe("a starter bot", () => {

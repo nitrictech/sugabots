@@ -76,13 +76,6 @@ describe.skipIf(!process.env.DATABASE_URL)("bots, against Postgres", () => {
 		expect((await visibleTo(adminId)).map(({ id }) => id)).toEqual([editorsOwn.id, adminsOwn.id]);
 	});
 
-	it("pins a bot for the member who made it, and for nobody else", async () => {
-		const made = await create(editorId, { name: "Triage", model: "model" });
-
-		expect((await visibleTo(editorId)).find(({ id }) => id === made.id)?.pinned).toBe(true);
-		expect((await visibleTo(adminId)).find(({ id }) => id === made.id)?.pinned).toBe(false);
-	});
-
 	it("starts a bot made without a prompt on the interview", async () => {
 		const made = await create(adminId, { name: "Triage", model: "gpt-4o-mini" });
 		expect(made.instructions).toBe(INTERVIEW_PROMPT);

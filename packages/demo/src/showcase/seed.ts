@@ -71,7 +71,7 @@ import { QUEUE_REPORT, QUEUE_REPORT_TITLE } from "./queue-report.ts";
  * Anita owns the workspace; sign in as her.
  *
  * Anita made every bot. The team's bots are public, each added to the
- * project whose work it does and pinned for that project's members; her own
+ * project whose work it does and pinned for the teammates listed there. Her own
  * two are private. The chats come already written (see
  * `chats.ts`): members talking in the projects' chats and the
  * bots they mention answering there, chats members started with a bot, a
@@ -1353,10 +1353,7 @@ const projectIdBySlug = (workspaceId: string, slug: string) =>
 		([row]) => (row ? Effect.succeed(row.id) : Effect.die(new Error(`Project ${slug} is missing`))),
 	);
 
-/**
- * Adds each public bot to its project, and pins it for the project's members.
- * Anita made them all, so they are already pinned for her.
- */
+/** Adds each public bot to its project and pins it for the teammates listed there. */
 const placeBots = (input: {
 	workspaceId: string;
 	members: Record<MemberKey, string>;
