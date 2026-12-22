@@ -5,9 +5,9 @@
 
 import { Schema } from "effect";
 import { currentUserSchema, userNameSchema } from "../api.ts";
-import { BotManagerIneligible, LastBotManager } from "../errors/bots.ts";
+import { LastBotManager } from "../errors/bots.ts";
 import { ClaimLost, ComputerMadeMeanwhile, ComputerUnavailable } from "../errors/computers.ts";
-import { LastProjectManager, ProjectManagerIneligible } from "../errors/projects.ts";
+import { LastProjectManager } from "../errors/projects.ts";
 import {
 	ActionForbidden,
 	ApprovalNeeded,
@@ -233,10 +233,10 @@ export const workspaceContracts = {
 	}),
 	"workspaces.changeRole": OperationContract.make("workspaces.changeRole", {
 		description:
-			"Change a member's role. Only the owner makes or unmakes admins, and nobody changes the owner's.",
+			"Assign the Member or Admin role. Only the Owner can change who is an Admin. Use handover to change the Owner.",
 		input: Schema.Struct({ ...aMembership.fields, ...roleChangeSchema.fields }),
 		output: Schema.Void,
-		errors: [...workspaceRefusals, ProjectManagerIneligible, BotManagerIneligible],
+		errors: workspaceRefusals,
 		changes: true,
 		http: {
 			kind: "offered",
@@ -291,8 +291,7 @@ export const workspaceContracts = {
 		botLoop: memberRemoval,
 	}),
 	"workspaces.handOverOwnership": OperationContract.make("workspaces.handOverOwnership", {
-		description:
-			"Hand the workspace over to another member in it, who becomes its owner; you become an admin.",
+		description: "Hand ownership to an Admin or someone with the Member role. You become an Admin.",
 		input: Schema.Struct({
 			workspace: workspaceIdOrSlugSchema,
 			...ownershipHandOverSchema.fields,
@@ -330,7 +329,7 @@ export const workspaceContracts = {
 	}),
 	"workspaces.invite": OperationContract.make("workspaces.invite", {
 		description:
-			"Email someone an invitation to the workspace with a role, or send a pending one again.",
+			"Invite someone as a Member or Admin. Only the Owner can send or resend an Admin invitation.",
 		input: Schema.Struct({
 			workspace: workspaceIdOrSlugSchema,
 			...newWorkspaceInvitationSchema.fields,
@@ -347,7 +346,8 @@ export const workspaceContracts = {
 		botLoop: signedInMemberOnly,
 	}),
 	"workspaces.cancelInvitation": OperationContract.make("workspaces.cancelInvitation", {
-		description: "Cancel a pending invitation, so its link stops working.",
+		description:
+			"Cancel a pending invitation so its link stops working. Only the Owner can cancel an Admin invitation.",
 		input: anInvitation,
 		output: Schema.Void,
 		errors: workspaceRefusals,

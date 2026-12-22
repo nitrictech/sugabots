@@ -3,7 +3,6 @@ export * as Membership from "./membership.ts";
 import {
 	type AssignableWorkspaceRole,
 	type CurrentUser,
-	canBeManager,
 	INVITATION_LIFETIME_DAYS,
 	type InvitationPreview,
 	type ManagerReplacement,
@@ -20,13 +19,10 @@ import {
 	type WorkspaceRole,
 	workspaceStream,
 } from "@sugabots/contracts";
-import type { BotManagerIneligible, LastBotManager } from "@sugabots/contracts/errors/bots";
+import type { LastBotManager } from "@sugabots/contracts/errors/bots";
 import type { ComputerMadeMeanwhile } from "@sugabots/contracts/errors/computers";
-import type {
-	LastProjectManager,
-	ProjectManagerIneligible,
-} from "@sugabots/contracts/errors/projects";
-import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
+import type { LastProjectManager } from "@sugabots/contracts/errors/projects";
+import { ActionForbidden, ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import {
 	AlreadyInvited,
 	AlreadyInWorkspace,
@@ -63,13 +59,14 @@ import { Ids, isUuid } from "../../ids/ids.ts";
 import type { CanCancelInvitation } from "../../proofs/can-cancel-invitation.ts";
 import type { DeletionStarted, ProjectDeletionStarted } from "../../proofs/deletion-started.ts";
 import type { HoldsInvitation } from "../../proofs/holds-invitation.ts";
-import type {
-	CanChangeRole,
-	CanDeleteWorkspace,
-	CanHandOverOwnership,
-	CanInvite,
-	CanLeaveWorkspace,
-	CanRemoveMember,
+import {
+	type CanChangeRole,
+	type CanDeleteWorkspace,
+	type CanHandOverOwnership,
+	type CanInvite,
+	type CanLeaveWorkspace,
+	type CanRemoveMember,
+	mayHandle,
 } from "../../proofs/membership-changes.ts";
 import type { Named } from "../../proofs/proof.ts";
 import { workspacePermissionsShown } from "../../proofs/shown-permissions.ts";
@@ -131,7 +128,7 @@ export interface Interface {
 	/** Gives the member the role their proof says. */
 	readonly changeRole: <P, W, U>(
 		canChange: CanChangeRole<P, W, U>,
-	) => Effect.Effect<void, ProjectManagerIneligible | BotManagerIneligible, Transaction>;
+	) => Effect.Effect<void, never, Transaction>;
 	readonly requiredReplacements: <P, W, U>(
 		canRemove: CanRemoveMember<P, W, U>,
 	) => Effect.Effect<readonly RequiredReplacement[], never, Transaction>;
@@ -176,10 +173,7 @@ export interface Interface {
 		lock: HoldsWorkspaceLock<P, W>,
 		started: ProjectDeletionStarted<W, J, "membership">,
 	) => Effect.Effect<void, ComputerMadeMeanwhile, Transaction>;
-	/**
-	 * Makes the member the workspace's owner, and the owner an administrator,
-	 * together. Handing it to the owner changes nothing.
-	 */
+	/** Appoints the new Owner and makes the outgoing Owner an Admin atomically. */
 	readonly handOverOwnership: <P, W, U>(
 		canHandOver: CanHandOverOwnership<P, W, U>,
 	) => Effect.Effect<void, never, Transaction>;
@@ -194,7 +188,7 @@ export interface Interface {
 		invitation: Omit<NewWorkspaceInvitation, "role">,
 	) => Effect.Effect<
 		WorkspaceInvitation,
-		AlreadyInWorkspace | AlreadyInvited | MembershipRemovalPending,
+		ActionForbidden | AlreadyInWorkspace | AlreadyInvited | MembershipRemovalPending,
 		Transaction
 	>;
 	/** Cancels the invitation, still pending in the workspace with the role the proof allows. */
@@ -507,10 +501,6 @@ export const make = Effect.gen(function* () {
 					yield* Transaction;
 					const { change } = canChange;
 					const workspaceId = canChange.workspace.value;
-					if (!canBeManager(change.role)) {
-						yield* projects.requireNoManagedProjects(workspaceId, canChange.member.value);
-						yield* BotStore.requireNoManagedBots(workspaceId, canChange.member.value);
-					}
 					yield* setRole(workspaceId, canChange.member.value, change.role);
 					yield* membershipChanged(workspaceId, canChange.member.value);
 				}),
@@ -572,25 +562,12 @@ export const make = Effect.gen(function* () {
 				"handOverOwnership",
 				Effect.gen(function* () {
 					yield* Transaction;
-					if (canHandOver.currentRole === "owner") return;
-					const workspaceId = canHandOver.workspace.value;
-					const [owner] = yield* query((db) =>
-						db
-							.select({ memberId: membership.userId })
-							.from(membership)
-							.where(and(eq(membership.workspaceId, workspaceId), eq(membership.role, "owner"))),
-					);
-					// The owner steps down first: `membership_owner_idx` allows
-					// one owner, and would refuse the new one while the old one stands.
-					yield* query((db) =>
-						db
-							.update(membership)
-							.set({ role: "admin" })
-							.where(and(eq(membership.workspaceId, workspaceId), eq(membership.role, "owner"))),
-					);
-					yield* setRole(workspaceId, canHandOver.member.value, "owner");
-					if (owner) yield* membershipChanged(workspaceId, owner.memberId);
-					yield* membershipChanged(workspaceId, canHandOver.member.value);
+					const { workspace, ownerId, member } = canHandOver;
+					// The unique Owner index requires the outgoing Owner to step down first.
+					yield* setRole(workspace.value, ownerId, "admin");
+					yield* setRole(workspace.value, member.value, "owner");
+					yield* membershipChanged(workspace.value, ownerId);
+					yield* membershipChanged(workspace.value, member.value);
 				}),
 			),
 
@@ -625,7 +602,8 @@ export const make = Effect.gen(function* () {
 				Effect.gen(function* () {
 					yield* Transaction;
 					const workspaceId = canInvite.workspace.value;
-					const { role, inviter: inviterId } = canInvite;
+					const { role, inviter } = canInvite;
+					const inviterId = inviter.memberId;
 					const address = invited.email.toLowerCase();
 					const [existing] = yield* query((db) =>
 						db
@@ -648,7 +626,7 @@ export const make = Effect.gen(function* () {
 					);
 					const [outstanding] = yield* query((db) =>
 						db
-							.select({ id: invitation.id })
+							.select({ id: invitation.id, role: invitation.role })
 							.from(invitation)
 							.where(
 								and(
@@ -660,6 +638,9 @@ export const make = Effect.gen(function* () {
 							),
 					);
 					if (outstanding && !invited.resend) return yield* new AlreadyInvited();
+					if (outstanding && !mayHandle(inviter, outstanding.role)) {
+						return yield* new ActionForbidden({ proof: "CanInvite" });
+					}
 
 					const [row] = outstanding
 						? yield* query((db) =>
@@ -950,9 +931,10 @@ export function requireTimeZoneKnownToPostgres(timeZone: string) {
 function invitationView(row: {
 	id: string;
 	email: string;
-	role: AssignableWorkspaceRole;
+	role: AssignableWorkspaceRole | "viewer";
 	expiresAt: Date;
 }): WorkspaceInvitation {
+	if (row.role === "viewer") throw new Error("A Viewer invitation cannot be pending");
 	// Every send sets the expiry one lifetime ahead, so the last send is one lifetime before it.
 	const sentAt = DateTime.subtractDuration(DateTime.makeUnsafe(row.expiresAt), INVITATION_LIFETIME);
 	return {

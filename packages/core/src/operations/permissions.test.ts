@@ -346,9 +346,8 @@ const fresh = {
 		if (!modelId) throw new Error("Expected a model");
 		return { workspace: a.workspace, providerId: provider.id, modelId };
 	},
-	/** The membership of a new editor of A. */
-	membership: async ({ a }: Fixture) => {
-		const memberId = await seedMember(a.workspace, "editor");
+	membership: async ({ a }: Fixture, role: "editor" | "viewer" = "editor") => {
+		const memberId = await seedMember(a.workspace, role);
 		const [row] = await onDatabase((db) =>
 			db.select({ id: membership.id }).from(membership).where(eq(membership.userId, memberId)),
 		);
@@ -484,8 +483,8 @@ const rows: {
 	"workspaces.changeRole": {
 		input: async (fixture) => ({
 			workspace: fixture.a.workspace,
-			membershipId: await fresh.membership(fixture),
-			role: "viewer",
+			membershipId: await fresh.membership(fixture, "viewer"),
+			role: "editor",
 		}),
 		outcomes: managesA,
 	},

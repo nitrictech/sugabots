@@ -1,11 +1,8 @@
-import { handleFromName, type WorkspaceRole } from "@sugabots/contracts";
+import { handleFromName, type WorkspaceRole, workspaceRoleName } from "@sugabots/contracts";
 import type { OutputOf } from "@sugabots/contracts/operations";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { Effect } from "effect";
-import {
-	rolesGrantedInWorkspace,
-	type WorkspacePermission,
-} from "../../authorization/permissions.ts";
+import { rolesGrantedInWorkspace } from "../../authorization/permissions.ts";
 import { type Database, query } from "../../database/database.ts";
 import { chatParticipant, membership, user } from "../../database/schema.ts";
 
@@ -75,23 +72,14 @@ export const lookUpWorkspaceRole = Effect.fn("ChatMembership.lookUpWorkspaceRole
 	};
 });
 
-/** The roles that may change what someone with `role` may do, or invite back someone without one. */
+/** Changing between Member and Admin always involves assigning or removing Admin. */
 function rolesThatChange(role: WorkspaceRole | null): WorkspaceRole[] {
-	const permission = permissionToChange(role);
-	return permission ? rolesGrantedInWorkspace(permission) : [];
-}
-
-function permissionToChange(role: WorkspaceRole | null): WorkspacePermission | undefined {
-	switch (role) {
-		case "owner":
-			return undefined;
-		case "admin":
-			return "workspace.admins.manage";
-		default:
-			return "workspace.members.manage";
-	}
+	if (role === "owner") return [];
+	return rolesGrantedInWorkspace(
+		role === "admin" || role === "editor" ? "workspace.admins.manage" : "workspace.members.manage",
+	);
 }
 
 function memberAccess({ name, role }: { name: string; role: WorkspaceRole | null }): MemberRole {
-	return { name, handle: handleFromName(name), role: role ?? "none" };
+	return { name, handle: handleFromName(name), role: role ? workspaceRoleName(role) : "none" };
 }
