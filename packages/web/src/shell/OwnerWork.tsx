@@ -126,7 +126,7 @@ export function OwnerWork({
 	return (
 		<Stack className="flex-1">
 			{nothing && (
-				<Row gap={2} className="mx-4 my-3" role="status">
+				<Row gap={2} className="mx-4 my-3" role={searching ? "status" : undefined}>
 					<Text tone="muted" className="shrink-0">
 						<MessageCircle aria-hidden />
 					</Text>
@@ -441,8 +441,9 @@ function WorkEntry({
 						className={cn(
 							"col-start-2 row-start-1 z-10 flex justify-end justify-self-end",
 							!resolved && "self-start",
+							// The negative margin on sr-only would push the hidden action past the list's edge.
 							canHover &&
-								"sr-only group-focus-within/menu-item:not-sr-only group-hover/menu-item:not-sr-only",
+								"sr-only m-0 group-focus-within/menu-item:not-sr-only group-hover/menu-item:not-sr-only",
 						)}
 					>
 						<IconButton

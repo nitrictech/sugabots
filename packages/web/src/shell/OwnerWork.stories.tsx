@@ -298,6 +298,8 @@ export const LongRunNames = meta.story({
 		await userEvent.click(await canvas.findByRole("button", { name: /^Resolved/ }));
 		const runActions = () => canvas.getAllByRole("button", { name: /^(Resolve|Reopen):/ });
 		await waitFor(() => expect(runActions()).toHaveLength(4));
+		const resolved = within(canvas.getByRole("region", { name: "Resolved" })).getByRole("list");
+		await expect(resolved.scrollWidth).toBe(resolved.clientWidth);
 		for (const action of runActions()) {
 			const title = action.getAttribute("aria-label")?.replace(/^(Resolve|Reopen): /, "");
 			if (!title) throw new Error("A run action must name its automation.");
