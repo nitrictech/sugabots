@@ -1369,9 +1369,12 @@ describe("the live document stage", () => {
 	it("waits for the live content and falls back to the saved version if the server refuses the member", async () => {
 		const closed = vi.spyOn(HocuspocusProvider.prototype, "onClose");
 		openStage(file.id);
-		expect(await screen.findByText("Opening editor")).toBeDefined();
-		expect(screen.queryByText("Ship on Friday, as version 2 has it.")).toBeNull();
-		expect(document.querySelector("[contenteditable]")).toBeNull();
+		// Checked together, as the server's refusal can arrive as soon as a wait ends.
+		await waitFor(() => {
+			expect(screen.getByText("Opening editor")).toBeDefined();
+			expect(screen.queryByText("Ship on Friday, as version 2 has it.")).toBeNull();
+			expect(document.querySelector("[contenteditable]")).toBeNull();
+		});
 		await waitFor(() => expect(closed).toHaveBeenCalled());
 		expect(await screen.findByText("Ship on Friday, as version 2 has it.")).toBeDefined();
 		expect(await exportMarkdown()).toEqual({ name: "Launch plan.md", text: file.content });
