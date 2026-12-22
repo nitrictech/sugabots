@@ -74,7 +74,7 @@ export const make = Effect.gen(function* () {
 					const listedProjects = (yield* projectsListedTo(
 						workspaceId,
 						canRead.actor.memberId,
-					)).filter(({ project }) => project.visibility === "public" || admitted(project.id));
+					)).filter((project) => project.visibility === "public" || admitted(project.id));
 					const readingBot = principal._tag === "BotForAsker" ? principal.bot : undefined;
 					const reachedBots = (yield* bots.list(canRead)).filter(
 						(bot) => !botProjects || botProjects.has(bot.id),
@@ -93,10 +93,10 @@ export const make = Effect.gen(function* () {
 					});
 					const guide = {
 						workspaceId,
-						projects: listedProjects.map(({ project: listed, defaultBotHandle }) => {
-							// A member may join after the turn started, which doesn't widen what the turn reads.
+						projects: listedProjects.map((listed) => {
+							// Joining outside the turn doesn't widen what the turn reads.
 							const defaultBot =
-								defaultBotHandle && admitted(listed.id) ? `@${defaultBotHandle}` : null;
+								admitted(listed.id) && reachedBots.find((bot) => bot.id === listed.leadBotId);
 							if (listed.visibility === "private" || defaultBot) sources.push(listed.id);
 							return {
 								id: listed.id,
@@ -106,7 +106,7 @@ export const make = Effect.gen(function* () {
 								description: listed.description,
 								private: listed.visibility === "private",
 								youAreIn: listed.isMember,
-								defaultBot,
+								defaultBot: defaultBot ? `@${defaultBot.handle}` : null,
 							};
 						}),
 						bots: workspaceBots.map((bot) => ({
@@ -149,9 +149,7 @@ export const make = Effect.gen(function* () {
 											},
 										];
 									}
-									const inProject = listedProjects.find(
-										({ project }) => project.id === projectId,
-									)?.project;
+									const inProject = listedProjects.find((project) => project.id === projectId);
 									if (!inProject) return [];
 									sources.push(projectId);
 									return [

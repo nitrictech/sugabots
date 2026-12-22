@@ -291,14 +291,23 @@ describe.skipIf(!process.env.DATABASE_URL)(
 					leadBotId: botId,
 					visibility: "public",
 				});
+				const changedLater = await seedProject(workspaceId, {
+					leadBotId: botId,
+					managers: [adminId],
+				});
 				const { chat } = await assistantChat();
 				const guide = calling("workspace_guide", {});
 				const workflow = await loop.runWorkflow(chat, guide, {
 					beforeRecord: async (method) => {
 						if (method !== "recordToolCall") return;
 						await seedProject(workspaceId, { leadBotId: botId, members: [adminId] });
-						await loop.call(await chatsAs(adminId).principal(), "projects.join", {
-							projectId: joinedLater,
+						const admin = await chatsAs(adminId).principal();
+						await loop.call(admin, "projects.join", { projectId: joinedLater });
+						const { id: newBot } = await seedBot(workspaceId);
+						await loop.call(admin, "projects.addBot", { projectId: changedLater, botId: newBot });
+						await loop.call(admin, "projects.update", {
+							projectId: changedLater,
+							changes: { leadBotId: newBot },
 						});
 						await seedBot(workspaceId, { visibility: "private", members: [adminId] });
 					},
@@ -311,11 +320,12 @@ describe.skipIf(!process.env.DATABASE_URL)(
 						projects: expect.arrayContaining([
 							expect.objectContaining({ id: projectId, defaultBot: expect.any(String) }),
 							expect.objectContaining({ id: joinedLater, youAreIn: true, defaultBot: null }),
+							expect.objectContaining({ id: changedLater, defaultBot: null }),
 						]),
 						bots: [{ id: botId }],
 					},
 				});
-				expect(seen).toHaveProperty("value.projects.length", 2);
+				expect(seen).toHaveProperty("value.projects.length", 3);
 			});
 
 			it("makes a project only once its member approves, under the workspace's lock", async () => {

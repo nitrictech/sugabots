@@ -195,10 +195,7 @@ export const make = Effect.gen(function* () {
 		list: (canRead) =>
 			operation(
 				"list",
-				Effect.map(
-					projectsListedTo(canRead.inWorkspace.workspace.value, canRead.actor.memberId),
-					(listed) => listed.map(({ project }) => project),
-				),
+				projectsListedTo(canRead.inWorkspace.workspace.value, canRead.actor.memberId),
 			),
 
 		create: (lock, canCreate, approved) =>

@@ -31,6 +31,7 @@ export function projectSeenAs(
 	place: MemberPlace,
 	soleManager: boolean,
 ): Project {
+	const isMember = place.projectRole !== null;
 	return {
 		id: row.id,
 		workspaceId: row.workspaceId,
@@ -39,8 +40,8 @@ export function projectSeenAs(
 		color: projectColorOf(row.color),
 		description: row.description,
 		visibility: row.visibility,
-		leadBotId: row.leadBotId,
-		isMember: place.projectRole !== null,
+		leadBotId: isMember ? row.leadBotId : null,
+		isMember,
 		permissions: projectPermissionsShown(place, projectFactsOf(row), soleManager),
 		createdAt: row.createdAt.toISOString(),
 	};
