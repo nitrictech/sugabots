@@ -21,7 +21,7 @@
 		"<button>": 4,
 		"<div>": 1,
 		"<input>": 1,
-		"IconButton": 4,
+		"IconButton": 3,
 		"SectionLabel": 3,
 		"import SectionLabel from @/ui/primitives/section-label.tsx": 1,
 		"import Tip from @/ui/patterns/tip.tsx": 1
