@@ -2,7 +2,7 @@ import type { OutputOf } from "@sugabots/contracts/operations";
 import { Effect, Stream } from "effect";
 import { describe, expect, it } from "vitest";
 import type { ChatFileStore } from "../../../files/chat-file-store.ts";
-import { readChatFileContent } from "../../chats/read-chat-file-content.ts";
+import { makeChatFileReader } from "../../chats/read-chat-file-content.ts";
 import { forModel, type LongResult, type ResultFiles } from "./long-results.ts";
 
 const FILE_ID = "0199a3a0-0000-7000-8000-00000000f11e";
@@ -28,6 +28,7 @@ async function kept(output: unknown) {
 
 /** Every line `read_chat_file` gives, without its number, reading on from the first until the file ends. */
 async function readOn(file: { text: string; contentType: string }) {
+	const readChatFileContent = Effect.runSync(makeChatFileReader);
 	const bytes = new TextEncoder().encode(file.text);
 	const open = Effect.succeed({
 		id: FILE_ID,

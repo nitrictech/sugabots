@@ -159,7 +159,7 @@ export const chatReadsContracts = {
 		...turnReadTool(SEARCH_HISTORY_TOOL),
 	}),
 	"chats.readChatFile": OperationContract.make("chats.readChatFile", {
-		description: `Read a file in a chat you can reach, such as an attachment or a kept tool result. Returns up to ${CHAT_FILE_READ_DEFAULT_LINES} numbered lines with the file's total lines and, when there is more, where to continue. Give pattern to find lines containing it. A supported image is shown if your model can see images.`,
+		description: `Read a file in a chat you can reach, such as an attachment or a kept tool result. Use this for selectable text in PDFs, even without a computer. It can't see pictures or scans inside a PDF. Returns up to ${CHAT_FILE_READ_DEFAULT_LINES} numbered lines with the file's total lines and, when there is more, where to continue. Give pattern to find lines containing it. A supported image is shown if your model can see images.`,
 		input: Schema.Struct({
 			file: uuidSchema.annotate({ description: "The file's id." }),
 			chat: Schema.optional(

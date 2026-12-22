@@ -1,9 +1,14 @@
+import { buffer } from "node:stream/consumers";
 import { Effect, Stream } from "effect";
+import PDFDocument from "pdfkit";
 import { describe, expect, it } from "vitest";
 import { BlobStore } from "../../blob-store/blob-store.ts";
 import { ChatFileStore } from "../../files/chat-file-store.ts";
 import { MAX_IMAGE_BYTES } from "../tools/images.ts";
-import { MAX_READ_CHARACTERS, readChatFileContent } from "./read-chat-file-content.ts";
+import { makeChatFileReader } from "./read-chat-file-content.ts";
+import { MAX_READ_CHARACTERS } from "./read-lines.ts";
+
+const readChatFileContent = Effect.runSync(makeChatFileReader);
 
 const CHAT = "0199a3a0-0000-7000-8000-000000000001";
 const FILE = "0199a3a0-0000-7000-8000-0000000000f1";
@@ -61,6 +66,16 @@ const read = (
 
 const numbered = (count: number) =>
 	Array.from({ length: count }, (_, index) => `line ${index + 1}`).join("\n");
+
+async function pdf(
+	draw: (document: PDFKit.PDFDocument) => void,
+	options?: PDFKit.PDFDocumentOptions,
+) {
+	const document = new PDFDocument(options);
+	draw(document);
+	document.end();
+	return buffer(document);
+}
 
 describe("read_chat_file", () => {
 	it("reads numbered lines from an offset, and says where to continue", async () => {
@@ -126,7 +141,65 @@ describe("read_chat_file", () => {
 		expect(await readFrom(csv, {})).toEqual({ lines: "1\tcaf�", totalLines: 1 });
 	});
 
-	it("refuses a file that is neither text nor an image", async () => {
+	it("keeps text about the PDF format readable", async () => {
+		expect(await read("%PDF notes about the format", {})).toEqual({
+			lines: "1\t%PDF notes about the format",
+			totalLines: 1,
+		});
+	});
+
+	it("lets a text-only model read and search across the pages of a PDF", async () => {
+		const invoice = holding({
+			name: "invoice.pdf",
+			contentType: "application/pdf",
+			content: await pdf((document) => {
+				document.text("Invoice 42");
+				document.addPage().text("Total due $125");
+			}),
+		});
+
+		expect(await readFrom(invoice, { limit: 1 })).toEqual({
+			lines: "1\tInvoice 42",
+			totalLines: 2,
+			continueFrom: 2,
+		});
+		expect(await readFrom(invoice, { offset: 2, pattern: "total" })).toEqual({
+			lines: "2\tTotal due $125",
+			totalLines: 2,
+		});
+	});
+
+	it("suggests a searchable copy for a PDF with no selectable text", async () => {
+		const drawing = holding({
+			name: "drawing.pdf",
+			contentType: "application/octet-stream",
+			content: await pdf((document) => document.rect(10, 10, 50, 50).fill()),
+		});
+
+		expect(await readFrom(drawing, {})).toEqual({ refused: expect.stringMatching(/searchable/i) });
+	});
+
+	it("asks for an unlocked copy when the PDF needs a password", async () => {
+		const locked = holding({
+			name: "locked.pdf",
+			contentType: "application/pdf",
+			content: await pdf((document) => document.text("Private"), { userPassword: "test" }),
+		});
+
+		expect(await readFrom(locked, {})).toEqual({ refused: expect.stringMatching(/unlocked/i) });
+	});
+
+	it("explains how to replace an unreadable PDF without returning its source", async () => {
+		const broken = holding({
+			name: "broken.pdf",
+			contentType: "application/pdf",
+			content: "%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>",
+		});
+
+		expect(await readFrom(broken, {})).toEqual({ refused: expect.stringMatching(/fresh copy/i) });
+	});
+
+	it("refuses an unsupported binary file", async () => {
 		const zip = holding({
 			content: new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x00]),
 			name: "archive.zip",
