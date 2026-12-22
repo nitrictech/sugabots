@@ -13,9 +13,11 @@ import { Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { describeEnvironment, useRunningBuild } from "@/lib/help.ts";
 import { settingsLink, settingsSectionLink } from "@/lib/links.ts";
+import { gravatarUrl, memberInitials } from "@/lib/member-avatar.ts";
 import { chooseWorkspace } from "@/lib/workspace.ts";
 import { MemberAvatar } from "@/screens/member-avatar.tsx";
 import { AboutDialog, HelpItems } from "@/shell/HelpMenu.tsx";
+import { Avatar, AvatarFallback, AvatarImage } from "@/ui/primitives/avatar.tsx";
 import { Dialog } from "@/ui/primitives/dialog.tsx";
 import {
 	DropdownMenu,
@@ -29,12 +31,14 @@ import {
 } from "@/ui/primitives/dropdown-menu.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { initialOf } from "@/ui/primitives/initial.ts";
+import { Stack } from "@/ui/primitives/layout.tsx";
 import {
 	SidebarMenu,
 	SidebarMenuButton,
 	SidebarMenuItem,
 	useSidebar,
 } from "@/ui/primitives/sidebar.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
 
 /**
  * You, at the foot of the sidebar, as shadcn's sidebar-07 block draws its
@@ -83,10 +87,7 @@ export function AccountMenu({
 								<MemberAvatar member={signedIn} />
 							</IconButton>
 						) : (
-							<DropdownMenuTrigger
-								aria-label={label}
-								render={<SidebarMenuButton size="lg" className="aria-expanded:bg-muted" />}
-							>
+							<DropdownMenuTrigger aria-label={label} render={<SidebarMenuButton size="lg" />}>
 								<You signedIn={signedIn} />
 								<ChevronsUpDown className="ml-auto" />
 							</DropdownMenuTrigger>
@@ -180,15 +181,23 @@ export function AccountMenu({
 	);
 }
 
-/** Your face, then your name over your email, as sidebar-07's NavUser shows its user. */
+/** Keep the member's name and email within the workspace column at its narrowest. */
 function You({ signedIn }: { signedIn: { name: string; email: string; image?: string | null } }) {
+	const { name, email, image } = signedIn;
 	return (
 		<>
-			<MemberAvatar member={signedIn} />
-			<div className="grid flex-1 text-left text-sm leading-tight">
-				<span className="truncate font-medium">{signedIn.name}</span>
-				<span className="truncate text-xs">{signedIn.email}</span>
-			</div>
+			<Avatar>
+				<AvatarImage src={image ?? gravatarUrl(email)} alt="" />
+				<AvatarFallback>{memberInitials(name)}</AvatarFallback>
+			</Avatar>
+			<Stack gap={0} className="min-w-0 flex-1">
+				<Text weight="medium" align="start" className="truncate">
+					{name}
+				</Text>
+				<Text size="xs" align="start" className="truncate">
+					{email}
+				</Text>
+			</Stack>
 		</>
 	);
 }
@@ -196,13 +205,10 @@ function You({ signedIn }: { signedIn: { name: string; email: string; image?: st
 function WorkspaceRow({ workspace }: { workspace: Workspace }) {
 	return (
 		<>
-			<span
-				aria-hidden
-				className="grid size-5 shrink-0 place-items-center rounded-xs bg-muted font-semibold text-xs text-foreground"
-			>
-				{initialOf(workspace.name)}
-			</span>
-			<span className="min-w-0 flex-1 truncate">{workspace.name}</span>
+			<Avatar aria-hidden size="sm">
+				<AvatarFallback>{initialOf(workspace.name)}</AvatarFallback>
+			</Avatar>
+			<Text className="min-w-0 flex-1 truncate">{workspace.name}</Text>
 		</>
 	);
 }
