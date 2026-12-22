@@ -690,7 +690,7 @@ function AttachButton({
 					render={<DropdownMenuTrigger disabled={disabled} />}
 					className="order-1 data-popup-open:bg-accent data-popup-open:text-foreground max-md:size-9"
 				>
-					<Plus20 className="size-5 center-composer-plus" />
+					<Plus20 className="size-5" />
 				</IconButton>
 				<DropdownMenuContent side="top" align="start" className="min-w-56">
 					<DropdownMenuItem

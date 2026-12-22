@@ -16,13 +16,6 @@
 	max-height: min(10rem, 33cqh);
 }
 
-/* Plus20 crosses at (9.5, 9.5). On a 1× screen, shifting it to (10, 10) blurs both strokes. */
-@utility center-composer-plus {
-	@media (resolution > 1dppx) {
-		translate: 0.5px 0.5px;
-	}
-}
-
 /* Three image tiles, each as wide as one of two in a 320px row. */
 @theme {
 	--container-image-grid-3: 482px;
