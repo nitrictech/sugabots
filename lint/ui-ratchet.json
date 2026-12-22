@@ -222,17 +222,6 @@
 	"packages/web/src/shell/NotificationsPrompt.tsx": {
 		"import CloseButton from @/ui/patterns/close-button.tsx": 1
 	},
-	"packages/web/src/shell/OwnerSidebar.tsx": {
-		"SidebarHeader": 2,
-		"import ProblemMark from @/shell/attention-dot.tsx": 1
-	},
-	"packages/web/src/shell/OwnerWork.tsx": {
-		"Button": 17,
-		"IconButton": 12,
-		"import FoldSection from @/ui/primitives/fold-section.tsx": 1,
-		"import Tip from @/ui/patterns/tip.tsx": 1,
-		"import sidebarRow from @/ui/primitives/sidebar-row.ts": 1
-	},
 	"packages/web/src/shell/SearchDialog.tsx": {
 		"Alert": 2,
 		"DialogContent": 5,

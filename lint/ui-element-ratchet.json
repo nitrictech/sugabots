@@ -234,17 +234,6 @@
 		"<p> classes": 3,
 		"<section> classes": 3
 	},
-	"packages/web/src/shell/OwnerSidebar.tsx": {
-		"<div> classes": 3
-	},
-	"packages/web/src/shell/OwnerWork.tsx": {
-		"<div> classes": 3,
-		"<li> classes": 2,
-		"<p> classes": 4,
-		"<span> classes": 20,
-		"<time> classes": 5,
-		"<ul> classes": 2
-	},
 	"packages/web/src/shell/SearchDialog.tsx": {
 		"<div> classes": 3,
 		"<p> classes": 12
