@@ -64,10 +64,6 @@
 		"<span> classes": 4,
 		"<textarea> classes": 2
 	},
-	"packages/web/src/screens/EditSubmissionStatus.tsx": {
-		"<button> classes": 2,
-		"<div> classes": 6
-	},
 	"packages/web/src/screens/FileChatPanel.tsx": {
 		"<aside> classes": 4,
 		"<button> classes": 5,

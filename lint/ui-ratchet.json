@@ -63,9 +63,6 @@
 		"import CloseButton from @/ui/patterns/close-button.tsx": 1,
 		"import IconTile from @/ui/primitives/icon-tile.tsx": 1
 	},
-	"packages/web/src/screens/EditSubmissionStatus.tsx": {
-		"<button>": 1
-	},
 	"packages/web/src/screens/FileChatPanel.tsx": {
 		"<button>": 2,
 		"DropdownMenuTrigger": 5,
