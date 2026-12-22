@@ -319,9 +319,10 @@ const fresh = {
 		return { ...automation, triggerId };
 	},
 	/** One of Pub's own connectors, which live in its default project, for J to turn on. */
-	pubsOwnConnector: async ({ a }: Fixture) => ({
+	localConnectorGrant: async ({ a }: Fixture) => ({
 		projectId: a.project,
-		connectorId: await seedConnector(a.workspace, a.pub.defaultProject),
+		botId: a.pub.id,
+		connectorId: await seedConnector(a.workspace, a.project),
 	}),
 	connector: async ({ a }: Fixture) => ({
 		projectId: a.project,
@@ -893,6 +894,10 @@ const rows: {
 		admitAfterInput: true,
 		outcomes: onAnotherProject(managesJ),
 	},
+	"projectComputer.setBotAccess": {
+		input: ({ a }) => ({ projectId: a.project, botId: a.pub.id, granted: false }),
+		outcomes: managesJ,
+	},
 	"projectComputer.reset": {
 		input: freshProject,
 		admitAfterInput: true,
@@ -947,7 +952,7 @@ const rows: {
 	"connectors.remove": { input: fresh.connector, outcomes: managesJ },
 	"connectors.setOnInProject": {
 		input: async (fixture) => ({
-			...(await fresh.pubsOwnConnector(fixture)),
+			...(await fresh.localConnectorGrant(fixture)),
 			on: true,
 			addressRevision: 1,
 		}),

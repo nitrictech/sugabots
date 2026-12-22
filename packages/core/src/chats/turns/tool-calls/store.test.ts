@@ -12,6 +12,7 @@ import type { CommittedEvent } from "../../../database/events/outbox.ts";
 import {
 	bot,
 	connector,
+	connectorGrant,
 	membership,
 	project,
 	projectBot,
@@ -476,7 +477,7 @@ describe.skipIf(!process.env.DATABASE_URL)("tool calls, against Postgres", async
 		});
 	});
 
-	it("refuses an approved connector call after its bot leaves the project", async () => {
+	it("refuses an approved project connector call after its admitted bot leaves the project", async () => {
 		const lead = await seedBot(workspaceId);
 		const projectId = await seedProject(workspaceId, {
 			leadBotId: lead.id,
@@ -489,6 +490,9 @@ describe.skipIf(!process.env.DATABASE_URL)("tool calls, against Postgres", async
 		if (!botInChat) throw new Error("fixture");
 		await onDatabase((db) =>
 			db.update(connector).set({ projectId }).where(eq(connector.id, connectorId)),
+		);
+		await onDatabase((db) =>
+			db.insert(connectorGrant).values({ projectId, botId, connectorId, addressRevision: 1 }),
 		);
 		const started = await chatsAs(adminId).startProjectChat({
 			projectId,

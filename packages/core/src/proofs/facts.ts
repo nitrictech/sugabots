@@ -171,7 +171,7 @@ const reachFactsWhere = (
 				botWorkspace: actingBot.workspaceId,
 				botVisibility: actingBot.visibility,
 				botCreatedBy: actingBot.createdById,
-				botUsesComputer: actingBot.usesComputer,
+				botUsesComputer: sql<boolean>`exists(select 1 from ${projectBot} pb where pb.project_id=${project.id} and pb.bot_id=${actingBot.id} and pb.computer_granted)`,
 				botDeleting: botRemovalStarted(actingBot.id),
 				botInProject: sql<boolean>`exists (
 					select 1 from ${projectBot}

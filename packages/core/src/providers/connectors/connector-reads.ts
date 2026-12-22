@@ -8,7 +8,7 @@ import {
 	type RestrictableConnector,
 	toolAccessCountsOf,
 } from "@sugabots/contracts";
-import { and, asc, eq, getColumns, isNull, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, getColumns, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Effect } from "effect";
 import { namedMemberColumns } from "../../chats/store/participants.ts";
@@ -17,10 +17,10 @@ import {
 	bot,
 	type ConnectorRow,
 	connector,
+	connectorGrant,
 	membership,
 	project,
 	projectBot,
-	projectBotConnector,
 	user,
 } from "../../database/schema.ts";
 import type { Secrets } from "../../secrets/secrets.ts";
@@ -58,14 +58,7 @@ export const connectorsIn = (workspaceId: string, projectId: string, cipher: Sec
 		),
 	);
 
-/**
- * The own connectors of the bots in the project `projectId`, by bot name and
- * then connector name, each with whether it is on in the project: turned on
- * there for the address revision it still has. Its own bot's, in a bot's
- * default project, are the project's connectors, so they aren't among them.
- * Each carries the bot's default project, where its connectors live, which
- * decides who sees its address.
- */
+/** Local connector grants by bot, including stale grants that need a new address review. */
 export const projectBotConnectorsIn = (
 	workspaceId: string,
 	projectId: string,
@@ -82,24 +75,25 @@ export const projectBotConnectorsIn = (
 				addressRevision: connector.addressRevision,
 				botId: bot.id,
 				botProjectId: project.id,
-				turnedOnFor: projectBotConnector.addressRevision,
+				turnedOnFor: connectorGrant.addressRevision,
 			})
 			.from(projectBot)
 			.innerJoin(bot, eq(bot.id, projectBot.botId))
-			.innerJoin(project, and(eq(project.defaultOfBotId, bot.id), isNull(project.personalMemberId)))
+			.innerJoin(project, eq(project.id, projectBot.projectId))
 			.innerJoin(connector, eq(connector.projectId, project.id))
 			.leftJoin(
-				projectBotConnector,
+				connectorGrant,
 				and(
-					eq(projectBotConnector.projectId, projectBot.projectId),
-					eq(projectBotConnector.connectorId, connector.id),
+					eq(connectorGrant.projectId, projectBot.projectId),
+					eq(connectorGrant.botId, projectBot.botId),
+					eq(connectorGrant.connectorId, connector.id),
 				),
 			)
 			.where(
 				and(
 					eq(projectBot.workspaceId, workspaceId),
 					eq(projectBot.projectId, projectId),
-					sql`${project.id} <> ${projectId}`,
+					eq(bot.deleted, false),
 					connectorId === undefined ? undefined : eq(connector.id, connectorId),
 				),
 			)

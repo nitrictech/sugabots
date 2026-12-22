@@ -38,6 +38,7 @@ export const proveCanDecide = <P, X>(signedIn: SignedInUser<P>, callId: Named<X,
 					db
 						.select({
 							turn: toolCall.turnId,
+							writeOrDelete: toolCall.writeOrDelete,
 							tool: toolCall.tool,
 							computerProjectId: toolCall.approvalComputerProjectId,
 						})
@@ -68,6 +69,7 @@ export const proveCanDecide = <P, X>(signedIn: SignedInUser<P>, callId: Named<X,
 			signedIn.userId,
 			facts,
 			computerProjectId,
+			call.writeOrDelete,
 		);
 		if (!approver) {
 			return yield* Effect.fail(reachesChat ? new ActionForbidden({ proof: "CanDecide" }) : hidden);

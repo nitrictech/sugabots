@@ -1619,7 +1619,7 @@ describe.skipIf(!process.env.DATABASE_URL)("notifications, against Postgres", ()
 		]);
 	});
 
-	it("asks the default bot's creator and admins to approve what a project's run asks, and no other editor", async () => {
+	it("asks eligible project members to approve a run regardless of bot ownership", async () => {
 		// Scout, which Ada made, leads the project; Cy administers the workspace; Bob is only an editor.
 		await onDatabase((db) =>
 			db.update(project).set({ leadBotId: botId }).where(eq(project.id, projectId)),
@@ -1657,6 +1657,6 @@ describe.skipIf(!process.env.DATABASE_URL)("notifications, against Postgres", ()
 		};
 		expect(sentTo(members.ada.id)).toEqual([asked]);
 		expect(sentTo(members.cy.id)).toEqual([asked]);
-		expect(sentTo(members.bob.id)).toEqual([]);
+		expect(sentTo(members.bob.id)).toEqual([asked]);
 	});
 });

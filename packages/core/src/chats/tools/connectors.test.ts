@@ -355,7 +355,7 @@ describe("a turn's connector tools", () => {
 		expect(set.unavailable).toEqual(["locked"]);
 	});
 
-	it("offers a project's connectors and the bot's own, the project's where both have a handle", async () => {
+	it("offers only the executing project's connectors", async () => {
 		const projects: Record<string, ConnectorTarget[]> = {
 			[reach.project]: [target()],
 			[reach.otherProject]: [
@@ -388,14 +388,9 @@ describe("a turn's connector tools", () => {
 				),
 			),
 		);
-		expect(Object.keys(set.tools).sort()).toEqual([
-			"notes__lookup",
-			"notes__wipe",
-			"wiki__lookup",
-			"wiki__wipe",
-		]);
+		expect(Object.keys(set.tools).sort()).toEqual(["wiki__lookup", "wiki__wipe"]);
 		expect(set.tools.wiki__lookup?.connectorId).toBe(target().connectorId);
-		expect(set.fromProjectAndBot).toBe(true);
+		expect(set.fromProjectAndBot).toBe(false);
 	});
 
 	it("names each connector whose sign-in expired with the project it is signed in again from", async () => {
@@ -428,10 +423,7 @@ describe("a turn's connector tools", () => {
 			),
 		);
 
-		expect(set.signInExpired).toEqual([
-			{ handle: "notion", projectId: reach.project },
-			{ handle: "linear", projectId: reach.otherProject },
-		]);
+		expect(set.signInExpired).toEqual([{ handle: "notion", projectId: reach.project }]);
 	});
 
 	describe("from one turn to the next", () => {

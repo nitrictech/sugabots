@@ -22,7 +22,13 @@ import {
 	noComputers,
 	removeWorkVolumes,
 } from "../../computers/testing.ts";
-import { allowedHost, bot as botTable, computerProvider, message } from "../../database/schema.ts";
+import {
+	allowedHost,
+	bot as botTable,
+	computerProvider,
+	message,
+	projectBot,
+} from "../../database/schema.ts";
 import { closeDatabase, onDatabase, runOnPostgres } from "../../database/testing.ts";
 import { createWorkspaceFixture } from "../../database/workspace.test-support.ts";
 import { ChatFileStore } from "../../files/chat-file-store.ts";
@@ -179,7 +185,7 @@ describe.skipIf(!process.env.DATABASE_URL)("computer tool step lifetimes", () =>
 			change: "its bot's computer use is turned off",
 			after: (_workspaceId: string, botId: string) =>
 				onDatabase((db) =>
-					db.update(botTable).set({ usesComputer: false }).where(eq(botTable.id, botId)),
+					db.update(projectBot).set({ computerGranted: false }).where(eq(projectBot.botId, botId)),
 				),
 		},
 		{

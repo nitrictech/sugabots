@@ -17,15 +17,17 @@ import {
 	NotGitHubConnector,
 	RepositoryUnreachable,
 } from "@sugabots/contracts/errors/connectors";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { Context, DateTime, Effect, Layer } from "effect";
 import type { ComputerSignIn } from "../../../computers/computer-sign-in.ts";
 import { query, serviceOperations } from "../../../database/database.ts";
 import {
 	type ConnectorRow,
 	connector,
+	connectorGrant,
 	type GitHubConnectorRepository,
 	type GitHubConnectorSettings,
+	projectBot,
 } from "../../../database/schema.ts";
 import type { ReachesEnabledConnector } from "../../../proofs/can-use-connector.ts";
 import type { CanManageProject, CanReadConnectors } from "../../../proofs/project-permissions.ts";
@@ -258,6 +260,24 @@ export const make = Effect.gen(function* () {
 					if (!connected || connected.repositories.length === 0) {
 						return undefined;
 					}
+					// Computer sign-in applies to the entire machine. A single bot
+					// without permission must keep them off for everyone sharing it.
+					const [ungranted] = yield* query((db) =>
+						db
+							.select({ id: projectBot.botId })
+							.from(projectBot)
+							.where(
+								and(
+									eq(projectBot.projectId, project.projectId),
+									eq(projectBot.computerGranted, true),
+									sql`not exists (select 1 from ${connectorGrant} g
+								where g.project_id=${projectBot.projectId} and g.bot_id=${projectBot.botId}
+								and g.connector_id=${connected.connector.id} and g.address_revision=${connected.connector.addressRevision})`,
+								),
+							)
+							.limit(1),
+					);
+					if (ungranted) return undefined;
 					return {
 						revision: `${connected.connector.id}/${connected.connector.configurationRevision}`,
 						load: connected

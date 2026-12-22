@@ -25,6 +25,7 @@ import { removeProvider } from "./remove-provider.ts";
 import { removeWorkspaceHost } from "./remove-workspace-host.ts";
 import { requestHost } from "./request-host.ts";
 import { resetComputer } from "./reset-computer.ts";
+import { setBotAccess } from "./set-bot-access.ts";
 import { testProvider } from "./test-provider.ts";
 import { unblockHost } from "./unblock-host.ts";
 import { updateProvider } from "./update-provider.ts";
@@ -57,6 +58,7 @@ export const computersOperations = {
 	"computerProviders.unblockHost": unblockHost,
 	"projectComputer.get": projectComputer,
 	"projectComputer.reset": resetComputer,
+	"projectComputer.setBotAccess": setBotAccess,
 	"projectComputer.upgrade": upgradeComputer,
 	"projectComputer.network": projectNetwork,
 	"projectComputer.addHost": addProjectHost,

@@ -28,6 +28,7 @@ import {
 	connector,
 	membership,
 	projectAllowedHost,
+	projectBot,
 	toolCall,
 	turn,
 } from "@sugabots/core/database/schema";
@@ -81,8 +82,13 @@ describe.skipIf(!process.env.DATABASE_URL)(
 			delivered.length = 0;
 		});
 
-		const setComputerUse = (usesComputer: boolean) =>
-			onDatabase((db) => db.update(bot).set({ usesComputer }).where(eq(bot.id, botId)));
+		const setComputerUse = (usesComputer: boolean, target = projectId) =>
+			onDatabase((db) =>
+				db
+					.update(projectBot)
+					.set({ computerGranted: usesComputer })
+					.where(and(eq(projectBot.botId, botId), eq(projectBot.projectId, target))),
+			);
 
 		const projectHosts = () =>
 			onDatabase((db) =>
@@ -271,7 +277,11 @@ describe.skipIf(!process.env.DATABASE_URL)(
 
 			const manager = await signedIn.member(adminId);
 			if (reason === "computerUseChanged") {
-				await loop.call(manager, "bots.update", { botId, changes: { usesComputer: false } });
+				await loop.call(manager, "projectComputer.setBotAccess", {
+					projectId,
+					botId,
+					granted: false,
+				});
 			} else {
 				await loop.call(manager, "computerProviders.update", {
 					workspace: workspaceId,
@@ -304,6 +314,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 		it("closes a connector upload approval when a manager switches off computer use", async () => {
 			await enableComputers();
 			const connectorId = await seedConnector(workspaceId, projectId, {
+				grantedTo: botId,
 				toolAccess: { upload_file: "ask" },
 			});
 			await onDatabase((db) =>
@@ -341,7 +352,11 @@ describe.skipIf(!process.env.DATABASE_URL)(
 			});
 
 			const manager = await signedIn.member(adminId);
-			await loop.call(manager, "bots.update", { botId, changes: { usesComputer: false } });
+			await loop.call(manager, "projectComputer.setBotAccess", {
+				projectId,
+				botId,
+				granted: false,
+			});
 			const admin = chatsAs(adminId);
 			await expect(
 				admin.decide({ toolCallId: parked.id, decision: "allow_once" }),
@@ -642,6 +657,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				const projectId = await seedProject(workspaceId, {
 					managers: [adminId],
 					leadBotId: botId,
+					computerBots: [botId],
 					members: [editorId],
 				});
 				const started = await chatsAs(editorId).startProjectChat({
@@ -902,7 +918,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				const { turnId, parked } = await parkedCallOf(workflow.executionId);
 
 				if (change === "computer use is off") {
-					await setComputerUse(false);
+					await setComputerUse(false, asked.projectId);
 				} else if (change === "the host is blocked") {
 					await onDatabase((db) =>
 						db

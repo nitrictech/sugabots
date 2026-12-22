@@ -33,6 +33,7 @@ import { gravatarUrl, memberInitials } from "@/lib/member-avatar.ts";
 import { chooseModelLogo } from "@/lib/model-logo.ts";
 import { modelName } from "@/lib/model-providers.ts";
 import { formatCount } from "@/lib/name-list.ts";
+import { useProjectComputer, useProjectComputerActions } from "@/lib/project-computer.ts";
 import { resourceProjectId } from "@/lib/resource-owner.tsx";
 import { useWebAccess } from "@/lib/search-provider.ts";
 import { useSession } from "@/lib/session.ts";
@@ -574,6 +575,11 @@ function BuiltInTools({
 }) {
 	const webOff = useWebAccess().data?.enabled === false;
 	const computersOff = useComputerAccess().data?.enabled === false;
+	const directId = bot.defaultProjectId ?? "";
+	const canGrant = !!directId && bot.permissions.resources.manageComputer;
+	const computer = useProjectComputer(directId, canGrant && !computersOff);
+	const { setBotAccess } = useProjectComputerActions(directId);
+	const granted = computer.data?.grantedBotIds?.includes(bot.id) ?? false;
 	const disabledTools = bot.disabledTools ?? [];
 	const isOn = (keys: readonly BuiltInToolKey[]) =>
 		keys.some((key) => !disabledTools.includes(key));
@@ -588,27 +594,37 @@ function BuiltInTools({
 		<SettingsGroup
 			label="Built-in tools"
 			action={
-				bot.usesComputer &&
+				canGrant &&
 				!computersOff && (
 					<Link
 						{...botComputerLink(bot)}
 						className={buttonVariants({ variant: "link", size: "xs" })}
 					>
-						Its computer <ArrowUpRight aria-hidden />
+						Direct chat computer <ArrowUpRight aria-hidden />
 					</Link>
 				)
 			}
 		>
 			<ToolRow
 				label="Computer"
-				sub="Run commands, browse and edit files on a computer of its own"
-				on={bot.usesComputer === true && !computersOff}
-				canChange={canChange}
-				offReason={computersOff ? `Computers are off for ${workspaceName}` : undefined}
-				onChange={(next) => save({ usesComputer: next }).catch(() => {})}
+				sub="Allow this bot to use the computer in your direct chats. Each project has separate access."
+				on={granted && !computersOff}
+				canChange={canGrant || computersOff}
+				offReason={
+					computersOff
+						? `Computers are off for ${workspaceName}`
+						: !directId
+							? "Open a direct chat to choose computer access."
+							: computer.isPending || setBotAccess.isPending
+								? "Checking computer access…"
+								: computer.error
+									? "Computer access is unavailable."
+									: undefined
+				}
+				onChange={(granted) => setBotAccess.mutate({ botId: bot.id, granted })}
 			/>
 			{/* How it uses its computer's browser, so only while it has one. */}
-			{bot.usesComputer && !computersOff && (
+			{granted && !computersOff && (
 				<ToolRow
 					label="Natural browsing"
 					sub="Show a cursor, scroll smoothly and type at a typing pace, so members watching can follow along. Slower."

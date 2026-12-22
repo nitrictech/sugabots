@@ -480,7 +480,7 @@ export const OwnEmptyBesideBotsOwn = meta.story({
 			within(own).getByText(`Let ${revenue.name}'s bots use GitHub, Linear, Notion and more.`),
 		).toBeVisible();
 		await expect(canvas.getByRole("link", { name: "Add connector" })).toBeVisible();
-		const botsOwn = await canvas.findByRole("region", { name: "Its bots' own" });
+		const botsOwn = await canvas.findByRole("region", { name: "Bot access" });
 		await expect(within(botsOwn).getByRole("button", { name: /Growth Desk/ })).toBeVisible();
 	},
 });

@@ -1,5 +1,5 @@
 import { ActionForbidden, ResourceHidden } from "@sugabots/contracts/errors/proofs";
-import { and, eq, ne, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { query } from "../database/database.ts";
 import { connector, project, projectBot } from "../database/schema.ts";
@@ -89,15 +89,16 @@ export const proveRestrictableConnector = <P, J, K>(
 
 export const proveCanSetProjectBotConnector = <P, J, K>(
 	reach: ReachesProject<P, J>,
+	botId: string,
 	connectorId: Named<K, string>,
 ) =>
 	Effect.gen(function* () {
 		const id = connectorId.value;
 		if (!isUuid(id)) return yield* hidden;
-		if (reach.facts.personalMemberId || !memberManagingBotConnectors(reach.as, reach.facts)) {
+		if (!memberManagingBotConnectors(reach.as, reach.facts)) {
 			return yield* new ActionForbidden({ proof: "CanSetProjectBotConnector" });
 		}
-		const own = sql`(select ${project.defaultOfBotId} from ${project} where ${project.id} = ${connector.projectId} and ${project.personalMemberId} is null)`;
+		if (!isUuid(botId)) return yield* hidden;
 		const [found] = yield* query((db) =>
 			db
 				.select({ bot: projectBot.botId })
@@ -107,14 +108,14 @@ export const proveCanSetProjectBotConnector = <P, J, K>(
 					and(
 						eq(projectBot.projectId, reach.project.value),
 						eq(projectBot.workspaceId, connector.workspaceId),
-						sql`${projectBot.botId} = ${own}`,
+						eq(projectBot.botId, botId),
 					),
 				)
 				.where(
 					and(
 						eq(connector.id, id),
 						eq(connector.workspaceId, reach.workspace),
-						ne(connector.projectId, reach.project.value),
+						eq(connector.projectId, reach.project.value),
 					),
 				)
 				.limit(1),

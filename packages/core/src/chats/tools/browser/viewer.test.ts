@@ -53,6 +53,7 @@ describe("desktop reach against Postgres", () => {
 		const projectId = await seedProject(workspaceId, {
 			leadBotId: lead.id,
 			bots: [participant.id],
+			computerBots: [participant.id],
 			managers: [memberId],
 		});
 		const chatId = await seedProjectChat(workspaceId, projectId, memberId);

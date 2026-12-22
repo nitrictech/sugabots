@@ -19,10 +19,10 @@ import { isUniqueViolation } from "../../database/errors.ts";
 import {
 	type ConnectorRow,
 	connector,
+	connectorGrant,
 	type GitHubConnectorRepository,
 	type GitHubConnectorSettings,
 	projectBot,
-	projectBotConnector,
 	type ToolAccess,
 } from "../../database/schema.ts";
 import type { UserSession } from "../../principal.ts";
@@ -130,13 +130,7 @@ export interface Interface {
 		projectId: string,
 		connectorId: string,
 	) => Effect.Effect<boolean>;
-	/**
-	 * Turns the bot `botId`'s own connector `connectorId` on in the project
-	 * `projectId` for the address numbered `addressRevision`,
-	 * failing with `ConnectorAddressChanged` once the connector has another;
-	 * or off. The caller has proved the connector is the bot's and the bot is
-	 * in the project.
-	 */
+	/** Grant one local placement access at the reviewed address revision, or revoke it. */
 	readonly setOnInProject: (input: {
 		readonly workspaceId: string;
 		readonly projectId: string;
@@ -622,18 +616,25 @@ export const make = Effect.gen(function* () {
 							db
 								.select({ addressRevision: connector.addressRevision })
 								.from(connector)
-								.where(and(eq(connector.id, connectorId), eq(connector.workspaceId, workspaceId)))
+								.where(
+									and(
+										eq(connector.id, connectorId),
+										eq(connector.projectId, projectId),
+										eq(connector.workspaceId, workspaceId),
+									),
+								)
 								.for("share"),
 						);
 						if (!current) return;
 						if (!on) {
 							yield* query((db) =>
 								db
-									.delete(projectBotConnector)
+									.delete(connectorGrant)
 									.where(
 										and(
-											eq(projectBotConnector.projectId, projectId),
-											eq(projectBotConnector.connectorId, connectorId),
+											eq(connectorGrant.projectId, projectId),
+											eq(connectorGrant.botId, botId),
+											eq(connectorGrant.connectorId, connectorId),
 										),
 									),
 							);
@@ -652,10 +653,14 @@ export const make = Effect.gen(function* () {
 						const turnedOn = { botId, addressRevision };
 						yield* query((db) =>
 							db
-								.insert(projectBotConnector)
-								.values({ workspaceId, projectId, connectorId, ...turnedOn })
+								.insert(connectorGrant)
+								.values({ projectId, connectorId, ...turnedOn })
 								.onConflictDoUpdate({
-									target: [projectBotConnector.projectId, projectBotConnector.connectorId],
+									target: [
+										connectorGrant.projectId,
+										connectorGrant.botId,
+										connectorGrant.connectorId,
+									],
 									set: turnedOn,
 								}),
 						);

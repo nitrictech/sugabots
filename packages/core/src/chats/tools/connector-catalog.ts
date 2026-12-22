@@ -442,14 +442,11 @@ export function from({
 				);
 				return (yield* recordListing(reach.workspace, target, listing)) === reach.revision;
 			}),
-		forTurn: (workspaceId, { projectId, ownProjectId }, turn, sessions = connectorSessions()) =>
+		forTurn: (workspaceId, { projectId }, turn, sessions = connectorSessions()) =>
 			Effect.gen(function* () {
 				if (projectId === null) return offerNothing();
-				const projectIds =
-					ownProjectId === null || ownProjectId === projectId
-						? [projectId]
-						: [projectId, ownProjectId];
-				const fromProjectAndBot = projectIds.length > 1;
+				const projectIds = [projectId];
+				const fromProjectAndBot = false;
 				const {
 					reached,
 					expired: signInExpired,

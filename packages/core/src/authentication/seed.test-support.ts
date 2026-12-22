@@ -28,6 +28,7 @@ import {
 	computer,
 	computerProvider,
 	connector,
+	connectorGrant,
 	file,
 	invitation,
 	membership,
@@ -35,6 +36,7 @@ import {
 	modelProvider,
 	placedChat,
 	project,
+	projectBot,
 	projectBotConnector,
 	projectChat,
 	providerModel,
@@ -156,6 +158,13 @@ export async function seedBot(
 	const [owned] = await onDatabase((db) =>
 		db.select({ id: project.id }).from(project).where(eq(project.defaultOfBotId, row.id)),
 	);
+	if (fields.usesComputer && owned)
+		await onDatabase((db) =>
+			db
+				.update(projectBot)
+				.set({ computerGranted: true })
+				.where(eq(projectBot.projectId, owned.id)),
+		);
 	return { id: row.id, defaultProject: owned?.id ?? "" };
 }
 
@@ -167,6 +176,7 @@ export async function seedProject(
 	workspaceId: string,
 	fields: {
 		readonly leadBotId: string;
+		readonly computerBots?: readonly string[];
 		readonly managers?: readonly string[];
 		readonly members?: readonly string[];
 		readonly bots?: readonly string[];
@@ -183,6 +193,13 @@ export async function seedProject(
 			visibility: fields.visibility ?? "private",
 		}),
 	);
+	for (const botId of fields.computerBots ?? [])
+		await onDatabase((db) =>
+			db
+				.update(projectBot)
+				.set({ computerGranted: true })
+				.where(and(eq(projectBot.projectId, row.id), eq(projectBot.botId, botId))),
+		);
 	return row.id;
 }
 
@@ -434,6 +451,7 @@ export async function seedConnector(
 	projectId: string,
 	fields: {
 		readonly tools?: readonly ConnectorTool[];
+		readonly grantedTo?: string;
 		readonly toolAccess?: ToolAccess;
 		readonly github?: { readonly appCredentialEncrypted: string };
 	} = {},
@@ -465,9 +483,16 @@ export async function seedConnector(
 						appCredentialEncrypted: fields.github.appCredentialEncrypted,
 					}),
 				})
-				.returning({ id: connector.id }),
+				.returning({ id: connector.id, addressRevision: connector.addressRevision }),
 		),
 	);
+	const botId = fields.grantedTo;
+	if (botId)
+		await onDatabase((db) =>
+			db
+				.insert(connectorGrant)
+				.values({ projectId, botId, connectorId: row.id, addressRevision: row.addressRevision }),
+		);
 	return row.id;
 }
 

@@ -31,13 +31,13 @@ export type OwnerPageName = (typeof OWNER_PAGE_NAMES)[number];
  * The owner's own pages the viewer may open, in the order they are listed:
  * its files and automations, then, for whoever may open its settings, its
  * computers while the workspace has them and the owner uses one, its
- * connectors and its settings. A project's bots all use its computer.
+ * connectors and its settings. Project Managers choose which bots may use the computer.
  */
 export function ownerPages(
 	owner: ResourceOwner,
 	{ computersOn }: { computersOn: boolean },
 ): OwnerPageEntry[] {
-	const usesComputer = computersOn && ("bot" in owner ? owner.bot.usesComputer : true);
+	const usesComputer = computersOn && ("project" in owner || !!owner.bot.defaultProjectId);
 	return [
 		{ to: { page: "files" }, label: "Files", icon: Folder },
 		{ to: { page: "automations" }, label: "Automations", icon: Zap },

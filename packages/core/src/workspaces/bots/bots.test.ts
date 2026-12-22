@@ -257,7 +257,7 @@ describe.skipIf(!process.env.DATABASE_URL)("administering bots", () => {
 		return editor.id;
 	};
 
-	it("requires management rights to enable computer use on the bot", async () => {
+	it("requires management rights and never treats the legacy computer flag as a grant", async () => {
 		const asEditor = botsAs(await anEditor());
 		const admins = await administration.create({
 			workspace: workspaceId,
@@ -271,7 +271,7 @@ describe.skipIf(!process.env.DATABASE_URL)("administering bots", () => {
 			workspace: workspaceId,
 			bot: { name: "Scout", model: OFFERED, usesComputer: true },
 		});
-		expect(own.usesComputer).toBe(true);
+		expect(own.usesComputer).toBe(false);
 		expect(
 			(await asEditor.update({ botId: own.id, changes: { usesComputer: false } })).usesComputer,
 		).toBe(false);

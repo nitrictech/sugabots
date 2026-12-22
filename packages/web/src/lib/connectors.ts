@@ -78,10 +78,12 @@ export function useSetProjectBotConnectorOn(projectId: string) {
 	const queryClient = useQueryClient();
 	return useMutation({
 		mutationFn: ({
+			botId,
 			connectorId,
 			on,
 			addressRevision,
 		}: {
+			botId: string;
 			connectorId: string;
 			on: boolean;
 			addressRevision: number;
@@ -89,12 +91,12 @@ export function useSetProjectBotConnectorOn(projectId: string) {
 			Effect.runPromise(
 				client.api.connectors.setOnInProject({
 					params: { projectId, connectorId },
-					payload: { on, addressRevision },
+					payload: { botId, on, addressRevision },
 				}),
 			),
 		onSuccess: (changed) =>
 			queryClient.setQueryData<ProjectBotConnector[]>(projectBotConnectorsKey(projectId), (rows) =>
-				rows?.map((row) => (row.id === changed.id ? changed : row)),
+				rows?.map((row) => (row.id === changed.id && row.botId === changed.botId ? changed : row)),
 			),
 		onError: () => queryClient.invalidateQueries({ queryKey: projectBotConnectorsKey(projectId) }),
 	});

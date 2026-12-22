@@ -1160,6 +1160,7 @@ function pendingCallsApprovedBy(
 		.select({
 			id: toolCall.id,
 			turnId: toolCall.turnId,
+			writeOrDelete: toolCall.writeOrDelete,
 			tool: toolCall.tool,
 			approvalComputerProjectId: toolCall.approvalComputerProjectId,
 		})

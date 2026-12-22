@@ -5,7 +5,7 @@ import { seedBot } from "../../authentication/seed.test-support.ts";
 import { TurnAuthentication } from "../../authentication/turn.ts";
 import { query } from "../../database/database.ts";
 import { EventBus } from "../../database/events/bus.ts";
-import { connector } from "../../database/schema.ts";
+import { connector, connectorGrant } from "../../database/schema.ts";
 import { onDatabase, runOnPostgres, type TestInfrastructure } from "../../database/testing.ts";
 import { createWorkspaceFixture } from "../../database/workspace.test-support.ts";
 import type { AsMember } from "../../operations/chats/testing.ts";
@@ -341,5 +341,10 @@ export async function aChatWithConnectorAwaitingReply(
 			.returning({ id: connector.id }),
 	);
 	if (!connected) throw new Error("fixture");
+	await onDatabase((db) =>
+		db
+			.insert(connectorGrant)
+			.values({ projectId, botId, connectorId: connected.id, addressRevision: 1 }),
+	);
 	return { ...chat, connectorId: connected.id };
 }

@@ -409,6 +409,15 @@ export const computersContracts = {
 				"How a computer stands is for the members looking after it; a bot works on its computer through its computer tools, which start or wake it as needed.",
 		},
 	}),
+	"projectComputer.setBotAccess": OperationContract.make("projectComputer.setBotAccess", {
+		description: "Choose whether one bot in this project may use its computer.",
+		input: Schema.Struct({ projectId: uuidSchema, botId: uuidSchema, granted: Schema.Boolean }),
+		output: projectComputerSchema,
+		errors: refusals,
+		changes: true,
+		http: { kind: "offered", method: "POST", path: "/projects/:projectId/computer/bot-access" },
+		botLoop: { kind: "heldBack", reason: "Members choose computer access in project settings." },
+	}),
 	"projectComputer.reset": OperationContract.make("projectComputer.reset", {
 		description:
 			"Destroy a project's computer and forget it, so its next use makes a new one. Refused while a bot uses it.",

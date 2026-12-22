@@ -2,7 +2,7 @@ export * as TurnExecution from "./execution.ts";
 
 import { helpersAskedBy, type Message, type Participant } from "@sugabots/contracts";
 import { UserText, userText } from "@sugabots/errors";
-import { eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 import {
 	type Database,
@@ -12,7 +12,7 @@ import {
 	type Transaction,
 	transaction,
 } from "../../database/database.ts";
-import { automationRun, chatCompaction, message, turn } from "../../database/schema.ts";
+import { automationRun, chatCompaction, message, projectBot, turn } from "../../database/schema.ts";
 import { modelAcceptsImages } from "../../providers/model-providers/model-provider-reads.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { STARTER_BOT_INSTRUCTIONS } from "../../workspaces/bots/starter-bot-instructions.ts";
@@ -156,6 +156,19 @@ export const make = Effect.gen(function* () {
 					),
 				historyLimitTokens(windowTokens),
 			);
+			const [placement] = loaded.projectId
+				? yield* query((db) =>
+						db
+							.select({ granted: projectBot.computerGranted })
+							.from(projectBot)
+							.where(
+								and(
+									eq(projectBot.projectId, loaded.projectId ?? ""),
+									eq(projectBot.botId, speaker.id),
+								),
+							),
+					)
+				: [];
 			const context: TurnContext = {
 				chat: {
 					id: loaded.id,
@@ -175,7 +188,7 @@ export const make = Effect.gen(function* () {
 					assistantOf: speaker.assistantOf,
 					visibility: speaker.visibility,
 					disabledTools: speaker.disabledTools,
-					usesComputer: speaker.usesComputer,
+					usesComputer: placement?.granted ?? false,
 					naturalBrowsing: speaker.naturalBrowsing,
 					color: speaker.color,
 					defaultProjectId:

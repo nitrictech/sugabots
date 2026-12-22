@@ -30,6 +30,7 @@ import {
 	bot,
 	chat,
 	connector,
+	connectorGrant,
 	membership,
 	message,
 	placedChat,
@@ -1741,7 +1742,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 			expect(undecided).toMatchObject({ approvalStatus: "pending", decidedById: null });
 		});
 
-		it("lets the default bot's creator and admins decide what a project's run asks, and no other editor or viewer", async () => {
+		it("lets project members approve writes until their role stops allowing changes", async () => {
 			// The default bot is an editor's, and both editors are in the project members made.
 			const creator = await somebody("editor");
 			const otherEditor = await somebody("editor");
@@ -1801,12 +1802,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 
 			expect(await seenBy(creator)).toEqual(deciding);
 			expect(await seenBy(memberId)).toEqual(deciding);
-			expect(await seenBy(otherEditor)).toEqual(notDeciding);
-			await expect(approvalsAs(otherEditor).decide(decision)).rejects.toMatchObject({
-				_tag: "ActionForbidden",
-			});
-
-			// A viewer manages no bot, the one they made included.
+			expect(await seenBy(otherEditor)).toEqual(deciding);
 			await roleOf(creator, "viewer");
 			expect(await seenBy(creator)).toEqual(notDeciding);
 			await expect(approvalsAs(creator).decide(decision)).rejects.toMatchObject({
@@ -1822,7 +1818,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 		});
 
 		it("decides a run's approval once whoever holds its turn's row lets go, as settling does", async () => {
-			const automation = await anAutomationWithARun();
+			const automation = await startPrivateRun(memberId);
 			const { prepared, pending } = await startAndParkRun(automation.automationId);
 			const holding = holdTransaction(
 				query((db) => db.select().from(turn).where(eq(turn.id, prepared.turnId)).for("update")),
@@ -1872,6 +1868,14 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 				.returning({ id: connector.id }),
 		);
 		if (!connected) throw new Error("Could not create the connector");
+		await onDatabase((db) =>
+			db.insert(connectorGrant).values({
+				projectId: prepared.context.projectId ?? "",
+				botId: prepared.context.bot.id,
+				connectorId: connected.id,
+				addressRevision: 1,
+			}),
+		);
 		const parked = await drive(
 			parkTurn(prepared, [
 				{

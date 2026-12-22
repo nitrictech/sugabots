@@ -1140,6 +1140,7 @@
 			},
 			"query": {},
 			"body": {
+				"botId": "uuid",
 				"on": "boolean",
 				"addressRevision": "optional integer | null"
 			},
@@ -2023,6 +2024,25 @@
 				"ClaimLost": 409,
 				"ComputerInUse": 409,
 				"ComputerUnavailable": 409,
+				"ResourceHidden": 404
+			}
+		},
+		"projectComputer.setBotAccess": {
+			"route": "POST /projects/:projectId/computer/bot-access",
+			"answers": [
+				200
+			],
+			"params": {
+				"projectId": "uuid"
+			},
+			"query": {},
+			"body": {
+				"botId": "uuid",
+				"granted": "boolean"
+			},
+			"errors": {
+				"ActionForbidden": 403,
+				"BotCannotReach": 403,
 				"ResourceHidden": 404
 			}
 		},

@@ -384,3 +384,23 @@ export const gitHubUninstall = pgTable(
 	},
 	(table) => [index("github_uninstall_due_idx").on(table.nextAttemptAt, table.id)],
 );
+
+export const connectorGrant = pgTable(
+	"connector_grant",
+	{
+		projectId: uuid("project_id").notNull(),
+		botId: uuid("bot_id").notNull(),
+		connectorId: uuid("connector_id")
+			.notNull()
+			.references(() => connector.id, { onDelete: "cascade" }),
+		addressRevision: integer("address_revision").notNull(),
+	},
+	(table) => [
+		compositePrimaryKey({ columns: [table.projectId, table.botId, table.connectorId] }),
+		foreignKey({
+			columns: [table.projectId, table.botId],
+			foreignColumns: [projectBot.projectId, projectBot.botId],
+			name: "connector_grant_placement_fkey",
+		}).onDelete("cascade"),
+	],
+);

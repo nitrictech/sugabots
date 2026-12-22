@@ -148,8 +148,7 @@ export const connectorsContracts = {
 		},
 	}),
 	"connectors.listProjectBots": OperationContract.make("connectors.listProjectBots", {
-		description:
-			"List the own connectors of the bots in a project, each with whether it is on in the project.",
+		description: "List which bots may use each project connector.",
 		input: aProject,
 		output: Schema.Array(projectBotConnectorSchema),
 		errors: refusals,
@@ -159,10 +158,11 @@ export const connectorsContracts = {
 	}),
 	"connectors.setOnInProject": OperationContract.make("connectors.setOnInProject", {
 		description:
-			"Only a project Manager who is also the workspace owner or an admin can switch a bot's own connector on or off here. If its address has changed since they saw it, they must review the new address before turning it on. While it is on, the bot can use it for members who can talk to it here, subject to their role and the tool's access setting.",
+			"Project Managers choose which bots may use each local connector. If its address has changed since they saw it, they must review the new address before turning it on. While it is on, the bot can use it for members who can talk to it here, subject to their role and the tool's access setting.",
 		input: Schema.Struct({
 			projectId: uuidSchema,
 			connectorId: uuidSchema,
+			botId: uuidSchema,
 			on: Schema.Boolean,
 			/** The connector's address revision as the manager saw it; turning it off goes ahead regardless. */
 			addressRevision: Schema.optional(Schema.Int),

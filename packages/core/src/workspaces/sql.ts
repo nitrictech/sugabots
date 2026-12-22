@@ -239,9 +239,7 @@ export const project = pgTable(
 			onDelete: "cascade",
 		}),
 		/** The server identity survives leaving and rejoining this workspace. */
-		personalMemberId: uuid("personal_member_id").references(() => user.id, {
-			onDelete: "cascade",
-		}),
+		personalMemberId: uuid("personal_member_id").references(() => user.id),
 		deleting: boolean("deleting").notNull().default(false),
 		createdAt: stamp("created_at"),
 		updatedAt: updatedStamp("updated_at"),
@@ -527,11 +525,27 @@ export const projectBotChange = pgTable("project_bot_change", {
 	createdAt: stamp("created_at"),
 });
 
+/** Immutable cutover record. Project deletion must not erase the audit trail. */
+export const botHistoryUpgrade = pgTable("bot_history_upgrade", {
+	projectId: uuid("project_id").primaryKey(),
+	workspaceId: uuid("workspace_id").notNull(),
+	botId: uuid("bot_id").notNull(),
+	visibility: text("visibility").notNull(),
+	managerId: uuid("manager_id"),
+	personalMemberId: uuid("personal_member_id"),
+	readerIds: uuid("reader_ids").array().notNull(),
+	detachedProjectIds: uuid("detached_project_ids").array().notNull(),
+	pausedAutomationIds: uuid("paused_automation_ids").array().notNull(),
+	operator: text("operator").notNull().default(sql`session_user`),
+	createdAt: stamp("created_at"),
+});
+
 /** A bot in a project. */
 export const projectBot = pgTable(
 	"project_bot",
 	{
 		workspaceId: uuid("workspace_id").notNull(),
+		computerGranted: boolean("computer_granted").notNull().default(false),
 		projectId: uuid("project_id").notNull(),
 		botId: uuid("bot_id").notNull(),
 		createdAt: stamp("created_at"),
@@ -576,3 +590,16 @@ export const pinnedBot = pgTable(
 		index("pinned_bot_bot_id_idx").on(table.botId),
 	],
 );
+
+/** IDs retained for Managers reconnecting legacy automations. No credentials or trigger payloads. */
+export const connectorReconnection = pgTable("connector_reconnection", {
+	id: primaryKey(),
+	workspaceId: uuid("workspace_id").notNull(),
+	projectId: uuid("project_id").notNull(),
+	sourceProjectId: uuid("source_project_id"),
+	connectorId: uuid("connector_id"),
+	botId: uuid("bot_id"),
+	triggerId: uuid("trigger_id"),
+	pausedAutomationIds: uuid("paused_automation_ids").array().notNull(),
+	createdAt: stamp("created_at"),
+});

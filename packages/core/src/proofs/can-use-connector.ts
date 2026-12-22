@@ -10,9 +10,9 @@ import { type Executor, query } from "../database/database.ts";
 import {
 	type ConnectorRow,
 	connector,
+	connectorGrant,
 	placedChat,
 	project,
-	projectBotConnector,
 	turn,
 } from "../database/schema.ts";
 import { isUuid } from "../ids/ids.ts";
@@ -81,6 +81,13 @@ const connectorToolSettings = {
 	toolAccess: connector.toolAccess,
 };
 
+/** The executing bot, chat and connector must all belong to this placement. */
+function grantedHere(botId: string | import("drizzle-orm").SQLWrapper) {
+	return sql<boolean>`${placedChat.projectId} = ${connector.projectId} and exists (
+ select 1 from ${connectorGrant} g where g.project_id=${connector.projectId}
+ and g.bot_id=${botId} and g.connector_id=${connector.id} and g.address_revision=${connector.addressRevision})`;
+}
+
 function enabledConnectorRows(db: Executor, acting: Principal, selected: SQL | undefined) {
 	const turn =
 		acting._tag === "BotForAsker" || acting._tag === "AutomationRun" ? acting : undefined;
@@ -92,25 +99,11 @@ function enabledConnectorRows(db: Executor, acting: Principal, selected: SQL | u
 			configurationRevision: connector.configurationRevision,
 			handle: connector.handle,
 			...connectorToolSettings,
-			workingProjectId: sql<string | null>`case
-				when ${placedChat.projectId} = ${connector.projectId} or ${projectBotConnector.connectorId} is not null
-				then ${placedChat.projectId}
-			end`,
+			workingProjectId: placedChat.projectId,
 		})
 		.from(connector)
 		.leftJoin(placedChat, turn ? eq(placedChat.id, turn.chat) : sql`false`)
-		.leftJoin(
-			projectBotConnector,
-			turn
-				? and(
-						eq(projectBotConnector.projectId, placedChat.projectId),
-						eq(projectBotConnector.connectorId, connector.id),
-						eq(projectBotConnector.botId, turn.bot),
-						eq(projectBotConnector.addressRevision, connector.addressRevision),
-					)
-				: sql`false`,
-		)
-		.where(and(eq(connector.enabled, true), selected));
+		.where(and(eq(connector.enabled, true), selected, turn ? grantedHere(turn.bot) : undefined));
 }
 
 type ConnectorApprovalAccess = Exclude<ConnectorAccess, "off"> | null;
@@ -144,21 +137,11 @@ export const checkConnectorCallSettings = (
 					...connectorToolSettings,
 					enabled: connector.enabled,
 					revision: connector.configurationRevision,
-					onInChatProject: sql<boolean>`(${connector.projectId} = ${placedChat.projectId}
-						or ${projectBotConnector.connectorId} is not null)`,
+					onInChatProject: grantedHere(turn.botId),
 				})
 				.from(turn)
 				.innerJoin(placedChat, eq(placedChat.id, turn.chatId))
 				.innerJoin(connector, eq(connector.workspaceId, placedChat.workspaceId))
-				.leftJoin(
-					projectBotConnector,
-					and(
-						eq(projectBotConnector.projectId, placedChat.projectId),
-						eq(projectBotConnector.connectorId, connector.id),
-						eq(projectBotConnector.botId, turn.botId),
-						eq(projectBotConnector.addressRevision, connector.addressRevision),
-					),
-				)
 				.where(and(eq(turn.id, call.turnId), eq(connector.id, call.connectorId)))
 				.limit(1),
 		);

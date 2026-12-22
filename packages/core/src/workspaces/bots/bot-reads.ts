@@ -16,6 +16,7 @@ import {
 import type { Actor } from "../../authorization/permissions.ts";
 import { query } from "../../database/database.ts";
 import { bot, botManager, projectBot, user } from "../../database/schema.ts";
+import { outerColumn } from "../../database/sql.ts";
 import {
 	botAddressFor,
 	creatorOf,
@@ -61,7 +62,7 @@ export const visibleMemberFacingBots = (workspaceId: string, actor: Actor) =>
 export const projectBots = (projectId: string, actor: Actor) =>
 	query((db) =>
 		db
-			.select(shownColumns(actor))
+			.select({ ...shownColumns(actor), computerGranted: projectBot.computerGranted })
 			.from(projectBot)
 			.innerJoin(bot, eq(bot.id, projectBot.botId))
 			.where(and(eq(projectBot.projectId, projectId), eq(bot.deleted, false)))
@@ -90,25 +91,31 @@ export const botManagers = (botId: string) =>
 	).pipe(Effect.map((rows): BotManager[] => rows));
 
 /** What a bot is shown with: its row, whether `actor` pinned it, whether they belong to it, its default project and who added it. */
-const shownColumns = (actor: Actor) => ({
-	bot,
-	manages: isBotManager(bot.id, actor.memberId),
-	hasMember: sql<boolean>`case when ${bot.visibility} = 'private' then ${isBotMember(bot.id, actor.memberId)} else false end`,
-	pinned: pinnedBy(bot.id, actor.memberId),
+const shownColumns = (actor: Actor) => {
 	// An admin may still disable a Personal bot's existing tools through its restriction pages.
-	defaultProjectId: administersWorkspace(actor.workspaceRole)
+	const defaultProjectId = administersWorkspace(actor.workspaceRole)
 		? sql<
 				string | null
 			>`case when ${bot.visibility} = 'personal' and ${bot.createdById} is distinct from ${actor.memberId}::uuid
-			then ${defaultProjectIdOf(bot.id)} else ${personalProjectIdOf(bot.id, actor.memberId)} end`
-		: personalProjectIdOf(bot.id, actor.memberId),
-	createdBy: creatorOf(bot),
-	address: botAddressFor(actor.memberId),
-});
+			then coalesce(${personalProjectIdOf(bot.id, bot.createdById)},${defaultProjectIdOf(bot.id)}) else ${personalProjectIdOf(bot.id, actor.memberId)} end`
+		: personalProjectIdOf(bot.id, actor.memberId);
+	return {
+		bot,
+		defaultProjectId,
+		manages: isBotManager(bot.id, actor.memberId),
+		hasMember: sql<boolean>`case when ${bot.visibility} = 'private' then ${isBotMember(bot.id, actor.memberId)} else false end`,
+		pinned: pinnedBy(bot.id, actor.memberId),
+
+		computerGranted: sql<boolean>`exists (select 1 from ${projectBot} as access where access.project_id=${defaultProjectId} and access.bot_id=${outerColumn(bot.id)} and access.computer_granted)`,
+		createdBy: creatorOf(bot),
+		address: botAddressFor(actor.memberId),
+	};
+};
 
 function shownTo(
 	row: {
 		bot: typeof bot.$inferSelect;
+		computerGranted: boolean;
 		manages: boolean;
 		hasMember: boolean;
 		pinned: boolean;
@@ -124,6 +131,7 @@ function shownTo(
 		toBot(
 			{
 				...shown,
+				usesComputer: row.computerGranted,
 				managerId: row.manages ? actor.memberId : null,
 				privateMemberId: row.hasMember ? actor.memberId : null,
 				defaultProjectId: row.defaultProjectId,

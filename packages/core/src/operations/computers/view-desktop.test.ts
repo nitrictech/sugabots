@@ -243,6 +243,7 @@ describe.skipIf(!process.env.DATABASE_URL)("the desktop viewer, which proves aga
 		const pub = await seedBot(workspace, { createdById: admin, usesComputer: true });
 		const project = await seedProject(workspace, {
 			leadBotId: pub.id,
+			computerBots: [pub.id],
 			managers: [admin],
 			members: [ed, vi],
 		});
@@ -260,14 +261,14 @@ describe.skipIf(!process.env.DATABASE_URL)("the desktop viewer, which proves aga
 		return { workspace, admin, ed, vi, erin, pub, project, chat, provider: provider.id };
 	};
 
-	it("lets whoever reaches the chat watch, and take over where they may change things", async () => {
+	it("permits contributors to control the desktop and refuses viewers even watch access", async () => {
 		const world = await staffed();
 
 		const ed = await view(await signedIn.member(world.ed), world.chat, world.pub.id);
-		const vi = await view(await signedIn.member(world.vi), world.chat, world.pub.id);
-
+		await expect(
+			view(await signedIn.member(world.vi), world.chat, world.pub.id),
+		).rejects.toMatchObject({ _tag: "ActionForbidden" });
 		expect(ed.desktop.control).toBe(true);
-		expect(vi.desktop.control).toBe(false);
 	});
 
 	it("refuses to open for someone who doesn't reach the chat", async () => {
@@ -281,7 +282,7 @@ describe.skipIf(!process.env.DATABASE_URL)("the desktop viewer, which proves aga
 	it("closes once its member stops reaching the chat, and stays open for those who still do", async () => {
 		const world = await staffed();
 		const ed = await view(await signedIn.member(world.ed), world.chat, world.pub.id);
-		const vi = await view(await signedIn.member(world.vi), world.chat, world.pub.id);
+		const vi = await view(await signedIn.member(world.admin), world.chat, world.pub.id);
 
 		const admin = await signedIn.member(world.admin);
 		await call(admin, "projects.removeMember", {
@@ -304,7 +305,7 @@ describe.skipIf(!process.env.DATABASE_URL)("the desktop viewer, which proves aga
 		await seedComputer(world.workspace, assistant.defaultProject);
 		const member = await signedIn.member(world.ed);
 		const leaving = await view(member, world.chat, world.pub.id);
-		const staying = await view(await signedIn.member(world.vi), world.chat, world.pub.id);
+		const staying = await view(await signedIn.member(world.admin), world.chat, world.pub.id);
 
 		await expect(call(member, "workspaces.leave", { workspace: world.workspace })).resolves.toEqual(
 			{
@@ -344,9 +345,10 @@ describe.skipIf(!process.env.DATABASE_URL)("the desktop viewer, which proves aga
 		const world = await staffed();
 		const ed = await view(await signedIn.member(world.ed), world.chat, world.pub.id);
 
-		await call(await signedIn.member(world.admin), "bots.update", {
+		await call(await signedIn.member(world.admin), "projectComputer.setBotAccess", {
+			projectId: world.project,
 			botId: world.pub.id,
-			changes: { usesComputer: false },
+			granted: false,
 		});
 
 		expect(await ed.ends()).toBe(true);
@@ -378,6 +380,11 @@ describe.skipIf(!process.env.DATABASE_URL)("the desktop viewer, which proves aga
 		await onDatabase((db) =>
 			db.insert(chatParticipant).values({ chatId: world.chat, botId: helper.id }),
 		);
+		await call(manager, "projectComputer.setBotAccess", {
+			projectId: world.project,
+			botId: helper.id,
+			granted: true,
+		});
 		const watching = await view(ed, world.chat, helper.id);
 
 		await call(manager, "projects.removeBot", { projectId: world.project, botId: helper.id });

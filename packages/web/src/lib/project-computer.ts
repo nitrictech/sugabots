@@ -5,9 +5,10 @@ import { client } from "@/api.ts";
 /**
  * How the project's computer stands. A bot's computer is its default project's.
  */
-export function useProjectComputer(projectId: string) {
+export function useProjectComputer(projectId: string, enabled = true) {
 	return useQuery({
 		queryKey: ["project-computer", projectId],
+		enabled,
 		queryFn: ({ signal }) =>
 			Effect.runPromise(client.api.projectComputer.get({ params: { projectId } }), { signal }),
 		// Turns and viewers come and go; the panel keeps up without a page reload.
@@ -21,6 +22,17 @@ export function useProjectComputerActions(projectId: string) {
 		onSuccess: (data: unknown) => queryClient.setQueryData(["project-computer", projectId], data),
 	};
 	return {
+		setBotAccess: useMutation({
+			mutationFn: (payload: { botId: string; granted: boolean }) =>
+				Effect.runPromise(
+					client.api.projectComputer.setBotAccess({ params: { projectId }, payload }),
+				),
+			onSuccess: (data) => {
+				settle.onSuccess(data);
+				void queryClient.invalidateQueries({ queryKey: ["bots"] });
+				void queryClient.invalidateQueries({ queryKey: ["project-bots"] });
+			},
+		}),
 		reset: useMutation({
 			mutationFn: () =>
 				Effect.runPromise(client.api.projectComputer.reset({ params: { projectId } })),

@@ -325,10 +325,13 @@ describe("resource proofs", () => {
 				),
 			);
 
-		it("lets a bot use its chat's project's connectors and its own, writing only for an asker who may change things", async () => {
+		it("lets a bot use its chat's project's connectors only with a grant, writing only for an asker who may change things", async () => {
 			const { a } = world;
-			const projects = await seedConnector(a.workspace, a.project, { tools });
-			const pubsOwn = await seedConnector(a.workspace, a.pub.defaultProject, { tools });
+			const projects = await seedConnector(a.workspace, a.project, { tools, grantedTo: a.pub.id });
+			const pubsOwn = await seedConnector(a.workspace, a.pub.defaultProject, {
+				tools,
+				grantedTo: a.pub.id,
+			});
 			const elsewhere = await seedConnector(a.workspace, a.otherProject, { tools });
 			await seedProjectBotConnector(a.workspace, a.project, a.pub.id, pubsOwn);
 			const edsBot = await as.botFor(a.ed, a.pub.id, a.chat);
@@ -336,19 +339,23 @@ describe("resource proofs", () => {
 			const helpersTurn = await as.botFor(a.ed, a.helper.id, a.chat);
 
 			expect(await uses(edsBot, projects, "create_issue")).toBe("ok");
-			expect(await uses(edsBot, pubsOwn, "create_issue")).toBe("ok");
+			expect(await uses(edsBot, pubsOwn, "create_issue")).toBe("ResourceHidden");
 			expect(await uses(edsBot, elsewhere, "list_issues")).toBe("ResourceHidden");
 			expect(await uses(visBot, projects, "list_issues")).toBe("ok");
 			expect(await uses(visBot, projects, "create_issue")).toBe("ActionForbidden");
-			expect(await uses(visBot, pubsOwn, "create_issue")).toBe("ActionForbidden");
+			expect(await uses(visBot, pubsOwn, "create_issue")).toBe("ResourceHidden");
 			expect(await uses(visBot, projects, "a_tool_it_never_listed")).toBe("ActionForbidden");
 			// Pub's own connectors are Pub's, not those of another bot in the chat.
+			expect(await uses(helpersTurn, projects, "list_issues")).toBe("ResourceHidden");
 			expect(await uses(helpersTurn, pubsOwn, "list_issues")).toBe("ResourceHidden");
 		});
 
-		it("keeps a bot's own connector off in another project until it is turned on there, for its address", async () => {
+		it("ignores borrowed links and invalidates local access after address changes", async () => {
 			const { a } = world;
-			const pubsOwn = await seedConnector(a.workspace, a.pub.defaultProject, { tools });
+			const pubsOwn = await seedConnector(a.workspace, a.pub.defaultProject, {
+				tools,
+				grantedTo: a.pub.id,
+			});
 			const inProject = await as.botFor(a.ed, a.pub.id, a.chat);
 			const inOwnChat = await as.botFor(
 				a.ed,
@@ -362,8 +369,8 @@ describe("resource proofs", () => {
 			expect(await uses(run, pubsOwn, "list_issues")).toBe("ResourceHidden");
 
 			await seedProjectBotConnector(a.workspace, a.project, a.pub.id, pubsOwn);
-			expect(await uses(inProject, pubsOwn, "list_issues")).toBe("ok");
-			expect(await uses(run, pubsOwn, "list_issues")).toBe("ok");
+			expect(await uses(inProject, pubsOwn, "list_issues")).toBe("ResourceHidden");
+			expect(await uses(run, pubsOwn, "list_issues")).toBe("ResourceHidden");
 
 			// Sending its data somewhere else, which raises its address revision, turns it off again.
 			await onDatabase((db) =>
@@ -376,10 +383,10 @@ describe("resource proofs", () => {
 					.where(eq(connector.id, pubsOwn)),
 			);
 			expect(await uses(inProject, pubsOwn, "list_issues")).toBe("ResourceHidden");
-			expect(await uses(inOwnChat, pubsOwn, "list_issues")).toBe("ok");
+			expect(await uses(inOwnChat, pubsOwn, "list_issues")).toBe("ResourceHidden");
 		});
 
-		it("lets a private bot use its own connector, turned on in a private project, for that project's members", async () => {
+		it("refuses a private bot's borrowed connector for every project member", async () => {
 			const { a } = world;
 			const privateBot = await seedBot(a.workspace, { createdById: a.ed, visibility: "private" });
 			const project = await seedProject(a.workspace, {
@@ -393,20 +400,23 @@ describe("resource proofs", () => {
 			const quinnsTurn = await as.botFor(a.quinn, privateBot.id, chat);
 			const visTurn = await as.botFor(a.vi, privateBot.id, chat);
 
-			expect(await uses(quinnsTurn, own, "list_issues")).toBe("ok");
-			expect(await uses(quinnsTurn, own, "create_issue")).toBe("ok");
-			expect(await uses(visTurn, own, "list_issues")).toBe("ok");
-			expect(await uses(visTurn, own, "create_issue")).toBe("ActionForbidden");
+			expect(await uses(quinnsTurn, own, "list_issues")).toBe("ResourceHidden");
+			expect(await uses(quinnsTurn, own, "create_issue")).toBe("ResourceHidden");
+			expect(await uses(visTurn, own, "list_issues")).toBe("ResourceHidden");
+			expect(await uses(visTurn, own, "create_issue")).toBe("ResourceHidden");
 		});
 
-		it("lets a run use its project's connectors and its bot's own, and members those they reach", async () => {
+		it("limits a run to local grants and members to connectors they reach", async () => {
 			const { a, b } = world;
-			const projects = await seedConnector(a.workspace, a.project, { tools });
-			const pubsOwn = await seedConnector(a.workspace, a.pub.defaultProject, { tools });
+			const projects = await seedConnector(a.workspace, a.project, { tools, grantedTo: a.pub.id });
+			const pubsOwn = await seedConnector(a.workspace, a.pub.defaultProject, {
+				tools,
+				grantedTo: a.pub.id,
+			});
 			await seedProjectBotConnector(a.workspace, a.project, a.pub.id, pubsOwn);
 			const { principal: run } = await as.run(a.workspace, a.project, a.pub.id);
 			expect(await uses(run, projects, "create_issue")).toBe("ok");
-			expect(await uses(run, pubsOwn, "create_issue")).toBe("ok");
+			expect(await uses(run, pubsOwn, "create_issue")).toBe("ResourceHidden");
 			expect(await uses(await as.member(a.ed), projects, "create_issue")).toBe("ok");
 			expect(await uses(await as.member(a.vi), projects, "create_issue")).toBe("ActionForbidden");
 			expect(await uses(await as.member(a.erin), projects, "list_issues")).toBe("ResourceHidden");

@@ -6,7 +6,6 @@ import {
 	seedMember,
 	seedMessage,
 	seedProject,
-	seedProjectBotConnector,
 	seedProjectChat,
 	seedWorkspace,
 } from "@sugabots/core/authentication/seed.test-support";
@@ -91,13 +90,13 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 		);
 		if (!named) throw new Error("fixture");
 		handle = named.handle;
-		connectorId = await seedConnector(workspaceId, seeded.defaultProject);
+
 		projectId = await seedProject(workspaceId, {
 			managers: [admin],
 			leadBotId: botId,
 			members: [sam, vee],
 		});
-		await seedProjectBotConnector(workspaceId, projectId, botId, connectorId);
+		connectorId = await seedConnector(workspaceId, projectId, { grantedTo: botId });
 		chatId = await seedProjectChat(workspaceId, projectId, sam);
 		delivered.length = 0;
 		afterCommit = undefined;
@@ -1344,9 +1343,9 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 
 			await loop.runTurn(run.chatId, { model });
 
-			// An admin approves a run's calls, so may interrupt its turns; Sam neither.
+			// Both the Manager and Contributor can interrupt this project run.
 			expect(seen.admin).toEqual([{ replyId: expect.any(String), turnId: expect.any(String) }]);
-			expect(seen.sam).toEqual([]);
+			expect(seen.sam).toEqual(seen.admin);
 			expect(readOf(requests[0])).toContain("Summarise the night.");
 			expect(readOf(requests[0])).not.toContain("Sam's aside in the run.");
 		});
