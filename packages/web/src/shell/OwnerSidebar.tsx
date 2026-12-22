@@ -1,10 +1,9 @@
-import { ChevronLeft, SquarePen } from "@nitric/suga-icons";
+import { ChevronLeft, CircleAlert, SquarePen } from "@nitric/suga-icons";
 import { Link } from "@tanstack/react-router";
 import { type ReactElement, type ReactNode, useState } from "react";
 import { useComputerAccess } from "@/lib/computer-providers.ts";
 import { type OwnerPageName, ownerPages, useOwnerProblems } from "@/lib/owner-pages.ts";
 import { ownerLink, ownerName, type ResourceOwner } from "@/lib/resource-owner.tsx";
-import { ProblemMark } from "@/shell/attention-dot.tsx";
 import { OwnerWork, useOwnerWork } from "@/shell/OwnerWork.tsx";
 import {
 	Sidebar,
@@ -19,6 +18,7 @@ import {
 	SidebarSeparator,
 	useSidebar,
 } from "@/ui/primitives/sidebar.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
 
 /** Which of a bot's or project's own pages is open, if one is. */
 export type OwnerSidebarPage = OwnerPageName | undefined;
@@ -58,8 +58,10 @@ export function OwnerSidebar({
 			className="hidden min-w-0 flex-1 md:flex"
 			inert={state === "collapsed"}
 		>
-			<SidebarHeader className="gap-3.5 border-b p-4">
-				<div className="text-base font-medium text-foreground">{name}</div>
+			<SidebarHeader className="m-2 gap-3.5">
+				<Text size="base" weight="medium" tone="foreground" className="wrap-anywhere">
+					{name}
+				</Text>
 				<SidebarInput
 					type="search"
 					aria-label={`Search ${name}'s chats`}
@@ -71,6 +73,7 @@ export function OwnerSidebar({
 					}}
 				/>
 			</SidebarHeader>
+			<SidebarSeparator />
 			<SidebarContent>
 				<SidebarGroup>
 					<SidebarGroupContent>
@@ -106,13 +109,7 @@ export function OwnerSidebar({
 					</SidebarGroupContent>
 				</SidebarGroup>
 				<SidebarSeparator />
-				<OwnerWork
-					owner={owner}
-					work={work}
-					selectedChatId={selectedChatId}
-					search={search}
-					className="px-2 pt-2 pb-3"
-				/>
+				<OwnerWork owner={owner} work={work} selectedChatId={selectedChatId} search={search} />
 			</SidebarContent>
 		</Sidebar>
 	);
@@ -138,14 +135,15 @@ function PageItem({
 				isActive={selected}
 				aria-current={selected ? "page" : undefined}
 				aria-description={problem}
+				tooltip={problem ? { children: problem, hidden: false } : undefined}
 				render={link}
 			>
 				{icon}
 				<span>{label}</span>
 				{problem && (
-					<span aria-hidden className="ml-auto flex shrink-0">
-						<ProblemMark label={problem} />
-					</span>
+					<Text aria-hidden tone="destructive" className="ms-auto flex shrink-0">
+						<CircleAlert />
+					</Text>
 				)}
 			</SidebarMenuButton>
 		</SidebarMenuItem>

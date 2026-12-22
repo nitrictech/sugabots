@@ -1,6 +1,6 @@
 import type { ListedRun, ProjectChat, Run } from "@sugabots/contracts";
 import { listedChat } from "@sugabots/contracts/testing";
-import { HttpResponse, http } from "msw";
+import { delay, HttpResponse, http } from "msw";
 import { expect, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
 import { growthDesk } from "@/shell/story-fixtures.test-support.ts";
@@ -69,6 +69,16 @@ export const Sorted = meta.story({
 	play: async ({ canvas, userEvent }) => {
 		const waiting = await canvas.findByRole("link", { name: /^Send the Northwind quote/ });
 		await expect(waiting).toHaveTextContent(/Needs you to approve/);
+		const needsYou = within(waiting).getByText("Needs you");
+		await userEvent.hover(waiting);
+		await expect(needsYou).toBeVisible();
+		await userEvent.unhover(waiting);
+		waiting.focus();
+		await userEvent.tab();
+		await expect(
+			canvas.getByRole("button", { name: `Resolve: ${approvalWaiting.title}` }),
+		).toHaveFocus();
+		await expect(needsYou).toBeVisible();
 		await expect(
 			canvas.getByRole("link", { name: new RegExp(`^${pricing.title}`) }),
 		).toBeInTheDocument();
@@ -82,6 +92,47 @@ export const Sorted = meta.story({
 		await expect(report.getBoundingClientRect().bottom).toBeLessThanOrEqual(
 			pages.getBoundingClientRect().top,
 		);
+	},
+});
+
+/** Search reveals every match, including resolved chats, and clearing it restores the folded list. */
+export const MoreChats = meta.story({
+	globals: { viewport: { value: "desktop", isRotated: false } },
+	beforeEach({ msw }) {
+		const open = Array.from({ length: 9 }, (_, index) =>
+			listedChat({
+				...pricing,
+				id: `0199a3a0-0000-7000-8000-00000000e10${index}`,
+				title: `Refund request ${index + 1}`,
+			}),
+		);
+		msw.use(
+			http.get(chatsOfGrowthDesk, () =>
+				HttpResponse.json({
+					chats: [...open, listedChat(resolvedChat)],
+					automations: [],
+					runs: [],
+				}),
+			),
+			...appHandlers(),
+		);
+	},
+	play: async ({ canvas, userEvent }) => {
+		const chats = within(await canvas.findByRole("region", { name: "Chats" }));
+		const toggle = chats.getByRole("button", { name: /^Chats/ });
+		await expect(chats.getAllByRole("link")).toHaveLength(8);
+		await userEvent.click(chats.getByRole("button", { name: "Show 1 more" }));
+		await expect(chats.getAllByRole("link")).toHaveLength(9);
+		await userEvent.click(chats.getByRole("button", { name: "Show fewer" }));
+		await userEvent.click(toggle);
+		const search = canvas.getByRole("searchbox", { name: `Search ${growthDesk.name}'s chats` });
+		await userEvent.type(search, "refund");
+		await expect(chats.getAllByRole("link")).toHaveLength(9);
+		await expect(canvas.getByRole("link", { name: /^March refund report/ })).toBeVisible();
+		await userEvent.keyboard("{Escape}");
+		await expect(toggle).toHaveAttribute("aria-expanded", "false");
+		await userEvent.click(toggle);
+		await expect(chats.getAllByRole("link")).toHaveLength(8);
 	},
 });
 
@@ -115,12 +166,8 @@ function runOf(
 }
 
 /**
- * Runs lists each open run on one line under its automation's name: a run that
- * succeeded shows only when, and one still running or that failed says so in
- * its time's place. A run whose chat mentions the viewer says Needs you
- * there instead, and one holding messages they haven't read is bold. Each
- * offers Resolve, and a resolved run is folded away with the resolved chats,
- * offering Reopen.
+ * Open runs show the time, outcome or Needs you below the automation name.
+ * Unread names are bold. Resolved runs fold away alongside resolved chats.
  */
 export const Runs = meta.story({
 	beforeEach({ msw }) {
@@ -182,6 +229,11 @@ export const Runs = meta.story({
 		await expect(await row("06")).toHaveTextContent(/Needs you to reply$/);
 		await expect(await row("01")).toHaveTextContent(/Running$/);
 		await expect(await row("02")).toHaveTextContent(/Failed$/);
+		const failed = await row("02");
+		await userEvent.hover(failed);
+		await expect(within(failed).getByText("Failed")).toBeVisible();
+		await userEvent.unhover(failed);
+		await expect(within(await row("01")).getByText("Running")).toBeVisible();
 		for (const succeeded of ["03", "04"]) {
 			await expect(await row(succeeded)).toHaveAccessibleName(/^Run 0[34] .+/);
 		}
@@ -273,6 +325,24 @@ export const LongRunNames = meta.story({
 /** The same long names and actions in the desktop sidebar. */
 export const LongRunNamesInSidebar = LongRunNames.extend({
 	globals: { viewport: { value: "desktop", isRotated: false } },
+});
+
+/** The list stays quiet until the chats load, even if the runs have already arrived. */
+export const Loading = meta.story({
+	beforeEach({ msw }) {
+		msw.use(
+			http.get(chatsOfGrowthDesk, () => delay("infinite")),
+			...appHandlers(),
+		);
+	},
+	play: async ({ canvas }) => {
+		await expect(await canvas.findByRole("status", { name: "Loading chats" })).toHaveAttribute(
+			"aria-busy",
+			"true",
+		);
+		await expect(canvas.queryByText("No chats yet")).toBeNull();
+		await expect(canvas.queryByRole("region", { name: "Automation runs" })).toBeNull();
+	},
 });
 
 /** NoChatsYet is a bot nobody has talked to: the list says so rather than showing nothing. */

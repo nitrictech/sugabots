@@ -1,8 +1,9 @@
 import {
 	Check,
+	ChevronDown,
+	ChevronRight,
 	Clock12,
 	Hand,
-	Loader,
 	MessageCircle,
 	Reply,
 	RotateCcw,
@@ -14,7 +15,7 @@ import { type ReactNode, useState } from "react";
 import { useProjectRuns } from "@/lib/automations.ts";
 import { lastMovedAt, needsViewer, useProjectChats, useSetResolved } from "@/lib/chats.ts";
 import { fuzzySearch } from "@/lib/fuzzy-search.ts";
-import { formatListTime } from "@/lib/list-time.ts";
+import { useMediaQuery } from "@/lib/media.ts";
 import { formatCount } from "@/lib/name-list.ts";
 import { useNow } from "@/lib/now.ts";
 import {
@@ -26,33 +27,39 @@ import {
 import { noMatchesLabel } from "@/lib/search-filter.ts";
 import { useSession } from "@/lib/session.ts";
 import { useHideSidebar } from "@/lib/sidebar-open.tsx";
-import { outcomeOf, RunStatus } from "@/screens/AutomationRun.tsx";
+import { outcomeOf, RUN_OUTCOME_LABELS, RunStatus } from "@/screens/AutomationRun.tsx";
 import { ParticipantFaces } from "@/screens/ParticipantFaces.tsx";
 import { formatElapsed } from "@/screens/tool-activity.ts";
 import { ChatContextMenu } from "@/shell/ChatContextMenu.tsx";
-import { Tip } from "@/ui/patterns/tip.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
-import { FoldSection } from "@/ui/primitives/fold-section.tsx";
+import {
+	Collapsible,
+	CollapsibleContent,
+	CollapsibleTrigger,
+} from "@/ui/primitives/collapsible.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
-import { Row } from "@/ui/primitives/layout.tsx";
-import { sidebarRow } from "@/ui/primitives/sidebar-row.ts";
+import { Item } from "@/ui/primitives/item.tsx";
+import { Row, Stack } from "@/ui/primitives/layout.tsx";
+import {
+	SidebarGroup,
+	SidebarGroupLabel,
+	SidebarMenu,
+	SidebarMenuItem,
+	SidebarSeparator,
+} from "@/ui/primitives/sidebar.tsx";
 import { SpacedText } from "@/ui/primitives/spaced-text.tsx";
-import { Text } from "@/ui/primitives/typography.tsx";
+import { Spinner } from "@/ui/primitives/spinner.tsx";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/primitives/tooltip.tsx";
+import { Heading, Text } from "@/ui/primitives/typography.tsx";
 
-const HIDE_TIME_WHEN_ACTION_VISIBLE =
-	"group-has-focus-visible/chat:invisible group-hover/chat:invisible [@media(hover:none)]:invisible";
-const SHOW_CHAT_ACTION =
-	"opacity-0 transition-opacity group-has-focus-visible/chat:opacity-100 group-hover/chat:opacity-100 [@media(hover:none)]:opacity-100";
-
-/** How many of a section's chats or runs show before View all. */
+/** How many of a section's chats or runs show before Show more. */
 const ENTRIES_SHOWN = 8;
 
 /**
  * A bot's or a project's work: its open chats, those that need the viewer
  * among them, and its automations' open runs, each newest first under a heading
- * that folds it away, and its resolved chats and runs at the foot, folded until opened,
- * with `className` styling the scrolling part above them. `search` narrows every part to what has
- * it in a title or a name, and unfolds everything it finds. `work` is
+ * that folds it away, and its resolved chats and runs at the foot, folded until opened.
+ * A search by title or participant name unfolds everything it finds. `work` is
  * `useOwnerWork(owner)`, read once by the page that shows it.
  */
 export function OwnerWork({
@@ -60,21 +67,25 @@ export function OwnerWork({
 	work,
 	selectedChatId,
 	search = "",
-	className,
 }: {
 	owner: ResourceOwner;
 	work: OwnerWorkList;
 	/** The chat open, marked in the list. */
 	selectedChatId: string | undefined;
 	search?: string;
-	className?: string;
 }) {
 	const memberId = useSession().member?.id;
 	const searching = search.trim() !== "";
+	const canHover = useMediaQuery("(hover: hover)");
+	const now = useNow(MINUTE_MS);
 	// Nothing until the chats are in, rather than No chats yet, or runs the chats would push down.
-	if (work.chatsPending) return <div className="flex min-h-0 flex-1 flex-col" />;
+	if (work.chatsPending) {
+		return (
+			<div role="status" aria-label="Loading chats" aria-busy="true" className="min-h-0 flex-1" />
+		);
+	}
 	// What matches the search, by a chat's title or the names of those in it, kept in the order the lists have.
-	const found = new Set<unknown>([
+	const found = new Set<Work>([
 		...fuzzySearch(
 			work.chats,
 			[(row) => row.chat.title, (row) => row.participants.map((one) => one.name).join(" ")],
@@ -89,168 +100,153 @@ export function OwnerWork({
 	const matchingRuns = work.runs.filter((run) => found.has(run));
 	// The latest to move first, as the API lists them.
 	const shownRuns = matchingRuns.filter((run) => run.resolvedAt === null);
-	const resolved: ResolvedItem[] = [
-		...chats
-			.filter((row) => row.chat.resolvedAt !== null)
-			.map((row) => ({ kind: "chat" as const, row, at: lastMovedAt(row) })),
-		...matchingRuns
-			.filter((run) => run.resolvedAt !== null)
-			.map((run) => ({ kind: "run" as const, run, at: Date.parse(run.lastMovedAt) })),
-	].toSorted((a, b) => b.at - a.at);
+	const resolved: Work[] = [
+		...chats.filter((row) => row.chat.resolvedAt !== null),
+		...matchingRuns.filter((run) => run.resolvedAt !== null),
+	].toSorted((a, b) => movedAt(b) - movedAt(a));
 	const nothing =
-		!work.chatsFailed &&
-		!work.runsPending &&
-		open.length === 0 &&
-		shownRuns.length === 0 &&
-		resolved.length === 0;
+		!work.chatsFailed && !work.runsPending && chats.length === 0 && matchingRuns.length === 0;
+
+	function entry(item: Work) {
+		const chatId = "chat" in item ? item.chat.id : item.chatId;
+		return (
+			<WorkEntry
+				key={chatId}
+				owner={owner}
+				item={item}
+				memberId={memberId}
+				mark={work.runMarks.get(chatId)}
+				selected={chatId === selectedChatId}
+				canHover={canHover}
+				now={now}
+			/>
+		);
+	}
+
 	return (
-		<div className="flex flex-1 flex-col">
-			<div className={cn("flex flex-col gap-3", className)}>
-				{/* Sized as a row of the sidebar, as the pages above it are. */}
-				{nothing && (
-					<p className="m-0 flex h-8 items-center gap-2.5 pr-1.5 pl-2 text-sm text-muted-foreground">
-						<MessageCircle aria-hidden className="shrink-0" />
-						<span className="min-w-0 truncate">
-							{searching ? noMatchesLabel("chats", search) : "No chats yet"}
-						</span>
-					</p>
-				)}
-				{(open.length > 0 || work.chatsFailed) && (
-					<WorkSection
-						title="Chats"
-						icon={<MessageCircle />}
-						entries={open}
-						searching={searching}
-						note={work.chatsFailed ? "Couldn't load these chats." : undefined}
-					>
-						{(row) => (
-							<li key={row.chat.id}>
-								<ChatEntry
-									row={row}
-									owner={owner}
-									memberId={memberId}
-									selected={row.chat.id === selectedChatId}
-								/>
-							</li>
-						)}
-					</WorkSection>
-				)}
-				{shownRuns.length > 0 && (
-					<WorkSection
-						title="Automation runs"
-						icon={<Zap />}
-						entries={shownRuns}
-						searching={searching}
-					>
-						{(run) => (
-							<li key={run.id}>
-								<RunEntry
-									run={run}
-									mark={work.runMarks.get(run.chatId)}
-									owner={owner}
-									selected={run.chatId === selectedChatId}
-								/>
-							</li>
-						)}
-					</WorkSection>
-				)}
-			</div>
-			{/* Resolved chats and runs fold away at the foot, under everything still going. */}
+		<Stack className="flex-1">
+			{nothing && (
+				<Row gap={2} className="mx-4 my-3" role="status">
+					<Text tone="muted" className="shrink-0">
+						<MessageCircle aria-hidden />
+					</Text>
+					<Text className="min-w-0 wrap-anywhere" size="sm" tone="muted">
+						{searching ? noMatchesLabel("chats", search) : "No chats yet"}
+					</Text>
+				</Row>
+			)}
+			{(open.length > 0 || work.chatsFailed) && (
+				<WorkSection
+					title="Chats"
+					icon={<MessageCircle />}
+					entries={open}
+					searching={searching}
+					note={work.chatsFailed ? "Couldn't load these chats." : undefined}
+				>
+					{entry}
+				</WorkSection>
+			)}
+			{shownRuns.length > 0 && (
+				<WorkSection
+					title="Automation runs"
+					icon={<Zap />}
+					entries={shownRuns}
+					searching={searching}
+				>
+					{entry}
+				</WorkSection>
+			)}
 			{resolved.length > 0 && (
-				<div className="shrink-0 border-border border-t px-3 py-1">
+				<>
+					<SidebarSeparator />
 					<WorkSection
 						title="Resolved"
 						icon={<Check />}
 						entries={resolved}
 						searching={searching}
-						startsOpen={false}
-						listClassName="max-h-72 overflow-y-auto"
+						resolved
 					>
-						{(item) =>
-							item.kind === "chat" ? (
-								<li key={item.row.chat.id}>
-									<ResolvedEntry
-										row={item.row}
-										owner={owner}
-										memberId={memberId}
-										selected={item.row.chat.id === selectedChatId}
-									/>
-								</li>
-							) : (
-								<li key={item.run.id}>
-									<RunEntry
-										run={item.run}
-										mark={work.runMarks.get(item.run.chatId)}
-										owner={owner}
-										selected={item.run.chatId === selectedChatId}
-									/>
-								</li>
-							)
-						}
+						{entry}
 					</WorkSection>
-				</div>
+				</>
 			)}
-		</div>
+		</Stack>
 	);
 }
 
-/**
- * One part of the work under a heading that folds it away, with how many it
- * holds: the first few of `entries`, then a button that shows the rest. A
- * search unfolds it and shows all it found.
- */
-function WorkSection<Entry>({
+type Work = ListedChat | ListedRun;
+
+function movedAt(item: Work): number {
+	return "chat" in item ? lastMovedAt(item) : Date.parse(item.lastMovedAt);
+}
+
+/** Search reveals all matches without changing which sections the member folded. */
+function WorkSection({
 	title,
 	icon,
 	entries,
 	searching,
 	note,
-	startsOpen = true,
-	listClassName,
+	resolved = false,
 	children,
 }: {
 	title: string;
-	/** The mark before its heading, as the sidebar's pages have. */
 	icon: ReactNode;
-	/** Whether it starts unfolded; folded starts it closed until opened. */
-	startsOpen?: boolean;
-	listClassName?: string;
-	entries: readonly Entry[];
+	entries: readonly Work[];
 	searching: boolean;
-	/** Said under the entries, such as why some could not be loaded. */
 	note?: string;
-	children: (entry: Entry) => ReactNode;
+	resolved?: boolean;
+	children: (entry: Work) => ReactNode;
 }) {
-	const [open, setOpen] = useState(startsOpen);
+	const [open, setOpen] = useState(!resolved);
 	const [allShown, setAllShown] = useState(false);
 	const shown = allShown || searching ? entries : entries.slice(0, ENTRIES_SHOWN);
+	const Chevron = open ? ChevronDown : ChevronRight;
 	return (
-		<FoldSection
-			title={title}
-			icon={icon}
-			count={entries.length}
-			open={open}
+		<Collapsible
+			role="region"
+			aria-label={title}
+			open={searching || open}
 			onOpenChange={setOpen}
-			locked={searching}
+			disabled={searching}
 		>
-			<ul className={cn("m-0 flex list-none flex-col gap-px p-0", listClassName)}>
-				{shown.map(children)}
-				{note && <li className="px-2 py-1 text-muted-foreground text-xs">{note}</li>}
-				{!searching && entries.length > ENTRIES_SHOWN && (
-					<li>
-						<Button
-							variant="ghost"
-							size="xs"
-							aria-expanded={allShown}
-							onClick={() => setAllShown(!allShown)}
-							className="mt-1 px-2"
-						>
-							{allShown ? "Show fewer" : `Show ${entries.length - ENTRIES_SHOWN} more`}
-						</Button>
-					</li>
-				)}
-			</ul>
-		</FoldSection>
+			<SidebarGroup>
+				<Heading level={2} variant="label">
+					<SidebarGroupLabel render={<CollapsibleTrigger />} className="w-full gap-1.5">
+						{icon}
+						{title}
+						{!searching && <Chevron aria-hidden />}
+						<Text tabularNumbers className="ms-auto">
+							{entries.length}
+						</Text>
+					</SidebarGroupLabel>
+				</Heading>
+				<CollapsibleContent>
+					<SidebarMenu className={resolved ? "max-h-72 gap-1 overflow-y-auto" : "gap-1"}>
+						{shown.map(children)}
+						{note && (
+							<li className="px-2 py-1">
+								<Text as="p" size="sm" tone="muted">
+									{note}
+								</Text>
+							</li>
+						)}
+						{!searching && entries.length > ENTRIES_SHOWN && (
+							<li>
+								<Button
+									variant="ghost"
+									size="sm"
+									aria-expanded={allShown}
+									onClick={() => setAllShown(!allShown)}
+								>
+									{allShown ? "Show fewer" : `Show ${entries.length - ENTRIES_SHOWN} more`}
+								</Button>
+							</li>
+						)}
+					</SidebarMenu>
+				</CollapsibleContent>
+			</SidebarGroup>
+		</Collapsible>
 	);
 }
 
@@ -278,11 +274,6 @@ export function useOwnerWork(owner: ResourceOwner): OwnerWorkList {
 	};
 }
 
-/** A resolved chat or run, as the Resolved fold lists them together, by when each last moved. */
-type ResolvedItem =
-	| { kind: "chat"; row: ListedChat; at: number }
-	| { kind: "run"; run: ListedRun; at: number };
-
 /** What `useOwnerWork` reads for a bot or a project. */
 type OwnerWorkList = {
 	chats: readonly ListedChat[];
@@ -298,357 +289,226 @@ type OwnerWorkList = {
 };
 
 /**
- * One of the open chats, on two lines: its title, with when it last moved at
- * the end, or Needs you while it waits on the viewer, or Working while a bot
- * works in it; then the faces of who is talking in it and how many messages
- * it holds, with what its bots are doing at the end. Pointed at, Resolve takes
- * the time's place, for a member who may resolve it.
+ * Chats and runs open the same way. The action beside the link and the context
+ * menu share a mutation, so both wait while a change is in progress.
  */
-function ChatEntry({
-	row,
+function WorkEntry({
+	item,
 	owner,
 	memberId,
-	selected,
-}: {
-	row: ListedChat;
-	owner: ResourceOwner;
-	memberId: string | undefined;
-	selected: boolean;
-}) {
-	const hideSidebar = useHideSidebar();
-	const setResolved = useSetResolved(row.chat.id);
-	const mayResolve = resourcePermissions(owner).resolveChats;
-	const { chat } = row;
-	const participants = participantsShown(row, owner);
-	const talking = participants.length === 0 ? "No one yet" : namesOf(participants, memberId);
-	const unread = row.unreadMessages > 0;
-	const movedAt = new Date(lastMovedAt(row));
-	const needsYou = needsViewer(row);
-	// Needing the viewer, or working, it says so where the time is; waiting and replied go under the title.
-	const working = row.status?.kind === "working" ? row.status : undefined;
-	const inTimesPlace = needsYou ? (
-		<NeedsYouLabel approval={row.needsApproval} />
-	) : (
-		working && <ChatStatusLabel status={working} />
-	);
-	// Waiting on the viewer's approval is what Needs you already says.
-	const waitingOnViewer = needsYou && row.status?.kind === "waiting";
-	const statusBelow = working || waitingOnViewer ? undefined : row.status;
-	const entry = (
-		// The row is its link; Resolve sits over the link's corner, as a button can't be inside a link.
-		<div className="group/chat relative">
-			<OwnerLink
-				owner={owner}
-				to={{ page: "chat", chatId: chat.id }}
-				aria-current={selected ? "page" : undefined}
-				onDoubleClick={hideSidebar}
-				className={cn(
-					"focus-ring flex min-w-0 flex-col gap-1 rounded-md px-2 py-2 transition-colors",
-					selected ? "bg-sidebar-accent" : "group-hover/chat:bg-sidebar-accent",
-				)}
-			>
-				<span className="flex h-5 min-w-0 items-center justify-between gap-2">
-					<span
-						className={cn(
-							"min-w-0 truncate text-sm leading-snug",
-							unread ? "font-semibold text-foreground" : "text-foreground",
-						)}
-					>
-						{chat.title}
-					</span>
-					{/* Its place goes to Resolve while the row is pointed at, so it is held as wide as Resolve. */}
-					{inTimesPlace ? (
-						<span
-							className={cn(
-								"flex h-5 min-w-16 shrink-0 items-center justify-end",
-								mayResolve && HIDE_TIME_WHEN_ACTION_VISIBLE,
-							)}
-						>
-							{inTimesPlace}
-						</span>
-					) : (
-						<time
-							dateTime={movedAt.toISOString()}
-							className={cn(
-								"flex h-5 min-w-16 shrink-0 items-center justify-end text-muted-foreground text-xs tabular-nums",
-								mayResolve && HIDE_TIME_WHEN_ACTION_VISIBLE,
-							)}
-						>
-							{formatListTime(movedAt, new Date())}
-						</time>
-					)}
-				</span>
-				{/* Who is talking, by their names, for whoever can't see the faces. */}
-				<span className="sr-only">{talking}</span>
-				<span className="flex h-4 min-w-0 items-center gap-2">
-					{participants.length > 0 && (
-						<span aria-hidden className="flex shrink-0">
-							<ParticipantFaces
-								participants={participants}
-								shown={4}
-								size={16}
-								surface="var(--sidebar)"
-							/>
-						</span>
-					)}
-					<MessageCount count={row.messageCount} />
-					{statusBelow && (
-						<span className="ml-auto flex min-w-0">
-							<ChatStatusLabel status={statusBelow} />
-						</span>
-					)}
-				</span>
-			</OwnerLink>
-			{mayResolve && (
-				<Button
-					variant="ghost"
-					size="sm"
-					disabled={setResolved.isPending}
-					onClick={() => setResolved.mutate(true)}
-					aria-label={`Resolve: ${chat.title}`}
-					className={cn(
-						"absolute top-1.5 right-0.5 h-6 gap-1 px-1.5 font-normal text-muted-foreground text-xs tabular-nums ",
-						SHOW_CHAT_ACTION,
-					)}
-				>
-					Resolve
-					<Check aria-hidden />
-				</Button>
-			)}
-		</div>
-	);
-	return (
-		<ChatContextMenu
-			chatId={chat.id}
-			owner={owner}
-			name={chat.title}
-			unread={unread}
-			resolved={false}
-			setResolved={setResolved}
-		>
-			{entry}
-		</ChatContextMenu>
-	);
-}
-
-/**
- * A resolved chat, kept quiet: who is in it, its title and when it last moved, on
- * one line, the rest said when it is pointed at. Pointed at, Reopen takes
- * the time's place, for a member who may reopen it.
- */
-function ResolvedEntry({
-	row,
-	owner,
-	memberId,
-	selected,
-}: {
-	row: ListedChat;
-	owner: ResourceOwner;
-	memberId: string | undefined;
-	selected: boolean;
-}) {
-	const hideSidebar = useHideSidebar();
-	const setResolved = useSetResolved(row.chat.id);
-	const mayReopen = resourcePermissions(owner).resolveChats;
-	const participants = participantsShown(row, owner);
-	const talking = namesOf(participants, memberId);
-	const movedAt = new Date(lastMovedAt(row));
-	const about = (
-		<SpacedText parts={[talking, formatCount(row.messageCount, "message", "messages")]} />
-	);
-	const entry = (
-		<div className="group/chat relative">
-			<Tip label={about} side="right" align="start">
-				<OwnerLink
-					owner={owner}
-					to={{ page: "chat", chatId: row.chat.id }}
-					aria-current={selected ? "page" : undefined}
-					onDoubleClick={hideSidebar}
-					className={cn(
-						sidebarRow({ selected, radius: "md" }),
-						// Shaded while Reopen, over its end, is pointed at too.
-						!selected &&
-							"text-muted-foreground hover:text-foreground group-hover/chat:bg-sidebar-accent group-hover/chat:text-foreground",
-					)}
-				>
-					<span aria-hidden className="flex shrink-0 opacity-70">
-						{participants.length > 0 ? (
-							<ParticipantFaces
-								participants={participants}
-								shown={1}
-								size={16}
-								surface="var(--sidebar)"
-							/>
-						) : (
-							<MessageCircle />
-						)}
-					</span>
-					<span className="min-w-0 flex-1 truncate">{row.chat.title}</span>
-					{/* Its place goes to Reopen while the row is pointed at. */}
-					<time
-						dateTime={movedAt.toISOString()}
-						className={cn(
-							"shrink-0 text-xs tabular-nums",
-							mayReopen && HIDE_TIME_WHEN_ACTION_VISIBLE,
-						)}
-					>
-						{formatListTime(movedAt, new Date())}
-					</time>
-				</OwnerLink>
-			</Tip>
-			{mayReopen && (
-				<IconButton
-					label={`Reopen: ${row.chat.title}`}
-					disabled={setResolved.isPending}
-					onClick={() => setResolved.mutate(false)}
-					className={cn(
-						"absolute top-1 right-1 rounded-md text-muted-foreground ",
-						SHOW_CHAT_ACTION,
-					)}
-				>
-					<RotateCcw aria-hidden />
-				</IconButton>
-			)}
-		</div>
-	);
-	return (
-		<ChatContextMenu
-			chatId={row.chat.id}
-			owner={owner}
-			name={row.chat.title}
-			unread={false}
-			resolved
-			setResolved={setResolved}
-		>
-			{entry}
-		</ChatContextMenu>
-	);
-}
-
-/**
- * A run links to its chat and offers the action that changes its resolution.
- * Open, its name is bold while its chat holds messages the viewer hasn't
- * read, and it says Needs you in the time's place while it waits on them, as
- * a chat does; resolved, it is kept quiet.
- */
-function RunEntry({
-	run,
 	mark,
-	owner,
 	selected,
+	canHover,
+	now,
 }: {
-	run: ListedRun;
-	mark: RunMark | undefined;
+	item: Work;
 	owner: ResourceOwner;
+	memberId: string | undefined;
+	mark: RunMark | undefined;
 	selected: boolean;
+	canHover: boolean;
+	now: number;
 }) {
 	const hideSidebar = useHideSidebar();
-	const setResolved = useSetResolved(run.chatId, resourceProjectId(owner));
-	const mayChange = resourcePermissions(owner).resolveChats;
-	const resolved = run.resolvedAt !== null;
-	const unread = !resolved && (mark?.unreadMessages ?? 0) > 0;
-	const needsYou = !resolved && mark !== undefined && (mark.needsApproval || mark.mentionsYou);
-	const outcome = outcomeOf(run.state, run.posted);
-	const showTime = resolved || outcome === "posted" || outcome === "nothingToReport";
-	// When it last moved, as a chat's row shows, which is what orders it.
-	const at = run.lastMovedAt;
-	const statusPosition = cn("justify-self-end", mayChange && HIDE_TIME_WHEN_ACTION_VISIBLE);
-	const actionPosition = cn(
-		"col-start-2 row-start-1 mr-0.5 self-center justify-self-end",
-		SHOW_CHAT_ACTION,
+	const isChat = "chat" in item;
+	const chatId = isChat ? item.chat.id : item.chatId;
+	const title = isChat ? item.chat.title : item.automationName;
+	const resolved = (isChat ? item.chat.resolvedAt : item.resolvedAt) !== null;
+	const unread = !resolved && (isChat ? item.unreadMessages : (mark?.unreadMessages ?? 0)) > 0;
+	const setResolved = useSetResolved(chatId, isChat ? undefined : resourceProjectId(owner));
+	const action = resolved ? "Reopen" : "Resolve";
+	const mayResolve = resourcePermissions(owner).resolveChats;
+	const showActionOnTouch = mayResolve && !canHover;
+	const participants = isChat ? participantsShown(item, owner) : [];
+	const talking = namesOf(participants, memberId);
+	const at = new Date(movedAt(item));
+	const lastActivity = at.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+	const details = (
+		<Stack gap={1} className="min-w-0 wrap-anywhere">
+			{title}
+			<SpacedText
+				parts={[
+					talking,
+					isChat && formatCount(item.messageCount, "message", "messages"),
+					lastActivity,
+				]}
+			/>
+		</Stack>
+	);
+	const name = (
+		<Text
+			tone={resolved && !selected ? "muted" : undefined}
+			weight={unread ? "semibold" : selected ? "medium" : undefined}
+			className="min-w-0 flex-1 truncate"
+		>
+			{title}
+		</Text>
+	);
+	const time = (
+		<Text
+			tone="muted"
+			size="xs"
+			tabularNumbers
+			align="end"
+			className={cn(
+				showActionOnTouch
+					? "order-last ms-auto shrink-0"
+					: "col-start-2 row-start-1 min-w-6 justify-self-end",
+				showActionOnTouch && resolved && "@max-[10rem]:sr-only",
+			)}
+		>
+			<time dateTime={at.toISOString()}>
+				<span className="sr-only">Last activity {lastActivity}</span>
+				<span
+					aria-hidden
+					className={cn(
+						mayResolve &&
+							canHover &&
+							"group-focus-within/menu-item:invisible group-hover/menu-item:invisible",
+					)}
+				>
+					{formatElapsedMinutes(now - at.getTime())}
+				</span>
+			</time>
+		</Text>
 	);
 
-	const entry = (
-		// Reserve room for the wider of the status and action so revealing Resolve cannot cover the title.
-		<div className="group/chat grid min-w-0 auto-cols-max grid-cols-1 gap-x-2">
-			<OwnerLink
-				owner={owner}
-				to={{ page: "chat", chatId: run.chatId }}
-				aria-current={selected ? "page" : undefined}
-				onDoubleClick={hideSidebar}
-				className={cn(
-					resolved
-						? cn(
-								sidebarRow({ selected, radius: "md" }),
-								!selected &&
-									"text-muted-foreground hover:text-foreground group-hover/chat:bg-sidebar-accent group-hover/chat:text-foreground",
-							)
-						: cn(
-								"focus-ring min-w-0 rounded-md px-2 py-2 transition-colors",
-								selected ? "bg-sidebar-accent" : "group-hover/chat:bg-sidebar-accent",
-							),
-					"col-start-1 col-end-3 row-start-1 grid grid-cols-subgrid items-center gap-x-2",
-				)}
-			>
-				<Row gap={2.5} className="min-w-0">
-					{resolved && (
-						<Text aria-hidden tone="muted" className="flex shrink-0">
-							<Zap />
-						</Text>
-					)}
-					<Text
-						size="sm"
-						tone={resolved ? undefined : "foreground"}
-						weight={unread ? "semibold" : undefined}
-						className="min-w-0 truncate"
-					>
-						{run.automationName}
-					</Text>
-				</Row>
-				{needsYou ? (
-					<span className={statusPosition}>
-						<NeedsYouLabel approval={mark?.needsApproval === true} />
-					</span>
-				) : showTime ? (
-					<Text
-						size="xs"
-						tabularNumbers
-						tone={resolved ? undefined : "muted"}
-						className={statusPosition}
-					>
-						<time dateTime={at}>{formatListTime(new Date(at), new Date())}</time>
-					</Text>
-				) : (
-					<RunStatus outcome={outcome} className={statusPosition} />
-				)}
-			</OwnerLink>
-			{mayChange &&
-				(resolved ? (
-					<IconButton
-						label={`Reopen: ${run.automationName}`}
-						shape="square"
-						disabled={setResolved.isPending}
-						onClick={() => setResolved.mutate(false)}
-						className={actionPosition}
-					>
-						<RotateCcw aria-hidden />
-					</IconButton>
-				) : (
-					<Button
-						variant="ghost"
-						size="xs"
-						disabled={setResolved.isPending}
-						onClick={() => setResolved.mutate(true)}
-						aria-label={`Resolve: ${run.automationName}`}
-						className={actionPosition}
-					>
-						Resolve
-						<Check aria-hidden data-icon="inline-end" />
-					</Button>
-				))}
-		</div>
-	);
 	return (
 		<ChatContextMenu
-			chatId={run.chatId}
+			chatId={chatId}
 			owner={owner}
+			name={isChat ? title : undefined}
 			unread={unread}
 			resolved={resolved}
 			setResolved={setResolved}
 		>
-			{entry}
+			<SidebarMenuItem className="@container/entry grid auto-cols-max grid-cols-1 items-center gap-x-2">
+				{/* The link spans the row. Its last column lets the action replace the time. */}
+				<Tooltip>
+					<Item
+						render={
+							<TooltipTrigger render={<OwnerLink owner={owner} to={{ page: "chat", chatId }} />} />
+						}
+						size="xs"
+						variant={selected ? "outline" : "default"}
+						className="col-span-2 col-start-1 row-start-1 grid min-w-0 grid-cols-subgrid gap-y-1"
+						aria-current={selected ? "page" : undefined}
+						onDoubleClick={hideSidebar}
+					>
+						{resolved ? (
+							<Row gap={2} className="@container min-w-0">
+								<span className="flex @max-[11rem]/entry:hidden">
+									{!isChat ? (
+										<Zap />
+									) : participants.length ? (
+										<ParticipantFaces
+											participants={participants}
+											shown={1}
+											size={16}
+											surface="var(--sidebar)"
+										/>
+									) : (
+										<MessageCircle />
+									)}
+								</span>
+								{name}
+								{showActionOnTouch && time}
+							</Row>
+						) : (
+							name
+						)}
+						{!showActionOnTouch && time}
+						{!resolved && (
+							<Row
+								gap={1.5}
+								className="@container col-span-2 col-start-1 row-start-2 min-h-6 min-w-0"
+							>
+								{showActionOnTouch && time}
+								{isChat ? (
+									<ChatDetails row={item} participants={participants} talking={talking} />
+								) : (
+									<RunDetails run={item} mark={mark} />
+								)}
+							</Row>
+						)}
+					</Item>
+					<TooltipContent side="right" align="start">
+						{details}
+					</TooltipContent>
+				</Tooltip>
+				{mayResolve && (
+					<span
+						className={cn(
+							"col-start-2 row-start-1 z-10 flex justify-end justify-self-end",
+							!resolved && "self-start",
+							canHover &&
+								"sr-only group-focus-within/menu-item:not-sr-only group-hover/menu-item:not-sr-only",
+						)}
+					>
+						<IconButton
+							label={action}
+							aria-label={`${action}: ${title}`}
+							side="top"
+							size={canHover ? "icon-sm" : "icon"}
+							className={cn("me-1", !resolved && (canHover ? "mt-1" : "mt-0.5"))}
+							disabled={setResolved.isPending}
+							onClick={() => setResolved.mutate(!resolved)}
+						>
+							{resolved ? <RotateCcw aria-hidden /> : <Check aria-hidden />}
+						</IconButton>
+					</span>
+				)}
+			</SidebarMenuItem>
 		</ChatContextMenu>
 	);
+}
+
+/** Keep the status in view when there is only room for one detail under the title. */
+function ChatDetails({
+	row,
+	participants,
+	talking,
+}: {
+	row: ListedChat;
+	participants: readonly Participant[];
+	talking: string;
+}) {
+	const needsYou = needsViewer(row);
+	const status = row.status;
+	return (
+		<>
+			<span className="sr-only">{talking || "No one yet"}</span>
+			{participants.length > 0 && (
+				<span className={status || needsYou ? "hidden @3xs:flex" : "flex @max-[10rem]:hidden"}>
+					<ParticipantFaces
+						participants={participants}
+						shown={4}
+						size={16}
+						surface="var(--sidebar)"
+					/>
+				</span>
+			)}
+			<span className={status || needsYou ? "flex @max-[13rem]:sr-only" : "flex"}>
+				<MessageCount count={row.messageCount} />
+			</span>
+			{needsYou && <NeedsYouLabel approval={row.needsApproval} />}
+			{status && (!needsYou || status.kind === "replied") && <ChatStatusLabel status={status} />}
+		</>
+	);
+}
+
+function RunDetails({ run, mark }: { run: ListedRun; mark?: RunMark }) {
+	if (mark?.needsApproval || mark?.mentionsYou)
+		return <NeedsYouLabel approval={mark.needsApproval} />;
+	const outcome = outcomeOf(run.state, run.posted);
+	if (outcome === "posted" || outcome === "nothingToReport") {
+		return (
+			<Text tone="muted" size="xs">
+				{RUN_OUTCOME_LABELS[outcome]}
+			</Text>
+		);
+	}
+	return <RunStatus outcome={outcome} />;
 }
 
 /**
@@ -669,56 +529,43 @@ function namesOf(participants: readonly Participant[], memberId: string | undefi
 		.join(", ");
 }
 
-/**
- * What a chat's bots are doing, as its row says it: "Working 12s" with a
- * spinner while a turn works on a reply, counting up each second; "Waiting
- * 2m" with a clock while one waits on an approval, counting up each minute;
- * or a green Replied once a bot finished a reply the viewer has not read.
- */
+/** An active reply counts seconds. Waiting on an approval counts minutes. */
 function ChatStatusLabel({ status }: { status: ChatStatus }) {
-	const label = "flex min-w-0 items-center gap-1 text-xs tabular-nums";
-	switch (status.kind) {
-		case "working":
-			return (
-				<span className={cn(label, "text-primary")}>
-					<Loader aria-hidden className="shrink-0 motion-safe:animate-spin" />
-					<span className="truncate">
-						Working <Elapsed since={status.since} inSeconds />
-					</span>
-				</span>
-			);
-		case "waiting":
-			return (
-				<span className={cn(label, "text-muted-foreground")}>
-					<Clock12 aria-hidden className="shrink-0" />
-					<span className="truncate">
-						Waiting <Elapsed since={status.since} />
-					</span>
-				</span>
-			);
-		case "replied":
-			return (
-				<span className={cn(label, "text-success")}>
-					<Reply aria-hidden className="shrink-0" />
-					Replied
-				</span>
-			);
+	if (status.kind === "replied") {
+		return (
+			<Text size="xs" tone="muted" className="inline-flex min-w-0 items-center gap-1">
+				<Reply aria-hidden />
+				Replied
+			</Text>
+		);
 	}
+	const working = status.kind === "working";
+	return (
+		<Text
+			size="xs"
+			tone={working ? "foreground" : "muted"}
+			tabularNumbers
+			className="inline-flex min-w-0 items-center gap-1"
+		>
+			<span className="flex @max-[10rem]:hidden">
+				{working ? <Spinner aria-hidden /> : <Clock12 aria-hidden />}
+			</span>
+			<span className="truncate">
+				{working ? "Working" : "Waiting"} <Elapsed since={status.since} inSeconds={working} />
+			</span>
+		</Text>
+	);
 }
 
-/**
- * A chat waiting on the viewer, as its row says it: a waving hand and Needs
- * you, in the colour the rail's dot for it has, telling a screen reader
- * whether it waits on their approval or their reply.
- */
+/** Name what the member needs to do for a screen reader. */
 function NeedsYouLabel({ approval }: { approval: boolean }) {
 	return (
-		<span className="flex min-w-0 items-center gap-1 text-warning text-xs">
-			<Hand aria-hidden className="shrink-0 origin-bottom motion-safe:animate-wave" />
+		<Text tone="warning" size="xs" className="inline-flex min-w-0 items-center gap-1">
+			<Hand aria-hidden />
 			<span className="truncate">
 				Needs you<span className="sr-only">{approval ? " to approve" : " to reply"}</span>
 			</span>
-		</span>
+		</Text>
 	);
 }
 
@@ -752,10 +599,10 @@ function formatElapsedMinutes(ms: number): string {
 /** How many messages a chat holds, as a quiet count with a speech mark. */
 function MessageCount({ count }: { count: number }) {
 	return (
-		<span className="flex shrink-0 items-center gap-1 text-muted-foreground text-xs tabular-nums">
+		<Text size="xs" tone="muted" tabularNumbers className="inline-flex shrink-0 items-center gap-1">
 			<MessageCircle aria-hidden />
 			<span aria-hidden>{count}</span>
 			<span className="sr-only">{formatCount(count, "message", "messages")}</span>
-		</span>
+		</Text>
 	);
 }
