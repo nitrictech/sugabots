@@ -130,13 +130,13 @@ docker compose stop
 
 ### Update an installation
 
-Stop Sugabots and back up the database, keys and any file volume together
-before updating. Keep the encryption key to read saved credentials and the
+Stop every copy of Sugabots and back up the database, keys and any file
+volume together. Keep the encryption key to read saved credentials and the
 signing key to keep sessions. Back up work on provider computers separately.
 
-If your version is older than the projects release, stop every copy of
-Sugabots before taking the backup. Run the migration once before starting any
-copies of the new server. See
+Run migrations once before starting the new servers. The migration that
+renames `member` to `user` changes table and column names that older servers
+still query. If your version predates projects, also follow
 [Upgrading to projects](https://sugabots.ai/docs/upgrading-to-projects).
 
 For a local installation, run:

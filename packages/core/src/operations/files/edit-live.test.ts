@@ -1,5 +1,5 @@
 import { HocuspocusProvider, HocuspocusProviderWebsocket } from "@hocuspocus/provider";
-import { memberStream, streamEvent } from "@sugabots/contracts";
+import { streamEvent, userStream } from "@sugabots/contracts";
 import { LIVE_DOCUMENT_SCHEMA } from "@sugabots/contracts/live-document";
 import type { OutputOf } from "@sugabots/contracts/operations";
 import { Deferred, type Duration, Effect, Exit, Layer, Scope, Stream } from "effect";
@@ -235,7 +235,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a member's editor in a live document
 			Effect.flatMap(EventOutbox.Service, (outbox) =>
 				outbox.publish([
 					{
-						stream: memberStream(world.ed),
+						stream: userStream(world.ed),
 						event: streamEvent("session.ended", { sessionId: session.session }),
 					},
 				]),

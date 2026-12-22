@@ -27,7 +27,7 @@ import {
 	type Promised,
 	runOnPostgres,
 } from "../../../database/testing.ts";
-import { createTestMember } from "../../../database/workspace.test-support.ts";
+import { createTestUser } from "../../../database/workspace.test-support.ts";
 import { asMember } from "../../../operations/chats/testing.ts";
 import { type CallOperation, servedOperations } from "../../../operations/testing.ts";
 import { Lanes } from "../../../workflows/lanes.ts";
@@ -514,7 +514,7 @@ describe.skipIf(!process.env.DATABASE_URL)("tool calls, against Postgres", async
 
 	it("does not withdraw an unrelated approval when a member's role changes", async () => {
 		const pending = await park(askedCall());
-		const editor = await createTestMember(
+		const editor = await createTestUser(
 			{ name: "Kim", email: `editor-${crypto.randomUUID()}@example.com` },
 			{ workspaceId, role: "editor" },
 		);
@@ -522,7 +522,7 @@ describe.skipIf(!process.env.DATABASE_URL)("tool calls, against Postgres", async
 			db
 				.select({ id: membership.id })
 				.from(membership)
-				.where(and(eq(membership.workspaceId, workspaceId), eq(membership.memberId, editor.id))),
+				.where(and(eq(membership.workspaceId, workspaceId), eq(membership.userId, editor.id))),
 		);
 		if (!place) throw new Error("fixture");
 		await onDatabase((db) =>
@@ -539,7 +539,7 @@ describe.skipIf(!process.env.DATABASE_URL)("tool calls, against Postgres", async
 	});
 
 	it("refuses to let a demoted editor allow their Personal Assistant to create a project", async () => {
-		const editor = await createTestMember(
+		const editor = await createTestUser(
 			{ name: "Kim", email: `editor-${crypto.randomUUID()}@example.com` },
 			{ workspaceId, role: "editor" },
 		);
@@ -567,7 +567,7 @@ describe.skipIf(!process.env.DATABASE_URL)("tool calls, against Postgres", async
 			db
 				.update(membership)
 				.set({ role: "viewer" })
-				.where(and(eq(membership.workspaceId, workspaceId), eq(membership.memberId, editor.id))),
+				.where(and(eq(membership.workspaceId, workspaceId), eq(membership.userId, editor.id))),
 		);
 
 		const decide = (decision: "allow_once" | "deny") =>
@@ -630,7 +630,7 @@ describe.skipIf(!process.env.DATABASE_URL)("tool calls, against Postgres", async
 		await onDatabase((db) =>
 			db.update(bot).set({ visibility: "personal" }).where(eq(bot.id, botId)),
 		);
-		const stranger = await createTestMember(
+		const stranger = await createTestUser(
 			{ name: "Kim", email: `stranger-${crypto.randomUUID()}@example.com` },
 			{ workspaceId, role: "editor" },
 		);
@@ -642,7 +642,7 @@ describe.skipIf(!process.env.DATABASE_URL)("tool calls, against Postgres", async
 
 	it("hides a private approval from another member who can use the same bot", async () => {
 		const pending = await park(askedCall({ toolCallId: "sdk-viewer" }));
-		const viewer = await createTestMember(
+		const viewer = await createTestUser(
 			{ name: "Lee", email: `viewer-${crypto.randomUUID()}@example.com` },
 			{ workspaceId, role: "viewer" },
 		);
@@ -751,7 +751,7 @@ describe.skipIf(!process.env.DATABASE_URL)("tool calls, against Postgres", async
 
 		it("leaves a call to the member its turn acts for, not another administrator", async () => {
 			const pending = await park(workflowCall());
-			const administrator = await createTestMember(
+			const administrator = await createTestUser(
 				{ name: "Ada", email: `admin-${crypto.randomUUID()}@example.com` },
 				{ workspaceId, role: "admin" },
 			);

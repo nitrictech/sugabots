@@ -108,7 +108,7 @@ export const proveCanManageWorkspace = <P, W>(
 	inWorkspace: InWorkspace<P, W>,
 ): Effect.Effect<CanManageWorkspace<P, W>, ActionForbidden> => {
 	const actor = grantedTo(inWorkspace, managesWorkspace);
-	if (!actor || inWorkspace.principal.value._tag !== "MemberSession") {
+	if (!actor || inWorkspace.principal.value._tag !== "UserSession") {
 		return Effect.fail(new ActionForbidden({ proof: "CanManageWorkspace" }));
 	}
 	const proof: CanManageWorkspace<P, W> = CanManageWorkspaceProof.prove(

@@ -17,7 +17,7 @@ import { Turns } from "../../chats/turns/turns.ts";
 import { Computers } from "../../computers/computers.ts";
 import { ProjectComputers } from "../../computers/project-computers.ts";
 import { EventOutbox } from "../../database/events/outbox.ts";
-import { bot, member, membership, pinnedBot } from "../../database/schema.ts";
+import { bot, membership, pinnedBot, user } from "../../database/schema.ts";
 import {
 	closeDatabase,
 	holdTransaction,
@@ -29,13 +29,13 @@ import {
 } from "../../database/testing.ts";
 import {
 	addTestMemberships,
-	createTestMember,
+	createTestUser,
 	createTestWorkspace,
 	createWorkspaceFixture,
 } from "../../database/workspace.test-support.ts";
 import { remove } from "../../operations/bots/remove.ts";
 import { type CallOperation, servedOperations } from "../../operations/testing.ts";
-import type { MemberSession } from "../../principal.ts";
+import type { UserSession } from "../../principal.ts";
 import { authenticators, principals } from "../../proofs/world.test-support.ts";
 import { unimplemented } from "../../testing.ts";
 import { Membership } from "../membership/membership.ts";
@@ -63,7 +63,7 @@ describe.skipIf(!process.env.DATABASE_URL)("administering bots", () => {
 	let bots: Promised<BotStore.Interface>;
 	let starterBots: Promised<StarterBots.Interface>;
 	let callOperation: CallOperation;
-	let signIn: (memberId: string) => Promise<MemberSession>;
+	let signIn: (memberId: string) => Promise<UserSession>;
 	/** The `Bots` service over a computer provider these cases control. */
 	let deletionServices: Context.Context<
 		| Bots.Service
@@ -208,7 +208,7 @@ describe.skipIf(!process.env.DATABASE_URL)("administering bots", () => {
 			bot: { name: "Triage", model: OFFERED },
 		});
 		const [creator] = await onDatabase((db) =>
-			db.select().from(member).where(eq(member.id, creatorId)),
+			db.select().from(user).where(eq(user.id, creatorId)),
 		);
 
 		expect(made.createdBy).toEqual({
@@ -292,8 +292,8 @@ describe.skipIf(!process.env.DATABASE_URL)("administering bots", () => {
 			workspace: workspaceId,
 			bot: { name: "Triage", model: OFFERED },
 		});
-		const viewer = await createTestMember({ name: "Lee" }, { workspaceId, role: "viewer" });
-		const stranger = await createTestMember({ name: "Kim" });
+		const viewer = await createTestUser({ name: "Lee" }, { workspaceId, role: "viewer" });
+		const stranger = await createTestUser({ name: "Kim" });
 
 		await expect(
 			botsAs(viewer.id).create({
@@ -322,7 +322,7 @@ describe.skipIf(!process.env.DATABASE_URL)("administering bots", () => {
 
 	/** Lee, an editor in the workspace. */
 	const anEditor = async () => {
-		const editor = await createTestMember(
+		const editor = await createTestUser(
 			{ name: "Lee", email: `lee-${crypto.randomUUID()}@example.com` },
 			{ workspaceId, role: "editor" },
 		);
@@ -488,7 +488,7 @@ describe.skipIf(!process.env.DATABASE_URL)("administering bots", () => {
 			await onDatabase((db) =>
 				db
 					.delete(membership)
-					.where(and(eq(membership.workspaceId, workspaceId), eq(membership.memberId, leeId))),
+					.where(and(eq(membership.workspaceId, workspaceId), eq(membership.userId, leeId))),
 			);
 
 			await expect(
@@ -583,11 +583,11 @@ describe.skipIf(!process.env.DATABASE_URL)("administering bots", () => {
 				name: "Elsewhere",
 				slug: `elsewhere-${crypto.randomUUID()}`,
 			});
-			await addTestMemberships({ workspaceId: elsewhere.id, memberId: editorId, role: "editor" });
+			await addTestMemberships({ workspaceId: elsewhere.id, userId: editorId, role: "editor" });
 			await onDatabase((db) =>
 				db
 					.delete(membership)
-					.where(and(eq(membership.workspaceId, workspaceId), eq(membership.memberId, editorId))),
+					.where(and(eq(membership.workspaceId, workspaceId), eq(membership.userId, editorId))),
 			);
 
 			const listed = await administration.list({ workspace: workspaceId });

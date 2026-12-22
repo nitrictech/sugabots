@@ -23,7 +23,6 @@ import {
 	automationRun,
 	bot,
 	chatParticipant,
-	member,
 	membership,
 	message,
 	notificationOverride,
@@ -32,6 +31,7 @@ import {
 	project,
 	toolCall,
 	turn,
+	user,
 	workspace,
 } from "../database/schema.ts";
 import { approvalAudience } from "../proofs/approvers.ts";
@@ -455,14 +455,14 @@ export const mayStillBeTold = Effect.fn("Notifications.mayStillBeTold")(function
 	}
 	if (audience?.kind !== "chat") return true;
 	const [reaching] = yield* db
-		.select({ id: member.id })
-		.from(member)
+		.select({ id: user.id })
+		.from(user)
 		.innerJoin(placedChat, eq(placedChat.id, audience.chat))
 		.where(
 			and(
-				eq(member.id, memberId),
+				eq(user.id, memberId),
 				isNotNull(placedChat.projectId),
-				reachesChatFor({ projectId: placedChat.projectId }, member.id),
+				reachesChatFor({ projectId: placedChat.projectId }, user.id),
 			),
 		)
 		.limit(1);
@@ -516,10 +516,10 @@ const membersReaching = Effect.fn("Notifications.membersReaching")(function* (
 	const projectLevel = alias(notificationOverride, "project_level");
 	return yield* db
 		.select({
-			id: member.id,
-			name: member.name,
+			id: user.id,
+			name: user.name,
 			participant: exists(
-				sql`select 1 from ${chatParticipant} where ${chatParticipant.chatId} = ${place.id} and ${chatParticipant.memberId} = ${member.id}`,
+				sql`select 1 from ${chatParticipant} where ${chatParticipant.chatId} = ${place.id} and ${chatParticipant.memberId} = ${user.id}`,
 			),
 			// A project muted for a while quiets every bot in it, whatever level the bot has.
 			level: sql<NotificationLevel | null>`coalesce(${mutedOf(projectLevel, now)}, ${mutedOf(botLevel, now)}, ${botLevel.level}, ${projectLevel.level}, ${notificationSettings.level})`,
@@ -529,19 +529,16 @@ const membersReaching = Effect.fn("Notifications.membersReaching")(function* (
 			automationRuns: notificationSettings.automationRuns,
 		})
 		.from(membership)
-		.innerJoin(member, eq(member.id, membership.memberId))
-		.leftJoin(notificationSettings, eq(notificationSettings.memberId, member.id))
+		.innerJoin(user, eq(user.id, membership.userId))
+		.leftJoin(notificationSettings, eq(notificationSettings.memberId, user.id))
 		.leftJoin(
 			botLevel,
-			and(
-				eq(botLevel.memberId, member.id),
-				botId === null ? sql`false` : eq(botLevel.botId, botId),
-			),
+			and(eq(botLevel.memberId, user.id), botId === null ? sql`false` : eq(botLevel.botId, botId)),
 		)
 		.leftJoin(
 			projectLevel,
 			and(
-				eq(projectLevel.memberId, member.id),
+				eq(projectLevel.memberId, user.id),
 				place.projectId === null ? sql`false` : eq(projectLevel.projectId, place.projectId),
 			),
 		)
@@ -549,8 +546,8 @@ const membersReaching = Effect.fn("Notifications.membersReaching")(function* (
 			and(
 				eq(membership.workspaceId, place.workspaceId),
 				approvalRecipients
-					? inArray(member.id, approvalRecipients)
-					: sql`${member.id} in (${membersReachingProject(sql`${place.projectId}::uuid`)})`,
+					? inArray(user.id, approvalRecipients)
+					: sql`${user.id} in (${membersReachingProject(sql`${place.projectId}::uuid`)})`,
 			),
 		);
 });

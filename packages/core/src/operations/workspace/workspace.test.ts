@@ -57,7 +57,7 @@ describe("the workspace operations the permission table leaves out", () => {
 	it("requires a current membership ID in this workspace for role changes", async () => {
 		const foreign = await seedMember(world.b.workspace, "editor");
 		const [row] = await onDatabase((db) =>
-			db.select({ id: membership.id }).from(membership).where(eq(membership.memberId, foreign)),
+			db.select({ id: membership.id }).from(membership).where(eq(membership.userId, foreign)),
 		);
 		if (!row) throw new Error("Expected the foreign membership");
 
@@ -194,7 +194,7 @@ describe("the workspace operations the permission table leaves out", () => {
 			db
 				.select({ id: membership.id })
 				.from(membership)
-				.where(and(eq(membership.workspaceId, workspace), eq(membership.memberId, admin))),
+				.where(and(eq(membership.workspaceId, workspace), eq(membership.userId, admin))),
 		);
 		const handingOver = (principal: Principal) =>
 			operationOutcome(call, principal, "workspaces.handOverOwnership", {

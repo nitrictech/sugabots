@@ -10,7 +10,7 @@ import {
 	seedWorkspace,
 } from "../authentication/seed.test-support.ts";
 import { query } from "../database/database.ts";
-import { bot, member, placedChat, project } from "../database/schema.ts";
+import { bot, placedChat, project, user } from "../database/schema.ts";
 import { closeDatabase, onDatabase, runOnPostgres } from "../database/testing.ts";
 import type { Principal } from "../principal.ts";
 import { workspaceOfInvitation } from "../workspaces/workspace-reference.ts";
@@ -334,7 +334,7 @@ describe("the workspace and who is in it", () => {
 				email: `New.Comer.${Date.now()}@Example.com`,
 			});
 			const [{ email } = { email: "" }] = await onDatabase((db) =>
-				db.select({ email: member.email }).from(member).where(eq(member.id, newcomer)),
+				db.select({ email: user.email }).from(user).where(eq(user.id, newcomer)),
 			);
 			const invitationId = await seedInvitation(a.workspace, a.admin, { email });
 

@@ -29,15 +29,15 @@ const ada = {
 interface Called {
 	readonly principal: {
 		readonly kind: string;
-		readonly member?: string;
+		readonly userId?: string;
 		readonly session?: string;
 	};
 	readonly call: unknown;
 }
 
 const seen = (principal: Principal) =>
-	principal._tag === "MemberSession"
-		? { kind: principal._tag, member: principal.member, session: principal.session }
+	principal._tag === "UserSession"
+		? { kind: principal._tag, userId: principal.userId, session: principal.session }
 		: { kind: principal._tag };
 
 describe("the Session middleware", () => {
@@ -60,7 +60,7 @@ describe("the Session middleware", () => {
 			),
 		);
 
-	it("reads the session cookie once per request, and calls the operation for that member's session", async () => {
+	it("reads the session cookie once per request, and calls the operation for that user's session", async () => {
 		const reads: string[] = [];
 		const calls: Called[] = [];
 		const app = appRecording(reads, calls);
@@ -75,8 +75,8 @@ describe("the Session middleware", () => {
 		expect([first.status, second.status]).toEqual([200, 200]);
 		expect(reads).toEqual(["ada-token", "ada-token"]);
 		expect(calls.map(({ principal }) => principal)).toEqual([
-			{ kind: "MemberSession", member: ada.id, session: `session-of-${ada.id}` },
-			{ kind: "MemberSession", member: ada.id, session: `session-of-${ada.id}` },
+			{ kind: "UserSession", userId: ada.id, session: `session-of-${ada.id}` },
+			{ kind: "UserSession", userId: ada.id, session: `session-of-${ada.id}` },
 		]);
 		expect(calls.map(({ call }) => call)).toEqual([{ kind: "request" }, { kind: "request" }]);
 	});

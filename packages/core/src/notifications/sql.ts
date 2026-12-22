@@ -19,7 +19,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { chat, toolCall } from "../chats/sql.ts";
 import { primaryKey, stamp, updatedStamp } from "../database/sql.ts";
-import { bot, member, project } from "../workspaces/sql.ts";
+import { bot, project, user } from "../workspaces/sql.ts";
 import type { NotificationCause } from "./notifications.ts";
 
 const notificationLevel = (name: string) => text(name).$type<NotificationLevel>();
@@ -33,7 +33,7 @@ export const notificationSettings = pgTable(
 	{
 		memberId: uuid("member_id")
 			.primaryKey()
-			.references(() => member.id, { onDelete: "cascade" }),
+			.references(() => user.id, { onDelete: "cascade" }),
 		level: notificationLevel("level").notNull(),
 		pausedUntil: timestamp("paused_until", { withTimezone: true }),
 		quietHours: jsonb("quiet_hours").$type<QuietHours>(),
@@ -63,7 +63,7 @@ export const notificationOverride = pgTable(
 		id: primaryKey(),
 		memberId: uuid("member_id")
 			.notNull()
-			.references(() => member.id, { onDelete: "cascade" }),
+			.references(() => user.id, { onDelete: "cascade" }),
 		projectId: uuid("project_id").references(() => project.id, { onDelete: "cascade" }),
 		botId: uuid("bot_id").references(() => bot.id, { onDelete: "cascade" }),
 		level: notificationLevel("level"),
@@ -102,7 +102,7 @@ export const notificationDelivery = pgTable(
 		deliveryId: text("delivery_id").notNull(),
 		memberId: uuid("member_id")
 			.notNull()
-			.references(() => member.id, { onDelete: "cascade" }),
+			.references(() => user.id, { onDelete: "cascade" }),
 		notification: jsonb("notification").$type<NotificationContent>().notNull(),
 		/**
 		 * The call waiting for approval that this notification asks the member

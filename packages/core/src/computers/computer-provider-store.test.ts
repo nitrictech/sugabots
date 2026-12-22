@@ -3,7 +3,7 @@ import { Effect, Exit, Redacted } from "effect";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { computerDestruction } from "../database/schema.ts";
 import { closeDatabase, onDatabase, runOnPostgres } from "../database/testing.ts";
-import { createTestMember, createTestWorkspace } from "../database/workspace.test-support.ts";
+import { createTestUser, createTestWorkspace } from "../database/workspace.test-support.ts";
 import { toComputerProvider } from "./computer-provider-reads.ts";
 import { ComputerProviderStore } from "./computer-provider-store.ts";
 import { Computers } from "./computers.ts";
@@ -33,7 +33,7 @@ describe.skipIf(!process.env.DATABASE_URL)("computer providers, against Postgres
 			name: `Providers ${suffix}`,
 			slug: `providers-${suffix}`,
 		});
-		const somebody = await createTestMember({
+		const somebody = await createTestUser({
 			name: "Sam",
 			email: `providers-${suffix}@example.com`,
 		});

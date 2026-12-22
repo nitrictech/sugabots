@@ -42,9 +42,9 @@ import type {
 } from "../../proofs/bot-permissions.ts";
 import type { CanManageBot } from "../../proofs/can-manage-bot.ts";
 import type { ProjectDeletionStarted } from "../../proofs/deletion-started.ts";
-import type { IsMember } from "../../proofs/is-member.ts";
 import type { Named } from "../../proofs/proof.ts";
 import type { ReachesBot } from "../../proofs/reaches-bot.ts";
+import type { SignedInUser } from "../../proofs/signed-in-user.ts";
 import type {
 	CanCreateBots,
 	CanManageWorkspace,
@@ -70,7 +70,7 @@ export interface Interface {
 	/** The bots the reader sees, by name: those they reach, and every personal one for an admin. */
 	readonly list: <P, W>(canRead: CanReadWorkspace<P, W>) => Effect.Effect<Bot[]>;
 	readonly open: <P, B>(
-		member: IsMember<P>,
+		member: SignedInUser<P>,
 		reach: ReachesBot<P, B>,
 	) => Effect.Effect<string, never, Transaction>;
 	/** A bot made by the member who may make one, and pinned for them. */
@@ -134,7 +134,7 @@ export interface Interface {
 	) => Effect.Effect<Bot, ResourceHidden | FenceRefusal>;
 	/** The workspace's system bots, with the model each runs on. */
 	readonly systemBots: <P, W>(
-		member: IsMember<P>,
+		member: SignedInUser<P>,
 		canRead: CanReadWorkspace<P, W>,
 	) => Effect.Effect<SystemBot[]>;
 	/** Points a system bot at a model the workspace offers. */
@@ -170,7 +170,7 @@ export const make = Effect.gen(function* () {
 			),
 
 		open: (member, reach) =>
-			operation("open", ProjectStore.personalProjectFor(reach.facts, member.member)),
+			operation("open", ProjectStore.personalProjectFor(reach.facts, member.userId)),
 
 		create: (canCreate, bot) =>
 			operation(

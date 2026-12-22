@@ -673,7 +673,11 @@ export function mount(
 	});
 
 	render(
-		<TestApp router={router} queries={queries} session={{ member, error: undefined, refresh }} />,
+		<TestApp
+			router={router}
+			queries={queries}
+			session={{ user: member, error: undefined, refresh }}
+		/>,
 	);
 
 	return { router, queries };

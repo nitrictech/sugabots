@@ -13,7 +13,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { chat, message, toolCall } from "../chats/sql.ts";
 import { primaryKey, stamp, updatedStamp } from "../database/sql.ts";
-import { bot, member, project } from "../workspaces/sql.ts";
+import { bot, project, user } from "../workspaces/sql.ts";
 
 /**
  * A written file belongs to its project and outlives the chat it was made in,
@@ -50,7 +50,7 @@ export const file = pgTable(
 		createdByBotId: uuid("created_by_bot_id").references(() => bot.id, {
 			onDelete: "set null",
 		}),
-		createdByMemberId: uuid("created_by_member_id").references(() => member.id, {
+		createdByMemberId: uuid("created_by_member_id").references(() => user.id, {
 			onDelete: "set null",
 		}),
 		/** The number of its latest version, counting from 1. */
@@ -90,7 +90,7 @@ export const fileVersion = pgTable(
 		/** In bytes. */
 		size: integer("size").notNull(),
 		authorBotId: uuid("author_bot_id").references(() => bot.id, { onDelete: "set null" }),
-		authorMemberId: uuid("author_member_id").references(() => member.id, { onDelete: "set null" }),
+		authorMemberId: uuid("author_member_id").references(() => user.id, { onDelete: "set null" }),
 		createdAt: stamp("created_at"),
 	},
 	(table) => [uniqueIndex("file_version_number_idx").on(table.fileId, table.number)],
@@ -149,7 +149,7 @@ export const chatFile = pgTable(
 		/** In bytes. */
 		size: integer("size").notNull(),
 		/** For an attachment: who uploaded it, the only one who may send it while it is unsent. */
-		uploaderId: uuid("uploader_id").references(() => member.id, { onDelete: "set null" }),
+		uploaderId: uuid("uploader_id").references(() => user.id, { onDelete: "set null" }),
 		/**
 		 * The message it is on: for an attachment, unset until that message is
 		 * sent; for a bot's attachment, the reply it was attached to.

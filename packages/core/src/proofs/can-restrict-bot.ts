@@ -75,7 +75,7 @@ const restrictingAdmin = (
 			(administers(actor) && (record.systemBot || record.visibility === "personal")) ||
 			(admitted && memberReachesBot(actor, admitted));
 		if (!seen) return yield* Effect.fail(hidden);
-		if (principal._tag !== "MemberSession" || !restrictsBot(actor, record)) {
+		if (principal._tag !== "UserSession" || !restrictsBot(actor, record)) {
 			return yield* Effect.fail(forbidden);
 		}
 		return actor;

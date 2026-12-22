@@ -50,7 +50,6 @@ import {
 	automationRun,
 	bot,
 	chat,
-	member,
 	message,
 	OPENABLE_CHAT_KINDS,
 	placedChat,
@@ -59,6 +58,7 @@ import {
 	readCursor,
 	toolCall,
 	turn,
+	user,
 } from "../../database/schema.ts";
 import { among, outerColumn } from "../../database/sql.ts";
 import {
@@ -597,9 +597,9 @@ const memberHandleOf = Effect.fn("ChatView.memberHandleOf")(function* (
 	memberId: string,
 ) {
 	const [somebody] = yield* db
-		.select({ name: member.name })
-		.from(member)
-		.where(eq(member.id, memberId))
+		.select({ name: user.name })
+		.from(user)
+		.where(eq(user.id, memberId))
 		.limit(1);
 	return somebody && handleFromName(somebody.name);
 });
@@ -876,7 +876,7 @@ const unreadMentionRows = Effect.fn("ChatView.unreadMentionRows")(function* (
 		.from(unread)
 		.innerJoin(message, eq(message.id, unread.id))
 		.innerJoin(project, eq(project.id, unread.projectId))
-		.leftJoin(member, eq(member.id, message.authorMemberId))
+		.leftJoin(user, eq(user.id, message.authorMemberId))
 		.leftJoin(author, eq(author.id, message.authorBotId))
 		.orderBy(desc(unread.createdAt))
 		.limit(limit);
@@ -1209,7 +1209,7 @@ function selectApprovals(
 	chat: ApprovalChat,
 	reachesChat = sql<boolean>`true`,
 ) {
-	const approver = alias(member, "approver");
+	const approver = alias(user, "approver");
 	const computerProject = alias(project, "approval_computer_project");
 	return db
 		.select({

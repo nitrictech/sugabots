@@ -90,7 +90,7 @@ export const proveProjectDeletionStarted = <P, W, J>(
 		const workspaceId = lock.workspace.value;
 		const [deleting] = yield* query((db) =>
 			db
-				.select({ defaultOf: project.defaultOfBotId, departingMember: membership.memberId })
+				.select({ defaultOf: project.defaultOfBotId, departingMember: membership.userId })
 				.from(project)
 				.leftJoin(
 					bot,
@@ -102,7 +102,7 @@ export const proveProjectDeletionStarted = <P, W, J>(
 					membership,
 					and(
 						eq(membership.workspaceId, bot.workspaceId),
-						eq(membership.memberId, bot.assistantOf),
+						eq(membership.userId, bot.assistantOf),
 						eq(membership.leaving, true),
 					),
 				)

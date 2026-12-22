@@ -1,4 +1,4 @@
-import { type Membership as ListedMembership, meSchema } from "@sugabots/contracts";
+import { meSchema } from "@sugabots/contracts";
 import { API_BASE_PATH } from "@sugabots/contracts/http";
 import { Accounts } from "@sugabots/core/accounts/accounts";
 import { SessionAuthentication } from "@sugabots/core/authentication/session";
@@ -7,7 +7,8 @@ import { noComputers } from "@sugabots/core/computers/testing";
 import { EventBus } from "@sugabots/core/database/events/bus";
 import { EventOutbox } from "@sugabots/core/database/events/outbox";
 import { EventStore } from "@sugabots/core/database/events/store";
-import { member } from "@sugabots/core/database/schema";
+import { user } from "@sugabots/core/database/schema";
+import { copyTestDatabase } from "@sugabots/core/database/test-setup";
 import { closeDatabase, onDatabase, testInfrastructure } from "@sugabots/core/database/testing";
 import { Email } from "@sugabots/core/email/email";
 import { layer as operationsLayer } from "@sugabots/core/operations/layer";
@@ -17,7 +18,7 @@ import { unusedModel } from "@sugabots/core/providers/models/testing";
 import { ServerSettings } from "@sugabots/core/server-settings/server-settings";
 import { eq } from "drizzle-orm";
 import { ConfigProvider, Effect, Layer, ManagedRuntime, Schema } from "effect";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import {
 	BASE_URL,
 	createTestApp,
@@ -43,7 +44,7 @@ const ORIGIN = "http://localhost:5173";
 const closers: Array<() => Promise<void>> = [];
 
 afterAll(async () => {
-	await Promise.all(closers.map((close) => close()));
+	for (const close of closers.reverse()) await close();
 	await closeDatabase();
 });
 
@@ -56,6 +57,7 @@ afterAll(async () => {
 async function appWith(
 	policy: { SIGNUP_MODE: Accounts.SignUpMode; REQUIRE_EMAIL_VERIFICATION: "true" | "false" },
 	sent: Email.Message[],
+	databaseUrl = process.env.DATABASE_URL ?? "",
 ) {
 	const bus = EventBus.inProcess();
 	const runtime = ManagedRuntime.make(
@@ -92,7 +94,7 @@ async function appWith(
 				ConfigProvider.layer(
 					ConfigProvider.fromEnv({
 						env: {
-							DATABASE_URL: process.env.DATABASE_URL ?? "",
+							DATABASE_URL: databaseUrl,
 							PUBLIC_URL: "http://localhost:3000",
 							WEB_APP_URL: ORIGIN,
 							BETTER_AUTH_SECRET: "test-secret-not-used-anywhere-else",
@@ -173,6 +175,85 @@ function invite(app: App, token: string, workspaceId: string, email: string) {
 	return post(app, `/workspaces/${workspaceId}/invitations`, { email, role: "editor" }, token);
 }
 
+/** Signs somebody up and returns the session cookie they were given. */
+async function signUp(app: App, name: string, email: string): Promise<string> {
+	const response = await signUpAt(app, name, email);
+
+	expect(response.status).toBe(200);
+	const cookie = sessionCookieOf(response);
+	expect(cookie, "sign-up should start a session").toBeTruthy();
+	return cookie as string;
+}
+
+async function verifyEmail(app: App, sent: Email.Message[], email: string): Promise<void> {
+	const verification = sent.findLast(
+		(message) =>
+			message.to[0].email === email && message.subject === "Verify your email for Sugabots",
+	);
+	const link = verification?.text?.match(/https?:\/\/\S+/)?.[0];
+	expect(link, `sign-up should send verification to ${email}`).toBeTruthy();
+
+	const url = new URL(link as string);
+	url.searchParams.delete("callbackURL");
+	const response = await app.request(`${url.pathname}${url.search}`, {
+		headers: { origin: ORIGIN },
+	});
+	expect(response.status).toBe(200);
+}
+
+it("allows the first sign-up on a closed server and keeps the user after their last membership", async () => {
+	const template = inject("testDatabaseTemplateUrl");
+	if (!template) throw new Error("Expected a test database template");
+	const database = await copyTestDatabase(template, "first_user");
+	closers.push(database.drop);
+	const sent: Email.Message[] = [];
+	const app = await appWith(
+		{ SIGNUP_MODE: "closed", REQUIRE_EMAIL_VERIFICATION: "false" },
+		sent,
+		database.url,
+	);
+	const profile = async (cookie: string) => {
+		const response = await app.request(`${API_BASE_PATH}/me`, { headers: { cookie } });
+		return Schema.decodeUnknownSync(meSchema)(await response.json());
+	};
+
+	const ada = await signUp(app, "Ada", "ada@example.com");
+	const firstUser = await profile(ada);
+	expect(firstUser.workspaces).toEqual([]);
+	const email = "bob@example.com";
+	const refused = await signUpAt(app, "Bob", email);
+	expect(refused.status).toBe(403);
+	expect(await refused.json()).toMatchObject({ message: SIGN_UP_CLOSED });
+
+	const first = await workspaceMadeBy(app, ada, "first");
+	const roster = await app.request(`${API_BASE_PATH}/workspaces/${first.id}/memberships`, {
+		headers: { cookie: ada },
+	});
+	expect(await roster.json()).toMatchObject([{ member: { id: firstUser.user.id }, role: "owner" }]);
+	const second = await workspaceMadeBy(app, ada, "second");
+	const invitations: string[] = [];
+	for (const workspace of [first, second]) {
+		const invited = await invite(app, ada, workspace.id, email);
+		expect(invited.status).toBe(201);
+		const { id } = (await invited.json()) as { id: string };
+		invitations.push(id);
+	}
+	const bob = await signUp(app, "Bob", email);
+	await verifyEmail(app, sent, email);
+	const beforeJoining = await profile(bob);
+	for (const id of invitations) {
+		expect((await post(app, `/invitations/${id}/accept`, {}, bob)).status).toBe(200);
+	}
+	expect(await profile(bob)).toMatchObject({
+		user: beforeJoining.user,
+		workspaces: [first, second],
+	});
+	for (const workspace of [first, second]) {
+		expect((await post(app, `/workspaces/${workspace.id}/leave`, {}, bob)).status).toBe(200);
+	}
+	expect(await profile(bob)).toEqual(beforeJoining);
+});
+
 describe("accounts", () => {
 	const sent: Email.Message[] = [];
 	let app: App;
@@ -180,86 +261,32 @@ describe("accounts", () => {
 		app = await appWith({ SIGNUP_MODE: "open", REQUIRE_EMAIL_VERIFICATION: "false" }, sent);
 	});
 
-	/** Signs somebody up and returns the session cookie they were given. */
-	async function signUp(name: string, email: string): Promise<string> {
-		const response = await signUpAt(app, name, email);
-
-		expect(response.status).toBe(200);
-		const cookie = sessionCookieOf(response);
-		expect(cookie, "sign-up should start a session").toBeTruthy();
-		return cookie as string;
-	}
-
 	function me(token: string) {
 		return app.request(`${API_BASE_PATH}/me`, { headers: { cookie: token } });
 	}
 
-	async function verifyEmail(email: string): Promise<void> {
-		const verification = sent.findLast(
-			(message) =>
-				message.to[0].email === email && message.subject === "Verify your email for Sugabots",
-		);
-		const link = verification?.text?.match(/https?:\/\/\S+/)?.[0];
-		expect(link, `sign-up should send verification to ${email}`).toBeTruthy();
-
-		const url = new URL(link as string);
-		url.searchParams.delete("callbackURL");
-		const response = await app.request(`${url.pathname}${url.search}`, {
-			headers: { origin: ORIGIN },
-		});
-		expect(response.status).toBe(200);
-	}
-
-	it("takes a member from sign-up to a shared workspace", async () => {
+	it("uses the bearer for the user and their workspaces even with another user's cookie", async () => {
 		const unique = crypto.randomUUID().slice(0, 8);
-		const adaEmail = `ada-${unique}@example.com`;
-		const bobEmail = `bob-${unique}@example.com`;
-
-		const ada = await signUp("Ada", adaEmail);
-		const identified = Schema.decodeUnknownSync(meSchema)(await (await me(ada)).json()).member;
-		expect(identified.email).toBe(adaEmail);
-
-		const workspace = await workspaceMadeBy(app, ada, `nitric-${unique}`);
-		const invited = await invite(app, ada, workspace.id, bobEmail);
-		expect(invited.status).toBe(201);
-		const invitation = (await invited.json()) as { id: string };
-		expect(sent.at(-1)?.text).toContain(`${ORIGIN}/invitations/${invitation.id}`);
-
-		const bob = await signUp("Bob", bobEmail);
-		await verifyEmail(bobEmail);
-		expect((await post(app, `/invitations/${invitation.id}/accept`, {}, bob)).status).toBe(200);
-
-		expect((await me(bob)).status).toBe(200);
-		const roster = await app.request(`${API_BASE_PATH}/workspaces/${workspace.id}/memberships`, {
-			headers: { cookie: bob },
-		});
-		const memberships = (await roster.json()) as ListedMembership[];
-		expect(
-			memberships.map((membership) => [membership.member.email, membership.role]).sort(),
-		).toEqual([
-			[adaEmail, "owner"],
-			[bobEmail, "editor"],
-		]);
-	});
-
-	it("accepts the session's token as a bearer on application routes, reading its row", async () => {
-		const unique = crypto.randomUUID().slice(0, 8);
-		const cookie = await signUp("Bearer User", `bearer-${unique}@example.com`);
+		const cookie = await signUp(app, "Bearer User", `bearer-${unique}@example.com`);
 		const slug = `bearer-${unique}`;
 		await workspaceMadeBy(app, cookie, slug);
 		// The cookie's value is the session's token, signed: the bearer is the token alone.
 		const token = decodeURIComponent(cookie.split("=", 2)[1] ?? "").split(".", 1)[0];
+		const otherUser = await signUp(app, "Cookie User", `cookie-${unique}@example.com`);
 		const asBearer = (path: string, bearer = token) =>
-			app.request(`${API_BASE_PATH}${path}`, { headers: { authorization: `Bearer ${bearer}` } });
+			app.request(`${API_BASE_PATH}${path}`, {
+				headers: { authorization: `Bearer ${bearer}`, cookie: otherUser },
+			});
 
 		const identified = await asBearer("/me");
 		const listed = await asBearer(`/workspaces/${slug}/projects`);
 		const refused = await asBearer(`/workspaces/${slug}/projects`, "a-token-nobody-holds");
 
 		expect(identified.status).toBe(200);
-		expect(Schema.decodeUnknownSync(meSchema)(await identified.json()).member.email).toBe(
-			`bearer-${unique}@example.com`,
-		);
+		expect(Schema.decodeUnknownSync(meSchema)(await identified.json())).toMatchObject({
+			user: { email: `bearer-${unique}@example.com` },
+			workspaces: [{ slug }],
+		});
 		expect(listed.status).toBe(200);
 		expect(await listed.json()).toEqual([]);
 		expect(refused.status).toBe(401);
@@ -267,7 +294,7 @@ describe("accounts", () => {
 
 	it("refuses an invitation to a role the product does not implement", async () => {
 		const unique = crypto.randomUUID().slice(0, 8);
-		const ada = await signUp("Ada", `ada-${unique}@example.com`);
+		const ada = await signUp(app, "Ada", `ada-${unique}@example.com`);
 		const workspace = await workspaceMadeBy(app, ada, `roles-${unique}`);
 
 		const invited = await post(
@@ -282,7 +309,7 @@ describe("accounts", () => {
 
 	it("resets a forgotten password from the emailed link, ending every session", async () => {
 		const email = `reset-${crypto.randomUUID().slice(0, 8)}@example.com`;
-		const before = await signUp("Rosa", email);
+		const before = await signUp(app, "Rosa", email);
 		const redirectTo = `${ORIGIN}/reset-password`;
 
 		expect((await post(app, "/auth/request-password-reset", { email, redirectTo })).status).toBe(
@@ -327,9 +354,9 @@ describe("accounts", () => {
 	});
 
 	it("changes your name, trimmed, through its operation and refuses a blank one", async () => {
-		const token = await signUp("Ada", `rename-${crypto.randomUUID().slice(0, 8)}@example.com`);
+		const token = await signUp(app, "Ada", `rename-${crypto.randomUUID().slice(0, 8)}@example.com`);
 		const name = async () =>
-			Schema.decodeUnknownSync(meSchema)(await (await me(token)).json()).member.name;
+			Schema.decodeUnknownSync(meSchema)(await (await me(token)).json()).user.name;
 		const rename = (to: string) =>
 			app.request(`${API_BASE_PATH}/me`, {
 				method: "PATCH",
@@ -346,12 +373,12 @@ describe("accounts", () => {
 	});
 
 	it("leaves better-auth no way to change a name behind the operation's back", async () => {
-		const token = await signUp("Ada", `bypass-${crypto.randomUUID().slice(0, 8)}@example.com`);
+		const token = await signUp(app, "Ada", `bypass-${crypto.randomUUID().slice(0, 8)}@example.com`);
 
 		expect((await post(app, "/auth/update-user", { name: "Someone Else" }, token)).status).toBe(
 			404,
 		);
-		expect(Schema.decodeUnknownSync(meSchema)(await (await me(token)).json()).member.name).toBe(
+		expect(Schema.decodeUnknownSync(meSchema)(await (await me(token)).json()).user.name).toBe(
 			"Ada",
 		);
 	});
@@ -366,75 +393,12 @@ describe("accounts", () => {
 		expect(response.status).toBe(400);
 	});
 
-	it("answers who someone is and their workspaces in one request", async () => {
-		const email = `boot-${crypto.randomUUID().slice(0, 8)}@example.com`;
-		const token = await signUp("Boot Strap", email);
-
-		const response = await me(token);
-
-		expect(response.status).toBe(200);
-		expect(await response.json()).toEqual({
-			member: expect.objectContaining({ name: "Boot Strap", email }),
-			workspaces: [],
-		});
-	});
-
 	it("rejects a token it never issued", async () => {
 		expect((await me("not-a-real-token")).status).toBe(401);
 	});
 });
 
-describe("a server whose sign-up mode is closed", () => {
-	const sent: Email.Message[] = [];
-	// The same database seen under both policies: someone sends an invitation from the
-	// open one, and the invitee arrives at the closed one.
-	let open: App;
-	let closed: App;
-	beforeAll(async () => {
-		[open, closed] = await Promise.all([
-			appWith({ SIGNUP_MODE: "open", REQUIRE_EMAIL_VERIFICATION: "false" }, sent),
-			appWith({ SIGNUP_MODE: "closed", REQUIRE_EMAIL_VERIFICATION: "false" }, sent),
-		]);
-	});
-
-	/** An unrelated account, so the server is never empty. */
-	async function anIncumbent(unique: string): Promise<string> {
-		const response = await signUpAt(open, "Ada", `ada-${unique}@example.com`);
-		expect(response.status).toBe(200);
-		return sessionCookieOf(response) as string;
-	}
-
-	it("refuses an address nobody invited", async () => {
-		const unique = crypto.randomUUID().slice(0, 8);
-		await anIncumbent(unique);
-
-		const refused = await signUpAt(closed, "Eve", `eve-${unique}@example.com`);
-
-		expect(refused.status).toBe(403);
-		expect(await refused.json()).toMatchObject({ message: SIGN_UP_CLOSED });
-		expect(
-			await onDatabase((db) =>
-				db
-					.select()
-					.from(member)
-					.where(eq(member.email, `eve-${unique}@example.com`)),
-			),
-		).toEqual([]);
-	});
-
-	it("admits an address someone in a workspace invited", async () => {
-		const unique = crypto.randomUUID().slice(0, 8);
-		const ada = await anIncumbent(unique);
-		const bobEmail = `bob-${unique}@example.com`;
-		const workspace = await workspaceMadeBy(open, ada, `nitric-${unique}`);
-
-		expect((await invite(open, ada, workspace.id, bobEmail)).status).toBe(201);
-
-		expect((await signUpAt(closed, "Bob", bobEmail)).status).toBe(200);
-	});
-});
-
-describe("a server that signs members up by referral", () => {
+describe("a server that admits users by referral", () => {
 	const sent: Email.Message[] = [];
 	// The same database under both policies, so there is always somebody to
 	// refer from and the server is never empty.
@@ -447,8 +411,8 @@ describe("a server that signs members up by referral", () => {
 		]);
 	});
 
-	/** A member on the referral server, and the session cookie they were given. */
-	async function aMember(unique: string): Promise<{ id: string; token: string }> {
+	/** A user on the referral server, and the session cookie they were given. */
+	async function aUser(unique: string): Promise<{ id: string; token: string }> {
 		const response = await signUpAt(open, "Ada", `ada-${unique}@example.com`);
 		expect(response.status).toBe(200);
 		const { user } = (await response.json()) as { user: { id: string } };
@@ -471,13 +435,13 @@ describe("a server that signs members up by referral", () => {
 
 	function referrerOf(email: string) {
 		return onDatabase((db) =>
-			db.select({ referredBy: member.referredBy }).from(member).where(eq(member.email, email)),
+			db.select({ referredBy: user.referredBy }).from(user).where(eq(user.email, email)),
 		);
 	}
 
-	it("admits somebody holding a member's link, and records who sent it", async () => {
+	it("admits somebody holding a user's link, and records who sent it", async () => {
 		const unique = crypto.randomUUID().slice(0, 8);
-		const ada = await aMember(unique);
+		const ada = await aUser(unique);
 		const link = await referralLinkOf(referral, ada.token);
 		const bobEmail = `bob-${unique}@example.com`;
 
@@ -490,7 +454,7 @@ describe("a server that signs members up by referral", () => {
 
 	it("refuses somebody with no link, or a code nobody holds", async () => {
 		const unique = crypto.randomUUID().slice(0, 8);
-		await aMember(unique);
+		await aUser(unique);
 
 		const withoutLink = await signUpAt(referral, "Eve", `eve-${unique}@example.com`);
 		const forged = await signUpAt(referral, "Eve", `eve-${unique}@example.com`, {
@@ -504,9 +468,9 @@ describe("a server that signs members up by referral", () => {
 		expect(await referrerOf(`eve-${unique}@example.com`)).toEqual([]);
 	});
 
-	it("stops a link working once its member resets it, and admits with the new one", async () => {
+	it("stops a link working once its user resets it, and admits with the new one", async () => {
 		const unique = crypto.randomUUID().slice(0, 8);
-		const ada = await aMember(unique);
+		const ada = await aUser(unique);
 		const oldCode = codeIn(await referralLinkOf(referral, ada.token));
 
 		const reset = await post(referral, "/referral-link/reset", {}, ada.token);
@@ -527,7 +491,7 @@ describe("a server that signs members up by referral", () => {
 
 	it("does not let somebody signing up say who referred them", async () => {
 		const unique = crypto.randomUUID().slice(0, 8);
-		const ada = await aMember(unique);
+		const ada = await aUser(unique);
 
 		const response = await signUpAt(open, "Eve", `eve-${unique}@example.com`, {
 			referredBy: ada.id,
@@ -538,7 +502,7 @@ describe("a server that signs members up by referral", () => {
 	});
 
 	it("offers no link where sign-up is not by referral", async () => {
-		const ada = await aMember(crypto.randomUUID().slice(0, 8));
+		const ada = await aUser(crypto.randomUUID().slice(0, 8));
 
 		expect(await referralLinkOf(open, ada.token)).toBeNull();
 		expect((await post(open, "/referral-link/reset", {}, ada.token)).status).toBe(404);
@@ -563,15 +527,7 @@ describe("a server that requires email verification", () => {
 		const tooEarly = await post(app, "/auth/sign-in/email", { email, password });
 		expect(tooEarly.status).toBe(403);
 
-		const link = sent
-			.findLast((message) => message.to[0].email === email)
-			?.text?.match(/https?:\/\/\S+/)?.[0];
-		expect(link, "a verification link should have been sent").toBeTruthy();
-		const url = new URL(link as string);
-		url.searchParams.delete("callbackURL");
-		expect(
-			(await app.request(`${url.pathname}${url.search}`, { headers: { origin: ORIGIN } })).status,
-		).toBe(200);
+		await verifyEmail(app, sent, email);
 
 		const signedIn = await post(app, "/auth/sign-in/email", { email, password });
 		expect(signedIn.status).toBe(200);

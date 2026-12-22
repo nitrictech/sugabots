@@ -74,7 +74,7 @@ export function OwnerWork({
 	selectedChatId: string | undefined;
 	search?: string;
 }) {
-	const memberId = useSession().member?.id;
+	const memberId = useSession().user?.id;
 	const searching = search.trim() !== "";
 	const canHover = useMediaQuery("(hover: hover)");
 	const now = useNow(MINUTE_MS);

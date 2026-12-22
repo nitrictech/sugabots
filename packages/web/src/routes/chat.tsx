@@ -89,7 +89,7 @@ export function ChatScreen<Place>({
 	place: { found: Place | undefined; isPending: boolean; error: unknown };
 	children: (found: Place, signedIn: CurrentUser) => ReactNode;
 }) {
-	const { member: signedIn } = useSession();
+	const { user: signedIn } = useSession();
 
 	if (isPending) return <PageTitle title="Chat" />;
 	if (!found) {

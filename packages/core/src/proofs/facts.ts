@@ -190,7 +190,7 @@ const reachFactsWhere = (
 				and(
 					eq(membership.workspaceId, project.workspaceId),
 					eq(membership.leaving, false),
-					eq(membership.memberId, sql`${memberId}::uuid`),
+					eq(membership.userId, sql`${memberId}::uuid`),
 				),
 			)
 			.leftJoin(
@@ -256,7 +256,7 @@ export const roleIn = (db: Executor, workspaceId: string, memberId: string) =>
 			.where(
 				and(
 					eq(membership.workspaceId, workspaceId),
-					eq(membership.memberId, memberId),
+					eq(membership.userId, memberId),
 					eq(membership.leaving, false),
 				),
 			)
@@ -446,7 +446,7 @@ export function actorOf(memberId: string, role: WorkspaceRole | undefined): Acto
 
 /** Only the member's own session carries workspace administration rights into bot and workspace settings. */
 export function workspaceActor(principal: Principal, actor: Actor): Actor {
-	return principal._tag !== "MemberSession" && administers(actor)
+	return principal._tag !== "UserSession" && administers(actor)
 		? actorOf(actor.memberId, "editor")
 		: actor;
 }
@@ -497,7 +497,7 @@ export function decideReach(
 ): ReachDecision {
 	const { project, member } = place;
 	switch (principal._tag) {
-		case "MemberSession":
+		case "UserSession":
 			return member && memberReaches(member, project)
 				? { kind: "reaches", as: { kind: "member", place: member } }
 				: hidden;
@@ -652,8 +652,8 @@ export const captureTurnAdmission = (db: Executor, facts: TurnFacts) =>
 /** The member and bot a principal stands for, whose places a reach query loads. */
 export function whoActs(principal: Principal): { readonly member?: string; readonly bot?: string } {
 	switch (principal._tag) {
-		case "MemberSession":
-			return { member: principal.member };
+		case "UserSession":
+			return { member: principal.userId };
 		case "BotForAsker":
 			return { member: principal.asker, bot: principal.bot };
 		case "AutomationRun":

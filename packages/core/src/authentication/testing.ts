@@ -9,7 +9,7 @@ export const sessionsFromCookies = Layer.succeed(SessionAuthentication.Service, 
 			const cookies = yield* SessionAuthentication.Cookies;
 			const found = yield* cookies.read(headers);
 			if (!found) return yield* new SessionAuthentication.SessionInvalid();
-			return authenticated.memberSession(found);
+			return authenticated.userSession(found);
 		}),
 });
 

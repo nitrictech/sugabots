@@ -1,10 +1,10 @@
 import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { eventsContracts } from "@sugabots/contracts/operations/events";
 import { Effect } from "effect";
-import { proveIsMember } from "../../proofs/is-member.ts";
 import { proveCanTakePart } from "../../proofs/project-permissions.ts";
 import { named } from "../../proofs/proof.ts";
 import { proveReachesChat } from "../../proofs/reaches-chat.ts";
+import { proveSignedInUser } from "../../proofs/signed-in-user.ts";
 import { Streams } from "../../streams/streams.ts";
 import { defineOperation } from "../operation.ts";
 
@@ -18,9 +18,9 @@ export const reportTyping = defineOperation(
 			if (found === undefined) return yield* new ResourceHidden({ resource: "chat" });
 			return yield* named(principal, found.id, (principal, chat) =>
 				Effect.gen(function* () {
-					const isMember = yield* proveIsMember(principal);
+					const signedIn = yield* proveSignedInUser(principal);
 					const canTakePart = yield* proveCanTakePart(yield* proveReachesChat(principal, chat));
-					return yield* streams.reportTyping(canTakePart, isMember);
+					return yield* streams.reportTyping(canTakePart, signedIn);
 				}),
 			);
 		}),

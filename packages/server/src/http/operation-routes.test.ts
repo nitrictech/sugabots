@@ -14,8 +14,8 @@ import { ServerApi } from "./api.ts";
 import {
 	createTestApp,
 	identifiedBy,
-	type MemberResolver,
 	signedInWith,
+	type UserResolver,
 } from "./app.test-support.ts";
 
 /**
@@ -31,7 +31,7 @@ const TURN = "0199a3a0-0000-7000-8000-000000000801";
 const PROJECT = "0199a3a0-0000-7000-8000-000000000601";
 const AUTOMATION = "0199a3a0-0000-7000-8000-000000000701";
 
-const resolveMember: MemberResolver = async () => ({
+const resolveUser: UserResolver = async () => ({
 	id: "0199a3a0-0000-7000-8000-000000000002",
 	name: "Sam",
 	email: "sam@example.com",
@@ -41,7 +41,7 @@ const resolveMember: MemberResolver = async () => ({
 /** The app with `operations` as the only operations it has, every other one dying if called. */
 const app = (operations: Partial<Operations.Interface>) =>
 	createTestApp(
-		Layer.merge(identifiedBy(resolveMember), unimplemented(Operations.Service, operations)),
+		Layer.merge(identifiedBy(resolveUser), unimplemented(Operations.Service, operations)),
 	);
 
 const signedIn = (init: { method?: string; body?: object } = {}): RequestInit => ({

@@ -19,8 +19,8 @@ import type { ActionForbidden, ResourceHidden } from "@sugabots/contracts/errors
 import { Effect } from "effect";
 import type { Principal } from "../principal.ts";
 import { proveInWorkspace } from "../proofs/in-workspace.ts";
-import { type IsMember, proveIsMember } from "../proofs/is-member.ts";
 import { type Named, named } from "../proofs/proof.ts";
+import { proveSignedInUser, type SignedInUser } from "../proofs/signed-in-user.ts";
 import {
 	type CanManageWorkspace,
 	type CanReadWorkspace,
@@ -140,12 +140,14 @@ export function readingWorkspaceAsMember<Success, Failure, Services>(
 	principal: Principal,
 	reference: string,
 	body: <P, W>(
-		member: IsMember<P>,
+		member: SignedInUser<P>,
 		canRead: CanReadWorkspace<P, W>,
 	) => Effect.Effect<Success, Failure, Services>,
 ) {
 	return readingWorkspace(principal, reference, (canRead) =>
-		Effect.flatMap(proveIsMember(canRead.inWorkspace.principal), (member) => body(member, canRead)),
+		Effect.flatMap(proveSignedInUser(canRead.inWorkspace.principal), (member) =>
+			body(member, canRead),
+		),
 	);
 }
 

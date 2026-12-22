@@ -348,7 +348,7 @@ function Members({ project }: { project: Project }) {
 	const leave = useLeaveProject(project.id);
 	const navigate = useNavigate();
 	const session = useSession();
-	const isYou = (memberId: string) => memberId === session.member?.id;
+	const isYou = (memberId: string) => memberId === session.user?.id;
 	const pending = invite.isPending || remove.isPending || leave.isPending || changeRole.isPending;
 	const empty = members.isSuccess && members.data.length === 0;
 	return (

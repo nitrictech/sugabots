@@ -6,11 +6,11 @@ import { memberColumns, toMember } from "../../chats/store/participants.ts";
 import { query } from "../../database/database.ts";
 import {
 	bot,
-	member,
 	membership,
 	project,
 	projectBot,
 	projectMember,
+	user,
 } from "../../database/schema.ts";
 import { isUuid } from "../../ids/ids.ts";
 import { actorOf, type MemberPlace } from "../../proofs/facts.ts";
@@ -55,19 +55,19 @@ export const projectMembers = (projectId: string) =>
 	query((db) =>
 		db
 			.select({
-				memberId: member.id,
-				name: member.name,
-				email: member.email,
-				image: member.image,
+				memberId: user.id,
+				name: user.name,
+				email: user.email,
+				image: user.image,
 				role: projectMember.role,
 				workspaceRole: membership.role,
 				soleManager: isSoleProjectManager(),
 			})
 			.from(projectMember)
-			.innerJoin(member, eq(member.id, projectMember.memberId))
+			.innerJoin(user, eq(user.id, projectMember.memberId))
 			.innerJoin(membership, membershipOf(projectMember.workspaceId, projectMember.memberId))
 			.where(eq(projectMember.projectId, projectId))
-			.orderBy(asc(member.name)),
+			.orderBy(asc(user.name)),
 	).pipe(
 		Effect.map((rows): ProjectMember[] =>
 			rows.map(({ workspaceRole, soleManager, ...member }) => ({
@@ -81,7 +81,7 @@ export const projectMembers = (projectId: string) =>
 /** The members who reach the project (see `membersReachingProject`), by name. */
 export const membersReachingProjectNamed = (projectId: string) =>
 	query((db) =>
-		db.query.member.findMany({
+		db.query.user.findMany({
 			...memberColumns,
 			where: {
 				RAW: (member) => sql`${member.id} in (${membersReachingProject(sql`${projectId}`)})`,

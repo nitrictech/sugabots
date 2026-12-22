@@ -46,7 +46,7 @@ export function NewChatPage({
 	/** Why the draft can't be sent yet, said by the box, which keeps it until it can. */
 	held?: ReactNode;
 }) {
-	const viewer = useSession().member;
+	const viewer = useSession().user;
 	const projectId = resourceProjectId(owner);
 	const destination = held ? undefined : `new:${projectId}`;
 	const key = viewer && destination ? draftKey(viewer.id, destination) : undefined;

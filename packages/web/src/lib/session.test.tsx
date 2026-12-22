@@ -11,7 +11,7 @@ vi.mock("@/api.ts", () => import("@/client.test-support.ts"));
 
 class Unreachable extends Data.TaggedError("Unreachable") {}
 
-const meAsSam = { member: sam, workspaces: [] };
+const meAsSam = { user: sam, workspaces: [] };
 
 beforeEach(() => {
 	client.api.me.mockReturnValue(Effect.succeed(meAsSam));
@@ -19,7 +19,7 @@ beforeEach(() => {
 
 it("keeps a current user during a retryable refresh failure", async () => {
 	const { result } = renderHook(useSessionFromApi);
-	await waitFor(() => expect(result.current.member).toEqual(sam));
+	await waitFor(() => expect(result.current.user).toEqual(sam));
 	client.api.me.mockReturnValue(
 		Effect.fail(new InternalServerError({ message: userText`Unavailable` })),
 	);
@@ -28,7 +28,7 @@ it("keeps a current user during a retryable refresh failure", async () => {
 		await expect(result.current.refresh()).rejects.toMatchObject({ _tag: "InternalServerError" });
 	});
 
-	expect(result.current.member).toEqual(sam);
+	expect(result.current.user).toEqual(sam);
 	expect(result.current.error).toMatchObject({ _tag: "InternalServerError" });
 });
 
@@ -43,7 +43,7 @@ it("can retry an initial retryable session failure", async () => {
 		await result.current.refresh();
 	});
 
-	expect(result.current.member).toEqual(sam);
+	expect(result.current.user).toEqual(sam);
 	expect(result.current.error).toBeUndefined();
 });
 
@@ -51,7 +51,7 @@ it("clears authentication when the API rejects the session", async () => {
 	client.api.me.mockReturnValue(Effect.fail(new Unauthorized({ message: userText`Expired` })));
 	const { result } = renderHook(useSessionFromApi);
 
-	await waitFor(() => expect(result.current.member).toBeNull());
+	await waitFor(() => expect(result.current.user).toBeNull());
 
 	expect(result.current.error).toBeUndefined();
 });
@@ -63,7 +63,7 @@ it("forgets the last answer on signing out", async () => {
 
 	await act(() => result.current.refresh());
 
-	expect(result.current.member).toBeNull();
+	expect(result.current.user).toBeNull();
 	expect(result.current.me).toBeUndefined();
 });
 
@@ -80,11 +80,11 @@ it("rides out the API restarting, without showing a dead end first", async () =>
 	const { result } = renderHook(useSessionFromApi);
 
 	await act(() => vi.advanceTimersToNextTimerAsync());
-	expect(result.current.member).toBeUndefined();
+	expect(result.current.user).toBeUndefined();
 	expect(result.current.error).toBeUndefined();
 
 	await act(() => vi.runAllTimersAsync());
-	expect(result.current.member).toEqual(sam);
+	expect(result.current.user).toEqual(sam);
 	expect(result.current.error).toBeUndefined();
 });
 
@@ -99,5 +99,5 @@ it("says so once the API has stopped answering for good", async () => {
 
 	await act(() => vi.runAllTimersAsync());
 	expect(result.current.error).toBeInstanceOf(Unreachable);
-	expect(result.current.member).toBeUndefined();
+	expect(result.current.user).toBeUndefined();
 });

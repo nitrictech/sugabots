@@ -21,7 +21,7 @@ export const makeControls = Effect.gen(function* () {
 	const turns = yield* TurnStore.Service;
 	const signals = yield* TurnSignals.Service;
 	return {
-		decide: (isMember, canDecide, shownApprovalId, decision, allow, checkConnector) =>
+		decide: (signedIn, canDecide, shownApprovalId, decision, allow, checkConnector) =>
 			operation(
 				"decide",
 				Effect.gen(function* () {
@@ -58,7 +58,7 @@ export const makeControls = Effect.gen(function* () {
 								yield* signals.withdraw({ executionId: candidate.executionId, approvalId });
 								return conflict;
 							}
-							const decided = { decision, memberId: isMember.member };
+							const decided = { decision, memberId: signedIn.userId };
 							// The decision and its signal commit together, so the first decision stands.
 							const recorded = yield* toolCalls.recordDecision({
 								chatId: candidate.call.chatId,

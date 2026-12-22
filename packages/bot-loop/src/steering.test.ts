@@ -1249,7 +1249,7 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 				db
 					.update(membership)
 					.set({ role: "admin" })
-					.where(and(eq(membership.memberId, vee), eq(membership.workspaceId, workspaceId))),
+					.where(and(eq(membership.userId, vee), eq(membership.workspaceId, workspaceId))),
 			);
 			expect(await interruptibleFor(vee)).toEqual([]);
 			await loop.call(await chatsAs(admin).principal(), "projects.changeRole", {

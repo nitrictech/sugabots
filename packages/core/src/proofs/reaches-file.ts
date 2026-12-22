@@ -14,10 +14,10 @@ import {
 import { isUuid } from "../ids/ids.ts";
 import type { Principal } from "../principal.ts";
 import { decideReach, type ProjectFacts, type ReachedAs, reachFacts, whoActs } from "./facts.ts";
-import type { IsMember } from "./is-member.ts";
 import { defineProof, type Named, type Proof } from "./proof.ts";
 import { proveReachesChat } from "./reaches-chat.ts";
 import { proveReachesProject } from "./reaches-project.ts";
+import type { SignedInUser } from "./signed-in-user.ts";
 
 /** P reaches written file F in its owning project. */
 export interface ReachesFile<P, F> extends Proof<"ReachesFile", [P, F]> {
@@ -212,12 +212,12 @@ export const proveReachesMessageFile = <P, C, F>(
 	});
 
 export const proveOwnsUnsentAttachment = <P, J, F>(
-	isMember: IsMember<P>,
+	isMember: SignedInUser<P>,
 	projectId: Named<J, string>,
 	fileId: Named<F, string>,
 ) =>
 	Effect.gen(function* () {
-		const { principal, member } = isMember;
+		const { principal, userId: member } = isMember;
 		const hidden = new ResourceHidden({ resource: "file" });
 		if (!isUuid(fileId.value)) return yield* hidden;
 		yield* proveReachesProject(

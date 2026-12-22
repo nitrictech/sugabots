@@ -74,12 +74,12 @@ export const make = Effect.gen(function* () {
 		Effect.gen(function* () {
 			if (!poster) return false;
 			const acting = poster.principal.value;
-			if (acting._tag !== "MemberSession") return false;
+			if (acting._tag !== "UserSession") return false;
 			const held = yield* Turns.TurnRequests.holdOpening(request);
 			if (
 				held &&
 				!held.opened &&
-				Turns.TurnRequests.joinsUnopened({ ...request, askerId: acting.member }, held.running)
+				Turns.TurnRequests.joinsUnopened({ ...request, askerId: acting.userId }, held.running)
 			) {
 				yield* recordJoins([request.triggerMessageId], {
 					botId: held.running.botId,

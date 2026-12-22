@@ -6,7 +6,7 @@ import { DisplayName } from "@sugabots/errors";
 import { eq } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 import { query, serviceOperations, Transaction } from "../database/database.ts";
-import { member } from "../database/schema.ts";
+import { user } from "../database/schema.ts";
 import { processLayer, Tier } from "../tiers.ts";
 import { ConnectorStore } from "./connectors/connector-store.ts";
 import { GitHubUninstalls } from "./connectors/github/uninstalls.ts";
@@ -90,7 +90,7 @@ export const layer = layerNoDeps.pipe(
 );
 
 const nameOf = (memberId: string) =>
-	query((db) => db.select({ name: member.name }).from(member).where(eq(member.id, memberId))).pipe(
+	query((db) => db.select({ name: user.name }).from(user).where(eq(user.id, memberId))).pipe(
 		Effect.flatMap(([found]) =>
 			found
 				? Effect.succeed(DisplayName.fromRecord(found.name))

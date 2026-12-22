@@ -50,7 +50,7 @@ describe.skipIf(!process.env.DATABASE_URL)("the workspace's system bots", () => 
 		workspaceId = space.id;
 		otherWorkspaceId = other.id;
 		creatorId = creator.id;
-		await addTestMemberships({ workspaceId: otherWorkspaceId, memberId: creatorId, role: "admin" });
+		await addTestMemberships({ workspaceId: otherWorkspaceId, userId: creatorId, role: "admin" });
 	});
 
 	const placed = () =>

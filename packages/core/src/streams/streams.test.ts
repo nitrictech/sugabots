@@ -3,9 +3,9 @@ import {
 	chatStream,
 	type DurableEventType,
 	type EventStream,
-	memberStream,
 	type StreamEvent,
 	streamEvent,
+	userStream,
 	workspaceStream,
 } from "@sugabots/contracts";
 import type { ResourceHidden } from "@sugabots/contracts/errors/proofs";
@@ -58,7 +58,7 @@ import {
 	type FollowOperation,
 	servedRegistry,
 } from "../operations/testing.ts";
-import type { MemberSession } from "../principal.ts";
+import type { UserSession } from "../principal.ts";
 import { authenticators, principals } from "../proofs/world.test-support.ts";
 import { Streams } from "./streams.ts";
 
@@ -241,7 +241,7 @@ describe.skipIf(!process.env.DATABASE_URL)("following streams, which prove again
 	};
 
 	/** `memberId`'s membership of the workspace, which the workspace operations name. */
-	const membershipOf = async (workspace: string, memberId: string, as: MemberSession) => {
+	const membershipOf = async (workspace: string, memberId: string, as: UserSession) => {
 		const memberships = await call(as, "workspaces.memberships", { workspace });
 		const found = memberships.find((membership) => membership.member.id === memberId);
 		if (!found) throw new Error("No such membership");
@@ -1104,7 +1104,7 @@ describe.skipIf(!process.env.DATABASE_URL)("following streams, which prove again
 			}: {
 				readonly clockOverride?: Clock.Clock;
 				readonly followed?: EventStream;
-				readonly principal?: MemberSession;
+				readonly principal?: UserSession;
 			} = {},
 		) => {
 			const principal = signedInPrincipal ?? (await signedIn.member(world.ed));
@@ -1358,7 +1358,7 @@ describe.skipIf(!process.env.DATABASE_URL)("following streams, which prove again
 			const other = await following(stillIn, "events.followChat", { chatId: world.chat });
 
 			await commit(
-				memberStream(world.ed),
+				userStream(world.ed),
 				streamEvent("session.ended", { sessionId: signedOut.session }),
 			);
 
@@ -1394,9 +1394,9 @@ describe.skipIf(!process.env.DATABASE_URL)("following streams, which prove again
 			const world = await staffed();
 			const own = await following(await signedIn.member(world.ed), "events.followOwn", {});
 
-			await commit(memberStream(world.ed), streamEvent("session.ended", { sessionId: "another" }));
+			await commit(userStream(world.ed), streamEvent("session.ended", { sessionId: "another" }));
 			const sentinel = streamEvent("approvals.changed", { toolCallId: randomUUID() });
-			await commit(memberStream(world.ed), sentinel);
+			await commit(userStream(world.ed), sentinel);
 
 			expect(await nextType(own)).toBe(sentinel.type);
 		});
@@ -1435,7 +1435,7 @@ describe.skipIf(!process.env.DATABASE_URL)("following streams, which prove again
 								.delete(event)
 								.where(
 									and(
-										eq(event.stream, memberStream(signedOut.member)),
+										eq(event.stream, userStream(signedOut.userId)),
 										eq(event.type, "session.ended"),
 										sql`${event.payload}->>'sessionId' = ${signedOut.session}`,
 									),
@@ -1563,7 +1563,7 @@ describe.skipIf(!process.env.DATABASE_URL)("following streams, which prove again
 
 		it("replays a member's notification when pruning only removed another stream's event", async () => {
 			const world = await staffed();
-			const stream = memberStream(world.ed);
+			const stream = userStream(world.ed);
 			await commit(stream, streamEvent("approvals.changed", { toolCallId: randomUUID() }));
 			const since = (await stored.latest([stream])).get(stream);
 			if (since === undefined) throw new Error("The member's stream has no cursor");
@@ -1575,7 +1575,7 @@ describe.skipIf(!process.env.DATABASE_URL)("following streams, which prove again
 				chatId: null,
 			});
 			await commit(stream, notification);
-			const unrelated = memberStream(world.vi);
+			const unrelated = userStream(world.vi);
 			await commit(unrelated, streamEvent("approvals.changed", { toolCallId: randomUUID() }));
 			await onDatabase((db) =>
 				db
@@ -1611,7 +1611,7 @@ describe.skipIf(!process.env.DATABASE_URL)("following streams, which prove again
 
 		it("replays only the notifications that are still news to a member coming back, and resumes past the rest", async () => {
 			const world = await staffed();
-			const stream = memberStream(world.ed);
+			const stream = userStream(world.ed);
 			await commit(stream, streamEvent("approvals.changed", { toolCallId: randomUUID() }));
 			const since = (await stored.latest([stream])).get(stream);
 			if (since === undefined) throw new Error("The member's stream has no cursor");
@@ -1633,7 +1633,7 @@ describe.skipIf(!process.env.DATABASE_URL)("following streams, which prove again
 
 		it("sends a notification read while following, however long ago it was stored", async () => {
 			const world = await staffed();
-			const stream = memberStream(world.ed);
+			const stream = userStream(world.ed);
 			const own = await followingOnTestClock(
 				await signedIn.member(world.ed),
 				"events.followOwn",
@@ -1652,8 +1652,8 @@ describe.skipIf(!process.env.DATABASE_URL)("following streams, which prove again
 			const world = await staffed();
 			const notification = (title: string, chatId: string | null) =>
 				streamEvent("notification", { title, body: "", tag: title, path: "/", chatId });
-			const edsStream = memberStream(world.ed);
-			const visStream = memberStream(world.vi);
+			const edsStream = userStream(world.ed);
+			const visStream = userStream(world.vi);
 			await commit(edsStream, streamEvent("approvals.changed", { toolCallId: randomUUID() }));
 			await commit(visStream, streamEvent("approvals.changed", { toolCallId: randomUUID() }));
 			const starts = await stored.latest([edsStream, visStream]);

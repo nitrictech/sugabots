@@ -25,7 +25,7 @@ import {
 	projectBotConnector,
 	type ToolAccess,
 } from "../../database/schema.ts";
-import type { MemberSession } from "../../principal.ts";
+import type { UserSession } from "../../principal.ts";
 import { Secrets } from "../../secrets/secrets.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { inWorkspaceUnderMembershipLock } from "../../workspaces/membership/member-reads.ts";
@@ -235,7 +235,7 @@ export interface Interface {
 	 */
 	readonly byOauthState: (
 		state: string,
-		session: MemberSession,
+		session: UserSession,
 	) => Effect.Effect<
 		| {
 				workspaceId: string;
@@ -977,7 +977,7 @@ export const make = Effect.gen(function* () {
 						const record = decryptOauthRecord(row, cipher);
 						if (
 							record?.state !== state ||
-							record.startedByMemberId !== session.member ||
+							record.startedByMemberId !== session.userId ||
 							record.startedBySessionId !== session.session
 						)
 							return undefined;

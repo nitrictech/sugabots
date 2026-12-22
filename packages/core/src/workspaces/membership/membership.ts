@@ -56,13 +56,12 @@ import {
 import { isUniqueViolation } from "../../database/errors.ts";
 import { Audience } from "../../database/events/audience.ts";
 import { EventOutbox } from "../../database/events/outbox.ts";
-import { invitation, member, membership, workspace } from "../../database/schema.ts";
+import { invitation, membership, user, workspace } from "../../database/schema.ts";
 import { Email } from "../../email/email.ts";
 import { Ids, isUuid } from "../../ids/ids.ts";
 import type { CanCancelInvitation } from "../../proofs/can-cancel-invitation.ts";
 import type { DeletionStarted, ProjectDeletionStarted } from "../../proofs/deletion-started.ts";
 import type { HoldsInvitation } from "../../proofs/holds-invitation.ts";
-import type { IsMember } from "../../proofs/is-member.ts";
 import type {
 	CanChangeRole,
 	CanDeleteWorkspace,
@@ -73,6 +72,7 @@ import type {
 } from "../../proofs/membership-changes.ts";
 import type { Named } from "../../proofs/proof.ts";
 import { workspacePermissionsShown } from "../../proofs/shown-permissions.ts";
+import type { SignedInUser } from "../../proofs/signed-in-user.ts";
 import type { HoldsWorkspaceLock } from "../../proofs/workspace-lock.ts";
 import type { CanManageWorkspace, CanReadWorkspace } from "../../proofs/workspace-permissions.ts";
 import { MemberSignIns } from "../../providers/member-sign-ins.ts";
@@ -102,16 +102,16 @@ import { assistantProjectsFor, membershipOf } from "./member-reads.ts";
  */
 export interface Interface {
 	/**
-	 * Changes the member's own name, which makes their handle, and records
+	 * Changes the user's name and records
 	 * `member.changed` on the stream of each workspace they are in, whose
 	 * members all see them.
 	 */
-	readonly rename: <P>(isMember: IsMember<P>, name: string) => Effect.Effect<CurrentUser>;
-	/** The workspaces the member is in, in the order they joined them. */
-	readonly workspaces: <P>(isMember: IsMember<P>) => Effect.Effect<readonly Workspace[]>;
-	/** A workspace owned by the member, with its system bots, built-in providers and their Personal Assistant. */
+	readonly rename: <P>(signedIn: SignedInUser<P>, name: string) => Effect.Effect<CurrentUser>;
+	/** The workspaces the user is in, in the order they joined them. */
+	readonly workspaces: <P>(signedIn: SignedInUser<P>) => Effect.Effect<readonly Workspace[]>;
+	/** A workspace owned by the user, with its system bots, built-in providers and their Personal Assistant. */
 	readonly create: <P>(
-		isMember: IsMember<P>,
+		signedIn: SignedInUser<P>,
 		details: NewWorkspace,
 	) => Effect.Effect<Workspace, SlugTaken | SlugShapedLikeUuid | TimeZoneUnknown>;
 	readonly update: <P, W>(
@@ -120,11 +120,11 @@ export interface Interface {
 	) => Effect.Effect<Workspace, SlugTaken | SlugShapedLikeUuid | ResourceHidden>;
 	/** The reader's role in the workspace and what it lets them do there. */
 	readonly access: <P, W>(
-		member: IsMember<P>,
+		member: SignedInUser<P>,
 		canRead: CanReadWorkspace<P, W>,
 	) => Effect.Effect<WorkspaceAccess>;
 	readonly memberships: <P, W>(
-		member: IsMember<P>,
+		member: SignedInUser<P>,
 		canRead: CanReadWorkspace<P, W>,
 	) => Effect.Effect<readonly Membership[]>;
 	/** Gives the member the role their proof says. */
@@ -183,7 +183,7 @@ export interface Interface {
 	) => Effect.Effect<void, never, Transaction>;
 	/** The invitations still waiting to be accepted. */
 	readonly invitations: <P, W>(
-		member: IsMember<P>,
+		member: SignedInUser<P>,
 		canRead: CanReadWorkspace<P, W>,
 	) => Effect.Effect<readonly WorkspaceInvitation[]>;
 	/** Invites `invitation.email` with the role the proof allows, and emails them once that commits. */
@@ -215,7 +215,7 @@ export interface Interface {
 	 * anything else is hidden.
 	 */
 	readonly alreadyAccepted: <P, I>(
-		isMember: IsMember<P>,
+		signedIn: SignedInUser<P>,
 		invitation: Named<I, string>,
 	) => Effect.Effect<{ workspaceId: string }, ResourceHidden | EmailUnverified>;
 	readonly beginDeletion: <P, W>(
@@ -257,7 +257,7 @@ export const make = Effect.gen(function* () {
 		query((db) =>
 			db
 				.delete(membership)
-				.where(and(eq(membership.workspaceId, workspaceId), eq(membership.memberId, memberId))),
+				.where(and(eq(membership.workspaceId, workspaceId), eq(membership.userId, memberId))),
 		);
 
 	const forgetDepartingMember = (departing: { workspaceId: string; memberId: string }) =>
@@ -271,7 +271,7 @@ export const make = Effect.gen(function* () {
 				db
 					.update(membership)
 					.set({ leaving: true })
-					.where(and(eq(membership.workspaceId, workspaceId), eq(membership.memberId, memberId))),
+					.where(and(eq(membership.workspaceId, workspaceId), eq(membership.userId, memberId))),
 			);
 			yield* membershipChanged(workspaceId, memberId);
 		});
@@ -287,7 +287,7 @@ export const make = Effect.gen(function* () {
 				db
 					.select({ id: membership.id })
 					.from(membership)
-					.where(and(eq(membership.workspaceId, workspaceId), eq(membership.memberId, memberId)))
+					.where(and(eq(membership.workspaceId, workspaceId), eq(membership.userId, memberId)))
 					.for("update"),
 			);
 			yield* projects.removeWorkspaceMember(departing);
@@ -327,11 +327,11 @@ export const make = Effect.gen(function* () {
 				db
 					.select({
 						workspaceName: workspace.name,
-						inviterName: member.name,
-						inviterEmail: member.email,
+						inviterName: user.name,
+						inviterEmail: user.email,
 					})
 					.from(workspace)
-					.innerJoin(member, eq(member.id, inviterId))
+					.innerJoin(user, eq(user.id, inviterId))
 					.where(eq(workspace.id, workspaceId)),
 			);
 			if (!details) return yield* Effect.die(new Error("The invitation's workspace is missing"));
@@ -360,26 +360,24 @@ export const make = Effect.gen(function* () {
 		});
 
 	return Service.of({
-		rename: (isMember, name) =>
+		rename: (signedIn, name) =>
 			operation(
 				"rename",
 				transaction(
 					Effect.gen(function* () {
 						const renamed = yield* query((db) =>
-							db.update(member).set({ name }).where(eq(member.id, isMember.member)).returning({
-								id: member.id,
-								email: member.email,
-								name: member.name,
-								image: member.image,
+							db.update(user).set({ name }).where(eq(user.id, signedIn.userId)).returning({
+								id: user.id,
+								email: user.email,
+								name: user.name,
+								image: user.image,
 							}),
-						).pipe(Effect.flatMap(writtenRow("member")));
+						).pipe(Effect.flatMap(writtenRow("user")));
 						const memberships = yield* query((db) =>
 							db
 								.select({ workspaceId: membership.workspaceId })
 								.from(membership)
-								.where(
-									and(eq(membership.memberId, isMember.member), eq(membership.leaving, false)),
-								),
+								.where(and(eq(membership.userId, signedIn.userId), eq(membership.leaving, false))),
 						);
 						const changed = Audience.forWorkspace(
 							streamEvent("member.changed", { memberId: renamed.id }),
@@ -395,7 +393,7 @@ export const make = Effect.gen(function* () {
 				),
 			),
 
-		workspaces: (isMember) =>
+		workspaces: (signedIn) =>
 			operation(
 				"workspaces",
 				query((db) =>
@@ -403,12 +401,12 @@ export const make = Effect.gen(function* () {
 						.select(workspaceColumns)
 						.from(membership)
 						.innerJoin(workspace, eq(workspace.id, membership.workspaceId))
-						.where(and(eq(membership.memberId, isMember.member), eq(membership.leaving, false)))
+						.where(and(eq(membership.userId, signedIn.userId), eq(membership.leaving, false)))
 						.orderBy(asc(membership.createdAt)),
 				).pipe(Effect.map((rows) => rows.map(workspaceView))),
 			),
 
-		create: (isMember, details) =>
+		create: (signedIn, details) =>
 			operation(
 				"create",
 				Effect.gen(function* () {
@@ -416,7 +414,7 @@ export const make = Effect.gen(function* () {
 					if (details.timeZone !== undefined) {
 						yield* requireTimeZoneKnownToPostgres(details.timeZone);
 					}
-					return yield* createWorkspace(isMember.member, details).pipe(
+					return yield* createWorkspace(signedIn.userId, details).pipe(
 						Effect.provideContext(provisioning),
 					);
 				}),
@@ -460,15 +458,15 @@ export const make = Effect.gen(function* () {
 								id: membership.id,
 								role: membership.role,
 								member: {
-									id: member.id,
-									email: member.email,
-									name: member.name,
-									image: member.image,
+									id: user.id,
+									email: user.email,
+									name: user.name,
+									image: user.image,
 								},
 								joinedAt: membership.createdAt,
 							})
 							.from(membership)
-							.innerJoin(member, eq(member.id, membership.memberId))
+							.innerJoin(user, eq(user.id, membership.userId))
 							.where(
 								and(
 									eq(membership.workspaceId, canRead.inWorkspace.workspace.value),
@@ -557,7 +555,7 @@ export const make = Effect.gen(function* () {
 					const workspaceId = canHandOver.workspace.value;
 					const [owner] = yield* query((db) =>
 						db
-							.select({ memberId: membership.memberId })
+							.select({ memberId: membership.userId })
 							.from(membership)
 							.where(and(eq(membership.workspaceId, workspaceId), eq(membership.role, "owner"))),
 					);
@@ -612,11 +610,11 @@ export const make = Effect.gen(function* () {
 						db
 							.select({ leaving: membership.leaving })
 							.from(membership)
-							.innerJoin(member, eq(member.id, membership.memberId))
+							.innerJoin(user, eq(user.id, membership.userId))
 							.where(
 								and(
 									eq(membership.workspaceId, workspaceId),
-									eq(sql`lower(${member.email})`, address),
+									eq(sql`lower(${user.email})`, address),
 								),
 							),
 					);
@@ -699,10 +697,10 @@ export const make = Effect.gen(function* () {
 					yield* Transaction;
 					const [found] = yield* query((db) =>
 						db
-							.select({ workspaceName: workspace.name, inviterName: member.name })
+							.select({ workspaceName: workspace.name, inviterName: user.name })
 							.from(invitation)
 							.innerJoin(workspace, eq(workspace.id, invitation.workspaceId))
-							.innerJoin(member, eq(member.id, invitation.inviterId))
+							.innerJoin(user, eq(user.id, invitation.inviterId))
 							.where(eq(invitation.id, holds.invitation.value)),
 					);
 					if (!found) return yield* Effect.die(new Error("The invitation held is missing"));
@@ -722,7 +720,7 @@ export const make = Effect.gen(function* () {
 							.where(
 								and(
 									eq(membership.workspaceId, holds.workspace),
-									eq(membership.memberId, holds.member),
+									eq(membership.userId, holds.userId),
 									eq(membership.leaving, true),
 								),
 							),
@@ -734,15 +732,15 @@ export const make = Effect.gen(function* () {
 							.set({ status: "accepted" })
 							.where(eq(invitation.id, holds.invitation.value)),
 					);
-					yield* join(holds.workspace, holds.member, holds.role).pipe(
+					yield* join(holds.workspace, holds.userId, holds.role).pipe(
 						Effect.provideContext(provisioning),
 					);
-					yield* membershipChanged(holds.workspace, holds.member);
+					yield* membershipChanged(holds.workspace, holds.userId);
 					return { workspaceId: holds.workspace };
 				}),
 			),
 
-		alreadyAccepted: (isMember, addressed) =>
+		alreadyAccepted: (signedIn, addressed) =>
 			operation(
 				"alreadyAccepted",
 				Effect.gen(function* () {
@@ -757,15 +755,15 @@ export const make = Effect.gen(function* () {
 								expiresAt: invitation.expiresAt,
 								workspaceId: invitation.workspaceId,
 								stillIn: membership.id,
-								emailVerified: member.emailVerified,
+								emailVerified: user.emailVerified,
 							})
 							.from(invitation)
-							.innerJoin(member, eq(member.id, isMember.member))
-							.leftJoin(membership, membershipOf(invitation.workspaceId, member.id))
+							.innerJoin(user, eq(user.id, signedIn.userId))
+							.leftJoin(membership, membershipOf(invitation.workspaceId, user.id))
 							.where(
 								and(
 									eq(invitation.id, invitationId),
-									eq(invitation.email, sql`lower(${member.email})`),
+									eq(invitation.email, sql`lower(${user.email})`),
 								),
 							),
 					);
@@ -844,7 +842,7 @@ export const createWorkspace = (ownerId: string, details: NewWorkspace) =>
 			);
 			if (!created) return yield* Effect.die(new Error("The workspace was not created"));
 			yield* query((db) =>
-				db.insert(membership).values({ workspaceId: created.id, memberId: ownerId, role: "owner" }),
+				db.insert(membership).values({ workspaceId: created.id, userId: ownerId, role: "owner" }),
 			);
 			yield* bots.createSystemBots({ workspaceId: created.id, createdById: ownerId });
 			yield* searchProviders.provisionDefault(created.id, ownerId);
@@ -862,17 +860,18 @@ export const createWorkspace = (ownerId: string, details: NewWorkspace) =>
  * the personal bots they left, so is given no other. Letting in somebody
  * already in it changes nothing. The seeds let their members in with it.
  */
-export const join = (workspaceId: string, memberId: string, role: AssignableWorkspaceRole) =>
+export const join = (workspaceId: string, userId: string, role: AssignableWorkspaceRole) =>
 	Effect.gen(function* () {
 		const starterBots = yield* StarterBots.Service;
 		const [joined] = yield* query((db) =>
 			db
 				.insert(membership)
-				.values({ workspaceId, memberId, role })
+				.values({ workspaceId, userId, role })
 				.onConflictDoNothing()
 				.returning({ id: membership.id }),
 		);
 		if (!joined) return;
+
 		const { models, defaultModel } = yield* offeredModels(workspaceId);
 		// The default goes unoffered while a failed test has its provider off.
 		const model = models.some((offered) => offered.modelId === defaultModel)
@@ -881,7 +880,7 @@ export const join = (workspaceId: string, memberId: string, role: AssignableWork
 		if (!model) return;
 		// Switched off since it was read: none, as while the workspace offers none.
 		yield* starterBots
-			.give({ workspaceId, memberId, model })
+			.give({ workspaceId, memberId: userId, model })
 			.pipe(Effect.catchTag("ModelNotEnabled", () => Effect.void));
 	});
 
@@ -891,7 +890,7 @@ function setRole(workspaceId: string, memberId: string, role: WorkspaceRole) {
 		db
 			.update(membership)
 			.set({ role })
-			.where(and(eq(membership.workspaceId, workspaceId), eq(membership.memberId, memberId))),
+			.where(and(eq(membership.workspaceId, workspaceId), eq(membership.userId, memberId))),
 	);
 }
 

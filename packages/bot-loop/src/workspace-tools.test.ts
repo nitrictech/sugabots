@@ -568,7 +568,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 
 			it("is refused a change its member, a viewer, couldn't make themselves", async () => {
 				await onDatabase((db) =>
-					db.update(membership).set({ role: "viewer" }).where(eq(membership.memberId, adminId)),
+					db.update(membership).set({ role: "viewer" }).where(eq(membership.userId, adminId)),
 				);
 				const { chat } = await assistantChat();
 				const input = { workspace: workspaceId, name: "Launch", leadBotId: botId };

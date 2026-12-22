@@ -27,9 +27,9 @@ import {
 import type { Approved } from "../proofs/approved.ts";
 import type { CanDecide } from "../proofs/can-decide.ts";
 import { type CanUseChatComputer, turnUsesComputer } from "../proofs/can-use-computer.ts";
-import type { IsMember } from "../proofs/is-member.ts";
 import type { CanChangeAllowedHosts } from "../proofs/project-permissions.ts";
 import type { ReachesProject } from "../proofs/reaches-project.ts";
+import type { SignedInUser } from "../proofs/signed-in-user.ts";
 import type { CanManageWorkspace } from "../proofs/workspace-permissions.ts";
 import { processLayer, Tier } from "../tiers.ts";
 import { memberNamesOf } from "../workspaces/membership/member-reads.ts";
@@ -101,7 +101,7 @@ export interface Interface {
 	) => Effect.Effect<void, ComputerHostBlocked | NoComputerProvider>;
 	/**
 	 * Lets the computer of the project the host request `canDecide` is about
-	 * was made in reach the host it asks for, as the member `isMember` names,
+	 * was made in reach the host it asks for, as the member `signedIn` names,
 	 * who is deciding to allow it as one who may manage that project. In the
 	 * caller's transaction, the decision's, so the host is added only if the
 	 * decision commits; the project's running computer learns of it once it
@@ -109,7 +109,7 @@ export interface Interface {
 	 * host the workspace permits.
 	 */
 	readonly grantHostRequest: <P, X>(
-		isMember: IsMember<P>,
+		signedIn: SignedInUser<P>,
 		canDecide: CanDecide<P, X>,
 	) => Effect.Effect<
 		void,
@@ -342,7 +342,7 @@ export const make = Effect.gen(function* () {
 		checkHostRequest: (canUse, host) =>
 			operation("checkHostRequest", checkHost(canUse.workspace, host)),
 
-		grantHostRequest: (isMember, canDecide) =>
+		grantHostRequest: (signedIn, canDecide) =>
 			operation(
 				"grantHostRequest",
 				Effect.gen(function* () {
@@ -384,7 +384,7 @@ export const make = Effect.gen(function* () {
 					yield* query((db) =>
 						db
 							.insert(projectAllowedHost)
-							.values({ ...project, host, addedById: isMember.member })
+							.values({ ...project, host, addedById: signedIn.userId })
 							.onConflictDoNothing(),
 					);
 					// Reaching the provider waits for the decision to commit, outside its transaction.

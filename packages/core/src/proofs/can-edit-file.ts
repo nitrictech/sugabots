@@ -15,7 +15,7 @@ export interface CanEditFile<P, F> extends Proof<"CanEditFile", [P, F]> {
 const CanEditFileProof = defineProof("CanEditFile");
 
 export const mayEditFile = <P, F>(reach: ReachesFile<P, F>) =>
-	reach.principal.value._tag === "MemberSession" && changesIn(reach.as, reach.project);
+	reach.principal.value._tag === "UserSession" && changesIn(reach.as, reach.project);
 
 export const proveCanEditFile = <P, F>(
 	reach: ReachesFile<P, F>,

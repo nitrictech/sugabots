@@ -4,13 +4,13 @@ import {
 	HOST_REQUEST_TOOL,
 	handleFromName,
 	type Message,
-	memberStream,
 	type NotificationLevel,
 	type NotificationPreferences,
 	type NotificationSettings,
 	type Presence,
 	type StreamEvent,
 	streamEvent,
+	userStream,
 } from "@sugabots/contracts";
 import { type UserText, userText } from "@sugabots/errors";
 import { and, eq, isNull, sql } from "drizzle-orm";
@@ -215,7 +215,7 @@ describe.skipIf(!process.env.DATABASE_URL)("notifications, against Postgres", ()
 	const sentTo = (memberId: string) =>
 		published
 			.filter(
-				({ stream, event }) => stream === memberStream(memberId) && event.type === "notification",
+				({ stream, event }) => stream === userStream(memberId) && event.type === "notification",
 			)
 			.map(({ event }) => {
 				const { type: _type, v: _version, ...notification } = Audience.read(event).event;
@@ -483,7 +483,7 @@ describe.skipIf(!process.env.DATABASE_URL)("notifications, against Postgres", ()
 		const nextMention = `@${handleFromName(members.cy.name)}`;
 		const event = memberPosted(chat, members.ada, `${mention} look`);
 		const next = memberPosted(chat, members.ada, `${nextMention} next`);
-		const stream = memberStream(members.bob.id);
+		const stream = userStream(members.bob.id);
 		const store = await runOnPostgres(EventStore.make);
 		const freshBus = EventBus.inProcess();
 		const marker = () => streamEvent("approvals.changed", { toolCallId: crypto.randomUUID() });
@@ -701,7 +701,7 @@ describe.skipIf(!process.env.DATABASE_URL)("notifications, against Postgres", ()
 				db.update(botTable).set({ visibility: "personal" }).where(eq(botTable.id, botId)),
 			);
 			await onDatabase((db) =>
-				db.update(membership).set({ role: "admin" }).where(eq(membership.memberId, members.bob.id)),
+				db.update(membership).set({ role: "admin" }).where(eq(membership.userId, members.bob.id)),
 			);
 			const chat = await chatWithBot([members.ada.id]);
 			const { turnId, callIds } = await turnWaitingOn(chat, [HOST_REQUEST_TOOL]);
@@ -709,7 +709,7 @@ describe.skipIf(!process.env.DATABASE_URL)("notifications, against Postgres", ()
 				ChatEvent.TurnSuspended({ chatId: chat, workspaceId, turnId, approvalCallIds: callIds }),
 			);
 			await onDatabase((db) =>
-				db.update(membership).set(set).where(eq(membership.memberId, members.bob.id)),
+				db.update(membership).set(set).where(eq(membership.userId, members.bob.id)),
 			);
 
 			await aWhileLater();
@@ -807,7 +807,7 @@ describe.skipIf(!process.env.DATABASE_URL)("notifications, against Postgres", ()
 				await second.finished;
 				expect(second.sent).toHaveLength(2);
 				expect([...first.sent, ...second.sent].sort()).toEqual(
-					recipients.map(({ id }) => memberStream(id)).sort(),
+					recipients.map(({ id }) => userStream(id)).sort(),
 				);
 			} finally {
 				first.resume();
@@ -1015,7 +1015,7 @@ describe.skipIf(!process.env.DATABASE_URL)("notifications, against Postgres", ()
 
 		expect(published.filter(({ event }) => event.type === "presence")).toEqual([
 			{
-				stream: memberStream(members.ada.id),
+				stream: userStream(members.ada.id),
 				event: expect.objectContaining({ type: "presence", ...looking }),
 			},
 		]);
@@ -1547,7 +1547,7 @@ describe.skipIf(!process.env.DATABASE_URL)("notifications, against Postgres", ()
 		const { turnId, callIds } = await turnWaitingOn(chat, ["post_message", "send_digest"]);
 		const [first, second] = callIds;
 		if (!first || !second) throw new Error("Expected two calls");
-		const stream = memberStream(members.ada.id);
+		const stream = userStream(members.ada.id);
 		const store = await runOnPostgres(EventStore.make);
 		const since = (await store.latest([stream])).get(stream);
 		if (since === undefined) throw new Error("The member's stream has no cursor");
@@ -1625,7 +1625,7 @@ describe.skipIf(!process.env.DATABASE_URL)("notifications, against Postgres", ()
 			db.update(project).set({ leadBotId: botId }).where(eq(project.id, projectId)),
 		);
 		await onDatabase((db) =>
-			db.update(membership).set({ role: "admin" }).where(eq(membership.memberId, members.cy.id)),
+			db.update(membership).set({ role: "admin" }).where(eq(membership.userId, members.cy.id)),
 		);
 		const { chatId: runChat } = await automationRunElsewhere(
 			undefined,

@@ -35,7 +35,6 @@ import {
 	chatParticipant,
 	connector,
 	file,
-	member,
 	membership,
 	message,
 	messageReaction,
@@ -48,6 +47,7 @@ import {
 	type TurnReason,
 	toolCall,
 	turn,
+	user,
 	workspace,
 } from "@sugabots/core/database/schema";
 import { Files } from "@sugabots/core/files/files";
@@ -207,10 +207,10 @@ const wait = (milliseconds: number) => Effect.sleep(milliseconds);
 const showcase = Effect.gen(function* () {
 	const [found] = yield* query((db) =>
 		db
-			.select({ workspace, owner: member })
+			.select({ workspace, owner: user })
 			.from(workspace)
 			.innerJoin(membership, eq(membership.workspaceId, workspace.id))
-			.innerJoin(member, eq(member.id, membership.memberId))
+			.innerJoin(user, eq(user.id, membership.userId))
 			.where(and(eq(workspace.slug, WORKSPACE_SLUG), eq(membership.role, "owner"))),
 	);
 	if (!found) {
@@ -269,10 +269,10 @@ const memberNamed = (workspaceId: string, name: string) =>
 	Effect.flatMap(
 		query((db) =>
 			db
-				.select({ id: member.id, name: member.name, email: member.email, image: member.image })
-				.from(member)
-				.innerJoin(membership, eq(membership.memberId, member.id))
-				.where(and(eq(membership.workspaceId, workspaceId), eq(member.name, name))),
+				.select({ id: user.id, name: user.name, email: user.email, image: user.image })
+				.from(user)
+				.innerJoin(membership, eq(membership.userId, user.id))
+				.where(and(eq(membership.workspaceId, workspaceId), eq(user.name, name))),
 		),
 		([row]) => (row ? Effect.succeed(row) : Effect.die(new Error(`Nobody named ${name}`))),
 	);
@@ -363,11 +363,11 @@ const react = (reactor: Member, inChat: PlacedChatRow, messageId: string, emoji:
 						.select({
 							emoji: messageReaction.emoji,
 							createdAt: messageReaction.createdAt,
-							member: { id: member.id, name: member.name },
+							member: { id: user.id, name: user.name },
 							bot: sql<null>`null`,
 						})
 						.from(messageReaction)
-						.innerJoin(member, eq(member.id, messageReaction.memberId))
+						.innerJoin(user, eq(user.id, messageReaction.memberId))
 						.where(eq(messageReaction.messageId, messageId))
 						.orderBy(messageReaction.createdAt),
 				);

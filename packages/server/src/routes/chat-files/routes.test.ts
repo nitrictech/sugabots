@@ -19,8 +19,8 @@ import { afterAll, describe, expect, it } from "vitest";
 import {
 	createTestApp,
 	identifiedBy,
-	type MemberResolver,
 	signedInWith,
+	type UserResolver,
 } from "../../http/app.test-support.ts";
 import { MAX_JSON_BODY_BYTES } from "../../http/validation.ts";
 
@@ -40,12 +40,12 @@ const member = {
 	image: null,
 };
 
-const resolveMember: MemberResolver = async () => member;
+const resolveUser: UserResolver = async () => member;
 
 /** The app with `operations` as the only operations it has. */
 const app = (operations: Partial<Operations.Interface>) =>
 	createTestApp(
-		Layer.merge(identifiedBy(resolveMember), unimplemented(Operations.Service, operations)),
+		Layer.merge(identifiedBy(resolveUser), unimplemented(Operations.Service, operations)),
 	);
 
 const signedIn = signedInWith("sam");

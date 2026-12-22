@@ -946,7 +946,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 
 		it("refuses a viewer's connector write even when the tool grants Allow", async () => {
 			await onDatabase((db) =>
-				db.update(membership).set({ role: "viewer" }).where(eq(membership.memberId, adminId)),
+				db.update(membership).set({ role: "viewer" }).where(eq(membership.userId, adminId)),
 			);
 			const execute = vi.fn(async () => ({ removed: true }));
 			const { model, requests } = scriptedSteps(

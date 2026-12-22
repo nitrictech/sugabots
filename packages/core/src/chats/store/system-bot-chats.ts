@@ -2,7 +2,7 @@ import { messageAuthorName } from "@sugabots/contracts";
 import { and, asc, eq, gte } from "drizzle-orm";
 import { Effect } from "effect";
 import type { Executor } from "../../database/database.ts";
-import { bot, member, message, placedChat } from "../../database/schema.ts";
+import { bot, message, placedChat, user } from "../../database/schema.ts";
 import { messageTextWithPlacedParts } from "./message-text.ts";
 import {
 	participantColumns,
@@ -80,7 +80,7 @@ export const loadTranscript = Effect.fn("SystemBotChats.loadTranscript")(functio
 			...participantColumns,
 		})
 		.from(message)
-		.leftJoin(member, eq(member.id, message.authorMemberId))
+		.leftJoin(user, eq(user.id, message.authorMemberId))
 		.leftJoin(bot, eq(bot.id, message.authorBotId))
 		.where(
 			and(

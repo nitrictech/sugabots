@@ -144,9 +144,9 @@ describe("reach written as SQL", () => {
 			const [row] = await onDatabase((db) =>
 				db
 					.select({
-						bot: reachesBotFor(bot.id, member.member),
-						project: reachesProjectFor(project.id, member.member),
-						chat: reachesChatFor(placedChat, member.member),
+						bot: reachesBotFor(bot.id, member.userId),
+						project: reachesProjectFor(project.id, member.userId),
+						chat: reachesChatFor(placedChat, member.userId),
 					})
 					.from(bot)
 					.innerJoin(project, eq(project.id, projectId))

@@ -29,7 +29,7 @@ import {
 	runOnPostgres,
 	waitUntilWaitingOnLocks,
 } from "../../database/testing.ts";
-import { createTestMember } from "../../database/workspace.test-support.ts";
+import { createTestUser } from "../../database/workspace.test-support.ts";
 import { asMember } from "../../operations/chats/testing.ts";
 import { servedOperations } from "../../operations/testing.ts";
 import { unimplemented } from "../../testing.ts";
@@ -1075,7 +1075,7 @@ describe.skipIf(!process.env.DATABASE_URL)("automation settlement, against Postg
 		await onDatabase((db) =>
 			db.update(project).set({ visibility: "private" }).where(eq(project.id, projectId)),
 		);
-		const notInProject = await createTestMember(
+		const notInProject = await createTestUser(
 			{ name: "Not in the project", email: `${crypto.randomUUID()}@example.com` },
 			{ workspaceId, role: "editor" },
 		);

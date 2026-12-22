@@ -77,7 +77,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's chat tools, against Postgre
 
 	it("refuses to resolve for a viewer and returns the operation's user message to the model", async () => {
 		await onDatabase((db) =>
-			db.update(membership).set({ role: "viewer" }).where(eq(membership.memberId, adminId)),
+			db.update(membership).set({ role: "viewer" }).where(eq(membership.userId, adminId)),
 		);
 		const { model, requests } = resolveFromTurn(chatId);
 		const ran = await loop.runTurn(chatId, { model });
@@ -138,7 +138,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's chat tools, against Postgre
 			}),
 		);
 		await onDatabase((db) =>
-			db.update(membership).set({ role: "viewer" }).where(eq(membership.memberId, adminId)),
+			db.update(membership).set({ role: "viewer" }).where(eq(membership.userId, adminId)),
 		);
 		await expect(member.get(outside)).resolves.toMatchObject({ chat: { id: outside } });
 		const { model, requests } = scriptedSteps(

@@ -14,7 +14,7 @@ import {
 	waitUntilWaitingOnLocks,
 } from "@sugabots/core/database/testing";
 import {
-	createTestMember,
+	createTestUser,
 	createTestWorkspace,
 } from "@sugabots/core/database/workspace.test-support";
 import { Operations } from "@sugabots/core/operations/registry";
@@ -242,7 +242,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				name: `Pausing ${suffix}`,
 				slug: `pausing-${suffix}`,
 			});
-			const owner = await createTestMember({ name: "Sam", email: `pausing-${suffix}@example.com` });
+			const owner = await createTestUser({ name: "Sam", email: `pausing-${suffix}@example.com` });
 			const made = await onDatabase((db) =>
 				seedProject(db, { workspaceId: space.id, name: "Launch", slug: "launch" }),
 			);

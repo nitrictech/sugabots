@@ -19,18 +19,18 @@ import { EventOutbox } from "@sugabots/core/database/events/outbox";
 import {
 	automationTrigger,
 	bot as botTable,
-	member,
 	modelProvider,
 	modelRequest,
 	project,
 	providerModel,
+	user,
 	workspace,
 	workspaceDefaultModel,
 } from "@sugabots/core/database/schema";
 import { Email } from "@sugabots/core/email/email";
 import { Ids } from "@sugabots/core/ids/ids";
 import { automationsOperations } from "@sugabots/core/operations/automations/index";
-import type { MemberSession } from "@sugabots/core/principal";
+import type { UserSession } from "@sugabots/core/principal";
 import { ModelProviderStore } from "@sugabots/core/providers/model-providers/model-provider-store";
 import { Egress } from "@sugabots/core/providers/network/egress";
 import { SearchProviderStore } from "@sugabots/core/providers/search-providers/search-provider-store";
@@ -1194,7 +1194,7 @@ const seed = Effect.gen(function* () {
 					email: seed.email,
 					password: PASSWORD,
 				});
-				yield* query((db) => db.update(member).set({ image: seed.image }).where(eq(member.id, id)));
+				yield* query((db) => db.update(user).set({ image: seed.image }).where(eq(user.id, id)));
 				return [key, id] as const;
 			}),
 	).pipe(Effect.map((entries) => Object.fromEntries(entries) as Record<MemberKey, string>));
@@ -1521,7 +1521,7 @@ const signInOwner = Effect.gen(function* () {
 }).pipe(Effect.orDie);
 
 const ensureAutomation = (
-	owner: MemberSession,
+	owner: UserSession,
 	input: { botId: string; automation: NewAutomation },
 ) =>
 	Effect.gen(function* () {

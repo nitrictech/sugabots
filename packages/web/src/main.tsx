@@ -32,7 +32,7 @@ function App() {
 	useStoredTheme();
 	const session = useSessionFromApi();
 
-	if (session.member === undefined) {
+	if (session.user === undefined) {
 		return session.error ? (
 			<LoadFailure
 				title="Could not check your session"
@@ -44,7 +44,7 @@ function App() {
 		);
 	}
 
-	return <SessionRouter key={session.member?.id ?? "signed-out"} session={session} />;
+	return <SessionRouter key={session.user?.id ?? "signed-out"} session={session} />;
 }
 
 function SessionRouter({ session }: { session: Session }) {

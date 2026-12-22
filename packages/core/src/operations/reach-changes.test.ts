@@ -20,11 +20,11 @@ import {
 	computer,
 	computerProvider,
 	event,
-	member,
 	membership,
 	project,
 	projectMember,
 	projectRoleChange,
+	user,
 	workspace,
 } from "../database/schema.ts";
 import { closeDatabase, holdTransaction, onDatabase, runOnPostgres } from "../database/testing.ts";
@@ -87,7 +87,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				db
 					.update(membership)
 					.set({ role })
-					.where(and(eq(membership.workspaceId, workspaceId), eq(membership.memberId, memberId))),
+					.where(and(eq(membership.workspaceId, workspaceId), eq(membership.userId, memberId))),
 			).pipe(Effect.asVoid);
 
 		/** Takes `memberId` out of the workspace, as a removal does. */
@@ -95,7 +95,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 			query((db) =>
 				db
 					.delete(membership)
-					.where(and(eq(membership.workspaceId, workspaceId), eq(membership.memberId, memberId))),
+					.where(and(eq(membership.workspaceId, workspaceId), eq(membership.userId, memberId))),
 			).pipe(Effect.asVoid);
 
 		/** The id of `memberId`'s membership of the workspace. */
@@ -104,7 +104,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				db
 					.select({ id: membership.id })
 					.from(membership)
-					.where(and(eq(membership.workspaceId, workspaceId), eq(membership.memberId, memberId))),
+					.where(and(eq(membership.workspaceId, workspaceId), eq(membership.userId, memberId))),
 			);
 			if (!row) throw new Error("No such membership");
 			return row.id;
@@ -295,7 +295,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 					db
 						.select({ role: membership.role })
 						.from(membership)
-						.where(eq(membership.memberId, staff.ed)),
+						.where(eq(membership.userId, staff.ed)),
 				);
 				expect(ed?.role).toBe("editor");
 			});
@@ -524,7 +524,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 								.where(
 									and(
 										eq(membership.workspaceId, staff.workspaceId),
-										eq(membership.memberId, staff.admin),
+										eq(membership.userId, staff.admin),
 									),
 								),
 						),
@@ -610,7 +610,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 
 				const newcomer = await seedMember(await seedWorkspace(), "editor");
 				const [{ email } = { email: "" }] = await onDatabase((db) =>
-					db.select({ email: member.email }).from(member).where(eq(member.id, newcomer)),
+					db.select({ email: user.email }).from(user).where(eq(user.id, newcomer)),
 				);
 				const accepted = await seedInvitation(staff.workspaceId, staff.admin, { email });
 				expect(
