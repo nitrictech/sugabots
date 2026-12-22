@@ -535,11 +535,14 @@ export async function botLoopOnPostgres(
 		servedOperations({ chats: services, connectorCatalog });
 	const call = await servedOperations({ chats: services });
 
-	const environments: Array<{ outside: Outside; built: ReturnType<typeof buildEnvironment> }> = [];
-	const environmentFor = (outside: Outside) => {
+	type Environment = Outside & Pick<LoopOptions, "logger">;
+	const environments: Array<{ outside: Environment; built: ReturnType<typeof buildEnvironment> }> =
+		[];
+	const environmentFor = (outside: Environment) => {
 		const existing = environments.find(
 			({ outside: saved }) =>
 				saved.model === outside.model &&
+				saved.logger === outside.logger &&
 				saved.events === outside.events &&
 				saved.egress === outside.egress &&
 				saved.computerSignIn === outside.computerSignIn &&
@@ -557,7 +560,7 @@ export async function botLoopOnPostgres(
 		return environment.built;
 	};
 
-	const buildEnvironment = (outside: Outside, scope: Scope.Closeable) => {
+	const buildEnvironment = (outside: Environment, scope: Scope.Closeable) => {
 		const surroundings = Layer.mergeAll(
 			Layer.succeedContext(services),
 			outside.computerSignIn ?? unimplemented(ComputerSignIn.Service),
@@ -583,6 +586,7 @@ export async function botLoopOnPostgres(
 				),
 			),
 			Layer.provideMerge(surroundings),
+			Layer.provide(outside.logger ? Logger.layer([outside.logger]) : Layer.empty),
 		);
 		return runOnPostgres(Layer.buildWithScope(environment, scope));
 	};
@@ -593,7 +597,7 @@ export async function botLoopOnPostgres(
 	 * operation registry when their models and other services are identical.
 	 */
 	const loopOver = async (outside: Outside, options: LoopOptions = {}) => {
-		const environment = await environmentFor(outside);
+		const environment = await environmentFor({ ...outside, logger: options.logger });
 		const loop = Steps.layer.pipe(
 			Layer.provide(gatedRunningTurn(options.beforeRecord)),
 			Layer.provideMerge(Layer.succeedContext(environment)),
@@ -624,14 +628,13 @@ export async function botLoopOnPostgres(
 	const runTurn = async (
 		chatId: string,
 		outside: Outside,
-		options: {
+		options: Pick<LoopOptions, "clock" | "logger"> & {
 			readonly beforeSteps?: (turnId: string) => Promise<unknown>;
-			readonly clock?: Clock.Clock;
 		} = {},
 	) => {
 		const [run] = await runOnPostgres(runningTurns(chatId));
 		if (!run) throw new Error("no turn running");
-		const { steps, authentication } = await loopOver(outside, { clock: options.clock });
+		const { steps, authentication } = await loopOver(outside, options);
 		const opened = await steps.open(run.request, 0);
 		if (opened._tag !== "Opened") throw new Error("the turn may not run");
 		await options.beforeSteps?.(opened.turnId);

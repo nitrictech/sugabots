@@ -999,12 +999,14 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 			};
 			const input = { connectorId, tool: "upload_file", arguments: args };
 			const call = (call: Call) =>
-				callTool
-					.run(acting, input, call)
-					.pipe(
-						Effect.provideService(ConnectorCalls.Service, calls),
-						Effect.provide(unimplemented(Turns.Records.Service, { markActed: () => Effect.void })),
-					);
+				callTool.run(acting, input, call).pipe(
+					Effect.provideService(ConnectorCalls.Service, calls),
+					Effect.provide(
+						unimplemented(Turns.Records.Service, {
+							markConnectorWriteDispatched: () => Effect.void,
+						}),
+					),
+				);
 			const checked = await runOnPostgres(
 				call({ kind: "approvalCheck" }).pipe(
 					Effect.catchTag("ApprovalNeeded", (error) => Effect.succeed(error)),

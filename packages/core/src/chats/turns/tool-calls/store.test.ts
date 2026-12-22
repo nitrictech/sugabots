@@ -24,8 +24,6 @@ import {
 	closeDatabase,
 	holdTransaction,
 	onDatabase,
-	onPostgres,
-	type Promised,
 	runOnPostgres,
 } from "../../../database/testing.ts";
 import { createTestUser } from "../../../database/workspace.test-support.ts";
@@ -77,9 +75,7 @@ describe.skipIf(!process.env.DATABASE_URL)("tool calls, against Postgres", async
 	};
 	const services = await chatServicesForTests(bus);
 	const run = runOver(services);
-	const calls: Promised<ToolCallStore.Interface> = onPostgres(
-		Context.get(services, ToolCallStore.Service),
-	);
+	const calls = Context.get(services, ToolCallStore.Service);
 	const call = await servedOperations({ chats: services });
 	/** `memberId`, signed in, deciding through the chat services `over`. */
 	const approvalsAs = (memberId: string, over: CallOperation = call) => asMember(over, memberId);
@@ -176,11 +172,13 @@ describe.skipIf(!process.env.DATABASE_URL)("tool calls, against Postgres", async
 
 	/** Records a member allowing the parked call, as deciding it does. */
 	const allow = (approvalId: string) =>
-		calls.recordDecision({
-			chatId,
-			approvalId,
-			decision: { decision: "allow_once", memberId: adminId },
-		});
+		run(
+			calls.recordDecision({
+				chatId,
+				approvalId,
+				decision: { decision: "allow_once", memberId: adminId },
+			}),
+		);
 
 	/** Starts the allowed call `asked` as the turn's next step does. */
 	const start = (asked: AskedCall) =>
@@ -194,7 +192,7 @@ describe.skipIf(!process.env.DATABASE_URL)("tool calls, against Postgres", async
 
 	/** Parks `asked`, allows it, and begins the turn's next step, which runs on. */
 	async function allowAndResume(asked: AskedCall) {
-		const { approvalId } = await park(asked);
+		const { id, approvalId } = await park(asked);
 		await allow(approvalId);
 		const loaded = await run(
 			asTheLoop(opened, (runsTurn) =>
@@ -205,6 +203,7 @@ describe.skipIf(!process.env.DATABASE_URL)("tool calls, against Postgres", async
 			_tag: "Begun",
 			approvals: [expect.objectContaining({ toolCallId: asked.toolCallId, decision: "allowed" })],
 		});
+		return id;
 	}
 
 	it("records a call as sent before it runs, and finishes it with its output", async () => {
@@ -404,27 +403,40 @@ describe.skipIf(!process.env.DATABASE_URL)("tool calls, against Postgres", async
 		]);
 	});
 
-	it("parks an approval and, once it is allowed, starts it once, as it was approved", async () => {
-		const asked = askedCall();
-		await allowAndResume(asked);
-		const [allowed] = await onDatabase((db) =>
-			db.select().from(toolCall).where(eq(toolCall.sdkToolCallId, "sdk-create-1")),
-		);
-		expect(allowed).toMatchObject({ approvalStatus: "allowed", decidedById: adminId, step: 0 });
+	it.each(["before", "after"] as const)(
+		"never repeats an approved write interrupted %s dispatch",
+		async (when) => {
+			const asked = askedCall();
+			const id = await allowAndResume(asked);
+			expect(await storedCall(id)).toMatchObject({
+				approvalStatus: "allowed",
+				decidedById: adminId,
+				step: 0,
+			});
 
-		expect(await start({ ...asked, input: { title: "A different issue" } })).toMatchObject({
-			_tag: "Refused",
-			reason: APPROVED_CALL_MISMATCH,
-		});
-		expect(await start(asked)).toEqual({ _tag: "Send", id: allowed?.id });
-		// Started already, so starting it again, as an execution resuming the
-		// turn would, doesn't send it again: it may have made its change.
-		expect(await start(asked)).toMatchObject({ _tag: "Interrupted", id: allowed?.id });
-		expect(await start({ ...asked, toolCallId: "sdk-create-never-parked" })).toMatchObject({
-			_tag: "Refused",
-			reason: MISSING_APPROVAL_RECORD,
-		});
-	});
+			expect(await start({ ...asked, input: { title: "A different issue" } })).toMatchObject({
+				_tag: "Refused",
+				reason: APPROVED_CALL_MISMATCH,
+			});
+			expect(await start(asked)).toEqual({ _tag: "Send", id });
+			if (when === "after")
+				await run(
+					asTheLoop(opened, (runsTurn) =>
+						Effect.flatMap(TurnRecords.Service, (records) =>
+							records.markConnectorWriteDispatched(runsTurn, id),
+						),
+					),
+				);
+			expect(await start(asked)).toMatchObject({
+				_tag: when === "before" ? "NotSent" : "Interrupted",
+				id,
+			});
+			expect(await start({ ...asked, toolCallId: "sdk-create-never-parked" })).toMatchObject({
+				_tag: "Refused",
+				reason: MISSING_APPROVAL_RECORD,
+			});
+		},
+	);
 
 	it("starts an allowed call to a built-in tool, which no connector's settings bind", async () => {
 		const asked = askedCall({

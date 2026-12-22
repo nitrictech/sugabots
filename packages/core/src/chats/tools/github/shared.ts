@@ -3,6 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 import { type Database, query, type RunEffect } from "../../../database/database.ts";
 import { bot, toolCall, user } from "../../../database/schema.ts";
+import { ConnectorCallNotMade } from "../../../providers/connectors/call-not-made.ts";
 import {
 	BOT_BRANCH_PREFIX,
 	type Connected,
@@ -11,7 +12,6 @@ import {
 } from "../../../providers/connectors/github/connected.ts";
 import { GitHubRequestFailed } from "../../../providers/connectors/github/github.ts";
 import { PushFailed } from "../../../providers/connectors/github/push.ts";
-import { failureDiagnostic } from "../../../providers/failure-diagnostic.ts";
 import { type Failed, failed } from "../failed.ts";
 
 export { failed } from "../failed.ts";
@@ -49,9 +49,7 @@ export function toolContext({
 				Effect.catch((failure) => {
 					const unchanged = unchangedFailure(failure);
 					if (!unchanged) return Effect.die(failure);
-					return Effect.logWarning(
-						`GitHub was left unchanged by a failed tool call: ${failureDiagnostic(failure)}`,
-					).pipe(Effect.annotateLogs({ turnId }), Effect.as(failed(unchanged)));
+					return Effect.fail(new ConnectorCallNotMade({ cause: failure, reason: unchanged }));
 				}),
 			),
 		);

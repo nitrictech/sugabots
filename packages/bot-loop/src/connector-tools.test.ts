@@ -19,6 +19,7 @@ import {
 	aChatWithConnectorAwaitingReply,
 	releaseTurn,
 	runningTurns,
+	waitingTurns,
 } from "@sugabots/core/chats/turns/testing";
 import { Turns } from "@sugabots/core/chats/turns/turns";
 import type { CommittedEvent } from "@sugabots/core/database/events/outbox";
@@ -40,7 +41,7 @@ import { Models } from "@sugabots/core/providers/models/models";
 import { DisplayName } from "@sugabots/errors";
 import { type JSONSchema7, jsonSchema, tool } from "ai";
 import { eq } from "drizzle-orm";
-import { Context, Effect, Layer, Schema } from "effect";
+import { Context, Effect, Layer, Logger, References, Schema } from "effect";
 import { afterAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import {
 	botLoopOnPostgres,
@@ -1091,6 +1092,34 @@ describe.skipIf(!process.env.DATABASE_URL)(
 			},
 		);
 
+		it("doesn't restart an uncertain write for a message sent while it was running", async () => {
+			const execute = vi.fn(async () => {
+				await chatsAs(adminId).send({
+					chatId,
+					retryKey: crypto.randomUUID(),
+					message: "Keep going.",
+				});
+				throw new Error("Lost the response");
+			});
+			const { model } = calling(CALL_TOOL, { tool: "wiki__wipe", arguments: {} });
+			const ran = await loop.runTurn(chatId, { model, connectorTools: wiki("allow", execute) });
+			expect(await storedTurn(ran.turnId)).toMatchObject({
+				status: "failed",
+				error: new Turns.Tools.ExternalChangeUncertain().userMessage,
+				steers: [expect.anything()],
+			});
+			expect(await runOnPostgres(waitingTurns({ chatId, botId }))).toEqual([]);
+			await runOnPostgres(releaseTurn(ran.run));
+			await chatsAs(adminId).send({
+				chatId,
+				retryKey: crypto.randomUUID(),
+				message: "I checked. Carry on.",
+			});
+			const followUp = await loop.runTurn(chatId, scriptedSteps({ text: ["Done."] }));
+			expect(await storedTurn(followUp.turnId)).toMatchObject({ status: "done" });
+			expect(execute).toHaveBeenCalledOnce();
+		});
+
 		it.each(["throws", "MCP error"])(
 			"stops after an uncertain external write (%s), keeping only a safe failure",
 			async (failure) => {
@@ -1219,16 +1248,14 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				});
 				const installedId = await seedConnector(workspaceId, projectId);
 				await onDatabase((db) =>
-					db
-						.insert(connectorGrant)
-						.values(
-							asked.map(({ id }) => ({
-								projectId,
-								botId: id,
-								connectorId: installedId,
-								addressRevision: 1,
-							})),
-						),
+					db.insert(connectorGrant).values(
+						asked.map(({ id }) => ({
+							projectId,
+							botId: id,
+							connectorId: installedId,
+							addressRevision: 1,
+						})),
+					),
 				);
 				const chatId = await seedProjectChat(workspaceId, projectId, editor);
 				const parent = await seedTurnAnswering(
@@ -1575,7 +1602,11 @@ describe.skipIf(!process.env.DATABASE_URL)(
 					arguments: { repository: "acme/web", number: 5, draft: false, base: "release" },
 				});
 				fail = true;
-				const ran = await loop.runTurn(chatId, { model, connectorTools });
+				const references = new Set<unknown>();
+				const logger = Logger.make(({ fiber }) => {
+					references.add(fiber.getRef(References.CurrentLogAnnotations).referenceId);
+				});
+				const ran = await loop.runTurn(chatId, { model, connectorTools }, { logger });
 				const partial = stage === "after draft change";
 				expect(
 					github.asked.filter(
@@ -1584,12 +1615,14 @@ describe.skipIf(!process.env.DATABASE_URL)(
 					),
 				).toHaveLength(partial ? 2 : 0);
 				expect(requests).toHaveLength(partial ? 1 : 2);
-				expect(await callsOf(ran.turnId)).toMatchObject([
-					{
-						status: "failed",
-						output: { _tag: partial ? "ExternalChangeUncertain" : "ToolCallError" },
-					},
-				]);
+				const [failed] = await callsOf(ran.turnId);
+				if (!failed) throw new Error("Missing GitHub call");
+				expect(failed).toMatchObject({
+					status: "failed",
+					output: { _tag: partial ? "ExternalChangeUncertain" : "ToolCallError" },
+					error: expect.stringContaining(failed.id),
+				});
+				expect(references).toContain(failed.id);
 			},
 		);
 

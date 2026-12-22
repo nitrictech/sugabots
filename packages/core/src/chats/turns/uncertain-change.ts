@@ -63,9 +63,9 @@ export const continuesUncertainChange = Effect.fn("Turns.continuesUncertainChang
 });
 
 /**
- * Whether a stored call is a connector write whose outcome is unknown. Only
- * the first two shapes are still written. The others were stored before
- * `ExternalChangeUncertain` existed and don't say whether the service acted,
+ * Whether a stored call is a connector write whose outcome is unknown. A
+ * turn ending with a write in flight hasn't marked it interrupted yet.
+ * Older calls predate `ExternalChangeUncertain` and don't say whether the service acted,
  * so each counts as uncertain: a tool that threw, an MCP error result, a
  * failure a Sugabots tool returned, and an HTTP connector's error response.
  * An unversioned preview can have cut off any of those fields. Its outcome
@@ -74,6 +74,7 @@ export const continuesUncertainChange = Effect.fn("Turns.continuesUncertainChang
 const uncertainChange = sql`(
 	${toolCall.connectorId} is not null and ${toolCall.writeOrDelete}
 	and case ${toolCall.status}
+		when 'running' then ${toolCall.connectorWriteDispatched} is not false
 		when 'failed' then
 			${toolCall.output} ->> '_tag' = 'ExternalChangeUncertain'
 			or ${toolCall.error} = ${INTERRUPTED_CALL}

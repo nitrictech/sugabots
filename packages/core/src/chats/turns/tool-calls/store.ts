@@ -41,6 +41,7 @@ import { WorkAdmission } from "../work-admission.ts";
 import {
 	APPROVAL_NO_LONGER_APPLIES,
 	type ApprovalDecision,
+	CALL_NOT_SENT,
 	INTERRUPTED_CALL,
 	isFinished,
 	type ToolCallAbandonment,
@@ -108,15 +109,17 @@ export interface Interface {
 		runsTurn: RunsTurn<P, T>,
 		key: { readonly step?: number; readonly toolCallId: string },
 	) => Effect.Effect<ToolCallRow | undefined, FenceRefusal>;
+	/** Marks the call in the same transaction that marks its turn as having acted. */
+	readonly markConnectorWriteDispatched: <P, T>(
+		runsTurn: RunsTurn<P, T>,
+		callId: string,
+	) => Effect.Effect<void, ApprovalRefused, Transaction>;
 	/** Stored call state for recovery, independent of current tool settings. */
 	readonly recordedCalls: (
 		turnId: string,
 		step: number,
 	) => Effect.Effect<
-		readonly Pick<
-			ToolCallRow,
-			"id" | "sdkToolCallId" | "connectorId" | "status" | "writeOrDelete"
-		>[]
+		readonly Pick<ToolCallRow, "id" | "sdkToolCallId" | "status" | "connectorWriteDispatched">[]
 	>;
 	/**
 	 * Ends the call `callId`, sent but not finished, as interrupted, telling
@@ -222,7 +225,12 @@ export const make = Effect.gen(function* () {
 					output: next.output,
 					error: next.error,
 					...(event._tag === "Decide" ? { decidedAt: now } : {}),
-					...(event._tag === "BeginExecution" ? { startedAt: now } : {}),
+					...(event._tag === "BeginExecution"
+						? {
+								startedAt: now,
+								connectorWriteDispatched: row.connectorId && row.writeOrDelete ? false : null,
+							}
+						: {}),
 					...(isFinished(next.status) && !isFinished(row.status) ? { finishedAt: now } : {}),
 				})
 				.where(eq(toolCall.id, row.id))
@@ -252,6 +260,8 @@ export const make = Effect.gen(function* () {
 									input: boundedJson(input.input),
 									atOffset: input.atOffset,
 									writeOrDelete: input.writeOrDelete,
+									connectorWriteDispatched:
+										input.binding.kind === "connector" && input.writeOrDelete ? false : null,
 									...bindingColumns(input.binding),
 									executionInput: asRecordedJson(input.input),
 									sentInExecution: runsTurn.execution,
@@ -296,6 +306,29 @@ export const make = Effect.gen(function* () {
 				),
 			),
 
+		markConnectorWriteDispatched: (runsTurn, callId) =>
+			operation(
+				"markConnectorWriteDispatched",
+				Effect.gen(function* () {
+					const [dispatched] = yield* query((db) =>
+						db
+							.update(toolCall)
+							.set({ connectorWriteDispatched: true })
+							.where(
+								and(
+									eq(toolCall.id, callId),
+									eq(toolCall.turnId, runsTurn.turn.value),
+									eq(toolCall.sentInExecution, runsTurn.execution),
+									eq(toolCall.status, "running"),
+									eq(toolCall.connectorWriteDispatched, false),
+								),
+							)
+							.returning({ id: toolCall.id }),
+					);
+					if (!dispatched) return yield* new ApprovalRefused();
+				}),
+			),
+
 		recordedCalls: (turnId, step) =>
 			operation(
 				"recordedCalls",
@@ -304,9 +337,8 @@ export const make = Effect.gen(function* () {
 						.select({
 							id: toolCall.id,
 							sdkToolCallId: toolCall.sdkToolCallId,
-							connectorId: toolCall.connectorId,
 							status: toolCall.status,
-							writeOrDelete: toolCall.writeOrDelete,
+							connectorWriteDispatched: toolCall.connectorWriteDispatched,
 						})
 						.from(toolCall)
 						.where(and(eq(toolCall.turnId, turnId), eq(toolCall.step, step))),
@@ -609,18 +641,13 @@ export const make = Effect.gen(function* () {
 								.orderBy(toolCall.createdAt, toolCall.id)
 								.for("update"),
 						);
-						const abandoned = yield* Effect.forEach(unfinished, (row) =>
-							apply(
-								row,
-								ToolCallEvent.Abandon({
-									...ending,
-									userMessage:
-										row.status === "running" && row.writeOrDelete
-											? INTERRUPTED_CALL
-											: ending.userMessage,
-								}),
-							),
-						);
+						const abandoned = yield* Effect.forEach(unfinished, (row) => {
+							if (row.status !== "running" || !row.writeOrDelete)
+								return apply(row, ToolCallEvent.Abandon(ending));
+							const userMessage =
+								row.connectorWriteDispatched === false ? CALL_NOT_SENT : INTERRUPTED_CALL;
+							return apply(row, ToolCallEvent.Abandon({ ...ending, userMessage }));
+						});
 						yield* emit(
 							abandoned.flatMap((row) =>
 								row ? [ChatEvent.ToolCallFinished(toolCallChange(row))] : [],

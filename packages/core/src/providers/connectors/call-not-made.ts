@@ -1,5 +1,5 @@
 import { MCPClientError } from "@ai-sdk/mcp";
-import { type DomainError, userText } from "@sugabots/errors";
+import { type DomainError, UserText, userText } from "@sugabots/errors";
 import { ErrorReporter, Schema } from "effect";
 import { causesOf } from "../causes.ts";
 import { EgressRefused } from "../network/egress.ts";
@@ -13,6 +13,7 @@ import { needsSignIn, RequestSignInFailed, SignInRequired } from "./oauth.ts";
 export class ConnectorCallNotMade
 	extends Schema.TaggedError<ConnectorCallNotMade>()("ConnectorCallNotMade", {
 		cause: Schema.Defect(),
+		reason: Schema.optional(UserText.schema),
 	})
 	implements DomainError
 {
@@ -20,6 +21,7 @@ export class ConnectorCallNotMade
 	override readonly [ErrorReporter.severity] = "Warn" as const;
 	override readonly message = "The connector's tool call was not made";
 	get userMessage() {
+		if (this.reason) return this.reason;
 		const refusal = causesOf(this.cause).find((cause) => cause instanceof EgressRefused);
 		if (refusal) return refusal.userMessage;
 		if (needsSignIn(this.cause)) return new SignInRequired().userMessage;

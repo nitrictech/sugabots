@@ -1,7 +1,10 @@
 import { Effect, Logger, Stream } from "effect";
 import { describe, expect, it, onTestFinished } from "vitest";
+import { Computers } from "../../../computers/computers.ts";
 import { ChatFileStore } from "../../../files/chat-file-store.ts";
 import { createEgressHttpClients } from "../../../providers/network/egress.ts";
+import { type ComputerAtPlace, MAX_SHARED_FILE_BYTES, placeOf } from "../computer/tools.ts";
+import { ToolFailure } from "../failed.ts";
 import { SignedUploadRefused, signedUploadTool } from "./tool.ts";
 
 const CHAT = "0199a3a0-0000-7000-8000-000000000001";
@@ -39,8 +42,8 @@ interface Sent {
 	body: Uint8Array;
 }
 
-/** The upload tool without a computer, over the real egress policy with the network answering `status`. */
-function uploadWith(status = 200, answer = "") {
+/** The upload tool over the real egress policy with the network answering `status`. */
+function uploadWith(status = 200, answer = "", computer?: ComputerAtPlace) {
 	const sent: Sent[] = [];
 	const upload = createEgressHttpClients({
 		lookup: async () => [{ address: "142.250.70.16", family: 4 }],
@@ -60,7 +63,7 @@ function uploadWith(status = 200, answer = "") {
 	const tool = signedUploadTool(SERVICE, {
 		chatId: CHAT,
 		files,
-		computer: undefined,
+		computer,
 		upload,
 		run: (effect) => Effect.runPromise(effect.pipe(Effect.provide(logger))),
 	});
@@ -112,6 +115,38 @@ describe("a signed upload tool", () => {
 			error: "This bot has no computer, so only files in the chat can be uploaded.",
 		});
 		expect(sent).toEqual([]);
+	});
+
+	it("reports an oversized computer file as a failure before upload", async () => {
+		const unused = () => Effect.die(new Error("Unexpected computer operation"));
+		const { call, sent } = uploadWith(200, "", {
+			place: placeOf({ chatId: CHAT, botId: "bot" }),
+			run: Effect.runPromise,
+			open: async () => ({
+				arrival: "rebooted",
+				madeInStep: false,
+				providerId: "provider",
+				record: "computer",
+				computer: {
+					id: Computers.ComputerId("computer"),
+					readFile: () =>
+						Effect.succeed({
+							sizeBytes: MAX_SHARED_FILE_BYTES + 1,
+							content: new Uint8Array(),
+						}),
+					exec: unused,
+					writeFile: unused,
+					downloadFile: unused,
+					uploadFile: unused,
+					endpoint: unused,
+					setNetwork: unused,
+				},
+			}),
+		});
+		const result = await call({ path: "report.pdf", uploadUrl: SIGNED_URL, headers: {} });
+		expect(sent).toEqual([]);
+		expect(result).toBeInstanceOf(ToolFailure);
+		expect(result).toMatchObject({ changePossible: false, error: expect.stringContaining("MB") });
 	});
 
 	it("gives the bot the HTTP status without exposing the upload service's body", async () => {

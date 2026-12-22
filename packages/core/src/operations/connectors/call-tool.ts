@@ -36,7 +36,8 @@ export const callTool = defineOperation(
 								described ? undefined : calls.listingError(principal, input.connectorId),
 							);
 							const checked = yield* proveCall;
-							if (!described) return yield* new ResourceHidden({ resource: "connector" });
+							if (!described || call.kind !== "toolCall")
+								return yield* new ResourceHidden({ resource: "connector" });
 							const { use, approved } = (yield* calls.refreshApprovedTool(
 								running,
 								checked.approved,
@@ -45,7 +46,7 @@ export const callTool = defineOperation(
 								: checked;
 							if (use.writeOrDelete) {
 								const records = yield* Turns.Records.Service;
-								yield* records.markActed(running);
+								yield* records.markConnectorWriteDispatched(running, call.toolCall);
 							}
 							return yield* calls.callTool(running, use, approved);
 						}),

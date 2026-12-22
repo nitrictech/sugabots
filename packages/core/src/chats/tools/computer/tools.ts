@@ -157,7 +157,7 @@ export async function inComputer<A>(
 		computer: Computers.Computer,
 	) => Effect.Effect<A, Computers.Unavailable | Computers.FileFailed>,
 	context: unknown,
-): Promise<(A & { note?: UserText }) | Failed> {
+): Promise<A | Failed> {
 	let opened: StepOpened;
 	try {
 		opened = await computer.open();
@@ -172,10 +172,8 @@ export async function inComputer<A>(
 	) {
 		throw new ApprovalNeeded();
 	}
-	const note = arrivalNote(opened.arrival);
 	return computer.run(
 		work(opened.computer).pipe(
-			Effect.map((result) => ({ ...result, ...(note ? { note } : {}) })),
 			Effect.catchTags({
 				ComputerUnavailable: (failure) => Effect.succeed(failed(failure.userMessage)),
 				ComputerFileFailed: (failure) =>

@@ -300,7 +300,53 @@ describe.skipIf(!process.env.DATABASE_URL)(
 			expect(await storedReply(ran.turnId)).toMatchObject({ status: "writing", content: "" });
 		});
 
-		it.each(["unchanged", "read-only", "disabled"] as const)(
+		it.each([0, 1])(
+			"keeps a connector call interrupted before dispatch separate from %i earlier writes",
+			async (earlier) => {
+				const execute = vi.fn(async () => ({ removed: true }));
+				const write = (toolCallId: string) => ({
+					calls: [
+						{ toolCallId, toolName: CALL_TOOL, input: { tool: "wiki__wipe", arguments: {} } },
+					],
+				});
+				const { model, requests } = scriptedSteps(
+					...(earlier ? [write("first")] : []),
+					write("interrupted"),
+					{ text: ["I couldn't send the call."] },
+				);
+				const { steps, authentication } = await loop.loopOver({
+					model,
+					connectorTools: wiki("allow", execute),
+				});
+				const { run, opened } = await openTurnInChat(chatId, steps);
+				const at = (step: number) => ({ turnId: opened.turnId, attempt: 0, step });
+				const first = await authentication.authenticate(opened.turnId);
+				if (earlier) await steps.step(run.request, first, at(0));
+				let second: typeof first | undefined;
+				afterCommit = async (events) => {
+					if (second || !events.some(({ event }) => event.type === "tool_call.started")) return;
+					second = await authentication.authenticate(opened.turnId);
+				};
+				expect(await steps.step(run.request, first, at(earlier))).toEqual({ _tag: "Superseded" });
+				if (!second) throw new Error("The new execution never took over");
+				await steps.step(run.request, second, at(earlier));
+				await steps.step(run.request, second, at(earlier + 1));
+				expect(execute).toHaveBeenCalledTimes(earlier);
+				expect(await storedTurn(opened.turnId)).toMatchObject({
+					status: "done",
+					writeOrDeleteStarted: earlier > 0,
+				});
+				expect(requests).toHaveLength(earlier + 2);
+				expect(
+					(await callsOf(opened.turnId)).find((call) => call.sdkToolCallId === "interrupted"),
+				).toMatchObject({
+					status: "failed",
+					error: expect.stringContaining("wasn't sent"),
+				});
+			},
+		);
+
+		it.each(["unchanged", "read-only", "disabled", "legacy"] as const)(
 			"stops an interrupted external write after restart with its connector %s",
 			async (change) => {
 				const started = Promise.withResolvers<void>();
@@ -360,6 +406,13 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				// again. The stopped execution, should it still be running, gives up its
 				// step at its next read of where the turn stands, without waiting for the call.
 				resumed = true;
+				if (change === "legacy")
+					await onDatabase((db) =>
+						db
+							.update(toolCall)
+							.set({ connectorWriteDispatched: null })
+							.where(eq(toolCall.turnId, opened.turnId)),
+					);
 				if (change === "disabled")
 					await onDatabase((db) =>
 						db.update(connector).set({ enabled: false }).where(eq(connector.id, connectorId)),

@@ -76,6 +76,7 @@ import {
 import { approvalBindingSchema, type CallPlan, callPlanSchema } from "./loop-values.ts";
 import { answersAlone, lockOpening, type TurnRequest, TurnRequests } from "./requests.ts";
 import { ToolCallStore } from "./tool-calls/store.ts";
+import { continuesUncertainChange } from "./uncertain-change.ts";
 import { WorkAdmission } from "./work-admission.ts";
 
 /**
@@ -224,7 +225,12 @@ export interface Interface {
 	 */
 	readonly fail: <P, T>(
 		runsTurn: RunsTurn<P, T>,
-		failure: { userMessage: UserText; mayRunAgain: boolean; retryAfterMillis?: number },
+		failure: {
+			userMessage: UserText;
+			mayRunAgain: boolean;
+			retryAfterMillis?: number;
+			handOnSteers?: false;
+		},
 	) => Effect.Effect<boolean, FenceRefusal>;
 	/**
 	 * Completes an optional turn that wrote no reply, shared no files and made
@@ -396,12 +402,9 @@ export const make = Effect.gen(function* () {
 		});
 
 	/**
-	 * Asks for a turn for the unread steers of the turn `turnId`, which is ending
-	 * without answering for good, in the transaction that ends it, before its
-	 * checkpoint, which says which steers it read, goes: a steer either reaches
-	 * its turn or starts one of its own. The latest unread steer asks for a
-	 * turn. The others join whichever turn takes it, including one already
-	 * waiting for its asker.
+	 * Before the ending turn clears its checkpoint, ask for a turn for its
+	 * latest unread steer. Earlier unread steers join the same turn. If the
+	 * outcome of a write is uncertain, leave the messages in the chat instead.
 	 */
 	const handOnUnreadSteers = (turnId: string) =>
 		Effect.gen(function* () {
@@ -427,6 +430,8 @@ export const make = Effect.gen(function* () {
 			const unread = ending.steers.filter(({ messageId }) => !read.has(messageId));
 			const latest = unread.pop();
 			if (!latest) return;
+			// Cancellation or a lost run can end a turn before the loop reports an uncertain write.
+			if (yield* query((db) => continuesUncertainChange(db, turnId))) return;
 			// Only its asker steers a turn, so the new turn acts for them too.
 			yield* ask(
 				{
@@ -1335,7 +1340,7 @@ export const make = Effect.gen(function* () {
 				),
 			),
 
-		fail: (runsTurn, { userMessage, mayRunAgain, retryAfterMillis }) =>
+		fail: (runsTurn, { userMessage, mayRunAgain, retryAfterMillis, handOnSteers }) =>
 			operation(
 				"fail",
 				transaction(
@@ -1356,7 +1361,12 @@ export const make = Effect.gen(function* () {
 								? DateTime.toDateUtc(DateTime.addDuration(now, Duration.millis(retryAfterMillis)))
 								: null;
 						yield* writeReply(reply, draftOf(locked.checkpoint), "failed");
-						yield* write(locked.id, decided.state, { retrying: willRetry, retryAt });
+						yield* write(
+							locked.id,
+							decided.state,
+							{ retrying: willRetry, retryAt },
+							{ handOnSteers },
+						);
 						yield* toolCalls.abandonUnfinished([locked.id], {
 							userMessage,
 							closedBecause: "replyFailed",

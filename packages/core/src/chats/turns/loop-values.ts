@@ -217,6 +217,8 @@ export type TurnEnding =
 			readonly mayRunAgain: boolean;
 			readonly retryAfterMillis?: number;
 	  }
+	/** A member must check the external change before the bot acts again. */
+	| { readonly kind: "changeUncertain" }
 	/** The run was stopped short, as it was asked to. */
 	| { readonly kind: "cancelled" };
 

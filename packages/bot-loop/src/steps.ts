@@ -171,14 +171,14 @@ const layerWith = ({ stepTimeout, checkEvery }: Timing) =>
 				);
 
 			/**
-			 * Ends the turn as answered or cancelled. An answer a steer reached
+			 * Ends the turn without retrying. An answer a steer reached
 			 * first, which no step has read, doesn't end it: the turn takes another
 			 * step to read it, unless it may take no more (`noMoreSteps`), when the
 			 * steer starts a turn of its own.
 			 */
 			const endAs = (
 				principal: BotPrincipal,
-				kind: "answered" | "cancelled",
+				kind: "answered" | "cancelled" | "changeUncertain",
 				noMoreSteps = false,
 			) =>
 				Effect.map(
@@ -195,11 +195,7 @@ const layerWith = ({ stepTimeout, checkEvery }: Timing) =>
 					const { step } = place;
 					const loaded = yield* runningTurn.load(principal, step);
 					if (loaded._tag === "Ended") return finished;
-					if (loaded._tag === "ChangeUncertain")
-						return yield* endFailed(principal, {
-							userMessage: new Turns.Tools.ExternalChangeUncertain().userMessage,
-							mayRunAgain: false,
-						});
+					if (loaded._tag === "ChangeUncertain") return yield* endAs(principal, "changeUncertain");
 					if (loaded._tag === "Waiting") {
 						return {
 							_tag: "Waiting",
@@ -377,10 +373,7 @@ const layerWith = ({ stepTimeout, checkEvery }: Timing) =>
 										[];
 									for (const { toolCallId, output } of results) {
 										if (output instanceof Turns.Tools.ExternalChangeUncertain)
-											return yield* endFailed(principal, {
-												userMessage: output.userMessage,
-												mayRunAgain: false,
-											});
+											return yield* endAs(principal, "changeUncertain");
 										if (output instanceof Turns.Tools.ToolApprovalRequired)
 											asks.push({ toolCallId, ...output.asked });
 										else completed.push({ toolCallId, output });

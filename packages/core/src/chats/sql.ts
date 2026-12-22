@@ -759,6 +759,8 @@ export const toolCall = pgTable(
 		decidedById: uuid("decided_by_id").references(() => user.id, { onDelete: "set null" }),
 		decidedAt: timestamp("decided_at", { withTimezone: true }),
 		connectorId: uuid("connector_id"),
+		/** False until a connector write reaches dispatch. Older calls have no marker. */
+		connectorWriteDispatched: boolean("connector_write_dispatched"),
 		connectorRevision: integer("connector_revision"),
 		remoteToolName: text("remote_tool_name"),
 		/** The complete input used for continuation; `input` below is display-bounded. */
