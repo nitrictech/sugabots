@@ -84,11 +84,12 @@ type AskersApproval = { readonly kind: "always"; readonly approvers: "turn" };
  *   project other than those below, such as making an automation.
  * - `ownChats`: only in the bot's own chats. Its own interview-written
  *   settings and its own automations.
+ * - `directChats`: those same chats, for what manages nothing.
  * - `memberBounds`: only in member bounds, where each change asks the member.
  *   Managing the workspace or a bot, and changing who reaches what, tool
  *   access, computer use or allowed hosts.
  */
-export type OfferedIn = "everywhere" | "chatBounds" | "ownChats" | "memberBounds";
+export type OfferedIn = "everywhere" | "chatBounds" | "ownChats" | "directChats" | "memberBounds";
 
 /**
  * The bot loop's decision: offer the operation as a tool, in some bounds; hold
@@ -106,7 +107,7 @@ export type BotLoopDecision =
 	| {
 			readonly kind: "offered";
 			readonly tool: string;
-			readonly offeredIn: "everywhere" | "memberBounds";
+			readonly offeredIn: "everywhere" | "directChats" | "memberBounds";
 			readonly approval: Approval;
 			readonly personalBotAsks: boolean;
 	  }

@@ -12,6 +12,7 @@ import { Files } from "../../files/files.ts";
 import { interruptTurn } from "./interrupt-turn.ts";
 import { markRead } from "./mark-read.ts";
 import { openAutomationFeed } from "./open-automation-feed.ts";
+import { proposeProjectRequest } from "./propose-project-request.ts";
 import { react } from "./react.ts";
 import { removeFile } from "./remove-file.ts";
 import { removeWrittenFile } from "./remove-written-file.ts";
@@ -26,6 +27,7 @@ import { uploadFile } from "./upload-file.ts";
 
 export const chatsOperations = {
 	"chats.startBriefedChat": startBriefedChat,
+	"chats.proposeProjectRequest": proposeProjectRequest,
 	"chats.startInterview": startInterview,
 	"chats.openAutomationFeed": openAutomationFeed,
 	"chats.startProjectChat": startProjectChat,

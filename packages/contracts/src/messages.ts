@@ -15,7 +15,7 @@ import {
 import { type Bot, botColorSchema, botEyesSchema, botLabel, botShapeSchema } from "./bots.ts";
 import { emailSchema } from "./email.ts";
 import { approvalSettingsChangeSchema } from "./errors/approvals.ts";
-import { FILE_WRITING_TOOLS, fileWrittenSchema } from "./files.ts";
+import { FILE_WRITING_TOOLS, fileWrittenSchema, MAX_FILE_COPIES } from "./files.ts";
 import { anyJsonSchema } from "./json.ts";
 import { isoTimestampSchema } from "./timestamps.ts";
 import { uuidSchema } from "./uuid.ts";
@@ -347,6 +347,46 @@ export type ToolCallPart = typeof toolCallPartSchema.Type;
 /** The tool a bot starts a chat with, for the member it is answering. */
 export const START_CHAT_TOOL = "start_chat";
 
+/** The tool a bot offers a member a draft with, to send to a project themselves. */
+export const ASK_IN_PROJECT_TOOL = "ask_in_project";
+
+/** What a request needs that only a bot in the project can use. */
+export const projectResourceSchema = Schema.Union([
+	Schema.Struct({
+		kind: Schema.Literal("connector"),
+		name: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(200)).annotate({
+			description: "The connector's name, like Stripe.",
+		}),
+	}),
+	Schema.Struct({ kind: Schema.Literal("computer") }),
+]);
+export type ProjectResource = typeof projectResourceSchema.Type;
+
+/** A message a bot suggests its member sends to a project, whose bots can use what it needs. */
+export const projectRequestSchema = Schema.Struct({
+	message: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(8000)).annotate({
+		description:
+			"The request as the member would write it, with only what the project's bot needs. Everyone in the project can read it once sent, so leave out private details from this chat. Don't mention a bot.",
+	}),
+	needs: Schema.optional(projectResourceSchema).annotate({
+		description:
+			"The project connector or computer the request needs. Leave it out when the request only shares text or files.",
+	}),
+	files: Schema.optional(
+		Schema.Array(uuidSchema).check(Schema.isMaxLength(MAX_FILE_COPIES), Schema.isUnique()),
+	).annotate({
+		description:
+			"Ids from file_list of the files the request shares, only those the member asked to share or the request can't do without. The member reviews each one, and the project gets its own copy.",
+	}),
+	project: Schema.optional(
+		Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(200)),
+	).annotate({
+		description:
+			"The project's name, if the member named one. Otherwise leave it out, and the member is shown the projects that fit.",
+	}),
+});
+export type ProjectRequest = typeof projectRequestSchema.Type;
+
 /** A chat a bot started with `start_chat`: what the tool returns, and what the chat links to. */
 export const botStartedChatSchema = Schema.Struct({
 	id: uuidSchema,
@@ -377,7 +417,8 @@ const { status: _, ...writtenFileFields } = fileWrittenSchema.fields;
 /**
  * A file the automation run behind a posted result wrote, at the version
  * the run left it at. The result carries it because the calls that wrote it
- * stay in the run's own chat.
+ * stay in the run's own chat. Or a file copied into the project with a
+ * member's request, at its first version.
  */
 const writtenFilePartSchema = Schema.Struct({
 	type: Schema.Literal("written_file"),

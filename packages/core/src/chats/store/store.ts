@@ -126,6 +126,8 @@ export interface Interface {
 		content: string;
 		/** Ids of the author's uploads to attach. */
 		attachments: readonly string[];
+		/** The files copied into the project with the message, which it shows. */
+		writtenFiles?: readonly WrittenFilePart[];
 		/** The id of the message in the chat that this one quotes and answers. */
 		replyTo?: string;
 	}) => Effect.Effect<
@@ -605,13 +607,16 @@ export const make = Effect.gen(function* () {
 						}
 						const replyTo = yield* quotedIn(input.chatId, input.replyTo);
 						if (input.replyTo && !replyTo) return yield* new ReplyTargetNotFound();
-						const created = yield* insertTextMessage({
-							retryKey: input.retryKey,
-							chatId: input.chatId,
-							authorMemberId: input.author.id,
-							content: input.content,
-							replyToMessageId: input.replyTo,
-						});
+						const created = yield* insertTextMessage(
+							{
+								retryKey: input.retryKey,
+								chatId: input.chatId,
+								authorMemberId: input.author.id,
+								content: input.content,
+								replyToMessageId: input.replyTo,
+							},
+							input.writtenFiles,
+						);
 						yield* touchChat(input.chatId);
 						yield* query((db) =>
 							db

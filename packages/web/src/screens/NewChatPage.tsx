@@ -9,6 +9,7 @@ import { type ReactNode, useState } from "react";
 import { draftKey, useChatDraft } from "@/lib/chat-draft.ts";
 import { CHAT_NOT_STARTED, needsViewer, useChatStarter, useProjectChats } from "@/lib/chats.ts";
 import { isFileGoneRefusal, useComposerAttachments } from "@/lib/composer-attachments.ts";
+import { historyEntryKey } from "@/lib/history-trail.ts";
 import { listNames } from "@/lib/name-list.ts";
 import { useMembersReachingProject } from "@/lib/projects.ts";
 import {
@@ -257,11 +258,6 @@ function ProjectGreeting({
 			</Text>
 		</Stack>
 	);
-}
-
-/** The browser history entry open, which a page opened since, or reopened, has a key of its own for. */
-function historyEntryKey(router: ReturnType<typeof useRouter>): string | undefined {
-	return router.history.location.state.__TSR_key;
 }
 
 /** How many of the bot's or project's open chats wait on the viewer, which its page greets them with. */

@@ -18,6 +18,7 @@ import {
 	type Project,
 	type Run,
 } from "@sugabots/contracts";
+import type { InputOf } from "@sugabots/contracts/operations";
 import {
 	type InfiniteData,
 	infiniteQueryOptions,
@@ -644,7 +645,11 @@ type FirstMessage = {
 	draft: string;
 	retryKey: string;
 	attachments: readonly string[];
+	request?: ReviewedRequest;
 };
+
+/** What a request a bot suggested needs in its project, and the files it shares there. */
+type ReviewedRequest = Pick<InputOf<"chats.startProjectChat">, "requires" | "fileCopies">;
 
 const pendingStart = Schema.Struct({
 	signature: Schema.String,
@@ -663,7 +668,7 @@ export function useChatStarter(draftKey?: string) {
 		mutationKey,
 		gcTime: 0,
 		networkMode: "always",
-		mutationFn: ({ projectId, draft, retryKey, attachments }: FirstMessage) =>
+		mutationFn: ({ projectId, draft, retryKey, attachments, request }: FirstMessage) =>
 			Effect.runPromise(
 				client.api.chats
 					.startProjectChat({
@@ -672,6 +677,7 @@ export function useChatStarter(draftKey?: string) {
 							message: draft.trim(),
 							retryKey,
 							...(attachments.length ? { attachments } : {}),
+							...request,
 						},
 					})
 					.pipe(Effect.timeout("30 seconds")),
@@ -705,10 +711,12 @@ export function useChatStarter(draftKey?: string) {
 		projectId,
 		draft,
 		files = [],
+		request,
 	}: {
 		projectId: string;
 		draft: string;
 		files?: readonly ComposerAttachment[];
+		request?: ReviewedRequest;
 	}): Promise<ChatStart> {
 		const attachments = files.flatMap(({ upload }) =>
 			upload.state === "uploaded" ? [upload.attachment.id] : [],
@@ -721,7 +729,12 @@ export function useChatStarter(draftKey?: string) {
 		)
 			return { outcome: "notSent" };
 		// The response may have been lost after the server committed the whole message.
-		const signature = JSON.stringify([projectId, draft.trim(), attachments]);
+		const signature = JSON.stringify([
+			projectId,
+			draft.trim(),
+			attachments,
+			...(request ? [request] : []),
+		]);
 		const previous = pendingKey
 			? readStoredJson(pendingKey, pendingStart, unconfirmed.current)
 			: unconfirmed.current;
@@ -729,7 +742,13 @@ export function useChatStarter(draftKey?: string) {
 		unconfirmed.current = { signature, retryKey };
 		if (pendingKey) writeStored(pendingKey, JSON.stringify(unconfirmed.current));
 		try {
-			const { chat } = await startChat.mutateAsync({ projectId, draft, attachments, retryKey });
+			const { chat } = await startChat.mutateAsync({
+				projectId,
+				draft,
+				attachments,
+				retryKey,
+				request,
+			});
 			return { outcome: "started", chatId: chat.id };
 		} catch (failure) {
 			return { outcome: "refused", failure };

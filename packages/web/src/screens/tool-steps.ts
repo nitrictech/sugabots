@@ -129,6 +129,8 @@ export function describeStep(
 			return { action: "Marked the chat resolved" };
 		case "start_chat":
 			return step("Started the chat", name(input.title), "Started a chat");
+		case "ask_in_project":
+			return { action: "Drafted a message for a project" };
 		case "save_instructions":
 			return { action: "Saved its instructions" };
 		case "request_host":
@@ -169,7 +171,10 @@ const TOOL_FAMILIES: readonly { icon: IconComponent; tools: readonly string[] }[
 	{ icon: Monitor, tools: ["copy_file_to_computer"] },
 	{ icon: SquareTerminal, tools: ["run_command"] },
 	{ icon: Globe, tools: ["web_search", "web_fetch", "request_host"] },
-	{ icon: MessageCircle, tools: ["start_chat", "mark_resolved", "search_history"] },
+	{
+		icon: MessageCircle,
+		tools: ["start_chat", "ask_in_project", "mark_resolved", "search_history"],
+	},
 	{ icon: Zap, tools: ["list_automations", "create_automation", "update_automation"] },
 	// Sugabots itself: its docs and guide, the workspace, and the bot's own settings.
 	{

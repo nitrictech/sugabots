@@ -747,14 +747,19 @@
 			"body": {
 				"retryKey": "uuid",
 				"message": "string",
-				"attachments": "optional Array<uuid> | null"
+				"attachments": "optional Array<uuid> | null",
+				"requires": "optional { botId: uuid; resource: { kind: \"connector\"; name: string } | { kind: \"computer\" } } | null",
+				"fileCopies": "optional Array<{ fileId: uuid; title: string; revision: string }> | null"
 			},
 			"errors": {
 				"ActionForbidden": 403,
 				"BotCannotReach": 403,
 				"BotHasNoModel": 409,
+				"BotLacksAccess": 409,
+				"LiveDocumentUnreadable": 409,
 				"MessageRetryKeyConflict": 409,
 				"ResourceHidden": 404,
+				"ReviewedFileChanged": 409,
 				"UnsentAttachmentsNotFound": 400
 			}
 		},
@@ -1327,6 +1332,24 @@
 			"body": {},
 			"errors": {
 				"BotCannotReach": 403,
+				"ResourceHidden": 404
+			}
+		},
+		"files.readWritten": {
+			"route": "GET /files/:fileId/source",
+			"answers": [
+				200
+			],
+			"params": {
+				"fileId": "uuid"
+			},
+			"query": {},
+			"body": {},
+			"errors": {
+				"ApprovalNeeded": 403,
+				"ApprovalRefused": 403,
+				"BotCannotReach": 403,
+				"LiveDocumentUnreadable": 409,
 				"ResourceHidden": 404
 			}
 		},

@@ -1121,6 +1121,11 @@ const rows: {
 		input: () => ({ title: "Help", brief: "Look into it." }),
 		outcomes: askingEveryBot({ ...inItsTurn, run: "ResourceHidden" }),
 	},
+	"chats.proposeProjectRequest": {
+		input: () => ({ message: "Check it." }),
+		// None of these chats is a direct chat; packages/bot-loop/src/chat-tools.test.ts has one.
+		outcomes: everyone("ResourceHidden"),
+	},
 	"automations.createWithRoutine": {
 		input: () => ({
 			name: `Automation ${unique()}`,

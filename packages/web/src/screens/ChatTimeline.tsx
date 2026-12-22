@@ -20,6 +20,7 @@ import { chatGroupsOf, latestRunId, messagesIn } from "./chat-items.ts";
 import { findAnsweringFace } from "./chat-layout.ts";
 import type { ChatLogPoint } from "./chat-log-position.ts";
 import type { FileRequests } from "./file-requests.ts";
+import { ProjectRequestOffer, requestsOfferedBy } from "./ProjectRequestOffer.tsx";
 import { queuedBehindReply } from "./queued-messages.ts";
 
 /**
@@ -129,14 +130,23 @@ export function ChatTimeline({
 							buildSideLines={(message) => {
 								const { author } = message;
 								if (author.kind !== "bot") return null;
-								return chatsStartedBy(message).map((started) => (
-									<BotStartedChatLine
-										key={started.id}
-										started={started}
-										startedBy={author}
-										projectBots={details.projectBots}
-									/>
-								));
+								return [
+									...chatsStartedBy(message).map((started) => (
+										<BotStartedChatLine
+											key={started.id}
+											started={started}
+											startedBy={author}
+											projectBots={details.projectBots}
+										/>
+									)),
+									...requestsOfferedBy(message).map((offered) => (
+										<ProjectRequestOffer
+											key={offered.id}
+											request={offered.request}
+											offeredBy={author.id}
+										/>
+									)),
+								];
 							}}
 							findRunWork={(message) => runReplies.get(message.id)}
 							onJumpToMessage={onJumpToMessage}

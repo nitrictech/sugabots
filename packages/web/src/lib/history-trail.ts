@@ -62,3 +62,8 @@ export function stepsBackTo(
 export function historyIndex(location: ParsedLocation): number {
 	return (location.state as { __TSR_index?: number }).__TSR_index ?? 0;
 }
+
+/** The browser history entry open, which a page opened since, or reopened, has a key of its own for. */
+export function historyEntryKey(router: AnyRouter): string | undefined {
+	return router.history.location.state.__TSR_key;
+}
