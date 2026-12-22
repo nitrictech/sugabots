@@ -71,7 +71,7 @@ function RunChatIntro({
 	);
 }
 
-/** The bot that runs this automation is the project's lead. */
+/** The automation's name and its current default bot, if any. */
 function AutomationFeedIntro({ lead }: { lead: BotParticipant | undefined }) {
 	return (
 		<div className="flex flex-col gap-1.5 px-5 pt-6 pb-4">
@@ -90,6 +90,11 @@ function ProjectChatIntro({ project }: { project: Project }) {
 				<ProjectInitial project={project} />
 				In {project.name}
 			</Text>
+			{project.leadBotId === null && project.botCount !== 0 && (
+				<Text as="p" tone="muted" size="sm">
+					Mention a bot to get a reply. This project has no default bot.
+				</Text>
+			)}
 		</div>
 	);
 }

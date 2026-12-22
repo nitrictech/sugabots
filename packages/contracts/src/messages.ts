@@ -176,7 +176,7 @@ export function mentionPattern(handle: string, ...more: string[]): string {
  * both reach everyone who can see the chat. They address members, never
  * a bot, so a message whose only mentions are these mentions only members, and
  * follows the floor's rule for that (see `decideFloor`): in a project's chat
- * the lead bot may still take a turn it can decline.
+ * the default bot may still take a turn it can decline.
  */
 export const GROUP_MENTION_HANDLES = ["here", "channel"] as const;
 

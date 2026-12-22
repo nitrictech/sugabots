@@ -1294,7 +1294,7 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 		);
 	});
 
-	it("starts a chat in a project from its first message, which its lead bot answers, once", async () => {
+	it("starts a chat in a project from its first message, which its default bot answers, once", async () => {
 		await onDatabase((db) =>
 			db.update(project).set({ leadBotId: botId }).where(eq(project.id, projectId)),
 		);

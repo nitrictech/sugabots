@@ -1,3 +1,4 @@
+import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { projectsContracts } from "@sugabots/contracts/operations/projects";
 import { Effect } from "effect";
 import type { Principal } from "../../principal.ts";
@@ -12,34 +13,39 @@ import { Projects } from "../../workspaces/projects/projects.ts";
 import { workspaceIdOf } from "../../workspaces/workspace-reference.ts";
 import { defineOperation, unexpectedApprovalProof } from "../operation.ts";
 
-/**
- * Creation assigns the first Manager and adds the lead bot. Prove both
- * under the workspace lock with the lead named afresh.
- */
+/** Approve the exact project settings, including the optional first bot. */
 export const create = defineOperation(
 	projectsContracts["projects.create"],
 	(principal, input, call) =>
 		Effect.gen(function* () {
 			const projects = yield* Projects.Service;
 			const workspaceId = yield* workspaceIdOf(input.workspace);
-			return yield* named(input.leadBotId, call, input, (leadBot, call, approvedInput) => {
+			return yield* named(call, input, (call, approvedInput) => {
 				const proveCreation = <P, W>(principal: Named<P, Principal>, workspace: Named<W, string>) =>
 					Effect.gen(function* () {
 						const canCreate = yield* proveCanCreateProjects(
 							yield* proveInWorkspace(principal, workspace),
 						);
-						const lead = yield* proveReachesBot(principal, leadBot);
-						if (call.value.kind === "approvalCheck")
-							yield* checkProjectBotVisibility(lead.facts.visibility);
+						const { leadBotId } = approvedInput.value;
+						if (leadBotId) {
+							yield* named(leadBotId, (bot) =>
+								Effect.gen(function* () {
+									const first = yield* proveReachesBot(principal, bot);
+									if (first.workspace !== workspace.value)
+										return yield* new ResourceHidden({ resource: "bot" });
+									if (call.value.kind === "approvalCheck")
+										yield* checkProjectBotVisibility(first.facts.visibility);
+								}),
+							);
+						}
 						const approved = yield* proveApproved(
 							principal,
 							call,
 							approvalRule("projects.create"),
 							approvedInput,
 							workspace,
-							leadBot,
 						);
-						return { canCreate, lead, approved };
+						return { canCreate, approved };
 					});
 
 				if (call.value.kind === "approvalCheck") {
@@ -49,11 +55,8 @@ export const create = defineOperation(
 				}
 				return underWorkspaceLock(principal, workspaceId, (lock) =>
 					Effect.gen(function* () {
-						const { canCreate, lead, approved } = yield* proveCreation(
-							lock.principal,
-							lock.workspace,
-						);
-						return yield* projects.create(lock, canCreate, lead, approved);
+						const { canCreate, approved } = yield* proveCreation(lock.principal, lock.workspace);
+						return yield* projects.create(lock, canCreate, approved);
 					}),
 				);
 			});

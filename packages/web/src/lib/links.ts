@@ -46,7 +46,7 @@ export function botsLink() {
 	return linkOptions({ from: "/$workspace", to: "./bots" });
 }
 
-/** A project's own page: on a phone, its chats and pages; on a wider screen, starting a chat with its lead bot. */
+/** A project's own page: on a phone, its chats and pages; on a wider screen, starting a chat with its default bot. */
 export function projectLink(project: ProjectRef) {
 	return linkOptions({
 		from: "/$workspace",
@@ -124,7 +124,7 @@ export function botFileLink(bot: BotRef, fileId: string, search: { version?: num
 	});
 }
 
-/** A project's settings: its name, lead bot, look and visibility. */
+/** A project's settings: its name, default bot, look and visibility. */
 export function projectSettingsLink(project: ProjectRef) {
 	return linkOptions({
 		from: "/$workspace",

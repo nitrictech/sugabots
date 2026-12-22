@@ -183,11 +183,7 @@ export class ProjectHasPrivateBots
 	}
 }
 
-/**
- * The bot leads projects members made, so it stays in them, public, until each
- * has another lead. `projects` names those the member refused sees;
- * `leadsUnseenProjects` says it also leads private ones they aren't in.
- */
+/** Removing the default with other bots still listed requires a choice. Keep the wire fields. */
 export class LeadsProjects
 	extends Schema.TaggedError<LeadsProjects>()("LeadsProjects", {
 		botName: DisplayName.schema,
@@ -199,19 +195,9 @@ export class LeadsProjects
 	readonly isRetryable = false;
 	override readonly [ErrorReporter.severity] = "Info" as const;
 	override get message() {
-		return "The bot leads projects members made, so it stays in them until each has another lead";
+		return "Another bot must be chosen as the project default first";
 	}
 	get userMessage() {
-		if (this.leadsUnseenProjects) {
-			if (this.projects.length === 0) {
-				return userText`${this.botName} leads private projects you aren't in. Each needs another lead bot first.`;
-			}
-			const names = DisplayName.fromRecord(this.projects.join(", "));
-			return userText`${this.botName} leads ${names} and private projects you aren't in. Each needs another lead bot first.`;
-		}
-		// A list of names members see is itself a name they see.
-		const names = DisplayName.fromRecord(LIST.format(this.projects));
-		const them = this.projects.length === 1 ? "it" : "each";
-		return userText`${this.botName} leads ${names}. Choose another lead bot for ${them} first.`;
+		return userText`Choose another default bot before removing ${this.botName}.`;
 	}
 }

@@ -139,8 +139,8 @@ export const defaultProjectOf = (botId: string) =>
 
 /**
  * The projects of the workspace `workspaceId` that `memberId` is in, and the
- * public ones they could join, by name, as they see them, each with its lead's
- * handle, read with it. Each says how many members and bots are in it where
+ * public ones they could join, by name, as they see them, with the default bot's
+ * handle when one is set. Each says how many members and bots are in it where
  * they may list them, as its own lists would.
  */
 export const projectsListedTo = (workspaceId: string, memberId: string) =>
@@ -152,7 +152,7 @@ export const projectsListedTo = (workspaceId: string, memberId: string) =>
 					role: membership.role,
 					projectRole: projectMember.role,
 					soleManager: isSoleProjectManager(),
-					leadHandle: bot.handle,
+					defaultBotHandle: bot.handle,
 				})
 				.from(project)
 				.leftJoin(bot, eq(bot.id, project.leadBotId))
@@ -171,19 +171,19 @@ export const projectsListedTo = (workspaceId: string, memberId: string) =>
 				)
 				.orderBy(asc(project.name)),
 		);
-		const listed = rows.map(({ project, role, projectRole, soleManager, leadHandle }) => ({
+		const listed = rows.map(({ project, role, projectRole, soleManager, defaultBotHandle }) => ({
 			project: projectSeenAs(project, { actor: actorOf(memberId, role), projectRole }, soleManager),
-			leadHandle,
+			defaultBotHandle,
 		}));
 		const headcountOf = yield* projectHeadcounts(
 			listed
 				.filter(({ project }) => project.permissions.resources.readHistory)
 				.map(({ project }) => project.id),
 		);
-		return listed.map(({ project, leadHandle }) => ({
+		return listed.map(({ project, defaultBotHandle }) => ({
 			project: project.permissions.resources.readHistory
 				? { ...project, ...headcountOf(project.id) }
 				: project,
-			leadHandle,
+			defaultBotHandle,
 		}));
 	});

@@ -9,7 +9,7 @@ import {
 	ownerName,
 	type ResourceOwner,
 	resourceProjectId,
-	useLeadBot,
+	useDefaultBot,
 } from "@/lib/resource-owner.tsx";
 import type { FileChatPoint } from "./file-requests.ts";
 import type { Typer } from "./TypingIndicator.tsx";
@@ -39,17 +39,17 @@ export type AskedBot = BotIdentity & {
  * `chatId`, and where it is posted: in that chat, a run's among them, where
  * the bot answering has the run's own work to go on. The bot that made the file is
  * mentioned while it is one of the project's bots. Otherwise nobody is, and
- * the project's lead bot answers, as the floor has it. `undefined` until the
+ * the project's default bot answers, as the floor has it. `undefined` until the
  * chat is read, or with no bot to answer.
  */
 export function useAskedBot({
 	chatId,
 	madeBy,
-	leadBot,
+	defaultBot,
 }: {
 	chatId: string | undefined;
 	madeBy: FileAuthor;
-	leadBot: BotIdentity | undefined;
+	defaultBot: BotIdentity | undefined;
 }): (AskedBot & { rootChatId: string }) | undefined {
 	const { data } = useQuery(chatQuery(chatId));
 	// A system bot's chat, which belongs to no project's chats, takes no requests.
@@ -58,7 +58,7 @@ export function useAskedBot({
 	const maker =
 		madeBy && "botId" in madeBy && data.projectBots.find((bot) => bot.id === madeBy.botId);
 	if (maker) return { ...maker, ...postedIn };
-	return leadBot && { ...leadBot, handle: undefined, ...postedIn };
+	return defaultBot && { ...defaultBot, handle: undefined, ...postedIn };
 }
 
 export type FileChatFile = Pick<
@@ -84,8 +84,12 @@ export type FileEditorAccess = "opening" | "view" | "edit" | "closed";
 export function useFileChat({ file, owner, memberId, besideChat, chatPoint }: FileChatPlace) {
 	const projectId = resourceProjectId(owner);
 	const besideChatId = besideChat?.projectId === projectId ? besideChat.id : undefined;
-	const leadBot = useLeadBot(owner);
-	const origin = useAskedBot({ chatId: file.chatId ?? undefined, madeBy: file.createdBy, leadBot });
+	const defaultBot = useDefaultBot(owner);
+	const origin = useAskedBot({
+		chatId: file.chatId ?? undefined,
+		madeBy: file.createdBy,
+		defaultBot,
+	});
 	const projectChats = useProjectChats(file.chatId === null ? projectId : undefined);
 	const chats = projectChats.data?.chats;
 	// A run's chat is absent from the project's list. It stays the default until the member picks another.
@@ -118,8 +122,8 @@ export function useFileChat({ file, owner, memberId, besideChat, chatPoint }: Fi
 	}
 	const recipient =
 		file.chatId === null
-			? leadBot && {
-					...leadBot,
+			? defaultBot && {
+					...defaultBot,
 					handle: undefined,
 					chatId: fileDraft.chatId,
 					chats: chats?.filter(({ chat }) => chat.resolvedAt === null),

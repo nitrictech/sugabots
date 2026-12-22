@@ -45,7 +45,7 @@ import { answerChallenge } from "./vnc-authentication.ts";
 describe("desktop reach against Postgres", () => {
 	afterAll(closeDatabase);
 
-	it("refuses a desktop recheck for a non-lead bot whose deletion started", async () => {
+	it("refuses a desktop recheck for a non-default bot whose deletion started", async () => {
 		const workspaceId = await seedWorkspace();
 		const memberId = await seedMember(workspaceId, "admin");
 		const lead = await seedBot(workspaceId);

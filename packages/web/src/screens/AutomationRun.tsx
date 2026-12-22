@@ -1,6 +1,5 @@
 import {
 	type AutomationState,
-	type BotParticipant,
 	type ChatDetails,
 	type ChatMessageItem,
 	type Participant,
@@ -16,6 +15,7 @@ import { failureMessage } from "@/lib/failure.ts";
 import { formatClockTime, formatDay } from "@/lib/list-time.ts";
 import { useOwnerOfProject } from "@/lib/owner-of-project.ts";
 import {
+	automationBotProblem,
 	ownerLinkOptions,
 	type ResourceOwner,
 	resourcePermissions,
@@ -170,14 +170,12 @@ export function NextRunDivider({
  */
 export function RunMessage({
 	item,
-	bot,
 	automation,
 	chatId,
 	latest,
 	mentionable,
 }: {
 	item: RunItem;
-	bot: BotParticipant;
 	automation: Pick<NonNullable<ChatDetails["automation"]>, "id" | "projectId">;
 	chatId: string;
 	/** The newest failure while the automation is still failing, which may be retried. */
@@ -185,10 +183,14 @@ export function RunMessage({
 	/** Who the report may mention, drawn as chips. */
 	mentionable: Participant[];
 }) {
+	const bot = item.reply?.author.kind === "bot" ? item.reply.author : undefined;
 	const controls = useAutomationControls(chatId, automation);
 	const owner = useOwnerOfProject(automation.projectId);
 	const markedConnectors = useMarkedConnectors(automation.projectId);
-	const mayRun = owner !== undefined && resourcePermissions(owner).runAutomations;
+	const mayRun =
+		owner !== undefined &&
+		resourcePermissions(owner).runAutomations &&
+		!automationBotProblem(owner);
 	const [retryFailure, setRetryFailure] = useState<unknown>();
 	const outcome = outcomeOf(item.state, false);
 	async function retry() {
@@ -211,11 +213,13 @@ export function RunMessage({
 			<Stack gap={2} align="start">
 				<header className="flex max-w-full flex-wrap items-center gap-x-2 gap-y-1">
 					<Row gap={2} className="min-w-0">
-						<span aria-hidden className="shrink-0">
-							<BotAvatar color={bot.color} eyes={bot.eyes} shape={bot.shape} size={16} />
-						</span>
+						{bot && (
+							<span aria-hidden className="shrink-0">
+								<BotAvatar color={bot.color} eyes={bot.eyes} shape={bot.shape} size={16} />
+							</span>
+						)}
 						<Text size="sm" weight="semibold" className="wrap-anywhere">
-							{bot.name}
+							{bot?.name ?? item.automationName}
 						</Text>
 					</Row>
 					<Text size="xs" tone="muted">

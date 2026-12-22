@@ -109,7 +109,7 @@ export function FileChatPanel({
 	const chat = useChat(chatId ?? undefined);
 	const submissions = useEditSubmissions(file.id, memberId, onPosted);
 	const sending = submissions.entries.some(({ error }) => !error);
-	const recipient = useBot(bot.id);
+	const recipient = useBot(bot.id, "project" in owner ? owner.project.id : undefined);
 	useTypingSignal(fullScreen || readOnly ? undefined : (chatId ?? undefined), draft);
 	const log = useRef<HTMLDivElement>(null);
 	const atBottom = useRef(true);

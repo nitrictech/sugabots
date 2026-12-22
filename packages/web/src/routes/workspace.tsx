@@ -9,7 +9,7 @@ import { settingsSearchValue, validateSettingsSearch } from "@/lib/open-settings
 import { useProjects } from "@/lib/projects.ts";
 import { loadFailure } from "@/lib/query.ts";
 import { useWorkspace, useWorkspaceStanding, useWorkspaces } from "@/lib/workspace.ts";
-import { BotPicker } from "@/shell/LeadBotPicker.tsx";
+import { BotPicker } from "@/shell/BotPicker.tsx";
 import { LoadFailure } from "@/shell/LoadFailure.tsx";
 import { MobileHome } from "@/shell/MobileHome.tsx";
 import { useNewBot } from "@/shell/NewBot.tsx";

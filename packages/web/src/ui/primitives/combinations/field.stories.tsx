@@ -35,13 +35,13 @@ export const HorizontalSelect = meta.story({
 		<div className="max-w-md">
 			<Field orientation="horizontal">
 				<FieldContent>
-					<FieldLabel htmlFor="lead-bot">Lead bot</FieldLabel>
-					<FieldDescription id="lead-bot-description">
+					<FieldLabel htmlFor="default-bot">Default bot</FieldLabel>
+					<FieldDescription id="default-bot-description">
 						Prepares the monthly board update.
 					</FieldDescription>
 				</FieldContent>
 				<Select items={bots} defaultValue="ledger">
-					<SelectTrigger id="lead-bot" aria-describedby="lead-bot-description">
+					<SelectTrigger id="default-bot" aria-describedby="default-bot-description">
 						<SelectValue />
 					</SelectTrigger>
 					<SelectContent>
@@ -58,7 +58,7 @@ export const HorizontalSelect = meta.story({
 		</div>
 	),
 	play: async ({ canvas }) => {
-		await expect(canvas.getByRole("combobox", { name: "Lead bot" })).toHaveTextContent("Ledger");
+		await expect(canvas.getByRole("combobox", { name: "Default bot" })).toHaveTextContent("Ledger");
 	},
 });
 

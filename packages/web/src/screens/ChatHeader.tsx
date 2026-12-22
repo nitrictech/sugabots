@@ -383,7 +383,7 @@ function DetailsButton({ open, onChange, cards = false }: DetailsToggle & { card
  * an automation's feed. Its title, after where it sits as
  * a breadcrumb, then what can be done with it and its Details where it has
  * them. Unlike `ChatHeader` it has no bot's breadcrumb or computer: a
- * project's chat reaches its lead bot's work through its Details.
+ * project's chat reaches its default bot's work through its Details.
  */
 export function PlainChatHeader({
 	title,
