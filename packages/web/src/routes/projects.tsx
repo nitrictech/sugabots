@@ -11,6 +11,7 @@ import { EmptyPage } from "@/shell/Page.tsx";
 import { ProjectsDirectory } from "@/shell/ProjectsDirectory.tsx";
 import { Panes } from "@/shell/Shell.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
+import { useButtonSize } from "@/ui/primitives/media.ts";
 import {
 	ChatPage,
 	ChatScreen,
@@ -71,6 +72,7 @@ function ProjectRoute() {
 
 /** A project the member isn't in: its name and what it's for, with Join where they may. */
 function JoinProject({ project }: { project: Project }) {
+	const buttonSize = useButtonSize();
 	const join = useJoinProject();
 	return (
 		<EmptyPage
@@ -78,7 +80,11 @@ function JoinProject({ project }: { project: Project }) {
 			actions={
 				<>
 					{project.permissions.join ? (
-						<Button disabled={join.isPending} onClick={() => join.mutate(project.id)}>
+						<Button
+							size={buttonSize}
+							disabled={join.isPending}
+							onClick={() => join.mutate(project.id)}
+						>
 							Join {project.name}
 						</Button>
 					) : (

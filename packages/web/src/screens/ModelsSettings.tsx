@@ -51,6 +51,7 @@ import { Dialog } from "@/ui/primitives/dialog.tsx";
 import { FieldError } from "@/ui/primitives/field.tsx";
 import { Row, Stack } from "@/ui/primitives/layout.tsx";
 import { ListRow, RowIcon, RowInput, RowTitle, RowValue } from "@/ui/primitives/list-row.tsx";
+import { useButtonSize } from "@/ui/primitives/media.ts";
 import { StatusBadge } from "@/ui/primitives/status.tsx";
 import { Text } from "@/ui/primitives/typography.tsx";
 import { ModelChoiceList } from "./ModelChoiceList.tsx";
@@ -72,6 +73,7 @@ const POPULAR_BUILT_INS: readonly BuiltInProviderId[] = [
  * popular providers and any other connected one, and adding another.
  */
 export function ModelsSettings() {
+	const buttonSize = useButtonSize();
 	const providers = useModelProviders();
 	const may = useWorkspacePermissions();
 	// `true` for the whole list; a built-in provider for Connect beside that provider.
@@ -130,7 +132,12 @@ export function ModelsSettings() {
 							label={builtIn.name}
 							sub="Not connected"
 							trailing={
-								<Button type="button" variant="outline" onClick={() => setAdding(builtInId)}>
+								<Button
+									size={buttonSize}
+									type="button"
+									variant="outline"
+									onClick={() => setAdding(builtInId)}
+								>
 									Connect
 								</Button>
 							}

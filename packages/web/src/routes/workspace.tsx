@@ -19,6 +19,7 @@ import { Panes, Shell } from "@/shell/Shell.tsx";
 import { Splash } from "@/shell/Splash.tsx";
 import { You } from "@/shell/You.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
+import { useButtonSize } from "@/ui/primitives/media.ts";
 import { NewChatPage, preloadChatScreensForWideLayout } from "./chat.tsx";
 import { requireSignedIn, rootRoute } from "./root.tsx";
 
@@ -88,6 +89,7 @@ export const workspaceIndexRoute = createRoute({
 });
 
 function HomeRoute() {
+	const buttonSize = useButtonSize();
 	const { bots } = useBots();
 	const newBot = useNewBot();
 	const [chosenId, setChosenId] = useState<string>();
@@ -117,7 +119,13 @@ function HomeRoute() {
 				<EmptyPage
 					title="No bots yet"
 					page="min"
-					actions={newBot.start && <Button onClick={newBot.start}>New bot</Button>}
+					actions={
+						newBot.start && (
+							<Button size={buttonSize} onClick={newBot.start}>
+								New bot
+							</Button>
+						)
+					}
 				>
 					Make a bot to start a chat with it.
 				</EmptyPage>
@@ -140,6 +148,7 @@ function HomeRoute() {
 							trigger={
 								// A list opener is named, not read out, so its name carries the bot it shows.
 								<Button
+									size={buttonSize}
 									variant="outline"
 									aria-label={picked ? `Bot: ${picked.name}` : "Choose a bot"}
 								>

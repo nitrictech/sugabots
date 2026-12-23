@@ -139,6 +139,7 @@ Keep bot tints, member names, the member's own bubble, suggestions and slide col
 
 ### Shared controls
 
+- For labeled actions, pass the size from [`useButtonSize()`](primitives/media.ts) to `Button` or `buttonVariants`. It selects Nova's `sm` on desktop and `default` on phones.
 - [List Row](http://localhost:6006/?path=/docs/primitives-list-row--docs) groups rows under one border. Use a passive row when it contains an independent control.
 - [Page Actions](http://localhost:6006/?path=/docs/primitives-page-actions--docs) keeps the accessible names of Back and Add when their labels give way to 44px controls on phones.
 - [Status](http://localhost:6006/?path=/docs/primitives-status--docs) pairs a dot with a label and announces a check result without moving focus.

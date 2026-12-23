@@ -32,6 +32,7 @@ import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { Input } from "@/ui/primitives/input.tsx";
 import { Stack } from "@/ui/primitives/layout.tsx";
 import { ListRow } from "@/ui/primitives/list-row.tsx";
+import { useButtonSize } from "@/ui/primitives/media.ts";
 import { PageBackLink } from "@/ui/primitives/page-actions.tsx";
 import { Skeleton } from "@/ui/primitives/skeleton.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/primitives/tooltip.tsx";
@@ -51,6 +52,7 @@ export function GitHubConnectStep({
 	projectId: string;
 	onBack: () => void;
 }) {
+	const buttonSize = useButtonSize();
 	const id = useId();
 	const make = useMakeGitHubApp(projectId);
 	const [organization, setOrganization] = useState("");
@@ -90,7 +92,7 @@ export function GitHubConnectStep({
 					</SettingsGroup>
 					{make.error && <Alert variant="destructive">{failureMessage(make.error)}</Alert>}
 					<div className="flex justify-end gap-2">
-						<Button type="submit" disabled={make.isPending}>
+						<Button size={buttonSize} type="submit" disabled={make.isPending}>
 							Make on GitHub
 						</Button>
 					</div>
@@ -128,6 +130,7 @@ export function GitHubRepositoriesGroup({
 	appSettingsUrl: string;
 	canManage: boolean;
 }) {
+	const buttonSize = useButtonSize();
 	const { repositories, add, remove } = useConnectorRepositories(projectId, connectorId);
 	// Listing what the app reaches takes GitHub a while, so it starts before Add repository is chosen.
 	usePrefetchReachableRepositories(
@@ -156,7 +159,7 @@ export function GitHubRepositoriesGroup({
 						to={appSettingsUrl}
 						target="_blank"
 						rel="noreferrer"
-						className={buttonVariants({ variant: "link" })}
+						className={buttonVariants({ size: buttonSize, variant: "link" })}
 					>
 						GitHub App settings <ArrowUpRight data-icon="inline-end" />
 					</Link>
@@ -182,6 +185,7 @@ export function GitHubRepositoriesGroup({
 											target="_blank"
 											rel="noreferrer"
 											className={buttonVariants({
+												size: buttonSize,
 												variant: "link",
 												className: "-mt-1 -ml-2.5 max-w-full",
 											})}

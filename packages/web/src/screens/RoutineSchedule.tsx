@@ -28,6 +28,7 @@ import { ButtonGroup } from "@/ui/primitives/button-group.tsx";
 import { FieldLegend, FieldSet } from "@/ui/primitives/field.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { Row } from "@/ui/primitives/layout.tsx";
+import { useButtonSize } from "@/ui/primitives/media.ts";
 import {
 	Select,
 	SelectContent,
@@ -178,6 +179,7 @@ function TimesRow({
 	times: readonly number[];
 	onChange: (times: number[]) => void;
 }) {
+	const buttonSize = useButtonSize();
 	return (
 		<SettingsControlRow label="Times" stackOnPhone>
 			<ul className="flex flex-1 flex-wrap gap-2">
@@ -221,6 +223,7 @@ function TimesRow({
 				{canAddTime(times) && (
 					<li>
 						<Button
+							size={buttonSize}
 							variant="outline"
 							aria-label="Add a time"
 							onClick={() => onChange([...times, nextTime(times)])}

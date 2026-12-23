@@ -63,6 +63,7 @@ import { Field, FieldDescription, FieldLabel } from "@/ui/primitives/field.tsx";
 import { Input } from "@/ui/primitives/input.tsx";
 import { Row, Stack } from "@/ui/primitives/layout.tsx";
 import { ListRow, RowTitle, RowValue } from "@/ui/primitives/list-row.tsx";
+import { useButtonSize } from "@/ui/primitives/media.ts";
 import { PageAddButton } from "@/ui/primitives/page-actions.tsx";
 import {
 	Select,
@@ -259,6 +260,7 @@ function Invitations({
 	canManage: boolean;
 	canManageAdmins: boolean;
 }) {
+	const buttonSize = useButtonSize();
 	const invite = useSendInvitation(workspaceId);
 	const cancel = useCancelWorkspaceInvitation(workspaceId);
 	const [resent, setResent] = useState<ReadonlySet<string>>(new Set());
@@ -285,6 +287,7 @@ function Invitations({
 						{canManage && (invitation.role !== "admin" || canManageAdmins) && (
 							<Row gap={1} className="shrink-0">
 								<Button
+									size={buttonSize}
 									variant="secondary"
 									disabled={invite.isPending}
 									onClick={() =>
@@ -301,6 +304,7 @@ function Invitations({
 									Resend
 								</Button>
 								<Button
+									size={buttonSize}
 									variant="ghost"
 									aria-label={`Revoke the invitation for ${invitation.email}`}
 									disabled={cancel.isPending}

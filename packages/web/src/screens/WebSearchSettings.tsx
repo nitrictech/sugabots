@@ -22,6 +22,7 @@ import {
 	CollapsibleTrigger,
 } from "@/ui/primitives/collapsible.tsx";
 import { Row, Stack } from "@/ui/primitives/layout.tsx";
+import { useButtonSize } from "@/ui/primitives/media.ts";
 import { StatusMessage } from "@/ui/primitives/status.tsx";
 import { Switch } from "@/ui/primitives/switch.tsx";
 import { Text } from "@/ui/primitives/typography.tsx";
@@ -64,6 +65,7 @@ export function WebSearchSettings() {
 }
 
 function WebSearchGroups({ provider }: { provider: SearchProvider | null }) {
+	const buttonSize = useButtonSize();
 	const actions = useSearchProviderActions();
 	const chosen = provider?.builtIn ?? DEFAULT_SEARCH_BUILT_IN;
 	const builtIn = searchBuiltInProvider(chosen);
@@ -120,6 +122,7 @@ function WebSearchGroups({ provider }: { provider: SearchProvider | null }) {
 	const searchTest = provider && !needsKey && (
 		<Row gap={2.5}>
 			<Button
+				size={buttonSize}
 				variant="secondary"
 				aria-describedby={testHintId}
 				disabled={pending}

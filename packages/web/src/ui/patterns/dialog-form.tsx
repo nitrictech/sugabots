@@ -21,7 +21,7 @@ import {
 } from "@/ui/primitives/dialog-panel.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { Stack } from "@/ui/primitives/layout.tsx";
-import { matchesMedia, SIDE_BY_SIDE } from "@/ui/primitives/media.ts";
+import { matchesMedia, SIDE_BY_SIDE, useButtonSize } from "@/ui/primitives/media.ts";
 import { PageBackLink } from "@/ui/primitives/page-actions.tsx";
 
 /**
@@ -224,6 +224,7 @@ export function DialogFormFooter({
 	cancelDisabled?: boolean;
 	onCancel?: () => void;
 }) {
+	const buttonSize = useButtonSize();
 	// Said up to the header, whose Close stands in for Cancel on a phone.
 	const step = use(StepCancelContext);
 	useEffect(() => {
@@ -242,6 +243,7 @@ export function DialogFormFooter({
 			{cancel &&
 				(onCancel ? (
 					<Button
+						size={buttonSize}
 						type="button"
 						variant="secondary"
 						disabled={cancelDisabled}
@@ -252,14 +254,14 @@ export function DialogFormFooter({
 					</Button>
 				) : (
 					<DialogClose
-						render={<Button variant="secondary" className="max-md:hidden" />}
+						render={<Button size={buttonSize} variant="secondary" className="max-md:hidden" />}
 						disabled={cancelDisabled}
 					>
 						Cancel
 					</DialogClose>
 				))}
 			{action && (
-				<Button type="submit" disabled={actionDisabled}>
+				<Button size={buttonSize} type="submit" disabled={actionDisabled}>
 					{action}
 				</Button>
 			)}

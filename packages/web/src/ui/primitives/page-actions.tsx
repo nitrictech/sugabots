@@ -6,7 +6,7 @@ import { type ComponentProps, type ReactElement, type ReactNode, useEffect, useS
 import { Button, buttonVariants } from "./button.tsx";
 import { DropdownMenuTrigger } from "./dropdown-menu.tsx";
 import { FLOATING_ON_PHONE } from "./icon-button.tsx";
-import { SIDE_BY_SIDE } from "./media.ts";
+import { SIDE_BY_SIDE, useButtonSize } from "./media.ts";
 import { Spinner } from "./spinner.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./tooltip.tsx";
 
@@ -88,6 +88,7 @@ export function PageAddButton({
 	render,
 	...props
 }: { children: ReactNode; empty?: boolean; variant?: "default" | "outline" } & PageAddAction) {
+	const buttonSize = useButtonSize();
 	const className = empty ? "max-md:min-h-11" : ADD_ON_PHONE;
 	const label = (
 		<>
@@ -104,6 +105,7 @@ export function PageAddButton({
 	const disabled = pending || props.disabled;
 	const button = (
 		<Button
+			size={buttonSize}
 			type="button"
 			variant={variant}
 			{...props}
@@ -116,7 +118,10 @@ export function PageAddButton({
 	);
 	const trigger = render ? (
 		// Use the link itself so a screen reader announces it as a link.
-		<TooltipTrigger render={render} className={buttonVariants({ variant, className })}>
+		<TooltipTrigger
+			render={render}
+			className={buttonVariants({ size: buttonSize, variant, className })}
+		>
 			{label}
 		</TooltipTrigger>
 	) : (

@@ -63,6 +63,7 @@ import {
 } from "@/ui/primitives/collapsible.tsx";
 import { Row, Stack } from "@/ui/primitives/layout.tsx";
 import { ListRow, RowIcon, RowInput, RowTitle, RowValue } from "@/ui/primitives/list-row.tsx";
+import { useButtonSize } from "@/ui/primitives/media.ts";
 import { PageBackLink } from "@/ui/primitives/page-actions.tsx";
 import { Separator } from "@/ui/primitives/separator.tsx";
 import { SpacedText } from "@/ui/primitives/spaced-text.tsx";
@@ -404,6 +405,7 @@ function ConnectorRow({
 	owner: ResourceOwner;
 	canManage: boolean;
 }) {
+	const buttonSize = useButtonSize();
 	const actions = useConnectorActions(resourceProjectId(owner));
 	const navigateToOwnerPage = useNavigateToOwnerPage();
 	const page = { page: "connector", connectorId: connector.id } as const;
@@ -455,6 +457,7 @@ function ConnectorRow({
 
 						<div className="relative @max-sm:self-start">
 							<Button
+								size={buttonSize}
 								variant="secondary"
 								aria-describedby={nameId}
 								disabled={pending}
@@ -720,6 +723,7 @@ function ByUrlStep({
 	onBack: () => void;
 	done: () => void;
 }) {
+	const buttonSize = useButtonSize();
 	const isEndpoint = kind === "http";
 	const urlId = useId();
 	const actions = useConnectorActions(projectId);
@@ -862,6 +866,7 @@ function ByUrlStep({
 					<div className={STEP_ACTIONS}>
 						{method !== "oauth" && !isEndpoint && (
 							<Button
+								size={buttonSize}
 								type="button"
 								variant="secondary"
 								disabled={url.trim() === "" || actions.testUnsaved.isPending}
@@ -870,7 +875,7 @@ function ByUrlStep({
 								{actions.testUnsaved.isPending ? "Testing…" : "Test"}
 							</Button>
 						)}
-						<Button type="submit" disabled={!ready || pending}>
+						<Button size={buttonSize} type="submit" disabled={!ready || pending}>
 							{method === "oauth" ? "Sign in" : "Add"}
 						</Button>
 					</div>

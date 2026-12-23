@@ -43,6 +43,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/ui/primitives/avatar.tsx"
 import { Button } from "@/ui/primitives/button.tsx";
 import { Row } from "@/ui/primitives/layout.tsx";
 import { ListRow, RowValue } from "@/ui/primitives/list-row.tsx";
+import { useButtonSize } from "@/ui/primitives/media.ts";
 import { Text } from "@/ui/primitives/typography.tsx";
 import { useCopy } from "@/ui/primitives/use-copy.ts";
 import { ComputerSettings } from "./ComputerSettings.tsx";
@@ -344,6 +345,7 @@ function AccountSettings() {
 
 /** The link that lets somebody new sign up, where the server signs members up by referral. */
 function ReferralLinkSettings() {
+	const buttonSize = useButtonSize();
 	const { data: link } = useReferralLink();
 	const reset = useResetReferralLink();
 	const { copied, label, copy } = useCopy("Copy");
@@ -372,7 +374,7 @@ function ReferralLinkSettings() {
 				<Text size="sm" className="min-w-0 flex-1 break-all">
 					{withoutScheme(link)}
 				</Text>
-				<Button onClick={() => void copy(link)}>
+				<Button size={buttonSize} onClick={() => void copy(link)}>
 					{copied ? (
 						<Check aria-hidden data-icon="inline-start" />
 					) : (

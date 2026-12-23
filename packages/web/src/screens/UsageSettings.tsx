@@ -36,6 +36,7 @@ import { ComparisonBar } from "@/ui/primitives/comparison-bar.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { initialOf } from "@/ui/primitives/initial.ts";
 import { Row, Stack } from "@/ui/primitives/layout.tsx";
+import { useButtonSize } from "@/ui/primitives/media.ts";
 import { Separator } from "@/ui/primitives/separator.tsx";
 import { Skeleton } from "@/ui/primitives/skeleton.tsx";
 import { Surface } from "@/ui/primitives/surface.tsx";
@@ -57,6 +58,7 @@ export function UsageSettings({
 	/** What decides this month and today, in the workspace's time zone. */
 	now?: Date;
 }) {
+	const buttonSize = useButtonSize();
 	const workspaceTimeZone = useWorkspace().workspace?.timeZone;
 	const timeZone = workspaceTimeZone && timeZoneOrUtc(workspaceTimeZone);
 	const thisMonth = timeZone && monthIn(now, timeZone);
@@ -80,6 +82,7 @@ export function UsageSettings({
 								{failureMessage(usage.error)}
 							</Text>
 							<Button
+								size={buttonSize}
 								variant="outline"
 								disabled={usage.isFetching}
 								onClick={() => void usage.refetch()}

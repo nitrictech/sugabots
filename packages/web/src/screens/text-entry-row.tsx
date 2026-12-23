@@ -3,6 +3,7 @@ import { SettingsControlRow } from "@/ui/patterns/settings-page.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
 import { Row } from "@/ui/primitives/layout.tsx";
 import { RowInput } from "@/ui/primitives/list-row.tsx";
+import { useButtonSize } from "@/ui/primitives/media.ts";
 import { Text } from "@/ui/primitives/typography.tsx";
 import { savedKeyMask } from "./provider-field-row.tsx";
 
@@ -36,11 +37,12 @@ export function TextEntryRow({
 	onSave: (value: string) => Promise<boolean>;
 	onRemove?: () => void;
 }) {
+	const buttonSize = useButtonSize();
 	const id = useId();
 	const [replacing, setReplacing] = useState(false);
 	const [draft, setDraft] = useState(secret ? "" : (saved ?? ""));
 	const showingSecret = secret && saved !== undefined && !replacing;
-	const actionSize = stackOnPhone ? "default" : "xs";
+	const actionSize = stackOnPhone ? buttonSize : "xs";
 
 	async function commit() {
 		const value = draft.trim();

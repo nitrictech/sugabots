@@ -319,7 +319,12 @@ export function AutomationPanel({
 						</>
 					)}
 					{runPlacement === "inline" && (
-						<Button variant="secondary" disabled={pending} onClick={run}>
+						<Button
+							size={phone ? "default" : "sm"}
+							variant="secondary"
+							disabled={pending}
+							onClick={run}
+						>
 							<Play aria-hidden fill="currentColor" />
 							Start a run
 						</Button>

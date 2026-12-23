@@ -336,7 +336,7 @@ function MembersInChat({ members }: { members: readonly MemberParticipant[] }) {
 						<DropdownMenuTrigger
 							aria-label={label}
 							className="max-md:hidden"
-							render={<Button variant="ghost" />}
+							render={<Button size="sm" variant="ghost" />}
 						>
 							<ParticipantFaces participants={members} shown={3} size={20} />
 						</DropdownMenuTrigger>

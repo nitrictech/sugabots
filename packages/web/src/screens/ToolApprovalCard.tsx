@@ -19,6 +19,7 @@ import { Dialog, DialogClose, DialogDescription, DialogTrigger } from "@/ui/prim
 import { DialogActions, DialogPanel, DialogTitleBar } from "@/ui/primitives/dialog-panel.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { Row, Stack } from "@/ui/primitives/layout.tsx";
+import { useButtonSize } from "@/ui/primitives/media.ts";
 import { ScrollArea } from "@/ui/primitives/scroll-area.tsx";
 import { Surface } from "@/ui/primitives/surface.tsx";
 import {
@@ -378,8 +379,10 @@ export function Answer({
 	actionLabel: string;
 	pinned?: boolean;
 }) {
+	const buttonSize = useButtonSize();
 	const allow = (
 		<Button
+			size={buttonSize}
 			disabled={pending}
 			onClick={() => onDecide("allow_once")}
 			aria-label={`Allow: ${actionLabel}`}
@@ -389,6 +392,7 @@ export function Answer({
 	);
 	const deny = (
 		<Button
+			size={buttonSize}
 			variant="secondary"
 			disabled={pending}
 			onClick={() => onDecide("deny")}

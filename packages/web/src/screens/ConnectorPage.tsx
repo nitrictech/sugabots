@@ -53,6 +53,7 @@ import { Button } from "@/ui/primitives/button.tsx";
 import { Input } from "@/ui/primitives/input.tsx";
 import { Row, Stack } from "@/ui/primitives/layout.tsx";
 import { ListRow, RowValue } from "@/ui/primitives/list-row.tsx";
+import { useButtonSize } from "@/ui/primitives/media.ts";
 import { PageBackLink } from "@/ui/primitives/page-actions.tsx";
 import { Skeleton } from "@/ui/primitives/skeleton.tsx";
 import { StatusMessage } from "@/ui/primitives/status.tsx";
@@ -150,6 +151,7 @@ function ConnectorCard({
 	setToolAccess: (toolAccess: Record<string, ConnectorAccess>) => void;
 	onOpenTools: MouseEventHandler<HTMLButtonElement>;
 }) {
+	const buttonSize = useButtonSize();
 	const canManage = resourcePermissions(owner).manageConnectors;
 	const projectId = resourceProjectId(owner);
 	const name = ownerName(owner);
@@ -236,6 +238,7 @@ function ConnectorCard({
 								)}
 								{canManage && (
 									<Button
+										size={buttonSize}
 										type="button"
 										variant="outline"
 										disabled={isServer ? actions.signIn.isPending : installApp.isPending}
@@ -267,7 +270,12 @@ function ConnectorCard({
 						trailing={
 							canManage &&
 							!replacingSecret && (
-								<Button type="button" variant="outline" onClick={() => setReplacingSecret(true)}>
+								<Button
+									size={buttonSize}
+									type="button"
+									variant="outline"
+									onClick={() => setReplacingSecret(true)}
+								>
 									{secretActionLabel(connector)}
 								</Button>
 							)
@@ -677,6 +685,7 @@ function IndividualTools({
 	setToolAccess: (toolAccess: Record<string, ConnectorAccess>) => void;
 	error: unknown;
 }) {
+	const buttonSize = useButtonSize();
 	const filter = useSearchFilter(tools, (tool) => [tool.name, wordsFromKey(tool.name)]);
 	const matched = new Set(filter.matches);
 	const matches = (tool: ConnectorToolSetting) => matched.has(tool);
@@ -749,6 +758,7 @@ function IndividualTools({
 							action={
 								canManage && (
 									<Button
+										size={buttonSize}
 										type="button"
 										variant="outline"
 										onClick={() =>

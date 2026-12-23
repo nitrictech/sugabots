@@ -20,6 +20,7 @@ import { Badge } from "@/ui/primitives/badge.tsx";
 import { Button, buttonVariants } from "@/ui/primitives/button.tsx";
 import { Row, Stack } from "@/ui/primitives/layout.tsx";
 import { ListRow } from "@/ui/primitives/list-row.tsx";
+import { useButtonSize } from "@/ui/primitives/media.ts";
 import { SpacedText } from "@/ui/primitives/spaced-text.tsx";
 import { Surface } from "@/ui/primitives/surface.tsx";
 import { Heading, Text } from "@/ui/primitives/typography.tsx";
@@ -33,6 +34,7 @@ const ANSWERED_SHOWN = 10;
  * full.
  */
 export function Approvals() {
+	const buttonSize = useButtonSize();
 	const approvals = useWorkspaceApprovals();
 	const waitingHeading = useId();
 	const waiting = approvals.data?.waiting ?? [];
@@ -103,7 +105,7 @@ export function Approvals() {
 							))}
 							{answered.length > answeredShown.length && (
 								<li className="flex justify-center">
-									<Button variant="ghost" onClick={() => setShowAll(true)}>
+									<Button size={buttonSize} variant="ghost" onClick={() => setShowAll(true)}>
 										Show {answered.length - answeredShown.length} more
 									</Button>
 								</li>

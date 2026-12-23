@@ -21,6 +21,7 @@ import { Button, buttonVariants } from "@/ui/primitives/button.tsx";
 import { Dialog, DialogDescription } from "@/ui/primitives/dialog.tsx";
 import { Row, Stack } from "@/ui/primitives/layout.tsx";
 import { ListRow } from "@/ui/primitives/list-row.tsx";
+import { useButtonSize } from "@/ui/primitives/media.ts";
 import { Spinner } from "@/ui/primitives/spinner.tsx";
 import { Surface } from "@/ui/primitives/surface.tsx";
 import { Text } from "@/ui/primitives/typography.tsx";
@@ -42,6 +43,7 @@ export function ProviderSignInRow({
 	/** Why signing out is not allowed yet; the button is disabled while there is a reason. */
 	signOutBlocked?: string;
 }) {
+	const buttonSize = useButtonSize();
 	const actions = useProviderActions();
 	const [started, setStarted] = useState<ProviderSignInStarted>();
 	const [error, setError] = useState<string>();
@@ -87,6 +89,7 @@ export function ProviderSignInRow({
 					trailing={
 						provider.signedIn ? (
 							<Button
+								size={buttonSize}
 								variant="outline"
 								disabled={actions.signOut.isPending || signOutBlocked !== undefined}
 								title={signOutBlocked}
@@ -96,6 +99,7 @@ export function ProviderSignInRow({
 							</Button>
 						) : (
 							<Button
+								size={buttonSize}
 								variant="outline"
 								disabled={actions.startSignIn.isPending}
 								onClick={() => setWarning(true)}
@@ -184,6 +188,7 @@ function SignInCode({
 	/** With a sentence to show when the sign-in did not work out. */
 	onFinished: (failure?: string) => void;
 }) {
+	const buttonSize = useButtonSize();
 	const { mutateAsync: complete } = useProviderActions().completeSignIn;
 	const copying = useCopy("Copy code");
 	// Read through a ref so a parent re-render does not restart the polling.
@@ -221,7 +226,11 @@ function SignInCode({
 						<Text size="lg" weight="medium" className="break-words">
 							<code>{started.userCode}</code>
 						</Text>
-						<Button variant="outline" onClick={() => void copying.copy(started.userCode)}>
+						<Button
+							size={buttonSize}
+							variant="outline"
+							onClick={() => void copying.copy(started.userCode)}
+						>
 							{copying.copied ? <Check aria-hidden /> : <Copy aria-hidden />}
 							<span aria-live="polite">{copying.label}</span>
 						</Button>
@@ -232,11 +241,11 @@ function SignInCode({
 						to={started.verificationUrl}
 						target="_blank"
 						rel="noreferrer"
-						className={buttonVariants()}
+						className={buttonVariants({ size: buttonSize })}
 					>
 						Open sign-in page <ExternalLink aria-hidden />
 					</Link>
-					<Button variant="ghost" onClick={() => finished.current()}>
+					<Button size={buttonSize} variant="ghost" onClick={() => finished.current()}>
 						Cancel
 					</Button>
 				</Row>

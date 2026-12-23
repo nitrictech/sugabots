@@ -201,10 +201,11 @@ export const List = meta.story({
 		await expect(title.getBoundingClientRect().bottom).toBeLessThan(
 			filter.getBoundingClientRect().top,
 		);
-		await expect(action.getBoundingClientRect().top).toBeCloseTo(
-			filter.getBoundingClientRect().top,
-			0,
-		);
+		function centerY(element: Element) {
+			const { top, height } = element.getBoundingClientRect();
+			return top + height / 2;
+		}
+		await expect(centerY(action)).toBeCloseTo(centerY(filter), 0);
 		const today = canvas.getByRole("list", { name: "Today" });
 		await expect(action.getBoundingClientRect().right).toBeCloseTo(
 			today.getBoundingClientRect().right,

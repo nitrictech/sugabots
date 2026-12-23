@@ -23,6 +23,7 @@ import { Button } from "@/ui/primitives/button.tsx";
 import { DialogContent, DialogTitle } from "@/ui/primitives/dialog.tsx";
 import { DropdownMenuItem, DropdownMenuSeparator } from "@/ui/primitives/dropdown-menu.tsx";
 import { RowValue } from "@/ui/primitives/list-row.tsx";
+import { useButtonSize } from "@/ui/primitives/media.ts";
 import { useCopy } from "@/ui/primitives/use-copy.ts";
 
 /**
@@ -108,6 +109,7 @@ export function AboutDialog({
 	running: RunningBuild;
 	environment: Environment;
 }) {
+	const buttonSize = useButtonSize();
 	const copying = useCopy("Copy debug info");
 	const details = debugDetails(running, environment);
 	const known = running.state === "known" ? running.build : undefined;
@@ -137,6 +139,7 @@ export function AboutDialog({
 				<SettingsRow label="System" trailing={<RowValue>{details.system}</RowValue>} />
 			</SettingsGroup>
 			<Button
+				size={buttonSize}
 				variant={copying.copied ? "secondary" : "default"}
 				disabled={running.state === "checking"}
 				onClick={() => void copying.copy(debugText(details))}

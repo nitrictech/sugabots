@@ -18,6 +18,7 @@ import { DirectoryBody, Page } from "@/shell/Page.tsx";
 import { EmptyState } from "@/ui/patterns/empty-state.tsx";
 import { buttonVariants } from "@/ui/primitives/button.tsx";
 import { Row, Stack } from "@/ui/primitives/layout.tsx";
+import { useButtonSize } from "@/ui/primitives/media.ts";
 import { Surface } from "@/ui/primitives/surface.tsx";
 import { Text } from "@/ui/primitives/typography.tsx";
 import { Answer, ApprovalDestination, ExactRequest } from "./ToolApprovalCard.tsx";
@@ -61,6 +62,7 @@ function findRequest(
 }
 
 function ApprovalDetail({ found }: { found: ListedRequest }) {
+	const buttonSize = useButtonSize();
 	const { request } = found;
 	const { call, bot } = request;
 	const { connector, toolSourceName, action, hostRequest } = useApprovalToolSource(
@@ -119,7 +121,11 @@ function ApprovalDetail({ found }: { found: ListedRequest }) {
 							<RequestChatLink
 								request={request}
 								project={project}
-								className={buttonVariants({ variant: "ghost", className: "max-md:self-center" })}
+								className={buttonVariants({
+									size: buttonSize,
+									variant: "ghost",
+									className: "max-md:self-center",
+								})}
 							/>
 						</Row>
 					</Stack>

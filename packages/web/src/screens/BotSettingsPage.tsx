@@ -79,6 +79,7 @@ import {
 import { FieldError } from "@/ui/primitives/field.tsx";
 import { Stack } from "@/ui/primitives/layout.tsx";
 import { RowValue } from "@/ui/primitives/list-row.tsx";
+import { useButtonSize } from "@/ui/primitives/media.ts";
 import { PageAddButton } from "@/ui/primitives/page-actions.tsx";
 import { Switch } from "@/ui/primitives/switch.tsx";
 import { Textarea } from "@/ui/primitives/textarea.tsx";
@@ -447,6 +448,7 @@ function ModelRow({
 	canChoose: boolean;
 	onChoose: (model: string) => void;
 }) {
+	const buttonSize = useButtonSize();
 	const { data } = useModels();
 	const unavailableModelMessageId = useId();
 	const offered = data?.models ?? [];
@@ -459,7 +461,7 @@ function ModelRow({
 			<Stack gap={1} className="min-w-0 flex-1">
 				<DropdownMenu>
 					<DropdownMenuTrigger
-						render={<Button variant="outline" />}
+						render={<Button size={buttonSize} variant="outline" />}
 						disabled={!canChoose}
 						aria-label={`Model: ${shownName}`}
 						aria-describedby={switchedOff ? unavailableModelMessageId : undefined}

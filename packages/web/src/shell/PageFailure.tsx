@@ -1,5 +1,6 @@
 import { EmptyState } from "@/ui/patterns/empty-state.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
+import { useButtonSize } from "@/ui/primitives/media.ts";
 import { Surface } from "@/ui/primitives/surface.tsx";
 
 /**
@@ -13,13 +14,14 @@ import { Surface } from "@/ui/primitives/surface.tsx";
  * rendering the page again would fail the same way.
  */
 export function PageFailure() {
+	const buttonSize = useButtonSize();
 	return (
 		// Fills whichever parent the failed page had: the shell's row, a pane's column, or the whole page.
 		<Surface className="flex h-full min-w-0 flex-1">
 			<EmptyState
 				title="This page couldn't load"
 				actions={
-					<Button variant="secondary" onClick={() => window.location.reload()}>
+					<Button size={buttonSize} variant="secondary" onClick={() => window.location.reload()}>
 						Reload
 					</Button>
 				}
