@@ -212,11 +212,6 @@
 	"packages/web/src/shell/HelpMenu.tsx": {
 		"<span> classes": 4
 	},
-	"packages/web/src/shell/MobileHome.tsx": {
-		"<section> classes": 1,
-		"<span> classes": 1,
-		"<ul> classes": 2
-	},
 	"packages/web/src/shell/MobileTabBar.tsx": {
 		"<div> classes": 2,
 		"<nav> classes": 1,
@@ -232,8 +227,5 @@
 	},
 	"packages/web/src/shell/You.tsx": {
 		"<span> classes": 6
-	},
-	"packages/web/src/shell/attention-dot.tsx": {
-		"<span> classes": 8
 	}
 }

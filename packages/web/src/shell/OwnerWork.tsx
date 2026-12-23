@@ -11,10 +11,9 @@ import {
 } from "@nitric/suga-icons";
 import type { ChatStatus, ListedChat, ListedRun, Participant, RunMark } from "@sugabots/contracts";
 import { cn } from "cn";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useProjectRuns } from "@/lib/automations.ts";
 import { lastMovedAt, needsViewer, useProjectChats, useSetResolved } from "@/lib/chats.ts";
-import { fuzzySearch } from "@/lib/fuzzy-search.ts";
 import { useMediaQuery } from "@/lib/media.ts";
 import { formatCount } from "@/lib/name-list.ts";
 import { useNow } from "@/lib/now.ts";
@@ -24,7 +23,6 @@ import {
 	resourcePermissions,
 	resourceProjectId,
 } from "@/lib/resource-owner.tsx";
-import { noMatchesLabel } from "@/lib/search-filter.ts";
 import { useSession } from "@/lib/session.ts";
 import { useHideSidebar } from "@/lib/sidebar-open.tsx";
 import { outcomeOf, RUN_OUTCOME_LABELS, RunStatus } from "@/screens/AutomationRun.tsx";
@@ -38,45 +36,41 @@ import {
 	CollapsibleTrigger,
 } from "@/ui/primitives/collapsible.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
-import { Item } from "@/ui/primitives/item.tsx";
 import { Row, Stack } from "@/ui/primitives/layout.tsx";
 import {
 	SidebarGroup,
 	SidebarGroupLabel,
 	SidebarMenu,
+	SidebarMenuButton,
 	SidebarMenuItem,
 	SidebarSeparator,
 } from "@/ui/primitives/sidebar.tsx";
 import { SpacedText } from "@/ui/primitives/spaced-text.tsx";
 import { Spinner } from "@/ui/primitives/spinner.tsx";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/primitives/tooltip.tsx";
 import { Heading, Text } from "@/ui/primitives/typography.tsx";
 
 /** How many of a section's chats or runs show before Show more. */
 const ENTRIES_SHOWN = 8;
 
 /**
- * A bot's or a project's work: its open chats, those that need the viewer
- * among them, and its automations' open runs, each newest first under a heading
- * that folds it away, and its resolved chats and runs at the foot, folded until opened.
- * A search by title or participant name unfolds everything it finds. `work` is
- * `useOwnerWork(owner)`, read once by the page that shows it.
+ * Chats show who took part, the message count and the last activity. Runs and
+ * resolved work start folded unless selected or a run needs attention.
  */
 export function OwnerWork({
 	owner,
 	work,
 	selectedChatId,
-	search = "",
+	phone = false,
 }: {
 	owner: ResourceOwner;
 	work: OwnerWorkList;
 	/** The chat open, marked in the list. */
 	selectedChatId: string | undefined;
-	search?: string;
+	/** Give chat links and their actions separate touch targets on a phone. */
+	phone?: boolean;
 }) {
 	const memberId = useSession().user?.id;
-	const searching = search.trim() !== "";
-	const canHover = useMediaQuery("(hover: hover)");
+	const canHover = useMediaQuery("(hover: hover)") && !phone;
 	const now = useNow(MINUTE_MS);
 	// Nothing until the chats are in, rather than No chats yet, or runs the chats would push down.
 	if (work.chatsPending) {
@@ -84,31 +78,30 @@ export function OwnerWork({
 			<div role="status" aria-label="Loading chats" aria-busy="true" className="min-h-0 flex-1" />
 		);
 	}
-	// What matches the search, by a chat's title or the names of those in it, kept in the order the lists have.
-	const found = new Set<Work>([
-		...fuzzySearch(
-			work.chats,
-			[(row) => row.chat.title, (row) => row.participants.map((one) => one.name).join(" ")],
-			search,
-		),
-		...fuzzySearch(work.runs, [(run) => run.automationName], search),
-	]);
-	const chats = work.chats.filter((row) => found.has(row));
-	const open = chats
+	const open = work.chats
 		.filter((row) => row.chat.resolvedAt === null)
 		.toSorted((a, b) => lastMovedAt(b) - lastMovedAt(a));
-	const matchingRuns = work.runs.filter((run) => found.has(run));
-	// The latest to move first, as the API lists them.
-	const shownRuns = matchingRuns.filter((run) => run.resolvedAt === null);
+	const runs = work.runs.filter((run) => run.resolvedAt === null);
 	const resolved: Work[] = [
-		...chats.filter((row) => row.chat.resolvedAt !== null),
-		...matchingRuns.filter((run) => run.resolvedAt !== null),
+		...work.chats.filter((row) => row.chat.resolvedAt !== null),
+		...work.runs.filter((run) => run.resolvedAt !== null),
 	].toSorted((a, b) => movedAt(b) - movedAt(a));
-	const nothing =
-		!work.chatsFailed && !work.runsPending && chats.length === 0 && matchingRuns.length === 0;
+
+	if (!work.chatsFailed && !work.runsPending && !work.chats.length && !work.runs.length) {
+		return (
+			<Row gap={2} className="mx-4 my-3">
+				<Text tone="muted">
+					<MessageCircle />
+				</Text>
+				<Text size="sm" tone="muted">
+					No chats yet
+				</Text>
+			</Row>
+		);
+	}
 
 	function entry(item: Work) {
-		const chatId = "chat" in item ? item.chat.id : item.chatId;
+		const chatId = chatIdOf(item);
 		return (
 			<WorkEntry
 				key={chatId}
@@ -124,34 +117,27 @@ export function OwnerWork({
 	}
 
 	return (
-		<Stack className="flex-1">
-			{nothing && (
-				<Row gap={2} className="mx-4 my-3" role={searching ? "status" : undefined}>
-					<Text tone="muted" className="shrink-0">
-						<MessageCircle aria-hidden />
-					</Text>
-					<Text className="min-w-0 wrap-anywhere" size="sm" tone="muted">
-						{searching ? noMatchesLabel("chats", search) : "No chats yet"}
-					</Text>
-				</Row>
-			)}
+		<>
 			{(open.length > 0 || work.chatsFailed) && (
 				<WorkSection
 					title="Chats"
 					icon={<MessageCircle />}
 					entries={open}
-					searching={searching}
+					selectedChatId={selectedChatId}
+					phone={phone}
 					note={work.chatsFailed ? "Couldn't load these chats." : undefined}
 				>
 					{entry}
 				</WorkSection>
 			)}
-			{shownRuns.length > 0 && (
+			{runs.length > 0 && (
 				<WorkSection
 					title="Automation runs"
 					icon={<Zap />}
-					entries={shownRuns}
-					searching={searching}
+					entries={runs}
+					selectedChatId={selectedChatId}
+					phone={phone}
+					hasNews={runs.some((run) => work.runMarks.has(run.chatId))}
 				>
 					{entry}
 				</WorkSection>
@@ -163,66 +149,76 @@ export function OwnerWork({
 						title="Resolved"
 						icon={<Check />}
 						entries={resolved}
-						searching={searching}
-						resolved
+						selectedChatId={selectedChatId}
+						phone={phone}
 					>
 						{entry}
 					</WorkSection>
 				</>
 			)}
-		</Stack>
+		</>
 	);
 }
 
 type Work = ListedChat | ListedRun;
 
+function chatIdOf(item: Work): string {
+	return "chat" in item ? item.chat.id : item.chatId;
+}
+
 function movedAt(item: Work): number {
 	return "chat" in item ? lastMovedAt(item) : Date.parse(item.lastMovedAt);
 }
 
-/** Search reveals all matches without changing which sections the member folded. */
+/** A link from workspace search can open a chat beyond the first page or inside a folded group. */
 function WorkSection({
 	title,
 	icon,
 	entries,
-	searching,
+	selectedChatId,
+	phone,
+	hasNews = false,
 	note,
-	resolved = false,
 	children,
 }: {
-	title: string;
+	title: "Chats" | "Automation runs" | "Resolved";
 	icon: ReactNode;
 	entries: readonly Work[];
-	searching: boolean;
+	selectedChatId: string | undefined;
+	phone: boolean;
+	hasNews?: boolean;
 	note?: string;
-	resolved?: boolean;
 	children: (entry: Work) => ReactNode;
 }) {
-	const [open, setOpen] = useState(!resolved);
+	const selectedIndex = entries.findIndex((item) => chatIdOf(item) === selectedChatId);
+	const [open, setOpen] = useState(title === "Chats" || hasNews || selectedIndex >= 0);
 	const [allShown, setAllShown] = useState(false);
-	const shown = allShown || searching ? entries : entries.slice(0, ENTRIES_SHOWN);
+	const limit = Math.max(ENTRIES_SHOWN, selectedIndex + 1);
+	const shown = allShown ? entries : entries.slice(0, limit);
 	const Chevron = open ? ChevronDown : ChevronRight;
+	const selected = selectedIndex >= 0 ? selectedChatId : undefined;
+	useEffect(() => {
+		if (selected || hasNews) setOpen(true);
+	}, [selected, hasNews]);
+
 	return (
-		<Collapsible
-			role="region"
-			aria-label={title}
-			open={searching || open}
-			onOpenChange={setOpen}
-			disabled={searching}
-		>
+		<Collapsible role="region" aria-label={title} open={open} onOpenChange={setOpen}>
 			<SidebarGroup>
 				<Heading level={2} variant="label">
-					<SidebarGroupLabel render={<CollapsibleTrigger />} className="w-full gap-1.5">
+					<SidebarGroupLabel
+						render={<CollapsibleTrigger />}
+						className={phone ? "min-h-11 w-full gap-1.5" : "w-full gap-1.5"}
+					>
 						{icon}
 						{title}
-						{!searching && <Chevron aria-hidden />}
+						<Chevron aria-hidden />
 						<Text tabularNumbers className="ms-auto">
 							{entries.length}
 						</Text>
 					</SidebarGroupLabel>
 				</Heading>
 				<CollapsibleContent>
-					<SidebarMenu className={resolved ? "max-h-72 gap-1 overflow-y-auto" : "gap-1"}>
+					<SidebarMenu className="gap-1">
 						{shown.map(children)}
 						{note && (
 							<li className="px-2 py-1">
@@ -231,15 +227,15 @@ function WorkSection({
 								</Text>
 							</li>
 						)}
-						{!searching && entries.length > ENTRIES_SHOWN && (
+						{entries.length > limit && (
 							<li>
 								<Button
 									variant="ghost"
-									size="sm"
+									size={phone ? "lg" : "sm"}
 									aria-expanded={allShown}
 									onClick={() => setAllShown(!allShown)}
 								>
-									{allShown ? "Show fewer" : `Show ${entries.length - ENTRIES_SHOWN} more`}
+									{allShown ? "Show fewer" : `Show ${entries.length - limit} more`}
 								</Button>
 							</li>
 						)}
@@ -310,22 +306,38 @@ function WorkEntry({
 	now: number;
 }) {
 	const hideSidebar = useHideSidebar();
+	const row = useRef<HTMLLIElement>(null);
+	useEffect(() => {
+		if (selected) row.current?.scrollIntoView({ block: "nearest" });
+	}, [selected]);
 	const isChat = "chat" in item;
-	const chatId = isChat ? item.chat.id : item.chatId;
+	const chatId = chatIdOf(item);
 	const title = isChat ? item.chat.title : item.automationName;
 	const resolved = (isChat ? item.chat.resolvedAt : item.resolvedAt) !== null;
-	const unread = !resolved && (isChat ? item.unreadMessages : (mark?.unreadMessages ?? 0)) > 0;
+	const unread = resolved ? 0 : isChat ? item.unreadMessages : (mark?.unreadMessages ?? 0);
 	const setResolved = useSetResolved(chatId, isChat ? undefined : resourceProjectId(owner));
 	const action = resolved ? "Reopen" : "Resolve";
 	const mayResolve = resourcePermissions(owner).resolveChats;
 	const showActionOnTouch = mayResolve && !canHover;
 	const participants = isChat ? participantsShown(item, owner) : [];
+	const faces = participants.length > 0 && (
+		<ParticipantFaces
+			participants={participants}
+			shown={resolved ? 1 : 4}
+			size={16}
+			surface={selected ? "var(--sidebar-accent)" : "var(--sidebar)"}
+			namesInTooltip
+		/>
+	);
 	const talking = namesOf(participants, memberId);
 	const at = new Date(movedAt(item));
 	const lastActivity = at.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 	const details = (
 		<Stack gap={1} className="min-w-0 wrap-anywhere">
-			{title}
+			<Text weight="medium">{title}</Text>
+			{isChat && needsViewer(item) && (
+				<Text>{item.needsApproval ? "Needs you to approve" : "Needs you to reply"}</Text>
+			)}
 			<SpacedText
 				parts={[
 					talking,
@@ -338,10 +350,13 @@ function WorkEntry({
 	const name = (
 		<Text
 			tone={resolved && !selected ? "muted" : undefined}
-			weight={unread ? "semibold" : selected ? "medium" : undefined}
+			weight={unread > 0 ? "semibold" : selected ? "medium" : undefined}
 			className="min-w-0 flex-1 truncate"
 		>
 			{title}
+			{unread > 0 && (
+				<span className="sr-only">{formatCount(unread, "unread message", "unread messages")}</span>
+			)}
 		</Text>
 	);
 	const time = (
@@ -378,64 +393,56 @@ function WorkEntry({
 			chatId={chatId}
 			owner={owner}
 			name={isChat ? title : undefined}
-			unread={unread}
+			unread={unread > 0}
 			resolved={resolved}
 			setResolved={setResolved}
 		>
-			<SidebarMenuItem className="@container/entry grid auto-cols-max grid-cols-1 items-center gap-x-2">
-				{/* The link spans the row. Its last column lets the action replace the time. */}
-				<Tooltip>
-					<Item
-						render={
-							<TooltipTrigger render={<OwnerLink owner={owner} to={{ page: "chat", chatId }} />} />
-						}
-						size="xs"
-						variant={selected ? "outline" : "default"}
-						className="col-span-2 col-start-1 row-start-1 grid min-w-0 grid-cols-subgrid gap-y-1"
-						aria-current={selected ? "page" : undefined}
-						onDoubleClick={hideSidebar}
-					>
-						{resolved ? (
-							<Row gap={2} className="@container min-w-0">
-								<span className="flex @max-[11rem]/entry:hidden">
-									{!isChat ? (
-										<Zap />
-									) : participants.length ? (
-										<ParticipantFaces
-											participants={participants}
-											shown={1}
-											size={16}
-											surface="var(--sidebar)"
-										/>
-									) : (
-										<MessageCircle />
-									)}
-								</span>
-								{name}
-								{showActionOnTouch && time}
-							</Row>
-						) : (
-							name
-						)}
-						{!showActionOnTouch && time}
-						{!resolved && (
-							<Row
-								gap={1.5}
-								className="@container col-span-2 col-start-1 row-start-2 min-h-6 min-w-0"
-							>
-								{showActionOnTouch && time}
-								{isChat ? (
-									<ChatDetails row={item} participants={participants} talking={talking} />
-								) : (
-									<RunDetails run={item} mark={mark} />
-								)}
-							</Row>
-						)}
-					</Item>
-					<TooltipContent side="right" align="start">
-						{details}
-					</TooltipContent>
-				</Tooltip>
+			<SidebarMenuItem
+				ref={row}
+				className="@container/entry grid auto-cols-max grid-cols-1 items-center gap-x-2"
+			>
+				{/* Let the content set the height so the status can wrap. The action replaces the time. */}
+				<SidebarMenuButton
+					render={<OwnerLink owner={owner} to={{ page: "chat", chatId }} />}
+					size={null}
+					isActive={selected}
+					tooltip={{
+						children: details,
+						side: canHover ? "right" : "top",
+						align: "start",
+						hidden: false,
+					}}
+					className="col-span-2 col-start-1 row-start-1 grid min-w-0 grid-cols-subgrid gap-y-1"
+					aria-current={selected ? "page" : undefined}
+					onDoubleClick={hideSidebar}
+				>
+					{resolved ? (
+						<Row gap={2} className="@container min-w-0">
+							<span className="flex @max-[11rem]/entry:hidden">
+								{!isChat ? <Zap /> : faces || <MessageCircle />}
+							</span>
+							{name}
+							{showActionOnTouch && time}
+						</Row>
+					) : (
+						name
+					)}
+					{!showActionOnTouch && time}
+					{!resolved && (
+						<Row
+							gap={1.5}
+							wrap={isChat}
+							className="@container col-span-2 col-start-1 row-start-2 min-h-6 min-w-0"
+						>
+							{showActionOnTouch && time}
+							{isChat ? (
+								<ChatDetails row={item} faces={faces} talking={talking} />
+							) : (
+								<RunDetails run={item} mark={mark} />
+							)}
+						</Row>
+					)}
+				</SidebarMenuButton>
 				{mayResolve && (
 					<span
 						className={cn(
@@ -450,7 +457,7 @@ function WorkEntry({
 							label={action}
 							aria-label={`${action}: ${title}`}
 							side="top"
-							size={canHover ? "icon-sm" : "icon"}
+							size={canHover ? "icon-sm" : "icon-lg"}
 							className={cn("me-1", !resolved && (canHover ? "mt-1" : "mt-0.5"))}
 							disabled={setResolved.isPending}
 							onClick={() => setResolved.mutate(!resolved)}
@@ -464,14 +471,14 @@ function WorkEntry({
 	);
 }
 
-/** Keep the status in view when there is only room for one detail under the title. */
+/** Leave space for the status in narrow columns. Long timers and extra labels can wrap. */
 function ChatDetails({
 	row,
-	participants,
+	faces,
 	talking,
 }: {
 	row: ListedChat;
-	participants: readonly Participant[];
+	faces: ReactNode;
 	talking: string;
 }) {
 	const needsYou = needsViewer(row);
@@ -479,19 +486,14 @@ function ChatDetails({
 	return (
 		<>
 			<span className="sr-only">{talking || "No one yet"}</span>
-			{participants.length > 0 && (
-				<span className={status || needsYou ? "hidden @3xs:flex" : "flex @max-[10rem]:hidden"}>
-					<ParticipantFaces
-						participants={participants}
-						shown={4}
-						size={16}
-						surface="var(--sidebar)"
-					/>
+			{faces && (
+				<span
+					className={status || needsYou ? "flex @max-[12rem]:hidden" : "flex @max-[10rem]:hidden"}
+				>
+					{faces}
 				</span>
 			)}
-			<span className={status || needsYou ? "flex @max-[13rem]:sr-only" : "flex"}>
-				<MessageCount count={row.messageCount} />
-			</span>
+			<MessageCount count={row.messageCount} />
 			{needsYou && <NeedsYouLabel approval={row.needsApproval} />}
 			{status && (!needsYou || status.kind === "replied") && <ChatStatusLabel status={status} />}
 		</>
@@ -561,8 +563,10 @@ function ChatStatusLabel({ status }: { status: ChatStatus }) {
 /** Name what the member needs to do for a screen reader. */
 function NeedsYouLabel({ approval }: { approval: boolean }) {
 	return (
-		<Text tone="warning" size="xs" className="inline-flex min-w-0 items-center gap-1">
-			<Hand aria-hidden />
+		<Text size="xs" weight="medium" className="inline-flex min-w-0 items-center gap-1">
+			<Text tone="warning">
+				<Hand aria-hidden />
+			</Text>
 			<span className="truncate">
 				Needs you<span className="sr-only">{approval ? " to approve" : " to reply"}</span>
 			</span>

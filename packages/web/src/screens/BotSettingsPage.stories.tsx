@@ -375,9 +375,9 @@ export const Editor = meta.story({
 	play: async ({ canvas }) => {
 		const profile = await canvas.findByRole("region", { name: "Profile" });
 		await expect(within(profile).getByText(growthDesk.name)).toBeVisible();
+		await expect(within(profile).queryByRole("textbox", { name: "Name" })).toBeNull();
 		await expect(canvas.queryByRole("button", { name: "Delete bot" })).toBeNull();
 		await expect(canvas.queryByRole("button", { name: "Change avatar" })).toBeNull();
-		await expect(canvas.queryByRole("button", { name: "New bot" })).toBeNull();
 	},
 });
 

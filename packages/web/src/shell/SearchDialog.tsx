@@ -25,7 +25,7 @@ import { findBot, openPersonalProject, useBots } from "@/lib/bots.ts";
 import { chatFileUrl } from "@/lib/chat-files.ts";
 import { useChatStarter } from "@/lib/chats.ts";
 import { failureMessage } from "@/lib/failure.ts";
-import { type ChatLinkSearch, chatByIdLink } from "@/lib/links.ts";
+import { botsLink, type ChatLinkSearch, chatByIdLink, projectsLink } from "@/lib/links.ts";
 import { formatDay } from "@/lib/list-time.ts";
 import { ownerOfProject } from "@/lib/owner-of-project.ts";
 import { IS_MAC } from "@/lib/platform.ts";
@@ -74,6 +74,7 @@ type Choice =
 	/** A chat by its id, at one of its messages when one is named; a run's opens in its feed. */
 	| { kind: "chat"; chatId: string; search?: ChatLinkSearch }
 	| { kind: "page"; owner: ResourceOwner; to: OwnerPage }
+	| { kind: "directory"; to: ReturnType<typeof projectsLink | typeof botsLink> }
 	/** A file sent on a message, which its chat serves, in a new tab. */
 	| { kind: "url"; url: string }
 	/** What opens a dialog of its own, such as New bot's. */
@@ -283,8 +284,7 @@ export function SearchButton(props: Pick<IconButtonProps, "children">) {
  * The search box, what `workspaces.search` finds for what is typed, and below
  * it all, always, asking one of the member's personal bots, the one they
  * chatted with last first, which is what Enter does when nothing matches.
- * Before anything is typed, the chats the member opened last, and what they
- * may start.
+ * Before typing, members can reopen recent chats, start work or browse the directories.
  */
 function SearchPanel({
 	open,
@@ -418,6 +418,10 @@ function SearchPanel({
 				close();
 				void navigate(chatByIdLink(does.chatId, does.search));
 				return;
+			case "directory":
+				close();
+				void navigate(does.to);
+				return;
 			case "page":
 				close();
 				void navigateToOwnerPage(does.owner, does.to);
@@ -550,12 +554,19 @@ function SearchPanel({
 						</Alert>
 					)}
 				</div>
-				<Autocomplete.List aria-busy={waiting} className="flex min-h-0 flex-1 flex-col">
-					{/* The results scroll on their own, so asking stays below them, never over a result. */}
+				<Autocomplete.List
+					aria-busy={waiting}
+					className={cn(
+						"flex min-h-0 flex-1 flex-col",
+						typed === "" && "scrollbar-on-hover overflow-y-auto",
+					)}
+				>
+					{/* All shortcuts scroll together. Once there's a question, keep Ask below the results. */}
 					<div
 						ref={results}
 						className={cn(
-							"scrollbar-on-hover min-h-0 flex-1 overflow-y-auto px-2 pb-2",
+							"px-2 pb-2",
+							typed === "" ? "grow shrink-0" : "scrollbar-on-hover min-h-0 flex-1 overflow-y-auto",
 							// Never less than a row while there are rows, which a window too short scrolls to.
 							shown.length > 0 && "min-h-11",
 						)}
@@ -778,7 +789,7 @@ function resultGroups(
 /**
  * What search offers before anything is typed: the chats the member opened
  * last, each while the app still lists its bot or project, then what they may
- * start.
+ * start and where to browse projects and bots.
  */
 function startingGroups({
 	recentChats,
@@ -837,6 +848,23 @@ function startingGroups({
 	const groups: RowGroup[] = [
 		{ value: "Recent chats", items: recent },
 		{ value: "Start", items: start },
+		{
+			value: "Browse",
+			items: [
+				{
+					id: "projects",
+					label: "Projects",
+					icon: <Hash />,
+					does: { kind: "directory", to: projectsLink() },
+				},
+				{
+					id: "bots",
+					label: "Bots",
+					icon: <BotIcon />,
+					does: { kind: "directory", to: botsLink() },
+				},
+			],
+		},
 	];
 	return groups.filter((group) => group.items.length > 0);
 }

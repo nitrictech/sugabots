@@ -782,11 +782,13 @@ export const Renaming = meta.story({
 		);
 		await userEvent.click(await screen.findByRole("menuitem", { name: "Rename automation" }));
 		const dialog = await screen.findByRole("dialog", { name: "Rename automation" });
-		await userEvent.type(screen.getByRole("textbox", { name: "Name" }), " draft");
-		await userEvent.click(screen.getByRole("button", { name: "Save" }));
+		await waitFor(() => expect(dialog).toBeVisible());
+		const form = within(dialog);
+		await userEvent.type(form.getByRole("textbox", { name: "Name" }), " draft");
+		await userEvent.click(form.getByRole("button", { name: "Save" }));
 		await expect(args.onRename).toHaveBeenCalledWith(outbound.id, "Overnight outbound draft");
-		await expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
-		await expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+		await expect(form.getByRole("button", { name: "Save" })).toBeDisabled();
+		await expect(form.getByRole("button", { name: /^(Cancel|Close)$/ })).toBeDisabled();
 		await userEvent.keyboard("{Escape}");
 		await expect(dialog).toBeVisible();
 	},

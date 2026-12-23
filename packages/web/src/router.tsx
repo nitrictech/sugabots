@@ -194,41 +194,6 @@ const routeTree = rootRoute.addChildren([
 	]),
 ]);
 
-/** Whether `pathname` is one of a bot's or a project's own pages, which the icon rail stands beside. */
-function isOwnerPath(pathname: string): boolean {
-	return /^\/[^/]+\/(bots|projects)\/[^/]+/.test(pathname);
-}
-
-/**
- * The view transition between two pages, by its types: a phone's slide, or,
- * from a tablet up, `rail` between the sidebar and a bot's or a project's own
- * pages, on which its marks move between the sidebar's rows and the icon rail.
- * None under reduced motion, as the browser would otherwise cross-fade the pages.
- *
- * Whether the rail was showing is judged by the page the last navigation went
- * to, not the one the router last finished on: a page that sends on to
- * another as it opens, as a chat's address by its id does, is still opening
- * when it does, so judged by the page before, it would start a second `rail`
- * transition that cuts the first short.
- */
-function pageTransitions() {
-	let railShowing: boolean | undefined;
-	return (locations: {
-		fromLocation?: ParsedLocation;
-		toLocation: ParsedLocation;
-		hrefChanged: boolean;
-	}): string[] | false => {
-		const { fromLocation, toLocation } = locations;
-		const railWasShowing =
-			railShowing ?? (fromLocation !== undefined && isOwnerPath(fromLocation.pathname));
-		railShowing = isOwnerPath(toLocation.pathname);
-		if (matchesMedia(REDUCED_MOTION)) return false;
-		if (!matchesMedia(SIDE_BY_SIDE)) return phoneSlide(locations);
-		if (!fromLocation) return false;
-		return railWasShowing !== railShowing ? ["rail"] : false;
-	};
-}
-
 /**
  * Which way a phone slides from one page to the next, as a view transition's
  * type: `forward` into a page further in, as a project opened from Home or a
@@ -342,7 +307,10 @@ export function createAppRouter(options?: {
 		// Supplied by `RouterProvider` once the session is known.
 		context: undefined as unknown as RouterContext,
 		defaultPreload: "intent",
-		defaultViewTransition: { types: pageTransitions() },
+		defaultViewTransition: {
+			types: (locations) =>
+				matchesMedia(REDUCED_MOTION) || matchesMedia(SIDE_BY_SIDE) ? false : phoneSlide(locations),
+		},
 		// Back to a list of settings returns to where it was left, not its top. Only settings:
 		// a chat opens at its latest instead. What scrolls is named by `data-scroll-restoration-id`.
 		scrollRestoration: ({ location }) => isSettingsLocation(location),

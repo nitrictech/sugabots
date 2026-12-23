@@ -1,4 +1,4 @@
-import type { Bot, Connector, Project } from "@sugabots/contracts";
+import type { ApprovalRequest, Bot, Connector, Project } from "@sugabots/contracts";
 import { linkOptions } from "@tanstack/react-router";
 import {
 	type SettingsLocation,
@@ -31,10 +31,22 @@ export function approvalsLink() {
 	return linkOptions({ from: "/$workspace", to: "./approvals" });
 }
 
+/** A request's own page, with every field of it. */
+export function approvalLink(request: ApprovalRequest) {
+	return linkOptions({
+		from: "/$workspace",
+		to: "./approvals/$call",
+		params: { call: request.call.id },
+	});
+}
+
 /** Every project the member could open or join. */
 export function projectsLink() {
 	return linkOptions({ from: "/$workspace", to: "./projects" });
 }
+
+/** The section of the Projects directory for public projects the member can join. */
+export const PROJECTS_TO_JOIN = "to-join";
 
 /** Every bot the member reaches. */
 export function botsLink() {

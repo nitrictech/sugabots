@@ -23,6 +23,7 @@ export function ParticipantFaces({
 	shown,
 	size,
 	surface = "var(--background)",
+	namesInTooltip = false,
 }: {
 	participants: readonly Participant[];
 	/** How many faces show before the rest are counted. */
@@ -30,6 +31,8 @@ export function ParticipantFaces({
 	size: number;
 	/** A CSS colour: the surface the stack sits on. */
 	surface?: string;
+	/** Avoid a second tooltip when the row already lists the participants. */
+	namesInTooltip?: boolean;
 }) {
 	const ordered = [
 		...participants.filter((participant) => participant.kind === "member"),
@@ -60,7 +63,7 @@ export function ParticipantFaces({
 						className="relative flex rounded-full"
 						style={{ ...place(index), boxShadow: ring }}
 					>
-						<MemberAvatar member={participant} size={size} />
+						<MemberAvatar member={participant} size={size} decorative={namesInTooltip} />
 					</span>
 				),
 			)}

@@ -44,12 +44,12 @@ export const Home = meta.story({
 	render: () => <StoryApp path={`/${storyWorkspace.slug}/home`} />,
 	play: async ({ canvas }) => {
 		await expect(await canvas.findByRole("heading", { level: 1, name: "Home" })).toBeVisible();
-		const projects = canvas.getByRole("region", { name: "Projects" });
+		const projects = canvas.getByRole("group", { name: "Projects" });
 		await expect(await within(projects).findByRole("link", { name: revenue.name })).toBeVisible();
 		await expect(within(projects).getByRole("link", { name: engineering.name })).toBeVisible();
-		await expect(within(projects).getByRole("link", { name: "Browse projects" })).toBeVisible();
-		const bots = canvas.getByRole("region", { name: "Bots" });
-		await expect(within(bots).getByRole("link", { name: "Browse bots" })).toBeVisible();
+		await expect(within(projects).getByRole("button", { name: "New project" })).toBeVisible();
+		const bots = canvas.getByRole("group", { name: "Bots" });
+		await expect(within(bots).getByRole("button", { name: "New bot" })).toBeVisible();
 		const tabs = canvas.getByRole("navigation", { name: "Tabs" });
 		await expect(within(tabs).getByRole("link", { name: "Home" })).toHaveAttribute(
 			"aria-current",

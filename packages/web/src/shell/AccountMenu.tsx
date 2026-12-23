@@ -15,7 +15,6 @@ import { describeEnvironment, useRunningBuild } from "@/lib/help.ts";
 import { settingsLink, settingsSectionLink } from "@/lib/links.ts";
 import { gravatarUrl, memberInitials } from "@/lib/member-avatar.ts";
 import { chooseWorkspace } from "@/lib/workspace.ts";
-import { MemberAvatar } from "@/screens/member-avatar.tsx";
 import { AboutDialog, HelpItems } from "@/shell/HelpMenu.tsx";
 import { Avatar, AvatarFallback, AvatarImage } from "@/ui/primitives/avatar.tsx";
 import { Dialog } from "@/ui/primitives/dialog.tsx";
@@ -29,7 +28,6 @@ import {
 	DropdownMenuSubTrigger,
 	DropdownMenuTrigger,
 } from "@/ui/primitives/dropdown-menu.tsx";
-import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { initialOf } from "@/ui/primitives/initial.ts";
 import { Stack } from "@/ui/primitives/layout.tsx";
 import {
@@ -58,7 +56,6 @@ export function AccountMenu({
 	workspaces,
 	settingsOpen,
 	onSignOut,
-	inRail = false,
 }: {
 	signedIn: { name: string; email: string; image?: string | null };
 	current: Workspace;
@@ -67,8 +64,6 @@ export function AccountMenu({
 	/** Whether settings are open, which marks Workspace settings as the page open. */
 	settingsOpen: boolean;
 	onSignOut: () => void;
-	/** At the foot of the icon rail, where only your face fits, as sidebar-09 sizes its NavUser. */
-	inRail?: boolean;
 }) {
 	const { isMobile } = useSidebar();
 	const [menuOpen, setMenuOpen] = useState(false);
@@ -82,16 +77,10 @@ export function AccountMenu({
 			<SidebarMenu>
 				<SidebarMenuItem>
 					<DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
-						{inRail ? (
-							<IconButton label={label} size="icon" side="top" render={<DropdownMenuTrigger />}>
-								<MemberAvatar member={signedIn} />
-							</IconButton>
-						) : (
-							<DropdownMenuTrigger aria-label={label} render={<SidebarMenuButton size="lg" />}>
-								<You signedIn={signedIn} />
-								<ChevronsUpDown className="ml-auto" />
-							</DropdownMenuTrigger>
-						)}
+						<DropdownMenuTrigger aria-label={label} render={<SidebarMenuButton size="lg" />}>
+							<You signedIn={signedIn} />
+							<ChevronsUpDown className="ml-auto" />
+						</DropdownMenuTrigger>
 						<DropdownMenuContent
 							className="w-fit"
 							side={isMobile ? "bottom" : "right"}

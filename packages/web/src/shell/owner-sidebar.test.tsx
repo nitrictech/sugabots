@@ -3,7 +3,14 @@ import { listedChat } from "@sugabots/contracts/testing";
 import { fireEvent, screen, within } from "@testing-library/react";
 import { Effect } from "effect";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { apiAnswers, mount, onWideScreen, projects, workspace } from "@/api.test-support.tsx";
+import {
+	apiAnswers,
+	linear,
+	mount,
+	onWideScreen,
+	projects,
+	workspace,
+} from "@/api.test-support.tsx";
 import { client } from "@/client.test-support.ts";
 import { chooseWorkspace } from "@/lib/workspace.ts";
 
@@ -29,6 +36,33 @@ describe("a project's own sidebar", () => {
 		updatedAt: "2026-09-18T08:00:00.000Z",
 	};
 
+	it("links directly to the project's pages and marks the current page", async () => {
+		onWideScreen();
+		client.api.computerProviders.access.mockReturnValue(Effect.succeed({ enabled: true }));
+		mount(`/suga/projects/${project.slug}/settings`);
+
+		const pages = within(
+			await screen.findByRole("navigation", { name: `${project.name}'s pages` }),
+		);
+		pages.getByRole("link", { name: "Files" });
+		pages.getByRole("link", { name: "Automations" });
+		await pages.findByRole("link", { name: "Computers" });
+		pages.getByRole("link", { name: "Connectors" });
+		const settings = pages.getByRole("link", { name: "Settings", current: "page" });
+		expect(settings.getAttribute("href")).toBe(`/suga/projects/${project.slug}/settings`);
+	});
+
+	it("only lists Files and Automations when the member can't open a bot's settings", async () => {
+		onWideScreen();
+		apiAnswers({ role: "editor" });
+		mount(`/suga/bots/${linear.handle}/files`);
+
+		const pages = within(await screen.findByRole("navigation", { name: `${linear.name}'s pages` }));
+		pages.getByRole("link", { name: "Files", current: "page" });
+		pages.getByRole("link", { name: "Automations" });
+		expect(pages.getAllByRole("link")).toHaveLength(2);
+	});
+
 	it("moves a chat marked resolved under Resolved, which opens to show it", async () => {
 		onWideScreen();
 		let resolvedAt: string | null = null;
@@ -37,7 +71,7 @@ describe("a project's own sidebar", () => {
 		);
 		client.api.chats.setResolved.mockImplementation(() => {
 			resolvedAt = "2026-09-19T08:00:00.000Z";
-			return Effect.succeed(undefined);
+			return Effect.undefined;
 		});
 		mount(`/suga/projects/${project.slug}/files`);
 

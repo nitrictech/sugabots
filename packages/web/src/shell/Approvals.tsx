@@ -1,11 +1,12 @@
 import { Bell, ChevronRight } from "@nitric/suga-icons";
 import type { AnsweredApproval, ApprovalRequest } from "@sugabots/contracts";
-import { Link, linkOptions } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { type Ref, useEffect, useId, useRef, useState } from "react";
 import { useApprovalToolSource, useAskedIn } from "@/lib/approval-tool-source.ts";
 import { closedApprovalMessage } from "@/lib/approvals.ts";
 import { useReviewToolCall } from "@/lib/chat-query.ts";
 import { useWorkspaceApprovals } from "@/lib/chats.ts";
+import { approvalLink } from "@/lib/links.ts";
 import { formatListTime } from "@/lib/list-time.ts";
 import { PendingApprovalAnswer, RequestChatLink } from "@/screens/ApprovalPage.tsx";
 import { ConnectorMark } from "@/screens/connector-mark.tsx";
@@ -113,15 +114,6 @@ export function Approvals() {
 			)}
 		</Page>
 	);
-}
-
-/** A request's own page, with every field of it. */
-function approvalLink(request: ApprovalRequest) {
-	return linkOptions({
-		from: "/$workspace",
-		to: "./approvals/$call",
-		params: { call: request.call.id },
-	});
 }
 
 /**

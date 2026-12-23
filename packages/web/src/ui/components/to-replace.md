@@ -4,7 +4,6 @@ Don't import these files in new code. Use the replacement for each task. The [im
 
 | File | Task | Replacement |
 |---|---|---|
-| [attention-dot.tsx](../../shell/attention-dot.tsx) | Attention mark | `Badge` with a dot icon |
 | [back-button.tsx](../primitives/back-button.tsx) | Back control | Ghost icon `Button` for an action or a [link for navigation](../COMPONENTS.md#patterns) |
 | [close-button.tsx](../patterns/close-button.tsx) | Close control | Ghost `Button` in size `icon-sm`, `DialogClose` or `SheetClose` |
 | [copy-icon-button.tsx](../primitives/copy-icon-button.tsx) | Copy with result hint | Icon `Button` with `Tooltip` |

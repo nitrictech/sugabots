@@ -74,16 +74,14 @@ export const General = meta.story({
 	play: async ({ canvas }) => {
 		await expect(await canvas.findByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
 		await expect(await canvas.findByRole("textbox", { name: "Name" })).toHaveValue(revenue.name);
-		const pages = await canvas.findByRole("navigation", { name: "Revenue's pages" });
-		await expect(within(pages).getByRole("link", { name: "Settings" })).toHaveAttribute(
-			"aria-current",
-			"page",
-		);
 		await expect(canvas.getByRole("link", { name: /^Members/ })).toHaveAttribute(
 			"href",
 			revenuePage("members"),
 		);
 		await expect(canvas.getByRole("button", { name: "Delete project" })).toBeInTheDocument();
+		const pages = await canvas.findByRole("navigation", { name: "Revenue's pages" });
+		const settings = within(pages).getByRole("link", { name: "Settings", current: "page" });
+		await expect(settings).toHaveAttribute("href", revenueSettings);
 	},
 });
 

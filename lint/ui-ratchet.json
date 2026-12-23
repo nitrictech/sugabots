@@ -196,20 +196,8 @@
 	"packages/web/src/screens/member-avatar.tsx": {
 		"AvatarFallback": 3
 	},
-	"packages/web/src/shell/AccountMenu.tsx": {
-		"import MemberAvatar from @/screens/member-avatar.tsx": 1
-	},
 	"packages/web/src/shell/HelpMenu.tsx": {
 		"DialogTitle": 1
-	},
-	"packages/web/src/shell/IconRail.tsx": {
-		"Sidebar": 1,
-		"SidebarGroupContent": 2,
-		"SidebarMenuButton": 3,
-		"import AttentionDot from @/shell/attention-dot.tsx": 1
-	},
-	"packages/web/src/shell/MobileHome.tsx": {
-		"import sidebarRow from @/ui/primitives/sidebar-row.ts": 1
 	},
 	"packages/web/src/shell/MobileTabBar.tsx": {
 		"import MemberAvatar from @/screens/member-avatar.tsx": 1,
@@ -227,21 +215,10 @@
 		"import CloseButton from @/ui/patterns/close-button.tsx": 1,
 		"import SectionLabel from @/ui/primitives/section-label.tsx": 1
 	},
-	"packages/web/src/shell/Sidebar.tsx": {
-		"SidebarMenuButton": 1
-	},
-	"packages/web/src/shell/SidebarBot.tsx": {
-		"import Attention from @/shell/attention-dot.tsx": 1,
-		"import AttentionDot from @/shell/attention-dot.tsx": 1,
-		"import ProblemMark from @/shell/attention-dot.tsx": 1
-	},
 	"packages/web/src/shell/You.tsx": {
 		"<a>": 1,
 		"LetterTile": 4,
 		"import LetterTile from @/ui/patterns/letter-tile.tsx": 1
-	},
-	"packages/web/src/shell/attention-dot.tsx": {
-		"import Tip from @/ui/patterns/tip.tsx": 1
 	},
 	"packages/web/src/ui/patterns/settings-page.tsx": {
 		"import SegmentedControl from @/ui/primitives/segmented-control.tsx": 1

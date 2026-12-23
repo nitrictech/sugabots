@@ -59,7 +59,7 @@ export function MobileTabBar() {
 					current={tab === "you"}
 					icon={
 						signedIn ? (
-							<MemberAvatar member={signedIn} size={24} />
+							<MemberAvatar member={signedIn} size={24} decorative />
 						) : (
 							<span className="size-6 rounded-full bg-muted" />
 						)

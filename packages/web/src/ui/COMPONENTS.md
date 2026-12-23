@@ -133,7 +133,7 @@ Use the [token reference](http://localhost:6006/?path=/story/tokens-reference--c
 
 To add a theme, copy a palette from the same mode, change its `data-theme` value and colors, and import it in [overrides.css](tokens/overrides.css). Only the defaults match a missing `data-theme`. Add the value and label to the matching list in [theme.ts](../lib/theme.ts) for Appearance and the Storybook toolbar.
 
-Use sidebar roles for navigation, primary for actions and accent for highlighted rows. Light themes use `--rail` and `--rail-border` for the icon rail. The reading pane uses background, with cards and popovers above it.
+Use sidebar roles for navigation, primary for actions and accent for highlighted rows. The reading pane uses background, with cards and popovers above it.
 
 Keep bot tints, member names, the member's own bubble, suggestions and slide colors in their screens. Palette classes are limited to approved files and hues. [page-frame.ts](../lib/page-frame.ts) preserves the names the file tools document for embedded bot pages.
 
@@ -156,10 +156,9 @@ Keep bot tints, member names, the member's own bubble, suggestions and slide col
 - In a [collapsible group](primitives/combinations/sidebar.stories.tsx), keep the chevron beside the label without `ml-auto`. The right edge has room for one `SidebarGroupAction`. Use `Avatar` size `sm` for faces (24px is the closest stock size to 22px).
 - A row's badge and action share the right edge. Pair `SidebarMenuAction showOnHover` with `group-hover/menu-item:hidden group-focus-within/menu-item:hidden` on `SidebarMenuBadge`. Push a `Kbd` shortcut to the end of `SidebarMenuButton` with `ml-auto`.
 - [Shell](../shell/Shell.tsx) uses `ResizablePanel` so members can drag the sidebar wider or narrower. `SidebarRail` only folds. The header toggle collapses the panel. Give [Sidebar](../shell/Sidebar.tsx) `collapsible="none"` and `w-full` so the panel sets the width. Use `h-visible min-h-0` on `SidebarProvider` so content scrolls between Search and the account menu.
-- Beside the [icon rail](../shell/IconRail.tsx), use `flex-row overflow-hidden` on the frame and `min-w-0` on [OwnerSidebar](../shell/OwnerSidebar.tsx) so long titles can't push controls out of view. `w-sidebar-icon-rail` in [icon-rail.css](../shell/icon-rail.css) gives the rail its icon width plus a 1px border without a bracketed value.
-- On the rail, `p-1 [&_svg]:size-auto` on `SidebarMenuButton` centers 24px faces and project tiles without shrinking icons to 16px. Put the unread or needs-you dot on `SidebarMenuItem` at the mark's corner so it stays visible when the sidebar folds.
-- In bot and project rows, use [RowName and RowEnd](../shell/SidebarBot.tsx) inside `SidebarMenuButton` or `SidebarMenuSubButton`. Truncate the name and bold it for new activity. Keep unread, needs-you and problem marks in a separate `ml-auto shrink-0` span so long names can't squeeze them.
-- Keep [OwnerWork](../shell/OwnerWork.tsx) in `SidebarContent`. Its two-line chat rows and Resolve action on hover don't fit a single-line menu button.
+- Keep workspace shortcuts and the account menu together in the first column of [Sidebar](../shell/Sidebar.tsx). Use `min-w-0` on both columns so long titles truncate without moving controls out of view.
+- In bot and project rows, use [RowName and RowEnd](../shell/WorkspaceShortcut.tsx) inside `SidebarMenuButton` or `SidebarMenuSubButton`. Truncate the name and bold it for new activity. Keep unread, needs-you and problem marks in a separate `ml-auto shrink-0` span so long names can't squeeze them.
+- Keep [OwnerWork](../shell/OwnerWork.tsx) in `SidebarContent`. Use two lines for open chats so participants, message count and last activity stay visible. Keep Resolve reachable on hover, focus and touch.
 
 ## Finishing a change
 

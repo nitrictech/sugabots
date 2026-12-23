@@ -890,6 +890,7 @@ describe("a project's automation feed, at its own address", () => {
 		);
 		const { router } = mount(`/suga/projects/${project.slug}/${chatId}`);
 
+		fireEvent.click(await screen.findByRole("button", { name: /^Automation runs/ }));
 		const runLinkName = new RegExp(run.automationName);
 		fireEvent.click(await screen.findByRole("link", { name: runLinkName }));
 
