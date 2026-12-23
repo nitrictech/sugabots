@@ -471,7 +471,7 @@ function ModelRow({
 						</Text>
 						{canChoose && <ChevronDown aria-hidden />}
 					</DropdownMenuTrigger>
-					<DropdownMenuContent align="start" className="max-h-80 min-w-64 overflow-y-auto">
+					<DropdownMenuContent align="start" className="max-h-80 min-w-72 overflow-y-auto">
 						{offered.length === 0 ? (
 							<Text as="p" tone="muted" size="xs" className="mx-2.5 my-2">
 								No models are turned on yet.
