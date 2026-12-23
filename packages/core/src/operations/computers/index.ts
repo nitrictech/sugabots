@@ -16,19 +16,21 @@ import { computerAccess } from "./computer-access.ts";
 import { computerDisks } from "./computer-disks.ts";
 import { createProvider } from "./create-provider.ts";
 import { listProviders } from "./list-providers.ts";
-import { prepareProviderTemplate } from "./prepare-provider-template.ts";
+import {
+	prepareProviderTemplate,
+	providerTemplate,
+	removeProvider,
+	testProvider,
+	updateProvider,
+} from "./manage-provider.ts";
 import { projectComputer } from "./project-computer.ts";
 import { projectNetwork } from "./project-network.ts";
-import { providerTemplate } from "./provider-template.ts";
 import { removeProjectHost } from "./remove-project-host.ts";
-import { removeProvider } from "./remove-provider.ts";
 import { removeWorkspaceHost } from "./remove-workspace-host.ts";
 import { requestHost } from "./request-host.ts";
 import { resetComputer } from "./reset-computer.ts";
 import { setBotAccess } from "./set-bot-access.ts";
-import { testProvider } from "./test-provider.ts";
 import { unblockHost } from "./unblock-host.ts";
-import { updateProvider } from "./update-provider.ts";
 import { upgradeComputer } from "./upgrade-computer.ts";
 import {
 	copyChatFile,
