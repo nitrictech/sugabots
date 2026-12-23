@@ -478,7 +478,7 @@ ${line}`,
 		});
 	});
 
-	it("directs a bot with computer access to read an attachment in chat unless explicitly asked", () => {
+	it("tells a bot that works in the computer it can copy an attached file there", () => {
 		const input = context();
 		const asked = input.messages[0];
 		if (!asked) {
@@ -505,9 +505,6 @@ ${line}`,
 		]) {
 			expect(attached?.content).toContain(field);
 		}
-		expect(attached?.content).toContain(
-			`Use ${COPY_FILE_TO_COMPUTER_TOOL} only if the member explicitly asks`,
-		);
 		input.messages[0] = {
 			...asked,
 			parts: [chart],
