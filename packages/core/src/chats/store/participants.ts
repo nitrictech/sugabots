@@ -12,7 +12,7 @@ import type { UserText } from "@sugabots/errors";
 import { inArray, type SQLWrapper, sql } from "drizzle-orm";
 import { Schema } from "effect";
 import type * as schema from "../../database/schema.ts";
-import { bot, message, projectBot, user } from "../../database/schema.ts";
+import { automationFeed, bot, message, projectBot, user } from "../../database/schema.ts";
 import { type AttachedFileRow, fileColumns, toFilePart } from "./file-parts.ts";
 import type { PlacedPartsOf } from "./placed-parts.ts";
 import { toToolCallPart } from "./tool-calls.ts";
@@ -254,6 +254,16 @@ export const messageRelations = {
 	},
 	files: { columns: fileColumns, orderBy: { position: "asc" } },
 	automationRun: {
+		// Older results can still link to a run outside the chat's project.
+		// Each run has at most one linked message (message_run_idx). Only
+		// follow that link if the message is in the automation's own feed.
+		where: {
+			RAW: (run: { id: SQLWrapper; automationId: SQLWrapper }) => sql`exists (
+				select 1 from ${message} posted
+				join ${automationFeed} feed on feed.chat_id = posted.chat_id
+				where posted.run_id = ${run.id} and feed.automation_id = ${run.automationId}
+			)`,
+		},
 		columns: { id: true, chatId: true, automationId: true, automationName: true },
 	},
 	replyTo: quotedMessageColumns,

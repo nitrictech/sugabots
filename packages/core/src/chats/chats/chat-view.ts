@@ -583,7 +583,7 @@ const unreadMessageCounts = Effect.fn("ChatView.unreadMessageCounts")(function* 
 				and coalesce(${message.createdAt} > chat_cutoffs.cutoff, true)
 				and ${finishedWordsFromOthers(memberId)}
 				and ${memberExchangeInRuns(sql`chat_cutoffs.kind`)}
-				and ${runResultNeedsAttention(db, memberId)}
+				and ${runResultNeedsAttention(db, memberId, sql`chat_cutoffs.kind`)}
 		) as unread
 		where unread.count > 0`,
 		"objects",
@@ -623,7 +623,7 @@ const unreadMentionsIn = Effect.fn("ChatView.unreadMentionsIn")(function* (
 				chatIsUnresolved(chat.id),
 				finishedWordsFromOthers(memberId),
 				memberExchangeInRuns(chat.kind),
-				runResultNeedsAttention(db, memberId),
+				runResultNeedsAttention(db, memberId, chat.kind),
 				mentions(handle),
 				unreadBy(db, memberId, { chatId: message.chatId, at: message.createdAt }),
 			),
@@ -761,9 +761,9 @@ function chatIsUnresolved(chatId: SQLWrapper): SQL {
 	)`;
 }
 
-/** A result lives in the feed, but reading or resolving its run also clears its attention. */
-function runResultNeedsAttention(db: Executor, memberId: string): SQL {
-	return sql`(${message.runId} is null or exists (
+/** Reading or resolving a run clears attention only in its feed. */
+function runResultNeedsAttention(db: Executor, memberId: string, chatKind: SQLWrapper): SQL {
+	return sql`(${chatKind} <> 'automation_feed' or ${message.runId} is null or exists (
 		select 1 from ${automationRun}
 		where ${automationRun.id} = ${message.runId}
 			and ${automationRun.resolvedAt} is null
@@ -1074,7 +1074,9 @@ function runAttentionTerms(db: Executor, input: AttentionScope) {
 	const resultMentioningYou = db
 		.select({ id: message.id })
 		.from(message)
-		.where(and(eq(message.runId, automationRun.id), mentions(input.handle)));
+		.where(
+			and(eq(message.runId, automationRun.id), eq(message.chatId, feed.id), mentions(input.handle)),
+		);
 	const isNews = or(eq(automationRun.state, "failed"), posted);
 	return {
 		feed,
