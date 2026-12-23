@@ -1,11 +1,17 @@
 import assert from "node:assert/strict";
-export function client(origin) {
+export function client(origin, { authorization } = {}) {
 	let cookie = "";
 	const send = (path, options = {}) =>
 		fetch(`${origin}/api${path}`, {
 			signal: AbortSignal.timeout(15_000),
+			redirect: "error",
 			...options,
-			headers: { origin, ...(cookie ? { cookie } : {}), ...options.headers },
+			headers: {
+				origin,
+				...(cookie ? { cookie } : {}),
+				...(authorization ? { authorization } : {}),
+				...options.headers,
+			},
 		});
 	async function json(path, body, status = 200, method = body ? "POST" : "GET") {
 		const response = await send(path, {
@@ -31,7 +37,7 @@ export function client(origin) {
 				" returned " +
 				response.status +
 				" " +
-				(response.ok ? "" : text.slice(0, 220)),
+				(response.ok || authorization ? "" : text.slice(0, 220)),
 		);
 		return text ? JSON.parse(text) : null;
 	}
@@ -43,8 +49,10 @@ export function client(origin) {
 		});
 	class BrowserSocket extends WebSocket {
 		constructor(url) {
-			assert.equal(new URL(url).host, new URL(origin).host);
-			super(url, { headers: { origin, cookie } });
+			const address = new URL(url);
+			assert.equal(address.host, new URL(origin).host);
+			address.protocol = origin.startsWith("https:") ? "wss:" : "ws:";
+			super(address, { headers: { origin, cookie, ...(authorization ? { authorization } : {}) } });
 		}
 	}
 	return { send, json, register, BrowserSocket };
@@ -88,7 +96,7 @@ export async function createBot({ json }, space, model) {
 				name: "Trail",
 				apiFormat: "openai",
 				baseUrl: model.baseUrl,
-				apiKey: "disposable",
+				apiKey: model.apiKey ?? "disposable",
 			},
 		},
 		201,
