@@ -56,6 +56,40 @@ export const FailedCall = meta.story({
 	},
 });
 
+/** A tool set to Deny has no approval decision and never ran. */
+export const DeniedByAccess = meta.story({
+	args: {
+		markedConnectors: new Map([["wiki", { name: "Acme Wiki" }]]),
+		message: {
+			...message,
+			content: "The connector tool is set to Deny.",
+			parts: [
+				{
+					type: "tool_call",
+					id: "0199a3a0-0000-7000-8000-000000000614",
+					tool: "wiki__wipe",
+					input: {},
+					output: { _tag: "ApprovalRefused", isRetryable: false },
+					status: "failed",
+					error: "This wasn't allowed, so it didn't run",
+					approval: null,
+					atOffset: 0,
+					startedAt: "2026-09-22T04:30:01.000Z",
+					finishedAt: "2026-09-22T04:30:01.025Z",
+				},
+			],
+		},
+	},
+	play: async ({ canvas, userEvent }) => {
+		await userEvent.click(canvas.getByRole("button", { name: "Worked for 3s" }));
+		await expect(
+			canvas.getByRole("button", {
+				name: "Wipe in Acme Wiki This wasn't allowed, so it didn't run",
+			}),
+		).toBeVisible();
+	},
+});
+
 const call = (
 	suffix: string,
 	tool: string,
@@ -304,5 +338,87 @@ export const FileChangesNotWritten = meta.story({
 		await expect(
 			canvas.getByRole("button", { name: /^Found nothing to change in\s*Q4 outreach plan/ }),
 		).toBeVisible();
+	},
+});
+
+/** The member allowed the call, but a later execution check refused it. */
+export const AllowedThenRefused = meta.story({
+	args: {
+		markedConnectors: new Map([["wiki", { name: "Acme Wiki" }]]),
+		message: {
+			...message,
+			parts: [
+				{
+					...call("40", "wiki__wipe", {}),
+					status: "failed",
+					output: {
+						_tag: "ApprovalRefused",
+						isRetryable: false,
+						userMessage: "This wasn't allowed, so it didn't run",
+					},
+					error: "This wasn't allowed, so it didn't run",
+					approval: {
+						id: "approval-40",
+						status: "allowed",
+						approvers: "chat",
+						decidedByName: "Sam",
+						decidedAt: "2026-09-22T04:30:01.000Z",
+					},
+				},
+			],
+		},
+	},
+	play: async ({ canvas, userEvent }) => {
+		await userEvent.click(canvas.getByRole("button", { name: "Worked for 3s" }));
+		await expect(
+			canvas.getByRole("button", { name: /Wipe in Acme Wiki This wasn't allowed/ }),
+		).toBeVisible();
+		await expect(canvas.queryByText("Denied by Sam")).toBeNull();
+		await userEvent.click(canvas.getByRole("button", { name: /Wipe in Acme Wiki/ }));
+		await expect(canvas.getByRole("figure", { name: "Error" })).toHaveTextContent(
+			"This wasn't allowed, so it didn't run",
+		);
+	},
+});
+
+/** Deny blocks dispatch after Allow; the safe reason remains visible on a phone. */
+export const AllowedThenDeny = meta.story({
+	globals: { viewport: { value: "iphone5", isRotated: false } },
+	args: {
+		markedConnectors: new Map([["wiki", { name: "Acme Wiki" }]]),
+		message: {
+			...message,
+			parts: [
+				{
+					...call("41", "wiki__wipe", {}),
+					status: "failed",
+					output: {
+						_tag: "ApprovalRefused",
+						isRetryable: false,
+						userMessage:
+							"The tool wasn't run because the connector is off or its tool is set to Deny.",
+					},
+					error: "The tool wasn't run because the connector is off or its tool is set to Deny.",
+					approval: {
+						id: "approval-41",
+						status: "allowed",
+						approvers: "chat",
+						decidedByName: "Sam",
+						decidedAt: "2026-09-22T04:30:01.000Z",
+					},
+				},
+			],
+		},
+	},
+	play: async ({ canvas, userEvent }) => {
+		await userEvent.click(canvas.getByRole("button", { name: "Worked for 3s" }));
+		const refused = canvas.getByRole("button", { name: /Wipe in Acme Wiki The tool wasn't run/ });
+		await expect(refused).toBeVisible();
+		await expect(refused.scrollWidth).toBeLessThanOrEqual(refused.clientWidth);
+		await expect(canvas.queryByText("Denied by Sam")).toBeNull();
+		await userEvent.click(refused);
+		await expect(canvas.getByRole("figure", { name: "Error" })).toHaveTextContent(
+			"The tool wasn't run because the connector is off or its tool is set to Deny.",
+		);
 	},
 });

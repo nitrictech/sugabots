@@ -35,24 +35,29 @@ the member's role and the work the bot is doing allow the call:
 
 | Tool access | What happens |
 | --- | --- |
-| Off | Every call is refused, and the bot is told the tool is off |
-| Ask first | Every call waits for a member |
-| Allowed | Every call runs straight away |
+| Allow | An authorized call runs without another prompt, including external changes |
+| Ask | The exact proposed call waits for a member’s decision |
+| Deny | The call can't run |
 
-A [personal bot](/docs/bots#who-can-use-a-bot) asks its creator before every
-call that changes something, even on **Allowed**, because it can reach everything
-they can.
+These choices apply to every bot, including calls in webhook and GitHub runs
+and chats started by a brief. Creating and editing files in your personal
+bot’s private work needs no extra access prompt. In a webhook or GitHub run,
+this applies only to the run’s own files. Sharing work and acting in another
+project keep their own permission checks.
 
-Until someone chooses, a tool is on **Allowed** when the connector says it only
-reads, on **Off** when it says the tool deletes or overwrites, and on **Ask first**
-otherwise. A choice stays, even while the connector stops listing the tool. Turning a tool off
+If an external change may have succeeded but its outcome is uncertain, the bot
+stops. Check the service before asking it to try again.
+
+Until someone chooses, a tool is on **Allow** when the connector says it only
+reads, on **Deny** when it says the tool deletes or overwrites, and on **Ask**
+otherwise. A choice stays, even while the connector stops listing the tool. Setting a tool to **Deny**
 also stops a call someone already allowed but that hasn't run yet.
 
 ## Try it
 
 Set the tool's access and pick what the bot wants to do. A member's role and the kind of work the bot is doing can also affect
 whether a call runs or needs approval. For example, Sugabots refuses a call
-that would write to a connector for a viewer in a project, even on **Allowed**.
+that would write to a connector for a viewer in a project, even on **Allow**.
 
 <ApprovalPlayground />
 

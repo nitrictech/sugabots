@@ -1,3 +1,4 @@
+import { ApprovalRefused } from "@sugabots/contracts/errors/proofs";
 import { type InputOf, operationContracts } from "@sugabots/contracts/operations";
 import { userText } from "@sugabots/errors";
 import { jsonSchema, type Tool } from "ai";
@@ -17,7 +18,12 @@ import { failed, ToolCallError } from "../tools/failed.ts";
 import { recordedCallOf } from "../tools/recorded-call.ts";
 import { connectorCallInput } from "../tools/tool-search/tool.ts";
 import type { ApprovalBinding } from "./loop-values.ts";
-import { type RecordingOptions, recorded, ToolApprovalRequired } from "./tool-calls/recorded.ts";
+import {
+	isConnectorRefusal,
+	type RecordingOptions,
+	recorded,
+	ToolApprovalRequired,
+} from "./tool-calls/recorded.ts";
 import type { ApprovalAsked, StepTurn } from "./tools.ts";
 
 type Target = Omit<OfferedTool, "tool">;
@@ -168,9 +174,7 @@ export function connectorToolsForStep(
 													decoded.arguments,
 												);
 												if ("invalid" in reviewed)
-													return yield* new ToolCallError({
-														userMessage: userText`The connector's tool changed and can no longer use this information. Search for the tool and try again.`,
-													});
+													return yield* new ApprovalRefused({ reason: "connectorToolChanged" });
 												const details = fresh && (yield* check(decoded));
 												if (fresh && details)
 													return yield* Effect.fail(
@@ -183,6 +187,7 @@ export function connectorToolsForStep(
 														}),
 													);
 											}
+											if (isConnectorRefusal(error)) return yield* error;
 											return yield* Effect.fail(
 												new ToolCallError({ userMessage: error.userMessage }),
 											);

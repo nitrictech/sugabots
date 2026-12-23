@@ -8,7 +8,7 @@ import type {
 	ToolCallPart,
 } from "@sugabots/contracts";
 import { ApprovalRefused } from "@sugabots/contracts/errors/proofs";
-import { type UserText, userText } from "@sugabots/errors";
+import { toPublicError, type UserText, userText } from "@sugabots/errors";
 import { and, desc, eq, inArray, isNotNull, type SQL, sql } from "drizzle-orm";
 import { Context, DateTime, Effect, Layer } from "effect";
 import {
@@ -593,13 +593,15 @@ export const make = Effect.gen(function* () {
 								turnId: row.turnId,
 							});
 							if (refusal) {
+								const userMessage =
+									refusal === "connectorOff"
+										? userText`The tool wasn't run because the connector is off or its tool is set to Deny.`
+										: APPROVAL_NO_LONGER_APPLIES;
 								const failed = yield* apply(
 									row,
 									ToolCallEvent.Abandon({
-										userMessage:
-											refusal === "connectorOff"
-												? userText`The tool wasn't run because the connector or its tool is now off.`
-												: APPROVAL_NO_LONGER_APPLIES,
+										userMessage,
+										output: { ...toPublicError(new ApprovalRefused()), userMessage },
 										closedBecause: refusal,
 									}),
 								);

@@ -24,6 +24,15 @@ You manage automations in your direct work with a bot. Only you can read
 those runs. The workspace Owner and Admins can pause another member's
 Personal bot automations without reading their chats.
 
+Connector tools follow [Allow, Ask and Deny](/docs/tools-and-approvals#tools-from-connectors)
+in every run. Finding available connector tools needs no approval. In a Personal
+bot’s private work, a webhook or GitHub run can create, read and edit its own
+files without another prompt. If you follow up in that run, the bot needs
+approval to read or change a file from another chat. Other tools still ask in
+these runs, including computer commands and browser actions. In routine and
+manually started runs, Personal bots still ask before computer commands,
+browser actions and workspace management changes.
+
 ## Who runs it
 
 Each run uses the project's default bot when the run is queued. Changing the
@@ -158,7 +167,7 @@ least 16 characters.
 <Careful title="Protect the webhook">
 
 With no secret, anyone with the address can start a run. That can use paid
-models and tools set to **Allowed**. Configure authentication before sharing
+models and tools set to **Allow**. Configure authentication before sharing
 the address.
 
 </Careful>

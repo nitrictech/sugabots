@@ -1,10 +1,13 @@
-import type { ConnectorAccess, ToolAccessCounts } from "@sugabots/contracts";
-import { TOOL_ACCESS_LABELS } from "@/lib/tool-access-labels.ts";
+import {
+	type ConnectorAccess,
+	TOOL_ACCESS_LABELS,
+	type ToolAccessCounts,
+} from "@sugabots/contracts";
 import { ToggleGroup, ToggleGroupItem } from "@/ui/primitives/toggle-group.tsx";
 import { Text } from "@/ui/primitives/typography.tsx";
 
 /*
- * Allowed, Ask first and Off as a connector's settings show them: a line
+ * Allow, Ask and Deny as a connector's settings show them: a line
  * summing up its tools for the project's list, and a pick-one row for a tool, or
  * a kind of tool, on the connector's own page.
  */
@@ -22,9 +25,9 @@ export function accessSummaryText(counts: ToolAccessCounts): string | undefined 
 		case "allow":
 			return "Every tool runs without asking";
 		case "ask":
-			return "Every tool asks first";
+			return "Every tool asks before it runs";
 		case "off":
-			return "Off for every bot";
+			return "Every tool is denied";
 		case undefined: {
 			const parts = ACCESSES.filter((access) => counts[access] > 0).map(
 				(access) => `${counts[access]} ${TOOL_ACCESS_LABELS[access].toLowerCase()}`,
@@ -35,7 +38,7 @@ export function accessSummaryText(counts: ToolAccessCounts): string | undefined 
 }
 
 /**
- * Allowed, Ask first or Off for one tool, or for a kind of tool at once.
+ * Allow, Ask or Deny for one tool, or for a kind of tool at once.
  * Somebody who may not change it reads the setting instead.
  */
 export function AccessToggle({

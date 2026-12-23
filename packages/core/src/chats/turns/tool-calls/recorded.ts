@@ -1,3 +1,9 @@
+import {
+	ActionForbidden,
+	ApprovalRefused,
+	BotCannotReach,
+	ResourceHidden,
+} from "@sugabots/contracts/errors/proofs";
 import { toPublicError, UserText, userText } from "@sugabots/errors";
 import type { Tool } from "ai";
 import { Effect } from "effect";
@@ -13,6 +19,16 @@ import type { ApprovalAsked, ApprovalBinding, CallRecord } from "../loop-values.
 import type { ToolCallRecorder } from "../tools.ts";
 import { APPROVAL_NO_LONGER_APPLIES, INTERRUPTED_CALL } from "./lifecycle.ts";
 import { forModel, type ResultFiles } from "./long-results.ts";
+
+/** A live access check can refuse a connector call after a member allowed it. */
+export function isConnectorRefusal(error: unknown) {
+	return (
+		error instanceof ApprovalRefused ||
+		error instanceof ActionForbidden ||
+		error instanceof ResourceHidden ||
+		error instanceof BotCannotReach
+	);
+}
 
 export interface RecordingOptions {
 	/** Where the turn's calls are written down: the bot loop's own records of them. */
@@ -122,7 +138,15 @@ export function recorded(key: string, tool: Tool, options: RecordingOptions): To
 			}
 			if (recorded._tag !== "Send") return recordedResult(recorded, options);
 			const opened = recorded.id;
-			const finishFailed = async (failure: ToolCallError | ExternalChangeUncertain) => {
+			const finishFailed = async (
+				failure:
+					| ToolCallError
+					| ExternalChangeUncertain
+					| ApprovalRefused
+					| ActionForbidden
+					| ResourceHidden
+					| BotCannotReach,
+			) => {
 				const publicError = toPublicError(failure);
 				// The stored call ID is generated here, never supplied by the connector.
 				// Keep the turn's uncertainty message unchanged for durable settlement.
@@ -161,6 +185,11 @@ export function recorded(key: string, tool: Tool, options: RecordingOptions): To
 				await run(recorder.close(opened, { output }));
 			} catch (cause) {
 				if (cause instanceof ToolApprovalRequired) return cause;
+				if (
+					cause instanceof ApprovalRefused ||
+					(binding.kind === "connector" && isConnectorRefusal(cause))
+				)
+					return finishFailed(cause);
 				const interrupted = callOptions.abortSignal?.aborted;
 				if (interrupted || !(cause instanceof ToolCallError))
 					await logFailure(`Tool ${key} threw`, cause);

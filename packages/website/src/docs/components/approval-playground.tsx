@@ -1,3 +1,4 @@
+import { type ConnectorAccess, TOOL_ACCESS_LABELS } from "@sugabots/contracts";
 import { PlugIcon } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
@@ -13,14 +14,6 @@ import {
 import { DemoCard } from "@/components/demo-card";
 import { riseIn } from "@/components/reveal";
 import { ChoiceChips } from "@/components/ui/choice-chips";
-
-/** A tool's tool access, as the app labels it. */
-const toolAccesses = {
-	off: "Off",
-	ask: "Ask first",
-	allow: "Allowed",
-} as const;
-type ToolAccess = keyof typeof toolAccesses;
 
 const tools = {
 	read: {
@@ -43,13 +36,13 @@ type ToolChoice = keyof typeof tools;
 
 type Outcome = "refused" | "waits" | "runs";
 
-function outcomeOf(access: ToolAccess): Outcome {
+function outcomeOf(access: ConnectorAccess): Outcome {
 	if (access === "off") return "refused";
 	return access === "allow" ? "runs" : "waits";
 }
 
 const outcomeText: Record<Outcome, string> = {
-	refused: "The call is refused, and the bot is told the tool is off.",
+	refused: "The call is refused, and the bot is told access is denied.",
 	waits: "The call waits in the chat until someone who's allowed to answer it does.",
 	runs: "The tool is allowed, so it runs straight away.",
 };
@@ -63,7 +56,7 @@ const CHOICE_LEGEND = "pb-1.5 text-sm font-medium";
 
 /** The approval rules to play with: set a tool's access, pick the tool, and answer the request. */
 export function ApprovalPlayground() {
-	const [access, setAccess] = useState<ToolAccess>("ask");
+	const [access, setAccess] = useState<ConnectorAccess>("ask");
 	const [tool, setTool] = useState<ToolChoice>("change");
 	const [decision, setDecision] = useState<ApprovalDecision>("pending");
 	const outcome = outcomeOf(access);
@@ -84,7 +77,7 @@ export function ApprovalPlayground() {
 				<ChoiceChips
 					label="The tool's access"
 					labelClassName={CHOICE_LEGEND}
-					options={toolAccesses}
+					options={TOOL_ACCESS_LABELS}
 					value={access}
 					onChange={reset(setAccess)}
 				/>

@@ -102,9 +102,13 @@ export const Default = meta.story({
 		await expect(link).toHaveAttribute("aria-current", "page");
 		const card = await canvas.findByRole("article", { name: /Send quote/ });
 		await expect(card).toHaveTextContent("Acme Retail");
+		await expect(within(card).getByText("Stripe")).toBeVisible();
 		await expect(within(card).getByRole("button", { name: /^Allow/ })).toBeVisible();
 		await expect(within(card).getByRole("button", { name: /^Deny/ })).toBeVisible();
 		await expect(canvas.getByRole("link", { name: /Delete deal/ })).toHaveTextContent("Denied");
+		await expect(
+			within(canvas.getByRole("link", { name: /Delete deal/ })).getByText("Hubspot"),
+		).toBeVisible();
 	},
 });
 
@@ -332,5 +336,42 @@ export const OlderRequests = meta.story({
 				tabs.getBoundingClientRect().top,
 			);
 		}
+	},
+});
+
+/** A removed connector still has a readable source beside same-named actions. */
+export const UnavailableConnector = meta.story({
+	globals: { viewport: { value: "iphone5", isRotated: false } },
+	beforeEach({ msw }) {
+		msw.use(
+			http.get(approvalsUrl, () =>
+				HttpResponse.json({
+					waiting: [
+						request("80", "acme_wiki__send_quote", {
+							id: "approval-80",
+							status: "pending",
+							approvers: "chat",
+							decidedByName: null,
+							decidedAt: null,
+						}),
+					],
+					answered: [
+						answered("81", "acme_wiki__send_quote", {
+							status: "denied",
+							decidedByName: "Sam",
+							decidedAt: "2026-09-18T09:05:00.000Z",
+						}),
+					],
+				} satisfies WorkspaceApprovals),
+			),
+		);
+	},
+	play: async ({ canvas }) => {
+		const card = await canvas.findByRole("article", { name: /Send quote/ });
+		await expect(within(card).getByText("Acme wiki")).toBeVisible();
+		const resolved = within(canvas.getByRole("list", { name: "Resolved" }));
+		await expect(resolved.getByText("Acme wiki")).toBeVisible();
+		resolved.getByText("Acme wiki").scrollIntoView({ block: "center" });
+		await expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth);
 	},
 });

@@ -1,7 +1,7 @@
 import type { ToolCallPart } from "@sugabots/contracts";
 import { describe, expect, it } from "vitest";
 import type { MarkedConnector } from "@/lib/connectors.ts";
-import { describeStep, toolLineText } from "./tool-steps.ts";
+import { describeNote, describeStep, describeToolSource, toolLineText } from "./tool-steps.ts";
 
 let nextId = 0;
 
@@ -40,6 +40,23 @@ const waiting = {
 		decidedAt: null,
 	},
 };
+
+it.each(["pending", "denied"] as const)(
+	"identifies a %s Sugabots-supplied connector tool by its connector",
+	(status) => {
+		const upload = call("file_service__upload_file", {
+			...waiting,
+			input: { file: "file-1" },
+			approval: { ...waiting.approval, status },
+		});
+		const connector = { name: "Acme Documents" };
+		expect(describeToolSource(upload, connector)).toBe("Acme Documents");
+		expect(describeStep(upload, new Map([["file-1", "Report.pdf"]]), connector)).toMatchObject({
+			action: "Upload file in Acme Documents",
+			subject: { text: "Report.pdf" },
+		});
+	},
+);
 
 describe("a reply's tool line", () => {
 	it("names each tool source once, and how long they took together", () => {
@@ -94,6 +111,71 @@ describe("a reply's tool line", () => {
 				markedConnectors,
 			),
 		).toBe("Used Sentry, Linear denied");
+	});
+
+	it("names a connector call blocked by Deny without claiming it ran", () => {
+		const denied = call("wiki__wipe", {
+			status: "failed",
+			output: { _tag: "ApprovalRefused", isRetryable: false },
+			error: "This wasn't allowed, so it didn't run",
+		});
+		const connector = { name: "Acme Wiki" };
+		expect(describeStep(denied, new Map(), connector)).toEqual({
+			action: "Wipe in Acme Wiki",
+			subject: undefined,
+		});
+		expect(describeNote(denied)).toEqual({ text: denied.error, failed: true });
+		expect(toolLineText([denied], new Map([["wiki", connector]]))).toBe("Acme Wiki denied");
+	});
+
+	it.each([
+		["ApprovalRefused", "This wasn't allowed, so it didn't run"],
+		[
+			"ApprovalRefused",
+			"The tool wasn't run because the connector is off or its tool is set to Deny.",
+		],
+		["ApprovalRefused", "The tool wasn't run: its approval no longer applies."],
+		["ActionForbidden", "You aren't allowed to do that here."],
+		["ResourceHidden", "There's no such connector, or you can't see it"],
+		["BotCannotReach", "This bot can't reach that connector, though you can."],
+	])("shows a later %s refusal without attributing it to the member (%s)", (_tag, error) => {
+		const refused = call("wiki__wipe", {
+			status: "failed",
+			error,
+			output: { _tag, userMessage: error, isRetryable: false },
+			approval: { ...waiting.approval, status: "allowed", decidedByName: "Sam" },
+		});
+		expect(describeNote(refused)).toEqual({ text: error, failed: true });
+		expect(toolLineText([refused], new Map([["wiki", { name: "Acme Wiki" }]]))).toBe(
+			"Acme Wiki denied",
+		);
+		expect(describeStep(refused, new Map(), { name: "Acme Wiki" }).action).toBe(
+			"Wipe in Acme Wiki",
+		);
+	});
+
+	it("names a member only for their denied decision", () => {
+		expect(
+			describeNote(
+				call("wiki__wipe", {
+					approval: { ...waiting.approval, status: "denied", decidedByName: "Sam" },
+				}),
+			),
+		).toEqual({ text: "Denied by Sam", failed: true });
+	});
+
+	it("keeps an uncertain write distinct from a refusal before dispatch", () => {
+		const error = "Check the service before trying again.";
+		const uncertain = call("wiki__wipe", {
+			status: "failed",
+			error,
+			output: { _tag: "ExternalChangeUncertain", userMessage: error, isRetryable: false },
+			approval: { ...waiting.approval, status: "allowed", decidedByName: "Sam" },
+		});
+		expect(describeNote(uncertain)).toEqual({ text: error, failed: true });
+		expect(toolLineText([uncertain], new Map([["wiki", { name: "Acme Wiki" }]]))).toBe(
+			"Used Acme Wiki for 2s",
+		);
 	});
 
 	it("says what is still running", () => {

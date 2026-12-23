@@ -47,6 +47,11 @@ changes its own instructions only in its own chats, and only once you approve.
 - **Restricted bots** from earlier versions keep their existing audience.
   Managers must choose a replacement for project work before resuming it.
 
+Connector tools follow their [Allow, Ask and Deny settings](/docs/tools-and-approvals#tools-from-connectors)
+for Shared and Personal bots. Personal bots still ask before running computer
+commands, using the browser or managing the workspace. Webhook and GitHub
+runs have additional [approval rules](/docs/automations).
+
 ## What a bot has
 
 | Part | What it is |
@@ -108,8 +113,9 @@ for, and what's waiting on you, such as unread mentions,
 approvals and failing automations. Ask it what needs you, or how something in
 Sugabots works. It points you to the right bot, and starts a chat with it for
 you when you agree. It can also make a project, join one, add a bot to a
-project or pin a bot for you: each waits for your approval before it happens, as
-any change a personal bot makes does. It's an ordinary personal bot, so you can
+project or pin a bot for you: each waits for your approval before it happens.
+Connector tools follow **Allow**, **Ask** and **Deny**, and private file edits
+need no extra access prompt. It's an ordinary personal bot, so you can
 rename it, change its instructions, model and tools, or delete it.
 
 ## Remove a bot

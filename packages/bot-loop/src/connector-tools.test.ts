@@ -181,7 +181,14 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				expect(next).toEqual({ _tag: "Finished" });
 				if (role === "viewer") {
 					expect(execute).not.toHaveBeenCalled();
-					expect(await callsOf(ran.turnId)).toMatchObject([{ status: "failed" }]);
+					expect(await callsOf(ran.turnId)).toMatchObject([
+						{
+							status: "failed",
+							approvalStatus: "allowed",
+							decidedById: adminId,
+							output: { _tag: "ActionForbidden", isRetryable: false },
+						},
+					]);
 					return;
 				}
 				expect(execute).toHaveBeenCalledOnce();
@@ -196,6 +203,36 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				});
 			},
 		);
+
+		it("keeps the member's Allow when a live proof refuses the call before dispatch", async () => {
+			const execute = vi.fn(async () => ({ removed: true }));
+			const { model } = calling(CALL_TOOL, { tool: "wiki__wipe", arguments: {} });
+			const ran = await loop.runTurn(chatId, { model, connectorTools: wiki("ask", execute) });
+			const [parked] = await callsOf(ran.turnId);
+			if (!parked) throw new Error("No call parked");
+			await chatsAs(adminId).decide({ toolCallId: parked.id, decision: "allow_once" });
+			afterCommit = async () => {
+				const [current] = await callsOf(ran.turnId);
+				if (current?.status !== "running") return;
+				afterCommit = undefined;
+				await onDatabase((db) =>
+					db
+						.update(connector)
+						.set({ toolAccess: { wipe: "off" } })
+						.where(eq(connector.id, connectorId)),
+				);
+			};
+			await resumeAt(ran, 1);
+			expect(execute).not.toHaveBeenCalled();
+			expect(await callsOf(ran.turnId)).toMatchObject([
+				{
+					status: "failed",
+					approvalStatus: "allowed",
+					decidedById: adminId,
+					output: { _tag: "ApprovalRefused", isRetryable: false },
+				},
+			]);
+		});
 
 		it.each([
 			"connector deleted",
@@ -258,7 +295,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 
 			const switchedOff = change !== "connector deleted" && change !== "configuration changed";
 			const error = switchedOff
-				? "This approval was closed because the connector or its tool is now off."
+				? "This approval was closed because the connector is off or its tool is set to Deny."
 				: "This approval was closed because the connector or its tool settings changed.";
 			await expect(
 				chatsAs(adminId).decide({ toolCallId: parked.id, decision: "allow_once" }),
@@ -373,6 +410,24 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				readLookupTool,
 			};
 		};
+
+		it("records a refusal when the refreshed connector tool requires a new argument", async () => {
+			const { ran, parked, allow, run, changeDefinition } = await parkWikiCall();
+			await allow();
+			changeDefinition().required = ["reason"];
+
+			expect(await resumeAt(ran, 1)).toEqual({ _tag: "Finished" });
+			expect(run).not.toHaveBeenCalled();
+			expect(await callsOf(ran.turnId)).toMatchObject([
+				{
+					id: parked.id,
+					approvalStatus: "allowed",
+					status: "failed",
+					output: { _tag: "ApprovalRefused" },
+					error: expect.stringContaining("tool changed"),
+				},
+			]);
+		});
 
 		it("runs an allowed connector call while the server changes its informational metadata", async () => {
 			const { ran, parked, allow, run } = await parkWikiCall({ volatileMetadata: true });
@@ -806,6 +861,10 @@ describe.skipIf(!process.env.DATABASE_URL)(
 					tool: "wiki__wipe",
 					status: "failed",
 					approvalStatus: null,
+				});
+				expect(refused?.output).toMatchObject({
+					_tag: access === "off" ? "ApprovalRefused" : "ResourceHidden",
+					isRetryable: false,
 				});
 				expect(JSON.stringify(requests[1]?.continuationMessages)).toContain(refused?.error);
 			},

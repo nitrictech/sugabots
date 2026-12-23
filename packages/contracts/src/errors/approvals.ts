@@ -73,7 +73,7 @@ export class ToolApprovalConflict
 			case "connectorChanged":
 				return userText`This approval was closed because the connector or its tool settings changed.`;
 			case "connectorOff":
-				return userText`This approval was closed because the connector or its tool is now off.`;
+				return userText`This approval was closed because the connector is off or its tool is set to Deny.`;
 			case "fileDeleted":
 				return userText`This approval was closed because the file was deleted.`;
 			case "projectCannotBeJoined":

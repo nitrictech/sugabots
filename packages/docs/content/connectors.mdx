@@ -86,8 +86,8 @@ request, refuses a request that sets that header itself, and replaces the
 secret with `[credential]` wherever the API sends it back. A bot can't send it
 to another address.
 
-The tools start with `get` on **Allowed**, `delete` on **Off**, and the others on
-**Ask first**. Set `post` to **Allowed** for bots that should send without waiting for
+The tools start with `get` on **Allow**, `delete` on **Deny**, and the others on
+**Ask**. Set `post` to **Allow** for bots that should send without waiting for
 a member, such as from an [automation](/docs/automations).
 
 **Test connector** checks the address against the
@@ -119,7 +119,7 @@ Tools are named after the connector, like `linear__list_issues`, so bots can
 tell connectors apart.
 
 If a server can't be reached, its tools are left out of that turn and the bot
-carries on without them. A connector with every tool off isn't contacted at
+carries on without them. A connector with every tool set to **Deny** isn't contacted at
 all.
 
 <Careful title="Disconnecting">
