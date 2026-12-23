@@ -115,6 +115,7 @@ bun run build           # build all packages
 bun run format          # apply Biome formatting fixes
 bun run build:app       # web assets and the three production Worker bundles
 bun run test:workerd    # exercise that build on standalone workerd
+bun run test:load --members 4 --workspaces 2 --chats 8 --disconnect # measure local chat and SDK replay
 bun run measure:workerd # measure SQLite reads, writes and storage on a local example
 bun run measure:workerd --parallel 8 # eight simultaneous chats in one workspace
 bun run measure:workerd --parallel 8 --workspaces 8 # one chat per workspace
@@ -129,7 +130,8 @@ adding or moving an operation's endpoint, write it again with
 `bun run test --project contracts -u` and review its diff.
 
 The [Cloudflare guide](cloudflare/README.md) covers deployment, limits and
-recovery. The new SQLite schema is for fresh installations. Before changing
+recovery. The [staging guide](cloudflare/staging.md) covers private hosted
+tests and the load fixture. The new SQLite schema is for fresh installations. Before changing
 a released schema, bump the version, add a transactional upgrade, and test a
 restore with the pinned runtime. An incompatible version fails at startup.
 
