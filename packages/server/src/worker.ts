@@ -9,15 +9,10 @@ import type {
 	WebSocket as WorkerSocket,
 } from "@cloudflare/workers-types";
 import type { WorkspaceDetails, Workspace as WorkspaceView } from "@sugabots/contracts";
-import { SessionAuthentication } from "@sugabots/core/authentication/session";
-import { query } from "@sugabots/core/database/database";
 import type { Audience } from "@sugabots/core/database/events/audience";
 import type { ExportRenderer } from "@sugabots/core/files/exports/renderer";
-import { ServerSettings } from "@sugabots/core/server-settings/server-settings";
-import { Clock, Context, Effect } from "effect";
-import { Cookies } from "effect/http";
+import { Clock, Effect } from "effect";
 import type { open } from "./application.ts";
-import { Authentication } from "./auth/authentication.ts";
 import { Directory } from "./partition/directory.ts";
 import {
 	type Admission,
@@ -56,24 +51,6 @@ export interface Bindings {
 
 const minimumDelayMs = 250;
 const pruneDelayMs = 1_000;
-
-async function readSession({ context, run }: Awaited<ReturnType<typeof open>>, headers: Headers) {
-	const authentication = Context.get(context, Authentication.Service);
-	const sessions = Context.get(context, SessionAuthentication.Service);
-	const identified = headers.has("cookie")
-		? await run(authentication.identify(headers))
-		: undefined;
-	const principal = await run(
-		sessions.authenticate(headers).pipe(
-			Effect.provideService(SessionAuthentication.Cookies, {
-				read: () =>
-					Effect.succeed(identified && { session: identified.session, userId: identified.user.id }),
-			}),
-			Effect.catchTag("SessionInvalid", () => Effect.succeed(undefined)),
-		),
-	);
-	return { principal, identified };
-}
 
 abstract class Application<
 	Partition extends Directory | WorkspaceState,
@@ -239,7 +216,7 @@ abstract class Application<
 	}
 
 	override async fetch(request: WorkerRequest): Promise<WorkerResponse> {
-		const { handler, sockets, upgrade, bus } = await this.application;
+		const { handler, sockets, upgrade, bus, readSession } = await this.application;
 		this.#started ??= this.#start();
 		await this.#started;
 		const input = request as unknown as Request;
@@ -268,7 +245,7 @@ abstract class Application<
 		) {
 			const response = await handler(input);
 			if (!response.ok) return response as unknown as WorkerResponse;
-			const { principal } = await readSession(await this.application, input.headers);
+			const { principal } = await readSession(input.headers);
 			const expires = principal && this.expires(principal.userId, principal.session);
 			if (!principal || !expires) {
 				await response.body?.cancel();
@@ -328,13 +305,10 @@ export class Server extends Application<Directory> {
 		| { workspaceId: string; admission?: Admission; cookies?: string[]; lifetimeMs?: number }
 		| { refused: 401 | 403 | 404; origin?: string }
 	> {
-		const { context } = await this.application;
+		const { readSession, trustedOrigins } = await this.application;
 		const sql = this.ctx.storage.sql;
 		const origin =
-			request.origin &&
-			Context.get(context, ServerSettings.Service).trustedOrigins.includes(request.origin)
-				? request.origin
-				: undefined;
+			request.origin && trustedOrigins.includes(request.origin) ? request.origin : undefined;
 		if (request.webSocket && !origin) return { refused: 403 };
 		// Only sealed pages and authenticated webhook deliveries use this path.
 		if (!request.credentials) {
@@ -346,7 +320,7 @@ export class Server extends Application<Directory> {
 		const headers = new Headers();
 		if (cookie) headers.set("cookie", cookie);
 		if (authorization) headers.set("authorization", authorization);
-		const { principal, identified } = await readSession(await this.application, headers);
+		const { principal, cookies } = await readSession(headers);
 		if (!principal) return { refused: 401, origin };
 		const workspaceId = resolveWorkspace(sql, address);
 		if (!workspaceId) return { refused: 404, origin };
@@ -373,7 +347,7 @@ export class Server extends Application<Directory> {
 			workspaceId,
 			admission: { session: principal.session, profile },
 			lifetimeMs,
-			cookies: identified ? Cookies.toSetCookieHeaders(identified.refreshedCookies) : [],
+			cookies,
 		};
 	}
 
@@ -471,8 +445,7 @@ export class Workspace extends Application<WorkspaceState> {
 	}
 
 	async mayStillBeTold(memberId: string, audience: Audience.Group): Promise<boolean> {
-		const { mayStillBeTold } = await import("@sugabots/core/notifications/recipients");
-		return (await this.application).run(query((db) => mayStillBeTold(db, memberId, audience)));
+		return (await this.application).mayStillBeTold(memberId, audience);
 	}
 
 	invited(email: string): boolean {
