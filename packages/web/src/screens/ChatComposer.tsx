@@ -296,7 +296,7 @@ export function ChatComposer({
 		if ((replyingTo || addressing) && event.key === "Escape" && !event.nativeEvent.isComposing) {
 			event.preventDefault();
 			replyingTo?.onCancel();
-			if (addressing) addressed.onClearInherited();
+			addressed?.onClearInherited();
 			return;
 		}
 		if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;

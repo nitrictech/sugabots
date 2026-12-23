@@ -5,6 +5,7 @@ import {
 	type ListedRun,
 	type Message,
 	type ProjectChat,
+	streamEvent,
 } from "@sugabots/contracts";
 import { BadRequest, Conflict } from "@sugabots/contracts/http";
 import { listedChat, type TestConnector, testMember } from "@sugabots/contracts/testing";
@@ -15,6 +16,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	apiAnswers,
 	bots,
+	controlledEventStream,
 	linear,
 	mount,
 	onWideScreen,
@@ -279,6 +281,41 @@ describe("a project's chat", () => {
 		fireEvent.click(within(file).getByRole("button", { name: "Close" }));
 		await waitFor(() => expect(document.title).toBe("Pricing review - Suga Workspace"));
 		expect(document.head.querySelectorAll("title")).toHaveLength(1);
+	});
+
+	it("lists a member once their first message arrives, and a bot once its reply says something", async () => {
+		const updates = controlledEventStream();
+		client.events.chat.mockReturnValue(updates.stream);
+		mount(`/suga/projects/${project.slug}/${chatId}`);
+		await waitFor(() => expect(client.events.chat).toHaveBeenCalledWith(chatId));
+		fireEvent.click(await screen.findByRole("button", { name: "Details" }));
+		const panel = within(await screen.findByRole("complementary", { name: "Details" }));
+		await panel.findByText(lead.name);
+
+		const reply: Message = {
+			...result,
+			id: "0199a3a0-0000-7000-8000-0000000003f8",
+			author: otherParticipant,
+			status: "writing",
+			parts: [],
+			content: "",
+		};
+		const question = { ...result, id: "0199a3a0-0000-7000-8000-0000000003f9", author: robin };
+		updates.emit(streamEvent("message.created", { chatId, message: reply }));
+		updates.emit(streamEvent("message.created", { chatId, message: question }));
+		await panel.findByText(robin.name);
+		expect(panel.queryByText(other.name)).toBeNull();
+
+		updates.emit(
+			streamEvent("message.delta", {
+				chatId,
+				messageId: reply.id,
+				offset: 0,
+				text: "Checking.",
+				execution: 1,
+			}),
+		);
+		await panel.findByText(other.name);
 	});
 
 	it("shows the project's computer, which its default bot works on whether or not it has one of its own", async () => {

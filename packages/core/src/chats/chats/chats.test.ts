@@ -1435,7 +1435,12 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 			(await chats.get(chat.id)).participants.map(({ kind, id }) => ({ kind, id }));
 		const reply = { id: crypto.randomUUID(), chatId: chat.id, authorBotId: recipientBotId };
 		await onDatabase((db) =>
-			db.insert(message).values({ ...reply, status: "writing", parts: [], content: "" }),
+			db.insert(message).values({
+				...reply,
+				status: "writing",
+				parts: [{ type: "text", text: " \n" }],
+				content: " \n",
+			}),
 		);
 		expect(await participants()).toEqual([{ kind: "member", id: memberId }]);
 

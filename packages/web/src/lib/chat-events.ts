@@ -20,7 +20,12 @@ import { useEffect, useRef, useState } from "react";
 import { v4 as uuidv4 } from "uuid";
 import { client } from "@/api.ts";
 import { refreshAfterBotChange } from "@/lib/bots.ts";
-import { findCachedMessage, refreshAfterChatChange, updateCachedMessage } from "@/lib/chats.ts";
+import {
+	findCachedMessage,
+	refreshAfterChatChange,
+	updateCachedMessage,
+	withAuthorOf,
+} from "@/lib/chats.ts";
 import { refreshFilesAfter } from "@/lib/files.ts";
 import { changeReactions } from "@/lib/reactions.ts";
 import { useSession } from "@/lib/session.ts";
@@ -247,15 +252,9 @@ export function useWorkspaceEvents(): void {
 }
 
 function upsertChatMessage(details: ChatDetails, incoming: Message): ChatDetails {
-	const { author } = incoming;
-	// A reply is announced before it says anything; its turn's end fetches the chat again.
-	const joins =
-		author.kind !== "automation_trigger" &&
-		incoming.status === "complete" &&
-		!details.participants.some(({ id }) => id === author.id);
 	return {
 		...details,
-		participants: joins ? [...details.participants, author] : details.participants,
+		participants: withAuthorOf(incoming, details.participants),
 		messages: mergeChatMessages(details.messages, [incoming]),
 	};
 }

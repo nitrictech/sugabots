@@ -407,7 +407,7 @@ export const recentParticipantsOf = (chatId: SQLWrapper) =>
 /**
  * The authors of a chat's messages matching `postedWhere`. An automation's
  * trigger is not somebody, so its messages are not counted, nor is a reply
- * that has nothing in it yet.
+ * that has not finished and says nothing.
  */
 const authorsOf = (
 	chatId: SQLWrapper,
@@ -431,7 +431,7 @@ const authorsOf = (
 		left join ${bot} on ${bot.id} = ${message.authorBotId}
 		where ${message.chatId} = ${chatId}
 			and (${message.authorMemberId} is not null or ${message.authorBotId} is not null)
-			and (${message.status} = 'complete' or ${message.parts} <> '[]'::jsonb)
+			and (${message.status} = 'complete' or ${message.content} ~ '[^[:space:]]')
 			and ${postedWhere}
 		group by ${user.id}, ${bot.id}
 	) as author

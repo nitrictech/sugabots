@@ -15,6 +15,7 @@ import {
 	type Message,
 	type MessageReplyTo,
 	type NewMessage,
+	type Participant,
 	type Project,
 	type Run,
 } from "@sugabots/contracts";
@@ -489,6 +490,19 @@ export function findCachedMessage(
 }
 
 /**
+ * `participants` with the author of `message`, once it has posted: a reply
+ * that has not finished counts only when it says something, as the server
+ * counts it.
+ */
+export function withAuthorOf(message: Message, participants: Participant[]): Participant[] {
+	const { author, status, content } = message;
+	if (author.kind === "automation_trigger" || participants.some(({ id }) => id === author.id)) {
+		return participants;
+	}
+	return status === "complete" || content.trim() !== "" ? [...participants, author] : participants;
+}
+
+/**
  * Applies `update` to the message wherever the cache holds it: its chat's
  * details, and the chat's loaded pages. A change made to only one of them is
  * lost for a message the other holds alone, or shown only until the one
@@ -501,9 +515,16 @@ export function updateCachedMessage(
 ): void {
 	const updateIfSame = (current: Message) =>
 		current.id === message.id ? update(current) : current;
-	queries.setQueryData<ChatDetails>(chatQuery(message.chatId).queryKey, (details) =>
-		details ? { ...details, messages: details.messages.map(updateIfSame) } : details,
-	);
+	queries.setQueryData<ChatDetails>(chatQuery(message.chatId).queryKey, (details) => {
+		if (!details) return details;
+		const messages = details.messages.map(updateIfSame);
+		const updated = messages.find(({ id }) => id === message.id);
+		return {
+			...details,
+			messages,
+			participants: updated ? withAuthorOf(updated, details.participants) : details.participants,
+		};
+	});
 	queries.setQueriesData<InfiniteData<ChatMessagesPage | undefined>>(
 		{ queryKey: chatMessagesKey(message.chatId) },
 		(timeline) =>

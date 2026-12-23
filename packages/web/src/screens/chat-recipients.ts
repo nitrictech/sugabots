@@ -60,7 +60,7 @@ export interface ChatRecipients {
 	answering: BotParticipant[];
 	/** Takes `bot` off, wherever it came from: named in the draft, or addressed by the last message. */
 	remove: (bot: BotParticipant) => void;
-	/** Takes off every bot the last message went to. */
+	/** Takes off every bot the last message went to, even while a reply to a bot leaves them out. */
 	clearAddressed: () => void;
 }
 
@@ -138,7 +138,7 @@ export function useChatRecipients({
 			setDraft((current) => withoutMention(current, bot.handle));
 			takeOff([bot.id]);
 		},
-		clearAddressed: () => takeOff(addressed.map((bot) => bot.id)),
+		clearAddressed: () => takeOff(inherited.map((bot) => bot.id)),
 	};
 }
 

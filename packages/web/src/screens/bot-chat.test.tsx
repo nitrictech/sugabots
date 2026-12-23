@@ -429,24 +429,6 @@ describe("a bot's chat", () => {
 		posting.answer(Effect.succeed(saved));
 	});
 
-	it("lists a member as taking part once their first message arrives", async () => {
-		const updates = controlledEventStream();
-		client.events.chat.mockReturnValue(updates.stream);
-		mount(chatPage);
-		await screen.findByRole("log", { name: "Chat messages" });
-		await waitFor(() => expect(client.events.chat).toHaveBeenCalledWith(chat.id));
-		expect(screen.queryByRole("button", { name: /members taking part/ })).toBeNull();
-
-		const message: Message = {
-			...mainMessage,
-			id: "0199a3a0-0000-7000-8000-0000000000fb",
-			author: robin,
-		};
-		updates.emit(streamEvent("message.created", { chatId: chat.id, message }));
-
-		await screen.findByRole("button", { name: "2 members taking part in this chat" });
-	});
-
 	it("puts the draft back after a lost response and reuses the retry key", async () => {
 		client.api.chats.messages.mockImplementation(() =>
 			Effect.succeed({ items: [{ kind: "message", message: mainMessage }], nextCursor: null }),

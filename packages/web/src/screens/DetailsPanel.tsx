@@ -213,7 +213,7 @@ export function ProjectDetails({
 	);
 }
 
-/** Everyone in the chat, each bot and each member, the viewer named as you. */
+/** Everyone who has posted in the chat, each bot and each member, the viewer named as you. */
 function Members({
 	participants,
 	signedIn,
