@@ -53,6 +53,7 @@ function isOfferedIn(
 		case "chatBounds":
 			return principal._tag === "BotForAsker" && setting.reason !== "automation";
 		case "ownChats":
+		case "directChats":
 			return (
 				principal._tag === "BotForAsker" &&
 				setting.chat.kind === "project_chat" &&

@@ -1,5 +1,6 @@
 export * as Chats from "./chats.ts";
 
+import { createHash } from "node:crypto";
 import {
 	type AutomationFeed,
 	type BotStartedChat,
@@ -7,13 +8,14 @@ import {
 	type Message,
 	type ProjectChat,
 	type StartedChat,
+	type WrittenFilePart,
 } from "@sugabots/contracts";
 import type {
 	BotHasNoModel,
 	ReplyTargetNotFound,
 	UnsentAttachmentsNotFound,
 } from "@sugabots/contracts/errors/chats";
-import { MessageRetryKeyConflict } from "@sugabots/contracts/errors/chats";
+import { BotLacksAccess, MessageRetryKeyConflict } from "@sugabots/contracts/errors/chats";
 import type { DeckHtmlUnreadable } from "@sugabots/contracts/errors/files";
 import {
 	type ActionForbidden,
@@ -21,7 +23,8 @@ import {
 	type BotCannotReach,
 	ResourceHidden,
 } from "@sugabots/contracts/errors/proofs";
-import { and, eq, isNotNull, isNull, notExists, or } from "drizzle-orm";
+import type { InputOf } from "@sugabots/contracts/operations";
+import { and, asc, eq, isNotNull, isNull, notExists, or } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 import { query, serviceOperations, transaction } from "../../database/database.ts";
 import {
@@ -30,11 +33,13 @@ import {
 	chatFile,
 	file,
 	fileEditRequest,
+	message,
 	OPENABLE_CHAT_KINDS,
 	type PlacedChatRow,
 	placedChat,
 	project,
 } from "../../database/schema.ts";
+import { Files } from "../../files/files.ts";
 import { LiveDocuments } from "../../files/live-documents/live-documents.ts";
 import { Ids } from "../../ids/ids.ts";
 import type { Approved } from "../../proofs/approved.ts";
@@ -93,14 +98,16 @@ export interface Interface {
 	 * started in its default project. Refused when a bot given the floor has
 	 * no model. Starting it again with the same message returns the chat it
 	 * started. The first message claims the member's uploads in this project.
+	 * A `reviewed` request must ask the bot it requires, and gives the project its copies.
 	 */
 	readonly startProjectChat: <P, J>(
 		signedIn: SignedInUser<P>,
 		reach: ReachesProject<P, J>,
 		first: { retryKey: string; content: string; attachments?: readonly string[] },
+		reviewed?: ReviewedRequest,
 	) => Effect.Effect<
 		StartedChat,
-		BotHasNoModel | MessageRetryKeyConflict | UnsentAttachmentsNotFound
+		BotHasNoModel | BotLacksAccess | MessageRetryKeyConflict | UnsentAttachmentsNotFound
 	>;
 	/** Renames the project's chat `reach` is about to `name`. Any other chat is hidden from this. */
 	readonly renameChat: <P, C>(
@@ -185,6 +192,24 @@ export interface Interface {
 	) => Effect.Effect<void, ResourceHidden>;
 }
 
+export interface ReviewedRequest
+	extends Pick<InputOf<"chats.startProjectChat">, "requires" | "fileCopies"> {
+	readonly copies: readonly Files.PreparedCopy[];
+}
+
+/** The message's retry key, which stands for the rest of its request too: `first.retryKey` for an ordinary message. */
+const messageKeyOf = (retryKey: string, reviewed: ReviewedRequest | undefined) => {
+	if (!reviewed) return retryKey;
+	const { requires, fileCopies } = reviewed;
+	return (
+		createHash("sha256")
+			.update(JSON.stringify([retryKey, requires, fileCopies]))
+			.digest("hex")
+			// A version 8 UUID, whose other bits are the application's own.
+			.replace(/^(.{8})(.{4})(.{3})(.{3})(.{12}).*/, "$1-$2-8$3-8$4-$5")
+	);
+};
+
 export class Service extends Context.Service<Service, Interface>()("@sugabots/core/Chats") {
 	declare readonly [Tier]: "process";
 }
@@ -253,6 +278,7 @@ export const make = Effect.gen(function* () {
 			content: string;
 			attachments?: readonly string[];
 			replyTo?: string;
+			writtenFiles?: readonly WrittenFilePart[];
 			edit?: { file: CanEditFile<P, F>; botId: string; instruction: string };
 		},
 	) =>
@@ -264,6 +290,7 @@ export const make = Effect.gen(function* () {
 				content: input.content,
 				replyTo: input.replyTo,
 				attachments: input.attachments ?? [],
+				writtenFiles: input.writtenFiles,
 			});
 			const edit = input.edit;
 			if (posted._tag === "AlreadyPosted") {
@@ -379,7 +406,7 @@ export const make = Effect.gen(function* () {
 				),
 			),
 
-		startProjectChat: (signedIn, reach, first) =>
+		startProjectChat: (signedIn, reach, first, reviewed) =>
 			operation(
 				"startProjectChat",
 				transaction(
@@ -408,14 +435,37 @@ export const make = Effect.gen(function* () {
 							first.retryKey,
 							titleFrom,
 						);
-						const message = yield* postIn(chat, signedIn.userId, undefined, first).pipe(
+						const messageKey = messageKeyOf(first.retryKey, reviewed);
+						const [opening] = yield* query((db) =>
+							db
+								.select({ retryKey: message.retryKey })
+								.from(message)
+								.where(eq(message.chatId, chat.id))
+								.orderBy(asc(message.createdAt), asc(message.id))
+								.limit(1),
+						);
+						if (opening && opening.retryKey !== messageKey)
+							return yield* new MessageRetryKeyConflict();
+						const posted = yield* postIn(chat, signedIn.userId, undefined, {
+							...first,
+							retryKey: messageKey,
+							writtenFiles: reviewed?.copies.map(({ part }) => part),
+						}).pipe(
 							Effect.catchTags({
 								DeckHtmlUnreadable: Effect.die,
 								ResourceHidden: Effect.die,
 								ReplyTargetNotFound: Effect.die,
 							}),
 						);
-						return { chat: toProjectChat(chat), message };
+						if (reviewed && !opening) {
+							const botId = reviewed.requires?.botId;
+							// The default bot is in every chat, so being in it isn't being asked.
+							if (botId && !(yield* Turns.TurnRequests.holdOpening({ chatId: chat.id, botId })))
+								return yield* new BotLacksAccess();
+							for (const copy of reviewed.copies)
+								yield* Files.recordCopy(copy, { projectId, memberId: signedIn.userId });
+						}
+						return { chat: toProjectChat(chat), message: posted };
 					}),
 				),
 			),

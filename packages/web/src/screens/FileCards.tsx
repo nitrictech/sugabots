@@ -31,7 +31,7 @@ export function FileCards({
 	previews = true,
 }: {
 	parts: readonly MessagePart[];
-	/** The bot that wrote the reply, whom each card names as its maker. */
+	/** The bot or member who wrote the message, whom each card names as its maker. */
 	botName: string;
 	onOpen: (fileId: string) => void;
 	/** Whether each card shows its preview over its line; without, it is only its line. */

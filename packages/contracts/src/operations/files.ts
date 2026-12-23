@@ -239,7 +239,7 @@ export const filesContracts = {
 		}),
 		errors: [...readErrors, LiveDocumentUnreadable],
 		changes: false,
-		http: modelOnly,
+		http: { kind: "offered", method: "GET", path: "/files/:fileId/source" },
 		botLoop: { ...inTurn, tool: FILE_READ_TOOL, personalBotAsks: false },
 	}),
 	"files.write": OperationContract.make("files.write", {

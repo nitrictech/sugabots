@@ -229,6 +229,16 @@ export const writtenFileSchema = Schema.Struct({
 });
 export type WrittenFile = typeof writtenFileSchema.Type;
 
+/** The most files one message copies into its project. */
+export const MAX_FILE_COPIES = 5;
+
+/** A file to copy, as the member reviewed it. */
+export const reviewedFileSchema = Schema.Struct({
+	fileId: uuidSchema,
+	title: Schema.String,
+	revision: Schema.String,
+});
+
 export const FILE_LIST_TOOL = "file_list";
 export const FILE_READ_TOOL = "file_read";
 export const FILE_WRITE_TOOL = "file_write";

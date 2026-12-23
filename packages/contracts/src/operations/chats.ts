@@ -16,6 +16,7 @@ import {
 } from "../chats.ts";
 import {
 	BotHasNoModel,
+	BotLacksAccess,
 	FileTooLarge,
 	MessageNotFinished,
 	MessageRetryKeyConflict,
@@ -25,6 +26,7 @@ import {
 	UnsentAttachmentsNotFound,
 	UploadInterrupted,
 } from "../errors/chats.ts";
+import { LiveDocumentUnreadable, ReviewedFileChanged } from "../errors/files.ts";
 import {
 	ActionForbidden,
 	ApprovalNeeded,
@@ -34,12 +36,16 @@ import {
 	TurnEnded,
 } from "../errors/proofs.ts";
 import { TurnExecutionSuperseded } from "../errors/turns.ts";
+import { MAX_FILE_COPIES, reviewedFileSchema } from "../files.ts";
 import {
+	ASK_IN_PROJECT_TOOL,
 	botStartedChatSchema,
 	messageHasTextOrFile,
 	messageReactionsSchema,
 	messageSchema,
 	newMessageSchema,
+	projectRequestSchema,
+	projectResourceSchema,
 	reactionEmojiSchema,
 	START_CHAT_TOOL,
 } from "../messages.ts";
@@ -122,11 +128,28 @@ export const chatsContracts = {
 	"chats.startProjectChat": OperationContract.make("chats.startProjectChat", {
 		description:
 			"Start a project chat with a first message. Mention a project bot to ask it, or the default bot answers by default. A message mentioning only members may get no reply. A bot's own chat starts in its default project.",
-		input: Schema.Struct({ projectId: uuidOrStringSchema, ...firstChatMessageSchema.fields }).check(
-			messageHasTextOrFile,
-		),
+		input: Schema.Struct({
+			projectId: uuidOrStringSchema,
+			...firstChatMessageSchema.fields,
+			/** What the bot that answers must be able to use there, or the chat isn't started. */
+			requires: Schema.optional(
+				Schema.Struct({ botId: uuidSchema, resource: projectResourceSchema }),
+			),
+			/** Files the member reviewed, which the project gets its own copies of. */
+			fileCopies: Schema.optional(
+				Schema.Array(reviewedFileSchema).check(Schema.isMaxLength(MAX_FILE_COPIES)),
+			),
+		}).check(messageHasTextOrFile),
 		output: startedChatSchema,
-		errors: [...refusals, BotHasNoModel, MessageRetryKeyConflict, UnsentAttachmentsNotFound],
+		errors: [
+			...refusals,
+			BotHasNoModel,
+			BotLacksAccess,
+			MessageRetryKeyConflict,
+			UnsentAttachmentsNotFound,
+			ReviewedFileChanged,
+			LiveDocumentUnreadable,
+		],
 		changes: true,
 		http: { kind: "offered", method: "POST", path: "/projects/:projectId/chats", status: 201 },
 		botLoop: {
@@ -162,6 +185,22 @@ export const chatsContracts = {
 			offeredIn: "chatBounds",
 			approval: { kind: "always", approvers: "turn" },
 			personalBotAsks: true,
+		},
+	}),
+	"chats.proposeProjectRequest": OperationContract.make("chats.proposeProjectRequest", {
+		description:
+			"Offer the member a private draft to send to a project, when their question needs a live lookup or a command that only a project's connector or computer can do, or when they want to share text or files from here with a project. Answer from what you can read here first. This sends nothing: the member sees which of their projects have a bot that can help, edits the draft and sends it themselves, and the reply appears in the project. Tell them to review the draft below your reply, and don't say it was sent.",
+		input: projectRequestSchema,
+		output: Schema.Void,
+		errors: [...reachRefusals, ...approvalAndFenceRefusals],
+		changes: false,
+		http: { kind: "heldBack", reason: "A bot suggests the draft in a turn for its asker." },
+		botLoop: {
+			kind: "offered",
+			tool: ASK_IN_PROJECT_TOOL,
+			offeredIn: "directChats",
+			approval: { kind: "never" },
+			personalBotAsks: false,
 		},
 	}),
 	"chats.renameChat": OperationContract.make("chats.renameChat", {

@@ -541,6 +541,14 @@ function ChatMessage({
 			{queuedNote && <RowNote className="text-muted-foreground">Queued</RowNote>}
 		</>
 	);
+	const fileCards = onOpenFile && (
+		<FileCards
+			parts={message.parts}
+			botName={messageAuthorName(author)}
+			onOpen={onOpenFile}
+			previews={previews}
+		/>
+	);
 	const fileList = files.length > 0 && (
 		<MessageFiles files={files} fileUrl={sending ? notServedYet : buildFileUrl} />
 	);
@@ -630,14 +638,7 @@ function ChatMessage({
 									/>
 								</div>
 							)}
-						{onOpenFile && (
-							<FileCards
-								parts={message.parts}
-								botName={bot.name}
-								onOpen={onOpenFile}
-								previews={previews}
-							/>
-						)}
+						{fileCards}
 						{sideLines}
 					</div>
 					<MessageToolbar
@@ -711,6 +712,7 @@ function ChatMessage({
 							)}
 						</div>
 						{fileList}
+						{fileCards}
 						{sideLines}
 						<MessageToolbar side={side} message={message} reacting={reacting} picking={picking}>
 							{actions}

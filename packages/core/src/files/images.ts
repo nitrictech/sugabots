@@ -20,7 +20,12 @@ import {
 	FileImagesFull,
 } from "@sugabots/contracts/errors/files";
 import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
-import { type FileImageIds, fileImageAddress, fileImageIds } from "@sugabots/contracts/http";
+import {
+	type FileImageIds,
+	fileImageAddress,
+	fileImageAt,
+	fileImageIds,
+} from "@sugabots/contracts/http";
 import type { editImageAttachmentSchema } from "@sugabots/contracts/operations/files";
 import { eq } from "drizzle-orm";
 import { Context, Effect, Layer, Schema, Stream } from "effect";
@@ -223,6 +228,28 @@ export const make = Effect.gen(function* () {
 export const layerNoDeps = processLayer(Layer.effect(Service, make));
 
 export const layer = layerNoDeps.pipe(Layer.provide(ChatFileStore.layer));
+
+/** Copies the images whose addresses `content` holds to the file `copyId`, and returns it naming the copies. */
+export const copyImages = (
+	blobs: BlobStore.Interface,
+	content: string,
+	fileId: string,
+	copyId: string,
+) =>
+	Effect.gen(function* () {
+		let copied = content;
+		const addresses = new RegExp(`/api/files/${fileId}/images/[0-9a-f]{64}`, "g");
+		for (const address of new Set(content.match(addresses))) {
+			const source = fileImageAt(address);
+			if (!source) continue;
+			const copy: FileImageIds = { ...source, fileId: copyId };
+			yield* Effect.flatMap(blobs.get(imageKey(source)), ({ stream, contentType }) =>
+				blobs.put(imageKey(copy), { stream, contentType }),
+			).pipe(Effect.catchTag("BlobNotFound", () => Effect.void));
+			copied = copied.replaceAll(address, fileImageAddress(copy));
+		}
+		return copied;
+	}).pipe(Effect.orDie);
 
 type ImageToKeep =
 	| { readonly type: RasterImageType; readonly bytes: Uint8Array }

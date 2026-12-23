@@ -16,6 +16,18 @@ export class FileStale
 	}
 }
 
+/** A file to copy isn't as the member reviewed it, so nothing was copied. */
+export class ReviewedFileChanged
+	extends Schema.TaggedError<ReviewedFileChanged>()("ReviewedFileChanged", {})
+	implements DomainError
+{
+	readonly isRetryable = false;
+	override readonly [ErrorReporter.severity] = "Info" as const;
+	get userMessage() {
+		return userText`A file changed since you reviewed it, so nothing was sent. Review it again`;
+	}
+}
+
 export class FileExportBusy
 	extends Schema.TaggedError<FileExportBusy>()("FileExportBusy", {})
 	implements DomainError

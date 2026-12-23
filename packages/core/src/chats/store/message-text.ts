@@ -105,7 +105,7 @@ export function describeAttachment(
 }
 
 /**
- * A file an automation run's posted result shows, as one bracketed line: the
+ * A file an automation run's result or a member's request shows, as one bracketed line: the
  * file itself is kept apart from the message, where it may have changed since.
  */
 export function describeWrittenFile(file: WrittenFilePart): string {

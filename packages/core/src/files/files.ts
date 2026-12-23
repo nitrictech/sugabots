@@ -13,6 +13,7 @@ import {
 	UNTITLED_FILE_NAMES,
 	type WrittenFile,
 	type WrittenFileKind,
+	type WrittenFilePart,
 } from "@sugabots/contracts";
 import { deckFromHtml, htmlOfDeck, readDeckHtml } from "@sugabots/contracts/deck-html";
 import type { ChatFileNotFound } from "@sugabots/contracts/errors/chat-reads";
@@ -28,6 +29,7 @@ import {
 	InvalidFileWrite,
 	type LiveDocumentUnreadable,
 	PageImagesRefused,
+	ReviewedFileChanged,
 	type SuggestionBlocked,
 } from "@sugabots/contracts/errors/files";
 import {
@@ -90,7 +92,7 @@ import type { ReachesProject } from "../proofs/reaches-project.ts";
 import type { SignedInUser } from "../proofs/signed-in-user.ts";
 import { reachNarrowed } from "../streams/reach-changes.ts";
 import { processLayer, Tier } from "../tiers.ts";
-import { FileImages } from "./images.ts";
+import { copyImages, FileImages } from "./images.ts";
 import {
 	addsMalformedSlideImage,
 	readHtml,
@@ -160,6 +162,14 @@ export interface Interface {
 		reach: ReachesFile<P, F>,
 		approved: Approved<P, X, [F], "files.readWritten">,
 	) => Effect.Effect<WrittenFile & { revision: string }, ResourceHidden | LiveDocumentUnreadable>;
+	/**
+	 * Stores what the member reviewed of the file as the content of a new one,
+	 * which `recordCopy` makes. Content never recorded is deleted later.
+	 */
+	readonly prepareCopy: <P, F>(
+		reach: ReachesFile<P, F>,
+		reviewed: { title: string; revision: string },
+	) => Effect.Effect<PreparedCopy, ResourceHidden | LiveDocumentUnreadable | ReviewedFileChanged>;
 	/** Writes the new file `approved.input` describes. */
 	readonly create: <P, C, X>(
 		canChange: CanChangeChat<P, C>,
@@ -358,6 +368,19 @@ export const make = Effect.gen(function* () {
 			);
 		});
 
+	const readCurrent = <P, F>(reach: ReachesFile<P, F>) =>
+		Effect.gen(function* () {
+			const found = yield* writtenFileIn(reach);
+			const version = yield* versionRow(found.file.id, found.file.currentVersion);
+			if (!version) return yield* new ResourceHidden({ resource: "file" });
+			const liveText = isEditedLive(found.file) ? yield* live.textForBots(reach) : undefined;
+			const content = liveText ?? (yield* versionContent(blobs, found.file.id, version.id));
+			return {
+				...toWrittenFile(found, version, version.author, content),
+				revision: contentRevision(content),
+			};
+		});
+
 	return Service.of({
 		createInProject: (reach, member, kind) =>
 			operation(
@@ -447,18 +470,31 @@ export const make = Effect.gen(function* () {
 		listWritten: (reach, _approved) =>
 			operation("listWritten", listedWrittenFilesWhere(eq(file.projectId, reach.project.id))),
 
-		readWritten: (reach, _approved) =>
+		readWritten: (reach, _approved) => operation("readWritten", readCurrent(reach)),
+
+		prepareCopy: (reach, reviewed) =>
 			operation(
-				"readWritten",
+				"prepareCopy",
 				Effect.gen(function* () {
-					const found = yield* writtenFileIn(reach);
-					const version = yield* versionRow(found.file.id, found.file.currentVersion);
-					if (!version) return yield* new ResourceHidden({ resource: "file" });
-					const liveText = isEditedLive(found.file) ? yield* live.textForBots(reach) : undefined;
-					const content = liveText ?? (yield* versionContent(blobs, found.file.id, version.id));
+					const { id, kind, title, content, revision, outsideRun } = yield* readCurrent(reach);
+					if (title !== reviewed.title || revision !== reviewed.revision)
+						return yield* new ReviewedFileChanged();
+					const fileId = yield* ids.next;
+					const versionId = yield* ids.next;
+					const contentType = CONTENT_TYPES[kind];
+					// The whole folder, so its images are deleted with its text.
+					const staged = yield* BlobDeletions.stage(BlobStore.key("files", fileId));
+					const text = yield* copyImages(blobs, content, id, fileId);
+					const { size } = yield* blobs
+						.put(versionKey(fileId, versionId), {
+							stream: Stream.succeed(new TextEncoder().encode(text)),
+							contentType,
+						})
+						.pipe(Effect.orDie);
 					return {
-						...toWrittenFile(found, version, version.author, content),
-						revision: contentRevision(content),
+						part: { type: "written_file" as const, fileId, kind, title, version: 1 },
+						outsideRun,
+						stored: { versionId, contentType, size, staged },
 					};
 				}),
 			),
@@ -526,6 +562,33 @@ export const layerNoDeps = processLayer(Layer.effect(Service, make));
  * process (see `operations/layer.ts`).
  */
 export const layer = layerNoDeps.pipe(Layer.provide([LiveDocuments.layer, FileImages.layer]));
+
+export interface PreparedCopy {
+	/** The copy as the message sharing it shows it. */
+	readonly part: WrittenFilePart;
+	readonly outsideRun: WrittenFile["outsideRun"];
+	readonly stored: StoredContent;
+}
+
+/** Makes `copy` a file of the project's by the member, in the caller's transaction. */
+export const recordCopy = (
+	{ part, outsideRun, stored }: PreparedCopy,
+	by: { projectId: string; memberId: string },
+) =>
+	Effect.andThen(
+		query((db) =>
+			db.insert(file).values({
+				id: part.fileId,
+				projectId: by.projectId,
+				createdByMemberId: by.memberId,
+				kind: part.kind,
+				title: part.title,
+				currentVersion: part.version,
+				outsideRun,
+			}),
+		),
+		insertVersion(part.fileId, part.version, stored, by),
+	);
 
 /** The new file a `files.write` call without a file id describes, or what it lacks. */
 export const newWrittenFile = (

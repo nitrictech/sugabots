@@ -1,3 +1,4 @@
+import { ASK_IN_PROJECT_TOOL } from "@sugabots/contracts";
 import {
 	ActionForbidden,
 	ApprovalRefused,
@@ -18,7 +19,14 @@ import { operationsForTests } from "@sugabots/core/operations/testing";
 import { eq } from "drizzle-orm";
 import { Context, Stream } from "effect";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { botLoopOnPostgres, callsOf, failedCall, scriptedSteps, toolResultFor } from "./testing.ts";
+import {
+	botLoopOnPostgres,
+	calling,
+	callsOf,
+	failedCall,
+	scriptedSteps,
+	toolResultFor,
+} from "./testing.ts";
 
 /**
  * The chat tools through the bot loop on Postgres: what a turn may change or
@@ -53,6 +61,21 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's chat tools, against Postgre
 		);
 		return stored?.resolvedAt;
 	};
+
+	it("offers a draft for a project in a direct chat, and not in a project's", async () => {
+		const input = { message: "What's our balance?", needs: { kind: "computer" } };
+		const ran = await loop.runTurn(chatId, calling(ASK_IN_PROJECT_TOOL, input));
+		expect(await callsOf(ran.turnId)).toMatchObject([{ status: "completed", input }]);
+
+		const { chat } = await chatsAs(adminId).startProjectChat({
+			projectId: await seedProject(workspaceId, { leadBotId: botId, members: [adminId] }),
+			retryKey: crypto.randomUUID(),
+			message: input.message,
+		});
+		const { model, requests } = calling(ASK_IN_PROJECT_TOOL, input);
+		await loop.runTurn(chat.id, { model });
+		expect(requests[0]?.tools).not.toHaveProperty(ASK_IN_PROJECT_TOOL);
+	});
 
 	const resolveFromTurn = (target: string) =>
 		scriptedSteps(

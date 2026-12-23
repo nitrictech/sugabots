@@ -52,6 +52,18 @@ export class BotHasNoModel
 	}
 }
 
+/** The bot chosen to answer a reviewed request can't use what it needs, so nothing was sent. */
+export class BotLacksAccess
+	extends Schema.TaggedError<BotLacksAccess>()("BotLacksAccess", {})
+	implements DomainError
+{
+	readonly isRetryable = false;
+	override readonly [ErrorReporter.severity] = "Info" as const;
+	get userMessage() {
+		return userText`The bot doesn't have the access this request needs, so nothing was sent`;
+	}
+}
+
 /**
  * A file to send is not one of the author's unsent attachments, such as one cleared
  * for waiting too long. A domain error, so a client can tell it apart by its
