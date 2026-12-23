@@ -968,7 +968,7 @@ describe.skipIf(!process.env.DATABASE_URL)("subscription access at the provider"
 			Effect.provide(ModelProviderStore.Service, ModelProviderStore.layer),
 		);
 		const workspaceId = await seedWorkspace();
-		const subscriber = await seedMember(workspaceId, "admin");
+		const subscriber = await seedMember(workspaceId, "editor");
 		const provider = await runOnPostgres(
 			store.create(workspaceId, {
 				createdById: subscriber,

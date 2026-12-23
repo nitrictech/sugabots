@@ -315,10 +315,6 @@ describe.skipIf(!process.env.DATABASE_URL)("model providers, against Postgres", 
 		if (!modelId) throw new Error("Model missing");
 		await owner.updateModel({ ...target, modelId, changes: { enabled: true } });
 		const workspace = { workspace: workspaceId };
-		expect(await owner.listEnabledModels(workspace)).toMatchObject({
-			models: [{ modelId: "personal-model", directChatsOnly: true }],
-			defaultModel: null,
-		});
 		const shared = await owner.createBot({ ...workspace, name: "Fig", model: "personal-model" });
 		await owner.completeSetup({ workspaceId, botId: shared.id });
 		expect(await store.defaultModel(workspaceId)).toBeUndefined();
@@ -333,12 +329,24 @@ describe.skipIf(!process.env.DATABASE_URL)("model providers, against Postgres", 
 			owner.setDefaultModel({ ...workspace, model: "personal-model" }),
 		).rejects.toMatchObject({ _tag: "ModelNotEnabled" });
 
+		// Losing access to workspace settings does not take away the member’s own sign-in.
+		await onDatabase((db) =>
+			db
+				.update(membership)
+				.set({ role: "editor" })
+				.where(and(eq(membership.workspaceId, workspaceId), eq(membership.userId, memberId))),
+		);
+		await expect(owner.list(workspace)).rejects.toBeInstanceOf(ActionForbidden);
+		expect(await owner.listEnabledModels(workspace)).toMatchObject({
+			models: [{ modelId: "personal-model", directChatsOnly: true }],
+			defaultModel: null,
+		});
 		// An older sign-in without a known owner does not belong to whoever connected the provider.
 		await onDatabase((db) =>
 			db.update(modelProvider).set({ signedInById: null }).where(eq(modelProvider.id, chatgpt.id)),
 		);
 		expect((await owner.listEnabledModels(workspace)).models).toEqual([]);
-		await expect(owner.discoverModels(target)).rejects.toMatchObject({
+		await expect(other.discoverModels(target)).rejects.toMatchObject({
 			_tag: "DiscoveryCredentialsMissing",
 		});
 	});
