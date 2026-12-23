@@ -217,9 +217,8 @@ describe("a bot's chat", () => {
 	});
 
 	it("with other members taking part in the chat, says the bot may let a draft mentioning just members pass", async () => {
-		const shared = botChatDetails({ messages: [mainMessage] });
 		client.api.chats.get.mockReturnValue(
-			Effect.succeed({ ...shared, participants: [...shared.participants, robin] }),
+			Effect.succeed(botChatDetails({ messages: [mainMessage], participants: [member, robin] })),
 		);
 		mount(chatPage);
 		const composer = await screen.findByLabelText(`Message ${linear.name}`);

@@ -464,6 +464,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's replies, against Postgres",
 				expect(deliveredEvents().map(({ type }) => type)).not.toContain("message.failed");
 				const details = await chatsAs(adminId).get(started.chat.id);
 				expect(details.messages.map(({ author }) => author.kind)).toEqual(["member"]);
+				expect(details.participants).toMatchObject([{ kind: "member", id: adminId }]);
 				expect(details.messages[0]?.reactions).toEqual([
 					expect.objectContaining({ emoji: "👀", bots: [expect.objectContaining({ id: botId })] }),
 				]);
@@ -471,7 +472,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's replies, against Postgres",
 		);
 
 		it("posts the reply as usual when the bot chooses to answer, having been told it may stay silent", async () => {
-			const started = await optionalTurnOn("@sam can you look at this?");
+			const started = await optionalTurnOn("Can you draft this for @sam?");
 			const { model, requests } = scriptedSteps({ text: ["I can."] });
 
 			const ran = await loop.runTurn(started.chat.id, { model });
@@ -480,6 +481,10 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's replies, against Postgres",
 				status: "complete",
 				content: "I can.",
 			});
+			expect((await chatsAs(adminId).get(started.chat.id)).participants).toMatchObject([
+				{ kind: "member", id: adminId },
+				{ kind: "bot", id: botId },
+			]);
 			expect(JSON.stringify(requests)).toContain(
 				"To stay silent, make no tool calls and write nothing.",
 			);

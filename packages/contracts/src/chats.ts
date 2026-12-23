@@ -102,7 +102,7 @@ const listedChatSchema = Schema.Struct({
 	chat: projectChatSchema,
 	/** When its newest message was written; null until one is. */
 	lastMessageAt: Schema.NullOr(isoTimestampSchema),
-	/** Who has written in it lately, most recently active first, as its own details list them. */
+	/** Who has written in it lately, most recently active first. */
 	participants: Schema.Array(participantSchema),
 	/** How many messages it holds, members' and the bot's alike. */
 	messageCount: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),

@@ -48,6 +48,7 @@ import { ChatEvent } from "../events.ts";
 import {
 	type ParticipantRow,
 	reactionColumns,
+	replyHasText,
 	toMessage,
 	toReactions,
 } from "../store/participants.ts";
@@ -611,7 +612,7 @@ export const make = Effect.gen(function* () {
 			if (!row) return yield* Effect.fail(yield* fenceRefusal(runsTurn));
 			const [reply] = yield* query((db) =>
 				db
-					.select({ messageId: message.id })
+					.select({ messageId: message.id, hasText: replyHasText })
 					.from(message)
 					.where(eq(message.turnId, turnId))
 					.limit(1),
@@ -632,6 +633,7 @@ export const make = Effect.gen(function* () {
 				id: row.id,
 				state: stateOf(row),
 				reply: replyTurn,
+				hadText: reply.hasText,
 				checkpoint,
 				execution: row.execution,
 			};
@@ -639,16 +641,23 @@ export const make = Effect.gen(function* () {
 
 	/** Writes the reply's text and parts, and its status when it ends. */
 	const writeReply = (
-		reply: Pick<ReplyTurn, "messageId">,
+		{ reply, hadText }: { reply: ReplyTurn; hadText: boolean },
 		draft: ReplyDraft,
 		status?: "complete" | "failed" | "cancelled",
 	) =>
-		query((db) =>
-			db
-				.update(message)
-				.set({ content: draft.content, parts: replyParts(draft), ...(status ? { status } : {}) })
-				.where(eq(message.id, reply.messageId)),
-		);
+		Effect.gen(function* () {
+			yield* query((db) =>
+				db
+					.update(message)
+					.set({ content: draft.content, parts: replyParts(draft), ...(status ? { status } : {}) })
+					.where(eq(message.id, reply.messageId)),
+			);
+			// The first words can add the bot to both lists. A retry can erase them.
+			if (!status && hadText !== (draft.content.trim() !== "")) {
+				const { workspaceId, chatId } = reply;
+				yield* emit([ChatEvent.ProjectChatChanged({ workspaceId, chatId })]);
+			}
+		});
 
 	/**
 	 * Stops the run the caller locked short, keeping the reply written so far,
@@ -664,7 +673,7 @@ export const make = Effect.gen(function* () {
 			if (decided._tag !== "Next") return;
 			const { reply } = locked;
 			const draft = draftOf(locked.checkpoint);
-			yield* writeReply(reply, draft, "cancelled");
+			yield* writeReply(locked, draft, "cancelled");
 			const finishedAt = yield* write(locked.id, decided.state);
 			const request = locked.state.endRequested;
 			yield* toolCalls.abandonUnfinished([locked.id], {
@@ -972,7 +981,7 @@ export const make = Effect.gen(function* () {
 							? { ...earlier, reply, replyBeforeUnfinishedStep: undefined }
 							: earlier;
 						if (resumesWriting) {
-							yield* writeReply(locked.reply, reply);
+							yield* writeReply(locked, reply);
 							yield* emit([
 								ChatEvent.ReplyExecutionStarted({
 									chatId: locked.reply.chatId,
@@ -1046,7 +1055,7 @@ export const make = Effect.gen(function* () {
 							reply: draft,
 							replyBeforeUnfinishedStep: earlier.replyBeforeUnfinishedStep ?? earlier.reply,
 						});
-						yield* writeReply(locked.reply, draft);
+						yield* writeReply(locked, draft);
 					}),
 				),
 			),
@@ -1057,7 +1066,7 @@ export const make = Effect.gen(function* () {
 				transaction(
 					Effect.gen(function* () {
 						const locked = yield* lockRunningTurn(runsTurn);
-						yield* writeReply(locked.reply, draft);
+						yield* writeReply(locked, draft);
 					}),
 				),
 			),
@@ -1094,7 +1103,7 @@ export const make = Effect.gen(function* () {
 							answered: recorded.last || recorded.calls.length === 0,
 						};
 						yield* writeCheckpoint(locked.id, checkpoint);
-						yield* writeReply(locked.reply, recorded.reply);
+						yield* writeReply(locked, recorded.reply);
 					}),
 				),
 			),
@@ -1133,7 +1142,7 @@ export const make = Effect.gen(function* () {
 							toolCalls: [...earlier.reply.toolCalls, { id: toolCallId, atOffset }],
 						};
 						yield* writeCheckpoint(locked.id, { ...earlier, reply });
-						yield* writeReply(locked.reply, reply);
+						yield* writeReply(locked, reply);
 						return atOffset;
 					}),
 				),
@@ -1236,7 +1245,7 @@ export const make = Effect.gen(function* () {
 							},
 							placed,
 						);
-						yield* writeReply(locked.reply, reply);
+						yield* writeReply(locked, reply);
 						yield* emit([
 							ChatEvent.TurnSuspended({
 								chatId: locked.reply.chatId,
@@ -1319,7 +1328,7 @@ export const make = Effect.gen(function* () {
 						const { reply } = locked;
 						const draft = draftOf(locked.checkpoint);
 						if (completion.handsOnUnreadSteers) yield* handOnUnreadSteers(locked.id);
-						yield* writeReply(reply, draft, "complete");
+						yield* writeReply(locked, draft, "complete");
 						const finishedAt = yield* write(
 							locked.id,
 							decided.state,
@@ -1367,7 +1376,7 @@ export const make = Effect.gen(function* () {
 							willRetry && retryAfterMillis !== undefined
 								? DateTime.toDateUtc(DateTime.addDuration(now, Duration.millis(retryAfterMillis)))
 								: null;
-						yield* writeReply(reply, draftOf(locked.checkpoint), "failed");
+						yield* writeReply(locked, draftOf(locked.checkpoint), "failed");
 						yield* write(
 							locked.id,
 							decided.state,

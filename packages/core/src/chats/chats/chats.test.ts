@@ -1374,27 +1374,24 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 		}
 	});
 
-	it("starts a chat in a project members made with its lead in it, though the first message asks another bot", async () => {
-		await onDatabase((db) =>
-			db.update(project).set({ leadBotId: recipientBotId }).where(eq(project.id, projectId)),
-		);
-		const [host] = await onDatabase((db) =>
-			db.select({ handle: bot.handle }).from(bot).where(eq(bot.id, botId)),
-		);
-		// Asking another bot, so the lead is not brought in by being asked.
-		const started = await chats.startProjectChat({
+	it("keeps a bot with only an empty reply off the participant list", async () => {
+		const { chat } = await chats.startProjectChat({
 			projectId,
 			retryKey: crypto.randomUUID(),
-			message: `@${host?.handle} can you look?`,
+			message: "@chat-admin can you look?",
 		});
-
-		const details = await asMember(call, memberId).get(started.chat.id);
-		expect(details.participants.map(({ kind, id }) => ({ kind, id }))).toEqual(
-			expect.arrayContaining([
-				{ kind: "member", id: memberId },
-				{ kind: "bot", id: recipientBotId },
-			]),
+		await onDatabase((db) =>
+			db.insert(message).values({
+				chatId: chat.id,
+				authorBotId: recipientBotId,
+				status: "writing",
+				parts: [{ type: "text", text: " \n" }],
+				content: " \n",
+			}),
 		);
+		expect((await chats.get(chat.id)).participants).toMatchObject([
+			{ kind: "member", id: memberId },
+		]);
 	});
 
 	it("lists a project's chat with what the member has not read in it, and counts that in the sidebar", async () => {

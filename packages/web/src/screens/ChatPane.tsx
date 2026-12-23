@@ -1,5 +1,5 @@
-import type { BotParticipant, CurrentUser, Message } from "@sugabots/contracts";
-import { quotedPreview } from "@sugabots/contracts";
+import type { CurrentUser, Message } from "@sugabots/contracts";
+import { botParticipantOf, quotedPreview } from "@sugabots/contracts";
 import { cn } from "cn";
 import { type CSSProperties, type RefObject, useLayoutEffect, useRef, useState } from "react";
 import { deletedBotNotice } from "@/lib/bots.ts";
@@ -120,13 +120,6 @@ export function ChatPane({
 	// Over the chat while there is room beside its column, else a bar above it.
 	// Measured again once the messages are in, as their column is drawn only then.
 	const headerCrowded = useHeaderCrowding(headerBox, messageColumn, messages.isSuccess);
-	const host = bot
-		? details?.participants.find(
-				(participant): participant is BotParticipant =>
-					participant.kind === "bot" && participant.id === bot.id,
-			)
-		: undefined;
-	const chatReady = details !== undefined && (!bot || host !== undefined);
 	// An older page and the live messages at the foot can have years between them.
 	const items =
 		messages.hasPreviousPage || (target && !messages.isSuccess)
@@ -144,7 +137,7 @@ export function ChatPane({
 			openLatest();
 			if (focus) onClearFocus?.();
 		},
-		logReady: chatReady && !coveredByStage,
+		logReady: details !== undefined && !coveredByStage,
 	});
 	const oldestWriting = shownMessages.find(({ status }) => status === "writing");
 	useMarkReadWhileSeen(
@@ -202,7 +195,7 @@ export function ChatPane({
 			onOpenDesktop={openDesktop}
 		/>
 	);
-	if (!chatReady) {
+	if (!details) {
 		const failure = opened.isPending ? undefined : "Couldn't load this chat";
 		return (
 			<div className="flex min-w-0 flex-1 flex-col">
@@ -316,7 +309,7 @@ export function ChatPane({
 							items={items}
 							atLatestPage={!messages.hasPreviousPage}
 							details={details}
-							host={host}
+							host={bot ? botParticipantOf(bot) : undefined}
 							chatId={chatId}
 							signedIn={signedIn}
 							mentionable={mentionable}

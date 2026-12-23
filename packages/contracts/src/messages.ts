@@ -787,6 +787,7 @@ export const chatDetailsSchema = Schema.Struct({
 			pausedAfterFailures: Schema.Boolean,
 		}),
 	),
+	/** The members and bots that have posted in the chat, in the order they first did. */
 	participants: Schema.mutable(Schema.Array(participantSchema)),
 	/**
 	 * The project's bots, whether or not they have spoken. Who a mention can name,

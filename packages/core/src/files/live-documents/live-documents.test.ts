@@ -1613,8 +1613,8 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 			fileEdit: { fileId, instruction: first.instruction },
 			parts: posted.parts,
 		});
-		const recipient = reopened.participants.find(({ id }) => id === by.botId);
-		if (!recipient) throw new Error("The requested bot is missing from the chat");
+		const recipient = reopened.projectBots.find(({ id }) => id === by.botId);
+		if (!recipient) throw new Error("The requested bot is missing from the project");
 		const reply = await registry.call(who, "chats.send", {
 			...started,
 			retryKey: randomUUID(),

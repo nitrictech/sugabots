@@ -9,7 +9,7 @@ import type {
 } from "@sugabots/contracts";
 import { handleFromName, messageStatusSchema, quotedPreview } from "@sugabots/contracts";
 import type { UserText } from "@sugabots/errors";
-import { inArray, type SQLWrapper, sql } from "drizzle-orm";
+import { inArray, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { Schema } from "effect";
 import type * as schema from "../../database/schema.ts";
 import { automationFeed, bot, message, projectBot, user } from "../../database/schema.ts";
@@ -391,42 +391,63 @@ export function authorRow(
 const RECENT_MESSAGE_COUNT = 100;
 const RECENT_ACTIVITY_WINDOW = sql`interval '7 days'`;
 
+/** A bot's reply can be empty while the bot decides whether to answer. */
+export const replyHasText = sql<boolean>`${message.content} ~ '[^[:space:]]'`;
+
+/** Everyone who has posted in a chat, in the order they first did, as a scalar subquery of participant rows. */
+export const participantsOf = (chatId: SQLWrapper) =>
+	authorsOf(chatId, { postedWhere: sql`true`, orderBy: sql`author.first_posted_at` });
+
 /**
  * Who has written in a chat lately, most recently active first, as a scalar
  * subquery of participant rows: the authors of its last week of messages, or of
- * its last 100 when that reaches further back. An automation's trigger is not
- * somebody, so its messages are not counted.
+ * its last 100 when that reaches further back.
  */
-export const recentParticipantsOf = (chatId: SQLWrapper) => sql<ParticipantRow[]>`(
+export const recentParticipantsOf = (chatId: SQLWrapper) =>
+	authorsOf(chatId, {
+		postedWhere: sql`${message.createdAt} >= least(
+			coalesce((
+				select latest.created_at from ${message} as latest
+				where latest.chat_id = ${chatId}
+				order by latest.created_at desc, latest.id desc
+				offset ${RECENT_MESSAGE_COUNT - 1} limit 1
+			), '-infinity'::timestamptz),
+			now() - ${RECENT_ACTIVITY_WINDOW}
+		)`,
+		orderBy: sql`author.last_posted_at desc`,
+	});
+
+/**
+ * The authors of a chat's messages matching `postedWhere`. An automation's
+ * trigger is not somebody, so its messages are not counted, nor is a reply
+ * that has not finished and says nothing.
+ */
+const authorsOf = (
+	chatId: SQLWrapper,
+	{ postedWhere, orderBy }: { postedWhere: SQL; orderBy: SQL },
+) => sql<ParticipantRow[]>`(
 	select coalesce(json_agg(json_build_object(
-		'memberId', recent.member_id, 'memberName', recent.member_name, 'memberEmail', recent.member_email,
-		'memberImage', recent.member_image,
-		'botId', recent.bot_id, 'botName', recent.bot_name, 'botHandle', recent.bot_handle,
-		'botColor', recent.bot_color, 'botEyes', recent.bot_eyes,
-		'botShape', recent.bot_shape, 'botDeleted', recent.bot_deleted
-	) order by recent.last_active_at desc), '[]'::json)
+		'memberId', author.member_id, 'memberName', author.member_name, 'memberEmail', author.member_email,
+		'memberImage', author.member_image,
+		'botId', author.bot_id, 'botName', author.bot_name, 'botHandle', author.bot_handle,
+		'botColor', author.bot_color, 'botEyes', author.bot_eyes,
+		'botShape', author.bot_shape, 'botDeleted', author.bot_deleted
+	) order by ${orderBy}), '[]'::json)
 	from (
 		select ${user.id} as member_id, ${user.name} as member_name, ${user.email} as member_email,
 			${user.image} as member_image,
 			${bot.id} as bot_id, ${bot.name} as bot_name, ${bot.handle} as bot_handle,
 			${bot.color} as bot_color, ${bot.eyes} as bot_eyes, ${bot.shape} as bot_shape, ${bot.deleted} as bot_deleted,
-			max(${message.createdAt}) as last_active_at
+			min(${message.createdAt}) as first_posted_at, max(${message.createdAt}) as last_posted_at
 		from ${message}
 		left join ${user} on ${user.id} = ${message.authorMemberId}
 		left join ${bot} on ${bot.id} = ${message.authorBotId}
 		where ${message.chatId} = ${chatId}
 			and (${message.authorMemberId} is not null or ${message.authorBotId} is not null)
-			and ${message.createdAt} >= least(
-				coalesce((
-					select latest.created_at from ${message} as latest
-					where latest.chat_id = ${chatId}
-					order by latest.created_at desc, latest.id desc
-					offset ${RECENT_MESSAGE_COUNT - 1} limit 1
-				), '-infinity'::timestamptz),
-				now() - ${RECENT_ACTIVITY_WINDOW}
-			)
+			and (${message.status} = 'complete' or ${replyHasText})
+			and ${postedWhere}
 		group by ${user.id}, ${bot.id}
-	) as recent
+	) as author
 )`;
 
 /** The condition on `bot` that selects the bots added to the project `projectId`. */

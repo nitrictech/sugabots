@@ -204,7 +204,7 @@ export function ProjectDetails({
 							</ProjectChatActions>
 						)}
 					</header>
-					<Members participants={contents.participants} signedIn={signedIn} />
+					<Participants participants={contents.participants} signedIn={signedIn} />
 					{computer && <Computer owner={{ project }} {...computer} />}
 					<SharedFiles {...contents} />
 				</div>
@@ -213,8 +213,8 @@ export function ProjectDetails({
 	);
 }
 
-/** Everyone in the chat, each bot and each member, the viewer named as you. */
-function Members({
+/** The members and bots that have posted in this chat. */
+function Participants({
 	participants,
 	signedIn,
 }: {
@@ -223,7 +223,7 @@ function Members({
 }) {
 	if (participants.length === 0) return null;
 	return (
-		<PanelSection title="Members">
+		<PanelSection title="Participants">
 			<ul>
 				{participants.map((participant) => (
 					<ParticipantRow key={participant.id} participant={participant} signedIn={signedIn} />

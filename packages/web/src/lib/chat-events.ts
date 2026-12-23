@@ -252,8 +252,14 @@ export function useWorkspaceEvents(): void {
 }
 
 function upsertChatMessage(details: ChatDetails, incoming: Message): ChatDetails {
+	const { author } = incoming;
+	const newParticipant =
+		incoming.status === "complete" &&
+		author.kind !== "automation_trigger" &&
+		!details.participants.some(({ id }) => id === author.id);
 	return {
 		...details,
+		participants: newParticipant ? [...details.participants, author] : details.participants,
 		messages: mergeChatMessages(details.messages, [incoming]),
 	};
 }

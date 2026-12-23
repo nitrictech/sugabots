@@ -33,13 +33,13 @@ import { automationFailing, resultPosted, toRun } from "./automations/execution.
 import { compactionLineTokens } from "./compaction/window.ts";
 import { type CursorPoint, earlierThan, encodeCursor, parseCursor } from "./cursor.ts";
 import {
-	authorRow,
 	botColumns,
 	type MemberIdentity,
 	memberColumns,
 	memberJson,
 	messageFromRelations,
 	messageRelations,
+	participantsOf,
 	replyTurnRelation,
 	toMember,
 	toParticipant,
@@ -173,6 +173,7 @@ const loadChat = Effect.fn("ChatDetailsView.loadChat")(function* (
 		extras: {
 			working: (row) => Turns.busyIn(sql`${row.id}`),
 			queuedSince: (row) => Turns.queuedSince(sql`${row.id}`),
+			participants: (row) => participantsOf(sql`${row.id}`),
 			// Not the project's members: a bot's default project has none, and the
 			// floor reads mentions of everyone who reaches the project.
 			membersReachingProject: (row) =>
@@ -195,11 +196,6 @@ const loadChat = Effect.fn("ChatDetailsView.loadChat")(function* (
 						orderBy: { name: "asc" },
 					},
 				},
-			},
-			participants: {
-				columns: {},
-				orderBy: { createdAt: "asc", id: "asc" },
-				with: { member: memberColumns, bot: botColumns },
 			},
 			reads: {
 				columns: { readThrough: true, updatedAt: true },
@@ -235,9 +231,7 @@ function toChatDetails(row: Chat, approvals: ApprovalPermissions, limit: number)
 			row.automationRun && row.rootChatId
 				? toRun(row.automationRun, row.rootChatId, row.automationRun.posted)
 				: null,
-		participants: row.participants.map(({ member, bot: participant }) =>
-			toParticipant(authorRow(member, participant)),
-		),
+		participants: row.participants.map(toParticipant),
 		projectBots: (row.project?.bots ?? []).map((bot): BotParticipant => ({ kind: "bot", ...bot })),
 		membersReachingProject: row.membersReachingProject.map(toMember),
 		messages: page.map((stored) => messageFromRelations(stored, stored.turn)),

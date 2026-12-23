@@ -167,7 +167,7 @@ export type ChatEvent = Data.TaggedEnum<{
 		readonly briefedBotId: string;
 		readonly briefMessageId: string;
 	};
-	/** Somebody started or renamed the project's chat `chatId`. */
+	/** The project's chat was started or renamed, or its participants changed. */
 	ProjectChatChanged: {
 		readonly workspaceId: string;
 		readonly chatId: string;
