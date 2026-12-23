@@ -22,6 +22,7 @@ import {
 	primaryKey as compositePrimaryKey,
 	foreignKey,
 	index,
+	integer,
 	jsonb,
 	pgTable,
 	text,
@@ -280,6 +281,7 @@ export const projectMember = pgTable(
 		projectId: uuid("project_id").notNull(),
 		memberId: uuid("member_id").notNull(),
 		role: text("role").$type<ProjectRole>().notNull().default("contributor"),
+		pinPosition: integer("pin_position"),
 		createdAt: stamp("created_at"),
 	},
 	(table) => [
@@ -573,6 +575,7 @@ export const pinnedBot = pgTable(
 		workspaceId: uuid("workspace_id").notNull(),
 		memberId: uuid("member_id").notNull(),
 		botId: uuid("bot_id").notNull(),
+		pinPosition: integer("pin_position").notNull().default(0),
 		createdAt: stamp("created_at"),
 	},
 	(table) => [
