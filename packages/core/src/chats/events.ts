@@ -67,17 +67,7 @@ export type ChatEvent = Data.TaggedEnum<{
 		readonly thinking?: Message["thinking"];
 	};
 	/** The turn finished and its reply is complete. */
-	TurnCompleted: {
-		readonly runProjectId?: string;
-		readonly chatId: string;
-		readonly workspaceId: string;
-		readonly turnId: string;
-		readonly botId: string;
-		readonly messageId: string;
-		/** Which execution of the turn ended it, as its reply then is. */
-		readonly execution: number;
-		readonly content: string;
-		readonly finishedAt: Date;
+	TurnCompleted: FinishedReply & {
 		/** The prompt's size, and the window it was read with. */
 		readonly contextTokens: number | undefined;
 		readonly contextCapacity: number;
@@ -118,19 +108,7 @@ export type ChatEvent = Data.TaggedEnum<{
 		readonly willRetry: boolean;
 	};
 	/** The turn was cancelled, or found stopped and ended as cancelled, keeping the reply written so far. */
-	TurnInterrupted: {
-		/** The project of the run whose chat it is in, when the words kept move that run. */
-		readonly runProjectId?: string;
-		readonly chatId: string;
-		readonly workspaceId: string;
-		readonly turnId: string;
-		readonly botId: string;
-		readonly messageId: string;
-		/** Which execution of the turn ended it, as its reply then is. */
-		readonly execution: number;
-		readonly content: string;
-		readonly finishedAt: Date;
-	};
+	TurnInterrupted: FinishedReply;
 	/** A running turn was asked to stop, because its automation run ended. */
 	TurnInterruptRequested: {
 		readonly chatId: string;
@@ -228,6 +206,20 @@ export type ChatEvent = Data.TaggedEnum<{
 }>;
 
 export const ChatEvent = Data.taggedEnum<ChatEvent>();
+
+export interface FinishedReply {
+	/** The project of the run whose chat it is in, when the words kept move that run. */
+	readonly runProjectId?: string;
+	readonly chatId: string;
+	readonly workspaceId: string;
+	readonly turnId: string;
+	readonly botId: string;
+	readonly messageId: string;
+	/** Which execution of the turn ended it, as its reply then is. */
+	readonly execution: number;
+	readonly content: string;
+	readonly finishedAt: Date;
+}
 
 /** A tool call in the reply `messageId`, as it stands after the change. */
 export interface ToolCallChange {

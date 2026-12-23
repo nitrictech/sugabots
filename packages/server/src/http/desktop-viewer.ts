@@ -1,6 +1,5 @@
 import { API_BASE_PATH, desktopViewerEndpoint } from "@sugabots/contracts/http";
 import { computersContracts } from "@sugabots/contracts/operations/computers";
-import { SessionAuthentication } from "@sugabots/core/authentication/session";
 import {
 	answerChallenge,
 	CHALLENGE_BYTES,
@@ -9,13 +8,12 @@ import type { Computers } from "@sugabots/core/computers/computers";
 import { Ids } from "@sugabots/core/ids/ids";
 import { Operations } from "@sugabots/core/operations/registry";
 import { Egress } from "@sugabots/core/providers/network/egress";
-import { ServerSettings } from "@sugabots/core/server-settings/server-settings";
 import { processLayer } from "@sugabots/core/tiers";
 import { type DomainError, userText } from "@sugabots/errors";
 import { Context, Duration, Effect, ErrorReporter, Layer, Schema, Stream } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { Socket } from "effect/socket";
-import { Authentication } from "../auth/authentication.ts";
+import { makeWebSocketAuthentication } from "./websocket-authentication.ts";
 
 /**
  * A bot's desktop in a chat, live: a WebSocket the web app's noVNC
@@ -36,12 +34,10 @@ export const desktopViewerRoutes = Layer.effectDiscard(
 	Effect.gen(function* () {
 		const { maxAge } = yield* DesktopViewerTiming;
 		const router = yield* HttpRouter.HttpRouter;
-		const authentication = yield* Authentication.Service;
-		const sessions = yield* SessionAuthentication.Service;
+		const authenticate = yield* makeWebSocketAuthentication;
 		const operations = yield* Operations.LongRunning;
 		const ids = yield* Ids.Service;
 		const egress = yield* Egress.Service;
-		const trusted = new Set((yield* ServerSettings.Service).trustedOrigins);
 		const decodeAddress = Schema.decodeSync(computersContracts["computers.viewDesktop"].input);
 
 		yield* router.add(
@@ -49,23 +45,8 @@ export const desktopViewerRoutes = Layer.effectDiscard(
 			`${API_BASE_PATH}${desktopViewerEndpoint.path}`,
 			Effect.gen(function* () {
 				const request = yield* HttpServerRequest.HttpServerRequest;
-				// Any page the browser visits can open a WebSocket here with the
-				// member's cookie, so only the web app's own origin may.
-				if (!request.headers.origin || !trusted.has(request.headers.origin)) {
-					return HttpServerResponse.text("Untrusted origin", { status: 403 });
-				}
-				const headers = new Headers(request.headers);
-				const holder = yield* authentication.identify(headers);
-				const principal = yield* sessions.authenticate(headers).pipe(
-					Effect.provideService(SessionAuthentication.Cookies, {
-						read: () =>
-							Effect.succeed(holder && { session: holder.session, userId: holder.user.id }),
-					}),
-					Effect.option,
-				);
-				if (principal._tag === "None") {
-					return HttpServerResponse.text("Sign in first", { status: 401 });
-				}
+				const session = yield* authenticate(request);
+				if (session.refusal) return session.refusal;
 				const { chatId, botId } = yield* HttpRouter.params;
 				if (!chatId || !botId) return HttpServerResponse.empty({ status: 404 });
 				const call = { kind: "request" as const, request: yield* ids.next };
@@ -73,7 +54,7 @@ export const desktopViewerRoutes = Layer.effectDiscard(
 				return yield* Effect.scoped(
 					Effect.gen(function* () {
 						const viewing = yield* operations["computers.viewDesktop"](
-							principal.value,
+							session.principal,
 							decodeAddress({ chatId, botId }),
 							call,
 						);

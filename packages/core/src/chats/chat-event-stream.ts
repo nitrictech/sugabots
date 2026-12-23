@@ -8,7 +8,7 @@ import { Audience } from "../database/events/audience.ts";
 import type { DomainEvents } from "../database/events/domain-events.ts";
 import type { EventOutbox, PendingEvent } from "../database/events/outbox.ts";
 import { approvalAudience } from "../proofs/approvers.ts";
-import { ChatEvent, type ToolCallChange } from "./events.ts";
+import { ChatEvent, type FinishedReply, type ToolCallChange } from "./events.ts";
 
 /** Publishes, on the emitting transaction, the stream events that show watching clients what happened. */
 export const handler =
@@ -75,13 +75,6 @@ function streamEventsFor(event: ChatEvent): PendingEvent[] {
 				streamEvent("message.files_changed", { chatId, messageId, files: [...files] }),
 			),
 		],
-		BotsJoined: ({ chatId }) => [onChat(chatId, streamEvent("chat.changed", { chatId }))],
-		TurnStarted: ({ chatId, workspaceId, reply }) => [
-			onChat(chatId, streamEvent("turn.started", { chatId })),
-			onChat(chatId, streamEvent("message.created", { chatId, message: reply })),
-			// A list shows a bot working in the chat.
-			listedChatChanged(workspaceId, chatId),
-		],
 		ReplyExecutionStarted: ({ chatId, messageId, execution, content, thinking }) => [
 			onChat(
 				chatId,
@@ -94,28 +87,14 @@ function streamEventsFor(event: ChatEvent): PendingEvent[] {
 				}),
 			),
 		],
-		TurnCompleted: ({
-			chatId,
-			workspaceId,
-			messageId,
-			execution,
-			content,
-			finishedAt,
-			runProjectId,
-		}) => [
-			onChat(
-				chatId,
-				streamEvent("message.completed", {
-					chatId,
-					messageId,
-					execution,
-					content,
-					status: "complete",
-					finishedAt: finishedAt.toISOString(),
-				}),
-			),
-			onChat(chatId, streamEvent("turn.completed", { chatId })),
-			listedChatChanged(workspaceId, chatId, runProjectId),
+		TurnCompleted: (reply) => finishedReply("complete", reply),
+		TurnInterrupted: (reply) => finishedReply("cancelled", reply),
+		BotsJoined: ({ chatId }) => [onChat(chatId, streamEvent("chat.changed", { chatId }))],
+		TurnStarted: ({ chatId, workspaceId, reply }) => [
+			onChat(chatId, streamEvent("turn.started", { chatId })),
+			onChat(chatId, streamEvent("message.created", { chatId, message: reply })),
+			// A list shows a bot working in the chat.
+			listedChatChanged(workspaceId, chatId),
 		],
 		// Refresh the chat after the empty reply is removed.
 		TurnStayedSilent: ({ chatId, workspaceId }) => [
@@ -130,29 +109,6 @@ function streamEventsFor(event: ChatEvent): PendingEvent[] {
 			),
 			// The chat stops working only once nobody runs the turn again.
 			...(willRetry ? [] : [listedChatChanged(workspaceId, chatId)]),
-		],
-		TurnInterrupted: ({
-			chatId,
-			workspaceId,
-			messageId,
-			execution,
-			content,
-			finishedAt,
-			runProjectId,
-		}) => [
-			onChat(
-				chatId,
-				streamEvent("message.completed", {
-					chatId,
-					messageId,
-					execution,
-					content,
-					status: "cancelled",
-					finishedAt: finishedAt.toISOString(),
-				}),
-			),
-			onChat(chatId, streamEvent("turn.completed", { chatId })),
-			listedChatChanged(workspaceId, chatId, runProjectId),
 		],
 		TurnQueued: ({ chatId }) => [onChat(chatId, streamEvent("chat.changed", { chatId }))],
 		TurnInterruptRequested: ({ chatId, turnId }) => [
@@ -199,6 +155,27 @@ function streamEventsFor(event: ChatEvent): PendingEvent[] {
 			nestedChatChanged(workspaceId, rootChatId, chatId),
 		],
 	});
+}
+
+function finishedReply(
+	status: "complete" | "cancelled",
+	{ chatId, workspaceId, messageId, execution, content, finishedAt, runProjectId }: FinishedReply,
+): PendingEvent[] {
+	return [
+		onChat(
+			chatId,
+			streamEvent("message.completed", {
+				chatId,
+				messageId,
+				execution,
+				content,
+				status,
+				finishedAt: finishedAt.toISOString(),
+			}),
+		),
+		onChat(chatId, streamEvent("turn.completed", { chatId })),
+		listedChatChanged(workspaceId, chatId, runProjectId),
+	];
 }
 
 function onChat(chatId: string, event: PendingEvent["event"]): PendingEvent {

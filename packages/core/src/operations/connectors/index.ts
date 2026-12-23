@@ -13,23 +13,25 @@ import { callTool } from "./call-tool.ts";
 import { connectBuiltIn } from "./connect-built-in.ts";
 import { create } from "./create.ts";
 import { get } from "./get.ts";
-import { addRepository } from "./github/add-repository.ts";
 import { delivery } from "./github/delivery.ts";
 import { gitHubAppInstalled } from "./github/github-app-installed.ts";
 import { gitHubAppMade } from "./github/github-app-made.ts";
-import { installUrl } from "./github/install-url.ts";
-import { reachableRepositories } from "./github/reachable-repositories.ts";
-import { removeRepository } from "./github/remove-repository.ts";
 import { repositories } from "./github/repositories.ts";
 import { start } from "./github/start.ts";
 import { list } from "./list.ts";
 import { listProjectBots } from "./list-project-bots.ts";
+import {
+	addRepository,
+	installUrl,
+	reachableRepositories,
+	remove,
+	removeRepository,
+	startOAuth,
+	test,
+} from "./manage-connector.ts";
 import { oauthCallback } from "./oauth-callback.ts";
-import { remove } from "./remove.ts";
 import { searchTools } from "./search-tools.ts";
 import { setOnInProject } from "./set-on-in-project.ts";
-import { startOAuth } from "./start-oauth.ts";
-import { test } from "./test.ts";
 import { testUnsaved } from "./test-unsaved.ts";
 import { update } from "./update.ts";
 
