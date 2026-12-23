@@ -136,7 +136,10 @@ export function WorkspaceShortcut({
 					}
 				>
 					{"bot" in owner ? (
-						<TurnTakingAvatar bot={owner.bot} size={OWNER_MARK_SIZE_PX} faceRef={face} />
+						// SidebarMenuButton sizes every SVG as a 16px icon, including the animated face's layers.
+						<span className="flex size-6 shrink-0 [&_svg]:size-full!">
+							<TurnTakingAvatar bot={owner.bot} size={24} faceRef={face} />
+						</span>
 					) : (
 						<ProjectInitial project={owner.project} size="nav" />
 					)}
@@ -197,9 +200,6 @@ function RowEnd({
 		</span>
 	);
 }
-
-/** The size of a bot's face in a sidebar row, in pixels. */
-const OWNER_MARK_SIZE_PX = 22;
 
 function visibilityLabel(owner: ResourceOwner): "Private" | "Personal" | "Restricted" | undefined {
 	if ("project" in owner) return owner.project.visibility === "private" ? "Private" : undefined;
