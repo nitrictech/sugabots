@@ -1,12 +1,13 @@
 import type { Workspace } from "@sugabots/contracts";
 import { createRoute, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
+import { useWorkspaceEvents } from "@/lib/chat-events.ts";
 import { type Session, useSession } from "@/lib/session.ts";
 import {
 	chooseWorkspace,
 	useDeleteWorkspace,
 	useWorkspace,
-	useWorkspaceStanding,
+	useWorkspacePermissions,
 	useWorkspaces,
 } from "@/lib/workspace.ts";
 import { LoadFailure } from "@/shell/LoadFailure.tsx";
@@ -72,6 +73,7 @@ function ChosenWorkspaceSetup({
 	session: Session;
 	made: Workspace | undefined;
 }) {
+	useWorkspaceEvents();
 	const router = useRouter();
 	const openedFrom = useWorkspace().workspace;
 	const workspaces = useWorkspaces().data;
@@ -83,10 +85,10 @@ function ChosenWorkspaceSetup({
 	);
 	const deleteWorkspace = useDeleteWorkspace();
 	// Setup shows its steps only once the workspace being set up is chosen, so this is its standing.
-	const standing = useWorkspaceStanding();
+	const may = useWorkspacePermissions();
 
 	async function cancel() {
-		if (made?.setUpAt === null && standing.data?.permissions.deleteWorkspace) {
+		if (made?.setUpAt === null && may.deleteWorkspace) {
 			// One that cannot be deleted now stays; leaving still goes ahead.
 			await deleteWorkspace.mutateAsync(made.id).catch(() => undefined);
 		}

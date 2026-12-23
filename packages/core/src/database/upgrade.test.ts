@@ -880,7 +880,7 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 			expect(await read(legacy.members.ana)).toBeInstanceOf(ResourceHidden);
 		});
 
-		it("leaves each member reaching, through the operations, what they reached on main, but for admins seeing personal bots", async () => {
+		it("preserves each member's access and lists only their own Personal bots after upgrade", async () => {
 			const call = await servedOperations({ runOn: upgraded.run });
 			const chats = [
 				...new Set(reachedOnMain.filter(({ kind }) => kind === "chat").map(({ id }) => id)),
@@ -912,7 +912,7 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 					return [id, original.id] as const;
 				}),
 			);
-			const [anasAssistant] = projects.filter(
+			const anasAssistant = projects.find(
 				({ personal_bot_of }) => personal_bot_of === legacy.members.ana,
 			);
 			if (!anasAssistant?.default_of_bot_id)
@@ -935,11 +935,7 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 				})),
 				...reachedOnMain.filter(({ id }) => id !== migrationScale.orphanedCollaboration),
 				{ member: legacy.members.ana, kind: "bot", id: anasAssistant.default_of_bot_id },
-				{ member: legacy.members.sam, kind: "bot", id: anasAssistant.default_of_bot_id },
 				{ member: legacy.members.sam, kind: "bot", id: samsAssistant.default_of_bot_id },
-				{ member: legacy.members.sam, kind: "bot", id: legacy.bots.patsAssistant },
-				{ member: legacy.members.sam, kind: "bot", id: legacy.bots.helper },
-				{ member: legacy.members.sam, kind: "bot", id: legacy.bots.sketch },
 			];
 			const reachedNow: Reached[] = [];
 			for (const member of Object.values(legacy.members)) {
@@ -962,14 +958,7 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 					reachedNow.push({ member, kind: "project", id: project.id });
 				}
 				for (const { id: projectId, default_of_bot_id: botId } of projects) {
-					const reachesProject = botId
-						? botId === notesLead.id ||
-							reachedOnMain.some(
-								(row) => row.member === member && row.kind === "bot" && row.id === botId,
-							) ||
-							(botId === anasAssistant.default_of_bot_id && member === legacy.members.ana) ||
-							(botId === samsAssistant.default_of_bot_id && member === legacy.members.sam)
-						: reached("project", projectId);
+					const reachesProject = botId ? reached("bot", botId) : reached("project", projectId);
 					const automations = await list(
 						call(principal, "automations.list", { projectId }),
 						!reachesProject,

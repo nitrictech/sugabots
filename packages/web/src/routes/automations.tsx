@@ -14,7 +14,6 @@ import {
 	resourcePermissions,
 	resourceProjectId,
 } from "@/lib/resource-owner.tsx";
-import { BotAutomationRestrictions } from "@/screens/BotRestrictions.tsx";
 import { AutomationsPage } from "@/shell/Automations.tsx";
 import { botRoute } from "./bots.tsx";
 import { lazyNamed } from "./lazy-screen.tsx";
@@ -49,9 +48,6 @@ function OwnerAutomations({
 }) {
 	const { automation } = useParams({ strict: false });
 	if (!owner) return null;
-	if ("bot" in owner && !owner.bot.permissions.resources.readHistory) {
-		return <BotAutomationRestrictions bot={owner.bot} />;
-	}
 	return (
 		<AutomationsPage owner={owner} selectedAutomationId={automation} making={making}>
 			{children}

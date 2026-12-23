@@ -1,7 +1,6 @@
 import { HttpResponse, http } from "msw";
 import { expect } from "storybook/test";
 import preview from "#storybook/preview";
-import { storyBots } from "@/shell/story-fixtures.test-support.ts";
 import { appHandlers, StoryApp, storyWorkspace } from "@/story-app.test-support.tsx";
 import { personalBot } from "./BotRestrictions.test-support.ts";
 
@@ -28,17 +27,20 @@ const meta = preview.meta({
 						},
 					]),
 			),
-			...appHandlers({ bots: [...storyBots, personalBot], role: "admin" }),
+			http.get(`${import.meta.env.VITE_API_URL}/workspaces/:workspace/personal-bots`, () =>
+				HttpResponse.json([personalBot]),
+			),
+			...appHandlers({ role: "admin" }),
 		);
 	},
 });
 
-/** PersonalBotConnectors shows which connectors an admin can switch off for someone else's personal bot. */
+/** Only restriction and deletion controls open for another member's Personal bot. */
 export const PersonalBotConnectors = meta.story({
-	render: () => (
-		<StoryApp path={`/${storyWorkspace.slug}/bots/${personalBot.address}/connectors`} />
-	),
-	play: async ({ canvas }) => {
+	render: () => <StoryApp path={`/${storyWorkspace.slug}?settings=personal-bots`} />,
+	play: async ({ canvas, userEvent }) => {
+		await userEvent.click(await canvas.findByRole("link", { name: new RegExp(personalBot.name) }));
+		await expect(await canvas.findByRole("button", { name: "Delete bot" })).toBeEnabled();
 		await expect(
 			await canvas.findByRole("switch", { name: "Turn off Linear", checked: true }),
 		).toBeEnabled();

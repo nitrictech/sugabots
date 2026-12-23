@@ -211,11 +211,11 @@ describe("the Web search settings", () => {
 		await screen.findByText("Search works");
 	});
 
-	it("tells an editor the pane is for administrators", async () => {
+	it("keeps Web search settings closed for a Member", async () => {
 		apiAnswers({ role: "editor" });
 		mount("/suga/settings/search");
 
-		await screen.findByText("Only workspace administrators can manage web search.");
+		await screen.findByRole("heading", { name: "Your settings" });
 		expect(route.get).not.toHaveBeenCalled();
 	});
 });

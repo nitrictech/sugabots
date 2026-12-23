@@ -127,16 +127,19 @@ export const PhoneAccount = meta.story({
 	},
 });
 
-/** An editor reads the same sections, less the ones only an administrator may open. */
-export const AsAnEditor = meta.story({
+/** Only personal preferences and leaving the current workspace are available to a Member. */
+export const AsAMember = meta.story({
 	beforeEach({ msw }) {
 		msw.use(...appHandlers({ role: "editor" }));
 	},
-	render: () => <StoryApp path={settingsAt()} />,
-	play: async ({ canvas }) => {
-		const nav = await canvas.findByRole("navigation", { name: "Settings" });
-		await expect(await within(nav).findByRole("link", { name: /^Members/ })).toBeInTheDocument();
-		await expect(within(nav).queryByRole("link", { name: "Models" })).toBeNull();
+	render: () => <StoryApp path={settingsAt("account")} />,
+	play: async ({ canvas, userEvent }) => {
+		const leave = await canvas.findByRole("button", { name: "Leave workspace" });
+		await expect(canvas.queryByRole("group", { name: "Workspace" })).toBeNull();
+		await userEvent.click(leave);
+		await expect(
+			await screen.findByRole("dialog", { name: `Leave ${storyWorkspace.name}?` }),
+		).toHaveTextContent("somebody inviting you again");
 	},
 });
 

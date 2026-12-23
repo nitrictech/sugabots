@@ -1,4 +1,3 @@
-import type { Bot } from "@sugabots/contracts";
 import { HOST_REQUEST_TOOL } from "@sugabots/contracts";
 import type { FailureOf, InputOf, RequestOperationName } from "@sugabots/contracts/operations";
 import { eq } from "drizzle-orm";
@@ -83,15 +82,14 @@ describe("what the API tells a member agrees with what its operations let them d
 		);
 
 	describe("on a bot, as the bot list tells it", () => {
-		/** The bot as the workspace's bot list shows it to `principal`, if it does. */
-		const listed = async (principal: Principal, botId: string): Promise<Bot | undefined> =>
-			(await call(principal, "bots.list", { workspace: a.workspace })).find(
-				(shown) => shown.id === botId,
-			);
-
-		/** The flags the bot list gives `principal` on `bot` that these cases check. */
-		const told = async (principal: Principal, bot: SeededBot) => {
-			const shown = await listed(principal, bot.id);
+		/** The flags the appropriate bot list gives `principal` on `bot`. */
+		const told = async (
+			principal: Principal,
+			bot: SeededBot,
+			list: "bots.list" | "bots.listForRestriction" = "bots.list",
+		) => {
+			const bots = await call(principal, list, { workspace: a.workspace });
+			const shown = bots.find((row) => row.id === bot.id);
 			if (!shown) return undefined;
 			const { resources } = shown.permissions;
 			return {
@@ -161,7 +159,11 @@ describe("what the API tells a member agrees with what its operations let them d
 			for (const { member, creator, visibility } of cases) {
 				const bot = await seedBot(a.workspace, { createdById: creator, visibility });
 				const principal = await as.member(member);
-				const shown = await told(principal, bot);
+				const shown = await told(
+					principal,
+					bot,
+					visibility === "personal" && member !== creator ? "bots.listForRestriction" : "bots.list",
+				);
 				expect(shown, `${visibility} bot for ${member}`).toEqual(
 					await tried(principal, bot, creator),
 				);
@@ -190,7 +192,7 @@ describe("what the API tells a member agrees with what its operations let them d
 		it("shows an admin another member's Personal Assistant as their personal bot, which they may only restrict", async () => {
 			const admin = await as.member(a.admin);
 			const assistant = await seedBot(a.workspace, { assistantOf: a.erin, visibility: "personal" });
-			const shown = await told(admin, assistant);
+			const shown = await told(admin, assistant, "bots.listForRestriction");
 			expect(shown).toMatchObject({ talk: false, update: false, delete: true });
 			expect(shown).toEqual(await tried(admin, assistant, a.erin));
 		});

@@ -22,6 +22,7 @@ import {
 	triager,
 } from "@/api.test-support.tsx";
 import { client } from "@/client.test-support.ts";
+import { personalBot } from "./BotRestrictions.test-support.ts";
 
 vi.mock("@/api.ts", () => import("@/client.test-support.ts"));
 
@@ -239,62 +240,35 @@ describe("a viewer", () => {
 });
 
 describe("an admin", () => {
-	it("opens another member's personal bot settings from the directory and offers Delete", async () => {
-		apiAnswers({ role: "admin" });
-		rosterAnswers({
-			address: `~${linear.id}`,
-			visibility: "personal",
-			permissions: {
-				update: false,
-				delete: true,
-				talk: false,
-				resources: {
-					openSettings: true,
-					readHistory: false,
-					resolveChats: false,
-					editFiles: false,
-					deleteFiles: false,
-					manageConnectors: false,
-					manageComputer: false,
-					useDesktop: false,
-					manageAutomations: false,
-					pauseAutomations: true,
-					runAutomations: false,
-				},
-			},
-		});
-		mount("/suga/bots");
-
-		const directory = await screen.findByRole("list", { name: "In this workspace" });
-		const settings = within(directory).getByRole("link", { name: new RegExp(`^${linear.name}`) });
-		expect(settings.getAttribute("href")).toBe(`/suga/bots/~${linear.id}/settings`);
-		fireEvent.click(settings);
-
-		await screen.findByRole("button", { name: "Delete bot" });
-		expect(screen.queryByRole("region", { name: "Connectors" })).toBeNull();
-		expect(client.api.connectors.list).not.toHaveBeenCalled();
-	});
-
-	it("says whose each other member's Personal Assistant is, though they share a name", async () => {
-		apiAnswers({ role: "admin" });
-		const othersAssistant = (owner: typeof juno, id: string) => ({
-			...personalAssistant,
-			id,
-			createdBy: { id: owner.id, name: owner.name, email: owner.email, image: null },
-			permissions: { ...personalAssistant.permissions, talk: false, update: false },
-		});
-		client.api.bots.list.mockReturnValue(
-			Effect.succeed([
-				...bots,
-				othersAssistant(juno, "0199a3a0-0000-7000-8000-0000000000c3"),
-				othersAssistant(sam, "0199a3a0-0000-7000-8000-0000000000c4"),
-			]),
+	it("keeps other members' Personal Assistants in Workspace Settings, distinguished by creator", async () => {
+		onWideScreen();
+		const other = {
+			...personalBot,
+			assistant: true,
+			name: personalAssistant.name,
+			createdBy: juno,
+		};
+		client.api.bots.listForRestriction.mockReturnValue(
+			Effect.succeed([other, { ...other, id: linear.id, createdBy: { ...sam, name: juno.name } }]),
 		);
-		mount("/suga/bots");
-
-		const directory = await screen.findByRole("list", { name: "In this workspace" });
-		within(directory).getByText("Juno's Personal Assistant");
-		within(directory).getByText("Sam's Personal Assistant");
+		const { router } = mount("/suga/bots");
+		await screen.findByRole("button", { name: `Unpin ${linear.name}` });
+		expect(client.api.bots.listForRestriction).not.toHaveBeenCalled();
+		await router.navigate({ to: ".", search: { settings: "personal-bots" } });
+		fireEvent.click(await screen.findByRole("link", { name: /juno@example.com/ }));
+		fireEvent.click(await screen.findByRole("button", { name: "Delete bot" }));
+		const dialog = await screen.findByRole("dialog", { name: /juno@example.com/ });
+		fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+		expect(screen.queryByRole("textbox", { name: "Name" })).toBeNull();
+		expect(client.api.chats.projectChats).not.toHaveBeenCalledWith({
+			params: { projectId: other.defaultProjectId },
+		});
+		await router.navigate({
+			to: "/$workspace/bots/$bot/settings",
+			params: { workspace: "suga", bot: other.address },
+		});
+		await screen.findByText("Bot not found");
+		expect(screen.queryByRole("button", { name: "Delete bot" })).toBeNull();
 	});
 
 	it("leads to its Automations page to set them up, saying how many it has", async () => {

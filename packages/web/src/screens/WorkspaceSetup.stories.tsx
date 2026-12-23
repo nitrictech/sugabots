@@ -1,4 +1,5 @@
 import type { CurrentUser } from "@sugabots/contracts";
+import { testWorkspacePermissions } from "@sugabots/contracts/testing";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { HttpResponse, http } from "msw";
 import { type ReactNode, useEffect, useState } from "react";
@@ -80,6 +81,10 @@ function Preview({
 			defaultOptions: { queries: { retry: false, staleTime: Infinity } },
 		});
 		client.setQueryData(["workspaces"], stage === "new" ? [] : [workspace]);
+		client.setQueryData(["workspace-standing", WORKSPACE], {
+			role: "owner",
+			permissions: testWorkspacePermissions("owner"),
+		});
 		client.setQueryData(["projects", WORKSPACE], []);
 		client.setQueryData(["bots", WORKSPACE], [placeholder]);
 		client.setQueryData(["models", WORKSPACE], {

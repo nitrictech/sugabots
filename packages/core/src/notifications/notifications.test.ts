@@ -244,7 +244,7 @@ describe.skipIf(!process.env.DATABASE_URL)("notifications, against Postgres", ()
 				ada: { name: `Ada ${suffix}`, role: "editor" },
 				bob: { name: `Bob ${suffix}`, role: "editor" },
 				cy: { name: `Cy ${suffix}`, role: "editor" },
-				outsider: { name: `Outsider ${suffix}`, role: "editor" },
+				outsider: { name: `Outsider ${suffix}`, role: "admin" },
 			},
 		);
 		members = seeded;

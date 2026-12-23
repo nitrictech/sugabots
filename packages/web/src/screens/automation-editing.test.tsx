@@ -18,6 +18,7 @@ import {
 } from "@/api.test-support.tsx";
 import { client } from "@/client.test-support.ts";
 import { today } from "@/lib/routine-schedule.ts";
+import { personalBot } from "./BotRestrictions.test-support.ts";
 
 vi.mock("@/api.ts", () => import("@/client.test-support.ts"));
 
@@ -1013,24 +1014,7 @@ describe("a bot's automations", () => {
 	});
 
 	it("shows another member's personal bot automation with only an off switch", async () => {
-		client.api.bots.list.mockReturnValue(
-			Effect.succeed(
-				bots.map((bot) => ({
-					...bot,
-					permissions: {
-						...bot.permissions,
-						talk: false,
-						resources: {
-							...bot.permissions.resources,
-							readHistory: false,
-							manageAutomations: false,
-							pauseAutomations: true,
-							runAutomations: false,
-						},
-					},
-				})),
-			),
-		);
+		client.api.bots.listForRestriction.mockReturnValue(Effect.succeed([personalBot]));
 		const { id, name, state } = morningBrief.automation;
 		client.api.automations.list.mockReturnValue(
 			Effect.succeed([{ id, name, state, restricted: true }]),
@@ -1041,7 +1025,7 @@ describe("a bot's automations", () => {
 				secrets: [],
 			}),
 		);
-		mount(automationPage(morningBrief));
+		mount(`/suga/settings/personal-bots/${personalBot.id}`);
 		const off = await screen.findByRole("switch", { name: `Pause ${name}` });
 		expect(off.hasAttribute("data-disabled")).toBe(false);
 		expect(screen.queryByLabelText("Instructions")).toBeNull();
@@ -1052,7 +1036,7 @@ describe("a bot's automations", () => {
 		fireEvent.click(off);
 		await waitFor(() =>
 			expect(client.api.automations.update).toHaveBeenCalledWith({
-				params: { projectId: morningBrief.automation.projectId, automationId: id },
+				params: { projectId: personalBot.defaultProjectId, automationId: id },
 				payload: { changes: { state: "paused" } },
 			}),
 		);

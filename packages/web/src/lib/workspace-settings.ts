@@ -10,13 +10,14 @@ import type { WorkspacePermissions } from "@sugabots/contracts";
  * that permission.
  */
 export const workspaceSettingSections = [
-	{ id: "general", label: "General" },
-	{ id: "members", label: "Members" },
+	{ id: "general", label: "General", needs: "updateWorkspace" },
+	{ id: "members", label: "Members", needs: "manageMembers" },
+	{ id: "personal-bots", label: "Personal bots", needs: "updateWorkspace" },
 	{ id: "providers", label: "Models", needs: "manageProviders" },
 	{ id: "computers", label: "Computers", needs: "manageProviders" },
 	{ id: "search", label: "Web search", needs: "manageProviders" },
 	{ id: "usage", label: "Usage", needs: "manageUsage" },
-] as const satisfies ReadonlyArray<SectionShape>;
+] as const satisfies ReadonlyArray<SectionShape & { needs: keyof WorkspacePermissions }>;
 
 /** Your own settings, under You at the head of the navigation. */
 export const yourSettingSections = [
@@ -27,7 +28,6 @@ export const yourSettingSections = [
 interface SectionShape {
 	id: string;
 	label: string;
-	needs?: keyof WorkspacePermissions;
 }
 
 /** One section of settings, as `?settings=` names it by its id. */

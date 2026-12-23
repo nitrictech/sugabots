@@ -45,6 +45,7 @@ export const client = {
 			acceptInvitation: vi.fn(),
 		},
 		bots: {
+			listForRestriction: vi.fn(),
 			list: vi.fn(),
 			create: vi.fn(),
 			update: vi.fn(),

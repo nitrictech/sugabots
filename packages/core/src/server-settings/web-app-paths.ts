@@ -70,8 +70,6 @@ export const invitationPath = (invitationId: string) =>
 /** Where a referral link opens the web app. */
 export const referralPath = (code: string) => `/join/${encodeURIComponent(code)}`;
 
-export const searchSettingsPath = (workspaceSlug: string) => `/${workspaceSlug}/settings/search`;
-
 export const approvalPath = (workspaceSlug: string, toolCallId: string) =>
 	`/${workspaceSlug}/approvals/${toolCallId}`;
 

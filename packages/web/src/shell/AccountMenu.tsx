@@ -14,7 +14,7 @@ import { useMemo, useState } from "react";
 import { describeEnvironment, useRunningBuild } from "@/lib/help.ts";
 import { settingsLink, settingsSectionLink } from "@/lib/links.ts";
 import { gravatarUrl, memberInitials } from "@/lib/member-avatar.ts";
-import { chooseWorkspace } from "@/lib/workspace.ts";
+import { chooseWorkspace, useWorkspacePermissions } from "@/lib/workspace.ts";
 import { AboutDialog, HelpItems } from "@/shell/HelpMenu.tsx";
 import { Avatar, AvatarFallback, AvatarImage } from "@/ui/primitives/avatar.tsx";
 import { Dialog } from "@/ui/primitives/dialog.tsx";
@@ -66,6 +66,7 @@ export function AccountMenu({
 	onSignOut: () => void;
 }) {
 	const { isMobile } = useSidebar();
+	const may = useWorkspacePermissions();
 	const [menuOpen, setMenuOpen] = useState(false);
 	const [aboutOpen, setAboutOpen] = useState(false);
 	const label = `Account: ${signedIn.name}`;
@@ -93,22 +94,26 @@ export function AccountMenu({
 										<WorkspaceRow workspace={current} />
 									</DropdownMenuSubTrigger>
 									<DropdownMenuContent side="right" align="end" className="w-60">
-										<DropdownMenuItem
-											render={
-												<Link
-													{...settingsLink()}
-													aria-current={settingsOpen ? "page" : undefined}
-												/>
-											}
-										>
-											<Sliders />
-											Workspace settings
-										</DropdownMenuItem>
-										<DropdownMenuItem render={<Link {...settingsSectionLink("members")} />}>
-											<UserPlus />
-											Invite members
-										</DropdownMenuItem>
-										<DropdownMenuSeparator />
+										{may.updateWorkspace && (
+											<>
+												<DropdownMenuItem
+													render={
+														<Link
+															{...settingsLink()}
+															aria-current={settingsOpen ? "page" : undefined}
+														/>
+													}
+												>
+													<Sliders />
+													Workspace settings
+												</DropdownMenuItem>
+												<DropdownMenuItem render={<Link {...settingsSectionLink("members")} />}>
+													<UserPlus />
+													Invite members
+												</DropdownMenuItem>
+												<DropdownMenuSeparator />
+											</>
+										)}
 										{workspaces.map((workspace) =>
 											workspace.id === current.id ? (
 												<DropdownMenuItem key={workspace.id} aria-current="page">

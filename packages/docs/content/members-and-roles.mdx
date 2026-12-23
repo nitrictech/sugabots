@@ -14,7 +14,7 @@ without an invitation. After that, sign-up is closed and new users arrive
 by invitation, unless the server sets
 [`SIGNUP_MODE`](/docs/configuration#access) to `referral` or `open`.
 
-To invite members, go to **Settings → Members** and choose **Invite members**.
+To invite members, go to **Workspace settings → Members** and choose **Invite members**.
 Enter one or more email addresses, separated by commas. Invitees get the
 **Member** role by default. Only the Owner can choose **Admin**, resend an
 Admin invitation or revoke one. Each invitation includes a link to join.
@@ -30,7 +30,7 @@ away.
 ### Referral links
 
 On a server whose `SIGNUP_MODE` is `referral`, everyone has a link that
-lets someone new sign up. In **Settings**, open **General** under **You**, then find
+lets someone new sign up. In **Preferences**, find
 **Share your referral link**. Whoever signs up with it sets up a workspace of
 their own. To join your workspace, they still need an invitation.
 
@@ -40,7 +40,9 @@ stops the old one working.
 ## Roles
 
 A workspace has one **Owner**, who starts as its creator. The Owner can do
-everything an **Admin** can. Both can invite and manage members.
+everything an **Admin** can. Only the Owner and Admins can open **Workspace
+settings**. They can invite and manage members there. In search, the sidebar
+and notifications, they see the same work as anyone with their memberships.
 Only the Owner can appoint, demote or remove an Admin. Anyone with the
 **Member** role can create bots and projects.
 
@@ -63,13 +65,16 @@ settings. Older private bots keep their existing audience.
 Every member can make personal bots. Whatever
 their role, members can manage or delete their own personal bots, start their
 automation runs, and click and type on their desktops. Only the creator can
-talk to a personal bot and read its chats. The workspace's owner and admins
-can see that it exists, turn off its connectors and automations, or delete
-it.
+talk to a personal bot and read its chats. In **Workspace settings → Personal bots**, the Owner and Admins can see other
+members’ Personal bots, turn off their connectors, pause their automations or
+delete them.
 
 ## Leaving and removing
 
-Open a member in **Settings → Members** to change their role or remove them.
+To leave, open **Preferences** from your account menu and choose **Leave
+workspace**. On a phone, open **You**, then tap your name.
+
+Open a member in **Workspace settings → Members** to change their role or remove them.
 If they’re the only Manager of a project or Shared bot, choose a replacement
 for each one when removing them. If you’re leaving voluntarily, appoint
 another Manager before you leave.
@@ -90,7 +95,7 @@ open desktop views stop the next time Sugabots checks access.
 
 ## Handing over ownership
 
-The Owner must hand over ownership before leaving. In **Settings → Members**,
+The Owner must hand over ownership before leaving. In **Workspace settings → Members**,
 open the page of an Admin or someone with the Member role. Under **Ownership**,
 choose to make them the Owner.
 Once you confirm, they become the Owner and you become an Admin at the same time.

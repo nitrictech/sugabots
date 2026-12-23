@@ -14,7 +14,7 @@ import {
 	WORKSPACE_NAME_MAX_LENGTH,
 	type Workspace,
 } from "@sugabots/contracts";
-import { useBlocker, useNavigate } from "@tanstack/react-router";
+import { Navigate, useBlocker, useNavigate } from "@tanstack/react-router";
 import { cn } from "cn";
 import { Schema } from "effect";
 import {
@@ -44,6 +44,7 @@ import {
 	useSendInvitation,
 	useUpdateWorkspace,
 	useWorkspace,
+	useWorkspaceStanding,
 } from "@/lib/workspace.ts";
 import {
 	useChooseFirstModel,
@@ -51,6 +52,7 @@ import {
 	useListFirstProviderModels,
 } from "@/lib/workspace-setup.ts";
 import { BotAvatar } from "@/shell/Bot.tsx";
+import { LoadFailure } from "@/shell/LoadFailure.tsx";
 import { type Avatar, AvatarStep, type Part } from "@/shell/NewBot.tsx";
 import { PageTitle } from "@/shell/PageTitle.tsx";
 import { Splash } from "@/shell/Splash.tsx";
@@ -120,6 +122,7 @@ export function WorkspaceSetup(props: WorkspaceSetupProps) {
 
 function WorkspaceSetupSteps({ session, workspace, onAddress, onCancel }: WorkspaceSetupProps) {
 	const cancelling = useRef(false);
+	const standing = useWorkspaceStanding();
 	const models = useModels(Boolean(workspace));
 	const { bots, isPending: botsPending, error: botsError, refetch } = useBots();
 	const [chosen, setChosen] = useState<Step>();
@@ -152,6 +155,19 @@ function WorkspaceSetupSteps({ session, workspace, onAddress, onCancel }: Worksp
 	const failure = models.error ?? botsError;
 	const index = counted.indexOf(step);
 	const back = index > 0 ? counted[index - 1] : undefined;
+
+	if (workspace) {
+		if (standing.isPending) return <Splash />;
+		if (!standing.data)
+			return (
+				<LoadFailure title="Couldn't start setup" error={standing.error} retry={standing.refetch} />
+			);
+		if (!standing.data.permissions.manageProviders) {
+			return (
+				<Navigate to="/$workspace" params={{ workspace: workspace.slug }} replace ignoreBlocker />
+			);
+		}
+	}
 
 	return (
 		<WorkspaceSetupFrame
