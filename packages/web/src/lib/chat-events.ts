@@ -74,7 +74,11 @@ function isUnreached(refusal: unknown): boolean {
  * Drops what is shown of a chat the member no longer reaches, so it is not
  * left on screen as it was, and fetches again what decides where they reach.
  */
-function dropUnreachedChat(queries: QueryClient, chatId: string, workspaceId: string | undefined) {
+export function dropUnreachedChat(
+	queries: QueryClient,
+	chatId: string,
+	workspaceId: string | undefined,
+) {
 	return Promise.all([
 		queries.resetQueries({ queryKey: ["chat", chatId], exact: true }),
 		queries.resetQueries({ queryKey: ["chat-messages", chatId] }),
@@ -604,6 +608,10 @@ async function applyWorkspaceEvent(
 			refreshChats(update);
 			return;
 		case "reach.changed":
+			if (update.about.kind === "project" && update.about.deletedChatId) {
+				await dropUnreachedChat(queries, update.about.deletedChatId, workspaceId);
+				return;
+			}
 			refreshChats();
 			await refreshAfterReachChange(queries);
 			return;

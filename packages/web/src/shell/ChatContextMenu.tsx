@@ -1,4 +1,4 @@
-import { Check, CheckCheck, Link as LinkIcon, Pencil, RotateCcw } from "@nitric/suga-icons";
+import { Check, CheckCheck, Link as LinkIcon, Pencil, RotateCcw, Trash } from "@nitric/suga-icons";
 import { useRouter } from "@tanstack/react-router";
 import type { ReactElement } from "react";
 import { useMarkChatRead, type useSetResolved } from "@/lib/chats.ts";
@@ -30,16 +30,15 @@ interface ChatContextMenuProps {
 
 /**
  * Right-clicking `children`, a chat's or a run's row in the sidebar, offers
- * Mark as read while it holds unread messages, Rename chat where its header
- * offers it, Copy link, and Resolve or Reopen where its row offers them.
+ * the same actions as its header and row, plus Mark as read and Copy link.
  */
 export function ChatContextMenu({ name, ...menu }: ChatContextMenuProps) {
 	const { owner } = menu;
 	const mayRename = name !== undefined && "project" in owner && owner.project.permissions.rename;
 	if (!mayRename) return <RowMenu {...menu} />;
 	return (
-		<ProjectChatActions chatId={menu.chatId} name={name}>
-			{({ rename }) => <RowMenu {...menu} rename={rename} />}
+		<ProjectChatActions project={owner.project} chatId={menu.chatId} name={name}>
+			{(actions) => <RowMenu {...menu} {...actions} />}
 		</ProjectChatActions>
 	);
 }
@@ -51,8 +50,9 @@ function RowMenu({
 	resolved,
 	setResolved,
 	rename,
+	remove,
 	children,
-}: Omit<ChatContextMenuProps, "name"> & { rename?: () => void }) {
+}: Omit<ChatContextMenuProps, "name"> & { rename?: () => void; remove?: () => void }) {
 	const router = useRouter();
 	const markRead = useMarkChatRead(chatId);
 	const mayResolve = resourcePermissions(owner).resolveChats;
@@ -94,6 +94,12 @@ function RowMenu({
 							{resolved ? "Reopen" : "Resolve"}
 						</DropdownMenuItem>
 					</>
+				)}
+				{remove && (
+					<DropdownMenuItem variant="destructive" onClick={remove}>
+						<Trash aria-hidden />
+						Delete chat
+					</DropdownMenuItem>
 				)}
 			</ContextMenuContent>
 		</ContextMenu>

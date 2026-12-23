@@ -143,6 +143,7 @@ export const client = {
 			openAutomationFeed: vi.fn(),
 			startProjectChat: vi.fn(),
 			setResolved: vi.fn(),
+			remove: vi.fn(),
 			interruptTurn: vi.fn(),
 			messages: vi.fn(),
 			send: vi.fn(),

@@ -9,10 +9,9 @@ const MAX_KEPT = 10;
 const recentChatSchema = Schema.Struct({
 	chatId: Schema.String,
 	projectId: Schema.String,
-	title: Schema.String,
 });
 
-/** A chat a member opened on its own page, as search offers it again. */
+/** Remember only IDs. Search reads titles from chats the member can still reach. */
 export type RecentChat = typeof recentChatSchema.Type;
 
 /**
@@ -30,11 +29,11 @@ export function readRecentChats(memberId: string, workspaceId: string): readonly
  */
 export function useRememberOpenedChat(
 	memberId: string,
-	chat: Pick<PlacedChat, "id" | "kind" | "workspaceId" | "projectId" | "title"> | undefined,
+	chat: Pick<PlacedChat, "id" | "kind" | "workspaceId" | "projectId"> | undefined,
 ): void {
 	useEffect(() => {
 		if (chat?.kind !== "project_chat" || chat.projectId === null) return;
-		const opened: RecentChat = { chatId: chat.id, projectId: chat.projectId, title: chat.title };
+		const opened: RecentChat = { chatId: chat.id, projectId: chat.projectId };
 		const earlier = readRecentChats(memberId, chat.workspaceId).filter(
 			(recent) => recent.chatId !== chat.id,
 		);

@@ -1,4 +1,4 @@
-import { ChevronRight, Monitor, Pencil, RefreshCcw, Sliders } from "@nitric/suga-icons";
+import { ChevronRight, Monitor, Pencil, RefreshCcw, Sliders, Trash } from "@nitric/suga-icons";
 import type {
 	Bot,
 	ChatContext,
@@ -159,7 +159,7 @@ export function ProjectDetails({
 	/** How many members and bots are in the project. */
 	members: number;
 	bots: number;
-	/** The project's chat, for whoever may rename it. */
+	/** The project's chat, for whoever may rename or delete it. */
 	toChange?: ProjectChatToChange;
 	signedIn: CurrentUser;
 	contents: ChatContents;
@@ -190,11 +190,19 @@ export function ProjectDetails({
 						</Stack>
 						{toChange && (
 							<ProjectChatActions {...toChange}>
-								{({ rename }) => (
-									<Button variant="outline" size="lg" onClick={rename}>
-										<Pencil aria-hidden />
-										Rename
-									</Button>
+								{({ rename, remove }) => (
+									<Row gap={2} wrap justify="center">
+										<Button variant="outline" size="lg" onClick={rename}>
+											<Pencil aria-hidden />
+											Rename
+										</Button>
+										{remove && (
+											<Button variant="destructive" size="lg" onClick={remove}>
+												<Trash aria-hidden />
+												Delete chat
+											</Button>
+										)}
+									</Row>
 								)}
 							</ProjectChatActions>
 						)}

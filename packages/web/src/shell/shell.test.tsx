@@ -894,12 +894,15 @@ describe("a public project you're not in", () => {
 			),
 		);
 
-	it("shows what it is, with Join, rather than failing to open it", async () => {
+	it("asks a workspace Admin outside the project to join when they follow a chat link", async () => {
 		notIn();
 		client.api.projects.join.mockReturnValue(Effect.succeed(projects[1]));
-		mount("/suga/projects/sales");
+		mount("/suga/projects/sales/0199a3a0-0000-7000-8000-0000000003e1");
 
-		fireEvent.click(await screen.findByRole("button", { name: "Join Sales" }));
+		const join = await screen.findByRole("button", { name: "Join Sales" });
+		expect(screen.queryByRole("button", { name: "Resolve" })).toBeNull();
+		expect(screen.queryByRole("button", { name: "Delete chat" })).toBeNull();
+		fireEvent.click(join);
 
 		await waitFor(() =>
 			expect(client.api.projects.join).toHaveBeenCalledWith({
@@ -3238,18 +3241,6 @@ describe("project settings", () => {
 			}),
 		);
 		await waitFor(() => expect(router.state.location.pathname).toBe("/suga/projects"));
-	});
-
-	it("says so when a project with chats cannot be deleted", async () => {
-		client.api.projects.remove.mockReturnValue(
-			Effect.fail(new Conflict({ message: userText`The project still has chats` })),
-		);
-		mount(projectPage);
-
-		fireEvent.click(await screen.findByRole("button", { name: "Delete project" }));
-		fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
-
-		await screen.findByRole("alert");
 	});
 });
 

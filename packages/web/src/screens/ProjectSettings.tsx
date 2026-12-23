@@ -181,22 +181,27 @@ function ProjectDetails({ project }: { project: Project }) {
 				/>
 			)}
 			{may.delete && (
-				<SettingsDanger
-					label="Delete project"
-					description="Deletes its chats, files, connectors, automations and everything on its computer."
-					action="Delete"
-					onClick={() => setConfirmingDelete(true)}
-				/>
+				<>
+					<SettingsDanger
+						label="Delete project"
+						description="Permanently delete the project and its contents for everyone."
+						action="Delete"
+						onClick={() => setConfirmingDelete(true)}
+					/>
+					<DeleteDialog
+						open={confirmingDelete}
+						onOpenChange={(open) => {
+							setConfirmingDelete(open);
+							if (!open) remove.reset();
+						}}
+						title={`Delete ${project.name}?`}
+						description="This permanently deletes the project's chats, files and all their versions, connectors, automations and run history. It also destroys the computer and everything on it. Bots, direct chats and work in other projects stay intact."
+						pending={remove.isPending}
+						error={remove.error ? failureMessage(remove.error) : undefined}
+						onDelete={deleteProject}
+					/>
+				</>
 			)}
-			<DeleteDialog
-				open={confirmingDelete}
-				onOpenChange={setConfirmingDelete}
-				title={`Delete ${project.name}?`}
-				description="This deletes its chats, files, connectors, automations and everything on its computer. Its bots stay in the workspace. This can't be undone."
-				pending={remove.isPending}
-				error={remove.error ? failureMessage(remove.error) : undefined}
-				onDelete={deleteProject}
-			/>
 			<DeleteDialog
 				open={confirmingAccess}
 				onOpenChange={(open) => {

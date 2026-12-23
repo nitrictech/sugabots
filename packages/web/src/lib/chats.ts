@@ -46,6 +46,7 @@ import { readStored, readStoredJson, writeStored } from "@/lib/browser-storage.t
 import { chatQuery } from "@/lib/chat-query.ts";
 import type { ComposerAttachment } from "@/lib/composer-attachments.ts";
 import { readDraftFiles, writeDraftFiles } from "@/lib/draft-files.ts";
+import { isAccessDenied } from "@/lib/failure.ts";
 import { findProject, useProjects } from "@/lib/projects.ts";
 import type { ResourceOwner } from "@/lib/resource-owner.tsx";
 import { useWorkspace } from "@/lib/workspace.ts";
@@ -80,7 +81,7 @@ const automationFeedKey = (workspaceId: string | undefined, automationId: string
  * A project's chats, the newest message first, and its automations, by the
  * project's id: a bot's are its default project's.
  */
-function projectChatsQuery(workspaceId: string | undefined, projectId: string | undefined) {
+export function projectChatsQuery(workspaceId: string | undefined, projectId: string | undefined) {
 	return queryOptions({
 		queryKey: projectChatsKey(workspaceId, projectId),
 		queryFn:
@@ -385,6 +386,9 @@ function useChatInProject(
 		...chatQuery(chatId),
 		enabled: chatId !== undefined && list.isSuccess && !listed,
 	});
+	if (isAccessDenied(list.error) || (!listed && isAccessDenied(unlisted.error))) {
+		return { inProject: false, isPending: false, error: undefined };
+	}
 	const unlistedChat = unlisted.data?.chat;
 	const inProject =
 		listed ||

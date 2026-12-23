@@ -439,8 +439,7 @@ export interface ResolvedToggle {
 	isResolved: boolean;
 	/**
 	 * Saves the change, settling on whether it saved; a failure is shown where
-	 * the chat is. Absent for a member who may not resolve or reopen it, such
-	 * as a viewer.
+	 * the chat is. Absent when the member can't change its resolution.
 	 */
 	onChange?: (resolved: boolean) => Promise<boolean>;
 }

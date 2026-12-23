@@ -87,13 +87,12 @@ export const workspace = {
 	setUpAt: "2026-09-01T00:00:00.000Z",
 };
 
-/** What a viewer gets there: nothing they could change. */
+/** A viewer who belongs to a project can resolve and reopen shared chats. */
 const VIEWER_IN_PROJECT: ProjectPermissions = {
 	...CONTRIBUTOR_IN_PROJECT,
 	addMembersAndBots: false,
 	resources: {
 		...CONTRIBUTOR_IN_PROJECT.resources,
-		resolveChats: false,
 		editFiles: false,
 		deleteFiles: false,
 		runAutomations: false,

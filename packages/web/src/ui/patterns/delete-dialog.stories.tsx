@@ -13,7 +13,7 @@ const meta = preview.meta({
 		pending: false,
 		title: "Delete Engineering?",
 		description:
-			"Its 2 bots, their chats, automations and connectors will be deleted. This can't be undone.",
+			"This permanently deletes the project's chats, files and all their versions, computer, connectors, automations and run history. Bots, direct chats and work in other projects stay intact.",
 	},
 });
 
