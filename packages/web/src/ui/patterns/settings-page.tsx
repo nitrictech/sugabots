@@ -20,7 +20,6 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/ui/primitives/select.tsx";
-import { StatusMessage } from "@/ui/primitives/status.tsx";
 import { Surface } from "@/ui/primitives/surface.tsx";
 import { Textarea } from "@/ui/primitives/textarea.tsx";
 import { Heading, Text } from "@/ui/primitives/typography.tsx";
@@ -426,17 +425,6 @@ export function SettingsRowAlert({ children }: { children: ReactNode }) {
 		<ListRow variant="message">
 			<Alert variant="destructive">{children}</Alert>
 		</ListRow>
-	);
-}
-
-/** Keep the latest result on one line beside the Test button. */
-export function SettingsTestOutcome({ good, children }: { good: boolean; children: string }) {
-	return (
-		<StatusMessage variant={good ? "success" : "error"}>
-			<span className="truncate" title={children}>
-				{children}
-			</span>
-		</StatusMessage>
 	);
 }
 

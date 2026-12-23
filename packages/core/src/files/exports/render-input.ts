@@ -45,7 +45,6 @@ const exportSvgSchema = Schema.Struct({
 	contentType: Schema.Literal(SVG_TYPE),
 	bytes: Transferable.Uint8Array,
 });
-export type ExportSvg = typeof exportSvgSchema.Type;
 
 /** What the render worker is given of an image: a raster image's header, or an SVG whole. */
 const exportImageSchema = Schema.Union([rasterHeaderSchema, exportSvgSchema]);
