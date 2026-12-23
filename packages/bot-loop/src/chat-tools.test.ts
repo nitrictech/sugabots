@@ -8,6 +8,7 @@ import {
 	seedAutomation,
 	seedBot,
 	seedMessage,
+	seedModelProvider,
 	seedProject,
 	seedProjectChat,
 	seedRun,
@@ -181,6 +182,7 @@ Use the opal account`,
 
 	it("gives a Shared bot and its helper only the project's work, including a reviewed copy", async () => {
 		const member = chatsAs(adminId);
+		await seedModelProvider(workspaceId, { models: [{ modelId: "m" }] });
 		const helper = await seedBot(workspaceId, { handle: "ledger", model: "m" });
 		const shared = { leadBotId: botId, members: [adminId], bots: [helper.id] };
 		const marketing = await seedProject(workspaceId, shared);
