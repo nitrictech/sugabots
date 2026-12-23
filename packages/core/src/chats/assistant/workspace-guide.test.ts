@@ -286,11 +286,18 @@ describe.skipIf(!process.env.DATABASE_URL)("a personal bot's workspace guide", (
 			createdAt,
 		});
 		const start = Date.now() - 60 * 60 * 1000;
+		const day = 24 * 60 * 60 * 1000;
+		await onDatabase((db) =>
+			db
+				.update(membership)
+				.set({ createdAt: new Date(start - 32 * day) })
+				.where(and(eq(membership.workspaceId, workspaceId), eq(membership.userId, samId))),
+		);
 		await onDatabase((db) =>
 			db.insert(message).values([
 				said("@SAM can you look?", new Date(start)),
 				said("@sam-slater this is for someone else", new Date(start + 1000)),
-				said("@sam this is old", new Date(start - 31 * 24 * 60 * 60 * 1000)),
+				said("@sam this is old", new Date(start - 31 * day)),
 				{
 					...said("@here we'll share more later", new Date(start + 2000)),
 					status: "writing" as const,

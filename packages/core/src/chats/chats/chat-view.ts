@@ -50,11 +50,15 @@ import {
 	automationRun,
 	bot,
 	chat,
+	chatFile,
+	membership,
 	message,
+	messageFinishedAt,
 	OPENABLE_CHAT_KINDS,
 	placedChat,
 	project,
 	projectChat,
+	projectMember,
 	readCursor,
 	toolCall,
 	turn,
@@ -539,7 +543,7 @@ const messageCounts = Effect.fn("ChatView.messageCounts")(function* (
 	return new Map(rows.map((row) => [row.chatId, row.count]));
 });
 
-/** When the newest message with words in it was written in each chat, in one query. */
+/** When the newest message with text or files was written in each chat, in one query. */
 const lastMessageTimesOf = Effect.fn("ChatView.lastMessageTimesOf")(function* (
 	db: Executor,
 	chatIds: readonly string[],
@@ -551,13 +555,13 @@ const lastMessageTimesOf = Effect.fn("ChatView.lastMessageTimesOf")(function* (
 			at: sql<Date>`max(${message.createdAt})`.mapWith(message.createdAt),
 		})
 		.from(message)
-		.where(and(inArray(message.chatId, [...chatIds]), ne(message.content, "")))
+		.where(and(inArray(message.chatId, [...chatIds]), hasTextOrFiles))
 		.groupBy(message.chatId);
 	return new Map(rows.map((row) => [row.chatId, row.at]));
 });
 
 /**
- * How many messages with words in them somebody other than `memberId` finished on
+ * How many messages somebody other than `memberId` finished on
  * each of the chats since `memberId` caught up with it, by `caughtUpAt`.
  * Chats with none are left out.
  */
@@ -569,7 +573,8 @@ const unreadMessageCounts = Effect.fn("ChatView.unreadMessageCounts")(function* 
 	if (chatIds.length === 0) return new Map<string, number>();
 	const rows = yield* db.execute<{ chatId: string; count: number }>(
 		sql`with chat_cutoffs as materialized (
-			select ${chat.id} as chat_id, ${chat.kind} as kind, ${caughtUpAt(db, memberId, chat.id)} as cutoff
+			select ${chat.id} as chat_id, ${chat.kind} as kind,
+				coalesce(${caughtUpAt(db, memberId, chat.id)}, '-infinity'::timestamptz) as cutoff
 			from ${chat}
 			where ${among(chat.id, chatIds)} and ${chatIsUnresolved(chat.id)}
 		)
@@ -577,11 +582,8 @@ const unreadMessageCounts = Effect.fn("ChatView.unreadMessageCounts")(function* 
 		from chat_cutoffs
 		cross join lateral (
 			select count(*)::int as count
-			from ${message}
-			where ${message.chatId} = chat_cutoffs.chat_id
-				and ${message.createdAt} >= coalesce(chat_cutoffs.cutoff, '-infinity'::timestamptz)
-				and coalesce(${message.createdAt} > chat_cutoffs.cutoff, true)
-				and ${finishedWordsFromOthers(memberId)}
+			from ${messagesAfter(memberId, sql`chat_cutoffs.chat_id`, sql`chat_cutoffs.cutoff`)}
+			where ${completedByOthers(memberId)}
 				and ${memberExchangeInRuns(sql`chat_cutoffs.kind`)}
 				and ${runResultNeedsAttention(db, memberId)}
 		) as unread
@@ -590,6 +592,41 @@ const unreadMessageCounts = Effect.fn("ChatView.unreadMessageCounts")(function* 
 	);
 	return new Map(rows.map((row) => [row.chatId, row.count]));
 });
+
+/**
+ * Keep the created_at index usable on long, caught-up chats. Only replies
+ * that started by the cutoff and finished later need a second lookup.
+ * OFFSET 0 keeps Postgres from scanning all workspaces' mentions for each
+ * chat before checking whether any turn finished after the cutoff.
+ */
+function messagesAfter(memberId: string, chatId: SQLWrapper, cutoff: SQLWrapper) {
+	return sql`(
+		select * from ${message}
+		where ${message.chatId} = ${chatId} and ${message.createdAt} > ${cutoff}
+		union all
+		(
+			select ${message}.* from ${turn}
+			inner join ${message} on ${message.turnId} = ${turn.id}
+			where ${turn.chatId} = ${chatId} and ${turn.finishedAt} > ${cutoff}
+				and ${message.createdAt} <= ${cutoff} and ${replyNotRead(memberId)}
+			offset 0
+		)
+	) as message`;
+}
+
+/**
+ * Older cursors stopped at the start of a completed reply. Only use the
+ * time of the read for replies the cursor actually reached. A later message
+ * may have been posted in a transaction that hadn't committed at read time.
+ */
+function replyNotRead(memberId: string) {
+	return sql`not exists (
+		select 1 from ${readCursor}
+		where ${readCursor.memberId} = ${memberId} and ${readCursor.chatId} = ${outerColumn(message.chatId)}
+			and ${readCursor.readThrough} >= ${outerColumn(message.createdAt)}
+			and ${readCursor.updatedAt} >= ${outerColumn(turn.finishedAt)}
+	)`;
+}
 
 /** The handle mentions of `memberId` use, or `undefined` when they have no account. */
 const memberHandleOf = Effect.fn("ChatView.memberHandleOf")(function* (
@@ -617,15 +654,17 @@ const unreadMentionsIn = Effect.fn("ChatView.unreadMentionsIn")(function* (
 		.selectDistinct({ chatId: message.chatId })
 		.from(message)
 		.innerJoin(chat, eq(chat.id, message.chatId))
+		.leftJoin(turn, eq(turn.id, message.turnId))
 		.where(
 			and(
 				inArray(message.chatId, [...chatIds]),
 				chatIsUnresolved(chat.id),
-				finishedWordsFromOthers(memberId),
+				completedByOthers(memberId),
 				memberExchangeInRuns(chat.kind),
 				runResultNeedsAttention(db, memberId),
 				mentions(handle),
-				unreadBy(db, memberId, { chatId: message.chatId, at: message.createdAt }),
+				unreadBy(db, memberId, { chatId: message.chatId, at: messageFinishedAt }),
+				replyNotRead(memberId),
 			),
 		);
 	return new Set(rows.map((row) => row.chatId));
@@ -703,8 +742,9 @@ const latestEndedTurnsIn = Effect.fn("ChatView.latestEndedTurnsIn")(function* (
 		.where(
 			and(
 				eq(message.turnId, turn.id),
-				finishedWordsFromOthers(memberId),
-				unreadBy(db, memberId, { chatId: message.chatId, at: message.createdAt }),
+				completedByOthers(memberId),
+				unreadBy(db, memberId, { chatId: message.chatId, at: messageFinishedAt }),
+				replyNotRead(memberId),
 			),
 		);
 	return yield* db
@@ -719,10 +759,14 @@ const latestEndedTurnsIn = Effect.fn("ChatView.latestEndedTurnsIn")(function* (
 		.orderBy(turn.chatId, desc(turn.finishedAt), desc(turn.id));
 });
 
-/** A `message` with words in it, finished, written by somebody other than `memberId`. */
-function finishedWordsFromOthers(memberId: string): SQL {
-	return sql`(${message.content} <> '' and ${message.status} <> 'writing'
-		and ${message.authorMemberId} is distinct from ${memberId})`;
+// Attachments live on chat_file. A posted run result carries its file versions in its parts.
+const hasTextOrFiles = sql`(${message.content} <> ''
+	or ${message.parts} @> '[{"type":"written_file"}]'::jsonb
+	or exists (select 1 from ${chatFile} where ${chatFile.messageId} = ${outerColumn(message.id)}))`;
+
+function completedByOthers(memberId: string): SQL {
+	return sql`(${message.status} = 'complete' and ${message.authorMemberId} is distinct from ${memberId}
+		and ${hasTextOrFiles})`;
 }
 
 /**
@@ -800,19 +844,24 @@ function nestedChatUnreadBy(
 	return sql<boolean>`(${unreadBy(db, memberId, { chatId, at })} and ${unreadBy(db, memberId, { chatId: nestedChatId, at })})`;
 }
 
-/**
- * When `memberId` last caught up with `chatId`: the later of how far they
- * have read it and the last message they wrote there, or null when neither.
- *
- * A reply is stamped when it began. Reading never moves past a reply still
- * being written, so one the member read around still counts once it is done.
- * Writing does: a reply that began before the member's last message counts
- * as caught up with, even if it finished after, because a message does not
- * keep when it finished.
- */
+/** Only messages since joining and after the member's last read or post are new. */
 function caughtUpAt(db: Executor, memberId: string, chatId: SQLWrapper): SQL<Date | null> {
+	// A bot's default project has no project members. Use the workspace join there.
+	const joined = db
+		.select({
+			at: sql`greatest(${membership.createdAt}, ${projectMember.createdAt})`,
+		})
+		.from(placedChat)
+		.innerJoin(
+			membership,
+			and(eq(membership.workspaceId, placedChat.workspaceId), eq(membership.userId, memberId)),
+		)
+		.leftJoin(
+			projectMember,
+			and(eq(projectMember.projectId, placedChat.projectId), eq(projectMember.memberId, memberId)),
+		)
+		.where(sql`${placedChat.id} = ${outerColumn(chatId)}`);
 	const own = alias(message, "own_message");
-	// Through `sql`, because a timestamp column selected bare is cast to text for reading.
 	const readThrough = db
 		.select({ at: sql`${readCursor.readThrough}` })
 		.from(readCursor)
@@ -823,7 +872,8 @@ function caughtUpAt(db: Executor, memberId: string, chatId: SQLWrapper): SQL<Dat
 		.select({ at: sql`max(${own.createdAt})` })
 		.from(own)
 		.where(and(sql`${own.chatId} = ${outerColumn(chatId)}`, eq(own.authorMemberId, memberId)));
-	return sql<Date | null>`greatest((${readThrough}), (${lastWritten}))`;
+	// Joining includes the instant of the join. Reads and posts include that instant in the cursor.
+	return sql<Date | null>`greatest((${joined}) - interval '1 microsecond', (${readThrough}), (${lastWritten}))`;
 }
 
 /**
@@ -832,7 +882,7 @@ function caughtUpAt(db: Executor, memberId: string, chatId: SQLWrapper): SQL<Dat
  * nobody.
  */
 function mentions(handle: string): SQL {
-	return sql`(${message.content} like '%@%' and (${message.content} ~* ${mentionPattern(handle)} or
+	return sql`(${message.content} <> '' and ${message.content} like '%@%' and (${message.content} ~* ${mentionPattern(handle)} or
 		(${message.authorMemberId} is not null and (${sql.join(
 			GROUP_MENTION_HANDLES.map((group) => sql`${message.content} ~* ${mentionPattern(group)}`),
 			sql` or `,
@@ -938,14 +988,16 @@ function unreadMentionCandidates(db: Executor, input: AttentionScope) {
 		.innerJoin(placed, eq(placed.projectId, reachedProjects.id))
 		.offset(0)
 		.as("mention_chat_cutoffs");
+	const cutoff = sql`greatest(${input.since.toISOString()}::timestamptz, ${chats.cutoff})`;
 	const candidates = db
-		.select({ id: message.id, createdAt: message.createdAt })
-		.from(message)
+		.select({
+			id: sql<string>`${message.id}`.as("id"),
+			createdAt: sql<Date>`${message.createdAt}`.as("created_at"),
+		})
+		.from(messagesAfter(input.memberId, chats.id, cutoff))
 		.where(
 			and(
-				eq(message.chatId, chats.id),
-				sql`${message.createdAt} > greatest(${input.since.toISOString()}::timestamptz, ${chats.cutoff})`,
-				finishedWordsFromOthers(input.memberId),
+				completedByOthers(input.memberId),
 				memberExchangeInRuns(chats.kind),
 				mentions(input.handle),
 			),

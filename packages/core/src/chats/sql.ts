@@ -820,13 +820,17 @@ export const chatCompaction = pgTable("compaction", {
 	updatedAt: updatedStamp("updated_at"),
 });
 
+/** A reply becomes readable when its turn finishes. Other messages are posted fully formed. */
+export const messageFinishedAt = sql`greatest(${message.createdAt}, ${turn.finishedAt})`;
+
 /**
- * A member's read cursor in a chat: every message there up to
+ * A member's read cursor in a chat: every message finished up to
  * `readThrough` has been on their screen. No row means they never opened it.
  *
- * A message is stamped when its transaction begins, so one that began before
- * a read was recorded and committed after it counts as read. The window is a
- * transaction long, and the next message moves the chat on.
+ * Timestamps can precede commit. A post stamped before the newest item
+ * read can commit afterward and count as read. The same applies to a reply
+ * the cursor passed if its completion was stamped before the read but
+ * committed afterward.
  */
 export const readCursor = pgTable(
 	"read_cursor",

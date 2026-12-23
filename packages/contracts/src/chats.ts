@@ -107,8 +107,8 @@ const listedChatSchema = Schema.Struct({
 	/** How many messages it holds, members' and the bot's alike. */
 	messageCount: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
 	/**
-	 * How many messages somebody else finished since the member last read the
-	 * chat or last wrote in it, whichever came later.
+	 * How many messages others finished since the member joined, excluding
+	 * those they caught up with by reading or posting in the chat.
 	 */
 	unreadMessages: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
 	/** A tool call in the chat is waiting for a decision the member may make. */

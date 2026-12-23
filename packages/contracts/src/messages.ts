@@ -732,7 +732,7 @@ export const messageSchema = Schema.Struct({
 export type Message = typeof messageSchema.Type;
 
 /**
- * How far a member has read a chat: every message created at or before
+ * How far a member has read a chat: every message finished at or before
  * `readThrough`, as of `readAt`. Recorded only for a chat.
  */
 export const chatReadSchema = Schema.Struct({
