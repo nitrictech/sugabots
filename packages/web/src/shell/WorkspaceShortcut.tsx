@@ -2,6 +2,7 @@ import { CircleAlert, Dot, Ellipsis } from "@nitric/suga-icons";
 import type { LivelyFace } from "@sugabots/avatars";
 import type { AttentionMark, NotificationSettings } from "@sugabots/contracts";
 import { Link } from "@tanstack/react-router";
+import { cn } from "cn";
 import { type ReactNode, useEffect, useRef } from "react";
 import { formatCount } from "@/lib/name-list.ts";
 import { problemsLabel, useOwnerProblems } from "@/lib/owner-pages.ts";
@@ -13,15 +14,17 @@ import {
 	type ResourceOwner,
 	resourcePermissions,
 } from "@/lib/resource-owner.tsx";
-import type { SidebarShortcuts } from "@/lib/sidebar-shortcuts.ts";
+import { type SidebarShortcuts, workspacePin } from "@/lib/sidebar-shortcuts.ts";
 import { MutedMark, NotificationsContextMenu } from "@/screens/NotificationLevelMenu.tsx";
 import { TurnTakingAvatar } from "@/shell/Bot.tsx";
+import type { PinPosition } from "@/shell/pin-dragging.ts";
 import { ProjectInitial } from "@/shell/SidebarProject.tsx";
 import { Badge } from "@/ui/primitives/badge.tsx";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
 	DropdownMenuItem,
+	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "@/ui/primitives/dropdown-menu.tsx";
 import { SidebarMenuAction, SidebarMenuButton, SidebarMenuItem } from "@/ui/primitives/sidebar.tsx";
@@ -31,12 +34,14 @@ import { Text } from "@/ui/primitives/typography.tsx";
 function ShortcutMenu({
 	owner,
 	shortcuts,
+	pin,
 	failed,
 	phone,
 	canHover,
 }: {
 	owner: ResourceOwner;
 	shortcuts: SidebarShortcuts;
+	pin?: PinPosition;
 	failed: boolean;
 	phone?: boolean;
 	canHover: boolean;
@@ -55,7 +60,7 @@ function ShortcutMenu({
 							render={
 								<SidebarMenuAction
 									showOnHover={canHover && !phone}
-									className={phone ? "right-0 w-7" : "right-0 -mt-1 w-7"}
+									className={cn("right-0 w-7", !phone && "-mt-1", pin?.preview && "invisible")}
 								/>
 							}
 						/>
@@ -79,6 +84,25 @@ function ShortcutMenu({
 						View automations
 					</DropdownMenuItem>
 				)}
+				{(pin?.moveUp || pin?.moveDown) && <DropdownMenuSeparator />}
+				{pin?.moveUp && (
+					<DropdownMenuItem
+						className="max-md:min-h-11"
+						disabled={shortcuts.saving}
+						onClick={pin.moveUp}
+					>
+						Move up
+					</DropdownMenuItem>
+				)}
+				{pin?.moveDown && (
+					<DropdownMenuItem
+						className="max-md:min-h-11"
+						disabled={shortcuts.saving}
+						onClick={pin.moveDown}
+					>
+						Move down
+					</DropdownMenuItem>
+				)}
 			</DropdownMenuContent>
 		</DropdownMenu>
 	);
@@ -90,6 +114,7 @@ export function WorkspaceShortcut({
 	to,
 	selected,
 	shortcuts,
+	pin,
 	attention,
 	notificationSettings,
 	phone,
@@ -99,6 +124,7 @@ export function WorkspaceShortcut({
 	to: OwnerPage;
 	selected: boolean;
 	shortcuts: SidebarShortcuts;
+	pin?: PinPosition;
 	attention: AttentionMark;
 	notificationSettings?: NotificationSettings;
 	phone?: boolean;
@@ -115,21 +141,25 @@ export function WorkspaceShortcut({
 	const name = ownerName(owner);
 	const label = visibility ? `${name} (${visibility})` : name;
 	const hint = [label, attention.needsApproval && "Needs you", problem].filter(Boolean).join(". ");
-	const place =
-		"bot" in owner
-			? ({ kind: "bot", id: owner.bot.id } as const)
-			: ({ kind: "project", id: owner.project.id } as const);
+	const place = workspacePin(owner);
 	return (
-		<SidebarMenuItem ref={row} className="flex min-w-0 items-center">
+		<SidebarMenuItem
+			ref={row}
+			style={pin?.preview}
+			className={cn("flex min-w-0 items-center", pin?.preview && "pointer-events-none")}
+		>
 			<NotificationsContextMenu settings={notificationSettings} place={place}>
 				<SidebarMenuButton
-					tooltip={{ children: hint, hidden: false }}
-					isActive={selected}
+					tooltip={{ children: hint, hidden: !!pin?.preview }}
+					isActive={selected && !pin?.dragged}
+					variant={pin?.dragged ? "outline" : "default"}
+					aria-disabled={pin?.dragged || undefined}
 					size={phone ? "lg" : "default"}
 					className="min-w-0 flex-1"
 					render={
 						<Link
 							{...ownerLinkOptions(owner, to)}
+							ref={pin?.dragRef}
 							aria-current={selected ? "page" : undefined}
 							onPointerEnter={() => face.current?.hop()}
 						/>
@@ -156,6 +186,7 @@ export function WorkspaceShortcut({
 			<ShortcutMenu
 				owner={owner}
 				shortcuts={shortcuts}
+				pin={pin}
 				failed={failed}
 				phone={phone}
 				canHover={canHover}
