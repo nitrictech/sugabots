@@ -79,20 +79,14 @@ export function describeToolCall(call: ToolCallPart, resultFile?: string): strin
 	}
 }
 
-/**
- * A file attached to a message as one bracketed line: the bot is given what
- * it is and how to read it, not its content, which may be large or not text.
- * A bot that `usesComputer` is also told it can copy the file into the
- * computer. That depends on the bot, not on whether its computer is up, so
- * the line stays the same in the history its later requests repeat.
- */
+/** describeAttachment gives the bot a stable file reference without sending the file's contents. */
 export function describeAttachment(
 	file: FilePart,
 	{ usesComputer }: { usesComputer: boolean },
 	fileEdit?: Message["fileEdit"],
 ): string {
 	const reads = usesComputer
-		? `which ${READ_CHAT_FILE_TOOL} reads, or ${COPY_FILE_TO_COMPUTER_TOOL} copies`
+		? `which ${READ_CHAT_FILE_TOOL} reads. Use ${COPY_FILE_TO_COMPUTER_TOOL} only if the member explicitly asks to use a computer for this file`
 		: `which ${READ_CHAT_FILE_TOOL} reads`;
 	const destination = file.contentType === SVG_TYPE ? "a slide deck" : "the file";
 	const embed =

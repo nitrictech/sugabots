@@ -74,6 +74,36 @@ const WORKSPACE_ROLE_TOOL = "workspace_role";
 export const HISTORY_SEARCH_MAX_MATCHES = 10;
 export const CHAT_FILE_READ_DEFAULT_LINES = 2_000;
 
+export const chatFileLinesSchema = Schema.Struct({
+	offset: Schema.optional(
+		Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))
+			.pipe(Schema.brand("ChatFileLineOffset"))
+			.annotate({
+				description: "The line to start at, counting from 1. Defaults to the first.",
+			}),
+	),
+	limit: Schema.optional(
+		Schema.Int.check(
+			Schema.isBetween({
+				minimum: 1,
+				maximum: CHAT_FILE_READ_DEFAULT_LINES,
+			}),
+		)
+			.pipe(Schema.brand("ChatFileLineLimit"))
+			.annotate({
+				description: `The most lines to return. Defaults to ${CHAT_FILE_READ_DEFAULT_LINES}.`,
+			}),
+	),
+	pattern: Schema.optional(
+		Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(500))
+			.pipe(Schema.brand("ChatFileSearch"))
+			.annotate({
+				description:
+					"Return only lines containing this text, ignoring case, searching from offset.",
+			}),
+	),
+});
+
 const turnReadErrors = [...reachRefusals, ApprovalNeeded, ApprovalRefused] as const;
 const refused = Schema.Struct({ refused: Schema.String });
 const memberRole = Schema.Struct({
@@ -159,7 +189,7 @@ export const chatReadsContracts = {
 		...turnReadTool(SEARCH_HISTORY_TOOL),
 	}),
 	"chats.readChatFile": OperationContract.make("chats.readChatFile", {
-		description: `Read a file in a chat you can reach, such as an attachment or a kept tool result. Returns up to ${CHAT_FILE_READ_DEFAULT_LINES} numbered lines with the file's total lines and, when there is more, where to continue. Give pattern to find lines containing it. A supported image is shown if your model can see images.`,
+		description: `Read an attachment or a kept tool result in a chat you can reach. Read attachments directly here. Use a computer for an attachment only if the member explicitly asks. PDFs and Word documents (.docx) return text only. Check warning for omissions. If reading fails, explain the limitation and suggest another copy or pasted text. Returns up to ${CHAT_FILE_READ_DEFAULT_LINES} numbered lines with the file's total lines and, when there is more, where to continue. Give pattern to find matches within a line. Try shorter terms if a phrase wraps across lines. A supported image is shown if your model can see images.`,
 		input: Schema.Struct({
 			file: uuidSchema.annotate({ description: "The file's id." }),
 			chat: Schema.optional(
@@ -167,33 +197,14 @@ export const chatReadsContracts = {
 					description: "The id of the chat that holds the file, if known.",
 				}),
 			),
-			offset: Schema.optional(
-				Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).annotate({
-					description: "The line to start at, counting from 1. Defaults to the first.",
-				}),
-			),
-			limit: Schema.optional(
-				Schema.Int.check(
-					Schema.isBetween({
-						minimum: 1,
-						maximum: CHAT_FILE_READ_DEFAULT_LINES,
-					}),
-				).annotate({
-					description: `The most lines to return. Defaults to ${CHAT_FILE_READ_DEFAULT_LINES}.`,
-				}),
-			),
-			pattern: Schema.optional(
-				Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(500)).annotate({
-					description:
-						"Return only lines containing this text, ignoring case, searching from offset.",
-				}),
-			),
+			...chatFileLinesSchema.fields,
 		}),
 		output: Schema.Union([
 			Schema.Struct({
 				lines: Schema.String,
 				totalLines: Schema.Int,
 				continueFrom: Schema.optional(Schema.Int),
+				warning: Schema.optional(Schema.String),
 			}),
 			Schema.Struct({
 				text: Schema.String,
