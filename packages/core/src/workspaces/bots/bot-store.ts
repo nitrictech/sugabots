@@ -29,7 +29,6 @@ import {
 	SystemBotImmutable,
 	SystemBotMissing,
 } from "@sugabots/contracts/errors/bots";
-import type { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import {
 	and,
 	asc,
@@ -57,7 +56,6 @@ import { bot, botManager, botManagerChange, membership, project } from "../../da
 import { botRemovalStarted, roleIn } from "../../proofs/facts.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { membershipOf } from "../membership/member-reads.ts";
-import { lockMemberPins } from "../pins.ts";
 import { type MemberFacingBotRow, memberFacingBotRow } from "./bot.ts";
 import { INTERVIEW_PROMPT } from "./interview-prompt.ts";
 import { SYSTEM_BOTS } from "./system-bots.ts";
@@ -73,7 +71,7 @@ export interface Interface {
 	readonly create: (
 		workspaceId: string,
 		input: { createdById: string; bot: NewBot },
-	) => Effect.Effect<MemberFacingBotRow, BotNameTaken | BotHandleReserved | ResourceHidden>;
+	) => Effect.Effect<MemberFacingBotRow, BotNameTaken | BotHandleReserved>;
 	readonly update: (
 		workspaceId: string,
 		botId: string,
@@ -185,8 +183,6 @@ export const make = Effect.gen(function* () {
 						if (!created) {
 							return yield* Effect.die(new Error("Bot insert returned a system bot row"));
 						}
-						const pins = yield* lockMemberPins(workspaceId, createdById);
-						yield* pins.setBot(created.id, true);
 						if (created.visibility === "public") {
 							yield* insertManager({
 								workspaceId,

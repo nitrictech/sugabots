@@ -340,7 +340,7 @@ describe("the bots operations, beyond who may call them", () => {
 		});
 		expect(personal).toMatchObject({
 			visibility: "personal",
-			pinned: true,
+			pinned: false,
 			permissions: { talk: true, update: true, delete: true },
 		});
 		const renamed = await call(who.vi, "bots.update", {

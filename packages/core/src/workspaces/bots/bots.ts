@@ -75,7 +75,7 @@ export interface Interface {
 		member: SignedInUser<P>,
 		reach: ReachesBot<P, B>,
 	) => Effect.Effect<string, never, Transaction>;
-	/** A bot made by the member who may make one, and pinned for them. */
+	/** Creates a bot for the member authorized to make it. */
 	readonly create: <P, W>(
 		canCreate: CanCreateBots<P, W>,
 		bot: Omit<NewBot, "visibility">,

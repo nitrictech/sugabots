@@ -605,6 +605,7 @@ describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
 			const made = await create(editorId, { name: "Suga", slug: "suga" });
 			const bot = await aBot(editorId, "Triage");
 			await projectsAs(editorId).addBot({ projectId: made.id, botId: bot.id });
+			await callOperation(await signIn(editorId), "bots.pin", { botId: bot.id });
 
 			const pinnedFor = async (memberId: string) =>
 				(await projectsAs(memberId).bots({ projectId: made.id })).map(({ id, pinned }) => ({
