@@ -1,6 +1,12 @@
 import { Autocomplete } from "@base-ui/react/autocomplete";
 import { Bot as BotIcon, Hash, MessageCircle, Paperclip, Search, Zap } from "@nitric/suga-icons";
-import { type Bot, isMessageFile, type Project } from "@sugabots/contracts";
+import {
+	BOT_NAME_MAX_LENGTH,
+	type Bot,
+	isMessageFile,
+	PROJECT_NAME_MAX_LENGTH,
+	type Project,
+} from "@sugabots/contracts";
 import {
 	MAX_SEARCH_CHARACTERS,
 	MIN_SEARCH_CHARACTERS,
@@ -18,6 +24,7 @@ import {
 	use,
 	useCallback,
 	useEffect,
+	useMemo,
 	useRef,
 	useState,
 } from "react";
@@ -25,6 +32,7 @@ import { findBot, openPersonalProject, useBots } from "@/lib/bots.ts";
 import { chatFileUrl } from "@/lib/chat-files.ts";
 import { useChatStarter } from "@/lib/chats.ts";
 import { failureMessage } from "@/lib/failure.ts";
+import { fuzzySearch } from "@/lib/fuzzy-search.ts";
 import { botsLink, type ChatLinkSearch, chatByIdLink, projectsLink } from "@/lib/links.ts";
 import { formatDay } from "@/lib/list-time.ts";
 import { ownerOfProject } from "@/lib/owner-of-project.ts";
@@ -47,6 +55,7 @@ import { FILE_KINDS } from "@/screens/file-kinds.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { useNewBot } from "@/shell/NewBot.tsx";
 import { useNewProject } from "@/shell/NewProject.tsx";
+import { ProjectInitial } from "@/shell/SidebarProject.tsx";
 import { CloseButton } from "@/ui/patterns/close-button.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
@@ -89,6 +98,12 @@ const RECENT_CHATS_SHOWN = 5;
 
 /** As many of the member's personal bots as search offers to ask. */
 const ASKED_BOTS_SHOWN = 3;
+
+/** Keep the best matches from each directory above the workspace's content. */
+const MATCHES_PER_DIRECTORY = 3;
+
+/** Names can be longer than addresses. Allow one extra character for a typo. */
+const MAX_DIRECTORY_QUERY_LENGTH = Math.max(BOT_NAME_MAX_LENGTH, PROJECT_NAME_MAX_LENGTH) + 1;
 
 /** As many of a found chat's matches as show before the member asks for the rest. */
 const MATCHES_SHOWN_FIRST = 3;
@@ -281,9 +296,9 @@ export function SearchButton(props: Pick<IconButtonProps, "children">) {
 }
 
 /**
- * The search box, what `workspaces.search` finds for what is typed, and below
- * it all, always, asking one of the member's personal bots, the one they
- * chatted with last first, which is what Enter does when nothing matches.
+ * Matching projects and bots appear above the results from `workspaces.search`.
+ * Members can always ask one of their personal bots below the results.
+ * Enter asks the one they chatted with last when nothing matches.
  * Before typing, members can reopen recent chats, start work or browse the directories.
  */
 function SearchPanel({
@@ -322,10 +337,13 @@ function SearchPanel({
 	const current = searchable && searched === typed;
 	const answered = current && search.data !== undefined && !search.isPlaceholderData;
 	const failed = current && search.isError;
-	// Until what is typed has been searched for, the rows shown are for earlier typing, so
-	// Enter waits rather than open one of them, or ask before the search could find a match.
+	const directoryMatches = useMemo(
+		() => (searchable ? directoryGroups(typed, projects ?? [], bots ?? []) : []),
+		[searchable, typed, projects, bots],
+	);
 	const waiting = searchable && !answered && !failed;
 	const ownerOf = (projectId: string) => ownerOfProject(projectId, bots, projects);
+	// Keep the previous results in place so Ask doesn't jump under the pointer while typing.
 	const found = searchable && search.data ? resultGroups(search.data, ownerOf, allMatchesOf) : [];
 	const beforeTyping = startingGroups({
 		recentChats: recentChats.filter((recent) => recent.chatId !== routeParams.chat),
@@ -338,7 +356,7 @@ function SearchPanel({
 			askable[0] && { bot: askable[0] },
 		].find((owner) => owner !== undefined && resourcePermissions(owner).manageAutomations),
 	});
-	const shown = typed === "" ? beforeTyping : found;
+	const shown = typed === "" ? beforeTyping : [...directoryMatches, ...found];
 	const navigate = useNavigate();
 	const navigateToOwnerPage = useNavigateToOwnerPage();
 	const asking = useChatStarter();
@@ -407,9 +425,8 @@ function SearchPanel({
 	}
 	function choose(row: Row) {
 		const { does } = row;
-		// A click or tap, like Enter, never opens a row found for earlier typing. Asking takes
-		// what is typed now, so it is never out of date.
-		if (waiting && does.kind !== "ask") return;
+		// Only the directory matches are current. Even Ask can move into a previous result's place.
+		if (waiting && !directoryMatches.some((group) => group.items.includes(row))) return;
 		// Asking again while a chat is starting changes nothing, so the first still lands.
 		if (does.kind === "ask" && asking.isPending) return;
 		latestChoice.current += 1;
@@ -451,9 +468,10 @@ function SearchPanel({
 					event.stopPropagation();
 					return;
 				}
-				// After a search fails, Enter in the box tries it again: asking takes a move to it first.
+				// With no directory match, Enter retries a failed search unless the member chose Ask.
 				if (
 					failed &&
+					directoryMatches.length === 0 &&
 					event.key === "Enter" &&
 					event.target instanceof HTMLInputElement &&
 					!highlightMovedByMember.current
@@ -463,9 +481,9 @@ function SearchPanel({
 					retrySearch();
 					return;
 				}
-				// The rows shown until the search answers are for earlier typing, so Enter waits
-				// for the answer, and the highlight stays on the first row, for its best match.
+				// Hold the highlight on the first row until new results stop shifting the rows below it.
 				if (!waiting) return;
+				if (event.key === "Enter" && directoryMatches.length > 0) return;
 				if (LIST_ENDS.has(event.key)) {
 					// Kept from Base UI, which would move the highlight with them too.
 					event.stopPropagation();
@@ -513,7 +531,7 @@ function SearchPanel({
 						<Autocomplete.Input
 							ref={box}
 							aria-label="Search"
-							placeholder="Search chats, messages, automations and files"
+							placeholder="Search this workspace"
 							render={<InputGroupInput />}
 						/>
 					</InputGroup>
@@ -523,7 +541,7 @@ function SearchPanel({
 				<div className="px-2">
 					{typed.length < MIN_SEARCH_CHARACTERS && shown.length === 0 && (
 						<p className="m-0 px-2.5 py-6 text-center text-muted-foreground text-sm">
-							Find any chat, message, automation or file you can reach.
+							Find projects, bots, chats, messages, automations and files.
 						</p>
 					)}
 					{tooLong && (
@@ -534,7 +552,7 @@ function SearchPanel({
 					)}
 					{/* Always there, so what it comes to say is announced. */}
 					<div role="status">
-						{answered && found.length === 0 && (
+						{answered && shown.length === 0 && (
 							<p className="m-0 px-2.5 py-6 text-center text-muted-foreground text-sm">
 								Nothing matches
 							</p>
@@ -652,6 +670,54 @@ function ResultItem({ row, choose }: { row: Row; choose: (row: Row) => void }) {
 			)}
 		</Autocomplete.Item>
 	);
+}
+
+/** A leading @ searches bot handles. Otherwise both directories match names and addresses. */
+function directoryGroups(
+	typed: string,
+	projects: readonly Project[],
+	bots: readonly Bot[],
+): RowGroup[] {
+	const byHandle = typed.startsWith("@");
+	const query = (byHandle ? typed.slice(1) : typed).normalize("NFC");
+	if (query.length > MAX_DIRECTORY_QUERY_LENGTH) return [];
+
+	const candidates = [
+		...(byHandle ? [] : projects.filter((project) => project.isMember || project.permissions.join)),
+		...bots.filter((bot) => bot.permissions.talk),
+	];
+	const address = (item: Project | Bot) => ("slug" in item ? item.slug : item.handle);
+	const fields = byHandle ? [address] : [(item: Project | Bot) => item.name, address];
+	// An exact address outranks a partial name. The best match also puts its group first.
+	const key = query.toLowerCase();
+	const exact = candidates.filter((item) =>
+		fields.some((field) => field(item).normalize("NFC").toLowerCase() === key),
+	);
+	const ranked = new Set([...exact, ...fuzzySearch(candidates, fields, query, "words")]);
+	const groups = Map.groupBy(ranked, (item) => ("slug" in item ? "Projects" : "Bots"));
+	return Array.from(groups, ([value, items]) => ({
+		value,
+		items: items.slice(0, MATCHES_PER_DIRECTORY).map(directoryRow),
+	}));
+}
+
+function directoryRow(item: Project | Bot): Row {
+	if ("slug" in item) {
+		return {
+			id: `project:${item.id}`,
+			label: item.name,
+			detail: [!item.isMember && "To join", `/${item.slug}`],
+			icon: <ProjectInitial project={item} size="sm" />,
+			does: { kind: "page", owner: { project: item }, to: { page: "home" } },
+		};
+	}
+	return {
+		id: `bot:${item.id}`,
+		label: item.name,
+		detail: [`@${item.handle}`],
+		icon: <BotAvatar color={item.color} eyes={item.eyes} shape={item.shape} size={16} />,
+		does: { kind: "page", owner: { bot: item }, to: { page: "home" } },
+	};
 }
 
 /**

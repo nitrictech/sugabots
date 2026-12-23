@@ -9,6 +9,7 @@ import {
 	chief,
 	engineering,
 	growthDesk,
+	linearHandler,
 	storyBots,
 	tripPlanner,
 } from "@/shell/story-fixtures.test-support.ts";
@@ -25,14 +26,14 @@ import {
 } from "@/story-app.test-support.tsx";
 
 /*
- * One search for the app, opened from the sidebar or with ⌘K: the chats,
- * messages, automations and files the member reaches, found by
- * `workspaces.search` as they type, and below them, always, asking one of
- * their personal bots.
+ * Search opens from the sidebar or with ⌘K. The workspace's projects and bots
+ * appear above matching chats, messages, automations and files. Members can
+ * ask a personal bot below the results.
  */
 
 const API = import.meta.env.VITE_API_URL as string;
 const APPROVALS = `/${storyWorkspace.slug}/approvals`;
+const HOME = `/${storyWorkspace.slug}/home`;
 const SHORTCUT = IS_MAC ? "{Meta>}k{/Meta}" : "{Control>}k{/Control}";
 const QUESTION = "What did we decide about pricing?";
 /** A question longer than a search looks for. */
@@ -233,9 +234,107 @@ export const Find = meta.story({
 	},
 });
 
+/** An exact handle takes the first spot above a matching project and chats. */
+export const ProjectsAndBots = meta.story({
+	render: () => <StoryApp path={HOME} />,
+	beforeEach({ msw }) {
+		msw.use(
+			http.post(`${API}/workspaces/:workspace/search`, async ({ request }) => {
+				const { query } = (await request.json()) as { query: string };
+				const chats = LAUNCH.chats.filter((chat) =>
+					chat.title.toLowerCase().includes(query.toLowerCase()),
+				);
+				return HttpResponse.json({ ...NOTHING, chats });
+			}),
+			...appHandlers({
+				projects: [{ ...engineering, name: "Launch team" }],
+				bots: [
+					chief,
+					growthDesk,
+					{ ...linearHandler, name: "Release coordinator", handle: "launch", address: "launch" },
+					{
+						...tripPlanner,
+						name: "Launch calendar",
+						permissions: { ...tripPlanner.permissions, talk: false },
+					},
+				],
+			}),
+		);
+	},
+	play: async ({ canvas, userEvent }) => {
+		const { dialog, box } = await openFromTheSidebar(canvas, userEvent);
+		await userEvent.type(box, "launch");
+		await within(dialog).findByRole("option", { name: /^Launch plan for Q1/ });
+		const options = within(dialog).getAllByRole("option");
+		await expect(options[0]).toHaveAccessibleName("Release coordinator @launch");
+		await expect(options[0]).toHaveAttribute("data-highlighted");
+		await expect(options[1]).toHaveAccessibleName("Launch team /engineering");
+		await expect(within(dialog).queryByText("Launch calendar")).toBeNull();
+		await expect(options.at(-1)).toHaveAccessibleName(ASK);
+	},
+});
+
+/** Finding a public project by its address opens its Join page without joining. */
+export const ProjectToJoin = meta.story({
+	render: () => <StoryApp path={HOME} />,
+	beforeEach({ msw }) {
+		msw.use(
+			...appHandlers({
+				projects: [
+					{
+						...engineering,
+						name: "Platform",
+						isMember: false,
+						leadBotId: null,
+						permissions: { ...engineering.permissions, join: true },
+					},
+				],
+			}),
+		);
+	},
+	play: async ({ canvas, userEvent }) => {
+		const { dialog, box } = await openFromTheSidebar(canvas, userEvent);
+		await userEvent.type(box, engineering.slug);
+		const project = await within(dialog).findByRole("option", { name: /^Platform.*To join/ });
+		await waitFor(() =>
+			expect(within(dialog).getByRole("listbox")).toHaveAttribute("aria-busy", "false"),
+		);
+		await expect(within(dialog).queryByText("Nothing matches")).toBeNull();
+		await userEvent.click(project);
+		await expect(await canvas.findByRole("button", { name: "Join Platform" })).toBeVisible();
+	},
+});
+
+/** Enter opens a bot by @handle even before the first chat, without sending the search text. */
+export const OpenBotByHandle = meta.story({
+	render: () => <StoryApp path={HOME} />,
+	beforeEach({ msw }) {
+		msw.use(
+			http.get(`${API}/workspaces/:workspace/bots`, () =>
+				HttpResponse.json([
+					chief,
+					{ ...tripPlanner, name: "Growth Desk" },
+					{ ...growthDesk, name: "Marketing", pinned: false, defaultProjectId: null },
+				]),
+			),
+			http.put(`${API}/bots/${growthDesk.id}/personal-project`, () =>
+				HttpResponse.json({ projectId: growthDesk.defaultProjectId }),
+			),
+		);
+	},
+	play: async ({ canvas, userEvent }) => {
+		const { box } = await openFromTheSidebar(canvas, userEvent);
+		await userEvent.type(box, "@growth-desk{Enter}");
+		await expect(
+			await canvas.findByRole("navigation", { name: "Marketing's pages" }),
+		).toBeVisible();
+		await expect(asked).toBeUndefined();
+	},
+});
+
 /**
- * Enter pressed before the search has answered what is typed opens nothing, and
- * asks nothing, whatever an earlier search left highlighted.
+ * Without a matching project or bot, Enter waits for the answer, whatever an
+ * earlier search left highlighted.
  */
 export const EnterBeforeItAnswers = meta.story({
 	render: () => <StoryApp path={APPROVALS} />,
@@ -270,14 +369,15 @@ export const EnterBeforeItAnswers = meta.story({
 let answerHeldSearch: (() => void) | undefined;
 
 /**
- * A click on a row found for earlier typing, before the search has answered
- * what is typed now, opens nothing, as Enter does.
+ * While a project matches immediately, the previous chat stays under the pointer
+ * until the search answers. A click there must neither open it nor ask a bot.
  */
 export const ClickBeforeItAnswers = meta.story({
 	render: () => <StoryApp path={APPROVALS} />,
 	beforeEach({ msw }) {
 		answerHeldSearch = undefined;
 		msw.use(
+			...appHandlers({ projects: [{ ...engineering, name: "Launch pricing" }] }),
 			http.post(`${API}/workspaces/:workspace/search`, async ({ request }) => {
 				const { query } = (await request.json()) as { query: string };
 				if (!query.includes("pricing")) return HttpResponse.json(LAUNCH);
@@ -296,14 +396,17 @@ export const ClickBeforeItAnswers = meta.story({
 		await userEvent.type(box, " pricing");
 		await waitFor(() => expect(answerHeldSearch).toBeDefined());
 
+		const project = within(dialog).getByRole("option", { name: /^Launch pricing/ });
+		await userEvent.keyboard("{ArrowUp}");
+		await expect(project).toHaveAttribute("data-highlighted");
+		await expect(earlier).toBeVisible();
 		await userEvent.click(earlier);
 
 		await expect(dialog).toBeVisible();
 		answerHeldSearch?.();
-		await waitFor(() =>
-			expect(within(dialog).getByRole("status")).toHaveTextContent("Nothing matches"),
-		);
-		await expect(dialog).toBeVisible();
+		await waitFor(() => expect(earlier).not.toBeInTheDocument());
+		await expect(project).toHaveAttribute("data-highlighted");
+		await expect(asked).toBeUndefined();
 		await expect(
 			canvas.queryByRole("textbox", { name: `Message ${growthDesk.name}` }),
 		).not.toBeInTheDocument();
@@ -734,7 +837,7 @@ export const Shortcut = meta.story({
 /** On a phone, Search in Home's header opens it over the whole screen, and Close closes it. */
 export const OnAPhone = meta.story({
 	globals: { viewport: { value: "iphone12", isRotated: false } },
-	render: () => <StoryApp path={`/${storyWorkspace.slug}/home`} />,
+	render: () => <StoryApp path={HOME} />,
 	play: async ({ userEvent }) => {
 		const home = await screen.findByRole("region", { name: "Home" });
 		await userEvent.click(within(home).getByRole("button", { name: "Search" }));
@@ -755,7 +858,7 @@ export const OnAPhone = meta.story({
 /** On a phone, opened from the tabs, which typing puts away, focus goes back to Home's Search. */
 export const BackOnAPhone = meta.story({
 	globals: { viewport: { value: "iphone12", isRotated: false } },
-	render: () => <StoryApp path={`/${storyWorkspace.slug}/home`} />,
+	render: () => <StoryApp path={HOME} />,
 	play: async ({ userEvent }) => {
 		const home = await screen.findByRole("region", { name: "Home" });
 		within(screen.getByRole("navigation", { name: "Tabs" }))
@@ -771,7 +874,7 @@ export const BackOnAPhone = meta.story({
 /** On a phone turned on its side, it fills the screen too. */
 export const OnATurnedPhone = meta.story({
 	globals: { viewport: { value: "phoneOnItsSide", isRotated: false } },
-	render: () => <StoryApp path={`/${storyWorkspace.slug}/home`} />,
+	render: () => <StoryApp path={HOME} />,
 	play: async ({ userEvent }) => {
 		const home = await screen.findByRole("region", { name: "Home" });
 		await userEvent.click(within(home).getByRole("button", { name: "Search" }));
