@@ -239,9 +239,15 @@ export const storedReply = async (turnId: string) => {
 	return row;
 };
 
-/** The stored tool calls of the turn `turnId`. */
+/** The stored tool calls of the turn `turnId`, in step order. */
 export const callsOf = (turnId: string) =>
-	onDatabase((db) => db.select().from(toolCall).where(eq(toolCall.turnId, turnId)));
+	onDatabase((db) =>
+		db
+			.select()
+			.from(toolCall)
+			.where(eq(toolCall.turnId, turnId))
+			.orderBy(toolCall.step, toolCall.createdAt, toolCall.id),
+	);
 
 /**
  * The turn that `executionId` opened, whose calls are parked for approval,

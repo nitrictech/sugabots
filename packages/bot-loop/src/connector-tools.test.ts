@@ -973,7 +973,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
 			"discovers then calls a $visibility bot's $access tool in a $trigger run",
 			async ({ visibility, trigger, access }) => {
 				await onDatabase((db) => db.update(bot).set({ visibility }).where(eq(bot.id, botId)));
-				const projectId = await runOnPostgres(defaultProjectOf(botId));
 				const automationId = await seedAutomation(workspaceId, projectId);
 				const run = await seedRun(workspaceId, automationId, botId, trigger);
 				await runOnPostgres(

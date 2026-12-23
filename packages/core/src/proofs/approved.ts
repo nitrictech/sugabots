@@ -391,23 +391,24 @@ const proveApproval = <
 		let need = approvalNeed(facts, rule, connectorUse);
 		if (
 			asksBeforeAllTools(facts) &&
-			rule.operation === "files.readWritten" &&
+			(rule.operation === "files.readWritten" ||
+				rule.operation === "files.edit" ||
+				(rule.operation === "files.write" && "fileId" in input && input.fileId)) &&
 			facts.personalBotCreator !== null &&
 			facts.inOwnChats
 		) {
-			// Reading before an edit needs no extra prompt only where the edit
-			// itself is authorized. Reuse its prover, including the run-file boundary.
-			const canChange = yield* named(acting.chat, (chat) =>
+			// A brief inherits the run's approval rule even though it starts a new chat.
+			// Only files in the current chat can bypass approval.
+			const withoutApproval = yield* named(acting.chat, (chat) =>
 				Effect.gen(function* () {
 					const working = yield* proveReachesChat(principal, chat);
 					const reach = yield* proveReachesFile(principal, targets[0]);
-					return yield* proveCanChangeFile(working, reach);
-				}).pipe(
-					Effect.as(true),
-					Effect.orElseSucceed(() => false),
-				),
+					if (reach.chat !== facts.chat) return false;
+					yield* proveCanChangeFile(working, reach);
+					return true;
+				}).pipe(Effect.orElseSucceed(() => false)),
 			);
-			need = canChange ? "nothing" : "approver";
+			need = withoutApproval ? "nothing" : "approver";
 		}
 		if (need === "refused") return yield* Effect.fail(new ApprovalRefused());
 		if (call.kind !== "toolCall" || !isUuid(call.toolCall))
@@ -561,7 +562,7 @@ function matchesApprovalTargets(
 /**
  * Connector access applies to both bot types, including external runs and
  * briefs. These choices restrict an authorized call; they grant no authority.
- * Private file reads defer their target-dependent approval check to
+ * Existing private files defer their target-dependent approval check to
  * proveApproval, before the file service runs.
  */
 export function approvalNeed(
@@ -575,7 +576,7 @@ export function approvalNeed(
 	}
 	// Discovery exposes only the authorized catalog, not a connector action.
 	if (rule.operation === "connectors.searchTools") return "nothing";
-	// CanChangeFile confines edits to this project. Read approval is deferred
+	// CanChangeFile confines edits to this project. Approval is deferred
 	// to proveApproval, which checks the same permission for the named file.
 	// Sharing and work in another project still need their own authority.
 	if (
