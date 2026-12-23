@@ -167,7 +167,7 @@ export type ChatEvent = Data.TaggedEnum<{
 	ToolCallExecuting: ToolCallChange;
 	/** The call returned, failed, or was abandoned with its turn. */
 	ToolCallFinished: ToolCallChange;
-	/** `member` read further into the chat, at `readAt`: every message created up to `readThrough`. */
+	/** `member` read further into the chat, at `readAt`: every message finished up to `readThrough`. */
 	ChatRead: {
 		readonly chatId: string;
 		readonly member: MemberParticipant;

@@ -10,7 +10,6 @@ import { userText } from "@sugabots/errors";
 import { and, desc, eq, inArray, like, sql } from "drizzle-orm";
 import { Context, Effect, Layer, Stream } from "effect";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { askerColumns } from "../../authentication/turn-facts.ts";
 import { query } from "../../database/database.ts";
 import { EventBus } from "../../database/events/bus.ts";
 import {
@@ -27,7 +26,7 @@ import {
 	project,
 	projectBot,
 	projectMember,
-	type TurnStatus,
+	readCursor,
 	toolCall,
 	turn,
 } from "../../database/schema.ts";
@@ -63,6 +62,7 @@ import { ChatStore } from "../store/store.ts";
 import { chatServicesForTests } from "../testing.ts";
 import {
 	completeTurn,
+	endTurn,
 	modelPrompt,
 	openTurn,
 	parkTurn,
@@ -70,6 +70,7 @@ import {
 	releaseTurn,
 	runningTurns,
 	runOver,
+	writeReply,
 } from "../turns/testing.ts";
 import { Turns } from "../turns/turns.ts";
 import { WAITING_APPROVALS } from "./chat-view.ts";
@@ -723,79 +724,29 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 			expect(await hostRow()).toMatchObject({ unreadMessages: 0 });
 		});
 
-		it("keeps a reply that finishes after the chat was read unread", async () => {
-			const current = await aChat();
-			await chats.send({
-				chatId: current.id,
-				retryKey: crypto.randomUUID(),
-				message: "Hey",
-			});
-			const [reply] = await onDatabase((db) =>
-				db
-					.insert(message)
-					.values({
-						chatId: current.id,
-						authorBotId: botId,
-						status: "writing",
-						parts: [],
-						content: "",
-						createdAt: new Date(Date.now() + 1000),
-					})
-					.returning({ id: message.id }),
-			);
-			if (!reply) throw new Error("fixture");
+		const startReply = async (chatId: string, asker = chats) => {
+			await asker.send({ chatId, retryKey: crypto.randomUUID(), message: "Deploy it" });
+			const [running] = await runOnPostgres(runningTurns(chatId));
+			if (!running) throw new Error("The chat has no turn");
+			return drive(openTurn(running));
+		};
 
-			await chats.markRead(current.id);
-			await onDatabase((db) =>
-				db
-					.update(message)
-					.set({
-						status: "complete",
-						content: "Hi there",
-						parts: [{ type: "text", text: "Hi there" }],
-					})
-					.where(eq(message.id, reply.id)),
-			);
+		it("counts a reply once when it finishes, even after the member posts and reads around it", async () => {
+			const { id: chatId } = await aChat();
+			const opened = await startReply(chatId, asMember(call, administratorId));
+			await chats.markRead(chatId);
+			await drive(writeReply(opened, "@chat-editor deploying"));
+			expect(await hostRow()).toMatchObject({ unreadMessages: 0, mentionsYou: false });
 
-			expect(await hostRow()).toMatchObject({ unreadMessages: 1 });
-		});
+			await chats.send({ chatId, retryKey: crypto.randomUUID(), message: "Thanks" });
+			await botWrites(chatId, "Meanwhile, the tests passed.");
+			await chats.markRead(chatId);
+			await drive(completeTurn(opened, " and done"));
+			expect(await hostRow()).toMatchObject({ unreadMessages: 1, mentionsYou: true });
+			expect((await chats.attention(workspaceId)).unreadForYou).toBe(1);
 
-		it("keeps a reply unread that began before something the member read while it was written", async () => {
-			const current = await aChat();
-			await chats.send({
-				chatId: current.id,
-				retryKey: crypto.randomUUID(),
-				message: "Hey",
-			});
-			const [reply] = await onDatabase((db) =>
-				db
-					.insert(message)
-					.values({
-						chatId: current.id,
-						authorBotId: botId,
-						status: "writing",
-						parts: [],
-						content: "",
-						createdAt: new Date(Date.now() + 1000),
-					})
-					.returning({ id: message.id }),
-			);
-			if (!reply) throw new Error("fixture");
-			await botWrites(current.id, "Meanwhile, the deploy finished.", 2);
-
-			await chats.markRead(current.id);
-			await onDatabase((db) =>
-				db
-					.update(message)
-					.set({
-						status: "complete",
-						content: "Hi there",
-						parts: [{ type: "text", text: "Hi there" }],
-					})
-					.where(eq(message.id, reply.id)),
-			);
-
-			expect(await hostRow()).toMatchObject({ unreadMessages: 2 });
+			await chats.markRead(chatId);
+			expect(await hostRow()).toMatchObject({ unreadMessages: 0, mentionsYou: false });
 		});
 
 		it("shows how far the member has read, and announces it only when they read further", async () => {
@@ -926,68 +877,33 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 		});
 
 		describe("what the bot is doing in a chat", () => {
-			const startedAt = new Date("2026-11-20T09:00:00.000Z");
-
-			const finishedAt = new Date("2026-11-20T09:10:00.000Z");
-
-			/** The host's turn in `chatId`, answering a message of the member's, with its reply. */
-			const aTurn = async (chatId: string, status: TurnStatus) => {
-				const [asking] = await onDatabase((db) =>
-					db
-						.insert(message)
-						.values({
-							chatId,
-							authorMemberId: memberId,
-							status: "complete",
-							parts: [{ type: "text", text: "Deploy it" }],
-							content: "Deploy it",
-							createdAt: new Date(startedAt.getTime() - 1000),
-						})
-						.returning(),
+			it("keeps a reply read when the cursor recorded its original message time", async () => {
+				const { id: chatId } = await aChat();
+				const opened = await startReply(chatId);
+				await drive(completeTurn(opened, "@chat-editor deployed"));
+				await onDatabase((db) =>
+					db.insert(readCursor).values({
+						memberId,
+						chatId,
+						readThrough: sql`(select ${message.createdAt} from ${message} where ${message.id} = ${opened.replyMessageId})`,
+					}),
 				);
-				if (!asking) throw new Error("fixture");
-				const ended = status !== "running" && status !== "waiting";
-				const [started] = await onDatabase((db) =>
-					db
-						.insert(turn)
-						.values({
-							chatId,
-							botId,
-							triggerMessageId: asking.id,
-							status,
-							model: "test/model",
-							startedAt,
-							finishedAt: ended ? finishedAt : null,
-							error: status === "failed" ? userText`The model could not be reached.` : null,
-							...askerColumns({ chatId: chatId, botId: botId, triggerMessageId: asking.id }),
-						})
-						.returning({ id: turn.id }),
-				);
-				if (!started) throw new Error("fixture");
-				const [reply] = await onDatabase((db) =>
-					db
-						.insert(message)
-						.values({
-							chatId,
-							authorBotId: botId,
-							turnId: started.id,
-							status: ended ? "complete" : "writing",
-							parts: ended ? [{ type: "text", text: "Deployed." }] : [],
-							content: ended ? "Deployed." : "",
-							createdAt: startedAt,
-						})
-						.returning(),
-				);
-				if (!reply) throw new Error("fixture");
-				return { turnId: started.id, reply };
-			};
+				expect(await hostRow()).toMatchObject({
+					unreadMessages: 0,
+					mentionsYou: false,
+					status: null,
+				});
+			});
 
 			it("says a bot is working since its turn started", async () => {
 				const current = await aChat();
-				await aTurn(current.id, "running");
+				const opened = await startReply(current.id);
+				const [started] = await onDatabase((db) =>
+					db.select({ at: turn.startedAt }).from(turn).where(eq(turn.id, opened.turnId)),
+				);
 
 				expect(await hostRow()).toMatchObject({
-					status: { kind: "working", since: startedAt.toISOString() },
+					status: { kind: "working", since: started?.at.toISOString() },
 				});
 			});
 
@@ -1008,10 +924,14 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 
 			it("says a bot finished its reply until the member reads it", async () => {
 				const current = await aChat();
-				await aTurn(current.id, "done");
+				const opened = await startReply(current.id);
+				await drive(completeTurn(opened, "Deployed."));
+				const reply = (await chats.get(current.id)).messages.find(
+					({ id }) => id === opened.replyMessageId,
+				);
 
 				expect(await hostRow()).toMatchObject({
-					status: { kind: "replied", at: finishedAt.toISOString() },
+					status: { kind: "replied", at: reply?.finishedAt },
 				});
 
 				await chats.markRead(current.id);
@@ -1020,9 +940,21 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 
 			it("says nothing of a turn that failed", async () => {
 				const current = await aChat();
-				await aTurn(current.id, "failed");
+				const opened = await startReply(current.id);
+				await drive(writeReply(opened, "@chat-editor deploying"));
+				await drive(
+					endTurn(opened, {
+						kind: "failed",
+						userMessage: userText`Model failed`,
+						mayRunAgain: false,
+					}),
+				);
 
-				expect(await hostRow()).toMatchObject({ status: null });
+				expect(await hostRow()).toMatchObject({
+					status: null,
+					unreadMessages: 0,
+					mentionsYou: false,
+				});
 			});
 		});
 	});
@@ -1996,6 +1928,7 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 
 		it("counts a message that mentions the member until they read it", async () => {
 			const current = await aChat();
+			await botWrites(current.id, "@chat-editor before joining the workspace", -3600);
 			await botWrites(current.id, "The deploy finished.", 1);
 			await botWrites(current.id, "@chat-editor can you check it?", 2);
 
@@ -2003,6 +1936,45 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 
 			await chats.markRead(current.id);
 
+			expect(await unreadForYou()).toBe(0);
+		});
+
+		it("keeps history on rejoining but counts only new messages and mentions until posting", async () => {
+			const { id: chatId } = await namedChat(projectId, "Review");
+			const post = () =>
+				asMember(call, administratorId).send({
+					chatId,
+					retryKey: crypto.randomUUID(),
+					message: "@chat-editor can you check?",
+				});
+			await post();
+			await chats.markRead(chatId);
+			await post();
+			await onDatabase((db) =>
+				db
+					.delete(projectMember)
+					.where(and(eq(projectMember.projectId, projectId), eq(projectMember.memberId, memberId))),
+			);
+			await post();
+			await onDatabase((db) =>
+				db.insert(projectMember).values({ workspaceId, projectId, memberId }),
+			);
+
+			expect((await chats.messages(chatId)).items).toHaveLength(3);
+			expect(await listedChat(chatId, projectId)).toMatchObject({
+				unreadMessages: 0,
+				mentionsYou: false,
+			});
+			expect(await unreadForYou()).toBe(0);
+
+			await post();
+			expect(await listedChat(chatId, projectId)).toMatchObject({
+				unreadMessages: 1,
+				mentionsYou: true,
+			});
+			expect(await unreadForYou()).toBe(1);
+			await chats.send({ chatId, retryKey: crypto.randomUUID(), message: "Done" });
+			expect((await chats.attentionMarks(workspaceId)).projects[projectId]).toBeUndefined();
 			expect(await unreadForYou()).toBe(0);
 		});
 
@@ -2291,6 +2263,14 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 			expect(await shownMessage(chatId, sent.id)).toMatchObject({
 				message: { parts: [asPart(second), asPart(first)] },
 			});
+			const reader = asMember(call, administratorId);
+			expect((await reader.chats(botProjectId)).chats[0]).toMatchObject({
+				unreadMessages: 1,
+				lastMessageAt: sent.createdAt,
+			});
+			expect(
+				(await reader.attentionMarks(workspaceId)).projects[botProjectId]?.unreadMessages,
+			).toBe(1);
 			// Watching clients add the announced message as it is, so it must carry its files.
 			const [announced] = await onDatabase((db) =>
 				db

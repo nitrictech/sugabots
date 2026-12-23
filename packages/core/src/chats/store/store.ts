@@ -22,7 +22,6 @@ import {
 	TooManyReactionEmoji,
 } from "@sugabots/contracts/errors/chats";
 import { and, eq, isNull, lt, ne, or, sql } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
 import { Context, DateTime, Effect, Layer } from "effect";
 import { query, serviceOperations, transaction, writtenRow } from "../../database/database.ts";
 import type * as schema from "../../database/schema.ts";
@@ -33,12 +32,14 @@ import {
 	chat,
 	chatParticipant,
 	message,
+	messageFinishedAt,
 	messageReaction,
 	placedChat,
 	project,
 	projectChat,
 	readCursor,
 	systemChat,
+	turn,
 } from "../../database/schema.ts";
 import { ChatFileStore } from "../../files/chat-file-store.ts";
 import { processLayer, Tier } from "../../tiers.ts";
@@ -174,9 +175,7 @@ export interface Interface {
 	/**
 	 * Records that `memberId` has read the chat `chatId` up to
 	 * its newest finished message, and tells its watchers when that moved
-	 * them on. Never moves past a reply still being written, which is not yet
-	 * read, so it is news once it is done, however much was written after it
-	 * began. Never moves anyone back.
+	 * them on. Never moves anyone back.
 	 */
 	readonly markRead: (memberId: string, chatId: string) => Effect.Effect<void>;
 	/**
@@ -791,12 +790,6 @@ export const make = Effect.gen(function* () {
 						// one stamped later is never counted as read. As text, which
 						// keeps the microseconds a `Date` would drop.
 						const [newest] = yield* query((db) => {
-							const writing = alias(message, "writing_message");
-							const oldestStreaming = db
-								// Through `sql`, because `min` of a timestamp column is cast to text for reading.
-								.select({ at: sql`min(${writing.createdAt})` })
-								.from(writing)
-								.where(and(eq(writing.chatId, chatId), eq(writing.status, "writing")));
 							// A run's outcome has its own time, both in its chat and where
 							// its feed lists it.
 							const runAt = sql`coalesce(${automationRun.finishedAt}, ${automationRun.acceptedAt})`;
@@ -807,27 +800,14 @@ export const make = Effect.gen(function* () {
 									automationFeed,
 									eq(automationFeed.automationId, automationRun.automationId),
 								)
-								.where(
-									or(
-										eq(automationFeed.chatId, chatId),
-										and(
-											eq(automationRun.chatId, chatId),
-											sql`${runAt} < coalesce((${oldestStreaming}), 'infinity')`,
-										),
-									),
-								);
+								.where(or(eq(automationFeed.chatId, chatId), eq(automationRun.chatId, chatId)));
 							return db
 								.select({
-									at: sql<string | null>`greatest(max(${message.createdAt}), (${newestRun}))::text`,
+									at: sql<string | null>`greatest(max(${messageFinishedAt}), (${newestRun}))::text`,
 								})
 								.from(message)
-								.where(
-									and(
-										eq(message.chatId, chatId),
-										ne(message.status, "writing"),
-										sql`${message.createdAt} < coalesce((${oldestStreaming}), 'infinity')`,
-									),
-								);
+								.leftJoin(turn, and(eq(turn.id, message.turnId), eq(turn.chatId, chatId)))
+								.where(and(eq(message.chatId, chatId), ne(message.status, "writing")));
 						});
 						if (!newest?.at) return;
 						yield* readThrough(memberId, chatId, newest.at);
