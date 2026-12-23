@@ -1229,24 +1229,24 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 	});
 
 	it.each([
-		{ member: "a participant", mention: "@chat-editor", visibility: "public", reason: undefined },
+		{ member: "a participant", mention: "@chat-editor", visibility: "public", turns: "no turn" },
 		{
 			member: "a non-participant",
 			mention: "@chat-admin",
 			visibility: "public",
-			reason: undefined,
+			turns: "no turn",
 		},
 		{
 			member: "a member outside its reach",
 			mention: "@chat-admin",
 			visibility: "personal",
-			reason: "default",
+			turns: "a default turn",
 		},
 		{
 			member: "an unknown handle",
 			mention: "@Backlog Manager",
 			visibility: "public",
-			reason: "default",
+			turns: "a default turn",
 		},
 		{
 			member: "a former member still in the chat",
@@ -1261,11 +1261,11 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 			},
 			mention: "@former-teammate",
 			visibility: "public",
-			reason: undefined,
+			turns: "no turn",
 		},
 	] as const)(
-		"asks a $visibility bot for a turn with reason $reason when the message mentions $member",
-		async ({ mention, visibility, reason, prepareChat }) => {
+		"gives a $visibility bot $turns when the message mentions $member",
+		async ({ mention, visibility, turns, prepareChat }) => {
 			if (visibility === "personal") {
 				await onDatabase((db) => db.update(bot).set({ visibility }).where(eq(bot.id, botId)));
 			}
@@ -1278,9 +1278,13 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 			});
 
 			expect(await runOnPostgres(runningTurns(chat.id))).toEqual(
-				reason
-					? [expect.objectContaining({ request: expect.objectContaining({ botId, reason }) })]
-					: [],
+				turns === "no turn"
+					? []
+					: [
+							expect.objectContaining({
+								request: expect.objectContaining({ botId, reason: "default" }),
+							}),
+						],
 			);
 		},
 	);

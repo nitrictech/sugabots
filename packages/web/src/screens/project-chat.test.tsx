@@ -290,17 +290,29 @@ describe("a project's chat", () => {
 		await within(sidebar).findByRole("button", { name: "Not running" });
 	});
 
-	it("says who will answer a draft that mentions someone: the bots it mentions, or none when it mentions only members", async () => {
-		mount(`/suga/projects/${project.slug}/${chatId}`);
-		const composer = await screen.findByLabelText(`Message ${chat.title}`);
-		expect(screen.queryByText(/will reply here/)).toBeNull();
+	it.each([
+		["with a default bot", project.leadBotId],
+		["with no default bot", null],
+	])(
+		"says who will answer a draft in a project %s: the bots it mentions, or none when it mentions only members",
+		async (_, leadBotId) => {
+			client.api.projects.list.mockReturnValue(Effect.succeed([{ ...project, leadBotId }]));
+			mount(`/suga/projects/${project.slug}/${chatId}`);
+			const composer = await screen.findByLabelText(`Message ${chat.title}`);
+			expect(screen.queryByText(/will reply here/)).toBeNull();
 
-		writeDraft(composer, `@${other.handle} can you check?`);
-		await screen.findByText(`${other.name} will reply here.`);
+			writeDraft(composer, `@${other.handle} can you check?`);
+			await screen.findByText(`${other.name} will reply here.`);
 
-		writeDraft(composer, `@${robin.handle} can you check?`);
-		await screen.findByText(NO_BOT_WILL_REPLY);
-	});
+			writeDraft(composer, `@${robin.handle} can you check?`);
+			await screen.findByText(NO_BOT_WILL_REPLY);
+
+			writeDraft(composer, "Can someone check?");
+			await waitFor(() => expect(screen.queryByText(NO_BOT_WILL_REPLY)).toBeNull());
+			const send = screen.getByRole("button", { name: "Send message" });
+			expect(send.hasAttribute("disabled")).toBe(false);
+		},
+	);
 
 	it("checks the private lead and holds a draft for a private bot with no model", async () => {
 		servePrivateBots();
