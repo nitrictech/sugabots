@@ -10,17 +10,47 @@ import type {
 	ProviderModelCapability,
 	ProviderModelUpdate,
 } from "@sugabots/contracts";
-import { providerBuiltIn, providerLacksCredential, seededBuiltIns } from "@sugabots/contracts";
+import {
+	builtInProviders,
+	builtInSignsIn,
+	builtInTakesNoCredential,
+	providerBuiltIn,
+	providerLacksCredential,
+	seededBuiltIns,
+} from "@sugabots/contracts";
 import { ModelNotEnabled, ModelProviderNameConflict } from "@sugabots/contracts/errors/providers";
 import { DisplayName, type UserText } from "@sugabots/errors";
-import { and, asc, eq, inArray, isNull, ne, notInArray, or, sql } from "drizzle-orm";
+import {
+	and,
+	asc,
+	eq,
+	inArray,
+	isNotNull,
+	isNull,
+	ne,
+	notInArray,
+	or,
+	type SQLWrapper,
+	sql,
+} from "drizzle-orm";
 import { Context, DateTime, Duration, Effect, Layer, Schema } from "effect";
-import { query, queryCatching, serviceOperations, transaction } from "../../database/database.ts";
+import type { ModelRequests } from "../../accounting/model-requests.ts";
+import { type Answering, askerColumns } from "../../authentication/turn-facts.ts";
+import {
+	query,
+	queryCatching,
+	serviceOperations,
+	Transaction,
+	transaction,
+} from "../../database/database.ts";
 import { isUniqueViolation } from "../../database/errors.ts";
 import {
 	type ModelProviderRow,
 	modelProvider,
+	placedChat,
+	project,
 	providerModel,
+	turn,
 	workspaceDefaultModel,
 } from "../../database/schema.ts";
 import { Secrets } from "../../secrets/secrets.ts";
@@ -202,6 +232,7 @@ export interface Interface {
 	readonly access: (
 		workspaceId: string,
 		providerId: string,
+		memberId?: string,
 	) => Effect.Effect<ProviderAccess | undefined>;
 	/**
 	 * The provider that offers `modelId` while the workspace offers it, with the
@@ -211,16 +242,22 @@ export interface Interface {
 	readonly resolve: (
 		workspaceId: string,
 		modelId: string,
+		reply?: Reply,
 	) => Effect.Effect<ResolvedModel | undefined>;
 	/**
 	 * Whether the workspace offers a model: it is switched on, at a provider that
 	 * is. The one rule for what a bot may run on.
 	 */
-	readonly isEnabled: (workspaceId: string, modelId: string) => Effect.Effect<boolean>;
+	readonly isEnabled: (
+		workspaceId: string,
+		modelId: string,
+		memberId?: string,
+	) => Effect.Effect<boolean>;
 	/** {@link Interface.isEnabled}, as a refusal. */
 	readonly requireEnabled: (
 		workspaceId: string,
 		modelId: string,
+		memberId?: string,
 	) => Effect.Effect<void, ModelNotEnabled>;
 	/** The model the workspace's new bots start on, or nothing until it first offers one. */
 	readonly defaultModel: (workspaceId: string) => Effect.Effect<string | undefined>;
@@ -292,32 +329,32 @@ export const make = Effect.gen(function* () {
 			);
 		});
 
-	const providerAccess = (workspaceId: string, providerId: string) =>
-		Effect.gen(function* () {
-			const [row] = yield* query((db) =>
-				db
-					.select()
-					.from(modelProvider)
-					.where(and(eq(modelProvider.id, providerId), eq(modelProvider.workspaceId, workspaceId))),
-			);
-			if (!row || lacksCredential(row)) {
-				return undefined;
-			}
-			return {
-				providerId: row.id,
+	const providerAccess = (
+		row: ModelProviderRow,
+		maySignIn: boolean,
+	): ProviderAccess | undefined => {
+		const tokens = maySignIn && subscriptionEndpoint(row) ? row.oauthTokensEncrypted : null;
+		if (
+			providerLacksCredential({
 				builtIn: row.builtIn,
-				baseUrl: row.baseUrl,
-				apiFormat: row.apiFormat,
-				apiKey: row.apiKeyEncrypted ? cipher.decrypt(row.apiKeyEncrypted) : undefined,
-				oauthTokens: row.oauthTokensEncrypted
-					? openOAuthTokens(row.oauthTokensEncrypted, cipher)
-					: undefined,
-				configurationRevision: row.configurationRevision,
-				headers: Object.fromEntries(
-					row.customHeadersEncrypted.map(({ name, value }) => [name, cipher.decrypt(value)]),
-				),
-			} satisfies ProviderAccess;
-		});
+				hasApiKey: row.apiKeyEncrypted !== null,
+				signedIn: tokens !== null,
+			})
+		)
+			return undefined;
+		return {
+			providerId: row.id,
+			builtIn: row.builtIn,
+			baseUrl: row.baseUrl,
+			apiFormat: row.apiFormat,
+			apiKey: row.apiKeyEncrypted ? cipher.decrypt(row.apiKeyEncrypted) : undefined,
+			oauthTokens: tokens ? openOAuthTokens(tokens, cipher) : undefined,
+			configurationRevision: row.configurationRevision,
+			headers: Object.fromEntries(
+				row.customHeadersEncrypted.map(({ name, value }) => [name, cipher.decrypt(value)]),
+			),
+		};
+	};
 
 	/** What a discovery's `models` change, as `recordDiscovery` says: new ones added, fetched ones brought up to date. */
 	const syncModels = (workspaceId: string, providerId: string, models: DiscoveredModel[]) =>
@@ -451,13 +488,13 @@ export const make = Effect.gen(function* () {
 			return row;
 		});
 
-	const isEnabled = (workspaceId: string, modelId: string) =>
+	const isEnabled = (workspaceId: string, modelId: string, memberId?: string) =>
 		query((db) =>
 			db
 				.select({ id: providerModel.id })
 				.from(providerModel)
 				.innerJoin(modelProvider, eq(modelProvider.id, providerModel.providerId))
-				.where(and(offeredIn(workspaceId), eq(providerModel.modelId, modelId)))
+				.where(and(offeredIn(workspaceId, memberId), eq(providerModel.modelId, modelId)))
 				.limit(1),
 		).pipe(Effect.map(([row]) => row !== undefined));
 
@@ -608,10 +645,7 @@ export const make = Effect.gen(function* () {
 												lastTestedAt: null,
 												lastTestError: null,
 											}
-										: {
-												...SIGNED_OUT,
-												configurationRevision: sql<number>`${modelProvider.configurationRevision} + 1`,
-											},
+										: signedOut,
 								)
 								.where(
 									and(eq(modelProvider.id, providerId), eq(modelProvider.workspaceId, workspaceId)),
@@ -792,6 +826,12 @@ export const make = Effect.gen(function* () {
 						row.customHeadersEncrypted.map(({ name, value }) => [name, cipher.decrypt(value)]),
 					);
 					if ("tokens" in candidate) {
+						// A concurrent sign-in changes the revision and forces this check again.
+						if (
+							!subscriptionEndpoint(row) ||
+							(row.oauthTokensEncrypted && row.signedInById !== candidate.signedInById)
+						)
+							return undefined;
 						return {
 							providerId: row.id,
 							builtIn: row.builtIn,
@@ -920,30 +960,40 @@ export const make = Effect.gen(function* () {
 				).pipe(Effect.map((rows) => rows.length)),
 			),
 
-		access: (workspaceId, providerId) =>
-			operation("access", providerAccess(workspaceId, providerId)),
+		access: (workspaceId, providerId, memberId) =>
+			operation(
+				"access",
+				query((db) =>
+					db
+						.select()
+						.from(modelProvider)
+						.where(
+							and(eq(modelProvider.id, providerId), eq(modelProvider.workspaceId, workspaceId)),
+						),
+				).pipe(Effect.map(([row]) => row && providerAccess(row, row.signedInById === memberId))),
+			),
 
-		resolve: (workspaceId, modelId) =>
+		resolve: (workspaceId, modelId, reply) =>
 			operation(
 				"resolve",
 				Effect.gen(function* () {
 					const [row] = yield* query((db) =>
 						db
 							.select({
-								providerId: modelProvider.id,
-								providerName: modelProvider.name,
+								provider: modelProvider,
+								maySignIn: reply ? directChatOfSubscriber(reply) : sql<boolean>`false`,
 								modelName: providerModel.displayName,
 								capabilities: providerModel.capabilities,
 								disabledCapabilities: providerModel.disabledCapabilities,
 							})
 							.from(providerModel)
 							.innerJoin(modelProvider, eq(modelProvider.id, providerModel.providerId))
-							.where(and(offeredIn(workspaceId), eq(providerModel.modelId, modelId))),
+							.where(and(enabledIn(workspaceId), eq(providerModel.modelId, modelId))),
 					);
 					if (!row) return undefined;
 					return {
-						access: yield* providerAccess(workspaceId, row.providerId),
-						providerName: DisplayName.fromRecord(row.providerName),
+						access: providerAccess(row.provider, row.maySignIn),
+						providerName: DisplayName.fromRecord(row.provider.name),
 						modelName: DisplayName.fromRecord(row.modelName ?? modelId),
 						capabilities: capabilitiesOn(row),
 					};
@@ -980,18 +1030,25 @@ export const make = Effect.gen(function* () {
 					);
 					if (!first) return undefined;
 					yield* query((db) =>
-						db.insert(workspaceDefaultModel).values({ workspaceId, modelId: first.modelId }),
+						db
+							.insert(workspaceDefaultModel)
+							.values({ workspaceId, modelId: first.modelId })
+							.onConflictDoUpdate({
+								target: workspaceDefaultModel.workspaceId,
+								set: { modelId: first.modelId },
+							}),
 					);
 					return first.modelId;
 				}),
 			),
 
-		isEnabled: (workspaceId, modelId) => operation("isEnabled", isEnabled(workspaceId, modelId)),
+		isEnabled: (workspaceId, modelId, memberId) =>
+			operation("isEnabled", isEnabled(workspaceId, modelId, memberId)),
 
-		requireEnabled: (workspaceId, modelId) =>
+		requireEnabled: (workspaceId, modelId, memberId) =>
 			operation(
 				"requireEnabled",
-				Effect.flatMap(isEnabled(workspaceId, modelId), (enabled) =>
+				Effect.flatMap(isEnabled(workspaceId, modelId, memberId), (enabled) =>
 					enabled ? Effect.void : Effect.fail(new ModelNotEnabled({ model: modelId })),
 				),
 			),
@@ -1045,13 +1102,91 @@ export interface ProviderAccess {
 	configurationRevision: number;
 }
 
-/** The model the workspace's new bots start on, or nothing until it first offers one. */
+export type Reply = Answering | Extract<ModelRequests.RequestPurpose, { name: "bot-turn" }>;
+
+/** Recheck the stored turn on every request, including after a resume. */
+function directChatOfSubscriber(reply: Reply) {
+	const stored = "turnId" in reply;
+	const asker = stored ? turn : askerColumns(reply);
+	return sql<boolean>`exists (
+		select 1 from ${placedChat}
+		join ${project} on ${project.id} = ${placedChat.projectId}
+		${stored ? sql`join ${turn} on ${turn.chatId} = ${placedChat.id} and ${turn.id} = ${reply.turnId} and ${turn.botId} = ${reply.botId}` : sql``}
+		where ${placedChat.id} = ${reply.chatId} and ${placedChat.workspaceId} = ${modelProvider.workspaceId}
+		and ${placedChat.kind} = 'project_chat' and ${project.defaultOfBotId} = ${reply.botId}
+		and ${project.personalMemberId} = ${modelProvider.signedInById}
+		and ${asker.askerId} = ${project.personalMemberId} and not ${asker.askedByAutomation}
+	)`;
+}
+
+/** A workspace can edit a provider's address. Only its built-in service may receive personal credentials. */
+export function subscriptionEndpoint(row: Pick<ModelProviderRow, "builtIn" | "baseUrl">) {
+	return (
+		row.builtIn !== null &&
+		builtInSignsIn(row.builtIn) &&
+		row.baseUrl === providerBuiltIn(row.builtIn).baseUrl
+	);
+}
+const subscriptions = builtInProviders.filter((provider) => builtInSignsIn(provider.id));
+
+export const workspaceAccess = or(
+	isNotNull(modelProvider.apiKeyEncrypted),
+	and(
+		isNotNull(modelProvider.builtIn),
+		inArray(
+			modelProvider.builtIn,
+			builtInProviders
+				.filter((provider) => builtInTakesNoCredential(provider.id))
+				.map((provider) => provider.id),
+		),
+	),
+);
+
+/** Project helpers and system bots need credentials the workspace can use. */
+export function hasWorkspaceAccess(workspaceId: SQLWrapper, model: SQLWrapper) {
+	return sql<boolean>`exists (
+		select 1 from ${providerModel} join ${modelProvider} on ${modelProvider.id} = ${providerModel.providerId}
+		where ${providerModel.workspaceId} = ${workspaceId} and ${providerModel.modelId} = ${model}
+			and ${workspaceAccess}
+	)`;
+}
+
+/** Member pickers also offer that member's subscription. Defaults and system bots need workspace access. */
+export function offeredIn(workspaceId: string, memberId?: string) {
+	return and(
+		enabledIn(workspaceId),
+		or(
+			workspaceAccess,
+			memberId
+				? and(
+						eq(modelProvider.signedInById, memberId),
+						isNotNull(modelProvider.oauthTokensEncrypted),
+						or(
+							...subscriptions.map((provider) =>
+								and(
+									eq(modelProvider.builtIn, provider.id),
+									eq(modelProvider.baseUrl, provider.baseUrl),
+								),
+							),
+						),
+					)
+				: undefined,
+		),
+	);
+}
+
+/** A subscription-only model chosen as the default before sign-ins became personal no longer qualifies. */
 export const defaultModelOf = (workspaceId: string) =>
 	query((db) =>
 		db
 			.select({ modelId: workspaceDefaultModel.modelId })
 			.from(workspaceDefaultModel)
-			.where(eq(workspaceDefaultModel.workspaceId, workspaceId)),
+			.where(
+				and(
+					eq(workspaceDefaultModel.workspaceId, workspaceId),
+					hasWorkspaceAccess(workspaceDefaultModel.workspaceId, workspaceDefaultModel.modelId),
+				),
+			),
 	).pipe(Effect.map(([row]) => row?.modelId));
 
 /**
@@ -1059,7 +1194,7 @@ export const defaultModelOf = (workspaceId: string) =>
  * `model_provider`: switched on, at a provider that is, both in the workspace,
  * and not an embedding model.
  */
-export function offeredIn(workspaceId: string) {
+function enabledIn(workspaceId: string) {
 	return and(
 		eq(providerModel.workspaceId, workspaceId),
 		eq(providerModel.enabled, true),
@@ -1114,16 +1249,27 @@ const SIGNED_OUT_KEEPING_STATE = {
 	signedInById: null,
 } satisfies Partial<ModelProviderRow>;
 
-/** What signing a subscription provider out leaves: switched off and untested until it is signed in and tried again. */
-const SIGNED_OUT = {
-	active: false,
-	oauthTokensEncrypted: null,
-	oauthRefreshId: null,
-	oauthRefreshUntil: null,
-	signedInById: null,
+const signedOut = {
+	...SIGNED_OUT_KEEPING_STATE,
+	active: sql<boolean>`${modelProvider.active} and ${modelProvider.apiKeyEncrypted} is not null`,
+	configurationRevision: sql<number>`${modelProvider.configurationRevision} + 1`,
 	lastTestedAt: null,
 	lastTestError: null,
-} satisfies Partial<ModelProviderRow>;
+};
+
+/** Under the same membership lock as sign-in, invalidate any refresh in flight and keep the workspace key. */
+export const signOutModelProviders = (workspaceId: string, memberId: string) =>
+	Effect.gen(function* () {
+		yield* Transaction;
+		yield* query((db) =>
+			db
+				.update(modelProvider)
+				.set(signedOut)
+				.where(
+					and(eq(modelProvider.workspaceId, workspaceId), eq(modelProvider.signedInById, memberId)),
+				),
+		);
+	});
 
 /**
  * What an update by `changedById` writes to `connected_by_id`. A new key is
@@ -1149,17 +1295,6 @@ function storedApiKey(
 ) {
 	if (apiKey === undefined) return moved ? null : undefined;
 	return apiKey === null ? null : cipher.encrypt(apiKey);
-}
-
-/** `providerLacksCredential` for a stored row, which holds the key and sign-in rather than says whether it has them. */
-function lacksCredential(
-	row: Pick<ModelProviderRow, "builtIn" | "apiKeyEncrypted" | "oauthTokensEncrypted">,
-): boolean {
-	return providerLacksCredential({
-		builtIn: row.builtIn,
-		hasApiKey: row.apiKeyEncrypted !== null,
-		signedIn: row.oauthTokensEncrypted !== null,
-	});
 }
 
 function openOAuthTokens(sealed: string, cipher: Secrets.Interface): OAuthTokens {

@@ -202,11 +202,7 @@ export const modelProviderSchema = Schema.Struct({
 	hasApiKey: Schema.Boolean,
 	/** For a provider signed in to rather than given a key (ChatGPT, SuperGrok), whether somebody has. */
 	signedIn: Schema.Boolean,
-	/**
-	 * The member whose subscription it signs in with, while they are still in
-	 * the workspace. They can't leave the workspace, or be removed from it,
-	 * until another member signs it in or it is given a key.
-	 */
+	/** Only this member can use the subscription, until they sign out or leave. */
 	signedInAs: Schema.NullOr(namedMemberSchema),
 	customHeaders: Schema.mutable(Schema.Array(Schema.Struct({ name: Schema.String }))),
 	lastTestError: Schema.NullOr(Schema.String),
@@ -404,6 +400,7 @@ const workspaceModelSchema = Schema.Struct({
 	providerId: uuidSchema,
 	providerName: Schema.String,
 	providerBuiltIn: Schema.NullOr(builtInProviderIdSchema),
+	directChatsOnly: Schema.optional(Schema.Literal(true)),
 	modelId: modelIdSchema,
 	displayName: Schema.NullOr(Schema.String),
 	/** What bots may use it for: what it can do, less what an admin switched off. */

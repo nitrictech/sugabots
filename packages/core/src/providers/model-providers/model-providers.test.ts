@@ -11,7 +11,7 @@ import { userText } from "@sugabots/errors";
 import { and, eq, isNotNull, isNull } from "drizzle-orm";
 import { Effect } from "effect";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { seedBot } from "../../authentication/seed.test-support.ts";
+import { seedBot, seedMember, seedModelProvider } from "../../authentication/seed.test-support.ts";
 import { query } from "../../database/database.ts";
 import { bot, membership, modelProvider } from "../../database/schema.ts";
 import {
@@ -83,6 +83,9 @@ describe.skipIf(!process.env.DATABASE_URL)("model providers, against Postgres", 
 				call(principal, name, input);
 		return {
 			list: operation("modelProviders.list"),
+			createBot: operation("bots.create"),
+			listBots: operation("bots.list"),
+			completeSetup: operation("workspaceSetup.complete"),
 			listEnabledModels: operation("modelProviders.listEnabledModels"),
 			setDefaultModel: operation("modelProviders.setDefaultModel"),
 			create: operation("modelProviders.create"),
@@ -99,7 +102,7 @@ describe.skipIf(!process.env.DATABASE_URL)("model providers, against Postgres", 
 
 	const view = (providerId: string) => runOnPostgres(providerIn(workspaceId, providerId));
 	const revisionOf = async (providerId: string) => {
-		const access = await store.access(workspaceId, providerId);
+		const access = await store.access(workspaceId, providerId, memberId);
 		if (!access) throw new Error("fixture");
 		return access.configurationRevision;
 	};
@@ -277,6 +280,77 @@ describe.skipIf(!process.env.DATABASE_URL)("model providers, against Postgres", 
 		expect((await store.access(workspaceId, openai.id))?.apiKey).toBe("old-key");
 	});
 
+	it("publishing a bot shares its model name without granting access to the subscription", async () => {
+		const otherId = await seedMember(workspaceId, "admin");
+		const owner = await setupWith(() => Response.json({ models: [] }));
+		const other = await setupWith(
+			() => {
+				throw new Error("Unexpected provider request");
+			},
+			{ as: otherId },
+		);
+		const chatgpt = (await list(workspaceId)).find((p) => p.builtIn === "chatgpt");
+		if (!chatgpt) throw new Error("ChatGPT missing");
+		const target = { workspace: workspaceId, providerId: chatgpt.id };
+		await store.saveOAuthTokens(workspaceId, chatgpt.id, {
+			signedInById: memberId,
+			tokens: {
+				access: "personal-access",
+				refresh: "personal-refresh",
+				accountId: null,
+				expiresAt: Date.now() + 3_600_000,
+			},
+		});
+		await switchOn(chatgpt.id);
+		await store.addModels(workspaceId, chatgpt.id, [
+			{
+				modelId: "personal-model",
+				displayName: null,
+				source: "manual",
+				contextLength: null,
+				capabilities: [],
+			},
+		]);
+		const modelId = (await view(chatgpt.id))?.models[0]?.id;
+		if (!modelId) throw new Error("Model missing");
+		await owner.updateModel({ ...target, modelId, changes: { enabled: true } });
+		const workspace = { workspace: workspaceId };
+		const shared = await owner.createBot({ ...workspace, name: "Fig", model: "personal-model" });
+		await owner.completeSetup({ workspaceId, botId: shared.id });
+		expect(await store.defaultModel(workspaceId)).toBeUndefined();
+		const listed = (await other.listBots(workspace)).find((bot) => bot.id === shared.id);
+		expect(listed?.model).toBe("personal-model");
+		expect(JSON.stringify(listed)).not.toMatch(/personal-access|personal-refresh/);
+		expect(await other.listEnabledModels(workspace)).toEqual({ models: [], defaultModel: null });
+		await expect(other.discoverModels(target)).rejects.toMatchObject({
+			_tag: "DiscoveryCredentialsMissing",
+		});
+		await expect(
+			owner.setDefaultModel({ ...workspace, model: "personal-model" }),
+		).rejects.toMatchObject({ _tag: "ModelNotEnabled" });
+
+		// Losing access to workspace settings does not take away the member’s own sign-in.
+		await onDatabase((db) =>
+			db
+				.update(membership)
+				.set({ role: "editor" })
+				.where(and(eq(membership.workspaceId, workspaceId), eq(membership.userId, memberId))),
+		);
+		await expect(owner.list(workspace)).rejects.toBeInstanceOf(ActionForbidden);
+		expect(await owner.listEnabledModels(workspace)).toMatchObject({
+			models: [{ modelId: "personal-model", directChatsOnly: true }],
+			defaultModel: null,
+		});
+		// An older sign-in without a known owner does not belong to whoever connected the provider.
+		await onDatabase((db) =>
+			db.update(modelProvider).set({ signedInById: null }).where(eq(modelProvider.id, chatgpt.id)),
+		);
+		expect((await owner.listEnabledModels(workspace)).models).toEqual([]);
+		await expect(other.discoverModels(target)).rejects.toMatchObject({
+			_tag: "DiscoveryCredentialsMissing",
+		});
+	});
+
 	it("refreshes a sign-in's tokens with the provider's row unlocked, spending its refresh token once for two turns", async () => {
 		const chatgpt = (await list(workspaceId)).find(({ builtIn }) => builtIn === "chatgpt");
 		if (!chatgpt) throw new Error("fixture");
@@ -327,7 +401,7 @@ describe.skipIf(!process.env.DATABASE_URL)("model providers, against Postgres", 
 		expect(await first).toEqual(fresh);
 		expect(await second).toEqual(fresh);
 		expect(spent).toEqual(["once"]);
-		expect((await store.access(workspaceId, chatgpt.id))?.oauthTokens).toEqual(fresh);
+		expect((await store.access(workspaceId, chatgpt.id, memberId))?.oauthTokens).toEqual(fresh);
 	});
 
 	it.each(["given", "tried"] as const)(
@@ -363,7 +437,8 @@ describe.skipIf(!process.env.DATABASE_URL)("model providers, against Postgres", 
 			if (how === "given") {
 				await store.update(workspaceId, chatgpt.id, { apiKey: "the-key" }, memberId);
 			} else {
-				const builtOn = (await store.access(workspaceId, chatgpt.id))?.configurationRevision;
+				const builtOn = (await store.access(workspaceId, chatgpt.id, memberId))
+					?.configurationRevision;
 				if (builtOn === undefined) throw new Error("fixture");
 				await store.replaceCredential(workspaceId, chatgpt.id, {
 					candidate: { apiKey: "the-key" },
@@ -377,7 +452,7 @@ describe.skipIf(!process.env.DATABASE_URL)("model providers, against Postgres", 
 			const renewed = await renewing;
 
 			expect(renewed).toBeUndefined();
-			const access = await store.access(workspaceId, chatgpt.id);
+			const access = await store.access(workspaceId, chatgpt.id, memberId);
 			expect(access?.apiKey).toBe("the-key");
 			expect(access?.oauthTokens).toBeUndefined();
 			expect(await view(chatgpt.id)).toMatchObject({ signedIn: false, signedInAs: null });
@@ -425,7 +500,7 @@ describe.skipIf(!process.env.DATABASE_URL)("model providers, against Postgres", 
 		// Kept, so no other turn spends the same token again until it runs out.
 		expect(claimed?.claim).toEqual(expect.any(String));
 		expect(asked).toEqual(["maybe-spent", "maybe-spent"]);
-		expect((await store.access(workspaceId, chatgpt.id))?.oauthTokens).toBeUndefined();
+		expect((await store.access(workspaceId, chatgpt.id, memberId))?.oauthTokens).toBeUndefined();
 		expect(await view(chatgpt.id)).toMatchObject({
 			signedIn: false,
 			signedInAs: null,
@@ -463,6 +538,12 @@ describe.skipIf(!process.env.DATABASE_URL)("model providers, against Postgres", 
 		await expect(
 			setup.discoverModels({ workspace: workspaceId, providerId: chatgpt.id }),
 		).rejects.toBeInstanceOf(DiscoverySignInLapsed);
+		await expect(
+			setup.discoverModels({ workspace: workspaceId, providerId: chatgpt.id }),
+		).rejects.toMatchObject({ _tag: "DiscoveryCredentialsMissing" });
+		await expect(
+			setup.startSignIn({ workspace: workspaceId, providerId: chatgpt.id }),
+		).rejects.toMatchObject({ _tag: "ProviderSignInFailed" });
 		expect(listings).toEqual([]);
 	});
 
@@ -506,14 +587,16 @@ describe.skipIf(!process.env.DATABASE_URL)("model providers, against Postgres", 
 		);
 		expect(activeDuringCheck).toBe(true);
 		expect(await view(chatgpt.id)).toMatchObject({ active: true, signedIn: true });
-		expect((await store.access(workspaceId, chatgpt.id))?.oauthTokens?.access).toBe("old-access");
+		expect((await store.access(workspaceId, chatgpt.id, memberId))?.oauthTokens?.access).toBe(
+			"old-access",
+		);
 	});
 
 	it("stores the tokens a new sign-in was refreshed to while it was tried, not the ones that were spent", async () => {
 		const chatgpt = (await list(workspaceId)).find(({ builtIn }) => builtIn === "chatgpt");
 		if (!chatgpt) throw new Error("fixture");
 		let issued = 0;
-		const setup = await setupWith((url) => {
+		const respond = (url: string) => {
 			if (url.endsWith("/api/accounts/deviceauth/usercode")) {
 				return Response.json({ device_auth_id: "device", user_code: "ABCD-EFGH" });
 			}
@@ -532,7 +615,11 @@ describe.skipIf(!process.env.DATABASE_URL)("model providers, against Postgres", 
 					: Response.json({ access_token: "second-access", refresh_token: "second-refresh" });
 			}
 			return Response.json({ models: [] });
-		});
+		};
+		const setup = await setupWith(respond);
+		const other = await setupWith(respond, { as: await seedMember(workspaceId, "admin") });
+		const target = { workspace: workspaceId, providerId: chatgpt.id };
+		const pending = await other.startSignIn(target);
 		const started = await setup.startSignIn({ workspace: workspaceId, providerId: chatgpt.id });
 
 		await setup.completeSignIn({
@@ -542,7 +629,10 @@ describe.skipIf(!process.env.DATABASE_URL)("model providers, against Postgres", 
 		});
 
 		expect(issued).toBe(2);
-		expect((await store.access(workspaceId, chatgpt.id))?.oauthTokens).toMatchObject({
+		await expect(
+			other.completeSignIn({ ...target, attempt: pending.attempt }),
+		).rejects.toMatchObject({ _tag: "ProviderSignInFailed" });
+		expect((await store.access(workspaceId, chatgpt.id, memberId))?.oauthTokens).toMatchObject({
 			access: "second-access",
 			refresh: "second-refresh",
 		});
@@ -873,7 +963,7 @@ describe.skipIf(!process.env.DATABASE_URL)("model providers, against Postgres", 
 			await store.update(workspaceId, chatgpt.id, { baseUrl: elsewhere }, memberId);
 
 			expect(await view(chatgpt.id)).toMatchObject({ signedIn: false });
-			expect(await store.access(workspaceId, chatgpt.id)).toBeUndefined();
+			expect(await store.access(workspaceId, chatgpt.id, memberId)).toBeUndefined();
 		});
 
 		it("refuses to switch on at a new address without a key", async () => {
@@ -1190,6 +1280,29 @@ describe.skipIf(!process.env.DATABASE_URL)("model providers, against Postgres", 
 				db.select({ model: bot.model }).from(bot).where(eq(bot.id, assistant.id)),
 			);
 			expect(assistantModel?.model).toBe("first");
+		});
+
+		it("replaces a legacy subscription default and system model without restarting a stopped personal bot", async () => {
+			await seedModelProvider(workspaceId, { builtIn: "chatgpt", models: [{ modelId: "old" }] });
+			const bots = await botsOnPostgres();
+			await bots.createSystemBots({ workspaceId, createdById: memberId });
+			await bots.setAllSystemBotModels(workspaceId, "old");
+			await store.setDefaultModel(workspaceId, "old");
+			const stopped = await seedBot(workspaceId, { createdById: memberId, visibility: "personal" });
+			const ids = await offerable("workspace");
+			const setup = await answering();
+			await setup.updateModel({
+				workspace: workspaceId,
+				providerId,
+				modelId: ids.workspace ?? "",
+				changes: { enabled: true },
+			});
+			expect(await store.defaultModel(workspaceId)).toBe("workspace");
+			expect(await systemBotModels()).toEqual(["workspace"]);
+			const [assistant] = await onDatabase((db) =>
+				db.select({ model: bot.model }).from(bot).where(eq(bot.id, stopped.id)),
+			);
+			expect(assistant?.model).toBeNull();
 		});
 
 		it("leaves a personal bot its member stopped without a model once the workspace has a default", async () => {

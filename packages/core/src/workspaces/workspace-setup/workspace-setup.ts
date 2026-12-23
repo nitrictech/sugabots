@@ -8,7 +8,7 @@ import { bot, workspace } from "../../database/schema.ts";
 import type { Named } from "../../proofs/proof.ts";
 import { eligibleSetupBot, type ReachesSetupBot } from "../../proofs/reaches-setup-bot.ts";
 import type { CanManageWorkspace } from "../../proofs/workspace-permissions.ts";
-import { holdingModel, withHeldModelsLocked } from "../../providers/model-providers/held-models.ts";
+import { withHeldModelsLocked } from "../../providers/model-providers/held-models.ts";
 import { ModelProviderStore } from "../../providers/model-providers/model-provider-store.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { BotStore } from "../bots/bot-store.ts";
@@ -26,9 +26,8 @@ export interface Interface {
 	 * offers. Finishing settles the first bot and the model the workspace runs
 	 * it on, so it takes managing the workspace.
 	 *
-	 * That model also becomes the workspace's default and every system bot's:
-	 * it is the one model the member setting the workspace up has chosen, and
-	 * the system bots have to run on something.
+	 * Only a model available to the workspace becomes its default and every
+	 * system bot's. A subscription can still power the member's direct chats.
 	 *
 	 * The first time, it records when the workspace's setup was completed, and
 	 * gives the member finishing it their starter bot, on that model, unless
@@ -79,14 +78,16 @@ export const make = Effect.gen(function* () {
 						if (model === null) {
 							return yield* new NoModelChosen();
 						}
-						yield* holdingModel(
-							resolved,
-							model,
-							Effect.all([
+						if (yield* modelProviders.isEnabled(resolved, model)) {
+							yield* Effect.all([
 								modelProviders.setDefaultModel(resolved, model),
 								bots.setAllSystemBotModels(resolved, model),
-							]),
-						).pipe(Effect.catchTag("ModelNotEnabled", () => Effect.fail(new NoModelChosen())));
+							]);
+						} else if (
+							!(yield* modelProviders.isEnabled(resolved, model, canManage.actor.memberId))
+						) {
+							return yield* new NoModelChosen();
+						}
 						if (!(yield* recordSetUp(resolved))) return;
 						yield* starterBots
 							.give({ workspaceId: resolved, memberId: canManage.actor.memberId, model })

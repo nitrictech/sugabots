@@ -91,13 +91,15 @@ export function problemsLabel(problems: OwnerProblems): string | undefined {
 function settingsProblem(
 	owner: ResourceOwner,
 	lead: Bot | undefined,
-	enabledModels: readonly { modelId: string }[] | undefined,
+	enabledModels: readonly { modelId: string; directChatsOnly?: boolean }[] | undefined,
 ): string | undefined {
 	if (!lead) return undefined;
 	if (lead.model === null)
 		return "bot" in owner ? "No model chosen" : `${lead.name} has no model chosen`;
-	if (enabledModels && !enabledModels.some((model) => model.modelId === lead.model)) {
-		return "This model is no longer turned on for the workspace";
-	}
+	if (!enabledModels) return undefined;
+	const chosen = enabledModels.find((model) => model.modelId === lead.model);
+	if (!chosen) return "This model is unavailable to you";
+	if (chosen.directChatsOnly && !("bot" in owner))
+		return "Projects need a workspace key or a model that works without one";
 	return undefined;
 }

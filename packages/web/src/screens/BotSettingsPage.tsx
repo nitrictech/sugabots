@@ -446,7 +446,7 @@ function ModelRow({
 						</Text>
 						{canChoose && <ChevronDown aria-hidden />}
 					</DropdownMenuTrigger>
-					<DropdownMenuContent align="start" className="max-h-80 min-w-64 overflow-y-auto">
+					<DropdownMenuContent align="start" className="max-h-80 min-w-72 overflow-y-auto">
 						{offered.length === 0 ? (
 							<Text as="p" tone="muted" size="xs" className="mx-2.5 my-2">
 								No models are turned on yet.
@@ -463,7 +463,9 @@ function ModelRow({
 											{mark && <ProviderLogo builtIn={mark} className="size-3.5" />}
 											<span className="min-w-0 flex-1 truncate">{modelName(candidate)}</span>
 											<Text tone="muted" size="xs" className="shrink-0">
-												{candidate.providerName}
+												{candidate.directChatsOnly
+													? "Your direct chats only"
+													: candidate.providerName}
 											</Text>
 										</DropdownMenuRadioItem>
 									);
@@ -474,7 +476,8 @@ function ModelRow({
 				</DropdownMenu>
 				{switchedOff && (
 					<FieldError id={unavailableModelMessageId}>
-						This model is no longer turned on for the workspace.
+						This model is unavailable to you. Choose a model with a workspace key or one that works
+						without a key.
 					</FieldError>
 				)}
 			</Stack>

@@ -54,6 +54,7 @@ import {
 import { violatedUniqueConstraint } from "../../database/errors.ts";
 import { bot, botManager, botManagerChange, membership, project } from "../../database/schema.ts";
 import { botRemovalStarted, roleIn } from "../../proofs/facts.ts";
+import { hasWorkspaceAccess } from "../../providers/model-providers/model-provider-store.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { membershipOf } from "../membership/member-reads.ts";
 import { type MemberFacingBotRow, memberFacingBotRow } from "./bot.ts";
@@ -96,8 +97,8 @@ export interface Interface {
 	/** Points every system bot the workspace has at `model`. */
 	readonly setAllSystemBotModels: (workspaceId: string, model: string) => Effect.Effect<void>;
 	/**
-	 * Points every system bot with no model at `model`: how they are set up
-	 * when the workspace first offers one. One already on a model keeps it.
+	 * Gives `model` to system bots without a workspace model, including those
+	 * still configured to use a personal subscription.
 	 */
 	readonly fillMissingSystemBotModels: (workspaceId: string, model: string) => Effect.Effect<void>;
 	/**
@@ -322,7 +323,7 @@ export const make = Effect.gen(function* () {
 		fillMissingSystemBotModels: (workspaceId, model) =>
 			operation(
 				"fillMissingSystemBotModels",
-				setSystemBotModels(workspaceId, model, isNull(bot.model)),
+				setSystemBotModels(workspaceId, model, not(hasWorkspaceAccess(bot.workspaceId, bot.model))),
 			),
 
 		fillMissingPersonalBotModels: (workspaceId, model) =>

@@ -1273,16 +1273,6 @@ describe.skipIf(!process.env.DATABASE_URL)("Membership, against Postgres", () =>
 			return found.id;
 		};
 
-		const stillIn = async (workspaceId: string, memberId: string) => {
-			const found = await onDatabase((db) =>
-				db
-					.select({ id: membership.id })
-					.from(membership)
-					.where(and(eq(membership.workspaceId, workspaceId), eq(membership.userId, memberId))),
-			);
-			return found.length > 0;
-		};
-
 		/**
 		 * Holds the workspace's membership lock with `memberId`'s membership
 		 * deleted, as their removal in progress does, and commits once released.
@@ -1305,101 +1295,6 @@ describe.skipIf(!process.env.DATABASE_URL)("Membership, against Postgres", () =>
 				),
 			);
 		}
-
-		it.each(departures)(
-			"refuses while model providers sign in with the subscription of a member who %s, naming each, and changes nothing",
-			async (_, depart) => {
-				const fixture = await workspaceWithAdmins();
-				const { bob, cy, workspaceId, projectId } = fixture;
-				const chatgpt = await seededProviderId(workspaceId, "chatgpt");
-				await modelProviders.saveOAuthTokens(workspaceId, chatgpt, {
-					tokens: SUBSCRIPTION,
-					signedInById: bob.id,
-				});
-				const supergrok = await modelProviders.create(workspaceId, {
-					createdById: cy.id,
-					provider: { builtIn: "supergrok" },
-				});
-				await modelProviders.saveOAuthTokens(workspaceId, supergrok.id, {
-					tokens: SUBSCRIPTION,
-					signedInById: bob.id,
-				});
-				const linear = await connectors.create(workspaceId, projectId, bob.id, {
-					name: "Linear",
-					url: "https://mcp.linear.app/mcp",
-					auth: "oauth",
-				});
-				await connectors.saveOauthRecord(
-					workspaceId,
-					linear.id,
-					{ tokens: { access_token: "bob's", token_type: "Bearer" } },
-					{ kind: "signIn", signedInById: bob.id, version: null },
-				);
-
-				const { actorId, operation } = depart(bobGoing(fixture));
-				const refused = await failure(actorId, operation);
-
-				expect(refused).toMatchObject({
-					_tag: "SubscriptionInUse",
-					userMessage:
-						"ChatGPT and SuperGrok sign in with Bob's subscription, so Bob stays until another member signs them in or they're switched to a key.",
-				});
-				expect(await stillIn(workspaceId, bob.id)).toBe(true);
-				const shown = await shownProviders(workspaceId);
-				expect(shown("chatgpt")).toMatchObject({ signedIn: true, signedInAs: { id: bob.id } });
-				expect(shown("supergrok")).toMatchObject({ signedIn: true, signedInAs: { id: bob.id } });
-				expect(await shownConnectors(workspaceId, projectId)).toMatchObject([
-					{ name: "Linear", signedIn: true, signedInAs: { id: bob.id } },
-				]);
-			},
-		);
-
-		const waysOut = [
-			[
-				"another member signs it in",
-				(workspaceId: string, providerId: string, by: { id: string }) =>
-					modelProviders.saveOAuthTokens(workspaceId, providerId, {
-						tokens: SUBSCRIPTION,
-						signedInById: by.id,
-					}),
-			],
-			[
-				"it is given a key",
-				(workspaceId: string, providerId: string, by: { id: string }) =>
-					modelProviders.update(workspaceId, providerId, { apiKey: "xai-key" }, by.id),
-			],
-			[
-				"it is signed out",
-				(workspaceId: string, providerId: string) =>
-					modelProviders.saveOAuthTokens(workspaceId, providerId, null),
-			],
-			[
-				"it is deleted",
-				(workspaceId: string, providerId: string) => modelProviders.remove(workspaceId, providerId),
-			],
-		] as const;
-
-		it.each(waysOut)(
-			"lets a member go once the provider signed in with their subscription no longer is: %s",
-			async (_, wayOut) => {
-				const fixture = await workspaceWithAdmins();
-				const { bob, cy, workspaceId } = fixture;
-				const supergrok = await modelProviders.create(workspaceId, {
-					createdById: bob.id,
-					provider: { builtIn: "supergrok" },
-				});
-				await modelProviders.saveOAuthTokens(workspaceId, supergrok.id, {
-					tokens: SUBSCRIPTION,
-					signedInById: bob.id,
-				});
-				expect(await removingBob(fixture)).toEqual({ failed: "SubscriptionInUse" });
-
-				await wayOut(workspaceId, supergrok.id, cy);
-
-				expect(await removingBob(fixture)).toEqual({ cleanupPending: false });
-				expect(await stillIn(workspaceId, bob.id)).toBe(false);
-			},
-		);
 
 		it("takes a subscription sign-in away once the provider is given a key, which it then runs on", async () => {
 			const { bob, workspaceId } = await workspaceWithAdmins();
@@ -1447,7 +1342,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Membership, against Postgres", () =>
 			});
 		});
 
-		it("refuses to remove a member whose subscription sign-in lands while the removal waits", async () => {
+		it("clears a subscription sign-in that lands while removal waits", async () => {
 			const fixture = await workspaceWithAdmins();
 			const { bob, workspaceId } = fixture;
 			const chatgpt = await seededProviderId(workspaceId, "chatgpt");
@@ -1465,12 +1360,12 @@ describe.skipIf(!process.env.DATABASE_URL)("Membership, against Postgres", () =>
 			await waitUntilWaitingOnLocks(1);
 			await signIn.release();
 
-			expect(await removing).toEqual({ failed: "SubscriptionInUse" });
-			expect(await stillIn(workspaceId, bob.id)).toBe(true);
+			expect(await removing).toEqual({ cleanupPending: false });
+			expect((await shownProviders(workspaceId))("chatgpt")).toMatchObject({ signedIn: false });
 		});
 
 		it.each(departures)(
-			"signs out the connectors a member who %s signed in, and keeps others' sign-ins, every key and every model provider",
+			"clears the sign-ins of a member who %s, keeping other sign-ins and workspace keys",
 			async (_, depart) => {
 				const fixture = await workspaceWithAdmins();
 				const { bob, cy, workspaceId, projectId } = fixture;
@@ -1517,6 +1412,15 @@ describe.skipIf(!process.env.DATABASE_URL)("Membership, against Postgres", () =>
 						signedInById: signer.id,
 					});
 				}
+				const grok = await modelProviders.create(workspaceId, {
+					createdById: cy.id,
+					provider: { builtIn: "supergrok", apiKey: "workspace-key" },
+				});
+				await modelProviders.saveOAuthTokens(workspaceId, grok.id, {
+					tokens: SUBSCRIPTION,
+					signedInById: bob.id,
+				});
+				await modelProviders.update(workspaceId, grok.id, { active: true }, cy.id);
 				const anthropic = await seededProviderId(workspaceId, "anthropic");
 				await modelProviders.update(workspaceId, anthropic, { apiKey: "sk-ant-bob" }, bob.id);
 				const signedInAs = (connectors: ReadonlyArray<Connector>) =>
@@ -1543,6 +1447,8 @@ describe.skipIf(!process.env.DATABASE_URL)("Membership, against Postgres", () =>
 				const shown = await shownProviders(workspaceId);
 				expect(shown("chatgpt")).toMatchObject({ signedIn: true, signedInAs: { name: "Cy" } });
 				expect(shown("anthropic")).toMatchObject({ hasApiKey: true, signedInAs: null });
+				expect(shown("supergrok")).toMatchObject({ signedIn: false, active: true });
+				expect((await modelProviders.access(workspaceId, grok.id))?.apiKey).toBe("workspace-key");
 			},
 		);
 

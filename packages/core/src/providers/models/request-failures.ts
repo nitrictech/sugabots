@@ -98,7 +98,7 @@ export class ProviderCredentialsMissing
 		return `${this.provider} has no API key or sign-in`;
 	}
 	get userMessage() {
-		return userText`${this.provider}, which provides ${this.model}, has no API key or sign-in. A workspace admin can add one in Models.`;
+		return userText`${this.provider}, which provides ${this.model}, has no credential available here. A subscription only works in the subscriber’s own direct chats. Choose a model with a workspace key or a local model that needs no key.`;
 	}
 }
 
@@ -116,7 +116,7 @@ export class ProviderOAuthRefreshFailed
 		return `Renewing the sign-in to ${this.provider} failed: ${describe(this.cause)}`;
 	}
 	get userMessage() {
-		return userText`We couldn't renew the workspace's sign-in to ${this.provider}. A workspace admin can sign in again in Models.`;
+		return userText`We couldn't renew your sign-in to ${this.provider}. Sign in again in Models.`;
 	}
 }
 

@@ -22,10 +22,10 @@ address alone.
 
 <Careful title="Personal subscriptions">
 
-In this version, signing in with a subscription connects it to a provider for
-the workspace. Other members' bots can use your plan. Only connect a personal
-subscription if nobody else uses this installation. Before inviting anyone,
-switch to a provider set up for the team.
+Only your direct chats can use your subscription, even when you publish a bot.
+Other members, projects and automations need a workspace key or a model
+that works without one. Leaving the workspace signs you out and keeps
+workspace keys in place. Each provider holds one sign-in at a time.
 
 </Careful>
 
@@ -59,12 +59,11 @@ Default for new bots**. Each bot can move to another model in its own settings.
 ## System model
 
 Sugabots also uses a model for its own work: compacting a long chat
-when the bot in it has no model of its own. An admin picks it under
+when the bot has no model or uses a personal subscription. Without a workspace model, Sugabots skips compaction. An admin picks the system model under
 **Defaults → Default for system bots**. A fast, cheap model is best. [Usage](/docs/usage) shows what it costs,
 beside each bot.
 
-Both this and the default model start on the first model you turn on, which
-is the one you pick while setting up the workspace. After that there's always one of each:
+Both defaults start on the first model you turn on that the whole workspace can use. After that,
 a model either of them uses can't be turned off, and its provider can't be
 turned off or removed, until you choose another.
 

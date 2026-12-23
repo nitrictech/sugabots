@@ -68,11 +68,7 @@ export const modelProvider = pgTable(
 		 * only while it is still the provider's.
 		 */
 		configurationRevision: integer("configuration_revision").notNull().default(0),
-		/**
-		 * Who made its subscription sign-in, whose plan it signs in as, so they
-		 * can't leave the workspace, or be removed from it, while it does; null
-		 * while it is signed out.
-		 */
+		/** Only this member can use the subscription, in their own direct chats. */
 		signedInById: uuid("signed_in_by_id").references(() => user.id, { onDelete: "set null" }),
 		lastTestedAt: timestamp("last_tested_at", { withTimezone: true }),
 		lastTestError: text("last_test_error"),

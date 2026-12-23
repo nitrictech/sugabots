@@ -3,9 +3,15 @@ import { DisplayName } from "@sugabots/errors";
 import { and, eq, isNotNull } from "drizzle-orm";
 import { Effect } from "effect";
 import { query, transaction } from "../../database/database.ts";
-import { bot, providerModel, workspace } from "../../database/schema.ts";
+import {
+	bot,
+	modelProvider,
+	providerModel,
+	workspace,
+	workspaceDefaultModel,
+} from "../../database/schema.ts";
 import { offeredModels } from "./model-provider-reads.ts";
-import { defaultModelOf, ModelNotEnabled } from "./model-provider-store.ts";
+import { ModelNotEnabled, workspaceAccess } from "./model-provider-store.ts";
 
 /**
  * A workspace's models are held by its default, which new bots start on, and
@@ -95,11 +101,20 @@ const lockHeldModels = (workspaceId: string) =>
 			.for("update"),
 	);
 
+/** Keep the saved choice even when the change just removed its provider or key. */
+export const savedDefaultModel = (workspaceId: string) =>
+	query((db) =>
+		db
+			.select({ modelId: workspaceDefaultModel.modelId })
+			.from(workspaceDefaultModel)
+			.where(eq(workspaceDefaultModel.workspaceId, workspaceId)),
+	).pipe(Effect.map(([row]) => row?.modelId));
+
 /** Each held model, and what holds it. */
 const heldModels = (workspaceId: string) =>
 	Effect.gen(function* () {
 		const [workspaceDefault, systemBots] = yield* Effect.all([
-			defaultModelOf(workspaceId),
+			savedDefaultModel(workspaceId),
 			query((db) =>
 				db
 					.select({ name: bot.name, model: bot.model })
@@ -143,7 +158,8 @@ const modelStates = (workspaceId: string) =>
 				db
 					.select({ modelId: providerModel.modelId })
 					.from(providerModel)
-					.where(eq(providerModel.workspaceId, workspaceId)),
+					.innerJoin(modelProvider, eq(modelProvider.id, providerModel.providerId))
+					.where(and(eq(providerModel.workspaceId, workspaceId), workspaceAccess)),
 			),
 			(rows) => new Set(rows.map(({ modelId }) => modelId)),
 		),

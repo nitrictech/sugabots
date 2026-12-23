@@ -2779,8 +2779,7 @@
 				"LastBotManager": 409,
 				"LastProjectManager": 409,
 				"OwnerStays": 400,
-				"ResourceHidden": 404,
-				"SubscriptionInUse": 409
+				"ResourceHidden": 404
 			}
 		},
 		"workspaces.list": {
@@ -2843,8 +2842,7 @@
 				"ActionForbidden": 403,
 				"LastBotManager": 409,
 				"LastProjectManager": 409,
-				"ResourceHidden": 404,
-				"SubscriptionInUse": 409
+				"ResourceHidden": 404
 			}
 		},
 		"workspaces.removeWithReplacements": {
@@ -2865,8 +2863,7 @@
 				"InvalidManagerReplacements": 409,
 				"LastBotManager": 409,
 				"LastProjectManager": 409,
-				"ResourceHidden": 404,
-				"SubscriptionInUse": 409
+				"ResourceHidden": 404
 			}
 		},
 		"workspaces.requiredReplacements": {

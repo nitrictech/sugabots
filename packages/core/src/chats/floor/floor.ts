@@ -23,6 +23,7 @@ import {
 	turn,
 	user,
 } from "../../database/schema.ts";
+import { hasWorkspaceAccess } from "../../providers/model-providers/model-provider-store.ts";
 import { inProject } from "../store/participants.ts";
 
 /** The message a member's message replies to. */
@@ -166,7 +167,7 @@ export const loadRepliedTurn = Effect.fn("Floor.loadRepliedTurn")(function* (
 			modelledBots: sql<Array<{ id: string; handle: string }>>`(
 				select coalesce(json_agg(json_build_object('id', ${bot.id}, 'handle', ${bot.handle})), '[]'::json)
 				from ${bot}
-				where ${inProject(placedChat.projectId)} and ${bot.model} is not null
+				where ${inProject(placedChat.projectId)} and ${hasWorkspaceAccess(bot.workspaceId, bot.model)}
 			)`,
 		})
 		.from(turn)

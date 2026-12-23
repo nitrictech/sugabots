@@ -12,7 +12,12 @@ import {
  */
 
 import { randomUUID } from "node:crypto";
-import type { ConnectorTool, RunTriggerKind, WorkspaceRole } from "@sugabots/contracts";
+import type {
+	BuiltInProviderId,
+	ConnectorTool,
+	RunTriggerKind,
+	WorkspaceRole,
+} from "@sugabots/contracts";
 import { and, eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import type { Computers } from "../computers/computers.ts";
@@ -565,6 +570,7 @@ export interface SeededModelProvider {
 export async function seedModelProvider(
 	workspaceId: string,
 	fields: {
+		readonly builtIn?: BuiltInProviderId | null;
 		readonly models?: readonly {
 			readonly modelId: string;
 			readonly enabled?: boolean;
@@ -572,6 +578,7 @@ export async function seedModelProvider(
 		}[];
 	} = {},
 ): Promise<SeededModelProvider> {
+	const { builtIn = "ollama" } = fields;
 	const provider = only(
 		await onDatabase((db) =>
 			db
@@ -579,6 +586,7 @@ export async function seedModelProvider(
 				.values({
 					workspaceId,
 					name: `Models ${unique()}`,
+					builtIn,
 					baseUrl: "https://models.example/v1",
 					apiFormat: "openai",
 					active: true,

@@ -27,7 +27,6 @@ import {
 	SearchTookTooLong,
 	SlugShapedLikeUuid,
 	SlugTaken,
-	SubscriptionInUse,
 	TimeZoneUnknown,
 } from "../errors/workspace.ts";
 import { FILE_READ_TOOL } from "../files.ts";
@@ -68,12 +67,7 @@ const signInRefusals = [ActionForbidden] as const;
 /** How an operation that proves what it may do in a workspace refuses. */
 const workspaceRefusals = [ResourceHidden, ActionForbidden] as const;
 
-const removalErrors = [
-	...workspaceRefusals,
-	LastProjectManager,
-	LastBotManager,
-	SubscriptionInUse,
-] as const;
+const removalErrors = [...workspaceRefusals, LastProjectManager, LastBotManager] as const;
 
 const memberRemoval = {
 	kind: "heldBack",
@@ -325,13 +319,7 @@ export const workspaceContracts = {
 			"Leave the workspace immediately. Your connector sign-ins there end. Your private automations stop and stay paused if you rejoin. Cleanup of old Personal Assistants' computers may finish later. The owner must hand over ownership first.",
 		input: aWorkspace,
 		output: membershipDepartureSchema,
-		errors: [
-			...workspaceRefusals,
-			OwnerStays,
-			LastProjectManager,
-			LastBotManager,
-			SubscriptionInUse,
-		],
+		errors: [...workspaceRefusals, OwnerStays, LastProjectManager, LastBotManager],
 		changes: true,
 		http: { kind: "offered", method: "POST", path: "/workspaces/:workspace/leave" },
 		botLoop: signedInMemberOnly,

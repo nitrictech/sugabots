@@ -3,11 +3,26 @@ import { jsonSchema, type ToolResultPart, type ToolSet, tool } from "ai";
 import { Cause, Clock, Duration, Effect, Exit, Fiber, ManagedRuntime, Option } from "effect";
 import { describe, expect, it, vi } from "vitest";
 import type { ModelRequests } from "../../accounting/model-requests.ts";
-import { seedMember, seedWorkspace } from "../../authentication/seed.test-support.ts";
+import {
+	seedAutomation,
+	seedBot,
+	seedMember,
+	seedMessage,
+	seedModelProvider,
+	seedProject,
+	seedProjectChat,
+	seedRun,
+	seedTurn,
+	seedTurnAnswering,
+	seedWorkspace,
+} from "../../authentication/seed.test-support.ts";
+import { chatServicesForTests } from "../../chats/testing.ts";
 import { withImages } from "../../chats/tools/images.ts";
-import { effectRunner } from "../../database/database.ts";
+import { runOver, TurnExecution, turnRunFor } from "../../chats/turns/testing.ts";
+import { effectRunner, transaction } from "../../database/database.ts";
 import { providerModel } from "../../database/schema.ts";
 import { noDatabase, onDatabase, runOnPostgres } from "../../database/testing.ts";
+import { personalProjectFor } from "../../workspaces/projects/project-store.ts";
 import type { ProviderIdentity } from "../model-providers/dialects/index.ts";
 import { IMAGE_MOVED_NOTE } from "../model-providers/dialects/tool-images.ts";
 import { ModelProviderStore } from "../model-providers/model-provider-store.ts";
@@ -407,10 +422,10 @@ describe("recording model requests", () => {
 	});
 });
 
-describe("a rate-limited provider", () => {
-	const rateLimited = (headers: Record<string, string>) => () =>
-		Response.json({ error: { message: "Slow down" } }, { status: 429, headers });
+const rateLimited = (headers: Record<string, string>) => () =>
+	Response.json({ error: { message: "Slow down" } }, { status: 429, headers });
 
+describe("a rate-limited provider", () => {
 	it("is asked again only once the wait it asks for has passed, and the reply goes on", async () => {
 		const { model, sent } = modelAnswering([rateLimited({ "retry-after-ms": "30000" }), reply]);
 		const waiting = sleepsUntilWoken();
@@ -944,6 +959,189 @@ describe("recorded thinking paths", () => {
 				}),
 			]),
 		);
+	});
+});
+
+describe.skipIf(!process.env.DATABASE_URL)("subscription access at the provider", () => {
+	const signedInProvider = async (apiKey?: string) => {
+		const store = await runOnPostgres(
+			Effect.provide(ModelProviderStore.Service, ModelProviderStore.layer),
+		);
+		const workspaceId = await seedWorkspace();
+		const subscriber = await seedMember(workspaceId, "editor");
+		const provider = await runOnPostgres(
+			store.create(workspaceId, {
+				createdById: subscriber,
+				provider: { builtIn: "chatgpt", apiKey },
+			}),
+		);
+		await runOnPostgres(
+			store.saveOAuthTokens(workspaceId, provider.id, {
+				signedInById: subscriber,
+				tokens: {
+					access: "private",
+					refresh: "unused",
+					accountId: "personal",
+					expiresAt: Date.now() + 3_600_000,
+				},
+			}),
+		);
+		await runOnPostgres(store.update(workspaceId, provider.id, { active: true }, subscriber));
+		await onDatabase((db) =>
+			db.insert(providerModel).values({
+				workspaceId,
+				providerId: provider.id,
+				modelId: input.model,
+				source: "manual",
+				enabled: true,
+			}),
+		);
+		const { id: botId } = await seedBot(workspaceId, {
+			createdById: subscriber,
+			model: input.model,
+		});
+		const directProject = (memberId: string) =>
+			runOnPostgres(
+				transaction(
+					personalProjectFor({ id: botId, name: "Shared", workspace: workspaceId }, memberId),
+				),
+			);
+		return { store, workspaceId, subscriber, provider, botId, directProject };
+	};
+
+	it("uses a subscription only in the subscriber's direct chat with a Shared bot", async () => {
+		const { store, workspaceId, subscriber, provider, botId, directProject } =
+			await signedInProvider("workspace");
+		const other = await seedMember(workspaceId, "editor");
+		const { model, headers } = modelAnswering(
+			Array.from({ length: 5 }, () => responsesReply),
+			provider,
+			[],
+			store.resolve,
+			store.renewOAuthTokens,
+		);
+		const own = await directProject(subscriber);
+		const direct = await seedProjectChat(workspaceId, own, subscriber);
+		const second = await seedProjectChat(workspaceId, await directProject(other), other);
+		const lead = await seedBot(workspaceId, { createdById: subscriber });
+		const project = await seedProject(workspaceId, {
+			leadBotId: lead.id,
+			bots: [botId],
+			managers: [subscriber],
+		});
+		const shared = await seedProjectChat(workspaceId, project, subscriber);
+		const ask = (chatId: string, turnId: string) =>
+			answer(model, {
+				...input,
+				workspaceId,
+				purpose: { name: "bot-turn", botId, chatId, turnId },
+			});
+		const triggerMessageId = await seedMessage(direct, { member: subscriber });
+		await runOnPostgres(
+			model.checkReply(workspaceId, input.model, { botId, chatId: direct, triggerMessageId }),
+		);
+		const directTurn = await seedTurn(direct, botId, triggerMessageId);
+		await ask(direct, directTurn);
+		await ask(second, await seedTurnAnswering(second, botId, { member: other }));
+		const question = await seedTurnAnswering(shared, lead.id, { member: subscriber });
+		await ask(
+			shared,
+			await seedTurnAnswering(
+				shared,
+				botId,
+				{ bot: lead.id, turn: question },
+				{ reason: "collaboration" },
+			),
+		);
+		const run = await seedRun(
+			workspaceId,
+			await seedAutomation(workspaceId, own),
+			botId,
+			"routine",
+		);
+		await ask(
+			run.chat,
+			await seedTurn(run.chat, botId, run.triggerMessage, { reason: "automation" }),
+		);
+		await answer(model, {
+			...input,
+			workspaceId,
+			purpose: { name: "compaction", chatId: direct, turnId: directTurn },
+		});
+		expect(headers.map((h) => [h.authorization, h["chatgpt-account-id"]])).toEqual([
+			["Bearer private", "personal"],
+			["Bearer workspace", undefined],
+			["Bearer workspace", undefined],
+			["Bearer workspace", undefined],
+			["Bearer workspace", undefined],
+		]);
+	});
+
+	it("does not retry with a subscription signed out during the rate limit wait", async () => {
+		const { store, workspaceId, subscriber, provider, botId, directProject } =
+			await signedInProvider();
+		const project = await directProject(subscriber);
+		const chatId = await seedProjectChat(workspaceId, project, subscriber);
+		const turnId = await seedTurnAnswering(chatId, botId, { member: subscriber });
+		const { model, sent } = modelAnswering(
+			[rateLimited({ "retry-after": "1" }), responsesReply],
+			provider,
+			[],
+			store.resolve,
+			store.renewOAuthTokens,
+		);
+		const waiting = sleepsUntilWoken();
+		const answering = answer(
+			model,
+			{ ...input, workspaceId, purpose: { name: "bot-turn", botId, chatId, turnId } },
+			waiting.clock,
+		);
+		await waiting.nextSleep;
+		await runOnPostgres(store.saveOAuthTokens(workspaceId, provider.id, null));
+		waiting.wake();
+		expect((await answering).finished._tag).toBe("Failure");
+		expect(sent).toHaveLength(1);
+	});
+
+	it("refuses a missing credential before sending, and still reaches a keyless local model", async () => {
+		const { store, workspaceId, subscriber: member, provider, botId } = await signedInProvider();
+		const projectId = await seedProject(workspaceId, { leadBotId: botId, managers: [member] });
+		const chatId = await seedProjectChat(workspaceId, projectId, member);
+		const triggerMessageId = await seedMessage(chatId, { member });
+		const { model, headers } = modelAnswering(
+			[reply],
+			provider,
+			[],
+			store.resolve,
+			store.renewOAuthTokens,
+		);
+		const notices: unknown[] = [];
+		const services = await chatServicesForTests({
+			publishCommitted: async (events) => {
+				for (const { event } of events)
+					if (event.type === "chat.notice") notices.push(event.notice);
+			},
+		});
+		const drive = runOver(services);
+		const execution = await drive(
+			TurnExecution.make.pipe(Effect.provideService(Models.Service, model)),
+		);
+		const run = turnRunFor({ chatId, botId, triggerMessageId, reason: "default" });
+		expect(await drive(execution.open(run))).toMatchObject({ _tag: "NotRunnable" });
+		expect(notices).toEqual([expect.stringContaining("workspace key")]);
+		const turnId = await seedTurn(chatId, botId, triggerMessageId);
+		const request = {
+			...input,
+			workspaceId,
+			purpose: { name: "bot-turn", chatId, botId, turnId } as const,
+		};
+		await expect(answer(model, request)).rejects.toMatchObject({
+			_tag: "ProviderCredentialsMissing",
+		});
+		expect(headers).toHaveLength(0);
+		await seedModelProvider(workspaceId, { models: [{ modelId: "local" }] });
+		await answer(model, { ...request, model: "local" });
+		expect(headers).toHaveLength(1);
 	});
 });
 

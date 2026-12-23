@@ -25,9 +25,18 @@ import {
 const API = import.meta.env.VITE_API_URL as string;
 const cardPath = `/nitric/bots/${growthDesk.handle}/settings`;
 
-/** The workspace's switched-on models across three providers, to choose the bot's model from. */
+/** The workspace's switched-on models across four providers, to choose the bot's model from. */
 const models = [
 	storyModel,
+	{
+		...storyModel,
+		providerId: "0199a3a0-0000-7000-8000-000000000204",
+		providerBuiltIn: "chatgpt",
+		providerName: "ChatGPT",
+		modelId: "gpt-5.5",
+		displayName: "GPT-5.5",
+		directChatsOnly: true as const,
+	},
 	{ ...storyModel, modelId: "claude-opus-4-1", displayName: "Claude Opus" },
 	{
 		...storyModel,
@@ -242,14 +251,14 @@ export const ModelPage = meta.story({
 		const model = await canvas.findByRole("button", { name: "Model: Claude Sonnet" });
 		await userEvent.click(model);
 		const menu = await screen.findByRole("menu");
-		await expect(within(menu).getByRole("menuitemradio", { name: /^GPT-5/ })).toHaveAttribute(
-			"aria-checked",
-			"false",
-		);
+		await expect(
+			within(menu).getByRole("menuitemradio", { name: /^GPT-5 OpenAI/ }),
+		).toHaveAttribute("aria-checked", "false");
 		await expect(
 			within(menu).getByRole("menuitemradio", { name: /^Claude Sonnet/ }),
 		).toHaveAttribute("aria-checked", "true");
 		await expect(within(menu).getByText("OpenAI")).toBeInTheDocument();
+		await expect(within(menu).getByText("Your direct chats only")).toBeInTheDocument();
 		await userEvent.keyboard("{Escape}");
 		await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
 		await expect(model).toHaveFocus();

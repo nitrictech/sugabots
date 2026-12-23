@@ -12,6 +12,7 @@ import {
 } from "../../database/database.ts";
 import type { DomainEvents } from "../../database/events/domain-events.ts";
 import { chatCompaction } from "../../database/schema.ts";
+import { ModelProviderStore } from "../../providers/model-providers/model-provider-store.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { Lanes } from "../../workflows/lanes.ts";
 import { COMPACT_SYSTEM_BOT, findSystemBot } from "../../workspaces/bots/system-bots.ts";
@@ -37,7 +38,7 @@ import { type CompactionPlan, needsCompaction, planCompaction } from "./window.t
  * see every message. Its turns live in a system chat hanging off the
  * one it works on. It runs on the model of the bot whose reply asked for it,
  * so a chat is condensed as well as it is read, and falls back to the
- * system bots' model for a bot with none.
+ * system bots' model when the workspace cannot use the bot's model.
  */
 export interface Interface {
 	/**
@@ -66,6 +67,7 @@ export class Service extends Context.Service<Service, Interface>()("@sugabots/co
 export const make = Effect.gen(function* () {
 	const operation = yield* serviceOperations<Interface>("Compactions");
 	const lanes = yield* Lanes.Service;
+	const providers = yield* ModelProviderStore.Service;
 	const chats = yield* ChatStore.Service;
 	const compactions = yield* makeCompactionStore;
 	return Service.of({
@@ -92,9 +94,12 @@ export const make = Effect.gen(function* () {
 							findSystemBot(db, scope.workspaceId, COMPACT_SYSTEM_BOT),
 						);
 						if (!compactor) return skipped("This workspace has no Compaction bot");
-						const model = scope.botModel ?? compactor.model;
-						if (model === null) {
-							return skipped("Neither the bot nor the Compaction bot has a model");
+						let model = scope.botModel;
+						if (!model || !(yield* providers.isEnabled(scope.workspaceId, model))) {
+							model = compactor.model;
+							if (!model || !(yield* providers.isEnabled(scope.workspaceId, model))) {
+								return skipped("No workspace model is available for compaction");
+							}
 						}
 
 						const previous = yield* query((db) => loadCompaction(db, scope.chatId));
@@ -205,7 +210,7 @@ export const make = Effect.gen(function* () {
 
 export const layerNoDeps = processLayer(Layer.effect(Service, make));
 
-export const layer = layerNoDeps.pipe(Layer.provide(ChatStore.layer));
+export const layer = layerNoDeps.pipe(Layer.provide([ChatStore.layer, ModelProviderStore.layer]));
 
 /**
  * A compaction with nothing to do: its chat or source is gone, there is

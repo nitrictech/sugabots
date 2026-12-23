@@ -35,6 +35,7 @@ import {
 } from "effect";
 import { ModelRequests } from "../../accounting/model-requests.ts";
 import { streamLedger } from "../../accounting/stream-ledger.ts";
+import type { Answering } from "../../authentication/turn-facts.ts";
 import type { Database } from "../../database/database.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { causesOf } from "../causes.ts";
@@ -75,6 +76,12 @@ import {
 } from "./sdk-model-catalogs.ts";
 
 export interface Interface {
+	/** Refuse a reply that has no eligible provider before starting its turn. */
+	checkReply(
+		workspaceId: string,
+		model: string,
+		reply: Answering,
+	): Effect.Effect<void, ModelNotOffered | ProviderCredentialsMissing, Database>;
 	/**
 	 * Opens a streamed response. The Effect ends once the stream is open, and
 	 * closing its scope aborts the request, along with any tool call still
@@ -304,24 +311,43 @@ interface Options {
 
 /** Models built from the parts given, which a test can stand in for. */
 export function fromParts({ modelProviders, httpClients, requests, registry }: Options): Interface {
-	return fromStream((input) =>
+	const resolve = (workspaceId: string, model: string, reply?: ModelProviderStore.Reply) =>
 		Effect.gen(function* () {
-			const signal = yield* Effect.abortSignal;
-			const resolved = yield* modelProviders.resolve(input.workspaceId, input.model);
+			const resolved = yield* modelProviders.resolve(workspaceId, model, reply);
 			if (!resolved) {
-				return yield* new ModelNotOffered({ model: DisplayName.fromRecord(input.model) });
+				return yield* new ModelNotOffered({ model: DisplayName.fromRecord(model) });
 			}
 			const context: RequestContext = {
 				provider: resolved.providerName,
 				model: resolved.modelName,
 			};
 			if (!resolved.access) return yield* new ProviderCredentialsMissing(context);
+			return { access: resolved.access, context, capabilities: resolved.capabilities };
+		});
+	const stream: Interface["stream"] = (input) =>
+		Effect.gen(function* () {
+			const signal = yield* Effect.abortSignal;
+			const reply = input.purpose.name === "bot-turn" ? input.purpose : undefined;
+			const resolved = yield* resolve(input.workspaceId, input.model, reply);
+			const { context } = resolved;
 			const access = yield* withSignInAccess(
 				modelProviders,
 				httpClients,
 				input.workspaceId,
 				resolved.access,
 			).pipe(Effect.mapError((cause) => new ProviderOAuthRefreshFailed({ ...context, cause })));
+			// A sign-out during a rate-limit wait revokes the bearer already bound to the SDK client.
+			const maySend = access.oauthTokens
+				? Effect.gen(function* () {
+						if (input.maySend && !(yield* input.maySend)) return false;
+						const current = yield* modelProviders.resolve(input.workspaceId, input.model, reply);
+						return (
+							current?.access?.oauthTokens !== undefined &&
+							current.access.providerId === access.providerId &&
+							current.access.configurationRevision === access.configurationRevision
+						);
+					})
+				: input.maySend;
 			const ledger = yield* streamLedger({
 				requests,
 				registry,
@@ -370,7 +396,7 @@ export function fromParts({ modelProviders, httpClients, requests, registry }: O
 						httpClients.for({ baseUrl: requestRoot }),
 						thinkingOptions,
 					),
-					middleware: openModelStream(services, context, dialect.recognizeFailure, input.maySend),
+					middleware: openModelStream(services, context, dialect.recognizeFailure, maySend),
 				}),
 				...(systemOptions
 					? {}
@@ -464,7 +490,9 @@ export function fromParts({ modelProviders, httpClients, requests, registry }: O
 					catch: classified,
 				}),
 			};
-		}),
+		});
+	return fromStream(stream, (workspaceId, model, reply) =>
+		resolve(workspaceId, model, reply).pipe(Effect.asVoid),
 	);
 }
 
@@ -617,8 +645,12 @@ function summaryWasRefused(cause: unknown): boolean {
  * A client whose whole answers are collected from `stream`. How the real one
  * is built, and how a test builds one from a scripted stream.
  */
-export function fromStream(stream: Interface["stream"]): Interface {
+export function fromStream(
+	stream: Interface["stream"],
+	checkReply: Interface["checkReply"] = () => Effect.void,
+): Interface {
 	return {
+		checkReply,
 		stream,
 		answer: (request) =>
 			Effect.scoped(

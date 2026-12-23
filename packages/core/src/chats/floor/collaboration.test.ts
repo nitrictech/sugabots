@@ -2,6 +2,7 @@ import { userText } from "@sugabots/errors";
 import { eq } from "drizzle-orm";
 import { Context } from "effect";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { seedModelProvider } from "../../authentication/seed.test-support.ts";
 import { askerColumns } from "../../authentication/turn-facts.ts";
 import { transaction } from "../../database/database.ts";
 import { EventBus } from "../../database/events/bus.ts";
@@ -51,6 +52,7 @@ describe.skipIf(!process.env.DATABASE_URL)("collaborations, against Postgres", a
 	const drive = runOver(services);
 	const runs = onPostgres(Context.get(services, TurnRuns.Service));
 	let post: (content: string) => Promise<{ id: string }>;
+	let workspaceId: string;
 	let samId: string;
 	let chatId: string;
 	/** The project's bots, by name; `outsider` is in the workspace but not the project. */
@@ -74,7 +76,8 @@ describe.skipIf(!process.env.DATABASE_URL)("collaborations, against Postgres", a
 			slug: `collaborations-${suffix}`,
 		});
 		samId = sam.id;
-		const workspaceId = space.id;
+		workspaceId = space.id;
+		await seedModelProvider(workspaceId, { models: [{ modelId: "test/model" }] });
 		await addTestMemberships({ workspaceId, userId: samId, role: "editor" });
 		const names = ["asker", "helper", "checker", "scout", "outsider"] as const;
 		const made = await onDatabase((db) =>
@@ -155,6 +158,23 @@ describe.skipIf(!process.env.DATABASE_URL)("collaborations, against Postgres", a
 			triggerMessageId: request.triggerMessageId,
 			reason: request.reason,
 		}));
+
+	it("does not offer or call a helper whose model requires a subscription", async () => {
+		await seedModelProvider(workspaceId, {
+			builtIn: "chatgpt",
+			models: [{ modelId: "personal-only" }],
+		});
+		await onDatabase((db) =>
+			db.update(bot).set({ model: "personal-only" }).where(eq(bot.id, bots.helper.id)),
+		);
+		await post("@asker is the release ready?");
+		const run = await runningTurnOf(bots.asker.id);
+		const asking = await drive(prepareTurn(run));
+		expect(asking.context.botsToAsk.map(({ id }) => id)).not.toContain(bots.helper.id);
+		await drive(completeTurn(asking, "@helper and @checker, can you look?"));
+		await runOnPostgres(releaseTurn(run));
+		expect((await running()).map(({ botId }) => botId)).toEqual([bots.checker.id]);
+	});
 
 	it("asks the project's other bots a reply mentions, each reading the chat up to that reply, for its asker", async () => {
 		await post("@asker is the release ready?");
