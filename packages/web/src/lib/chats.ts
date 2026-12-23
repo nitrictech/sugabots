@@ -513,18 +513,19 @@ export function updateCachedMessage(
 	message: Pick<Message, "id" | "chatId">,
 	update: (message: Message) => Message,
 ): void {
-	const updateIfSame = (current: Message) =>
-		current.id === message.id ? update(current) : current;
-	queries.setQueryData<ChatDetails>(chatQuery(message.chatId).queryKey, (details) => {
-		if (!details) return details;
-		const messages = details.messages.map(updateIfSame);
-		const updated = messages.find(({ id }) => id === message.id);
-		return {
-			...details,
-			messages,
-			participants: updated ? withAuthorOf(updated, details.participants) : details.participants,
-		};
-	});
+	const current = findCachedMessage(queries, message);
+	if (!current) return;
+	const updated = update(current);
+	const updateIfSame = (one: Message) => (one.id === message.id ? update(one) : one);
+	queries.setQueryData<ChatDetails>(
+		chatQuery(message.chatId).queryKey,
+		(details) =>
+			details && {
+				...details,
+				messages: details.messages.map(updateIfSame),
+				participants: withAuthorOf(updated, details.participants),
+			},
+	);
 	queries.setQueriesData<InfiniteData<ChatMessagesPage | undefined>>(
 		{ queryKey: chatMessagesKey(message.chatId) },
 		(timeline) =>

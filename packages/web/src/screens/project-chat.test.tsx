@@ -286,12 +286,7 @@ describe("a project's chat", () => {
 	it("lists a member once their first message arrives, and a bot once its reply says something", async () => {
 		const updates = controlledEventStream();
 		client.events.chat.mockReturnValue(updates.stream);
-		mount(`/suga/projects/${project.slug}/${chatId}`);
-		await waitFor(() => expect(client.events.chat).toHaveBeenCalledWith(chatId));
-		fireEvent.click(await screen.findByRole("button", { name: "Details" }));
-		const panel = within(await screen.findByRole("complementary", { name: "Details" }));
-		await panel.findByText(lead.name);
-
+		// Held only by the timeline, as a reply too old for the chat's first page is.
 		const reply: Message = {
 			...result,
 			id: "0199a3a0-0000-7000-8000-0000000003f8",
@@ -300,8 +295,16 @@ describe("a project's chat", () => {
 			parts: [],
 			content: "",
 		};
+		client.api.chats.messages.mockReturnValue(
+			Effect.succeed({ items: [{ kind: "message", message: reply }], nextCursor: null }),
+		);
+		mount(`/suga/projects/${project.slug}/${chatId}`);
+		await waitFor(() => expect(client.events.chat).toHaveBeenCalledWith(chatId));
+		fireEvent.click(await screen.findByRole("button", { name: "Details" }));
+		const panel = within(await screen.findByRole("complementary", { name: "Details" }));
+		await panel.findByText(lead.name);
+
 		const question = { ...result, id: "0199a3a0-0000-7000-8000-0000000003f9", author: robin };
-		updates.emit(streamEvent("message.created", { chatId, message: reply }));
 		updates.emit(streamEvent("message.created", { chatId, message: question }));
 		await panel.findByText(robin.name);
 		expect(panel.queryByText(other.name)).toBeNull();
@@ -401,6 +404,39 @@ describe("a project's chat", () => {
 		writeDraft(composer, `@${lead.handle} can you check?`);
 
 		await screen.findByText(`${lead.name} will reply here.`);
+	});
+
+	it("forgets the bot the last message went to when Escape cancels a reply to another", async () => {
+		const content = `@${other.handle} Have a look`;
+		const sent: Message = {
+			...result,
+			id: "0199a3a0-0000-7000-8000-0000000003f8",
+			author: testMember({ id: sam.id, name: sam.name }),
+			parts: [{ type: "text", text: content }],
+			content,
+		};
+		client.api.chats.get.mockReturnValue(
+			Effect.succeed(projectChatDetails({ messages: [result, sent] })),
+		);
+		client.api.chats.send.mockReturnValue(Effect.succeed(sent));
+		mount(`/suga/projects/${project.slug}/${chatId}`);
+		const composer = await screen.findByRole("textbox");
+		await screen.findByText(`${other.name} will reply here.`);
+		const answer = (await screen.findByText("Prices are unchanged.")).closest("article");
+		fireEvent.click(within(answer as HTMLElement).getByRole("button", { name: "Reply" }));
+		await screen.findByText(`${lead.name} will reply here.`);
+
+		fireEvent.keyDown(composer, { key: "Escape" });
+		writeDraft(composer, "New question");
+		fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+
+		await waitFor(() =>
+			expect(client.api.chats.send).toHaveBeenCalledWith(
+				expect.objectContaining({
+					payload: { message: "New question", retryKey: expect.any(String) },
+				}),
+			),
+		);
 	});
 
 	it("warns only about expired project sign-ins, never the member's private ones with the bot", async () => {

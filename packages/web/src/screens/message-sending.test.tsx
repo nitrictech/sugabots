@@ -254,19 +254,6 @@ it("sends a reply to the bot it mentions, else to the one it replies to, though 
 	]);
 });
 
-it("takes off the bots the last message went to while a reply to another bot hides them", async () => {
-	const { result } = renderHook(useComposer, { wrapper: InRoute });
-	await waitFor(() => expect(result.current).not.toBeNull());
-	act(() => {
-		result.current.setShownMessages([samsMessageTo(triager)]);
-		result.current.setReplyingTo({ ...quoted, author: botParticipantOf(linear) });
-	});
-	act(() => result.current.recipients.clearAddressed());
-	act(() => result.current.setReplyingTo(undefined));
-
-	expect(result.current.recipients.answering).toEqual([]);
-});
-
 describe("a message not sent, sent again unchanged", () => {
 	const failed = () =>
 		client.api.chats.send.mockReturnValueOnce(
