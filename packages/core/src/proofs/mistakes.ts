@@ -959,7 +959,7 @@ export const chatFileMistakes = named(principal, "file", "message", (principal, 
 		yield* filesService.readWritten(reach);
 
 		// A reaction added with the reach of a chat, not of the message.
-		// @ts-expect-error TS2741 [required in type 'ReachesMessage<NameA, NameD>']
+		// @ts-expect-error TS2741 [required in type 'ReachesMessage<NameA, NameC>']
 		yield* reactionsService.add(signedIn, yield* proveRealReachesChat(principal, message), "👍");
 
 		yield* filesService.remove(yield* proveCanEditFile(reach));

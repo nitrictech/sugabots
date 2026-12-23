@@ -716,6 +716,11 @@ function ChatMessage({
 								)
 							)}
 						</div>
+						{finished &&
+							author.kind === "member" &&
+							message.parts.every((part) => part.type === "text" && !part.text.trim()) && (
+								<RowNote className="text-muted-foreground">Attachment deleted</RowNote>
+							)}
 						{fileList}
 						{fileCards}
 						{sideLines}

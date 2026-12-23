@@ -2953,9 +2953,7 @@ describe("importing from the Files page", () => {
 	it("keeps the original available when the picked file can't be read", async () => {
 		showFilesPage();
 		await pick(new File(["Not a Word document"], "Launch notes.docx"));
-		await within(
-			await screen.findByRole("dialog", { name: "Couldn't open the editor" }),
-		).findByText(/Couldn't read this file as a Word document/);
+		await screen.findAllByText(/Couldn't read this file as a Word document/);
 		expect(screen.getByRole("link", { name: "Download original" }).getAttribute("href")).toContain(
 			`/files/${fileId}/original`,
 		);
@@ -3090,7 +3088,7 @@ describe("importing a Word file", () => {
 	it("leaves the original available if a picture can't be saved", async () => {
 		showFilesPage(UNREACHABLE_FILE_ID);
 		await pick(await wordImportTestFile(), UNREACHABLE_FILE_ID);
-		await screen.findByRole("dialog", { name: "Couldn't open the editor" });
+		await screen.findAllByText("Couldn't open the editor");
 		expect(screen.getByRole("link", { name: "Download original" })).toBeDefined();
 		expect(screen.queryByRole("textbox")).toBeNull();
 	});

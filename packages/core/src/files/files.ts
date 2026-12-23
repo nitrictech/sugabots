@@ -1093,7 +1093,11 @@ const fileWhere = (fileId: string, scope: SQL | undefined, options: { lock?: boo
 	Effect.gen(function* () {
 		if (!isUuid(fileId)) return undefined;
 		const [row] = yield* query((db) => {
-			const select = filesWithCreator(db)
+			const select = db
+				.select(fileWithCreator)
+				.from(file)
+				.leftJoin(bot, eq(bot.id, file.createdByBotId))
+				.leftJoin(user, eq(user.id, file.createdByMemberId))
 				.where(and(eq(file.id, fileId), scope))
 				.limit(1);
 			return options.lock ? select.for("update", { of: file }) : select;
@@ -1110,33 +1114,32 @@ const requireFile = (fileId: string, projectId: string, lock = false) =>
 		),
 	);
 
-/** Files with their creator, for a scope to narrow. */
-const filesWithCreator = (db: Executor) =>
-	db
-		.select({
-			file,
-			version: fileVersion,
-			creator: { id: bot.id, name: bot.name },
-			memberCreator: { id: user.id, name: user.name },
-		})
-		.from(file)
-		.innerJoin(
-			fileVersion,
-			and(eq(fileVersion.fileId, file.id), eq(fileVersion.number, file.currentVersion)),
-		)
-		.leftJoin(bot, eq(bot.id, file.createdByBotId))
-		.leftJoin(user, eq(user.id, file.createdByMemberId));
+const fileWithCreator = {
+	file,
+	creator: { id: bot.id, name: bot.name },
+	memberCreator: { id: user.id, name: user.name },
+};
 
 const listedFilesIn = (projectId: string) =>
 	Effect.map(
 		query((db) =>
-			filesWithCreator(db).where(eq(file.projectId, projectId)).orderBy(desc(file.updatedAt)),
+			db
+				.select({ ...fileWithCreator, version: fileVersion })
+				.from(file)
+				.leftJoin(bot, eq(bot.id, file.createdByBotId))
+				.leftJoin(user, eq(user.id, file.createdByMemberId))
+				.leftJoin(
+					fileVersion,
+					and(eq(fileVersion.fileId, file.id), eq(fileVersion.number, 1), eq(file.kind, "upload")),
+				)
+				.where(eq(file.projectId, projectId))
+				.orderBy(desc(file.updatedAt)),
 		),
 		(rows) =>
 			rows.map(({ file, creator, memberCreator, version }): ListedFile => {
 				const fields = listedFields(file, authorOf(creator, memberCreator));
 				if (file.kind !== "upload") return { ...fields, kind: file.kind };
-				const original = originalOf(version);
+				const original = version && originalOf(version);
 				if (!original) throw new Error("An upload requires an original version");
 				return { ...fields, kind: file.kind, original };
 			}),

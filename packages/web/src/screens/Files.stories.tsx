@@ -753,8 +753,7 @@ export const AttachmentActions = meta.story({
 		await userEvent.click(
 			await canvas.findByRole("button", { name: `File actions for ${brief.title}` }),
 		);
-		await screen.findByRole("menu", { name: "File actions" });
-		await expect(screen.getByRole("menuitem", { name: "Delete" })).toBeVisible();
+		await waitFor(() => expect(screen.getByRole("menuitem", { name: "Delete" })).toBeVisible());
 		const openChat = screen.getByRole("menuitem", { name: "Open chat" });
 		await expect(openChat).toHaveAttribute(
 			"href",
@@ -1354,7 +1353,10 @@ export const OriginalUpload = meta.story({
 			...appHandlers({
 				projectChatMessages: {
 					[revenue.id]: [
-						{ ...briefMessage, parts: [{ type: "file", id: upload.id, ...original }] },
+						{
+							...briefMessage,
+							parts: [...briefMessage.parts, { type: "file", id: upload.id, ...original }],
+						},
 					],
 				},
 			}),

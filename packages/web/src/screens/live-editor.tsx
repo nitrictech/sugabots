@@ -588,7 +588,7 @@ export type Present = () => void;
 /** Start an editable version once. Another editor may have finished first. */
 export function ImportUpload({ file }: { file: ListedUpload }) {
 	const queries = useQueryClient();
-	const { add, update } = useToastActions();
+	const { add, update, close } = useToastActions();
 	const id = useId();
 	const [importing, setImporting] = useState(false);
 	const name = file.original.name;
@@ -608,6 +608,8 @@ export function ImportUpload({ file }: { file: ListedUpload }) {
 			else
 				update(id, { type: "success", title: name, description: "Imported", timeout: undefined });
 		} catch (failure) {
+			// Another member already imported it. Open their version.
+			if (isApiFailure(failure) && failure._tag === "Conflict") return close(id);
 			const format = /\.pptx$/i.test(name)
 				? "a PowerPoint presentation"
 				: /\.docx$/i.test(name)

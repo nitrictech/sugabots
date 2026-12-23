@@ -39,6 +39,7 @@ import {
 	type Ref,
 	Suspense,
 	useCallback,
+	useEffect,
 	useId,
 	useRef,
 	useState,
@@ -47,7 +48,7 @@ import { client } from "@/api.ts";
 import { useLeave } from "@/lib/back-navigation.ts";
 import { removeUnsentAttachment, uploadAttachment } from "@/lib/chat-files.ts";
 import { API_DID_NOT_ANSWER, failureMessage } from "@/lib/failure.ts";
-import { fileSizeLabel } from "@/lib/file-looks.ts";
+import { classifyFileLook, fileSizeLabel } from "@/lib/file-looks.ts";
 import {
 	downloadBlob,
 	useCreateFile,
@@ -123,6 +124,7 @@ import type { FileChatPoint } from "./file-requests.ts";
 import type { JoinedLiveFile, LiveFileExports } from "./LiveFileEditor.tsx";
 import type { Editing, Present } from "./live-editor.tsx";
 import { OutOfDateNotice } from "./live-editor-notices.tsx";
+import { MessageFiles } from "./MessageFiles.tsx";
 import { NewFileMenu, type NewFileProps } from "./NewFile.tsx";
 
 type Loading = "loading" | "failed";
@@ -163,6 +165,8 @@ export function FilesPage({
 	const rename = useRenameFile();
 	const remove = useDeleteFile();
 	const permissions = resourcePermissions(owner);
+	const uploadRequest = useRef<AbortController | null>(null);
+	useEffect(() => () => uploadRequest.current?.abort(), []);
 	const [importing, setImporting] = useState(false);
 	const [importError, setImportError] = useState<string>();
 	const navigate = useNavigate();
@@ -176,22 +180,25 @@ export function FilesPage({
 		}
 		setImportError(undefined);
 		setImporting(true);
+		const request = new AbortController();
+		uploadRequest.current = request;
 		try {
 			const upload = await uploadAttachment({
 				projectId,
 				file: source,
-				signal: new AbortController().signal,
+				signal: request.signal,
 				onProgress: () => {},
 			});
 			const created = await create.mutateAsync({ kind, uploadId: upload.id }).catch(() => {
 				removeUnsentAttachment(projectId, upload.id);
 			});
-			if (!created) return;
+			if (!created || request.signal.aborted) return;
 			holdFileImport(created.fileId, source);
 			await navigate({ href: fileHref(owner, created.fileId) });
 		} catch (failure) {
 			setImportError(failureMessage(failure));
 		} finally {
+			uploadRequest.current = null;
 			setImporting(false);
 		}
 	}
@@ -1134,15 +1141,17 @@ export function FileStageView({
 	let exportMenu: ReactNode;
 	if (file.kind === "upload") {
 		const original = file.original;
+		const url = client.urls.liveFiles.original({ params: { fileId: file.id } });
+		const image = classifyFileLook({ name: original.name, type: original.contentType }) === "image";
 		page = (
 			<EmptyState
 				title={<Text className="wrap-anywhere">{original.name}</Text>}
-				icon={<FILE_KINDS.upload.Icon />}
+				icon={!image && <FILE_KINDS.upload.Icon />}
 				actions={
 					<>
 						{uploadAction}
 						<Link
-							to={client.urls.liveFiles.original({ params: { fileId: file.id } })}
+							to={url}
 							download={original.name}
 							reloadDocument
 							className={buttonVariants({ variant: "outline" })}
@@ -1152,6 +1161,9 @@ export function FileStageView({
 					</>
 				}
 			>
+				{image && (
+					<MessageFiles files={[{ type: "file", id: file.id, ...original }]} fileUrl={() => url} />
+				)}
 				{fileSizeLabel(original.size)}
 			</EmptyState>
 		);

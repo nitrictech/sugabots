@@ -6,7 +6,7 @@ import { Effect } from "effect";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { apiAnswers, linear, mount, onWideScreen, projects, triager } from "@/api.test-support.tsx";
 import { client } from "@/client.test-support.ts";
-import { stubAttachmentUploads } from "@/lib/attachment-upload.test-support.ts";
+import { FakeRequest, stubAttachmentUploads } from "@/lib/attachment-upload.test-support.ts";
 
 vi.mock("@/api.ts", () => import("@/client.test-support.ts"));
 
@@ -62,7 +62,7 @@ describe("switching projects and bots on the rail from Files", () => {
 		await screen.findByText(agenda.title);
 	});
 
-	it("allows a new file while another bot's import is pending", async () => {
+	it("cancels a pending upload when switching bots", async () => {
 		onWideScreen();
 		stubAttachmentUploads();
 		mount(`/suga/bots/${linear.handle}/files`);
@@ -77,6 +77,7 @@ describe("switching projects and bots on the rail from Files", () => {
 		fireEvent.click(within(rail).getByRole("link", { name: triager.name }));
 
 		await screen.findByText(`No files from ${triager.name} yet`);
+		expect(FakeRequest.made[0]?.aborted).toBe(true);
 		for (const action of screen.getAllByRole("button", { name: "New file" })) {
 			expect(action).toHaveProperty("disabled", false);
 		}
