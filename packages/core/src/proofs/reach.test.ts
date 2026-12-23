@@ -19,7 +19,6 @@ import {
 	proveCanChangeChat,
 	proveCanChangeProjectMembers,
 	proveCanChangeProjectSettings,
-	proveCanDeleteProject,
 	proveCanLeaveProject,
 	proveCanManageProject,
 	proveCanReadConnectors,
@@ -595,7 +594,7 @@ describe("reach and what it permits", () => {
 		});
 	});
 
-	it("proves who may change settings or delete a project under its workspace lock", async () => {
+	it("proves who may change project settings under the workspace lock", async () => {
 		const { a } = world;
 		const {
 			owner,
@@ -639,17 +638,6 @@ describe("reach and what it permits", () => {
 				),
 			);
 			expect(await change, `change settings: ${caseName}`).toBe(expected);
-			const remove = outcome(
-				underWorkspaceLock(principal, a.workspace, (lock) =>
-					named(a.project, (project) =>
-						proveReachesProject(lock.principal, project).pipe(
-							Effect.flatMap((reach) => proveCanDeleteProject(lock, reach)),
-							Effect.asVoid,
-						),
-					),
-				),
-			);
-			expect(await remove, `delete: ${caseName}`).toBe(expected);
 		}
 	});
 

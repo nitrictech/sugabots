@@ -301,7 +301,7 @@ export const make = Effect.gen(function* () {
 					yield* Transaction;
 					yield* ProjectComputers.lockWithoutComputer({ workspaceId, projectId });
 					yield* store.remove(workspaceId, projectId);
-					yield* outbox.publish([reachChanged(workspaceId, { kind: "project", projectId })]);
+					yield* outbox.publish([reachNarrowed(workspaceId)]);
 				}),
 			),
 

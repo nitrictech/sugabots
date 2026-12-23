@@ -304,8 +304,8 @@ export interface Interface {
 		request?: Exclude<TurnEndRequest, "run_ended">,
 	) => Effect.Effect<{ readonly executionToTell?: string }>;
 	/**
-	 * Cancels the turns waiting in these chats, and asks the running ones to
-	 * stop, because the automation run they work for ended. A running turn another
+	 * Cancels waiting turns and asks running ones to stop when a chat or bot
+	 * is deleted or an automation run ends. On settlement a running turn another
 	 * transaction holds is skipped: its workflow is recording how it ended.
 	 * Returns the workflow executions of the waiting turns it cancelled, which
 	 * are still waiting and have to be told.
@@ -320,6 +320,7 @@ export type Cancellation =
 			readonly runChatIds: readonly string[];
 			readonly deletedBotId: string | undefined;
 	  }
+	| { readonly kind: "chatDeletion"; readonly chatId: string }
 	| { readonly kind: "settlement"; readonly runChatId: string };
 
 export const AUTOMATION_RUN_ENDED = "The automation run has ended";
@@ -949,6 +950,7 @@ export const make = Effect.gen(function* () {
 						never,
 						Database | Transaction
 					> {
+						if (yield* admission.refusal(request)) return notRunnable("The chat is unavailable");
 						const existing = yield* lockedTurn(onTrigger(request));
 						if (!existing) return { _tag: "Opened", turnId: yield* insertTurn(request) };
 						const reopened = yield* reopen(existing, null);
@@ -1625,15 +1627,8 @@ export const make = Effect.gen(function* () {
 				"cancelTurns",
 				transaction(
 					Effect.gen(function* () {
-						const chatIds = work.kind === "settlement" ? [work.runChatId] : work.runChatIds;
 						const deletedBotId = work.kind === "removal" ? work.deletedBotId : undefined;
-						if (!deletedBotId && chatIds.length === 0) return [];
-						// Lock the deleted bot and any helpers together in bot order. A member's
-						// own question in a run chat is separate from the run.
-						const under = or(
-							deletedBotId ? eq(turn.botId, deletedBotId) : undefined,
-							and(inArray(turn.chatId, [...chatIds]), eq(turn.askedByAutomation, true)),
-						);
+						const under = turnsToCancel(work);
 						const lock = (states: SQL | undefined, skipLocked = false) =>
 							query((db) =>
 								db
@@ -1651,13 +1646,13 @@ export const make = Effect.gen(function* () {
 						// Settlement can return to a busy turn. An explicit stop must reach
 						// every turn before the deletion or departure commits.
 						const turns =
-							work.kind === "removal"
-								? yield* lock(or(waiting, running))
-								: [...(yield* lock(waiting)), ...(yield* lock(running, true))];
+							work.kind === "settlement"
+								? [...(yield* lock(waiting)), ...(yield* lock(running, true))]
+								: yield* lock(or(waiting, running));
 						const executionsToTell: string[] = [];
 						for (const row of turns) {
 							const event =
-								row.botId === deletedBotId
+								work.kind === "chatDeletion" || row.botId === deletedBotId
 									? TurnEvent.Interrupt({ request: "interrupted" })
 									: TurnEvent.AutomationEnded();
 							const execution = yield* stopTurn(row, stateOf(row), event);
@@ -1674,6 +1669,16 @@ export const layerNoDeps = processLayer(Layer.effect(Service, make));
 
 /** Ending a turn ends its tool calls, and retrying a reply removes the files it attached. */
 export const layer = layerNoDeps.pipe(Layer.provide([ToolCallStore.layer, ChatFileStore.layer]));
+
+/** A member's question in a run chat is separate from the run. */
+function turnsToCancel(work: Cancellation) {
+	if (work.kind === "chatDeletion") return eq(turn.chatId, work.chatId);
+	const chatIds = work.kind === "settlement" ? [work.runChatId] : work.runChatIds;
+	return or(
+		work.kind === "removal" && work.deletedBotId ? eq(turn.botId, work.deletedBotId) : undefined,
+		and(inArray(turn.chatId, [...chatIds]), eq(turn.askedByAutomation, true)),
+	);
+}
 
 /** Abandonment is how an execution ends a turn it cannot run again. */
 export interface Abandonment {
@@ -2059,10 +2064,11 @@ function stateOf(row: {
  * none waits on another in a cycle:
  *
  * 0. The chat's row, before its resolution (`project_chat` or the run's row):
- *    a member's post, resolving or reopening the chat, and a bot doing so
- *    before its turn's fence. Settling a run takes its automation's feed's
- *    row last, to post the result there, holding only the run's own turns
- *    and lanes, which a post in the feed never takes.
+ *    posting, deleting, resolving or reopening a chat all use NO KEY UPDATE
+ *    so a bot holding its turn's fence can still reference the chat. Deletion
+ *    already holds the workspace lock, which a post never needs. Settling a
+ *    run takes the feed's row last, holding only the run's own turns and
+ *    lanes, which a post in the feed never takes.
  * 1. An automation run's settlement lock (`lockAutomationSettlement`), which
  *    settling the run takes before it ends the run's turns (`cancelTurns`),
  *    and admitting work into the run before it opens a turn.

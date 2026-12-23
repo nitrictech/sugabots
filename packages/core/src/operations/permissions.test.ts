@@ -170,9 +170,6 @@ const editsFilesInJ = {
 	viewer: "ActionForbidden",
 } as const satisfies Rule;
 
-/** Changing J's chats: whoever reaches J but viewers, within a turn's bounds. */
-const changesJsChats = { ...readsJ, viewer: "ActionForbidden" } as const satisfies Rule;
-
 /** Only Ed manages Pub. A bot cannot edit settings on Ed's behalf. */
 const managesPub = allowing(
 	{
@@ -861,14 +858,18 @@ const rows: {
 
 	"chats.setResolved": {
 		input: async (fixture) => ({ ...(await freshChat(fixture)), resolved: true }),
-		outcomes: askingPersonalBots(changesJsChats),
+		outcomes: askingPersonalBots(readsJ),
+	},
+	"chats.remove": {
+		input: async (fixture) => ({ projectId: fixture.a.project, chatId: await fresh.chat(fixture) }),
+		outcomes: managesJSignedIn,
 	},
 	"automations.run": {
 		input: async (fixture) => ({
 			...(await fresh.automation(fixture)),
 			requestId: crypto.randomUUID(),
 		}),
-		outcomes: { ...changesJsChats, run: "ActionForbidden" },
+		outcomes: { ...readsJ, viewer: "ActionForbidden", run: "ActionForbidden" },
 	},
 
 	"projects.addMember": {
@@ -942,7 +943,7 @@ const rows: {
 	"projects.remove": {
 		input: freshProject,
 		admitAfterInput: true,
-		outcomes: onAnotherProject(managesJ),
+		outcomes: onAnotherProject(managesJSignedIn),
 	},
 	"projectComputer.setBotAccess": {
 		input: ({ a }) => ({ projectId: a.project, botId: a.pub.id, granted: false }),

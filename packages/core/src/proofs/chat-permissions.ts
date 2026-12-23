@@ -3,7 +3,13 @@ import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { query } from "../database/database.ts";
 import { automationRun } from "../database/schema.ts";
-import { type MemberPlace, mayInProjectAs, memberActing } from "./facts.ts";
+import {
+	type MemberPlace,
+	mayInProjectAs,
+	memberActing,
+	type ProjectAccess,
+	type ReachedAs,
+} from "./facts.ts";
 import { changesIn } from "./project-permissions.ts";
 import { defineProof, type Proof } from "./proof.ts";
 import type { ReachesChat } from "./reaches-chat.ts";
@@ -41,9 +47,13 @@ export interface CanResolveChat<P, C> extends Proof<"CanResolveChat", [P, C]> {}
 
 const CanResolveChatProof = defineProof("CanResolveChat");
 
+/** Every project member can resolve shared work. Direct chats and bots keep their own limits. */
+export const mayResolveChats = (as: ReachedAs, project: ProjectAccess) =>
+	(as.kind === "member" && project.defaultOf === null) || changesIn(as, project);
+
 export const proveCanResolveChat = <P, C>(reach: ReachesChat<P, C>) =>
 	Effect.gen(function* () {
-		if (!changesIn(reach.as, reach.project)) {
+		if (!mayResolveChats(reach.as, reach.project)) {
 			return yield* new ActionForbidden({ proof: "CanResolveChat" });
 		}
 		const principal = reach.principal.value;

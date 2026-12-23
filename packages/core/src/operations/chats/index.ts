@@ -14,6 +14,7 @@ import { markRead } from "./mark-read.ts";
 import { openAutomationFeed } from "./open-automation-feed.ts";
 import { proposeProjectRequest } from "./propose-project-request.ts";
 import { react } from "./react.ts";
+import { remove } from "./remove.ts";
 import { removeFile } from "./remove-file.ts";
 import { removeWrittenFile } from "./remove-written-file.ts";
 import { renameChat } from "./rename-chat.ts";
@@ -32,6 +33,7 @@ export const chatsOperations = {
 	"chats.openAutomationFeed": openAutomationFeed,
 	"chats.startProjectChat": startProjectChat,
 	"chats.renameChat": renameChat,
+	"chats.remove": remove,
 	"chats.setResolved": setResolved,
 	"chats.markRead": markRead,
 	"chats.send": send,

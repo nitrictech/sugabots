@@ -83,6 +83,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 		const lateDecisionRefusedWith = {
 			"bot removal": "ToolApprovalNotFound",
 			"project deletion": "ResourceHidden",
+			"chat deletion": "ResourceHidden",
 			"workspace deletion": "ResourceHidden",
 			"member departure": "ResourceHidden",
 			expiry: "ToolApprovalNotFound",
@@ -136,9 +137,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				afterCommit = async (events) => {
 					if (!events.some(({ event }) => deniedCall(event) === parked.id)) return;
 					checked = (async () => {
-						// Leaving deletes the membership, and its assistant's turn with it, in the
-						// same commit as the denial: only the woken workflow is left to see.
-						if (reason === "member departure") {
+						// These two erase the turn in the same commit as the denial.
+						if (reason === "member departure" || reason === "chat deletion") {
 							expect(await storedTurn(turnId)).toBeUndefined();
 							await workflow.completed();
 							return;
@@ -158,6 +158,9 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				switch (reason) {
 					case "bot removal":
 						await loop.call(adminSession, "bots.remove", { botId });
+						break;
+					case "chat deletion":
+						await loop.call(adminSession, "chats.remove", { projectId, chatId: inProject });
 						break;
 					case "project deletion":
 						await loop.call(adminSession, "projects.remove", { projectId });

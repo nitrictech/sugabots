@@ -12,6 +12,8 @@ import {
 	seedInvitation,
 	seedMember,
 	seedProject,
+	seedProjectChat,
+	seedTurnAnswering,
 	seedWorkspace,
 } from "../authentication/seed.test-support.ts";
 import { localComputerEgress } from "../computers/testing.ts";
@@ -21,14 +23,22 @@ import {
 	computer,
 	computerProvider,
 	event,
+	file,
 	membership,
 	project,
 	projectMember,
 	projectRoleChange,
+	turn,
 	user,
 	workspace,
 } from "../database/schema.ts";
-import { closeDatabase, holdTransaction, onDatabase, runOnPostgres } from "../database/testing.ts";
+import {
+	closeDatabase,
+	holdTransaction,
+	onDatabase,
+	runOnPostgres,
+	waitUntilWaitingOnLocks,
+} from "../database/testing.ts";
 import type { Principal } from "../principal.ts";
 import { underWorkspaceLock } from "../proofs/workspace-lock.ts";
 import { authenticators, principals } from "../proofs/world.test-support.ts";
@@ -269,6 +279,41 @@ describe.skipIf(!process.env.DATABASE_URL)(
 			expect(changes).toMatchObject([{ previousRole: "manager" }, { previousRole: "manager" }]);
 		});
 
+		it("keeps a bot's save and refuses a post waiting behind chat deletion", async () => {
+			const { workspaceId, ed, pub, project: projectId } = await staffed();
+			const chatId = await seedProjectChat(workspaceId, projectId, ed);
+			const turnId = await seedTurnAnswering(chatId, pub.id, { member: ed });
+			const id = randomUUID();
+			// A tool holds the turn's fence before saving the file that references its chat.
+			const saving = holdTransaction(
+				query((db) => db.select().from(turn).where(eq(turn.id, turnId)).for("share")),
+				query((db) =>
+					db.insert(file).values({
+						id,
+						projectId,
+						createdInChatId: chatId,
+						createdByBotId: pub.id,
+						kind: "markdown",
+						title: "Notes",
+						currentVersion: 1,
+					}),
+				),
+			);
+			await saving.held;
+			const manager = await signedIn.member(ed);
+			const deleting = call(manager, "chats.remove", { projectId, chatId });
+			await saving.waitForWaiters(1);
+			const posting = requestOutcome(
+				call(manager, "chats.send", { chatId, message: "@here Wait", retryKey: randomUUID() }),
+			);
+			await waitUntilWaitingOnLocks(2);
+			await Promise.all([saving.release(), deleting]);
+			expect(await posting).toBe("ResourceHidden");
+			expect(await onDatabase((db) => db.select().from(file).where(eq(file.id, id)))).toMatchObject(
+				[{ projectId, createdInChatId: null }],
+			);
+		});
+
 		describe("two admins acting at once", () => {
 			it("refuses an admin's change of a role once the owner, whose change came first, gave them the Member role", async () => {
 				const staff = await staffed();
@@ -369,6 +414,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 
 			it("refuses deletion and keeps the computer when a Manager becomes a Contributor while waiting for the lock", async () => {
 				const staff = await staffed();
+				const chatId = await seedProjectChat(staff.workspaceId, staff.project, staff.admin);
 				await seedComputer(staff.workspaceId, staff.project);
 				const demoting = holdingLock(
 					staff.workspaceId,
@@ -386,15 +432,16 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				);
 				await demoting.held;
 
-				const deleting = requestOutcome(
-					call(await signedIn.member(staff.admin), "projects.remove", {
-						projectId: staff.project,
-					}),
-				);
-				await demoting.waitForWaiters(1);
+				const manager = await signedIn.member(staff.admin);
+				const projectId = staff.project;
+				const deleting = Promise.all([
+					requestOutcome(call(manager, "projects.remove", { projectId })),
+					requestOutcome(call(manager, "chats.remove", { projectId, chatId })),
+				]);
+				await demoting.waitForWaiters(2);
 				await demoting.release();
 
-				expect(await deleting).toBe("ActionForbidden");
+				expect(await deleting).toEqual(["ActionForbidden", "ActionForbidden"]);
 				expect(await stillThere(staff.project)).toEqual({ project: true, computer: true });
 			});
 

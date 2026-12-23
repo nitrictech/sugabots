@@ -7,7 +7,7 @@ import {
 	seedProjectChat,
 	seedTurnAnswering,
 } from "../../authentication/seed.test-support.ts";
-import { chat, chatFile, message, toolCall } from "../../database/schema.ts";
+import { chatFile, message, toolCall } from "../../database/schema.ts";
 import { closeDatabase, onDatabase } from "../../database/testing.ts";
 import { downloaded } from "../../files/exports/exports.test-support.ts";
 import type { Principal } from "../../principal.ts";
@@ -136,7 +136,10 @@ describe("attachments and approvals in a chat", () => {
 					message: "@here Review",
 					attachments: [fileId],
 				});
-				await onDatabase((db) => db.delete(chat).where(eq(chat.id, chatId)));
+				await call(who.admin, "chats.remove", { projectId, chatId });
+				await expect(call(who.ed, "chats.get", { chatId, limit: 1 })).rejects.toMatchObject({
+					_tag: "ResourceHidden",
+				});
 			}
 			await expect(call(who.ed, "files.create", input)).rejects.toMatchObject({
 				_tag: "ResourceHidden",

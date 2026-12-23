@@ -212,6 +212,19 @@ export const chatsContracts = {
 		http: { kind: "offered", method: "PUT", path: "/chats/:chatId/name" },
 		botLoop: noToolYet,
 	}),
+	"chats.remove": OperationContract.make("chats.remove", {
+		description:
+			"Delete a project chat and its raw tool results for everyone. Keep all files and versions.",
+		input: Schema.Struct({ projectId: uuidSchema, chatId: uuidSchema }),
+		output: Schema.Void,
+		errors: refusals,
+		changes: true,
+		http: { kind: "offered", method: "DELETE", path: "/projects/:projectId/chats/:chatId" },
+		botLoop: {
+			kind: "heldBack",
+			reason: "A signed-in project Manager must confirm deletion.",
+		},
+	}),
 	"chats.setResolved": OperationContract.make("chats.setResolved", {
 		description:
 			"Mark a project's chat or a run's chat resolved, or reopen it. An automation cannot resolve or reopen a run's chat. When acting for an asker, do this only when they ask, normally in this chat. A resolved chat reopens when somebody writes in it.",

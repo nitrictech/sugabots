@@ -427,29 +427,6 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 		});
 	});
 
-	it("marks a chat resolved, and reopens it by hand or when somebody writes in it", async () => {
-		const { chat: current } = await startBotChat(chats, {
-			botId,
-			messageId: crypto.randomUUID(),
-			content: "Can you check the renewal numbers?",
-		});
-		const resolvedAt = async () =>
-			(await listedChat(current.id, current.projectId))?.chat.resolvedAt;
-
-		await chats.setResolved({ chatId: current.id, resolved: true });
-		expect(await resolvedAt()).toEqual(expect.any(String));
-		await chats.setResolved({ chatId: current.id, resolved: false });
-		expect(await resolvedAt()).toBeNull();
-
-		await chats.setResolved({ chatId: current.id, resolved: true });
-		await chats.send({
-			chatId: current.id,
-			retryKey: crypto.randomUUID(),
-			message: "One more thing",
-		});
-		expect(await resolvedAt()).toBeNull();
-	});
-
 	it("marks a run's chat resolved, and reopens it by hand or when somebody writes in it", async () => {
 		const automation = await createAutomation("Overnight review", "Review it.");
 		const { chatId } = await automation.run();

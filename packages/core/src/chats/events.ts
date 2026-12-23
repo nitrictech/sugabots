@@ -172,6 +172,11 @@ export type ChatEvent = Data.TaggedEnum<{
 		readonly workspaceId: string;
 		readonly chatId: string;
 	};
+	ProjectChatDeleted: {
+		readonly workspaceId: string;
+		readonly chatId: string;
+		readonly projectId: string;
+	};
 	/** Somebody marked the chat resolved, or reopened it. */
 	ChatResolvedChanged: {
 		readonly workspaceId: string;

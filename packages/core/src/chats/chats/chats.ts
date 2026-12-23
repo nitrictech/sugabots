@@ -26,10 +26,16 @@ import {
 import type { InputOf } from "@sugabots/contracts/operations";
 import { and, asc, eq, isNotNull, isNull, notExists, or } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
-import { query, serviceOperations, transaction } from "../../database/database.ts";
+import {
+	query,
+	serviceOperations,
+	type Transaction,
+	transaction,
+} from "../../database/database.ts";
 import {
 	automation,
 	bot,
+	chat,
 	chatFile,
 	file,
 	fileEditRequest,
@@ -38,6 +44,7 @@ import {
 	type PlacedChatRow,
 	placedChat,
 	project,
+	projectChat,
 } from "../../database/schema.ts";
 import { Files } from "../../files/files.ts";
 import { LiveDocuments } from "../../files/live-documents/live-documents.ts";
@@ -51,7 +58,7 @@ import {
 	proveCanResolveChat,
 } from "../../proofs/chat-permissions.ts";
 import type { MayBrief } from "../../proofs/may-brief.ts";
-import type { CanTakePart } from "../../proofs/project-permissions.ts";
+import type { CanDeleteProject, CanTakePart } from "../../proofs/project-permissions.ts";
 import type { Named } from "../../proofs/proof.ts";
 import type { ReachesAutomation } from "../../proofs/reaches-automation.ts";
 import type { ReachesBot } from "../../proofs/reaches-bot.ts";
@@ -115,6 +122,11 @@ export interface Interface {
 		name: string,
 		canManage: CanManageChats<P, C>,
 	) => Effect.Effect<void, ResourceHidden>;
+	/** Only ordinary chats in the Manager's project can be deleted individually. */
+	readonly remove: <P, J, C>(
+		canDelete: CanDeleteProject<P, J>,
+		chat: Named<C, string>,
+	) => Effect.Effect<void, ResourceHidden, Transaction>;
 	/**
 	 * The automation's feed, where its runs post, opened on
 	 * first use. `reach` identifies the automation and its workspace.
@@ -476,6 +488,34 @@ export const make = Effect.gen(function* () {
 				Effect.flatMap(reachedChatOfKind(reach, ["project_chat"]), (chat) =>
 					chats.renameChat(chat, name),
 				),
+			),
+
+		remove: ({ reach }, target) =>
+			operation(
+				"remove",
+				Effect.gen(function* () {
+					const projectId = reach.project.value;
+					// Serialize with posts, but let a tool holding its turn lock finish
+					// saving a file whose foreign key needs KEY SHARE on this chat.
+					const [found] = yield* query((db) =>
+						db
+							.select({ id: chat.id })
+							.from(chat)
+							.innerJoin(projectChat, eq(projectChat.chatId, chat.id))
+							.where(and(eq(chat.id, target.value), eq(projectChat.projectId, projectId)))
+							.for("no key update", { of: chat }),
+					);
+					if (!found) return yield* new ResourceHidden({ resource: "chat" });
+					yield* turns.stopTurns({ kind: "chatDeletion", chatId: found.id });
+					yield* chats.removeProjectChat(found.id);
+					yield* emit([
+						ChatEvent.ProjectChatDeleted({
+							workspaceId: reach.workspace,
+							projectId,
+							chatId: found.id,
+						}),
+					]);
+				}),
 			),
 
 		openAutomationFeed: (automationId, reach) =>
