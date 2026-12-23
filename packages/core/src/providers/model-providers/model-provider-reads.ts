@@ -5,7 +5,6 @@ import {
 	providerLacksCredential,
 	seededBuiltIns,
 } from "@sugabots/contracts";
-import { DisplayName } from "@sugabots/errors";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Effect } from "effect";
@@ -81,36 +80,17 @@ export const providerIn = (workspaceId: string, providerId: string) =>
 	});
 
 /**
- * The names of the workspace's model providers that sign in with `memberId`'s
- * subscription, in the order the list shows them.
- */
-export const providersSignedInAs = (workspaceId: string, memberId: string) =>
-	query((db) =>
-		db
-			.select({ provider: modelProvider })
-			.from(modelProvider)
-			.where(
-				and(eq(modelProvider.workspaceId, workspaceId), eq(modelProvider.signedInById, memberId)),
-			)
-			.orderBy(asc(modelProvider.createdAt)),
-	).pipe(
-		Effect.map((rows) =>
-			inListOrder(rows).map(({ provider }) => DisplayName.fromRecord(provider.name)),
-		),
-	);
-
-/**
  * The models the workspace offers for bots to run on, and its default, which
  * it does not offer while a failed test has that model's provider off.
  */
-export const offeredModels = (workspaceId: string) =>
+export const offeredModels = (workspaceId: string, memberId?: string) =>
 	Effect.all([
 		query((db) =>
 			db
 				.select({ model: providerModel, provider: modelProvider })
 				.from(providerModel)
 				.innerJoin(modelProvider, eq(modelProvider.id, providerModel.providerId))
-				.where(offeredIn(workspaceId)),
+				.where(offeredIn(workspaceId, memberId)),
 		),
 		defaultModelOf(workspaceId),
 	]).pipe(
@@ -120,6 +100,9 @@ export const offeredModels = (workspaceId: string) =>
 					providerId: provider.id,
 					providerName: provider.name,
 					providerBuiltIn: provider.builtIn,
+					...(provider.apiKeyEncrypted === null && builtInSignsIn(provider.builtIn)
+						? { directChatsOnly: true as const }
+						: {}),
 					modelId: model.modelId,
 					displayName: model.displayName,
 					capabilities: capabilitiesOn(model),

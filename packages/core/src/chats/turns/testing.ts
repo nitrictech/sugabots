@@ -49,19 +49,17 @@ export { ToolCallStore } from "./tool-calls/store.ts";
  * reach no model.
  */
 export const turnInternalsForTests = Layer.mergeAll(
-	TurnRecords.layer.pipe(
-		Layer.provide(
-			Layer.mergeAll(
-				Layer.succeed(Models.Service, unusedModel()),
-				unimplemented(EventBus.Service, {}),
-			),
-		),
-	),
+	TurnRecords.layer,
 	TurnRuns.layer,
 	TurnExecution.layer,
 	TurnStore.layer,
 	ToolCallStore.layer,
 	TurnAuthentication.layer,
+).pipe(
+	Layer.provide([
+		Layer.succeed(Models.Service, unusedModel()),
+		unimplemented(EventBus.Service, {}),
+	]),
 );
 
 /*

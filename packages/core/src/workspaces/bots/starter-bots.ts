@@ -54,7 +54,7 @@ export const make = Effect.gen(function* () {
 					Effect.gen(function* () {
 						const pins = yield* lockMemberPins(workspaceId, memberId);
 						if (yield* hasPersonalBot(workspaceId, memberId)) return undefined;
-						if (!(yield* modelProviders.isEnabled(workspaceId, model))) {
+						if (!(yield* modelProviders.isEnabled(workspaceId, model, memberId))) {
 							return yield* new ModelProviderStore.ModelNotEnabled({ model });
 						}
 						const starter = yield* bots

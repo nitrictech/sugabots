@@ -4,7 +4,7 @@ import { eq } from "drizzle-orm";
 import { Cause, Context, Effect, Layer, Logger, Stream } from "effect";
 import { WorkflowEngine } from "effect/workflow";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { seedMessage } from "../../authentication/seed.test-support.ts";
+import { seedMessage, seedModelProvider } from "../../authentication/seed.test-support.ts";
 import { SystemWorkAuthentication } from "../../authentication/system-work.ts";
 import { askerColumns } from "../../authentication/turn-facts.ts";
 import { beforeCommit, type Database, query, transaction } from "../../database/database.ts";
@@ -162,6 +162,7 @@ describe.skipIf(!process.env.DATABASE_URL)("automation settlement, against Postg
 
 	/** `count` new bots, each added to the project as a helper the run's bot can ask. */
 	async function addHelpers(count: number) {
+		await seedModelProvider(workspaceId, { models: [{ modelId: "test/model" }] });
 		const helpers = await onDatabase((db) =>
 			db
 				.insert(bot)

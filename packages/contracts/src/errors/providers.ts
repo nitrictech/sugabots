@@ -270,7 +270,7 @@ export class DiscoveryCredentialsMissing
 		return "The provider has no API key or sign-in";
 	}
 	get userMessage() {
-		return userText`This provider has no API key or sign-in yet. Add one, then try again.`;
+		return userText`This provider needs a workspace key or your own sign-in. Only the subscriber can use a personal sign-in.`;
 	}
 }
 

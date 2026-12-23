@@ -16,7 +16,6 @@
 import type { LastBotManager } from "@sugabots/contracts/errors/bots";
 import type { ComputerMadeMeanwhile } from "@sugabots/contracts/errors/computers";
 import type { LastProjectManager, NotInWorkspace } from "@sugabots/contracts/errors/projects";
-import type { SubscriptionInUse } from "@sugabots/contracts/errors/workspace";
 import { type InputOf, OperationContract } from "@sugabots/contracts/operations";
 import { WEB_FETCH_TOOL, WEB_SEARCH_TOOL } from "@sugabots/contracts/operations/web";
 import { Context, Effect, Layer, Schema } from "effect";
@@ -738,7 +737,7 @@ export const membershipServiceMistakes = underWorkspaceLock(principal, "workspac
 			// @ts-expect-error TS2322 [Transaction>' is not assignable to type]
 			const outsideTheLock: Effect.Effect<
 				{ cleanupPending: boolean },
-				LastBotManager | LastProjectManager | SubscriptionInUse
+				LastBotManager | LastProjectManager
 			> = membershipService.beginRemoval(lock, canRemove);
 
 			// A membership changed by a principal proved in the workspace outside the lock, with no lock of its own.

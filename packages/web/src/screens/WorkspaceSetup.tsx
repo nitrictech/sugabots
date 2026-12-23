@@ -623,7 +623,10 @@ function BotStep({
 		<form onSubmit={submit} className="flex flex-col gap-4 md:gap-5">
 			<AuthHeading title="Make your first bot" />
 			{(!made || made.visibility === "public") && (
-				<Text>Everyone in the workspace can use this Shared bot and read its instructions.</Text>
+				<Text>
+					Everyone in the workspace can read this Shared bot’s instructions. A personal subscription
+					only works in your direct chats.
+				</Text>
 			)}
 			<Row justify="center">
 				<BotAvatar color={avatar.color} eyes={avatar.eyes} shape={avatar.shape} size={96} />

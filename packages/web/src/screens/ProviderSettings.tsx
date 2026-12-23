@@ -541,7 +541,6 @@ function ProviderAccessGroup({ provider, local }: { provider: ModelProvider; loc
 			? tested.error
 			: provider.lastTestError;
 	const showResult = !actions.test.isPending && (tested !== undefined || !!testError);
-	const held = useCombinedHolders(listOfferedModels(provider));
 
 	return (
 		<SettingsGroup
@@ -599,11 +598,7 @@ function ProviderAccessGroup({ provider, local }: { provider: ModelProvider; loc
 				/>
 			)}
 			{signInService ? (
-				<ProviderSignInRow
-					provider={provider}
-					service={signInService}
-					signOutBlocked={held && heldReason(held, "one of its models")}
-				/>
+				<ProviderSignInRow provider={provider} service={signInService} />
 			) : (
 				<KeyRow provider={provider} optional={local || custom} />
 			)}
@@ -793,7 +788,9 @@ function useMoveChoices(
 	leaving: (candidate: OfferedModel) => boolean,
 ) {
 	const models = useModels().data;
-	const candidates = (models?.models ?? []).filter((candidate) => !leaving(candidate));
+	const candidates = (models?.models ?? []).filter(
+		(candidate) => !candidate.directChatsOnly && !leaving(candidate),
+	);
 	// The one new bots use, if it is among them, else the first.
 	const suggested = candidates.some((candidate) => candidate.modelId === models?.defaultModel)
 		? (models?.defaultModel ?? undefined)

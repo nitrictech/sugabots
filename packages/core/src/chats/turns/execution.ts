@@ -14,6 +14,8 @@ import {
 } from "../../database/database.ts";
 import { automationRun, chatCompaction, message, projectBot, turn } from "../../database/schema.ts";
 import { modelAcceptsImages } from "../../providers/model-providers/model-provider-reads.ts";
+import { hasWorkspaceAccess } from "../../providers/model-providers/model-provider-store.ts";
+import { Models } from "../../providers/models/models.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { STARTER_BOT_INSTRUCTIONS } from "../../workspaces/bots/starter-bot-instructions.ts";
 import { ChatEvents } from "../chat-events.ts";
@@ -83,6 +85,7 @@ export const make = Effect.gen(function* () {
 	const operation = yield* serviceOperations<Interface>("TurnExecution");
 	const { emit } = yield* ChatEvents.Service;
 	const turns = yield* TurnStore.Service;
+	const models = yield* Models.Service;
 
 	/**
 	 * Ends the turn the run holds, if any, because the run may not go on, as
@@ -128,7 +131,9 @@ export const make = Effect.gen(function* () {
 			const acceptsImages = yield* modelAcceptsImages(loaded.workspaceId, model);
 			const messages = loaded.messages.reverse().map((stored) => messageFromRelations(stored));
 			// The bots its reply would ask if it mentioned every one with a model.
-			const modelled = (loaded.project?.bots ?? []).filter(({ model }) => model !== null);
+			const modelled = (loaded.project?.bots ?? []).filter(
+				({ workspaceAccess }) => workspaceAccess,
+			);
 			const askable = helpersAskedBy({
 				chatKind: loaded.kind,
 				authorBotId: speaker.id,
@@ -270,6 +275,14 @@ export const make = Effect.gen(function* () {
 								userMessage: userText`${UserText.unchecked(speaker.name)} has no model chosen, so it can't reply. Choose one in its settings.`,
 							});
 						}
+						const availability = yield* models
+							.checkReply(loaded.workspaceId, model, request)
+							.pipe(Effect.result);
+						if (availability._tag === "Failure")
+							return yield* refuseRun(run, availability.failure.message, {
+								status: "failed",
+								userMessage: availability.failure.userMessage,
+							});
 						const opened = yield* turns.openReplyTurn({
 							chatId: loaded.id,
 							botId: speaker.id,
@@ -535,7 +548,13 @@ const loadTurnContext = Effect.fn("TurnExecution.loadTurnContext")(function* (
 			workspace: { columns: { name: true, slug: true, timeZone: true } },
 			project: {
 				columns: { id: true, name: true, slug: true, defaultOfBotId: true },
-				with: { bots: { columns: SPEAKER_COLUMNS, with: SPEAKER_RELATIONS } },
+				with: {
+					bots: {
+						columns: SPEAKER_COLUMNS,
+						with: SPEAKER_RELATIONS,
+						extras: { workspaceAccess: (row) => hasWorkspaceAccess(row.workspaceId, row.model) },
+					},
+				},
 			},
 			bot: { columns: SPEAKER_COLUMNS, with: SPEAKER_RELATIONS },
 			participants: {

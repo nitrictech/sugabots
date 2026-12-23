@@ -62,7 +62,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a subscription provider", () => {
 		);
 
 	const storedAccess = async () => {
-		const access = await store.access(workspaceId, providerId);
+		const access = await store.access(workspaceId, providerId, memberId);
 		if (!access) throw new Error("fixture");
 		return access;
 	};

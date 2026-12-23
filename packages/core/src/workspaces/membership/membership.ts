@@ -33,7 +33,6 @@ import {
 	OwnerStays,
 	SlugShapedLikeUuid,
 	SlugTaken,
-	type SubscriptionInUse,
 	TimeZoneUnknown,
 } from "@sugabots/contracts/errors/workspace";
 import { and, asc, eq, gt, sql } from "drizzle-orm";
@@ -145,18 +144,13 @@ export interface Interface {
 	/**
 	 * Takes the member out. Their Personal Assistants, pins and project
 	 * memberships go with them, and so does what signs in as them (see
-	 * `MemberSignIns`); nobody is removed while a model provider signs in with
-	 * their subscription. Approvals their Personal Assistants are waiting for
+	 * `MemberSignIns`). Approvals their Personal Assistants are waiting for
 	 * are withdrawn first, since they were the only one who could decide them.
 	 */
 	readonly beginRemoval: <P, W, U>(
 		lock: HoldsWorkspaceLock<P, W>,
 		canRemove: CanRemoveMember<P, W, U>,
-	) => Effect.Effect<
-		MembershipDeparture,
-		LastProjectManager | LastBotManager | SubscriptionInUse,
-		Transaction
-	>;
+	) => Effect.Effect<MembershipDeparture, LastProjectManager | LastBotManager, Transaction>;
 	/** Assigns only the Managers needed for this removal and commits both changes together. */
 	readonly removeWithReplacements: <P, W, U>(
 		lock: HoldsWorkspaceLock<P, W>,
@@ -164,7 +158,7 @@ export interface Interface {
 		replacements: readonly ManagerReplacement[],
 	) => Effect.Effect<
 		MembershipDeparture,
-		LastProjectManager | LastBotManager | SubscriptionInUse | InvalidManagerReplacements,
+		LastProjectManager | LastBotManager | InvalidManagerReplacements,
 		Transaction
 	>;
 	/**
@@ -176,7 +170,7 @@ export interface Interface {
 		canLeave: CanLeaveWorkspace<P, W>,
 	) => Effect.Effect<
 		MembershipDeparture,
-		OwnerStays | LastProjectManager | LastBotManager | SubscriptionInUse,
+		OwnerStays | LastProjectManager | LastBotManager,
 		Transaction
 	>;
 	readonly finishRemoval: <P, W, J>(

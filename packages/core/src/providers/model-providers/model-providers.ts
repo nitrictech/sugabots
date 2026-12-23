@@ -37,6 +37,7 @@ import {
 	type UrlNotAllowed,
 } from "@sugabots/contracts/errors/providers";
 import { uuidSchema } from "@sugabots/contracts/uuid";
+import { userText } from "@sugabots/errors";
 import { Clock, Context, DateTime, Effect, Layer, Schema } from "effect";
 import { serviceOperations } from "../../database/database.ts";
 import type {
@@ -50,7 +51,12 @@ import { processLayer, Tier } from "../../tiers.ts";
 import { BotStore } from "../../workspaces/bots/bot-store.ts";
 import { Egress } from "../network/egress.ts";
 import { changesAddress, requireAllowedUrl } from "../tested-configuration.ts";
-import { holdingModel, keepingHeldModelsOffered, withHeldModelsLocked } from "./held-models.ts";
+import {
+	holdingModel,
+	keepingHeldModelsOffered,
+	savedDefaultModel,
+	withHeldModelsLocked,
+} from "./held-models.ts";
 import { offeredModels, providerIn, providersIn } from "./model-provider-reads.ts";
 import { ModelProviderStore } from "./model-provider-store.ts";
 import {
@@ -60,7 +66,7 @@ import {
 	isDiscoveryFailure,
 	testProvider,
 } from "./remote.ts";
-import { type OAuthTokens, type SubscriptionSignIn, signInFor } from "./sign-in/sign-in.ts";
+import { type OAuthTokens, signInFor } from "./sign-in/sign-in.ts";
 
 /**
  * A workspace's model providers, for operations that have proved what each
@@ -267,7 +273,8 @@ export const make = Effect.gen(function* () {
 				}
 				yield* Effect.forEach(moves, ({ from, to }) =>
 					Effect.gen(function* () {
-						if (yield* providers.isEnabled(workspaceId, from)) return;
+						// A personal model can still be switched on even though the workspace cannot use it.
+						if (yield* providers.resolve(workspaceId, from)) return;
 						yield* providers.requireEnabled(workspaceId, to);
 						yield* bots.moveMemberFacingBotsToModel(workspaceId, from, to);
 					}),
@@ -277,17 +284,12 @@ export const make = Effect.gen(function* () {
 
 	/** The provider's sign-in, and a client that reaches its service. */
 	const requireSignIn = (workspaceId: string, providerId: string) =>
-		requireProvider(workspaceId, providerId).pipe(
-			Effect.map((provider) => signInFor(provider.builtIn)),
-			Effect.filterOrFail(
-				(signIn): signIn is SubscriptionSignIn => signIn !== undefined,
-				() => new ProviderSignInNotOffered(),
-			),
-			Effect.map((signIn) => ({
-				signIn,
-				http: egress.providers.for({ baseUrl: signIn.issuer }),
-			})),
-		);
+		Effect.gen(function* () {
+			const provider = yield* requireProvider(workspaceId, providerId);
+			const signIn = signInFor(provider.builtIn);
+			if (!signIn) return yield* new ProviderSignInNotOffered();
+			return { provider, signIn, http: egress.providers.for({ baseUrl: signIn.issuer }) };
+		});
 
 	const encryptSignInAttempt = (attempt: SignInAttempt) => cipher.encrypt(JSON.stringify(attempt));
 
@@ -325,7 +327,7 @@ export const make = Effect.gen(function* () {
 		withHeldModelsLocked(
 			workspaceId,
 			Effect.gen(function* () {
-				const earlier = yield* providers.defaultModel(workspaceId);
+				const earlier = yield* savedDefaultModel(workspaceId);
 				const model = yield* providers.ensureDefaultModel(workspaceId);
 				if (model === undefined) return;
 				yield* bots.fillMissingSystemBotModels(workspaceId, model);
@@ -368,6 +370,7 @@ export const make = Effect.gen(function* () {
 			for (let attempt = 1; ; attempt++) {
 				const current = yield* requireProvider(workspaceId, providerId);
 				const access = yield* providers.candidateAccess(workspaceId, providerId, tried);
+				if (!access && "tokens" in candidate) return "signInUnavailable" as const;
 				if (!access) return yield* new ModelProviderNotFound();
 				const { listed, triedTokens } = yield* discoverWithCandidate(access, egress.providers);
 				if ("tokens" in tried && triedTokens) tried = { ...tried, tokens: triedTokens };
@@ -427,6 +430,10 @@ export const make = Effect.gen(function* () {
 					),
 				),
 			);
+			if (outcome === "signInUnavailable")
+				return yield* new ProviderSignInFailed({
+					userMessage: userText`The provider changed while you were signing in. Check its address and sign-in in Models, then try again.`,
+				});
 			// They left the workspace, or were removed from it, while signing in.
 			if (outcome === "signerGone") return yield* new ResourceHidden({ resource: "workspace" });
 			yield* adoptFirstModel(workspaceId);
@@ -437,7 +444,10 @@ export const make = Effect.gen(function* () {
 		list: (canManage) => operation("list", providersIn(canManage.inWorkspace.workspace.value)),
 
 		listEnabledModels: (canRead) =>
-			operation("listEnabledModels", offeredModels(canRead.inWorkspace.workspace.value)),
+			operation(
+				"listEnabledModels",
+				offeredModels(canRead.inWorkspace.workspace.value, canRead.actor.memberId),
+			),
 
 		create: (canManage, provider) =>
 			operation(
@@ -549,7 +559,13 @@ export const make = Effect.gen(function* () {
 				Effect.gen(function* () {
 					const workspaceId = reach.canManage.inWorkspace.workspace.value;
 					const providerId = reach.provider.value;
-					return yield* testProvider(providers, workspaceId, providerId, egress.providers);
+					return yield* testProvider(
+						providers,
+						workspaceId,
+						providerId,
+						egress.providers,
+						reach.canManage.actor.memberId,
+					);
 				}),
 			),
 
@@ -560,7 +576,15 @@ export const make = Effect.gen(function* () {
 					const { canManage, provider } = reach;
 					const workspaceId = canManage.inWorkspace.workspace.value;
 					const providerId = provider.value;
-					const { signIn, http } = yield* requireSignIn(workspaceId, providerId);
+					const { signIn, http, provider: current } = yield* requireSignIn(workspaceId, providerId);
+					if (!ModelProviderStore.subscriptionEndpoint(current))
+						return yield* new ProviderSignInFailed({
+							userMessage: userText`Restore the provider’s original address before signing in.`,
+						});
+					if (current.signedIn && current.signedInAs?.id !== canManage.actor.memberId)
+						return yield* new ProviderSignInFailed({
+							userMessage: userText`Sign out the current subscription before connecting yours.`,
+						});
 					const session = yield* proveSignedInUser(canManage.inWorkspace.principal);
 					const code = yield* signIn.requestDeviceCode(http);
 					return {
@@ -630,6 +654,7 @@ export const make = Effect.gen(function* () {
 					reach.canManage.inWorkspace.workspace.value,
 					reach.provider.value,
 					egress.providers,
+					{ memberId: reach.canManage.actor.memberId },
 				).pipe(Effect.asVoid),
 			),
 
@@ -726,7 +751,7 @@ export const make = Effect.gen(function* () {
 				Effect.gen(function* () {
 					const workspaceId = canManage.inWorkspace.workspace.value;
 					yield* holdingModel(workspaceId, model, providers.setDefaultModel(workspaceId, model));
-					return yield* offeredModels(workspaceId);
+					return yield* offeredModels(workspaceId, canManage.actor.memberId);
 				}),
 			),
 	});

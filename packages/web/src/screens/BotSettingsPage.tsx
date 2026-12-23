@@ -488,7 +488,9 @@ function ModelRow({
 											{mark && <ProviderLogo builtIn={mark} className="size-3.5" />}
 											<span className="min-w-0 flex-1 truncate">{modelName(candidate)}</span>
 											<Text tone="muted" size="xs" className="shrink-0">
-												{candidate.providerName}
+												{candidate.directChatsOnly
+													? "Your direct chats only"
+													: candidate.providerName}
 											</Text>
 										</DropdownMenuRadioItem>
 									);
@@ -499,7 +501,8 @@ function ModelRow({
 				</DropdownMenu>
 				{switchedOff && (
 					<FieldError id={unavailableModelMessageId}>
-						This model is no longer turned on for the workspace.
+						This model is unavailable to you. Choose a model with a workspace key or one that works
+						without a key.
 					</FieldError>
 				)}
 			</Stack>

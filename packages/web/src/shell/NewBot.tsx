@@ -79,6 +79,7 @@ interface OfferedModel {
 	modelId: string;
 	displayName: string | null;
 	providerName: string;
+	directChatsOnly?: boolean | undefined;
 	providerBuiltIn: BuiltInProviderId | null;
 	capabilities: readonly ProviderModelCapability[];
 }
@@ -447,6 +448,7 @@ function ModelRow({ model, isDefault }: { model: OfferedModel; isDefault: boolea
 					<FieldTitle className="wrap-anywhere">
 						{modelName(model)}
 						{isDefault && <Badge variant="outline">Default</Badge>}
+						{model.directChatsOnly && <Badge variant="outline">Your direct chats only</Badge>}
 					</FieldTitle>
 					{shown.length > 0 && (
 						<Text tone="muted" className="flex items-center gap-1.5">

@@ -206,7 +206,6 @@ export const failureForError = {
 	ProjectSlugTaken: Conflict,
 	ProviderModelAlreadyConfigured: Conflict,
 	SlugTaken: Conflict,
-	SubscriptionInUse: Conflict,
 	TooManyAutomationTriggers: Conflict,
 	TooManyReactionEmoji: Conflict,
 	TooManyUnsentAttachments: Conflict,

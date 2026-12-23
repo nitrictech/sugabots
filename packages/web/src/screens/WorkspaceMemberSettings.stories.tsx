@@ -322,24 +322,3 @@ export const ReplacingManagers = meta.story({
 		await expect(submit).toBeEnabled();
 	},
 });
-
-const subscriptionInUse =
-	"ChatGPT signs in with Mara Kent's subscription, so Mara Kent stays until another member signs it in or it's switched to a key.";
-
-/** A member stays when a model provider still uses their subscription. */
-export const RemovalBlocked = meta.story({
-	args: { selectedMembershipId: mara.id },
-	beforeEach({ msw }) {
-		msw.use(
-			http.delete(`${roster}/memberships/${mara.id}`, () =>
-				HttpResponse.json({ _tag: "Conflict", message: subscriptionInUse }, { status: 409 }),
-			),
-		);
-	},
-	play: async ({ canvas, userEvent }) => {
-		await userEvent.click(await canvas.findByRole("button", { name: "Remove from workspace" }));
-		const dialog = await screen.findByRole("dialog", { name: "Remove Mara Kent?" });
-		await userEvent.click(within(dialog).getByRole("button", { name: "Remove" }));
-		await waitFor(() => expect(within(dialog).getByText(subscriptionInUse)).toBeVisible());
-	},
-});

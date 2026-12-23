@@ -610,7 +610,9 @@ export const ChatgptSignIn = meta.story({
 	play: async ({ canvas, userEvent }) => {
 		await expect(await canvas.findByText("Not signed in")).toBeInTheDocument();
 		await userEvent.click(canvas.getByRole("button", { name: "Sign in with ChatGPT" }));
-		const warning = await screen.findByRole("dialog", { name: "Single-member servers only" });
+		const warning = await screen.findByRole("dialog", {
+			name: "Use your subscription in direct chats",
+		});
 		await expect(within(warning).getByRole("link", { name: "OpenAI's terms" })).toHaveAttribute(
 			"href",
 			"https://openai.com/policies/terms-of-use/#registration-and-access",
@@ -644,9 +646,13 @@ export const SupergrokSignIn = meta.story({
 	},
 	play: async ({ canvas, userEvent }) => {
 		await userEvent.click(await canvas.findByRole("button", { name: "Sign in with xAI" }));
-		const warning = await screen.findByRole("dialog", { name: "Single-member servers only" });
+		const warning = await screen.findByRole("dialog", {
+			name: "Use your subscription in direct chats",
+		});
 		await waitFor(() =>
-			expect(within(warning).getByText(/A SuperGrok plan is for one member/)).toBeVisible(),
+			expect(
+				within(warning).getByText(/Only your direct chats can use your SuperGrok plan/),
+			).toBeVisible(),
 		);
 		await expect(within(warning).getByRole("link", { name: "xAI's terms" })).toHaveAttribute(
 			"href",

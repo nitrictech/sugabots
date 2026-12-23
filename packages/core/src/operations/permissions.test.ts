@@ -341,6 +341,7 @@ const fresh = {
 	/** A model provider of A with no credential, and one model. */
 	modelProvider: async ({ a }: Fixture) => {
 		const provider = await seedModelProvider(a.workspace, {
+			builtIn: null,
 			models: [{ modelId: `model-${unique()}` }],
 		});
 		const [modelId] = provider.models;

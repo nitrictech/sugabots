@@ -35,12 +35,9 @@ import { useCopy } from "@/ui/primitives/use-copy.ts";
 export function ProviderSignInRow({
 	provider,
 	service,
-	signOutBlocked,
 }: {
 	provider: ModelProvider;
 	service: SignInServiceId;
-	/** Why signing out is not allowed yet; the button is disabled while there is a reason. */
-	signOutBlocked?: string;
 }) {
 	const actions = useProviderActions();
 	const [started, setStarted] = useState<ProviderSignInStarted>();
@@ -88,8 +85,7 @@ export function ProviderSignInRow({
 						provider.signedIn ? (
 							<Button
 								variant="outline"
-								disabled={actions.signOut.isPending || signOutBlocked !== undefined}
-								title={signOutBlocked}
+								disabled={actions.signOut.isPending}
 								onClick={() => actions.signOut.mutate({ providerId: provider.id })}
 							>
 								Sign out
@@ -109,7 +105,7 @@ export function ProviderSignInRow({
 			{shownError && <SettingsRowAlert>{shownError}</SettingsRowAlert>}
 			<Dialog open={warning} onOpenChange={setWarning}>
 				{warning && (
-					<SingleUserWarning
+					<SubscriptionNotice
 						plan={provider.builtIn ? providerBuiltIn(provider.builtIn).name : provider.name}
 						service={service}
 						onContinue={start}
@@ -129,11 +125,7 @@ const ACCOUNT_SHARING_TERMS: Record<SignInServiceId, { owner: string; url: strin
 	xai: { owner: "xAI", url: "https://x.ai/legal/terms-of-service" },
 };
 
-/**
- * Said before anyone signs in: a subscription is one member's, and every bot
- * in the workspace would run on it.
- */
-function SingleUserWarning({
+function SubscriptionNotice({
 	plan,
 	service,
 	onContinue,
@@ -152,13 +144,13 @@ function SingleUserWarning({
 				onContinue();
 			}}
 		>
-			<DialogFormHeader title="Single-member servers only" />
+			<DialogFormHeader title="Use your subscription in direct chats" />
 			<DialogFormBody>
 				<Row align="start" gap={2.5}>
 					<TriangleAlert aria-hidden className="mt-0.5 shrink-0" />
 					<DialogDescription>
-						A {plan} plan is for one member. Only connect yours if nobody else uses this Sugabots
-						install. See{" "}
+						Only your direct chats can use your {plan} plan. Projects and automations need a
+						workspace key or a model that works without one. See{" "}
 						<Link to={terms.url} target="_blank" rel="noreferrer">
 							{terms.owner}'s terms
 						</Link>

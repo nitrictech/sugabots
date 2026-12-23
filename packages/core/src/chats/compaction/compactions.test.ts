@@ -308,19 +308,27 @@ describe.skipIf(!process.env.DATABASE_URL)("compaction, against Postgres", async
 		});
 	});
 
-	it("caps the transcript to the Compaction bot's model window when the reader has no model", async () => {
-		const chat = await chatWithModelWindows(128_000, 64_000);
-		await onDatabase((db) => db.update(bot).set({ model: null }).where(eq(bot.id, chat.botId)));
-		const earlier = await writeHistory(chat, { count: 10, characters: 40_000 });
+	it.each([null, "personal-only"])(
+		"uses the Compaction bot and its window when the workspace cannot use %s",
+		async (model) => {
+			const chat = await chatWithModelWindows(128_000, 64_000);
+			if (model)
+				await seedModelProvider(chat.workspaceId, {
+					builtIn: "chatgpt",
+					models: [{ modelId: model, contextLength: 256_000 }],
+				});
+			await onDatabase((db) => db.update(bot).set({ model }).where(eq(bot.id, chat.botId)));
+			const earlier = await writeHistory(chat, { count: 10, characters: 40_000 });
 
-		const prepared = await prepareCompaction(chat.request);
+			const prepared = await prepareCompaction(chat.request);
 
-		expect(prepared.model).toBe(COMPACTOR_MODEL);
-		expect(prepared.keptFrom).toEqual(earlier[4]?.createdAt);
-		expect(prepared.transcript.map(({ content }) => content)).toEqual(
-			earlier.slice(1, 4).map(({ content }) => content),
-		);
-	});
+			expect(prepared.model).toBe(COMPACTOR_MODEL);
+			expect(prepared.keptFrom).toEqual(earlier[4]?.createdAt);
+			expect(prepared.transcript.map(({ content }) => content)).toEqual(
+				earlier.slice(1, 4).map(({ content }) => content),
+			);
+		},
+	);
 
 	it.each([
 		{ contextTokens: compactionLineTokens(128_000) - 1, asked: false },

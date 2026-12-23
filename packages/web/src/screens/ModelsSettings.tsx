@@ -255,7 +255,7 @@ function DefaultModelRow({ providers }: { providers: readonly ModelProvider[] })
 	return (
 		<DefaultRow
 			label={MODEL_CHOICE_NAMES.default}
-			description="Any model from a provider that's on"
+			description="A model available to the whole workspace"
 			model={chosenModelName(providers, current)}
 			render={<Link {...settingsLink({ kind: "model", choice: "default" })} />}
 		/>
@@ -353,7 +353,7 @@ export function SystemModelSettings() {
 	return (
 		<ModelChoicePage
 			title={MODEL_CHOICE_NAMES.system}
-			description="The model Sugabots uses for its own work behind the scenes, like compacting a long chat whose bot has no model of its own. A fast, cheap model works best."
+			description="The model Sugabots uses for its own work behind the scenes, like compacting a long chat when the bot uses a personal subscription or has no model. A fast, cheap model works best."
 			current={systemBots.data?.find((bot) => bot.key === "compact")?.model ?? null}
 			pending={compact.isPending}
 			choose={(modelId) =>
@@ -381,6 +381,7 @@ function ModelChoicePage({
 	const [error, setError] = useState<unknown>();
 	const choices = (providers.data ?? [])
 		.filter(providerIsUsable)
+		.filter((provider) => !builtInSignsIn(provider.builtIn) || provider.hasApiKey)
 		.flatMap((provider) =>
 			provider.models
 				.filter((model) => model.enabled && !effectiveCapabilities(model).includes("embeddings"))

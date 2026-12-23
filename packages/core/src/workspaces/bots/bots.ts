@@ -180,7 +180,7 @@ export const make = Effect.gen(function* () {
 				"create",
 				Effect.gen(function* () {
 					const workspaceId = canCreate.inWorkspace.workspace.value;
-					yield* modelProviders.requireEnabled(workspaceId, bot.model);
+					yield* modelProviders.requireEnabled(workspaceId, bot.model, canCreate.actor.memberId);
 					const made = yield* store.create(workspaceId, {
 						createdById: canCreate.actor.memberId,
 						bot: { ...bot, visibility: canCreate.visibility },
@@ -200,7 +200,7 @@ export const make = Effect.gen(function* () {
 					if (facts.assistantOf !== null) yield* refuseAssistantsFixedFields(changes);
 					// A cleared model names none to check.
 					if (changes.model != null) {
-						yield* modelProviders.requireEnabled(workspace, changes.model);
+						yield* modelProviders.requireEnabled(workspace, changes.model, actor.memberId);
 					}
 					const updated = yield* store.update(workspace, facts.id, changes);
 					yield* outbox.publish([

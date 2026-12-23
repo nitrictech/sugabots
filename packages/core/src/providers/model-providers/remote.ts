@@ -58,10 +58,11 @@ export function testProvider(
 	workspaceId: string,
 	providerId: string,
 	httpClients: EgressHttpClients,
+	memberId?: string,
 ): Effect.Effect<ProviderTestResult> {
 	const attempt = timedTest(
 		Effect.gen(function* () {
-			const access = yield* requireAccess(providers, workspaceId, providerId);
+			const access = yield* requireAccess(providers, workspaceId, providerId, memberId);
 			const outcome = yield* requestModels(providers, workspaceId, access, httpClients).pipe(
 				Effect.tapError(logFailure),
 				Effect.result,
@@ -97,12 +98,13 @@ export function fetchProviderModels(
 	providerId: string,
 	httpClients: EgressHttpClients,
 	{
+		memberId,
 		registry = modelsDev,
 		activateOnSuccess = false,
-	}: { registry?: ModelRegistry; activateOnSuccess?: boolean } = {},
+	}: { memberId?: string; registry?: ModelRegistry; activateOnSuccess?: boolean } = {},
 ): Effect.Effect<{ added: number; updated: number; unchanged: number }, DiscoveryFailure> {
 	return Effect.gen(function* () {
-		const access = yield* requireAccess(providers, workspaceId, providerId);
+		const access = yield* requireAccess(providers, workspaceId, providerId, memberId);
 		const outcome = yield* requestModels(providers, workspaceId, access, httpClients).pipe(
 			Effect.tapError(logFailure),
 			Effect.map((models) => models.map((model) => registry.complete(model, access))),
@@ -184,9 +186,10 @@ function requireAccess(
 	providers: Pick<ModelProviderStore.Interface, "access">,
 	workspaceId: string,
 	providerId: string,
+	memberId?: string,
 ): Effect.Effect<ModelProviderStore.ProviderAccess, DiscoveryCredentialsMissing> {
 	return Effect.filterOrFail(
-		providers.access(workspaceId, providerId),
+		providers.access(workspaceId, providerId, memberId),
 		(access) => access != null,
 		() => new DiscoveryCredentialsMissing(),
 	);

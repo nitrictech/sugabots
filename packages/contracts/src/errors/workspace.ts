@@ -3,7 +3,7 @@
  * implementing `DomainError`.
  */
 
-import { DisplayName, type DomainError, userText } from "@sugabots/errors";
+import { type DomainError, userText } from "@sugabots/errors";
 import { ErrorReporter, Schema } from "effect";
 
 export class InvalidManagerReplacements
@@ -140,35 +140,6 @@ export class EmailUnverified
 	}
 	get userMessage() {
 		return userText`Verify your email address before accepting this invitation`;
-	}
-}
-
-const LIST = new Intl.ListFormat("en", { type: "conjunction" });
-
-/**
- * Model providers sign in with the subscription of a member being removed
- * from the workspace, or leaving it. Signing them out would stop the bots and
- * the default model that run on them, so the member stays until each is
- * signed in by another member or switched to a key.
- */
-export class SubscriptionInUse
-	extends Schema.TaggedError<SubscriptionInUse>()("SubscriptionInUse", {
-		member: DisplayName.schema,
-		/** In the order the workspace's list of model providers shows them. */
-		providers: Schema.Array(DisplayName.schema),
-	})
-	implements DomainError
-{
-	readonly isRetryable = false;
-	override readonly [ErrorReporter.severity] = "Info" as const;
-	override get message() {
-		return `${this.member} stays in the workspace: ${LIST.format(this.providers)} sign in with their subscription`;
-	}
-	get userMessage() {
-		const one = this.providers.length === 1;
-		// A list of names members see is itself a name they see.
-		const names = DisplayName.fromRecord(LIST.format(this.providers));
-		return userText`${names} ${one ? "signs" : "sign"} in with ${this.member}'s subscription, so ${this.member} stays until another member signs ${one ? "it" : "them"} in or ${one ? "it's" : "they're"} switched to a key.`;
 	}
 }
 
