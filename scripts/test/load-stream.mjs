@@ -29,11 +29,11 @@ export function live(user, origin, path, disconnect) {
 	const events = [];
 	const resumes = [];
 	const drop = new AbortController();
-	let connections = 0;
+	let attempts = 0;
 	const api = createEventsApi({
 		baseUrl: `${origin}/api`,
 		fetch(url, init) {
-			connections++;
+			attempts++;
 			const cursor = new Headers(init.headers).get("last-event-id");
 			if (cursor) resumes.push(cursor);
 			const signal =
@@ -59,7 +59,7 @@ export function live(user, origin, path, disconnect) {
 		ended,
 		resumes,
 		get reconnects() {
-			return connections - 1;
+			return attempts - 1;
 		},
 		close() {
 			stream.close();
