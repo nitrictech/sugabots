@@ -8,6 +8,7 @@ import { Audience } from "../database/events/audience.ts";
 import type { DomainEvents } from "../database/events/domain-events.ts";
 import type { EventOutbox, PendingEvent } from "../database/events/outbox.ts";
 import { approvalAudience } from "../proofs/approvers.ts";
+import { reachChanged } from "../streams/reach-changes.ts";
 import { ChatEvent, type FinishedReply, type ToolCallChange } from "./events.ts";
 
 /** Publishes, on the emitting transaction, the stream events that show watching clients what happened. */
@@ -146,6 +147,10 @@ function streamEventsFor(event: ChatEvent): PendingEvent[] {
 		ChatResolvedChanged: ({ workspaceId, chatId, runProjectId }) =>
 			chatChanged(workspaceId, chatId, runProjectId),
 		ProjectChatChanged: ({ workspaceId, chatId }) => chatChanged(workspaceId, chatId),
+		// Nobody can reach the deleted chat. Notify its project and end open chat streams.
+		ProjectChatDeleted: ({ workspaceId, projectId, chatId }) => [
+			reachChanged(workspaceId, { kind: "project", projectId, deletedChatId: chatId }),
+		],
 		ChatCompacted: ({ workspaceId, chatId }) => chatChanged(workspaceId, chatId),
 		RunAccepted: ({ workspaceId, rootChatId, chatId }) => [
 			nestedChatChanged(workspaceId, rootChatId, chatId),

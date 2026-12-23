@@ -444,6 +444,36 @@ describe.skipIf(!process.env.DATABASE_URL)("following streams, which prove again
 		expect(await nextType(reconnected)).toBe("chat.changed");
 	});
 
+	it("ends an open chat stream and refuses to replay its messages after deletion", async () => {
+		const { admin, chat: chatId, ed, project: projectId, workspace } = await staffed();
+		const member = await signedIn.member(ed);
+		const live = await following(member, "events.followChat", { chatId });
+		const before = await stored.latest([chatStream(chatId), workspaceStream(workspace)]);
+		await call(member, "chats.send", {
+			chatId,
+			message: "@here A private update",
+			retryKey: randomUUID(),
+		});
+		expect(await nextType(live)).toBe("message.created");
+		await call(await signedIn.member(admin), "chats.remove", { projectId, chatId });
+		expect(await nextType(live)).toBe("ended");
+		await expect(
+			follow(member, "events.followChat", { chatId, since: before.get(chatStream(chatId)) }),
+		).rejects.toMatchObject({
+			_tag: "ResourceHidden",
+		});
+		const reconnected = await following(member, "events.followWorkspace", {
+			workspace,
+			since: before.get(workspaceStream(workspace)),
+		});
+		expect(await reconnected.next()).toMatchObject({
+			event: {
+				type: "reach.changed",
+				about: { kind: "project", projectId, deletedChatId: chatId },
+			},
+		});
+	});
+
 	it("refuses a stream the member cannot reach before requesting cursors", async () => {
 		const world = await staffed();
 		await takeEdOut(world);

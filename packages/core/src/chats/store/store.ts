@@ -21,9 +21,16 @@ import {
 	ReplyTargetNotFound,
 	TooManyReactionEmoji,
 } from "@sugabots/contracts/errors/chats";
+import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { and, eq, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { Context, DateTime, Effect, Layer } from "effect";
-import { query, serviceOperations, transaction, writtenRow } from "../../database/database.ts";
+import {
+	query,
+	serviceOperations,
+	Transaction,
+	transaction,
+	writtenRow,
+} from "../../database/database.ts";
 import type * as schema from "../../database/schema.ts";
 import {
 	automationFeed,
@@ -103,6 +110,7 @@ export interface Interface {
 		chat: Pick<schema.PlacedChatRow, "id" | "workspaceId">,
 		title: string,
 	) => Effect.Effect<void>;
+	readonly removeProjectChat: (chatId: string) => Effect.Effect<void>;
 	/**
 	 * The automation's feed, where each of its runs posts, created on first use
 	 * with its project's default bot if one is set.
@@ -133,7 +141,10 @@ export interface Interface {
 		replyTo?: string;
 	}) => Effect.Effect<
 		Posted | AlreadyPosted,
-		MessageRetryKeyConflict | ReplyTargetNotFound | ChatFileStore.UnsentAttachmentsNotFound
+		| ResourceHidden
+		| MessageRetryKeyConflict
+		| ReplyTargetNotFound
+		| ChatFileStore.UnsentAttachmentsNotFound
 	>;
 	/** Brings bots into the chat, announcing the ones who were not there yet. */
 	readonly addBots: (chatId: string, botIds: readonly string[]) => Effect.Effect<void>;
@@ -236,11 +247,6 @@ export const make = Effect.gen(function* () {
 	const insertChat = (row: { workspaceId: string; kind: ChatKind; title: string }) =>
 		query((db) => db.insert(chat).values(row).returning()).pipe(Effect.flatMap(writtenRow("chat")));
 
-	/**
-	 * Takes back a chat whose kind row lost a race to one already
-	 * there, such as a second feed for one automation, so it is never left
-	 * without one.
-	 */
 	const discardChat = (id: string) => query((db) => db.delete(chat).where(eq(chat.id, id)));
 
 	const placedById = (id: string) =>
@@ -301,7 +307,7 @@ export const make = Effect.gen(function* () {
 				},
 				input.result.files,
 			);
-			const placed = yield* touchChat(input.chatId);
+			const placed = yield* touchChat(input.chatId).pipe(Effect.flatMap(writtenRow("chat")));
 			yield* emit([
 				ChatEvent.MessagePosted({
 					chatId: input.chatId,
@@ -565,6 +571,9 @@ export const make = Effect.gen(function* () {
 				),
 			),
 
+		removeProjectChat: (chatId) =>
+			operation("removeProjectChat", Effect.asVoid(discardChat(chatId))),
+
 		insertMemberPost: (input) =>
 			operation(
 				"insertMemberPost",
@@ -604,6 +613,10 @@ export const make = Effect.gen(function* () {
 								message: withReplyTo(toMessage(existing, author, { files: attached }), replyTo),
 							} as const;
 						}
+						// Lock before inserting a message: its foreign key would otherwise
+						// block a deletion that this post is waiting on.
+						const [changed] = yield* touchChat(input.chatId);
+						if (!changed) return yield* new ResourceHidden({ resource: "chat" });
 						const replyTo = yield* quotedIn(input.chatId, input.replyTo);
 						if (input.replyTo && !replyTo) return yield* new ReplyTargetNotFound();
 						const created = yield* insertTextMessage(
@@ -616,7 +629,6 @@ export const make = Effect.gen(function* () {
 							},
 							input.writtenFiles,
 						);
-						yield* touchChat(input.chatId);
 						yield* query((db) =>
 							db
 								.insert(chatParticipant)
@@ -786,6 +798,7 @@ export const make = Effect.gen(function* () {
 				"markRead",
 				transaction(
 					Effect.gen(function* () {
+						if (!(yield* holdIfPresent(chatId))) return;
 						// The newest item's own time rather than this server's clock, so
 						// one stamped later is never counted as read. As text, which
 						// keeps the microseconds a `Date` would drop.
@@ -884,6 +897,15 @@ export const layer = processLayer(Layer.effect(Service, make)).pipe(
 	Layer.provide(ChatFileStore.layer),
 );
 
+/** Keep a chat referenced by a pending write until commit, unless deletion won the race. */
+export const holdIfPresent = Effect.fn("ChatStore.holdIfPresent")(function* (chatId: string) {
+	yield* Transaction;
+	const [found] = yield* query((db) =>
+		db.select({ id: chat.id }).from(chat).where(eq(chat.id, chatId)).for("key share"),
+	);
+	return found !== undefined;
+});
+
 /** A message posted now, and announced. */
 export interface Posted {
 	readonly _tag: "Posted";
@@ -944,7 +966,7 @@ const touchChat = (chatId: string) =>
 				.set({ updatedAt: now })
 				.where(eq(chat.id, chatId))
 				.returning({ workspaceId: chat.workspaceId }),
-		).pipe(Effect.flatMap(writtenRow("chat"))),
+		),
 	);
 
 const quotedIn = (chatId: string, messageId: string | null | undefined) =>

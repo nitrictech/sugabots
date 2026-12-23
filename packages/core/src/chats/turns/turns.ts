@@ -62,7 +62,7 @@ export interface Interface {
 	 * `TurnRequests.admission`).
 	 */
 	readonly ask: (request: TurnRequest) => Effect.Effect<void>;
-	/** Stop turns of a deleted bot and helpers working on a run that is ending. */
+	/** Stop turns in a deleted chat, of a deleted bot or working on a run that is ending. */
 	readonly stopTurns: (work: TurnStore.Cancellation) => Effect.Effect<void>;
 	/**
 	 * Records `work` as a system bot's turn: opens the turn, runs `work` with
@@ -133,14 +133,17 @@ export const make = Effect.gen(function* () {
 				"stopTurns",
 				transaction(
 					Effect.gen(function* () {
-						// Workflows waiting on approvals or a retry still hold their lanes
-						// until they hear that their turns were cancelled.
 						const stillWaiting = yield* turns.cancelTurns(work);
-						yield* afterCommit(
-							Effect.forEach(stillWaiting, (executionId) => signals.cancel(executionId), {
-								discard: true,
-							}),
-						);
+						const wake = Effect.forEach(stillWaiting, (id) => signals.cancel(id), {
+							discard: true,
+						});
+						if (work.kind === "chatDeletion") {
+							// Deletion erases the turns the cancel sweep would retry.
+							// Commit their signals with the deletion.
+							yield* lanes.dropWaiting([work.chatId], [TURN_WORKFLOW]);
+							return yield* wake;
+						}
+						yield* afterCommit(wake);
 						if (work.kind === "settlement")
 							yield* lanes.dropWaiting([work.runChatId], [TURN_WORKFLOW], automationRequest);
 					}),

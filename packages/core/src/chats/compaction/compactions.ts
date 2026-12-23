@@ -8,6 +8,7 @@ import {
 	type Executor,
 	query,
 	serviceOperations,
+	type Transaction,
 	transaction,
 } from "../../database/database.ts";
 import type { DomainEvents } from "../../database/events/domain-events.ts";
@@ -78,7 +79,7 @@ export const make = Effect.gen(function* () {
 					Effect.gen(function* (): Effect.fn.Return<
 						PreparedCompaction | CompactionSkipped,
 						never,
-						Database
+						Database | Transaction
 					> {
 						const scope = yield* query((db) =>
 							loadSystemBotScope(db, {
@@ -87,7 +88,7 @@ export const make = Effect.gen(function* () {
 								sourceMessageId: request.sourceMessageId,
 							}),
 						);
-						if (!scope) {
+						if (!scope || !(yield* ChatStore.holdIfPresent(scope.chatId))) {
 							return skipped("The chat, the bot that triggered it, or its message is gone");
 						}
 						const compactor = yield* query((db) =>
@@ -177,6 +178,7 @@ export const make = Effect.gen(function* () {
 				"complete",
 				transaction(
 					Effect.gen(function* () {
+						if (!(yield* ChatStore.holdIfPresent(prepared.chatId))) return;
 						yield* compactions.save({
 							workspaceId: prepared.workspaceId,
 							chatId: prepared.chatId,

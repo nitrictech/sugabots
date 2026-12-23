@@ -15,6 +15,7 @@ import { type Actor, type BotFacts, managesBot } from "../authorization/permissi
 import { mayDeleteFiles } from "./can-edit-file.ts";
 import { mayJoin } from "./can-join-project.ts";
 import { takesOverDesktop } from "./can-use-computer.ts";
+import { mayResolveChats } from "./chat-permissions.ts";
 import {
 	type MemberPlace,
 	memberReaches,
@@ -110,13 +111,13 @@ function resourcePermissionsShown(place: MemberPlace, project: ProjectAccess): R
 	const restricts =
 		project.defaultOf !== null &&
 		restrictsBot(place.actor, { ...project.defaultOf, systemBot: false });
-	const mayChange = reaches && changesIn({ kind: "member", place }, project);
+	const as = { kind: "member", place } as const;
 	return {
 		readHistory: reaches,
-		editFiles: mayChange,
-		resolveChats: mayChange,
+		editFiles: reaches && changesIn(as, project),
+		resolveChats: reaches && mayResolveChats(as, project),
 		openSettings: reaches || restricts,
-		deleteFiles: reaches && mayDeleteFiles({ kind: "member", place }, project),
+		deleteFiles: reaches && mayDeleteFiles(as, project),
 		manageConnectors: manages,
 		manageComputer: manages,
 		useDesktop: reaches && takesOverDesktop(place, project),

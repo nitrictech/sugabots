@@ -94,7 +94,7 @@ export function leastUsedProjectColor(taken: readonly ProjectColor[]): ProjectCo
 export const resourcePermissionsSchema = Schema.Struct({
 	/** Read its chats and what its automations' runs said, which managing them alone does not give. */
 	readHistory: Schema.Boolean,
-	/** Mark its chats resolved, and reopen them. A viewer reads and takes part, but changes neither. */
+	/** Mark chats resolved for everyone and reopen them. */
 	resolveChats: Schema.Boolean,
 	/** Create and edit documents and decks in this project. */
 	editFiles: Schema.Boolean,
@@ -136,6 +136,7 @@ export const projectPermissionsSchema = Schema.Struct({
 	leave: Schema.Boolean,
 	/** Join it from the directory: a public project the member isn't in. */
 	join: Schema.Boolean,
+	/** Delete the project or one of its chats. */
 	delete: Schema.Boolean,
 	resources: resourcePermissionsSchema,
 });

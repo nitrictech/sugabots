@@ -76,9 +76,8 @@ export type ProjectPermission =
 	| ProjectResourcePermission
 	| "project.read"
 	/**
-	 * Edit or delete files, mark chats resolved and have bots make write/delete
-	 * tool calls or work on the computer. A viewer reads and takes part, and
-	 * changes nothing.
+	 * Edit or delete files and have bots make write/delete tool calls or work on
+	 * the computer. Resolving a shared chat only needs project membership.
 	 */
 	| "project.change"
 	/** Change its name, address, colour, description, visibility and default bot. */

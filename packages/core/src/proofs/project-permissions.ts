@@ -27,7 +27,7 @@ export interface CanTakePart<P, C> extends Proof<"CanTakePart", [P, C]> {
 	readonly reach: ReachesChat<P, C>;
 }
 
-/** P may change the chat C, such as marking it resolved. A viewer, and a viewer's bot, may not. */
+/** P may change what is in chat C, such as writing a file there. */
 export interface CanChangeChat<P, C> extends Proof<"CanChangeChat", [P, C]> {
 	readonly reach: ReachesChat<P, C>;
 }
@@ -88,17 +88,9 @@ export interface CanChangeProjectMembers<P, J> extends Proof<"CanChangeProjectMe
 	readonly member: MemberPlace;
 }
 
-/**
- * P may delete the project J, with everything in it: in a project members
- * made, its Managers. A bot's default project is made and deleted
- * with its bot, so nobody deletes it on its own. A bot may only in member
- * bounds, as this changes who reaches what. Proved under J's workspace's
- * lock, from a reach proved there too, when deletion starts and when it
- * finishes.
- */
+/** A signed-in Manager may delete project J or one of its chats under the workspace lock. */
 export interface CanDeleteProject<P, J> extends Proof<"CanDeleteProject", [P, J]> {
 	readonly reach: ReachesProject<P, J>;
-	/** The member whose permissions gave it: a member signed in, or a bot's asker. */
 	readonly member: MemberPlace;
 }
 
@@ -164,9 +156,7 @@ function memberChangingReach(as: ReachedAs): MemberPlace | undefined {
 }
 
 /**
- * Whether the principal `as` describes may change what is in the project,
- * such as marking its chats resolved: a member or asker with
- * `project.change`, or a run. `CanChangeChat`.
+ * A member or asker with `project.change`, or a run. See `CanChangeChat`.
  */
 export function changesIn(as: ReachedAs, project: ProjectAccess): boolean {
 	if (as.kind === "run") return true;
@@ -217,9 +207,11 @@ export function memberChangingMembers(
 	return memberChangingReachWith(as, project, "project.members.manage");
 }
 
-/** The member whose permissions let `as` delete the project, if they do. `CanDeleteProject`. */
+/** Only a signed-in Manager can delete shared history. */
 export function memberDeleting(as: ReachedAs, project: ProjectAccess): MemberPlace | undefined {
-	return memberChangingReachWith(as, project, "project.delete");
+	return as.kind === "member" && mayInProjectAs(as.place, project, "project.delete")
+		? as.place
+		: undefined;
 }
 
 /** The member `as` would take out of the project, if they may leave it. `CanLeaveProject`. */

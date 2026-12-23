@@ -31,12 +31,16 @@ const messageId = Schema.String.check(Schema.isMinLength(1));
 /**
  * What a change of who reaches what was about: a membership (a role, someone
  * joining, leaving or being removed, ownership handed over), a project's
- * members or bots, a bot, or the whole workspace when the affected
+ * members, bots or deleted chat, a bot, or the whole workspace when the affected
  * resource should stay hidden from those who lost access.
  */
 const reachChangeSchema = Schema.Union([
 	Schema.Struct({ kind: Schema.Literal("membership"), memberId: uuidSchema }),
-	Schema.Struct({ kind: Schema.Literal("project"), projectId: uuidSchema }),
+	Schema.Struct({
+		kind: Schema.Literal("project"),
+		projectId: uuidSchema,
+		deletedChatId: Schema.optionalKey(chatId),
+	}),
 	Schema.Struct({ kind: Schema.Literal("bot"), botId: uuidSchema }),
 	Schema.Struct({ kind: Schema.Literal("workspace") }),
 ]);

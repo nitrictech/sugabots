@@ -631,6 +631,23 @@
 				"TooManyReactionEmoji": 409
 			}
 		},
+		"chats.remove": {
+			"route": "DELETE /projects/:projectId/chats/:chatId",
+			"answers": [
+				204
+			],
+			"params": {
+				"projectId": "uuid",
+				"chatId": "uuid"
+			},
+			"query": {},
+			"body": {},
+			"errors": {
+				"ActionForbidden": 403,
+				"BotCannotReach": 403,
+				"ResourceHidden": 404
+			}
+		},
 		"chats.removeFile": {
 			"route": "DELETE /projects/:projectId/uploads/:fileId",
 			"answers": [

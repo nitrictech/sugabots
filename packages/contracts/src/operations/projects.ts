@@ -148,7 +148,7 @@ export const projectsContracts = {
 	}),
 	"projects.remove": OperationContract.make("projects.remove", {
 		description:
-			"Delete a project, with its chats, files, connectors, automations and computer. A recorded deletion resumes when the computer provider is reachable.",
+			"Delete a project, its chats, files and versions, automations and run history, connectors and computer. A recorded deletion resumes when the computer provider is reachable.",
 		input: aProject,
 		output: Schema.Void,
 		errors: [...refusals, ComputerUnavailable, ComputerMadeMeanwhile, ClaimLost],
@@ -156,8 +156,7 @@ export const projectsContracts = {
 		http: { kind: "offered", method: "DELETE", path: "/projects/:projectId" },
 		botLoop: {
 			kind: "heldBack",
-			reason:
-				"Deleting a project deletes its chats, files and computer; members do it in the web app.",
+			reason: "A signed-in project Manager must confirm deletion.",
 		},
 	}),
 	"projects.listMembers": OperationContract.make("projects.listMembers", {
