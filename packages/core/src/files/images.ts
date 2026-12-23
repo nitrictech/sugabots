@@ -38,7 +38,7 @@ import { BlobStore } from "../blob-store/blob-store.ts";
 import { query, serviceOperations } from "../database/database.ts";
 import { file, fileVersion } from "../database/schema.ts";
 import type { CanChangeFile } from "../proofs/can-change-file.ts";
-import { type CanEditFile, commitFileEdit } from "../proofs/can-edit-file.ts";
+import { type CanEditFile, commitFileChange } from "../proofs/can-edit-file.ts";
 import type { ReachesFile } from "../proofs/reaches-file.ts";
 import { processLayer, Tier } from "../tiers.ts";
 import { ChatFileStore } from "./chat-file-store.ts";
@@ -180,7 +180,7 @@ export const make = Effect.gen(function* () {
 						return yield* new FileImageNotOfType({ type: image.type, reason: "typeMismatch" });
 					const kept = yield* imageKeptBy(keeping.kind, image.type, bytes);
 					const ids = idsOf(keeping.id, kept.bytes);
-					yield* commitFileEdit(canEdit.reach, keepImages(keeping.id, [{ ids, ...kept }]));
+					yield* commitFileChange(canEdit, keepImages(keeping.id, [{ ids, ...kept }]));
 					return ids;
 				}),
 			),

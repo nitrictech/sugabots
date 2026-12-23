@@ -100,7 +100,7 @@ export const resourcePermissionsSchema = Schema.Struct({
 	editFiles: Schema.Boolean,
 	/** Open its settings: a bot's for whoever may change it, a project's for anyone in it. */
 	openSettings: Schema.Boolean,
-	/** Delete the files made in its chats. */
+	/** Delete a project file or a private file retained after bot deletion. */
 	deleteFiles: Schema.Boolean,
 	/** Add, change, sign in and remove its connectors, its GitHub app among them. */
 	manageConnectors: Schema.Boolean,

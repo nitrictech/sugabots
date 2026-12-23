@@ -240,7 +240,7 @@ export function FilesPage({
 			renameFile={
 				permissions.editFiles ? (fileId, title) => rename.mutateAsync({ fileId, title }) : undefined
 			}
-			deleteFile={permissions.editFiles ? (fileId) => remove.mutateAsync(fileId) : undefined}
+			deleteFile={permissions.deleteFiles ? (fileId) => remove.mutateAsync(fileId) : undefined}
 			now={new Date(now)}
 		/>
 	);
@@ -701,7 +701,8 @@ export function FileStage({
 	const remove = useDeleteFile();
 	const rename = useRenameFile();
 	const { user, error: sessionError } = useSession();
-	const mayEdit = version === undefined && resourcePermissions(owner).editFiles;
+	const permissions = resourcePermissions(owner);
+	const mayEdit = version === undefined && permissions.editFiles;
 	// A file another project keeps is not shown here, where its link and Delete would be this owner's.
 	const ownersFile = ownerFiles.data?.find((file) => file.id === fileId);
 	const notOwners = ownerFiles.isSuccess && !ownersFile && !ownerFiles.isFetching;
@@ -725,13 +726,14 @@ export function FileStage({
 		onVersionChange,
 		onClose,
 		onRename: mayEdit ? (title: string) => rename.mutateAsync({ fileId, title }) : undefined,
-		deletion: mayEdit
-			? {
-					pending: remove.isPending,
-					error: remove.error ? failureMessage(remove.error) : undefined,
-					onDelete: deleteFile,
-				}
-			: undefined,
+		deletion:
+			version === undefined && permissions.deleteFiles
+				? {
+						pending: remove.isPending,
+						error: remove.error ? failureMessage(remove.error) : undefined,
+						onDelete: deleteFile,
+					}
+				: undefined,
 	};
 	if (failure) {
 		return (

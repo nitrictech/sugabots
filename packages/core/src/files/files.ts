@@ -87,7 +87,7 @@ import { Ids, isUuid } from "../ids/ids.ts";
 import type { BotPrincipal } from "../principal.ts";
 import type { Approved } from "../proofs/approved.ts";
 import type { CanChangeFile } from "../proofs/can-change-file.ts";
-import { type CanEditFile, commitFileEdit } from "../proofs/can-edit-file.ts";
+import { type CanDeleteFile, type CanEditFile, commitFileChange } from "../proofs/can-edit-file.ts";
 import { type CanChangeChat, changesIn } from "../proofs/project-permissions.ts";
 import type { ReachesChat } from "../proofs/reaches-chat.ts";
 import type { ReachesFile } from "../proofs/reaches-file.ts";
@@ -168,7 +168,7 @@ export interface Interface {
 	) => Effect.Effect<OpenedFile, ResourceHidden>;
 	/** Deletes the file and all its versions. Stored content is removed after commit. */
 	readonly remove: <P, F>(
-		edit: CanEditFile<P, F>,
+		deletion: CanDeleteFile<P, F>,
 	) => Effect.Effect<void, ResourceHidden | ActionForbidden | BotCannotReach>;
 	readonly listWritten: <P, C, X>(
 		reach: ReachesChat<P, C>,
@@ -459,10 +459,11 @@ export const make = Effect.gen(function* () {
 					};
 				}),
 			),
-		importUpload: ({ reach }, content) =>
+		importUpload: (edit, content) =>
 			operation(
 				"importUpload",
 				Effect.gen(function* () {
+					const { reach } = edit;
 					const fileId = reach.file.value;
 					const viewer = reach.principal.value;
 					const originalName = (yield* versionRow(fileId, 1))?.originalName;
@@ -471,8 +472,8 @@ export const make = Effect.gen(function* () {
 						return yield* new ResourceHidden({ resource: "file" });
 					const text = yield* versionTextOf(kind, content);
 					yield* withContent(blobs, ids, fileId, kind, text, (stored) =>
-						commitFileEdit(
-							reach,
+						commitFileChange(
+							edit,
 							recordImport(fileId, reach.project.id, viewer.userId, kind, originalName, stored),
 						),
 					);
@@ -517,12 +518,13 @@ export const make = Effect.gen(function* () {
 
 		getVersion: (reach, version) => operation("getVersion", readVersion(reach, version)),
 
-		remove: ({ reach }) =>
+		remove: (deletion) =>
 			operation(
 				"remove",
-				commitFileEdit(
-					reach,
+				commitFileChange(
+					deletion,
 					Effect.gen(function* () {
+						const { reach } = deletion;
 						const [removed] = yield* query((db) =>
 							db
 								.delete(file)

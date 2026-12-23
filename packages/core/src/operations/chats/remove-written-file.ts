@@ -1,7 +1,7 @@
 import { chatsContracts } from "@sugabots/contracts/operations/chats";
 import { Effect } from "effect";
 import { Files } from "../../files/files.ts";
-import { proveCanEditFile } from "../../proofs/can-edit-file.ts";
+import { proveCanDeleteFile } from "../../proofs/can-edit-file.ts";
 import { named } from "../../proofs/proof.ts";
 import { proveReachesFile } from "../../proofs/reaches-file.ts";
 import { defineOperation } from "../operation.ts";
@@ -14,7 +14,7 @@ export const removeWrittenFile = defineOperation(
 			return yield* named(principal, input.fileId.toLowerCase(), (principal, file) =>
 				Effect.gen(function* () {
 					const reach = yield* proveReachesFile(principal, file);
-					return yield* files.remove(yield* proveCanEditFile(reach));
+					return yield* files.remove(yield* proveCanDeleteFile(reach));
 				}),
 			);
 		}),

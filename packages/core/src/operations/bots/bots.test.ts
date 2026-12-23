@@ -157,7 +157,12 @@ describe("the bots operations, beyond who may call them", () => {
 			deleted: true,
 			name: "Fig",
 			defaultProjectId: personal.projectId,
-			permissions: { talk: false, update: false, delete: false },
+			permissions: {
+				talk: false,
+				update: false,
+				delete: false,
+				resources: { editFiles: false, deleteFiles: true },
+			},
 		});
 		expect(await operationOutcome(call, who.erin, "files.get", { fileId: file.fileId })).toBe("ok");
 		expect(await operationOutcome(call, who.ed, "files.get", { fileId: file.fileId })).toBe(
@@ -176,6 +181,7 @@ describe("the bots operations, beyond who may call them", () => {
 		);
 		const details = await call(who.admin, "chats.get", { chatId, limit: 5 });
 		expect(details.messages[0]?.author).toMatchObject({ id: botId, name: "Fig", deleted: true });
+		await call(who.erin, "files.remove", { fileId: file.fileId });
 	});
 
 	it("cancels an incoming project run before deletion returns", async () => {
@@ -371,15 +377,18 @@ describe("the bots operations, beyond who may call them", () => {
 		);
 	});
 
-	it("keeps a Viewer's files private and read-only after an Admin deletes their assistant", async () => {
+	it("lets a Viewer delete their own files after an Admin deletes their assistant", async () => {
 		const { id: botId } = await seedBot(a.workspace, { assistantOf: a.vi, visibility: "personal" });
 		const personal = await call(who.vi, "bots.open", { botId });
 		const { fileId } = await call(who.vi, "files.create", { ...personal, kind: "markdown" });
 		await call(who.admin, "bots.remove", { botId });
 		expect(await operationOutcome(call, who.admin, "files.get", { fileId })).toBe("ResourceHidden");
-		expect(await operationOutcome(call, who.vi, "files.remove", { fileId })).toBe(
-			"ActionForbidden",
+		expect(await operationOutcome(call, who.admin, "files.remove", { fileId })).toBe(
+			"ResourceHidden",
 		);
-		expect(await operationOutcome(call, who.vi, "files.get", { fileId })).toBe("ok");
+		expect(
+			await operationOutcome(call, who.vi, "files.rename", { fileId, title: "New name" }),
+		).toBe("ActionForbidden");
+		await call(who.vi, "files.remove", { fileId });
 	});
 });

@@ -72,7 +72,7 @@ import { proveCanChangeBotSettings, proveCanDeleteBot } from "./bot-permissions.
 import { proveCallsWebhook } from "./calls-webhook.ts";
 import { proveCanCancelInvitation } from "./can-cancel-invitation.ts";
 import { proveCanDecide } from "./can-decide.ts";
-import { proveCanEditFile } from "./can-edit-file.ts";
+import { proveCanDeleteFile } from "./can-edit-file.ts";
 import { proveCanManageBot } from "./can-manage-bot.ts";
 import { proveCanRestrictBot, proveCanRestrictBotsProject } from "./can-restrict-bot.ts";
 import { proveCanUseChatComputer } from "./can-use-computer.ts";
@@ -962,7 +962,7 @@ export const chatFileMistakes = named(principal, "file", "message", (principal, 
 		// @ts-expect-error TS2741 [required in type 'ReachesMessage<NameA, NameC>']
 		yield* reactionsService.add(signedIn, yield* proveRealReachesChat(principal, message), "👍");
 
-		yield* filesService.remove(yield* proveCanEditFile(reach));
+		yield* filesService.remove(yield* proveCanDeleteFile(reach));
 		yield* reactionsService.add(signedIn, yield* proveReachesMessage(principal, message), "👍");
 	}),
 );
