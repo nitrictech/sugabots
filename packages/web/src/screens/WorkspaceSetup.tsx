@@ -65,7 +65,6 @@ import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { Input } from "@/ui/primitives/input.tsx";
 import { Row, Stack } from "@/ui/primitives/layout.tsx";
 import { ListRow } from "@/ui/primitives/list-row.tsx";
-import { useButtonSize } from "@/ui/primitives/media.ts";
 import { PageBackLink } from "@/ui/primitives/page-actions.tsx";
 import { Stepper } from "@/ui/primitives/stepper.tsx";
 import { Surface } from "@/ui/primitives/surface.tsx";
@@ -120,7 +119,6 @@ export function WorkspaceSetup(props: WorkspaceSetupProps) {
 }
 
 function WorkspaceSetupSteps({ session, workspace, onAddress, onCancel }: WorkspaceSetupProps) {
-	const buttonSize = useButtonSize();
 	const cancelling = useRef(false);
 	const models = useModels(Boolean(workspace));
 	const { bots, isPending: botsPending, error: botsError, refetch } = useBots();
@@ -180,7 +178,6 @@ function WorkspaceSetupSteps({ session, workspace, onAddress, onCancel }: Worksp
 				<Stack gap={4}>
 					<Alert variant="destructive">{failureMessage(failure)}</Alert>
 					<Button
-						size={buttonSize}
 						variant="secondary"
 						onClick={() => void Promise.all([models.refetch(), refetch()])}
 					>
@@ -256,7 +253,6 @@ function WorkspaceSetupFrame({
 	onCancel?: () => void;
 	children: ReactNode;
 }) {
-	const buttonSize = useButtonSize();
 	return (
 		<Surface as="main" className="flex h-full flex-col overflow-y-auto">
 			{current !== undefined && (
@@ -268,12 +264,7 @@ function WorkspaceSetupFrame({
 						className="col-start-2 h-8 max-md:h-11"
 					/>
 					{onCancel && (
-						<Button
-							size={buttonSize}
-							variant="link"
-							onClick={onCancel}
-							className="justify-self-end"
-						>
+						<Button variant="link" onClick={onCancel} className="justify-self-end">
 							Cancel
 						</Button>
 					)}
@@ -352,7 +343,6 @@ function WorkspaceStep({
 
 /** Connecting a provider, then choosing which of its models the first bot runs on. */
 function ModelStep({ bot, onContinue }: { bot?: Bot; onContinue: () => void }) {
-	const buttonSize = useButtonSize();
 	const providers = useModelProviders();
 	// Read from the workspace's providers rather than kept, so a sign-in finished
 	// while choosing a model brings its models in.
@@ -368,7 +358,7 @@ function ModelStep({ bot, onContinue }: { bot?: Bot; onContinue: () => void }) {
 		return (
 			<>
 				<Alert variant="destructive">{failureMessage(providers.error)}</Alert>
-				<Button size={buttonSize} variant="secondary" onClick={() => void providers.refetch()}>
+				<Button variant="secondary" onClick={() => void providers.refetch()}>
 					Try again
 				</Button>
 			</>
@@ -478,7 +468,6 @@ function ChooseModelStep({
 	onChosen: () => void;
 	onOtherProvider: () => void;
 }) {
-	const buttonSize = useButtonSize();
 	const choose = useChooseFirstModel();
 	// A subscription provider is added before it is signed in to, and lists its models once it is.
 	const signInService = providerLacksCredential(provider)
@@ -579,7 +568,7 @@ function ChooseModelStep({
 				<Button type="submit" size="lg" disabled={!chosen || choose.isPending}>
 					{choose.isPending ? "Saving…" : "Continue"}
 				</Button>
-				<Button size={buttonSize} variant="ghost" onClick={onOtherProvider} className="self-center">
+				<Button variant="ghost" onClick={onOtherProvider} className="self-center">
 					Use another provider
 				</Button>
 			</form>
@@ -697,7 +686,6 @@ function InviteMembersStep({
 	workspaceId: string;
 	onContinue: () => void;
 }) {
-	const buttonSize = useButtonSize();
 	const invite = useSendInvitation(workspaceId);
 	const [emails, setEmails] = useState<string[]>([]);
 	const [draft, setDraft] = useState("");
@@ -779,12 +767,7 @@ function InviteMembersStep({
 						placeholder="name@example.com"
 						disabled={sending}
 					/>
-					<Button
-						size={buttonSize}
-						type="submit"
-						variant="outline"
-						disabled={sending || typed.length === 0}
-					>
+					<Button type="submit" variant="outline" disabled={sending || typed.length === 0}>
 						Add
 					</Button>
 				</Row>
@@ -832,13 +815,7 @@ function InviteMembersStep({
 						? "Send invitations"
 						: `Send ${formatCount(recipients.length, "invitation", "invitations")}`}
 			</Button>
-			<Button
-				size={buttonSize}
-				variant="ghost"
-				onClick={onContinue}
-				disabled={sending}
-				className="self-center"
-			>
+			<Button variant="ghost" onClick={onContinue} disabled={sending} className="self-center">
 				Skip for now
 			</Button>
 		</form>

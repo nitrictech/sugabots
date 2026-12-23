@@ -56,7 +56,6 @@ import { FieldError } from "@/ui/primitives/field.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { Label } from "@/ui/primitives/label.tsx";
 import { Row, Stack } from "@/ui/primitives/layout.tsx";
-import { useButtonSize } from "@/ui/primitives/media.ts";
 import { NativeSelect, NativeSelectOption } from "@/ui/primitives/native-select.tsx";
 import { OverflowFade } from "@/ui/primitives/overflow-fade.tsx";
 import { Surface } from "@/ui/primitives/surface.tsx";
@@ -470,7 +469,6 @@ function SelectionMenu({
 	 */
 	onHold: (held: boolean) => void;
 }) {
-	const buttonSize = useButtonSize();
 	const [linking, setLinking] = useState(false);
 	/** The selected text stays marked while the link is typed, when the selection itself is in the box. */
 	function startLinking() {
@@ -508,12 +506,7 @@ function SelectionMenu({
 							<Tooltip>
 								<TooltipTrigger
 									render={
-										<Button
-											size={buttonSize}
-											variant="secondary"
-											className="grow"
-											onClick={editWith.onStart}
-										/>
+										<Button variant="secondary" className="grow" onClick={editWith.onStart} />
 									}
 								>
 									<BotAvatar {...editWith.bot} size={16} />
@@ -572,7 +565,6 @@ function BlockKindPicker({
 	editor: Editor;
 	onOpenChange: (open: boolean) => void;
 }) {
-	const buttonSize = useButtonSize();
 	const current = useEditorState({
 		editor,
 		selector: ({ editor: now }) => blockKindAt(now),
@@ -590,7 +582,7 @@ function BlockKindPicker({
 					render={
 						<DropdownMenuTrigger
 							aria-label={`Text style, now ${shown.label}`}
-							render={<Button size={buttonSize} variant="ghost" className="min-w-0 grow shrink" />}
+							render={<Button variant="ghost" className="min-w-0 grow shrink" />}
 						/>
 					}
 				>
@@ -903,7 +895,6 @@ function AskBox({
 	/** The member pressed somewhere else, which is where they are now. */
 	onClickAway: (target: Element, retry: EditRequestDraft | undefined) => void;
 }) {
-	const buttonSize = useButtonSize();
 	const [instruction, setInstruction] = useState(draft?.instruction ?? "");
 	const [notSent, setNotSent] = useState<string>();
 	const [chosenChat, selectChat] = useState(draft?.chosenChat);
@@ -994,7 +985,7 @@ function AskBox({
 							<Text size="sm" weight="medium" className="min-w-0 flex-1 truncate">
 								{bot.name}
 							</Text>
-							<Button size={buttonSize} type="submit" aria-label={sendLabel} disabled={unsendable}>
+							<Button type="submit" aria-label={sendLabel} disabled={unsendable}>
 								Send
 								<ArrowUp aria-hidden data-icon="inline-end" />
 							</Button>

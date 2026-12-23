@@ -66,7 +66,7 @@ function FoldedSidebarApprovals() {
 	const { waitingApprovals } = useAttentionCounts();
 	if (hasSecondColumn) return null;
 	return (
-		<Link {...approvalsLink()} className={buttonVariants({ size: "sm", variant: "ghost" })}>
+		<Link {...approvalsLink()} className={buttonVariants({ variant: "ghost" })}>
 			<Bell />
 			Approvals
 			<ApprovalsBadge waiting={waitingApprovals} />

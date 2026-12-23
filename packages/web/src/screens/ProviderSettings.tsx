@@ -85,7 +85,6 @@ import { FieldError } from "@/ui/primitives/field.tsx";
 import { initialOf } from "@/ui/primitives/initial.ts";
 import { Row, Stack } from "@/ui/primitives/layout.tsx";
 import { ListRow, RowIcon, RowInput, RowMenuTrigger, RowTitle } from "@/ui/primitives/list-row.tsx";
-import { useButtonSize } from "@/ui/primitives/media.ts";
 import { Popover, PopoverContent, PopoverTrigger } from "@/ui/primitives/popover.tsx";
 import { ScrollArea } from "@/ui/primitives/scroll-area.tsx";
 import { SpacedText } from "@/ui/primitives/spaced-text.tsx";
@@ -214,13 +213,12 @@ function NamedBotFaces({
 
 /** Hover to preview the other bots, or open the list by keyboard or touch to scroll it. */
 function OtherBots({ bots }: { bots: readonly Bot[] }) {
-	const buttonSize = useButtonSize();
 	return (
 		<Popover>
 			<PopoverTrigger
 				openOnHover
 				delay={0}
-				render={<Button size={buttonSize} type="button" variant="link" />}
+				render={<Button type="button" variant="link" />}
 				aria-description={LIST.format(bots.map((bot) => bot.name))}
 			>
 				{formatCount(bots.length, "other", "others")}
@@ -532,7 +530,6 @@ function ProviderPage({ provider }: { provider: ModelProvider }) {
  * says which API it speaks.
  */
 function ProviderAccessGroup({ provider, local }: { provider: ModelProvider; local: boolean }) {
-	const buttonSize = useButtonSize();
 	const actions = useProviderActions();
 	const custom = provider.builtIn === null;
 	const signInService = builtInSignInService(provider.builtIn);
@@ -553,7 +550,6 @@ function ProviderAccessGroup({ provider, local }: { provider: ModelProvider; loc
 			note={
 				<Row gap={2.5} wrap>
 					<Button
-						size={buttonSize}
 						variant="secondary"
 						disabled={actions.test.isPending || providerLacksCredential(provider)}
 						aria-busy={actions.test.isPending}
@@ -635,7 +631,6 @@ function ServerUrlRow({
 	pending: boolean;
 	onSave: (baseUrl: string) => Promise<unknown>;
 }) {
-	const buttonSize = useButtonSize();
 	const [draft, setDraft] = useState<string>();
 	const [problem, setProblem] = useState<string>();
 
@@ -661,7 +656,7 @@ function ServerUrlRow({
 			<ProviderFieldRow
 				label="Server URL"
 				action={
-					<Button size={buttonSize} variant="outline" onClick={() => setDraft(value)}>
+					<Button variant="outline" onClick={() => setDraft(value)}>
 						Change
 					</Button>
 				}
@@ -715,7 +710,6 @@ function ProviderFieldForm({
 	onSubmit: (event: FormEvent) => void;
 	onCancel?: () => void;
 }) {
-	const buttonSize = useButtonSize();
 	const id = useId();
 	return (
 		<SettingsControlRow label={label} htmlFor={id} stackOnPhone>
@@ -739,11 +733,11 @@ function ProviderFieldForm({
 				</div>
 				<Row gap={2} className="ml-auto">
 					{onCancel && (
-						<Button size={buttonSize} variant="secondary" type="button" onClick={onCancel}>
+						<Button variant="secondary" type="button" onClick={onCancel}>
 							Cancel
 						</Button>
 					)}
-					<Button size={buttonSize} type="submit" disabled={submitDisabled}>
+					<Button type="submit" disabled={submitDisabled}>
 						{submitLabel}
 					</Button>
 				</Row>
@@ -1065,7 +1059,6 @@ function listOfferedModels(provider: ModelProvider): ProviderModel[] {
 
 /** The key, masked once saved; Replace swaps it for a new one. */
 function KeyRow({ provider, optional }: { provider: ModelProvider; optional: boolean }) {
-	const buttonSize = useButtonSize();
 	const actions = useProviderActions();
 	const held = useCombinedHolders(listOfferedModels(provider));
 	const reasonId = useId();
@@ -1099,7 +1092,6 @@ function KeyRow({ provider, optional }: { provider: ModelProvider; optional: boo
 						<>
 							{removable && (
 								<Button
-									size={buttonSize}
 									variant="ghost"
 									disabled={actions.update.isPending || blocked !== undefined}
 									title={blocked}
@@ -1112,7 +1104,6 @@ function KeyRow({ provider, optional }: { provider: ModelProvider; optional: boo
 								</Button>
 							)}
 							<Button
-								size={buttonSize}
 								variant="outline"
 								disabled={actions.update.isPending}
 								onClick={() => {
@@ -1239,7 +1230,6 @@ function makerLabel(maker: string): string {
 }
 
 function Models({ provider }: { provider: ModelProvider }) {
-	const buttonSize = useButtonSize();
 	const actions = useProviderActions();
 	const usage = useModelUsage();
 	const findHolders = useModelHolders();
@@ -1281,7 +1271,6 @@ function Models({ provider }: { provider: ModelProvider }) {
 			className="break-words"
 			action={
 				<Button
-					size={buttonSize}
 					variant="outline"
 					disabled={actions.discoverModels.isPending || providerLacksCredential(provider)}
 					onClick={() => actions.discoverModels.mutate({ providerId: provider.id })}

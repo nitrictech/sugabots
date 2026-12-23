@@ -12,7 +12,6 @@ import {
 	RowInput,
 	RowTitle,
 } from "@/ui/primitives/list-row.tsx";
-import { useButtonSize } from "@/ui/primitives/media.ts";
 import { SegmentedControl } from "@/ui/primitives/segmented-control.tsx";
 import {
 	Select,
@@ -483,7 +482,6 @@ export function SettingsDanger({
 	/** Why it cannot be done yet, in place of the description; the action is disabled while there is one. */
 	disabledReason?: string;
 }) {
-	const buttonSize = useButtonSize();
 	return (
 		<Surface
 			variant="card"
@@ -497,7 +495,6 @@ export function SettingsDanger({
 				</Text>
 			</Stack>
 			<Button
-				size={buttonSize}
 				type="button"
 				variant="destructive"
 				onClick={onClick}

@@ -28,7 +28,6 @@ import {
 import { SettingsAddRow, SettingsGroup, SettingsRow } from "@/ui/patterns/settings-page.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
-import { useButtonSize } from "@/ui/primitives/media.ts";
 import {
 	NEW_REPOSITORY_TRIGGER,
 	PICK_AN_EVENT_NOTE,
@@ -288,7 +287,6 @@ export function TriggerDialog({
 	onRemove?: () => Promise<unknown> | undefined;
 	done: () => void;
 }) {
-	const buttonSize = useButtonSize();
 	const [draft, setDraft] = useState(
 		editing ?? (adding === "routines" ? newTriggerDraft("routine") : undefined),
 	);
@@ -353,7 +351,6 @@ export function TriggerDialog({
 					beside={
 						onRemove && (
 							<Button
-								size={buttonSize}
 								type="button"
 								variant="secondary"
 								className="mr-auto"

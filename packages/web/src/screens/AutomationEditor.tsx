@@ -30,7 +30,6 @@ import { Dialog } from "@/ui/primitives/dialog.tsx";
 import { Field, FieldDescription, FieldLabel } from "@/ui/primitives/field.tsx";
 import { Row } from "@/ui/primitives/layout.tsx";
 import { RowValue } from "@/ui/primitives/list-row.tsx";
-import { useButtonSize } from "@/ui/primitives/media.ts";
 import { Textarea } from "@/ui/primitives/textarea.tsx";
 import { Heading } from "@/ui/primitives/typography.tsx";
 import {
@@ -65,7 +64,6 @@ export function NewAutomationPage({
 	onCancel: () => void;
 	onCreated: (automation: Automation) => void;
 }) {
-	const buttonSize = useButtonSize();
 	const [name, setName] = useState("");
 	const [instructions, setInstructions] = useState("");
 	const [triggers, setTriggers] = useState<readonly DraftedTrigger[]>([]);
@@ -138,19 +136,10 @@ export function NewAutomationPage({
 				<Alert variant="destructive">{failureMessage(actions.create.error)}</Alert>
 			)}
 			<Row wrap justify="end" gap={2}>
-				<Button
-					size={buttonSize}
-					variant="secondary"
-					onClick={onCancel}
-					disabled={actions.create.isPending}
-				>
+				<Button variant="secondary" onClick={onCancel} disabled={actions.create.isPending}>
 					Cancel
 				</Button>
-				<Button
-					size={buttonSize}
-					onClick={() => void create()}
-					disabled={!ready || actions.create.isPending}
-				>
+				<Button onClick={() => void create()} disabled={!ready || actions.create.isPending}>
 					Create automation
 				</Button>
 			</Row>

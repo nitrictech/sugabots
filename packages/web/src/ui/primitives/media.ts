@@ -20,8 +20,3 @@ export function useMediaQuery(query: string): boolean {
 		() => false,
 	);
 }
-
-/** Use Nova's small buttons on desktop and keep the larger default tap target on phones. */
-export function useButtonSize(): "sm" | "default" {
-	return useMediaQuery(SIDE_BY_SIDE) ? "sm" : "default";
-}

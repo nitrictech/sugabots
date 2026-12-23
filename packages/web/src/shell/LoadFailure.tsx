@@ -2,7 +2,6 @@ import { useState } from "react";
 import { failureMessage } from "@/lib/failure.ts";
 import { EmptyPage } from "@/shell/Page.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
-import { useButtonSize } from "@/ui/primitives/media.ts";
 import { Surface } from "@/ui/primitives/surface.tsx";
 
 /**
@@ -20,7 +19,6 @@ export function LoadFailure({
 	/** Asks again. Settles once the answer is in, so the button can say it is waiting. */
 	retry: () => Promise<unknown>;
 }) {
-	const buttonSize = useButtonSize();
 	const [retrying, setRetrying] = useState(false);
 
 	return (
@@ -29,7 +27,6 @@ export function LoadFailure({
 				title={title}
 				actions={
 					<Button
-						size={buttonSize}
 						variant="secondary"
 						disabled={retrying}
 						onClick={() => {

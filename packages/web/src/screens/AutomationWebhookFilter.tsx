@@ -28,7 +28,6 @@ import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { Input } from "@/ui/primitives/input.tsx";
 import { Row } from "@/ui/primitives/layout.tsx";
 import { ListRow } from "@/ui/primitives/list-row.tsx";
-import { useButtonSize } from "@/ui/primitives/media.ts";
 import { Textarea } from "@/ui/primitives/textarea.tsx";
 import { Text } from "@/ui/primitives/typography.tsx";
 
@@ -145,7 +144,6 @@ function FilterTestEditor({
 	onSave: (filterTest: WebhookFilterTest) => void;
 	onCancel: () => void;
 }) {
-	const buttonSize = useButtonSize();
 	const pathId = useId();
 	const valuesHintId = useId();
 	const [path, setPath] = useState(filterTest?.path ?? "");
@@ -221,11 +219,10 @@ function FilterTestEditor({
 				</Field>
 				{acceptedValues}
 				<Row wrap justify="end" gap={2}>
-					<Button size={buttonSize} type="button" variant="secondary" onClick={onCancel}>
+					<Button type="button" variant="secondary" onClick={onCancel}>
 						Cancel test
 					</Button>
 					<Button
-						size={buttonSize}
 						type="button"
 						disabled={pending || Option.isNone(decoded)}
 						onClick={() => {

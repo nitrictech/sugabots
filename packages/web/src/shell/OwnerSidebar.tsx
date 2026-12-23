@@ -59,7 +59,7 @@ export function OwnerSidebar({
 							to={{ page: "newChat" }}
 							aria-current={newChatOpen ? "page" : undefined}
 							aria-label={phone ? `New chat ${direct ? "with" : "in"} ${name}` : undefined}
-							className={buttonVariants({ size: phone ? "lg" : "sm" })}
+							className={buttonVariants({ size })}
 						>
 							<SquarePen />
 							New chat

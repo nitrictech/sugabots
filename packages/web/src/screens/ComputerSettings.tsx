@@ -40,7 +40,6 @@ import { Button } from "@/ui/primitives/button.tsx";
 import { Label } from "@/ui/primitives/label.tsx";
 import { Row, Stack } from "@/ui/primitives/layout.tsx";
 import { ListRow, RowValue } from "@/ui/primitives/list-row.tsx";
-import { useButtonSize } from "@/ui/primitives/media.ts";
 import { RadioGroup, RadioGroupItem } from "@/ui/primitives/radio-group.tsx";
 import { Spinner } from "@/ui/primitives/spinner.tsx";
 import { Switch } from "@/ui/primitives/switch.tsx";
@@ -64,7 +63,6 @@ const networkModes: readonly { value: ComputerNetworkMode; label: string }[] = [
 ];
 
 export function ComputerSettings() {
-	const buttonSize = useButtonSize();
 	const providers = useComputerProviders();
 	if (providers.isPending) return <Spinner aria-label="Loading computer settings" />;
 	if (providers.isError)
@@ -75,7 +73,6 @@ export function ComputerSettings() {
 						{failureMessage(providers.error)}
 					</Text>
 					<Button
-						size={buttonSize}
 						variant="outline"
 						disabled={providers.isFetching}
 						onClick={() => void providers.refetch()}
@@ -338,7 +335,6 @@ function ProviderSettings({
 	onTest: () => void;
 	onRemove: (id: string) => Promise<boolean>;
 }) {
-	const buttonSize = useButtonSize();
 	const builtIn = computerBuiltInProvider(chosen);
 	const settings: ComputerProviderSettings = provider?.settings ?? { builtIn: chosen };
 	const [removing, setRemoving] = useState<"key" | "provider">();
@@ -453,7 +449,6 @@ function ProviderSettings({
 				<ListRow variant="message">
 					<Row gap={2.5} wrap>
 						<Button
-							size={buttonSize}
 							variant="secondary"
 							aria-describedby={testHintId}
 							disabled={pending}
@@ -481,7 +476,6 @@ function ProviderSettings({
 				<ListRow variant="message">
 					<Row gap={2.5} wrap>
 						<Button
-							size={buttonSize}
 							variant="destructive"
 							disabled={pending}
 							onClick={() => confirmRemoval("provider")}

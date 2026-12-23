@@ -14,7 +14,6 @@ import {
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { Row, Stack } from "@/ui/primitives/layout.tsx";
 import { ListRow, RowFieldLabel, RowInput } from "@/ui/primitives/list-row.tsx";
-import { useButtonSize } from "@/ui/primitives/media.ts";
 import { Text } from "@/ui/primitives/typography.tsx";
 
 /**
@@ -220,7 +219,6 @@ export function AddHostRow({
 	disabled: boolean;
 	onAdd: (host: string) => Promise<unknown>;
 }) {
-	const buttonSize = useButtonSize();
 	const id = useId();
 	const [draft, setDraft] = useState("");
 
@@ -258,12 +256,7 @@ export function AddHostRow({
 							onChange={(event) => setDraft(event.target.value)}
 							placeholder="api.example.com"
 						/>
-						<Button
-							size={buttonSize}
-							type="submit"
-							variant="outline"
-							disabled={disabled || draft.trim() === ""}
-						>
+						<Button type="submit" variant="outline" disabled={disabled || draft.trim() === ""}>
 							{action}
 						</Button>
 					</Row>

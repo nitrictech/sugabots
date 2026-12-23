@@ -30,7 +30,6 @@ import { CloseButton } from "@/ui/patterns/close-button.tsx";
 import { EmptyState } from "@/ui/patterns/empty-state.tsx";
 import { Button, buttonVariants } from "@/ui/primitives/button.tsx";
 import { IconTile } from "@/ui/primitives/icon-tile.tsx";
-import { useButtonSize } from "@/ui/primitives/media.ts";
 
 /**
  * A bot's or a project's computer opened beside one of its chats, live:
@@ -295,7 +294,6 @@ export function DesktopScreen({
 	 */
 	keyboardInput?: Ref<HTMLTextAreaElement>;
 }) {
-	const buttonSize = useButtonSize();
 	const screen = useRef<HTMLDivElement>(null);
 	const connected = useRef<RFB | undefined>(undefined);
 	const viewOnlyNow = useRef(viewOnly);
@@ -460,11 +458,7 @@ export function DesktopScreen({
 				<div className="absolute inset-0 grid place-items-center content-center gap-3 px-6 text-center text-muted-foreground text-xs">
 					<p>{STANDING_TEXT[standing]}</p>
 					{offersReconnect && (standing === "idle" || standing === "ended") && (
-						<Button
-							size={buttonSize}
-							variant="secondary"
-							onClick={() => setAttempt((count) => count + 1)}
-						>
+						<Button variant="secondary" onClick={() => setAttempt((count) => count + 1)}>
 							Reconnect
 						</Button>
 					)}
