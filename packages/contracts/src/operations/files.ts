@@ -130,11 +130,7 @@ const modelOnly = {
 	kind: "heldBack",
 	reason: "This tool acts in the bot's turn. Members use the project and chat file endpoints.",
 } as const;
-/**
- * The file tools need no approval, but a personal bot, and a turn that
- * inherits its rule through a brief, asks before writing (`personalBotAsks`).
- * A personal bot's webhook or GitHub run asks before every call.
- */
+/** Turn rules may require approval even when the operation itself doesn't. */
 const inTurn = { kind: "offered", offeredIn: "everywhere", approval: { kind: "never" } } as const;
 
 /** A file members edit live, by its id; one that is no id is refused as one nobody reaches. */

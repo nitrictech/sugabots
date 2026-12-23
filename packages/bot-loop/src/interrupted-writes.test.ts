@@ -1,7 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { FILE_WRITE_TOOL, START_CHAT_TOOL } from "@sugabots/contracts";
 import { seedProject, seedProjectChat } from "@sugabots/core/authentication/seed.test-support";
-import { aChatWithConnectorAwaitingReply, runningTurns } from "@sugabots/core/chats/turns/testing";
+import {
+	aChatWithConnectorAwaitingReply,
+	openTurn,
+	recordToolCall,
+	runningTurns,
+	runOver,
+} from "@sugabots/core/chats/turns/testing";
 import { automation, bot, chat, file, projectChat, turn } from "@sugabots/core/database/schema";
 import { closeDatabase, onDatabase, runOnPostgres } from "@sugabots/core/database/testing";
 import { asMember } from "@sugabots/core/operations/chats/testing";
@@ -160,27 +166,28 @@ describe.skipIf(!process.env.DATABASE_URL)("a tool's writes after an interrupt",
 	});
 
 	it("writes no file", async () => {
-		// A Personal Assistant asks its member before it writes a file.
 		await onDatabase((db) =>
 			db.update(bot).set({ assistantOf: adminId, visibility: "personal" }).where(eq(bot.id, botId)),
 		);
-		const { principal, input, call } = await allowedThenInterrupted({
-			calls: [
-				{
-					toolCallId: "write-notes",
-					toolName: FILE_WRITE_TOOL,
-					input: { kind: "markdown", title: "Notes", content: "# Notes" },
-				},
-			],
-		});
+		const { built } = await loop.loopOver({ model: scriptedSteps().model });
+		const run = runOver(built);
+		const [queued] = await runOnPostgres(runningTurns(chatId));
+		if (!queued) throw new Error("No turn running");
+		const opened = await run(openTurn(queued));
+		const input = { kind: "markdown" as const, title: "Notes", content: "# Notes" };
+		const toolCall = await run(
+			recordToolCall(opened, {
+				toolCallId: "write-notes",
+				tool: FILE_WRITE_TOOL,
+				input,
+				writeOrDelete: true,
+			}),
+		);
+		await interruptMidStep(opened.turnId);
 
 		await expect(
 			runOnPostgres(
-				operations["files.write"](
-					principal,
-					input as { kind: "markdown"; title: string; content: string },
-					call,
-				),
+				operations["files.write"](opened.principal, input, { kind: "toolCall", toolCall }),
 			),
 		).rejects.toMatchObject(refusedAsEnded);
 		expect(

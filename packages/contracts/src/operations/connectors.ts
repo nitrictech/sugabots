@@ -129,8 +129,8 @@ export const connectorsContracts = {
 			tool: "call_tool",
 			offeredIn: "everywhere",
 			approval: { kind: "byToolAccess" },
-			// Each connector tool's own hints say whether it writes or deletes, which decides instead.
-			personalBotAsks: true,
+			// Tool access decides for both bot types, including external changes.
+			personalBotAsks: false,
 		},
 	}),
 	"connectors.list": OperationContract.make("connectors.list", {

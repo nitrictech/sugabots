@@ -418,7 +418,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's web tools, against Postgres
 	);
 
 	it.each(["webhook", "github"] as const)(
-		"asks the Personal Assistant's member before every call in a %s run",
+		"discovers tools without approval but asks the Personal bot's member before web search in a %s run",
 		async (trigger) => {
 			await enableWebSearch(workspaceId, adminId);
 			const assistant = await seedBot(workspaceId, {
@@ -460,16 +460,16 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's web tools, against Postgres
 			const calls = await callsOf(ran.turnId);
 			const parked = calls.find(({ tool }) => tool === WEB_SEARCH_TOOL);
 			const lookup = calls.find(({ tool }) => tool === "tool_search");
-			if (!lookup) throw new Error("No tool lookup parked for approval");
+			if (!lookup) throw new Error("No tool lookup recorded");
 			expect(lookup).toMatchObject({
-				status: "awaiting_approval",
-				approvalStatus: "pending",
+				status: "completed",
+				approvalStatus: null,
 				writeOrDelete: false,
-				output: null,
+				output: { tools: [] },
 			});
 			if (!parked) throw new Error("No search parked for approval");
 			expect(ran.outcomes).toEqual([
-				{ _tag: "Waiting", approvals: [lookup.approvalId, parked.approvalId], taken: true },
+				{ _tag: "Waiting", approvals: [parked.approvalId], taken: true },
 			]);
 			expect(parked).toMatchObject({
 				tool: WEB_SEARCH_TOOL,
@@ -480,9 +480,8 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's web tools, against Postgres
 			expect(search).not.toHaveBeenCalled();
 			const otherAdmin = await seedMember(workspaceId, "admin");
 			await expect(
-				chatsAs(otherAdmin).decide({ toolCallId: lookup.id, decision: "allow_once" }),
+				chatsAs(otherAdmin).decide({ toolCallId: parked.id, decision: "allow_once" }),
 			).rejects.toMatchObject({ _tag: "ResourceHidden", resource: "approval" });
-			await chatsAs(adminId).decide({ toolCallId: lookup.id, decision: "allow_once" });
 			await chatsAs(adminId).decide({ toolCallId: parked.id, decision: "allow_once" });
 			const principal = await ran.authentication.authenticate(ran.turnId);
 
@@ -497,8 +496,8 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's web tools, against Postgres
 			expect(search).toHaveBeenCalledOnce();
 			expect((await callsOf(ran.turnId)).find(({ id }) => id === lookup.id)).toMatchObject({
 				status: "completed",
-				approvalStatus: "allowed",
-				decidedById: adminId,
+				approvalStatus: null,
+				decidedById: null,
 			});
 			expect(
 				(await callsOf(ran.turnId)).filter(({ tool }) => tool === WEB_SEARCH_TOOL),

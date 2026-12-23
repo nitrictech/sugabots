@@ -45,9 +45,9 @@ export interface Contract<
 	/** Every error it can fail with. Each is a `DomainError`, so each has a user message. */
 	readonly errors: ErrorSchemas;
 	/**
-	 * Whether it changes anything. A personal bot asks its creator before any
-	 * operation that does. Kept as written, so `checkExposure` can refuse a
-	 * `GET` for an operation that changes something.
+	 * Whether it changes anything, independently of its approval policy. Kept
+	 * as written, so `checkExposure` can refuse a `GET` for an operation that
+	 * changes something.
 	 */
 	readonly changes: Changes;
 	/** Whether the HTTP API offers it, and where. */

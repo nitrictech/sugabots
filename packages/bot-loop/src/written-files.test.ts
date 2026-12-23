@@ -1,15 +1,13 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
+	botStartedChatSchema,
 	FILE_EDIT_TOOL,
 	FILE_LIST_TOOL,
 	FILE_READ_TOOL,
 	FILE_WRITE_TOOL,
+	START_CHAT_TOOL,
 } from "@sugabots/contracts";
-import {
-	ActionForbidden,
-	ApprovalRefused,
-	ResourceHidden,
-} from "@sugabots/contracts/errors/proofs";
+import { ActionForbidden, ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import {
 	seedAutomation,
 	seedBot,
@@ -20,18 +18,32 @@ import {
 } from "@sugabots/core/authentication/seed.test-support";
 import { aChatAwaitingReply, releaseTurn, waitingTurns } from "@sugabots/core/chats/turns/testing";
 import { Turns } from "@sugabots/core/chats/turns/turns";
-import { bot, chat, file, membership, project, projectBot } from "@sugabots/core/database/schema";
+import {
+	bot,
+	chat,
+	file,
+	membership,
+	message,
+	project,
+	projectBot,
+} from "@sugabots/core/database/schema";
 import { closeDatabase, onDatabase, runOnPostgres } from "@sugabots/core/database/testing";
 import { Files } from "@sugabots/core/files/files";
 import { storedEditRequest } from "@sugabots/core/files/live-documents/testing";
 import { asMember } from "@sugabots/core/operations/chats/testing";
-import { operationsForTests } from "@sugabots/core/operations/testing";
 import { Models } from "@sugabots/core/providers/models/models";
 import { DisplayName } from "@sugabots/errors";
 import { and, eq } from "drizzle-orm";
-import { Context } from "effect";
+import { Context, Schema } from "effect";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { botLoopOnPostgres, callsOf, scriptedSteps, toolResultFor } from "./testing.ts";
+import {
+	botLoopOnPostgres,
+	calling,
+	callsOf,
+	resumeAt,
+	scriptedSteps,
+	toolResultFor,
+} from "./testing.ts";
 
 describe.skipIf(!process.env.DATABASE_URL)("written file tools, against Postgres", async () => {
 	const loop = await botLoopOnPostgres([]);
@@ -251,62 +263,19 @@ describe.skipIf(!process.env.DATABASE_URL)("written file tools, against Postgres
 		return started.chat;
 	};
 
-	it("asks a Personal Assistant's member before creating a written file", async () => {
+	it("creates a private file without another access prompt", async () => {
 		await makePersonalAssistant();
 		const input = { kind: "markdown", title: "  Notes  ", content: "# Notes" };
-		const { model, requests } = scriptedSteps(
+		const { model } = scriptedSteps(
 			{ calls: [{ toolCallId: "write-notes", toolName: FILE_WRITE_TOOL, input }] },
 			{ text: ["Done."] },
 		);
 		const ran = await loop.runTurn(chatId, { model });
-		expect(requests[0]?.tools).toHaveProperty(FILE_WRITE_TOOL);
-		expect(ran.outcomes[0]).toMatchObject({ _tag: "Waiting" });
-		const [parked] = await callsOf(ran.turnId);
-		if (!parked) throw new Error("No file write parked");
-		expect(parked).toMatchObject({
-			tool: FILE_WRITE_TOOL,
-			status: "awaiting_approval",
-			approvalStatus: "pending",
-			executionInput: { ...input, title: "Notes" },
-		});
-		expect(await filesIn(chatId)).toEqual([]);
-
-		await chatsAs(adminId).decide({ toolCallId: parked.id, decision: "allow_once" });
-		const principal = await ran.authentication.authenticate(ran.turnId);
-		const operations = await operationsForTests({ chats: loop.services });
-		await expect(
-			runOnPostgres(
-				operations["files.write"](
-					principal,
-					{ kind: "markdown", title: "Notes", content: "# Changed after approval" },
-					{ kind: "toolCall", toolCall: parked.id },
-				),
-			),
-		).rejects.toBeInstanceOf(ApprovalRefused);
-		expect(
-			await ran.steps.step(ran.run.request, principal, {
-				turnId: ran.turnId,
-				attempt: 0,
-				step: 1,
-			}),
-		).toEqual({ _tag: "Finished" });
-		const [made] = await filesIn(chatId);
-		expect(made).toMatchObject({ title: "Notes", currentVersion: 1 });
+		expect(await filesIn(chatId)).toMatchObject([{ title: "Notes", currentVersion: 1 }]);
 		expect(await callsOf(ran.turnId)).toMatchObject([
-			{
-				id: parked.id,
-				status: "completed",
-				output: {
-					status: "written",
-					fileId: made?.id,
-					kind: "markdown",
-					title: "Notes",
-					version: 1,
-				},
-			},
+			{ status: "completed", approvalStatus: null, executionInput: { ...input, title: "Notes" } },
 		]);
-		expect(JSON.stringify(requests[1]?.continuationMessages)).toContain('"status":"written"');
-	}, 15_000);
+	});
 
 	it("writes a report in a routine run without approval", async () => {
 		const projectId = await seedProject(workspaceId, { managers: [adminId], leadBotId: botId });
@@ -369,38 +338,144 @@ describe.skipIf(!process.env.DATABASE_URL)("written file tools, against Postgres
 		},
 	);
 
-	it("edits a routine run's own report without approval", async () => {
-		const runChat = await queueRun(defaultProject, "routine");
+	it.each(
+		(["personal", "public"] as const).flatMap((visibility) =>
+			(["routine", "webhook", "github"] as const).map((trigger) => ({ visibility, trigger })),
+		),
+	)(
+		"reads then edits a $visibility bot's own $trigger run file without approval",
+		async ({ visibility, trigger }) => {
+			await onDatabase((db) => db.update(bot).set({ visibility }).where(eq(bot.id, botId)));
+			const runChat = await queueRun(defaultProject, trigger);
+			const report = await runOnPostgres(
+				Files.seedWrittenFile(
+					{ chatId: runChat, botId },
+					{ kind: "markdown", title: "Report", content: "# Draft" },
+				),
+			);
+			const editInput = { fileId: report.id, baseVersion: 0, oldText: "", newText: "# Final" };
+			const script = scriptedSteps(
+				{ calls: [{ toolCallId: "read", toolName: FILE_READ_TOOL, input: { fileId: report.id } }] },
+				{ calls: [{ toolCallId: "edit", toolName: FILE_EDIT_TOOL, input: editInput }] },
+				{ text: ["Done."] },
+			);
+			const model = Models.fromStream((request) => {
+				if (script.requests.length === 1) {
+					const { value } = Schema.decodeUnknownSync(
+						Schema.Struct({
+							value: Schema.Struct({ version: Schema.Int, content: Schema.String }),
+						}),
+					)(toolResultFor(request, "read"));
+					editInput.baseVersion = value.version;
+					editInput.oldText = value.content;
+				}
+				return script.model.stream(request);
+			});
+			const ran = await loop.runTurn(runChat, { model });
+
+			expect(ran.outcomes.at(-1)).toMatchObject({ _tag: "Finished" });
+			expect(await callsOf(ran.turnId)).toMatchObject([
+				{ tool: FILE_READ_TOOL, status: "completed", approvalStatus: null },
+				{
+					tool: FILE_EDIT_TOOL,
+					status: "completed",
+					approvalStatus: null,
+					output: { fileId: report.id, version: 2 },
+				},
+			]);
+			expect((await chatsAs(adminId).files.getVersion(report.id, 2)).content).toBe("# Final");
+		},
+	);
+
+	it.each(["webhook", "github"] as const)(
+		"still asks before reading a file outside a Personal bot's %s run",
+		async (trigger) => {
+			await makePersonalAssistant();
+			const report = await runOnPostgres(
+				Files.seedWrittenFile(
+					{ chatId, botId },
+					{ kind: "markdown", title: "Other work", content: "Outside this run" },
+				),
+			);
+			const runChat = await queueRun(defaultProject, trigger);
+			const { model } = scriptedSteps({
+				calls: [{ toolCallId: "read", toolName: FILE_READ_TOOL, input: { fileId: report.id } }],
+			});
+			const ran = await loop.runTurn(runChat, { model });
+			expect(await callsOf(ran.turnId)).toMatchObject([
+				{
+					tool: FILE_READ_TOOL,
+					status: "awaiting_approval",
+					approvalStatus: "pending",
+					output: null,
+				},
+			]);
+		},
+	);
+
+	const approveBriefFrom = async (sourceChatId: string) => {
+		const parent = await loop.runTurn(
+			sourceChatId,
+			calling(START_CHAT_TOOL, { title: "Report", brief: "Check the report." }),
+		);
+		const [brief] = await callsOf(parent.turnId);
+		if (!brief) throw new Error("No brief call");
+		await chatsAs(adminId).decide({ toolCallId: brief.id, decision: "allow_once" });
+		expect(await resumeAt(parent, 1)).toEqual({ _tag: "Finished" });
+		const [started] = await callsOf(parent.turnId);
+		const { chat } = Schema.decodeUnknownSync(Schema.Struct({ chat: botStartedChatSchema }))(
+			started?.output,
+		);
+		return chat.id;
+	};
+
+	it.each(["follow-up", "brief"])("asks to use other chats' files in a webhook %s", async (via) => {
+		await makePersonalAssistant();
 		const report = await runOnPostgres(
 			Files.seedWrittenFile(
-				{ chatId: runChat, botId },
-				{ kind: "markdown", title: "Report", content: "# Draft" },
+				{ chatId, botId },
+				{ kind: "markdown", title: "Other work", content: "Draft" },
 			),
 		);
-		const { model, requests } = scriptedSteps(
-			{
-				calls: [
-					{
-						toolCallId: "edit-report",
-						toolName: FILE_EDIT_TOOL,
-						input: { fileId: report.id, baseVersion: 1, oldText: "Draft", newText: "Final" },
+		const automation = await seedAutomation(workspaceId, defaultProject);
+		const run = await seedRun(workspaceId, automation, botId, "webhook", { state: "completed" });
+		await chatsAs(adminId).send({
+			chatId: run.chat,
+			retryKey: randomUUID(),
+			message: "Check the report.",
+		});
+		const workingChat = via === "brief" ? await approveBriefFrom(run.chat) : run.chat;
+		const fileId = report.id;
+		const { model } = scriptedSteps({
+			calls: [
+				{ toolCallId: "read", toolName: FILE_READ_TOOL, input: { fileId } },
+				{
+					toolCallId: "edit",
+					toolName: FILE_EDIT_TOOL,
+					input: { fileId, baseVersion: 1, oldText: "Draft", newText: "Final" },
+				},
+				{
+					toolCallId: "replace",
+					toolName: FILE_WRITE_TOOL,
+					input: {
+						fileId,
+						baseVersion: 1,
+						baseRevision: createHash("sha256").update("Draft").digest("hex"),
+						content: "Final",
 					},
-				],
-			},
-			{ text: ["Done."] },
-		);
-		const ran = await loop.runTurn(runChat, { model });
-
-		expect(requests[0]?.tools).toHaveProperty(FILE_EDIT_TOOL);
-		expect(await callsOf(ran.turnId)).toMatchObject([
-			{
-				tool: FILE_EDIT_TOOL,
-				status: "completed",
-				approvalStatus: null,
-				output: { fileId: report.id, version: 2 },
-			},
-		]);
-		expect((await chatsAs(adminId).files.getVersion(report.id, 2)).content).toBe("# Final");
+				},
+			],
+		});
+		const ran = await loop.runTurn(workingChat, { model });
+		const calls = await callsOf(ran.turnId);
+		expect(calls).toHaveLength(3);
+		for (const call of calls)
+			expect(call).toMatchObject({
+				status: "awaiting_approval",
+				approvalStatus: "pending",
+				output: null,
+			});
+		expect(await filesIn(chatId)).toMatchObject([{ id: fileId, currentVersion: 1 }]);
 	});
 
 	it.each(["ordinary bot", "Personal Assistant"])(
@@ -469,26 +544,29 @@ describe.skipIf(!process.env.DATABASE_URL)("written file tools, against Postgres
 		},
 	);
 
-	it("asks a Personal Assistant's member before its webhook run writes a file", async () => {
-		await makePersonalAssistant();
-		const runChat = await queueRun(defaultProject, "webhook");
-		const input = { kind: "markdown", title: "Report", content: "# Report" };
-		const { model, requests } = scriptedSteps(
-			{ calls: [{ toolCallId: "write-report", toolName: FILE_WRITE_TOOL, input }] },
-			{ text: ["Done."] },
-		);
-		const ran = await loop.runTurn(runChat, { model });
+	it.each(["webhook", "github"] as const)(
+		"writes private files in a %s run without another access prompt",
+		async (trigger) => {
+			await makePersonalAssistant();
+			const runChat = await queueRun(defaultProject, trigger);
+			const input = { kind: "markdown", title: "Report", content: "# Report" };
+			const { model, requests } = scriptedSteps(
+				{ calls: [{ toolCallId: "write-report", toolName: FILE_WRITE_TOOL, input }] },
+				{ text: ["Done."] },
+			);
+			const ran = await loop.runTurn(runChat, { model });
 
-		expect(ran.principal).toMatchObject({ _tag: "BotForAsker", asker: adminId });
-		expect(requests[0]?.tools).toHaveProperty(FILE_WRITE_TOOL);
-		expect(ran.outcomes[0]).toMatchObject({ _tag: "Waiting" });
-		expect(await callsOf(ran.turnId)).toMatchObject([
-			{ tool: FILE_WRITE_TOOL, status: "awaiting_approval", approvalStatus: "pending" },
-		]);
-		expect(await filesIn(runChat)).toEqual([]);
-	});
+			expect(ran.principal).toMatchObject({ _tag: "BotForAsker", asker: adminId });
+			expect(requests[0]?.tools).toHaveProperty(FILE_WRITE_TOOL);
+			expect(ran.outcomes.at(-1)).toMatchObject({ _tag: "Finished" });
+			expect(await callsOf(ran.turnId)).toMatchObject([
+				{ tool: FILE_WRITE_TOOL, status: "completed", approvalStatus: null },
+			]);
+			expect(await filesIn(runChat)).toMatchObject([{ title: "Report", currentVersion: 1 }]);
+		},
+	);
 
-	it("asks a Personal Assistant's member before editing a file", async () => {
+	it("edits private files without another access prompt", async () => {
 		await makePersonalAssistant();
 		const report = await runOnPostgres(
 			Files.seedWrittenFile(
@@ -504,18 +582,34 @@ describe.skipIf(!process.env.DATABASE_URL)("written file tools, against Postgres
 		const ran = await loop.runTurn(chatId, { model });
 
 		expect(requests[0]?.tools).toHaveProperty(FILE_EDIT_TOOL);
-		expect(ran.outcomes[0]).toMatchObject({ _tag: "Waiting" });
+		expect(ran.outcomes.at(-1)).toMatchObject({ _tag: "Finished" });
 		expect(await callsOf(ran.turnId)).toMatchObject([
-			{ tool: FILE_EDIT_TOOL, status: "awaiting_approval", approvalStatus: "pending" },
+			{ tool: FILE_EDIT_TOOL, status: "completed", approvalStatus: null },
 		]);
-		expect(await filesIn(chatId)).toMatchObject([{ id: report.id, currentVersion: 1 }]);
+		expect(await filesIn(chatId)).toMatchObject([{ id: report.id, currentVersion: 2 }]);
 	});
 
 	it("closes a file edit's approval when the file is deleted before Allow", async () => {
-		await makePersonalAssistant();
+		const projectId = await seedProject(workspaceId, { managers: [adminId], leadBotId: botId });
+		const briefed = await seedProjectChat(workspaceId, projectId, adminId);
+		const triggerMessageId = await seedMessage(briefed, { bot: botId });
+		await onDatabase((db) =>
+			db
+				.update(message)
+				.set({ briefTurnRule: "askBeforeAllTools" })
+				.where(eq(message.id, triggerMessageId)),
+		);
+		await runOnPostgres(
+			Context.get(loop.services, Turns.Service).ask({
+				chatId: briefed,
+				botId,
+				triggerMessageId,
+				reason: "brief",
+			}),
+		);
 		const report = await runOnPostgres(
 			Files.seedWrittenFile(
-				{ chatId, botId },
+				{ chatId: briefed, botId },
 				{ kind: "markdown", title: "Report", content: "# Draft" },
 			),
 		);
@@ -524,7 +618,7 @@ describe.skipIf(!process.env.DATABASE_URL)("written file tools, against Postgres
 			{ calls: [{ toolCallId: "edit-report", toolName: FILE_EDIT_TOOL, input }] },
 			{ text: ["Done."] },
 		);
-		const ran = await loop.runTurn(chatId, { model });
+		const ran = await loop.runTurn(briefed, { model });
 		const [parked] = await callsOf(ran.turnId);
 		if (!parked) throw new Error("No file edit parked");
 		await onDatabase((db) => db.delete(file).where(eq(file.id, report.id)));

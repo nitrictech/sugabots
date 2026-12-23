@@ -566,7 +566,7 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 			expect(await decidedBy(edsBot, toolCallOf(allowed), always, asked)).toBe(a.ed);
 		});
 
-		it("follows a connector tool's access as it stands: Allow runs, Ask waits, Off refuses", async () => {
+		it("follows a connector tool's access as it stands: Allow runs, Ask waits, Deny refuses", async () => {
 			const { a } = world;
 			const edsBot = await as.botFor(a.ed, a.pub.id, a.chat);
 			const connectorId = await seedConnector(a.workspace, a.project, {
@@ -582,7 +582,11 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 				db.select().from(connector).where(eq(connector.id, connectorId)),
 			);
 			if (!installed) throw new Error("No connector");
-			const send = async (name: string, approvalStatus: ToolApprovalStatus | null) => {
+			const send = async (
+				name: string,
+				approvalStatus: ToolApprovalStatus | null,
+				accessAtApproval: "allow" | "ask" | null = "ask",
+			) => {
 				const tool = connectorToolKey(installed.handle, name);
 				const callId = await seedApprovalCall(edsBot, { tool, input });
 				await onDatabase((db) =>
@@ -591,7 +595,7 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 						.set({
 							status: "running",
 							approvalStatus,
-							approvalConnectorAccess: approvalStatus === "allowed" ? "ask" : null,
+							approvalConnectorAccess: approvalStatus === "allowed" ? accessAtApproval : null,
 							decidedById: approvalStatus === "allowed" ? a.ed : null,
 							connectorId,
 							connectorRevision: installed.configurationRevision,
@@ -620,6 +624,9 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 			expect(await send("create", "pending")).toBe("ApprovalNeeded");
 			expect(await send("remove", null)).toBe("ApprovalRefused");
 			expect(await send("create", "allowed")).toBe("ok");
+			// Decisions saved under the old blanket prompts don't cover a tool now set to Ask.
+			expect(await send("create", "allowed", "allow")).toBe("ApprovalNeeded");
+			expect(await send("create", "allowed", null)).toBe("ApprovalNeeded");
 		});
 
 		it("reads a connector tool's access as each call starts, not as it was when the call was recorded", async () => {
@@ -1243,7 +1250,7 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 			expect(await outcome(approvedFor(toolCallOf(allowed)))).toBe("ApprovalNeeded");
 		});
 
-		it("makes a personal bot ask its creator before any change, and before every call of a run from outside", async () => {
+		it("keeps approval requirements for other personal bot operations and external runs", async () => {
 			const { a } = world;
 			const request: Call = { kind: "request" };
 			const personalBots = [
@@ -1280,6 +1287,30 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 				expect(await approved(followUp, request, { ...never, personalBotAsks: false }, input)).toBe(
 					"ApprovalNeeded",
 				);
+			}
+		});
+
+		it("uses connector access ahead of external-run and brief prompts", async () => {
+			const { a } = world;
+			for (const bot of [a.personal, a.pub]) {
+				for (const trigger of ["webhook", "github"] as const) {
+					const { principal } = await as.run(a.workspace, bot.defaultProject, bot.id, trigger);
+					const facts = await runOnPostgres(query((db) => turnFacts(db, principal.turn)));
+					if (!facts) throw new Error("Missing turn facts");
+					for (const briefTurnRule of [null, "askBeforeAllTools"] as const) {
+						for (const [access, need] of [
+							["allow", "nothing"],
+							["ask", "approver"],
+							["off", "refused"],
+						] as const) {
+							expect(
+								approvalNeed({ ...facts, briefTurnRule }, approvalRule("connectors.callTool"), {
+									access,
+								}),
+							).toBe(need);
+						}
+					}
+				}
 			}
 		});
 

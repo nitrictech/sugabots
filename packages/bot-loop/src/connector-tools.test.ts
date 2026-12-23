@@ -1,12 +1,14 @@
 import { ActionForbidden, ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { toolCallPartSchema } from "@sugabots/contracts/messages";
 import {
+	seedAutomation,
 	seedBot,
 	seedConnector,
 	seedMember,
 	seedMessage,
 	seedProject,
 	seedProjectChat,
+	seedRun,
 	seedTurnAnswering,
 	setRole,
 } from "@sugabots/core/authentication/seed.test-support";
@@ -619,47 +621,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
 			},
 		);
 
-		it("closes a Personal Assistant's pending approval and wakes the turn when tool access changes from Allow to Ask", async () => {
-			await onDatabase((db) =>
-				db
-					.update(bot)
-					.set({ assistantOf: adminId, visibility: "personal" })
-					.where(eq(bot.id, botId)),
-			);
-			let access: "allow" | "ask" = "allow";
-			const execute = vi.fn(async () => ({ removed: true }));
-			const { model, requests } = calling(CALL_TOOL, { tool: "wiki__wipe", arguments: {} });
-			const workflow = await loop.runWorkflow(chatId, {
-				model,
-				connectorTools: {
-					...ConnectorCatalog.none,
-					forTurn: (...args) => wiki(access, execute).forTurn(...args),
-				},
-			});
-			await workflow.suspended();
-			const { turnId, parked } = await parkedCallOf(workflow.executionId);
-			expect(parked).toMatchObject({ approvalStatus: "pending", approvalConnectorAccess: "allow" });
-
-			access = "ask";
-			await onDatabase((db) =>
-				db
-					.update(connector)
-					.set({ toolAccess: { wipe: access } })
-					.where(eq(connector.id, connectorId)),
-			);
-			await expect(
-				chatsAs(adminId).decide({ toolCallId: parked.id, decision: "allow_once" }),
-			).rejects.toMatchObject({ _tag: "ToolApprovalConflict", reason: "connectorChanged" });
-			await workflow.completed();
-
-			const error = "This approval was closed because the connector or its tool settings changed.";
-			expect(await callsOf(turnId)).toMatchObject([
-				{ id: parked.id, status: "failed", approvalStatus: "denied", decidedById: null, error },
-			]);
-			expect(JSON.stringify(requests[1]?.continuationMessages)).toContain(error);
-			expect(execute).not.toHaveBeenCalled();
-		});
-
 		it("refuses a demoted asker's Allow for a pending connector write", async () => {
 			await setRole(workspaceId, adminId, "editor");
 			const execute = vi.fn(async () => ({ removed: true }));
@@ -971,103 +932,116 @@ describe.skipIf(!process.env.DATABASE_URL)(
 			expect(JSON.stringify(requests[1]?.continuationMessages)).toContain(error);
 		});
 
-		it("asks the Personal Assistant's member before an allowed connector write", async () => {
-			await onDatabase((db) =>
-				db
-					.update(bot)
-					.set({ assistantOf: adminId, visibility: "personal" })
-					.where(eq(bot.id, botId)),
-			);
+		it.each(
+			(["personal", "public"] as const).flatMap((visibility) =>
+				(["allow", "ask", "off"] as const).map((access) => ({ visibility, access })),
+			),
+		)("uses $access for a $visibility bot's connector writes", async ({ visibility, access }) => {
+			await onDatabase((db) => db.update(bot).set({ visibility }).where(eq(bot.id, botId)));
 			const execute = vi.fn(async () => ({ removed: true }));
-			const { model } = scriptedSteps(
-				{
-					calls: [
-						{
-							toolCallId: "wipe",
-							toolName: CALL_TOOL,
-							input: { tool: "wiki__wipe", arguments: {} },
-						},
-					],
-				},
-				{ text: ["Done."] },
-			);
-			const parked = await loop.runTurn(chatId, {
-				model,
-				connectorTools: wiki("allow", execute),
-			});
-			expect(execute).not.toHaveBeenCalled();
-			const [call] = await callsOf(parked.turnId);
+			const input = { tool: "wiki__wipe", arguments: {} };
+			const { model } = calling(CALL_TOOL, input);
+			const ran = await loop.runTurn(chatId, { model, connectorTools: wiki(access, execute) });
+			const [call] = await callsOf(ran.turnId);
 			if (!call) throw new Error("Connector call was not recorded");
-			expect(call.approvalStatus).toBe("pending");
-			await chatsAs(adminId).decide({ toolCallId: call.id, decision: "allow_once" });
-			const principal = await parked.authentication.authenticate(parked.turnId);
-			await parked.steps.step(parked.run.request, principal, {
-				turnId: parked.turnId,
-				attempt: 0,
-				step: 1,
-			});
-			expect(execute).toHaveBeenCalledOnce();
+			if (access === "allow") {
+				expect(execute).toHaveBeenCalledOnce();
+				expect(call).toMatchObject({ status: "completed", approvalStatus: null });
+			} else if (access === "ask") {
+				expect(execute).not.toHaveBeenCalled();
+				expect(call).toMatchObject({
+					status: "awaiting_approval",
+					approvalStatus: "pending",
+					executionInput: {},
+				});
+				await chatsAs(adminId).decide({ toolCallId: call.id, decision: "allow_once" });
+				await resumeAt(ran, 1);
+				expect(execute).toHaveBeenCalledOnce();
+			} else {
+				expect(execute).not.toHaveBeenCalled();
+				expect(call.status).toBe("failed");
+			}
 		});
 
-		it.each(["ask", "off"] as const)(
-			"rechecks an allowed connector call when its access changes to %s",
-			async (changed) => {
-				await onDatabase((db) =>
-					db
-						.update(bot)
-						.set({ assistantOf: adminId, visibility: "personal" })
-						.where(eq(bot.id, botId)),
+		it.each(
+			(["personal", "public"] as const).flatMap((visibility) =>
+				(["webhook", "github"] as const).flatMap((trigger) =>
+					(["allow", "ask", "off"] as const).map((access) => ({ visibility, trigger, access })),
+				),
+			),
+		)(
+			"discovers then calls a $visibility bot's $access tool in a $trigger run",
+			async ({ visibility, trigger, access }) => {
+				await onDatabase((db) => db.update(bot).set({ visibility }).where(eq(bot.id, botId)));
+				const automationId = await seedAutomation(workspaceId, projectId);
+				const run = await seedRun(workspaceId, automationId, botId, trigger);
+				await runOnPostgres(
+					Context.get(loop.services, Turns.Service).ask({
+						chatId: run.chat,
+						botId,
+						triggerMessageId: run.triggerMessage,
+						reason: "automation",
+					}),
 				);
-				let access: "allow" | "ask" | "off" = "allow";
 				const execute = vi.fn(async () => ({ removed: true }));
-				const { model, requests } = calling(CALL_TOOL, { tool: "wiki__wipe", arguments: {} });
-				const ran = await loop.runTurn(chatId, {
-					model,
-					connectorTools: {
-						...ConnectorCatalog.none,
-						forTurn: (...args) => wiki(access, execute).forTurn(...args),
-					},
+				const input = { tool: "wiki__wipe", arguments: {} };
+				const script = scriptedSteps(
+					{ calls: [{ toolCallId: "search", toolName: "tool_search", input: { query: "wiki" } }] },
+					{ calls: [{ toolCallId: "write", toolName: CALL_TOOL, input }] },
+					{ text: ["Done."] },
+				);
+				const model = Models.fromStream((request) => {
+					if (script.requests.length === 1) {
+						const { value } = Schema.decodeUnknownSync(
+							Schema.Struct({
+								value: Schema.Struct({
+									tools: Schema.Array(
+										Schema.Struct({
+											tool: Schema.String,
+											inputSchema: Schema.Unknown,
+										}),
+									),
+								}),
+							}),
+						)(toolResultFor(request, "search"));
+						if (access === "off") {
+							expect(value.tools).toEqual([]);
+						} else {
+							const discovered = value.tools[0];
+							if (!discovered) throw new Error("No tool discovered");
+							expect(discovered.inputSchema).toMatchObject({ type: "object" });
+							input.tool = discovered.tool;
+						}
+					}
+					return script.model.stream(request);
 				});
-				const [parked] = await callsOf(ran.turnId);
-				if (!parked) throw new Error("No call parked");
-				expect(parked).toMatchObject({
-					approvalStatus: "pending",
-					approvalConnectorAccess: "allow",
+				const ran = await loop.runTurn(run.chat, { model, connectorTools: wiki(access, execute) });
+				const [search, call] = await callsOf(ran.turnId);
+				expect(search).toMatchObject({
+					tool: "tool_search",
+					status: "completed",
+					approvalStatus: null,
 				});
-				await chatsAs(adminId).decide({ toolCallId: parked.id, decision: "allow_once" });
-				access = changed;
-				const reaskingAfter = Date.now();
-				const outcome = await resumeAt(ran, 1);
-				expect(execute).not.toHaveBeenCalled();
-				if (changed === "off") {
-					expect(outcome).toEqual({ _tag: "Finished" });
-					expect(await callsOf(ran.turnId)).toMatchObject([
-						{ error: "The tool wasn't run because the connector or its tool is now off." },
-					]);
-					expect(JSON.stringify(requests[1]?.continuationMessages)).toContain(
-						"its approval no longer applies",
-					);
-					return;
+				if (!call) throw new Error("No connector call recorded");
+				if (access === "allow") {
+					expect(execute).toHaveBeenCalledOnce();
+					expect(call).toMatchObject({ status: "completed", approvalStatus: null });
+					if (visibility === "personal") {
+						expect(script.requests[0]?.system).toContain(
+							"Allow run authorized actions immediately",
+						);
+						expect(script.requests[0]?.system).not.toContain("each change you make waits");
+					}
+				} else if (access === "ask") {
+					expect(execute).not.toHaveBeenCalled();
+					expect(call).toMatchObject({ status: "awaiting_approval", approvalStatus: "pending" });
+					await chatsAs(adminId).decide({ toolCallId: call.id, decision: "allow_once" });
+					await resumeAt(ran, 1);
+					expect(execute).toHaveBeenCalledOnce();
+				} else {
+					expect(execute).not.toHaveBeenCalled();
+					expect(call).toMatchObject({ status: "failed", approvalStatus: null });
 				}
-				const [reparked] = await callsOf(ran.turnId);
-				if (!reparked) throw new Error("No renewed approval");
-				expect(reparked).toMatchObject({
-					id: parked.id,
-					approvalStatus: "pending",
-					approvalConnectorAccess: "ask",
-					decidedById: null,
-				});
-				expect(reparked.approvalId).not.toBe(parked.approvalId);
-				expect(reparked.approvalAskedAt?.getTime()).toBeGreaterThanOrEqual(reaskingAfter);
-				expect(outcome).toEqual({
-					_tag: "Waiting",
-					approvals: [reparked.approvalId],
-					taken: false,
-				});
-				await chatsAs(adminId).decide({ toolCallId: parked.id, decision: "allow_once" });
-				expect(await resumeAt(ran, 1)).toEqual({ _tag: "Finished" });
-				expect(execute).toHaveBeenCalledOnce();
-				expect(await callsOf(ran.turnId)).toMatchObject([{ id: parked.id, status: "completed" }]);
 			},
 		);
 
