@@ -1323,6 +1323,7 @@
 				"DeckHtmlRefused": 400,
 				"FileContentTooLarge": 413,
 				"FileStale": 409,
+				"MessageNotFinished": 409,
 				"ResourceHidden": 404
 			}
 		},

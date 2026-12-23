@@ -609,7 +609,7 @@ export function ImportUpload({ file }: { file: ListedUpload }) {
 				update(id, { type: "success", title: name, description: "Imported", timeout: undefined });
 		} catch (failure) {
 			// Another member already imported it. Open their version.
-			if (isApiFailure(failure) && failure._tag === "Conflict") return close(id);
+			if (isApiFailure(failure) && failure.error?._tag === "FileStale") return close(id);
 			const format = /\.pptx$/i.test(name)
 				? "a PowerPoint presentation"
 				: /\.docx$/i.test(name)

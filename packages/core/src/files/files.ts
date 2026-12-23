@@ -19,7 +19,7 @@ import {
 } from "@sugabots/contracts";
 import { deckFromHtml, htmlOfDeck, readDeckHtml } from "@sugabots/contracts/deck-html";
 import type { ChatFileNotFound } from "@sugabots/contracts/errors/chat-reads";
-import type { FileTooLarge } from "@sugabots/contracts/errors/chats";
+import { type FileTooLarge, MessageNotFinished } from "@sugabots/contracts/errors/chats";
 import {
 	DeckHtmlRefused,
 	FileContentTooLarge,
@@ -141,13 +141,14 @@ export interface Interface {
 		| BotCannotReach
 		| ResourceHidden
 		| FileStale
+		| MessageNotFinished
 		| FileContentTooLarge
 		| DeckHtmlRefused
 	>;
 	readonly rename: <P, F>(
 		edit: CanEditFile<P, F>,
 		title: string,
-	) => Effect.Effect<void, ResourceHidden>;
+	) => Effect.Effect<void, ResourceHidden | ActionForbidden | BotCannotReach>;
 	/**
 	 * All files saved in this project, newest change first.
 	 */
@@ -479,11 +480,13 @@ export const make = Effect.gen(function* () {
 					);
 				}),
 			),
-		rename: ({ reach }, title) =>
+		rename: (edit, title) =>
 			operation(
 				"rename",
-				transaction(
+				commitFileChange(
+					edit,
 					Effect.gen(function* () {
+						const { reach } = edit;
 						const { file: current } = yield* requireFile(reach.file.value, reach.project.id, true);
 						if (current.title === title && !current.titleFollowsContent) return;
 						yield* query((db) =>
@@ -1350,7 +1353,7 @@ const recordImport = (
 				)
 				.returning({ id: file.id }),
 		);
-		if (!saved) return yield* new ResourceHidden({ resource: "file" });
+		if (!saved) return yield* new MessageNotFinished();
 		yield* insertVersion(fileId, number, stored, { memberId });
 		return { receipt: undefined, usedContent: true };
 	});

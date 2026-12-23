@@ -17,6 +17,7 @@ import {
 	chat,
 	file,
 	fileVersion,
+	message,
 	projectBot,
 	projectMember,
 	toolCall,
@@ -606,8 +607,8 @@ describe.skipIf(!process.env.DATABASE_URL)("files, against Postgres", () => {
 				{
 					chatId: by.chatId,
 					messageId: replyId,
-					name: "chart.csv",
-					contentType: "text/csv",
+					name: "chart.md",
+					contentType: "text/markdown",
 					content: new Uint8Array([1]),
 				},
 				(stored) => files.attachToReply(stored),
@@ -616,10 +617,19 @@ describe.skipIf(!process.env.DATABASE_URL)("files, against Postgres", () => {
 
 		const member = asMember(call, editorId);
 		expect(await member.files.listInProject(projectId)).toMatchObject([
-			{ id: chart.id, kind: "upload", title: "chart.csv", createdBy: { name: "Writer" } },
+			{ id: chart.id, kind: "upload", title: "chart.md", createdBy: { name: "Writer" } },
 			{ id: sent.id, kind: "upload", title: "brief.txt", createdBy: { name: "Kim" } },
 			{ id: written.id, kind: "markdown" },
 		]);
+		await onDatabase((db) =>
+			db.update(message).set({ status: "writing" }).where(eq(message.id, replyId)),
+		);
+		await expect(
+			call(await member.principal(), "files.importUpload", {
+				fileId: chart.id,
+				content: "# Chart",
+			}),
+		).rejects.toMatchObject({ _tag: "MessageNotFinished" });
 		await member.files.remove(chart.id);
 		await expect(
 			member.chatFiles.read({ chatId: by.chatId, fileId: chart.id }),

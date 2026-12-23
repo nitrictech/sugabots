@@ -4,6 +4,7 @@ import { ChatFileNotFound } from "../errors/chat-reads.ts";
 import {
 	BotHasNoModel,
 	FileTooLarge,
+	MessageNotFinished,
 	MessageRetryKeyConflict,
 	UnsentAttachmentsNotFound,
 	UploadInterrupted,
@@ -201,6 +202,7 @@ export const filesContracts = {
 			BotCannotReach,
 			ActionForbidden,
 			FileStale,
+			MessageNotFinished,
 			FileContentTooLarge,
 			DeckHtmlRefused,
 		],

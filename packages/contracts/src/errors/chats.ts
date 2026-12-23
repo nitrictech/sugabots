@@ -90,7 +90,7 @@ export class UnsentAttachmentsNotFound
 	}
 }
 
-/** A reaction was added to a reply still being written. */
+/** An action requires a finished message. */
 export class MessageNotFinished
 	extends Schema.TaggedError<MessageNotFinished>()("MessageNotFinished", {})
 	implements DomainError
@@ -98,10 +98,10 @@ export class MessageNotFinished
 	readonly isRetryable = false;
 	override readonly [ErrorReporter.severity] = "Info" as const;
 	override get message() {
-		return "A reaction was added to a message that is not finished";
+		return "The message is not finished";
 	}
 	get userMessage() {
-		return userText`You can react once the message is finished`;
+		return userText`Wait for the message to finish, then try again`;
 	}
 }
 

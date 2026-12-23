@@ -92,6 +92,35 @@ describe("a file opened by its address", () => {
 		expect(document.title).toBe("Sales plan - Suga Workspace");
 	});
 
+	it("lets the owner view and delete a picture after bot deletion without offering edits", async () => {
+		const archived = {
+			...linear,
+			deleted: true,
+			permissions: {
+				...linear.permissions,
+				talk: false,
+				resources: { ...linear.permissions.resources, editFiles: false, deleteFiles: true },
+			},
+		};
+		const original = { name: "Plan.png", size: 123, contentType: "image/png" };
+		const image = {
+			...salesPlan,
+			kind: "upload",
+			title: original.name,
+			original,
+			shownVersion: { ...salesPlan.shownVersion, original },
+		};
+		client.api.bots.list.mockReturnValue(Effect.succeed([archived]));
+		client.api.files.listInProject.mockReturnValue(Effect.succeed([image]));
+		client.api.files.get.mockReturnValue(Effect.succeed(image));
+		mount(`/suga/bots/${linear.handle}/files/${image.id}`);
+
+		await screen.findByRole("button", { name: "Open Plan.png" });
+		fireEvent.click(screen.getByRole("button", { name: "File actions" }));
+		await screen.findByRole("menuitem", { name: "Delete" });
+		expect(screen.queryByRole("menuitem", { name: "Rename file" })).toBeNull();
+	});
+
 	it("reads the saved slides at an earlier version's address without joining the live deck", async () => {
 		const deckAt = (number: number, heading: string): WrittenFile => ({
 			...salesPlan,
