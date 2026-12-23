@@ -99,24 +99,6 @@
 	}
 }
 
-@layer components {
-	.button-base {
-		@apply rounded-lg text-sm [&_svg:not([class*='size-'])]:size-4;
-	}
-}
-
-/* Nova's small size, shared by explicit small buttons and the desktop default. */
-@utility button-sm {
-	@apply h-7 gap-1 px-2.5 text-[0.8rem];
-	@apply has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5;
-	@apply [&_svg:not([class*='size-'])]:size-3.5;
-
-	/* Joined buttons get their corners from ButtonGroup. */
-	&:where(:not([data-slot="button-group"] *)) {
-		@apply rounded-[min(var(--radius-md),12px)];
-	}
-}
-
 /*
  * `focus-ring-within` is for a control made of several elements — the composer
  * is a textarea and buttons inside one bordered box — where the box should
