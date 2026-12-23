@@ -66,14 +66,20 @@ There were also failures without the SDK. In one 32-chat shared workspace, a cli
 
 **Local batching.** In four standalone runs with 32 chats in one workspace, eight members and 160 measured turns each, session RPC counts in order were 2,243 unbatched, 283 batched, 194 batched and 2,243 unbatched. Each still made 2,242 or 2,243 session checks. Completion p95 ranged from 6.63 to 6.81 s. Across eight workspaces in separate 96-turn runs, the RPC count went from 1,302 to 550. This reduces directory calls but supplies little evidence of a local latency gain. The hosted tests used the normal unbatched implementation.
 
+### Retest after the connector changes
+
+Staging was updated in place to `95c8d62ed`, including the connector changes from `main` and deferred loading of Better Auth. The two existing test chats retained the same message ids, statuses and contents across the version 5 to 6 SQLite upgrade. The smoke test passed again. An independent standalone test used a disposable version 5 schema fixture, reopened the directory and workspace, read the original messages with the existing session and completed a new turn.
+
+The 32-chat SDK tests ran again in reverse order, with the same eight members, three rounds, sign-in burst and forced disconnect. Across eight workspaces, first text p95 was **1.16 s** and completion p95 was **3.62 s**. In one workspace those values were **11.45 s** and **13.73 s**. All 192 turns finished. The shared workspace had four reconnects including the deliberate one. The separate workspaces had only the deliberate reconnect. Each resumed with a cursor. These timings reproduce the effect of concentrating activity in one workspace. They do not isolate the cause or measure the change in startup cost.
+
 ### Measuring hosted usage
 
 Use a closed UTC time range. Allow for reporting delay. The [usage command](../scripts/staging/usage.mjs) uses Wrangler's current login and [Cloudflare analytics](https://developers.cloudflare.com/durable-objects/observability/metrics-and-analytics/) to read the two staging namespaces. Adaptive counts can vary between queries. Client disconnects include deliberate teardown.
 
 ```sh
-node scripts/staging/usage.mjs "$STAGE_SUBDOMAIN" 2026-12-23T01:17:00Z 2026-12-23T01:28:00Z
+node scripts/staging/usage.mjs "$STAGE_SUBDOMAIN" 2026-12-23T01:17:00Z 2026-12-23T01:44:00Z
 ```
 
-That initial interval included setup, warm-up, successful and failed tests. It preceded the larger SDK runs. We observed about 10,200 directory and 5,000 workspace requests, 86 GB-s, 1.26 million rows read and 66,800 written. Cloudflare reported no CPU or memory limit violations or fatal runtime errors for those objects in that interval. Applying [published Durable Object rates](https://developers.cloudflare.com/durable-objects/platform/pricing/) linearly gives roughly **US$0.07** for these four usage dimensions, mostly writes. This is a comparison of resource use. The invoice depends on account-wide allowances, rounding, plan charges, storage, Workers and R2. External services cost extra.
+This 27-minute interval included the original hosted measurements above, setup, warm-up, smoke tests and failed runs. We observed about 34,200 directory and 16,800 workspace requests, 254 GB-s, 3.41 million rows read and 219,000 written. Cloudflare reported no CPU or memory limit violations or fatal runtime errors for those objects in that interval. Applying [published Durable Object rates](https://developers.cloudflare.com/durable-objects/platform/pricing/) linearly gives roughly **US$0.23** for these four usage dimensions, mostly writes. This is a comparison of resource use. The invoice depends on account-wide allowances, rounding, plan charges, storage, Workers and R2. External services cost extra.
 
 Before increasing the member count, profile time spent waiting for the first text inside a busy workspace, including model dispatch, directory round trips and event delivery. Repeat across placements and with longer histories. Test more distinct accounts, sustained activity, sign-in bursts and reconnects from multiple regions before deciding whether to split the directory or a workspace.
