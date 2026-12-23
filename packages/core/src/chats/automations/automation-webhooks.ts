@@ -9,14 +9,19 @@ import {
 	type AutomationTriggerRejected,
 	WebhookRefused,
 } from "@sugabots/contracts/errors/automations";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { DateTime, Effect } from "effect";
 import { type Database, query, transaction } from "../../database/database.ts";
 import { automation, automationTrigger } from "../../database/schema.ts";
 import type { CallsWebhook } from "../../proofs/calls-webhook.ts";
 import { makeAcceptTrigger } from "./acceptance.ts";
 import { lockTriggers } from "./automation.ts";
-import { type Delivery, deliveryIdOf, slackChallengeOf } from "./webhook-auth.ts";
+import {
+	authenticationVersion,
+	type Delivery,
+	deliveryIdOf,
+	slackChallengeOf,
+} from "./webhook-auth.ts";
 import { meetsFilter } from "./webhook-filter.ts";
 
 /**
@@ -56,25 +61,33 @@ export const makeAcceptWebhook = Effect.gen(function* () {
 			return yield* transaction(
 				Effect.gen(function* () {
 					yield* lockTriggers(calls.automation);
-					// A rotation can commit while an authenticated delivery waits for the lock.
-					// Only accept the trigger row version the authenticator checked.
 					const [row] = yield* query((db) =>
 						db
-							.select({ settings: automationTrigger.settings })
+							.select({
+								settings: automationTrigger.settings,
+								secret: automationTrigger.secretEncrypted,
+								legacyBearerSecretDigest: automationTrigger.legacyBearerSecretDigest,
+							})
 							.from(automationTrigger)
 							.innerJoin(automation, eq(automation.id, automationTrigger.automationId))
 							.where(
 								and(
 									eq(automationTrigger.id, triggerId),
-									sql`${automationTrigger}.xmin::text = ${calls.triggerVersion}`,
 									eq(automation.state, "enabled"),
 									isNull(automation.pauseAfterFailuresPendingAt),
 									isNull(automation.deletedAt),
 								),
 							),
 					);
-					const current = row?.settings;
-					if (current?.kind !== "webhook") return yield* new WebhookRefused();
+					if (row?.settings.kind !== "webhook") return yield* new WebhookRefused();
+					const current = row.settings;
+					// A rotation may commit while the call waits for the lock.
+					// Apply the latest filter and delivery ID settings if authentication is unchanged.
+					if (
+						authenticationVersion(current.auth, row.secret, row.legacyBearerSecretDigest) !==
+						calls.authenticationVersion
+					)
+						return yield* new WebhookRefused();
 					const challenge = slackChallengeOf(current.auth, delivery.payload);
 					if (challenge !== undefined) return { kind: "challenge" as const, challenge };
 					if (!meetsFilter(current.filter, delivery.payload)) return { kind: "ignored" as const };

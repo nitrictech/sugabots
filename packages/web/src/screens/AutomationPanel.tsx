@@ -319,7 +319,7 @@ export function AutomationPanel({
 									key={section}
 									section={section}
 									triggers={automation.triggers.map((trigger) => ({ key: trigger.id, trigger }))}
-									editable={mayManage}
+									editable={mayManage && !actions.create.isPending}
 									onOpen={(triggerId) => setDialog({ kind: "trigger", triggerId })}
 									onAdd={() => setDialog({ kind: "new_trigger", section })}
 								/>

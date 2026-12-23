@@ -1719,14 +1719,15 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 			const webhooks = await upgraded.run(
 				Effect.provide(WebhookAuthentication.Service, WebhookAuthentication.layer),
 			);
-			const deliver = async (authorization?: string) => {
+			const authenticate = async (authorization?: string) => {
 				const headers: Record<string, string> = authorization ? { authorization } : {};
 				const payload = {};
 				const principal = await upgraded.run(
 					webhooks.trigger(triggerId, { headers, payload, body: new TextEncoder().encode("{}") }),
 				);
-				return call(principal, "automations.webhook", { triggerId, headers, payload });
+				return () => call(principal, "automations.webhook", { triggerId, headers, payload });
 			};
+			const deliver = async (authorization?: string) => (await authenticate(authorization))();
 			const [stored] = await upgraded.rows<{
 				state: string;
 				project_id: string;
@@ -1748,11 +1749,15 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 
 			const member = await upgraded.signIn(legacy.members.sam);
 			const address = { projectId: stored.project_id, automationId, triggerId };
-			await call(member, "automations.updateTrigger", {
+			const inFlight = await authenticate(`Bearer ${secret}`);
+			const edited = await call(member, "automations.updateTrigger", {
 				...address,
 				trigger: { kind: "webhook", filter: [] },
 			});
-			await expect(deliver(`Bearer ${secret}`)).resolves.toEqual(accepted);
+			expect(edited.automation.triggers.find(({ id }) => id === triggerId)).toMatchObject({
+				secretStatus: "legacy",
+			});
+			await expect(inFlight()).resolves.toEqual(accepted);
 			const replacement = await call(member, "automations.rotateSecret", address);
 			expect(replacement.secret).toEqual(expect.any(String));
 			await expect(deliver(`Bearer ${secret}`)).rejects.toBeInstanceOf(WebhookRefused);

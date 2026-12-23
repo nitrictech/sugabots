@@ -157,7 +157,7 @@ class AutomationRun extends Authenticated<"AutomationRun"> {
 export type WebhookSource =
 	| {
 			readonly kind: "trigger";
-			readonly triggerVersion: string;
+			readonly authenticationVersion: string;
 			readonly trigger: string;
 			readonly automation: string;
 			readonly project: string;

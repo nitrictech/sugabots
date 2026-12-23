@@ -12,7 +12,7 @@ import { defineProof, type Named, type Proof } from "./proof.ts";
 export interface CallsWebhook<P, T> extends Proof<"CallsWebhook", [P, T]> {
 	readonly principal: Named<P, Principal>;
 	readonly trigger: Named<T, string>;
-	readonly triggerVersion: string;
+	readonly authenticationVersion: string;
 	/** T's workspace, project and automation, which services take from here. */
 	readonly workspace: string;
 	readonly project: string;
@@ -37,7 +37,7 @@ export const proveCallsWebhook = <P, T>(
 	const proof: CallsWebhook<P, T> = CallsWebhookProof.prove([principal, triggerId], {
 		principal,
 		trigger: triggerId,
-		triggerVersion: source.triggerVersion,
+		authenticationVersion: source.authenticationVersion,
 		workspace: acting.workspace,
 		project: source.project,
 		automation: source.automation,

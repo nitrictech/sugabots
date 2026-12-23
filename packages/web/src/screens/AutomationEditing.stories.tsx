@@ -554,7 +554,7 @@ export const Webhook = meta.story({
 		).toBeInTheDocument();
 		await expect(dialog.getByLabelText("Header")).toHaveValue("X-Signature");
 		await expect(dialog.queryByLabelText("Signing secret")).toBeNull();
-		await expect(dialog.getByText("Secret saved")).toBeVisible();
+		await waitFor(() => expect(dialog.getByText("Secret saved")).toBeVisible());
 	},
 });
 
