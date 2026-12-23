@@ -31,6 +31,7 @@ import { Row } from "@/ui/primitives/layout.tsx";
 import {
 	Select,
 	SelectContent,
+	SelectGroup,
 	SelectItem,
 	SelectTrigger,
 	SelectValue,
@@ -265,11 +266,13 @@ function TimeSelect({
 				<SelectValue />
 			</SelectTrigger>
 			<SelectContent alignItemWithTrigger={false} align="start" className="max-h-popover">
-				{options.map((option) => (
-					<SelectItem key={option} value={option} disabled={taken.includes(option)}>
-						{formatTime(option)}
-					</SelectItem>
-				))}
+				<SelectGroup>
+					{options.map((option) => (
+						<SelectItem key={option} value={option} disabled={taken.includes(option)}>
+							{formatTime(option)}
+						</SelectItem>
+					))}
+				</SelectGroup>
 			</SelectContent>
 		</Select>
 	);
