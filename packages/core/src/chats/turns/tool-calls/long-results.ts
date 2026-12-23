@@ -2,7 +2,7 @@ import { READ_CHAT_FILE_TOOL } from "@sugabots/contracts/operations/chat-reads";
 import { Effect, Stream } from "effect";
 import type { BlobStore } from "../../../blob-store/blob-store.ts";
 import type { ChatFileStore, FileDescription } from "../../../files/chat-file-store.ts";
-import { splitLines } from "../../chats/read-lines.ts";
+import { splitLines } from "../../chats/read-chat-file-content.ts";
 import { hasImages } from "../../tools/images.ts";
 import type { FenceRefusal } from "../fence.ts";
 

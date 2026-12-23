@@ -26,7 +26,8 @@ import type { ReachesProject } from "../../proofs/reaches-project.ts";
 import type { SignedInUser } from "../../proofs/signed-in-user.ts";
 import { modelAcceptsImages } from "../../providers/model-providers/model-provider-reads.ts";
 import { processLayer, Tier } from "../../tiers.ts";
-import { makeChatFileReader } from "./read-chat-file-content.ts";
+import { makeDocumentReader } from "./document-text.ts";
+import { readChatFileContent } from "./read-chat-file-content.ts";
 
 /** Members upload privately to a project. A file becomes readable through its chat on send. */
 export interface Interface {
@@ -69,7 +70,7 @@ export class Service extends Context.Service<Service, Interface>()("@sugabots/co
 export const make = Effect.gen(function* () {
 	const operation = yield* serviceOperations<Interface>("ChatFiles");
 	const files = yield* ChatFileStore.Service;
-	const readChatFileContent = yield* makeChatFileReader;
+	const readDocument = yield* makeDocumentReader;
 
 	return Service.of({
 		upload: (isMember, project, { name, type, stream }) =>
@@ -109,6 +110,7 @@ export const make = Effect.gen(function* () {
 			operation(
 				"readForTurn",
 				readChatFileContent(
+					readDocument,
 					files.read({ chatId: reach.chat, fileId: reach.file.value }),
 					approved.input,
 					Effect.gen(function* () {

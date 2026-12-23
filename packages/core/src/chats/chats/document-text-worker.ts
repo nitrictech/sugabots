@@ -1,18 +1,10 @@
 import { createRequire } from "node:module";
 import type JSZip from "jszip";
 import type { DOMParser } from "linkedom/worker";
-import type { Extraction, ExtractionRequest } from "./document-text.ts";
+import type { DocumentFormat, DocumentText } from "./document-text.ts";
 
 const MAX_PDF_PAGES = 1_000;
 const MAX_WORD_XML_BYTES = 16 * 1024 * 1024;
-const tooMuchText = {
-	refused: "This document has too much text to read. Upload just the section you need.",
-};
-
-// A PDF font can map a glyph to NUL, which PostgreSQL refuses in a stored tool result.
-function documentText(text: string) {
-	return text.replaceAll("\0", "").toWellFormed().trim();
-}
 
 // Page text omits interactive answers. PDF.js exposes visibility and password flags
 // on the original widgets, which unpdf's simplified form fields discard.
@@ -38,56 +30,35 @@ function pdfAnswers(fields: Map<string, object[]> | null) {
 	return answers;
 }
 
-async function pdfText({ bytes, maxCharacters }: ExtractionRequest): Promise<Extraction> {
-	const { extractText, getDocumentProxy, getResolvedPDFJS } = await import("unpdf");
-	await getResolvedPDFJS();
-	try {
-		const pdf = await getDocumentProxy(bytes, { verbosity: 0 });
-		if (pdf.numPages > MAX_PDF_PAGES) {
-			return {
-				refused: `This PDF has more than ${MAX_PDF_PAGES} pages. Upload just the pages you need.`,
-			};
-		}
-		const answers = await pdf
-			.getFieldObjects()
-			.then(pdfAnswers)
-			.catch(() => undefined);
-		const pages: string[] = [];
-		const missing: number[] = [];
-		let characters = 0;
-		for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber++) {
-			const { text } = await extractText(pdf, { pages: [pageNumber], mergePages: true });
-			const page = documentText([text, ...(answers?.get(pageNumber) ?? [])].join("\n"));
-			if (!page) {
-				missing.push(pageNumber);
-				continue;
-			}
-			characters += page.length + (pages.length ? 1 : 0);
-			if (characters > maxCharacters) return tooMuchText;
-			pages.push(page);
-		}
-		if (!pages.length) {
-			return {
-				refused:
-					"Couldn't read any text in this PDF. It may be a scan or use an unsupported font. Ask the member to upload a searchable copy or paste the text.",
-			};
-		}
-		const text = pages.join("\n");
-		const warnings = [];
-		if (!answers) warnings.push("Couldn't read this PDF's form fields.");
-		if (missing.length) {
-			const location = missing.length === 1 ? `page ${missing[0]}` : `pages ${missing.join(", ")}`;
-			warnings.push(`Couldn't read text on ${location}. Ask for a searchable copy if needed.`);
-		}
-		return warnings.length ? { text, warning: warnings.join(" ") } : { text };
-	} catch (error) {
-		if (error instanceof Error && error.name === "PasswordException") {
-			return { refused: "This PDF needs a password. Ask for an unlocked copy." };
-		}
+async function pdfText(bytes: Uint8Array): Promise<DocumentText> {
+	const { extractText, getDocumentProxy } = await import("unpdf");
+	const pdf = await getDocumentProxy(bytes, { verbosity: 0 });
+	if (pdf.numPages > MAX_PDF_PAGES) {
 		return {
-			refused: "Couldn't read this PDF. Ask the member to upload a fresh copy or paste the text.",
+			refused: `This PDF has more than ${MAX_PDF_PAGES} pages. Upload just the pages you need.`,
 		};
 	}
+	const answers = await pdf
+		.getFieldObjects()
+		.then(pdfAnswers)
+		.catch(() => undefined);
+	const { text } = await extractText(pdf);
+	const pages = text.map((page, index) =>
+		[page, ...(answers?.get(index + 1) ?? [])].join("\n").trim(),
+	);
+	const unread = pages.flatMap((page, index) => (page ? [] : [index + 1]));
+	const warnings = [
+		...(answers ? [] : ["Couldn't read this PDF's form fields."]),
+		...(unread.length
+			? [
+					`Couldn't read text on these pages: ${unread.join(", ")}. Ask for a searchable copy if needed.`,
+				]
+			: []),
+	];
+	return {
+		text: pages.filter(Boolean).join("\n"),
+		...(warnings.length && { warning: warnings.join(" ") }),
+	};
 }
 
 function wordFlagIsOn(value: string | null) {
@@ -121,8 +92,9 @@ function hiddenWordStyles(xml: string, parser: DOMParser) {
 // Mammoth ignores simple fields and includes runs Word hides. Keep the displayed
 // result of a field without evaluating instructions from the document.
 function visibleWordContent(xml: string, parser: DOMParser, hiddenStyles: ReadonlySet<string>) {
-	if (!hiddenStyles.size && !xml.includes("vanish") && !xml.includes("fldSimple")) return xml;
-	const document = parser.parseFromString(xml, "text/xml");
+	const shown = xml.replace(/<\/?w:fldSimple\b[^>]*>/g, "");
+	if (!hiddenStyles.size && !shown.includes("vanish")) return shown;
+	const document = parser.parseFromString(shown, "text/xml");
 	for (const run of document.getElementsByTagName("w:r")) {
 		const flag = run.querySelector(":scope > w\\:rPr > w\\:vanish");
 		if (flag) {
@@ -138,100 +110,102 @@ function visibleWordContent(xml: string, parser: DOMParser, hiddenStyles: Readon
 			run.remove();
 		}
 	}
-	for (const field of document.getElementsByTagName("w:fldSimple")) {
-		field.replaceWith(...field.childNodes);
-	}
 	return document.toString();
 }
 
-// Count actual decompressed bytes, even when a ZIP's size metadata is wrong.
-// Only XML and relationships go to Mammoth. No image or linked file is opened.
-async function boundedWordPackage(zip: JSZip, parser: DOMParser) {
-	let size = 0;
-	for (const part of Object.values(zip.files)) {
-		if (part.dir) continue;
-		if (!/\.(xml|rels)$/i.test(part.name)) {
-			zip.remove(part.name);
-			continue;
-		}
-		const chunks: Uint8Array[] = [];
-		for await (const data of part.nodeStream()) {
-			const chunk = typeof data === "string" ? Buffer.from(data) : data;
-			size += chunk.byteLength;
-			if (size > MAX_WORD_XML_BYTES) return undefined;
-			chunks.push(chunk);
-		}
-		zip.file(part.name, Buffer.concat(chunks));
+async function wordText(bytes: Uint8Array): Promise<DocumentText> {
+	// The self-contained browser builds need no access to other packages.
+	const require = createRequire(import.meta.url);
+	const zipReader: typeof JSZip = require("jszip/dist/jszip.min.js");
+	const mammoth: typeof import("mammoth") = require("mammoth/mammoth.browser.js");
+	const { DOMParser, parseHTML } = await import("linkedom/worker");
+	const zip = await zipReader.loadAsync(bytes);
+	// Images and other media are never read, so never decompress them.
+	for (const { name } of zip.filter((name, part) => !part.dir && !/\.(xml|rels)$/i.test(name))) {
+		zip.remove(name);
 	}
+	// Count what actually decompresses: a ZIP's own sizes can be wrong.
+	let size = 0;
+	for (const part of zip.file(/./)) {
+		for await (const chunk of part.nodeStream()) {
+			size += chunk.length;
+			if (size > MAX_WORD_XML_BYTES) {
+				return { refused: "This Word document is too large to read. Upload a smaller section." };
+			}
+		}
+	}
+	const parser = new DOMParser();
 	const styles = await zip.file("word/styles.xml")?.async("string");
 	const hiddenStyles = hiddenWordStyles(styles ?? "", parser);
 	for (const part of zip.file(/^word\/(document|footnotes|endnotes)\.xml$/)) {
 		const xml = await part.async("string");
 		zip.file(part.name, visibleWordContent(xml, parser, hiddenStyles));
 	}
-	return zip.generateAsync({ type: "arraybuffer", compression: "STORE" });
+	const { value, messages } = await mammoth.convertToHtml(
+		{ arrayBuffer: await zip.generateAsync({ type: "arraybuffer" }) },
+		{
+			styleMap: ["br[type='page'] => br", "br[type='column'] => br"],
+			includeEmbeddedStyleMap: false,
+			externalFileAccess: false,
+			convertImage: mammoth.images.imgElement(async () => ({ src: "" })),
+		},
+	);
+	const { document } = parseHTML(`<html><body>${value}</body></html>`);
+	// A search for a row label should also return the amount in its neighboring cell.
+	for (const row of document.querySelectorAll("tr")) {
+		const paragraph = document.createElement("p");
+		paragraph.textContent = [...row.children].map((cell) => cell.innerText).join(" | ");
+		row.replaceWith(paragraph);
+	}
+	const omitted = [
+		...(zip.file(/^word\/(header|footer)\d*\.xml$/i).length ? ["headers and footers"] : []),
+		...(messages.some(({ message }) => /ignored/i.test(message)) ? ["unsupported content"] : []),
+	];
+	return {
+		text: document.body.innerText.trim(),
+		...(omitted.length && {
+			warning: `The text leaves out the document's ${omitted.join(" and ")}. Ask for a PDF if it looks incomplete.`,
+		}),
+	};
 }
 
-async function wordText({ bytes, maxCharacters }: ExtractionRequest): Promise<Extraction> {
-	// The self-contained browser builds need no access to other packages or linked files.
-	const require = createRequire(import.meta.url);
-	const zipReader: typeof JSZip = require("jszip/dist/jszip.min.js");
-	const mammoth: typeof import("mammoth") = require("mammoth/mammoth.browser.js");
-	const { DOMParser, parseHTML } = await import("linkedom/worker");
+// A Word paragraph can be longer than the most of a line a read shows, so give each
+// passage a line. Matching whole code points keeps an emoji, two characters long, together.
+function withoutLongLines(text: string) {
+	return text
+		.split("\n")
+		.flatMap((line) =>
+			line.length > 2_000 ? (line.match(/.{1,999}(?: |$)|.{1,999}/gsu) ?? []) : [line],
+		)
+		.join("\n");
+}
+
+async function read(format: DocumentFormat, bytes: Uint8Array): Promise<DocumentText> {
 	try {
-		const zip = await zipReader.loadAsync(bytes);
-		const arrayBuffer = await boundedWordPackage(zip, new DOMParser());
-		if (!arrayBuffer)
-			return {
-				refused: "This Word document expands beyond the reading limit. Upload a smaller section.",
-			};
-		const { value, messages } = await mammoth.convertToHtml(
-			{ arrayBuffer },
-			{
-				styleMap: ["br[type='page'] => br", "br[type='column'] => br"],
-				includeEmbeddedStyleMap: false,
-				externalFileAccess: false,
-				convertImage: mammoth.images.imgElement(async () => ({ src: "" })),
-			},
-		);
-		const { document } = parseHTML(`<html><body>${value}</body></html>`);
-		// A search for a row label should also return the amount in its neighboring cell.
-		for (const row of document.querySelectorAll("tr")) {
-			const paragraph = document.createElement("p");
-			paragraph.textContent = [...row.children].map((cell) => cell.innerText).join(" | ");
-			row.replaceWith(paragraph);
-		}
-		const text = documentText(document.body.innerText);
-		if (text.length > maxCharacters) return tooMuchText;
-		if (!text)
+		const result = await { pdf: pdfText, docx: wordText }[format](bytes);
+		if ("refused" in result) return result;
+		if (!result.text) {
 			return {
 				refused:
-					"Couldn't read text in this Word document. Ask the member to paste the text or upload a copy with selectable text.",
+					"Couldn't find any text in this document. It may be a scan. Ask the member to upload a searchable copy or paste the text.",
 			};
-		const warnings = [];
-		if (zip.file(/^word\/(header|footer)\d*\.xml$/i).length) {
-			warnings.push("Headers and footers aren't included in the Word document text.");
 		}
-		if (
-			messages.some(
-				({ type, message }) =>
-					type === "error" || /ignored|unsupported|could not find/i.test(message),
-			)
-		) {
-			warnings.push(
-				"Some unsupported Word content was omitted. Ask for a PDF if the text looks incomplete.",
-			);
-		}
-		return warnings.length ? { text, warning: warnings.join(" ") } : { text };
-	} catch {
+		// A PDF font can map a glyph to NUL, which PostgreSQL refuses in a stored tool result.
+		const text = withoutLongLines(result.text.replaceAll("\0", "").toWellFormed());
+		return { ...result, text };
+	} catch (error) {
 		return {
 			refused:
-				"Couldn't read this Word document. Ask the member to upload a fresh copy or paste the text.",
+				error instanceof Error && error.name === "PasswordException"
+					? "This PDF needs a password. Ask for an unlocked copy."
+					: "Couldn't read this document. Ask the member to upload a fresh copy or paste the text.",
 		};
 	}
 }
 
-process.once("message", async (request: ExtractionRequest) => {
-	const extract = { pdf: pdfText, docx: wordText }[request.format];
-	process.send?.(await extract(request));
-});
+process.once(
+	"message",
+	async ({ format, bytes }: { format: DocumentFormat; bytes: Uint8Array }) => {
+		process.send?.(await read(format, bytes));
+	},
+);

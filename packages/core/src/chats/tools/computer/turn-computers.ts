@@ -159,7 +159,7 @@ const MAX_READ_BYTES = MAX_READ_CHARACTERS * 4;
 const IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "gif", "webp"]);
 
 const NO_COMPUTER_NOTE =
-	"You have no computer in this turn, so calls to the computer tools are refused. Read attachments directly with read_chat_file. For attachments, suggest enabling computer use only if the member explicitly asks to use a computer.";
+	"You have no computer in this turn, so calls to the computer tools are refused. Read attachments, including PDF and Word documents, with read_chat_file. If the chat needs one, say so: someone who manages this project's computer can turn on your computer use.";
 
 export const make = Effect.gen(function* () {
 	const providers = yield* ComputerProviderStore.Service;

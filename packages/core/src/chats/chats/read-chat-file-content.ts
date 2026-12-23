@@ -1,215 +1,208 @@
-import type { TextDecodeOptions } from "node:util";
-import { MAX_ATTACHMENT_BYTES, mediaTypeEssence } from "@sugabots/contracts";
-import type { OutputOf } from "@sugabots/contracts/operations";
-import { Clock, Effect, Equal, Hash, RcMap, Semaphore, Sink, Stream } from "effect";
+import { mediaTypeEssence } from "@sugabots/contracts";
+import type { InputOf, OutputOf } from "@sugabots/contracts/operations";
+import { CHAT_FILE_READ_DEFAULT_LINES } from "@sugabots/contracts/operations/chat-reads";
+import { Clock, Effect, Sink, Stream } from "effect";
 import type { BlobStore } from "../../blob-store/blob-store.ts";
 import type { ChatFileStore } from "../../files/chat-file-store.ts";
 import { MAX_IMAGE_BYTES, shownImageType } from "../tools/images.ts";
 import { unreadableFileRefusal } from "../tools/unreadable-file.ts";
-import { type DocumentFormat, type DocumentText, extractDocumentText } from "./document-text.ts";
-import { documentLines, type LineRequest, readLines, splitLines } from "./read-lines.ts";
+import type { DocumentFormat, DocumentReader } from "./document-text.ts";
+
+const MAX_LINE_CHARACTERS = 2_000;
+
+export const MAX_READ_CHARACTERS = 40_000;
+
+const DOCUMENT_TIMEOUT_MILLISECONDS = 15_000;
+const WORD_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
 type ReadChatFileResult = OutputOf<"chats.readChatFile">;
-type ReadFailure = ChatFileStore.FileNotFound | BlobStore.Failure;
 
-const MAX_CONCURRENT_EXTRACTIONS = 2;
-const MAX_DOCUMENT_LOADS = 4;
-const MAX_CACHED_DOCUMENTS = 4;
-const REUSE_DOCUMENT_MILLISECONDS = 2 * 60 * 1_000;
-const DOCUMENT_TIMEOUT_MILLISECONDS = 15_000;
-
-// Each access check supplies a fresh stream for the same immutable file.
-// Share its open stream only while callers are reading that file.
-class FileRead implements Equal.Equal {
-	readonly file: ChatFileStore.StoredFile;
-	constructor(file: ChatFileStore.StoredFile) {
-		this.file = file;
-	}
-
-	[Hash.symbol]() {
-		return Hash.string(this.file.id);
-	}
-
-	[Equal.symbol](other: Equal.Equal): boolean {
-		return other instanceof FileRead && other.file.id === this.file.id;
-	}
-}
-
-export const makeChatFileReader = Effect.gen(function* () {
-	const parsers = yield* Semaphore.make(MAX_CONCURRENT_EXTRACTIONS);
-	const loading = yield* Semaphore.make(MAX_DOCUMENT_LOADS);
-	const documents = new Map<string, { document: DocumentText; expiresAtMilliseconds: number }>();
-
-	const load = ({ file }: FileRead) =>
-		Effect.gen(function* () {
-			const deadline = (yield* Clock.currentTimeMillis) + DOCUMENT_TIMEOUT_MILLISECONDS;
-			const type = mediaTypeEssence(file.contentType);
-			const header = Stream.peel(file.stream, fileHeader);
-			// Known text and images keep their normal streaming behavior even if the first bytes are slow.
-			const [start, rest] = yield* isText(type) || type.startsWith("image/")
-				? header
-				: header.pipe(Effect.timeout(DOCUMENT_TIMEOUT_MILLISECONDS));
-			const bytes = Effect.map(Stream.runCollect(rest), (chunks) =>
-				Buffer.concat([start, ...chunks]),
-			);
-			// The model's image capability and line request belong to each caller.
-			const imageType = shownImageType(start);
-			if (imageType) return { imageType, bytes: yield* Effect.cached(bytes) };
-
-			const format = documentSignature(file.name, start) ?? declaredDocument(file.contentType);
-			if (!format) return { start, bytes: yield* Effect.cached(bytes) };
-			if (file.size > MAX_ATTACHMENT_BYTES) {
-				return { refused: "This document is too large to read. Upload a smaller section." };
+export const readChatFileContent = <R>(
+	readDocument: DocumentReader,
+	open: Effect.Effect<ChatFileStore.StoredFile, ChatFileStore.FileNotFound | BlobStore.Failure>,
+	{ offset, limit, pattern }: Omit<InputOf<"chats.readChatFile">, "file" | "chat">,
+	acceptsImages: Effect.Effect<boolean, never, R>,
+): Effect.Effect<ReadChatFileResult, ChatFileStore.FileNotFound, R> =>
+	Effect.gen(function* () {
+		const found = yield* open;
+		const notText = {
+			refused: `The file is ${found.contentType}, not text, so it has no lines to read.`,
+		};
+		// The file's start says what it is, so one that is neither text nor
+		// an image is refused without reading the rest of it.
+		// A document's deadline covers these first bytes too, but text and images have none.
+		const deadline = (yield* Clock.currentTimeMillis) + DOCUMENT_TIMEOUT_MILLISECONDS;
+		const firstBytes = Stream.run(found.stream, fileStart);
+		const start = yield* declaredText(found.contentType) || found.contentType.startsWith("image/")
+			? firstBytes
+			: firstBytes.pipe(Effect.timeout(DOCUMENT_TIMEOUT_MILLISECONDS));
+		const wholeFile = Effect.flatMap(open, ({ stream }) => collect(stream));
+		const imageType = shownImageType(start);
+		if (imageType !== undefined) {
+			if (!(yield* acceptsImages)) {
+				return { refused: "The file is an image, and you can't be shown images." };
 			}
-			// Bound both the downloads waiting for a parser and the parsers themselves.
-			const remaining = deadline - (yield* Clock.currentTimeMillis);
-			const result = yield* bytes.pipe(
-				Effect.flatMap((content) => parsers.withPermit(extractDocumentText(format, content))),
-				loading.withPermit,
-				Effect.timeout(Math.max(0, remaining)),
-			);
-			if ("refused" in result) return result;
-
-			const now = yield* Clock.currentTimeMillis;
-			if (documents.size >= MAX_CACHED_DOCUMENTS) {
-				const oldest = documents.keys().next();
-				if (!oldest.done) documents.delete(oldest.value);
+			if (found.size > MAX_IMAGE_BYTES) {
+				return {
+					refused: `The image is ${found.size} bytes, larger than the ${MAX_IMAGE_BYTES} that can be shown.`,
+				};
 			}
-			documents.set(file.id, {
-				document: result,
-				expiresAtMilliseconds: now + REUSE_DOCUMENT_MILLISECONDS,
+			return {
+				text: `The image ${found.name ?? found.id}.`,
+				images: [{ data: (yield* wholeFile).toString("base64"), mediaType: imageType }],
+			};
+		}
+		const format = declaredFormat(found.contentType) ?? startingFormat(found.name, start);
+		if (format) {
+			const document = yield* readDocument({ id: found.id, format, bytes: wholeFile, deadline });
+			if ("refused" in document) return document;
+			const result = readLines(document.text, {
+				offset: offset ?? 1,
+				limit: limit ?? CHAT_FILE_READ_DEFAULT_LINES,
+				pattern,
 			});
-			return { document: result };
+			return document.warning && "lines" in result
+				? { ...result, warning: document.warning }
+				: result;
+		}
+		if (declaredText(found.contentType)) {
+			// PostgreSQL rejects NUL characters in stored tool results.
+			const text = new TextDecoder().decode(yield* wholeFile).replaceAll("\0", "");
+			return readLines(text, {
+				offset: offset ?? 1,
+				limit: limit ?? CHAT_FILE_READ_DEFAULT_LINES,
+				pattern,
+			});
+		}
+		if (!startsAsText(start)) return notText;
+		const text = strictText(yield* wholeFile);
+		if (text === undefined) return notText;
+		return readLines(text, {
+			offset: offset ?? 1,
+			limit: limit ?? CHAT_FILE_READ_DEFAULT_LINES,
+			pattern,
 		});
+	}).pipe(
+		Effect.scoped,
+		Effect.catchTags({
+			TimeoutError: () =>
+				Effect.succeed({ refused: "Reading the document took too long. Try again shortly." }),
+			BlobStoreUnavailable: (error) =>
+				Effect.map(unreadableFileRefusal(error), (refused) => ({ refused })),
+			BlobStoreRejected: (error) =>
+				Effect.map(unreadableFileRefusal(error), (refused) => ({ refused })),
+		}),
+	);
 
-	const active = yield* RcMap.make({
-		lookup: (key: FileRead) =>
-			load(key).pipe(
-				Effect.catchTag("TimeoutError", () =>
-					Effect.succeed({ refused: "Reading the document took too long. Try again shortly." }),
-				),
-			),
-	});
-
-	return <R>(
-		open: Effect.Effect<ChatFileStore.StoredFile, ReadFailure>,
-		request: LineRequest,
-		acceptsImages: Effect.Effect<boolean, never, R>,
-	): Effect.Effect<ReadChatFileResult, ChatFileStore.FileNotFound, R> =>
-		Effect.gen(function* () {
-			// Recheck chat membership of the file even on a cache hit.
-			const file = yield* open;
-			const cached = documents.get(file.id);
-			if (cached && cached.expiresAtMilliseconds > (yield* Clock.currentTimeMillis))
-				return readDocument(cached.document, request);
-			if (cached) documents.delete(file.id);
-
-			const source = yield* RcMap.get(active, new FileRead(file));
-			if ("refused" in source) return source;
-			if (source.document) return readDocument(source.document, request);
-			if (source.imageType !== undefined)
-				return yield* readImage(file, source.imageType, source.bytes, acceptsImages);
-			return yield* readText(file.contentType, source.start, source.bytes, request);
-		}).pipe(
-			Effect.scoped,
-			Effect.catchTags({
-				BlobStoreUnavailable: (error) =>
-					Effect.map(unreadableFileRefusal(error), (refused) => ({ refused })),
-				BlobStoreRejected: (error) =>
-					Effect.map(unreadableFileRefusal(error), (refused) => ({ refused })),
-			}),
-		);
-});
-
-// A WebP signature needs 12 bytes, which can span several stream chunks.
-const HEADER_BYTES = 12;
-const fileHeader = Sink.reduceWhile<Uint8Array, Uint8Array>(
+// Enough to recognize a document or image, which can span several chunks.
+const START_BYTES = 12;
+const fileStart = Sink.reduceWhile<Uint8Array, Uint8Array>(
 	() => new Uint8Array(),
-	(start) => start.length < HEADER_BYTES,
+	(start) => start.length < START_BYTES,
 	(start, chunk) => (start.length ? Buffer.concat([start, chunk]) : chunk),
 );
 
-function documentSignature(
-	name: string | undefined,
-	start: Uint8Array,
-): DocumentFormat | undefined {
-	// Kept tool results have no name. Even an exact PDF header can be part of their text.
-	if (!name) return undefined;
-	const header = Buffer.from(start.subarray(0, HEADER_BYTES)).toString("latin1");
-	if (/^%PDF-\d\.\d[\r\n]/.test(header)) return "pdf";
-	if (header.startsWith("PK\x03\x04") && name.toLowerCase().endsWith(".docx")) return "docx";
-	return undefined;
-}
-
-function declaredDocument(contentType: string): DocumentFormat | undefined {
+function declaredFormat(contentType: string): DocumentFormat | undefined {
 	const type = mediaTypeEssence(contentType);
 	if (type === "application/pdf") return "pdf";
-	if (type === "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
-		return "docx";
-	return undefined;
+	return type === WORD_TYPE ? "docx" : undefined;
 }
 
-function readDocument(document: DocumentText, request: LineRequest) {
-	const result = readLines(documentLines(document.text), request);
-	return document.warning && "lines" in result ? { ...result, warning: document.warning } : result;
+/** The format of a document given some other type, such as a PDF uploaded as text. */
+function startingFormat(name: string | undefined, start: Uint8Array): DocumentFormat | undefined {
+	// A kept tool result has no name, and is text even when it quotes a PDF.
+	if (!name) return undefined;
+	const signature = Buffer.from(start.subarray(0, START_BYTES)).toString("latin1");
+	if (/^%PDF-\d\.\d\s/.test(signature)) return "pdf";
+	return signature.startsWith("PK\x03\x04") && name.toLowerCase().endsWith(".docx")
+		? "docx"
+		: undefined;
 }
 
-function readImage<R>(
-	file: ChatFileStore.StoredFile,
-	imageType: string,
-	bytes: Effect.Effect<Buffer, ReadFailure>,
-	acceptsImages: Effect.Effect<boolean, never, R>,
-) {
-	return Effect.gen(function* () {
-		if (!(yield* acceptsImages)) {
-			return { refused: "The file is an image, and you can't be shown images." };
-		}
-		if (file.size > MAX_IMAGE_BYTES) {
-			return {
-				refused: `The image is ${file.size} bytes, larger than the ${MAX_IMAGE_BYTES} that can be shown.`,
-			};
-		}
-		return {
-			text: `The image ${file.name ?? file.id}.`,
-			images: [{ data: (yield* bytes).toString("base64"), mediaType: imageType }],
-		};
-	});
+/** Whether a file was given a text type: read as text, whatever its bytes. */
+function declaredText(contentType: string): boolean {
+	const essence = mediaTypeEssence(contentType);
+	return essence.startsWith("text/") || essence === "application/json";
 }
 
-function isText(type: string) {
-	return type.startsWith("text/") || type === "application/json";
+/**
+ * Whether a file's first bytes read as text: UTF-8 without a NUL byte. Many
+ * text files, such as source code, arrive with a type that says otherwise or
+ * with none, so a file not declared text is judged by its bytes.
+ */
+function startsAsText(bytes: Uint8Array): boolean {
+	if (bytes.includes(0)) return false;
+	try {
+		// Streaming, so a character cut off at the end of the chunk is not an error.
+		new TextDecoder("utf-8", { fatal: true }).decode(bytes, { stream: true });
+		return true;
+	} catch {
+		return false;
+	}
 }
 
-function readText(
-	contentType: string,
-	start: Uint8Array,
-	bytes: Effect.Effect<Buffer, ReadFailure>,
-	request: LineRequest,
-) {
-	return Effect.gen(function* () {
-		const type = mediaTypeEssence(contentType);
-		if (isText(type)) {
-			return readLines(
-				splitLines(new TextDecoder().decode(yield* bytes).replaceAll("\0", "")),
-				request,
-			);
-		}
-		// Some source files arrive as binary types. Stop at the first chunk
-		// for binary data, allowing a UTF-8 character to cross the boundary.
-		const refused = {
-			refused: `The file is ${contentType}, not text, so it has no lines to read.`,
-		};
-		if (strictUtf8(start, { stream: true }) === undefined) return refused;
-		const text = strictUtf8(yield* bytes);
-		return text === undefined ? refused : readLines(splitLines(text), request);
-	});
-}
-
-function strictUtf8(bytes: Uint8Array, options?: TextDecodeOptions): string | undefined {
+/** `bytes` as UTF-8 text without a NUL byte, or undefined when they are not that. */
+function strictText(bytes: Uint8Array): string | undefined {
 	if (bytes.includes(0)) return undefined;
 	try {
-		return new TextDecoder("utf-8", { fatal: true }).decode(bytes, options);
+		return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
 	} catch {
 		return undefined;
 	}
+}
+
+function collect<E>(stream: Stream.Stream<Uint8Array, E>): Effect.Effect<Buffer, E> {
+	return Effect.map(Stream.runCollect(stream), (chunks) => Buffer.concat(chunks));
+}
+
+/**
+ * Up to `limit` of `text`'s lines from `offset`, numbered, or only those
+ * containing `pattern`, stopping short at `MAX_READ_CHARACTERS` of JSON.
+ */
+function readLines(
+	text: string,
+	{ offset, limit, pattern }: { offset: number; limit: number; pattern: string | undefined },
+): ReadChatFileResult {
+	const lines = splitLines(text);
+	if (offset > lines.length) {
+		return { refused: `The file has ${lines.length} lines, so there is no line ${offset}.` };
+	}
+	const search = pattern ? new RegExp(RegExp.escape(pattern), "iu") : undefined;
+	const read: string[] = [];
+	let characters = 0;
+	for (let index = offset - 1; index < lines.length; index++) {
+		const line = lines[index] ?? "";
+		const match = search?.exec(line);
+		if (search && !match) continue;
+		const numbered = `${index + 1}\t${clip(line, match)}`;
+		// Escaping can double a line of quotes or backslashes. The quotes
+		// `JSON.stringify` adds count for the escaped newline that joins it.
+		const escapedCharacters = JSON.stringify(numbered).length;
+		const full = read.length === limit || characters + escapedCharacters > MAX_READ_CHARACTERS;
+		if (full) {
+			return { lines: read.join("\n"), totalLines: lines.length, continueFrom: index + 1 };
+		}
+		read.push(numbered);
+		characters += escapedCharacters;
+	}
+	return { lines: read.join("\n"), totalLines: lines.length };
+}
+
+/** Lines as an editor numbers them: a final newline ends the last line rather than starting another. */
+export function splitLines(text: string): string[] {
+	if (text === "") return [];
+	const lines = text.split(/\r?\n/);
+	return text.endsWith("\n") ? lines.slice(0, -1) : lines;
+}
+
+function clip(line: string, match: RegExpExecArray | null | undefined): string {
+	if (line.length <= MAX_LINE_CHARACTERS) return line;
+	let start = 0;
+	if (match && match.index + match[0].length > MAX_LINE_CHARACTERS) {
+		const context = Math.floor((MAX_LINE_CHARACTERS - match[0].length) / 2);
+		start = Math.min(match.index - context, line.length - MAX_LINE_CHARACTERS);
+	}
+	const end = start + MAX_LINE_CHARACTERS;
+	const remaining = line.length - end;
+	return `${start ? "…" : ""}${line.slice(start, end).toWellFormed()}${remaining ? `… (${remaining} more characters)` : ""}`;
 }
