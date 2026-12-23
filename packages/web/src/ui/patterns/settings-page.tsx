@@ -16,6 +16,7 @@ import { SegmentedControl } from "@/ui/primitives/segmented-control.tsx";
 import {
 	Select,
 	SelectContent,
+	SelectGroup,
 	SelectItem,
 	SelectTrigger,
 	SelectValue,
@@ -379,12 +380,14 @@ export function SettingsSelectRow<Value extends string>({
 					</SelectValue>
 				</SelectTrigger>
 				<SelectContent alignItemWithTrigger={false} align="end">
-					{options.map((option) => (
-						<SelectItem key={option.value} value={option.value}>
-							{mark?.(option.value)}
-							{option.label}
-						</SelectItem>
-					))}
+					<SelectGroup>
+						{options.map((option) => (
+							<SelectItem key={option.value} value={option.value}>
+								{mark?.(option.value)}
+								{option.label}
+							</SelectItem>
+						))}
+					</SelectGroup>
 				</SelectContent>
 			</Select>
 		</SettingsControlRow>

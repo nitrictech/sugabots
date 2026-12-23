@@ -48,6 +48,7 @@ import { RowValue } from "@/ui/primitives/list-row.tsx";
 import {
 	Select,
 	SelectContent,
+	SelectGroup,
 	SelectItem,
 	SelectTrigger,
 	SelectValue,
@@ -416,8 +417,10 @@ function Members({ project }: { project: Project }) {
 								<SelectValue />
 							</SelectTrigger>
 							<SelectContent align="end" alignItemWithTrigger={false}>
-								<SelectItem value="manager">Manager</SelectItem>
-								<SelectItem value="contributor">Contributor</SelectItem>
+								<SelectGroup>
+									<SelectItem value="manager">Manager</SelectItem>
+									<SelectItem value="contributor">Contributor</SelectItem>
+								</SelectGroup>
 							</SelectContent>
 						</Select>
 					);

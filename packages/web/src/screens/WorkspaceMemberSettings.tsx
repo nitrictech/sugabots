@@ -67,6 +67,7 @@ import { PageAddButton } from "@/ui/primitives/page-actions.tsx";
 import {
 	Select,
 	SelectContent,
+	SelectGroup,
 	SelectItem,
 	SelectTrigger,
 	SelectValue,
@@ -609,11 +610,13 @@ function ReplacementDialog({
 										<SelectValue placeholder="Choose a Manager" />
 									</SelectTrigger>
 									<SelectContent alignItemWithTrigger={false}>
-										{options.map(({ value, label }) => (
-											<SelectItem key={value} value={value}>
-												{label}
-											</SelectItem>
-										))}
+										<SelectGroup>
+											{options.map(({ value, label }) => (
+												<SelectItem key={value} value={value}>
+													{label}
+												</SelectItem>
+											))}
+										</SelectGroup>
 									</SelectContent>
 								</Select>
 							</Field>
