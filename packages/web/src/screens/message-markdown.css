@@ -112,3 +112,14 @@
 		overflow: visible;
 	}
 }
+
+@media (prefers-reduced-motion: reduce) {
+	.reply-grow,
+	.reply-grow > * {
+		animation: none;
+	}
+
+	.reply-grow > * {
+		mask-image: none;
+	}
+}
