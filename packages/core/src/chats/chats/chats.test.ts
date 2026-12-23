@@ -749,6 +749,47 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 			expect(await hostRow()).toMatchObject({ unreadMessages: 0, mentionsYou: false });
 		});
 
+		it("keeps a mention unread when it commits after the member reads an earlier message", async () => {
+			const { id: chatId } = await aChat();
+			await botWrites(chatId, "Earlier");
+			const content = "@chat-editor can you check?";
+			const posting = holdTransaction(
+				query((db) =>
+					db.insert(message).values({
+						chatId,
+						authorMemberId: administratorId,
+						status: "complete",
+						content,
+						parts: [{ type: "text", text: content }],
+					}),
+				),
+			);
+			await posting.held;
+			await chats.markRead(chatId);
+			await posting.release();
+
+			expect(await hostRow()).toMatchObject({ unreadMessages: 1, mentionsYou: true });
+			expect((await chats.attention(workspaceId)).unreadForYou).toBe(1);
+		});
+
+		it("keeps a reply read when the cursor recorded its original message time", async () => {
+			const { id: chatId } = await aChat();
+			const opened = await startReply(chatId);
+			await drive(completeTurn(opened, "@chat-editor deployed"));
+			await onDatabase((db) =>
+				db.insert(readCursor).values({
+					memberId,
+					chatId,
+					readThrough: sql`(select ${message.createdAt} from ${message} where ${message.id} = ${opened.replyMessageId})`,
+				}),
+			);
+			expect(await hostRow()).toMatchObject({
+				unreadMessages: 0,
+				mentionsYou: false,
+				status: null,
+			});
+		});
+
 		it("shows how far the member has read, and announces it only when they read further", async () => {
 			const current = await aChat();
 			const reply = await botWrites(current.id, "Hello!", new Date("2025-01-01T00:00:00Z"));
@@ -877,24 +918,6 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 		});
 
 		describe("what the bot is doing in a chat", () => {
-			it("keeps a reply read when the cursor recorded its original message time", async () => {
-				const { id: chatId } = await aChat();
-				const opened = await startReply(chatId);
-				await drive(completeTurn(opened, "@chat-editor deployed"));
-				await onDatabase((db) =>
-					db.insert(readCursor).values({
-						memberId,
-						chatId,
-						readThrough: sql`(select ${message.createdAt} from ${message} where ${message.id} = ${opened.replyMessageId})`,
-					}),
-				);
-				expect(await hostRow()).toMatchObject({
-					unreadMessages: 0,
-					mentionsYou: false,
-					status: null,
-				});
-			});
-
 			it("says a bot is working since its turn started", async () => {
 				const current = await aChat();
 				const opened = await startReply(current.id);
