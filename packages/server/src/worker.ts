@@ -10,25 +10,14 @@ import type {
 } from "@cloudflare/workers-types";
 import type { WorkspaceDetails, Workspace as WorkspaceView } from "@sugabots/contracts";
 import { SessionAuthentication } from "@sugabots/core/authentication/session";
-import { BlobStore } from "@sugabots/core/blob-store/blob-store";
-import { initialize } from "@sugabots/core/database/bootstrap";
 import { query } from "@sugabots/core/database/database";
 import type { Audience } from "@sugabots/core/database/events/audience";
-import { EventBus } from "@sugabots/core/database/events/bus";
 import type { ExportRenderer } from "@sugabots/core/files/exports/renderer";
-import { mayStillBeTold } from "@sugabots/core/notifications/recipients";
 import { ServerSettings } from "@sugabots/core/server-settings/server-settings";
-import { processLayer } from "@sugabots/core/tiers";
-import { Membership } from "@sugabots/core/workspaces/membership/membership";
-import { WorkflowEngines } from "@sugabots/workflow/engine";
-import { Clock, Context, Effect, Layer, ManagedRuntime } from "effect";
-import { Cookies, HttpRouter } from "effect/http";
+import { Clock, Context, Effect } from "effect";
+import { Cookies } from "effect/http";
+import type { open } from "./application.ts";
 import { Authentication } from "./auth/authentication.ts";
-import { apiLayer } from "./http/app.ts";
-import { upgradeDesktopViewer } from "./http/desktop-viewer.ts";
-import { EventSockets } from "./http/event-sockets.ts";
-import { upgradeLiveDocument } from "./http/live-documents.ts";
-import { type Placement, services } from "./index.ts";
 import { Directory } from "./partition/directory.ts";
 import {
 	type Admission,
@@ -51,11 +40,9 @@ import {
 	needsRecovery,
 	recoveryDelayMs,
 } from "./partition/protocol.ts";
-import { directorySchema, workspaceSchema } from "./partition/schema.ts";
 import { type Control, WorkspaceState } from "./partition/workspace.ts";
-import { directoryPruneAt, nextWake, pruneDirectory, recover, sweep } from "./upkeep.ts";
 
-interface Bindings {
+export interface Bindings {
 	readonly SERVER: DurableObjectNamespace<Server>;
 	readonly WORKSPACES: DurableObjectNamespace<Workspace>;
 	readonly EXPORT_RENDERER: ExportRenderer.Binding;
@@ -69,62 +56,6 @@ interface Bindings {
 
 const minimumDelayMs = 250;
 const pruneDelayMs = 1_000;
-
-// The Fetch API supplied by the binding and the one seen by Effect have
-// distinct TypeScript declarations for the same runtime request and response.
-function bindingFetch(service: Fetcher) {
-	return (input: Request | string | URL, init?: RequestInit) =>
-		service.fetch(
-			new Request(input, init) as unknown as WorkerRequest,
-		) as unknown as Promise<Response>;
-}
-
-function resources(env: Bindings) {
-	const config: Record<string, string> = {};
-	for (const [key, value] of Object.entries(env)) {
-		if (typeof value === "string") config[key] = value;
-	}
-	const { FILES, DISK, TRUSTED_EGRESS } = env;
-	const blobs = FILES
-		? BlobStore.r2Layer(FILES)
-		: DISK && BlobStore.diskLayer({ fetch: bindingFetch(DISK) });
-	if (!blobs) throw new Error("Missing R2 or disk storage for files");
-	return {
-		config,
-		renderer: env.EXPORT_RENDERER,
-		blobs,
-		trusted: TRUSTED_EGRESS && bindingFetch(TRUSTED_EGRESS),
-	};
-}
-
-async function open(
-	ctx: DurableObjectState,
-	env: Bindings,
-	placement: Placement,
-	wake: (at: Date) => Promise<void>,
-) {
-	initialize(
-		ctx.storage,
-		placement.workspaceId,
-		placement.workspaceId ? workspaceSchema : directorySchema,
-	);
-	const runtime = ManagedRuntime.make(
-		services({ ...resources(env), storage: ctx.storage, placement, wake }),
-	);
-	const context = await runtime.context();
-	const { handler } = HttpRouter.toWebHandler(
-		apiLayer.pipe(Layer.provide(processLayer(Layer.succeedContext(context)))),
-		{ disableLogger: true },
-	);
-	const workflows = Context.get(context, WorkflowEngines.Service);
-	return {
-		context,
-		handler,
-		bus: Context.get(context, EventBus.Service),
-		run: Effect.runPromiseWith(context),
-		workflows,
-	};
-}
 
 async function readSession({ context, run }: Awaited<ReturnType<typeof open>>, headers: Headers) {
 	const authentication = Context.get(context, Authentication.Service);
@@ -153,21 +84,15 @@ abstract class Application<
 	#arming = Promise.resolve();
 	#draining?: Promise<void>;
 	#reclaimed = false;
-	readonly #sockets: EventSockets;
 
 	constructor(ctx: DurableObjectState, env: Bindings, partition: Partition) {
 		super(ctx, env);
 		this.partition = partition;
-		this.#sockets = new EventSockets(
-			ctx,
-			partition instanceof WorkspaceState ? partition.id : undefined,
-			async (request) => (await this.application).handler(request),
-		);
-		const placement = {
-			...partition.placement(() => this.ctx.waitUntil(this.flush())),
-			resumeSubscribers: this.#sockets.resume,
-		};
+		// The full service and HTTP registry exceeds the hosted Worker startup budget.
+		// Initialize it once per isolate on the first object activation.
 		this.application = ctx.blockConcurrencyWhile(async () => {
+			const { open } = await import("./application.ts");
+			const placement = partition.placement(() => this.ctx.waitUntil(this.flush()));
 			const app = await open(ctx, env, placement, (at) => this.#wake(at));
 			if (partition instanceof Directory && env.DISK && env.SUGABOTS_BOOT_ID) {
 				partition.reopenOnBoot(env.SUGABOTS_BOOT_ID);
@@ -224,11 +149,13 @@ abstract class Application<
 	}
 
 	async #schedule() {
-		const { run } = await this.application;
+		const { run, upkeep } = await this.application;
 		if (this.#reclaimed) return;
 		await this.#scheduleDelivery();
 		const next =
-			this.partition instanceof Directory ? await run(directoryPruneAt) : await run(nextWake);
+			this.partition instanceof Directory
+				? await run(upkeep.directoryPruneAt)
+				: await run(upkeep.nextWake);
 		if (next) await this.#wake(next);
 	}
 
@@ -256,14 +183,16 @@ abstract class Application<
 	}
 
 	override async alarm() {
-		const { run } = await this.application;
+		const { run, upkeep } = await this.application;
 		this.#started ??= Promise.resolve();
 		try {
 			const directory = this.partition instanceof Directory ? this.partition : undefined;
 			if (directory) await directory.repair().catch((failure) => this.#retry(failure));
 			// A blocked provider or failed prune must not strand unrelated
 			// membership changes and session revocations in the delivery queue.
-			const { more } = await run(directory ? pruneDirectory : sweep).finally(() => this.flush());
+			const { more } = await run(directory ? upkeep.pruneDirectory : upkeep.sweep).finally(() =>
+				this.flush(),
+			);
 			if (this.partition instanceof WorkspaceState && this.partition.disposable) {
 				// The directory retired the key. No new public request can
 				// target it. deleteAll is atomic and removes the alarm too.
@@ -285,9 +214,9 @@ abstract class Application<
 
 	#started?: Promise<void>;
 	async #start() {
-		const { run } = await this.application;
+		const { run, upkeep } = await this.application;
 		try {
-			if (this.partition instanceof WorkspaceState) await run(recover);
+			if (this.partition instanceof WorkspaceState) await run(upkeep.recover);
 			await this.#schedule();
 		} catch (failure) {
 			await this.#retry(failure);
@@ -296,21 +225,21 @@ abstract class Application<
 		}
 	}
 
-	override webSocketClose(socket: WorkerSocket) {
-		this.#sockets.close(socket);
+	override async webSocketClose(socket: WorkerSocket) {
+		(await this.application).sockets.close(socket);
 	}
 
-	override webSocketError(socket: WorkerSocket) {
-		this.#sockets.close(socket);
+	override async webSocketError(socket: WorkerSocket) {
+		(await this.application).sockets.close(socket);
 	}
 
-	override webSocketMessage(socket: WorkerSocket) {
+	override async webSocketMessage(socket: WorkerSocket) {
 		// The gateway only consumes events.
-		this.#sockets.close(socket);
+		(await this.application).sockets.close(socket);
 	}
 
 	override async fetch(request: WorkerRequest): Promise<WorkerResponse> {
-		const { handler, context, bus } = await this.application;
+		const { handler, sockets, upgrade, bus } = await this.application;
 		this.#started ??= this.#start();
 		await this.#started;
 		const input = request as unknown as Request;
@@ -325,7 +254,7 @@ abstract class Application<
 					const response = await handler(input);
 					if (!response.ok) return response as unknown as WorkerResponse;
 					const chat = match[1] === "chats" ? match[2]?.toLowerCase() : undefined;
-					return this.#sockets.accept(
+					return sockets.accept(
 						response,
 						{ session: admission.session, userId: admission.profile.user.id },
 						chat,
@@ -345,7 +274,7 @@ abstract class Application<
 				await response.body?.cancel();
 				return new Response(null, { status: 401 }) as unknown as WorkerResponse;
 			}
-			return this.#sockets.accept(
+			return sockets.accept(
 				response,
 				principal,
 				undefined,
@@ -353,8 +282,8 @@ abstract class Application<
 				expires - this.clock.currentTimeMillisUnsafe(),
 			);
 		}
-		const upgrade = upgradeDesktopViewer(input, context) ?? upgradeLiveDocument(input, context);
-		if (upgrade) return upgrade as unknown as Promise<WorkerResponse>;
+		const upgraded = upgrade(input);
+		if (upgraded) return upgraded as unknown as Promise<WorkerResponse>;
 		const mutation = needsRecovery(input);
 		// If the process dies between the transaction and its after-commit
 		// wake, activation must not depend on the next member request.
@@ -518,6 +447,7 @@ export class Workspace extends Application<WorkspaceState> {
 				};
 			}
 			await this.applyProfiles([owner]);
+			const { Membership } = await import("@sugabots/core/workspaces/membership/membership");
 			return run(Membership.createWorkspace(owner.user.id, details, id));
 		});
 		await this.partition.flush(true);
@@ -541,6 +471,7 @@ export class Workspace extends Application<WorkspaceState> {
 	}
 
 	async mayStillBeTold(memberId: string, audience: Audience.Group): Promise<boolean> {
+		const { mayStillBeTold } = await import("@sugabots/core/notifications/recipients");
 		return (await this.application).run(query((db) => mayStillBeTold(db, memberId, audience)));
 	}
 
