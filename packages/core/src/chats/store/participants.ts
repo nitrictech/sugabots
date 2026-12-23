@@ -381,6 +381,9 @@ export function authorRow(
 const RECENT_MESSAGE_COUNT = 100;
 const RECENT_ACTIVITY_WINDOW = sql`interval '7 days'`;
 
+/** A bot's reply can be empty while the bot decides whether to answer. */
+export const replyHasText = sql<boolean>`${message.content} ~ '[^[:space:]]'`;
+
 /** Everyone who has posted in a chat, in the order they first did, as a scalar subquery of participant rows. */
 export const participantsOf = (chatId: SQLWrapper) =>
 	authorsOf(chatId, { postedWhere: sql`true`, orderBy: sql`author.first_posted_at` });
@@ -431,7 +434,7 @@ const authorsOf = (
 		left join ${bot} on ${bot.id} = ${message.authorBotId}
 		where ${message.chatId} = ${chatId}
 			and (${message.authorMemberId} is not null or ${message.authorBotId} is not null)
-			and (${message.status} = 'complete' or ${message.content} ~ '[^[:space:]]')
+			and (${message.status} = 'complete' or ${replyHasText})
 			and ${postedWhere}
 		group by ${user.id}, ${bot.id}
 	) as author

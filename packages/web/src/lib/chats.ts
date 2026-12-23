@@ -15,7 +15,6 @@ import {
 	type Message,
 	type MessageReplyTo,
 	type NewMessage,
-	type Participant,
 	type Project,
 	type Run,
 } from "@sugabots/contracts";
@@ -463,6 +462,35 @@ function chatMessagesQuery(chatId: string | undefined, target?: ChatPageTarget) 
 }
 
 /**
+ * Takes out of the chat's loaded pages each reply its turn removed, as a turn
+ * that stays silent removes its empty reply: one still being written there
+ * that `latest`, the chat's newest messages as fetched since, no longer holds.
+ */
+export function removeRepliesGoneFromTimeline(
+	queries: QueryClient,
+	chatId: string,
+	latest: readonly Message[],
+): void {
+	const oldestLatest = latest[0]?.createdAt;
+	const stillThere = new Set(latest.map((message) => message.id));
+	const gone = (item: ChatMessageItem) =>
+		item.kind === "message" &&
+		item.message.status === "writing" &&
+		!stillThere.has(item.message.id) &&
+		(oldestLatest === undefined || item.message.createdAt >= oldestLatest);
+	queries.setQueriesData<InfiniteData<ChatMessagesPage | undefined>>(
+		{ queryKey: chatMessagesKey(chatId) },
+		(timeline) =>
+			timeline && {
+				...timeline,
+				pages: timeline.pages.map(
+					(page) => page && { ...page, items: page.items.filter((item) => !gone(item)) },
+				),
+			},
+	);
+}
+
+/**
  * The message as the cache holds it: from its chat's details, else from the
  * chat's loaded pages, which a message older than the details' newest may
  * only be in.
@@ -490,19 +518,6 @@ export function findCachedMessage(
 }
 
 /**
- * `participants` with the author of `message`, once it has posted: a reply
- * that has not finished counts only when it says something, as the server
- * counts it.
- */
-export function withAuthorOf(message: Message, participants: Participant[]): Participant[] {
-	const { author, status, content } = message;
-	if (author.kind === "automation_trigger" || participants.some(({ id }) => id === author.id)) {
-		return participants;
-	}
-	return status === "complete" || content.trim() !== "" ? [...participants, author] : participants;
-}
-
-/**
  * Applies `update` to the message wherever the cache holds it: its chat's
  * details, and the chat's loaded pages. A change made to only one of them is
  * lost for a message the other holds alone, or shown only until the one
@@ -513,18 +528,10 @@ export function updateCachedMessage(
 	message: Pick<Message, "id" | "chatId">,
 	update: (message: Message) => Message,
 ): void {
-	const current = findCachedMessage(queries, message);
-	if (!current) return;
-	const updated = update(current);
-	const updateIfSame = (one: Message) => (one.id === message.id ? update(one) : one);
-	queries.setQueryData<ChatDetails>(
-		chatQuery(message.chatId).queryKey,
-		(details) =>
-			details && {
-				...details,
-				messages: details.messages.map(updateIfSame),
-				participants: withAuthorOf(updated, details.participants),
-			},
+	const updateIfSame = (current: Message) =>
+		current.id === message.id ? update(current) : current;
+	queries.setQueryData<ChatDetails>(chatQuery(message.chatId).queryKey, (details) =>
+		details ? { ...details, messages: details.messages.map(updateIfSame) } : details,
 	);
 	queries.setQueriesData<InfiniteData<ChatMessagesPage | undefined>>(
 		{ queryKey: chatMessagesKey(message.chatId) },

@@ -117,6 +117,11 @@ function streamEventsFor(event: ChatEvent): PendingEvent[] {
 			onChat(chatId, streamEvent("turn.completed", { chatId })),
 			listedChatChanged(workspaceId, chatId, runProjectId),
 		],
+		// Refresh the chat after the empty reply is removed.
+		TurnStayedSilent: ({ chatId, workspaceId }) => [
+			onChat(chatId, streamEvent("turn.completed", { chatId })),
+			...chatChanged(workspaceId, chatId),
+		],
 		TurnSuspended: ({ chatId, workspaceId }) => [listedChatChanged(workspaceId, chatId)],
 		TurnFailed: ({ chatId, workspaceId, messageId, execution, userMessage, willRetry }) => [
 			onChat(

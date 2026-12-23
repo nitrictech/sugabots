@@ -5,7 +5,9 @@ import {
 	seedProject,
 	seedProjectChat,
 } from "@sugabots/core/authentication/seed.test-support";
+import { startBotChat } from "@sugabots/core/chats/chats/testing";
 import { ConnectorCatalog } from "@sugabots/core/chats/tools/connector-catalog";
+import { CALL_TOOL } from "@sugabots/core/chats/tools/tool-search/tool";
 import { aChatWithConnectorAwaitingReply } from "@sugabots/core/chats/turns/testing";
 import { Turns } from "@sugabots/core/chats/turns/turns";
 import { EventBus } from "@sugabots/core/database/events/bus";
@@ -33,6 +35,7 @@ import {
 	scriptedSteps,
 	storedReply,
 	storedTurn,
+	toolResultFor,
 	wikiWipe,
 } from "./testing.ts";
 
@@ -429,6 +432,105 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's replies, against Postgres",
 			error: userText`The reply stopped before answering.`,
 		});
 		expect(deliveredEvents()).toContainEqual(expect.objectContaining({ type: "message.failed" }));
+	});
+
+	describe("an optional turn, on a message in the bot's chat that mentions only members", () => {
+		/** Starts another of the bot's chats with `content`, whose turn is optional. */
+		const optionalTurnOn = async (content: string) => {
+			const started = await startBotChat(chatsAs(adminId), {
+				botId,
+				messageId: crypto.randomUUID(),
+				content,
+			});
+			delivered.length = 0;
+			return started;
+		};
+
+		it.each([false, true])(
+			"lets the bot stay silent and react 👀 with visible thinking set to %s",
+			async (showsThinking) => {
+				const started = await optionalTurnOn("@sam can you look at this?");
+
+				const ran = await loop.runTurn(started.chat.id, {
+					model: scriptedSteps({
+						text: [" \n"],
+						thinking: showsThinking ? ["The message asks Sam."] : [],
+					}).model,
+				});
+
+				expect(ran.outcomes).toEqual([{ _tag: "Finished" }]);
+				// Staying silent is an answer, not a failure.
+				expect(await storedTurn(ran.turnId)).toMatchObject({ status: "done", error: null });
+				expect(deliveredEvents().map(({ type }) => type)).not.toContain("message.failed");
+				const details = await chatsAs(adminId).get(started.chat.id);
+				expect(details.messages.map(({ author }) => author.kind)).toEqual(["member"]);
+				expect(details.participants).toMatchObject([{ kind: "member", id: adminId }]);
+				expect(details.messages[0]?.reactions).toEqual([
+					expect.objectContaining({ emoji: "👀", bots: [expect.objectContaining({ id: botId })] }),
+				]);
+			},
+		);
+
+		it("posts the reply as usual when the bot chooses to answer, having been told it may stay silent", async () => {
+			const started = await optionalTurnOn("Can you draft this for @sam?");
+			const { model, requests } = scriptedSteps({ text: ["I can."] });
+
+			const ran = await loop.runTurn(started.chat.id, { model });
+
+			expect(await storedReply(ran.turnId)).toMatchObject({
+				status: "complete",
+				content: "I can.",
+			});
+			expect((await chatsAs(adminId).get(started.chat.id)).participants).toMatchObject([
+				{ kind: "member", id: adminId },
+				{ kind: "bot", id: botId },
+			]);
+			expect(JSON.stringify(requests)).toContain(
+				"To stay silent, make no tool calls and write nothing.",
+			);
+		});
+
+		it("keeps a completed tool call when the bot writes nothing", async () => {
+			const started = await optionalTurnOn("@sam can you look at this?");
+			const execute = vi.fn(async () => ({ removed: 1 }));
+			const { model, requests } = scriptedSteps(
+				{
+					calls: [
+						{
+							toolCallId: "wipe",
+							toolName: CALL_TOOL,
+							input: { tool: "wiki__wipe", arguments: {} },
+						},
+					],
+				},
+				{},
+			);
+			const workflow = await loop.runWorkflow(started.chat.id, {
+				model,
+				connectorTools: wiki("allow", execute),
+			});
+			await workflow.completed();
+
+			expect(execute).toHaveBeenCalledOnce();
+			expect(toolResultFor(requests[1], "wipe")).toEqual({
+				type: "json",
+				value: { removed: 1 },
+			});
+			const details = await chatsAs(adminId).get(started.chat.id);
+			expect(details.messages[0]?.reactions ?? []).toEqual([]);
+			expect(details.messages).toMatchObject([
+				{ author: { kind: "member" } },
+				{
+					author: { kind: "bot", id: botId },
+					status: "complete",
+					content: "",
+					parts: [{ type: "tool_call", tool: "wiki__wipe", status: "completed" }],
+				},
+			]);
+			expect(deliveredEvents()).toContainEqual(
+				expect.objectContaining({ type: "turn.completed", chatId: started.chat.id }),
+			);
+		});
 	});
 
 	it("ends a turn whose asker no longer reaches its chat, without asking the model", async () => {

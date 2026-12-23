@@ -10,7 +10,7 @@ import { ChoiceChips } from "@/components/ui/choice-chips";
 interface Scenario {
 	label: string;
 	message: ReactNode;
-	/** The bot that answers and what it says, or none when no bot answers. */
+	/** The bot that answers and what it says, or none when it reads the message and leaves it to the members. */
 	reply?: { bot: ChatBot; text: string };
 	why: string;
 }
@@ -39,7 +39,7 @@ const scenarios = {
 				<ChatMention>@sam</ChatMention> are you free that weekend?
 			</>
 		),
-		why: "A message that mentions only members is for them, so no bot answers. Trip Planner can still read it later, such as when you ask for a summary of the chat.",
+		why: "A message that mentions only members is likely for them. Trip Planner reads it, and answers only if it can help; otherwise it leaves a 👀 to show it read it.",
 	},
 } satisfies Record<string, Scenario>;
 
@@ -77,6 +77,14 @@ export function WhoReplies() {
 						<ChatMessage author={cast.you} mine className="w-full">
 							<ChatText>{scenario.message}</ChatText>
 						</ChatMessage>
+						{!scenario.reply && (
+							<motion.span
+								variants={riseIn}
+								className="flex h-6 items-center gap-1 rounded-lg bg-landing-chip px-2 text-xs font-medium text-landing-secondary tabular-nums"
+							>
+								👀 1
+							</motion.span>
+						)}
 					</motion.div>
 					{scenario.reply && (
 						<motion.div variants={riseIn}>

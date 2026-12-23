@@ -249,6 +249,7 @@ function settlementFor(event: ChatEvent): Array<{
 }> {
 	switch (event._tag) {
 		case "TurnCompleted":
+		case "TurnStayedSilent":
 		case "LaneReleased":
 			return [{ chatId: event.chatId }];
 		case "TurnFailed":

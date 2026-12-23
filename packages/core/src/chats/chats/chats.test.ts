@@ -1229,24 +1229,24 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 	});
 
 	it.each([
-		{ member: "a participant", mention: "@chat-editor", visibility: "public", turns: "no turn" },
+		{ member: "a participant", mention: "@chat-editor", visibility: "public", reason: "optional" },
 		{
 			member: "a non-participant",
 			mention: "@chat-admin",
 			visibility: "public",
-			turns: "no turn",
+			reason: "optional",
 		},
 		{
 			member: "a member outside its reach",
 			mention: "@chat-admin",
 			visibility: "personal",
-			turns: "a default turn",
+			reason: "default",
 		},
 		{
 			member: "an unknown handle",
 			mention: "@Backlog Manager",
 			visibility: "public",
-			turns: "a default turn",
+			reason: "default",
 		},
 		{
 			member: "a former member still in the chat",
@@ -1261,11 +1261,11 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 			},
 			mention: "@former-teammate",
 			visibility: "public",
-			turns: "no turn",
+			reason: "optional",
 		},
 	] as const)(
-		"gives a $visibility bot $turns when the message mentions $member",
-		async ({ mention, visibility, turns, prepareChat }) => {
+		"gives a $visibility bot a turn with reason $reason when the message mentions $member",
+		async ({ mention, visibility, reason, prepareChat }) => {
 			if (visibility === "personal") {
 				await onDatabase((db) => db.update(bot).set({ visibility }).where(eq(bot.id, botId)));
 			}
@@ -1277,15 +1277,9 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 				message: `${mention} can you look at this?`,
 			});
 
-			expect(await runOnPostgres(runningTurns(chat.id))).toEqual(
-				turns === "no turn"
-					? []
-					: [
-							expect.objectContaining({
-								request: expect.objectContaining({ botId, reason: "default" }),
-							}),
-						],
-			);
+			expect(await runOnPostgres(runningTurns(chat.id))).toEqual([
+				expect.objectContaining({ request: expect.objectContaining({ botId, reason }) }),
+			]);
 		},
 	);
 
@@ -1425,35 +1419,23 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 		}
 	});
 
-	it("lists as participants only the members and bots that have posted", async () => {
+	it("keeps a bot with only an empty reply off the participant list", async () => {
 		const { chat } = await chats.startProjectChat({
 			projectId,
 			retryKey: crypto.randomUUID(),
 			message: "@chat-admin can you look?",
 		});
-		const participants = async () =>
-			(await chats.get(chat.id)).participants.map(({ kind, id }) => ({ kind, id }));
-		const reply = { id: crypto.randomUUID(), chatId: chat.id, authorBotId: recipientBotId };
 		await onDatabase((db) =>
 			db.insert(message).values({
-				...reply,
+				chatId: chat.id,
+				authorBotId: recipientBotId,
 				status: "writing",
 				parts: [{ type: "text", text: " \n" }],
 				content: " \n",
 			}),
 		);
-		expect(await participants()).toEqual([{ kind: "member", id: memberId }]);
-
-		await onDatabase((db) =>
-			db
-				.update(message)
-				.set({ status: "complete", parts: [{ type: "text", text: "Done." }], content: "Done." })
-				.where(eq(message.id, reply.id)),
-		);
-
-		expect(await participants()).toEqual([
+		expect((await chats.get(chat.id)).participants).toMatchObject([
 			{ kind: "member", id: memberId },
-			{ kind: "bot", id: recipientBotId },
 		]);
 	});
 

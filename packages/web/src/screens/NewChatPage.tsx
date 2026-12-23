@@ -208,7 +208,7 @@ function NewChat({
 							chats.isPending ? (
 								<Text role="status">Sending…</Text>
 							) : (
-								(project || floor.kind === "membersOnly") && (
+								project && (
 									<Row role="status" aria-live="polite" gap={1.5}>
 										{hint && repliers.length > 0 && (
 											<ParticipantFaces participants={repliers} shown={3} size={16} />

@@ -127,7 +127,7 @@ export const chatsContracts = {
 	}),
 	"chats.startProjectChat": OperationContract.make("chats.startProjectChat", {
 		description:
-			"Start a project chat with a first message. Mention a project bot to ask it, or the default bot answers by default. A message mentioning only members gets no bot reply. A bot's own chat starts in its default project.",
+			"Start a project chat with a first message. Mention a project bot to ask it, or the default bot answers by default. A message mentioning only members may get no reply. A bot's own chat starts in its default project.",
 		input: Schema.Struct({
 			projectId: uuidOrStringSchema,
 			...firstChatMessageSchema.fields,
@@ -299,7 +299,8 @@ export const chatsContracts = {
 		http: { kind: "offered", method: "PUT", path: "/messages/:messageId/reactions/:emoji" },
 		botLoop: {
 			kind: "heldBack",
-			reason: "Members react to messages. A bot answers in words.",
+			reason:
+				"A bot reacts only to say it read a message and stays silent, which the bot loop does itself.",
 		},
 	}),
 	"chats.unreact": OperationContract.make("chats.unreact", {

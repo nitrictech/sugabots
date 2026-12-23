@@ -23,8 +23,8 @@ import { refreshAfterBotChange } from "@/lib/bots.ts";
 import {
 	findCachedMessage,
 	refreshAfterChatChange,
+	removeRepliesGoneFromTimeline,
 	updateCachedMessage,
-	withAuthorOf,
 } from "@/lib/chats.ts";
 import { refreshFilesAfter } from "@/lib/files.ts";
 import { changeReactions } from "@/lib/reactions.ts";
@@ -252,9 +252,14 @@ export function useWorkspaceEvents(): void {
 }
 
 function upsertChatMessage(details: ChatDetails, incoming: Message): ChatDetails {
+	const { author } = incoming;
+	const newParticipant =
+		incoming.status === "complete" &&
+		author.kind !== "automation_trigger" &&
+		!details.participants.some(({ id }) => id === author.id);
 	return {
 		...details,
-		participants: withAuthorOf(incoming, details.participants),
+		participants: newParticipant ? [...details.participants, author] : details.participants,
 		messages: mergeChatMessages(details.messages, [incoming]),
 	};
 }
@@ -345,10 +350,27 @@ async function applyChatEvent(
 		update.type === "turn.completed" ||
 		update.type === "chat.changed"
 	) {
+		const fetchedBefore = queries.getQueryState(["chat", chatId])?.dataUpdatedAt ?? 0;
 		await Promise.all([
 			queries.invalidateQueries({ queryKey: ["chat", chatId] }),
 			queries.invalidateQueries({ queryKey: ["chat-context", chatId] }),
 		]);
+		const fetched = queries.getQueryState<ChatDetails>(["chat", chatId]);
+		// Only a chat fetched just now says which replies are gone: what was
+		// cached before may not yet hold a reply another turn has started.
+		const fetchedNow = fetched?.data !== undefined && fetched.dataUpdatedAt > fetchedBefore;
+		if (update.type === "turn.completed" && fetched?.data && fetchedNow) {
+			const latest = fetched.data;
+			// A turn that stayed silent removed its reply, which the timeline's
+			// pages may still show being written.
+			removeRepliesGoneFromTimeline(queries, chatId, latest.messages);
+			// A reply the cache no longer holds once a turn ended was removed, as
+			// a silent turn removes its own; nothing more will add to it. One
+			// older than the chat's newest messages is still held by its page.
+			for (const messageId of waiting.keys()) {
+				if (!findCachedMessage(queries, { id: messageId, chatId })) waiting.delete(messageId);
+			}
+		}
 		addWaitingDeltas(queries, chatId, waiting);
 		return;
 	}

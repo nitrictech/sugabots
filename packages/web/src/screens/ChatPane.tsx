@@ -120,7 +120,6 @@ export function ChatPane({
 	// Over the chat while there is room beside its column, else a bar above it.
 	// Measured again once the messages are in, as their column is drawn only then.
 	const headerCrowded = useHeaderCrowding(headerBox, messageColumn, messages.isSuccess);
-	const chatReady = details !== undefined;
 	// An older page and the live messages at the foot can have years between them.
 	const items =
 		messages.hasPreviousPage || (target && !messages.isSuccess)
@@ -138,7 +137,7 @@ export function ChatPane({
 			openLatest();
 			if (focus) onClearFocus?.();
 		},
-		logReady: chatReady && !coveredByStage,
+		logReady: details !== undefined && !coveredByStage,
 	});
 	const oldestWriting = shownMessages.find(({ status }) => status === "writing");
 	useMarkReadWhileSeen(
@@ -148,7 +147,6 @@ export function ChatPane({
 		oldestWriting?.id,
 		details?.automationRun?.state,
 	);
-	const mentionable = details ? mentionableIn(details) : [];
 	const recipients = useChatRecipients({
 		memberId: signedIn.id,
 		chatId,
@@ -156,7 +154,6 @@ export function ChatPane({
 			details?.chat.kind === "project_chat" &&
 			chatBots.projectBots.some((bot) => bot.id !== chatBots.lead?.id),
 		projectBots: chatBots.projectBots,
-		mentionable,
 		shownMessages,
 		draft,
 		setDraft,
@@ -198,7 +195,7 @@ export function ChatPane({
 			onOpenDesktop={openDesktop}
 		/>
 	);
-	if (!chatReady) {
+	if (!details) {
 		const failure = opened.isPending ? undefined : "Couldn't load this chat";
 		return (
 			<div className="flex min-w-0 flex-1 flex-col">
@@ -209,6 +206,7 @@ export function ChatPane({
 		);
 	}
 
+	const mentionable = mentionableIn(details);
 	function replyTo(message: Message) {
 		if (message.author.kind === "automation_trigger") return;
 		setReplyingTo({ id: message.id, author: message.author, preview: quotedPreview(message) });

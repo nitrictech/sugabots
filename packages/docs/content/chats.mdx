@@ -23,11 +23,15 @@ who answers depends on how you address the message.
 
 - **Mention bots** in the project, and every bot you mention answers, all at once.
 - **Reply to a bot's message**, and that bot answers.
-- **Mention only members**, and no bot answers. The project's bots can still
-  read the message later, such as when someone asks one to summarize the chat.
+- **Mention only members**, and the default bot reads it if one is set and has a model. The
+  message is most likely for them, so it answers only if it can help, and
+  otherwise reacts 👀 to show it read it. If the default bot has no model, the
+  message is posted without a bot reply.
 - **Otherwise** the default bot answers if the project has one.
 
-If a bot you're asking has no model, Sugabots won't send the message.
+If any bot required to reply has no model, Sugabots won't send the message.
+A message addressed only to members can still be sent when it requires no bot
+to reply.
 
 Mentions of bots outside the project are ignored, so in a bot's own chats,
 where it's the only bot, only that bot can answer, by the same rule. Mentioning someone with `@` changes

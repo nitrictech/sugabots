@@ -145,7 +145,7 @@ function isAmong(reaction: MessageReaction, memberId: string): boolean {
 /** How many members a reaction's tooltip names before it counts the rest. */
 const MAX_NAMED = 10;
 
-/** Who reacted with the emoji, members first, then the bots that did. */
+/** Who reacted with the emoji, members first, then the bots that did, as a bot reads with 👀 what it chose not to answer. */
 function listReactors(reaction: MessageReaction): MessageReaction["members"] {
 	return [...reaction.members, ...(reaction.bots ?? [])];
 }

@@ -43,7 +43,7 @@ export function floorOf(input: FloorInput): Floor {
 	const mentionedBots = input.mentionableBots.filter((one) => mentioned.includes(one.handle));
 	return decideFloor({
 		chatKind: input.chatKind,
-		leadBotId: input.leadBotId,
+		lead: input.lead,
 		mentionedBotIds: mentionedBots.map((one) => one.id),
 		repliedToProjectBotId: input.mentionableBots.find((one) => one.id === input.repliedToBotId)?.id,
 		membersOnly: mentionsOnlyMembers(mentioned, {
@@ -53,8 +53,8 @@ export function floorOf(input: FloorInput): Floor {
 	});
 }
 
-/** What `floorOf` reads a member's message against; `leadBotId` is one of `mentionableBots`. */
-export interface FloorInput extends Pick<AddressedMessage, "chatKind" | "leadBotId"> {
+/** What `floorOf` reads a member's message against; `lead` is one of `mentionableBots`. */
+export interface FloorInput extends Pick<AddressedMessage, "chatKind" | "lead"> {
 	/** What the message says, for mentions. */
 	content: string;
 	/** The bots addressable by handle: the project's bots, or none outside a project. */
@@ -131,9 +131,10 @@ export const loadFloorScope = Effect.fn("Floor.loadFloorScope")(function* (
 		return yield* Effect.die(new Error("The chat this message is in no longer exists"));
 	}
 
+	const lead = scope.mentionableBots.find((one) => one.id === scope.leadBotId);
 	return {
 		chatKind: scope.chatKind,
-		leadBotId: scope.mentionableBots.find((one) => one.id === scope.leadBotId)?.id ?? null,
+		lead: lead ? { id: lead.id, hasModel: lead.hasModel } : null,
 		mentionableBots: scope.mentionableBots,
 		membersHandles: new Set(scope.membersNames.map(handleFromName)),
 		repliedToBotId: scope.repliedToBotId ?? undefined,
