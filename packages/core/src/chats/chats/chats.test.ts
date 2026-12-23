@@ -1422,9 +1422,6 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 	});
 
 	it("lists as participants only the members and bots that have posted", async () => {
-		await onDatabase((db) =>
-			db.update(project).set({ leadBotId: botId }).where(eq(project.id, projectId)),
-		);
 		const { chat } = await chats.startProjectChat({
 			projectId,
 			retryKey: crypto.randomUUID(),
@@ -1432,16 +1429,17 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 		});
 		const participants = async () =>
 			(await chats.get(chat.id)).participants.map(({ kind, id }) => ({ kind, id }));
+		const reply = { id: crypto.randomUUID(), chatId: chat.id, authorBotId: recipientBotId };
+		await onDatabase((db) =>
+			db.insert(message).values({ ...reply, status: "writing", parts: [], content: "" }),
+		);
 		expect(await participants()).toEqual([{ kind: "member", id: memberId }]);
 
 		await onDatabase((db) =>
-			db.insert(message).values({
-				chatId: chat.id,
-				authorBotId: recipientBotId,
-				status: "complete",
-				parts: [{ type: "text", text: "Done." }],
-				content: "Done.",
-			}),
+			db
+				.update(message)
+				.set({ status: "complete", parts: [{ type: "text", text: "Done." }], content: "Done." })
+				.where(eq(message.id, reply.id)),
 		);
 
 		expect(await participants()).toEqual([

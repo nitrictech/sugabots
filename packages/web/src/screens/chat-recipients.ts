@@ -54,9 +54,9 @@ export type ChatBots = ReturnType<typeof useChatBots>;
 export interface ChatRecipients {
 	/** Those the draft names. */
 	named: BotParticipant[];
-	/** Those the last message went to, still addressed, that the draft does not name. */
+	/** Those the last message went to, still addressed, that the draft does not name. None for a reply to a bot. */
 	addressed: BotParticipant[];
-	/** Everyone the message goes to: those named, those addressed, and the bot replied to. */
+	/** Everyone the message goes to: those named and those addressed, else the bot replied to. */
 	answering: BotParticipant[];
 	/** Takes `bot` off, wherever it came from: named in the draft, or addressed by the last message. */
 	remove: (bot: BotParticipant) => void;
@@ -65,8 +65,9 @@ export interface ChatRecipients {
 }
 
 /**
- * The bots the message being written goes to, where the member chooses them:
- * those the draft names, the bot replied to, and the bots the member's last
+ * The bots the message being written goes to, where the member chooses them.
+ * A reply to a bot goes to those the draft names, else the bot replied to. Any
+ * other message goes to those the draft names and those the member's last
  * message went to, which stay addressed until they take them off: talking to
  * a bot is a chat, not a mention every time. Taking one off lasts
  * until they send again. A draft that mentions only members goes to none of
@@ -114,11 +115,10 @@ export function useChatRecipients({
 		(lastOwnMessage ? botsAddressedBy(lastOwnMessage, projectBots) : []).filter(
 			(bot) => !takenOffIds.includes(bot.id),
 		);
-	const addressed = draftMentionsOnlyMembers(draft, mentionable, projectBots)
-		? []
-		: inherited.filter(
-				(bot) => bot.id !== repliedToBot?.id && !named.some((one) => one.id === bot.id),
-			);
+	const addressed =
+		repliedToBot || draftMentionsOnlyMembers(draft, mentionable, projectBots)
+			? []
+			: inherited.filter((bot) => !named.some((one) => one.id === bot.id));
 	function takeOff(botIds: readonly string[]) {
 		if (restoredBots) {
 			chooseRestoredBots(
@@ -133,11 +133,7 @@ export function useChatRecipients({
 	return {
 		named,
 		addressed,
-		answering: [
-			...named,
-			...addressed,
-			...(repliedToBot && !named.some((one) => one.id === repliedToBot.id) ? [repliedToBot] : []),
-		],
+		answering: repliedToBot && named.length === 0 ? [repliedToBot] : [...named, ...addressed],
 		remove: (bot) => {
 			setDraft((current) => withoutMention(current, bot.handle));
 			takeOff([bot.id]);
@@ -305,14 +301,15 @@ function draftMentionsOnlyMembers(
 	});
 }
 
-/** The bots among `projectBots` that `message` went to: those it names, and the one it replied to. */
+/** The bots among `projectBots` that `message` went to: those it names, else the one it replied to. */
 function botsAddressedBy(
 	message: Message,
 	projectBots: readonly BotParticipant[],
 ): BotParticipant[] {
 	const named = botsNamed(message.content, projectBots);
+	if (named.length > 0) return named;
 	const repliedTo = botRepliedTo(message.replyTo, projectBots);
-	return repliedTo && !named.some((bot) => bot.id === repliedTo.id) ? [...named, repliedTo] : named;
+	return repliedTo ? [repliedTo] : [];
 }
 
 /** The bot among `projectBots` that wrote the message `replyTo` answers, if a bot of theirs did. */

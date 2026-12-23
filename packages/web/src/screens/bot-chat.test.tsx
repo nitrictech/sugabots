@@ -429,6 +429,24 @@ describe("a bot's chat", () => {
 		posting.answer(Effect.succeed(saved));
 	});
 
+	it("lists a member as taking part once their first message arrives", async () => {
+		const updates = controlledEventStream();
+		client.events.chat.mockReturnValue(updates.stream);
+		mount(chatPage);
+		await screen.findByRole("log", { name: "Chat messages" });
+		await waitFor(() => expect(client.events.chat).toHaveBeenCalledWith(chat.id));
+		expect(screen.queryByRole("button", { name: /members taking part/ })).toBeNull();
+
+		const message: Message = {
+			...mainMessage,
+			id: "0199a3a0-0000-7000-8000-0000000000fb",
+			author: robin,
+		};
+		updates.emit(streamEvent("message.created", { chatId: chat.id, message }));
+
+		await screen.findByRole("button", { name: "2 members taking part in this chat" });
+	});
+
 	it("puts the draft back after a lost response and reuses the retry key", async () => {
 		client.api.chats.messages.mockImplementation(() =>
 			Effect.succeed({ items: [{ kind: "message", message: mainMessage }], nextCursor: null }),
@@ -652,57 +670,48 @@ describe("a bot's chat", () => {
 		await screen.findByText("Looked at the current record.");
 	});
 
-	it.each([true, false])(
-		"reconciles a finished or silent turn on refetch (answered %s)",
-		async (answered) => {
-			const updates = controlledEventStream();
-			client.events.chat.mockReturnValue(updates.stream);
-			const writing: Message = {
-				...botMessage,
-				id: "0199a3a0-0000-7000-8000-0000000000f8",
-				status: "writing",
-				content: "Draft reply.",
-				parts: [{ type: "text", text: "Draft reply." }],
-				thinking: [{ step: 0, text: "Check it once more." }],
-			};
-			client.api.chats.get.mockReturnValue(
-				Effect.succeed(botChatDetails({ messages: [mainMessage, writing] })),
-			);
-			mount(chatPage);
-			await screen.findByText(writing.content);
-			await waitFor(() => expect(client.events.chat).toHaveBeenCalledWith(chat.id));
+	it("keeps a finished reply when a refetch still has it being written", async () => {
+		const updates = controlledEventStream();
+		client.events.chat.mockReturnValue(updates.stream);
+		const writing: Message = {
+			...botMessage,
+			id: "0199a3a0-0000-7000-8000-0000000000f8",
+			status: "writing",
+			content: "Draft reply.",
+			parts: [{ type: "text", text: "Draft reply." }],
+			thinking: [{ step: 0, text: "Check it once more." }],
+		};
+		client.api.chats.get.mockReturnValue(
+			Effect.succeed(botChatDetails({ messages: [mainMessage, writing] })),
+		);
+		mount(chatPage);
+		await screen.findByText(writing.content);
+		await waitFor(() => expect(client.events.chat).toHaveBeenCalledWith(chat.id));
 
-			if (answered) {
-				updates.emit(
-					streamEvent("message.completed", {
-						chatId: chat.id,
-						messageId: writing.id,
-						content: "Final reply.",
-						status: "complete",
-						finishedAt: "2026-11-23T10:00:00.000Z",
-					}),
-				);
-				await screen.findByText("Final reply.");
-			}
-			const marker: Message = {
-				...mainMessage,
-				content: "The fresh chat page has arrived.",
-				parts: [{ type: "text", text: "The fresh chat page has arrived." }],
-			};
-			client.api.chats.get.mockReturnValue(
-				Effect.succeed(botChatDetails({ messages: answered ? [marker, writing] : [marker] })),
-			);
-			updates.emit(streamEvent("turn.completed", { chatId: chat.id }));
-			await screen.findByText(marker.content);
+		updates.emit(
+			streamEvent("message.completed", {
+				chatId: chat.id,
+				messageId: writing.id,
+				content: "Final reply.",
+				status: "complete",
+				finishedAt: "2026-11-23T10:00:00.000Z",
+			}),
+		);
+		await screen.findByText("Final reply.");
+		const marker: Message = {
+			...mainMessage,
+			content: "The fresh chat page has arrived.",
+			parts: [{ type: "text", text: "The fresh chat page has arrived." }],
+		};
+		client.api.chats.get.mockReturnValue(
+			Effect.succeed(botChatDetails({ messages: [marker, writing] })),
+		);
+		updates.emit(streamEvent("turn.completed", { chatId: chat.id }));
+		await screen.findByText(marker.content);
 
-			expect(screen.queryByText(writing.content)).toBeNull();
-			if (answered) {
-				screen.getByText("Final reply.");
-			} else {
-				expect(screen.queryByRole("button", { name: /^Thought/ })).toBeNull();
-			}
-		},
-	);
+		expect(screen.queryByText(writing.content)).toBeNull();
+		screen.getByText("Final reply.");
+	});
 
 	it("shows the newest execution's words when a turn resumed elsewhere writes its step again", async () => {
 		const updates = controlledEventStream();

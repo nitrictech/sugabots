@@ -231,6 +231,29 @@ it("sends a message that mentions only members to no bot, though the last one we
 	expect(sentPayloads()).toMatchObject([{ message: "@robin can you check?" }]);
 });
 
+it("sends a reply to the bot it mentions, else to the one it replies to, though the last message went to one", async () => {
+	client.api.chats.send.mockReturnValue(Effect.succeed({}) as never);
+	const { result } = renderHook(useComposer, { wrapper: InRoute });
+	await waitFor(() => expect(result.current).not.toBeNull());
+	const replyToLinear = { ...quoted, author: botParticipantOf(linear) };
+	act(() => {
+		result.current.setShownMessages([samsMessageTo(triager)]);
+		result.current.setDraft(`@${triager.handle} can you check?`);
+		result.current.setReplyingTo(replyToLinear);
+	});
+	await act(() => result.current.sending.submit());
+	act(() => {
+		result.current.setDraft("Can you check?");
+		result.current.setReplyingTo(replyToLinear);
+	});
+	await act(() => result.current.sending.submit());
+
+	expect(sentPayloads()).toMatchObject([
+		{ message: `@${triager.handle} can you check?` },
+		{ message: `@${linear.handle} Can you check?` },
+	]);
+});
+
 describe("a message not sent, sent again unchanged", () => {
 	const failed = () =>
 		client.api.chats.send.mockReturnValueOnce(

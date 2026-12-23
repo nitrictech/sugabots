@@ -247,8 +247,15 @@ export function useWorkspaceEvents(): void {
 }
 
 function upsertChatMessage(details: ChatDetails, incoming: Message): ChatDetails {
+	const { author } = incoming;
+	// A reply is announced before it says anything; its turn's end fetches the chat again.
+	const joins =
+		author.kind !== "automation_trigger" &&
+		incoming.status === "complete" &&
+		!details.participants.some(({ id }) => id === author.id);
 	return {
 		...details,
+		participants: joins ? [...details.participants, author] : details.participants,
 		messages: mergeChatMessages(details.messages, [incoming]),
 	};
 }
