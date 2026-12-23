@@ -154,6 +154,7 @@ const refusing = new WebSocketServer({ noServer: true });
 
 const decodeBuiltFor = Schema.decodeUnknownOption(liveEditorQuerySchema);
 
+const imports = new Map<string, object>();
 const savedDocuments = new Map<string, Uint8Array>();
 const refuseNextEditForSize = new Set<string>();
 const server = new Server({
@@ -175,7 +176,9 @@ const server = new Server({
 			return;
 		}
 		prosemirrorToYXmlFragment(
-			STARTING_CONTENT[kindOf(documentName)](),
+			imports.has(documentName)
+				? liveDocumentSchema(kindOf(documentName)).nodeFromJSON(imports.get(documentName))
+				: STARTING_CONTENT[kindOf(documentName)](),
 			document.getXmlFragment(LIVE_DOCUMENT_CONTENT),
 		);
 	},
@@ -235,6 +238,7 @@ const server = new Server({
  */
 type Asked = { fileId: string } & (
 	| { ask: "record request"; messageId: string; instruction: string }
+	| { ask: "import"; document: object }
 	| { ask: "rewrite"; markdown?: string }
 	| { ask: "suggest"; suggestionId: string; before: string; after: string }
 	| {
@@ -275,6 +279,10 @@ function withSuggestion(
 
 process.on("message", async (request: Asked) => {
 	const { fileId, ask } = request;
+	if (ask === "import") {
+		imports.set(fileId, request.document);
+		return void process.send?.("ready");
+	}
 	if (ask === "count refusals") {
 		return void process.send?.({ refusals: refusals.get(fileId) ?? 0 });
 	}

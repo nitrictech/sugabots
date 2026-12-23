@@ -6,6 +6,7 @@ import {
 	MAX_FILE_CONTENT_CHARACTERS,
 	MESSAGE_MAX_LENGTH,
 	type Message,
+	type OpenedFile,
 	type StreamEvent,
 	streamEvent,
 	type WrittenFile,
@@ -17,6 +18,7 @@ import {
 	SUGGESTED_INSERTION,
 	suggestionId,
 } from "@sugabots/contracts/live-document";
+import { liveDocumentFromText } from "@sugabots/contracts/live-document-text";
 import { listedChat, testMember } from "@sugabots/contracts/testing";
 import { userText } from "@sugabots/errors";
 import { createClient } from "@sugabots/sdk";
@@ -60,7 +62,6 @@ import { projectChatsKey } from "@/lib/chats.ts";
 import { fileKey, filesKey } from "@/lib/files.ts";
 import { InRoute } from "@/lib/route.test-support.tsx";
 import { SessionContext } from "@/lib/session.ts";
-import * as wordImport from "@/lib/word-import.ts";
 import { growthDesk } from "@/shell/story-fixtures.test-support.ts";
 import {
 	storyChatFor,
@@ -74,7 +75,7 @@ import { FileEditorStage, FileStage, FilesPage } from "./Files.tsx";
 import { type AskedBot, useAskedBot } from "./file-chat.ts";
 import { LiveDeck } from "./LiveDeck.tsx";
 import { LiveDocument } from "./LiveDocument.tsx";
-import { type Editing, type FileImport, useJoinedDocument } from "./live-editor.tsx";
+import { type Editing, useJoinedDocument } from "./live-editor.tsx";
 import { hidingTestFile } from "./powerpoint-import-test-file.test-support.ts";
 import {
 	LINKED_IMAGE_LINK,
@@ -160,13 +161,11 @@ function LiveDocumentOn({
 	title = "Launch plan",
 	as = SAM,
 	bot,
-	onImport = () => {},
 }: {
 	fileId: string;
 	title?: string;
 	as?: Editing;
 	bot?: AskedBot;
-	onImport?: (importWord: FileImport | undefined) => void;
 }) {
 	const joined = useJoinedDocument({ id: fileId, kind: "markdown" }, as.id, ignore);
 	if (joined?.state !== "open") return null;
@@ -176,7 +175,6 @@ function LiveDocumentOn({
 			title={title}
 			as={as}
 			bot={bot}
-			onImport={onImport}
 			presenceSlot={document.body}
 			statusSlot={null}
 			suggestionsInChat={undefined}
@@ -193,19 +191,9 @@ function renderEditor(props: Parameters<typeof LiveDocumentOn>[0]) {
 	);
 }
 
-/** The editor on `fileId`'s document, once it shows, with how to import a Word file into it. */
 async function editing(fileId: string, bot?: AskedBot) {
-	let importWord: FileImport | undefined;
-	const { unmount } = renderEditor({
-		fileId,
-		bot,
-		onImport: (importer) => {
-			importWord = importer;
-		},
-	});
-	expect(await screen.findByRole("heading", { name: "Launch plan" })).toBeDefined();
-	await waitFor(() => expect(importWord).toBeDefined());
-	return { unmount, importWord: (file: File) => importWord?.(file) };
+	renderEditor({ fileId, bot });
+	await screen.findByRole("heading", { name: "Launch plan" });
 }
 
 /** What the stand-in API's copy of the document holds, as markdown: what reached everyone else. */
@@ -317,12 +305,7 @@ describe("a document being edited live", () => {
 
 	it("stops and says to reload when the document holds a block it cannot, deleting nothing", async () => {
 		const fileId = "0199a3a0-0000-7000-8000-000000000003";
-		const installed = vi.fn<(importer: FileImport | undefined) => void>();
-		renderEditor({ fileId, onImport: installed });
-		expect(await screen.findByRole("heading", { name: "Launch plan" })).toBeDefined();
-
-		const staleImport = installed.mock.lastCall?.[0];
-		expect(staleImport).toBeDefined();
+		await editing(fileId);
 		// Somebody on a newer version of the app adds a block this editor has no node for.
 		api.send({ fileId, ask: "unknown block" });
 
@@ -330,8 +313,6 @@ describe("a document being edited live", () => {
 			"textContent",
 			expect.stringContaining("Reload to get the latest editor"),
 		);
-		expect(installed.mock.lastCall).toEqual([undefined]);
-		await staleImport?.(new File([], "stale.docx"));
 		// The heading, the paragraph and the block from elsewhere are all still in the document.
 		expect(await answerTo(fileId, "count blocks")).toEqual({ blocks: 3 });
 	});
@@ -349,15 +330,7 @@ describe("a document being edited live", () => {
 const ignore = () => {};
 
 /** The editor on `fileId`'s deck, as the stage holds it once it has joined the deck's live document. */
-function LiveDeckOn({
-	fileId,
-	bot,
-	onImport = ignore,
-}: {
-	fileId: string;
-	bot?: AskedBot;
-	onImport?: (importPowerPoint: FileImport | undefined) => void;
-}) {
+function LiveDeckOn({ fileId, bot }: { fileId: string; bot?: AskedBot }) {
 	const joined = useJoinedDocument({ id: fileId, kind: "slides" }, SAM.id, ignore);
 	if (joined?.state !== "open") return null;
 	return (
@@ -368,7 +341,6 @@ function LiveDeckOn({
 				as={SAM}
 				bot={bot}
 				onPresent={ignore}
-				onImport={onImport}
 				presenceSlot={document.body}
 				statusSlot={null}
 				suggestionsInChat={undefined}
@@ -380,27 +352,16 @@ function LiveDeckOn({
 describe("a deck being edited live", () => {
 	it("imports the slides a PowerPoint file hides as skipped, and skips a slide or presents it again from its menu, for everyone", async () => {
 		const fileId = "0199a3a0-0000-7000-8000-0000000000d6";
-		let importPowerPoint: FileImport | undefined;
-		render(
-			<TooltipProvider>
-				<LiveDeckOn
-					fileId={fileId}
-					onImport={(importer) => {
-						importPowerPoint = importer;
-					}}
-				/>
-			</TooltipProvider>,
-		);
-		await waitFor(() => expect(importPowerPoint).toBeDefined());
 		const bytes = await hidingTestFile([
 			{ words: "Opening" },
 			{ words: "Backup figures", show: "0" },
 			{ words: "Close" },
 		]);
 
-		await act(() => importPowerPoint?.(new File([bytes], "review.pptx")));
+		showFilesPage(fileId);
+		await pick(new File([bytes], "review.pptx"), fileId);
 
-		const strip = within(screen.getByRole("navigation", { name: "Slides" }));
+		const strip = within(await screen.findByRole("navigation", { name: "Slides" }));
 		const slideNames = () => strip.getAllByRole("button", { name: /^Slide \d/ }).map(nameOfElement);
 		await waitFor(() =>
 			expect(slideNames()).toEqual([
@@ -2862,88 +2823,110 @@ describe("links in the document", () => {
 	});
 });
 
-describe("importing from the Files page", () => {
-	const fileId = "0199a3a0-0000-7000-8000-00000000000a";
-	const directory = `/test/bots/${growthDesk.handle}/files`;
+const importedId = "0199a3a0-0000-7000-8000-000000000a3a";
+const directory = `/test/bots/${growthDesk.handle}/files`;
 
-	/** Shows a bot's Files page, with an API that keeps the one file the member makes there. */
-	function showFilesPage() {
-		const at = "2026-09-18T08:00:00.000Z";
-		let created: WrittenFile | undefined;
-		vi.spyOn(client.api.files, "create").mockImplementation(({ payload }) => {
+function showFilesPage(fileId = importedId) {
+	stubAttachmentUploads();
+	const at = "2026-09-18T08:00:00.000Z";
+	let created: OpenedFile | undefined;
+	let kind: LiveFileKind;
+	vi.spyOn(client.api.files, "create").mockImplementation(({ payload }) => {
+		const picked = FakeRequest.made[0]?.body as File;
+		kind = payload.kind;
+		if (payload.uploadId !== fileId) throw new Error("Missing original");
+		created = {
+			id: fileId,
+			kind: "upload",
+			title: picked.name,
+			chatId: null,
+			createdBy: null,
+			createdAt: at,
+			updatedAt: at,
+			version: 1,
+			original: { name: picked.name, contentType: picked.type, size: picked.size },
+			shownVersion: { number: 1, author: null, createdAt: at },
+		};
+		return Effect.succeed({ fileId });
+	});
+	vi.spyOn(client.api.files, "importUpload").mockImplementation(({ payload }) =>
+		Effect.promise(async () => {
+			if (created?.kind !== "upload") throw new Error("Already imported");
+			const { content } = payload;
+			const ready = once(api, "message");
+			api.send({
+				fileId,
+				ask: "import",
+				document: liveDocumentFromText(kind, content, new DOMParser()).toJSON(),
+			});
+			await ready;
 			created = {
-				id: fileId,
-				kind: payload.kind,
-				chatId: null,
-				version: 1,
-				createdBy: null,
-				title: "Untitled",
-				content: "",
-				createdAt: at,
-				updatedAt: at,
-				shownVersion: { number: 1, author: null, createdAt: at },
+				...created,
+				kind,
+				content,
+				title: created.title.replace(/\.\w+$/, ""),
+				version: 2,
+				shownVersion: { number: 2, author: null, createdAt: at },
 			};
-			return Effect.succeed({ fileId });
-		});
-		vi.spyOn(client.api.files, "rename").mockImplementation(({ params, payload }) => {
-			if (created && created.id === params.fileId) created = { ...created, title: payload.title };
-			return Effect.void;
-		});
-		const removed = vi.spyOn(client.api.files, "remove").mockImplementation(({ params }) => {
-			if (created?.id === params.fileId) created = undefined;
-			return Effect.void;
-		});
-		vi.spyOn(client.api.files, "listInProject").mockImplementation(() =>
-			Effect.succeed(created ? [created] : []),
-		);
-		vi.spyOn(client.api.files, "get").mockImplementation(({ params }) =>
-			created?.id === params.fileId
-				? Effect.succeed(created)
-				: Effect.die(new Error(`Unexpected file ${params.fileId}`)),
-		);
-		vi.spyOn(client.api.files, "versions").mockReturnValue(Effect.succeed([]));
-		vi.spyOn(client.api.workspaces, "list").mockReturnValue(Effect.succeed([]));
+		}),
+	);
+	vi.spyOn(client.api.files, "listInProject").mockImplementation(() =>
+		Effect.succeed(created ? [created] : []),
+	);
+	vi.spyOn(client.api.files, "get").mockImplementation(({ params }) =>
+		created?.id === params.fileId
+			? Effect.succeed(created)
+			: Effect.die(new Error(`Unexpected file ${params.fileId}`)),
+	);
+	vi.spyOn(client.api.files, "versions").mockReturnValue(Effect.succeed([]));
+	vi.spyOn(client.api.workspaces, "list").mockReturnValue(Effect.succeed([]));
 
-		const owner = { bot: growthDesk };
-		const history = createMemoryHistory({ initialEntries: [directory] });
-		const root = createRootRoute();
-		const list = createRoute({
-			getParentRoute: () => root,
-			path: "/$workspace/bots/$bot/files",
-			component: () => <FilesPage owner={owner} />,
-		});
-		const file = createRoute({
-			getParentRoute: () => root,
-			path: "/$workspace/bots/$bot/files/$file",
-			component: () => <FilesPage owner={owner} selectedId={file.useParams().file} />,
-		});
-		const router = createRouter({ routeTree: root.addChildren([list, file]), history });
-		render(
-			<QueryClientProvider
-				client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
-			>
-				<TooltipProvider>
-					<ToastProvider>
-						<SessionContext
-							value={{ user: storyMember, error: undefined, refresh: async () => {} }}
-						>
-							<RouterProvider router={router} />
-						</SessionContext>
-					</ToastProvider>
-				</TooltipProvider>
-			</QueryClientProvider>,
-		);
-		return { history, removed };
-	}
+	const owner = { bot: growthDesk };
+	const history = createMemoryHistory({ initialEntries: [directory] });
+	const root = createRootRoute();
+	const list = createRoute({
+		getParentRoute: () => root,
+		path: "/$workspace/bots/$bot/files",
+		component: () => <FilesPage owner={owner} />,
+	});
+	const file = createRoute({
+		getParentRoute: () => root,
+		path: "/$workspace/bots/$bot/files/$file",
+		component: () => <FilesPage owner={owner} selectedId={file.useParams().file} />,
+	});
+	const router = createRouter({ routeTree: root.addChildren([list, file]), history });
+	render(
+		<QueryClientProvider
+			client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+		>
+			<TooltipProvider>
+				<ToastProvider>
+					<SessionContext value={{ user: storyMember, error: undefined, refresh: async () => {} }}>
+						<RouterProvider router={router} />
+					</SessionContext>
+				</ToastProvider>
+			</TooltipProvider>
+		</QueryClientProvider>,
+	);
+	return { history };
+}
 
-	/** Picks `picked` with Import, in the Files page's New file menu. */
-	async function pick(picked: File) {
-		fireEvent.click(await screen.findByRole("button", { name: "New file" }));
-		fireEvent.click(await screen.findByRole("menuitem", { name: "Import" }));
-		fireEvent.change(screen.getByLabelText("Word or PowerPoint file"), {
-			target: { files: [picked] },
-		});
-	}
+/** Picks `picked` with Import, in the Files page's New file menu. */
+async function pick(picked: File, fileId = importedId) {
+	fireEvent.click(await screen.findByRole("button", { name: "New file" }));
+	fireEvent.click(await screen.findByRole("menuitem", { name: "Import" }));
+	fireEvent.change(screen.getByLabelText("Word, PowerPoint or Markdown file"), {
+		target: { files: [picked] },
+	});
+	FakeRequest.made[0]?.answer(201, {
+		id: fileId,
+		name: picked.name,
+		contentType: "application/octet-stream",
+		size: picked.size,
+	});
+}
+describe("importing from the Files page", () => {
+	const fileId = importedId;
 
 	it("imports a Word file once into a new document named after it", async () => {
 		const { history } = showFilesPage();
@@ -2951,7 +2934,7 @@ describe("importing from the Files page", () => {
 			sections: [{ children: [new Paragraph("Ship on Friday.")] }],
 		});
 		const picked = new File([await Packer.toArrayBuffer(source)], "Launch notes.docx");
-		const importWord = vi.spyOn(wordImport, "importWordFile");
+
 		await pick(picked);
 
 		const editor = await screen.findByRole("textbox", { name: "Launch notes" });
@@ -2964,22 +2947,17 @@ describe("importing from the Files page", () => {
 		await act(() => history.forward());
 		const reopened = await screen.findByRole("textbox", { name: "Launch notes" });
 		await within(reopened).findByText("Ship on Friday.");
-		expect(importWord).toHaveBeenCalledTimes(1);
+		expect(FakeRequest.made).toHaveLength(1);
 	});
 
-	it("deletes the new file and goes back to the files when the picked file can't be read", async () => {
-		const { history, removed } = showFilesPage();
-		const picked = new File(["Not a Word document"], "Launch notes.docx");
-		await pick(picked);
-
-		const notice = await screen.findByRole("dialog", { name: picked.name });
-		await within(notice).findByText("Nothing was imported");
-		expect(notice.textContent).toContain("Couldn't read this file as a Word document.");
-		await waitFor(() => expect(history.location.pathname).toBe(directory));
-		expect(removed).toHaveBeenCalledWith(expect.objectContaining({ params: { fileId } }));
-		await screen.findByRole("heading", { level: 1, name: `No files from ${growthDesk.name} yet` });
-		expect(notice.isConnected).toBe(true);
-		expect(screen.queryByRole("textbox", { name: "Launch notes" })).toBeNull();
+	it("keeps the original available when the picked file can't be read", async () => {
+		showFilesPage();
+		await pick(new File(["Not a Word document"], "Launch notes.docx"));
+		await screen.findAllByText(/Couldn't read this file as a Word document/);
+		expect(screen.getByRole("link", { name: "Download original" }).getAttribute("href")).toContain(
+			`/files/${fileId}/original`,
+		);
+		expect(screen.getByRole("button", { name: "Edit" })).toBeDefined();
 	});
 });
 
@@ -2987,23 +2965,18 @@ describe("importing a Word file", () => {
 	/** The address the document keeps an image of `fileId`'s by, as a pattern. */
 	const keptBy = (fileId: string) => `/api/files/${fileId}/images/[0-9a-f]{64}`;
 
-	function pauseFileRead(file: File) {
-		const gate = Promise.withResolvers<void>();
-		const read = file.arrayBuffer.bind(file);
-		vi.spyOn(file, "arrayBuffer").mockImplementation(() => gate.promise.then(read));
-		return gate.resolve;
-	}
-
 	it("brings in everything the document holds, keeping the image, and leaves out the rest", async () => {
 		const fileId = "0199a3a0-0000-7000-8000-000000000004";
-		const editor = await editing(fileId);
+		showFilesPage(fileId);
 		const source = await wordImportTestFile();
 
-		await editor.importWord(source);
+		await pick(source, fileId);
 
 		const complete = await screen.findByRole("dialog", { name: source.name });
 		expect(await within(complete).findByText("Imported")).toBeDefined();
-		expect(screen.getByRole("heading", { level: 1, name: "Word import test" })).toBeDefined();
+		expect(
+			await screen.findByRole("heading", { level: 1, name: "Word import test" }),
+		).toBeDefined();
 		expect(
 			screen.getByRole("heading", { level: 3, name: "2.1.1 A third-level heading" }),
 		).toBeDefined();
@@ -3015,7 +2988,7 @@ describe("importing a Word file", () => {
 		).toEqual(["Milestone", "Owner", "Date"]);
 		expect(within(table).getByRole("cell", { name: "Marco" })).toBeDefined();
 		// Kept by the API, and loaded from the API wherever it is, under the address the document keeps.
-		const image = screen.getByRole("img", { name: "A plain blue rectangle" });
+		const image = await screen.findByRole("img", { name: "A plain blue rectangle" });
 		const kept = keptBy(fileId);
 		expect(image.getAttribute("data-address")).toMatch(new RegExp(`^${kept}$`));
 		expect(image.getAttribute("src")).toMatch(new RegExp(`^${origin}${kept}$`));
@@ -3057,10 +3030,11 @@ describe("importing a Word file", () => {
 
 	it("brings a linked image, and its link, to everyone else in the document", async () => {
 		const fileId = "0199a3a0-0000-7000-8000-000000000009";
-		const editor = await editing(fileId);
+		showFilesPage(fileId);
 		const linkAround = (image: HTMLElement) => image.closest("a")?.getAttribute("href");
 
-		await editor.importWord(await wordImportTestFile());
+		await pick(await wordImportTestFile(), fileId);
+		await screen.findByRole("img", { name: "A linked image" });
 
 		expect(linkAround(screen.getByRole("img", { name: "A linked image" }))).toBe(LINKED_IMAGE_LINK);
 		const someoneElse = renderEditor({
@@ -3085,12 +3059,14 @@ describe("importing a Word file", () => {
 	] as const)(
 		"says so when it leaves out an image of a kind the document doesn't show: $image",
 		async ({ image, fileId }) => {
-			const editor = await editing(fileId);
+			showFilesPage(fileId);
 
 			const file = await wordImportTestFile({ image });
-			await editor.importWord(file);
+			await pick(file, fileId);
 
-			expect(screen.getByRole("heading", { level: 1, name: "Word import test" })).toBeDefined();
+			expect(
+				await screen.findByRole("heading", { level: 1, name: "Word import test" }),
+			).toBeDefined();
 			expect(screen.queryByRole("img", { name: "A plain blue rectangle" })).toBeNull();
 			const warning = await screen.findByRole("dialog", { name: `Imported ${file.name}` });
 			expect(warning.textContent).toContain("1 image in the Word file was left out.");
@@ -3099,60 +3075,21 @@ describe("importing a Word file", () => {
 
 	it("keeps an image as the kind its bytes are, whatever the file says it is", async () => {
 		const fileId = "0199a3a0-0000-7000-8000-000000000008";
-		const editor = await editing(fileId);
+		showFilesPage(fileId);
 
 		// The stand-in API, as the API does, refuses an image sent as a kind its bytes aren't.
-		await editor.importWord(await wordImportTestFile({ image: "gif called png" }));
+		await pick(await wordImportTestFile({ image: "gif called png" }), fileId);
 
-		const image = screen.getByRole("img", { name: "A plain blue rectangle" });
+		const image = await screen.findByRole("img", { name: "A plain blue rectangle" });
 		expect(image.getAttribute("data-address")).toMatch(new RegExp(`^${keptBy(fileId)}$`));
 		expect(await screen.findByText("Imported")).toBeDefined();
 	});
 
-	it("reports an unreadable file in the same toast that showed its progress", async () => {
-		const fileId = "0199a3a0-0000-7000-8000-000000000007";
-		const editor = await editing(fileId);
-		const file = new File(["not a Word file"], "notes.docx");
-		const resume = pauseFileRead(file);
-
-		const importing = editor.importWord(file);
-		const progress = await screen.findByRole("dialog", { name: file.name });
-		expect(within(progress).getByText("Importing")).toBeDefined();
-		resume();
-		await importing;
-
-		expect(await within(progress).findByText("Nothing was imported")).toBeDefined();
-		expect(progress.textContent).toContain("Couldn't read this file as a Word document.");
-		expect(screen.getByText("Ship on Friday.")).toBeDefined();
-	});
-
-	it("explains how to shorten an oversized import and keeps the open document", async () => {
-		const editor = await editing("0199a3a0-0000-7000-8000-00000000007c");
-		const source = new WordDocument({
-			sections: [{ children: [new Paragraph("x".repeat(MAX_FILE_CONTENT_CHARACTERS + 1))] }],
-		});
-		await editor.importWord(new File([await Packer.toArrayBuffer(source)], "long.docx"));
-
-		const notice = await screen.findByRole("alert");
-		expect(notice.textContent).toContain("Shorten or split the file you're importing.");
-		expect(notice.textContent).toContain("500,000 characters");
-		expect(screen.getByText("Ship on Friday.")).toBeDefined();
-	});
-
-	it("keeps the document and reports a failed image upload even after progress was dismissed", async () => {
-		const editor = await editing(UNREACHABLE_FILE_ID);
-		const file = await wordImportTestFile();
-		const resume = pauseFileRead(file);
-
-		const importing = editor.importWord(file);
-		const progress = await screen.findByRole("dialog", { name: file.name });
-		fireEvent.click(within(progress).getByLabelText("Dismiss"));
-		resume();
-		await importing;
-
-		expect((await screen.findByRole("alert")).textContent).toContain("Nothing was imported");
-		expect(screen.getByText("Ship on Friday.")).toBeDefined();
-		expect(screen.queryByRole("heading", { name: "Word import test" })).toBeNull();
-		expect((await markdownOf(UNREACHABLE_FILE_ID)).trim()).toBe("# Launch plan\n\nShip on Friday.");
+	it("leaves the original available if a picture can't be saved", async () => {
+		showFilesPage(UNREACHABLE_FILE_ID);
+		await pick(await wordImportTestFile(), UNREACHABLE_FILE_ID);
+		await screen.findAllByText("Couldn't open the editor");
+		expect(screen.getByRole("link", { name: "Download original" })).toBeDefined();
+		expect(screen.queryByRole("textbox")).toBeNull();
 	});
 });

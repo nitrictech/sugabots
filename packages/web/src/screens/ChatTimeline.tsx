@@ -66,7 +66,7 @@ export function ChatTimeline({
 	pointedOut: ChatLogPoint | undefined;
 	/** Whether replies show what they made; off while something is open large beside the chat, when a file's card is only its line. */
 	previews: boolean;
-	onOpenFile: (fileId: string) => void;
+	onOpenFile: (fileId: string, version?: number) => void;
 	onOpenDesktop: () => void;
 	/** The files members' edit requests are for, and where View on one goes. */
 	fileRequests: FileRequests;

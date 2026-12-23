@@ -241,6 +241,22 @@ describe.skipIf(!process.env.DATABASE_URL)("the images a file keeps, against Pos
 		});
 	});
 
+	it("discards an image if the file is deleted during upload", async () => {
+		const fileId = await markdownFile();
+		const content = Stream.fromEffect(
+			Effect.promise(async () => {
+				await call(ed, "files.remove", { fileId });
+				return PNG;
+			}),
+		);
+		await expect(
+			call(ed, "files.keepImage", { fileId, type: "image/png", content }),
+		).rejects.toMatchObject({
+			_tag: "ResourceHidden",
+		});
+		expect(await keptKeys(fileId)).toEqual([]);
+	});
+
 	it("queues a file's images for deletion with the file", async () => {
 		const fileId = await markdownFile();
 		await keep(ed, fileId, "image/png", PNG);

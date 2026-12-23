@@ -95,6 +95,7 @@ const VIEWER_IN_PROJECT: ProjectPermissions = {
 		...CONTRIBUTOR_IN_PROJECT.resources,
 		resolveChats: false,
 		editFiles: false,
+		deleteFiles: false,
 		runAutomations: false,
 		useDesktop: false,
 	},

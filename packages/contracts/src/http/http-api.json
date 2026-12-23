@@ -1258,7 +1258,8 @@
 			},
 			"query": {},
 			"body": {
-				"kind": "\"markdown\" | \"slides\""
+				"kind": "\"markdown\" | \"slides\"",
+				"uploadId": "optional uuid"
 			},
 			"errors": {
 				"ActionForbidden": 403,
@@ -1294,6 +1295,28 @@
 			"body": {},
 			"errors": {
 				"BotCannotReach": 403,
+				"ResourceHidden": 404
+			}
+		},
+		"files.importUpload": {
+			"route": "POST /files/:fileId/import",
+			"answers": [
+				204
+			],
+			"params": {
+				"fileId": "uuid"
+			},
+			"query": {},
+			"body": {
+				"content": "string"
+			},
+			"errors": {
+				"ActionForbidden": 403,
+				"BotCannotReach": 403,
+				"DeckHtmlRefused": 400,
+				"FileContentTooLarge": 413,
+				"FileStale": 409,
+				"MessageNotFinished": 409,
 				"ResourceHidden": 404
 			}
 		},
@@ -3097,6 +3120,21 @@
 				"Forbidden": 403,
 				"NotFound": 404,
 				"PayloadTooLarge": 413
+			}
+		},
+		"liveFiles.original": {
+			"route": "GET /files/:fileId/original",
+			"answers": [
+				200
+			],
+			"params": {
+				"fileId": "string"
+			},
+			"query": {},
+			"body": {},
+			"errors": {
+				"Forbidden": 403,
+				"NotFound": 404
 			}
 		},
 		"session.health": {

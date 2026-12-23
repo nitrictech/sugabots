@@ -29,11 +29,14 @@ export function FileCards({
 	botName,
 	onOpen,
 	previews = true,
+	pinned = false,
 }: {
 	parts: readonly MessagePart[];
 	/** The bot or member who wrote the message, whom each card names as its maker. */
 	botName: string;
-	onOpen: (fileId: string) => void;
+	onOpen: (fileId: string, version?: number) => void;
+	/** A result in an automation feed opens the version its run produced. */
+	pinned?: boolean;
 	/** Whether each card shows its preview over its line; without, it is only its line. */
 	previews?: boolean;
 }) {
@@ -47,7 +50,7 @@ export function FileCards({
 						file={file}
 						botName={botName}
 						preview={previews}
-						onOpen={() => onOpen(file.fileId)}
+						onOpen={() => (pinned ? onOpen(file.fileId, file.version) : onOpen(file.fileId))}
 					/>
 				</li>
 			))}
@@ -67,18 +70,19 @@ function FileCard({
 	onOpen: () => void;
 }) {
 	const query = useFile(file.fileId, file.version);
+	const shown = query.data?.kind === "upload" ? undefined : query.data;
 	const content = !query.isError
-		? query.data?.content
+		? shown?.content
 		: isApiFailure(query.error) && query.error._tag === "NotFound"
 			? "deleted"
 			: "failed";
 	return (
 		<FileCardView
-			key={`${file.fileId}:${file.version}:${query.data?.outsideRun ?? ""}`}
+			key={`${file.fileId}:${file.version}:${shown?.outsideRun ?? ""}`}
 			file={file}
 			botName={botName}
 			content={content}
-			outsideRun={query.data?.outsideRun}
+			outsideRun={shown?.outsideRun}
 			preview={preview}
 			onOpen={onOpen}
 		/>

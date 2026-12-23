@@ -1,6 +1,7 @@
 import {
 	Check,
 	CircleAlert,
+	Download,
 	Ellipsis,
 	Expand,
 	FileCode,
@@ -9,7 +10,6 @@ import {
 	History,
 	Link as LinkIcon,
 	MessageCircle,
-	Paperclip,
 	Pencil,
 	Play,
 	Shrink,
@@ -17,14 +17,14 @@ import {
 } from "@nitric/suga-icons";
 import {
 	type FileAuthor,
+	importKind,
 	isEditedLive,
-	isMessageFile,
 	type ListedFile,
 	type ListedFileVersion,
-	type ListedMessageFile,
 	type ListedWrittenFile,
 	type LiveFileKind,
 	MAX_FILE_TITLE_CHARACTERS,
+	type OpenedFile,
 	type PlacedChat,
 	type WrittenFile,
 	type WrittenFileKind,
@@ -35,19 +35,20 @@ import { cn } from "cn";
 import {
 	type ComponentProps,
 	type FormEvent,
-	type ReactElement,
 	type ReactNode,
 	type Ref,
 	Suspense,
 	useCallback,
+	useEffect,
 	useId,
 	useRef,
 	useState,
 } from "react";
+import { client } from "@/api.ts";
 import { useLeave } from "@/lib/back-navigation.ts";
-import { chatFileUrl } from "@/lib/chat-files.ts";
+import { removeUnsentAttachment, uploadAttachment } from "@/lib/chat-files.ts";
 import { API_DID_NOT_ANSWER, failureMessage } from "@/lib/failure.ts";
-import { fileSizeLabel } from "@/lib/file-looks.ts";
+import { classifyFileLook, fileSizeLabel } from "@/lib/file-looks.ts";
 import {
 	downloadBlob,
 	useCreateFile,
@@ -93,7 +94,7 @@ import {
 import { EmptyState } from "@/ui/patterns/empty-state.tsx";
 import { FilterField } from "@/ui/patterns/filter-field.tsx";
 import { Alert, AlertDescription, AlertTitle } from "@/ui/primitives/alert.tsx";
-import { Button } from "@/ui/primitives/button.tsx";
+import { Button, buttonVariants } from "@/ui/primitives/button.tsx";
 import { Dialog } from "@/ui/primitives/dialog.tsx";
 import {
 	DropdownMenu,
@@ -123,6 +124,7 @@ import type { FileChatPoint } from "./file-requests.ts";
 import type { JoinedLiveFile, LiveFileExports } from "./LiveFileEditor.tsx";
 import type { Editing, Present } from "./live-editor.tsx";
 import { OutOfDateNotice } from "./live-editor-notices.tsx";
+import { MessageFiles } from "./MessageFiles.tsx";
 import { NewFileMenu, type NewFileProps } from "./NewFile.tsx";
 
 type Loading = "loading" | "failed";
@@ -146,7 +148,6 @@ function authorName(author: FileAuthor, couldBeMember: boolean): string {
 
 /**
  * Lists the owner's files, or opens the selected file at the requested version.
- * Files sent on messages open at their download addresses.
  */
 export function FilesPage({
 	owner,
@@ -164,34 +165,40 @@ export function FilesPage({
 	const rename = useRenameFile();
 	const remove = useDeleteFile();
 	const permissions = resourcePermissions(owner);
+	const uploadRequest = useRef<AbortController | null>(null);
+	useEffect(() => () => uploadRequest.current?.abort(), []);
 	const [importing, setImporting] = useState(false);
 	const [importError, setImportError] = useState<string>();
 	const navigate = useNavigate();
 	const fileHref = useFileHref();
 	const { leaveForPage } = useLeave();
 	async function importAsNewFile(source: File) {
-		const extension = source.name.match(/\.(?:docx|pptx)$/i);
-		if (!extension) {
-			setImportError("Choose a Word (.docx) or PowerPoint (.pptx) file.");
+		const kind = importKind(source.name);
+		if (!kind) {
+			setImportError("Choose a Word (.docx), PowerPoint (.pptx) or Markdown (.md) file.");
 			return;
 		}
-		const kind = extension[0].toLowerCase() === ".docx" ? "markdown" : "slides";
-		const title = source.name
-			.slice(0, -extension[0].length)
-			.replace(/\p{Cc}/gu, " ")
-			.trim()
-			.slice(0, MAX_FILE_TITLE_CHARACTERS)
-			.trimEnd();
 		setImportError(undefined);
 		setImporting(true);
+		const request = new AbortController();
+		uploadRequest.current = request;
 		try {
-			const created = await create.mutateAsync({ kind }).catch(() => undefined);
-			if (!created) return;
-			const { fileId } = created;
-			if (title) await rename.mutateAsync({ fileId, title }).catch(() => undefined);
-			holdFileImport(fileId, source);
-			await navigate({ href: fileHref(owner, fileId) }).catch(() => undefined);
+			const upload = await uploadAttachment({
+				projectId,
+				file: source,
+				signal: request.signal,
+				onProgress: () => {},
+			});
+			const created = await create.mutateAsync({ kind, uploadId: upload.id }).catch(() => {
+				removeUnsentAttachment(projectId, upload.id);
+			});
+			if (!created || request.signal.aborted) return;
+			holdFileImport(created.fileId, source);
+			await navigate({ href: fileHref(owner, created.fileId) });
+		} catch (failure) {
+			setImportError(failureMessage(failure));
 		} finally {
+			uploadRequest.current = null;
 			setImporting(false);
 		}
 	}
@@ -390,7 +397,7 @@ function CopyLinkItem({ href }: { href: string }) {
 /** A row's Rename file or Delete, kept while its dialog closes so the dialog keeps its words. */
 interface RowDialog {
 	action: "rename" | "delete";
-	file: ListedWrittenFile;
+	file: ListedFile;
 	open: boolean;
 	/** Counts openings, so each starts afresh rather than with the last one's draft or failure. */
 	opening: number;
@@ -408,10 +415,10 @@ export function FileListView({
 	const [dialog, setDialog] = useState<RowDialog>();
 	const openings = useRef(0);
 	const loaded = files === "loading" || files === "failed" ? [] : files;
-	const search = useSearchFilter(loaded, (file) => [isMessageFile(file) ? file.name : file.title]);
+	const search = useSearchFilter(loaded, (file) => [file.title]);
 	// Kept in the list's order, newest change first, rather than best match first.
 	const matched = new Set(search.matches);
-	function openDialog(action: RowDialog["action"], file: ListedWrittenFile) {
+	function openDialog(action: RowDialog["action"], file: ListedFile) {
 		openings.current += 1;
 		setDialog({ action, file, open: true, opening: openings.current });
 	}
@@ -455,21 +462,16 @@ export function FileListView({
 					now,
 				).map(({ day, files }, index) => (
 					<DirectoryGroup key={day} heading={index === 0 && day === "Earlier" ? undefined : day}>
-						{files.map((file) => {
-							const changedAt = fileTime(file.updatedAt, day, now);
-							return isMessageFile(file) ? (
-								<MessageFileRow key={file.id} owner={owner} file={file} changedAt={changedAt} />
-							) : (
-								<WrittenFileRow
-									key={file.id}
-									owner={owner}
-									file={file}
-									changedAt={changedAt}
-									onRename={renameFile && (() => openDialog("rename", file))}
-									onDelete={deleteFile && (() => openDialog("delete", file))}
-								/>
-							);
-						})}
+						{files.map((file) => (
+							<ProjectFileRow
+								key={file.id}
+								owner={owner}
+								file={file}
+								changedAt={fileTime(file.updatedAt, day, now)}
+								onRename={renameFile && (() => openDialog("rename", file))}
+								onDelete={deleteFile && (() => openDialog("delete", file))}
+							/>
+						))}
 					</DirectoryGroup>
 				))
 			)}
@@ -581,80 +583,6 @@ function DeleteFileDialog({
 	);
 }
 
-/** A file a bot wrote: what kind it is, its title, which version, who made it, and when it last changed. */
-function WrittenFileRow({
-	owner,
-	file,
-	changedAt,
-	onRename,
-	onDelete,
-}: {
-	owner: ResourceOwner;
-	file: ListedWrittenFile;
-	changedAt: ReactNode;
-	onRename?: () => void;
-	onDelete?: () => void;
-}) {
-	const fileHref = useFileHref();
-	const kind = FILE_KINDS[file.kind];
-	const author = authorName(file.createdBy, file.chatId === null);
-	return (
-		<FileRow
-			render={ownerLink(owner, { page: "file", fileId: file.id })}
-			icon={<kind.Icon />}
-			name={file.title}
-			details={[`${kind.label} v${file.version}`, author]}
-			changedAt={changedAt}
-			actions={
-				<FileActions
-					label={`File actions for ${file.title}`}
-					onRename={onRename}
-					onDelete={onDelete}
-				>
-					<CopyLinkItem href={new URL(fileHref(owner, file.id), window.location.origin).href} />
-				</FileActions>
-			}
-		/>
-	);
-}
-
-/** An attachment opens at the same address as it does in the chat that received it. */
-function MessageFileRow({
-	owner,
-	file,
-	changedAt,
-}: {
-	owner: ResourceOwner;
-	file: ListedMessageFile;
-	changedAt: ReactNode;
-}) {
-	const author = file.author ?? (file.kind === "attachment" ? "Someone who left" : REMOVED_BOT);
-	const href = chatFileUrl(file.chatId, file.id);
-	return (
-		<FileRow
-			render={<Link to={href} target="_blank" rel="noreferrer" />}
-			icon={<Paperclip />}
-			name={file.name}
-			details={[fileSizeLabel(file.size), author]}
-			changedAt={changedAt}
-			actions={
-				<FileActions label={`File actions for ${file.name}`}>
-					<DropdownMenuItem
-						render={ownerLink(owner, {
-							page: "chat",
-							chatId: file.chatId,
-							message: file.messageId,
-						})}
-					>
-						<MessageCircle aria-hidden /> Open chat
-					</DropdownMenuItem>
-					<CopyLinkItem href={href} />
-				</FileActions>
-			}
-		/>
-	);
-}
-
 /** Group the filtered files by local day, keeping the newest change first within each list. */
 function byDay(files: readonly ListedFile[], now: Date) {
 	const groups = Object.groupBy(files, (file) => dayGroup(new Date(file.updatedAt), now));
@@ -675,33 +603,42 @@ function fileTime(at: string, day: DayGroup, now: Date) {
 }
 
 /** The link fills the row. Its sibling menu stays a separate keyboard stop. */
-function FileRow({
-	render,
-	icon,
-	name,
-	details,
+function ProjectFileRow({
+	owner,
+	file,
 	changedAt,
-	actions,
+	onRename,
+	onDelete,
 }: {
-	render: ReactElement;
-	icon: ReactNode;
-	name: string;
-	details: readonly string[];
+	owner: ResourceOwner;
+	file: ListedFile;
 	changedAt: ReactNode;
-	actions: ReactNode;
+	onRename?: () => void;
+	onDelete?: () => void;
 }) {
+	const fileHref = useFileHref();
+	const kind = FILE_KINDS[file.kind];
+	const author = authorName(file.createdBy, file.kind === "upload" || file.chatId === null);
+	const details = [
+		file.kind === "upload" ? fileSizeLabel(file.original.size) : `${kind.label} v${file.version}`,
+		author,
+	];
 	return (
 		<li className="relative">
-			<Item size="xs" render={render} className="flex-nowrap">
+			<Item
+				size="xs"
+				render={ownerLink(owner, { page: "file", fileId: file.id })}
+				className="flex-nowrap"
+			>
 				<Row gap={3} className="me-9 min-w-0 flex-1">
 					<ItemMedia variant="icon">
 						<Surface variant="muted" padding={2} radius="md" aria-hidden>
-							{icon}
+							<kind.Icon />
 						</Surface>
 					</ItemMedia>
 					<Stack gap={0.5} className="min-w-0 flex-1">
 						<Text weight="medium" className="wrap-anywhere">
-							{name}
+							{file.title}
 						</Text>
 						<Text tone="muted" size="xs" className="flex flex-wrap gap-x-2 wrap-anywhere">
 							<SpacedText parts={details} />
@@ -714,7 +651,18 @@ function FileRow({
 				</Row>
 			</Item>
 			<div className="absolute inset-y-0 end-0 flex w-11 items-center justify-center">
-				{actions}
+				<FileActions
+					label={`File actions for ${file.title}`}
+					onRename={onRename}
+					onDelete={onDelete}
+				>
+					{file.chatId && (
+						<DropdownMenuItem render={ownerLink(owner, { page: "chat", chatId: file.chatId })}>
+							<MessageCircle aria-hidden /> Open chat
+						</DropdownMenuItem>
+					)}
+					<CopyLinkItem href={new URL(fileHref(owner, file.id), window.location.origin).href} />
+				</FileActions>
 			</div>
 		</li>
 	);
@@ -753,7 +701,8 @@ export function FileStage({
 	const remove = useDeleteFile();
 	const rename = useRenameFile();
 	const { user, error: sessionError } = useSession();
-	const mayDelete = resourcePermissions(owner).deleteFiles;
+	const permissions = resourcePermissions(owner);
+	const mayEdit = version === undefined && permissions.editFiles;
 	// A file another project keeps is not shown here, where its link and Delete would be this owner's.
 	const ownersFile = ownerFiles.data?.find((file) => file.id === fileId);
 	const notOwners = ownerFiles.isSuccess && !ownersFile && !ownerFiles.isFetching;
@@ -776,16 +725,15 @@ export function FileStage({
 		now: new Date(),
 		onVersionChange,
 		onClose,
-		onRename: resourcePermissions(owner).editFiles
-			? (title: string) => rename.mutateAsync({ fileId, title })
-			: undefined,
-		deletion: mayDelete
-			? {
-					pending: remove.isPending,
-					error: remove.error ? failureMessage(remove.error) : undefined,
-					onDelete: deleteFile,
-				}
-			: undefined,
+		onRename: mayEdit ? (title: string) => rename.mutateAsync({ fileId, title }) : undefined,
+		deletion:
+			version === undefined && permissions.deleteFiles
+				? {
+						pending: remove.isPending,
+						error: remove.error ? failureMessage(remove.error) : undefined,
+						onDelete: deleteFile,
+					}
+				: undefined,
 	};
 	if (failure) {
 		return (
@@ -804,19 +752,15 @@ export function FileStage({
 		);
 	}
 	const file = ownersFile && shown.data;
-	const listed = ownersFile && !isMessageFile(ownersFile) ? ownersFile : undefined;
+	const listed = ownersFile?.kind === "upload" ? undefined : ownersFile;
 	const loading = (openingEditor?: OpeningFileEditor) => (
-		<FileStageView {...view} file={undefined} summary={listed} openingEditor={openingEditor} />
+		<FileStageView {...view} file={undefined} summary={ownersFile} openingEditor={openingEditor} />
 	);
 	const openingFile = file ?? listed ?? fileFromChat(besideChat, projectId, shown.data, preview);
-	const shownVersion = file?.shownVersion.number ?? version;
+
 	const memberId =
 		user?.id ?? (user === undefined && !sessionError ? besideChat?.memberId : undefined);
-	if (
-		openingFile &&
-		isEditedLive(openingFile) &&
-		(shownVersion === undefined || shownVersion === openingFile.version)
-	) {
+	if (openingFile && isEditedLive(openingFile) && version === undefined) {
 		if (!file && !besideChat)
 			return loading(user ? openingFileEditor(openingFile.kind) : undefined);
 		const currentFile = file && isEditedLive(file) ? file : undefined;
@@ -847,7 +791,23 @@ export function FileStage({
 				/>
 			);
 	}
-	return file ? <FileStageView {...view} file={file} /> : loading();
+	if (!file) return loading();
+	return (
+		<FileStageView
+			{...view}
+			file={file}
+			pinned={version !== undefined}
+			uploadAction={
+				mayEdit &&
+				file.kind === "upload" &&
+				importKind(file.original.name) && (
+					<Suspense fallback={null}>
+						<ImportUpload file={file} />
+					</Suspense>
+				)
+			}
+		/>
+	);
 }
 
 interface BesideFileChat {
@@ -860,9 +820,9 @@ interface BesideFileChat {
 function fileFromChat(
 	beside: BesideFileChat | undefined,
 	projectId: string,
-	shown: WrittenFile | undefined,
+	shown: OpenedFile | undefined,
 	preview: Pick<ReturnType<typeof useFile>, "data" | "error">,
-): (FileChatFile & { version?: number }) | undefined {
+) {
 	if (!beside || beside.chat.projectId !== projectId) return undefined;
 	if (!beside.card) return shown?.chatId === beside.chat.id ? shown : undefined;
 	return (
@@ -996,7 +956,6 @@ export function FileEditorStageView({
 						suggestionsInChat={live.state === "open" ? panes.suggestionsInChat : undefined}
 						onPresent={onPresent}
 						onExportsChange={setExports}
-						onImportRefused={controls.deletion?.onDelete}
 					/>,
 					live.state === "recovering",
 				),
@@ -1028,6 +987,11 @@ function fileAccessDenied(error: unknown) {
  * live needs, so they load with the first one opened. The join hands the
  * stage its editor, from the same load, so nothing waits on the editor alone.
  */
+const ImportUpload = lazyNamed(
+	() => import("./live-editor.tsx").then(({ ImportUpload }) => ({ ImportUpload })),
+	"ImportUpload",
+);
+
 const LiveFileJoin = lazyNamed(
 	() => import("./LiveFileEditor.tsx").then(({ LiveFileJoin }) => ({ LiveFileJoin })),
 	"LiveFileJoin",
@@ -1057,7 +1021,7 @@ function openingFileEditor(
 	};
 }
 
-function FileContentSkeleton({ kind }: { kind?: WrittenFile["kind"] }) {
+function FileContentSkeleton({ kind }: { kind?: ListedFile["kind"] }) {
 	return (
 		<Surface aria-hidden variant="card" padding={6} className="min-h-0 flex-1">
 			<Stack gap={3}>
@@ -1075,8 +1039,7 @@ function FileContentSkeleton({ kind }: { kind?: WrittenFile["kind"] }) {
 	);
 }
 
-const DELETE_DESCRIPTION =
-	"Every version goes with it, for everyone. Replies that showed it keep only its name. This can't be undone.";
+const DELETE_DESCRIPTION = "This deletes every version for everyone. This can't be undone.";
 
 /** Deleting what is shown, for those who may. */
 export interface Deletion {
@@ -1133,15 +1096,21 @@ export function FileStageView({
 	onVersionChange,
 	onClose,
 	live,
+	pinned,
+	uploadAction,
 	openingEditor,
 	notice,
 	deletion,
 	onRename,
 }: FileStageControls & {
 	/** Nothing while its content loads. */
-	file: WrittenFile | undefined;
+	file: OpenedFile | undefined;
+	/** A numbered link always shows saved content, even if it is the latest version. */
+	pinned?: boolean;
+	/** Offered on the latest upload to members who may edit it. */
+	uploadAction?: ReactNode;
 	/** The file as its project lists it, which names it while its content loads. */
-	summary?: ListedWrittenFile;
+	summary?: ListedFile;
 	/** Without it, the file is read, at the version shown. */
 	live?: LiveEditingView;
 	openingEditor?: OpeningFileEditor;
@@ -1169,26 +1138,62 @@ export function FileStageView({
 				{openingEditor?.content ?? <FileContentSkeleton kind={summary?.kind} />}
 			</FileStageFrame>
 		);
-	const kind = FILE_KINDS[file.kind];
 	const shown = file.shownVersion;
-	const page = (
-		<kind.Full
-			title={file.title}
-			content={file.content}
-			at={{ fileId: file.id, version: shown.number }}
-		/>
-	);
-	const readForExport = editing ? live?.readForExport : () => file.content;
-	const downloadFile = () => {
-		const content = readForExport?.();
-		if (content === undefined) return;
-		const { extension, type, formatContent } = kind.file;
-		downloadBlob(new Blob([formatContent(content)], { type }), file.title, extension);
-	};
-	const exports: ExportOption[] = [
-		...(live?.officeExports ?? []),
-		{ ...KEPT_AS[file.kind], onSave: readForExport && downloadFile },
-	];
+	let page: ReactNode;
+	let exportMenu: ReactNode;
+	if (file.kind === "upload") {
+		const original = file.original;
+		const url = client.urls.liveFiles.original({ params: { fileId: file.id } });
+		const image = classifyFileLook({ name: original.name, type: original.contentType }) === "image";
+		page = (
+			<EmptyState
+				title={<Text className="wrap-anywhere">{original.name}</Text>}
+				icon={!image && <FILE_KINDS.upload.Icon />}
+				actions={
+					<>
+						{uploadAction}
+						<Link
+							to={url}
+							download={original.name}
+							reloadDocument
+							className={buttonVariants({ variant: "outline" })}
+						>
+							<Download aria-hidden /> Download original
+						</Link>
+					</>
+				}
+			>
+				{image && (
+					<MessageFiles files={[{ type: "file", id: file.id, ...original }]} fileUrl={() => url} />
+				)}
+				{fileSizeLabel(original.size)}
+			</EmptyState>
+		);
+	} else {
+		const kind = FILE_KINDS[file.kind];
+		page = (
+			<kind.Full
+				title={file.title}
+				content={file.content}
+				at={{ fileId: file.id, version: shown.number }}
+			/>
+		);
+		const readForExport = editing ? live?.readForExport : () => file.content;
+		const downloadFile = () => {
+			const content = readForExport?.();
+			if (content === undefined) return;
+			const { extension, type, formatContent } = kind.file;
+			downloadBlob(new Blob([formatContent(content)], { type }), file.title, extension);
+		};
+		exportMenu = (
+			<FileExport
+				exports={[
+					...(live?.officeExports ?? []),
+					{ ...KEPT_AS[file.kind], onSave: readForExport && downloadFile },
+				]}
+			/>
+		);
+	}
 	return (
 		<FileStageFrame
 			file={file}
@@ -1204,7 +1209,7 @@ export function FileStageView({
 			)}
 			editing={editing}
 			present={live?.present}
-			exportMenu={<FileExport exports={exports} />}
+			exportMenu={exportMenu}
 			byline={
 				editing ? undefined : (
 					<>
@@ -1237,6 +1242,13 @@ export function FileStageView({
 			onClose={onClose}
 		>
 			{notice}
+			{(pinned || shown.number !== file.version) && (
+				<Row justify="end" className="mb-3">
+					<Button variant="outline" size="sm" onClick={() => onVersionChange(undefined)}>
+						Open latest version
+					</Button>
+				</Row>
+			)}
 			{live ? (
 				live.editor
 			) : openingEditor ? (
@@ -1278,7 +1290,7 @@ function FileStageFrame({
 	onClose,
 	children,
 }: {
-	file: ListedWrittenFile | WrittenFile | undefined;
+	file: ListedFile | OpenedFile | undefined;
 	navigation?: ReactNode;
 	renderTitle?: ComponentProps<typeof Stage>["renderTitle"];
 	editing: boolean;
@@ -1362,7 +1374,7 @@ function VersionHistory({
 	now,
 	onVersionChange,
 }: {
-	file: WrittenFile;
+	file: OpenedFile;
 	versions: readonly ListedFileVersion[];
 	now: Date;
 	onVersionChange: (version: number | undefined) => void;
@@ -1425,7 +1437,10 @@ function VersionHistory({
 								<Check aria-hidden className={cn(version.number !== shown.number && "invisible")} />
 							</ItemMedia>
 							<ItemContent className="gap-0">
-								<ItemTitle>Version {version.number}</ItemTitle>
+								<ItemTitle>
+									Version {version.number}
+									{version.original && " (original upload)"}
+								</ItemTitle>
 								<ItemDescription>
 									{authorName(version.author, file.chatId === null && version.number === 1)}{" "}
 									<time dateTime={version.createdAt}>

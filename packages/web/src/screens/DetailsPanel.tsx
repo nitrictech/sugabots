@@ -1,13 +1,12 @@
-import { ChevronRight, Monitor, Paperclip, Pencil, RefreshCcw, Sliders } from "@nitric/suga-icons";
+import { ChevronRight, Monitor, Pencil, RefreshCcw, Sliders } from "@nitric/suga-icons";
 import type {
 	Bot,
 	ChatContext,
 	Connector,
 	CurrentUser,
-	FilePart,
+	ListedFile,
 	Participant,
 	Project,
-	WrittenFileKind,
 } from "@sugabots/contracts";
 import { connectorMarkFor } from "@sugabots/contracts";
 import { Link } from "@tanstack/react-router";
@@ -133,13 +132,9 @@ export function DetailsPanel({
 /** Who is in a chat, and the files shared in it, each opening where it is served. */
 export interface ChatContents {
 	participants: readonly Participant[];
-	/** Written files and message attachments, oldest first. */
-	files: readonly (
-		| FilePart
-		| { type: "written_file"; id: string; name: string; kind: WrittenFileKind }
-	)[];
-	openWrittenFile: (id: string) => void;
-	buildFileUrl: (fileId: string) => string;
+	/** Shared project files, oldest first. */
+	files: readonly Pick<ListedFile, "id" | "kind" | "title">[];
+	openFile: (id: string) => void;
 }
 
 /**
@@ -233,37 +228,22 @@ function Participants({
 	);
 }
 
-/** The files shared in the chat, newest first, each opening as it is served. */
-function SharedFiles({
-	files,
-	buildFileUrl,
-	openWrittenFile,
-}: Pick<ChatContents, "files" | "buildFileUrl" | "openWrittenFile">) {
+/** The files shared in the chat, newest first, each opening its latest version. */
+function SharedFiles({ files, openFile }: Pick<ChatContents, "files" | "openFile">) {
 	if (files.length === 0) return null;
 	return (
 		<PanelSection title="Files">
 			<Expandable items={[...files].reverse()} shown={FILES_SHOWN}>
 				{(file) => {
-					const Icon = file.type === "file" ? Paperclip : FILE_KINDS[file.kind].Icon;
-					const label = (
-						<>
-							<Icon aria-hidden className="shrink-0" />
-							<Text size="sm" weight="medium" className="wrap-anywhere">
-								{file.name}
-							</Text>
-						</>
-					);
+					const Icon = FILE_KINDS[file.kind].Icon;
 					return (
 						<li key={file.id}>
-							{file.type === "file" ? (
-								<ListRow
-									render={<a href={buildFileUrl(file.id)} target="_blank" rel="noreferrer" />}
-								>
-									{label}
-								</ListRow>
-							) : (
-								<ListRow onClick={() => openWrittenFile(file.id)}>{label}</ListRow>
-							)}
+							<ListRow onClick={() => openFile(file.id)}>
+								<Icon aria-hidden className="shrink-0" />
+								<Text size="sm" weight="medium" className="wrap-anywhere">
+									{file.title}
+								</Text>
+							</ListRow>
 						</li>
 					);
 				}}

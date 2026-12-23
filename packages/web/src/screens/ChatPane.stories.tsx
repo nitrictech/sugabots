@@ -137,7 +137,7 @@ const deletedBot: Bot = {
 		resources: {
 			readHistory: true,
 			openSettings: true,
-			deleteFiles: true,
+			deleteFiles: false,
 			resolveChats: false,
 			editFiles: false,
 			manageConnectors: false,

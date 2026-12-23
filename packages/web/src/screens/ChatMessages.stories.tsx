@@ -271,14 +271,15 @@ const stillSending: Message = {
 /**
  * Files a member attached: under the words of a message with text, and on
  * their own in a message that has nothing else. Images open full size; the
- * PDF and the sheet download.
+ * PDF and the sheet can be opened or downloaded.
  */
 export const WithFiles = meta.story({
 	args: {
 		buildFileUrl: servedAt,
+		onOpenFile: fn(),
 		messages: [askedWithFiles, sentFilesOnly],
 	},
-	play: async ({ canvas }) => {
+	play: async ({ args, canvas, userEvent }) => {
 		await expect(canvas.getByText(/Can you check the numbers/)).toBeInTheDocument();
 		await expect(
 			canvas.getByRole("button", { name: "Open pricing-page-old.png" }),
@@ -289,6 +290,8 @@ export const WithFiles = meta.story({
 		await expect(
 			canvas.getByRole("link", { name: "Download q4-pipeline.csv" }),
 		).toBeInTheDocument();
+		await userEvent.click(canvas.getByRole("button", { name: "Open q4-pipeline.csv" }));
+		await expect(args.onOpenFile).toHaveBeenCalledWith(filesOnly.id);
 	},
 });
 
@@ -368,7 +371,7 @@ export const AutomationResultWithFile = meta.story({
 	play: async ({ args, canvas, userEvent }) => {
 		await waitFor(() => expect(canvas.getByText("Document by Issue Triager")).toBeVisible());
 		await userEvent.click(canvas.getByRole("button", { name: "Open Weekly traction" }));
-		await expect(args.onOpenFile).toHaveBeenCalledWith(tractionReport.id);
+		await expect(args.onOpenFile).toHaveBeenCalledWith(tractionReport.id, tractionReport.version);
 	},
 });
 

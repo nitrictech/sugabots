@@ -222,7 +222,11 @@ function serveRequestedDeck() {
 		}),
 	);
 	client.api.files.listInProject.mockReturnValue(
-		Effect.succeed([deck, { ...deck, id: "another-file", title: "Other deck" }]),
+		Effect.succeed([
+			deck,
+			{ ...deck, id: "another-file", title: "Other deck" },
+			{ ...deck, id: image.id, kind: "upload", title: image.name, original: image },
+		]),
 	);
 	client.api.files.get.mockReturnValue(
 		Effect.succeed({
@@ -264,7 +268,7 @@ describe("a project's chat", () => {
 		mount(`/suga/projects/${project.slug}/${chatId}`);
 		fireEvent.click(await screen.findByRole("button", { name: "Details" }));
 		const panel = within(await screen.findByRole("complementary", { name: "Details" }));
-		expect(await panel.findByRole("link", { name: image.name })).toHaveProperty("target", "_blank");
+		expect(await panel.findByRole("button", { name: image.name })).toBeDefined();
 		const open = await panel.findByRole("button", { name: deck.title });
 		expect(panel.queryByText("Other deck")).toBeNull();
 		expect(document.title).toBe("Pricing review - Suga Workspace");

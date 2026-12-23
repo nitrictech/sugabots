@@ -1528,9 +1528,8 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 				...expected,
 				title: kind === "markdown" ? "Planning" : expected.title,
 				shownVersion: { number: 1, author: expected.createdBy },
+				content: kind === "slides" ? expect.stringContaining('data-layout="title"') : "# ",
 			});
-			if (kind === "slides") expect(opened.content).toContain('data-layout="title"');
-			else expect(opened.content).toBe("# ");
 			await expect(filesAs(outsiderId).get(fileId)).rejects.toMatchObject({
 				_tag: "ResourceHidden",
 			});

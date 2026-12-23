@@ -2,14 +2,12 @@ import {
 	type ChatDetails,
 	type CurrentUser,
 	filesWrittenBy,
-	isMessageFile,
 	type ListedFile,
 	type Message,
 } from "@sugabots/contracts";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useLocation } from "@tanstack/react-router";
 import { useLeave } from "@/lib/back-navigation.ts";
-import { chatFileUrl } from "@/lib/chat-files.ts";
 import { type ChatLocation, placeBot } from "@/lib/chats.ts";
 import { fileKey, useFiles } from "@/lib/files.ts";
 import { resourceProjectId, useDefaultBot } from "@/lib/resource-owner.tsx";
@@ -123,8 +121,7 @@ export function ChatBeside({
 	const contents: ChatContents = {
 		participants: details.participants,
 		files: filesInChat(shownMessages, projectFiles.data ?? [], chatId),
-		openWrittenFile: (fileId) => onStagedChange({ kind: "file", fileId }),
-		buildFileUrl: (fileId) => chatFileUrl(chatId, fileId),
+		openFile: (fileId) => onStagedChange({ kind: "file", fileId }),
 	};
 	if ("project" in owner) {
 		return (
@@ -189,28 +186,25 @@ function stagedFileCard(messages: readonly Message[], fileId: string, queries: Q
 	return previewVersion === undefined ? undefined : { version: previewVersion, created };
 }
 
-/** The chat's own written files and the files its loaded messages share or ask to edit. */
+/** The chat's own files and the files its loaded messages share or ask to edit. */
 function filesInChat(
 	messages: readonly Message[],
 	projectFiles: readonly ListedFile[],
 	chatId: string,
 ) {
-	const shared = new Map<string, ChatContents["files"][number]>();
-	const written = new Map(
-		projectFiles.filter((file) => !isMessageFile(file)).map((file) => [file.id, file]),
-	);
-	function includeWritten(id: string) {
-		const file = written.get(id);
+	const byId = new Map(projectFiles.map((file) => [file.id, file]));
+	const shared = new Map<string, ListedFile>();
+	function include(id: string) {
+		const file = byId.get(id);
 		if (!file) return;
 		shared.delete(id);
-		shared.set(id, { type: "written_file", id, name: file.title, kind: file.kind });
+		shared.set(id, file);
 	}
-	for (const file of [...written.values()].reverse())
-		if (file.chatId === chatId) includeWritten(file.id);
+	for (const file of [...projectFiles].reverse()) if (file.chatId === chatId) include(file.id);
 	for (const message of messages) {
-		for (const part of message.parts) if (part.type === "file") shared.set(part.id, part);
-		for (const file of writtenIn(message.parts)) includeWritten(file.fileId);
-		if (message.fileEdit) includeWritten(message.fileEdit.fileId);
+		for (const part of message.parts) if (part.type === "file") include(part.id);
+		for (const file of writtenIn(message.parts)) include(file.fileId);
+		if (message.fileEdit) include(message.fileEdit.fileId);
 	}
 	return [...shared.values()];
 }

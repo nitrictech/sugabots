@@ -1,6 +1,6 @@
 import type {
 	ListedFile,
-	ListedMessageFile,
+	ListedUpload,
 	ListedWrittenFile,
 	WrittenFileKind,
 } from "@sugabots/contracts";
@@ -86,7 +86,7 @@ export function busyProjectFiles({
 	sent,
 }: {
 	written: ListedWrittenFile;
-	sent: ListedMessageFile;
+	sent: ListedUpload;
 }): ListedFile[] {
 	return Array.from(
 		{ length: BUSY_TODAY_COUNT + BUSY_YESTERDAY_COUNT + BUSY_EARLIER_COUNT },
@@ -96,13 +96,16 @@ export function busyProjectFiles({
 			const serial = index.toString(16).padStart(12, "0");
 			if (index % 4 === 3) {
 				const type = cycle(SENT_TYPES, index);
+				const title = `${name.toLowerCase().replaceAll(" ", "-")}.${type.extension}`;
 				return {
 					...sent,
 					id: `0199a3a1-0000-7000-8000-${serial}`,
-					messageId: `0199a3a2-0000-7000-8000-${serial}`,
-					name: `${name.toLowerCase().replaceAll(" ", "-")}.${type.extension}`,
-					contentType: type.contentType,
-					size: 18_000 + index * 4_093,
+					title,
+					original: {
+						name: title,
+						contentType: type.contentType,
+						size: 18_000 + index * 4_093,
+					},
 					createdAt: updatedAt,
 					updatedAt,
 				};

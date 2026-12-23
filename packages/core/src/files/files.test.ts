@@ -7,7 +7,6 @@ import { Effect, Layer, Stream } from "effect";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { seedMessage, seedTurnAnswering } from "../authentication/seed.test-support.ts";
 import { TurnAuthentication } from "../authentication/turn.ts";
-import { askerColumns } from "../authentication/turn-facts.ts";
 import { BlobStore } from "../blob-store/blob-store.ts";
 import { BlobDeletions } from "../blob-store/deletions.ts";
 import { seedChat } from "../chats/seed.test-support.ts";
@@ -22,7 +21,6 @@ import {
 	projectBot,
 	projectMember,
 	toolCall,
-	turn,
 } from "../database/schema.ts";
 import { closeDatabase, holdTransaction, onDatabase, runOnPostgres } from "../database/testing.ts";
 import { createWorkspaceFixture } from "../database/workspace.test-support.ts";
@@ -289,7 +287,7 @@ describe.skipIf(!process.env.DATABASE_URL)("files, against Postgres", () => {
 			{ name: `Files ${stamp}`, slug: `files-${stamp}` },
 			{
 				editor: { name: "Kim", email: `kim-${stamp}@example.com`, role: "editor" },
-				outsider: { name: "Ola", email: `ola-${stamp}@example.com`, role: "editor" },
+				outsider: { name: "Ola", email: `ola-${stamp}@example.com`, role: "admin" },
 				admin: { name: "Ada", email: `ada-${stamp}@example.com`, role: "admin" },
 			},
 			({ admin }) => ({
@@ -516,15 +514,15 @@ describe.skipIf(!process.env.DATABASE_URL)("files, against Postgres", () => {
 		});
 	});
 
-	it("lets a Manager delete a project's file with its versions, and refuses a Contributor", async () => {
+	it("lets a Contributor delete a file and all its versions and refuses an Admin outside the project", async () => {
 		const made = await seed({ kind: "markdown", title: "Draft", content: "# One" });
 		await (
 			await allowedChange("files.write", { fileId: made.id, baseVersion: 1, content: "# Two" })
 		)();
-		await expect(filesAs(editorId).remove(made.id)).rejects.toMatchObject({
-			_tag: "ActionForbidden",
+		await expect(filesAs(outsiderId).remove(made.id)).rejects.toMatchObject({
+			_tag: "ResourceHidden",
 		});
-		await filesAs(adminId).remove(made.id);
+		await filesAs(editorId).remove(made.id);
 
 		await expect(filesAs(editorId).get(made.id)).rejects.toMatchObject({
 			_tag: "ResourceHidden",
@@ -557,29 +555,13 @@ describe.skipIf(!process.env.DATABASE_URL)("files, against Postgres", () => {
 		await expect(filesAs(editorId).listInProject(projectId)).resolves.toEqual([]);
 	});
 
-	it("lists the files sent on a project's messages beside those bots wrote, and only those sent", async () => {
+	it("keeps sent files in the project independently of the chat, excluding drafts and raw tool results", async () => {
 		const written = await seed({ kind: "markdown", title: "Plan", content: "# Plan" });
 		const files = await runOnPostgres(Effect.provide(ChatFileStore.Service, ChatFileStore.layer));
 		const content = (text: string) => ({
 			stream: Stream.succeed(new TextEncoder().encode(text)),
 			contentType: "text/plain",
 		});
-		const messageIn = (
-			chatId: string,
-			author: { authorMemberId: string } | { authorBotId: string },
-		) =>
-			onDatabase((db) =>
-				db
-					.insert(message)
-					.values({
-						chatId,
-						...author,
-						status: "complete",
-						parts: [],
-						content: "",
-					})
-					.returning({ id: message.id }),
-			).then(([row]) => row?.id ?? "");
 		const upload = (name: string) =>
 			runOnPostgres(
 				files.upload({
@@ -593,7 +575,7 @@ describe.skipIf(!process.env.DATABASE_URL)("files, against Postgres", () => {
 			);
 		const sent = await upload("brief.txt");
 		await upload("never-sent.txt");
-		const briefMessageId = await messageIn(by.chatId, { authorMemberId: editorId });
+		const briefMessageId = await seedMessage(by.chatId, { member: editorId });
 		await runOnPostgres(
 			files.attach({
 				chatId: by.chatId,
@@ -602,74 +584,63 @@ describe.skipIf(!process.env.DATABASE_URL)("files, against Postgres", () => {
 				fileIds: [sent.id],
 			}),
 		);
-		const replyId = await messageIn(by.chatId, { authorBotId: by.botId });
-		const [call] = await onDatabase((db) =>
-			Effect.gen(function* () {
-				const [ran] = yield* db
-					.insert(turn)
-					.values({
-						chatId: by.chatId,
-						botId: by.botId,
-						triggerMessageId: replyId,
-						status: "done",
-						model: "test/model",
-						startedAt: new Date(),
-						...askerColumns({ chatId: by.chatId, botId: by.botId, triggerMessageId: replyId }),
-					})
-					.returning({ id: turn.id });
-				if (!ran) throw new Error("fixture");
-				return yield* db
-					.insert(toolCall)
-					.values({
-						chatId: by.chatId,
-						messageId: replyId,
-						turnId: ran.id,
-						tool: "web_fetch",
-						status: "completed",
-						input: {},
-						atOffset: 0,
-					})
-					.returning({ id: toolCall.id });
-			}),
+		const [result] = await onDatabase((db) =>
+			db
+				.insert(toolCall)
+				.values({
+					chatId: by.chatId,
+					messageId: replyId,
+					turnId,
+					tool: "web_fetch",
+					status: "completed",
+					input: {},
+					atOffset: 0,
+				})
+				.returning({ id: toolCall.id }),
 		);
-		if (!call) throw new Error("fixture");
+		if (!result) throw new Error("fixture");
 		await runOnPostgres(
-			files.write({ chatId: by.chatId, toolCallId: call.id, content: content("a long result") }),
+			files.write({ chatId: by.chatId, toolCallId: result.id, content: content("a long result") }),
 		);
-		const chartReplyId = await messageIn(by.chatId, { authorBotId: by.botId });
 		const chart = await runOnPostgres(
 			files.withReplyFile(
 				{
 					chatId: by.chatId,
-					messageId: chartReplyId,
-					name: "chart.csv",
-					contentType: "text/csv",
+					messageId: replyId,
+					name: "chart.md",
+					contentType: "text/markdown",
 					content: new Uint8Array([1]),
 				},
 				(stored) => files.attachToReply(stored),
 			),
 		);
 
-		const listed = await filesAs(editorId).listInProject(projectId);
-
-		// Newest change first: the chart was attached last, and the brief was attached after the file was written.
-		expect(listed.map(({ id }) => id)).toEqual([chart.id, sent.id, written.id]);
-		expect(listed.find(({ id }) => id === sent.id)).toMatchObject({
-			kind: "attachment",
-			messageId: briefMessageId,
-			name: "brief.txt",
-			author: "Kim",
-		});
-		expect(listed.find(({ id }) => id === chart.id)).toMatchObject({
-			kind: "bot_attachment",
-			messageId: chartReplyId,
-			name: "chart.csv",
-			author: "Writer",
-		});
-		// Only a written file is read here; a sent one is read through its chat.
-		await expect(filesAs(editorId).get(sent.id)).rejects.toMatchObject({
+		const member = asMember(call, editorId);
+		expect(await member.files.listInProject(projectId)).toMatchObject([
+			{ id: chart.id, kind: "upload", title: "chart.md", createdBy: { name: "Writer" } },
+			{ id: sent.id, kind: "upload", title: "brief.txt", createdBy: { name: "Kim" } },
+			{ id: written.id, kind: "markdown" },
+		]);
+		await onDatabase((db) =>
+			db.update(message).set({ status: "writing" }).where(eq(message.id, replyId)),
+		);
+		await expect(
+			call(await member.principal(), "files.importUpload", {
+				fileId: chart.id,
+				content: "# Chart",
+			}),
+		).rejects.toMatchObject({ _tag: "MessageNotFinished" });
+		await member.files.remove(chart.id);
+		await expect(
+			member.chatFiles.read({ chatId: by.chatId, fileId: chart.id }),
+		).rejects.toMatchObject({
 			_tag: "ResourceHidden",
 		});
+		await onDatabase((db) => db.delete(chat).where(eq(chat.id, by.chatId)));
+		const original = await call(await member.principal(), "files.original", { fileId: sent.id });
+		expect(await Effect.runPromise(Stream.mkString(Stream.decodeText(original.stream)))).toBe(
+			"brief.txt",
+		);
 	});
 
 	describe("a deck a bot writes, which nobody has opened", () => {
@@ -702,7 +673,7 @@ describe.skipIf(!process.env.DATABASE_URL)("files, against Postgres", () => {
 			if (written.status !== "written") throw new Error("Expected a version written");
 			const shown = await filesAs(editorId).get(written.fileId);
 			expect(shown).toMatchObject({ kind: "slides", content: kept(WRITTEN) });
-			expect(shown.content).not.toContain("<!DOCTYPE");
+			expect(shown).toHaveProperty("content", expect.not.stringContaining("<!DOCTYPE"));
 		});
 
 		it("makes no deck of HTML that says nothing", async () => {

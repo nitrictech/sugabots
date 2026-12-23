@@ -71,6 +71,7 @@ import { proveCanChangeBotSettings, proveCanDeleteBot } from "./bot-permissions.
 import { proveCallsWebhook } from "./calls-webhook.ts";
 import { proveCanCancelInvitation } from "./can-cancel-invitation.ts";
 import { proveCanDecide } from "./can-decide.ts";
+import { proveCanDeleteFile } from "./can-edit-file.ts";
 import { proveCanManageBot } from "./can-manage-bot.ts";
 import { proveCanRestrictBot, proveCanRestrictBotsProject } from "./can-restrict-bot.ts";
 import { proveCanUseChatComputer } from "./can-use-computer.ts";
@@ -948,33 +949,21 @@ export const chatServicesMistakes = named(
 		),
 );
 
-export const chatFileMistakes = named(
-	principal,
-	"file",
-	"other file",
-	"message",
-	(principal, file, otherFile, message) =>
-		Effect.gen(function* () {
-			const reach = yield* proveReachesFile(principal, file);
-			const managesOther = yield* proveCanManageChats(
-				yield* proveReachesFile(principal, otherFile),
-			);
-			const signedIn = yield* proveSignedInUser(principal);
+export const chatFileMistakes = named(principal, "file", "message", (principal, file, message) =>
+	Effect.gen(function* () {
+		const reach = yield* proveReachesFile(principal, file);
+		const signedIn = yield* proveSignedInUser(principal);
 
-			// @ts-expect-error TS2554 [Expected 2 arguments, but got 1.] Reading a written file requires approval.
-			yield* filesService.readWritten(reach);
+		// @ts-expect-error TS2554 [Expected 2 arguments, but got 1.] Reading a written file requires approval.
+		yield* filesService.readWritten(reach);
 
-			// A file deleted with the proof that another file's chats may be managed.
-			// @ts-expect-error TS2345 [Argument of type 'CanManageChats<NameA, NameC>' is not assignable to parameter of type 'CanManageChats<NameA, NameB>']
-			yield* filesService.remove(reach, managesOther);
+		// A reaction added with the reach of a chat, not of the message.
+		// @ts-expect-error TS2741 [required in type 'ReachesMessage<NameA, NameC>']
+		yield* reactionsService.add(signedIn, yield* proveRealReachesChat(principal, message), "👍");
 
-			// A reaction added with the reach of a chat, not of the message.
-			// @ts-expect-error TS2741 [required in type 'ReachesMessage<NameA, NameD>']
-			yield* reactionsService.add(signedIn, yield* proveRealReachesChat(principal, message), "👍");
-
-			yield* filesService.remove(reach, yield* proveCanManageChats(reach));
-			yield* reactionsService.add(signedIn, yield* proveReachesMessage(principal, message), "👍");
-		}),
+		yield* filesService.remove(yield* proveCanDeleteFile(reach));
+		yield* reactionsService.add(signedIn, yield* proveReachesMessage(principal, message), "👍");
+	}),
 );
 
 export const decisionMistakes = named(principal, otherPrincipal, "call", (principal, other, call) =>

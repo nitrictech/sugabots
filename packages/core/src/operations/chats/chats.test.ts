@@ -7,8 +7,9 @@ import {
 	seedProjectChat,
 	seedTurnAnswering,
 } from "../../authentication/seed.test-support.ts";
-import { chatFile, message, toolCall } from "../../database/schema.ts";
+import { chat, chatFile, message, toolCall } from "../../database/schema.ts";
 import { closeDatabase, onDatabase } from "../../database/testing.ts";
+import { downloaded } from "../../files/exports/exports.test-support.ts";
 import type { Principal } from "../../principal.ts";
 import {
 	authenticators,
@@ -107,6 +108,81 @@ describe("attachments and approvals in a chat", () => {
 			"ResourceHidden",
 		);
 	});
+
+	it.each(["Files", "chat"])(
+		"keeps an independent original and one editable version when imported from %s",
+		async (origin) => {
+			const projectId = a.project;
+			const bytes = Buffer.from([0, 255, 1, 2]);
+			const { id: fileId } = await call(who.ed, "chats.uploadFile", {
+				projectId,
+				name: "Plan.docx",
+				content: Stream.succeed(bytes),
+			});
+			const input = { projectId, kind: "markdown" as const, uploadId: fileId };
+			await expect(call(who.admin, "files.create", input)).rejects.toMatchObject({
+				_tag: "ResourceHidden",
+			});
+			await expect(call(who.ed, "files.original", { fileId })).rejects.toMatchObject({
+				_tag: "ResourceHidden",
+			});
+			if (origin === "Files") {
+				expect(await call(who.ed, "files.create", input)).toEqual({ fileId });
+			} else {
+				const chatId = await seedProjectChat(a.workspace, projectId, a.ed);
+				await call(who.ed, "chats.send", {
+					chatId,
+					retryKey: crypto.randomUUID(),
+					message: "@here Review",
+					attachments: [fileId],
+				});
+				await onDatabase((db) => db.delete(chat).where(eq(chat.id, chatId)));
+			}
+			await expect(call(who.ed, "files.create", input)).rejects.toMatchObject({
+				_tag: "ResourceHidden",
+			});
+			const file = { fileId };
+			const change = { fileId, content: "# Plan" };
+			await expect(call(who.erin, "files.original", file)).rejects.toMatchObject({
+				_tag: "ResourceHidden",
+			});
+			await expect(call(who.erin, "files.importUpload", change)).rejects.toMatchObject({
+				_tag: "ResourceHidden",
+			});
+			const viewer = await principals(await authenticators()).member(a.vi);
+			await expect(call(viewer, "files.importUpload", change)).rejects.toMatchObject({
+				_tag: "ActionForbidden",
+			});
+			const attempts = await Promise.allSettled([
+				call(who.ed, "files.importUpload", change),
+				call(who.admin, "files.importUpload", change),
+			]);
+			expect(attempts.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+			expect(attempts).toContainEqual(
+				expect.objectContaining({
+					status: "rejected",
+					reason: expect.objectContaining({ _tag: "FileStale" }),
+				}),
+			);
+			expect(await call(who.ed, "files.get", file)).toMatchObject({
+				kind: "markdown",
+				title: "Plan",
+				version: 2,
+				content: change.content,
+				chatId: null,
+			});
+			expect(await call(who.ed, "files.getVersion", { fileId, version: 1 })).toMatchObject({
+				kind: "upload",
+				original: { name: "Plan.docx", size: 4 },
+			});
+			const original = await downloaded(call(viewer, "files.original", file));
+			expect(original.bytes).toEqual(Uint8Array.from(bytes));
+			await call(who.ed, "files.remove", file);
+			await expect(call(who.ed, "files.original", file)).rejects.toMatchObject({
+				_tag: "ResourceHidden",
+			});
+		},
+	);
 
 	it("allows reading an attachment on a message and hides it from removal", async () => {
 		const chatId = await seedProjectChat(a.workspace, a.project, a.ed);

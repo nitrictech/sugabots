@@ -157,7 +157,12 @@ describe("the bots operations, beyond who may call them", () => {
 			deleted: true,
 			name: "Fig",
 			defaultProjectId: personal.projectId,
-			permissions: { talk: false, update: false, delete: false },
+			permissions: {
+				talk: false,
+				update: false,
+				delete: false,
+				resources: { editFiles: false, deleteFiles: true },
+			},
 		});
 		expect(await operationOutcome(call, who.erin, "files.get", { fileId: file.fileId })).toBe("ok");
 		expect(await operationOutcome(call, who.ed, "files.get", { fileId: file.fileId })).toBe(
@@ -381,6 +386,12 @@ describe("the bots operations, beyond who may call them", () => {
 		const { fileId } = await call(who.vi, "files.create", { ...personal, kind: "markdown" });
 		await call(who.admin, "bots.remove", { botId });
 		expect(await operationOutcome(call, who.admin, "files.get", { fileId })).toBe("ResourceHidden");
+		expect(await operationOutcome(call, who.admin, "files.remove", { fileId })).toBe(
+			"ResourceHidden",
+		);
+		expect(
+			await operationOutcome(call, who.vi, "files.rename", { fileId, title: "New name" }),
+		).toBe("ActionForbidden");
 		await call(who.vi, "files.remove", { fileId });
 	});
 });

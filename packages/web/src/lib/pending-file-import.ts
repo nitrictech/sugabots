@@ -1,6 +1,6 @@
 /*
  * A Word or PowerPoint file picked on the Files page waits here, by the id of
- * the new file made for it, until that file's editor can import it. A picked
+ * the new file made for it, until its upload opens in Files. A picked
  * file can't travel in the address, and history state would import it again
  * on a reload, so it is held in memory for this tab.
  */

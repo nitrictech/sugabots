@@ -14,7 +14,7 @@ import {
 	UnsentAttachmentsNotFound,
 } from "@sugabots/contracts/errors/chats";
 import { type DomainError, userText } from "@sugabots/errors";
-import { and, count, eq, inArray, isNotNull, lt, or, sql } from "drizzle-orm";
+import { and, count, eq, inArray, isNotNull, lt, max, or, sql } from "drizzle-orm";
 import {
 	Config,
 	Context,
@@ -40,6 +40,7 @@ import {
 import {
 	blobDeletion,
 	chatFile,
+	file,
 	message,
 	placedChat,
 	toolCall,
@@ -52,17 +53,10 @@ import { turnKeepsResults } from "../proofs/runs-turn.ts";
 import { processLayer, Tier } from "../tiers.ts";
 
 /**
- * The files kept whole in a chat, each one blob. These include those
- * attached to its messages (`chat_file`), which its bots read and members too
- * when a chat serves them, and its tool calls' long results
- * (`tool_call_long_result`), which its bots read. Their only writer, and their
- * reader but for the files messages show, which `store/file-parts.ts` reads.
- * Files bots write in versions are `files.ts`'s. A file goes when its chat does.
- *
- * A file is a tool's result, kept with `write`, a member's attachment, kept with
- * `upload`, or a bot's attachment to its reply, kept with `withReplyFile`. An
- * attachment stays unsent, and unreadable, until it is attached to a message; one
- * never attached is removed by `removeUnsentAttachments`.
+ * Keeps private drafts and raw tool results. The `save_attached_file` trigger
+ * saves each sent attachment as a project file with the same id. Chat tools
+ * read the original version shared in the message. Removing a chat removes
+ * its links and tool results, leaving saved files in the project.
  */
 export interface Interface {
 	/**
@@ -139,8 +133,7 @@ export interface Interface {
 	 * `messageId`, then runs `use` with it, for `use` to attach with
 	 * `attachToReply`. The blob is written before `use` runs, so nothing `use`
 	 * locks waits on it, and removed if `use` fails. Run outside a transaction:
-	 * one that rolls back after `use` succeeds would leave the blob until the
-	 * chat goes.
+	 * one that rolls back after `use` succeeds leaves cleanup to the worker.
 	 */
 	readonly withReplyFile: <A, E, R>(
 		file: {
@@ -247,27 +240,15 @@ export const make = Effect.gen(function* () {
 		});
 
 	/**
-	 * Queues blob deletion in the same transaction that removes the files.
-	 * After commit we try immediate deletion. The worker retries any failures.
+	 * Triggers queue deletion with the rows. After commit we try immediate
+	 * deletion. The worker retries any failures.
 	 */
 	const removedWithBlobs = <E, R>(
 		method: keyof Interface & string,
 		remove: Effect.Effect<ReadonlyArray<BlobPlace>, E, R>,
 	) =>
 		Effect.gen(function* () {
-			const prefixes = yield* transaction(
-				Effect.gen(function* () {
-					const removed = yield* remove;
-					// The `project_upload_blob_deletion` trigger queues uploads, as it must when a cascade removes them.
-					const inChats = removed.filter(({ uploadProjectId }) => uploadProjectId === null);
-					if (inChats.length > 0) {
-						yield* query((db) =>
-							db.insert(blobDeletion).values(inChats.map((file) => ({ prefix: blobKeyOf(file) }))),
-						);
-					}
-					return removed.map(blobKeyOf);
-				}),
-			);
+			const prefixes = (yield* transaction(remove)).map(blobKeyOf);
 			// After the caller's transaction too, if it runs in one, so a rollback
 			// never leaves a row whose blob has gone; on the service's own
 			// database, as the transaction's Postgres session is another's once it commits.
@@ -317,8 +298,10 @@ export const make = Effect.gen(function* () {
 			if (!isUuid(fileId)) return yield* new FileNotFound({ fileId });
 			const found = yield* find(chatId, fileId);
 			if (!found) return yield* new FileNotFound({ fileId });
-			// A row is never without its blob, as `keep` puts the blob first.
-			const stored = yield* blobs.get(found.key).pipe(Effect.catchTag("BlobNotFound", Effect.die));
+			// The file may have been deleted after the lookup.
+			const stored = yield* blobs
+				.get(found.key)
+				.pipe(Effect.catchTag("BlobNotFound", () => Effect.fail(new FileNotFound({ fileId }))));
 			const stream = stored.stream.pipe(
 				Stream.catchTag("BlobNotFound", () => Stream.fail(new FileNotFound({ fileId }))),
 			);
@@ -462,12 +445,14 @@ export const make = Effect.gen(function* () {
 						);
 						const [attached] = yield* query((db) =>
 							db
-								.select({ files: count() })
+								.select({ files: count(), last: max(chatFile.position) })
 								.from(chatFile)
 								.where(and(eq(chatFile.messageId, messageId), eq(chatFile.kind, "bot_attachment"))),
 						);
-						const position = attached?.files ?? 0;
-						if (position >= MAX_ATTACHMENTS_PER_MESSAGE) return yield* new TooManyReplyFiles();
+						if ((attached?.files ?? 0) >= MAX_ATTACHMENTS_PER_MESSAGE)
+							return yield* new TooManyReplyFiles();
+						// A member can delete an earlier file while the reply is still being written.
+						const position = (attached?.last ?? -1) + 1;
 						yield* query((db) =>
 							db.insert(chatFile).values({
 								id,
@@ -492,17 +477,32 @@ export const make = Effect.gen(function* () {
 					Effect.map((byMessage) => byMessage.get(messageId) ?? []),
 				),
 			),
-		removeReplyAttachments: ({ messageId }) =>
+		removeReplyAttachments: ({ chatId, messageId }) =>
 			operation(
 				"removeReplyAttachments",
 				removedWithBlobs(
 					"removeReplyAttachments",
-					query((db) =>
-						db
-							.delete(chatFile)
-							.where(and(eq(chatFile.messageId, messageId), eq(chatFile.kind, "bot_attachment")))
-							.returning(blobPlaceColumns),
-					),
+					query((db) => {
+						const attached = db
+							.select({ id: chatFile.id })
+							.from(chatFile)
+							.where(and(eq(chatFile.messageId, messageId), eq(chatFile.kind, "bot_attachment")));
+						// A reply can only be withdrawn before its uploads can be edited.
+						return db
+							.delete(file)
+							.where(
+								and(
+									eq(file.createdInChatId, chatId),
+									eq(file.kind, "upload"),
+									inArray(file.id, attached),
+								),
+							)
+							.returning({
+								id: file.id,
+								chatId: file.createdInChatId,
+								uploadProjectId: sql<null>`null`,
+							});
+					}),
 				).pipe(Effect.asVoid),
 			),
 		removeUnsentAttachment: ({ projectId, uploaderId, fileId }) =>
@@ -685,21 +685,12 @@ function blobKeyOf({ id, chatId, uploadProjectId }: BlobPlace): BlobStore.Key {
 	return fileKey(chatId, id);
 }
 
-/**
- * A member's upload, at a key of its own that it keeps once sent, so its
- * bytes never move. The `project_upload_blob_deletion` trigger queues it
- * whenever its row goes, by its own delete or a cascade's.
- */
-function uploadKey(fileId: string): BlobStore.Key {
+/** Project uploads keep this key when sent or imported. */
+export function uploadKey(fileId: string): BlobStore.Key {
 	return BlobStore.key("attachments", fileId);
 }
 
-/**
- * Under the chat's folder, `chats/<chatId>`, which the
- * `chat_blob_deletion` trigger queues for deletion with the chat. A tool
- * call's long result is queued on its own when its call goes first (the
- * `tool_call_long_result_blob_deletion` trigger).
- */
+/** Long tool results, bot attachments, and uploads from before project uploads. */
 export function fileKey(chatId: string, fileId: string): BlobStore.Key {
 	return BlobStore.key("chats", chatId, "files", fileId);
 }

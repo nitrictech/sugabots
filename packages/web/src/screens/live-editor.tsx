@@ -12,6 +12,7 @@ import { Check, ChevronDown, type IconComponent, Pencil, PencilLine } from "@nit
 import {
 	LIVE_EDITOR_REFUSED_CLOSE_CODE,
 	LIVE_EDITOR_TOO_LARGE_CLOSE_CODE,
+	type ListedUpload,
 	type LiveFileKind,
 	MAX_FILE_CONTENT_CHARACTERS,
 	MAX_FILE_IMAGE_BYTES,
@@ -33,6 +34,8 @@ import {
 	textOfLiveDocument,
 	textWithoutSuggestions,
 } from "@sugabots/contracts/live-document-text";
+import { isApiFailure } from "@sugabots/sdk";
+import { useQueryClient } from "@tanstack/react-query";
 import { Extension, type Extensions } from "@tiptap/core";
 import { Collaboration } from "@tiptap/extension-collaboration";
 import { CollaborationCaret } from "@tiptap/extension-collaboration-caret";
@@ -42,7 +45,7 @@ import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { type Editor, useEditor, useEditorState } from "@tiptap/react";
 import { ySyncPluginKey, yXmlFragmentToProsemirrorJSON } from "@tiptap/y-tiptap";
 import { cn } from "cn";
-import { Schema } from "effect";
+import { Effect, Schema, Stream } from "effect";
 import { HttpApiClient } from "effect/http-api";
 import {
 	type ComponentProps,
@@ -56,13 +59,21 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { applyUpdate, Doc, encodeStateAsUpdate } from "yjs";
+import { client } from "@/api.ts";
 import { apiBaseUrl } from "@/lib/api-url.ts";
 import { failureMessage } from "@/lib/failure.ts";
 import { ImageNotKept } from "@/lib/file-import.ts";
 import { FILE_KIND_DOWNLOADS } from "@/lib/file-kind-catalog.ts";
-import { fileImageSource } from "@/lib/files.ts";
+import { fileImageSource, keepFileImage } from "@/lib/files.ts";
+import { takeFileImport } from "@/lib/pending-file-import.ts";
+import {
+	deckFromPowerPoint,
+	MAX_IMPORTED_SLIDES,
+	type PowerPointImported,
+} from "@/lib/powerpoint-import.ts";
 import { SUGGESTING_CORE_EXTENSIONS, suggestingAs } from "@/lib/suggesting.ts";
 import { removeTablesWithoutCells } from "@/lib/tables-without-cells.ts";
+import { importWordFile } from "@/lib/word-import.ts";
 import { MemberAvatar } from "@/screens/member-avatar.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { Tip } from "@/ui/patterns/tip.tsx";
@@ -132,7 +143,7 @@ export interface LiveEditing {
 	title: string;
 	as: Editing;
 	bot: AskedBot | undefined;
-	onImport: (importFile: FileImport | undefined) => void;
+
 	presenceSlot: HTMLElement | null;
 	statusSlot: HTMLElement | null;
 	onEditTooLarge?: ((action: "edit" | "paste", excess: number) => void) | undefined;
@@ -385,9 +396,6 @@ function limitFileEdits(onRefused: LiveEditing["onEditTooLarge"]) {
 				textWithoutSuggestions(transaction.before),
 			);
 			if (!excess) return next(transaction);
-			if (transaction.getMeta("uiEvent") === "import") {
-				throw new FileContentTooLarge({ maxCharacters: MAX_FILE_CONTENT_CHARACTERS });
-			}
 			onRefused?.(transaction.getMeta("paste") === true ? "paste" : "edit", excess);
 		},
 	});
@@ -574,138 +582,133 @@ function useSaved(provider: HocuspocusProvider) {
 	return saved;
 }
 
-/**
- * Replaces what is being edited with a file's content, for everyone in it,
- * answering how that ended: `refused` when the file couldn't be read or was
- * too large, which a notice tells the member, and `abandoned` when the
- * editor was busy with another import, or went, before it finished.
- */
-export type FileImport = (file: File) => Promise<"imported" | "refused" | "abandoned">;
-
 /** Starts presenting the deck being edited, from the slide on its stage. */
 export type Present = () => void;
 
-/** A kind of file whose content can replace what is edited, as the member is told of it. */
-export interface ImportedFileKind {
-	/** What the file is called, such as "Word file". */
-	name: string;
-	/** What the file is when it can be read, such as "a Word document". */
-	readAs: string;
-}
-
-/**
- * Registers the import while the editor is open. Its toast reports completion
- * once the live edit has synced, or explains a failed or partial import.
- */
-export function useFileImport({
-	editor,
-	joined,
-	outOfDate,
-	onImport,
-	importFile,
-	kind,
-}: {
-	editor: Editor | null;
-	joined: JoinedDocument;
-	outOfDate: boolean;
-	onImport: (importFile: FileImport | undefined) => void;
-	/** Resolves with a description of anything left out, or rejects if the file wasn't imported. */
-	importFile: (editor: Editor, file: File, signal: AbortSignal) => Promise<string | undefined>;
-	kind: ImportedFileKind;
-}): void {
-	const { add, close, update } = useToastActions();
+/** Start an editable version once. Another editor may have finished first. */
+export function ImportUpload({ file }: { file: ListedUpload }) {
+	const queries = useQueryClient();
+	const { add, update, close } = useToastActions();
 	const id = useId();
-	const { provider } = joined;
-	const canImport = joined.state === "open" && !joined.readOnly && !outOfDate;
+	const [importing, setImporting] = useState(false);
+	const name = file.original.name;
+	async function start(source?: File) {
+		setImporting(true);
+		add({ id, type: "loading", priority: "low", title: name, description: "Importing" });
+		try {
+			const original = source ?? (await downloadOriginal(file));
+			const { content, leftOut } = await editableContent(file.id, original);
+			if (content.length > MAX_FILE_CONTENT_CHARACTERS)
+				throw new FileContentTooLarge({ maxCharacters: MAX_FILE_CONTENT_CHARACTERS });
+			await Effect.runPromise(
+				client.api.files.importUpload({ params: { fileId: file.id }, payload: { content } }),
+			);
+			if (leftOut)
+				add({ id, type: "warning", title: `Imported ${name}`, description: leftOut, timeout: 0 });
+			else
+				update(id, { type: "success", title: name, description: "Imported", timeout: undefined });
+		} catch (failure) {
+			// Another member already imported it. Open their version.
+			if (isApiFailure(failure) && failure.error?._tag === "FileStale") return close(id);
+			const format = /\.pptx$/i.test(name)
+				? "a PowerPoint presentation"
+				: /\.docx$/i.test(name)
+					? "a Word document"
+					: "Markdown";
+			add({
+				id,
+				type: "error",
+				priority: "high",
+				timeout: 0,
+				title: "Couldn't open the editor",
+				description:
+					failure instanceof ImageNotKept
+						? failureMessage(failure.cause)
+						: failure instanceof FileContentTooLarge
+							? `Shorten or split the file you're importing. The limit is ${failure.maxCharacters.toLocaleString("en")} characters.`
+							: isApiFailure(failure)
+								? failureMessage(failure)
+								: `Couldn't read this file as ${format}. The original is still in Files.`,
+			});
+		} finally {
+			await queries.invalidateQueries({ queryKey: ["files"] });
+			setImporting(false);
+		}
+	}
+	const onCreated = useEffectEvent(start);
 	useEffect(() => {
-		if (!editor || !canImport) return;
-		const session = new AbortController();
-		let importing = false;
-		onImport(async (file) => {
-			if (importing || session.signal.aborted || editor.isDestroyed || !editor.isEditable) {
-				return "abandoned";
-			}
-			importing = true;
-			add({ id, type: "loading", priority: "low", title: file.name, description: "Importing" });
-			try {
-				const leftOut = await importFile(editor, file, session.signal);
-				if (session.signal.aborted) return "imported";
-				if (provider.hasUnsyncedChanges) {
-					update(id, { description: "Saving" });
-					await waitForFileSave(provider, session.signal);
-				}
-				if (session.signal.aborted) return "imported";
-				// A member who dismissed progress still needs to know if the import lost content or failed.
-				if (leftOut) {
-					add({
-						id,
-						type: "warning",
-						title: `Imported ${file.name}`,
-						description: leftOut,
-						timeout: 0,
-					});
-					return "imported";
-				}
-				update(id, {
-					type: "success",
-					title: file.name,
-					description: "Imported",
-					timeout: undefined,
-				});
-				return "imported";
-			} catch (failure) {
-				if (session.signal.aborted) return "abandoned";
-				add({
-					id,
-					type: "error",
-					priority: "high",
-					timeout: 0,
-					title: "Nothing was imported",
-					description:
-						failure instanceof ImageNotKept
-							? failureMessage(failure.cause)
-							: failure instanceof FileContentTooLarge
-								? `Shorten or split the file you're importing. The limit is ${failure.maxCharacters.toLocaleString("en")} characters.`
-								: `Couldn't read this file as ${kind.readAs}.`,
-				});
-				return "refused";
-			} finally {
-				importing = false;
-			}
-		});
-		return () => {
-			session.abort();
-			// Progress goes with the editor. How an import ended stays: a member who left the file still reads it.
-			if (importing) close(id);
-			onImport(undefined);
-		};
-	}, [editor, canImport, provider, onImport, importFile, kind, add, close, update, id]);
+		const picked = takeFileImport(file.id);
+		if (picked) void onCreated(picked);
+	}, [file.id]);
+	return (
+		<Button disabled={importing} onClick={() => void start()}>
+			{importing ? "Importing…" : "Edit"}
+		</Button>
+	);
 }
 
-function waitForFileSave(provider: HocuspocusProvider, signal: AbortSignal) {
-	if (!provider.hasUnsyncedChanges || signal.aborted) return;
-	return new Promise<void>((resolve) => {
-		const finish = () => {
-			provider.off("unsyncedChanges", onChange);
-			signal.removeEventListener("abort", finish);
-			resolve();
+async function downloadOriginal(file: ListedUpload) {
+	const stream = await Effect.runPromise(
+		client.api.liveFiles.original({ params: { fileId: file.id } }),
+	);
+	return new File(
+		[await new Response(Stream.toReadableStream(stream)).arrayBuffer()],
+		file.original.name,
+	);
+}
+
+async function editableContent(fileId: string, source: File) {
+	const keep = (image: Parameters<typeof keepFileImage>[1]) => keepFileImage(fileId, image);
+	if (/\.pptx$/i.test(source.name)) {
+		const parsed = await deckFromPowerPoint(
+			await source.arrayBuffer(),
+			liveDocumentSchema("slides"),
+			keep,
+		);
+		return { content: textOfLiveDocument(parsed.deck), leftOut: leftOutInWords(parsed) };
+	}
+	if (/\.docx$/i.test(source.name)) {
+		const { content, imagesLeftOut } = await importWordFile(source, keep);
+		return {
+			content,
+			leftOut: imagesLeftOut
+				? imagesLeftOutInWords(imagesLeftOut, "Word file", "document")
+				: undefined,
 		};
-		const onChange = () => {
-			if (!provider.hasUnsyncedChanges) finish();
-		};
-		provider.on("unsyncedChanges", onChange);
-		signal.addEventListener("abort", finish, { once: true });
-	});
+	}
+	return { content: await source.text(), leftOut: undefined };
+}
+
+/** What a PowerPoint file's import left out of the deck, as the member is told it, or `undefined` for nothing. */
+function leftOutInWords({
+	slidesLeftOut,
+	imagesLeftOut,
+	othersLeftOut,
+}: PowerPointImported): string | undefined {
+	const said = [
+		...(slidesLeftOut > 0 ? [slidesLeftOutInWords(slidesLeftOut)] : []),
+		...(imagesLeftOut > 0 ? [imagesLeftOutInWords(imagesLeftOut, "PowerPoint file", "deck")] : []),
+		...(othersLeftOut > 0 ? [othersLeftOutInWords(othersLeftOut)] : []),
+	];
+	return said.length > 0 ? said.join(" ") : undefined;
+}
+
+function slidesLeftOutInWords(count: number): string {
+	const which = count === 1 ? "1 slide was" : `${count} slides were`;
+	return `A deck takes the first ${MAX_IMPORTED_SLIDES} slides of a PowerPoint file, so ${which} left out.`;
+}
+
+function othersLeftOutInWords(count: number): string {
+	const which =
+		count === 1
+			? "1 chart, video, SmartArt graphic or other thing in the PowerPoint file was"
+			: `${count} charts, videos, SmartArt graphics or other things in the PowerPoint file were`;
+	return `${which} left out. A deck keeps a slide's text, shapes, pictures, tables and notes, with their colors, fonts and places.`;
 }
 
 /** That an import left out `count` images, and which images what is edited shows, as the member is told it. */
-export function imagesLeftOutInWords(
-	count: number,
-	kind: ImportedFileKind,
-	noun: EditedNoun,
-): string {
-	const which =
-		count === 1 ? `1 image in the ${kind.name} was` : `${count} images in the ${kind.name} were`;
+function imagesLeftOutInWords(count: number, name: string, noun: EditedNoun): string {
+	const which = count === 1 ? `1 image in the ${name} was` : `${count} images in the ${name} were`;
 	const megabytes = MAX_FILE_IMAGE_BYTES / BYTES_PER_MEGABYTE;
 	const formats =
 		noun === "deck" ? "PNG, JPEG, GIF, WebP and static SVG" : "PNG, JPEG, GIF and WebP";

@@ -1,9 +1,8 @@
 import { Autocomplete } from "@base-ui/react/autocomplete";
-import { Bot as BotIcon, Hash, MessageCircle, Paperclip, Search, Zap } from "@nitric/suga-icons";
+import { Bot as BotIcon, Hash, MessageCircle, Search, Zap } from "@nitric/suga-icons";
 import {
 	BOT_NAME_MAX_LENGTH,
 	type Bot,
-	isMessageFile,
 	PROJECT_NAME_MAX_LENGTH,
 	type Project,
 } from "@sugabots/contracts";
@@ -29,7 +28,6 @@ import {
 	useState,
 } from "react";
 import { findBot, openPersonalProject, useBots } from "@/lib/bots.ts";
-import { chatFileUrl } from "@/lib/chat-files.ts";
 import { useChatStarter } from "@/lib/chats.ts";
 import { failureMessage } from "@/lib/failure.ts";
 import { fuzzySearch } from "@/lib/fuzzy-search.ts";
@@ -84,8 +82,6 @@ type Choice =
 	| { kind: "chat"; chatId: string; search?: ChatLinkSearch }
 	| { kind: "page"; owner: ResourceOwner; to: OwnerPage }
 	| { kind: "directory"; to: ReturnType<typeof projectsLink | typeof botsLink> }
-	/** A file sent on a message, which its chat serves, in a new tab. */
-	| { kind: "url"; url: string }
 	/** What opens a dialog of its own, such as New bot's. */
 	| { kind: "start"; start: () => void }
 	/** The rest of a found chat's matches, shown under it in place. */
@@ -442,10 +438,6 @@ function SearchPanel({
 			case "page":
 				close();
 				void navigateToOwnerPage(does.owner, does.to);
-				return;
-			case "url":
-				close();
-				window.open(does.url, "_blank", "noopener,noreferrer");
 				return;
 			case "start":
 				closeThen(does.start);
@@ -821,20 +813,6 @@ function resultGroups(
 			value: "Files",
 			items: found.files.flatMap((file): Row[] => {
 				const owner = ownerOf(file.projectId);
-				if (isMessageFile(file)) {
-					return [
-						{
-							id: `file:${file.id}`,
-							label: file.name,
-							detail: [
-								owner && ownerName(owner),
-								file.kind === "attachment" ? "Sent by a member" : "Sent by a bot",
-							],
-							icon: <Paperclip />,
-							does: { kind: "url", url: chatFileUrl(file.chatId, file.id) },
-						},
-					];
-				}
 				if (!owner) return [];
 				const { Icon, label: kindLabel } = FILE_KINDS[file.kind];
 				return [

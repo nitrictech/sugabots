@@ -113,15 +113,12 @@ const meta = preview.meta({
 			participants: members,
 			files: [
 				{
-					type: "file" as const,
+					kind: "upload" as const,
 					id: "0199a3a0-0000-7000-8000-0000000005f9",
-					name: "northwind-pricing.pdf",
-					contentType: "application/pdf",
-					size: 48_210,
+					title: "northwind-pricing.pdf",
 				},
 			],
-			openWrittenFile: fn(),
-			buildFileUrl: (fileId: string) => `https://files.example/${fileId}`,
+			openFile: fn(),
 		},
 		onOpenAutomations: fn(),
 		onOpenDesktop: fn(),
@@ -180,7 +177,7 @@ export const Default = meta.story({
 		// The cards fade in under the button that opened them.
 		await waitFor(() => expect(canvas.getByRole("heading", { name: "Context" })).toBeVisible());
 		await expect(canvas.getByRole("meter", { name: "Short-term memory used" })).toBeInTheDocument();
-		await expect(canvas.getByRole("link", { name: "northwind-pricing.pdf" })).toBeVisible();
+		await expect(canvas.getByRole("button", { name: "northwind-pricing.pdf" })).toBeVisible();
 		await expect(canvas.getByRole("heading", { name: "Computer" })).toBeVisible();
 	},
 });
@@ -311,10 +308,9 @@ export const PauseFailed = meta.story({
 
 const chatName = "Pricing options for the Northwind renewal";
 const proposal = {
-	type: "written_file",
 	id: "0199a3a0-0000-7000-8000-0000000005f8",
 	kind: "slides",
-	name: "NorthwindEnterpriseRenewalProposalForDecember",
+	title: "NorthwindEnterpriseRenewalProposalForDecember",
 } as const;
 
 /** Members can read the full chat and file names and open a written file without leaving the chat. */
@@ -336,12 +332,10 @@ export const ProjectChatOnAPhone = meta.story({
 		const rename = canvas.getByRole("button", { name: "Rename" });
 		rename.focus();
 		await userEvent.tab();
-		await expect(canvas.getByRole("button", { name: proposal.name })).toHaveFocus();
+		await expect(canvas.getByRole("button", { name: proposal.title })).toHaveFocus();
 		await userEvent.keyboard("{Enter}");
-		await expect(args.contents.openWrittenFile).toHaveBeenCalledWith(proposal.id);
-		await expect(canvas.getByRole("link", { name: "northwind-pricing.pdf" })).toHaveAttribute(
-			"target",
-			"_blank",
-		);
+		await expect(args.contents.openFile).toHaveBeenCalledWith(proposal.id);
+		await userEvent.click(canvas.getByRole("button", { name: "northwind-pricing.pdf" }));
+		await expect(args.contents.openFile).toHaveBeenCalledWith(args.contents.files[0]?.id);
 	},
 });

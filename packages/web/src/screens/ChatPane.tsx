@@ -90,7 +90,8 @@ export function ChatPane({
 }) {
 	const project = "project" in chatLocation ? chatLocation.project : null;
 	const bot = placeBot(chatLocation) ?? null;
-	const openFile = (fileId: string) => onStagedChange({ kind: "file", fileId });
+	const openFile = (fileId: string, version?: number) =>
+		onStagedChange({ kind: "file", fileId, version });
 	const openDesktop = () => onStagedChange({ kind: "desktop" });
 	const openAutomations = (view: AutomationsView = { kind: "list" }) =>
 		onStagedChange({ kind: "automations", view });

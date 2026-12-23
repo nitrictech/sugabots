@@ -11,7 +11,11 @@ import { chatQuery, useChat, useInterruptTurns } from "@/lib/chat-query.ts";
 import type { useComposerAttachments } from "@/lib/composer-attachments.ts";
 import { useFiles } from "@/lib/files.ts";
 import { usePaneWidth } from "@/lib/pane-width.ts";
-import { type ResourceOwner, resourceProjectId } from "@/lib/resource-owner.tsx";
+import {
+	type ResourceOwner,
+	resourceProjectId,
+	useNavigateToOwnerPage,
+} from "@/lib/resource-owner.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { StageFullScreen } from "@/shell/stage-full-screen.ts";
 import {
@@ -131,6 +135,7 @@ export function FileChatPanel({
 		details?.messages.some(({ fileEdit }) => fileEdit && fileEdit.fileId !== file.id) ?? false;
 	const projectFiles = useFiles(resourceProjectId(owner), hasOtherFileRequest);
 	const openFileRequest = useOpenFileRequest(owner);
+	const navigate = useNavigateToOwnerPage();
 	const findFile = requestedFileIn(projectFiles.data);
 	const fileRequests: FileRequests = {
 		findFile: (id) => (id === file.id ? file : findFile(id)),
@@ -288,6 +293,9 @@ export function FileChatPanel({
 								previews={false}
 								approvalPermissions={details.permissions}
 								buildFileUrl={(id) => chatFileUrl(chatId, id)}
+								onOpenFile={(fileId, version) =>
+									void navigate(owner, { page: "file", fileId, version })
+								}
 								fileRequests={fileRequests}
 							/>
 						</>

@@ -6,6 +6,7 @@ import { Effect } from "effect";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { apiAnswers, linear, mount, onWideScreen, projects, triager } from "@/api.test-support.tsx";
 import { client } from "@/client.test-support.ts";
+import { FakeRequest, stubAttachmentUploads } from "@/lib/attachment-upload.test-support.ts";
 
 vi.mock("@/api.ts", () => import("@/client.test-support.ts"));
 
@@ -61,11 +62,11 @@ describe("switching projects and bots on the rail from Files", () => {
 		await screen.findByText(agenda.title);
 	});
 
-	it("allows a new file while another bot's import is pending", async () => {
+	it("cancels a pending upload when switching bots", async () => {
 		onWideScreen();
-		client.api.files.create.mockReturnValue(Effect.never);
+		stubAttachmentUploads();
 		mount(`/suga/bots/${linear.handle}/files`);
-		fireEvent.change(await screen.findByLabelText("Word or PowerPoint file"), {
+		fireEvent.change(await screen.findByLabelText("Word, PowerPoint or Markdown file"), {
 			target: { files: [new File([], "Report.docx")] },
 		});
 		for (const action of screen.getAllByRole("button", { name: "New file" })) {
@@ -76,6 +77,7 @@ describe("switching projects and bots on the rail from Files", () => {
 		fireEvent.click(within(rail).getByRole("link", { name: triager.name }));
 
 		await screen.findByText(`No files from ${triager.name} yet`);
+		expect(FakeRequest.made[0]?.aborted).toBe(true);
 		for (const action of screen.getAllByRole("button", { name: "New file" })) {
 			expect(action).toHaveProperty("disabled", false);
 		}
@@ -88,6 +90,35 @@ describe("a file opened by its address", () => {
 
 		await screen.findByRole("heading", { name: salesPlan.title });
 		expect(document.title).toBe("Sales plan - Suga Workspace");
+	});
+
+	it("lets the owner view and delete a picture after bot deletion without offering edits", async () => {
+		const archived = {
+			...linear,
+			deleted: true,
+			permissions: {
+				...linear.permissions,
+				talk: false,
+				resources: { ...linear.permissions.resources, editFiles: false, deleteFiles: true },
+			},
+		};
+		const original = { name: "Plan.png", size: 123, contentType: "image/png" };
+		const image = {
+			...salesPlan,
+			kind: "upload",
+			title: original.name,
+			original,
+			shownVersion: { ...salesPlan.shownVersion, original },
+		};
+		client.api.bots.list.mockReturnValue(Effect.succeed([archived]));
+		client.api.files.listInProject.mockReturnValue(Effect.succeed([image]));
+		client.api.files.get.mockReturnValue(Effect.succeed(image));
+		mount(`/suga/bots/${linear.handle}/files/${image.id}`);
+
+		await screen.findByRole("button", { name: "Open Plan.png" });
+		fireEvent.click(screen.getByRole("button", { name: "File actions" }));
+		await screen.findByRole("menuitem", { name: "Delete" });
+		expect(screen.queryByRole("menuitem", { name: "Rename file" })).toBeNull();
 	});
 
 	it("reads the saved slides at an earlier version's address without joining the live deck", async () => {

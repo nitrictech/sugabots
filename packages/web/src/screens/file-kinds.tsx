@@ -1,4 +1,10 @@
-import { FileText, type IconComponent, PanelsTopLeft, Presentation } from "@nitric/suga-icons";
+import {
+	FileText,
+	type IconComponent,
+	PanelsTopLeft,
+	Paperclip,
+	Presentation,
+} from "@nitric/suga-icons";
 import type { WrittenFile, WrittenFileKind } from "@sugabots/contracts";
 import { cn } from "cn";
 import { type ReactNode, Suspense, useLayoutEffect, useRef, useState } from "react";
@@ -94,7 +100,10 @@ const DeckSlides = lazyNamed(
 	"DeckSlides",
 );
 
-export const FILE_KINDS: Record<WrittenFileKind, WrittenFileKindView> = {
+export const FILE_KINDS: Record<WrittenFileKind, WrittenFileKindView> & {
+	upload: Pick<WrittenFileKindView, "Icon" | "label">;
+} = {
+	upload: { label: "Upload", Icon: Paperclip },
 	markdown: {
 		label: FILE_KIND_LABELS.markdown,
 		Icon: FileText,

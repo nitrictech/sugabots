@@ -71,9 +71,9 @@ export const roleAbilities: readonly RoleAbility[] = [
 		note: "Project Managers for project computers and the member who manages the computer for direct work",
 	},
 	{
-		label: "Create and edit documents and decks, including edits with a bot",
+		label: "Create, edit and delete files",
 		roles: EVERYONE,
-		note: "Viewers can do this in their own personal bots' projects. Elsewhere they can read the live files they reach",
+		note: "Managers and Contributors can delete files even when there's no editor for the format. Viewers can change files only in direct chats with their own Personal bots",
 	},
 	{
 		label: "Mark chats resolved and reopen them",
@@ -98,7 +98,7 @@ export const roleAbilities: readonly RoleAbility[] = [
 	},
 	{
 		label:
-			"Choose the default bot, change project settings and roles, remove members and bots, delete the project or its files, and manage connectors, computers and automations",
+			"Choose the default bot, change project settings and roles, remove members and bots, delete the project, and manage connectors, computers and automations",
 		roles: ALL_BUT_VIEWERS,
 		note: "Only as a Manager of that project. Turning a bot's own connector on or off also requires workspace owner or admin access",
 	},

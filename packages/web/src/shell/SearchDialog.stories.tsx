@@ -1,9 +1,8 @@
 import type { WorkspaceSearchResults } from "@sugabots/contracts/workspace-search";
 import { delay, HttpResponse, http } from "msw";
 // The dialog is portalled to the body, so reaching it means `screen`.
-import { expect, screen, spyOn, waitFor, within } from "storybook/test";
+import { expect, screen, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
-import { chatFileUrl } from "@/lib/chat-files.ts";
 import { IS_MAC } from "@/lib/platform.ts";
 import {
 	chief,
@@ -135,8 +134,7 @@ const LAUNCH: WorkspaceSearchResults = {
 		{
 			id: "0199a3a0-0000-7000-8000-0000000005c2",
 			projectId: engineering.id,
-			chatId: engineeringChat.id,
-			kind: "attachment",
+			kind: "upload",
 			name: "launch-deck.pdf",
 		},
 	],
@@ -225,6 +223,7 @@ export const Find = meta.story({
 		for (const kind of ["Chats", "Messages", "Automations", "Files"]) {
 			await expect(within(dialog).getByText(kind)).toBeVisible();
 		}
+		await expect(within(dialog).getByRole("option", { name: /^launch-deck\.pdf/ })).toBeVisible();
 		await waitFor(() => expect(first).toHaveAttribute("data-highlighted"));
 		await userEvent.keyboard("{Enter}");
 		await waitFor(() => expect(screen.queryByRole("dialog", { name: "Search" })).toBeNull());
@@ -603,28 +602,6 @@ export const AnAutomationsRuns = meta.story({
 				name: /^Weekly launch digest.*12 earlier runs match/,
 			}),
 		).toBeVisible();
-	},
-});
-
-/** A file sent on a message opens where its chat serves it, in a new tab. */
-export const AnAttachment = meta.story({
-	render: () => <StoryApp path={APPROVALS} />,
-	play: async ({ canvas, userEvent }) => {
-		const opened = spyOn(window, "open").mockImplementation(() => null);
-		try {
-			const { dialog, box } = await openFromTheSidebar(canvas, userEvent);
-			await userEvent.type(box, "launch");
-			await userEvent.click(
-				await within(dialog).findByRole("option", { name: /^launch-deck\.pdf/ }),
-			);
-			await expect(opened).toHaveBeenCalledWith(
-				chatFileUrl(engineeringChat.id, "0199a3a0-0000-7000-8000-0000000005c2"),
-				"_blank",
-				"noopener,noreferrer",
-			);
-		} finally {
-			opened.mockRestore();
-		}
 	},
 });
 

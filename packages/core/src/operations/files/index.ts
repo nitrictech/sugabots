@@ -8,7 +8,7 @@
 import { Layer } from "effect";
 import { FileDownloads } from "../../files/exports/downloads.ts";
 import { FileImages } from "../../files/images.ts";
-import { create } from "./create.ts";
+import { create, importUpload, original } from "./create.ts";
 import { downloadPdf, downloadPowerPoint, downloadWord } from "./download.ts";
 import { editLive } from "./edit-live.ts";
 import { image } from "./image.ts";
@@ -21,6 +21,8 @@ import { edit, write } from "./write.ts";
 
 export const filesOperations = {
 	"files.create": create,
+	"files.original": original,
+	"files.importUpload": importUpload,
 	"files.rename": rename,
 	"files.servePage": servePage,
 	"files.listWritten": listWritten,

@@ -5,7 +5,6 @@ import {
 	MAX_FILE_IMAGE_BYTES,
 	rasterImageTypeOf,
 } from "@sugabots/contracts";
-import type { Editor } from "@tiptap/core";
 
 /*
  * What importing another app's file into a document or deck shares, whatever
@@ -45,9 +44,4 @@ export function keepableImage(bytes: Uint8Array, kind: LiveFileKind): KeepableIm
 	if (bytes.byteLength > MAX_FILE_IMAGE_BYTES) return undefined;
 	const type = kind === "slides" ? imageTypeOf(bytes) : rasterImageTypeOf(bytes);
 	return type && { type, bytes };
-}
-
-export function requireEditing(editor: Editor, signal: AbortSignal): void {
-	signal.throwIfAborted();
-	if (editor.isDestroyed || !editor.isEditable) throw new Error("Editing has stopped");
 }

@@ -49,7 +49,7 @@ const DATABASE_HOOK_TIMEOUT_MS = 30_000;
  * other workspace holds, however Postgres plans it.
  */
 const withBoundedSearchReads = withBoundedReads(
-	["chat", "project_chat", "message", "file", "chat_file", "run", "project"],
+	["chat", "project_chat", "message", "file", "run", "project"],
 	ELSEWHERE / 10,
 );
 
@@ -117,17 +117,18 @@ describe.skipIf(!process.env.DATABASE_URL)("searching a workspace", () => {
 		]);
 	});
 
-	it("finds the files a project's Files list: written in its runs, and sent in its chats and feeds", async () => {
+	it("finds each project file once, including run attachments and excluding drafts", async () => {
 		const found = await search(world.member, "manifest");
 
 		expect(found.files.map(({ name, kind, projectId }) => ({ name, kind, projectId }))).toEqual(
 			expect.arrayContaining([
 				{ name: "Manifest report", kind: "markdown", projectId: world.project },
-				{ name: "manifest-feed.pdf", kind: "bot_attachment", projectId: world.project },
-				{ name: "manifest-chat.pdf", kind: "attachment", projectId: world.project },
+				{ name: "manifest-run.pdf", kind: "upload", projectId: world.project },
+				{ name: "manifest-feed.pdf", kind: "upload", projectId: world.project },
+				{ name: "manifest-chat.pdf", kind: "upload", projectId: world.project },
 			]),
 		);
-		expect(found.files).toHaveLength(3);
+		expect(found.files).toHaveLength(4);
 	});
 
 	it("finds a chat by who has taken part in it, after chats whose titles hold the words", async () => {
@@ -524,6 +525,7 @@ describe.skipIf(!process.env.DATABASE_URL)("searching a workspace", () => {
 			expect(files.files.map(({ name }) => name).sort()).toEqual([
 				"Manifest report",
 				"manifest-feed.pdf",
+				"manifest-run.pdf",
 			]);
 		});
 
@@ -934,10 +936,6 @@ async function seedWorld() {
 	);
 	if (!digest) throw new Error("fixture");
 
-	// A report the digest's run wrote, and a file sent in that run, which no chat
-	// serves; files sent in the digest's feed and the project's chat; one
-	// attached there but not sent, which only its uploader knows of; and a
-	// report written in the other project.
 	const feed = await onDatabase((db) =>
 		seedChat(db, {
 			workspaceId,

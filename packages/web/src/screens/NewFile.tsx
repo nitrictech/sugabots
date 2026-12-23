@@ -42,8 +42,8 @@ export function NewFileMenu({
 			<Input
 				type="file"
 				ref={picker}
-				aria-label="Word or PowerPoint file"
-				accept=".docx,.pptx"
+				aria-label="Word, PowerPoint or Markdown file"
+				accept=".docx,.pptx,.md,.markdown"
 				hidden
 				onChange={(event) => {
 					const source = event.currentTarget.files?.[0];

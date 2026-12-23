@@ -76,15 +76,15 @@ export type ProjectPermission =
 	| ProjectResourcePermission
 	| "project.read"
 	/**
-	 * Change what is in it without managing it: mark its chats resolved, and
-	 * have its bots make write/delete tool calls and work on its computer for
-	 * you. A viewer reads and takes part, and changes nothing.
+	 * Edit or delete files, mark chats resolved and have bots make write/delete
+	 * tool calls or work on the computer. A viewer reads and takes part, and
+	 * changes nothing.
 	 */
 	| "project.change"
 	/** Change its name, address, colour, description, visibility and default bot. */
 	| "project.update"
 	| "project.delete"
-	/** Rename its chats, and delete the files made in them. */
+	/** Manage its chats. */
 	| "project.chats.manage"
 	/** Add a Contributor or a bot to a Public project. */
 	| "project.add"
@@ -295,7 +295,7 @@ export function mayInProject(
 	if (!actor.workspaceRole) return false;
 	if (project.defaultOf) {
 		const onBot = DEFAULT_PROJECT_GRANTS[permission];
-		// Keep history, settings and the separate right to delete chats and files.
+		// Keep history, settings and chat management.
 		if (
 			project.defaultOf.deleted &&
 			onBot &&

@@ -94,7 +94,6 @@ import {
 	bytesQueuedForDeletion,
 	fileToolCalls,
 	LAST_MAIN_MIGRATION,
-	type LegacyFile,
 	legacy,
 	legacyBytes,
 	legacyCyclicCollaboration,
@@ -867,17 +866,12 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 
 		it("lets a bot-less shared pod's members read a file written there whose chat is gone, and nobody else", async () => {
 			const call = await servedOperations({ runOn: upgraded.run });
-			const read = async (member: string) => {
-				const principal = await upgraded.signIn(member);
-				return call(principal, "files.get", { fileId: legacy.groceries }).then(
-					(file) => file.content,
-					(refusal: unknown) => refusal,
-				);
-			};
+			const read = async (member: string) =>
+				call(await upgraded.signIn(member), "files.get", { fileId: legacy.groceries });
 
-			expect(await read(legacy.members.sam)).toBe("Eggs");
-			expect(await read(legacy.members.pat)).toBe("Eggs");
-			expect(await read(legacy.members.ana)).toBeInstanceOf(ResourceHidden);
+			expect(await read(legacy.members.sam)).toMatchObject({ content: "Eggs" });
+			expect(await read(legacy.members.pat)).toMatchObject({ content: "Eggs" });
+			await expect(read(legacy.members.ana)).rejects.toBeInstanceOf(ResourceHidden);
 		});
 
 		it("preserves each member's access and lists only their own Personal bots after upgrade", async () => {
@@ -1885,20 +1879,7 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 			]);
 		});
 
-		it("serves every file's bytes from where the file is read now", async () => {
-			const files = await upgraded.rows<{ id: string; chat_id: string }>(
-				`select id, created_in_chat_id as chat_id from file
-				 union all select id, chat_id from chat_file
-				 union all select id, chat_id from tool_call_long_result`,
-			);
-			const chatOf = new Map(files.map(({ id, chat_id }) => [id, chat_id]));
-
-			for (const file of [...legacyFiles, ...Object.values(migrationScale.files)]) {
-				expect(await upgraded.read(keyNow(file, chatOf)), legacyKeyOf(file)).toBe(file.text);
-			}
-		});
-
-		it("deletes the bytes whose deletion was queued, wherever they moved, and keeps the rest", async () => {
+		it("removes queued bytes and keeps every upgraded file readable", async () => {
 			await upgraded.deleteQueuedBlobs();
 
 			for (const { legacyKey, upgradedKey } of bytesQueuedForDeletion) {
@@ -1909,7 +1890,21 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 					BlobStore.NotFound,
 				);
 			}
-			expect(await upgraded.read(keyNow(legacyFiles[0] as LegacyFile, new Map()))).toBe("plan");
+
+			const files = await upgraded.rows<{ id: string; key: BlobStore.Key }>(
+				`select file_id as id, original_key as key from file_version where original_key is not null
+				 union all select id, 'chats/' || chat_id || '/files/' || id from tool_call_long_result`,
+			);
+			const originals = new Map(files.map(({ id, key }) => [id, key]));
+
+			for (const file of [...legacyFiles, ...Object.values(migrationScale.files)]) {
+				const key =
+					file.kind === "thread"
+						? originals.get(file.fileId)
+						: versionKey(file.fileId, file.versionId);
+				if (!key) throw new Error(`Missing upgraded file ${file.fileId}`);
+				expect(await upgraded.read(key), legacyKeyOf(file)).toBe(file.text);
+			}
 		});
 
 		it("loads upgraded computer folders on first use and rechecks sign-in and network for later calls", async () => {
@@ -2628,13 +2623,6 @@ function engineAt(url: string) {
 	return WorkflowEngines.singleRunnerWith({ hostLockWait: Duration.seconds(30) }).pipe(
 		Layer.provideMerge(poolAt(url)),
 	);
-}
-
-/** Where a legacy file is read from now: its chat's folder, which kept the thread's id, or its file's. */
-function keyNow(file: LegacyFile, chatOf: ReadonlyMap<string, string>): BlobStore.Key {
-	return file.kind === "thread"
-		? ChatFileStore.fileKey(chatOf.get(file.fileId) ?? file.threadId, file.fileId)
-		: versionKey(file.fileId, file.versionId);
 }
 
 function segments(key: string): [string, ...string[]] {

@@ -31,7 +31,6 @@ const MANAGER_OF_RESOURCES: ResourcePermissions = {
 
 const USER_OF_RESOURCES: ResourcePermissions = {
 	...MANAGER_OF_RESOURCES,
-	deleteFiles: false,
 	manageConnectors: false,
 	manageComputer: false,
 	manageAutomations: false,
