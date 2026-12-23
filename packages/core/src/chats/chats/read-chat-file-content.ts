@@ -66,8 +66,8 @@ export const readChatFileContent = <R>(
 				: result;
 		}
 		if (declaredText(found.contentType)) {
-			// As declared text, in whatever encoding, with what isn't UTF-8 replaced.
-			const text = new TextDecoder().decode(yield* wholeFile);
+			// PostgreSQL rejects NUL characters in stored tool results.
+			const text = new TextDecoder().decode(yield* wholeFile).replaceAll("\0", "");
 			return readLines(text, {
 				offset: offset ?? 1,
 				limit: limit ?? CHAT_FILE_READ_DEFAULT_LINES,

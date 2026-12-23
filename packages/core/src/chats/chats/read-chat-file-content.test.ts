@@ -163,6 +163,15 @@ describe("read_chat_file", () => {
 		expect(await readFrom(csv, {})).toEqual({ lines: "1\tcaf�", totalLines: 1 });
 	});
 
+	it("returns CSV rows without embedded NULs", async () => {
+		const csv = holding({
+			content: Buffer.from("Order,42\r\nTotal,125", "utf16le"),
+			name: "invoice.csv",
+			contentType: "text/csv",
+		});
+		expect(await readFrom(csv, {})).toEqual({ lines: "1\tOrder,42\n2\tTotal,125", totalLines: 2 });
+	});
+
 	it("reads and searches a PDF's text, whatever type it was given", async () => {
 		const invoice = await pdf(
 			(document) => document.text("Invoice 42").addPage().text("Total due $125"),
