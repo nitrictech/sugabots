@@ -2,6 +2,7 @@ import type { OutputOf } from "@sugabots/contracts/operations";
 import { Effect, Stream } from "effect";
 import { describe, expect, it } from "vitest";
 import type { ChatFileStore } from "../../../files/chat-file-store.ts";
+import { makeDocumentReader } from "../../chats/document-text.ts";
 import { readChatFileContent } from "../../chats/read-chat-file-content.ts";
 import { forModel, type LongResult, type ResultFiles } from "./long-results.ts";
 
@@ -39,7 +40,11 @@ async function readOn(file: { text: string; contentType: string }) {
 	const lines: string[] = [];
 	for (let offset: number | undefined = 1; offset !== undefined; ) {
 		const page: OutputOf<"chats.readChatFile"> = await Effect.runPromise(
-			readChatFileContent(open, { offset }, Effect.succeed(false)),
+			Effect.scoped(
+				Effect.flatMap(makeDocumentReader, (readDocument) =>
+					readChatFileContent(readDocument, open, { offset }, Effect.succeed(false)),
+				),
+			),
 		);
 		if (!("lines" in page)) throw new Error(`refused: ${JSON.stringify(page)}`);
 		lines.push(...page.lines.split("\n").map((line) => line.replace(/^\d+\t/, "")));

@@ -1,25 +1,24 @@
 import { mediaTypeEssence } from "@sugabots/contracts";
 import type { InputOf, OutputOf } from "@sugabots/contracts/operations";
 import { CHAT_FILE_READ_DEFAULT_LINES } from "@sugabots/contracts/operations/chat-reads";
-import { Effect, Option, Semaphore, Stream } from "effect";
+import { Clock, Effect, Sink, Stream } from "effect";
 import type { BlobStore } from "../../blob-store/blob-store.ts";
 import type { ChatFileStore } from "../../files/chat-file-store.ts";
 import { MAX_IMAGE_BYTES, shownImageType } from "../tools/images.ts";
 import { unreadableFileRefusal } from "../tools/unreadable-file.ts";
-import { type DocumentFormat, extractDocumentText } from "./document-text.ts";
+import type { DocumentFormat, DocumentReader } from "./document-text.ts";
 
 const MAX_LINE_CHARACTERS = 2_000;
 
 export const MAX_READ_CHARACTERS = 40_000;
 
+const DOCUMENT_TIMEOUT_MILLISECONDS = 15_000;
 const WORD_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
-const DOCUMENT_TIMEOUT = "15 seconds";
-// Each parser is a process of its own, so a turn reading many documents starts a few at a time.
-const documentParsers = Semaphore.makeUnsafe(2);
 
 type ReadChatFileResult = OutputOf<"chats.readChatFile">;
 
 export const readChatFileContent = <R>(
+	readDocument: DocumentReader,
 	open: Effect.Effect<ChatFileStore.StoredFile, ChatFileStore.FileNotFound | BlobStore.Failure>,
 	{ offset, limit, pattern }: Omit<InputOf<"chats.readChatFile">, "file" | "chat">,
 	acceptsImages: Effect.Effect<boolean, never, R>,
@@ -31,7 +30,12 @@ export const readChatFileContent = <R>(
 		};
 		// The file's start says what it is, so one that is neither text nor
 		// an image is refused without reading the rest of it.
-		const start = Option.getOrElse(yield* Stream.runHead(found.stream), () => new Uint8Array());
+		// A document's deadline covers these first bytes too, but text and images have none.
+		const deadline = (yield* Clock.currentTimeMillis) + DOCUMENT_TIMEOUT_MILLISECONDS;
+		const firstBytes = Stream.run(found.stream, fileStart);
+		const start = yield* declaredText(found.contentType) || found.contentType.startsWith("image/")
+			? firstBytes
+			: firstBytes.pipe(Effect.timeout(DOCUMENT_TIMEOUT_MILLISECONDS));
 		const wholeFile = Effect.flatMap(open, ({ stream }) => collect(stream));
 		const imageType = shownImageType(start);
 		if (imageType !== undefined) {
@@ -48,16 +52,9 @@ export const readChatFileContent = <R>(
 				images: [{ data: (yield* wholeFile).toString("base64"), mediaType: imageType }],
 			};
 		}
-		const format = documentFormat(found, start);
+		const format = declaredFormat(found.contentType) ?? startingFormat(found.name, start);
 		if (format) {
-			const document = yield* wholeFile.pipe(
-				Effect.flatMap((bytes) => extractDocumentText(format, bytes)),
-				documentParsers.withPermit,
-				Effect.timeout(DOCUMENT_TIMEOUT),
-				Effect.catchTag("TimeoutError", () =>
-					Effect.succeed({ refused: "Reading the document took too long. Try again shortly." }),
-				),
-			);
+			const document = yield* readDocument({ id: found.id, format, bytes: wholeFile, deadline });
 			if ("refused" in document) return document;
 			const result = readLines(document.text, {
 				offset: offset ?? 1,
@@ -86,7 +83,10 @@ export const readChatFileContent = <R>(
 			pattern,
 		});
 	}).pipe(
+		Effect.scoped,
 		Effect.catchTags({
+			TimeoutError: () =>
+				Effect.succeed({ refused: "Reading the document took too long. Try again shortly." }),
 			BlobStoreUnavailable: (error) =>
 				Effect.map(unreadableFileRefusal(error), (refused) => ({ refused })),
 			BlobStoreRejected: (error) =>
@@ -94,19 +94,29 @@ export const readChatFileContent = <R>(
 		}),
 	);
 
-/** The format of a document read as its extracted text, by its type, or by its bytes when it has a vague one. */
-function documentFormat(
-	{ name, contentType }: ChatFileStore.StoredFile,
-	start: Uint8Array,
-): DocumentFormat | undefined {
+// Enough to recognize a document or image, which can span several chunks.
+const START_BYTES = 12;
+const fileStart = Sink.reduceWhile<Uint8Array, Uint8Array>(
+	() => new Uint8Array(),
+	(start) => start.length < START_BYTES,
+	(start, chunk) => (start.length ? Buffer.concat([start, chunk]) : chunk),
+);
+
+function declaredFormat(contentType: string): DocumentFormat | undefined {
 	const type = mediaTypeEssence(contentType);
 	if (type === "application/pdf") return "pdf";
-	if (type === WORD_TYPE) return "docx";
-	if (declaredText(contentType)) return undefined;
-	const signature = Buffer.from(start.subarray(0, 5)).toString("latin1");
-	if (signature === "%PDF-") return "pdf";
-	if (signature.startsWith("PK") && name?.toLowerCase().endsWith(".docx")) return "docx";
-	return undefined;
+	return type === WORD_TYPE ? "docx" : undefined;
+}
+
+/** The format of a document given some other type, such as a PDF uploaded as text. */
+function startingFormat(name: string | undefined, start: Uint8Array): DocumentFormat | undefined {
+	// A kept tool result has no name, and is text even when it quotes a PDF.
+	if (!name) return undefined;
+	const signature = Buffer.from(start.subarray(0, START_BYTES)).toString("latin1");
+	if (/^%PDF-\d\.\d\s/.test(signature)) return "pdf";
+	return signature.startsWith("PK\x03\x04") && name.toLowerCase().endsWith(".docx")
+		? "docx"
+		: undefined;
 }
 
 /** Whether a file was given a text type: read as text, whatever its bytes. */

@@ -1,11 +1,13 @@
 import { buffer } from "node:stream/consumers";
-import { Effect, Stream } from "effect";
+import { Effect, Fiber, Stream } from "effect";
+import { TestClock } from "effect/testing";
 import JSZip from "jszip";
 import PDFDocument from "pdfkit";
 import { describe, expect, it } from "vitest";
 import { BlobStore } from "../../blob-store/blob-store.ts";
 import { ChatFileStore } from "../../files/chat-file-store.ts";
 import { MAX_IMAGE_BYTES } from "../tools/images.ts";
+import { makeDocumentReader } from "./document-text.ts";
 import { MAX_READ_CHARACTERS, readChatFileContent } from "./read-chat-file-content.ts";
 
 const CHAT = "0199a3a0-0000-7000-8000-000000000001";
@@ -48,10 +50,15 @@ function readFrom(
 	acceptsImages = false,
 ) {
 	return Effect.runPromise(
-		readChatFileContent(
-			files.read({ chatId: CHAT, fileId: file }),
-			input,
-			Effect.succeed(acceptsImages),
+		Effect.scoped(
+			Effect.flatMap(makeDocumentReader, (readDocument) =>
+				readChatFileContent(
+					readDocument,
+					files.read({ chatId: CHAT, fileId: file }),
+					input,
+					Effect.succeed(acceptsImages),
+				),
+			),
 		),
 	);
 }
@@ -242,22 +249,123 @@ describe("read_chat_file", () => {
 		});
 	});
 
-	it("can page through a long Word paragraph without losing text at a surrogate pair", async () => {
-		const text = `${"x".repeat(1999)}😀${"y".repeat(650)} Free returns until January.`;
-		const file = await wordFile(`<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`);
-		const first = await readFrom(file, { limit: 1 });
-		if (!("lines" in first) || !first.continueFrom) throw new Error("Expected a second passage");
-		const second = await readFrom(file, { offset: first.continueFrom });
-		if (!("lines" in second)) throw new Error("Expected the end of the paragraph");
-		expect(first.lines.isWellFormed()).toBe(true);
-		expect(first.lines.slice(2) + second.lines.slice(2)).toBe(text);
+	it("omits hidden Word text, separates pages and columns and keeps displayed field values", async () => {
+		const zip = new JSZip();
+		zip.file(
+			"word/styles.xml",
+			`<w:styles xmlns:w="${wordNamespace}">
+			<w:style w:type="character" w:styleId="Internal"><w:name w:val="Internal"/><w:rPr><w:vanish/></w:rPr></w:style>
+			<w:style w:type="character" w:styleId="Inherited"><w:basedOn w:val="Internal"/></w:style>
+		</w:styles>`,
+		);
+		const terms = await wordFile(
+			`<w:p>
+			<w:r><w:t xml:space="preserve">Due in </w:t></w:r>
+			<w:r><w:rPr><w:vanish/></w:rPr><w:t>1</w:t></w:r>
+			<w:r><w:rPr><w:rStyle w:val="Inherited"/></w:rPr><w:t>2</w:t></w:r>
+			<w:r><w:rPr><w:vanish w:val="false"/></w:rPr><w:t>30 days</w:t><w:br w:type="page"/><w:t>Order #42</w:t><w:br w:type="column"/><w:t xml:space="preserve">Total </w:t></w:r>
+			<w:fldSimple w:instr=" =SUM(ABOVE) "><w:r><w:t>$125</w:t></w:r></w:fldSimple>
+		</w:p>`,
+			zip,
+		);
+		expect(await readFrom(terms, {})).toMatchObject({
+			lines: "1\tDue in 30 days\n2\tOrder #42\n3\tTotal $125",
+		});
 	});
 
-	it("keeps the displayed value of a Word field", async () => {
-		const total = await wordFile(
-			`<w:p><w:r><w:t xml:space="preserve">Total </w:t></w:r><w:fldSimple w:instr=" =SUM(ABOVE) "><w:r><w:t>$125</w:t></w:r></w:fldSimple></w:p>`,
+	it("splits a long Word paragraph without breaking an emoji", async () => {
+		for (const before of [998, 999, 1_899, 1_999]) {
+			const text = `${"x".repeat(before)}😀${"y".repeat(1_500)}`;
+			const file = await wordFile(`<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`);
+			const result = await readFrom(file, {});
+			if (!("lines" in result)) throw new Error("refused");
+			expect(result.lines.isWellFormed()).toBe(true);
+			expect(result.lines.replace(/^\d+\t/gm, "").replaceAll("\n", "")).toBe(text);
+		}
+	});
+
+	it("reads a PDF uploaded as text, whose first bytes arrive in pieces", async () => {
+		const invoice = await pdf((document) => document.text("Invoice 42"), {
+			contentType: "text/plain",
+		});
+		const inPieces: Pick<ChatFileStore.Interface, "read"> = {
+			read: (ids) =>
+				Effect.map(invoice.read(ids), (file) => ({
+					...file,
+					stream: Stream.flatMap(file.stream, (bytes) =>
+						Stream.make(bytes.subarray(0, 3), bytes.subarray(3)),
+					),
+				})),
+		};
+		expect(await readFrom(inPieces, {})).toEqual({ lines: "1\tInvoice 42", totalLines: 1 });
+	});
+
+	it("parses a document once for simultaneous reads, each with its own lines", async () => {
+		const invoice = await pdf((document) => document.text("Invoice 42").text("Total $125"));
+		let wholeReads = 0;
+		const counted = Effect.map(invoice.read({ chatId: CHAT, fileId: FILE }), (file) => ({
+			...file,
+			stream: Stream.concat(
+				file.stream,
+				Stream.drain(Stream.fromEffect(Effect.sync(() => wholeReads++))),
+			),
+		}));
+		const results = await Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const readDocument = yield* makeDocumentReader;
+					const read = (pattern: string) =>
+						readChatFileContent(readDocument, counted, { pattern }, Effect.succeed(false));
+					return yield* Effect.all([read("invoice"), read("total")], { concurrency: 2 });
+				}),
+			),
 		);
-		expect(await readFrom(total, {})).toEqual({ lines: "1\tTotal $125", totalLines: 1 });
+		expect(results).toEqual([
+			{ lines: "1\tInvoice 42", totalLines: 2 },
+			{ lines: "2\tTotal $125", totalLines: 2 },
+		]);
+		expect(wholeReads).toBe(1);
+	});
+
+	it("gives up on a document that stalls, from its first bytes, but waits for slow text", async () => {
+		const slow = (contentType: string, stream: Stream.Stream<Uint8Array>) =>
+			Effect.succeed({ id: contentType, name: "a", contentType, size: 4, stream });
+		const note = Buffer.from("Note");
+		const results = await Effect.runPromise(
+			Effect.gen(function* () {
+				const readDocument = yield* makeDocumentReader;
+				const read = (open: ReturnType<typeof slow>) =>
+					readChatFileContent(readDocument, open, {}, Effect.succeed(false));
+				const late = Stream.fromEffect(Effect.delay(Effect.succeed(note), "8 seconds"));
+				const reads = yield* Effect.forkChild(
+					Effect.all(
+						[
+							read(slow("application/pdf", Stream.never)),
+							// Eight seconds for its first bytes, then eight more to read it whole.
+							read(slow("application/pdf; late", late)),
+							read(slow("text/plain", late)),
+						],
+						{ concurrency: "unbounded" },
+					),
+				);
+				yield* TestClock.adjust("8 seconds");
+				yield* TestClock.adjust("7 seconds");
+				yield* TestClock.adjust("1 second");
+				return yield* Fiber.join(reads);
+			}).pipe(Effect.scoped, Effect.provide(TestClock.layer())),
+		);
+		expect(results).toEqual([
+			{ refused: expect.stringMatching(/too long/) },
+			{ refused: expect.stringMatching(/too long/) },
+			{ lines: "1\tNote", totalLines: 1 },
+		]);
+	});
+
+	it("reads a Word document without decompressing its images", async () => {
+		const zip = new JSZip();
+		zip.file("word/media/image1.png", new Uint8Array(100 * 1024 * 1024));
+		const file = await wordFile("<w:p><w:r><w:t>Hi</w:t></w:r></w:p>", zip);
+		expect(await readFrom(file, {})).toEqual({ lines: "1\tHi", totalLines: 1 });
 	});
 
 	it("refuses a file that is neither text nor an image", async () => {

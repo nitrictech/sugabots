@@ -564,7 +564,7 @@ export const computersContracts = {
 	}),
 	"computers.copyChatFile": OperationContract.make("computers.copyChatFile", {
 		description:
-			"Copy a file in this chat, such as one a member attached, into the chat's folder on your computer, to work on it with commands. Give the file's id, from the line that names it. Returns the copy's path, relative to the chat's folder. A file already copied is left as it is, with any changes made to it, and `alreadyCopied` says so; to start again from the file in the chat, remove the copy and copy the file again.",
+			"Copy a file in this chat, such as one a member attached, into the chat's folder on your computer, to work on it with commands. Read an attachment with read_chat_file when that can read it. When only a computer can, such as for a spreadsheet or presentation, ask the member before copying it, unless they already asked you to use the computer. Give the file's id, from the line that names it. Returns the copy's path, relative to the chat's folder. A file already copied is left as it is, with any changes made to it, and `alreadyCopied` says so; to start again from the file in the chat, remove the copy and copy the file again.",
 		input: Schema.Struct({
 			file: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100)).annotate({
 				description: "The file's id, from the line that names it",
