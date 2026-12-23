@@ -1,8 +1,6 @@
-import { enableSuggestChanges } from "@handlewithcare/prosemirror-suggest-changes";
 import { MARKDOWN_FILE_KIND, MAX_FILE_IMAGES_BYTES } from "@sugabots/contracts";
 import { FileImageNotOfType, FileImagesFull } from "@sugabots/contracts/errors/files";
 import { failureForError } from "@sugabots/contracts/http";
-import { liveDocumentExtensions } from "@sugabots/contracts/live-document";
 import { liveDocumentSchema, markdownOfDocument } from "@sugabots/contracts/live-document-text";
 import {
 	backgroundOf,
@@ -13,17 +11,11 @@ import {
 } from "@sugabots/contracts/live-slides";
 import { TEXT_STYLE } from "@sugabots/contracts/slide-text-style";
 import { type DomainError, toPublicError } from "@sugabots/errors";
-import { Editor, type JSONContent } from "@tiptap/core";
+import type { JSONContent } from "@tiptap/core";
 import type { Node } from "@tiptap/pm/model";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { ImageNotKept, type KeepableImage } from "@/lib/file-import.ts";
-import {
-	deckFromPowerPoint,
-	importPowerPointFile,
-	MAX_IMPORTED_SLIDES,
-} from "@/lib/powerpoint-import.ts";
-import { SUGGESTING_CORE_EXTENSIONS, suggestingAs } from "@/lib/suggesting.ts";
-import { pendingSuggestions, settlingSuggestion } from "@/lib/suggestions.ts";
+import { deckFromPowerPoint, MAX_IMPORTED_SLIDES } from "@/lib/powerpoint-import.ts";
 import {
 	hidingTestFile,
 	powerPointImportTestFile,
@@ -87,45 +79,10 @@ const textStyleOf = (box: Node) =>
 
 describe("importing a PowerPoint file", () => {
 	let deck: Awaited<ReturnType<typeof imported>>;
-	let file: File;
 	beforeAll(async () => {
 		const bytes = await powerPointImportTestFile();
-		file = new File([bytes], "review.pptx");
 		deck = await imported(bytes);
 	});
-
-	it.each(["accept", "reject"] as const)(
-		"can %s the entire import as one suggestion",
-		async (decision) => {
-			const original = { type: deck.deck.type.name, content: [deck.deck.child(0).toJSON()] };
-			const editor = new Editor({
-				content: original,
-				enableCoreExtensions: SUGGESTING_CORE_EXTENSIONS,
-				extensions: [
-					...liveDocumentExtensions({ kind: "slides", undo: false }),
-					suggestingAs(() => ({ id: "kim", name: "Kim" })),
-				],
-			});
-			try {
-				enableSuggestChanges(editor.state, editor.view.dispatch);
-				await importPowerPointFile(
-					editor,
-					file,
-					async () => "/images/1",
-					new AbortController().signal,
-				);
-
-				const suggestions = pendingSuggestions(editor.state.doc);
-				expect(suggestions).toHaveLength(1);
-				const [replacement] = suggestions;
-				if (!replacement) throw new Error("Missing import suggestion");
-				settlingSuggestion(replacement.id, decision)(editor.state, editor.view.dispatch);
-				expect(editor.getJSON()).toEqual(decision === "accept" ? deck.deck.toJSON() : original);
-			} finally {
-				editor.destroy();
-			}
-		},
-	);
 
 	it("makes a slide of each of the file's, in order, each of no layout, on the file's colour", () => {
 		expect(deck.deck.childCount).toBe(10);

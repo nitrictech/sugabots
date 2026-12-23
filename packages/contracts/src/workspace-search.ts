@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { messageFileKindSchema, writtenFileKindSchema } from "./files.ts";
+import { writtenFileKindSchema } from "./files.ts";
 import { isoTimestampSchema } from "./timestamps.ts";
 import { uuidSchema } from "./uuid.ts";
 
@@ -48,29 +48,13 @@ const foundAutomationSchema = Schema.Struct({
 	name: Schema.String,
 });
 
-/** A file a bot wrote, in its project's Files, found by its title. */
-const foundWrittenFileSchema = Schema.Struct({
+/** One project file, found by its current title. */
+const foundFileSchema = Schema.Struct({
 	id: uuidSchema,
-	/** The project whose Files list it. */
 	projectId: uuidSchema,
-	kind: writtenFileKindSchema,
-	/** Its title. */
+	kind: Schema.Union([writtenFileKindSchema, Schema.Literal("upload")]),
 	name: Schema.String,
 });
-
-/** A file on a message, in its project's Files, found by the name it was sent with. */
-const foundMessageFileSchema = Schema.Struct({
-	id: uuidSchema,
-	/** The project whose Files list it. */
-	projectId: uuidSchema,
-	/** The chat it was sent in, which serves it. */
-	chatId: uuidSchema,
-	kind: messageFileKindSchema,
-	name: Schema.String,
-});
-
-/** A file in a project's Files: one a bot wrote, or one on a message (see `isMessageFile`). */
-const foundFileSchema = Schema.Union([foundWrittenFileSchema, foundMessageFileSchema]);
 
 /** The most earlier runs a found run's message counts. */
 export const EARLIER_RUNS_COUNTED = 50;

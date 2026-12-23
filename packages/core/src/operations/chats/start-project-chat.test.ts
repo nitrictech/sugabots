@@ -145,6 +145,7 @@ describe.skipIf(!process.env.DATABASE_URL)("sending a reviewed request to a proj
 		const colleague = await signedIn(colleagueId);
 		const copy = await call(colleague, "files.get", { fileId: copyId });
 		expect(copy).toMatchObject({ title: reviewed.title, version: 1, createdBy: { memberId } });
+		if (copy.kind !== "markdown") throw new Error("Expected a copy of the document");
 		const image = fileImageAt(/\((.+)\)/.exec(copy.content)?.[1] ?? "");
 		expect(image?.fileId).toBe(copyId);
 		await call(colleague, "files.image", { fileId: copyId, imageId: image?.imageId ?? "" });

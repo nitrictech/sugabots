@@ -175,42 +175,31 @@ const listedWrittenFileSchema = Schema.Struct({
 });
 export type ListedWrittenFile = typeof listedWrittenFileSchema.Type;
 
-/** A file on a message: an `attachment` a member sent, or a `bot_attachment` a bot attached to its reply. */
-export const messageFileKindSchema = Schema.Literals(["attachment", "bot_attachment"]);
-export type MessageFileKind = typeof messageFileKindSchema.Type;
-
-/** A file on a message. Its bytes are served at the chat's file address. */
-const listedMessageFileSchema = Schema.Struct({
-	id: uuidSchema,
-	/** The chat it was sent in. */
-	chatId: uuidSchema,
-	/** The message it was sent with, or the reply a bot attached it to. */
-	messageId: uuidSchema,
-	kind: messageFileKindSchema,
+/** The exact upload, kept as version 1 even after conversion to a document or deck. */
+const originalSchema = Schema.Struct({
 	name: Schema.String,
 	contentType: Schema.String,
-	/** In bytes. */
 	size: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
-	/** The member who sent it, or the bot that attached it, by name; `null` once they are gone. */
-	author: Schema.NullOr(Schema.String),
-	createdAt: isoTimestampSchema,
-	/** When it was sent, which never changes after. */
-	updatedAt: isoTimestampSchema,
 });
-export type ListedMessageFile = typeof listedMessageFileSchema.Type;
 
-/** A written file or a message attachment in a project's or a bot's Files. */
-export const listedFileSchema = Schema.Union([listedWrittenFileSchema, listedMessageFileSchema]);
+const listedUploadSchema = Schema.Struct({
+	...listedWrittenFileSchema.fields,
+	kind: Schema.Literal("upload"),
+	original: originalSchema,
+});
+export type ListedUpload = typeof listedUploadSchema.Type;
+
+export const listedFileSchema = Schema.Union([listedWrittenFileSchema, listedUploadSchema]);
 export type ListedFile = typeof listedFileSchema.Type;
 
-/** Whether `file`, as Files lists it or as a search finds it, is one on a message. */
-export function isMessageFile<File extends { readonly kind: string }>(
-	file: File,
-): file is Extract<File, { readonly kind: MessageFileKind }> {
-	return file.kind === "attachment" || file.kind === "bot_attachment";
+export function importKind(name: string): LiveFileKind | undefined {
+	if (/\.pptx$/i.test(name)) return "slides";
+	if (/\.(docx|md|markdown)$/i.test(name)) return "markdown";
+	return undefined;
 }
 
 export const listedFileVersionSchema = Schema.Struct({
+	original: Schema.optionalKey(originalSchema),
 	number: Schema.Int.check(Schema.isGreaterThan(0)),
 	author: fileAuthorSchema,
 	createdAt: isoTimestampSchema,
@@ -228,6 +217,12 @@ export const writtenFileSchema = Schema.Struct({
 	shownVersion: listedFileVersionSchema,
 });
 export type WrittenFile = typeof writtenFileSchema.Type;
+
+export const openedFileSchema = Schema.Union([
+	writtenFileSchema,
+	Schema.Struct({ ...listedUploadSchema.fields, shownVersion: listedFileVersionSchema }),
+]);
+export type OpenedFile = typeof openedFileSchema.Type;
 
 /** The most files one message copies into its project. */
 export const MAX_FILE_COPIES = 5;

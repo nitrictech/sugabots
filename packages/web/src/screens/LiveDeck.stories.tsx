@@ -112,7 +112,6 @@ function DeckEditedLive({
 					as={storyMember}
 					bot={askedBot}
 					onPresent={onPresent}
-					onImport={ignore}
 					presenceSlot={presenceSlot}
 					statusSlot={statusSlot}
 					suggestionsInChat={undefined}

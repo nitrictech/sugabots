@@ -127,8 +127,8 @@ export function ChatMessages({
 	 * chat does between these messages and its activity rows.
 	 */
 	dividers?: boolean;
-	/** Opens a file a reply wrote, from its card. Without it, no cards are drawn. */
-	onOpenFile?: (fileId: string) => void;
+	/** Opens a shared file. Automation results open the version the run produced. Without it, no cards are drawn. */
+	onOpenFile?: (fileId: string, version?: number) => void;
 	/**
 	 * Opens the bot's desktop from its screen, shown live in a reply while the
 	 * reply uses the browser. Without it, no screen is shown.
@@ -432,7 +432,7 @@ function ChatMessage({
 	reacting?: Reacting;
 	/** Where a file attached to it is served. */
 	buildFileUrl: (fileId: string) => string;
-	onOpenFile?: (fileId: string) => void;
+	onOpenFile?: (fileId: string, version?: number) => void;
 	onOpenDesktop?: () => void;
 	fileRequests: FileRequests | undefined;
 	previews: boolean;
@@ -546,11 +546,16 @@ function ChatMessage({
 			parts={message.parts}
 			botName={messageAuthorName(author)}
 			onOpen={onOpenFile}
+			pinned={Boolean(message.automationResultOf)}
 			previews={previews}
 		/>
 	);
 	const fileList = files.length > 0 && (
-		<MessageFiles files={files} fileUrl={sending ? notServedYet : buildFileUrl} />
+		<MessageFiles
+			files={files}
+			fileUrl={sending ? notServedYet : buildFileUrl}
+			onOpen={onOpenFile}
+		/>
 	);
 	// The bot the header names carries no head of its own.
 	const headed = startsGroup && (bot?.deleted || !bot || bot.id !== namedBotId);

@@ -1,9 +1,4 @@
-import {
-	isMessageFile,
-	type ListedFile,
-	type Message,
-	type WrittenFileKind,
-} from "@sugabots/contracts";
+import type { ListedFile, Message, WrittenFileKind } from "@sugabots/contracts";
 import { type ResourceOwner, useNavigateToOwnerPage } from "@/lib/resource-owner.tsx";
 
 /** A member's message asking a bot to change a file: an edit request. */
@@ -38,7 +33,7 @@ export function requestedFileIn(
 ): (fileId: string) => RequestedFile | undefined {
 	return (fileId) => {
 		const file = files?.find((listed) => listed.id === fileId);
-		return file && !isMessageFile(file) ? file : undefined;
+		return file?.kind === "upload" ? undefined : file;
 	};
 }
 

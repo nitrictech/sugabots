@@ -5,6 +5,7 @@ import {
 	type FileImageType,
 	fileImageTypeSchema,
 	imageTypeOf,
+	importKind,
 	isEditedLive,
 	type LiveFileKind,
 	MAX_FILE_IMAGE_BYTES,
@@ -27,11 +28,11 @@ import {
 	fileImageIds,
 } from "@sugabots/contracts/http";
 import type { editImageAttachmentSchema } from "@sugabots/contracts/operations/files";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { Context, Effect, Layer, Schema, Stream } from "effect";
 import { BlobStore } from "../blob-store/blob-store.ts";
 import { query, serviceOperations } from "../database/database.ts";
-import { file } from "../database/schema.ts";
+import { file, fileVersion } from "../database/schema.ts";
 import type { CanChangeFile } from "../proofs/can-change-file.ts";
 import type { CanEditFile } from "../proofs/can-edit-file.ts";
 import type { ReachesFile } from "../proofs/reaches-file.ts";
@@ -108,8 +109,16 @@ export const make = Effect.gen(function* () {
 	const liveFile = (fileId: string) =>
 		Effect.gen(function* () {
 			const [row] = yield* query((db) =>
-				db.select({ kind: file.kind }).from(file).where(eq(file.id, fileId)),
+				db
+					.select({ kind: file.kind, originalName: fileVersion.originalName })
+					.from(file)
+					.innerJoin(fileVersion, and(eq(fileVersion.fileId, file.id), eq(fileVersion.number, 1)))
+					.where(eq(file.id, fileId)),
 			);
+			if (row?.kind === "upload" && row.originalName) {
+				const kind = importKind(row.originalName);
+				if (kind) return { id: fileId, kind };
+			}
 			if (!row || !isEditedLive(row)) return yield* new ResourceHidden({ resource: "file" });
 			return { id: fileId, kind: row.kind };
 		});

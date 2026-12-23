@@ -11,19 +11,15 @@ import {
 	uniqueIndex,
 	uuid,
 } from "drizzle-orm/pg-core";
+import type { BlobStore } from "../blob-store/blob-store.ts";
 import { chat, message, toolCall } from "../chats/sql.ts";
 import { primaryKey, stamp, updatedStamp } from "../database/sql.ts";
 import { bot, project, user } from "../workspaces/sql.ts";
 
 /**
- * A written file belongs to its project and outlives the chat it was made in,
- * if any. A bot's own files belong to its default project.
- *
- * Its content is in `file_version`, in the blob store under `files/<fileId>`
- * (see `files.ts`), which the `file_blob_deletion` trigger queues for deletion
- * with the file. `currentVersion` is the number of the latest version, and a
- * write names the version it started from so a stale write is refused rather
- * than overwriting a newer one.
+ * A file belongs to its project and outlives its originating chat.
+ * Writes name the version they started from to prevent stale overwrites.
+ * Deleting the file queues its folder and any original upload for deletion.
  */
 export const file = pgTable(
 	"file",
@@ -39,11 +35,8 @@ export const file = pgTable(
 		createdInChatId: uuid("created_in_chat_id").references(() => chat.id, {
 			onDelete: "set null",
 		}),
-		/**
-		 * Checked by `writtenFileKindSchema` where files are written rather than
-		 * by the database, so a new kind needs no migration.
-		 */
-		kind: text("kind").$type<WrittenFileKind>().notNull(),
+		/** An upload keeps this kind until an editor saves the next version. */
+		kind: text("kind").$type<WrittenFileKind | "upload">().notNull(),
 		title: text("title").notNull(),
 		titleFollowsContent: boolean("title_follows_content").notNull().default(false),
 		/** Kept unset when the bot goes, so the file survives it. */
@@ -58,9 +51,7 @@ export const file = pgTable(
 		/**
 		 * The outside event that started the run it was made in, if one did,
 		 * which members are told of before its page loads. Kept here, as the
-		 * run may go before the file does. Set from the run's trigger where
-		 * files are written rather than checked by the database, so a new
-		 * outside trigger needs no migration.
+		 * run may go before the file does.
 		 */
 		outsideRun: text("outside_run").$type<NonNullable<WrittenFile["outsideRun"]>>(),
 		createdAt: stamp("created_at"),
@@ -75,8 +66,8 @@ export const file = pgTable(
 export type FileRow = typeof file.$inferSelect;
 
 /**
- * One version of a written file, numbered from 1. Its content is in the blob
- * store under `files/<fileId>/versions/<id>` (see `files.ts`).
+ * One saved state, numbered from 1. Original bytes stay at their upload key.
+ * Edits live under `files/<fileId>/versions/<id>` (see `files.ts`).
  */
 export const fileVersion = pgTable(
 	"file_version",
@@ -86,6 +77,8 @@ export const fileVersion = pgTable(
 			.notNull()
 			.references(() => file.id, { onDelete: "cascade" }),
 		number: integer("number").notNull(),
+		originalKey: text("original_key").$type<BlobStore.Key>(),
+		originalName: text("original_name"),
 		contentType: text("content_type").notNull(),
 		/** In bytes. */
 		size: integer("size").notNull(),
@@ -93,7 +86,14 @@ export const fileVersion = pgTable(
 		authorMemberId: uuid("author_member_id").references(() => user.id, { onDelete: "set null" }),
 		createdAt: stamp("created_at"),
 	},
-	(table) => [uniqueIndex("file_version_number_idx").on(table.fileId, table.number)],
+	(table) => [
+		uniqueIndex("file_version_number_idx").on(table.fileId, table.number),
+		check(
+			"file_version_original_valid",
+			sql`(${table.originalKey} is null and ${table.originalName} is null)
+				or (${table.number} = 1 and ${table.originalKey} is not null and ${table.originalName} is not null)`,
+		),
+	],
 );
 
 export type FileVersionRow = typeof fileVersion.$inferSelect;
@@ -130,8 +130,8 @@ export const fileLiveState = pgTable("file_live_state", {
 export type ChatFileKind = "attachment" | "bot_attachment";
 
 /**
- * A file attached to a message. Project uploads keep their original blob key
- * after the message gives them a chat.
+ * An unsent upload or the link from a message to a file. Sending an attachment
+ * creates the file and its original version in the same transaction.
  */
 export const chatFile = pgTable(
 	"chat_file",
@@ -200,7 +200,7 @@ export const unsentAttachment = sql`(${chatFile.kind} = 'attachment' and ${chatF
  * One too large to keep keeps only its start. Its row goes with its call, as
  * when the reply that made the call starts again or the bot stays silent, and
  * the `tool_call_long_result_blob_deletion` trigger then queues its blob for
- * deletion, or leaves it to the chat's folder when the chat goes too.
+ * deletion even when the chat goes too.
  */
 export const toolCallLongResult = pgTable(
 	"tool_call_long_result",

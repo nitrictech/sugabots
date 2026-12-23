@@ -22,9 +22,9 @@ import { defaultFrameOf } from "@sugabots/contracts/slide-layouts";
 import { TEXT_STYLE } from "@sugabots/contracts/slide-text-style";
 import { changedPath, type SvgPath, svgPathIn } from "@sugabots/contracts/svg-path";
 import { isApiFailure } from "@sugabots/sdk";
-import type { Editor } from "@tiptap/core";
+
 import { Fragment, type Mark, type Node, type Schema } from "@tiptap/pm/model";
-import { TextSelection } from "@tiptap/pm/state";
+
 import type JSZip from "jszip";
 import type {
 	Element as ElementOnSlide,
@@ -33,13 +33,7 @@ import type {
 	TableCell,
 	Table as TableInFile,
 } from "pptxtojson";
-import {
-	ImageNotKept,
-	type KeepableImage,
-	type KeepImage,
-	keepableImage,
-	requireEditing,
-} from "./file-import.ts";
+import { ImageNotKept, type KeepableImage, type KeepImage, keepableImage } from "./file-import.ts";
 import { nodeOf } from "./schema-nodes.ts";
 
 /** What an import of a PowerPoint file left out. */
@@ -67,34 +61,6 @@ export const MAX_IMPORTED_SLIDES = 200;
 
 /** The most boxes a deck takes from one of a file's slides, the topmost. */
 export const MAX_IMPORTED_BOXES = 200;
-
-/**
- * Replaces the deck with the PowerPoint slides in one change. In Suggesting
- * mode the whole import is one suggestion from the member using the editor.
- * A failed import leaves the deck intact.
- */
-export async function importPowerPointFile(
-	editor: Editor,
-	file: File,
-	keepImage: KeepImage,
-	signal: AbortSignal,
-): Promise<PowerPointImported> {
-	const { deck, ...imported } = await deckFromPowerPoint(
-		await file.arrayBuffer(),
-		editor.schema,
-		(image) => {
-			requireEditing(editor, signal);
-			return keepImage(image);
-		},
-	);
-	requireEditing(editor, signal);
-	const { state } = editor;
-	const replacing = state.tr.replaceWith(0, state.doc.content.size, deck.content);
-	editor.view.dispatch(
-		replacing.setMeta("uiEvent", "import").setSelection(TextSelection.atStart(replacing.doc)),
-	);
-	return imported;
-}
 
 /**
  * A PowerPoint file's slides as a deck of `schema`, a slide for each of the

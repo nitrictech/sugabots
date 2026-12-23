@@ -1,8 +1,8 @@
 import { MAX_ATTACHMENTS_PER_MESSAGE } from "@sugabots/contracts";
-import { and, eq, isNull, like } from "drizzle-orm";
+import { eq, like } from "drizzle-orm";
 import { ConfigProvider, Duration, Effect, Layer, Stream } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { askerColumns } from "../authentication/turn-facts.ts";
+import { seedMessage, seedTurn } from "../authentication/seed.test-support.ts";
 import { BlobStore } from "../blob-store/blob-store.ts";
 import { BlobDeletions } from "../blob-store/deletions.ts";
 import { anAutomationAdmin } from "../chats/automations/testing.ts";
@@ -11,11 +11,11 @@ import { transaction } from "../database/database.ts";
 import {
 	blob,
 	blobDeletion,
-	bot,
 	chat,
 	chatFile,
+	file,
+	fileVersion,
 	message,
-	project,
 	toolCall,
 	toolCallLongResult,
 	turn,
@@ -59,48 +59,24 @@ describe.skipIf(!process.env.DATABASE_URL)("chat files, against Postgres", () =>
 
 	/** A finished call to a tool in a turn of `botId`'s in `chatId`. */
 	async function aToolCall(chatId: string, botId: string) {
-		return onDatabase((db) =>
-			Effect.gen(function* () {
-				const [reply] = yield* db
-					.insert(message)
-					.values({
-						chatId,
-						authorBotId: botId,
-						status: "complete",
-						parts: [],
-						content: "",
-					})
-					.returning({ id: message.id });
-				if (!reply) throw new Error("Could not create message");
-				const [ran] = yield* db
-					.insert(turn)
-					.values({
-						chatId,
-						botId,
-						triggerMessageId: reply.id,
-						status: "done",
-						model: "test/model",
-						startedAt: new Date(),
-						...askerColumns({ chatId: chatId, botId: botId, triggerMessageId: reply.id }),
-					})
-					.returning({ id: turn.id });
-				if (!ran) throw new Error("Could not create turn");
-				const [call] = yield* db
-					.insert(toolCall)
-					.values({
-						chatId,
-						messageId: reply.id,
-						turnId: ran.id,
-						tool: "web_fetch",
-						status: "completed",
-						input: {},
-						atOffset: 0,
-					})
-					.returning({ id: toolCall.id });
-				if (!call) throw new Error("Could not create tool call");
-				return call.id;
-			}),
+		const messageId = await seedMessage(chatId, { bot: botId });
+		const turnId = await seedTurn(chatId, botId, messageId, { status: "done" });
+		const [call] = await onDatabase((db) =>
+			db
+				.insert(toolCall)
+				.values({
+					chatId,
+					messageId,
+					turnId,
+					tool: "web_fetch",
+					status: "completed",
+					input: {},
+					atOffset: 0,
+				})
+				.returning({ id: toolCall.id }),
 		);
+		if (!call) throw new Error("Could not create tool call");
+		return call.id;
 	}
 
 	const text = (value: string): BlobStore.Content => ({
@@ -196,29 +172,11 @@ describe.skipIf(!process.env.DATABASE_URL)("chat files, against Postgres", () =>
 		).toEqual([]);
 	});
 
-	/** A message from `memberId` in `chatId`, that files can be attached to. */
-	async function aMessage(chatId: string, memberId: string) {
-		const [sent] = await onDatabase((db) =>
-			db
-				.insert(message)
-				.values({
-					chatId,
-					authorMemberId: memberId,
-					status: "complete",
-					parts: [],
-					content: "",
-				})
-				.returning({ id: message.id }),
-		);
-		if (!sent) throw new Error("Could not create message");
-		return sent.id;
-	}
-
 	/** Sends `fileIds`, uploaded by `memberId`, in a new message of theirs. */
 	const send = async (chatId: string, memberId: string, fileIds: string[]) =>
 		files.attach({
 			chatId,
-			messageId: await aMessage(chatId, memberId),
+			messageId: await seedMessage(chatId, { member: memberId }),
 			uploaderId: memberId,
 			fileIds,
 		});
@@ -532,7 +490,7 @@ describe.skipIf(!process.env.DATABASE_URL)("chat files, against Postgres", () =>
 		expect(await queued()).toEqual([]);
 	});
 
-	it("expires abandoned uploads and keeps sent blobs until their chat goes", async () => {
+	it("expires abandoned drafts and keeps the sent original until the file itself goes", async () => {
 		const { chatId, projectId, memberId } = await aChat();
 		const upload = (name: string) =>
 			files.upload({
@@ -543,78 +501,54 @@ describe.skipIf(!process.env.DATABASE_URL)("chat files, against Postgres", () =>
 				maxUnsent: 20,
 				content: text(name),
 			});
-		const kept = await upload("kept.txt");
+		const sent = await upload("kept.txt");
 		const abandoned = await upload("abandoned.txt");
-		const discarded = await upload("discarded.txt");
-		await expect(files.read({ chatId, fileId: kept.id })).rejects.toBeInstanceOf(
-			ChatFileStore.FileNotFound,
-		);
-		await files.attach({
-			chatId,
-			messageId: await aMessage(chatId, memberId),
-			uploaderId: memberId,
-			fileIds: [kept.id],
-		});
-		const keys = () => blobKeysUnder(BlobStore.key("attachments"));
-		const keyOf = ({ id }: { id: string }) => BlobStore.key("attachments", id);
-		await files.removeUnsentAttachment({
-			projectId,
-			uploaderId: memberId,
-			fileId: discarded.id,
-		});
-		await deleteQueuedBlobsUnder(keyOf(discarded));
-		expect(await keys()).not.toContain(keyOf(discarded));
-		expect(await keys()).toContain(keyOf(abandoned));
-		await files.removeUnsentAttachments(Duration.zero);
-		await deleteQueuedBlobsUnder(keyOf(abandoned));
-		expect(await keys()).not.toContain(keyOf(abandoned));
-		expect(await keys()).toContain(keyOf(kept));
-		await onDatabase((db) => db.delete(chat).where(eq(chat.id, chatId)));
-		await deleteQueuedBlobsUnder(keyOf(kept));
-		expect(await keys()).not.toContain(keyOf(kept));
-	});
-
-	it("removes uploads left unsent, with their blobs, and nothing else", async () => {
-		const { chatId, projectId, memberId, botId } = await aChat();
-		const upload = (name: string) =>
-			files.upload({
-				projectId,
-				uploaderId: memberId,
-				name,
-				maxSize: 1024,
-				maxUnsent: 20,
-				content: text(name),
-			});
-		await upload("abandoned.txt");
-		const sent = await upload("sent.txt");
 		await send(chatId, memberId, [sent.id]);
-		const result = await files.write({
-			chatId,
-			toolCallId: await aToolCall(chatId, botId),
-			content: text("a tool's result"),
-		});
-		const blobsUnder = () => blobKeysUnder(BlobStore.key("chats", chatId));
-
+		const saved = () =>
+			onDatabase((db) =>
+				db
+					.select({
+						id: file.id,
+						chat: file.createdInChatId,
+						name: fileVersion.originalName,
+						key: fileVersion.originalKey,
+					})
+					.from(file)
+					.innerJoin(fileVersion, eq(fileVersion.fileId, file.id))
+					.where(eq(file.projectId, projectId)),
+			);
+		const original = { id: sent.id, name: sent.name, key: ChatFileStore.uploadKey(sent.id) };
+		expect(await saved()).toEqual([{ ...original, chat: chatId }]);
+		const uploads = BlobStore.key("attachments");
 		await files.removeUnsentAttachments(Duration.zero);
+		await deleteQueuedBlobsUnder(uploads);
+		expect(await blobKeysUnder(uploads)).not.toContain(ChatFileStore.uploadKey(abandoned.id));
 
-		const left = await onDatabase((db) =>
-			db
-				.select({ id: chatFile.id })
-				.from(chatFile)
-				.where(eq(chatFile.uploadProjectId, projectId))
-				.unionAll(
-					db
-						.select({ id: toolCallLongResult.id })
-						.from(toolCallLongResult)
-						.where(eq(toolCallLongResult.chatId, chatId)),
-				),
-		);
-		expect(left.map(({ id }) => id).sort()).toEqual([sent.id, result.id].sort());
-		expect(await blobsUnder()).toEqual([BlobStore.key("chats", chatId, "files", result.id)]);
-		expect(await blobKeysUnder(BlobStore.key("attachments"))).toContain(
-			BlobStore.key("attachments", sent.id),
-		);
+		await onDatabase((db) => db.delete(chat).where(eq(chat.id, chatId)));
+		await deleteQueuedBlobsUnder(uploads);
+		expect(await saved()).toEqual([{ ...original, chat: null }]);
+		expect(await blobKeysUnder(uploads)).toContain(original.key);
+
+		await onDatabase((db) => db.delete(file).where(eq(file.id, sent.id)));
+		await deleteQueuedBlobsUnder(uploads);
+		expect(await blobKeysUnder(uploads)).not.toContain(original.key);
 	});
+
+	const attachReport = (chatId: string, messageId: string, name: string) =>
+		runOnPostgres(
+			Effect.flatMap(ChatFileStore.Service, (service) =>
+				service.withReplyFile(
+					{
+						chatId,
+						messageId,
+						name,
+						contentType: "text/csv",
+						content: new TextEncoder().encode(name),
+					},
+					service.attachToReply,
+				),
+			).pipe(Effect.provide(ChatFileStore.layer.pipe(Layer.orDie))),
+		);
 
 	it("attaches a bot's files to its reply in order, up to what a message carries, and removes them when it starts again", async () => {
 		const { chatId, botId } = await aChat();
@@ -631,21 +565,7 @@ describe.skipIf(!process.env.DATABASE_URL)("chat files, against Postgres", () =>
 				.returning({ id: message.id }),
 		);
 		if (!reply) throw new Error("Could not create reply");
-		const attach = (name: string) =>
-			runOnPostgres(
-				Effect.flatMap(ChatFileStore.Service, (service) =>
-					service.withReplyFile(
-						{
-							chatId,
-							messageId: reply.id,
-							name,
-							contentType: "text/csv",
-							content: new TextEncoder().encode(name),
-						},
-						service.attachToReply,
-					),
-				).pipe(Effect.provide(ChatFileStore.layer.pipe(Layer.orDie))),
-			);
+		const attach = (name: string) => attachReport(chatId, reply.id, name);
 
 		const first = await attach("first.csv");
 		const second = await attach("second.csv");
@@ -661,9 +581,15 @@ describe.skipIf(!process.env.DATABASE_URL)("chat files, against Postgres", () =>
 			ChatFileStore.TooManyReplyFiles,
 		);
 
+		await onDatabase((db) => db.delete(file).where(eq(file.id, first.id)));
+		const replacement = await attach("replacement.csv");
+		const remaining = await files.replyAttachments(reply.id);
+		expect(remaining).not.toContainEqual(first);
+		expect(remaining.at(-1)).toEqual(replacement);
+
 		await files.removeReplyAttachments({ chatId, messageId: reply.id });
 		expect(await files.replyAttachments(reply.id)).toEqual([]);
-		await expect(files.read({ chatId, fileId: first.id })).rejects.toBeInstanceOf(
+		await expect(files.read({ chatId, fileId: second.id })).rejects.toBeInstanceOf(
 			ChatFileStore.FileNotFound,
 		);
 	});
@@ -685,45 +611,30 @@ describe.skipIf(!process.env.DATABASE_URL)("chat files, against Postgres", () =>
 		expect(await blobKeysUnder(folder)).toEqual([BlobStore.key("chats", chatId, "files", kept.id)]);
 	});
 
-	it("deletes a chat's blobs once a cascade has deleted the chat, queuing only its folder", async () => {
+	it("deleting a chat removes raw results but keeps the report that shares their folder", async () => {
 		const { chatId, botId } = await aChat();
-		const written = await files.write({
+		const report = await attachReport(
+			chatId,
+			await seedMessage(chatId, { bot: botId }),
+			"report.csv",
+		);
+		const result = await files.write({
 			chatId,
 			toolCallId: await aToolCall(chatId, botId),
-			content: text("kept until the bot goes"),
+			content: text("raw result"),
 		});
 		const folder = BlobStore.key("chats", chatId);
-		const blobsUnder = () => blobKeysUnder(folder);
-
-		// It leads a project members made, which goes first, as the bot can't be deleted while it leads one.
-		await onDatabase((db) =>
-			db.delete(project).where(and(eq(project.leadBotId, botId), isNull(project.defaultOfBotId))),
-		);
-		await onDatabase((db) => db.delete(bot).where(eq(bot.id, botId)));
-
-		expect(
-			await onDatabase((db) =>
-				db.select().from(toolCallLongResult).where(eq(toolCallLongResult.id, written.id)),
-			),
-		).toEqual([]);
-		expect(
-			await onDatabase((db) =>
-				db
-					.select({ prefix: blobDeletion.prefix })
-					.from(blobDeletion)
-					.where(like(blobDeletion.prefix, `${folder}%`)),
-			),
-		).toEqual([{ prefix: folder }]);
-		expect(await blobsUnder()).toHaveLength(1);
-
+		await onDatabase((db) => db.delete(chat).where(eq(chat.id, chatId)));
 		await deleteQueuedBlobsUnder(folder);
-
-		expect(await blobsUnder()).toEqual([]);
+		expect(await blobKeysUnder(folder)).toEqual([ChatFileStore.fileKey(chatId, report.id)]);
 		expect(
 			await onDatabase((db) =>
-				db.select().from(blobDeletion).where(eq(blobDeletion.prefix, folder)),
+				db.select().from(toolCallLongResult).where(eq(toolCallLongResult.id, result.id)),
 			),
 		).toEqual([]);
+		await onDatabase((db) => db.delete(file).where(eq(file.id, report.id)));
+		await deleteQueuedBlobsUnder(folder);
+		expect(await blobKeysUnder(folder)).toEqual([]);
 	});
 });
 

@@ -27,6 +27,7 @@ import {
 import { FileRow } from "@/ui/primitives/file-row.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { IconTile } from "@/ui/primitives/icon-tile.tsx";
+import { Row } from "@/ui/primitives/layout.tsx";
 import { MiddleTruncated } from "@/ui/primitives/middle-truncated.tsx";
 import { SpacedText } from "@/ui/primitives/spaced-text.tsx";
 
@@ -39,14 +40,17 @@ export type FileUrlOf = (fileId: string) => string | undefined;
 /**
  * The files on a message, a member's or a bot's reply, under its words: its
  * images as pictures, each opening full size over the chat, then every other
- * file as a chip to download. A file not served yet shows without a link.
+ * file as a chip to open or download. A file not served yet shows without a link.
  */
 export function MessageFiles({
 	files,
 	fileUrl,
+	onOpen,
 }: {
 	files: readonly FilePart[];
 	fileUrl: FileUrlOf;
+	/** Open the latest version beside the chat. */
+	onOpen?: (fileId: string) => void;
 }) {
 	const images = files.filter((file) => classifyFilePart(file) === "image");
 	const others = files.filter((file) => classifyFilePart(file) !== "image");
@@ -57,7 +61,7 @@ export function MessageFiles({
 				<ul className="m-0 flex w-full list-none flex-col gap-1.5 p-0 sm:flex-row sm:flex-wrap">
 					{others.map((file) => (
 						<li key={file.id} className="w-full sm:w-72">
-							<FileChip file={file} url={fileUrl(file.id)} />
+							<FileChip file={file} url={fileUrl(file.id)} onOpen={onOpen} />
 						</li>
 					))}
 				</ul>
@@ -311,7 +315,15 @@ function DownloadButton({
 }
 
 /** A file that isn't a picture: its kind, name and size, and a way to download it once it can be. */
-function FileChip({ file, url }: { file: FilePart; url: string | undefined }) {
+function FileChip({
+	file,
+	url,
+	onOpen,
+}: {
+	file: FilePart;
+	url: string | undefined;
+	onOpen?: (fileId: string) => void;
+}) {
 	const extension = parseExtension(file.name).toUpperCase();
 	return (
 		<FileRow
@@ -324,7 +336,18 @@ function FileChip({ file, url }: { file: FilePart; url: string | undefined }) {
 			}
 			title={<MiddleTruncated text={file.name} />}
 			subtitle={<SpacedText parts={[extension, fileSizeLabel(file.size)]} />}
-			trailing={url && <DownloadButton file={file} url={url} />}
+			trailing={
+				url && (
+					<Row gap={1}>
+						<DownloadButton file={file} url={url} />
+						{onOpen && (
+							<IconButton label={`Open ${file.name}`} onClick={() => onOpen(file.id)}>
+								<ChevronRight aria-hidden />
+							</IconButton>
+						)}
+					</Row>
+				)
+			}
 		/>
 	);
 }

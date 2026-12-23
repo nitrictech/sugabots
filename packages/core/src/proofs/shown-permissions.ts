@@ -14,7 +14,7 @@ import type {
 import { type Actor, type BotFacts, managesBot } from "../authorization/permissions.ts";
 import { mayJoin } from "./can-join-project.ts";
 import { takesOverDesktop } from "./can-use-computer.ts";
-import { memberManagingChats } from "./chat-permissions.ts";
+
 import {
 	type MemberPlace,
 	memberReaches,
@@ -116,7 +116,7 @@ function resourcePermissionsShown(place: MemberPlace, project: ProjectAccess): R
 		editFiles: mayChange,
 		resolveChats: mayChange,
 		openSettings: reaches || restricts,
-		deleteFiles: decides(memberManagingChats),
+		deleteFiles: mayChange,
 		manageConnectors: manages,
 		manageComputer: manages,
 		useDesktop: reaches && takesOverDesktop(place, project),

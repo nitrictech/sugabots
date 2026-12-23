@@ -1,10 +1,5 @@
 import { FileType, Presentation, Printer } from "@nitric/suga-icons";
-import {
-	isMessageFile,
-	type ListedFile,
-	type LiveFileKind,
-	type WrittenFile,
-} from "@sugabots/contracts";
+import type { ListedFile, LiveFileKind, WrittenFile } from "@sugabots/contracts";
 import { readFileNameChanged, suggestionsFromAttributes } from "@sugabots/contracts/live-document";
 import { textWithoutSuggestions, withoutSuggestions } from "@sugabots/contracts/live-document-text";
 import { presentedDeckOf } from "@sugabots/contracts/live-slides";
@@ -12,12 +7,9 @@ import { useQueryClient } from "@tanstack/react-query";
 import {
 	type ComponentProps,
 	type ComponentType,
-	useCallback,
 	useEffect,
-	useEffectEvent,
 	useLayoutEffect,
 	useMemo,
-	useState,
 } from "react";
 import type { Doc } from "yjs";
 import { failureMessage } from "@/lib/failure.ts";
@@ -29,7 +21,6 @@ import {
 	fileKey,
 	filesKey,
 } from "@/lib/files.ts";
-import { takeFileImport } from "@/lib/pending-file-import.ts";
 import { SuggestionAuthor, useWorkspaceSuggestionAuthors } from "@/lib/suggestion-author.ts";
 import { useToastActions } from "@/ui/primitives/toast.tsx";
 import type { SuggestionsInChat } from "./FileChatSuggestions.tsx";
@@ -39,7 +30,6 @@ import { LiveDeck } from "./LiveDeck.tsx";
 import { LiveDocument } from "./LiveDocument.tsx";
 import {
 	type Editing,
-	type FileImport,
 	type JoinedDocument,
 	type LiveFile,
 	type Present,
@@ -113,9 +103,7 @@ export function LiveFileJoin({
 				(cached) => cached && { ...cached, title },
 			);
 			queries.setQueryData<readonly ListedFile[]>(filesKey(projectId), (files) =>
-				files?.map((listed) =>
-					listed.id === file.id && !isMessageFile(listed) ? { ...listed, title } : listed,
-				),
+				files?.map((listed) => (listed.id === file.id ? { ...listed, title } : listed)),
 			);
 		};
 		provider.on("stateless", refreshName);
@@ -154,7 +142,6 @@ export function LiveFileEditor({
 	suggestionsInChat,
 	onPresent,
 	onExportsChange,
-	onImportRefused,
 }: {
 	joined: JoinedDocument;
 	file: EditedFile;
@@ -165,33 +152,10 @@ export function LiveFileEditor({
 	suggestionsInChat: SuggestionsInChat | undefined;
 	onPresent: (present: Present | undefined) => void;
 	onExportsChange: (exports: LiveFileExports | undefined) => void;
-	/** Takes away a file made for an import it refused. */
-	onImportRefused: (() => void) | undefined;
 }) {
 	const authorOf = useWorkspaceSuggestionAuthors();
 	const { add, close } = useToastActions();
 	useEffect(() => () => close(fileSizeToastId(file.id)), [close, file.id]);
-	// A function kept in state is set with one that returns it, or React would call it.
-	const [importFile, setImportFile] = useState<FileImport>();
-	const onImport = useCallback(
-		(importer: FileImport | undefined) => setImportFile(() => importer),
-		[],
-	);
-	// The file was made for this import, so one that refused it is deleted, which goes back to the
-	// files, where the import's notice says why.
-	const deleteRefusedFile = useEffectEvent(() => onImportRefused?.());
-	useEffect(() => {
-		if (!importFile) return;
-		const source = takeFileImport(file.id);
-		if (!source) return;
-		let left = false;
-		void importFile(source).then((outcome) => {
-			if (outcome === "refused" && !left) deleteRefusedFile();
-		});
-		return () => {
-			left = true;
-		};
-	}, [file.id, importFile]);
 	const exports = useMemo(() => liveFileExports(joined, file, add), [joined, file, add]);
 	useLayoutEffect(() => onExportsChange(exports), [exports, onExportsChange]);
 	useLayoutEffect(() => () => onExportsChange(undefined), [onExportsChange]);
@@ -204,7 +168,6 @@ export function LiveFileEditor({
 				title={file.title}
 				as={as}
 				bot={bot}
-				onImport={onImport}
 				onPresent={onPresent}
 				presenceSlot={presenceSlot}
 				statusSlot={statusSlot}

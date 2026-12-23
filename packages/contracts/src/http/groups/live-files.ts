@@ -44,6 +44,11 @@ export class LiveFilesApi extends HttpApiGroup.make("liveFiles")
 			success: HttpApiSchema.StreamUint8Array(),
 			error: [NotFound, Forbidden],
 		}).annotate(ServedOperation, "files.image"),
+		HttpApiEndpoint.get("original", "/files/:fileId/original", {
+			params: aLiveFile,
+			success: HttpApiSchema.StreamUint8Array(),
+			error: [NotFound, Forbidden],
+		}).annotate(ServedOperation, "files.original"),
 		/** A markdown file as a Word file, to save, named after its title. */
 		HttpApiEndpoint.get("downloadWord", "/files/:fileId/word", {
 			params: aLiveFile,

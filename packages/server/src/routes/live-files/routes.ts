@@ -42,6 +42,9 @@ export const liveFileRoutes = HttpApiBuilder.group(ServerApi, "liveFiles", (hand
 					answerAsHttp,
 				),
 			)
+			.handle("original", ({ params }) =>
+				callOperation("files.original", params).pipe(Effect.map(offered), answerAsHttp),
+			)
 			.handle("downloadWord", ({ params }) =>
 				callOperation("files.downloadWord", { fileId: params.fileId }).pipe(
 					Effect.map(offered),

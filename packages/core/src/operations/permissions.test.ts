@@ -163,6 +163,13 @@ const memberInJ = allowing(
 	["admin", "editor", "viewer"],
 );
 
+/** Signed-in members with project editing permission, regardless of file format. */
+const editsFilesInJ = {
+	...memberInJ,
+	...outsideJ,
+	viewer: "ActionForbidden",
+} as const satisfies Rule;
+
 /** Changing J's chats: whoever reaches J but viewers, within a turn's bounds. */
 const changesJsChats = { ...readsJ, viewer: "ActionForbidden" } as const satisfies Rule;
 
@@ -681,9 +688,19 @@ const rows: {
 		input: (fixture) => ({ ...inJ(fixture), kind: "markdown" }),
 		outcomes: { ...memberInJ, viewer: "ActionForbidden" },
 	},
+	"files.remove": {
+		input: freshPage,
+		outcomes: editsFilesInJ,
+	},
+	"files.original": {
+		testedIn: "chats/chats.test.ts exercises original downloads across projects.",
+	},
+	"files.importUpload": {
+		testedIn: "chats/chats.test.ts exercises editing and rejected imports.",
+	},
 	"files.rename": {
 		input: async (fixture) => ({ ...(await fresh.writtenFile(fixture)), title: "Project plan" }),
-		outcomes: { ...memberInJ, ...outsideJ, viewer: "ActionForbidden" },
+		outcomes: editsFilesInJ,
 	},
 	"automations.list": { input: inJ, outcomes: readsJ },
 	"automations.projectRuns": {
@@ -789,7 +806,7 @@ const rows: {
 			type: "image/png",
 			content: Stream.make(PNG_SIGNATURE),
 		}),
-		outcomes: { ...memberInJ, ...outsideJ, viewer: "ActionForbidden" },
+		outcomes: editsFilesInJ,
 	},
 	"chats.react": {
 		input: async (fixture) => ({
@@ -924,7 +941,6 @@ const rows: {
 		input: async (fixture) => ({ ...(await freshChat(fixture)), name: "Launch notes" }),
 		outcomes: managesJ,
 	},
-	"files.remove": { input: freshPage, outcomes: managesJ },
 	"automations.remove": { input: fresh.automation, outcomes: managesJ },
 	"automations.addTrigger": {
 		input: async (fixture) => ({

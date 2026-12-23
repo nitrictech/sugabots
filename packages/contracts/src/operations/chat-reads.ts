@@ -22,7 +22,7 @@ import {
 	BotCannotReach,
 	ResourceHidden,
 } from "../errors/proofs.ts";
-import { listedFileSchema, listedFileVersionSchema, writtenFileSchema } from "../files.ts";
+import { listedFileSchema, listedFileVersionSchema, openedFileSchema } from "../files.ts";
 import { chatContextSchema, chatDetailsSchema, chatHistoryQuerySchema } from "../messages.ts";
 import { isoTimestampSchema } from "../timestamps.ts";
 import { uuidOrStringSchema, uuidSchema } from "../uuid.ts";
@@ -44,7 +44,7 @@ const aWorkspace = Schema.Struct({ workspace: workspaceIdOrSlugSchema });
 /** A file a bot wrote, by its id. */
 const aWrittenFile = Schema.Struct({ fileId: uuidSchema });
 
-/** One version of a file a bot wrote: numbered from 1, the first. */
+/** One version of a project file: numbered from 1, the first. */
 const aVersion = Schema.Struct({
 	fileId: uuidSchema,
 	version: Schema.Int.check(Schema.isGreaterThan(0)),
@@ -346,16 +346,16 @@ export const chatReadsContracts = {
 		botLoop: readByFileTools,
 	}),
 	"files.get": OperationContract.make("files.get", {
-		description: "A file a bot wrote, at its current version.",
+		description: "A project file at its current version.",
 		input: aWrittenFile,
-		output: writtenFileSchema,
+		output: openedFileSchema,
 		errors: reachRefusals,
 		changes: false,
 		http: { kind: "offered", method: "GET", path: "/files/:fileId" },
 		botLoop: readByFileTools,
 	}),
 	"files.versions": OperationContract.make("files.versions", {
-		description: "The versions of a file a bot wrote, newest first.",
+		description: "The versions of a project file, newest first.",
 		input: aWrittenFile,
 		output: Schema.Array(listedFileVersionSchema),
 		errors: reachRefusals,
@@ -364,9 +364,9 @@ export const chatReadsContracts = {
 		botLoop: readByFileTools,
 	}),
 	"files.getVersion": OperationContract.make("files.getVersion", {
-		description: "One version of a file a bot wrote.",
+		description: "One version of a project file.",
 		input: aVersion,
-		output: writtenFileSchema,
+		output: openedFileSchema,
 		errors: reachRefusals,
 		changes: false,
 		http: { kind: "offered", method: "GET", path: "/files/:fileId/versions/:version" },

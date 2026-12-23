@@ -136,7 +136,7 @@ describe.skipIf(!process.env.DATABASE_URL)("written file tools, against Postgres
 			expect(toolResultFor(requests[2], "requested")).toMatchObject({
 				value: { status: "suggested" },
 			});
-			expect((await chatsAs(adminId).files.getVersion(id, 2)).content).toBe("Saturday");
+			expect(await chatsAs(adminId).files.getVersion(id, 2)).toMatchObject({ content: "Saturday" });
 			expect((await storedEditRequest(id, requestId))?.answered).toBe(true);
 		});
 
@@ -312,7 +312,9 @@ describe.skipIf(!process.env.DATABASE_URL)("written file tools, against Postgres
 				output: { status: "written", fileId: report.id, version: 1 },
 			},
 		]);
-		expect((await chatsAs(adminId).files.getVersion(report.id, 1)).content).toBe("# Weekly report");
+		expect(await chatsAs(adminId).files.getVersion(report.id, 1)).toMatchObject({
+			content: "# Weekly report",
+		});
 	});
 
 	it.each(["github", "webhook"] as const)(
@@ -383,7 +385,9 @@ describe.skipIf(!process.env.DATABASE_URL)("written file tools, against Postgres
 					output: { fileId: report.id, version: 2 },
 				},
 			]);
-			expect((await chatsAs(adminId).files.getVersion(report.id, 2)).content).toBe("# Final");
+			expect(await chatsAs(adminId).files.getVersion(report.id, 2)).toMatchObject({
+				content: "# Final",
+			});
 		},
 	);
 
@@ -746,7 +750,7 @@ describe.skipIf(!process.env.DATABASE_URL)("written file tools, against Postgres
 		);
 		const files = chatsAs(adminId).files;
 		expect((await files.versions(made.id)).map(({ number }) => number)).toEqual([3, 2, 1]);
-		expect((await files.getVersion(made.id, 2)).content).toBe("# Two");
+		expect(await files.getVersion(made.id, 2)).toMatchObject({ content: "# Two" });
 		expect(JSON.stringify(requests[3]?.continuationMessages)).toContain("# Three");
 	}, 15_000);
 

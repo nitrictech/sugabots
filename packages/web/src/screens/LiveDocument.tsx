@@ -10,26 +10,16 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { keepFileImage } from "@/lib/files.ts";
 import {
 	type PendingSuggestion,
 	pendingSuggestions,
 	settlingSuggestion,
 } from "@/lib/suggestions.ts";
-import { importWordFile } from "@/lib/word-import.ts";
 import { Surface } from "@/ui/primitives/surface.tsx";
 import { FileChatSuggestions } from "./FileChatSuggestions.tsx";
 import { Outline } from "./LiveDocumentOutline.tsx";
 import { LiveDocumentText } from "./live-document-text.tsx";
-import {
-	EditorBar,
-	type ImportedFileKind,
-	imagesLeftOutInWords,
-	type LiveEditing,
-	useFileImport,
-	useLiveEditor,
-	useOthers,
-} from "./live-editor.tsx";
+import { EditorBar, type LiveEditing, useLiveEditor, useOthers } from "./live-editor.tsx";
 import { OutOfDateNotice } from "./live-editor-notices.tsx";
 import {
 	type Asking,
@@ -56,13 +46,11 @@ function LiveEditor({
 	title,
 	as,
 	bot,
-	onImport,
 	presenceSlot,
 	statusSlot,
 	suggestionsInChat,
 	onEditTooLarge,
 }: LiveEditing) {
-	const fileId = joined.file.id;
 	const { editor, slashKeys, outOfDate } = useLiveEditor({
 		joined,
 		title,
@@ -81,28 +69,6 @@ function LiveEditor({
 	const suggestions = useSuggestions(editor, page, text);
 	const settle = (suggestionId: string, how: "accept" | "reject") =>
 		editor && settlingSuggestion(suggestionId, how)(editor.state, editor.view.dispatch);
-	const importWord = useCallback(
-		async (editing: Editor, file: File, signal: AbortSignal) => {
-			const { imagesLeftOut } = await importWordFile(
-				editing,
-				file,
-				(image) => keepFileImage(fileId, image),
-				signal,
-			);
-			return imagesLeftOut > 0
-				? imagesLeftOutInWords(imagesLeftOut, WORD_FILE, "document")
-				: undefined;
-		},
-		[fileId],
-	);
-	useFileImport({
-		editor,
-		joined,
-		outOfDate,
-		onImport,
-		importFile: importWord,
-		kind: WORD_FILE,
-	});
 	if (!editor) return null;
 	/** Scrolls the page to where `suggestion` starts, a third of the way down it. */
 	const showSuggestion = ({ from }: PendingSuggestion) => {
@@ -297,5 +263,3 @@ const EmptyHints = Placeholder.configure({
 		return hasAnchor || editor.isEmpty ? "Write something, or press / for blocks" : "";
 	},
 });
-
-const WORD_FILE: ImportedFileKind = { name: "Word file", readAs: "a Word document" };

@@ -3,13 +3,15 @@ export * as Files from "./files.ts";
 import {
 	type FileAuthor,
 	type FileWriteOutcome,
+	importKind,
 	isEditedLive,
 	type ListedFile,
 	type ListedFileVersion,
-	type ListedMessageFile,
 	type ListedWrittenFile,
 	type LiveFileKind,
 	MAX_FILE_CONTENT_CHARACTERS,
+	MAX_FILE_TITLE_CHARACTERS,
+	type OpenedFile,
 	UNTITLED_FILE_NAMES,
 	type WrittenFile,
 	type WrittenFileKind,
@@ -35,6 +37,7 @@ import {
 import {
 	ActionForbidden,
 	ApprovalRefused,
+	type BotCannotReach,
 	ResourceHidden,
 } from "@sugabots/contracts/errors/proofs";
 import {
@@ -42,9 +45,9 @@ import {
 	liveDocumentFromText,
 	readLiveDocumentText,
 } from "@sugabots/contracts/live-document-text";
-import type { InputOf } from "@sugabots/contracts/operations";
+import type { InputOf, OutputOf } from "@sugabots/contracts/operations";
 import { DECK_STYLES } from "@sugabots/contracts/operations/files";
-import { and, desc, eq, inArray, type SQL } from "drizzle-orm";
+import { and, desc, eq, inArray, notExists, or, type SQL } from "drizzle-orm";
 import { Context, Effect, Layer, Stream } from "effect";
 import { BlobStore } from "../blob-store/blob-store.ts";
 import { BlobDeletions } from "../blob-store/deletions.ts";
@@ -68,7 +71,6 @@ import {
 	automationRun,
 	type BotRow,
 	bot,
-	type ChatFileRow,
 	chatFile,
 	type FileRow,
 	type FileVersionRow,
@@ -77,14 +79,15 @@ import {
 	fileVersion,
 	message,
 	placedChat,
+	turn,
+	unsentAttachment,
 	user,
 } from "../database/schema.ts";
 import { Ids, isUuid } from "../ids/ids.ts";
 import type { BotPrincipal } from "../principal.ts";
 import type { Approved } from "../proofs/approved.ts";
 import type { CanChangeFile } from "../proofs/can-change-file.ts";
-import type { CanEditFile } from "../proofs/can-edit-file.ts";
-import type { CanManageChats } from "../proofs/chat-permissions.ts";
+import { type CanEditFile, commitFileEdit } from "../proofs/can-edit-file.ts";
 import { type CanChangeChat, changesIn } from "../proofs/project-permissions.ts";
 import type { ReachesChat } from "../proofs/reaches-chat.ts";
 import type { ReachesFile } from "../proofs/reaches-file.ts";
@@ -92,6 +95,7 @@ import type { ReachesProject } from "../proofs/reaches-project.ts";
 import type { SignedInUser } from "../proofs/signed-in-user.ts";
 import { reachNarrowed } from "../streams/reach-changes.ts";
 import { processLayer, Tier } from "../tiers.ts";
+import { ChatFileStore } from "./chat-file-store.ts";
 import { copyImages, FileImages } from "./images.ts";
 import {
 	addsMalformedSlideImage,
@@ -102,9 +106,8 @@ import { LiveDocuments } from "./live-documents/live-documents.ts";
 import { contentRevision, versionContent, versionKey } from "./versions.ts";
 
 /**
- * Written files belong to a project. Its Files list also includes files
- * attached to messages in its chats. Deleting a written file takes managing
- * the chats of its project.
+ * Project files outlive their chats. The first version of an upload keeps
+ * its original bytes. Importing adds the first editable version.
  *
  * A deck's HTML is read when a bot writes it and kept as the deck it reads
  * as (see `deck-html.ts`), refused with `DeckHtmlRefused` when it says
@@ -124,18 +127,33 @@ export interface Interface {
 		reach: ReachesProject<P, J>,
 		member: SignedInUser<P>,
 		kind: LiveFileKind,
-	) => Effect.Effect<{ fileId: string }, ActionForbidden>;
+		uploadId?: string,
+	) => Effect.Effect<{ fileId: string }, ActionForbidden | ResourceHidden>;
+	readonly original: <P, F>(
+		reach: ReachesFile<P, F>,
+	) => Effect.Effect<OutputOf<"files.original">, ResourceHidden>;
+	readonly importUpload: <P, F>(
+		edit: CanEditFile<P, F>,
+		content: string,
+	) => Effect.Effect<
+		void,
+		| ActionForbidden
+		| BotCannotReach
+		| ResourceHidden
+		| FileStale
+		| FileContentTooLarge
+		| DeckHtmlRefused
+	>;
 	readonly rename: <P, F>(
 		edit: CanEditFile<P, F>,
 		title: string,
 	) => Effect.Effect<void, ResourceHidden>;
 	/**
-	 * The written files in the project `reach` is about, and those attached
-	 * to messages in its chats, newest change first.
+	 * All files saved in this project, newest change first.
 	 */
 	readonly listInProject: <P, J>(reach: ReachesProject<P, J>) => Effect.Effect<ListedFile[]>;
-	/** The written file `reach` is about, at its current version. */
-	readonly get: <P, F>(reach: ReachesFile<P, F>) => Effect.Effect<WrittenFile, ResourceHidden>;
+	/** The file `reach` is about, at its current version. */
+	readonly get: <P, F>(reach: ReachesFile<P, F>) => Effect.Effect<OpenedFile, ResourceHidden>;
 	/** What the written file is, without reading its content. */
 	readonly summary: <P, F>(
 		reach: ReachesFile<P, F>,
@@ -147,12 +165,11 @@ export interface Interface {
 	readonly getVersion: <P, F>(
 		reach: ReachesFile<P, F>,
 		version: number,
-	) => Effect.Effect<WrittenFile, ResourceHidden>;
-	/** Deletes the written file with every version of it; its stored content is removed after. */
+	) => Effect.Effect<OpenedFile, ResourceHidden>;
+	/** Deletes the file and all its versions. Stored content is removed after commit. */
 	readonly remove: <P, F>(
-		reach: ReachesFile<P, F>,
-		canManage: CanManageChats<P, F>,
-	) => Effect.Effect<void, ResourceHidden>;
+		edit: CanEditFile<P, F>,
+	) => Effect.Effect<void, ResourceHidden | ActionForbidden | BotCannotReach>;
 	readonly listWritten: <P, C, X>(
 		reach: ReachesChat<P, C>,
 		approved: Approved<P, X, [C], "files.listWritten">,
@@ -240,14 +257,24 @@ export const make = Effect.gen(function* () {
 	const outbox = yield* EventOutbox.Service;
 	const atVersion = atVersionIn(blobs);
 
-	/** The written file `reach` is about, in the project it was found in. */
-	const writtenFileIn = <P, F>(reach: ReachesFile<P, F>) =>
-		requireWrittenFile(reach.file.value, reach.project.id);
+	/** The file `reach` is about, in the project it was found in. */
+	const fileIn = <P, F>(reach: ReachesFile<P, F>) =>
+		requireFile(reach.file.value, reach.project.id);
 
 	const readVersion = <P, F>(reach: ReachesFile<P, F>, number?: number) =>
 		Effect.gen(function* () {
-			const found = yield* writtenFileIn(reach);
-			const shown = yield* shownOrHidden(atVersion(found, number ?? found.file.currentVersion));
+			const found = yield* fileIn(reach);
+			const version = yield* versionRow(found.file.id, number ?? found.file.currentVersion);
+			if (!version) return yield* new ResourceHidden({ resource: "file" });
+			const shownVersion = toListedFileVersion(version, version.author);
+			if (shownVersion.original)
+				return {
+					...listedFields(found.file, found.creator),
+					kind: "upload" as const,
+					original: shownVersion.original,
+					shownVersion,
+				};
+			const shown = yield* atVersion(found, version);
 			const viewer = reach.principal.value;
 			if (
 				shown.chatId !== null ||
@@ -290,8 +317,10 @@ export const make = Effect.gen(function* () {
 			const key = versionKey(id, versionId);
 			const staged = yield* BlobDeletions.stage(key);
 			const write = Effect.fnUntraced(function* (store: StoreContent) {
-				const found = yield* requireWrittenFile(id, canChange.reach.project.id, true);
+				const found = yield* requireFile(id, canChange.reach.project.id, true);
 				const row = found.file;
+				if (row.kind === "upload") return yield* new ResourceHidden({ resource: "file" });
+				const kind = row.kind;
 				const wrongKind = change.wrongKind?.(row.kind);
 				if (wrongKind) return yield* Effect.fail(wrongKind);
 				const number = yield* nextVersion(found, change.baseVersion);
@@ -300,7 +329,7 @@ export const make = Effect.gen(function* () {
 				): Effect.Effect<LiveDocuments.PreparedRewrite<E>, E | FileStale> =>
 					change.baseRevision !== undefined && contentRevision(text) !== change.baseRevision
 						? Effect.fail(new FileStale({ currentVersion: row.currentVersion }))
-						: change.prepare(row.kind, text);
+						: change.prepare(kind, text);
 				const renaming = change.title !== undefined && change.title !== row.title;
 				let text: string;
 				let pictureNote: string | undefined;
@@ -323,7 +352,9 @@ export const make = Effect.gen(function* () {
 					}
 					text = rewritten.text;
 				} else {
-					const current = yield* shownOrHidden(atVersion(found, change.baseVersion));
+					const version = yield* versionRow(row.id, change.baseVersion);
+					if (!version) return yield* new ResourceHidden({ resource: "file" });
+					const current = yield* atVersion(found, version);
 					const prepared = yield* prepare(current.content);
 					text = yield* versionTextOf(row.kind, prepared.content, current.content);
 					if (row.kind === "slides" && !renaming && current.content === text)
@@ -370,24 +401,27 @@ export const make = Effect.gen(function* () {
 
 	const readCurrent = <P, F>(reach: ReachesFile<P, F>) =>
 		Effect.gen(function* () {
-			const found = yield* writtenFileIn(reach);
+			const found = yield* fileIn(reach);
 			const version = yield* versionRow(found.file.id, found.file.currentVersion);
-			if (!version) return yield* new ResourceHidden({ resource: "file" });
+			if (!version || found.file.kind === "upload")
+				return yield* new ResourceHidden({ resource: "file" });
 			const liveText = isEditedLive(found.file) ? yield* live.textForBots(reach) : undefined;
 			const content = liveText ?? (yield* versionContent(blobs, found.file.id, version.id));
 			return {
-				...toWrittenFile(found, version, version.author, content),
+				...toWrittenFile(found, found.file.kind, version, version.author, content),
 				revision: contentRevision(content),
 			};
 		});
 
 	return Service.of({
-		createInProject: (reach, member, kind) =>
+		createInProject: (reach, member, kind, uploadId) =>
 			operation(
 				"createInProject",
 				Effect.gen(function* () {
 					if (!changesIn(reach.as, reach.facts))
 						return yield* new ActionForbidden({ proof: "CanEditFile" });
+					if (uploadId)
+						return yield* saveUpload(uploadId, reach.project.value, member.userId, kind);
 					const content = kind === "slides" ? htmlOfDeck(deckFromHtml("", readHtml)) : "# ";
 					const result = yield* createWrittenFile(
 						blobs,
@@ -405,16 +439,51 @@ export const make = Effect.gen(function* () {
 					return { fileId: result.fileId };
 				}),
 			),
+		original: (reach) =>
+			operation(
+				"original",
+				Effect.gen(function* () {
+					const found = yield* fileIn(reach);
+					const version = yield* versionRow(found.file.id, 1);
+					if (!version?.originalKey || !version.originalName)
+						return yield* new ResourceHidden({ resource: "file" });
+					const original = yield* blobs.get(version.originalKey).pipe(
+						Effect.catchTag("BlobNotFound", () => Effect.succeed(undefined)),
+						Effect.orDie,
+					);
+					if (!original) return yield* new ResourceHidden({ resource: "file" });
+					return {
+						name: version.originalName,
+						contentType: version.contentType,
+						stream: original.stream,
+					};
+				}),
+			),
+		importUpload: ({ reach }, content) =>
+			operation(
+				"importUpload",
+				Effect.gen(function* () {
+					const fileId = reach.file.value;
+					const viewer = reach.principal.value;
+					const originalName = (yield* versionRow(fileId, 1))?.originalName;
+					const kind = originalName && importKind(originalName);
+					if (!kind || viewer._tag !== "UserSession")
+						return yield* new ResourceHidden({ resource: "file" });
+					const text = yield* versionTextOf(kind, content);
+					yield* withContent(blobs, ids, fileId, kind, text, (stored) =>
+						commitFileEdit(
+							reach,
+							recordImport(fileId, reach.project.id, viewer.userId, kind, originalName, stored),
+						),
+					);
+				}),
+			),
 		rename: ({ reach }, title) =>
 			operation(
 				"rename",
 				transaction(
 					Effect.gen(function* () {
-						const { file: current } = yield* requireWrittenFile(
-							reach.file.value,
-							reach.project.id,
-							true,
-						);
+						const { file: current } = yield* requireFile(reach.file.value, reach.project.id, true);
 						if (current.title === title && !current.titleFollowsContent) return;
 						yield* query((db) =>
 							db
@@ -426,49 +495,53 @@ export const make = Effect.gen(function* () {
 					}),
 				),
 			),
-		listInProject: (reach) =>
-			operation(
-				"listInProject",
-				Effect.map(
-					Effect.all([
-						listedWrittenFilesWhere(eq(file.projectId, reach.project.value)),
-						listedMessageFilesIn(reach.project.value),
-					]),
-					([written, attached]) => [...written, ...attached].sort(newestChangeFirst),
-				),
-			),
+		listInProject: (reach) => operation("listInProject", listedFilesIn(reach.project.value)),
 
 		get: (reach) => operation("get", readVersion(reach)),
 
 		summary: (reach) =>
 			operation(
 				"summary",
-				Effect.map(writtenFileIn(reach), (found) => toListedWrittenFile(found.file, found.creator)),
+				Effect.flatMap(fileIn(reach), ({ file, creator }) =>
+					file.kind === "upload"
+						? Effect.fail(new ResourceHidden({ resource: "file" }))
+						: Effect.succeed({ ...listedFields(file, creator), kind: file.kind }),
+				),
 			),
 
 		versions: (reach) =>
 			operation(
 				"versions",
-				Effect.flatMap(writtenFileIn(reach), (found) => versionsOf(found.file.id)),
+				Effect.flatMap(fileIn(reach), (found) => versionsOf(found.file.id)),
 			),
 
 		getVersion: (reach, version) => operation("getVersion", readVersion(reach, version)),
 
-		remove: (reach, _canManage) =>
+		remove: ({ reach }) =>
 			operation(
 				"remove",
-				transaction(
+				commitFileEdit(
+					reach,
 					Effect.gen(function* () {
-						const found = yield* writtenFileIn(reach);
-						// The versions go with it, and the `file_blob_deletion` trigger queues its blobs.
-						yield* query((db) => db.delete(file).where(eq(file.id, found.file.id)));
+						const [removed] = yield* query((db) =>
+							db
+								.delete(file)
+								.where(and(eq(file.id, reach.file.value), eq(file.projectId, reach.project.id)))
+								.returning({ id: file.id }),
+						);
+						if (!removed) return yield* new ResourceHidden({ resource: "file" });
 						yield* outbox.publish([reachNarrowed(reach.workspace)]);
 					}),
 				),
 			),
 
 		listWritten: (reach, _approved) =>
-			operation("listWritten", listedWrittenFilesWhere(eq(file.projectId, reach.project.id))),
+			operation(
+				"listWritten",
+				Effect.map(listedFilesIn(reach.project.id), (rows) =>
+					rows.filter((row) => row.kind !== "upload"),
+				),
+			),
 
 		readWritten: (reach, _approved) => operation("readWritten", readCurrent(reach)),
 
@@ -733,7 +806,7 @@ const createWrittenFile = (
 					return {
 						status: "written" as const,
 						fileId: row.id,
-						kind: row.kind,
+						kind: input.kind,
 						title: row.title,
 						version: row.currentVersion,
 					};
@@ -743,15 +816,13 @@ const createWrittenFile = (
 	});
 
 /** withContent stages a unique blob and removes it if no version committed with it. */
-const withContent = <E, R>(
+const withContent = <A, E, R>(
 	blobs: BlobStore.Interface,
 	ids: Ids.Interface,
 	fileId: string,
 	kind: WrittenFileKind,
 	content: VersionText,
-	record: (
-		stored: StoredContent,
-	) => Effect.Effect<{ receipt: FileWriteOutcome; usedContent: boolean }, E, R>,
+	record: (stored: StoredContent) => Effect.Effect<{ receipt: A; usedContent: boolean }, E, R>,
 ) =>
 	Effect.gen(function* () {
 		if (content.length > MAX_FILE_CONTENT_CHARACTERS) {
@@ -1017,16 +1088,12 @@ function authorOf(
 	return bot ? { botId: bot.id, name: bot.name } : null;
 }
 
-/** The written file `fileId`, where `scope` holds of it. */
-const writtenFileWhere = (
-	fileId: string,
-	scope: SQL | undefined,
-	options: { lock?: boolean } = {},
-) =>
+/** The file `fileId`, where `scope` holds of it. */
+const fileWhere = (fileId: string, scope: SQL | undefined, options: { lock?: boolean } = {}) =>
 	Effect.gen(function* () {
 		if (!isUuid(fileId)) return undefined;
 		const [row] = yield* query((db) => {
-			const select = writtenFilesWithCreator(db)
+			const select = filesWithCreator(db)
 				.where(and(eq(file.id, fileId), scope))
 				.limit(1);
 			return options.lock ? select.for("update", { of: file }) : select;
@@ -1035,86 +1102,45 @@ const writtenFileWhere = (
 		return { file: row.file, creator: authorOf(row.creator, row.memberCreator) };
 	});
 
-const requireWrittenFile = (fileId: string, projectId: string, lock = false) =>
-	writtenFileWhere(fileId, eq(file.projectId, projectId), { lock }).pipe(
+const requireFile = (fileId: string, projectId: string, lock = false) =>
+	fileWhere(fileId, eq(file.projectId, projectId), { lock }).pipe(
 		Effect.filterOrFail(
 			(found) => found !== undefined,
 			() => new ResourceHidden({ resource: "file" }),
 		),
 	);
 
-/** Written files with their creator, for a scope to narrow. */
-const writtenFilesWithCreator = (db: Executor) =>
+/** Files with their creator, for a scope to narrow. */
+const filesWithCreator = (db: Executor) =>
 	db
 		.select({
 			file,
+			version: fileVersion,
 			creator: { id: bot.id, name: bot.name },
 			memberCreator: { id: user.id, name: user.name },
 		})
 		.from(file)
+		.innerJoin(
+			fileVersion,
+			and(eq(fileVersion.fileId, file.id), eq(fileVersion.number, file.currentVersion)),
+		)
 		.leftJoin(bot, eq(bot.id, file.createdByBotId))
 		.leftJoin(user, eq(user.id, file.createdByMemberId));
 
-const listedWrittenFilesWhere = (scope: SQL) =>
-	Effect.map(
-		query((db) => writtenFilesWithCreator(db).where(scope).orderBy(desc(file.updatedAt))),
-		(rows) =>
-			rows.map((row) => toListedWrittenFile(row.file, authorOf(row.creator, row.memberCreator))),
-	);
-
-/**
- * The files on messages in the project's chats that members can open from a
- * list: sent attachments and bots' attachments, in a chat itself rather than
- * in a run listed in one, as only a chat's files are served.
- */
-const listedMessageFilesIn = (projectId: string) =>
+const listedFilesIn = (projectId: string) =>
 	Effect.map(
 		query((db) =>
-			db
-				.select({
-					file: chatFile,
-					chatId: placedChat.id,
-					messageId: message.id,
-					botName: bot.name,
-					uploaderName: user.name,
-				})
-				.from(chatFile)
-				.innerJoin(placedChat, eq(placedChat.id, chatFile.chatId))
-				.innerJoin(message, eq(message.id, chatFile.messageId))
-				.leftJoin(bot, eq(bot.id, message.authorBotId))
-				.leftJoin(user, eq(user.id, chatFile.uploaderId))
-				.where(and(eq(placedChat.projectId, projectId), eq(placedChat.rootChatId, chatFile.chatId)))
-				.orderBy(desc(chatFile.updatedAt)),
+			filesWithCreator(db).where(eq(file.projectId, projectId)).orderBy(desc(file.updatedAt)),
 		),
 		(rows) =>
-			rows.map(({ file, chatId, messageId, botName, uploaderName }) =>
-				toListedMessageFile(
-					{ ...file, chatId },
-					messageId,
-					file.kind === "attachment" ? uploaderName : botName,
-				),
-			),
+			rows.map(({ file, creator, memberCreator, version }): ListedFile => {
+				const fields = listedFields(file, authorOf(creator, memberCreator));
+				if (file.kind !== "upload") return { ...fields, kind: file.kind };
+				const original = originalOf(version);
+				if (!original) throw new Error("An upload requires an original version");
+				return { ...fields, kind: file.kind, original };
+			}),
 	);
-
-/** By `updatedAt`, which every listed file gives as an ISO time in UTC, so its text sorts as its time does. */
-const newestChangeFirst = (a: ListedFile, b: ListedFile) => b.updatedAt.localeCompare(a.updatedAt);
-
-const toListedMessageFile = (
-	row: ChatFileRow & { chatId: string },
-	messageId: string,
-	author: string | null,
-): ListedMessageFile => ({
-	id: row.id,
-	chatId: row.chatId,
-	messageId,
-	kind: row.kind,
-	name: row.name,
-	contentType: row.contentType,
-	size: row.size,
-	author,
-	createdAt: row.createdAt.toISOString(),
-	updatedAt: row.updatedAt.toISOString(),
-});
 
 /** Versions with their author, for a condition to narrow. */
 const versionsWithAuthor = (db: Executor) =>
@@ -1149,22 +1175,15 @@ const versionRow = (fileId: string, number: number) =>
 		([row]) => row && { ...row.version, author: authorOf(row.author, row.memberAuthor) },
 	);
 
-/** The file as of version `number`, or `undefined` when it has no such version. */
-const atVersionIn = (blobs: BlobStore.Interface) => (found: FoundFile, number: number) =>
-	Effect.gen(function* () {
-		const version = yield* versionRow(found.file.id, number);
-		if (!version) return undefined;
-		const content = yield* versionContent(blobs, found.file.id, version.id);
-		return toWrittenFile(found, version, version.author, content);
-	});
-
-const shownOrHidden = <E, R>(shown: Effect.Effect<WrittenFile | undefined, E, R>) =>
-	shown.pipe(
-		Effect.filterOrFail(
-			(written) => written !== undefined,
-			() => new ResourceHidden({ resource: "file" }),
-		),
-	);
+const atVersionIn =
+	(blobs: BlobStore.Interface) =>
+	(found: FoundFile, version: FileVersionRow & { author: FileAuthor }) =>
+		Effect.gen(function* () {
+			if (found.file.kind === "upload" || version.originalKey)
+				return yield* new ResourceHidden({ resource: "file" });
+			const content = yield* versionContent(blobs, found.file.id, version.id);
+			return toWrittenFile(found, found.file.kind, version, version.author, content);
+		});
 
 /** Records the stored content as the file's version `number`, keeping it from its staged deletion. */
 const insertVersion = (
@@ -1189,10 +1208,9 @@ const insertVersion = (
 		BlobDeletions.keepStaged(staged),
 	);
 
-const toListedWrittenFile = (row: FileRow, creator: FileAuthor): ListedWrittenFile => ({
+const listedFields = (row: FileRow, creator: FileAuthor) => ({
 	id: row.id,
 	chatId: row.createdInChatId,
-	kind: row.kind,
 	title: row.title,
 	version: row.currentVersion,
 	createdBy: creator,
@@ -1200,20 +1218,134 @@ const toListedWrittenFile = (row: FileRow, creator: FileAuthor): ListedWrittenFi
 	updatedAt: row.updatedAt.toISOString(),
 });
 
-const toListedFileVersion = (row: FileVersionRow, author: FileAuthor): ListedFileVersion => ({
-	number: row.number,
-	author,
-	createdAt: row.createdAt.toISOString(),
-});
+const originalOf = (row: FileVersionRow) =>
+	row.originalName === null
+		? undefined
+		: { name: row.originalName, contentType: row.contentType, size: row.size };
+
+const toListedFileVersion = (row: FileVersionRow, author: FileAuthor): ListedFileVersion => {
+	const original = originalOf(row);
+	return {
+		number: row.number,
+		...(original && { original }),
+		author,
+		createdAt: row.createdAt.toISOString(),
+	};
+};
 
 const toWrittenFile = (
 	found: FoundFile,
+	kind: WrittenFileKind,
 	version: FileVersionRow,
 	author: FileAuthor,
 	content: string,
 ): WrittenFile => ({
-	...toListedWrittenFile(found.file, found.creator),
+	...listedFields(found.file, found.creator),
+	kind,
 	...(found.file.outsideRun && { outsideRun: found.file.outsideRun }),
 	content,
 	shownVersion: toListedFileVersion(version, author),
 });
+
+function importedTitle(name: string) {
+	return (
+		name
+			.replace(/\.[^.]+$/, "")
+			.trim()
+			.slice(0, MAX_FILE_TITLE_CHARACTERS)
+			.trimEnd() || name
+	);
+}
+
+/** Only the uploader can consume a private draft, in its own project and once. */
+const saveUpload = (id: string, projectId: string, memberId: string, kind: LiveFileKind) =>
+	transaction(
+		Effect.gen(function* () {
+			const [upload] = yield* query((db) =>
+				db
+					.select()
+					.from(chatFile)
+					.where(
+						and(
+							eq(chatFile.id, id),
+							eq(chatFile.uploaderId, memberId),
+							eq(chatFile.uploadProjectId, projectId),
+							unsentAttachment,
+						),
+					)
+					.for("update"),
+			);
+			if (!upload || importKind(upload.name) !== kind)
+				return yield* new ResourceHidden({ resource: "file" });
+			const fileId = upload.id;
+			yield* query((db) =>
+				db.insert(file).values({
+					id: fileId,
+					projectId,
+					kind: "upload",
+					title: upload.name,
+					currentVersion: 1,
+					createdByMemberId: memberId,
+				}),
+			);
+			yield* query((db) =>
+				db.insert(fileVersion).values({
+					fileId,
+					number: 1,
+					originalKey: ChatFileStore.uploadKey(fileId),
+					originalName: upload.name,
+					size: upload.size,
+					contentType: upload.contentType,
+					authorMemberId: memberId,
+				}),
+			);
+			yield* query((db) => db.delete(chatFile).where(eq(chatFile.id, fileId)));
+			return { fileId };
+		}),
+	);
+
+/** A bot's reply can still be withdrawn on retry or loss of access. */
+const pendingReply = (db: Executor, fileId: string) =>
+	db
+		.select({ id: chatFile.id })
+		.from(chatFile)
+		.innerJoin(message, eq(message.id, chatFile.messageId))
+		.leftJoin(turn, eq(turn.id, message.turnId))
+		.where(
+			and(
+				eq(chatFile.id, fileId),
+				eq(chatFile.kind, "bot_attachment"),
+				or(
+					eq(message.status, "writing"),
+					eq(turn.retrying, true),
+					eq(turn.endRequested, "lost_reach"),
+				),
+			),
+		);
+
+const recordImport = (
+	fileId: string,
+	projectId: string,
+	memberId: string,
+	kind: LiveFileKind,
+	originalName: string,
+	stored: StoredContent,
+) =>
+	Effect.gen(function* () {
+		const found = yield* requireFile(fileId, projectId, true);
+		const number = yield* nextVersion(found, 1);
+		const title =
+			found.file.title === originalName ? importedTitle(originalName) : found.file.title;
+		const [saved] = yield* query((db) =>
+			db
+				.update(file)
+				.set({ kind, currentVersion: number, title })
+				.where(
+					and(eq(file.id, fileId), eq(file.kind, "upload"), notExists(pendingReply(db, fileId))),
+				)
+				.returning({ id: file.id }),
+		);
+		if (!saved) return yield* new ResourceHidden({ resource: "file" });
+		yield* insertVersion(fileId, number, stored, { memberId });
+		return { receipt: undefined, usedContent: true };
+	});

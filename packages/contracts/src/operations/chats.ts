@@ -335,7 +335,7 @@ export const chatsContracts = {
 		},
 	}),
 	"files.remove": OperationContract.make("files.remove", {
-		description: "Delete a file a bot wrote, with every version of it.",
+		description: "Delete a project file, with every version of it.",
 		input: Schema.Struct({ fileId: uuidSchema }),
 		output: Schema.Void,
 		errors: refusals,

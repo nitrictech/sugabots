@@ -8,11 +8,9 @@ import type { BlobStore } from "./blob-store.ts";
  * unreachable, so the work survives a crash and is never queued for a delete
  * that rolled back.
  *
- * Rows come from database triggers as well as from code: deleting a
- * `chat` or a `file` a bot wrote, however it happens, queues its
- * folder (`chat_blob_deletion` and `file_blob_deletion`). A tool call's long
- * result and a project upload each queue their own
- * blob (`tool_call_long_result_blob_deletion` and `project_upload_blob_deletion`).
+ * Triggers queue file folders, original uploads, abandoned drafts and long
+ * tool results individually. A chat folder can contain original versions
+ * whose files outlive the chat.
  */
 export const blobDeletion = pgTable(
 	"blob_deletion",

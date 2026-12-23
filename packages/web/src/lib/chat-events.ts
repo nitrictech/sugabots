@@ -26,7 +26,7 @@ import {
 	removeRepliesGoneFromTimeline,
 	updateCachedMessage,
 } from "@/lib/chats.ts";
-import { refreshFilesAfter } from "@/lib/files.ts";
+import { filesKey, refreshFilesAfter } from "@/lib/files.ts";
 import { changeReactions } from "@/lib/reactions.ts";
 import { useSession } from "@/lib/session.ts";
 import { useWorkspace } from "@/lib/workspace.ts";
@@ -305,6 +305,13 @@ async function applyChatEvent(
 			withMemberTyping(typing, member),
 		);
 		return;
+	}
+	if (
+		update.type === "message.files_changed" ||
+		(update.type === "message.created" && update.message.parts.some(isAttached))
+	) {
+		const projectId = queries.getQueryData<ChatDetails>(["chat", chatId])?.chat.projectId;
+		if (projectId) void queries.invalidateQueries({ queryKey: filesKey(projectId) });
 	}
 	if (update.type === "message.created") {
 		// A new message moves the chat on, past what its notices were about.

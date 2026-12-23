@@ -106,7 +106,7 @@ export function useCreateFile(projectId: string) {
 	const queries = useQueryClient();
 	return useMutation({
 		mutationKey: ["files", "create", projectId],
-		mutationFn: (payload: { kind: LiveFileKind }) =>
+		mutationFn: (payload: { kind: LiveFileKind; uploadId?: string }) =>
 			Effect.runPromise(client.api.files.create({ params: { projectId }, payload })),
 		onSuccess: () => queries.invalidateQueries({ queryKey: filesKey(projectId) }),
 	});

@@ -32,10 +32,8 @@ import {
 	automationFeed,
 	automationRun,
 	bot,
-	type ChatFileRow,
 	chat,
 	chatCompaction,
-	chatFile,
 	chatParticipant,
 	file,
 	message,
@@ -230,11 +228,9 @@ const searchIn = <P, W>(db: Executor, reach: ReachSet<P, W>, words: string, size
 		const files = yield* foundFiles(
 			db,
 			projectIds,
-			listing,
 			names,
-			prompt && {
-				// One whose chat is gone was made in no chat a turn is in.
-				written: or(
+			prompt &&
+				or(
 					isNull(file.createdInChatId),
 					outsideTurnPrompt(
 						{ chatId: file.createdInChatId, createdAt: file.createdAt },
@@ -242,12 +238,6 @@ const searchIn = <P, W>(db: Executor, reach: ReachSet<P, W>, words: string, size
 						prompt.keptFrom,
 					),
 				),
-				sent: outsideTurnPrompt(
-					{ chatId: chatFile.chatId, createdAt: sentAt },
-					prompt.chatId,
-					prompt.keptFrom,
-				),
-			},
 			size,
 		);
 		const read: Read = {
@@ -283,15 +273,6 @@ const turnPromptOf = (db: Executor, principal: Principal) =>
 			.where(eq(chatCompaction.chatId, principal.chat));
 		return { chatId: principal.chat, keptFrom: compaction?.keptFrom ?? null };
 	});
-
-/**
- * When a file sent on a message came into its chat: when the message was,
- * which can be long after the file was uploaded.
- */
-const sentAt = sql`(
-	select carrying.created_at from ${message} as carrying
-	where carrying.id = ${outerColumn(chatFile.messageId)}
-)`;
 
 /** How a search matches a name, and puts the best first. */
 interface NameMatch {
@@ -350,7 +331,7 @@ interface ListedChat {
 	readonly automationId: string | null;
 	/** On a run: its automation's feed, which it opens in; null while there is none. */
 	readonly feedId: string | null;
-	/** Whether it is a run's own chat, which serves no file sent in it. */
+	/** Whether it is a run's own chat. */
 	readonly inRun: boolean;
 }
 
@@ -359,7 +340,7 @@ interface ListedChat {
  * feeds and runs, deleted automations' included, as they keep what was said
  * and made in them. The ids are read first and sent with each kind's query,
  * as the history search sends the chats it searches, so Postgres reads only
- * these chats' messages and files, by their indexes.
+ * these chats' messages, by their indexes.
  */
 const chatsIn = (db: Executor, projectIds: readonly string[]) =>
 	Effect.gen(function* () {
@@ -452,124 +433,20 @@ const foundAutomations = (
 		.orderBy(match.rank(automation.name), desc(automation.updatedAt), desc(automation.id))
 		.limit(size.perKind);
 
-/**
- * The files the reached projects' Files list, found by name, as
- * `Files.listInProject` lists them: those bots wrote, which are their
- * projects', and those sent on messages in their chats and automations'
- * feeds, as no chat serves a file sent in a run. The best named come first.
- */
+/** Files in the reached projects, including those whose chat is gone. */
 const foundFiles = (
 	db: Executor,
 	projectIds: readonly string[],
-	listing: readonly ListedChat[],
 	match: NameMatch,
-	searchable: { written?: SQL; sent?: SQL } | undefined,
+	searchable: SQL | undefined,
 	size: Size,
 ) =>
-	Effect.gen(function* () {
-		const projectOf = new Map(listing.map(({ chatId, projectId }) => [chatId, projectId]));
-		const serving = listing.flatMap(({ chatId, inRun }) => (inRun ? [] : [chatId]));
-		const written = yield* writtenFilesNamed(
-			db,
-			projectIds,
-			match,
-			size.perKind,
-			searchable?.written,
-		);
-		const sent = yield* messageFilesNamed(db, serving, match, size.perKind, searchable?.sent);
-		return [
-			...written.map(({ rank, updatedAt, ...found }) => ({ rank, updatedAt, found })),
-			...sent.map(({ rank, updatedAt, ...row }) => ({
-				rank,
-				updatedAt,
-				found: toFoundMessageFile(row, projectOf),
-			})),
-		]
-			.sort(bestNamedFirst)
-			.slice(0, size.perKind)
-			.map(({ found }) => found);
-	});
-
-/** The files bots wrote in the reached projects, by title. */
-const writtenFilesNamed = (
-	db: Executor,
-	projectIds: readonly string[],
-	match: NameMatch,
-	limit: number,
-	searchable?: SQL,
-) =>
 	db
-		.select({
-			id: file.id,
-			projectId: file.projectId,
-			kind: file.kind,
-			name: file.title,
-			rank: match.rank(file.title),
-			updatedAt: file.updatedAt,
-		})
+		.select({ id: file.id, projectId: file.projectId, kind: file.kind, name: file.title })
 		.from(file)
 		.where(and(among(file.projectId, projectIds), match.holds(file.title), searchable))
 		.orderBy(match.rank(file.title), desc(file.updatedAt), desc(file.id))
-		.limit(limit);
-
-/** The files sent on messages in `chatIds`, by the name they were sent with. */
-const messageFilesNamed = (
-	db: Executor,
-	chatIds: readonly string[],
-	match: NameMatch,
-	limit: number,
-	searchable?: SQL,
-) =>
-	db
-		.select({
-			id: chatFile.id,
-			chatId: chatFile.chatId,
-			kind: chatFile.kind,
-			name: chatFile.name,
-			rank: match.rank(chatFile.name),
-			updatedAt: chatFile.updatedAt,
-		})
-		.from(chatFile)
-		.where(
-			and(
-				among(chatFile.chatId, chatIds),
-				isNotNull(chatFile.messageId),
-				match.holds(chatFile.name),
-				searchable,
-			),
-		)
-		.orderBy(match.rank(chatFile.name), desc(chatFile.updatedAt), desc(chatFile.id))
-		.limit(limit);
-
-type FoundFile = WorkspaceSearchResults["files"][number];
-
-/** A found file to put among others: how well its name matched, and when it last changed. */
-interface RankedFile {
-	rank: number;
-	updatedAt: Date;
-	found: FoundFile;
-}
-
-/** Best named first, then the newest changed, then by id, as each query orders its own. */
-function bestNamedFirst(a: RankedFile, b: RankedFile): number {
-	return (
-		a.rank - b.rank ||
-		b.updatedAt.getTime() - a.updatedAt.getTime() ||
-		(a.found.id < b.found.id ? 1 : a.found.id > b.found.id ? -1 : 0)
-	);
-}
-
-/** A file sent on a message as the API describes it, in the project whose Files list it. */
-function toFoundMessageFile(
-	row: Pick<ChatFileRow, "id" | "chatId" | "kind" | "name">,
-	projectOf: ReadonlyMap<string, string>,
-): FoundFile {
-	const projectId = row.chatId && projectOf.get(row.chatId);
-	if (!row.chatId || !projectId) {
-		throw new Error(`File ${row.id} is not one a project's Files list`);
-	}
-	return { ...row, chatId: row.chatId, projectId };
-}
+		.limit(size.perKind);
 
 type MessageMatch = ReturnType<typeof wordMatch>;
 type FoundMessage = WorkspaceSearchResults["messages"][number];

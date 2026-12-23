@@ -1,6 +1,6 @@
 import {
 	type ListedFileVersion,
-	type ListedMessageFile,
+	type ListedUpload,
 	type ListedWrittenFile,
 	MARKDOWN_FILE_KIND,
 	type ToolCallPart,
@@ -96,15 +96,14 @@ const deck: ListedWrittenFile = {
 /** The review as its HTML keeps it: five slides of five layouts, one of them a chart. */
 const deckContent = [TITLE, GOALS, PIPELINE, membersAndBots(), QUOTE].join("");
 
-const brief: ListedMessageFile = {
+const brief: ListedUpload = {
 	id: "0199a3a0-0000-7000-8000-0000000000f4",
 	chatId: "0199a3a0-0000-7000-8000-0000000000e1",
-	messageId: "0199a3a0-0000-7000-8000-0000000000e2",
-	kind: "attachment",
-	name: "Account list.csv",
-	contentType: "text/csv",
-	size: 48_200,
-	author: "Kim Lee",
+	kind: "upload",
+	title: "Account list.csv",
+	version: 1,
+	original: { name: "Account list.csv", contentType: "text/csv", size: 48_200 },
+	createdBy: { memberId: storyMember.id, name: "Kim Lee" },
 	createdAt: "2026-09-30T09:30:00.000Z",
 	updatedAt: "2026-09-30T09:30:00.000Z",
 };
@@ -178,7 +177,7 @@ function fileRows(canvas: ReturnType<typeof within>): HTMLElement[] {
 /**
  * A project's files grouped by when they last changed. Files a bot wrote
  * open in the editor and show their kind, version and author. Attachments
- * open separately and show their size and who sent them.
+ * show their size and who sent them.
  */
 export const List = meta.story({
 	render: () => (
@@ -246,10 +245,7 @@ export const List = meta.story({
 		await expect(review).toHaveAttribute("href", expect.stringContaining(`/files/${deck.id}`));
 		const sent = canvas.getByRole("link", { name: /Account list\.csv/ });
 		await expect(sent).toHaveTextContent("47 KB Kim Lee");
-		await expect(sent).toHaveAttribute(
-			"href",
-			expect.stringContaining(`/chats/${brief.chatId}/files/${brief.id}`),
-		);
+		await expect(sent).toHaveAttribute("href", expect.stringContaining(`/files/${brief.id}`));
 		const pipeline = canvas.getByRole("link", { name: /Pipeline by stage/ });
 		await expect(within(pipeline).getByText("A removed bot")).toBeVisible();
 	},
@@ -291,7 +287,7 @@ export const FilterFiles = meta.story({
 		await userEvent.clear(filter);
 		await userEvent.type(filter, "account");
 		await waitFor(() => expect(rows()).toHaveLength(1));
-		await expect(rows()[0]).toHaveTextContent(brief.name);
+		await expect(rows()[0]).toHaveTextContent(brief.title);
 		await expect(canvas.getByRole("list", { name: "Yesterday" })).toBeVisible();
 		await expect(canvas.getAllByRole("heading", { level: 2 })).toHaveLength(1);
 		await expect(canvas.getByRole("heading", { level: 1, name: "Files" })).toBeVisible();
@@ -350,12 +346,12 @@ export const CreateFailed = meta.story({
 			files={[deck, plan]}
 			now={now}
 			newFile={newFile}
-			createError="Choose a Word (.docx) or PowerPoint (.pptx) file."
+			createError="Choose a Word (.docx), PowerPoint (.pptx) or Markdown (.md) file."
 		/>
 	),
 	play: async ({ canvas }) => {
 		await expect(canvas.getByRole("alert")).toHaveTextContent(
-			"Choose a Word (.docx) or PowerPoint (.pptx) file.",
+			"Choose a Word (.docx), PowerPoint (.pptx) or Markdown (.md) file.",
 		);
 	},
 });
@@ -391,7 +387,7 @@ export const LongNamesOnAPhone = meta.story({
 	render: () => (
 		<FileListView
 			owner={{ project: revenue }}
-			files={[{ ...plan, title: longTitle }, { ...brief, name: longAttachment }, dashboard]}
+			files={[{ ...plan, title: longTitle }, { ...brief, title: longAttachment }, dashboard]}
 			now={now}
 			newFile={newFile}
 		/>
@@ -547,11 +543,6 @@ export const RenameFromTheList = meta.story({
 		await expect(actions).toHaveAccessibleName(`File actions for ${plan.title}`);
 		await userEvent.click(actions);
 		await screen.findByRole("menu", { name: "File actions" });
-		await expect(screen.getAllByRole("menuitem").map((item) => item.textContent?.trim())).toEqual([
-			"Rename file",
-			"Copy link",
-			"Delete",
-		]);
 		await userEvent.click(screen.getByRole("menuitem", { name: "Rename file" }));
 		await screen.findByRole("dialog", { name: "Rename file" });
 		await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
@@ -743,15 +734,12 @@ const briefMessage = storyMessage({
 	at: "2026-10-01T07:55:00.000Z",
 });
 
-/** A file sent on a message opens its chat at that message, beside Copy link. */
+/** An upload can be deleted without a built-in editor. Its chat stays available while it exists. */
 export const AttachmentActions = meta.story({
 	beforeEach({ msw }) {
 		msw.use(
 			http.get(`${import.meta.env.VITE_API_URL}/projects/:projectId/files`, () =>
-				HttpResponse.json([
-					plan,
-					{ ...brief, chatId: briefMessage.chatId, messageId: briefMessage.id },
-				]),
+				HttpResponse.json([plan, { ...brief, chatId: briefMessage.chatId }]),
 			),
 			...appHandlers({ projectChatMessages: { [revenue.id]: [briefMessage] } }),
 		);
@@ -763,17 +751,14 @@ export const AttachmentActions = meta.story({
 	),
 	play: async ({ canvas, userEvent }) => {
 		await userEvent.click(
-			await canvas.findByRole("button", { name: `File actions for ${brief.name}` }),
+			await canvas.findByRole("button", { name: `File actions for ${brief.title}` }),
 		);
 		await screen.findByRole("menu", { name: "File actions" });
-		await expect(screen.getAllByRole("menuitem").map((item) => item.textContent?.trim())).toEqual([
-			"Open chat",
-			"Copy link",
-		]);
+		await expect(screen.getByRole("menuitem", { name: "Delete" })).toBeVisible();
 		const openChat = screen.getByRole("menuitem", { name: "Open chat" });
 		await expect(openChat).toHaveAttribute(
 			"href",
-			expect.stringContaining(`/${briefMessage.chatId}?message=${briefMessage.id}`),
+			expect.stringContaining(`/${briefMessage.chatId}`),
 		);
 		await userEvent.click(openChat);
 		await canvas.findByRole("log", { name: "Chat messages" });
@@ -1335,6 +1320,62 @@ export const EarlierVersion = meta.story({
 		// The accessibility check after the story would otherwise catch the
 		// menu's focus guards while it is still closing.
 		await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+	},
+});
+
+/** A numbered link keeps the upload read-only, even before anyone edits it. */
+export const OriginalUpload = meta.story({
+	beforeEach({ msw }) {
+		const original = {
+			name: "Q4 outreach plan.docx",
+			contentType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+			size: 48_200,
+		};
+		const shownVersion = {
+			number: 1,
+			author: brief.createdBy,
+			createdAt: brief.createdAt,
+			original,
+		};
+		const upload = {
+			...brief,
+			title: original.name,
+			chatId: briefMessage.chatId,
+			original,
+			shownVersion,
+		};
+		const api = import.meta.env.VITE_API_URL;
+		const file = `${api}/files/${upload.id}`;
+		msw.use(
+			http.get(`${api}/projects/${revenue.id}/files`, () => HttpResponse.json([upload])),
+			http.get(file, () => HttpResponse.json(upload)),
+			http.get(`${file}/versions/1`, () => HttpResponse.json(upload)),
+			http.get(`${file}/versions`, () => HttpResponse.json([shownVersion])),
+			...appHandlers({
+				projectChatMessages: {
+					[revenue.id]: [
+						{ ...briefMessage, parts: [{ type: "file", id: upload.id, ...original }] },
+					],
+				},
+			}),
+		);
+	},
+	render: () => (
+		<div className="min-w-0 flex-1">
+			<StoryApp
+				path={`/${storyWorkspace.slug}/projects/${revenue.slug}/${briefMessage.chatId}?file=${brief.id}&version=1`}
+			/>
+		</div>
+	),
+	play: async ({ canvas, userEvent }) => {
+		await expect(await canvas.findByRole("link", { name: "Download original" })).toHaveAttribute(
+			"href",
+			expect.stringContaining(`/files/${brief.id}/original`),
+		);
+		await expect(canvas.queryByRole("button", { name: "File actions" })).toBeNull();
+		await expect(canvas.queryByRole("button", { name: "Edit" })).toBeNull();
+		await userEvent.click(canvas.getByRole("button", { name: "Open latest version" }));
+		await expect(await canvas.findByRole("button", { name: "Edit" })).toBeEnabled();
 	},
 });
 

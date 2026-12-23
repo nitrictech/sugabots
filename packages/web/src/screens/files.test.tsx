@@ -6,6 +6,7 @@ import { Effect } from "effect";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { apiAnswers, linear, mount, onWideScreen, projects, triager } from "@/api.test-support.tsx";
 import { client } from "@/client.test-support.ts";
+import { stubAttachmentUploads } from "@/lib/attachment-upload.test-support.ts";
 
 vi.mock("@/api.ts", () => import("@/client.test-support.ts"));
 
@@ -63,9 +64,9 @@ describe("switching projects and bots on the rail from Files", () => {
 
 	it("allows a new file while another bot's import is pending", async () => {
 		onWideScreen();
-		client.api.files.create.mockReturnValue(Effect.never);
+		stubAttachmentUploads();
 		mount(`/suga/bots/${linear.handle}/files`);
-		fireEvent.change(await screen.findByLabelText("Word or PowerPoint file"), {
+		fireEvent.change(await screen.findByLabelText("Word, PowerPoint or Markdown file"), {
 			target: { files: [new File([], "Report.docx")] },
 		});
 		for (const action of screen.getAllByRole("button", { name: "New file" })) {

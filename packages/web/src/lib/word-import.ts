@@ -1,36 +1,9 @@
-import type { Editor } from "@tiptap/core";
-import {
-	ImageNotKept,
-	type KeepableImage,
-	type KeepImage,
-	keepableImage,
-	requireEditing,
-} from "./file-import.ts";
+import { liveDocumentSchema, markdownOfDocument } from "@sugabots/contracts/live-document-text";
+import { DOMParser as DocumentParser } from "@tiptap/pm/model";
+import { ImageNotKept, type KeepableImage, type KeepImage, keepableImage } from "./file-import.ts";
 
-/** What an import of a Word file brought in. */
-export interface WordImported {
-	/**
-	 * How many images in the file the document didn't keep: of a kind it can't
-	 * show, larger than it keeps, or linked from outside the file.
-	 */
-	imagesLeftOut: number;
-}
-
-/**
- * Replaces the editor's document, for everyone in it, with a Word file's
- * content, keeping each image in it with `keepImage`. Whatever the file holds
- * that the document can't, such as a text box, a colour or an image of a kind
- * it can't show, is left out, keeping its words where it has any. Fails,
- * changing nothing, when the file can't be read, or with `ImageNotKept` when
- * an image the document would keep couldn't be: importing without it would
- * take it from the document for everyone.
- */
-export async function importWordFile(
-	editor: Editor,
-	file: File,
-	keepImage: KeepImage,
-	signal: AbortSignal,
-): Promise<WordImported> {
+/** Convert a Word file before opening the live document, keeping the images it can show. */
+export async function importWordFile(file: File, keepImage: KeepImage) {
 	const { convertToHtml, images } = await import("mammoth");
 	const kept = new Set<string>();
 	let imagesLeftOut = 0;
@@ -48,7 +21,6 @@ export async function importWordFile(
 					return { src: "" };
 				}
 				try {
-					requireEditing(editor, signal);
 					const address = await keepImage(keepable);
 					kept.add(address);
 					return { src: address };
@@ -70,13 +42,9 @@ export async function importWordFile(
 	// it has no rule for to its words, so what it makes is content the schema
 	// holds. Checking for content it can't hold, as the editor does with what
 	// others write, would refuse the whole file over one such element.
-	requireEditing(editor, signal);
-	editor
-		.chain()
-		.setMeta("uiEvent", "import")
-		.setContent(page.body.innerHTML, { errorOnInvalidContent: false })
-		.run();
-	return { imagesLeftOut };
+
+	const document = DocumentParser.fromSchema(liveDocumentSchema("markdown")).parse(page.body);
+	return { content: markdownOfDocument(document), imagesLeftOut };
 }
 
 /**
