@@ -347,7 +347,7 @@ export type ToolCallPart = typeof toolCallPartSchema.Type;
 /** The tool a bot starts a chat with, for the member it is answering. */
 export const START_CHAT_TOOL = "start_chat";
 
-/** The tool a bot offers a member a draft with, to send to a project themselves. */
+/** The tool a bot offers a member a message with, to send to a project themselves. */
 export const ASK_IN_PROJECT_TOOL = "ask_in_project";
 
 /** What a request needs that only a bot in the project can use. */
@@ -376,13 +376,11 @@ export const projectRequestSchema = Schema.Struct({
 		Schema.Array(uuidSchema).check(Schema.isMaxLength(MAX_FILE_COPIES), Schema.isUnique()),
 	).annotate({
 		description:
-			"Ids from file_list of the files the request shares, only those the member asked to share or the request can't do without. The member reviews each one, and the project gets its own copy.",
+			"Ids from file_list of the files the request shares, only those the member asked to share or the request can't do without. The member sees each one before sending, and the project gets its own copy.",
 	}),
-	project: Schema.optional(
-		Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(200)),
-	).annotate({
+	project: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(200)).annotate({
 		description:
-			"The project's name, if the member named one. Otherwise leave it out, and the member is shown the projects that fit.",
+			"The project to send it to, which the member must be in: its id if you know it, or its name. You choose it, so ask the member first if you can't tell which project they mean.",
 	}),
 });
 export type ProjectRequest = typeof projectRequestSchema.Type;

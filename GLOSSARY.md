@@ -117,7 +117,7 @@ In a direct chat, either kind of bot can help you find work you can read, even i
 |---|---|---|
 | **Workspace guide** | A direct chat tool for finding bots and projects by name and description. Ask before reading personal activity, messages or approval details. | directory, overview |
 | **Cross-project access** | **Read and make changes** starts at **Ask**. Override by project and action. Choices apply to one member's direct chats with one bot in one workspace. Material changes to a Shared bot require fresh consent. | — |
-| **Sharing work** | Choose exactly what to share and where. For a project tool, **Ask in Finance** opens an editable draft. The project sees only the message you send as yourself, copies of the files you choose and the reply. | — |
+| **Sharing work** | Choose exactly what to share and where. For a project tool, the bot suggests a message and any files, and you choose **Send** or **Reject**. The project sees only the message you send as yourself, copies of its files and the reply. | — |
 
 ## Tools and approvals
 

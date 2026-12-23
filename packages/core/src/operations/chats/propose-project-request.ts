@@ -7,7 +7,7 @@ import { proveReachesChat } from "../../proofs/reaches-chat.ts";
 import { defineOperation } from "../operation.ts";
 
 /**
- * The recorded call is the proposal: the web app shows it as a draft, and
+ * The recorded call is the proposal: the web app shows it to the member, and
  * finds its project and bot with the member's own access, so the bot learns
  * nothing about other projects.
  */

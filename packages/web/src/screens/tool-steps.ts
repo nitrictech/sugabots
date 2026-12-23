@@ -130,7 +130,7 @@ export function describeStep(
 		case "start_chat":
 			return step("Started the chat", name(input.title), "Started a chat");
 		case "ask_in_project":
-			return { action: "Drafted a message for a project" };
+			return { action: "Suggested a message for a project" };
 		case "save_instructions":
 			return { action: "Saved its instructions" };
 		case "request_host":

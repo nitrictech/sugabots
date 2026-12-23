@@ -189,12 +189,12 @@ export const chatsContracts = {
 	}),
 	"chats.proposeProjectRequest": OperationContract.make("chats.proposeProjectRequest", {
 		description:
-			"Offer the member a private draft to send to a project, when their question needs a live lookup or a command that only a project's connector or computer can do, or when they want to share text or files from here with a project. Answer from what you can read here first. This sends nothing: the member sees which of their projects have a bot that can help, edits the draft and sends it themselves, and the reply appears in the project. Tell them to review the draft below your reply, and don't say it was sent.",
+			"Offer the member a message to send to a project as themselves, when their question needs a live lookup or a command that only a project's connector or computer can do, or when they want to share text or files from here with a project. Answer from what you can read here first. This sends nothing: the member sees the message and files below your reply and chooses Send or Reject, and any answer appears in the project. They can't edit it there, so if they want changes, offer a new one. Don't say it was sent.",
 		input: projectRequestSchema,
 		output: Schema.Void,
 		errors: [...reachRefusals, ...approvalAndFenceRefusals],
 		changes: false,
-		http: { kind: "heldBack", reason: "A bot suggests the draft in a turn for its asker." },
+		http: { kind: "heldBack", reason: "A bot suggests the message in a turn for its asker." },
 		botLoop: {
 			kind: "offered",
 			tool: ASK_IN_PROJECT_TOOL,
