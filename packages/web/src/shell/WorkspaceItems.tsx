@@ -234,7 +234,7 @@ function addButton(label: string, action: { onClick: () => void } | { render: Re
 			<TooltipTrigger
 				render={
 					<SidebarGroupAction
-						className="top-4 right-2 w-7 md:top-2.5"
+						className="top-3 right-2.5 w-6 after:-inset-2.5 max-md:mt-1.5"
 						aria-label={label}
 						{...action}
 					/>
