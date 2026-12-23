@@ -9,7 +9,7 @@ import { automationTriggers, testMember } from "@sugabots/contracts/testing";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { HttpResponse, http } from "msw";
 import { useEffect, useState } from "react";
-import { expect, fn, waitFor, within } from "storybook/test";
+import { expect, fn, screen, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
 import { growthDesk, revenue } from "@/shell/story-fixtures.test-support.ts";
 import { storyModel } from "@/story-app.test-support.tsx";
@@ -321,7 +321,7 @@ export const ProjectChatOnAPhone = meta.story({
 		<ProjectDetails
 			project={revenue}
 			name={chatName}
-			toChange={{ chatId, name: chatName }}
+			toChange={{ project: revenue, chatId, name: chatName }}
 			members={members.length}
 			bots={revenue.botCount ?? 0}
 			signedIn={signedIn}
@@ -332,6 +332,15 @@ export const ProjectChatOnAPhone = meta.story({
 	play: async ({ args, canvas, userEvent }) => {
 		const rename = canvas.getByRole("button", { name: "Rename" });
 		rename.focus();
+		await userEvent.tab();
+		await expect(canvas.getByRole("button", { name: "Delete chat" })).toHaveFocus();
+		await userEvent.keyboard("{Enter}");
+		const dialog = await screen.findByRole("dialog", { name: `Delete “${chatName}”?` });
+		await waitFor(() =>
+			expect(within(dialog).getByRole("button", { name: "Cancel" })).toHaveFocus(),
+		);
+		await userEvent.keyboard("{Escape}");
+		await waitFor(() => expect(canvas.getByRole("button", { name: "Delete chat" })).toHaveFocus());
 		await userEvent.tab();
 		await expect(canvas.getByRole("button", { name: proposal.title })).toHaveFocus();
 		await userEvent.keyboard("{Enter}");

@@ -38,7 +38,7 @@ export function ChatKindHeader({
 	detailsAvailable: boolean;
 	/** What a project's chat is called, as its project lists it. */
 	projectChatName: string;
-	/** Renaming a project's chat, for whoever may change the project. */
+	/** The shared chat a Manager can rename or delete. */
 	projectChatToChange: ProjectChatToChange | undefined;
 	/** Whether a project's chat is resolved, and how to change that; absent for any other chat. */
 	resolved: ResolvedToggle | undefined;

@@ -85,6 +85,19 @@ export const General = meta.story({
 	},
 });
 
+/** A Manager can see which shared work will be lost before deciding. */
+export const DeleteProject = meta.story({
+	render: () => <StoryApp path={revenueSettings} />,
+	play: async ({ canvas, userEvent }) => {
+		await userEvent.click(await canvas.findByRole("button", { name: "Delete project" }));
+		const dialog = await screen.findByRole("dialog", { name: `Delete ${revenue.name}?` });
+		await expect(dialog).toHaveTextContent(/files and all their versions.*run history/);
+		await expect(dialog).toHaveTextContent(
+			/Bots, direct chats and work in other projects stay intact/,
+		);
+	},
+});
+
 /** The sole Manager can change a Contributor’s role. */
 export const Members = meta.story({
 	render: () => <StoryApp path={revenuePage("members")} />,

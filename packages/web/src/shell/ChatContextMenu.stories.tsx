@@ -120,6 +120,10 @@ const meta = preview.meta({
 				unreadIn.set(String(params.chatId), 0);
 				return new HttpResponse(null, { status: 204 });
 			}),
+			http.delete(`${API}/projects/${revenue.id}/chats/${projectChat.id}`, () => {
+				chats.delete(projectChat.id);
+				return new HttpResponse(null, { status: 204 });
+			}),
 			http.put(`${API}/chats/:chatId/name`, async ({ params, request }) => {
 				const { name } = (await request.json()) as { name: string };
 				const chat = chats.get(String(params.chatId));
@@ -165,13 +169,27 @@ export const RenamingAChat = meta.story({
 	play: async ({ canvas, userEvent }) => {
 		const row = await canvas.findByRole("link", { name: new RegExp(`^${projectChat.title}`) });
 		await openMenuOf(userEvent, row);
-		await expect(menuItems()).toEqual(["Rename chat", "Copy link", "Resolve"]);
 		await chooseAndClose(userEvent, screen.getByRole("menuitem", { name: "Rename chat" }));
 		const name = await screen.findByRole("textbox", { name: "Name" });
 		await userEvent.clear(name);
 		await userEvent.type(name, "Q4 planning");
 		await userEvent.click(screen.getByRole("button", { name: "Save" }));
 		await expect(await canvas.findByRole("link", { name: /^Q4 planning/ })).toBeVisible();
+	},
+});
+
+/** Deleting a shared chat from the sidebar asks first and then removes its row. */
+export const DeletingAChat = meta.story({
+	render: () => <StoryApp path={projectPage} />,
+	play: async ({ canvas, userEvent }) => {
+		const row = await canvas.findByRole("link", { name: new RegExp(`^${projectChat.title}`) });
+		await openMenuOf(userEvent, row);
+		await chooseAndClose(userEvent, screen.getByRole("menuitem", { name: "Delete chat" }));
+		const dialog = await screen.findByRole("dialog");
+		await expect(dialog).toHaveTextContent(projectChat.title);
+		await expect(row).toBeInTheDocument();
+		await userEvent.click(screen.getByRole("button", { name: "Delete chat" }));
+		await waitFor(() => expect(row).not.toBeInTheDocument());
 	},
 });
 

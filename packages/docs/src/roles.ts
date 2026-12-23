@@ -78,7 +78,7 @@ export const roleAbilities: readonly RoleAbility[] = [
 	{
 		label: "Mark chats resolved and reopen them",
 		roles: EVERYONE,
-		note: "Viewers can do this in chats with their own personal bots",
+		note: "Any project member can do this for everyone. Viewers can also do this in direct chats with their own Personal bots",
 	},
 	{
 		label: "Click and type on a computer's desktop",
@@ -98,7 +98,7 @@ export const roleAbilities: readonly RoleAbility[] = [
 	},
 	{
 		label:
-			"Choose the default bot, change project settings and roles, remove members and bots, delete the project, and manage connectors, computers and automations",
+			"Choose the default bot, change project settings and roles, remove members and bots, delete the project or a shared chat, and manage connectors, computers and automations",
 		roles: ALL_BUT_VIEWERS,
 		note: "Only as a Manager of that project. Turning a bot's own connector on or off also requires workspace owner or admin access",
 	},

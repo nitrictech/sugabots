@@ -2,6 +2,7 @@ import {
 	type ChatDetails,
 	DEFAULT_CHAT_HISTORY_LIMIT,
 	type Message,
+	type Project,
 	type ToolApprovalDecision,
 	type ToolCallPart,
 } from "@sugabots/contracts";
@@ -15,9 +16,18 @@ import {
 } from "@tanstack/react-query";
 import { Effect } from "effect";
 import { client } from "@/api.ts";
-import { mergeChatMessages } from "@/lib/chat-events.ts";
+import { dropUnreachedChat, mergeChatMessages } from "@/lib/chat-events.ts";
 import { refreshEveryWorkspaceApprovals } from "@/lib/chats.ts";
 import { failureMessage } from "@/lib/failure.ts";
+
+/** Deleting a chat revokes access to its history for everyone, including the Manager. */
+export function useDeleteChat({ id: projectId, workspaceId }: Project, chatId: string) {
+	const queries = useQueryClient();
+	return useMutation({
+		mutationFn: () => Effect.runPromise(client.api.chats.remove({ params: { projectId, chatId } })),
+		onSuccess: () => void dropUnreachedChat(queries, chatId, workspaceId),
+	});
+}
 
 /**
  * What to show of a message fetched while the chat's events keep it current,

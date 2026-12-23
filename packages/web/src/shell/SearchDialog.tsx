@@ -11,7 +11,7 @@ import {
 	MIN_SEARCH_CHARACTERS,
 	type WorkspaceSearchResults,
 } from "@sugabots/contracts/workspace-search";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { cn } from "cn";
 import {
@@ -28,7 +28,7 @@ import {
 	useState,
 } from "react";
 import { findBot, openPersonalProject, useBots } from "@/lib/bots.ts";
-import { useChatStarter } from "@/lib/chats.ts";
+import { projectChatsQuery, useChatStarter } from "@/lib/chats.ts";
 import { failureMessage } from "@/lib/failure.ts";
 import { fuzzySearch } from "@/lib/fuzzy-search.ts";
 import { botsLink, type ChatLinkSearch, chatByIdLink, projectsLink } from "@/lib/links.ts";
@@ -318,8 +318,9 @@ function SearchPanel({
 	const { bots } = useBots();
 	const { data: projects } = useProjects();
 	const routeParams = useParams({ strict: false });
-	const [recentChats] = useState(() =>
-		memberId && workspaceId ? readRecentChats(memberId, workspaceId) : [],
+	const recentChats = useMemo(
+		() => (memberId && workspaceId ? readRecentChats(memberId, workspaceId) : []),
+		[memberId, workspaceId],
 	);
 	const askable = askableBots(bots, recentChats);
 	const [query, setQuery] = useState("");
@@ -341,8 +342,10 @@ function SearchPanel({
 	const ownerOf = (projectId: string) => ownerOfProject(projectId, bots, projects);
 	// Keep the previous results in place so Ask doesn't jump under the pointer while typing.
 	const found = searchable && search.data ? resultGroups(search.data, ownerOf, allMatchesOf) : [];
-	const beforeTyping = startingGroups({
-		recentChats: recentChats.filter((recent) => recent.chatId !== routeParams.chat),
+	const beforeTyping = useStartingGroups({
+		workspaceId,
+		recentChats:
+			open && !typed ? recentChats.filter((recent) => recent.chatId !== routeParams.chat) : [],
 		ownerOf,
 		newBot,
 		newProject,
@@ -835,27 +838,40 @@ function resultGroups(
  * last, each while the app still lists its bot or project, then what they may
  * start and where to browse projects and bots.
  */
-function startingGroups({
+function useStartingGroups({
+	workspaceId,
 	recentChats,
 	ownerOf,
 	newBot,
 	newProject,
 	automationOwner,
 }: {
+	workspaceId: string | undefined;
 	recentChats: readonly RecentChat[];
 	ownerOf: (projectId: string) => ResourceOwner | undefined;
 	newBot: (() => void) | undefined;
 	newProject: (() => void) | undefined;
 	automationOwner: ResourceOwner | undefined;
 }): RowGroup[] {
+	// A deletion or membership change may have happened while this browser was closed.
+	const projects = [...new Set(recentChats.map((chat) => chat.projectId).filter(ownerOf))].slice(
+		0,
+		RECENT_CHATS_SHOWN,
+	);
+	const lists = useQueries({
+		queries: projects.map((projectId) => projectChatsQuery(workspaceId, projectId)),
+	});
 	const recent = recentChats
 		.flatMap((chat): Row[] => {
 			const owner = ownerOf(chat.projectId);
-			if (!owner) return [];
+			const list = lists[projects.indexOf(chat.projectId)];
+			if (!owner || !list?.isSuccess || list.fetchStatus !== "idle") return [];
+			const listed = list.data.chats.find(({ chat: entry }) => entry.id === chat.chatId);
+			if (!listed) return [];
 			return [
 				{
 					id: `recent:${chat.chatId}`,
-					label: chat.title,
+					label: listed.chat.title,
 					detail: [ownerName(owner)],
 					icon: <MessageCircle />,
 					does: { kind: "chat", chatId: chat.chatId },

@@ -782,12 +782,14 @@ const pricingChat = {
 
 /**
  * A project's chat goes by its own name, listed with the project's other
- * chats, and offers whoever runs the project a way to rename it.
+ * chats. A Manager can rename it or review what deleting it would remove.
  */
 export const NamedChat = meta.story({
 	beforeEach({ msw }) {
-		const details = storyProjectChatDetails(revenue, storyBots);
+		const messages = projectChat.map((message) => ({ ...message, chatId: pricingChat.id }));
+		const details = storyProjectChatDetails(revenue, storyBots, messages);
 		msw.use(
+			http.get(`${API}/projects/${revenue.id}/files`, () => HttpResponse.json([])),
 			http.get(`${API}/projects/${revenue.id}/chats`, () =>
 				HttpResponse.json({
 					automations: [],
@@ -807,7 +809,10 @@ export const NamedChat = meta.story({
 				}),
 			),
 			http.get(`${API}/chats/${pricingChat.id}/messages`, () =>
-				HttpResponse.json({ items: [], nextCursor: null }),
+				HttpResponse.json({
+					items: messages.map((message) => ({ kind: "message", message })),
+					nextCursor: null,
+				}),
 			),
 			...appHandlers(),
 		);
@@ -827,6 +832,10 @@ export const NamedChat = meta.story({
 		await waitFor(() =>
 			expect(screen.getByRole("menuitem", { name: "Rename chat" })).toBeVisible(),
 		);
+		await userEvent.click(screen.getByRole("menuitem", { name: "Delete chat" }));
+		const dialog = await screen.findByRole("dialog", { name: "Delete “Pricing”?" });
+		await expect(dialog).toHaveTextContent(/messages and raw tool results for everyone/);
+		await expect(dialog).toHaveTextContent(/uploads.*version history/);
 	},
 });
 
