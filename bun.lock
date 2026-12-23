@@ -264,7 +264,7 @@
         "@handlewithcare/prosemirror-suggest-changes": "0.1.8",
         "@hocuspocus/provider": "^4.11.0",
         "@leeoniya/ufuzzy": "^1.0.19",
-        "@nitric/suga-icons": "0.3.1",
+        "@nitric/suga-icons": "0.3.2",
         "@noble/hashes": "^2.5.1",
         "@novnc/novnc": "1.7.0",
         "@pierre/highlights": "0.7.0",
@@ -790,7 +790,7 @@
 
     "@napi-rs/wasm-runtime": ["@napi-rs/wasm-runtime@1.2.4", "", { "dependencies": { "@tybys/wasm-util": "^0.10.3" }, "peerDependencies": { "@emnapi/core": "^1.7.1 || ^2.0.0-alpha.4", "@emnapi/runtime": "^1.7.1 || ^2.0.0-alpha.4" } }, "sha512-AJxoUD2/15ESHbvpcyjU274nsAPLuOtPHCk0vKJM5pj//Fg/B1FXNWjPnXTT9PymCYYiHo4zPj0ZomXBKhoy7g=="],
 
-    "@nitric/suga-icons": ["@nitric/suga-icons@0.3.1", "", { "peerDependencies": { "react": ">=19" } }, "sha512-ogL8r/IslcYvbsuhr0lDmDKW1qgODloZTvez9F+a8VQBKU3eKz6kcfh6Z+VZaDP/84VhAXTdnGm/BUwKU/7lVw=="],
+    "@nitric/suga-icons": ["@nitric/suga-icons@0.3.2", "", { "peerDependencies": { "react": ">=19" } }, "sha512-x70YPf6C2sVZnPkPI1oA6SReOvBt+aZWEP4IOrtmXmS3EtzAdU3CFVLceJYl5P+53H0V96xXA+Gu66TWNzSShg=="],
 
     "@noble/ciphers": ["@noble/ciphers@2.4.0", "", {}, "sha512-AnjFn0Jv92laAkvMrghlFZq4qQCIN/4DxFV/eooqtC2YTjB7kBeLMS2T9KJX4Dn+ZVXLOwK0lSgqDtx9gvxtiw=="],
 

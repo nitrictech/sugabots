@@ -27,21 +27,24 @@ function ShellSidebarToggle() {
 	const overPage = useMediaQuery(SIDEBAR_OVER_PAGE);
 	if (isMobile) return null;
 	const open = overPage ? openMobile : openBeside;
+	const triggerProps = {
+		"aria-expanded": open,
+		size: "icon-xs",
+		className: "-ml-0.5 mr-0.5 [&_svg]:size-4!",
+	} as const;
 	// SidebarTrigger would also save a tablet's temporary choice as the desktop preference.
 	const trigger = overPage ? (
 		<Button
+			{...triggerProps}
 			data-sidebar="trigger"
 			aria-label="Toggle Sidebar"
-			aria-expanded={open}
 			variant="ghost"
-			size="icon-sm"
-			className="-ml-1"
 			onClick={() => setOpenMobile(!open)}
 		>
 			<PanelLeft />
 		</Button>
 	) : (
-		<SidebarTrigger className="-ml-1" aria-expanded={open} />
+		<SidebarTrigger {...triggerProps} />
 	);
 	return (
 		<Row gap={1.5} className="shrink-0">

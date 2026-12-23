@@ -412,7 +412,7 @@ function WorkEntry({
 						align: "start",
 						hidden: false,
 					}}
-					className="col-span-2 col-start-1 row-start-1 grid min-w-0 grid-cols-subgrid gap-y-1"
+					className="col-span-2 col-start-1 row-start-1 grid min-w-0 grid-cols-subgrid gap-y-1 self-stretch"
 					aria-current={selected ? "page" : undefined}
 					onDoubleClick={hideSidebar}
 				>
@@ -432,7 +432,10 @@ function WorkEntry({
 						<Row
 							gap={1.5}
 							wrap={isChat}
-							className="@container col-span-2 col-start-1 row-start-2 min-h-6 min-w-0"
+							className={cn(
+								"@container col-start-1 row-start-2 min-h-6 min-w-0",
+								!showActionOnTouch && "col-span-2",
+							)}
 						>
 							{showActionOnTouch && time}
 							{isChat ? (
@@ -446,23 +449,28 @@ function WorkEntry({
 				{mayResolve && (
 					<span
 						className={cn(
-							"col-start-2 row-start-1 z-10 flex justify-end justify-self-end",
+							"col-start-2 row-start-1 z-10 flex justify-self-end",
 							!resolved && "self-start",
 							// The negative margin on sr-only would push the hidden action past the list's edge.
-							canHover &&
-								"sr-only m-0 group-focus-within/menu-item:not-sr-only group-hover/menu-item:not-sr-only",
+							canHover
+								? "sr-only m-0 justify-end group-focus-within/menu-item:not-sr-only group-hover/menu-item:not-sr-only"
+								: "size-11 items-center justify-center",
 						)}
 					>
 						<IconButton
 							label={action}
 							aria-label={`${action}: ${title}`}
 							side="top"
-							size={canHover ? "icon-sm" : "icon-lg"}
-							className={cn("me-1", !resolved && (canHover ? "mt-1" : "mt-0.5"))}
+							size="icon-xs"
+							className={cn(
+								// The button moves when pressed, so a target stretched to its parent would shrink mid-tap.
+								canHover ? "me-1.5" : "relative after:absolute after:aspect-square after:w-11",
+								canHover && !resolved && "mt-1.5",
+							)}
 							disabled={setResolved.isPending}
 							onClick={() => setResolved.mutate(!resolved)}
 						>
-							{resolved ? <RotateCcw aria-hidden /> : <Check aria-hidden />}
+							{resolved ? <RotateCcw className="size-4" /> : <Check className="size-4" />}
 						</IconButton>
 					</span>
 				)}

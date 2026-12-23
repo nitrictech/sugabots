@@ -60,7 +60,11 @@ function ShortcutMenu({
 							render={
 								<SidebarMenuAction
 									showOnHover={canHover && !phone}
-									className={cn("right-0 w-7", !phone && "-mt-1", pin?.preview && "invisible")}
+									className={cn(
+										"right-0.5 w-6 after:-inset-2.5",
+										phone ? "mt-0.5" : "-mt-0.5",
+										pin?.preview && "invisible",
+									)}
 								/>
 							}
 						/>

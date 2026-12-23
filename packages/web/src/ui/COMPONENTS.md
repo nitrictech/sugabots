@@ -153,6 +153,7 @@ Keep bot tints, member names, the member's own bubble, suggestions and slide col
 
 ### Sidebar
 
+- Center 16px icons in 24px buttons for compact sidebar actions. The 4px gap on each side scales to whole device pixels at 125% and 175%.
 - In a [collapsible group](primitives/combinations/sidebar.stories.tsx), keep the chevron beside the label without `ml-auto`. The right edge has room for one `SidebarGroupAction`. Use `Avatar` size `sm` for faces (24px is the closest stock size to 22px).
 - A row's badge and action share the right edge. Pair `SidebarMenuAction showOnHover` with `group-hover/menu-item:hidden group-focus-within/menu-item:hidden` on `SidebarMenuBadge`. Push a `Kbd` shortcut to the end of `SidebarMenuButton` with `ml-auto`.
 - [Shell](../shell/Shell.tsx) uses `ResizablePanel` so members can drag the sidebar wider or narrower. `SidebarRail` only folds. The header toggle collapses the panel. Give [Sidebar](../shell/Sidebar.tsx) `collapsible="none"` and `w-full` so the panel sets the width. Use `h-visible min-h-0` on `SidebarProvider` so content scrolls between Search and the account menu.
