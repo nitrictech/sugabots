@@ -10,7 +10,7 @@ import {
 } from "@/ui/primitives/dropdown-menu.tsx";
 import { Button } from "./button.tsx";
 import { SectionLabel } from "./section-label.tsx";
-import { sidebarRow } from "./sidebar-row.ts";
+import { Text } from "./typography.tsx";
 
 const meta = preview.meta({
 	title: "Primitives/To replace/Section Label",
@@ -25,9 +25,9 @@ export const OverRows = meta.story({
 		<div className="flex w-60 flex-col gap-px">
 			<SectionLabel {...args} headingLevel={2} className="px-2 pb-1" />
 			{["General", "Members", "Models"].map((name) => (
-				<div key={name} className={sidebarRow()}>
+				<Text key={name} as="div" size="sm" tone="muted" className="px-2 py-1.5">
 					{name}
-				</div>
+				</Text>
 			))}
 		</div>
 	),
