@@ -66,7 +66,7 @@ const model = remote?.model ?? (await modelProvider({ streamReply: replyChunks }
 const id = crypto.randomUUID().slice(0, 8);
 let closing = false;
 const streams = [];
-const people = [];
+const users = [];
 const groups = [];
 const samples = { send: [], firstText: [], reply: [], read: [], signIn: [] };
 const results = [];
@@ -81,18 +81,18 @@ async function prepare() {
 		const label = `Load${i + 1}`;
 		if (remote) {
 			if (i && i % signInBurst === 0) await delay(signInWindowMs);
-			people.push(await remote.account(label));
+			users.push(await remote.account(label));
 		} else {
 			const user = client(origin);
 			const { user: member } = await user.register(label);
-			people.push({
+			users.push({
 				user,
 				member,
 				login: { email: member.email, password: "disposable-test-member" },
 			});
 		}
 	}
-	for (const [i, { user, member }] of people.entries()) {
+	for (const [i, { user, member }] of users.entries()) {
 		const index = i % workspaces;
 		if (i < workspaces) {
 			const slug = `load-${id}-${index}`;
@@ -122,7 +122,7 @@ async function prepare() {
 			// Everyone opens one chat. Concentrate the remaining work in the
 			// first workspace to see whether other customers slow down too.
 			const member = busyFirst && i >= members ? 0 : i % members;
-			const { user } = people[member];
+			const { user } = users[member];
 			const group = member % workspaces;
 			const { chat } = await user.json(
 				`${groups[group].project}/chats`,
@@ -172,14 +172,16 @@ async function prepare() {
 		return stream;
 	}
 	await Promise.all(
-		people.flatMap(({ user }, i) => [open(user, "/me"), open(user, groups[i % workspaces].space)]),
+		users.flatMap(({ user }, i) => [open(user, "/me"), open(user, groups[i % workspaces].space)]),
 	);
 	await Promise.all(
 		entries.map(async (entry, i) => {
 			entry.stream = await open(entry.user, entry.path, disconnect && i === 0);
 		}),
 	);
-	console.log(`${streams.length} live streams ready in ${workspaces} workspaces`);
+	console.log(
+		`${streams.length} live streams ready in ${workspaces} workspace${workspaces === 1 ? "" : "s"}`,
+	);
 	return entries;
 }
 
@@ -201,7 +203,7 @@ async function measureTurn({ user, path, group, stream }, round) {
 	try {
 		done = await eventually(
 			() => {
-				if (stream.finished) throw new Error(`Connection closed on ${path}`);
+				if (stream.finished) throw new Error(`Stream closed on ${path}`);
 				const frame = frames().find(
 					(e) => e.event.type === "message.completed" || e.event.type === "message.failed",
 				);
@@ -270,7 +272,7 @@ async function runRound(entries, round) {
 	};
 	const logins =
 		round === 1
-			? people.slice(0, signIns).map(async ({ login }) => {
+			? users.slice(0, signIns).map(async ({ login }) => {
 					const other = client(origin, { authorization: remote?.authorization });
 					const start = now();
 					await other.json("/auth/sign-in/email", login);
@@ -393,7 +395,7 @@ try {
 } finally {
 	closing = true;
 	await Promise.allSettled(streams.map((stream) => stream.close()));
-	if (remote) await Promise.allSettled(people.map(({ user }) => user.json("/auth/sign-out", {})));
+	if (remote) await Promise.allSettled(users.map(({ user }) => user.json("/auth/sign-out", {})));
 	else {
 		await server.close();
 		model.close();

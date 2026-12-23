@@ -389,8 +389,9 @@ const CHECKED_WORDS: readonly CheckedWord[] = [
 		keptIn: [/^packages\/web\/\.storybook\/public\/mockServiceWorker\.js$/],
 	},
 	{ word: "injected credentials" },
-	{ word: "internal error" },
-	{ word: "invocation" },
+	// Field names in Cloudflare's GraphQL analytics schema.
+	{ word: "internal error", otherMeanings: /\bfatalInternalErrors\b/g },
+	{ word: "invocation", otherMeanings: /\bdurableObjectsInvocationsAdaptiveGroups\b/g },
 	{ word: "job runner" },
 	{ word: "join link" },
 	{ word: "live query" },
