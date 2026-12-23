@@ -204,10 +204,6 @@
 		"<p> classes": 5,
 		"<span> classes": 2
 	},
-	"packages/web/src/shell/AccountMenu.tsx": {
-		"<div> classes": 2,
-		"<span> classes": 7
-	},
 	"packages/web/src/shell/Bot.stories.tsx": {
 		"<div> classes": 3,
 		"<p> classes": 3,
@@ -233,9 +229,6 @@
 	"packages/web/src/shell/SearchDialog.tsx": {
 		"<div> classes": 3,
 		"<p> classes": 12
-	},
-	"packages/web/src/shell/SidebarProject.tsx": {
-		"<span> classes": 15
 	},
 	"packages/web/src/shell/You.tsx": {
 		"<span> classes": 6

@@ -87,7 +87,6 @@ const ALLOWED_COLORS: Readonly<Record<string, ReadonlySet<string>>> = {
 	"packages/web/src/screens/SidePanel.tsx": new Set(["bg-black/10"]),
 	"packages/web/src/screens/MessageFiles.tsx": new Set(["max-md:bg-black"]),
 	"packages/web/src/screens/DeckPresent.tsx": new Set(["bg-black"]),
-	"packages/web/src/shell/SidebarProject.tsx": new Set(["text-black/80"]),
 	"packages/website/src/landing/demo-video.tsx": new Set(["bg-black"]),
 	"packages/website/src/docs/components/code-block.tsx": new Set([
 		"bg-rose-400",

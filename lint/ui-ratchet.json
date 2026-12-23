@@ -197,7 +197,6 @@
 		"AvatarFallback": 3
 	},
 	"packages/web/src/shell/AccountMenu.tsx": {
-		"SidebarMenuButton": 1,
 		"import MemberAvatar from @/screens/member-avatar.tsx": 1
 	},
 	"packages/web/src/shell/HelpMenu.tsx": {
