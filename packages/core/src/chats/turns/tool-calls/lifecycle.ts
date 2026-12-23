@@ -9,6 +9,8 @@ import { Data, Schema } from "effect";
 
 export const APPROVAL_NO_LONGER_APPLIES = userText`The tool wasn't run: its approval no longer applies.`;
 
+export const CALL_NOT_SENT = userText`The call was interrupted and wasn't sent to the connector.`;
+
 export const INTERRUPTED_CALL = userText`This call was cut short before it finished, so it may or may not have made its change. Check what it did before asking for it again.`;
 
 /**
@@ -61,7 +63,7 @@ export interface ToolCallAbandonment {
 
 export type ToolCallEvent = Data.TaggedEnum<{
 	/** The tool returned, or threw. */
-	Close: { readonly outcome: { output: JsonValue } | { error: UserText } };
+	Close: { readonly outcome: { output: JsonValue } | { error: UserText; output?: JsonValue } };
 	/** The decision was recorded. */
 	Decide: { readonly decision: ApprovalDecision };
 	/** The allowed call began running. */
@@ -85,7 +87,7 @@ export function transition(state: ToolCallState, event: ToolCallEvent): Transiti
 			if (state.status !== "running") return refused("The call is not running");
 			return next(
 				"error" in outcome
-					? { ...state, status: "failed", output: null, error: outcome.error }
+					? { ...state, status: "failed", output: outcome.output ?? null, error: outcome.error }
 					: { ...state, status: "completed", output: outcome.output, error: null },
 			);
 		},

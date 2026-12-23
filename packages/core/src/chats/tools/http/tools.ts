@@ -82,10 +82,19 @@ export function httpTools(
 					if (cause instanceof EgressRefused) return failed(cause.userMessage);
 					throw cause;
 				}
+				if (response.status >= 400) {
+					await response.body?.cancel();
+					return failed(
+						userText`The service refused the request with HTTP ${response.status}. Check the request and the connector's sign-in.`,
+						// An arbitrary endpoint's error response doesn't establish whether it changed anything.
+						true,
+					);
+				}
 				const bytes = await readUpTo(response, MAX_RESPONSE_BYTES);
 				if (!bytes) {
 					return failed(
 						userText`The response was larger than ${MAX_RESPONSE_BYTES / 1024 / 1024} MB. Ask for less, for example a page at a time.`,
+						true,
 					);
 				}
 				return {

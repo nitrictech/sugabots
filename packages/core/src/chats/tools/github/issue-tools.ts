@@ -1,3 +1,4 @@
+import { userText } from "@sugabots/errors";
 import { tool } from "ai";
 import { Effect, Schema } from "effect";
 import type { NotBotComment } from "../../../providers/connectors/github/connected.ts";
@@ -89,14 +90,12 @@ export function issueTools({ connected, repositorySchema, onRepository, sign }: 
 						Effect.catchTags({
 							NotBotIssue: (refused) =>
 								Effect.succeed(
-									failed(
-										`#${number} was opened by ${refused.author}, not a bot, so bots can't change its title or description. Comment on it instead.`,
-									),
+									failed(userText`${refused.userMessage} Comment on #${number} instead.`),
 								),
 							IssueIsPullRequest: () =>
 								Effect.succeed(
 									failed(
-										`#${number} is a pull request: change its title, description or state with update_pull_request. update_issue only labels and assigns it.`,
+										userText`#${number} is a pull request: change its title, description or state with update_pull_request. update_issue only labels and assigns it.`,
 									),
 								),
 						}),
@@ -208,15 +207,12 @@ function reactionSubject(
 ) {
 	if (on === "issue" || on === "pull_request") {
 		return number === undefined
-			? failed(`Give the ${on === "issue" ? "issue's" : "pull request's"} number.`)
+			? failed(userText`Give the ${on === "issue" ? "issue's" : "pull request's"} number.`)
 			: { kind: on, number };
 	}
 	return commentId === undefined
-		? failed("Give the comment's commentId.")
+		? failed(userText`Give the comment's commentId.`)
 		: { kind: on, commentId };
 }
 
-const notBotComment = (refused: NotBotComment) =>
-	Effect.succeed(
-		failed(`That comment is ${refused.author}'s, not a bot's, so bots can't change it.`),
-	);
+const notBotComment = (refused: NotBotComment) => Effect.succeed(failed(refused.userMessage));

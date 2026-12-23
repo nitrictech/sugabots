@@ -1,10 +1,11 @@
-import { createMCPClient, type ListToolsResult } from "@ai-sdk/mcp";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { createMCPClient, type ListToolsResult, MCPClientError } from "@ai-sdk/mcp";
 import type { ConnectorTool } from "@sugabots/contracts";
 import { type UserText, userText } from "@sugabots/errors";
 import type { JSONSchema7, Tool, ToolExecutionOptions } from "ai";
 import { VERSION } from "../../version.ts";
 import { type EgressHttpClient, EgressRefused } from "../network/egress.ts";
-import { upstreamErrorText } from "../upstream-error-text.ts";
+import { ConnectorCallNotMade, signInRefused, stoppedByEgress } from "./call-not-made.ts";
 import { needsSignIn, type OAuthClient } from "./oauth.ts";
 
 /**
@@ -49,7 +50,10 @@ export interface ServerListing {
 
 export interface ServerSession {
 	list(): Promise<ServerListing>;
-	/** run calls `name` from `listing` without listing the tools again. */
+	/**
+	 * run calls `name` from `listing` without listing the tools again. Rejects
+	 * with `ConnectorCallNotMade` when the call is known to have changed nothing.
+	 */
 	run(
 		listing: ServerListing,
 		name: string,
@@ -74,6 +78,7 @@ export async function connectServer(
 	const send = target.oauth?.fetch ?? fetch;
 	let closeSignal: AbortSignal | undefined;
 	let closeError: { cause: unknown } | undefined;
+	const toolCalls = new AsyncLocalStorage<{ requests: number }>();
 	const open = (protocolVersionDiscovery: boolean) =>
 		createMCPClient({
 			clientName: "sugabots",
@@ -83,6 +88,8 @@ export async function connectServer(
 				url: target.url,
 				headers: target.headers,
 				fetch: async (input, init) => {
+					const toolCall = toolCalls.getStore();
+					if (toolCall && init?.method === "POST") toolCall.requests++;
 					if (init?.method !== "DELETE" || !closeSignal) return send(input, init);
 					// The SDK's client.close() takes no signal and suppresses DELETE errors.
 					const signal = init.signal ? AbortSignal.any([init.signal, closeSignal]) : closeSignal;
@@ -134,18 +141,29 @@ export async function connectServer(
 			if (!definition) throw new Error(`The listing has no tool called ${name}`);
 			const execute = client.toolsFromDefinitions({ tools: [definition] })[name]?.execute;
 			if (!execute) throw new Error(`The listing has no tool called ${name}`);
-			try {
-				return await execute(input, options);
-			} catch (cause) {
-				// The model is told why a server rejected a call, so it can correct it.
-				const said = isServerError(cause) ? cause.message : httpErrorAnswer(cause);
-				if (said === undefined) throw cause;
-				const text = upstreamErrorText(said, [
-					...Object.values(target.headers),
-					...(target.oauth?.sentTokens() ?? []),
-				]);
-				return { isError: true, content: [{ type: "text", text }] };
-			}
+			const call = async () => {
+				const sent = { requests: 0 };
+				try {
+					return await toolCalls.run(sent, async () => execute(input, options));
+				} catch (cause) {
+					// A server may ask for a call to be sent again to finish it, so a refusal
+					// after the first request doesn't show that nothing changed.
+					const refused =
+						sent.requests === 1 &&
+						(signInRefused(cause) || needsSignIn(cause) || stoppedByEgress(cause));
+					throw sent.requests === 0 || refused ? new ConnectorCallNotMade({ cause }) : cause;
+				}
+			};
+			return call().catch((cause: unknown) => {
+				const repeats =
+					target.oauth &&
+					definition.annotations?.readOnlyHint === true &&
+					cause instanceof ConnectorCallNotMade &&
+					MCPClientError.isInstance(cause.cause) &&
+					cause.cause.statusCode === 401;
+				if (repeats) return call();
+				throw cause;
+			});
 		},
 		close: async (signal = AbortSignal.timeout(SERVER_CLOSE_TIMEOUT_MS)) => {
 			closeSignal = signal;
@@ -229,19 +247,4 @@ function isServerError(cause: unknown): cause is Error & { code: number } {
 		cause.name === "MCPClientError" &&
 		typeof (cause as { code?: unknown }).code === "number"
 	);
-}
-
-/**
- * httpErrorAnswer returns what a server said with an HTTP error status, or
- * undefined when `cause` is anything else. The SDK's own message is not used,
- * because it adds advice meant for whoever writes the client.
- */
-function httpErrorAnswer(cause: unknown): string | undefined {
-	if (!(cause instanceof Error) || cause.name !== "MCPClientError") return undefined;
-	const { statusCode, responseBody } = cause as { statusCode?: unknown; responseBody?: unknown };
-	if (typeof statusCode !== "number" || statusCode < 400) return undefined;
-	const body = typeof responseBody === "string" ? responseBody.trim() : "";
-	return body
-		? `The call failed with HTTP ${statusCode}. The server said: ${body}`
-		: `The call failed with HTTP ${statusCode}.`;
 }

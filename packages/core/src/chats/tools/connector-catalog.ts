@@ -23,6 +23,7 @@ import {
 	type ReachesEnabledConnector,
 } from "../../proofs/can-use-connector.ts";
 import { named } from "../../proofs/proof.ts";
+import { ConnectorCallNotMade } from "../../providers/connectors/call-not-made.ts";
 import {
 	type ConnectorSessions,
 	connectorSessions,
@@ -709,8 +710,17 @@ function buildConnectorTools(
 					described,
 					{
 						...tool,
-						execute: (input, options) =>
-							useSession((session) => session.run(listing, described.name, input, options)),
+						execute: async (input, options) => {
+							let opened = false;
+							try {
+								return await useSession((session) => {
+									opened = true;
+									return session.run(listing, described.name, input, options);
+								});
+							} catch (cause) {
+								throw opened ? cause : new ConnectorCallNotMade({ cause });
+							}
+						},
 					},
 					{ description: described.description ?? "", inputSchema },
 				),

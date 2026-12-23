@@ -217,11 +217,15 @@ export type TurnEnding =
 			readonly mayRunAgain: boolean;
 			readonly retryAfterMillis?: number;
 	  }
+	/** A member must check the external change before the bot acts again. */
+	| { readonly kind: "changeUncertain" }
 	/** The run was stopped short, as it was asked to. */
 	| { readonly kind: "cancelled" };
 
 /** What a tool call returned, or how it failed. */
-type CallOutcome = { readonly output: unknown } | { readonly error: UserText };
+export type CallOutcome =
+	| { readonly output: unknown }
+	| { readonly error: UserText; readonly output?: unknown };
 
 /**
  * What recording a tool call as sent found, before it is sent. Each call is

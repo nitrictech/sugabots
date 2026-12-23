@@ -171,14 +171,14 @@ const layerWith = ({ stepTimeout, checkEvery }: Timing) =>
 				);
 
 			/**
-			 * Ends the turn as answered or cancelled. An answer a steer reached
+			 * Ends the turn without retrying. An answer a steer reached
 			 * first, which no step has read, doesn't end it: the turn takes another
 			 * step to read it, unless it may take no more (`noMoreSteps`), when the
 			 * steer starts a turn of its own.
 			 */
 			const endAs = (
 				principal: BotPrincipal,
-				kind: "answered" | "cancelled",
+				kind: "answered" | "cancelled" | "changeUncertain",
 				noMoreSteps = false,
 			) =>
 				Effect.map(
@@ -195,6 +195,7 @@ const layerWith = ({ stepTimeout, checkEvery }: Timing) =>
 					const { step } = place;
 					const loaded = yield* runningTurn.load(principal, step);
 					if (loaded._tag === "Ended") return finished;
+					if (loaded._tag === "ChangeUncertain") return yield* endAs(principal, "changeUncertain");
 					if (loaded._tag === "Waiting") {
 						return {
 							_tag: "Waiting",
@@ -267,7 +268,11 @@ const layerWith = ({ stepTimeout, checkEvery }: Timing) =>
 											),
 										),
 									);
-									if (output instanceof Turns.Tools.ToolApprovalRequired) return output;
+									if (
+										output instanceof Turns.Tools.ToolApprovalRequired ||
+										output instanceof Turns.Tools.ExternalChangeUncertain
+									)
+										return output;
 									return yield* offered.modelOutput({ ...call, input: checked.input, output });
 								}).pipe(
 									// A refusal its records met reaches here as a defect: give it back as one.
@@ -364,13 +369,15 @@ const layerWith = ({ stepTimeout, checkEvery }: Timing) =>
 									const results = yield* Effect.forEach(sends, makeCall, {
 										concurrency: "unbounded",
 									});
-									const completed = results.flatMap((result) => {
-										if (!(result.output instanceof Turns.Tools.ToolApprovalRequired)) {
-											return [{ toolCallId: result.toolCallId, output: result.output }];
-										}
-										asks.push({ toolCallId: result.toolCallId, ...result.output.asked });
-										return [];
-									});
+									const completed: Array<{ toolCallId: string; output: Turns.ToolResultOutput }> =
+										[];
+									for (const { toolCallId, output } of results) {
+										if (output instanceof Turns.Tools.ExternalChangeUncertain)
+											return yield* endAs(principal, "changeUncertain");
+										if (output instanceof Turns.Tools.ToolApprovalRequired)
+											asks.push({ toolCallId, ...output.asked });
+										else completed.push({ toolCallId, output });
+									}
 									// An approver must see the whole input they allow, so a call whose
 									// input the approval card can't show in full is refused, not asked.
 									const [shown, tooLarge] = Arr.partition(asks, (ask) =>

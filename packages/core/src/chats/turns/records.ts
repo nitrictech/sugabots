@@ -1,6 +1,7 @@
 export * as TurnRecords from "./records.ts";
 
 import { chatStream, streamEvent } from "@sugabots/contracts";
+import type { ApprovalRefused } from "@sugabots/contracts/errors/proofs";
 import { type DomainError, type UserText, userText } from "@sugabots/errors";
 import { jsonSchema, type ModelMessage, type ToolResultPart, type ToolSet, tool } from "ai";
 import {
@@ -19,7 +20,7 @@ import {
 	Schema,
 	Semaphore,
 } from "effect";
-import { type Database, transaction } from "../../database/database.ts";
+import { type Database, query, transaction } from "../../database/database.ts";
 import { EventBus } from "../../database/events/bus.ts";
 import type { ToolCallRow } from "../../database/schema.ts";
 import { ChatFileStore } from "../../files/chat-file-store.ts";
@@ -28,6 +29,7 @@ import type { EndsTurn } from "../../proofs/ends-turn.ts";
 import { proveRunsTurn, type RunsTurn } from "../../proofs/runs-turn.ts";
 import { Models } from "../../providers/models/models.ts";
 import { processLayer, Tier } from "../../tiers.ts";
+import { ExternalChangeUncertain } from "../tools/failed.ts";
 import { modelPrompt, steerPromptMessages } from "./context.ts";
 import { TurnExecution } from "./execution.ts";
 import { type FenceRefusal, holdRunningTurn } from "./fence.ts";
@@ -35,6 +37,7 @@ import { logTurnDefect } from "./lifecycle.ts";
 import type {
 	ApprovalAsked,
 	ApprovalBinding,
+	CallOutcome,
 	CallPlan,
 	CallRecord,
 	DecidedStepApproval,
@@ -47,8 +50,9 @@ import type {
 	TurnSetting,
 } from "./loop-values.ts";
 import { type LostEnding, type ReplyDraft, type TurnCheckpoint, TurnStore } from "./store.ts";
-import { INTERRUPTED_CALL } from "./tool-calls/lifecycle.ts";
+import { CALL_NOT_SENT, INTERRUPTED_CALL } from "./tool-calls/lifecycle.ts";
 import { sameCallAsSent, ToolCallStore } from "./tool-calls/store.ts";
+import { continuesUncertainChange } from "./uncertain-change.ts";
 import type { WorkAdmission } from "./work-admission.ts";
 
 /**
@@ -120,10 +124,13 @@ export interface Interface {
 	readonly finishToolCall: <P, T>(
 		runsTurn: RunsTurn<P, T>,
 		callId: string,
-		outcome: { readonly output: unknown } | { readonly error: UserText },
+		outcome: CallOutcome,
 	) => Effect.Effect<void, FenceRefusal>;
 	/** Records that a permitted write has reached dispatch. */
-	readonly markActed: <P, T>(runsTurn: RunsTurn<P, T>) => Effect.Effect<void, FenceRefusal>;
+	readonly markConnectorWriteDispatched: <P, T>(
+		runsTurn: RunsTurn<P, T>,
+		callId: string,
+	) => Effect.Effect<void, FenceRefusal | ApprovalRefused>;
 	/**
 	 * Starts a call an approver allowed (see `ToolCallStore.beginExecution`),
 	 * or says what became of it if an earlier execution of the turn started it,
@@ -211,6 +218,8 @@ type LoadedStep =
 			readonly steered: boolean;
 	  }
 	| { readonly _tag: "Waiting"; readonly approvals: readonly string[] }
+	/** The turn, or work it continues, made an external change nobody can confirm. */
+	| { readonly _tag: "ChangeUncertain" }
 	| { readonly _tag: "Ended" };
 
 /** How a step's model request ended. */
@@ -261,9 +270,17 @@ export const make = Effect.gen(function* () {
 			const withdrawn = new Set(begun.checkpoint?.withdrawnApprovals ?? []);
 			const calls = begun.checkpoint?.calls ?? [];
 			const callsStep = Math.max(0, (begun.checkpoint?.steps ?? 1) - 1);
-			const recordedCallIds = calls.some((call) => call.result === undefined)
-				? yield* toolCalls.recordedCallIds(runsTurn.turn.value, callsStep)
+			const recorded = calls.some((call) => call.result === undefined)
+				? yield* toolCalls.recordedCalls(runsTurn.turn.value, callsStep)
 				: [];
+			for (const call of recorded) {
+				if (call.status === "running" && call.connectorWriteDispatched === false)
+					yield* toolCalls.interrupt(runsTurn, call.id, CALL_NOT_SENT);
+			}
+			const uncertain = yield* query((db) =>
+				continuesUncertainChange(db, runsTurn.turn.value),
+			).pipe(Effect.provide(database));
+			if (uncertain) return { _tag: "ChangeUncertain" };
 			const loaded: LoadedStep = {
 				_tag: "Begun",
 				setting,
@@ -271,7 +288,9 @@ export const make = Effect.gen(function* () {
 				requested: (begun.checkpoint?.steps ?? 0) > step,
 				calls,
 				callsStep,
-				recordedCallIds,
+				recordedCallIds: recorded.flatMap(({ sdkToolCallId }) =>
+					sdkToolCallId === null ? [] : [sdkToolCallId],
+				),
 				approvals: bound.map((approval) => {
 					if (withdrawn.has(approval.approvalId)) return { ...approval, decision: "withdrawn" };
 					const recorded = decided.get(approval.approvalId);
@@ -431,11 +450,18 @@ export const make = Effect.gen(function* () {
 				return {
 					_tag: "Finished",
 					id: row.id,
-					outcome: { error: row.error ?? TOOL_CALL_FAILED },
+					outcome: {
+						error: row.error ?? TOOL_CALL_FAILED,
+						...(row.output === null ? {} : { output: row.output }),
+					},
 				};
 			}
 			if (row.status === "awaiting_approval") {
 				return { _tag: "NotSent", id: row.id, error: AWAITS_APPROVAL };
+			}
+			if (row.connectorWriteDispatched === false) {
+				yield* toolCalls.interrupt(runsTurn, row.id, CALL_NOT_SENT);
+				return { _tag: "NotSent", id: row.id, error: CALL_NOT_SENT };
 			}
 			if (row.writeOrDelete) {
 				yield* toolCalls.interrupt(runsTurn, row.id, INTERRUPTED_CALL);
@@ -526,7 +552,13 @@ export const make = Effect.gen(function* () {
 					return { _tag: "Send", id } satisfies CallRecord;
 				}),
 			).pipe(Effect.provideContext(database)),
-		markActed: turns.markActed,
+		markConnectorWriteDispatched: (runsTurn, callId) =>
+			transaction(
+				Effect.gen(function* () {
+					yield* turns.markActed(runsTurn);
+					yield* toolCalls.markConnectorWriteDispatched(runsTurn, callId);
+				}),
+			).pipe(Effect.provideContext(database)),
 		planToolCalls: (runsTurn, plans) => turns.planCalls(runsTurn, plans),
 		finishToolCall: (runsTurn, callId, outcome) =>
 			Effect.asVoid(toolCalls.close(runsTurn, callId, outcome)),
@@ -597,6 +629,13 @@ export const make = Effect.gen(function* () {
 				switch (ending.kind) {
 					case "cancelled":
 						yield* turns.cancel(runsTurn);
+						return { willRetry: false, steered: false };
+					case "changeUncertain":
+						yield* turns.fail(runsTurn, {
+							userMessage: new ExternalChangeUncertain().userMessage,
+							mayRunAgain: false,
+							handOnSteers: false,
+						});
 						return { willRetry: false, steered: false };
 					case "failed":
 						return { willRetry: yield* turns.fail(runsTurn, ending), steered: false };

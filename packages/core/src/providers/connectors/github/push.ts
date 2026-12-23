@@ -38,14 +38,20 @@ export const pushBundle = (input: {
 				if (fetched !== input.commit) {
 					return yield* new PushFailed({
 						reason: `The bundle carries ${fetched}, not the commit that was allowed`,
+						pushed: "no",
 					});
 				}
 				const refspec = `${input.force ? "+" : ""}${input.commit}:refs/heads/${input.branch}`;
-				yield* git(repository, ["push", "--quiet", input.remoteUrl, refspec], {
-					GIT_CONFIG_COUNT: "1",
-					GIT_CONFIG_KEY_0: "http.extraHeader",
-					GIT_CONFIG_VALUE_0: `Authorization: ${GitHub.basicAuthorizationValue(input.credential)}`,
-				});
+				yield* git(
+					repository,
+					["push", "--quiet", input.remoteUrl, refspec],
+					{
+						GIT_CONFIG_COUNT: "1",
+						GIT_CONFIG_KEY_0: "http.extraHeader",
+						GIT_CONFIG_VALUE_0: `Authorization: ${GitHub.basicAuthorizationValue(input.credential)}`,
+					},
+					{ pushing: true },
+				);
 			}),
 		(directory) =>
 			inScratch(() => rm(directory, { recursive: true, force: true })).pipe(Effect.ignore),
@@ -58,11 +64,19 @@ const MAX_GIT_OUTPUT_BYTES = 10 * 1024 * 1024;
 function inScratch<A>(work: () => Promise<A>) {
 	return Effect.tryPromise({
 		try: work,
-		catch: (cause) => new PushFailed({ reason: `Couldn't use a scratch folder: ${String(cause)}` }),
+		catch: (cause) =>
+			new PushFailed({ reason: `Couldn't use a scratch folder: ${String(cause)}`, pushed: "no" }),
 	});
 }
 
-function git(cwd: string, args: readonly string[], env: Record<string, string> = {}) {
+const REFUSED_REF = /^\s*!\s+\[(?:remote )?rejected\]/m;
+
+function git(
+	cwd: string,
+	args: readonly string[],
+	env: Record<string, string> = {},
+	{ pushing = false } = {},
+) {
 	return Effect.callback<string, PushFailed>((resume) => {
 		const child = execFile(
 			"git",
@@ -89,6 +103,7 @@ function git(cwd: string, args: readonly string[], env: Record<string, string> =
 							reason: missing
 								? "git isn't installed where Sugabots runs"
 								: stderr.trim().split("\n").at(-1) || error.message,
+							pushed: !pushing || missing ? "no" : REFUSED_REF.test(stderr) ? "refused" : "maybe",
 						}),
 					),
 				);
@@ -98,9 +113,15 @@ function git(cwd: string, args: readonly string[], env: Record<string, string> =
 	});
 }
 
-/** Git couldn't push. `reason` is git's last line, which names refs and the remote's refusal. */
-class PushFailed
-	extends Schema.TaggedError<PushFailed>()("PushFailed", { reason: Schema.String })
+/**
+ * `pushed` distinguishes failure before sending, an explicit remote refusal,
+ * and an uncertain outcome after sending.
+ */
+export class PushFailed
+	extends Schema.TaggedError<PushFailed>()("PushFailed", {
+		reason: Schema.String,
+		pushed: Schema.Literals(["no", "refused", "maybe"]),
+	})
 	implements DomainError
 {
 	readonly isRetryable = false;
@@ -109,6 +130,8 @@ class PushFailed
 		return `git push failed: ${this.reason}`;
 	}
 	get userMessage() {
-		return userText`The push didn't go through.`;
+		return this.pushed === "refused"
+			? userText`GitHub refused the push, for example because the branch has newer commits or is protected. Check the branch before pushing again.`
+			: userText`The push didn't go through.`;
 	}
 }

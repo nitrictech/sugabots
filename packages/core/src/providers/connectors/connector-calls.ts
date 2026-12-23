@@ -4,10 +4,12 @@ import { safeValidateTypes } from "@ai-sdk/provider-utils";
 import { connectorToolKey } from "@sugabots/contracts";
 import type { ConnectorToolsUnavailable } from "@sugabots/contracts/errors/connectors";
 import { ApprovalNeeded, ResourceHidden } from "@sugabots/contracts/errors/proofs";
+import { userText } from "@sugabots/errors";
 import { asSchema } from "ai";
 import { Context, Duration, Effect, Layer, Option } from "effect";
 import { withComputerApproval } from "../../chats/tools/computer/tools.ts";
 import { ConnectorCatalog, type OfferedTool } from "../../chats/tools/connector-catalog.ts";
+import { ExternalChangeUncertain, ToolCallError, ToolFailure } from "../../chats/tools/failed.ts";
 import { withRecordedCall } from "../../chats/tools/recorded-call.ts";
 import { buildCatalog } from "../../chats/tools/tool-search/catalog.ts";
 import { searchOfferedTools } from "../../chats/tools/tool-search/tool.ts";
@@ -20,6 +22,8 @@ import {
 } from "../../proofs/can-use-connector.ts";
 import type { RunsTurn } from "../../proofs/runs-turn.ts";
 import { processLayer, Tier } from "../../tiers.ts";
+import { failureDiagnostic } from "../failure-diagnostic.ts";
+import { ConnectorCallNotMade } from "./call-not-made.ts";
 import { type ConnectorSessions, connectorSessions } from "./connector-sessions.ts";
 
 export interface Interface {
@@ -252,7 +256,20 @@ export function from(discovery: ConnectorCatalog.Interface): Interface {
 					withRecordedCall(undefined, call.toolCall, approved.resolvedTargets),
 					approved.computer,
 				);
-				return yield* Effect.tryPromise({
+				const failure = () =>
+					use.writeOrDelete
+						? new ExternalChangeUncertain()
+						: new ToolCallError({
+								userMessage: userText`The connector call failed. Check the service and its sign-in before trying again.`,
+							});
+				// Members are told little of a failure, so the logs say which call it was.
+				const identified = Effect.annotateLogs({
+					referenceId: call.toolCall,
+					turnId: turn.turn.value,
+					connectorId: use.reach.connector.value,
+					tool: use.tool,
+				});
+				const output = yield* Effect.tryPromise({
 					try: async (signal) =>
 						execute(approvedTool.arguments, {
 							toolCallId: approved.sdkToolCallId ?? call.toolCall,
@@ -262,10 +279,40 @@ export function from(discovery: ConnectorCatalog.Interface): Interface {
 						}),
 					catch: (cause) => cause,
 				}).pipe(
-					Effect.catch((cause) =>
-						cause instanceof ApprovalNeeded ? Effect.fail(cause) : Effect.die(cause),
-					),
+					Effect.catch((cause) => {
+						if (cause instanceof ApprovalNeeded) return Effect.fail(cause);
+						const diagnostic = failureDiagnostic(cause);
+						if (cause instanceof ConnectorCallNotMade)
+							return Effect.logWarning(`A connector call was not made: ${diagnostic}`).pipe(
+								identified,
+								Effect.as(new ToolCallError({ userMessage: cause.userMessage })),
+							);
+						return Effect.logError(`A connector call failed: ${diagnostic}`).pipe(
+							identified,
+							Effect.as(failure()),
+						);
+					}),
 				);
+				if (output instanceof ToolFailure) {
+					if (!output.changePossible || !use.writeOrDelete)
+						return new ToolCallError({ userMessage: output.error });
+					yield* Effect.logWarning(`A connector call may have made a change: ${output.error}`).pipe(
+						identified,
+					);
+					return new ExternalChangeUncertain();
+				}
+				if (
+					typeof output === "object" &&
+					output !== null &&
+					"isError" in output &&
+					output.isError === true
+				) {
+					yield* Effect.logWarning("A connector's server answered a call with an error").pipe(
+						identified,
+					);
+					return failure();
+				}
+				return output;
 			}),
 	});
 }

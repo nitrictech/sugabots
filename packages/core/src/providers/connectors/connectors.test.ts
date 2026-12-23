@@ -145,7 +145,7 @@ describe.skipIf(!process.env.DATABASE_URL)("connecting a project, against Postgr
 					? ConnectorSignIn.layerNoDeps.pipe(Layer.provide([ConnectorStore.layer, egress]))
 					: Layer.succeed(ConnectorSignIn.Service, {
 							clients: Effect.succeed({
-								for: () => ({ sentTokens: () => new Set<string>(), fetch }),
+								for: () => ({ fetch }),
 							}),
 							begin: () => Effect.succeed({ authorizationUrl: "https://auth.example/authorize" }),
 							finish: () => Effect.void,

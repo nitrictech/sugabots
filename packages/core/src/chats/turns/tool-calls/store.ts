@@ -36,11 +36,12 @@ import {
 	holdTurnForToolWrite,
 } from "../fence.ts";
 import { mayRunTools } from "../lifecycle.ts";
-import type { ApprovalBinding } from "../loop-values.ts";
+import type { ApprovalBinding, CallOutcome } from "../loop-values.ts";
 import { WorkAdmission } from "../work-admission.ts";
 import {
 	APPROVAL_NO_LONGER_APPLIES,
 	type ApprovalDecision,
+	CALL_NOT_SENT,
 	INTERRUPTED_CALL,
 	isFinished,
 	type ToolCallAbandonment,
@@ -108,8 +109,18 @@ export interface Interface {
 		runsTurn: RunsTurn<P, T>,
 		key: { readonly step?: number; readonly toolCallId: string },
 	) => Effect.Effect<ToolCallRow | undefined, FenceRefusal>;
-	/** The model's ids for calls already recorded for this step of the turn. */
-	readonly recordedCallIds: (turnId: string, step: number) => Effect.Effect<readonly string[]>;
+	/** Marks the call in the same transaction that marks its turn as having acted. */
+	readonly markConnectorWriteDispatched: <P, T>(
+		runsTurn: RunsTurn<P, T>,
+		callId: string,
+	) => Effect.Effect<void, ApprovalRefused, Transaction>;
+	/** Stored call state for recovery, independent of current tool settings. */
+	readonly recordedCalls: (
+		turnId: string,
+		step: number,
+	) => Effect.Effect<
+		readonly Pick<ToolCallRow, "id" | "sdkToolCallId" | "status" | "connectorWriteDispatched">[]
+	>;
 	/**
 	 * Ends the call `callId`, sent but not finished, as interrupted, telling
 	 * members `userMessage` of it; a pending approval is denied. `undefined`
@@ -124,7 +135,7 @@ export interface Interface {
 	readonly close: <P, T>(
 		runsTurn: RunsTurn<P, T>,
 		toolCallId: string,
-		outcome: ToolCallOutcome,
+		outcome: CallOutcome,
 	) => Effect.Effect<ToolCallPart | undefined, FenceRefusal>;
 	/** Parks the calls a reply asked for until members decide them. */
 	readonly requestApprovals: (
@@ -214,7 +225,12 @@ export const make = Effect.gen(function* () {
 					output: next.output,
 					error: next.error,
 					...(event._tag === "Decide" ? { decidedAt: now } : {}),
-					...(event._tag === "BeginExecution" ? { startedAt: now } : {}),
+					...(event._tag === "BeginExecution"
+						? {
+								startedAt: now,
+								connectorWriteDispatched: row.connectorId && row.writeOrDelete ? false : null,
+							}
+						: {}),
 					...(isFinished(next.status) && !isFinished(row.status) ? { finishedAt: now } : {}),
 				})
 				.where(eq(toolCall.id, row.id))
@@ -244,6 +260,8 @@ export const make = Effect.gen(function* () {
 									input: boundedJson(input.input),
 									atOffset: input.atOffset,
 									writeOrDelete: input.writeOrDelete,
+									connectorWriteDispatched:
+										input.binding.kind === "connector" && input.writeOrDelete ? false : null,
 									...bindingColumns(input.binding),
 									executionInput: asRecordedJson(input.input),
 									sentInExecution: runsTurn.execution,
@@ -288,17 +306,42 @@ export const make = Effect.gen(function* () {
 				),
 			),
 
-		recordedCallIds: (turnId, step) =>
+		markConnectorWriteDispatched: (runsTurn, callId) =>
 			operation(
-				"recordedCallIds",
-				Effect.map(
-					query((db) =>
+				"markConnectorWriteDispatched",
+				Effect.gen(function* () {
+					const [dispatched] = yield* query((db) =>
 						db
-							.select({ id: toolCall.sdkToolCallId })
-							.from(toolCall)
-							.where(and(eq(toolCall.turnId, turnId), eq(toolCall.step, step))),
-					),
-					(rows) => rows.flatMap(({ id }) => (id === null ? [] : [id])),
+							.update(toolCall)
+							.set({ connectorWriteDispatched: true })
+							.where(
+								and(
+									eq(toolCall.id, callId),
+									eq(toolCall.turnId, runsTurn.turn.value),
+									eq(toolCall.sentInExecution, runsTurn.execution),
+									eq(toolCall.status, "running"),
+									eq(toolCall.connectorWriteDispatched, false),
+								),
+							)
+							.returning({ id: toolCall.id }),
+					);
+					if (!dispatched) return yield* new ApprovalRefused();
+				}),
+			),
+
+		recordedCalls: (turnId, step) =>
+			operation(
+				"recordedCalls",
+				query((db) =>
+					db
+						.select({
+							id: toolCall.id,
+							sdkToolCallId: toolCall.sdkToolCallId,
+							status: toolCall.status,
+							connectorWriteDispatched: toolCall.connectorWriteDispatched,
+						})
+						.from(toolCall)
+						.where(and(eq(toolCall.turnId, turnId), eq(toolCall.step, step))),
 				),
 			),
 
@@ -363,7 +406,12 @@ export const make = Effect.gen(function* () {
 							ToolCallEvent.Close({
 								outcome:
 									"error" in outcome
-										? outcome
+										? {
+												error: outcome.error,
+												...(outcome.output === undefined
+													? {}
+													: { output: boundedJson(outcome.output) }),
+											}
 										: { output: boundedJson(withImagesCounted(outcome.output)) },
 							}),
 						);
@@ -593,18 +641,13 @@ export const make = Effect.gen(function* () {
 								.orderBy(toolCall.createdAt, toolCall.id)
 								.for("update"),
 						);
-						const abandoned = yield* Effect.forEach(unfinished, (row) =>
-							apply(
-								row,
-								ToolCallEvent.Abandon({
-									...ending,
-									userMessage:
-										row.status === "running" && row.writeOrDelete
-											? INTERRUPTED_CALL
-											: ending.userMessage,
-								}),
-							),
-						);
+						const abandoned = yield* Effect.forEach(unfinished, (row) => {
+							if (row.status !== "running" || !row.writeOrDelete)
+								return apply(row, ToolCallEvent.Abandon(ending));
+							const userMessage =
+								row.connectorWriteDispatched === false ? CALL_NOT_SENT : INTERRUPTED_CALL;
+							return apply(row, ToolCallEvent.Abandon({ ...ending, userMessage }));
+						});
 						yield* emit(
 							abandoned.flatMap((row) =>
 								row ? [ChatEvent.ToolCallFinished(toolCallChange(row))] : [],
@@ -691,8 +734,6 @@ export const layer = processLayer(Layer.effect(Service, make));
 /** Stored inputs and outputs are cut at this many characters of JSON. */
 const MAX_STORED_JSON_CHARACTERS = 64_000;
 
-type ToolCallOutcome = { output: unknown } | { error: UserText };
-
 export const APPROVED_CALL_MISMATCH =
 	"The call was already claimed, or no longer matches what was approved";
 export const APPROVED_CONNECTOR_CHANGED = "The connector's configuration changed after approval";
@@ -739,6 +780,9 @@ function boundedJson(value: unknown): JsonValue {
 		return JSON.parse(text);
 	}
 	return {
+		// Unversioned previews can hide legacy connector error fields. New calls
+		// record their outcome separately before their result is shortened.
+		formatVersion: 1,
 		truncated: true,
 		characters: text.length,
 		preview: text.slice(0, MAX_STORED_JSON_CHARACTERS),

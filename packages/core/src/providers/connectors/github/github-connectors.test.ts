@@ -590,7 +590,10 @@ describe.skipIf(!process.env.DATABASE_URL)("GitHub connectors, against Postgres"
 				runOnPostgres(
 					connected.commentOnIssue({ repository: "acme/web", number: 21, body: "On it." }),
 				),
-			).rejects.toMatchObject({ _tag: "GitHubRequestFailed", status: 422 });
+			).rejects.toMatchObject({
+				_tag: "GitHubWriteNotStarted",
+				cause: { _tag: "GitHubRequestFailed", status: 422 },
+			});
 		} finally {
 			lostRepositories = false;
 		}

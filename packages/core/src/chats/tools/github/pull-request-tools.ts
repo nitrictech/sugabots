@@ -1,3 +1,4 @@
+import { userText } from "@sugabots/errors";
 import { tool } from "ai";
 import { Effect, Schema } from "effect";
 import { BOT_BRANCH_PREFIX } from "../../../providers/connectors/github/connected.ts";
@@ -97,7 +98,7 @@ export function pullRequestTools({ connected, repositorySchema, onRepository, si
 						Effect.catchTag("NotBotPullRequest", (refused) =>
 							Effect.succeed(
 								failed(
-									`#${number} is from ${refused.branch}, not a branch under ${BOT_BRANCH_PREFIX}, so bots can't change it. Comment on it with comment_on_pull_request instead.`,
+									userText`${refused.userMessage} Comment on #${number} with comment_on_pull_request instead.`,
 								),
 							),
 						),

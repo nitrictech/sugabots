@@ -1,3 +1,4 @@
+import { inspect } from "node:util";
 import { ActionForbidden, ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { toolCallPartSchema } from "@sugabots/contracts/messages";
 import {
@@ -14,7 +15,12 @@ import {
 } from "@sugabots/core/authentication/seed.test-support";
 import { ConnectorCatalog } from "@sugabots/core/chats/tools/connector-catalog";
 import { CALL_TOOL } from "@sugabots/core/chats/tools/tool-search/tool";
-import { aChatWithConnectorAwaitingReply, runningTurns } from "@sugabots/core/chats/turns/testing";
+import {
+	aChatWithConnectorAwaitingReply,
+	releaseTurn,
+	runningTurns,
+	waitingTurns,
+} from "@sugabots/core/chats/turns/testing";
 import { Turns } from "@sugabots/core/chats/turns/turns";
 import type { CommittedEvent } from "@sugabots/core/database/events/outbox";
 import { bot, connector, connectorGrant, membership } from "@sugabots/core/database/schema";
@@ -27,14 +33,16 @@ import {
 	gitHubSetupAt,
 	installedConnector,
 	json,
+	listsRepositories,
 	mintsTokens,
 	standInGitHub,
 } from "@sugabots/core/providers/connectors/github/github.test-support";
 import { Models } from "@sugabots/core/providers/models/models";
+import { DisplayName } from "@sugabots/errors";
 import { type JSONSchema7, jsonSchema, tool } from "ai";
 import { eq } from "drizzle-orm";
-import { Context, Effect, Layer, Schema } from "effect";
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { Context, Effect, Layer, Logger, References, Schema } from "effect";
+import { afterAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import {
 	botLoopOnPostgres,
 	calling,
@@ -48,6 +56,43 @@ import {
 	toolResultFor,
 	wikiWipe,
 } from "./testing.ts";
+
+const rpcRequest = Schema.Struct({ id: Schema.optional(Schema.Unknown), method: Schema.String });
+
+/** An MCP server offering `wipe`, answering each call to it with `answerCall` until it is stopped. */
+function wikiServer(answerCall: (id: unknown) => Response) {
+	let calls = 0;
+	let stopped = false;
+	return {
+		toolCalls: () => calls,
+		stop: () => {
+			stopped = true;
+		},
+		fetch: async (input: string | URL | Request, init?: RequestInit) => {
+			if (stopped) throw new TypeError("The server is stopped");
+			const request = new Request(input, init);
+			if (request.method !== "POST") return new Response(null, { status: 405 });
+			const { id, method } = Schema.decodeUnknownSync(rpcRequest)(await request.json());
+			const answer = (result: object) =>
+				Response.json({
+					jsonrpc: "2.0",
+					id,
+					result: { resultType: "complete", ...result },
+				});
+			if (method === "server/discover")
+				return answer({
+					supportedVersions: [request.headers.get("mcp-protocol-version")],
+					capabilities: { tools: {} },
+				});
+			if (method === "tools/list")
+				return answer({
+					tools: [{ name: "wipe", description: "Wipe", inputSchema: { type: "object" } }],
+				});
+			calls++;
+			return answerCall(id);
+		},
+	};
+}
 
 /**
  * Connector tools through the bot loop on Postgres: calls parked for
@@ -576,7 +621,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 					httpClients: { for: () => fetch },
 					connect: async () => ({ list, run, close: async () => {} }),
 				});
-				const { model } = calling(CALL_TOOL, {
+				const { model, requests } = calling(CALL_TOOL, {
 					tool: "files__upload_file",
 					arguments: {
 						uploadUrl: "https://storage.googleapis.com/uploads.linear.app/example",
@@ -597,15 +642,17 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				expect(list).toHaveBeenCalledTimes(3);
 				expect(run).not.toHaveBeenCalled();
 				if (!serverOffersUpload) {
+					expect(requests).toHaveLength(2);
+					expect(JSON.stringify(requests[1]?.continuationMessages)).toContain(
+						"Give the file to upload",
+					);
 					expect(resumed).toEqual({ _tag: "Finished" });
 					expect(await callsOf(ran.turnId)).toMatchObject([
 						{
 							id: parked.id,
 							approvalStatus: "allowed",
-							output: {
-								status: "failed",
-								error: expect.stringContaining("Give the file to upload"),
-							},
+							status: "failed",
+							error: expect.stringContaining("Give the file to upload"),
 						},
 					]);
 					return;
@@ -1045,12 +1092,288 @@ describe.skipIf(!process.env.DATABASE_URL)(
 			},
 		);
 
+		it("doesn't restart an uncertain write for a message sent while it was running", async () => {
+			const execute = vi.fn(async () => {
+				await chatsAs(adminId).send({
+					chatId,
+					retryKey: crypto.randomUUID(),
+					message: "Keep going.",
+				});
+				throw new Error("Lost the response");
+			});
+			const { model } = calling(CALL_TOOL, { tool: "wiki__wipe", arguments: {} });
+			const ran = await loop.runTurn(chatId, { model, connectorTools: wiki("allow", execute) });
+			expect(await storedTurn(ran.turnId)).toMatchObject({
+				status: "failed",
+				error: new Turns.Tools.ExternalChangeUncertain().userMessage,
+				steers: [expect.anything()],
+			});
+			expect(await runOnPostgres(waitingTurns({ chatId, botId }))).toEqual([]);
+			await runOnPostgres(releaseTurn(ran.run));
+			await chatsAs(adminId).send({
+				chatId,
+				retryKey: crypto.randomUUID(),
+				message: "I checked. Carry on.",
+			});
+			const followUp = await loop.runTurn(chatId, scriptedSteps({ text: ["Done."] }));
+			expect(await storedTurn(followUp.turnId)).toMatchObject({ status: "done" });
+			expect(execute).toHaveBeenCalledOnce();
+		});
+
+		it.each(["throws", "MCP error"])(
+			"stops after an uncertain external write (%s), keeping only a safe failure",
+			async (failure) => {
+				const privateDiagnostic = "upstream response containing a credential";
+				const execute = vi.fn(async () => {
+					if (failure === "throws") throw new Error(privateDiagnostic);
+					return { isError: true, content: [{ type: "text", text: privateDiagnostic }] };
+				});
+				const call = {
+					toolCallId: "first",
+					toolName: CALL_TOOL,
+					input: { tool: "wiki__wipe", arguments: {} },
+				};
+				const { model, requests } = scriptedSteps(
+					{ calls: [call] },
+					{ calls: [{ ...call, toolCallId: "retry" }] },
+				);
+				const ran = await loop.runTurn(chatId, { model, connectorTools: wiki("allow", execute) });
+				expect(execute).toHaveBeenCalledOnce();
+				expect(requests).toHaveLength(1);
+				expect(await storedTurn(ran.turnId)).toMatchObject({
+					status: "failed",
+					writeOrDeleteStarted: true,
+				});
+				const calls = await callsOf(ran.turnId);
+				expect(calls).toMatchObject([
+					{
+						status: "failed",
+						error: `${new Turns.Tools.ExternalChangeUncertain().userMessage} Reference: ${calls[0]?.id}.`,
+						output: { _tag: "ExternalChangeUncertain", isRetryable: false },
+					},
+				]);
+				expect(JSON.stringify(calls)).not.toContain(privateDiagnostic);
+			},
+		);
+
+		it.each([
+			{ failure: "session", sent: 0, uncertain: false },
+			{ failure: "HTTP 401", sent: 1, uncertain: false },
+			{ failure: "HTTP 429", sent: 1, uncertain: true },
+			{ failure: "JSON-RPC -32602", sent: 1, uncertain: true },
+			{ failure: "lost response", sent: 1, uncertain: true },
+		] as const)(
+			"stops after an MCP write fails ($failure) only when the server may have made the change",
+			async ({ failure, sent, uncertain }) => {
+				const described = { name: "wipe", description: "Wipe", readOnly: null, destructive: null };
+				await onDatabase((db) =>
+					db
+						.update(connector)
+						.set({ handle: "wiki", tools: [described], toolAccess: { wipe: "allow" } })
+						.where(eq(connector.id, connectorId)),
+				);
+				const privateResponse = "upstream response containing a credential";
+				const server = wikiServer((id) => {
+					if (failure === "HTTP 401") return new Response(privateResponse, { status: 401 });
+					if (failure === "HTTP 429") return new Response(privateResponse, { status: 429 });
+					if (failure === "lost response") throw new TypeError(privateResponse);
+					return Response.json({
+						jsonrpc: "2.0",
+						id,
+						error: { code: -32602, message: privateResponse },
+					});
+				});
+				const connectorTools = ConnectorCatalog.from({
+					connectors: await runOnPostgres(
+						ConnectorStore.Service.pipe(Effect.provide(ConnectorStore.layer)),
+					),
+					httpClients: { for: () => server.fetch },
+				});
+				if (failure === "session") {
+					// The first turn keeps the server's tool list, so the next opens a session only to call.
+					const { model } = scriptedSteps({ text: ["Hello."] });
+					const first = await loop.runTurn(chatId, { model, connectorTools });
+					await runOnPostgres(releaseTurn(first.run));
+					await chatsAs(adminId).send({
+						chatId,
+						retryKey: crypto.randomUUID(),
+						message: "Wipe it",
+					});
+					server.stop();
+				}
+				const printed = vi.spyOn(console, "log").mockImplementation(() => {});
+				onTestFinished(() => printed.mockRestore());
+				const { model, requests } = calling(CALL_TOOL, { tool: "wiki__wipe", arguments: {} });
+				const ran = await loop.runTurn(chatId, { model, connectorTools });
+				const logged = printed.mock.calls.map((line) => inspect(line, { depth: 10 }));
+
+				expect(server.toolCalls()).toBe(sent);
+				expect(requests).toHaveLength(uncertain ? 1 : 2);
+				expect(await storedTurn(ran.turnId)).toMatchObject({
+					status: uncertain ? "failed" : "done",
+				});
+				const [call] = await callsOf(ran.turnId);
+				expect(call).toMatchObject({
+					status: "failed",
+					error: uncertain
+						? `${new Turns.Tools.ExternalChangeUncertain().userMessage} Reference: ${call?.id}.`
+						: expect.stringContaining("the call wasn't made"),
+				});
+				const failureLog = logged.find((line) => line.includes("A connector call"));
+				for (const id of [call?.id, ran.turnId, connectorId]) expect(failureLog).toContain(id);
+				expect(JSON.stringify({ call, requests, logged })).not.toContain(privateResponse);
+			},
+		);
+
+		it.each([
+			{ helpers: "one helper", uncertain: true },
+			{ helpers: "a helper that finishes before another", uncertain: true },
+			{ helpers: "a helper whose reply failed", uncertain: false },
+		] as const)(
+			"hands work back to the asking bot after $helpers only when no change is uncertain",
+			async ({ helpers, uncertain }) => {
+				const editor = await seedMember(workspaceId, "editor");
+				const asked = await Promise.all(
+					Array.from({ length: helpers === "a helper that finishes before another" ? 2 : 1 }, () =>
+						seedBot(workspaceId, { createdById: adminId }),
+					),
+				);
+				for (const { id } of asked)
+					await onDatabase((db) => db.update(bot).set({ model: "m" }).where(eq(bot.id, id)));
+				const projectId = await seedProject(workspaceId, {
+					leadBotId: botId,
+					managers: [adminId],
+					bots: asked.map(({ id }) => id),
+					members: [editor],
+				});
+				const installedId = await seedConnector(workspaceId, projectId);
+				await onDatabase((db) =>
+					db.insert(connectorGrant).values(
+						asked.map(({ id }) => ({
+							projectId,
+							botId: id,
+							connectorId: installedId,
+							addressRevision: 1,
+						})),
+					),
+				);
+				const chatId = await seedProjectChat(workspaceId, projectId, editor);
+				const parent = await seedTurnAnswering(
+					chatId,
+					botId,
+					{ member: editor },
+					{ status: "done" },
+				);
+				const triggerMessageId = await seedMessage(chatId, { bot: botId, turn: parent });
+				const turns = Context.get(loop.services, Turns.Service);
+				for (const { id } of asked)
+					await runOnPostgres(
+						turns.ask({ chatId, botId: id, triggerMessageId, reason: "collaboration" }),
+					);
+				const execute = vi.fn(async () => {
+					throw new Error("The response was lost");
+				});
+				const connectorTools = wiki("allow", execute, installedId);
+				const wipe = {
+					calls: [
+						{
+							toolCallId: "wipe",
+							toolName: CALL_TOOL,
+							input: { tool: "wiki__wipe", arguments: {} },
+						},
+					],
+				};
+				const first = scriptedSteps(
+					uncertain
+						? wipe
+						: new Models.ModelNotOffered({ model: DisplayName.fromRecord("test-model") }),
+				);
+				const helped = await loop.runTurn(chatId, { model: first.model, connectorTools });
+				expect(await storedTurn(helped.turnId)).toMatchObject({ status: "failed" });
+				await runOnPostgres(releaseTurn(helped.run));
+				if (asked.length > 1) {
+					const { model } = scriptedSteps({ text: ["My part is done."] });
+					const sibling = await loop.runTurn(chatId, { model, connectorTools });
+					expect(await storedTurn(sibling.turnId)).toMatchObject({ status: "done" });
+					await runOnPostgres(releaseTurn(sibling.run));
+				}
+
+				const back = scriptedSteps({ text: ["Here is what happened."] });
+				const handedBack = await loop.runTurn(chatId, { model: back.model, connectorTools });
+				expect(handedBack.run.request).toMatchObject({ botId, reason: "hand_back" });
+				expect(back.requests).toHaveLength(uncertain ? 0 : 1);
+				expect(execute).toHaveBeenCalledTimes(uncertain ? 1 : 0);
+				expect(await storedTurn(handedBack.turnId)).toMatchObject(
+					uncertain
+						? {
+								status: "failed",
+								error: new Turns.Tools.ExternalChangeUncertain().userMessage,
+							}
+						: { status: "done" },
+				);
+				if (!uncertain) return;
+
+				// A member who has checked the service can ask again.
+				await runOnPostgres(releaseTurn(handedBack.run));
+				await chatsAs(editor).send({
+					chatId,
+					retryKey: crypto.randomUUID(),
+					message: "I checked. Carry on.",
+				});
+				const again = scriptedSteps({ text: ["Carrying on."] });
+				const answered = await loop.runTurn(chatId, { model: again.model, connectorTools });
+				expect(await storedTurn(answered.turnId)).toMatchObject({ status: "done" });
+			},
+			15_000,
+		);
+
+		it.each([
+			{ method: "get", status: 502, uncertain: false },
+			{ method: "post", status: 502, uncertain: true },
+			{ method: "post", status: 422, uncertain: true },
+		] as const)(
+			"keeps an HTTP $method $status failure safe and stops only a possible external change",
+			async ({ method, status, uncertain }) => {
+				await onDatabase((db) =>
+					db
+						.update(connector)
+						.set({ kind: "http", handle: "wiki", toolAccess: { post: "allow" } })
+						.where(eq(connector.id, connectorId)),
+				);
+				const privateDiagnostic = "upstream response containing a credential";
+				const fetch = vi.fn(async () => new Response(privateDiagnostic, { status }));
+				const connectorTools = ConnectorCatalog.from({
+					connectors: await runOnPostgres(
+						ConnectorStore.Service.pipe(Effect.provide(ConnectorStore.layer)),
+					),
+					httpClients: { for: () => fetch },
+				});
+				const { model, requests } = calling(CALL_TOOL, {
+					tool: `wiki__${method}`,
+					arguments: { path: "/entries" },
+				});
+				const ran = await loop.runTurn(chatId, { model, connectorTools });
+				expect(fetch).toHaveBeenCalledOnce();
+				expect(requests).toHaveLength(uncertain ? 1 : 2);
+				const calls = await callsOf(ran.turnId);
+				expect(calls).toMatchObject([
+					{
+						status: "failed",
+						output: { _tag: uncertain ? "ExternalChangeUncertain" : "ToolCallError" },
+					},
+				]);
+				expect(JSON.stringify({ calls, requests })).not.toContain(privateDiagnostic);
+			},
+		);
+
 		it.each([
 			{ change: "before Allow", name: "selected repositories swap paths before Allow" },
 			{ change: "after Allow", name: "selected repositories swap paths after Allow" },
 			{ change: "branch before Allow", name: "the default base branch changes before Allow" },
 			{ change: "branch after Allow", name: "the default base branch changes after Allow" },
 			{ change: "outage at Allow", name: "GitHub fails to answer at Allow" },
+			{ change: "refused write", name: "GitHub refuses the write with HTTP 422" },
+			{ change: "lost result", name: "GitHub's successful write response is cut short" },
 		] as const)(
 			"sends a GitHub call only to the target it was allowed for, when $name",
 			async ({ change }) => {
@@ -1074,6 +1397,16 @@ describe.skipIf(!process.env.DATABASE_URL)(
 							: json({ default_branch: defaultBase });
 					}
 					if (method === "POST" && path === "/repos/acme/web/pulls") {
+						if (change === "refused write") return json({ message: "Invalid base branch" }, 422);
+						if (change === "lost result")
+							return new Response(
+								new ReadableStream({
+									start(controller) {
+										controller.error(new Error("The successful response was cut short"));
+									},
+								}),
+								{ status: 201 },
+							);
 						return json({ number: 15, html_url: "https://github.com/acme/web/pull/15" }, 201);
 					}
 					return undefined;
@@ -1109,7 +1442,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 						),
 					),
 				);
-				const { model } = calling(CALL_TOOL, {
+				const { model, requests } = calling(CALL_TOOL, {
 					tool: `${before.handle}__open_pull_request`,
 					arguments: {
 						repository: "acme/web",
@@ -1137,6 +1470,21 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				};
 				const adminChat = asMember(await loop.callWithConnectorCatalog(connectorTools), adminId);
 				const allow = () => adminChat.decide({ toolCallId: parked.id, decision: "allow_once" });
+				if (change === "refused write" || change === "lost result") {
+					await allow();
+					await resumeAt(ran, 1);
+					expect(opened()).toHaveLength(1);
+					expect(requests).toHaveLength(change === "lost result" ? 1 : 2);
+					expect(await callsOf(ran.turnId)).toMatchObject([
+						{
+							status: "failed",
+							output: {
+								_tag: change === "lost result" ? "ExternalChangeUncertain" : "ToolCallError",
+							},
+						},
+					]);
+					return;
+				}
 				if (change === "outage at Allow") {
 					// An outage isn't a change: the request stays open for Allow to be tried again.
 					gitHubDown = true;
@@ -1188,6 +1536,93 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				await adminChat.decide({ toolCallId: fresh.call.id, decision: "allow_once" });
 				expect(await resumeAt(ran, 1)).toEqual({ _tag: "Finished" });
 				expect(opened()).toMatchObject([{ body: { base: defaultBase } }]);
+			},
+		);
+
+		it.each(["credential", "lookup", "after draft change"] as const)(
+			"continues after GitHub fails at %s only when no change was sent",
+			async (stage) => {
+				let fail = false;
+				const github = standInGitHub(
+					({ method, path }) => {
+						if (fail && stage === "credential" && path.endsWith("/access_tokens"))
+							return json({ message: "Service unavailable" }, 503);
+						if (method === "GET" && path === "/repos/acme/web/pulls/5")
+							return stage === "lookup"
+								? json({ message: "Service unavailable" }, 503)
+								: json({
+										node_id: "PR_5",
+										draft: true,
+										head: {
+											ref: "sugabots/fix-login",
+											sha: "1".repeat(40),
+											repo: { full_name: "acme/web" },
+										},
+									});
+						if (path === "/graphql") return json({ data: {} });
+						if (method === "PATCH" && path === "/repos/acme/web/pulls/5")
+							return json({ message: "Invalid base branch" }, 422);
+						return undefined;
+					},
+					mintsTokens,
+					listsRepositories,
+				);
+				const setup = await gitHubSetupAt(github.fetch, "https://sugabots.example.com");
+				const installed = await installedConnector(setup, { projectId, adminId });
+				await setup.call(await setup.member(adminId), "gitHubConnectors.addRepository", {
+					projectId,
+					connectorId: installed,
+					repository: "acme/web",
+				});
+				const [configured] = await onDatabase((db) =>
+					db
+						.update(connector)
+						.set({ toolAccess: { update_pull_request: "allow" } })
+						.where(eq(connector.id, installed))
+						.returning(),
+				);
+				if (!configured) throw new Error("No GitHub connector");
+				await onDatabase((db) =>
+					db.insert(connectorGrant).values({
+						projectId,
+						botId,
+						connectorId: installed,
+						addressRevision: configured.addressRevision,
+					}),
+				);
+				const connectorTools = await runOnPostgres(
+					ConnectorCatalog.Service.pipe(
+						Effect.provide(
+							ConnectorCatalog.layer.pipe(Layer.provide(egressToGitHub(github.fetch))),
+						),
+					),
+				);
+				const { model, requests } = calling(CALL_TOOL, {
+					tool: `${configured.handle}__update_pull_request`,
+					arguments: { repository: "acme/web", number: 5, draft: false, base: "release" },
+				});
+				fail = true;
+				const references = new Set<unknown>();
+				const logger = Logger.make(({ fiber }) => {
+					references.add(fiber.getRef(References.CurrentLogAnnotations).referenceId);
+				});
+				const ran = await loop.runTurn(chatId, { model, connectorTools }, { logger });
+				const partial = stage === "after draft change";
+				expect(
+					github.asked.filter(
+						({ method, path }) =>
+							path === "/graphql" || (method === "PATCH" && path === "/repos/acme/web/pulls/5"),
+					),
+				).toHaveLength(partial ? 2 : 0);
+				expect(requests).toHaveLength(partial ? 1 : 2);
+				const [failed] = await callsOf(ran.turnId);
+				if (!failed) throw new Error("Missing GitHub call");
+				expect(failed).toMatchObject({
+					status: "failed",
+					output: { _tag: partial ? "ExternalChangeUncertain" : "ToolCallError" },
+					error: expect.stringContaining(failed.id),
+				});
+				expect(references).toContain(failed.id);
 			},
 		);
 

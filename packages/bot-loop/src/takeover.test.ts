@@ -6,17 +6,17 @@ import {
 	aChatWithConnectorAwaitingReply,
 	type TurnCheckpoint,
 } from "@sugabots/core/chats/turns/testing";
-import type { Turns } from "@sugabots/core/chats/turns/turns";
+import { Turns } from "@sugabots/core/chats/turns/turns";
 import { EventBus } from "@sugabots/core/database/events/bus";
 import type { CommittedEvent } from "@sugabots/core/database/events/outbox";
-import { membership, turn } from "@sugabots/core/database/schema";
+import { connector, membership, toolCall, turn } from "@sugabots/core/database/schema";
 import { closeDatabase, onDatabase, runOnPostgres } from "@sugabots/core/database/testing";
 import { asMember } from "@sugabots/core/operations/chats/testing";
 import { Models } from "@sugabots/core/providers/models/models";
 import { streamed } from "@sugabots/core/providers/models/testing";
 import { Egress } from "@sugabots/core/providers/network/egress";
 import { unimplemented } from "@sugabots/core/testing";
-import { DisplayName } from "@sugabots/errors";
+import { DisplayName, userText } from "@sugabots/errors";
 import { eq, sql } from "drizzle-orm";
 import { Duration, Effect, Option, Schema } from "effect";
 import { afterAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
@@ -27,12 +27,11 @@ import {
 	controlledClock,
 	enableWebSearch,
 	examplePage,
-	failedCall,
 	openTurnInChat,
+	resumeAt,
 	scriptedSteps,
 	storedReply,
 	storedTurn,
-	toolResultFor,
 	wikiWipe,
 } from "./testing.ts";
 
@@ -301,74 +300,301 @@ describe.skipIf(!process.env.DATABASE_URL)(
 			expect(await storedReply(ran.turnId)).toMatchObject({ status: "writing", content: "" });
 		});
 
-		it("marks a write/delete call a stopped execution sent as interrupted when the turn resumes, rather than send it again", async () => {
-			const started = Promise.withResolvers<void>();
-			const cutShort = Promise.withResolvers<void>();
-			onTestFinished(() => cutShort.resolve());
+		it.each([0, 1])(
+			"keeps a connector call interrupted before dispatch separate from %i earlier writes",
+			async (earlier) => {
+				const execute = vi.fn(async () => ({ removed: true }));
+				const write = (toolCallId: string) => ({
+					calls: [
+						{ toolCallId, toolName: CALL_TOOL, input: { tool: "wiki__wipe", arguments: {} } },
+					],
+				});
+				const { model, requests } = scriptedSteps(
+					...(earlier ? [write("first")] : []),
+					write("interrupted"),
+					{ text: ["I couldn't send the call."] },
+				);
+				const { steps, authentication } = await loop.loopOver({
+					model,
+					connectorTools: wiki("allow", execute),
+				});
+				const { run, opened } = await openTurnInChat(chatId, steps);
+				const at = (step: number) => ({ turnId: opened.turnId, attempt: 0, step });
+				const first = await authentication.authenticate(opened.turnId);
+				if (earlier) await steps.step(run.request, first, at(0));
+				let second: typeof first | undefined;
+				afterCommit = async (events) => {
+					if (second || !events.some(({ event }) => event.type === "tool_call.started")) return;
+					second = await authentication.authenticate(opened.turnId);
+				};
+				expect(await steps.step(run.request, first, at(earlier))).toEqual({ _tag: "Superseded" });
+				if (!second) throw new Error("The new execution never took over");
+				await steps.step(run.request, second, at(earlier));
+				await steps.step(run.request, second, at(earlier + 1));
+				expect(execute).toHaveBeenCalledTimes(earlier);
+				expect(await storedTurn(opened.turnId)).toMatchObject({
+					status: "done",
+					writeOrDeleteStarted: earlier > 0,
+				});
+				expect(requests).toHaveLength(earlier + 2);
+				expect(
+					(await callsOf(opened.turnId)).find((call) => call.sdkToolCallId === "interrupted"),
+				).toMatchObject({
+					status: "failed",
+					error: expect.stringContaining("wasn't sent"),
+				});
+			},
+		);
+
+		it.each(["unchanged", "read-only", "disabled", "legacy"] as const)(
+			"stops an interrupted external write after restart with its connector %s",
+			async (change) => {
+				const started = Promise.withResolvers<void>();
+				const cutShort = Promise.withResolvers<void>();
+				onTestFinished(() => cutShort.resolve());
+				const execute = vi.fn(async () => {
+					started.resolve();
+					await cutShort.promise;
+					return { removed: true };
+				});
+				const { model, requests } = scriptedSteps(
+					{
+						text: ["Wiping. "],
+						calls: [
+							{
+								toolCallId: "sdk-1",
+								toolName: CALL_TOOL,
+								input: { tool: "wiki__wipe", arguments: {} },
+							},
+						],
+					},
+					{ text: ["Check the wiki."] },
+				);
+				let resumed = false;
+				const catalog = wiki("allow", execute);
+				const time = await controlledClock();
+				const { steps, authentication, runningTurn } = await loop.loopOver(
+					{
+						model,
+						connectorTools: {
+							...catalog,
+							forTurn: (...args) =>
+								catalog.forTurn(...args).pipe(
+									Effect.map((listed) => {
+										if (resumed && change === "read-only")
+											for (const offered of Object.values(listed.tools)) {
+												offered.described = { ...offered.described, readOnly: true };
+												offered.writeOrDelete = false;
+											}
+										return listed;
+									}),
+								),
+						},
+					},
+					{ clock: time.clock },
+				);
+				const { run, opened } = await openTurnInChat(chatId, steps);
+				const at = (step: number) => ({ turnId: opened.turnId, attempt: 0, step });
+				// The first execution sends the call, which doesn't come back: its process stops.
+				const first = await authentication.authenticate(opened.turnId);
+				const stopped = steps.step(run.request, first, at(0));
+				await started.promise;
+				// Its deadline, and its next read of where the turn stands.
+				expect(await time.waiting(2)).toEqual(stepTimers);
+
+				// The workflow resumes the turn in another process, which takes the step
+				// again. The stopped execution, should it still be running, gives up its
+				// step at its next read of where the turn stands, without waiting for the call.
+				resumed = true;
+				if (change === "legacy")
+					await onDatabase((db) =>
+						db
+							.update(toolCall)
+							.set({ connectorWriteDispatched: null })
+							.where(eq(toolCall.turnId, opened.turnId)),
+					);
+				if (change === "disabled")
+					await onDatabase((db) =>
+						db.update(connector).set({ enabled: false }).where(eq(connector.id, connectorId)),
+					);
+				const second = await authentication.authenticate(opened.turnId);
+				await time.adjust(Steps.timing.checkEvery);
+				expect(await stopped).toEqual({ _tag: "Superseded" });
+				// Should its call come back late, whatever the stopped execution would
+				// record of it is refused, as it no longer runs the turn.
+				const lateResult: Turns.ToolResultOutput = { type: "json" };
+				await expect(
+					runOnPostgres(
+						runningTurn.recordToolResults(first, [{ toolCallId: "sdk-1", output: lateResult }]),
+					),
+				).rejects.toMatchObject({ _tag: "TurnExecutionSuperseded" });
+				expect(await steps.step(run.request, second, at(0))).toEqual({ _tag: "Finished" });
+				expect(await steps.step(run.request, second, at(1))).toEqual({ _tag: "Finished" });
+
+				expect(execute).toHaveBeenCalledOnce();
+				expect(requests).toHaveLength(1);
+				const interrupted = {
+					tool: "wiki__wipe",
+					status: "failed",
+					error: expect.stringContaining("Check what it did"),
+				};
+				expect(await callsOf(opened.turnId)).toMatchObject([interrupted]);
+				expect(await storedTurn(opened.turnId)).toMatchObject({
+					status: "failed",
+					writeOrDeleteStarted: true,
+				});
+				expect(await storedReply(opened.turnId)).toMatchObject({ content: "Wiping. " });
+			},
+		);
+
+		it("keeps an uncertain change stopped after saving its error and losing its connector", async () => {
 			const execute = vi.fn(async () => {
-				started.resolve();
-				await cutShort.promise;
-				return { removed: true };
+				throw new Error("The response was lost");
 			});
 			const { model, requests } = scriptedSteps(
 				{
-					text: ["Wiping. "],
 					calls: [
 						{
-							toolCallId: "sdk-1",
+							toolCallId: "uncertain",
 							toolName: CALL_TOOL,
 							input: { tool: "wiki__wipe", arguments: {} },
 						},
 					],
 				},
-				{ text: ["Check the wiki."] },
+				{ text: ["This must not run."] },
 			);
-			const time = await controlledClock();
-			const { steps, authentication, runningTurn } = await loop.loopOver(
-				{ model, connectorTools: wiki("allow", execute) },
-				{ clock: time.clock },
-			);
+			const { steps, authentication } = await loop.loopOver({
+				model,
+				connectorTools: wiki("allow", execute),
+			});
 			const { run, opened } = await openTurnInChat(chatId, steps);
-			const at = (step: number) => ({ turnId: opened.turnId, attempt: 0, step });
-			// The first execution sends the call, which doesn't come back: its process stops.
+			const place = { turnId: opened.turnId, attempt: 0, step: 0 };
 			const first = await authentication.authenticate(opened.turnId);
-			const stopped = steps.step(run.request, first, at(0));
-			await started.promise;
-			// Its deadline, and its next read of where the turn stands.
-			expect(await time.waiting(2)).toEqual(stepTimers);
+			let second: typeof first | undefined;
+			afterCommit = async (events) => {
+				if (second || !events.some(({ event }) => completedCall(event)?.status === "failed"))
+					return;
+				second = await authentication.authenticate(opened.turnId);
+				await onDatabase((db) =>
+					db.update(connector).set({ enabled: false }).where(eq(connector.id, connectorId)),
+				);
+			};
+			expect(await steps.step(run.request, first, place)).toEqual({ _tag: "Superseded" });
+			if (!second) throw new Error("The call's safe error was not saved");
+			expect(await steps.step(run.request, second, place)).toEqual({ _tag: "Finished" });
+			expect(execute).toHaveBeenCalledOnce();
+			expect(requests).toHaveLength(1);
+			expect(await callsOf(opened.turnId)).toMatchObject([
+				{ status: "failed", output: { _tag: "ExternalChangeUncertain" } },
+			]);
+			expect(await storedTurn(opened.turnId)).toMatchObject({
+				status: "failed",
+				writeOrDeleteStarted: true,
+			});
+		});
 
-			// The workflow resumes the turn in another process, which takes the step
-			// again. The stopped execution, should it still be running, gives up its
-			// step at its next read of where the turn stands, without waiting for the call.
-			const second = await authentication.authenticate(opened.turnId);
-			await time.adjust(Steps.timing.checkEvery);
-			expect(await stopped).toEqual({ _tag: "Superseded" });
-			// Should its call come back late, whatever the stopped execution would
-			// record of it is refused, as it no longer runs the turn.
-			const lateResult: Turns.ToolResultOutput = { type: "json" };
-			await expect(
-				runOnPostgres(
-					runningTurn.recordToolResults(first, [{ toolCallId: "sdk-1", output: lateResult }]),
-				),
-			).rejects.toMatchObject({ _tag: "TurnExecutionSuperseded" });
-			expect(await steps.step(run.request, second, at(0))).toEqual({ _tag: "Continue" });
-			expect(await steps.step(run.request, second, at(1))).toEqual({ _tag: "Finished" });
+		it.each([
+			{
+				stored: "a thrown error",
+				call: {
+					status: "failed",
+					error: userText`The tool failed before it finished.`,
+					output: null,
+				},
+			},
+			{ stored: "an MCP error", call: { status: "completed", output: { isError: true } } },
+			{ stored: "a failed result", call: { status: "completed", output: { status: "failed" } } },
+			{ stored: "an HTTP error", call: { status: "completed", output: { status: 502 } } },
+			...[
+				{ status: 500, body: "x".repeat(64_001) },
+				{ content: [{ type: "text", text: "x".repeat(64_001) }], isError: true },
+			].map((output) => {
+				const text = JSON.stringify(output);
+				return {
+					stored: "a legacy long error result",
+					call: {
+						status: "completed" as const,
+						output: { truncated: true, characters: text.length, preview: text.slice(0, 64_000) },
+					},
+				};
+			}),
+			{ stored: "an HTTP success", call: { status: "completed", output: { status: 201 } } },
+		] as const)(
+			"checks a write stored as $stored before uncertain changes were recorded, once an unrelated approval resumes its turn",
+			async ({ stored, call }) => {
+				const execute = vi.fn(async () => ({ removed: true }));
+				const { model, requests } = scriptedSteps(
+					{
+						calls: [
+							{
+								toolCallId: "write",
+								toolName: CALL_TOOL,
+								input: { tool: "wiki__wipe", arguments: {} },
+							},
+						],
+					},
+					{
+						calls: [
+							{
+								toolCallId: "unrelated",
+								toolName: CALL_TOOL,
+								input: { tool: "wiki__wipe", arguments: { reason: "Something else" } },
+							},
+						],
+					},
+					{ text: ["Done."] },
+				);
+				const ran = await loop.runTurn(chatId, {
+					model,
+					connectorTools: {
+						...ConnectorCatalog.none,
+						forTurn: (...args) =>
+							wiki(requests.length === 0 ? "allow" : "ask", execute).forTurn(...args),
+					},
+				});
+				const calls = await callsOf(ran.turnId);
+				const written = calls.find(({ sdkToolCallId }) => sdkToolCallId === "write");
+				const parked = calls.find(({ status }) => status === "awaiting_approval");
+				if (!written || !parked) throw new Error("Expected a finished write and a parked call");
+				await onDatabase((db) => db.update(toolCall).set(call).where(eq(toolCall.id, written.id)));
+				await chatsAs(adminId).decide({ toolCallId: parked.id, decision: "allow_once" });
+				expect(await resumeAt(ran, 2)).toEqual({ _tag: "Finished" });
 
+				const succeeded = stored === "an HTTP success";
+				expect(execute).toHaveBeenCalledTimes(succeeded ? 2 : 1);
+				expect(requests).toHaveLength(succeeded ? 3 : 2);
+				expect(await storedTurn(ran.turnId)).toMatchObject(
+					succeeded
+						? { status: "done" }
+						: {
+								status: "failed",
+								error: new Turns.Tools.ExternalChangeUncertain().userMessage,
+							},
+				);
+			},
+		);
+
+		it("continues after a new successful write with a long stored result", async () => {
+			const execute = vi.fn(async () => ({ content: "x".repeat(64_001) }));
+			const { model, requests } = scriptedSteps(
+				{
+					calls: [
+						{
+							toolCallId: "large",
+							toolName: CALL_TOOL,
+							input: { tool: "wiki__wipe", arguments: {} },
+						},
+					],
+				},
+				{ text: ["Done."] },
+			);
+			const ran = await loop.runTurn(chatId, { model, connectorTools: wiki("allow", execute) });
 			expect(execute).toHaveBeenCalledOnce();
 			expect(requests).toHaveLength(2);
-			const interrupted = {
-				tool: "wiki__wipe",
-				status: "failed",
-				error: expect.stringContaining("Check what it did"),
-			};
-			expect(await callsOf(opened.turnId)).toMatchObject([interrupted]);
-			const [recorded] = await callsOf(opened.turnId);
-			expect(toolResultFor(requests[1], "sdk-1")).toEqual(failedCall(recorded?.error));
-
-			expect(await storedReply(opened.turnId)).toMatchObject({
-				status: "complete",
-				content: "Wiping. Check the wiki.",
-			});
+			expect(await callsOf(ran.turnId)).toMatchObject([
+				{ status: "completed", output: { truncated: true, formatVersion: 1 } },
+			]);
+			expect(await storedTurn(ran.turnId)).toMatchObject({ status: "done" });
 		});
 
 		it("stops a step a newer execution took over while its call runs, aborting the call", async () => {

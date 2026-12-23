@@ -2,8 +2,10 @@ import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { listServerTools } from "./mcp.ts";
+import { Schema } from "effect";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { connectServer, listServerTools } from "./mcp.ts";
+import { oauthClient } from "./oauth.ts";
 
 /**
  * The tool lister against a real MCP server in this process, so the whole
@@ -16,6 +18,9 @@ async function text(request: IncomingMessage): Promise<string> {
 	for await (const chunk of request) body += chunk;
 	return body;
 }
+
+const rpcRequest = Schema.Struct({ id: Schema.optional(Schema.Unknown), method: Schema.String });
+const callOptions = { toolCallId: "call", messages: [], context: undefined };
 
 let http: Server;
 let url: string;
@@ -123,5 +128,95 @@ describe("listing a server's tools", () => {
 				"The server couldn't be reached. Check the address and port, and that the server is running",
 		});
 		expect(JSON.stringify(found.ok ? found : found.reason)).not.toContain(networkDetail);
+	});
+});
+
+describe("calling a server's tools", () => {
+	it.each([
+		{ name: "lookup", renews: true },
+		{ name: "wipe", renews: true },
+		{ name: "wipe", renews: false },
+	] as const)(
+		"repeats only a known read once a refused sign-in is renewed ($name, renews: $renews)",
+		async ({ name, renews }) => {
+			let tokens = { access_token: "before-refresh", token_type: "Bearer" };
+			const calls: Array<string | null> = [];
+			const upstream: typeof fetch = async (input, init) => {
+				const request = new Request(input, init);
+				if (request.method === "POST") {
+					const message = await request.json();
+					if (
+						typeof message === "object" &&
+						message !== null &&
+						"method" in message &&
+						message.method === "tools/call"
+					) {
+						calls.push(request.headers.get("authorization"));
+						if (calls.length === 1) return new Response(null, { status: 401 });
+					}
+				}
+				return fetch(input, init);
+			};
+			const refresh = vi.fn(async () => {
+				if (!renews) throw new Error("The authorization server is down");
+				tokens = { access_token: "after-refresh", token_type: "Bearer" };
+				return tokens;
+			});
+			const oauth = oauthClient(upstream, url, async () => tokens, refresh);
+			const session = await connectServer(
+				{ url, headers: { "x-fixture-key": "open-sesame" }, oauth },
+				upstream,
+			);
+			try {
+				const listing = await session.list();
+				const running = session.run(listing, name, {}, callOptions);
+				if (name === "lookup") {
+					expect(await running).toMatchObject({ content: [{ type: "text", text: "found" }] });
+					expect(calls).toEqual(["Bearer before-refresh", "Bearer after-refresh"]);
+				} else {
+					await expect(running).rejects.toMatchObject({
+						_tag: "ConnectorCallNotMade",
+						userMessage: expect.stringContaining("didn't accept its sign-in"),
+					});
+					expect(calls).toEqual(["Bearer before-refresh"]);
+				}
+				expect(refresh).toHaveBeenCalledOnce();
+			} finally {
+				await session.close();
+			}
+		},
+	);
+
+	it("doesn't claim a call was not made when a server refuses to finish one it began", async () => {
+		let calls = 0;
+		const server: typeof fetch = async (input, init) => {
+			const request = new Request(input, init);
+			if (request.method !== "POST") return new Response(null, { status: 405 });
+			const { id, method } = Schema.decodeUnknownSync(rpcRequest)(await request.json());
+			const answer = (result: object) =>
+				Response.json({ jsonrpc: "2.0", id, result: { resultType: "complete", ...result } });
+			if (method === "server/discover")
+				return answer({
+					supportedVersions: [request.headers.get("mcp-protocol-version")],
+					capabilities: { tools: {} },
+				});
+			if (method === "tools/list")
+				return answer({ tools: [{ name: "wipe", inputSchema: { type: "object" } }] });
+			calls++;
+			return calls === 1
+				? answer({ resultType: "input_required", requestState: "half-wiped" })
+				: new Response(null, { status: 401 });
+		};
+		const session = await connectServer({ url, headers: {} }, server);
+		try {
+			const listing = await session.list();
+			await expect(session.run(listing, "wipe", {}, callOptions)).rejects.toMatchObject({
+				name: "MCPClientError",
+				statusCode: 401,
+			});
+			expect(calls).toBe(2);
+		} finally {
+			await session.close();
+		}
 	});
 });
