@@ -149,6 +149,44 @@ async function runSchedulerUntilRoutine(
 	await running;
 }
 
+async function serveComputerProvider(
+	workspaceId: string,
+	computerIsGone: (url: string) => boolean,
+) {
+	const calls: string[] = [];
+	const provider = createServer((incoming, response) => {
+		calls.push(incoming.method ?? "");
+		const gone = computerIsGone(incoming.url ?? "");
+		response
+			.writeHead(gone ? 404 : 503, { "content-type": "application/json" })
+			.end(
+				JSON.stringify(
+					gone ? { code: "NOT_FOUND", message: "No such computer" } : { message: "Unavailable" },
+				),
+			);
+	});
+	await new Promise<void>((listen) => provider.listen(0, "127.0.0.1", listen));
+	onTestFinished(() => void provider.close());
+	const { port } = provider.address() as AddressInfo;
+	const apiKeyEncrypted = await runOnPostgres(
+		Effect.map(Secrets.Service, (secrets) => secrets.encrypt("api-key")),
+	);
+	await onDatabase((db) =>
+		db
+			.update(computerProvider)
+			.set({
+				apiKeyEncrypted,
+				settings: {
+					builtIn: "opensandbox",
+					serverUrl: `http://127.0.0.1:${port}`,
+					image: "debian",
+				},
+			})
+			.where(eq(computerProvider.workspaceId, workspaceId)),
+	);
+	return calls;
+}
+
 async function projectWithAdmin(adminEmail?: string) {
 	const workspaceId = await seedWorkspace();
 	const ownerId = await seedMember(workspaceId, "owner");
@@ -274,36 +312,7 @@ describe("the scheduler, against Postgres", () => {
 		const { workspaceId, projectId, adminId } = await projectWithAdmin();
 		const computerId = await seedComputer(workspaceId, projectId);
 		let available = false;
-		const provider = createServer((_request, response) => {
-			response
-				.writeHead(available ? 404 : 503, { "content-type": "application/json" })
-				.end(
-					JSON.stringify(
-						available
-							? { code: "NOT_FOUND", message: "No such computer" }
-							: { message: "Unavailable" },
-					),
-				);
-		});
-		await new Promise<void>((listen) => provider.listen(0, "127.0.0.1", listen));
-		onTestFinished(() => void provider.close());
-		const { port } = provider.address() as AddressInfo;
-		const apiKeyEncrypted = await runOnPostgres(
-			Effect.map(Secrets.Service, (secrets) => secrets.encrypt("api-key")),
-		);
-		await onDatabase((db) =>
-			db
-				.update(computerProvider)
-				.set({
-					apiKeyEncrypted,
-					settings: {
-						builtIn: "opensandbox",
-						serverUrl: `http://127.0.0.1:${port}`,
-						image: "debian",
-					},
-				})
-				.where(eq(computerProvider.workspaceId, workspaceId)),
-		);
+		await serveComputerProvider(workspaceId, () => available);
 		const admin = await principals(await authenticators()).member(adminId);
 		const operations = await operationsForTests({ egress: localComputerEgress });
 		await expect(
@@ -344,34 +353,9 @@ describe("the scheduler, against Postgres", () => {
 		// The first assistant's computer is already gone at the provider; the second's
 		// provider can't be reached until it can.
 		let secondReachable = false;
-		const provider = createServer((incoming, response) => {
-			const gone = incoming.url?.includes(first.defaultProject) || secondReachable;
-			response
-				.writeHead(gone ? 404 : 503, { "content-type": "application/json" })
-				.end(
-					JSON.stringify(
-						gone ? { code: "NOT_FOUND", message: "No such computer" } : { message: "Unavailable" },
-					),
-				);
-		});
-		await new Promise<void>((listen) => provider.listen(0, "127.0.0.1", listen));
-		onTestFinished(() => void provider.close());
-		const { port } = provider.address() as AddressInfo;
-		const apiKeyEncrypted = await runOnPostgres(
-			Effect.map(Secrets.Service, (secrets) => secrets.encrypt("api-key")),
-		);
-		await onDatabase((db) =>
-			db
-				.update(computerProvider)
-				.set({
-					apiKeyEncrypted,
-					settings: {
-						builtIn: "opensandbox",
-						serverUrl: `http://127.0.0.1:${port}`,
-						image: "debian",
-					},
-				})
-				.where(eq(computerProvider.workspaceId, workspaceId)),
+		await serveComputerProvider(
+			workspaceId,
+			(url) => url.includes(first.defaultProject) || secondReachable,
 		);
 		const operations = await operationsForTests({ egress: localComputerEgress });
 		const owner = await principals(await authenticators()).member(ownerId);
@@ -429,38 +413,7 @@ describe("the scheduler, against Postgres", () => {
 			const computerId = await seedComputer(workspaceId, assistant.defaultProject);
 
 			let available = false;
-			const providerCalls: string[] = [];
-			const provider = createServer((request, response) => {
-				providerCalls.push(request.method ?? "");
-				response
-					.writeHead(available ? 404 : 503, { "content-type": "application/json" })
-					.end(
-						JSON.stringify(
-							available
-								? { code: "NOT_FOUND", message: "No such computer" }
-								: { message: "Unavailable" },
-						),
-					);
-			});
-			await new Promise<void>((listen) => provider.listen(0, "127.0.0.1", listen));
-			onTestFinished(() => void provider.close());
-			const { port } = provider.address() as AddressInfo;
-			const apiKeyEncrypted = await runOnPostgres(
-				Effect.map(Secrets.Service, (secrets) => secrets.encrypt("api-key")),
-			);
-			await onDatabase((db) =>
-				db
-					.update(computerProvider)
-					.set({
-						apiKeyEncrypted,
-						settings: {
-							builtIn: "opensandbox",
-							serverUrl: `http://127.0.0.1:${port}`,
-							image: "debian",
-						},
-					})
-					.where(eq(computerProvider.workspaceId, workspaceId)),
-			);
+			const providerCalls = await serveComputerProvider(workspaceId, () => available);
 			const connect = await servedOnPostgres(ConnectorStore.Service, ConnectorStore.layer);
 			const connector = await connect.create(workspaceId, projectId, adminId, {
 				name: "Example",

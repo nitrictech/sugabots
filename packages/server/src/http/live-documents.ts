@@ -7,14 +7,12 @@ import {
 } from "@sugabots/contracts";
 import { API_BASE_PATH, liveDocumentEndpoint } from "@sugabots/contracts/http";
 import type { OutputOf } from "@sugabots/contracts/operations";
-import { SessionAuthentication } from "@sugabots/core/authentication/session";
 import { Operations } from "@sugabots/core/operations/registry";
-import { ServerSettings } from "@sugabots/core/server-settings/server-settings";
 import { processLayer } from "@sugabots/core/tiers";
 import { Effect, Layer, Option, Schema, Stream } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { Socket } from "effect/socket";
-import { Authentication } from "../auth/authentication.ts";
+import { makeWebSocketAuthentication } from "./websocket-authentication.ts";
 
 /**
  * A file's live document, as a member edits it: a WebSocket the web app's
@@ -47,33 +45,16 @@ import { Authentication } from "../auth/authentication.ts";
 export const liveDocumentRoutes = Layer.effectDiscard(
 	Effect.gen(function* () {
 		const router = yield* HttpRouter.HttpRouter;
-		const authentication = yield* Authentication.Service;
-		const sessions = yield* SessionAuthentication.Service;
+		const authenticate = yield* makeWebSocketAuthentication;
 		const operations = yield* Operations.LongRunning;
-		const trusted = new Set((yield* ServerSettings.Service).trustedOrigins);
 
 		yield* router.add(
 			"GET",
 			`${API_BASE_PATH}${liveDocumentEndpoint.path}`,
 			Effect.gen(function* () {
 				const request = yield* HttpServerRequest.HttpServerRequest;
-				// Any page the browser visits can open a WebSocket here with the
-				// member's cookie, so only the web app's own origin may.
-				if (!request.headers.origin || !trusted.has(request.headers.origin)) {
-					return HttpServerResponse.text("Untrusted origin", { status: 403 });
-				}
-				const headers = new Headers(request.headers);
-				const holder = yield* authentication.identify(headers);
-				const principal = yield* sessions.authenticate(headers).pipe(
-					Effect.provideService(SessionAuthentication.Cookies, {
-						read: () =>
-							Effect.succeed(holder && { session: holder.session, userId: holder.user.id }),
-					}),
-					Effect.option,
-				);
-				if (principal._tag === "None") {
-					return HttpServerResponse.text("Sign in first", { status: 401 });
-				}
+				const session = yield* authenticate(request);
+				if (session.refusal) return session.refusal;
 				const { fileId } = yield* HttpRouter.params;
 				if (!fileId) return HttpServerResponse.empty({ status: 404 });
 				const builtFor = Option.getOrUndefined(
@@ -83,7 +64,7 @@ export const liveDocumentRoutes = Layer.effectDiscard(
 				return yield* Effect.scoped(
 					Effect.gen(function* () {
 						const editing = yield* operations["files.editLive"](
-							principal.value,
+							session.principal,
 							{ fileId, builtFor },
 							{ kind: "request" },
 						);
