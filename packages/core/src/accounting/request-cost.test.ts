@@ -80,4 +80,22 @@ describe("requestCost", () => {
 		expect(listed?.usd).toBeCloseTo(0.3 + 0.25);
 		expect(requestCost(gemini, "gemini-2.5-flash", usage(), modelsDev)).toEqual(listed);
 	});
+
+	it("prices xAI's reasoning tokens, which it reports outside its completion tokens", () => {
+		const xaiUsage = (
+			input: number,
+			completion: number,
+			reasoning: number,
+		): LanguageModelUsage => ({
+			inputTokens: input,
+			inputTokenDetails: { noCacheTokens: input, cacheReadTokens: 0, cacheWriteTokens: 0 },
+			outputTokens: completion,
+			outputTokenDetails: { textTokens: completion, reasoningTokens: reasoning },
+			totalTokens: input + completion + reasoning,
+		});
+		const reference = requestCost(provider("xai"), "priced", xaiUsage(32, 9, 94), registry);
+		expect(reference?.usd).toBeCloseTo((32 * 3 + 103 * 15) / 1_000_000, 9);
+		const mostlyText = requestCost(provider("xai"), "priced", xaiUsage(0, 500, 300), registry);
+		expect(mostlyText?.usd).toBeCloseTo((800 * 15) / 1_000_000, 9);
+	});
 });

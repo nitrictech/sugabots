@@ -1,6 +1,7 @@
 import {
 	estimateCost,
 	openRouterReportedCost,
+	type RequestUsage,
 	ratesFromModelsDev,
 	Usd,
 	usageFromAiSdk,
@@ -15,6 +16,12 @@ import {
 import type { ModelRequests } from "./model-requests.ts";
 
 const FREE = Usd.make(0);
+
+/** xAI counts reasoning tokens outside its completion tokens, unlike OpenAI. */
+function withReasoningInOutput(usage: RequestUsage): RequestUsage {
+	if (usage.outputTokens === undefined || usage.reasoningTokens === undefined) return usage;
+	return { ...usage, outputTokens: usage.outputTokens + usage.reasoningTokens };
+}
 
 /**
  * What one completed request cost, or `undefined` when that can't be said.
@@ -41,6 +48,9 @@ export function requestCost(
 	const requestedModelId = dialectFor(provider).requestModelId?.(model) ?? model;
 	const published = registry.cost(requestedModelId, provider);
 	if (!published) return undefined;
-	const estimate = estimateCost(usageFromAiSdk(usage), ratesFromModelsDev(published));
+	const counts = usageFromAiSdk(usage);
+	const priced =
+		builtIn?.id === "xai" || builtIn?.id === "supergrok" ? withReasoningInOutput(counts) : counts;
+	const estimate = estimateCost(priced, ratesFromModelsDev(published));
 	return estimate._tag === "Priced" ? { usd: estimate.usd, source: registry.version } : undefined;
 }
