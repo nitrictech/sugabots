@@ -1752,7 +1752,7 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 			const inFlight = await authenticate(`Bearer ${secret}`);
 			const edited = await call(member, "automations.updateTrigger", {
 				...address,
-				trigger: { kind: "webhook", filter: [] },
+				trigger: { kind: "webhook", deliveryIdHeader: "X-Delivery" },
 			});
 			expect(edited.automation.triggers.find(({ id }) => id === triggerId)).toMatchObject({
 				secretStatus: "legacy",

@@ -889,7 +889,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 
 		const edit = automations.updateTrigger(addressed, {
 			kind: "webhook",
-			auth: { kind: "api_key", header: "X-Alert-Key" },
+			deliveryIdHeader: "X-Alert-ID",
 		});
 		const oldDelivery = webhooks.accept({
 			triggerId: addressed.triggerId,
@@ -898,11 +898,12 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 		await waitUntilWaitingOnLocks(2);
 		await Promise.all([rotation.release(), edit]);
 		expect(await oldDelivery).toBeUndefined();
+		expect(await triggersOf(addressed)).toMatchObject([{ deliveryIdHeader: "X-Alert-ID" }]);
 
 		expect(
 			await webhooks.accept({
 				triggerId: addressed.triggerId,
-				delivery: { ...bearerDelivery(""), headers: { "x-alert-key": secret } },
+				delivery: bearerDelivery(secret),
 			}),
 		).toMatchObject({ kind: "run", run: { duplicate: false } });
 	});

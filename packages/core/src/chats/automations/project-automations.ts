@@ -179,7 +179,7 @@ export interface Interface {
 	>;
 	/**
 	 * Rewrites one of an automation's triggers, which keeps its kind. A webhook's
-	 * secret is kept unless one is brought; one made for it is returned.
+	 * secret is kept unless the editor replaces it or chooses no authentication.
 	 */
 	readonly updateTrigger: <P, J, A, T>(
 		canManage: CanManageProject<P, J>,

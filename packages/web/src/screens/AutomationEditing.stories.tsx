@@ -642,6 +642,8 @@ export const GeneratedSecret = meta.story({
 		const dialog = within(await openFirstTrigger(canvas));
 		await userEvent.click(dialog.getByRole("button", { name: "Replace secret" }));
 		await userEvent.click(await screen.findByRole("button", { name: "Generate secret" }));
+		await screen.findByText("whsec_example_generated_secret");
+		await userEvent.keyboard("{Escape}");
 		await waitFor(() => expect(screen.getByText("whsec_example_generated_secret")).toBeVisible());
 	},
 });

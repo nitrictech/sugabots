@@ -16,10 +16,10 @@ export const requestTracing = Layer.merge(
 	Layer.succeed(HttpMiddleware.SpanNameGenerator, requestSpanName),
 	// Effect records User-Agent even with header capture off. A webhook can use it for its secret.
 	Layer.succeed(HttpMiddleware.TracerDisabledWhen, (request) => {
-		if (request.method !== "POST") return false;
+		// A sender can include its key even when it gets the HTTP method wrong.
 		const path =
-			routes.find(request.method, request.url)?.handler ??
-			previousRoutes.find(request.method, request.url)?.handler;
+			routes.find("POST", request.url)?.handler ??
+			previousRoutes.find("POST", request.url)?.handler;
 		return path?.startsWith(`${API_BASE_PATH}/webhooks/triggers/`) ?? false;
 	}),
 );

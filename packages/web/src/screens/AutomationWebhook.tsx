@@ -120,7 +120,7 @@ export const NEW_WEBHOOK: WebhookDraft = {
 
 const SECRET_TOO_SHORT_NOTE = `A secret needs at least ${MIN_WEBHOOK_SECRET_CHARACTERS} characters.`;
 const NO_SECRET_NOTE =
-	"No authentication. Anyone with the address can start runs, incur costs and use tools set to Allow.";
+	"No authentication. Anyone with the address can start runs, incur costs and use tools set to Allow without asking you.";
 
 export function secretError({ auth, secret }: Pick<WebhookDraft, "auth" | "secret">) {
 	if (typeof secret !== "string" || secret.trim() === "") return;
@@ -309,7 +309,10 @@ export function WebhookGroups({
 								type="button"
 								variant="secondary"
 								disabled={pending || savingDeliveryId}
-								onClick={() => setEditing(true)}
+								onClick={() => {
+									rotateSecret.reset();
+									setEditing(true);
+								}}
 							>
 								{action}
 							</Button>
@@ -687,12 +690,7 @@ export function useGeneratedSecrets() {
 		shown?.done?.();
 	}
 	const dialog = shown && (
-		<Dialog
-			open
-			onOpenChange={(open) => {
-				if (!open) close();
-			}}
-		>
+		<Dialog open disablePointerDismissal>
 			<DialogForm
 				onSubmit={(event) => {
 					event.preventDefault();

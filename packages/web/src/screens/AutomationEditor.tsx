@@ -129,7 +129,7 @@ export function NewAutomationPage({
 					key={section}
 					section={section}
 					triggers={listed}
-					editable
+					editable={!actions.create.isPending}
 					onOpen={(key) => setOpen({ key })}
 					onAdd={() => setOpen({ adding: section })}
 				/>

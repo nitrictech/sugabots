@@ -342,16 +342,18 @@ export function TriggerDialog({
 					backDisabled={pending}
 				/>
 				<DialogFormBody>
-					<DialogFormScroll height="picker-tall">
-						{settings ?? (
-							<DraftGroups
-								owner={owner}
-								draft={draft}
-								onChange={setDraft}
-								onFilterEditingChange={setFilterEditing}
-							/>
-						)}
-					</DialogFormScroll>
+					<div inert={pending}>
+						<DialogFormScroll height="picker-tall">
+							{settings ?? (
+								<DraftGroups
+									owner={owner}
+									draft={draft}
+									onChange={setDraft}
+									onFilterEditingChange={setFilterEditing}
+								/>
+							)}
+						</DialogFormScroll>
+					</div>
 					{failure !== undefined && <Alert variant="destructive">{failureMessage(failure)}</Alert>}
 				</DialogFormBody>
 				<DialogFormFooter

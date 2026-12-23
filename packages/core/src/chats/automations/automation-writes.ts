@@ -376,7 +376,7 @@ export const makeAutomationWrites = Effect.gen(function* () {
 
 		/**
 		 * Rewrites one of an automation's triggers, which keeps its kind. A webhook's
-		 * secret is kept unless one is brought; one made for it is returned.
+		 * secret is kept unless the editor replaces it or chooses no authentication.
 		 */
 		updateTrigger: (scope: MemberScope, triggerId: string, input: AutomationTriggerInput) =>
 			memberTransaction(
@@ -407,7 +407,7 @@ export const makeAutomationWrites = Effect.gen(function* () {
 					if (!updated) return yield* new AutomationTriggerNotFound();
 					return {
 						automation: yield* automationWithTriggers(current),
-						secrets: secretsMade([updated], [written]),
+						secrets: [],
 					} satisfies Defined;
 				}),
 			),
