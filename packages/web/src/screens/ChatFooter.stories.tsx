@@ -62,3 +62,16 @@ export const InAProject = meta.story({
 		await expect(await canvas.findByRole("textbox", { name: /^Message / })).toBeVisible();
 	},
 });
+
+/** ForMembersOnly is a draft that mentions only members: no bot answers it, but the project's bots can read it later. */
+export const ForMembersOnly = InAProject.extend({
+	play: async ({ canvas, userEvent }) => {
+		await userEvent.type(
+			await canvas.findByRole("textbox", { name: /^Message / }),
+			"@here lunch? ",
+		);
+		await expect(
+			await canvas.findByText("No bot will reply, but bots here can read this later."),
+		).toBeVisible();
+	},
+});

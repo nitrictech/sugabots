@@ -69,13 +69,15 @@ export interface ChatRecipients {
  * those the draft names, the bot replied to, and the bots the member's last
  * message went to, which stay addressed until they take them off: talking to
  * a bot is a chat, not a mention every time. Taking one off lasts
- * until they send again. Where the member does not choose, there are none.
+ * until they send again. A draft that mentions only members goes to none of
+ * those bots. Where the member does not choose, there are none.
  */
 export function useChatRecipients({
 	memberId,
 	chatId,
 	choosesBots,
 	projectBots: allProjectBots,
+	mentionable,
 	shownMessages,
 	draft,
 	setDraft,
@@ -87,6 +89,8 @@ export function useChatRecipients({
 	choosesBots: boolean;
 	/** The project's bots, when the chat has loaded. */
 	projectBots: readonly BotParticipant[] | undefined;
+	/** Everyone a mention in the chat can name. */
+	mentionable: readonly Participant[];
 	shownMessages: readonly Message[];
 	draft: string;
 	setDraft: Dispatch<SetStateAction<string>>;
@@ -110,9 +114,11 @@ export function useChatRecipients({
 		(lastOwnMessage ? botsAddressedBy(lastOwnMessage, projectBots) : []).filter(
 			(bot) => !takenOffIds.includes(bot.id),
 		);
-	const addressed = inherited.filter(
-		(bot) => bot.id !== repliedToBot?.id && !named.some((one) => one.id === bot.id),
-	);
+	const addressed = draftMentionsOnlyMembers(draft, mentionable, projectBots)
+		? []
+		: inherited.filter(
+				(bot) => bot.id !== repliedToBot?.id && !named.some((one) => one.id === bot.id),
+			);
 	function takeOff(botIds: readonly string[]) {
 		if (restoredBots) {
 			chooseRestoredBots(
@@ -146,18 +152,14 @@ export function useChatRecipients({
  * - `bots`: in a chat, the project's bots the message mentions, else the one
  *   it replies to; each must reply.
  * - `lead`: the project's default bot, which must reply.
- * - `leadMayReply`: in a chat, the draft mentions only members, so the default bot reads
- *   it and either replies or reacts 👀.
- * - `leadWontReply`: in an automation's feed, the draft mentions only members.
- * - `nobody`: no bot answers. In a chat, because the draft mentions only
- *   members and the lead has no model to reply with; and in any other
- *   chat.
+ * - `membersOnly`: no bot answers a draft that mentions only members, though the
+ *   project's bots can read it later.
+ * - `nobody`: no bot answers, for any other reason.
  */
 export type DraftFloor =
 	| { kind: "bots"; bots: BotParticipant[] }
 	| { kind: "lead"; lead: BotParticipant }
-	| { kind: "leadMayReply"; lead: BotParticipant }
-	| { kind: "leadWontReply"; lead: BotParticipant }
+	| { kind: "membersOnly" }
 	| { kind: "nobody" };
 
 /** Whom the draft mentions, and who answers it; see `draftAudience`. */
@@ -195,19 +197,14 @@ export function draftAudience({
 }): DraftAudience {
 	const handles = mentionedHandles(draft);
 	const mentions = mentionable.filter((participant) => handles.includes(participant.handle));
-	const membersOnly = mentionsOnlyMembers(handles, {
-		botHandles: new Set(projectBots.map((bot) => bot.handle)),
-		membersHandles: new Set(
-			mentionable.filter((one) => one.kind === "member").map((member) => member.handle),
-		),
-	});
+	const membersOnly = draftMentionsOnlyMembers(draft, mentionable, projectBots);
 	const mentionedBots = [...chosen, ...botsNamed(draft, projectBots)].filter(
 		(bot, index, all) => all.findIndex((one) => one.id === bot.id) === index,
 	);
 	const repliedTo = botRepliedTo(replyingTo, projectBots);
 	const floor = decideFloor({
 		chatKind,
-		lead: lead ? { id: lead.id, hasModel: lead.model !== null } : null,
+		leadBotId: lead?.id ?? null,
 		mentionedBotIds: mentionedBots.map((bot) => bot.id),
 		repliedToProjectBotId: repliedTo?.id,
 		membersOnly,
@@ -218,7 +215,7 @@ export function draftAudience({
 		floor: draftFloorOf(floor, {
 			chatKind,
 			lead: lead && botParticipantOf(lead),
-			membersOnly,
+			botsCanReadLater: membersOnly && projectBots.length > 0,
 			bots: [...mentionedBots, ...(repliedTo ? [repliedTo] : [])],
 		}),
 	};
@@ -255,10 +252,8 @@ function replyHint(floor: DraftFloor, repliers: readonly BotParticipant[]): stri
 				repliers.map((bot) => bot.name),
 				{ maxNamed: Number.POSITIVE_INFINITY },
 			)} will reply here.`;
-		case "leadMayReply":
-			return `${floor.lead.name} may reply.`;
-		case "leadWontReply":
-			return `${floor.lead.name} won't reply.`;
+		case "membersOnly":
+			return "No bot will reply, but bots here can read this later.";
 		case "nobody":
 			return undefined;
 	}
@@ -270,24 +265,19 @@ function draftFloorOf(
 	{
 		chatKind,
 		lead,
-		membersOnly,
+		botsCanReadLater,
 		bots,
 	}: {
 		chatKind: ChatKind;
 		lead: BotParticipant | undefined;
-		/** Whether the draft mentions only members. */
-		membersOnly: boolean;
+		/** Whether the draft mentions only members, in a project with bots. */
+		botsCanReadLater: boolean;
 		/** The bots the draft mentions or replies to. */
 		bots: readonly BotParticipant[];
 	},
 ): DraftFloor {
-	if (floor.kind === "nobody") {
-		return (chatKind === "automation_feed" || chatKind === "run") && membersOnly && lead
-			? { kind: "leadWontReply", lead }
-			: { kind: "nobody" };
-	}
+	if (floor.kind === "nobody") return { kind: botsCanReadLater ? "membersOnly" : "nobody" };
 	const reason = floor.bots[0]?.reason;
-	if (lead && reason === "optional") return { kind: "leadMayReply", lead };
 	// In an automation's feed only the default bot answers, whether the draft mentions it or not.
 	if (lead && (reason === "default" || chatKind === "automation_feed" || chatKind === "run")) {
 		return { kind: "lead", lead };
@@ -299,6 +289,20 @@ function draftFloorOf(
 			return bot ? [bot] : [];
 		}),
 	};
+}
+
+/** Whether `draft` mentions members among `mentionable`, or everyone, and none of `projectBots`. */
+function draftMentionsOnlyMembers(
+	draft: string,
+	mentionable: readonly Participant[],
+	projectBots: readonly BotParticipant[],
+): boolean {
+	return mentionsOnlyMembers(mentionedHandles(draft), {
+		botHandles: new Set(projectBots.map((bot) => bot.handle)),
+		membersHandles: new Set(
+			mentionable.filter((one) => one.kind === "member").map((member) => member.handle),
+		),
+	});
 }
 
 /** The bots among `projectBots` that `message` went to: those it names, and the one it replied to. */

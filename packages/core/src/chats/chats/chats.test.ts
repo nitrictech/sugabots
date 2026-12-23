@@ -1229,12 +1229,12 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 	});
 
 	it.each([
-		{ member: "a participant", mention: "@chat-editor", visibility: "public", reason: "optional" },
+		{ member: "a participant", mention: "@chat-editor", visibility: "public", reason: undefined },
 		{
 			member: "a non-participant",
 			mention: "@chat-admin",
 			visibility: "public",
-			reason: "optional",
+			reason: undefined,
 		},
 		{
 			member: "a member outside its reach",
@@ -1261,10 +1261,10 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 			},
 			mention: "@former-teammate",
 			visibility: "public",
-			reason: "optional",
+			reason: undefined,
 		},
 	] as const)(
-		"gives a $visibility bot a turn with reason $reason when the message mentions $member",
+		"asks a $visibility bot for a turn with reason $reason when the message mentions $member",
 		async ({ mention, visibility, reason, prepareChat }) => {
 			if (visibility === "personal") {
 				await onDatabase((db) => db.update(bot).set({ visibility }).where(eq(bot.id, botId)));
@@ -1277,9 +1277,11 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 				message: `${mention} can you look at this?`,
 			});
 
-			expect(await runOnPostgres(runningTurns(chat.id))).toEqual([
-				expect.objectContaining({ request: expect.objectContaining({ botId, reason }) }),
-			]);
+			expect(await runOnPostgres(runningTurns(chat.id))).toEqual(
+				reason
+					? [expect.objectContaining({ request: expect.objectContaining({ botId, reason }) })]
+					: [],
+			);
 		},
 	);
 
@@ -1419,27 +1421,33 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 		}
 	});
 
-	it("starts a chat in a project members made with its lead in it, though the first message asks another bot", async () => {
+	it("lists as participants only the members and bots that have posted", async () => {
 		await onDatabase((db) =>
-			db.update(project).set({ leadBotId: recipientBotId }).where(eq(project.id, projectId)),
+			db.update(project).set({ leadBotId: botId }).where(eq(project.id, projectId)),
 		);
-		const [host] = await onDatabase((db) =>
-			db.select({ handle: bot.handle }).from(bot).where(eq(bot.id, botId)),
-		);
-		// Asking another bot, so the lead is not brought in by being asked.
-		const started = await chats.startProjectChat({
+		const { chat } = await chats.startProjectChat({
 			projectId,
 			retryKey: crypto.randomUUID(),
-			message: `@${host?.handle} can you look?`,
+			message: "@chat-admin can you look?",
 		});
+		const participants = async () =>
+			(await chats.get(chat.id)).participants.map(({ kind, id }) => ({ kind, id }));
+		expect(await participants()).toEqual([{ kind: "member", id: memberId }]);
 
-		const details = await asMember(call, memberId).get(started.chat.id);
-		expect(details.participants.map(({ kind, id }) => ({ kind, id }))).toEqual(
-			expect.arrayContaining([
-				{ kind: "member", id: memberId },
-				{ kind: "bot", id: recipientBotId },
-			]),
+		await onDatabase((db) =>
+			db.insert(message).values({
+				chatId: chat.id,
+				authorBotId: recipientBotId,
+				status: "complete",
+				parts: [{ type: "text", text: "Done." }],
+				content: "Done.",
+			}),
 		);
+
+		expect(await participants()).toEqual([
+			{ kind: "member", id: memberId },
+			{ kind: "bot", id: recipientBotId },
+		]);
 	});
 
 	it("lists a project's chat with what the member has not read in it, and counts that in the sidebar", async () => {

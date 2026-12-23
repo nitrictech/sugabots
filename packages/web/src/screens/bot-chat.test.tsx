@@ -216,10 +216,11 @@ describe("a bot's chat", () => {
 		);
 	});
 
-	it("with other members taking part in the chat, says the bot may let a draft mentioning just members pass", async () => {
+	it("with other members taking part in the chat, says no bot will reply to a draft mentioning just members", async () => {
 		const shared = botChatDetails({ messages: [mainMessage] });
 		client.api.chats.get.mockReturnValue(
-			Effect.succeed({ ...shared, participants: [...shared.participants, robin] }),
+			// The bot has not posted yet, so it is not a participant.
+			Effect.succeed({ ...shared, participants: [member, robin] }),
 		);
 		mount(chatPage);
 		const composer = await screen.findByLabelText(`Message ${linear.name}`);
@@ -227,7 +228,7 @@ describe("a bot's chat", () => {
 
 		writeDraft(composer, `@${robin.handle} can you check?`);
 
-		await screen.findByText(`${linear.name} may reply.`);
+		await screen.findByText("No bot will reply, but bots here can read this later.");
 		const box = screen.getByLabelText(`Message ${robin.name}`);
 		// The finished mention is drawn in the box as the member's handle, as a sent message draws it.
 		within(box).getByText(`@${robin.handle}`);
@@ -281,10 +282,9 @@ describe("a bot's chat", () => {
 
 		await screen.findByLabelText(`Message ${robin.name}`);
 		screen.getByText(`${linear.name} will reply here.`);
-		expect(screen.queryByText(`${linear.name} may reply.`)).toBeNull();
 	});
 
-	it("in an automation's feed, says its bot won't reply to a draft mentioning just members", async () => {
+	it("in an automation's feed, says no bot will reply to a draft mentioning just members", async () => {
 		client.api.chats.get.mockReturnValue(
 			Effect.succeed({
 				...botChatDetails({ chat: { title: "Overnight review", kind: "automation_feed" } }),
@@ -303,7 +303,7 @@ describe("a bot's chat", () => {
 
 		writeDraft(composer, `@${robin.handle} can you check?`);
 
-		await screen.findByText(`${linear.name} won't reply.`);
+		await screen.findByText("No bot will reply, but bots here can read this later.");
 	});
 
 	it("offers no @here or @channel when nobody else could be notified", async () => {
@@ -1651,30 +1651,15 @@ describe("the chat's stream", () => {
 		screen.getByText("Already on it");
 	});
 
-	it("fetches the chat's pages again on a reset, dropping a reply removed while the stream was away", async () => {
+	it("fetches the chat's pages again on a reset", async () => {
 		const draft = writingReply("Draft reply.", 1);
 		answerMessagesWith(draft);
 		answerChatWith(() => Effect.succeed(botChatDetails({ messages: [mainMessage, draft] })));
 		const { updates } = await openChat();
 		await screen.findByText("Draft reply.");
 
-		// The turn stayed silent while the stream was away, removing its reply.
 		chatAnswers();
 		updates.emit(streamEvent("reset"));
-
-		await waitFor(() => expect(screen.queryByText("Draft reply.")).toBeNull());
-		screen.getByText(botMessage.content);
-	});
-
-	it("takes a reply its silent turn removed out of the chat's pages too", async () => {
-		const draft = writingReply("Draft reply.", 1);
-		answerMessagesWith(draft);
-		answerChatWith(() => Effect.succeed(botChatDetails({ messages: [mainMessage, draft] })));
-		const { updates } = await openChat();
-		await screen.findByText("Draft reply.");
-
-		answerChatWith(() => Effect.succeed(botChatDetails({ messages: [mainMessage, botMessage] })));
-		updates.emit(streamEvent("turn.completed", { chatId: chat.id }));
 
 		await waitFor(() => expect(screen.queryByText("Draft reply.")).toBeNull());
 		screen.getByText(botMessage.content);

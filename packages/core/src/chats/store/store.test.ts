@@ -187,7 +187,7 @@ describe.skipIf(!process.env.DATABASE_URL)("the chat store, against Postgres", a
 
 		// A chat is titled from its first message.
 		expect(details.chat.title).toBe("Check the release Pay attention to migrations.");
-		expect(details.participants.map(({ kind }) => kind).sort()).toEqual(["bot", "member"]);
+		expect(details.participants).toMatchObject([{ kind: "member", id: memberId }]);
 		expect(details.messages).toMatchObject([
 			{
 				author: { kind: "member", id: memberId },

@@ -84,15 +84,6 @@ export type ChatEvent = Data.TaggedEnum<{
 		/** Where the compaction the turn read from kept history from, if it read one. */
 		readonly readKeptFrom: string | null;
 	};
-	/**
-	 * The bot's optional turn ended with nothing to say, so it stayed silent:
-	 * it reacted 👀 to the message it read and its reply was removed.
-	 */
-	TurnStayedSilent: {
-		readonly chatId: string;
-		readonly workspaceId: string;
-		readonly turnId: string;
-	};
 	/** The turn parked until members decide the tool approvals it asked for. */
 	TurnSuspended: {
 		readonly chatId: string;

@@ -174,11 +174,10 @@ export interface Interface {
 	) => Effect.Effect<void, FenceRefusal>;
 	/**
 	 * Ends the turn's run as `ending` says. An answer completes the reply; one
-	 * that says nothing and carries no file fails a required turn. An optional
-	 * turn with no text or files completes with its tool calls, or stays
-	 * silent if it made none. Says whether a failed turn runs again, and whether an
-	 * answer came too soon: a steer reached the turn that no step has read, so
-	 * the turn takes another step to read it rather than end.
+	 * that says nothing and carries no file fails the turn. Says whether a
+	 * failed turn runs again, and whether an answer came too soon: a steer
+	 * reached the turn that no step has read, so the turn takes another step to
+	 * read it rather than end.
 	 */
 	readonly end: <P, T>(
 		runsTurn: RunsTurn<P, T>,
@@ -505,15 +504,9 @@ export const make = Effect.gen(function* () {
 				handsOnUnreadSteers: steered,
 			};
 			const answered = (checkpoint?.reply.content ?? "").trim() !== "";
-			const optionalWithCalls =
-				context.reason === "optional" && !!checkpoint?.reply.toolCalls.length;
 			// Files the bot shared answer as words do. Looked up only when nothing else answered.
-			if (answered || optionalWithCalls || (yield* turns.replyFiles(reply)).length > 0) {
+			if (answered || (yield* turns.replyFiles(reply)).length > 0) {
 				yield* turns.complete(runsTurn, completion);
-				return ended;
-			}
-			if (context.reason === "optional") {
-				yield* turns.staySilent(runsTurn, completion);
 				return ended;
 			}
 			const failure = new ReplyWithoutAnswer();

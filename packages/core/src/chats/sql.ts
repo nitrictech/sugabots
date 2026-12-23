@@ -437,8 +437,7 @@ export const chatParticipant = pgTable(
 
 /**
  * Why a bot was given a turn: a member mentioned it or replied to it, it was the default,
- * it leads a project whose chat got a message mentioning only members (`optional`: it
- * may stay silent), another bot's message mentioned it to ask for its help
+ * another bot's message mentioned it to ask for its help
  * (`collaboration`: it is that bot's helper), an automation ran, the bots it
  * asked for help have all answered (`hand_back`), it opened its setup
  * interview, or a bot started its chat for a member and briefed it.
@@ -447,6 +446,7 @@ export type TurnReason =
 	| "mention"
 	| "reply"
 	| "default"
+	// Kept for turns stored when a message mentioning only members gave the default bot one.
 	| "optional"
 	| "collaboration"
 	// An automation ran, whatever started it: a routine, a trigger or somebody by hand.
@@ -666,8 +666,8 @@ export const message = pgTable(
 
 /**
  * One emoji reaction to a message, by a member or by a bot. Each adds each
- * emoji at most once. A bot reacts only with 👀, to a message it read on an
- * optional turn and chose not to answer.
+ * emoji at most once. Bots no longer react: theirs were 👀, on messages
+ * mentioning only members that they read and chose not to answer.
  */
 export const messageReaction = pgTable(
 	"message_reaction",

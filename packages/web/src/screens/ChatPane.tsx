@@ -1,5 +1,5 @@
-import type { BotParticipant, CurrentUser, Message } from "@sugabots/contracts";
-import { quotedPreview } from "@sugabots/contracts";
+import type { CurrentUser, Message } from "@sugabots/contracts";
+import { botParticipantOf, quotedPreview } from "@sugabots/contracts";
 import { cn } from "cn";
 import { type CSSProperties, type RefObject, useLayoutEffect, useRef, useState } from "react";
 import { deletedBotNotice } from "@/lib/bots.ts";
@@ -120,13 +120,7 @@ export function ChatPane({
 	// Over the chat while there is room beside its column, else a bar above it.
 	// Measured again once the messages are in, as their column is drawn only then.
 	const headerCrowded = useHeaderCrowding(headerBox, messageColumn, messages.isSuccess);
-	const host = bot
-		? details?.participants.find(
-				(participant): participant is BotParticipant =>
-					participant.kind === "bot" && participant.id === bot.id,
-			)
-		: undefined;
-	const chatReady = details !== undefined && (!bot || host !== undefined);
+	const chatReady = details !== undefined;
 	// An older page and the live messages at the foot can have years between them.
 	const items =
 		messages.hasPreviousPage || (target && !messages.isSuccess)
@@ -154,6 +148,7 @@ export function ChatPane({
 		oldestWriting?.id,
 		details?.automationRun?.state,
 	);
+	const mentionable = details ? mentionableIn(details) : [];
 	const recipients = useChatRecipients({
 		memberId: signedIn.id,
 		chatId,
@@ -161,6 +156,7 @@ export function ChatPane({
 			details?.chat.kind === "project_chat" &&
 			chatBots.projectBots.some((bot) => bot.id !== chatBots.lead?.id),
 		projectBots: chatBots.projectBots,
+		mentionable,
 		shownMessages,
 		draft,
 		setDraft,
@@ -213,7 +209,6 @@ export function ChatPane({
 		);
 	}
 
-	const mentionable = mentionableIn(details);
 	function replyTo(message: Message) {
 		if (message.author.kind === "automation_trigger") return;
 		setReplyingTo({ id: message.id, author: message.author, preview: quotedPreview(message) });
@@ -316,7 +311,7 @@ export function ChatPane({
 							items={items}
 							atLatestPage={!messages.hasPreviousPage}
 							details={details}
-							host={host}
+							host={bot ? botParticipantOf(bot) : undefined}
 							chatId={chatId}
 							signedIn={signedIn}
 							mentionable={mentionable}

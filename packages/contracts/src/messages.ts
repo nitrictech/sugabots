@@ -178,8 +178,7 @@ export function mentionPattern(handle: string, ...more: string[]): string {
  * as `@here` and `@channel` do in Slack. Nothing tells who is active, so
  * both reach everyone who can see the chat. They address members, never
  * a bot, so a message whose only mentions are these mentions only members, and
- * follows the floor's rule for that (see `decideFloor`): in a project's chat
- * the default bot may still take a turn it can decline.
+ * no bot answers it unless it replies to one (see `decideFloor`).
  */
 export const GROUP_MENTION_HANDLES = ["here", "channel"] as const;
 
@@ -656,8 +655,8 @@ const reactorSchema = Schema.Struct({
 
 /**
  * One emoji on a message, with the members who reacted with it and the bots,
- * each earliest first. A bot reacts only with 👀, to a message it read and
- * chose not to answer.
+ * each earliest first. A bot's is a 👀 from when it read messages that mention
+ * only members. Bots no longer react.
  */
 const messageReactionSchema = Schema.Struct({
 	emoji: reactionEmojiSchema,
@@ -787,6 +786,7 @@ export const chatDetailsSchema = Schema.Struct({
 			pausedAfterFailures: Schema.Boolean,
 		}),
 	),
+	/** The members and bots that have posted in the chat, in the order they first did. */
 	participants: Schema.mutable(Schema.Array(participantSchema)),
 	/**
 	 * The project's bots, whether or not they have spoken. Who a mention can name,

@@ -83,6 +83,9 @@ const run: ListedRun = {
 	resolvedAt: null,
 	lastMovedAt: at,
 };
+/** What the composer says of a draft that mentions only members. */
+const NO_BOT_WILL_REPLY = "No bot will reply, but bots here can read this later.";
+
 /** The default bot's reply in the project's chat. */
 const result: Message = {
 	id: "0199a3a0-0000-7000-8000-0000000003f1",
@@ -287,7 +290,7 @@ describe("a project's chat", () => {
 		await within(sidebar).findByRole("button", { name: "Not running" });
 	});
 
-	it("says who will answer a draft that mentions someone: the bots it mentions, else the lead, which may let one for members pass", async () => {
+	it("says who will answer a draft that mentions someone: the bots it mentions, or none when it mentions only members", async () => {
 		mount(`/suga/projects/${project.slug}/${chatId}`);
 		const composer = await screen.findByLabelText(`Message ${chat.title}`);
 		expect(screen.queryByText(/will reply here/)).toBeNull();
@@ -296,17 +299,7 @@ describe("a project's chat", () => {
 		await screen.findByText(`${other.name} will reply here.`);
 
 		writeDraft(composer, `@${robin.handle} can you check?`);
-		await screen.findByText(`${lead.name} may reply.`);
-	});
-
-	it("promises no reply to a draft for members when the lead has no model to answer with", async () => {
-		serveLeadWithoutModel();
-		mount(`/suga/projects/${project.slug}/${chatId}`);
-
-		writeDraft(await screen.findByRole("textbox"), `@${robin.handle} can you check?`);
-
-		await screen.findByLabelText(`Message ${robin.name}`);
-		expect(screen.queryByText(`${lead.name} may reply.`)).toBeNull();
+		await screen.findByText(NO_BOT_WILL_REPLY);
 	});
 
 	it("checks the private lead and holds a draft for a private bot with no model", async () => {
@@ -315,7 +308,7 @@ describe("a project's chat", () => {
 		const composer = await screen.findByRole("textbox");
 
 		writeDraft(composer, `@${robin.handle} can you check?`);
-		await screen.findByText(`${lead.name} may reply.`);
+		await screen.findByText(NO_BOT_WILL_REPLY);
 
 		writeDraft(composer, `@${other.handle} can you check?`);
 		await screen.findByText(`${other.name} has no model yet.`, {
@@ -692,12 +685,12 @@ describe("a project's new chat", () => {
 		writeDraft(composer, `@${other.handle} check prices`);
 		await screen.findByText(`${other.name} will reply here.`);
 		writeDraft(composer, "@here check prices");
-		await screen.findByText(`${lead.name} may reply.`);
+		await screen.findByText(NO_BOT_WILL_REPLY);
 
 		writeDraft(composer, `@${robin.handle} check prices`);
-		expect(screen.queryByText(/will reply here|may reply/)).toBeNull();
+		expect(screen.queryByText(/will reply/)).toBeNull();
 		members.answer(Effect.succeed([robin]));
-		await screen.findByText(`${lead.name} may reply.`);
+		await screen.findByText(NO_BOT_WILL_REPLY);
 	});
 
 	it("can retry loading members for a draft the lead cannot answer", async () => {
@@ -861,7 +854,7 @@ describe("a project's automation feed, at its own address", () => {
 		expect(screen.queryByText(`${other.name} will reply here.`)).toBeNull();
 
 		writeDraft(screen.getByRole("textbox"), `@${robin.handle} can you check?`);
-		await screen.findByText(`${lead.name} won't reply.`);
+		await screen.findByText(NO_BOT_WILL_REPLY);
 	});
 
 	it("shows the work a run did over its result, as a chat shows a reply's", async () => {
@@ -909,7 +902,7 @@ describe("a project's automation feed, at its own address", () => {
 		expect(screen.queryByText(`${lead.name} will reply here.`)).toBeNull();
 
 		writeDraft(screen.getByRole("textbox"), `@${robin.handle} what did you check?`);
-		await screen.findByText(`${other.name} won't reply.`);
+		await screen.findByText(NO_BOT_WILL_REPLY);
 	});
 
 	it("links a posted result's heading to the run chat", async () => {

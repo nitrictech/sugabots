@@ -20,8 +20,7 @@ const OWNERS: Record<string, readonly string[]> = {
 		"core/src/chats/turns/store.ts",
 		"core/src/chats/turns/joins.ts",
 	],
-	// A bot that stays silent on an optional turn reacts 👀 as its turn ends.
-	messageReaction: ["core/src/chats/store/store.ts", "core/src/chats/turns/store.ts"],
+	messageReaction: ["core/src/chats/store/store.ts"],
 	automation: ["core/src/chats/automations/store.ts"],
 	automationTrigger: ["core/src/chats/automations/store.ts"],
 	automationRun: ["core/src/chats/automations/store.ts"],

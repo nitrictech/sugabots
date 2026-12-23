@@ -41,6 +41,8 @@ const chatId = "0199a3a0-0000-7000-8000-0000000000e1";
 /** The project's bots, between which the member chooses who a message goes to. */
 const projectBots = [botParticipantOf(triager), botParticipantOf(linear)];
 
+const robin = testMember({ id: "0199a3a0-0000-7000-8000-0000000000e2", name: "Robin" });
+
 /** Sam's message in the chat, sent to `bot`, which the next one goes to unless taken off. */
 function samsMessageTo(bot: { id: string; handle: string }): Message {
 	const content = `@${bot.handle} Have a look`;
@@ -70,6 +72,7 @@ function useComposer() {
 		chatId,
 		choosesBots: true,
 		projectBots,
+		mentionable: [...projectBots, robin],
 		shownMessages,
 		draft,
 		setDraft,
@@ -213,6 +216,19 @@ describe("a message that is not sent", () => {
 		});
 		expect(firstAgain).toEqual(firstSent);
 	});
+});
+
+it("sends a message that mentions only members to no bot, though the last one went to one", async () => {
+	client.api.chats.send.mockReturnValue(Effect.succeed({}) as never);
+	const { result } = renderHook(useComposer, { wrapper: InRoute });
+	await waitFor(() => expect(result.current).not.toBeNull());
+	act(() => {
+		result.current.setShownMessages([samsMessageTo(triager)]);
+		result.current.setDraft("@robin can you check?");
+	});
+	await act(() => result.current.sending.submit());
+
+	expect(sentPayloads()).toMatchObject([{ message: "@robin can you check?" }]);
 });
 
 describe("a message not sent, sent again unchanged", () => {

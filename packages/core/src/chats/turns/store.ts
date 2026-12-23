@@ -28,7 +28,6 @@ import {
 	ACTIVE_TURN_STATUSES,
 	chat,
 	message,
-	messageReaction,
 	placedChat,
 	type StoredMessagePart,
 	type TurnEndRequest,
@@ -45,12 +44,7 @@ import { readCommittedTransaction } from "../../proofs/workspace-lock.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { ChatEvents } from "../chat-events.ts";
 import { ChatEvent } from "../events.ts";
-import {
-	type ParticipantRow,
-	reactionColumns,
-	toMessage,
-	toReactions,
-} from "../store/participants.ts";
+import { type ParticipantRow, toMessage } from "../store/participants.ts";
 import { STEERED_AWAY } from "../tool-call-end-messages.ts";
 import {
 	currentExecution,
@@ -232,14 +226,6 @@ export interface Interface {
 			handOnSteers?: false;
 		},
 	) => Effect.Effect<boolean, FenceRefusal>;
-	/**
-	 * Completes an optional turn that wrote no reply, shared no files and made
-	 * no tool calls, deleting its empty reply and reacting 👀 to the message it read.
-	 */
-	readonly staySilent: <P, T>(
-		runsTurn: RunsTurn<P, T>,
-		completion: TurnCompletion,
-	) => Effect.Effect<void, FenceRefusal>;
 	/** Whether the turn `runsTurn` is about was asked to end, as the caller's lock on it holds it. */
 	readonly endRequested: <P, T>(runsTurn: RunsTurn<P, T>) => Effect.Effect<boolean, FenceRefusal>;
 	/**
@@ -1244,62 +1230,6 @@ export const make = Effect.gen(function* () {
 				).pipe(WorkAdmission.withApprovalAdmission(admitted, runsTurn.turn.value)),
 			),
 
-		staySilent: (runsTurn, completion) =>
-			operation(
-				"staySilent",
-				transaction(
-					Effect.gen(function* () {
-						const locked = yield* lockRunningTurn(runsTurn);
-						if (locked.state.endRequested) return yield* stopShort(runsTurn, locked);
-						const decided = transition(locked.state, TurnEvent.Complete());
-						if (decided._tag !== "Next") return;
-						const { reply } = locked;
-						if (completion.handsOnUnreadSteers) yield* handOnUnreadSteers(locked.id);
-						const checkpoint = locked.checkpoint;
-						yield* write(locked.id, decided.state, {
-							...measurementColumns(completion),
-							...(checkpoint
-								? {
-										checkpoint: Schema.encodeSync(TurnCheckpoint)(checkpoint),
-									}
-								: {}),
-						});
-						yield* query((db) => db.delete(message).where(eq(message.id, reply.messageId)));
-						const [read] = yield* query((db) =>
-							db
-								.select({ messageId: turn.triggerMessageId })
-								.from(turn)
-								.where(eq(turn.id, locked.id)),
-						);
-						if (!read) return yield* Effect.die(new Error("A turn being completed is gone"));
-						yield* query((db) =>
-							db
-								.insert(messageReaction)
-								.values({ messageId: read.messageId, botId: reply.botId, emoji: SEEN_EMOJI })
-								.onConflictDoNothing(),
-						);
-						const reactions = yield* query((db) =>
-							db.query.messageReaction.findMany({
-								where: { messageId: read.messageId },
-								...reactionColumns,
-							}),
-						);
-						yield* emit([
-							ChatEvent.TurnStayedSilent({
-								chatId: reply.chatId,
-								workspaceId: reply.workspaceId,
-								turnId: locked.id,
-							}),
-							ChatEvent.ReactionsChanged({
-								chatId: reply.chatId,
-								messageId: read.messageId,
-								reactions: toReactions(reactions),
-							}),
-						]);
-					}),
-				),
-			),
-
 		complete: (runsTurn, completion) =>
 			operation(
 				"complete",
@@ -1958,9 +1888,6 @@ interface ContextMeasurement {
 	/** The window the prompt was read with. */
 	contextCapacity?: number;
 }
-
-/** What a bot reacts with to a message it read on an optional turn and chose not to answer. */
-const SEEN_EMOJI = "👀";
 
 /** How a reply completed, for what reacts to it (see `TurnCompleted`). */
 interface TurnCompletion extends ContextMeasurement {

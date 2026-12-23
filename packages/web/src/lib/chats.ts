@@ -462,35 +462,6 @@ function chatMessagesQuery(chatId: string | undefined, target?: ChatPageTarget) 
 }
 
 /**
- * Takes out of the chat's loaded pages each reply its turn removed, as a turn
- * that stays silent removes its empty reply: one still being written there
- * that `latest`, the chat's newest messages as fetched since, no longer holds.
- */
-export function removeRepliesGoneFromTimeline(
-	queries: QueryClient,
-	chatId: string,
-	latest: readonly Message[],
-): void {
-	const oldestLatest = latest[0]?.createdAt;
-	const stillThere = new Set(latest.map((message) => message.id));
-	const gone = (item: ChatMessageItem) =>
-		item.kind === "message" &&
-		item.message.status === "writing" &&
-		!stillThere.has(item.message.id) &&
-		(oldestLatest === undefined || item.message.createdAt >= oldestLatest);
-	queries.setQueriesData<InfiniteData<ChatMessagesPage | undefined>>(
-		{ queryKey: chatMessagesKey(chatId) },
-		(timeline) =>
-			timeline && {
-				...timeline,
-				pages: timeline.pages.map(
-					(page) => page && { ...page, items: page.items.filter((item) => !gone(item)) },
-				),
-			},
-	);
-}
-
-/**
  * The message as the cache holds it: from its chat's details, else from the
  * chat's loaded pages, which a message older than the details' newest may
  * only be in.

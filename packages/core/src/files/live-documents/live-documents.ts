@@ -543,7 +543,6 @@ export const make = Effect.gen(function* () {
 						const ended =
 							event._tag === "TurnCompleted" ||
 							event._tag === "TurnInterrupted" ||
-							event._tag === "TurnStayedSilent" ||
 							(event._tag === "TurnFailed" && !event.willRetry);
 						const requests = ended
 							? yield* editRequestsAnsweredBy(event.turnId)

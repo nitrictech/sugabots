@@ -11,8 +11,7 @@ import { ChatStore } from "../store/store.ts";
 
 /**
  * Members reacting to messages with emoji. Whoever reaches a message's chat
- * may react to it, and take their own reactions back. A bot reacts only with
- * 👀, when it reads a message and stays silent (see `TurnStore.staySilent`).
+ * may react to it, and take their own reactions back.
  */
 export interface Interface {
 	/**

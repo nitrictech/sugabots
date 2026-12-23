@@ -12,10 +12,8 @@ const nobody: Floor = { kind: "nobody" };
  *   bot's default project included:
  *   1. Mentioning the project's bots: each of them, taking a turn at once.
  *   2. Otherwise, replying to the message of one of the project's bots: that bot.
- *   3. Otherwise, mentioning only members: the default bot reads it and may stay
- *      silent (an `optional` turn), as it may well be for them alone. A bot
- *      with no model takes no such turn, which could only fail.
- *   4. Otherwise the default bot.
+ *   3. Otherwise, mentioning only members: nobody.
+ *   4. Otherwise the default bot, if the project has one.
  *   Mentions of bots outside the project are ignored, so in a bot's own
  *   chats, where it is the only bot, only it ever answers.
  * - In an automation feed or run chat, only the default bot or the run's bot,
@@ -29,9 +27,12 @@ export function decideFloor(message: AddressedMessage): Floor {
 			return projectChatFloor(message);
 		case "automation_feed":
 		case "run": {
-			const { lead } = message;
-			if (lead === null || message.membersOnly) return nobody;
-			return turnFor(lead.id, message.mentionedBotIds.includes(lead.id) ? "mention" : "default");
+			const { leadBotId } = message;
+			if (leadBotId === null || message.membersOnly) return nobody;
+			return turnFor(
+				leadBotId,
+				message.mentionedBotIds.includes(leadBotId) ? "mention" : "default",
+			);
 		}
 		default:
 			return nobody;
@@ -41,11 +42,8 @@ export function decideFloor(message: AddressedMessage): Floor {
 /** What the floor is decided from, of a member's message and the chat it is in. */
 export interface AddressedMessage {
 	chatKind: ChatKind;
-	/**
-	 * The project's default bot or, in a run chat, the run's bot, with whether it
-	 * has a model. Null when no bot is selected.
-	 */
-	lead: { id: string; hasModel: boolean } | null;
+	/** The project's default bot or, in a run chat, the run's bot. Null when no bot is selected. */
+	leadBotId: string | null;
 	/** The project's bots the message mentions, each once; bots outside the project don't count. */
 	mentionedBotIds: readonly string[];
 	/** The project's bot that wrote the message this one replies to, if one did. */
@@ -55,7 +53,7 @@ export interface AddressedMessage {
 }
 
 /** Why a bot was given the floor; see `decideFloor`. */
-export type FloorTurnReason = "mention" | "reply" | "default" | "optional";
+export type FloorTurnReason = "mention" | "reply" | "default";
 
 /** The bots that take a turn after a member's message, each with why, or that none does. */
 export type Floor =
@@ -72,10 +70,9 @@ function projectChatFloor(message: AddressedMessage): Floor {
 	if (message.repliedToProjectBotId !== undefined) {
 		return turnFor(message.repliedToProjectBotId, "reply");
 	}
-	const { lead } = message;
-	if (lead === null) return nobody;
-	if (!message.membersOnly) return turnFor(lead.id, "default");
-	return lead.hasModel ? turnFor(lead.id, "optional") : nobody;
+	const { leadBotId } = message;
+	if (leadBotId === null || message.membersOnly) return nobody;
+	return turnFor(leadBotId, "default");
 }
 
 function turnFor(botId: string, reason: FloorTurnReason): Floor {

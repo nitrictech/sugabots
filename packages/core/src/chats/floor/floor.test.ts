@@ -22,7 +22,7 @@ function input(overrides: Partial<FloorInput> = {}): FloorInput {
 		chatKind: "project_chat",
 		content: "Hello",
 		mentionableBots: projectBots,
-		lead: { id: lead, hasModel: true },
+		leadBotId: lead,
 		membersHandles: new Set(["sam"]),
 		repliedToBotId: undefined,
 		...overrides,
@@ -53,19 +53,16 @@ describe("a member's message in a project's chat", () => {
 		);
 	});
 
-	it("gives the default bot an optional turn when it mentions only members", () => {
-		expect(floorOf(input({ content: "@sam can you look?" }))).toEqual(
-			turns({ botId: lead, reason: "optional" }),
-		);
-		expect(floorOf(input({ content: "@here quick poll: lunch?" }))).toEqual(
-			turns({ botId: lead, reason: "optional" }),
-		);
+	it("goes to nobody when it mentions only members", () => {
+		expect(floorOf(input({ content: "@sam can you look?" }))).toEqual(nobody);
+		expect(floorOf(input({ content: "@here quick poll: lunch?" }))).toEqual(nobody);
 	});
 
-	it("goes to the default bot when it mentions nobody", () => {
+	it("goes to the default bot, if there is one, when it mentions nobody", () => {
 		expect(floorOf(input({ content: "Morning all" }))).toEqual(
 			turns({ botId: lead, reason: "default" }),
 		);
+		expect(floorOf(input({ content: "Morning all", leadBotId: null }))).toEqual(nobody);
 	});
 
 	it("ignores the bots it mentions from outside the project", () => {
@@ -73,21 +70,13 @@ describe("a member's message in a project's chat", () => {
 			turns({ botId: lead, reason: "default" }),
 		);
 		// Mentioning a member beside one is mentioning only members.
-		expect(floorOf(input({ content: "@sam and @Backlog Manager, look" }))).toEqual(
-			turns({ botId: lead, reason: "optional" }),
-		);
+		expect(floorOf(input({ content: "@sam and @Backlog Manager, look" }))).toEqual(nobody);
 	});
 
 	it("goes to the default bot when mentioned by name", () => {
 		expect(floorOf(input({ content: "@default-bot can you check?" }))).toEqual(
 			turns({ botId: lead, reason: "mention" }),
 		);
-	});
-
-	it("skips an optional reply when the default bot has no model", () => {
-		expect(
-			floorOf(input({ lead: { id: lead, hasModel: false }, content: "@sam can you look?" })),
-		).toEqual(nobody);
 	});
 });
 

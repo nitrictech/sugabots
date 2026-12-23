@@ -20,12 +20,7 @@ import { useEffect, useRef, useState } from "react";
 import { v4 as uuidv4 } from "uuid";
 import { client } from "@/api.ts";
 import { refreshAfterBotChange } from "@/lib/bots.ts";
-import {
-	findCachedMessage,
-	refreshAfterChatChange,
-	removeRepliesGoneFromTimeline,
-	updateCachedMessage,
-} from "@/lib/chats.ts";
+import { findCachedMessage, refreshAfterChatChange, updateCachedMessage } from "@/lib/chats.ts";
 import { refreshFilesAfter } from "@/lib/files.ts";
 import { changeReactions } from "@/lib/reactions.ts";
 import { useSession } from "@/lib/session.ts";
@@ -344,27 +339,10 @@ async function applyChatEvent(
 		update.type === "turn.completed" ||
 		update.type === "chat.changed"
 	) {
-		const fetchedBefore = queries.getQueryState(["chat", chatId])?.dataUpdatedAt ?? 0;
 		await Promise.all([
 			queries.invalidateQueries({ queryKey: ["chat", chatId] }),
 			queries.invalidateQueries({ queryKey: ["chat-context", chatId] }),
 		]);
-		const fetched = queries.getQueryState<ChatDetails>(["chat", chatId]);
-		// Only a chat fetched just now says which replies are gone: what was
-		// cached before may not yet hold a reply another turn has started.
-		const fetchedNow = fetched?.data !== undefined && fetched.dataUpdatedAt > fetchedBefore;
-		if (update.type === "turn.completed" && fetched?.data && fetchedNow) {
-			const latest = fetched.data;
-			// A turn that stayed silent removed its reply, which the timeline's
-			// pages may still show being written.
-			removeRepliesGoneFromTimeline(queries, chatId, latest.messages);
-			// A reply the cache no longer holds once a turn ended was removed, as
-			// a silent turn removes its own; nothing more will add to it. One
-			// older than the chat's newest messages is still held by its page.
-			for (const messageId of waiting.keys()) {
-				if (!findCachedMessage(queries, { id: messageId, chatId })) waiting.delete(messageId);
-			}
-		}
 		addWaitingDeltas(queries, chatId, waiting);
 		return;
 	}
