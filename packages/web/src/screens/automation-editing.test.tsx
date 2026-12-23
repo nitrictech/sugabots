@@ -334,9 +334,10 @@ describe("a bot's automations", () => {
 		expect(client.api.automations.create).not.toHaveBeenCalled();
 	});
 
-	it("makes a webhook with the secret typed for it, which its page shows", async () => {
+	it("never shows a pasted webhook secret after creation", async () => {
 		const webhook = withTrigger(morningBrief, {
 			kind: "webhook",
+			secretStatus: "set",
 			deliveryIdHeader: null,
 			auth: { kind: "hmac", header: "X-Signature", algorithm: "sha256", encoding: "hex" },
 		});
@@ -347,7 +348,7 @@ describe("a bot's automations", () => {
 		const { router } = mount(`/suga/bots/${linear.handle}/automations/new`);
 		await fillNewAutomation("Sentry issues", "Fix what you can.");
 		const adding = await addTrigger("Webhook");
-		within(adding).getByText(/^With no secret, anyone who has the address can run it\./);
+
 		fireEvent.change(within(adding).getByLabelText("Signing secret"), {
 			target: { value: "whsec_0123456789abcdefghijklmnop" },
 		});
@@ -371,15 +372,13 @@ describe("a bot's automations", () => {
 				}),
 			),
 		);
-		// Made, it opens its feed; its panel beside it has the address and the secret.
+
 		await waitFor(() => expect(router.state.location.pathname).toBe(automationPage(webhook)));
 		const panel = await showPanel(webhook.automation.name);
 		fireEvent.click(await within(panel).findByRole("button", { name: /^Webhook/ }));
 		await screen.findByText(new RegExp(`/webhooks/triggers/${webhook.automation.id}$`));
 		const secret = await screen.findByLabelText("Signing secret");
-		await waitFor(() =>
-			expect((secret as HTMLInputElement).value).toBe("whsec_0123456789abcdefghijklmnop"),
-		);
+		expect((secret as HTMLInputElement).value).toBe("");
 	});
 
 	it("makes a webhook with the secret its sender made, however short", async () => {
@@ -422,6 +421,7 @@ describe("a bot's automations", () => {
 	it("saves a webhook's auth as it changes, and says what a caller sends", async () => {
 		const webhook = withTrigger(morningBrief, {
 			kind: "webhook",
+			secretStatus: "set",
 			deliveryIdHeader: null,
 			auth: { kind: "api_key", header: "X-API-Key" },
 		});
@@ -457,6 +457,7 @@ describe("a bot's automations", () => {
 	it("keeps custom webhook headers when typing or picking the current settings again", async () => {
 		const webhook = withTrigger(morningBrief, {
 			kind: "webhook",
+			secretStatus: "set",
 			auth: { kind: "hmac", header: "X-My-Signature", algorithm: "sha512", encoding: "base64" },
 			deliveryIdHeader: "X-Request-Id",
 		});
@@ -481,6 +482,7 @@ describe("a bot's automations", () => {
 	it("saves the header a webhook's delivery id is read from, and none when it is cleared", async () => {
 		const webhook = withTrigger(morningBrief, {
 			kind: "webhook",
+			secretStatus: "set",
 			auth: { kind: "bearer" },
 			deliveryIdHeader: "Idempotency-Key",
 		});
@@ -523,6 +525,7 @@ describe("a bot's automations", () => {
 	it("asks a known source for no delivery id header", async () => {
 		const webhook = withTrigger(morningBrief, {
 			kind: "webhook",
+			secretStatus: "set",
 			deliveryIdHeader: null,
 			auth: { kind: "github" },
 		});
@@ -537,6 +540,7 @@ describe("a bot's automations", () => {
 		const labelled = { path: "data.labels.name", oneOf: ["10x, bug"] };
 		let webhook = withTrigger(morningBrief, {
 			kind: "webhook",
+			secretStatus: "set",
 			deliveryIdHeader: null,
 			auth: { kind: "linear" },
 			filter: [{ path: "type", oneOf: ["Issue"] }],
@@ -544,6 +548,7 @@ describe("a bot's automations", () => {
 		client.api.automations.updateTrigger.mockImplementation(({ payload }) => {
 			webhook = withTrigger(morningBrief, {
 				kind: "webhook",
+				secretStatus: "set",
 				deliveryIdHeader: null,
 				auth: { kind: "linear" },
 				filter: "filter" in payload.trigger ? payload.trigger.filter : undefined,
@@ -619,6 +624,7 @@ describe("a bot's automations", () => {
 		const filter = [{ path: "type", oneOf: ["Issue"] }];
 		const webhook = withTrigger(morningBrief, {
 			kind: "webhook",
+			secretStatus: "set",
 			auth: { kind: "linear" },
 			filter,
 		});
@@ -648,69 +654,39 @@ describe("a bot's automations", () => {
 		);
 	});
 
-	it("leaves a webhook without a secret when its secret is cleared", async () => {
+	it("requires confirmation before removing authentication and ignores clearing the field", async () => {
 		const webhook = withTrigger(morningBrief, {
 			kind: "webhook",
-			deliveryIdHeader: null,
-			auth: { kind: "hmac", header: "X-Signature", algorithm: "sha256", encoding: "hex" },
+			secretStatus: "set",
+			auth: { kind: "bearer" },
 		});
 		client.api.automations.rotateSecret.mockReturnValue(Effect.succeed({ secret: null }));
 		await openPanel(webhook);
 		await openTrigger(/^Webhook/);
-
-		const secret = await screen.findByLabelText("Signing secret");
-		await waitFor(() =>
-			expect((secret as HTMLInputElement).value).toBe("whsec_0123456789abcdefghijklmnop"),
+		const field = await screen.findByLabelText("Token");
+		fireEvent.change(field, { target: { value: "   " } });
+		fireEvent.blur(field);
+		fireEvent.click(screen.getByRole("button", { name: "No authentication" }));
+		const warning = within(
+			await screen.findByRole("dialog", { name: "Allow requests without authentication?" }),
 		);
-		fireEvent.change(secret, { target: { value: "" } });
-		fireEvent.blur(secret);
-
+		warning.getByText(
+			/Anyone with the address can start runs, incur costs and use tools set to Allow/,
+		);
+		expect(client.api.automations.rotateSecret).not.toHaveBeenCalled();
+		fireEvent.click(warning.getByRole("button", { name: "Use no authentication" }));
 		await waitFor(() =>
 			expect(client.api.automations.rotateSecret).toHaveBeenCalledWith({
 				params: onlyTrigger(webhook),
-				payload: { secret: null },
+				payload: { secret: { kind: "noAuthentication" } },
 			}),
-		);
-		await screen.findByText(/^With no secret, anyone who has the address can run it\./);
-	});
-
-	it("saves Slack's signing secret pasted over the one it had once the field is left", async () => {
-		const slack = withTrigger(morningBrief, {
-			kind: "webhook",
-			deliveryIdHeader: null,
-			auth: { kind: "slack" },
-		});
-		client.api.automations.rotateSecret.mockReturnValue(
-			Effect.succeed({ secret: "8f742231b10e8888abcd99yyyzzz85a5" }),
-		);
-		await openPanel(slack);
-		await openTrigger(/^Webhook/);
-
-		await screen.findByText(/Request URL, and paste its Signing Secret\./);
-		const secret = await screen.findByLabelText("Signing secret");
-		await waitFor(() =>
-			expect((secret as HTMLInputElement).value).toBe("whsec_0123456789abcdefghijklmnop"),
-		);
-		fireEvent.change(secret, { target: { value: " 8f742231b10e8888abcd99yyyzzz85a5 " } });
-		expect(client.api.automations.rotateSecret).not.toHaveBeenCalled();
-		fireEvent.blur(secret);
-
-		await waitFor(() =>
-			expect(client.api.automations.rotateSecret).toHaveBeenCalledWith({
-				params: onlyTrigger(slack),
-				payload: { secret: "8f742231b10e8888abcd99yyyzzz85a5" },
-			}),
-		);
-		await waitFor(() =>
-			expect((screen.getByLabelText("Signing secret") as HTMLInputElement).value).toBe(
-				"8f742231b10e8888abcd99yyyzzz85a5",
-			),
 		);
 	});
 
 	it("asks a generic webhook for a secret long enough to be hard to guess, and says so", async () => {
 		const webhook = withTrigger(morningBrief, {
 			kind: "webhook",
+			secretStatus: "set",
 			deliveryIdHeader: null,
 			auth: { kind: "api_key", header: "X-API-Key" },
 		});
@@ -722,14 +698,16 @@ describe("a bot's automations", () => {
 		fireEvent.blur(key);
 		screen.getByText("A secret needs at least 16 characters.");
 		expect(client.api.automations.rotateSecret).not.toHaveBeenCalled();
+		client.api.automations.rotateSecret.mockReturnValue(Effect.succeed({ secret: null }));
 		fireEvent.change(key, { target: { value: "sk_rt_0123456789abcdef" } });
 		expect(screen.queryByText("A secret needs at least 16 characters.")).toBeNull();
-		fireEvent.blur(key);
+		fireEvent.click(screen.getByRole("button", { name: "Save secret" }));
 		await waitFor(() =>
 			expect(client.api.automations.rotateSecret).toHaveBeenCalledWith(
 				expect.objectContaining({ payload: { secret: "sk_rt_0123456789abcdef" } }),
 			),
 		);
+		await waitFor(() => expect((key as HTMLInputElement).value).toBe(""));
 	});
 
 	it("duplicates an automation, paused and with a name of its own, then opens the copy", async () => {
@@ -858,9 +836,12 @@ describe("a bot's automations", () => {
 		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 	});
 
-	it("adds a trigger to an automation, and removes one", async () => {
+	it("shows a generated webhook secret once before returning to the automation", async () => {
 		client.api.automations.addTrigger.mockReturnValue(
-			Effect.succeed({ automation: morningBrief.automation, secrets: [] }),
+			Effect.succeed({
+				automation: morningBrief.automation,
+				secrets: [{ triggerId: morningBrief.automation.id, secret: "whsec_generated" }],
+			}),
 		);
 		client.api.automations.removeTrigger.mockReturnValue(Effect.void);
 		await openPanel(morningBrief);
@@ -875,13 +856,13 @@ describe("a bot's automations", () => {
 						kind: "webhook",
 						auth: { kind: "hmac", header: "X-Signature", algorithm: "sha256", encoding: "hex" },
 						deliveryIdHeader: "Idempotency-Key",
-						secret: null,
 					},
 				},
 			}),
 		);
-		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-
+		await screen.findByText("whsec_generated");
+		fireEvent.click(screen.getByRole("button", { name: "Done" }));
+		await waitFor(() => expect(screen.queryByText("whsec_generated")).toBeNull());
 		const routine = await openTrigger(/^Weekdays at 8:00/);
 		fireEvent.click(within(routine).getByRole("button", { name: "Remove" }));
 		await waitFor(() =>
@@ -928,6 +909,7 @@ describe("a bot's automations", () => {
 	it("says when a change or a new secret fails to save", async () => {
 		const webhook = withTrigger(morningBrief, {
 			kind: "webhook",
+			secretStatus: "set",
 			deliveryIdHeader: null,
 			auth: { kind: "bearer" },
 		});
@@ -947,7 +929,7 @@ describe("a bot's automations", () => {
 		const token = await screen.findByLabelText("Token");
 		fireEvent.change(token, { target: { value: "rtb_0123456789abcdefghijklmnop" } });
 		expect(client.api.automations.rotateSecret).not.toHaveBeenCalled();
-		fireEvent.blur(token);
+		fireEvent.click(screen.getByRole("button", { name: "Save secret" }));
 		await waitFor(() =>
 			expect(
 				screen

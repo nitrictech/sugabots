@@ -1,10 +1,27 @@
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import { automationTriggerAuthorSchema, newAutomationSchema } from "./automations.ts";
+import {
+	automationSecretReplacementSchema,
+	automationTriggerAuthorSchema,
+	automationTriggerInputSchema,
+	newAutomationSchema,
+} from "./automations.ts";
 
 const ID = "0199a3a0-0000-7000-8000-000000000001";
 
 describe("Automation contracts", () => {
+	it.each([null, "", "   "])(
+		"rejects a blank webhook secret (%j) on setup, edit and rotation",
+		(secret) => {
+			expect(
+				Schema.decodeUnknownResult(automationTriggerInputSchema)({ kind: "webhook", secret })._tag,
+			).toBe("Failure");
+			expect(Schema.decodeUnknownResult(automationSecretReplacementSchema)({ secret })._tag).toBe(
+				"Failure",
+			);
+		},
+	);
+
 	it.each([
 		{
 			kind: "routine",
@@ -89,7 +106,6 @@ describe("Automation contracts", () => {
 			{ auth: { kind: "hmac", algorithm: "sha256", encoding: "hex" } },
 		],
 		["a source nobody signs as", { auth: { kind: "shopify" } }],
-		["a blank secret", { secret: "   " }],
 		["a delivery id header name with a space", { deliveryIdHeader: "Request ID" }],
 		["a blank delivery id header name", { deliveryIdHeader: "  " }],
 		["a test without a path", { filter: [{ path: " ", oneOf: ["create"] }] }],

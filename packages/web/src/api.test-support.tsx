@@ -480,9 +480,6 @@ export function apiAnswers({ role = "admin" }: { role?: WorkspaceRole } = {}): v
 	client.api.automations.projectRuns.mockReturnValue(
 		Effect.succeed({ items: [], nextCursor: null }),
 	);
-	client.api.automations.getSecret.mockReturnValue(
-		Effect.succeed({ kind: "set", secret: "whsec_0123456789abcdefghijklmnop" }),
-	);
 	const reachable = [...bots, personalAssistant];
 	// Each bot has one chat, nothing said in it yet; a project has nothing in it until a case says so.
 	client.api.chats.projectChats.mockImplementation(

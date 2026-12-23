@@ -1,7 +1,8 @@
-import { Check, Copy, Eye, EyeOff, Webhook } from "@nitric/suga-icons";
+import { Check, Copy, Webhook } from "@nitric/suga-icons";
 import {
 	AUTOMATIC_DELIVERY_ID,
-	type AutomationCurrentSecret,
+	type AutomationTrigger,
+	type AutomationWriteResult,
 	DEFAULT_DELIVERY_ID_HEADER,
 	MIN_WEBHOOK_SECRET_CHARACTERS,
 	WEBHOOK_SECRET_PREFIXES,
@@ -10,11 +11,11 @@ import {
 	type WebhookAuthKind,
 	type WebhookDeliveryIdHeaderInput,
 	type WebhookFilterTest,
+	type WebhookSecretInput,
 	type WebhookSource,
 	webhookSecretLongEnough,
 } from "@sugabots/contracts";
-import { isApiFailure } from "@sugabots/sdk";
-import { type ChangeEvent, type KeyboardEvent, type ReactNode, useId, useState } from "react";
+import { useId, useState } from "react";
 import { client } from "@/api.ts";
 import {
 	WEBHOOK_ALGORITHM_OPTIONS,
@@ -27,19 +28,24 @@ import {
 	type WebhookGenericKind,
 	type WebhookSourceChoice,
 } from "@/lib/automation-trigger-words.ts";
-import {
-	type TriggerAddress,
-	useAutomationActions,
-	useAutomationSecret,
-} from "@/lib/automations.ts";
+import type { useAutomationActions } from "@/lib/automations.ts";
 import { failureMessage } from "@/lib/failure.ts";
 import { resourcePermissions } from "@/lib/resource-owner.tsx";
 import { ConnectorMark } from "@/screens/connector-mark.tsx";
+import { DeleteDialog } from "@/ui/patterns/delete-dialog.tsx";
+import {
+	DialogForm,
+	DialogFormBody,
+	DialogFormFooter,
+	DialogFormHeader,
+} from "@/ui/patterns/dialog-form.tsx";
 import {
 	SettingsControlRow,
 	SettingsGroup,
 	SettingsSelectRow,
 } from "@/ui/patterns/settings-page.tsx";
+import { Button } from "@/ui/primitives/button.tsx";
+import { Dialog } from "@/ui/primitives/dialog.tsx";
 import { FieldError } from "@/ui/primitives/field.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { Row, Stack } from "@/ui/primitives/layout.tsx";
@@ -95,8 +101,7 @@ function secretLabel(auth: WebhookAuth): string {
 export interface WebhookDraft {
 	auth: WebhookAuth;
 	deliveryIdHeader: WebhookDeliveryIdHeaderInput;
-	/** Blank for none, so the address alone runs it. */
-	secret: string;
+	secret: WebhookSecretInput;
 	/** What a call must meet to run it; none runs every call. */
 	filter: readonly WebhookFilterTest[];
 }
@@ -108,25 +113,17 @@ export const NEW_WEBHOOK: WebhookDraft = {
 	filter: [],
 };
 
-/**
- * Whether a secret can be saved for `auth`: a source's, however long the
- * source made it; one made up for a generic webhook, long enough to be hard
- * to guess; or none, left empty.
- */
-export function secretReady(auth: WebhookAuth, secret: string): boolean {
-	const trimmed = secret.trim();
-	return trimmed === "" || webhookSecretLongEnough(auth.kind, trimmed);
+const SECRET_TOO_SHORT_NOTE = `A secret needs at least ${MIN_WEBHOOK_SECRET_CHARACTERS} characters.`;
+const NO_SECRET_NOTE =
+	"No authentication. Anyone with the address can start runs, incur costs and use tools set to Allow.";
+
+export function secretError({ auth, secret }: Pick<WebhookDraft, "auth" | "secret">) {
+	if (typeof secret !== "string" || secret.trim() === "") return;
+	return webhookSecretLongEnough(auth.kind, secret) ? undefined : SECRET_TOO_SHORT_NOTE;
 }
 
-/** Why a secret made up for a generic webhook cannot be saved yet. */
-export const SECRET_TOO_SHORT_NOTE = `A secret needs at least ${MIN_WEBHOOK_SECRET_CHARACTERS} characters.`;
-
-/** What the note under a webhook says for an automation without a secret. */
-export const NO_SECRET_NOTE =
-	"With no secret, anyone who has the address can run it. Add one so only the caller you expect can.";
-
 /** What a caller must do to be let in, for the note under the webhook's rows. */
-export function authNote(auth: WebhookAuth): string {
+function authNote(auth: WebhookAuth): string {
 	switch (auth.kind) {
 		case "github":
 		case "stripe":
@@ -144,23 +141,20 @@ export function authNote(auth: WebhookAuth): string {
 	}
 }
 
-/**
- * The webhook groups of an automation being made: where it comes from, then its
- * auth and secret, under `note`.
- */
+/** A new webhook generates a secret unless the editor supplies one or confirms No authentication. */
 export function NewWebhookGroups({
 	draft,
-	note,
 	onChange,
 	onFilterEditingChange,
 }: {
 	draft: WebhookDraft;
-	note: ReactNode;
 	onChange: (draft: WebhookDraft) => void;
 	onFilterEditingChange: (editing: boolean) => void;
 }) {
-	const changeAuth = (auth: WebhookAuth) => onChange({ ...draft, auth });
-	const secretError = secretReady(draft.auth, draft.secret) ? undefined : SECRET_TOO_SHORT_NOTE;
+	const changeAuth = (auth: WebhookAuth) =>
+		onChange({ ...draft, auth, secret: typeof draft.secret === "string" ? draft.secret : "" });
+	const unsigned = typeof draft.secret !== "string";
+	const error = secretError(draft);
 	return (
 		<>
 			<SettingsGroup>
@@ -171,7 +165,7 @@ export function NewWebhookGroups({
 				</SettingsControlRow>
 				<SourceRow auth={draft.auth} onChange={changeAuth} />
 			</SettingsGroup>
-			<SettingsGroup note={secretError ? undefined : note}>
+			<SettingsGroup note={unsigned ? NO_SECRET_NOTE : authNote(draft.auth)}>
 				<AuthRows
 					auth={draft.auth}
 					onChange={changeAuth}
@@ -180,14 +174,36 @@ export function NewWebhookGroups({
 						onChange({ ...draft, deliveryIdHeader })
 					}
 				/>
-				<SecretField
-					auth={draft.auth}
-					error={secretError}
-					field={{
-						value: draft.secret,
-						onChange: (event) => onChange({ ...draft, secret: event.currentTarget.value }),
-					}}
-				/>
+				{typeof draft.secret === "string" ? (
+					<>
+						<SecretField
+							auth={draft.auth}
+							value={draft.secret}
+							error={error}
+							onChange={(secret) => onChange({ ...draft, secret })}
+						/>
+						{draft.secret.trim() === "" && (
+							<SettingsControlRow label="Secret">
+								<Text size="sm" tone="muted">
+									Leave blank to generate a secret. Copy it when you save. It won’t be shown again.
+								</Text>
+							</SettingsControlRow>
+						)}
+						<NoAuthentication
+							onConfirm={() => onChange({ ...draft, secret: { kind: "noAuthentication" } })}
+						/>
+					</>
+				) : (
+					<SettingsControlRow label="No authentication">
+						<Button
+							type="button"
+							variant="secondary"
+							onClick={() => onChange({ ...draft, secret: "" })}
+						>
+							Require authentication
+						</Button>
+					</SettingsControlRow>
+				)}
 			</SettingsGroup>
 			<FilterGroup
 				filter={draft.filter}
@@ -198,15 +214,13 @@ export function NewWebhookGroups({
 	);
 }
 
-/**
- * An existing webhook trigger's groups: its address and where it comes from,
- * then its auth and delivery id header, which save as they change, and its secret, under a note of
- * what a caller must send, or, while it has no secret, that nothing is asked
- * of them, and its filter, whose tests are saved explicitly.
- */
+/** Webhook settings only report whether a secret is set. */
 export function WebhookGroups({
 	placed,
 	triggerId,
+	secretStatus,
+	rotateSecret,
+	showSecrets,
 	auth,
 	filter,
 	onChangeAuth,
@@ -217,6 +231,9 @@ export function WebhookGroups({
 }: {
 	placed: PlacedAutomation;
 	triggerId: string;
+	rotateSecret: ReturnType<typeof useAutomationActions>["rotateSecret"];
+	showSecrets: ReturnType<typeof useGeneratedSecrets>["show"];
+	secretStatus: Extract<AutomationTrigger, { kind: "webhook" }>["secretStatus"];
 	auth: WebhookAuth;
 	filter: readonly WebhookFilterTest[];
 	onChangeAuth: (auth: WebhookAuth) => void;
@@ -228,80 +245,89 @@ export function WebhookGroups({
 	const { automation, owner } = placed;
 	const canManage = resourcePermissions(owner).manageAutomations;
 	const address = { projectId: automation.projectId, automationId: automation.id, triggerId };
-	const { data: currentSecret, error } = useAutomationSecret({ ...address, canManage });
-	const restrictedNote =
-		isApiFailure(error) && error.error?._tag === "WebhookSecretRestricted"
-			? error.error.userMessage
-			: undefined;
-	const saved = restrictedNote === undefined ? currentSecret : { kind: "none" as const };
-	const url = webhookAddress(triggerId);
-	const addressCopy = useCopy("Copy address");
+	const legacy = secretStatus === "legacy";
+	const [draft, setDraft] = useState("");
+
+	const pending = rotateSecret.isPending;
+	const value = draft.trim();
+	const error = secretError({ auth, secret: value });
+	function replace(secret?: WebhookSecretInput) {
+		rotateSecret.mutate(
+			{ ...address, secret },
+			{
+				onSuccess: (result) => {
+					setDraft("");
+					rotateSecret.reset();
+					if (result.secret) showSecrets([{ triggerId, secret: result.secret }]);
+				},
+			},
+		);
+	}
 	return (
 		<>
 			<SettingsGroup>
-				<SettingsControlRow label="Address" stackOnPhone>
-					<Row gap={2} className="min-w-0 flex-1">
-						<Text size="xs" className="min-w-0 flex-1 wrap-anywhere">
-							<code>{url}</code>
-						</Text>
-						<IconButton
-							label={addressCopy.label}
-							size="icon"
-							onClick={() => void addressCopy.copy(url)}
-						>
-							{addressCopy.copied ? <Check aria-hidden /> : <Copy aria-hidden />}
-						</IconButton>
-					</Row>
-				</SettingsControlRow>
-				<SourceRow
-					auth={auth}
-					disabled={canManage && (saved === undefined || saved.kind === "legacy")}
-					onChange={onChangeAuth}
-				/>
+				<CopyRow label="Address" value={webhookAddress(triggerId)} />
+				<SourceRow auth={auth} disabled={!canManage || legacy || pending} onChange={onChangeAuth} />
 			</SettingsGroup>
-			{canManage && saved ? (
-				// Keyed by the saved secret, so the field starts again from a newly saved one.
-				<SecretGroup
-					key={saved.kind === "set" ? saved.secret : saved.kind}
-					address={address}
+			<SettingsGroup
+				note={
+					secretStatus === "none"
+						? NO_SECRET_NOTE
+						: legacy
+							? "Replace the existing secret before changing Auth or Source."
+							: authNote(auth)
+				}
+			>
+				<AuthRows
 					auth={auth}
-					onChangeAuth={onChangeAuth}
+					authChangeDisabled={!canManage || legacy || pending}
+					onChange={onChangeAuth}
 					deliveryIdHeader={
 						deliveryIdHeader === undefined ? AUTOMATIC_DELIVERY_ID : deliveryIdHeader
 					}
 					savingDeliveryId={savingDeliveryId}
 					onChangeDeliveryIdHeader={onChangeDeliveryIdHeader}
-					saved={saved}
-					restrictedNote={restrictedNote}
 				/>
-			) : (
-				<SettingsGroup note={authNote(auth)}>
-					<AuthRows
-						auth={auth}
-						authChangeDisabled={canManage}
-						onChange={onChangeAuth}
-						deliveryIdHeader={
-							deliveryIdHeader === undefined ? AUTOMATIC_DELIVERY_ID : deliveryIdHeader
-						}
-						savingDeliveryId={savingDeliveryId}
-						onChangeDeliveryIdHeader={onChangeDeliveryIdHeader}
-					/>
-					<SettingsControlRow label={secretLabel(auth)} stackOnPhone>
-						<Text
-							role={canManage ? "status" : undefined}
-							size="sm"
-							tone={canManage && error ? "destructive" : "muted"}
-							className="wrap-anywhere"
+				{canManage && (
+					<>
+						<SecretField
+							auth={auth}
+							value={draft}
+							onChange={setDraft}
+							disabled={pending}
+							error={error ?? (rotateSecret.error ? failureMessage(rotateSecret.error) : undefined)}
+						/>
+						<SettingsControlRow
+							label={secretStatus === "none" ? "No authentication" : "Secret saved"}
+							stackOnPhone
 						>
-							{canManage
-								? error
-									? failureMessage(error)
-									: "Loading…"
-								: "Set by members who manage automations"}
-						</Text>
-					</SettingsControlRow>
-				</SettingsGroup>
-			)}
+							<Stack gap={2} className="min-w-0 flex-1">
+								<Text size="sm" tone="muted">
+									{secretStatus === "none"
+										? "Set a secret to require authentication."
+										: "Replacing the secret stops the old one immediately. Update the caller with the new secret."}
+								</Text>
+								<Row wrap gap={2}>
+									<Button
+										type="button"
+										variant="secondary"
+										disabled={pending || !!error || savingDeliveryId}
+										onClick={() => replace(value || undefined)}
+									>
+										{value ? "Save secret" : "Generate secret"}
+									</Button>
+									{secretStatus !== "none" && (
+										<NoAuthentication
+											disabled={pending || savingDeliveryId}
+											onConfirm={() => replace({ kind: "noAuthentication" })}
+										/>
+									)}
+								</Row>
+							</Stack>
+						</SettingsControlRow>
+					</>
+				)}
+			</SettingsGroup>
 			<FilterGroup filter={filter} onChange={onChangeFilter} />
 		</>
 	);
@@ -533,139 +559,130 @@ function CommittedFieldRow({
 	);
 }
 
-/**
- * An existing automation's auth and secret, for someone who manages automations.
- * The secret's field starts with the saved secret, hidden until Show, or blank
- * when there is none. What is typed saves when the field is left or Enter is pressed, and
- * Escape puts the saved one back. Leaving it blank removes a shown secret, so
- * the address alone runs the automation.
- */
-function SecretGroup({
-	address,
-	auth,
-	onChangeAuth,
-	deliveryIdHeader,
-	savingDeliveryId,
-	onChangeDeliveryIdHeader,
-	saved,
-	restrictedNote,
-}: {
-	address: TriggerAddress;
-	auth: WebhookAuth;
-	onChangeAuth: (auth: WebhookAuth) => void;
-	deliveryIdHeader: WebhookDeliveryIdHeaderInput;
-	savingDeliveryId: boolean;
-	onChangeDeliveryIdHeader: (deliveryIdHeader: WebhookDeliveryIdHeaderInput) => Promise<unknown>;
-	saved: AutomationCurrentSecret;
-	restrictedNote?: string;
-}) {
-	const actions = useAutomationActions();
-	const savedSecret = saved.kind === "set" ? saved.secret : "";
-	const { draft, fieldProps } = useCommittedDraft(
-		savedSecret,
-		(secret) => {
-			// One too short stays in the field, with the note saying why, until it is long enough.
-			if (!secretReady(auth, secret)) return;
-			actions.rotateSecret.mutate({ ...address, secret: secret === "" ? null : secret });
-		},
-		{ allowEmpty: true },
-	);
-
+/** Confirm before discarding a secret or creating a webhook anyone can call. */
+function NoAuthentication({ disabled, onConfirm }: { disabled?: boolean; onConfirm: () => void }) {
+	const [open, setOpen] = useState(false);
 	return (
-		<SettingsGroup
-			note={
-				restrictedNote ??
-				(saved.kind === "legacy"
-					? "Your existing token still works. Enter a new token before changing Auth or Source."
-					: saved.kind === "set"
-						? authNote(auth)
-						: NO_SECRET_NOTE)
-			}
-		>
-			<AuthRows
-				auth={auth}
-				authChangeDisabled={saved.kind === "legacy"}
-				onChange={onChangeAuth}
-				deliveryIdHeader={deliveryIdHeader}
-				savingDeliveryId={savingDeliveryId}
-				onChangeDeliveryIdHeader={onChangeDeliveryIdHeader}
+		<>
+			<Button type="button" variant="ghost" disabled={disabled} onClick={() => setOpen(true)}>
+				No authentication
+			</Button>
+			<DeleteDialog
+				open={open}
+				onOpenChange={setOpen}
+				title="Allow requests without authentication?"
+				description={NO_SECRET_NOTE}
+				confirmLabel="Use no authentication"
+				pending={false}
+				onDelete={() => {
+					setOpen(false);
+					onConfirm();
+				}}
 			/>
-			<SecretField
-				auth={auth}
-				field={fieldProps}
-				error={
-					actions.rotateSecret.error
-						? failureMessage(actions.rotateSecret.error)
-						: secretReady(auth, draft)
-							? undefined
-							: SECRET_TOO_SHORT_NOTE
-				}
-			/>
-		</SettingsGroup>
+		</>
 	);
 }
 
-/**
- * A secret as a field, typed or pasted in, such as the signing secret a
- * webhook source made. It shows hidden until Show, and can be copied. `field` is
- * spread onto the input: its value and how it changes, and for a saved
- * secret, `useCommittedDraft`'s saving when it is left.
- */
 function SecretField({
 	auth,
-	field,
+	value,
+	onChange,
+	disabled,
 	error,
 }: {
 	auth: WebhookAuth;
-	field: {
-		value: string;
-		onChange: (event: ChangeEvent<HTMLInputElement>) => void;
-		onBlur?: () => void;
-		onKeyDown?: (event: KeyboardEvent<HTMLInputElement>) => void;
-	};
+	value: string;
+	onChange: (value: string) => void;
+	disabled?: boolean;
 	error?: string;
 }) {
 	const id = useId();
 	const validationMessageId = useId();
-	const [shown, setShown] = useState(false);
-	const label = secretLabel(auth);
-	const secretCopy = useCopy(`Copy ${label.toLowerCase()}`);
 	return (
-		<SettingsControlRow label={label} htmlFor={id} stackOnPhone>
+		<SettingsControlRow label={secretLabel(auth)} htmlFor={id} stackOnPhone>
 			<Stack gap={1.5} className="min-w-0 flex-1">
-				<Row gap={1.5}>
-					<RowInput
-						mono
-						id={id}
-						type={shown ? "text" : "password"}
-						aria-invalid={!!error}
-						aria-describedby={error ? validationMessageId : undefined}
-						{...field}
-						autoComplete="off"
-						spellCheck={false}
-						placeholder={secretPlaceholder(auth)}
-					/>
-					{field.value !== "" && (
-						<>
-							<IconButton
-								label={shown ? "Hide" : "Show"}
-								size="icon"
-								onClick={() => setShown(!shown)}
-							>
-								{shown ? <EyeOff /> : <Eye />}
-							</IconButton>
-							<IconButton
-								label={secretCopy.label}
-								onClick={() => void secretCopy.copy(field.value.trim())}
-								size="icon"
-							>
-								{secretCopy.copied ? <Check aria-hidden /> : <Copy aria-hidden />}
-							</IconButton>
-						</>
-					)}
-				</Row>
+				<RowInput
+					mono
+					id={id}
+					type="password"
+					aria-invalid={!!error}
+					aria-describedby={error ? validationMessageId : undefined}
+					value={value}
+					onChange={(event) => onChange(event.currentTarget.value)}
+					disabled={disabled}
+					autoComplete="new-password"
+					spellCheck={false}
+					placeholder={secretPlaceholder(auth)}
+				/>
 				<FieldError id={validationMessageId}>{error}</FieldError>
 			</Stack>
+		</SettingsControlRow>
+	);
+}
+
+type GeneratedSecrets = AutomationWriteResult["secrets"];
+
+/** Show all secrets from a single write before navigating away, including copies with several webhooks. */
+export function useGeneratedSecrets() {
+	const [shown, setShown] = useState<{ secrets: GeneratedSecrets; done?: () => void }>();
+	function show(secrets: GeneratedSecrets, done?: () => void) {
+		if (!secrets.length) return done?.();
+		setShown({ secrets, done });
+	}
+	function close() {
+		setShown(undefined);
+		shown?.done?.();
+	}
+	const dialog = shown && (
+		<Dialog
+			open
+			onOpenChange={(open) => {
+				if (!open) close();
+			}}
+		>
+			<DialogForm
+				onSubmit={(event) => {
+					event.preventDefault();
+					close();
+				}}
+			>
+				<DialogFormHeader
+					title={
+						shown.secrets.length === 1
+							? "Copy your webhook secret now"
+							: "Copy your webhook secrets now"
+					}
+				/>
+				<DialogFormBody>
+					<Text size="sm">
+						Update each caller with its secret now. You won’t be able to see it again.
+					</Text>
+					{shown.secrets.map(({ triggerId, secret }) => (
+						<SettingsGroup key={triggerId}>
+							<CopyRow label="Address" value={webhookAddress(triggerId)} />
+							<CopyRow label="Secret" value={secret} />
+						</SettingsGroup>
+					))}
+				</DialogFormBody>
+				<DialogFormFooter action="Done" cancel={false} />
+			</DialogForm>
+		</Dialog>
+	);
+	return { show, dialog };
+}
+
+function CopyRow({ label, value }: { label: string; value: string }) {
+	const copy = useCopy(`Copy ${label.toLowerCase()}`);
+	return (
+		<SettingsControlRow label={label} stackOnPhone>
+			<Row gap={2} className="min-w-0 flex-1">
+				<Text size="xs" className="min-w-0 flex-1 wrap-anywhere">
+					<code>{value}</code>
+				</Text>
+				<IconButton label={copy.label} size="icon" onClick={() => void copy.copy(value)}>
+					{copy.copied ? <Check aria-hidden /> : <Copy aria-hidden />}
+				</IconButton>
+			</Row>
 		</SettingsControlRow>
 	);
 }

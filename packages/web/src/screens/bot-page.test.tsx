@@ -35,6 +35,7 @@ const webhookAutomation = {
 	instructions: "Triage the request.",
 	triggers: automationTriggers("0199a3a0-0000-7000-8000-0000000000a1", {
 		kind: "webhook",
+		secretStatus: "set",
 		deliveryIdHeader: null,
 		auth: { kind: "bearer" },
 	}),

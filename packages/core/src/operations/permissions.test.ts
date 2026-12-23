@@ -943,11 +943,7 @@ const rows: {
 		outcomes: managesJ,
 	},
 	"automations.removeTrigger": { input: fresh.trigger, outcomes: managesJ },
-	"automations.getSecret": { input: fresh.trigger, outcomes: managesJ },
-	"automations.rotateSecret": {
-		input: async (fixture) => ({ ...(await fresh.trigger(fixture)), secret: undefined }),
-		outcomes: managesJ,
-	},
+	"automations.rotateSecret": { input: fresh.trigger, outcomes: managesJ },
 	"connectors.create": {
 		input: ({ a }) => ({
 			projectId: a.project,

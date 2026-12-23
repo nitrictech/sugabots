@@ -80,6 +80,18 @@ export function toAutomation(
 
 function toTrigger(row: schema.AutomationTriggerRow, enabled: boolean): AutomationTrigger {
 	const { settings } = row;
+	if (settings.kind === "webhook") {
+		return {
+			id: row.id,
+			...settings,
+			secretStatus:
+				row.secretEncrypted !== null
+					? "set"
+					: row.legacyBearerSecretDigest !== null
+						? "legacy"
+						: "none",
+		};
+	}
 	return settings.kind === "routine"
 		? {
 				id: row.id,

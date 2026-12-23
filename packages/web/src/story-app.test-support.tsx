@@ -412,9 +412,6 @@ export function appHandlers(data: StoryAppData = {}): RequestHandler[] {
 		http.get(api("/workspaces/:workspace/computer-providers/access"), () =>
 			HttpResponse.json({ enabled: false }),
 		),
-		http.get(api("/projects/:projectId/automations/:automationId/triggers/:triggerId/secret"), () =>
-			HttpResponse.json({ kind: "set", secret: "whsec_Jx7KpQ2mVt9RbL4nYc8WfD3hGs6AzE1u" }),
-		),
 		http.get(api("/projects/:projectId/runs"), () =>
 			HttpResponse.json({ items: [], nextCursor: null }),
 		),

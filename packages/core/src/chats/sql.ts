@@ -914,7 +914,7 @@ export type AutomationTriggerRow = typeof automationTrigger.$inferSelect;
 /** What a trigger is, by kind: a trigger as the API shows it, without what the row keeps apart. */
 export type AutomationTriggerSettings = AutomationTrigger extends infer T
 	? T extends AutomationTrigger
-		? Omit<T, "id" | "nextScheduledAt">
+		? Omit<T, "id" | "nextScheduledAt" | "secretStatus">
 		: never
 	: never;
 export type RunRow = typeof automationRun.$inferSelect;

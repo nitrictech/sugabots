@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { afterAll, assert, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
 	type SeededBot,
 	seedAutomation,
@@ -196,33 +196,6 @@ describe("the automations operations, beyond who may call them", () => {
 		});
 	});
 
-	it("keeps a webhook secret restricted to workspace admins out of their bot turns", async () => {
-		const target = await anAutomation(a.project);
-		const {
-			secrets: [webhook],
-		} = await call(who.admin, "automations.addTrigger", {
-			...target,
-			trigger: { kind: "webhook", auth: { kind: "bearer" } },
-		});
-		assert.isDefined(webhook);
-		const { triggerId, secret } = webhook;
-		const address = { ...target, triggerId };
-		await onDatabase((db) =>
-			db
-				.update(automationTrigger)
-				.set({ secretRestrictedToAdmins: true })
-				.where(eq(automationTrigger.id, triggerId)),
-		);
-
-		expect(await call(who.admin, "automations.getSecret", address)).toEqual({
-			kind: "set",
-			secret,
-		});
-		expect(
-			await operationOutcome(call, who.adminsAssistant, "automations.getSecret", address),
-		).toBe("WebhookSecretRestricted");
-	});
-
 	it("hides child ids from a new turn whose bot no longer reaches the project", async () => {
 		const projectId = await seedProject(a.workspace, {
 			leadBotId: a.pub.id,
@@ -333,14 +306,7 @@ describe("the automations operations, beyond who may call them", () => {
 				"automations.removeTrigger",
 			).toBe("ResourceHidden");
 			expect(
-				await operationOutcome(call, who.admin, "automations.getSecret", address),
-				"automations.getSecret",
-			).toBe("ResourceHidden");
-			expect(
-				await operationOutcome(call, who.admin, "automations.rotateSecret", {
-					...address,
-					secret: undefined,
-				}),
+				await operationOutcome(call, who.admin, "automations.rotateSecret", address),
 				"automations.rotateSecret",
 			).toBe("ResourceHidden");
 		}
