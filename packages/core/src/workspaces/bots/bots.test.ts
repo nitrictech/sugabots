@@ -68,6 +68,7 @@ describe.skipIf(!process.env.DATABASE_URL)("administering bots", () => {
 				callOperation(await signIn(memberId), name, input);
 		return {
 			list: as("bots.list"),
+			listForRestriction: as("bots.listForRestriction"),
 			create: ({ workspace, bot }: { workspace: string; bot: NewBot }) =>
 				as("bots.create")({ workspace, ...bot }),
 			update: as("bots.update"),
@@ -424,7 +425,11 @@ describe.skipIf(!process.env.DATABASE_URL)("administering bots", () => {
 				visibility: "personal",
 			});
 
-			expect(await listedTo(administration, assistant.id)).toMatchObject({
+			expect(
+				(await administration.listForRestriction({ workspace: workspaceId })).find(
+					(bot) => bot.id === assistant.id,
+				),
+			).toMatchObject({
 				assistant: true,
 				permissions: { talk: false },
 			});
@@ -484,7 +489,11 @@ describe.skipIf(!process.env.DATABASE_URL)("administering bots", () => {
 				bot: { name: "Diary", model: OFFERED, visibility: "personal" },
 			});
 
-			expect(await listedTo(administration, made.id)).toMatchObject({
+			const restricted = async () =>
+				(await administration.listForRestriction({ workspace: workspaceId })).find(
+					(bot) => bot.id === made.id,
+				);
+			expect(await restricted()).toMatchObject({
 				name: "Diary",
 				permissions: { talk: false },
 			});
@@ -492,7 +501,7 @@ describe.skipIf(!process.env.DATABASE_URL)("administering bots", () => {
 				administration.update({ botId: made.id, changes: { name: "Journal" } }),
 			).rejects.toBeInstanceOf(ResourceHidden);
 			await administration.remove({ botId: made.id });
-			expect(await listedTo(administration, made.id)).toBeUndefined();
+			expect(await restricted()).toBeUndefined();
 		});
 
 		it("limits an editor to using a Shared bot and keeps a Personal bot exclusive to its creator", async () => {

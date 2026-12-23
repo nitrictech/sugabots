@@ -938,8 +938,7 @@ function startingGroups({
 /**
  * The member's personal bots search offers to ask: those whose chats they
  * opened last, newest first, then the rest oldest first, so their starter bot
- * comes next unless they deleted it. Admins are listed other members' personal
- * bots too, which they may not talk to.
+ * comes next unless they deleted it.
  */
 function askableBots(
 	bots: readonly Bot[] | undefined,

@@ -2,9 +2,9 @@ import { Bot as BotIcon, Pin, PinOff } from "@nitric/suga-icons";
 import type { Bot } from "@sugabots/contracts";
 import { botLabel } from "@sugabots/contracts";
 import { Link } from "@tanstack/react-router";
-import { isOwnAssistant, ownAssistants, useBots, usePinBot, whoseBot } from "@/lib/bots.ts";
+import { isOwnAssistant, ownAssistants, useBots, usePinBot } from "@/lib/bots.ts";
 import { failureMessage } from "@/lib/failure.ts";
-import { botLink, botSettingsLink } from "@/lib/links.ts";
+import { botLink } from "@/lib/links.ts";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { useNewBot } from "@/shell/NewBot.tsx";
 import { DirectoryGroup, DirectoryPage, DirectoryRow } from "@/shell/Page.tsx";
@@ -72,12 +72,6 @@ export function BotsDirectory() {
 	);
 }
 
-/**
- * A bot in the directory: its face, name and what it's for, with its pin.
- * The name opens the bot, or, for someone else's personal bot an
- * administrator only sees listed, its settings; the pin sits beside it, so no
- * button is inside a link.
- */
 function BotRow({
 	bot,
 	onPin,
@@ -87,29 +81,19 @@ function BotRow({
 	onPin: (pinned: boolean) => void;
 	pinning?: boolean;
 }) {
-	const usable = bot.permissions.talk || (bot.deleted && bot.permissions.resources.readHistory);
-	const link = usable
-		? botLink(bot)
-		: bot.permissions.resources.openSettings
-			? botSettingsLink(bot)
-			: undefined;
 	return (
 		<DirectoryRow
 			icon={<BotAvatar color={bot.color} eyes={bot.eyes} shape={bot.shape} size={24} />}
-			render={link ? <Link {...link} /> : undefined}
+			render={<Link {...botLink(bot)} />}
 			name={botLabel(bot)}
 			details={
 				bot.assistant
-					? usable
-						? "Your Personal Assistant"
-						: whoseBot(bot, "Personal Assistant")
+					? "Your Personal Assistant"
 					: (bot.visibility !== "public" || bot.description) && (
 							<SpacedText
 								parts={[
 									bot.visibility === "personal"
-										? usable
-											? "Personal"
-											: whoseBot(bot, "personal bot")
+										? "Personal"
 										: bot.visibility === "private" && "Private",
 									bot.description,
 								]}
@@ -117,7 +101,7 @@ function BotRow({
 						)
 			}
 			actions={
-				!usable || bot.deleted ? null : (
+				bot.deleted || !bot.permissions.talk ? null : (
 					<IconButton
 						label={bot.pinned ? `Unpin ${bot.name}` : `Pin ${bot.name}`}
 						size="icon-sm"

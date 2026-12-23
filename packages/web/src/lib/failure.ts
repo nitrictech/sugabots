@@ -31,3 +31,11 @@ export function failureMessage(
 	}
 	return instead[failure._tag] ?? failure.message;
 }
+
+/** A refusal revokes cached access. An outage leaves a previously loaded page open. */
+export function isAccessDenied(error: unknown): boolean {
+	return (
+		isApiFailure(error) &&
+		(error._tag === "Forbidden" || error._tag === "NotFound" || error._tag === "Unauthorized")
+	);
+}

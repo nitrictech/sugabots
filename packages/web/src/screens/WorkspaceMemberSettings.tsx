@@ -27,7 +27,6 @@ import {
 	useCancelWorkspaceInvitation,
 	useChangeRole,
 	useHandOverOwnership,
-	useLeaveWorkspace,
 	useMembershipCleanupPending,
 	useMemberships,
 	useRemoveMembership,
@@ -78,21 +77,16 @@ import { Text } from "@/ui/primitives/typography.tsx";
 /**
  * The members in a workspace and the invitations still out, each member a
  * click into their own page: their role, the projects they are in, and removing
- * them. Whoever may manage members gets the controls, over administrators
- * only when they may manage those too; everybody else reads the same pages
- * without them. The API decides either way.
+ * them. Only the Owner can manage Admins.
  */
 export function WorkspaceMemberSettings({
 	workspaceId,
-	canManage,
 	canManageAdmins,
 	canHandOverOwnership,
 	currentUserId,
 	selectedMembershipId,
 }: {
 	workspaceId: string;
-	/** `workspace.members.manage`, as the API resolved it. */
-	canManage: boolean;
 	/** `workspace.admins.manage`: making, unmaking and removing administrators. */
 	canManageAdmins: boolean;
 	/** `workspace.ownership.handOver`: handing the workspace to somebody else. */
@@ -120,7 +114,6 @@ export function WorkspaceMemberSettings({
 				workspaceId={workspaceId}
 				membership={membership}
 				memberships={memberships.data ?? []}
-				canManage={canManage}
 				canManageAdmins={canManageAdmins}
 				canHandOverOwnership={canHandOverOwnership}
 				isYou={membership.member.id === currentUserId}
@@ -131,7 +124,6 @@ export function WorkspaceMemberSettings({
 	return (
 		<Roster
 			workspaceId={workspaceId}
-			canManage={canManage}
 			canManageAdmins={canManageAdmins}
 			currentUserId={currentUserId}
 			memberships={memberships}
@@ -149,13 +141,11 @@ const roleOptions = ASSIGNABLE_WORKSPACE_ROLES.map((role) => ({
 
 function Roster({
 	workspaceId,
-	canManage,
 	canManageAdmins,
 	currentUserId,
 	memberships,
 }: {
 	workspaceId: string;
-	canManage: boolean;
 	canManageAdmins: boolean;
 	currentUserId?: string;
 	memberships: ReturnType<typeof useMemberships>;
@@ -166,12 +156,10 @@ function Roster({
 	return (
 		<SettingsPage title="Members">
 			<DirectoryToolbar
-				actions={
-					canManage && <InviteMembers workspaceId={workspaceId} canManageAdmins={canManageAdmins} />
-				}
+				actions={<InviteMembers workspaceId={workspaceId} canManageAdmins={canManageAdmins} />}
 			>
 				<Text as="p" size="xs" tone="muted">
-					{canManage ? "Manage roles and project access." : "View roles and project access."}
+					Manage roles and project access.
 				</Text>
 			</DirectoryToolbar>
 			{cleanupPending && (
@@ -214,7 +202,6 @@ function Roster({
 				<Invitations
 					workspaceId={workspaceId}
 					invitations={invitations.data ?? []}
-					canManage={canManage}
 					canManageAdmins={canManageAdmins}
 				/>
 			)}
@@ -251,12 +238,10 @@ export function InviteMembers({
 function Invitations({
 	workspaceId,
 	invitations,
-	canManage,
 	canManageAdmins,
 }: {
 	workspaceId: string;
 	invitations: readonly Invitation[];
-	canManage: boolean;
 	canManageAdmins: boolean;
 }) {
 	const invite = useSendInvitation(workspaceId);
@@ -282,7 +267,7 @@ function Invitations({
 								{resent.has(invitation.id) ? "Sent again" : invitationTimes(invitation, new Date())}
 							</Text>
 						</Stack>
-						{canManage && (invitation.role !== "admin" || canManageAdmins) && (
+						{(invitation.role !== "admin" || canManageAdmins) && (
 							<Row gap={1} className="shrink-0">
 								<Button
 									variant="secondary"
@@ -340,7 +325,6 @@ function MemberPage({
 	workspaceId,
 	memberships,
 	membership,
-	canManage,
 	canManageAdmins,
 	canHandOverOwnership,
 	isYou,
@@ -348,7 +332,6 @@ function MemberPage({
 	workspaceId: string;
 	membership: Membership;
 	memberships: readonly Membership[];
-	canManage: boolean;
 	canManageAdmins: boolean;
 	canHandOverOwnership: boolean;
 	isYou: boolean;
@@ -356,43 +339,33 @@ function MemberPage({
 	const updateRole = useChangeRole(workspaceId);
 	const preview = useRequiredReplacements(workspaceId);
 	const remove = useRemoveMembership(workspaceId, membership.id);
-	const leave = useLeaveWorkspace(workspaceId);
 	const transfer = useHandOverOwnership(workspaceId);
 	const projects = useProjects();
 	const router = useRouter();
 	const { leaveForPage } = useLeave();
-	const [confirmingLeave, setConfirmingLeave] = useState(false);
 	const [transferring, setTransferring] = useState(false);
 	const { member, role } = membership;
 	const isOwner = role === "owner";
 	const listedProjects =
 		projects.data?.filter((project) => project.permissions.resources.readHistory) ?? [];
 	// Your own role is not yours to change: demoting yourself takes away the
-	// control you would need to undo it. Leaving stays, behind a confirmation.
+	// control you would need to undo it.
 	// The owner's role and place change only by their handing ownership on.
-	const mayManageThem = canManage && !isYou && !isOwner && (role !== "admin" || canManageAdmins);
-	const mayLeave = isYou && !isOwner;
-	const ending = isYou ? leave : remove;
+	const mayManageThem = !isYou && !isOwner && (role !== "admin" || canManageAdmins);
 
 	function closeRemoval() {
-		setConfirmingLeave(false);
 		preview.reset();
-		ending.reset();
+		remove.reset();
 	}
 
-	async function confirmEnding(replacements: readonly ManagerReplacement[] = []) {
+	async function confirmRemoval(replacements: readonly ManagerReplacement[] = []) {
 		try {
-			if (isYou) await leave.mutateAsync();
-			else await remove.mutateAsync(replacements);
+			await remove.mutateAsync(replacements);
 		} catch {
 			return;
 		}
 		closeRemoval();
-		if (!isYou) {
-			// Back to Members, or Members in their page's place, so Back never returns to
-			// somebody no longer here.
-			leaveForPage(router.buildLocation(settingsSectionLink("members")).href);
-		}
+		leaveForPage(router.buildLocation(settingsSectionLink("members")).href);
 	}
 
 	return (
@@ -449,7 +422,6 @@ function MemberPage({
 							project={project}
 							memberId={member.id}
 							name={member.name}
-							canManage={canManage}
 						/>
 					))}
 				</SettingsGroup>
@@ -466,22 +438,15 @@ function MemberPage({
 					/>
 				</SettingsGroup>
 			)}
-			{(mayLeave || mayManageThem) && (
+			{mayManageThem && (
 				<SettingsDanger
-					label={isYou ? "Leave workspace" : "Remove from workspace"}
-					description={
-						isYou
-							? "You lose access to every project and bot in the workspace."
-							: "They lose access to every project and bot straight away."
-					}
-					action={isYou ? "Leave" : "Remove"}
+					label="Remove from workspace"
+					description="They lose access to every project and bot straight away."
+					action="Remove"
 					disabledReason={
 						preview.isPending ? "Checking for projects and bots that need a Manager…" : undefined
 					}
-					onClick={() => {
-						if (isYou) setConfirmingLeave(true);
-						else preview.mutate(membership.id);
-					}}
+					onClick={() => preview.mutate(membership.id)}
 				/>
 			)}
 			{mayManageThem && preview.error && (
@@ -510,22 +475,18 @@ function MemberPage({
 					pending={remove.isPending}
 					error={remove.error}
 					onCancel={closeRemoval}
-					onConfirm={confirmEnding}
+					onConfirm={confirmRemoval}
 				/>
 			) : (
 				<DeleteDialog
-					open={(mayLeave && confirmingLeave) || (mayManageThem && preview.isSuccess)}
+					open={mayManageThem && preview.isSuccess}
 					onOpenChange={closeRemoval}
-					title={isYou ? "Leave this workspace?" : `Remove ${member.name}?`}
-					description={
-						isYou
-							? "You leave every project in it. Getting back in means somebody inviting you again."
-							: removalWarning(member.name)
-					}
-					confirmLabel={isYou ? "Leave" : "Remove"}
-					pending={ending.isPending}
-					error={ending.error ? failureMessage(ending.error) : undefined}
-					onDelete={() => confirmEnding()}
+					title={`Remove ${member.name}?`}
+					description={removalWarning(member.name)}
+					confirmLabel="Remove"
+					pending={remove.isPending}
+					error={remove.error ? failureMessage(remove.error) : undefined}
+					onDelete={() => confirmRemoval()}
 				/>
 			)}
 		</SettingsPage>
@@ -642,12 +603,10 @@ function ProjectMembershipRow({
 	project,
 	memberId,
 	name,
-	canManage,
 }: {
 	project: Project;
 	memberId: string;
 	name: string;
-	canManage: boolean;
 }) {
 	const members = useProjectMembers(project.id);
 	const place = usePlaceProjectMember(project.id);
@@ -666,7 +625,7 @@ function ProjectMembershipRow({
 				<Switch
 					aria-label={`${name} is in ${project.name}`}
 					checked={Boolean(current)}
-					disabled={!canManage || !mayChange || !members.data || place.isPending}
+					disabled={!mayChange || !members.data || place.isPending}
 					onCheckedChange={(member) => place.mutate({ memberId, member })}
 				/>
 			}

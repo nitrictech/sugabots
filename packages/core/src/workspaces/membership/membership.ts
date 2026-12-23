@@ -189,8 +189,7 @@ export interface Interface {
 	) => Effect.Effect<void, never, Transaction>;
 	/** The invitations still waiting to be accepted. */
 	readonly invitations: <P, W>(
-		member: SignedInUser<P>,
-		canRead: CanReadWorkspace<P, W>,
+		canManage: CanManageWorkspace<P, W>,
 	) => Effect.Effect<readonly WorkspaceInvitation[]>;
 	/** Invites `invitation.email` with the role the proof allows, and emails them once that commits. */
 	readonly invite: <P, W>(
@@ -597,7 +596,7 @@ export const make = Effect.gen(function* () {
 				}),
 			),
 
-		invitations: (_member, canRead) =>
+		invitations: (canManage) =>
 			operation(
 				"invitations",
 				Effect.gen(function* () {
@@ -612,7 +611,7 @@ export const make = Effect.gen(function* () {
 							.from(invitation)
 							.where(
 								and(
-									eq(invitation.workspaceId, canRead.inWorkspace.workspace.value),
+									eq(invitation.workspaceId, canManage.inWorkspace.workspace.value),
 									eq(invitation.status, "pending"),
 								),
 							)

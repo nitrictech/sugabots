@@ -3,7 +3,7 @@ import { Link } from "@tanstack/react-router";
 import type { ReactElement } from "react";
 import { useBots } from "@/lib/bots.ts";
 import { botSettingsLink, memberSettingsLink } from "@/lib/links.ts";
-import { useMemberships, useWorkspace } from "@/lib/workspace.ts";
+import { useMemberships, useWorkspace, useWorkspacePermissions } from "@/lib/workspace.ts";
 
 /** A message's author who has a page: a member or a bot. */
 export type PagedAuthor = Exclude<Participant, { kind: "automation_trigger" }>;
@@ -21,7 +21,8 @@ export type AuthorLink = ReactElement;
  */
 export function useAuthorLinks(): (author: PagedAuthor) => AuthorLink | undefined {
 	const { workspace } = useWorkspace();
-	const memberships = useMemberships(workspace?.id);
+	const may = useWorkspacePermissions();
+	const memberships = useMemberships(may.manageMembers ? workspace?.id : undefined);
 	const { bots } = useBots();
 	return (author) => {
 		if (author.kind === "bot") {
@@ -30,6 +31,7 @@ export function useAuthorLinks(): (author: PagedAuthor) => AuthorLink | undefine
 			const address = bots?.find((one) => one.id === author.id)?.address ?? `~${author.id}`;
 			return <Link {...botSettingsLink({ handle: author.handle, address })} />;
 		}
+		if (!may.manageMembers) return undefined;
 		const membership = memberships.data?.find((one) => one.member.id === author.id);
 		if (!membership) return undefined;
 		return <Link {...memberSettingsLink(membership)} />;

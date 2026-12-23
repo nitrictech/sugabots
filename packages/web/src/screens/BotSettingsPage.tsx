@@ -5,7 +5,6 @@ import {
 	type Bot,
 	type BotUpdate,
 	type BuiltInToolKey,
-	botLabel,
 	builtInToolCatalog,
 	connectorMarkFor,
 	DESCRIPTION_MAX_LENGTH,
@@ -21,13 +20,12 @@ import {
 	useDeleteBot,
 	useModels,
 	useUpdateBot,
-	whoseBot,
 } from "@/lib/bots.ts";
 import { characterCount } from "@/lib/character-count.ts";
 import { useComputerAccess } from "@/lib/computer-providers.ts";
 import { usableToolCount, useConnectors } from "@/lib/connectors.ts";
 import { failureMessage } from "@/lib/failure.ts";
-import { botAutomationsLink, botComputerLink, botConnectorsLink, botsLink } from "@/lib/links.ts";
+import { botComputerLink, botConnectorsLink, botsLink, settingsSectionLink } from "@/lib/links.ts";
 import { formatDate } from "@/lib/list-time.ts";
 import { gravatarUrl, memberInitials } from "@/lib/member-avatar.ts";
 import { chooseModelLogo } from "@/lib/model-logo.ts";
@@ -114,6 +112,61 @@ function BotSettings({ bot }: { bot: Bot }) {
 	// A Personal Assistant's instructions are ours, and it is always personal.
 	const assistant = bot.assistant;
 	const workspaceName = useWorkspace().workspace?.name ?? "the workspace";
+
+	return (
+		<SettingsPage
+			hero={
+				may.update ? (
+					<EditableFace bot={bot} save={save} savePending={savePending} />
+				) : (
+					<BotAvatar color={bot.color} eyes={bot.eyes} shape={bot.shape} size={44} />
+				)
+			}
+			description={bot.description || undefined}
+		>
+			{update.error && <Alert variant="destructive">{failureMessage(update.error)}</Alert>}
+			<SettingsGroup label="Profile">
+				<SettingsNameRow
+					name={bot.name}
+					maxLength={BOT_NAME_MAX_LENGTH}
+					readOnly={!may.update}
+					savePending={savePending}
+					onCommit={(name) => save({ name })}
+				/>
+				<SettingsNameRow
+					label="Description"
+					name={bot.description ?? ""}
+					placeholder="One line on what it's for"
+					maxLength={DESCRIPTION_MAX_LENGTH}
+					optional
+					readOnly={!may.update}
+					savePending={savePending}
+					onCommit={(description) => save({ description })}
+				/>
+				{!assistant && <BotType bot={bot} />}
+				<ModelRow
+					model={bot.model ?? null}
+					canChoose={may.update}
+					onChoose={(model) => {
+						void save({ model }).catch(() => {});
+					}}
+				/>
+				{!assistant && <AddedByRow bot={bot} />}
+			</SettingsGroup>
+			{bot.visibility === "public" && may.update && <BotManagers bot={bot} />}
+			{!assistant && (
+				<Instructions bot={bot} editable={may.update} save={save} savePending={savePending} />
+			)}
+			<BuiltInTools bot={bot} workspaceName={workspaceName} canChange={may.update} save={save} />
+			<BotConnectors bot={bot} />
+			<BotAutomations bot={bot} />
+			{may.delete && <DeleteBot bot={bot} />}
+		</SettingsPage>
+	);
+}
+
+/** Deletion is available to a bot's Manager and to administrators restricting a Personal bot. */
+export function DeleteBot({ bot }: { bot: Bot }) {
 	const [confirmingDelete, setConfirmingDelete] = useState(false);
 	const remove = useDeleteBot();
 	const router = useRouter();
@@ -126,114 +179,36 @@ function BotSettings({ bot }: { bot: Bot }) {
 			return;
 		}
 		// Back to the bots, or the bots in the deleted bot's place, so Back never returns to it.
-		leaveForPage(router.buildLocation(botsLink()).href);
+		leaveForPage(
+			router.buildLocation(
+				bot.permissions.resources.readHistory ? botsLink() : settingsSectionLink("personal-bots"),
+			).href,
+		);
 	}
 
 	return (
-		<SettingsPage
-			hero={
-				may.update ? (
-					<EditableFace bot={bot} save={save} savePending={savePending} />
-				) : (
-					<BotAvatar color={bot.color} eyes={bot.eyes} shape={bot.shape} size={44} />
-				)
-			}
-			name={may.resources.readHistory ? undefined : botLabel(bot)}
-			description={
-				may.resources.readHistory || bot.visibility !== "personal"
-					? bot.description || undefined
-					: whoseBot(bot, bot.assistant ? "Personal Assistant" : "personal bot")
-			}
-		>
-			{update.error && <Alert variant="destructive">{failureMessage(update.error)}</Alert>}
-			{may.resources.readHistory && (
-				<>
-					<SettingsGroup label="Profile">
-						<SettingsNameRow
-							name={bot.name}
-							maxLength={BOT_NAME_MAX_LENGTH}
-							readOnly={!may.update}
-							savePending={savePending}
-							onCommit={(name) => save({ name })}
-						/>
-						<SettingsNameRow
-							label="Description"
-							name={bot.description ?? ""}
-							placeholder="One line on what it's for"
-							maxLength={DESCRIPTION_MAX_LENGTH}
-							optional
-							readOnly={!may.update}
-							savePending={savePending}
-							onCommit={(description) => save({ description })}
-						/>
-						{!assistant && <BotType bot={bot} />}
-						<ModelRow
-							model={bot.model ?? null}
-							canChoose={may.update}
-							onChoose={(model) => {
-								void save({ model }).catch(() => {});
-							}}
-						/>
-						{!assistant && <AddedByRow bot={bot} />}
-					</SettingsGroup>
-					{bot.visibility === "public" && may.update && <BotManagers bot={bot} />}
-					{!assistant && (
-						<Instructions bot={bot} editable={may.update} save={save} savePending={savePending} />
-					)}
-					<BuiltInTools
-						bot={bot}
-						workspaceName={workspaceName}
-						canChange={may.update}
-						save={save}
-					/>
-					<BotConnectors bot={bot} />
-					<BotAutomations bot={bot} />
-				</>
-			)}
-			{!may.resources.readHistory && (
-				<SettingsGroup label="Access">
-					<SettingsRow
-						label="Connectors"
-						trailing={
-							<Link
-								{...botConnectorsLink(bot)}
-								className={buttonVariants({ variant: "link", size: "sm" })}
-							>
-								Open connectors
-							</Link>
-						}
-					/>
-					<SettingsRow
-						label="Automations"
-						trailing={
-							<Link
-								{...botAutomationsLink(bot)}
-								className={buttonVariants({ variant: "link", size: "sm" })}
-							>
-								Open automations
-							</Link>
-						}
-					/>
-				</SettingsGroup>
-			)}
-			{may.delete && (
-				<SettingsDanger
-					label="Delete bot"
-					description="The bot stops working. Everyone keeps their own private chats and files."
-					action="Delete"
-					onClick={() => setConfirmingDelete(true)}
-				/>
-			)}
+		<>
+			<SettingsDanger
+				label="Delete bot"
+				description="The bot stops working. Everyone keeps their own private chats and files."
+				action="Delete"
+				onClick={() => setConfirmingDelete(true)}
+			/>
+
 			<DeleteDialog
 				open={confirmingDelete}
 				onOpenChange={setConfirmingDelete}
-				title={`Delete ${bot.name}?`}
+				title={
+					bot.permissions.resources.readHistory
+						? `Delete ${bot.name}?`
+						: `Delete ${bot.name} (${bot.createdBy?.email ?? bot.id})?`
+				}
 				description={`${bot.name} will stop answering and running automations. Everyone keeps their own private chats and files. ${bot.name}’s messages will stay in project chats, marked “Deleted bot”.`}
 				pending={remove.isPending}
 				error={remove.error ? failureMessage(remove.error) : undefined}
 				onDelete={deleteBot}
 			/>
-		</SettingsPage>
+		</>
 	);
 }
 

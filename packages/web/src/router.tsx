@@ -243,7 +243,7 @@ function locationDepth(location: ParsedLocation): number {
 /**
  * How far into the settings a page of them is on a phone, from the page they
  * are open over: a section is one in, as is the list a wider screen opens;
- * a member, a provider or a default model, a step past its section; and
+ * a member, Personal bot, provider or default model, a step past its section; and
  * Notifications, opened from your account, a step past it too.
  */
 function settingsDepth(page: SettingsLocation): number {
@@ -253,6 +253,7 @@ function settingsDepth(page: SettingsLocation): number {
 		case "section":
 			return page.section === "notifications" ? 2 : 1;
 		case "member":
+		case "personalBot":
 		case "provider":
 		case "model":
 			return 2;

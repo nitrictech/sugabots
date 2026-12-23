@@ -8,7 +8,7 @@ import {
 } from "@sugabots/contracts";
 import { EmailUnverified } from "@sugabots/contracts/errors/workspace";
 import { Conflict, Forbidden, InternalServerError } from "@sugabots/contracts/http";
-import { listedChat } from "@sugabots/contracts/testing";
+import { listedChat, testWorkspacePermissions } from "@sugabots/contracts/testing";
 import { UserText, userText } from "@sugabots/errors";
 import { failureForStatus } from "@sugabots/sdk";
 import { createMemoryHistory } from "@tanstack/react-router";
@@ -59,10 +59,10 @@ beforeEach(() => {
 });
 
 /** Opens the workspace's menu from yours, at the foot of the sidebar. */
-async function openWorkspaceMenu() {
+async function openWorkspaceMenu(name = workspace.name) {
 	const sidebar = await screen.findByRole("navigation", { name: "Sidebar" });
 	fireEvent.click(await within(sidebar).findByRole("button", { name: /^Account:/ }));
-	fireEvent.click(await screen.findByRole("menuitem", { name: workspace.name }));
+	fireEvent.click(await screen.findByRole("menuitem", { name }));
 }
 
 /** jsdom exposes both triggers. Use the one beside the list, away from the header and sidebar. */
@@ -121,15 +121,24 @@ describe("the workspace choice", () => {
 		await waitFor(() => expect(router.state.location.pathname).toMatch(/^\/nitric(\/|$)/));
 	});
 
-	it("switches to another workspace from your menu and opens it next time", async () => {
+	it("switches from Admin to Member controls and remembers the selected workspace", async () => {
 		client.api.workspaces.list.mockReturnValue(Effect.succeed([workspace, other]));
+		client.api.workspaceAccess.mockImplementation(({ params }) => {
+			const role = params.workspace === workspace.id ? "admin" : "editor";
+			return Effect.succeed({ role, permissions: testWorkspacePermissions(role) });
+		});
 		const { router } = mount(linearPage);
 
 		await openWorkspaceMenu();
+		await screen.findByRole("menuitem", { name: "Workspace settings" });
 		fireEvent.click(await screen.findByRole("menuitem", { name: other.name }));
 
 		await waitFor(() => expect(router.state.location.pathname).toMatch(/^\/nitric(\/|$)/));
 		expect(localStorage.getItem("sugabots-workspace")).toBe(other.id);
+		await openWorkspaceMenu(other.name);
+		await screen.findByRole("menuitem", { name: "New workspace" });
+		expect(screen.queryByRole("menuitem", { name: "Workspace settings" })).toBeNull();
+		expect(screen.queryByRole("menuitem", { name: "Invite members" })).toBeNull();
 	});
 
 	it("sets up a new workspace from your menu with the first run's steps", async () => {
@@ -227,6 +236,13 @@ describe("the workspace choice", () => {
 	});
 
 	it.each([
+		{
+			opened: "through the setup link",
+			address: "/workspace-setup?workspace=suga",
+			landsAt: "/suga",
+			unfinished: workspace,
+			alongside: [],
+		},
 		{
 			opened: "at one of its pages",
 			address: linearPage,
@@ -862,67 +878,6 @@ describe("the sidebar", () => {
 	});
 });
 
-describe("someone else's personal bot an administrator sees listed", () => {
-	const theirs = {
-		...triager,
-		address: `~${triager.id}`,
-		visibility: "personal" as const,
-		createdBy: { id: juno.id, name: juno.name, email: juno.email, image: null },
-		permissions: {
-			...triager.permissions,
-			talk: false,
-			resources: { ...triager.permissions.resources, readHistory: false },
-		},
-	};
-
-	it("shows that it exists, with its settings, but none of its chats", async () => {
-		client.api.bots.list.mockReturnValue(Effect.succeed([linear, theirs, personalAssistant]));
-		mount(`/suga/bots/~${theirs.id}`);
-
-		await screen.findByText(/someone else's personal bot/);
-		expect(screen.getByRole("link", { name: "Open its settings" }).getAttribute("href")).toBe(
-			`/suga/bots/~${theirs.id}/settings`,
-		);
-		expect(client.api.chats.projectChats).not.toHaveBeenCalledWith({
-			params: { projectId: theirs.defaultProjectId },
-		});
-	});
-
-	it("offers no pin for it in the directory, and puts no pin inside a link", async () => {
-		client.api.bots.list.mockReturnValue(Effect.succeed([linear, theirs, personalAssistant]));
-		mount("/suga/bots");
-
-		const pin = await screen.findByRole("button", { name: `Unpin ${linear.name}` });
-		expect(pin.closest("a")).toBeNull();
-		expect(screen.queryByRole("button", { name: new RegExp(`Pin ${theirs.name}`) })).toBeNull();
-		expect(
-			screen.getByRole("link", { name: new RegExp(`^${theirs.name}`) }).getAttribute("href"),
-		).toBe(`/suga/bots/~${theirs.id}/settings`);
-	});
-
-	it("opens the selected member's Personal Assistant settings even when assistants share its handle", async () => {
-		const assistant = {
-			...theirs,
-			assistant: true,
-			name: "Juno's Personal Assistant",
-			handle: personalAssistant.handle,
-		};
-		client.api.bots.list.mockReturnValue(Effect.succeed([assistant, personalAssistant]));
-		mount("/suga/bots");
-
-		fireEvent.click(await screen.findByRole("link", { name: new RegExp(`^${assistant.name}`) }));
-
-		const connectors = await screen.findByRole("link", { name: "Open connectors" });
-		expect(screen.queryByRole("textbox", { name: "Name" })).toBeNull();
-		fireEvent.click(connectors);
-		await waitFor(() =>
-			expect(client.api.connectors.list).toHaveBeenCalledWith({
-				params: { projectId: assistant.defaultProjectId },
-			}),
-		);
-	});
-});
-
 describe("a public project you're not in", () => {
 	const notIn = () =>
 		client.api.projects.list.mockReturnValue(
@@ -1351,12 +1306,6 @@ describe("starting a chat with a bot", () => {
 });
 
 describe("the settings navigation", () => {
-	/*
-	 * Your own sections, then the workspace's; a bot's and a project's settings
-	 * are its own pages. The sections an administrator alone may open are left
-	 * out for an editor, so their list simply ends rather than showing gaps.
-	 */
-
 	it("lists your settings first, then the workspace's sections, and no bots or projects", async () => {
 		onWideScreen();
 		const { router } = mount("/suga/settings");
@@ -1414,26 +1363,47 @@ describe("the settings navigation", () => {
 		within(rail).getByRole("link", { name: "Members" });
 	});
 
-	it("withholds the administrative sections from an editor", async () => {
+	it.each([
+		"/suga/settings",
+		"/suga/settings/providers/system",
+		"/suga?settings=members/0199a3a0-0000-7000-8000-0000000000d2",
+		"/suga?settings=personal-bots",
+	])("keeps %s personal for a Member", async (path) => {
 		onWideScreen();
 		apiAnswers({ role: "editor" });
-		mount("/suga/settings");
-
-		const rail = await screen.findByRole("navigation", { name: "Settings" });
-		// Waiting on a count waits on the answers the rail is drawn from, the
-		// caller's role among them, so what follows is a settled list.
-		await within(rail).findByRole("link", { name: "Members, 2" });
-
-		expect(within(rail).queryByRole("link", { name: "Models" })).toBeNull();
-		expect(within(rail).queryByRole("link", { name: "Web search" })).toBeNull();
-		expect(within(rail).queryByRole("link", { name: "Computers" })).toBeNull();
+		mount(path);
+		await screen.findByRole("heading", { name: "Your settings" });
+		const nav = screen.getByRole("navigation", { name: "Settings" });
+		within(nav).getByRole("link", { name: "Notifications" });
+		expect(within(nav).queryByRole("group", { name: "Workspace" })).toBeNull();
+		expect(client.api.bots.listForRestriction).not.toHaveBeenCalled();
+		expect(client.api.workspaces.invitations).not.toHaveBeenCalled();
 	});
 
-	it("tells an editor who reaches the Models page by address that it is not theirs", async () => {
+	it("leaves setup when an Admin becomes a Member", async () => {
+		onWideScreen();
+		const updates = controlledEventStream();
+		client.events.workspace.mockReturnValue(updates.stream);
+		client.api.bots.list.mockReturnValue(Effect.succeed([{ ...personalAssistant, model: null }]));
+		mount("/workspace-setup?workspace=suga");
+		await screen.findByRole("heading", { name: "Connect a provider" });
 		apiAnswers({ role: "editor" });
-		mount("/suga/settings/providers/system");
+		updates.emit(streamEvent("reach.changed", { about: { kind: "membership", memberId: sam.id } }));
+		await screen.findByRole("navigation", { name: "Sidebar" });
+	});
 
-		await screen.findByText("Only workspace administrators can manage models.");
+	it("closes the roster when an Admin becomes a Member", async () => {
+		const updates = controlledEventStream();
+		client.events.workspace.mockReturnValue(updates.stream);
+		mount("/suga/you?settings=members");
+		await screen.findByText("dana@example.com");
+		apiAnswers({ role: "editor" });
+		updates.emit(streamEvent("reach.changed", { about: { kind: "membership", memberId: sam.id } }));
+		await screen.findByRole("heading", { name: "Your settings" });
+		expect(screen.queryByText("dana@example.com")).toBeNull();
+		fireEvent.click(screen.getByRole("link", { name: "Back" }));
+		await screen.findByRole("link", { name: /Account and notifications/ });
+		expect(screen.queryByRole("heading", { name: "Workspace" })).toBeNull();
 	});
 });
 
@@ -2488,6 +2458,25 @@ describe("workspace settings", () => {
 	const junoPage = `/suga/settings/members/${junoMembership}`;
 	const samPage = "/suga/settings/members/0199a3a0-0000-7000-8000-0000000000d1";
 
+	it("keeps the invitation draft when a background access check fails", async () => {
+		const queries = createQueryClient();
+		queries.setQueryDefaults(["workspace-standing"], { retry: false });
+		mount("/suga/settings/members", { queries });
+		const panel = await openInviteMembersPanel();
+		fireEvent.change(within(panel).getByLabelText("Email addresses"), {
+			target: { value: "kim@example.com" },
+		});
+		client.api.workspaceAccess.mockReturnValueOnce(
+			Effect.fail(new InternalServerError({ message: userText`Unavailable` })),
+		);
+		await act(async () => {
+			await queries.invalidateQueries({ queryKey: ["workspace-standing"] });
+			// Let React Query deliver the failed refresh to the open settings page.
+			await new Promise((resolve) => setTimeout(resolve, 0));
+		});
+		screen.getByDisplayValue("kim@example.com");
+	});
+
 	it("invites every address typed, with the role chosen", async () => {
 		apiAnswers({ role: "owner" });
 		client.api.workspaces.invite.mockReturnValue(Effect.succeed({ id: "an-invitation" }));
@@ -2611,26 +2600,15 @@ describe("workspace settings", () => {
 		await waitFor(() => expect(screen.queryByText(banner)).toBeNull());
 	});
 
-	it("offers leaving on your own page, and no way to change your own role", async () => {
+	it("keeps an Admin from changing their own role or removing themselves", async () => {
 		mount(samPage);
-
 		await screen.findByRole("heading", { name: sam.name });
 		expect(screen.queryByRole("radio")).toBeNull();
 		expect(screen.queryByRole("button", { name: "Remove from workspace" })).toBeNull();
-		fireEvent.click(screen.getByRole("button", { name: "Leave workspace" }));
-
-		await screen.findByRole("heading", { name: "Leave this workspace?" });
-		screen.getByText(/somebody inviting you again/);
-		fireEvent.click(screen.getByRole("button", { name: "Leave" }));
-
-		await waitFor(() => {
-			expect(client.api.workspaces.leave).toHaveBeenCalledWith({
-				params: { workspace: workspace.id },
-			});
-		});
 	});
 
-	it("opens another workspace once you leave, asking nothing more of the one you left", async () => {
+	it("lets a Member leave from preferences and opens another workspace without querying the old one", async () => {
+		apiAnswers({ role: "editor" });
 		const other = { ...workspace, id: "0199a3a0-0000-7000-8000-0000000000f9", slug: "nitric" };
 		client.api.workspaces.list.mockReturnValue(Effect.succeed([workspace, other]));
 		client.api.workspaces.leave.mockImplementation(() => {
@@ -2640,10 +2618,10 @@ describe("workspace settings", () => {
 			client.api.workspaceAccess.mockClear();
 			return Effect.succeed({ cleanupPending: false });
 		});
-		const { router } = mount(samPage);
+		const { router } = mount("/suga/settings/account");
 
 		fireEvent.click(await screen.findByRole("button", { name: "Leave workspace" }));
-		await screen.findByRole("heading", { name: "Leave this workspace?" });
+		await screen.findByRole("heading", { name: `Leave ${workspace.name}?` });
 		fireEvent.click(screen.getByRole("button", { name: "Leave" }));
 
 		await waitFor(() => expect(router.state.location.pathname).toMatch(/^\/nitric(\/|$)/));
@@ -2684,28 +2662,6 @@ describe("workspace settings", () => {
 			});
 		});
 		await screen.findByText("Sent again");
-	});
-
-	it("shows a member the roster without management controls", async () => {
-		apiAnswers({ role: "editor" });
-		mount("/suga/settings/members");
-
-		expect(
-			(await screen.findByRole("link", { name: new RegExp(juno.name) })).textContent,
-		).toContain("Member");
-		expect(screen.queryByRole("button", { name: "Invite members" })).toBeNull();
-		expect(screen.queryByRole("button", { name: "Resend" })).toBeNull();
-		cleanup();
-
-		mount(junoPage);
-		await screen.findByRole("heading", { name: juno.name });
-		expect(screen.queryByRole("radio")).toBeNull();
-		expect(screen.queryByRole("button", { name: "Remove from workspace" })).toBeNull();
-		expect(
-			(await screen.findByRole("switch", { name: `${juno.name} is in Suga-Team` })).hasAttribute(
-				"data-disabled",
-			),
-		).toBe(true);
 	});
 
 	it("lets somebody with no workspace start their first one, in their own time zone", async () => {

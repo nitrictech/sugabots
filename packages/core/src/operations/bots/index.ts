@@ -6,7 +6,7 @@
 
 import { Bots } from "../../workspaces/bots/bots.ts";
 import { create } from "./create.ts";
-import { list } from "./list.ts";
+import { list, listForRestriction } from "./list.ts";
 import { listSystemBots } from "./list-system-bots.ts";
 import { addManager, listManagers, removeManager } from "./managers.ts";
 import { open } from "./open.ts";
@@ -19,6 +19,7 @@ import { updateSystemBot } from "./update-system-bot.ts";
 
 export const botsOperations = {
 	"bots.list": list,
+	"bots.listForRestriction": listForRestriction,
 	"bots.open": open,
 	"bots.create": create,
 	"bots.update": update,

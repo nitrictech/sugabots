@@ -58,7 +58,13 @@ import { reachChanged, reachNarrowed } from "../../streams/reach-changes.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { lockMemberPins } from "../pins.ts";
 import { ProjectStore } from "../projects/project-store.ts";
-import { botManagers, memberFacingBot, systemBots, visibleMemberFacingBots } from "./bot-reads.ts";
+import {
+	botManagers,
+	memberFacingBot,
+	personalBotsForRestriction,
+	systemBots,
+	visibleMemberFacingBots,
+} from "./bot-reads.ts";
 import { BotStore } from "./bot-store.ts";
 
 /**
@@ -69,8 +75,9 @@ import { BotStore } from "./bot-store.ts";
  * all. Whatever a bot runs on has to be a model the workspace offers.
  */
 export interface Interface {
-	/** The bots the reader sees, by name: those they reach, and every personal one for an admin. */
+	/** The bots the reader reaches, by name. */
 	readonly list: <P, W>(canRead: CanReadWorkspace<P, W>) => Effect.Effect<Bot[]>;
+	readonly listForRestriction: <P, W>(canManage: CanManageWorkspace<P, W>) => Effect.Effect<Bot[]>;
 	readonly open: <P, B>(
 		member: SignedInUser<P>,
 		reach: ReachesBot<P, B>,
@@ -136,10 +143,7 @@ export interface Interface {
 		approved: Approved<P, X, [B], "bots.pin" | "bots.unpin">,
 	) => Effect.Effect<Bot, ResourceHidden | FenceRefusal>;
 	/** The workspace's system bots, with the model each runs on. */
-	readonly systemBots: <P, W>(
-		member: SignedInUser<P>,
-		canRead: CanReadWorkspace<P, W>,
-	) => Effect.Effect<SystemBot[]>;
+	readonly systemBots: <P, W>(canManage: CanManageWorkspace<P, W>) => Effect.Effect<SystemBot[]>;
 	/** Points a system bot at a model the workspace offers. */
 	readonly setSystemBotModel: <P, W>(
 		canManage: CanManageWorkspace<P, W>,
@@ -170,6 +174,12 @@ export const make = Effect.gen(function* () {
 			operation(
 				"list",
 				visibleMemberFacingBots(canRead.inWorkspace.workspace.value, canRead.actor),
+			),
+
+		listForRestriction: (canManage) =>
+			operation(
+				"listForRestriction",
+				personalBotsForRestriction(canManage.inWorkspace.workspace.value, canManage.actor),
 			),
 
 		open: (member, reach) =>
@@ -317,8 +327,8 @@ export const make = Effect.gen(function* () {
 				}),
 			),
 
-		systemBots: (_member, canRead) =>
-			operation("systemBots", systemBots(canRead.inWorkspace.workspace.value)),
+		systemBots: (canManage) =>
+			operation("systemBots", systemBots(canManage.inWorkspace.workspace.value)),
 
 		setSystemBotModel: (canManage, key, model) =>
 			operation(

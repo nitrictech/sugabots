@@ -12,7 +12,7 @@ import { seedChat } from "@sugabots/core/chats/seed.test-support";
 import { aChatAwaitingReply } from "@sugabots/core/chats/turns/testing";
 import { Turns } from "@sugabots/core/chats/turns/turns";
 import type { CommittedEvent } from "@sugabots/core/database/events/outbox";
-import { bot, turn, workspace } from "@sugabots/core/database/schema";
+import { bot, turn } from "@sugabots/core/database/schema";
 import { closeDatabase, onDatabase, runOnPostgres } from "@sugabots/core/database/testing";
 import { asMember } from "@sugabots/core/operations/chats/testing";
 import { Egress } from "@sugabots/core/providers/network/egress";
@@ -320,11 +320,8 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's web tools, against Postgres
 		]);
 	});
 
-	it("gives a failed search the provider's message and the workspace search settings link", async () => {
+	it("gives a failed search the provider's message without an administrative link", async () => {
 		await enableWebSearch(workspaceId, adminId);
-		const [settings] = await onDatabase((db) =>
-			db.select({ slug: workspace.slug }).from(workspace).where(eq(workspace.id, workspaceId)),
-		);
 		const { model, requests } = scriptedSteps(
 			{
 				calls: [
@@ -341,7 +338,6 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's web tools, against Postgres
 			}),
 		});
 
-		const settingsPageUrl = `http://sugabots.test/${settings?.slug}/settings/search`;
 		expect(await callsOf(ran.turnId)).toMatchObject([
 			{
 				tool: WEB_SEARCH_TOOL,
@@ -350,11 +346,10 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's web tools, against Postgres
 					ok: false,
 					reason: "SearXNG answered HTTP 429",
 					providerMessage,
-					settingsPageUrl,
 				},
 			},
 		]);
-		expect(JSON.stringify(requests[1]?.continuationMessages)).toContain(settingsPageUrl);
+		expect(JSON.stringify(requests[1]?.continuationMessages)).not.toContain("/settings/search");
 	});
 
 	it.each(["workspace", "bot"])(

@@ -20,6 +20,7 @@ export type SettingsLocation =
 	| { kind: "section"; section: SettingSection["id"] }
 	/** One member, by their membership's id. */
 	| { kind: "member"; membership: string }
+	| { kind: "personalBot"; bot: string }
 	/** One model provider, by its id. */
 	| { kind: "provider"; provider: string }
 	/** The model new bots start on, or the one the system bots share. */
@@ -56,6 +57,7 @@ export function settingsLocationOf(value: unknown): SettingsLocation | undefined
 	const section = workspaceSettingSection(sectionId);
 	if (!section) return { kind: "sections" };
 	if (item === undefined || item === "") return { kind: "section", section: section.id };
+	if (section.id === "personal-bots") return { kind: "personalBot", bot: decodeRouteId(item) };
 	if (section.id === "members") return { kind: "member", membership: decodeRouteId(item) };
 	if (section.id === "providers") {
 		return item === "default" || item === "system"
@@ -72,6 +74,8 @@ export function settingsSearchValue(page: SettingsLocation): string {
 			return "";
 		case "section":
 			return page.section;
+		case "personalBot":
+			return `personal-bots/${page.bot}`;
 		case "member":
 			return `members/${page.membership}`;
 		case "provider":
@@ -81,13 +85,15 @@ export function settingsSearchValue(page: SettingsLocation): string {
 	}
 }
 
-/** The section `page` is in, or undefined for the list of sections. */
-export function sectionOf(page: SettingsLocation): SettingSection["id"] | undefined {
+/** The section `page` is in, including General beside the list of sections. */
+export function sectionOf(page: SettingsLocation): SettingSection["id"] {
 	switch (page.kind) {
 		case "sections":
-			return undefined;
+			return "general";
 		case "section":
 			return page.section;
+		case "personalBot":
+			return "personal-bots";
 		case "member":
 			return "members";
 		case "provider":

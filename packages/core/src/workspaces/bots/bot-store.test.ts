@@ -60,7 +60,7 @@ describe.skipIf(!process.env.DATABASE_URL)("bots, against Postgres", () => {
 		expect((await visibleTo(editorId)).map(({ id }) => id)).toEqual([made.id]);
 	});
 
-	it("lists a personal bot to its creator and to admins, and to nobody else", async () => {
+	it("lists a Personal bot only to its creator in regular use", async () => {
 		const adminsOwn = await create(adminId, {
 			name: "Ledger",
 			model: "model",
@@ -73,7 +73,7 @@ describe.skipIf(!process.env.DATABASE_URL)("bots, against Postgres", () => {
 		});
 
 		expect((await visibleTo(editorId)).map(({ id }) => id)).toEqual([editorsOwn.id]);
-		expect((await visibleTo(adminId)).map(({ id }) => id)).toEqual([editorsOwn.id, adminsOwn.id]);
+		expect((await visibleTo(adminId)).map(({ id }) => id)).toEqual([adminsOwn.id]);
 	});
 
 	it("starts a bot made without a prompt on the interview", async () => {
@@ -180,13 +180,13 @@ describe.skipIf(!process.env.DATABASE_URL)("bots, against Postgres", () => {
 		expect((await create(adminId, { name: "Diary", model: "model" })).handle).toBe(diary.handle);
 	});
 
-	it("addresses a personal bot by its handle for its creator, even once a public bot takes it, and by its id for anyone else", async () => {
+	it("addresses a personal bot by its handle for its creator, even once a public bot takes it", async () => {
 		const addressOf = async (memberId: string, botId: string) =>
 			(await visibleTo(memberId)).find(({ id }) => id === botId)?.address;
 		const diary = await create(editorId, { name: "Diary", model: "model", visibility: "personal" });
 
 		expect(await addressOf(editorId, diary.id)).toBe(diary.handle);
-		expect(await addressOf(adminId, diary.id)).toBe(`~${diary.id}`);
+		expect(await addressOf(adminId, diary.id)).toBeUndefined();
 
 		const shared = await create(adminId, { name: "Diary", model: "model" });
 		expect(await addressOf(editorId, diary.id)).toBe(diary.handle);

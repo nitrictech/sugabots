@@ -5,7 +5,7 @@ import {
 	type NamedMember,
 	type SystemBot,
 } from "@sugabots/contracts";
-import { and, asc, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { and, asc, eq, isNotNull, isNull, or, type SQL, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import {
 	isBotManager,
@@ -28,33 +28,38 @@ import {
 } from "./bot.ts";
 import { SYSTEM_BOTS } from "./system-bots.ts";
 
-/**
- * The bots in a workspace that `actor` sees, by name: those they reach, and,
- * for an administrator, every personal bot too, Personal Assistants included,
- * which they see listed but can't open. Each says whether `actor` pinned it. System bots are not here.
- */
+/** The regular directory includes deleted bots only for members with retained history. */
 export const visibleMemberFacingBots = (workspaceId: string, actor: Actor) =>
+	listBots(
+		workspaceId,
+		actor,
+		or(
+			reachesBotFor(bot.id, actor.memberId),
+			and(
+				eq(bot.deleted, true),
+				reachedBotUntilDeletionFor(bot.id, actor.memberId),
+				isNotNull(personalProjectIdOf(bot.id, actor.memberId)),
+			),
+		),
+	);
+
+export const personalBotsForRestriction = (workspaceId: string, actor: Actor) =>
+	listBots(
+		workspaceId,
+		actor,
+		and(
+			eq(bot.visibility, "personal"),
+			eq(bot.deleted, false),
+			sql`${bot.createdById} is distinct from ${actor.memberId}::uuid`,
+		),
+	);
+
+const listBots = (workspaceId: string, actor: Actor, scope: SQL | undefined) =>
 	query((db) =>
 		db
 			.select(shownColumns(actor))
 			.from(bot)
-			.where(
-				and(
-					eq(bot.workspaceId, workspaceId),
-					isNull(bot.systemBotKey),
-					or(
-						reachesBotFor(bot.id, actor.memberId),
-						administersWorkspace(actor.workspaceRole)
-							? and(eq(bot.visibility, "personal"), eq(bot.deleted, false))
-							: undefined,
-						and(
-							eq(bot.deleted, true),
-							reachedBotUntilDeletionFor(bot.id, actor.memberId),
-							isNotNull(personalProjectIdOf(bot.id, actor.memberId)),
-						),
-					),
-				),
-			)
+			.where(and(eq(bot.workspaceId, workspaceId), isNull(bot.systemBotKey), scope))
 			.orderBy(asc(bot.name)),
 	).pipe(Effect.map((rows): Bot[] => rows.flatMap((row) => shownTo(row, actor) ?? [])));
 

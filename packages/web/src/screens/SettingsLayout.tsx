@@ -31,7 +31,12 @@ import {
 import { LIST_MIN_WIDTH_PX, usePaneWidth } from "@/lib/pane-width.ts";
 import { useProjects } from "@/lib/projects.ts";
 import { useSession } from "@/lib/session.ts";
-import { useMemberships, useWorkspace, useWorkspacePermissions } from "@/lib/workspace.ts";
+import {
+	useMemberships,
+	useWorkspace,
+	useWorkspacePermissions,
+	useWorkspaceStanding,
+} from "@/lib/workspace.ts";
 import {
 	type SettingSection,
 	workspaceSettingSection,
@@ -86,19 +91,35 @@ export function SettingsLayout({
 }) {
 	const close = useCloseSettings();
 	const popup = useRef<HTMLDivElement>(null);
+	const standing = useWorkspaceStanding();
 	const index = page.kind === "sections";
 	if (index && !dialog) return <Navigate from="/$workspace" to="./you" replace />;
+	const section = workspaceSettingSection(sectionOf(page));
+	if (section && "needs" in section) {
+		if (standing.isPending) return null;
+		if (!index && !standing.data?.permissions[section.needs]) {
+			return <Navigate {...settingsSectionLink("account")} replace />;
+		}
+	}
+	const content = index
+		? ({
+				kind: "section",
+				section: standing.data?.permissions.updateWorkspace ? "general" : "account",
+			} as const)
+		: page;
 	const frame = (
 		<div className="group/settings flex min-h-0 min-w-0 flex-1 outline-none md:overflow-hidden md:rounded-xl md:border md:border-border md:bg-background md:shadow-lg">
 			{dialog && <SettingsClose close={close} />}
-			<SettingsNavigation page={page} />
+			<SettingsNavigation page={content} />
 			{index && <CompactSettingsList />}
 			<section
 				aria-label="Settings"
 				className={cn("flex min-h-0 min-w-0 flex-1 flex-col", index && "max-lg:hidden")}
 			>
 				{index ? (
-					<PageTitle title="Workspace settings" />
+					<PageTitle
+						title={sectionOf(content) === "general" ? "Workspace settings" : "Your settings"}
+					/>
 				) : (
 					<SettingsHeader page={page} phone={!dialog} />
 				)}
@@ -121,7 +142,7 @@ export function SettingsLayout({
 						 * the click, and a shape that flashes beside it reads as a fault.
 						 */}
 						<Suspense fallback={null}>
-							<WorkspaceSettings page={index ? { kind: "section", section: "general" } : page} />
+							<WorkspaceSettings page={content} />
 						</Suspense>
 					</CatchBoundary>
 				</div>
@@ -224,15 +245,13 @@ function phoneParentPage(page: SettingsLocation): BackTarget {
 function useWorkspaceSections() {
 	const may = useWorkspacePermissions();
 	const { workspace } = useWorkspace();
-	const { data: memberships } = useMemberships(workspace?.id);
+	const { data: memberships } = useMemberships(may.manageMembers ? workspace?.id : undefined);
 	// The one member a workspace always has is you, so the roster starts at two.
 	const members = memberships?.length;
 	const counts: Partial<Record<SettingSection["id"], number | undefined>> = {
 		members: members === 1 ? undefined : members,
 	};
-	const sections = workspaceSettingSections.filter(
-		(section: SettingSection) => !("needs" in section) || may[section.needs],
-	);
+	const sections = workspaceSettingSections.filter((section) => may[section.needs]);
 	return { sections, counts };
 }
 
@@ -280,22 +299,24 @@ function SettingsNavigation({ page }: { page: SettingsLocation }) {
 							<SectionLink
 								key={section.id}
 								section={section}
-								selected={isSelected(section, page)}
+								selected={sectionOf(page) === section.id}
 								count={undefined}
 							/>
 						))}
 					</NavigationGroup>
 				)}
-				<NavigationGroup label="Workspace">
-					{sections.map((section) => (
-						<SectionLink
-							key={section.id}
-							section={section}
-							selected={isSelected(section, page)}
-							count={counts[section.id]}
-						/>
-					))}
-				</NavigationGroup>
+				{sections.length > 0 && (
+					<NavigationGroup label="Workspace">
+						{sections.map((section) => (
+							<SectionLink
+								key={section.id}
+								section={section}
+								selected={sectionOf(page) === section.id}
+								count={counts[section.id]}
+							/>
+						))}
+					</NavigationGroup>
+				)}
 			</div>
 		</nav>
 	);
@@ -394,17 +415,21 @@ export function SettingsListGroups() {
 					</ListRow>
 				</Surface>
 			)}
-			<SettingsGroup label="Workspace">
-				{sections.map((section) => (
-					<SettingsRow
-						key={section.id}
-						label={section.label}
-						trailing={counts[section.id] !== undefined && <RowValue>{counts[section.id]}</RowValue>}
-						chevron
-						render={<Link {...settingsSectionLink(section.id)} />}
-					/>
-				))}
-			</SettingsGroup>
+			{sections.length > 0 && (
+				<SettingsGroup label="Workspace">
+					{sections.map((section) => (
+						<SettingsRow
+							key={section.id}
+							label={section.label}
+							trailing={
+								counts[section.id] !== undefined && <RowValue>{counts[section.id]}</RowValue>
+							}
+							chevron
+							render={<Link {...settingsSectionLink(section.id)} />}
+						/>
+					))}
+				</SettingsGroup>
+			)}
 			{projects.length > 0 && (
 				<SettingsGroup label="Projects">
 					{projects.map((project) => (
@@ -496,6 +521,8 @@ function useSettingsPageName(page: Exclude<SettingsLocation, { kind: "sections" 
 	const { data: memberships } = useMemberships(page.kind === "member" ? workspace?.id : undefined);
 	const { data: providers } = useModelProviders(page.kind === "provider");
 	switch (page.kind) {
+		case "personalBot":
+			return "Personal bot";
 		case "member":
 			return memberships?.find((one) => one.id === page.membership)?.member.name ?? "Member";
 		case "provider":
@@ -507,12 +534,6 @@ function useSettingsPageName(page: Exclude<SettingsLocation, { kind: "sections" 
 			if (page.section === "general") return "Workspace settings";
 			return workspaceSettingSection(page.section)?.label ?? "Settings";
 	}
-}
-
-/** The list of sections opens General, so General is selected on either; the rest stay selected while one of their pages is open. */
-function isSelected(section: SettingSection, page: SettingsLocation): boolean {
-	if (page.kind === "sections") return section.id === "general";
-	return sectionOf(page) === section.id;
 }
 
 function SectionLink({

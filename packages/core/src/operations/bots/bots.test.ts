@@ -264,9 +264,9 @@ describe("the bots operations, beyond who may call them", () => {
 		const bot = await seedBot(a.workspace, { visibility: "personal", createdById: a.ed });
 		const { projectId } = await call(who.ed, "bots.open", { botId: bot.id });
 		const connectorId = await seedConnector(a.workspace, projectId);
-		const shown = (await call(who.admin, "bots.list", { workspace: a.workspace })).find(
-			(row) => row.id === bot.id,
-		);
+		const shown = (
+			await call(who.admin, "bots.listForRestriction", { workspace: a.workspace })
+		).find((row) => row.id === bot.id);
 		expect(shown?.defaultProjectId).toBe(projectId);
 		expect(await call(who.admin, "connectors.list", { projectId })).toMatchObject([
 			{ id: connectorId, restricted: true },
@@ -287,7 +287,10 @@ describe("the bots operations, beyond who may call them", () => {
 		);
 		const list = (principal: Principal) => call(principal, "bots.list", { workspace: a.workspace });
 		const direct = await call(who.ed, "bots.open", { botId: a.personal.id });
-		const shown = (await list(who.admin)).find(({ id }) => id === a.personal.id);
+		expect((await list(who.admin)).some(({ id }) => id === a.personal.id)).toBe(false);
+		const shown = (
+			await call(who.admin, "bots.listForRestriction", { workspace: a.workspace })
+		).find(({ id }) => id === a.personal.id);
 		expect(shown).toMatchObject({
 			id: a.personal.id,
 			defaultProjectId: direct.projectId,

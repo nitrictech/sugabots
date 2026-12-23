@@ -330,6 +330,21 @@
 				"ResourceHidden": 404
 			}
 		},
+		"bots.listForRestriction": {
+			"route": "GET /workspaces/:workspace/personal-bots",
+			"answers": [
+				200
+			],
+			"params": {
+				"workspace": "string"
+			},
+			"query": {},
+			"body": {},
+			"errors": {
+				"ActionForbidden": 403,
+				"ResourceHidden": 404
+			}
+		},
 		"bots.listManagers": {
 			"route": "GET /bots/:botId/managers",
 			"answers": [

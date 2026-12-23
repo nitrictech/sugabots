@@ -107,7 +107,6 @@ const meta = preview.meta({
 	tags: ["ai-generated"],
 	args: {
 		workspaceId: workspace.id,
-		canManage: true,
 		canManageAdmins: true,
 		canHandOverOwnership: true,
 		currentUserId: rowan.member.id,
@@ -257,36 +256,6 @@ export const AdminOnOwner = meta.story({
 		await expect(await canvas.findByText(rowan.member.email)).toBeInTheDocument();
 		await expect(canvas.getByText("Owner")).toBeInTheDocument();
 		await expect(canvas.queryByRole("radio")).toBeNull();
-		await expect(canvas.queryByRole("button", { name: "Remove from workspace" })).toBeNull();
-	},
-});
-
-/** Leaving says what it costs before it happens. */
-export const Leaving = meta.story({
-	args: {
-		canManageAdmins: false,
-		canHandOverOwnership: false,
-		currentUserId: jay.member.id,
-		selectedMembershipId: jay.id,
-	},
-	play: async ({ canvas, userEvent }) => {
-		await userEvent.click(await canvas.findByRole("button", { name: "Leave workspace" }));
-
-		const dialog = await screen.findByRole("dialog");
-		await expect(dialog).toHaveTextContent("somebody inviting you again");
-	},
-});
-
-/** Reading is everybody else: the same pages, stated rather than editable. */
-export const Reading = meta.story({
-	args: { canManage: false, currentUserId: mara.member.id, selectedMembershipId: sam.id },
-	play: async ({ canvas }) => {
-		await expect(await canvas.findByRole("heading", { name: "Sam Park" })).toBeInTheDocument();
-		await expect(canvas.getByText("Viewer (legacy)")).toBeInTheDocument();
-		await expect(canvas.queryByRole("radio")).toBeNull();
-		await expect(
-			canvas.getByRole("switch", { name: "Sam Park is in Engineering" }),
-		).toHaveAttribute("aria-disabled", "true");
 		await expect(canvas.queryByRole("button", { name: "Remove from workspace" })).toBeNull();
 	},
 });

@@ -110,9 +110,7 @@ export function AutomationPanel({
 	const [waitingForSave, setWaitingForSave] = useState(false);
 	const pending = controls.pending || waitingForSave;
 	const active = standing.state === "enabled";
-	// An admin restricting another member's personal bot may pause its automations, and nothing more.
-	const mayToggle =
-		!!automation && (active ? mayManage || may.pauseAutomations : mayManage && !problem);
+	const mayToggle = !!automation && mayManage && (active || !problem);
 	const close = () => setDialog(undefined);
 
 	async function control(work: () => Promise<unknown>) {
@@ -205,9 +203,7 @@ export function AutomationPanel({
 			? problem
 			: mayToggle
 				? undefined
-				: may.pauseAutomations
-					? "Only someone who may change this automation can turn it back on."
-					: "Only someone who may change this automation can turn it on or off.";
+				: "Only someone who may change this automation can turn it on or off.";
 	const toggleHeldReasonId = useId();
 	const stateSwitch = (
 		<Tooltip disabled={!mayToggle}>

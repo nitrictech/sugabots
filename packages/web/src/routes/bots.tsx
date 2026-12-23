@@ -1,18 +1,11 @@
 import { type Bot, botLabel, type ChatDetails } from "@sugabots/contracts";
 import { isApiFailure } from "@sugabots/sdk";
-import {
-	createRoute,
-	Link,
-	Outlet,
-	redirect,
-	useMatchRoute,
-	useRouter,
-} from "@tanstack/react-router";
+import { createRoute, Outlet, redirect, useRouter } from "@tanstack/react-router";
 import { botsQuery, deletedBotNotice, useBotAtAddress, useOpenBot } from "@/lib/bots.ts";
 import { chatQuery } from "@/lib/chat-query.ts";
 import { CHAT_NOT_FOUND_REASON, prefetchChat, useBotChatPlace } from "@/lib/chats.ts";
 import { API_DID_NOT_ANSWER } from "@/lib/failure.ts";
-import { botAutomationsLink, botConnectorsLink, botSettingsLink, chatLink } from "@/lib/links.ts";
+import { chatLink } from "@/lib/links.ts";
 import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import { projectsQuery } from "@/lib/projects.ts";
 import { workspacesQuery } from "@/lib/workspace.ts";
@@ -68,55 +61,9 @@ function BotRoute() {
 	const { bot: address } = botRoute.useParams();
 	const { bot, error } = useBotAtAddress(address);
 	const opening = useOpenBot(bot);
-	const matchRoute = useMatchRoute();
-	const onAutomations = Boolean(
-		matchRoute({ to: "/$workspace/bots/$bot/automations", fuzzy: true }),
-	);
-	const onConnectors = Boolean(matchRoute({ to: "/$workspace/bots/$bot/connectors", fuzzy: true }));
-	const onSettings = Boolean(matchRoute({ to: "/$workspace/bots/$bot/settings" }));
-	if (!bot || opening.error) return <OwnerNotFound kind="bot" error={error ?? opening.error} />;
+	if (!bot?.permissions.resources.readHistory || opening.error)
+		return <OwnerNotFound kind="bot" error={error ?? opening.error} />;
 	if (opening.pending) return <Splash />;
-	// Someone else's personal bot, which an administrator sees listed: it exists, and they may
-	// delete it from its settings and pause its automations, though its chats, what its
-	// automations posted and the rest of its settings are not theirs.
-	const { resources } = bot.permissions;
-	const seesAutomations = resources.manageAutomations || resources.pauseAutomations;
-	const seesConnectors =
-		resources.manageConnectors || (!resources.readHistory && resources.openSettings);
-	const managing =
-		(seesAutomations && onAutomations) ||
-		(seesConnectors && onConnectors) ||
-		(resources.openSettings && onSettings);
-	if (!resources.readHistory && !managing) {
-		return (
-			<Panes>
-				<EmptyPage
-					title={bot.name}
-					actions={
-						<>
-							{resources.openSettings && (
-								<Link {...botSettingsLink(bot)} className="text-primary underline">
-									Open its settings
-								</Link>
-							)}
-							{seesConnectors && (
-								<Link {...botConnectorsLink(bot)} className="text-primary underline">
-									Open its connectors
-								</Link>
-							)}
-							{seesAutomations && (
-								<Link {...botAutomationsLink(bot)} className="text-primary underline">
-									Open its automations
-								</Link>
-							)}
-						</>
-					}
-				>
-					This is someone else's personal bot, so its chats are theirs alone.
-				</EmptyPage>
-			</Panes>
-		);
-	}
 	return (
 		<Panes>
 			<Outlet />

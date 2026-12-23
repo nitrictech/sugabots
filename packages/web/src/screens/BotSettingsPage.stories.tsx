@@ -2,7 +2,7 @@ import type { Automation, ConnectorTool } from "@sugabots/contracts";
 import type { TestConnector } from "@sugabots/contracts/testing";
 import { automationTriggers, type TestAutomationTrigger } from "@sugabots/contracts/testing";
 import { HttpResponse, http } from "msw";
-import { expect, screen, userEvent, waitFor, within } from "storybook/test";
+import { expect, screen, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
 import { growthDesk, revenue, storyBots } from "@/shell/story-fixtures.test-support.ts";
 import {
@@ -12,7 +12,6 @@ import {
 	storyMember,
 	storyModel,
 } from "../story-app.test-support.tsx";
-import { personalBot } from "./BotRestrictions.test-support.ts";
 
 /*
  * A bot's settings, a page of its own beside its chats: its contact card,
@@ -378,22 +377,6 @@ export const Editor = meta.story({
 		await expect(within(profile).queryByRole("textbox", { name: "Name" })).toBeNull();
 		await expect(canvas.queryByRole("button", { name: "Delete bot" })).toBeNull();
 		await expect(canvas.queryByRole("button", { name: "Change avatar" })).toBeNull();
-	},
-});
-
-/** An admin opens another member's personal bot from the directory to reach Delete. */
-export const AdminOnPersonalBot = meta.story({
-	beforeEach({ msw }) {
-		msw.use(...appHandlers({ models, bots: [...bots, personalBot], role: "admin" }));
-	},
-	render: () => <StoryApp path="/nitric/bots" />,
-	play: async ({ canvas }) => {
-		const directory = await canvas.findByRole("list", { name: "In this workspace" });
-		await userEvent.click(
-			within(directory).getByRole("link", { name: new RegExp(`^${personalBot.name}`) }),
-		);
-		await expect(await canvas.findByRole("button", { name: "Delete bot" })).toBeEnabled();
-		await expect(canvas.queryByRole("region", { name: "Connectors" })).toBeNull();
 	},
 });
 

@@ -21,7 +21,7 @@ import { isReadonlyArrayNonEmpty } from "effect/Array";
 import { useSyncExternalStore } from "react";
 import { client } from "@/api.ts";
 import { createSharedStoredValue } from "@/lib/browser-storage.ts";
-import { failureMessage, NotReadyError } from "@/lib/failure.ts";
+import { failureMessage, isAccessDenied, NotReadyError } from "@/lib/failure.ts";
 import { loadFailure } from "@/lib/query.ts";
 
 /**
@@ -466,7 +466,7 @@ const NOTHING_YET: WorkspacePermissions = {
 export function useWorkspaceStanding() {
 	const workspaceId = useWorkspace().workspace?.id;
 
-	return useQuery({
+	const standing = useQuery({
 		queryKey: ["workspace-standing", workspaceId],
 		queryFn: workspaceId
 			? ({ signal }) =>
@@ -475,4 +475,5 @@ export function useWorkspaceStanding() {
 					})
 			: skipToken,
 	});
+	return isAccessDenied(standing.error) ? { ...standing, data: undefined } : standing;
 }

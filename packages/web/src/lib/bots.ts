@@ -23,10 +23,7 @@ export function deletedBotNotice(name: string): string {
  * One query for the whole roster, which the sidebar lists and every bot route
  * resolves its handle out of.
  *
- * The API scopes it: every Shared bot, restricted bots you can still use,
- * and your own personal ones, your Personal Assistants included; an
- * administrator also sees others' personal bots listed, their Personal
- * Assistants included.
+ * The API lists only the bots the member reaches, including retained history.
  */
 export function useBots(): {
 	bots: readonly Bot[] | undefined;
@@ -85,10 +82,6 @@ export function useOpenBot(bot: Bot | undefined) {
 	return { pending: bot?.permissions.talk && !bot.defaultProjectId, error: opening.error };
 }
 
-/**
- * Whether `bot` is one of the member's own Personal Assistants, rather than
- * another member's, which an administrator sees listed but can't talk to.
- */
 export function isOwnAssistant(bot: Bot): boolean {
 	return bot.assistant && bot.permissions.talk;
 }
@@ -293,11 +286,15 @@ export function useChangeBotManager(botId: string) {
 	});
 }
 
-/**
- * Whose `kind` of bot someone else's personal bot is, by its creator's name,
- * so an admin can tell apart bots that share one, as every member's first
- * Personal Assistant does.
- */
-export function whoseBot(bot: Bot, kind: string): string {
-	return bot.createdBy ? `${bot.createdBy.name}'s ${kind}` : `Someone else's ${kind}`;
+/** A separate roster for Workspace Settings. Discard it when the page closes. */
+export function useBotsForRestriction(workspaceId: string) {
+	return useQuery({
+		queryKey: ["bots", workspaceId, "restrictions"],
+		queryFn: ({ signal }) =>
+			Effect.runPromise(
+				client.api.bots.listForRestriction({ params: { workspace: workspaceId } }),
+				{ signal },
+			),
+		gcTime: 0,
+	});
 }

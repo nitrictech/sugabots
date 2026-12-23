@@ -75,8 +75,7 @@ const manageManagers = {
 
 export const botsContracts = {
 	"bots.list": OperationContract.make("bots.list", {
-		description:
-			"List the workspace's bots you can talk to, by name, and for an admin every personal bot too.",
+		description: "List the bots you can use and deleted bots whose history you can still read.",
 		input: Schema.Struct({ workspace: workspaceIdOrSlugSchema }),
 		output: Schema.Array(botSchema),
 		errors: refusals,
@@ -87,6 +86,16 @@ export const botsContracts = {
 			operation: "workspaces.guide",
 			reason: "A personal bot's workspace guide lists the bots its creator reaches.",
 		},
+	}),
+	"bots.listForRestriction": OperationContract.make("bots.listForRestriction", {
+		description:
+			"List other members' Personal bots in Workspace Settings to restrict or delete them.",
+		input: Schema.Struct({ workspace: workspaceIdOrSlugSchema }),
+		output: Schema.Array(botSchema),
+		errors: refusals,
+		changes: false,
+		http: { kind: "offered", method: "GET", path: "/workspaces/:workspace/personal-bots" },
+		botLoop: signedInMemberOnly,
 	}),
 	"bots.open": OperationContract.make("bots.open", {
 		description:

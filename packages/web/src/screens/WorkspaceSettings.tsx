@@ -3,6 +3,7 @@ import { type Liveliness, livelinessLevels } from "@sugabots/avatars";
 import {
 	USER_NAME_MAX_LENGTH,
 	WORKSPACE_NAME_MAX_LENGTH,
+	type Workspace,
 	type WorkspaceRole,
 	workspaceRoleLabel,
 } from "@sugabots/contracts";
@@ -20,6 +21,7 @@ import { useSession, useSignOut, useUpdateName } from "@/lib/session.ts";
 import { type ColorMode, darkThemes, lightThemes, useTheme } from "@/lib/theme.ts";
 import {
 	useDeleteWorkspace,
+	useLeaveWorkspace,
 	useMemberships,
 	useUpdateWorkspace,
 	useWorkspace,
@@ -38,13 +40,13 @@ import {
 	SettingsRowAlert,
 	SettingsSelectRow,
 } from "@/ui/patterns/settings-page.tsx";
-import { Alert } from "@/ui/primitives/alert.tsx";
 import { Avatar, AvatarFallback, AvatarImage } from "@/ui/primitives/avatar.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
 import { Row } from "@/ui/primitives/layout.tsx";
 import { ListRow, RowValue } from "@/ui/primitives/list-row.tsx";
 import { Text } from "@/ui/primitives/typography.tsx";
 import { useCopy } from "@/ui/primitives/use-copy.ts";
+import { BotRestrictions } from "./BotRestrictions.tsx";
 import { ComputerSettings } from "./ComputerSettings.tsx";
 import { DefaultModelSettings, ModelsSettings, SystemModelSettings } from "./ModelsSettings.tsx";
 import { NotificationsSettings } from "./NotificationsSettings.tsx";
@@ -60,10 +62,6 @@ export function WorkspaceSettings({
 	/** The page open: a section, or one of a section's own pages; not the list of them. */
 	page: Exclude<SettingsLocation, { kind: "sections" }>;
 }) {
-	const section = sectionOf(page);
-	const selectedProviderId = page.kind === "provider" ? page.provider : undefined;
-	const modelChoice = page.kind === "model" ? page.choice : undefined;
-	const selectedMembershipId = page.kind === "member" ? page.membership : undefined;
 	const { workspace, isPending } = useWorkspace();
 	const session = useSession();
 	const may = useWorkspacePermissions();
@@ -72,86 +70,61 @@ export function WorkspaceSettings({
 	// The shell sends somebody in no workspace to workspace setup, so there is always one here.
 	if (isPending || !workspace) return null;
 
-	return (
-		<div className="flex flex-1 flex-col">
-			{section === "providers" && may.manageProviders ? (
-				modelChoice === "system" && may.chooseSystemModel ? (
-					<SystemModelSettings />
-				) : modelChoice === "default" ? (
-					<DefaultModelSettings />
-				) : selectedProviderId ? (
-					<ProviderSettings providerId={selectedProviderId} />
-				) : (
-					<ModelsSettings />
-				)
+	switch (sectionOf(page)) {
+		case "account":
+			return <AccountSettings key={workspace.id} workspace={workspace} role={role} />;
+		case "notifications":
+			return <NotificationsSettings />;
+		case "general":
+			return <GeneralSettings role={role} canDelete={may.deleteWorkspace} />;
+		case "members":
+			return (
+				<WorkspaceMemberSettings
+					workspaceId={workspace.id}
+					canManageAdmins={may.manageAdmins}
+					canHandOverOwnership={may.handOverOwnership}
+					currentUserId={session.user?.id}
+					selectedMembershipId={page.kind === "member" ? page.membership : undefined}
+				/>
+			);
+		case "personal-bots":
+			return (
+				<BotRestrictions
+					workspaceId={workspace.id}
+					selected={page.kind === "personalBot" ? page.bot : undefined}
+				/>
+			);
+		case "providers":
+			if (page.kind === "model") {
+				if (page.choice === "default") return <DefaultModelSettings />;
+				if (may.chooseSystemModel) return <SystemModelSettings />;
+			}
+			return page.kind === "provider" ? (
+				<ProviderSettings providerId={page.provider} />
 			) : (
-				<>
-					{section === "general" && (
-						<GeneralSettings
-							role={role}
-							canUpdate={may.updateWorkspace}
-							canDelete={may.deleteWorkspace}
-						/>
-					)}
-					{section === "account" && <AccountSettings />}
-					{section === "notifications" && <NotificationsSettings />}
-					{section === "members" && (
-						<WorkspaceMemberSettings
-							workspaceId={workspace.id}
-							canManage={may.manageMembers}
-							canManageAdmins={may.manageAdmins}
-							canHandOverOwnership={may.handOverOwnership}
-							currentUserId={session.user?.id}
-							selectedMembershipId={selectedMembershipId}
-						/>
-					)}
-					{section === "search" && (
-						<SettingsPage
-							title="Web search"
-							description="Lets bots look things up and cite the pages they used."
-						>
-							{may.manageProviders ? (
-								<WebSearchSettings />
-							) : (
-								<Alert variant="destructive">
-									Only workspace administrators can manage web search.
-								</Alert>
-							)}
-						</SettingsPage>
-					)}
-					{section === "computers" && (
-						<SettingsPage
-							title="Computers"
-							description="Give each project and each bot a computer to run commands, browse and edit files on."
-						>
-							{may.manageProviders ? (
-								<ComputerSettings />
-							) : (
-								<Alert variant="destructive">
-									Only workspace administrators can manage computers.
-								</Alert>
-							)}
-						</SettingsPage>
-					)}
-					{section === "usage" &&
-						(may.manageUsage ? (
-							<UsageSettings />
-						) : (
-							<SettingsPage title="Usage">
-								<Alert variant="destructive">
-									Only workspace administrators can see what the workspace's models cost.
-								</Alert>
-							</SettingsPage>
-						))}
-					{section === "providers" && (
-						<SettingsPage title="Models">
-							<Alert variant="destructive">Only workspace administrators can manage models.</Alert>
-						</SettingsPage>
-					)}
-				</>
-			)}
-		</div>
-	);
+				<ModelsSettings />
+			);
+		case "search":
+			return (
+				<SettingsPage
+					title="Web search"
+					description="Lets bots look things up and cite the pages they used."
+				>
+					<WebSearchSettings />
+				</SettingsPage>
+			);
+		case "computers":
+			return (
+				<SettingsPage
+					title="Computers"
+					description="Give each project and each bot a computer to run commands, browse and edit files on."
+				>
+					<ComputerSettings />
+				</SettingsPage>
+			);
+		case "usage":
+			return <UsageSettings />;
+	}
 }
 
 /** What General says the workspace holds, once both counts have loaded. */
@@ -165,11 +138,9 @@ function workspaceSummary(
 
 function GeneralSettings({
 	role,
-	canUpdate,
 	canDelete,
 }: {
 	role: WorkspaceRole | undefined;
-	canUpdate: boolean;
 	canDelete: boolean;
 }) {
 	const { workspace } = useWorkspace();
@@ -177,7 +148,7 @@ function GeneralSettings({
 	const { data: projects } = useProjects();
 	const [choosingTimeZone, setChoosingTimeZone] = useState(false);
 	// Loaded with the page, so the dialog opens with its automations note already in place.
-	useWorkspaceTimeZone(workspace?.id ?? "", canUpdate && workspace !== undefined);
+	useWorkspaceTimeZone(workspace?.id ?? "", workspace !== undefined);
 	const [confirmingDelete, setConfirmingDelete] = useState(false);
 	const deleteWorkspace = useDeleteWorkspace();
 	const update = useUpdateWorkspace(workspace?.id);
@@ -199,38 +170,33 @@ function GeneralSettings({
 			description={workspaceSummary(memberships?.length, projects?.length)}
 		>
 			<SettingsGroup>
-				{canUpdate ? (
-					// Keeps the slug: it is in every link to the workspace, which nothing redirects from.
-					<SettingsNameRow
-						name={workspace.name}
-						maxLength={WORKSPACE_NAME_MAX_LENGTH}
-						savePending={update.isPending}
-						error={update.error ? failureMessage(update.error) : undefined}
-						onCommit={(name) => update.mutateAsync({ name, slug: workspace.slug })}
-					/>
-				) : (
-					<SettingsRow label="Name" trailing={<RowValue>{workspace.name}</RowValue>} />
-				)}
+				{/* The slug appears in every workspace link. */}
+				<SettingsNameRow
+					name={workspace.name}
+					maxLength={WORKSPACE_NAME_MAX_LENGTH}
+					savePending={update.isPending}
+					error={update.error ? failureMessage(update.error) : undefined}
+					onCommit={(name) => update.mutateAsync({ name, slug: workspace.slug })}
+				/>
 				<SettingsRow
 					label="Time zone"
 					sub="Automations run on this clock"
 					trailing={<RowValue>{workspace.timeZone}</RowValue>}
-					chevron={canUpdate}
-					onClick={canUpdate ? () => setChoosingTimeZone(true) : undefined}
+					chevron
+					onClick={() => setChoosingTimeZone(true)}
 				/>
 				<SettingsRow
 					label="Your access"
 					trailing={<RowValue>{workspaceRoleLabel(role)}</RowValue>}
 				/>
 			</SettingsGroup>
-			{canUpdate && (
-				<TimeZoneDialog
-					workspaceId={workspace.id}
-					current={workspace.timeZone}
-					open={choosingTimeZone}
-					onOpenChange={setChoosingTimeZone}
-				/>
-			)}
+
+			<TimeZoneDialog
+				workspaceId={workspace.id}
+				current={workspace.timeZone}
+				open={choosingTimeZone}
+				onOpenChange={setChoosingTimeZone}
+			/>
 			{canDelete && (
 				<>
 					<SettingsDanger
@@ -272,7 +238,15 @@ const livelinessOptions = livelinessLevels.map((level) => ({
 	label: livelinessNames[level],
 }));
 
-function AccountSettings() {
+function AccountSettings({
+	workspace,
+	role,
+}: {
+	workspace: Workspace;
+	role: WorkspaceRole | undefined;
+}) {
+	const leave = useLeaveWorkspace(workspace.id);
+	const [confirmingLeave, setConfirmingLeave] = useState(false);
 	const session = useSession();
 	const signOut = useSignOut();
 	const updateName = useUpdateName();
@@ -332,6 +306,37 @@ function AccountSettings() {
 				/>
 			</SettingsGroup>
 			<ReferralLinkSettings />
+			{role && (
+				<SettingsGroup label={workspace.name}>
+					<SettingsRow
+						label="Your access"
+						trailing={<RowValue>{workspaceRoleLabel(role)}</RowValue>}
+					/>
+				</SettingsGroup>
+			)}
+			{role && role !== "owner" && (
+				<>
+					<SettingsDanger
+						label="Leave workspace"
+						description={`You lose access to every project and bot in ${workspace.name}.`}
+						action="Leave"
+						onClick={() => setConfirmingLeave(true)}
+					/>
+					<DeleteDialog
+						open={confirmingLeave}
+						onOpenChange={(open) => {
+							setConfirmingLeave(open);
+							leave.reset();
+						}}
+						title={`Leave ${workspace.name}?`}
+						description="You leave every project in it. Getting back in means somebody inviting you again."
+						confirmLabel="Leave"
+						pending={leave.isPending}
+						error={leave.error ? failureMessage(leave.error) : undefined}
+						onDelete={() => leave.mutate()}
+					/>
+				</>
+			)}
 			<SettingsDanger
 				label="Sign out"
 				description="Signs you out on this device."

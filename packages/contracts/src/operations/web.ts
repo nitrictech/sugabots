@@ -49,7 +49,7 @@ export const webContracts = {
 	}),
 	"web.search": OperationContract.make("web.search", {
 		description:
-			"Search the web. Returns titles, addresses and short snippets for a query; use web_fetch to read any result in full. Good for finding a page you do not have the address of, and for anything recent. When your reply relies on a result, name its URL. A failed search gives the web search settings page, which only workspace admins can change; link it when telling the member how to fix it.",
+			"Search the web. Returns titles, addresses and short snippets for a query; use web_fetch to read any result in full. Good for finding a page you do not have the address of, and for anything recent. When your reply relies on a result, name its URL. If search fails because the provider needs attention, ask a workspace admin to check it.",
 		input: Schema.Struct({
 			query: Schema.String.check(
 				Schema.makeFilter(
@@ -85,7 +85,6 @@ export const webContracts = {
 				ok: Schema.Literal(false),
 				reason: UserText.schema,
 				providerMessage: Schema.optionalKey(Schema.String),
-				settingsPageUrl: Schema.String,
 			}),
 		]),
 		errors: refusals,
