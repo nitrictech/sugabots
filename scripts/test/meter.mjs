@@ -66,5 +66,68 @@ function metered(Base) {
 	};
 }
 
-export const Server = metered(Directory);
-export const Workspace = metered(WorkspaceObject);
+export class Server extends metered(Directory) {
+	#calls = { resolve: 0, sessionRequests: 0, sessionChecks: 0, receive: 0 };
+	resolve(...args) {
+		this.#calls.resolve++;
+		return super.resolve(...args);
+	}
+	sessionExpiry(...args) {
+		this.#calls.sessionRequests++;
+		this.#calls.sessionChecks++;
+		return super.sessionExpiry(...args);
+	}
+	sessionExpiries(checks) {
+		this.#calls.sessionRequests++;
+		this.#calls.sessionChecks += checks.length;
+		return checks.map(([user, session]) => super.sessionExpiry(user, session));
+	}
+	receive(...args) {
+		this.#calls.receive++;
+		return super.receive(...args);
+	}
+	async meter() {
+		return { ...(await super.meter()), calls: { ...this.#calls } };
+	}
+}
+
+// A local experiment only. Collect checks for one millisecond per workspace,
+// then make one RPC with the same SQL checks. A check arriving after dispatch
+// can never join a request in flight, even for the same session.
+function batchedDirectory(directory) {
+	let pending = [];
+	async function send() {
+		const batch = pending;
+		pending = [];
+		try {
+			const results = await directory
+				.getByName("sugabots")
+				.sessionExpiries(batch.map((item) => item.args));
+			for (const [i, item] of batch.entries()) item.resolve(results[i]);
+		} catch (error) {
+			for (const item of batch) item.reject(error);
+		}
+	}
+	function sessionExpiry(...args) {
+		const { resolve, reject, promise } = Promise.withResolvers();
+		pending.push({ args, resolve, reject });
+		if (pending.length === 1) setTimeout(send, 1);
+		return promise;
+	}
+	return {
+		getByName(name) {
+			return {
+				sessionExpiry,
+				receive: (...args) => directory.getByName(name).receive(...args),
+				reserveSlug: (...args) => directory.getByName(name).reserveSlug(...args),
+				cleaned: (...args) => directory.getByName(name).cleaned(...args),
+			};
+		},
+	};
+}
+
+export class Workspace extends metered(WorkspaceObject) {
+	constructor(ctx, env) {
+		super(ctx, env.BATCH_SESSIONS ? { ...env, SERVER: batchedDirectory(env.SERVER) } : env);
+	}
+}

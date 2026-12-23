@@ -22,14 +22,23 @@ export async function port() {
 	return port;
 }
 
-export async function standalone({ meter = false, signupMode = "open" } = {}) {
+export async function standalone({
+	meter = false,
+	signupMode = "open",
+	batchSessions = false,
+} = {}) {
 	await mkdir(join(root, ".temp"), { recursive: true });
 	const directory = await mkdtemp(join(root, ".temp/standalone-"));
 	let config = "docker/workerd/config.capnp";
 	if (meter) {
 		// Both directories sit two levels below the root, so all other
 		// embeds keep their original paths.
-		const source = await readFile(join(root, config), "utf8");
+		let source = await readFile(join(root, config), "utf8");
+		if (batchSessions) {
+			const binding = '(name = "DISK", service = "files")';
+			assert.ok(source.includes(binding));
+			source = source.replace(binding, `${binding}, (name = "BATCH_SESSIONS", text = "true")`);
+		}
 		const app = '(name = "worker.js", esModule = embed "../../dist/worker.js")';
 		const gateway = '(name = "gateway.js", esModule = embed "../../dist/gateway.js")';
 		assert.ok(source.includes(app) && source.includes(gateway));
