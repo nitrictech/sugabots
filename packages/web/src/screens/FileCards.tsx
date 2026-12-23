@@ -101,7 +101,8 @@ export function FileCardView({
 	onOpen,
 }: {
 	file: FileAsWritten;
-	botName: string;
+	/** Absent where who made it isn't known. */
+	botName?: string;
 	/**
 	 * Still loading while absent. Only its line is shown if it could not be
 	 * loaded, and only its name, not to be opened, once it has been deleted.
@@ -167,7 +168,8 @@ export function FileCardView({
 						className="flex flex-wrap gap-x-3"
 					>
 						<span>
-							{kind.label} by {botName}
+							{kind.label}
+							{botName && ` by ${botName}`}
 							{deleted && ", deleted"}
 						</span>
 						{kind.Detail && available && content !== undefined && (

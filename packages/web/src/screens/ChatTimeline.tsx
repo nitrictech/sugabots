@@ -142,8 +142,11 @@ export function ChatTimeline({
 									...requestsOfferedBy(message).map((offered) => (
 										<ProjectRequestOffer
 											key={offered.id}
+											id={offered.id}
 											request={offered.request}
-											offeredBy={author.id}
+											offeredBy={author}
+											previews={previews}
+											onOpenFile={onOpenFile}
 										/>
 									)),
 								];

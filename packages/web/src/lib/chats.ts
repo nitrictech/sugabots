@@ -712,11 +712,14 @@ export function useChatStarter(draftKey?: string) {
 		draft,
 		files = [],
 		request,
+		retryKey: ownRetryKey,
 	}: {
 		projectId: string;
 		draft: string;
 		files?: readonly ComposerAttachment[];
 		request?: ReviewedRequest;
+		/** For a message to be sent at most once, wherever and however often it is tried. */
+		retryKey?: string;
 	}): Promise<ChatStart> {
 		const attachments = files.flatMap(({ upload }) =>
 			upload.state === "uploaded" ? [upload.attachment.id] : [],
@@ -738,9 +741,10 @@ export function useChatStarter(draftKey?: string) {
 		const previous = pendingKey
 			? readStoredJson(pendingKey, pendingStart, unconfirmed.current)
 			: unconfirmed.current;
-		const retryKey = previous?.signature === signature ? previous.retryKey : uuidv4();
+		const retryKey =
+			ownRetryKey ?? (previous?.signature === signature ? previous.retryKey : uuidv4());
 		unconfirmed.current = { signature, retryKey };
-		if (pendingKey) writeStored(pendingKey, JSON.stringify(unconfirmed.current));
+		if (pendingKey && !ownRetryKey) writeStored(pendingKey, JSON.stringify(unconfirmed.current));
 		try {
 			const { chat } = await startChat.mutateAsync({
 				projectId,

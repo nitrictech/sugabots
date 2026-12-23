@@ -35,6 +35,7 @@ const plan = {
 	revision: "first",
 };
 const stripeId = "0199a3a0-0000-7000-8000-000000000702";
+const offerId = "0199a3a0-0000-7000-8000-000000000701";
 const sent = fn();
 
 /** The direct chat with an offered request, where Lead Researcher may use Stripe in `ableIn`. */
@@ -62,8 +63,7 @@ function offering(request: ProjectRequest, ableIn: string) {
 			]),
 		),
 		http.post(api("/projects/:projectId/chats"), async ({ request: post, params }) => {
-			const { retryKey: _, ...body } = (await post.json()) as Record<string, unknown>;
-			sent(params.projectId, body);
+			sent(params.projectId, await post.json());
 			const chat = storyProjectChatFor(revenue);
 			const message = storyMessage({ id: "e1", chatId: chat.id, by: "you", text: "Sent", at });
 			return HttpResponse.json({ chat, message }, { status: 201 });
@@ -72,11 +72,11 @@ function offering(request: ProjectRequest, ableIn: string) {
 			messages: {
 				[growthDesk.id]: [
 					{
-						...storyMessage({ ...shown, text: "Review the draft below." }),
+						...storyMessage({ ...shown, text: "Here's a message you can send." }),
 						parts: [
 							{
 								type: "tool_call",
-								id: "0199a3a0-0000-7000-8000-000000000701",
+								id: offerId,
 								tool: ASK_IN_PROJECT_TOOL,
 								input: request,
 								output: null,
@@ -87,7 +87,7 @@ function offering(request: ProjectRequest, ableIn: string) {
 								startedAt: at,
 								finishedAt: at,
 							},
-							{ type: "text", text: "Review the draft below." },
+							{ type: "text", text: "Here's a message you can send." },
 						],
 					},
 				],
@@ -101,22 +101,23 @@ const meta = preview.meta({
 	parameters: { layout: "fullscreen" },
 	render: () => <StoryApp path={chatPath(growthDesk)} />,
 	beforeEach({ msw }) {
+		localStorage.clear();
 		msw.use(...offering(stripeRequest, revenue.id));
 		sent.mockClear();
 	},
 });
 
-/** The member edits the draft and sends it to a bot that can help. */
-export const ReviewedAndSent = meta.story({
+/** The member sends the bot's message to a bot that can help. */
+export const Sent = meta.story({
 	play: async ({ canvas, userEvent }) => {
-		await userEvent.click(await canvas.findByRole("button", { name: "Ask in Revenue" }));
-		const form = within(await canvas.findByRole("form", { name: "Ask in a project" }));
-		await form.findByText(/Lead Researcher will reply\. Current and future members of Revenue/);
-		await userEvent.type(form.getByLabelText("Message"), " Just the total.");
-		await userEvent.click(form.getByRole("button", { name: "Send" }));
+		const offer = within(
+			await canvas.findByRole("region", { name: `Ask ${leadResearcher.name} in Revenue` }),
+		);
+		await userEvent.click(offer.getByRole("button", { name: "Send" }));
 		await waitFor(() =>
 			expect(sent).toHaveBeenCalledExactlyOnceWith(revenue.id, {
-				message: `@${leadResearcher.handle} What's our Stripe balance? Just the total.`,
+				message: `@${leadResearcher.handle} What's our Stripe balance?`,
+				retryKey: offerId,
 				requires: { botId: leadResearcher.id, resource: stripeRequest.needs },
 				fileCopies: [],
 			}),
@@ -124,29 +125,47 @@ export const ReviewedAndSent = meta.story({
 	},
 });
 
-/** No bot in the project has access, so the member can only choose another project or cancel. */
+/** Rejecting it sends nothing and puts the card away. */
+export const Rejected = meta.story({
+	play: async ({ canvas, userEvent }) => {
+		await userEvent.click(await canvas.findByRole("button", { name: "Reject" }));
+		await canvas.findByText("Rejected.");
+		await expect(canvas.queryByRole("button", { name: "Send" })).toBeNull();
+		await expect(sent).not.toHaveBeenCalled();
+	},
+});
+
+/** The project named isn't one of the member's, so there is nothing to send. */
+export const ProjectUnclear = meta.story({
+	beforeEach({ msw }) {
+		msw.use(...offering({ ...stripeRequest, project: "Finance" }, revenue.id));
+	},
+	play: async ({ canvas }) => {
+		await canvas.findByText(/it isn't clear which of your projects it's for/);
+		await expect(canvas.queryByRole("button", { name: "Send" })).toBeNull();
+	},
+});
+
+/** No bot in the project has access, so it can't be sent. */
 export const NobodyCanHelp = meta.story({
 	beforeEach({ msw }) {
 		msw.use(...offering(stripeRequest, engineering.id));
 	},
-	play: async ({ canvas, userEvent }) => {
-		await userEvent.click(await canvas.findByRole("button", { name: "Ask in Revenue" }));
-		const form = within(await canvas.findByRole("form", { name: "Ask in a project" }));
-		await form.findByText(
+	play: async ({ canvas }) => {
+		const offer = within(await canvas.findByRole("region", { name: "Send to Revenue" }));
+		await offer.findByText(
 			"No bot in Revenue has access to Stripe. A project Manager can give a bot access in project settings.",
 		);
-		await expect(form.getByRole("link", { name: "Open project settings" })).toHaveAttribute(
+		await expect(offer.getByRole("link", { name: "Open project settings" })).toHaveAttribute(
 			"href",
 			expect.stringMatching(/\/revenue\/connectors$/),
 		);
-		await expect(form.getByRole("button", { name: "Send" })).toBeDisabled();
-		await userEvent.selectOptions(form.getByLabelText("Project"), engineering.id);
-		await expect(form.getByRole("button", { name: "Send" })).toBeEnabled();
+		await expect(offer.getByRole("button", { name: "Send" })).toBeDisabled();
 	},
 });
 
-/** Only a file the member ticks is shared, and a file that changed since needs another tick. */
-export const SharesAReviewedFile = meta.story({
+/** The file is sent as shown. One that changed since is shown again before it can be sent. */
+export const SharesAFile = meta.story({
 	beforeEach({ msw }) {
 		let current = plan;
 		msw.use(
@@ -157,23 +176,16 @@ export const SharesAReviewedFile = meta.story({
 				const message = "A file changed since you reviewed it";
 				return HttpResponse.json({ _tag: "Conflict", message }, { status: 409 });
 			}),
-			...offering({ message: "Here's the plan.", files: [plan.fileId] }, ""),
+			...offering({ message: "Here's the plan.", files: [plan.fileId], project: "Revenue" }, ""),
 		);
 	},
 	play: async ({ canvas, userEvent }) => {
-		await userEvent.click(await canvas.findByRole("button", { name: "Ask in a project" }));
-		const form = within(await canvas.findByRole("form", { name: "Ask in a project" }));
-		const share = await form.findByRole("checkbox", { name: "Share a copy of Launch plan" });
-		const send = form.getByRole("button", { name: "Send" });
-		await userEvent.click(share);
-		// No project was named, so the member has to choose one.
-		await expect(send).toBeDisabled();
-		await userEvent.selectOptions(form.getByLabelText("Project"), revenue.id);
-		await userEvent.click(send);
-		await form.findByText("A file changed since you reviewed it");
-		await waitFor(() => expect(share).not.toBeChecked());
-		await userEvent.click(share);
-		await userEvent.click(send);
+		const offer = within(await canvas.findByRole("region", { name: "Send to Revenue" }));
+		await offer.findByText("We launch in May.");
+		await userEvent.click(offer.getByRole("button", { name: "Send" }));
+		await offer.findByText("A file changed since you reviewed it");
+		await offer.findByText("We launch in June.");
+		await userEvent.click(offer.getByRole("button", { name: "Send" }));
 		await waitFor(() =>
 			expect(sent).toHaveBeenCalledExactlyOnceWith(
 				revenue.id,

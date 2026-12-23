@@ -385,17 +385,17 @@ Only bots you select can fetch code from private repositories through this conne
 
 We agreed to refund Acme on Tuesday. I can check whether it went through using Stripe in Finance.
 
-**View decision in Finance** · **Ask in Finance**
+**View decision in Finance**
 
-*“Ask in Finance” opens an editable draft. Address the bot that can do the work, even when it's the same bot. Wait for the member to send it.*
+*Under the answer, show the message and any files it would send, with **Reject** and **Send**. Address the bot that can do the work, even when it's the same bot. Wait for the member to send it.*
 
-**Send as Jye in Finance**
+**Ask Fig in Finance**
 
-Current and future members of Finance can read your message and Fig's reply. Your direct chat stays private.
+Sent as you. Anyone in Finance, now or later, can see it and any reply.
 
-> @fig Did Acme's refund go through?
+> Did Acme's refund go through?
 
-**Cancel** · **Send to Finance**
+**Reject** · **Send**
 
 ### Looking for a private document in a project chat
 
@@ -697,13 +697,13 @@ In Finance, Fig can look through Finance's chats and files. It can't search your
 
 In a direct chat, Fig can look up a Finance decision you can read, even if Fig isn't one of the project's bots. Your project access settings apply. Fig can link to the decision and answer you privately. Nothing gets posted to Finance.
 
-### Why does Fig offer “Ask in Finance”?
+### Why does Fig suggest a message to Finance?
 
 Fig can look up the decision to refund Acme in your direct chat. To check whether the refund went through, Fig needs to use Stripe in Finance.
 
-Choose **Ask in Finance** to open a draft. Edit it or cancel. Only when you choose **Send to Finance** does the message appear there under your name. Everyone in Finance can see your message and the answer. Your direct chat stays private.
+Fig shows you the message and any files it would share. Choose **Send** or **Reject**. To change it, tell Fig what to change and it suggests a new one. Only when you choose **Send** does the message appear there under your name. Everyone in Finance can see your message and the answer. Your direct chat stays private.
 
-If Scout is the bot with access to Stripe, the draft addresses Scout. The same process works for tasks that need the project's computer.
+If Scout is the bot with access to Stripe, the message addresses Scout. The same process works for tasks that need the project's computer.
 
 *For [Automations](content/automations.mdx), replace the sections on running, pausing, scheduling and answering reports. Keep the provider-specific verification instructions.*
 

@@ -62,8 +62,12 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's chat tools, against Postgre
 		return stored?.resolvedAt;
 	};
 
-	it("offers a draft for a project in a direct chat, and not in a project's", async () => {
-		const input = { message: "What's our balance?", needs: { kind: "computer" } };
+	it("offers a message for a project in a direct chat, and not in a project's", async () => {
+		const input = {
+			message: "What's our balance?",
+			needs: { kind: "computer" },
+			project: "Finance",
+		};
 		const ran = await loop.runTurn(chatId, calling(ASK_IN_PROJECT_TOOL, input));
 		expect(await callsOf(ran.turnId)).toMatchObject([{ status: "completed", input }]);
 
