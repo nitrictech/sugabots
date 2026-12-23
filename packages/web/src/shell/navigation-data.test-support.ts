@@ -4,11 +4,14 @@ import {
 	botParticipantOf,
 	type ListedWrittenFile,
 	messageAuthorName,
+	movePinBefore,
 	type Project,
 	type ProjectColor,
+	workspacePinSchema,
 } from "@sugabots/contracts";
 import { listedChat } from "@sugabots/contracts/testing";
 import type { WorkspaceSearchResults } from "@sugabots/contracts/workspace-search";
+import { Schema } from "effect";
 import { HttpResponse, http, ws } from "msw";
 import {
 	appHandlers,
@@ -387,6 +390,32 @@ export function navigationHandlers() {
 		return HttpResponse.json(listedBots[index]);
 	}
 	return [
+		http.post(`${api}/workspaces/:workspace/pins/move`, async ({ request }) => {
+			const { pin, before } = Schema.decodeUnknownSync(
+				Schema.Struct({
+					pin: workspacePinSchema,
+					before: Schema.NullOr(workspacePinSchema),
+				}),
+			)(await request.json());
+			const pins = [
+				...listedProjects.map((item, index) => ({
+					kind: "project" as const,
+					id: item.id,
+					item,
+					index,
+				})),
+				...listedBots.map((item, index) => ({ kind: "bot" as const, id: item.id, item, index })),
+			]
+				.filter(({ item }) => item.pinPosition !== undefined)
+				.sort((a, b) => (a.item.pinPosition ?? 0) - (b.item.pinPosition ?? 0));
+			movePinBefore(pins, pin, before, (item) => item);
+			pins.forEach((entry, pinPosition) => {
+				if (entry.kind === "project") listedProjects[entry.index] = { ...entry.item, pinPosition };
+				else listedBots[entry.index] = { ...entry.item, pinPosition };
+			});
+			nextPosition = pins.length;
+			return new HttpResponse(null, { status: 204 });
+		}),
 		http.put(`${api}/projects/:projectId/pin`, async ({ params, request }) => {
 			const index = listedProjects.findIndex((item) => item.id === params.projectId);
 			const project = projects[index];

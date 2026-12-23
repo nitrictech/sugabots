@@ -17,10 +17,11 @@ import { useProjects } from "@/lib/projects.ts";
 import { readRecentChats } from "@/lib/recent-chats.ts";
 import type { OwnerPage, ResourceOwner } from "@/lib/resource-owner.tsx";
 import { useSession } from "@/lib/session.ts";
-import { comparePinPositions, useSidebarShortcuts } from "@/lib/sidebar-shortcuts.ts";
+import { shortcutKey, useSidebarShortcuts } from "@/lib/sidebar-shortcuts.ts";
 import { useWorkspace } from "@/lib/workspace.ts";
 import { useNewBot } from "@/shell/NewBot.tsx";
 import { useNewProject } from "@/shell/NewProject.tsx";
+import { type PinPosition, usePinReordering } from "@/shell/pin-dragging.ts";
 import { WorkspaceShortcut } from "@/shell/WorkspaceShortcut.tsx";
 import { Alert, AlertTitle } from "@/ui/primitives/alert.tsx";
 import {
@@ -49,10 +50,6 @@ const SHORTCUT_PREVIEW = 3;
 
 function projectIdOf(owner: ResourceOwner) {
 	return "project" in owner ? owner.project.id : owner.bot.defaultProjectId;
-}
-
-function idOf(owner: ResourceOwner) {
-	return "bot" in owner ? owner.bot.id : owner.project.id;
 }
 
 /** Shared by the workspace column and Home on a phone. A shortcut is listed only once. */
@@ -87,12 +84,10 @@ export function WorkspaceItems({
 		.filter((project) => project.isMember)
 		.map((project) => ({ project }));
 	const available = (bots ?? []).filter((bot) => bot.permissions.talk).map((bot) => ({ bot }));
-	const isSelected = (item: ResourceOwner) => !!selected && idOf(item) === idOf(selected);
-	const pinned = [...joined, ...available]
-		.filter(shortcuts.isPinned)
-		.sort((a, b) =>
-			comparePinPositions("project" in a ? a.project : a.bot, "project" in b ? b.project : b.bot),
-		);
+	const isSelected = (item: ResourceOwner) =>
+		!!selected && shortcutKey(item) === shortcutKey(selected);
+	const pinned = shortcuts.pinnedItems([...joined, ...available]);
+	const pins = usePinReordering({ pinned, shortcuts, phone });
 
 	function recentRank(owner: ResourceOwner) {
 		const projectId = projectIdOf(owner);
@@ -119,16 +114,17 @@ export function WorkspaceItems({
 		return { page: "home" };
 	}
 
-	function rows(items: ResourceOwner[]) {
-		return items.map((owner) => {
+	function rows(items: readonly ResourceOwner[], pinAt?: (index: number) => PinPosition) {
+		return items.map((owner, index) => {
 			const projectId = projectIdOf(owner);
 			return (
 				<WorkspaceShortcut
-					key={idOf(owner)}
+					key={shortcutKey(owner)}
 					owner={owner}
 					to={destination(owner, projectId)}
 					selected={isSelected(owner)}
 					shortcuts={shortcuts}
+					pin={pinAt?.(index)}
 					attention={attentionMarkOf(projectId)}
 					notificationSettings={notificationSettings}
 					phone={phone}
@@ -199,7 +195,9 @@ export function WorkspaceItems({
 					</SidebarGroupLabel>
 					{action}
 					<CollapsibleContent>
-						<SidebarMenu className="gap-1">{items}</SidebarMenu>
+						<SidebarMenu ref={title === "Pinned" ? pins.listRef : undefined} className="gap-1">
+							{items}
+						</SidebarMenu>
 					</CollapsibleContent>
 				</SidebarGroup>
 			</Collapsible>
@@ -213,7 +211,7 @@ export function WorkspaceItems({
 					<AlertTitle>{shortcuts.error}</AlertTitle>
 				</Alert>
 			)}
-			{pinned.length > 0 && group("Pinned", rows(pinned))}
+			{pinned.length > 0 && group("Pinned", rows(pinned, pins.positionAt))}
 			{group(
 				"Projects",
 				projects && recentRows(joined, "projects"),

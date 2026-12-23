@@ -562,6 +562,54 @@ describe("the sidebar", () => {
 		);
 	});
 
+	it("moves pins immediately, restores the saved order on failure and follows another device's move", async () => {
+		onWideScreen();
+		const updates = controlledEventStream();
+		client.events.me.mockReturnValueOnce(updates.stream);
+		const saving = pendingAnswer();
+		client.api.workspaces.movePin.mockReturnValue(saving.effect);
+		const list = (projectPosition: number, botPosition: number) => {
+			client.api.projects.list.mockReturnValue(
+				Effect.succeed(
+					projects.map((project) =>
+						project.slug === "sales" ? { ...project, pinPosition: projectPosition } : project,
+					),
+				),
+			);
+			client.api.bots.list.mockReturnValue(
+				Effect.succeed([{ ...linear, pinned: true, pinPosition: botPosition }]),
+			);
+		};
+		list(0, 1);
+		mount("/suga/projects");
+		const pinned = within(await screen.findByRole("group", { name: "Pinned" }));
+		const options = await pinned.findByRole("button", { name: `Options for ${linear.name}` });
+		const first = () => pinned.getAllByRole("link")[0];
+		const sales = await pinned.findByRole("link", { name: "Sales" });
+		const bot = pinned.getByRole("link", { name: linear.name });
+		expect(first()).toBe(sales);
+		fireEvent.click(options);
+		fireEvent.click(await screen.findByRole("menuitem", { name: "Move up" }));
+		expect(first()).toBe(bot);
+		await waitFor(() =>
+			expect(client.api.workspaces.movePin).toHaveBeenCalledWith({
+				params: { workspace: workspace.id },
+				payload: {
+					pin: { kind: "bot", id: linear.id },
+					before: { kind: "project", id: projects[1]?.id },
+				},
+			}),
+		);
+		saving.answer(Effect.fail(new Forbidden({ message: userText`Unavailable` })));
+		await screen.findByText("Couldn't save the new pin order. Try again.");
+		expect(first()).toBe(sales);
+
+		list(1, 0);
+		updates.emit(streamEvent("pins.changed", { workspaceId: workspace.id, kind: "project" }));
+		updates.emit(streamEvent("pins.changed", { workspaceId: workspace.id, kind: "bot" }));
+		await waitFor(() => expect(first()).toBe(bot));
+	});
+
 	it("leaves a pinned bot in place if the server refuses to unpin it", async () => {
 		onWideScreen();
 		client.api.bots.unpin.mockReturnValue(

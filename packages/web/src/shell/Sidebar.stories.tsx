@@ -99,6 +99,75 @@ export const ProjectShortcuts = meta.story({
 	},
 });
 
+/** Dragging a bot above a project keeps the current chat open. */
+export const DragPin = meta.story({
+	beforeEach({ msw }) {
+		msw.use(...navigationHandlers());
+		return seedRecentChats();
+	},
+	render: () => <StoryApp path={`${projectPath}/${currentChat.record.id}`} />,
+	play: async ({ canvas }) => {
+		const pins = within(await canvas.findByRole("group", { name: "Pinned" }));
+		const target = await pins.findByRole("link", { name: /^Docs Reviewer/ });
+		const source = await pins.findByRole("link", { name: /^Piper/ });
+		const dataTransfer = new DataTransfer();
+		function drag(element: HTMLElement, type: string) {
+			const { left, top, width, height } = element.getBoundingClientRect();
+			element.dispatchEvent(
+				new DragEvent(type, {
+					bubbles: true,
+					cancelable: true,
+					dataTransfer,
+					clientX: left + width / 2,
+					clientY: top + height / 4,
+				}),
+			);
+		}
+		drag(source, "dragstart");
+		drag(target, "dragenter");
+		drag(target, "dragover");
+		drag(target, "drop");
+		drag(source, "dragend");
+		await waitFor(() => expect(pins.getAllByRole("link")[0]).toBe(source));
+		await expect(target).toHaveAttribute("aria-current", "page");
+		const chats = within(await canvas.findByRole("region", { name: "Chats" }));
+		await expect(chats.getByRole("link", { name: /^Bot collaboration guide/ })).toHaveAttribute(
+			"aria-current",
+			"page",
+		);
+	},
+});
+
+/** The menu provides the same reordering as dragging, including for keyboard and touch. */
+export const ReorderPins = meta.story({
+	beforeEach({ msw }) {
+		msw.use(...navigationHandlers());
+		return seedRecentChats();
+	},
+	render: () => <StoryApp path={`${projectPath}/${currentChat.record.id}`} />,
+	play: async ({ canvas, userEvent }) => {
+		const workspace = within(await canvas.findByRole("navigation", { name: "Projects and bots" }));
+		const pins = within(await workspace.findByRole("group", { name: "Pinned" }));
+		await pins.findByRole("link", { name: /^Engineering/ });
+		await canvas.findByRole("region", { name: "Chats" });
+		const options = await pins.findByRole("button", { name: "Options for Piper" });
+		options.focus();
+		await userEvent.keyboard("{Enter}");
+		const up = await screen.findByRole("menuitem", { name: "Move up" });
+		await userEvent.keyboard("{End}");
+		await expect(up).toHaveFocus();
+		await userEvent.keyboard("{Enter}");
+		await waitFor(async () => {
+			const links = pins.getAllByRole("link");
+			await expect(links[0]).toHaveAccessibleName(/^Docs Reviewer/);
+			await expect(links[0]).toHaveAttribute("aria-current", "page");
+			await expect(links[1]).toHaveAccessibleName(/^Piper/);
+			await expect(links[2]).toHaveAccessibleName(/^Engineering/);
+		});
+		await expect(await canvas.findByRole("region", { name: "Chats" })).toBeVisible();
+	},
+});
+
 /** Approvals collects the requests waiting on this member across all their projects. */
 export const Approvals = meta.story({
 	beforeEach({ msw }) {
