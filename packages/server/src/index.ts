@@ -32,7 +32,7 @@ import { Authentication } from "./auth/authentication.ts";
 import { apiLayer } from "./http/app.ts";
 import { webAppLayer } from "./http/mount.ts";
 import { listeningLayer, nodeServerLayer } from "./http/serve.ts";
-import { requestSpanNames } from "./http/tracing.ts";
+import { requestTracing } from "./http/tracing.ts";
 import { observabilityLayer } from "./observability.ts";
 import { layer as schedulerLayer } from "./scheduler/scheduler.ts";
 
@@ -115,7 +115,7 @@ const Http = listeningLayer.pipe(
 		Authentication.layer,
 		SessionAuthentication.layer,
 		WebhookAuthentication.layer,
-		requestSpanNames,
+		requestTracing,
 	]),
 	Layer.provide(nodeServerLayer),
 );

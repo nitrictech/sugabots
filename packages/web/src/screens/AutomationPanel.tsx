@@ -112,7 +112,10 @@ export function AutomationPanel({
 	const pending = controls.pending || waitingForSave;
 	const active = standing.state === "enabled";
 	const mayToggle = !!automation && mayManage && (active || !problem);
-	const close = () => setDialog(undefined);
+	const close = () => {
+		actions.rotateSecret.reset();
+		setDialog(undefined);
+	};
 
 	async function control(work: () => Promise<unknown>) {
 		setControlFailure(undefined);

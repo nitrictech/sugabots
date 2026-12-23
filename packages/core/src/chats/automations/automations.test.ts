@@ -150,7 +150,6 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 				trigger: AutomationTriggerInput,
 			) => as("automations.updateTrigger")({ ...addressed, trigger }),
 			removeTrigger: as("automations.removeTrigger"),
-
 			rotateSecret: async (
 				addressed: AutomationAddress & { triggerId: string },
 				secret?: InputOf<"automations.rotateSecret">["secret"],
@@ -503,7 +502,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 	});
 
 	it("requires a valid Linear signature and a recent timestamp in the signed body", async () => {
-		const linearSecret = "lin_wh_9f2c1e5a7b3d4f60";
+		const linearSecret = "lin_wh_short";
 		const created = await automations.create(
 			{ projectId: ownProjectId },
 			{
@@ -512,6 +511,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 				triggers: [{ kind: "webhook", auth: { kind: "linear" }, secret: linearSecret }],
 			},
 		);
+		expect(JSON.stringify(created)).not.toContain(linearSecret);
 		const { triggerId } = firstTriggerOf(created).addressed;
 		const now = Date.now();
 		const signedDelivery = (webhookTimestamp?: number): Delivery => {
@@ -714,17 +714,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 		expect(await triggersOf(addressed)).toMatchObject([{ secretStatus: "none" }]);
 	});
 
-	it("takes a webhook source's secret however short, and a made-up one only when hard to guess", async () => {
-		const linear = await automations.create(
-			{ projectId: ownProjectId },
-			{
-				name: "Linear issues",
-				instructions: "Triage it.",
-				triggers: [{ kind: "webhook", auth: { kind: "linear" }, secret: "lin_wh_short" }],
-			},
-		);
-		expect(JSON.stringify(linear)).not.toContain("lin_wh_short");
-
+	it("refuses short secrets for generic webhooks on creation and rotation", async () => {
 		await expect(
 			automations.create(
 				{ projectId: ownProjectId },
@@ -882,12 +872,12 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 		await holding.release();
 	});
 
-	it("keeps a secret replaced while its webhook is being edited", async () => {
+	it("keeps a concurrent rotation and refuses a waiting delivery verified with the old secret", async () => {
 		const created = await automations.create(
 			{ projectId: ownProjectId },
 			{ name: "Alerts", instructions: "Handle input.", triggers: [{ kind: "webhook" }] },
 		);
-		const { addressed } = firstTriggerOf(created);
+		const { addressed, secret: previous } = firstTriggerOf(created);
 		// The new secret is written but not committed until the edit is waiting.
 		const admin = await signIn(memberId);
 		const rotation = holdTransaction(
@@ -901,8 +891,13 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 			kind: "webhook",
 			auth: { kind: "api_key", header: "X-Alert-Key" },
 		});
-		await waitUntilWaitingOnLocks(1);
+		const oldDelivery = webhooks.accept({
+			triggerId: addressed.triggerId,
+			delivery: bearerDelivery(previous ?? ""),
+		});
+		await waitUntilWaitingOnLocks(2);
 		await Promise.all([rotation.release(), edit]);
+		expect(await oldDelivery).toBeUndefined();
 
 		expect(
 			await webhooks.accept({

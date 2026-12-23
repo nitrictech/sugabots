@@ -3,13 +3,26 @@ import { Layer } from "effect";
 import { FindMyWay, HttpMiddleware, type HttpServerRequest } from "effect/http";
 import { HttpApi } from "effect/http-api";
 import { ServerApi } from "./api.ts";
+import { renamedPaths } from "./renamed-paths.ts";
+
+const previousRoutes = renamedPaths({});
 
 /**
  * Names each request's span by the route it matches, `GET /api/projects/:projectId`,
  * rather than Effect's `http.server GET`. The span is named before routing, so
  * the route is looked up here, from the same API definition the router serves.
  */
-export const requestSpanNames = Layer.succeed(HttpMiddleware.SpanNameGenerator, requestSpanName);
+export const requestTracing = Layer.merge(
+	Layer.succeed(HttpMiddleware.SpanNameGenerator, requestSpanName),
+	// Effect records User-Agent even with header capture off. A webhook can use it for its secret.
+	Layer.succeed(HttpMiddleware.TracerDisabledWhen, (request) => {
+		if (request.method !== "POST") return false;
+		const path =
+			routes.find(request.method, request.url)?.handler ??
+			previousRoutes.find(request.method, request.url)?.handler;
+		return path?.startsWith(`${API_BASE_PATH}/webhooks/triggers/`) ?? false;
+	}),
+);
 
 const AUTH_PATH = `${API_BASE_PATH}/auth/`;
 

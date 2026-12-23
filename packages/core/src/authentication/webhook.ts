@@ -2,7 +2,7 @@ export { WebhookRefused } from "@sugabots/contracts/errors/automations";
 export * as WebhookAuthentication from "./webhook.ts";
 
 import { WebhookRefused } from "@sugabots/contracts/errors/automations";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { Context, DateTime, Effect, Layer } from "effect";
 import {
 	type Delivery,
@@ -64,6 +64,7 @@ export const make = Effect.gen(function* () {
 			db
 				.select({
 					trigger: automationTrigger.id,
+					triggerVersion: sql<string>`${automationTrigger}.xmin::text`,
 					workspace: automation.workspaceId,
 					project: automation.projectId,
 					automation: automation.id,
@@ -110,6 +111,7 @@ export const make = Effect.gen(function* () {
 						source: {
 							kind: "trigger",
 							trigger: found.trigger,
+							triggerVersion: found.triggerVersion,
 							automation: found.automation,
 							project: found.project,
 						},

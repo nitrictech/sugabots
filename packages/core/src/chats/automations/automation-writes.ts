@@ -637,11 +637,10 @@ function prepareSecret(
 			const generated = generateSecret(auth.kind);
 			return { secretEncrypted: secrets.encrypt(generated), generated };
 		}
-		if (typeof input !== "string" && input.kind === "noAuthentication") {
+		if (typeof input === "object") {
 			return { secretEncrypted: null, generated: null };
 		}
-		if (typeof input !== "string" || !webhookSecretLongEnough(auth.kind, input))
-			return yield* new WebhookSecretTooShort();
+		if (!webhookSecretLongEnough(auth.kind, input)) return yield* new WebhookSecretTooShort();
 		return { secretEncrypted: secrets.encrypt(input), generated: null };
 	});
 }

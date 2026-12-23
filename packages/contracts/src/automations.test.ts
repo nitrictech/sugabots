@@ -14,11 +14,16 @@ describe("Automation contracts", () => {
 		"rejects a blank webhook secret (%j) on setup, edit and rotation",
 		(secret) => {
 			expect(
-				Schema.decodeUnknownResult(automationTriggerInputSchema)({ kind: "webhook", secret })._tag,
+				Schema.decodeUnknownResult(Schema.toCodecJson(automationTriggerInputSchema))({
+					kind: "webhook",
+					secret,
+				})._tag,
 			).toBe("Failure");
-			expect(Schema.decodeUnknownResult(automationSecretReplacementSchema)({ secret })._tag).toBe(
-				"Failure",
-			);
+			expect(
+				Schema.decodeUnknownResult(Schema.toCodecJson(automationSecretReplacementSchema))({
+					secret,
+				})._tag,
+			).toBe("Failure");
 		},
 	);
 

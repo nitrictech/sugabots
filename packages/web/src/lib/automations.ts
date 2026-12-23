@@ -3,6 +3,7 @@ import type {
 	AutomationListStatus,
 	AutomationTriggerInput,
 	AutomationUpdate,
+	AutomationWriteResult,
 	NewAutomation,
 	Run,
 	WebhookSecretInput,
@@ -117,7 +118,7 @@ function automationListQuery(projectId: string) {
 }
 
 /** One of an automation's triggers, through the project the automation belongs to. */
-export interface TriggerAddress {
+interface TriggerAddress {
 	projectId: string;
 	automationId: string;
 	triggerId: string;
@@ -134,13 +135,18 @@ export function useAutomationActions() {
 			queries.invalidateQueries({ queryKey: ["project-chats"] }),
 		]);
 	const { automations } = client.api;
+	// Show generated secrets immediately, even if a list refresh stalls.
+	const written = ({ secrets }: AutomationWriteResult) => {
+		const refreshed = refresh();
+		return secrets.length ? undefined : refreshed;
+	};
 
 	return {
 		create: useMutation({
 			mutationFn: ({ projectId, json }: { projectId: string; json: NewAutomation }) =>
 				Effect.runPromise(automations.create({ params: { projectId }, payload: json })),
 			gcTime: 0,
-			onSuccess: refresh,
+			onSuccess: written,
 		}),
 		update: useMutation({
 			mutationFn: ({
@@ -189,12 +195,11 @@ export function useAutomationActions() {
 					}),
 				),
 			gcTime: 0,
-			onSuccess: refresh,
+			onSuccess: written,
 		}),
 		updateTrigger: useMutation({
 			mutationFn: ({ json, ...params }: TriggerAddress & { json: AutomationTriggerInput }) =>
 				Effect.runPromise(automations.updateTrigger({ params, payload: { trigger: json } })),
-			gcTime: 0,
 			onSuccess: refresh,
 		}),
 		removeTrigger: useMutation({
@@ -208,7 +213,28 @@ export function useAutomationActions() {
 					automations.rotateSecret({ params, payload: secret === undefined ? {} : { secret } }),
 				),
 			gcTime: 0,
-			onSuccess: refresh,
+			onSuccess: (_, { projectId, automationId, triggerId, secret }) => {
+				const key = automationListQuery(projectId).queryKey;
+				const secretStatus = typeof secret === "object" ? ("none" as const) : ("set" as const);
+				// A failed refresh must not leave an unsigned webhook marked as protected.
+				queries.setQueryData(key, (rows) =>
+					rows?.map((row) => {
+						if (row.id !== automationId || !("triggers" in row)) return row;
+						return {
+							...row,
+							triggers: row.triggers.map((trigger) =>
+								trigger.id === triggerId && trigger.kind === "webhook"
+									? {
+											...trigger,
+											secretStatus,
+										}
+									: trigger,
+							),
+						};
+					}),
+				);
+				void refresh();
+			},
 		}),
 	};
 }

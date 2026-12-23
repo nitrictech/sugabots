@@ -540,7 +540,7 @@ export const Loading = meta.story({
 	},
 });
 
-/** A webhook: its address, its auth, and a blank field for a replacement secret. */
+/** A webhook: its address, its auth, and the status of its saved secret. */
 export const Webhook = meta.story({
 	render: () => <StoryApp path={feedPath(incidentIntake)} />,
 	play: async ({ canvas }) => {
@@ -553,28 +553,63 @@ export const Webhook = meta.story({
 			dialog.getByRole("combobox", { name: "Delivery ID: Every call runs" }),
 		).toBeInTheDocument();
 		await expect(dialog.getByLabelText("Header")).toHaveValue("X-Signature");
-		const secret = await dialog.findByLabelText("Signing secret");
-		await expect(secret).toHaveValue("");
-		await expect(secret).toHaveAttribute("type", "password");
+		await expect(dialog.queryByLabelText("Signing secret")).toBeNull();
 		await expect(dialog.getByText("Secret saved")).toBeVisible();
 	},
+});
+
+const unsigned = placed(4, "Incident intake", oncall, {
+	kind: "webhook",
+	secretStatus: "none",
+	auth: { kind: "bearer" },
 });
 
 /** Unsigned webhooks continue to work while an editor reviews authentication. */
 export const UnsignedWebhook = meta.story({
 	globals: PHONE,
 	beforeEach({ msw }) {
-		const unsigned = placed(4, "Incident intake", oncall, {
-			kind: "webhook",
-			secretStatus: "none",
-			auth: { kind: "bearer" },
-		});
 		msw.use(...automationsAnswer([unsigned]));
 	},
 	render: () => <StoryApp path={feedPath(incidentIntake)} />,
 	play: async ({ canvas }) => {
 		const dialog = within(await openFirstTrigger(canvas));
 		await expect(dialog.getByText(/Anyone with the address/)).toBeInTheDocument();
+	},
+});
+
+/** Enter saves a pasted secret on a previously unsigned webhook. */
+export const SetWebhookSecret = meta.story({
+	...UnsignedWebhook.input,
+	beforeEach({ msw }) {
+		const items = [unsigned];
+		msw.use(
+			...automationsAnswer(items),
+			http.post(
+				`${API}/projects/:projectId/automations/:automationId/triggers/:triggerId/secret`,
+				async ({ request }) => {
+					if (
+						((await request.json()) as { secret: string }).secret !==
+						"a-new-test-secret-for-deliveries"
+					)
+						return new HttpResponse(null, { status: 400 });
+					items[0] = placed(4, "Incident intake", oncall, {
+						kind: "webhook",
+						secretStatus: "set",
+						auth: { kind: "bearer" },
+					});
+					return HttpResponse.json({ secret: null });
+				},
+			),
+		);
+	},
+	play: async ({ canvas, userEvent }) => {
+		const dialog = within(await openFirstTrigger(canvas));
+		await userEvent.click(dialog.getByRole("button", { name: "Set secret" }));
+		await userEvent.type(
+			await screen.findByLabelText("Token"),
+			"a-new-test-secret-for-deliveries{Enter}",
+		);
+		await expect(await dialog.findByText("Secret saved")).toBeInTheDocument();
 	},
 });
 
@@ -588,7 +623,26 @@ export const LegacyBearerWebhook = meta.story({
 		const dialog = within(await openFirstTrigger(canvas));
 		await expect(dialog.getByRole("combobox", { name: "Auth: Bearer" })).toBeDisabled();
 		await expect(dialog.getByRole("combobox", { name: "Source: Generic" })).toBeDisabled();
-		await expect(dialog.getByRole("button", { name: "Generate secret" })).toBeEnabled();
+		await expect(dialog.getByRole("button", { name: "Replace secret" })).toBeEnabled();
+	},
+});
+
+/** A generated replacement is shown once alongside its address. */
+export const GeneratedSecret = meta.story({
+	beforeEach({ msw }) {
+		msw.use(
+			http.post(
+				`${API}/projects/:projectId/automations/:automationId/triggers/:triggerId/secret`,
+				() => HttpResponse.json({ secret: "whsec_example_generated_secret" }),
+			),
+		);
+	},
+	render: () => <StoryApp path={feedPath(incidentIntake)} />,
+	play: async ({ canvas, userEvent }) => {
+		const dialog = within(await openFirstTrigger(canvas));
+		await userEvent.click(dialog.getByRole("button", { name: "Replace secret" }));
+		await userEvent.click(await screen.findByRole("button", { name: "Generate secret" }));
+		await waitFor(() => expect(screen.getByText("whsec_example_generated_secret")).toBeVisible());
 	},
 });
 
@@ -640,7 +694,7 @@ export const DeliveryIdHeader = meta.story({
 	render: () => <StoryApp path={feedPath(incidentIntake)} />,
 	play: async ({ canvas, userEvent }) => {
 		const dialog = within(await openFirstTrigger(canvas));
-		await dialog.findByLabelText("Signing secret");
+		await dialog.findByText("Secret saved");
 		await userEvent.click(
 			dialog.getByRole("combobox", { name: "Delivery ID: Automatic detection" }),
 		);
@@ -658,7 +712,7 @@ export const DeliveryIdHeader = meta.story({
 		});
 		await userEvent.keyboard("{Escape}");
 		const updated = within(await openFirstTrigger(canvas));
-		await updated.findByLabelText("Signing secret");
+		await updated.findByText("Secret saved");
 		await waitFor(() =>
 			expect(updated.getByLabelText("Delivery ID header")).toHaveValue("X-Request-Id"),
 		);
@@ -676,7 +730,7 @@ export const DeliveryIdHeader = meta.story({
 		await waitFor(() => expect(automatic).toBeEnabled());
 		await userEvent.keyboard("{Escape}");
 		const reopened = within(await openFirstTrigger(canvas));
-		await reopened.findByLabelText("Signing secret");
+		await reopened.findByText("Secret saved");
 		await expect(
 			reopened.getByRole("combobox", { name: "Delivery ID: Automatic detection" }),
 		).toBeInTheDocument();
@@ -699,8 +753,10 @@ export const SlackWebhook = meta.story({
 			await dialog.findByRole("combobox", { name: "Source: Slack" }),
 		).toBeInTheDocument();
 		await expect(dialog.queryByLabelText("Header")).toBeNull();
-		const secret = await dialog.findByLabelText("Signing secret");
-		await expect(secret).toHaveValue("");
+		await userEvent.click(dialog.getByRole("button", { name: "Replace secret" }));
+		const form = within(await screen.findByRole("dialog", { name: "Replace secret" }));
+		await expect(form.getByLabelText("Signing secret")).toHaveValue("");
+		await expect(form.queryByRole("button", { name: "Generate secret" })).toBeNull();
 	},
 });
 
@@ -727,7 +783,8 @@ export const BasicWebhook = meta.story({
 	play: async ({ canvas }) => {
 		const dialog = within(await openFirstTrigger(canvas));
 		await expect(await dialog.findByLabelText("Username")).toHaveValue("sugabots");
-		await expect(dialog.getByText("Password")).toBeInTheDocument();
+		await userEvent.click(dialog.getByRole("button", { name: "Replace secret" }));
+		await expect(await screen.findByLabelText("Password")).toHaveValue("");
 	},
 });
 

@@ -140,8 +140,9 @@ You can't see it again, even if you manage the automation.
 
 <Careful title="Changing the secret">
 
-Anyone who can edit the automation can paste a replacement and choose **Save secret**
-or choose **Generate secret**. The old secret stops working immediately.
+Choose **Replace secret** and paste the new secret, then choose **Save secret**.
+For GitHub or a generic caller, you can also choose **Generate secret**.
+The old secret stops working immediately.
 Update the app that calls the address straight away.
 
 </Careful>
@@ -152,7 +153,9 @@ so it isn't taken as orders. The caller proves it holds the secret the way the
 webhook's **Source** and **Auth** say:
 
 - **GitHub**, **Stripe**, **Slack** or **Linear**: paste the signing secret the
-  source made, and add the address in the source, which signs each call itself.
+  source made. If you need the address first, save the webhook and register its
+  address with the source. Replace the generated secret with the signing
+  secret the source gives you before sending calls.
   Slack's address check is answered for you. Linear's signed timestamp must be
   within one minute of the server clock. Slack and Stripe allow five minutes.
 - **Generic**, for any other caller, with one **Auth**:

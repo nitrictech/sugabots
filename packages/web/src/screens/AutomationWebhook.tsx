@@ -44,6 +44,7 @@ import {
 	SettingsGroup,
 	SettingsSelectRow,
 } from "@/ui/patterns/settings-page.tsx";
+import { Alert } from "@/ui/primitives/alert.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
 import { Dialog } from "@/ui/primitives/dialog.tsx";
 import { FieldError } from "@/ui/primitives/field.tsx";
@@ -80,6 +81,10 @@ const AUTH_DEFAULTS: Record<WebhookGenericKind, WebhookAuth> = {
 
 function isSource(kind: WebhookAuthKind): kind is WebhookSource {
 	return (WEBHOOK_SOURCES as readonly string[]).includes(kind);
+}
+
+function suppliesSecret(auth: WebhookAuth) {
+	return auth.kind === "stripe" || auth.kind === "slack" || auth.kind === "linear";
 }
 
 function chooseWebhookSource(auth: WebhookAuth): WebhookSourceChoice {
@@ -185,7 +190,9 @@ export function NewWebhookGroups({
 						{draft.secret.trim() === "" && (
 							<SettingsControlRow label="Secret">
 								<Text size="sm" tone="muted">
-									Leave blank to generate a secret. Copy it when you save. It won’t be shown again.
+									{suppliesSecret(draft.auth)
+										? "If you need the address first, save now and replace the generated secret with the source’s signing secret before sending calls."
+										: "Leave blank to generate a secret. Copy it when you save. It won’t be shown again."}
 								</Text>
 							</SettingsControlRow>
 						)}
@@ -246,18 +253,25 @@ export function WebhookGroups({
 	const canManage = resourcePermissions(owner).manageAutomations;
 	const address = { projectId: automation.projectId, automationId: automation.id, triggerId };
 	const legacy = secretStatus === "legacy";
+	const [editing, setEditing] = useState(false);
 	const [draft, setDraft] = useState("");
+	const signed = secretStatus !== "none";
+	const action = signed ? "Replace secret" : "Set secret";
 
 	const pending = rotateSecret.isPending;
 	const value = draft.trim();
 	const error = secretError({ auth, secret: value });
+	function closeEditor() {
+		setEditing(false);
+		setDraft("");
+		rotateSecret.reset();
+	}
 	function replace(secret?: WebhookSecretInput) {
 		rotateSecret.mutate(
 			{ ...address, secret },
 			{
 				onSuccess: (result) => {
-					setDraft("");
-					rotateSecret.reset();
+					closeEditor();
 					if (result.secret) showSecrets([{ triggerId, secret: result.secret }]);
 				},
 			},
@@ -289,45 +303,84 @@ export function WebhookGroups({
 					onChangeDeliveryIdHeader={onChangeDeliveryIdHeader}
 				/>
 				{canManage && (
-					<>
-						<SecretField
-							auth={auth}
-							value={draft}
-							onChange={setDraft}
-							disabled={pending}
-							error={error ?? (rotateSecret.error ? failureMessage(rotateSecret.error) : undefined)}
-						/>
-						<SettingsControlRow
-							label={secretStatus === "none" ? "No authentication" : "Secret saved"}
-							stackOnPhone
-						>
-							<Stack gap={2} className="min-w-0 flex-1">
-								<Text size="sm" tone="muted">
-									{secretStatus === "none"
-										? "Set a secret to require authentication."
-										: "Replacing the secret stops the old one immediately. Update the caller with the new secret."}
-								</Text>
-								<Row wrap gap={2}>
-									<Button
-										type="button"
-										variant="secondary"
-										disabled={pending || !!error || savingDeliveryId}
-										onClick={() => replace(value || undefined)}
-									>
-										{value ? "Save secret" : "Generate secret"}
-									</Button>
-									{secretStatus !== "none" && (
-										<NoAuthentication
-											disabled={pending || savingDeliveryId}
-											onConfirm={() => replace({ kind: "noAuthentication" })}
-										/>
-									)}
-								</Row>
-							</Stack>
-						</SettingsControlRow>
-					</>
+					<SettingsControlRow label={signed ? "Secret saved" : "No authentication"} stackOnPhone>
+						<Row wrap gap={2}>
+							<Button
+								type="button"
+								variant="secondary"
+								disabled={pending || savingDeliveryId}
+								onClick={() => setEditing(true)}
+							>
+								{action}
+							</Button>
+							{signed && (
+								<NoAuthentication
+									disabled={pending || savingDeliveryId}
+									onConfirm={() => replace({ kind: "noAuthentication" })}
+								/>
+							)}
+						</Row>
+					</SettingsControlRow>
 				)}
 			</SettingsGroup>
+			{!editing && rotateSecret.error && (
+				<Alert variant="destructive">{failureMessage(rotateSecret.error)}</Alert>
+			)}
+			<Dialog
+				open={editing}
+				onOpenChange={(open) => {
+					if (!open && !pending) closeEditor();
+				}}
+			>
+				<DialogForm
+					onSubmit={(event) => {
+						event.preventDefault();
+						if (value && !pending && !error) replace(value);
+					}}
+				>
+					<DialogFormHeader title={action} />
+					<DialogFormBody>
+						{signed && (
+							<Text size="sm">
+								The old secret will stop working immediately. Update the service that calls this
+								webhook to use the new secret.
+							</Text>
+						)}
+						<SettingsGroup note={authNote(auth)}>
+							<SecretField
+								auth={auth}
+								value={draft}
+								onChange={(next) => {
+									if (rotateSecret.error) rotateSecret.reset();
+									setDraft(next);
+								}}
+								disabled={pending}
+								error={
+									error ?? (rotateSecret.error ? failureMessage(rotateSecret.error) : undefined)
+								}
+							/>
+						</SettingsGroup>
+					</DialogFormBody>
+					<DialogFormFooter
+						action="Save secret"
+						actionDisabled={pending || !!error || !value}
+						cancelDisabled={pending}
+						beside={
+							!suppliesSecret(auth) &&
+							!value && (
+								<Button
+									type="button"
+									variant="secondary"
+									disabled={pending}
+									onClick={() => replace()}
+								>
+									Generate secret
+								</Button>
+							)
+						}
+					/>
+				</DialogForm>
+			</Dialog>
 			<FilterGroup filter={filter} onChange={onChangeFilter} />
 		</>
 	);
@@ -655,7 +708,8 @@ export function useGeneratedSecrets() {
 				/>
 				<DialogFormBody>
 					<Text size="sm">
-						Update each caller with its secret now. You won’t be able to see it again.
+						You won’t see these values again. If the service supplies its own signing secret,
+						register the address and replace the generated secret before sending calls.
 					</Text>
 					{shown.secrets.map(({ triggerId, secret }) => (
 						<SettingsGroup key={triggerId}>

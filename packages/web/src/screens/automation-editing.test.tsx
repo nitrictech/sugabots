@@ -377,8 +377,8 @@ describe("a bot's automations", () => {
 		const panel = await showPanel(webhook.automation.name);
 		fireEvent.click(await within(panel).findByRole("button", { name: /^Webhook/ }));
 		await screen.findByText(new RegExp(`/webhooks/triggers/${webhook.automation.id}$`));
-		const secret = await screen.findByLabelText("Signing secret");
-		expect((secret as HTMLInputElement).value).toBe("");
+		await screen.findByText("Secret saved");
+		expect(screen.queryByDisplayValue("whsec_0123456789abcdefghijklmnop")).toBeNull();
 	});
 
 	it("makes a webhook with the secret its sender made, however short", async () => {
@@ -464,7 +464,7 @@ describe("a bot's automations", () => {
 		await openPanel(webhook);
 		await openTrigger(/^Webhook/);
 
-		await screen.findByLabelText("Signing secret");
+		await screen.findByText("Secret saved");
 		const auth = screen.getByRole("combobox", { name: "Auth: HMAC" });
 		auth.focus();
 		// The closed Select loads its options for typeahead on focus.
@@ -663,10 +663,15 @@ describe("a bot's automations", () => {
 		client.api.automations.rotateSecret.mockReturnValue(Effect.succeed({ secret: null }));
 		await openPanel(webhook);
 		await openTrigger(/^Webhook/);
+		fireEvent.click(screen.getByRole("button", { name: "Replace secret" }));
 		const field = await screen.findByLabelText("Token");
 		fireEvent.change(field, { target: { value: "   " } });
 		fireEvent.blur(field);
-		fireEvent.click(screen.getByRole("button", { name: "No authentication" }));
+		expect(
+			(screen.getByRole("button", { name: "Save secret" }) as HTMLButtonElement).disabled,
+		).toBe(true);
+		fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+		fireEvent.click(await screen.findByRole("button", { name: "No authentication" }));
 		const warning = within(
 			await screen.findByRole("dialog", { name: "Allow requests without authentication?" }),
 		);
@@ -674,7 +679,11 @@ describe("a bot's automations", () => {
 			/Anyone with the address can start runs, incur costs and use tools set to Allow/,
 		);
 		expect(client.api.automations.rotateSecret).not.toHaveBeenCalled();
+		client.api.automations.list.mockReturnValue(
+			Effect.fail(new InternalServerError({ message: userText`Refresh unavailable` })),
+		);
 		fireEvent.click(warning.getByRole("button", { name: "Use no authentication" }));
+		await screen.findByRole("button", { name: "Set secret" });
 		await waitFor(() =>
 			expect(client.api.automations.rotateSecret).toHaveBeenCalledWith({
 				params: onlyTrigger(webhook),
@@ -693,6 +702,7 @@ describe("a bot's automations", () => {
 		await openPanel(webhook);
 		await openTrigger(/^Webhook/);
 
+		fireEvent.click(screen.getByRole("button", { name: "Replace secret" }));
 		const key = await screen.findByLabelText("Key");
 		fireEvent.change(key, { target: { value: "sk_rt_short" } });
 		fireEvent.blur(key);
@@ -707,7 +717,7 @@ describe("a bot's automations", () => {
 				expect.objectContaining({ payload: { secret: "sk_rt_0123456789abcdef" } }),
 			),
 		);
-		await waitFor(() => expect((key as HTMLInputElement).value).toBe(""));
+		await waitFor(() => expect(screen.queryByLabelText("Key")).toBeNull());
 	});
 
 	it("duplicates an automation, paused and with a name of its own, then opens the copy", async () => {
@@ -926,6 +936,7 @@ describe("a bot's automations", () => {
 		expect((await within(panel).findByRole("alert")).textContent).toContain("Update unavailable");
 
 		await openTrigger(/^Webhook/);
+		fireEvent.click(screen.getByRole("button", { name: "Replace secret" }));
 		const token = await screen.findByLabelText("Token");
 		fireEvent.change(token, { target: { value: "rtb_0123456789abcdefghijklmnop" } });
 		expect(client.api.automations.rotateSecret).not.toHaveBeenCalled();

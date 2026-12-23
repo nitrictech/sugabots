@@ -158,6 +158,8 @@ const webhookSecretSchema = Schema.Union([
 	Schema.Struct({ kind: Schema.Literal("noAuthentication") }),
 ]);
 export type WebhookSecretInput = typeof webhookSecretSchema.Type;
+// The JSON codec for optional treats null as omission, which would rotate a secret on older clients.
+const secretInput = Schema.optionalKey(webhookSecretSchema);
 
 /**
  * Whether `secret` is long enough for a webhook checked by `kind`. A webhook source's
@@ -166,7 +168,7 @@ export type WebhookSecretInput = typeof webhookSecretSchema.Type;
  */
 export function webhookSecretLongEnough(kind: WebhookAuthKind, secret: string): boolean {
 	const madeBySource = (WEBHOOK_SOURCES as readonly string[]).includes(kind);
-	return secret.trim().length >= (madeBySource ? 1 : MIN_WEBHOOK_SECRET_CHARACTERS);
+	return madeBySource || secret.trim().length >= MIN_WEBHOOK_SECRET_CHARACTERS;
 }
 
 const minutesPastMidnightSchema = Schema.Int.check(
@@ -312,7 +314,7 @@ const webhookTriggerInputSchema = Schema.Struct({
 	auth: Schema.optional(webhookAuthSchema),
 	deliveryIdHeader: Schema.optional(webhookDeliveryIdHeaderInputSchema),
 	filter: Schema.optional(webhookFilterSchema),
-	secret: Schema.optionalKey(webhookSecretSchema),
+	secret: secretInput,
 	schedule: Schema.optional(Schema.Never),
 	timezone: Schema.optional(Schema.Never),
 });
@@ -572,7 +574,7 @@ export type AcceptedRun = typeof acceptedRunSchema.Type;
 export const automationSecretSchema = Schema.Struct({ secret: Schema.NullOr(Schema.String) });
 
 export const automationSecretReplacementSchema = Schema.Struct({
-	secret: Schema.optionalKey(webhookSecretSchema),
+	secret: secretInput,
 });
 
 /** What a webhook's caller is answered: the run it started, and whether an earlier delivery started it. */

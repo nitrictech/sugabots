@@ -98,15 +98,18 @@ export function useAutomationDirectory(
 			const feed = list.automations?.find((row) => row.automation.id === automationId)?.chat;
 			if (feed) await refreshFeed(feed.id);
 		},
-		duplicateAutomation: async (automation) => {
-			const names = list.automations?.map((row) => row.automation.name) ?? [];
-			const { automation: copy, secrets } = await create.mutateAsync({
-				projectId,
-				json: buildAutomationCopy(automation, names),
-			});
-			create.reset();
-			generated.show(secrets, () => void openCopy(copy.id));
-		},
+		duplicateAutomation:
+			create.isPending || generated.dialog
+				? undefined
+				: async (automation) => {
+						const names = list.automations?.map((row) => row.automation.name) ?? [];
+						const { automation: copy, secrets } = await create.mutateAsync({
+							projectId,
+							json: buildAutomationCopy(automation, names),
+						});
+						create.reset();
+						generated.show(secrets, () => void openCopy(copy.id));
+					},
 		deleteAutomation: (automationId) => remove.mutateAsync({ projectId, automationId }),
 	};
 }

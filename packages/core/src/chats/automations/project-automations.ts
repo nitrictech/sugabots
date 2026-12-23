@@ -392,8 +392,7 @@ export const make = Effect.gen(function* () {
 		projectRuns: ({ reach }, page) =>
 			operation("projectRuns", projectRunsPage(reach.workspace, reach.project.value, page)),
 
-		acceptWebhook: (calls, delivery) =>
-			operation("acceptWebhook", acceptWebhook(calls.trigger.value, delivery)),
+		acceptWebhook: (calls, delivery) => operation("acceptWebhook", acceptWebhook(calls, delivery)),
 	});
 });
 
