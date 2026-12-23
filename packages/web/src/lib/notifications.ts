@@ -219,13 +219,15 @@ export function useNotificationsInThisBrowser() {
 				const parsed = Schema.decodeUnknownResult(userUpdateEventSchema)(event);
 				if (parsed._tag === "Failure") continue;
 				const update = parsed.success;
-				// Approvals are the only list this stream keeps current. A reset can
-				// skip old browser notifications, and tabs renew their presence reports.
-				if (
-					update.type === "approvals.changed" ||
-					update.type === "ready" ||
-					update.type === "reset"
-				) {
+				if (update.type === "ready" || update.type === "reset") {
+					// Another device may have changed these lists before the stream opened.
+					void refreshEveryWorkspaceApprovals(queries);
+					void queries.invalidateQueries({ queryKey: ["projects"] });
+					void queries.invalidateQueries({ queryKey: ["bots"] });
+				} else if (update.type === "pins.changed") {
+					const list = update.kind === "project" ? "projects" : "bots";
+					void queries.invalidateQueries({ queryKey: [list, update.workspaceId] });
+				} else if (update.type === "approvals.changed") {
 					void refreshEveryWorkspaceApprovals(queries);
 				} else if (update.type === "presence") {
 					rememberLooking(looking, update, Date.now());
@@ -240,8 +242,6 @@ export function useNotificationsInThisBrowser() {
 					showFromThisTab(update, (path) => router.history.push(path));
 				}
 			}
-			// A stream that ends or fails only costs the notifications it would have
-			// carried, unless it ended with the member's session, which is asked about again.
 		})().catch((refusal) => {
 			if (isApiFailure(refusal) && refusal._tag === "Unauthorized") {
 				void refreshSession().catch(() => {});

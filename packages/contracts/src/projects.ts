@@ -158,6 +158,8 @@ export const projectSchema = Schema.Struct({
 	leadBotId: Schema.NullOr(uuidSchema),
 	/** Whether the member asking is in it, rather than seeing it in the directory. */
 	isMember: Schema.Boolean,
+	/** Position among the requesting member's pinned projects and bots, when pinned. */
+	pinPosition: Schema.optionalKey(Schema.Int),
 	/**
 	 * How many members are in it, as its members list counts them. Given in the
 	 * workspace's list of projects, for a project whose members the member may list.

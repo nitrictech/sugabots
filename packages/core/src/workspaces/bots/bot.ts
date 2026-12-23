@@ -60,9 +60,11 @@ export function botAddressFor(memberId: string): SQL<string> {
 	end`;
 }
 
-/** SQL for whether the member `memberId` pinned the bot `botId` names, to select beside it for {@link toBot}. */
-export function pinnedBy(botId: SQLWrapper, memberId: string): SQL<boolean> {
-	return sql<boolean>`exists (select 1 from ${pinnedBot} where ${pinnedBot.botId} = ${botId} and ${pinnedBot.memberId} = ${memberId})`;
+/** The requesting member's position for this bot, or null when unpinned. */
+export function pinPositionOf(botId: SQLWrapper, memberId: string): SQL<number | null> {
+	return sql<
+		number | null
+	>`(select ${pinnedBot.pinPosition} from ${pinnedBot} where ${pinnedBot.botId} = ${botId} and ${pinnedBot.memberId} = ${memberId})`;
 }
 
 /**
@@ -90,7 +92,7 @@ export function toBot(
 		/** {@link botAddressFor} the viewer. */
 		address: string;
 	},
-	viewer: { actor: Actor; pinned: boolean },
+	viewer: { actor: Actor; pinPosition: number | null },
 ): Bot {
 	const permissions = botPermissionsShown(viewer.actor, row);
 	const identity = {
@@ -106,7 +108,8 @@ export function toBot(
 		visibility: row.visibility,
 		assistant: row.assistantOf !== null,
 		...(row.deleted && { deleted: true }),
-		pinned: viewer.pinned,
+		pinned: viewer.pinPosition !== null,
+		...(viewer.pinPosition !== null && { pinPosition: viewer.pinPosition }),
 		defaultProjectId: row.defaultProjectId,
 		permissions,
 	};

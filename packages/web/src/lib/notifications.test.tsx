@@ -100,6 +100,23 @@ it("refreshes the approvals list on the member’s own stream", async () => {
 	);
 });
 
+it.each(["project", "bot"] as const)(
+	"refreshes %s pins from another device in the affected workspace",
+	async (kind) => {
+		const queries = createQueryClient();
+		const workspaceId = crypto.randomUUID();
+		const list = kind === "project" ? "projects" : "bots";
+		const current = [list, workspaceId];
+		const other = [list, crypto.randomUUID()];
+		queries.setQueryData(current, []);
+		queries.setQueryData(other, []);
+		userStream(streamEvent("pins.changed", { workspaceId, kind }));
+		renderHook(useNotificationsInThisBrowser, { wrapper: inApp(queries) });
+		await waitFor(() => expect(queries.getQueryState(current)?.isInvalidated).toBe(true));
+		expect(queries.getQueryState(other)?.isInvalidated).toBe(false);
+	},
+);
+
 it("asks about the member's session again when their own stream ends with it", async () => {
 	const refresh = vi.fn(async () => {});
 	client.events.me.mockReturnValue({

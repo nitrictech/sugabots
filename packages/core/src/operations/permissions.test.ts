@@ -431,6 +431,14 @@ const rows: {
 		input: () => ({}),
 		outcomes: allowing(everyone("ResourceHidden"), IN_MEMBER_BOUNDS),
 	},
+	"workspaces.movePin": {
+		input: ({ a }) => ({
+			workspace: a.workspace,
+			pin: { kind: "project", id: a.project },
+			before: null,
+		}),
+		outcomes: ownInA,
+	},
 	"workspaces.search": {
 		input: ({ a }) => ({ workspace: a.workspace, query: "chat" }),
 		outcomes: readsA,
@@ -869,6 +877,10 @@ const rows: {
 			return { projectId: a.project, botId };
 		},
 		outcomes: managesJInMemberBounds,
+	},
+	"projects.setPinned": {
+		input: ({ a }) => ({ projectId: a.project, pinned: true }),
+		outcomes: memberInJ,
 	},
 	"projects.leave": {
 		input: freshProject,

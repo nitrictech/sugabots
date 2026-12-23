@@ -23,7 +23,7 @@ import {
 	defaultProjectIdOf,
 	memberFacingBotRow,
 	personalProjectIdOf,
-	pinnedBy,
+	pinPositionOf,
 	toBot,
 } from "./bot.ts";
 import { SYSTEM_BOTS } from "./system-bots.ts";
@@ -104,7 +104,7 @@ const shownColumns = (actor: Actor) => {
 		defaultProjectId,
 		manages: isBotManager(bot.id, actor.memberId),
 		hasMember: sql<boolean>`case when ${bot.visibility} = 'private' then ${isBotMember(bot.id, actor.memberId)} else false end`,
-		pinned: pinnedBy(bot.id, actor.memberId),
+		pinPosition: pinPositionOf(bot.id, actor.memberId),
 
 		computerGranted: sql<boolean>`exists (select 1 from ${projectBot} as access where access.project_id=${defaultProjectId} and access.bot_id=${outerColumn(bot.id)} and access.computer_granted)`,
 		createdBy: creatorOf(bot),
@@ -118,7 +118,7 @@ function shownTo(
 		computerGranted: boolean;
 		manages: boolean;
 		hasMember: boolean;
-		pinned: boolean;
+		pinPosition: number | null;
 		defaultProjectId: string | null;
 		createdBy: NamedMember | null;
 		address: string;
@@ -138,7 +138,7 @@ function shownTo(
 				createdBy: row.createdBy,
 				address: row.address,
 			},
-			{ actor, pinned: row.pinned },
+			{ actor, pinPosition: row.pinPosition },
 		)
 	);
 }

@@ -193,6 +193,8 @@ export const botSchema = Schema.Struct({
 	deleted: Schema.optional(Schema.Boolean),
 	/** Whether the member asking pinned it to their sidebar. */
 	pinned: Schema.Boolean,
+	/** Position among the requesting member's pinned projects and bots, when pinned. */
+	pinPosition: Schema.optionalKey(Schema.Int),
 	/** This member's personal project with the bot, once opened. */
 	defaultProjectId: Schema.NullOr(uuidSchema),
 	permissions: botPermissionsSchema,

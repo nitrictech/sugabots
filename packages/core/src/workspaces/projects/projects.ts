@@ -28,7 +28,7 @@ import { Context, Effect, Layer } from "effect";
 import type { Actor } from "../../authorization/permissions.ts";
 import { type FenceRefusal, holdTurnOf, recordTurnProjectGrant } from "../../chats/turns/turns.ts";
 import { ProjectComputers } from "../../computers/project-computers.ts";
-import { serviceOperations, Transaction } from "../../database/database.ts";
+import { serviceOperations, Transaction, transaction } from "../../database/database.ts";
 import { EventOutbox } from "../../database/events/outbox.ts";
 import type { Approved } from "../../proofs/approved.ts";
 import type { CanJoinProject } from "../../proofs/can-join-project.ts";
@@ -44,11 +44,14 @@ import type {
 import type { Named } from "../../proofs/proof.ts";
 import type { ReachesBot } from "../../proofs/reaches-bot.ts";
 import type { ReachesProject } from "../../proofs/reaches-project.ts";
+import type { SignedInUser } from "../../proofs/signed-in-user.ts";
 import type { HoldsWorkspaceLock } from "../../proofs/workspace-lock.ts";
 import type { CanCreateProjects, CanReadWorkspace } from "../../proofs/workspace-permissions.ts";
+import { pinsChanged } from "../../streams/pins-changed.ts";
 import { reachChanged, reachNarrowed } from "../../streams/reach-changes.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { projectBots } from "../bots/bot-reads.ts";
+import { lockMemberPins } from "../pins.ts";
 import { newProjectSlug, projectSeenAs } from "./project.ts";
 import {
 	membersReachingProjectNamed,
@@ -73,6 +76,12 @@ import { ProjectStore } from "./project-store.ts";
 export interface Interface {
 	/** The projects of the workspace its reader is in, and the public ones they could join, by name. */
 	readonly list: <P, W>(canRead: CanReadWorkspace<P, W>) => Effect.Effect<Project[]>;
+	/** Changes only the signed-in member's shortcut for a project they belong to. */
+	readonly setPinned: <P, J>(
+		member: SignedInUser<P>,
+		reach: ReachesProject<P, J>,
+		pinned: boolean,
+	) => Effect.Effect<void, ResourceHidden>;
 	/** Creates the approved project with its optional first bot. */
 	readonly create: <P, W, X>(
 		lock: HoldsWorkspaceLock<P, W>,
@@ -196,6 +205,18 @@ export const make = Effect.gen(function* () {
 			operation(
 				"list",
 				projectsListedTo(canRead.inWorkspace.workspace.value, canRead.actor.memberId),
+			),
+
+		setPinned: (member, reach, pinned) =>
+			operation(
+				"setPinned",
+				transaction(
+					Effect.gen(function* () {
+						const pins = yield* lockMemberPins(reach.workspace, member.userId);
+						yield* pins.setProject(reach.project.value, pinned);
+						yield* outbox.publish([pinsChanged(member.userId, reach.workspace, "project")]);
+					}),
+				),
 			),
 
 		create: (lock, canCreate, approved) =>

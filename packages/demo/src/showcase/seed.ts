@@ -42,6 +42,7 @@ import { processLayer } from "@sugabots/core/tiers";
 import { BotStore } from "@sugabots/core/workspaces/bots/bot-store";
 import { StarterBots } from "@sugabots/core/workspaces/bots/starter-bots";
 import { Membership } from "@sugabots/core/workspaces/membership/membership";
+import { lockMemberPins } from "@sugabots/core/workspaces/pins";
 import { defaultProjectOf } from "@sugabots/core/workspaces/projects/project-reads";
 import { ProjectStore } from "@sugabots/core/workspaces/projects/project-store";
 import { WorkspaceSetup } from "@sugabots/core/workspaces/workspace-setup/workspace-setup";
@@ -1364,7 +1365,6 @@ const placeBots = (input: {
 }) =>
 	Effect.gen(function* () {
 		const projects = yield* ProjectStore.Service;
-		const bots = yield* BotStore.Service;
 		for (const bot of BOTS) {
 			const botId = input.botIds.get(bot.name);
 			if (bot.project === "personal" || !botId) continue;
@@ -1379,12 +1379,12 @@ const placeBots = (input: {
 			yield* Effect.forEach(
 				PROJECTS[bot.project].members,
 				(member) =>
-					bots.setPinned({
-						workspaceId: input.workspaceId,
-						memberId: input.members[member],
-						botId,
-						pinned: true,
-					}),
+					transaction(
+						Effect.gen(function* () {
+							const pins = yield* lockMemberPins(input.workspaceId, input.members[member]);
+							yield* pins.setBot(botId, true);
+						}),
+					).pipe(Effect.orDie),
 				{ discard: true },
 			);
 		}

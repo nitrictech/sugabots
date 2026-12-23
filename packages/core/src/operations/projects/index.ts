@@ -18,10 +18,12 @@ import { listMembersReaching } from "./list-members-reaching.ts";
 import { remove } from "./remove.ts";
 import { removeBot } from "./remove-bot.ts";
 import { removeMember } from "./remove-member.ts";
+import { setPinned } from "./set-pinned.ts";
 import { update } from "./update.ts";
 
 export const projectsOperations = {
 	"projects.list": list,
+	"projects.setPinned": setPinned,
 	"projects.create": create,
 	"projects.update": update,
 	"projects.remove": remove,

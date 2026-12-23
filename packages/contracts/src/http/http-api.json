@@ -2316,6 +2316,24 @@
 				"ResourceHidden": 404
 			}
 		},
+		"projects.setPinned": {
+			"route": "PUT /projects/:projectId/pin",
+			"answers": [
+				204
+			],
+			"params": {
+				"projectId": "uuid"
+			},
+			"query": {},
+			"body": {
+				"pinned": "boolean"
+			},
+			"errors": {
+				"ActionForbidden": 403,
+				"BotCannotReach": 403,
+				"ResourceHidden": 404
+			}
+		},
 		"projects.update": {
 			"route": "PATCH /projects/:projectId",
 			"answers": [
@@ -2749,6 +2767,24 @@
 			},
 			"query": {},
 			"body": {},
+			"errors": {
+				"ActionForbidden": 403,
+				"ResourceHidden": 404
+			}
+		},
+		"workspaces.movePin": {
+			"route": "POST /workspaces/:workspace/pins/move",
+			"answers": [
+				204
+			],
+			"params": {
+				"workspace": "string"
+			},
+			"query": {},
+			"body": {
+				"pin": "{ kind: \"project\" | \"bot\"; id: uuid }",
+				"before": "{ kind: \"project\" | \"bot\"; id: uuid } | null"
+			},
 			"errors": {
 				"ActionForbidden": 403,
 				"ResourceHidden": 404

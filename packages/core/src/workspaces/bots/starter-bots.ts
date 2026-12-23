@@ -1,12 +1,13 @@
 export * as StarterBots from "./starter-bots.ts";
 
-import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
+import type { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { and, eq } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 import { query, serviceOperations, transaction } from "../../database/database.ts";
-import { bot, membership } from "../../database/schema.ts";
+import { bot } from "../../database/schema.ts";
 import { ModelProviderStore } from "../../providers/model-providers/model-provider-store.ts";
 import { processLayer, Tier } from "../../tiers.ts";
+import { lockMemberPins } from "../pins.ts";
 import type { MemberFacingBotRow } from "./bot.ts";
 import { BotStore } from "./bot-store.ts";
 import { STARTER_BOT_INSTRUCTIONS } from "./starter-bot-instructions.ts";
@@ -51,7 +52,7 @@ export const make = Effect.gen(function* () {
 				"give",
 				transaction(
 					Effect.gen(function* () {
-						yield* lockMembership(workspaceId, memberId);
+						yield* lockMemberPins(workspaceId, memberId);
 						if (yield* hasPersonalBot(workspaceId, memberId)) return undefined;
 						if (!(yield* modelProviders.isEnabled(workspaceId, model))) {
 							return yield* new ModelProviderStore.ModelNotEnabled({ model });
@@ -83,30 +84,6 @@ export const layer = layerNoDeps.pipe(Layer.provide([BotStore.layer, ModelProvid
 
 /** A starter bot's name, which its handle is made from as any personal bot's is. */
 const STARTER_BOT_NAME = "Assistant";
-
-/**
- * Locks `memberId`'s membership row, as a departure locks it, so a member
- * leaving is never given one. A member no longer in the workspace, their
- * departure committed while this waited included, is refused as anyone
- * outside it is.
- */
-const lockMembership = (workspaceId: string, memberId: string) =>
-	Effect.gen(function* () {
-		const [found] = yield* query((db) =>
-			db
-				.select({ memberId: membership.userId })
-				.from(membership)
-				.where(
-					and(
-						eq(membership.workspaceId, workspaceId),
-						eq(membership.userId, memberId),
-						eq(membership.leaving, false),
-					),
-				)
-				.for("no key update"),
-		);
-		if (!found) return yield* new ResourceHidden({ resource: "workspace" });
-	});
 
 /** Whether `memberId` has a personal bot in the workspace. */
 const hasPersonalBot = (workspaceId: string, memberId: string) =>

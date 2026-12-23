@@ -150,6 +150,7 @@ export const projectsListedTo = (workspaceId: string, memberId: string) =>
 					project,
 					role: membership.role,
 					projectRole: projectMember.role,
+					pinPosition: projectMember.pinPosition,
 					soleManager: isSoleProjectManager(),
 				})
 				.from(project)
@@ -168,9 +169,10 @@ export const projectsListedTo = (workspaceId: string, memberId: string) =>
 				)
 				.orderBy(asc(project.name)),
 		);
-		const listed = rows.map(({ project, role, projectRole, soleManager }) =>
-			projectSeenAs(project, { actor: actorOf(memberId, role), projectRole }, soleManager),
-		);
+		const listed = rows.map(({ project, role, projectRole, pinPosition, soleManager }) => ({
+			...projectSeenAs(project, { actor: actorOf(memberId, role), projectRole }, soleManager),
+			...(pinPosition !== null && { pinPosition }),
+		}));
 		const headcountOf = yield* projectHeadcounts(
 			listed
 				.filter((project) => project.permissions.resources.readHistory)

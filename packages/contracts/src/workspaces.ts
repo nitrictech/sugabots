@@ -1,5 +1,37 @@
 import { Schema } from "effect";
-import { uuidOrStringSchema } from "./uuid.ts";
+import { uuidOrStringSchema, uuidSchema } from "./uuid.ts";
+
+/** A project and a bot can have the same id. Their pins share a single order. */
+export const workspacePinSchema = Schema.Struct({
+	kind: Schema.Literals(["project", "bot"]),
+	id: uuidSchema,
+});
+export type WorkspacePin = typeof workspacePinSchema.Type;
+
+/**
+ * Move one existing pin in a list sorted by position. A null destination means
+ * the end. Ignore stale moves when another session already removed either pin.
+ * Returns whether the list changed.
+ */
+export function movePinBefore<T>(
+	items: T[],
+	pin: WorkspacePin,
+	before: WorkspacePin | null,
+	pinOf: (item: T) => WorkspacePin,
+): boolean {
+	const indexOf = (target: WorkspacePin) =>
+		items.findIndex((item) => {
+			const current = pinOf(item);
+			return current.kind === target.kind && current.id === target.id;
+		});
+	const from = indexOf(pin);
+	const gap = before ? indexOf(before) : items.length;
+	const moved = items[from];
+	if (moved === undefined || gap < 0 || from === gap || from + 1 === gap) return false;
+	items.splice(from, 1);
+	items.splice(from < gap ? gap - 1 : gap, 0, moved);
+	return true;
+}
 
 // Memberships and invitations already store the Member role as "editor".
 const memberRole = Schema.Literal("member").transform("editor");

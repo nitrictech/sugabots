@@ -178,6 +178,11 @@ const eventPayloadSchemas = {
 	/** Something to tell the member about, which their open tabs show. */
 	notification: notificationContentSchema,
 	"approvals.changed": Schema.Struct({ toolCallId: uuidSchema }),
+	/** A member changed their own sidebar on another tab or device. */
+	"pins.changed": Schema.Struct({
+		workspaceId: uuidSchema,
+		kind: Schema.Literals(["project", "bot"]),
+	}),
 	/** One of the user's tabs says what it is looking at, so their other tabs hold back notifications about it. */
 	presence: presenceSchema,
 	/**
@@ -237,6 +242,7 @@ const durableEventTypeSchema = Schema.Literals([
 	"session.ended",
 	"notification",
 	"approvals.changed",
+	"pins.changed",
 ] satisfies KnownEventType[]);
 
 export type DurableEventType = typeof durableEventTypeSchema.Type;
@@ -358,6 +364,7 @@ export const workspaceUpdateEventSchema = Schema.Union([
 export const userUpdateEventSchema = Schema.Union([
 	withEnvelope("notification", P.notification),
 	withEnvelope("approvals.changed", P["approvals.changed"]),
+	withEnvelope("pins.changed", P["pins.changed"]),
 	withEnvelope("presence", P.presence),
 	withEnvelope("ready", P.ready.schema),
 	withEnvelope("reset", P.reset.schema),

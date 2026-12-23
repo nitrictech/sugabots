@@ -16,6 +16,7 @@ import {
 	type WorkspaceAccess,
 	type WorkspaceDetails,
 	type WorkspaceInvitation,
+	type WorkspacePin,
 	type WorkspaceRole,
 	workspaceStream,
 } from "@sugabots/contracts";
@@ -79,10 +80,12 @@ import { ModelProviderStore } from "../../providers/model-providers/model-provid
 import { SearchProviderStore } from "../../providers/search-providers/search-provider-store.ts";
 import { ServerSettings } from "../../server-settings/server-settings.ts";
 import { invitationPath } from "../../server-settings/web-app-paths.ts";
+import { pinsChanged } from "../../streams/pins-changed.ts";
 import { reachChanged } from "../../streams/reach-changes.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { BotStore } from "../bots/bot-store.ts";
 import { StarterBots } from "../bots/starter-bots.ts";
+import { lockMemberPins } from "../pins.ts";
 import { ProjectStore } from "../projects/project-store.ts";
 import { assignReplacements, requiredReplacements } from "./manager-replacements.ts";
 import { assistantProjectsFor, membershipOf } from "./member-reads.ts";
@@ -121,6 +124,13 @@ export interface Interface {
 		member: SignedInUser<P>,
 		canRead: CanReadWorkspace<P, W>,
 	) => Effect.Effect<WorkspaceAccess>;
+	/** Move an existing pin in the signed-in member's workspace sidebar. */
+	readonly movePin: <P, W>(
+		member: SignedInUser<P>,
+		canRead: CanReadWorkspace<P, W>,
+		pin: WorkspacePin,
+		before: WorkspacePin | null,
+	) => Effect.Effect<void, ResourceHidden>;
 	readonly memberships: <P, W>(
 		member: SignedInUser<P>,
 		canRead: CanReadWorkspace<P, W>,
@@ -461,6 +471,22 @@ export const make = Effect.gen(function* () {
 					role: canRead.actor.workspaceRole,
 					permissions: workspacePermissionsShown(canRead.actor),
 				}),
+			),
+
+		movePin: (member, canRead, pin, before) =>
+			operation(
+				"movePin",
+				transaction(
+					Effect.gen(function* () {
+						const workspaceId = canRead.inWorkspace.workspace.value;
+						const pins = yield* lockMemberPins(workspaceId, member.userId);
+						if (!(yield* pins.move(pin, before))) return;
+						yield* outbox.publish([
+							pinsChanged(member.userId, workspaceId, "project"),
+							pinsChanged(member.userId, workspaceId, "bot"),
+						]);
+					}),
+				),
 			),
 
 		memberships: (_member, canRead) =>

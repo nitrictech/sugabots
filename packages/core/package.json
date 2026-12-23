@@ -79,6 +79,7 @@
 		"./workspaces/bots/interview-prompt": "./src/workspaces/bots/interview-prompt.ts",
 		"./workspaces/bots/starter-bots": "./src/workspaces/bots/starter-bots.ts",
 		"./workspaces/membership/membership": "./src/workspaces/membership/membership.ts",
+		"./workspaces/pins": "./src/workspaces/pins.ts",
 		"./workspaces/projects/project-reads": "./src/workspaces/projects/project-reads.ts",
 		"./workspaces/projects/project-store": "./src/workspaces/projects/project-store.ts",
 		"./workspaces/sql": "./src/workspaces/sql.ts",
