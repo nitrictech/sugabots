@@ -33,6 +33,9 @@ const source: RegistrySource = {
 			}),
 		},
 	},
+	google: {
+		models: { "gemini-2.5-flash": entry({ cost: { input: 0.3, output: 2.5 } }) },
+	},
 	"some-gateway": {
 		api: "https://gateway.example/v1",
 		models: {
@@ -107,6 +110,18 @@ describe("registryFrom", () => {
 		expect(registry.cost("gpt-4o", openai)).toEqual({ input: 2.5, output: 10 });
 		expect(registry.cost("gpt-4o", custom("https://unknown.example/v1"))).toBeUndefined();
 		expect(registry.cost("openai/gpt-4o", custom("https://openrouter.ai/api/v1"))).toBeUndefined();
+	});
+
+	it("prices a discovered Gemini model like its bare id", () => {
+		const gemini: ProviderIdentity = {
+			builtIn: "gemini",
+			baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
+			apiFormat: "openai",
+		};
+		expect(registry.cost("models/gemini-2.5-flash", gemini)).toEqual(
+			registry.cost("gemini-2.5-flash", gemini),
+		);
+		expect(registry.cost("models/gemini-2.5-flash", gemini)).toBeDefined();
 	});
 
 	it("believes the provider over models.dev wherever the provider spoke", () => {
