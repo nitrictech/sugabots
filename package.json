@@ -43,6 +43,7 @@
 		"build:app": "bun run --cwd packages/web build && bun run build:workers",
 		"check:cloudflare": "node scripts/check-cloudflare.mjs",
 		"test:workerd": "node scripts/test-workerd.mjs",
+		"test:load": "node scripts/load.mjs",
 		"measure:workerd": "node scripts/measure-workerd.mjs"
 	},
 	"devDependencies": {
