@@ -7,10 +7,7 @@ import {
 } from "@sugabots/contracts";
 import { Audience } from "@sugabots/core/database/events/audience";
 import type { EventOutbox } from "@sugabots/core/database/events/outbox";
-import { processLayer } from "@sugabots/core/tiers";
-import { Clock, Effect, Layer } from "effect";
-import { Cookies } from "effect/http";
-import { Authentication } from "../auth/authentication.ts";
+import { Clock, Effect } from "effect";
 import { admissionHeader } from "./protocol.ts";
 
 type Preferences = {
@@ -41,29 +38,6 @@ export function admissionOf(headers: Headers): Admission | undefined {
 	const admission = headers.get(admissionHeader);
 	return admission ? JSON.parse(decodeURIComponent(admission)) : undefined;
 }
-
-/** A workspace has no account credentials or session tokens. The directory
- * verified the user before the gateway invoked this private object.
- */
-export const workspaceAuthentication = Layer.succeed(
-	Authentication.Service,
-	Authentication.Service.of({
-		handler: () => Effect.succeed(new Response(null, { status: 404 })),
-		identify: (headers) =>
-			Effect.sync(() => {
-				const identity = admissionOf(headers);
-				if (!identity) return undefined;
-				const { id, name, email, image } = identity.profile.user;
-				return {
-					user: { id, name, email, image },
-					session: identity.session,
-					refreshedCookies: Cookies.empty,
-				};
-			}),
-		refreshedCookies: () => Effect.succeed(Cookies.empty),
-		user: () => Effect.succeed(undefined),
-	}),
-).pipe(processLayer);
 
 /** The version covers both profile fields and notification preferences.
  * It is independent of the wall clock and advances inside the source write.

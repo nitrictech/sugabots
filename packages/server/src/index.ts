@@ -32,7 +32,6 @@ import { HttpServer } from "effect/http";
 import { Authentication } from "./auth/authentication.ts";
 import { requestTracing } from "./http/tracing.ts";
 import { observabilityLayer } from "./observability.ts";
-import { workspaceAuthentication } from "./partition/identity.ts";
 import { Scheduler } from "./scheduler/scheduler.ts";
 
 export interface Placement {
@@ -111,7 +110,7 @@ export function services({
 		Scheduler.layer,
 		ProjectComputers.layer,
 		UnsentAttachments.layer,
-		workspaceId ? workspaceAuthentication : Authentication.layer,
+		workspaceId ? Authentication.workspaceLayer : Authentication.layer,
 		workspaceId ? SessionAuthentication.directoryLayer : SessionAuthentication.layer,
 		Membership.provisioningLayer,
 		WebhookAuthentication.layer,

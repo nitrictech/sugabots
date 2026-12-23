@@ -23,6 +23,7 @@ import { APIError } from "better-auth/api";
 import { drizzle } from "drizzle-orm/durable-sqlite";
 import { Config, Context, Effect, ErrorReporter, Layer, Option, Redacted, Schema } from "effect";
 import { Cookies } from "effect/http";
+import { admissionOf } from "../partition/identity.ts";
 import { clientAddressHeader } from "../partition/protocol.ts";
 
 /**
@@ -260,6 +261,29 @@ export const make = Effect.gen(function* () {
 });
 
 export const layer = processLayer(Layer.effect(Service, make));
+
+/** A workspace has no account credentials or session tokens. The directory
+ * verified the user before the gateway invoked this private object.
+ */
+export const workspaceLayer = Layer.succeed(
+	Service,
+	Service.of({
+		handler: () => Effect.succeed(new Response(null, { status: 404 })),
+		identify: (headers) =>
+			Effect.sync(() => {
+				const identity = admissionOf(headers);
+				if (!identity) return undefined;
+				const { id, name, email, image } = identity.profile.user;
+				return {
+					user: { id, name, email, image },
+					session: identity.session,
+					refreshedCookies: Cookies.empty,
+				};
+			}),
+		refreshedCookies: () => Effect.succeed(Cookies.empty),
+		user: () => Effect.succeed(undefined),
+	}),
+).pipe(processLayer);
 
 /** The server user as the API returns it. */
 function currentUserOf(user: {
