@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { eventually } from "./standalone.mjs";
 
 /** Read the same SSE frames as the app, including the id only durable events carry. */
-export async function follow(client, path, since, timeoutMs = 12_000) {
+export async function follow(client, path, since, timeoutMs = 12_000, recordTime = false) {
 	const abort = new AbortController();
 	const deadline = AbortSignal.timeout(timeoutMs);
 	const response = await client.send(`${path}/events`, {
@@ -19,7 +19,12 @@ export async function follow(client, path, since, timeoutMs = 12_000) {
 			remainder = frames.pop();
 			for (const frame of frames) {
 				const data = frame.match(/^data: (.*)$/m)?.[1];
-				if (data) events.push({ id: frame.match(/^id: (.*)$/m)?.[1], event: JSON.parse(data) });
+				if (data)
+					events.push({
+						...(recordTime ? { seen: performance.now() } : {}),
+						id: frame.match(/^id: (.*)$/m)?.[1],
+						event: JSON.parse(data),
+					});
 			}
 		}
 	})().catch((error) => {
@@ -40,8 +45,8 @@ export async function follow(client, path, since, timeoutMs = 12_000) {
 	};
 }
 
-export async function memberStream(client) {
-	const stream = await follow(client, "/me");
+export async function memberStream(client, timeoutMs) {
+	const stream = await follow(client, "/me", undefined, timeoutMs);
 	const ready = await eventually(
 		() => stream.events.find(({ event }) => event.type === "ready"),
 		Boolean,
