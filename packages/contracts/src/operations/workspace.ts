@@ -103,7 +103,7 @@ const ownReferralLink = {
 export const workspaceContracts = {
 	"workspaces.guide": OperationContract.make("workspaces.guide", {
 		description:
-			"See the workspace as your member does: its projects, the bots they can reach with what each is for, and what is waiting on them (approvals, unread mentions, failing automations), each with its link and id.",
+			"See the workspace as your member does: its projects (a null default bot means none is chosen or you can't see it), the bots they can reach with what each is for, and what is waiting on them (approvals, unread mentions, failing automations), each with its link and id.",
 		// An empty Struct's JSON schema is "anything but null", which model providers refuse as a tool's input.
 		input: Schema.Record(Schema.String, Schema.Never),
 		output: workspaceGuideSchema,

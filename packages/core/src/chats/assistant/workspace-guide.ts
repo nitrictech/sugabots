@@ -69,15 +69,12 @@ export const make = Effect.gen(function* () {
 					const turn =
 						principal._tag === "BotForAsker" && principal.admission ? principal : undefined;
 					const botProjects = turn?.admission && admittedBotProjects(turn.admission);
+					const admitted = (projectId: string) =>
+						!turn || admittedProjectReach(turn, projectId) === "reaches";
 					const listedProjects = (yield* projectsListedTo(
 						workspaceId,
 						canRead.actor.memberId,
-					)).filter(
-						({ project }) =>
-							!turn ||
-							project.visibility === "public" ||
-							admittedProjectReach(turn, project.id) === "reaches",
-					);
+					)).filter((project) => project.visibility === "public" || admitted(project.id));
 					const readingBot = principal._tag === "BotForAsker" ? principal.bot : undefined;
 					const reachedBots = (yield* bots.list(canRead)).filter(
 						(bot) => !botProjects || botProjects.has(bot.id),
@@ -89,15 +86,18 @@ export const make = Effect.gen(function* () {
 					const unreadMentions = yield* view.unreadMentions(canRead, reach, LISTED_ITEMS);
 					const approvals = yield* view.approvals(canRead, reach);
 					const waiting = approvals.waiting.slice(0, LISTED_ITEMS);
-					// Public listings stay visible after leaving. Private descriptions and activity do not.
+					// Public listings stay visible after leaving. Default bots, Private descriptions and activity do not.
 					const sources = workspaceBots.flatMap((bot) => {
 						const id = botProjects?.get(bot.id);
 						return id && bot.visibility !== "public" ? [id] : [];
 					});
 					const guide = {
 						workspaceId,
-						projects: listedProjects.map(({ project: listed, defaultBotHandle }) => {
-							if (listed.visibility === "private") sources.push(listed.id);
+						projects: listedProjects.map((listed) => {
+							// Joining outside the turn doesn't widen what the turn reads.
+							const defaultBot =
+								admitted(listed.id) && reachedBots.find((bot) => bot.id === listed.leadBotId);
+							if (listed.visibility === "private" || defaultBot) sources.push(listed.id);
 							return {
 								id: listed.id,
 								name: listed.name,
@@ -106,7 +106,7 @@ export const make = Effect.gen(function* () {
 								description: listed.description,
 								private: listed.visibility === "private",
 								youAreIn: listed.isMember,
-								defaultBot: defaultBotHandle ? `@${defaultBotHandle}` : null,
+								defaultBot: defaultBot ? `@${defaultBot.handle}` : null,
 							};
 						}),
 						bots: workspaceBots.map((bot) => ({
@@ -149,9 +149,7 @@ export const make = Effect.gen(function* () {
 											},
 										];
 									}
-									const inProject = listedProjects.find(
-										({ project }) => project.id === projectId,
-									)?.project;
+									const inProject = listedProjects.find((project) => project.id === projectId);
 									if (!inProject) return [];
 									sources.push(projectId);
 									return [

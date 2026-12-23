@@ -2,7 +2,11 @@ import type { NewBot } from "@sugabots/contracts";
 import { userText } from "@sugabots/errors";
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { seedModelProvider, seedProjectChat } from "../../authentication/seed.test-support.ts";
+import {
+	seedModelProvider,
+	seedProject,
+	seedProjectChat,
+} from "../../authentication/seed.test-support.ts";
 import {
 	automation,
 	membership,
@@ -119,6 +123,25 @@ describe.skipIf(!process.env.DATABASE_URL)("a personal bot's workspace guide", (
 		const seen = await guideForSam();
 
 		expect(seen.bots.map(({ name }) => name)).toEqual(["Writer"]);
+	});
+
+	it("names a Public project's default bot only once the member joins", async () => {
+		const writer = await aBot(adaId, "Writer");
+		const projectId = await seedProject(workspaceId, {
+			leadBotId: writer.id,
+			managers: [adaId],
+			visibility: "public",
+		});
+
+		expect((await guideForSam()).projects).toEqual([
+			expect.objectContaining({ id: projectId, youAreIn: false, defaultBot: null }),
+		]);
+
+		await callOperation(await signedIn.member(samId), "projects.join", { projectId });
+
+		expect((await guideForSam()).projects).toEqual([
+			expect.objectContaining({ id: projectId, youAreIn: true, defaultBot: "@writer" }),
+		]);
 	});
 
 	it("lists automations failing now, though the member has read their failed runs", async () => {

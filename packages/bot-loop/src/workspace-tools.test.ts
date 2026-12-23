@@ -285,21 +285,47 @@ describe.skipIf(!process.env.DATABASE_URL)(
 						.where(and(eq(project.workspaceId, workspaceId), eq(project.name, name))),
 				);
 
-			it("keeps new private projects and bots out of a running turn’s workspace guide", async () => {
+			it("keeps projects joined and bots added after a turn starts out of its workspace guide", async () => {
 				const projectId = await seedProject(workspaceId, { leadBotId: botId, members: [adminId] });
+				const joinedLater = await seedProject(workspaceId, {
+					leadBotId: botId,
+					visibility: "public",
+				});
+				const changedLater = await seedProject(workspaceId, {
+					leadBotId: botId,
+					managers: [adminId],
+				});
 				const { chat } = await assistantChat();
 				const guide = calling("workspace_guide", {});
 				const workflow = await loop.runWorkflow(chat, guide, {
 					beforeRecord: async (method) => {
 						if (method !== "recordToolCall") return;
 						await seedProject(workspaceId, { leadBotId: botId, members: [adminId] });
+						const admin = await chatsAs(adminId).principal();
+						await loop.call(admin, "projects.join", { projectId: joinedLater });
+						const { id: newBot } = await seedBot(workspaceId);
+						await loop.call(admin, "projects.addBot", { projectId: changedLater, botId: newBot });
+						await loop.call(admin, "projects.update", {
+							projectId: changedLater,
+							changes: { leadBotId: newBot },
+						});
 						await seedBot(workspaceId, { visibility: "private", members: [adminId] });
 					},
 				});
 				await workflow.completed();
-				expect(toolResultFor(guide.requests[1], "sdk-1")).toMatchObject({
-					value: { workspaceId, projects: [{ id: projectId }], bots: [{ id: botId }] },
+				const seen = toolResultFor(guide.requests[1], "sdk-1");
+				expect(seen).toMatchObject({
+					value: {
+						workspaceId,
+						projects: expect.arrayContaining([
+							expect.objectContaining({ id: projectId, defaultBot: expect.any(String) }),
+							expect.objectContaining({ id: joinedLater, youAreIn: true, defaultBot: null }),
+							expect.objectContaining({ id: changedLater, defaultBot: null }),
+						]),
+						bots: [{ id: botId }],
+					},
 				});
+				expect(seen).toHaveProperty("value.projects.length", 3);
 			});
 
 			it("makes a project only once its member approves, under the workspace's lock", async () => {

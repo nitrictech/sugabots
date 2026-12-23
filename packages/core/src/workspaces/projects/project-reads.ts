@@ -139,9 +139,8 @@ export const defaultProjectOf = (botId: string) =>
 
 /**
  * The projects of the workspace `workspaceId` that `memberId` is in, and the
- * public ones they could join, by name, as they see them, with the default bot's
- * handle when one is set. Each says how many members and bots are in it where
- * they may list them, as its own lists would.
+ * public ones they could join, by name, as they see them. Each says how many
+ * members and bots are in it where they may list them, as its own lists would.
  */
 export const projectsListedTo = (workspaceId: string, memberId: string) =>
 	Effect.gen(function* () {
@@ -152,10 +151,8 @@ export const projectsListedTo = (workspaceId: string, memberId: string) =>
 					role: membership.role,
 					projectRole: projectMember.role,
 					soleManager: isSoleProjectManager(),
-					defaultBotHandle: bot.handle,
 				})
 				.from(project)
-				.leftJoin(bot, eq(bot.id, project.leadBotId))
 				.innerJoin(membership, membershipOf(project.workspaceId, memberId))
 				.leftJoin(
 					projectMember,
@@ -171,19 +168,17 @@ export const projectsListedTo = (workspaceId: string, memberId: string) =>
 				)
 				.orderBy(asc(project.name)),
 		);
-		const listed = rows.map(({ project, role, projectRole, soleManager, defaultBotHandle }) => ({
-			project: projectSeenAs(project, { actor: actorOf(memberId, role), projectRole }, soleManager),
-			defaultBotHandle,
-		}));
+		const listed = rows.map(({ project, role, projectRole, soleManager }) =>
+			projectSeenAs(project, { actor: actorOf(memberId, role), projectRole }, soleManager),
+		);
 		const headcountOf = yield* projectHeadcounts(
 			listed
-				.filter(({ project }) => project.permissions.resources.readHistory)
-				.map(({ project }) => project.id),
+				.filter((project) => project.permissions.resources.readHistory)
+				.map((project) => project.id),
 		);
-		return listed.map(({ project, defaultBotHandle }) => ({
-			project: project.permissions.resources.readHistory
+		return listed.map((project) =>
+			project.permissions.resources.readHistory
 				? { ...project, ...headcountOf(project.id) }
 				: project,
-			defaultBotHandle,
-		}));
+		);
 	});
