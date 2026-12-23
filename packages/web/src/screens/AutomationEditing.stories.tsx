@@ -74,21 +74,25 @@ const churnReport = placed(3, "Weekly churn report", accountManager, scheduled("
 });
 const incidentIntake = placed(4, "Incident intake", oncall, {
 	kind: "webhook",
+	secretStatus: "set",
 	deliveryIdHeader: null,
 	auth: { kind: "hmac", header: "X-Signature", algorithm: "sha256", encoding: "hex" },
 });
 const slackMentions = placed(6, "Slack mentions", accountManager, {
 	kind: "webhook",
+	secretStatus: "set",
 	deliveryIdHeader: null,
 	auth: { kind: "slack" },
 });
 const signups = placed(7, "New signup triage", linearHandler, {
 	kind: "webhook",
+	secretStatus: "set",
 	deliveryIdHeader: null,
 	auth: { kind: "basic", username: "sugabots" },
 });
 const deployCheck = placed(19, "Deploy check", oncall, {
 	kind: "webhook",
+	secretStatus: "legacy",
 	auth: { kind: "bearer" },
 });
 const standups = placed(8, "Standup notes", oncall, {
@@ -118,7 +122,7 @@ const quarterClose = placed(9, "Quarter close", accountManager, {
 const releaseWatch = placed(11, "Release watch", oncall, [
 	scheduled("0 9 * * 1-5"),
 	scheduled("0 17 * * 5"),
-	{ kind: "webhook", deliveryIdHeader: null, auth: { kind: "bearer" } },
+	{ kind: "webhook", secretStatus: "set", deliveryIdHeader: null, auth: { kind: "bearer" } },
 ]);
 const GITHUB_CONNECTOR_ID = "0199b0f2-6a4e-7c1d-9a52-3c5e1f2d4b6a";
 const pullRequestReviews = placed(10, "Pull request reviews", oncall, {
@@ -536,7 +540,7 @@ export const Loading = meta.story({
 	},
 });
 
-/** A webhook: its address, its auth, and its saved secret, hidden until Show, edited in place. */
+/** A webhook: its address, its auth, and the status of its saved secret. */
 export const Webhook = meta.story({
 	render: () => <StoryApp path={feedPath(incidentIntake)} />,
 	play: async ({ canvas }) => {
@@ -549,111 +553,98 @@ export const Webhook = meta.story({
 			dialog.getByRole("combobox", { name: "Delivery ID: Every call runs" }),
 		).toBeInTheDocument();
 		await expect(dialog.getByLabelText("Header")).toHaveValue("X-Signature");
-		const secret = await dialog.findByLabelText("Signing secret");
-		await expect(secret).toHaveValue("whsec_Jx7KpQ2mVt9RbL4nYc8WfD3hGs6AzE1u");
-		await expect(secret).toHaveAttribute("type", "password");
-		await expect(dialog.getByRole("button", { name: "Copy signing secret" })).toBeInTheDocument();
+		await expect(dialog.queryByLabelText("Signing secret")).toBeNull();
+		await waitFor(() => expect(dialog.getByText("Secret saved")).toBeVisible());
 	},
 });
 
-/** Source and Auth stay locked while the saved secret loads. */
-export const WebhookSecretLoading = meta.story({
-	globals: { ...PHONE, theme: "light" },
+const unsigned = placed(4, "Incident intake", oncall, {
+	kind: "webhook",
+	secretStatus: "none",
+	auth: { kind: "bearer" },
+});
+
+/** Unsigned webhooks continue to work while an editor reviews authentication. */
+export const UnsignedWebhook = meta.story({
+	globals: PHONE,
 	beforeEach({ msw }) {
-		msw.use(
-			http.get(
-				`${API}/projects/:projectId/automations/${incidentIntake.automation.id}/triggers/:triggerId/secret`,
-				() => delay("infinite"),
-			),
-		);
+		msw.use(...automationsAnswer([unsigned]));
 	},
 	render: () => <StoryApp path={feedPath(incidentIntake)} />,
 	play: async ({ canvas }) => {
 		const dialog = within(await openFirstTrigger(canvas));
-		await expect(dialog.getByRole("status")).toHaveTextContent("Loading…");
-		await expect(dialog.getByRole("combobox", { name: "Source: Generic" })).toBeDisabled();
-		await expect(dialog.getByRole("combobox", { name: "Auth: HMAC" })).toBeDisabled();
-		await expect(dialog.getByRole("button", { name: "Done" })).toBeEnabled();
+		await expect(dialog.getByText(/Anyone with the address/)).toBeInTheDocument();
 	},
 });
 
-/** An automation manager can replace a signing secret they can't see after an upgrade. */
-export const RestrictedMigratedWebhook = meta.story({
-	globals: { ...PHONE, theme: "light" },
+/** Enter saves a pasted secret on a previously unsigned webhook. */
+export const SetWebhookSecret = meta.story({
+	...UnsignedWebhook.input,
 	beforeEach({ msw }) {
-		const secretPath = `${API}/projects/:projectId/automations/${incidentIntake.automation.id}/triggers/:triggerId/secret`;
-		const message =
-			"Only the workspace owner and admins can see this webhook secret. Anyone who manages the automation can replace it.";
-		let replacement: string | undefined;
+		const items = [unsigned];
 		msw.use(
-			...automationsAnswer([incidentIntake]),
-			http.get(secretPath, () =>
-				replacement === undefined
-					? HttpResponse.json(
-							{
-								_tag: "Forbidden",
-								message,
-								error: {
-									_tag: "WebhookSecretRestricted",
-									userMessage: message,
-									isRetryable: false,
-								},
-							},
-							{ status: 403 },
-						)
-					: HttpResponse.json({ kind: "set", secret: replacement }),
+			...automationsAnswer(items),
+			http.post(
+				`${API}/projects/:projectId/automations/:automationId/triggers/:triggerId/secret`,
+				async ({ request }) => {
+					if (
+						((await request.json()) as { secret: string }).secret !==
+						"a-new-test-secret-for-deliveries"
+					)
+						return new HttpResponse(null, { status: 400 });
+					items[0] = placed(4, "Incident intake", oncall, {
+						kind: "webhook",
+						secretStatus: "set",
+						auth: { kind: "bearer" },
+					});
+					return HttpResponse.json({ secret: null });
+				},
 			),
-			http.post(secretPath, async ({ request }) => {
-				const { secret } = (await request.json()) as { secret: string };
-				replacement = secret;
-				return HttpResponse.json({ secret });
-			}),
-			...appHandlers({ role: "editor" }),
+		);
+	},
+	play: async ({ canvas, userEvent }) => {
+		const dialog = within(await openFirstTrigger(canvas));
+		await userEvent.click(dialog.getByRole("button", { name: "Set secret" }));
+		await userEvent.type(
+			await screen.findByLabelText("Token"),
+			"a-new-test-secret-for-deliveries{Enter}",
+		);
+		await expect(await dialog.findByText("Secret saved")).toBeInTheDocument();
+	},
+});
+
+/** A legacy bearer secret must be replaced before switching verification methods. */
+export const LegacyBearerWebhook = meta.story({
+	beforeEach({ msw }) {
+		msw.use(...automationsAnswer([deployCheck]));
+	},
+	render: () => <StoryApp path={feedPath(deployCheck)} />,
+	play: async ({ canvas }) => {
+		const dialog = within(await openFirstTrigger(canvas));
+		await expect(dialog.getByRole("combobox", { name: "Auth: Bearer" })).toBeDisabled();
+		await expect(dialog.getByRole("combobox", { name: "Source: Generic" })).toBeDisabled();
+		await expect(dialog.getByRole("button", { name: "Replace secret" })).toBeEnabled();
+	},
+});
+
+/** A generated replacement is shown once alongside its address. */
+export const GeneratedSecret = meta.story({
+	beforeEach({ msw }) {
+		msw.use(
+			http.post(
+				`${API}/projects/:projectId/automations/:automationId/triggers/:triggerId/secret`,
+				() => HttpResponse.json({ secret: "whsec_example_generated_secret" }),
+			),
 		);
 	},
 	render: () => <StoryApp path={feedPath(incidentIntake)} />,
 	play: async ({ canvas, userEvent }) => {
 		const dialog = within(await openFirstTrigger(canvas));
-		const note = await dialog.findByText(/Anyone who manages the automation can replace it/);
-		await waitFor(() => expect(note).toBeVisible());
-		const secret = dialog.getByLabelText("Signing secret");
-		await expect(secret).toHaveValue("");
-		const replacement = "whsec_M2ca9iV54QkY8zG7rC31ALpF";
-		await userEvent.type(secret, replacement);
-		await userEvent.tab();
-		await waitFor(() => expect(note).not.toBeInTheDocument());
-		await expect(dialog.getByLabelText("Signing secret")).toHaveValue(replacement);
-	},
-});
-
-/** A bearer webhook needs a new token before its authentication can change. */
-export const LegacyBearerWebhook = meta.story({
-	beforeEach({ msw }) {
-		const secretPath = `${API}/projects/:projectId/automations/${deployCheck.automation.id}/triggers/:triggerId/secret`;
-		msw.use(
-			...automationsAnswer([deployCheck]),
-			http.get(secretPath, () => HttpResponse.json({ kind: "legacy" })),
-			http.post(secretPath, async ({ request }) => {
-				const { secret } = (await request.json()) as { secret: string };
-				return HttpResponse.json({ secret });
-			}),
-		);
-	},
-	render: () => <StoryApp path={feedPath(deployCheck)} />,
-	play: async ({ canvas, userEvent }) => {
-		const dialog = within(await openFirstTrigger(canvas));
-		const legacyNote = await dialog.findByText(/Enter a new token before changing Auth or Source/);
-		await waitFor(() => expect(legacyNote).toBeVisible());
-		await expect(dialog.getByRole("combobox", { name: "Auth: Bearer" })).toBeDisabled();
-		await expect(dialog.getByRole("combobox", { name: "Source: Generic" })).toBeDisabled();
-		const token = dialog.getByLabelText("Token");
-		await expect(token).toHaveValue("");
-		await userEvent.type(token, "whsec_R4fT2yH7pN1bG9vJ6kQ3");
-		await userEvent.tab();
-		await waitFor(() =>
-			expect(dialog.getByRole("combobox", { name: "Auth: Bearer" })).toBeEnabled(),
-		);
-		await expect(dialog.getByRole("combobox", { name: "Source: Generic" })).toBeEnabled();
+		await userEvent.click(dialog.getByRole("button", { name: "Replace secret" }));
+		await userEvent.click(await screen.findByRole("button", { name: "Generate secret" }));
+		await screen.findByText("whsec_example_generated_secret");
+		await userEvent.keyboard("{Escape}");
+		await waitFor(() => expect(screen.getByText("whsec_example_generated_secret")).toBeVisible());
 	},
 });
 
@@ -664,6 +655,7 @@ export const DeliveryIdHeader = meta.story({
 			...incidentIntake.automation,
 			triggers: automationTriggers(incidentIntake.automation.id, {
 				kind: "webhook",
+				secretStatus: "set",
 				auth: { kind: "hmac", header: "X-Signature", algorithm: "sha256", encoding: "hex" },
 			}),
 		};
@@ -704,7 +696,7 @@ export const DeliveryIdHeader = meta.story({
 	render: () => <StoryApp path={feedPath(incidentIntake)} />,
 	play: async ({ canvas, userEvent }) => {
 		const dialog = within(await openFirstTrigger(canvas));
-		await dialog.findByLabelText("Signing secret");
+		await dialog.findByText("Secret saved");
 		await userEvent.click(
 			dialog.getByRole("combobox", { name: "Delivery ID: Automatic detection" }),
 		);
@@ -722,7 +714,7 @@ export const DeliveryIdHeader = meta.story({
 		});
 		await userEvent.keyboard("{Escape}");
 		const updated = within(await openFirstTrigger(canvas));
-		await updated.findByLabelText("Signing secret");
+		await updated.findByText("Secret saved");
 		await waitFor(() =>
 			expect(updated.getByLabelText("Delivery ID header")).toHaveValue("X-Request-Id"),
 		);
@@ -740,7 +732,7 @@ export const DeliveryIdHeader = meta.story({
 		await waitFor(() => expect(automatic).toBeEnabled());
 		await userEvent.keyboard("{Escape}");
 		const reopened = within(await openFirstTrigger(canvas));
-		await reopened.findByLabelText("Signing secret");
+		await reopened.findByText("Secret saved");
 		await expect(
 			reopened.getByRole("combobox", { name: "Delivery ID: Automatic detection" }),
 		).toBeInTheDocument();
@@ -754,19 +746,19 @@ export const DeliveryIdHeaderOnAPhone = meta.story({
 	play: (context) => DeliveryIdHeader.input.play?.(context),
 });
 
-/** From Slack, only its signing secret is asked for; Escape puts the saved one back over one pasted in. */
+/** Slack supplies the signing secret. */
 export const SlackWebhook = meta.story({
 	render: () => <StoryApp path={feedPath(slackMentions)} />,
-	play: async ({ canvas, userEvent }) => {
+	play: async ({ canvas }) => {
 		const dialog = within(await openFirstTrigger(canvas));
 		await expect(
 			await dialog.findByRole("combobox", { name: "Source: Slack" }),
 		).toBeInTheDocument();
 		await expect(dialog.queryByLabelText("Header")).toBeNull();
-		const secret = await dialog.findByLabelText("Signing secret");
-		await userEvent.clear(secret);
-		await userEvent.type(secret, "8f742231b10e8888abcd99yyyzzz85a5{Escape}");
-		await expect(secret).toHaveValue("whsec_Jx7KpQ2mVt9RbL4nYc8WfD3hGs6AzE1u");
+		await userEvent.click(dialog.getByRole("button", { name: "Replace secret" }));
+		const form = within(await screen.findByRole("dialog", { name: "Replace secret" }));
+		await expect(form.getByLabelText("Signing secret")).toHaveValue("");
+		await expect(form.queryByRole("button", { name: "Generate secret" })).toBeNull();
 	},
 });
 
@@ -793,11 +785,12 @@ export const BasicWebhook = meta.story({
 	play: async ({ canvas }) => {
 		const dialog = within(await openFirstTrigger(canvas));
 		await expect(await dialog.findByLabelText("Username")).toHaveValue("sugabots");
-		await expect(dialog.getByText("Password")).toBeInTheDocument();
+		await userEvent.click(dialog.getByRole("button", { name: "Replace secret" }));
+		await expect(await screen.findByLabelText("Password")).toHaveValue("");
 	},
 });
 
-/** A new webhook signs by default, and starts with no secret, which the note warns lets anyone run it. */
+/** A blank field generates a signing secret when the automation is saved. */
 export const NewWebhook = meta.story({
 	render: () => <StoryApp path={newInRevenue} />,
 	play: async ({ canvas, userEvent }) => {
@@ -807,10 +800,24 @@ export const NewWebhook = meta.story({
 		await expect(dialog.getByRole("combobox", { name: "Auth: HMAC" })).toBeInTheDocument();
 		await expect(dialog.getByLabelText("Signing secret")).toHaveValue("");
 		await expect(dialog.getByLabelText("Delivery ID header")).toHaveValue("Idempotency-Key");
-		await expect(
-			dialog.getByText(/^With no secret, anyone who has the address can run it\./),
-		).toBeInTheDocument();
+		await expect(dialog.getByText(/Leave blank to generate a secret/)).toBeInTheDocument();
 		await expect(dialog.getByRole("button", { name: "Add trigger" })).toBeEnabled();
+	},
+});
+
+/** The editor must confirm the warning before adding an unsigned webhook. */
+export const NoAuthentication = meta.story({
+	render: NewWebhook.input.render,
+	play: async (context) => {
+		await NewWebhook.input.play?.(context);
+		await context.userEvent.click(screen.getByRole("button", { name: "No authentication" }));
+		const warning = within(
+			await screen.findByRole("dialog", { name: "Allow requests without authentication?" }),
+		);
+		await context.userEvent.click(warning.getByRole("button", { name: "Use no authentication" }));
+		const webhook = within(await screen.findByRole("dialog", { name: "Webhook" }));
+		await expect(webhook.getByRole("button", { name: "Require authentication" })).toBeVisible();
+		await expect(webhook.getByRole("button", { name: "Add trigger" })).toBeEnabled();
 	},
 });
 

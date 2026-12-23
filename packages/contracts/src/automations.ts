@@ -152,15 +152,14 @@ export const WEBHOOK_SECRET_PREFIXES: Record<WebhookAuthKind, string> = {
 	linear: "",
 };
 
-/**
- * A webhook secret someone brings, such as the signing secret Linear, Slack
- * or Stripe makes for a webhook pointed at the automation. How long it must be
- * depends on its auth: see `webhookSecretLongEnough`.
- */
-const webhookSecretSchema = Schema.Trim.check(
-	Schema.isMinLength(1),
-	Schema.isMaxLength(MAX_WEBHOOK_SECRET_CHARACTERS),
-);
+/** A supplied secret, or an explicit choice to allow anyone with the webhook address to start runs. */
+const webhookSecretSchema = Schema.Union([
+	Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(MAX_WEBHOOK_SECRET_CHARACTERS)),
+	Schema.Struct({ kind: Schema.Literal("noAuthentication") }),
+]);
+export type WebhookSecretInput = typeof webhookSecretSchema.Type;
+// The JSON codec for optional treats null as omission, which would rotate a secret on older clients.
+const secretInput = Schema.optionalKey(webhookSecretSchema);
 
 /**
  * Whether `secret` is long enough for a webhook checked by `kind`. A webhook source's
@@ -266,6 +265,7 @@ const automationTriggerSchema = Schema.Union([
 		id: uuidSchema,
 		kind: Schema.Literal("webhook"),
 		auth: webhookAuthSchema,
+		secretStatus: Schema.Literals(["set", "legacy", "none"]),
 		/** Absent when a generic webhook detects delivery IDs automatically. */
 		deliveryIdHeader: Schema.optional(webhookDeliveryIdHeaderSchema),
 		/** Left out while there is none. */
@@ -300,10 +300,10 @@ export type Automation = typeof automationSchema.Type;
 
 /**
  * A webhook trigger as written. Without `auth`, a new one takes a bearer
- * token and a changed one keeps how it checks callers. A null `secret` leaves
- * it without one, so its address alone runs the automation. Without `secret`,
- * one is made when it first needs one or its auth kind changes, and is
- * returned then. Without `deliveryIdHeader`, a new trigger reads
+ * token and a changed one keeps how it checks callers. Omit `secret` to
+ * generate one on creation or preserve it on edit. Only an explicit
+ * `{ kind: "noAuthentication" }` turns verification off.
+ * Without `deliveryIdHeader`, a new trigger reads
  * `DEFAULT_DELIVERY_ID_HEADER` and an edited trigger keeps its current one.
  * `{ kind: "automatic" }` checks common delivery ID headers and body fields.
  * Without `filter`, a new trigger runs every call and an edited trigger
@@ -314,7 +314,7 @@ const webhookTriggerInputSchema = Schema.Struct({
 	auth: Schema.optional(webhookAuthSchema),
 	deliveryIdHeader: Schema.optional(webhookDeliveryIdHeaderInputSchema),
 	filter: Schema.optional(webhookFilterSchema),
-	secret: Schema.optional(Schema.NullOr(webhookSecretSchema)),
+	secret: secretInput,
 	schedule: Schema.optional(Schema.Never),
 	timezone: Schema.optional(Schema.Never),
 });
@@ -570,26 +570,11 @@ export const acceptedRunSchema = Schema.Struct({
 
 export type AcceptedRun = typeof acceptedRunSchema.Type;
 
-/** A webhook trigger's new secret, or null when it was left without one. */
+/** Only a generated secret is returned, once, by the write that made it. */
 export const automationSecretSchema = Schema.Struct({ secret: Schema.NullOr(Schema.String) });
 
-/**
- * A webhook trigger's current secret, for somebody who manages it. One with
- * `none` runs the automation for anybody who has its address.
- */
-export const automationCurrentSecretSchema = Schema.Union([
-	Schema.Struct({ kind: Schema.Literal("set"), secret: Schema.String }),
-	Schema.Struct({ kind: Schema.Literal("legacy") }),
-	Schema.Struct({ kind: Schema.Literal("none") }),
-]);
-export type AutomationCurrentSecret = typeof automationCurrentSecretSchema.Type;
-
-/**
- * Replaces a webhook trigger's secret with `secret`, with a new one when it
- * is absent, or with none when it is null, so the address alone runs it.
- */
 export const automationSecretReplacementSchema = Schema.Struct({
-	secret: Schema.optional(Schema.NullOr(webhookSecretSchema)),
+	secret: secretInput,
 });
 
 /** What a webhook's caller is answered: the run it started, and whether an earlier delivery started it. */

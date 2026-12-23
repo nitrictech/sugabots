@@ -48,7 +48,7 @@ import {
 	type TriggerSection,
 	TriggersGroup,
 } from "./AutomationTriggers.tsx";
-import { WebhookGroups } from "./AutomationWebhook.tsx";
+import { useGeneratedSecrets, WebhookGroups } from "./AutomationWebhook.tsx";
 import { SidePanel } from "./SidePanel.tsx";
 
 /** What the panel reads of how the automation stands. */
@@ -101,6 +101,7 @@ export function AutomationPanel({
 	const automation = automations?.find((one) => one.id === standing.id);
 	const controls = useAutomationControls(chatId, standing);
 	const actions = useAutomationActions();
+	const generated = useGeneratedSecrets();
 	const navigateToOwnerPage = useNavigateToOwnerPage();
 	const [dialog, setDialog] = useState<PanelDialog>();
 	// Pausing and Start a run go through the feed's own controls, so why they failed is kept here.
@@ -111,7 +112,10 @@ export function AutomationPanel({
 	const pending = controls.pending || waitingForSave;
 	const active = standing.state === "enabled";
 	const mayToggle = !!automation && mayManage && (active || !problem);
-	const close = () => setDialog(undefined);
+	const close = () => {
+		actions.rotateSecret.reset();
+		setDialog(undefined);
+	};
 
 	async function control(work: () => Promise<unknown>) {
 		setControlFailure(undefined);
@@ -162,7 +166,15 @@ export function AutomationPanel({
 			projectId,
 			json: buildAutomationCopy(original, automations?.map(({ name }) => name) ?? []),
 		});
-		await navigateToOwnerPage(owner, { page: "automation", automationId: created.automation.id });
+		actions.create.reset();
+		generated.show(
+			created.secrets,
+			() =>
+				void navigateToOwnerPage(owner, {
+					page: "automation",
+					automationId: created.automation.id,
+				}),
+		);
 	}
 
 	const renderName: RenderStageHeading = (control) => {
@@ -307,7 +319,7 @@ export function AutomationPanel({
 									key={section}
 									section={section}
 									triggers={automation.triggers.map((trigger) => ({ key: trigger.id, trigger }))}
-									editable={mayManage}
+									editable={mayManage && !actions.create.isPending}
 									onOpen={(triggerId) => setDialog({ kind: "trigger", triggerId })}
 									onAdd={() => setDialog({ kind: "new_trigger", section })}
 								/>
@@ -322,6 +334,7 @@ export function AutomationPanel({
 					)}
 				</div>
 			</div>
+			{generated.dialog}
 			{automation && (
 				<DeleteAutomationDialog
 					name={automation.name}
@@ -340,6 +353,7 @@ export function AutomationPanel({
 					onOpenChange={(opened) => {
 						if (
 							!opened &&
+							!actions.rotateSecret.isPending &&
 							!actions.addTrigger.isPending &&
 							!actions.updateTrigger.isPending &&
 							!actions.removeTrigger.isPending
@@ -352,6 +366,7 @@ export function AutomationPanel({
 							placed={{ automation, owner }}
 							opened={dialog}
 							actions={actions}
+							showSecrets={generated.show}
 							done={close}
 						/>
 					)}
@@ -498,12 +513,14 @@ function InlineInstructions({
 function AutomationTriggerDialog({
 	placed,
 	opened,
+	showSecrets,
 	actions,
 	done,
 }: {
 	placed: PlacedAutomation;
 	opened: Extract<PanelDialog, { kind: "trigger" | "new_trigger" }>;
 	actions: ReturnType<typeof useAutomationActions>;
+	showSecrets: ReturnType<typeof useGeneratedSecrets>["show"];
 	done: () => void;
 }) {
 	const { automation, owner } = placed;
@@ -517,7 +534,7 @@ function AutomationTriggerDialog({
 			owner={owner}
 			editing={editing && buildTriggerDraft(editing)}
 			adding={opened.kind === "new_trigger" ? opened.section : undefined}
-			savingSettings={actions.updateTrigger.isPending}
+			savingSettings={actions.updateTrigger.isPending || actions.rotateSecret.isPending}
 			settings={
 				editing?.kind === "webhook" ? (
 					<>
@@ -527,6 +544,9 @@ function AutomationTriggerDialog({
 						<WebhookGroups
 							placed={placed}
 							triggerId={editing.id}
+							secretStatus={editing.secretStatus}
+							rotateSecret={actions.rotateSecret}
+							showSecrets={showSecrets}
 							auth={editing.auth}
 							filter={editing.filter ?? []}
 							onChangeFilter={(filter) =>
@@ -559,7 +579,10 @@ function AutomationTriggerDialog({
 			onSave={(json) =>
 				editing
 					? actions.updateTrigger.mutateAsync({ ...addressed, triggerId: editing.id, json })
-					: actions.addTrigger.mutateAsync({ ...addressed, json })
+					: actions.addTrigger.mutateAsync({ ...addressed, json }).then((result) => {
+							actions.addTrigger.reset();
+							showSecrets(result.secrets);
+						})
 			}
 			onRemove={
 				editing

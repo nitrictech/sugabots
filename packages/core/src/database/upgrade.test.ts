@@ -1686,41 +1686,26 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 			}
 		});
 
-		it("keeps a migrated webhook secret from the bot's creator until it is replaced", async () => {
+		it("lets the bot's creator replace a migrated webhook secret without revealing either value", async () => {
 			const [project] = await upgraded.rows<{ id: string }>(
 				"select id from project where default_of_bot_id = $1",
 				[legacy.bots.planner],
 			);
 			if (!project) throw new Error("Planner has no default project");
 			const call = await servedOperations({ runOn: upgraded.run });
-			const owner = await upgraded.signIn(legacy.members.sam);
 			const creator = await upgraded.signIn(legacy.members.pat);
 			const address = { projectId: project.id, ...migratedWebhook };
-			const secret = { kind: "set", secret: MIGRATED_WEBHOOK_SECRET };
-			const restricted = { userMessage: expect.stringContaining("owner and admins") };
-
-			await expect(call(owner, "automations.getSecret", address)).resolves.toEqual(secret);
-			await expect(call(creator, "automations.getSecret", address)).rejects.toMatchObject(
-				restricted,
-			);
-			await call(creator, "automations.updateTrigger", {
+			const edited = await call(creator, "automations.updateTrigger", {
 				...address,
 				trigger: { kind: "webhook", deliveryIdHeader: "X-Delivery" },
 			});
-			await expect(call(creator, "automations.getSecret", address)).rejects.toMatchObject(
-				restricted,
-			);
-			await expect(call(owner, "automations.getSecret", address)).resolves.toEqual(secret);
+			expect(JSON.stringify(edited)).not.toContain(MIGRATED_WEBHOOK_SECRET);
 			await expect(
 				call(creator, "automations.rotateSecret", {
 					...address,
 					secret: REPLACEMENT_WEBHOOK_SECRET,
 				}),
-			).resolves.toEqual({ secret: REPLACEMENT_WEBHOOK_SECRET });
-			await expect(call(creator, "automations.getSecret", address)).resolves.toEqual({
-				kind: "set",
-				secret: REPLACEMENT_WEBHOOK_SECRET,
-			});
+			).resolves.toEqual({ secret: null });
 		});
 
 		it("keeps a legacy bearer webhook and its automation's routine working until the secret is replaced", async () => {
@@ -1734,14 +1719,15 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 			const webhooks = await upgraded.run(
 				Effect.provide(WebhookAuthentication.Service, WebhookAuthentication.layer),
 			);
-			const deliver = async (authorization?: string) => {
+			const authenticate = async (authorization?: string) => {
 				const headers: Record<string, string> = authorization ? { authorization } : {};
 				const payload = {};
 				const principal = await upgraded.run(
 					webhooks.trigger(triggerId, { headers, payload, body: new TextEncoder().encode("{}") }),
 				);
-				return call(principal, "automations.webhook", { triggerId, headers, payload });
+				return () => call(principal, "automations.webhook", { triggerId, headers, payload });
 			};
+			const deliver = async (authorization?: string) => (await authenticate(authorization))();
 			const [stored] = await upgraded.rows<{
 				state: string;
 				project_id: string;
@@ -1763,14 +1749,15 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 
 			const member = await upgraded.signIn(legacy.members.sam);
 			const address = { projectId: stored.project_id, automationId, triggerId };
-			await expect(call(member, "automations.getSecret", address)).resolves.toEqual({
-				kind: "legacy",
-			});
-			await call(member, "automations.updateTrigger", {
+			const inFlight = await authenticate(`Bearer ${secret}`);
+			const edited = await call(member, "automations.updateTrigger", {
 				...address,
-				trigger: { kind: "webhook", filter: [] },
+				trigger: { kind: "webhook", deliveryIdHeader: "X-Delivery" },
 			});
-			await expect(deliver(`Bearer ${secret}`)).resolves.toEqual(accepted);
+			expect(edited.automation.triggers.find(({ id }) => id === triggerId)).toMatchObject({
+				secretStatus: "legacy",
+			});
+			await expect(inFlight()).resolves.toEqual(accepted);
 			const replacement = await call(member, "automations.rotateSecret", address);
 			expect(replacement.secret).toEqual(expect.any(String));
 			await expect(deliver(`Bearer ${secret}`)).rejects.toBeInstanceOf(WebhookRefused);

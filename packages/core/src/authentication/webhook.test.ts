@@ -60,7 +60,7 @@ describe("WebhookAuthentication", () => {
 
 			expect(principal._tag).toBe("WebhookCall");
 			expect(principal.workspace).toBe(workspaceId);
-			expect(principal.source).toEqual({
+			expect(principal.source).toMatchObject({
 				kind: "trigger",
 				trigger: triggerId,
 				automation: automationId,

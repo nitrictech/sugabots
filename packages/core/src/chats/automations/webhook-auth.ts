@@ -27,6 +27,15 @@ type SentSecretAuth = Extract<WebhookAuth, { kind: "api_key" | "bearer" | "basic
 const SIGNED_TIMESTAMP_TOLERANCE_SECONDS = 5 * 60;
 const LINEAR_TIMESTAMP_TOLERANCE_MILLISECONDS = 60_000;
 
+/** Bind a verified call to its authentication settings without carrying credentials on the principal. */
+export function authenticationVersion(
+	auth: WebhookAuth,
+	encrypted: string | null,
+	legacyDigest: string | null,
+): string {
+	return sha256(JSON.stringify([auth, encrypted, legacyDigest])).toString("hex");
+}
+
 export function generateSecret(kind: WebhookAuthKind): string {
 	return `${WEBHOOK_SECRET_PREFIXES[kind]}${randomBytes(32).toString("base64url")}`;
 }

@@ -55,14 +55,6 @@ export const removeTrigger = defineOperation(
 		),
 );
 
-export const getSecret = defineOperation(
-	automationsContracts["automations.getSecret"],
-	(principal, input) =>
-		managingTrigger(principal, input, (automations, canManage, target) =>
-			automations.currentSecret(canManage, target.trigger, target),
-		),
-);
-
 export const rotateSecret = defineOperation(
 	automationsContracts["automations.rotateSecret"],
 	(principal, input) =>

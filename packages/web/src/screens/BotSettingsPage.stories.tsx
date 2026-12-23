@@ -146,7 +146,7 @@ const automations: Automation[] = [
 	automation(
 		2,
 		"Inbound lead",
-		{ kind: "webhook", deliveryIdHeader: null, auth: { kind: "bearer" } },
+		{ kind: "webhook", secretStatus: "set", deliveryIdHeader: null, auth: { kind: "bearer" } },
 		"paused",
 	),
 ];

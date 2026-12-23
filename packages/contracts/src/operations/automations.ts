@@ -7,7 +7,6 @@ import { Schema } from "effect";
 import {
 	acceptedAutomationWebhookSchema,
 	acceptedRunSchema,
-	automationCurrentSecretSchema,
 	automationListItemSchema,
 	automationSchema,
 	automationSecretReplacementSchema,
@@ -39,7 +38,6 @@ import {
 	TriggerSetInSettings,
 	WebhookDeliveryIdHeaderRejected,
 	WebhookRefused,
-	WebhookSecretRestricted,
 	WebhookSecretTooShort,
 } from "../errors/automations.ts";
 import { InvalidCursor } from "../errors/chat-reads.ts";
@@ -332,29 +330,9 @@ export const automationsContracts = {
 		},
 		botLoop: setUpInSettings,
 	}),
-	"automations.getSecret": OperationContract.make("automations.getSecret", {
-		description:
-			"A webhook trigger's current secret, or whether it has no secret or uses a secret kept from before the upgrade, which can't be shown.",
-		input: Schema.Struct(aTrigger),
-		output: automationCurrentSecretSchema,
-		errors: [
-			...refusals,
-			AutomationNotFound,
-			AutomationTriggerNotFound,
-			AutomationTriggerRejected,
-			WebhookSecretRestricted,
-		],
-		changes: false,
-		http: {
-			kind: "offered",
-			method: "GET",
-			path: "/projects/:projectId/automations/:automationId/triggers/:triggerId/secret",
-		},
-		botLoop: setUpInSettings,
-	}),
 	"automations.rotateSecret": OperationContract.make("automations.rotateSecret", {
 		description:
-			"Replace a webhook trigger's secret with the one given, a new one when none is, or none at all, which lets anyone with its address run it.",
+			"Replace the webhook secret. Omit it to generate one shown once. Choosing noAuthentication lets anyone with the address start runs, incur costs and use allowed tools.",
 		input: Schema.Struct({ ...aTrigger, ...automationSecretReplacementSchema.fields }),
 		output: automationSecretSchema,
 		errors: [

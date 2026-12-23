@@ -7,6 +7,7 @@ import type {
 	NewAutomation,
 	WebhookAuth,
 	WebhookFilterTest,
+	WebhookSecretInput,
 } from "@sugabots/contracts";
 import {
 	DEFAULT_DELIVERY_ID_HEADER,
@@ -21,7 +22,6 @@ import {
 	AutomationTriggerRejected,
 	TooManyAutomationTriggers,
 	WebhookDeliveryIdHeaderRejected,
-	WebhookSecretRestricted,
 	WebhookSecretTooShort,
 } from "@sugabots/contracts/errors/automations";
 import { ApprovalNeeded, ResourceHidden } from "@sugabots/contracts/errors/proofs";
@@ -31,7 +31,6 @@ import type { Actor } from "../../authorization/permissions.ts";
 import { type Database, query, transaction } from "../../database/database.ts";
 import type * as schema from "../../database/schema.ts";
 import { automation, automationTrigger, connector } from "../../database/schema.ts";
-import { administers } from "../../proofs/facts.ts";
 import type { HoldsWorkspaceLock } from "../../proofs/workspace-lock.ts";
 import { Secrets } from "../../secrets/secrets.ts";
 import { inWorkspaceUnderMembershipLock } from "../../workspaces/membership/member-reads.ts";
@@ -377,7 +376,7 @@ export const makeAutomationWrites = Effect.gen(function* () {
 
 		/**
 		 * Rewrites one of an automation's triggers, which keeps its kind. A webhook's
-		 * secret is kept unless one is brought; one made for it is returned.
+		 * secret is kept unless the editor replaces it or chooses no authentication.
 		 */
 		updateTrigger: (scope: MemberScope, triggerId: string, input: AutomationTriggerInput) =>
 			memberTransaction(
@@ -408,7 +407,7 @@ export const makeAutomationWrites = Effect.gen(function* () {
 					if (!updated) return yield* new AutomationTriggerNotFound();
 					return {
 						automation: yield* automationWithTriggers(current),
-						secrets: secretsMade([updated], [written]),
+						secrets: [],
 					} satisfies Defined;
 				}),
 			),
@@ -434,28 +433,11 @@ export const makeAutomationWrites = Effect.gen(function* () {
 				if (!(yield* store.remove(scope))) return yield* new AutomationNotFound();
 			}),
 
-		/** A webhook trigger's current secret. */
-		currentSecret: (scope: MemberScope, triggerId: string) =>
-			memberTransaction(
-				scope,
-				Effect.gen(function* () {
-					yield* automationIn(scope);
-					const trigger = yield* triggerIn(scope, triggerId);
-					if (trigger.settings.kind !== "webhook") return yield* new AutomationTriggerRejected();
-					if (trigger.secretRestrictedToAdmins) {
-						if (trigger.legacyBearerSecretDigest !== null) return { kind: "legacy" as const };
-						if (!administers(scope.actor)) return yield* new WebhookSecretRestricted();
-					}
-					if (trigger.secretEncrypted === null) return { kind: "none" as const };
-					return { kind: "set" as const, secret: secrets.decrypt(trigger.secretEncrypted) };
-				}),
-			),
-
-		/**
-		 * Replaces a webhook trigger's secret with `brought`, with a new one when
-		 * it is absent, or with none when it is null, and returns it.
-		 */
-		replaceSecret: (scope: MemberScope, triggerId: string, brought: string | null | undefined) =>
+		replaceSecret: (
+			scope: MemberScope,
+			triggerId: string,
+			brought: WebhookSecretInput | undefined,
+		) =>
 			memberTransaction(
 				scope,
 				Effect.gen(function* () {
@@ -463,16 +445,15 @@ export const makeAutomationWrites = Effect.gen(function* () {
 					yield* automationIn(scope);
 					const trigger = yield* triggerIn(scope, triggerId);
 					if (trigger.settings.kind !== "webhook") return yield* new AutomationTriggerRejected();
-					const { auth } = trigger.settings;
-					if (brought != null && !webhookSecretLongEnough(auth.kind, brought)) {
-						return yield* new WebhookSecretTooShort();
-					}
-					const secret = brought === undefined ? generateSecret(auth.kind) : brought;
-					const sealed = secret === null ? null : secrets.encrypt(secret);
-					if (!(yield* store.replaceWebhookSecret(scope, triggerId, sealed))) {
+					const { secretEncrypted, generated } = yield* prepareSecret(
+						secrets,
+						trigger.settings.auth,
+						brought,
+					);
+					if (!(yield* store.replaceWebhookSecret(scope, triggerId, secretEncrypted))) {
 						return yield* new AutomationTriggerNotFound();
 					}
-					return secret;
+					return generated;
 				}),
 			),
 
@@ -583,9 +564,8 @@ const DEFAULT_WEBHOOK_AUTH: WebhookAuth = { kind: "bearer" };
  * How a webhook trigger written as `input` checks its callers, and which of
  * their calls it runs, given how it did before (`current`, absent for a new
  * one). The filter is kept unless one is brought, and none is `undefined`.
- * An edit keeps the current secret unless it supplies a replacement. A null
- * secret opens the webhook. A new webhook without a supplied secret gets one
- * generated for it. A source's secret can be as long as the source makes it.
+ * Preserve the current verification on edits, including previously unsigned
+ * webhooks, unless the editor explicitly changes the secret.
  */
 function webhookCheck(
 	secrets: Secrets.Interface,
@@ -621,9 +601,6 @@ function webhookCheck(
 	}
 	const brought = input.filter ?? currentSettings?.filter;
 	const filter = brought?.length ? brought : undefined;
-	if (typeof input.secret === "string" && !webhookSecretLongEnough(auth.kind, input.secret)) {
-		return Effect.fail(new WebhookSecretTooShort());
-	}
 	if (current && input.secret === undefined) {
 		return Effect.succeed({
 			auth,
@@ -637,24 +614,33 @@ function webhookCheck(
 			secret: null,
 		});
 	}
-	if (input.secret === null) {
-		return Effect.succeed({
+	return Effect.map(
+		prepareSecret(secrets, auth, input.secret),
+		({ secretEncrypted, generated }) => ({
 			auth,
 			deliveryIdHeader,
 			filter,
-			secretValues: AutomationStore.NO_WEBHOOK_SECRET,
-			secret: null,
-		});
-	}
-	const secret = input.secret ?? generateSecret(auth.kind);
-	return Effect.succeed({
-		auth,
-		deliveryIdHeader,
-		filter,
-		secretValues: {
-			...AutomationStore.NO_WEBHOOK_SECRET,
-			secretEncrypted: secrets.encrypt(secret),
-		},
-		secret,
+			secretValues: { ...AutomationStore.NO_WEBHOOK_SECRET, secretEncrypted },
+			secret: generated,
+		}),
+	);
+}
+
+/** Only a generated secret may leave the write. */
+function prepareSecret(
+	secrets: Secrets.Interface,
+	auth: WebhookAuth,
+	input: WebhookSecretInput | undefined,
+) {
+	return Effect.gen(function* () {
+		if (input === undefined) {
+			const generated = generateSecret(auth.kind);
+			return { secretEncrypted: secrets.encrypt(generated), generated };
+		}
+		if (typeof input === "object") {
+			return { secretEncrypted: null, generated: null };
+		}
+		if (!webhookSecretLongEnough(auth.kind, input)) return yield* new WebhookSecretTooShort();
+		return { secretEncrypted: secrets.encrypt(input), generated: null };
 	});
 }

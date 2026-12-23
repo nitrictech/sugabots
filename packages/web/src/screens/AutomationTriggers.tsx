@@ -37,12 +37,9 @@ import {
 } from "./AutomationRepository.tsx";
 import { TriggerKindMark, TriggerKindStep, triggerKindChoice } from "./AutomationTriggerKinds.tsx";
 import {
-	authNote,
 	NEW_WEBHOOK,
 	NewWebhookGroups,
-	NO_SECRET_NOTE,
-	SECRET_TOO_SHORT_NOTE,
-	secretReady,
+	secretError,
 	type WebhookDraft,
 } from "./AutomationWebhook.tsx";
 import { RoutineGroups } from "./RoutineSchedule.tsx";
@@ -143,14 +140,15 @@ export function buildTriggerInput(
 				: { notReady: PICK_A_DAY_NOTE };
 		case "webhook": {
 			const { auth, deliveryIdHeader, secret, filter } = draft.webhook;
-			if (!secretReady(auth, secret)) return { notReady: SECRET_TOO_SHORT_NOTE };
-			const trimmed = secret.trim();
+			const error = secretError(draft.webhook);
+			const supplied = typeof secret === "string" ? secret.trim() : secret;
+			if (error) return { notReady: error };
 			return {
 				input: {
 					kind: "webhook",
 					auth,
 					deliveryIdHeader,
-					secret: trimmed === "" ? null : trimmed,
+					...(supplied ? { secret: supplied } : {}),
 					...(filter.length > 0 ? { filter } : {}),
 				},
 			};
@@ -246,7 +244,14 @@ export function TriggersGroup({
 						key={key}
 						icon={<TriggerKindMark choice={choice} />}
 						label={<span className="whitespace-normal wrap-anywhere">{triggerLabel(trigger)}</span>}
-						sub={choice.label}
+						sub={
+							trigger.kind === "webhook" &&
+							("secretStatus" in trigger
+								? trigger.secretStatus === "none"
+								: typeof trigger.secret === "object")
+								? "No authentication"
+								: choice.label
+						}
 						chevron={editable}
 						onClick={editable ? () => onOpen(key) : undefined}
 					/>
@@ -317,6 +322,8 @@ export function TriggerDialog({
 			<DialogFormStep
 				onSubmit={(event) => {
 					event.preventDefault();
+					// A confirmation dialog submits its own form through a portal.
+					if (event.target !== event.currentTarget) return;
 					if (saving && !filterEditing && "input" in written)
 						void settle(() => onSave(written.input));
 					else if (!saving && !savingSettings) done();
@@ -335,16 +342,18 @@ export function TriggerDialog({
 					backDisabled={pending}
 				/>
 				<DialogFormBody>
-					<DialogFormScroll height="picker-tall">
-						{settings ?? (
-							<DraftGroups
-								owner={owner}
-								draft={draft}
-								onChange={setDraft}
-								onFilterEditingChange={setFilterEditing}
-							/>
-						)}
-					</DialogFormScroll>
+					<div inert={pending}>
+						<DialogFormScroll height="picker-tall">
+							{settings ?? (
+								<DraftGroups
+									owner={owner}
+									draft={draft}
+									onChange={setDraft}
+									onFilterEditingChange={setFilterEditing}
+								/>
+							)}
+						</DialogFormScroll>
+					</div>
 					{failure !== undefined && <Alert variant="destructive">{failureMessage(failure)}</Alert>}
 				</DialogFormBody>
 				<DialogFormFooter
@@ -408,10 +417,6 @@ function DraftGroups({
 				<NewWebhookGroups
 					draft={draft.webhook}
 					onFilterEditingChange={onFilterEditingChange}
-					note={
-						notReady ??
-						(draft.webhook.secret.trim() === "" ? NO_SECRET_NOTE : authNote(draft.webhook.auth))
-					}
 					onChange={(webhook) => onChange({ ...draft, webhook })}
 				/>
 			);

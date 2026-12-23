@@ -1,17 +1,16 @@
 import type {
 	Automation,
-	AutomationCurrentSecret,
 	AutomationListStatus,
 	AutomationTriggerInput,
 	AutomationUpdate,
 	AutomationWriteResult,
 	NewAutomation,
 	Run,
+	WebhookSecretInput,
 } from "@sugabots/contracts";
 import {
 	type QueryClient,
 	queryOptions,
-	skipToken,
 	useMutation,
 	useQuery,
 	useQueryClient,
@@ -118,31 +117,11 @@ function automationListQuery(projectId: string) {
 	});
 }
 
-/** Webhook secrets, by trigger, kept out of `AUTOMATIONS_KEY` so refreshing the lists doesn't read them again. */
-const SECRET_KEY = "automation-secret";
-
 /** One of an automation's triggers, through the project the automation belongs to. */
-export interface TriggerAddress {
+interface TriggerAddress {
 	projectId: string;
 	automationId: string;
 	triggerId: string;
-}
-
-/**
- * A webhook trigger's current secret, for somebody who manages it. Nothing
- * is read for anybody else, since the API would refuse them.
- */
-export function useAutomationSecret({
-	canManage,
-	...address
-}: TriggerAddress & { canManage: boolean }) {
-	return useQuery({
-		queryKey: [SECRET_KEY, address.triggerId],
-		queryFn: canManage
-			? ({ signal }) =>
-					Effect.runPromise(client.api.automations.getSecret({ params: address }), { signal })
-			: skipToken,
-	});
 }
 
 /** Each change names the project its automation belongs to, since automations are addressed through their project. */
@@ -155,26 +134,18 @@ export function useAutomationActions() {
 			// `projectChatsKey()` in chats.ts, which imports this module.
 			queries.invalidateQueries({ queryKey: ["project-chats"] }),
 		]);
-	const keepSecret = (triggerId: string, current: AutomationCurrentSecret) =>
-		queries.setQueryData([SECRET_KEY, triggerId], current);
-	const written = (result: AutomationWriteResult) => {
-		for (const { triggerId, secret } of result.secrets)
-			keepSecret(triggerId, { kind: "set", secret });
-		// A webhook given no new secret kept the one it had, or was left without.
-		const made = new Set(result.secrets.map((one) => one.triggerId));
-		for (const trigger of result.automation.triggers) {
-			if (trigger.kind === "webhook" && !made.has(trigger.id)) {
-				void queries.invalidateQueries({ queryKey: [SECRET_KEY, trigger.id] });
-			}
-		}
-		return refresh();
-	};
 	const { automations } = client.api;
+	// Show generated secrets immediately, even if a list refresh stalls.
+	const written = ({ secrets }: AutomationWriteResult) => {
+		const refreshed = refresh();
+		return secrets.length ? undefined : refreshed;
+	};
 
 	return {
 		create: useMutation({
 			mutationFn: ({ projectId, json }: { projectId: string; json: NewAutomation }) =>
 				Effect.runPromise(automations.create({ params: { projectId }, payload: json })),
+			gcTime: 0,
 			onSuccess: written,
 		}),
 		update: useMutation({
@@ -190,13 +161,7 @@ export function useAutomationActions() {
 				Effect.runPromise(
 					automations.update({ params: { projectId, automationId }, payload: { changes: json } }),
 				),
-			onSuccess: (result) =>
-				"restricted" in result.automation
-					? refresh()
-					: written({
-							automation: result.automation,
-							secrets: [...result.secrets],
-						}),
+			onSuccess: refresh,
 		}),
 		remove: useMutation({
 			mutationFn: ({ projectId, automationId }: { projectId: string; automationId: string }) =>
@@ -229,12 +194,13 @@ export function useAutomationActions() {
 						payload: { trigger: json },
 					}),
 				),
+			gcTime: 0,
 			onSuccess: written,
 		}),
 		updateTrigger: useMutation({
 			mutationFn: ({ json, ...params }: TriggerAddress & { json: AutomationTriggerInput }) =>
 				Effect.runPromise(automations.updateTrigger({ params, payload: { trigger: json } })),
-			onSuccess: written,
+			onSuccess: refresh,
 		}),
 		removeTrigger: useMutation({
 			mutationFn: (params: TriggerAddress) =>
@@ -242,15 +208,33 @@ export function useAutomationActions() {
 			onSuccess: refresh,
 		}),
 		rotateSecret: useMutation({
-			mutationFn: ({
-				secret,
-				...params
-			}: TriggerAddress & {
-				/** Null leaves the trigger without one, so its address alone runs the automation. */
-				secret: string | null;
-			}) => Effect.runPromise(automations.rotateSecret({ params, payload: { secret } })),
-			onSuccess: ({ secret }, { triggerId }) =>
-				keepSecret(triggerId, secret === null ? { kind: "none" } : { kind: "set", secret }),
+			mutationFn: ({ secret, ...params }: TriggerAddress & { secret?: WebhookSecretInput }) =>
+				Effect.runPromise(
+					automations.rotateSecret({ params, payload: secret === undefined ? {} : { secret } }),
+				),
+			gcTime: 0,
+			onSuccess: (_, { projectId, automationId, triggerId, secret }) => {
+				const key = automationListQuery(projectId).queryKey;
+				const secretStatus = typeof secret === "object" ? ("none" as const) : ("set" as const);
+				// A failed refresh must not leave an unsigned webhook marked as protected.
+				queries.setQueryData(key, (rows) =>
+					rows?.map((row) => {
+						if (row.id !== automationId || !("triggers" in row)) return row;
+						return {
+							...row,
+							triggers: row.triggers.map((trigger) =>
+								trigger.id === triggerId && trigger.kind === "webhook"
+									? {
+											...trigger,
+											secretStatus,
+										}
+									: trigger,
+							),
+						};
+					}),
+				);
+				void refresh();
+			},
 		}),
 	};
 }

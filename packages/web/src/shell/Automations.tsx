@@ -23,6 +23,7 @@ import {
 } from "@/screens/AutomationActions.tsx";
 import { buildAutomationCopy } from "@/screens/AutomationEditor.tsx";
 import { automationOutcome, RunStatus } from "@/screens/AutomationRun.tsx";
+import { useGeneratedSecrets } from "@/screens/AutomationWebhook.tsx";
 import { DirectoryGroup, DirectoryPage, DirectoryRow, DirectoryToolbar } from "@/shell/Page.tsx";
 import { EmptyState } from "@/ui/patterns/empty-state.tsx";
 import { FilterField } from "@/ui/patterns/filter-field.tsx";
@@ -71,6 +72,7 @@ interface RowActions {
 }
 
 interface AutomationDirectoryProps extends RowActions {
+	secretDialog?: ReactNode;
 	owner: ResourceOwner;
 	automations: readonly ShownAutomation[] | undefined;
 	isError?: boolean;
@@ -86,7 +88,8 @@ export function useAutomationDirectory(
 	const list = useListedAutomations(owner);
 	const { create, update, remove } = useAutomationActions();
 	const refreshFeed = useRefreshAutomationFeed();
-	const directory = { owner, ...list };
+	const generated = useGeneratedSecrets();
+	const directory = { owner, ...list, secretDialog: generated.dialog };
 	if (!resourcePermissions(owner).manageAutomations) return directory;
 	return {
 		...directory,
@@ -95,14 +98,18 @@ export function useAutomationDirectory(
 			const feed = list.automations?.find((row) => row.automation.id === automationId)?.chat;
 			if (feed) await refreshFeed(feed.id);
 		},
-		duplicateAutomation: async (automation) => {
-			const names = list.automations?.map((row) => row.automation.name) ?? [];
-			const { automation: copy } = await create.mutateAsync({
-				projectId,
-				json: buildAutomationCopy(automation, names),
-			});
-			await openCopy(copy.id);
-		},
+		duplicateAutomation:
+			create.isPending || generated.dialog
+				? undefined
+				: async (automation) => {
+						const names = list.automations?.map((row) => row.automation.name) ?? [];
+						const { automation: copy, secrets } = await create.mutateAsync({
+							projectId,
+							json: buildAutomationCopy(automation, names),
+						});
+						create.reset();
+						generated.show(secrets, () => void openCopy(copy.id));
+					},
 		deleteAutomation: (automationId) => remove.mutateAsync({ projectId, automationId }),
 	};
 }
@@ -127,6 +134,7 @@ function emptyAutomations(owner: ResourceOwner) {
 
 /** Keep the dialogs outside the filtered rows. A rename or deletion can remove its own row. */
 export function AutomationListView({
+	secretDialog,
 	owner,
 	automations,
 	isError,
@@ -180,6 +188,7 @@ export function AutomationListView({
 	);
 	const rows = (
 		<>
+			{secretDialog}
 			{isError && (
 				<Alert variant="destructive">
 					<CircleAlert />

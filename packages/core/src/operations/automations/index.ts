@@ -9,7 +9,7 @@ import { addTrigger } from "./add-trigger.ts";
 import { create } from "./create.ts";
 import { createWithRoutine, listInChat, updateInChat } from "./in-chat.ts";
 import { list } from "./list.ts";
-import { getSecret, removeTrigger, rotateSecret, updateTrigger } from "./manage-trigger.ts";
+import { removeTrigger, rotateSecret, updateTrigger } from "./manage-trigger.ts";
 import { projectRuns } from "./project-runs.ts";
 import { remove } from "./remove.ts";
 import { run } from "./run.ts";
@@ -28,7 +28,6 @@ export const automationsOperations = {
 	"automations.addTrigger": addTrigger,
 	"automations.updateTrigger": updateTrigger,
 	"automations.removeTrigger": removeTrigger,
-	"automations.getSecret": getSecret,
 	"automations.rotateSecret": rotateSecret,
 	"automations.projectRuns": projectRuns,
 	"automations.webhook": webhook,

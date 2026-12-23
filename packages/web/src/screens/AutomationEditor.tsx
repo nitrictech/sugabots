@@ -40,6 +40,7 @@ import {
 	type TriggerSection,
 	TriggersGroup,
 } from "./AutomationTriggers.tsx";
+import { useGeneratedSecrets } from "./AutomationWebhook.tsx";
 
 /** An automation with the bot or project it belongs to. */
 export interface PlacedAutomation {
@@ -49,8 +50,7 @@ export interface PlacedAutomation {
 
 /**
  * An automation being made for `owner`. Nothing is saved until Create, which
- * opens the new automation's own page; a webhook's secret is made then, and
- * shown there.
+ * shows any generated secrets before opening the automation.
  */
 export function NewAutomationPage({
 	headingLevel = 2,
@@ -70,6 +70,7 @@ export function NewAutomationPage({
 	// The dialog open on a trigger, by its key, or on adding one to a section.
 	const [open, setOpen] = useState<{ key: string } | { adding: TriggerSection }>();
 	const actions = useAutomationActions();
+	const generated = useGeneratedSecrets();
 	const runner = useDefaultBot(owner);
 	const listed = triggers.flatMap(({ key, draft }) => {
 		const written = buildTriggerInput(draft);
@@ -89,7 +90,8 @@ export function NewAutomationPage({
 					triggers: listed.map(({ trigger }) => trigger),
 				},
 			});
-			onCreated(created.automation);
+			actions.create.reset();
+			generated.show(created.secrets, () => onCreated(created.automation));
 		} catch {
 			// The page shows the error.
 		}
@@ -127,7 +129,7 @@ export function NewAutomationPage({
 					key={section}
 					section={section}
 					triggers={listed}
-					editable
+					editable={!actions.create.isPending}
 					onOpen={(key) => setOpen({ key })}
 					onAdd={() => setOpen({ adding: section })}
 				/>
@@ -143,6 +145,7 @@ export function NewAutomationPage({
 					Create automation
 				</Button>
 			</Row>
+			{generated.dialog}
 			<Dialog open={open !== undefined} onOpenChange={(opened) => !opened && setOpen(undefined)}>
 				{open !== undefined && (
 					<TriggerDialog

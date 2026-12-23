@@ -134,12 +134,16 @@ Turn **Manage its automations** off under a bot's **Built-in tools** to stop it.
 ## When something calls it
 
 A **Webhook** trigger runs its automation whenever its address is called, so other apps can set
-the project's default bot to work. Each webhook has an address and a secret of its own.
+the project's default bot to work. Each webhook has its own address. Paste a secret or leave the
+field blank to generate one when you save. Copy a generated secret right away.
+You can't see it again, even if you manage the automation.
 
 <Careful title="Changing the secret">
 
-The old secret stops working as soon as a new one is saved, so update the app
-that calls the address straight away.
+Choose **Replace secret** and paste the new secret, then choose **Save secret**.
+For GitHub or a generic caller, you can also choose **Generate secret**.
+The old secret stops working immediately.
+Update the app that calls the address straight away.
 
 </Careful>
 
@@ -149,7 +153,9 @@ so it isn't taken as orders. The caller proves it holds the secret the way the
 webhook's **Source** and **Auth** say:
 
 - **GitHub**, **Stripe**, **Slack** or **Linear**: paste the signing secret the
-  source made, and add the address in the source, which signs each call itself.
+  source made. If you need the address first, save the webhook and register its
+  address with the source. Replace the generated secret with the signing
+  secret the source gives you before sending calls.
   Slack's address check is answered for you. Linear's signed timestamp must be
   within one minute of the server clock. Slack and Stripe allow five minutes.
 - **Generic**, for any other caller, with one **Auth**:
@@ -166,9 +172,10 @@ least 16 characters.
 
 <Careful title="Protect the webhook">
 
-With no secret, anyone with the address can start a run. That can use paid
-models and tools set to **Allow**. Configure authentication before sharing
-the address.
+Choose **No authentication** and confirm only if anyone with the address
+should be able to start runs, incur costs and use tools set to **Allow**.
+Existing webhooks without authentication keep working. Review them in
+**Automations** and set a secret to require authentication.
 
 </Careful>
 

@@ -59,7 +59,7 @@ export function serveRenamedPaths<E, R>(
 }
 
 /** A router over the old paths, configured as the app's, finding the path that replaced each. */
-function renamedPaths(config: Partial<FindMyWay.RouterConfig>): FindMyWay.Router<string> {
+export function renamedPaths(config: Partial<FindMyWay.RouterConfig>): FindMyWay.Router<string> {
 	const router = FindMyWay.make<string>(config);
 	for (const [before, now] of RENAMED_PATH_PREFIXES) {
 		router.all(before.endsWith("/") ? `${before}*` : before, now);

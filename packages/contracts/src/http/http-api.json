@@ -32,7 +32,7 @@
 			},
 			"query": {},
 			"body": {
-				"trigger": "{ kind: \"routine\"; schedule: { repeat: \"daily\"; every: integer; times: Array<integer>; startsOn: string } | { repeat: \"weekly\"; every: integer; days: Array<\"mon\" | \"tue\" | \"wed\" | \"thu\" | \"fri\" | \"sat\" | \"sun\">; times: Array<integer>; startsOn: string } | { repeat: \"monthly\"; every: integer; dayOfMonth: integer | \"last\"; times: Array<integer>; startsOn: string } | { repeat: \"cron\"; expression: string }; timezone: string } | { kind: \"webhook\"; auth?: { kind: \"github\" | \"stripe\" | \"slack\" | \"linear\" } | { kind: \"hmac\"; header: string; algorithm: \"sha1\" | \"sha256\" | \"sha512\"; encoding: \"hex\" | \"base64\" } | { kind: \"api_key\"; header: string } | { kind: \"bearer\" } | { kind: \"basic\"; username: string } | null; deliveryIdHeader?: string | null | { kind: \"automatic\" }; filter?: Array<{ path: string; oneOf: Array<string> }> | null; secret?: string | null; schedule?: never | null; timezone?: never | null } | { kind: \"github\"; connectorId: uuid; repository: string; events: Array<\"pull_request_opened\" | \"pull_request_review\" | \"pull_request_comment\" | \"issue_opened\" | \"issue_comment\" | \"checks_failed\" | \"push\"> }"
+				"trigger": "{ kind: \"routine\"; schedule: { repeat: \"daily\"; every: integer; times: Array<integer>; startsOn: string } | { repeat: \"weekly\"; every: integer; days: Array<\"mon\" | \"tue\" | \"wed\" | \"thu\" | \"fri\" | \"sat\" | \"sun\">; times: Array<integer>; startsOn: string } | { repeat: \"monthly\"; every: integer; dayOfMonth: integer | \"last\"; times: Array<integer>; startsOn: string } | { repeat: \"cron\"; expression: string }; timezone: string } | { kind: \"webhook\"; auth?: { kind: \"github\" | \"stripe\" | \"slack\" | \"linear\" } | { kind: \"hmac\"; header: string; algorithm: \"sha1\" | \"sha256\" | \"sha512\"; encoding: \"hex\" | \"base64\" } | { kind: \"api_key\"; header: string } | { kind: \"bearer\" } | { kind: \"basic\"; username: string } | null; deliveryIdHeader?: string | null | { kind: \"automatic\" }; filter?: Array<{ path: string; oneOf: Array<string> }> | null; secret?: string | { kind: \"noAuthentication\" }; schedule?: never | null; timezone?: never | null } | { kind: \"github\"; connectorId: uuid; repository: string; events: Array<\"pull_request_opened\" | \"pull_request_review\" | \"pull_request_comment\" | \"issue_opened\" | \"issue_comment\" | \"checks_failed\" | \"push\"> }"
 			},
 			"errors": {
 				"ActionForbidden": 403,
@@ -59,7 +59,7 @@
 				"name": "string",
 				"instructions": "string",
 				"state": "optional \"enabled\" | \"paused\" | null",
-				"triggers": "Array<{ kind: \"routine\"; schedule: { repeat: \"daily\"; every: integer; times: Array<integer>; startsOn: string } | { repeat: \"weekly\"; every: integer; days: Array<\"mon\" | \"tue\" | \"wed\" | \"thu\" | \"fri\" | \"sat\" | \"sun\">; times: Array<integer>; startsOn: string } | { repeat: \"monthly\"; every: integer; dayOfMonth: integer | \"last\"; times: Array<integer>; startsOn: string } | { repeat: \"cron\"; expression: string }; timezone: string } | { kind: \"webhook\"; auth?: { kind: \"github\" | \"stripe\" | \"slack\" | \"linear\" } | { kind: \"hmac\"; header: string; algorithm: \"sha1\" | \"sha256\" | \"sha512\"; encoding: \"hex\" | \"base64\" } | { kind: \"api_key\"; header: string } | { kind: \"bearer\" } | { kind: \"basic\"; username: string } | null; deliveryIdHeader?: string | null | { kind: \"automatic\" }; filter?: Array<{ path: string; oneOf: Array<string> }> | null; secret?: string | null; schedule?: never | null; timezone?: never | null } | { kind: \"github\"; connectorId: uuid; repository: string; events: Array<\"pull_request_opened\" | \"pull_request_review\" | \"pull_request_comment\" | \"issue_opened\" | \"issue_comment\" | \"checks_failed\" | \"push\"> }>"
+				"triggers": "Array<{ kind: \"routine\"; schedule: { repeat: \"daily\"; every: integer; times: Array<integer>; startsOn: string } | { repeat: \"weekly\"; every: integer; days: Array<\"mon\" | \"tue\" | \"wed\" | \"thu\" | \"fri\" | \"sat\" | \"sun\">; times: Array<integer>; startsOn: string } | { repeat: \"monthly\"; every: integer; dayOfMonth: integer | \"last\"; times: Array<integer>; startsOn: string } | { repeat: \"cron\"; expression: string }; timezone: string } | { kind: \"webhook\"; auth?: { kind: \"github\" | \"stripe\" | \"slack\" | \"linear\" } | { kind: \"hmac\"; header: string; algorithm: \"sha1\" | \"sha256\" | \"sha512\"; encoding: \"hex\" | \"base64\" } | { kind: \"api_key\"; header: string } | { kind: \"bearer\" } | { kind: \"basic\"; username: string } | null; deliveryIdHeader?: string | null | { kind: \"automatic\" }; filter?: Array<{ path: string; oneOf: Array<string> }> | null; secret?: string | { kind: \"noAuthentication\" }; schedule?: never | null; timezone?: never | null } | { kind: \"github\"; connectorId: uuid; repository: string; events: Array<\"pull_request_opened\" | \"pull_request_review\" | \"pull_request_comment\" | \"issue_opened\" | \"issue_comment\" | \"checks_failed\" | \"push\"> }>"
 			},
 			"errors": {
 				"ActionForbidden": 403,
@@ -70,28 +70,6 @@
 				"ResourceHidden": 404,
 				"WebhookDeliveryIdHeaderRejected": 400,
 				"WebhookSecretTooShort": 400
-			}
-		},
-		"automations.getSecret": {
-			"route": "GET /projects/:projectId/automations/:automationId/triggers/:triggerId/secret",
-			"answers": [
-				200
-			],
-			"params": {
-				"projectId": "uuid",
-				"automationId": "string",
-				"triggerId": "uuid"
-			},
-			"query": {},
-			"body": {},
-			"errors": {
-				"ActionForbidden": 403,
-				"AutomationNotFound": 404,
-				"AutomationTriggerNotFound": 404,
-				"AutomationTriggerRejected": 400,
-				"BotCannotReach": 403,
-				"ResourceHidden": 404,
-				"WebhookSecretRestricted": 403
 			}
 		},
 		"automations.list": {
@@ -181,7 +159,7 @@
 			},
 			"query": {},
 			"body": {
-				"secret": "optional string | null"
+				"secret": "optional string | { kind: \"noAuthentication\" }"
 			},
 			"errors": {
 				"ActionForbidden": 403,
@@ -249,7 +227,7 @@
 			},
 			"query": {},
 			"body": {
-				"trigger": "{ kind: \"routine\"; schedule: { repeat: \"daily\"; every: integer; times: Array<integer>; startsOn: string } | { repeat: \"weekly\"; every: integer; days: Array<\"mon\" | \"tue\" | \"wed\" | \"thu\" | \"fri\" | \"sat\" | \"sun\">; times: Array<integer>; startsOn: string } | { repeat: \"monthly\"; every: integer; dayOfMonth: integer | \"last\"; times: Array<integer>; startsOn: string } | { repeat: \"cron\"; expression: string }; timezone: string } | { kind: \"webhook\"; auth?: { kind: \"github\" | \"stripe\" | \"slack\" | \"linear\" } | { kind: \"hmac\"; header: string; algorithm: \"sha1\" | \"sha256\" | \"sha512\"; encoding: \"hex\" | \"base64\" } | { kind: \"api_key\"; header: string } | { kind: \"bearer\" } | { kind: \"basic\"; username: string } | null; deliveryIdHeader?: string | null | { kind: \"automatic\" }; filter?: Array<{ path: string; oneOf: Array<string> }> | null; secret?: string | null; schedule?: never | null; timezone?: never | null } | { kind: \"github\"; connectorId: uuid; repository: string; events: Array<\"pull_request_opened\" | \"pull_request_review\" | \"pull_request_comment\" | \"issue_opened\" | \"issue_comment\" | \"checks_failed\" | \"push\"> }"
+				"trigger": "{ kind: \"routine\"; schedule: { repeat: \"daily\"; every: integer; times: Array<integer>; startsOn: string } | { repeat: \"weekly\"; every: integer; days: Array<\"mon\" | \"tue\" | \"wed\" | \"thu\" | \"fri\" | \"sat\" | \"sun\">; times: Array<integer>; startsOn: string } | { repeat: \"monthly\"; every: integer; dayOfMonth: integer | \"last\"; times: Array<integer>; startsOn: string } | { repeat: \"cron\"; expression: string }; timezone: string } | { kind: \"webhook\"; auth?: { kind: \"github\" | \"stripe\" | \"slack\" | \"linear\" } | { kind: \"hmac\"; header: string; algorithm: \"sha1\" | \"sha256\" | \"sha512\"; encoding: \"hex\" | \"base64\" } | { kind: \"api_key\"; header: string } | { kind: \"bearer\" } | { kind: \"basic\"; username: string } | null; deliveryIdHeader?: string | null | { kind: \"automatic\" }; filter?: Array<{ path: string; oneOf: Array<string> }> | null; secret?: string | { kind: \"noAuthentication\" }; schedule?: never | null; timezone?: never | null } | { kind: \"github\"; connectorId: uuid; repository: string; events: Array<\"pull_request_opened\" | \"pull_request_review\" | \"pull_request_comment\" | \"issue_opened\" | \"issue_comment\" | \"checks_failed\" | \"push\"> }"
 			},
 			"errors": {
 				"ActionForbidden": 403,

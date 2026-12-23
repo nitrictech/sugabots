@@ -5,6 +5,7 @@ import { WebhookRefused } from "@sugabots/contracts/errors/automations";
 import { and, eq, isNull } from "drizzle-orm";
 import { Context, DateTime, Effect, Layer } from "effect";
 import {
+	authenticationVersion,
 	type Delivery,
 	deliveryAuthentic,
 	verifyLegacyBearerSecret,
@@ -110,6 +111,11 @@ export const make = Effect.gen(function* () {
 						source: {
 							kind: "trigger",
 							trigger: found.trigger,
+							authenticationVersion: authenticationVersion(
+								found.settings.auth,
+								secret,
+								legacyBearerSecretDigest,
+							),
 							automation: found.automation,
 							project: found.project,
 						},
