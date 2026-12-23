@@ -99,6 +99,18 @@ export const projectsContracts = {
 			reason: "A personal bot's workspace guide lists the projects its creator sees.",
 		},
 	}),
+	"projects.setPinned": OperationContract.make("projects.setPinned", {
+		description: "Pin or unpin a project in your sidebar. You must belong to the project.",
+		input: Schema.Struct({ projectId: projectIdSchema, pinned: Schema.Boolean }),
+		output: Schema.Void,
+		errors: refusals,
+		changes: true,
+		http: { kind: "offered", method: "PUT", path: "/projects/:projectId/pin" },
+		botLoop: {
+			kind: "heldBack",
+			reason: "Only the signed-in member arranges their project shortcuts.",
+		},
+	}),
 	"projects.create": OperationContract.make("projects.create", {
 		description:
 			"Make a project with its creator as the first Manager. Optionally include a Shared bot as its default. Workspace members can find and join Public projects. Only members can find Private projects.",

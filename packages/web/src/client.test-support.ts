@@ -26,6 +26,7 @@ export const client = {
 		me: vi.fn(),
 		workspaceAccess: vi.fn(),
 		workspaces: {
+			movePin: vi.fn(),
 			list: vi.fn(),
 			create: vi.fn(),
 			update: vi.fn(),
@@ -58,6 +59,7 @@ export const client = {
 		},
 		projects: {
 			list: vi.fn(),
+			setPinned: vi.fn(),
 			create: vi.fn(),
 			update: vi.fn(),
 			remove: vi.fn(),

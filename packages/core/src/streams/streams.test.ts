@@ -1348,6 +1348,27 @@ describe.skipIf(!process.env.DATABASE_URL)("following streams, which prove again
 		});
 	});
 
+	it("sends pin changes to the member's other session, keeping them private", async () => {
+		const { ed, vi, project, workspace, pub } = await staffed();
+		const first = await signedIn.member(ed);
+		const second = await signedIn.member(ed);
+		const own = await following(second, "events.followOwn", {});
+		const otherMember = await following(await signedIn.member(vi), "events.followOwn", {});
+
+		await call(first, "projects.setPinned", { projectId: project, pinned: true });
+		expect(await own.next()).toMatchObject({
+			event: streamEvent("pins.changed", { workspaceId: workspace, kind: "project" }),
+		});
+		await call(first, "bots.pin", { botId: pub.id });
+		expect(await own.next()).toMatchObject({
+			event: streamEvent("pins.changed", { workspaceId: workspace, kind: "bot" }),
+		});
+
+		const sentinel = streamEvent("approvals.changed", { toolCallId: randomUUID() });
+		await commit(userStream(vi), sentinel);
+		expect(await nextType(otherMember)).toBe(sentinel.type);
+	});
+
 	describe("its session", () => {
 		it("ends every stream opened with a session when the session ends, and none opened with another", async () => {
 			const world = await staffed();

@@ -29,6 +29,7 @@ import {
 	SystemBotImmutable,
 	SystemBotMissing,
 } from "@sugabots/contracts/errors/bots";
+import type { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import {
 	and,
 	asc,
@@ -52,17 +53,11 @@ import {
 	transaction,
 } from "../../database/database.ts";
 import { violatedUniqueConstraint } from "../../database/errors.ts";
-import {
-	bot,
-	botManager,
-	botManagerChange,
-	membership,
-	pinnedBot,
-	project,
-} from "../../database/schema.ts";
+import { bot, botManager, botManagerChange, membership, project } from "../../database/schema.ts";
 import { botRemovalStarted, roleIn } from "../../proofs/facts.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { membershipOf } from "../membership/member-reads.ts";
+import { lockMemberPins } from "../pins.ts";
 import { type MemberFacingBotRow, memberFacingBotRow } from "./bot.ts";
 import { INTERVIEW_PROMPT } from "./interview-prompt.ts";
 import { SYSTEM_BOTS } from "./system-bots.ts";
@@ -78,7 +73,7 @@ export interface Interface {
 	readonly create: (
 		workspaceId: string,
 		input: { createdById: string; bot: NewBot },
-	) => Effect.Effect<MemberFacingBotRow, BotNameTaken | BotHandleReserved>;
+	) => Effect.Effect<MemberFacingBotRow, BotNameTaken | BotHandleReserved | ResourceHidden>;
 	readonly update: (
 		workspaceId: string,
 		botId: string,
@@ -89,13 +84,6 @@ export interface Interface {
 	>;
 	/** Retains the identity and history, freeing the name and handle for a new bot. */
 	readonly remove: (workspaceId: string, botId: string) => Effect.Effect<void, SystemBotImmutable>;
-	/** Pins or unpins the bot for `memberId`. Pinning one already pinned changes nothing. */
-	readonly setPinned: (input: {
-		workspaceId: string;
-		memberId: string;
-		botId: string;
-		pinned: boolean;
-	}) => Effect.Effect<void>;
 	/** Creates the system bots of a workspace being made, with no model. */
 	readonly createSystemBots: (input: {
 		workspaceId: string;
@@ -197,11 +185,8 @@ export const make = Effect.gen(function* () {
 						if (!created) {
 							return yield* Effect.die(new Error("Bot insert returned a system bot row"));
 						}
-						yield* query((db) =>
-							db
-								.insert(pinnedBot)
-								.values({ workspaceId, memberId: createdById, botId: created.id }),
-						);
+						const pins = yield* lockMemberPins(workspaceId, createdById);
+						yield* pins.setBot(created.id, true);
 						if (created.visibility === "public") {
 							yield* insertManager({
 								workspaceId,
@@ -294,18 +279,6 @@ export const make = Effect.gen(function* () {
 						);
 					}),
 				),
-			),
-
-		setPinned: ({ workspaceId, memberId, botId, pinned }) =>
-			operation(
-				"setPinned",
-				query((db) =>
-					pinned
-						? db.insert(pinnedBot).values({ workspaceId, memberId, botId }).onConflictDoNothing()
-						: db
-								.delete(pinnedBot)
-								.where(and(eq(pinnedBot.memberId, memberId), eq(pinnedBot.botId, botId))),
-				).pipe(Effect.asVoid),
 			),
 
 		createSystemBots: ({ workspaceId, createdById }) =>

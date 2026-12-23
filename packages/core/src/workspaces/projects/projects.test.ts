@@ -98,6 +98,7 @@ describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
 				callOperation(await signIn(memberId), name, input);
 		return {
 			list: operation("projects.list"),
+			setPinned: operation("projects.setPinned"),
 			create: operation("projects.create"),
 			update: operation("projects.update"),
 			remove: operation("projects.remove"),
@@ -210,6 +211,89 @@ describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
 
 		// The model the cases make bots on.
 		await seedModelProvider(workspaceId, { models: [{ modelId: "test-model" }] });
+	});
+
+	it("keeps pin order across sessions, private to the membership that pinned the project", async () => {
+		const { id: projectId } = await create(adminId, {
+			name: "Roadmap",
+			slug: "roadmap",
+			visibility: "public",
+		});
+		const pin = { projectId, pinned: true };
+		const member = projectsAs(editorId);
+		const pinPosition = async (memberId: string) =>
+			(await visibleTo(memberId)).find((project) => project.id === projectId)?.pinPosition;
+
+		await expect(member.setPinned(pin)).rejects.toThrow(ResourceHidden);
+		await member.join({ projectId });
+		await member.setPinned(pin);
+		const firstPin = await pinPosition(editorId);
+		expect(firstPin).toBe(0);
+		expect(await pinPosition(adminId)).toBeUndefined();
+		await member.setPinned(pin);
+		expect(await pinPosition(editorId)).toBe(firstPin);
+
+		await member.setPinned({ projectId, pinned: false });
+		expect(await pinPosition(editorId)).toBeUndefined();
+		await member.setPinned(pin);
+		await member.leave({ projectId });
+		await member.join({ projectId });
+		expect(await pinPosition(editorId)).toBeUndefined();
+	});
+
+	it("orders project and bot pins together, privately per workspace member, even after a stale drop", async () => {
+		const first = await create(adminId, { name: "First", slug: "first" });
+		const last = await create(adminId, { name: "Last", slug: "last" });
+		const admin = await signIn(adminId);
+		const workspace = workspaceId;
+		const projectPin = { kind: "project" as const, id: first.id };
+		const botPin = { kind: "bot" as const, id: leadId };
+		const order = async () => {
+			const anotherSession = await signIn(adminId);
+			const projects = await callOperation(anotherSession, "projects.list", { workspace });
+			const bots = await callOperation(anotherSession, "bots.list", { workspace });
+			return [...projects, ...bots]
+				.filter((item) => item.pinPosition !== undefined)
+				.sort((a, b) => (a.pinPosition ?? 0) - (b.pinPosition ?? 0))
+				.map(({ id }) => id);
+		};
+
+		await projectsAs(adminId).setPinned({ projectId: first.id, pinned: true });
+		await callOperation(admin, "bots.pin", { botId: leadId });
+		await projectsAs(adminId).setPinned({ projectId: last.id, pinned: true });
+		await callOperation(admin, "bots.pin", { botId: leadId });
+		expect(await order()).toEqual([first.id, leadId, last.id]);
+
+		const move = { workspace, pin: botPin, before: projectPin };
+		await callOperation(await signIn(editorId), "workspaces.movePin", move);
+		await callOperation(admin, "workspaces.movePin", { ...move, workspace: otherWorkspaceId });
+		expect(await order()).toEqual([first.id, leadId, last.id]);
+		await callOperation(admin, "workspaces.movePin", move);
+		expect(await order()).toEqual([leadId, first.id, last.id]);
+		await callOperation(admin, "workspaces.movePin", { workspace, pin: projectPin, before: null });
+		expect(await order()).toEqual([leadId, last.id, first.id]);
+
+		await callOperation(admin, "bots.unpin", { botId: leadId });
+		await callOperation(admin, "workspaces.movePin", move);
+		await callOperation(admin, "workspaces.movePin", {
+			workspace,
+			pin: projectPin,
+			before: botPin,
+		});
+		expect(await order()).toEqual([last.id, first.id]);
+		await callOperation(admin, "bots.pin", { botId: leadId });
+		expect(await order()).toEqual([last.id, first.id, leadId]);
+	});
+
+	it("assigns distinct positions to concurrent pins from two sessions", async () => {
+		const { id: projectId } = await create(adminId, { name: "Release", slug: "release" });
+		const otherSession = await signIn(adminId);
+		const [, pinned] = await Promise.all([
+			projectsAs(adminId).setPinned({ projectId, pinned: true }),
+			callOperation(otherSession, "bots.pin", { botId: leadId }),
+		]);
+		const listed = (await visibleTo(adminId)).find((item) => item.id === projectId);
+		expect([listed?.pinPosition, pinned.pinPosition].sort()).toEqual([0, 1]);
 	});
 
 	describe("creating", () => {

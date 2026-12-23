@@ -53,8 +53,10 @@ import type {
 } from "../../proofs/workspace-permissions.ts";
 import { holdingModel } from "../../providers/model-providers/held-models.ts";
 import { ModelProviderStore } from "../../providers/model-providers/model-provider-store.ts";
+import { pinsChanged } from "../../streams/pins-changed.ts";
 import { reachChanged, reachNarrowed } from "../../streams/reach-changes.ts";
 import { processLayer, Tier } from "../../tiers.ts";
+import { lockMemberPins } from "../pins.ts";
 import { ProjectStore } from "../projects/project-store.ts";
 import { botManagers, memberFacingBot, systemBots, visibleMemberFacingBots } from "./bot-reads.ts";
 import { BotStore } from "./bot-store.ts";
@@ -298,13 +300,10 @@ export const make = Effect.gen(function* () {
 					const botId = reach.bot.value;
 					yield* transaction(
 						Effect.gen(function* () {
+							const pins = yield* lockMemberPins(reach.workspace, forMember.member);
 							yield* holdTurnOf(approved.principal.value);
-							yield* store.setPinned({
-								workspaceId: reach.workspace,
-								memberId: forMember.member,
-								botId,
-								pinned,
-							});
+							yield* pins.setBot(botId, pinned);
+							yield* outbox.publish([pinsChanged(forMember.member, reach.workspace, "bot")]);
 						}),
 					);
 					const pinnedBot = yield* shown(botId, viewerOf(reach));

@@ -54,7 +54,11 @@ import { uuidSchema } from "../uuid.ts";
 import { workspaceGuideSchema } from "../workspace-guide.ts";
 import { workspaceSearchQuerySchema, workspaceSearchResultsSchema } from "../workspace-search.ts";
 import { completeWorkspaceSetupSchema } from "../workspace-setup.ts";
-import { workspaceAccessSchema, workspaceIdOrSlugSchema } from "../workspaces.ts";
+import {
+	workspaceAccessSchema,
+	workspaceIdOrSlugSchema,
+	workspacePinSchema,
+} from "../workspaces.ts";
 import { signedInMemberOnly } from "./exposure.ts";
 import { OperationContract } from "./operation.ts";
 
@@ -121,6 +125,20 @@ export const workspaceContracts = {
 			approval: { kind: "never" },
 			personalBotAsks: false,
 		},
+	}),
+	"workspaces.movePin": OperationContract.make("workspaces.movePin", {
+		description:
+			"Move one of your pins before another pin, or to the end when before is null. A pin removed in another session stays removed.",
+		input: Schema.Struct({
+			workspace: workspaceIdOrSlugSchema,
+			pin: workspacePinSchema,
+			before: Schema.NullOr(workspacePinSchema),
+		}),
+		output: Schema.Void,
+		errors: workspaceRefusals,
+		changes: true,
+		http: { kind: "offered", method: "POST", path: "/workspaces/:workspace/pins/move" },
+		botLoop: signedInMemberOnly,
 	}),
 	"workspaces.search": OperationContract.make("workspaces.search", {
 		description:

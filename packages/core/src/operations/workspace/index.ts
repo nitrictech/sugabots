@@ -30,6 +30,7 @@ import { invite } from "./invite.ts";
 import { leave } from "./leave.ts";
 import { list } from "./list.ts";
 import { memberships } from "./memberships.ts";
+import { movePin } from "./move-pin.ts";
 import { referralLink } from "./referral-link.ts";
 import {
 	removeMembership,
@@ -47,6 +48,7 @@ import { workspaceAccess } from "./workspace-access.ts";
 
 export const workspaceOperations = {
 	"workspaces.guide": guide,
+	"workspaces.movePin": movePin,
 	"workspaces.search": search,
 	"workspaces.searchInChat": searchInChat,
 	"workspaces.list": list,
