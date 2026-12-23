@@ -89,50 +89,18 @@ export function managingWorkspace<Other, Success, Failure, Services>(
 
 /**
  * Proves the principal may read the workspace `reference` names, as its
- * directory shows it, and runs `body` with the proof. Given `other`, it is
- * named with them, and `body` gets it too.
+ * directory shows it, and runs `body` with the proof.
  */
 export function readingWorkspace<Success, Failure, Services>(
 	principal: Principal,
 	reference: string,
 	body: <P, W>(canRead: CanReadWorkspace<P, W>) => Effect.Effect<Success, Failure, Services>,
-): Effect.Effect<Success, Failure | Refusal, Services | LookupServices>;
-export function readingWorkspace<Other, Success, Failure, Services>(
-	principal: Principal,
-	reference: string,
-	other: Other,
-	body: <P, W, O>(
-		canRead: CanReadWorkspace<P, W>,
-		other: Named<O, Other>,
-	) => Effect.Effect<Success, Failure, Services>,
-): Effect.Effect<Success, Failure | Refusal, Services | LookupServices>;
-export function readingWorkspace<Other, Success, Failure, Services>(
-	principal: Principal,
-	reference: string,
-	...otherAndBody:
-		| readonly [
-				body: <P, W>(canRead: CanReadWorkspace<P, W>) => Effect.Effect<Success, Failure, Services>,
-		  ]
-		| readonly [
-				other: Other,
-				body: <P, W, O>(
-					canRead: CanReadWorkspace<P, W>,
-					other: Named<O, Other>,
-				) => Effect.Effect<Success, Failure, Services>,
-		  ]
 ): Effect.Effect<Success, Failure | Refusal, Services | LookupServices> {
-	return Effect.flatMap(workspaceIdOf(reference), (workspaceId) => {
-		if (otherAndBody.length === 1) {
-			const [body] = otherAndBody;
-			return named(principal, workspaceId, (principal, workspace) =>
-				Effect.flatMap(provingReading(principal, workspace), body),
-			);
-		}
-		const [other, body] = otherAndBody;
-		return named(principal, workspaceId, other, (principal, workspace, other) =>
-			Effect.flatMap(provingReading(principal, workspace), (canRead) => body(canRead, other)),
-		);
-	});
+	return Effect.flatMap(workspaceIdOf(reference), (workspaceId) =>
+		named(principal, workspaceId, (principal, workspace) =>
+			Effect.flatMap(provingReading(principal, workspace), body),
+		),
+	);
 }
 
 /** For actions a member must take in their own session, even when a bot can read the directory. */

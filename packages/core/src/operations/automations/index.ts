@@ -7,16 +7,13 @@
 import { ProjectAutomations } from "../../chats/automations/project-automations.ts";
 import { addTrigger } from "./add-trigger.ts";
 import { create } from "./create.ts";
-import { getSecret } from "./get-secret.ts";
 import { createWithRoutine, listInChat, updateInChat } from "./in-chat.ts";
 import { list } from "./list.ts";
+import { getSecret, removeTrigger, rotateSecret, updateTrigger } from "./manage-trigger.ts";
 import { projectRuns } from "./project-runs.ts";
 import { remove } from "./remove.ts";
-import { removeTrigger } from "./remove-trigger.ts";
-import { rotateSecret } from "./rotate-secret.ts";
 import { run } from "./run.ts";
 import { update } from "./update.ts";
-import { updateTrigger } from "./update-trigger.ts";
 import { webhook } from "./webhook.ts";
 
 export const automationsOperations = {

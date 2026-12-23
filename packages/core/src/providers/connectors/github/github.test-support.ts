@@ -1,5 +1,5 @@
 import { createVerify, generateKeyPairSync } from "node:crypto";
-import { Effect, Layer } from "effect";
+import { Effect } from "effect";
 import { bot as botTable, projectMember } from "../../../database/schema.ts";
 import { onDatabase, runOnPostgres } from "../../../database/testing.ts";
 import { createWorkspaceFixture } from "../../../database/workspace.test-support.ts";
@@ -156,16 +156,6 @@ export const egressToGitHub = (github: typeof fetch) =>
 		oauth: github,
 		webFetch: github,
 	});
-
-/** Egress that reaches only `github`, for an installation served at `publicUrl`. */
-export const reachingGitHub = (github: typeof fetch, publicUrl: string) =>
-	Layer.mergeAll(
-		egressToGitHub(github),
-		Layer.succeed(
-			ServerSettings.Service,
-			ServerSettings.fromUrls({ isProduction: false, publicUrl }),
-		),
-	);
 
 /** A workspace with an admin, an editor, a project the editor is in, and a public bot. */
 export async function workspaceWithProject(label: string) {

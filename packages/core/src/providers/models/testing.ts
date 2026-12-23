@@ -22,10 +22,6 @@ export const resolvedModel = (
 	capabilities,
 });
 
-/** A model client that streams `text` from every request, calling no tools. */
-export const scriptedModel = (...text: string[]): Models.Interface =>
-	Models.fromStream(() => Effect.succeed(streamed(chunks(...text))));
-
 /** A model client whose every request fails, for a test that must not reach a model. */
 export const unusedModel = (): Models.Interface =>
 	Models.fromStream(() =>
