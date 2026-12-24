@@ -13,6 +13,7 @@ import { chatFileUrl } from "@/lib/chat-files.ts";
 import type { ChatLocation } from "@/lib/chats.ts";
 import { formatListTime } from "@/lib/list-time.ts";
 import { useReactions } from "@/lib/reactions.ts";
+import { Text } from "@/ui/primitives/typography.tsx";
 import { NextRunDivider, RunDivider, RunMessage } from "./AutomationRun.tsx";
 import { BotStartedChatLine, chatsStartedBy } from "./BotStartedChatLine.tsx";
 import { ChatMessages, DaySeparator } from "./ChatMessages.tsx";
@@ -189,12 +190,19 @@ function runRepliesIn(items: readonly ChatMessageItem[]): ReadonlyMap<string, Me
 /** In an automation's feed: that it paused itself after failing twice in a row, and when. */
 function PausedLine({ at }: { at: string }) {
 	return (
-		<p className="m-0 flex items-center gap-2 px-5 py-2 font-medium text-xs text-muted-foreground">
-			<Pause aria-hidden className="shrink-0" />
-			Paused after two failed runs in a row.
-			<span className="font-normal text-xs text-muted-foreground">
-				{formatListTime(new Date(at), new Date())}
-			</span>
-		</p>
+		<div className="px-5 py-2">
+			<Text
+				as="p"
+				size="xs"
+				leading="auto"
+				weight="medium"
+				tone="muted"
+				className="flex items-center gap-2"
+			>
+				<Pause aria-hidden className="shrink-0" />
+				Paused after two failed runs in a row.
+				<Text weight="normal">{formatListTime(new Date(at), new Date())}</Text>
+			</Text>
+		</div>
 	);
 }

@@ -45,6 +45,7 @@ import {
 	DropdownMenuSeparator,
 	DropdownMenuShortcut,
 } from "@/ui/primitives/dropdown-menu.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
 import { deleteBoxFocusingWords, outlinedBoxOf } from "./box-outlines.tsx";
 import { drawnSlideBody } from "./deck-stage.ts";
 import { DRAWN_BOX } from "./slide-drawing.tsx";
@@ -336,9 +337,9 @@ export function useSlideMenu(
 						<span className="flex flex-col">
 							Delete
 							{deletionBlocked && (
-								<span className="text-muted-foreground text-xs">
+								<Text size="xs" tone="muted">
 									{BOX_DELETION_BLOCKED_WORDS[deletionBlocked]}
-								</span>
+								</Text>
 							)}
 						</span>
 						<DropdownMenuShortcut>{KEYS.deleteBox}</DropdownMenuShortcut>
