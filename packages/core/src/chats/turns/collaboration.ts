@@ -236,7 +236,12 @@ export const helpersWithoutReply = Effect.fn("Collaboration.helpersWithoutReply"
 	askingMessageId: string,
 ) {
 	return yield* db
-		.select({ name: bot.name, handle: bot.handle, status: turn.status, error: turn.error })
+		.select({
+			name: bot.name,
+			handle: sql<string | null>`case when not ${bot.deleted} then ${bot.handle} end`,
+			status: turn.status,
+			error: turn.error,
+		})
 		.from(turn)
 		.innerJoin(bot, eq(bot.id, turn.botId))
 		.where(

@@ -460,7 +460,7 @@ export interface TurnContext extends TurnSetting {
 	 * On a hand-back, the helpers it asked whose turns ended without a reply,
 	 * and how; none on any other turn.
 	 */
-	readonly helpersWithoutReply: Array<{ name: string; handle: string; ended: Ended }>;
+	readonly helpersWithoutReply: Array<{ name: string; handle: string | null; ended: Ended }>;
 	readonly participants: Participant[];
 	/** The context window the bot's model is treated as having, which every limit is a share of. */
 	readonly windowTokens: number;

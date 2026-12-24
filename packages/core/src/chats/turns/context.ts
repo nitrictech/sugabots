@@ -1,4 +1,5 @@
 import {
+	botLabel,
 	DEFAULT_TIME_ZONE,
 	type Message,
 	messageAuthorName,
@@ -488,11 +489,12 @@ function handBackReason(context: TurnContext): string {
 	}
 	return [
 		"It is your turn again because the bots you asked for help have all finished, though not all of them replied:",
-		...context.helpersWithoutReply.map(({ name, handle, ended }) =>
-			ended.state === "failed"
-				? `- ${name} (@${handle}) failed: ${ended.error}`
-				: `- ${name} (@${handle}) was stopped before it replied.`,
-		),
+		...context.helpersWithoutReply.map(({ name, handle, ended }) => {
+			const helper = handle ? `${name} (@${handle})` : botLabel({ name, deleted: true });
+			return ended.state === "failed"
+				? `- ${helper} failed: ${ended.error}`
+				: `- ${helper} was stopped before it replied.`;
+		}),
 		"Finish answering with what the others said, and say what you couldn't find out.",
 	].join("\n");
 }

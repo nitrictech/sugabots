@@ -184,10 +184,8 @@ describe.skipIf(!process.env.DATABASE_URL)("collaborations, against Postgres", a
 		expect((await running()).map(({ botId }) => botId)).toEqual([bots.checker.id]);
 	});
 
-	async function giveHelperHandleToScout() {
-		await onDatabase((db) =>
-			db.update(bot).set({ handle: "renamed" }).where(eq(bot.id, bots.helper.id)),
-		);
+	async function giveHelperHandleToScout(change: { handle: string } | { deleted: true }) {
+		await onDatabase((db) => db.update(bot).set(change).where(eq(bot.id, bots.helper.id)));
 		await onDatabase((db) =>
 			db.update(bot).set({ handle: "helper" }).where(eq(bot.id, bots.scout.id)),
 		);
@@ -200,7 +198,7 @@ describe.skipIf(!process.env.DATABASE_URL)("collaborations, against Postgres", a
 		await locked.held;
 		const posting = post("@helper and @checker, can you look?");
 		await locked.waitForWaiters(1);
-		await giveHelperHandleToScout();
+		await giveHelperHandleToScout({ handle: "renamed" });
 		await locked.release();
 		await posting;
 		expect((await running()).map(({ botId }) => botId)).toEqual([bots.checker.id]);
@@ -210,10 +208,24 @@ describe.skipIf(!process.env.DATABASE_URL)("collaborations, against Postgres", a
 		await post("@asker is the release ready?");
 		const run = await runningTurnOf(bots.asker.id);
 		const asking = await drive(prepareTurn(run));
-		await giveHelperHandleToScout();
+		await giveHelperHandleToScout({ handle: "renamed" });
 		await drive(completeTurn(asking, "@helper and @checker, can you look?"));
 		await runOnPostgres(releaseTurn(run));
 		expect((await running()).map(({ botId }) => botId)).toEqual([bots.checker.id]);
+	});
+
+	it("leaves a deleted helper's reused handle out of the hand-back after a failure", async () => {
+		await post("@asker is the release ready?");
+		await answer(bots.asker.id, "@helper, can you check?");
+		const helper = await drive(prepareTurn(await runningTurnOf(bots.helper.id)));
+		await drive(
+			endTurn(helper, { kind: "failed", userMessage: userText`Model failed`, mayRunAgain: false }),
+		);
+		await runOnPostgres(releaseTurn(helper.run));
+		await onDatabase((db) => db.delete(projectBot).where(eq(projectBot.botId, bots.helper.id)));
+		await giveHelperHandleToScout({ deleted: true });
+		const handBack = await drive(prepareTurn(await runningTurnOf(bots.asker.id)));
+		expect(handBack.context.helpersWithoutReply).toMatchObject([{ handle: null }]);
 	});
 
 	it("asks the project's other bots a reply mentions, each reading the chat up to that reply, for its asker", async () => {

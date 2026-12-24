@@ -132,12 +132,12 @@ describe("modelPrompt", () => {
 				handle: "reviewer",
 				ended: { state: "failed", error },
 			},
-			{ name: "Scout", handle: "scout", ended: { state: "cancelled" } },
+			{ name: "Scout", handle: null, ended: { state: "cancelled" } },
 		];
 		const instruction = modelPrompt(handingBack, environment()).messages.at(-1)?.content ?? "";
 		const lines = instruction.split("\n");
 		expect(lines).toContain(`- Reviewer (@reviewer) failed: ${error}`);
-		expect(lines).toContain("- Scout (@scout) was stopped before it replied.");
+		expect(lines).toContain("- Scout (Deleted bot) was stopped before it replied.");
 	});
 
 	it("tells the bot whether it is in one of its chats or a project's chat, and how to take work from a project into a chat of its own", () => {
