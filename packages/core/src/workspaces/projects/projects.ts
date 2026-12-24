@@ -36,6 +36,7 @@ import type { ProjectDeletionStarted } from "../../proofs/deletion-started.ts";
 import { memberActing, workspaceActor } from "../../proofs/facts.ts";
 import type {
 	CanAddToProject,
+	CanAdministerProjectMembers,
 	CanChangeProjectMembers,
 	CanChangeProjectSettings,
 	CanDeleteProject,
@@ -119,11 +120,11 @@ export interface Interface {
 	) => Effect.Effect<MemberParticipant[]>;
 	/** Adds `member` to the project. Adding somebody already in it changes nothing. */
 	readonly addMember: <P, J, U>(
-		canChange: CanAddToProject<P, J>,
+		canChange: CanAddToProject<P, J> | CanAdministerProjectMembers<P, J>,
 		member: Named<U, string>,
 	) => Effect.Effect<void, NotInWorkspace, Transaction>;
 	readonly changeRole: <P, J, U>(
-		canChange: CanChangeProjectMembers<P, J>,
+		canChange: CanChangeProjectMembers<P, J> | CanAdministerProjectMembers<P, J>,
 		member: Named<U, string>,
 		role: ProjectRole,
 	) => Effect.Effect<
@@ -133,7 +134,7 @@ export interface Interface {
 	>;
 	/** Takes a member out if the project will still have a Manager. */
 	readonly removeMember: <P, J, U>(
-		canChange: CanChangeProjectMembers<P, J>,
+		canChange: CanChangeProjectMembers<P, J> | CanAdministerProjectMembers<P, J>,
 		member: Named<U, string>,
 	) => Effect.Effect<void, LastProjectManager | NotInProject, Transaction>;
 	/** Takes the member leaving out of the project, on the same terms as {@link Interface.removeMember}. */
@@ -176,28 +177,37 @@ export const make = Effect.gen(function* () {
 	const outbox = yield* EventOutbox.Service;
 
 	/** Records, in the transaction that changed them, that the project's members or bots changed. */
-	const membersChanged = <P, J>(reach: ReachesProject<P, J>) =>
-		outbox.publish([
-			reachChanged(reach.workspace, { kind: "project", projectId: reach.project.value }),
-		]);
+	const membersChanged = ({ workspaceId, projectId }: { workspaceId: string; projectId: string }) =>
+		outbox.publish([reachChanged(workspaceId, { kind: "project", projectId })]);
 
 	const memberChange = <P, J>(
-		proof: CanAddToProject<P, J> | CanChangeProjectMembers<P, J> | CanLeaveProject<P, J>,
+		proof:
+			| CanAddToProject<P, J>
+			| CanChangeProjectMembers<P, J>
+			| CanLeaveProject<P, J>
+			| CanAdministerProjectMembers<P, J>,
 		memberId: string,
-	) => ({
-		workspaceId: proof.reach.workspace,
-		projectId: proof.reach.project.value,
-		actorId: proof.member.actor.memberId,
-		memberId,
-	});
+	) => {
+		const target = "reach" in proof ? proof.reach : proof;
+		return {
+			workspaceId: target.workspace,
+			projectId: target.project.value,
+			actorId: "member" in proof ? proof.member.actor.memberId : proof.actorId,
+			memberId,
+		};
+	};
 
 	const removeProjectMember = <P, J>(
-		proof: CanChangeProjectMembers<P, J> | CanLeaveProject<P, J>,
+		proof:
+			| CanChangeProjectMembers<P, J>
+			| CanLeaveProject<P, J>
+			| CanAdministerProjectMembers<P, J>,
 		memberId: string,
 	) =>
 		Effect.gen(function* () {
-			yield* store.removeMember(memberChange(proof, memberId));
-			yield* outbox.publish([reachNarrowed(proof.reach.workspace)]);
+			const change = memberChange(proof, memberId);
+			yield* store.removeMember(change);
+			yield* outbox.publish([reachNarrowed(change.workspaceId)]);
 		});
 
 	return Service.of({
@@ -262,7 +272,7 @@ export const make = Effect.gen(function* () {
 					if (changes.visibility !== undefined) {
 						yield* outbox.publish([reachNarrowed(reach.workspace)]);
 					} else if (changes.leadBotId !== undefined) {
-						yield* membersChanged(reach);
+						yield* membersChanged({ workspaceId: reach.workspace, projectId: reach.project.value });
 					}
 					return yield* projectAfterChange(updated, member);
 				}),
@@ -276,7 +286,7 @@ export const make = Effect.gen(function* () {
 					const removed = { workspaceId: reach.workspace, projectId: reach.project.value };
 					if (yield* store.markDeleting(removed.workspaceId, removed.projectId)) {
 						yield* ProjectStore.removeProjectBots({ ...removed, actorId: member.actor.memberId });
-						yield* membersChanged(reach);
+						yield* membersChanged(removed);
 					}
 					return removed;
 				}),
@@ -291,7 +301,7 @@ export const make = Effect.gen(function* () {
 					yield* Transaction;
 					yield* ProjectComputers.lockWithoutComputer({ workspaceId, projectId });
 					yield* store.remove(workspaceId, projectId);
-					yield* outbox.publish([reachChanged(workspaceId, { kind: "project", projectId })]);
+					yield* membersChanged({ workspaceId, projectId });
 				}),
 			),
 
@@ -305,11 +315,9 @@ export const make = Effect.gen(function* () {
 				"addMember",
 				Effect.gen(function* () {
 					yield* Transaction;
-					const { reach } = canChange;
-					if (!(yield* store.addMember(memberChange(canChange, member.value)))) {
-						return yield* new NotInWorkspace();
-					}
-					yield* membersChanged(reach);
+					const change = memberChange(canChange, member.value);
+					if (!(yield* store.addMember(change))) return yield* new NotInWorkspace();
+					yield* membersChanged(change);
 				}),
 			),
 
@@ -317,8 +325,9 @@ export const make = Effect.gen(function* () {
 			operation(
 				"changeRole",
 				Effect.gen(function* () {
-					yield* store.changeRole(memberChange(canChange, member.value), role);
-					yield* membersChanged(canChange.reach);
+					const change = memberChange(canChange, member.value);
+					yield* store.changeRole(change, role);
+					yield* membersChanged(change);
 				}),
 			),
 
@@ -342,12 +351,10 @@ export const make = Effect.gen(function* () {
 					);
 					if (!joined) return yield* new ResourceHidden({ resource: "project" });
 					yield* recordTurnProjectGrant(lock.principal.value, joined.id);
-					yield* outbox.publish([
-						reachChanged(canJoin.workspace, {
-							kind: "project",
-							projectId: canJoin.project.value,
-						}),
-					]);
+					yield* membersChanged({
+						workspaceId: canJoin.workspace,
+						projectId: canJoin.project.value,
+					});
 					return yield* projectAfterChange(joined, {
 						...member,
 						projectRole: member.projectRole ?? "contributor",
@@ -364,13 +371,14 @@ export const make = Effect.gen(function* () {
 					yield* Transaction;
 					yield* holdTurnOf(lock.principal.value);
 					const { reach } = canChange;
-					yield* store.addBot({
+					const change = {
 						workspaceId: reach.workspace,
 						projectId: reach.project.value,
 						botId: bot.bot.value,
 						actorId: canChange.member.actor.memberId,
-					});
-					yield* membersChanged(reach);
+					};
+					yield* store.addBot(change);
+					yield* membersChanged(change);
 				}),
 			),
 
@@ -380,13 +388,14 @@ export const make = Effect.gen(function* () {
 				Effect.gen(function* () {
 					yield* Transaction;
 					const { reach } = canChange;
-					yield* store.removeBot({
+					const change = {
 						workspaceId: reach.workspace,
 						projectId: reach.project.value,
 						botId: bot.value,
 						actorId: canChange.member.actor.memberId,
-					});
-					yield* membersChanged(reach);
+					};
+					yield* store.removeBot(change);
+					yield* membersChanged(change);
 				}),
 			),
 	});

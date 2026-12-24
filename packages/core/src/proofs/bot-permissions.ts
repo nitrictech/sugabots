@@ -1,10 +1,15 @@
 import { ActionForbidden, ResourceHidden } from "@sugabots/contracts/errors/proofs";
+import { and, eq } from "drizzle-orm";
 import { Effect } from "effect";
 import type { Actor } from "../authorization/permissions.ts";
+import { query } from "../database/database.ts";
+import { bot as bots } from "../database/schema.ts";
 import { type CanManageBot, checkBotManagement, proveCanManageBot } from "./can-manage-bot.ts";
 import { proveCanRestrictBot } from "./can-restrict-bot.ts";
+import { botForWorkspaceSettings } from "./facts.ts";
 import { defineProof, type Named, type Proof } from "./proof.ts";
 import type { HoldsWorkspaceLock } from "./workspace-lock.ts";
+import type { CanManageWorkspace } from "./workspace-permissions.ts";
 
 /**
  * What P may do to a bot it manages, restricts or reaches. Each is proved
@@ -33,7 +38,7 @@ export interface CanChangeBotSettings<P, B> extends Proof<"CanChangeBotSettings"
 	readonly manage: CanManageBot<P, B>;
 }
 
-/** Only a signed-in Shared bot Manager can change the Manager list. */
+/** A Shared bot Manager or a workspace administrator can change the Manager list. */
 export interface CanChangeBotManagers<P, B> extends Proof<"CanChangeBotManagers", [P, B]> {
 	readonly workspaceId: string;
 	readonly botId: string;
@@ -41,6 +46,34 @@ export interface CanChangeBotManagers<P, B> extends Proof<"CanChangeBotManagers"
 }
 
 const CanChangeBotManagersProof = defineProof("CanChangeBotManagers");
+
+/** Workspace Settings can appoint Managers without proving permission to configure the bot. */
+export const proveCanReassignBotManagers = <P, W, B>(
+	lock: HoldsWorkspaceLock<P, W>,
+	admin: CanManageWorkspace<P, W>,
+	bot: Named<B, string>,
+) =>
+	Effect.gen(function* () {
+		const workspaceId = lock.workspace.value;
+		const [found] = yield* query((db) =>
+			db
+				.select({ visibility: bots.visibility })
+				.from(bots)
+				.where(and(eq(bots.id, bot.value), botForWorkspaceSettings(workspaceId))),
+		);
+		if (!found) return yield* new ResourceHidden({ resource: "bot" });
+		if (found.visibility !== "public")
+			return yield* new ActionForbidden({ proof: "CanChangeBotManagers" });
+		const proof: CanChangeBotManagers<P, B> = CanChangeBotManagersProof.prove(
+			[lock.principal, bot],
+			{
+				workspaceId,
+				botId: bot.value,
+				actorId: admin.actor.memberId,
+			},
+		);
+		return proof;
+	});
 
 export const proveCanChangeBotManagers = <P, W, B>(
 	lock: HoldsWorkspaceLock<P, W>,

@@ -489,7 +489,7 @@ export const projectsServiceMistakes = underWorkspaceLock(principal, "workspace"
 				yield* outsideTheLock;
 				yield* projectsService.addMember(canAdd, member);
 				// Adding a Contributor to a Public project grants no authority to promote them.
-				// @ts-expect-error TS2345 [Argument of type 'CanAddToProject<P, NameB>' is not assignable to parameter of type 'CanChangeProjectMembers<P, NameB>']
+				// @ts-expect-error TS2345 [Type 'CanAddToProject<P, NameB>' is not assignable to type 'CanChangeProjectMembers<P, NameB>']
 				yield* projectsService.changeRole(canAdd, member, "manager");
 				yield* projectsService.addBot(
 					lock,

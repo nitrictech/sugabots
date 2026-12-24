@@ -14,6 +14,7 @@ import {
 	streamEvent,
 	type Workspace,
 	type WorkspaceAccess,
+	type WorkspaceAccessList,
 	type WorkspaceDetails,
 	type WorkspaceInvitation,
 	type WorkspacePin,
@@ -86,6 +87,7 @@ import { BotStore } from "../bots/bot-store.ts";
 import { StarterBots } from "../bots/starter-bots.ts";
 import { lockMemberPins } from "../pins.ts";
 import { ProjectStore } from "../projects/project-store.ts";
+import { listAccess } from "./access.ts";
 import { assignReplacements, requiredReplacements } from "./manager-replacements.ts";
 import { assistantProjectsFor, membershipOf } from "./member-reads.ts";
 
@@ -134,6 +136,9 @@ export interface Interface {
 		member: SignedInUser<P>,
 		canRead: CanReadWorkspace<P, W>,
 	) => Effect.Effect<readonly Membership[]>;
+	readonly listAccess: <P, W>(
+		canManage: CanManageWorkspace<P, W>,
+	) => Effect.Effect<WorkspaceAccessList>;
 	/** Gives the member the role their proof says. */
 	readonly changeRole: <P, W, U>(
 		canChange: CanChangeRole<P, W, U>,
@@ -512,6 +517,8 @@ export const make = Effect.gen(function* () {
 					return rows.map((row) => ({ ...row, joinedAt: row.joinedAt.toISOString() }));
 				}),
 			),
+
+		listAccess: (canManage) => operation("listAccess", listAccess(canManage)),
 
 		changeRole: (canChange) =>
 			operation(

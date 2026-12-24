@@ -498,6 +498,16 @@ const rows: {
 		input: ({ a }) => ({ workspace: a.workspace, month: "2026-09" }),
 		outcomes: managesA,
 	},
+	"workspaces.listAccess": { input: inA, outcomes: managesA },
+	"usage.byResource": { input: inA, outcomes: managesA },
+	"workspaces.changeAccess": {
+		input: async (fixture) => ({
+			workspace: fixture.a.workspace,
+			membershipId: await fresh.membership(fixture),
+			change: { kind: "addMember", projectId: fixture.a.project },
+		}),
+		outcomes: managesA,
+	},
 	"workspaces.changeRole": {
 		input: async (fixture) => ({
 			workspace: fixture.a.workspace,

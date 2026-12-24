@@ -5,9 +5,14 @@
 
 import { Schema } from "effect";
 import { currentUserSchema, userNameSchema } from "../api.ts";
-import { LastBotManager } from "../errors/bots.ts";
+import { BotManagerIneligible, LastBotManager } from "../errors/bots.ts";
 import { ClaimLost, ComputerMadeMeanwhile, ComputerUnavailable } from "../errors/computers.ts";
-import { LastProjectManager } from "../errors/projects.ts";
+import {
+	LastProjectManager,
+	NotInProject,
+	NotInWorkspace,
+	ProjectManagerIneligible,
+} from "../errors/projects.ts";
 import {
 	ActionForbidden,
 	ApprovalNeeded,
@@ -48,8 +53,9 @@ import {
 	workspaceTimeZoneSchema,
 } from "../membership.ts";
 import { referralLinkSchema, resetReferralLinkSchema } from "../referrals.ts";
-import { usageQuerySchema, workspaceUsageSchema } from "../usage.ts";
+import { resourceUsageSchema, usageQuerySchema, workspaceUsageSchema } from "../usage.ts";
 import { uuidSchema } from "../uuid.ts";
+import { accessChangeSchema, workspaceAccessListSchema } from "../workspace-access.ts";
 import { workspaceGuideSchema } from "../workspace-guide.ts";
 import { workspaceSearchQuerySchema, workspaceSearchResultsSchema } from "../workspace-search.ts";
 import { completeWorkspaceSetupSchema } from "../workspace-setup.ts";
@@ -243,6 +249,33 @@ export const workspaceContracts = {
 		http: { kind: "offered", method: "GET", path: "/workspaces/:workspace/memberships" },
 		botLoop: signedInMemberOnly,
 	}),
+	"workspaces.listAccess": OperationContract.make("workspaces.listAccess", {
+		description: "Inspect project and bot access and configuration metadata in Workspace Settings.",
+		input: aWorkspace,
+		output: workspaceAccessListSchema,
+		errors: workspaceRefusals,
+		changes: false,
+		http: { kind: "offered", method: "GET", path: "/workspaces/:workspace/access" },
+		botLoop: signedInMemberOnly,
+	}),
+	"workspaces.changeAccess": OperationContract.make("workspaces.changeAccess", {
+		description:
+			"Change a workspace member’s project access or appointment as a Shared bot Manager.",
+		input: Schema.Struct({ ...aMembership.fields, change: accessChangeSchema }),
+		output: Schema.Void,
+		errors: [
+			...workspaceRefusals,
+			NotInWorkspace,
+			NotInProject,
+			LastProjectManager,
+			ProjectManagerIneligible,
+			LastBotManager,
+			BotManagerIneligible,
+		],
+		changes: true,
+		http: { kind: "offered", method: "POST", path: "/workspaces/:workspace/access" },
+		botLoop: signedInMemberOnly,
+	}),
 	"workspaces.changeRole": OperationContract.make("workspaces.changeRole", {
 		description:
 			"Assign the Member or Admin role. Only the Owner can change who is an Admin. Use handover to change the Owner.",
@@ -413,6 +446,16 @@ export const workspaceContracts = {
 		changes: true,
 		http: { kind: "offered", method: "POST", path: "/referral-link/reset" },
 		botLoop: ownReferralLink,
+	}),
+	"usage.byResource": OperationContract.make("usage.byResource", {
+		description:
+			"Read model requests and costs for retained project chats and all recorded bot turns in Workspace Settings.",
+		input: aWorkspace,
+		output: resourceUsageSchema,
+		errors: workspaceRefusals,
+		changes: false,
+		http: { kind: "offered", method: "GET", path: "/workspaces/:workspace/usage/by-resource" },
+		botLoop: signedInMemberOnly,
 	}),
 	"usage.month": OperationContract.make("usage.month", {
 		description:
