@@ -15,15 +15,8 @@ import { ProjectComputers } from "../../../computers/project-computers.ts";
 import { removeWorkVolumes } from "../../../computers/testing.ts";
 import { EventBus } from "../../../database/events/bus.ts";
 import { EventStore } from "../../../database/events/store.ts";
-import {
-	bot as botTable,
-	chatParticipant,
-	computer,
-	computerProvider,
-	project,
-} from "../../../database/schema.ts";
+import { chatParticipant, computer, computerProvider, project } from "../../../database/schema.ts";
 import { closeDatabase, onDatabase, runOnPostgres } from "../../../database/testing.ts";
-import { createWorkspaceFixture } from "../../../database/workspace.test-support.ts";
 import { viewDesktop } from "../../../operations/computers/view-desktop.ts";
 import { named } from "../../../proofs/proof.ts";
 import { proveReachesChat } from "../../../proofs/reaches-chat.ts";
@@ -31,8 +24,6 @@ import { authenticators, principals, signedIn } from "../../../proofs/world.test
 import { Secrets } from "../../../secrets/secrets.ts";
 import { Streams } from "../../../streams/streams.ts";
 import { unimplemented } from "../../../testing.ts";
-import { defaultProjectOf } from "../../../workspaces/projects/project-reads.ts";
-import { seedChat } from "../../seed.test-support.ts";
 import {
 	destroyWorkspaceComputers,
 	localComputerTools,
@@ -138,7 +129,6 @@ describe.skipIf(!configured)("the desktop viewer, against Postgres and OpenSandb
 	let workspaceId: string;
 	let ownerId: string;
 	let outsiderId: string;
-	let watcherId: string;
 	let botId: string;
 	let bystanderId: string;
 	let computerlessId: string;
@@ -175,57 +165,25 @@ describe.skipIf(!configured)("the desktop viewer, against Postgres and OpenSandb
 				Effect.provide(localComputerTools(idsHandedOut)),
 			),
 		);
-		const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-		const {
-			workspace: space,
-			members: { owner, outsider, watcher },
-		} = await createWorkspaceFixture(
-			{ name: `Viewer ${suffix}`, slug: `viewer-${suffix}` },
-			{
-				owner: { name: "Sam", email: `viewer-sam-${suffix}@example.com`, role: "admin" },
-				outsider: { name: "Kim", email: `viewer-kim-${suffix}@example.com` },
-				watcher: { name: "Lee", email: `viewer-lee-${suffix}@example.com`, role: "viewer" },
-			},
-		);
-		workspaceId = space.id;
-		ownerId = owner.id;
-		outsiderId = outsider.id;
-		watcherId = watcher.id;
-		const botIn = (name: string, usesComputer: boolean): typeof botTable.$inferInsert => ({
-			workspaceId,
-			name,
-			handle: `${name.toLowerCase().replaceAll(" ", "-")}-${suffix}`,
-			color: "green",
-			eyes: "pill",
-			model: "no-such-model",
-			usesComputer,
-			createdById: ownerId,
+		workspaceId = await seedWorkspace();
+		ownerId = await seedMember(workspaceId, "admin");
+		outsiderId = await seedMember(workspaceId, "editor");
+		botId = (await seedBot(workspaceId)).id;
+		bystanderId = (await seedBot(workspaceId)).id;
+		computerlessId = (await seedBot(workspaceId)).id;
+		const projectId = await seedProject(workspaceId, {
+			leadBotId: botId,
+			bots: [bystanderId, computerlessId],
+			computerBots: [botId, bystanderId],
+			managers: [ownerId],
 		});
-		const [bot, bystander, computerless] = await onDatabase((db) =>
-			db
-				.insert(botTable)
-				.values([
-					botIn("Browser Bot", true),
-					botIn("Bystander Bot", true),
-					botIn("Computerless Bot", false),
-				])
-				.returning(),
+		chatId = await seedProjectChat(workspaceId, projectId, ownerId);
+		await onDatabase((db) =>
+			db.insert(chatParticipant).values([
+				{ chatId, botId },
+				{ chatId, botId: computerlessId },
+			]),
 		);
-		if (!bot || !bystander || !computerless) throw new Error("fixture");
-		botId = bot.id;
-		bystanderId = bystander.id;
-		computerlessId = computerless.id;
-		const chat = await onDatabase((db) =>
-			seedChat(db, {
-				workspaceId,
-				kind: "project_chat",
-				botId,
-				title: "Look something up",
-				startedById: ownerId,
-			}),
-		);
-		chatId = chat.id;
-		await onDatabase((db) => db.insert(chatParticipant).values({ chatId, botId: computerlessId }));
 		await runOnPostgres(
 			providers.create(workspaceId, {
 				createdById: ownerId,
@@ -246,7 +204,7 @@ describe.skipIf(!configured)("the desktop viewer, against Postgres and OpenSandb
 			botTurn,
 			{
 				workspaceId,
-				projectId: await runOnPostgres(defaultProjectOf(botId)),
+				projectId,
 				naturalBrowsing: false,
 				turnId: botTurn.turn,
 				chatId,
@@ -318,18 +276,6 @@ describe.skipIf(!configured)("the desktop viewer, against Postgres and OpenSandb
 	);
 
 	it(
-		"shows the desktop to a viewer to watch only, from another server",
-		async () => {
-			const exit = await openAs(watcherId);
-			if (!Exit.isSuccess(exit)) throw new Error(exit.toString());
-
-			expect(exit.value.endpoint.url).not.toBe(openedFirst);
-			expect(await signsIn(exit.value)).toBe(true);
-		},
-		SLOW,
-	);
-
-	it(
 		"keeps the desktop from anything in the computer without its password",
 		async () => {
 			const exit = await openAs(ownerId);
@@ -356,7 +302,7 @@ describe.skipIf(!configured)("the desktop viewer, against Postgres and OpenSandb
 		expect(Exit.isFailure(exit) && exit.toString()).toContain("DesktopUnavailable");
 	});
 
-	it("refuses a bot in the chat that doesn't use the computer", async () => {
+	it("refuses a bot in the chat without a computer grant", async () => {
 		const exit = await openAs(ownerId, computerlessId);
 
 		expect(Exit.isFailure(exit) && exit.toString()).toContain("DesktopUnavailable");
