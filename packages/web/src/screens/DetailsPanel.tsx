@@ -20,7 +20,11 @@ import { failureMessage } from "@/lib/failure.ts";
 import { botSettingsLink } from "@/lib/links.ts";
 import { formatCount } from "@/lib/name-list.ts";
 import { projectHeadcount } from "@/lib/project-headcount.ts";
-import { type ResourceOwner, resourceProjectId } from "@/lib/resource-owner.tsx";
+import {
+	type ResourceOwner,
+	resourcePermissions,
+	resourceProjectId,
+} from "@/lib/resource-owner.tsx";
 import { automationStartsLabel } from "@/lib/routine-schedule.ts";
 import { ConnectorMark } from "@/screens/connector-mark.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
@@ -439,6 +443,7 @@ function Computer({
 }) {
 	const hasComputer = useComputerGap(owner) === null;
 	const inUse = useDesktopInUse(chatId, bot.id);
+	if (!resourcePermissions(owner).useDesktop) return null;
 	return (
 		<PanelSection title="Computer">
 			{hasComputer && inUse ? (

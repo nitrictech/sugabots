@@ -1,9 +1,10 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { useState } from "react";
+import { HttpResponse, http } from "msw";
 import { expect, fn } from "storybook/test";
 import preview from "#storybook/preview";
 import { createQueryClient } from "@/lib/query.ts";
-import { growthDesk } from "@/shell/story-fixtures.test-support.ts";
+import { growthDesk, revenue } from "@/shell/story-fixtures.test-support.ts";
+import { appHandlers } from "@/story-app.test-support.tsx";
 import { DesktopScreen, DesktopStage, LiveDesktopCard } from "./DesktopViewer.tsx";
 
 const meta = preview.meta({
@@ -62,21 +63,15 @@ export const LiveCard = meta.story({
  */
 export const Opened = meta.story({
 	parameters: { layout: "fullscreen" },
-	decorators: [
-		// The workspace has computers, so the bot's is shown rather than how to set one up.
-		function WithComputers(Story) {
-			const [client] = useState(() => {
-				const queries = createQueryClient();
-				queries.setQueryData(["computer-providers", undefined, "access"], { enabled: true });
-				return queries;
-			});
-			return (
-				<QueryClientProvider client={client}>
-					<Story />
-				</QueryClientProvider>
-			);
-		},
-	],
+	beforeEach({ msw }) {
+		msw.use(
+			http.get(
+				`${import.meta.env.VITE_API_URL}/workspaces/:workspace/computer-providers/access`,
+				() => HttpResponse.json({ enabled: true }),
+			),
+			...appHandlers(),
+		);
+	},
 	render: function Opened({ chatId }) {
 		const bot = { ...growthDesk, usesComputer: true };
 		return (
@@ -88,5 +83,28 @@ export const Opened = meta.story({
 	play: async ({ canvas }) => {
 		await expect(canvas.getByText("Growth Desk's computer")).toBeVisible();
 		await expect(await canvas.findByText(/couldn't be reached|Starting the desktop/)).toBeVisible();
+	},
+});
+
+/** Following a desktop link after losing permission to watch or control it. */
+export const AccessLost = meta.story({
+	...Opened.input,
+	render: ({ chatId }) => {
+		const project = {
+			...revenue,
+			permissions: {
+				...revenue.permissions,
+				resources: { ...revenue.permissions.resources, useDesktop: false },
+			},
+		};
+		return (
+			<div className="fixed inset-0 flex">
+				<DesktopStage chatId={chatId} owner={{ project }} bot={growthDesk} onClose={fn()} />
+			</div>
+		);
+	},
+	play: async ({ canvas }) => {
+		await expect(canvas.getByText("You don't have access to this desktop")).toBeVisible();
+		await expect(canvas.queryByRole("button", { name: "Take over" })).toBeNull();
 	},
 });

@@ -13,6 +13,7 @@ import { chatFileUrl } from "@/lib/chat-files.ts";
 import type { ChatLocation } from "@/lib/chats.ts";
 import { formatListTime } from "@/lib/list-time.ts";
 import { useReactions } from "@/lib/reactions.ts";
+import { resourcePermissions } from "@/lib/resource-owner.tsx";
 import { Text } from "@/ui/primitives/typography.tsx";
 import { NextRunDivider, RunDivider, RunMessage } from "./AutomationRun.tsx";
 import { BotStartedChatLine, chatsStartedBy } from "./BotStartedChatLine.tsx";
@@ -113,7 +114,9 @@ export function ChatTimeline({
 							projectId={details.chat.projectId}
 							dividers={false}
 							onOpenFile={onOpenFile}
-							onOpenDesktop={onOpenDesktop}
+							onOpenDesktop={
+								resourcePermissions(chatLocation).useDesktop ? onOpenDesktop : undefined
+							}
 							fileRequests={fileRequests}
 							buildFileUrl={(fileId) => chatFileUrl(chatId, fileId)}
 							previews={previews}

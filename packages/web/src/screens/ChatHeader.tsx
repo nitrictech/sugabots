@@ -188,6 +188,7 @@ export function ChatHeader({
 	// A phone shows the computer in a sheet first, from which it opens full screen.
 	const phone = !useMediaQuery(SIDE_BY_SIDE);
 	const [computerOpen, setComputerOpen] = useState(false);
+	const mayUseDesktop = !bot.deleted && bot.permissions.resources.useDesktop;
 	const openComputer = phone ? () => setComputerOpen(true) : onOpenDesktop;
 	return (
 		<ChatHeaderBar
@@ -233,10 +234,10 @@ export function ChatHeader({
 					isResolved={resolved.isResolved}
 					onChange={resolved.onChange}
 					back={back}
-					onOpenDesktop={openComputer}
+					onOpenDesktop={mayUseDesktop ? openComputer : undefined}
 				/>
 			) : (
-				!bot.deleted && <ChatComputer bot={bot} chatId={chatId} onOpen={openComputer} />
+				mayUseDesktop && <ChatComputer bot={bot} chatId={chatId} onOpen={openComputer} />
 			)}
 			{members.length > 1 && <MembersInChat members={members} />}
 			{resolved?.onChange && (
@@ -246,7 +247,7 @@ export function ChatHeader({
 			)}
 			{details && <DetailsButton {...details} cards />}
 			{trailing}
-			<Drawer open={computerOpen} onOpenChange={setComputerOpen}>
+			<Drawer open={mayUseDesktop && computerOpen} onOpenChange={setComputerOpen}>
 				<ComputerSheet
 					bot={bot}
 					chatId={chatId}
@@ -270,7 +271,7 @@ function ChatMenu({
 }: Required<ResolvedToggle> & {
 	/** Where the chat is left for once it is resolved. */
 	back: BackTo;
-	onOpenDesktop: () => void;
+	onOpenDesktop: (() => void) | undefined;
 }) {
 	const place = useBackPlace(back);
 	// Resolved, it is left as Back leaves it, rather than stayed in; once saved, so a failure
@@ -289,10 +290,12 @@ function ChatMenu({
 				<Ellipsis aria-hidden />
 			</IconButton>
 			<DropdownMenuContent align="end" className="min-w-48">
-				<DropdownMenuItem onClick={onOpenDesktop}>
-					<Monitor aria-hidden />
-					Computer
-				</DropdownMenuItem>
+				{onOpenDesktop && (
+					<DropdownMenuItem onClick={onOpenDesktop}>
+						<Monitor aria-hidden />
+						Computer
+					</DropdownMenuItem>
+				)}
 				<DropdownMenuItem
 					onClick={isResolved ? () => void onChange(false) : () => void markResolved()}
 				>

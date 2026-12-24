@@ -36,9 +36,8 @@ import { IconTile } from "@/ui/primitives/icon-tile.tsx";
  * where the browser `bot` drives is shown. Opening it starts the desktop, and
  * the computer if it was paused, so the first connection can take a few
  * seconds; it comes over a WebSocket the API relays from the computer. The
- * member watches until they take over, if the owner's permissions let them use the desktop, and can
- * hand control back. Without a computer, because the workspace has none set
- * up or the bot does not use one, it says so and where to change that.
+ * member can watch, take over and hand control back. If the workspace or
+ * bot has no computer, the stage shows where to set one up.
  */
 export function DesktopStage({
 	chatId,
@@ -60,10 +59,13 @@ export function DesktopStage({
 	// For a phone's own view, which covers everything; a wider screen's `Stage` has its own.
 	const phoneKeys = usePanelKeys<HTMLElement>(onClose);
 	const title = `${ownerName(owner)}'s computer`;
+	const mayUse = resourcePermissions(owner).useDesktop;
 	// What the computer shows: its screen, or why there is none.
 	const content = (
 		<>
-			{missing === "workspace" ? (
+			{!mayUse ? (
+				<EmptyState icon={<Monitor20 />} title="You don't have access to this desktop" />
+			) : missing === "workspace" ? (
 				<EmptyState icon={<Monitor20 />} title="Computers aren't set up yet">
 					{may.manageProviders ? (
 						<>
@@ -92,7 +94,7 @@ export function DesktopStage({
 					)}
 				</EmptyState>
 			) : missing === null ? (
-				<ComputerScreen chatId={chatId} bot={bot} mayUse={resourcePermissions(owner).useDesktop} />
+				<ComputerScreen chatId={chatId} bot={bot} />
 			) : access.isError ? (
 				<EmptyState title="Couldn't check for a computer">{API_DID_NOT_ANSWER}</EmptyState>
 			) : null}
@@ -124,7 +126,7 @@ export function DesktopStage({
 			}
 			title={title}
 			byline={
-				missing === undefined ? undefined : (
+				!mayUse || missing === undefined ? undefined : (
 					<span className="flex items-center gap-1.5">
 						<span
 							aria-hidden
@@ -145,7 +147,7 @@ export function DesktopStage({
 }
 
 /** The bot's computer, live, as large as the room allows, with who has control and the way to take it. */
-function ComputerScreen({ chatId, bot, mayUse }: { chatId: string; bot: Bot; mayUse: boolean }) {
+function ComputerScreen({ chatId, bot }: { chatId: string; bot: Bot }) {
 	const [inControl, setInControl] = useState(false);
 	const botUsing = useDesktopInUse(chatId, bot.id);
 	const keyboard = useRef<HTMLTextAreaElement>(null);
@@ -172,9 +174,7 @@ function ComputerScreen({ chatId, bot, mayUse }: { chatId: string; bot: Bot; may
 					className="shrink-0"
 				/>
 				<span className="min-w-0 text-foreground">
-					{!mayUse ? (
-						<>You can watch what {bot.name} does here.</>
-					) : inControl ? (
+					{inControl ? (
 						<>
 							<b className="font-semibold text-foreground">You</b> have control
 						</>
@@ -203,15 +203,13 @@ function ComputerScreen({ chatId, bot, mayUse }: { chatId: string; bot: Bot; may
 						<Keyboard aria-hidden />
 					</Button>
 				)}
-				{mayUse && (
-					<Button
-						size="sm"
-						variant={inControl ? "secondary" : "default"}
-						onClick={() => setInControl(!inControl)}
-					>
-						{inControl ? "Hand back" : "Take over"}
-					</Button>
-				)}
+				<Button
+					size="sm"
+					variant={inControl ? "secondary" : "default"}
+					onClick={() => setInControl(!inControl)}
+				>
+					{inControl ? "Hand back" : "Take over"}
+				</Button>
 			</div>
 		</div>
 	);

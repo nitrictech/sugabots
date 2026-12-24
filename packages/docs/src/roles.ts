@@ -81,9 +81,9 @@ export const roleAbilities: readonly RoleAbility[] = [
 		note: "Any project member can do this for everyone. Viewers can also do this in direct chats with their own Personal bots",
 	},
 	{
-		label: "Click and type on a computer's desktop",
+		label: "Watch and control a computer's desktop",
 		roles: EVERYONE,
-		note: "Viewers can click and type on their own personal bots' desktops. They can watch other desktops they can reach",
+		note: "Managers and Contributors in projects, or the member in direct chats. Viewers can only do this in direct chats with their own Personal bots",
 	},
 	{ label: "Create projects", roles: ALL_BUT_VIEWERS },
 	{
