@@ -76,7 +76,7 @@ A **project member** is a workspace member with a role in that project. The proj
 |---|---|---|
 | **Bot** | An AI teammate with a name and handle. It can exist before setup and needs a model to answer. Instructions are optional. | agent, AI, assistant (except as the starter bot's name), character, persona, model |
 | **Personal bot** | Only its creator can use it. It cannot join Public or Private projects. Workspace administrators can inspect metadata, disable connectors or automations and delete it. | hidden bot, secret bot |
-| **Shared bot** | Published for the workspace with no separate membership list. Everyone who can use it can inspect its instructions. Explain this before publishing. | workspace bot, unlisted bot, invite-only bot |
+| **Shared bot** | Published for the workspace with no separate membership list. Explain before publication that everyone who can use it can inspect its instructions. Only the creator can use or publish the draft. The Owner and Admins can delete the draft without seeing those instructions. | workspace bot, unlisted bot, invite-only bot |
 | **Starter bot** | An ordinary Personal bot named Assistant for new members other than Guests. They can edit, rename, unpin or delete it. | concierge, welcome bot |
 | **Deleted bot** | A label preserving the bot's name and past work. Deletion stops the bot. Chats and files remain with their original audiences. | — |
 | **Handle** | A member's or Shared bot's unique `@name` in the workspace. Personal bot handles are unique per creator and cannot conflict with members, Shared bots or group mentions. | username, tag |

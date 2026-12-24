@@ -190,12 +190,23 @@ function BotSettings({ bot }: { bot: Bot }) {
 	);
 }
 
-/** Deletion is available to a bot's Manager and to administrators restricting a Personal bot. */
-export function DeleteBot({ bot }: { bot: Bot }) {
+/** Workspace Settings can offer deletion using only the bot's administrative metadata. */
+export function DeleteBot({
+	bot,
+	fromWorkspaceSettings = false,
+}: {
+	bot: Pick<Bot, "id" | "name" | "handle" | "visibility" | "createdBy">;
+	fromWorkspaceSettings?: boolean;
+}) {
 	const [confirmingDelete, setConfirmingDelete] = useState(false);
 	const remove = useDeleteBot();
 	const router = useRouter();
 	const { leaveForPage } = useLeave();
+	const draft = bot.visibility === "draft";
+	const identifier = draft ? `@${bot.handle}` : (bot.createdBy?.email ?? bot.id);
+	const retainedWork = fromWorkspaceSettings
+		? "The creator keeps their private chats and files."
+		: "You keep your private chats and files.";
 
 	async function deleteBot() {
 		try {
@@ -203,19 +214,20 @@ export function DeleteBot({ bot }: { bot: Bot }) {
 		} catch {
 			return;
 		}
-		// Back to the bots, or the bots in the deleted bot's place, so Back never returns to it.
 		leaveForPage(
-			router.buildLocation(
-				bot.permissions.resources.readHistory ? botsLink() : settingsSectionLink("access"),
-			).href,
+			router.buildLocation(fromWorkspaceSettings ? settingsSectionLink("access") : botsLink()).href,
 		);
 	}
 
 	return (
 		<>
 			<SettingsDanger
-				label="Delete bot"
-				description="The bot stops working. Everyone keeps their own private chats and files."
+				label={draft ? "Delete draft" : "Delete bot"}
+				description={
+					draft
+						? `Deleting this draft frees its name and handle. ${retainedWork}`
+						: "The bot stops working. Everyone keeps their own private chats and files."
+				}
 				action="Delete"
 				onClick={() => setConfirmingDelete(true)}
 			/>
@@ -224,11 +236,13 @@ export function DeleteBot({ bot }: { bot: Bot }) {
 				open={confirmingDelete}
 				onOpenChange={setConfirmingDelete}
 				title={
-					bot.permissions.resources.readHistory
-						? `Delete ${bot.name}?`
-						: `Delete ${bot.name} (${bot.createdBy?.email ?? bot.id})?`
+					fromWorkspaceSettings ? `Delete ${bot.name} (${identifier})?` : `Delete ${bot.name}?`
 				}
-				description={`${bot.name} will stop answering and running automations. Everyone keeps their own private chats and files. ${bot.name}’s messages will stay in project chats, marked “Deleted bot”.`}
+				description={
+					draft
+						? `This unpublished bot will stop answering and running automations. Its name and handle will be available again. ${retainedWork}`
+						: `${bot.name} will stop answering and running automations. Everyone keeps their own private chats and files. ${bot.name}’s messages will stay in project chats, marked “Deleted bot”.`
+				}
 				pending={remove.isPending}
 				error={remove.error ? failureMessage(remove.error) : undefined}
 				onDelete={deleteBot}

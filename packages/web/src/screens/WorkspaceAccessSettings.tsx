@@ -29,6 +29,7 @@ import { SpacedText } from "@/ui/primitives/spaced-text.tsx";
 import { Switch } from "@/ui/primitives/switch.tsx";
 import { Text } from "@/ui/primitives/typography.tsx";
 import { BotRestrictions } from "./BotRestrictions.tsx";
+import { DeleteBot } from "./BotSettingsPage.tsx";
 import { ProjectRoleChoice } from "./MemberList.tsx";
 import { ModelName } from "./ModelName.tsx";
 
@@ -357,7 +358,7 @@ function BotDetails({ workspaceId, bot }: { workspaceId: string; bot: BotAccess 
 				<SettingsRow label="Disabled tools" sub={String(bot.disabledToolCount)} />
 			</SettingsGroup>
 			{bot.visibility === "draft" ? (
-				<Alert>Only the creator can use or publish this draft.</Alert>
+				<DeleteBot bot={bot} fromWorkspaceSettings />
 			) : bot.visibility === "public" || bot.visibility === "private" ? (
 				<BotMembers workspaceId={workspaceId} bot={bot} />
 			) : bot.createdBy && bot.createdBy.id === user?.id ? (

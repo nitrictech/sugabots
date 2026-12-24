@@ -3,12 +3,20 @@ import { Effect } from "effect";
 import { type Actor, managesBot } from "../authorization/permissions.ts";
 import { query } from "../database/database.ts";
 import type { Principal } from "../principal.ts";
-import { type BotRecord, botAtAdmission, botRecord, memberReachesBot, whoActs } from "./facts.ts";
+import {
+	administers,
+	type BotRecord,
+	botAtAdmission,
+	botRecord,
+	memberReachesBot,
+	whoActs,
+} from "./facts.ts";
 import { meetBot } from "./meet-bot.ts";
 import { defineProof, type Named, type Proof } from "./proof.ts";
 
 /**
- * A Shared bot Manager or Personal bot creator can configure the bot.
+ * The creator configures a Personal bot or unpublished Shared bot. Once the
+ * Shared bot is published, only its current Managers can configure it.
  * Someone who cannot see it gets `ResourceHidden`, and someone who sees it without
  * managing it `ActionForbidden`. A bot acting for its asker gets it only in
  * member bounds, or in its own chats for its own bot; a run never does.
@@ -32,9 +40,22 @@ export const checkBotManagement = (
 ) =>
 	Effect.gen(function* () {
 		const record = yield* query((db) => botRecord(db, botId, whoActs(principal)));
-		if (!record || record.systemBot || (purpose === "settings" && record.deleting))
+		if (!record || (purpose === "settings" && record.deleting))
 			return yield* Effect.fail(new ResourceHidden({ resource: "bot" }));
 		const met = yield* meetBot(principal, record);
+		// Workspace Settings can delete a creator-only bot without opening it or its project.
+		const adminDeleting =
+			purpose === "deletion" &&
+			principal._tag === "UserSession" &&
+			met.kind === "member" &&
+			administers(met.actor);
+		if (record.systemBot) {
+			if (adminDeleting) return yield* new ActionForbidden({ proof: "CanDeleteBot" });
+			return yield* new ResourceHidden({ resource: "bot" });
+		}
+		if (adminDeleting && (record.visibility === "personal" || record.visibility === "draft")) {
+			return { facts: record, actor: met.actor };
+		}
 		const admitted = botAtAdmission(principal, record);
 		const visible =
 			met.kind === "run" ||
@@ -47,7 +68,7 @@ export const checkBotManagement = (
 		if (met.kind !== "member" || !manages) {
 			return yield* Effect.fail(
 				visible
-					? new ActionForbidden({ proof: "CanManageBot" })
+					? new ActionForbidden({ proof: purpose === "deletion" ? "CanDeleteBot" : "CanManageBot" })
 					: new ResourceHidden({ resource: "bot" }),
 			);
 		}

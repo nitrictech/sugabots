@@ -72,7 +72,7 @@ import { proveCanCancelInvitation } from "./can-cancel-invitation.ts";
 import { proveCanDecide } from "./can-decide.ts";
 import { proveCanDeleteFile } from "./can-edit-file.ts";
 import { proveCanManageBot } from "./can-manage-bot.ts";
-import { proveCanRestrictBot, proveCanRestrictBotsProject } from "./can-restrict-bot.ts";
+import { proveCanRestrictBotsProject } from "./can-restrict-bot.ts";
 import { proveCanUseChatComputer } from "./can-use-computer.ts";
 import type { CanUseConnector } from "./can-use-connector.ts";
 import { proveCanUseWeb } from "./can-use-web.ts";
@@ -588,7 +588,6 @@ export const botsServiceMistakes = named(
 		named(projectCall, (call) =>
 			Effect.gen(function* () {
 				const canManage = yield* proveCanManageBot(principal, bot);
-				const canRestrict = yield* proveCanRestrictBot(principal, bot);
 				const reach = yield* proveReachesBot(principal, bot);
 				const otherActsForMember = yield* proveActsForMember(other);
 				const approved = yield* proveRealApproved(
@@ -604,14 +603,6 @@ export const botsServiceMistakes = named(
 				// A bot deleted with the proof that it may be managed, not that it may be deleted.
 				// @ts-expect-error TS2345 [Argument of type 'CanManageBot<NameA, NameC>' is not assignable to parameter of type 'CanDeleteBot<unknown, unknown>']
 				yield* botsService.remove(canManage);
-
-				// A bot deleted with the proof that it may be restricted, not that it may be deleted.
-				// @ts-expect-error TS2345 [Argument of type 'CanRestrictBot<NameA, NameC>' is not assignable to parameter of type 'CanDeleteBot<unknown, unknown>']
-				yield* botsService.remove(canRestrict);
-
-				// A bot changed with the proof that an admin may restrict it, which changes nothing of it.
-				// @ts-expect-error TS2741 [required in type 'CanChangeBotSettings<unknown, unknown>']
-				yield* botsService.update(canRestrict, {});
 
 				// A bot pinned for one principal with another's proof that it reaches it.
 				// @ts-expect-error TS2345 [Argument of type 'ActsForMember<NameB>' is not assignable to parameter of type 'ActsForMember<NameA>']

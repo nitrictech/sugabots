@@ -1,9 +1,11 @@
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
+	addMembership,
 	seedAutomation,
 	seedBot,
 	seedConnector,
+	seedMember,
 	seedMessage,
 	seedModelProvider,
 	seedProject,
@@ -125,11 +127,68 @@ describe("the bots operations, beyond who may call them", () => {
 			permissions: { update: false },
 		});
 		expect(await call(who.ed, "bots.listManagers", { botId })).toMatchObject([{ memberId: a.ed }]);
+		expect(await operationOutcome(call, who.admin, "bots.remove", { botId })).toBe(
+			"ActionForbidden",
+		);
 		expect(await call(who.ed, "bots.open", { botId })).toEqual({ projectId: setup.projectId });
 		expect(
 			await operationOutcome(call, who.erin, "chats.get", { chatId: setup.id, limit: 1 }),
 		).toBe("ResourceHidden");
 		expect(await operationOutcome(call, who.erin, "files.get", file)).toBe("ResourceHidden");
+	});
+
+	it("lets an Admin delete a draft without seeing its instructions or the creator's work", async () => {
+		const workspace = a.workspace;
+		const { id: botId } = await call(who.ed, "bots.create", {
+			workspace,
+			name: unique(),
+			model: OFFERED,
+			instructions: "Private setup notes",
+		});
+		const { bots } = await call(who.admin, "workspaces.listAccess", { workspace });
+		const draft = bots.find((bot) => bot.id === botId);
+		expect(draft).toMatchObject({ visibility: "draft" });
+		expect(draft).not.toHaveProperty("instructions");
+		expect(await operationOutcome(call, who.admin, "bots.open", { botId })).toBe("ResourceHidden");
+		for (const caller of [who.erin, who.adminsAssistant]) {
+			expect(await operationOutcome(call, caller, "bots.remove", { botId })).toBe("ResourceHidden");
+		}
+		const project = await call(who.ed, "bots.open", { botId });
+		expect(await operationOutcome(call, who.admin, "connectors.list", project)).toBe(
+			"ResourceHidden",
+		);
+		expect(await operationOutcome(call, who.admin, "automations.list", project)).toBe(
+			"ResourceHidden",
+		);
+		const chatId = await seedProjectChat(workspace, project.projectId, a.ed);
+		await call(who.admin, "bots.remove", { botId });
+		const history = { chatId, limit: 1 };
+		expect(await operationOutcome(call, who.ed, "chats.get", history)).toBe("ok");
+		expect(await operationOutcome(call, who.admin, "chats.get", history)).toBe("ResourceHidden");
+	});
+
+	it("frees the name and handle after departure and keeps the returning creator's files", async () => {
+		const workspace = a.workspace;
+		const userId = await seedMember(workspace, "editor");
+		const creator = await as.member(userId);
+		const config = { workspace, name: "Travel desk", handle: "travel", model: null };
+		const draft = await call(creator, "bots.create", config);
+		const { projectId } = await call(creator, "bots.open", { botId: draft.id });
+		const file = await call(creator, "files.create", { projectId, kind: "markdown" });
+		await call(creator, "workspaces.leave", { workspace });
+		await call(who.owner, "bots.remove", { botId: draft.id });
+		expect(await call(who.ed, "bots.create", config)).toMatchObject({
+			name: config.name,
+			handle: config.handle,
+		});
+		await addMembership(workspace, userId, "editor");
+		const bots = await call(creator, "bots.list", { workspace });
+		expect(bots.find((bot) => bot.id === draft.id)).toMatchObject({
+			deleted: true,
+			defaultProjectId: projectId,
+		});
+		expect(await operationOutcome(call, creator, "files.get", file)).toBe("ok");
+		expect(await operationOutcome(call, who.ed, "files.get", file)).toBe("ResourceHidden");
 	});
 
 	it("opens one personal project per member and bot, including simultaneous first chats", async () => {
@@ -350,6 +409,9 @@ describe("the bots operations, beyond who may call them", () => {
 		expect(await call(who.admin, "connectors.list", { projectId })).toMatchObject([
 			{ id: connectorId, restricted: true },
 		]);
+		expect(
+			await operationOutcome(call, who.adminsAssistant, "connectors.list", { projectId }),
+		).toBe("ResourceHidden");
 		expect(
 			await operationOutcome(call, who.admin, "connectors.get", { projectId, connectorId }),
 		).toBe("ResourceHidden");
