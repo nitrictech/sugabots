@@ -21,7 +21,7 @@ const weekdayMornings: AutomationTriggerInput = {
 		times: [9 * 60],
 		startsOn: "2026-09-01",
 	},
-	timezone: "UTC",
+	timezone: "Australia/Sydney",
 };
 
 const dailyEvening: AutomationTriggerInput = {
@@ -54,6 +54,7 @@ export const Routines = meta.story({
 		const rows = within(group).getAllByRole("button");
 		// Each routine, then Add routine.
 		await expect(rows).toHaveLength(routines.length + 1);
+		await expect(within(group).getByText("Australia/Sydney")).toBeVisible();
 		await userEvent.click(rows[0] as HTMLElement);
 		await expect(args.onOpen).toHaveBeenCalledWith("weekday-mornings");
 		await userEvent.click(within(group).getByRole("button", { name: /Add routine/ }));

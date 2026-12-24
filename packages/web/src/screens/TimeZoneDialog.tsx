@@ -7,14 +7,9 @@ import {
 	type TimeZoneChoice,
 	type TimeZoneRegion,
 	timeZoneChoices,
-	timeZonePlace,
 	timeZoneRegions,
 } from "@/lib/time-zones.ts";
-import {
-	browserTimeZone,
-	useChangeWorkspaceTimeZone,
-	useWorkspaceTimeZone,
-} from "@/lib/workspace.ts";
+import { browserTimeZone, useChangeWorkspaceTimeZone } from "@/lib/workspace.ts";
 import {
 	DialogFormBody,
 	DialogFormFooter,
@@ -27,14 +22,8 @@ import { SettingsGroup, SettingsRow } from "@/ui/patterns/settings-page.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { Dialog } from "@/ui/primitives/dialog.tsx";
 import { RowValue } from "@/ui/primitives/list-row.tsx";
-import { Note } from "@/ui/primitives/note.tsx";
 
-/**
- * Choosing the workspace's time zone: this device's, or one from a region,
- * or any found by typing part of its name. When routines run on its time, it
- * says from the start that they move with it, so choosing a zone doesn't
- * resize it.
- */
+/** Change the workspace time zone. */
 export function TimeZoneDialog({
 	workspaceId,
 	current,
@@ -46,14 +35,16 @@ export function TimeZoneDialog({
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 }) {
+	const change = useChangeWorkspaceTimeZone(workspaceId);
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogFormFrame>
 				{open && (
 					<TimeZoneStep
-						workspaceId={workspaceId}
 						current={current}
-						done={() => onOpenChange(false)}
+						onChoose={(zone) => change.mutate(zone, { onSuccess: () => onOpenChange(false) })}
+						pending={change.isPending}
+						error={change.error}
 					/>
 				)}
 			</DialogFormFrame>
@@ -61,40 +52,34 @@ export function TimeZoneDialog({
 	);
 }
 
-function TimeZoneStep({
-	workspaceId,
+/** Pick the device's time zone or find a zone by place, region or UTC offset. */
+export function TimeZoneStep({
 	current,
-	done,
+	onChoose,
+	onBack,
+	pending = false,
+	error,
 }: {
-	workspaceId: string;
-	current: string;
-	done: () => void;
+	current: TimeZone;
+	onChoose: (zone: TimeZone) => void;
+	onBack?: () => void;
+	pending?: boolean;
+	error?: unknown;
 }) {
-	const withRoutines = useWorkspaceTimeZone(workspaceId, true).data?.automationsWithRoutines ?? 0;
-	const change = useChangeWorkspaceTimeZone(workspaceId);
-	const choices = useMemo(() => timeZoneChoices(new Date()), []);
+	const device = browserTimeZone();
+	const choices = useMemo(() => timeZoneChoices(new Date(), current, device), [current, device]);
 	const regions = useMemo(() => timeZoneRegions(choices), [choices]);
 	const [region, setRegion] = useState<TimeZoneRegion | undefined>();
 	const [chosen, setChosen] = useState<TimeZone | undefined>();
 	// A zone is found by its name, read with spaces for its underscores, or by its offset.
 	const search = useSearchFilter(region?.choices ?? choices, (choice) => [
+		choice.zone,
 		choice.zone.replaceAll("_", " "),
 		choice.offset,
 	]);
-	const device = browserTimeZone();
 	const deviceChoice = choices.find((choice) => choice.zone === device);
 	const selected = chosen ?? current;
 	const moving = chosen !== undefined && chosen !== current;
-
-	async function save() {
-		if (!moving) return;
-		try {
-			await change.mutateAsync(chosen);
-		} catch {
-			return;
-		}
-		done();
-	}
 
 	function browse(next: TimeZoneRegion | undefined) {
 		setRegion(next);
@@ -140,12 +125,12 @@ function TimeZoneStep({
 		<DialogFormStep
 			onSubmit={(event) => {
 				event.preventDefault();
-				void save();
+				if (moving && !pending) onChoose(chosen);
 			}}
 		>
 			<DialogFormHeader
 				title={region?.name ?? "Time zone"}
-				onBack={region ? () => browse(undefined) : undefined}
+				onBack={region ? () => browse(undefined) : onBack}
 			/>
 			<DialogFormBody>
 				<FilterField label={filterLabel} value={search.query} onChange={search.setQuery} />
@@ -167,17 +152,13 @@ function TimeZoneStep({
 						</SettingsGroup>
 					)}
 				</div>
-				{withRoutines > 0 && (
-					<Note>
-						All routines on {timeZonePlace(current)} time will now run in whichever zone you pick.
-					</Note>
-				)}
-				{change.error && <Alert variant="destructive">{failureMessage(change.error)}</Alert>}
+				{error != null && <Alert variant="destructive">{failureMessage(error)}</Alert>}
 			</DialogFormBody>
 			<DialogFormFooter
-				action={change.isPending ? "Saving…" : "Save"}
-				actionDisabled={!moving || change.isPending}
-				cancelDisabled={change.isPending}
+				onCancel={onBack}
+				action={pending ? "Saving…" : onBack ? "Choose" : "Save"}
+				actionDisabled={!moving || pending}
+				cancelDisabled={pending}
 			/>
 		</DialogFormStep>
 	);

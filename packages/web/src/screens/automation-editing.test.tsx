@@ -18,7 +18,7 @@ import {
 	triager,
 } from "@/api.test-support.tsx";
 import { client } from "@/client.test-support.ts";
-import { today } from "@/lib/routine-schedule.ts";
+import { dateIn } from "@/lib/usage.ts";
 import { personalBot, personalBotAccess } from "./BotRestrictions.test-support.ts";
 
 vi.mock("@/api.ts", () => import("@/client.test-support.ts"));
@@ -259,7 +259,8 @@ describe("a bot's automations", () => {
 		fireEvent.click(within(routine).getByRole("radio", { name: "Weekly" }));
 		fireEvent.click(within(routine).getByRole("button", { name: "Thursday", pressed: false }));
 		await pickTime(1, 10 * 60);
-		within(routine).getByText(/^Runs every week on Mon and Thu at 10:00, your time \(.+\)\.$/);
+		within(routine).getByText("Runs every week on Mon and Thu at 10:00.");
+		within(routine).getByText(timezone);
 		fireEvent.click(within(routine).getByRole("button", { name: "Add routine" }));
 		await screen.findByRole("button", { name: /^Mon Thu at 10:00/ });
 		fireEvent.click(screen.getByRole("button", { name: "Create automation" }));
@@ -278,7 +279,7 @@ describe("a bot's automations", () => {
 								every: 1,
 								days: ["mon", "thu"],
 								times: [10 * 60],
-								startsOn: today(),
+								startsOn: dateIn(new Date(), timezone),
 							},
 							timezone,
 						},
@@ -293,7 +294,12 @@ describe("a bot's automations", () => {
 		);
 	});
 
-	it("makes an automation that runs at several times on the last day of every third month", async () => {
+	it("counts every third month from today in the chosen time zone", async ({ onTestFinished }) => {
+		vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-09-30T14:30:00Z") });
+		onTestFinished(() => {
+			vi.useRealTimers();
+		});
+		const inSydney = Intl.DateTimeFormat().resolvedOptions().timeZone === "Australia/Sydney";
 		client.api.automations.create.mockReturnValue(
 			Effect.succeed({ automation: morningBrief.automation, secrets: [] }),
 		);
@@ -310,7 +316,14 @@ describe("a bot's automations", () => {
 		fireEvent.click(screen.getByRole("button", { name: "Add a time" }));
 
 		expect(screen.getByRole("status", { name: "Every" }).textContent).toBe("3 months");
-		screen.getByText(/^Runs every 3 months on the last day at 9:00 and 13:00, your time/);
+		fireEvent.click(screen.getByRole("button", { name: /^Time zone/ }));
+		const place = inSydney ? "Honolulu" : "Sydney";
+		fireEvent.change(screen.getByRole("searchbox", { name: "Filter time zones" }), {
+			target: { value: place },
+		});
+		fireEvent.click(screen.getByRole("button", { name: new RegExp(`^${place}`) }));
+		fireEvent.click(screen.getByRole("button", { name: "Choose" }));
+		screen.getByText("Runs every 3 months on the last day at 9:00 and 13:00.");
 		fireEvent.click(screen.getByRole("button", { name: "Add routine" }));
 		fireEvent.click(await screen.findByRole("button", { name: "Create automation" }));
 
@@ -326,9 +339,9 @@ describe("a bot's automations", () => {
 									every: 3,
 									dayOfMonth: "last",
 									times: [9 * 60, 13 * 60],
-									startsOn: today(),
+									startsOn: inSydney ? "2026-09-30" : "2026-10-01",
 								},
-								timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+								timezone: inSydney ? "Pacific/Honolulu" : "Australia/Sydney",
 							},
 						],
 					}),
@@ -846,12 +859,23 @@ describe("a bot's automations", () => {
 		);
 	});
 
-	it("saves a routine's change once it is saved, then closes", async () => {
+	it("keeps a routine's saved zone when someone elsewhere edits its time", async () => {
+		const timezone =
+			Intl.DateTimeFormat().resolvedOptions().timeZone === "Australia/Sydney"
+				? "Asia/Tokyo"
+				: "Australia/Sydney";
+		const elsewhere = withTrigger(morningBrief, {
+			kind: "routine",
+			schedule: { repeat: "cron", expression: "0 8 * * 1-5" },
+			timezone,
+			nextScheduledAt: null,
+		});
 		client.api.automations.updateTrigger.mockReturnValue(
-			Effect.succeed({ automation: morningBrief.automation, secrets: [] }),
+			Effect.succeed({ automation: elsewhere.automation, secrets: [] }),
 		);
-		await openPanel(morningBrief);
+		await openPanel(elsewhere);
 		const routine = await openTrigger(/^Weekdays at 8:00/);
+		within(routine).getByText(timezone);
 
 		await pickTime(1, 8 * 60 + 30);
 		await pickTime(1, 9 * 60);
@@ -860,7 +884,7 @@ describe("a bot's automations", () => {
 
 		await waitFor(() =>
 			expect(client.api.automations.updateTrigger).toHaveBeenCalledWith({
-				params: onlyTrigger(morningBrief),
+				params: onlyTrigger(elsewhere),
 				payload: {
 					trigger: {
 						kind: "routine",
@@ -869,9 +893,9 @@ describe("a bot's automations", () => {
 							every: 1,
 							days: ["mon", "tue", "wed", "thu", "fri"],
 							times: [9 * 60],
-							startsOn: today(),
+							startsOn: dateIn(new Date(), timezone),
 						},
-						timezone: "UTC",
+						timezone,
 					},
 				},
 			}),
@@ -942,7 +966,12 @@ describe("a bot's automations", () => {
 				payload: {
 					trigger: {
 						kind: "routine",
-						schedule: { repeat: "daily", every: 1, times: [9 * 60], startsOn: today() },
+						schedule: {
+							repeat: "daily",
+							every: 1,
+							times: [9 * 60],
+							startsOn: dateIn(new Date(), "UTC"),
+						},
 						timezone: "UTC",
 					},
 				},

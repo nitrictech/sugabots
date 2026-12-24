@@ -1,4 +1,5 @@
-import { DEFAULT_TIME_ZONE, type TimeZone } from "@sugabots/contracts";
+import { DEFAULT_TIME_ZONE, type TimeZone, timeZoneSchema } from "@sugabots/contracts";
+import { Schema } from "effect";
 
 /** A time zone as a list of them shows it. */
 export interface TimeZoneChoice {
@@ -15,8 +16,13 @@ export function timeZoneNames(): TimeZone[] {
 	return zones.includes(DEFAULT_TIME_ZONE) ? zones : [DEFAULT_TIME_ZONE, ...zones];
 }
 
-export function timeZoneChoices(now: Date): TimeZoneChoice[] {
-	return timeZoneNames().map((zone) => timeZoneChoice(zone, now));
+/** Include saved and device names even when this browser lists a different alias. */
+export function timeZoneChoices(now: Date, ...include: (TimeZone | undefined)[]): TimeZoneChoice[] {
+	const zones = new Set(timeZoneNames());
+	for (const zone of include) {
+		if (Schema.is(timeZoneSchema)(zone)) zones.add(zone);
+	}
+	return Array.from(zones, (zone) => timeZoneChoice(zone, now));
 }
 
 function timeZoneChoice(zone: TimeZone, now: Date): TimeZoneChoice {

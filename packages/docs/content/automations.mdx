@@ -119,10 +119,16 @@ of your choosing, or at several. Have a go:
 
 <RoutineBuilder />
 
-A routine you add in settings starts in your browser's time zone.
-A routine a bot sets up in chat uses the workspace's time zone.
-Changing the workspace time zone also moves routines saved in the previous
-workspace zone. Check their times after a change.
+A new routine starts in your local time zone. You can choose another under
+**Time zone** in settings or name it in chat. A routine set for 9 AM in Sydney
+stays at 9 AM Sydney time through daylight saving changes, travel and edits
+by someone elsewhere. Only changing its time zone moves it to another clock.
+
+Run timestamps appear in your local time. When you start a run, the bot uses
+your local calendar for dates like “today”. For webhooks and GitHub events,
+the bot uses UTC unless the instructions name a time zone, and says which
+zone it used in its report.
+
 If Sugabots was down when a run was due, it
 does one catch-up run rather than all the missed ones, and an automation never
 runs twice at the same time.
@@ -134,7 +140,7 @@ chats: "check in with me every morning at 9" or "move the inbox sweep to 10".
 In its own chats, the bot manages its own automations. In a project chat,
 new automations use the project default. Follow the link in the bot's reply
 to choose a specific bot. Changes made in chat keep your choice.
-The bot sets up, changes or pauses routines in the workspace's time zone.
+Check the time zone on the approval before allowing a routine change.
 Once an automation has more than one routine or trigger, its routine is
 changed in settings. Anyone in the project can ask what automations it has.
 Webhooks, and deleting an automation, stay in **Automations**.

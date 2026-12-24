@@ -68,10 +68,10 @@ function placed(
 	};
 }
 
-const scheduled = (expression: string): TestAutomationTrigger => ({
+const scheduled = (expression: string, timezone = "UTC"): TestAutomationTrigger => ({
 	kind: "routine",
 	schedule: { repeat: "cron", expression },
-	timezone: "UTC",
+	timezone,
 	nextScheduledAt: null,
 });
 
@@ -128,8 +128,8 @@ const quarterClose = placed(9, "Quarter close", accountManager, {
 	nextScheduledAt: null,
 });
 const releaseWatch = placed(11, "Release watch", oncall, [
-	scheduled("0 9 * * 1-5"),
-	scheduled("0 17 * * 5"),
+	scheduled("0 9 * * 1-5", "Australia/Sydney"),
+	scheduled("0 17 * * 5", "America/Los_Angeles"),
 	{ kind: "webhook", secretStatus: "set", deliveryIdHeader: null, auth: { kind: "bearer" } },
 ]);
 const GITHUB_CONNECTOR_ID = "0199b0f2-6a4e-7c1d-9a52-3c5e1f2d4b6a";
@@ -407,11 +407,22 @@ export const Trigger = meta.story({
 		const dialog = await openFirstTrigger(canvas);
 		await expect(within(dialog).getByRole("heading", { name: "Routine" })).toBeInTheDocument();
 		await expect(within(dialog).getByRole("radio", { name: "Daily" })).toBeChecked();
-		await expect(
-			within(dialog).getByText(/^Runs every day at 6:00, .*UTC.*\.$/),
-		).toBeInTheDocument();
+		await expect(within(dialog).getByText("Runs every day at 6:00.")).toBeInTheDocument();
+		await expect(within(dialog).getByText("UTC")).toBeInTheDocument();
 		await expect(within(dialog).getByRole("button", { name: "Save" })).toBeInTheDocument();
 		await expect(within(dialog).getByRole("button", { name: "Remove" })).toBeInTheDocument();
+	},
+});
+
+/** A zone chosen here applies to this routine when its changes are saved. */
+export const ChoosingTimeZone = meta.story({
+	render: () => <StoryApp path={feedPath(quarterClose)} />,
+	play: async ({ canvas, userEvent }) => {
+		const dialog = within(await openFirstTrigger(canvas));
+		await userEvent.click(dialog.getByRole("button", { name: /^Time zone/ }));
+		await userEvent.type(dialog.getByRole("searchbox", { name: "Filter time zones" }), "Sydney");
+		await userEvent.click(dialog.getByRole("button", { name: /^Sydney/ }));
+		await expect(dialog.getByRole("button", { name: "Choose" })).toBeEnabled();
 	},
 });
 
@@ -423,11 +434,11 @@ export const SeveralTriggers = meta.story({
 	render: () => <StoryApp path={feedPath(releaseWatch)} />,
 	play: async ({ canvas }) => {
 		const routines = await sectionRows(canvas, "Routines");
-		await expect(routines.map((row) => row.textContent)).toEqual([
-			"Weekdays at 9:00Routine",
-			"Fri at 17:00Routine",
-			"Add routine",
-		]);
+		await expect(routines[0]).toHaveTextContent("Weekdays at 9:00");
+		await expect(routines[0]).toHaveTextContent("Australia/Sydney");
+		await expect(routines[1]).toHaveTextContent("Fri at 17:00");
+		await expect(routines[1]).toHaveTextContent("America/Los_Angeles");
+		await expect(routines[2]).toHaveTextContent("Add routine");
 		const triggers = await sectionRows(canvas, "Triggers");
 		await expect(triggers.map((row) => row.textContent)).toEqual(["WebhookWebhook", "Add trigger"]);
 	},
@@ -467,7 +478,7 @@ export const SeveralTimes = meta.story({
 		await expect(dialog.getAllByRole("button", { name: /^Remove / })).toHaveLength(3);
 		await expect(dialog.getByRole("button", { name: "Add a time" })).toBeInTheDocument();
 		await expect(
-			dialog.getByText(/^Runs every week on Mon, Wed and Fri at 9:00, 13:00 and 17:00, .*UTC.*\.$/),
+			dialog.getByText("Runs every week on Mon, Wed and Fri at 9:00, 13:00 and 17:00."),
 		).toBeInTheDocument();
 	},
 });

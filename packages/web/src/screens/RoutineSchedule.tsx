@@ -14,9 +14,9 @@ import {
 	REPEAT_OPTIONS,
 	type RoutineReading,
 	TIME_STEP_MINUTES,
-	today,
 	withRepeat,
 } from "@/lib/routine-schedule.ts";
+import { dateIn } from "@/lib/usage.ts";
 import {
 	SettingsChoiceRow,
 	SettingsControlRow,
@@ -51,22 +51,26 @@ const LAST_NUMBERED_DAY = 28;
  */
 export function RoutineGroups({
 	reading,
+	timeZone,
+	onChooseTimeZone,
 	note,
 	onChange,
 }: {
 	reading: RoutineReading;
-	note: string;
+	timeZone: string;
+	onChooseTimeZone: () => void;
+	note: string | undefined;
 	onChange: (schedule: CalendarSchedule) => void;
 }) {
 	const schedule = reading.kind === "picked" ? reading.schedule : undefined;
 	return (
 		<>
-			<SettingsGroup note={schedule ? undefined : note}>
+			<SettingsGroup>
 				<SettingsChoiceRow
 					label="Repeat"
 					options={REPEAT_OPTIONS}
 					value={schedule?.repeat}
-					onChange={(repeat) => onChange(withRepeat(reading, repeat))}
+					onChange={(repeat) => onChange(withRepeat(reading, repeat, timeZone))}
 				/>
 				{reading.kind === "written" && (
 					<SettingsRow
@@ -79,13 +83,14 @@ export function RoutineGroups({
 						}
 					/>
 				)}
-				{schedule && <RepeatRows schedule={schedule} onChange={onChange} />}
+				{schedule && <RepeatRows timeZone={timeZone} schedule={schedule} onChange={onChange} />}
 			</SettingsGroup>
-			{schedule && (
-				<SettingsGroup note={note}>
+			<SettingsGroup note={note}>
+				{schedule && (
 					<TimesRow times={schedule.times} onChange={(times) => onChange({ ...schedule, times })} />
-				</SettingsGroup>
-			)}
+				)}
+				<SettingsRow label="Time zone" sub={timeZone} chevron onClick={onChooseTimeZone} />
+			</SettingsGroup>
 		</>
 	);
 }
@@ -93,13 +98,16 @@ export function RoutineGroups({
 /** Every how many days, weeks or months, and for a weekly or monthly routine, on which days. */
 function RepeatRows({
 	schedule,
+	timeZone,
 	onChange,
 }: {
 	schedule: CalendarSchedule;
+	timeZone: string;
 	onChange: (schedule: CalendarSchedule) => void;
 }) {
 	// How often counts from today, so a change of pace starts now.
-	const changeEvery = (every: number) => onChange({ ...schedule, every, startsOn: today() });
+	const changeEvery = (every: number) =>
+		onChange({ ...schedule, every, startsOn: dateIn(new Date(), timeZone) });
 	const max = MAX_EVERY[schedule.repeat];
 
 	return (

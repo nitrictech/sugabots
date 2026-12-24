@@ -124,10 +124,7 @@ export function useDeleteWorkspace() {
 	});
 }
 
-/**
- * The time zone this browser is set to, which a new workspace takes. Undefined
- * when the API would not accept it, and the workspace is then in the default.
- */
+/** The browser's time zone, if the API accepts it. */
 export function browserTimeZone(): TimeZone | undefined {
 	const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 	return Schema.is(timeZoneSchema)(zone) ? zone : undefined;
@@ -149,19 +146,6 @@ export function useUpdateWorkspace(workspaceId: string | undefined) {
 	});
 }
 
-/** The workspace's time zone, and how many automations have routines that would move with it. */
-export function useWorkspaceTimeZone(workspaceId: string, enabled: boolean) {
-	return useQuery({
-		queryKey: ["workspaces", workspaceId, "time-zone"],
-		queryFn: ({ signal }) =>
-			Effect.runPromise(client.api.workspaces.timeZone({ params: { workspace: workspaceId } }), {
-				signal,
-			}),
-		enabled,
-	});
-}
-
-/** Moves the workspace, and the routines in its old zone, to another time zone. */
 export function useChangeWorkspaceTimeZone(workspaceId: string) {
 	const queries = useQueryClient();
 	return useMutation({
@@ -172,11 +156,7 @@ export function useChangeWorkspaceTimeZone(workspaceId: string) {
 					payload: { timeZone },
 				}),
 			),
-		onSuccess: () =>
-			Promise.all([
-				queries.invalidateQueries({ queryKey: ["workspaces"] }),
-				queries.invalidateQueries({ queryKey: ["automations"] }),
-			]),
+		onSuccess: () => queries.invalidateQueries({ queryKey: ["workspaces"] }),
 	});
 }
 
