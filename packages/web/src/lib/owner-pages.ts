@@ -87,15 +87,38 @@ export function problemsLabel(problems: OwnerProblems): string | undefined {
 function settingsProblem(
 	owner: ResourceOwner,
 	lead: Bot | undefined,
-	enabledModels: readonly { modelId: string; directChatsOnly?: boolean }[] | undefined,
+	enabledModels: readonly EnabledModel[] | undefined,
 ): string | undefined {
 	if (!lead) return undefined;
-	if (lead.model === null)
-		return "bot" in owner ? "No model chosen" : `${lead.name} has no model chosen`;
+	switch (modelProblem(lead, enabledModels, { directChat: "bot" in owner })) {
+		case "notChosen":
+			return "bot" in owner ? "No model chosen" : `${lead.name} has no model chosen`;
+		case "unavailable":
+			return "This model is unavailable to you";
+		case "directChatsOnly":
+			return "Projects need a workspace key or a model that works without one";
+		case undefined:
+			return undefined;
+	}
+}
+
+type EnabledModel = { modelId: string; directChatsOnly?: boolean };
+
+/** Why a bot can't answer the member: none chosen, one they can't use, or one that only works in direct chats. */
+export type ModelProblem = "notChosen" | "unavailable" | "directChatsOnly";
+
+/**
+ * Why the bot can't answer the member in a chat. Until the
+ * member's models load, only a missing selection can be reported.
+ */
+export function modelProblem(
+	bot: Bot,
+	enabledModels: readonly EnabledModel[] | undefined,
+	{ directChat }: { directChat: boolean },
+): ModelProblem | undefined {
+	if (bot.model === null) return "notChosen";
 	if (!enabledModels) return undefined;
-	const chosen = enabledModels.find((model) => model.modelId === lead.model);
-	if (!chosen) return "This model is unavailable to you";
-	if (chosen.directChatsOnly && !("bot" in owner))
-		return "Projects need a workspace key or a model that works without one";
-	return undefined;
+	const chosen = enabledModels.find((model) => model.modelId === bot.model);
+	if (!chosen) return "unavailable";
+	return chosen.directChatsOnly && !directChat ? "directChatsOnly" : undefined;
 }
