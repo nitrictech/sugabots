@@ -132,7 +132,11 @@ export function describeStep(
 		case "ask_in_project":
 			return { action: "Suggested a message for a project" };
 		case "save_instructions":
-			return { action: "Saved its instructions" };
+			// A denied call is stored as completed too, so only its output says it saved.
+			return {
+				action:
+					output.saved === true ? "Saved its instructions" : "Asked to change its instructions",
+			};
 		case "request_host":
 			return step("Asked to reach", code(input.host), "Asked to reach a host");
 		case "workspace_role":
@@ -149,6 +153,32 @@ export function describeStep(
 	// A file in the chat, such as one a connector uploads, is named as the chat names it.
 	const subject = fileName(input.file) ?? SUBJECT_ARGUMENTS.map((key) => input[key]).find(isWords);
 	return { action, subject: name(subject) };
+}
+
+/**
+ * The words that stand in for a call's action and note on a row too narrow for
+ * both. Only an instruction change has them: cut short, "Asked to change its
+ * instructions" loses the word that says what the bot asked to change.
+ */
+export function describeCompactStep(
+	call: ToolCallPart,
+): { action: string; outcome?: string } | undefined {
+	if (call.tool !== "save_instructions") return undefined;
+	return { action: "Instruction change", outcome: instructionChangeOutcome(call) };
+}
+
+function instructionChangeOutcome(call: ToolCallPart): string | undefined {
+	// Allowing a change doesn't save it, so the output is checked before the decision.
+	if (asRecord(call.output).saved === true) return "Saved";
+	switch (call.approval?.status) {
+		case "pending":
+			return "Waiting";
+		case "allowed":
+			return "Allowed";
+		case "denied":
+			return "Denied";
+	}
+	return undefined;
 }
 
 /**

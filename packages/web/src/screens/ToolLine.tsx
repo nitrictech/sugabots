@@ -22,6 +22,7 @@ import { Text } from "@/ui/primitives/typography.tsx";
 import { ToolCallValue } from "./ToolCallValue.tsx";
 import { awaitsApproval, formatElapsed } from "./tool-activity.ts";
 import {
+	describeCompactStep,
 	describeNote,
 	describeStep,
 	describeToolSource,
@@ -139,7 +140,7 @@ export function WorkedFor({
 		</Stack>
 	);
 	return (
-		<Stack gap={2} className={cn("w-full min-w-0", className)}>
+		<Stack gap={2} className={cn("@container w-full min-w-0", className)}>
 			{!label ? (
 				steps
 			) : calls.length === 0 && thoughts.length === 0 ? (
@@ -307,6 +308,17 @@ function CallMark({ call, connector }: { call: ToolCallPart; connector?: MarkedC
 	);
 }
 
+/** Words with a shorter form for a narrow row. The form out of view isn't read out either. */
+function FittedWords({ full, compact }: { full: string; compact?: string }) {
+	if (!compact) return full;
+	return (
+		<>
+			<span className="@md:hidden">{compact}</span>
+			<span className="@max-md:hidden">{full}</span>
+		</>
+	);
+}
+
 /** One call: its mark, what it did to what, and how it went; opened, what came back. */
 function CallLine({
 	call,
@@ -320,6 +332,7 @@ function CallLine({
 	const [inputShown, setInputShown] = useState(false);
 	const connector = markedConnectors.get(splitToolKey(call.tool).handle);
 	const { action, subject } = describeStep(call, fileNames, connector);
+	const compactStep = describeCompactStep(call);
 	const note = describeNote(call);
 	const details = stepDetails(call);
 	// An explicit decision already has a note naming the member who denied it.
@@ -333,8 +346,8 @@ function CallLine({
 			summary={(open) => (
 				<>
 					<Text align="start" className="min-w-0 flex-1">
-						<Text weight="medium" className="block truncate">
-							{action}
+						<Text weight="medium" className={cn("block", !compactStep && "truncate")}>
+							<FittedWords full={action} compact={open ? undefined : compactStep?.action} />
 							{subject && (
 								<Text tone="muted" weight="normal" size={subject.asCode ? "xs" : undefined}>
 									{" "}
@@ -370,7 +383,9 @@ function CallLine({
 								tabularNumbers
 								className="max-w-2/5 self-center truncate"
 							>
-								<span title={note.text}>{note.text}</span>
+								<span title={note.text}>
+									<FittedWords full={note.text} compact={compactStep?.outcome} />
+								</span>
 							</Text>
 						)
 					)}

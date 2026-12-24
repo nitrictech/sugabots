@@ -1,5 +1,5 @@
 import type { Message, ToolCallPart } from "@sugabots/contracts";
-import { expect } from "storybook/test";
+import { expect, within } from "storybook/test";
 import preview from "#storybook/preview";
 import { WorkedFor } from "./ToolLine.tsx";
 
@@ -420,5 +420,69 @@ export const AllowedThenDeny = meta.story({
 		await expect(canvas.getByRole("figure", { name: "Error" })).toHaveTextContent(
 			"The tool wasn't run because the connector is off or its tool is set to Deny.",
 		);
+	},
+});
+
+const instructionsCall = (suffix: string, status: "allowed" | "denied"): ToolCallPart => ({
+	...call(
+		suffix,
+		"save_instructions",
+		{ instructions: "Name a release owner beside the verdict.", description: "Reviews releases." },
+		status === "allowed"
+			? { saved: true, settingsUrl: "https://sugabots.test/acme/bots/release-adviser/settings" }
+			: { status: "denied", reason: "A member denied this action" },
+	),
+	approval: {
+		id: `approval-${suffix}`,
+		status,
+		approvers: "chat",
+		decidedByName: "Lorraine Delgado",
+		decidedAt: "2026-09-22T04:30:01.000Z",
+	},
+});
+
+/** With room, a change to the bot's instructions says in full what it did and who decided. */
+export const InstructionChanges = meta.story({
+	args: {
+		className: "max-w-2xl",
+		message: {
+			...message,
+			content: "",
+			parts: [
+				instructionsCall("50", "denied"),
+				{ type: "text", text: "I'll save it without the new section:" },
+				instructionsCall("51", "allowed"),
+			],
+		},
+	},
+	play: async ({ canvas, userEvent }) => {
+		await userEvent.click(canvas.getByRole("button", { name: "Worked for 3s" }));
+		await expect(
+			await canvas.findByRole("button", {
+				name: "Asked to change its instructions Denied by Lorraine Delgado",
+			}),
+		).toBeVisible();
+		await expect(
+			canvas.getByRole("button", { name: "Saved its instructions Allowed by Lorraine Delgado" }),
+		).toBeVisible();
+	},
+});
+
+/** On a phone the row keeps the change and its outcome, and opens to the rest. */
+export const InstructionChangesOnAPhone = InstructionChanges.extend({
+	globals: { viewport: { value: "iphone5", isRotated: false } },
+	play: async ({ canvas, userEvent }) => {
+		await userEvent.click(canvas.getByRole("button", { name: "Worked for 3s" }));
+		const saved = await canvas.findByRole("button", { name: "Instruction change Saved" });
+		const denied = canvas.getByRole("button", { name: "Instruction change Denied" });
+		for (const row of [saved, denied]) {
+			await expect(within(row).getByText("Instruction change").getClientRects()).toHaveLength(1);
+		}
+		await userEvent.click(denied);
+		await expect(denied).toHaveAccessibleName("Asked to change its instructions");
+		await expect(canvas.getByText("Denied by Lorraine Delgado")).toBeVisible();
+		await userEvent.click(saved);
+		await expect(saved).toHaveAccessibleName("Saved its instructions");
+		await expect(canvas.getByText("Allowed by Lorraine Delgado")).toBeVisible();
 	},
 });

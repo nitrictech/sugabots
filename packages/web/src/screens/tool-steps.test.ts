@@ -1,7 +1,13 @@
 import type { ToolCallPart } from "@sugabots/contracts";
 import { describe, expect, it } from "vitest";
 import type { MarkedConnector } from "@/lib/connectors.ts";
-import { describeNote, describeStep, describeToolSource, toolLineText } from "./tool-steps.ts";
+import {
+	describeCompactStep,
+	describeNote,
+	describeStep,
+	describeToolSource,
+	toolLineText,
+} from "./tool-steps.ts";
 
 let nextId = 0;
 
@@ -232,5 +238,54 @@ describe("a call that changes a file, as its step says it", () => {
 		expect(said("file_write", { fileId, title: "Launch plan" }, unchanged)).toBe(
 			"Found nothing to change in Launch plan",
 		);
+	});
+});
+
+describe("a call to save the bot's instructions, as its step says it", () => {
+	const decided = { ...waiting.approval, decidedByName: "Anita" };
+
+	it("says they were saved once an allowed call saved them", () => {
+		const saved = call("save_instructions", {
+			output: { saved: true, settingsUrl: "https://sugabots.test/acme/bots/trip-planner/settings" },
+			approval: { ...decided, status: "allowed" },
+		});
+		expect(describeStep(saved, new Map())).toEqual({ action: "Saved its instructions" });
+	});
+
+	it.each<[string, Partial<ToolCallPart>]>([
+		[
+			"a member denied",
+			{
+				output: { status: "denied", reason: "A member denied this action" },
+				approval: { ...decided, status: "denied" },
+			},
+		],
+		["still waiting for approval", { ...waiting, output: null }],
+		[
+			"allowed but refused when it ran",
+			{
+				status: "failed",
+				output: { _tag: "ActionForbidden", isRetryable: false },
+				error: "You aren't allowed to do that here.",
+				approval: { ...decided, status: "allowed" },
+			},
+		],
+	])("says a call %s only asked to change them", (_state, over) => {
+		expect(describeStep(call("save_instructions", over), new Map())).toEqual({
+			action: "Asked to change its instructions",
+		});
+	});
+
+	it.each<[string, Partial<ToolCallPart>]>([
+		["Waiting", { ...waiting, output: null }],
+		["Denied", { output: { status: "denied" }, approval: { ...decided, status: "denied" } }],
+		// Allowed and saving, but not saved yet.
+		["Allowed", { status: "running", output: null, approval: { ...decided, status: "allowed" } }],
+		["Saved", { output: { saved: true }, approval: { ...decided, status: "allowed" } }],
+	])("says %s beside the change on a narrow row", (outcome, over) => {
+		expect(describeCompactStep(call("save_instructions", over))).toEqual({
+			action: "Instruction change",
+			outcome,
+		});
 	});
 });
