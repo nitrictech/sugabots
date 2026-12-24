@@ -626,6 +626,24 @@ const askingToChangeRoutine = (routineChange: "add" | "replace") =>
 
 const replacingRoutine = askingToChangeRoutine("replace");
 
+/** A change of time zone keeps the same schedule. */
+export const ChangeRoutineTimeZone = meta.story({
+	args: {
+		call: {
+			...replacingRoutine,
+			input: {
+				automationId: "0199a3a0-0000-7000-8000-000000000007",
+				routineTimeZone: "Australia/Sydney",
+			},
+		},
+		connector: undefined,
+	},
+	play: async ({ canvas }) => {
+		await expect(await canvas.findByText("Changes the routine's time zone.")).toBeVisible();
+		await expect(canvas.getByText("Runs in the Sydney time zone.")).toBeVisible();
+	},
+});
+
 /** Changing a routine's time zone closes a pending request to replace it. */
 export const RoutineTimeZoneChanged = meta.story({
 	globals: { ...PHONE, theme: "dark" },

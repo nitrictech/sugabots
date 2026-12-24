@@ -340,6 +340,19 @@ export const automationTriggerInputSchema = Schema.Union([
 
 export type AutomationTriggerInput = typeof automationTriggerInputSchema.Type;
 
+/** A routine edit leaves the live schedule or time zone alone when it omits that field. */
+export const automationTriggerUpdateSchema = Schema.Union([
+	Schema.Struct({
+		kind: Schema.Literal("routine"),
+		schedule: Schema.optional(routineSchema),
+		timezone: Schema.optional(timeZoneSchema),
+	}),
+	webhookTriggerInputSchema,
+	gitHubTriggerInputSchema,
+]);
+
+export type AutomationTriggerUpdate = typeof automationTriggerUpdateSchema.Type;
+
 /** At most this many routines and triggers start one automation. */
 export const MAX_AUTOMATION_TRIGGERS = 20;
 

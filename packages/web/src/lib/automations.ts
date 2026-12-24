@@ -2,6 +2,7 @@ import type {
 	Automation,
 	AutomationListStatus,
 	AutomationTriggerInput,
+	AutomationTriggerUpdate,
 	AutomationUpdate,
 	AutomationWriteResult,
 	NewAutomation,
@@ -199,7 +200,7 @@ export function useAutomationActions() {
 			onSuccess: written,
 		}),
 		updateTrigger: useMutation({
-			mutationFn: ({ json, ...params }: TriggerAddress & { json: AutomationTriggerInput }) =>
+			mutationFn: ({ json, ...params }: TriggerAddress & { json: AutomationTriggerUpdate }) =>
 				Effect.runPromise(automations.updateTrigger({ params, payload: { trigger: json } })),
 			onSuccess: refresh,
 		}),

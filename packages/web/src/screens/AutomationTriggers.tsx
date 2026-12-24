@@ -2,7 +2,9 @@ import {
 	AUTOMATIC_DELIVERY_ID,
 	type AutomationTrigger,
 	type AutomationTriggerInput,
+	type AutomationTriggerUpdate,
 	DEFAULT_TIME_ZONE,
+	type Routine,
 } from "@sugabots/contracts";
 import { type ReactNode, useState } from "react";
 import type { TriggerKind } from "@/lib/automation-trigger-words.ts";
@@ -74,7 +76,13 @@ const RUNS_ONLY_BY_HAND = "It runs only when someone runs it.";
 
 /** A trigger as written in a dialog, before it is saved. */
 export type TriggerDraft =
-	| { kind: "routine"; reading: RoutineReading; timezone: string }
+	| {
+			kind: "routine";
+			reading: RoutineReading;
+			timezone: string;
+			saved?: { schedule: Routine; timezone: string };
+			scheduleChanged?: boolean;
+	  }
 	| { kind: "webhook"; webhook: WebhookDraft }
 	| { kind: "github"; repository: RepositoryDraft };
 
@@ -104,6 +112,7 @@ export function buildTriggerDraft(trigger: AutomationTriggerInput): TriggerDraft
 				kind: "routine",
 				reading: readSchedule(trigger.schedule, trigger.timezone),
 				timezone: trigger.timezone,
+				...("id" in trigger && { saved: trigger }),
 			};
 		case "webhook":
 			return {
@@ -132,18 +141,23 @@ export function buildTriggerDraft(trigger: AutomationTriggerInput): TriggerDraft
 /** What `draft` saves as, or why it can't be saved yet. */
 export function buildTriggerInput(
 	draft: TriggerDraft,
-): { input: AutomationTriggerInput } | { notReady: string } {
+): { input: AutomationTriggerInput; changes?: AutomationTriggerUpdate } | { notReady: string } {
 	switch (draft.kind) {
-		case "routine":
-			return scheduleReady(draft.reading)
-				? {
-						input: {
-							kind: "routine",
-							schedule: scheduleOfReading(draft.reading),
-							timezone: draft.timezone,
-						},
-					}
-				: { notReady: PICK_A_DAY_NOTE };
+		case "routine": {
+			if (!scheduleReady(draft.reading)) return { notReady: PICK_A_DAY_NOTE };
+			const schedule = scheduleOfReading(draft.reading);
+			const { kind, timezone, saved } = draft;
+			const input = { kind, schedule, timezone };
+			if (!saved) return { input };
+			return {
+				input,
+				changes: {
+					kind,
+					...(draft.scheduleChanged && { schedule }),
+					...(timezone !== saved.timezone && { timezone }),
+				},
+			};
+		}
 		case "webhook": {
 			const { auth, deliveryIdHeader, secret, filter } = draft.webhook;
 			const error = secretError(draft.webhook);
@@ -243,7 +257,8 @@ export function TriggersGroup({
 /**
  * Adding a routine; adding another trigger, a step at a time: its kind, then
  * setting it up; or changing one, straight at the second step, with Remove. `onSave` is given
- * what the draft saves as; the dialog closes once it resolves, and shows why
+ * the whole trigger to create and the changes to save on an existing one.
+ * The dialog closes once it resolves, and shows why
  * when it fails. `settings` replaces the step's groups for a kind whose
  * existing trigger is changed on its own, such as a webhook's address and
  * secret, which save as they change.
@@ -266,7 +281,10 @@ export function TriggerDialog({
 	adding?: TriggerSection;
 	settings?: ReactNode;
 	savingSettings?: boolean;
-	onSave: (input: AutomationTriggerInput) => Promise<unknown> | undefined;
+	onSave: (
+		input: AutomationTriggerInput,
+		changes: AutomationTriggerUpdate,
+	) => Promise<unknown> | undefined;
 	onRemove?: () => Promise<unknown> | undefined;
 	done: () => void;
 }) {
@@ -300,11 +318,10 @@ export function TriggerDialog({
 					current={draft.timezone}
 					onBack={() => setChoosingZone(false)}
 					onChoose={(timezone) => {
-						const saved = editing?.kind === "routine" ? editing.reading : undefined;
 						setDraft({
 							...draft,
 							timezone,
-							reading: readingInZone(draft.reading, saved, timezone),
+							reading: readingInZone(draft.reading, draft.saved?.schedule, timezone),
 						});
 						setChoosingZone(false);
 					}}
@@ -322,9 +339,9 @@ export function TriggerDialog({
 					event.preventDefault();
 					// A confirmation dialog submits its own form through a portal.
 					if (event.target !== event.currentTarget) return;
-					if (saving && !filterEditing && "input" in written)
-						void settle(() => onSave(written.input));
-					else if (!saving && !savingSettings) done();
+					if (saving && !filterEditing && "input" in written) {
+						void settle(() => onSave(written.input, written.changes ?? written.input));
+					} else if (!saving && !savingSettings) done();
 				}}
 			>
 				<DialogFormHeader
@@ -346,6 +363,7 @@ export function TriggerDialog({
 								<DraftGroups
 									owner={owner}
 									draft={draft}
+									notReady={"notReady" in written ? written.notReady : undefined}
 									onChange={setDraft}
 									onFilterEditingChange={setFilterEditing}
 									onChooseTimeZone={() => setChoosingZone(true)}
@@ -392,18 +410,18 @@ export function TriggerDialog({
 function DraftGroups({
 	owner,
 	draft,
+	notReady,
 	onChange,
 	onChooseTimeZone,
 	onFilterEditingChange,
 }: {
 	owner: ResourceOwner;
 	draft: TriggerDraft;
+	notReady: string | undefined;
 	onChange: (draft: TriggerDraft) => void;
 	onChooseTimeZone: () => void;
 	onFilterEditingChange: (editing: boolean) => void;
 }) {
-	const written = buildTriggerInput(draft);
-	const notReady = "notReady" in written ? written.notReady : undefined;
 	switch (draft.kind) {
 		case "routine":
 			return (
@@ -417,7 +435,9 @@ function DraftGroups({
 							? `Runs ${scheduleSummary(draft.reading.schedule)}.`
 							: undefined)
 					}
-					onChange={(schedule) => onChange({ ...draft, reading: { kind: "picked", schedule } })}
+					onChange={(schedule) =>
+						onChange({ ...draft, reading: { kind: "picked", schedule }, scheduleChanged: true })
+					}
 				/>
 			);
 		case "webhook":

@@ -25,6 +25,24 @@ export function timeZoneChoices(now: Date, ...include: (TimeZone | undefined)[])
 	return Array.from(zones, (zone) => timeZoneChoice(zone, now));
 }
 
+/** A browser can accept a name such as Asia/Kolkata but only list Asia/Calcutta. */
+export function unlistedTimeZone(
+	query: string,
+	region?: TimeZoneRegion,
+): TimeZoneChoice | undefined {
+	const name = query.trim().replaceAll(" ", "_");
+	if (!name) return undefined;
+	const candidates = name.includes("/")
+		? [name]
+		: NAMED_REGIONS.map(([prefix]) => `${prefix}/${name}`);
+	for (const zone of candidates) {
+		if (!Schema.is(timeZoneSchema)(zone)) continue;
+		const choice = timeZoneChoice(zone, new Date());
+		if (!region || timeZoneRegions([choice])[0]?.name === region.name) return choice;
+	}
+	return undefined;
+}
+
 function timeZoneChoice(zone: TimeZone, now: Date): TimeZoneChoice {
 	return { zone, place: timeZonePlace(zone), offset: utcOffset(zone, now) };
 }
@@ -65,6 +83,8 @@ export function timeZoneRegions(choices: readonly TimeZoneChoice[]): TimeZoneReg
 
 /** The place a zone is named for: its last part, "Los Angeles" for America/Los_Angeles. */
 export function timeZonePlace(zone: string): string {
+	// Etc/GMT+5 is five hours west of UTC. Its last segment would suggest the opposite.
+	if (zone.startsWith("Etc/GMT")) return utcOffset(zone, new Date());
 	return (zone.split("/").at(-1) ?? zone).replaceAll("_", " ");
 }
 

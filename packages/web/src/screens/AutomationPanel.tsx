@@ -581,9 +581,13 @@ function AutomationTriggerDialog({
 					</>
 				) : undefined
 			}
-			onSave={(json) =>
+			onSave={(json, changes) =>
 				editing
-					? actions.updateTrigger.mutateAsync({ ...addressed, triggerId: editing.id, json })
+					? actions.updateTrigger.mutateAsync({
+							...addressed,
+							triggerId: editing.id,
+							json: changes,
+						})
 					: actions.addTrigger.mutateAsync({ ...addressed, json }).then((result) => {
 							actions.addTrigger.reset();
 							showSecrets(result.secrets);

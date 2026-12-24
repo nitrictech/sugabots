@@ -289,7 +289,7 @@ export function ApprovalDestination({
 	connectorUrl?: string | null | undefined;
 	connectorChanged?: boolean | undefined;
 }) {
-	const { browserUrl, gitHub, projectAccess, briefDestination, routineChange, routineTimeZone } =
+	const { browserUrl, gitHub, projectAccess, briefDestination, routineTimeZone } =
 		call.approval ?? {};
 	const waiting = call.approval?.status === "pending";
 	if (waiting && connectorChanged) {
@@ -302,7 +302,7 @@ export function ApprovalDestination({
 	}
 	const address = browserUrl ?? connectorUrl;
 	const gitHubLines = gitHub && (gitHub.baseBranch || gitHub.reviewCommit);
-	const routineMessage = routineChangeMessage(routineChange);
+	const routineMessage = routineChangeMessage(call);
 	if (
 		!projectAccess &&
 		!address &&

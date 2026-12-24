@@ -79,17 +79,12 @@ export function readSchedule(schedule: Routine, timeZone: string): RoutineReadin
 /** A new interval starts today in the chosen zone. A saved interval keeps its original date. */
 export function readingInZone(
 	reading: RoutineReading,
-	saved: RoutineReading | undefined,
+	saved: Routine | undefined,
 	timeZone: string,
 ): RoutineReading {
 	if (reading.kind === "written") return reading;
 	const { schedule } = reading;
-	if (
-		saved?.kind === "picked" &&
-		saved.schedule.repeat === schedule.repeat &&
-		saved.schedule.every === schedule.every
-	)
-		return reading;
+	if (saved?.repeat === schedule.repeat && saved.every === schedule.every) return reading;
 	return { kind: "picked", schedule: { ...schedule, startsOn: dateIn(new Date(), timeZone) } };
 }
 

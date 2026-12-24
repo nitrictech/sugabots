@@ -1,11 +1,6 @@
 export * as TurnExecution from "./execution.ts";
 
-import {
-	DEFAULT_TIME_ZONE,
-	helpersAskedBy,
-	type Message,
-	type Participant,
-} from "@sugabots/contracts";
+import { helpersAskedBy, type Message, type Participant } from "@sugabots/contracts";
 import { unavailableAutomationBot } from "@sugabots/contracts/errors/automations";
 import { DisplayName, UserText, userText } from "@sugabots/errors";
 import { and, eq, inArray, sql } from "drizzle-orm";
@@ -219,7 +214,7 @@ export const make = Effect.gen(function* () {
 						: null,
 				workspaceName: loaded.workspace.name,
 				workspaceSlug: loaded.workspace.slug,
-				timeZone: timeZone ?? (askedByAutomation ? DEFAULT_TIME_ZONE : null),
+				timeZone,
 				askerId,
 				askedByAutomation,
 				botsToAsk: botsToAsk.map(({ id, name, handle, description }) => ({

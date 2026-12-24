@@ -12,6 +12,7 @@ import {
 	automationSecretReplacementSchema,
 	automationSecretSchema,
 	automationTriggerInputSchema,
+	automationTriggerUpdateSchema,
 	automationUpdateResultSchema,
 	automationUpdateSchema,
 	automationWebhookChallengeSchema,
@@ -309,7 +310,7 @@ export const automationsContracts = {
 	"automations.updateTrigger": OperationContract.make("automations.updateTrigger", {
 		description:
 			"Rewrite one of an automation's triggers, which keeps its kind. A webhook keeps its secret unless one is brought.",
-		input: Schema.Struct({ ...aTrigger, trigger: automationTriggerInputSchema }),
+		input: Schema.Struct({ ...aTrigger, trigger: automationTriggerUpdateSchema }),
 		output: automationWriteResultSchema,
 		errors: [
 			...refusals,
