@@ -32,10 +32,6 @@
 		"<div> classes": 15,
 		"<span> classes": 32
 	},
-	"packages/web/src/screens/ChatTimeline.tsx": {
-		"<p> classes": 5,
-		"<span> classes": 3
-	},
 	"packages/web/src/screens/ComputerSheet.tsx": {
 		"<button> classes": 4
 	},
@@ -197,20 +193,10 @@
 	"packages/web/src/screens/slide-drawing.tsx": {
 		"<div> classes": 2
 	},
-	"packages/web/src/screens/slide-menu.tsx": {
-		"<span> classes": 2
-	},
-	"packages/web/src/screens/table-menu-items.tsx": {
-		"<p> classes": 5,
-		"<span> classes": 2
-	},
 	"packages/web/src/shell/Bot.stories.tsx": {
 		"<div> classes": 3,
 		"<p> classes": 3,
 		"<span> classes": 3
-	},
-	"packages/web/src/shell/HelpMenu.tsx": {
-		"<span> classes": 4
 	},
 	"packages/web/src/shell/MobileTabBar.tsx": {
 		"<div> classes": 2,

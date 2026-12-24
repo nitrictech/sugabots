@@ -15,7 +15,13 @@ import {
 	tableChangesAt,
 	whereFollowedTableCellsAre,
 } from "@/lib/deck-table.ts";
-import { DropdownMenuItem, DropdownMenuSeparator } from "@/ui/primitives/dropdown-menu.tsx";
+import {
+	DropdownMenuGroup,
+	DropdownMenuItem,
+	DropdownMenuLabel,
+	DropdownMenuSeparator,
+} from "@/ui/primitives/dropdown-menu.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
 
 /** What the menu calls each change, and its icon. */
 const ITEMS: Record<TableChange, { label: string; Icon: IconComponent; variant?: "destructive" }> =
@@ -56,32 +62,30 @@ export function TableMenuItems({ editor, cells }: { editor: Editor; cells: Follo
 	return (
 		<>
 			<DropdownMenuSeparator />
-			{shared && (
-				<p className="m-0 px-1.5 py-1 font-medium text-muted-foreground text-xs">
-					{TABLE_CHANGE_BLOCKED_WORDS[shared]}
-				</p>
-			)}
-			{changes.map(({ change, blocked }) => {
-				const { label, Icon, variant } = ITEMS[change];
-				return (
-					<DropdownMenuItem
-						key={change}
-						variant={variant}
-						disabled={blocked !== undefined}
-						onClick={() => changeFromMenu(change)}
-					>
-						<Icon aria-hidden />
-						<span className="flex flex-col">
-							{label}
-							{blocked && !shared && (
-								<span className="text-muted-foreground text-xs">
-									{TABLE_CHANGE_BLOCKED_WORDS[blocked]}
-								</span>
-							)}
-						</span>
-					</DropdownMenuItem>
-				);
-			})}
+			<DropdownMenuGroup>
+				{shared && <DropdownMenuLabel>{TABLE_CHANGE_BLOCKED_WORDS[shared]}</DropdownMenuLabel>}
+				{changes.map(({ change, blocked }) => {
+					const { label, Icon, variant } = ITEMS[change];
+					return (
+						<DropdownMenuItem
+							key={change}
+							variant={variant}
+							disabled={blocked !== undefined}
+							onClick={() => changeFromMenu(change)}
+						>
+							<Icon aria-hidden />
+							<span className="flex flex-col">
+								{label}
+								{blocked && !shared && (
+									<Text size="xs" tone="muted">
+										{TABLE_CHANGE_BLOCKED_WORDS[blocked]}
+									</Text>
+								)}
+							</span>
+						</DropdownMenuItem>
+					);
+				})}
+			</DropdownMenuGroup>
 		</>
 	);
 }

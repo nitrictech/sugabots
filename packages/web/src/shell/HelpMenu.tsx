@@ -23,6 +23,7 @@ import { Button } from "@/ui/primitives/button.tsx";
 import { DialogContent, DialogTitle } from "@/ui/primitives/dialog.tsx";
 import { DropdownMenuItem, DropdownMenuSeparator } from "@/ui/primitives/dropdown-menu.tsx";
 import { RowValue } from "@/ui/primitives/list-row.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
 import { useCopy } from "@/ui/primitives/use-copy.ts";
 
 /**
@@ -64,7 +65,9 @@ export function HelpItems({
 				<Info aria-hidden className="text-muted-foreground" />
 				<span className="flex-1">About Sugabots</span>
 				{known?.versioned && (
-					<span className="text-muted-foreground text-xs tabular-nums">{known.version}</span>
+					<Text size="xs" tone="muted" tabularNumbers>
+						{known.version}
+					</Text>
 				)}
 			</DropdownMenuItem>
 		</>
@@ -115,7 +118,7 @@ export function AboutDialog({
 		<DialogContent>
 			<div className="flex flex-col items-center gap-2.5">
 				<SugabotsMark className="size-14" />
-				<DialogTitle className="text-sm">Sugabots</DialogTitle>
+				<DialogTitle>Sugabots</DialogTitle>
 			</div>
 			<SettingsGroup
 				note={
@@ -128,9 +131,7 @@ export function AboutDialog({
 				<SettingsRow
 					label="Commit"
 					trailing={
-						<RowValue>
-							{known?.commit ? <span className="font-mono">{details.commit}</span> : details.commit}
-						</RowValue>
+						<RowValue>{known?.commit ? <code>{details.commit}</code> : details.commit}</RowValue>
 					}
 				/>
 				<SettingsRow label="Browser" trailing={<RowValue>{details.browser}</RowValue>} />
