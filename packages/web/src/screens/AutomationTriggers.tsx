@@ -2,6 +2,7 @@ import {
 	AUTOMATIC_DELIVERY_ID,
 	type AutomationTrigger,
 	type AutomationTriggerInput,
+	DEFAULT_TIME_ZONE,
 } from "@sugabots/contracts";
 import { type ReactNode, useState } from "react";
 import type { TriggerKind } from "@/lib/automation-trigger-words.ts";
@@ -10,6 +11,7 @@ import type { ResourceOwner } from "@/lib/resource-owner.tsx";
 import {
 	defaultSchedule,
 	type RoutineReading,
+	readingInZone,
 	readSchedule,
 	scheduleOfReading,
 	scheduleReady,
@@ -17,6 +19,7 @@ import {
 	triggerLabel,
 } from "@/lib/routine-schedule.ts";
 import { useSaving } from "@/lib/saving.ts";
+import { browserTimeZone } from "@/lib/workspace.ts";
 import {
 	DialogFormBody,
 	DialogFormFooter,
@@ -43,6 +46,7 @@ import {
 	type WebhookDraft,
 } from "./AutomationWebhook.tsx";
 import { RoutineGroups } from "./RoutineSchedule.tsx";
+import { TimeZoneStep } from "./TimeZoneDialog.tsx";
 
 /*
  * What starts an automation: its routines, then its other triggers, any number
@@ -77,12 +81,14 @@ export type TriggerDraft =
 /** A new trigger of `kind`, as it starts: a daily routine, a webhook taking a bearer token, a repository to pick. */
 function newTriggerDraft(kind: TriggerKind): TriggerDraft {
 	switch (kind) {
-		case "routine":
+		case "routine": {
+			const timezone = browserTimeZone() ?? DEFAULT_TIME_ZONE;
 			return {
-				kind: "routine",
-				reading: { kind: "picked", schedule: defaultSchedule() },
-				timezone: localTimezone(),
+				kind,
+				reading: { kind: "picked", schedule: defaultSchedule(timezone) },
+				timezone,
 			};
+		}
 		case "webhook":
 			return { kind: "webhook", webhook: NEW_WEBHOOK };
 		case "github":
@@ -96,7 +102,7 @@ export function buildTriggerDraft(trigger: AutomationTriggerInput): TriggerDraft
 		case "routine":
 			return {
 				kind: "routine",
-				reading: readSchedule(trigger.schedule),
+				reading: readSchedule(trigger.schedule, trigger.timezone),
 				timezone: trigger.timezone,
 			};
 		case "webhook":
@@ -164,46 +170,25 @@ export function buildTriggerInput(
 	}
 }
 
-/**
- * The note under a routine: when it runs, and in which time zone, the
- * routine's own, since its times are in it.
- */
-function routineNote(reading: RoutineReading, timezone: string): string {
-	const when =
-		reading.kind === "written" ? "on its own timetable" : scheduleSummary(reading.schedule);
-	return `Runs ${when}, ${zoneName(timezone)}.`;
-}
-
-/**
- * The time zone a routine's times are in: "your time (AEDT)" when it is
- * this browser's, otherwise the zone's city, "Los Angeles time (PDT)", or
- * its name alone where that is its abbreviation too, "UTC".
- */
-function zoneName(timezone: string): string {
-	const abbreviation = new Intl.DateTimeFormat(undefined, {
-		timeZone: timezone,
-		timeZoneName: "short",
-	})
-		.formatToParts(new Date())
-		.find((part) => part.type === "timeZoneName")?.value;
-	if (timezone === localTimezone())
-		return abbreviation ? `your time (${abbreviation})` : "your time";
-	const city = (timezone.split("/").pop() ?? timezone).replaceAll("_", " ");
-	if (!abbreviation || abbreviation === city) return city;
-	return `${city} time (${abbreviation})`;
-}
-
 const PICK_A_DAY_NOTE = "Pick at least one day for it to run on.";
 const PICK_A_REPOSITORY_NOTE = "Pick the repository it runs on.";
-
-function localTimezone(): string {
-	return Intl.DateTimeFormat().resolvedOptions().timeZone;
-}
 
 /** One trigger as the list shows it, by a key the list's owner gives it. */
 interface ListedTrigger {
 	readonly key: string;
 	readonly trigger: AutomationTriggerInput | AutomationTrigger;
+}
+
+function triggerDetail(trigger: ListedTrigger["trigger"]): string {
+	if (trigger.kind === "routine") return trigger.timezone;
+	if (
+		trigger.kind === "webhook" &&
+		("secretStatus" in trigger
+			? trigger.secretStatus === "none"
+			: typeof trigger.secret === "object")
+	)
+		return "No authentication";
+	return triggerKindChoice(trigger.kind).label;
 }
 
 /**
@@ -244,14 +229,7 @@ export function TriggersGroup({
 						key={key}
 						icon={<TriggerKindMark choice={choice} />}
 						label={<span className="whitespace-normal wrap-anywhere">{triggerLabel(trigger)}</span>}
-						sub={
-							trigger.kind === "webhook" &&
-							("secretStatus" in trigger
-								? trigger.secretStatus === "none"
-								: typeof trigger.secret === "object")
-								? "No authentication"
-								: choice.label
-						}
+						sub={triggerDetail(trigger)}
 						chevron={editable}
 						onClick={editable ? () => onOpen(key) : undefined}
 					/>
@@ -293,8 +271,9 @@ export function TriggerDialog({
 	done: () => void;
 }) {
 	const [draft, setDraft] = useState(
-		editing ?? (adding === "routines" ? newTriggerDraft("routine") : undefined),
+		() => editing ?? (adding === "routines" ? newTriggerDraft("routine") : undefined),
 	);
+	const [choosingZone, setChoosingZone] = useState(false);
 	const [filterEditing, setFilterEditing] = useState(false);
 	const { pending, failure, save } = useSaving();
 
@@ -310,6 +289,25 @@ export function TriggerDialog({
 					owner={owner}
 					onChoose={(kind) => setDraft(newTriggerDraft(kind))}
 					done={done}
+				/>
+			</DialogFormFrame>
+		);
+	}
+	if (choosingZone && draft.kind === "routine") {
+		return (
+			<DialogFormFrame>
+				<TimeZoneStep
+					current={draft.timezone}
+					onBack={() => setChoosingZone(false)}
+					onChoose={(timezone) => {
+						const saved = editing?.kind === "routine" ? editing.reading : undefined;
+						setDraft({
+							...draft,
+							timezone,
+							reading: readingInZone(draft.reading, saved, timezone),
+						});
+						setChoosingZone(false);
+					}}
 				/>
 			</DialogFormFrame>
 		);
@@ -350,6 +348,7 @@ export function TriggerDialog({
 									draft={draft}
 									onChange={setDraft}
 									onFilterEditingChange={setFilterEditing}
+									onChooseTimeZone={() => setChoosingZone(true)}
 								/>
 							)}
 						</DialogFormScroll>
@@ -394,11 +393,13 @@ function DraftGroups({
 	owner,
 	draft,
 	onChange,
+	onChooseTimeZone,
 	onFilterEditingChange,
 }: {
 	owner: ResourceOwner;
 	draft: TriggerDraft;
 	onChange: (draft: TriggerDraft) => void;
+	onChooseTimeZone: () => void;
 	onFilterEditingChange: (editing: boolean) => void;
 }) {
 	const written = buildTriggerInput(draft);
@@ -408,7 +409,14 @@ function DraftGroups({
 			return (
 				<RoutineGroups
 					reading={draft.reading}
-					note={notReady ?? routineNote(draft.reading, draft.timezone)}
+					timeZone={draft.timezone}
+					onChooseTimeZone={onChooseTimeZone}
+					note={
+						notReady ??
+						(draft.reading.kind === "picked"
+							? `Runs ${scheduleSummary(draft.reading.schedule)}.`
+							: undefined)
+					}
 					onChange={(schedule) => onChange({ ...draft, reading: { kind: "picked", schedule } })}
 				/>
 			);

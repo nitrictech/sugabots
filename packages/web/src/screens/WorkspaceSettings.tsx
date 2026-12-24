@@ -27,7 +27,6 @@ import {
 	useWorkspace,
 	useWorkspacePermissions,
 	useWorkspaceRole,
-	useWorkspaceTimeZone,
 } from "@/lib/workspace.ts";
 import { DeleteDialog } from "@/ui/patterns/delete-dialog.tsx";
 import {
@@ -147,8 +146,6 @@ function GeneralSettings({
 	const { data: memberships } = useMemberships(workspace?.id);
 	const { data: projects } = useProjects();
 	const [choosingTimeZone, setChoosingTimeZone] = useState(false);
-	// Loaded with the page, so the dialog opens with its automations note already in place.
-	useWorkspaceTimeZone(workspace?.id ?? "", workspace !== undefined);
 	const [confirmingDelete, setConfirmingDelete] = useState(false);
 	const deleteWorkspace = useDeleteWorkspace();
 	const update = useUpdateWorkspace(workspace?.id);
@@ -180,7 +177,6 @@ function GeneralSettings({
 				/>
 				<SettingsRow
 					label="Time zone"
-					sub="Automations run on this clock"
 					trailing={<RowValue>{workspace.timeZone}</RowValue>}
 					chevron
 					onClick={() => setChoosingTimeZone(true)}

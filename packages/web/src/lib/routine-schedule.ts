@@ -15,6 +15,8 @@ import {
 	WEEKDAY_SHORT_NAMES,
 } from "@sugabots/contracts/routine-schedule-label";
 import { listNames } from "@/lib/name-list.ts";
+import { timeZonePlace } from "@/lib/time-zones.ts";
+import { dateIn } from "@/lib/usage.ts";
 
 /*
  * A routine's timetable as members pick and read it: every so many days, weeks
@@ -48,6 +50,7 @@ type Repeat = CalendarSchedule["repeat"];
 
 const WEEKDAYS: readonly Weekday[] = ["mon", "tue", "wed", "thu", "fri"];
 const MINUTES_PER_DAY = 24 * 60;
+const DEFAULT_TIME = 9 * 60;
 /** How far a time added after the last one goes: far enough to be a different part of the day. */
 const NEXT_TIME_GAP_MINUTES = 4 * 60;
 /** How far − and + move a time, and how far a new time steps aside from one already taken. */
@@ -57,21 +60,37 @@ export type RoutineReading =
 	| { kind: "picked"; schedule: CalendarSchedule }
 	| { kind: "written"; expression: string; label: string };
 
-/** Today in this browser, as `YYYY-MM-DD`, which a schedule counts its days, weeks or months from. */
-export function today(): string {
-	const now = new Date();
-	return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-}
-
 /** What a new automation runs on until somebody chooses: every day at 9:00. */
-export function defaultSchedule(): CalendarSchedule {
-	return { repeat: "daily", every: 1, times: [9 * 60], startsOn: today() };
+export function defaultSchedule(timeZone: string): CalendarSchedule {
+	return {
+		repeat: "daily",
+		every: 1,
+		times: [DEFAULT_TIME],
+		startsOn: dateIn(new Date(), timeZone),
+	};
 }
 
 /** A stored schedule, read into its parts where they can say it. */
-export function readSchedule(schedule: Routine): RoutineReading {
+export function readSchedule(schedule: Routine, timeZone: string): RoutineReading {
 	if (schedule.repeat !== "cron") return { kind: "picked", schedule };
-	return readCron(schedule.expression.trim());
+	return readCron(schedule.expression.trim(), timeZone);
+}
+
+/** A new interval starts today in the chosen zone. A saved interval keeps its original date. */
+export function readingInZone(
+	reading: RoutineReading,
+	saved: RoutineReading | undefined,
+	timeZone: string,
+): RoutineReading {
+	if (reading.kind === "written") return reading;
+	const { schedule } = reading;
+	if (
+		saved?.kind === "picked" &&
+		saved.schedule.repeat === schedule.repeat &&
+		saved.schedule.every === schedule.every
+	)
+		return reading;
+	return { kind: "picked", schedule: { ...schedule, startsOn: dateIn(new Date(), timeZone) } };
 }
 
 /** The schedule an automation saves: the one picked, or the written one kept as it was. */
@@ -94,9 +113,13 @@ export function scheduleReady(reading: RoutineReading): boolean {
  * The schedule with `repeat` picked in place of what it was. Every starts
  * again at 1, and the count starts from today; days and times stay.
  */
-export function withRepeat(reading: RoutineReading, repeat: Repeat): CalendarSchedule {
-	const times = reading.kind === "picked" ? reading.schedule.times : defaultSchedule().times;
-	const base = { every: 1, times, startsOn: today() };
+export function withRepeat(
+	reading: RoutineReading,
+	repeat: Repeat,
+	timeZone: string,
+): CalendarSchedule {
+	const times = reading.kind === "picked" ? reading.schedule.times : [DEFAULT_TIME];
+	const base = { every: 1, times, startsOn: dateIn(new Date(), timeZone) };
 	switch (repeat) {
 		case "daily":
 			return { repeat, ...base };
@@ -110,13 +133,13 @@ export function withRepeat(reading: RoutineReading, repeat: Repeat): CalendarSch
 						: ["mon"],
 			};
 		case "monthly":
-			return { repeat, ...base, dayOfMonth: Math.min(new Date().getDate(), 28) };
+			return { repeat, ...base, dayOfMonth: Math.min(Number(base.startsOn.slice(-2)), 28) };
 	}
 }
 
 /** The time a new one starts at: some hours after the last, stepped past any taken. */
 export function nextTime(times: readonly number[]): number {
-	let time = stepTime(times[times.length - 1] ?? 9 * 60, NEXT_TIME_GAP_MINUTES);
+	let time = stepTime(times[times.length - 1] ?? DEFAULT_TIME, NEXT_TIME_GAP_MINUTES);
 	while (times.includes(time)) time = stepTime(time, TIME_STEP_MINUTES);
 	return time;
 }
@@ -171,13 +194,17 @@ export function scheduleSummary(schedule: CalendarSchedule): string {
 
 /**
  * How an automation starts, short enough for a list's line: its first routine
- * or trigger, and how many more it has: "Daily at 22:00", "Webhook +2".
+ * or trigger, and how many more it has: "Daily at 22:00 (Sydney)", "Webhook +2".
  * Nothing for one with neither, which runs only when somebody runs it.
  */
 export function automationStartsLabel(automation: Automation): string | undefined {
 	const [first, ...more] = automation.triggers;
 	if (!first) return undefined;
-	return more.length > 0 ? `${triggerLabel(first)} +${more.length}` : triggerLabel(first);
+	const label =
+		first.kind === "routine"
+			? `${triggerLabel(first)} (${timeZonePlace(first.timezone)})`
+			: triggerLabel(first);
+	return more.length > 0 ? `${label} +${more.length}` : label;
 }
 
 /**
@@ -191,7 +218,7 @@ export function triggerLabel(trigger: AutomationTriggerInput): string {
 		case "github":
 			return `On ${trigger.repository}`;
 		case "routine":
-			return readingLabel(readSchedule(trigger.schedule));
+			return readingLabel(readSchedule(trigger.schedule, trigger.timezone));
 	}
 }
 
@@ -212,7 +239,7 @@ function sortedTimes(times: readonly number[]): number[] {
  * A cron expression in parts, where it says times each day or on some days
  * of the week; anything else is kept as written, by a name.
  */
-function readCron(expression: string): RoutineReading {
+function readCron(expression: string, timeZone: string): RoutineReading {
 	const [minute, hour, dayOfMonth, month, dayOfWeek, ...rest] = expression.split(/\s+/);
 	const written = (label: string): RoutineReading => ({ kind: "written", expression, label });
 	if (!minute || !hour || !dayOfWeek || dayOfMonth !== "*" || month !== "*" || rest.length > 0) {
@@ -232,7 +259,7 @@ function readCron(expression: string): RoutineReading {
 	) {
 		return written("Custom routine");
 	}
-	const base = { every: 1, times, startsOn: today() };
+	const base = { every: 1, times, startsOn: dateIn(new Date(), timeZone) };
 	if (dayOfWeek === "*") return { kind: "picked", schedule: { repeat: "daily", ...base } };
 	const days = dayOfWeek === "1-5" ? WEEKDAYS : cronDays(dayOfWeek);
 	if (!days) return written("Custom routine");

@@ -11,15 +11,10 @@ const timeZoneUrl = `${import.meta.env.VITE_API_URL}/workspaces/${WORKSPACE_ID}/
 /** What the API was asked to move the workspace to. */
 const movedTo = fn<(timeZone: unknown) => void>();
 
-const answering = (automationsWithRoutines: number) => [
-	http.get(timeZoneUrl, () =>
-		HttpResponse.json({ timeZone: "Australia/Sydney", automationsWithRoutines }),
-	),
-	http.put(timeZoneUrl, async ({ request }) => {
-		movedTo(((await request.json()) as { timeZone: unknown }).timeZone);
-		return new HttpResponse(null, { status: 204 });
-	}),
-];
+const changeTimeZone = http.put(timeZoneUrl, async ({ request }) => {
+	movedTo(((await request.json()) as { timeZone: unknown }).timeZone);
+	return new HttpResponse(null, { status: 204 });
+});
 
 function QueryPreview({ children }: { children: ReactNode }) {
 	const [queryClient] = useState(
@@ -51,7 +46,7 @@ const meta = preview.meta({
 	],
 	beforeEach({ msw }) {
 		movedTo.mockClear();
-		msw.use(...answering(0));
+		msw.use(changeTimeZone);
 	},
 });
 
@@ -94,28 +89,6 @@ export const BrowsingRegions = meta.story({
 
 		await expect(dialog.getByRole("button", { name: "Asia Tokyo" })).toBeInTheDocument();
 		await expect(dialog.getByRole("button", { name: "Save" })).toBeEnabled();
-	},
-});
-
-const MOVES_AUTOMATIONS_NOTE =
-	"All routines on Sydney time will now run in whichever zone you pick.";
-
-/**
- * With routines on the workspace's time, it says from the start that
- * they move with it, and keeps saying so while another zone is chosen.
- */
-export const MovesAutomations = meta.story({
-	beforeEach({ msw }) {
-		msw.use(...answering(3));
-	},
-	play: async ({ canvasElement, userEvent }) => {
-		const dialog = within(await dialogOf(canvasElement));
-		await expect(await dialog.findByText(MOVES_AUTOMATIONS_NOTE)).toBeInTheDocument();
-
-		await userEvent.type(dialog.getByRole("searchbox", { name: "Filter time zones" }), "tokyo");
-		await userEvent.click(dialog.getByRole("button", { name: /Tokyo/ }));
-
-		await expect(dialog.getByText(MOVES_AUTOMATIONS_NOTE)).toBeInTheDocument();
 	},
 });
 
