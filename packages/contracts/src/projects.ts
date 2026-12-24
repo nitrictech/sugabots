@@ -14,6 +14,25 @@ export const PROJECT_ROLES = ["manager", "contributor"] as const;
 export const projectRoleSchema = Schema.Literals(PROJECT_ROLES);
 export type ProjectRole = typeof projectRoleSchema.Type;
 
+export const projectAccessChoiceSchema = Schema.Literals(["allow", "ask", "deny"]);
+export type ProjectAccessChoice = typeof projectAccessChoiceSchema.Type;
+
+/** One member's private choices for direct chats with one bot. Omitted actions follow the default. */
+export const directChatAccessSchema = Schema.Struct({
+	botRevision: Schema.Int,
+	/** Prevent a stale dialog from restoring access revoked in another session. */
+	version: Schema.Int,
+	default: projectAccessChoiceSchema,
+	projects: Schema.Record(
+		uuidSchema,
+		Schema.Struct({
+			read: Schema.optional(projectAccessChoiceSchema),
+			change: Schema.optional(projectAccessChoiceSchema),
+		}),
+	),
+});
+export type DirectChatAccess = typeof directChatAccessSchema.Type;
+
 const ID_SHAPED = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export const slugSchema = Schema.String.check(

@@ -1,6 +1,7 @@
 import { chatsContracts } from "@sugabots/contracts/operations/chats";
 import { Effect } from "effect";
 import { Chats } from "../../chats/chats/chats.ts";
+import { recordTurnSources } from "../../chats/turns/turns.ts";
 import { approvalRule, proveApproved } from "../../proofs/approved.ts";
 import { proveCanResolveChat } from "../../proofs/chat-permissions.ts";
 import { named } from "../../proofs/proof.ts";
@@ -24,10 +25,15 @@ export const setResolved = defineOperation(
 						const approved = yield* proveApproved(
 							principal,
 							call,
-							approvalRule("chats.setResolved"),
+							approvalRule("chats.setResolved", { projectId: reach.project.id }),
 							approvedInput,
 							chat,
 						);
+						if (approved.directAccess)
+							yield* recordTurnSources(principal.value, {
+								projects: [reach.project.id],
+								access: approved.directAccess,
+							});
 						return yield* chats.setResolved(reach, canResolve, approved);
 					}),
 			);

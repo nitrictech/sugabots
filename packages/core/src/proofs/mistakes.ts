@@ -287,7 +287,10 @@ export const copied: UserSession = { ...session, userId: "someone else" };
 
 // A spread copy of a bot's principal, with wider bounds.
 // @ts-expect-error TS2739 [from type 'BotForAsker']
-export const widened: BotForAsker = { ...botForAsker, bounds: { kind: "member" } };
+export const widened: BotForAsker = {
+	...botForAsker,
+	bounds: { kind: "member", project: "another project" },
+};
 
 // Building system work naming another chat.
 // @ts-expect-error TS2741 [required in type 'SystemWork']

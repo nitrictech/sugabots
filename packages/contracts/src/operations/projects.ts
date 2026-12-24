@@ -8,6 +8,7 @@ import { botSchema } from "../bots.ts";
 import { ClaimLost, ComputerMadeMeanwhile, ComputerUnavailable } from "../errors/computers.ts";
 import {
 	BotNotPublic,
+	DirectChatAccessChanged,
 	EmptyProjectUpdate,
 	LastProjectManager,
 	LeadsProjects,
@@ -31,6 +32,7 @@ import {
 import { TurnExecutionSuperseded } from "../errors/turns.ts";
 import { memberParticipantSchema } from "../messages.ts";
 import {
+	directChatAccessSchema,
 	newProjectMemberSchema,
 	newProjectSchema,
 	projectMemberSchema,
@@ -64,10 +66,7 @@ const projectIdSchema = uuidSchema.annotate({ description: "The project's id." }
 /** A project, by its id. */
 const aProject = Schema.Struct({ projectId: projectIdSchema });
 
-/**
- * Offered as `tool` only in member bounds, a personal bot's own turns,
- * where each call asks its creator: it changes who reaches what.
- */
+/** In direct chats, changing who has access always requires approval. */
 const changesReachForMember = <const Tool extends string>(tool: Tool) =>
 	({
 		kind: "offered",
@@ -96,8 +95,27 @@ export const projectsContracts = {
 		botLoop: {
 			kind: "coveredBy",
 			operation: "workspaces.guide",
-			reason: "A personal bot's workspace guide lists the projects its creator sees.",
+			reason: "The workspace guide lists projects the member can find in regular use.",
 		},
+	}),
+	"projects.directChatAccess": OperationContract.make("projects.directChatAccess", {
+		description: "See what this bot may read or change in other projects from your direct chats.",
+		input: aProject,
+		output: Schema.Struct({ settings: directChatAccessSchema, botChanged: Schema.Boolean }),
+		errors: refusals,
+		changes: false,
+		http: { kind: "offered", method: "GET", path: "/projects/:projectId/direct-chat-access" },
+		botLoop: { kind: "heldBack", reason: "Only the member can inspect their private settings." },
+	}),
+	"projects.setDirectChatAccess": OperationContract.make("projects.setDirectChatAccess", {
+		description:
+			"Choose what this bot may read or change for you across your direct chats in this workspace.",
+		input: Schema.Struct({ projectId: projectIdSchema, settings: directChatAccessSchema }),
+		output: Schema.Void,
+		errors: [...refusals, DirectChatAccessChanged],
+		changes: true,
+		http: { kind: "offered", method: "PUT", path: "/projects/:projectId/direct-chat-access" },
+		botLoop: { kind: "heldBack", reason: "A bot cannot give itself access to other projects." },
 	}),
 	"projects.setPinned": OperationContract.make("projects.setPinned", {
 		description: "Pin or unpin a project in your sidebar. You must belong to the project.",

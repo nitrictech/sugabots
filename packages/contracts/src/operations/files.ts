@@ -262,13 +262,19 @@ export const filesContracts = {
 		output: Schema.Struct({
 			status: Schema.Literal("found"),
 			...fileListing.fields,
+			link: Schema.optional(Schema.String),
 			content: Schema.String,
 			revision: Schema.String,
 		}),
 		errors: [...readErrors, LiveDocumentUnreadable],
 		changes: false,
 		http: { kind: "offered", method: "GET", path: "/files/:fileId/source" },
-		botLoop: { ...inTurn, tool: FILE_READ_TOOL, personalBotAsks: false },
+		botLoop: {
+			...inTurn,
+			tool: FILE_READ_TOOL,
+			approval: { kind: "byProjectAccess" },
+			personalBotAsks: false,
+		},
 	}),
 	"files.write": OperationContract.make("files.write", {
 		description: `Write a file for work members will come back to, such as a plan, report, notes, slide deck or page. To create one, provide \`kind\` and \`title\`. To replace the content of an existing file as a new version, provide its \`fileId\` and \`baseVersion\`, plus baseRevision from file_read. Supply a new title to rename it. A title change answering an edit request is refused because members can only accept content suggestions. If the file cannot be read whole, tell the member and leave it as it is. Use file_edit for a small change. ${KIND_RULES}`,
@@ -292,7 +298,12 @@ export const filesContracts = {
 		errors: [...writeErrors, FileKindFixed, InvalidFileWrite],
 		changes: true,
 		http: modelOnly,
-		botLoop: { ...inTurn, tool: FILE_WRITE_TOOL, personalBotAsks: true },
+		botLoop: {
+			...inTurn,
+			tool: FILE_WRITE_TOOL,
+			approval: { kind: "byProjectAccess" },
+			personalBotAsks: true,
+		},
 	}),
 	"files.edit": OperationContract.make("files.edit", {
 		description:
@@ -331,7 +342,12 @@ export const filesContracts = {
 		],
 		changes: true,
 		http: modelOnly,
-		botLoop: { ...inTurn, tool: FILE_EDIT_TOOL, personalBotAsks: true },
+		botLoop: {
+			...inTurn,
+			tool: FILE_EDIT_TOOL,
+			approval: { kind: "byProjectAccess" },
+			personalBotAsks: true,
+		},
 	}),
 	"files.requestEdit": OperationContract.make("files.requestEdit", {
 		description: "Post a request for one bot to suggest an edit to this file.",

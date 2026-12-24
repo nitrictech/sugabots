@@ -10,27 +10,15 @@ const failingAutomationsSchema = Schema.Union([
 	Schema.Struct({ project: Schema.String, failing: Schema.Number, link: Schema.String }),
 ]);
 
-/**
- * A personal bot's view of its creator's workspace: its projects, the bots
- * they reach with what each is for, and what is waiting on them, each with
- * its link and the ids the bot acts on them by.
- */
+/** Only an explicit, approved activity request includes waitingOnYou. */
 export const workspaceGuideSchema = Schema.Struct({
 	workspaceId: uuidSchema,
 	projects: Schema.Array(
 		Schema.Struct({
 			id: uuidSchema,
 			name: Schema.String,
-			address: Schema.String,
 			link: Schema.String,
 			description: Schema.NullOr(Schema.String),
-			private: Schema.Boolean,
-			youAreIn: Schema.Boolean,
-			/**
-			 * The default bot's handle. Null when none is selected, or when the turn
-			 * isn't authorized to read the project or see the bot.
-			 */
-			defaultBot: Schema.NullOr(Schema.String),
 		}),
 	),
 	bots: Schema.Array(
@@ -40,19 +28,19 @@ export const workspaceGuideSchema = Schema.Struct({
 			handle: Schema.String,
 			link: Schema.String,
 			description: Schema.NullOr(Schema.String),
-			personal: Schema.Boolean,
-			pinned: Schema.Boolean,
 		}),
 	),
-	waitingOnYou: Schema.Struct({
-		approvals: Schema.Array(
-			Schema.Struct({ bot: Schema.String, tool: Schema.String, link: Schema.String }),
-		),
-		unreadMentions: Schema.Array(
-			Schema.Struct({ from: Schema.String, preview: Schema.String, link: Schema.String }),
-		),
-		failingAutomations: Schema.Array(failingAutomationsSchema),
-	}),
+	waitingOnYou: Schema.optional(
+		Schema.Struct({
+			approvals: Schema.Array(
+				Schema.Struct({ bot: Schema.String, tool: Schema.String, link: Schema.String }),
+			),
+			unreadMentions: Schema.Array(
+				Schema.Struct({ from: Schema.String, preview: Schema.String, link: Schema.String }),
+			),
+			failingAutomations: Schema.Array(failingAutomationsSchema),
+		}),
+	),
 });
 
 export type WorkspaceGuide = typeof workspaceGuideSchema.Type;

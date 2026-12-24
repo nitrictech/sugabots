@@ -2202,6 +2202,22 @@
 				"UnusableProjectName": 400
 			}
 		},
+		"projects.directChatAccess": {
+			"route": "GET /projects/:projectId/direct-chat-access",
+			"answers": [
+				200
+			],
+			"params": {
+				"projectId": "uuid"
+			},
+			"query": {},
+			"body": {},
+			"errors": {
+				"ActionForbidden": 403,
+				"BotCannotReach": 403,
+				"ResourceHidden": 404
+			}
+		},
 		"projects.join": {
 			"route": "PUT /projects/:projectId/membership",
 			"answers": [
@@ -2352,6 +2368,25 @@
 				"BotCannotReach": 403,
 				"LastProjectManager": 409,
 				"NotInProject": 404,
+				"ResourceHidden": 404
+			}
+		},
+		"projects.setDirectChatAccess": {
+			"route": "PUT /projects/:projectId/direct-chat-access",
+			"answers": [
+				204
+			],
+			"params": {
+				"projectId": "uuid"
+			},
+			"query": {},
+			"body": {
+				"settings": "{ botRevision: integer; version: integer; default: \"allow\" | \"ask\" | \"deny\"; projects: object }"
+			},
+			"errors": {
+				"ActionForbidden": 403,
+				"BotCannotReach": 403,
+				"DirectChatAccessChanged": 409,
 				"ResourceHidden": 404
 			}
 		},

@@ -1,0 +1,108 @@
+import { ApprovalRefused } from "@sugabots/contracts/errors/proofs";
+import { and, asc, eq, isNull } from "drizzle-orm";
+import { Effect } from "effect";
+import { reachesProjectFor } from "../authorization/access.ts";
+import { query } from "../database/database.ts";
+import { bot, project, workspace } from "../database/schema.ts";
+import type { BotForAsker } from "../principal.ts";
+import { currentAccess } from "../workspaces/projects/direct-chat-access.ts";
+import type { ApprovalRule } from "./approved.ts";
+import { admittedProjectReach } from "./facts.ts";
+
+/** A single project, a search across projects, or an explicit request for personal activity. */
+export type ProjectSelection = { projectId: string } | "all" | "activity" | "directory";
+
+/**
+ * Decide before searching. A broad search skips denied projects, but a
+ * request for one of them fails. The same ids limit the query and bind a
+ * one-time decision, so a resumed call cannot silently cover a new project.
+ */
+export const directChatAccessFor = (
+	acting: BotForAsker,
+	rule: ApprovalRule,
+	requestedIds?: string | null,
+) =>
+	Effect.gen(function* () {
+		const { selection, operation } = rule;
+		if (selection === undefined) return yield* new ApprovalRefused();
+		if (selection === "directory") return undefined;
+		const home = acting.bounds.project;
+		const target = typeof selection === "object" ? selection.projectId : undefined;
+		if (target === home) return undefined;
+		// A file edit sees the current version, including matches for the text being changed.
+		const actions: readonly ("read" | "change")[] =
+			operation === "files.edit" || operation === "files.write"
+				? ["read", "change"]
+				: [rule.changes ? "change" : "read"];
+		const joining = operation === "projects.join";
+		const [row] = yield* query((db) =>
+			db
+				.select({
+					saved: project.directChatAccess,
+					revision: bot.accessRevision,
+					workspaceSlug: workspace.slug,
+				})
+				.from(project)
+				.innerJoin(bot, eq(bot.id, project.defaultOfBotId))
+				.innerJoin(workspace, eq(workspace.id, project.workspaceId))
+				.where(
+					and(
+						eq(project.id, home),
+						eq(bot.id, acting.bot),
+						eq(bot.deleted, false),
+						reachesProjectFor(project.id, acting.asker),
+					),
+				),
+		);
+		if (!row || (acting.admission && row.revision !== (acting.admission.botRevision ?? 0)))
+			return yield* new ApprovalRefused();
+		const { settings, botChanged } = currentAccess(row.saved, row.revision);
+		const candidates = yield* query((db) =>
+			db
+				.select({ id: project.id, name: project.name, slug: project.slug })
+				.from(project)
+				.where(
+					and(
+						eq(project.workspaceId, acting.workspace),
+						isNull(project.defaultOfBotId),
+						target ? eq(project.id, target) : undefined,
+						// checkProjectJoin has already proved the member can join this specific project.
+						joining && target ? undefined : reachesProjectFor(project.id, acting.asker),
+					),
+				)
+				.orderBy(asc(project.id)),
+		);
+		const choices = (id: string) =>
+			actions.map((action) => settings.projects[id]?.[action] ?? settings.default);
+		// A decision has no admission. Limit it to the projects the member was shown.
+		const requested = requestedIds == null ? undefined : new Set(requestedIds.split(","));
+		const available = candidates.filter(
+			({ id }) =>
+				(!requested || requested.has(id)) &&
+				(joining || !acting.admission || admittedProjectReach(acting, id) === "reaches") &&
+				!choices(id).includes("deny"),
+		);
+		if (target && !available.length) {
+			return yield* new ApprovalRefused(candidates.length ? { reason: "projectAccessDenied" } : {});
+		}
+		const ids = available.map(({ id }) => id);
+		return {
+			ask:
+				selection === "activity" ||
+				rule.approval.kind === "always" ||
+				ids.some((id) => choices(id).includes("ask")),
+			projectIds: target ? ids : [home, ...ids],
+			actions,
+			workspaceSlug: row.workspaceSlug,
+			projectSlugs: new Map(available.map(({ id, slug }) => [id, slug])),
+			bot: acting.bot,
+			targets: {
+				botRevision: String(settings.botRevision),
+				...(botChanged && { directBotChanged: "true" }),
+				directProjectIds: ids.join(","),
+				directProjectNames: available.map(({ name }) => name).join(", "),
+			},
+		};
+	});
+
+export type DirectAccess = Effect.Success<ReturnType<typeof directChatAccessFor>>;

@@ -55,10 +55,7 @@ const approvalAndFenceRefusals = [
 /** A bot, by its id. */
 const aBot = Schema.Struct({ botId: uuidSchema.annotate({ description: "The bot's id." }) });
 
-/**
- * Offered as `tool` only in member bounds, a personal bot's own turns,
- * where each call asks its creator: it changes the member's own sidebar.
- */
+/** In direct chats, ask before changing the member's sidebar. */
 const forMemberInMemberBounds = <const Tool extends string>(tool: Tool) =>
 	({
 		kind: "offered",
@@ -84,7 +81,7 @@ export const botsContracts = {
 		botLoop: {
 			kind: "coveredBy",
 			operation: "workspaces.guide",
-			reason: "A personal bot's workspace guide lists the bots its creator reaches.",
+			reason: "The workspace guide lists bots the member can find in regular use.",
 		},
 	}),
 	"bots.listForRestriction": OperationContract.make("bots.listForRestriction", {

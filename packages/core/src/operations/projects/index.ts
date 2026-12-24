@@ -9,6 +9,7 @@ import { addBot } from "./add-bot.ts";
 import { addMember } from "./add-member.ts";
 import { changeRole } from "./change-role.ts";
 import { create } from "./create.ts";
+import { directChatAccess, setDirectChatAccess } from "./direct-chat-access.ts";
 import { join } from "./join.ts";
 import { leave } from "./leave.ts";
 import { list } from "./list.ts";
@@ -23,6 +24,8 @@ import { update } from "./update.ts";
 
 export const projectsOperations = {
 	"projects.list": list,
+	"projects.directChatAccess": directChatAccess,
+	"projects.setDirectChatAccess": setDirectChatAccess,
 	"projects.setPinned": setPinned,
 	"projects.create": create,
 	"projects.update": update,

@@ -95,7 +95,7 @@ describe("the automations operations, beyond who may call them", () => {
 		it("keeps an admin's bot from managing another creator's automations through that bot's project", async () => {
 			const target = await anAutomation(a.pub.defaultProject);
 			expect(await operationOutcome(call, who.adminsAssistant, "automations.remove", target)).toBe(
-				"ActionForbidden",
+				"ResourceHidden",
 			);
 			expect(await operationOutcome(call, who.admin, "automations.remove", target)).toBe("ok");
 		});

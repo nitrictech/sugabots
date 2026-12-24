@@ -324,6 +324,12 @@ export const toolCallPartSchema = Schema.Struct({
 					replyCommentId: Schema.optional(Schema.String),
 				}),
 			),
+			projectAccess: Schema.optional(
+				Schema.Struct({
+					projects: Schema.String,
+					botChanged: Schema.Boolean,
+				}),
+			),
 			briefDestination: Schema.optional(
 				Schema.Struct({
 					botName: Schema.String,

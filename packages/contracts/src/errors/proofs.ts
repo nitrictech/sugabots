@@ -115,13 +115,16 @@ export class ApprovalNeeded
 /** The call was denied, its tool was switched off, or it isn't the call that was allowed. */
 export class ApprovalRefused
 	extends Schema.TaggedError<ApprovalRefused>()("ApprovalRefused", {
-		reason: Schema.optional(Schema.Literals(["automationsOff", "connectorToolChanged"])),
+		reason: Schema.optional(
+			Schema.Literals(["automationsOff", "connectorToolChanged", "projectAccessDenied"]),
+		),
 	})
 	implements DomainError
 {
 	readonly isRetryable = false;
 	override readonly [ErrorReporter.severity] = "Info" as const;
 	override get message() {
+		if (this.reason === "projectAccessDenied") return "Project access is set to Deny";
 		if (this.reason === "connectorToolChanged")
 			return "The connector tool no longer accepts the approved arguments";
 		return this.reason === "automationsOff"
@@ -129,6 +132,8 @@ export class ApprovalRefused
 			: "The call was denied, its tool is off, or its arguments differ from those allowed";
 	}
 	get userMessage() {
+		if (this.reason === "projectAccessDenied")
+			return userText`Project access is set to Deny for this action in your direct chats with this bot.`;
 		if (this.reason === "connectorToolChanged")
 			return userText`The connector's tool changed and can no longer use this information. Search for the tool and try again.`;
 		return this.reason === "automationsOff"

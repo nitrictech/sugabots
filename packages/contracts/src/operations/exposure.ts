@@ -64,12 +64,14 @@ export type HttpDecision =
  * - `outsideRuns`: the run's approvers decide in runs started by webhooks or GitHub.
  * - `byToolAccess`: a connector's tool, which runs, waits or is refused by its
  *   tool access, set as data.
+ * - `byProjectAccess`: a direct chat checks the member's choices for the projects involved.
  */
 export type Approval =
 	| { readonly kind: "never" }
 	| { readonly kind: "always"; readonly approvers: "turn" | "computerManagers" }
 	| { readonly kind: "outsideRunsOrMemberBounds" }
 	| { readonly kind: "outsideRuns" }
+	| { readonly kind: "byProjectAccess" }
 	| { readonly kind: "byToolAccess" };
 
 /** Waiting for the turn's approver: for a turn with an asker, the asker's own say. */
@@ -85,9 +87,8 @@ type AskersApproval = { readonly kind: "always"; readonly approvers: "turn" };
  * - `ownChats`: only in the bot's own chats. Its own interview-written
  *   settings and its own automations.
  * - `directChats`: those same chats, for what manages nothing.
- * - `memberBounds`: only in member bounds, where each change asks the member.
- *   Managing the workspace or a bot, and changing who reaches what, tool
- *   access, computer use or allowed hosts.
+ * - `memberBounds`: direct chats acting for the member. Project access still
+ *   applies. Changing membership or a pin always asks the member.
  */
 export type OfferedIn = "everywhere" | "chatBounds" | "ownChats" | "directChats" | "memberBounds";
 

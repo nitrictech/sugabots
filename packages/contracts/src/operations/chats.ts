@@ -224,7 +224,7 @@ export const chatsContracts = {
 			kind: "offered",
 			tool: "mark_resolved",
 			offeredIn: "everywhere",
-			approval: { kind: "never" },
+			approval: { kind: "byProjectAccess" },
 			personalBotAsks: true,
 		},
 	}),

@@ -1,6 +1,7 @@
 import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { botsContracts } from "@sugabots/contracts/operations/bots";
 import { Effect } from "effect";
+import { Turns } from "../../chats/turns/turns.ts";
 import type { Principal } from "../../principal.ts";
 import { approvalRule, proveApproved } from "../../proofs/approved.ts";
 import { proveCanManageBot } from "../../proofs/can-manage-bot.ts";
@@ -46,7 +47,9 @@ export const saveInstructions = defineOperation(
 				return underBotsLock(principal, bot.value, (lock) =>
 					Effect.gen(function* () {
 						const { canManage, approved } = yield* proveChange(lock.principal);
-						return yield* bots.saveInstructions(canManage, approved);
+						const updated = yield* bots.saveInstructions(canManage, approved);
+						yield* (yield* Turns.ApprovalWithdrawals.Service).afterAccessChange(lock);
+						return updated;
 					}),
 				);
 			});

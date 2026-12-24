@@ -711,18 +711,6 @@ describe.skipIf(!process.env.DATABASE_URL)("searching a workspace", () => {
 			});
 		});
 
-		it("finds all its member reaches as a Personal Assistant in its own chat", async () => {
-			const assistant = await signedIn.botFor(
-				world.member,
-				world.ownAssistant,
-				world.assistantChat,
-			);
-
-			expect(await titlesFoundBy(assistant, "freight")).toEqual(
-				await chatTitles(world.member, "freight"),
-			);
-		});
-
 		it("finds only its project in an automation's run", async () => {
 			const { principal: running } = await signedIn.run(
 				world.workspaceId,

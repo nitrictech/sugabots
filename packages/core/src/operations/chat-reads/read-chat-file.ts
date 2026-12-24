@@ -1,6 +1,7 @@
 import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { chatReadsContracts } from "@sugabots/contracts/operations/chat-reads";
 import { Effect } from "effect";
+import { sourceLinks } from "../../chats/assistant/source-links.ts";
 import { ChatFiles } from "../../chats/chats/chat-files.ts";
 import { recordTurnSources } from "../../chats/turns/turns.ts";
 import { approvalRule, proveApproved } from "../../proofs/approved.ts";
@@ -26,14 +27,20 @@ export const readChatFile = defineOperation(
 				const approved = yield* proveApproved(
 					principal,
 					call,
-					approvalRule("chats.readChatFile"),
+					approvalRule("chats.readChatFile", { projectId: reach.projectId }),
 					approvedInput,
 					file,
 				);
 				const result = yield* files.readForTurn(reach, approved);
 				// Even a refusal can describe the file's type or size.
-				yield* recordTurnSources(principal.value, { chats: [reach.chat] });
-				return result;
+				yield* recordTurnSources(principal.value, {
+					access: approved.directAccess,
+					chats: [reach.chat],
+				});
+				const links = yield* sourceLinks(approved.directAccess);
+				return links && !("refused" in result)
+					? { ...result, link: links.chat(reach.chat) }
+					: result;
 			}),
 		);
 	},

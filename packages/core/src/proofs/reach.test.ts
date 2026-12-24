@@ -186,10 +186,13 @@ describe("reach and what it permits", () => {
 				personal: await as.botFor(a.ed, a.personal.id, a.personalChat),
 			};
 			for (const [name, personalBot] of Object.entries(personalBots)) {
-				expect(personalBot.bounds, name).toEqual({ kind: "member" });
-				for (const projectId of [a.project, a.otherProject, a.pub.defaultProject]) {
+				expect(personalBot.bounds.kind, name).toBe("member");
+				for (const projectId of [a.project, a.otherProject]) {
 					expect(await reachesProject(personalBot, projectId), name).toBe("ok");
 				}
+				expect(await reachesProject(personalBot, a.pub.defaultProject), name).toBe(
+					"ResourceHidden",
+				);
 				expect(await reachesProject(personalBot, erinsProject), name).toBe("ResourceHidden");
 				expect(await reachesProject(personalBot, b.project), name).toBe("ResourceHidden");
 			}

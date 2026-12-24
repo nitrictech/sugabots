@@ -52,6 +52,9 @@ export const automationsPagePath = (place: PagePlace, automationId?: string) =>
 		? `${ownerPagePath(place)}/automations`
 		: `${ownerPagePath(place)}/automations/${automationId}`;
 
+export const filePath = (place: PagePlace, fileId: string) =>
+	`${ownerPagePath(place)}/files/${fileId}`;
+
 /** A bot's settings, by its address: a page of the bot's own, beside its chats. */
 export const botSettingsPath = (workspaceSlug: string, botAddress: string) =>
 	`${botPath(workspaceSlug, botAddress)}/settings`;

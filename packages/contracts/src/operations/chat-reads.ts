@@ -89,11 +89,10 @@ const readInTurn = {
 		"A bot reads the chat it works in as its turn's context; reading other chats waits for tools to become operations.",
 } as const;
 
-/** Covered: what waits for a member, which their personal bots' workspace guide tells them. */
 const whatWaitsForYou = {
 	kind: "coveredBy",
 	operation: "workspaces.guide",
-	reason: "It is what waits for a member, which their personal bots' workspace guide tells them.",
+	reason: "In a direct chat the workspace guide can ask to check activity for the member.",
 } as const;
 
 const readByFileTools = {
@@ -102,14 +101,14 @@ const readByFileTools = {
 		"Members use this to browse files and versions. The file tools read written files at their current versions.",
 } as const;
 
-const turnReadTool = (tool: string) =>
+const turnReadTool = (tool: string, approval: "never" | "byProjectAccess" = "never") =>
 	({
 		http: { kind: "heldBack", reason: "Formats a read for the bot in a turn." },
 		botLoop: {
 			kind: "offered",
 			tool,
 			offeredIn: "everywhere",
-			approval: { kind: "never" },
+			approval: { kind: approval },
 			personalBotAsks: false,
 		},
 	}) as const;
@@ -148,6 +147,7 @@ export const chatReadsContracts = {
 						at: Schema.String,
 						text: Schema.String,
 						chatId: Schema.optional(uuidSchema),
+						link: Schema.optional(Schema.String),
 					}),
 				),
 				more: Schema.Boolean,
@@ -156,7 +156,7 @@ export const chatReadsContracts = {
 		]),
 		errors: turnReadErrors,
 		changes: false,
-		...turnReadTool(SEARCH_HISTORY_TOOL),
+		...turnReadTool(SEARCH_HISTORY_TOOL, "byProjectAccess"),
 	}),
 	"chats.readChatFile": OperationContract.make("chats.readChatFile", {
 		description: `Read a file in a chat you can reach, such as an attachment or a kept tool result. A PDF or Word document (.docx) is read as its text, with a warning naming what was left out. Returns up to ${CHAT_FILE_READ_DEFAULT_LINES} numbered lines with the file's total lines and, when there is more, where to continue. Give pattern to find lines containing it. A supported image is shown if your model can see images.`,
@@ -192,6 +192,7 @@ export const chatReadsContracts = {
 		output: Schema.Union([
 			Schema.Struct({
 				lines: Schema.String,
+				link: Schema.optional(Schema.String),
 				totalLines: Schema.Int,
 				continueFrom: Schema.optional(Schema.Int),
 				warning: Schema.optional(Schema.String),
@@ -199,12 +200,13 @@ export const chatReadsContracts = {
 			Schema.Struct({
 				text: Schema.String,
 				images: Schema.Array(Schema.Struct({ data: Schema.String, mediaType: Schema.String })),
+				link: Schema.optional(Schema.String),
 			}),
 			refused,
 		]),
 		errors: turnReadErrors,
 		changes: false,
-		...turnReadTool(READ_CHAT_FILE_TOOL),
+		...turnReadTool(READ_CHAT_FILE_TOOL, "byProjectAccess"),
 	}),
 	"chats.readDocs": OperationContract.make("chats.readDocs", {
 		description:

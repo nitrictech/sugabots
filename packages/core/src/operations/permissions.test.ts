@@ -451,7 +451,10 @@ const rows: {
 		input: ({ a }) => ({ workspace: a.workspace, query: "chat" }),
 		outcomes: readsA,
 	},
-	"workspaces.searchInChat": { input: () => ({ query: "chat" }), outcomes: inItsTurn },
+	"workspaces.searchInChat": {
+		input: () => ({ query: "chat" }),
+		outcomes: askingPersonalBots(inItsTurn),
+	},
 	"workspaces.memberships": { input: inA, outcomes: ownInA },
 	"workspaces.invitations": { input: inA, outcomes: managesA },
 	"system.workspaceAccess": { input: inA, outcomes: ownInA },
@@ -720,7 +723,7 @@ const rows: {
 			workspace: fixture.a.workspace,
 			automationId: (await fresh.automation(fixture)).automationId,
 		}),
-		outcomes: readsJ,
+		outcomes: allowing(readsJ, IN_MEMBER_BOUNDS, "ResourceHidden"),
 	},
 	"chats.messages": {
 		input: async (fixture) => ({ ...(await freshChat(fixture)), limit: 10 }),
@@ -741,7 +744,7 @@ const rows: {
 	},
 	"files.readWritten": {
 		input: async (fixture) => ({ fileId: (await fresh.writtenFile(fixture)).fileId }),
-		outcomes: readsJ,
+		outcomes: askingPersonalBots(readsJ),
 	},
 	"files.requestEdit": {
 		input: async (fixture) => ({
@@ -896,6 +899,12 @@ const rows: {
 			return { projectId: a.project, botId };
 		},
 		outcomes: managesJInMemberBounds,
+	},
+	"projects.directChatAccess": {
+		testedIn: "projects/direct-chat-access.test.ts checks access to a member's private choices.",
+	},
+	"projects.setDirectChatAccess": {
+		testedIn: "projects/direct-chat-access.test.ts checks the member and bot revision on save.",
 	},
 	"projects.setPinned": {
 		input: ({ a }) => ({ projectId: a.project, pinned: true }),
@@ -1330,18 +1339,13 @@ describe("who may call each operation", () => {
 		});
 	});
 
-	it("asks a bot for approval only where the bot loop is offered an operation that changes something", () => {
-		const askingWhereOffered = tabled.map(({ name, outcomes }) => {
+	it("covers approvals for every offered change", () => {
+		const missing = tabled.filter(({ name, outcomes }) => {
 			const { botLoop, changes } = operationContracts[name];
-			return {
-				name,
-				asks: Object.values(outcomes).includes("ApprovalNeeded"),
-				offeredChange: botLoop.kind === "offered" && changes,
-			};
+			return (
+				botLoop.kind === "offered" && changes && !Object.values(outcomes).includes("ApprovalNeeded")
+			);
 		});
-
-		expect(askingWhereOffered.filter(({ asks, offeredChange }) => asks !== offeredChange)).toEqual(
-			[],
-		);
+		expect(missing.map(({ name }) => name)).toEqual([]);
 	});
 });

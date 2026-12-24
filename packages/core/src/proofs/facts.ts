@@ -546,6 +546,10 @@ function decideTurnProjectReach(
 	const admitted = admittedProjectReach(principal, project.id);
 	if (admitted !== undefined && admitted !== "reaches") return admitted;
 	if (principal.bounds.kind === "chat" && principal.bounds.project !== project.id) return "hidden";
+	if (principal.bounds.kind === "member" && principal.bounds.project !== project.id) {
+		// Direct work can use the asker's project membership, never another bot's private work.
+		return !project.defaultOf && bot && !bot.deleting ? "reaches" : "hidden";
+	}
 	return botReaches(bot, project, principal._tag === "BotForAsker" ? member : undefined)
 		? "reaches"
 		: "botCannotReach";
@@ -621,6 +625,7 @@ export const captureTurnAdmission = (db: Executor, facts: TurnFacts) =>
 						)
 				: [];
 		const admission: StoredTurnAdmission = {
+			...(memberBounds && { botRevision: facts.botRevision }),
 			chatProjectBotIds,
 			projects: Object.fromEntries(
 				[home, ...places].map(({ project, member, bot }) => [
@@ -628,7 +633,7 @@ export const captureTurnAdmission = (db: Executor, facts: TurnFacts) =>
 					{
 						project: { defaultOf: project.defaultOf },
 						memberReaches: memberReaches(member, project),
-						botReaches: botReaches(bot, project, member),
+						botReaches: (memberBounds && !project.defaultOf) || botReaches(bot, project, member),
 					},
 				]),
 			),

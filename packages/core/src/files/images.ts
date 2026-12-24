@@ -191,7 +191,11 @@ export const make = Effect.gen(function* () {
 				Effect.gen(function* () {
 					if (parts.every((part) => typeof part === "string")) return { parts, keep: Effect.void };
 					const principal = canChange.reach.principal.value;
-					if (principal._tag !== "BotForAsker" && principal._tag !== "AutomationRun")
+					// Moving a private attachment into a project requires sharing it separately.
+					if (
+						(principal._tag !== "BotForAsker" && principal._tag !== "AutomationRun") ||
+						principal.bounds.project !== canChange.reach.project.id
+					)
 						return yield* new ResourceHidden({ resource: "file" });
 					const changing = yield* liveFile(canChange.reach.file.value);
 					const byAttachment = new Map<string, ImageBytes>();

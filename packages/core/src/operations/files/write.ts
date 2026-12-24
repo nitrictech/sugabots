@@ -15,7 +15,7 @@ export const write = defineOperation(filesContracts["files.write"], (principal, 
 		if (principal._tag !== "BotForAsker" && principal._tag !== "AutomationRun")
 			return yield* writingForbidden();
 		const files = yield* Files.Service;
-		const rule = approvalRule("files.write");
+
 		const { fileId } = input;
 		if (!fileId) {
 			// Refused before an approval is asked for a call that can't run.
@@ -28,7 +28,13 @@ export const write = defineOperation(filesContracts["files.write"], (principal, 
 				(principal, chat, call, approvedInput) =>
 					Effect.gen(function* () {
 						const canChange = yield* proveCanChangeChat(yield* proveReachesChat(principal, chat));
-						const approved = yield* proveApproved(principal, call, rule, approvedInput, chat);
+						const approved = yield* proveApproved(
+							principal,
+							call,
+							approvalRule("files.write", { projectId: canChange.reach.project.id }),
+							approvedInput,
+							chat,
+						);
 						return yield* files.create(canChange, approved);
 					}),
 			);
@@ -45,7 +51,13 @@ export const write = defineOperation(filesContracts["files.write"], (principal, 
 					const working = yield* proveReachesChat(principal, chat);
 					const reach = yield* proveReachesFile(principal, file);
 					const canChange = yield* proveCanChangeFile(working, reach);
-					const approved = yield* proveApproved(principal, call, rule, approvedInput, file);
+					const approved = yield* proveApproved(
+						principal,
+						call,
+						approvalRule("files.write", { projectId: reach.project.id }),
+						approvedInput,
+						file,
+					);
 					return yield* files.replace(canChange, approved);
 				}),
 		);
@@ -71,7 +83,7 @@ export const edit = defineOperation(filesContracts["files.edit"], (principal, in
 					const approved = yield* proveApproved(
 						principal,
 						call,
-						approvalRule("files.edit"),
+						approvalRule("files.edit", { projectId: reach.project.id }),
 						approvedInput,
 						file,
 					);

@@ -23,6 +23,7 @@ export class ToolApprovalNotFound
 
 export const approvalSettingsChangeSchema = Schema.Literals([
 	"briefDestinationChanged",
+	"projectAccessChanged",
 	"briefRecipientHasNoModel",
 	"automationRoutineChanged",
 	"automationRoutineTimeZoneChanged",
@@ -56,6 +57,8 @@ export class ToolApprovalConflict
 	}
 	get userMessage() {
 		switch (this.reason) {
+			case "projectAccessChanged":
+				return userText`This approval was closed because project access or the bot's settings changed. Ask the bot to try again.`;
 			case "briefDestinationChanged":
 				return userText`This approval was closed because the chat the bot wanted to start changed.`;
 			case "briefRecipientHasNoModel":

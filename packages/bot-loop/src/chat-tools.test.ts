@@ -304,11 +304,16 @@ Use the opal account`,
 		expect(JSON.stringify(requests[1]?.continuationMessages)).toContain(error);
 	});
 
-	it("hides a chat outside the turn's bounds even when the bot and asker both reach it", async () => {
+	it("keeps a project turn in its project even when the bot and asker both reach another", async () => {
 		const project = await seedProject(workspaceId, { managers: [adminId], leadBotId: botId });
 		const elsewhere = await seedProjectChat(workspaceId, project, adminId);
 		const { model, requests } = resolveFromTurn(elsewhere);
-		await loop.runTurn(chatId, { model });
+		const { chat } = await chatsAs(adminId).startProjectChat({
+			projectId: await seedProject(workspaceId, { leadBotId: botId, managers: [adminId] }),
+			retryKey: crypto.randomUUID(),
+			message: "Resolve that chat.",
+		});
+		await loop.runTurn(chat.id, { model });
 
 		expect(await resolvedAt(elsewhere)).toBeNull();
 		expect(JSON.stringify(requests[1]?.continuationMessages)).toContain(
@@ -324,6 +329,10 @@ Use the opal account`,
 			visibility: "public",
 		});
 		const outside = await seedProjectChat(workspaceId, outsideProject, adminId);
+		await loop.call(await chatsAs(adminId).principal(), "projects.setDirectChatAccess", {
+			projectId: directProjectId,
+			settings: { botRevision: 0, version: 0, default: "deny", projects: {} },
+		});
 		const member = chatsAs(adminId);
 		const attachmentIn = async (projectId: string, chatId: string, content: string) => {
 			const attached = await member.chatFiles.upload({
@@ -428,10 +437,10 @@ Use the opal account`,
 			type: "json",
 			value: { member: { name: "Sam", handle: "sam", role: "viewer" } },
 		});
-		const chatHidden = new ResourceHidden({ resource: "chat" }).userMessage;
 		const fileHidden = new ResourceHidden({ resource: "file" }).userMessage;
-		expect(resultOf("hidden-chat")).toEqual(failedCall(chatHidden));
-		expect(resultOf("hidden-file")).toEqual(failedCall(fileHidden));
+		const denied = new ApprovalRefused({ reason: "projectAccessDenied" }).userMessage;
+		expect(resultOf("hidden-chat")).toEqual(failedCall(denied));
+		expect(resultOf("hidden-file")).toEqual(failedCall(denied));
 		expect(resultOf("wrong-chat")).toEqual(failedCall(fileHidden));
 		expect(JSON.stringify(requests[1]?.continuationMessages)).not.toContain("Budget: private");
 	}, 15_000);

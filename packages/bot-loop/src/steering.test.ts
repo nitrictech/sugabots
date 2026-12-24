@@ -155,12 +155,20 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 	});
 
 	const askPrivately = async (content: string) => {
-		const assistant = await seedBot(workspaceId, { visibility: "personal", createdById: sam });
-		await onDatabase((db) => db.update(bot).set({ model: "m" }).where(eq(bot.id, assistant.id)));
+		const assistant = await seedBot(workspaceId, {
+			visibility: "personal",
+			createdById: sam,
+			model: "m",
+		});
 		const { chat } = await startBotChat(chatsAs(sam), {
 			botId: assistant.id,
 			messageId: randomUUID(),
 			content,
+		});
+		if (!chat.projectId) throw new Error("Missing personal project");
+		await loop.call(await chatsAs(sam).principal(), "projects.setDirectChatAccess", {
+			projectId: chat.projectId,
+			settings: { botRevision: 0, version: 0, default: "allow", projects: {} },
 		});
 		return chat.id;
 	};
@@ -230,6 +238,48 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 			expect(delivered.map(({ event }) => event.content)).not.toContain("On Friday.");
 		},
 	);
+
+	it("withholds an unfinished private reply when its source is set to Deny", async () => {
+		const direct = await askPrivately("Any budget news?");
+		const member = chatsAs(sam);
+		const home = (await member.get(direct)).chat.projectId;
+		if (!home) throw new Error("Missing personal project");
+		await member.startProjectChat({
+			projectId,
+			retryKey: randomUUID(),
+			message: "Budget approved.",
+		});
+		const script = scriptedWith(
+			async (request) => {
+				if (request.step !== 1) return;
+				await loop.call(await member.principal(), "projects.setDirectChatAccess", {
+					projectId: home,
+					settings: {
+						botRevision: 0,
+						version: 1,
+						default: "allow",
+						projects: { [projectId]: { read: "deny" } },
+					},
+				});
+			},
+			{
+				calls: [
+					{
+						toolCallId: "find",
+						toolName: "search_workspace",
+						input: { query: "budget", projectId },
+					},
+				],
+			},
+			{ text: ["It was approved."] },
+		);
+		const ran = await loop.runTurn(direct, script);
+		expect(JSON.stringify(toolResultFor(script.requests[1], "find"))).toContain("Budget approved");
+		expect(await storedTurn(ran.turnId)).toMatchObject({ status: "cancelled" });
+		expect((await member.get(direct)).messages.map((m) => m.content)).not.toContain(
+			"It was approved.",
+		);
+	});
 
 	it("withdraws a private approval when the first of two project sources is revoked", async () => {
 		const marketing = await seedProject(workspaceId, { leadBotId: botId, members: [sam] });
@@ -305,14 +355,14 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 		expect((await storedReply(ran.turnId))?.content).not.toContain("Private result.");
 	});
 
-	it("withholds the answer when the asker leaves a Public project whose default bot the guide named", async () => {
+	it("withholds the answer when the asker leaves a Private project the guide named", async () => {
 		const launch = await seedProject(workspaceId, {
 			leadBotId: botId,
 			managers: [admin],
 			members: [sam],
-			visibility: "public",
+			visibility: "private",
 		});
-		const privateChat = await askPrivately("Who answers in each project?");
+		const privateChat = await askPrivately("What projects can I find?");
 		const { model } = scriptedWith(
 			async (request) => {
 				if (request.step !== 1) return;
