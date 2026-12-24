@@ -53,7 +53,7 @@ without sending a message.
 
 Connector tools follow their [Allow, Ask and Deny settings](/docs/tools-and-approvals#tools-from-connectors)
 for Shared and Personal bots. Personal bots still ask before running computer
-commands, using the browser or managing the workspace. Webhook and GitHub
+commands or using the browser. Bots cannot administer your workspace. Webhook and GitHub
 runs have additional [approval rules](/docs/automations).
 
 ## What a bot has
@@ -110,16 +110,12 @@ Assistant, pinned to your sidebar. Its handle is `@assistant`, or `@assistant-2`
 and so on if a public or private bot has that one. Only you can talk to it or
 see its chats, admins included.
 
-Its instructions make it your guide to the workspace, which any personal bot of
-yours can see as you do: the projects, the bots you can reach and what each is
-for, and what's waiting on you, such as unread mentions,
-approvals and failing automations. Ask it what needs you, or how something in
-Sugabots works. It points you to the right bot, and starts a chat with it for
-you when you agree. It can also make a project, join one, add a bot to a
-project or pin a bot for you: each waits for your approval before it happens.
-Connector tools follow **Allow**, **Ask** and **Deny**, and private file edits
-need no extra access prompt. It's an ordinary personal bot, so you can
-rename it, change its instructions, model and tools, or delete it.
+Assistant is an ordinary Personal bot. You can rename it, change its
+instructions, model and tools, or delete it. Any bot you chat with directly
+can help you find projects and bots. You decide
+[what it can read and change](/docs/tools-and-approvals#project-access-in-direct-chats).
+Creating a project, joining one, adding a bot or pinning one to your sidebar
+still needs your approval.
 
 ## Remove a bot
 

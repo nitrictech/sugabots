@@ -54,6 +54,8 @@ export function closedApprovalMessage(call: ToolCallPart, botName: string): stri
 			return `No longer waiting. This chat is no longer available. If you can still talk to ${botName}, start a new chat.`;
 		case "replyFailed":
 			return `No longer waiting. ${botName} couldn't finish. Check what ${botName} already did before asking again.`;
+		case "projectAccessChanged":
+			return "This approval was closed because project access or the bot’s settings changed. Ask the bot to try again.";
 		case "briefDestinationChanged":
 			return `This approval was closed because the chat ${botName} wanted to start changed. Ask ${botName} to try again.`;
 		case "briefRecipientHasNoModel":

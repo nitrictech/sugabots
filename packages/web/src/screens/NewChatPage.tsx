@@ -26,6 +26,7 @@ import { Heading, Text } from "@/ui/primitives/typography.tsx";
 import { ChatComposer } from "./ChatComposer.tsx";
 import { draftAudience, useChatBots } from "./chat-recipients.ts";
 import { composerReplies } from "./composer-replies.tsx";
+import { ProjectAccessButton } from "./DirectChatAccess.tsx";
 import { FileDropTarget } from "./FileDropTarget.tsx";
 import { composerMentionable } from "./mentions.tsx";
 import { ParticipantFaces } from "./ParticipantFaces.tsx";
@@ -194,6 +195,7 @@ function NewChat({
 						}
 						newChat
 						model={model}
+						projectAccess={"bot" in owner && <ProjectAccessButton bot={owner.bot} />}
 						attachments={attachments}
 						value={draft}
 						onValueChange={(next) => {

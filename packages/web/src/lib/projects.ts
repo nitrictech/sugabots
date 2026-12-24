@@ -1,4 +1,10 @@
-import type { NewProject, Project, ProjectRole, ProjectUpdate } from "@sugabots/contracts";
+import type {
+	DirectChatAccess,
+	NewProject,
+	Project,
+	ProjectRole,
+	ProjectUpdate,
+} from "@sugabots/contracts";
 import {
 	type QueryClient,
 	queryOptions,
@@ -227,4 +233,24 @@ export function usePlaceProjectBot(projectId: string) {
 				queries.invalidateQueries({ queryKey: ["project-bots", projectId] }),
 			]),
 	});
+}
+
+/** Fetch on opening so a new model or instructions can never leave a stale Allow on screen. */
+export function useDirectChatAccess(projectId: string) {
+	const access = useQuery({
+		queryKey: ["direct-chat-access", projectId],
+		queryFn: ({ signal }) =>
+			Effect.runPromise(client.api.projects.directChatAccess({ params: { projectId } }), {
+				signal,
+			}),
+		gcTime: 0,
+		staleTime: Infinity,
+	});
+	const save = useMutation({
+		mutationFn: (settings: DirectChatAccess) =>
+			Effect.runPromise(
+				client.api.projects.setDirectChatAccess({ params: { projectId }, payload: { settings } }),
+			),
+	});
+	return { access, save };
 }

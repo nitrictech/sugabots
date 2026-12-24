@@ -168,14 +168,9 @@ function WaitingCard({ request }: { request: ApprovalRequest }) {
 			<div className="px-4 py-3">
 				<ApprovalDestination
 					botName={bot.name}
-					browserUrl={call.approval?.browserUrl}
-					gitHub={call.approval?.gitHub}
-					briefDestination={call.approval?.briefDestination}
-					routineChange={call.approval?.routineChange}
-					routineTimeZone={call.approval?.routineTimeZone}
+					call={call}
 					connectorUrl={connector?.url}
 					connectorChanged={connector?.changed}
-					waiting={call.approval?.status === "pending"}
 				/>
 				<FoldedRequest input={call.input} />
 				<Row wrap justify="between" gap={3} className="mt-3 max-md:flex-col max-md:items-stretch">

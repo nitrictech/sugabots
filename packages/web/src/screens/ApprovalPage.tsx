@@ -99,14 +99,9 @@ function ApprovalDetail({ found }: { found: ListedRequest }) {
 						</header>
 						<ApprovalDestination
 							botName={bot.name}
-							browserUrl={call.approval?.browserUrl}
-							gitHub={call.approval?.gitHub}
-							briefDestination={call.approval?.briefDestination}
-							routineChange={call.approval?.routineChange}
-							routineTimeZone={call.approval?.routineTimeZone}
+							call={call}
 							connectorUrl={connector?.url}
 							connectorChanged={connector?.changed}
-							waiting={call.approval?.status === "pending"}
 						/>
 						<ExactRequest input={call.input} />
 						<Row wrap justify="between" gap={3} className="max-md:flex-col max-md:items-stretch">

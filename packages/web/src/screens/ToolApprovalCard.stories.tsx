@@ -119,6 +119,29 @@ export const WaitingOnYou = meta.story({
 	},
 });
 
+/** A direct chat needs separate consent to read activity, even for a bot that can search. */
+export const PersonalActivity = meta.story({
+	args: {
+		bot: growthDesk,
+		call: asking({
+			tool: "workspace_guide",
+			input: { includeActivity: true },
+			approval: {
+				id: "activity",
+				status: "pending",
+				approvers: "chat",
+				decidedByName: null,
+				decidedAt: null,
+				projectAccess: { projects: "Finance, Marketing", botChanged: true },
+			},
+		}),
+	},
+	play: async ({ canvas }) => {
+		await expect(canvas.getByText(/pending approvals.*Finance, Marketing/)).toBeVisible();
+		await expect(canvas.getByText(/model or instructions changed/)).toBeVisible();
+	},
+});
+
 /** RequestUnfolded is the whole request read in the card, scrolling inside it past a cap. */
 export const RequestUnfolded = meta.story({
 	play: async ({ canvas, userEvent }) => {

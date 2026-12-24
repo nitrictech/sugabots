@@ -17,16 +17,41 @@ unless someone turns them off for it.
 
 - **Read web pages** reads public pages only. It can't sign in to anything, and
   it can't reach your private network unless the server allows it with
-  [`ALLOW_PRIVATE_WEB_FETCH_NETWORK`](/docs/configuration#network).
+  [`ALLOW_PRIVATE_WEB_FETCH_NETWORK`](/docs/configuration#network). In a direct chat,
+  both Personal and Shared bots show you the full address and ask before opening it.
 - **Search the web** uses the workspace's [search provider](/docs/web-search#choose-a-provider).
 
 In a project with several bots, a bot can
 [ask another for help](/docs/chats#bots-asking-bots).
 
-Every [personal bot](/docs/bots#who-can-use-a-bot) has the
-**workspace guide** tool (`workspace_guide`). It lists the projects and bots
-its creator can reach, and what needs their attention, such as unread mentions,
-approvals and failing automations.
+## Project access in direct chats
+
+Ask Fig privately, “What did we decide about the refund in Finance?” Fig can
+find the decision and link to it in your direct chat, even if Fig isn't in
+Finance. You must be able to read the original. Nobody in Finance sees your
+question or Fig's private answer.
+
+Select **Project access** under the message box. **Read and make changes**
+starts at **Ask**. Choose **Allow** to skip the prompt or **Deny** to block
+access. Under **Customize by project**, you can let Fig read Finance but ask
+before editing an existing Finance file or resolving a chat.
+
+- The workspace guide lists names and descriptions you can already find.
+  Fig asks before reading personal activity such as unread mentions or
+  approval details. The check covers your chats with this bot and projects
+  where you permit reading. It skips your direct chats with other bots.
+- Editing an existing project file needs both **Read** and **Make changes**.
+  Share a private attachment separately. A bot can't add it to a project
+  document from your direct chat.
+- Your choices apply to all your direct chats with Fig in this workspace.
+  Other bots, members and automations have their own permissions. Approving a
+  single request leaves your settings unchanged.
+- If a Shared bot's model or instructions change, earlier **Allow** choices
+  go back to **Ask**. **Deny** stays in effect.
+
+A project chat uses only that project's work. If Fig needs Finance's
+connector or computer, review the draft under **Ask in Finance**. Sending it
+posts your request as you. The request and answer are visible in Finance.
 
 ## Tools from connectors
 
@@ -40,8 +65,8 @@ the member's role and the work the bot is doing allow the call:
 | Deny | The call can't run |
 
 These choices apply to every bot, including calls in webhook and GitHub runs
-and chats started by a brief. Creating and editing files in your personal
-bot’s private work needs no extra access prompt. In a webhook or GitHub run,
+and chats started by a brief. Creating and editing private files in a
+direct chat needs no extra access prompt. In a webhook or GitHub run,
 this applies only to the run’s own files. Sharing work and acting in another
 project keep their own permission checks.
 
