@@ -1,6 +1,6 @@
 import type { AccessChange, WorkspaceAccessList } from "@sugabots/contracts";
 import { HttpResponse, http } from "msw";
-import { expect } from "storybook/test";
+import { expect, waitFor } from "storybook/test";
 import preview from "#storybook/preview";
 import { design, growthDesk } from "@/shell/story-fixtures.test-support.ts";
 import { appHandlers, StoryApp, storyMember, storyWorkspace } from "@/story-app.test-support.tsx";
@@ -140,10 +140,8 @@ export const SharedBot = meta.story({
 		});
 		await expect(current).toHaveAttribute("aria-disabled", "true");
 		await userEvent.click(canvas.getByRole("switch", { name: you, checked: false }));
-		await expect(
-			await canvas.findByRole("switch", { name: you, checked: true }),
-		).toBeInTheDocument();
-		await expect(current).not.toHaveAttribute("aria-disabled", "true");
+		await canvas.findByRole("switch", { name: you, checked: true });
+		await waitFor(() => expect(current).not.toHaveAttribute("aria-disabled", "true"));
 	},
 });
 
