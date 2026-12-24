@@ -582,7 +582,11 @@ function prepareFolders(computer: Computers.Computer, place: Place, provider: st
  * chats, and the tools lead the provider's cached prompt.
  */
 function placeNote(place: Place): string {
-	return `On your computer, commands start in this chat's folder, ${place.folder}: kept between your turns in the chat, so clone and build here. Your home folder, ${place.home} (also $HOME), is kept across all your chats in the project: keep notes, settings and tools you want everywhere there. When the computer's disk runs short, the folders of finished chats, such as ended automation runs and chats marked resolved, are cleared, and so are the caches in your home (${BOT_CACHES.map((cache) => `~/${cache}`).join(", ")}): push anything that must outlast its chat, or keep it elsewhere in your home.`;
+	return [
+		`Commands start in this chat's folder, ${place.folder}, which persists between turns. Clone and build here. Your home folder, ${place.home} ($HOME), holds settings and tools across your chats in this project.`,
+		`Bots with access can read working files in both folders. When space runs low, Sugabots clears folders of resolved chats, including runs, and caches in your home (${BOT_CACHES.map((cache) => `~/${cache}`).join(", ")}). A reset erases the whole computer, including $HOME.`,
+		"Save reports and other finished work in Files before saying they're ready. Use a format you can save with the available tools. If you can't save a requested file, tell members what remains only on the computer and could be lost. Leave scratch files here. Push code changes only when authorized.",
+	].join(" ");
 }
 
 /** A path the bot gave, relative to the chat's folder unless it starts with `/`. */
@@ -669,7 +673,7 @@ function shareFrom(
 			Effect.map((file): Shared | Failed => ({
 				shared: file.name,
 				file: file.id,
-				note: userText`Members see it under your reply now; it needn't be described again.`,
+				note: userText`It's saved in Files and attached to your reply. You don't need to describe it again.`,
 			})),
 			Effect.catch((failure) => {
 				if (failure instanceof BlobStore.Unavailable)

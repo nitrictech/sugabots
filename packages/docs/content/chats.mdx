@@ -112,10 +112,14 @@ run's tool calls can interrupt it too.
 
 ## Working on a computer
 
-The workspace needs an enabled computer provider, and the bot needs
-**Computer** turned on under **Built-in tools** in its settings. In a project chat, the bot can
-work on the computer for project members except workspace viewers. Viewers
-can watch its desktop. See [the project's computer](/docs/projects#computer).
+The workspace needs an enabled computer provider. In direct chats, you
+choose whether the bot can use your private computer under **Built-in
+tools → Computer** in its settings. Only you can open its desktop.
+
+In a project chat, a Manager chooses which bots can use
+[the project's computer](/docs/projects#computer). Sugabots checks the
+bot's access in that project for each command. Bots can't run commands
+for legacy Viewers.
 
 ## Seeing what a bot thought
 

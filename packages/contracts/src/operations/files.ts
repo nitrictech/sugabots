@@ -277,7 +277,7 @@ export const filesContracts = {
 		},
 	}),
 	"files.write": OperationContract.make("files.write", {
-		description: `Write a file for work members will come back to, such as a plan, report, notes, slide deck or page. To create one, provide \`kind\` and \`title\`. To replace the content of an existing file as a new version, provide its \`fileId\` and \`baseVersion\`, plus baseRevision from file_read. Supply a new title to rename it. A title change answering an edit request is refused because members can only accept content suggestions. If the file cannot be read whole, tell the member and leave it as it is. Use file_edit for a small change. ${KIND_RULES}`,
+		description: `Save reports, plans, notes, slide decks and pages directly in Files. To create one, provide \`kind\` and \`title\`. To replace the content of an existing file as a new version, provide its \`fileId\` and \`baseVersion\`, plus baseRevision from file_read. Supply a new title to rename it. A title change answering an edit request is refused because members can only accept content suggestions. If the file cannot be read whole, tell the member and leave it as it is. Use file_edit for a small change. ${KIND_RULES}`,
 		input: Schema.Struct({
 			fileId: Schema.optionalKey(Schema.Union([fileId, Schema.Literal("")])),
 			baseVersion: Schema.optionalKey(baseVersion),
