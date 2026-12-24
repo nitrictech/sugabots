@@ -21,19 +21,20 @@ those runs. The workspace Owner and Admins can pause another member's
 Personal bot automations without reading their chats.
 
 Connector tools follow [Allow, Ask and Deny](/docs/tools-and-approvals#tools-from-connectors)
-in every run. Finding available connector tools needs no approval. In a Personal
-bot’s private work, a webhook or GitHub run can create, read and edit its own
-files without another prompt. If you follow up in that run, the bot needs
-approval to read or change a file from another chat. Computer commands and browser actions still ask in these runs. In routine and
-manually started runs, Personal bots still ask before computer commands,
-browser actions and workspace management changes.
+in every run. Finding available connector tools needs no approval.
+
+A Personal bot asks before running computer commands or using the browser.
+In a webhook or GitHub run, it can create, read and edit the run's own files
+without another prompt. If you follow up in that run, it needs approval to
+read or edit a file from another private chat with you.
 
 ## Project access for a private automation
 
 Allowing Fig to read Finance in a direct chat doesn't give a daily report
 the same access. Open **Automations** with Fig, select the saved automation
 and choose **Project access**. Each automation starts with **Deny** for
-every other project, even if you copied it from another automation.
+every other project, even if you copied it from another automation. A
+private automation can't manage your workspace.
 
 For example, choose **Allow** for **Read** in Finance and leave **Make
 changes** at **Deny**. The report can use Finance's work without changing
