@@ -1851,7 +1851,11 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 					.run(member, { workspace: legacy.workspace, month: "2026-10" }, { kind: "request" })
 					.pipe(Effect.provide(Usage.layer)),
 			);
-			expect(usage.systemBots).toEqual({ usd: 0.375, unknownCostRequests: 0 });
+			expect(usage.systemBots).toMatchObject({
+				usd: 0.375,
+				reportedRequests: 2,
+				unknownCostRequests: 0,
+			});
 			expect(usage.usd).toBe(0.875);
 		});
 

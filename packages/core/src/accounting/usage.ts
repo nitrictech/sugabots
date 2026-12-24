@@ -4,10 +4,13 @@ import {
 	DEFAULT_TIME_ZONE,
 	type ModelRequestTotals,
 	type ResourceUsage,
+	type TimeZone,
 	type UsageMonth,
+	type UsageTotals,
 	type WorkspaceUsage,
 } from "@sugabots/contracts";
-import { and, count, eq, gte, isNotNull, lt, ne, or, type SQL, sql } from "drizzle-orm";
+import type { TimeZoneUnknown } from "@sugabots/contracts/errors/workspace";
+import { and, count, eq, gte, inArray, isNotNull, lt, ne, or, type SQL, sql } from "drizzle-orm";
 import { Context, DateTime, Effect, Layer } from "effect";
 import { query, serviceOperations } from "../database/database.ts";
 import {
@@ -17,26 +20,22 @@ import {
 	placedChat,
 	project,
 	providerModel,
-	workspace,
 } from "../database/schema.ts";
 import { botForWorkspaceSettings, projectForWorkspaceSettings } from "../proofs/facts.ts";
 import type { CanManageWorkspace } from "../proofs/workspace-permissions.ts";
 import { processLayer, Tier } from "../tiers.ts";
+import { requireTimeZoneKnownToPostgres } from "../workspaces/membership/membership.ts";
 
 /** What a workspace's models cost, from the request ledger. */
 export interface Interface {
 	/** All recorded costs by model for the projects and bots in Workspace Settings. */
 	readonly byResource: <P, W>(canManage: CanManageWorkspace<P, W>) => Effect.Effect<ResourceUsage>;
-	/**
-	 * One month's usage in the workspace, with the month and its days in the
-	 * workspace's time zone. It shows every bot's usage, so it takes managing
-	 * the workspace; the Personal Assistants', each its own member's, only
-	 * together.
-	 */
+	/** One month in the viewer's chosen calendar, with starter bots grouped together. */
 	readonly month: <P, W>(
 		canManage: CanManageWorkspace<P, W>,
 		month: UsageMonth,
-	) => Effect.Effect<WorkspaceUsage>;
+		timeZone?: TimeZone,
+	) => Effect.Effect<WorkspaceUsage, TimeZoneUnknown>;
 }
 
 export class Service extends Context.Service<Service, Interface>()("@sugabots/core/Usage") {
@@ -48,8 +47,8 @@ export const make = Effect.gen(function* () {
 	return Service.of({
 		byResource: (canManage) =>
 			operation("byResource", loadByResource(canManage.inWorkspace.workspace.value)),
-		month: (canManage, month) =>
-			operation("month", loadMonth(canManage.inWorkspace.workspace.value, month)),
+		month: (canManage, month, timeZone = DEFAULT_TIME_ZONE) =>
+			operation("month", loadMonth(canManage.inWorkspace.workspace.value, month, timeZone)),
 	});
 });
 
@@ -76,14 +75,41 @@ const countedRequests = (workspaceId: string) =>
 		);
 	});
 
+const countRequests = (condition: SQL) =>
+	sql<number>`count(*) filter (where ${condition})`.mapWith(Number);
+
 const usageColumns = {
 	usd: sql<number>`coalesce(sum(${modelRequest.costUsd}), 0)`.mapWith(Number),
-	// A failed request answered nothing, which providers don't charge for.
-	// Any other request without a price might have cost something.
-	unknownCostRequests:
-		sql<number>`count(*) filter (where ${modelRequest.costUsd} is null and ${modelRequest.outcome} <> 'failed')`.mapWith(
-			Number,
-		),
+	unknownCostRequests: countRequests(
+		sql`${modelRequest.costUsd} is null and ${modelRequest.outcome} <> 'failed'`,
+	),
+};
+
+const reported = eq(modelRequest.costSource, "provider-reported");
+const covered = inArray(modelRequest.costSource, ["local", "subscription"]);
+// Every other non-null source is the version of the rates used for an estimate.
+const estimated = sql`not (${reported} or ${covered})`;
+const costWhere = (condition: SQL) =>
+	sql<number>`coalesce(sum(${modelRequest.costUsd}) filter (where ${condition}), 0)`.mapWith(
+		Number,
+	);
+
+const reportColumns = {
+	...usageColumns,
+	reportedRequests: countRequests(reported),
+	estimatedRequests: countRequests(estimated),
+	// A failed request answered nothing, so there's no separate cost.
+	coveredRequests: countRequests(
+		sql`${covered} or (${modelRequest.costUsd} is null and ${modelRequest.outcome} = 'failed')`,
+	),
+};
+
+const noRequests: UsageTotals = {
+	usd: 0,
+	reportedRequests: 0,
+	estimatedRequests: 0,
+	coveredRequests: 0,
+	unknownCostRequests: 0,
 };
 
 /** A deleted chat leaves its costs in the ledger, but no longer identifies its project. */
@@ -124,41 +150,49 @@ function totalsById(rows: { id: string; totals: ModelRequestTotals }[]) {
 	return result;
 }
 
-const loadMonth = Effect.fn("Usage.loadMonth")(function* (workspaceId: string, month: UsageMonth) {
-	const [place] = yield* query((db) =>
-		db
-			.select({ timeZone: workspace.timeZone })
-			.from(workspace)
-			.where(eq(workspace.id, workspaceId)),
-	);
-	const timeZone = place?.timeZone ?? DEFAULT_TIME_ZONE;
-	const firstDay = `${month}-01`;
+const loadMonth = Effect.fn("Usage.loadMonth")(function* (
+	workspaceId: string,
+	month: UsageMonth,
+	timeZone: TimeZone,
+) {
+	yield* requireTimeZoneKnownToPostgres(timeZone);
+	const firstDay = sql`${`${month}-01`}::timestamp`;
+	const localStart = sql`${modelRequest.startedAt} at time zone ${timeZone}`;
+	// Keep the index scan within a day of the month. Test the local date itself
+	// because converting midnight to an instant can skip its first occurrence.
 	const inMonth = and(
 		yield* countedRequests(workspaceId),
-		gte(modelRequest.startedAt, sql`(${firstDay}::timestamp at time zone ${timeZone})`),
-		lt(
-			modelRequest.startedAt,
-			sql`((${firstDay}::date + interval '1 month')::timestamp at time zone ${timeZone})`,
-		),
+		gte(modelRequest.startedAt, sql`(${firstDay} - interval '1 day') at time zone 'UTC'`),
+		lt(modelRequest.startedAt, sql`(${firstDay} + interval '1 month 1 day') at time zone 'UTC'`),
+		sql`date_trunc('month', ${localStart}) = ${firstDay}`,
 	);
 	const byBots = eq(modelRequest.purpose, "bot-turn");
 	const bySystemBots = ne(modelRequest.purpose, "bot-turn");
 	const byPersonalAssistants = eq(modelRequest.byPersonalAssistant, true);
 	const usageWhere = (where: SQL | undefined) =>
-		query((db) => db.select(usageColumns).from(modelRequest).where(where)).pipe(
-			Effect.map(([row]) => row ?? { usd: 0, unknownCostRequests: 0 }),
+		query((db) => db.select(reportColumns).from(modelRequest).where(where)).pipe(
+			Effect.map(([row]) => row ?? noRequests),
 		);
 
 	// One query at a time: inside a transaction the executor is one connection,
 	// which runs them one after another anyway.
-	const total = yield* usageWhere(inMonth);
+	const [total] = yield* query((db) =>
+		db
+			.select({
+				...reportColumns,
+				reportedUsd: costWhere(reported),
+				estimatedUsd: costWhere(estimated),
+			})
+			.from(modelRequest)
+			.where(inMonth),
+	);
 	const systemBots = yield* usageWhere(and(inMonth, bySystemBots));
 	const personalAssistants = yield* usageWhere(and(inMonth, byBots, byPersonalAssistants));
 	const dayRows = yield* query((db) =>
 		db
 			.select({
-				date: sql<string>`to_char(${modelRequest.startedAt} at time zone ${timeZone}, 'YYYY-MM-DD')`,
-				usd: usageColumns.usd,
+				date: sql<string>`to_char(${localStart}, 'YYYY-MM-DD')`,
+				...reportColumns,
 			})
 			.from(modelRequest)
 			.where(inMonth)
@@ -174,7 +208,7 @@ const loadMonth = Effect.fn("Usage.loadMonth")(function* (workspaceId: string, m
 				color: bot.color,
 				eyes: bot.eyes,
 				shape: bot.shape,
-				...usageColumns,
+				...reportColumns,
 			})
 			.from(modelRequest)
 			.leftJoin(bot, eq(bot.id, modelRequest.botId))
@@ -195,7 +229,7 @@ const loadMonth = Effect.fn("Usage.loadMonth")(function* (workspaceId: string, m
 				displayName: providerModel.displayName,
 				providerName: modelProvider.name,
 				builtIn: modelRequest.builtIn,
-				...usageColumns,
+				...reportColumns,
 			})
 			.from(modelRequest)
 			.leftJoin(modelProvider, eq(modelProvider.id, modelRequest.providerId))
@@ -215,12 +249,12 @@ const loadMonth = Effect.fn("Usage.loadMonth")(function* (workspaceId: string, m
 				providerModel.displayName,
 			),
 	);
-	const costByDay = new Map(dayRows.map((row) => [row.date, row.usd]));
+	const byDay = new Map(dayRows.map((row) => [row.date, row]));
 	return {
 		month,
 		timeZone,
-		...total,
-		days: datesIn(month).map((date) => ({ date, usd: costByDay.get(date) ?? 0 })),
+		...(total ?? { ...noRequests, reportedUsd: 0, estimatedUsd: 0 }),
+		days: datesIn(month).map((date) => byDay.get(date) ?? { date, ...noRequests }),
 		bots: mostExpensiveFirst(bots),
 		models: mostExpensiveFirst(models),
 		systemBots,

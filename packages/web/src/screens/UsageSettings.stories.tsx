@@ -1,85 +1,43 @@
-import type { UsageMonth, WorkspaceUsage } from "@sugabots/contracts";
+import type { UsageTotals, WorkspaceUsage } from "@sugabots/contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { HttpResponse, http } from "msw";
 import { type ReactNode, useEffect, useState } from "react";
-import { expect, waitFor } from "storybook/test";
+import { expect, screen, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
 import { Surface } from "@/ui/primitives/surface.tsx";
 import { UsageSettings } from "./UsageSettings.tsx";
 
-const workspace = {
-	id: "0199a3a0-0000-7000-8000-000000000001",
-	name: "Suga Workspace",
-	slug: "suga",
-	timeZone: "UTC",
-	setUpAt: "2026-09-01T00:00:00.000Z",
-	createdAt: "2026-09-01T00:00:00.000Z",
-};
+const workspaceId = "0199a3a0-0000-7000-8000-000000000001";
+const usageUrl = `${import.meta.env.VITE_API_URL}/workspaces/${workspaceId}/usage`;
 
-const usageUrl = `${import.meta.env.VITE_API_URL}/workspaces/${workspace.id}/usage`;
-
-/** The design's day-by-day shape, in dollars, for the days of September so far. */
-const SEPTEMBER_DAYS = [
-	1.9, 3.1, 2.6, 3.8, 3.5, 0.9, 0.6, 3.2, 4.4, 4.7, 4.1, 3.6, 1.0, 0.8, 3.7, 5.1, 5.6, 4.6, 4.9,
-	1.4, 1.0, 4.3, 5.4, 6.0, 4.9,
-];
-
-const days = (month: UsageMonth, spent: readonly number[], length: number) =>
-	Array.from({ length }, (_, index) => ({
-		date: `${month}-${String(index + 1).padStart(2, "0")}`,
-		usd: spent[index] ?? 0,
-	}));
-
-const september: WorkspaceUsage = {
-	month: "2026-09",
-	timeZone: "UTC",
-	usd: 94.2,
+const none: UsageTotals = {
+	usd: 0,
+	reportedRequests: 0,
+	estimatedRequests: 0,
+	coveredRequests: 0,
 	unknownCostRequests: 0,
-	days: days("2026-09", SEPTEMBER_DAYS, 30),
-	bots: [
-		bot("Growth Desk", "green", "pill", 30.14),
-		bot("Linear Handler", "orange", "square", 16.01),
-		bot("Chief", "purple", "arc", 13.19),
-		bot("Account Manager", "sky", "dot", 10.36),
-		bot("Lead Researcher", "ice", "wink", 7.54),
-		bot("On-call", "rose", "dot", 4.71),
-		bot("Inbox Manager", "yellow", "pill", 3.77),
-		bot("Scheduler", "teal", "square", 2.83),
-	],
-	models: [
-		model("claude-sonnet-4-5", "Claude Sonnet", "Anthropic", "anthropic", 47.1),
-		// The bots' $16.01 and the system bots' $5.65, together.
-		model("claude-haiku-4-5", "Claude Haiku", "Anthropic", "anthropic", 21.66),
-		model("gpt-5", "GPT-5", "OpenAI", "openai", 18.84),
-		model("deepseek/deepseek-v3", "DeepSeek V3", "OpenRouter", "openrouter", 6.59),
-		model(
-			"anthropic/claude-haiku-4.5",
-			"Anthropic: Claude Haiku 4.5",
-			"OpenRouter",
-			"openrouter",
-			0.004,
-		),
-		model("qwen3.5:4b", "Qwen 3.5 4B", "Ollama", "ollama", 0),
-	],
-	systemBots: { usd: 5.65, unknownCostRequests: 0 },
-	personalAssistants: { usd: 0, unknownCostRequests: 0 },
 };
+const estimated = (usd: number, estimatedRequests = 1) => ({ ...none, usd, estimatedRequests });
+const reported = (usd: number) => ({ ...none, usd, reportedRequests: 1 });
+const covered = { ...none, coveredRequests: 1 };
+const unknown = { ...none, unknownCostRequests: 3 };
+
+function days(month: string, totals: UsageTotals[]) {
+	const last = new Date(`${month}-01T00:00:00Z`);
+	last.setUTCMonth(last.getUTCMonth() + 1, 0);
+	return Array.from({ length: last.getUTCDate() }, (_, index) => ({
+		date: `${month}-${String(index + 1).padStart(2, "0")}`,
+		...(totals[index] ?? none),
+	}));
+}
 
 function bot(
 	name: string,
 	color: WorkspaceUsage["bots"][number]["color"],
 	eyes: WorkspaceUsage["bots"][number]["eyes"],
-	usd: number,
+	totals: UsageTotals,
 ) {
-	return {
-		botId: `bot-${name}`,
-		name,
-		color,
-		eyes,
-		shape: "circle" as const,
-		usd,
-		unknownCostRequests: 0,
-	};
+	return { botId: `bot-${name}`, name, color, eyes, shape: "circle" as const, ...totals };
 }
 
 function model(
@@ -87,44 +45,85 @@ function model(
 	displayName: string,
 	providerName: string,
 	builtIn: WorkspaceUsage["models"][number]["builtIn"],
-	usd: number,
+	totals: UsageTotals,
 ) {
+	return { model: id, displayName, providerName, builtIn, ...totals };
+}
+
+const september: WorkspaceUsage = {
+	month: "2026-09",
+	timeZone: "UTC",
+	usd: 94.204,
+	reportedUsd: 6.004,
+	estimatedUsd: 88.2,
+	reportedRequests: 2,
+	estimatedRequests: 24,
+	coveredRequests: 1,
+	unknownCostRequests: 0,
+	days: days("2026-09", [
+		...[
+			3.9, 5.1, 4.6, 5.8, 4.6, 0.9, 0.6, 3.2, 4.4, 4.7, 4.1, 3.6, 1.0, 0.8, 3.7, 5.1, 5.6, 4.6, 4.9,
+			1.4, 1.0, 4.3, 5.4,
+		].map((usd) => estimated(usd)),
+		{ ...reported(6.004), reportedRequests: 2 },
+		{ ...estimated(4.9), coveredRequests: 1 },
+	]),
+	bots: [
+		bot("Growth Desk", "green", "pill", { ...estimated(30.144, 9), reportedRequests: 2 }),
+		bot("Linear Handler", "orange", "square", estimated(16.01, 5)),
+		bot("Chief", "purple", "arc", estimated(13.19, 3)),
+		bot("Account Manager", "sky", "dot", estimated(10.36, 2)),
+		bot("Lead Researcher", "ice", "wink", estimated(7.54)),
+		bot("On-call", "rose", "dot", estimated(4.71)),
+		bot("Inbox Manager", "yellow", "pill", estimated(3.77)),
+		bot("Scheduler", "teal", "square", estimated(2.83)),
+	],
+	models: [
+		model("claude-sonnet-4-5", "Claude Sonnet", "Anthropic", "anthropic", estimated(47.7, 10)),
+		model("claude-haiku-4-5", "Claude Haiku", "Anthropic", "anthropic", estimated(21.66, 7)),
+		model("gpt-5", "GPT-5", "OpenAI", "openai", estimated(18.84, 7)),
+		model("deepseek/deepseek-v3", "DeepSeek V3", "OpenRouter", "openrouter", reported(6)),
+		model(
+			"anthropic/claude-haiku-4.5",
+			"Anthropic: Claude Haiku 4.5",
+			"OpenRouter",
+			"openrouter",
+			reported(0.004),
+		),
+		model("qwen3.5:4b", "Qwen 3.5 4B", "Ollama", "ollama", covered),
+	],
+	systemBots: estimated(5.65),
+	personalAssistants: covered,
+};
+
+function usageMonth(month: string, usage?: UsageTotals, name = "Growth Desk"): WorkspaceUsage {
+	const totals = usage ?? none;
 	return {
-		model: id,
-		displayName,
-		providerName,
-		builtIn,
-		usd,
-		unknownCostRequests: 0,
+		...totals,
+		month,
+		timeZone: "UTC",
+		reportedUsd: totals.reportedRequests ? totals.usd : 0,
+		estimatedUsd: totals.estimatedRequests ? totals.usd : 0,
+		days: days(month, [totals]),
+		bots: usage ? [bot(name, "green", "pill", totals)] : [],
+		models: usage ? [model("small", "Small", "Custom", null, totals)] : [],
+		systemBots: none,
+		personalAssistants: none,
 	};
 }
 
-const august: WorkspaceUsage = {
-	...september,
-	month: "2026-08",
-	usd: 61.3,
-	days: days("2026-08", SEPTEMBER_DAYS.toReversed(), 31),
-};
+const august = usageMonth("2026-08", estimated(61.3, 15));
 
-/** Answers with `months` by the month asked for, and with nothing spent for any other. */
 const answering = (...months: WorkspaceUsage[]) =>
 	http.get(usageUrl, ({ request }) => {
-		const asked = new URL(request.url).searchParams.get("month") ?? "";
-		const found = months.find((usage) => usage.month === asked);
-		return HttpResponse.json(found ?? noUsage(asked));
+		const params = new URL(request.url).searchParams;
+		const month = params.get("month") ?? "";
+		const found = months.find((usage) => usage.month === month);
+		return HttpResponse.json({
+			...(found ?? usageMonth(month)),
+			timeZone: params.get("timeZone"),
+		});
 	});
-
-const noUsage = (month: string): WorkspaceUsage => ({
-	month,
-	timeZone: "UTC",
-	usd: 0,
-	unknownCostRequests: 0,
-	days: days(month, [], 30),
-	bots: [],
-	models: [],
-	systemBots: { usd: 0, unknownCostRequests: 0 },
-	personalAssistants: { usd: 0, unknownCostRequests: 0 },
-});
 
 function QueryPreview({ children }: { children: ReactNode }) {
 	const [queryClient] = useState(
@@ -138,13 +137,10 @@ function QueryPreview({ children }: { children: ReactNode }) {
 	);
 }
 
-/** Late on the 25th of September, so the last five days are still to come. */
-const NOW = new Date("2026-09-25T20:00:00Z");
-
 const meta = preview.meta({
 	title: "Views/UsageSettings",
 	component: UsageSettings,
-	args: { now: NOW },
+	args: { workspaceId, now: new Date("2026-09-27T12:00:00Z") },
 	parameters: {
 		layout: "fullscreen",
 		// Inline docs examples share MSW handlers; separate frames keep their responses independent.
@@ -158,38 +154,27 @@ const meta = preview.meta({
 		),
 	],
 	beforeEach({ msw }) {
-		msw.use(
-			http.get(`${import.meta.env.VITE_API_URL}/workspaces`, () => HttpResponse.json([workspace])),
-			answering(september, august),
-		);
+		msw.use(answering(september, august));
 	},
 });
 
-/**
- * The design's month: the total, a bar for each day so far, and the month by
- * bot, with the system bots last. The month still going can't be stepped past.
- */
+/** The viewer's local calendar and the two sources of the month's dollar total. */
 export const ByBot = meta.story({
 	play: async ({ canvas }) => {
 		await expect(await canvas.findByText("$94.20")).toBeInTheDocument();
-		await expect(canvas.getByText("Growth Desk")).toBeInTheDocument();
-		await expect(canvas.getByText("System bots")).toBeInTheDocument();
+		await expect(canvas.getByText(Intl.DateTimeFormat().resolvedOptions().timeZone)).toBeVisible();
+		await expect(canvas.getByText("Reported $6.00 for 2 requests")).toBeVisible();
+		await expect(canvas.getByText("Estimated $88.20 for 24 requests")).toBeVisible();
+		await expect(canvas.getByText("Starter bots")).toBeVisible();
+		await expect(canvas.getByText("System bots")).toBeVisible();
 		await expect(canvas.getByRole("button", { name: "Next month" })).toBeDisabled();
-		await expect(
-			canvas.getByText(
-				"Estimated from each provider's published prices. Your provider bills you directly.",
-			),
-		).toBeInTheDocument();
 	},
 });
 
-/**
- * Each day so far shows what it cost, on hover and on a tap. Days still to come
- * have nothing to show.
- */
+/** An elapsed day has a cost on hover or tap. Future days have no reading. */
 export const DayCosts = meta.story({
 	play: async ({ canvas, userEvent }) => {
-		const chart = await canvas.findByRole("img", { name: /Daily spending/ });
+		const chart = await canvas.findByRole("img", { name: /Daily costs/ });
 		const { left, top, width, height } = chart.getBoundingClientRect();
 		const atDay = (day: number) => ({
 			target: chart,
@@ -200,24 +185,21 @@ export const DayCosts = meta.story({
 		});
 		await userEvent.pointer(atDay(10));
 		await waitFor(() => expect(canvas.getByRole("status")).toHaveTextContent("10 Sep $4.70"));
-		await userEvent.pointer(atDay(26));
+		await userEvent.pointer(atDay(29));
 		await waitFor(() => expect(canvas.queryByRole("status")).not.toBeInTheDocument());
 		await userEvent.pointer({ ...atDay(16), keys: "[TouchA]" });
 		await waitFor(() => expect(canvas.getByRole("status")).toHaveTextContent("16 Sep $5.10"));
 	},
 });
 
-/**
- * By model, one line for each model through each provider, whoever asked it:
- * the same model through a gateway is a line of its own, and a local model
- * costs nothing.
- */
+/** Local requests are covered. A reported fraction of a cent is still a known cost. */
 export const ByModel = meta.story({
 	play: async ({ canvas, userEvent }) => {
 		await userEvent.click(await canvas.findByRole("tab", { name: "Model" }));
-		await expect(canvas.getByText("Claude Sonnet")).toBeInTheDocument();
 		await expect(canvas.getByText("Qwen 3.5 4B")).toBeInTheDocument();
-		await expect(canvas.getByText("$0.00")).toBeInTheDocument();
+		await expect(
+			within(canvas.getByRole("tabpanel", { name: "Model" })).getByText("Covered"),
+		).toBeVisible();
 		await expect(canvas.getByText("$21.66")).toBeInTheDocument();
 		await expect(canvas.getByText("Anthropic: Claude Haiku 4.5")).toBeInTheDocument();
 		await expect(canvas.getByText("<$0.01")).toBeInTheDocument();
@@ -228,14 +210,10 @@ export const ByModel = meta.story({
 export const LongName = meta.story({
 	globals: { viewport: { value: "iphone5", isRotated: false } },
 	beforeEach({ msw }) {
-		const usd = 12564.19;
 		msw.use(
-			answering({
-				...noUsage("2026-09"),
-				usd,
-				days: days("2026-09", [usd], 30),
-				bots: [bot("NorthAmericaProductionWorkspaceAssistant", "green", "pill", usd)],
-			}),
+			answering(
+				usageMonth("2026-09", reported(12564.19), "NorthAmericaProductionWorkspaceAssistant"),
+			),
 		);
 	},
 	play: async ({ canvas, canvasElement }) => {
@@ -246,94 +224,103 @@ export const LongName = meta.story({
 	},
 });
 
-/** Stepping back a month reads that month instead, and it can be stepped forward again. */
 export const EarlierMonth = meta.story({
 	play: async ({ canvas, userEvent }) => {
 		await userEvent.click(await canvas.findByRole("button", { name: "Previous month" }));
-		await expect(await canvas.findByText("$61.30")).toBeInTheDocument();
-		await expect(canvas.getByText("Aug 2026")).toBeInTheDocument();
+		await expect(await canvas.findByText("Aug 2026")).toBeVisible();
+		await expect(await canvas.findByText("Estimated $61.30 for 15 requests")).toBeVisible();
 		await expect(canvas.getByRole("button", { name: "Next month" })).toBeEnabled();
 	},
 });
 
-/**
- * Some requests couldn't be priced, such as one to a model with no published
- * price. They are counted beneath the breakdown. A bot whose requests all
- * have an unknown cost is marked "Not priced".
- */
+/** An unknown cost is counted even on a day with no amount to chart. */
 export const SomeUnknownCost = meta.story({
 	beforeEach({ msw }) {
 		msw.use(
 			answering({
 				...september,
 				unknownCostRequests: 3,
-				bots: [
-					...september.bots,
-					{ ...bot("Custom Provider", "teal", "wink", 0), unknownCostRequests: 3 },
-				],
+				days: september.days.map((day) =>
+					day.date === "2026-09-26" ? { ...day, ...unknown } : day,
+				),
+				bots: [...september.bots, bot("Support", "teal", "wink", unknown)],
+				models: [...september.models, model("small", "Small", "Custom", null, unknown)],
 			}),
 		);
 	},
-	play: async ({ canvas }) => {
+	play: async ({ canvas, userEvent }) => {
 		await expect(
-			await canvas.findByText(
-				"Estimated from each provider's published prices. 3 requests have an unknown cost and aren't included. Your provider bills you directly.",
-			),
-		).toBeInTheDocument();
-		await expect(canvas.getByText("Not priced")).toBeInTheDocument();
+			await canvas.findByText("This total excludes 3 requests with unknown costs."),
+		).toBeVisible();
+		await expect(canvas.getByText("Unknown")).toBeVisible();
+		await userEvent.click(canvas.getByRole("tab", { name: "Day" }));
+		const byDay = within(canvas.getByRole("tabpanel", { name: "Day" }));
+		await expect(byDay.getByText("26 Sep")).toBeVisible();
+		await expect(byDay.getByText("3 unknown")).toBeVisible();
+		await expect(canvas.queryByText("$0.00")).not.toBeInTheDocument();
 	},
 });
 
-/** A month nothing was spent in says so, rather than showing an empty list. */
+/** No dollar amount is shown when the only request has an unknown cost. */
+export const UnknownCost = meta.story({
+	beforeEach({ msw }) {
+		msw.use(answering(usageMonth("2026-09", { ...none, unknownCostRequests: 1 })));
+	},
+	play: async ({ canvas }) => {
+		await expect(
+			await canvas.findByText("This total excludes 1 request with an unknown cost."),
+		).toBeVisible();
+		await expect(canvas.queryByText("$0.00")).not.toBeInTheDocument();
+	},
+});
+
 export const NoUsage = meta.story({
 	beforeEach({ msw }) {
 		msw.use(answering());
 	},
 	play: async ({ canvas }) => {
-		await expect(
-			await canvas.findByText("Nothing was spent in September 2026."),
-		).toBeInTheDocument();
-		await expect(canvas.getByText("$0.00")).toBeInTheDocument();
+		await expect(await canvas.findByText("No model requests in September 2026.")).toBeVisible();
+		await expect(canvas.getByText("$0.00")).toBeVisible();
 	},
 });
 
-/**
- * The month is the workspace's, not the viewer's: late on the 30th of
- * September in UTC is already October in a Sydney workspace.
- */
-export const InWorkspaceTimeZone = meta.story({
+/** At the same instant, the current month is September in New York and October in Sydney. */
+export const ReportTimeZone = meta.story({
 	args: { now: new Date("2026-09-30T20:00:00Z") },
 	beforeEach({ msw }) {
 		msw.use(
-			http.get(`${import.meta.env.VITE_API_URL}/workspaces`, () =>
-				HttpResponse.json([{ ...workspace, timeZone: "Australia/Sydney" }]),
-			),
-			answering(),
+			http.get(usageUrl, ({ request }) => {
+				const params = new URL(request.url).searchParams;
+				const timeZone = params.get("timeZone");
+				const month = params.get("month") ?? "";
+				const usage =
+					timeZone === "America/New_York" && month === "2026-09" ? september : usageMonth(month);
+				return HttpResponse.json({ ...usage, timeZone });
+			}),
 		);
 	},
-	play: async ({ canvas }) => {
-		await expect(await canvas.findByText("Nothing was spent in October 2026.")).toBeInTheDocument();
+	play: async ({ canvas, userEvent }) => {
+		const choose = async (query: string, zone: string) => {
+			await userEvent.click(
+				await canvas.findByRole("combobox", { name: /Change report time zone/ }),
+			);
+			await userEvent.type(
+				await screen.findByRole("combobox", { name: "Search time zones" }),
+				query,
+			);
+			await userEvent.click(await screen.findByRole("option", { name: zone }));
+		};
+		await choose("new york", "America/New_York");
+		await expect(await canvas.findByText("$94.20")).toBeVisible();
+		await choose("sydney", "Australia/Sydney");
+		await expect(await canvas.findByText("No model requests in October 2026.")).toBeVisible();
+		await userEvent.click(canvas.getByRole("button", { name: "Previous month" }));
+		await expect(await canvas.findByText("No model requests in September 2026.")).toBeVisible();
+		await expect(canvas.getByText("Australia/Sydney")).toBeVisible();
 	},
 });
 
-/**
- * A workspace in a time zone this browser doesn't have still shows its
- * usage: this month and today are taken in UTC instead.
- */
-export const TimeZoneUnknownToBrowser = meta.story({
-	beforeEach({ msw }) {
-		msw.use(
-			http.get(`${import.meta.env.VITE_API_URL}/workspaces`, () =>
-				HttpResponse.json([{ ...workspace, timeZone: "Mars/Olympus" }]),
-			),
-		);
-	},
-	play: async ({ canvas }) => {
-		await expect(await canvas.findByText("$94.20")).toBeInTheDocument();
-	},
-});
-
-/** The API can't be reached: the page says why, and shows no numbers. */
+/** The time zone and month remain available when a report can't be loaded. */
 export const Unavailable = meta.story({
 	beforeEach({ msw }) {
 		msw.use(

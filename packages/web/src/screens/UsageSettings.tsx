@@ -4,8 +4,11 @@ import {
 	type BotColor,
 	type BotEyes,
 	type BotShape,
+	DEFAULT_TIME_ZONE,
 	providerBuiltIn,
+	type TimeZone,
 	type UsageMonth,
+	type UsageTotals,
 	type WorkspaceUsage,
 } from "@sugabots/contracts";
 import { type ReactNode, Suspense, useState } from "react";
@@ -14,24 +17,32 @@ import { modelName } from "@/lib/model-providers.ts";
 import { formatCount } from "@/lib/name-list.ts";
 import { projectPalettes } from "@/lib/project-looks.ts";
 import { PROVIDER_HUES } from "@/lib/provider-hues.ts";
+import { timeZoneNames } from "@/lib/time-zones.ts";
 import {
 	dateIn,
 	dayLabel,
 	formatUsd,
 	longMonthLabel,
-	monthIn,
 	monthLabel,
 	shiftMonth,
-	timeZoneOrUtc,
 	useWorkspaceUsage,
 } from "@/lib/usage.ts";
-import { useWorkspace } from "@/lib/workspace.ts";
+import { browserTimeZone } from "@/lib/workspace.ts";
 import { lazyNamed } from "@/routes/lazy-screen.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { SettingsGroup, SettingsPage } from "@/ui/patterns/settings-page.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { Avatar, AvatarFallback } from "@/ui/primitives/avatar.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
+import {
+	Combobox,
+	ComboboxContent,
+	ComboboxEmpty,
+	ComboboxInput,
+	ComboboxItem,
+	ComboboxList,
+	ComboboxTrigger,
+} from "@/ui/primitives/combobox.tsx";
 import { ComparisonBar } from "@/ui/primitives/comparison-bar.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { initialOf } from "@/ui/primitives/initial.ts";
@@ -45,64 +56,103 @@ import { ProviderTile } from "./ProviderSettings.tsx";
 
 const BarChart = lazyNamed(() => import("@/ui/primitives/bar-chart.tsx"), "BarChart");
 
-/**
- * What the workspace's models cost, a month at a time: the total and each
- * day's cost, then the month broken down by bot or by model. Amounts
- * are estimates from each provider's published prices; a request that could
- * not be priced is counted, not guessed at.
- */
+/** A monthly report of model requests and costs in the viewer's chosen time zone. */
 export function UsageSettings({
+	workspaceId,
 	now = new Date(),
 }: {
-	/** What decides this month and today, in the workspace's time zone. */
+	workspaceId: string;
+	/** The instant used to find today and the latest month in the report's calendar. */
 	now?: Date;
 }) {
-	const workspaceTimeZone = useWorkspace().workspace?.timeZone;
-	const timeZone = workspaceTimeZone && timeZoneOrUtc(workspaceTimeZone);
-	const thisMonth = timeZone && monthIn(now, timeZone);
-	// Unset until a month is stepped to, so this month follows the workspace once it has loaded.
-	const [steppedTo, setMonth] = useState<UsageMonth>();
-	const month = steppedTo ?? thisMonth;
-	const usage = useWorkspaceUsage(month);
-
-	const stepper = month && thisMonth && (
-		<MonthStepper month={month} latest={thisMonth} onChange={setMonth} />
-	);
+	const [timeZone, setTimeZone] = useState(() => browserTimeZone() ?? DEFAULT_TIME_ZONE);
+	const today = dateIn(now, timeZone);
+	const thisMonth = today.slice(0, 7);
+	// Follow the current month across zone changes unless an earlier month was selected.
+	const [earlierMonth, setEarlierMonth] = useState<UsageMonth>();
+	const month = earlierMonth ?? thisMonth;
+	const usage = useWorkspaceUsage(workspaceId, month, timeZone);
 
 	return (
-		<SettingsPage title="Usage" description="Estimated model costs for this workspace.">
+		<SettingsPage
+			title="Usage"
+			description="Model costs in US dollars. Changing the time zone affects only this report."
+		>
+			<Row gap={2} wrap>
+				<ReportTimeZone timeZone={timeZone} onChange={setTimeZone} />
+				<MonthStepper
+					month={month}
+					latest={thisMonth}
+					onChange={(next) => setEarlierMonth(next === thisMonth ? undefined : next)}
+				/>
+			</Row>
 			{usage.error ? (
-				<Stack gap={4}>
-					<Row justify="end">{stepper}</Row>
-					<Alert variant="destructive">
-						<Row gap={3} wrap>
-							<Text className="min-w-field flex-1 wrap-anywhere">
-								{failureMessage(usage.error)}
-							</Text>
-							<Button
-								variant="outline"
-								disabled={usage.isFetching}
-								onClick={() => void usage.refetch()}
-							>
-								Try again
-							</Button>
-						</Row>
-					</Alert>
-				</Stack>
-			) : usage.data && timeZone ? (
+				<Alert variant="destructive">
+					<Row gap={3} wrap>
+						<Text className="min-w-field flex-1 wrap-anywhere">{failureMessage(usage.error)}</Text>
+						<Button
+							variant="outline"
+							disabled={usage.isFetching}
+							onClick={() => void usage.refetch()}
+						>
+							Try again
+						</Button>
+					</Row>
+				</Alert>
+			) : usage.data ? (
 				<>
-					<UsageSummary
-						usage={usage.data}
-						today={dateIn(now, timeZone)}
-						stale={usage.isPlaceholderData}
-						stepper={stepper}
-					/>
+					<UsageSummary usage={usage.data} today={today} stale={usage.isPlaceholderData} />
 					<Breakdown usage={usage.data} stale={usage.isPlaceholderData} />
 				</>
 			) : (
 				<Skeleton aria-hidden className="h-56" />
 			)}
 		</SettingsPage>
+	);
+}
+
+/** Keep the device's zone first, including when the browser reports an alias. */
+function ReportTimeZone({
+	timeZone,
+	onChange,
+}: {
+	timeZone: TimeZone;
+	onChange: (zone: TimeZone) => void;
+}) {
+	const [zones] = useState(() => [...new Set([timeZone, ...timeZoneNames()])]);
+	return (
+		<Combobox
+			items={zones}
+			value={timeZone}
+			filter={(zone, query) =>
+				zone.toLowerCase().includes(query.trim().toLowerCase().replaceAll(" ", "_"))
+			}
+			onValueChange={(zone: TimeZone | null, { reason }) => {
+				if (zone && reason === "item-press") onChange(zone);
+			}}
+		>
+			<ComboboxTrigger
+				aria-label={`Change report time zone, ${timeZone}`}
+				render={<Button variant="outline" className="max-w-full" />}
+			>
+				<Text className="truncate">{timeZone}</Text>
+			</ComboboxTrigger>
+			<ComboboxContent className="min-w-64">
+				<ComboboxInput
+					showTrigger={false}
+					placeholder="Search time zones"
+					aria-label="Search time zones"
+				/>
+				<ComboboxEmpty>No matching time zones</ComboboxEmpty>
+				<ComboboxList>
+					{(zone: TimeZone) => (
+						<ComboboxItem key={zone} value={zone}>
+							<Text className="wrap-anywhere">{zone}</Text>
+						</ComboboxItem>
+					)}
+				</ComboboxList>
+			</ComboboxContent>
+		</Combobox>
 	);
 }
 
@@ -140,19 +190,39 @@ function MonthStepper({
 	);
 }
 
-/** The month's total beside the way to another month, and a bar for each of its days. */
+function requestCount(totals: UsageTotals) {
+	return (
+		totals.reportedRequests +
+		totals.estimatedRequests +
+		totals.coveredRequests +
+		totals.unknownCostRequests
+	);
+}
+
+function costLabel(totals: UsageTotals) {
+	if (!totals.reportedRequests && !totals.estimatedRequests) {
+		if (totals.unknownCostRequests) return "Unknown";
+		if (totals.coveredRequests) return "Covered";
+	}
+	return formatUsd(totals.usd);
+}
+
+function requestLabel(count: number) {
+	return formatCount(count, "request", "requests");
+}
+
+/** Known amounts by source, with exclusions next to the total. */
 function UsageSummary({
 	usage,
 	today,
 	stale,
-	stepper,
 }: {
 	usage: WorkspaceUsage;
 	today: string;
 	/** Whether this is the month before the one stepped to, shown while that one loads. */
 	stale: boolean;
-	stepper: ReactNode;
 }) {
+	const unknown = usage.unknownCostRequests;
 	const first = usage.days[0];
 	const last = usage.days.at(-1);
 	const busiest = usage.days.reduce(
@@ -168,12 +238,43 @@ function UsageSummary({
 			aria-busy={stale}
 			className="-mt-2 flex flex-col gap-5"
 		>
-			<Row gap={1} wrap>
-				<Text as="p" size="3xl" weight="semibold" leading="auto" className="min-w-0 wrap-anywhere">
-					{formatUsd(usage.usd)}
-				</Text>
-				{stepper}
-			</Row>
+			<Stack gap={1.5}>
+				<Row align="baseline" gap={2} wrap>
+					<Text
+						as="p"
+						size="3xl"
+						weight="semibold"
+						leading="auto"
+						className="min-w-0 wrap-anywhere"
+					>
+						{costLabel(usage)}
+					</Text>
+					<Text size="sm" tone="muted">
+						{requestLabel(requestCount(usage))}
+					</Text>
+				</Row>
+				{unknown > 0 && (
+					<Text as="p" size="sm" tone="warning">
+						This total excludes {requestLabel(unknown)} with{" "}
+						{unknown === 1 ? "an unknown cost" : "unknown costs"}.
+					</Text>
+				)}
+				<Row wrap className="gap-x-4 gap-y-1">
+					{usage.reportedRequests > 0 && (
+						<Text size="xs">
+							Reported {formatUsd(usage.reportedUsd)} for {requestLabel(usage.reportedRequests)}
+						</Text>
+					)}
+					{usage.estimatedRequests > 0 && (
+						<Text size="xs">
+							Estimated {formatUsd(usage.estimatedUsd)} for {requestLabel(usage.estimatedRequests)}
+						</Text>
+					)}
+					{usage.coveredRequests > 0 && (
+						<Text size="xs">Covered {requestLabel(usage.coveredRequests)}</Text>
+					)}
+				</Row>
+			</Stack>
 			{stale && (
 				<Text role="status" size="xs" tone="muted">
 					Showing {longMonthLabel(usage.month)} while the selected month loads.
@@ -183,11 +284,17 @@ function UsageSummary({
 				<Stack gap={2}>
 					<Suspense fallback={<Skeleton className="h-24" />}>
 						<BarChart
-							label={`Daily spending in US dollars. The most was ${formatUsd(busiest.usd)} on ${dayLabel(busiest.date)}.`}
+							label={`Daily costs in US dollars. The highest was ${formatUsd(busiest.usd)} on ${dayLabel(busiest.date)}.`}
 							formatValue={formatUsd}
 							data={usage.days.map((day) => ({
-								label: dayLabel(day.date),
-								value: day.date > today ? null : day.usd,
+								label: day.unknownCostRequests
+									? `${dayLabel(day.date)} (${day.unknownCostRequests} unknown)`
+									: dayLabel(day.date),
+								value:
+									day.date > today ||
+									(day.usd === 0 && (day.unknownCostRequests || day.coveredRequests))
+										? null
+										: day.usd,
 								highlighted: day.date === today,
 							}))}
 						/>
@@ -208,42 +315,39 @@ function UsageSummary({
 	);
 }
 
-type BreakdownView = "bot" | "model";
+const breakdowns = ["Bot", "Model", "Day"] as const;
+type BreakdownView = (typeof breakdowns)[number];
 
 /** One line of a breakdown: what the cost was for, and how much. */
-interface Line {
+interface Line extends UsageTotals {
 	key: string;
-	icon: ReactNode;
+	icon?: ReactNode;
 	label: string;
 	sub?: string;
 	color?: string;
-	usd: number;
-	unknownCostRequests: number;
 }
-
-const SYSTEM_BOTS_WORK = "Compaction, model tests";
-
-const PERSONAL_ASSISTANTS_WORK = "Everyone's, together";
 
 function Breakdown({ usage, stale }: { usage: WorkspaceUsage; stale: boolean }) {
 	return (
-		<Tabs defaultValue="bot">
+		<Tabs defaultValue="Bot">
 			<SettingsGroup
 				label="Breakdown"
 				action={
 					<TabsList aria-label="Break the month down by">
-						<TabsTrigger value="bot">Bot</TabsTrigger>
-						<TabsTrigger value="model">Model</TabsTrigger>
+						{breakdowns.map((view) => (
+							<TabsTrigger key={view} value={view}>
+								{view}
+							</TabsTrigger>
+						))}
 					</TabsList>
 				}
-				note={footnote(usage.unknownCostRequests)}
+				note="Reported amounts come from providers. Estimates use token counts and published rates. Covered requests have no separate charge. Subscription fees and local hosting costs aren't included."
 			>
-				<TabsContent value="bot" aria-busy={stale}>
-					<BreakdownList usage={usage} view="bot" />
-				</TabsContent>
-				<TabsContent value="model" aria-busy={stale}>
-					<BreakdownList usage={usage} view="model" />
-				</TabsContent>
+				{breakdowns.map((view) => (
+					<TabsContent key={view} value={view} aria-busy={stale}>
+						<BreakdownList usage={usage} view={view} />
+					</TabsContent>
+				))}
 			</SettingsGroup>
 		</Tabs>
 	);
@@ -255,7 +359,9 @@ function BreakdownList({ usage, view }: { usage: WorkspaceUsage; view: Breakdown
 		return (
 			<div className="px-4 py-6">
 				<Text as="p" size="sm" align="center" tone="muted">
-					Nothing was spent in {longMonthLabel(usage.month)}.
+					{requestCount(usage)
+						? "No requests attributed to a bot."
+						: `No model requests in ${longMonthLabel(usage.month)}.`}
 				</Text>
 			</div>
 		);
@@ -267,9 +373,11 @@ function BreakdownList({ usage, view }: { usage: WorkspaceUsage; view: Breakdown
 				<li key={line.key}>
 					{index > 0 && <Separator />}
 					<div className="flex min-w-0 items-center gap-3 px-4 py-3">
-						<span aria-hidden className="shrink-0">
-							{line.icon}
-						</span>
+						{line.icon && (
+							<span aria-hidden className="shrink-0">
+								{line.icon}
+							</span>
+						)}
 						<Row wrap className="min-w-0 flex-1 gap-x-3 gap-y-2 sm:flex-nowrap sm:gap-x-5">
 							<Stack gap={0.5} className="min-w-0 flex-1 wrap-anywhere">
 								<Text size="sm" weight="medium">
@@ -280,6 +388,9 @@ function BreakdownList({ usage, view }: { usage: WorkspaceUsage; view: Breakdown
 										{line.sub}
 									</Text>
 								)}
+								<Text size="xs" tone="muted">
+									{requestSources(line)}
+								</Text>
 							</Stack>
 							<ComparisonBar
 								value={line.usd}
@@ -288,9 +399,7 @@ function BreakdownList({ usage, view }: { usage: WorkspaceUsage; view: Breakdown
 								className="order-last w-full sm:order-none sm:flex-1"
 							/>
 							<Text size="sm" align="end" className="shrink-0 sm:min-w-20">
-								{line.usd === 0 && line.unknownCostRequests > 0
-									? "Not priced"
-									: formatUsd(line.usd)}
+								{costLabel(line)}
 							</Text>
 						</Row>
 					</div>
@@ -317,41 +426,54 @@ function providerColors(models: readonly ModelUsage[]): (model: ModelUsage) => s
 	};
 }
 
-function linesFor(view: BreakdownView, usage: WorkspaceUsage): Line[] {
-	const spent = (line: Line) => line.usd > 0 || line.unknownCostRequests > 0;
-	// Each is its own member's, so they are shown together, never one by one.
-	const personalAssistants: Line = {
-		key: "personal-assistants",
-		icon: <InitialAvatar name="Personal Assistants" />,
-		label: "Personal Assistants",
-		sub: PERSONAL_ASSISTANTS_WORK,
-		...usage.personalAssistants,
-	};
-	const systemBots: Line = {
-		key: "system-bots",
-		icon: <InitialAvatar name="System bots" />,
-		label: "System bots",
-		sub: SYSTEM_BOTS_WORK,
-		...usage.systemBots,
-	};
-	const withSystemBots = (lines: Line[]) => [
-		...lines,
-		...[personalAssistants, systemBots].filter(spent),
-	];
+function requestSources(line: UsageTotals) {
+	return [
+		line.reportedRequests && `${line.reportedRequests} reported`,
+		line.estimatedRequests && `${line.estimatedRequests} estimated`,
+		line.coveredRequests && `${line.coveredRequests} covered`,
+		line.unknownCostRequests && `${line.unknownCostRequests} unknown`,
+	]
+		.filter(Boolean)
+		.join(", ");
+}
 
+function linesFor(view: BreakdownView, usage: WorkspaceUsage): Line[] {
 	switch (view) {
-		case "bot":
-			return withSystemBots(
-				usage.bots.map((bot) => ({
-					key: bot.botId,
-					icon: <BotIcon color={bot.color} eyes={bot.eyes} shape={bot.shape} name={bot.name} />,
-					label: bot.name ?? "Deleted bot",
-					color: bot.color ? botPalettes[bot.color].face : undefined,
-					usd: bot.usd,
-					unknownCostRequests: bot.unknownCostRequests,
-				})),
-			);
-		case "model": {
+		case "Day":
+			return usage.days
+				.filter((day) => requestCount(day) > 0)
+				.map((day) => ({
+					...day,
+					key: day.date,
+					label: dayLabel(day.date),
+				}));
+		case "Bot": {
+			const lines: Line[] = usage.bots.map((bot) => ({
+				...bot,
+				key: bot.botId,
+				icon: <BotIcon {...bot} />,
+				label: bot.name ?? "Deleted bot",
+				color: bot.color ? botPalettes[bot.color].face : undefined,
+			}));
+			if (requestCount(usage.personalAssistants))
+				lines.push({
+					...usage.personalAssistants,
+					key: "personal-assistants",
+					icon: <InitialAvatar name="Starter bots" />,
+					label: "Starter bots",
+					sub: "All members combined",
+				});
+			if (requestCount(usage.systemBots))
+				lines.push({
+					...usage.systemBots,
+					key: "system-bots",
+					icon: <InitialAvatar name="System bots" />,
+					label: "System bots",
+					sub: "Compaction, model tests",
+				});
+			return lines;
+		}
+		case "Model": {
 			const chooseColor = providerColors(usage.models);
 			return usage.models.map((model) => {
 				const label = modelName({ displayName: model.displayName, modelId: model.model });
@@ -359,13 +481,12 @@ function linesFor(view: BreakdownView, usage: WorkspaceUsage): Line[] {
 					model.providerName ??
 					(model.builtIn ? providerBuiltIn(model.builtIn).name : "Removed provider");
 				return {
+					...model,
 					key: `${model.model}:${model.providerName}`,
 					icon: <ProviderTile name={providerName} builtIn={model.builtIn} />,
 					label,
 					sub: providerName,
 					color: chooseColor(model),
-					usd: model.usd,
-					unknownCostRequests: model.unknownCostRequests,
 				};
 			});
 		}
@@ -396,12 +517,4 @@ function InitialAvatar({ name }: { name: string }) {
 			<AvatarFallback>{initialOf(name)}</AvatarFallback>
 		</Avatar>
 	);
-}
-
-function footnote(unknownCostRequests: number): string {
-	const unknownCost =
-		unknownCostRequests === 0
-			? ""
-			: ` ${formatCount(unknownCostRequests, "request", "requests")} ${unknownCostRequests === 1 ? "has" : "have"} an unknown cost and ${unknownCostRequests === 1 ? "isn't" : "aren't"} included.`;
-	return `Estimated from each provider's published prices.${unknownCost} Your provider bills you directly.`;
 }

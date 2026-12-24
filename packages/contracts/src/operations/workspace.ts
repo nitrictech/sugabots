@@ -468,10 +468,10 @@ export const workspaceContracts = {
 	}),
 	"usage.month": OperationContract.make("usage.month", {
 		description:
-			"Read one month of what the workspace's models cost, by day, bot and model, in its time zone.",
+			"Read one month of model requests and costs by day, bot and model in the report's time zone.",
 		input: Schema.Struct({ workspace: workspaceIdOrSlugSchema, ...usageQuerySchema.fields }),
 		output: workspaceUsageSchema,
-		errors: workspaceRefusals,
+		errors: [...workspaceRefusals, TimeZoneUnknown],
 		changes: false,
 		http: { kind: "offered", method: "GET", path: "/workspaces/:workspace/usage" },
 		botLoop: signedInMemberOnly,

@@ -2651,12 +2651,14 @@
 				"workspace": "string"
 			},
 			"query": {
-				"month": "string"
+				"month": "string",
+				"timeZone": "optional string"
 			},
 			"body": {},
 			"errors": {
 				"ActionForbidden": 403,
-				"ResourceHidden": 404
+				"ResourceHidden": 404,
+				"TimeZoneUnknown": 400
 			}
 		},
 		"workspaces.acceptInvitation": {

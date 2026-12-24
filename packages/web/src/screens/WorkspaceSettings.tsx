@@ -123,7 +123,7 @@ export function WorkspaceSettings({
 				</SettingsPage>
 			);
 		case "usage":
-			return <UsageSettings />;
+			return <UsageSettings key={workspace.id} workspaceId={workspace.id} />;
 	}
 }
 

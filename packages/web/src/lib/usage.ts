@@ -1,8 +1,7 @@
-import { DEFAULT_TIME_ZONE, timeZoneSchema, type UsageMonth } from "@sugabots/contracts";
-import { keepPreviousData, skipToken, useQuery } from "@tanstack/react-query";
-import { Effect, Schema } from "effect";
+import type { TimeZone, UsageMonth, WorkspaceUsage } from "@sugabots/contracts";
+import { useQuery } from "@tanstack/react-query";
+import { Effect } from "effect";
 import { client } from "@/api.ts";
-import { useWorkspace } from "@/lib/workspace.ts";
 
 /** Keep ledger totals separate so changing access refreshes only the roster. */
 export function useResourceUsage(workspaceId: string) {
@@ -16,39 +15,17 @@ export function useResourceUsage(workspaceId: string) {
 	});
 }
 
-/**
- * What the workspace's models cost over `month`, with the month and its days
- * in the workspace's time zone. While another month loads, the one before it
- * stays as `data`, with `isPlaceholderData` set, so stepping between months
- * never empties the page.
- */
-export function useWorkspaceUsage(month: UsageMonth | undefined) {
-	const workspaceId = useWorkspace().workspace?.id;
-	return useQuery({
-		queryKey: ["usage", workspaceId, month],
-		placeholderData: keepPreviousData,
-		queryFn:
-			workspaceId && month
-				? ({ signal }) =>
-						Effect.runPromise(
-							client.api.usage.month({
-								params: { workspace: workspaceId },
-								query: { month },
-							}),
-							{ signal },
-						)
-				: skipToken,
+/** Keep the previous month visible only while stepping within the same calendar. */
+export function useWorkspaceUsage(workspaceId: string, month: UsageMonth, timeZone: TimeZone) {
+	return useQuery<WorkspaceUsage>({
+		queryKey: ["usage", workspaceId, month, timeZone],
+		placeholderData: (previous) => (previous?.timeZone === timeZone ? previous : undefined),
+		queryFn: ({ signal }) =>
+			Effect.runPromise(
+				client.api.usage.month({ params: { workspace: workspaceId }, query: { month, timeZone } }),
+				{ signal },
+			),
 	});
-}
-
-/**
- * `timeZone`, or UTC when this browser doesn't have it: which zones exist
- * depends on the browser's version. The server works out every day and month
- * in the workspace's own zone, so falling back only moves which month is this
- * one and which day is today, and by a day at most.
- */
-export function timeZoneOrUtc(timeZone: string): string {
-	return Schema.is(timeZoneSchema)(timeZone) ? timeZone : DEFAULT_TIME_ZONE;
 }
 
 /** `YYYY-MM-DD` for `at` in `timeZone`. */
@@ -60,11 +37,6 @@ export function dateIn(at: Date, timeZone: string): string {
 		month: "2-digit",
 		day: "2-digit",
 	}).format(at);
-}
-
-/** The month `at` falls in, in `timeZone`. */
-export function monthIn(at: Date, timeZone: string): UsageMonth {
-	return dateIn(at, timeZone).slice(0, 7);
 }
 
 /** The month `by` months after `month`, or before it for a negative `by`. */
