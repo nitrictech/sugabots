@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
+	type AutomationProjectAccess,
 	botStartedChatSchema,
 	FILE_EDIT_TOOL,
 	FILE_LIST_TOOL,
@@ -250,8 +251,12 @@ describe.skipIf(!process.env.DATABASE_URL)("written file tools, against Postgres
 		});
 	});
 
-	const queueRun = async (projectId: string, trigger: Parameters<typeof seedRun>[3]) => {
-		const automationId = await seedAutomation(workspaceId, projectId);
+	const queueRun = async (
+		projectId: string,
+		trigger: Parameters<typeof seedRun>[3],
+		existingId?: string,
+	) => {
+		const automationId = existingId ?? (await seedAutomation(workspaceId, projectId));
 		const started = await seedRun(workspaceId, automationId, botId, trigger);
 		await runOnPostgres(
 			Context.get(loop.services, Turns.Service).ask({
@@ -520,9 +525,6 @@ describe.skipIf(!process.env.DATABASE_URL)("written file tools, against Postgres
 			);
 			const ran = await loop.runTurn(runChat, { model });
 
-			expect(ran.principal._tag).toBe(
-				botKind === "Personal Assistant" ? "BotForAsker" : "AutomationRun",
-			);
 			expect(requests[0]?.tools).toHaveProperty(FILE_EDIT_TOOL);
 			expect(requests[0]?.tools).toHaveProperty(FILE_WRITE_TOOL);
 			const error = new ActionForbidden({ proof: "CanChangeFile" }).userMessage;
@@ -785,14 +787,14 @@ describe.skipIf(!process.env.DATABASE_URL)("written file tools, against Postgres
 		expect(JSON.stringify(requests[1]?.continuationMessages)).toContain(error);
 	});
 
-	const projectReport = async () => {
+	const projectReport = async (kind: "markdown" | "html" = "markdown") => {
 		const author = await seedBot(workspaceId);
 		const projectId = await seedProject(workspaceId, { leadBotId: author.id, members: [adminId] });
 		const source = await seedProjectChat(workspaceId, projectId, adminId);
 		const report = await runOnPostgres(
 			Files.seedWrittenFile(
 				{ chatId: source, botId: author.id },
-				{ kind: "markdown", title: "Report", content: "# Draft" },
+				{ kind, title: "Report", content: kind === "html" ? "<p>Draft</p>" : "# Draft" },
 			),
 		);
 		return { projectId, report };
@@ -837,41 +839,136 @@ describe.skipIf(!process.env.DATABASE_URL)("written file tools, against Postgres
 		expect(await member.files.versions(report.id)).toHaveLength(1);
 	});
 
-	it("asks separately before editing a project file the bot may read in a direct chat", async () => {
-		const { projectId, report } = await projectReport();
-		const member = chatsAs(adminId);
-		await loop.call(await member.principal(), "projects.setDirectChatAccess", {
+	const privateRunWithAccess = async (
+		projectId: string,
+		choices: AutomationProjectAccess["projects"][string],
+		trigger: "routine" | "webhook" = "routine",
+	) => {
+		const owner = await chatsAs(adminId).principal();
+		const target = {
 			projectId: defaultProject,
-			settings: {
-				botRevision: 0,
-				version: 0,
-				default: "ask",
-				projects: { [projectId]: { read: "allow" } },
-			},
+			automationId: await seedAutomation(workspaceId, defaultProject),
+		};
+		const { settings } = await loop.call(owner, "automations.projectAccess", target);
+		await loop.call(owner, "automations.setProjectAccess", {
+			...target,
+			settings: { ...settings, projects: { [projectId]: choices } },
 		});
+		return {
+			chat: await queueRun(defaultProject, trigger, target.automationId),
+			revoke: () =>
+				loop.call(owner, "automations.setProjectAccess", {
+					...target,
+					settings: { ...settings, version: settings.version + 1 },
+				}),
+		};
+	};
+
+	it.each(["allow", "deny"] as const)(
+		"a webhook edit needs Read as well as Make changes and keeps the preview warning (Read %s)",
+		async (read) => {
+			const { projectId, report } = await projectReport("html");
+			const { chat } = await privateRunWithAccess(projectId, { read, change: "allow" }, "webhook");
+			await loop.runTurn(
+				chat,
+				calling(FILE_EDIT_TOOL, {
+					fileId: report.id,
+					baseVersion: 1,
+					oldText: "Draft",
+					newText: "Final",
+				}),
+			);
+			const page = await chatsAs(adminId).files.get(report.id);
+			if (read === "allow")
+				expect(page).toMatchObject({ content: "<p>Final</p>", outsideRun: "webhook" });
+			else expect(page).toMatchObject({ content: "<p>Draft</p>", version: 1 });
+		},
+	);
+
+	const proposeEdit = async (source: string, fileId: string) => {
 		const script = scriptedSteps(
-			{ calls: [{ toolCallId: "read", toolName: FILE_READ_TOOL, input: { fileId: report.id } }] },
+			{ calls: [{ toolCallId: "read", toolName: FILE_READ_TOOL, input: { fileId } }] },
 			{
 				calls: [
 					{
 						toolCallId: "edit",
 						toolName: FILE_EDIT_TOOL,
-						input: { fileId: report.id, baseVersion: 1, oldText: "Draft", newText: "Final" },
+						input: { fileId, baseVersion: 1, oldText: "Draft", newText: "Final" },
 					},
 				],
 			},
 			{ text: ["Updated."] },
 		);
-		const ran = await loop.runTurn(chatId, script);
+		const ran = await loop.runTurn(source, script);
 		expect(toolResultFor(script.requests[1], "read")).toMatchObject({
-			value: { content: "# Draft", link: expect.stringContaining(`/files/${report.id}`) },
+			value: { content: "# Draft", link: expect.stringContaining(`/files/${fileId}`) },
 		});
 		const [, pending] = await callsOf(ran.turnId);
 		if (pending?.approvalStatus !== "pending") throw new Error("Missing file edit request");
-		expect(await member.files.versions(report.id)).toHaveLength(1);
-		await member.decide({ toolCallId: pending.id, decision: "allow_once" });
-		expect(await resumeAt(ran, 2)).toEqual({ _tag: "Finished" });
-		expect(await member.files.getVersion(report.id, 2)).toMatchObject({ content: "# Final" });
+		expect(await chatsAs(adminId).files.versions(fileId)).toHaveLength(1);
+		return { ran, pending };
+	};
+
+	it.each(["direct chat", "private run"])(
+		"checks permission to edit after reading a project file (%s)",
+		async (from) => {
+			const { projectId, report } = await projectReport();
+			const member = chatsAs(adminId);
+			let source = chatId;
+			if (from === "direct chat") {
+				await loop.call(await member.principal(), "projects.setDirectChatAccess", {
+					projectId: defaultProject,
+					settings: {
+						botRevision: 0,
+						version: 0,
+						default: "ask",
+						projects: { [projectId]: { read: "allow" } },
+					},
+				});
+			} else {
+				source = (await privateRunWithAccess(projectId, { read: "allow", change: "ask" })).chat;
+			}
+			const { ran, pending } = await proposeEdit(source, report.id);
+			await member.decide({ toolCallId: pending.id, decision: "allow_once" });
+			expect(await resumeAt(ran, 2)).toEqual({ _tag: "Finished" });
+			expect(await member.files.getVersion(report.id, 2)).toMatchObject({ content: "# Final" });
+		},
+	);
+
+	it.each(["grant revoked", "left project"])(
+		"stops a private run waiting to edit after losing read access (%s)",
+		async (reason) => {
+			const { projectId, report } = await projectReport();
+			const member = chatsAs(adminId);
+			const { chat, revoke } = await privateRunWithAccess(projectId, {
+				read: "allow",
+				change: "ask",
+			});
+			const { ran } = await proposeEdit(chat, report.id);
+			if (reason === "grant revoked") await revoke();
+			else await loop.call(await member.principal(), "projects.leave", { projectId });
+			expect((await member.approvals(workspaceId)).waiting).toHaveLength(0);
+			expect((await callsOf(ran.turnId))[1]).toMatchObject({
+				status: "failed",
+				approvalStatus: "denied",
+			});
+		},
+	);
+
+	it("refuses a pending search when the last grant is removed before the first read", async () => {
+		const projectId = await seedProject(workspaceId, { leadBotId: botId, members: [adminId] });
+		const member = chatsAs(adminId);
+		const { chat, revoke } = await privateRunWithAccess(projectId, { read: "ask" });
+		const ran = await loop.runTurn(chat, calling("search_workspace", { query: "budget" }));
+		const [pending] = await callsOf(ran.turnId);
+		if (pending?.approvalStatus !== "pending") throw new Error("Missing search request");
+		await revoke();
+		await expect(
+			member.decide({ toolCallId: pending.id, decision: "allow_once" }),
+		).rejects.toMatchObject({
+			_tag: "ToolApprovalConflict",
+			reason: "projectAccessChanged",
+		});
 	});
 
 	it("hides a file outside the turn's bounds from reads and changes", async () => {

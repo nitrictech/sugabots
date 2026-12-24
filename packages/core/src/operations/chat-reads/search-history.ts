@@ -25,7 +25,7 @@ export const searchHistory = defineOperation(
 			input,
 			(principal, target, workspace, call, approvedInput) =>
 				Effect.gen(function* () {
-					const chatReach = yield* proveReachesChat(principal, target);
+					const chatReach = yield* proveReachesChat(principal, target, { via: "byProjectAccess" });
 					const rule = approvalRule(
 						"chats.searchHistory",
 						chat === "all" ? "all" : { projectId: chatReach.project.id },

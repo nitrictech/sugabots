@@ -61,7 +61,7 @@ abstract class Authenticated<Tag extends string> {
  * What a bot acting for its asker, or an automation's run, may reach in a
  * turn, whatever its asker reaches. Its authenticator sets them from the turn.
  */
-export type TurnBounds = ChatBounds | MemberBounds;
+export type TurnBounds = ChatBounds | MemberBounds | PrivateRunBounds;
 
 /**
  * Most turns' bounds, a helper's included: the turn's chat's project, and the
@@ -77,6 +77,14 @@ interface ChatBounds {
 interface MemberBounds {
 	readonly kind: "member";
 	readonly project: string;
+}
+
+/** Only the run's own bot may use this automation's project choices. */
+interface PrivateRunBounds {
+	readonly kind: "privateRun";
+	readonly project: string;
+	readonly automation: string;
+	readonly askBeforeSearchingHome: boolean;
 }
 
 /** A member signed in, through the HTTP API, the event stream or the desktop viewer. */
@@ -102,7 +110,7 @@ class BotForAsker extends Authenticated<"BotForAsker"> {
 	readonly workspace: string;
 	readonly bot: string;
 	readonly asker: string;
-	/** Whether the turn answers an automation's trigger for a personal bot's creator. */
+	/** Whether the turn answers an automation's trigger for the member whose private automation ran. */
 	readonly askedByAutomation: boolean;
 	readonly chat: string;
 	readonly turn: string;
@@ -133,8 +141,8 @@ class BotForAsker extends Authenticated<"BotForAsker"> {
 /**
  * A bot in an automation's run, which answers no member. It is the bot selected
  * when the run was queued or a bot it asked for help in the run's chat. Its bounds are those a turn
- * in the run's chat would have: the automation's project. A personal bot's
- * runs act for its creator instead, as a {@link BotForAsker}.
+ * in the run's chat would have: the automation's project. Private runs act
+ * for the member who owns the personal project as a {@link BotForAsker}.
  */
 class AutomationRun extends Authenticated<"AutomationRun"> {
 	readonly workspace: string;

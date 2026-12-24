@@ -10,6 +10,7 @@ import { create } from "./create.ts";
 import { createWithRoutine, listInChat, updateInChat } from "./in-chat.ts";
 import { list } from "./list.ts";
 import { removeTrigger, rotateSecret, updateTrigger } from "./manage-trigger.ts";
+import { projectAccess, setProjectAccess } from "./project-access.ts";
 import { projectRuns } from "./project-runs.ts";
 import { remove } from "./remove.ts";
 import { run } from "./run.ts";
@@ -18,6 +19,8 @@ import { webhook } from "./webhook.ts";
 
 export const automationsOperations = {
 	"automations.list": list,
+	"automations.projectAccess": projectAccess,
+	"automations.setProjectAccess": setProjectAccess,
 	"automations.create": create,
 	"automations.update": update,
 	"automations.listInChat": listInChat,

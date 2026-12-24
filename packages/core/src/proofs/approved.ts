@@ -333,7 +333,7 @@ const proveApproval = <
 		const call = callNamed.value;
 		const access =
 			acting._tag === "BotForAsker" &&
-			acting.bounds.kind === "member" &&
+			acting.bounds.kind !== "chat" &&
 			(rule.approval.kind === "byProjectAccess" || rule.selection)
 				? yield* directChatAccessFor(
 						acting,
@@ -419,6 +419,7 @@ const proveApproval = <
 				: "nothing"
 			: approvalNeed(facts, rule, connectorUse);
 		if (
+			!access &&
 			asksBeforeAllTools(facts) &&
 			(rule.operation === "files.readWritten" ||
 				rule.operation === "files.edit" ||

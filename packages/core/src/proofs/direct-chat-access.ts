@@ -5,7 +5,7 @@ import { reachesProjectFor } from "../authorization/access.ts";
 import { query } from "../database/database.ts";
 import { bot, project, workspace } from "../database/schema.ts";
 import type { BotForAsker } from "../principal.ts";
-import { currentAccess } from "../workspaces/projects/direct-chat-access.ts";
+import { automationAccess, currentAccess } from "../workspaces/projects/direct-chat-access.ts";
 import type { ApprovalRule } from "./approved.ts";
 import { admittedProjectReach } from "./facts.ts";
 
@@ -27,6 +27,7 @@ export const directChatAccessFor = (
 		if (selection === undefined) return yield* new ApprovalRefused();
 		if (selection === "directory") return undefined;
 		const home = acting.bounds.project;
+		const run = acting.bounds.kind === "privateRun" ? acting.bounds : undefined;
 		const target = typeof selection === "object" ? selection.projectId : undefined;
 		if (target === home) return undefined;
 		// A file edit sees the current version, including matches for the text being changed.
@@ -38,7 +39,7 @@ export const directChatAccessFor = (
 		const [row] = yield* query((db) =>
 			db
 				.select({
-					saved: project.directChatAccess,
+					saved: run ? automationAccess(run.automation) : project.directChatAccess,
 					revision: bot.accessRevision,
 					workspaceSlug: workspace.slug,
 				})
@@ -48,15 +49,15 @@ export const directChatAccessFor = (
 				.where(
 					and(
 						eq(project.id, home),
+						run ? eq(project.personalMemberId, acting.asker) : undefined,
 						eq(bot.id, acting.bot),
 						eq(bot.deleted, false),
 						reachesProjectFor(project.id, acting.asker),
 					),
 				),
 		);
-		if (!row || (acting.admission && row.revision !== (acting.admission.botRevision ?? 0)))
-			return yield* new ApprovalRefused();
-		const { settings, botChanged } = currentAccess(row.saved, row.revision);
+		if (!row) return yield* new ApprovalRefused();
+		const { settings, botChanged } = currentAccess(row.saved, row.revision, run ? "deny" : "ask");
 		const candidates = yield* query((db) =>
 			db
 				.select({ id: project.id, name: project.name, slug: project.slug })
@@ -86,12 +87,21 @@ export const directChatAccessFor = (
 			return yield* new ApprovalRefused(candidates.length ? { reason: "projectAccessDenied" } : {});
 		}
 		const ids = available.map(({ id }) => id);
+		// A search limited to the run's own project needs no grant. A pending request
+		// for other projects must still match what the member was asked to approve.
+		if (run && !ids.length) {
+			if (requested) return yield* new ApprovalRefused();
+			return undefined;
+		}
+		if (acting.admission && row.revision !== (acting.admission.botRevision ?? 0))
+			return yield* new ApprovalRefused();
 		return {
 			ask:
 				selection === "activity" ||
 				rule.approval.kind === "always" ||
 				ids.some((id) => choices(id).includes("ask")),
-			projectIds: target ? ids : [home, ...ids],
+			// Permission to search a project cannot waive a separate check for private history.
+			projectIds: target || run?.askBeforeSearchingHome ? ids : [home, ...ids],
 			actions,
 			workspaceSlug: row.workspaceSlug,
 			projectSlugs: new Map(available.map(({ id, slug }) => [id, slug])),

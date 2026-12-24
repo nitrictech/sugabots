@@ -25,7 +25,10 @@ export const followChat = defineLongRunningOperation(
 				workspace: found.workspace,
 				prove: named(principal, found.id, (principal, chat) =>
 					Effect.flatMap(activeSessionExists(follower), (active) =>
-						Effect.map(proveReachesChat(principal, chat, active), streams.hearingChat),
+						Effect.map(
+							proveReachesChat(principal, chat, { contains: active }),
+							streams.hearingChat,
+						),
 					),
 				),
 			});

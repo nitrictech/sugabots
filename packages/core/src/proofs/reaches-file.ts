@@ -48,9 +48,13 @@ export interface ReachesChatFile<P, F> extends Proof<"ReachesChatFile", [P, F]> 
 const ReachesFileProof = defineProof("ReachesFile");
 const ReachesChatFileProof = defineProof("ReachesChatFile");
 
-export const proveReachesFile = <P, F>(principal: Named<P, Principal>, fileId: Named<F, string>) =>
+export const proveReachesFile = <P, F>(
+	principal: Named<P, Principal>,
+	fileId: Named<F, string>,
+	via?: "byProjectAccess",
+) =>
 	Effect.gen(function* () {
-		const reached = yield* reachFoundFile(principal, fileId, (id) =>
+		const reached = yield* reachFoundFile(principal, fileId, via, (id) =>
 			query((db) =>
 				db
 					.select({ chat: file.createdInChatId, project: file.projectId })
@@ -101,7 +105,7 @@ const proveChatFileWhere = <P, F>(
 	inChat?: string,
 ) =>
 	Effect.gen(function* () {
-		const reached = yield* reachFoundFile(principal, fileId, (id) =>
+		const reached = yield* reachFoundFile(principal, fileId, "byProjectAccess", (id) =>
 			Effect.map(
 				query((db) =>
 					db
@@ -161,6 +165,7 @@ interface FoundIn<Chat extends string | null> {
 const reachFoundFile = <P, F, Chat extends string | null>(
 	principal: Named<P, Principal>,
 	fileId: Named<F, string>,
+	via: "byProjectAccess" | undefined,
 	find: (id: string) => Effect.Effect<readonly FoundIn<Chat>[], never, Database>,
 ) =>
 	Effect.gen(function* () {
@@ -171,7 +176,7 @@ const reachFoundFile = <P, F, Chat extends string | null>(
 		if (!found) return yield* Effect.fail(hidden);
 		const facts = yield* query((db) => reachFacts(db, found.project, whoActs(acting)));
 		if (!facts) return yield* Effect.fail(hidden);
-		const decision = decideReach(acting, facts, found.chat ?? undefined);
+		const decision = decideReach(acting, facts, found.chat ?? undefined, via);
 		if (decision.kind === "hidden") return yield* Effect.fail(hidden);
 		if (decision.kind === "botCannotReach") {
 			return yield* Effect.fail(new BotCannotReach({ resource: "file" }));
@@ -200,13 +205,11 @@ export const proveReachesMessageFile = <P, C, F>(
 		const hidden = new ResourceHidden({ resource: "file" });
 		const id = fileId.value;
 		if (!isUuid(id)) return yield* hidden;
-		yield* proveReachesChat(
-			principal,
-			chatId,
-			sql`${inArray(placedChat.kind, [...OPENABLE_CHAT_KINDS])}
+		yield* proveReachesChat(principal, chatId, {
+			contains: sql`${inArray(placedChat.kind, [...OPENABLE_CHAT_KINDS])}
 				and exists (select 1 from ${chatFile}
 					where ${chatFile.id} = ${id}::uuid and ${chatFile.chatId} = ${placedChat.id} and ${isNotNull(chatFile.messageId)})`,
-		).pipe(Effect.mapError(() => hidden));
+		}).pipe(Effect.mapError(() => hidden));
 		const proof: ReachesMessageFile<P, F> = ReachesMessageFileProof.prove([principal, fileId], {
 			chat: chatId.value,
 		});

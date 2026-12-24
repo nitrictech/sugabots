@@ -53,7 +53,7 @@ export const readWritten = defineOperation(
 				input,
 				(principal, file, call, approvedInput) =>
 					Effect.gen(function* () {
-						const reach = yield* proveReachesFile(principal, file);
+						const reach = yield* proveReachesFile(principal, file, "byProjectAccess");
 						const approved = yield* proveApproved(
 							principal,
 							call,

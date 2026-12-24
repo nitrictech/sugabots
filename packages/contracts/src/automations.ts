@@ -2,6 +2,7 @@ import { Effect, Schema } from "effect";
 import isISO8601 from "validator/lib/isISO8601.js";
 import { repositoryEventSchema, repositoryPathSchema } from "./github.ts";
 import { anyJsonSchema } from "./json.ts";
+import { directChatAccessSchema } from "./projects.ts";
 import { timeZoneSchema } from "./time-zones.ts";
 import { isoTimestampSchema } from "./timestamps.ts";
 import { uuidSchema } from "./uuid.ts";
@@ -39,6 +40,13 @@ const cronExpressionSchema = Schema.Trim.check(
 	Schema.isMinLength(1),
 	Schema.isMaxLength(MAX_CRON_EXPRESSION_CHARACTERS),
 );
+
+/** A private automation can only use projects the member chose individually. */
+export const automationProjectAccessSchema = Schema.Struct({
+	...directChatAccessSchema.fields,
+	default: Schema.Literal("deny"),
+});
+export type AutomationProjectAccess = typeof automationProjectAccessSchema.Type;
 
 export const automationStateSchema = Schema.Literals(["enabled", "paused"]);
 export type AutomationState = typeof automationStateSchema.Type;

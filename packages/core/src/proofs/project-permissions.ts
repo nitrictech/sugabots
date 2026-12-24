@@ -174,8 +174,10 @@ function memberChangingReach(as: ReachedAs): MemberPlace | undefined {
  */
 export function changesIn(as: ReachedAs, project: ProjectAccess): boolean {
 	if (as.kind === "run") return true;
-	const member = memberActing(as);
-	return member !== undefined && mayInProjectAs(member, project, "project.change");
+	return (
+		(as.kind === "member" || as.kind === "asker") &&
+		mayInProjectAs(as.place, project, "project.change")
+	);
 }
 
 /** The member whose permissions let `as` manage the project, if they do. `CanManageProject`. */

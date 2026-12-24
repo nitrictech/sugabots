@@ -131,7 +131,7 @@ function currentPredicates(principal: Principal, projectIds?: readonly string[])
 		case "BotForAsker": {
 			const { asker, bounds } = principal;
 			const withinBounds = (projectId: SQLWrapper) =>
-				bounds.kind === "member"
+				bounds.kind !== "chat"
 					? among(projectId, projectIds ?? [bounds.project])
 					: sql<boolean>`(${outerColumn(projectId)} = ${bounds.project}::uuid and ${botReachesProject(projectId, principal.bot, asker)})`;
 			return {

@@ -64,7 +64,7 @@ export type HttpDecision =
  * - `outsideRuns`: the run's approvers decide in runs started by webhooks or GitHub.
  * - `byToolAccess`: a connector's tool, which runs, waits or is refused by its
  *   tool access, set as data.
- * - `byProjectAccess`: a direct chat checks the member's choices for the projects involved.
+ * - `byProjectAccess`: direct chats and private automations check their separate project settings.
  */
 export type Approval =
 	| { readonly kind: "never" }

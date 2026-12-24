@@ -133,7 +133,7 @@ export class ApprovalRefused
 	}
 	get userMessage() {
 		if (this.reason === "projectAccessDenied")
-			return userText`Project access is set to Deny for this action in your direct chats with this bot.`;
+			return userText`Project access is set to Deny for this action.`;
 		if (this.reason === "connectorToolChanged")
 			return userText`The connector's tool changed and can no longer use this information. Search for the tool and try again.`;
 		return this.reason === "automationsOff"

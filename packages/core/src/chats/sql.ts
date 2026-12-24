@@ -1,5 +1,6 @@
 import type {
 	ApprovalClosureReason,
+	AutomationProjectAccess,
 	AutomationState,
 	AutomationTrigger,
 	AutomationTriggerAuthor,
@@ -53,6 +54,8 @@ export const automation = pgTable(
 		projectId: uuid("project_id").notNull(),
 		/** Null follows the default. Keep a named bot even if it leaves the project. */
 		targetBotId: uuid("target_bot_id"),
+		/** Only for this member's private automation. No saved choices means no other projects. */
+		projectAccess: jsonb("project_access").$type<AutomationProjectAccess>(),
 		name: text("name").notNull(),
 		instructions: text("instructions").notNull(),
 		state: text("state").$type<AutomationState>().notNull().default("enabled"),

@@ -7,6 +7,8 @@ import { reachesProjectFor } from "../authorization/access.ts";
 import { query } from "../database/database.ts";
 import {
 	ACTIVE_TURN_STATUSES,
+	automation,
+	automationRun,
 	bot,
 	placedChat,
 	project,
@@ -70,6 +72,13 @@ const turnSources = sql`case
 	else ${turn.admission} -> 'sourceProjectIds'
 end`;
 
+// A missing or deleted automation has no grants. Never fall back to chat consent.
+const sourceAccess = sql`(case when ${turn.askedByAutomation} then (
+	select jobs.project_access from ${automationRun} runs
+	join ${automation} jobs on jobs.id = runs.automation_id
+	where runs.chat_id = ${turn.chatId} and jobs.project_id = home.id and jobs.deleted_at is null
+) else home.direct_chat_access end)`;
+
 /** Check returned sources when recording results and when access changes. */
 export const lostTurnSource = () => sql<boolean>`(exists (
 	select 1 from jsonb_each(${turnSources}) as source
@@ -83,8 +92,8 @@ export const lostTurnSource = () => sql<boolean>`(exists (
 	where author.access_revision <> coalesce(
 		(${turn.admission}->>'approvedInstructionsRevision')::integer,
 		(${turn.admission}->>'botRevision')::integer, 0)
-	or coalesce(home.direct_chat_access -> 'projects' -> (used.value->>'project') ->> (used.value->>'action'),
-		home.direct_chat_access ->> 'default', 'ask') not in ('allow',
+	or coalesce(${sourceAccess} -> 'projects' -> (used.value->>'project') ->> (used.value->>'action'),
+		case when ${turn.askedByAutomation} then 'deny' else coalesce(home.direct_chat_access ->> 'default','ask') end) not in ('allow',
 			case when (used.value->>'once')::boolean then 'ask' else 'allow' end)
 ))`;
 

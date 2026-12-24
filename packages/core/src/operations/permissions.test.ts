@@ -911,6 +911,13 @@ const rows: {
 		},
 		outcomes: managesJInMemberBounds,
 	},
+	"automations.projectAccess": {
+		testedIn: "automations/project-access.test.ts checks who can inspect an automation's choices.",
+	},
+	"automations.setProjectAccess": {
+		testedIn:
+			"automations/project-access.test.ts checks an automation's owner and target projects.",
+	},
 	"projects.directChatAccess": {
 		testedIn: "projects/direct-chat-access.test.ts checks access to a member's private choices.",
 	},

@@ -28,7 +28,7 @@ const ReachesChatProof = defineProof("ReachesChat");
 export const proveReachesChat = <P, C>(
 	principal: Named<P, Principal>,
 	chatId: Named<C, string>,
-	contains: SQL = sql`true`,
+	{ contains = sql`true`, via }: { contains?: SQL; via?: "byProjectAccess" } = {},
 ) =>
 	Effect.gen(function* () {
 		const acting = principal.value;
@@ -42,7 +42,7 @@ export const proveReachesChat = <P, C>(
 		if (!facts) return yield* Effect.fail(new ResourceHidden({ resource: "chat" }));
 		const decision = webhook
 			? ({ kind: "reaches", as: { kind: "webhook" } } as const)
-			: decideReach(acting, facts, id);
+			: decideReach(acting, facts, id, via);
 		if (decision.kind === "hidden")
 			return yield* Effect.fail(new ResourceHidden({ resource: "chat" }));
 		if (decision.kind === "botCannotReach") {

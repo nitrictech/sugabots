@@ -380,10 +380,17 @@ export const make = Effect.gen(function* () {
 					titleFollowsContent && liveKind
 						? fileNameFromHeading(liveDocumentFromText(liveKind, text, readHtml))
 						: (change.title ?? row.title);
+				// A private automation can update a page it didn't create. Keep the preview warning
+				// even after the run is gone or a later edit comes from a direct chat.
+				const outsideRun =
+					row.outsideRun ??
+					(writer.principal.bounds.kind === "privateRun"
+						? yield* outsideRunIn(writer.principal.chat)
+						: null);
 				yield* query((db) =>
 					db
 						.update(file)
-						.set({ title, titleFollowsContent, currentVersion: number })
+						.set({ title, titleFollowsContent, currentVersion: number, outsideRun })
 						.where(eq(file.id, id)),
 				);
 				if (liveKind && title !== row.title) yield* live.notifyNameChanged(id, title);
@@ -1074,11 +1081,7 @@ interface FoundFile {
 	creator: FileAuthor;
 }
 
-/**
- * The outside event that started the run whose chat is `chatId`, if it is
- * one: a file written there is marked with it for good, as a run writes only
- * in its own chat.
- */
+/** The outside event that started the run writing the file, if any. */
 const outsideRunIn = (chatId: string) =>
 	Effect.map(
 		query((db) =>
