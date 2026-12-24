@@ -1505,7 +1505,7 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 									repliesTo: null,
 									resultOf,
 								},
-								new Date(now),
+								{ now: new Date(now), writtenAt: new Date(now) },
 							),
 						),
 					)
@@ -3574,6 +3574,73 @@ it.skipIf(!process.env.DATABASE_URL).each([
 	UPGRADE_TIMEOUT_MS,
 );
 
+it.skipIf(!process.env.DATABASE_URL)(
+	"keeps unambiguous handles ahead of numbered replacements and never redirects old mentions",
+	async () => {
+		const url = upgradeDatabaseUrl(process.env.DATABASE_URL ?? "", "workspace_handles");
+		try {
+			await recreateDatabase(url);
+			await migrateTo(url, "20261224005708_automation_project_access");
+			await withClient(url, (client) =>
+				client.query(`
+				insert into workspace (name, slug) values ('Support', 'support');
+				insert into "user" (name, email) values
+					('Sam Rose', 'first@example.com'), ('Sam-Rose', 'second@example.com'),
+					('Sam Rose 2', 'third@example.com'), ('Assistant 2', 'fourth@example.com');
+				insert into membership (workspace_id, user_id, role, created_at)
+				select w.id, u.id, case when u.name = 'Sam Rose' then 'owner' else 'editor' end,
+					case when u.name = 'Sam Rose' then '2026-01-01' else '2026-01-02' end::timestamptz
+				from workspace w cross join "user" u;
+				insert into bot (workspace_id, created_by_id, name, handle, visibility, color, eyes, created_at)
+				select w.id, u.id, u.name, 'assistant', 'personal', 'green', 'pill', '2026-01-03'
+				from workspace w cross join "user" u where u.name in ('Sam Rose', 'Sam-Rose');
+				insert into bot (workspace_id, name, handle, color, eyes, created_at)
+				select id, 'Shared', 'assistant', 'green', 'pill', '2026-01-04' from workspace
+				union all select id, 'News', 'everyone', 'green', 'pill', '2026-01-04'::timestamptz from workspace;
+				insert into "user" (name, email) values ('Former reader', 'reader@example.com');
+				insert into chat (workspace_id, kind, title) select id, 'project_chat', 'Archive' from workspace;
+				insert into project_chat (chat_id, workspace_id, project_id)
+				select c.id, c.workspace_id, p.id from chat c join project p using (workspace_id) limit 1;
+				insert into read_cursor (chat_id, member_id, read_through, created_at)
+				select c.id, u.id, '2026-01-05', '2026-01-05' from chat c cross join "user" u where u.name = 'Former reader';
+				insert into bot (workspace_id, name, handle, color, eyes, deleted)
+				select id, 'Archived', 'former-reader', 'green', 'pill', true from workspace;
+			`),
+			);
+			await Effect.runPromise(applyMigrations.pipe(Effect.provide(poolAt(url))));
+			await withClient(url, async (client) => {
+				const { rows } = await client.query(`
+					select u.name, h.handle, h.assigned_at <= '2026-01-06' as original
+					from member_handle h join "user" u on u.id = h.user_id
+					union all
+					select name, handle, handle_since <= '2026-01-06' from bot where not deleted
+				`);
+				expect(rows).toEqual(
+					expect.arrayContaining([
+						{ name: "Sam Rose", handle: "sam-rose", original: false },
+						{ name: "Sam-Rose", handle: "sam-rose-3", original: false },
+						{ name: "Sam Rose 2", handle: "sam-rose-2", original: true },
+						{ name: "Assistant 2", handle: "assistant-2", original: true },
+						{ name: "Sam Rose", handle: "assistant", original: false },
+						{ name: "Sam-Rose", handle: "assistant", original: false },
+						{ name: "Shared", handle: "assistant-3", original: false },
+						{ name: "News", handle: "everyone-2", original: false },
+						{ name: "Former reader", handle: "former-reader", original: false },
+					]),
+				);
+				await expect(
+					client.query("update bot set visibility = 'public' where name = 'Sam Rose'"),
+				).rejects.toMatchObject({ code: "23505" });
+				// Clearing a creator on account deletion must not turn their Personal bot into a Shared one.
+				await client.query(`delete from "user" where name = 'Sam-Rose'`);
+			});
+		} finally {
+			await dropDatabase(url);
+		}
+	},
+	UPGRADE_TIMEOUT_MS,
+);
+
 /** Migrates the database at `url` through `last`, as an installation of `main` was. */
 async function migrateTo(url: string, last: string) {
 	const folder = await mkdtemp(join(tmpdir(), "migrations-"));
@@ -3599,6 +3666,7 @@ function upgradeDatabaseUrl(
 		| "cycle"
 		| "bot_histories"
 		| "bot_names"
+		| "workspace_handles"
 		| "project_leads"
 		| "project_roles"
 		| "calendars"

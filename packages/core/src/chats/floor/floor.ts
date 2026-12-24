@@ -3,7 +3,6 @@ import {
 	type ChatKind,
 	decideFloor,
 	type Floor,
-	handleFromName,
 	type Message,
 	mentionedHandles,
 	mentionsOnlyMembers,
@@ -17,11 +16,11 @@ import {
 	automationRun,
 	bot,
 	chatParticipant,
+	memberHandle,
 	placedChat,
 	project,
 	type TurnReason,
 	turn,
-	user,
 } from "../../database/schema.ts";
 import { hasWorkspaceAccess } from "../../providers/model-providers/model-provider-store.ts";
 import { inProject } from "../store/participants.ts";
@@ -94,10 +93,10 @@ export const loadFloorScope = Effect.fn("Floor.loadFloorScope")(function* (
 			)`,
 			// Not only those who reach the project: members who left it stay in its
 			// chats, and can still be mentioned there.
-			membersNames: sql<string[]>`(
-				select coalesce(json_agg(${user.name}), '[]'::json)
-				from ${user}
-				where ${user.id} in (
+			membersHandles: sql<string[]>`(
+				select coalesce(json_agg(${memberHandle.handle}), '[]'::json)
+				from ${memberHandle}
+				where ${memberHandle.workspaceId} = ${placedChat.workspaceId} and ${memberHandle.userId} in (
 					${membersReachingProject(placedChat.projectId)}
 					union
 					select ${chatParticipant.memberId} from ${chatParticipant} where ${chatParticipant.chatId} = ${placedChat.id}
@@ -120,7 +119,7 @@ export const loadFloorScope = Effect.fn("Floor.loadFloorScope")(function* (
 		chatKind: scope.chatKind,
 		leadBotId: scope.leadBotId,
 		projectBots: scope.projectBots,
-		membersHandles: new Set(scope.membersNames.map(handleFromName)),
+		membersHandles: new Set(scope.membersHandles),
 		repliedToBotId: author?.kind === "bot" ? author.id : undefined,
 	};
 });
@@ -150,7 +149,9 @@ export const loadRepliedTurn = Effect.fn("Floor.loadRepliedTurn")(function* (
 			modelledBots: sql<Array<{ id: string; handle: string }>>`(
 				select coalesce(json_agg(json_build_object('id', ${bot.id}, 'handle', ${bot.handle})), '[]'::json)
 				from ${bot}
-				where ${inProject(placedChat.projectId)} and ${hasWorkspaceAccess(bot.workspaceId, bot.model)}
+				where ${inProject(placedChat.projectId)} and not ${bot.deleted}
+					and ${bot.handleSince} <= ${turn.createdAt}
+					and ${hasWorkspaceAccess(bot.workspaceId, bot.model)}
 			)`,
 		})
 		.from(turn)

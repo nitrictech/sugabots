@@ -237,7 +237,8 @@ function invalidateBotLists(queries: QueryClient, workspaceId: string | undefine
 		queries.invalidateQueries({ queryKey: ["bots", workspaceId] }),
 		queries.invalidateQueries({ queryKey: ["bot-managers"] }),
 		queries.invalidateQueries({ queryKey: workspaceAccessKey(workspaceId) }),
-		// Its name and avatar also show in the chats lists and in its projects' bots lists.
+		// A changed handle affects past mentions and the next message's recipients.
+		queries.invalidateQueries({ queryKey: ["chat"] }),
 		queries.invalidateQueries({ queryKey: projectChatsKey(workspaceId) }),
 		queries.invalidateQueries({ queryKey: ["project-bots"] }),
 	]);

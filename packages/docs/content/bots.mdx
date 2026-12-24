@@ -20,9 +20,11 @@ Everyone can create a Personal bot. Owners, Admins and Members can also
 create Shared bots. You choose the following settings.
 
 - **Avatar**: its shape, eyes and color.
-- **Name**: what members call it. Its handle comes from the name, so
-  "Trip Planner" is `@trip-planner`. Your Personal bots can share a name but need distinct
-  handles. A new bot can reuse a deleted bot’s name or handle.
+- **Name** gives the bot its first handle. For example, "Trip Planner" gets
+  `@trip-planner` or, if taken, `@trip-planner-2`. No bot can use a member’s
+  handle. Your Personal bots can share a name, but only Personal bots with
+  different creators can share a handle.
+  A new bot can reuse a deleted bot’s name or handle.
   It starts with none of the deleted bot’s work.
 - **Model**: what the bot thinks with. Sugabots suggests the workspace's
   [default model](/docs/models#default-model) when one is set. If no models
@@ -109,8 +111,8 @@ Never book anything without asking first.
 
 When you join a workspace with a model the whole workspace can use, or finish setting up a workspace you made, you're given a [personal bot](#who-can-use-a-bot) called
 Assistant, pinned to your sidebar. Its handle is `@assistant`, or `@assistant-2`
-and so on if a public or private bot has that one. Only you can talk to it or
-see its chats, admins included.
+and so on if a member or Shared bot has that one. Other members can each
+have their own `@assistant`. Only you can talk to yours or see its chats.
 
 Assistant is an ordinary Personal bot. You can rename it, change its
 instructions, model and tools, or delete it. Any bot you chat with directly

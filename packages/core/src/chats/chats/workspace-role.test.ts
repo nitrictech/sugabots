@@ -5,7 +5,11 @@ import { seedTurnAnswering } from "../../authentication/seed.test-support.ts";
 import { TurnAuthentication } from "../../authentication/turn.ts";
 import { bot, chatParticipant, type user } from "../../database/schema.ts";
 import { closeDatabase, onDatabase, runOnPostgres } from "../../database/testing.ts";
-import { createTestUser, createTestWorkspace } from "../../database/workspace.test-support.ts";
+import {
+	createFormerMember,
+	createTestUser,
+	createTestWorkspace,
+} from "../../database/workspace.test-support.ts";
 import { type CallOperation, servedOperations } from "../../operations/testing.ts";
 import { seedChat } from "../seed.test-support.ts";
 
@@ -153,10 +157,7 @@ describe.skipIf(!process.env.DATABASE_URL)("workspace_role, against Postgres", (
 	});
 
 	it("says someone who has left the workspace has no role", async () => {
-		const former = await createTestUser({
-			name: `Former ${suffix}`,
-			email: `former-${suffix}@example.com`,
-		});
+		const former = await createFormerMember(workspaceId, `Former ${suffix}`);
 		await joinChat(former.id);
 
 		expect(await lookUp(handleOf("Former"))).toMatchObject({

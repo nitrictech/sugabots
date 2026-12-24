@@ -11,12 +11,11 @@ export {
 export * as BotStore from "./bot-store.ts";
 
 import {
-	BOT_HANDLE_MAX_LENGTH,
 	type BotUpdate,
 	canBeManager,
 	colorFromText,
 	handleFromName,
-	isGroupMentionHandle,
+	isReservedGroupHandle,
 	type NewBot,
 	type SystemBotKey,
 } from "@sugabots/contracts";
@@ -29,20 +28,7 @@ import {
 	SystemBotImmutable,
 	SystemBotMissing,
 } from "@sugabots/contracts/errors/bots";
-import {
-	and,
-	asc,
-	eq,
-	isNotNull,
-	isNull,
-	like,
-	ne,
-	not,
-	notExists,
-	or,
-	type SQL,
-	sql,
-} from "drizzle-orm";
+import { and, asc, eq, isNotNull, isNull, ne, not, notExists, type SQL, sql } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 import {
 	type QueryFailure,
@@ -158,16 +144,8 @@ export const make = Effect.gen(function* () {
 				"create",
 				transaction(
 					Effect.gen(function* () {
-						const personal = input.visibility === "personal";
-						const handle =
-							input.handle ??
-							(personal
-								? yield* freePersonalHandle(workspaceId, createdById, handleFromName(input.name))
-								: handleFromName(input.name));
+						const handle = input.handle ?? handleFromName(input.name);
 						if (isReservedHandle(handle)) return yield* new BotHandleReserved({ handle });
-						if (personal && input.handle !== undefined) {
-							yield* refusePublicOrPrivateBotsHandle(workspaceId, handle);
-						}
 						const [row] = yield* queryCatching(
 							(db) =>
 								db
@@ -176,7 +154,8 @@ export const make = Effect.gen(function* () {
 										workspaceId,
 										createdById,
 										name: input.name,
-										handle,
+										// The trigger numbers a generated handle, but refuses a taken explicit one.
+										handle: input.handle ?? sql`default`,
 										description: input.description ?? null,
 										color: input.color ?? colorFromText(input.name),
 										eyes: input.eyes ?? "pill",
@@ -220,20 +199,6 @@ export const make = Effect.gen(function* () {
 						}
 						if (changes.handle !== undefined && isReservedHandle(changes.handle)) {
 							return yield* new BotHandleReserved({ handle: changes.handle });
-						}
-						const [current] =
-							changes.visibility === undefined && changes.handle === undefined
-								? []
-								: yield* query((db) =>
-										db
-											.select({ visibility: bot.visibility })
-											.from(bot)
-											.where(and(eq(bot.id, botId), eq(bot.workspaceId, workspaceId)))
-											.for("update"),
-									);
-
-						if (current?.visibility === "personal" && changes.handle !== undefined) {
-							yield* refusePublicOrPrivateBotsHandle(workspaceId, changes.handle);
 						}
 						const [row] = yield* queryCatching(
 							(db) =>
@@ -470,79 +435,10 @@ const insertManager = ({
 			);
 	});
 
-/**
- * Whether no bot members make may take `handle`: `@here` and `@channel`
- * mention everyone, and `personal-assistant`, numbered or not, addresses a
- * member's Personal Assistants.
- */
+/** Keep the handles of group mentions and legacy starter bots for them. */
 function isReservedHandle(handle: string): boolean {
-	return isGroupMentionHandle(handle) || /^personal-assistant(-\d+)?$/.test(handle);
+	return isReservedGroupHandle(handle) || /^personal-assistant(-\d+)?$/.test(handle);
 }
-
-/**
- * The first of `base`, `base-2`, `base-3`… that no public or private bot of
- * the workspace has, nor another personal bot of `createdById`, for a
- * personal bot made without a handle, whose name may repeat theirs.
- */
-const freePersonalHandle = (workspaceId: string, createdById: string, base: string) =>
-	Effect.gen(function* () {
-		// Numbering cuts a long base to fit, so the search starts from the shortest cut.
-		const stem = numberedHandle(base, NUMBERED_HANDLES_SEARCHED).replace(/-\d+$/, "");
-		const near = yield* query((db) =>
-			db
-				.select({ handle: bot.handle })
-				.from(bot)
-				.where(
-					and(
-						eq(bot.workspaceId, workspaceId),
-						isNull(bot.systemBotKey),
-						eq(bot.deleted, false),
-						like(bot.handle, `${stem}%`),
-						or(ne(bot.visibility, "personal"), eq(bot.createdById, createdById)),
-					),
-				),
-		);
-		const taken = new Set(near.map(({ handle }) => handle));
-		let number = 1;
-		while (taken.has(numberedHandle(base, number))) number += 1;
-		return numberedHandle(base, number);
-	});
-
-/** How far {@link freePersonalHandle} counts for certain: past it, a long name's numbered handles are cut shorter than it searches. */
-const NUMBERED_HANDLES_SEARCHED = 999;
-
-/** `base` for the first, then `base-2` and on, cut to fit a handle's length. */
-function numberedHandle(base: string, number: number): string {
-	if (number === 1) return base;
-	const suffix = `-${number}`;
-	return `${base.slice(0, BOT_HANDLE_MAX_LENGTH - suffix.length).replace(/-+$/, "")}${suffix}`;
-}
-
-/**
- * Refuses a personal bot `handle` when a public or private bot of the
- * workspace has it, as its creator would then have two bots at one address.
- * A public or private bot may still take a personal bot's handle: refusing it
- * would tell whoever named it that the personal bot exists.
- */
-const refusePublicOrPrivateBotsHandle = (workspaceId: string, handle: string) =>
-	Effect.gen(function* () {
-		const [shared] = yield* query((db) =>
-			db
-				.select({ id: bot.id })
-				.from(bot)
-				.where(
-					and(
-						eq(bot.workspaceId, workspaceId),
-						eq(bot.deleted, false),
-						eq(bot.handle, handle),
-						isNull(bot.systemBotKey),
-						ne(bot.visibility, "personal"),
-					),
-				)
-				.limit(1),
-		);
-		if (shared) return yield* new BotNameTaken({ field: "handle", value: handle });
-	});
 
 /**
  * The clash a write's unique violation means, for the values it wrote. Any

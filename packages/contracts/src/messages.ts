@@ -89,8 +89,10 @@ export const memberParticipantSchema = Schema.Struct({
 	id: uuidSchema,
 	name: Schema.String,
 	email: emailSchema,
-	/** Derived from the name; how the member is mentioned. */
+	/** Assigned in this workspace. A display name can change independently. */
 	handle: Schema.String,
+	/** On a roster, earlier messages must not link to this handle. */
+	handleSince: Schema.optionalKey(isoTimestampSchema),
 	image: Schema.NullOr(Schema.String),
 });
 
@@ -102,6 +104,8 @@ export const botParticipantSchema = Schema.Struct({
 	id: uuidSchema,
 	name: Schema.String,
 	handle: Schema.String,
+	/** On a roster, earlier messages must not link to this handle. */
+	handleSince: Schema.optionalKey(isoTimestampSchema),
 	color: botColorSchema,
 	eyes: botEyesSchema,
 	shape: botShapeSchema,
@@ -117,6 +121,7 @@ export function botParticipantOf(bot: Bot): BotParticipant {
 		id: bot.id,
 		name: bot.name,
 		handle: bot.handle,
+		...(bot.handleSince && { handleSince: bot.handleSince }),
 		color: bot.color,
 		eyes: bot.eyes,
 		shape: bot.shape,
@@ -188,6 +193,11 @@ export type GroupMentionHandle = (typeof GROUP_MENTION_HANDLES)[number];
 
 export function isGroupMentionHandle(handle: string): handle is GroupMentionHandle {
 	return (GROUP_MENTION_HANDLES as readonly string[]).includes(handle);
+}
+
+/** Reserve @everyone before enabling it as a group mention. */
+export function isReservedGroupHandle(handle: string): handle is GroupMentionHandle | "everyone" {
+	return handle === "everyone" || isGroupMentionHandle(handle);
 }
 
 /** Whether a message addresses everyone, with `@here` or `@channel`. */

@@ -5,6 +5,7 @@ import type { Executor } from "../../database/database.ts";
 import { bot, message, placedChat, user } from "../../database/schema.ts";
 import { messageTextWithPlacedParts } from "./message-text.ts";
 import {
+	chatWorkspace,
 	participantColumns,
 	quotedMessageColumns,
 	toMessage,
@@ -102,7 +103,7 @@ export const loadTranscript = Effect.fn("SystemBotChats.loadTranscript")(functio
 			? []
 			: yield* db.query.message.findMany({
 					where: { id: { in: quotedIds } },
-					...quotedMessageColumns,
+					...quotedMessageColumns(chatWorkspace(chatId)),
 				});
 	const quotedById = new Map(quoted.map((row) => [row.id, toReplyTo(row)]));
 	return rows.map(({ message: row, ...author }) => {

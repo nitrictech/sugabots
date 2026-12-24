@@ -216,7 +216,7 @@ describe("managing, restricting and briefing bots", () => {
 			expect(await briefs(await as.member(a.ed), a.helper.id)).toBe("ResourceHidden");
 		});
 
-		it("names by a handle a public or private bot, or the asker's own personal bot, which wins, never another member's; by an id, that bot", async () => {
+		it("resolves a Shared bot by handle or ID and a Personal handle only for its creator", async () => {
 			const { a } = world;
 			const briefed = async (recipient: string) =>
 				runOnPostgres(
@@ -231,25 +231,18 @@ describe("managing, restricting and briefing bots", () => {
 					handle,
 					...(createdById ? { createdById, visibility: "personal" as const } : {}),
 				});
-			const handles = {
-				ownAndTheirs: `planner-${crypto.randomUUID()}`,
-				ownAndPublic: `diary-${crypto.randomUUID()}`,
-				publicAndTheirs: `triage-${crypto.randomUUID()}`,
-				onlyTheirs: `ledger-${crypto.randomUUID()}`,
-			};
-			await seeded(handles.ownAndTheirs, a.vi);
-			const edsPlanner = await seeded(handles.ownAndTheirs, a.ed);
-			const publicDiary = await seeded(handles.ownAndPublic);
-			const edsDiary = await seeded(handles.ownAndPublic, a.ed);
-			await seeded(handles.publicAndTheirs, a.vi);
-			const publicTriage = await seeded(handles.publicAndTheirs);
-			await seeded(handles.onlyTheirs, a.vi);
+			const planner = `planner-${crypto.randomUUID()}`;
+			const ledger = `ledger-${crypto.randomUUID()}`;
+			const triage = `triage-${crypto.randomUUID()}`;
+			await seeded(planner, a.vi);
+			const edsPlanner = await seeded(planner, a.ed);
+			await seeded(ledger, a.vi);
+			const shared = await seeded(triage);
 
-			expect(await briefed(`@${handles.ownAndTheirs}`)).toBe(edsPlanner.id);
-			expect(await briefed(`@${handles.ownAndPublic}`)).toBe(edsDiary.id);
-			expect(await briefed(publicDiary.id)).toBe(publicDiary.id);
-			expect(await briefed(`@${handles.publicAndTheirs}`)).toBe(publicTriage.id);
-			expect(await briefed(`@${handles.onlyTheirs}`)).toBe("ResourceHidden");
+			expect(await briefed(`@${planner}`)).toBe(edsPlanner.id);
+			expect(await briefed(`@${ledger}`)).toBe("ResourceHidden");
+			expect(await briefed(`@${triage.toUpperCase()}`)).toBe(shared.id);
+			expect(await briefed(shared.id)).toBe(shared.id);
 		});
 	});
 });

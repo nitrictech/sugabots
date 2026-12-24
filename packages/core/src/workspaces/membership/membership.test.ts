@@ -59,6 +59,7 @@ import type { Egress } from "../../providers/network/egress.ts";
 import { Secrets } from "../../secrets/secrets.ts";
 import { ServerSettings } from "../../server-settings/server-settings.ts";
 import { unimplemented } from "../../testing.ts";
+import { membersReachingProjectNamed } from "../projects/project-reads.ts";
 import { seedProject } from "../projects/seed.test-support.ts";
 
 const WEB_APP_URL = "http://localhost:5173";
@@ -284,6 +285,25 @@ describe.skipIf(!process.env.DATABASE_URL)("Membership, against Postgres", () =>
 		).toEqual({
 			failed: "SlugTaken",
 		});
+	});
+
+	it("numbers arriving members around group mentions and both kinds of bot", async () => {
+		const { ada, workspace } = await workspaceOfAda();
+		const { defaultProject } = await seedBot(workspace.id, { handle: "everyone-2" });
+		await seedBot(workspace.id, {
+			handle: "everyone-3",
+			visibility: "personal",
+			createdById: ada.id,
+		});
+		const invitees = await Promise.all([newMember("Everyone"), newMember("Everyone")]);
+		await Promise.all(invitees.map((member) => join(workspace.id, ada.id, member)));
+
+		const members = await runOnPostgres(membersReachingProjectNamed(defaultProject));
+		expect(members.map((member) => member.handle).sort()).toEqual([
+			"ada",
+			"everyone-4",
+			"everyone-5",
+		]);
 	});
 
 	it("emails an invitation whose id is a random UUID, and lets the invitee in", async () => {

@@ -1,10 +1,10 @@
-import { handleFromName, type WorkspaceRole, workspaceRoleName } from "@sugabots/contracts";
+import { type WorkspaceRole, workspaceRoleName } from "@sugabots/contracts";
 import type { OutputOf } from "@sugabots/contracts/operations";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { rolesGrantedInWorkspace } from "../../authorization/permissions.ts";
 import { type Database, query } from "../../database/database.ts";
-import { chatParticipant, membership, user } from "../../database/schema.ts";
+import { chatParticipant, memberHandle, membership, user } from "../../database/schema.ts";
 
 import type { Approved } from "../../proofs/approved.ts";
 import type { ReachesChat } from "../../proofs/reaches-chat.ts";
@@ -25,9 +25,13 @@ export const lookUpWorkspaceRole = Effect.fn("ChatMembership.lookUpWorkspaceRole
 	const handle = approved.input.member;
 	const members = yield* query((db) =>
 		db
-			.select({ name: user.name, role: membership.role })
+			.select({ name: user.name, handle: memberHandle.handle, role: membership.role })
 			.from(chatParticipant)
 			.innerJoin(user, eq(user.id, chatParticipant.memberId))
+			.innerJoin(
+				memberHandle,
+				and(eq(memberHandle.userId, user.id), eq(memberHandle.workspaceId, workspace)),
+			)
 			.leftJoin(
 				membership,
 				and(
@@ -40,9 +44,9 @@ export const lookUpWorkspaceRole = Effect.fn("ChatMembership.lookUpWorkspaceRole
 			.orderBy(asc(chatParticipant.createdAt)),
 	);
 	const asked = handle.trim().replace(/^@/, "").toLowerCase();
-	const found = members.find((candidate) => handleFromName(candidate.name) === asked);
+	const found = members.find((candidate) => candidate.handle === asked);
 	if (!found) {
-		const handles = members.map((candidate) => `@${handleFromName(candidate.name)}`);
+		const handles = members.map((candidate) => `@${candidate.handle}`);
 		return {
 			refused: `Nobody in this chat has the handle @${asked}. The members here are: ${handles.join(", ") || "nobody"}.`,
 		};
@@ -51,9 +55,13 @@ export const lookUpWorkspaceRole = Effect.fn("ChatMembership.lookUpWorkspaceRole
 	if (changedBy.length === 0) return { member: memberAccess(found), canHelp: [], more: false };
 	const helpers = yield* query((db) =>
 		db
-			.select({ name: user.name, role: membership.role })
+			.select({ name: user.name, handle: memberHandle.handle, role: membership.role })
 			.from(membership)
 			.innerJoin(user, eq(user.id, membership.userId))
+			.innerJoin(
+				memberHandle,
+				and(eq(memberHandle.userId, user.id), eq(memberHandle.workspaceId, workspace)),
+			)
 			.where(
 				and(
 					eq(membership.workspaceId, workspace),
@@ -80,6 +88,14 @@ function rolesThatChange(role: WorkspaceRole | null): WorkspaceRole[] {
 	);
 }
 
-function memberAccess({ name, role }: { name: string; role: WorkspaceRole | null }): MemberRole {
-	return { name, handle: handleFromName(name), role: role ? workspaceRoleName(role) : "none" };
+function memberAccess({
+	name,
+	handle,
+	role,
+}: {
+	name: string;
+	handle: string;
+	role: WorkspaceRole | null;
+}): MemberRole {
+	return { name, handle, role: role ? workspaceRoleName(role) : "none" };
 }

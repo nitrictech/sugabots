@@ -17,7 +17,6 @@ import type {
 } from "@sugabots/contracts";
 import {
 	GROUP_MENTION_HANDLES,
-	handleFromName,
 	mentionPattern,
 	messagePreview,
 	textWithoutNarration,
@@ -51,6 +50,7 @@ import {
 	bot,
 	chat,
 	chatFile,
+	memberHandle,
 	membership,
 	message,
 	messageFinishedAt,
@@ -87,10 +87,8 @@ import {
 } from "../automations/execution.ts";
 import { type CursorPoint, encodeCursor, InvalidCursor, parseCursor } from "../cursor.ts";
 import {
-	authorRow,
 	messageFromRelations,
 	messageRelations,
-	namedMemberColumns,
 	recentParticipantsOf,
 	replyTurnRelation,
 	toParticipant,
@@ -187,16 +185,18 @@ export const make = Effect.gen(function* () {
 									approverStandingIn(db, reach.workspace, member, () => sql<boolean>`true`),
 								);
 					const rows = yield* query((db) => projectChats(db, projectId));
-					const chats = yield* listedChats(memberId, approver, rows);
+					const mentions = yield* mentionsOf(reach.workspace, memberId);
+					const chats = yield* listedChats(memberId, approver, rows, mentions);
 					const owned = yield* query((db) => listedAutomations(db, projectId));
 					const feedMentions = yield* query((db) =>
 						unreadMentionsIn(
 							db,
 							memberId,
 							owned.flatMap((row) => (row.feed ? [row.feed.id] : [])),
+							mentions,
 						),
 					);
-					const runs = yield* runMarks(memberId, approver, projectId);
+					const runs = yield* runMarks(memberId, approver, projectId, mentions);
 					const automations = owned.map((row) => ({
 						automation: {
 							id: row.automation.id,
@@ -296,7 +296,7 @@ export const make = Effect.gen(function* () {
 					return messages.map(
 						(row): UnreadMention => ({
 							messageId: row.id,
-							authorName: toParticipant(authorRow(row.authorMember, row.authorBot)).name,
+							authorName: row.authorName,
 							preview: replyPreview(row),
 							chatId: row.chatId,
 							projectSlug: row.defaultOfBotId === null ? row.projectSlug : null,
@@ -393,12 +393,13 @@ const listedChats = Effect.fn("ChatView.listedChats")(function* (
 	memberId: string,
 	approver: LoadsApproverStanding | undefined,
 	rows: readonly ProjectChatRow[],
+	mentions: SQL,
 ) {
 	const chatIds = rows.map((row) => row.chat.id);
 	const lastMessageTimes = yield* query((db) => lastMessageTimesOf(db, chatIds));
 	const counts = yield* query((db) => messageCounts(db, chatIds));
 	const marksOf = yield* chatMarks(memberId, approver, chatIds);
-	const mentioning = yield* query((db) => unreadMentionsIn(db, memberId, chatIds));
+	const mentioning = yield* query((db) => unreadMentionsIn(db, memberId, chatIds, mentions));
 	const statuses = yield* chatStatuses(memberId, chatIds);
 	const listed = rows.map((row): ListedChat => {
 		return {
@@ -423,6 +424,7 @@ const runMarks = Effect.fn("ChatView.runMarks")(function* (
 	memberId: string,
 	approver: LoadsApproverStanding | undefined,
 	projectId: string,
+	mentions: SQL,
 ) {
 	const runChats = yield* query((db) =>
 		db
@@ -433,7 +435,7 @@ const runMarks = Effect.fn("ChatView.runMarks")(function* (
 	);
 	const chatIds = runChats.map(({ chatId }) => chatId);
 	const marksOf = yield* chatMarks(memberId, approver, chatIds);
-	const mentioning = yield* query((db) => unreadMentionsIn(db, memberId, chatIds));
+	const mentioning = yield* query((db) => unreadMentionsIn(db, memberId, chatIds, mentions));
 	return chatIds.flatMap((chatId): RunMark[] => {
 		const mark = { chatId, ...marksOf(chatId), mentionsYou: mentioning.has(chatId) };
 		return mark.unreadMessages > 0 || mark.needsApproval || mark.mentionsYou ? [mark] : [];
@@ -628,28 +630,14 @@ function replyNotRead(memberId: string) {
 	)`;
 }
 
-/** The handle mentions of `memberId` use, or `undefined` when they have no account. */
-const memberHandleOf = Effect.fn("ChatView.memberHandleOf")(function* (
-	db: Executor,
-	memberId: string,
-) {
-	const [somebody] = yield* db
-		.select({ name: user.name })
-		.from(user)
-		.where(eq(user.id, memberId))
-		.limit(1);
-	return somebody && handleFromName(somebody.name);
-});
-
 /** Those of the chats with a message `memberId` has not read that mentions them. */
 const unreadMentionsIn = Effect.fn("ChatView.unreadMentionsIn")(function* (
 	db: Executor,
 	memberId: string,
 	chatIds: readonly string[],
+	mentions: SQL,
 ) {
 	if (chatIds.length === 0) return new Set<string>();
-	const handle = yield* memberHandleOf(db, memberId);
-	if (handle === undefined) return new Set<string>();
 	const rows = yield* db
 		.selectDistinct({ chatId: message.chatId })
 		.from(message)
@@ -662,7 +650,7 @@ const unreadMentionsIn = Effect.fn("ChatView.unreadMentionsIn")(function* (
 				completedByOthers(memberId),
 				memberExchangeInRuns(chat.kind),
 				runResultNeedsAttention(db, memberId, chat.kind),
-				mentions(handle),
+				mentions,
 				unreadBy(db, memberId, { chatId: message.chatId, at: messageFinishedAt }),
 				replyNotRead(memberId),
 			),
@@ -876,18 +864,29 @@ function caughtUpAt(db: Executor, memberId: string, chatId: SQLWrapper): SQL<Dat
 	return sql<Date | null>`greatest((${joined}) - interval '1 microsecond', (${readThrough}), (${lastWritten}))`;
 }
 
-/**
- * Whether a `message` mentions `handle`, or is a member's `@here` or
- * `@channel`. A bot's or an automation's notifies nobody, so it mentions
- * nobody.
- */
-function mentions(handle: string): SQL {
-	return sql`(${message.content} <> '' and ${message.content} like '%@%' and (${message.content} ~* ${mentionPattern(handle)} or
+/** Direct mentions count from when this handle first identified this member alone.
+ * A group mention counts only in a message from a member. */
+const mentionsOf = Effect.fn("ChatView.mentionsOf")(function* (
+	workspaceId: string,
+	memberId: string,
+) {
+	const [member] = yield* query((db) =>
+		db
+			.select({
+				handle: memberHandle.handle,
+				assignedAt: sql<string>`${memberHandle.assignedAt}::text`,
+			})
+			.from(memberHandle)
+			.where(and(eq(memberHandle.workspaceId, workspaceId), eq(memberHandle.userId, memberId))),
+	);
+	if (!member) return sql`false`;
+	return sql`(${message.content} <> '' and ${message.content} like '%@%' and (
+		(${message.createdAt} >= ${member.assignedAt} and ${message.content} ~* ${mentionPattern(member.handle)}) or
 		(${message.authorMemberId} is not null and (${sql.join(
 			GROUP_MENTION_HANDLES.map((group) => sql`${message.content} ~* ${mentionPattern(group)}`),
 			sql` or `,
 		)}))))`;
-}
+});
 
 /** How far back what waits for a member goes: past this, a message is old news, read or not. */
 const ATTENTION_WINDOW_DAYS = 30;
@@ -913,16 +912,7 @@ const unreadMentionRows = Effect.fn("ChatView.unreadMentionRows")(function* (
 			chatId: message.chatId,
 			projectSlug: project.slug,
 			defaultOfBotId: project.defaultOfBotId,
-			authorMember: namedMemberColumns,
-			authorBot: {
-				id: author.id,
-				name: author.name,
-				handle: author.handle,
-				color: author.color,
-				eyes: author.eyes,
-				shape: author.shape,
-				deleted: author.deleted,
-			},
+			authorName: sql<string>`coalesce(${user.name}, ${author.name})`,
 		})
 		.from(unread)
 		.innerJoin(message, eq(message.id, unread.id))
@@ -995,13 +985,7 @@ function unreadMentionCandidates(db: Executor, input: AttentionScope) {
 			createdAt: sql<Date>`${message.createdAt}`.as("created_at"),
 		})
 		.from(messagesAfter(input.memberId, chats.id, cutoff))
-		.where(
-			and(
-				completedByOthers(input.memberId),
-				memberExchangeInRuns(chats.kind),
-				mentions(input.handle),
-			),
-		)
+		.where(and(completedByOthers(input.memberId), memberExchangeInRuns(chats.kind), input.mentions))
 		.offset(0)
 		.as("mention_candidates");
 	return db
@@ -1024,21 +1008,16 @@ interface UnreadMention {
 
 /**
  * What is looked through for `memberId` in the workspace `workspaceId`, which
- * they are in and where `reachesChat` is what they reach. Being in the
- * workspace means they have an account, as their memberships are removed
- * with their accounts.
+ * they are in and where `reachesChat` is what they reach.
  */
 const attentionScopeIn = Effect.fn("ChatView.attentionScopeIn")(function* (
 	reached: Pick<AttentionScope, "workspaceId" | "memberId" | "reachesChat" | "reachesProject">,
 ) {
-	const handle = yield* query((db) => memberHandleOf(db, reached.memberId));
-	if (handle === undefined) {
-		return yield* Effect.die(new Error("A member in the workspace has no account"));
-	}
+	const mentions = yield* mentionsOf(reached.workspaceId, reached.memberId);
 	const since = DateTime.toDate(
 		DateTime.subtract(yield* DateTime.now, { days: ATTENTION_WINDOW_DAYS }),
 	);
-	return { ...reached, handle, since } satisfies AttentionScope;
+	return { ...reached, mentions, since } satisfies AttentionScope;
 });
 
 interface AttentionScope {
@@ -1046,8 +1025,7 @@ interface AttentionScope {
 	reachesChat: ReachesChatSql;
 	reachesProject: ReachesProjectSql;
 	memberId: string;
-	/** The member's handle, which mentions of them use. */
-	handle: string;
+	mentions: SQL;
 	since: Date;
 }
 
@@ -1126,9 +1104,7 @@ function runAttentionTerms(db: Executor, input: AttentionScope) {
 	const resultMentioningYou = db
 		.select({ id: message.id })
 		.from(message)
-		.where(
-			and(eq(message.runId, automationRun.id), eq(message.chatId, feed.id), mentions(input.handle)),
-		);
+		.where(and(eq(message.runId, automationRun.id), eq(message.chatId, feed.id), input.mentions));
 	const isNews = or(eq(automationRun.state, "failed"), posted);
 	return {
 		feed,
@@ -1472,7 +1448,7 @@ const loadMessagesPage = Effect.fn("ChatView.loadMessagesPage")(function* (
 				orderBy: { createdAt: order, id: order },
 				extras: { cursorAt: (row) => cursorTime(row.createdAt) },
 				...(range && { where: { RAW: (row) => inRange(row.createdAt, row.id) ?? sql`true` } }),
-				with: messageRelations,
+				with: messageRelations(inChat.workspaceId),
 			},
 		},
 	});
@@ -1543,7 +1519,7 @@ const loadMessagesPage = Effect.fn("ChatView.loadMessagesPage")(function* (
 							},
 							orderBy: { createdAt: "desc", id: "desc" },
 							limit: 1,
-							with: { ...messageRelations, turn: replyTurnRelation },
+							with: { ...messageRelations(inChat.workspaceId), turn: replyTurnRelation },
 						},
 					},
 				});

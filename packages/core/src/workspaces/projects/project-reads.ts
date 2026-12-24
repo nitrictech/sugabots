@@ -82,7 +82,9 @@ export const projectMembers = (projectId: string) =>
 export const membersReachingProjectNamed = (projectId: string) =>
 	query((db) =>
 		db.query.user.findMany({
-			...memberColumns,
+			...memberColumns(
+				sql`(select ${project.workspaceId} from ${project} where ${project.id} = ${projectId})`,
+			),
 			where: {
 				RAW: (member) => sql`${member.id} in (${membersReachingProject(sql`${projectId}`)})`,
 			},

@@ -177,6 +177,22 @@ describe.skipIf(!process.env.DATABASE_URL)("collaborations, against Postgres", a
 		expect((await running()).map(({ botId }) => botId)).toEqual([bots.checker.id]);
 	});
 
+	it("does not ask the new holder of a handle reassigned while the bot was writing", async () => {
+		await post("@asker is the release ready?");
+		const run = await runningTurnOf(bots.asker.id);
+		const asking = await drive(prepareTurn(run));
+		await onDatabase((db) =>
+			db.update(bot).set({ handle: "renamed" }).where(eq(bot.id, bots.helper.id)),
+		);
+		await onDatabase((db) =>
+			db.update(bot).set({ handle: "helper" }).where(eq(bot.id, bots.scout.id)),
+		);
+
+		await drive(completeTurn(asking, "@helper and @checker, can you look?"));
+		await runOnPostgres(releaseTurn(run));
+		expect((await running()).map(({ botId }) => botId)).toEqual([bots.checker.id]);
+	});
+
 	it("asks the project's other bots a reply mentions, each reading the chat up to that reply, for its asker", async () => {
 		await post("@asker is the release ready?", "Asia/Kathmandu");
 		const asking = await answer(

@@ -45,19 +45,10 @@ describe("findBot", () => {
 	});
 
 	it("finds a bot by the address the API gives it, and any bot by its id", () => {
-		const diary = { ...linear, id: "0199a3a0-0000-7000-8000-0000000000d3", handle: "diary" };
-		const ownDiary = {
-			...diary,
-			id: "0199a3a0-0000-7000-8000-0000000000d1",
-			visibility: "personal" as const,
-			address: "~0199a3a0-0000-7000-8000-0000000000d1",
-		};
-		const publicDiary = { ...diary, address: "diary" };
-		const listed = [ownDiary, publicDiary];
-
-		expect(findBot(listed, "diary")).toBe(publicDiary);
-		expect(findBot(listed, `~${ownDiary.id}`)).toBe(ownDiary);
-		expect(findBot(listed, `~${publicDiary.id}`)).toBe(publicDiary);
+		const listed = [someoneElses, personalAssistant];
+		expect(findBot(listed, personalAssistant.address)).toBe(personalAssistant);
+		expect(findBot(listed, `~${someoneElses.id}`)).toBe(someoneElses);
+		expect(findBot(listed, `~${personalAssistant.id}`)).toBe(personalAssistant);
 	});
 });
 

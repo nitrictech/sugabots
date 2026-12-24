@@ -375,7 +375,23 @@ describe("a project's chat", () => {
 		expect(document.head.querySelectorAll("title")).toHaveLength(1);
 	});
 
-	it("adds a member to the open participant list when their first message arrives", async () => {
+	it("adds a live participant without linking their handle in messages sent before they joined", async () => {
+		const content = `Earlier @${robin.handle} mention`;
+		const earlier = { ...result, content, parts: [{ type: "text" as const, text: content }] };
+		client.api.chats.get.mockReturnValue(
+			Effect.succeed(
+				projectChatDetails({
+					messages: [earlier],
+					membersReachingProject: [{ ...robin, handleSince: "2026-09-19T08:00:00.000Z" }],
+				}),
+			),
+		);
+		client.api.chats.messages.mockReturnValue(
+			Effect.succeed({
+				items: [{ kind: "message", message: earlier }],
+				nextCursor: null,
+			}),
+		);
 		const updates = controlledEventStream();
 		client.events.chat.mockReturnValue(updates.stream);
 		mount(`/suga/projects/${project.slug}/${chatId}`);
@@ -385,9 +401,15 @@ describe("a project's chat", () => {
 		await panel.findByText(lead.name);
 		expect(panel.queryByText(robin.name)).toBeNull();
 
-		const question = { ...result, id: "0199a3a0-0000-7000-8000-0000000003f9", author: robin };
+		const question = {
+			...result,
+			id: "0199a3a0-0000-7000-8000-0000000003f9",
+			author: robin,
+			createdAt: "2026-09-20T08:00:00.000Z",
+		};
 		updates.emit(streamEvent("message.created", { chatId, message: question }));
 		await panel.findByText(robin.name);
+		screen.getByText(content);
 	});
 
 	it("shows the project's computer, which its default bot works on whether or not it has one of its own", async () => {
@@ -447,7 +469,7 @@ describe("a project's chat", () => {
 		const retryKey = "unconfirmed-prices";
 		recordSending(sam.id, chatId, {
 			draft,
-			sent: { retryKey, message: `@${other.handle} ${draft}`, bots: [otherParticipant], files: [] },
+			sent: { retryKey, bots: [{ ...otherParticipant, handle: lead.handle }], files: [] },
 		});
 		settleNotSent(sam.id, chatId, retryKey);
 		client.api.projects.listBots.mockReturnValueOnce(Effect.succeed([lead]));
@@ -460,6 +482,14 @@ describe("a project's chat", () => {
 		await waitFor(() => expect(send.hasAttribute("disabled")).toBe(false));
 		expect(screen.getByRole("textbox").textContent).toBe(draft);
 		expect(client.api.chats.send).not.toHaveBeenCalled();
+		fireEvent.click(send);
+		await waitFor(() =>
+			expect(client.api.chats.send).toHaveBeenCalledWith(
+				expect.objectContaining({
+					payload: expect.objectContaining({ message: `@${other.handle} ${draft}` }),
+				}),
+			),
+		);
 	});
 
 	it("names a bot once when the draft both replies to it and mentions it", async () => {
