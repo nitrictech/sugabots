@@ -12,16 +12,23 @@ export function composerReplies(
 	chatBots: ChatBots,
 	unresolvedMembers?: LoadingList,
 ) {
-	const replies = draftReplies(floor, chatBots.records);
+	const replies = draftReplies(floor, chatBots);
 	if (!replies) return waitForList("project bots", chatBots);
 	if (unresolvedMembers) return waitForList("project members", unresolvedMembers);
 
 	const { hint, repliers, model, withoutModel } = replies;
+	const { models } = chatBots;
+	if (repliers.length > 0 && !models.data) {
+		return waitForList("models", { pending: models.isPending, retry: () => void models.refetch() });
+	}
 	const first = repliers[0];
 	return {
 		repliers,
 		model: model && <ModelName modelId={model} />,
-		held: withoutModel.length > 0 && <BotsWithoutModelNotice bots={withoutModel} />,
+		held: withoutModel.length > 0 && (
+			<BotsWithoutModelNotice owner={chatBots.owner} bots={withoutModel} />
+		),
+		loading: undefined,
 		hint:
 			hint && first && repliers.length > 1 ? (
 				<>
@@ -37,15 +44,24 @@ export function composerReplies(
 	};
 }
 
-function waitForList(list: "project bots" | "project members", { pending, retry }: LoadingList) {
+function waitForList(
+	list: "project bots" | "project members" | "models",
+	{ pending, retry }: LoadingList,
+) {
 	return {
 		repliers: [],
 		model: undefined,
 		hint: undefined,
-		held: pending ? (
-			`Loading ${list}…`
-		) : (
-			<Button type="button" size="xs" variant="link" onClick={retry}>
+		loading: pending ? `Loading ${list}…` : undefined,
+		held: !pending && (
+			<Button
+				type="button"
+				size="xs"
+				variant="link"
+				// Keep the draft focused so the phone tabs don't move Retry before the tap lands.
+				onMouseDown={(event) => event.preventDefault()}
+				onClick={retry}
+			>
 				Retry loading {list}
 			</Button>
 		),

@@ -1256,7 +1256,9 @@ describe("a bot on a phone", () => {
 		);
 		mount(`/suga/bots/${personalAssistant.handle}/new`);
 
-		await screen.findByText(/A workspace administrator turns on a model for it/);
+		await screen.findByText(
+			`Ask a workspace Admin to turn on a model for ${personalAssistant.name}.`,
+		);
 		expect(screen.queryByRole("link", { name: "Choose a model" })).toBeNull();
 	});
 

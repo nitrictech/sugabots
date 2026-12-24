@@ -335,7 +335,7 @@ export function FileChatPanel({
 								}
 								held={
 									bot.model === null ? (
-										<BotsWithoutModelNotice bots={[bot]} />
+										<BotsWithoutModelNotice owner={owner} bots={[{ bot, problem: "notChosen" }]} />
 									) : attachments.items.length > 0 && !draft.trim() ? (
 										"Describe what the bot should do with the files."
 									) : (
