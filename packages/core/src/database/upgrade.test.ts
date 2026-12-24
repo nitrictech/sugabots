@@ -1856,6 +1856,7 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 				reportedRequests: 2,
 				unknownCostRequests: 0,
 			});
+			expect(usage.unknownBot).toMatchObject({ usd: 0.5, reportedRequests: 1 });
 			expect(usage.usd).toBe(0.875);
 		});
 

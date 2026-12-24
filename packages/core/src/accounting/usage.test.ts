@@ -39,7 +39,7 @@ describe.skipIf(!process.env.DATABASE_URL)("usage, against Postgres", () => {
 
 	beforeEach(async () => {
 		const { workspace, members } = await createWorkspaceFixture(
-			{},
+			{ timeZone: "Australia/Sydney" },
 			{
 				admin: { role: "admin" },
 				otherAdmin: { role: "admin" },
@@ -88,8 +88,9 @@ describe.skipIf(!process.env.DATABASE_URL)("usage, against Postgres", () => {
 			{ startedAt, costUsd: 0, costSource: "subscription" },
 			{ startedAt, costUsd: 0, costSource: "local" },
 			{ startedAt, outcome: "failed" },
-			{ startedAt },
-			{ startedAt, outcome: "aborted" },
+			// Removed providers of the same model appear together.
+			{ startedAt, providerId: crypto.randomUUID() },
+			{ startedAt, providerId: crypto.randomUUID(), outcome: "aborted" },
 			{ startedAt: new Date("2026-09-10T02:00:00Z"), botId: secondBotId, ...estimated(2) },
 			{
 				startedAt: new Date("2026-09-10T03:00:00Z"),
@@ -113,7 +114,10 @@ describe.skipIf(!process.env.DATABASE_URL)("usage, against Postgres", () => {
 			{ botId: firstBotId, ...firstBot },
 			{ botId: secondBotId, usd: 2, estimatedRequests: 1 },
 		]);
-		expect(usage.models).toMatchObject([{ model: "claude-sonnet", ...totals }]);
+		expect(usage.models).toMatchObject([
+			{ model: "claude-sonnet", ...totals, unknownCostRequests: 0 },
+			{ model: "claude-sonnet", providerName: null, unknownCostRequests: 2 },
+		]);
 		expect(usage.systemBots).toMatchObject({ usd: 0.25, estimatedRequests: 1 });
 		expect(usage.days).toHaveLength(30);
 		expect(usage.days[2]).toMatchObject({ date: "2026-09-03", ...firstBot });

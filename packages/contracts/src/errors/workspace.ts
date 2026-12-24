@@ -52,8 +52,8 @@ export class SlugShapedLikeUuid
 
 /**
  * Postgres does not have the time zone, though the API's own check passed:
- * their time zone databases can differ. Every day and month in the workspace
- * is worked out in Postgres, so it has to know the zone.
+ * their time zone databases can differ. Postgres needs the zone to work out
+ * a report's days and months.
  */
 export class TimeZoneUnknown
 	extends Schema.TaggedError<TimeZoneUnknown>()("TimeZoneUnknown", {})

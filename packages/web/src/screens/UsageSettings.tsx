@@ -66,6 +66,7 @@ export function UsageSettings({
 	now?: Date;
 }) {
 	const [timeZone, setTimeZone] = useState(() => browserTimeZone() ?? DEFAULT_TIME_ZONE);
+	const [view, setView] = useState<BreakdownView>("Bot");
 	const today = dateIn(now, timeZone);
 	const thisMonth = today.slice(0, 7);
 	// Follow the current month across zone changes unless an earlier month was selected.
@@ -102,7 +103,9 @@ export function UsageSettings({
 			) : usage.data ? (
 				<>
 					<UsageSummary usage={usage.data} today={today} stale={usage.isPlaceholderData} />
-					<Breakdown usage={usage.data} stale={usage.isPlaceholderData} />
+					<Tabs value={view} onValueChange={setView}>
+						<Breakdown usage={usage.data} stale={usage.isPlaceholderData} />
+					</Tabs>
 				</>
 			) : (
 				<Skeleton aria-hidden className="h-56" />
@@ -222,6 +225,7 @@ function UsageSummary({
 	/** Whether this is the month before the one stepped to, shown while that one loads. */
 	stale: boolean;
 }) {
+	const requests = requestCount(usage);
 	const unknown = usage.unknownCostRequests;
 	const first = usage.days[0];
 	const last = usage.days.at(-1);
@@ -250,7 +254,7 @@ function UsageSummary({
 						{costLabel(usage)}
 					</Text>
 					<Text size="sm" tone="muted">
-						{requestLabel(requestCount(usage))}
+						{requestLabel(requests)}
 					</Text>
 				</Row>
 				{unknown > 0 && (
@@ -270,7 +274,7 @@ function UsageSummary({
 							Estimated {formatUsd(usage.estimatedUsd)} for {requestLabel(usage.estimatedRequests)}
 						</Text>
 					)}
-					{usage.coveredRequests > 0 && (
+					{usage.coveredRequests > 0 && usage.coveredRequests < requests && (
 						<Text size="xs">Covered {requestLabel(usage.coveredRequests)}</Text>
 					)}
 				</Row>
@@ -329,27 +333,25 @@ interface Line extends UsageTotals {
 
 function Breakdown({ usage, stale }: { usage: WorkspaceUsage; stale: boolean }) {
 	return (
-		<Tabs defaultValue="Bot">
-			<SettingsGroup
-				label="Breakdown"
-				action={
-					<TabsList aria-label="Break the month down by">
-						{breakdowns.map((view) => (
-							<TabsTrigger key={view} value={view}>
-								{view}
-							</TabsTrigger>
-						))}
-					</TabsList>
-				}
-				note="Reported amounts come from providers. Estimates use token counts and published rates. Covered requests have no separate charge. Subscription fees and local hosting costs aren't included."
-			>
-				{breakdowns.map((view) => (
-					<TabsContent key={view} value={view} aria-busy={stale}>
-						<BreakdownList usage={usage} view={view} />
-					</TabsContent>
-				))}
-			</SettingsGroup>
-		</Tabs>
+		<SettingsGroup
+			label="Breakdown"
+			action={
+				<TabsList aria-label="Break the month down by">
+					{breakdowns.map((view) => (
+						<TabsTrigger key={view} value={view}>
+							{view}
+						</TabsTrigger>
+					))}
+				</TabsList>
+			}
+			note="Reported amounts come from providers. Estimates use token counts and published rates. Covered requests have no separate charge. Subscription fees and local hosting costs aren't included."
+		>
+			{breakdowns.map((view) => (
+				<TabsContent key={view} value={view} aria-busy={stale}>
+					<BreakdownList usage={usage} view={view} />
+				</TabsContent>
+			))}
+		</SettingsGroup>
 	);
 }
 
@@ -359,9 +361,7 @@ function BreakdownList({ usage, view }: { usage: WorkspaceUsage; view: Breakdown
 		return (
 			<div className="px-4 py-6">
 				<Text as="p" size="sm" align="center" tone="muted">
-					{requestCount(usage)
-						? "No requests attributed to a bot."
-						: `No model requests in ${longMonthLabel(usage.month)}.`}
+					No model requests in {longMonthLabel(usage.month)}.
 				</Text>
 			</div>
 		);
@@ -455,22 +455,13 @@ function linesFor(view: BreakdownView, usage: WorkspaceUsage): Line[] {
 				label: bot.name ?? "Deleted bot",
 				color: bot.color ? botPalettes[bot.color].face : undefined,
 			}));
-			if (requestCount(usage.personalAssistants))
-				lines.push({
-					...usage.personalAssistants,
-					key: "personal-assistants",
-					icon: <InitialAvatar name="Starter bots" />,
-					label: "Starter bots",
-					sub: "All members combined",
-				});
-			if (requestCount(usage.systemBots))
-				lines.push({
-					...usage.systemBots,
-					key: "system-bots",
-					icon: <InitialAvatar name="System bots" />,
-					label: "System bots",
-					sub: "Compaction, model tests",
-				});
+			function addGroup(label: string, totals: UsageTotals | undefined, sub?: string) {
+				if (!totals || !requestCount(totals)) return;
+				lines.push({ ...totals, key: label, icon: <InitialAvatar name={label} />, label, sub });
+			}
+			addGroup("Unknown bot", usage.unknownBot);
+			addGroup("Starter bots", usage.personalAssistants, "All members combined");
+			addGroup("System bots", usage.systemBots, "Compaction, model tests");
 			return lines;
 		}
 		case "Model": {
@@ -482,7 +473,7 @@ function linesFor(view: BreakdownView, usage: WorkspaceUsage): Line[] {
 					(model.builtIn ? providerBuiltIn(model.builtIn).name : "Removed provider");
 				return {
 					...model,
-					key: `${model.model}:${model.providerName}`,
+					key: JSON.stringify([model.model, model.builtIn, model.providerName]),
 					icon: <ProviderTile name={providerName} builtIn={model.builtIn} />,
 					label,
 					sub: providerName,
