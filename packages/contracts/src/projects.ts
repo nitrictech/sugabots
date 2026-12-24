@@ -17,7 +17,7 @@ export type ProjectRole = typeof projectRoleSchema.Type;
 export const projectAccessChoiceSchema = Schema.Literals(["allow", "ask", "deny"]);
 export type ProjectAccessChoice = typeof projectAccessChoiceSchema.Type;
 
-/** One member's private choices for direct chats with one bot. Omitted actions follow the default. */
+/** One member’s choices for direct chats with a bot or for one private automation. Omitted actions follow the default. */
 export const directChatAccessSchema = Schema.Struct({
 	botRevision: Schema.Int,
 	/** Prevent a stale dialog from restoring access revoked in another session. */

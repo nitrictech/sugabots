@@ -90,6 +90,23 @@
 				"ResourceHidden": 404
 			}
 		},
+		"automations.projectAccess": {
+			"route": "GET /projects/:projectId/automations/:automationId/project-access",
+			"answers": [
+				200
+			],
+			"params": {
+				"projectId": "uuid",
+				"automationId": "string"
+			},
+			"query": {},
+			"body": {},
+			"errors": {
+				"ActionForbidden": 403,
+				"BotCannotReach": 403,
+				"ResourceHidden": 404
+			}
+		},
 		"automations.projectRuns": {
 			"route": "GET /projects/:projectId/runs",
 			"answers": [
@@ -192,6 +209,26 @@
 				"AutomationTriggerConflict": 409,
 				"AutomationTriggerRejected": 400,
 				"BotCannotReach": 403,
+				"ResourceHidden": 404
+			}
+		},
+		"automations.setProjectAccess": {
+			"route": "PUT /projects/:projectId/automations/:automationId/project-access",
+			"answers": [
+				204
+			],
+			"params": {
+				"projectId": "uuid",
+				"automationId": "string"
+			},
+			"query": {},
+			"body": {
+				"settings": "{ botRevision: integer; version: integer; default: \"deny\"; projects: object }"
+			},
+			"errors": {
+				"ActionForbidden": 403,
+				"BotCannotReach": 403,
+				"DirectChatAccessChanged": 409,
 				"ResourceHidden": 404
 			}
 		},

@@ -16,7 +16,14 @@ import {
 } from "../../database/database.ts";
 import type { DomainEvents } from "../../database/events/domain-events.ts";
 import type * as schema from "../../database/schema.ts";
-import { automationRun, message, type TurnReason, toolCall, turn } from "../../database/schema.ts";
+import {
+	automationRun,
+	file,
+	message,
+	type TurnReason,
+	toolCall,
+	turn,
+} from "../../database/schema.ts";
 import type { HoldsWorkspaceLock } from "../../proofs/workspace-lock.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { Lanes } from "../../workflows/lanes.ts";
@@ -375,7 +382,7 @@ const lastReplyText = (run: schema.RunRow) =>
 		([row]) => (row ? textWithoutNarration(row.parts) : ""),
 	);
 
-/** Each file written in the chat `chatId`, as `filesWrittenBy` its calls in the order they finished. */
+/** A run can edit a file in another project. Only files made in this run belong in its report. */
 const filesWrittenIn = (chatId: string) =>
 	Effect.map(
 		query((db) =>
@@ -383,6 +390,13 @@ const filesWrittenIn = (chatId: string) =>
 				.select({ tool: toolCall.tool, status: toolCall.status, output: toolCall.output })
 				.from(toolCall)
 				.innerJoin(turn, eq(turn.id, toolCall.turnId))
+				.innerJoin(
+					file,
+					and(
+						eq(file.createdInChatId, chatId),
+						sql`${file.id}::text = ${toolCall.output} ->> 'fileId'`,
+					),
+				)
 				.where(
 					and(
 						eq(toolCall.chatId, chatId),

@@ -628,7 +628,9 @@ export const make = Effect.gen(function* () {
 						yield* setChatResolved(chat, approved.input.resolved);
 						yield* holdTurnOf(approved.principal.value);
 						if (reach.as.kind === "asker") {
-							yield* proveCanResolveChat(yield* proveReachesChat(reach.principal, reach.chat));
+							yield* proveCanResolveChat(
+								yield* proveReachesChat(reach.principal, reach.chat, { via: "byProjectAccess" }),
+							);
 						}
 					}),
 				),

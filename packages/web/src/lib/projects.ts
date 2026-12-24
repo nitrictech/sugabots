@@ -238,20 +238,31 @@ export function usePlaceProjectBot(projectId: string) {
 }
 
 /** Fetch on opening so a new model or instructions can never leave a stale Allow on screen. */
-export function useDirectChatAccess(projectId: string) {
+export function useProjectAccess(projectId: string, automationId?: string) {
 	const access = useQuery({
-		queryKey: ["direct-chat-access", projectId],
+		queryKey: ["project-access", projectId, automationId],
 		queryFn: ({ signal }) =>
-			Effect.runPromise(client.api.projects.directChatAccess({ params: { projectId } }), {
-				signal,
-			}),
+			Effect.runPromise(
+				automationId
+					? client.api.automations.projectAccess({ params: { projectId, automationId } })
+					: client.api.projects.directChatAccess({ params: { projectId } }),
+				{ signal },
+			),
 		gcTime: 0,
 		staleTime: Infinity,
 	});
 	const save = useMutation({
 		mutationFn: (settings: DirectChatAccess) =>
 			Effect.runPromise(
-				client.api.projects.setDirectChatAccess({ params: { projectId }, payload: { settings } }),
+				automationId
+					? client.api.automations.setProjectAccess({
+							params: { projectId, automationId },
+							payload: { settings: { ...settings, default: "deny" } },
+						})
+					: client.api.projects.setDirectChatAccess({
+							params: { projectId },
+							payload: { settings },
+						}),
 			),
 	});
 	return { access, save };

@@ -2211,7 +2211,7 @@ export const recordTurnSources = (
 ) => {
 	if (
 		principal._tag !== "BotForAsker" ||
-		principal.bounds.kind !== "member" ||
+		principal.bounds.kind === "chat" ||
 		!principal.admission ||
 		(!projects.length && !chats.length)
 	)

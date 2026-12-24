@@ -11,8 +11,8 @@ import type { SignedInUser } from "./signed-in-user.ts";
 
 /**
  * Who may steer or interrupt a turn, decided from the turn once its chat is
- * proven reachable. Only its asker steers it, so nobody steers a run's turns,
- * but a personal bot's creator steers those of its runs. Its asker may
+ * proven reachable. Only its asker can steer it, including the member
+ * whose private automation started it. Its asker may
  * interrupt it, and so may anyone who may manage its project and reaches its
  * chat, and, for a run's turn, anyone who may approve its calls; interrupting
  * takes a member.
@@ -47,8 +47,7 @@ export const proveCanSteer = <P, C, T>(reach: ReachesChat<P, C>, turnId: Named<T
 	Effect.gen(function* () {
 		const facts = yield* turnInChat(reach, turnId.value);
 		const acting = reach.principal.value;
-		// A run's turns act for no member, so nobody steers them; a personal
-		// bot's runs act for its creator, who may.
+		// A Public or Private project's automation has no member as its asker.
 		if (acting._tag !== "UserSession" || acting.userId !== askerOf(facts)) {
 			return yield* Effect.fail(new ActionForbidden({ proof: "CanSteer" }));
 		}

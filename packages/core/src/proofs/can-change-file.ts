@@ -17,15 +17,16 @@ export const proveCanChangeFile = <P, C, F>(
 	reach: ReachesFile<P, F>,
 ): Effect.Effect<CanChangeFile<P, F>, ResourceHidden | ActionForbidden> => {
 	const acting = reach.principal.value;
-	if (
-		workingChat.project.id !== reach.project.id &&
-		!(acting._tag === "BotForAsker" && acting.bounds.kind === "member")
-	) {
+	const elsewhere = workingChat.project.id !== reach.project.id;
+	if (elsewhere && !(acting._tag === "BotForAsker" && acting.bounds.kind !== "chat")) {
 		return Effect.fail(new ResourceHidden({ resource: "file" }));
 	}
 	const actsForRun =
 		acting._tag === "AutomationRun" || (acting._tag === "BotForAsker" && acting.askedByAutomation);
-	if ((actsForRun && acting.chat !== reach.chat) || !changesIn(reach.as, reach.project)) {
+	if (
+		(!elsewhere && actsForRun && acting.chat !== reach.chat) ||
+		!changesIn(reach.as, reach.project)
+	) {
 		return Effect.fail(new ActionForbidden({ proof: "CanChangeFile" }));
 	}
 	const proof: CanChangeFile<P, F> = CanChangeFileProof.prove([reach.principal, reach.file], {

@@ -1,7 +1,9 @@
 export { AutomationNameTaken } from "@sugabots/contracts/errors/automations";
 export * as AutomationStore from "./store.ts";
 
+import type { AutomationProjectAccess } from "@sugabots/contracts";
 import { AutomationNameTaken } from "@sugabots/contracts/errors/automations";
+import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import type { UserText } from "@sugabots/errors";
 import {
 	and,
@@ -17,6 +19,7 @@ import {
 	sql,
 } from "drizzle-orm";
 import { Context, DateTime, Effect, Layer } from "effect";
+import { reachesProjectFor } from "../../authorization/access.ts";
 import {
 	beforeCommit,
 	query,
@@ -38,7 +41,11 @@ import {
 	chat as schemaChat,
 } from "../../database/schema.ts";
 import type { DoesStoredWork } from "../../proofs/does-stored-work.ts";
+import type { ReachesProjectAutomation } from "../../proofs/reaches-project-automation.ts";
+import type { SignedInUser } from "../../proofs/signed-in-user.ts";
+import type { HoldsWorkspaceLock } from "../../proofs/workspace-lock.ts";
 import { processLayer, Tier } from "../../tiers.ts";
+import { nextPrivateAccess } from "../../workspaces/projects/direct-chat-access.ts";
 import { ChatEvents } from "../chat-events.ts";
 import { ChatEvent } from "../events.ts";
 import type { Turns } from "../turns/turns.ts";
@@ -741,6 +748,39 @@ export function endingOf(run: schema.RunRow): Turns.Ended | undefined {
 
 /** A deleted bot stops everywhere. A departing member stops only their own private work. */
 export type StopTarget = { readonly botId: string } | { readonly automationIds: string[] };
+
+export const saveProjectAccess = <P, W, J, A>(
+	lock: HoldsWorkspaceLock<P, W>,
+	user: SignedInUser<NoInfer<P>>,
+	reach: ReachesProjectAutomation<NoInfer<P>, J, A>,
+	settings: AutomationProjectAccess,
+) =>
+	Effect.gen(function* () {
+		const next = yield* nextPrivateAccess(lock, user, reach, settings);
+		const ids = Object.keys(settings.projects);
+		if (ids.length) {
+			const joined = yield* query((db) =>
+				db
+					.select({ id: project.id })
+					.from(project)
+					.where(
+						and(
+							inArray(project.id, ids),
+							eq(project.workspaceId, reach.workspace),
+							isNull(project.defaultOfBotId),
+							reachesProjectFor(project.id, user.userId),
+						),
+					),
+			);
+			if (joined.length !== ids.length) return yield* new ResourceHidden({ resource: "project" });
+		}
+		yield* query((db) =>
+			db
+				.update(automation)
+				.set({ projectAccess: next })
+				.where(eq(automation.id, reach.automation.value)),
+		);
+	});
 
 export const pauseDepartingMembersAutomations = (departing: {
 	workspaceId: string;

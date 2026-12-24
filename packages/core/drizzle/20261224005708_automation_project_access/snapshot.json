@@ -1,0 +1,48 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "ba997ab3-18ae-440d-9463-7ef3116824df",
+  "prevIds": [
+    "491dea99-c588-485d-a102-5f578fce6cc2",
+    "6ee4cd80-4124-4bee-a814-8bd4af3e146b"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "automation",
+        "project_access"
+      ],
+      "writes": [
+        "s|col|public.automation.project_access",
+        "n|col|public.automation.project_access",
+        "e|col|public.automation.project_access"
+      ],
+      "reads": [
+        "n|tbl|public.automation",
+        "n|sch|public"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation",
+        "name": "project_access",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

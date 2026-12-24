@@ -1,8 +1,14 @@
 import { ChevronDown, Sliders } from "@nitric/suga-icons";
-import type { Bot, DirectChatAccess, Project, ProjectAccessChoice } from "@sugabots/contracts";
+import type {
+	Automation,
+	Bot,
+	DirectChatAccess,
+	Project,
+	ProjectAccessChoice,
+} from "@sugabots/contracts";
 import { useState } from "react";
 import { failureMessage } from "@/lib/failure.ts";
-import { useDirectChatAccess, useProjects } from "@/lib/projects.ts";
+import { useProjectAccess, useProjects } from "@/lib/projects.ts";
 import {
 	DialogForm,
 	DialogFormBody,
@@ -34,18 +40,35 @@ const choices = { allow: "Allow", ask: "Ask", deny: "Deny" } as const;
 const actions = { read: "Read", change: "Make changes" } as const;
 type Action = keyof typeof actions;
 
-/** Opens the member's private choices from the composer in any direct chat with this bot. */
-export function ProjectAccessButton({ bot }: { bot: Bot }) {
+type PrivateAutomation = Pick<Automation, "id" | "name">;
+
+/** Edits the member's choices for one private automation or their direct chats with this bot. */
+export function ProjectAccessButton({
+	bot,
+	automation,
+}: {
+	bot: Bot;
+	automation?: PrivateAutomation;
+}) {
 	const [open, setOpen] = useState(false);
 	if (bot.deleted || !bot.defaultProjectId) return null;
 	return (
 		<Dialog open={open} onOpenChange={setOpen}>
-			<DialogTrigger render={<Button size="xs" variant="ghost" type="button" />}>
+			<DialogTrigger
+				render={
+					<Button
+						size={automation ? "sm" : "xs"}
+						variant={automation ? "outline" : "ghost"}
+						type="button"
+					/>
+				}
+			>
 				<Sliders aria-hidden /> Project access
 			</DialogTrigger>
 			{open && (
 				<AccessForm
-					key={bot.defaultProjectId}
+					key={automation?.id ?? bot.defaultProjectId}
+					automation={automation}
 					projectId={bot.defaultProjectId}
 					botName={bot.name}
 					close={() => setOpen(false)}
@@ -58,13 +81,15 @@ export function ProjectAccessButton({ bot }: { bot: Bot }) {
 function AccessForm({
 	projectId,
 	botName,
+	automation,
 	close,
 }: {
 	projectId: string;
 	botName: string;
+	automation: PrivateAutomation | undefined;
 	close: () => void;
 }) {
-	const { access, save } = useDirectChatAccess(projectId);
+	const { access, save } = useProjectAccess(projectId, automation?.id);
 	const projects = useProjects();
 	const [draft, setDraft] = useState<DirectChatAccess>();
 	const settings = draft ?? access.data?.settings;
@@ -72,20 +97,41 @@ function AccessForm({
 	const customCount = joined?.filter((p) => settings?.projects[p.id]).length ?? 0;
 	const toSave = draft ?? (access.data?.botChanged ? settings : undefined);
 	const error = save.error ?? access.error ?? projects.error;
+	const projectChoices =
+		settings &&
+		joined?.map((project) => (
+			<ProjectChoices
+				key={project.id}
+				project={project}
+				settings={settings}
+				onChange={setDraft}
+				fixedDefault={!!automation}
+			/>
+		));
 
 	return (
 		<DialogForm
 			onSubmit={(event) => {
 				event.preventDefault();
 				event.stopPropagation();
-				if (toSave && !save.isPending) save.mutate(toSave, { onSuccess: close });
+				if (!toSave || save.isPending) return;
+				if (automation && joined) {
+					// A saved choice can outlive the member’s access to that project.
+					const projects = Object.fromEntries(
+						joined.flatMap(({ id }) => (toSave.projects[id] ? [[id, toSave.projects[id]]] : [])),
+					);
+					save.mutate({ ...toSave, projects }, { onSuccess: close });
+					return;
+				}
+				save.mutate(toSave, { onSuccess: close });
 			}}
 		>
 			<DialogFormHeader title="Project access" />
 			<DialogFormBody>
 				<Text as="p" size="sm">
-					Choose what {botName} can do for you across your direct chats in this workspace. Your own
-					permissions still apply.
+					{automation
+						? `“${automation.name}” starts with no access to other projects. Your direct chat settings don’t apply.`
+						: `Choose what ${botName} can do for you across your direct chats in this workspace. Your own permissions still apply.`}
 				</Text>
 				{access.data?.botChanged && (
 					<Alert>
@@ -94,8 +140,27 @@ function AccessForm({
 					</Alert>
 				)}
 				{error && <Alert variant="destructive">{failureMessage(error)}</Alert>}
-				{access.isPending && <Text role="status">Loading access…</Text>}
-				{settings && (
+				{(access.isPending || projects.isPending) && <Text role="status">Loading access…</Text>}
+				{settings && automation && (
+					<Stack gap={4}>
+						<Text as="p" size="sm" tone="muted">
+							Allow applies to every run, including runs started by a webhook or GitHub. With Ask,
+							you approve each request separately.
+						</Text>
+						{joined?.length === 0 ? (
+							<Text size="sm" tone="muted">
+								Join a project to give this automation access.
+							</Text>
+						) : (
+							projectChoices
+						)}
+						<Text as="p" size="sm" tone="muted">
+							Editing a file needs both Read and Make changes. Connectors and computers stay in
+							their project.
+						</Text>
+					</Stack>
+				)}
+				{settings && !automation && (
 					<>
 						<SettingsGroup note="With Ask, you approve each request separately.">
 							<SettingsRow
@@ -123,14 +188,7 @@ function AccessForm({
 								</CollapsibleTrigger>
 								<CollapsibleContent>
 									<Stack gap={4} className="mt-3">
-										{joined.map((project) => (
-											<ProjectChoices
-												key={project.id}
-												project={project}
-												settings={settings}
-												onChange={setDraft}
-											/>
-										))}
+										{projectChoices}
 									</Stack>
 								</CollapsibleContent>
 							</Collapsible>
@@ -143,7 +201,7 @@ function AccessForm({
 			</DialogFormBody>
 			<DialogFormFooter
 				action={save.isPending ? "Saving…" : "Save"}
-				actionDisabled={!toSave || save.isPending}
+				actionDisabled={!toSave || save.isPending || (!!automation && !joined)}
 				cancelDisabled={save.isPending}
 			/>
 		</DialogForm>
@@ -154,18 +212,22 @@ function ProjectChoices({
 	project,
 	settings,
 	onChange,
+	fixedDefault,
 }: {
 	project: Project;
+	fixedDefault: boolean;
 	settings: DirectChatAccess;
 	onChange: (next: DirectChatAccess) => void;
 }) {
 	const { id, name } = project;
-	const items = { inherit: `Default (${choices[settings.default]})`, ...choices };
+	const items = fixedDefault
+		? choices
+		: { inherit: `Default (${choices[settings.default]})`, ...choices };
 	const choose = (action: Action, next: ProjectAccessChoice | "inherit" | null) => {
 		if (!next) return;
 		const projects = { ...settings.projects };
 		const override = { ...projects[id] };
-		if (next === "inherit") delete override[action];
+		if (next === "inherit" || (fixedDefault && next === "deny")) delete override[action];
 		else override[action] = next;
 		if (override.read || override.change) projects[id] = override;
 		else delete projects[id];
@@ -177,7 +239,7 @@ function ProjectChoices({
 				const label = actions[action];
 				const select = (
 					<Select<ProjectAccessChoice | "inherit">
-						value={settings.projects[id]?.[action] ?? "inherit"}
+						value={settings.projects[id]?.[action] ?? (fixedDefault ? "deny" : "inherit")}
 						items={items}
 						onValueChange={(next) => choose(action, next)}
 					>

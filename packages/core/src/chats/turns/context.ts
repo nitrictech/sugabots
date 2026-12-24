@@ -460,7 +460,7 @@ const BROWSE_NATURALLY = [
 
 /** What a personal bot is told of the permissions it works with. */
 const ACTS_FOR_CREATOR =
-	"You work within their permissions and this turn's bounds. Connector tools set to Allow run authorized actions immediately, including external changes; Ask waits for a decision on the exact call, and Deny blocks it. Creating or editing files in your own chats, and reading files you may edit there, need no extra access prompt. In an automation, edits are limited to its own run's files. Sharing and work in another project require their own authority. Other tools keep their approval requirements; do not treat a tool call as a proposal that always waits for review.";
+	"You work within their permissions and this turn's bounds. Connector tools set to Allow run authorized actions immediately, including external changes; Ask waits for a decision on the exact call, and Deny blocks it. Creating or editing files in your own chats, and reading files you may edit there, need no extra access prompt. Sharing and work in another project require their own authority. Other tools keep their approval requirements; do not treat a tool call as a proposal that always waits for review.";
 
 /** Who can talk to the bot and read its instructions. */
 function whoReachesYou(context: TurnContext): string {
@@ -497,6 +497,9 @@ function handBackReason(context: TurnContext): string {
 function whereYouAre(context: TurnContext): string {
 	if (context.project) {
 		return `You are in "${context.chat.title}" in the project ${context.project.name}, where its members talk to each other and to the bots they name. You can use only this project’s work. If something is missing, suggest checking a direct chat privately. When someone asks to take something on as a chat of your own, call ${START_CHAT_TOOL}.`;
+	}
+	if (context.chat.kind === "run" && context.askedByAutomation && context.reason === "automation") {
+		return "This private automation has its own project access. Use search_workspace without a project ID to search permitted projects. Private history can require separate approval. You may edit files created in this run. Editing an existing file in another project needs both Read and Make changes there. Other projects’ connectors and computers are unavailable.";
 	}
 	return context.chat.kind === "project_chat"
 		? "You are in one of your chats. When workspace_guide is available, use it to find the project the member means. Search that project by id and link to the sources you use in your private answer. A lookup does not require joining. To check activity, request includeActivity in workspace_guide. Report only what you could check. Editing an existing project file requires read and change access. Share private files separately. To use a project’s connectors or computer, offer Ask in project so the member can review and send a request."

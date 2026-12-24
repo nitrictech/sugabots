@@ -4,7 +4,11 @@ import { eq } from "drizzle-orm";
 import { Cause, Context, Effect, Layer, Logger, Stream } from "effect";
 import { WorkflowEngine } from "effect/workflow";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { seedMessage, seedModelProvider } from "../../authentication/seed.test-support.ts";
+import {
+	seedMessage,
+	seedModelProvider,
+	seedProjectChat,
+} from "../../authentication/seed.test-support.ts";
 import { SystemWorkAuthentication } from "../../authentication/system-work.ts";
 import { askerColumns } from "../../authentication/turn-facts.ts";
 import { beforeCommit, type Database, query, transaction } from "../../database/database.ts";
@@ -29,6 +33,7 @@ import {
 	runOnPostgres,
 } from "../../database/testing.ts";
 import { createTestUser } from "../../database/workspace.test-support.ts";
+import { Files } from "../../files/files.ts";
 import { asMember, signedIn } from "../../operations/chats/testing.ts";
 import { servedOperations } from "../../operations/testing.ts";
 import { unimplemented } from "../../testing.ts";
@@ -296,6 +301,13 @@ describe.skipIf(!process.env.DATABASE_URL)("automation settlement, against Postg
 			),
 		);
 	}
+
+	const reportFile = async (chatId: string, title: string) => {
+		const { id, ...written } = await runOnPostgres(
+			Files.seedWrittenFile({ chatId, botId }, { title, kind: "markdown", content: "# Report" }),
+		);
+		return { fileId: id, ...written };
+	};
 
 	async function writeFilesIn(
 		prepared: OpenedTurnForTests,
@@ -1201,19 +1213,12 @@ describe.skipIf(!process.env.DATABASE_URL)("automation settlement, against Postg
 
 	it("posts each file a run wrote with its result, at the last version any of its turns wrote", async () => {
 		const { accepted, run } = await aRunningRun();
-		const dashboard = {
-			fileId: crypto.randomUUID(),
-			kind: "html" as const,
-			title: "Traction dashboard",
-		};
-		const notes = {
-			fileId: crypto.randomUUID(),
-			kind: "markdown" as const,
-			title: "Traction notes",
-			version: 1,
-		};
+		const dashboard = await reportFile(accepted.chatId, "Traction dashboard");
+		const notes = await reportFile(accepted.chatId, "Traction notes");
+		const elsewhere = await seedProjectChat(workspaceId, projectId, memberId);
+		const budget = await reportFile(elsewhere, "Budget");
 
-		await anEarlierTurnWrote(accepted.chatId, [{ ...dashboard, version: 7 }, notes]);
+		await anEarlierTurnWrote(accepted.chatId, [{ ...dashboard, version: 7 }, notes, budget]);
 		await replyAndFinish(accepted.chatId, "Dashboard updated.", [{ ...dashboard, version: 8 }]);
 
 		const posted = await resultsOf(run.runId);
@@ -1229,12 +1234,7 @@ describe.skipIf(!process.env.DATABASE_URL)("automation settlement, against Postg
 
 	it("posts the files a run wrote when its last reply has no text", async () => {
 		const { accepted, run } = await aRunningRun();
-		const report = {
-			fileId: crypto.randomUUID(),
-			kind: "markdown" as const,
-			title: "Weekly report",
-			version: 2,
-		};
+		const report = await reportFile(accepted.chatId, "Weekly report");
 
 		await replyAndFinish(accepted.chatId, "", [report]);
 

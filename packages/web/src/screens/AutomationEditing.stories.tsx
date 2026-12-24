@@ -3,6 +3,7 @@ import type {
 	AutomationTriggerInput,
 	AutomationUpdate,
 	Bot,
+	DirectChatAccess,
 	ProjectChatList,
 } from "@sugabots/contracts";
 import { automationTriggers, type TestAutomationTrigger } from "@sugabots/contracts/testing";
@@ -344,6 +345,44 @@ const meta = preview.meta({
 	parameters: { layout: "fullscreen" },
 	beforeEach({ msw }) {
 		msw.use(...automationsAnswer(everyAutomation), ...appHandlers());
+	},
+});
+
+/** The member can give this automation permission to read one project without letting it edit. */
+export const ProjectAccess = meta.story({
+	render: () => <StoryApp path={feedPath(overnight)} />,
+	beforeEach({ msw }) {
+		const { projectId, id } = overnight.automation;
+		const endpoint = `${API}/projects/${projectId}/automations/${id}/project-access`;
+		let settings: DirectChatAccess = { botRevision: 0, version: 0, default: "deny", projects: {} };
+		msw.use(
+			http.get(endpoint, () => HttpResponse.json({ botChanged: false, settings })),
+			http.put(endpoint, async ({ request }) => {
+				({ settings } = (await request.json()) as { settings: DirectChatAccess });
+				return new HttpResponse(null, { status: 204 });
+			}),
+		);
+	},
+	play: async ({ canvas }) => {
+		const page = await openPanel(canvas);
+		await userEvent.click(await page.findByRole("button", { name: "Project access" }));
+		const dialog = within(await screen.findByRole("dialog", { name: "Project access" }));
+		const read = await dialog.findByRole("combobox", { name: "Read in Revenue" });
+		await expect(read).toHaveTextContent("Deny");
+		await userEvent.click(read);
+		await userEvent.click(await screen.findByRole("option", { name: "Allow" }));
+		await userEvent.click(dialog.getByRole("button", { name: "Save" }));
+		await waitFor(() =>
+			expect(screen.queryByRole("dialog", { name: "Project access" })).not.toBeInTheDocument(),
+		);
+		await userEvent.click(await page.findByRole("button", { name: "Project access" }));
+		const saved = within(await screen.findByRole("dialog", { name: "Project access" }));
+		await expect(await saved.findByRole("combobox", { name: "Read in Revenue" })).toHaveTextContent(
+			"Allow",
+		);
+		await expect(
+			saved.getByRole("combobox", { name: "Make changes in Revenue" }),
+		).toHaveTextContent("Deny");
 	},
 });
 

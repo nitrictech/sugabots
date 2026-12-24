@@ -49,7 +49,7 @@ export const write = defineOperation(filesContracts["files.write"], (principal, 
 			(principal, chat, file, call, approvedInput) =>
 				Effect.gen(function* () {
 					const working = yield* proveReachesChat(principal, chat);
-					const reach = yield* proveReachesFile(principal, file);
+					const reach = yield* proveReachesFile(principal, file, "byProjectAccess");
 					const canChange = yield* proveCanChangeFile(working, reach);
 					const approved = yield* proveApproved(
 						principal,
@@ -78,7 +78,7 @@ export const edit = defineOperation(filesContracts["files.edit"], (principal, in
 			(principal, chat, file, call, approvedInput) =>
 				Effect.gen(function* () {
 					const working = yield* proveReachesChat(principal, chat);
-					const reach = yield* proveReachesFile(principal, file);
+					const reach = yield* proveReachesFile(principal, file, "byProjectAccess");
 					const canChange = yield* proveCanChangeFile(working, reach);
 					const approved = yield* proveApproved(
 						principal,

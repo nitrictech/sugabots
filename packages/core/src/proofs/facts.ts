@@ -55,6 +55,7 @@ import {
 } from "../authorization/permissions.ts";
 import type { Executor } from "../database/database.ts";
 import {
+	automation,
 	bot,
 	membership,
 	project,
@@ -485,6 +486,7 @@ export function decideReach(
 	principal: Principal,
 	place: ReachFacts,
 	chat: string | undefined,
+	via?: "byProjectAccess",
 ): ReachDecision {
 	const { project, member } = place;
 	switch (principal._tag) {
@@ -493,6 +495,9 @@ export function decideReach(
 				? { kind: "reaches", as: { kind: "member", place: member } }
 				: hidden;
 		case "BotForAsker": {
+			// Only tools that prove approval for the specific action can use a private run's grants.
+			const { bounds } = principal;
+			if (bounds.kind === "privateRun" && project.id !== bounds.project && !via) return hidden;
 			const reach = decideTurnProjectReach(principal, place);
 			if (!member || reach === "hidden") return hidden;
 			if (reach === "botCannotReach") return { kind: reach };
@@ -546,9 +551,9 @@ function decideTurnProjectReach(
 	if (principal._tag === "BotForAsker" && !memberReaches(member, project)) return "hidden";
 	const admitted = admittedProjectReach(principal, project.id);
 	if (admitted !== undefined && admitted !== "reaches") return admitted;
-	if (principal.bounds.kind === "chat" && principal.bounds.project !== project.id) return "hidden";
-	if (principal.bounds.kind === "member" && principal.bounds.project !== project.id) {
-		// Direct work can use the asker's project membership, never another bot's private work.
+	if (principal.bounds.project !== project.id) {
+		if (principal.bounds.kind === "chat") return "hidden";
+		// Private work can use the asker's project membership, never another bot's private work.
 		return !project.defaultOf && bot && !bot.deleting ? "reaches" : "hidden";
 	}
 	return botReaches(bot, project, principal._tag === "BotForAsker" ? member : undefined)
@@ -581,6 +586,7 @@ export const captureTurnAdmission = (db: Executor, facts: TurnFacts) =>
 		if (asker !== undefined && !memberReaches(home.member, home.project)) return null;
 
 		const memberBounds = hasMemberBounds(facts, asker);
+		const privateRun = facts.privateRunMember === asker ? facts.run : null;
 		const placedBots = memberBounds
 			? []
 			: yield* db
@@ -591,6 +597,18 @@ export const captureTurnAdmission = (db: Executor, facts: TurnFacts) =>
 			? []
 			: [...new Set([facts.bot, ...placedBots.map(({ id }) => id)])];
 
+		// Grants can shrink while a run is parked. A new project grant only applies to new turns.
+		const otherProjects = privateRun
+			? and(
+					isNull(project.defaultOfBotId),
+					sql`exists (select 1 from ${automation}
+					where ${automation.id} = ${privateRun.automation}::uuid
+						and ${automation.projectId} = ${facts.project}::uuid and ${automation.deletedAt} is null
+						and ${automation.projectAccess} -> 'projects' ? ${project.id}::text)`,
+				)
+			: memberBounds
+				? undefined
+				: inArray(project.defaultOfBotId, chatProjectBotIds);
 		const places =
 			asker === undefined
 				? []
@@ -602,7 +620,7 @@ export const captureTurnAdmission = (db: Executor, facts: TurnFacts) =>
 							ne(project.id, facts.project),
 							isNull(project.personalMemberId),
 							reachesProjectFor(project.id, asker),
-							memberBounds ? undefined : inArray(project.defaultOfBotId, chatProjectBotIds),
+							otherProjects,
 						),
 						who,
 					);
@@ -626,7 +644,7 @@ export const captureTurnAdmission = (db: Executor, facts: TurnFacts) =>
 						)
 				: [];
 		const admission: StoredTurnAdmission = {
-			...(memberBounds && { botRevision: facts.botRevision }),
+			...((memberBounds || privateRun) && { botRevision: facts.botRevision }),
 			chatProjectBotIds,
 			projects: Object.fromEntries(
 				[home, ...places].map(({ project, member, bot }) => [
@@ -634,7 +652,9 @@ export const captureTurnAdmission = (db: Executor, facts: TurnFacts) =>
 					{
 						project: { defaultOf: project.defaultOf },
 						memberReaches: memberReaches(member, project),
-						botReaches: (memberBounds && !project.defaultOf) || botReaches(bot, project, member),
+						botReaches:
+							((memberBounds || !!privateRun) && !project.defaultOf) ||
+							botReaches(bot, project, member),
 					},
 				]),
 			),
@@ -665,7 +685,9 @@ export function whoActs(principal: Principal): { readonly member?: string; reado
  * no member.
  */
 export function memberActing(as: ReachedAs): MemberPlace | undefined {
-	return as.kind === "member" || as.kind === "asker" ? as.place : undefined;
+	return as.kind === "member" || (as.kind === "asker" && as.bounds.kind !== "privateRun")
+		? as.place
+		: undefined;
 }
 
 /** A bot stops when cleanup starts and stays stopped after its history reopens. */

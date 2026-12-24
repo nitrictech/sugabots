@@ -49,9 +49,8 @@ export const file = pgTable(
 		/** The number of its latest version, counting from 1. */
 		currentVersion: integer("current_version").notNull(),
 		/**
-		 * The outside event that started the run it was made in, if one did,
-		 * which members are told of before its page loads. Kept here, as the
-		 * run may go before the file does.
+		 * The first outside trigger that created or changed the file. Keep the
+		 * warning before a page loads even after the run is gone.
 		 */
 		outsideRun: text("outside_run").$type<NonNullable<WrittenFile["outsideRun"]>>(),
 		createdAt: stamp("created_at"),

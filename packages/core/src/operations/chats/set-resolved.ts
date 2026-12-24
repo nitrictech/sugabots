@@ -20,7 +20,7 @@ export const setResolved = defineOperation(
 				input,
 				(principal, chat, call, approvedInput) =>
 					Effect.gen(function* () {
-						const reach = yield* proveReachesChat(principal, chat);
+						const reach = yield* proveReachesChat(principal, chat, { via: "byProjectAccess" });
 						const canResolve = yield* proveCanResolveChat(reach);
 						const approved = yield* proveApproved(
 							principal,

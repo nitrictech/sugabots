@@ -10,7 +10,7 @@ import type { TurnBounds } from "../principal.ts";
  * turn's asker. A message a bot wrote outside any turn, such as a brief, acts
  * for the member who started its chat, and so does an interview's turn, which
  * answers its own first reply. A run's own turns answer the message its
- * automation's trigger posted, and a personal bot's act for its creator.
+ * automation's trigger posted. Private runs act for the personal project's owner.
  */
 
 import type { RunTriggerKind } from "@sugabots/contracts";
@@ -50,6 +50,8 @@ export interface TurnFacts {
 	readonly inOwnChats: boolean;
 	/** Only a direct chat can use its member's cross-project choices. */
 	readonly directMember: string | null;
+	/** A trigger may act for this member only in their own personal project. */
+	readonly privateRunMember: string | null;
 	/** On a personal bot: its creator, whose permissions it acts with. */
 	readonly personalBotCreator: string | null;
 	/** The run whose chat the turn is in, if it is in one. */
@@ -69,7 +71,7 @@ export interface TurnFacts {
 
 /**
  * Who the message a turn answers comes from: a member; its automation's
- * trigger, with the member its run acts for, a personal bot's creator; or
+ * trigger, with the member its private run acts for, if any; or
  * neither, when the chain of turns behind it ends nowhere else.
  */
 type AskedBy =
@@ -135,6 +137,13 @@ export const turnFacts = (db: Executor, turnId: string) =>
 			timeZone: row.timeZone,
 			project: row.project,
 			inOwnChats: row.defaultOfBot === row.bot,
+			privateRunMember:
+				row.askedByAutomation &&
+				row.reason === "automation" &&
+				row.defaultOfBot === row.bot &&
+				row.runBot === row.bot
+					? row.personalMember
+					: null,
 			directMember:
 				row.chatKind === "project_chat" && row.defaultOfBot === row.bot
 					? (row.personalMember ?? (row.visibility === "personal" ? row.createdBy : null))
@@ -181,6 +190,13 @@ export function hasMemberBounds(facts: TurnFacts, asker = askerOf(facts)) {
 }
 
 export function turnBounds(facts: TurnFacts, asker: string, project: string): TurnBounds {
+	if (facts.run && facts.privateRunMember === asker)
+		return {
+			kind: "privateRun",
+			project,
+			automation: facts.run.automation,
+			askBeforeSearchingHome: asksBeforeAllTools(facts),
+		};
 	return hasMemberBounds(facts, asker) ? { kind: "member", project } : { kind: "chat", project };
 }
 
@@ -195,7 +211,7 @@ export function asksBeforeAllTools(facts: TurnFacts) {
 	);
 }
 
-/** The member a turn acts for: whoever asked it, or for a personal bot's run, its creator. */
+/** The member a turn acts for: whoever asked it, or the member whose private automation ran. */
 export function askerOf(facts: TurnFacts): string | undefined {
 	return facts.askedBy.kind === "nobody" ? undefined : (facts.askedBy.member ?? undefined);
 }
@@ -204,8 +220,7 @@ export function askerOf(facts: TurnFacts): string | undefined {
  * Who the bot `botId`'s turn answering the message `triggerMessageId` in the
  * chat `chatId` acts for: the member who wrote the message; when a bot's turn
  * wrote it, as a helper's question or a hand-back's, that turn's asker, or its
- * run; when its automation's trigger posted it, its run, with no member but a
- * personal bot's, which acts for its creator in its own chats. A bot's
+ * run; when its automation's trigger posted it, its run, with a member only for private work. A bot's
  * message no turn wrote, such as a brief, acts for the member who started its
  * chat, and so does an interview's turn, which answers its own first reply.
  *

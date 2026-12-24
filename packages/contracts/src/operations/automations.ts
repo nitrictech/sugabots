@@ -8,6 +8,7 @@ import {
 	acceptedAutomationWebhookSchema,
 	acceptedRunSchema,
 	automationListItemSchema,
+	automationProjectAccessSchema,
 	automationSchema,
 	automationSecretReplacementSchema,
 	automationSecretSchema,
@@ -42,6 +43,7 @@ import {
 	WebhookSecretTooShort,
 } from "../errors/automations.ts";
 import { InvalidCursor } from "../errors/chat-reads.ts";
+import { DirectChatAccessChanged } from "../errors/projects.ts";
 import {
 	ActionForbidden,
 	ApprovalNeeded,
@@ -145,6 +147,33 @@ export const automationsContracts = {
 			operation: "automations.listInChat",
 			reason: "The tool lists the current project's automations with a summary of their triggers.",
 		},
+	}),
+	"automations.projectAccess": OperationContract.make("automations.projectAccess", {
+		description: "See the project access you gave this private automation.",
+		input: Schema.Struct(anAutomation),
+		output: Schema.Struct({ settings: automationProjectAccessSchema, botChanged: Schema.Boolean }),
+		errors: refusals,
+		changes: false,
+		http: {
+			kind: "offered",
+			method: "GET",
+			path: "/projects/:projectId/automations/:automationId/project-access",
+		},
+		botLoop: { kind: "heldBack", reason: "Only the member can inspect their private settings." },
+	}),
+	"automations.setProjectAccess": OperationContract.make("automations.setProjectAccess", {
+		description:
+			"Choose what this private automation can read or change in specific projects. All other projects stay denied.",
+		input: Schema.Struct({ ...anAutomation, settings: automationProjectAccessSchema }),
+		output: Schema.Void,
+		errors: [...refusals, DirectChatAccessChanged],
+		changes: true,
+		http: {
+			kind: "offered",
+			method: "PUT",
+			path: "/projects/:projectId/automations/:automationId/project-access",
+		},
+		botLoop: { kind: "heldBack", reason: "A bot cannot grant access to an automation." },
 	}),
 	"automations.create": OperationContract.make("automations.create", {
 		description:

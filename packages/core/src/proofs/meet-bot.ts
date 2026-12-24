@@ -50,12 +50,13 @@ export const meetBot = (principal: Principal, bot: BotRecord) =>
 				if (principal.workspace !== bot.workspace) return { kind: "none" };
 				const { bounds, admission } = principal;
 				const own = bot.id === principal.bot;
-				if (bounds.kind === "chat" && !own) {
+				if (bounds.kind !== "member" && !own) {
 					if (admission && !admission.chatProjectBotIds.includes(bot.id)) return { kind: "none" };
 					if (!(yield* query((db) => projectHasBot(db, bounds.project, bot.id))))
 						return { kind: "none" };
 				}
-				if (principal._tag === "AutomationRun") return { kind: "run" };
+				if (principal._tag === "AutomationRun" || bounds.kind === "privateRun")
+					return { kind: "run" };
 				const role = yield* query((db) => roleIn(db, bot.workspace, principal.asker));
 				const actor = workspaceActor(principal, actorOf(principal.asker, role));
 				if (bounds.kind === "member") {

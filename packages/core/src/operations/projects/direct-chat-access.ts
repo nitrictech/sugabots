@@ -5,7 +5,7 @@ import { named } from "../../proofs/proof.ts";
 import { proveReachesProject } from "../../proofs/reaches-project.ts";
 import { proveSignedInUser } from "../../proofs/signed-in-user.ts";
 import {
-	readDirectChatAccess,
+	readPrivateAccess,
 	saveDirectChatAccess,
 } from "../../workspaces/projects/direct-chat-access.ts";
 import { defineOperation } from "../operation.ts";
@@ -17,7 +17,7 @@ export const directChatAccess = defineOperation(
 		named(principal, input.projectId, (principal, project) =>
 			Effect.gen(function* () {
 				const user = yield* proveSignedInUser(principal);
-				return yield* readDirectChatAccess(user, yield* proveReachesProject(principal, project));
+				return yield* readPrivateAccess(user, yield* proveReachesProject(principal, project));
 			}),
 		),
 );
