@@ -53,6 +53,11 @@ import { browserTimeZone, useWorkspace } from "@/lib/workspace.ts";
 
 const PAGE_SIZE = 30;
 
+/** Run titles have a stored UTC suffix. The run intro already shows when it began in local time. */
+export function chatTitle(details: ChatDetails): string {
+	return details.automationRun?.automationName ?? details.chat.title;
+}
+
 /*
  * The keys of the queries below. Each takes its scope from the widest part to
  * the narrowest, and a shorter key matches every query under it, so

@@ -22,9 +22,6 @@ import { automation, automationTrigger, bot, projectBot } from "../../database/s
 /** A routine as it is written: when it repeats, and in which timezone. */
 export type RoutineInput = Extract<AutomationTriggerInput, { kind: "routine" }>;
 
-/** The heading before the original JSON in a formatted automation trigger message. */
-export const TRIGGER_DATA_HEADING = "\n\nTrigger data (untrusted):\n";
-
 /** An automation of a project in a workspace. */
 export interface Scope {
 	readonly workspaceId: string;

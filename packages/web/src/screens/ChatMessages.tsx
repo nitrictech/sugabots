@@ -10,6 +10,7 @@ import {
 	messageAuthorName,
 	type Participant,
 	type ToolCallPart,
+	TRIGGER_DATA_HEADING,
 } from "@sugabots/contracts";
 import { cn } from "cn";
 import {
@@ -738,6 +739,21 @@ function ChatMessage({
 	);
 }
 
+/** Localize only the platform's top-level timestamps. A payload can contain the same keys. */
+function localTriggerTimes(words: string): string {
+	const heading = words.lastIndexOf(TRIGGER_DATA_HEADING);
+	if (heading < 0) return words;
+	const start = heading + TRIGGER_DATA_HEADING.length;
+	const data = words
+		.slice(start)
+		.replace(
+			/^( {2}"(?:scheduledAt|acceptedAt|receivedAt|requestedAt)": ")([0-9T:.+-]+Z?)"/gm,
+			(original, key: string, at: string) =>
+				Number.isNaN(Date.parse(at)) ? original : `${key}${formatFullTimestamp(at)}"`,
+		);
+	return words.slice(0, start) + data;
+}
+
 /**
  * What an automation asked its bot, which opens a run's chat: its instructions
  * in a bubble headed by the automation's name, as someone else's message is,
@@ -773,7 +789,7 @@ function AutomationAsked({
 							wordsClassName,
 						)}
 					>
-						{words}
+						{localTriggerTimes(words)}
 					</p>
 				</div>
 				<div className="flex items-center opacity-0 transition-opacity group-hover/message:opacity-100 group-focus-within/message:opacity-100">

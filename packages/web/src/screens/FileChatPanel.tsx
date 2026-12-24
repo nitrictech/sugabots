@@ -8,6 +8,7 @@ import { useBot } from "@/lib/bots.ts";
 import { useMembersTyping, useTypingSignal } from "@/lib/chat-events.ts";
 import { chatFileUrl } from "@/lib/chat-files.ts";
 import { chatQuery, useChat, useInterruptTurns } from "@/lib/chat-query.ts";
+import { chatTitle } from "@/lib/chats.ts";
 import type { useComposerAttachments } from "@/lib/composer-attachments.ts";
 import { useFiles } from "@/lib/files.ts";
 import { usePaneWidth } from "@/lib/pane-width.ts";
@@ -120,7 +121,7 @@ export function FileChatPanel({
 	const details = chat.data;
 	const interrupt = useInterruptTurns(details);
 	const title =
-		details?.chat.title ||
+		(details && chatTitle(details)) ||
 		bot.chats?.find(({ chat }) => chat.id === chatId)?.chat.title ||
 		(chatId ? `Chat with ${bot.name}` : "New chat");
 	const latest = details?.messages.at(-1);

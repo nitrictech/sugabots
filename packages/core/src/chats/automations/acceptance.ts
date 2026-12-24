@@ -1,6 +1,10 @@
 import { isDeepStrictEqual } from "node:util";
 import type { RunTrigger } from "@sugabots/contracts";
-import { handleFromName, MAX_CHAT_TITLE_CHARACTERS } from "@sugabots/contracts";
+import {
+	handleFromName,
+	MAX_CHAT_TITLE_CHARACTERS,
+	TRIGGER_DATA_HEADING,
+} from "@sugabots/contracts";
 import { DisplayName } from "@sugabots/errors";
 import { and, eq, inArray } from "drizzle-orm";
 import { DateTime, Effect } from "effect";
@@ -24,7 +28,6 @@ import {
 	lockTriggers,
 	type Scope,
 	stateWithPendingPause,
-	TRIGGER_DATA_HEADING,
 } from "./automation.ts";
 import { AutomationRuns } from "./runs.ts";
 import { AutomationStore } from "./store.ts";
@@ -150,7 +153,7 @@ export const makeAcceptTrigger = Effect.gen(function* () {
 					content: triggerMessageContent(
 						definition.automation.instructions,
 						yield* membersToMentionOf(definition.automation.createdById, input.trigger),
-						input.trigger,
+						input,
 					),
 				});
 				yield* runs.queue({ automationId: input.automationId, runId: accepted.id });
@@ -204,12 +207,15 @@ const acceptedAs = (input: Trigger, identity: string) =>
 function triggerMessageContent(
 	instructions: string,
 	toMention: MembersToMention,
-	trigger: RunTrigger,
+	{ trigger, timeZone }: Trigger,
 ) {
-	const calendar =
-		trigger.kind === "webhook" || trigger.kind === "github"
-			? " Use UTC for relative dates unless the automation instructions specify another time zone. State the time zone you used in the report."
-			: "";
+	let calendar = "";
+	if (trigger.kind === "webhook" || trigger.kind === "github") {
+		calendar =
+			" Use UTC for relative dates unless the automation instructions specify another time zone. State the time zone you used in the report.";
+	} else if (trigger.kind === "routine" && timeZone) {
+		calendar = ` This routine runs in ${timeZone}.`;
+	}
 	return `Automation instructions:\n${instructions}\n\n${resultNote(toMention)}${calendar}${TRIGGER_DATA_HEADING}${JSON.stringify(trigger, null, 2)}`;
 }
 

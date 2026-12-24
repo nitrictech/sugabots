@@ -1,6 +1,6 @@
 export * as WorkspaceSearch from "./workspace-search.ts";
 
-import { messageAuthorName } from "@sugabots/contracts";
+import { messageAuthorName, TRIGGER_DATA_HEADING } from "@sugabots/contracts";
 import { SearchTookTooLong } from "@sugabots/contracts/errors/workspace";
 import {
 	EARLIER_RUNS_COUNTED,
@@ -45,7 +45,6 @@ import { among, escapeLike, outerColumn } from "../../database/sql.ts";
 import type { Principal } from "../../principal.ts";
 import type { ReachSet } from "../../proofs/reach-set.ts";
 import { processLayer, Tier } from "../../tiers.ts";
-import { TRIGGER_DATA_HEADING } from "../automations/automation.ts";
 import { participantColumns, toParticipant } from "../store/participants.ts";
 import { outsideTurnPrompt, searchTerms, wordMatch } from "./search-history.ts";
 

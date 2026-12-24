@@ -1,5 +1,5 @@
 import type { ChatDetails, MemberParticipant } from "@sugabots/contracts";
-import type { ChatLocation } from "@/lib/chats.ts";
+import { type ChatLocation, chatTitle } from "@/lib/chats.ts";
 import { Breadcrumb, OwnerPageCrumb, ProjectCrumb } from "@/shell/BotCrumb.tsx";
 import {
 	AutomationFace,
@@ -80,8 +80,7 @@ export function ChatKindHeader({
 		<ChatHeader
 			{...headerPlace}
 			bot={chatLocation.bot}
-			// A run's chat is stored under the automation's name and when the run began; it shows by the name.
-			title={details?.automationRun?.automationName ?? details?.chat.title}
+			title={details && chatTitle(details)}
 			resolved={resolved}
 			members={details?.participants.filter(
 				(participant): participant is MemberParticipant => participant.kind === "member",

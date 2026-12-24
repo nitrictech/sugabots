@@ -13,6 +13,7 @@ import {
 import { useChat } from "@/lib/chat-query.ts";
 import {
 	type ChatLocation,
+	chatTitle,
 	placeBot,
 	useChatMessages,
 	useMarkReadWhileSeen,
@@ -176,7 +177,7 @@ export function ChatPane({
 		details,
 		resourcePermissions(chatLocation).resolveChats,
 	);
-	const projectChat = useListedProjectChat(project, chatId, details?.chat.title);
+	const projectChat = useListedProjectChat(project, chatId, details && chatTitle(details));
 	// Beside a file or a computer, the chat is as wide as the viewer last dragged it.
 	const [chatWidth, setChatWidth] = usePaneWidth("staged-chat");
 	const chatColumn = useRef<HTMLDivElement>(null);
@@ -219,9 +220,7 @@ export function ChatPane({
 	return (
 		// Not positioned on a phone, so a sidebar there covers the chat's header as well as the chat.
 		<div className="flex min-h-0 min-w-0 flex-1 md:relative">
-			{!staged && (
-				<PageTitle title={details.automationRun?.automationName ?? (projectChat.name || "Chat")} />
-			)}
+			{!staged && <PageTitle title={projectChat.name || "Chat"} />}
 			<div
 				ref={chatColumn}
 				style={

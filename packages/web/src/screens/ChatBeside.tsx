@@ -8,7 +8,7 @@ import {
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useLocation } from "@tanstack/react-router";
 import { useLeave } from "@/lib/back-navigation.ts";
-import { type ChatLocation, placeBot } from "@/lib/chats.ts";
+import { type ChatLocation, chatTitle, placeBot } from "@/lib/chats.ts";
 import { fileKey, useFiles } from "@/lib/files.ts";
 import { resourceProjectId, useDefaultBot } from "@/lib/resource-owner.tsx";
 import { AutomationPanel } from "./AutomationPanel.tsx";
@@ -147,7 +147,7 @@ export function ChatBeside({
 	return (
 		<DetailsPanel
 			bot={owner.bot}
-			chatTitle={details.automationRun?.automationName ?? details.chat.title}
+			chatTitle={chatTitle(details)}
 			chatId={details.chat.id}
 			contents={contents}
 			onOpenDesktop={() => onStagedChange({ kind: "desktop" })}
