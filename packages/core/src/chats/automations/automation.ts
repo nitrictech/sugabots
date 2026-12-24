@@ -45,7 +45,7 @@ export const inScope = (scope: Scope) =>
 	);
 
 /** The feed of the automation `automationId`, if it has been opened. */
-export const feedOf = (automationId: string) =>
+export const automationFeedId = (automationId: string) =>
 	query((db) =>
 		db
 			.select({ chatId: automationFeed.chatId })

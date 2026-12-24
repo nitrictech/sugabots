@@ -40,8 +40,8 @@ import { ChatEvents } from "../chat-events.ts";
 import { ChatEvent } from "../events.ts";
 import { makeAcceptTrigger } from "./acceptance.ts";
 import {
+	automationFeedId,
 	automationWithTriggers,
-	feedOf,
 	findSoleRoutine,
 	holdProjectBot,
 	inScope,
@@ -246,7 +246,7 @@ export const makeAutomationWrites = Effect.gen(function* () {
 			});
 			if (!row) return yield* new AutomationNotFound();
 			if (row.targetBotId !== current.targetBotId) {
-				const chatId = yield* feedOf(row.id);
+				const chatId = yield* automationFeedId(row.id);
 				if (chatId) yield* emit([ChatEvent.AutomationTargetChanged({ chatId })]);
 			}
 			return row;

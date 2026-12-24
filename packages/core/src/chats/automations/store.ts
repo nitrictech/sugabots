@@ -48,7 +48,7 @@ import { nextPrivateAccess } from "../../workspaces/projects/direct-chat-access.
 import { ChatEvents } from "../chat-events.ts";
 import { ChatEvent } from "../events.ts";
 import type { Turns } from "../turns/turns.ts";
-import { feedOf, inScope, lockTriggers, type Scope } from "./automation.ts";
+import { automationFeedId, inScope, lockTriggers, type Scope } from "./automation.ts";
 import { AutomationRuns } from "./runs.ts";
 
 /**
@@ -184,7 +184,7 @@ export const make = Effect.gen(function* () {
 	/** The automation's feed, which lists the run. */
 	const listingOf = (run: schema.RunRow) =>
 		Effect.gen(function* () {
-			const feed = yield* feedOf(run.automationId);
+			const feed = yield* automationFeedId(run.automationId);
 			if (!feed) {
 				return yield* Effect.die(new Error("An automation run's automation has no feed"));
 			}
