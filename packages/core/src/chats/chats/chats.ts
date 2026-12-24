@@ -356,11 +356,7 @@ export const make = Effect.gen(function* () {
 			yield* setChatResolved(chat, false);
 			// Given once the message is known to be new, so sending it again
 			// still returns it; a refusal rolls the post back.
-			yield* floor.giveFloor(
-				{ id: posted.message.id, chatId: chat.id, content: posted.message.content },
-				poster,
-				edit?.botId,
-			);
+			yield* floor.giveFloor(message, poster, edit?.botId);
 			if (edit && fileEdit) {
 				yield* live.showEditRequest(edit.file, posted.message.id, edit.botId, edit.instruction);
 				yield* query((db) =>

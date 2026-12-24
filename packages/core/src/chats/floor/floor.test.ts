@@ -11,9 +11,9 @@ const reviewer = "0199a3a0-0000-7000-8000-000000000005";
 const scout = "0199a3a0-0000-7000-8000-000000000009";
 
 const projectBots = [
-	{ id: lead, handle: "default-bot" },
-	{ id: reviewer, handle: "reviewer" },
-	{ id: scout, handle: "scout" },
+	{ id: lead, handle: "default-bot", hasModel: true },
+	{ id: reviewer, handle: "reviewer", hasModel: true },
+	{ id: scout, handle: "scout", hasModel: true },
 ];
 
 /** A project chat with a default bot and `reviewer` and `scout` in it too. */
@@ -21,8 +21,8 @@ function input(overrides: Partial<FloorInput> = {}): FloorInput {
 	return {
 		chatKind: "project_chat",
 		content: "Hello",
-		mentionableBots: projectBots,
-		lead: { id: lead, hasModel: true },
+		projectBots,
+		leadBotId: lead,
 		membersHandles: new Set(["sam"]),
 		repliedToBotId: undefined,
 		...overrides,
@@ -86,7 +86,12 @@ describe("a member's message in a project's chat", () => {
 
 	it("skips an optional reply when the default bot has no model", () => {
 		expect(
-			floorOf(input({ lead: { id: lead, hasModel: false }, content: "@sam can you look?" })),
+			floorOf(
+				input({
+					projectBots: [{ id: lead, handle: "default-bot", hasModel: false }],
+					content: "@sam can you look?",
+				}),
+			),
 		).toEqual(nobody);
 	});
 });

@@ -73,8 +73,7 @@ export function ChatFooter({
 		draft,
 		chatKind: details.chat.kind,
 		mentionable,
-		projectBots: chatBots.projectBots,
-		lead: chatBots.lead,
+		chatBots,
 		chosen: recipients.answering,
 		replyingTo,
 	});
@@ -102,7 +101,7 @@ export function ChatFooter({
 				sending={sending.pending}
 				// A line high, as the model beside it is, so nothing moves as somebody starts or stops typing.
 				status={
-					anyoneTyping(typers) ? (
+					audience.floor.kind !== "unavailable" && anyoneTyping(typers) ? (
 						<TypingIndicator typers={typers} className="h-4 px-0" />
 					) : (
 						!defaultReply && hint
@@ -144,9 +143,12 @@ function composerLabel({
 		return `Message ${listNames(audience.mentions.map((member) => member.name))}`;
 	}
 	const { floor } = audience;
-	if (floor.kind === "lead") {
-		if (chatKind === "automation_feed") return `Message ${floor.lead.name} about this automation`;
-		if (chatKind === "run") return `Message ${floor.lead.name} about this run`;
+	if (chatKind === "automation_feed") {
+		if (floor.kind === "bots" && floor.bots[0]) return `Reply to ${floor.bots[0].name}`;
+		if (floor.kind === "lead") return `Message ${floor.lead.name} about this automation`;
+		return "Message this feed";
 	}
+	if (floor.kind === "lead" && chatKind === "run")
+		return `Message ${floor.lead.name} about this run`;
 	return `Message ${chatName}`;
 }

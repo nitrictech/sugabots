@@ -12,7 +12,8 @@ import { named } from "../../proofs/proof.ts";
 import type { ReachesChat } from "../../proofs/reaches-chat.ts";
 import { proveCanSteer } from "../../proofs/turn-control.ts";
 import { processLayer, Tier } from "../../tiers.ts";
-import type { ChatEvent } from "../events.ts";
+import { ChatEvents } from "../chat-events.ts";
+import { ChatEvent } from "../events.ts";
 import { ChatStore } from "../store/store.ts";
 import { recordJoins } from "../turns/joins.ts";
 import { Turns } from "../turns/turns.ts";
@@ -27,10 +28,9 @@ export interface Interface {
 	 * who `poster` proves reaches the chat, already answers it: it steers that
 	 * turn once running, or joins it before it opens. A message that starts a
 	 * chat has no `poster`, as no turn runs there yet.
-	 * Runs in the caller's transaction, so it commits with the message. Refused,
-	 * before any turn is asked for, when a bot given the floor has no model, so
-	 * the caller's transaction rolls the message back rather than keep it with
-	 * a turn that could only fail.
+	 * Runs in the caller's transaction. A feed keeps a message for an unavailable
+	 * author or missing target and explains why nobody will answer. A required
+	 * turn without a model otherwise rolls the message back.
 	 */
 	readonly giveFloor: <P, C>(
 		committed: FloorMessage,
@@ -54,6 +54,7 @@ export class Service extends Context.Service<Service, Interface>()("@sugabots/co
 export const make = Effect.gen(function* () {
 	const operation = yield* serviceOperations<Interface>("FloorControl");
 	const chats = yield* ChatStore.Service;
+	const { emit } = yield* ChatEvents.Service;
 	const turns = yield* Turns.Service;
 	const controls = yield* Turns.Controls;
 
@@ -161,10 +162,15 @@ export const make = Effect.gen(function* () {
 								kind: "turns" as const,
 								bots: [{ botId: requestedBotId, reason: "mention" as const }],
 							}
-						: floorOf({ ...scope, content: committed.content });
-					if (decision.kind !== "turns") return;
+						: floorOf(scope);
+					if (decision.kind === "nobody") return;
+					if (decision.kind === "unavailable") {
+						return yield* emit([
+							ChatEvent.FeedReplyUnavailable({ chatId: committed.chatId, notice: decision.notice }),
+						]);
+					}
 					const modelled = new Set(
-						scope.mentionableBots.flatMap((bot) => (bot.hasModel ? [bot.id] : [])),
+						scope.projectBots.flatMap((bot) => (bot.hasModel ? [bot.id] : [])),
 					);
 					if (decision.bots.some(({ botId }) => !modelled.has(botId))) {
 						return yield* new BotHasNoModel();

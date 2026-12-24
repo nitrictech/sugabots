@@ -1,6 +1,15 @@
+import { type UserText, userText } from "@sugabots/errors";
 import type { ChatKind } from "./messages.ts";
 
 const nobody: Floor = { kind: "nobody" };
+const unavailableAuthor: Floor = {
+	kind: "unavailable",
+	notice: userText`The original bot is unavailable. No bot will reply.`,
+};
+const unavailableTarget: Floor = {
+	kind: "unavailable",
+	notice: userText`The named bot is unavailable. No bot will reply.`,
+};
 
 /**
  * Who has the floor: which bots, if any, answer a member's message (GLOSSARY.md's
@@ -18,21 +27,38 @@ const nobody: Floor = { kind: "nobody" };
  *   4. Otherwise the default bot.
  *   Mentions of bots outside the project are ignored, so in a bot's own
  *   chats, where it is the only bot, only it ever answers.
- * - In an automation feed or run chat, only the default bot or the run's bot,
- *   respectively, answers. When the message mentions only members, nobody answers.
+ * - In an automation feed, a reply stays with the bot that wrote the message.
+ *   New questions go to the current target or, if unset, the project default.
+ * - In a run chat, the run's bot answers. In either a feed or a run chat,
+ *   when the message mentions only members, nobody answers.
  *
  * A bot's message has its own rule, `helpersAskedBy`.
  */
 export function decideFloor(message: AddressedMessage): Floor {
-	switch (message.chatKind) {
+	const { chatKind, projectBots, repliedToBotId, membersOnly, mentionedBotIds } = message;
+	const lead = projectBots.find((bot) => bot.id === message.leadBotId);
+	const author = projectBots.find((bot) => bot.id === repliedToBotId);
+	switch (chatKind) {
 		case "project_chat":
-			return projectChatFloor(message);
+			if (mentionedBotIds.length > 0) {
+				return {
+					kind: "turns",
+					bots: mentionedBotIds.map((botId) => ({ botId, reason: "mention" })),
+				};
+			}
+			if (author) return turnFor(author.id, "reply");
+			if (!lead) return nobody;
+			if (!membersOnly) return turnFor(lead.id, "default");
+			return lead.hasModel ? turnFor(lead.id, "optional") : nobody;
 		case "automation_feed":
-		case "run": {
-			const { lead } = message;
-			if (lead === null || message.membersOnly) return nobody;
-			return turnFor(lead.id, message.mentionedBotIds.includes(lead.id) ? "mention" : "default");
-		}
+		case "run":
+			if (membersOnly) return nobody;
+			if (chatKind === "automation_feed" && repliedToBotId !== undefined) {
+				return author?.hasModel ? turnFor(author.id, "reply") : unavailableAuthor;
+			}
+			if (!lead)
+				return chatKind === "automation_feed" && message.leadBotId ? unavailableTarget : nobody;
+			return turnFor(lead.id, mentionedBotIds.includes(lead.id) ? "mention" : "default");
 		default:
 			return nobody;
 	}
@@ -41,15 +67,13 @@ export function decideFloor(message: AddressedMessage): Floor {
 /** What the floor is decided from, of a member's message and the chat it is in. */
 export interface AddressedMessage {
 	chatKind: ChatKind;
-	/**
-	 * The project's default bot or, in a run chat, the run's bot, with whether it
-	 * has a model. Null when no bot is selected.
-	 */
-	lead: { id: string; hasModel: boolean } | null;
+	/** The run's bot, the automation's current target or the project's default bot. */
+	leadBotId: string | null;
+	projectBots: readonly { id: string; hasModel: boolean }[];
 	/** The project's bots the message mentions, each once; bots outside the project don't count. */
 	mentionedBotIds: readonly string[];
-	/** The project's bot that wrote the message this one replies to, if one did. */
-	repliedToProjectBotId: string | undefined;
+	/** The bot that wrote the original message, even if it has since left the project. */
+	repliedToBotId: string | undefined;
 	/** Whether the message mentions only members; see `mentionsOnlyMembers`. */
 	membersOnly: boolean;
 }
@@ -60,23 +84,8 @@ export type FloorTurnReason = "mention" | "reply" | "default" | "optional";
 /** The bots that take a turn after a member's message, each with why, or that none does. */
 export type Floor =
 	| { kind: "turns"; bots: Array<{ botId: string; reason: FloorTurnReason }> }
+	| { kind: "unavailable"; notice: UserText }
 	| { kind: "nobody" };
-
-function projectChatFloor(message: AddressedMessage): Floor {
-	if (message.mentionedBotIds.length > 0) {
-		return {
-			kind: "turns",
-			bots: message.mentionedBotIds.map((botId) => ({ botId, reason: "mention" })),
-		};
-	}
-	if (message.repliedToProjectBotId !== undefined) {
-		return turnFor(message.repliedToProjectBotId, "reply");
-	}
-	const { lead } = message;
-	if (lead === null) return nobody;
-	if (!message.membersOnly) return turnFor(lead.id, "default");
-	return lead.hasModel ? turnFor(lead.id, "optional") : nobody;
-}
 
 function turnFor(botId: string, reason: FloorTurnReason): Floor {
 	return { kind: "turns", bots: [{ botId, reason }] };

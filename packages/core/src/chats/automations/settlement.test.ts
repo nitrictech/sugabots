@@ -1,4 +1,4 @@
-import type { WrittenFilePart } from "@sugabots/contracts";
+import { chatStream, type WrittenFilePart } from "@sugabots/contracts";
 import { type UserText, userText } from "@sugabots/errors";
 import { eq } from "drizzle-orm";
 import { Cause, Context, Effect, Layer, Logger, Stream } from "effect";
@@ -1209,6 +1209,60 @@ describe.skipIf(!process.env.DATABASE_URL)("automation settlement, against Postg
 				}),
 			}),
 		);
+	});
+
+	it("keeps replies with the report's author when the default and automation target change", async () => {
+		const { accepted, run } = await aRunningRun(projectId);
+		await replyAndFinish(accepted.chatId, "The prices are unchanged.");
+		const chats = asMember(call, memberId);
+		const member = await chats.principal();
+		const [nextDefault, target] = await addHelpers(2);
+		const [posted] = await resultsOf(run.runId);
+		if (!nextDefault || !target || !posted) throw new Error("Missing bots or report");
+		const { chatId, id: report } = posted.message;
+		const ask = async (message: string, replyTo?: string) => {
+			await chats.send({ chatId, message, replyTo, retryKey: crypto.randomUUID() });
+			const turns = await runOnPostgres(runningTurns(chatId));
+			await finishTurnsIn(chatId);
+			return turns.map(({ request }) => request.botId);
+		};
+
+		await call(member, "projects.update", { projectId, changes: { leadBotId: nextDefault.id } });
+		expect(await ask("Any news?")).toEqual([nextDefault.id]);
+		delivered = [];
+		await call(member, "automations.update", {
+			projectId,
+			automationId: run.automationId,
+			changes: { targetBotId: target.id },
+		});
+		expect(delivered).toContainEqual(
+			expect.objectContaining({
+				stream: chatStream(chatId),
+				event: expect.objectContaining({ type: "chat.changed", chatId }),
+			}),
+		);
+		expect((await chats.get(chatId)).automation?.targetBotId).toBe(target.id);
+		expect(await ask("Which prices did you check?", report)).toEqual([botId]);
+		expect(await ask("What will you check next?")).toEqual([target.id]);
+
+		for (const missing of [
+			{ id: botId, question: "Did that include discounts?", replyTo: report },
+			{ id: target.id, question: "What's next?", replyTo: undefined },
+		]) {
+			await call(member, "projects.removeBot", { projectId, botId: missing.id });
+			delivered = [];
+			expect(await ask(missing.question, missing.replyTo)).toEqual([]);
+			expect((await chats.get(chatId)).messages.at(-1)?.content).toBe(missing.question);
+			expect(delivered).toContainEqual(
+				expect.objectContaining({
+					stream: chatStream(chatId),
+					event: expect.objectContaining({
+						type: "chat.notice",
+						notice: expect.stringMatching(/unavailable/),
+					}),
+				}),
+			);
+		}
 	});
 
 	it("posts each file a run wrote with its result, at the last version any of its turns wrote", async () => {

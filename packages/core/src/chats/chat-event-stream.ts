@@ -60,6 +60,10 @@ function streamEventsFor(event: ChatEvent): PendingEvent[] {
 			onChat(chatId, streamEvent("message.created", { chatId, message })),
 			listedChatChanged(workspaceId, chatId, runProjectId),
 		],
+		FeedReplyUnavailable: (event) => [notice(event.chatId, event.notice)],
+		AutomationTargetChanged: ({ chatId }) => [
+			onChat(chatId, streamEvent("chat.changed", { chatId })),
+		],
 		ReactionsChanged: ({ chatId, messageId, reactions }) => [
 			onChat(
 				chatId,

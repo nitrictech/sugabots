@@ -1,11 +1,10 @@
-import type { Bot, BotParticipant, ChatDetails, Project, Run } from "@sugabots/contracts";
+import type { Bot, ChatDetails, Project, Run } from "@sugabots/contracts";
 import type { ChatLocation } from "@/lib/chats.ts";
 import { formatTimeAfterVerb } from "@/lib/list-time.ts";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { ProjectInitial } from "@/shell/SidebarProject.tsx";
 import { Text } from "@/ui/primitives/typography.tsx";
 import { outcomeOf, RunStatus } from "./AutomationRun.tsx";
-import { leadOf } from "./chat-location.ts";
 
 /**
  * The top of a chat, once there is nothing older to load: what it is
@@ -14,10 +13,12 @@ import { leadOf } from "./chat-location.ts";
 export function ChatIntro({
 	chatLocation,
 	details,
+	feedBot,
 	showsRunError,
 }: {
 	chatLocation: ChatLocation;
 	details: ChatDetails;
+	feedBot: Bot | undefined;
 	showsRunError: boolean;
 }) {
 	if (details.automationRun) {
@@ -25,12 +26,12 @@ export function ChatIntro({
 			<RunChatIntro
 				run={details.automationRun}
 				showsRunError={showsRunError}
-				canAnswer={leadOf(chatLocation, details) !== undefined}
+				canAnswer={details.projectBots.some(({ id }) => id === details.automationRun?.botId)}
 			/>
 		);
 	}
 	if (details.chat.kind === "automation_feed") {
-		return <AutomationFeedIntro lead={leadOf(chatLocation, details)} />;
+		return <AutomationFeedIntro lead={feedBot} />;
 	}
 	if ("project" in chatLocation) {
 		return <ProjectChatIntro project={chatLocation.project} />;
@@ -72,11 +73,12 @@ function RunChatIntro({
 }
 
 /** The bot answering in the feed can differ from the one running the automation. */
-function AutomationFeedIntro({ lead }: { lead: BotParticipant | undefined }) {
+function AutomationFeedIntro({ lead }: { lead: Bot | undefined }) {
 	return (
 		<div className="flex flex-col gap-1.5 px-5 pt-6 pb-4">
 			<Text as="p" size="xs" tone="muted" leading="auto">
-				Each run posts here.{lead && ` ${lead.name} answers questions in this feed.`}
+				Each run posts here.{lead && lead.model !== null && ` ${lead.name} answers new questions.`}{" "}
+				Reply to a report to ask the bot that wrote it.
 			</Text>
 		</div>
 	);

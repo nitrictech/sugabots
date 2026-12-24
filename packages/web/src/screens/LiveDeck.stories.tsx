@@ -69,6 +69,7 @@ const deckWithChartAboveTitle = deckOf(
 /** Growth Desk, which made the deck in the project's chat, where an edit request goes. */
 const askedBot: AskedBot = {
 	...growthDesk,
+	isCreator: true,
 	chatId: storyProjectChatFor(revenue).id,
 };
 

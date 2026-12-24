@@ -918,6 +918,12 @@ describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
 
 		await onDatabase((db) => db.insert(projectBot).values({ workspaceId, projectId, botId }));
 		expect((await choose(botId)).leadBotId).toBe(botId);
+		const listed = async () => (await manager.bots({ projectId })).find((bot) => bot.id === botId);
+		expect(await listed()).toHaveProperty("model", null);
+		await onDatabase((db) => db.update(bot).set({ model: "test-model" }).where(eq(bot.id, botId)));
+		const configured = await listed();
+		expect(configured).not.toHaveProperty("model");
+		expect(configured).not.toHaveProperty("instructions");
 		await choose(leadId);
 		const open = () => manager.update({ projectId, changes: { visibility: "public" } });
 		await expect(open()).rejects.toBeInstanceOf(ProjectStore.ProjectHasPrivateBots);

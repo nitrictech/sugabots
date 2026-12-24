@@ -19,6 +19,7 @@ import { Effect, Schema } from "effect";
 import { useEffect, useRef, useState } from "react";
 import { v4 as uuidv4 } from "uuid";
 import { client } from "@/api.ts";
+import { automationListQuery } from "@/lib/automations.ts";
 import { refreshAfterBotChange } from "@/lib/bots.ts";
 import {
 	findCachedMessage,
@@ -352,7 +353,8 @@ async function applyChatEvent(
 		return;
 	}
 	await queries.cancelQueries({ queryKey: ["chat", chatId] });
-	if (!queries.getQueryData(["chat", chatId])) {
+	const current = queries.getQueryData<ChatDetails>(["chat", chatId]);
+	if (!current) {
 		await queries.invalidateQueries({ queryKey: ["chat", chatId] });
 		return;
 	}
@@ -368,6 +370,11 @@ async function applyChatEvent(
 			queries.invalidateQueries({ queryKey: ["chat-context", chatId] }),
 		]);
 		const fetched = queries.getQueryState<ChatDetails>(["chat", chatId]);
+		// The settings panel beside the feed shows the same target as the composer.
+		const automation = fetched?.data?.automation;
+		if (automation && current.automation?.targetBotId !== automation.targetBotId) {
+			void queries.invalidateQueries(automationListQuery(automation.projectId));
+		}
 		// Only a chat fetched just now says which replies are gone: what was
 		// cached before may not yet hold a reply another turn has started.
 		const fetchedNow = fetched?.data !== undefined && fetched.dataUpdatedAt > fetchedBefore;

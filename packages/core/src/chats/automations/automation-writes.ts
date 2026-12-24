@@ -36,8 +36,11 @@ import { automation, automationTrigger, connector } from "../../database/schema.
 import type { HoldsWorkspaceLock } from "../../proofs/workspace-lock.ts";
 import { Secrets } from "../../secrets/secrets.ts";
 import { inWorkspaceUnderMembershipLock } from "../../workspaces/membership/member-reads.ts";
+import { ChatEvents } from "../chat-events.ts";
+import { ChatEvent } from "../events.ts";
 import { makeAcceptTrigger } from "./acceptance.ts";
 import {
+	automationFeedId,
 	automationWithTriggers,
 	findSoleRoutine,
 	holdProjectBot,
@@ -107,6 +110,7 @@ const memberTransaction = <A, E, R>(
 
 export const makeAutomationWrites = Effect.gen(function* () {
 	const store = yield* AutomationStore.Service;
+	const { emit } = yield* ChatEvents.Service;
 	const settlement = yield* AutomationSettlement.Service;
 	const secrets = yield* Secrets.Service;
 	const acceptTrigger = yield* makeAcceptTrigger;
@@ -241,6 +245,10 @@ export const makeAutomationWrites = Effect.gen(function* () {
 				...(input.state && { pausedAfterFailuresAt: null }),
 			});
 			if (!row) return yield* new AutomationNotFound();
+			if (row.targetBotId !== current.targetBotId) {
+				const chatId = yield* automationFeedId(row.id);
+				if (chatId) yield* emit([ChatEvent.AutomationTargetChanged({ chatId })]);
+			}
 			return row;
 		});
 

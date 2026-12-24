@@ -1,6 +1,7 @@
 import { once } from "node:events";
 import { HocuspocusProvider } from "@hocuspocus/provider";
 import {
+	botParticipantOf,
 	type ChatDetails,
 	type LiveFileKind,
 	MAX_FILE_CONTENT_CHARACTERS,
@@ -43,7 +44,6 @@ import {
 import type { Editor } from "@tiptap/core";
 import { Packer, Paragraph, Document as WordDocument } from "docx";
 import { Effect } from "effect";
-import type { ReactNode } from "react";
 import {
 	afterAll,
 	afterEach,
@@ -62,7 +62,7 @@ import { projectChatsKey } from "@/lib/chats.ts";
 import { fileKey, filesKey } from "@/lib/files.ts";
 import { InRoute } from "@/lib/route.test-support.tsx";
 import { SessionContext } from "@/lib/session.ts";
-import { growthDesk } from "@/shell/story-fixtures.test-support.ts";
+import { accountManager, growthDesk, revenue } from "@/shell/story-fixtures.test-support.ts";
 import {
 	storyChatFor,
 	storyMember,
@@ -71,8 +71,9 @@ import {
 } from "@/story-app.test-support.tsx";
 import { ToastProvider } from "@/ui/primitives/toast.tsx";
 import { TooltipProvider } from "@/ui/primitives/tooltip.tsx";
+import { chatDetailsFixture } from "./chat-fixtures.test-support.ts";
 import { FileEditorStage, FileStage, FilesPage } from "./Files.tsx";
-import { type AskedBot, useAskedBot } from "./file-chat.ts";
+import type { AskedBot, FileChatPlace } from "./file-chat.ts";
 import { LiveDeck } from "./LiveDeck.tsx";
 import { LiveDocument } from "./LiveDocument.tsx";
 import { type Editing, useJoinedDocument } from "./live-editor.tsx";
@@ -128,6 +129,8 @@ const DECK_OPENED_AS_DOCUMENT_ID = "0199a3a0-0000-7000-8000-0000000000d2";
 /** The chat a file was made in, and the automation's feed a run's file is asked about in. */
 const PLANNER_ID = "0199a3a0-0000-7000-8000-0000000001b1";
 const plannerIdentity = {
+	...growthDesk,
+	isCreator: true,
 	id: PLANNER_ID,
 	name: "Planner",
 	handle: "planner",
@@ -137,6 +140,11 @@ const plannerIdentity = {
 } as const;
 const CHAT_ID = "0199a3a0-0000-7000-8000-0000000000c1";
 const FEED_ID = "0199a3a0-0000-7000-8000-0000000000c2";
+
+const chatDetails = chatDetailsFixture(
+	{ ...storyChatFor(growthDesk), id: CHAT_ID, title: "Launch" },
+	{ projectBots: [botParticipantOf(growthDesk)] },
+);
 
 const SAM: Editing = {
 	id: "0199a3a0-0000-7000-8000-0000000000f9",
@@ -719,9 +727,7 @@ describe("the live document stage", () => {
 
 	beforeEach(() => {
 		vi.spyOn(client.api.workspaces, "list").mockReturnValue(Effect.succeed([]));
-		vi.spyOn(client.api.chats, "get").mockReturnValue(
-			Effect.succeed(chatDetails({ rootChatId: CHAT_ID, botIds: [growthDesk.id] })),
-		);
+		vi.spyOn(client.api.chats, "get").mockReturnValue(Effect.succeed(chatDetails()));
 		// The stage follows the file's chat while the file is open, with the chat shown or not.
 		vi.spyOn(client.events, "chat").mockReturnValue(chatEvents().stream);
 	});
@@ -744,6 +750,7 @@ describe("the live document stage", () => {
 		fileId: string,
 		{
 			onClose = () => {},
+			owner = { bot: growthDesk },
 			chatId = CHAT_ID,
 			lastEditChatId,
 			besideChat,
@@ -752,6 +759,7 @@ describe("the live document stage", () => {
 			queries,
 		}: {
 			onClose?: () => void;
+			owner?: FileChatPlace["owner"];
 			chatId?: string | null;
 			lastEditChatId?: string;
 			besideChat?: ChatDetails["chat"];
@@ -768,7 +776,7 @@ describe("the live document stage", () => {
 						<FileEditorStage
 							place={{
 								file: currentFile,
-								owner: { bot: growthDesk },
+								owner,
 								memberId: SAM.id,
 								besideChat,
 							}}
@@ -1161,34 +1169,75 @@ describe("the live document stage", () => {
 	});
 
 	it.each([
-		{ file: "a file the run created, opened from its feed", chatId: CHAT_ID, beside: "feed" },
+		{
+			creator: "has a private model",
+			bots: [{ ...growthDesk, model: undefined }, accountManager],
+			answers: growthDesk,
+		},
+		{ creator: "left the project", bots: [accountManager], answers: accountManager },
+		{
+			creator: "has no model",
+			bots: [
+				{ ...growthDesk, model: null },
+				{ ...accountManager, model: undefined },
+			],
+			answers: accountManager,
+		},
 	])(
-		"sends requests about $file from an automation run to the run's own chat",
-		async ({ chatId, beside }) => {
-			const feed = { ...projectChat(FEED_ID), kind: "automation_feed" } as const;
+		"names the answering bot and sends edits to the run's chat when the creator $creator",
+		async ({ bots, answers }) => {
+			const project = { ...revenue, leadBotId: accountManager.id };
+			const feed = {
+				...projectChat(FEED_ID),
+				projectId: project.id,
+				kind: "automation_feed",
+			} as const;
 			const run = { ...feed, kind: "run", id: CHAT_ID } as const;
-			const details = chatDetails({ rootChatId: FEED_ID, botIds: [growthDesk.id] });
-			vi.mocked(client.api.chats.get).mockImplementation(({ params }) =>
-				Effect.succeed({ ...details, chat: params.chatId === run.id ? run : feed }),
-			);
+			const details = chatDetails({ chat: run, projectBots: bots.map(botParticipantOf) });
+			vi.spyOn(client.api.projects, "listBots").mockReturnValue(Effect.succeed(bots));
+			vi.mocked(client.api.chats.get).mockReturnValue(Effect.succeed(details));
 			const send = vi
 				.spyOn(client.api.files, "requestEdit")
 				.mockReturnValue(Effect.succeed({ id: "edit-request", chatId: run.id } as Message));
-			openStage("0199a3a0-0000-7000-8000-0000000007e1", {
-				besideChat: beside === "run" ? run : feed,
-				chatId,
-			});
+			openStage("0199a3a0-0000-7000-8000-0000000007e1", { owner: { project }, besideChat: feed });
 			fireEvent.click(await screen.findByRole("button", { name: "Chat" }));
 			const panel = within(screen.getByRole("complementary", { name: "File chat" }));
-			const composer = await panel.findByRole("textbox");
+			const composer = await panel.findByRole("textbox", {
+				name: `Message ${answers.name} about this file`,
+			});
 			composer.textContent = "Add the run's findings";
 			fireEvent.input(composer);
 			const submit = panel.getByRole("button", { name: "Send message" });
 			await waitFor(() => expect(submit).toHaveProperty("disabled", false));
 			fireEvent.click(submit);
-			await waitFor(() => expect(send.mock.calls[0]?.[0].payload.chatId).toBe(run.id));
+			await waitFor(() =>
+				expect(send.mock.calls[0]?.[0].payload).toMatchObject({
+					chatId: run.id,
+					botId: answers.id,
+				}),
+			);
 		},
 	);
+
+	it("keeps an inline edit unsent when neither the creator nor the default has a model", async () => {
+		vi.spyOn(client.api.projects, "listBots").mockReturnValue(
+			Effect.succeed([
+				{ ...growthDesk, model: null },
+				{ ...accountManager, model: null },
+			]),
+		);
+		const send = vi.spyOn(client.api.files, "requestEdit");
+		openStage("0199a3a0-0000-7000-8000-0000000007e2", {
+			owner: { project: { ...revenue, leadBotId: accountManager.id } },
+		});
+		await screen.findByText("Ship on Friday.");
+		const field = await openRequest("Friday", growthDesk);
+		fireEvent.change(field, { target: { value: "Move it to Monday" } });
+		expect(screen.getByText(`${growthDesk.name} has no model yet.`)).toBeDefined();
+		expect(screen.getByRole("button", { name: "Send" })).toHaveProperty("disabled", true);
+		fireEvent.keyDown(field, { key: "Enter" });
+		expect(send).not.toHaveBeenCalled();
+	});
 
 	it("leaves the chat it is open beside as that chat, and asks for edits from selected text there", async () => {
 		const send = vi
@@ -1199,13 +1248,13 @@ describe("the live document stage", () => {
 		await screen.findByText("Ship on Friday.");
 		expect(screen.queryByRole("complementary", { name: "File chat" })).toBeNull();
 		expect(screen.queryByRole("button", { name: "Chat" })).toBeNull();
-		const field = await openRequest("Friday", plannerIdentity);
+		const field = await openRequest("Friday", growthDesk);
 		fireEvent.change(field, { target: { value: "Move it to Monday" } });
 		fireEvent.keyDown(field, { key: "Enter" });
 		await waitFor(() => expect(send.mock.calls[0]?.[0].payload.chatId).toBe(CHAT_ID));
 
 		// The chat has no record of a request that went unconfirmed, so the editor says so.
-		const again = await openRequest("Ship", plannerIdentity);
+		const again = await openRequest("Ship", growthDesk);
 		fireEvent.change(again, { target: { value: "Use a stronger verb" } });
 		fireEvent.keyDown(again, { key: "Enter" });
 		expect(await screen.findByRole("button", { name: "Retry" })).toBeDefined();
@@ -1214,7 +1263,9 @@ describe("the live document stage", () => {
 	it("says in the editor who is at work in the chat it covers on a phone", async () => {
 		vi.spyOn(client.api.chats, "get").mockReturnValue(Effect.succeed(chatAtWork()));
 		openStage("0199a3a0-0000-7000-8000-0000000000eb", { besideChat: projectChat(CHAT_ID) });
-		expect(await screen.findByRole("status", { name: "Planner is typing" })).toBeDefined();
+		expect(
+			await screen.findByRole("status", { name: `${growthDesk.name} is typing` }),
+		).toBeDefined();
 	});
 
 	it("interrupts the reply in the file's chat when the member has permission", async () => {
@@ -1247,7 +1298,7 @@ describe("the live document stage", () => {
 		openStage("0199a3a0-0000-7000-8000-0000000000f1", { chatId: null, lastEditChatId: CHAT_ID });
 		fireEvent.click(await screen.findByRole("button", { name: "Chat" }));
 		const chat = within(await screen.findByRole("complementary", { name: "File chat" }));
-		expect(await chat.findByRole("status", { name: "Planner is typing" })).toBeDefined();
+		expect(await chat.findByRole("status", { name: `${growthDesk.name} is typing` })).toBeDefined();
 		expect(chat.queryByRole("textbox")).toBeNull();
 	});
 
@@ -1270,18 +1321,20 @@ describe("the live document stage", () => {
 
 		function serveRequests(messages: Message[]) {
 			vi.mocked(client.api.chats.get).mockImplementation(({ params }) => {
-				const details = chatDetails({ rootChatId: params.chatId, botIds: [growthDesk.id] });
-				return Effect.succeed({
-					...details,
-					chat: { ...details.chat, id: params.chatId },
-					messages: params.chatId === CHAT_ID ? messages : [],
-				});
+				return Effect.succeed(
+					chatDetails({
+						chat: { id: params.chatId, rootChatId: params.chatId },
+						messages: params.chatId === CHAT_ID ? messages : [],
+					}),
+				);
 			});
 		}
 
 		/** The card of the request for `title` in the file's chat. */
 		const requestCard = (title: string) =>
-			screen.findByRole("group", { name: `Edit request for “${title}” sent to Planner` });
+			screen.findByRole("group", {
+				name: `Edit request for “${title}” sent to ${growthDesk.name}`,
+			});
 
 		it("shows the file from its own request, and goes to another file's request where it was asked", async () => {
 			serveRequests([askedElsewhere, asked]);
@@ -1317,7 +1370,9 @@ describe("the live document stage", () => {
 			.run();
 		const menu = await screen.findByRole("toolbar", { name: "Selected text" });
 		fireEvent.click(within(menu).getByRole("button", { name: "Edit with bot" }));
-		const field = await screen.findByRole("textbox", { name: "What Planner should change" });
+		const field = await screen.findByRole("textbox", {
+			name: `What ${growthDesk.name} should change`,
+		});
 		fireEvent.keyDown(field, { key: "Escape" });
 		expect(close).not.toHaveBeenCalled();
 		expect(field.isConnected).toBe(false);
@@ -1794,7 +1849,7 @@ describe("the live document stage", () => {
 		const events = chatEvents();
 		vi.spyOn(client.events, "chat").mockReturnValue(events.stream);
 		openStage("0199a3a0-0000-7000-8000-0000000000e7");
-		const atWork = { name: "Planner is typing" };
+		const atWork = { name: `${growthDesk.name} is typing` };
 		const typing = () => screen.getAllByRole("status", { name: /typing/ });
 
 		// The request is posted and its turn queued, with no reply begun: the chat is closed, so the page says so.
@@ -1806,7 +1861,9 @@ describe("the live document stage", () => {
 		// A member writing in the chat is said there, but not on the page, where they would seem to type in the file.
 		const juno = testMember({ id: "0199a3a0-0000-7000-8000-0000000000f8", name: "Juno" });
 		events.emit(streamEvent("member.typing", { chatId: CHAT_ID, member: juno }));
-		const both = await chat.findByRole("status", { name: "Planner and Juno are typing" });
+		const both = await chat.findByRole("status", {
+			name: `${growthDesk.name} and Juno are typing`,
+		});
 		expect(typing()).toEqual([both]);
 		fireEvent.click(screen.getByRole("button", { name: "Hide chat" }));
 		expect(typing()).toEqual([screen.getByRole("status", atWork)]);
@@ -2257,7 +2314,7 @@ describe("asking a bot for an edit from inside the document", () => {
 	it("chooses the destination chat when sending an edit request from a project file", async () => {
 		const bot = {
 			...plannerIdentity,
-			handle: undefined,
+			isCreator: false,
 			projectName: "Marketing",
 			chatId: null,
 			onPosted: vi.fn(),
@@ -2285,7 +2342,7 @@ describe("asking a bot for an edit from inside the document", () => {
 	it("starts a chat on send and keeps the project file open for the suggestion", async () => {
 		const bot = {
 			...plannerIdentity,
-			handle: undefined,
+			isCreator: false,
 			projectName: "Marketing",
 			chats: [],
 			chatId: null,
@@ -2332,7 +2389,6 @@ describe("asking a bot for an edit from inside the document", () => {
 		const fileIdAsked = "0199a3a0-0000-7000-8000-0000000000a2";
 		const lead: AskedBot = {
 			...growthDesk,
-			handle: undefined,
 			chatId: CHAT_ID,
 		};
 		await editing(fileIdAsked, lead);
@@ -2388,64 +2444,6 @@ describe("asking a bot for an edit from inside the document", () => {
 	});
 });
 
-describe("who an edit request goes to", () => {
-	const maker = { botId: "0199a3a0-0000-7000-8000-0000000001b1", name: "Planner" };
-
-	function askedBot(details: ChatDetails, madeBy: typeof maker | null) {
-		vi.spyOn(client.api.chats, "get").mockReturnValue(Effect.succeed(details));
-		const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-		const wrapper = ({ children }: { children: ReactNode }) => (
-			<QueryClientProvider client={queries}>{children}</QueryClientProvider>
-		);
-		return renderHook(() => useAskedBot({ chatId: CHAT_ID, madeBy, defaultBot: growthDesk }), {
-			wrapper,
-		});
-	}
-
-	it("is the bot that made the file, mentioned, in the chat it was made in", async () => {
-		const { result } = askedBot(chatDetails({ rootChatId: CHAT_ID, botIds: [maker.botId] }), maker);
-
-		await waitFor(() =>
-			expect(result.current).toMatchObject({
-				...plannerIdentity,
-				chatId: CHAT_ID,
-			}),
-		);
-	});
-
-	it("is posted in the run's own chat for a file made in one of an automation's runs", async () => {
-		const { result } = askedBot(chatDetails({ rootChatId: FEED_ID, botIds: [maker.botId] }), maker);
-
-		await waitFor(() => expect(result.current?.chatId).toBe(CHAT_ID));
-	});
-
-	it("is the default bot, mentioning nobody, once the bot that made the file is gone from the project", async () => {
-		const { result } = askedBot(chatDetails({ rootChatId: CHAT_ID, botIds: [] }), maker);
-
-		await waitFor(() =>
-			expect(result.current).toMatchObject({
-				id: growthDesk.id,
-				name: "Growth Desk",
-				handle: undefined,
-				chatId: CHAT_ID,
-			}),
-		);
-	});
-
-	it("is the default bot, mentioning nobody, once the bot that made the file is deleted", async () => {
-		const { result } = askedBot(chatDetails({ rootChatId: CHAT_ID, botIds: [maker.botId] }), null);
-
-		await waitFor(() =>
-			expect(result.current).toMatchObject({
-				id: growthDesk.id,
-				name: "Growth Desk",
-				handle: undefined,
-				chatId: CHAT_ID,
-			}),
-		);
-	});
-});
-
 /** A chat's events as the stage follows them, sent one by one with `emit`. */
 function chatEvents() {
 	const waiting: StreamEvent[] = [];
@@ -2477,7 +2475,7 @@ function chatEvents() {
 
 /** The file's chat once a member's request in it has started the bot's turn, and before its reply has. */
 function chatAtWork(): ChatDetails {
-	const asked = chatDetails({ rootChatId: CHAT_ID, botIds: [growthDesk.id] });
+	const asked = chatDetails();
 	const request = storyMessage({
 		id: "01",
 		chatId: CHAT_ID,
@@ -2488,10 +2486,9 @@ function chatAtWork(): ChatDetails {
 	return { ...asked, chat: { ...asked.chat, working: true }, messages: [request] };
 }
 
-/** A chat as the API reads it, in the project of `botIds`' bots, its root `rootChatId`. */
-/** Sam's edit request for `fileId`, asking the planner `instruction` in the file's chat. */
+/** Sam's edit request for `fileId` in the file's chat. */
 function editRequest(id: string, fileId: string, instruction: string): Message {
-	const content = `@planner Please edit the document (file ${fileId}).\n\nWhat to change: ${instruction}`;
+	const content = `@${growthDesk.handle} Please edit the document (file ${fileId}).\n\nWhat to change: ${instruction}`;
 	return {
 		id,
 		chatId: CHAT_ID,
@@ -2508,43 +2505,6 @@ function editRequest(id: string, fileId: string, instruction: string): Message {
 		content,
 		fileEdit: { fileId, botId: growthDesk.id, instruction },
 		createdAt: "2026-09-18T08:00:00.000Z",
-	};
-}
-
-function chatDetails({
-	rootChatId,
-	botIds,
-}: {
-	rootChatId: string;
-	botIds: string[];
-}): ChatDetails {
-	const at = "2026-09-18T08:00:00.000Z";
-	return {
-		chat: {
-			id: CHAT_ID,
-			workspaceId: "0199a3a0-0000-7000-8000-000000000001",
-			projectId: "0199a3a0-0000-7000-8000-0000000000b1",
-			botId: null,
-			rootChatId,
-			kind: "project_chat",
-			title: "Launch",
-			working: false,
-			resolvedAt: null,
-			createdAt: at,
-			updatedAt: at,
-		},
-		automationRun: null,
-		participants: [],
-		projectBots: botIds.map((id) => ({
-			...plannerIdentity,
-			kind: "bot",
-			id,
-		})),
-		membersReachingProject: [],
-		messages: [],
-		olderMessagesCursor: null,
-		queuedSince: null,
-		reads: [],
 	};
 }
 

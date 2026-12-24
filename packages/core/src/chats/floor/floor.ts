@@ -4,19 +4,19 @@ import {
 	decideFloor,
 	type Floor,
 	handleFromName,
+	type Message,
 	mentionedHandles,
 	mentionsOnlyMembers,
 } from "@sugabots/contracts";
 import { eq, sql } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
 import { Effect } from "effect";
 import { membersReachingProject } from "../../authorization/access.ts";
 import type { Executor, QueryFailure } from "../../database/database.ts";
 import {
+	automation,
 	automationRun,
 	bot,
 	chatParticipant,
-	message,
 	placedChat,
 	project,
 	type TurnReason,
@@ -25,9 +25,6 @@ import {
 } from "../../database/schema.ts";
 import { hasWorkspaceAccess } from "../../providers/model-providers/model-provider-store.ts";
 import { inProject } from "../store/participants.ts";
-
-/** The message a member's message replies to. */
-const repliedTo = alias(message, "replied_to");
 
 /**
  * Who has the floor after a member's message: `decideFloor`'s rule, applied
@@ -41,50 +38,37 @@ const repliedTo = alias(message, "replied_to");
  */
 export function floorOf(input: FloorInput): Floor {
 	const mentioned = mentionedHandles(input.content);
-	const mentionedBots = input.mentionableBots.filter((one) => mentioned.includes(one.handle));
+	const mentionedBots = input.projectBots.filter((one) => mentioned.includes(one.handle));
 	return decideFloor({
-		chatKind: input.chatKind,
-		lead: input.lead,
+		...input,
 		mentionedBotIds: mentionedBots.map((one) => one.id),
-		repliedToProjectBotId: input.mentionableBots.find((one) => one.id === input.repliedToBotId)?.id,
 		membersOnly: mentionsOnlyMembers(mentioned, {
-			botHandles: new Set(input.mentionableBots.map((one) => one.handle)),
+			botHandles: new Set(input.projectBots.map((one) => one.handle)),
 			membersHandles: input.membersHandles,
 		}),
 	});
 }
 
-/** What `floorOf` reads a member's message against; `lead` is one of `mentionableBots`. */
-export interface FloorInput extends Pick<AddressedMessage, "chatKind" | "lead"> {
+/** What `floorOf` reads a member's message against. */
+export interface FloorInput extends Omit<AddressedMessage, "mentionedBotIds" | "membersOnly"> {
 	/** What the message says, for mentions. */
 	content: string;
 	/** The bots addressable by handle: the project's bots, or none outside a project. */
-	mentionableBots: ReadonlyArray<{ id: string; handle: string }>;
+	projectBots: ReadonlyArray<{ id: string; handle: string; hasModel: boolean }>;
 	/**
 	 * Handles of the members who may be mentioned here: those who reach the
 	 * project (see `membersReachingProject`), and the chat's participants.
 	 */
 	membersHandles: ReadonlySet<string>;
-	/** The bot that wrote the message this one replies to, if a bot did. */
-	repliedToBotId: string | undefined;
 }
 
 /** A member's message, committed, that somebody may answer. */
-export interface FloorMessage {
-	id: string;
-	chatId: string;
-	content: string;
-}
-
-/** What `floorOf` needs, with whether each of the project's bots has a model. */
-interface FloorScope extends Omit<FloorInput, "content"> {
-	mentionableBots: ReadonlyArray<{ id: string; handle: string; hasModel: boolean }>;
-}
+export type FloorMessage = Pick<Message, "id" | "chatId" | "content" | "replyTo">;
 
 /**
  * What `floorOf` needs from the database, for one chat and message.
  *
- * `mentionableBots` is every bot added to the project, and none outside a project,
+ * `projectBots` is every bot added to the project, and none outside a project,
  * where nobody gets the floor; not the chat's participants: a member may mention
  * a bot that has not joined the chat yet, and reading the mention against
  * who is already in it would leave every first mention unrecognised. Members
@@ -95,16 +79,18 @@ interface FloorScope extends Omit<FloorInput, "content"> {
 export const loadFloorScope = Effect.fn("Floor.loadFloorScope")(function* (
 	db: Executor,
 	committed: FloorMessage,
-): Effect.fn.Return<FloorScope, QueryFailure> {
+): Effect.fn.Return<FloorInput, QueryFailure> {
 	// One round trip: the project's bots and the members ride along as JSON beside the chat.
 	const [scope] = yield* db
 		.select({
 			chatKind: placedChat.kind,
-			leadBotId: sql<string | null>`coalesce(${automationRun.botId}, ${project.leadBotId})`,
-			mentionableBots: sql<Array<{ id: string; handle: string; hasModel: boolean }>>`(
+			leadBotId: sql<string | null>`
+				coalesce(${automationRun.botId}, ${automation.targetBotId}, ${project.leadBotId})
+			`,
+			projectBots: sql<FloorInput["projectBots"]>`(
 				select coalesce(json_agg(json_build_object('id', ${bot.id}, 'handle', ${bot.handle}, 'hasModel', ${bot.model} is not null)), '[]'::json)
 				from ${bot}
-				where ${inProject(placedChat.projectId)}
+				where ${inProject(placedChat.projectId)} and not ${bot.deleted}
 			)`,
 			// Not only those who reach the project: members who left it stay in its
 			// chats, and can still be mentioned there.
@@ -117,14 +103,10 @@ export const loadFloorScope = Effect.fn("Floor.loadFloorScope")(function* (
 					select ${chatParticipant.memberId} from ${chatParticipant} where ${chatParticipant.chatId} = ${placedChat.id}
 				)
 			)`,
-			repliedToBotId: sql<string | null>`(${db
-				.select({ authorBotId: repliedTo.authorBotId })
-				.from(message)
-				.innerJoin(repliedTo, eq(repliedTo.id, message.replyToMessageId))
-				.where(eq(message.id, committed.id))})`,
 		})
 		.from(placedChat)
 		.leftJoin(project, eq(project.id, placedChat.projectId))
+		.leftJoin(automation, eq(automation.id, placedChat.automationId))
 		.leftJoin(automationRun, eq(automationRun.chatId, placedChat.id))
 		.where(eq(placedChat.id, committed.chatId))
 		.limit(1);
@@ -132,13 +114,14 @@ export const loadFloorScope = Effect.fn("Floor.loadFloorScope")(function* (
 		return yield* Effect.die(new Error("The chat this message is in no longer exists"));
 	}
 
-	const lead = scope.mentionableBots.find((one) => one.id === scope.leadBotId);
+	const author = committed.replyTo?.author;
 	return {
+		content: committed.content,
 		chatKind: scope.chatKind,
-		lead: lead ? { id: lead.id, hasModel: lead.hasModel } : null,
-		mentionableBots: scope.mentionableBots,
+		leadBotId: scope.leadBotId,
+		projectBots: scope.projectBots,
 		membersHandles: new Set(scope.membersNames.map(handleFromName)),
-		repliedToBotId: scope.repliedToBotId ?? undefined,
+		repliedToBotId: author?.kind === "bot" ? author.id : undefined,
 	};
 });
 

@@ -1,25 +1,19 @@
-import type { Bot, FileAuthor, ListedChat, PlacedChat, WrittenFile } from "@sugabots/contracts";
+import type { Bot, ListedChat, PlacedChat, WrittenFile } from "@sugabots/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useFileChatDraft } from "@/lib/chat-draft.ts";
 import { chatQuery } from "@/lib/chat-query.ts";
 import { useProjectChats } from "@/lib/chats.ts";
 import { fileKey } from "@/lib/files.ts";
-import {
-	ownerName,
-	type ResourceOwner,
-	resourceProjectId,
-	useDefaultBot,
-} from "@/lib/resource-owner.tsx";
+import { ownerName, type ResourceOwner, resourceProjectId } from "@/lib/resource-owner.tsx";
+import { useChatBots } from "./chat-recipients.ts";
 import type { FileChatPoint } from "./file-requests.ts";
 import type { Typer } from "./TypingIndicator.tsx";
 
-type BotIdentity = Pick<Bot, "id" | "name" | "color" | "eyes" | "shape">;
-
 /** The bot answering edits, and where the editor sends them. */
-export type AskedBot = BotIdentity & {
-	/** Shown in the message when addressing the file's creator. Routing uses the bot ID. */
-	handle: string | undefined;
+export type AskedBot = Bot & {
+	/** Only the creator is mentioned in the request. Both destinations use the bot ID. */
+	isCreator?: boolean;
 	chatId: string | null;
 	chats?: readonly ListedChat[];
 	projectName?: string;
@@ -33,33 +27,6 @@ export type AskedBot = BotIdentity & {
 	 */
 	botsTyping?: readonly Typer[];
 };
-
-/**
- * Who a member's edit request goes to, for a file made in the chat
- * `chatId`, and where it is posted: in that chat, a run's among them, where
- * the bot answering has the run's own work to go on. The bot that made the file is
- * mentioned while it is one of the project's bots. Otherwise nobody is, and
- * the project's default bot answers, as the floor has it. `undefined` until the
- * chat is read, or with no bot to answer.
- */
-export function useAskedBot({
-	chatId,
-	madeBy,
-	defaultBot,
-}: {
-	chatId: string | undefined;
-	madeBy: FileAuthor;
-	defaultBot: BotIdentity | undefined;
-}): (AskedBot & { rootChatId: string }) | undefined {
-	const { data } = useQuery(chatQuery(chatId));
-	// A system bot's chat, which belongs to no project's chats, takes no requests.
-	if (!data || data.chat.rootChatId === null) return undefined;
-	const postedIn = { chatId: data.chat.id, rootChatId: data.chat.rootChatId };
-	const maker =
-		madeBy && "botId" in madeBy && data.projectBots.find((bot) => bot.id === madeBy.botId);
-	if (maker) return { ...maker, ...postedIn };
-	return defaultBot && { ...defaultBot, handle: undefined, ...postedIn };
-}
 
 export type FileChatFile = Pick<
 	WrittenFile,
@@ -84,12 +51,8 @@ export type FileEditorAccess = "opening" | "view" | "edit" | "closed";
 export function useFileChat({ file, owner, memberId, besideChat, chatPoint }: FileChatPlace) {
 	const projectId = resourceProjectId(owner);
 	const besideChatId = besideChat?.projectId === projectId ? besideChat.id : undefined;
-	const defaultBot = useDefaultBot(owner);
-	const origin = useAskedBot({
-		chatId: file.chatId ?? undefined,
-		madeBy: file.createdBy,
-		defaultBot,
-	});
+	const { lead: defaultBot, records } = useChatBots(owner);
+	const { data: origin } = useQuery(chatQuery(file.chatId ?? undefined));
 	const projectChats = useProjectChats(file.chatId === null ? projectId : undefined);
 	const chats = projectChats.data?.chats;
 	// A run's chat is absent from the project's list. It stays the default until the member picks another.
@@ -120,24 +83,37 @@ export function useFileChat({ file, owner, memberId, besideChat, chatPoint }: Fi
 		}
 		void queries.invalidateQueries({ queryKey: ["chat", id] });
 	}
-	const recipient =
-		file.chatId === null
-			? defaultBot && {
-					...defaultBot,
-					handle: undefined,
-					chatId: fileDraft.chatId,
-					chats: chats?.filter(({ chat }) => chat.resolvedAt === null),
-					projectName: ownerName(owner),
-				}
-			: origin;
-	// The feed a run posts to can open the run's file chat alongside its own.
+	// A report opens from the feed but edits go to the run's own chat.
 	const canRequestHere =
 		!besideChat ||
 		(besideChatId !== undefined &&
 			(file.chatId === null ||
-				origin?.chatId === besideChatId ||
-				origin?.rootChatId === besideChatId));
-	const bot = canRequestHere ? recipient : undefined;
+				file.chatId === besideChatId ||
+				origin?.chat.rootChatId === besideChatId));
+	function recipient(): AskedBot | undefined {
+		if (!canRequestHere) return;
+		if (file.chatId === null) {
+			return (
+				defaultBot && {
+					...defaultBot,
+					chatId: fileDraft.chatId,
+					chats: chats?.filter(({ chat }) => chat.resolvedAt === null),
+					projectName: ownerName(owner),
+				}
+			);
+		}
+		if (!origin || origin.chat.rootChatId === null || !records) return;
+		const { createdBy, chatId } = file;
+		const creator =
+			createdBy &&
+			"botId" in createdBy &&
+			records.find((bot) => bot.id === createdBy.botId && !bot.deleted);
+		if (creator && (creator.model !== null || !defaultBot || defaultBot.model === null)) {
+			return { ...creator, chatId, isCreator: true };
+		}
+		return defaultBot && { ...defaultBot, chatId };
+	}
+	const bot = recipient();
 	return {
 		file,
 		owner,
