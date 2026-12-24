@@ -110,7 +110,7 @@ export function useChatRecipients({
 	const named = botsNamed(draft, projectBots);
 	const repliedToBot = botRepliedTo(replyingTo, projectBots);
 	const inherited =
-		restoredBots?.map((saved) => projectBots.find((bot) => bot.id === saved.id) ?? saved) ??
+		restoredBots?.map((saved) => allProjectBots?.find((bot) => bot.id === saved.id) ?? saved) ??
 		(lastOwnMessage ? botsAddressedBy(lastOwnMessage, projectBots) : []).filter(
 			(bot) => !takenOffIds.includes(bot.id),
 		);

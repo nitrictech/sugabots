@@ -206,11 +206,9 @@ export function mentionsEveryone(content: string): boolean {
 }
 
 /**
- * Whether a message's mentioned `handles` address only members: at least one
- * is a member's or `@here`/`@channel`, and none is a bot's. A handle that is
- * nobody's, as when a name is written out rather than picked, is only text
- * and counts for neither. A bot replying wherever it is not named keeps out
- * of such a message, as it is meant for the members.
+ * At least one mention addresses a member or group and none addresses a bot.
+ * Unknown handles don't count. In a project chat the default bot can still
+ * take an optional turn (see `decideFloor`).
  */
 export function mentionsOnlyMembers(
 	handles: readonly string[],
