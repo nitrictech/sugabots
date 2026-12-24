@@ -184,7 +184,7 @@ const worksOnComputer = <const Tool extends string, const Policy extends "never"
 export const computersContracts = {
 	"computers.viewDesktop": OperationContract.makeLongRunning("computers.viewDesktop", {
 		description:
-			"Watch a bot's desktop in this chat, or take it over where the member may change things. It stays open while they still may.",
+			"Watch and control a bot's desktop in this chat while the member has desktop access.",
 		input: Schema.Struct({ chatId: uuidOrStringSchema, botId: uuidOrStringSchema }),
 		output: openDesktopSchema,
 		errors: [ResourceHidden, ActionForbidden, DesktopUnavailable, ComputerUnavailable],

@@ -5,7 +5,7 @@ import type { OutputOf } from "@sugabots/contracts/operations";
 import { userText } from "@sugabots/errors";
 import { and, eq } from "drizzle-orm";
 import { Cause, Effect, Exit, Layer, Queue, Redacted, Scope, Stream } from "effect";
-import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import {
 	seedBot,
 	seedComputer,
@@ -47,8 +47,6 @@ describe.skipIf(!process.env.DATABASE_URL)("the desktop viewer, which proves aga
 	let call: CallOperation;
 	let signedIn: ReturnType<typeof principals>;
 	let streams: Streams.Interface;
-	/** The computers the stand-in shows a desktop on, by the project they are in. */
-	const computers = new Map<string, string>();
 	/** Chats where the stand-in finds the bot gone after the desktop opened. */
 	const leftAfterOpening = new Set<string>();
 
@@ -249,7 +247,7 @@ describe.skipIf(!process.env.DATABASE_URL)("the desktop viewer, which proves aga
 		});
 		const chat = await seedProjectChat(workspace, project, ed);
 		await onDatabase((db) => db.insert(chatParticipant).values({ chatId: chat, botId: pub.id }));
-		computers.set(project, await seedComputer(workspace, project));
+		await seedComputer(workspace, project);
 		const [provider] = await onDatabase((db) =>
 			db
 				.update(computerProvider)
@@ -261,14 +259,18 @@ describe.skipIf(!process.env.DATABASE_URL)("the desktop viewer, which proves aga
 		return { workspace, admin, ed, vi, erin, pub, project, chat, provider: provider.id };
 	};
 
-	it("permits contributors to control the desktop and refuses viewers even watch access", async () => {
+	it("allows Contributors to control the desktop and refuses Viewers before opening the computer", async () => {
 		const world = await staffed();
 
 		const ed = await view(await signedIn.member(world.ed), world.chat, world.pub.id);
+		expect(ed.desktop.control).toBe(true);
+
+		const open = vi.spyOn(standIn, "openComputer");
+		onTestFinished(() => open.mockRestore());
 		await expect(
 			view(await signedIn.member(world.vi), world.chat, world.pub.id),
 		).rejects.toMatchObject({ _tag: "ActionForbidden" });
-		expect(ed.desktop.control).toBe(true);
+		expect(open.mock.calls.length).toBe(0);
 	});
 
 	it("refuses to open for someone who doesn't reach the chat", async () => {
