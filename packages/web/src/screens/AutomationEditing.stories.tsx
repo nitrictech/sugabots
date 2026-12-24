@@ -1,4 +1,10 @@
-import type { Automation, AutomationTriggerInput, Bot, ProjectChatList } from "@sugabots/contracts";
+import type {
+	Automation,
+	AutomationTriggerInput,
+	AutomationUpdate,
+	Bot,
+	ProjectChatList,
+} from "@sugabots/contracts";
 import { automationTriggers, type TestAutomationTrigger } from "@sugabots/contracts/testing";
 import { delay, HttpResponse, http } from "msw";
 // A menu is portalled to the body, so reaching it means `screen` rather than the story's canvas.
@@ -29,6 +35,7 @@ const API = import.meta.env.VITE_API_URL as string;
 const PHONE = { viewport: { value: "iphone12", isRotated: false } };
 /** An automation being made beside Growth Desk's automations. */
 const newInRevenue = `/${storyWorkspace.slug}/bots/${growthDesk.handle}/automations/new`;
+const inEngineering = `/${storyWorkspace.slug}/projects/${engineering.slug}/automations`;
 
 /** An automation in the workspace list that is a bot's own, as these stories show. */
 type BotsAutomation = { automation: Automation; bot: Bot };
@@ -46,6 +53,7 @@ function placed(
 			id,
 			workspaceId: storyWorkspace.id,
 			projectId: bot.defaultProjectId,
+			targetBotId: null,
 			name,
 			instructions: `${name}: look over what changed and post a short summary.`,
 			triggers: automationTriggers(id, ...[trigger].flat()),
@@ -917,6 +925,68 @@ export const NewAutomation = meta.story({
 		await expect(canvas.getByText("No triggers")).toBeInTheDocument();
 		await expect(canvas.getByRole("button", { name: "Create automation" })).toBeDisabled();
 		await expect(canvas.queryByRole("switch", { name: "On" })).toBeNull();
+	},
+});
+
+/** The project default and the same bot by name are separate choices. */
+export const ProjectBot = meta.story({
+	render: () => <StoryApp path={`${inEngineering}/new`} />,
+	play: async ({ canvas, userEvent }) => {
+		const bot = await canvas.findByRole("combobox", {
+			name: "Bot: Use project default (Linear Handler)",
+		});
+		await userEvent.click(bot);
+		const named = await screen.findByRole("option", { name: linearHandler.name });
+		await waitFor(() => expect(named).toBeVisible());
+	},
+});
+
+/** A missing bot stays named until a Manager chooses a replacement. */
+export const MissingBot = meta.story({
+	beforeEach({ msw }) {
+		let saved: Automation = {
+			...morningBrief.automation,
+			projectId: engineering.id,
+			targetBotId: growthDesk.id,
+		};
+		msw.use(
+			http.get(`${API}/projects/${engineering.id}/automations`, () =>
+				HttpResponse.json([
+					{
+						...saved,
+						...(saved.targetBotId === growthDesk.id && { unavailableBotName: growthDesk.name }),
+					},
+				]),
+			),
+			http.patch(
+				`${API}/projects/${engineering.id}/automations/${saved.id}`,
+				async ({ request }) => {
+					const { changes } = (await request.json()) as { changes: AutomationUpdate };
+					saved = { ...saved, ...changes };
+					return HttpResponse.json({ automation: saved, secrets: [] });
+				},
+			),
+		);
+	},
+	render: () => <StoryApp path={`${inEngineering}/${morningBrief.automation.id}`} />,
+	play: async ({ canvas }) => {
+		const panel = await openPanel(canvas);
+		await expect(await panel.findByText(/Growth Desk is unavailable.*Manager/)).toBeVisible();
+		await expect(panel.queryByRole("button", { name: "Start a run" })).toBeNull();
+	},
+});
+
+/** A new target allows the automation to run again. */
+export const ReplaceMissingBot = meta.story({
+	...MissingBot.input,
+	globals: PHONE,
+	play: async ({ canvas, userEvent }) => {
+		const bot = await canvas.findByRole("combobox", { name: "Bot: Growth Desk (unavailable)" });
+		await waitFor(() => expect(bot).toBeEnabled());
+		await userEvent.click(bot);
+		await userEvent.click(await screen.findByRole("option", { name: oncall.name }));
+		await expect(await canvas.findByRole("combobox", { name: "Bot: On-call" })).toBeEnabled();
+		await expect(canvas.queryByText(/Growth Desk is unavailable/)).toBeNull();
 	},
 });
 

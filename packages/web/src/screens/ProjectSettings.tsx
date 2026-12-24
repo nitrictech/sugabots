@@ -223,7 +223,7 @@ function privateBotsHoldReason(names: readonly string[]) {
 	return `Remove ${listNames(names)} before making this project Public. ${one ? "This bot has" : "These bots have"} restricted access.`;
 }
 
-/** Adding a bot grants project access. Choosing a default only changes which bot answers. */
+/** The default answers ordinary questions and runs automations that follow it. */
 function ProjectBots({ project }: { project: Project }) {
 	const bots = useProjectBots(project.id);
 	const { bots: workspaceBots } = useBots();
@@ -239,9 +239,7 @@ function ProjectBots({ project }: { project: Project }) {
 	const empty = bots.isSuccess && count === 0;
 	const error = bots.error ?? place.error ?? choose.error;
 	const defaultNote =
-		project.permissions.manageBots && count > 1
-			? "The default bot answers chats and runs automations. Choose another default before removing it."
-			: "The default bot replies when you don’t ask a specific bot. It also runs automations.";
+		"The default bot answers chats and runs automations unless you choose a specific bot.";
 	return (
 		<DirectoryPage
 			title="Bots"
@@ -327,7 +325,11 @@ function ProjectBots({ project }: { project: Project }) {
 					<Text as="p" size="xs" tone="muted">
 						{project.leadBotId
 							? defaultNote
-							: "Mention a bot to get a reply. Automations need a Manager to choose a default bot."}
+							: "Mention a bot to get a reply. Ask a Manager to choose a default for automations that use it."}
+						{project.leadBotId &&
+							project.permissions.manageBots &&
+							count > 1 &&
+							" Choose another default before removing it."}
 					</Text>
 				</Stack>
 			)}

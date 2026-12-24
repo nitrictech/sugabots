@@ -79,6 +79,7 @@ function automation(
 		id,
 		workspaceId: storyWorkspace.id,
 		projectId,
+		targetBotId: null,
 		name,
 		instructions,
 		triggers: [

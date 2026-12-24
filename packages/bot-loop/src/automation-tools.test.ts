@@ -93,6 +93,7 @@ describe.skipIf(!process.env.DATABASE_URL)("automation tools through the bot loo
 	) =>
 		loop.call(await chatsAs(adminId).principal(), "automations.create", {
 			projectId,
+			targetBotId: botId,
 			name: standup.name,
 			instructions: standup.instructions,
 			triggers,
@@ -202,6 +203,7 @@ describe.skipIf(!process.env.DATABASE_URL)("automation tools through the bot loo
 			expect(created).toMatchObject({
 				createdById: adminId,
 				createdByBotId: maker,
+				targetBotId: null,
 				name: standup.name,
 			});
 			const [completed] = await callsOf(ran.turnId);
@@ -448,7 +450,7 @@ describe.skipIf(!process.env.DATABASE_URL)("automation tools through the bot loo
 			},
 		});
 		expect(await automationsOf(defaultProject)).toMatchObject([
-			{ name: "Renamed", state: "paused" },
+			{ name: "Renamed", state: "paused", targetBotId: botId },
 		]);
 	});
 

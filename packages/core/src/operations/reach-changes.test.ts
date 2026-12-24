@@ -6,6 +6,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
 import {
+	seedAutomation,
 	seedBot,
 	seedComputer,
 	seedInvitation,
@@ -309,6 +310,49 @@ describe.skipIf(!process.env.DATABASE_URL)(
 
 				expect(await changing).toBe("ResourceHidden");
 			});
+		});
+
+		it("refuses to set an automation's bot or start a run after the Manager leaves the project", async () => {
+			const { workspaceId, project: projectId, ed, pub } = await staffed();
+			const manager = await signedIn.member(ed);
+			const automationId = await seedAutomation(workspaceId, projectId);
+			const leaving = holdingLock(
+				workspaceId,
+				query((db) =>
+					db
+						.delete(projectMember)
+						.where(and(eq(projectMember.projectId, projectId), eq(projectMember.memberId, ed))),
+				),
+			);
+			await leaving.held;
+			const creating = requestOutcome(
+				call(manager, "automations.create", {
+					projectId,
+					name: "Report",
+					instructions: "Report.",
+					targetBotId: pub.id,
+					triggers: [],
+				}),
+			);
+			const editing = requestOutcome(
+				call(manager, "automations.update", {
+					projectId,
+					automationId,
+					changes: { targetBotId: pub.id },
+				}),
+			);
+			const running = requestOutcome(
+				call(manager, "automations.run", {
+					projectId,
+					automationId,
+					requestId: randomUUID(),
+				}),
+			);
+			await leaving.waitForWaiters(3);
+			await leaving.release();
+			expect(await creating).toBe("ResourceHidden");
+			expect(await editing).toBe("ResourceHidden");
+			expect(await running).toBe("ResourceHidden");
 		});
 
 		describe("deleting, and the computers that go first", () => {

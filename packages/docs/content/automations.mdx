@@ -1,11 +1,11 @@
 ---
 title: Automations
-description: Work a project's default bot does on its own, on its routines or whenever something calls it.
+description: Work a bot does on its own, on its routines or whenever something calls it.
 ---
 
-An automation is work a project's [default bot](/docs/projects) does on its own:
+An automation is work a bot does on its own:
 "every weekday at 8, sort the inbox" or "when the shop gets an order, draft a
-thank-you". The default bot does it without being asked, in a chat of the
+thank-you". The bot does it without being asked, in a chat of the
 project, on the project's computer and with the project's
 [connectors](/docs/connectors), plus those of its own that the project has
 turned on. It posts what it found in
@@ -35,10 +35,18 @@ browser actions and workspace management changes.
 
 ## Who runs it
 
-Each run uses the project's default bot when the run is queued. Changing the
-default affects future runs. If the project has no bots, add one. If bots
-are listed but none is the default, ask a Manager to choose one under
-**Settings → Bots**. Scheduled runs are skipped until a default is available.
+Open **Automations** in the project and choose an automation. Under **Bot**,
+choose **Use project default** to follow changes to the [default bot](/docs/projects).
+Or choose a bot by name to keep using it even when the default changes.
+
+Each run keeps the bot selected when it was queued. If that bot is gone when
+the run starts, the run can't proceed. Another bot won't take its place.
+
+If a named bot is missing, ask a project Manager to add it back under
+**Settings → Bots** or choose a replacement in the automation. If the project
+has no bots, add one. If it has bots but no default, ask a Manager to choose
+one under **Settings → Bots**. Automations that use an available bot by name
+can still run. Scheduled runs are skipped while their bot is unavailable.
 
 ## Run once or resume
 
@@ -66,15 +74,16 @@ back on. Check the settings before starting it.
 
 ## Make an automation
 
-An automation has:
+Open **Automations**, choose **New automation** and give it a name.
+In a project, use **Bot** to choose a specific bot or follow the project default.
 
-- **Instructions**: what to do each time, written like you'd ask in a chat.
-- **Routines**: when it runs on a timetable.
-- **Triggers**: events that start it: a **Webhook**, or **GitHub** when the
-  project has a [GitHub app](/docs/connectors).
+- **Instructions** say what to do each time, written like you'd ask in a chat.
+- **Routines** set when it runs on a timetable.
+- **Triggers** start it from a **Webhook**, or from **GitHub** when the project
+  has a [GitHub app](/docs/connectors).
 
-An automation can have several of each, such as two routines and a webhook, and
-one with none runs only when someone chooses **Start a run**.
+You can add several routines and triggers, such as two routines and a webhook.
+With none, the automation runs only when someone chooses **Start a run**.
 
 ## Where the result goes
 
@@ -122,10 +131,11 @@ runs twice at the same time.
 
 Whoever manages a project's automations can also ask a bot in one of its
 chats: "check in with me every morning at 9" or "move the inbox sweep to 10".
-In its own chats, that's the bot's own automations; in a project's chat, the
-project's, which the project's default bot runs. It sets up, changes or pauses
-their routines, in the workspace's time zone, and links to the automation in its
-reply. Once an automation has more than one routine or trigger, its routine is
+In its own chats, the bot manages its own automations. In a project chat,
+new automations use the project default. Follow the link in the bot's reply
+to choose a specific bot. Changes made in chat keep your choice.
+The bot sets up, changes or pauses routines in the workspace's time zone.
+Once an automation has more than one routine or trigger, its routine is
 changed in settings. Anyone in the project can ask what automations it has.
 Webhooks, and deleting an automation, stay in **Automations**.
 
@@ -134,7 +144,7 @@ Turn **Manage its automations** off under a bot's **Built-in tools** to stop it.
 ## When something calls it
 
 A **Webhook** trigger runs its automation whenever its address is called, so other apps can set
-the project's default bot to work. Each webhook has its own address. Paste a secret or leave the
+the selected bot to work. Each webhook has its own address. Paste a secret or leave the
 field blank to generate one when you save. Copy a generated secret right away.
 You can't see it again, even if you manage the automation.
 

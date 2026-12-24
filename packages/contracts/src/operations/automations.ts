@@ -139,7 +139,7 @@ export const automationsContracts = {
 	}),
 	"automations.create": OperationContract.make("automations.create", {
 		description:
-			"Set up an automation in a project: work its default bot does on its own, with instructions, started by its routines and triggers. Secrets made for its webhooks are returned once.",
+			"Set up an automation for a named project bot or the project default. Secrets made for its webhooks are returned once.",
 		input: Schema.Struct({ ...inProject, ...newAutomationSchema.fields }),
 		output: automationWriteResultSchema,
 		errors: [...refusals, AutomationNameTaken, ...webhookSettingRefusals],
@@ -159,7 +159,7 @@ export const automationsContracts = {
 	}),
 	"automations.update": OperationContract.make("automations.update", {
 		description:
-			"Rename an automation, change its instructions, or pause or resume it. An admin restricting a bot they can't talk to may only pause its automations.",
+			"Change an automation's name, target bot or instructions, or pause or resume it. An admin restricting a bot they can't talk to may only pause its automations.",
 		input: Schema.Struct({ ...anAutomation, changes: automationUpdateSchema }),
 		output: automationUpdateResultSchema,
 		errors: [...refusals, AutomationNotFound, AutomationNameTaken, InvalidRoutineSchedule],
@@ -177,7 +177,7 @@ export const automationsContracts = {
 	}),
 	"automations.listInChat": OperationContract.make("automations.listInChat", {
 		description:
-			"List the automations of this chat's project, with what starts each and whether it is paused. In your own chats these are your automations. Check here before setting up an automation to avoid a duplicate.",
+			"List the automations of this chat's project, with what starts each and whether it is paused. In your own chats these are your automations. Check here before setting up an automation to avoid a duplicate. To choose which bot runs one, link the asker to its settingsUrl.",
 		input: Schema.Record(Schema.String, Schema.Never),
 		output: Schema.Struct({ automations: Schema.Array(automationInChatSchema) }),
 		errors: [...reachRefusals, ...approvalRefusals],
@@ -193,7 +193,7 @@ export const automationsContracts = {
 	}),
 	"automations.createWithRoutine": OperationContract.make("automations.createWithRoutine", {
 		description:
-			"Set up an automation in this chat's project with a routine in the workspace timezone. Only do this when the asker requests or agrees to it. The project's default bot runs it. Tell the asker when it runs and link its name to the settingsUrl you receive.",
+			"Set up an automation in this chat's project with a routine in the workspace timezone. Only do this when the asker requests or agrees to it. It uses the project default. Tell the asker when it runs and link its name to the settingsUrl you receive, where they can choose a specific project bot.",
 		input: Schema.Struct({
 			name: newAutomationSchema.fields.name,
 			instructions: newAutomationSchema.fields.instructions,
@@ -216,7 +216,7 @@ export const automationsContracts = {
 	}),
 	"automations.updateInChat": OperationContract.make("automations.updateInChat", {
 		description:
-			"Change an automation in this chat's project. Use its ID from list_automations and give only what changes. A routine runs in the workspace timezone. It adds a first routine or replaces the only routine. Use the Automations page to change routines or triggers when there is more than one routine, a webhook, or a GitHub trigger.",
+			"Change an automation in this chat's project. Use its ID from list_automations and give only what changes. This keeps the selected bot. To change it, link the asker to the automation's settingsUrl. A routine runs in the workspace timezone. It adds a first routine or replaces the only routine. Use the Automations page to change routines or triggers when there is more than one routine, a webhook, or a GitHub trigger.",
 		input: Schema.Struct({
 			automationId: uuidSchema,
 			name: automationUpdateSchema.fields.name,

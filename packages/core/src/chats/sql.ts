@@ -40,9 +40,8 @@ import type { StoredTurnAdmission } from "../principal.ts";
 import { bot, project, user, workspace } from "../workspaces/sql.ts";
 
 /**
- * Work a project's default bot does on its own, in the project, on its computer
- * and with its connectors, started by its routines and triggers. A bot's own
- * automations are its default project's.
+ * Work a named project bot or the project default does on its own.
+ * A bot's own automations are its default project's.
  */
 export const automation = pgTable(
 	"automation",
@@ -52,6 +51,8 @@ export const automation = pgTable(
 			.notNull()
 			.references(() => workspace.id, { onDelete: "cascade" }),
 		projectId: uuid("project_id").notNull(),
+		/** Null follows the default. Keep a named bot even if it leaves the project. */
+		targetBotId: uuid("target_bot_id"),
 		name: text("name").notNull(),
 		instructions: text("instructions").notNull(),
 		state: text("state").$type<AutomationState>().notNull().default("enabled"),
@@ -76,6 +77,11 @@ export const automation = pgTable(
 			foreignColumns: [project.id, project.workspaceId],
 			name: "automation_project_workspace_fkey",
 		}).onDelete("cascade"),
+		foreignKey({
+			columns: [table.targetBotId, table.workspaceId],
+			foreignColumns: [bot.id, bot.workspaceId],
+			name: "automation_target_bot_workspace_fkey",
+		}),
 		check("automation_state_valid", sql`${table.state} in ('enabled', 'paused')`),
 		check(
 			"automation_paused_after_failures_valid",
@@ -329,7 +335,7 @@ export const automationRun = pgTable(
 		workspaceId: uuid("workspace_id")
 			.notNull()
 			.references(() => workspace.id, { onDelete: "cascade" }),
-		/** The bot that did the run: its project's default bot when it was started. */
+		/** The bot selected when the run was queued. */
 		botId: uuid("bot_id").notNull(),
 		/** The run's own chat, where its bot works. */
 		chatId: uuid("chat_id").notNull(),

@@ -2,7 +2,6 @@ import { Folder, type IconComponent, Monitor, Sliders, Wrench, Zap } from "@nitr
 import type { Bot } from "@sugabots/contracts";
 import { useModels } from "@/lib/bots.ts";
 import {
-	automationBotProblem,
 	type OwnerPage,
 	type ResourceOwner,
 	resourcePermissions,
@@ -56,12 +55,9 @@ export function ownerPages(
 /**
  * What is wrong with an owner, by the page of its that sets it right: its
  * settings for no model or one since switched off, and its automations for
- * one whose latest run failed.
+ * a missing bot or a failed run.
  */
 type OwnerProblems = Partial<Record<OwnerPageName, string>>;
-
-/** The problem an owner's automations page sets right: one of them is failing. */
-const AUTOMATION_FAILED = "An automation's last run failed";
 
 /**
  * What stops the owner working that its own pages set right, checked against
@@ -73,7 +69,7 @@ export function useOwnerProblems(owner: ResourceOwner, automationFailed: boolean
 	const enabledModels = useModels().data?.models;
 	return {
 		settings: settingsProblem(owner, lead, enabledModels),
-		automations: automationFailed ? (automationBotProblem(owner) ?? AUTOMATION_FAILED) : undefined,
+		automations: automationFailed ? "An automation needs attention" : undefined,
 	};
 }
 

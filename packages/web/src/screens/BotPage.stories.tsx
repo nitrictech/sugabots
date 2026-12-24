@@ -601,6 +601,7 @@ function failingAutomationHandlers(deleted = false) {
 								workspaceId: growthDesk.workspaceId,
 								name: feed.chat.title,
 								instructions: "Check overnight activity.",
+								targetBotId: null,
 								triggers: [],
 								createdById: null,
 								createdAt: feed.chat.createdAt,
@@ -653,7 +654,7 @@ export const FailingAutomation = meta.story({
 			within(failures[0] as HTMLElement).queryByRole("button", { name: "Retry" }),
 		).toBeNull();
 		await expect(
-			within(failures[1] as HTMLElement).getByRole("button", { name: "Retry" }),
+			await within(failures[1] as HTMLElement).findByRole("button", { name: "Retry" }),
 		).toBeVisible();
 		await expect(within(log).getAllByText(/^Run (today|yesterday|on )/)).toHaveLength(2);
 		await expect(

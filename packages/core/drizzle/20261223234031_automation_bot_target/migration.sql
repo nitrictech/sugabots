@@ -1,0 +1,2 @@
+ALTER TABLE "automation" ADD COLUMN "target_bot_id" uuid;--> statement-breakpoint
+ALTER TABLE "automation" ADD CONSTRAINT "automation_target_bot_workspace_fkey" FOREIGN KEY ("target_bot_id","workspace_id") REFERENCES "bot"("id","workspace_id");

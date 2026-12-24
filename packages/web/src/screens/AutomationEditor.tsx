@@ -6,23 +6,26 @@ import {
 	MAX_AUTOMATION_INSTRUCTIONS_CHARACTERS,
 	MAX_AUTOMATION_NAME_CHARACTERS,
 	type NewAutomation,
+	type Project,
 } from "@sugabots/contracts";
 import { type ComponentProps, useId, useState } from "react";
 import { useAutomationActions } from "@/lib/automations.ts";
 import { characterCount } from "@/lib/character-count.ts";
 import { failureMessage } from "@/lib/failure.ts";
+import { useProjectBots } from "@/lib/projects.ts";
 import {
 	automationBotProblem,
 	ownerName,
 	type ResourceOwner,
 	resourceProjectId,
-	useDefaultBot,
 } from "@/lib/resource-owner.tsx";
 import {
 	SettingsFieldRow,
 	SettingsGroup,
 	SettingsPage,
 	SettingsRow,
+	SettingsRowAlert,
+	SettingsSelectRow,
 } from "@/ui/patterns/settings-page.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
@@ -65,13 +68,13 @@ export function NewAutomationPage({
 	onCreated: (automation: Automation) => void;
 }) {
 	const [name, setName] = useState("");
+	const [targetBotId, setTargetBotId] = useState<string | null>(null);
 	const [instructions, setInstructions] = useState("");
 	const [triggers, setTriggers] = useState<readonly DraftedTrigger[]>([]);
 	// The dialog open on a trigger, by its key, or on adding one to a section.
 	const [open, setOpen] = useState<{ key: string } | { adding: TriggerSection }>();
 	const actions = useAutomationActions();
 	const generated = useGeneratedSecrets();
-	const runner = useDefaultBot(owner);
 	const listed = triggers.flatMap(({ key, draft }) => {
 		const written = buildTriggerInput(draft);
 		return "input" in written ? [{ key, trigger: written.input }] : [];
@@ -86,6 +89,7 @@ export function NewAutomationPage({
 				projectId: resourceProjectId(owner),
 				json: {
 					name,
+					...(targetBotId && { targetBotId }),
 					instructions,
 					triggers: listed.map(({ trigger }) => trigger),
 				},
@@ -100,12 +104,12 @@ export function NewAutomationPage({
 	return (
 		<SettingsPage
 			description={
-				runner
-					? `Something ${runner.name} does without being asked. Set it up, then create it.`
-					: (automationBotProblem(owner) ?? "Set it up, then create it.")
+				"bot" in owner
+					? `Something ${owner.bot.name} does without being asked. Set it up, then create it.`
+					: "Choose which bot runs this automation and what it should do."
 			}
 		>
-			<SettingsGroup>
+			<SettingsGroup note={automationBotProblem(owner, { targetBotId })}>
 				<SettingsFieldRow
 					label="Name"
 					value={name}
@@ -117,6 +121,14 @@ export function NewAutomationPage({
 					label={"bot" in owner ? "Bot" : "Project"}
 					trailing={<RowValue>{ownerName(owner)}</RowValue>}
 				/>
+				{"project" in owner && (
+					<AutomationBotRow
+						project={owner.project}
+						targetBotId={targetBotId}
+						disabled={actions.create.isPending}
+						onChange={setTargetBotId}
+					/>
+				)}
 			</SettingsGroup>
 			<InstructionsField
 				headingLevel={headingLevel}
@@ -174,6 +186,56 @@ export function NewAutomationPage({
 	);
 }
 
+const PROJECT_DEFAULT = "default";
+
+/** A named bot stays selected even if it leaves the project or the default changes. */
+export function AutomationBotRow({
+	project,
+	targetBotId,
+	unavailableBotName,
+	disabled,
+	onChange,
+}: {
+	project: Project;
+	targetBotId: string | null;
+	unavailableBotName?: string;
+	disabled: boolean;
+	onChange: (targetBotId: string | null) => void;
+}) {
+	const bots = useProjectBots(project.id);
+	const current = bots.data?.find((bot) => bot.id === project.leadBotId);
+	const options = [
+		{
+			value: PROJECT_DEFAULT,
+			label: current ? `Use project default (${current.name})` : "Use project default",
+		},
+		...(bots.data ?? []).map((bot) => ({ value: bot.id, label: bot.name })),
+	];
+	if (targetBotId && !options.some((option) => option.value === targetBotId)) {
+		options.push({
+			value: targetBotId,
+			label: unavailableBotName
+				? `${unavailableBotName} (unavailable)`
+				: bots.isPending
+					? "Loading bot…"
+					: "Bot unavailable",
+		});
+	}
+	return (
+		<>
+			<SettingsSelectRow
+				label="Bot"
+				stackOnPhone
+				value={targetBotId ?? PROJECT_DEFAULT}
+				options={options}
+				disabled={disabled || !bots.data}
+				onChange={(value) => onChange(value === PROJECT_DEFAULT ? null : value)}
+			/>
+			{bots.error && <SettingsRowAlert>{failureMessage(bots.error)}</SettingsRowAlert>}
+		</>
+	);
+}
+
 /** A trigger of an automation not made yet, by a key it keeps while it is changed. */
 interface DraftedTrigger {
 	key: string;
@@ -192,6 +254,7 @@ export function buildAutomationCopy(
 ): NewAutomation {
 	const fields = {
 		name: copyName(automation.name, siblingNames),
+		...(automation.targetBotId && { targetBotId: automation.targetBotId }),
 		instructions: automation.instructions,
 		state: "paused" as const,
 	};

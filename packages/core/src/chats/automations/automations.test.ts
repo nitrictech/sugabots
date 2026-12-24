@@ -20,7 +20,12 @@ import { Context, Effect, Layer, type Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { Accounts } from "../../accounts/accounts.ts";
-import { addMembership, seedMember, seedRun } from "../../authentication/seed.test-support.ts";
+import {
+	addMembership,
+	seedBot,
+	seedMember,
+	seedRun,
+} from "../../authentication/seed.test-support.ts";
 import { query } from "../../database/database.ts";
 import { EventBus } from "../../database/events/bus.ts";
 import { EventStore } from "../../database/events/store.ts";
@@ -34,7 +39,6 @@ import {
 	membership,
 	message,
 	placedChat,
-	project,
 	projectMember,
 	toolCall,
 	turn,
@@ -215,6 +219,13 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 	let ownProjectId: string;
 	let projectId: string;
 	let memberId: string;
+	const addNewDefault = async () => {
+		const manager = await signIn(memberId);
+		const other = await seedBot(workspaceId, { createdById: memberId });
+		await call(manager, "projects.addBot", { projectId, botId: other.id });
+		await call(manager, "projects.update", { projectId, changes: { leadBotId: other.id } });
+		return other.id;
+	};
 	/** Makes the bot personal, so only its creator reaches it. */
 	const makePersonal = (id: string) =>
 		onDatabase((db) => db.update(bot).set({ visibility: "personal" }).where(eq(bot.id, id)));
@@ -225,7 +236,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 		const made = defined.secrets.find((secret) => secret.triggerId === trigger.id);
 		return {
 			addressed: {
-				projectId: ownProjectId,
+				projectId: defined.automation.projectId,
 				automationId: defined.automation.id,
 				triggerId: trigger.id,
 			},
@@ -293,6 +304,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 			{ projectId: ownProjectId },
 			{
 				name: `Doomed ${crypto.randomUUID()}`,
+				targetBotId: botId,
 				instructions: "Report.",
 				triggers: [{ kind: "webhook" }],
 			},
@@ -944,14 +956,13 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 		).rejects.toThrow(ResourceHidden);
 	});
 
-	it("does not queue a run for another bot when the default is missing", async () => {
+	it("distinguishes an unset default from an empty project and still runs a named bot", async () => {
 		const { automation } = await automations.create(
 			{ projectId },
 			{ name: "Report", instructions: "Report.", triggers: [] },
 		);
-		await onDatabase((db) =>
-			db.update(project).set({ leadBotId: null }).where(eq(project.id, projectId)),
-		);
+		const manager = await signIn(memberId);
+		await call(manager, "bots.remove", { botId: await addNewDefault() });
 		const input = { projectId, automationId: automation.id };
 		expect(await automations.list({ projectId })).toMatchObject([
 			{ status: { failing: true, latestRun: null } },
@@ -961,11 +972,24 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 		).rejects.toMatchObject({
 			_tag: "AutomationTriggerRejected",
 			reason: "noDefaultBot",
+			userMessage: expect.stringContaining("Manager"),
 		});
 		expect(await runsOf(input)).toEqual([]);
+		await automations.update(input, { targetBotId: botId });
+		expect(await automations.list({ projectId })).toMatchObject([{ status: { failing: false } }]);
+		await automations.run({ ...input, requestId: crypto.randomUUID() });
+		expect(await runsOf(input)).toMatchObject([{ botId }]);
+		await automations.update(input, { targetBotId: null });
+		await call(manager, "projects.removeBot", { projectId, botId });
+		await expect(
+			automations.run({ ...input, requestId: crypto.randomUUID() }),
+		).rejects.toMatchObject({
+			reason: "noBots",
+			userMessage: expect.stringContaining("Add a bot"),
+		});
 	});
 
-	it("is run by its project's default bot, in the project", async () => {
+	it("only follows a new project default for future untargeted runs", async () => {
 		const created = await automations.create(
 			{ projectId },
 			{ name: "Project report", instructions: "Report.", triggers: [] },
@@ -976,11 +1000,15 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 			requestId: crypto.randomUUID(),
 		});
 
-		const [execution] = await onDatabase((db) =>
-			db.select().from(automationRun).where(eq(automationRun.id, accepted.runId)),
-		);
-		expect(execution?.botId).toBe(botId);
-		const [listed] = await runsOf({ projectId, automationId: created.automation.id });
+		const target = { projectId, automationId: created.automation.id };
+		const newDefault = await addNewDefault();
+		await automations.run({ ...target, requestId: crypto.randomUUID() });
+		const [listed, original] = await runsOf(target);
+		expect(listed?.botId).toBe(newDefault);
+		expect(original?.botId).toBe(botId);
+		await startRunning(runner, target.automationId);
+		const [turn] = await runOnPostgres(runningTurns(accepted.chatId));
+		expect(turn?.request.botId).toBe(botId);
 		const placed = await onDatabase((db) =>
 			db
 				.select({ kind: placedChat.kind, projectId: placedChat.projectId })
@@ -993,6 +1021,55 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 				{ kind: "automation_feed", projectId },
 			]),
 		);
+	});
+
+	it("keeps a named bot through edits and fails safely if it leaves before execution", async () => {
+		const created = await automations.create(
+			{ projectId },
+			{
+				name: "Report",
+				instructions: "Report.",
+				targetBotId: botId,
+				triggers: [{ kind: "webhook" }],
+			},
+		);
+		const { automation } = created;
+		const target = { projectId, automationId: automation.id };
+		await addNewDefault();
+		await automations.update(target, { instructions: "Report on Mondays." });
+		const input = { ...target, requestId: crypto.randomUUID() };
+		const accepted = await automations.run(input);
+		await call(await signIn(memberId), "projects.removeBot", { projectId, botId });
+		expect(await automations.list({ projectId })).toMatchObject([
+			{ targetBotId: botId, unavailableBotName: "Automation Bot", status: { failing: true } },
+		]);
+		expect(await automations.run(input)).toEqual({ ...accepted, duplicate: true });
+		await expect(
+			automations.run({ ...target, requestId: crypto.randomUUID() }),
+		).rejects.toMatchObject({
+			userMessage: expect.stringMatching(
+				/Automation Bot.*Manager.*add it back.*choose another bot/,
+			),
+		});
+		const { addressed, secret } = firstTriggerOf(created);
+		await expect(
+			webhooks.accept({ triggerId: addressed.triggerId, delivery: bearerDelivery(secret ?? "") }),
+		).rejects.toMatchObject({
+			_tag: "AutomationTriggerRejected",
+			userMessage: expect.not.stringContaining("Automation Bot"),
+		});
+
+		await automations.update(target, { targetBotId: null });
+		const { run } = await startRunning(runner, automation.id);
+		const [queued] = await runOnPostgres(runningTurns(accepted.chatId));
+		if (!queued) throw new Error("No automation turn");
+		const opened = await onPostgres(Context.get(services, TurnRuns.Service)).open(queued);
+		expect(opened._tag).toBe("NotRunnable");
+		await finishTurnsIn(accepted.chatId);
+		await settlement.settleRun(run);
+		expect(await runsOf(target)).toMatchObject([
+			{ botId, state: "failed", error: expect.stringContaining("Automation Bot") },
+		]);
 	});
 
 	it("accepts a manual trigger once and keeps the instructions the run was given", async () => {

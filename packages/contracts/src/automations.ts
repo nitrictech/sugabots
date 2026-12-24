@@ -282,8 +282,9 @@ export type GitHubTrigger = Omit<Extract<AutomationTrigger, { kind: "github" }>,
 export const automationSchema = Schema.Struct({
 	id: uuidSchema,
 	workspaceId: uuidSchema,
-	/** The project it belongs to, whose default bot runs it: for a bot's own, its default project. */
 	projectId: uuidSchema,
+	/** A named project bot, or null to use the project default when each run is queued. */
+	targetBotId: Schema.NullOr(uuidSchema),
 	name: automationNameSchema,
 	instructions: automationInstructionsSchema,
 	/** What starts it, in the order they were added; with none, it runs only when someone runs it. */
@@ -345,6 +346,7 @@ export const MAX_AUTOMATION_TRIGGERS = 20;
 export const newAutomationSchema = Schema.Struct({
 	name: automationNameSchema,
 	instructions: automationInstructionsSchema,
+	targetBotId: Schema.optionalKey(automationSchema.fields.targetBotId),
 	state: Schema.optional(automationStateSchema),
 	triggers: Schema.Array(automationTriggerInputSchema).check(
 		Schema.isMaxLength(MAX_AUTOMATION_TRIGGERS),
@@ -357,6 +359,8 @@ export type NewAutomation = typeof newAutomationSchema.Type;
 export const automationUpdateSchema = Schema.Struct({
 	name: Schema.optional(automationNameSchema),
 	instructions: Schema.optional(automationInstructionsSchema),
+	/** Omit to keep the target. Null switches back to the project default. */
+	targetBotId: Schema.optionalKey(automationSchema.fields.targetBotId),
 	state: Schema.optional(automationStateSchema),
 });
 
@@ -438,7 +442,7 @@ export const runSchema = Schema.Struct({
 	id: uuidSchema,
 	automationId: uuidSchema,
 	workspaceId: uuidSchema,
-	/** The bot that did the run: its project's default bot when it started. */
+	/** The bot selected when this run was queued. */
 	botId: uuidSchema,
 	/** The run's own chat. */
 	chatId: uuidSchema,
@@ -470,7 +474,7 @@ export type Run = typeof runSchema.Type;
 export const automationListStatusSchema = Schema.Struct({
 	/**
 	 * It paused itself after repeated failures, or it is enabled and its
-	 * latest run failed or it has no default bot. Pausing it by hand clears the alert.
+	 * latest run failed or its target is unavailable. Pausing it by hand clears the alert.
 	 */
 	failing: Schema.Boolean,
 	/** Its latest run, by when it was accepted; null until it first runs. */
@@ -491,6 +495,8 @@ export type AutomationListStatus = typeof automationListStatusSchema.Type;
 /** One of a project's automations as its list shows it: how it is set up, and how it stands. */
 const listedAutomationDefinitionSchema = Schema.Struct({
 	...automationSchema.fields,
+	/** Retain the name for members when the named bot is no longer in the project. */
+	unavailableBotName: Schema.optionalKey(Schema.String),
 	status: Schema.optionalKey(automationListStatusSchema),
 });
 

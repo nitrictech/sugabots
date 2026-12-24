@@ -87,7 +87,7 @@ with the project's chats and files, including earlier messages.
 ## Default bot
 
 The first bot you add becomes the **default bot**. It answers messages when
-you don't ask a particular bot and runs the project's automations. To ask
+you don't ask a particular bot and runs automations set to **Use project default**. To ask
 another bot, mention it or reply to one of its messages.
 See [Who answers?](/docs/chats#who-answers).
 
@@ -97,8 +97,8 @@ first. You can remove the last bot and keep all the project's chats and files.
 
 If someone deletes the default bot from the workspace, the project waits for
 a Manager to choose a new default. You can still mention other bots. Messages
-without a recipient get no automatic reply, and automations need a default
-before they can run.
+without a recipient get no automatic reply. Automations set to **Use project default**
+wait for a new default. Automations that name another bot keep running.
 
 ## Chats
 
@@ -164,10 +164,11 @@ Members can see the project's connectors.
 
 ## Automations
 
-A project has its own [automations](/docs/automations): work its default bot does
-on its own, on a timetable or when something calls it, posting in the
-automation's feed, on the project's computer and with its connectors. Managers
-make and change them. Everyone in the project can see them and their runs.
+A project's [automations](/docs/automations) run on a timetable or when
+something calls them. A Manager can choose a specific bot or the project
+default for each automation. The bot uses the project's computer and connectors
+and posts in the automation's feed. Everyone in the project can see the
+automations and their runs.
 Anyone except a workspace viewer can choose **Start a run**.
 
 ## Rename or delete

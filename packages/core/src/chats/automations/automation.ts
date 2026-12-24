@@ -15,9 +15,9 @@ import type { Automation, AutomationTrigger, AutomationTriggerInput } from "@sug
 import { TriggerSetInSettings } from "@sugabots/contracts/errors/automations";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { Effect } from "effect";
-import { query } from "../../database/database.ts";
+import { query, Transaction } from "../../database/database.ts";
 import type * as schema from "../../database/schema.ts";
-import { automation, automationTrigger } from "../../database/schema.ts";
+import { automation, automationTrigger, bot, projectBot } from "../../database/schema.ts";
 
 /** A routine as it is written: when it repeats, and in which timezone. */
 export type RoutineInput = Extract<AutomationTriggerInput, { kind: "routine" }>;
@@ -40,6 +40,21 @@ export const inScope = (scope: Scope) =>
 		eq(automation.projectId, scope.projectId),
 		isNull(automation.deletedAt),
 	);
+
+/** Hold both the bot and its place in this project until the write commits. */
+export const holdProjectBot = (projectId: string, botId: string) =>
+	Effect.gen(function* () {
+		yield* Transaction;
+		const [placement] = yield* query((db) =>
+			db
+				.select({ id: bot.id })
+				.from(bot)
+				.innerJoin(projectBot, eq(projectBot.botId, bot.id))
+				.where(and(eq(bot.id, botId), eq(bot.deleted, false), eq(projectBot.projectId, projectId)))
+				.for("share"),
+		);
+		return placement !== undefined;
+	});
 
 /**
  * Holds the automation's trigger lock until the transaction ends, so its
@@ -66,6 +81,7 @@ export function toAutomation(
 		id: row.id,
 		workspaceId: row.workspaceId,
 		projectId: row.projectId,
+		targetBotId: row.targetBotId,
 		name: row.name,
 		instructions: row.instructions,
 		triggers: triggers.map((trigger) => toTrigger(trigger, state === "enabled")),

@@ -14,6 +14,7 @@ import {
 	mount,
 	open,
 	personalAssistant,
+	projects,
 	triager,
 } from "@/api.test-support.tsx";
 import { client } from "@/client.test-support.ts";
@@ -30,6 +31,7 @@ function automation(id: string, name: string, projectId: string, expression: str
 		id,
 		workspaceId: linear.workspaceId,
 		projectId,
+		targetBotId: null,
 		name,
 		instructions: `${name}, please.`,
 		triggers: automationTriggers(id, {
@@ -213,6 +215,35 @@ async function fillNewAutomation(name: string, instructions: string) {
 		target: { value: instructions },
 	});
 }
+
+it("creates a project automation for a named bot and can switch it back to the project default", async () => {
+	const [project] = projects;
+	if (!project) throw new Error("fixture");
+	const named = { ...morningBrief.automation, projectId: project.id, targetBotId: linear.id };
+	client.api.automations.create.mockReturnValue(Effect.succeed({ automation: named, secrets: [] }));
+	client.api.automations.list.mockReturnValue(Effect.succeed([named]));
+	client.api.automations.update.mockReturnValue(
+		Effect.succeed({ automation: { ...named, targetBotId: null }, secrets: [] }),
+	);
+	mount(`/suga/projects/${project.slug}/automations/new`);
+	await fillNewAutomation(named.name, named.instructions);
+	fireEvent.click(await screen.findByRole("combobox", { name: /^Bot: Use project default/ }));
+	await pickOption(linear.name);
+	fireEvent.click(screen.getByRole("button", { name: "Create automation" }));
+	await showPanel(named.name);
+	expect(client.api.automations.create).toHaveBeenCalledWith({
+		params: { projectId: project.id },
+		payload: expect.objectContaining({ targetBotId: linear.id }),
+	});
+	fireEvent.click(await screen.findByRole("combobox", { name: `Bot: ${linear.name}` }));
+	await pickOption(`Use project default (${researcher.name})`);
+	await waitFor(() =>
+		expect(client.api.automations.update).toHaveBeenCalledWith({
+			params: { projectId: project.id, automationId: named.id },
+			payload: { changes: { targetBotId: null } },
+		}),
+	);
+});
 
 describe("a bot's automations", () => {
 	it("makes an automation for the bot it was begun from, then opens its page", async () => {

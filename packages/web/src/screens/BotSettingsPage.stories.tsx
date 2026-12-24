@@ -120,6 +120,7 @@ function automation(
 		id,
 		workspaceId: growthDesk.workspaceId,
 		projectId: growthDesk.defaultProjectId,
+		targetBotId: null,
 		name,
 		instructions: "Work the overnight replies and tell me what needs me.",
 		triggers: automationTriggers(id, trigger),

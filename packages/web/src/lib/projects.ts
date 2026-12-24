@@ -15,6 +15,7 @@ import {
 } from "@tanstack/react-query";
 import { Effect } from "effect";
 import { client } from "@/api.ts";
+import { refreshAutomations } from "@/lib/automations.ts";
 import { useRequiredWorkspaceId, useWorkspace } from "@/lib/workspace.ts";
 
 /**
@@ -231,6 +232,7 @@ export function usePlaceProjectBot(projectId: string) {
 			Promise.all([
 				queries.invalidateQueries({ queryKey: ["projects", workspaceId] }),
 				queries.invalidateQueries({ queryKey: ["project-bots", projectId] }),
+				refreshAutomations(queries),
 			]),
 	});
 }

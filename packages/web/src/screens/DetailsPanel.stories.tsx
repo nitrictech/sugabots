@@ -49,6 +49,7 @@ function automation(id: string, name: string, expression: string): Automation {
 		id,
 		workspaceId: WORKSPACE,
 		projectId: growthDesk.defaultProjectId,
+		targetBotId: null,
 		name,
 		instructions: "Do the thing.",
 		triggers: automationTriggers(id, {

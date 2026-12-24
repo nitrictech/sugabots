@@ -38,6 +38,7 @@ import { makeAcceptTrigger } from "./acceptance.ts";
 import {
 	automationWithTriggers,
 	findSoleRoutineId,
+	holdProjectBot,
 	inScope,
 	lockTriggers,
 	type RoutineInput,
@@ -65,6 +66,14 @@ interface ManagedProject {
 }
 
 type MemberScope = Scope & { readonly actor: Actor };
+
+const checkedTarget = (projectId: string, botId: string | null | undefined) =>
+	Effect.gen(function* () {
+		if (botId == null) return null;
+		if (!(yield* holdProjectBot(projectId, botId)))
+			return yield* new ResourceHidden({ resource: "bot" });
+		return botId;
+	});
 
 /** Take the workspace lock before any turn or trigger lock, as departure does. */
 const memberTransaction = <A, E, R>(
@@ -207,6 +216,10 @@ export const makeAutomationWrites = Effect.gen(function* () {
 			const row = yield* store.update(scope, {
 				name: input.name ?? current.name,
 				instructions: input.instructions ?? current.instructions,
+				targetBotId:
+					input.targetBotId === undefined
+						? current.targetBotId
+						: yield* checkedTarget(scope.projectId, input.targetBotId),
 				state: input.state ?? current.state,
 				// Turned on or off by hand, it is no longer one that paused itself.
 				...(input.state && { pausedAfterFailuresAt: null }),
@@ -234,7 +247,7 @@ export const makeAutomationWrites = Effect.gen(function* () {
 
 	const insertAutomation = (
 		project: ManagedProject,
-		input: Pick<NewAutomation, "name" | "instructions">,
+		input: Pick<NewAutomation, "name" | "instructions" | "targetBotId">,
 		state: AutomationState,
 		written: Written[],
 	) =>
@@ -242,6 +255,7 @@ export const makeAutomationWrites = Effect.gen(function* () {
 			const row = yield* store.create({
 				workspaceId: project.workspaceId,
 				projectId: project.id,
+				targetBotId: yield* checkedTarget(project.id, input.targetBotId),
 				createdById: project.actor.memberId,
 				createdByBotId: project.createdByBotId,
 				name: input.name,
