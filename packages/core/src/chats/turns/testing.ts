@@ -1,7 +1,7 @@
 import type { Message } from "@sugabots/contracts";
 import { and, asc, eq, ne } from "drizzle-orm";
 import { type Context, Effect, Layer, Schema } from "effect";
-import { seedBot } from "../../authentication/seed.test-support.ts";
+import { seedBot, seedProject } from "../../authentication/seed.test-support.ts";
 import { TurnAuthentication } from "../../authentication/turn.ts";
 import { query } from "../../database/database.ts";
 import { EventBus } from "../../database/events/bus.ts";
@@ -290,6 +290,7 @@ function decodeRequest(payload: unknown): TurnRequest {
  */
 export async function aChatAwaitingReply(
 	chatsAs: (memberId: string) => Pick<AsMember, "startProjectChat" | "openBot">,
+	place: "direct" | "project" = "direct",
 ) {
 	const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 	const {
@@ -302,11 +303,18 @@ export async function aChatAwaitingReply(
 	const workspaceId = created.id;
 	const adminId = admin.id;
 	const chatBot = await seedBot(workspaceId, { createdById: adminId, model: "m" });
-	const started = await startBotChat(chatsAs(adminId), {
-		botId: chatBot.id,
-		messageId: crypto.randomUUID(),
-		content: "What does example.com say?",
-	});
+	const started =
+		place === "project"
+			? await chatsAs(adminId).startProjectChat({
+					projectId: await seedProject(workspaceId, { leadBotId: chatBot.id, managers: [adminId] }),
+					retryKey: crypto.randomUUID(),
+					message: "What does example.com say?",
+				})
+			: await startBotChat(chatsAs(adminId), {
+					botId: chatBot.id,
+					messageId: crypto.randomUUID(),
+					content: "What does example.com say?",
+				});
 	const opened = started.chat;
 	if (!opened.projectId) throw new Error("The fixture chat needs a project");
 	return {
@@ -319,9 +327,9 @@ export async function aChatAwaitingReply(
 }
 
 export async function aChatWithConnectorAwaitingReply(
-	chatsAs: Parameters<typeof aChatAwaitingReply>[0],
+	...args: Parameters<typeof aChatAwaitingReply>
 ) {
-	const chat = await aChatAwaitingReply(chatsAs);
+	const chat = await aChatAwaitingReply(...args);
 	const { workspaceId, botId, adminId, projectId } = chat;
 	const suffix = botId;
 	const [connected] = await onDatabase((db) =>

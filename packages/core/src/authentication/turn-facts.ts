@@ -40,11 +40,14 @@ export interface TurnFacts {
 	readonly status: TurnStatus;
 	readonly retrying: boolean;
 	readonly hasAdmission: boolean;
+	readonly botRevision: number;
 	readonly reason: TurnReason | null;
 	/** The project the turn's chat is in; none for a chat in no project, such as a system chat. */
 	readonly project: string | null;
 	/** Whether the turn's chat is one of its bot's own chats, in the bot's default project. */
 	readonly inOwnChats: boolean;
+	/** Only a direct chat can use its member's cross-project choices. */
+	readonly directMember: string | null;
 	/** On a personal bot: its creator, whose permissions it acts with. */
 	readonly personalBotCreator: string | null;
 	/** The run whose chat the turn is in, if it is in one. */
@@ -84,6 +87,7 @@ export const turnFacts = (db: Executor, turnId: string) =>
 				turn: turn.id,
 				chat: turn.chatId,
 				bot: turn.botId,
+				botRevision: bot.accessRevision,
 				status: turn.status,
 				retrying: turn.retrying,
 				hasAdmission: isNotNull(turn.admission).mapWith(Boolean),
@@ -93,6 +97,8 @@ export const turnFacts = (db: Executor, turnId: string) =>
 				workspace: placedChat.workspaceId,
 				project: placedChat.projectId,
 				defaultOfBot: project.defaultOfBotId,
+				personalMember: project.personalMemberId,
+				chatKind: placedChat.kind,
 				visibility: bot.visibility,
 				createdBy: bot.createdById,
 				run: automationRun.id,
@@ -117,12 +123,17 @@ export const turnFacts = (db: Executor, turnId: string) =>
 			chat: row.chat,
 			workspace: row.workspace,
 			bot: row.bot,
+			botRevision: row.botRevision,
 			status: row.status,
 			retrying: row.retrying,
 			hasAdmission: row.hasAdmission,
 			reason: row.reason,
 			project: row.project,
 			inOwnChats: row.defaultOfBot === row.bot,
+			directMember:
+				row.chatKind === "project_chat" && row.defaultOfBot === row.bot
+					? (row.personalMember ?? (row.visibility === "personal" ? row.createdBy : null))
+					: null,
 			personalBotCreator: personalBotCreator({
 				visibility: row.visibility,
 				createdById: row.createdBy,
@@ -158,16 +169,14 @@ export function startedFromOutside(facts: TurnFacts) {
 
 export function hasMemberBounds(facts: TurnFacts, asker = askerOf(facts)) {
 	return (
-		facts.personalBotCreator !== null &&
-		facts.personalBotCreator === asker &&
-		facts.inOwnChats &&
-		(facts.reason !== "brief" || facts.briefTurnRule === "memberBounds") &&
-		!startedFromOutside(facts)
+		facts.askedBy.kind === "member" &&
+		facts.directMember === asker &&
+		(facts.reason !== "brief" || facts.briefTurnRule === "memberBounds")
 	);
 }
 
 export function turnBounds(facts: TurnFacts, asker: string, project: string): TurnBounds {
-	return hasMemberBounds(facts, asker) ? { kind: "member" } : { kind: "chat", project };
+	return hasMemberBounds(facts, asker) ? { kind: "member", project } : { kind: "chat", project };
 }
 
 export function canWriteBrief(reason: TurnFacts["reason"]): boolean {

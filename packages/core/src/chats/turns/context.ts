@@ -498,10 +498,10 @@ function handBackReason(context: TurnContext): string {
 /** Which chat the turn is in, and what that means for who replies there. */
 function whereYouAre(context: TurnContext): string {
 	if (context.project) {
-		return `You are in "${context.chat.title}" in the project ${context.project.name}, where its members talk to each other and to the bots they name. When someone asks to take something on as a chat of your own, call ${START_CHAT_TOOL}.`;
+		return `You are in "${context.chat.title}" in the project ${context.project.name}, where its members talk to each other and to the bots they name. You can use only this project’s work. If something is missing, suggest checking a direct chat privately. When someone asks to take something on as a chat of your own, call ${START_CHAT_TOOL}.`;
 	}
 	return context.chat.kind === "project_chat"
-		? "You are in one of your chats."
+		? "You are in one of your chats. When workspace_guide is available, use it to find the project the member means. Search that project by id and link to the sources you use in your private answer. A lookup does not require joining. To check activity, request includeActivity in workspace_guide. Report only what you could check. Editing an existing project file requires read and change access. Share private files separately. To use a project’s connectors or computer, offer Ask in project so the member can review and send a request."
 		: "You are in a chat of your own.";
 }
 

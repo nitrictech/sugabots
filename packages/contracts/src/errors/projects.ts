@@ -6,6 +6,20 @@
 import { DisplayName, type DomainError, userText } from "@sugabots/errors";
 import { ErrorReporter, Schema } from "effect";
 
+export class DirectChatAccessChanged
+	extends Schema.TaggedError<DirectChatAccessChanged>()("DirectChatAccessChanged", {})
+	implements DomainError
+{
+	readonly isRetryable = false;
+	override readonly [ErrorReporter.severity] = "Info" as const;
+	override get message() {
+		return "The bot or its project access changed while the member was choosing settings";
+	}
+	get userMessage() {
+		return userText`The bot or your settings changed. Reopen Project access to review your choices.`;
+	}
+}
+
 /** No address can be derived from the name a project was given. */
 export class UnusableProjectName
 	extends Schema.TaggedError<UnusableProjectName>()("UnusableProjectName", {})

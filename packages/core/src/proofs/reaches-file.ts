@@ -37,6 +37,7 @@ export interface ReachesFile<P, F> extends Proof<"ReachesFile", [P, F]> {
  * for that chat: attached to a message there, or a tool call's result there.
  */
 export interface ReachesChatFile<P, F> extends Proof<"ReachesChatFile", [P, F]> {
+	readonly projectId: string;
 	readonly file: Named<F, string>;
 	/** The chat F is kept in. */
 	readonly chat: string;
@@ -140,6 +141,7 @@ const proveChatFileWhere = <P, F>(
 		);
 		const proof: ReachesChatFile<P, F> = ReachesChatFileProof.prove([principal, fileId], {
 			file: fileId,
+			projectId: reached.facts.project.id,
 			chat: reached.chat,
 			workspace: reached.facts.project.workspace,
 		});

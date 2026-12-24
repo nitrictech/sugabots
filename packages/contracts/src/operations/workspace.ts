@@ -101,22 +101,20 @@ const ownReferralLink = {
 export const workspaceContracts = {
 	"workspaces.guide": OperationContract.make("workspaces.guide", {
 		description:
-			"See the workspace as your member does: its projects (a null default bot means none is chosen or you can't see it), the bots they can reach with what each is for, and what is waiting on them (approvals, unread mentions, failing automations), each with its link and id.",
-		// An empty Struct's JSON schema is "anything but null", which model providers refuse as a tool's input.
-		input: Schema.Record(Schema.String, Schema.Never),
+			"Find projects and bots by name and description. Use a project id to search that project. Request includeActivity only to ask the member for permission to read their unread mentions, waiting approvals and failing automations in this bot’s direct chats with them and permitted projects. Other direct chats and denied projects are excluded.",
+		input: Schema.Struct({ includeActivity: Schema.optional(Schema.Boolean) }),
 		output: workspaceGuideSchema,
 		errors: [...workspaceRefusals, ApprovalNeeded, ApprovalRefused],
 		changes: false,
 		http: {
 			kind: "heldBack",
-			reason:
-				"It is a personal bot's view of its creator's workspace; the web app shows the same through the projects, bots and chat-reads operations.",
+			reason: "The web app lists projects, bots and activity separately.",
 		},
 		botLoop: {
 			kind: "offered",
 			tool: "workspace_guide",
 			offeredIn: "memberBounds",
-			approval: { kind: "never" },
+			approval: { kind: "byProjectAccess" },
 			personalBotAsks: false,
 		},
 	}),
@@ -150,9 +148,20 @@ export const workspaceContracts = {
 		},
 	}),
 	"workspaces.searchInChat": OperationContract.make("workspaces.searchInChat", {
-		description: `Search the workspace you work in, as far as this chat lets you reach: chats, automations and files whose names hold every word, a chat also by who has taken part in it, and messages that say them, other than this chat's recent ones, which you already have. Returns up to 5 of each kind, best first. An automation's runs are found once, at the newest run that matched. Read on with search_history, giving a result's chatId, and for an automation's run also its runChatId, where the run's own messages are; or with ${FILE_READ_TOOL}, giving a written file's id.`,
-		input: Schema.Struct({ query: workspaceSearchQuerySchema }),
-		output: workspaceSearchResultsSchema,
+		description: `Search the workspace you work in, as far as this chat lets you reach: chats, automations and files whose names hold every word, a chat also by who has taken part in it, and messages that say them, other than this chat's recent ones, which you already have. Returns up to 5 of each kind, best first. An automation's runs are found once, at the newest run that matched. Read on with search_history, giving a result's chatId, and for an automation's run also its runChatId, where the run's own messages are; or with ${FILE_READ_TOOL}, giving a written file's id. In a direct chat, cite the source link keyed by the matching message, chat, automation or file id.`,
+		input: Schema.Struct({
+			query: workspaceSearchQuerySchema,
+			projectId: Schema.optional(
+				uuidSchema.annotate({
+					description:
+						"In a direct chat, use the id from workspace_guide to search just the project the member asked about. Omit it to search across permitted projects.",
+				}),
+			),
+		}),
+		output: Schema.Struct({
+			...workspaceSearchResultsSchema.fields,
+			sources: Schema.optional(Schema.Record(uuidSchema, Schema.String)),
+		}),
 		errors: [...workspaceRefusals, SearchTookTooLong, ApprovalNeeded, ApprovalRefused],
 		changes: false,
 		http: { kind: "heldBack", reason: "The HTTP API searches a workspace by its id or address." },
@@ -160,7 +169,7 @@ export const workspaceContracts = {
 			kind: "offered",
 			tool: "search_workspace",
 			offeredIn: "everywhere",
-			approval: { kind: "never" },
+			approval: { kind: "byProjectAccess" },
 			personalBotAsks: false,
 		},
 	}),

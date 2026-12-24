@@ -1,5 +1,11 @@
 import { ActionForbidden } from "@sugabots/contracts/errors/proofs";
-import { seedBot, seedMember, seedProject } from "@sugabots/core/authentication/seed.test-support";
+import {
+	seedAutomation,
+	seedBot,
+	seedMember,
+	seedProject,
+	seedRun,
+} from "@sugabots/core/authentication/seed.test-support";
 import { startBotChat } from "@sugabots/core/chats/chats/testing";
 import { aChatAwaitingReply } from "@sugabots/core/chats/turns/testing";
 import type { CommittedEvent } from "@sugabots/core/database/events/outbox";
@@ -41,6 +47,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 		const loop = await botLoopOnPostgres(delivered);
 		const chatsAs = (memberId: string) => asMember(loop.call, memberId);
 		let chatId: string;
+		let home: string;
 		let workspaceId: string;
 		let botId: string;
 		let adminId: string;
@@ -50,7 +57,13 @@ describe.skipIf(!process.env.DATABASE_URL)(
 		});
 
 		beforeEach(async () => {
-			({ chatId, workspaceId, botId, adminId } = await aChatAwaitingReply(chatsAs));
+			({
+				chatId,
+				projectId: home,
+				workspaceId,
+				botId,
+				adminId,
+			} = await aChatAwaitingReply(chatsAs));
 			delivered.length = 0;
 		});
 
@@ -120,6 +133,42 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				instructions: "You triage support tickets.",
 				description: "Sorts support tickets by urgency.",
 			};
+
+			it("finishes the reply after saving instructions based on an approved project read", async () => {
+				const member = chatsAs(adminId);
+				const projectId = await seedProject(workspaceId, { leadBotId: botId, members: [adminId] });
+				await member.startProjectChat({
+					projectId,
+					retryKey: crypto.randomUUID(),
+					message: "Triage support tickets by urgency.",
+				});
+				await loop.call(await member.principal(), "projects.setDirectChatAccess", {
+					projectId: home,
+					settings: { botRevision: 0, version: 0, default: "allow", projects: {} },
+				});
+				const script = scriptedSteps(
+					{
+						calls: [
+							{
+								toolCallId: "read",
+								toolName: "search_workspace",
+								input: { projectId, query: "triage" },
+							},
+						],
+					},
+					{ calls: [{ toolCallId: "save", toolName: SAVE_INSTRUCTIONS_TOOL, input: written }] },
+					{ text: ["Saved."] },
+				);
+				const ran = await loop.runTurn(chatId, script);
+				const [, pending] = await callsOf(ran.turnId);
+				if (!pending) throw new Error("Missing instruction request");
+				await member.decide({ toolCallId: pending.id, decision: "allow_once" });
+				await resumeAt(ran, 2);
+				expect(await storedBot()).toEqual(written);
+				expect((await member.get(chatId)).messages.map((message) => message.content)).toContain(
+					"Saved.",
+				);
+			});
 
 			it("saves its instructions once the member it answers approves, and links to them", async () => {
 				const { model, requests } = calling(SAVE_INSTRUCTIONS_TOOL, written);
@@ -285,15 +334,11 @@ describe.skipIf(!process.env.DATABASE_URL)(
 						.where(and(eq(project.workspaceId, workspaceId), eq(project.name, name))),
 				);
 
-			it("keeps projects joined and bots added after a turn starts out of its workspace guide", async () => {
+			it("keeps new Private projects and bots out of a running turn’s guide", async () => {
 				const projectId = await seedProject(workspaceId, { leadBotId: botId, members: [adminId] });
 				const joinedLater = await seedProject(workspaceId, {
 					leadBotId: botId,
 					visibility: "public",
-				});
-				const changedLater = await seedProject(workspaceId, {
-					leadBotId: botId,
-					managers: [adminId],
 				});
 				const { chat } = await assistantChat();
 				const guide = calling("workspace_guide", {});
@@ -303,12 +348,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
 						await seedProject(workspaceId, { leadBotId: botId, members: [adminId] });
 						const admin = await chatsAs(adminId).principal();
 						await loop.call(admin, "projects.join", { projectId: joinedLater });
-						const { id: newBot } = await seedBot(workspaceId);
-						await loop.call(admin, "projects.addBot", { projectId: changedLater, botId: newBot });
-						await loop.call(admin, "projects.update", {
-							projectId: changedLater,
-							changes: { leadBotId: newBot },
-						});
 						await seedBot(workspaceId, { visibility: "private", members: [adminId] });
 					},
 				});
@@ -318,14 +357,13 @@ describe.skipIf(!process.env.DATABASE_URL)(
 					value: {
 						workspaceId,
 						projects: expect.arrayContaining([
-							expect.objectContaining({ id: projectId, defaultBot: expect.any(String) }),
-							expect.objectContaining({ id: joinedLater, youAreIn: true, defaultBot: null }),
-							expect.objectContaining({ id: changedLater, defaultBot: null }),
+							expect.objectContaining({ id: projectId }),
+							expect.objectContaining({ id: joinedLater }),
 						]),
 						bots: [{ id: botId }],
 					},
 				});
-				expect(seen).toHaveProperty("value.projects.length", 3);
+				expect(seen).toHaveProperty("value.projects.length", 2);
 			});
 
 			it("makes a project only once its member approves, under the workspace's lock", async () => {
@@ -392,9 +430,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				});
 				await expect(
 					loop.call(resumed, "chats.searchHistory", { chat: "all", query: "dispatch" }),
-				).resolves.toMatchObject({
-					messages: [expect.objectContaining({ text: "Launch is ready for dispatch." })],
-				});
+				).rejects.toMatchObject({ _tag: "ApprovalNeeded" });
 				expect(await resumeAt(ran, 2)).toEqual({ _tag: "Finished" });
 			});
 
@@ -548,27 +584,23 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				const [parked] = await callsOf(ran.turnId);
 				if (!parked) throw new Error("No call parked");
 				await chatsAs(editor).decide({ toolCallId: parked.id, decision: "allow_once" });
-				expect(await resumeAt(ran, 1)).toEqual({ _tag: "Continue" });
-				const hasDeadline = {
-					messages: [expect.objectContaining({ text: "The shipping deadline is Friday." })],
-				};
-				expect(await callsOf(ran.turnId)).toEqual(
-					expect.arrayContaining([
-						expect.objectContaining({
-							sdkToolCallId: "point",
-							output: expect.objectContaining(hasDeadline),
-						}),
-						expect.objectContaining({
-							sdkToolCallId: "list",
-							output: expect.objectContaining(hasDeadline),
-						}),
-					]),
-				);
+				expect(await resumeAt(ran, 1)).toMatchObject({ _tag: "Waiting" });
+				const reading = (await callsOf(ran.turnId)).filter((c) => c.approvalStatus === "pending");
+				expect(reading).toHaveLength(2);
+				for (const request of reading)
+					await chatsAs(editor).decide({ toolCallId: request.id, decision: "allow_once" });
+				expect(await resumeAt(ran, 2)).toEqual({ _tag: "Finished" });
+				for (const request of (await callsOf(ran.turnId)).filter(
+					(c) => c.tool === "search_history",
+				)) {
+					expect(request.output).toMatchObject({
+						messages: [{ text: "The shipping deadline is Friday." }],
+					});
+				}
 				const resumed = await ran.authentication.authenticate(ran.turnId);
 				await expect(
 					loop.call(resumed, "chats.searchHistory", { chat: target.id, query: "shipping" }),
-				).resolves.toMatchObject(hasDeadline);
-				expect(await resumeAt(ran, 2)).toEqual({ _tag: "Finished" });
+				).rejects.toMatchObject({ _tag: "ApprovalNeeded" });
 			});
 
 			it.each([
@@ -610,30 +642,74 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				expect(JSON.stringify(requests[1]?.continuationMessages)).toContain(error);
 			});
 
-			it.each(["bot's own chat", "project chat"])(
-				"withholds the workspace guide in chat bounds in a %s",
-				async (place) => {
-					let source = chatId;
-					if (place === "project chat") {
-						const opened = await chatsAs(adminId).startProjectChat({
-							projectId: await seedProject(workspaceId, { managers: [adminId], leadBotId: botId }),
-							retryKey: crypto.randomUUID(),
-							message: "Show me the workspace guide.",
-						});
-						source = opened.chat.id;
-					}
-					const { model, requests } = calling("workspace_guide", {});
-					const ran = await loop.runTurn(source, { model });
+			it("keeps the workspace guide and member actions out of project chats", async () => {
+				const { chat } = await chatsAs(adminId).startProjectChat({
+					projectId: await seedProject(workspaceId, { managers: [adminId], leadBotId: botId }),
+					retryKey: crypto.randomUUID(),
+					message: "Show me the workspace guide.",
+				});
+				const { model, requests } = calling("workspace_guide", {});
+				const ran = await loop.runTurn(chat.id, { model });
+				for (const tool of [
+					"workspace_guide",
+					"create_project",
+					"join_project",
+					"add_bot_to_project",
+					"pin_bot",
+					"unpin_bot",
+				])
+					expect(requests[0]?.tools).not.toHaveProperty(tool);
+				await expect(loop.call(ran.principal, "workspaces.guide", {})).rejects.toMatchObject({
+					_tag: "ResourceHidden",
+					resource: "workspace",
+				});
+			});
 
-					expect(ran.principal.bounds.kind).toBe("chat");
-					expect(requests[0]?.tools).not.toHaveProperty("workspace_guide");
-					expect(await callsOf(ran.turnId)).toEqual([]);
-					await expect(loop.call(ran.principal, "workspaces.guide", {})).rejects.toMatchObject({
-						_tag: "ResourceHidden",
-						resource: "workspace",
-					});
-				},
-			);
+			it("closes a pending search if the Shared bot changes before approval", async () => {
+				const member = chatsAs(adminId);
+				const projectId = await seedProject(workspaceId, { leadBotId: botId, members: [adminId] });
+				const ran = await loop.runTurn(
+					chatId,
+					calling("search_workspace", { query: "refund", projectId }),
+				);
+				const [request] = await callsOf(ran.turnId);
+				if (request?.approvalStatus !== "pending") throw new Error("Missing search request");
+				await loop.call(await member.principal(), "bots.update", {
+					botId,
+					changes: { instructions: "Use a different source." },
+				});
+				await expect(
+					member.decide({ toolCallId: request.id, decision: "allow_once" }),
+				).rejects.toMatchObject({
+					_tag: "ToolApprovalConflict",
+					reason: "projectAccessChanged",
+				});
+				expect((await member.approvals(workspaceId)).waiting).toEqual([]);
+			});
+
+			it("asks before showing personal activity in a direct chat with a Shared bot", async () => {
+				const other = await seedBot(workspaceId);
+				const projectId = await seedProject(workspaceId, {
+					leadBotId: other.id,
+					members: [adminId],
+				});
+				const automation = await seedAutomation(workspaceId, projectId);
+				await seedRun(workspaceId, automation, other.id, "routine", { state: "failed" });
+				const script = calling("workspace_guide", { includeActivity: true });
+				const ran = await loop.runTurn(chatId, script);
+				const [parked] = await callsOf(ran.turnId);
+				if (!parked) throw new Error("Missing request");
+				expect(parked.approvalStatus).toBe("pending");
+				// Joining a project doesn't add it to the pending request or invalidate that request.
+				const later = await seedProject(workspaceId, { leadBotId: other.id, members: [adminId] });
+				const another = await seedAutomation(workspaceId, later);
+				await seedRun(workspaceId, another, other.id, "routine", { state: "failed" });
+				await chatsAs(adminId).decide({ toolCallId: parked.id, decision: "allow_once" });
+				expect(await resumeAt(ran, 1)).toEqual({ _tag: "Finished" });
+				expect(toolResultFor(script.requests[1], "sdk-1")).toMatchObject({
+					value: { waitingOnYou: { failingAutomations: [{ failing: 1 }] } },
+				});
+			});
 
 			it("offers the workspace guide to a personal bot that isn't a Personal Assistant, in member bounds", async () => {
 				const personal = await seedBot(workspaceId, {
@@ -655,18 +731,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
 					{ tool: "workspace_guide", status: "completed", approvalStatus: null },
 				]);
 			});
-
-			it.each(["create_project", "join_project", "add_bot_to_project", "pin_bot", "unpin_bot"])(
-				"offers no other bot %s, outside member bounds",
-				async (toolName) => {
-					const { model, requests } = calling(toolName, {});
-
-					const ran = await loop.runTurn(chatId, { model });
-
-					expect(requests[0]?.tools).not.toHaveProperty(toolName);
-					expect(await callsOf(ran.turnId)).toEqual([]);
-				},
-			);
 		});
 	},
 );

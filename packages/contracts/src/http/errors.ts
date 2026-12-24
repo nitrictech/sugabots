@@ -176,6 +176,7 @@ export const failureForError = {
 	AlreadyInvited: Conflict,
 	AutomationNameTaken: Conflict,
 	AutomationTriggerConflict: Conflict,
+	DirectChatAccessChanged: Conflict,
 	BotHasNoModel: Conflict,
 	BotLacksAccess: Conflict,
 	BotNameTaken: Conflict,

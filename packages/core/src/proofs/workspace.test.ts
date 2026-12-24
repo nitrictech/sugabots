@@ -420,18 +420,12 @@ describe("the workspace and who is in it", () => {
 			);
 		});
 
-		it("keeps a bot to its bounds, a personal bot to its creator's, and a run, a webhook call and system work to what they name", async () => {
+		it("limits lists to the current project unless cross-project access is approved", async () => {
 			const { a } = world;
 			expect(await projectsReached(await as.botFor(a.ed, a.pub.id, a.chat))).toEqual([a.project]);
-			const edsReach = await projectsReached(await as.member(a.ed));
-			for (const [botId, chatId] of [
-				[a.assistant.id, a.assistantChat],
-				[a.personal.id, a.personalChat],
-			] as const) {
-				expect(await projectsReached(await as.botFor(a.ed, botId, chatId)), botId).toEqual(
-					edsReach,
-				);
-			}
+			expect(await projectsReached(await as.botFor(a.ed, a.personal.id, a.personalChat))).toEqual([
+				a.personal.defaultProject,
+			]);
 			const { principal: run } = await as.run(a.workspace, a.project, a.pub.id);
 			expect(await projectsReached(run)).toEqual([a.project]);
 			expect(await projectsReached(await as.webhook(a.workspace, a.project))).toEqual([]);

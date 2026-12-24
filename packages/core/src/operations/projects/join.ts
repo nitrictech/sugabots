@@ -13,7 +13,13 @@ export const join = defineOperation(projectsContracts["projects.join"], (princip
 		const projects = yield* Projects.Service;
 		return yield* named(input.projectId, call, input, (project, call, approvedInput) => {
 			const approveJoin = <P>(principal: Named<P, Principal>) =>
-				proveApproved(principal, call, approvalRule("projects.join"), approvedInput, project);
+				proveApproved(
+					principal,
+					call,
+					approvalRule("projects.join", { projectId: project.value }),
+					approvedInput,
+					project,
+				);
 
 			if (call.value.kind === "approvalCheck") {
 				return named(principal, (principal) =>

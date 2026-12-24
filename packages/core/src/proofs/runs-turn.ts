@@ -5,7 +5,14 @@ import { eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { reachesProjectFor } from "../authorization/access.ts";
 import { query } from "../database/database.ts";
-import { ACTIVE_TURN_STATUSES, placedChat, project, turn, workspace } from "../database/schema.ts";
+import {
+	ACTIVE_TURN_STATUSES,
+	bot,
+	placedChat,
+	project,
+	turn,
+	workspace,
+} from "../database/schema.ts";
 import type { Principal } from "../principal.ts";
 import { defineProof, type Named, type Proof } from "./proof.ts";
 import { botReachesProject } from "./reach-set.ts";
@@ -64,11 +71,22 @@ const turnSources = sql`case
 end`;
 
 /** Check returned sources when recording results and when access changes. */
-export const lostTurnSource = () => sql<boolean>`exists (
+export const lostTurnSource = () => sql<boolean>`(exists (
 	select 1 from jsonb_each(${turnSources}) as source
 	where (source.value = 'true'::jsonb or source.value @> '{"memberReaches":true,"botReaches":true}'::jsonb)
 		and not ${reachesProjectFor(sql`source.key::uuid`, turn.askerId)}
-)`;
+) or exists (
+	select 1 from jsonb_each(${turn.admission} -> 'directGrants') used
+	join ${placedChat} home_chat on home_chat.id = ${turn.chatId}
+	join ${project} home on home.id = home_chat.project_id
+	join ${bot} author on author.id = ${turn.botId}
+	where author.access_revision <> coalesce(
+		(${turn.admission}->>'approvedInstructionsRevision')::integer,
+		(${turn.admission}->>'botRevision')::integer, 0)
+	or coalesce(home.direct_chat_access -> 'projects' -> (used.value->>'project') ->> (used.value->>'action'),
+		home.direct_chat_access ->> 'default', 'ask') not in ('allow',
+			case when (used.value->>'once')::boolean then 'ask' else 'allow' end)
+))`;
 
 export const proveRunsTurn = <P, T>(principal: Named<P, Principal>, turnId: Named<T, string>) =>
 	Effect.gen(function* () {

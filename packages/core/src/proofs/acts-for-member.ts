@@ -3,13 +3,7 @@ import { Effect } from "effect";
 import type { Principal } from "../principal.ts";
 import { defineProof, type Named, type Proof } from "./proof.ts";
 
-/**
- * P acts for one member on what is their own, such as the bots pinned in
- * their sidebar: a member signed in, for themselves, or a bot for its asker
- * in member bounds, which a personal bot's own turns have and where its
- * creator approves each change. No other principal changes a member's own
- * things.
- */
+/** P is the signed-in member or a bot acting for that member in a direct chat. */
 export interface ActsForMember<P> extends Proof<"ActsForMember", [P]> {
 	readonly principal: Named<P, Principal>;
 	readonly member: string;

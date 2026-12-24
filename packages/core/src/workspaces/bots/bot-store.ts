@@ -41,6 +41,7 @@ import {
 	notExists,
 	or,
 	type SQL,
+	sql,
 } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 import {
@@ -119,6 +120,16 @@ export interface Interface {
 
 export class Service extends Context.Service<Service, Interface>()("@sugabots/core/BotStore") {
 	declare readonly [Tier]: "process";
+}
+
+// A rename keeps consent. Changing the instructions or model, even back to
+// an earlier value, must never revive grants made to an older configuration.
+function accessRevisionAfter({ instructions, model }: BotUpdate) {
+	if (instructions === undefined && model === undefined) return undefined;
+	return sql`case when ${bot.visibility} <> 'personal' and (
+		${bot.instructions} is distinct from ${instructions ?? bot.instructions} or
+		${bot.model} is distinct from ${model === undefined ? bot.model : model}
+	) then ${bot.accessRevision} + 1 else ${bot.accessRevision} end`;
 }
 
 export const make = Effect.gen(function* () {
@@ -228,7 +239,7 @@ export const make = Effect.gen(function* () {
 							(db) =>
 								db
 									.update(bot)
-									.set(changes)
+									.set({ ...changes, accessRevision: accessRevisionAfter(changes) })
 									.where(and(eq(bot.id, botId), eq(bot.workspaceId, workspaceId)))
 									.returning(),
 							(failure) => nameTaken(failure, changes),
@@ -349,7 +360,7 @@ export const make = Effect.gen(function* () {
 				query((db) =>
 					db
 						.update(bot)
-						.set({ model: to })
+						.set({ model: to, accessRevision: accessRevisionAfter({ model: to }) })
 						.where(
 							and(
 								eq(bot.workspaceId, workspaceId),

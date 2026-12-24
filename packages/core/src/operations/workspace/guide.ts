@@ -9,11 +9,7 @@ import { proveReachSet } from "../../proofs/reach-set.ts";
 import { proveCanReadWorkspace } from "../../proofs/workspace-permissions.ts";
 import { defineOperation } from "../operation.ts";
 
-/**
- * A personal bot's view of its creator's workspace: only for a bot in member
- * bounds, whose turn reaches all its creator does. To anyone else the
- * workspace as a whole is out of reach.
- */
+/** Only a direct chat can ask for the member's workspace guide. */
 export const guide = defineOperation(
 	workspaceContracts["workspaces.guide"],
 	(principal, input, call) =>
@@ -34,11 +30,11 @@ export const guide = defineOperation(
 						const approved = yield* proveApproved(
 							principal,
 							call,
-							approvalRule("workspaces.guide"),
+							approvalRule("workspaces.guide", input.includeActivity ? "activity" : "directory"),
 							approvedInput,
 							workspace,
 						);
-						return yield* guides.guide(canRead, proveReachSet(inWorkspace), approved);
+						return yield* guides.guide(canRead, proveReachSet(inWorkspace, approved), approved);
 					}),
 			);
 		}),

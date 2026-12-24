@@ -3,6 +3,7 @@ import type {
 	BotColor,
 	BotEyes,
 	BotShape,
+	DirectChatAccess,
 	ProjectColor,
 	ProjectRole,
 	SystemBotKey,
@@ -241,6 +242,8 @@ export const project = pgTable(
 		}),
 		/** The server identity survives leaving and rejoining this workspace. */
 		personalMemberId: uuid("personal_member_id").references(() => user.id),
+		// Only the member's own direct chats use this. Runs never inherit it.
+		directChatAccess: jsonb("direct_chat_access").$type<DirectChatAccess>(),
 		deleting: boolean("deleting").notNull().default(false),
 		createdAt: stamp("created_at"),
 		updatedAt: updatedStamp("updated_at"),
@@ -402,6 +405,8 @@ export const bot = pgTable(
 		// bot with no model does not run; a turn of a bot members talk to refuses.
 		model: text("model"),
 		instructions: text("instructions").notNull().default(""),
+		// A Shared bot's grants and pending approvals refer to the configuration the member saw.
+		accessRevision: integer("access_revision").notNull().default(0),
 		// The built-in tools switched off for this bot, by key. What is off
 		// rather than what is on, so a new tool reaches every existing bot.
 		disabledTools: jsonb("disabled_tools").$type<string[]>().notNull().default([]),

@@ -12,15 +12,30 @@
 import type { ProjectFacts } from "./proofs/facts.ts";
 
 export interface TurnAdmission {
+	/** A checkpoint must never use consent given to a later model or instructions. */
+	readonly botRevision?: number;
 	/** Empty for member bounds. A chat always includes the bot taking the turn. */
 	readonly chatProjectBotIds: readonly string[];
 	readonly projects: Readonly<Record<string, AdmittedProject>>;
 }
 
 export interface StoredTurnAdmission extends TurnAdmission {
+	/** The member approved this turn's instruction change. Its original revision still limits new reads. */
+	readonly approvedInstructionsRevision?: number;
 	readonly projectGrants?: TurnAdmission["projects"];
 	/** Projects that supplied work to this turn. Recording a source never grants access. */
 	readonly sourceProjectIds?: Readonly<Record<string, true>>;
+	/** Only for work actually used across projects, never the names in the guide. */
+	readonly directGrants?: Readonly<
+		Record<
+			string,
+			{
+				project: string;
+				action: "read" | "change";
+				once: boolean;
+			}
+		>
+	>;
 }
 
 export interface AdmittedProject {
@@ -58,12 +73,10 @@ interface ChatBounds {
 	readonly project: string;
 }
 
-/**
- * A personal bot's own turns, and its automations' routine and manual runs:
- * everything its creator reaches.
- */
+/** A member's direct chat. Other projects require their own access check. */
 interface MemberBounds {
 	readonly kind: "member";
+	readonly project: string;
 }
 
 /** A member signed in, through the HTTP API, the event stream or the desktop viewer. */

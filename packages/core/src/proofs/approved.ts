@@ -30,6 +30,11 @@ import type { Principal } from "../principal.ts";
 import { proveCanChangeFile } from "./can-change-file.ts";
 import type { CanUseChatComputer } from "./can-use-computer.ts";
 import { type CanUseConnector, connectorApprovalNeedsRefresh } from "./can-use-connector.ts";
+import {
+	type DirectAccess,
+	directChatAccessFor,
+	type ProjectSelection,
+} from "./direct-chat-access.ts";
 import { defineProof, type Named, named, type Proof } from "./proof.ts";
 import { proveReachesChat } from "./reaches-chat.ts";
 import { proveReachesFile } from "./reaches-file.ts";
@@ -56,6 +61,7 @@ export interface ApprovalRule<
 	readonly operation: N;
 	readonly tool: string;
 	readonly approval: A;
+	readonly selection?: ProjectSelection | undefined;
 	/** Whether the operation writes something, which a call records. */
 	readonly changes: boolean;
 	/** Whether a personal bot's call waits for its creator (see the contract's `personalBotAsks`). */
@@ -64,6 +70,7 @@ export interface ApprovalRule<
 
 export function approvalRule<N extends BotLoopOperationName<typeof operationContracts>>(
 	name: N,
+	selection?: ProjectSelection,
 ): ApprovalRule<(typeof operationContracts)[N]["botLoop"]["approval"], N>;
 export function approvalRule(
 	name: "automations.list",
@@ -71,11 +78,12 @@ export function approvalRule(
 	(typeof operationContracts)["automations.listInChat"]["botLoop"]["approval"],
 	"automations.list"
 >;
-export function approvalRule(name: ApprovedOperation): ApprovalRule {
+export function approvalRule(name: ApprovedOperation, selection?: ProjectSelection): ApprovalRule {
 	const policy = name === "automations.list" ? "automations.listInChat" : name;
 	const { tool, approval, personalBotAsks } = operationContracts[policy].botLoop;
 	return {
 		operation: name,
+		selection,
 		tool,
 		approval,
 		changes: operationContracts[name].changes,
@@ -108,6 +116,7 @@ export interface Approved<
 	readonly computer: ComputerApprovalTarget | undefined;
 	readonly sdkToolCallId: string | null;
 	readonly resolvedTargets: ResolvedTargets | undefined;
+	readonly directAccess: DirectAccess;
 	readonly connectorCall:
 		| {
 				readonly connectorId: string;
@@ -309,11 +318,6 @@ const proveApproval = <
 		if (computerUse && computerUse.principal.value !== principal.value)
 			return yield* new ApprovalRefused();
 		const computer = computerUse && computerApprovalTarget(computerUse);
-		const resolveApprovalTargets =
-			resolveTarget ??
-			(rule.operation === "computers.useBrowser"
-				? Effect.fail(new ApprovalRefused())
-				: Effect.succeed(computer ?? otherTargets));
 		const input: InputOf<N> = inputNamed.value;
 		if (typeof input !== "object" || input === null) return yield* new ApprovalRefused();
 		const acting = principal.value;
@@ -326,6 +330,24 @@ const proveApproval = <
 			)
 		)
 			return yield* new ApprovalRefused();
+		const call = callNamed.value;
+		const access =
+			acting._tag === "BotForAsker" &&
+			acting.bounds.kind === "member" &&
+			(rule.approval.kind === "byProjectAccess" || rule.selection)
+				? yield* directChatAccessFor(
+						acting,
+						rule,
+						call.kind === "approvalCheck"
+							? call.forDecision?.recordedTargets?.directProjectIds
+							: undefined,
+					)
+				: undefined;
+		const resolveApprovalTargets =
+			resolveTarget ??
+			(rule.operation === "computers.useBrowser"
+				? Effect.fail(new ApprovalRefused())
+				: Effect.succeed(computer ?? access?.targets ?? otherTargets));
 		const inputTool = "tool" in input ? input.tool : undefined;
 		if (connectorUse && inputTool !== connectorUse.tool) return yield* new ApprovalRefused();
 		const usesToolArguments =
@@ -349,6 +371,7 @@ const proveApproval = <
 				computer: decidedBy === null ? undefined : computer,
 				sdkToolCallId,
 				resolvedTargets,
+				directAccess: access,
 				connectorCall: connectorUse && {
 					connectorId: connectorUse.reach.connector.value,
 					revision: connectorUse.reach.revision,
@@ -357,7 +380,6 @@ const proveApproval = <
 				},
 			});
 		};
-		const call = callNamed.value;
 		if (
 			acting._tag !== "UserSession" &&
 			acting._tag !== "BotForAsker" &&
@@ -376,8 +398,11 @@ const proveApproval = <
 		}
 		if (call.kind === "approvalCheck") {
 			if (connectorUse?.access === "off") return yield* new ApprovalRefused();
-			const resolvedTargets = call.forDecision ? otherTargets : yield* resolveApprovalTargets;
+			const resolvedTargets = call.forDecision
+				? (access?.targets ?? otherTargets)
+				: yield* resolveApprovalTargets;
 			return yield* ApprovalCheckReached.for({
+				...(access && { projectApproval: access.ask }),
 				...(computerProjectId && { computerProjectId }),
 				...(call.forDecision && computer && { computerTarget: computer }),
 				...(resolvedTargets && { resolvedTargets }),
@@ -388,7 +413,11 @@ const proveApproval = <
 		if (acting._tag === "UserSession") return approved(null);
 		const facts = yield* query((db) => turnFacts(db, acting.turn));
 		if (!facts) return yield* Effect.fail(new ApprovalRefused());
-		let need = approvalNeed(facts, rule, connectorUse);
+		let need: Need = access
+			? access.ask
+				? "approver"
+				: "nothing"
+			: approvalNeed(facts, rule, connectorUse);
 		if (
 			asksBeforeAllTools(facts) &&
 			(rule.operation === "files.readWritten" ||
@@ -576,9 +605,7 @@ export function approvalNeed(
 	}
 	// Discovery exposes only the authorized catalog, not a connector action.
 	if (rule.operation === "connectors.searchTools") return "nothing";
-	// CanChangeFile confines edits to this project. Approval is deferred
-	// to proveApproval, which checks the same permission for the named file.
-	// Sharing and work in another project still need their own authority.
+	// proveApproval checks the specific file before asking, including in an external run.
 	if (
 		facts.personalBotCreator !== null &&
 		facts.inOwnChats &&

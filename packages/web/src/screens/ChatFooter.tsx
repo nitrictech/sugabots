@@ -13,6 +13,7 @@ import {
 	draftAudience,
 } from "./chat-recipients.ts";
 import { composerReplies } from "./composer-replies.tsx";
+import { ProjectAccessButton } from "./DirectChatAccess.tsx";
 import { composerMentionable, mentionableIn } from "./mentions.tsx";
 import type { MessageSending } from "./message-sending.ts";
 import { anyoneTyping, type Typer, TypingIndicator } from "./TypingIndicator.tsx";
@@ -86,6 +87,13 @@ export function ChatFooter({
 			<ChatComposer
 				label={composerLabel({ audience, chatKind: details.chat.kind, chatName })}
 				model={model}
+				projectAccess={
+					"bot" in chatLocation &&
+					details.chat.kind === "project_chat" &&
+					details.chat.projectId === chatLocation.bot.defaultProjectId && (
+						<ProjectAccessButton bot={chatLocation.bot} />
+					)
+				}
 				value={draft}
 				onValueChange={onDraftChange}
 				onSubmit={sending.submit}

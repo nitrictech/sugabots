@@ -26,11 +26,17 @@ export const searchHistory = defineOperation(
 			(principal, target, workspace, call, approvedInput) =>
 				Effect.gen(function* () {
 					const chatReach = yield* proveReachesChat(principal, target);
-					const rule = approvalRule("chats.searchHistory");
+					const rule = approvalRule(
+						"chats.searchHistory",
+						chat === "all" ? "all" : { projectId: chatReach.project.id },
+					);
 					if (chat === "all") {
-						const reach = proveReachSet(yield* proveInWorkspace(principal, workspace));
+						const inWorkspace = yield* proveInWorkspace(principal, workspace);
 						const approval = yield* proveApproved(principal, call, rule, approvedInput, workspace);
-						return yield* searchMessages({ kind: "all", reach }, approval);
+						return yield* searchMessages(
+							{ kind: "all", reach: proveReachSet(inWorkspace, approval) },
+							approval,
+						);
 					}
 					const approval = yield* proveApproved(principal, call, rule, approvedInput, target);
 					return yield* searchMessages({ kind: "chat", reach: chatReach }, approval);

@@ -1,21 +1,26 @@
 import { providersContracts } from "@sugabots/contracts/operations/providers";
 import { Effect } from "effect";
+import { Turns } from "../../../chats/turns/turns.ts";
 import type { Principal } from "../../../principal.ts";
+import { named } from "../../../proofs/proof.ts";
 import {
 	proveReachesModelProvider,
+	proveReachesProviderModel,
 	type ReachesModelProvider,
 } from "../../../proofs/reaches-model-provider.ts";
+import { underWorkspaceLock } from "../../../proofs/workspace-lock.ts";
 import { ModelProviders } from "../../../providers/model-providers/model-providers.ts";
+import { workspaceIdOf } from "../../../workspaces/workspace-reference.ts";
 import { defineOperation } from "../../operation.ts";
 import { managingWorkspace } from "../../workspace-openings.ts";
 
-function managingModelProvider<Success, Failure>(
+function managingModelProvider<Success, Failure, Services>(
 	principal: Principal,
 	input: { readonly workspace: string; readonly providerId: string },
 	body: <P, W, V>(
 		providers: ModelProviders.Interface,
 		reach: ReachesModelProvider<P, W, V>,
-	) => Effect.Effect<Success, Failure>,
+	) => Effect.Effect<Success, Failure, Services>,
 ) {
 	return Effect.gen(function* () {
 		const providers = yield* ModelProviders.Service;
@@ -39,11 +44,46 @@ export const update = defineOperation(
 		),
 );
 
+// Switching off a provider or a single model can change the model of many Shared bots.
+// Stop affected turns in the same transaction as the move.
+function switchingOff<E, R>(
+	principal: Principal,
+	input: { workspace: string; providerId: string },
+	change: <P, W, V>(
+		providers: ModelProviders.Interface,
+		reach: ReachesModelProvider<P, W, V>,
+	) => Effect.Effect<void, E, R>,
+) {
+	return Effect.gen(function* () {
+		const workspace = yield* workspaceIdOf(input.workspace);
+		return yield* underWorkspaceLock(principal, workspace, (lock) =>
+			Effect.gen(function* () {
+				yield* managingModelProvider(
+					principal,
+					{ workspace, providerId: input.providerId },
+					change,
+				);
+				yield* (yield* Turns.ApprovalWithdrawals.Service).afterAccessChange(lock);
+			}),
+		);
+	});
+}
+
 export const switchOff = defineOperation(
 	providersContracts["modelProviders.switchOff"],
-	(principal, { workspace, providerId, ...moves }) =>
-		managingModelProvider(principal, { workspace, providerId }, (providers, reach) =>
-			providers.switchOff(reach, moves),
+	(principal, input) =>
+		switchingOff(principal, input, (providers, reach) => providers.switchOff(reach, input)),
+);
+
+export const switchOffModel = defineOperation(
+	providersContracts["modelProviders.switchOffModel"],
+	(principal, input) =>
+		switchingOff(principal, input, (providers, reach) =>
+			named(input.modelId, (model) =>
+				Effect.flatMap(proveReachesProviderModel(reach, model), (target) =>
+					providers.switchOffModel(target, input),
+				),
+			),
 		),
 );
 

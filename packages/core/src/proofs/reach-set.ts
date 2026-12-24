@@ -8,6 +8,7 @@ import {
 import { bot, project, projectBot } from "../database/schema.ts";
 import { among, outerColumn } from "../database/sql.ts";
 import type { Principal, TurnAdmission } from "../principal.ts";
+import type { Approved } from "./approved.ts";
 import { admittedProjectReach, botRemovalStarted } from "./facts.ts";
 import type { InWorkspace } from "./in-workspace.ts";
 import { defineProof, type Named, type Proof } from "./proof.ts";
@@ -94,8 +95,8 @@ export const admittedBotProjects = (admission: TurnAdmission) =>
 	);
 
 /** Admission limits a turn's reach. A saved grant never replaces the current access check. */
-function predicatesOf(principal: Principal) {
-	const live = currentPredicates(principal);
+function predicatesOf(principal: Principal, projectIds?: readonly string[]) {
+	const live = currentPredicates(principal, projectIds);
 	if (
 		(principal._tag !== "BotForAsker" && principal._tag !== "AutomationRun") ||
 		!principal.admission
@@ -119,7 +120,7 @@ function predicatesOf(principal: Principal) {
 }
 
 /** The predicates for `principal`, before each is kept to the workspace. */
-function currentPredicates(principal: Principal) {
+function currentPredicates(principal: Principal, projectIds?: readonly string[]) {
 	switch (principal._tag) {
 		case "UserSession":
 			return {
@@ -131,13 +132,13 @@ function currentPredicates(principal: Principal) {
 			const { asker, bounds } = principal;
 			const withinBounds = (projectId: SQLWrapper) =>
 				bounds.kind === "member"
-					? sql<boolean>`true`
-					: sql<boolean>`${outerColumn(projectId)} = ${bounds.project}::uuid`;
+					? among(projectId, projectIds ?? [bounds.project])
+					: sql<boolean>`(${outerColumn(projectId)} = ${bounds.project}::uuid and ${botReachesProject(projectId, principal.bot, asker)})`;
 			return {
 				reachesProject: (projectId: SQLWrapper) =>
-					sql<boolean>`(${withinBounds(projectId)} and ${reachesProjectFor(projectId, asker)} and ${botReachesProject(projectId, principal.bot, asker)})`,
+					sql<boolean>`(${withinBounds(projectId)} and ${reachesProjectFor(projectId, asker)})`,
 				reachesChat: (chat: ChatColumns) =>
-					sql<boolean>`(${withinBounds(chat.projectId)} and ${reachesChatFor(chat, asker)} and ${botReachesProject(chat.projectId, principal.bot, asker)})`,
+					sql<boolean>`(${withinBounds(chat.projectId)} and ${reachesChatFor(chat, asker)})`,
 				reachesBot: (botId: SQLWrapper) =>
 					bounds.kind === "member"
 						? reachesBotFor(botId, asker)
@@ -190,9 +191,17 @@ function currentPredicates(principal: Principal) {
 export const projectReachPredicate = (principal: Principal, projectId: SQLWrapper): SQL<boolean> =>
 	predicatesOf(principal).reachesProject(projectId);
 
-export const proveReachSet = <P, W>(inWorkspace: InWorkspace<P, W>): ReachSet<P, W> => {
+export const proveReachSet = <P, W, X>(
+	inWorkspace: InWorkspace<P, W>,
+	approved?: Approved<
+		NoInfer<P>,
+		X,
+		[NoInfer<W>],
+		"workspaces.guide" | "workspaces.searchInChat" | "chats.searchHistory"
+	>,
+): ReachSet<P, W> => {
 	const workspaceId = inWorkspace.workspace.value;
-	const predicates = predicatesOf(inWorkspace.principal.value);
+	const predicates = predicatesOf(inWorkspace.principal.value, approved?.directAccess?.projectIds);
 	const inWorkspaceBot = (botId: SQLWrapper) =>
 		sql<boolean>`exists (select 1 from ${bot} as reach_set_workspace_bot where reach_set_workspace_bot.id = ${outerColumn(botId)} and reach_set_workspace_bot.workspace_id = ${workspaceId}::uuid)`;
 	return ReachSetProof.prove([inWorkspace.principal, inWorkspace.workspace], {

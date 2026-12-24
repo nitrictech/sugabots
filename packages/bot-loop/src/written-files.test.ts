@@ -11,6 +11,7 @@ import { ActionForbidden, ResourceHidden } from "@sugabots/contracts/errors/proo
 import {
 	seedAutomation,
 	seedBot,
+	seedMember,
 	seedMessage,
 	seedProject,
 	seedProjectChat,
@@ -34,7 +35,7 @@ import { asMember } from "@sugabots/core/operations/chats/testing";
 import { Models } from "@sugabots/core/providers/models/models";
 import { DisplayName } from "@sugabots/errors";
 import { and, eq } from "drizzle-orm";
-import { Context, Schema } from "effect";
+import { Context, Schema, Stream } from "effect";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import {
 	botLoopOnPostgres,
@@ -784,9 +785,99 @@ describe.skipIf(!process.env.DATABASE_URL)("written file tools, against Postgres
 		expect(JSON.stringify(requests[1]?.continuationMessages)).toContain(error);
 	});
 
+	const projectReport = async () => {
+		const author = await seedBot(workspaceId);
+		const projectId = await seedProject(workspaceId, { leadBotId: author.id, members: [adminId] });
+		const source = await seedProjectChat(workspaceId, projectId, adminId);
+		const report = await runOnPostgres(
+			Files.seedWrittenFile(
+				{ chatId: source, botId: author.id },
+				{ kind: "markdown", title: "Report", content: "# Draft" },
+			),
+		);
+		return { projectId, report };
+	};
+
+	it("keeps a direct chat's image private even when the bot can edit a project file", async () => {
+		const { report } = await projectReport();
+		const member = chatsAs(adminId);
+		await loop.call(await member.principal(), "projects.setDirectChatAccess", {
+			projectId: defaultProject,
+			settings: { botRevision: 0, version: 0, default: "allow", projects: {} },
+		});
+		const image = await member.chatFiles.upload({
+			projectId: defaultProject,
+			name: "receipt.png",
+			type: "image/png",
+			stream: Stream.succeed(
+				Buffer.from(
+					"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+					"base64",
+				),
+			),
+		});
+		await member.send({
+			chatId,
+			retryKey: randomUUID(),
+			message: "Here is my receipt.",
+			attachments: [image.id],
+		});
+		const ran = await loop.runTurn(
+			chatId,
+			calling(FILE_EDIT_TOOL, {
+				fileId: report.id,
+				baseVersion: 1,
+				oldText: "# Draft",
+				newText: [{ imageAttachment: image.id, alt: "Receipt" }],
+			}),
+		);
+		expect(await callsOf(ran.turnId)).toMatchObject([
+			{ status: "failed", error: new ResourceHidden({ resource: "file" }).userMessage },
+		]);
+		expect(await member.files.versions(report.id)).toHaveLength(1);
+	});
+
+	it("asks separately before editing a project file the bot may read in a direct chat", async () => {
+		const { projectId, report } = await projectReport();
+		const member = chatsAs(adminId);
+		await loop.call(await member.principal(), "projects.setDirectChatAccess", {
+			projectId: defaultProject,
+			settings: {
+				botRevision: 0,
+				version: 0,
+				default: "ask",
+				projects: { [projectId]: { read: "allow" } },
+			},
+		});
+		const script = scriptedSteps(
+			{ calls: [{ toolCallId: "read", toolName: FILE_READ_TOOL, input: { fileId: report.id } }] },
+			{
+				calls: [
+					{
+						toolCallId: "edit",
+						toolName: FILE_EDIT_TOOL,
+						input: { fileId: report.id, baseVersion: 1, oldText: "Draft", newText: "Final" },
+					},
+				],
+			},
+			{ text: ["Updated."] },
+		);
+		const ran = await loop.runTurn(chatId, script);
+		expect(toolResultFor(script.requests[1], "read")).toMatchObject({
+			value: { content: "# Draft", link: expect.stringContaining(`/files/${report.id}`) },
+		});
+		const [, pending] = await callsOf(ran.turnId);
+		if (pending?.approvalStatus !== "pending") throw new Error("Missing file edit request");
+		expect(await member.files.versions(report.id)).toHaveLength(1);
+		await member.decide({ toolCallId: pending.id, decision: "allow_once" });
+		expect(await resumeAt(ran, 2)).toEqual({ _tag: "Finished" });
+		expect(await member.files.getVersion(report.id, 2)).toMatchObject({ content: "# Final" });
+	});
+
 	it("hides a file outside the turn's bounds from reads and changes", async () => {
-		const project = await seedProject(workspaceId, { managers: [adminId], leadBotId: botId });
-		const elsewhere = await seedProjectChat(workspaceId, project, adminId);
+		const manager = await seedMember(workspaceId, "editor");
+		const project = await seedProject(workspaceId, { managers: [manager], leadBotId: botId });
+		const elsewhere = await seedProjectChat(workspaceId, project, manager);
 		const made = await runOnPostgres(
 			Files.seedWrittenFile(
 				{ chatId: elsewhere, botId },

@@ -2,6 +2,7 @@ import type { ListedWrittenFile } from "@sugabots/contracts";
 import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { filesContracts } from "@sugabots/contracts/operations/files";
 import { Effect } from "effect";
+import { sourceLinks } from "../../chats/assistant/source-links.ts";
 import { recordTurnSources } from "../../chats/turns/turns.ts";
 import { Files } from "../../files/files.ts";
 import { approvalRule, proveApproved } from "../../proofs/approved.ts";
@@ -56,13 +57,18 @@ export const readWritten = defineOperation(
 						const approved = yield* proveApproved(
 							principal,
 							call,
-							approvalRule("files.readWritten"),
+							approvalRule("files.readWritten", { projectId: reach.project.id }),
 							approvedInput,
 							file,
 						);
 						const written = yield* files.readWritten(reach, approved);
-						yield* recordTurnSources(principal.value, { projects: [reach.project.id] });
+						yield* recordTurnSources(principal.value, {
+							access: approved.directAccess,
+							projects: [reach.project.id],
+						});
+						const links = yield* sourceLinks(approved.directAccess);
 						return {
+							...(links && { link: links.file(reach.project.id, written.id) }),
 							status: "found" as const,
 							...listing(written),
 							revision: written.revision,

@@ -46,18 +46,23 @@ export function sameResolvedTargets(
 	recorded: ResolvedTargets | null | undefined,
 	current: ResolvedTargets | null | undefined,
 ): boolean {
-	return isDeepStrictEqual(withoutBriefDisplayNames(recorded), withoutBriefDisplayNames(current));
+	return isDeepStrictEqual(withoutDisplayNames(recorded), withoutDisplayNames(current));
 }
 
-function withoutBriefDisplayNames(
-	targets: ResolvedTargets | null | undefined,
-): ResolvedTargets | null {
+function withoutDisplayNames(targets: ResolvedTargets | null | undefined): ResolvedTargets | null {
 	if (!targets) return null;
-	const { briefBotName: _botName, briefProjectName: _projectName, ...binding } = targets;
+	const {
+		briefBotName: _botName,
+		briefProjectName: _projectName,
+		directProjectNames: _names,
+		directBotChanged: _changed,
+		...binding
+	} = targets;
 	return binding;
 }
 
 interface ApprovalCheckDetails {
+	readonly projectApproval?: boolean;
 	readonly computerTarget?: ComputerApprovalTarget;
 	readonly computerProjectId?: string;
 	/** What the call's names and ids stand for now, which its approval covers. */

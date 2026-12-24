@@ -7,10 +7,17 @@ import { create } from "./create.ts";
 import { discoverModels } from "./discover-models.ts";
 import { list } from "./list.ts";
 import { listEnabledModels } from "./list-enabled-models.ts";
-import { addModel, signOut, startSignIn, switchOff, test, update } from "./manage-provider.ts";
+import {
+	addModel,
+	signOut,
+	startSignIn,
+	switchOff,
+	switchOffModel,
+	test,
+	update,
+} from "./manage-provider.ts";
 import { remove } from "./remove.ts";
 import { setDefaultModel } from "./set-default-model.ts";
-import { switchOffModel } from "./switch-off-model.ts";
 import { updateModel } from "./update-model.ts";
 
 export const modelProvidersOperations = {

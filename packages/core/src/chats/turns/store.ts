@@ -39,6 +39,8 @@ import {
 } from "../../database/schema.ts";
 import { ChatFileStore } from "../../files/chat-file-store.ts";
 import type { AdmittedProject, Principal } from "../../principal.ts";
+import type { Approved } from "../../proofs/approved.ts";
+import type { DirectAccess } from "../../proofs/direct-chat-access.ts";
 import type { EndsTurn } from "../../proofs/ends-turn.ts";
 import { lostTurnSource, type RunsTurn, turnReachesChat } from "../../proofs/runs-turn.ts";
 import { readCommittedTransaction } from "../../proofs/workspace-lock.ts";
@@ -2183,7 +2185,11 @@ function replyParts(reply: ReplyDraft): StoredMessagePart[] {
  */
 export const recordTurnSources = (
 	principal: Principal,
-	{ projects = [], chats = [] }: { projects?: readonly string[]; chats?: readonly string[] },
+	{
+		projects = [],
+		chats = [],
+		access,
+	}: { projects?: readonly string[]; chats?: readonly string[]; access?: DirectAccess },
 ) => {
 	if (
 		principal._tag !== "BotForAsker" ||
@@ -2216,12 +2222,29 @@ export const recordTurnSources = (
 					sources[projectId] = true;
 				}
 			}
+			// A listing can be read without a grant. Keep it separate so listing
+			// a project never overwrites a protected read from an earlier step.
+			const grants =
+				access &&
+				Object.keys(sources)
+					.filter((id) => access.projectSlugs.has(id))
+					.flatMap((project) =>
+						access.actions.map((action) => [
+							// A later one-time approval must not cover an earlier automatic read.
+							[action, project, access.ask].join(":"),
+							{ project, action, once: access.ask },
+						]),
+					);
+			const admission = sql`jsonb_set(${turn.admission}, '{sourceProjectIds}',
+						coalesce(${turn.admission} -> 'sourceProjectIds', '{}'::jsonb) || ${JSON.stringify(sources)}::jsonb)`;
 			const [saved] = yield* query((db) =>
 				db
 					.update(turn)
 					.set({
-						admission: sql`jsonb_set(${turn.admission}, '{sourceProjectIds}',
-						coalesce(${turn.admission} -> 'sourceProjectIds', '{}'::jsonb) || ${JSON.stringify(sources)}::jsonb)`,
+						admission: grants?.length
+							? sql`jsonb_set(${admission}, '{directGrants}',
+						coalesce(${turn.admission} -> 'directGrants','{}'::jsonb) || ${JSON.stringify(Object.fromEntries(grants))}::jsonb)`
+							: admission,
 					})
 					.where(fenced(executionFence(principal.turn, principal.executionNumber)))
 					.returning({ lostSource: lostTurnSource() }),
@@ -2230,6 +2253,30 @@ export const recordTurnSources = (
 		}),
 	);
 };
+
+/** Keep this reply's sources when the member approved the bot's own instruction change. */
+export const recordApprovedInstructions = <P, X, B>(
+	approved: Approved<P, X, [B], "bots.saveInstructions">,
+	revision: number,
+) =>
+	Effect.gen(function* () {
+		const principal = approved.principal.value;
+		if (
+			principal._tag !== "BotForAsker" ||
+			principal.bounds.kind !== "member" ||
+			revision === (principal.admission?.botRevision ?? 0)
+		)
+			return;
+		yield* Transaction;
+		yield* query((db) =>
+			db
+				.update(turn)
+				.set({
+					admission: sql`jsonb_set(${turn.admission}, '{approvedInstructionsRevision}', to_jsonb(${revision}::integer))`,
+				})
+				.where(currentExecution(executionFence(principal.turn, principal.executionNumber))),
+		);
+	});
 
 /** recordTurnProjectGrant saves newly gained reach in the transaction that grants it. */
 export const recordTurnProjectGrant = (principal: Principal, projectId: string) =>

@@ -162,21 +162,20 @@ describe("TurnAuthentication", () => {
 					const reach = proveReachSet(yield* proveInWorkspace(acting, workspace));
 					return yield* query((db) =>
 						db
-							.select({ id: bot.id, defaultProject: project.id })
+							.select({ id: bot.id, seesHistory: reach.reachesProject(project.id) })
 							.from(bot)
 							.innerJoin(project, eq(project.defaultOfBotId, bot.id))
 							.where(
 								and(
 									inArray(bot.id, [publicBot.id, botAddedAfterAdmission.id]),
 									reach.reachesBot(bot.id),
-									reach.reachesProject(project.id),
 								),
 							),
 					);
 				}),
 			),
 		);
-		expect(reached).toEqual([publicBot]);
+		expect(reached).toEqual([{ id: publicBot.id, seesHistory: false }]);
 	}, 30_000);
 
 	it("stores only reached projects for a personal bot acting in member bounds", async () => {
@@ -404,29 +403,6 @@ describe("TurnAuthentication", () => {
 				automation: automationId,
 				run: run.run,
 			});
-		});
-
-		it("acts for a Personal Assistant's member, in member bounds unless started from outside", async () => {
-			const patId = await seedMember(workspaceId, "viewer");
-			const assistant = await seedBot(workspaceId, { assistantOf: patId, visibility: "personal" });
-			const automationId = await seedAutomation(workspaceId, assistant.defaultProject);
-			const boundsOf = async (startedBy: "routine" | "manual" | "webhook" | "github") => {
-				const run = await seedRun(workspaceId, automationId, assistant.id, startedBy);
-				const turnId = await seedTurn(run.chat, assistant.id, run.triggerMessage, {
-					reason: "automation",
-				});
-				const principal = await asBotForAsker(turnId);
-				expect(principal.asker).toBe(patId);
-				return principal.bounds;
-			};
-
-			expect(await boundsOf("routine")).toEqual({ kind: "member" });
-			expect(await boundsOf("manual")).toEqual({ kind: "member" });
-			expect(await boundsOf("webhook")).toEqual({
-				kind: "chat",
-				project: assistant.defaultProject,
-			});
-			expect(await boundsOf("github")).toEqual({ kind: "chat", project: assistant.defaultProject });
 		});
 	});
 

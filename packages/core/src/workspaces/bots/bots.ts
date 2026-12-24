@@ -29,7 +29,12 @@ import type { ModelNotEnabled } from "@sugabots/contracts/errors/providers";
 import { Context, Effect, Layer } from "effect";
 import type { Actor } from "../../authorization/permissions.ts";
 import { pauseBotAutomations } from "../../chats/automations/store.ts";
-import { type FenceRefusal, holdTurnOf, recordTurnSources } from "../../chats/turns/turns.ts";
+import {
+	type FenceRefusal,
+	holdTurnOf,
+	recordApprovedInstructions,
+	recordTurnSources,
+} from "../../chats/turns/turns.ts";
 import { ProjectComputers } from "../../computers/project-computers.ts";
 import { serviceOperations, Transaction, transaction } from "../../database/database.ts";
 import { Audience } from "../../database/events/audience.ts";
@@ -298,6 +303,7 @@ export const make = Effect.gen(function* () {
 								SystemBotImmutable: Effect.die,
 							}),
 						);
+					yield* recordApprovedInstructions(approved, saved.accessRevision);
 					yield* outbox.publish([botChanged(workspace, saved.id)]);
 					return yield* shown(saved.id, actor);
 				}),

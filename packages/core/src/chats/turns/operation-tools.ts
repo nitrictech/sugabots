@@ -159,8 +159,12 @@ function operationTool(
 			Effect.gen(function* () {
 				const facts = yield* query((db) => turnFacts(db, principal.turn));
 				if (!facts) return false as const;
-				if (!planned && approvalNeed(facts, rule) !== "approver") return undefined;
+				const byProject =
+					principal.bounds.kind === "member" && rule.approval.kind === "byProjectAccess";
+				const normallyAsks = approvalNeed(facts, rule) === "approver";
+				if (!planned && !byProject && !normallyAsks) return undefined;
 				const details = yield* check(input);
+				if (!planned && details && !(details.projectApproval ?? normallyAsks)) return undefined;
 				return details ? ask(input, details) : (false as const);
 			}),
 		);

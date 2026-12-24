@@ -182,21 +182,20 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 			}
 		});
 
-		it("runs a personal bot's automations for its creator, who steers their turns, in member bounds unless started from outside", async () => {
+		it("lets the creator steer personal runs without giving runs their direct chat access", async () => {
 			const { a } = world;
-			const expectedBounds = { routine: "member", manual: "member", webhook: "chat" } as const;
 			for (const bot of [a.assistant, a.personal]) {
-				for (const [startedBy, bounds] of Object.entries(expectedBounds)) {
+				for (const startedBy of ["routine", "manual", "webhook", "github"] as const) {
 					const { run, turnId, principal } = await as.run(
 						a.workspace,
 						bot.defaultProject,
 						bot.id,
-						startedBy as keyof typeof expectedBounds,
+						startedBy,
 					);
 					const asked = principal._tag === "BotForAsker" ? principal : undefined;
 					expect({ asker: asked?.asker, bounds: asked?.bounds.kind }, startedBy).toEqual({
 						asker: a.ed,
-						bounds,
+						bounds: "chat",
 					});
 					expect(await steers(await as.member(a.ed), run.chat, turnId)).toBe("ok");
 				}

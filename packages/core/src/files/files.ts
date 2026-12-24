@@ -55,6 +55,7 @@ import {
 	commitWrittenFile,
 	executionFence,
 	type FenceRefusal,
+	recordTurnSources,
 	replayWrittenFile,
 } from "../chats/turns/turns.ts";
 import {
@@ -311,6 +312,12 @@ export const make = Effect.gen(function* () {
 	) =>
 		Effect.gen(function* () {
 			const writer = yield* fileWriter(approved);
+			// Even a rejected edit can reveal the current version or how many times text matched.
+			if (approved.directAccess)
+				yield* recordTurnSources(writer.principal, {
+					projects: [canChange.reach.project.id],
+					access: approved.directAccess,
+				});
 			const replay = yield* replayFileWrite(writer);
 			if (replay) return replay;
 			const id = canChange.reach.file.value;

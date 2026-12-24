@@ -52,5 +52,5 @@ export function freezeAdmission(admission: StoredTurnAdmission | null): TurnAdmi
 	}
 	Object.freeze(projects);
 	Object.freeze(chatProjectBotIds);
-	return Object.freeze({ chatProjectBotIds, projects });
+	return Object.freeze({ chatProjectBotIds, projects, botRevision: admission.botRevision });
 }

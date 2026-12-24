@@ -32,6 +32,8 @@ import { among, escapeLike } from "../../database/sql.ts";
 import type { Approved } from "../../proofs/approved.ts";
 import type { ReachSet } from "../../proofs/reach-set.ts";
 import type { ReachesChat } from "../../proofs/reaches-chat.ts";
+import type { ServerSettings } from "../../server-settings/server-settings.ts";
+import { sourceLinks } from "../assistant/source-links.ts";
 import { loadFileParts } from "../store/file-parts.ts";
 import { describeAttachment, formatHistoryTime } from "../store/message-text.ts";
 import { type ParticipantRow, participantColumns, toMessage } from "../store/participants.ts";
@@ -52,7 +54,7 @@ type HistoryScope<P, Location> =
 export const searchHistory = Effect.fn("ChatHistory.searchHistory")(function* <P, Location, X>(
 	scope: HistoryScope<P, Location>,
 	approved: Approved<P, X, [Location], "chats.searchHistory">,
-): Effect.fn.Return<HistorySearchResult, ResourceHidden, Database> {
+): Effect.fn.Return<HistorySearchResult, ResourceHidden, Database | ServerSettings.Service> {
 	const { query: words, after, before } = approved.input;
 	if (!words && !after && !before) {
 		return { refused: EMPTY_HISTORY_SEARCH };
@@ -141,7 +143,11 @@ export const searchHistory = Effect.fn("ChatHistory.searchHistory")(function* <P
 			returned.map(({ message: row }) => row.id),
 		),
 	);
-	yield* recordTurnSources(principal, { chats: returned.map(({ message }) => message.chatId) });
+	yield* recordTurnSources(principal, {
+		access: approved.directAccess,
+		chats: returned.map(({ message }) => message.chatId),
+	});
+	const links = yield* sourceLinks(approved.directAccess);
 	return {
 		messages: returned.map(({ message: row, ...author }) => {
 			const usesComputer = current?.usesComputer === true && row.chatId === turnBot?.chat;
@@ -150,7 +156,11 @@ export const searchHistory = Effect.fn("ChatHistory.searchHistory")(function* <P
 				author,
 				(files.get(row.id) ?? []).map((file) => describeAttachment(file, { usesComputer })),
 			);
-			return scope.kind === "all" ? { ...match, chatId: row.chatId } : match;
+			return {
+				...match,
+				...(scope.kind === "all" && { chatId: row.chatId }),
+				...(links && { link: links.chat(row.chatId, row.id) }),
+			};
 		}),
 		more: rows.length > HISTORY_SEARCH_MAX_MATCHES,
 	};

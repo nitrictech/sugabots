@@ -61,8 +61,10 @@ describe.skipIf(!process.env.DATABASE_URL)(
 		});
 
 		beforeEach(async () => {
-			({ chatId, workspaceId, connectorId, adminId } =
-				await aChatWithConnectorAwaitingReply(chatsAs));
+			({ chatId, workspaceId, connectorId, adminId } = await aChatWithConnectorAwaitingReply(
+				chatsAs,
+				"project",
+			));
 			delivered.length = 0;
 			afterCommit = undefined;
 		});

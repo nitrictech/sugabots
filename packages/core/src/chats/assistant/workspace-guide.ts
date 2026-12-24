@@ -26,11 +26,7 @@ import { automationFailing } from "../automations/execution.ts";
 import { ChatView } from "../chats/chat-view.ts";
 import { recordTurnSources } from "../turns/turns.ts";
 
-/**
- * A personal bot's view of its creator's workspace, for an operation that
- * proved what its reader reaches: the projects and bots its creator sees,
- * with what each is for, and what is waiting on them, each with its link.
- */
+/** Discovery lists only names, descriptions and references. Activity needs a separate decision. */
 export interface Interface {
 	/**
 	 * The workspace as the member `canRead` names sees it, and what waits on
@@ -59,7 +55,7 @@ export const make = Effect.gen(function* () {
 	const linkTo = (path: string) => `${webAppUrl}${path}`;
 
 	return Service.of({
-		guide: (canRead, reach) =>
+		guide: (canRead, reach, approved) =>
 			operation(
 				"guide",
 				Effect.gen(function* () {
@@ -82,31 +78,20 @@ export const make = Effect.gen(function* () {
 					const workspaceBots = reachedBots.filter(
 						(bot) => bot.id !== readingBot && !bot.assistant && bot.permissions.talk,
 					);
-					const failing = yield* query((db) => failingAutomationsByProject(db, workspaceId, reach));
-					const unreadMentions = yield* view.unreadMentions(canRead, reach, LISTED_ITEMS);
-					const approvals = yield* view.approvals(canRead, reach);
-					const waiting = approvals.waiting.slice(0, LISTED_ITEMS);
-					// Public listings stay visible after leaving. Default bots, Private descriptions and activity do not.
+					// A Private listing stops being discoverable on departure.
 					const sources = workspaceBots.flatMap((bot) => {
 						const id = botProjects?.get(bot.id);
 						return id && bot.visibility !== "public" ? [id] : [];
 					});
-					const guide = {
+					const directory = {
 						workspaceId,
 						projects: listedProjects.map((listed) => {
-							// Joining outside the turn doesn't widen what the turn reads.
-							const defaultBot =
-								admitted(listed.id) && reachedBots.find((bot) => bot.id === listed.leadBotId);
-							if (listed.visibility === "private" || defaultBot) sources.push(listed.id);
+							if (listed.visibility === "private") sources.push(listed.id);
 							return {
 								id: listed.id,
 								name: listed.name,
-								address: listed.slug,
 								link: linkTo(projectPath(workspaceSlug, listed.slug)),
 								description: listed.description,
-								private: listed.visibility === "private",
-								youAreIn: listed.isMember,
-								defaultBot: defaultBot ? `@${defaultBot.handle}` : null,
 							};
 						}),
 						bots: workspaceBots.map((bot) => ({
@@ -115,9 +100,21 @@ export const make = Effect.gen(function* () {
 							handle: `@${bot.handle}`,
 							link: linkTo(botPath(workspaceSlug, bot.address)),
 							description: bot.description ?? null,
-							personal: bot.visibility === "personal",
-							pinned: bot.pinned,
 						})),
+					};
+					yield* recordTurnSources(principal, { projects: sources });
+					if (!approved.input.includeActivity) return directory;
+					const activityProjects: string[] = [];
+
+					const failing = yield* query((db) => failingAutomationsByProject(db, workspaceId, reach));
+					const unreadMentions = yield* view.unreadMentions(canRead, reach, LISTED_ITEMS);
+					const approvals = yield* view.approvals(canRead, reach);
+					// The human approvals page can also show host requests from outside this scope.
+					const waiting = approvals.waiting
+						.filter((request) => request.chatId !== null)
+						.slice(0, LISTED_ITEMS);
+					const guide = {
+						...directory,
 						waitingOnYou: {
 							approvals: waiting.map((request) => ({
 								bot: request.bot.name,
@@ -138,7 +135,7 @@ export const make = Effect.gen(function* () {
 								({ projectId, defaultOfBotId, count }): FailingAutomations[] => {
 									const bot = reachedBots.find((one) => one.id === defaultOfBotId);
 									if (bot) {
-										sources.push(projectId);
+										activityProjects.push(projectId);
 										return [
 											{
 												bot: bot.name,
@@ -151,7 +148,7 @@ export const make = Effect.gen(function* () {
 									}
 									const inProject = listedProjects.find((project) => project.id === projectId);
 									if (!inProject) return [];
-									sources.push(projectId);
+									activityProjects.push(projectId);
 									return [
 										{
 											project: inProject.name,
@@ -166,7 +163,8 @@ export const make = Effect.gen(function* () {
 						},
 					} satisfies Guide;
 					yield* recordTurnSources(principal, {
-						projects: sources,
+						projects: activityProjects,
+						access: approved.directAccess,
 						chats: [
 							...unreadMentions.map(({ chatId }) => chatId),
 							...waiting.flatMap(({ chatId }) => (chatId ? [chatId] : [])),
@@ -182,7 +180,7 @@ export const layerNoDeps = processLayer(Layer.effect(Service, make));
 
 export const layer = layerNoDeps.pipe(Layer.provide([Bots.layer, ChatView.layer]));
 
-type FailingAutomations = Guide["waitingOnYou"]["failingAutomations"][number];
+type FailingAutomations = NonNullable<Guide["waitingOnYou"]>["failingAutomations"][number];
 
 /** The most of each kind of waiting item the guide lists. */
 const LISTED_ITEMS = 10;

@@ -34,7 +34,7 @@ export const addBot = defineOperation(
 							const approved = yield* proveApproved(
 								principal,
 								call,
-								approvalRule("projects.addBot"),
+								approvalRule("projects.addBot", { projectId: project.value }),
 								approvedInput,
 								project,
 								bot,

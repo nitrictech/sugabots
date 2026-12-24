@@ -8,6 +8,7 @@ import {
 	seedProject,
 	seedRun,
 } from "@sugabots/core/authentication/seed.test-support";
+import { startBotChat } from "@sugabots/core/chats/chats/testing";
 import { seedChat } from "@sugabots/core/chats/seed.test-support";
 import { aChatAwaitingReply } from "@sugabots/core/chats/turns/testing";
 import { Turns } from "@sugabots/core/chats/turns/turns";
@@ -51,7 +52,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's web tools, against Postgres
 	});
 
 	beforeEach(async () => {
-		({ chatId, workspaceId, adminId } = await aChatAwaitingReply(chatsAs));
+		({ chatId, workspaceId, adminId } = await aChatAwaitingReply(chatsAs, "project"));
 		delivered.length = 0;
 		afterCommit = undefined;
 	});
@@ -145,9 +146,13 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's web tools, against Postgres
 			name: "honors a webhook run's approval even when the approver leaves",
 		},
 		{ source: "github", switchedOff: false, name: "allows a GitHub run's fetch" },
-		{ source: "member bounds", switchedOff: false, name: "allows a fetch in member bounds" },
 		{
-			source: "member bounds",
+			source: "shared",
+			switchedOff: false,
+			name: "allows a Shared bot to fetch a page in a direct chat",
+		},
+		{
+			source: "personal",
 			switchedOff: true,
 			name: "closes a fetch approval after switch-off",
 		},
@@ -155,20 +160,20 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's web tools, against Postgres
 		"$name after showing the full URL to the approver",
 		async ({ source, switchedOff }) => {
 			await enableWebSearch(workspaceId, adminId);
-			const memberBounds = source === "member bounds";
+			const direct = source === "personal" || source === "shared";
 			const member = await seedMember(workspaceId, "editor");
-			const selected = await seedBot(
-				workspaceId,
-				memberBounds ? { assistantOf: member, visibility: "personal" } : { createdById: member },
-			);
-			await onDatabase((db) => db.update(bot).set({ model: "m" }).where(eq(bot.id, selected.id)));
+			const selected = await seedBot(workspaceId, {
+				createdById: member,
+				model: "m",
+				visibility: source === "personal" ? "personal" : "public",
+			});
 			const approver = source === "webhook" ? await seedMember(workspaceId, "admin") : member;
 			let sourceChat: string;
-			if (memberBounds) {
-				const { chat } = await chatsAs(member).startProjectChat({
-					projectId: selected.defaultProject,
-					retryKey: crypto.randomUUID(),
-					message: "Read the example page.",
+			if (direct) {
+				const { chat } = await startBotChat(chatsAs(member), {
+					botId: selected.id,
+					messageId: crypto.randomUUID(),
+					content: "Read the example page.",
 				});
 				sourceChat = chat.id;
 			} else {
@@ -197,7 +202,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's web tools, against Postgres
 				sourceChat = started.chat;
 			}
 
-			const other = memberBounds ? adminId : await seedMember(workspaceId, "editor");
+			const other = direct ? adminId : await seedMember(workspaceId, "editor");
 			const url = `${examplePage.url}?edition=full&language=en`;
 			const webFetch = vi.fn(async () => examplePage.response());
 			const ran = await loop.runTurn(sourceChat, {

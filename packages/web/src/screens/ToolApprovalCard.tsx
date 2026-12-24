@@ -78,14 +78,9 @@ export function ToolApprovalCard({
 	const destination = (
 		<ApprovalDestination
 			botName={bot.name}
-			browserUrl={call.approval?.browserUrl}
-			gitHub={call.approval?.gitHub}
-			briefDestination={call.approval?.briefDestination}
-			routineChange={call.approval?.routineChange}
-			routineTimeZone={call.approval?.routineTimeZone}
+			call={call}
 			connectorUrl={boundConnector?.url}
 			connectorChanged={boundConnector?.changed}
-			waiting={call.approval?.status === "pending"}
 		/>
 	);
 	// The answer stays given from when it is sent until the chat's events say
@@ -282,32 +277,21 @@ export function FoldedRequest({
 	);
 }
 
-type ApprovalGitHub = NonNullable<ToolCallPart["approval"]>["gitHub"];
-type BriefDestination = NonNullable<ToolCallPart["approval"]>["briefDestination"];
-type RoutineChange = NonNullable<ToolCallPart["approval"]>["routineChange"];
-
+/** Show the same request and destination in a chat and on the approvals page. */
 export function ApprovalDestination({
 	botName,
-	browserUrl,
-	gitHub,
-	briefDestination,
-	routineChange,
-	routineTimeZone,
+	call,
 	connectorUrl,
 	connectorChanged,
-	waiting,
 }: {
 	botName: string;
-	browserUrl?: string | undefined;
-	gitHub?: ApprovalGitHub | undefined;
-	briefDestination?: BriefDestination;
-	routineChange?: RoutineChange;
-	routineTimeZone?: string | undefined;
+	call: ToolCallPart;
 	connectorUrl?: string | null | undefined;
 	connectorChanged?: boolean | undefined;
-	/** Whether the request still waits for an answer, which the browser note is about. */
-	waiting?: boolean | undefined;
 }) {
+	const { browserUrl, gitHub, projectAccess, briefDestination, routineChange, routineTimeZone } =
+		call.approval ?? {};
+	const waiting = call.approval?.status === "pending";
 	if (waiting && connectorChanged) {
 		return (
 			<Text as="p" size="sm" tone="warning" className="mb-2 wrap-anywhere">
@@ -319,10 +303,35 @@ export function ApprovalDestination({
 	const address = browserUrl ?? connectorUrl;
 	const gitHubLines = gitHub && (gitHub.baseBranch || gitHub.reviewCommit);
 	const routineMessage = routineChangeMessage(routineChange);
-	if (!address && !gitHubLines && !briefDestination && !routineMessage && !routineTimeZone)
+	if (
+		!projectAccess &&
+		!address &&
+		!gitHubLines &&
+		!briefDestination &&
+		!routineMessage &&
+		!routineTimeZone
+	)
 		return null;
 	return (
 		<Text as="div" size="sm" tone="muted" className="mb-2 space-y-1 wrap-anywhere">
+			{waiting && projectAccess?.botChanged && (
+				<p>{botName}’s model or instructions changed. Please review this request.</p>
+			)}
+			{projectAccess && (
+				<>
+					{call.tool === "workspace_guide" && (
+						<p>
+							Check unread mentions, pending approvals and failing automations in your direct chats
+							with {botName}
+							{projectAccess.projects && <> and in {projectAccess.projects}</>}.
+						</p>
+					)}
+					{call.tool !== "workspace_guide" && projectAccess.projects && (
+						<p>In {projectAccess.projects}.</p>
+					)}
+					{waiting && <p>Allow applies only to this request.</p>}
+				</>
+			)}
 			{briefDestination && (
 				<p>
 					Starts a chat with {briefDestination.botName} in{" "}
