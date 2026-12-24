@@ -49,6 +49,7 @@ import {
 	TriggersGroup,
 } from "./AutomationTriggers.tsx";
 import { useGeneratedSecrets, WebhookGroups } from "./AutomationWebhook.tsx";
+import { ProjectAccessButton } from "./DirectChatAccess.tsx";
 import { SidePanel } from "./SidePanel.tsx";
 
 /** What the panel reads of how the automation stands. */
@@ -317,6 +318,9 @@ export function AutomationPanel({
 										/>
 									)}
 								</Dialog>
+							)}
+							{"bot" in owner && mayManage && (
+								<ProjectAccessButton bot={owner.bot} automation={automation} />
 							)}
 							{(["routines", "triggers"] as const).map((section) => (
 								<TriggersGroup

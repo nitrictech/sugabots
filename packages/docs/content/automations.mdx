@@ -3,17 +3,13 @@ title: Automations
 description: Work a bot does on its own, on its routines or whenever something calls it.
 ---
 
-An automation is work a bot does on its own:
-"every weekday at 8, sort the inbox" or "when the shop gets an order, draft a
-thank-you". The bot does it without being asked, in a chat of the
-project, on the project's computer and with the project's
-[connectors](/docs/connectors), plus those of its own that the project has
-turned on. It posts what it found in
-the **automation feed**, the automation's own chat in the project,
-where its runs are listed too.
+An automation gives a bot repeatable work, like preparing a sales report every
+weekday at 8 or drafting a thank-you when your shop gets an order. Each run
+has its own chat. The **automation feed** lists the runs and their results.
 
-A bot has automations of its own too, which run on its own computer with its
-own connectors.
+Automations in Public and Private projects stay in that project. The bot and
+any bots it asks for help can use only the project's work and the tools each
+bot has permission to use there.
 
 Project Managers create and change project automations and switch them on or off.
 Members can read their project's runs. Owners, Admins and Members in the
@@ -28,10 +24,27 @@ Connector tools follow [Allow, Ask and Deny](/docs/tools-and-approvals#tools-fro
 in every run. Finding available connector tools needs no approval. In a Personal
 bot’s private work, a webhook or GitHub run can create, read and edit its own
 files without another prompt. If you follow up in that run, the bot needs
-approval to read or change a file from another chat. Other tools still ask in
-these runs, including computer commands and browser actions. In routine and
+approval to read or change a file from another chat. Computer commands and browser actions still ask in these runs. In routine and
 manually started runs, Personal bots still ask before computer commands,
 browser actions and workspace management changes.
+
+## Project access for a private automation
+
+Allowing Fig to read Finance in a direct chat doesn't give a daily report
+the same access. Open **Automations** with Fig, select the saved automation
+and choose **Project access**. Each automation starts with **Deny** for
+every other project, even if you copied it from another automation.
+
+For example, choose **Allow** for **Read** in Finance and leave **Make
+changes** at **Deny**. The report can use Finance's work without changing
+it. Editing an existing file needs both permissions. Finance's connectors
+and computer stay in Finance.
+
+**Allow** applies to every run, including those started by a webhook or
+GitHub. **Ask** pauses the action for your approval each time. Your own
+permissions still apply. If you lose access or revoke a permission, work
+that depends on it stops. Changing the bot's model or instructions returns
+earlier **Allow** choices to **Ask**.
 
 ## Who runs it
 
@@ -63,14 +76,6 @@ Choose **Delete automation** from the automation's menu. Deleting it stops
 active runs, cancels queued runs and withdraws pending approval requests.
 Past runs, messages and files stay available. Actions already sent, such as
 emails, can't be undone.
-
-<Careful title="Starting a paused automation">
-
-After two failures in a row, the automation pauses. In this version, choosing
-**Start a run** on a paused automation also turns its routines and triggers
-back on. Check the settings before starting it.
-
-</Careful>
 
 ## Make an automation
 
