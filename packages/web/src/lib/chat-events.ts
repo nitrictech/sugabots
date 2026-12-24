@@ -193,7 +193,8 @@ function withMemberTyping(typing: TypingMember[], member: MemberParticipant): Ty
 		: [...current, { member, shownUntil }];
 }
 
-type RefreshChats = (change?: { runProjectId?: string } | "allAutomations") => void;
+/** Without a specific chat change, an automation anywhere in the workspace may need refreshing. */
+type RefreshChats = (change?: { runProjectId?: string }) => void;
 
 export function useWorkspaceEvents(): void {
 	const queries = useQueryClient();
@@ -212,11 +213,11 @@ export function useWorkspaceEvents(): void {
 
 		// Keep reading the stream for access changes. Changes during a read share the next one.
 		const refreshChats: RefreshChats = async (change) => {
-			if (change === "allAutomations") {
+			if (!change) {
 				pending = "allAutomations";
 			} else if (pending !== "allAutomations") {
 				pending ??= new Set();
-				if (change?.runProjectId) pending.add(change.runProjectId);
+				if (change.runProjectId) pending.add(change.runProjectId);
 			}
 			if (refreshing) return;
 
@@ -591,7 +592,7 @@ async function applyWorkspaceEvent(
 	switch (update.type) {
 		case "chat.nested_chat_changed":
 			// A run being accepted or settled changes its automation's feed.
-			refreshChats("allAutomations");
+			refreshChats();
 			await Promise.all([
 				queries.invalidateQueries({ queryKey: ["chat", update.chatId] }),
 				queries.invalidateQueries({
@@ -604,8 +605,7 @@ async function applyWorkspaceEvent(
 			refreshChats(update);
 			return;
 		case "reach.changed":
-			// Removing a project bot can leave an automation without its target.
-			refreshChats("allAutomations");
+			refreshChats();
 			await refreshAfterReachChange(queries);
 			return;
 		case "member.changed":
@@ -620,7 +620,7 @@ async function applyWorkspaceEvent(
 			// What the lists were fetched before may be behind the stream, or any
 			// number of the events above were missed, so everything they keep fresh
 			// is fetched again.
-			refreshChats("allAutomations");
+			refreshChats();
 			await refreshAfterReachChange(queries);
 			return;
 		default:
