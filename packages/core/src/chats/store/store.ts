@@ -50,6 +50,7 @@ import {
 } from "../../database/schema.ts";
 import { ChatFileStore } from "../../files/chat-file-store.ts";
 import { processLayer, Tier } from "../../tiers.ts";
+import { feedOf } from "../automations/automation.ts";
 import { ChatEvents } from "../chat-events.ts";
 import { ChatEvent } from "../events.ts";
 import type { StoredMessagePart } from "../sql.ts";
@@ -398,16 +399,6 @@ export const make = Effect.gen(function* () {
 			);
 			return yield* placedById(created.id);
 		});
-
-	/** The feed of the automation `automationId`, if it has been opened. */
-	const feedOf = (automationId: string) =>
-		query((db) =>
-			db
-				.select({ chatId: automationFeed.chatId })
-				.from(automationFeed)
-				.where(eq(automationFeed.automationId, automationId))
-				.limit(1),
-		).pipe(Effect.map(([found]) => found?.chatId));
 
 	/** The chat `systemBotKey` works in on `servedChatId`, if it has been opened. */
 	const systemChatOf = (servedChatId: string, systemBotKey: SystemBotKey) =>

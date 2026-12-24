@@ -73,8 +73,7 @@ export function ChatFooter({
 		draft,
 		chatKind: details.chat.kind,
 		mentionable,
-		projectBots: chatBots.projectBots,
-		lead: chatBots.lead,
+		chatBots,
 		chosen: recipients.answering,
 		replyingTo,
 	});
@@ -102,7 +101,7 @@ export function ChatFooter({
 				sending={sending.pending}
 				// A line high, as the model beside it is, so nothing moves as somebody starts or stops typing.
 				status={
-					anyoneTyping(typers) ? (
+					audience.floor.kind !== "unavailable" && anyoneTyping(typers) ? (
 						<TypingIndicator typers={typers} className="h-4 px-0" />
 					) : (
 						!defaultReply && hint

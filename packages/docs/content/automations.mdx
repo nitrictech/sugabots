@@ -98,8 +98,9 @@ finishes, the bot that did the work posts its last reply in the automation feed.
 Reply to a report to ask that bot a question. If it can no longer answer, your
 message stays in the feed and no other bot answers it.
 
-A new question goes to the automation's current target, or the project's
-default bot if the automation follows the default. Mentioning another bot
+A new question goes to the bot named in the automation or, if it follows the
+project default, to the current default bot. If the named bot has left the
+project, your question stays in the feed unanswered. Mentioning another bot
 doesn't bring it in. No bot answers a message that mentions only members.
 
 Open a file under a report to see the version that run produced. Earlier

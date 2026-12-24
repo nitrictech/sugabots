@@ -95,7 +95,7 @@ function NewChat({
 	const waiting = useWaitingOnViewer(owner);
 	const project = "project" in owner ? owner.project : undefined;
 	const chatBots = useChatBots(owner);
-	const { projectBots, lead } = chatBots;
+	const { projectBots } = chatBots;
 	const membersQuery = useMembersReachingProject(resourceProjectId(owner));
 	const members = membersQuery.data ?? [];
 	const mentionable = composerMentionable(
@@ -109,8 +109,7 @@ function NewChat({
 		chatKind: "project_chat",
 		// Yourself too: a message that mentions only you mentions only members.
 		mentionable: [...projectBots, ...members],
-		projectBots,
-		lead,
+		chatBots,
 		chosen: [],
 		replyingTo: undefined,
 	});

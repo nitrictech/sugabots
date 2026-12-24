@@ -1,6 +1,15 @@
+import { type UserText, userText } from "@sugabots/errors";
 import type { ChatKind } from "./messages.ts";
 
 const nobody: Floor = { kind: "nobody" };
+const unavailableAuthor: Floor = {
+	kind: "unavailable",
+	notice: userText`The original bot is unavailable. No bot will reply.`,
+};
+const unavailableTarget: Floor = {
+	kind: "unavailable",
+	notice: userText`The named bot is unavailable. No bot will reply.`,
+};
 
 /**
  * Who has the floor: which bots, if any, answer a member's message (GLOSSARY.md's
@@ -45,9 +54,10 @@ export function decideFloor(message: AddressedMessage): Floor {
 		case "run":
 			if (membersOnly) return nobody;
 			if (chatKind === "automation_feed" && repliedToBotId !== undefined) {
-				return author?.hasModel ? turnFor(author.id, "reply") : { kind: "unavailable" };
+				return author?.hasModel ? turnFor(author.id, "reply") : unavailableAuthor;
 			}
-			if (!lead) return nobody;
+			if (!lead)
+				return chatKind === "automation_feed" && message.leadBotId ? unavailableTarget : nobody;
 			return turnFor(lead.id, mentionedBotIds.includes(lead.id) ? "mention" : "default");
 		default:
 			return nobody;
@@ -74,7 +84,7 @@ export type FloorTurnReason = "mention" | "reply" | "default" | "optional";
 /** The bots that take a turn after a member's message, each with why, or that none does. */
 export type Floor =
 	| { kind: "turns"; bots: Array<{ botId: string; reason: FloorTurnReason }> }
-	| { kind: "unavailable" }
+	| { kind: "unavailable"; notice: UserText }
 	| { kind: "nobody" };
 
 function turnFor(botId: string, reason: FloorTurnReason): Floor {

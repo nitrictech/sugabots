@@ -1,7 +1,7 @@
 export * as ChatEventStream from "./chat-event-stream.ts";
 
 import { chatStream, streamEvent, userStream, workspaceStream } from "@sugabots/contracts";
-import { type UserText, userText } from "@sugabots/errors";
+import type { UserText } from "@sugabots/errors";
 import { Effect } from "effect";
 import { query } from "../database/database.ts";
 import { Audience } from "../database/events/audience.ts";
@@ -60,11 +60,9 @@ function streamEventsFor(event: ChatEvent): PendingEvent[] {
 			onChat(chatId, streamEvent("message.created", { chatId, message })),
 			listedChatChanged(workspaceId, chatId, runProjectId),
 		],
-		FeedReplyUnavailable: ({ chatId }) => [
-			notice(
-				chatId,
-				userText`The bot that wrote the original message is unavailable. No bot will reply.`,
-			),
+		FeedReplyUnavailable: (event) => [notice(event.chatId, event.notice)],
+		AutomationTargetChanged: ({ chatId }) => [
+			onChat(chatId, streamEvent("chat.changed", { chatId })),
 		],
 		ReactionsChanged: ({ chatId, messageId, reactions }) => [
 			onChat(

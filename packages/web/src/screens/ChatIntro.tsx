@@ -77,8 +77,8 @@ function AutomationFeedIntro({ lead }: { lead: Bot | undefined }) {
 	return (
 		<div className="flex flex-col gap-1.5 px-5 pt-6 pb-4">
 			<Text as="p" size="xs" tone="muted" leading="auto">
-				Each run posts here.{lead && ` ${lead.name} answers new questions.`} Reply to a report to
-				ask the bot that wrote it.
+				Each run posts here.{lead && lead.model !== null && ` ${lead.name} answers new questions.`}{" "}
+				Reply to a report to ask the bot that wrote it.
 			</Text>
 		</div>
 	);

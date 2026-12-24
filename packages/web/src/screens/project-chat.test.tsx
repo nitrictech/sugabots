@@ -977,6 +977,7 @@ describe("a project's automation feed, at its own address", () => {
 	});
 
 	it("keeps questions with the default bot in an untargeted feed when another bot is mentioned", async () => {
+		serveFeed([{ ...ranResult, author: otherParticipant }]);
 		mount(feedPage);
 		const composer = await screen.findByLabelText(`Message ${lead.name} about this automation`);
 
@@ -986,6 +987,9 @@ describe("a project's automation feed, at its own address", () => {
 
 		writeDraft(screen.getByRole("textbox"), `@${robin.handle} can you check?`);
 		await screen.findByText(`${lead.name} won't reply.`);
+
+		fireEvent.click(screen.getByRole("button", { name: "Reply" }));
+		await screen.findByText(`${other.name} won't reply.`);
 	});
 
 	it("shows the work a run did over its result, as a chat shows a reply's", async () => {
@@ -1122,6 +1126,27 @@ describe("a project's automation feed, at its own address", () => {
 
 		await screen.findByRole("link", { name: "Fix connector" });
 		expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+	});
+
+	it("updates an open feed when its target changes to a bot that has since left the project", async () => {
+		onWideScreen();
+		const updates = controlledEventStream();
+		client.events.chat.mockReturnValue(updates.stream);
+		client.api.projects.listBots.mockReturnValue(Effect.succeed([lead]));
+		serveFailedRun();
+		mount(feedPage);
+		const composer = await screen.findByLabelText(`Message ${lead.name} about this automation`);
+		writeDraft(composer, "Any news?");
+		const send = screen.getByRole("button", { name: "Send message" });
+		fireEvent.click(screen.getByRole("button", { name: "Details" }));
+		await screen.findByText(`Use project default (${lead.name})`);
+
+		serveFailedRun(other.id);
+		updates.emit(streamEvent("chat.changed", { chatId: feedId }));
+		await screen.findByText(/The named bot is unavailable/);
+		await screen.findByText("Bot unavailable");
+		expect(composer.textContent).toBe("Any news?");
+		expect(send).toHaveProperty("disabled", false);
 	});
 
 	it("offers a named bot's retry without a default and explains a refusal", async () => {
@@ -1267,7 +1292,14 @@ function serveFailedRun(targetBotId: string | null = null) {
 		const details = chats[params.chatId];
 		return Effect.succeed(
 			params.chatId === feedId && details?.automation
-				? { ...details, automation: { ...details.automation, failed: true } }
+				? {
+						...details,
+						automation: {
+							...details.automation,
+							...(targetBotId && { targetBotId }),
+							failed: true,
+						},
+					}
 				: details,
 		);
 	});

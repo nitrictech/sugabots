@@ -1,4 +1,4 @@
-import type { WrittenFilePart } from "@sugabots/contracts";
+import { chatStream, type WrittenFilePart } from "@sugabots/contracts";
 import { type UserText, userText } from "@sugabots/errors";
 import { eq } from "drizzle-orm";
 import { Cause, Context, Effect, Layer, Logger, Stream } from "effect";
@@ -1229,21 +1229,40 @@ describe.skipIf(!process.env.DATABASE_URL)("automation settlement, against Postg
 
 		await call(member, "projects.update", { projectId, changes: { leadBotId: nextDefault.id } });
 		expect(await ask("Any news?")).toEqual([nextDefault.id]);
+		delivered = [];
 		await call(member, "automations.update", {
 			projectId,
 			automationId: run.automationId,
 			changes: { targetBotId: target.id },
 		});
+		expect(delivered).toContainEqual(
+			expect.objectContaining({
+				stream: chatStream(chatId),
+				event: expect.objectContaining({ type: "chat.changed", chatId }),
+			}),
+		);
 		expect((await chats.get(chatId)).automation?.targetBotId).toBe(target.id);
 		expect(await ask("Which prices did you check?", report)).toEqual([botId]);
 		expect(await ask("What will you check next?")).toEqual([target.id]);
 
-		await call(member, "projects.removeBot", { projectId, botId });
-		expect(await ask("Did that include discounts?", report)).toEqual([]);
-		expect((await chats.get(chatId)).messages.at(-1)?.replyTo?.id).toBe(report);
-		expect(delivered).toContainEqual(
-			expect.objectContaining({ event: expect.objectContaining({ type: "chat.notice", chatId }) }),
-		);
+		for (const missing of [
+			{ id: botId, question: "Did that include discounts?", replyTo: report },
+			{ id: target.id, question: "What's next?", replyTo: undefined },
+		]) {
+			await call(member, "projects.removeBot", { projectId, botId: missing.id });
+			delivered = [];
+			expect(await ask(missing.question, missing.replyTo)).toEqual([]);
+			expect((await chats.get(chatId)).messages.at(-1)?.content).toBe(missing.question);
+			expect(delivered).toContainEqual(
+				expect.objectContaining({
+					stream: chatStream(chatId),
+					event: expect.objectContaining({
+						type: "chat.notice",
+						notice: expect.stringMatching(/unavailable/),
+					}),
+				}),
+			);
+		}
 	});
 
 	it("posts each file a run wrote with its result, at the last version any of its turns wrote", async () => {

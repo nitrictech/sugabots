@@ -33,7 +33,6 @@ import { isUniqueViolation } from "../../database/errors.ts";
 import type * as schema from "../../database/schema.ts";
 import {
 	automation,
-	automationFeed,
 	automationRun,
 	automationTrigger,
 	bot,
@@ -49,7 +48,7 @@ import { nextPrivateAccess } from "../../workspaces/projects/direct-chat-access.
 import { ChatEvents } from "../chat-events.ts";
 import { ChatEvent } from "../events.ts";
 import type { Turns } from "../turns/turns.ts";
-import { inScope, lockTriggers, type Scope } from "./automation.ts";
+import { feedOf, inScope, lockTriggers, type Scope } from "./automation.ts";
 import { AutomationRuns } from "./runs.ts";
 
 /**
@@ -185,17 +184,11 @@ export const make = Effect.gen(function* () {
 	/** The automation's feed, which lists the run. */
 	const listingOf = (run: schema.RunRow) =>
 		Effect.gen(function* () {
-			const [feed] = yield* query((db) =>
-				db
-					.select({ rootChatId: automationFeed.chatId })
-					.from(automationFeed)
-					.where(eq(automationFeed.automationId, run.automationId))
-					.limit(1),
-			);
+			const feed = yield* feedOf(run.automationId);
 			if (!feed) {
 				return yield* Effect.die(new Error("An automation run's automation has no feed"));
 			}
-			return { rootChatId: feed.rootChatId };
+			return { rootChatId: feed };
 		});
 
 	const queuePauseAfterFailures = (automationId: string) =>

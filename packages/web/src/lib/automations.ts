@@ -109,7 +109,7 @@ export function useRestrictableAutomations(projectId: string) {
 	});
 }
 
-function automationListQuery(projectId: string) {
+export function automationListQuery(projectId: string) {
 	return queryOptions({
 		queryKey: [AUTOMATIONS_KEY, "project", projectId],
 		queryFn: ({ signal }) =>

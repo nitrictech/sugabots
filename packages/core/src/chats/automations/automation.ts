@@ -17,7 +17,13 @@ import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { query, Transaction } from "../../database/database.ts";
 import type * as schema from "../../database/schema.ts";
-import { automation, automationTrigger, bot, projectBot } from "../../database/schema.ts";
+import {
+	automation,
+	automationFeed,
+	automationTrigger,
+	bot,
+	projectBot,
+} from "../../database/schema.ts";
 
 /** A routine as it is written: when it repeats, and in which timezone. */
 export type RoutineInput = Extract<AutomationTriggerInput, { kind: "routine" }>;
@@ -37,6 +43,16 @@ export const inScope = (scope: Scope) =>
 		eq(automation.projectId, scope.projectId),
 		isNull(automation.deletedAt),
 	);
+
+/** The feed of the automation `automationId`, if it has been opened. */
+export const feedOf = (automationId: string) =>
+	query((db) =>
+		db
+			.select({ chatId: automationFeed.chatId })
+			.from(automationFeed)
+			.where(eq(automationFeed.automationId, automationId))
+			.limit(1),
+	).pipe(Effect.map(([found]) => found?.chatId));
 
 /** Hold both the bot and its place in this project until the write commits. */
 export const holdProjectBot = (projectId: string, botId: string) =>

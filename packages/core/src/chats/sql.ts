@@ -272,7 +272,7 @@ export const projectChat = pgTable(
 
 /**
  * An automation's own chat, where each of its runs posts its result.
- * It is in the automation's project, and its default bot answers there.
+ * Replies go to the author and new questions go to the automation's current target.
  */
 export const automationFeed = pgTable(
 	"automation_feed",

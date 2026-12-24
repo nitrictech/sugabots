@@ -45,6 +45,7 @@ export function useChatBots(owner: ResourceOwner, automationBotId?: string) {
 	return {
 		records: !automationBotId && leadId && !lead ? undefined : bots,
 		projectBots,
+		leadId: leadId ?? null,
 		lead,
 		pending: isFetching,
 		retry,
@@ -152,7 +153,7 @@ export function useChatRecipients({
  * - `leadMayReply`: in a chat, the draft mentions only members, so the default bot reads
  *   it and either replies or reacts 👀.
  * - `leadWontReply`: in an automation's feed, the draft mentions only members.
- * - `unavailable`: the bot addressed by a feed reply can no longer answer.
+ * - `unavailable`: the bot addressed in the feed can no longer answer.
  * - `nobody`: no bot answers. In a chat, because the draft mentions only
  *   members and the lead has no model to reply with; and in any other
  *   chat.
@@ -162,7 +163,7 @@ export type DraftFloor =
 	| { kind: "lead"; lead: BotParticipant }
 	| { kind: "leadMayReply"; lead: BotParticipant }
 	| { kind: "leadWontReply"; lead: BotParticipant }
-	| { kind: "unavailable" }
+	| { kind: "unavailable"; notice: string }
 	| { kind: "nobody" };
 
 /** Whom the draft mentions, and who answers it; see `draftAudience`. */
@@ -182,22 +183,20 @@ export function draftAudience({
 	draft,
 	chatKind,
 	mentionable,
-	projectBots,
-	lead,
+	chatBots,
 	chosen,
 	replyingTo,
 }: {
 	draft: string;
 	chatKind: ChatKind;
 	mentionable: readonly Participant[];
-	/** The project's bots: the only bots a mention or a reply gives a turn. */
-	projectBots: ChatBots["projectBots"];
-	lead: Bot | undefined;
+	chatBots: ChatBots;
 	/** The bots the member chose (see `useChatRecipients`), which the message is sent mentioning. */
 	chosen: readonly BotParticipant[];
 	/** The message the draft replies to. */
 	replyingTo: MessageReplyTo | undefined;
 }): DraftAudience {
+	const { projectBots, lead, leadId } = chatBots;
 	const handles = mentionedHandles(draft);
 	const mentions = mentionable.filter((participant) => handles.includes(participant.handle));
 	const membersOnly = mentionsOnlyMembers(handles, {
@@ -212,7 +211,7 @@ export function draftAudience({
 	const author = replyingTo?.author;
 	const floor = decideFloor({
 		chatKind,
-		leadBotId: lead?.id ?? null,
+		leadBotId: leadId,
 		projectBots,
 		mentionedBotIds: mentionedBots.map((bot) => bot.id),
 		repliedToBotId: author?.kind === "bot" ? author.id : undefined,
@@ -223,7 +222,10 @@ export function draftAudience({
 		membersOnly,
 		floor: draftFloorOf(floor, {
 			chatKind,
-			lead: lead && botParticipantOf(lead),
+			lead:
+				chatKind === "automation_feed" && author?.kind === "bot"
+					? author
+					: lead && botParticipantOf(lead),
 			membersOnly,
 			bots: [...chosen, ...projectBots],
 		}),
@@ -266,7 +268,7 @@ function replyHint(floor: DraftFloor, repliers: readonly BotParticipant[]): stri
 		case "leadWontReply":
 			return `${floor.lead.name} won't reply.`;
 		case "unavailable":
-			return "The original bot is unavailable and won't reply.";
+			return floor.notice;
 		case "nobody":
 			return undefined;
 	}
