@@ -25,20 +25,26 @@ const upcomingOccurrences = (
 	});
 
 describe("Routine schedules", () => {
-	it("calculates minute-precision occurrences in the selected timezone", async () => {
-		const dates = await Effect.runPromise(
-			upcomingOccurrences(
-				{ repeat: "cron", expression: "0 9 * * 1-5" },
-				"Australia/Sydney",
-				new Date("2026-09-18T00:00:00Z"),
-				2,
-			),
-		);
-		expect(dates.map((date) => date.toISOString())).toEqual([
-			"2026-09-20T23:00:00.000Z",
-			"2026-09-21T23:00:00.000Z",
-		]);
-	});
+	it.each([
+		{ repeat: "cron", expression: "0 9 * * *" },
+		{ repeat: "daily", every: 1, times: [9 * 60], startsOn: "2026-01-01" },
+	] as const)(
+		"keeps a $repeat routine at 9 AM Sydney time across both daylight saving changes",
+		async (schedule) => {
+			const sydney = (from: string) =>
+				Effect.runPromise(
+					upcomingOccurrences(schedule, "Australia/Sydney", new Date(from), 2),
+				).then((dates) => dates.map((date) => date.toISOString()));
+			expect(await sydney("2026-04-03T12:00Z")).toEqual([
+				"2026-04-03T22:00:00.000Z",
+				"2026-04-04T23:00:00.000Z",
+			]);
+			expect(await sydney("2026-10-02T12:00Z")).toEqual([
+				"2026-10-02T23:00:00.000Z",
+				"2026-10-03T22:00:00.000Z",
+			]);
+		},
+	);
 
 	it("runs in a zone's current name, not only its older spelling", async () => {
 		// Node lists only the older Asia/Calcutta. India is UTC+5:30 all year.

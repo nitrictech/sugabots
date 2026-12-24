@@ -51,6 +51,7 @@ import {
 } from "../errors/proofs.ts";
 import { TurnExecutionSuperseded } from "../errors/turns.ts";
 import { repositoryEventSchema } from "../github.ts";
+import { timeZoneSchema } from "../time-zones.ts";
 import { uuidOrStringSchema, uuidSchema } from "../uuid.ts";
 import { OperationContract } from "./operation.ts";
 
@@ -112,8 +113,15 @@ const routineExpression = Schema.Trim.check(
 	Schema.isMaxLength(MAX_CRON_EXPRESSION_CHARACTERS),
 ).annotate({
 	description:
-		'A five-field cron expression in the workspace timezone. For example, "0 9 * * 1-5" means 9am on weekdays.',
+		'A five-field cron expression in the routine’s time zone. For example, "0 9 * * 1-5" means 9am on weekdays.',
 });
+
+const routineTimeZone = Schema.optional(
+	timeZoneSchema.annotate({
+		description:
+			"An IANA time zone such as Australia/Sydney. Only set this when the asker chooses a zone. Otherwise a new routine uses the asker's local time and an existing routine keeps its saved zone.",
+	}),
+);
 
 /** Held back: triggers are set up in settings, as a webhook's secret is shown once. */
 const setUpInSettings = {
@@ -193,11 +201,12 @@ export const automationsContracts = {
 	}),
 	"automations.createWithRoutine": OperationContract.make("automations.createWithRoutine", {
 		description:
-			"Set up an automation in this chat's project with a routine in the workspace timezone. Only do this when the asker requests or agrees to it. It uses the project default. Tell the asker when it runs and link its name to the settingsUrl you receive, where they can choose a specific project bot.",
+			"Set up an automation with a routine in this chat's project when the asker requests or agrees to it. It uses the project default. Confirm the time and zone and link its name to the settingsUrl you receive, where they can choose a specific project bot.",
 		input: Schema.Struct({
 			name: newAutomationSchema.fields.name,
 			instructions: newAutomationSchema.fields.instructions,
 			routineExpression,
+			routineTimeZone,
 		}),
 		output: Schema.Struct({ automation: automationInChatSchema }),
 		errors: [...chatWriteRefusals, AutomationNameTaken, InvalidRoutineSchedule],
@@ -216,12 +225,13 @@ export const automationsContracts = {
 	}),
 	"automations.updateInChat": OperationContract.make("automations.updateInChat", {
 		description:
-			"Change an automation in this chat's project. Use its ID from list_automations and give only what changes. This keeps the selected bot. To change it, link the asker to the automation's settingsUrl. A routine runs in the workspace timezone. It adds a first routine or replaces the only routine. Use the Automations page to change routines or triggers when there is more than one routine, a webhook, or a GitHub trigger.",
+			"Change an automation in this chat's project. Use its ID from list_automations and give only what changes. Add a first routine or edit the only routine, including just its time zone. Confirm the time and zone. Link to settingsUrl to change the selected bot or edit routines when there is more than one routine, a webhook or a GitHub trigger.",
 		input: Schema.Struct({
 			automationId: uuidSchema,
 			name: automationUpdateSchema.fields.name,
 			instructions: automationUpdateSchema.fields.instructions,
 			routineExpression: Schema.optional(routineExpression),
+			routineTimeZone,
 			paused: Schema.optional(Schema.Boolean),
 		}),
 		output: Schema.Struct({ automation: automationInChatSchema }),

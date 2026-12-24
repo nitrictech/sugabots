@@ -2,11 +2,6 @@
  * The workspace operations' bodies, and the layer of the services they are built
  * from. `registry.ts` gathers the operations and `layer.ts` the layers, so
  * adding an operation here touches no other file.
- *
- * `WorkspaceTimeZone` isn't in the layer: moving the workspace's zone moves its
- * automations' routines through the store that emits chat events, so it is
- * built with the chat services (see `ChatServices`), and the registry takes it
- * from there.
  */
 
 import { Layer } from "effect";
@@ -14,6 +9,7 @@ import { Usage } from "../../accounting/usage.ts";
 import { WorkspaceGuide } from "../../chats/assistant/workspace-guide.ts";
 import { WorkspaceSearch } from "../../chats/chats/workspace-search.ts";
 import { Membership } from "../../workspaces/membership/membership.ts";
+import { WorkspaceTimeZone } from "../../workspaces/time-zone/workspace-time-zone.ts";
 import { WorkspaceSetup } from "../../workspaces/workspace-setup/workspace-setup.ts";
 import { acceptInvitation } from "./accept-invitation.ts";
 import { changeAccess, listAccess, usageByResource } from "./access.ts";
@@ -83,6 +79,7 @@ export const workspaceOperations = {
 
 export const workspaceLayer = Layer.mergeAll(
 	Membership.layer,
+	WorkspaceTimeZone.layer,
 	WorkspaceSetup.layer,
 	Usage.layer,
 	WorkspaceGuide.layer,

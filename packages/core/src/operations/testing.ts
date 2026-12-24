@@ -78,10 +78,7 @@ export type ChatServicesForTests = Awaited<ReturnType<typeof chatServicesForTest
  * about none of it.
  */
 export interface ServedOver {
-	/**
-	 * The chat services, which the registry also takes `WorkspaceTimeZone`
-	 * from; by default ones whose events go nowhere a case reads.
-	 */
+	/** The chat services. By default their events go nowhere a case reads. */
 	readonly chats?: ChatServicesForTests;
 	/** The internet, as operations reach it; by default nothing, so any request dies. */
 	readonly egress?: Layer.Layer<Egress.Service>;

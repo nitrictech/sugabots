@@ -626,7 +626,7 @@ const askingToChangeRoutine = (routineChange: "add" | "replace") =>
 
 const replacingRoutine = askingToChangeRoutine("replace");
 
-/** A workspace time zone change closes the request to replace a routine. */
+/** Changing a routine's time zone closes a pending request to replace it. */
 export const RoutineTimeZoneChanged = meta.story({
 	globals: { ...PHONE, theme: "dark" },
 	args: {
@@ -648,7 +648,7 @@ export const RoutineTimeZoneChanged = meta.story({
 	},
 	play: async ({ canvas, userEvent }) => {
 		const outcome =
-			"This approval was closed because the workspace time zone changed. Ask Trip Planner to try again.";
+			"This approval was closed because the routine's time zone changed. Ask Trip Planner to try again.";
 		await waitFor(() => expect(canvas.getByText(outcome)).toBeVisible());
 		await userEvent.click(canvas.getByRole("button", { name: "See request" }));
 		const review = await screen.findByRole("dialog");

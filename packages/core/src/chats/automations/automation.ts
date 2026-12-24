@@ -132,13 +132,14 @@ export const triggersOf = (automationIds: readonly string[]) =>
 		(rows) => Map.groupBy(rows, (row) => row.automationId),
 	);
 
-export const findSoleRoutineId = (automationId: string) =>
+export const findSoleRoutine = (automationId: string) =>
 	Effect.gen(function* () {
 		const [only, another] = (yield* triggersOf([automationId])).get(automationId) ?? [];
-		if (another || (only && only.settings.kind !== "routine")) {
+		if (!only) return null;
+		if (another || only.settings.kind !== "routine") {
 			return yield* new TriggerSetInSettings();
 		}
-		return only?.id ?? null;
+		return { id: only.id, ...only.settings };
 	});
 
 /** An automation's row as the API shows it, with its triggers read alongside. */

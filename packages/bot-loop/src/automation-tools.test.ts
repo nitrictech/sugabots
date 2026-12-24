@@ -25,7 +25,6 @@ import {
 	bot,
 	project,
 	toolCall,
-	workspace,
 } from "@sugabots/core/database/schema";
 import {
 	closeDatabase,
@@ -79,9 +78,6 @@ describe.skipIf(!process.env.DATABASE_URL)("automation tools through the bot loo
 			adminId,
 			projectId: defaultProject,
 		} = await aChatAwaitingReply(chatsAs));
-		await onDatabase((db) =>
-			db.update(workspace).set({ timeZone: routine.timezone }).where(eq(workspace.id, workspaceId)),
-		);
 	});
 
 	const automationsOf = (projectId: string) =>
@@ -129,9 +125,13 @@ describe.skipIf(!process.env.DATABASE_URL)("automation tools through the bot loo
 		).toEqual({ _tag: "Finished" });
 	};
 
-	it.each(["own chat", "project chat", "Personal Assistant's chat"])(
-		"creates a routine in a %s with the asker's approval",
-		async (place) => {
+	it.each([
+		{ place: "own chat", timezone: "UTC" },
+		{ place: "project chat", timezone: routine.timezone },
+		{ place: "Personal Assistant's chat", timezone: "Asia/Kolkata", explicit: true },
+	])(
+		"creates a routine in a $place with the asker's approval in $timezone",
+		async ({ place, timezone, explicit }) => {
 			let source = chatId;
 			let projectId = defaultProject;
 			let maker = botId;
@@ -141,6 +141,7 @@ describe.skipIf(!process.env.DATABASE_URL)("automation tools through the bot loo
 					projectId,
 					retryKey: crypto.randomUUID(),
 					message: "Set up a standup.",
+					timeZone: timezone,
 				});
 				source = opened.chat.id;
 			}
@@ -165,10 +166,14 @@ describe.skipIf(!process.env.DATABASE_URL)("automation tools through the bot loo
 			const { model, requests } = requestTool("create_automation", {
 				...standup,
 				name: `  ${standup.name}  `,
+				...(explicit && { routineTimeZone: timezone }),
 			});
 			const ran = await loop.runTurn(source, { model });
 
 			expect(requests[0]?.tools).toHaveProperty("create_automation");
+			expect(requests[0]?.messages.at(-1)?.content).toContain(
+				place === "project chat" ? timezone : "UTC",
+			);
 			expect(await automationsOf(projectId)).toEqual([]);
 			const parked = await approve(ran);
 			expect(parked).toMatchObject({
@@ -220,7 +225,7 @@ describe.skipIf(!process.env.DATABASE_URL)("automation tools through the bot loo
 								`/${place === "project chat" ? "projects" : "bots"}/[^/]+/automations/${created.id}$`,
 							),
 						),
-						when: [{ ...routine, nextRunAt: expect.any(String) }],
+						when: [{ ...routine, timezone, nextRunAt: expect.any(String) }],
 					},
 				},
 			});
@@ -253,26 +258,29 @@ describe.skipIf(!process.env.DATABASE_URL)("automation tools through the bot loo
 		expect(await automationsOf(defaultProject)).toEqual([]);
 	});
 
-	describe.each(["create", "edit"] as const)("routine %s", (change) => {
-		const requestRoutine = async () => {
-			if (change === "create") return requestTool("create_automation", standup);
+	describe("changing a routine's time zone in settings", () => {
+		const newTimeZone = "Pacific/Auckland";
+		const requestEdit = async () => {
 			const { automation: created } = await defineAutomation([routine]);
-			return requestTool("update_automation", {
+			const [trigger] = created.triggers;
+			if (!trigger) throw new Error("Missing routine");
+			const { model } = requestTool("update_automation", {
 				automationId: created.id,
 				name: "Renamed",
 				routineExpression: "0 10 * * 1-5",
 			});
+			const changeTimeZone = async () =>
+				loop.call(await chatsAs(adminId).principal(), "automations.updateTrigger", {
+					projectId: defaultProject,
+					automationId: created.id,
+					triggerId: trigger.id,
+					trigger: { ...routine, timezone: newTimeZone },
+				});
+			return { model, changeTimeZone };
 		};
 
-		const newTimeZone = "Pacific/Auckland";
-		const changeTimeZone = async () =>
-			loop.call(await chatsAs(adminId).principal(), "workspaces.changeTimeZone", {
-				workspace: workspaceId,
-				timeZone: newTimeZone,
-			});
-
-		it("closes the approval when the workspace time zone changes before Allow", async () => {
-			const { model } = await requestRoutine();
+		it("closes a pending time change before Allow", async () => {
+			const { model, changeTimeZone } = await requestEdit();
 			const workflow = await loop.runWorkflow(chatId, { model });
 			await workflow.suspended();
 			const { turnId, parked } = await parkedCallOf(workflow.executionId);
@@ -306,8 +314,8 @@ describe.skipIf(!process.env.DATABASE_URL)("automation tools through the bot loo
 			});
 		});
 
-		it("asks again when the workspace time zone changes after Allow", async () => {
-			const { model } = await requestRoutine();
+		it("asks again when the zone changes after Allow", async () => {
+			const { model, changeTimeZone } = await requestEdit();
 			const ran = await loop.runTurn(chatId, { model });
 			const parked = await approve(ran);
 			await changeTimeZone();
@@ -325,9 +333,7 @@ describe.skipIf(!process.env.DATABASE_URL)("automation tools through the bot loo
 			const [reparked] = await callsOf(ran.turnId);
 			if (!reparked?.approvalId) throw new Error("No renewed approval");
 			expect(reparked.approvalId).not.toBe(parked.approvalId);
-			expect((await automationsOf(defaultProject)).map(({ name }) => name)).toEqual(
-				change === "create" ? [] : [standup.name],
-			);
+			expect((await automationsOf(defaultProject)).map(({ name }) => name)).toEqual([standup.name]);
 
 			await admin.decide({
 				toolCallId: parked.id,
@@ -444,13 +450,45 @@ describe.skipIf(!process.env.DATABASE_URL)("automation tools through the bot loo
 					name: "Renamed",
 					paused: true,
 					when: expression
-						? [{ ...routine, schedule: { repeat: "cron", expression }, nextRunAt: null }]
+						? [
+								{
+									...routine,
+									timezone: triggers.length ? routine.timezone : "UTC",
+									schedule: { repeat: "cron", expression },
+									nextRunAt: null,
+								},
+							]
 						: [{ kind: "webhook" }],
 				},
 			},
 		});
 		expect(await automationsOf(defaultProject)).toMatchObject([
 			{ name: "Renamed", state: "paused", targetBotId: botId },
+		]);
+	});
+
+	it("changes just the saved zone without replacing a calendar schedule with cron", async () => {
+		const schedule = {
+			repeat: "weekly",
+			every: 2,
+			times: [540],
+			days: ["fri"],
+			startsOn: "2026-10-01",
+		} as const;
+		const { automation: created } = await defineAutomation([{ ...routine, schedule }]);
+		const timezone = "Europe/Kyiv";
+		const { model } = requestTool("update_automation", {
+			automationId: created.id,
+			routineTimeZone: timezone,
+		});
+		const ran = await loop.runTurn(chatId, { model });
+		await approve(ran);
+		await resume(ran);
+		expect(await callsOf(ran.turnId)).toMatchObject([
+			{
+				status: "completed",
+				output: { automation: { when: [{ kind: "routine", schedule, timezone }] } },
+			},
 		]);
 	});
 

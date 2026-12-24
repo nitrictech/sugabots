@@ -182,8 +182,8 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 					select workspace_id, id, settings, next_scheduled_at from added
 					cross join (values
 						($2::jsonb, null::timestamptz),
-						('{"kind":"cron","schedule":{"repeat":"cron","expression":"0 9 * * *"},"timezone":"UTC"}'::jsonb,
-							'2026-12-01 09:00Z'::timestamptz)
+						('{"kind":"cron","schedule":{"repeat":"cron","expression":"0 9 * * *"},"timezone":"Australia/Sydney"}'::jsonb,
+							'2026-11-30 22:00Z'::timestamptz)
 					) as triggers(settings, next_scheduled_at)
 					where name = 'Triage issues' or next_scheduled_at is null`,
 					[
@@ -1311,17 +1311,20 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 			]);
 			expect(
 				await upgraded.rows(
-					`select next_scheduled_at, settings->'schedule' as schedule from automation_trigger
+					`select next_scheduled_at, settings->'schedule' as schedule, settings->>'timezone' as timezone
+					 from automation_trigger
 					 join automation on automation.id = automation_trigger.automation_id
 					 where automation.name = 'Triage issues' and automation_trigger.kind = 'routine'`,
 				),
 			).toEqual([
 				{
-					next_scheduled_at: new Date("2026-12-01T09:00:00Z"),
+					next_scheduled_at: new Date("2026-11-30T22:00:00Z"),
+					timezone: "Australia/Sydney",
 					schedule: { repeat: "cron", expression: "0 9 * * *" },
 				},
 				{
-					next_scheduled_at: new Date("2026-12-01T09:00:00Z"),
+					next_scheduled_at: new Date("2026-11-30T22:00:00Z"),
+					timezone: "Australia/Sydney",
 					schedule: { repeat: "cron", expression: "0 9 * * *" },
 				},
 			]);

@@ -125,8 +125,7 @@ const Http = listeningLayer.pipe(
  * everything is traced: routes, better-auth's hooks, the background work, and
  * the statements they all send. The operation registry, with the services of
  * the domains moved onto operations, sits over the chat services, which some
- * of those are built from: moving a workspace's time zone moves its routines
- * through the store that emits.
+ * of those are built from.
  */
 export const Main = Layer.mergeAll(Http, Background).pipe(
 	Layer.provide(operationsLayer),

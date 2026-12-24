@@ -63,7 +63,7 @@ export function closedApprovalMessage(call: ToolCallPart, botName: string): stri
 		case "automationRoutineChanged":
 			return `This approval was closed because the automation's routine changed. Ask ${botName} to try again.`;
 		case "automationRoutineTimeZoneChanged":
-			return `This approval was closed because the workspace time zone changed. Ask ${botName} to try again.`;
+			return `This approval was closed because the routine's time zone changed. Ask ${botName} to try again.`;
 		case "connectorChanged":
 			return `This approval was closed because the connector or its tool settings changed. Ask ${botName} to try again.`;
 		case "connectorOff":

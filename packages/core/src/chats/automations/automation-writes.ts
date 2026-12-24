@@ -38,7 +38,7 @@ import { inWorkspaceUnderMembershipLock } from "../../workspaces/membership/memb
 import { makeAcceptTrigger } from "./acceptance.ts";
 import {
 	automationWithTriggers,
-	findSoleRoutineId,
+	findSoleRoutine,
 	holdProjectBot,
 	inScope,
 	lockTriggers,
@@ -337,8 +337,12 @@ export const makeAutomationWrites = Effect.gen(function* () {
 		updateWithSoleRoutine: <E>(
 			scope: MemberScope,
 			input: AutomationUpdate,
-			routine: RoutineInput,
-			approvedRoutineId: string | null,
+			approved: {
+				id: string | null;
+				timeZone: string;
+				expression?: string;
+				keepTimeZone: boolean;
+			},
 			fence: Effect.Effect<void, E, Database>,
 		) =>
 			memberTransaction(
@@ -349,14 +353,20 @@ export const makeAutomationWrites = Effect.gen(function* () {
 					// waits, and a refused routine leaves the settings as they were.
 					yield* lockTriggers(scope.automationId);
 					const current = yield* automationIn(scope);
-					const routineId = yield* findSoleRoutineId(scope.automationId);
-					if (routineId !== approvedRoutineId) return yield* new ApprovalNeeded();
+					const routine = yield* findSoleRoutine(scope.automationId);
+					if ((routine?.id ?? null) !== approved.id) return yield* new ApprovalNeeded();
+					if (routine && approved.keepTimeZone && routine.timezone !== approved.timeZone)
+						return yield* new ApprovalNeeded();
+					const schedule = approved.expression
+						? { repeat: "cron" as const, expression: approved.expression }
+						: routine?.schedule;
+					if (!schedule) return yield* new ApprovalNeeded();
 					// Written as the settings leave it, running or paused.
 					const written = yield* routineValues(
-						routine,
+						{ kind: "routine", schedule, timezone: approved.timeZone },
 						input.state ?? stateWithPendingPause(current),
 					);
-					if (routineId !== null) yield* store.updateTrigger(scope, routineId, written.values);
+					if (routine) yield* store.updateTrigger(scope, routine.id, written.values);
 					else yield* store.addTriggers(scope, [written.values]);
 					// The sole routine was just written for the state the settings leave.
 					const row = yield* writeSettings(scope, current, input);

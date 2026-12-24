@@ -6,7 +6,6 @@ import { EventOutbox } from "../database/events/outbox.ts";
 import { LiveDocuments } from "../files/live-documents/live-documents.ts";
 import { Notifications } from "../notifications/notifications.ts";
 import { processLayer } from "../tiers.ts";
-import { WorkspaceTimeZone } from "../workspaces/time-zone/workspace-time-zone.ts";
 import { AutomationRunner } from "./automations/automation-runner.ts";
 import { Automations } from "./automations/automations.ts";
 import { AutomationSettlement } from "./automations/settlement.ts";
@@ -26,8 +25,6 @@ import { Turns } from "./turns/turns.ts";
  */
 const services = Layer.mergeAll(
 	Automations.connectorEventsLayer,
-	// Moving the workspace's zone moves its automations' routines, through the store that emits.
-	WorkspaceTimeZone.layer,
 	AutomationRunner.layer,
 	Compactions.layer,
 	AutomationSettlement.layer,
