@@ -22,14 +22,17 @@ import { chooseRestoredBots, useUnsentMessages } from "@/lib/unsent-messages.ts"
 import { botsNamed } from "./mentions.tsx";
 
 /** Private bots can answer in a project without appearing in the workspace list. */
-export function useChatBots(owner: ResourceOwner, runBotId?: string) {
+export function useChatBots(owner: ResourceOwner, automationBotId?: string) {
 	const queries = useQueryClient();
 	const project = "project" in owner ? owner.project : undefined;
 	const bot = "bot" in owner ? owner.bot : undefined;
 	const { data, isFetching, refetch } = useProjectBots(project?.id);
 	const bots = useMemo(() => (bot ? [bot] : data), [bot, data]);
-	const projectBots = useMemo(() => bots?.map(botParticipantOf) ?? [], [bots]);
-	const leadId = runBotId ?? project?.leadBotId ?? bot?.id;
+	const projectBots = useMemo(
+		() => bots?.map((one) => ({ ...botParticipantOf(one), hasModel: one.model !== null })) ?? [],
+		[bots],
+	);
+	const leadId = automationBotId ?? project?.leadBotId ?? bot?.id;
 	const lead = bots?.find((one) => one.id === leadId);
 
 	function retry() {
@@ -38,9 +41,9 @@ export function useChatBots(owner: ResourceOwner, runBotId?: string) {
 		if (project && data) void queries.invalidateQueries(projectsQuery(project.workspaceId));
 	}
 
-	// A past run's bot may have left the project. Only the current default must still belong.
+	// A run's bot or a named target may have left the project.
 	return {
-		records: !runBotId && leadId && !lead ? undefined : bots,
+		records: !automationBotId && leadId && !lead ? undefined : bots,
 		projectBots,
 		lead,
 		pending: isFetching,
@@ -145,10 +148,11 @@ export function useChatRecipients({
  * as the server decides it once the message is sent:
  * - `bots`: in a chat, the project's bots the message mentions, else the one
  *   it replies to; each must reply.
- * - `lead`: the project's default bot, which must reply.
+ * - `lead`: the default bot, named target or run's bot, which must reply.
  * - `leadMayReply`: in a chat, the draft mentions only members, so the default bot reads
  *   it and either replies or reacts 👀.
  * - `leadWontReply`: in an automation's feed, the draft mentions only members.
+ * - `unavailable`: the bot addressed by a feed reply can no longer answer.
  * - `nobody`: no bot answers. In a chat, because the draft mentions only
  *   members and the lead has no model to reply with; and in any other
  *   chat.
@@ -158,6 +162,7 @@ export type DraftFloor =
 	| { kind: "lead"; lead: BotParticipant }
 	| { kind: "leadMayReply"; lead: BotParticipant }
 	| { kind: "leadWontReply"; lead: BotParticipant }
+	| { kind: "unavailable" }
 	| { kind: "nobody" };
 
 /** Whom the draft mentions, and who answers it; see `draftAudience`. */
@@ -186,7 +191,7 @@ export function draftAudience({
 	chatKind: ChatKind;
 	mentionable: readonly Participant[];
 	/** The project's bots: the only bots a mention or a reply gives a turn. */
-	projectBots: readonly BotParticipant[];
+	projectBots: ChatBots["projectBots"];
 	lead: Bot | undefined;
 	/** The bots the member chose (see `useChatRecipients`), which the message is sent mentioning. */
 	chosen: readonly BotParticipant[];
@@ -204,12 +209,13 @@ export function draftAudience({
 	const mentionedBots = [...chosen, ...botsNamed(draft, projectBots)].filter(
 		(bot, index, all) => all.findIndex((one) => one.id === bot.id) === index,
 	);
-	const repliedTo = botRepliedTo(replyingTo, projectBots);
+	const author = replyingTo?.author;
 	const floor = decideFloor({
 		chatKind,
-		lead: lead ? { id: lead.id, hasModel: lead.model !== null } : null,
+		leadBotId: lead?.id ?? null,
+		projectBots,
 		mentionedBotIds: mentionedBots.map((bot) => bot.id),
-		repliedToProjectBotId: repliedTo?.id,
+		repliedToBotId: author?.kind === "bot" ? author.id : undefined,
 		membersOnly,
 	});
 	return {
@@ -219,7 +225,7 @@ export function draftAudience({
 			chatKind,
 			lead: lead && botParticipantOf(lead),
 			membersOnly,
-			bots: [...mentionedBots, ...(repliedTo ? [repliedTo] : [])],
+			bots: [...chosen, ...projectBots],
 		}),
 	};
 }
@@ -259,6 +265,8 @@ function replyHint(floor: DraftFloor, repliers: readonly BotParticipant[]): stri
 			return `${floor.lead.name} may reply.`;
 		case "leadWontReply":
 			return `${floor.lead.name} won't reply.`;
+		case "unavailable":
+			return "The original bot is unavailable and won't reply.";
 		case "nobody":
 			return undefined;
 	}
@@ -277,10 +285,10 @@ function draftFloorOf(
 		lead: BotParticipant | undefined;
 		/** Whether the draft mentions only members. */
 		membersOnly: boolean;
-		/** The bots the draft mentions or replies to. */
 		bots: readonly BotParticipant[];
 	},
 ): DraftFloor {
+	if (floor.kind === "unavailable") return floor;
 	if (floor.kind === "nobody") {
 		return (chatKind === "automation_feed" || chatKind === "run") && membersOnly && lead
 			? { kind: "leadWontReply", lead }
@@ -288,8 +296,7 @@ function draftFloorOf(
 	}
 	const reason = floor.bots[0]?.reason;
 	if (lead && reason === "optional") return { kind: "leadMayReply", lead };
-	// In an automation's feed only the default bot answers, whether the draft mentions it or not.
-	if (lead && (reason === "default" || chatKind === "automation_feed" || chatKind === "run")) {
+	if (lead && (reason === "default" || (reason === "mention" && chatKind !== "project_chat"))) {
 		return { kind: "lead", lead };
 	}
 	return {

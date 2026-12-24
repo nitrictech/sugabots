@@ -1211,6 +1211,41 @@ describe.skipIf(!process.env.DATABASE_URL)("automation settlement, against Postg
 		);
 	});
 
+	it("keeps replies with the report's author when the default and automation target change", async () => {
+		const { accepted, run } = await aRunningRun(projectId);
+		await replyAndFinish(accepted.chatId, "The prices are unchanged.");
+		const chats = asMember(call, memberId);
+		const member = await chats.principal();
+		const [nextDefault, target] = await addHelpers(2);
+		const [posted] = await resultsOf(run.runId);
+		if (!nextDefault || !target || !posted) throw new Error("Missing bots or report");
+		const { chatId, id: report } = posted.message;
+		const ask = async (message: string, replyTo?: string) => {
+			await chats.send({ chatId, message, replyTo, retryKey: crypto.randomUUID() });
+			const turns = await runOnPostgres(runningTurns(chatId));
+			await finishTurnsIn(chatId);
+			return turns.map(({ request }) => request.botId);
+		};
+
+		await call(member, "projects.update", { projectId, changes: { leadBotId: nextDefault.id } });
+		expect(await ask("Any news?")).toEqual([nextDefault.id]);
+		await call(member, "automations.update", {
+			projectId,
+			automationId: run.automationId,
+			changes: { targetBotId: target.id },
+		});
+		expect((await chats.get(chatId)).automation?.targetBotId).toBe(target.id);
+		expect(await ask("Which prices did you check?", report)).toEqual([botId]);
+		expect(await ask("What will you check next?")).toEqual([target.id]);
+
+		await call(member, "projects.removeBot", { projectId, botId });
+		expect(await ask("Did that include discounts?", report)).toEqual([]);
+		expect((await chats.get(chatId)).messages.at(-1)?.replyTo?.id).toBe(report);
+		expect(delivered).toContainEqual(
+			expect.objectContaining({ event: expect.objectContaining({ type: "chat.notice", chatId }) }),
+		);
+	});
+
 	it("posts each file a run wrote with its result, at the last version any of its turns wrote", async () => {
 		const { accepted, run } = await aRunningRun();
 		const dashboard = await reportFile(accepted.chatId, "Traction dashboard");

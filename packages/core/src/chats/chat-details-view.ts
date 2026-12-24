@@ -103,6 +103,7 @@ export const make = Effect.gen(function* () {
 							.select({
 								id: automation.id,
 								projectId: automation.projectId,
+								targetBotId: automation.targetBotId,
 								state: automation.state,
 								failed: sql<boolean>`${automation.deletedAt} is null and ${automationFailing()}`,
 								pausedAfterFailuresAt: automation.pausedAfterFailuresAt,
@@ -113,11 +114,13 @@ export const make = Effect.gen(function* () {
 							.limit(1),
 					);
 					if (!owned) return details;
-					const { pausedAfterFailuresAt, pauseAfterFailuresPendingAt, ...stands } = owned;
+					const { targetBotId, pausedAfterFailuresAt, pauseAfterFailuresPendingAt, ...stands } =
+						owned;
 					return {
 						...details,
 						automation: {
 							...stands,
+							...(reach.as.kind !== "webhook" && targetBotId && { targetBotId }),
 							state: stateWithPendingPause(owned),
 							pausedAfterFailures:
 								pausedAfterFailuresAt !== null || pauseAfterFailuresPendingAt !== null,

@@ -12,7 +12,8 @@ import { named } from "../../proofs/proof.ts";
 import type { ReachesChat } from "../../proofs/reaches-chat.ts";
 import { proveCanSteer } from "../../proofs/turn-control.ts";
 import { processLayer, Tier } from "../../tiers.ts";
-import type { ChatEvent } from "../events.ts";
+import { ChatEvents } from "../chat-events.ts";
+import { ChatEvent } from "../events.ts";
 import { ChatStore } from "../store/store.ts";
 import { recordJoins } from "../turns/joins.ts";
 import { Turns } from "../turns/turns.ts";
@@ -54,6 +55,7 @@ export class Service extends Context.Service<Service, Interface>()("@sugabots/co
 export const make = Effect.gen(function* () {
 	const operation = yield* serviceOperations<Interface>("FloorControl");
 	const chats = yield* ChatStore.Service;
+	const { emit } = yield* ChatEvents.Service;
 	const turns = yield* Turns.Service;
 	const controls = yield* Turns.Controls;
 
@@ -161,10 +163,13 @@ export const make = Effect.gen(function* () {
 								kind: "turns" as const,
 								bots: [{ botId: requestedBotId, reason: "mention" as const }],
 							}
-						: floorOf({ ...scope, content: committed.content });
-					if (decision.kind !== "turns") return;
+						: floorOf(scope);
+					if (decision.kind === "nobody") return;
+					if (decision.kind === "unavailable") {
+						return yield* emit([ChatEvent.FeedReplyUnavailable({ chatId: committed.chatId })]);
+					}
 					const modelled = new Set(
-						scope.mentionableBots.flatMap((bot) => (bot.hasModel ? [bot.id] : [])),
+						scope.projectBots.flatMap((bot) => (bot.hasModel ? [bot.id] : [])),
 					);
 					if (decision.bots.some(({ botId }) => !modelled.has(botId))) {
 						return yield* new BotHasNoModel();

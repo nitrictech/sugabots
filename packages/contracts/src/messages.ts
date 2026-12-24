@@ -787,6 +787,8 @@ export const chatDetailsSchema = Schema.Struct({
 		Schema.Struct({
 			id: uuidSchema,
 			projectId: uuidSchema,
+			/** The named bot for new feed questions, when the automation has one. */
+			targetBotId: Schema.optionalKey(uuidSchema),
 			state: automationStateSchema,
 			/** It is failing: it paused itself after failing, or it is enabled and its latest run failed. */
 			failed: Schema.Boolean,

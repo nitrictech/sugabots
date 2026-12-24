@@ -1,10 +1,19 @@
+import { HttpResponse, http } from "msw";
 import { expect } from "storybook/test";
 import preview from "#storybook/preview";
-import { growthDesk, revenue, storyBots } from "@/shell/story-fixtures.test-support.ts";
+import {
+	accountManager,
+	growthDesk,
+	leadResearcher,
+	revenue,
+	storyBots,
+} from "@/shell/story-fixtures.test-support.ts";
 import {
 	appHandlers,
 	chatPath,
 	StoryApp,
+	storyMessage,
+	storyProjectChatDetails,
 	storyProjectChatFor,
 	storyWorkspace,
 } from "@/story-app.test-support.tsx";
@@ -60,5 +69,95 @@ export const InAProject = meta.story({
 	),
 	play: async ({ canvas }) => {
 		await expect(await canvas.findByRole("textbox", { name: /^Message / })).toBeVisible();
+	},
+});
+
+const feedId = "0199a3a0-0000-7000-8000-000000000b10";
+const report = {
+	...storyMessage({
+		id: "b1",
+		chatId: feedId,
+		by: accountManager,
+		text: "Six leads replied this week. Two asked for pricing.",
+		at: "2026-09-18T06:04:00.000Z",
+	}),
+	automationResultOf: {
+		runId: "0199a3a0-0000-7000-8000-000000000b11",
+		chatId: "0199a3a0-0000-7000-8000-000000000b12",
+		automationId: "0199a3a0-0000-7000-8000-000000000b13",
+		automationName: "Weekly outreach",
+	},
+};
+
+function feedHandlers(bots = [...storyBots]) {
+	const details = storyProjectChatDetails(revenue, bots, [report]);
+	const chatUrl = `${import.meta.env.VITE_API_URL}/chats/${feedId}`;
+	const automation = {
+		id: report.automationResultOf.automationId,
+		projectId: revenue.id,
+		targetBotId: leadResearcher.id,
+		state: "enabled",
+		pausedAfterFailures: false,
+	};
+	const title = report.automationResultOf.automationName;
+	return [
+		http.get(chatUrl, () =>
+			HttpResponse.json({
+				...details,
+				chat: { ...details.chat, id: feedId, rootChatId: feedId, kind: "automation_feed", title },
+				automation: { ...automation, failed: false },
+			}),
+		),
+		http.get(`${chatUrl}/messages`, () =>
+			HttpResponse.json({ items: [{ kind: "message", message: report }], nextCursor: null }),
+		),
+		http.get(`${import.meta.env.VITE_API_URL}/projects/${revenue.id}/automations`, () =>
+			HttpResponse.json([
+				{
+					...automation,
+					workspaceId: revenue.workspaceId,
+					name: title,
+					instructions: "Summarize this week's replies and flag pricing questions.",
+					triggers: [],
+					createdById: null,
+					createdAt: report.createdAt,
+					updatedAt: report.createdAt,
+				},
+			]),
+		),
+		...appHandlers({ bots }),
+	];
+}
+
+/** New questions go to the current target. A reply goes to the bot that posted the report. */
+export const ReplyToAReport = meta.story({
+	beforeEach({ msw }) {
+		msw.use(...feedHandlers());
+	},
+	render: () => <StoryApp path={`/${storyWorkspace.slug}/projects/${revenue.slug}/${feedId}`} />,
+	play: async ({ canvas, userEvent }) => {
+		await canvas.findByRole("textbox", {
+			name: `Message ${leadResearcher.name} about this automation`,
+		});
+		await userEvent.click(await canvas.findByRole("button", { name: "Reply" }));
+		await expect(await canvas.findByText(`${accountManager.name} will reply here.`)).toBeVisible();
+	},
+});
+
+/** The author no longer has a model. The member can still post the reply in the feed. */
+export const UnavailableReportAuthor = meta.story({
+	beforeEach({ msw }) {
+		msw.use(
+			...feedHandlers(
+				storyBots.map((bot) => (bot.id === accountManager.id ? { ...bot, model: null } : bot)),
+			),
+		);
+	},
+	render: ReplyToAReport.input.render,
+	play: async ({ canvas, userEvent }) => {
+		await userEvent.click(await canvas.findByRole("button", { name: "Reply" }));
+		await expect(await canvas.findByText(/original bot is unavailable/)).toBeVisible();
+		await userEvent.type(canvas.getByRole("textbox"), "I followed up on both quotes.");
+		await expect(canvas.getByRole("button", { name: "Send message" })).toBeEnabled();
 	},
 });

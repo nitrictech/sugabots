@@ -29,6 +29,8 @@ export type ChatEvent = Data.TaggedEnum<{
 		readonly message: Message;
 		readonly runProjectId?: string;
 	};
+	/** A member replied in a feed to a bot that can no longer answer there. */
+	FeedReplyUnavailable: { readonly chatId: string };
 	/** Somebody reacted to a message or took a reaction back. `reactions` is all it has now. */
 	ReactionsChanged: {
 		readonly chatId: string;

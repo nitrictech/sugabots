@@ -973,10 +973,10 @@ describe("a project's automation feed, at its own address", () => {
 
 		const automations = await screen.findByRole("link", { name: "Automations" });
 		expect(automations.getAttribute("href")).toBe(`/suga/projects/${project.slug}/automations`);
-		await screen.findByText(`Each run posts here. ${lead.name} answers questions in this feed.`);
+		await screen.findByText(`${lead.name} answers new questions.`, { exact: false });
 	});
 
-	it("says only the default bot answers in its feed, whichever other bot is mentioned", async () => {
+	it("keeps questions with the default bot in an untargeted feed when another bot is mentioned", async () => {
 		mount(feedPage);
 		const composer = await screen.findByLabelText(`Message ${lead.name} about this automation`);
 

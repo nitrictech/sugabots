@@ -144,9 +144,12 @@ function composerLabel({
 		return `Message ${listNames(audience.mentions.map((member) => member.name))}`;
 	}
 	const { floor } = audience;
-	if (floor.kind === "lead") {
-		if (chatKind === "automation_feed") return `Message ${floor.lead.name} about this automation`;
-		if (chatKind === "run") return `Message ${floor.lead.name} about this run`;
+	if (chatKind === "automation_feed") {
+		if (floor.kind === "bots" && floor.bots[0]) return `Reply to ${floor.bots[0].name}`;
+		if (floor.kind === "lead") return `Message ${floor.lead.name} about this automation`;
+		return "Message this feed";
 	}
+	if (floor.kind === "lead" && chatKind === "run")
+		return `Message ${floor.lead.name} about this run`;
 	return `Message ${chatName}`;
 }
