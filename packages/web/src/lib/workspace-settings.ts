@@ -12,7 +12,7 @@ import type { WorkspacePermissions } from "@sugabots/contracts";
 export const workspaceSettingSections = [
 	{ id: "general", label: "General", needs: "updateWorkspace" },
 	{ id: "members", label: "Members", needs: "manageMembers" },
-	{ id: "personal-bots", label: "Personal bots", needs: "updateWorkspace" },
+	{ id: "access", label: "Access", needs: "manageMembers" },
 	{ id: "providers", label: "Models", needs: "manageProviders" },
 	{ id: "computers", label: "Computers", needs: "manageProviders" },
 	{ id: "search", label: "Web search", needs: "manageProviders" },

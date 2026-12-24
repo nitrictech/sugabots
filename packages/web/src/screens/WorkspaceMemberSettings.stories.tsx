@@ -5,17 +5,7 @@ import { type ReactNode, useEffect, useState } from "react";
 // than the story's own canvas.
 import { expect, screen, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
-import { testProjectMember } from "@/projects.test-support.ts";
-import {
-	accountManager,
-	design,
-	engineering,
-	growthDesk,
-	leadResearcher,
-	linearHandler,
-	oncall,
-	revenue,
-} from "@/shell/story-fixtures.test-support.ts";
+import { design, engineering, growthDesk, revenue } from "@/shell/story-fixtures.test-support.ts";
 import { Surface } from "@/ui/primitives/surface.tsx";
 import { WorkspaceMemberSettings } from "./WorkspaceMemberSettings.tsx";
 
@@ -41,8 +31,6 @@ const jay = member(2, "Jay Young", "jay@nitric.io", "admin");
 const mara = member(3, "Mara Kent", "mara@nitric.io", "member");
 const sam = member(4, "Sam Park", "sam@nitric.io", "viewer");
 
-const manager = testProjectMember(rowan.member, "manager");
-
 const HOUR_MS = 60 * 60 * 1000;
 
 /**
@@ -67,30 +55,6 @@ function SettingsPreview({ children }: { children: ReactNode }) {
 		const client = new QueryClient({
 			defaultOptions: { queries: { retry: false, staleTime: Infinity } },
 		});
-		// What a member's page reads besides the roster: the projects, their bots and who is in each.
-		client.setQueryData(["workspaces"], [workspace]);
-		client.setQueryData(
-			["projects", workspace.id],
-			[
-				{ ...revenue, memberCount: 3 },
-				{ ...engineering, memberCount: 2 },
-				{
-					...design,
-					isMember: false,
-					memberCount: undefined,
-					botCount: undefined,
-					permissions: {
-						...design.permissions,
-						resources: { ...design.permissions.resources, readHistory: false },
-					},
-				},
-			],
-		);
-		client.setQueryData(
-			["bots", workspace.id],
-			[growthDesk, accountManager, leadResearcher, linearHandler, oncall],
-		);
-
 		return client;
 	});
 	useEffect(() => () => queryClient.clear(), [queryClient]);
@@ -125,16 +89,24 @@ const meta = preview.meta({
 	],
 	beforeEach({ msw }) {
 		msw.use(
-			http.get(`${import.meta.env.VITE_API_URL}/projects/${revenue.id}/members`, () =>
-				HttpResponse.json([
-					manager,
-					testProjectMember(jay.member, "contributor"),
-					testProjectMember(mara.member, "contributor"),
-				]),
+			http.get(`${roster}/access`, () =>
+				HttpResponse.json({
+					projects: [revenue, engineering, design].map(({ id, name, slug }) => ({
+						id,
+						name,
+						slug,
+						visibility: id === design.id ? "private" : "public",
+						defaultBotId: null,
+						botIds: [],
+						members: [
+							{ membershipId: rowan.id, role: "manager" },
+							...(id === revenue.id ? [{ membershipId: mara.id, role: "contributor" }] : []),
+						],
+					})),
+					bots: [],
+				}),
 			),
-			http.get(`${import.meta.env.VITE_API_URL}/projects/${engineering.id}/members`, () =>
-				HttpResponse.json([manager, testProjectMember(sam.member, "contributor", false)]),
-			),
+			http.post(`${roster}/access`, () => refuses("This preview does not change project access.")),
 			http.get(`${roster}/memberships`, () => HttpResponse.json([rowan, jay, mara, sam])),
 			http.get(`${roster}/memberships/:membershipId/manager-replacements`, () =>
 				HttpResponse.json([]),
@@ -186,14 +158,14 @@ export const Member = meta.story({
 		await expect(await canvas.findByRole("heading", { name: "Mara Kent" })).toBeInTheDocument();
 		await expect(canvas.getByRole("radio", { name: "Member" })).toBeChecked();
 		await expect(
-			await canvas.findByRole("switch", { name: "Mara Kent is in Revenue", checked: true }),
+			await canvas.findByRole("switch", { name: /Mara Kent is in Revenue/, checked: true }),
 		).toBeEnabled();
 		await waitFor(() =>
 			expect(
-				canvas.getByRole("switch", { name: "Mara Kent is in Engineering", checked: false }),
+				canvas.getByRole("switch", { name: /Mara Kent is in Engineering/, checked: false }),
 			).toBeEnabled(),
 		);
-		await expect(canvas.queryByText(design.name)).not.toBeInTheDocument();
+		await expect(canvas.getByText(design.name)).toBeInTheDocument();
 		await expect(canvas.getByRole("button", { name: "Remove from workspace" })).toBeInTheDocument();
 	},
 });

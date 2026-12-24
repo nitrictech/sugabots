@@ -22,7 +22,7 @@ import {
 	triager,
 } from "@/api.test-support.tsx";
 import { client } from "@/client.test-support.ts";
-import { personalBot } from "./BotRestrictions.test-support.ts";
+import { personalBot, personalBotAccess } from "./BotRestrictions.test-support.ts";
 
 vi.mock("@/api.ts", () => import("@/client.test-support.ts"));
 
@@ -249,12 +249,14 @@ describe("an admin", () => {
 			name: personalAssistant.name,
 			createdBy: juno,
 		};
-		client.api.bots.listForRestriction.mockReturnValue(
-			Effect.succeed([other, { ...other, id: linear.id, createdBy: { ...sam, name: juno.name } }]),
+		const bots = [other, { ...other, id: linear.id, createdBy: { ...sam, name: juno.name } }];
+		client.api.workspaces.listAccess.mockReturnValue(
+			Effect.succeed({ projects: [], bots: bots.map(personalBotAccess) }),
 		);
+		client.api.bots.listForRestriction.mockReturnValue(Effect.succeed(bots));
 		const { router } = mount("/suga/bots");
 		await screen.findByRole("button", { name: `Unpin ${linear.name}` });
-		expect(client.api.bots.listForRestriction).not.toHaveBeenCalled();
+		expect(client.api.workspaces.listAccess).not.toHaveBeenCalled();
 		await router.navigate({ to: ".", search: { settings: "personal-bots" } });
 		fireEvent.click(await screen.findByRole("link", { name: /juno@example.com/ }));
 		fireEvent.click(await screen.findByRole("button", { name: "Delete bot" }));

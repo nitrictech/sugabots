@@ -2609,6 +2609,21 @@
 				"SystemBotMissing": 404
 			}
 		},
+		"usage.byResource": {
+			"route": "GET /workspaces/:workspace/usage/by-resource",
+			"answers": [
+				200
+			],
+			"params": {
+				"workspace": "string"
+			},
+			"query": {},
+			"body": {},
+			"errors": {
+				"ActionForbidden": 403,
+				"ResourceHidden": 404
+			}
+		},
 		"usage.month": {
 			"route": "GET /workspaces/:workspace/usage",
 			"answers": [
@@ -2654,6 +2669,30 @@
 			"body": {},
 			"errors": {
 				"ActionForbidden": 403,
+				"ResourceHidden": 404
+			}
+		},
+		"workspaces.changeAccess": {
+			"route": "POST /workspaces/:workspace/access",
+			"answers": [
+				204
+			],
+			"params": {
+				"workspace": "string"
+			},
+			"query": {},
+			"body": {
+				"membershipId": "uuid",
+				"change": "{ kind: \"addMember\" | \"removeMember\"; projectId: uuid } | { kind: \"changeRole\"; projectId: uuid; role: \"manager\" | \"contributor\" } | { kind: \"addManager\" | \"removeManager\"; botId: uuid }"
+			},
+			"errors": {
+				"ActionForbidden": 403,
+				"BotManagerIneligible": 409,
+				"LastBotManager": 409,
+				"LastProjectManager": 409,
+				"NotInProject": 404,
+				"NotInWorkspace": 400,
+				"ProjectManagerIneligible": 409,
 				"ResourceHidden": 404
 			}
 		},
@@ -2828,6 +2867,21 @@
 			"body": {},
 			"errors": {
 				"ActionForbidden": 403
+			}
+		},
+		"workspaces.listAccess": {
+			"route": "GET /workspaces/:workspace/access",
+			"answers": [
+				200
+			],
+			"params": {
+				"workspace": "string"
+			},
+			"query": {},
+			"body": {},
+			"errors": {
+				"ActionForbidden": 403,
+				"ResourceHidden": 404
 			}
 		},
 		"workspaces.memberships": {

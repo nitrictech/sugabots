@@ -1,18 +1,23 @@
 import { ActionForbidden, ResourceHidden } from "@sugabots/contracts/errors/proofs";
+import { and, eq } from "drizzle-orm";
 import { Effect } from "effect";
 import type { ProjectPermission } from "../authorization/permissions.ts";
+import { query } from "../database/database.ts";
+import { project as projects } from "../database/schema.ts";
 import {
 	type MemberPlace,
 	managesProject,
 	mayInProjectAs,
 	memberActing,
 	type ProjectAccess,
+	projectForWorkspaceSettings,
 	type ReachedAs,
 } from "./facts.ts";
-import { defineProof, type Proof } from "./proof.ts";
+import { defineProof, type Named, type Proof } from "./proof.ts";
 import type { ReachesChat } from "./reaches-chat.ts";
 import type { ReachesProject } from "./reaches-project.ts";
 import type { HoldsWorkspaceLock } from "./workspace-lock.ts";
+import type { CanManageWorkspace } from "./workspace-permissions.ts";
 
 /**
  * What P may do in a project or a chat it reaches. Each is a pure function of
@@ -79,6 +84,14 @@ export interface CanChangeProjectSettings<P, J> extends Proof<"CanChangeProjectS
 export interface CanAddToProject<P, J> extends Proof<"CanAddToProject", [P, J]> {
 	readonly reach: ReachesProject<P, J>;
 	readonly member: MemberPlace;
+}
+
+/** Workspace Settings may change project membership without reaching the project or changing its bots. */
+export interface CanAdministerProjectMembers<P, J>
+	extends Proof<"CanAdministerProjectMembers", [P, J]> {
+	readonly workspace: string;
+	readonly project: Named<J, string>;
+	readonly actorId: string;
 }
 
 /** Only a Manager can change roles or remove other project members and bots. */
@@ -148,6 +161,7 @@ const CanChangeAllowedHostsProof = defineProof("CanChangeAllowedHosts");
 const CanReadConnectorsProof = defineProof("CanReadConnectors");
 const CanChangeProjectSettingsProof = defineProof("CanChangeProjectSettings");
 const CanAddToProjectProof = defineProof("CanAddToProject");
+const CanAdministerProjectMembersProof = defineProof("CanAdministerProjectMembers");
 const CanChangeProjectMembersProof = defineProof("CanChangeProjectMembers");
 const CanDeleteProjectProof = defineProof("CanDeleteProject");
 const CanLeaveProjectProof = defineProof("CanLeaveProject");
@@ -349,6 +363,31 @@ export const proveCanAddToProject = <P, W, J>(
 		}
 		const member = yield* checkProjectAddition(reach);
 		return CanAddToProjectProof.prove([reach.principal, reach.project], { reach, member });
+	});
+
+export const proveCanAdministerProjectMembers = <P, W, J>(
+	lock: HoldsWorkspaceLock<P, W>,
+	admin: CanManageWorkspace<P, W>,
+	project: Named<J, string>,
+) =>
+	Effect.gen(function* () {
+		const workspace = lock.workspace.value;
+		const [found] = yield* query((db) =>
+			db
+				.select({ id: projects.id })
+				.from(projects)
+				.where(and(eq(projects.id, project.value), projectForWorkspaceSettings(workspace))),
+		);
+		if (!found) return yield* new ResourceHidden({ resource: "project" });
+		const proof: CanAdministerProjectMembers<P, J> = CanAdministerProjectMembersProof.prove(
+			[lock.principal, project],
+			{
+				workspace,
+				project,
+				actorId: admin.actor.memberId,
+			},
+		);
+		return proof;
 	});
 
 export const proveCanChangeProjectMembers = <P, W, J>(

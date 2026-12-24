@@ -16,6 +16,7 @@ import { WorkspaceSearch } from "../../chats/chats/workspace-search.ts";
 import { Membership } from "../../workspaces/membership/membership.ts";
 import { WorkspaceSetup } from "../../workspaces/workspace-setup/workspace-setup.ts";
 import { acceptInvitation } from "./accept-invitation.ts";
+import { changeAccess, listAccess, usageByResource } from "./access.ts";
 import { cancelInvitation } from "./cancel-invitation.ts";
 import { changeRole } from "./change-role.ts";
 import { changeTimeZone } from "./change-time-zone.ts";
@@ -58,6 +59,8 @@ export const workspaceOperations = {
 	"workspaces.changeTimeZone": changeTimeZone,
 	"workspaces.delete": deleteWorkspace,
 	"workspaces.memberships": memberships,
+	"workspaces.listAccess": listAccess,
+	"workspaces.changeAccess": changeAccess,
 	"workspaces.changeRole": changeRole,
 	"workspaces.requiredReplacements": requiredReplacements,
 	"workspaces.removeWithReplacements": removeWithReplacements,
@@ -73,6 +76,7 @@ export const workspaceOperations = {
 	"referrals.link": referralLink,
 	"referrals.resetLink": resetReferralLink,
 	"usage.month": usageMonth,
+	"usage.byResource": usageByResource,
 	"system.workspaceAccess": workspaceAccess,
 	"system.rename": rename,
 };

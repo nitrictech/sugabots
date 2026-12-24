@@ -1,4 +1,4 @@
-import type { Bot } from "@sugabots/contracts";
+import type { Bot, BotAccess } from "@sugabots/contracts";
 import { testMember } from "@sugabots/contracts/testing";
 import { growthDesk } from "@/shell/story-fixtures.test-support.ts";
 
@@ -32,3 +32,15 @@ export const personalBot: Bot = {
 		},
 	},
 };
+
+export function personalBotAccess({ id, name, handle, createdBy, model }: Bot): BotAccess {
+	return {
+		id,
+		name,
+		handle,
+		createdBy,
+		model: model ?? null,
+		visibility: "personal",
+		disabledToolCount: 0,
+	};
+}

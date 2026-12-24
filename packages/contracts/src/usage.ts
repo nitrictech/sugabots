@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 import { botColorSchema, botEyesSchema, botShapeSchema } from "./bots.ts";
 import { builtInProviderIdSchema } from "./built-in-providers.ts";
+import { uuidSchema } from "./uuid.ts";
 
 /**
  * What a workspace's models cost over one month: each request's cost as its
@@ -28,6 +29,21 @@ const usageFields = {
 	usd: usdSchema,
 	unknownCostRequests: countSchema,
 };
+
+/** The ledger totals for one model, without identifying individual requests. */
+const modelRequestTotalsSchema = Schema.Struct({
+	model: Schema.String,
+	requests: countSchema,
+	...usageFields,
+});
+export type ModelRequestTotals = typeof modelRequestTotalsSchema.Type;
+
+/** Retained chats identify their project. Bot turns identify their bot even after chat deletion. */
+export const resourceUsageSchema = Schema.Struct({
+	projects: Schema.Record(uuidSchema, Schema.Array(modelRequestTotalsSchema)),
+	bots: Schema.Record(uuidSchema, Schema.Array(modelRequestTotalsSchema)),
+});
+export type ResourceUsage = typeof resourceUsageSchema.Type;
 
 const usageDaySchema = Schema.Struct({
 	/** `YYYY-MM-DD`, in the query's time zone. */

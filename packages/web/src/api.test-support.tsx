@@ -412,6 +412,8 @@ export function apiAnswers({ role = "admin" }: { role?: WorkspaceRole } = {}): v
 		}),
 	);
 	client.api.workspaces.list.mockReturnValue(Effect.succeed([workspace]));
+	client.api.usage.byResource.mockReturnValue(Effect.succeed({ projects: {}, bots: {} }));
+	client.api.workspaces.listAccess.mockReturnValue(Effect.succeed({ projects: [], bots: [] }));
 	client.api.workspaces.memberships.mockReturnValue(
 		Effect.succeed([
 			{

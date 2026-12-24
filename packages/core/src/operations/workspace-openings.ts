@@ -120,8 +120,10 @@ export function readingWorkspaceAsMember<Success, Failure, Services>(
 }
 
 /** That `principal` is in `workspace` and may manage it. */
-const provingManagement = <P, W>(principal: Named<P, Principal>, workspace: Named<W, string>) =>
-	Effect.flatMap(proveInWorkspace(principal, workspace), proveCanManageWorkspace);
+export const provingManagement = <P, W>(
+	principal: Named<P, Principal>,
+	workspace: Named<W, string>,
+) => Effect.flatMap(proveInWorkspace(principal, workspace), proveCanManageWorkspace);
 
 /** That `principal` is in `workspace` and may read it. */
 const provingReading = <P, W>(principal: Named<P, Principal>, workspace: Named<W, string>) =>

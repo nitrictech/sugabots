@@ -23,6 +23,7 @@ import {
 	isNotNull,
 	isNull,
 	ne,
+	not,
 	notInArray,
 	or,
 	type SQL,
@@ -674,6 +675,18 @@ export const botRemovalStarted = (botId: SQLWrapper) =>
 		where removing_bot_project.default_of_bot_id = ${outerColumn(botId)}
 			and removing_bot_project.deleting
 	))`;
+
+/** Workspace Settings lists ordinary projects, never a bot's own project or private work. */
+export const projectForWorkspaceSettings = (workspaceId: string) =>
+	and(
+		eq(project.workspaceId, workspaceId),
+		isNull(project.defaultOfBotId),
+		eq(project.deleting, false),
+	);
+
+/** Only live, member-facing bots appear in Workspace Settings. */
+export const botForWorkspaceSettings = (workspaceId: string) =>
+	and(eq(bot.workspaceId, workspaceId), isNull(bot.systemBotKey), not(botRemovalStarted(bot.id)));
 
 /**
  * The places of the turn's asker and bot in its chat's project, while both can

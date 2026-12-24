@@ -181,7 +181,7 @@ export function DeleteBot({ bot }: { bot: Bot }) {
 		// Back to the bots, or the bots in the deleted bot's place, so Back never returns to it.
 		leaveForPage(
 			router.buildLocation(
-				bot.permissions.resources.readHistory ? botsLink() : settingsSectionLink("personal-bots"),
+				bot.permissions.resources.readHistory ? botsLink() : settingsSectionLink("access"),
 			).href,
 		);
 	}

@@ -1,4 +1,5 @@
 import {
+	type AccessChange,
 	type AssignableWorkspaceRole,
 	type ManagerReplacement,
 	type TimeZone,
@@ -70,6 +71,24 @@ export function useMemberships(workspaceId: string | undefined) {
 						},
 					)
 			: skipToken,
+	});
+}
+
+export const workspaceAccessKey = (workspaceId: string | undefined) => [
+	"workspaces",
+	workspaceId,
+	"access",
+];
+
+/** Administrative metadata lives only while Workspace Settings is open. */
+export function useWorkspaceAccess(workspaceId: string) {
+	return useQuery({
+		queryKey: workspaceAccessKey(workspaceId),
+		queryFn: ({ signal }) =>
+			Effect.runPromise(client.api.workspaces.listAccess({ params: { workspace: workspaceId } }), {
+				signal,
+			}),
+		gcTime: 0,
 	});
 }
 
@@ -275,6 +294,8 @@ function invalidateMembershipChange(
 ) {
 	return Promise.all([
 		queries.invalidateQueries({ queryKey: membershipsKey(workspaceId) }),
+		queries.invalidateQueries({ queryKey: workspaceAccessKey(workspaceId) }),
+		queries.invalidateQueries({ queryKey: ["bot-managers"] }),
 		queries.invalidateQueries({ queryKey: ["workspace-standing"] }),
 		queries.invalidateQueries({ queryKey: ["projects"] }),
 		queries.invalidateQueries({ queryKey: ["project-members"] }),
@@ -291,6 +312,16 @@ function useMembershipChange<Input>(
 		mutationFn: change,
 		onSuccess: () => invalidateMembershipChange(queries, workspaceId),
 	});
+}
+
+export function useChangeAccess(workspaceId: string) {
+	return useMembershipChange(
+		workspaceId,
+		(payload: { membershipId: string; change: AccessChange }) =>
+			Effect.runPromise(
+				client.api.workspaces.changeAccess({ params: { workspace: workspaceId }, payload }),
+			),
+	);
 }
 
 export function useChangeRole(workspaceId: string) {

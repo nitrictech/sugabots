@@ -11,7 +11,7 @@ import { Effect } from "effect";
 import { client } from "@/api.ts";
 import { projectChatsKey } from "@/lib/chats.ts";
 import { projectsQuery, useProjectBots } from "@/lib/projects.ts";
-import { useRequiredWorkspaceId, useWorkspace } from "@/lib/workspace.ts";
+import { useRequiredWorkspaceId, useWorkspace, workspaceAccessKey } from "@/lib/workspace.ts";
 
 export function deletedBotNotice(name: string): string {
 	return `${name} has been deleted. Your chats, files and settings are still here and private to you.`;
@@ -236,6 +236,7 @@ function invalidateBotLists(queries: QueryClient, workspaceId: string | undefine
 	return Promise.all([
 		queries.invalidateQueries({ queryKey: ["bots", workspaceId] }),
 		queries.invalidateQueries({ queryKey: ["bot-managers"] }),
+		queries.invalidateQueries({ queryKey: workspaceAccessKey(workspaceId) }),
 		// Its name and avatar also show in the chats lists and in its projects' bots lists.
 		queries.invalidateQueries({ queryKey: projectChatsKey(workspaceId) }),
 		queries.invalidateQueries({ queryKey: ["project-bots"] }),

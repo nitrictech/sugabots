@@ -1,5 +1,10 @@
 import { Minus } from "@nitric/suga-icons";
-import { type BotManager, canBeManager, type ProjectMember } from "@sugabots/contracts";
+import {
+	type BotManager,
+	canBeManager,
+	type ProjectMember,
+	type ProjectRole,
+} from "@sugabots/contracts";
 import { type ReactElement, type ReactNode, useState } from "react";
 import { failureMessage } from "@/lib/failure.ts";
 import { useSession } from "@/lib/session.ts";
@@ -15,7 +20,16 @@ import {
 	DropdownMenuItem,
 } from "@/ui/primitives/dropdown-menu.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
+import { RowValue } from "@/ui/primitives/list-row.tsx";
 import { usePageMenu } from "@/ui/primitives/page-actions.tsx";
+import {
+	Select,
+	SelectContent,
+	SelectGroup,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@/ui/primitives/select.tsx";
 import { Text } from "@/ui/primitives/typography.tsx";
 
 type ListedMember = ProjectMember | BotManager;
@@ -198,5 +212,47 @@ export function AddMembersMenu({
 			</DropdownMenu>
 			{error ? <Alert variant="destructive">{failureMessage(error)}</Alert> : null}
 		</div>
+	);
+}
+
+const projectRoleLabels: Record<ProjectRole, string> = {
+	manager: "Manager",
+	contributor: "Contributor",
+};
+
+/** The current role stays visible when the member must remain a Manager. */
+export function ProjectRoleChoice({
+	name,
+	role,
+	editable,
+	pending,
+	onChange,
+}: {
+	name: string;
+	role: ProjectRole;
+	editable: boolean;
+	pending: boolean;
+	onChange: (role: ProjectRole) => void;
+}) {
+	if (!editable) return <RowValue>{projectRoleLabels[role]}</RowValue>;
+	return (
+		<Select<ProjectRole>
+			value={role}
+			items={projectRoleLabels}
+			disabled={pending}
+			onValueChange={(next) => {
+				if (next && next !== role) onChange(next);
+			}}
+		>
+			<SelectTrigger size="sm" aria-label={`Project role for ${name}`}>
+				<SelectValue />
+			</SelectTrigger>
+			<SelectContent align="end" alignItemWithTrigger={false}>
+				<SelectGroup>
+					<SelectItem value="manager">Manager</SelectItem>
+					<SelectItem value="contributor">Contributor</SelectItem>
+				</SelectGroup>
+			</SelectContent>
+		</Select>
 	);
 }

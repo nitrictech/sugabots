@@ -3,7 +3,6 @@ import {
 	PROJECT_DESCRIPTION_MAX_LENGTH,
 	PROJECT_NAME_MAX_LENGTH,
 	type Project,
-	type ProjectRole,
 	type ProjectVisibility,
 } from "@sugabots/contracts";
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
@@ -45,16 +44,9 @@ import { Button } from "@/ui/primitives/button.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { Stack } from "@/ui/primitives/layout.tsx";
 import { RowValue } from "@/ui/primitives/list-row.tsx";
-import {
-	Select,
-	SelectContent,
-	SelectGroup,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "@/ui/primitives/select.tsx";
+
 import { Text } from "@/ui/primitives/typography.tsx";
-import { AddMembersMenu, MemberRows } from "./MemberList.tsx";
+import { AddMembersMenu, MemberRows, ProjectRoleChoice } from "./MemberList.tsx";
 
 /** Which of a project's settings pages is open: its own, its members, or its bots. */
 export type ProjectSettingsSection = "general" | "members" | "bots";
@@ -343,11 +335,6 @@ function ProjectBots({ project }: { project: Project }) {
 	);
 }
 
-const projectRoleLabels: Record<ProjectRole, string> = {
-	manager: "Manager",
-	contributor: "Contributor",
-};
-
 function Members({ project }: { project: Project }) {
 	const members = useProjectMembers(project.id);
 	const invite = usePlaceProjectMember(project.id);
@@ -399,32 +386,15 @@ function Members({ project }: { project: Project }) {
 			<MemberRows
 				layout="directory"
 				members={members}
-				role={(member) => {
-					if (!project.permissions.manageMembers || !member.canBeManager || !member.removable) {
-						return <RowValue>{projectRoleLabels[member.role]}</RowValue>;
-					}
-					return (
-						<Select<ProjectRole>
-							value={member.role}
-							items={projectRoleLabels}
-							disabled={pending}
-							onValueChange={(role) => {
-								if (role && role !== member.role)
-									changeRole.mutate({ memberId: member.memberId, role });
-							}}
-						>
-							<SelectTrigger size="sm" aria-label={`Project role for ${member.name}`}>
-								<SelectValue />
-							</SelectTrigger>
-							<SelectContent align="end" alignItemWithTrigger={false}>
-								<SelectGroup>
-									<SelectItem value="manager">Manager</SelectItem>
-									<SelectItem value="contributor">Contributor</SelectItem>
-								</SelectGroup>
-							</SelectContent>
-						</Select>
-					);
-				}}
+				role={(member) => (
+					<ProjectRoleChoice
+						name={member.name}
+						role={member.role}
+						editable={project.permissions.manageMembers && member.canBeManager && member.removable}
+						pending={pending}
+						onChange={(role) => changeRole.mutate({ memberId: member.memberId, role })}
+					/>
+				)}
 				mayRemove={(member) =>
 					isYou(member.memberId)
 						? project.permissions.leave

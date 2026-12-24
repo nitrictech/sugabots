@@ -521,8 +521,8 @@ function useSettingsPageName(page: Exclude<SettingsLocation, { kind: "sections" 
 	const { data: memberships } = useMemberships(page.kind === "member" ? workspace?.id : undefined);
 	const { data: providers } = useModelProviders(page.kind === "provider");
 	switch (page.kind) {
-		case "personalBot":
-			return "Personal bot";
+		case "access":
+			return page.resource === "project" ? "Project access" : "Bot access";
 		case "member":
 			return memberships?.find((one) => one.id === page.membership)?.member.name ?? "Member";
 		case "provider":

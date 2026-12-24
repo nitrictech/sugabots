@@ -30,5 +30,6 @@ export * from "./time-zones.ts";
 export * from "./timestamps.ts";
 export * from "./urls.ts";
 export * from "./usage.ts";
+export * from "./workspace-access.ts";
 export * from "./workspace-setup.ts";
 export * from "./workspaces.ts";
