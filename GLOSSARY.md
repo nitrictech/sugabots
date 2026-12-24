@@ -65,7 +65,7 @@ A **project member** is a workspace member with a role in that project. The proj
 
 | Term | Meaning | Banned synonyms |
 |---|---|---|
-| **Bot Manager** | Configures one Shared bot and can appoint other Managers. The creator starts as Manager. At least one must remain. This grants no project role or access to anyone else's private work. | — |
+| **Bot Manager** | Configures one published Shared bot and can appoint other Managers. The creator becomes its first Manager on publication. At least one must remain. This grants no project role or access to anyone else's private work. | — |
 | **Creator** | The member who made a bot or project. Authorization follows current roles. | owner (a role), maker |
 
 ## Bots
@@ -81,7 +81,7 @@ A **project member** is a workspace member with a role in that project. The proj
 | **Deleted bot** | A label preserving the bot's name and past work. Deletion stops the bot. Chats and files remain with their original audiences. | — |
 | **Handle** | A member's or Shared bot's unique `@name` in the workspace. Personal bot handles are unique per creator and cannot conflict with members, Shared bots or group mentions. | username, tag |
 | **Interview** | The creator's first private chat and the primary way to set up a bot. Review suggested instructions here. | onboarding (a bot's), setup wizard |
-| **Instructions** | How a bot should work. The Personal bot's creator or a Shared bot Manager approves the exact proposed text before publication or updates. | system prompt, persona, profile |
+| **Instructions** | How a bot should work. The creator reviews and approves the exact proposed text for a Personal bot or a Shared bot draft. After publication, a bot Manager approves changes. | system prompt, persona, profile |
 | **Model provider** | A local or hosted service supplying models. Some need no credentials. | LLM provider, vendor, backend |
 | **Subscription sign-in** | A member's model subscription, available only in their own direct chats. Public and Private projects use workspace credentials when needed. | OAuth (for this), account link |
 | **System bot** | Performs background work such as compacting long chats while retaining the original messages. | internal bot, service bot, background bot |
