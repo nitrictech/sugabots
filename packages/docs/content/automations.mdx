@@ -93,12 +93,20 @@ With none, the automation runs only when someone chooses **Start a run**.
 
 ## Where the result goes
 
-When a run finishes, the bot's last reply is posted in the automation feed,
-where anyone in the project can answer it and carry on. There the default bot
-answers every message, unless it mentions only members; mentioning another bot
-doesn't bring it in. Any file it wrote during the run is shown under that reply, at the version the run
-left it at. The bot is told its last reply goes there, so it writes that reply
-for you: a morning check-in, the week's sales, a reminder.
+The automation opens each run's chat with its instructions. When the run
+finishes, the bot that did the work posts its last reply in the automation feed.
+Reply to a report to ask that bot a question. If it can no longer answer, your
+message stays in the feed and no other bot answers it.
+
+A new question goes to the automation's current target, or the project's
+default bot if the automation follows the default. Mentioning another bot
+doesn't bring it in. No bot answers a message that mentions only members.
+
+Open a file under a report to see the version that run produced. Earlier
+versions are read-only. Choose **Open latest version** to edit the file.
+The editor shows which bot will suggest changes before you send your request
+to the run's chat. If the original bot is unavailable, the project's default
+bot can suggest changes instead.
 
 When something needs a member to act or decide, the bot mentions them, which
 notifies them. Unless the instructions say who, that's whoever made the

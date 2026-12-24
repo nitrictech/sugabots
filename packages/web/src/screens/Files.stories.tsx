@@ -20,7 +20,12 @@ import preview from "#storybook/preview";
 import { SessionContext } from "@/lib/session.ts";
 import { SuggestionAuthor, useWorkspaceSuggestionAuthors } from "@/lib/suggestion-author.ts";
 import { OwnerPageCrumb } from "@/shell/BotCrumb.tsx";
-import { growthDesk, revenue, storyBots } from "@/shell/story-fixtures.test-support.ts";
+import {
+	accountManager,
+	growthDesk,
+	revenue,
+	storyBots,
+} from "@/shell/story-fixtures.test-support.ts";
 import {
 	appHandlers,
 	StoryApp,
@@ -1124,9 +1129,16 @@ export const DocumentEditedLiveOnAPhone = meta.story({
 	},
 });
 
-/** An edit request stays inside the document on a phone, with Send in reach. */
+/** The creator left the project. Even on a phone the default bot's name and Send stay in reach. */
 export const EditRequestOnAPhone = meta.story({
-	render: () => <EditedLive />,
+	beforeEach({ msw }) {
+		msw.use(...appHandlers({ bots: storyBots.filter((bot) => bot.id !== accountManager.id) }));
+	},
+	render: () => (
+		<EditedLive
+			file={{ ...livePlan, createdBy: { botId: accountManager.id, name: accountManager.name } }}
+		/>
+	),
 	globals: { viewport: { value: "mobile1" } },
 	play: async ({ canvas, userEvent }) => {
 		const editor = await canvas.findByRole("textbox", { name: plan.title });

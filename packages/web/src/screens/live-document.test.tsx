@@ -43,7 +43,6 @@ import {
 import type { Editor } from "@tiptap/core";
 import { Packer, Paragraph, Document as WordDocument } from "docx";
 import { Effect } from "effect";
-import type { ReactNode } from "react";
 import {
 	afterAll,
 	afterEach,
@@ -62,7 +61,7 @@ import { projectChatsKey } from "@/lib/chats.ts";
 import { fileKey, filesKey } from "@/lib/files.ts";
 import { InRoute } from "@/lib/route.test-support.tsx";
 import { SessionContext } from "@/lib/session.ts";
-import { growthDesk } from "@/shell/story-fixtures.test-support.ts";
+import { accountManager, growthDesk, revenue } from "@/shell/story-fixtures.test-support.ts";
 import {
 	storyChatFor,
 	storyMember,
@@ -72,7 +71,7 @@ import {
 import { ToastProvider } from "@/ui/primitives/toast.tsx";
 import { TooltipProvider } from "@/ui/primitives/tooltip.tsx";
 import { FileEditorStage, FileStage, FilesPage } from "./Files.tsx";
-import { type AskedBot, useAskedBot } from "./file-chat.ts";
+import type { AskedBot, FileChatPlace } from "./file-chat.ts";
 import { LiveDeck } from "./LiveDeck.tsx";
 import { LiveDocument } from "./LiveDocument.tsx";
 import { type Editing, useJoinedDocument } from "./live-editor.tsx";
@@ -744,6 +743,7 @@ describe("the live document stage", () => {
 		fileId: string,
 		{
 			onClose = () => {},
+			owner = { bot: growthDesk },
 			chatId = CHAT_ID,
 			lastEditChatId,
 			besideChat,
@@ -752,6 +752,7 @@ describe("the live document stage", () => {
 			queries,
 		}: {
 			onClose?: () => void;
+			owner?: FileChatPlace["owner"];
 			chatId?: string | null;
 			lastEditChatId?: string;
 			besideChat?: ChatDetails["chat"];
@@ -768,7 +769,7 @@ describe("the live document stage", () => {
 						<FileEditorStage
 							place={{
 								file: currentFile,
-								owner: { bot: growthDesk },
+								owner,
 								memberId: SAM.id,
 								besideChat,
 							}}
@@ -1161,32 +1162,46 @@ describe("the live document stage", () => {
 	});
 
 	it.each([
-		{ file: "a file the run created, opened from its feed", chatId: CHAT_ID, beside: "feed" },
+		{ creator: "can answer", bots: [growthDesk, accountManager], answers: growthDesk },
+		{ creator: "left the project", bots: [accountManager], answers: accountManager },
+		{
+			creator: "has no model",
+			bots: [{ ...growthDesk, model: null }, accountManager],
+			answers: accountManager,
+		},
 	])(
-		"sends requests about $file from an automation run to the run's own chat",
-		async ({ chatId, beside }) => {
-			const feed = { ...projectChat(FEED_ID), kind: "automation_feed" } as const;
+		"names the answering bot and sends edits to the run's chat when the creator $creator",
+		async ({ bots, answers }) => {
+			const project = { ...revenue, leadBotId: accountManager.id };
+			const feed = {
+				...projectChat(FEED_ID),
+				projectId: project.id,
+				kind: "automation_feed",
+			} as const;
 			const run = { ...feed, kind: "run", id: CHAT_ID } as const;
-			const details = chatDetails({ rootChatId: FEED_ID, botIds: [growthDesk.id] });
-			vi.mocked(client.api.chats.get).mockImplementation(({ params }) =>
-				Effect.succeed({ ...details, chat: params.chatId === run.id ? run : feed }),
-			);
+			const details = chatDetails({ rootChatId: FEED_ID, botIds: bots.map((bot) => bot.id) });
+			vi.spyOn(client.api.projects, "listBots").mockReturnValue(Effect.succeed(bots));
+			vi.mocked(client.api.chats.get).mockReturnValue(Effect.succeed({ ...details, chat: run }));
 			const send = vi
 				.spyOn(client.api.files, "requestEdit")
 				.mockReturnValue(Effect.succeed({ id: "edit-request", chatId: run.id } as Message));
-			openStage("0199a3a0-0000-7000-8000-0000000007e1", {
-				besideChat: beside === "run" ? run : feed,
-				chatId,
-			});
+			openStage("0199a3a0-0000-7000-8000-0000000007e1", { owner: { project }, besideChat: feed });
 			fireEvent.click(await screen.findByRole("button", { name: "Chat" }));
 			const panel = within(screen.getByRole("complementary", { name: "File chat" }));
-			const composer = await panel.findByRole("textbox");
+			const composer = await panel.findByRole("textbox", {
+				name: `Message ${answers.name} about this file`,
+			});
 			composer.textContent = "Add the run's findings";
 			fireEvent.input(composer);
 			const submit = panel.getByRole("button", { name: "Send message" });
 			await waitFor(() => expect(submit).toHaveProperty("disabled", false));
 			fireEvent.click(submit);
-			await waitFor(() => expect(send.mock.calls[0]?.[0].payload.chatId).toBe(run.id));
+			await waitFor(() =>
+				expect(send.mock.calls[0]?.[0].payload).toMatchObject({
+					chatId: run.id,
+					botId: answers.id,
+				}),
+			);
 		},
 	);
 
@@ -1199,13 +1214,13 @@ describe("the live document stage", () => {
 		await screen.findByText("Ship on Friday.");
 		expect(screen.queryByRole("complementary", { name: "File chat" })).toBeNull();
 		expect(screen.queryByRole("button", { name: "Chat" })).toBeNull();
-		const field = await openRequest("Friday", plannerIdentity);
+		const field = await openRequest("Friday", growthDesk);
 		fireEvent.change(field, { target: { value: "Move it to Monday" } });
 		fireEvent.keyDown(field, { key: "Enter" });
 		await waitFor(() => expect(send.mock.calls[0]?.[0].payload.chatId).toBe(CHAT_ID));
 
 		// The chat has no record of a request that went unconfirmed, so the editor says so.
-		const again = await openRequest("Ship", plannerIdentity);
+		const again = await openRequest("Ship", growthDesk);
 		fireEvent.change(again, { target: { value: "Use a stronger verb" } });
 		fireEvent.keyDown(again, { key: "Enter" });
 		expect(await screen.findByRole("button", { name: "Retry" })).toBeDefined();
@@ -1317,7 +1332,9 @@ describe("the live document stage", () => {
 			.run();
 		const menu = await screen.findByRole("toolbar", { name: "Selected text" });
 		fireEvent.click(within(menu).getByRole("button", { name: "Edit with bot" }));
-		const field = await screen.findByRole("textbox", { name: "What Planner should change" });
+		const field = await screen.findByRole("textbox", {
+			name: `What ${growthDesk.name} should change`,
+		});
 		fireEvent.keyDown(field, { key: "Escape" });
 		expect(close).not.toHaveBeenCalled();
 		expect(field.isConnected).toBe(false);
@@ -2385,64 +2402,6 @@ describe("asking a bot for an edit from inside the document", () => {
 		await waitFor(() => expect(screen.queryByRole("button", { name: "Retry" })).toBeNull());
 		expect(sent.mock.calls).toHaveLength(2);
 		expect(sent.mock.calls[1]).toEqual(sent.mock.calls[0]);
-	});
-});
-
-describe("who an edit request goes to", () => {
-	const maker = { botId: "0199a3a0-0000-7000-8000-0000000001b1", name: "Planner" };
-
-	function askedBot(details: ChatDetails, madeBy: typeof maker | null) {
-		vi.spyOn(client.api.chats, "get").mockReturnValue(Effect.succeed(details));
-		const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-		const wrapper = ({ children }: { children: ReactNode }) => (
-			<QueryClientProvider client={queries}>{children}</QueryClientProvider>
-		);
-		return renderHook(() => useAskedBot({ chatId: CHAT_ID, madeBy, defaultBot: growthDesk }), {
-			wrapper,
-		});
-	}
-
-	it("is the bot that made the file, mentioned, in the chat it was made in", async () => {
-		const { result } = askedBot(chatDetails({ rootChatId: CHAT_ID, botIds: [maker.botId] }), maker);
-
-		await waitFor(() =>
-			expect(result.current).toMatchObject({
-				...plannerIdentity,
-				chatId: CHAT_ID,
-			}),
-		);
-	});
-
-	it("is posted in the run's own chat for a file made in one of an automation's runs", async () => {
-		const { result } = askedBot(chatDetails({ rootChatId: FEED_ID, botIds: [maker.botId] }), maker);
-
-		await waitFor(() => expect(result.current?.chatId).toBe(CHAT_ID));
-	});
-
-	it("is the default bot, mentioning nobody, once the bot that made the file is gone from the project", async () => {
-		const { result } = askedBot(chatDetails({ rootChatId: CHAT_ID, botIds: [] }), maker);
-
-		await waitFor(() =>
-			expect(result.current).toMatchObject({
-				id: growthDesk.id,
-				name: "Growth Desk",
-				handle: undefined,
-				chatId: CHAT_ID,
-			}),
-		);
-	});
-
-	it("is the default bot, mentioning nobody, once the bot that made the file is deleted", async () => {
-		const { result } = askedBot(chatDetails({ rootChatId: CHAT_ID, botIds: [maker.botId] }), null);
-
-		await waitFor(() =>
-			expect(result.current).toMatchObject({
-				id: growthDesk.id,
-				name: "Growth Desk",
-				handle: undefined,
-				chatId: CHAT_ID,
-			}),
-		);
 	});
 });
 
