@@ -1,6 +1,7 @@
 import { HttpResponse, http } from "msw";
 import { expect } from "storybook/test";
 import preview from "#storybook/preview";
+import { draftKey } from "@/lib/chat-draft.ts";
 import {
 	accountManager,
 	growthDesk,
@@ -12,6 +13,7 @@ import {
 	appHandlers,
 	chatPath,
 	StoryApp,
+	storyMember,
 	storyMessage,
 	storyProjectChatDetails,
 	storyProjectChatFor,
@@ -90,6 +92,9 @@ const report = {
 };
 
 function feedHandlers(bots = [...storyBots]) {
+	// Both stories open the same feed, which remembers unsent replies across visits.
+	localStorage.removeItem(draftKey(storyMember.id, feedId));
+	localStorage.removeItem(`sugabots-draft-reply:${storyMember.id}:${feedId}`);
 	const details = storyProjectChatDetails(revenue, bots, [report]);
 	const chatUrl = `${import.meta.env.VITE_API_URL}/chats/${feedId}`;
 	const automation = {
