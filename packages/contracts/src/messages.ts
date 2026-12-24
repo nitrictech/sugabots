@@ -12,7 +12,14 @@ import {
 	automationTriggerAuthorSchema,
 	runSchema,
 } from "./automations.ts";
-import { type Bot, botColorSchema, botEyesSchema, botLabel, botShapeSchema } from "./bots.ts";
+import {
+	type Bot,
+	botColorSchema,
+	botEyesSchema,
+	botLabel,
+	botShapeSchema,
+	botVisibilitySchema,
+} from "./bots.ts";
 import { emailSchema } from "./email.ts";
 import { approvalSettingsChangeSchema } from "./errors/approvals.ts";
 import { FILE_WRITING_TOOLS, fileWrittenSchema, MAX_FILE_COPIES } from "./files.ts";
@@ -337,6 +344,8 @@ export const toolCallPartSchema = Schema.Struct({
 					projectName: Schema.NullOr(Schema.String),
 				}),
 			),
+			/** Who can read the proposed instructions. Approving a draft publishes it. */
+			instructionVisibility: Schema.optional(botVisibilitySchema),
 			routineChange: Schema.optional(Schema.Literals(["add", "replace"])),
 			routineTimeZone: Schema.optional(Schema.String),
 			connector: Schema.optional(Schema.Struct({ id: uuidSchema, revision: Schema.Int })),

@@ -28,7 +28,7 @@ import {
 	createTestWorkspace,
 	createWorkspaceFixture,
 } from "../../database/workspace.test-support.ts";
-import { servedOperations } from "../../operations/testing.ts";
+import { createReadyBot, servedOperations } from "../../operations/testing.ts";
 import { authenticators, principals } from "../../proofs/world.test-support.ts";
 import { unimplemented } from "../../testing.ts";
 import { BotStore } from "../../workspaces/bots/bot-store.ts";
@@ -83,7 +83,7 @@ describe.skipIf(!process.env.DATABASE_URL)("model providers, against Postgres", 
 				call(principal, name, input);
 		return {
 			list: operation("modelProviders.list"),
-			createBot: operation("bots.create"),
+			createBot: (input: InputOf<"bots.create">) => createReadyBot(call, principal, input),
 			listBots: operation("bots.list"),
 			completeSetup: operation("workspaceSetup.complete"),
 			listEnabledModels: operation("modelProviders.listEnabledModels"),

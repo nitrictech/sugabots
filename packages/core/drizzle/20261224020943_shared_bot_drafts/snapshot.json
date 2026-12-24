@@ -1,0 +1,39 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "dafaad05-d026-4a95-ae5d-e602093282bf",
+  "prevIds": [
+    "ba997ab3-18ae-440d-9463-7ef3116824df",
+    "6bde6309-c379-4ef9-8c50-3b58284d4c03"
+  ],
+  "footprints": [
+    {
+      "statementType": "alter_check",
+      "statementTarget": [
+        "table",
+        "public",
+        "bot"
+      ],
+      "writes": [
+        "s|ck|public.bot.bot_visibility_check"
+      ],
+      "reads": [
+        "n|tbl|public.bot",
+        "n|sch|public",
+        "n|col|public.bot.visibility",
+        "e|col|public.bot.visibility"
+      ],
+      "sqlHash": "6bb5683c98fd78a6"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"bot\",\"bot_visibility_check\"]",
+      "set": {
+        "value": "\"visibility\" in ('public', 'private', 'personal', 'draft')"
+      }
+    }
+  ]
+}

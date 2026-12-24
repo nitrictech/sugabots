@@ -310,6 +310,8 @@ export function mayInProject(
 				(roleOnBot(actor, project.defaultOf) !== "viewer" || BOT_VIEWER_GRANTS.has(onBot))
 			);
 		}
+		// Work begun on a draft must stay in the creator’s personal project after publication.
+		if (project.defaultOf.visibility === "draft") return false;
 		return (
 			onBot !== undefined &&
 			(RESOURCES_OF_DEFAULT_PROJECTS.has(permission) || reachesBot(actor, project.defaultOf)) &&
@@ -346,8 +348,9 @@ export function reachesBot(actor: Actor, bot: BotFacts): boolean {
 			return "privateMemberId" in bot
 				? bot.privateMemberId === actor.memberId
 				: bot.memberIds.includes(actor.memberId);
+		case "draft":
 		case "personal":
-			return personalBotCreator(bot) === actor.memberId;
+			return bot.createdById === actor.memberId;
 	}
 }
 
@@ -356,7 +359,8 @@ export function managesBot(actor: Actor, bot: BotFacts & { managerId: string | n
 	const role = roleOnBot(actor, bot);
 	if (bot.deleted || !role || !canBeManager(role)) return false;
 	if (bot.visibility === "public") return bot.managerId === actor.memberId;
-	if (bot.visibility === "personal") return bot.createdById === actor.memberId;
+	if (bot.visibility === "personal" || bot.visibility === "draft")
+		return bot.createdById === actor.memberId;
 	return (
 		reachesBot(actor, bot) && (bot.createdById === actor.memberId || administersWorkspace(role))
 	);

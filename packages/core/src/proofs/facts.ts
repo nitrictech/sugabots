@@ -310,7 +310,10 @@ export const findBotRecord = (
 				project,
 				and(
 					eq(project.defaultOfBotId, bot.id),
-					isNull(project.personalMemberId),
+					// A draft's only source is the creator's private work. Its legacy project must stay empty.
+					sql`case when ${bot.visibility} = 'draft'
+            then ${project.personalMemberId} = ${bot.createdById}
+            else ${project.personalMemberId} is null end`,
 					eq(project.workspaceId, bot.workspaceId),
 				),
 			)

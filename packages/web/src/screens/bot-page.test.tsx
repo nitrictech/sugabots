@@ -463,28 +463,47 @@ describe("an admin", () => {
 		within(avatar).getByRole("radio", { name: "rose", checked: true });
 	});
 
-	it("leaves instructions that have not changed unsaved", async () => {
-		mount(page);
-
-		fireEvent.blur(await screen.findByRole("textbox", { name: "Instructions" }));
-
-		expect(client.api.bots.update).not.toHaveBeenCalled();
-	});
-
 	it("counts the instructions against their limit", async () => {
 		mount(page);
 
 		await screen.findByText(/9 of 20,000 characters/);
 	});
 
-	it("saves the instructions once the box is left", async () => {
+	it("publishes the exact text reviewed in Settings, including unsaved edits", async () => {
+		rosterAnswers({ visibility: "draft", description: "Check reports", instructions: "Old draft" });
+		const refresh = mountWithBotUpdates();
+
+		const instructions = "Compare [figures](https://example.com) with each total.";
+		fireEvent.change(await screen.findByRole("textbox", { name: "Instructions" }), {
+			target: { value: instructions },
+		});
+		fireEvent.click(screen.getByRole("button", { name: "Review and publish" }));
+		const review = within(await screen.findByRole("dialog"));
+		refresh({ visibility: "draft", description: "Private notes added in another tab" });
+		await screen.findByDisplayValue("Private notes added in another tab");
+		review.getByText("Check reports");
+		review.getByText(instructions);
+		expect(client.api.bots.update).not.toHaveBeenCalled();
+		fireEvent.click(review.getByRole("button", { name: "Approve and publish" }));
+
+		await waitFor(() =>
+			expect(client.api.bots.update.mock.calls[0]?.[0].payload.changes).toEqual({
+				draftAction: "approveAndPublish",
+				description: "Check reports",
+				instructions,
+			}),
+		);
+	});
+
+	it("only saves the instructions when the Manager approves the update", async () => {
 		mount(page);
 
 		const instructions = await screen.findByRole("textbox", { name: "Instructions" });
 		fireEvent.change(instructions, { target: { value: "Be terse." } });
 		rosterAnswers({ instructions: "Be terse." });
-		expect(client.api.bots.update).not.toHaveBeenCalled();
 		fireEvent.blur(instructions);
+		expect(client.api.bots.update).not.toHaveBeenCalled();
+		fireEvent.click(screen.getByRole("button", { name: "Approve update" }));
 
 		await waitFor(() => {
 			expect(client.api.bots.update).toHaveBeenCalledWith({
@@ -494,7 +513,7 @@ describe("an admin", () => {
 		});
 	});
 
-	it("puts rejected instructions back and says why", async () => {
+	it("keeps rejected edits for retry and says why", async () => {
 		client.api.bots.update.mockReturnValue(
 			Effect.fail(new InternalServerError({ message: userText`Unavailable` })),
 		);
@@ -502,14 +521,9 @@ describe("an admin", () => {
 
 		const instructions = await screen.findByRole("textbox", { name: "Instructions" });
 		fireEvent.change(instructions, { target: { value: "Keep this." } });
-		fireEvent.blur(instructions);
-
+		fireEvent.click(screen.getByRole("button", { name: "Approve update" }));
 		await screen.findByRole("alert");
-		await waitFor(() =>
-			expect(
-				(screen.getByRole("textbox", { name: "Instructions" }) as HTMLTextAreaElement).value,
-			).toBe("Be brief."),
-		);
+		screen.getByDisplayValue("Keep this.");
 	});
 
 	it("chooses a model from those switched on, each with its provider", async () => {

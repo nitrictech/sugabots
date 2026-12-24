@@ -468,6 +468,8 @@ function whoReachesYou(context: TurnContext): string {
 		return `You are a Personal Assistant: only your member talks to you or reads this chat. ${ACTS_FOR_CREATOR}`;
 	}
 	switch (context.bot.visibility) {
+		case "draft":
+			return "You are an unpublished Shared bot. Only your creator can use you. Follow the interview rules for a public bot. Propose instructions and a description suitable for everyone in the workspace. Leave out private details. Approving the proposal publishes both, while the setup chat and files stay private.";
 		case "personal":
 			return `You are a Personal bot. Only your creator can use you, read your chats and change your settings. ${ACTS_FOR_CREATOR}`;
 		case "private":

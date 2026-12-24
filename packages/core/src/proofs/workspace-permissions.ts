@@ -1,4 +1,4 @@
-import type { BotVisibility } from "@sugabots/contracts";
+import type { NewBot } from "@sugabots/contracts";
 import { ActionForbidden } from "@sugabots/contracts/errors/proofs";
 import { Effect } from "effect";
 import {
@@ -36,7 +36,7 @@ export interface CanCreateBots<P, W> extends Proof<"CanCreateBots", [P, W]> {
 	/** The member whose role gives it: a member signed in, or a bot's asker in member bounds. */
 	readonly actor: Actor;
 	/** The visibility the bots P makes with this proof have. */
-	readonly visibility: Exclude<BotVisibility, "private">;
+	readonly visibility: "personal" | "draft";
 }
 
 /** P may make projects in the workspace. */
@@ -65,10 +65,9 @@ export function managesWorkspace(actor: Actor): boolean {
 }
 
 /**
- * Whether `actor`'s role lets them make bots of `visibility`: any role but a
- * viewer's makes all three, and a viewer makes personal ones. `CanCreateBots`.
+ * Legacy Viewers may create Personal bots only. Other roles can also start a Shared bot.
  */
-export function createsBots(actor: Actor, visibility: Exclude<BotVisibility, "private">): boolean {
+export function createsBots(actor: Actor, visibility: NonNullable<NewBot["visibility"]>): boolean {
 	return mayInWorkspace(actor, visibility === "personal" ? "bot.createPersonal" : "bot.create");
 }
 
@@ -120,7 +119,7 @@ export const proveCanManageWorkspace = <P, W>(
 
 export const proveCanCreateBots = <P, W>(
 	inWorkspace: InWorkspace<P, W>,
-	visibility: Exclude<BotVisibility, "private">,
+	visibility: NonNullable<NewBot["visibility"]>,
 ): Effect.Effect<CanCreateBots<P, W>, ActionForbidden> => {
 	const actor = grantedTo(inWorkspace, (actor) => createsBots(actor, visibility));
 	if (!actor) {
@@ -128,7 +127,7 @@ export const proveCanCreateBots = <P, W>(
 	}
 	const proof: CanCreateBots<P, W> = CanCreateBotsProof.prove(
 		[inWorkspace.principal, inWorkspace.workspace],
-		{ inWorkspace, actor, visibility },
+		{ inWorkspace, actor, visibility: visibility === "personal" ? "personal" : "draft" },
 	);
 	return Effect.succeed(proof);
 };

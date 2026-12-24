@@ -1,6 +1,6 @@
-import type { ToolCallPart } from "@sugabots/contracts";
+import { botVisibilitySchema, type ToolCallPart } from "@sugabots/contracts";
 import { eq, inArray } from "drizzle-orm";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import type { Executor } from "../../database/database.ts";
 import { type ToolCallRow, toolCall, user } from "../../database/schema.ts";
 import { approversOf } from "../tools/approvers.ts";
@@ -42,6 +42,7 @@ export function toToolCallPart(
 	decidedByName: string | null = null,
 ): ToolCallPart {
 	const {
+		instructionVisibility,
 		automationRoutineId,
 		routineTimeZone,
 		browserUrl,
@@ -85,6 +86,7 @@ export function toToolCallPart(
 						...(briefBotName && {
 							briefDestination: { botName: briefBotName, projectName: briefProjectName ?? null },
 						}),
+						...(Schema.is(botVisibilitySchema)(instructionVisibility) && { instructionVisibility }),
 						...(automationRoutineId !== undefined && {
 							routineChange: automationRoutineId === null ? "add" : "replace",
 						}),

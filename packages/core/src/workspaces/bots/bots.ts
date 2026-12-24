@@ -24,7 +24,7 @@ import {
 } from "@sugabots/contracts/errors/bots";
 import type { ComputerMadeMeanwhile } from "@sugabots/contracts/errors/computers";
 import type { NotInWorkspace } from "@sugabots/contracts/errors/projects";
-import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
+import { ActionForbidden, ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import type { ModelNotEnabled } from "@sugabots/contracts/errors/providers";
 import { Context, Effect, Layer } from "effect";
 import type { Actor } from "../../authorization/permissions.ts";
@@ -98,6 +98,7 @@ export interface Interface {
 		changes: BotUpdate,
 	) => Effect.Effect<
 		Bot,
+		| ActionForbidden
 		| EmptyBotUpdate
 		| ModelNotEnabled
 		| BotNameTaken
@@ -113,7 +114,7 @@ export interface Interface {
 	 * Replaces the instructions and description of the bot `canManage` is
 	 * about, which is all a bot changes of itself, in its own chats and once
 	 * its asker approves. A Personal Assistant's instructions are Sugabots'.
-	 * Records `bot.changed` for those who reach it.
+	 * Approving a Shared bot draft publishes it and makes the creator its first Manager.
 	 */
 	readonly saveInstructions: <P, B, X>(
 		canManage: CanManageBot<P, B>,
@@ -174,6 +175,27 @@ export const make = Effect.gen(function* () {
 			bot ? Effect.succeed(bot) : Effect.fail(new ResourceHidden({ resource: "bot" })),
 		);
 
+	/** Settings and approved chat proposals publish a draft under the same workspace lock. */
+	const saveSettings = <P, B>(
+		{ workspace, facts, actor }: CanManageBot<P, B>,
+		changes: Omit<BotUpdate, "draftAction">,
+		publish: boolean,
+	) =>
+		Effect.gen(function* () {
+			const saved = yield* store.update(
+				workspace,
+				facts.id,
+				changes,
+				publish ? actor.memberId : undefined,
+			);
+			yield* outbox.publish([
+				publish || changes.usesComputer !== undefined
+					? reachChanged(workspace, { kind: "bot", botId: saved.id })
+					: botChanged(workspace, saved.id),
+			]);
+			return saved;
+		});
+
 	return Service.of({
 		list: (canRead) =>
 			operation(
@@ -195,7 +217,8 @@ export const make = Effect.gen(function* () {
 				"create",
 				Effect.gen(function* () {
 					const workspaceId = canCreate.inWorkspace.workspace.value;
-					yield* modelProviders.requireEnabled(workspaceId, bot.model, canCreate.actor.memberId);
+					if (bot.model !== null)
+						yield* modelProviders.requireEnabled(workspaceId, bot.model, canCreate.actor.memberId);
 					const made = yield* store.create(workspaceId, {
 						createdById: canCreate.actor.memberId,
 						bot: { ...bot, visibility: canCreate.visibility },
@@ -204,12 +227,23 @@ export const make = Effect.gen(function* () {
 				}),
 			),
 
-		update: (authority, changes) =>
+		update: (authority, { draftAction, ...changes }) =>
 			operation(
 				"update",
 				Effect.gen(function* () {
 					yield* Transaction;
 					const { workspace, facts, actor } = authority.manage;
+					// Publication in another tab must not turn a pending private save into a live update.
+					if ((facts.visibility === "draft") !== (draftAction !== undefined)) {
+						return yield* new ActionForbidden({ proof: "CanChangeBotSettings" });
+					}
+					const publishing = draftAction === "approveAndPublish";
+					if (
+						publishing &&
+						(changes.instructions === undefined || changes.description === undefined)
+					) {
+						return yield* new ActionForbidden({ proof: "CanChangeBotSettings" });
+					}
 					if (!Object.values(changes).some((value) => value !== undefined))
 						return yield* new EmptyBotUpdate();
 					if (facts.assistantOf !== null) yield* refuseAssistantsFixedFields(changes);
@@ -217,12 +251,7 @@ export const make = Effect.gen(function* () {
 					if (changes.model != null) {
 						yield* modelProviders.requireEnabled(workspace, changes.model, actor.memberId);
 					}
-					const updated = yield* store.update(workspace, facts.id, changes);
-					yield* outbox.publish([
-						changes.usesComputer === undefined
-							? botChanged(workspace, updated.id)
-							: reachChanged(workspace, { kind: "bot", botId: updated.id }),
-					]);
+					const updated = yield* saveSettings(authority.manage, changes, publishing);
 					return yield* shown(updated.id, actor);
 				}),
 			),
@@ -286,25 +315,24 @@ export const make = Effect.gen(function* () {
 			operation(
 				"saveInstructions",
 				Effect.gen(function* () {
-					const { workspace, facts, actor } = canManage;
+					const { facts, actor } = canManage;
 					if (facts.assistantOf !== null) return yield* new AssistantInstructionsManaged();
 					yield* Transaction;
 					yield* holdTurnOf(approved.principal.value);
-					const saved = yield* store
-						.update(workspace, facts.id, {
-							instructions: approved.input.instructions,
-							description: approved.input.description,
-						})
-						.pipe(
-							// Only changes to the name or handle can cause a conflict.
-							Effect.catchTags({
-								BotNameTaken: Effect.die,
-								BotHandleReserved: Effect.die,
-								SystemBotImmutable: Effect.die,
-							}),
-						);
+					const { instructions, description } = approved.input;
+					const saved = yield* saveSettings(
+						canManage,
+						{ instructions, description },
+						facts.visibility === "draft",
+					).pipe(
+						// Only changes to the name or handle can cause a conflict.
+						Effect.catchTags({
+							BotNameTaken: Effect.die,
+							BotHandleReserved: Effect.die,
+							SystemBotImmutable: Effect.die,
+						}),
+					);
 					yield* recordApprovedInstructions(approved, saved.accessRevision);
-					yield* outbox.publish([botChanged(workspace, saved.id)]);
 					return yield* shown(saved.id, actor);
 				}),
 			),

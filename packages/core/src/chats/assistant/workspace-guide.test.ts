@@ -1,4 +1,3 @@
-import type { NewBot } from "@sugabots/contracts";
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
@@ -9,7 +8,7 @@ import {
 import { membership } from "../../database/schema.ts";
 import { closeDatabase, onDatabase, runOnPostgres } from "../../database/testing.ts";
 import { createWorkspaceFixture } from "../../database/workspace.test-support.ts";
-import { type CallOperation, servedOperations } from "../../operations/testing.ts";
+import { type CallOperation, createReadyBot, servedOperations } from "../../operations/testing.ts";
 import { authenticators, principals } from "../../proofs/world.test-support.ts";
 import { defaultProjectOf } from "../../workspaces/projects/project-reads.ts";
 
@@ -54,32 +53,25 @@ describe.skipIf(!process.env.DATABASE_URL)("a personal bot's workspace guide", (
 		await seedModelProvider(workspaceId, { models: [{ modelId: "test-model" }] });
 	});
 
-	/** The bots operations these cases make bots with, called for `memberId` signed in. */
-	const botsAs = (memberId: string) => ({
-		create: async ({ workspace, bot }: { workspace: string; bot: NewBot }) =>
-			callOperation(await signedIn.member(memberId), "bots.create", { workspace, ...bot }),
-	});
-
-	/** A personal bot of Sam's, which has the workspace guide as every personal bot does. */
-	const samsPersonalBot = async () =>
-		botsAs(samId).create({
+	const aBot = async (
+		creatorId: string,
+		name: string,
+		visibility: "public" | "personal" = "public",
+	) =>
+		createReadyBot(callOperation, await signedIn.member(creatorId), {
 			workspace: workspaceId,
-			bot: { name: `Guide ${crypto.randomUUID()}`, model: "test-model", visibility: "personal" },
+			name,
+			model: "test-model",
+			visibility,
 		});
 
 	/** The guide a personal bot of Sam's reads in a chat of its own, for Sam. */
 	const guideForSam = async () => {
-		const assistant = await samsPersonalBot();
+		const assistant = await aBot(samId, "Guide", "personal");
 		const own = await runOnPostgres(defaultProjectOf(assistant.id));
 		const chat = await seedProjectChat(workspaceId, own, samId);
 		return callOperation(await signedIn.botFor(samId, assistant.id, chat), "workspaces.guide", {});
 	};
-
-	const aBot = (creatorId: string, name: string, visibility: "public" | "personal" = "public") =>
-		botsAs(creatorId).create({
-			workspace: workspaceId,
-			bot: { name, model: "test-model", visibility },
-		});
 
 	it("shows the member the bots they reach, and nothing of others' personal ones", async () => {
 		await aBot(adaId, "Writer");

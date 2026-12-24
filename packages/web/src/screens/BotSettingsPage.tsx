@@ -22,6 +22,7 @@ import {
 	useUpdateBot,
 } from "@/lib/bots.ts";
 import { characterCount } from "@/lib/character-count.ts";
+import { useProjectChats } from "@/lib/chats.ts";
 import { useComputerAccess } from "@/lib/computer-providers.ts";
 import { usableToolCount, useConnectors } from "@/lib/connectors.ts";
 import { failureMessage } from "@/lib/failure.ts";
@@ -44,6 +45,7 @@ import {
 	AvatarStep,
 	type Part,
 	scrollIntoViewWhenShown,
+	useSetupChat,
 } from "@/shell/NewBot.tsx";
 import { Page } from "@/shell/Page.tsx";
 import { DeleteDialog } from "@/ui/patterns/delete-dialog.tsx";
@@ -75,15 +77,15 @@ import {
 	DropdownMenuTrigger,
 } from "@/ui/primitives/dropdown-menu.tsx";
 import { FieldError } from "@/ui/primitives/field.tsx";
-import { Stack } from "@/ui/primitives/layout.tsx";
+import { Row, Stack } from "@/ui/primitives/layout.tsx";
 import { RowValue } from "@/ui/primitives/list-row.tsx";
 import { PageAddButton } from "@/ui/primitives/page-actions.tsx";
 import { Switch } from "@/ui/primitives/switch.tsx";
 import { Textarea } from "@/ui/primitives/textarea.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/primitives/tooltip.tsx";
 import { Text } from "@/ui/primitives/typography.tsx";
-import { useCommittedDraft } from "@/ui/primitives/use-committed-draft.ts";
 import { BotAutomations } from "./AutomationEditing.tsx";
+import { InstructionReview } from "./InstructionReview.tsx";
 import { AddMembersMenu, MemberRows } from "./MemberList.tsx";
 
 /*
@@ -93,12 +95,12 @@ import { AddMembersMenu, MemberRows } from "./MemberList.tsx";
  * reach, and what it does unprompted.
  *
  * What can be changed comes from the bot's resolved permissions, and a control
- * nobody may use is not drawn. Each field saves on its own, as you leave it.
+ * nobody may use is not drawn. Instruction changes require an explicit save.
  */
 export function BotSettingsPage({ bot }: { bot: Bot }) {
 	return (
 		<Page title="Settings" place={{ kind: "owner", owner: { bot } }}>
-			<BotSettings bot={bot} />
+			<BotSettings key={bot.visibility} bot={bot} />
 		</Page>
 	);
 }
@@ -106,11 +108,19 @@ export function BotSettingsPage({ bot }: { bot: Bot }) {
 /** The bot's settings, beneath the page's header. */
 function BotSettings({ bot }: { bot: Bot }) {
 	const update = useUpdateBot(bot.id);
-	const save: Save = update.mutateAsync;
+	const save: Save = (change) =>
+		update.mutateAsync(bot.visibility === "draft" ? { draftAction: "save", ...change } : change);
 	const savePending = update.isPending;
 	const may = bot.permissions;
-	// A Personal Assistant's instructions are ours, and it is always personal.
 	const assistant = bot.assistant;
+	const setup = useSetupChat();
+	const needsSetup =
+		may.update &&
+		!assistant &&
+		bot.model &&
+		bot.instructions === undefined &&
+		(bot.visibility === "draft" || bot.visibility === "personal");
+	const chats = useProjectChats(needsSetup ? (bot.defaultProjectId ?? undefined) : undefined);
 	const workspaceName = useWorkspace().workspace?.name ?? "the workspace";
 
 	return (
@@ -151,6 +161,21 @@ function BotSettings({ bot }: { bot: Bot }) {
 						void save({ model }).catch(() => {});
 					}}
 				/>
+				{needsSetup && chats.data?.chats.length === 0 && (
+					<SettingsRow
+						label="Setup chat"
+						sub="Describe a task and review the instructions your bot suggests."
+						trailing={
+							<Button
+								variant="outline"
+								disabled={savePending || setup.pending}
+								onClick={() => void setup.start(bot)}
+							>
+								Start setup chat
+							</Button>
+						}
+					/>
+				)}
 				{!assistant && <AddedByRow bot={bot} />}
 			</SettingsGroup>
 			{bot.visibility === "public" && may.update && <BotManagers bot={bot} />}
@@ -359,7 +384,7 @@ function AddedByRow({ bot }: { bot: Bot }) {
 	);
 }
 
-/** How the bot should work, written straight into on its card and saved when you leave the box. */
+/** A Shared draft can be published here even if the creator skips writing instructions. */
 function Instructions({
 	bot,
 	editable,
@@ -371,18 +396,54 @@ function Instructions({
 	save: Save;
 	savePending: boolean;
 }) {
-	const { draft, fieldProps } = useCommittedDraft(
-		bot.instructions ?? "",
-		(instructions) => save({ instructions }),
-		{
-			allowEmpty: true,
-			pending: savePending,
-		},
-	);
+	const [edit, setEdit] = useState<string>();
+	const [review, setReview] = useState<{ description: string | null; instructions: string }>();
+	const instructions = bot.instructions ?? "";
+	const draft = edit ?? instructions;
+	const unpublished = bot.visibility === "draft";
+	// A save in another tab must not replace the text between review and consent.
+	const proposal = review ?? { description: bot.description ?? null, instructions: draft };
+	async function commit(change: BotUpdate) {
+		try {
+			await save(change);
+			setEdit(undefined);
+		} catch {
+			// The page shows the error. Keep the edit available to retry.
+		} finally {
+			setReview(undefined);
+		}
+	}
 
 	return (
 		<SettingsGroup
 			label="Instructions"
+			action={
+				editable &&
+				unpublished && (
+					<Dialog open={!!review} onOpenChange={(open) => setReview(open ? proposal : undefined)}>
+						<DialogTrigger render={<Button size="sm" disabled={savePending} />}>
+							Review and publish
+						</DialogTrigger>
+						<DialogForm
+							width="wide"
+							onSubmit={(event) => {
+								event.preventDefault();
+								void commit({ draftAction: "approveAndPublish", ...proposal });
+							}}
+						>
+							<DialogFormHeader title={`Publish ${bot.name}?`} />
+							<DialogFormBody>
+								<InstructionReview visibility={bot.visibility} {...proposal} />
+							</DialogFormBody>
+							<DialogFormFooter
+								action="Approve and publish"
+								actionDisabled={savePending}
+								cancelDisabled={savePending}
+							/>
+						</DialogForm>
+					</Dialog>
+				)
+			}
 			description={
 				bot.visibility === "public"
 					? `Everyone who uses ${bot.name} can read these instructions. Leave out private details.`
@@ -397,12 +458,26 @@ function Instructions({
 			<div className="m-1 flex min-h-72">
 				<Textarea
 					aria-label="Instructions"
-					{...fieldProps}
-					readOnly={!editable}
+					value={draft}
+					onChange={(event) => setEdit(event.target.value)}
+					onKeyDown={(event) => {
+						if (event.key === "Escape") setEdit(undefined);
+					}}
+					readOnly={!editable || savePending}
 					maxLength={INSTRUCTIONS_MAX_LENGTH}
 					placeholder="No instructions yet."
 				/>
 			</div>
+			{editable && edit !== undefined && (draft !== instructions || savePending) && (
+				<Row gap={2} justify="end" className="m-2">
+					<Button variant="secondary" disabled={savePending} onClick={() => setEdit(undefined)}>
+						Cancel
+					</Button>
+					<Button disabled={savePending} onClick={() => void commit({ instructions: draft })}>
+						{unpublished ? "Save draft" : "Approve update"}
+					</Button>
+				</Row>
+			)}
 		</SettingsGroup>
 	);
 }
@@ -684,6 +759,10 @@ function BotType({ bot }: { bot: Bot }) {
 			description: "Everyone in the workspace can use this bot and read its instructions.",
 		},
 		personal: { name: "Personal", description: "Only you can use this bot." },
+		draft: {
+			name: "Unpublished Shared bot",
+			description: "Only you can use this bot until you approve and publish it.",
+		},
 		private: {
 			name: "Restricted",
 			description: "Only existing members can use this bot directly. Its audience is fixed.",

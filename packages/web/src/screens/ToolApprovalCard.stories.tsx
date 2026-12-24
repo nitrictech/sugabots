@@ -119,6 +119,35 @@ export const WaitingOnYou = meta.story({
 	},
 });
 
+/** See exactly what will be published, including any Markdown that could hide private details. */
+export const PublishSharedBot = meta.story({
+	args: {
+		call: asking({
+			tool: "save_instructions",
+			input: {
+				description: "Plans team travel.",
+				instructions:
+					"Ask for a budget and departure city.\nCompare [train options](https://example.com/trains) with flights.",
+			},
+			approval: {
+				id: "publish",
+				status: "pending",
+				approvers: "chat",
+				decidedByName: null,
+				decidedAt: null,
+				instructionVisibility: "draft",
+			},
+		}),
+	},
+	play: async ({ canvas, userEvent }) => {
+		await expect(canvas.queryByRole("button", { name: /^Allow/ })).toBeNull();
+		await userEvent.click(canvas.getByRole("button", { name: "Review" }));
+		await waitFor(() => expect(screen.getByText(/Everyone in the workspace/)).toBeVisible());
+		await expect(screen.getByText(/https:\/\/example.com\/trains/)).toBeVisible();
+		await expect(screen.getByRole("button", { name: "Approve and publish" })).toBeEnabled();
+	},
+});
+
 /** A direct chat needs separate consent to read activity, even for a bot that can search. */
 export const PersonalActivity = meta.story({
 	args: {

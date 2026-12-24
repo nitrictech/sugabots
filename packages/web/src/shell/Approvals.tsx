@@ -172,9 +172,15 @@ function WaitingCard({ request }: { request: ApprovalRequest }) {
 					connectorUrl={connector?.url}
 					connectorChanged={connector?.changed}
 				/>
-				<FoldedRequest input={call.input} />
+				{!call.approval?.instructionVisibility && <FoldedRequest input={call.input} />}
 				<Row wrap justify="between" gap={3} className="mt-3 max-md:flex-col max-md:items-stretch">
-					<PendingApprovalAnswer request={request} actionLabel={action} review={review} />
+					{call.approval?.instructionVisibility ? (
+						<Link {...approvalLink(request)} className={buttonVariants()}>
+							Review instructions
+						</Link>
+					) : (
+						<PendingApprovalAnswer request={request} actionLabel={action} review={review} />
+					)}
 					<RequestChatLink
 						request={request}
 						project={project}

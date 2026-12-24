@@ -3,6 +3,7 @@ import {
 	seedAutomation,
 	seedBot,
 	seedMember,
+	seedModelProvider,
 	seedProject,
 	seedRun,
 } from "@sugabots/core/authentication/seed.test-support";
@@ -133,6 +134,55 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				instructions: "You triage support tickets.",
 				description: "Sorts support tickets by urgency.",
 			};
+
+			async function proposedPublication() {
+				const member = chatsAs(adminId);
+				const creator = await member.principal();
+				await seedModelProvider(workspaceId, { models: [{ modelId: "m" }] });
+				const draft = await loop.call(creator, "bots.create", {
+					workspace: workspaceId,
+					name: "Support",
+					model: "m",
+					visibility: "public",
+				});
+				const chat = await member.startInterview(draft.id);
+				if (!chat) throw new Error("Missing interview");
+				const ran = await loop.runTurn(chat.id, calling(SAVE_INSTRUCTIONS_TOOL, written));
+				const [request] = (await member.approvals(workspaceId)).waiting;
+				if (!request) throw new Error("Missing instruction request");
+				expect(request.call).toMatchObject({
+					input: written,
+					approval: { instructionVisibility: "draft" },
+				});
+				const allow = { toolCallId: request.call.id, decision: "allow_once" as const };
+				return { member, creator, draft, chat, ran, allow };
+			}
+
+			it("requires an explicit publication decision in the creator's private setup chat", async () => {
+				const { member, creator, draft, chat, ran, allow } = await proposedPublication();
+				await expect(member.decide(allow)).rejects.toBeInstanceOf(ActionForbidden);
+				await member.decide({ ...allow, approveAndPublish: true });
+				expect(await resumeAt(ran, 1)).toEqual({ _tag: "Finished" });
+				const bots = await loop.call(creator, "bots.list", { workspace: workspaceId });
+				expect(bots.find((bot) => bot.id === draft.id)).toMatchObject({
+					...written,
+					visibility: "public",
+					defaultProjectId: chat.projectId,
+				});
+			});
+
+			it("withdraws a proposal if the creator publishes from Settings first", async () => {
+				const { member, creator, draft, allow } = await proposedPublication();
+				await loop.call(creator, "bots.update", {
+					botId: draft.id,
+					changes: { draftAction: "approveAndPublish", description: null, instructions: "" },
+				});
+				await expect(member.decide({ ...allow, approveAndPublish: true })).rejects.toMatchObject({
+					_tag: "ToolApprovalConflict",
+					reason: "projectAccessChanged",
+				});
+				expect((await member.approvals(workspaceId)).waiting).toEqual([]);
+			});
 
 			it("finishes the reply after saving instructions based on an approved project read", async () => {
 				const member = chatsAs(adminId);

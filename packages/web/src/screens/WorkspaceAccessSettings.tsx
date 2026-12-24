@@ -121,9 +121,12 @@ export function projectLabel(project: ProjectAccess) {
 }
 
 function botLabel(bot: BotAccess) {
-	const kind = { public: "Shared bot", private: "Restricted bot", personal: "Personal bot" }[
-		bot.visibility
-	];
+	const kind = {
+		public: "Shared bot",
+		draft: "Unpublished Shared bot",
+		private: "Restricted bot",
+		personal: "Personal bot",
+	}[bot.visibility];
 	const label = `${kind} @${bot.handle}`;
 	if (bot.createdBy) return `${label} by ${bot.createdBy.name} (${bot.createdBy.email})`;
 	// Personal handles are unique only for one creator, whose name disappears on departure.
@@ -353,7 +356,9 @@ function BotDetails({ workspaceId, bot }: { workspaceId: string; bot: BotAccess 
 				/>
 				<SettingsRow label="Disabled tools" sub={String(bot.disabledToolCount)} />
 			</SettingsGroup>
-			{bot.visibility !== "personal" ? (
+			{bot.visibility === "draft" ? (
+				<Alert>Only the creator can use or publish this draft.</Alert>
+			) : bot.visibility === "public" || bot.visibility === "private" ? (
 				<BotMembers workspaceId={workspaceId} bot={bot} />
 			) : bot.createdBy && bot.createdBy.id === user?.id ? (
 				<Alert>Manage your Personal bot in its own settings.</Alert>
@@ -369,7 +374,7 @@ function BotMembers({
 	bot,
 }: {
 	workspaceId: string;
-	bot: Exclude<BotAccess, { visibility: "personal" }>;
+	bot: Extract<BotAccess, { visibility: "public" | "private" }>;
 }) {
 	const { user } = useSession();
 	const { data: memberships, error } = useMemberships(workspaceId);

@@ -82,6 +82,7 @@ export function asMember(call: CallOperation, memberId: string) {
 			toolCallId: string;
 			approvalId?: string;
 			decision: ToolApprovalDecision["decision"];
+			approveAndPublish?: true;
 		}) =>
 			as("approvals.decide", {
 				...input,

@@ -17,7 +17,10 @@ let created: Record<string, unknown>[] = [];
 const createBot = http.post(`${API}/workspaces/:workspace/bots`, async ({ request }) => {
 	const body = (await request.json()) as Record<string, unknown>;
 	created.push(body);
-	return HttpResponse.json({ ...growthDesk, ...body }, { status: 201 });
+	return HttpResponse.json(
+		{ ...growthDesk, ...body, visibility: body.visibility === "public" ? "draft" : "personal" },
+		{ status: 201 },
+	);
 });
 /** The roster, which creating a bot fetches again. */
 const listBots = http.get(`${API}/workspaces/:workspace/bots`, () =>
@@ -93,7 +96,7 @@ const meta = preview.meta({
 	tags: ["ai-generated"],
 	args: {
 		onCreated: fn(async () => {}),
-		visibilities: ["public", "personal"],
+		visibilities: ["personal", "public"],
 	},
 	render: (args) => (
 		<Preview models>
@@ -111,7 +114,7 @@ const meta = preview.meta({
 export const InAProject = meta.story({
 	play: async ({ userEvent }) => {
 		const dialog = await screen.findByRole("dialog", { name: "New bot" });
-		await expect(within(dialog).getByRole("button", { name: "Create" })).toBeDisabled();
+		await expect(within(dialog).getByRole("button", { name: "Start setup chat" })).toBeDisabled();
 		const choices = within(within(dialog).getByRole("radiogroup", { name: "Avatars" }));
 		const avatars = choices.getAllByRole("radio");
 		await expect(avatars).toHaveLength(7);
@@ -121,11 +124,11 @@ export const InAProject = meta.story({
 		await expect(avatars[1]).toBeChecked();
 		await userEvent.type(within(dialog).getByRole("textbox", { name: "Name" }), "Support Desk");
 		await expect(within(dialog).getByRole("radio", { name: /^Claude Sonnet/ })).toBeChecked();
-		await expect(within(dialog).getByRole("button", { name: "Create" })).toBeEnabled();
+		await expect(within(dialog).getByRole("button", { name: "Start setup chat" })).toBeEnabled();
 	},
 });
 
-/** Before any model is connected, it says where to connect one, and cannot make the bot yet. */
+/** The creator can name their bot now and choose a model later. */
 export const NoModelYet = meta.story({
 	render: (args) => (
 		<Preview models={false}>
@@ -138,7 +141,9 @@ export const NoModelYet = meta.story({
 		const dialog = await screen.findByRole("dialog", { name: "New bot" });
 		await userEvent.type(within(dialog).getByLabelText("Name"), "Support Desk");
 		await expect(within(dialog).getByText(/No models are turned on yet/)).toBeInTheDocument();
-		await expect(within(dialog).getByRole("button", { name: "Create" })).toBeDisabled();
+		await expect(
+			within(dialog).getByRole("button", { name: "Create without a model" }),
+		).toBeEnabled();
 	},
 });
 
@@ -160,7 +165,7 @@ export const MadeAsShown = meta.story({
 		await userEvent.click(within(dialog).getByRole("tab", { name: "Eyes" }));
 		await userEvent.click(within(dialog).getByRole("radio", { name: "wink" }));
 		await userEvent.click(within(dialog).getByRole("button", { name: "Back" }));
-		await userEvent.click(within(dialog).getByRole("button", { name: "Create" }));
+		await userEvent.click(within(dialog).getByRole("button", { name: "Start setup chat" }));
 		await waitFor(() => expect(args.onCreated).toHaveBeenCalled());
 		await expect(created).toEqual([
 			expect.objectContaining({
@@ -189,10 +194,12 @@ export const SharedBot = meta.story({
 		await expect(within(choice).getByRole("radio", { name: /^Personal/ })).toBeChecked();
 		await userEvent.click(within(choice).getByRole("radio", { name: /^Shared/ }));
 		await expect(
-			within(dialog).getByText(/Everyone in the workspace can use it and read its instructions/),
+			within(dialog).getByText(
+				/Once you publish, everyone in the workspace can use it and read its instructions/,
+			),
 		).toBeInTheDocument();
 		await userEvent.type(within(dialog).getByRole("textbox", { name: "Name" }), "Payroll");
-		await userEvent.click(within(dialog).getByRole("button", { name: "Create" }));
+		await userEvent.click(within(dialog).getByRole("button", { name: "Start setup chat" }));
 		await waitFor(() => expect(args.onCreated).toHaveBeenCalled());
 		await expect(created).toEqual([expect.objectContaining({ visibility: "public" })]);
 	},
@@ -214,7 +221,7 @@ export const ByAViewer = meta.story({
 		await expect(within(choice).getAllByRole("radio")).toHaveLength(1);
 		await expect(within(choice).getByRole("radio", { name: /Personal/ })).toBeChecked();
 		await userEvent.type(within(dialog).getByRole("textbox", { name: "Name" }), "Notes");
-		await userEvent.click(within(dialog).getByRole("button", { name: "Create" }));
+		await userEvent.click(within(dialog).getByRole("button", { name: "Start setup chat" }));
 		await waitFor(() => expect(args.onCreated).toHaveBeenCalled());
 		await expect(created).toEqual([expect.objectContaining({ visibility: "personal" })]);
 	},

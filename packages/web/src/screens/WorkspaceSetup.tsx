@@ -53,9 +53,10 @@ import {
 } from "@/lib/workspace-setup.ts";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { LoadFailure } from "@/shell/LoadFailure.tsx";
-import { type Avatar, AvatarStep, type Part } from "@/shell/NewBot.tsx";
+import { type Avatar, AvatarStep, BOT_VISIBILITY_OPTIONS, type Part } from "@/shell/NewBot.tsx";
 import { PageTitle } from "@/shell/PageTitle.tsx";
 import { Splash } from "@/shell/Splash.tsx";
+import { ChoiceCards } from "@/ui/patterns/choice-cards.tsx";
 import { DeleteDialog } from "@/ui/patterns/delete-dialog.tsx";
 import { FilterField } from "@/ui/patterns/filter-field.tsx";
 import { SettingsGroup, SettingsRow } from "@/ui/patterns/settings-page.tsx";
@@ -79,8 +80,7 @@ import { ProviderSignInRow } from "./ProviderSignIn.tsx";
 /*
  * Setting up a workspace: name it, connect a model, make the first bot, invite
  * members, then meet the bot. Signing in comes before, on the sign-in page, which
- * is the welcome. The first bot is a Shared bot of its own, beside the
- * member's Personal Assistant, which the workspace already made.
+ * is the welcome. The creator chooses who will be able to use the first bot.
  */
 
 type Step = "workspace" | "model" | "bot" | "invite" | "ready";
@@ -126,12 +126,12 @@ function WorkspaceSetupSteps({ session, workspace, onAddress, onCancel }: Worksp
 	const models = useModels(Boolean(workspace));
 	const { bots, isPending: botsPending, error: botsError, refetch } = useBots();
 	const [chosen, setChosen] = useState<Step>();
-	// The Personal Assistant the workspace made for its maker, which the model step sets up,
-	// and the first Shared bot they create during setup.
+	// A legacy assistant can supply the model, but it isn’t the bot being set up.
 	const [assistant] = ownAssistants(bots);
 	const firstBot = bots?.find(
 		(bot) =>
-			bot.visibility !== "personal" &&
+			!bot.assistant &&
+			!bot.deleted &&
 			bot.createdBy !== null &&
 			bot.createdBy.id === session.user?.id,
 	);
@@ -593,8 +593,7 @@ function ChooseModelStep({
 }
 
 /**
- * Making the workspace's first Shared bot on the model chosen for
- * the Personal Assistant. Coming back to it once made goes on with that one.
+ * The first bot starts in a private setup chat. Resume the same bot on reload.
  */
 function BotStep({
 	model,
@@ -606,6 +605,7 @@ function BotStep({
 	onCreated: () => void;
 }) {
 	const create = useCreateBot();
+	const [visibility, setVisibility] = useState<"personal" | "public">("personal");
 	const [avatar, setAvatar] = useState<Avatar>({
 		color: made?.color ?? "green",
 		shape: made?.shape ?? "circle",
@@ -627,7 +627,7 @@ function BotStep({
 				name: trimmed,
 				model,
 				...avatar,
-				visibility: "public",
+				visibility,
 			});
 		} catch {
 			return;
@@ -638,11 +638,13 @@ function BotStep({
 	return (
 		<form onSubmit={submit} className="flex flex-col gap-4 md:gap-5">
 			<AuthHeading title="Make your first bot" />
-			{(!made || made.visibility === "public") && (
-				<Text>
-					Everyone in the workspace can read this Shared bot’s instructions. A personal subscription
-					only works in your direct chats.
-				</Text>
+			{!made && (
+				<ChoiceCards
+					label="Who will use this bot?"
+					value={visibility}
+					onChange={setVisibility}
+					options={BOT_VISIBILITY_OPTIONS}
+				/>
 			)}
 			<Row justify="center">
 				<BotAvatar color={avatar.color} eyes={avatar.eyes} shape={avatar.shape} size={96} />
@@ -879,10 +881,10 @@ function ReadyStep({ workspace, bot }: { workspace: { id: string; slug: string }
 					<Stack gap={1} className="min-w-0">
 						<Text weight="medium">Hi, I'm {bot.name}.</Text>
 						<Text as="p" size="sm">
-							I've only just been set up.
+							Only you can read our setup chat.
 						</Text>
 						<Text as="p" size="sm" className="text-balance">
-							Help me work out what I'm for?
+							Tell me about a task you often work on. I'll suggest instructions for you to review.
 						</Text>
 					</Stack>
 				</Row>

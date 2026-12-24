@@ -94,7 +94,9 @@ function BotRow({
 								parts={[
 									bot.visibility === "personal"
 										? "Personal"
-										: bot.visibility === "private" && "Private",
+										: bot.visibility === "draft"
+											? "Unpublished"
+											: bot.visibility === "private" && "Restricted",
 									bot.description,
 								]}
 							/>
