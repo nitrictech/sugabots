@@ -2,6 +2,7 @@ import { Check, X } from "@nitric/suga-icons";
 import {
 	BOT_NAME_MAX_LENGTH,
 	type Bot,
+	type BuiltInProviderId,
 	builtInSignInService,
 	effectiveCapabilities,
 	type ModelProvider,
@@ -14,6 +15,7 @@ import {
 	WORKSPACE_NAME_MAX_LENGTH,
 	type Workspace,
 } from "@sugabots/contracts";
+import { isApiFailure } from "@sugabots/sdk";
 import { Navigate, useBlocker, useNavigate } from "@tanstack/react-router";
 import { cn } from "cn";
 import { Schema } from "effect";
@@ -59,7 +61,7 @@ import { Splash } from "@/shell/Splash.tsx";
 import { DeleteDialog } from "@/ui/patterns/delete-dialog.tsx";
 import { FilterField } from "@/ui/patterns/filter-field.tsx";
 import { SettingsGroup, SettingsRow } from "@/ui/patterns/settings-page.tsx";
-import { Alert } from "@/ui/primitives/alert.tsx";
+import { Alert, AlertDescription } from "@/ui/primitives/alert.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
 import { Dialog } from "@/ui/primitives/dialog.tsx";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/ui/primitives/field.tsx";
@@ -360,9 +362,12 @@ function WorkspaceStep({
 /** Connecting a provider, then choosing which of its models the first bot runs on. */
 function ModelStep({ bot, onContinue }: { bot?: Bot; onContinue: () => void }) {
 	const providers = useModelProviders();
+	const listing = useListFirstProviderModels();
 	// Read from the workspace's providers rather than kept, so a sign-in finished
 	// while choosing a model brings its models in.
 	const [connectedId, setConnectedId] = useState<string>();
+	/** Whether the dialog is open: `true` on the whole list, or on the built-in provider being edited. */
+	const [adding, setAdding] = useState<true | BuiltInProviderId>();
 	if (providers.isPending) {
 		return (
 			<Text as="p" role="status" align="center" tone="muted">
@@ -381,15 +386,43 @@ function ModelStep({ bot, onContinue }: { bot?: Bot; onContinue: () => void }) {
 		);
 	}
 	const connected = providers.data.find((provider) => provider.id === connectedId);
-	return connected ? (
-		<ChooseModelStep
-			provider={connected}
-			bot={bot}
-			onChosen={onContinue}
-			onOtherProvider={() => setConnectedId(undefined)}
-		/>
-	) : (
-		<ConnectProviderStep providers={providers.data} onConnected={setConnectedId} />
+	return (
+		<>
+			{connected ? (
+				<ChooseModelStep
+					provider={connected}
+					bot={bot}
+					listing={listing}
+					onChosen={onContinue}
+					onEditProvider={setAdding}
+					onOtherProvider={() => {
+						listing.reset();
+						setConnectedId(undefined);
+					}}
+				/>
+			) : (
+				<ConnectProviderStep
+					providers={providers.data}
+					onConnected={setConnectedId}
+					onAddProvider={() => setAdding(true)}
+				/>
+			)}
+			<Dialog open={adding !== undefined} onOpenChange={(open) => !open && setAdding(undefined)}>
+				{adding !== undefined && (
+					<AddProviderDialog
+						providers={providers.data}
+						startWith={adding === true ? undefined : adding}
+						done={() => setAdding(undefined)}
+						onAdded={async (provider) => {
+							// Choosing a model shows why the list couldn't be fetched, if there is nothing to choose.
+							await listing.mutateAsync(provider).catch(() => {});
+							setConnectedId(provider.id);
+							setAdding(undefined);
+						}}
+					/>
+				)}
+			</Dialog>
+		</>
 	);
 }
 
@@ -401,13 +434,13 @@ function ModelStep({ bot, onContinue }: { bot?: Bot; onContinue: () => void }) {
 function ConnectProviderStep({
 	providers,
 	onConnected,
+	onAddProvider,
 }: {
 	providers: readonly ModelProvider[];
 	onConnected: (providerId: string) => void;
+	onAddProvider: () => void;
 }) {
-	const listModels = useListFirstProviderModels();
 	const { update } = useProviderActions();
-	const [adding, setAdding] = useState(false);
 	const ready = providers.filter(providerIsReady);
 
 	/** Continues with one already connected, switching it back on if it was switched off. */
@@ -447,23 +480,11 @@ function ConnectProviderStep({
 				size="lg"
 				onClick={() => {
 					update.reset();
-					setAdding(true);
+					onAddProvider();
 				}}
 			>
 				Choose a provider
 			</Button>
-			<Dialog open={adding} onOpenChange={setAdding}>
-				{adding && (
-					<AddProviderDialog
-						providers={providers}
-						done={() => setAdding(false)}
-						onAdded={async (provider) => {
-							await listModels(provider.id);
-							onConnected(provider.id);
-						}}
-					/>
-				)}
-			</Dialog>
 		</>
 	);
 }
@@ -476,12 +497,16 @@ function ConnectProviderStep({
 function ChooseModelStep({
 	provider,
 	bot,
+	listing,
 	onChosen,
+	onEditProvider,
 	onOtherProvider,
 }: {
 	provider: ModelProvider;
 	bot?: Bot;
+	listing: ReturnType<typeof useListFirstProviderModels>;
 	onChosen: () => void;
+	onEditProvider: (builtIn: BuiltInProviderId) => void;
 	onOtherProvider: () => void;
 }) {
 	const choose = useChooseFirstModel();
@@ -511,11 +536,22 @@ function ChooseModelStep({
 		event.preventDefault();
 		if (!chosen) return;
 		try {
-			await choose.mutateAsync({ providerId: provider.id, model: chosen });
+			await choose.mutateAsync({ provider, model: chosen });
 		} catch {
 			return;
 		}
 		onChosen();
+	}
+
+	if (choices.length === 0 && !signInService) {
+		return (
+			<NoModelsToChoose
+				provider={provider}
+				listing={listing}
+				onEditProvider={onEditProvider}
+				onOtherProvider={onOtherProvider}
+			/>
+		);
 	}
 
 	return (
@@ -531,10 +567,6 @@ function ChooseModelStep({
 					<Surface variant="muted" radius="2xl" className="overflow-hidden">
 						<ProviderSignInRow provider={provider} service={signInService} />
 					</Surface>
-				) : choices.length === 0 ? (
-					<Alert variant="destructive">
-						{provider.name} lists no models yet. Check it has some, or use another provider.
-					</Alert>
 				) : (
 					<Stack gap={3}>
 						{large && (
@@ -588,6 +620,95 @@ function ChooseModelStep({
 					Use another provider
 				</Button>
 			</form>
+		</>
+	);
+}
+
+/** Why a provider has no models to choose from: its list couldn't be fetched, or has no chat models. */
+function explainNoModels(
+	provider: ModelProvider,
+	listingError: unknown,
+): { title: string; failure: string } | { title: string; nextStep: string } {
+	const { name } = provider;
+	const local = runsLocally(provider);
+	if (discoveryErrorTag(listingError) === "DiscoveryUnreachable") {
+		return {
+			title: `Can't reach ${name}`,
+			failure: local
+				? `Check the server URL and make sure ${name} is running.`
+				: failureMessage(listingError),
+		};
+	}
+	// Signing in to a subscription lists its models without setup asking, so only the provider has that failure.
+	const failure = listingError ? failureMessage(listingError) : provider.lastTestError;
+	if (failure) return { title: "Couldn't load models", failure };
+	return {
+		title: "No chat models available",
+		nextStep: local
+			? `Add a chat model in ${name}, then try again.`
+			: `${name} didn't list any chat models. Try again, or use another provider.`,
+	};
+}
+
+/** Which error the API answered a request for a provider's models with, if it answered with one. */
+function discoveryErrorTag(listingError: unknown): string | undefined {
+	return isApiFailure(listingError) ? listingError.error?._tag : undefined;
+}
+
+/** Whether it is a server members run themselves, so its URL can be corrected. */
+function runsLocally({ builtIn }: ModelProvider): boolean {
+	return builtIn !== null && providerBuiltIn(builtIn).hosting === "local";
+}
+
+/** In place of the models when the provider has none to choose from: why, with the ways on. */
+function NoModelsToChoose({
+	provider,
+	listing,
+	onEditProvider,
+	onOtherProvider,
+}: {
+	provider: ModelProvider;
+	listing: ReturnType<typeof useListFirstProviderModels>;
+	onEditProvider: (builtIn: BuiltInProviderId) => void;
+	onOtherProvider: () => void;
+}) {
+	const reason = listing.isPending ? undefined : explainNoModels(provider, listing.error);
+	const { builtIn } = provider;
+	// The dialog has a URL or a key to correct only for a built-in provider that isn't signed in to.
+	const editable = builtIn !== null && builtInSignInService(builtIn) === undefined;
+	const keyRejected = discoveryErrorTag(listing.error) === "DiscoveryCredentialsRejected";
+
+	return (
+		<>
+			{/* Keep the actions in place while a retry replaces the explanation with a loading message. */}
+			<Stack gap={5} justify="center" className="min-h-28 md:min-h-24">
+				<Stack gap={2} role="status">
+					<AuthHeading title={reason?.title ?? "Loading models…"}>
+						{reason && "nextStep" in reason ? reason.nextStep : undefined}
+					</AuthHeading>
+				</Stack>
+				{reason && "failure" in reason && (
+					<Alert variant="destructive">
+						<AlertDescription>{reason.failure}</AlertDescription>
+					</Alert>
+				)}
+			</Stack>
+			<Button size="lg" disabled={listing.isPending} onClick={() => listing.mutate(provider)}>
+				Try again
+			</Button>
+			{editable && (
+				<Button
+					variant="secondary"
+					size="lg"
+					disabled={listing.isPending}
+					onClick={() => onEditProvider(builtIn)}
+				>
+					{runsLocally(provider) && !keyRejected ? "Edit server URL" : "Edit provider"}
+				</Button>
+			)}
+			<Button variant="ghost" onClick={onOtherProvider} className="self-center">
+				Use another provider
+			</Button>
 		</>
 	);
 }

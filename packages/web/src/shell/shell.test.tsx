@@ -6,10 +6,15 @@ import {
 	type ProviderModel,
 	streamEvent,
 } from "@sugabots/contracts";
+import {
+	DiscoveryCredentialsRejected,
+	DiscoveryUnavailable,
+	DiscoveryUnreachable,
+} from "@sugabots/contracts/errors/providers";
 import { EmailUnverified } from "@sugabots/contracts/errors/workspace";
-import { Conflict, Forbidden, InternalServerError } from "@sugabots/contracts/http";
+import { BadRequest, Conflict, Forbidden, InternalServerError } from "@sugabots/contracts/http";
 import { listedChat, testWorkspacePermissions } from "@sugabots/contracts/testing";
-import { UserText, userText } from "@sugabots/errors";
+import { type DomainError, toPublicError, UserText, userText } from "@sugabots/errors";
 import { failureForStatus } from "@sugabots/sdk";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -1663,7 +1668,11 @@ describe("routes", () => {
 				return openrouter;
 			}),
 		);
-		client.api.modelProviders.discoverModels.mockReturnValue(Effect.void);
+		// Adding it listed its models, so asking again and failing leaves enough to choose from.
+		const { userMessage } = new DiscoveryUnavailable({ status: 503, statusText: "Busy" });
+		client.api.modelProviders.discoverModels.mockReturnValue(
+			Effect.fail(new BadRequest({ message: userMessage })),
+		);
 		client.api.modelProviders.updateModel.mockReturnValue(Effect.void);
 		mount(`/workspace-setup?workspace=${workspace.slug}`);
 
@@ -1692,6 +1701,136 @@ describe("routes", () => {
 			payload: { changes: { enabled: true } },
 		});
 		await screen.findByRole("heading", { name: "Make your first bot" });
+	});
+
+	describe("when the first provider can't be reached", () => {
+		const llama: ProviderModel = {
+			...(modelProviders[0]?.models[0] as ProviderModel),
+			id: "0199a3a0-0000-7000-8000-0000000000f1",
+			modelId: "llama3.3",
+			enabled: false,
+		};
+		const embedder: ProviderModel = {
+			...llama,
+			id: "0199a3a0-0000-7000-8000-0000000000f2",
+			modelId: "nomic-embed-text",
+			capabilities: ["embeddings"],
+		};
+		const wrongAddress = "http://localhost:9999/v1";
+		const rightAddress = "http://localhost:11434/v1";
+		/** What each address answers with: its models, or why not. One that isn't here can't be reached. */
+		let servers: Record<string, ProviderModel[] | DomainError>;
+
+		/** Adds Ollama at `wrongAddress`, and waits for setup to say what came of it. */
+		async function addOllamaAtWrongAddress() {
+			mount(`/workspace-setup?workspace=${workspace.slug}`);
+			fireEvent.click(await screen.findByRole("button", { name: "Choose a provider" }));
+			fireEvent.click(await screen.findByRole("button", { name: /^Ollama/ }));
+			await enterAddress(wrongAddress);
+			await screen.findByRole("heading", { name: "Can't reach Ollama" });
+			expect(screen.getByRole("alert").textContent).toBe(
+				"Check the server URL and make sure Ollama is running.",
+			);
+		}
+
+		async function enterAddress(address: string) {
+			const step = await screen.findByRole("dialog", { name: "Ollama" });
+			fireEvent.change(within(step).getByLabelText("Server URL"), { target: { value: address } });
+			fireEvent.click(within(step).getByRole("button", { name: "Add" }));
+		}
+
+		beforeEach(() => {
+			servers = {};
+			let ollama: ModelProvider = {
+				...(modelProviders[0] as ModelProvider),
+				id: "0199a3a0-0000-7000-8000-0000000000ca",
+				builtIn: "ollama",
+				name: "Ollama",
+				baseUrl: rightAddress,
+				active: false,
+				status: "untested",
+				hasApiKey: false,
+				models: [],
+			};
+			client.api.projects.list.mockReturnValue(Effect.succeed([]));
+			client.api.bots.list.mockReturnValue(Effect.succeed([personalAssistant]));
+			client.api.modelProviders.listEnabledModels.mockReturnValue(
+				Effect.succeed({ models: [], defaultModel: null }),
+			);
+			client.api.modelProviders.list.mockImplementation(() => Effect.sync(() => [ollama]));
+			client.api.modelProviders.updateModel.mockReturnValue(Effect.void);
+			// As the API does, a provider given a new address stays off until that address answers.
+			client.api.modelProviders.update.mockImplementation(({ payload: { changes } }) =>
+				Effect.sync(() => {
+					const answers = changes.baseUrl === undefined || changes.baseUrl in servers;
+					ollama = { ...ollama, ...changes, active: answers };
+					return ollama;
+				}),
+			);
+			client.api.modelProviders.discoverModels.mockImplementation(() =>
+				Effect.suspend(() => {
+					const answer = servers[ollama.baseUrl] ?? new DiscoveryUnreachable({ cause: "refused" });
+					if (!Array.isArray(answer)) {
+						return Effect.fail(
+							new BadRequest({
+								message: answer.userMessage,
+								error: toPublicError<DomainError>(answer),
+							}),
+						);
+					}
+					ollama = { ...ollama, models: answer };
+					return Effect.void;
+				}),
+			);
+		});
+
+		it("says why and lets the address be corrected", async () => {
+			servers[rightAddress] = [llama];
+			await addOllamaAtWrongAddress();
+
+			fireEvent.click(screen.getByRole("button", { name: "Edit server URL" }));
+			const step = await screen.findByRole("dialog", { name: "Ollama" });
+			expect(within(step).getByLabelText<HTMLInputElement>("Server URL").value).toBe(wrongAddress);
+			await enterAddress(rightAddress);
+
+			await screen.findByRole("button", { name: llama.modelId });
+			expect(screen.queryByRole("alert")).toBeNull();
+		});
+
+		it("keeps the reason the API gives when the server refuses the key", async () => {
+			await addOllamaAtWrongAddress();
+
+			const rejected = new DiscoveryCredentialsRejected({
+				status: 401,
+				statusText: "Unauthorized",
+			});
+			servers[wrongAddress] = rejected;
+			fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+			await screen.findByRole("heading", { name: "Couldn't load models" });
+			expect(screen.getByRole("alert").textContent).toBe(rejected.userMessage);
+			expect(screen.getByRole("button", { name: "Edit provider" })).toBeDefined();
+		});
+
+		it("tries again, and asks for a chat model once the server lists only others", async () => {
+			await addOllamaAtWrongAddress();
+
+			servers[wrongAddress] = [embedder];
+			fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+			await screen.findByRole("heading", { name: "No chat models available" });
+			expect(screen.queryByRole("alert")).toBeNull();
+
+			servers[wrongAddress] = [llama];
+			fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+			fireEvent.click(await screen.findByRole("button", { name: llama.modelId }));
+			fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+
+			// Bots can use the model only once the provider, off since it didn't answer, is on.
+			await screen.findByRole("heading", { name: "Make your first bot" });
+			expect(client.api.modelProviders.update).toHaveBeenLastCalledWith(
+				expect.objectContaining({ payload: { changes: { active: true } } }),
+			);
+		});
 	});
 
 	it("asks somebody with an invitation to sign in first, keeping the invitation", async () => {
