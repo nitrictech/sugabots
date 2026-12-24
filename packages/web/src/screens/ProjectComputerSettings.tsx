@@ -19,10 +19,10 @@ import {
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { DeleteDialog } from "@/ui/patterns/delete-dialog.tsx";
 import { SettingsGroup, SettingsRow } from "@/ui/patterns/settings-page.tsx";
-import { Tip } from "@/ui/patterns/tip.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { RowValue } from "@/ui/primitives/list-row.tsx";
 import { Switch } from "@/ui/primitives/switch.tsx";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/primitives/tooltip.tsx";
 import { DiskMeter, DiskPercent, diskSummary } from "./ComputerDisk.tsx";
 import { ProjectComputerNetworkSettings } from "./ProjectComputerNetworkSettings.tsx";
 
@@ -232,11 +232,12 @@ function DiskGroup({ disk, bots }: { disk: ComputerDisk | null; bots: readonly B
 					<>
 						<DiskMeter disk={disk} label="Disk used" />
 						Measured{" "}
-						<Tip label={formatFullTimestamp(disk.measuredAt)} side="top">
-							<time dateTime={disk.measuredAt} className="hover:underline">
+						<Tooltip>
+							<TooltipTrigger render={<time dateTime={disk.measuredAt} />}>
 								{formatListTimeInSentence(new Date(disk.measuredAt), new Date())}
-							</time>
-						</Tip>
+							</TooltipTrigger>
+							<TooltipContent side="top">{formatFullTimestamp(disk.measuredAt)}</TooltipContent>
+						</Tooltip>
 					</>
 				}
 				trailing={<DiskPercent disk={disk} />}

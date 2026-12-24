@@ -35,9 +35,6 @@
 	"packages/web/src/screens/ComputerSheet.tsx": {
 		"<button> classes": 4
 	},
-	"packages/web/src/screens/ConnectorsSettings.tsx": {
-		"<p> classes": 3
-	},
 	"packages/web/src/screens/DeckDrawings.tsx": {
 		"<article> classes": 3,
 		"<div> classes": 5,
@@ -125,12 +122,6 @@
 	},
 	"packages/web/src/screens/ParticipantFaces.tsx": {
 		"<span> classes": 5
-	},
-	"packages/web/src/screens/ProjectComputerSettings.tsx": {
-		"<time> classes": 1
-	},
-	"packages/web/src/screens/ProviderSettings.tsx": {
-		"<div> classes": 2
 	},
 	"packages/web/src/screens/SettingsLayout.tsx": {
 		"<div> classes": 7,

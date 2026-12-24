@@ -138,9 +138,6 @@
 		"import MoreMenu from @/ui/primitives/more-menu.tsx": 1,
 		"import NameDialog from @/screens/name-dialog.tsx": 1
 	},
-	"packages/web/src/screens/ProjectComputerSettings.tsx": {
-		"import Tip from @/ui/patterns/tip.tsx": 1
-	},
 	"packages/web/src/screens/SettingsLayout.tsx": {
 		"import CloseButton from @/ui/patterns/close-button.tsx": 1,
 		"import Dialog from @base-ui/react/dialog": 1,
