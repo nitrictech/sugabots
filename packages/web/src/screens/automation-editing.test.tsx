@@ -18,7 +18,7 @@ import {
 } from "@/api.test-support.tsx";
 import { client } from "@/client.test-support.ts";
 import { today } from "@/lib/routine-schedule.ts";
-import { personalBot } from "./BotRestrictions.test-support.ts";
+import { personalBot, personalBotAccess } from "./BotRestrictions.test-support.ts";
 
 vi.mock("@/api.ts", () => import("@/client.test-support.ts"));
 
@@ -1007,6 +1007,9 @@ describe("a bot's automations", () => {
 	});
 
 	it("shows another member's personal bot automation with only an off switch", async () => {
+		client.api.workspaces.listAccess.mockReturnValue(
+			Effect.succeed({ projects: [], bots: [personalBotAccess(personalBot)] }),
+		);
 		client.api.bots.listForRestriction.mockReturnValue(Effect.succeed([personalBot]));
 		const { id, name, state } = morningBrief.automation;
 		client.api.automations.list.mockReturnValue(

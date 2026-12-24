@@ -4,6 +4,18 @@ import { Effect, Schema } from "effect";
 import { client } from "@/api.ts";
 import { useWorkspace } from "@/lib/workspace.ts";
 
+/** Keep ledger totals separate so changing access refreshes only the roster. */
+export function useResourceUsage(workspaceId: string) {
+	return useQuery({
+		queryKey: ["usage", workspaceId, "by-resource"],
+		queryFn: ({ signal }) =>
+			Effect.runPromise(client.api.usage.byResource({ params: { workspace: workspaceId } }), {
+				signal,
+			}),
+		gcTime: 0,
+	});
+}
+
 /**
  * What the workspace's models cost over `month`, with the month and its days
  * in the workspace's time zone. While another month loads, the one before it

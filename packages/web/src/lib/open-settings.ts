@@ -20,7 +20,7 @@ export type SettingsLocation =
 	| { kind: "section"; section: SettingSection["id"] }
 	/** One member, by their membership's id. */
 	| { kind: "member"; membership: string }
-	| { kind: "personalBot"; bot: string }
+	| { kind: "access"; resource: "project" | "bot"; id: string }
 	/** One model provider, by its id. */
 	| { kind: "provider"; provider: string }
 	/** The model new bots start on, or the one the system bots share. */
@@ -53,11 +53,17 @@ export const validateSettingsSearch = (search: Record<string, unknown>): Setting
  */
 export function settingsLocationOf(value: unknown): SettingsLocation | undefined {
 	if (typeof value !== "string") return undefined;
-	const [sectionId = "", item] = value.split("/");
+	const [sectionId = "", item, id] = value.split("/");
+	// Keep links to Personal bot restrictions working under Access.
+	if (sectionId === "personal-bots")
+		return item
+			? { kind: "access", resource: "bot", id: decodeRouteId(item) }
+			: { kind: "section", section: "access" };
 	const section = workspaceSettingSection(sectionId);
 	if (!section) return { kind: "sections" };
 	if (item === undefined || item === "") return { kind: "section", section: section.id };
-	if (section.id === "personal-bots") return { kind: "personalBot", bot: decodeRouteId(item) };
+	if (section.id === "access" && (item === "project" || item === "bot") && id)
+		return { kind: "access", resource: item, id: decodeRouteId(id) };
 	if (section.id === "members") return { kind: "member", membership: decodeRouteId(item) };
 	if (section.id === "providers") {
 		return item === "default" || item === "system"
@@ -74,8 +80,8 @@ export function settingsSearchValue(page: SettingsLocation): string {
 			return "";
 		case "section":
 			return page.section;
-		case "personalBot":
-			return `personal-bots/${page.bot}`;
+		case "access":
+			return `access/${page.resource}/${page.id}`;
 		case "member":
 			return `members/${page.membership}`;
 		case "provider":
@@ -92,8 +98,8 @@ export function sectionOf(page: SettingsLocation): SettingSection["id"] {
 			return "general";
 		case "section":
 			return page.section;
-		case "personalBot":
-			return "personal-bots";
+		case "access":
+			return "access";
 		case "member":
 			return "members";
 		case "provider":

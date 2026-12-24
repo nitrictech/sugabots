@@ -1,74 +1,29 @@
-import type { Bot } from "@sugabots/contracts";
-import { Link } from "@tanstack/react-router";
 import { useAutomationActions, useRestrictableAutomations } from "@/lib/automations.ts";
 import { useBotsForRestriction } from "@/lib/bots.ts";
 import { useConnectorActions, useRestrictableConnectors } from "@/lib/connectors.ts";
 import { failureMessage, isAccessDenied } from "@/lib/failure.ts";
-import { settingsLink } from "@/lib/links.ts";
-import { BotAvatar } from "@/shell/Bot.tsx";
-import { SettingsGroup, SettingsPage, SettingsRow } from "@/ui/patterns/settings-page.tsx";
+import { SettingsGroup, SettingsRow } from "@/ui/patterns/settings-page.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { Switch } from "@/ui/primitives/switch.tsx";
 import { DeleteBot } from "./BotSettingsPage.tsx";
 
-/** Only the restriction controls for other members' Personal bots belong in Workspace Settings. */
-export function BotRestrictions({
-	workspaceId,
-	selected,
-}: {
-	workspaceId: string;
-	selected?: string;
-}) {
-	const { data: bots, error } = useBotsForRestriction(workspaceId);
-	if (error && (!bots || isAccessDenied(error)))
-		return (
-			<SettingsPage title="Personal bots">
-				<Alert variant="destructive">{failureMessage(error)}</Alert>
-			</SettingsPage>
-		);
-	if (!bots) return null;
-	if (selected) {
-		const bot = bots.find((one) => one.id === selected);
-		if (!bot)
-			return (
-				<SettingsPage title="Personal bot not found">
-					<Alert>This bot is no longer listed.</Alert>
-				</SettingsPage>
-			);
-		return (
-			<SettingsPage key={bot.id} title={bot.name} description={whoseBot(bot)}>
-				{bot.defaultProjectId && <Restrictions projectId={bot.defaultProjectId} />}
-				{bot.permissions.delete && <DeleteBot bot={bot} />}
-			</SettingsPage>
-		);
-	}
+/** Only the restriction controls for another member's Personal bot belong here. */
+export function BotRestrictions({ workspaceId, botId }: { workspaceId: string; botId: string }) {
+	const { data, error } = useBotsForRestriction(workspaceId);
+	if (error && (!data || isAccessDenied(error)))
+		return <Alert variant="destructive">{failureMessage(error)}</Alert>;
+	const bot = data?.find((one) => one.id === botId);
+	if (!bot) return null;
 	return (
-		<SettingsPage
-			title="Personal bots"
-			description="You can turn off connectors, pause automations or delete another member's Personal bot. Their chats and files stay private."
-		>
-			<SettingsGroup>
-				{bots.length === 0 && <SettingsRow label="No other members have Personal bots." />}
-				{bots.map((bot) => (
-					<SettingsRow
-						key={bot.id}
-						label={bot.name}
-						sub={whoseBot(bot)}
-						icon={<BotAvatar color={bot.color} eyes={bot.eyes} shape={bot.shape} size={20} />}
-						render={<Link {...settingsLink({ kind: "personalBot", bot: bot.id })} />}
-						chevron
-					/>
-				))}
-			</SettingsGroup>
-		</SettingsPage>
+		<>
+			<Alert>
+				You can turn off connectors, pause automations or delete this Personal bot. Its chats and
+				files stay private.
+			</Alert>
+			{bot.defaultProjectId && <Restrictions projectId={bot.defaultProjectId} />}
+			{bot.permissions.delete && <DeleteBot bot={bot} />}
+		</>
 	);
-}
-
-function whoseBot(bot: Bot) {
-	const kind = bot.assistant ? "Personal Assistant" : "Personal bot";
-	return bot.createdBy
-		? `${bot.createdBy.name}'s ${kind} (${bot.createdBy.email})`
-		: `${kind} (${bot.id})`;
 }
 
 function Restrictions({ projectId }: { projectId: string }) {

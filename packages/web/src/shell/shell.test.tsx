@@ -1368,6 +1368,7 @@ describe("the settings navigation", () => {
 		"/suga/settings/providers/system",
 		"/suga?settings=members/0199a3a0-0000-7000-8000-0000000000d2",
 		"/suga?settings=personal-bots",
+		"/suga?settings=access/project/0199a3a0-0000-7000-8000-0000000000a1",
 	])("keeps %s personal for a Member", async (path) => {
 		onWideScreen();
 		apiAnswers({ role: "editor" });
@@ -1376,6 +1377,7 @@ describe("the settings navigation", () => {
 		const nav = screen.getByRole("navigation", { name: "Settings" });
 		within(nav).getByRole("link", { name: "Notifications" });
 		expect(within(nav).queryByRole("group", { name: "Workspace" })).toBeNull();
+		expect(client.api.workspaces.listAccess).not.toHaveBeenCalled();
 		expect(client.api.bots.listForRestriction).not.toHaveBeenCalled();
 		expect(client.api.workspaces.invitations).not.toHaveBeenCalled();
 	});
@@ -2552,21 +2554,43 @@ describe("workspace settings", () => {
 		});
 	});
 
-	it("puts somebody in a project from their page", async () => {
-		client.api.projects.addMember.mockReturnValue(Effect.void);
+	it("refreshes a Private project grant from the member’s page before offering another change", async () => {
+		const project = {
+			id: "0199a3a0-0000-7000-8000-0000000000a3",
+			name: "Finance",
+			slug: "finance",
+			visibility: "private",
+			defaultBotId: null,
+			botIds: [],
+			members: [],
+		};
+		client.api.workspaces.listAccess.mockReturnValue(
+			Effect.succeed({ projects: [project], bots: [] }),
+		);
+		client.api.workspaces.changeAccess.mockReturnValue(Effect.void);
 		mount(junoPage);
 
-		const toggle = await screen.findByRole("switch", { name: `${juno.name} is in Suga-Team` });
-		// Disabled until the project's members have loaded.
-		await waitFor(() => expect(toggle.hasAttribute("data-disabled")).toBe(false));
+		const name = `${juno.name} is in Finance, Private project (finance)`;
+		const toggle = await screen.findByRole("switch", { name, checked: false });
+		client.api.workspaces.listAccess.mockReturnValue(Effect.die(new Error("Offline")));
 		fireEvent.click(toggle);
 
-		await waitFor(() =>
-			expect(client.api.projects.addMember).toHaveBeenCalledWith({
-				params: { projectId: projects[0]?.id },
-				payload: { memberId: juno.id },
-			}),
+		const retry = await screen.findByRole("button", { name: "Refresh access" }, { timeout: 5000 });
+		expect(client.api.workspaces.changeAccess).toHaveBeenCalledWith({
+			params: { workspace: workspace.id },
+			payload: {
+				membershipId: junoMembership,
+				change: { kind: "addMember", projectId: project.id },
+			},
+		});
+		expect(screen.queryByRole("switch", { name })).toBeNull();
+
+		const members = [{ membershipId: junoMembership, role: "contributor" }];
+		client.api.workspaces.listAccess.mockReturnValue(
+			Effect.succeed({ projects: [{ ...project, members }], bots: [] }),
 		);
+		fireEvent.click(retry);
+		await screen.findByRole("switch", { name, checked: true });
 	});
 
 	it("confirms removal and clears the cleanup banner when the roster next refreshes", async () => {

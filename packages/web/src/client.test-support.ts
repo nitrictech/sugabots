@@ -25,6 +25,7 @@ export const client = {
 		health: vi.fn(),
 		me: vi.fn(),
 		workspaceAccess: vi.fn(),
+		usage: { byResource: vi.fn() },
 		workspaces: {
 			movePin: vi.fn(),
 			list: vi.fn(),
@@ -32,6 +33,8 @@ export const client = {
 			update: vi.fn(),
 			delete: vi.fn(),
 			memberships: vi.fn(),
+			listAccess: vi.fn(),
+			changeAccess: vi.fn(),
 			changeRole: vi.fn(),
 			requiredReplacements: vi.fn(),
 			removeWithReplacements: vi.fn(),

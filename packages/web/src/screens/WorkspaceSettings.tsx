@@ -46,7 +46,6 @@ import { Row } from "@/ui/primitives/layout.tsx";
 import { ListRow, RowValue } from "@/ui/primitives/list-row.tsx";
 import { Text } from "@/ui/primitives/typography.tsx";
 import { useCopy } from "@/ui/primitives/use-copy.ts";
-import { BotRestrictions } from "./BotRestrictions.tsx";
 import { ComputerSettings } from "./ComputerSettings.tsx";
 import { DefaultModelSettings, ModelsSettings, SystemModelSettings } from "./ModelsSettings.tsx";
 import { NotificationsSettings } from "./NotificationsSettings.tsx";
@@ -54,6 +53,7 @@ import { ProviderSettings } from "./ProviderSettings.tsx";
 import { TimeZoneDialog } from "./TimeZoneDialog.tsx";
 import { UsageSettings } from "./UsageSettings.tsx";
 import { WebSearchSettings } from "./WebSearchSettings.tsx";
+import { WorkspaceAccessSettings } from "./WorkspaceAccessSettings.tsx";
 import { WorkspaceMemberSettings } from "./WorkspaceMemberSettings.tsx";
 
 export function WorkspaceSettings({
@@ -87,11 +87,11 @@ export function WorkspaceSettings({
 					selectedMembershipId={page.kind === "member" ? page.membership : undefined}
 				/>
 			);
-		case "personal-bots":
+		case "access":
 			return (
-				<BotRestrictions
+				<WorkspaceAccessSettings
 					workspaceId={workspace.id}
-					selected={page.kind === "personalBot" ? page.bot : undefined}
+					selected={page.kind === "access" ? page : undefined}
 				/>
 			);
 		case "providers":

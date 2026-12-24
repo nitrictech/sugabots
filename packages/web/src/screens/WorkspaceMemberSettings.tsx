@@ -6,7 +6,6 @@ import {
 	canReceiveOwnership,
 	INVITATION_LIFETIME_DAYS,
 	type ManagerReplacement,
-	type Project,
 	type RequiredReplacement,
 	workspaceRoleDescription,
 	workspaceRoleLabel,
@@ -19,8 +18,7 @@ import { memberSettingsLink, settingsSectionLink } from "@/lib/links.ts";
 import { formatDate, formatTimeAfterVerb } from "@/lib/list-time.ts";
 import { gravatarUrl, memberInitials } from "@/lib/member-avatar.ts";
 import { formatCount } from "@/lib/name-list.ts";
-import { projectHeadcount } from "@/lib/project-headcount.ts";
-import { usePlaceProjectMember, useProjectMembers, useProjects } from "@/lib/projects.ts";
+
 import {
 	type InvitationFailure,
 	sendInvitations,
@@ -32,10 +30,10 @@ import {
 	useRemoveMembership,
 	useRequiredReplacements,
 	useSendInvitation,
+	useWorkspaceAccess,
 	useWorkspaceInvitations,
 } from "@/lib/workspace.ts";
 import { DirectoryGroup, DirectoryRow, DirectoryToolbar } from "@/shell/Page.tsx";
-import { ProjectInitial } from "@/shell/SidebarProject.tsx";
 import { DeleteDialog } from "@/ui/patterns/delete-dialog.tsx";
 import {
 	DialogForm,
@@ -71,8 +69,14 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/ui/primitives/select.tsx";
-import { Switch } from "@/ui/primitives/switch.tsx";
 import { Text } from "@/ui/primitives/typography.tsx";
+
+import {
+	AccessFailure,
+	ProjectMembershipRow,
+	projectAccessNote,
+	projectLabel,
+} from "./WorkspaceAccessSettings.tsx";
 
 /**
  * The members in a workspace and the invitations still out, each member a
@@ -340,14 +344,12 @@ function MemberPage({
 	const preview = useRequiredReplacements(workspaceId);
 	const remove = useRemoveMembership(workspaceId, membership.id);
 	const transfer = useHandOverOwnership(workspaceId);
-	const projects = useProjects();
+	const access = useWorkspaceAccess(workspaceId);
 	const router = useRouter();
 	const { leaveForPage } = useLeave();
 	const [transferring, setTransferring] = useState(false);
 	const { member, role } = membership;
 	const isOwner = role === "owner";
-	const listedProjects =
-		projects.data?.filter((project) => project.permissions.resources.readHistory) ?? [];
 	// Your own role is not yours to change: demoting yourself takes away the
 	// control you would need to undo it.
 	// The owner's role and place change only by their handing ownership on.
@@ -411,21 +413,22 @@ function MemberPage({
 					<SettingsRowAlert>{failureMessage(updateRole.error)}</SettingsRowAlert>
 				)}
 			</SettingsGroup>
-			{listedProjects.length > 0 && (
-				<SettingsGroup
-					label="Projects"
-					note="You can change access where your project role allows it."
-				>
-					{listedProjects.map((project) => (
+			{access.error ? (
+				<AccessFailure access={access} />
+			) : access.data?.projects.length ? (
+				<SettingsGroup label="Projects" description={projectAccessNote}>
+					{access.data.projects.map((project) => (
 						<ProjectMembershipRow
 							key={project.id}
+							workspaceId={workspaceId}
 							project={project}
-							memberId={member.id}
-							name={member.name}
+							membership={membership}
+							label={project.name}
+							details={projectLabel(project)}
 						/>
 					))}
 				</SettingsGroup>
-			)}
+			) : null}
 			{canHandOverOwnership && !isYou && canReceiveOwnership(role) && (
 				<SettingsGroup
 					label="Ownership"
@@ -595,41 +598,6 @@ function ReplacementDialog({
 				/>
 			</DialogForm>
 		</Dialog>
-	);
-}
-
-/** One project, with whether this member is on its roster and a switch to change that. */
-function ProjectMembershipRow({
-	project,
-	memberId,
-	name,
-}: {
-	project: Project;
-	memberId: string;
-	name: string;
-}) {
-	const members = useProjectMembers(project.id);
-	const place = usePlaceProjectMember(project.id);
-	const current = members.data?.find((member) => member.memberId === memberId);
-	const mayChange = current
-		? project.permissions.manageMembers && current.removable
-		: project.permissions.addMembersAndBots;
-	const headcount = projectHeadcount({ members: project.memberCount, bots: project.botCount });
-
-	return (
-		<SettingsRow
-			icon={<ProjectInitial project={project} size="row" />}
-			label={project.name}
-			sub={place.error ? failureMessage(place.error) : headcount}
-			trailing={
-				<Switch
-					aria-label={`${name} is in ${project.name}`}
-					checked={Boolean(current)}
-					disabled={!mayChange || !members.data || place.isPending}
-					onCheckedChange={(member) => place.mutate({ memberId, member })}
-				/>
-			}
-		/>
 	);
 }
 
