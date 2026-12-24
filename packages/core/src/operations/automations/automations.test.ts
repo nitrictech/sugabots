@@ -302,20 +302,19 @@ describe("the automations operations, beyond who may call them", () => {
 				await operationOutcome(call, who.admin, "automations.remove", address),
 				"automations.remove",
 			).toBe("ResourceHidden");
-			expect(
-				await operationOutcome(call, who.admin, "automations.run", {
-					...address,
-					requestId: crypto.randomUUID(),
-				}),
-				"automations.run",
-			).toBe("ResourceHidden");
-			expect(
-				await operationOutcome(call, who.admin, "automations.update", {
-					...address,
-					changes: { state: "paused" },
-				}),
-				"automations.update",
-			).toBe("ResourceHidden");
+		}
+		const hidden = { _tag: "ResourceHidden", resource: "automation" };
+		for (const address of [
+			{ ...local, automationId: foreign.automationId },
+			{ ...local, automationId: missing },
+			{ ...local, projectId: missing },
+		]) {
+			await expect(
+				call(who.admin, "automations.run", { ...address, requestId: crypto.randomUUID() }),
+			).rejects.toMatchObject(hidden);
+			await expect(
+				call(who.admin, "automations.update", { ...address, changes: { state: "paused" } }),
+			).rejects.toMatchObject(hidden);
 		}
 		for (const triggerId of [foreignTrigger, sameProjectTrigger, missing]) {
 			const address = { ...local, triggerId };

@@ -6,11 +6,13 @@ import { proveCanRestrictBotsProject } from "../../proofs/can-restrict-bot.ts";
 import { proveCanManageProject } from "../../proofs/project-permissions.ts";
 import { named } from "../../proofs/proof.ts";
 import {
+	hideProjectLockFailure,
 	proveReachesProjectAutomation,
 	proveRestrictableAutomation,
 } from "../../proofs/reaches-project-automation.ts";
 import { proveSignedInUser } from "../../proofs/signed-in-user.ts";
 import { defineOperation } from "../operation.ts";
+import { underProjectsLock } from "../projects/locking.ts";
 
 export const update = defineOperation(
 	automationsContracts["automations.update"],
@@ -18,32 +20,30 @@ export const update = defineOperation(
 		Effect.gen(function* () {
 			const automations = yield* ProjectAutomations.Service;
 			const { changes } = input;
-			return yield* named(
-				principal,
-				input.projectId,
-				input.automationId,
-				(principal, project, automation) =>
+			return yield* underProjectsLock(principal, input.projectId, (lock) =>
+				named(input.projectId, input.automationId, (project, automation) =>
 					Effect.gen(function* () {
 						const { reach, target } = yield* proveReachesProjectAutomation(
-							principal,
+							lock.principal,
 							project,
 							automation,
 						);
 						const canManage = yield* proveCanManageProject(reach);
-						const member = yield* proveSignedInUser(principal);
+						const member = yield* proveSignedInUser(lock.principal);
 						return yield* automations.update(canManage, automation, target, member, changes);
 					}).pipe(
 						// An admin restricting a bot they can't talk to may only switch its automations off.
 						Effect.catchTag("ResourceHidden", (hidden) => {
 							if (!onlySwitchesOff(changes)) return Effect.fail(hidden);
 							return Effect.gen(function* () {
-								const canRestrict = yield* proveCanRestrictBotsProject(principal, project);
+								const canRestrict = yield* proveCanRestrictBotsProject(lock.principal, project);
 								const target = yield* proveRestrictableAutomation(canRestrict, automation);
 								return yield* automations.switchOff(canRestrict, automation, target);
 							}).pipe(Effect.mapError(() => hidden));
 						}),
 					),
-			);
+				),
+			).pipe(Effect.catchTag("ResourceHidden", hideProjectLockFailure("automation")));
 		}),
 );
 

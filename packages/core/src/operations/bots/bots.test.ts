@@ -10,6 +10,7 @@ import {
 	seedProjectChat,
 	unique,
 } from "../../authentication/seed.test-support.ts";
+import { lockTriggers } from "../../chats/automations/automation.ts";
 import { bot, project } from "../../database/schema.ts";
 import { closeDatabase, holdTransaction, onDatabase } from "../../database/testing.ts";
 import type { Principal } from "../../principal.ts";
@@ -20,12 +21,7 @@ import {
 	principals,
 	type World,
 } from "../../proofs/world.test-support.ts";
-import {
-	type CallOperation,
-	operationOutcome,
-	operationsForTests,
-	servedOperations,
-} from "../testing.ts";
+import { type CallOperation, operationOutcome, servedOperations } from "../testing.ts";
 
 /** The model workspace A offers, which the bots these cases make run on. */
 const OFFERED = "offered-model";
@@ -188,18 +184,19 @@ describe("the bots operations, beyond who may call them", () => {
 		const { id: botId } = await seedBot(a.workspace, { createdById: a.ed, model: OFFERED });
 		const projectId = await seedProject(a.workspace, { leadBotId: botId, managers: [a.admin] });
 		const automationId = await seedAutomation(a.workspace, projectId);
-		const operations = await operationsForTests();
-		const accepting = holdTransaction(
-			operations["automations.run"](
-				who.admin,
-				{ projectId, automationId, requestId: crypto.randomUUID() },
-				{ kind: "request" },
-			),
-		);
-		const { chatId } = await accepting.held;
+		// Hold acceptance inside its own workspace transaction until deletion is waiting on it.
+		const triggers = holdTransaction(lockTriggers(automationId));
+		await triggers.held;
+		const accepting = call(who.admin, "automations.run", {
+			projectId,
+			automationId,
+			requestId: crypto.randomUUID(),
+		});
+		await triggers.waitForWaiters(1);
 		const deleting = call(who.ed, "bots.remove", { botId });
-		await accepting.waitForWaiters(1);
-		await accepting.release();
+		await triggers.waitForWaiters(2);
+		await triggers.release();
+		const { chatId } = await accepting;
 		await deleting;
 		expect(await call(who.admin, "chats.get", { chatId, limit: 1 })).toMatchObject({
 			automationRun: { state: "cancelled" },

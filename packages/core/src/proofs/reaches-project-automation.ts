@@ -27,6 +27,15 @@ const ReachesProjectAutomationProof = defineProof("ReachesProjectAutomation");
 const CanSwitchOffAutomationProof = defineProof("CanSwitchOffAutomation");
 const hidden = new ResourceHidden({ resource: "automation" });
 
+/** A missing project and a deleting workspace must look like the same unreachable resource. */
+export const hideProjectLockFailure =
+	(resource: "project" | "automation") => (error: ResourceHidden) =>
+		Effect.fail(
+			error.resource === "project" || error.resource === "workspace"
+				? new ResourceHidden({ resource })
+				: error,
+		);
+
 export const proveReachesProjectAutomation = <P, J, A>(
 	principal: Named<P, Principal>,
 	projectId: Named<J, string>,
