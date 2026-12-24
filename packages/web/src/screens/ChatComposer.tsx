@@ -443,7 +443,7 @@ export function ChatComposer({
 							"order-0 basis-full px-1.5 pt-1 pb-1.5 compact-chat:order-2 compact-chat:basis-0",
 						newChat && "min-h-20 px-2.5 pt-2 compact-chat:min-h-0",
 						held &&
-							"compact-held-chat:order-2 compact-held-chat:min-h-0 compact-held-chat:basis-0 compact-held-chat:self-center compact-held-chat:py-0",
+							"compact-held-chat:order-2 compact-held-chat:-my-1 compact-held-chat:min-h-0 compact-held-chat:basis-0 compact-held-chat:self-center",
 					)}
 				>
 					<MentionEditor
