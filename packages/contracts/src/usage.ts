@@ -1,30 +1,23 @@
 import { Schema } from "effect";
 import { botColorSchema, botEyesSchema, botShapeSchema } from "./bots.ts";
 import { builtInProviderIdSchema } from "./built-in-providers.ts";
+import { timeZoneSchema } from "./time-zones.ts";
 import { uuidSchema } from "./uuid.ts";
 
-/**
- * What a workspace's models cost over one month: each request's cost as its
- * model provider reported it, or else an estimate from its model's price.
- *
- * Every amount is in US dollars. A request whose cost could not be known is
- * left out of every amount and counted in `unknownCostRequests` instead, so an
- * unknown is never shown as free.
- */
-
 /** A calendar month, as `YYYY-MM`. */
-const usageMonthSchema = Schema.String.check(Schema.isPattern(/^\d{4}-(0[1-9]|1[0-2])$/));
+const usageMonthSchema = Schema.String.check(Schema.isPattern(/^(?!0000)\d{4}-(0[1-9]|1[0-2])$/));
 export type UsageMonth = typeof usageMonthSchema.Type;
 
 export const usageQuerySchema = Schema.Struct({
-	/** In the workspace's time zone. */
 	month: usageMonthSchema,
+	/** The viewer's calendar for this report. Defaults to UTC when omitted. */
+	timeZone: Schema.optional(timeZoneSchema),
 });
 
 const usdSchema = Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0));
 const countSchema = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 
-/** What a slice of the month cost, and how many of its requests had no price. */
+/** Unknown costs are excluded from every dollar amount. */
 const usageFields = {
 	usd: usdSchema,
 	unknownCostRequests: countSchema,
@@ -45,10 +38,20 @@ export const resourceUsageSchema = Schema.Struct({
 });
 export type ResourceUsage = typeof resourceUsageSchema.Type;
 
+/** Each request counts once, including reported or estimated amounts of zero. */
+const usageTotalsSchema = Schema.Struct({
+	...usageFields,
+	reportedRequests: countSchema,
+	estimatedRequests: countSchema,
+	/** No separate cost per request, including local and subscription use. */
+	coveredRequests: countSchema,
+});
+export type UsageTotals = typeof usageTotalsSchema.Type;
+
 const usageDaySchema = Schema.Struct({
 	/** `YYYY-MM-DD`, in the query's time zone. */
 	date: Schema.String,
-	usd: usdSchema,
+	...usageTotalsSchema.fields,
 });
 
 /** A bot's usage: the requests its own turns made. */
@@ -59,7 +62,7 @@ const botUsageSchema = Schema.Struct({
 	color: Schema.NullOr(botColorSchema),
 	eyes: Schema.NullOr(botEyesSchema),
 	shape: Schema.NullOr(botShapeSchema),
-	...usageFields,
+	...usageTotalsSchema.fields,
 });
 
 /** A model's usage through one provider, the bots' and the system bots' together. */
@@ -70,27 +73,24 @@ const modelUsageSchema = Schema.Struct({
 	/** The provider's name now; null for one that has since been removed. */
 	providerName: Schema.NullOr(Schema.String),
 	builtIn: Schema.NullOr(builtInProviderIdSchema),
-	...usageFields,
+	...usageTotalsSchema.fields,
 });
 
 export const workspaceUsageSchema = Schema.Struct({
 	month: usageMonthSchema,
-	/** The workspace's IANA time zone, which the month and its days are in, as `Workspace.timeZone` gives it. */
+	/** The IANA time zone used for both the month and its days. */
 	timeZone: Schema.String,
-	...usageFields,
+	...usageTotalsSchema.fields,
+	reportedUsd: usdSchema,
+	estimatedUsd: usdSchema,
 	/** Every day of the month, first to last, including those still to come. */
 	days: Schema.Array(usageDaySchema),
-	/** Most expensive first, but for the Personal Assistants, in `personalAssistants`. */
+	/** Most expensive first, with starter bots grouped separately. */
 	bots: Schema.Array(botUsageSchema),
 	models: Schema.Array(modelUsageSchema),
-	/**
-	 * What the system bots spent: compaction, and model tests.
-	 */
-	systemBots: Schema.Struct(usageFields),
-	/**
-	 * What every member's Personal Assistant spent, together: each is its
-	 * member's alone, so none is named.
-	 */
-	personalAssistants: Schema.Struct(usageFields),
+	/** Compaction and model tests. */
+	systemBots: usageTotalsSchema,
+	/** Members' starter bots together, without naming any member. */
+	personalAssistants: usageTotalsSchema,
 });
 export type WorkspaceUsage = typeof workspaceUsageSchema.Type;

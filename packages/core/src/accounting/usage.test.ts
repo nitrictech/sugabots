@@ -1,10 +1,10 @@
 import { Usd } from "@sugabots/accounting";
 import { ActionForbidden } from "@sugabots/contracts/errors/proofs";
-import type { InputOf } from "@sugabots/contracts/operations";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { bot, modelProvider, modelRequest, workspace } from "../database/schema.ts";
+import { seedBot, seedModelProvider } from "../authentication/seed.test-support.ts";
+import { bot, modelRequest } from "../database/schema.ts";
 import { closeDatabase, onDatabase, runOnPostgres } from "../database/testing.ts";
 import { createWorkspaceFixture } from "../database/workspace.test-support.ts";
 import { type CallOperation, servedOperations } from "../operations/testing.ts";
@@ -12,20 +12,15 @@ import type { UserSession } from "../principal.ts";
 import { authenticators, principals } from "../proofs/world.test-support.ts";
 import { ModelRequests } from "./model-requests.ts";
 
-/**
- * A month's usage, read from the request ledger in Postgres: how requests are
- * grouped, which month and day a request falls on in the workspace's time zone,
- * and which requests count as of unknown cost. Needs a migrated database and skips
- * without one; CI always has one.
- */
 describe.skipIf(!process.env.DATABASE_URL)("usage, against Postgres", () => {
 	let callOperation: CallOperation;
 	let signIn: (memberId: string) => Promise<UserSession>;
 	let workspaceId: string;
 	let adminId: string;
+	let otherAdminId: string;
 	let editorId: string;
-	let growthDeskId: string;
-	let accountManagerId: string;
+	let firstBotId: string;
+	let secondBotId: string;
 	let providerId: string;
 
 	beforeAll(async () => {
@@ -35,78 +30,41 @@ describe.skipIf(!process.env.DATABASE_URL)("usage, against Postgres", () => {
 	});
 	afterAll(closeDatabase);
 
-	/** `usage.month` called for `memberId` signed in. */
-	const usageAs = (memberId: string) => ({
-		month: async (input: InputOf<"usage.month">) =>
-			callOperation(await signIn(memberId), "usage.month", input),
-	});
+	const report = async (memberId: string, month: string, timeZone?: string) =>
+		callOperation(await signIn(memberId), "usage.month", {
+			workspace: workspaceId,
+			month,
+			timeZone,
+		});
 
 	beforeEach(async () => {
-		const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-		const {
-			workspace: space,
-			members: { admin, editor },
-		} = await createWorkspaceFixture(
-			{ name: "Usage", slug: `usage-${suffix}` },
+		const { workspace, members } = await createWorkspaceFixture(
+			{},
 			{
-				admin: { name: "Ada", email: `ada-${suffix}@example.com`, role: "admin" },
-				editor: { name: "Sam", email: `sam-${suffix}@example.com`, role: "editor" },
+				admin: { role: "admin" },
+				otherAdmin: { role: "admin" },
+				editor: { role: "editor" },
 			},
 		);
-		workspaceId = space.id;
-		adminId = admin.id;
-		editorId = editor.id;
-		const [growthDesk, accountManager] = await onDatabase((db) =>
-			db
-				.insert(bot)
-				.values([
-					{
-						workspaceId,
-						name: "Growth Desk",
-						handle: `growth-desk-${suffix}`,
-						color: "green",
-						eyes: "pill",
-					},
-					{
-						workspaceId,
-						name: "Account Manager",
-						handle: `account-manager-${suffix}`,
-						color: "sky",
-						eyes: "dot",
-					},
-				])
-				.returning(),
-		);
-		if (!growthDesk || !accountManager) throw new Error("fixture");
-		growthDeskId = growthDesk.id;
-		accountManagerId = accountManager.id;
-		const [provider] = await onDatabase((db) =>
-			db
-				.insert(modelProvider)
-				.values({
-					workspaceId,
-					builtIn: "anthropic",
-					name: "Anthropic",
-					baseUrl: "https://api.anthropic.com",
-					apiFormat: "anthropic",
-				})
-				.returning(),
-		);
-		if (!provider) throw new Error("fixture");
-		providerId = provider.id;
+		workspaceId = workspace.id;
+		adminId = members.admin.id;
+		otherAdminId = members.otherAdmin.id;
+		editorId = members.editor.id;
+		firstBotId = (await seedBot(workspaceId)).id;
+		secondBotId = (await seedBot(workspaceId)).id;
+		providerId = (await seedModelProvider(workspaceId, { builtIn: "anthropic" })).id;
 	});
 
 	type Recorded = Partial<typeof modelRequest.$inferInsert> &
 		Pick<typeof modelRequest.$inferInsert, "startedAt">;
 
-	/** Requests in the ledger: completed bot turns of Growth Desk's by default. */
 	const recorded = (...requests: Recorded[]) =>
 		onDatabase((db) =>
 			db.insert(modelRequest).values(
 				requests.map((request) => ({
 					workspaceId,
 					purpose: "bot-turn" as const,
-					botId: growthDeskId,
+					botId: firstBotId,
 					step: 0,
 					providerId,
 					builtIn: "anthropic" as const,
@@ -118,87 +76,54 @@ describe.skipIf(!process.env.DATABASE_URL)("usage, against Postgres", () => {
 			),
 		);
 
-	const priced = (usd: number) => ({ costUsd: usd, costSource: "models.dev@test" });
+	const estimated = (costUsd: number) => ({ costUsd, costSource: "models.dev@test" });
+	const reported = (costUsd: number) => ({ costUsd, costSource: "provider-reported" });
 
-	it("adds up a month by bot and model, with the system bots apart", async () => {
+	it("distinguishes cost sources even at zero and excludes only unknown costs from totals", async () => {
+		const startedAt = new Date("2026-09-03T01:00:00Z");
 		await recorded(
-			{ startedAt: new Date("2026-09-03T01:00:00Z"), ...priced(1.5) },
-			{ startedAt: new Date("2026-09-03T02:00:00Z"), ...priced(0.75) },
-			{ startedAt: new Date("2026-09-10T02:00:00Z"), botId: accountManagerId, ...priced(2) },
+			{ startedAt, ...reported(1.5) },
+			{ startedAt, ...estimated(0.75) },
+			{ startedAt, ...reported(0) },
+			{ startedAt, costUsd: 0, costSource: "subscription" },
+			{ startedAt, costUsd: 0, costSource: "local" },
+			{ startedAt, outcome: "failed" },
+			{ startedAt },
+			{ startedAt, outcome: "aborted" },
+			{ startedAt: new Date("2026-09-10T02:00:00Z"), botId: secondBotId, ...estimated(2) },
 			{
 				startedAt: new Date("2026-09-10T03:00:00Z"),
 				purpose: "compaction",
 				botId: null,
-				...priced(0.25),
+				...estimated(0.25),
 			},
-			// Answered, but its cost can't be known.
-			{ startedAt: new Date("2026-09-11T00:00:00Z") },
-			// Refused, so nothing was charged.
-			{ startedAt: new Date("2026-09-11T01:00:00Z"), outcome: "failed" },
-			{ startedAt: new Date("2026-10-01T01:00:00Z"), ...priced(9) },
 		);
 
-		const usage = await usageAs(adminId).month({ workspace: workspaceId, month: "2026-09" });
-
-		expect(usage).toMatchObject({ usd: 4.5, unknownCostRequests: 1 });
-		expect(usage.bots).toEqual([
-			{
-				botId: growthDeskId,
-				name: "Growth Desk",
-				color: "green",
-				eyes: "pill",
-				shape: "circle",
-				usd: 2.25,
-				unknownCostRequests: 1,
-			},
-			{
-				botId: accountManagerId,
-				name: "Account Manager",
-				color: "sky",
-				eyes: "dot",
-				shape: "circle",
-				usd: 2,
-				unknownCostRequests: 0,
-			},
+		const usage = await report(adminId, "2026-09");
+		const totals = {
+			usd: 4.5,
+			reportedRequests: 2,
+			estimatedRequests: 3,
+			coveredRequests: 3,
+			unknownCostRequests: 2,
+		};
+		const firstBot = { ...totals, usd: 2.25, estimatedRequests: 1 };
+		expect(usage).toMatchObject({ ...totals, reportedUsd: 1.5, estimatedUsd: 3 });
+		expect(usage.bots).toMatchObject([
+			{ botId: firstBotId, ...firstBot },
+			{ botId: secondBotId, usd: 2, estimatedRequests: 1 },
 		]);
-		// The bots' requests and Compaction's to the same model are one line.
-		expect(usage.models).toEqual([
-			expect.objectContaining({
-				model: "claude-sonnet",
-				providerName: "Anthropic",
-				usd: 4.5,
-				unknownCostRequests: 1,
-			}),
-		]);
-		expect(usage.systemBots).toEqual({ usd: 0.25, unknownCostRequests: 0 });
+		expect(usage.models).toMatchObject([{ model: "claude-sonnet", ...totals }]);
+		expect(usage.systemBots).toMatchObject({ usd: 0.25, estimatedRequests: 1 });
 		expect(usage.days).toHaveLength(30);
-		expect(usage.days.filter((day) => day.usd > 0)).toEqual([
-			{ date: "2026-09-03", usd: 2.25 },
-			{ date: "2026-09-10", usd: 2.25 },
-		]);
+		expect(usage.days[2]).toMatchObject({ date: "2026-09-03", ...firstBot });
 	});
 
-	it("counts members' Personal Assistants together, naming none, a departed member's too", async () => {
-		const assistantOf = async (memberId: string) => {
-			const [assistant] = await onDatabase((db) =>
-				db
-					.insert(bot)
-					.values({
-						workspaceId,
-						name: "Personal Assistant",
-						handle: "personal-assistant",
-						color: "sky",
-						eyes: "pill",
-						visibility: "personal",
-						assistantOf: memberId,
-					})
-					.returning(),
-			);
-			if (!assistant) throw new Error("fixture");
-			return assistant.id;
-		};
-		const editors = await assistantOf(editorId);
-		const admins = await assistantOf(adminId);
+	it("groups starter bots together even after a member has left", async () => {
+		const starterBot = async (memberId: string) =>
+			(await seedBot(workspaceId, { visibility: "personal", assistantOf: memberId })).id;
+		const editors = await starterBot(editorId);
+		const admins = await starterBot(adminId);
 		/** A request of `botId`'s, through the ledger as a turn makes one. */
 		const throughTheLedger = (botId: string, startedAt: Date, usd: number) =>
 			runOnPostgres(
@@ -226,35 +151,38 @@ describe.skipIf(!process.env.DATABASE_URL)("usage, against Postgres", () => {
 					});
 				}),
 			);
-		await recorded({ startedAt: new Date("2026-09-03T01:00:00Z"), ...priced(1.5) });
+		await recorded({ startedAt: new Date("2026-09-03T01:00:00Z"), ...estimated(1.5) });
 		await throughTheLedger(editors, new Date("2026-09-04T01:00:00Z"), 0.5);
 		await throughTheLedger(admins, new Date("2026-09-05T01:00:00Z"), 0.25);
-		// The editor leaves, and their Personal Assistant goes with their membership.
+		// The editor leaves, and their starter bot goes with their membership.
 		await onDatabase((db) => db.delete(bot).where(eq(bot.id, editors)));
 
-		const usage = await usageAs(adminId).month({ workspace: workspaceId, month: "2026-09" });
+		const usage = await report(adminId, "2026-09");
 
 		expect(usage).toMatchObject({ usd: 2.25, unknownCostRequests: 0 });
-		expect(usage.bots.map((bot) => bot.botId)).toEqual([growthDeskId]);
-		expect(usage.personalAssistants).toEqual({ usd: 0.75, unknownCostRequests: 0 });
+		expect(usage.bots.map((bot) => bot.botId)).toEqual([firstBotId]);
+		expect(usage.personalAssistants).toMatchObject({ usd: 0.75, estimatedRequests: 2 });
 	});
 
-	it("puts a request in the month and on the day of the workspace's time zone", async () => {
-		// 1:30 on the first of September in Sydney, still August in UTC.
-		await recorded({ startedAt: new Date("2026-08-31T15:30:00Z"), ...priced(1) });
-
-		const inUtc = await usageAs(adminId).month({ workspace: workspaceId, month: "2026-09" });
-		await onDatabase((db) =>
-			db
-				.update(workspace)
-				.set({ timeZone: "Australia/Sydney" })
-				.where(eq(workspace.id, workspaceId)),
+	it("lets two Admins reproduce a month and its days across a repeated midnight", async () => {
+		// Havana repeats midnight on November 1, then stays five hours behind UTC.
+		await recorded(
+			{ startedAt: new Date("2026-11-01T03:59:59.999Z"), ...reported(1) },
+			{ startedAt: new Date("2026-11-01T04:00:00Z"), ...reported(2) },
+			{ startedAt: new Date("2026-11-01T05:00:00Z"), ...reported(4) },
+			{ startedAt: new Date("2026-11-02T04:59:59.999Z") },
+			{ startedAt: new Date("2026-12-01T04:59:59.999Z"), ...reported(8) },
+			{ startedAt: new Date("2026-12-01T05:00:00Z"), ...reported(16) },
 		);
-		const inSydney = await usageAs(adminId).month({ workspace: workspaceId, month: "2026-09" });
-
-		expect(inUtc).toMatchObject({ timeZone: "UTC", usd: 0 });
-		expect(inSydney).toMatchObject({ timeZone: "Australia/Sydney", usd: 1 });
-		expect(inSydney.days[0]).toEqual({ date: "2026-09-01", usd: 1 });
+		const havana = await report(adminId, "2026-11", "America/Havana");
+		const utc = await report(otherAdminId, "2026-11", "UTC");
+		expect(havana).toMatchObject({ timeZone: "America/Havana", usd: 14 });
+		expect(havana.days[0]).toMatchObject({ date: "2026-11-01", usd: 6, unknownCostRequests: 1 });
+		expect(havana.days.at(-1)).toMatchObject({ date: "2026-11-30", usd: 8 });
+		expect(utc).toMatchObject({ timeZone: "UTC", usd: 7 });
+		expect(utc.days[1]).toMatchObject({ date: "2026-11-02", usd: 0, unknownCostRequests: 1 });
+		expect(await report(otherAdminId, "2026-11", "America/Havana")).toEqual(havana);
+		expect(await report(adminId, "2026-11")).toEqual(utc);
 	});
 
 	it("counts a request cut off long ago as of unknown cost, and leaves one still going out", async () => {
@@ -293,8 +221,8 @@ describe.skipIf(!process.env.DATABASE_URL)("usage, against Postgres", () => {
 	});
 
 	it("refuses somebody who may not see what the workspace's models cost", async () => {
-		await expect(
-			usageAs(editorId).month({ workspace: workspaceId, month: "2026-09" }),
-		).rejects.toBeInstanceOf(ActionForbidden);
+		await expect(report(editorId, "2026-09", "Australia/Sydney")).rejects.toBeInstanceOf(
+			ActionForbidden,
+		);
 	});
 });

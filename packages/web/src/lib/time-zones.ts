@@ -10,10 +10,13 @@ export interface TimeZoneChoice {
 }
 
 /** Every time zone this browser lists, by name, with UTC. */
-export function timeZoneChoices(now: Date): TimeZoneChoice[] {
+export function timeZoneNames(): TimeZone[] {
 	const zones = Intl.supportedValuesOf("timeZone");
-	const named = zones.includes(DEFAULT_TIME_ZONE) ? zones : [DEFAULT_TIME_ZONE, ...zones];
-	return named.map((zone) => timeZoneChoice(zone, now));
+	return zones.includes(DEFAULT_TIME_ZONE) ? zones : [DEFAULT_TIME_ZONE, ...zones];
+}
+
+export function timeZoneChoices(now: Date): TimeZoneChoice[] {
+	return timeZoneNames().map((zone) => timeZoneChoice(zone, now));
 }
 
 function timeZoneChoice(zone: TimeZone, now: Date): TimeZoneChoice {

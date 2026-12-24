@@ -8,7 +8,7 @@ export const usageMonth = defineOperation(workspaceContracts["usage.month"], (pr
 	Effect.gen(function* () {
 		const usage = yield* Usage.Service;
 		return yield* managingWorkspace(principal, input.workspace, (canManage) =>
-			usage.month(canManage, input.month),
+			usage.month(canManage, input.month, input.timeZone),
 		);
 	}),
 );
