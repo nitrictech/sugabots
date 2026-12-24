@@ -169,24 +169,24 @@ describe.skipIf(!process.env.DATABASE_URL)("usage, against Postgres", () => {
 	});
 
 	it("lets two Admins reproduce a month and its days across a repeated midnight", async () => {
-		// Havana repeats midnight on November 1, then stays five hours behind UTC.
+		// Havana observed midnight twice on November 1, 2020, at 04:00 and 05:00 UTC.
 		await recorded(
-			{ startedAt: new Date("2026-11-01T03:59:59.999Z"), ...reported(1) },
-			{ startedAt: new Date("2026-11-01T04:00:00Z"), ...reported(2) },
-			{ startedAt: new Date("2026-11-01T05:00:00Z"), ...reported(4) },
-			{ startedAt: new Date("2026-11-02T04:59:59.999Z") },
-			{ startedAt: new Date("2026-12-01T04:59:59.999Z"), ...reported(8) },
-			{ startedAt: new Date("2026-12-01T05:00:00Z"), ...reported(16) },
+			{ startedAt: new Date("2020-11-01T03:59:59.999Z"), ...reported(1) },
+			{ startedAt: new Date("2020-11-01T04:00:00Z"), ...reported(2) },
+			{ startedAt: new Date("2020-11-01T05:00:00Z"), ...reported(4) },
+			{ startedAt: new Date("2020-11-02T04:59:59.999Z") },
+			{ startedAt: new Date("2020-12-01T04:59:59.999Z"), ...reported(8) },
+			{ startedAt: new Date("2020-12-01T05:00:00Z"), ...reported(16) },
 		);
-		const havana = await report(adminId, "2026-11", "America/Havana");
-		const utc = await report(otherAdminId, "2026-11", "UTC");
+		const havana = await report(adminId, "2020-11", "America/Havana");
+		const utc = await report(otherAdminId, "2020-11", "UTC");
 		expect(havana).toMatchObject({ timeZone: "America/Havana", usd: 14 });
-		expect(havana.days[0]).toMatchObject({ date: "2026-11-01", usd: 6, unknownCostRequests: 1 });
-		expect(havana.days.at(-1)).toMatchObject({ date: "2026-11-30", usd: 8 });
+		expect(havana.days[0]).toMatchObject({ date: "2020-11-01", usd: 6, unknownCostRequests: 1 });
+		expect(havana.days.at(-1)).toMatchObject({ date: "2020-11-30", usd: 8 });
 		expect(utc).toMatchObject({ timeZone: "UTC", usd: 7 });
-		expect(utc.days[1]).toMatchObject({ date: "2026-11-02", usd: 0, unknownCostRequests: 1 });
-		expect(await report(otherAdminId, "2026-11", "America/Havana")).toEqual(havana);
-		expect(await report(adminId, "2026-11")).toEqual(utc);
+		expect(utc.days[1]).toMatchObject({ date: "2020-11-02", usd: 0, unknownCostRequests: 1 });
+		expect(await report(otherAdminId, "2020-11", "America/Havana")).toEqual(havana);
+		expect(await report(adminId, "2020-11")).toEqual(utc);
 	});
 
 	it("counts a request cut off long ago as of unknown cost, and leaves one still going out", async () => {
