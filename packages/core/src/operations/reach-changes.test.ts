@@ -357,7 +357,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 			});
 		});
 
-		it("refuses to set an automation's bot or start a run after the Manager leaves the project", async () => {
+		it("refuses to change automations or start a run after the member leaves the project", async () => {
 			const { workspaceId, project: projectId, ed, pub } = await staffed();
 			const manager = await signedIn.member(ed);
 			const automationId = await seedAutomation(workspaceId, projectId);
@@ -386,6 +386,13 @@ describe.skipIf(!process.env.DATABASE_URL)(
 					changes: { targetBotId: pub.id },
 				}),
 			);
+			const adding = requestOutcome(
+				call(manager, "automations.addTrigger", {
+					projectId,
+					automationId,
+					trigger: { kind: "webhook", auth: { kind: "bearer" } },
+				}),
+			);
 			const running = requestOutcome(
 				call(manager, "automations.run", {
 					projectId,
@@ -393,10 +400,11 @@ describe.skipIf(!process.env.DATABASE_URL)(
 					requestId: randomUUID(),
 				}),
 			);
-			await leaving.waitForWaiters(3);
+			await leaving.waitForWaiters(4);
 			await leaving.release();
 			expect(await creating).toBe("ResourceHidden");
 			expect(await editing).toBe("ResourceHidden");
+			expect(await adding).toBe("ResourceHidden");
 			expect(await running).toBe("ResourceHidden");
 		});
 

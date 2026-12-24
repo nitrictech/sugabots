@@ -1,22 +1,19 @@
 import { ActionForbidden, ResourceHidden } from "@sugabots/contracts/errors/proofs";
+import { sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { askerOf, turnFacts } from "../authentication/turn-facts.ts";
 import { query } from "../database/database.ts";
+import { automation, automationRun, project } from "../database/schema.ts";
+import { isUuid } from "../ids/ids.ts";
 import type { Principal } from "../principal.ts";
 import { approverFacts } from "./approvers.ts";
-import { managesProject, memberActing } from "./facts.ts";
+import { type MemberPlace, managesProject, mayInProjectAs, type ProjectAccess } from "./facts.ts";
+import { memberStartingRuns, proveCanRunAutomations } from "./project-permissions.ts";
 import { defineProof, type Named, type Proof } from "./proof.ts";
 import type { ReachesChat } from "./reaches-chat.ts";
-import type { SignedInUser } from "./signed-in-user.ts";
-
-/**
- * Who may steer or interrupt a turn, decided from the turn once its chat is
- * proven reachable. Only its asker can steer it, including the member
- * whose private automation started it. Its asker may
- * interrupt it, and so may anyone who may manage its project and reaches its
- * chat, and, for a run's turn, anyone who may approve its calls; interrupting
- * takes a member.
- */
+import { proveReachesProject } from "./reaches-project.ts";
+import { proveSignedInUser, type SignedInUser } from "./signed-in-user.ts";
+import type { HoldsWorkspaceLock } from "./workspace-lock.ts";
 
 /** P is the turn T's asker, so a message P writes there steers it. */
 export interface CanSteer<P, T> extends Proof<"CanSteer", [P, T]> {
@@ -28,8 +25,15 @@ export interface CanSteer<P, T> extends Proof<"CanSteer", [P, T]> {
 export interface CanInterrupt<P, T> extends Proof<"CanInterrupt", [P, T]> {
 	readonly principal: Named<P, Principal>;
 	readonly turn: Named<T, string>;
+	readonly helpersOf: string | undefined;
 }
 
+/** P can stop the run identified by R, a run or one of its active turns. */
+export interface CanStopRun<P, R> extends Proof<"CanStopRun", [P, R]> {
+	readonly runId: string;
+}
+
+const CanStopRunProof = defineProof("CanStopRun");
 const CanSteerProof = defineProof("CanSteer");
 const CanInterruptProof = defineProof("CanInterrupt");
 
@@ -58,6 +62,12 @@ export const proveCanSteer = <P, C, T>(reach: ReachesChat<P, C>, turnId: Named<T
 		return proof;
 	});
 
+/** Project members can interrupt each other's replies. Older bot histories keep their own rules. */
+export const mayInterruptReplies = (member: MemberPlace, project: ProjectAccess) =>
+	project.defaultOf
+		? managesProject(member, project)
+		: mayInProjectAs(member, project, "project.replies.interrupt");
+
 export const proveCanInterrupt = <P, C, T>(
 	signedIn: SignedInUser<P>,
 	reach: ReachesChat<P, C>,
@@ -66,19 +76,52 @@ export const proveCanInterrupt = <P, C, T>(
 	Effect.gen(function* () {
 		const facts = yield* turnInChat(reach, turnId.value);
 		const { userId } = signedIn;
-		const place = memberActing(reach.as);
-		const asksIt = userId === askerOf(facts);
-		const managesIt = place !== undefined && managesProject(place, reach.project);
-		const approvesIt =
-			facts.askedBy.kind === "automation" &&
-			facts.run !== null &&
-			(yield* approverFacts(userId, facts)).approver;
-		if (!asksIt && !managesIt && !approvesIt) {
-			return yield* Effect.fail(new ActionForbidden({ proof: "CanInterrupt" }));
+		const run = facts.askedBy.kind === "automation" ? facts.run : null;
+		const mayInterrupt =
+			userId === askerOf(facts) ||
+			(reach.as.kind === "member" && mayInterruptReplies(reach.as.place, reach.project)) ||
+			(run && (yield* approverFacts(userId, facts)).approver);
+		if (!mayInterrupt) return yield* new ActionForbidden({ proof: "CanInterrupt" });
+
+		// An old reply must not stop later work, even in the same run.
+		const active = facts.status === "running" || facts.status === "waiting" || facts.retrying;
+		// Legacy Viewers can interrupt an eligible turn without gaining control of the whole run.
+		if (active && run && memberStartingRuns(reach.as, reach.project)) {
+			const stop: CanStopRun<P, T> = CanStopRunProof.prove([reach.principal, turnId], {
+				runId: run.run,
+			});
+			return stop;
 		}
 		const proof: CanInterrupt<P, T> = CanInterruptProof.prove([reach.principal, turnId], {
 			principal: reach.principal,
 			turn: turnId,
+			helpersOf:
+				active && !run && facts.reason === "collaboration" ? facts.triggerMessageId : undefined,
 		});
+		return proof;
+	});
+
+export const proveCanStopRun = <P, W, J, R>(
+	lock: HoldsWorkspaceLock<P, W>,
+	projectId: Named<J, string>,
+	run: Named<R, string>,
+) =>
+	Effect.gen(function* () {
+		yield* proveSignedInUser(lock.principal);
+		const hidden = new ResourceHidden({ resource: "automation" });
+		const runId = run.value;
+		if (!isUuid(runId)) return yield* hidden;
+		const reach = yield* proveReachesProject(
+			lock.principal,
+			projectId,
+			false,
+			sql`exists (select 1 from ${automationRun}
+				join ${automation} on ${automation.id} = ${automationRun.automationId}
+				where ${automationRun.id} = ${runId}::uuid
+				and ${automation.projectId} = ${project.id}
+				and ${automationRun.workspaceId} = ${project.workspaceId})`,
+		).pipe(Effect.mapError(() => hidden));
+		yield* proveCanRunAutomations(reach);
+		const proof: CanStopRun<P, R> = CanStopRunProof.prove([lock.principal, run], { runId });
 		return proof;
 	});

@@ -542,19 +542,24 @@ describe.skipIf(!process.env.DATABASE_URL)("automation settlement, against Postg
 		return outcome;
 	}
 
-	it.each(["automation", "bot"] as const)(
-		"stops a busy helper and keeps run messages when the %s is deleted",
-		async (deleted) => {
+	it.each(["stop run", "delete automation", "delete bot"] as const)(
+		"stops a busy helper and keeps run messages on %s",
+		async (action) => {
 			const { accepted, run, helperTurn, askingMessageId } = await aRunWithHelper();
 			const helper = await drive(prepareTurn(helperTurn));
 			const admin = await signedIn(memberId);
-			if (deleted === "bot")
+			if (action === "delete bot")
 				await onDatabase((db) => db.insert(botManager).values({ workspaceId, botId, memberId }));
-			await withLockedTurn(helper.turnId, () =>
-				deleted === "bot"
-					? call(admin, "bots.remove", { botId })
-					: call(admin, "automations.remove", { projectId, automationId: run.automationId }),
-			);
+			await withLockedTurn(helper.turnId, () => {
+				switch (action) {
+					case "stop run":
+						return call(admin, "automations.stopRun", { projectId, runId: run.runId });
+					case "delete bot":
+						return call(admin, "bots.remove", { botId });
+					case "delete automation":
+						return call(admin, "automations.remove", { projectId, automationId: run.automationId });
+				}
+			});
 
 			expect(await runs.standing(helper.turnId)).toEqual({ _tag: "StopRequested" });
 			await expect(
@@ -576,6 +581,38 @@ describe.skipIf(!process.env.DATABASE_URL)("automation settlement, against Postg
 			});
 		},
 	);
+
+	it("keeps a Viewer's interrupt to one eligible helper while a Contributor can stop the run", async () => {
+		const { id: viewer } = await createTestUser(
+			{ name: "Viewer" },
+			{ workspaceId, role: "viewer" },
+		);
+		const { id: contributor } = await createTestUser(
+			{ name: "Contributor" },
+			{ workspaceId, role: "editor" },
+		);
+		const admin = await signedIn(memberId);
+		for (const memberId of [viewer, contributor]) {
+			await call(admin, "projects.addMember", { projectId, memberId });
+		}
+		const { accepted, helperTurns } = await aRunWithHelpers(2);
+		const [first, second] = await Promise.all(helperTurns.map((run) => drive(prepareTurn(run))));
+		if (!first || !second) throw new Error("Missing helpers");
+		const { chatId, runId } = accepted;
+		await asMember(call, viewer).interruptTurn({ chatId, turnId: first.turnId });
+		await drive(endTurn(first, { kind: "cancelled" }));
+		// A stale interrupt of the ended reply cannot cancel its siblings either.
+		await asMember(call, contributor).interruptTurn({ chatId, turnId: first.turnId });
+		expect(await runs.standing(second.turnId)).toMatchObject({ _tag: "Running" });
+		expect(await executionOf(runId)).toMatchObject({
+			state: "running",
+			pendingTerminalState: null,
+		});
+
+		await asMember(call, contributor).interruptTurn({ chatId, turnId: second.turnId });
+		await drive(endTurn(second, { kind: "cancelled" }));
+		expect(await executionOf(runId)).toMatchObject({ state: "cancelled" });
+	});
 
 	it("settles without waiting on the Compaction bot compacting the run's chat", async () => {
 		const { accepted, run } = await aRunningRun();

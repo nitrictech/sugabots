@@ -225,9 +225,11 @@ export const make = Effect.gen(function* () {
 				Effect.gen(function* () {
 					const affected = and(
 						eq(automationRun.workspaceId, workspaceId),
-						"botId" in target
-							? eq(automationRun.botId, target.botId)
-							: inArray(automationRun.automationId, target.automationIds),
+						"runId" in target
+							? eq(automationRun.id, target.runId)
+							: "botId" in target
+								? eq(automationRun.botId, target.botId)
+								: inArray(automationRun.automationId, target.automationIds),
 					);
 					const cancelled = yield* query((db) =>
 						db
@@ -740,7 +742,8 @@ export function endingOf(run: schema.RunRow): Turns.Ended | undefined {
 }
 
 /** A deleted bot stops everywhere. A departing member stops only their own private work. */
-export type StopTarget = { readonly botId: string } | { readonly automationIds: string[] };
+export type Removal = { readonly botId: string } | { readonly automationIds: string[] };
+type StopTarget = Removal | { readonly runId: string };
 
 export const saveProjectAccess = <P, W, J, A>(
 	lock: HoldsWorkspaceLock<P, W>,

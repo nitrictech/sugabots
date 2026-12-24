@@ -24,6 +24,7 @@ import {
 	toolCall,
 	turn,
 } from "../../database/schema.ts";
+import type { CanStopRun } from "../../proofs/turn-control.ts";
 import type { HoldsWorkspaceLock } from "../../proofs/workspace-lock.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { Lanes } from "../../workflows/lanes.ts";
@@ -58,9 +59,9 @@ import { AutomationStore, endingAfter, endingOf } from "./store.ts";
 export interface Interface {
 	readonly handler: DomainEvents.Handler<ChatEvent>;
 	/** Cancel queued and active runs, their helpers and the deleted bot's other turns. */
-	readonly stopForRemoval: <P, W>(
+	readonly stop: <P, W, R>(
 		lock: HoldsWorkspaceLock<P, W>,
-		target: AutomationStore.StopTarget,
+		target: AutomationStore.Removal | CanStopRun<P, R>,
 	) => Effect.Effect<void, never, Transaction>;
 	/**
 	 * Settles the run if its work is done, for the run's workflow to check in
@@ -162,15 +163,15 @@ export const make = Effect.gen(function* () {
 	);
 
 	return Service.of({
-		stopForRemoval: (lock, target) =>
+		stop: (lock, target) =>
 			operation(
-				"stopForRemoval",
+				"stop",
 				Effect.gen(function* () {
 					const running = yield* automations.beginStopping(lock.workspace.value, target);
 					// The workspace lock prevents new work. Withdraw approvals and stop
 					// running turns before the change becomes visible, in turn then run order.
 					yield* turns.stopTurns({
-						kind: "removal",
+						kind: "stopRuns",
 						runChatIds: running.map((run) => run.chatId),
 						deletedBotId: "botId" in target ? target.botId : undefined,
 					});

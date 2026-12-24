@@ -1,41 +1,47 @@
+import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { automationsContracts } from "@sugabots/contracts/operations/automations";
 import { Effect } from "effect";
 import { ProjectAutomations } from "../../chats/automations/project-automations.ts";
 import type { Principal } from "../../principal.ts";
-import { type CanManageProject, proveCanManageProject } from "../../proofs/project-permissions.ts";
+import {
+	type CanManageAutomations,
+	proveCanManageAutomations,
+} from "../../proofs/project-permissions.ts";
 import { named } from "../../proofs/proof.ts";
 import {
 	proveReachesAutomationTrigger,
 	type ReachesAutomationTrigger,
 } from "../../proofs/reaches-automation-trigger.ts";
 import { defineOperation } from "../operation.ts";
+import { underProjectsLock } from "../projects/locking.ts";
 
 function managingTrigger<Success, Failure>(
 	principal: Principal,
 	input: { readonly projectId: string; readonly automationId: string; readonly triggerId: string },
 	body: <P, J, A, T>(
 		automations: ProjectAutomations.Interface,
-		canManage: CanManageProject<P, J>,
+		canManage: CanManageAutomations<P, J>,
 		target: ReachesAutomationTrigger<P, J, A, T>,
 	) => Effect.Effect<Success, Failure>,
 ) {
-	return named(
-		principal,
-		input.projectId,
-		input.automationId,
-		input.triggerId,
-		(principal, project, automation, trigger) =>
+	return underProjectsLock(principal, input.projectId, (lock) =>
+		named(input.projectId, input.automationId, input.triggerId, (project, automation, trigger) =>
 			Effect.gen(function* () {
 				const automations = yield* ProjectAutomations.Service;
 				const { reach, target } = yield* proveReachesAutomationTrigger(
-					principal,
+					lock.principal,
 					project,
 					automation,
 					trigger,
 				);
-				const canManage = yield* proveCanManageProject(reach);
+				const canManage = yield* proveCanManageAutomations(reach, "settings");
 				return yield* body(automations, canManage, target);
 			}),
+		),
+	).pipe(
+		Effect.catchTag("ResourceHidden", () =>
+			Effect.fail(new ResourceHidden({ resource: "automation trigger" })),
+		),
 	);
 }
 

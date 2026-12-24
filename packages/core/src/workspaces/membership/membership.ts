@@ -268,7 +268,7 @@ export const make = Effect.gen(function* () {
 			const departing = { workspaceId: lock.workspace.value, memberId };
 			yield* memberSignIns.forget(departing);
 			const automationIds = yield* pauseDepartingMembersAutomations(departing);
-			if (automationIds.length) yield* runs.stopForRemoval(lock, { automationIds });
+			if (automationIds.length) yield* runs.stop(lock, { automationIds });
 		});
 
 	const revokeMembership = (departing: { workspaceId: string; memberId: string }) =>

@@ -321,6 +321,21 @@ export const automationsContracts = {
 				"No tool starts a manual run, and a run may start none; offering one waits for tools to become operations.",
 		},
 	}),
+	"automations.stopRun": OperationContract.make("automations.stopRun", {
+		description:
+			"Stop one queued or active run and withdraw its pending approvals. Future runs stay scheduled.",
+		input: Schema.Struct({ ...inProject, runId: uuidSchema }),
+		output: Schema.Void,
+		errors: [ResourceHidden, ActionForbidden],
+		changes: true,
+		http: {
+			kind: "offered",
+			method: "POST",
+			path: "/projects/:projectId/runs/:runId/stop",
+			status: 202,
+		},
+		botLoop: { kind: "heldBack", reason: "Only a signed-in member can stop a run." },
+	}),
 	"automations.addTrigger": OperationContract.make("automations.addTrigger", {
 		description:
 			"Add a routine, webhook or GitHub trigger to an automation. A secret made for a webhook is returned once.",

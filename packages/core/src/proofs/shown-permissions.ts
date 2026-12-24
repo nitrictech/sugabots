@@ -38,6 +38,7 @@ import {
 	memberDeleting,
 	memberLeaving,
 	memberManaging,
+	memberManagingAutomations,
 	memberManagingBotConnectors,
 	memberStartingRuns,
 } from "./project-permissions.ts";
@@ -108,6 +109,7 @@ export function botPermissionsShown(
 function resourcePermissionsShown(place: MemberPlace, project: ProjectAccess): ResourcePermissions {
 	const { reaches, decides } = asMember(place, project);
 	const manages = decides(memberManaging);
+	const manageAutomations = decides(memberManagingAutomations);
 	const restricts =
 		project.defaultOf !== null &&
 		restrictsBot(place.actor, { ...project.defaultOf, systemBot: false });
@@ -121,9 +123,9 @@ function resourcePermissionsShown(place: MemberPlace, project: ProjectAccess): R
 		manageConnectors: manages,
 		manageComputer: manages,
 		useDesktop: reaches && takesOverDesktop(place, project),
-		manageAutomations: manages,
+		manageAutomations,
 		// An admin restricting a bot they don't reach may only switch its automations off.
-		pauseAutomations: manages || restricts,
+		pauseAutomations: manageAutomations || restricts,
 		runAutomations: decides(memberStartingRuns),
 	};
 }

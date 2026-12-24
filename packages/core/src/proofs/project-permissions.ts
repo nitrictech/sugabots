@@ -47,6 +47,14 @@ export interface CanManageProject<P, J> extends Proof<"CanManageProject", [P, J]
 	readonly member: MemberPlace;
 }
 
+/** P can edit automations in J without managing its other resources. */
+export interface CanManageAutomations<P, J, Via extends "settings" | "chat" = "settings">
+	extends Proof<"CanManageAutomations", [P, J]> {
+	readonly via: Via;
+	readonly reach: ReachesProject<P, J>;
+	readonly member: MemberPlace;
+}
+
 /**
  * P may change which hosts the project J's computer may reach beyond the
  * workspace's: whoever manages J. A bot may only in member bounds, where each
@@ -148,6 +156,7 @@ export const proveCanReadProjectRuns = <P, J>(
 const CanTakePartProof = defineProof("CanTakePart");
 const CanChangeChatProof = defineProof("CanChangeChat");
 const CanManageProjectProof = defineProof("CanManageProject");
+const CanManageAutomationsProof = defineProof("CanManageAutomations");
 const CanChangeAllowedHostsProof = defineProof("CanChangeAllowedHosts");
 
 const CanReadConnectorsProof = defineProof("CanReadConnectors");
@@ -184,6 +193,12 @@ export function changesIn(as: ReachedAs, project: ProjectAccess): boolean {
 export function memberManaging(as: ReachedAs, project: ProjectAccess): MemberPlace | undefined {
 	const member = memberActing(as);
 	return member && managesProject(member, project) ? member : undefined;
+}
+
+export function memberManagingAutomations(as: ReachedAs, project: ProjectAccess) {
+	if (project.defaultOf) return memberManaging(as, project);
+	const member = memberActing(as);
+	return member && mayInProjectAs(member, project, "automation.manage") ? member : undefined;
 }
 
 /** Project managers choose the bots that may use local sign-ins. */
@@ -289,6 +304,21 @@ export const proveCanManageProject = <P, J>(
 		{ reach, member },
 	);
 	return Effect.succeed(proof);
+};
+
+/** A Contributor's bot can only propose the changes that require approval in chat. */
+export const proveCanManageAutomations = <P, J, Via extends "settings" | "chat">(
+	reach: ReachesProject<P, J>,
+	via: Via,
+): Effect.Effect<CanManageAutomations<P, J, Via>, ActionForbidden> => {
+	const member =
+		reach.as.kind === "asker" && via === "settings"
+			? memberManaging(reach.as, reach.facts)
+			: memberManagingAutomations(reach.as, reach.facts);
+	if (!member) return Effect.fail(new ActionForbidden({ proof: "CanManageAutomations" }));
+	return Effect.succeed(
+		CanManageAutomationsProof.prove([reach.principal, reach.project], { reach, member, via }),
+	);
 };
 
 export const proveCanChangeAllowedHosts = <P, J>(

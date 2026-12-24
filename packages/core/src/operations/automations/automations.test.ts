@@ -120,8 +120,12 @@ describe("the automations operations, beyond who may call them", () => {
 			expect(await operationOutcome(call, who.admin, "automations.remove", target)).toBe("ok");
 		});
 
-		it("keeps self-paused routines paused after manual runs by contributors and managers", async () => {
-			const projectId = a.project;
+		it("lets a Contributor stop only the chosen run and resume a self-paused routine separately", async () => {
+			const projectId = await seedProject(a.workspace, {
+				leadBotId: a.pub.id,
+				managers: [a.admin],
+				members: [a.ed],
+			});
 			const automationId = await seedAutomation(a.workspace, projectId, { state: "paused" });
 			const triggerId = await seedRoutine(automationId, a.workspace, 3_600);
 			await onDatabase((db) =>
@@ -155,10 +159,24 @@ describe("the automations operations, beyond who may call them", () => {
 			expect(manual).toMatchObject({ duplicate: false });
 			expect(await schedule()).toEqual([{ state: "paused", next: null }]);
 
-			const resumed = await start(who.admin);
-			expect(resumed).toMatchObject({ duplicate: false });
+			const other = await start(who.admin);
+			const target = { projectId, runId: other.runId };
+			await expect(call(who.owner, "automations.stopRun", target)).rejects.toMatchObject({
+				_tag: "ResourceHidden",
+			});
+			await expect(
+				call(who.ed, "automations.stopRun", { ...target, projectId: a.otherProject }),
+			).rejects.toMatchObject({ _tag: "ResourceHidden" });
+			await call(who.ed, "automations.stopRun", target);
+			const history = await call(who.ed, "automations.projectRuns", { projectId, limit: 20 });
+			expect(history.items).toEqual(
+				expect.arrayContaining([
+					expect.objectContaining({ id: other.runId, state: "cancelled" }),
+					expect.objectContaining({ id: manual.runId, state: "queued" }),
+				]),
+			);
 			expect(await schedule()).toEqual([{ state: "paused", next: null }]);
-			await call(who.admin, "automations.update", {
+			await call(who.ed, "automations.update", {
 				projectId,
 				automationId,
 				changes: { state: "enabled" },
