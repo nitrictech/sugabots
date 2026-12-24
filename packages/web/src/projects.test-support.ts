@@ -33,8 +33,6 @@ const USER_OF_RESOURCES: ResourcePermissions = {
 	...MANAGER_OF_RESOURCES,
 	manageConnectors: false,
 	manageComputer: false,
-	manageAutomations: false,
-	pauseAutomations: false,
 };
 
 /** The only Manager of this project. */

@@ -2,6 +2,7 @@ import {
 	type ChatDetails,
 	DEFAULT_CHAT_HISTORY_LIMIT,
 	type Message,
+	messageAuthorName,
 	type Project,
 	type ToolApprovalDecision,
 	type ToolCallPart,
@@ -19,6 +20,7 @@ import { client } from "@/api.ts";
 import { dropUnreachedChat, mergeChatMessages } from "@/lib/chat-events.ts";
 import { refreshEveryWorkspaceApprovals } from "@/lib/chats.ts";
 import { failureMessage } from "@/lib/failure.ts";
+import { listNames } from "@/lib/name-list.ts";
 
 /** Deleting a chat revokes access to its history for everyone, including the Manager. */
 export function useDeleteChat({ id: projectId, workspaceId }: Project, chatId: string) {
@@ -208,33 +210,39 @@ export function useReviewToolCall(chatId: string | null, approvalId: string | un
 	};
 }
 
-/**
- * Lets the composer interrupt the turns listed in the member's chat permissions.
- * After a successful request it waits for the chat stream to remove those turns.
- */
-export function useInterruptTurns(details: ChatDetails | undefined) {
+/** One click stops a single reply. Independent replies in the same chat need a choice. */
+export function useInterruptTurns(details: ChatDetails | undefined, hasRunControl = false) {
 	const interrupt = useMutation({
-		mutationFn: ({ chatId, turnIds }: { chatId: string; turnIds: string[] }) =>
-			Promise.all(
-				turnIds.map((turnId) =>
-					Effect.runPromise(client.api.chats.interruptTurn({ params: { chatId, turnId } })),
-				),
-			),
+		mutationFn: (params: { chatId: string; turnId: string }) =>
+			Effect.runPromise(client.api.chats.interruptTurn({ params })),
 	});
 	const previous =
 		interrupt.variables?.chatId === details?.chat.id ? interrupt.variables : undefined;
 	const error = previous && interrupt.isError ? failureMessage(interrupt.error) : undefined;
-	const turns = details?.permissions?.interruptTurns;
+	const turns = details?.permissions?.interruptTurns.filter(
+		(turn) => !hasRunControl || !turn.partOfRun,
+	);
 	if (!details || !turns?.length) return { action: undefined, error };
-	const turnIds = turns.map(({ turnId }) => turnId);
+	const groups = Map.groupBy(turns, (turn) => turn.helpersOf ?? turn.turnId);
+	const replies = Array.from(groups.values()).flatMap((group, index) => {
+		const [first] = group;
+		if (!first) return [];
+		const names = group.flatMap(({ replyId }) => {
+			const reply = details.messages.find((message) => message.id === replyId);
+			return reply ? [messageAuthorName(reply.author)] : [];
+		});
+		const who = names.length === group.length ? listNames(names) : `Reply ${index + 1}`;
+		const asker = details.membersReachingProject.find((member) => member.id === first.askerId);
+		return [{ id: first.turnId, label: asker ? `${who} for ${asker.name}` : who }];
+	});
 	return {
 		action: {
-			label: turnIds.length === 1 ? "Interrupt reply" : "Interrupt replies",
 			pending:
 				previous !== undefined &&
 				(interrupt.isPending ||
-					(interrupt.isSuccess && turnIds.every((id) => previous.turnIds.includes(id)))),
-			onInterrupt: () => interrupt.mutate({ chatId: details.chat.id, turnIds }),
+					(interrupt.isSuccess && turns.some(({ turnId }) => turnId === previous.turnId))),
+			replies,
+			onInterrupt: (turnId: string) => interrupt.mutate({ chatId: details.chat.id, turnId }),
 		},
 		error,
 	};

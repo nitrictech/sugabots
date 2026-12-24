@@ -6,7 +6,6 @@ import { API_DID_NOT_ANSWER } from "@/lib/failure.ts";
 import { botAutomationsLink } from "@/lib/links.ts";
 import {
 	ownerLinkOptions,
-	ownerName,
 	type ResourceOwner,
 	resourcePermissions,
 	resourceProjectId,
@@ -42,7 +41,7 @@ export function NewAutomation({ owner }: { owner: ResourceOwner }) {
 		<Page title="New automation" place={{ kind: "owner", owner, under: "automations" }}>
 			{!resourcePermissions(owner).manageAutomations ? (
 				<EmptyState title="No automation can be made here">
-					Only members who manage {ownerName(owner)} can make one.
+					You don't have permission to create automations here.
 				</EmptyState>
 			) : (
 				<NewAutomationPage
