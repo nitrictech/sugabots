@@ -28,17 +28,6 @@ export function useWorkspaceUsage(workspaceId: string, month: UsageMonth, timeZo
 	});
 }
 
-/** `YYYY-MM-DD` for `at` in `timeZone`. */
-export function dateIn(at: Date, timeZone: string): string {
-	// Canada writes dates the ISO way round.
-	return new Intl.DateTimeFormat("en-CA", {
-		timeZone,
-		year: "numeric",
-		month: "2-digit",
-		day: "2-digit",
-	}).format(at);
-}
-
 /** The month `by` months after `month`, or before it for a negative `by`. */
 export function shiftMonth(month: UsageMonth, by: number): UsageMonth {
 	const [year = 0, monthNumber = 1] = month.split("-").map(Number);

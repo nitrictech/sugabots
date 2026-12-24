@@ -21,7 +21,7 @@ import {
 	triggerLabel,
 } from "@/lib/routine-schedule.ts";
 import { useSaving } from "@/lib/saving.ts";
-import { browserTimeZone } from "@/lib/workspace.ts";
+import { browserTimeZone } from "@/lib/time-zones.ts";
 import {
 	DialogFormBody,
 	DialogFormFooter,
@@ -48,7 +48,7 @@ import {
 	type WebhookDraft,
 } from "./AutomationWebhook.tsx";
 import { RoutineGroups } from "./RoutineSchedule.tsx";
-import { TimeZoneStep } from "./TimeZoneDialog.tsx";
+import { TimeZoneStep } from "./TimeZoneStep.tsx";
 
 /*
  * What starts an automation: its routines, then its other triggers, any number

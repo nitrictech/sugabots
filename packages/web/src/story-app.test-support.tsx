@@ -70,7 +70,6 @@ export const storyWorkspace = {
 	id: firstProject.workspaceId,
 	name: "Nitric",
 	slug: "nitric",
-	timeZone: "UTC",
 	setUpAt: "2026-09-01T00:00:00.000Z",
 };
 

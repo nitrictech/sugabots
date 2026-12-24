@@ -42,15 +42,12 @@ import {
 	membershipDepartureSchema,
 	membershipSchema,
 	newWorkspaceInvitationSchema,
-	newWorkspaceSchema,
 	ownershipHandOverSchema,
 	requiredReplacementSchema,
 	roleChangeSchema,
 	workspaceDetailsSchema,
 	workspaceInvitationSchema,
 	workspaceSchema,
-	workspaceTimeZoneChangeSchema,
-	workspaceTimeZoneSchema,
 } from "../membership.ts";
 import { referralLinkSchema, resetReferralLinkSchema } from "../referrals.ts";
 import { resourceUsageSchema, usageQuerySchema, workspaceUsageSchema } from "../usage.ts";
@@ -193,9 +190,9 @@ export const workspaceContracts = {
 	}),
 	"workspaces.create": OperationContract.make("workspaces.create", {
 		description: "Make a workspace, owned by you, with its system bots and built-in providers.",
-		input: newWorkspaceSchema,
+		input: workspaceDetailsSchema,
 		output: workspaceSchema,
-		errors: [...signInRefusals, SlugTaken, SlugShapedLikeUuid, TimeZoneUnknown],
+		errors: [...signInRefusals, SlugTaken, SlugShapedLikeUuid],
 		changes: true,
 		http: { kind: "offered", method: "POST", path: "/workspaces", status: 201 },
 		botLoop: {
@@ -210,27 +207,6 @@ export const workspaceContracts = {
 		errors: [...workspaceRefusals, SlugTaken, SlugShapedLikeUuid],
 		changes: true,
 		http: { kind: "offered", method: "PATCH", path: "/workspaces/:workspace" },
-		botLoop: signedInMemberOnly,
-	}),
-	"workspaces.timeZone": OperationContract.make("workspaces.timeZone", {
-		description: "Read the workspace's time zone.",
-		input: aWorkspace,
-		output: workspaceTimeZoneSchema,
-		errors: workspaceRefusals,
-		changes: false,
-		http: { kind: "offered", method: "GET", path: "/workspaces/:workspace/time-zone" },
-		botLoop: signedInMemberOnly,
-	}),
-	"workspaces.changeTimeZone": OperationContract.make("workspaces.changeTimeZone", {
-		description: "Change the workspace's time zone.",
-		input: Schema.Struct({
-			workspace: workspaceIdOrSlugSchema,
-			...workspaceTimeZoneChangeSchema.fields,
-		}),
-		output: Schema.Void,
-		errors: [...workspaceRefusals, TimeZoneUnknown],
-		changes: true,
-		http: { kind: "offered", method: "PUT", path: "/workspaces/:workspace/time-zone" },
 		botLoop: signedInMemberOnly,
 	}),
 	"workspaces.delete": OperationContract.make("workspaces.delete", {

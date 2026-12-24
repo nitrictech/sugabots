@@ -9,13 +9,11 @@ import { Usage } from "../../accounting/usage.ts";
 import { WorkspaceGuide } from "../../chats/assistant/workspace-guide.ts";
 import { WorkspaceSearch } from "../../chats/chats/workspace-search.ts";
 import { Membership } from "../../workspaces/membership/membership.ts";
-import { WorkspaceTimeZone } from "../../workspaces/time-zone/workspace-time-zone.ts";
 import { WorkspaceSetup } from "../../workspaces/workspace-setup/workspace-setup.ts";
 import { acceptInvitation } from "./accept-invitation.ts";
 import { changeAccess, listAccess, usageByResource } from "./access.ts";
 import { cancelInvitation } from "./cancel-invitation.ts";
 import { changeRole } from "./change-role.ts";
-import { changeTimeZone } from "./change-time-zone.ts";
 import { completeSetup } from "./complete-setup.ts";
 import { create } from "./create.ts";
 import { deleteWorkspace } from "./delete.ts";
@@ -38,7 +36,6 @@ import { rename } from "./rename.ts";
 import { resetReferralLink } from "./reset-referral-link.ts";
 import { search } from "./search.ts";
 import { searchInChat } from "./search-in-chat.ts";
-import { timeZone } from "./time-zone.ts";
 import { update } from "./update.ts";
 import { usageMonth } from "./usage-month.ts";
 import { workspaceAccess } from "./workspace-access.ts";
@@ -51,8 +48,6 @@ export const workspaceOperations = {
 	"workspaces.list": list,
 	"workspaces.create": create,
 	"workspaces.update": update,
-	"workspaces.timeZone": timeZone,
-	"workspaces.changeTimeZone": changeTimeZone,
 	"workspaces.delete": deleteWorkspace,
 	"workspaces.memberships": memberships,
 	"workspaces.listAccess": listAccess,
@@ -79,7 +74,6 @@ export const workspaceOperations = {
 
 export const workspaceLayer = Layer.mergeAll(
 	Membership.layer,
-	WorkspaceTimeZone.layer,
 	WorkspaceSetup.layer,
 	Usage.layer,
 	WorkspaceGuide.layer,

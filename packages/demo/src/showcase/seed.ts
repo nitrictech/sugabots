@@ -1282,10 +1282,7 @@ const seed = Effect.gen(function* () {
 
 /** Made the way the app makes one, so it has its system bots, built-in providers and the owner's Personal Assistant. */
 const ensureWorkspace = (ownerId: string) =>
-	Membership.createWorkspace(ownerId, {
-		...WORKSPACE,
-		timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-	}).pipe(
+	Membership.createWorkspace(ownerId, WORKSPACE).pipe(
 		Effect.map((created) => created.id),
 		Effect.catchTag("SlugTaken", () =>
 			Effect.flatMap(

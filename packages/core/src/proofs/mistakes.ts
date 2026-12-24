@@ -63,7 +63,6 @@ import { processLayer, Tier } from "../tiers.ts";
 import type { Bots } from "../workspaces/bots/bots.ts";
 import type { Membership } from "../workspaces/membership/membership.ts";
 import type { Projects } from "../workspaces/projects/projects.ts";
-import type { WorkspaceTimeZone } from "../workspaces/time-zone/workspace-time-zone.ts";
 import type { WorkspaceSetup } from "../workspaces/workspace-setup/workspace-setup.ts";
 import { proveActsForMember } from "./acts-for-member.ts";
 import type { Approved as RecordedApproval } from "./approved.ts";
@@ -1339,7 +1338,6 @@ declare const streams: Streams.Interface;
 declare const details: ChatDetailsView.Interface;
 declare const desktop: DesktopViewer.Interface;
 declare const usage: Usage.Interface;
-declare const timeZone: WorkspaceTimeZone.Interface;
 declare const apps: GitHubApps.Interface;
 declare const accounts: Accounts.Interface;
 declare const filePages: FilePages.Interface;
@@ -1402,8 +1400,6 @@ export const workspaceServiceMistakes = named(
 			yield* streams.hearingIn(inWorkspace);
 			// @ts-expect-error TS2345 [Argument of type 'CanReadWorkspace<NameA, NameB>' is not assignable to parameter of type 'CanManageWorkspace<NameA, NameB>'] Reading usage requires workspace management permission.
 			yield* usage.month(canRead, month);
-			// @ts-expect-error TS2345 [Argument of type 'CanReadWorkspace<NameA, NameB>' is not assignable to parameter of type 'CanManageWorkspace<NameA, NameB>'] Reading the time zone setting requires workspace management permission.
-			yield* timeZone.get(canRead);
 			// @ts-expect-error TS2739 [from type 'CanManageProject<unknown, unknown>'] Starting a GitHub app requires project management permission.
 			yield* apps.start(reachedProject, undefined);
 			// @ts-expect-error TS2740 [from type 'ReachesFile<unknown, unknown>'] Making a page address requires proven reach to its file.
@@ -1411,7 +1407,6 @@ export const workspaceServiceMistakes = named(
 
 			yield* streams.hearingIn(proveReachSet(inWorkspace));
 			yield* usage.month(canManage, month);
-			yield* timeZone.get(canManage);
 			yield* apps.start(yield* proveRealCanManageProject(reachedProject), undefined);
 			yield* filePages.address(yield* proveReachesFile(principal, file), 1);
 		}),

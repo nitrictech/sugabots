@@ -1,71 +1,34 @@
 import { Check } from "@nitric/suga-icons";
 import type { TimeZone } from "@sugabots/contracts";
 import { useMemo, useState } from "react";
-import { failureMessage } from "@/lib/failure.ts";
 import { noMatchesLabel, useSearchFilter } from "@/lib/search-filter.ts";
 import {
+	browserTimeZone,
 	type TimeZoneChoice,
 	type TimeZoneRegion,
 	timeZoneChoices,
 	timeZoneRegions,
 	unlistedTimeZone,
 } from "@/lib/time-zones.ts";
-import { browserTimeZone, useChangeWorkspaceTimeZone } from "@/lib/workspace.ts";
 import {
 	DialogFormBody,
 	DialogFormFooter,
-	DialogFormFrame,
 	DialogFormHeader,
 	DialogFormStep,
 } from "@/ui/patterns/dialog-form.tsx";
 import { FilterField } from "@/ui/patterns/filter-field.tsx";
 import { SettingsGroup, SettingsRow } from "@/ui/patterns/settings-page.tsx";
-import { Alert } from "@/ui/primitives/alert.tsx";
-import { Dialog } from "@/ui/primitives/dialog.tsx";
 import { RowValue } from "@/ui/primitives/list-row.tsx";
-
-/** Change the workspace time zone. */
-export function TimeZoneDialog({
-	workspaceId,
-	current,
-	open,
-	onOpenChange,
-}: {
-	workspaceId: string;
-	current: string;
-	open: boolean;
-	onOpenChange: (open: boolean) => void;
-}) {
-	const change = useChangeWorkspaceTimeZone(workspaceId);
-	return (
-		<Dialog open={open} onOpenChange={onOpenChange}>
-			<DialogFormFrame>
-				{open && (
-					<TimeZoneStep
-						current={current}
-						onChoose={(zone) => change.mutate(zone, { onSuccess: () => onOpenChange(false) })}
-						pending={change.isPending}
-						error={change.error}
-					/>
-				)}
-			</DialogFormFrame>
-		</Dialog>
-	);
-}
 
 /** Pick the device's time zone or find a zone by place, region or UTC offset. */
 export function TimeZoneStep({
 	current,
 	onChoose,
 	onBack,
-	pending = false,
-	error,
 }: {
 	current: TimeZone;
 	onChoose: (zone: TimeZone) => void;
-	onBack?: () => void;
-	pending?: boolean;
-	error?: unknown;
+	onBack: () => void;
 }) {
 	const device = browserTimeZone();
 	const choices = useMemo(() => timeZoneChoices(new Date(), current, device), [current, device]);
@@ -78,7 +41,12 @@ export function TimeZoneStep({
 		choice.zone.replaceAll("_", " "),
 		choice.offset,
 	]);
-	const alias = search.matches.length === 0 ? unlistedTimeZone(search.query, region) : undefined;
+	const typed = search.searching ? unlistedTimeZone(search.query, region) : undefined;
+	// An older alias can already be a fuzzy match for the requested name.
+	const alias =
+		typed && !search.matches.some(({ zone }) => zone.toLowerCase() === typed.zone.toLowerCase())
+			? typed
+			: undefined;
 	const deviceChoice = choices.find((choice) => choice.zone === device);
 	const selected = chosen ?? current;
 	const moving = chosen !== undefined && chosen !== current;
@@ -127,7 +95,7 @@ export function TimeZoneStep({
 		<DialogFormStep
 			onSubmit={(event) => {
 				event.preventDefault();
-				if (moving && !pending) onChoose(chosen);
+				if (moving) onChoose(chosen);
 			}}
 		>
 			<DialogFormHeader
@@ -147,22 +115,16 @@ export function TimeZoneStep({
 						</>
 					) : (
 						<SettingsGroup>
-							{search.matches.map(zoneRow)}
 							{alias && zoneRow(alias)}
+							{search.matches.map(zoneRow)}
 							{!alias && search.matches.length === 0 && (
 								<SettingsRow label={noMatchesLabel("time zones", search.query)} />
 							)}
 						</SettingsGroup>
 					)}
 				</div>
-				{error != null && <Alert variant="destructive">{failureMessage(error)}</Alert>}
 			</DialogFormBody>
-			<DialogFormFooter
-				onCancel={onBack}
-				action={pending ? "Saving…" : onBack ? "Choose" : "Save"}
-				actionDisabled={!moving || pending}
-				cancelDisabled={pending}
-			/>
+			<DialogFormFooter onCancel={onBack} action="Choose" actionDisabled={!moving} />
 		</DialogFormStep>
 	);
 }

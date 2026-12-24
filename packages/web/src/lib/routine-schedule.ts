@@ -15,8 +15,7 @@ import {
 	WEEKDAY_SHORT_NAMES,
 } from "@sugabots/contracts/routine-schedule-label";
 import { listNames } from "@/lib/name-list.ts";
-import { timeZonePlace } from "@/lib/time-zones.ts";
-import { dateIn } from "@/lib/usage.ts";
+import { dateIn, timeZonePlace } from "@/lib/time-zones.ts";
 
 /*
  * A routine's timetable as members pick and read it: every so many days, weeks

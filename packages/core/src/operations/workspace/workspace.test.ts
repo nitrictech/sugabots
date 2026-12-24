@@ -166,7 +166,7 @@ describe("the workspace operations the permission table leaves out", () => {
 			delete: false,
 		});
 		expect(
-			await operationOutcome(call, helper, "workspaces.timeZone", { workspace: a.workspace }),
+			await operationOutcome(call, helper, "workspaces.listAccess", { workspace: a.workspace }),
 		).toBe("ActionForbidden");
 	});
 

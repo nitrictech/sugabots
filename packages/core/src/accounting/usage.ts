@@ -9,7 +9,7 @@ import {
 	type UsageTotals,
 	type WorkspaceUsage,
 } from "@sugabots/contracts";
-import type { TimeZoneUnknown } from "@sugabots/contracts/errors/workspace";
+import { TimeZoneUnknown } from "@sugabots/contracts/errors/workspace";
 import { and, count, eq, gte, inArray, lt, ne, or, type SQL, sql } from "drizzle-orm";
 import { Context, DateTime, Effect, Layer } from "effect";
 import { query, serviceOperations } from "../database/database.ts";
@@ -24,7 +24,6 @@ import {
 import { botForWorkspaceSettings, projectForWorkspaceSettings } from "../proofs/facts.ts";
 import type { CanManageWorkspace } from "../proofs/workspace-permissions.ts";
 import { processLayer, Tier } from "../tiers.ts";
-import { requireTimeZoneKnownToPostgres } from "../workspaces/membership/membership.ts";
 
 /** What a workspace's models cost, from the request ledger. */
 export interface Interface {
@@ -148,6 +147,19 @@ function totalsById(rows: { id: string; totals: ModelRequestTotals }[]) {
 		result[id].push(totals);
 	}
 	return result;
+}
+
+function requireTimeZoneKnownToPostgres(timeZone: string) {
+	return query((db) =>
+		db
+			.select({ name: sql<string>`name` })
+			.from(sql`pg_timezone_names`)
+			.where(sql`name = ${timeZone}`),
+	).pipe(
+		Effect.flatMap((known) =>
+			known.length > 0 ? Effect.void : Effect.fail(new TimeZoneUnknown()),
+		),
+	);
 }
 
 const loadMonth = Effect.fn("Usage.loadMonth")(function* (

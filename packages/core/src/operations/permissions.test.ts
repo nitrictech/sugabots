@@ -410,7 +410,7 @@ const rows: {
 } = {
 	"workspaces.list": { input: () => ({}), outcomes: ownOnly },
 	"workspaces.create": {
-		input: () => ({ name: "Elsewhere", slug: `elsewhere-${unique()}`, timeZone: "UTC" }),
+		input: () => ({ name: "Elsewhere", slug: `elsewhere-${unique()}` }),
 		outcomes: ownOnly,
 	},
 	"referrals.link": { input: () => ({}), outcomes: ownOnly },
@@ -487,11 +487,6 @@ const rows: {
 
 	"workspaces.update": {
 		input: ({ a }) => ({ workspace: a.workspace, name: "Workspace A", slug: `a-${a.workspace}` }),
-		outcomes: managesA,
-	},
-	"workspaces.timeZone": { input: inA, outcomes: managesA },
-	"workspaces.changeTimeZone": {
-		input: ({ a }) => ({ workspace: a.workspace, timeZone: "UTC" }),
 		outcomes: managesA,
 	},
 	"usage.month": {

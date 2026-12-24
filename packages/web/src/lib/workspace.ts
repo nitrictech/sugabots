@@ -1,12 +1,10 @@
-import {
-	type AccessChange,
-	type AssignableWorkspaceRole,
-	type ManagerReplacement,
-	type TimeZone,
-	timeZoneSchema,
-	type Workspace,
-	type WorkspacePermissions,
-	type WorkspaceRole,
+import type {
+	AccessChange,
+	AssignableWorkspaceRole,
+	ManagerReplacement,
+	Workspace,
+	WorkspacePermissions,
+	WorkspaceRole,
 } from "@sugabots/contracts";
 import {
 	queryOptions,
@@ -96,9 +94,7 @@ export function useCreateWorkspace() {
 	const queries = useQueryClient();
 	return useMutation({
 		mutationFn: ({ name, slug }: { name: string; slug: string }) =>
-			Effect.runPromise(
-				client.api.workspaces.create({ payload: { name, slug, timeZone: browserTimeZone() } }),
-			),
+			Effect.runPromise(client.api.workspaces.create({ payload: { name, slug } })),
 		onSuccess: async (workspace) => {
 			chooseWorkspace(workspace.id);
 			await queries.invalidateQueries({ queryKey: ["workspaces"] });
@@ -124,12 +120,6 @@ export function useDeleteWorkspace() {
 	});
 }
 
-/** The browser's time zone, if the API accepts it. */
-export function browserTimeZone(): TimeZone | undefined {
-	const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-	return Schema.is(timeZoneSchema)(zone) ? zone : undefined;
-}
-
 export function useUpdateWorkspace(workspaceId: string | undefined) {
 	const queries = useQueryClient();
 	return useMutation({
@@ -142,20 +132,6 @@ export function useUpdateWorkspace(workspaceId: string | undefined) {
 				}),
 			);
 		},
-		onSuccess: () => queries.invalidateQueries({ queryKey: ["workspaces"] }),
-	});
-}
-
-export function useChangeWorkspaceTimeZone(workspaceId: string) {
-	const queries = useQueryClient();
-	return useMutation({
-		mutationFn: (timeZone: TimeZone) =>
-			Effect.runPromise(
-				client.api.workspaces.changeTimeZone({
-					params: { workspace: workspaceId },
-					payload: { timeZone },
-				}),
-			),
 		onSuccess: () => queries.invalidateQueries({ queryKey: ["workspaces"] }),
 	});
 }

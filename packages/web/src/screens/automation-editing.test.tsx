@@ -18,7 +18,7 @@ import {
 	triager,
 } from "@/api.test-support.tsx";
 import { client } from "@/client.test-support.ts";
-import { dateIn } from "@/lib/usage.ts";
+import { dateIn } from "@/lib/time-zones.ts";
 import { personalBot, personalBotAccess } from "./BotRestrictions.test-support.ts";
 
 vi.mock("@/api.ts", () => import("@/client.test-support.ts"));
@@ -913,15 +913,15 @@ describe("a bot's automations", () => {
 		await openTrigger(/^Weekdays at 8:00/);
 		fireEvent.click(screen.getByRole("button", { name: /^Time zone/ }));
 		fireEvent.change(screen.getByRole("searchbox", { name: "Filter time zones" }), {
-			target: { value: "Kolkata" },
+			target: { value: "asia/kathmandu" },
 		});
-		fireEvent.click(await screen.findByRole("button", { name: /^Kolkata/ }));
+		fireEvent.click(await screen.findByRole("button", { name: /^Kathmandu/ }));
 		fireEvent.click(screen.getByRole("button", { name: "Choose" }));
 		fireEvent.click(screen.getByRole("button", { name: "Save" }));
 		await waitFor(() =>
 			expect(client.api.automations.updateTrigger).toHaveBeenCalledWith({
 				params: onlyTrigger(morningBrief),
-				payload: { trigger: { kind: "routine", timezone: "Asia/Kolkata" } },
+				payload: { trigger: { kind: "routine", timezone: "Asia/Kathmandu" } },
 			}),
 		);
 	});

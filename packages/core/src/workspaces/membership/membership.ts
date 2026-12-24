@@ -8,7 +8,6 @@ import {
 	type ManagerReplacement,
 	type Membership,
 	type MembershipDeparture,
-	type NewWorkspace,
 	type NewWorkspaceInvitation,
 	type RequiredReplacement,
 	streamEvent,
@@ -34,7 +33,6 @@ import {
 	OwnerStays,
 	SlugShapedLikeUuid,
 	SlugTaken,
-	TimeZoneUnknown,
 } from "@sugabots/contracts/errors/workspace";
 import { and, asc, eq, gt, sql } from "drizzle-orm";
 import { Context, DateTime, Duration, Effect, Layer } from "effect";
@@ -114,8 +112,8 @@ export interface Interface {
 	/** A workspace owned by the user, with its system bots, built-in providers and their Personal Assistant. */
 	readonly create: <P>(
 		signedIn: SignedInUser<P>,
-		details: NewWorkspace,
-	) => Effect.Effect<Workspace, SlugTaken | SlugShapedLikeUuid | TimeZoneUnknown>;
+		details: WorkspaceDetails,
+	) => Effect.Effect<Workspace, SlugTaken | SlugShapedLikeUuid>;
 	readonly update: <P, W>(
 		canManage: CanManageWorkspace<P, W>,
 		details: WorkspaceDetails,
@@ -434,9 +432,6 @@ export const make = Effect.gen(function* () {
 				"create",
 				Effect.gen(function* () {
 					yield* requireSlugUnlikeUuid(details.slug);
-					if (details.timeZone !== undefined) {
-						yield* requireTimeZoneKnownToPostgres(details.timeZone);
-					}
 					return yield* createWorkspace(signedIn.userId, details).pipe(
 						Effect.provideContext(provisioning),
 					);
@@ -858,7 +853,7 @@ export const layer = layerNoDeps.pipe(
  * Assistant: what `create` does once it has proved who asks. The seeds make
  * theirs with it, the way the app does.
  */
-export const createWorkspace = (ownerId: string, details: NewWorkspace) =>
+export const createWorkspace = (ownerId: string, details: WorkspaceDetails) =>
 	transaction(
 		Effect.gen(function* () {
 			const bots = yield* BotStore.Service;
@@ -927,7 +922,6 @@ const workspaceColumns = {
 	id: workspace.id,
 	name: workspace.name,
 	slug: workspace.slug,
-	timeZone: workspace.timeZone,
 	setUpAt: workspace.setUpAt,
 };
 
@@ -939,19 +933,6 @@ const INVITATION_LIFETIME = Duration.days(INVITATION_LIFETIME_DAYS);
 
 function requireSlugUnlikeUuid(slug: string) {
 	return isUuid(slug) ? Effect.fail(new SlugShapedLikeUuid()) : Effect.void;
-}
-
-export function requireTimeZoneKnownToPostgres(timeZone: string) {
-	return query((db) =>
-		db
-			.select({ name: sql<string>`name` })
-			.from(sql`pg_timezone_names`)
-			.where(sql`name = ${timeZone}`),
-	).pipe(
-		Effect.flatMap((known) =>
-			known.length > 0 ? Effect.void : Effect.fail(new TimeZoneUnknown()),
-		),
-	);
 }
 
 function invitationView(row: {
