@@ -87,6 +87,7 @@ import { Row, Stack } from "@/ui/primitives/layout.tsx";
 import { ListRow, RowIcon, RowInput, RowMenuTrigger, RowTitle } from "@/ui/primitives/list-row.tsx";
 import { Popover, PopoverContent, PopoverTrigger } from "@/ui/primitives/popover.tsx";
 import { ScrollArea } from "@/ui/primitives/scroll-area.tsx";
+import { Separator } from "@/ui/primitives/separator.tsx";
 import { SpacedText } from "@/ui/primitives/spaced-text.tsx";
 import { Spinner } from "@/ui/primitives/spinner.tsx";
 import { StatusMessage } from "@/ui/primitives/status.tsx";
@@ -1278,14 +1279,17 @@ function Models({ provider }: { provider: ModelProvider }) {
 			note="Only switched-on models show up when choosing a bot's model."
 		>
 			{(large || search !== "") && (
-				<div className="border-border border-b p-2.5">
-					<FilterField
-						label="Filter models"
-						placeholder={`Filter ${provider.models.length} models`}
-						value={search}
-						onChange={setSearch}
-					/>
-				</div>
+				<>
+					<div className="p-2.5">
+						<FilterField
+							label="Filter models"
+							placeholder={`Filter ${provider.models.length} models`}
+							value={search}
+							onChange={setSearch}
+						/>
+					</div>
+					<Separator />
+				</>
 			)}
 			<ScrollingWhen large={large}>
 				{shown.length === 0 && <NoModelsRow query={query} />}

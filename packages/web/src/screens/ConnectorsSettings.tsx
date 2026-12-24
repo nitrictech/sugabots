@@ -601,9 +601,9 @@ function BuiltInConnectorList({
 				</SettingsGroup>
 			)}
 			{matches.length === 0 && searching && (
-				<p className="m-0 px-1 text-muted-foreground text-xs">
+				<Text as="p" size="xs" tone="muted" leading="auto" className="mx-1 wrap-anywhere">
 					{noMatchesLabel("connectors", query)}
-				</p>
+				</Text>
 			)}
 			<SettingsGroup label="Custom">
 				<SettingsRow
