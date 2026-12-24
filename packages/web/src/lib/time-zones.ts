@@ -10,6 +10,23 @@ export interface TimeZoneChoice {
 	readonly offset: string;
 }
 
+/** The browser's time zone, if the API accepts it. */
+export function browserTimeZone(): TimeZone | undefined {
+	const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+	return Schema.is(timeZoneSchema)(zone) ? zone : undefined;
+}
+
+/** `YYYY-MM-DD` for `at` in `timeZone`. */
+export function dateIn(at: Date, timeZone: string): string {
+	// Canada writes dates the ISO way round.
+	return new Intl.DateTimeFormat("en-CA", {
+		timeZone,
+		year: "numeric",
+		month: "2-digit",
+		day: "2-digit",
+	}).format(at);
+}
+
 /** Every time zone this browser lists, by name, with UTC. */
 export function timeZoneNames(): TimeZone[] {
 	const zones = Intl.supportedValuesOf("timeZone");
@@ -37,7 +54,12 @@ export function unlistedTimeZone(
 		: NAMED_REGIONS.map(([prefix]) => `${prefix}/${name}`);
 	for (const zone of candidates) {
 		if (!Schema.is(timeZoneSchema)(zone)) continue;
-		const choice = timeZoneChoice(zone, new Date());
+		// Temporal corrects the casing without replacing a current name with an older alias.
+		const named =
+			typeof Temporal === "undefined"
+				? zone.replace(/(?:^|[/_-])[a-z]/g, (initial) => initial.toUpperCase())
+				: Temporal.Now.zonedDateTimeISO(zone).timeZoneId;
+		const choice = timeZoneChoice(named, new Date());
 		if (!region || timeZoneRegions([choice])[0]?.name === region.name) return choice;
 	}
 	return undefined;

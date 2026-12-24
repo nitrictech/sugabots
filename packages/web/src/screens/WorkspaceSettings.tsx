@@ -49,7 +49,6 @@ import { ComputerSettings } from "./ComputerSettings.tsx";
 import { DefaultModelSettings, ModelsSettings, SystemModelSettings } from "./ModelsSettings.tsx";
 import { NotificationsSettings } from "./NotificationsSettings.tsx";
 import { ProviderSettings } from "./ProviderSettings.tsx";
-import { TimeZoneDialog } from "./TimeZoneDialog.tsx";
 import { UsageSettings } from "./UsageSettings.tsx";
 import { WebSearchSettings } from "./WebSearchSettings.tsx";
 import { WorkspaceAccessSettings } from "./WorkspaceAccessSettings.tsx";
@@ -145,7 +144,6 @@ function GeneralSettings({
 	const { workspace } = useWorkspace();
 	const { data: memberships } = useMemberships(workspace?.id);
 	const { data: projects } = useProjects();
-	const [choosingTimeZone, setChoosingTimeZone] = useState(false);
 	const [confirmingDelete, setConfirmingDelete] = useState(false);
 	const deleteWorkspace = useDeleteWorkspace();
 	const update = useUpdateWorkspace(workspace?.id);
@@ -176,23 +174,11 @@ function GeneralSettings({
 					onCommit={(name) => update.mutateAsync({ name, slug: workspace.slug })}
 				/>
 				<SettingsRow
-					label="Time zone"
-					trailing={<RowValue>{workspace.timeZone}</RowValue>}
-					chevron
-					onClick={() => setChoosingTimeZone(true)}
-				/>
-				<SettingsRow
 					label="Your access"
 					trailing={<RowValue>{workspaceRoleLabel(role)}</RowValue>}
 				/>
 			</SettingsGroup>
 
-			<TimeZoneDialog
-				workspaceId={workspace.id}
-				current={workspace.timeZone}
-				open={choosingTimeZone}
-				onOpenChange={setChoosingTimeZone}
-			/>
 			{canDelete && (
 				<>
 					<SettingsDanger

@@ -49,7 +49,8 @@ import { readDraftFiles, writeDraftFiles } from "@/lib/draft-files.ts";
 import { isAccessDenied } from "@/lib/failure.ts";
 import { findProject, useProjects } from "@/lib/projects.ts";
 import type { ResourceOwner } from "@/lib/resource-owner.tsx";
-import { browserTimeZone, useWorkspace } from "@/lib/workspace.ts";
+import { browserTimeZone } from "@/lib/time-zones.ts";
+import { useWorkspace } from "@/lib/workspace.ts";
 
 const PAGE_SIZE = 30;
 

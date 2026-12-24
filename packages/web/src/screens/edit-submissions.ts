@@ -8,7 +8,7 @@ import { settleFileDraftChat, type useFileChatDraft } from "@/lib/chat-draft.ts"
 import { removeUnsentAttachment } from "@/lib/chat-files.ts";
 import { isFileGoneRefusal } from "@/lib/composer-attachments.ts";
 import { failureMessage } from "@/lib/failure.ts";
-import { browserTimeZone } from "@/lib/workspace.ts";
+import { browserTimeZone } from "@/lib/time-zones.ts";
 
 const request = filesContracts["files.requestEdit"].input;
 const submissionSchema = Schema.Struct({

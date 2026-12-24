@@ -17,9 +17,8 @@ import { modelName } from "@/lib/model-providers.ts";
 import { formatCount } from "@/lib/name-list.ts";
 import { projectPalettes } from "@/lib/project-looks.ts";
 import { PROVIDER_HUES } from "@/lib/provider-hues.ts";
-import { timeZoneNames } from "@/lib/time-zones.ts";
+import { browserTimeZone, dateIn, timeZoneNames } from "@/lib/time-zones.ts";
 import {
-	dateIn,
 	dayLabel,
 	formatUsd,
 	longMonthLabel,
@@ -27,7 +26,6 @@ import {
 	shiftMonth,
 	useWorkspaceUsage,
 } from "@/lib/usage.ts";
-import { browserTimeZone } from "@/lib/workspace.ts";
 import { lazyNamed } from "@/routes/lazy-screen.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { SettingsGroup, SettingsPage } from "@/ui/patterns/settings-page.tsx";

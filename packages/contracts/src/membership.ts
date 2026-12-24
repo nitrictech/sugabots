@@ -2,7 +2,6 @@ import { Schema } from "effect";
 import { currentUserSchema } from "./api.ts";
 import { emailSchema } from "./email.ts";
 import { slugSchema } from "./projects.ts";
-import { timeZoneSchema } from "./time-zones.ts";
 import { isoTimestampSchema } from "./timestamps.ts";
 import { uuidSchema } from "./uuid.ts";
 import { assignableWorkspaceRoleSchema, workspaceRoleSchema } from "./workspaces.ts";
@@ -14,12 +13,6 @@ export const workspaceSchema = Schema.Struct({
 	id: uuidSchema,
 	name: Schema.String,
 	slug: Schema.String,
-	/**
-	 * The workspace's IANA time zone. Checked when it is set, not when it is read:
-	 * which zones exist depends on the runtime, and one this runtime doesn't
-	 * know must not stop the workspace loading.
-	 */
-	timeZone: Schema.String,
 	/** When its setup was finished, or null while it is still being set up. */
 	setUpAt: Schema.NullOr(isoTimestampSchema),
 });
@@ -32,22 +25,6 @@ export const workspaceDetailsSchema = Schema.Struct({
 	slug: workspaceSlugSchema,
 });
 export type WorkspaceDetails = typeof workspaceDetailsSchema.Type;
-
-export const newWorkspaceSchema = Schema.Struct({
-	...workspaceDetailsSchema.fields,
-	/** The creator's own time zone. Without one, the workspace is in `DEFAULT_TIME_ZONE`. */
-	timeZone: Schema.optional(timeZoneSchema),
-});
-export type NewWorkspace = typeof newWorkspaceSchema.Type;
-
-export const workspaceTimeZoneSchema = Schema.Struct({
-	timeZone: Schema.String,
-	/** Older clients use this count to warn before moving routines. It is always zero. */
-	automationsWithRoutines: Schema.Number,
-});
-export type WorkspaceTimeZone = typeof workspaceTimeZoneSchema.Type;
-
-export const workspaceTimeZoneChangeSchema = Schema.Struct({ timeZone: timeZoneSchema });
 
 /** `id` is the membership, which role changes and removal address. */
 export const membershipSchema = Schema.Struct({

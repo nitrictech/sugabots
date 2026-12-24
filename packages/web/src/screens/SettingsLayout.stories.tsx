@@ -30,7 +30,7 @@ const meta = preview.meta({
 	},
 });
 
-/** General: the workspace's name, its time zone and your access, under the workspace settings heading. */
+/** General: the workspace's name and your access, under the workspace settings heading. */
 export const General = meta.story({
 	render: () => <StoryApp path={settingsAt()} />,
 	play: async ({ canvas }) => {
@@ -40,9 +40,8 @@ export const General = meta.story({
 				name: "General",
 			}),
 		).toHaveAttribute("aria-current", "page");
-		await expect(await canvas.findByText("Time zone")).toBeInTheDocument();
 		await expect(
-			canvas.getByRole("heading", { name: "Workspace settings", level: 1 }),
+			await canvas.findByRole("heading", { name: "Workspace settings", level: 1 }),
 		).toBeVisible();
 		await expect(canvas.queryByRole("navigation", { name: "Breadcrumb" })).toBeNull();
 	},

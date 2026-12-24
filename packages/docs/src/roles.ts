@@ -105,7 +105,7 @@ export const roleAbilities: readonly RoleAbility[] = [
 	{ label: "See that personal bots exist, but not their chats", roles: ADMINISTRATORS },
 	{ label: "Connect models and web search", roles: ADMINISTRATORS },
 	{ label: "See what the workspace's models cost", roles: ADMINISTRATORS },
-	{ label: "Rename the workspace and set its time zone", roles: ADMINISTRATORS },
+	{ label: "Rename the workspace", roles: ADMINISTRATORS },
 	{
 		label: "Invite members and manage existing Members and Viewers",
 		roles: ADMINISTRATORS,

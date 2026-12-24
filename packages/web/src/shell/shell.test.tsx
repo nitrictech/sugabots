@@ -88,7 +88,6 @@ describe("the workspace choice", () => {
 		id: "0199a3a0-0000-7000-8000-0000000000f9",
 		name: "Nitric",
 		slug: "nitric",
-		timeZone: "UTC",
 		setUpAt: "2026-09-01T00:00:00.000Z",
 	};
 
@@ -432,7 +431,7 @@ describe("the workspace choice", () => {
 		mount("/suga/settings");
 
 		await screen.findByRole("heading", { name: "Workspace settings" });
-		await screen.findByText("Your access");
+		await screen.findByRole("heading", { name: "Workspace settings" });
 		expect(screen.queryByRole("button", { name: "Delete workspace" })).toBeNull();
 	});
 
@@ -1337,17 +1336,6 @@ describe("the settings navigation", () => {
 		await waitFor(() => expect(settingsOpenIn(router)).toBe("account"));
 	});
 
-	it("shows the workspace's time zone under General", async () => {
-		onWideScreen();
-		client.api.workspaces.list.mockReturnValue(
-			Effect.succeed([{ ...workspace, timeZone: "Australia/Sydney" }]),
-		);
-		mount("/suga/settings");
-
-		await screen.findByText("Time zone");
-		screen.getByText("Australia/Sydney");
-	});
-
 	it("leaves the roster uncounted while you are the only member in it", async () => {
 		onWideScreen();
 		client.api.workspaces.memberships.mockReturnValue(
@@ -1853,7 +1841,6 @@ describe("routes", () => {
 			id: "0199a3a0-0000-7000-8000-0000000000f9",
 			name: "Nitric",
 			slug: "nitric",
-			timeZone: "UTC",
 			setUpAt: "2026-09-01T00:00:00.000Z",
 		};
 		client.api.workspaces.invitation.mockReturnValue(
@@ -2695,20 +2682,14 @@ describe("workspace settings", () => {
 		await screen.findByText("Sent again");
 	});
 
-	it("lets somebody with no workspace start their first one, in their own time zone", async () => {
+	it("lets somebody with no workspace start their first one", async () => {
 		onWideScreen();
-		const browserOptions = new Intl.DateTimeFormat().resolvedOptions();
-		const browser = vi
-			.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions")
-			.mockReturnValue({ ...browserOptions, timeZone: "Australia/Sydney" });
-		onTestFinished(() => browser.mockRestore());
 		client.api.workspaces.list.mockReturnValue(Effect.succeed([]));
 		client.api.workspaces.create.mockReturnValue(
 			Effect.succeed({
 				id: "0199a3a0-0000-7000-8000-0000000000f9",
 				name: "Nitric",
 				slug: "nitric",
-				timeZone: "Australia/Sydney",
 			}),
 		);
 		const { router } = mount("/suga/settings");
@@ -2721,7 +2702,7 @@ describe("workspace settings", () => {
 		await waitFor(() => {
 			expect(router.state.location.pathname).toBe("/workspace-setup");
 			expect(client.api.workspaces.create).toHaveBeenCalledWith({
-				payload: { name: "Nitric", slug: "nitric", timeZone: "Australia/Sydney" },
+				payload: { name: "Nitric", slug: "nitric" },
 			});
 		});
 	});
@@ -2948,7 +2929,7 @@ describe("settings on a phone", () => {
 	it("opens General by name, with the way back to You", async () => {
 		mount("/suga/settings/general");
 
-		await screen.findByText("Time zone");
+		await screen.findByText("Your access");
 		const page = screen.getByRole("main");
 		expect(within(page).getByRole("link", { name: "Back" }).getAttribute("href")).toBe("/suga/you");
 	});

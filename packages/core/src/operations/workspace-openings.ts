@@ -7,7 +7,7 @@
  *
  * ```ts
  * managingWorkspace(principal, input.workspace, (canManage) =>
- * 	timeZones.change(canManage, input.timeZone),
+ * 	usage.month(canManage, input.month, input.timeZone),
  * );
  * ```
  *

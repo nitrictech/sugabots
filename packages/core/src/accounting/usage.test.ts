@@ -39,7 +39,7 @@ describe.skipIf(!process.env.DATABASE_URL)("usage, against Postgres", () => {
 
 	beforeEach(async () => {
 		const { workspace, members } = await createWorkspaceFixture(
-			{ timeZone: "Australia/Sydney" },
+			{},
 			{
 				admin: { role: "admin" },
 				otherAdmin: { role: "admin" },

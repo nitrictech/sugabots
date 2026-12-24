@@ -136,7 +136,7 @@ export const workspace = pgTable(
 		name: text("name").notNull(),
 		// URL-facing identifier: `/acme`. Unique across the server.
 		slug: text("slug").notNull(),
-		/** An IANA time zone: where the workspace's days and months begin. */
+		/** Legacy value retained for upgrades. Routines and reports choose their own time zones. */
 		timeZone: text("time_zone").notNull().default(DEFAULT_TIME_ZONE),
 		/** When its setup was finished; null while it is still being set up. */
 		setUpAt: timestamp("set_up_at", { withTimezone: true }),

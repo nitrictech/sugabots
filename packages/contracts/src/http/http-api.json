@@ -2738,24 +2738,6 @@
 				"ResourceHidden": 404
 			}
 		},
-		"workspaces.changeTimeZone": {
-			"route": "PUT /workspaces/:workspace/time-zone",
-			"answers": [
-				204
-			],
-			"params": {
-				"workspace": "string"
-			},
-			"query": {},
-			"body": {
-				"timeZone": "string"
-			},
-			"errors": {
-				"ActionForbidden": 403,
-				"ResourceHidden": 404,
-				"TimeZoneUnknown": 400
-			}
-		},
 		"workspaces.create": {
 			"route": "POST /workspaces",
 			"answers": [
@@ -2765,14 +2747,12 @@
 			"query": {},
 			"body": {
 				"name": "string",
-				"slug": "string",
-				"timeZone": "optional string | null"
+				"slug": "string"
 			},
 			"errors": {
 				"ActionForbidden": 403,
 				"SlugShapedLikeUuid": 400,
-				"SlugTaken": 409,
-				"TimeZoneUnknown": 400
+				"SlugTaken": 409
 			}
 		},
 		"workspaces.delete": {
@@ -3012,21 +2992,6 @@
 				"ActionForbidden": 403,
 				"ResourceHidden": 404,
 				"SearchTookTooLong": 503
-			}
-		},
-		"workspaces.timeZone": {
-			"route": "GET /workspaces/:workspace/time-zone",
-			"answers": [
-				200
-			],
-			"params": {
-				"workspace": "string"
-			},
-			"query": {},
-			"body": {},
-			"errors": {
-				"ActionForbidden": 403,
-				"ResourceHidden": 404
 			}
 		},
 		"workspaces.update": {
