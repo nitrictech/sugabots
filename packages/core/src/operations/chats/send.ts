@@ -16,6 +16,7 @@ export const send = defineOperation(chatsContracts["chats.send"], (principal, in
 				const canTakePart = yield* proveCanTakePart(yield* proveReachesChat(principal, chat));
 				return yield* chats.post(signedIn, canTakePart, {
 					retryKey: input.retryKey,
+					timeZone: input.timeZone,
 					content: input.message,
 					attachments: input.attachments,
 					replyTo: input.replyTo,

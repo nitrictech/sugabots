@@ -605,6 +605,8 @@ export const message = pgTable(
 		authorMemberId: uuid("author_member_id").references(() => user.id, { onDelete: "restrict" }),
 		authorBotId: uuid("author_bot_id").references(() => bot.id, { onDelete: "cascade" }),
 		automationTrigger: jsonb("automation_trigger").$type<AutomationTriggerAuthor>(),
+		/** The calendar for work this message starts, kept private from other members. */
+		timeZone: text("time_zone"),
 		briefTurnRule: text("brief_turn_rule").$type<BriefTurnRule>(),
 		status: text("status").$type<MessageStatus>().notNull(),
 		parts: jsonb("parts").$type<StoredMessagePart[]>().notNull(),

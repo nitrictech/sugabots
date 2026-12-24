@@ -635,6 +635,7 @@ describe.skipIf(!process.env.DATABASE_URL)("automation tools through the bot loo
 				projectId,
 				automationId: created.id,
 				requestId: crypto.randomUUID(),
+				timeZone: "Asia/Kathmandu",
 			});
 			await startRunning(
 				onPostgres(Context.get(loop.services, AutomationRunner.Service)),
@@ -642,6 +643,7 @@ describe.skipIf(!process.env.DATABASE_URL)("automation tools through the bot loo
 			);
 			const { model, requests } = requestTool("list_automations", {});
 			const ran = await loop.runTurn(run.chatId, { model });
+			expect(requests[0]?.messages.at(-1)?.content).toContain("Asia/Kathmandu");
 			expect(requests[0]?.tools).toHaveProperty("list_automations");
 			expect(requests[0]?.tools).not.toHaveProperty("create_automation");
 			expect(requests[0]?.tools).not.toHaveProperty("update_automation");
@@ -669,9 +671,11 @@ describe.skipIf(!process.env.DATABASE_URL)("automation tools through the bot loo
 			chatId: feed.id,
 			retryKey: crypto.randomUUID(),
 			message: "List the automations.",
+			timeZone: "America/New_York",
 		});
 		const { model, requests } = requestTool("list_automations", {});
 		const ran = await loop.runTurn(feed.id, { model });
+		expect(requests[0]?.messages.at(-1)?.content).toContain("America/New_York");
 
 		expect(requests[0]?.tools).toHaveProperty("list_automations");
 		expect(requests[0]?.tools).not.toHaveProperty("create_automation");

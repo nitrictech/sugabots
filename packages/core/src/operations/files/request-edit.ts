@@ -19,6 +19,7 @@ export const requestEdit = defineOperation(
 				const edit = yield* proveCanEditFile(yield* proveReachesFile(who, file));
 				const request = {
 					retryKey: input.retryKey,
+					timeZone: input.timeZone,
 					content: input.message,
 					botId: input.botId.toLowerCase(),
 					instruction: input.instruction,

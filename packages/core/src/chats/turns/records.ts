@@ -325,10 +325,11 @@ export const make = Effect.gen(function* () {
 				const steerMessages: readonly ModelMessage[] =
 					steers.length === 0
 						? []
-						: steerPromptMessages(steers, {
-								botId: replyTurn.botId,
-								usesComputer: (yield* execution.context(turnId)).bot.usesComputer,
-							}).map(({ role, content }) => ({ role, content }));
+						: steerPromptMessages(
+								steers,
+								yield* execution.context(turnId),
+								yield* DateTime.nowAsDate,
+							).map(({ role, content }) => ({ role, content }));
 				const draft = yield* Ref.make<ReplyDraft>(
 					checkpoint?.reply ?? { content: "", toolCalls: [] },
 				);
@@ -410,7 +411,11 @@ export const make = Effect.gen(function* () {
 				yield* turns.recordModelRequest(runsTurn, {
 					modelInput,
 					messages: finished.responseMessages,
-					steers: { ids: steers.map(({ id }) => id), messages: steerMessages },
+					steers: {
+						ids: steers.map(({ id }) => id),
+						messages: steerMessages,
+						timeZone: steers.findLast((steer) => steer.timeZone)?.timeZone ?? undefined,
+					},
 					reply: written,
 					contextTokens: finished.contextTokens,
 					calls: finished.toolCalls,

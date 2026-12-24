@@ -286,6 +286,7 @@ export type AttentionCounts = typeof attentionCountsSchema.Type;
  */
 export const firstChatMessageSchema = Schema.Struct({
 	retryKey: uuidSchema,
+	timeZone: newMessageSchema.fields.timeZone,
 	message: newMessageSchema.fields.message,
 	attachments: newMessageSchema.fields.attachments,
 }).check(messageHasTextOrFile);

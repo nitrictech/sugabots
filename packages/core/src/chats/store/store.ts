@@ -93,6 +93,7 @@ export interface Interface {
 			recipientBotId: string;
 			briefingBotId: string;
 			brief: string;
+			timeZone: string | null;
 			briefTurnRule: schema.BriefTurnRule | null;
 		},
 	) => Effect.Effect<schema.PlacedChatRow>;
@@ -129,6 +130,7 @@ export interface Interface {
 	 */
 	readonly insertMemberPost: (input: {
 		retryKey: string;
+		timeZone?: string;
 		chatId: string;
 		author: MemberIdentity;
 		/** May be empty when the message carries files. */
@@ -160,6 +162,7 @@ export interface Interface {
 	/** Posts what started an automation run into its chat, as the run's first message. */
 	readonly postAutomationTrigger: (input: {
 		chatId: string;
+		timeZone?: string;
 		trigger: AutomationTriggerAuthor;
 		content: string;
 	}) => Effect.Effect<schema.MessageRow>;
@@ -484,6 +487,7 @@ export const make = Effect.gen(function* () {
 						const brief = yield* insertTextMessage({
 							chatId: created.id,
 							authorBotId: input.briefingBotId,
+							timeZone: input.timeZone,
 							briefTurnRule: input.briefTurnRule,
 							content: input.brief,
 						});
@@ -624,6 +628,7 @@ export const make = Effect.gen(function* () {
 								retryKey: input.retryKey,
 								chatId: input.chatId,
 								authorMemberId: input.author.id,
+								timeZone: input.timeZone,
 								content: input.content,
 								replyToMessageId: input.replyTo,
 							},
@@ -699,6 +704,7 @@ export const make = Effect.gen(function* () {
 				insertTextMessage({
 					chatId: input.chatId,
 					automationTrigger: input.trigger,
+					timeZone: input.timeZone,
 					content: input.content,
 				}),
 			),

@@ -820,7 +820,10 @@ describe("a bot's automations", () => {
 		await waitFor(() =>
 			expect(client.api.automations.run).toHaveBeenCalledWith({
 				params: { projectId: researcher.defaultProjectId, automationId: churnReport.automation.id },
-				payload: { requestId: expect.any(String) },
+				payload: {
+					requestId: expect.any(String),
+					timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+				},
 			}),
 		);
 	});

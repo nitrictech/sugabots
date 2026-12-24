@@ -103,9 +103,10 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 	});
 
 	/** `memberId` writes `content` to the bot in the chat, and the message they posted. */
-	const say = (memberId: string, content: string, inChat = chatId) =>
+	const say = (memberId: string, content: string, inChat = chatId, timeZone?: string) =>
 		chatsAs(memberId).send({
 			chatId: inChat,
+			timeZone,
 			retryKey: randomUUID(),
 			message: `@${handle} ${content}`,
 		});
@@ -383,7 +384,8 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 			let steer: string | undefined;
 			const { model, requests } = scriptedWith(
 				async (request) => {
-					if (request.step === 0) steer = (await say(sam, "And answer in French.")).id;
+					if (request.step === 0)
+						steer = (await say(sam, "And answer in French.", chatId, "Europe/Paris")).id;
 				},
 				resolve(),
 				{ text: ["C'est fait."] },
@@ -394,6 +396,7 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 			expect(ran.outcomes).toEqual([{ _tag: "Continue" }, { _tag: "Finished" }]);
 			expect(readOf(requests[0])).not.toContain("answer in French");
 			expect(readSinceOf(requests[1])).toContain("answer in French");
+			expect(readSinceOf(requests[1])).toContain("Europe/Paris");
 			expect(await steersOf(ran.turnId)).toEqual([steer]);
 			expect(await runOnPostgres(waitingTurns({ chatId, botId }))).toEqual([]);
 			expect(await storedTurn(ran.turnId)).toMatchObject({ status: "done" });
@@ -1027,9 +1030,9 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 		});
 
 		it("reads up to the latest of its asker's messages that joined it, with others' between", async () => {
-			await say(sam, "Sam's first.");
+			await say(sam, "Sam's first.", chatId, "Europe/London");
 			await say(vee, "Vee's between.");
-			await say(sam, "Sam's second.");
+			await say(sam, "Sam's second.", chatId, "Asia/Tokyo");
 			const { model, requests } = scriptedSteps({ text: ["Answered."] });
 
 			await loop.runTurn(chatId, { model });
@@ -1038,6 +1041,7 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 			expect(read).toContain("Sam's first.");
 			expect(read).toContain("Vee's between.");
 			expect(read).toContain("Sam's second.");
+			expect(read).toContain("Asia/Tokyo");
 			expect(await runOnPostgres(waitingTurns({ chatId, botId }))).toEqual([
 				expect.objectContaining({ askerId: vee }),
 			]);

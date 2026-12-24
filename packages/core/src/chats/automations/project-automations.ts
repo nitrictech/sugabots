@@ -6,6 +6,7 @@ import type {
 	AutomationTriggerInput,
 	AutomationUpdate,
 	ListedAutomationDefinition,
+	ManualAutomationRun,
 	NewAutomation,
 	RestrictableAutomation,
 	RunPage,
@@ -226,7 +227,7 @@ export interface Interface {
 		canRun: CanRunAutomations<P, J>,
 		automation: Named<A, string>,
 		target: ReachesProjectAutomation<P, J, A>,
-		requestId: string,
+		request: ManualAutomationRun,
 	) => Effect.Effect<
 		AcceptedRun,
 		ResourceHidden | AutomationNotFound | AutomationTriggerConflict | AutomationTriggerRejected
@@ -383,10 +384,10 @@ export const make = Effect.gen(function* () {
 				),
 			),
 
-		run: (canRun, _automation, target, requestId) =>
+		run: (canRun, _automation, target, request) =>
 			operation(
 				"run",
-				writes.startManualRun(automationScope(target, canRun.member.actor), requestId),
+				writes.startManualRun(automationScope(target, canRun.member.actor), request),
 			),
 
 		projectRuns: ({ reach }, page) =>

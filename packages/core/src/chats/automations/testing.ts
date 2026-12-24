@@ -1,10 +1,10 @@
 import { type AcceptedRun, handleFromName, type NewAutomation } from "@sugabots/contracts";
 import type { InputOf } from "@sugabots/contracts/operations";
 import { and, eq, ne } from "drizzle-orm";
-import { Effect, Schema } from "effect";
+import { Context, Effect, Schema } from "effect";
 import { query } from "../../database/database.ts";
 import { automationRun } from "../../database/schema.ts";
-import { onDatabase, type Promised, runOnPostgres } from "../../database/testing.ts";
+import { onDatabase, onPostgres, type Promised, runOnPostgres } from "../../database/testing.ts";
 import { createWorkspaceFixture } from "../../database/workspace.test-support.ts";
 import { signedIn } from "../../operations/chats/testing.ts";
 import {
@@ -17,9 +17,9 @@ import { Lanes } from "../../workflows/lanes.ts";
 import { lane } from "../../workflows/sql.ts";
 import { defaultProjectOf } from "../../workspaces/projects/project-reads.ts";
 import { lanesForTests } from "../testing.ts";
-import { releaseTurn, runningTurns } from "../turns/testing.ts";
+import { prepareTurn, releaseTurn, runningTurns, runOver } from "../turns/testing.ts";
 import { Automation, AutomationRun, automationLane } from "./automation.workflow.ts";
-import type { AutomationRunner } from "./automation-runner.ts";
+import { AutomationRunner } from "./automation-runner.ts";
 
 export function automationsAs(call: CallOperation, memberId: string) {
 	const principal = signedIn(memberId);
@@ -128,6 +128,15 @@ export async function startRunning(
 	);
 	if (!execution) throw new Error("The running run has no execution");
 	return { run, execution };
+}
+
+/** Starts the queued run and opens its first turn with the context the bot will see. */
+export async function prepareRunTurn(services: ChatServicesForTests, automationId: string) {
+	const runner = onPostgres(Context.get(services, AutomationRunner.Service));
+	const { execution } = await startRunning(runner, automationId);
+	const [run] = await runOnPostgres(runningTurns(execution.chatId));
+	if (!run) throw new Error("The run asked for no turn");
+	return runOver(services)(prepareTurn(run));
 }
 
 /** Ends the turns running in the chat, as their workflows do once done. */

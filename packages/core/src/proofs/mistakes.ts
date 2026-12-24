@@ -690,12 +690,9 @@ export const projectAutomationsServiceMistakes = named(
 				name: "Mine",
 			});
 
-			yield* automationsService.run(
-				yield* proveCanRunAutomations(reach),
-				automation,
-				target,
-				"request",
-			);
+			yield* automationsService.run(yield* proveCanRunAutomations(reach), automation, target, {
+				requestId: "request",
+			});
 			const restricted = yield* proveRestrictableAutomation(canRestrict, automation);
 			yield* automationsService.switchOff(canRestrict, automation, restricted);
 			yield* named("trigger", "other trigger", (trigger, otherTrigger) =>

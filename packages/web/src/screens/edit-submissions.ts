@@ -8,6 +8,7 @@ import { settleFileDraftChat, type useFileChatDraft } from "@/lib/chat-draft.ts"
 import { removeUnsentAttachment } from "@/lib/chat-files.ts";
 import { isFileGoneRefusal } from "@/lib/composer-attachments.ts";
 import { failureMessage } from "@/lib/failure.ts";
+import { browserTimeZone } from "@/lib/workspace.ts";
 
 const request = filesContracts["files.requestEdit"].input;
 const submissionSchema = Schema.Struct({
@@ -114,7 +115,8 @@ export function useEditSubmissions(
 			}
 			replace(retryKey);
 		},
-		async send(payload: Payload, uploadProjectId?: string): Promise<string | undefined> {
+		async send(input: Payload, uploadProjectId?: string): Promise<string | undefined> {
+			const payload = { timeZone: browserTimeZone(), ...input };
 			const startsChat = payload.chatId === null;
 			const previous = submissions.find((entry) => entry.payload.retryKey === payload.retryKey);
 			if (startsChat && submissions.some((entry) => forThisFile(entry) && startsPendingChat(entry)))

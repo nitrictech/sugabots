@@ -29,6 +29,7 @@ export interface MayBrief<P, B> extends Proof<"MayBrief", [P, B]> {
 	readonly principal: Named<P, Principal>;
 	readonly asker: string;
 	readonly briefingBot: string;
+	readonly timeZone: string | null;
 	readonly bot: Named<B, string>;
 	readonly name: string;
 	readonly model: string | null;
@@ -128,6 +129,7 @@ export const withBriefRecipient = <P, A, E, R>(
 				workspace: record.workspace,
 				asker: acting.asker,
 				briefingBot: acting.bot,
+				timeZone: turn.timeZone,
 				turnRule,
 				project: destination.project,
 				projectName: destination.projectName,

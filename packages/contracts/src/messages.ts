@@ -17,6 +17,7 @@ import { emailSchema } from "./email.ts";
 import { approvalSettingsChangeSchema } from "./errors/approvals.ts";
 import { FILE_WRITING_TOOLS, fileWrittenSchema, MAX_FILE_COPIES } from "./files.ts";
 import { anyJsonSchema } from "./json.ts";
+import { timeZoneSchema } from "./time-zones.ts";
 import { isoTimestampSchema } from "./timestamps.ts";
 import { uuidSchema } from "./uuid.ts";
 
@@ -857,6 +858,8 @@ export const messageHasTextOrFile = Schema.makeFilter(
 
 export const newMessageSchema = Schema.Struct({
 	retryKey: uuidSchema,
+	/** The asker's local calendar for relative dates in this message. */
+	timeZone: Schema.optional(timeZoneSchema),
 	/** May be empty when the message carries files. */
 	message: Schema.Trim.check(Schema.isMaxLength(MESSAGE_MAX_LENGTH)),
 	/** Files the author uploaded to this project and has not sent yet. They show in the order listed. */

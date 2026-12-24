@@ -49,7 +49,7 @@ import { readDraftFiles, writeDraftFiles } from "@/lib/draft-files.ts";
 import { isAccessDenied } from "@/lib/failure.ts";
 import { findProject, useProjects } from "@/lib/projects.ts";
 import type { ResourceOwner } from "@/lib/resource-owner.tsx";
-import { useWorkspace } from "@/lib/workspace.ts";
+import { browserTimeZone, useWorkspace } from "@/lib/workspace.ts";
 
 const PAGE_SIZE = 30;
 
@@ -580,6 +580,7 @@ export function useSendMessage(chatId: string, signedIn: CurrentUser) {
 		mutationFn: async ({ replyTo, files = [], ...message }: MessageToSend) => {
 			const payload: NewMessage = {
 				...message,
+				timeZone: browserTimeZone(),
 				...(replyTo && { replyTo: replyTo.id }),
 				...(files.length > 0 && { attachments: files.map((file) => file.id) }),
 			};
@@ -680,6 +681,7 @@ export function useChatStarter(draftKey?: string) {
 						payload: {
 							message: draft.trim(),
 							retryKey,
+							timeZone: browserTimeZone(),
 							...(attachments.length ? { attachments } : {}),
 							...request,
 						},

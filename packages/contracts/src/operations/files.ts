@@ -357,6 +357,7 @@ export const filesContracts = {
 			chatId: Schema.NullOr(uuidSchema),
 			botId: uuidSchema,
 			instruction: newMessageSchema.fields.message.check(Schema.isMinLength(1)),
+			timeZone: newMessageSchema.fields.timeZone,
 			attachments: newMessageSchema.fields.attachments,
 			retryKey: uuidSchema,
 			message: newMessageSchema.fields.message.check(Schema.isMinLength(1)),

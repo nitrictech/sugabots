@@ -4,6 +4,7 @@ import type {
 	AutomationTriggerInput,
 	AutomationUpdate,
 	GitHubTrigger,
+	ManualAutomationRun,
 	NewAutomation,
 	WebhookAuth,
 	WebhookFilterTest,
@@ -476,7 +477,7 @@ export const makeAutomationWrites = Effect.gen(function* () {
 		 * posts the trigger, and queues the run. Asking again with the same
 		 * `requestId` returns that run again, as a duplicate.
 		 */
-		startManualRun: (scope: MemberScope, requestId: string) =>
+		startManualRun: (scope: MemberScope, { requestId, timeZone }: ManualAutomationRun) =>
 			memberTransaction(
 				scope,
 				Effect.gen(function* () {
@@ -484,6 +485,7 @@ export const makeAutomationWrites = Effect.gen(function* () {
 						...scope,
 						triggerId: null,
 						triggerIdentity: requestId,
+						timeZone,
 						trigger: {
 							kind: "manual",
 							requestId,

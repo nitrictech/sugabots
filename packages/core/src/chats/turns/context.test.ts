@@ -193,8 +193,8 @@ describe("modelPrompt", () => {
 		);
 
 		const searching = instruction([WEB_FETCH_TOOL, WEB_SEARCH_TOOL]);
-		expect(searching).toContain("Friday, 25 September 2026, 03:00 UTC");
-		expect(searching).toContain("You don't know the member's own timezone");
+		expect(searching).toContain("Friday, 25 September 2026");
+		expect(searching).toContain("03:00 UTC");
 		expect(searching).not.toContain(NO_WEB_SEARCH);
 
 		const fetchingOnly = instruction([WEB_FETCH_TOOL]);
@@ -202,29 +202,25 @@ describe("modelPrompt", () => {
 		expect(fetchingOnly).toContain("a workspace admin can enable web search");
 
 		const noTools = instruction([]);
-		expect(noTools).toContain("Friday, 25 September 2026, 03:00 UTC");
 		expect(noTools).toContain(NO_WEB_SEARCH);
 	});
 
-	it("gives the time where its automations run, named as members say it, so it need not ask", () => {
+	it("uses the asker's calendar when it is already tomorrow there", () => {
 		const instruction = (disabledTools: string[]) =>
 			modelPrompt(
 				{
 					...context(),
-					workspaceTimeZone: "Australia/Sydney",
+					timeZone: "Australia/Sydney",
 					askerId: crypto.randomUUID(),
 					bot: { ...context().bot, disabledTools },
 				},
-				environment({ builtInTools: [] }),
+				environment({ now: new Date("2026-09-25T15:00:00Z") }),
 			).messages.at(-1)?.content ?? "";
 
-		expect(instruction([])).toContain("Australia/Sydney");
-		expect(instruction([])).toContain("Friday, 25 September 2026, 13:00");
-		expect(instruction([])).toContain(
-			'naming the zone once when you confirm when it runs ("8am Sydney time")',
-		);
-		expect(instruction([])).toContain("Don't ask the member for their timezone");
-		expect(instruction([AUTOMATIONS_TOOL_KEY])).not.toContain("Routines you set up");
+		expect(instruction([])).toContain("Saturday, 26 September 2026");
+		expect(instruction([])).toContain("01:00 Australia/Sydney");
+		expect(instruction([])).toContain("saved zone");
+		expect(instruction([AUTOMATIONS_TOOL_KEY])).not.toContain("New routines");
 	});
 
 	it("says nothing of setting up routines in a run", () => {
@@ -239,7 +235,7 @@ describe("modelPrompt", () => {
 		).messages.at(-1)?.content;
 
 		expect(instruction).toContain("Current time:");
-		expect(instruction).not.toContain("Routines you set up");
+		expect(instruction).not.toContain("New routines");
 	});
 
 	it("writes the bot's own tool calls into its history as one line each, not the whole output", () => {
@@ -644,7 +640,7 @@ function context(): EditableContext {
 		project: null,
 		workspaceName: "Suga",
 		workspaceSlug: "suga",
-		workspaceTimeZone: "UTC",
+		timeZone: "UTC",
 		askerId: null,
 		botsToAsk: [],
 		helpersWithoutReply: [],

@@ -2064,6 +2064,69 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 );
 
 it.skipIf(!process.env.DATABASE_URL)(
+	"preserves the calendar of a pending approval and a queued routine across the upgrade",
+	async () => {
+		const url = upgradeDatabaseUrl(process.env.DATABASE_URL ?? "", "calendars");
+		await recreateDatabase(url);
+		try {
+			await migrateTo(url, LAST_MAIN_MIGRATION);
+			await withClient(url, (client) => client.query(legacyRows));
+			await migrateTo(url, "20261223234049_direct_chat_access");
+			await withClient(url, async (client) => {
+				await client.query("update workspace set time_zone = 'Asia/Tokyo' where id = $1", [
+					legacy.workspace,
+				]);
+				await client.query(
+					`with steer as (
+						insert into message (chat_id, author_member_id, status, parts, content)
+						select chat_id, author_member_id, 'complete', '[]', 'Follow up' from message where id = $1 returning id
+					)
+					update turn set status = 'waiting', finished_at = null,
+						steers = jsonb_build_array(jsonb_build_object('messageId', steer.id, 'reason', 'mention'))
+					from steer where trigger_message_id = $1`,
+					[legacy.tripMessages.asked],
+				);
+				await client.query(
+					`update tool_call set tool = 'create_automation', status = 'awaiting_approval',
+					 approval_status = 'pending', approval_resolved_targets = '{"routineTimeZone":"Australia/Sydney"}'
+					 where message_id = $1`,
+					[legacy.tripMessages.answered],
+				);
+				await client.query(
+					`with queued as (
+						update run set state = 'queued', error = null, started_at = null, finished_at = null,
+							trigger_kind = 'routine', trigger = '{"kind":"routine"}', trigger_id = $1,
+							automation_id = (select automation_id from automation_trigger where id = $1)
+						where id = $2 returning id, chat_id
+					)
+					insert into message (chat_id, automation_trigger, status, parts, content)
+					select chat_id, jsonb_build_object('kind', 'automation_trigger', 'runId', id, 'triggerKind', 'routine'),
+						'complete', '[]', 'Queued' from queued`,
+					[legacy.digestOnlyWebhook.routine, legacy.routineRuns.waiting],
+				);
+			});
+			await Effect.runPromise(applyMigrations.pipe(Effect.provide(poolAt(url))));
+			await withClient(url, async (client) => {
+				const { rows } = await client.query(
+					`select time_zone from message where id in ($1,$2) or content in ('Queued','Follow up')
+					 order by case id when $1 then 1 when $2 then 2 else 3 end, content`,
+					[legacy.tripMessages.asked, legacy.tripMessages.answered],
+				);
+				expect(rows).toEqual([
+					{ time_zone: "Asia/Tokyo" },
+					{ time_zone: "Australia/Sydney" },
+					{ time_zone: "Asia/Tokyo" },
+					{ time_zone: "UTC" },
+				]);
+			});
+		} finally {
+			await dropDatabase(url);
+		}
+	},
+	UPGRADE_TIMEOUT_MS,
+);
+
+it.skipIf(!process.env.DATABASE_URL)(
 	"rolls back an unknown creator and preserves separate Personal bots and revoked grants on retry",
 	async () => {
 		const url = upgradeDatabaseUrl(process.env.DATABASE_URL ?? "", "bot_histories");
@@ -3535,6 +3598,7 @@ function upgradeDatabaseUrl(
 		| "bot_names"
 		| "project_leads"
 		| "project_roles"
+		| "calendars"
 		| "personal_chat_only"
 		| "assistant_existing"
 		| "assistant_new"

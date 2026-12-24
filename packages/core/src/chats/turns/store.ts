@@ -55,6 +55,7 @@ import {
 	toReactions,
 } from "../store/participants.ts";
 import { STEERED_AWAY } from "../tool-call-end-messages.ts";
+import { latestAskingMessage } from "./collaboration.ts";
 import {
 	currentExecution,
 	executionFence,
@@ -646,17 +647,17 @@ export const make = Effect.gen(function* () {
 	const writeReply = (
 		{ reply, hadText }: { reply: ReplyTurn; hadText: boolean },
 		draft: ReplyDraft,
-		status?: "complete" | "failed" | "cancelled",
+		options?: { status?: "complete" | "failed" | "cancelled"; timeZone?: string },
 	) =>
 		Effect.gen(function* () {
 			yield* query((db) =>
 				db
 					.update(message)
-					.set({ content: draft.content, parts: replyParts(draft), ...(status ? { status } : {}) })
+					.set({ content: draft.content, parts: replyParts(draft), ...options })
 					.where(eq(message.id, reply.messageId)),
 			);
 			// The first words can add the bot to both lists. A retry can erase them.
-			if (!status && hadText !== (draft.content.trim() !== "")) {
+			if (!options?.status && hadText !== (draft.content.trim() !== "")) {
 				const { workspaceId, chatId } = reply;
 				yield* emit([ChatEvent.ProjectChatChanged({ workspaceId, chatId })]);
 			}
@@ -676,7 +677,7 @@ export const make = Effect.gen(function* () {
 			if (decided._tag !== "Next") return;
 			const { reply } = locked;
 			const draft = draftOf(locked.checkpoint);
-			yield* writeReply(locked, draft, "cancelled");
+			yield* writeReply(locked, draft, { status: "cancelled" });
 			const finishedAt = yield* write(locked.id, decided.state);
 			const request = locked.state.endRequested;
 			yield* toolCalls.abandonUnfinished([locked.id], {
@@ -852,7 +853,12 @@ export const make = Effect.gen(function* () {
 							.returning()
 					: db
 							.insert(message)
-							.values({ ...replyValues, ...replyIdentity })
+							.values({
+								...replyValues,
+								...replyIdentity,
+								// Helpers and hand-backs inherit this calendar from the reply.
+								timeZone: sql`(select time_zone from ${latestAskingMessage(db, request).as("latest")})`,
+							})
 							.returning(),
 			).pipe(Effect.flatMap(writtenRow("message")));
 			const reply = toMessage(created, request.author);
@@ -1107,7 +1113,9 @@ export const make = Effect.gen(function* () {
 							answered: recorded.last || recorded.calls.length === 0,
 						};
 						yield* writeCheckpoint(locked.id, checkpoint);
-						yield* writeReply(locked, recorded.reply);
+						// Only commit a steer's calendar with the step that read it. A tool already
+						// awaiting approval remains bound to the calendar it was proposed in.
+						yield* writeReply(locked, recorded.reply, { timeZone: recorded.steers?.timeZone });
 					}),
 				),
 			),
@@ -1332,7 +1340,7 @@ export const make = Effect.gen(function* () {
 						const { reply } = locked;
 						const draft = draftOf(locked.checkpoint);
 						if (completion.handsOnUnreadSteers) yield* handOnUnreadSteers(locked.id);
-						yield* writeReply(locked, draft, "complete");
+						yield* writeReply(locked, draft, { status: "complete" });
 						const finishedAt = yield* write(
 							locked.id,
 							decided.state,
@@ -1380,7 +1388,7 @@ export const make = Effect.gen(function* () {
 							willRetry && retryAfterMillis !== undefined
 								? DateTime.toDateUtc(DateTime.addDuration(now, Duration.millis(retryAfterMillis)))
 								: null;
-						yield* writeReply(locked, draftOf(locked.checkpoint), "failed");
+						yield* writeReply(locked, draftOf(locked.checkpoint), { status: "failed" });
 						yield* write(
 							locked.id,
 							decided.state,
@@ -1957,7 +1965,11 @@ interface RecordedModelRequest {
 	/** What the model answered with: its text, thinking and tool calls. */
 	readonly messages: readonly ModelMessage[];
 	/** The steers the request read first, by message id, and as it read them; none when absent. */
-	readonly steers?: { readonly ids: readonly string[]; readonly messages: readonly ModelMessage[] };
+	readonly steers?: {
+		readonly ids: readonly string[];
+		readonly messages: readonly ModelMessage[];
+		readonly timeZone?: string;
+	};
 	/** The reply with the step's text. */
 	readonly reply: ReplyDraft;
 	readonly contextTokens: number | undefined;

@@ -42,6 +42,8 @@ export interface TurnFacts {
 	readonly hasAdmission: boolean;
 	readonly botRevision: number;
 	readonly reason: TurnReason | null;
+	/** The local calendar of the message that asked for this work. */
+	readonly timeZone: string | null;
 	/** The project the turn's chat is in; none for a chat in no project, such as a system chat. */
 	readonly project: string | null;
 	/** Whether the turn's chat is one of its bot's own chats, in the bot's default project. */
@@ -92,6 +94,7 @@ export const turnFacts = (db: Executor, turnId: string) =>
 				retrying: turn.retrying,
 				hasAdmission: isNotNull(turn.admission).mapWith(Boolean),
 				reason: turn.reason,
+				timeZone: message.timeZone,
 				askerId: turn.askerId,
 				askedByAutomation: turn.askedByAutomation,
 				workspace: placedChat.workspaceId,
@@ -114,6 +117,7 @@ export const turnFacts = (db: Executor, turnId: string) =>
 			.leftJoin(project, eq(project.id, placedChat.projectId))
 			.leftJoin(automationRun, eq(automationRun.chatId, turn.chatId))
 			.leftJoin(triggerMessage, eq(triggerMessage.id, turn.triggerMessageId))
+			.leftJoin(message, eq(message.turnId, turn.id))
 			.leftJoin(triggerAuthorBot, eq(triggerAuthorBot.id, triggerMessage.authorBotId))
 			.where(eq(turn.id, turnId))
 			.limit(1);
@@ -128,6 +132,7 @@ export const turnFacts = (db: Executor, turnId: string) =>
 			retrying: row.retrying,
 			hasAdmission: row.hasAdmission,
 			reason: row.reason,
+			timeZone: row.timeZone,
 			project: row.project,
 			inOwnChats: row.defaultOfBot === row.bot,
 			directMember:

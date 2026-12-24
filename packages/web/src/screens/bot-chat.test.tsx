@@ -211,7 +211,11 @@ describe("a bot's chat", () => {
 		await waitFor(() =>
 			expect(client.api.chats.send).toHaveBeenCalledWith({
 				params: { chatId: chat.id },
-				payload: { retryKey: expect.any(String), message: "Send the update" },
+				payload: {
+					retryKey: expect.any(String),
+					timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+					message: "Send the update",
+				},
 			}),
 		);
 	});

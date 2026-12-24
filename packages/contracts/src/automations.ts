@@ -566,7 +566,12 @@ export const automationResultOfSchema = Schema.Struct({
 	automationName: automationNameSchema,
 });
 
-export const manualAutomationRunSchema = Schema.Struct({ requestId: uuidSchema });
+export const manualAutomationRunSchema = Schema.Struct({
+	requestId: uuidSchema,
+	/** The local calendar of the member starting this run. */
+	timeZone: Schema.optional(timeZoneSchema),
+});
+export type ManualAutomationRun = typeof manualAutomationRunSchema.Type;
 
 export const acceptedRunSchema = Schema.Struct({
 	runId: uuidSchema,
