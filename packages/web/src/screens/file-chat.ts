@@ -10,12 +10,10 @@ import { useChatBots } from "./chat-recipients.ts";
 import type { FileChatPoint } from "./file-requests.ts";
 import type { Typer } from "./TypingIndicator.tsx";
 
-type BotIdentity = Pick<Bot, "id" | "name" | "color" | "eyes" | "shape">;
-
 /** The bot answering edits, and where the editor sends them. */
-export type AskedBot = BotIdentity & {
-	/** Shown in the message when addressing the file's creator. Routing uses the bot ID. */
-	handle: string | undefined;
+export type AskedBot = Bot & {
+	/** Only the creator is mentioned in the request. Both destinations use the bot ID. */
+	isCreator?: boolean;
 	chatId: string | null;
 	chats?: readonly ListedChat[];
 	projectName?: string;
@@ -98,7 +96,6 @@ export function useFileChat({ file, owner, memberId, besideChat, chatPoint }: Fi
 			return (
 				defaultBot && {
 					...defaultBot,
-					handle: undefined,
 					chatId: fileDraft.chatId,
 					chats: chats?.filter(({ chat }) => chat.resolvedAt === null),
 					projectName: ownerName(owner),
@@ -111,8 +108,10 @@ export function useFileChat({ file, owner, memberId, besideChat, chatPoint }: Fi
 			createdBy &&
 			"botId" in createdBy &&
 			records.find((bot) => bot.id === createdBy.botId && !bot.deleted);
-		if (creator && (creator.model || !defaultBot?.model)) return { ...creator, chatId };
-		return defaultBot && { ...defaultBot, handle: undefined, chatId };
+		if (creator && (creator.model !== null || !defaultBot || defaultBot.model === null)) {
+			return { ...creator, chatId, isCreator: true };
+		}
+		return defaultBot && { ...defaultBot, chatId };
 	}
 	const bot = recipient();
 	return {

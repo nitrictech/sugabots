@@ -899,7 +899,9 @@ function AskBox({
 	const [notSent, setNotSent] = useState<string>();
 	const [chosenChat, selectChat] = useState(draft?.chosenChat);
 	const chatId = chosenChat === undefined ? bot.chatId : chosenChat;
-	const unsendable = instruction.trim() === "" || (chatId === null && startingChat);
+	const unsendable =
+		bot.model === null || instruction.trim() === "" || (chatId === null && startingChat);
+	const feedback = bot.model === null ? `${bot.name} has no model yet.` : notSent;
 	const sendLabel = chatId === null ? "Start chat and send" : "Send";
 	const newChatProject = chatId === null && bot.projectName;
 	const hintId = useId();
@@ -969,7 +971,7 @@ function AskBox({
 							aria-label={`What ${bot.name} should ${writing ? "write" : "change"}`}
 							placeholder={writing ? "What should the bot write?" : "What should change?"}
 							aria-invalid={!!notSent}
-							aria-describedby={notSent ? feedbackId : newChatProject ? hintId : undefined}
+							aria-describedby={feedback ? feedbackId : newChatProject ? hintId : undefined}
 							value={instruction}
 							onChange={(event) => setInstruction(event.target.value)}
 							onKeyDown={(event) => {
@@ -979,7 +981,7 @@ function AskBox({
 								}
 							}}
 						/>
-						<FieldError id={feedbackId}>{notSent}</FieldError>
+						<FieldError id={feedbackId}>{feedback}</FieldError>
 						<Row gap={2} className="shrink-0">
 							<BotAvatar {...bot} size={20} className="shrink-0" />
 							<Text size="sm" weight="medium" className="min-w-0 flex-1 truncate">
@@ -1012,7 +1014,7 @@ function editRequestMessage(
 	asked: Asked,
 ): string | undefined {
 	const noun = asked.slide === undefined ? "document" : "deck";
-	const mention = bot.handle ? `@${bot.handle} ` : "";
+	const mention = bot.isCreator ? `@${bot.handle} ` : "";
 	const requiredLength = asked.selected.length + asked.instruction.length;
 	if (requiredLength > MESSAGE_MAX_LENGTH) return undefined;
 

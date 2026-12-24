@@ -4,7 +4,6 @@ import { useQuery } from "@tanstack/react-query";
 import { cn } from "cn";
 import { type Dispatch, type SetStateAction, useContext, useLayoutEffect, useRef } from "react";
 import { v4 as uuidv4 } from "uuid";
-import { useBot } from "@/lib/bots.ts";
 import { useMembersTyping, useTypingSignal } from "@/lib/chat-events.ts";
 import { chatFileUrl } from "@/lib/chat-files.ts";
 import { chatQuery, useChat, useInterruptTurns } from "@/lib/chat-query.ts";
@@ -114,7 +113,6 @@ export function FileChatPanel({
 	const chat = useChat(chatId ?? undefined);
 	const submissions = useEditSubmissions(file.id, memberId, onPosted);
 	const sending = submissions.entries.some(({ error }) => !error);
-	const recipient = useBot(bot.id, "project" in owner ? owner.project.id : undefined);
 	useTypingSignal(fullScreen || readOnly ? undefined : (chatId ?? undefined), draft);
 	const log = useRef<HTMLDivElement>(null);
 	const atBottom = useRef(true);
@@ -159,7 +157,14 @@ export function FileChatPanel({
 	const chatUnavailable = !!chatId && (!details || chat.isError);
 	function send() {
 		const instruction = draft.trim();
-		if (!instruction || instruction.length > maxLength || sending || chatUnavailable) return;
+		if (
+			!instruction ||
+			instruction.length > maxLength ||
+			sending ||
+			chatUnavailable ||
+			bot.model === null
+		)
+			return;
 		const files = attachments.takeForSending(draft);
 		if (!files) return;
 		const payload = {
@@ -329,15 +334,15 @@ export function FileChatPanel({
 									anyoneTyping(typers) && <TypingIndicator typers={typers} className="h-4 px-0" />
 								}
 								held={
-									recipient && !recipient.model ? (
-										<BotsWithoutModelNotice bots={[recipient]} />
+									bot.model === null ? (
+										<BotsWithoutModelNotice bots={[bot]} />
 									) : attachments.items.length > 0 && !draft.trim() ? (
 										"Describe what the bot should do with the files."
 									) : (
 										draft.trim().length > maxLength && "Shorten your message to send it."
 									)
 								}
-								model={recipient?.model && <ModelName modelId={recipient.model} />}
+								model={bot.model && <ModelName modelId={bot.model} />}
 								mentionable={details ? mentionableIn(details) : []}
 							/>
 						</div>

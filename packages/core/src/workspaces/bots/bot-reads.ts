@@ -72,7 +72,16 @@ export const projectBots = (projectId: string, actor: Actor) =>
 			.innerJoin(bot, eq(bot.id, projectBot.botId))
 			.where(and(eq(projectBot.projectId, projectId), eq(bot.deleted, false)))
 			.orderBy(asc(bot.name)),
-	).pipe(Effect.map((rows): Bot[] => rows.flatMap((row) => shownTo(row, actor) ?? [])));
+	).pipe(
+		Effect.map((rows): Bot[] =>
+			rows.flatMap((row) => {
+				const shown = shownTo(row, actor);
+				if (!shown) return [];
+				// Project members need to know who can answer, even when the model ID is private.
+				return row.bot.model === null ? { ...shown, model: null } : shown;
+			}),
+		),
+	);
 
 /**
  * The bot `botId` as `actor` is shown it, with whether they pinned it, or

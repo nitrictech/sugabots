@@ -157,8 +157,8 @@ export const botSchema = Schema.Struct({
 	eyes: botEyesSchema,
 	shape: botShapeSchema,
 	/**
-	 * Which model answers. `null` when nobody has chosen one, or somebody has
-	 * cleared it — the bot's turns then refuse rather than run on a guess.
+	 * Which model answers. In a project's bot list, `null` means no model is
+	 * configured and an omitted model means the chosen model is private.
 	 */
 	model: Schema.optional(Schema.NullOr(modelIdSchema)),
 	/** Who the bot is and how it works. Empty until somebody writes them. */
