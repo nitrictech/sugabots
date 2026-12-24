@@ -70,6 +70,7 @@ export const make = Effect.gen(function* () {
 						...scope,
 						triggerId,
 						triggerIdentity: scheduledAt,
+						timeZone: due.settings.timezone,
 						trigger: { kind: "routine", scheduledAt, acceptedAt: now.toISOString() },
 					}).pipe(
 						// The automation shows an unavailable target. Skip this occurrence and advance.

@@ -14,7 +14,7 @@ import { defaultProjectOf } from "../../workspaces/projects/project-reads.ts";
 import { chatServicesForTests } from "../testing.ts";
 import { Automations } from "./automations.ts";
 import { findGitHubTriggers } from "./connector-events.ts";
-import { anAutomationAdmin, automationsAs } from "./testing.ts";
+import { anAutomationAdmin, automationsAs, prepareRunTurn } from "./testing.ts";
 
 const opened: RepositoryActivity = {
 	event: "pull_request_opened",
@@ -92,7 +92,7 @@ describe.skipIf(!process.env.DATABASE_URL)("connector automations, against Postg
 	});
 
 	it("runs once for each delivery of an event it listens for", async () => {
-		await repositoryAutomation("acme/web", ["pull_request_opened"]);
+		const { automation } = await repositoryAutomation("acme/web", ["pull_request_opened"]);
 		const deliveryId = crypto.randomUUID();
 
 		const [first] = await deliver(deliveryId);
@@ -102,6 +102,11 @@ describe.skipIf(!process.env.DATABASE_URL)("connector automations, against Postg
 		expect(first?.duplicate).toBe(false);
 		expect(again).toEqual({ ...first, duplicate: true });
 		expect(pushed).toEqual([]);
+
+		const { context } = await prepareRunTurn(services, automation.id);
+		expect(context.timeZone).toBe("UTC");
+		const instruction = context.messages.find(({ author }) => author.kind === "automation_trigger");
+		expect(instruction?.content).toContain("State the time zone you used in the report");
 	});
 
 	it("doesn't run once the connector no longer has the repository", async () => {

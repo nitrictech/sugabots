@@ -1141,7 +1141,11 @@ describe("a project's chats", () => {
 		await waitFor(() =>
 			expect(client.api.chats.startProjectChat).toHaveBeenCalledWith({
 				params: { projectId: sales.id },
-				payload: { retryKey: expect.any(String), message: "Plan the kickoff" },
+				payload: {
+					retryKey: expect.any(String),
+					timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+					message: "Plan the kickoff",
+				},
 			}),
 		);
 		await waitFor(() =>

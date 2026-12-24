@@ -1,4 +1,5 @@
 import {
+	DEFAULT_TIME_ZONE,
 	type Message,
 	messageAuthorName,
 	quotedPreview,
@@ -136,16 +137,29 @@ function compactedHistoryStart(compaction: TurnCompaction): Models.PromptMessage
  * it as said now rather than before the turn began.
  */
 export function steerPromptMessages(
-	steers: readonly Message[],
-	reader: Reader,
+	steers: readonly (Message & { timeZone: string | null })[],
+	context: TurnContext,
+	now: Date,
 ): Models.PromptMessage[] {
+	const reader = { botId: context.bot.id, usesComputer: context.bot.usesComputer };
+	let calendarZone = context.timeZone;
 	return steers.flatMap((message) => {
 		const attachments = message.parts.flatMap((part) =>
 			part.type === "file" ? [describeAttachment(part, reader, message.fileEdit)] : [],
 		);
 		const authored = authoredMessage(message, reader.botId, attachments);
 		if (!authored) return [];
-		return [{ role: "user" as const, content: `${STEERED_WHILE_WORKING}\n${authored.content}` }];
+		let calendar: string | undefined;
+		if (message.timeZone && message.timeZone !== calendarZone) {
+			calendarZone = message.timeZone;
+			calendar = todayInstruction(now, { ...context, timeZone: calendarZone });
+		}
+		return [
+			{
+				role: "user" as const,
+				content: [STEERED_WHILE_WORKING, calendar, authored.content].filter(Boolean).join("\n"),
+			},
+		];
 	});
 }
 
@@ -364,49 +378,38 @@ function environmentInstruction(context: TurnContext, environment: TurnEnvironme
 	].filter((section): section is string => section !== undefined);
 }
 
-/**
- * The current date and time, so the bot doesn't assume it's still its
- * training cutoff, and in the workspace's timezone, which the automations it sets
- * up run in. It names that timezone as members say it, so the bot does too.
- */
+/** Resolve relative dates in the calendar that started the work, even if the server is elsewhere. */
 function todayInstruction(now: Date, context: TurnContext): string {
-	const timeZone = context.workspaceTimeZone;
-	const spoken = spokenTimeZone(timeZone);
-	const automationsOn =
-		context.projectId !== null &&
-		context.askerId !== null &&
-		context.reason !== "automation" &&
-		(context.projectId !== context.bot.defaultProjectId || context.chat.kind === "project_chat") &&
-		!context.bot.disabledTools.includes(AUTOMATIONS_TOOL_KEY);
-	return [
-		`Current time: ${currentDate.format(now)}, ${now.toISOString().slice(11, 16)} UTC.`,
-		`In ${spoken} (${timeZone}), it is ${workspaceTime(now, timeZone)}.`,
-		"Work out dates and durations from this yourself, such as how many weeks are left until a date someone gives you, rather than asking them.",
-		automationsOn
-			? `Routines you set up run in ${spoken}. Say their times plainly, naming the zone once when you confirm when it runs ("8am ${spoken}"). Don't ask the member for their timezone, explain it, or call it the workspace's unless they bring it up.`
-			: undefined,
-		'You don\'t know the member\'s own timezone, which may differ from the workspace\'s, so their date may differ from this. If an answer depends on their local date or time ("today", "tonight", whether somewhere is open now), ask or say what you assumed.',
-	]
-		.filter(Boolean)
-		.join(" ");
-}
-
-/** `now` in `timeZone`, written as the UTC time is: "Friday, 25 September 2026, 13:00". */
-function workspaceTime(now: Date, timeZone: string): string {
-	const date = new Intl.DateTimeFormat("en-GB", {
+	const timeZone = context.timeZone ?? DEFAULT_TIME_ZONE;
+	const current = new Intl.DateTimeFormat("en-GB", {
 		weekday: "long",
 		day: "numeric",
 		month: "long",
 		year: "numeric",
-		timeZone,
-	}).format(now);
-	const time = new Intl.DateTimeFormat("en-GB", {
 		hour: "2-digit",
 		minute: "2-digit",
 		hourCycle: "h23",
 		timeZone,
 	}).format(now);
-	return `${date}, ${time}`;
+	const automationsOn =
+		context.projectId !== null &&
+		context.askerId !== null &&
+		!context.askedByAutomation &&
+		(context.projectId !== context.bot.defaultProjectId || context.chat.kind === "project_chat") &&
+		!context.bot.disabledTools.includes(AUTOMATIONS_TOOL_KEY);
+	return [
+		`Current time: ${current} ${timeZone}.`,
+		context.timeZone === null
+			? "The asker's time zone is unknown. State the UTC assumption when it affects your answer."
+			: undefined,
+		`Use this calendar for relative dates like "today" unless the ${context.askedByAutomation ? "automation instructions specify" : "asker specifies"} another time zone.`,
+		"Work out dates and durations from this yourself, such as how many weeks are left until a date someone gives you, rather than asking them.",
+		automationsOn
+			? "New routines default to this time zone. Keep an existing routine's saved zone unless the asker changes it. Name the zone when proposing or confirming a time."
+			: undefined,
+	]
+		.filter(Boolean)
+		.join(" ");
 }
 
 export const NO_WEB_SEARCH = "You cannot search the web";
@@ -426,14 +429,6 @@ function builtInToolsInstruction(builtInTools: readonly string[]): string {
 		.filter(Boolean)
 		.join(" ");
 }
-
-const currentDate = new Intl.DateTimeFormat("en-GB", {
-	weekday: "long",
-	day: "numeric",
-	month: "long",
-	year: "numeric",
-	timeZone: "UTC",
-});
 
 /**
  * The rule for when to check facts. It never varies, so it sits in the cached
@@ -529,10 +524,4 @@ function whyYou(context: TurnContext): string {
 		default:
 			return "It is your turn as the bot this chat was addressed to.";
 	}
-}
-
-function spokenTimeZone(timeZone: string): string {
-	if (timeZone === "UTC" || timeZone.startsWith("Etc/")) return "UTC";
-	const city = timeZone.split("/").at(-1)?.replaceAll("_", " ") ?? timeZone;
-	return `${city} time`;
 }

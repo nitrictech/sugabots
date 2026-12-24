@@ -68,7 +68,6 @@ import { chatServicesForTests } from "../testing.ts";
 import {
 	type PreparedTurnForTests,
 	parkTurn,
-	prepareTurn,
 	runningTurns,
 	runOver,
 	TurnRuns,
@@ -88,6 +87,7 @@ import {
 	anAutomationAdmin,
 	automationsAs as createAndListAs,
 	finishTurnsIn,
+	prepareRunTurn,
 	releaseRun,
 	startRunning,
 } from "./testing.ts";
@@ -447,8 +447,8 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 		expect(await triggersOf(addressed)).toEqual(webhook.automation.triggers);
 	});
 
-	it("tells the bot its last reply goes to the automation's feed", async () => {
-		const { automation } = await automations.create(
+	it("tells the bot where to report a webhook result and which calendar to use", async () => {
+		const created = await automations.create(
 			{ projectId: ownProjectId },
 			{
 				name: "Overnight briefing",
@@ -456,15 +456,19 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 				triggers: [{ kind: "webhook" }],
 			},
 		);
-		const accepted = await automations.run({
-			projectId: ownProjectId,
-			automationId: automation.id,
-			requestId: crypto.randomUUID(),
+		const { addressed, secret } = firstTriggerOf(created);
+		await webhooks.accept({
+			triggerId: addressed.triggerId,
+			delivery: bearerDelivery(secret ?? "", { timeZone: "Asia/Tokyo" }),
 		});
-		const details = await asMember(call, memberId).get(accepted.chatId);
-
-		const instruction = details.messages.find(({ author }) => author.kind === "automation_trigger");
+		const { context } = await prepareRunTurn(services, created.automation.id);
+		expect(context.timeZone).toBe("UTC");
+		const instruction = context.messages.find(({ author }) => author.kind === "automation_trigger");
 		expect(instruction?.content).toContain(LAST_REPLY_DESTINATION);
+		expect(instruction?.content).toContain(
+			"Use UTC for relative dates unless the automation instructions specify another time zone",
+		);
+		expect(instruction?.content).toContain("State the time zone you used in the report");
 	});
 
 	it("runs only the calls meeting a webhook's filter, which a later write keeps unless it brings another", async () => {
@@ -1217,7 +1221,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 					{
 						kind: "routine",
 						schedule: { repeat: "cron", expression: "*/15 * * * *" },
-						timezone: "UTC",
+						timezone: "Australia/Sydney",
 					},
 				],
 			},
@@ -1238,6 +1242,15 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 			{ id: expect.any(String), at: "2026-09-18T12:45:00.000Z" },
 		]);
 		expect(await processDueAt(now)).toBeUndefined();
+
+		// An edit after acceptance applies only to future runs.
+		await automations.updateTrigger(firstTriggerOf(created).addressed, {
+			kind: "routine",
+			schedule: { repeat: "cron", expression: "*/15 * * * *" },
+			timezone: "Asia/Tokyo",
+		});
+		const { context } = await prepareRunTurn(services, created.automation.id);
+		expect(context.timeZone).toBe("Australia/Sydney");
 	});
 
 	it("runs each of an automation's routines as it falls due", async () => {
@@ -1925,12 +1938,9 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 	});
 
 	async function startAndParkRun(automationId: string) {
-		const { execution } = await startRunning(runner, automationId);
-		const [run] = await runOnPostgres(runningTurns(execution.chatId));
-		if (!run) throw new Error("The run asked for no turn");
-		const prepared = await drive(prepareTurn(run));
+		const prepared = await prepareRunTurn(services, automationId);
 		const pending = await parkForApproval(prepared);
-		return { chatId: execution.chatId, prepared, pending };
+		return { chatId: prepared.context.chat.id, prepared, pending };
 	}
 
 	/** Parks one call to a new connector of the bot's for approval, as the turn's step does. */

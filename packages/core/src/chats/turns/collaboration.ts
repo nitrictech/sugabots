@@ -146,23 +146,28 @@ export const readingLimitOf = (
 				}
 			);
 		}
-		const joined: JoinedTurn = { botId: reading.botId, triggerMessageId: reading.triggerMessageId };
-		const [latest] = yield* db
-			.select({ id: message.id })
-			.from(message)
-			.where(
-				and(
-					eq(message.chatId, reading.chatId),
-					or(
-						eq(message.id, reading.triggerMessageId),
-						sql`${message.joinedTurns} @> ${JSON.stringify([joined])}::jsonb`,
-					),
-				),
-			)
-			.orderBy(desc(message.createdAt), desc(message.id))
-			.limit(1);
+		const [latest] = yield* latestAskingMessage(db, reading);
 		return readingUpTo(latest?.id ?? reading.triggerMessageId, reading.botId);
 	});
+
+/** The last message the turn answers, which also sets its calendar. */
+export function latestAskingMessage(db: Executor, reading: JoinedTurn & { chatId: string }) {
+	const joined: JoinedTurn = { botId: reading.botId, triggerMessageId: reading.triggerMessageId };
+	return db
+		.select({ id: message.id, timeZone: message.timeZone })
+		.from(message)
+		.where(
+			and(
+				eq(message.chatId, reading.chatId),
+				or(
+					eq(message.id, reading.triggerMessageId),
+					sql`${message.joinedTurns} @> ${JSON.stringify([joined])}::jsonb`,
+				),
+			),
+		)
+		.orderBy(desc(message.createdAt), desc(message.id))
+		.limit(1);
+}
 
 /** Reading up to the message `upTo`, and the bot `botId`'s replies to what that covers. */
 const readingUpTo = (upTo: string, botId: string): ReadingLimit => ({

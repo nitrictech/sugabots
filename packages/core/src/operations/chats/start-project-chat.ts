@@ -39,7 +39,12 @@ export const startProjectChat = defineOperation(
 						return yield* chats.startProjectChat(
 							signedIn,
 							reach,
-							{ retryKey: input.retryKey, content: input.message, attachments: input.attachments },
+							{
+								retryKey: input.retryKey,
+								timeZone: input.timeZone,
+								content: input.message,
+								attachments: input.attachments,
+							},
 							reviewed,
 						);
 					}),

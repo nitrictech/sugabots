@@ -1,6 +1,11 @@
 export * as TurnExecution from "./execution.ts";
 
-import { helpersAskedBy, type Message, type Participant } from "@sugabots/contracts";
+import {
+	DEFAULT_TIME_ZONE,
+	helpersAskedBy,
+	type Message,
+	type Participant,
+} from "@sugabots/contracts";
 import { unavailableAutomationBot } from "@sugabots/contracts/errors/automations";
 import { DisplayName, UserText, userText } from "@sugabots/errors";
 import { and, eq, inArray, sql } from "drizzle-orm";
@@ -75,7 +80,9 @@ export interface Interface {
 	 */
 	readonly context: (turnId: string) => Effect.Effect<TurnContext>;
 	/** The steers of the turn `turnId`: its asker's messages that reached it while it worked, oldest first. */
-	readonly steers: (turnId: string) => Effect.Effect<readonly Message[]>;
+	readonly steers: (
+		turnId: string,
+	) => Effect.Effect<readonly (Message & { timeZone: string | null })[]>;
 }
 
 export class Service extends Context.Service<Service, Interface>()("@sugabots/core/TurnExecution") {
@@ -126,6 +133,7 @@ export const make = Effect.gen(function* () {
 		model: string,
 		askerId: string | null,
 		askedByAutomation: boolean,
+		timeZone: string | null,
 	) =>
 		Effect.gen(function* () {
 			const windowTokens = yield* query((db) => loadContextWindow(db, loaded.workspaceId, model));
@@ -211,7 +219,7 @@ export const make = Effect.gen(function* () {
 						: null,
 				workspaceName: loaded.workspace.name,
 				workspaceSlug: loaded.workspace.slug,
-				workspaceTimeZone: loaded.workspace.timeZone,
+				timeZone: timeZone ?? (askedByAutomation ? DEFAULT_TIME_ZONE : null),
 				askerId,
 				askedByAutomation,
 				botsToAsk: botsToAsk.map(({ id, name, handle, description }) => ({
@@ -341,6 +349,7 @@ export const make = Effect.gen(function* () {
 									askerId: turn.askerId,
 									askedByAutomation: turn.askedByAutomation,
 									replyId: message.id,
+									timeZone: message.timeZone,
 								})
 								.from(turn)
 								.innerJoin(message, eq(message.turnId, turn.id))
@@ -379,6 +388,7 @@ export const make = Effect.gen(function* () {
 							found.model,
 							found.askerId,
 							found.askedByAutomation,
+							found.timeZone,
 						);
 					}),
 				),
@@ -399,7 +409,12 @@ export const make = Effect.gen(function* () {
 							with: messageRelations,
 						}),
 					);
-					const byId = new Map(rows.map((stored) => [stored.id, messageFromRelations(stored)]));
+					const byId = new Map(
+						rows.map((stored) => [
+							stored.id,
+							{ ...messageFromRelations(stored), timeZone: stored.timeZone },
+						]),
+					);
 					return order.flatMap((id) => byId.get(id) ?? []);
 				}),
 			),
@@ -553,7 +568,7 @@ const loadTurnContext = Effect.fn("TurnExecution.loadTurnContext")(function* (
 			kind: true,
 		},
 		with: {
-			workspace: { columns: { name: true, slug: true, timeZone: true } },
+			workspace: { columns: { name: true, slug: true } },
 			project: {
 				columns: { id: true, name: true, slug: true, defaultOfBotId: true },
 				with: {

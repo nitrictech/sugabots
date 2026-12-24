@@ -37,6 +37,8 @@ export interface Trigger extends Scope {
 	triggerId: string | null;
 	trigger: RunTrigger;
 	triggerIdentity: string | null;
+	/** Captured when the routine fires or the member starts the run, before it waits in its lane. */
+	timeZone?: string;
 }
 
 /**
@@ -138,6 +140,7 @@ export const makeAcceptTrigger = Effect.gen(function* () {
 				});
 				yield* chats.postAutomationTrigger({
 					chatId: runChat.id,
+					timeZone: input.timeZone,
 					trigger: {
 						kind: "automation_trigger",
 						runId: accepted.id,
@@ -203,7 +206,11 @@ function triggerMessageContent(
 	toMention: MembersToMention,
 	trigger: RunTrigger,
 ) {
-	return `Automation instructions:\n${instructions}\n\n${resultNote(toMention)}${TRIGGER_DATA_HEADING}${JSON.stringify(trigger, null, 2)}`;
+	const calendar =
+		trigger.kind === "webhook" || trigger.kind === "github"
+			? " Use UTC for relative dates unless the automation instructions specify another time zone. State the time zone you used in the report."
+			: "";
+	return `Automation instructions:\n${instructions}\n\n${resultNote(toMention)}${calendar}${TRIGGER_DATA_HEADING}${JSON.stringify(trigger, null, 2)}`;
 }
 
 export const LAST_REPLY_DESTINATION = "your last reply is posted in this automation's feed";

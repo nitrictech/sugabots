@@ -63,8 +63,8 @@ export interface TurnSetting {
 	readonly project: { readonly name: string; readonly slug: string } | null;
 	readonly workspaceName: string;
 	readonly workspaceSlug: string;
-	/** The workspace's timezone, which the routines the bot sets up run in. */
-	readonly workspaceTimeZone: string;
+	/** The calendar the asker or the run brought to this turn. */
+	readonly timeZone: string | null;
 	/**
 	 * The member whose message this turn answers, who the bot acts for when
 	 * it changes something on their behalf: for a helper or a hand-back, the

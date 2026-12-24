@@ -51,7 +51,7 @@ describe.skipIf(!process.env.DATABASE_URL)("collaborations, against Postgres", a
 	const call = await servedOperations({ chats: services });
 	const drive = runOver(services);
 	const runs = onPostgres(Context.get(services, TurnRuns.Service));
-	let post: (content: string) => Promise<{ id: string }>;
+	let post: (content: string, timeZone?: string) => Promise<{ id: string }>;
 	let workspaceId: string;
 	let samId: string;
 	let chatId: string;
@@ -130,7 +130,8 @@ describe.skipIf(!process.env.DATABASE_URL)("collaborations, against Postgres", a
 		chatId = chat.id;
 		await onDatabase((db) => db.insert(chatParticipant).values({ chatId, memberId: samId }));
 		const asSam = asMember(call, samId);
-		post = (content) => asSam.send({ chatId, retryKey: crypto.randomUUID(), message: content });
+		post = (content, timeZone) =>
+			asSam.send({ chatId, timeZone, retryKey: crypto.randomUUID(), message: content });
 	});
 
 	/** The turn of `botId` running in the chat, as its workflow holds it. */
@@ -177,7 +178,7 @@ describe.skipIf(!process.env.DATABASE_URL)("collaborations, against Postgres", a
 	});
 
 	it("asks the project's other bots a reply mentions, each reading the chat up to that reply, for its asker", async () => {
-		await post("@asker is the release ready?");
+		await post("@asker is the release ready?", "Asia/Kathmandu");
 		const asking = await answer(
 			bots.asker.id,
 			"@helper and @checker, can you look? Not @outsider, and not me, @asker.",
@@ -193,13 +194,14 @@ describe.skipIf(!process.env.DATABASE_URL)("collaborations, against Postgres", a
 		expect((await running()).map(({ botId }) => botId)).not.toContain(bots.outsider.id);
 		const helping = await drive(prepareTurn(await runningTurnOf(bots.helper.id)));
 		expect(helping.context.askerId).toBe(samId);
+		expect(helping.context.timeZone).toBe("Asia/Kathmandu");
 		expect(helping.context.messages.at(-1)?.id).toBe(asking.id);
 		// A helper's own mentions ask nobody, so it is offered nobody to ask.
 		expect(helping.context.botsToAsk).toEqual([]);
 	});
 
 	it("hands the asking bot one more turn on its reply once every helper has ended, asking only bots not asked yet", async () => {
-		await post("@asker is the release ready?");
+		await post("@asker is the release ready?", "Asia/Kathmandu");
 		const asking = await answer(bots.asker.id, "@helper and @checker, can you look?");
 
 		await answer(bots.helper.id, "The changelog is fine. @checker, @scout, agree?");
@@ -214,6 +216,7 @@ describe.skipIf(!process.env.DATABASE_URL)("collaborations, against Postgres", a
 		]);
 		const handingBack = await drive(prepareTurn(await runningTurnOf(bots.asker.id)));
 		expect(handingBack.context.askerId).toBe(samId);
+		expect(handingBack.context.timeZone).toBe("Asia/Kathmandu");
 		expect(handingBack.context.messages.at(-1)?.id).toBe(lastHelperReply.id);
 		expect(handingBack.context.botsToAsk.map(({ id }) => id)).toEqual([bots.scout.id]);
 

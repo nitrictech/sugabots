@@ -110,7 +110,7 @@ export interface Interface {
 	readonly startProjectChat: <P, J>(
 		signedIn: SignedInUser<P>,
 		reach: ReachesProject<P, J>,
-		first: { retryKey: string; content: string; attachments?: readonly string[] },
+		first: MemberPost,
 		reviewed?: ReviewedRequest,
 	) => Effect.Effect<
 		StartedChat,
@@ -144,12 +144,7 @@ export interface Interface {
 	readonly post: <P, C>(
 		signedIn: SignedInUser<P>,
 		canTakePart: CanTakePart<P, C>,
-		posted: {
-			retryKey: string;
-			/** May be empty when the message carries files. */
-			content: string;
-			/** Ids of the member's uploads to the chat, not yet sent. None unless set. */
-			attachments?: readonly string[];
+		posted: MemberPost & {
 			/** The id of the message in the chat that this one quotes and answers. */
 			replyTo?: string;
 		},
@@ -165,12 +160,9 @@ export interface Interface {
 		member: SignedInUser<P>,
 		takePart: CanTakePart<P, C> | null,
 		file: CanEditFile<P, F>,
-		request: {
-			retryKey: string;
-			content: string;
+		request: MemberPost & {
 			botId: string;
 			instruction: string;
-			attachments?: readonly string[];
 		},
 	) => Effect.Effect<
 		Message,
@@ -285,10 +277,7 @@ export const make = Effect.gen(function* () {
 		chat: PlacedChatRow,
 		memberId: string,
 		poster: ReachesChat<P, C> | undefined,
-		input: {
-			retryKey: string;
-			content: string;
-			attachments?: readonly string[];
+		input: MemberPost & {
 			replyTo?: string;
 			writtenFiles?: readonly WrittenFilePart[];
 			edit?: { file: CanEditFile<P, F>; botId: string; instruction: string };
@@ -297,6 +286,7 @@ export const make = Effect.gen(function* () {
 		Effect.gen(function* () {
 			const posted = yield* chats.insertMemberPost({
 				retryKey: input.retryKey,
+				timeZone: input.timeZone,
 				chatId: chat.id,
 				author: yield* authorOf(memberId),
 				content: input.content,
@@ -574,6 +564,7 @@ export const make = Effect.gen(function* () {
 								);
 						return yield* postIn(chat, member.userId, takePart?.reach, {
 							retryKey: request.retryKey,
+							timeZone: request.timeZone,
 							content: request.content,
 							attachments: request.attachments,
 							edit: { file, botId: request.botId, instruction: request.instruction },
@@ -612,6 +603,7 @@ export const make = Effect.gen(function* () {
 							recipientBotId: botId,
 							startedById: mayBrief.asker,
 							briefingBotId: mayBrief.briefingBot,
+							timeZone: mayBrief.timeZone,
 							briefTurnRule: mayBrief.turnRule,
 							startRetryKey: call.toolCall,
 						});
@@ -663,6 +655,15 @@ export const layerNoDeps = processLayer(Layer.effect(Service, make));
 export const layer = layerNoDeps.pipe(
 	Layer.provide([ChatStore.layer, LiveDocuments.layer, AutomationStore.layer]),
 );
+
+interface MemberPost {
+	readonly retryKey: string;
+	readonly timeZone?: string;
+	/** May be empty when the message carries files. */
+	readonly content: string;
+	/** IDs of the member's uploads to attach. */
+	readonly attachments?: readonly string[];
+}
 
 /** The member `memberId` as the author of their messages. */
 const authorOf = (memberId: string) =>

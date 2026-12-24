@@ -19,6 +19,7 @@ import { Effect } from "effect";
 import { client } from "@/api.ts";
 import { formatTimeAhead } from "@/lib/list-time.ts";
 import { automationStartsLabel } from "@/lib/routine-schedule.ts";
+import { browserTimeZone } from "@/lib/workspace.ts";
 
 /** Every automation query starts with this, so one change refreshes each project's automations and runs. */
 export const AUTOMATIONS_KEY = "automations";
@@ -173,7 +174,7 @@ export function useAutomationActions() {
 				Effect.runPromise(
 					automations.run({
 						params: { projectId, automationId },
-						payload: { requestId: crypto.randomUUID() },
+						payload: { requestId: crypto.randomUUID(), timeZone: browserTimeZone() },
 					}),
 				),
 			onSuccess: refresh,

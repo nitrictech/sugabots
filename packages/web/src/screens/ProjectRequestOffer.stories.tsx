@@ -118,6 +118,7 @@ export const Sent = meta.story({
 			expect(sent).toHaveBeenCalledExactlyOnceWith(revenue.id, {
 				message: `@${leadResearcher.handle} What's our Stripe balance?`,
 				retryKey: offerId,
+				timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
 				requires: { botId: leadResearcher.id, resource: stripeRequest.needs },
 				fileCopies: [],
 			}),

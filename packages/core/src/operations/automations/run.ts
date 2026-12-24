@@ -22,7 +22,7 @@ export const run = defineOperation(automationsContracts["automations.run"], (pri
 						automation,
 					);
 					const canRun = yield* proveCanRunAutomations(reach);
-					return yield* automations.run(canRun, automation, target, input.requestId);
+					return yield* automations.run(canRun, automation, target, input);
 				}),
 			),
 		).pipe(Effect.catchTag("ResourceHidden", hideProjectLockFailure("automation")));

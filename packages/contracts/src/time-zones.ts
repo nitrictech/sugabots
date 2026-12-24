@@ -15,7 +15,7 @@ export const timeZoneSchema = Schema.String.check(
 );
 export type TimeZone = typeof timeZoneSchema.Type;
 
-/** The time zone of a workspace created without one. */
+/** The calendar for work without a local time zone. */
 export const DEFAULT_TIME_ZONE = "UTC";
 
 function isTimeZone(zone: string): boolean {

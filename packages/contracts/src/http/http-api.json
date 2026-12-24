@@ -183,7 +183,8 @@
 			},
 			"query": {},
 			"body": {
-				"requestId": "uuid"
+				"requestId": "uuid",
+				"timeZone": "optional string | null"
 			},
 			"errors": {
 				"ActionForbidden": 403,
@@ -695,6 +696,7 @@
 			"query": {},
 			"body": {
 				"retryKey": "uuid",
+				"timeZone": "optional string | null",
 				"message": "string",
 				"attachments": "optional Array<uuid> | null",
 				"replyTo": "optional uuid | null"
@@ -757,6 +759,7 @@
 			"query": {},
 			"body": {
 				"retryKey": "uuid",
+				"timeZone": "optional string | null",
 				"message": "string",
 				"attachments": "optional Array<uuid> | null",
 				"requires": "optional { botId: uuid; resource: { kind: \"connector\"; name: string } | { kind: \"computer\" } } | null",
@@ -1434,6 +1437,7 @@
 				"chatId": "uuid | null",
 				"botId": "uuid",
 				"instruction": "string",
+				"timeZone": "optional string | null",
 				"attachments": "optional Array<uuid> | null",
 				"retryKey": "uuid",
 				"message": "string"

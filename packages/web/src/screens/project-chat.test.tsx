@@ -633,7 +633,11 @@ describe("a project's new chat", () => {
 			expect(screen.getByRole("button", { name: "Remove prices.txt" })).toBeTruthy();
 			expect(send).toHaveBeenCalledWith({
 				params: { projectId: project.id },
-				payload: { message, retryKey: expect.any(String), attachments: [uploaded.id] },
+				payload: expect.objectContaining({
+					message,
+					retryKey: expect.any(String),
+					attachments: [uploaded.id],
+				}),
 			});
 			fireEvent.click(start);
 			await waitFor(() =>
@@ -677,7 +681,11 @@ describe("a project's new chat", () => {
 		await waitFor(() =>
 			expect(client.api.chats.startProjectChat).toHaveBeenLastCalledWith({
 				params: { projectId: project.id },
-				payload: { message: "Check the prices", retryKey: expect.any(String) },
+				payload: {
+					message: "Check the prices",
+					retryKey: expect.any(String),
+					timeZone: expect.any(String),
+				},
 			}),
 		);
 	});
@@ -710,7 +718,11 @@ describe("a project's new chat", () => {
 		await waitFor(() =>
 			expect(client.api.chats.startProjectChat).toHaveBeenLastCalledWith({
 				params: { projectId: project.id },
-				payload: { message: "", retryKey: expect.any(String), attachments: [kept.id] },
+				payload: expect.objectContaining({
+					message: "",
+					retryKey: expect.any(String),
+					attachments: [kept.id],
+				}),
 			}),
 		);
 		expect(FakeRequest.made).toHaveLength(2);
