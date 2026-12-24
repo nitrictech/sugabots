@@ -34,7 +34,6 @@ import { HeaderTitle } from "@/ui/primitives/header-title.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { Row } from "@/ui/primitives/layout.tsx";
 import { PageBackLink } from "@/ui/primitives/page-actions.tsx";
-import { SpacedText } from "@/ui/primitives/spaced-text.tsx";
 import { Surface } from "@/ui/primitives/surface.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/primitives/tooltip.tsx";
 import { Heading, Text } from "@/ui/primitives/typography.tsx";
@@ -219,7 +218,7 @@ export function ChatHeader({
 				) : title === undefined ? (
 					bot.model && <ModelName modelId={bot.model} />
 				) : (
-					<SpacedText parts={[`in ${bot.name}`, bot.model && <ModelName modelId={bot.model} />]} />
+					<PhoneBotAndModel bot={bot} />
 				)
 			}
 		>
@@ -258,6 +257,24 @@ export function ChatHeader({
 				/>
 			</Drawer>
 		</ChatHeaderBar>
+	);
+}
+
+/**
+ * On a phone, the bot a titled chat is in, then its model. When both don't fit, each keeps up to
+ * half the line plus whatever the other leaves, and ends in its own ellipsis. It's a grid because
+ * a flex row would shorten both names even when only one is too long.
+ */
+function PhoneBotAndModel({ bot }: { bot: Bot }) {
+	return (
+		<span className="grid grid-flow-col gap-2">
+			<span className="truncate">{bot.name}</span>{" "}
+			{bot.model && (
+				<span className="truncate">
+					<ModelName modelId={bot.model} />
+				</span>
+			)}
+		</span>
 	);
 }
 
