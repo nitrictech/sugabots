@@ -1,5 +1,6 @@
 import { MessageSquareOff20 } from "@nitric/suga-icons";
 import type { CurrentUser } from "@sugabots/contracts";
+import { isApiFailure } from "@sugabots/sdk";
 import type { ReactNode } from "react";
 import { CHAT_NOT_FOUND_REASON, type ChatLocation } from "@/lib/chats.ts";
 import { API_DID_NOT_ANSWER } from "@/lib/failure.ts";
@@ -92,19 +93,27 @@ export function ChatScreen<Place>({
 	const { user: signedIn } = useSession();
 
 	if (isPending) return <PageTitle title="Chat" />;
-	if (!found) {
-		return (
-			// Lifted a little above the middle, as a project's empty pages are.
-			<div className="flex min-h-0 flex-1 pb-20">
-				<EmptyPage
-					title={error ? "Couldn't load this chat" : "Chat not found"}
-					icon={<MessageSquareOff20 />}
-				>
-					{error ? API_DID_NOT_ANSWER : CHAT_NOT_FOUND_REASON}
-				</EmptyPage>
-			</div>
-		);
-	}
+	if (!found) return <ChatNotFound error={error} />;
 	if (!signedIn) return null;
 	return children(found, signedIn);
+}
+
+/**
+ * In place of a chat its address doesn't open. A chat the viewer can't open
+ * reads the same as one that doesn't exist, which is how the API answers for
+ * both. Any other `error` says the chat couldn't be loaded.
+ */
+export function ChatNotFound({ error }: { error: unknown }) {
+	const notFound = !error || (isApiFailure(error) && error._tag === "NotFound");
+	return (
+		// Lifted a little above the middle, as a project's empty pages are.
+		<div className="flex min-h-0 flex-1 text-balance pb-20">
+			<EmptyPage
+				title={notFound ? "Chat not found" : "Couldn't load this chat"}
+				icon={<MessageSquareOff20 />}
+			>
+				{notFound ? CHAT_NOT_FOUND_REASON : API_DID_NOT_ANSWER}
+			</EmptyPage>
+		</div>
+	);
 }

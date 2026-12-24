@@ -1,10 +1,8 @@
 import { type Bot, botLabel, type ChatDetails } from "@sugabots/contracts";
-import { isApiFailure } from "@sugabots/sdk";
 import { createRoute, Outlet, redirect, useRouter } from "@tanstack/react-router";
 import { botsQuery, deletedBotNotice, useBotAtAddress, useOpenBot } from "@/lib/bots.ts";
 import { chatQuery } from "@/lib/chat-query.ts";
-import { CHAT_NOT_FOUND_REASON, prefetchChat, useBotChatPlace } from "@/lib/chats.ts";
-import { API_DID_NOT_ANSWER } from "@/lib/failure.ts";
+import { prefetchChat, useBotChatPlace } from "@/lib/chats.ts";
 import { chatLink } from "@/lib/links.ts";
 import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import { projectsQuery } from "@/lib/projects.ts";
@@ -14,11 +12,11 @@ import { BotsDirectory } from "@/shell/BotsDirectory.tsx";
 import { LoadFailure } from "@/shell/LoadFailure.tsx";
 import { MobileOwner } from "@/shell/MobileHome.tsx";
 import { OwnerNotFound } from "@/shell/OwnerNotFound.tsx";
-import { EmptyPage } from "@/shell/Page.tsx";
 import { Panes } from "@/shell/Shell.tsx";
 import { Splash } from "@/shell/Splash.tsx";
 import { EmptyState } from "@/ui/patterns/empty-state.tsx";
 import {
+	ChatNotFound,
 	ChatPage,
 	ChatScreen,
 	chatLoaderDeps,
@@ -204,14 +202,11 @@ export const chatByIdRoute = createRoute({
 		try {
 			chat = (await queries.fetchQuery({ ...chatQuery(params.chat), staleTime: 0 })).chat;
 		} catch (error) {
-			return isApiFailure(error) && error._tag === "NotFound"
-				? { title: "Chat not found", reason: CHAT_NOT_FOUND_REASON }
-				: { title: "Couldn't load this chat", reason: API_DID_NOT_ANSWER };
+			return { lookupError: error };
 		}
 		const workspaces = await queries.ensureQueryData(workspacesQuery);
 		const workspace = workspaces.find((one) => one.slug === params.workspace);
-		if (!workspace || workspace.id !== chat.workspaceId)
-			return { title: "Chat not found", reason: CHAT_NOT_FOUND_REASON };
+		if (!workspace || workspace.id !== chat.workspaceId) return { lookupError: undefined };
 		const [projects, bots] = await Promise.all([
 			queries.ensureQueryData(projectsQuery(workspace.id)),
 			queries.ensureQueryData(botsQuery(workspace.id)),
@@ -222,7 +217,7 @@ export const chatByIdRoute = createRoute({
 		const chatId = chat.id;
 		if (project) throw redirect({ ...chatLink({ project, chatId }), search, replace: true });
 		if (bot) throw redirect({ ...chatLink({ bot, chatId }), search, replace: true });
-		return { title: "Chat not found", reason: CHAT_NOT_FOUND_REASON };
+		return { lookupError: undefined };
 	},
 	errorComponent: function ChatLookupFailure({ error }) {
 		const router = useRouter();
@@ -234,11 +229,11 @@ export const chatByIdRoute = createRoute({
 			/>
 		);
 	},
-	component: function ChatNotFound() {
-		const { title, reason } = chatByIdRoute.useRouteContext();
+	component: function ChatByIdNotFound() {
+		const { lookupError } = chatByIdRoute.useRouteContext();
 		return (
 			<Panes>
-				<EmptyPage title={title}>{reason}</EmptyPage>
+				<ChatNotFound error={lookupError} />
 			</Panes>
 		);
 	},

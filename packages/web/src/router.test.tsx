@@ -1,4 +1,4 @@
-import { InternalServerError } from "@sugabots/contracts/http";
+import { InternalServerError, NotFound } from "@sugabots/contracts/http";
 import { userText } from "@sugabots/errors";
 import { screen, waitFor, within } from "@testing-library/react";
 import { Effect } from "effect";
@@ -101,22 +101,39 @@ describe("a chat's address by its id alone", () => {
 		expect(router.state.location.search).toEqual({ [focus]: target });
 		expect(screen.queryByText("Chat not found")).toBeNull();
 	});
+});
 
-	it.each(["Chat not found", "Couldn't load this chat"])(
-		"shows %s when a notification cannot open its chat",
-		async (title) => {
-			const chatId = "0199a3a0-0000-7000-8000-0000000c0001";
-			if (title === "Couldn't load this chat") {
-				client.api.chats.get.mockReturnValue(
-					Effect.fail(new InternalServerError({ message: userText`Unavailable` })),
-				);
-			}
-			mount(`/suga/activity/launch/${chatId}`);
+describe("a chat's address that cannot open its chat", () => {
+	const chatId = "0199a3a0-0000-7000-8000-0000000c0001";
+	const fromNotification = `/suga/activity/launch/${chatId}`;
+	const amongBotsChats = `/suga/bots/${triager.handle}/chats/${chatId}`;
 
-			await screen.findByText(title);
-			expect(client.api.chats.get).toHaveBeenCalledWith(
-				expect.objectContaining({ params: { chatId } }),
-			);
-		},
-	);
+	const hidden = new NotFound({ message: userText`No such chat` });
+	const serverError = new InternalServerError({ message: userText`Unavailable` });
+	const disconnected = new TypeError("Failed to fetch");
+
+	const notFound = {
+		title: "Chat not found",
+		reason: "It may have been deleted, or you don't have access to it.",
+	};
+	const notLoaded = {
+		title: "Couldn't load this chat",
+		reason: "Couldn't reach Sugabots. Reload the page to try again.",
+	};
+
+	it.each([
+		{ path: fromNotification, failure: hidden, shown: notFound },
+		{ path: fromNotification, failure: serverError, shown: notLoaded },
+		{ path: amongBotsChats, failure: hidden, shown: notFound },
+		{ path: amongBotsChats, failure: disconnected, shown: notLoaded },
+	])("shows $shown.title at $path", async ({ path, failure, shown }) => {
+		client.api.chats.get.mockReturnValue(Effect.fail(failure));
+		mount(path);
+
+		await screen.findByText(shown.title);
+		screen.getByText(shown.reason);
+		expect(client.api.chats.get).toHaveBeenCalledWith(
+			expect.objectContaining({ params: { chatId } }),
+		);
+	});
 });
