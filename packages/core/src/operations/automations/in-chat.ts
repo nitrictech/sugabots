@@ -1,4 +1,5 @@
 import type { Automation, AutomationTrigger } from "@sugabots/contracts";
+import { InvalidRoutineSchedule } from "@sugabots/contracts/errors/automations";
 import { automationsContracts } from "@sugabots/contracts/operations/automations";
 import { Effect } from "effect";
 import { ProjectAutomations } from "../../chats/automations/project-automations.ts";
@@ -63,7 +64,7 @@ export const createWithRoutine = defineOperation(
 							call,
 							approvalRule("automations.createWithRoutine"),
 							approvedInput,
-							{ routineTimeZone: place.timeZone },
+							{ routineTimeZone: approvedInput.value.routineTimeZone ?? place.timeZone },
 							project,
 						);
 						const created = yield* automations.createWithRoutine(canManage, approved);
@@ -95,8 +96,15 @@ export const updateInChat = defineOperation(
 						);
 						const canManage = yield* proveCanManageProject(reach);
 						const rule = approvalRule("automations.updateInChat");
+						const { routineExpression, routineTimeZone } = approvedInput.value;
+						const routine =
+							routineExpression === undefined && routineTimeZone === undefined
+								? undefined
+								: yield* automations.findSoleRoutine(target);
+						if (routine === null && routineExpression === undefined)
+							return yield* new InvalidRoutineSchedule({ reason: "notFiveFields" });
 						const approved =
-							approvedInput.value.routineExpression === undefined
+							routine === undefined
 								? yield* proveApproved(principal, call, rule, approvedInput, project, automation)
 								: yield* proveApprovedAsResolved(
 										principal,
@@ -104,8 +112,8 @@ export const updateInChat = defineOperation(
 										rule,
 										approvedInput,
 										{
-											automationRoutineId: yield* automations.findSoleRoutineId(target),
-											routineTimeZone: place.timeZone,
+											automationRoutineId: routine?.id ?? null,
+											routineTimeZone: routineTimeZone ?? routine?.timezone ?? place.timeZone,
 										},
 										project,
 										automation,

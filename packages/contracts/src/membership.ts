@@ -40,12 +40,9 @@ export const newWorkspaceSchema = Schema.Struct({
 });
 export type NewWorkspace = typeof newWorkspaceSchema.Type;
 
-/**
- * The workspace's time zone, and how many of its automations have a routine in
- * that zone. Those routines move with the workspace when its zone changes.
- */
 export const workspaceTimeZoneSchema = Schema.Struct({
 	timeZone: Schema.String,
+	/** Older clients use this count to warn before moving routines. It is always zero. */
 	automationsWithRoutines: Schema.Number,
 });
 export type WorkspaceTimeZone = typeof workspaceTimeZoneSchema.Type;

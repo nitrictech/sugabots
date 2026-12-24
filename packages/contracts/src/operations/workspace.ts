@@ -213,8 +213,7 @@ export const workspaceContracts = {
 		botLoop: signedInMemberOnly,
 	}),
 	"workspaces.timeZone": OperationContract.make("workspaces.timeZone", {
-		description:
-			"Read the workspace's time zone, and how many automations have a routine in it, which move with it.",
+		description: "Read the workspace's time zone.",
 		input: aWorkspace,
 		output: workspaceTimeZoneSchema,
 		errors: workspaceRefusals,
@@ -223,8 +222,7 @@ export const workspaceContracts = {
 		botLoop: signedInMemberOnly,
 	}),
 	"workspaces.changeTimeZone": OperationContract.make("workspaces.changeTimeZone", {
-		description:
-			"Move the workspace to another time zone, with its automations' routines in its old one.",
+		description: "Change the workspace's time zone.",
 		input: Schema.Struct({
 			workspace: workspaceIdOrSlugSchema,
 			...workspaceTimeZoneChangeSchema.fields,

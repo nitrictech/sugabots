@@ -54,7 +54,7 @@ import type { HoldsWorkspaceLock } from "../../proofs/workspace-lock.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { ChatStore } from "../store/store.ts";
 import { type FenceRefusal, holdTurnOf } from "../turns/turns.ts";
-import { findSoleRoutineId, type RoutineInput } from "./automation.ts";
+import { findSoleRoutine, type RoutineInput } from "./automation.ts";
 import { automationsOf, projectRunsPage, restrictableAutomations } from "./automation-view.ts";
 import { makeAcceptWebhook, type WebhookAnswer } from "./automation-webhooks.ts";
 import { type Defined, makeAutomationWrites } from "./automation-writes.ts";
@@ -127,9 +127,9 @@ export interface Interface {
 		Defined,
 		ResourceHidden | AutomationNotFound | AutomationNameTaken | InvalidRoutineSchedule
 	>;
-	readonly findSoleRoutineId: <P, J, A>(
+	readonly findSoleRoutine: <P, J, A>(
 		target: ReachesProjectAutomation<P, J, A>,
-	) => Effect.Effect<string | null, TriggerSetInSettings>;
+	) => Effect.Effect<(RoutineInput & { id: string }) | null, TriggerSetInSettings>;
 	/**
 	 * Updates the automation and applies a routine change in the time zone bound to `approved`.
 	 */
@@ -295,7 +295,11 @@ export const make = Effect.gen(function* () {
 				writes.createWithRoutine(
 					managedProject(canManage),
 					{ name, instructions },
-					cronRoutine(routineExpression, timeZone),
+					{
+						kind: "routine",
+						schedule: { repeat: "cron", expression: routineExpression },
+						timezone: timeZone,
+					},
 					holdTurnOf(approved.principal.value),
 				),
 			);
@@ -307,11 +311,11 @@ export const make = Effect.gen(function* () {
 				writes.update(automationScope(target, canManage.member.actor), input, Effect.void),
 			),
 
-		findSoleRoutineId: (target) =>
-			operation("findSoleRoutineId", findSoleRoutineId(target.automation.value)),
+		findSoleRoutine: (target) =>
+			operation("findSoleRoutine", findSoleRoutine(target.automation.value)),
 
 		updateInChat: (canManage, _automation, target, approved) => {
-			const { name, instructions, paused, routineExpression } = approved.input;
+			const { name, instructions, paused, routineExpression, routineTimeZone } = approved.input;
 			const input: AutomationUpdate = {
 				name,
 				instructions,
@@ -322,18 +326,21 @@ export const make = Effect.gen(function* () {
 			return operation(
 				"updateInChat",
 				Effect.gen(function* () {
-					if (routineExpression === undefined) {
+					if (routineExpression === undefined && routineTimeZone === undefined) {
 						return (yield* writes.update(scope, input, fence)).automation;
 					}
 					const approvedRoutineId = approved.resolvedTargets?.automationRoutineId;
 					const timeZone = approved.resolvedTargets?.routineTimeZone;
 					if (approvedRoutineId === undefined || !timeZone) return yield* new ApprovalNeeded();
-					const routine = cronRoutine(routineExpression, timeZone);
 					return (yield* writes.updateWithSoleRoutine(
 						scope,
 						input,
-						routine,
-						approvedRoutineId,
+						{
+							id: approvedRoutineId,
+							timeZone,
+							expression: routineExpression,
+							keepTimeZone: routineTimeZone === undefined,
+						},
 						fence,
 					)).automation;
 				}),
@@ -424,9 +431,4 @@ function managedProject<P, J>({ reach, member }: CanManageProject<P, J>) {
 		actor: member.actor,
 		createdByBotId: reach.as.kind === "asker" ? reach.as.bot : null,
 	};
-}
-
-/** A routine on the cron `expression`, in the time zone `timezone`. */
-function cronRoutine(expression: string, timezone: string): RoutineInput {
-	return { kind: "routine", schedule: { repeat: "cron", expression }, timezone };
 }

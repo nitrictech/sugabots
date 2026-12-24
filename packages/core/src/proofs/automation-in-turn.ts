@@ -1,3 +1,4 @@
+import { DEFAULT_TIME_ZONE } from "@sugabots/contracts";
 import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { and, eq, isNotNull } from "drizzle-orm";
 import { Effect } from "effect";
@@ -16,6 +17,7 @@ export const automationProject = (principal: Principal, access: "read" | "change
 		const hidden = new ResourceHidden({ resource: "project" });
 		if (principal._tag !== "BotForAsker" && principal._tag !== "AutomationRun")
 			return yield* hidden;
+		let timeZone: string | null = null;
 		if (access === "change") {
 			if (principal._tag !== "BotForAsker") return yield* hidden;
 			const facts = yield* query((db) => turnFacts(db, principal.turn));
@@ -27,6 +29,7 @@ export const automationProject = (principal: Principal, access: "read" | "change
 			) {
 				return yield* hidden;
 			}
+			timeZone = facts.timeZone;
 		}
 		const [place] = yield* query((db) =>
 			db
@@ -36,7 +39,6 @@ export const automationProject = (principal: Principal, access: "read" | "change
 					defaultOf: project.defaultOfBotId,
 					projectSlug: project.slug,
 					workspaceSlug: workspace.slug,
-					timeZone: workspace.timeZone,
 				})
 				.from(placedChat)
 				.innerJoin(project, eq(project.id, placedChat.projectId))
@@ -54,6 +56,7 @@ export const automationProject = (principal: Principal, access: "read" | "change
 		}
 		return {
 			...place,
+			timeZone: timeZone ?? DEFAULT_TIME_ZONE,
 			botAddress: place.defaultOf === null ? null : linkedBotAddress(place.defaultOf),
 		};
 	});

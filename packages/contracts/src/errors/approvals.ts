@@ -66,7 +66,7 @@ export class ToolApprovalConflict
 			case "automationRoutineChanged":
 				return userText`This approval was closed because the automation's routine changed.`;
 			case "automationRoutineTimeZoneChanged":
-				return userText`This approval was closed because the workspace time zone changed. Ask the bot to try again.`;
+				return userText`This approval was closed because the routine's time zone changed. Ask the bot to try again.`;
 			case "automationRemoved":
 				return userText`This approval was closed because the automation was removed.`;
 			case "botCanNoLongerJoinProject":

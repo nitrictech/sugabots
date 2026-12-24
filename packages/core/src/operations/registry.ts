@@ -1,6 +1,9 @@
 export * as Operations from "./registry.ts";
 
-import { TriggerSetInSettings } from "@sugabots/contracts/errors/automations";
+import {
+	InvalidRoutineSchedule,
+	TriggerSetInSettings,
+} from "@sugabots/contracts/errors/automations";
 import { BotHasNoModel } from "@sugabots/contracts/errors/chats";
 import { BotNotPublic, PersonalBotInProject } from "@sugabots/contracts/errors/projects";
 import { ActionForbidden, ResourceHidden } from "@sugabots/contracts/errors/proofs";
@@ -227,7 +230,11 @@ const checkApprovalPermission = (
 			}
 			if (result.failure instanceof ToolSwitchedOff || result.failure instanceof WebToolOff)
 				return "toolSwitchedOff" as const;
-			if (name === "automations.updateInChat" && result.failure instanceof TriggerSetInSettings)
+			if (
+				name === "automations.updateInChat" &&
+				(result.failure instanceof TriggerSetInSettings ||
+					result.failure instanceof InvalidRoutineSchedule)
+			)
 				return "automationRoutineChanged" as const;
 			if (
 				name === "automations.updateInChat" &&
@@ -278,9 +285,13 @@ const checkApprovalPermission = (
 			if (call.approvalResolvedTargets?.directProjectIds != null)
 				return "projectAccessChanged" as const;
 			if (name === "chats.startBriefedChat") return "briefDestinationChanged" as const;
+			if (
+				checked.resolvedTargets.automationRoutineId !==
+				call.approvalResolvedTargets?.automationRoutineId
+			)
+				return "automationRoutineChanged" as const;
 			if (checked.resolvedTargets.routineTimeZone !== call.approvalResolvedTargets?.routineTimeZone)
 				return "automationRoutineTimeZoneChanged" as const;
-			if (name === "automations.updateInChat") return "automationRoutineChanged" as const;
 			return yield* forbidden;
 		}
 		return undefined;
