@@ -26,13 +26,18 @@ export function awaitedApprovers(call: ToolCallPart) {
 		: "Waiting for someone with permission to answer this.";
 }
 
-export function routineChangeMessage(
-	change: NonNullable<ToolCallPart["approval"]>["routineChange"],
-) {
-	switch (change) {
+export function routineChangeMessage({ approval, input }: ToolCallPart) {
+	switch (approval?.routineChange) {
 		case "add":
 			return "Adds the automation's first routine.";
 		case "replace":
+			if (
+				input &&
+				typeof input === "object" &&
+				"routineTimeZone" in input &&
+				!("routineExpression" in input)
+			)
+				return "Changes the routine's time zone.";
 			return "Replaces the automation's existing routine.";
 		default:
 			return undefined;

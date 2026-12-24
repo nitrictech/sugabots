@@ -103,10 +103,9 @@ describe.skipIf(!process.env.DATABASE_URL)("connector automations, against Postg
 		expect(again).toEqual({ ...first, duplicate: true });
 		expect(pushed).toEqual([]);
 
-		const { context } = await prepareRunTurn(services, automation.id);
-		expect(context.timeZone).toBe("UTC");
-		const instruction = context.messages.find(({ author }) => author.kind === "automation_trigger");
-		expect(instruction?.content).toContain("State the time zone you used in the report");
+		const { instruction } = await prepareRunTurn(services, automation.id);
+		expect(instruction).toContain("15:00 UTC");
+		expect(instruction).toContain("State the time zone you used in the report");
 	});
 
 	it("doesn't run once the connector no longer has the repository", async () => {

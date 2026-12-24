@@ -817,11 +817,11 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 		};
 
 		it("is steered by its asker's message, which withdraws the approval, and takes its lane back to read it", async () => {
-			await say(sam, "Wipe the wiki.");
+			await say(sam, "Wipe the wiki.", chatId, "Australia/Sydney");
 			const { workflow, turnId, parked, execute, requests } =
 				await parkedWorkflow("Left it alone.");
 
-			const steer = (await say(sam, "Actually, don't wipe it.")).id;
+			const steer = (await say(sam, "Actually, don't wipe it.", chatId, "Australia/Sydney")).id;
 
 			expect(await chatsAs(sam).approvals(workspaceId)).toMatchObject({
 				waiting: [],
@@ -849,6 +849,7 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 				{ status: "failed", approvalStatus: "denied", decidedById: null },
 			]);
 			expect(readSinceOf(requests[1])).toContain("don't wipe it");
+			expect(readSinceOf(requests[1])).toContain("Australia/Sydney");
 			// Told its approval was withdrawn, not that anyone denied it.
 			expect(toolResultFor(requests[1], "wipe")).toEqual({
 				type: "error-text",

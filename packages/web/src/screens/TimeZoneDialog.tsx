@@ -8,6 +8,7 @@ import {
 	type TimeZoneRegion,
 	timeZoneChoices,
 	timeZoneRegions,
+	unlistedTimeZone,
 } from "@/lib/time-zones.ts";
 import { browserTimeZone, useChangeWorkspaceTimeZone } from "@/lib/workspace.ts";
 import {
@@ -77,6 +78,7 @@ export function TimeZoneStep({
 		choice.zone.replaceAll("_", " "),
 		choice.offset,
 	]);
+	const alias = search.matches.length === 0 ? unlistedTimeZone(search.query, region) : undefined;
 	const deviceChoice = choices.find((choice) => choice.zone === device);
 	const selected = chosen ?? current;
 	const moving = chosen !== undefined && chosen !== current;
@@ -146,7 +148,8 @@ export function TimeZoneStep({
 					) : (
 						<SettingsGroup>
 							{search.matches.map(zoneRow)}
-							{search.matches.length === 0 && (
+							{alias && zoneRow(alias)}
+							{!alias && search.matches.length === 0 && (
 								<SettingsRow label={noMatchesLabel("time zones", search.query)} />
 							)}
 						</SettingsGroup>

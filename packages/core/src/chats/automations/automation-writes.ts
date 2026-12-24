@@ -2,6 +2,7 @@ import type {
 	Automation,
 	AutomationState,
 	AutomationTriggerInput,
+	AutomationTriggerUpdate,
 	AutomationUpdate,
 	GitHubTrigger,
 	ManualAutomationRun,
@@ -67,6 +68,20 @@ interface ManagedProject {
 }
 
 type MemberScope = Scope & { readonly actor: Actor };
+
+/** Fill in only what a routine edit omitted, from the row read under the trigger lock. */
+function editedTrigger(
+	saved: schema.AutomationTriggerSettings,
+	edit: AutomationTriggerUpdate,
+): AutomationTriggerInput | undefined {
+	if (edit.kind !== "routine") return edit.kind === saved.kind ? edit : undefined;
+	if (saved.kind !== "routine") return undefined;
+	return {
+		kind: edit.kind,
+		schedule: edit.schedule ?? saved.schedule,
+		timezone: edit.timezone ?? saved.timezone,
+	};
+}
 
 const checkedTarget = (projectId: string, botId: string | null | undefined) =>
 	Effect.gen(function* () {
@@ -403,7 +418,7 @@ export const makeAutomationWrites = Effect.gen(function* () {
 		 * Rewrites one of an automation's triggers, which keeps its kind. A webhook's
 		 * secret is kept unless the editor replaces it or chooses no authentication.
 		 */
-		updateTrigger: (scope: MemberScope, triggerId: string, input: AutomationTriggerInput) =>
+		updateTrigger: (scope: MemberScope, triggerId: string, input: AutomationTriggerUpdate) =>
 			memberTransaction(
 				scope,
 				Effect.gen(function* () {
@@ -412,7 +427,16 @@ export const makeAutomationWrites = Effect.gen(function* () {
 					yield* lockTriggers(scope.automationId);
 					const current = yield* automationIn(scope);
 					const trigger = yield* triggerIn(scope, triggerId);
-					if (trigger.kind !== input.kind) return yield* new AutomationTriggerKindChanged();
+					const replacement = editedTrigger(trigger.settings, input);
+					if (!replacement) return yield* new AutomationTriggerKindChanged();
+					// Rescheduling an unchanged routine could skip an occurrence still waiting to run.
+					if (
+						input.kind === "routine" &&
+						input.schedule === undefined &&
+						input.timezone === undefined
+					) {
+						return { automation: yield* automationWithTriggers(current), secrets: [] };
+					}
 					if (
 						input.kind === "webhook" &&
 						input.auth !== undefined &&
@@ -424,7 +448,7 @@ export const makeAutomationWrites = Effect.gen(function* () {
 					}
 					const written = yield* triggerValues(
 						{ id: scope.projectId, workspaceId: scope.workspaceId },
-						input,
+						replacement,
 						trigger,
 						stateWithPendingPause(current),
 					);

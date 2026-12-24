@@ -132,7 +132,7 @@ function compactedHistoryStart(compaction: TurnCompaction): Models.PromptMessage
 }
 
 /**
- * The steers `steers`, as the bot `reader` reads them before its next step:
+ * The steers `steers`, as the bot reads them before its next step:
  * what its asker wrote while it worked, each marked as such, so the model takes
  * it as said now rather than before the turn began.
  */
@@ -142,18 +142,18 @@ export function steerPromptMessages(
 	now: Date,
 ): Models.PromptMessage[] {
 	const reader = { botId: context.bot.id, usesComputer: context.bot.usesComputer };
-	let calendarZone = context.timeZone;
+	const latest = steers.at(-1);
 	return steers.flatMap((message) => {
 		const attachments = message.parts.flatMap((part) =>
 			part.type === "file" ? [describeAttachment(part, reader, message.fileEdit)] : [],
 		);
 		const authored = authoredMessage(message, reader.botId, attachments);
 		if (!authored) return [];
-		let calendar: string | undefined;
-		if (message.timeZone && message.timeZone !== calendarZone) {
-			calendarZone = message.timeZone;
-			calendar = todayInstruction(now, { ...context, timeZone: calendarZone });
-		}
+		// The saved prompt can be a day old by the time a waiting turn resumes.
+		const calendar =
+			message === latest
+				? todayInstruction(now, { ...context, timeZone: message.timeZone ?? context.timeZone })
+				: undefined;
 		return [
 			{
 				role: "user" as const,
@@ -397,12 +397,15 @@ function todayInstruction(now: Date, context: TurnContext): string {
 		!context.askedByAutomation &&
 		(context.projectId !== context.bot.defaultProjectId || context.chat.kind === "project_chat") &&
 		!context.bot.disabledTools.includes(AUTOMATIONS_TOOL_KEY);
+	const noLocalCalendar = context.timeZone === null;
 	return [
 		`Current time: ${current} ${timeZone}.`,
-		context.timeZone === null
+		noLocalCalendar && !context.askedByAutomation
 			? "The asker's time zone is unknown. State the UTC assumption when it affects your answer."
 			: undefined,
-		`Use this calendar for relative dates like "today" unless the ${context.askedByAutomation ? "automation instructions specify" : "asker specifies"} another time zone.`,
+		noLocalCalendar && context.askedByAutomation
+			? "No local time zone was supplied. Use UTC for relative dates unless the automation instructions specify another time zone. State the time zone you used in the report."
+			: `Use this calendar for relative dates like "today" unless the ${context.askedByAutomation ? "automation instructions specify" : "asker specifies"} another time zone.`,
 		"Work out dates and durations from this yourself, such as how many weeks are left until a date someone gives you, rather than asking them.",
 		automationsOn
 			? "New routines default to this time zone. Keep an existing routine's saved zone unless the asker changes it. Name the zone when proposing or confirming a time."

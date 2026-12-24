@@ -17,7 +17,7 @@ import { Lanes } from "../../workflows/lanes.ts";
 import { lane } from "../../workflows/sql.ts";
 import { defaultProjectOf } from "../../workspaces/projects/project-reads.ts";
 import { lanesForTests } from "../testing.ts";
-import { prepareTurn, releaseTurn, runningTurns, runOver } from "../turns/testing.ts";
+import { modelPrompt, prepareTurn, releaseTurn, runningTurns, runOver } from "../turns/testing.ts";
 import { Automation, AutomationRun, automationLane } from "./automation.workflow.ts";
 import { AutomationRunner } from "./automation-runner.ts";
 
@@ -136,7 +136,14 @@ export async function prepareRunTurn(services: ChatServicesForTests, automationI
 	const { execution } = await startRunning(runner, automationId);
 	const [run] = await runOnPostgres(runningTurns(execution.chatId));
 	if (!run) throw new Error("The run asked for no turn");
-	return runOver(services)(prepareTurn(run));
+	const prepared = await runOver(services)(prepareTurn(run));
+	const prompt = modelPrompt(prepared.context, {
+		now: new Date("2026-09-25T15:00:00Z"),
+		builtInTools: [],
+		toolCatalog: undefined,
+		computer: undefined,
+	});
+	return { ...prepared, instruction: prompt.messages.at(-1)?.content };
 }
 
 /** Ends the turns running in the chat, as their workflows do once done. */

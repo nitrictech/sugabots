@@ -209,13 +209,8 @@ function triggerMessageContent(
 	toMention: MembersToMention,
 	{ trigger, timeZone }: Trigger,
 ) {
-	let calendar = "";
-	if (trigger.kind === "webhook" || trigger.kind === "github") {
-		calendar =
-			" Use UTC for relative dates unless the automation instructions specify another time zone. State the time zone you used in the report.";
-	} else if (trigger.kind === "routine" && timeZone) {
-		calendar = ` This routine runs in ${timeZone}.`;
-	}
+	const calendar =
+		trigger.kind === "routine" && timeZone ? ` This routine runs in ${timeZone}.` : "";
 	return `Automation instructions:\n${instructions}\n\n${resultNote(toMention)}${calendar}${TRIGGER_DATA_HEADING}${JSON.stringify(trigger, null, 2)}`;
 }
 

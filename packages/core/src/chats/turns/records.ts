@@ -414,7 +414,7 @@ export const make = Effect.gen(function* () {
 					steers: {
 						ids: steers.map(({ id }) => id),
 						messages: steerMessages,
-						timeZone: steers.findLast((steer) => steer.timeZone)?.timeZone ?? undefined,
+						timeZone: steers.at(-1)?.timeZone ?? undefined,
 					},
 					reply: written,
 					contextTokens: finished.contextTokens,

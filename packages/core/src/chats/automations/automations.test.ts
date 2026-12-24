@@ -151,7 +151,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 				as("automations.addTrigger")({ ...automation, trigger }),
 			updateTrigger: (
 				addressed: AutomationAddress & { triggerId: string },
-				trigger: AutomationTriggerInput,
+				trigger: InputOf<"automations.updateTrigger">["trigger"],
 			) => as("automations.updateTrigger")({ ...addressed, trigger }),
 			removeTrigger: as("automations.removeTrigger"),
 			rotateSecret: async (
@@ -461,14 +461,14 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 			triggerId: addressed.triggerId,
 			delivery: bearerDelivery(secret ?? "", { timeZone: "Asia/Tokyo" }),
 		});
-		const { context } = await prepareRunTurn(services, created.automation.id);
-		expect(context.timeZone).toBe("UTC");
-		const instruction = context.messages.find(({ author }) => author.kind === "automation_trigger");
-		expect(instruction?.content).toContain(LAST_REPLY_DESTINATION);
-		expect(instruction?.content).toContain(
+		const { context, instruction } = await prepareRunTurn(services, created.automation.id);
+		expect(instruction).toContain("15:00 UTC");
+		const trigger = context.messages.find(({ author }) => author.kind === "automation_trigger");
+		expect(trigger?.content).toContain(LAST_REPLY_DESTINATION);
+		expect(instruction).toContain(
 			"Use UTC for relative dates unless the automation instructions specify another time zone",
 		);
-		expect(instruction?.content).toContain("State the time zone you used in the report");
+		expect(instruction).toContain("State the time zone you used in the report");
 	});
 
 	it("runs only the calls meeting a webhook's filter, which a later write keeps unless it brings another", async () => {
@@ -1227,6 +1227,9 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 			},
 		);
 		await makeDue(created.automation.id, new Date("2026-09-18T10:00:00Z"));
+		// Saving an untouched routine must leave its overdue occurrence available to the scheduler.
+		const { addressed } = firstTriggerOf(created);
+		await automations.updateTrigger(addressed, { kind: "routine" });
 		const now = new Date("2026-09-18T12:37:40Z");
 		const accepted = await processDueAt(now);
 		expect(accepted?.duplicate).toBe(false);
@@ -1244,13 +1247,24 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 		expect(await processDueAt(now)).toBeUndefined();
 
 		// An edit after acceptance applies only to future runs.
-		await automations.updateTrigger(firstTriggerOf(created).addressed, {
+		const moved = await automations.updateTrigger(addressed, {
 			kind: "routine",
+			timezone: "Asia/Tokyo",
+		});
+		expect(moved.automation.triggers[0]).toMatchObject({
 			schedule: { repeat: "cron", expression: "*/15 * * * *" },
 			timezone: "Asia/Tokyo",
 		});
+		const edited = await automations.updateTrigger(addressed, {
+			kind: "routine",
+			schedule: { repeat: "cron", expression: "0 9 * * *" },
+		});
+		expect(edited.automation.triggers[0]).toMatchObject({ timezone: "Asia/Tokyo" });
 		const { context } = await prepareRunTurn(services, created.automation.id);
 		expect(context.timeZone).toBe("Australia/Sydney");
+		expect(
+			context.messages.find(({ author }) => author.kind === "automation_trigger")?.content,
+		).toContain("This routine runs in Australia/Sydney.");
 	});
 
 	it("runs each of an automation's routines as it falls due", async () => {

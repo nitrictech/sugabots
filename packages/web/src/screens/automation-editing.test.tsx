@@ -316,6 +316,8 @@ describe("a bot's automations", () => {
 		fireEvent.click(screen.getByRole("button", { name: "Add a time" }));
 
 		expect(screen.getByRole("status", { name: "Every" }).textContent).toBe("3 months");
+		fireEvent.click(screen.getByRole("button", { name: "Add routine" }));
+		await openTrigger(/every 3 months/i);
 		fireEvent.click(screen.getByRole("button", { name: /^Time zone/ }));
 		const place = inSydney ? "Honolulu" : "Sydney";
 		fireEvent.change(screen.getByRole("searchbox", { name: "Filter time zones" }), {
@@ -324,7 +326,7 @@ describe("a bot's automations", () => {
 		fireEvent.click(screen.getByRole("button", { name: new RegExp(`^${place}`) }));
 		fireEvent.click(screen.getByRole("button", { name: "Choose" }));
 		screen.getByText("Runs every 3 months on the last day at 9:00 and 13:00.");
-		fireEvent.click(screen.getByRole("button", { name: "Add routine" }));
+		fireEvent.click(screen.getByRole("button", { name: "Save" }));
 		fireEvent.click(await screen.findByRole("button", { name: "Create automation" }));
 
 		await waitFor(() =>
@@ -895,13 +897,33 @@ describe("a bot's automations", () => {
 							times: [9 * 60],
 							startsOn: dateIn(new Date(), timezone),
 						},
-						timezone,
 					},
 				},
 			}),
 		);
 		expect(client.api.automations.updateTrigger).toHaveBeenCalledTimes(1);
 		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	});
+
+	it("moves a routine to a zone the browser can use without rewriting its cron schedule", async () => {
+		client.api.automations.updateTrigger.mockReturnValue(
+			Effect.succeed({ automation: morningBrief.automation, secrets: [] }),
+		);
+		await openPanel(morningBrief);
+		await openTrigger(/^Weekdays at 8:00/);
+		fireEvent.click(screen.getByRole("button", { name: /^Time zone/ }));
+		fireEvent.change(screen.getByRole("searchbox", { name: "Filter time zones" }), {
+			target: { value: "Kolkata" },
+		});
+		fireEvent.click(await screen.findByRole("button", { name: /^Kolkata/ }));
+		fireEvent.click(screen.getByRole("button", { name: "Choose" }));
+		fireEvent.click(screen.getByRole("button", { name: "Save" }));
+		await waitFor(() =>
+			expect(client.api.automations.updateTrigger).toHaveBeenCalledWith({
+				params: onlyTrigger(morningBrief),
+				payload: { trigger: { kind: "routine", timezone: "Asia/Kolkata" } },
+			}),
+		);
 	});
 
 	it("shows a generated webhook secret once before returning to the automation", async () => {
@@ -972,7 +994,6 @@ describe("a bot's automations", () => {
 							times: [9 * 60],
 							startsOn: dateIn(new Date(), "UTC"),
 						},
-						timezone: "UTC",
 					},
 				},
 			}),

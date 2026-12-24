@@ -4,6 +4,7 @@ import type {
 	AcceptedRun,
 	Automation,
 	AutomationTriggerInput,
+	AutomationTriggerUpdate,
 	AutomationUpdate,
 	ListedAutomationDefinition,
 	ManualAutomationRun,
@@ -186,7 +187,7 @@ export interface Interface {
 		canManage: CanManageProject<P, J>,
 		trigger: Named<T, string>,
 		target: ReachesAutomationTrigger<P, J, A, T>,
-		input: AutomationTriggerInput,
+		input: AutomationTriggerUpdate,
 	) => Effect.Effect<
 		Defined,
 		| ResourceHidden
