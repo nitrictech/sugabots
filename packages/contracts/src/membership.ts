@@ -15,8 +15,7 @@ export const workspaceSchema = Schema.Struct({
 	name: Schema.String,
 	slug: Schema.String,
 	/**
-	 * The IANA time zone where the workspace's days and months begin, such as
-	 * for what its models cost. Checked when it is set, not when it is read:
+	 * The workspace's IANA time zone. Checked when it is set, not when it is read:
 	 * which zones exist depends on the runtime, and one this runtime doesn't
 	 * know must not stop the workspace loading.
 	 */

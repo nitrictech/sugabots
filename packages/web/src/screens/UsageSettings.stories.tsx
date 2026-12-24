@@ -112,7 +112,7 @@ function usageMonth(month: string, usage?: UsageTotals, name = "Growth Desk"): W
 	};
 }
 
-const august = usageMonth("2026-08", estimated(61.3, 15));
+const august = usageMonth("2026-08", { ...none, coveredRequests: 15 });
 
 const answering = (...months: WorkspaceUsage[]) =>
 	http.get(usageUrl, ({ request }) => {
@@ -224,11 +224,14 @@ export const LongName = meta.story({
 	},
 });
 
+/** A month of covered requests has no separate dollar total. */
 export const EarlierMonth = meta.story({
 	play: async ({ canvas, userEvent }) => {
 		await userEvent.click(await canvas.findByRole("button", { name: "Previous month" }));
 		await expect(await canvas.findByText("Aug 2026")).toBeVisible();
-		await expect(await canvas.findByText("Estimated $61.30 for 15 requests")).toBeVisible();
+		const summary = within(await canvas.findByRole("region", { name: "Usage in August 2026" }));
+		await expect(summary.getByText("Covered")).toBeVisible();
+		await expect(summary.getByText("15 requests")).toBeVisible();
 		await expect(canvas.getByRole("button", { name: "Next month" })).toBeEnabled();
 	},
 });
@@ -243,7 +246,7 @@ export const SomeUnknownCost = meta.story({
 				days: september.days.map((day) =>
 					day.date === "2026-09-26" ? { ...day, ...unknown } : day,
 				),
-				bots: [...september.bots, bot("Support", "teal", "wink", unknown)],
+				unknownBot: unknown,
 				models: [...september.models, model("small", "Small", "Custom", null, unknown)],
 			}),
 		);
@@ -252,6 +255,7 @@ export const SomeUnknownCost = meta.story({
 		await expect(
 			await canvas.findByText("This total excludes 3 requests with unknown costs."),
 		).toBeVisible();
+		await expect(canvas.getByText("Unknown bot")).toBeVisible();
 		await expect(canvas.getByText("Unknown")).toBeVisible();
 		await userEvent.click(canvas.getByRole("tab", { name: "Day" }));
 		const byDay = within(canvas.getByRole("tabpanel", { name: "Day" }));
@@ -310,10 +314,12 @@ export const ReportTimeZone = meta.story({
 			);
 			await userEvent.click(await screen.findByRole("option", { name: zone }));
 		};
+		await userEvent.click(await canvas.findByRole("tab", { name: "Day" }));
 		await choose("new york", "America/New_York");
 		await expect(await canvas.findByText("$94.20")).toBeVisible();
 		await choose("sydney", "Australia/Sydney");
 		await expect(await canvas.findByText("No model requests in October 2026.")).toBeVisible();
+		await expect(canvas.getByRole("tabpanel", { name: "Day" })).toBeVisible();
 		await userEvent.click(canvas.getByRole("button", { name: "Previous month" }));
 		await expect(await canvas.findByText("No model requests in September 2026.")).toBeVisible();
 		await expect(canvas.getByText("Australia/Sydney")).toBeVisible();

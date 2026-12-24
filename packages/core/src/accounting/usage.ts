@@ -10,7 +10,7 @@ import {
 	type WorkspaceUsage,
 } from "@sugabots/contracts";
 import type { TimeZoneUnknown } from "@sugabots/contracts/errors/workspace";
-import { and, count, eq, gte, inArray, isNotNull, lt, ne, or, type SQL, sql } from "drizzle-orm";
+import { and, count, eq, gte, inArray, lt, ne, or, type SQL, sql } from "drizzle-orm";
 import { Context, DateTime, Effect, Layer } from "effect";
 import { query, serviceOperations } from "../database/database.ts";
 import {
@@ -200,26 +200,19 @@ const loadMonth = Effect.fn("Usage.loadMonth")(function* (
 			// written again would be a different one to Postgres.
 			.groupBy(sql`1`),
 	);
-	const bots = yield* query((db) =>
+	const botRows = yield* query((db) =>
 		db
 			.select({
-				botId: sql<string>`${modelRequest.botId}`,
+				botId: modelRequest.botId,
 				name: bot.name,
 				color: bot.color,
 				eyes: bot.eyes,
 				shape: bot.shape,
-				...reportColumns,
+				totals: reportColumns,
 			})
 			.from(modelRequest)
 			.leftJoin(bot, eq(bot.id, modelRequest.botId))
-			.where(
-				and(
-					inMonth,
-					byBots,
-					isNotNull(modelRequest.botId),
-					eq(modelRequest.byPersonalAssistant, false),
-				),
-			)
+			.where(and(inMonth, byBots, eq(modelRequest.byPersonalAssistant, false)))
 			.groupBy(modelRequest.botId, bot.name, bot.color, bot.eyes, bot.shape),
 	);
 	const models = yield* query((db) =>
@@ -241,21 +234,26 @@ const loadMonth = Effect.fn("Usage.loadMonth")(function* (
 				),
 			)
 			.where(inMonth)
+			// Names are unique in a workspace. Once removed, providers with the same
+			// built-in and model are indistinguishable in the report.
 			.groupBy(
 				modelRequest.model,
-				modelRequest.providerId,
 				modelRequest.builtIn,
 				modelProvider.name,
 				providerModel.displayName,
 			),
 	);
 	const byDay = new Map(dayRows.map((row) => [row.date, row]));
+	const bots = botRows.flatMap(({ botId, totals, ...details }) =>
+		botId === null ? [] : [{ botId, ...details, ...totals }],
+	);
 	return {
 		month,
 		timeZone,
 		...(total ?? { ...noRequests, reportedUsd: 0, estimatedUsd: 0 }),
 		days: datesIn(month).map((date) => byDay.get(date) ?? { date, ...noRequests }),
 		bots: mostExpensiveFirst(bots),
+		unknownBot: botRows.find((row) => row.botId === null)?.totals,
 		models: mostExpensiveFirst(models),
 		systemBots,
 		personalAssistants,

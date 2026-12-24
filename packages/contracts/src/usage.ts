@@ -87,6 +87,8 @@ export const workspaceUsageSchema = Schema.Struct({
 	days: Schema.Array(usageDaySchema),
 	/** Most expensive first, with starter bots grouped separately. */
 	bots: Schema.Array(botUsageSchema),
+	/** Older bot turns for which the ledger recorded no bot ID. */
+	unknownBot: Schema.optional(usageTotalsSchema),
 	models: Schema.Array(modelUsageSchema),
 	/** Compaction and model tests. */
 	systemBots: usageTotalsSchema,
