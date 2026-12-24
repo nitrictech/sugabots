@@ -7,7 +7,6 @@ import {
 } from "@sugabots/contracts";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
-import { useState } from "react";
 import { nextRunWords, useAutomations } from "@/lib/automations.ts";
 import { useAutomationControls } from "@/lib/chats.ts";
 import { useMarkedConnectors } from "@/lib/connectors.ts";
@@ -20,6 +19,7 @@ import {
 	type ResourceOwner,
 	resourcePermissions,
 } from "@/lib/resource-owner.tsx";
+import { useSaving } from "@/lib/saving.ts";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { Badge } from "@/ui/primitives/badge.tsx";
@@ -147,15 +147,37 @@ export function runDay(at: string): string {
 	return day === "Today" ? "Run today" : day === "Yesterday" ? "Run yesterday" : `Run on ${day}`;
 }
 
-/** The line at the foot of an automation's feed saying when it runs next. Nothing while it loads. */
-export function NextRunDivider({
-	automation,
-}: {
-	automation: NonNullable<ChatDetails["automation"]>;
-}) {
-	const full = useAutomations(automation.projectId).data?.find((one) => one.id === automation.id);
-	if (!full) return null;
-	const words = full.state === "paused" ? "Paused" : nextRunWords(full);
+type FeedAutomation = Pick<NonNullable<ChatDetails["automation"]>, "id" | "projectId">;
+
+/** A retry and the next scheduled run both use the automation's current target. */
+function useFeedAutomation({ id, projectId }: FeedAutomation) {
+	const owner = useOwnerOfProject(projectId);
+	const definition = useAutomations(projectId).data?.find((one) => one.id === id);
+	if (!owner || !definition) return;
+	return { owner, definition, problem: automationBotProblem(owner, definition) };
+}
+
+/** Show when the next run starts, or how to restore an unavailable bot. */
+export function NextRunDivider({ automation }: { automation: FeedAutomation }) {
+	const feed = useFeedAutomation(automation);
+	if (!feed) return null;
+	const { owner, definition, problem } = feed;
+	if (problem) {
+		return (
+			<Stack gap={1} align="center" className="mx-5 mt-6">
+				<Text size="sm" tone="muted" align="center">
+					{problem}
+				</Text>
+				<Link
+					{...ownerLinkOptions(owner, { page: "automation", automationId: automation.id })}
+					className={buttonVariants({ variant: "link", size: "xs" })}
+				>
+					Automation settings
+				</Link>
+			</Stack>
+		);
+	}
+	const words = definition.state === "paused" ? "Paused" : nextRunWords(definition);
 	if (!words) return null;
 	return <FieldSeparator className="mx-5 mt-6 mb-0">{words}</FieldSeparator>;
 }
@@ -177,7 +199,7 @@ export function RunMessage({
 	mentionable,
 }: {
 	item: RunItem;
-	automation: Pick<NonNullable<ChatDetails["automation"]>, "id" | "projectId">;
+	automation: FeedAutomation;
 	chatId: string;
 	/** The newest failure while the automation is still failing, which may be retried. */
 	latest: boolean;
@@ -185,23 +207,8 @@ export function RunMessage({
 	mentionable: Participant[];
 }) {
 	const bot = item.reply?.author.kind === "bot" ? item.reply.author : undefined;
-	const controls = useAutomationControls(chatId, automation);
-	const owner = useOwnerOfProject(automation.projectId);
 	const markedConnectors = useMarkedConnectors(automation.projectId);
-	const mayRun =
-		owner !== undefined &&
-		resourcePermissions(owner).runAutomations &&
-		!automationBotProblem(owner);
-	const [retryFailure, setRetryFailure] = useState<unknown>();
 	const outcome = outcomeOf(item.state, false);
-	async function retry() {
-		setRetryFailure(undefined);
-		try {
-			await controls.runAgain();
-		} catch (failure) {
-			setRetryFailure(failure);
-		}
-	}
 	// Only what the bot said after its last tool call, as a posted result would be.
 	const report =
 		(item.state === "completed" && item.reply && textWithoutNarration(item.reply.parts)) || null;
@@ -251,30 +258,45 @@ export function RunMessage({
 						</Text>
 					)
 				)}
-				{latest && outcome === "failed" && retryFailure !== undefined && (
-					<Alert variant="destructive" className="wrap-anywhere">
-						{failureMessage(retryFailure)}
-					</Alert>
-				)}
 				{latest && outcome === "failed" && (
-					<Row gap={2} wrap>
-						{mayRun && (
-							<Button size="sm" disabled={controls.pending} onClick={() => void retry()}>
-								Retry
-							</Button>
-						)}
-						{owner && (
-							<Link
-								{...ownerLinkOptions(owner, { page: "connectors" })}
-								className={buttonVariants({ variant: "secondary", size: "sm" })}
-							>
-								Fix connector
-							</Link>
-						)}
-					</Row>
+					<FailedRunActions automation={automation} chatId={chatId} />
 				)}
 			</Stack>
 		</article>
+	);
+}
+
+/** A missing named bot is fixed in automation settings, linked at the foot of the feed. */
+function FailedRunActions({ automation, chatId }: { automation: FeedAutomation; chatId: string }) {
+	const feed = useFeedAutomation(automation);
+	const controls = useAutomationControls(chatId, automation);
+	const { save, failure } = useSaving();
+	if (!feed || feed.definition.unavailableBotName) return null;
+	return (
+		<>
+			{failure !== undefined && (
+				<Alert variant="destructive" className="wrap-anywhere">
+					{failureMessage(failure)}
+				</Alert>
+			)}
+			<Row gap={2} wrap>
+				{!feed.problem && resourcePermissions(feed.owner).runAutomations && (
+					<Button
+						size="sm"
+						disabled={controls.pending}
+						onClick={() => void save(controls.runAgain)}
+					>
+						Retry
+					</Button>
+				)}
+				<Link
+					{...ownerLinkOptions(feed.owner, { page: "connectors" })}
+					className={buttonVariants({ variant: "secondary", size: "sm" })}
+				>
+					Fix connector
+				</Link>
+			</Row>
+		</>
 	);
 }
 

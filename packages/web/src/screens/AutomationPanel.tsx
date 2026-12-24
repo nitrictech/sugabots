@@ -12,7 +12,6 @@ import {
 	type ResourceOwner,
 	resourcePermissions,
 	resourceProjectId,
-	useDefaultBot,
 	useNavigateToOwnerPage,
 } from "@/lib/resource-owner.tsx";
 import { useSaving } from "@/lib/saving.ts";
@@ -37,6 +36,7 @@ import { Heading, Text } from "@/ui/primitives/typography.tsx";
 import { useCommittedDraft } from "@/ui/primitives/use-committed-draft.ts";
 import { AutomationTitle, DeleteAutomationDialog, DuplicateItem } from "./AutomationActions.tsx";
 import {
+	AutomationBotRow,
 	buildAutomationCopy,
 	InstructionsField,
 	type PlacedAutomation,
@@ -94,11 +94,9 @@ export function AutomationPanel({
 }) {
 	const projectId = resourceProjectId(owner);
 	const may = resourcePermissions(owner);
-	// The bot that runs it, which its instructions are written to.
-	const runner = useDefaultBot(owner);
-	const problem = automationBotProblem(owner);
 	const { data: automations, isPending, error } = useAutomations(projectId);
 	const automation = automations?.find((one) => one.id === standing.id);
+	const problem = automation && automationBotProblem(owner, automation);
 	const controls = useAutomationControls(chatId, standing);
 	const actions = useAutomationActions();
 	const generated = useGeneratedSecrets();
@@ -200,23 +198,20 @@ export function AutomationPanel({
 				onRename={controls.rename}
 				onDelete={() => setDialog({ kind: "delete" })}
 			>
-				<DuplicateItem
-					duplicating={actions.create.isPending || actions.update.isPending || pending}
-					onDuplicate={() => void control(() => duplicate(automation))}
-				/>
+				{!automation.unavailableBotName && (
+					<DuplicateItem
+						duplicating={actions.create.isPending || actions.update.isPending || pending}
+						onDuplicate={() => void control(() => duplicate(automation))}
+					/>
+				)}
 			</AutomationTitle>
 		) : (
 			renderName()
 		);
 
-	// Why the switch is held, shown in the panel and read with the switch.
-	const toggleHeldReason =
-		!active && problem
-			? problem
-			: mayToggle
-				? undefined
-				: "Only someone who may change this automation can turn it on or off.";
-	const toggleHeldReasonId = useId();
+	const notice =
+		problem ?? (!mayManage && "Only someone who may change this automation can turn it on or off.");
+	const noticeId = useId();
 	const stateSwitch = (
 		<Tooltip disabled={!mayToggle}>
 			<TooltipTrigger
@@ -225,7 +220,7 @@ export function AutomationPanel({
 					<span className="inline-flex shrink-0">
 						<Switch
 							aria-label="Automation on"
-							aria-describedby={toggleHeldReason && toggleHeldReasonId}
+							aria-describedby={notice ? noticeId : undefined}
 							checked={active}
 							disabled={!mayToggle || pending}
 							onCheckedChange={(on) => void control(() => controls.setPaused(!on))}
@@ -259,9 +254,9 @@ export function AutomationPanel({
 					{controlFailure !== undefined && (
 						<Alert variant="destructive">{failureMessage(controlFailure)}</Alert>
 					)}
-					{toggleHeldReason && (
-						<Text as="p" id={toggleHeldReasonId} tone="muted" size="xs">
-							{toggleHeldReason}
+					{notice && (
+						<Text as="p" id={noticeId} tone={problem ? "destructive" : "muted"} size="xs">
+							{notice}
 						</Text>
 					)}
 					<Surface variant="card" padding={{ x: 3.5 }} className="flex h-12 items-center gap-2.5">
@@ -282,6 +277,17 @@ export function AutomationPanel({
 					)}
 					{automation && (
 						<>
+							{"project" in owner && (
+								<SettingsGroup>
+									<AutomationBotRow
+										project={owner.project}
+										targetBotId={automation.targetBotId}
+										unavailableBotName={automation.unavailableBotName}
+										disabled={!mayManage || pending}
+										onChange={(id) => void control(() => controls.setTargetBot(id))}
+									/>
+								</SettingsGroup>
+							)}
 							{asPage ? (
 								<InlineInstructions
 									instructions={automation.instructions}
@@ -303,7 +309,6 @@ export function AutomationPanel({
 									/>
 									{dialog?.kind === "instructions" && (
 										<InstructionsDialog
-											botName={runner?.name ?? "the bot"}
 											instructions={automation.instructions}
 											onSave={async (instructions) => {
 												await saveInstructions(instructions);
@@ -596,11 +601,9 @@ function AutomationTriggerDialog({
 
 /** The dialog saves explicitly so Cancel always leaves the original instructions in place. */
 function InstructionsDialog({
-	botName,
 	instructions,
 	onSave,
 }: {
-	botName: string;
 	instructions: string;
 	onSave: (instructions: string) => Promise<unknown>;
 }) {
@@ -619,7 +622,7 @@ function InstructionsDialog({
 			<DialogFormHeader title="Instructions" />
 			<DialogFormBody gap="compact">
 				<Text as="p" align="center" size="xs" tone="muted">
-					What {botName} does each time this runs.
+					What the bot does each time this runs.
 				</Text>
 				<InstructionsField
 					value={draft}

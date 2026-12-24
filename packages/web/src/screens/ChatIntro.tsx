@@ -71,12 +71,12 @@ function RunChatIntro({
 	);
 }
 
-/** The automation's name and its current default bot, if any. */
+/** The bot answering in the feed can differ from the one running the automation. */
 function AutomationFeedIntro({ lead }: { lead: BotParticipant | undefined }) {
 	return (
 		<div className="flex flex-col gap-1.5 px-5 pt-6 pb-4">
 			<Text as="p" size="xs" tone="muted" leading="auto">
-				{lead && `Runs as ${lead.name}. `}Each run posts here.
+				Each run posts here.{lead && ` ${lead.name} answers questions in this feed.`}
 			</Text>
 		</div>
 	);

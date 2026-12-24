@@ -1,10 +1,11 @@
 import { CircleAlert, RefreshCcw } from "@nitric/suga-icons";
-import type { Automation, ListedAutomation } from "@sugabots/contracts";
+import type { Automation, ListedAutomation, ListedAutomationDefinition } from "@sugabots/contracts";
 import { type ReactElement, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { useAutomationActions, useAutomations } from "@/lib/automations.ts";
 import { useProjectChats, useRefreshAutomationFeed } from "@/lib/chats.ts";
 import { API_DID_NOT_ANSWER, failureMessage } from "@/lib/failure.ts";
 import {
+	automationBotProblem,
 	ownerLink,
 	ownerName,
 	type ResourceOwner,
@@ -216,6 +217,7 @@ export function AutomationListView({
 							<AutomationRow
 								key={row.automation.id}
 								row={row}
+								botProblem={row.definition && automationBotProblem(owner, row.definition)}
 								visible={matched.has(row)}
 								render={
 									besideChat?.render(row.automation.id) ??
@@ -306,7 +308,7 @@ export function AutomationListView({
 type ShownAutomation = Omit<ListedAutomation, "status"> & {
 	/** Missing for an automation whose runs the member may not read. */
 	status?: ListedAutomation["status"];
-	definition: Automation | undefined;
+	definition: ListedAutomationDefinition | undefined;
 };
 
 /**
@@ -373,6 +375,7 @@ const MAX_INSTRUCTION_EXCERPT = 180;
  */
 function AutomationRow({
 	row,
+	botProblem,
 	visible,
 	render,
 	onRename,
@@ -380,6 +383,7 @@ function AutomationRow({
 	duplicateAutomation,
 }: Pick<RowActions, "duplicateAutomation"> & {
 	row: ShownAutomation;
+	botProblem: string | undefined;
 	visible: boolean;
 	render: ReactElement;
 	onRename: (() => void) | undefined;
@@ -396,7 +400,7 @@ function AutomationRow({
 			onRename={onRename}
 			onDelete={onDelete}
 		>
-			{duplicateAutomation && (
+			{duplicateAutomation && !definition.unavailableBotName && (
 				<DuplicateItem
 					duplicating={duplicating.pending}
 					onDuplicate={() => void duplicating.save(() => duplicateAutomation(definition))}
@@ -410,14 +414,13 @@ function AutomationRow({
 	const when =
 		(row.definition && automationStartsLabel(row.definition)) ??
 		(row.status?.latestRun === null ? "Not run yet" : undefined);
-	// Gone wrong: it paused itself after failing again and again, or its last run failed.
-	const problem =
+	const runProblem =
 		outcome === "pausedAfterFailures"
 			? "Paused after its runs kept failing"
 			: outcome === "on" && lastRun?.state === "failed"
 				? "Its last run failed"
 				: undefined;
-	const why = problem && lastRun?.state === "failed" ? lastRun.error : undefined;
+	const why = runProblem && lastRun?.state === "failed" ? lastRun.error : undefined;
 	const instructions = definition?.instructions.trim();
 	return (
 		<DirectoryRow
@@ -452,9 +455,9 @@ function AutomationRow({
 							</OverflowFade>
 						</Text>
 					)}
-					{problem && (
+					{outcome !== "paused" && (botProblem || runProblem) && (
 						<Text tone="destructive" className="block">
-							<SpacedText parts={[problem, why]} />
+							{botProblem ?? <SpacedText parts={[runProblem, why]} />}
 						</Text>
 					)}
 				</>

@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import type { RunTrigger } from "@sugabots/contracts";
 import { handleFromName, MAX_CHAT_TITLE_CHARACTERS } from "@sugabots/contracts";
+import { DisplayName } from "@sugabots/errors";
 import { and, eq, inArray } from "drizzle-orm";
 import { DateTime, Effect } from "effect";
 import { query, transaction } from "../../database/database.ts";
@@ -10,6 +11,7 @@ import {
 	automationTrigger,
 	bot,
 	project,
+	projectBot,
 	user,
 } from "../../database/schema.ts";
 import { ChatStore } from "../store/store.ts";
@@ -17,6 +19,7 @@ import {
 	AutomationNotFound,
 	AutomationTriggerConflict,
 	AutomationTriggerRejected,
+	holdProjectBot,
 	inScope,
 	lockTriggers,
 	type Scope,
@@ -41,8 +44,7 @@ export interface Trigger extends Scope {
  * posts the trigger, and queues the run. A trigger with an identity already
  * accepted returns that run again, as a duplicate. Whoever triggers it has
  * already decided that it may run; this checks only that the automation takes
- * the trigger. The run is done by the project's default bot as it is now, so a
- * project without one runs nothing.
+ * the trigger. Resolve the target once, after recognizing duplicate deliveries.
  */
 export const makeAcceptTrigger = Effect.gen(function* () {
 	const store = yield* AutomationStore.Service;
@@ -105,31 +107,26 @@ export const makeAcceptTrigger = Effect.gen(function* () {
 					}
 					return { runId: existing.id, chatId: existing.chatId, duplicate: true };
 				}
-				const { leadBotId } = definition;
-				if (!leadBotId) return yield* new AutomationTriggerRejected({ reason: "noDefaultBot" });
-				// Deletion waits for accepted runs to commit before cancelling them. If it won,
-				// PostgreSQL rechecks the updated bot after the wait.
-				const [active] = yield* query((db) =>
-					db
-						.select({ id: bot.id })
-						.from(bot)
-						.where(and(eq(bot.id, leadBotId), eq(bot.deleted, false)))
-						.for("share"),
-				);
-				if (!active) return yield* new AutomationTriggerRejected({ reason: "noDefaultBot" });
+				const { targetBotId } = definition.automation;
+				const botId = targetBotId ?? definition.leadBotId;
+				if (!botId || !(yield* holdProjectBot(input.projectId, botId))) {
+					// Webhook callers aren't project members. Keep bot names and setup private.
+					if (input.trigger.kind !== "manual") return yield* new AutomationTriggerRejected();
+					return yield* rejectMissingTarget(input.projectId, targetBotId);
+				}
 
 				// The feed the run is listed in, opened before the run's own chat.
-				yield* chats.openAutomationFeed(definition.automation, leadBotId);
+				yield* chats.openAutomationFeed(definition.automation, definition.leadBotId);
 				const acceptedAt = yield* DateTime.nowAsDate;
 				const runChat = yield* chats.openRun({
 					workspaceId: input.workspaceId,
-					botId: leadBotId,
+					botId,
 					title: runTitle(definition.automation.name, acceptedAt),
 				});
 				const accepted = yield* store.accept({
 					automationId: input.automationId,
 					workspaceId: input.workspaceId,
-					botId: leadBotId,
+					botId,
 					chatId: runChat.id,
 					triggerId: input.triggerId,
 					triggerKind: input.trigger.kind,
@@ -158,6 +155,27 @@ export const makeAcceptTrigger = Effect.gen(function* () {
 			}),
 		);
 });
+
+const rejectMissingTarget = (projectId: string, targetBotId: string | null) =>
+	Effect.gen(function* () {
+		if (targetBotId) {
+			const [target] = yield* query((db) =>
+				db.select({ name: bot.name }).from(bot).where(eq(bot.id, targetBotId)),
+			);
+			return yield* new AutomationTriggerRejected({
+				reason: target && { unavailableBot: DisplayName.fromRecord(target.name) },
+			});
+		}
+		const [anyBot] = yield* query((db) =>
+			db
+				.select({ id: bot.id })
+				.from(projectBot)
+				.innerJoin(bot, eq(bot.id, projectBot.botId))
+				.where(and(eq(projectBot.projectId, projectId), eq(bot.deleted, false)))
+				.limit(1),
+		);
+		return yield* new AutomationTriggerRejected({ reason: anyBot ? "noDefaultBot" : "noBots" });
+	});
 
 /** The run this trigger, or someone running the automation, already started with this identity, if any. */
 const acceptedAs = (input: Trigger, identity: string) =>

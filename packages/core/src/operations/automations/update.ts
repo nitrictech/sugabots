@@ -50,6 +50,9 @@ export const update = defineOperation(
 /** Whether `changes` only pause the automation. */
 function onlySwitchesOff(changes: AutomationUpdate): boolean {
 	return (
-		changes.state === "paused" && changes.name === undefined && changes.instructions === undefined
+		changes.state === "paused" &&
+		changes.name === undefined &&
+		changes.instructions === undefined &&
+		changes.targetBotId === undefined
 	);
 }

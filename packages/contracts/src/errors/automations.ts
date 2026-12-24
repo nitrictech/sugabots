@@ -3,7 +3,7 @@
  * implementing `DomainError`.
  */
 
-import { type DomainError, type UserText, userText } from "@sugabots/errors";
+import { DisplayName, type DomainError, type UserText, userText } from "@sugabots/errors";
 import { ErrorReporter, Schema } from "effect";
 import { MAX_AUTOMATION_TRIGGERS, MIN_WEBHOOK_SECRET_CHARACTERS } from "../automations.ts";
 
@@ -50,9 +50,19 @@ export class AutomationTriggerConflict
 	}
 }
 
+export const unavailableAutomationBot = (name: DisplayName) =>
+	userText`${name} is unavailable. Ask a project Manager to add it back in Settings → Bots or choose another bot for this automation.`;
+export const NO_AUTOMATION_BOTS = userText`Add a bot to this project in Settings → Bots before running this automation.`;
+export const NO_DEFAULT_AUTOMATION_BOT = userText`This automation needs a default bot. Ask a project Manager to choose one in Settings → Bots.`;
+
 export class AutomationTriggerRejected
 	extends Schema.TaggedError<AutomationTriggerRejected>()("AutomationTriggerRejected", {
-		reason: Schema.optional(Schema.Literal("noDefaultBot")),
+		reason: Schema.optional(
+			Schema.Union([
+				Schema.Literals(["noBots", "noDefaultBot"]),
+				Schema.Struct({ unavailableBot: DisplayName.schema }),
+			]),
+		),
 	})
 	implements DomainError
 {
@@ -62,8 +72,10 @@ export class AutomationTriggerRejected
 		return "The automation does not take this trigger";
 	}
 	get userMessage() {
-		if (this.reason === "noDefaultBot")
-			return userText`This automation needs a default bot. Ask a project Manager to choose one in Settings → Bots. If the list is empty, add a bot first.`;
+		if (typeof this.reason === "object")
+			return unavailableAutomationBot(this.reason.unavailableBot);
+		if (this.reason === "noBots") return NO_AUTOMATION_BOTS;
+		if (this.reason === "noDefaultBot") return NO_DEFAULT_AUTOMATION_BOT;
 		return userText`That automation can't accept this trigger`;
 	}
 }

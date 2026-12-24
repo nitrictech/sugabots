@@ -604,7 +604,8 @@ async function applyWorkspaceEvent(
 			refreshChats(update);
 			return;
 		case "reach.changed":
-			refreshChats();
+			// Removing a project bot can leave an automation without its target.
+			refreshChats("allAutomations");
 			await refreshAfterReachChange(queries);
 			return;
 		case "member.changed":

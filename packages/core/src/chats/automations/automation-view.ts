@@ -10,7 +10,14 @@ import { type Executor, query } from "../../database/database.ts";
 import { automation, automationRun, message, placedChat } from "../../database/schema.ts";
 import { earlierThan, encodeCursor, InvalidCursor, parseCursor } from "../cursor.ts";
 import { stateWithPendingPause, toAutomation, triggersOf } from "./automation.ts";
-import { latestRunOf, listStatusColumns, resultPosted, toListStatus, toRun } from "./execution.ts";
+import {
+	latestRunOf,
+	listStatusColumns,
+	resultPosted,
+	toListStatus,
+	toRun,
+	unavailableBotName,
+} from "./execution.ts";
 
 /**
  * automationsOf lists a reached project's automations by name, with their
@@ -26,6 +33,7 @@ export const automationsOf = (project: {
 		return rows.map(
 			(row): ListedAutomationDefinition => ({
 				...toAutomation(row.automation, triggers.get(row.automation.id) ?? []),
+				...(row.unavailableBotName !== null && { unavailableBotName: row.unavailableBotName }),
 				status: toListStatus(row),
 			}),
 		);
@@ -85,7 +93,7 @@ export const projectRunsPage = (
 const listedRows = (db: Executor, which: SQL | undefined) => {
 	const latest = latestRunOf(db);
 	return db
-		.select({ automation, ...listStatusColumns(latest) })
+		.select({ automation, unavailableBotName, ...listStatusColumns(latest) })
 		.from(automation)
 		.leftJoinLateral(latest, sql`true`)
 		.where(which)

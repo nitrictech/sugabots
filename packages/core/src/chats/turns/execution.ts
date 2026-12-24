@@ -1,7 +1,8 @@
 export * as TurnExecution from "./execution.ts";
 
 import { helpersAskedBy, type Message, type Participant } from "@sugabots/contracts";
-import { UserText, userText } from "@sugabots/errors";
+import { unavailableAutomationBot } from "@sugabots/contracts/errors/automations";
+import { DisplayName, UserText, userText } from "@sugabots/errors";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 import {
@@ -259,9 +260,16 @@ export const make = Effect.gen(function* () {
 						}
 						const speaker = speakerIn(loaded, request.botId);
 						if (!speaker) {
+							// The run records its bot as a participant when queued, even if it has since left.
+							const missing =
+								request.reason === "automation"
+									? loaded.participants.find(({ bot }) => bot?.id === request.botId)?.bot
+									: undefined;
 							return yield* refuseRun(run, "The bot does not answer in this chat", {
 								status: "failed",
-								userMessage: NOT_HERE,
+								userMessage: missing
+									? unavailableAutomationBot(DisplayName.fromRecord(missing.name))
+									: NOT_HERE,
 							});
 						}
 						// A bot whose model has been cleared does not fall back to

@@ -118,8 +118,8 @@ class BotForAsker extends Authenticated<"BotForAsker"> {
 }
 
 /**
- * A bot in an automation's run, which answers no member: the automation's
- * project's default bot, or a bot it asked for help in the run's chat. Its bounds are those a turn
+ * A bot in an automation's run, which answers no member. It is the bot selected
+ * when the run was queued or a bot it asked for help in the run's chat. Its bounds are those a turn
  * in the run's chat would have: the automation's project. A personal bot's
  * runs act for its creator instead, as a {@link BotForAsker}.
  */

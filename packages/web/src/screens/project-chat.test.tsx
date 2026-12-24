@@ -870,7 +870,7 @@ describe("a project's automation feed, at its own address", () => {
 
 		const automations = await screen.findByRole("link", { name: "Automations" });
 		expect(automations.getAttribute("href")).toBe(`/suga/projects/${project.slug}/automations`);
-		await screen.findByText(`Runs as ${lead.name}. Each run posts here.`);
+		await screen.findByText(`Each run posts here. ${lead.name} answers questions in this feed.`);
 	});
 
 	it("says only the default bot answers in its feed, whichever other bot is mentioned", async () => {
@@ -1002,6 +1002,10 @@ describe("a project's automation feed, at its own address", () => {
 
 		const fix = await screen.findByRole("link", { name: "Fix connector" });
 		expect(fix.getAttribute("href")).toBe(`/suga/projects/${project.slug}/connectors`);
+		const settings = await screen.findByRole("link", { name: "Automation settings" });
+		expect(settings.getAttribute("href")).toBe(
+			`/suga/projects/${project.slug}/automations/${automationId}`,
+		);
 		expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
 	});
 
@@ -1014,8 +1018,9 @@ describe("a project's automation feed, at its own address", () => {
 		expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
 	});
 
-	it("says why a retry of a failed run was refused", async () => {
-		serveFailedRun();
+	it("offers a named bot's retry without a default and explains a refusal", async () => {
+		client.api.projects.list.mockReturnValue(Effect.succeed([{ ...project, leadBotId: null }]));
+		serveFailedRun(other.id);
 		client.api.automations.run.mockReturnValue(
 			Effect.fail(new Conflict({ message: userText`The automation is already running.` })),
 		);
@@ -1101,7 +1106,7 @@ function serveFeed(...pages: (ChatMessageItem | Message)[][]) {
  * Serves the run as one that failed, the automation's latest, where Retry and
  * Fix connector are offered.
  */
-function serveFailedRun() {
+function serveFailedRun(targetBotId: string | null = null) {
 	const failed: ListedRun = {
 		...run,
 		state: "failed",
@@ -1117,6 +1122,7 @@ function serveFailedRun() {
 				workspaceId: project.workspaceId,
 				projectId: project.id,
 				name: run.automationName,
+				targetBotId,
 				instructions: run.instructions,
 				triggers: [],
 				state: "enabled",

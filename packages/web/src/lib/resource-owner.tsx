@@ -1,5 +1,17 @@
 import { useRender } from "@base-ui/react/use-render";
-import { type Bot, botLabel, type Project, type ResourcePermissions } from "@sugabots/contracts";
+import {
+	type Bot,
+	botLabel,
+	type ListedAutomationDefinition,
+	type Project,
+	type ResourcePermissions,
+} from "@sugabots/contracts";
+import {
+	NO_AUTOMATION_BOTS,
+	NO_DEFAULT_AUTOMATION_BOT,
+	unavailableAutomationBot,
+} from "@sugabots/contracts/errors/automations";
+import { DisplayName } from "@sugabots/errors";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type ComponentProps, type ReactElement, useCallback } from "react";
 import { useBot } from "@/lib/bots.ts";
@@ -67,16 +79,22 @@ export function useDefaultBot(owner: ResourceOwner): Bot | undefined {
 	return "bot" in owner ? owner.bot : selected;
 }
 
-/** A missing default is distinct from a bot whose details are still loading. */
-export function automationBotProblem(owner: ResourceOwner) {
+/** Only automations that follow the project default need one to run. */
+export function automationBotProblem(
+	owner: ResourceOwner,
+	{
+		targetBotId,
+		unavailableBotName,
+	}: Pick<ListedAutomationDefinition, "targetBotId" | "unavailableBotName">,
+) {
 	if ("bot" in owner)
 		return owner.bot.deleted
 			? "This bot has been deleted. Its automations can no longer run."
 			: undefined;
-	if (owner.project.leadBotId !== null) return;
-	return owner.project.botCount === 0
-		? "Add a bot to this project to run automations."
-		: "A project Manager needs to choose a default bot before automations can run.";
+	if (unavailableBotName)
+		return unavailableAutomationBot(DisplayName.fromRecord(unavailableBotName));
+	if (targetBotId || owner.project.leadBotId) return;
+	return owner.project.botCount === 0 ? NO_AUTOMATION_BOTS : NO_DEFAULT_AUTOMATION_BOT;
 }
 
 /** One of the pages a bot and a project each have. */

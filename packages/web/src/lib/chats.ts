@@ -798,7 +798,7 @@ export function useSetResolved(chatId: string, runProjectId?: string) {
 
 /**
  * What an automation's feed does with its automation: run it again, pause
- * or resume it, and rename it.
+ * or resume it, choose its bot and rename it.
  * `pending` is shared by every control of the automation on screen, so none
  * starts another change while one is on its way. The feed is fetched again
  * after each; the automation's own actions refresh the lists it is in.
@@ -825,6 +825,7 @@ export function useAutomationControls(
 	});
 	return {
 		runAgain: () => runAgain.mutateAsync(),
+		setTargetBot: (targetBotId: string | null) => update.mutateAsync({ targetBotId }),
 		setPaused: (paused: boolean) => update.mutateAsync({ state: paused ? "paused" : "enabled" }),
 		/** Renames the automation, and its feed with it. */
 		rename: (name: string) => update.mutateAsync({ name }),

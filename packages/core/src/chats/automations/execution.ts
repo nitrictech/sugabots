@@ -3,7 +3,14 @@ import { desc, eq, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { type Executor, query } from "../../database/database.ts";
 import type * as schema from "../../database/schema.ts";
-import { automation, automationRun, message, project } from "../../database/schema.ts";
+import {
+	automation,
+	automationRun,
+	bot,
+	message,
+	project,
+	projectBot,
+} from "../../database/schema.ts";
 
 /**
  * A run as the API describes it, listed in the chat `rootChatId`,
@@ -106,15 +113,18 @@ export const automationAcceptsWork = Effect.fn("Run.automationAcceptsWork")(func
 	);
 });
 
-/**
- * Whether the automation is failing, as a value for a query over
- * `automation`: it paused itself after its runs kept failing, or it is
- * enabled and its latest run failed or it has no default bot. One paused by hand is not failing,
- * whatever its last run did. `latestRunState` is the state of its latest
- * run, null before it has one: a column of `latestRunOf` where a query joins
- * it, else looked up. The lists, the sidebar, the details panel and the
- * Personal Assistant all count failing automations by this.
- */
+/** A named bot stays on the automation even after removal or deletion. */
+export const unavailableBotName = sql<string | null>`(
+	select ${bot.name} from ${bot}
+	where ${bot.id} = ${automation.targetBotId}
+	and (${bot.deleted} or not exists (
+		select 1 from ${projectBot}
+		where ${projectBot.projectId} = ${automation.projectId}
+		and ${projectBot.botId} = ${automation.targetBotId}
+	))
+)`;
+
+/** All lists count a missing target or a failed run unless a member paused the automation. */
 export function automationFailing(
 	latestRunState: SQLWrapper = latestRunStateOf(automation.id),
 ): SQL<boolean> {
@@ -123,10 +133,11 @@ export function automationFailing(
 		or ${automation.pauseAfterFailuresPendingAt} is not null
 		or (${automation.state} = 'enabled' and (
 			coalesce(${latestRunState} = 'failed', false)
-			or exists (
+			or ${unavailableBotName} is not null
+			or (${automation.targetBotId} is null and exists (
 				select 1 from ${project} as target
 				where target.id = ${automation.projectId} and target.lead_bot_id is null
-			)
+			))
 		))
 	)`;
 }
