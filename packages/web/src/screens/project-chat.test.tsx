@@ -1046,8 +1046,9 @@ describe("a project's automation feed, at its own address", () => {
 
 	it("shows why a run failed before its bot replied", async () => {
 		const error = "The run stopped before the bot could start.";
+		const storedTitle = `${run.automationName} - ${run.acceptedAt}`;
 		const details = projectChatDetails({
-			chat: { id: runChatId, rootChatId: feedId, kind: "run" },
+			chat: { id: runChatId, rootChatId: feedId, kind: "run", title: storedTitle },
 			automationRun: { ...run, state: "failed", startedAt: null, posted: false, error },
 		});
 		client.api.chats.get.mockReturnValue(Effect.succeed(details));
@@ -1055,6 +1056,8 @@ describe("a project's automation feed, at its own address", () => {
 		mount(runPage);
 
 		await screen.findByText(error);
+		screen.getAllByRole("heading", { name: run.automationName });
+		expect(screen.queryAllByText(storedTitle)).toHaveLength(0);
 	});
 
 	it("leaves newer messages unread when a run opens at a missing message, until the member goes to the latest", async () => {

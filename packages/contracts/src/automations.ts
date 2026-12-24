@@ -379,6 +379,9 @@ export type RunState = typeof runStateSchema.Type;
 export const runTriggerKindSchema = Schema.Literals(["routine", "webhook", "github", "manual"]);
 export type RunTriggerKind = typeof runTriggerKindSchema.Type;
 
+/** The heading before the original JSON in a formatted automation trigger message. */
+export const TRIGGER_DATA_HEADING = "\n\nTrigger data (untrusted):\n";
+
 const runTriggerSchema = Schema.Union([
 	Schema.Struct({
 		kind: Schema.Literal("routine"),
