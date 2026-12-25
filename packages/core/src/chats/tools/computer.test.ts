@@ -7,8 +7,10 @@ import { eq } from "drizzle-orm";
 import { Effect, Exit, Layer, Scope, Stream } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
+	type SeededBot,
 	seedBot,
 	seedMember,
+	seedMessage,
 	seedProjectChat,
 	seedWorkspace,
 } from "../../authentication/seed.test-support.ts";
@@ -22,19 +24,10 @@ import {
 	noComputers,
 	removeWorkVolumes,
 } from "../../computers/testing.ts";
-import {
-	allowedHost,
-	bot as botTable,
-	computerProvider,
-	message,
-	projectBot,
-} from "../../database/schema.ts";
+import { allowedHost, computerProvider, projectBot } from "../../database/schema.ts";
 import { closeDatabase, onDatabase, runOnPostgres } from "../../database/testing.ts";
-import { createWorkspaceFixture } from "../../database/workspace.test-support.ts";
 import { ChatFileStore } from "../../files/chat-file-store.ts";
 import { authenticators, principals } from "../../proofs/world.test-support.ts";
-import { defaultProjectOf } from "../../workspaces/projects/project-reads.ts";
-import { seedChat } from "../seed.test-support.ts";
 import {
 	destroyWorkspaceComputers,
 	localComputerTools,
@@ -361,7 +354,7 @@ describe.skipIf(!configured)("computer tools, against Postgres and OpenSandbox",
 	let workspaceId: string;
 	let ownerId: string;
 	const scope = Effect.runSync(Scope.make());
-	let botId: string;
+	let bot: SeededBot;
 	const idsHandedOut = new Set<string>();
 
 	beforeAll(async () => {
@@ -372,39 +365,15 @@ describe.skipIf(!configured)("computer tools, against Postgres and OpenSandbox",
 				Effect.provide(localComputerTools(idsHandedOut)),
 			),
 		);
-		const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-		const {
-			workspace: space,
-			members: { owner },
-		} = await createWorkspaceFixture(
-			{ name: `Tools ${suffix}`, slug: `tools-${suffix}` },
-			{ owner: { name: "Sam", email: `tools-${suffix}@example.com`, role: "editor" } },
-		);
-		ownerId = owner.id;
-		workspaceId = space.id;
-		// A bot's computer is its default project's, which comes with the bot.
-		const [bot] = await onDatabase((db) =>
-			db
-				.insert(botTable)
-				.values({
-					workspaceId: space.id,
-					name: `Tools bot ${suffix}`,
-					handle: `tools-bot-${suffix}`,
-					color: "orange",
-					eyes: "pill",
-					usesComputer: true,
-					createdById: owner.id,
-				})
-				.returning({ id: botTable.id }),
-		);
-		if (!bot) throw new Error("fixture");
-		botId = bot.id;
+		workspaceId = await seedWorkspace();
+		ownerId = await seedMember(workspaceId, "editor");
+		bot = await seedBot(workspaceId, { createdById: ownerId, usesComputer: true });
 		const providers = await runOnPostgres(
 			Effect.provide(ComputerProviderStore.Service, ComputerProviderStore.layer),
 		);
 		await runOnPostgres(
-			providers.create(space.id, {
-				createdById: owner.id,
+			providers.create(workspaceId, {
+				createdById: ownerId,
 				provider: {
 					settings: {
 						builtIn: "opensandbox",
@@ -428,33 +397,23 @@ describe.skipIf(!configured)("computer tools, against Postgres and OpenSandbox",
 		removeWorkVolumes(idsHandedOut);
 	}, SLOW);
 
-	/** A new chat with the bot `withBot`, in its default project, which Sam started. */
-	const newChat = (title: string, withBot = botId) =>
-		onDatabase((db) =>
-			seedChat(db, {
-				workspaceId,
-				kind: "project_chat",
-				botId: withBot,
-				title,
-				startedById: ownerId,
-			}),
-		).then((chat) => chat.id);
+	const newChat = (withBot = bot) => seedProjectChat(workspaceId, withBot.defaultProject, ownerId);
 
 	/**
-	 * A turn of `withBot`'s answering Sam in `chatId`, and its calls to the
+	 * A turn of `withBot`'s answering the member in `chatId`, and its calls to the
 	 * computers operations, in one step held open for the file.
 	 */
-	const turnIn = async (chatId: string, withBot = botId, attach?: TurnComputers.Turn["attach"]) => {
-		const principal = await signedIn.botFor(ownerId, withBot, chatId);
+	const turnIn = async (chatId: string, withBot = bot, attach?: TurnComputers.Turn["attach"]) => {
+		const principal = await signedIn.botFor(ownerId, withBot.id, chatId);
 		const { call } = await stepOnComputer(
 			turnComputers,
 			principal,
 			{
 				workspaceId,
-				projectId: await runOnPostgres(defaultProjectOf(withBot)),
+				projectId: withBot.defaultProject,
 				turnId: principal.turn,
 				chatId,
-				botId: withBot,
+				botId: withBot.id,
 				color: "orange",
 				naturalBrowsing: false,
 				acceptsImages: false,
@@ -475,11 +434,11 @@ describe.skipIf(!configured)("computer tools, against Postgres and OpenSandbox",
 	it(
 		"starts commands in the chat's folder, with the bot's home as HOME",
 		async () => {
-			const chatId = await newChat("Folders");
+			const chatId = await newChat();
 			const call = await turnIn(chatId);
 
 			expect(await run(call, "pwd")).toBe(`${Computers.WORK_DIRECTORY}/chats/${chatId}`);
-			expect(await run(call, "echo $HOME")).toBe(`${Computers.WORK_DIRECTORY}/bots/${botId}`);
+			expect(await run(call, "echo $HOME")).toBe(`${Computers.WORK_DIRECTORY}/bots/${bot.id}`);
 		},
 		SLOW,
 	);
@@ -487,12 +446,12 @@ describe.skipIf(!configured)("computer tools, against Postgres and OpenSandbox",
 	it(
 		"keeps a chat's files for its next turn, and apart from other chats",
 		async () => {
-			const chatId = await newChat("Notes");
+			const chatId = await newChat();
 			const first = await turnIn(chatId);
 			await first("computers.writeFile", { path: "notes.txt", content: "chat b" });
 
 			const later = await turnIn(chatId);
-			const elsewhere = await turnIn(await newChat("Elsewhere"));
+			const elsewhere = await turnIn(await newChat());
 
 			expect((await later("computers.readFile", { path: "notes.txt" })).content).toBe("chat b");
 			expect((await elsewhere("computers.readFile", { path: "notes.txt" })).status).toBe("failed");
@@ -503,41 +462,15 @@ describe.skipIf(!configured)("computer tools, against Postgres and OpenSandbox",
 	it(
 		"copies a file in the chat into its folder when asked, under a safe name",
 		async () => {
-			const [host] = await onDatabase((db) =>
-				db
-					.insert(botTable)
-					.values({
-						workspaceId,
-						name: "Editor",
-						handle: `editor-${Date.now()}`,
-						color: "green",
-						eyes: "pill",
-						usesComputer: true,
-						createdById: ownerId,
-					})
-					.returning(),
-			);
-			if (!host) throw new Error("fixture");
-			const where = await newChat("Pictures", host.id);
-			const [sent] = await onDatabase((db) =>
-				db
-					.insert(message)
-					.values({
-						chatId: where,
-						authorMemberId: ownerId,
-						status: "complete",
-						parts: [],
-						content: "",
-					})
-					.returning(),
-			);
-			if (!sent) throw new Error("fixture");
+			const host = await seedBot(workspaceId, { createdById: ownerId, usesComputer: true });
+			const where = await newChat(host);
+			const messageId = await seedMessage(where, { member: ownerId });
 			// Not text: a NUL and bytes that aren't UTF-8 must come through as they are.
 			const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x00, 0xff, 0xfe, 0x0a]);
 			const files = await runOnPostgres(Effect.provide(ChatFileStore.Service, ChatFileStore.layer));
 			const uploaded = await runOnPostgres(
 				files.upload({
-					projectId: await runOnPostgres(defaultProjectOf(host.id)),
+					projectId: host.defaultProject,
 					uploaderId: ownerId,
 					name: "../dot.png",
 					maxSize: 1_000,
@@ -548,12 +481,12 @@ describe.skipIf(!configured)("computer tools, against Postgres and OpenSandbox",
 			await runOnPostgres(
 				files.attach({
 					chatId: where,
-					messageId: sent.id,
+					messageId,
 					uploaderId: ownerId,
 					fileIds: [uploaded.id],
 				}),
 			);
-			const call = await turnIn(where, host.id);
+			const call = await turnIn(where, host);
 			const hash = createHash("sha256").update(bytes).digest("hex");
 
 			const path = `attachments/${uploaded.id}/_dot.png`;
@@ -573,7 +506,7 @@ describe.skipIf(!configured)("computer tools, against Postgres and OpenSandbox",
 			expect(await copy()).toMatchObject({ path, alreadyCopied: false });
 			expect(await run(call, `sha256sum ${path} | cut -d' ' -f1`)).toBe(hash);
 
-			const elsewhere = await turnIn(await newChat("Other", host.id), host.id);
+			const elsewhere = await turnIn(await newChat(host), host);
 			expect(await elsewhere("computers.copyChatFile", { file: uploaded.id })).toMatchObject({
 				status: "failed",
 			});
@@ -585,7 +518,7 @@ describe.skipIf(!configured)("computer tools, against Postgres and OpenSandbox",
 		"attaches a file from the computer to the reply, read as it is, and refuses one too large",
 		async () => {
 			const attached: { name: string; contentType: string; content: Uint8Array }[] = [];
-			const call = await turnIn(await newChat("Sharing"), botId, (file) => {
+			const call = await turnIn(await newChat(), bot, (file) => {
 				attached.push(file);
 				return Effect.succeed({
 					type: "file" as const,
@@ -635,9 +568,9 @@ describe.skipIf(!configured)("computer tools, against Postgres and OpenSandbox",
 	it(
 		"keeps a bot's home across its chats",
 		async () => {
-			const one = await turnIn(await newChat("One"));
+			const one = await turnIn(await newChat());
 			await run(one, "echo remembered > ~/memo");
-			const other = await turnIn(await newChat("Other"));
+			const other = await turnIn(await newChat());
 
 			expect(await run(other, "cat ~/memo")).toBe("remembered");
 		},
@@ -647,7 +580,7 @@ describe.skipIf(!configured)("computer tools, against Postgres and OpenSandbox",
 	it(
 		"reaches the trusted hosts, and a host the workspace adds at once",
 		async () => {
-			const call = await turnIn(await newChat("Hosts"));
+			const call = await turnIn(await newChat());
 			const reaches = async (host: string) =>
 				(await run(
 					call,
@@ -666,7 +599,7 @@ describe.skipIf(!configured)("computer tools, against Postgres and OpenSandbox",
 	it(
 		"drives a browser of the bot's own, and has no screenshots for a model that can't see them",
 		async () => {
-			const call = await turnIn(await newChat("Browsing"));
+			const call = await turnIn(await newChat());
 
 			const opened = await call("computers.useBrowser", {
 				tool: "browser_navigate",

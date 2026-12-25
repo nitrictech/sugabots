@@ -184,7 +184,7 @@ const worksOnComputer = <const Tool extends string, const Policy extends "never"
 export const computersContracts = {
 	"computers.viewDesktop": OperationContract.makeLongRunning("computers.viewDesktop", {
 		description:
-			"Watch a bot's desktop in this chat, or take it over where the member may change things. It stays open while they still may.",
+			"Watch and control a bot's desktop in this chat while the member has desktop access.",
 		input: Schema.Struct({ chatId: uuidOrStringSchema, botId: uuidOrStringSchema }),
 		output: openDesktopSchema,
 		errors: [ResourceHidden, ActionForbidden, DesktopUnavailable, ComputerUnavailable],
@@ -488,7 +488,7 @@ export const computersContracts = {
 		botLoop: changesAllowedHosts,
 	}),
 	"computers.runCommand": OperationContract.make("computers.runCommand", {
-		description: `Run a bash command on your computer: the Linux machine of the project this chat is in, which its bots share. Commands start in this chat's folder, kept between your turns in the chat, so clone and build there; your home folder ($HOME) is kept across all your chats in the project, so keep notes, settings and tools you want everywhere there. The note on your computer names both, and says what is cleared when its disk runs short. Nothing else carries over between commands, so cd or export in the same command. Returns the exit code and the end of stdout and stderr. A command still running at its timeout is stopped. Your turn waits on every command, and no one hears from you until it ends, so keep waits short: sleep or poll for a few seconds while something starts up, never minutes for a member or another system to respond. When something will only be ready later, say what you're waiting for and end your turn. It can't ask a member anything, so pass flags that skip prompts. For web pages, use the browser_ tools. Commands run without a screen; when a chat needs one for something other than the browser, and the computer has sugabots-desktop, run "sugabots-desktop start" to get a desktop, set the DISPLAY it prints for the programs you start, and use scrot to take screenshots and xdotool to click and type. Stop it with "sugabots-desktop stop <number>" when you're done.`,
+		description: `Run a bash command on this project's Linux computer. See the computer note for working folders and what gets cleared. Use cd or export in the same command that needs it. Returns the exit code and the end of stdout and stderr. A command still running at its timeout is stopped. Your turn waits on every command, and no one hears from you until it ends, so keep waits short: sleep or poll for a few seconds while something starts up, never minutes for a member or another system to respond. When something will only be ready later, say what you're waiting for and end your turn. It can't ask a member anything, so pass flags that skip prompts. For web pages, use the browser_ tools. Commands run without a screen; when a chat needs one for something other than the browser, and the computer has sugabots-desktop, run "sugabots-desktop start" to get a desktop, set the DISPLAY it prints for the programs you start, and use scrot to take screenshots and xdotool to click and type. Stop it with "sugabots-desktop stop <number>" when you're done.`,
 		input: Schema.Struct({
 			command: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(20_000)).annotate({
 				description: "The bash command to run",
@@ -546,7 +546,7 @@ export const computersContracts = {
 	}),
 	"computers.writeFile": OperationContract.make("computers.writeFile", {
 		description:
-			"Write a text file on your computer, replacing it if it exists and making its directories.",
+			"Write a working copy of a text file on your computer, replacing it if it exists and making its directories.",
 		input: Schema.Struct({
 			path: computerPathSchema,
 			content: Schema.String.check(Schema.isMaxLength(MAX_WRITTEN_CHARACTERS)).annotate({
@@ -580,7 +580,7 @@ export const computersContracts = {
 		botLoop: worksOnComputer("copy_file_to_computer", "outsideRuns", { personalBotAsks: true }),
 	}),
 	"computers.shareFile": OperationContract.make("computers.shareFile", {
-		description: `Share a file from your computer with everyone in this chat, such as a chart, picture or spreadsheet you made: it is attached to your reply as soon as you call this, an image shown as a picture and anything else offered to download. Never paste a file's contents, base64 or a link to it into your reply instead. Files up to ${MAX_SHARED_FILE_MEGABYTES} MB, at most ${MAX_ATTACHMENTS_PER_MESSAGE} on one reply.`,
+		description: `Save a finished file from your computer in Files and immediately attach it to your reply for everyone in this chat. Use this for a chart, picture or spreadsheet you made. Images appear inline and other files are available to download. Never paste a file's contents, base64 or a link to it into your reply instead. Files up to ${MAX_SHARED_FILE_MEGABYTES} MB, at most ${MAX_ATTACHMENTS_PER_MESSAGE} on one reply.`,
 		input: Schema.Struct({
 			path: computerPathSchema,
 			name: Schema.optional(

@@ -106,7 +106,7 @@ type ProjectResourcePermission =
 	| "computer.read"
 	/** Decide what the computer may reach, reset and upgrade it. */
 	| "computer.manage"
-	/** Click and type on the computer's desktop, rather than only watch it. */
+	/** Watch and control the computer's desktop. */
 	| "computer.desktop.use";
 
 /** Access to work held in an original bot-wide project, pending history migration. */

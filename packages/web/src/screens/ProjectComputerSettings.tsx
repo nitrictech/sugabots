@@ -56,7 +56,11 @@ export function ProjectComputerSettings({
 				<SettingsGroup
 					label="Bot access"
 					headingLevel={2}
-					note="Bots with access can read working files and use signed-in services on this computer. Automatic GitHub sign-in requires every bot with computer access to have access to the GitHub connector. Save finished work to Files before resetting it."
+					note={
+						"bot" in owner
+							? "Only you can open this desktop. With access, this bot can read working files and use signed-in services across your direct chats with it. Automatic GitHub sign-in requires access to the GitHub connector."
+							: "Bots with access can read working files left by others and use signed-in services. Automatic GitHub sign-in requires every bot with computer access to have access to the GitHub connector."
+					}
 				>
 					{bots.map((bot) => (
 						<SettingsRow
@@ -151,7 +155,7 @@ function ComputerGroup({ owner, shown }: { owner: ResourceOwner; shown: ProjectC
 					/>
 					<SettingsRow
 						label="Reset"
-						sub="Throws the computer away. The next one starts empty."
+						sub="Clears the computer. Anything saved in Files stays available."
 						onClick={pending || inUse ? undefined : () => setConfirm("reset")}
 					/>
 				</>
@@ -173,7 +177,7 @@ function ComputerGroup({ owner, shown }: { owner: ResourceOwner; shown: ProjectC
 				open={confirm === "reset"}
 				onOpenChange={(open) => setConfirm(open ? "reset" : undefined)}
 				title="Reset the computer?"
-				description="Everything on it is deleted: every chat's folder, each bot's home, and any work that wasn't pushed. This can't be undone."
+				description="This permanently deletes everything on the computer, including working files and installed programs. Anything saved in Files stays available."
 				confirmLabel="Reset"
 				pending={actions.reset.isPending}
 				error={actions.reset.error ? failureMessage(actions.reset.error) : undefined}

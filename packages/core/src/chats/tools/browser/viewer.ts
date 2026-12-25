@@ -25,19 +25,10 @@ import { loadComputerPlace } from "../computer/folders.ts";
 import { startDesktop } from "./browser.ts";
 
 /**
- * A bot's desktop in a chat, opened by a member to watch or take over: where
- * the browser it drives is shown, on the computer the bot works on there, the
- * chat's project's. Whoever reaches the chat may watch it while the bot takes
- * part in the chat and uses computers, a private bot they don't reach
- * included, as they talk to it there; whoever may change
- * things there may take it over, clicking and typing on it. Opening it uses
- * the computer as a turn would, resuming it, or making it if the project has
- * none, and starts the desktop if it isn't running; the computer stays awake
- * while it is open.
- *
- * The desktop viewer operation proves again, with these, whenever who reaches
- * what changes, and closes it once the member may no longer see it as it was
- * opened for them.
+ * A member with desktop permission may watch and control a bot's desktop
+ * while the bot takes part in the chat and has access to its project's
+ * computer. Opening the desktop can create or resume the computer and keeps
+ * it awake. The operation closes the session when access ends.
  */
 export interface Interface {
 	/**

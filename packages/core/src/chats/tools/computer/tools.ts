@@ -209,7 +209,7 @@ export function arrivalNote(arrival: ProjectComputers.Opened["arrival"]): UserTe
 		case "rebooted":
 			return userText`Your computer was asleep since it was last used. Its files are kept, but programs that were running have stopped.`;
 		case "replaced":
-			return userText`This is a new computer: your earlier one is gone, and its files with it, including any work that wasn't pushed.`;
+			return userText`This is a new computer. The previous computer's working files, including unpushed changes, are gone. Anything saved in Files is still available.`;
 		case "made":
 		case "running":
 		case "resumed":

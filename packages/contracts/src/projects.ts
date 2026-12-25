@@ -125,7 +125,7 @@ export const resourcePermissionsSchema = Schema.Struct({
 	manageConnectors: Schema.Boolean,
 	/** Decide what its computer may reach, and reset and upgrade it. */
 	manageComputer: Schema.Boolean,
-	/** Click and type on its computer's desktop, rather than only watch it. */
+	/** Watch and control its computer's desktop. */
 	useDesktop: Schema.Boolean,
 	/** Make, change and delete its automations, and rotate their webhook secrets. */
 	manageAutomations: Schema.Boolean,

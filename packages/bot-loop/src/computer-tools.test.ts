@@ -34,6 +34,7 @@ import {
 } from "@sugabots/core/database/schema";
 import { closeDatabase, onDatabase, runOnPostgres } from "@sugabots/core/database/testing";
 import { asMember } from "@sugabots/core/operations/chats/testing";
+import { servedOperations } from "@sugabots/core/operations/testing";
 import { proveCanDecide } from "@sugabots/core/proofs/can-decide";
 import { named } from "@sugabots/core/proofs/proof";
 import { proveSignedInUser } from "@sugabots/core/proofs/signed-in-user";
@@ -42,7 +43,7 @@ import { ConnectorStore } from "@sugabots/core/providers/connectors/connector-st
 import { Egress } from "@sugabots/core/providers/network/egress";
 import { unimplemented } from "@sugabots/core/testing";
 import { and, eq } from "drizzle-orm";
-import { Context, Effect, Layer } from "effect";
+import { Context, Effect, Layer, Stream } from "effect";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { botLoopOnPostgres, callsOf, parkedCallOf, scriptedSteps } from "./testing.ts";
 
@@ -117,6 +118,25 @@ describe.skipIf(!process.env.DATABASE_URL)(
 					},
 				}),
 			);
+		};
+
+		const prepareComputer = async (options: ComputerOptions = {}) => {
+			const provider = await enableComputers(options.mode);
+			const providerComputerId = Computers.ComputerId("desktop");
+			const original = {
+				workspaceId,
+				projectId,
+				computerProviderId: provider.id,
+				providerComputerId,
+				image: "sugabots-computer:dev",
+			};
+			await onDatabase((db) => db.insert(computer).values(original));
+			const providerFetch = computerService(providerComputerId, options);
+			const egress = unimplemented(Egress.Service, {
+				providers: { for: () => providerFetch },
+				validateProviderUrl: () => Effect.void,
+			});
+			return { original, providerFetch, outside: { egress, computerSignIn: ComputerSignIn.none } };
 		};
 
 		/** A model that makes `call` with `input`, then finishes. */
@@ -202,26 +222,13 @@ describe.skipIf(!process.env.DATABASE_URL)(
 		] as const)(
 			"uses the computer from %s with %s reach (approval required: %s)",
 			async (source, networkMode, asks) => {
-				const provider = await enableComputers(networkMode);
-				const providerComputerId = Computers.ComputerId("desktop");
-				await onDatabase((db) =>
-					db.insert(computer).values({
-						workspaceId,
-						projectId,
-						computerProviderId: provider.id,
-						providerComputerId,
-						image: "sugabots-computer:dev",
-					}),
-				);
-
+				const { providerFetch, outside } = await prepareComputer({ mode: networkMode });
 				const sourceChat = source === "chat" ? chatId : await queueOutsideRun(projectId, source);
 
-				const providerFetch = computerService(providerComputerId, networkMode);
 				const input = { command: "pwd", timeout_seconds: 30 };
 				const workflow = await loop.runWorkflow(sourceChat, {
 					model: calling("run_command", input).model,
-					egress: unimplemented(Egress.Service, { providers: { for: () => providerFetch } }),
-					computerSignIn: ComputerSignIn.none,
+					...outside,
 				});
 
 				if (asks) {
@@ -372,24 +379,10 @@ describe.skipIf(!process.env.DATABASE_URL)(
 		it.each(["computer", "machine"] as const)(
 			"closes a command approval when its %s is replaced before Allow",
 			async (replacement) => {
-				const provider = await enableComputers();
-				const providerComputerId = Computers.ComputerId("desktop");
-				const original = {
-					workspaceId,
-					projectId,
-					computerProviderId: provider.id,
-					providerComputerId,
-					image: "sugabots-computer:dev",
-				};
-				await onDatabase((db) => db.insert(computer).values(original));
+				const { original, providerFetch, outside } = await prepareComputer();
 				const source = await queueOutsideRun(projectId, "github");
 				const { model, requests } = calling("run_command", command);
-				const providerFetch = computerService(providerComputerId, "allowed-hosts-only");
-				const workflow = await loop.runWorkflow(source, {
-					model,
-					egress: unimplemented(Egress.Service, { providers: { for: () => providerFetch } }),
-					computerSignIn: ComputerSignIn.none,
-				});
+				const workflow = await loop.runWorkflow(source, { model, ...outside });
 				await workflow.suspended();
 				const { turnId, parked } = await parkedCallOf(workflow.executionId);
 
@@ -438,37 +431,29 @@ describe.skipIf(!process.env.DATABASE_URL)(
 			},
 		);
 
-		const prepareBrowserRun = async (browser: ReturnType<typeof standInBrowser>) => {
-			const provider = await enableComputers();
-			const providerComputerId = Computers.ComputerId("desktop");
-			await onDatabase((db) =>
-				db.insert(computer).values({
-					workspaceId,
-					projectId,
-					computerProviderId: provider.id,
-					providerComputerId,
-					image: "sugabots-computer:dev",
-				}),
-			);
-			const providerFetch = computerService(
-				providerComputerId,
-				"allowed-hosts-only",
-				browser.fetch,
-			);
-			return {
-				egress: unimplemented(Egress.Service, {
-					providers: { for: () => providerFetch },
-					validateProviderUrl: () => Effect.void,
-				}),
-				computerSignIn: ComputerSignIn.none,
-			};
-		};
+		it("keeps a report the bot shares in Files after a computer reset", async () => {
+			const report = "region,total\nnorth,4\n";
+			const { outside } = await prepareComputer({ file: report });
+			const { model, requests } = calling("share_file", { path: "report.csv" });
+			await loop.runTurn(chatId, { model, ...outside });
+			expect(JSON.stringify(requests[0]?.messages)).toMatch(/[Ss]ave [^.]*\bFiles\b/);
+
+			const member = await signedIn.member(adminId);
+			const call = await servedOperations({ egress: outside.egress });
+			const reset = await call(member, "projectComputer.reset", { projectId });
+			expect(reset.computer.kind).toBe("none");
+			const [file] = await call(member, "files.listInProject", { projectId });
+			if (!file) throw new Error("Missing report after reset");
+			expect(file.title).toBe("report.csv");
+			const { stream } = await call(member, "files.original", { fileId: file.id });
+			expect(await Effect.runPromise(Stream.mkString(Stream.decodeText(stream)))).toBe(report);
+		});
 
 		const runBrowserWorkflow = async (
 			model: ReturnType<typeof scriptedSteps>["model"],
 			browser: ReturnType<typeof standInBrowser>,
 		) => {
-			const outside = await prepareBrowserRun(browser);
+			const { outside } = await prepareComputer({ browser: browser.fetch });
 			const runChat = await queueOutsideRun(projectId, "github");
 			return loop.runWorkflow(runChat, { ...outside, model });
 		};
@@ -477,7 +462,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 			model: ReturnType<typeof scriptedSteps>["model"],
 			browser: ReturnType<typeof standInBrowser>,
 		) => {
-			const outside = await prepareBrowserRun(browser);
+			const { outside } = await prepareComputer({ browser: browser.fetch });
 			const [run] = await runOnPostgres(runningTurns(chatId));
 			if (!run) throw new Error("No browser turn running");
 			const { steps, authentication } = await loop.loopOver({ ...outside, model });
@@ -788,7 +773,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 					const missing = Promise.withResolvers<void>();
 					onTestFinished(() => missing.resolve());
 					const replacement = Computers.ComputerId("replacement");
-					const service = computerService(replacement, "allowed-hosts-only");
+					const service = computerService(replacement);
 					const commandOnReplacement = vi.fn();
 					const providerFetch: typeof fetch = async (request, init) => {
 						const url = new URL(request instanceof Request ? request.url : request.toString());
@@ -1037,11 +1022,21 @@ describe.skipIf(!process.env.DATABASE_URL)(
 	},
 );
 
+interface ComputerOptions {
+	mode?: "open" | "allowed-hosts-only";
+	browser?: (request: Request) => Promise<Response>;
+	file?: string;
+}
+
 function computerService(
 	id: Computers.ComputerId,
-	mode: "open" | "allowed-hosts-only",
-	browser?: (request: Request) => Promise<Response>,
+	{ mode = "allowed-hosts-only", browser, file }: ComputerOptions = {},
 ) {
+	// The computer's read command prints a byte count followed by the file in base64.
+	const stdout =
+		file === undefined
+			? "/workspace"
+			: `${Buffer.byteLength(file)}\n${Buffer.from(file).toString("base64")}`;
 	return vi.fn(async (...[request, init]: Parameters<typeof fetch>) => {
 		const url = new URL(request instanceof Request ? request.url : request.toString());
 		if (url.origin === "https://computers.example.com") {
@@ -1049,6 +1044,8 @@ function computerService(
 				return Response.json({ endpoint: "computer.example.com", headers: {} });
 			}
 			if (url.pathname.endsWith(`/${id}`)) {
+				if ((init?.method ?? (request instanceof Request && request.method)) === "DELETE")
+					return new Response(null, { status: 204 });
 				return Response.json({
 					id,
 					status: { state: "Running" },
@@ -1077,7 +1074,7 @@ function computerService(
 								type: "stdout",
 								text: browser
 									? "viewer=5900 watch=5901 browser=8930 password=control watch-password=watch"
-									: "/workspace",
+									: stdout,
 							})}`,
 							'data: {"type":"execution_complete","execution_time":1}',
 							"",

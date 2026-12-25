@@ -24,10 +24,7 @@ import type { ReachesChat } from "./reaches-chat.ts";
  */
 export type ComputerUse = "watch" | "control";
 
-/**
- * P may view the desktop on computer M. Taking over needs
- * `computer.desktop.use` in its project.
- */
+/** P may use the desktop on computer M in this chat. */
 export interface CanUseComputer<P, M> extends Proof<"CanUseComputer", [P, M]> {
 	readonly computer: Named<M, string>;
 	readonly chat: string;
@@ -36,38 +33,34 @@ export interface CanUseComputer<P, M> extends Proof<"CanUseComputer", [P, M]> {
 
 const CanUseComputerProof = defineProof("CanUseComputer");
 
-/**
- * Whether the member at `place`, who reaches the project, may take its
- * computer's desktop over to click and type, rather than only watch it.
- */
+/** Watching and controlling the desktop both require the project's desktop permission. */
 export function takesOverDesktop(place: MemberPlace, project: ProjectAccess): boolean {
 	return mayInProjectAs(place, project, "computer.desktop.use");
 }
+
+/** Check access before opening a computer, which may need to be created or resumed. */
+export const checkDesktopAccess = <P, C>(reach: ReachesChat<P, C>) =>
+	reach.as.kind === "member" && takesOverDesktop(reach.as.place, reach.project)
+		? Effect.void
+		: Effect.fail(new ActionForbidden({ proof: "CanUseComputer" }));
 
 export const proveCanUseComputer = <P, C, M>(
 	reach: ReachesChat<P, C>,
 	computerId: Named<M, string>,
 	use?: ComputerUse,
-): Effect.Effect<CanUseComputer<P, M>, ActionForbidden> => {
-	if (reach.as.kind !== "member")
-		return Effect.fail(new ActionForbidden({ proof: "CanUseComputer" }));
-	const mayControl = takesOverDesktop(reach.as.place, reach.project);
-	if (!mayControl) {
-		return Effect.fail(new ActionForbidden({ proof: "CanUseComputer" }));
-	}
-	const proof: CanUseComputer<P, M> = CanUseComputerProof.prove([reach.principal, computerId], {
-		computer: computerId,
-		chat: reach.chat.value,
-		control: use !== "watch" && mayControl,
-	});
-	return Effect.succeed(proof);
-};
+): Effect.Effect<CanUseComputer<P, M>, ActionForbidden> =>
+	Effect.map(checkDesktopAccess(reach), () =>
+		CanUseComputerProof.prove([reach.principal, computerId], {
+			computer: computerId,
+			chat: reach.chat.value,
+			control: use !== "watch",
+		}),
+	);
 
 /**
- * P, a bot in a turn in the chat C, may work on the computer of C's project:
- * `CanUseComputer` for a bot, proved about the chat the turn works in rather
- * than a computer, since a project's computer is made on its first use. A
- * personal computer would be proved apart: none exists yet.
+ * P may work on the computer of chat C's project, including a personal
+ * project. A bot's grant belongs to the project even before the first
+ * command creates its computer.
  */
 export interface CanUseChatComputer<P, C> extends Proof<"CanUseChatComputer", [P, C]> {
 	readonly principal: Named<P, Principal>;
@@ -100,10 +93,8 @@ const CanUseChatComputerProof = defineProof("CanUseChatComputer");
 export class ComputerUseOff extends ActionForbidden {}
 
 /**
- * Proves a bot's turn may work on its chat's project's computer: only the
- * turn's own chat, within its bounds, with the bot's computer use on and, for
- * a bot acting for its asker, an asker who may change things there, so a
- * viewer's bot gets no computer.
+ * Each call requires the bot's current grant in the project of its turn.
+ * When acting for a member, the member must also be able to change things there.
  */
 export const proveCanUseChatComputer = <P, C>(
 	principal: Named<P, Principal>,

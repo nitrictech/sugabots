@@ -2,7 +2,11 @@ import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { computersContracts } from "@sugabots/contracts/operations/computers";
 import { Effect, Stream } from "effect";
 import { DesktopViewer } from "../../chats/tools/browser/viewer.ts";
-import { type ComputerUse, proveCanUseComputer } from "../../proofs/can-use-computer.ts";
+import {
+	type ComputerUse,
+	checkDesktopAccess,
+	proveCanUseComputer,
+} from "../../proofs/can-use-computer.ts";
 import { named } from "../../proofs/proof.ts";
 import { proveReachesChat } from "../../proofs/reaches-chat.ts";
 import { Streams } from "../../streams/streams.ts";
@@ -12,9 +16,7 @@ import { defineLongRunningOperation } from "../operation.ts";
 /**
  * The desktop viewer: a long-running operation, which proves again, naming
  * its values afresh, each time who reaches what changes, and ends once the
- * member may no longer see the desktop as it was opened for them. Watching
- * needs reach; taking over needs permission to change things there, which
- * the member gets when they may.
+ * member may no longer see the desktop as it was opened for them.
  */
 export const viewDesktop = defineLongRunningOperation(
 	computersContracts["computers.viewDesktop"],
@@ -32,6 +34,7 @@ export const viewDesktop = defineLongRunningOperation(
 							Effect.fail(new ResourceHidden({ resource: "chat" })),
 						),
 					);
+					yield* checkDesktopAccess(reach);
 					const computer = yield* viewer.openComputer(reach, bot);
 					return yield* named(computer.id, (computerId) =>
 						Effect.flatMap(proveCanUseComputer(reach, computerId), (canUse) =>

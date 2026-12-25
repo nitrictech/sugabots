@@ -7,9 +7,9 @@ import type {
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { HttpResponse, http } from "msw";
 import { type ReactNode, useEffect, useState } from "react";
-import { expect, within } from "storybook/test";
+import { expect, screen, within } from "storybook/test";
 import preview from "#storybook/preview";
-import { storyBots } from "@/shell/story-fixtures.test-support.ts";
+import { chief, storyBots } from "@/shell/story-fixtures.test-support.ts";
 import { SettingsPage } from "@/ui/patterns/settings-page.tsx";
 import { Surface } from "@/ui/primitives/surface.tsx";
 import { storyProjects } from "../story-app.test-support.tsx";
@@ -144,6 +144,30 @@ export const Running = meta.story({
 		await expect(canvas.getByText("Reset")).toBeVisible();
 		await expect(await canvas.findByText("api.stripe.com")).toBeVisible();
 		await expect(canvas.getByLabelText("Add host")).toBeVisible();
+	},
+});
+
+/** The member controls access to the private computer in their direct chats with Chief. */
+export const DirectChats = meta.story({
+	args: { owner: { bot: { ...chief, defaultProjectId: projectId } }, bots: [chief] },
+	beforeEach({ msw }) {
+		msw.use(
+			answers({ computer: { kind: "none" }, providerEnabled: true, grantedBotIds: [chief.id] }),
+		);
+	},
+	play: async ({ canvas }) => {
+		await expect(
+			await canvas.findByRole("switch", { name: "Allow Chief to use this computer" }),
+		).toBeChecked();
+	},
+});
+
+/** What a reset deletes and what members can still open in Files. */
+export const Reset = meta.story({
+	play: async ({ canvas, userEvent }) => {
+		await userEvent.click(await canvas.findByRole("button", { name: /^Reset/ }));
+		const dialog = await screen.findByRole("dialog", { name: "Reset the computer?" });
+		await expect(dialog).toHaveAccessibleDescription(/saved in Files/);
 	},
 });
 
