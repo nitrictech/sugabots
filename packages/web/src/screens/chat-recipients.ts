@@ -19,7 +19,7 @@ import { listNames } from "@/lib/name-list.ts";
 import { projectsQuery, useProjectBots } from "@/lib/projects.ts";
 import type { ResourceOwner } from "@/lib/resource-owner.tsx";
 import { chooseRestoredBots, useUnsentMessages } from "@/lib/unsent-messages.ts";
-import { botsNamed } from "./mentions.tsx";
+import { botsNamed, heldHandleAt } from "./mentions.tsx";
 
 /** Private bots can answer in a project without appearing in the workspace list. */
 export function useChatBots(owner: ResourceOwner, automationBotId?: string) {
@@ -110,7 +110,7 @@ export function useChatRecipients({
 	const named = botsNamed(draft, projectBots);
 	const repliedToBot = botRepliedTo(replyingTo, projectBots);
 	const inherited =
-		restoredBots ??
+		restoredBots?.map((saved) => allProjectBots?.find((bot) => bot.id === saved.id) ?? saved) ??
 		(lastOwnMessage ? botsAddressedBy(lastOwnMessage, projectBots) : []).filter(
 			(bot) => !takenOffIds.includes(bot.id),
 		);
@@ -315,7 +315,7 @@ function botsAddressedBy(
 	message: Message,
 	projectBots: readonly BotParticipant[],
 ): BotParticipant[] {
-	const named = botsNamed(message.content, projectBots);
+	const named = botsNamed(message.content, projectBots.filter(heldHandleAt(message.createdAt)));
 	const repliedTo = botRepliedTo(message.replyTo, projectBots);
 	return repliedTo && !named.some((bot) => bot.id === repliedTo.id) ? [...named, repliedTo] : named;
 }

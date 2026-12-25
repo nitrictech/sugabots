@@ -1,7 +1,6 @@
 import {
 	type AutomationRunNotifications,
 	chatNotificationTag,
-	handleFromName,
 	mentionedHandles,
 	mentionsEveryone,
 	type NotificationContent,
@@ -23,6 +22,7 @@ import {
 	automationRun,
 	bot,
 	chatParticipant,
+	memberHandle,
 	membership,
 	message,
 	notificationOverride,
@@ -138,7 +138,7 @@ export interface WrittenMessage {
 export const forMessage = Effect.fn("Notifications.forMessage")(function* (
 	db: Executor,
 	written: WrittenMessage,
-	now: Date,
+	{ now, writtenAt }: { now: Date; writtenAt: Date },
 ) {
 	const preview =
 		previewOf(written.content) ||
@@ -159,7 +159,7 @@ export const forMessage = Effect.fn("Notifications.forMessage")(function* (
 	return reaching.flatMap((member): Addressed[] => {
 		if (author.kind === "member" && member.id === author.memberId) return [];
 		const reason: Reason =
-			addressesEveryone || mentioned.has(handleFromName(member.name))
+			addressesEveryone || (member.assignedAt <= writtenAt && mentioned.has(member.handle))
 				? "mention"
 				: member.id === written.repliesTo
 					? "reply"
@@ -210,7 +210,7 @@ export const forReply = Effect.fn("Notifications.forReply")(function* (
 			repliesTo: answering.memberId,
 			resultOf: null,
 		},
-		now,
+		{ now, writtenAt: answering.createdAt },
 	);
 });
 
@@ -222,6 +222,7 @@ const answeredBy = Effect.fn("Notifications.answeredBy")(function* (db: Executor
 	const [answering] = yield* db
 		.select({
 			memberId: message.authorMemberId,
+			createdAt: turn.createdAt,
 			botId: bot.id,
 			botName: bot.name,
 			automation: turn.askedByAutomation,
@@ -516,10 +517,11 @@ const membersReaching = Effect.fn("Notifications.membersReaching")(function* (
 	const projectLevel = alias(notificationOverride, "project_level");
 	return yield* db
 		.select({
-			id: user.id,
-			name: user.name,
+			id: membership.userId,
+			handle: memberHandle.handle,
+			assignedAt: memberHandle.assignedAt,
 			participant: exists(
-				sql`select 1 from ${chatParticipant} where ${chatParticipant.chatId} = ${place.id} and ${chatParticipant.memberId} = ${user.id}`,
+				sql`select 1 from ${chatParticipant} where ${chatParticipant.chatId} = ${place.id} and ${chatParticipant.memberId} = ${membership.userId}`,
 			),
 			// A project muted for a while quiets every bot in it, whatever level the bot has.
 			level: sql<NotificationLevel | null>`coalesce(${mutedOf(projectLevel, now)}, ${mutedOf(botLevel, now)}, ${botLevel.level}, ${projectLevel.level}, ${notificationSettings.level})`,
@@ -529,16 +531,25 @@ const membersReaching = Effect.fn("Notifications.membersReaching")(function* (
 			automationRuns: notificationSettings.automationRuns,
 		})
 		.from(membership)
-		.innerJoin(user, eq(user.id, membership.userId))
-		.leftJoin(notificationSettings, eq(notificationSettings.memberId, user.id))
+		.innerJoin(
+			memberHandle,
+			and(
+				eq(memberHandle.userId, membership.userId),
+				eq(memberHandle.workspaceId, membership.workspaceId),
+			),
+		)
+		.leftJoin(notificationSettings, eq(notificationSettings.memberId, membership.userId))
 		.leftJoin(
 			botLevel,
-			and(eq(botLevel.memberId, user.id), botId === null ? sql`false` : eq(botLevel.botId, botId)),
+			and(
+				eq(botLevel.memberId, membership.userId),
+				botId === null ? sql`false` : eq(botLevel.botId, botId),
+			),
 		)
 		.leftJoin(
 			projectLevel,
 			and(
-				eq(projectLevel.memberId, user.id),
+				eq(projectLevel.memberId, membership.userId),
 				place.projectId === null ? sql`false` : eq(projectLevel.projectId, place.projectId),
 			),
 		)
@@ -546,8 +557,8 @@ const membersReaching = Effect.fn("Notifications.membersReaching")(function* (
 			and(
 				eq(membership.workspaceId, place.workspaceId),
 				approvalRecipients
-					? inArray(user.id, approvalRecipients)
-					: sql`${user.id} in (${membersReachingProject(sql`${place.projectId}::uuid`)})`,
+					? inArray(membership.userId, approvalRecipients)
+					: sql`${membership.userId} in (${membersReachingProject(sql`${place.projectId}::uuid`)})`,
 			),
 		);
 });

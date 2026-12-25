@@ -127,7 +127,8 @@ export function useMessageSending({
 			restored.draft === draft &&
 			restored.replyingTo?.id === replyingTo?.id &&
 			sameIds(bots, restored.sent.bots);
-		const message = unchanged ? restored.sent.message : withBotsNamed(draft.trim(), bots);
+		// A restored bot still has the same ID if its old handle now names somebody else.
+		const message = withBotsNamed(draft.trim(), bots);
 		if (message.length > MESSAGE_MAX_LENGTH) {
 			setStartError(
 				"With the bots it's sent to named, this message is too long. Shorten it a little.",
@@ -145,7 +146,7 @@ export function useMessageSending({
 		recordSending(memberId, chatId, {
 			draft,
 			...(replyingTo ? { replyingTo } : {}),
-			sent: { retryKey, message, bots, files: files.parts },
+			sent: { retryKey, bots, files: files.parts },
 		});
 		setDraft("");
 		setReplyingTo(undefined);

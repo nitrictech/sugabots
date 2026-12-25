@@ -288,7 +288,7 @@ export const make = Effect.gen(function* () {
 				retryKey: input.retryKey,
 				timeZone: input.timeZone,
 				chatId: chat.id,
-				author: yield* authorOf(memberId),
+				author: yield* authorOf(chat.workspaceId, memberId),
 				content: input.content,
 				replyTo: input.replyTo,
 				attachments: input.attachments ?? [],
@@ -664,9 +664,11 @@ interface MemberPost {
 }
 
 /** The member `memberId` as the author of their messages. */
-const authorOf = (memberId: string) =>
+const authorOf = (workspaceId: string, memberId: string) =>
 	Effect.flatMap(
-		query((db) => db.query.user.findFirst({ where: { id: memberId }, ...memberColumns })),
+		query((db) =>
+			db.query.user.findFirst({ where: { id: memberId }, ...memberColumns(workspaceId) }),
+		),
 		(author) =>
 			author ? Effect.succeed(author) : Effect.die(new Error("The member has no account")),
 	);

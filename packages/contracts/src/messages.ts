@@ -89,8 +89,10 @@ export const memberParticipantSchema = Schema.Struct({
 	id: uuidSchema,
 	name: Schema.String,
 	email: emailSchema,
-	/** Derived from the name; how the member is mentioned. */
+	/** Assigned in this workspace. A display name can change independently. */
 	handle: Schema.String,
+	/** On a roster, earlier messages must not link to this handle. */
+	handleSince: Schema.optionalKey(isoTimestampSchema),
 	image: Schema.NullOr(Schema.String),
 });
 
@@ -102,6 +104,8 @@ export const botParticipantSchema = Schema.Struct({
 	id: uuidSchema,
 	name: Schema.String,
 	handle: Schema.String,
+	/** On a roster, earlier messages must not link to this handle. */
+	handleSince: Schema.optionalKey(isoTimestampSchema),
 	color: botColorSchema,
 	eyes: botEyesSchema,
 	shape: botShapeSchema,
@@ -117,6 +121,7 @@ export function botParticipantOf(bot: Bot): BotParticipant {
 		id: bot.id,
 		name: bot.name,
 		handle: bot.handle,
+		...(bot.handleSince && { handleSince: bot.handleSince }),
 		color: bot.color,
 		eyes: bot.eyes,
 		shape: bot.shape,
@@ -190,17 +195,20 @@ export function isGroupMentionHandle(handle: string): handle is GroupMentionHand
 	return (GROUP_MENTION_HANDLES as readonly string[]).includes(handle);
 }
 
+/** Reserve @everyone before enabling it as a group mention. */
+export function isReservedGroupHandle(handle: string): handle is GroupMentionHandle | "everyone" {
+	return handle === "everyone" || isGroupMentionHandle(handle);
+}
+
 /** Whether a message addresses everyone, with `@here` or `@channel`. */
 export function mentionsEveryone(content: string): boolean {
 	return mentionedHandles(content).some(isGroupMentionHandle);
 }
 
 /**
- * Whether a message's mentioned `handles` address only members: at least one
- * is a member's or `@here`/`@channel`, and none is a bot's. A handle that is
- * nobody's, as when a name is written out rather than picked, is only text
- * and counts for neither. A bot replying wherever it is not named keeps out
- * of such a message, as it is meant for the members.
+ * At least one mention addresses a member or group and none addresses a bot.
+ * Unknown handles don't count. In a project chat the default bot can still
+ * take an optional turn (see `decideFloor`).
  */
 export function mentionsOnlyMembers(
 	handles: readonly string[],

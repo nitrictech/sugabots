@@ -4,7 +4,7 @@ import { Context } from "effect";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { seedModelProvider } from "../../authentication/seed.test-support.ts";
 import { askerColumns } from "../../authentication/turn-facts.ts";
-import { transaction } from "../../database/database.ts";
+import { query, transaction } from "../../database/database.ts";
 import { EventBus } from "../../database/events/bus.ts";
 import {
 	bot,
@@ -12,9 +12,16 @@ import {
 	message,
 	projectBot,
 	projectMember,
+	chat as storedChat,
 	turn,
 } from "../../database/schema.ts";
-import { closeDatabase, onDatabase, onPostgres, runOnPostgres } from "../../database/testing.ts";
+import {
+	closeDatabase,
+	holdTransaction,
+	onDatabase,
+	onPostgres,
+	runOnPostgres,
+} from "../../database/testing.ts";
 import {
 	addTestMemberships,
 	createTestUser,
@@ -175,6 +182,50 @@ describe.skipIf(!process.env.DATABASE_URL)("collaborations, against Postgres", a
 		await drive(completeTurn(asking, "@helper and @checker, can you look?"));
 		await runOnPostgres(releaseTurn(run));
 		expect((await running()).map(({ botId }) => botId)).toEqual([bots.checker.id]);
+	});
+
+	async function giveHelperHandleToScout(change: { handle: string } | { deleted: true }) {
+		await onDatabase((db) => db.update(bot).set(change).where(eq(bot.id, bots.helper.id)));
+		await onDatabase((db) =>
+			db.update(bot).set({ handle: "helper" }).where(eq(bot.id, bots.scout.id)),
+		);
+	}
+
+	it("does not redirect a member's mention when the handle changes while the post waits", async () => {
+		const locked = holdTransaction(
+			query((db) => db.select().from(storedChat).where(eq(storedChat.id, chatId)).for("update")),
+		);
+		await locked.held;
+		const posting = post("@helper and @checker, can you look?");
+		await locked.waitForWaiters(1);
+		await giveHelperHandleToScout({ handle: "renamed" });
+		await locked.release();
+		await posting;
+		expect((await running()).map(({ botId }) => botId)).toEqual([bots.checker.id]);
+	});
+
+	it("does not ask the new holder of a handle reassigned while the bot was writing", async () => {
+		await post("@asker is the release ready?");
+		const run = await runningTurnOf(bots.asker.id);
+		const asking = await drive(prepareTurn(run));
+		await giveHelperHandleToScout({ handle: "renamed" });
+		await drive(completeTurn(asking, "@helper and @checker, can you look?"));
+		await runOnPostgres(releaseTurn(run));
+		expect((await running()).map(({ botId }) => botId)).toEqual([bots.checker.id]);
+	});
+
+	it("leaves a deleted helper's reused handle out of the hand-back after a failure", async () => {
+		await post("@asker is the release ready?");
+		await answer(bots.asker.id, "@helper, can you check?");
+		const helper = await drive(prepareTurn(await runningTurnOf(bots.helper.id)));
+		await drive(
+			endTurn(helper, { kind: "failed", userMessage: userText`Model failed`, mayRunAgain: false }),
+		);
+		await runOnPostgres(releaseTurn(helper.run));
+		await onDatabase((db) => db.delete(projectBot).where(eq(projectBot.botId, bots.helper.id)));
+		await giveHelperHandleToScout({ deleted: true });
+		const handBack = await drive(prepareTurn(await runningTurnOf(bots.asker.id)));
+		expect(handBack.context.helpersWithoutReply).toMatchObject([{ handle: null }]);
 	});
 
 	it("asks the project's other bots a reply mentions, each reading the chat up to that reply, for its asker", async () => {

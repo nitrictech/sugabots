@@ -325,17 +325,16 @@ describe.skipIf(!process.env.DATABASE_URL)("administering bots", () => {
 			expect(pins).toEqual([{ memberId: leeId }]);
 		});
 
-		it("shares its name and handle with other members' starter bots, but not a public bot's handle", async () => {
-			const first = await giveTo(await anEditor());
-			const second = await giveTo(await anEditor());
-			expect(second).toMatchObject({ name: first.name, handle: first.handle });
-
-			await administration.create({
+		it("gives two members their own @assistant and numbers a Shared bot made afterward", async () => {
+			const [first, second] = await Promise.all([anEditor(), anEditor()]);
+			const [one, two] = await Promise.all([giveTo(first), giveTo(second)]);
+			const shared = await administration.create({
 				workspace: workspaceId,
 				bot: { name: "Assistant", model: OFFERED },
 			});
-			const third = await giveTo(await anEditor());
-			expect(third).toMatchObject({ name: "Assistant", handle: "assistant-2" });
+			expect(shared.handle).toBe("assistant-2");
+			expect((await listedTo(botsAs(first), one.id))?.address).toBe("assistant");
+			expect((await listedTo(botsAs(second), two.id))?.address).toBe("assistant");
 		});
 
 		it("is its member's to change as any personal bot of theirs, instructions and handle included", async () => {

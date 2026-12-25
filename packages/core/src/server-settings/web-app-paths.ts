@@ -25,8 +25,7 @@ export const botPath = (workspaceSlug: string, botAddress: string) =>
 /**
  * A bot's address in a link whoever may open its pages follows, when the
  * member it is for isn't known: `~` and its id, which names it for every
- * member. Its handle may not, as members' personal bots share handles and one
- * may have a public or private bot's.
+ * member. Personal bots of different creators can share a handle.
  */
 export const linkedBotAddress = (botId: string) => `~${botId}`;
 

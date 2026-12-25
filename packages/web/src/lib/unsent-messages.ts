@@ -17,8 +17,6 @@ const unsentMessageSchema = Schema.Struct({
 	replyingTo: Schema.optional(messageReplyToSchema),
 	sent: Schema.Struct({
 		retryKey: Schema.String,
-		/** The text as sent, naming the bots it went to. */
-		message: Schema.String,
 		/** The bots it went to without the member naming them. */
 		bots: Schema.Array(botParticipantSchema),
 		files: Schema.Array(filePartSchema),

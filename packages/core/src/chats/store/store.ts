@@ -58,6 +58,7 @@ import { loadFileParts, toFilePart } from "./file-parts.ts";
 import {
 	authorRow,
 	automationResultOf,
+	chatWorkspace,
 	type MemberIdentity,
 	memberAuthor,
 	memberColumns,
@@ -351,7 +352,7 @@ export const make = Effect.gen(function* () {
 		);
 		if (!moved) return;
 		const reader = yield* query((db) =>
-			db.query.user.findFirst({ where: { id: memberId }, ...memberColumns }),
+			db.query.user.findFirst({ where: { id: memberId }, ...memberColumns(chatWorkspace(chatId)) }),
 		);
 		if (!reader) return;
 		yield* emit([
@@ -971,7 +972,7 @@ const quotedIn = (chatId: string, messageId: string | null | undefined) =>
 		? query((db) =>
 				db.query.message.findFirst({
 					where: { id: messageId, chatId },
-					...quotedMessageColumns,
+					...quotedMessageColumns(chatWorkspace(chatId)),
 				}),
 			).pipe(Effect.map((quoted) => (quoted ? toReplyTo(quoted) : undefined)))
 		: Effect.succeed(undefined);

@@ -163,9 +163,8 @@ const eventPayloadSchemas = {
 	 */
 	"reach.changed": Schema.Struct({ about: reachChangeSchema }),
 	/**
-	 * The member `memberId` changed how others see them, such as their name,
-	 * which makes their handle; sent on the stream of each workspace they are
-	 * in, to everyone in it, so a client refetches what shows them.
+	 * A member changed their display name. Everyone in each of their
+	 * workspaces gets this event so clients can refresh where they appear.
 	 */
 	"member.changed": Schema.Struct({ memberId: uuidSchema }),
 	/**

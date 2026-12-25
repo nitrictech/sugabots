@@ -3,12 +3,11 @@ import {
 	type ChatKind,
 	decideFloor,
 	type Floor,
-	handleFromName,
 	type Message,
 	mentionedHandles,
 	mentionsOnlyMembers,
 } from "@sugabots/contracts";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { membersReachingProject } from "../../authorization/access.ts";
 import type { Executor, QueryFailure } from "../../database/database.ts";
@@ -17,11 +16,12 @@ import {
 	automationRun,
 	bot,
 	chatParticipant,
+	memberHandle,
+	message,
 	placedChat,
 	project,
 	type TurnReason,
 	turn,
-	user,
 } from "../../database/schema.ts";
 import { hasWorkspaceAccess } from "../../providers/model-providers/model-provider-store.ts";
 import { inProject } from "../store/participants.ts";
@@ -38,12 +38,14 @@ import { inProject } from "../store/participants.ts";
  */
 export function floorOf(input: FloorInput): Floor {
 	const mentioned = mentionedHandles(input.content);
-	const mentionedBots = input.projectBots.filter((one) => mentioned.includes(one.handle));
+	const mentionedBots = input.projectBots.filter(
+		(one) => one.handle !== null && mentioned.includes(one.handle),
+	);
 	return decideFloor({
 		...input,
 		mentionedBotIds: mentionedBots.map((one) => one.id),
 		membersOnly: mentionsOnlyMembers(mentioned, {
-			botHandles: new Set(input.projectBots.map((one) => one.handle)),
+			botHandles: new Set(input.projectBots.flatMap((one) => one.handle ?? [])),
 			membersHandles: input.membersHandles,
 		}),
 	});
@@ -53,8 +55,8 @@ export function floorOf(input: FloorInput): Floor {
 export interface FloorInput extends Omit<AddressedMessage, "mentionedBotIds" | "membersOnly"> {
 	/** What the message says, for mentions. */
 	content: string;
-	/** The bots addressable by handle: the project's bots, or none outside a project. */
-	projectBots: ReadonlyArray<{ id: string; handle: string; hasModel: boolean }>;
+	/** A bot that took its handle after this post can still answer by ID, as the lead or in a reply. */
+	projectBots: ReadonlyArray<{ id: string; handle: string | null; hasModel: boolean }>;
 	/**
 	 * Handles of the members who may be mentioned here: those who reach the
 	 * project (see `membersReachingProject`), and the chat's participants.
@@ -88,16 +90,18 @@ export const loadFloorScope = Effect.fn("Floor.loadFloorScope")(function* (
 				coalesce(${automationRun.botId}, ${automation.targetBotId}, ${project.leadBotId})
 			`,
 			projectBots: sql<FloorInput["projectBots"]>`(
-				select coalesce(json_agg(json_build_object('id', ${bot.id}, 'handle', ${bot.handle}, 'hasModel', ${bot.model} is not null)), '[]'::json)
+				select coalesce(json_agg(json_build_object('id', ${bot.id}, 'hasModel', ${bot.model} is not null,
+					'handle', case when ${bot.handleSince} <= ${message.createdAt} then ${bot.handle} end)), '[]'::json)
 				from ${bot}
 				where ${inProject(placedChat.projectId)} and not ${bot.deleted}
 			)`,
 			// Not only those who reach the project: members who left it stay in its
 			// chats, and can still be mentioned there.
-			membersNames: sql<string[]>`(
-				select coalesce(json_agg(${user.name}), '[]'::json)
-				from ${user}
-				where ${user.id} in (
+			membersHandles: sql<string[]>`(
+				select coalesce(json_agg(${memberHandle.handle}), '[]'::json)
+				from ${memberHandle}
+				where ${memberHandle.workspaceId} = ${placedChat.workspaceId}
+					and ${memberHandle.assignedAt} <= ${message.createdAt} and ${memberHandle.userId} in (
 					${membersReachingProject(placedChat.projectId)}
 					union
 					select ${chatParticipant.memberId} from ${chatParticipant} where ${chatParticipant.chatId} = ${placedChat.id}
@@ -105,6 +109,7 @@ export const loadFloorScope = Effect.fn("Floor.loadFloorScope")(function* (
 			)`,
 		})
 		.from(placedChat)
+		.innerJoin(message, and(eq(message.id, committed.id), eq(message.chatId, placedChat.id)))
 		.leftJoin(project, eq(project.id, placedChat.projectId))
 		.leftJoin(automation, eq(automation.id, placedChat.automationId))
 		.leftJoin(automationRun, eq(automationRun.chatId, placedChat.id))
@@ -120,7 +125,7 @@ export const loadFloorScope = Effect.fn("Floor.loadFloorScope")(function* (
 		chatKind: scope.chatKind,
 		leadBotId: scope.leadBotId,
 		projectBots: scope.projectBots,
-		membersHandles: new Set(scope.membersNames.map(handleFromName)),
+		membersHandles: new Set(scope.membersHandles),
 		repliedToBotId: author?.kind === "bot" ? author.id : undefined,
 	};
 });
@@ -150,7 +155,9 @@ export const loadRepliedTurn = Effect.fn("Floor.loadRepliedTurn")(function* (
 			modelledBots: sql<Array<{ id: string; handle: string }>>`(
 				select coalesce(json_agg(json_build_object('id', ${bot.id}, 'handle', ${bot.handle})), '[]'::json)
 				from ${bot}
-				where ${inProject(placedChat.projectId)} and ${hasWorkspaceAccess(bot.workspaceId, bot.model)}
+				where ${inProject(placedChat.projectId)} and not ${bot.deleted}
+					and ${bot.handleSince} <= ${turn.createdAt}
+					and ${hasWorkspaceAccess(bot.workspaceId, bot.model)}
 			)`,
 		})
 		.from(turn)

@@ -1,4 +1,5 @@
 import {
+	botLabel,
 	DEFAULT_TIME_ZONE,
 	type Message,
 	messageAuthorName,
@@ -326,17 +327,21 @@ function authoredMessage(
 			content: `[Automation trigger: ${message.author.automationName}]\n${said}`,
 		};
 	}
-	const botMarker = message.author.kind === "bot" ? " (bot)" : "";
+	const byline =
+		message.author.kind === "bot" && message.author.deleted
+			? messageAuthorName(message.author)
+			: `${message.author.name} (@${message.author.handle})${message.author.kind === "bot" ? " (bot)" : ""}`;
 	const replying = message.replyTo ? `${describeReplyTo(message.replyTo)}\n${said}` : said;
 	return {
 		role: "user",
-		content: `${message.author.name} (@${message.author.handle})${botMarker}: ${replying}`,
+		content: `${byline}: ${replying}`,
 	};
 }
 
 /** The part of the prompt that changes from turn to turn, kept at the end. */
 function turnInstruction(context: TurnContext, environment: TurnEnvironment): string {
 	const participants = context.participants
+		.filter((participant) => participant.kind !== "bot" || !participant.deleted)
 		.map((participant) => `${participant.name} (@${participant.handle}, ${participant.kind})`)
 		.join(", ");
 	return [
@@ -484,11 +489,12 @@ function handBackReason(context: TurnContext): string {
 	}
 	return [
 		"It is your turn again because the bots you asked for help have all finished, though not all of them replied:",
-		...context.helpersWithoutReply.map(({ name, handle, ended }) =>
-			ended.state === "failed"
-				? `- ${name} (@${handle}) failed: ${ended.error}`
-				: `- ${name} (@${handle}) was stopped before it replied.`,
-		),
+		...context.helpersWithoutReply.map(({ name, handle, ended }) => {
+			const helper = handle ? `${name} (@${handle})` : botLabel({ name, deleted: true });
+			return ended.state === "failed"
+				? `- ${helper} failed: ${ended.error}`
+				: `- ${helper} was stopped before it replied.`;
+		}),
 		"Finish answering with what the others said, and say what you couldn't find out.",
 	].join("\n");
 }

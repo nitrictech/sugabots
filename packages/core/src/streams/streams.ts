@@ -26,13 +26,13 @@ import {
 	Stream,
 } from "effect";
 import { expiryOf } from "../authentication/session.ts";
-import { namedMemberColumns, toMember } from "../chats/store/participants.ts";
+import { memberColumns, toMember } from "../chats/store/participants.ts";
 import { type Database, query, serviceOperations } from "../database/database.ts";
 import { Audience } from "../database/events/audience.ts";
 import { EventBus } from "../database/events/bus.ts";
 import { CONTROL_EVENT_TYPES } from "../database/events/sql.ts";
 import { EventStore } from "../database/events/store.ts";
-import { bot, message, placedChat, project, turn, user } from "../database/schema.ts";
+import { bot, message, placedChat, project, turn } from "../database/schema.ts";
 import { isUuid } from "../ids/ids.ts";
 import { isStillNews, mayStillBeTold } from "../notifications/recipients.ts";
 import type { Running } from "../operations/operation.ts";
@@ -798,8 +798,11 @@ export const make = Effect.gen(function* () {
 			operation(
 				"reportTyping",
 				Effect.gen(function* () {
-					const [typing] = yield* query((db) =>
-						db.select(namedMemberColumns).from(user).where(eq(user.id, signedIn.userId)),
+					const typing = yield* query((db) =>
+						db.query.user.findFirst({
+							where: { id: signedIn.userId },
+							...memberColumns(canTakePart.reach.workspace),
+						}),
 					);
 					if (!typing) return;
 					const chatId = canTakePart.reach.chat.value;

@@ -178,6 +178,28 @@ export const membership = pgTable(
 	],
 );
 
+/**
+ * A mention names the same user after a rename, departure or return. Only a
+ * membership grants access. The membership insert trigger assigns this handle.
+ */
+export const memberHandle = pgTable(
+	"member_handle",
+	{
+		workspaceId: uuid("workspace_id")
+			.notNull()
+			.references(() => workspace.id, { onDelete: "cascade" }),
+		userId: uuid("user_id")
+			.notNull()
+			.references(() => user.id, { onDelete: "cascade" }),
+		handle: text("handle").notNull(),
+		assignedAt: stamp("assigned_at"),
+	},
+	(table) => [
+		compositePrimaryKey({ columns: [table.workspaceId, table.userId] }),
+		uniqueIndex("member_handle_idx").on(table.workspaceId, table.handle),
+	],
+);
+
 /** An invitation to join a workspace, addressed to an email. */
 export const invitation = pgTable(
 	"invitation",
@@ -359,11 +381,9 @@ export const projectRoleChange = pgTable(
  * state the product allows rather than a broken row: a system bot does not
  * run, and other bots' turns refuse with a reason naming it.
  *
- * `name` and `handle` are unique per workspace among the bots members make,
- * because a handle is how a member addresses a bot (`@linear-handler` in a
- * message has to mean one of them) and a name is how they tell bots apart.
- * Personal bots are left out, as only their creator talks to them: theirs
- * are unique among one member's assistants, which tells them apart.
+ * Shared bots reserve a handle across the workspace. Personal bots can
+ * share one across creators. Neither can take a member or group handle.
+ * The bot handle trigger checks changes across both tables and visibilities.
  *
  * `color`, `eyes` and `shape` are the whole avatar. Small columns rather than
  * an image, which is what lets a bot created at run time have an avatar at all.
@@ -380,9 +400,9 @@ export const bot = pgTable(
 			.notNull()
 			.references(() => workspace.id, { onDelete: "cascade" }),
 		name: text("name").notNull(),
-		// How the bot is addressed in a message: `@personal-assistant`.
-		// Derived from the name unless set explicitly. Unique per workspace.
 		handle: text("handle").notNull(),
+		/** Earlier messages can't address this bot by its current handle. */
+		handleSince: stamp("handle_since"),
 		systemBotKey: text("system_bot_key").$type<SystemBotKey>(),
 		// Replies and private projects keep this identity after the bot stops.
 		deleted: boolean("deleted").notNull().default(false),

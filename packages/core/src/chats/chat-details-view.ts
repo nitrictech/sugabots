@@ -19,6 +19,7 @@ import {
 	ACTIVE_TURN_STATUSES,
 	automation,
 	chatCompaction,
+	memberHandle,
 	message,
 	placedChat,
 	toolCall,
@@ -182,8 +183,10 @@ const loadChat = Effect.fn("ChatDetailsView.loadChat")(function* (
 			membersReachingProject: (row) =>
 				includeProjectRoster
 					? sql<MemberIdentity[]>`(
-				select coalesce(json_agg(${memberJson} order by ${user.name}), '[]'::json)
-				from ${user}
+				select coalesce(json_agg(${memberJson}::jsonb || jsonb_build_object(
+					'handle', ${memberHandle.handle}, 'handleSince', ${memberHandle.assignedAt}) order by ${user.name}), '[]'::json)
+				from ${user} join ${memberHandle} on ${memberHandle.userId} = ${user.id}
+					and ${memberHandle.workspaceId} = ${chat.workspaceId}
 				where ${user.id} in (${membersReachingProject(sql`${row.projectId}`)})
 			)`
 					: sql<MemberIdentity[]>`'[]'::json`,
@@ -194,7 +197,7 @@ const loadChat = Effect.fn("ChatDetailsView.loadChat")(function* (
 				where: { RAW: () => sql`${includeProjectRoster}` },
 				with: {
 					bots: {
-						...botColumns,
+						columns: { ...botColumns.columns, handleSince: true },
 						where: { systemBotKey: { isNull: true } },
 						orderBy: { name: "asc" },
 					},
@@ -202,7 +205,7 @@ const loadChat = Effect.fn("ChatDetailsView.loadChat")(function* (
 			},
 			reads: {
 				columns: { readThrough: true, updatedAt: true },
-				with: { member: memberColumns },
+				with: { member: memberColumns(chat.workspaceId) },
 			},
 			automationRun: { extras: { posted: (row) => resultPosted(sql`${row.id}`) } },
 			messages: {
@@ -214,7 +217,7 @@ const loadChat = Effect.fn("ChatDetailsView.loadChat")(function* (
 						RAW: (row) => earlierThan(row.createdAt, row.id, before),
 					},
 				}),
-				with: { ...messageRelations, turn: replyTurnRelation },
+				with: { ...messageRelations(chat.workspaceId), turn: replyTurnRelation },
 			},
 		},
 	});
@@ -235,7 +238,13 @@ function toChatDetails(row: Chat, approvals: ApprovalPermissions, limit: number)
 				? toRun(row.automationRun, row.rootChatId, row.automationRun.posted)
 				: null,
 		participants: row.participants.map(toParticipant),
-		projectBots: (row.project?.bots ?? []).map((bot): BotParticipant => ({ kind: "bot", ...bot })),
+		projectBots: (row.project?.bots ?? []).map(
+			(bot): BotParticipant => ({
+				kind: "bot",
+				...bot,
+				handleSince: bot.handleSince.toISOString(),
+			}),
+		),
 		membersReachingProject: row.membersReachingProject.map(toMember),
 		messages: page.map((stored) => messageFromRelations(stored, stored.turn)),
 		olderMessagesCursor:

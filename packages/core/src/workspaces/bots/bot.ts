@@ -35,26 +35,10 @@ export function personalProjectIdOf(
 		where owned.default_of_bot_id = ${outerColumn(botId)} and owned.personal_member_id = ${typeof memberId === "string" ? memberId : outerColumn(memberId)})`;
 }
 
-/**
- * SQL for where the bot's pages are for the member `memberId`, to select from
- * the `bot` table beside it for {@link toBot}: its handle, or `~` and its id
- * where its handle doesn't name it alone for them. That is another member's
- * personal bot, as members' personal bots share handles, or a public or
- * private bot that has taken the handle of one of their own, which keeps it.
- */
+/** Deleted bots and another member's Personal bots may share a handle with a bot the viewer uses. */
 export function botAddressFor(memberId: string): SQL<string> {
 	return sql<string>`case
-        when ${bot.deleted} then '~' || ${bot.id}
-		when ${bot.visibility} = 'personal' and ${bot.createdById} is distinct from ${memberId}::uuid
-			then '~' || ${bot.id}
-		when ${bot.visibility} <> 'personal' and exists (
-			select 1 from ${bot} as members_own_bot
-			where members_own_bot.workspace_id = ${outerColumn(bot.workspaceId)}
-                and not members_own_bot.deleted
-				and members_own_bot.handle = ${outerColumn(bot.handle)}
-				and members_own_bot.visibility = 'personal'
-				and members_own_bot.created_by_id = ${memberId}::uuid
-		)
+		when ${bot.deleted} or (${bot.visibility} = 'personal' and ${bot.createdById} is distinct from ${memberId}::uuid)
 			then '~' || ${bot.id}
 		else ${bot.handle}
 	end`;
@@ -122,6 +106,7 @@ export function toBot(
 		disabledTools: row.disabledTools,
 		usesComputer: row.usesComputer,
 		naturalBrowsing: row.naturalBrowsing,
+		handleSince: row.handleSince.toISOString(),
 		createdAt: row.createdAt.toISOString(),
 	};
 }

@@ -25,6 +25,7 @@ import { messageTextWithPlacedParts } from "../store/message-text.ts";
 import {
 	authorRow,
 	botColumns,
+	chatWorkspace,
 	memberColumns,
 	messageFromRelations,
 	messageRelations,
@@ -394,14 +395,18 @@ export const make = Effect.gen(function* () {
 				"steers",
 				Effect.gen(function* () {
 					const [found] = yield* query((db) =>
-						db.select({ steers: turn.steers }).from(turn).where(eq(turn.id, turnId)).limit(1),
+						db
+							.select({ steers: turn.steers, chatId: turn.chatId })
+							.from(turn)
+							.where(eq(turn.id, turnId))
+							.limit(1),
 					);
 					const order = (found?.steers ?? []).map(({ messageId }) => messageId);
-					if (order.length === 0) return [];
+					if (!found || order.length === 0) return [];
 					const rows = yield* query((db) =>
 						db.query.message.findMany({
 							where: { id: { in: order }, status: "complete" },
-							with: messageRelations,
+							with: messageRelations(chatWorkspace(found.chatId)),
 						}),
 					);
 					const byId = new Map(
@@ -455,7 +460,7 @@ export interface TurnContext extends TurnSetting {
 	 * On a hand-back, the helpers it asked whose turns ended without a reply,
 	 * and how; none on any other turn.
 	 */
-	readonly helpersWithoutReply: Array<{ name: string; handle: string; ended: Ended }>;
+	readonly helpersWithoutReply: Array<{ name: string; handle: string | null; ended: Ended }>;
 	readonly participants: Participant[];
 	/** The context window the bot's model is treated as having, which every limit is a share of. */
 	readonly windowTokens: number;
@@ -578,7 +583,7 @@ const loadTurnContext = Effect.fn("TurnExecution.loadTurnContext")(function* (
 			participants: {
 				columns: {},
 				orderBy: { createdAt: "asc", id: "asc" },
-				with: { member: memberColumns, bot: botColumns },
+				with: { member: memberColumns(chatWorkspace(chatId)), bot: botColumns },
 			},
 			compaction: { columns: { condensed: true, historyStartsAt: true, keptFrom: true } },
 			// The reply being written is `writing`, so this leaves it out.
@@ -591,7 +596,7 @@ const loadTurnContext = Effect.fn("TurnExecution.loadTurnContext")(function* (
 				},
 				orderBy: { createdAt: "desc", id: "desc" },
 				limit: messageLimit,
-				with: messageRelations,
+				with: messageRelations(chatWorkspace(chatId)),
 			},
 		},
 	});
