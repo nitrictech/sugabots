@@ -109,7 +109,7 @@ export const botsContracts = {
 	}),
 	"bots.create": OperationContract.make("bots.create", {
 		description:
-			"Create a Personal or Shared bot. Everyone in the workspace can use a Shared bot and read its instructions.",
+			"Create a Personal bot or a private draft of a Shared bot. Choose a model before starting the setup chat.",
 		input: Schema.Struct({ workspace: workspaceIdOrSlugSchema, ...newBotSchema.fields }),
 		output: botSchema,
 		errors: [...refusals, ModelNotEnabled, BotNameTaken, BotHandleReserved],
@@ -122,7 +122,7 @@ export const botsContracts = {
 	}),
 	"bots.update": OperationContract.make("bots.update", {
 		description:
-			"Change the name, handle, avatar, description, instructions, model, tools or computer use of a bot you manage.",
+			"Change a bot you manage. For a Shared draft, set draftAction to save to keep changes private. Only the creator can use approveAndPublish with the reviewed instructions and description to share the bot with the workspace.",
 		input: Schema.Struct({ botId: uuidSchema, changes: botUpdateSchema }),
 		output: botSchema,
 		errors: [
@@ -146,7 +146,7 @@ export const botsContracts = {
 	}),
 	"bots.saveInstructions": OperationContract.make("bots.saveInstructions", {
 		description:
-			"Replace your instructions and description, passing the whole text. Call it when setting yourself up, when someone asks you to change how you work, or when their reply shows you set yourself up for the wrong kind of work: then set yourself up again for the work they meant, and do that work yourself. Not for remembering things about a member. The member approves it before it is saved. Returns your settings page, where members read and change them.",
+			"Suggest replacement instructions and a description. Send the full text for review. The creator approves for a Personal bot or a Shared bot draft. Approving a draft publishes both to the workspace. Only a current bot Manager can approve later changes to a Shared bot. Leave out private details. Call it when setting yourself up, when someone asks you to change how you work, or when their reply shows you set yourself up for the wrong kind of work: then set yourself up again for the work they meant, and do that work yourself. Not for remembering things about a member. The member approves it before it is saved. Returns your settings page, where members read and change them.",
 		input: Schema.Struct({
 			instructions: Schema.String.check(
 				Schema.isMinLength(1),

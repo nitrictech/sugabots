@@ -68,16 +68,20 @@ interface ManagerChange {
 	actorId: string;
 }
 
-/** Each new Shared bot starts with its creator as Manager. */
+/** A Shared bot gets its first Manager when the creator publishes it. */
 export interface Interface {
 	readonly create: (
 		workspaceId: string,
-		input: { createdById: string; bot: NewBot },
+		input: {
+			createdById: string;
+			bot: Omit<NewBot, "visibility"> & { visibility: "personal" | "draft" | "public" };
+		},
 	) => Effect.Effect<MemberFacingBotRow, BotNameTaken | BotHandleReserved>;
 	readonly update: (
 		workspaceId: string,
 		botId: string,
-		changes: BotUpdate,
+		changes: Omit<BotUpdate, "draftAction">,
+		publishBy?: string,
 	) => Effect.Effect<
 		MemberFacingBotRow,
 		BotNameTaken | BotHandleReserved | BotGone | SystemBotImmutable
@@ -186,7 +190,7 @@ export const make = Effect.gen(function* () {
 										disabledTools: input.disabledTools ?? [],
 										usesComputer: input.usesComputer ?? false,
 										naturalBrowsing: input.naturalBrowsing ?? false,
-										visibility: input.visibility ?? "public",
+										visibility: input.visibility,
 									})
 									.returning(),
 							(failure) => nameTaken(failure, { name: input.name, handle }),
@@ -208,7 +212,7 @@ export const make = Effect.gen(function* () {
 				),
 			),
 
-		update: (workspaceId, botId, changes) =>
+		update: (workspaceId, botId, changes, publishBy) =>
 			operation(
 				"update",
 				transaction(
@@ -239,14 +243,29 @@ export const make = Effect.gen(function* () {
 							(db) =>
 								db
 									.update(bot)
-									.set({ ...changes, accessRevision: accessRevisionAfter(changes) })
-									.where(and(eq(bot.id, botId), eq(bot.workspaceId, workspaceId)))
+									.set({
+										...changes,
+										...(publishBy && { visibility: "public" as const }),
+										accessRevision: accessRevisionAfter(changes),
+									})
+									.where(
+										and(
+											eq(bot.id, botId),
+											eq(bot.workspaceId, workspaceId),
+											publishBy
+												? and(eq(bot.visibility, "draft"), eq(bot.createdById, publishBy))
+												: undefined,
+										),
+									)
 									.returning(),
 							(failure) => nameTaken(failure, changes),
 						);
 						const updated = row && memberFacingBotRow(row);
 						if (!updated) {
 							return yield* new BotGone({ botId });
+						}
+						if (publishBy) {
+							yield* insertManager({ workspaceId, botId, memberId: publishBy, actorId: publishBy });
 						}
 						return updated;
 					}),

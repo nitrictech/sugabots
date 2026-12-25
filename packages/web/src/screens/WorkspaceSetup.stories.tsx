@@ -371,7 +371,7 @@ export const FirstBot = meta.story({
 	},
 });
 
-/** The first bot, a public one made beside the Personal Assistant, as the API gives it back. */
+/** The first bot the creator sets up privately. */
 const chief = {
 	...placeholder,
 	id: "0199a3a0-0000-7000-8000-000000000101",
@@ -380,7 +380,7 @@ const chief = {
 	description: null,
 	color: "purple",
 	eyes: "arc",
-	visibility: "public",
+	visibility: "personal",
 	assistant: false,
 	pinned: true,
 	defaultProjectId: "0199a3a0-0000-7000-8000-000000000211",
@@ -486,7 +486,7 @@ export const Ready = meta.story({
 		await expect(
 			await canvas.findByRole("heading", { name: "Chief is ready" }),
 		).toBeInTheDocument();
-		await expect(canvas.getByText(/help me work out what I'm for/i)).toBeInTheDocument();
+		await expect(canvas.getByText(/Only you can read our setup chat/)).toBeInTheDocument();
 		await expect(canvas.queryByText("Step 4 of 4")).toBeNull();
 		await expect(canvas.getByRole("button", { name: "Start talking" })).toBeEnabled();
 	},

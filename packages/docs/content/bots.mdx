@@ -16,26 +16,42 @@ original readers.
 
 ## Make a bot
 
-Everyone can create a Personal bot. Owners, Admins and Members can also
-create Shared bots. You choose the following settings.
+Choose **New bot** and decide who will use it. Only you can use a **Personal**
+bot. The Owner, Admins and members with the Member role can also create a
+**Shared** bot. Only its creator can use it until it's published. You can't
+switch between Personal and Shared later.
 
 - **Avatar**: its shape, eyes and color.
 - **Name**: what members call it. Its handle comes from the name, so
   "Trip Planner" is `@trip-planner`. Your Personal bots can share a name but need distinct
   handles. A new bot can reuse a deleted bot’s name or handle.
   It starts with none of the deleted bot’s work.
-- **Model**: what the bot thinks with. Sugabots suggests the workspace's
-  [default model](/docs/models#default-model) when one is set. If no models
-  are available, ask the workspace's owner or an admin to enable one in
-  **Workspace settings → Models**.
-- **Personal** or **Shared**. Only you can use a Personal bot. Everyone in
-  the workspace can use a Shared bot and read its instructions. You can't
-  switch between the two later.
+- **Model**. Sugabots suggests the [default model](/docs/models#default-model)
+  when one is set. You can also choose a model later in the bot's settings.
+  It needs a model to reply. After you choose one in Settings, select
+  **Start setup chat**.
 
-A new bot opens in a setup chat: it interviews
-you about the work it's for, then asks you to approve the instructions it wrote
-for itself. You can read and change them afterwards in its settings. A bot
-changes its own instructions only in its own chats, and only once you approve.
+Choose **Start setup chat**. Describe a task you'd like help with. The bot
+suggests a description and instructions for you to review. Choose **Keep editing**
+to ask for changes. A Personal bot stays private when you approve.
+
+The workspace Owner and Admins can [delete an unpublished Shared bot](/docs/members-and-roles#managing-access).
+They can't read your draft instructions or publish them. You keep your private
+chats and files if they delete the draft.
+
+### Publish a Shared bot
+
+**Share the bot without sharing the work you've done with it. Share the work by putting it in a project.**
+
+Everyone in the workspace can use a published Shared bot and read its
+instructions. Check the full description and instructions for private details,
+then choose **Approve and publish**. Your setup chat, files, connectors and
+automations stay private. You can keep chatting there.
+
+You can also choose **Review and publish** in the bot's settings, even if you
+want to leave its instructions blank. Once published, the bot's Managers can
+ask it to suggest changes in their own direct chats. **Approve update** applies
+the new text for everyone who uses the bot.
 
 ## Who can use a bot?
 
@@ -43,7 +59,7 @@ Open **Search** and type a bot's name or handle, such as `@trip-planner`.
 The **Bots** results show bots you can talk to. Selecting one opens the bot
 without sending a message.
 
-- A **Shared bot** can work in any [project](/docs/projects). A project
+- A published **Shared bot** can work in any [project](/docs/projects). A project
   Manager can choose it as the default once it's on the project's bot list.
 - A **Personal bot** works for its creator and can't be added to a project.
   The workspace Owner and Admins can review usage and configuration metadata,
@@ -89,8 +105,8 @@ directly and aren't viewers.
 <Tip title="Writing instructions">
 
 Write them like a note to a new teammate: what it's for, how to sound, and what
-to never do. You have up to 20,000 characters. Everyone who can see a bot can
-read its instructions, so describe the job, not the member asking.
+to never do. You have up to 20,000 characters. Anyone who can use a published
+Shared bot can read its instructions. Describe the job and leave out private details.
 
 </Tip>
 
@@ -107,7 +123,8 @@ Never book anything without asking first.
 
 ## Your starter bot
 
-When you join a workspace with a model the whole workspace can use, or finish setting up a workspace you made, you're given a [personal bot](#who-can-use-a-bot) called
+If you don't already have a Personal bot, you get one when you finish setting
+up a workspace or join one with a model everyone can use. It's called
 Assistant, pinned to your sidebar. Its handle is `@assistant`, or `@assistant-2`
 and so on if a public or private bot has that one. Only you can talk to it or
 see its chats, admins included.

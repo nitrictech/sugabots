@@ -21,7 +21,7 @@ export function checkProjectBotVisibility(
 ): Effect.Effect<void, BotNotPublic | PersonalBotInProject> {
 	if (botVisibility === undefined || botVisibility === "personal")
 		return Effect.fail(new PersonalBotInProject());
-	if (botVisibility === "private") return Effect.fail(new BotNotPublic());
+	if (botVisibility !== "public") return Effect.fail(new BotNotPublic());
 	return Effect.void;
 }
 

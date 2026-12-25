@@ -1,5 +1,5 @@
 import { Check, ChevronDown, ChevronUp, X } from "@nitric/suga-icons";
-import type { BotParticipant, ToolCallPart } from "@sugabots/contracts";
+import type { BotParticipant, BotVisibility, ToolCallPart } from "@sugabots/contracts";
 import { cn } from "cn";
 import { Fragment, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { hostRequestPresentation } from "@/lib/approval-tool-source.ts";
@@ -30,10 +30,11 @@ import {
 	TableRow,
 } from "@/ui/primitives/table.tsx";
 import { Text } from "@/ui/primitives/typography.tsx";
+import { InstructionReview } from "./InstructionReview.tsx";
 import { awaitsApproval } from "./tool-activity.ts";
 
 type Asker = Pick<BotParticipant, "name" | "color" | "eyes" | "shape"> & { id?: string };
-type Decision = "allow_once" | "deny";
+type Decision = "allow_once" | "deny" | "publish";
 
 /**
  * A bot's approval request and its outcome in a chat. Members can review the
@@ -66,7 +67,10 @@ export function ToolApprovalCard({
 	const where = handle ? connectorLabel(handle, connector?.name) : "";
 	const action = stepLabel(call.tool, name);
 	const hostRequest = hostRequestPresentation(call.tool, bot.name);
-	const who = hostRequest?.description ?? `${bot.name} wants to use ${where || "a tool"}`;
+	const instructionVisibility = call.approval?.instructionVisibility;
+	const who = instructionVisibility
+		? `${bot.name} suggested new instructions`
+		: (hostRequest?.description ?? `${bot.name} wants to use ${where || "a tool"}`);
 	const mark = (
 		<ConnectorMark
 			markId={connector?.markId}
@@ -98,7 +102,8 @@ export function ToolApprovalCard({
 			</Text>
 		) : decided?.status === "allowed" ? (
 			<Outcome announced={announced} icon={<Check aria-hidden />}>
-				Allowed{decided.decidedByName && ` by ${decided.decidedByName}`}
+				{instructionVisibility ? "Approved" : "Allowed"}
+				{decided.decidedByName && ` by ${decided.decidedByName}`}
 			</Outcome>
 		) : decided?.closedBecause ? (
 			<Text
@@ -112,11 +117,24 @@ export function ToolApprovalCard({
 			</Text>
 		) : decided?.status === "denied" ? (
 			<Outcome announced={announced} icon={<X aria-hidden />}>
-				Denied{decided.decidedByName && ` by ${decided.decidedByName}`}. {bot.name} won't go ahead.
+				{instructionVisibility ? (
+					"Instructions unchanged."
+				) : (
+					<>
+						Denied{decided.decidedByName && ` by ${decided.decidedByName}`}. {bot.name} won't go
+						ahead.
+					</>
+				)}
 			</Outcome>
 		) : null;
 
-	const answer = { pending: sent, error: review.error, onDecide: decide, actionLabel: action };
+	const answer = {
+		instructionVisibility,
+		pending: sent,
+		error: review.error,
+		onDecide: decide,
+		actionLabel: action,
+	};
 
 	return (
 		<Dialog open={reviewing} onOpenChange={setReviewing}>
@@ -136,15 +154,20 @@ export function ToolApprovalCard({
 							</Stack>
 						</Row>
 					</CardHeader>
-					<CardContent>
-						{destination}
-						<FoldedRequest input={call.input} reviewInDialogOnPhone />
-					</CardContent>
+					{!instructionVisibility && (
+						<CardContent>
+							{destination}
+							<FoldedRequest input={call.input} reviewInDialogOnPhone />
+						</CardContent>
+					)}
 					<CardFooter
-						className={cn("flex-col items-stretch", !answerable && !status && "md:hidden")}
+						className={cn(
+							"flex-col items-stretch",
+							!instructionVisibility && !answerable && !status && "md:hidden",
+						)}
 					>
 						{status}
-						{answerable && (
+						{answerable && !instructionVisibility && (
 							<div className="max-md:hidden">
 								<Answer {...answer} />
 							</div>
@@ -154,7 +177,7 @@ export function ToolApprovalCard({
 								<Button
 									size="lg"
 									variant={answerable ? "default" : "secondary"}
-									className="w-full md:hidden"
+									className={cn("w-full", !instructionVisibility && "md:hidden")}
 								/>
 							}
 						>
@@ -188,7 +211,7 @@ export function ToolApprovalCard({
 							</Row>
 							{status}
 							{destination}
-							<ExactRequest input={call.input} />
+							<ReviewRequest call={call} />
 						</Stack>
 					</section>
 				</ScrollArea>
@@ -357,8 +380,29 @@ export function ApprovalDestination({
 	);
 }
 
+/** Instruction changes need their audience shown beside the complete proposal. */
+export function ReviewRequest({ call }: { call: ToolCallPart }) {
+	const visibility = call.approval?.instructionVisibility;
+	const { input } = call;
+	if (
+		visibility &&
+		isRecord(input) &&
+		typeof input.instructions === "string" &&
+		typeof input.description === "string"
+	) {
+		return (
+			<InstructionReview
+				visibility={visibility}
+				instructions={input.instructions}
+				description={input.description}
+			/>
+		);
+	}
+	return <ExactRequest input={input} />;
+}
+
 /** Keep the original keys and JSON types visible, including null and empty strings. */
-export function ExactRequest({ input }: { input: ToolCallPart["input"] }) {
+function ExactRequest({ input }: { input: ToolCallPart["input"] }) {
 	return (
 		<Surface variant="muted" padding={3} radius="lg">
 			<pre className="whitespace-pre-wrap wrap-anywhere">
@@ -378,6 +422,7 @@ export function Answer({
 	error,
 	onDecide,
 	actionLabel,
+	instructionVisibility,
 	pinned = false,
 }: {
 	pending: boolean;
@@ -385,15 +430,17 @@ export function Answer({
 	onDecide: (decision: Decision) => void;
 	/** What would be allowed, for Allow's accessible name. */
 	actionLabel: string;
+	instructionVisibility?: BotVisibility | undefined;
 	pinned?: boolean;
 }) {
+	const publish = instructionVisibility === "draft";
 	const allow = (
 		<Button
 			disabled={pending}
-			onClick={() => onDecide("allow_once")}
-			aria-label={`Allow: ${actionLabel}`}
+			onClick={() => onDecide(publish ? "publish" : "allow_once")}
+			aria-label={instructionVisibility ? undefined : `Allow: ${actionLabel}`}
 		>
-			Allow
+			{publish ? "Approve and publish" : instructionVisibility ? "Approve update" : "Allow"}
 		</Button>
 	);
 	const deny = (
@@ -401,9 +448,9 @@ export function Answer({
 			variant="secondary"
 			disabled={pending}
 			onClick={() => onDecide("deny")}
-			aria-label={`Deny: ${actionLabel}`}
+			aria-label={instructionVisibility ? undefined : `Deny: ${actionLabel}`}
 		>
-			Deny
+			{instructionVisibility ? "Keep editing" : "Deny"}
 		</Button>
 	);
 	return (

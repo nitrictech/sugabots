@@ -20,7 +20,7 @@ import { buttonVariants } from "@/ui/primitives/button.tsx";
 import { Row, Stack } from "@/ui/primitives/layout.tsx";
 import { Surface } from "@/ui/primitives/surface.tsx";
 import { Text } from "@/ui/primitives/typography.tsx";
-import { Answer, ApprovalDestination, ExactRequest } from "./ToolApprovalCard.tsx";
+import { Answer, ApprovalDestination, ReviewRequest } from "./ToolApprovalCard.tsx";
 import { awaitsApproval } from "./tool-activity.ts";
 
 /** A request as the member's approvals list it: waiting on their decision, or answered. */
@@ -29,9 +29,7 @@ type ListedRequest =
 	| { kind: "answered"; request: AnsweredApproval };
 
 /**
- * One approval in full, on its own page: who wants to do what, every
- * input of the request as JSON, and Allow and Deny, or how it was
- * answered, with a way to the chat it was asked in.
+ * The exact proposed action, its source and the member's decision, with a link to the chat.
  */
 export function ApprovalPage({ callId }: { callId: string }) {
 	const approvals = useWorkspaceApprovals();
@@ -90,7 +88,9 @@ function ApprovalDetail({ found }: { found: ListedRequest }) {
 							/>
 							<Stack gap={1} className="min-w-0 wrap-anywhere">
 								<Text size="sm">
-									{hostRequest?.description ?? `${bot.name} wants to use ${toolSourceName}`}
+									{call.approval?.instructionVisibility
+										? `${bot.name} suggested new instructions`
+										: (hostRequest?.description ?? `${bot.name} wants to use ${toolSourceName}`)}
 								</Text>
 								<Text size="xs" tone="muted">
 									Asked {askedIn}
@@ -103,7 +103,7 @@ function ApprovalDetail({ found }: { found: ListedRequest }) {
 							connectorUrl={connector?.url}
 							connectorChanged={connector?.changed}
 						/>
-						<ExactRequest input={call.input} />
+						<ReviewRequest call={call} />
 						<Row wrap justify="between" gap={3} className="max-md:flex-col max-md:items-stretch">
 							{answer && answer.status !== "closed" ? (
 								// Announced when the member has just answered it here.
@@ -159,6 +159,7 @@ export function PendingApprovalAnswer({
 			error={review.error}
 			onDecide={(decision) => review.mutate({ call, decision })}
 			actionLabel={actionLabel}
+			instructionVisibility={call.approval?.instructionVisibility}
 			pinned={phone}
 		/>
 	);

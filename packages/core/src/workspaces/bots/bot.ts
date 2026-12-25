@@ -6,6 +6,7 @@ import type * as schema from "../../database/schema.ts";
 import { bot, membership, pinnedBot, project, user } from "../../database/schema.ts";
 import { outerColumn } from "../../database/sql.ts";
 import { botPermissionsShown } from "../../proofs/shown-permissions.ts";
+import { INTERVIEW_PROMPT } from "./interview-prompt.ts";
 
 /**
  * A bot row that is a bot members talk to: anything but a system bot, which
@@ -118,7 +119,8 @@ export function toBot(
 		...identity,
 		description: row.description,
 		model: row.model,
-		instructions: row.instructions,
+		// Omit the interview prompt. An explicit empty string means the creator cleared the instructions.
+		instructions: row.instructions === INTERVIEW_PROMPT ? undefined : row.instructions,
 		disabledTools: row.disabledTools,
 		usesComputer: row.usesComputer,
 		naturalBrowsing: row.naturalBrowsing,

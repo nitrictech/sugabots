@@ -186,12 +186,17 @@ export function useReviewToolCall(chatId: string | null, approvalId: string | un
 			decision,
 		}: {
 			call: Pick<ToolCallPart, "id" | "approval">;
-			decision: ToolApprovalDecision["decision"];
+			decision: ToolApprovalDecision["decision"] | "publish";
 		}) =>
 			Effect.runPromise(
 				client.api.approvals.decide({
 					params: { toolCallId: call.id },
-					payload: { approvalId: call.approval?.id ?? "", decision },
+					payload: {
+						approvalId: call.approval?.id ?? "",
+						...(decision === "publish"
+							? { decision: "allow_once" as const, approveAndPublish: true as const }
+							: { decision }),
+					},
 				}),
 			),
 		onSuccess: refresh,

@@ -16,6 +16,7 @@ import { rolesGrantedInProject } from "./permissions.ts";
  * decides for one project, written again as a `where` clause. In a project
  * members made, a role grants access. A personal project also requires the
  * member's identity. Legacy shared history keeps its bot's audience.
+ * A draft can only use personal projects, so publication never shares setup work.
  * The roles come from `rolesGrantedInProject`, but the
  * shape of the rule is repeated here, so a change to `mayInProject`'s shape
  * must be made here too.
@@ -48,7 +49,11 @@ export function reachesProjectFor(
 						and reach_project_member.member_id = ${outerColumn(memberId)}
 				)
 				else (reach_project.personal_member_id is null or reach_project.personal_member_id = ${outerColumn(memberId)})
-					and ${reachedBotUntilDeletionFor(sql`reach_project.default_of_bot_id`, memberId)}
+					and ${reachedBotFor(
+						sql`reach_project.default_of_bot_id`,
+						memberId,
+						sql`(reach_project.personal_member_id is not null or reach_bot.visibility <> 'draft')`,
+					)}
 			end
 	)`;
 }
@@ -112,11 +117,11 @@ export function reachedBotUntilDeletionFor(
 	return reachedBotFor(botId, memberId, sql`true`);
 }
 
-/** The rule `reachesBotFor` and `reachedBotUntilDeletionFor` share, given what a deletion leaves. */
+/** Member access to a bot, subject to the caller's project and deletion rules. */
 function reachedBotFor(
 	botId: SQLWrapper,
 	memberId: string | SQLWrapper,
-	notBeingDeleted: SQL<boolean>,
+	includeBot: SQL<boolean>,
 ): SQL<boolean> {
 	return sql`exists (
 		select 1
@@ -127,11 +132,12 @@ function reachedBotFor(
 			and not reach_bot_membership.leaving
 		where reach_bot.id = ${outerColumn(botId)}
 			and reach_bot.system_bot_key is null
-			and ${notBeingDeleted}
+			and ${includeBot}
 			and case reach_bot.visibility
 				when 'public' then true
 				when 'private' then ${isBotMember(sql`reach_bot.id`, memberId)}
 				when 'personal' then reach_bot.created_by_id = ${outerColumn(memberId)}
+				when 'draft' then reach_bot.created_by_id = ${outerColumn(memberId)}
 				else false
 			end
 	)`;

@@ -236,9 +236,10 @@ function RowEnd({
 	);
 }
 
-function visibilityLabel(owner: ResourceOwner): "Private" | "Personal" | "Restricted" | undefined {
+function visibilityLabel(owner: ResourceOwner) {
 	if ("project" in owner) return owner.project.visibility === "private" ? "Private" : undefined;
 	const { bot } = owner;
+	if (bot.visibility === "draft") return "Unpublished";
 	if (bot.visibility === "private") return "Restricted";
 	if (bot.visibility === "personal" && !bot.assistant) return "Personal";
 	return undefined;

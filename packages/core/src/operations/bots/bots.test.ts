@@ -1,9 +1,11 @@
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
+	addMembership,
 	seedAutomation,
 	seedBot,
 	seedConnector,
+	seedMember,
 	seedMessage,
 	seedModelProvider,
 	seedProject,
@@ -21,7 +23,12 @@ import {
 	principals,
 	type World,
 } from "../../proofs/world.test-support.ts";
-import { type CallOperation, operationOutcome, servedOperations } from "../testing.ts";
+import {
+	type CallOperation,
+	createReadyBot,
+	operationOutcome,
+	servedOperations,
+} from "../testing.ts";
 
 /** The model workspace A offers, which the bots these cases make run on. */
 const OFFERED = "offered-model";
@@ -53,6 +60,135 @@ describe("the bots operations, beyond who may call them", () => {
 
 	afterAll(async () => {
 		await closeDatabase();
+	});
+
+	it("publishes only the reviewed draft and keeps the setup chat and files private", async () => {
+		const draft = await call(who.ed, "bots.create", {
+			workspace: a.workspace,
+			name: unique(),
+			model: null,
+		});
+		const botId = draft.id;
+		expect(draft).toMatchObject({
+			visibility: "draft",
+			model: null,
+			permissions: { update: true },
+		});
+		expect(await call(who.ed, "chats.startInterview", { botId })).toBeNull();
+		const changes = {
+			draftAction: "approveAndPublish",
+			description: "Plans trips.",
+			instructions: "Ask about the budget.",
+		} as const;
+		expect(await operationOutcome(call, who.admin, "bots.update", { botId, changes })).toBe(
+			"ResourceHidden",
+		);
+		expect(
+			await operationOutcome(call, who.ed, "bots.update", {
+				botId,
+				changes: { draftAction: "approveAndPublish" },
+			}),
+		).toBe("ActionForbidden");
+		expect(
+			await operationOutcome(call, who.ed, "bots.update", { botId: a.personal.id, changes }),
+		).toBe("ActionForbidden");
+		await call(who.ed, "bots.update", {
+			botId,
+			changes: { draftAction: "save", model: OFFERED, description: "Private notes" },
+		});
+		const setup = await call(who.ed, "chats.startInterview", { botId });
+		if (!setup?.projectId) throw new Error("Missing setup chat");
+		const file = await call(who.ed, "files.create", {
+			projectId: setup.projectId,
+			kind: "markdown",
+		});
+		const listed = async () =>
+			(await call(who.erin, "bots.list", { workspace: a.workspace })).find((b) => b.id === botId);
+		expect(await listed()).toBeUndefined();
+		expect(await operationOutcome(call, who.erin, "bots.open", { botId })).toBe("ResourceHidden");
+		expect(
+			await operationOutcome(call, who.ed, "projects.addBot", {
+				botId,
+				projectId: await seedProject(a.workspace, { leadBotId: a.pub.id, managers: [a.ed] }),
+			}),
+		).toBe("BotNotPublic");
+
+		await call(who.ed, "bots.update", { botId, changes });
+		expect(
+			await operationOutcome(call, who.ed, "bots.update", {
+				botId,
+				changes: { draftAction: "save", instructions: "Private draft from another tab" },
+			}),
+		).toBe("ActionForbidden");
+		expect(await listed()).toMatchObject({
+			visibility: "public",
+			instructions: changes.instructions,
+			description: changes.description,
+			permissions: { update: false },
+		});
+		expect(await call(who.ed, "bots.listManagers", { botId })).toMatchObject([{ memberId: a.ed }]);
+		expect(await operationOutcome(call, who.admin, "bots.remove", { botId })).toBe(
+			"ActionForbidden",
+		);
+		expect(await call(who.ed, "bots.open", { botId })).toEqual({ projectId: setup.projectId });
+		expect(
+			await operationOutcome(call, who.erin, "chats.get", { chatId: setup.id, limit: 1 }),
+		).toBe("ResourceHidden");
+		expect(await operationOutcome(call, who.erin, "files.get", file)).toBe("ResourceHidden");
+	});
+
+	it("lets an Admin delete a draft without seeing its instructions or the creator's work", async () => {
+		const workspace = a.workspace;
+		const { id: botId } = await call(who.ed, "bots.create", {
+			workspace,
+			name: unique(),
+			model: OFFERED,
+			instructions: "Private setup notes",
+		});
+		const { bots } = await call(who.admin, "workspaces.listAccess", { workspace });
+		const draft = bots.find((bot) => bot.id === botId);
+		expect(draft).toMatchObject({ visibility: "draft" });
+		expect(draft).not.toHaveProperty("instructions");
+		expect(await operationOutcome(call, who.admin, "bots.open", { botId })).toBe("ResourceHidden");
+		for (const caller of [who.erin, who.adminsAssistant]) {
+			expect(await operationOutcome(call, caller, "bots.remove", { botId })).toBe("ResourceHidden");
+		}
+		const project = await call(who.ed, "bots.open", { botId });
+		expect(await operationOutcome(call, who.admin, "connectors.list", project)).toBe(
+			"ResourceHidden",
+		);
+		expect(await operationOutcome(call, who.admin, "automations.list", project)).toBe(
+			"ResourceHidden",
+		);
+		const chatId = await seedProjectChat(workspace, project.projectId, a.ed);
+		await call(who.admin, "bots.remove", { botId });
+		const history = { chatId, limit: 1 };
+		expect(await operationOutcome(call, who.ed, "chats.get", history)).toBe("ok");
+		expect(await operationOutcome(call, who.admin, "chats.get", history)).toBe("ResourceHidden");
+	});
+
+	it("frees the name and handle after departure and keeps the returning creator's files", async () => {
+		const workspace = a.workspace;
+		const userId = await seedMember(workspace, "editor");
+		const creator = await as.member(userId);
+		const config = { workspace, name: "Travel desk", handle: "travel", model: null };
+		const draft = await call(creator, "bots.create", config);
+		const { projectId } = await call(creator, "bots.open", { botId: draft.id });
+		const file = await call(creator, "files.create", { projectId, kind: "markdown" });
+		await call(creator, "workspaces.leave", { workspace });
+		await call(who.owner, "bots.remove", { botId: draft.id });
+		expect(await call(who.ed, "bots.create", config)).toMatchObject({
+			name: config.name,
+			handle: config.handle,
+		});
+		await addMembership(workspace, userId, "editor");
+		const bots = await call(creator, "bots.list", { workspace });
+		expect(bots.find((bot) => bot.id === draft.id)).toMatchObject({
+			deleted: true,
+			defaultProjectId: projectId,
+		});
+		expect(await operationOutcome(call, creator, "files.get", file)).toBe("ok");
+		expect(await operationOutcome(call, who.ed, "files.get", file)).toBe("ResourceHidden");
 	});
 
 	it("opens one personal project per member and bot, including simultaneous first chats", async () => {
@@ -136,7 +272,7 @@ describe("the bots operations, beyond who may call them", () => {
 
 	it("keeps private work separate from project replies and a new bot with the same name", async () => {
 		const config = { workspace: a.workspace, name: "Fig", model: OFFERED };
-		const { id: botId } = await call(who.ed, "bots.create", config);
+		const { id: botId } = await createReadyBot(call, who.ed, config);
 		const personal = await call(who.erin, "bots.open", { botId });
 		const file = await call(who.erin, "files.create", { ...personal, kind: "markdown" });
 		const finance = await seedProject(a.workspace, { leadBotId: botId, managers: [a.admin] });
@@ -171,7 +307,7 @@ describe("the bots operations, beyond who may call them", () => {
 				retryKey: crypto.randomUUID(),
 			}),
 		).toBe("ActionForbidden");
-		const replacement = await call(who.ed, "bots.create", config);
+		const replacement = await createReadyBot(call, who.ed, config);
 		expect((await call(who.erin, "bots.open", { botId: replacement.id })).projectId).not.toBe(
 			personal.projectId,
 		);
@@ -273,6 +409,9 @@ describe("the bots operations, beyond who may call them", () => {
 		expect(await call(who.admin, "connectors.list", { projectId })).toMatchObject([
 			{ id: connectorId, restricted: true },
 		]);
+		expect(
+			await operationOutcome(call, who.adminsAssistant, "connectors.list", { projectId }),
+		).toBe("ResourceHidden");
 		expect(
 			await operationOutcome(call, who.admin, "connectors.get", { projectId, connectorId }),
 		).toBe("ResourceHidden");

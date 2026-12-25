@@ -38,7 +38,7 @@ const botAccessSchema = Schema.Union([
 		visibility: Schema.Literal("private"),
 		memberMembershipIds: Schema.Array(uuidSchema),
 	}),
-	Schema.Struct({ ...botMetadata, visibility: Schema.Literal("personal") }),
+	Schema.Struct({ ...botMetadata, visibility: Schema.Literals(["personal", "draft"]) }),
 ]);
 export type BotAccess = typeof botAccessSchema.Type;
 

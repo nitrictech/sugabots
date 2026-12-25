@@ -11,7 +11,8 @@
 			"query": {},
 			"body": {
 				"approvalId": "string",
-				"decision": "\"allow_once\" | \"deny\""
+				"decision": "\"allow_once\" | \"deny\"",
+				"approveAndPublish": "optional true"
 			},
 			"errors": {
 				"ActionForbidden": 403,
@@ -317,7 +318,7 @@
 				"color": "optional \"red\" | \"orange\" | \"amber\" | \"yellow\" | \"lime\" | \"green\" | \"emerald\" | \"teal\" | \"sky\" | \"ice\" | \"indigo\" | \"violet\" | \"purple\" | \"fuchsia\" | \"pink\" | \"rose\" | null",
 				"eyes": "optional \"pill\" | \"dot\" | \"arc\" | \"square\" | \"wink\" | null",
 				"shape": "optional \"circle\" | \"squircle\" | \"pebble\" | \"blob\" | \"wobble\" | \"drop\" | \"leaf\" | \"dome\" | \"bowl\" | \"hexagon\" | \"octagon\" | \"triangle\" | \"pentagon\" | \"diamond\" | \"shield\" | \"star\" | \"flower\" | \"scallop\" | \"ghost\" | \"bear\" | \"antenna\" | null",
-				"model": "string",
+				"model": "string | null",
 				"instructions": "optional string | null",
 				"disabledTools": "optional Array<string> | null",
 				"usesComputer": "optional boolean | null",
@@ -473,7 +474,7 @@
 			},
 			"query": {},
 			"body": {
-				"changes": "{ name?: string | null; handle?: string | null; description?: string | null; color?: \"red\" | \"orange\" | \"amber\" | \"yellow\" | \"lime\" | \"green\" | \"emerald\" | \"teal\" | \"sky\" | \"ice\" | \"indigo\" | \"violet\" | \"purple\" | \"fuchsia\" | \"pink\" | \"rose\" | null; eyes?: \"pill\" | \"dot\" | \"arc\" | \"square\" | \"wink\" | null; shape?: \"circle\" | \"squircle\" | \"pebble\" | \"blob\" | \"wobble\" | \"drop\" | \"leaf\" | \"dome\" | \"bowl\" | \"hexagon\" | \"octagon\" | \"triangle\" | \"pentagon\" | \"diamond\" | \"shield\" | \"star\" | \"flower\" | \"scallop\" | \"ghost\" | \"bear\" | \"antenna\" | null; model?: string | null; instructions?: string | null; disabledTools?: Array<string> | null; usesComputer?: boolean | null; naturalBrowsing?: boolean | null; visibility?: never }"
+				"changes": "{ name?: string | null; handle?: string | null; description?: string | null; color?: \"red\" | \"orange\" | \"amber\" | \"yellow\" | \"lime\" | \"green\" | \"emerald\" | \"teal\" | \"sky\" | \"ice\" | \"indigo\" | \"violet\" | \"purple\" | \"fuchsia\" | \"pink\" | \"rose\" | null; eyes?: \"pill\" | \"dot\" | \"arc\" | \"square\" | \"wink\" | null; shape?: \"circle\" | \"squircle\" | \"pebble\" | \"blob\" | \"wobble\" | \"drop\" | \"leaf\" | \"dome\" | \"bowl\" | \"hexagon\" | \"octagon\" | \"triangle\" | \"pentagon\" | \"diamond\" | \"shield\" | \"star\" | \"flower\" | \"scallop\" | \"ghost\" | \"bear\" | \"antenna\" | null; model?: string | null; instructions?: string | null; disabledTools?: Array<string> | null; usesComputer?: boolean | null; naturalBrowsing?: boolean | null; visibility?: never; draftAction?: \"save\" | \"approveAndPublish\" }"
 			},
 			"errors": {
 				"ActionForbidden": 403,

@@ -209,6 +209,8 @@ const checkApprovalPermission = (
 		);
 		if (decoded._tag === "Failure") return yield* forbidden;
 
+		const checksAccess =
+			name === "bots.saveInstructions" || call.approvalResolvedTargets?.directProjectIds != null;
 		const principal = yield* principalForApprovalCheck(call.turnId, member, executionNumber);
 		const operation: RegisteredOperation<ApprovalServices> = operationsExceptDecide[name];
 		const result = yield* Effect.result(
@@ -266,8 +268,7 @@ const checkApprovalPermission = (
 				(yield* fileWasDeleted(decoded.success.fileId))
 			)
 				return "fileDeleted" as const;
-			if (call.approvalResolvedTargets?.directProjectIds != null)
-				return "projectAccessChanged" as const;
+			if (checksAccess) return "projectAccessChanged" as const;
 			return yield* forbidden;
 		}
 		const checked = result.success;
@@ -282,8 +283,7 @@ const checkApprovalPermission = (
 			checked.resolvedTargets &&
 			!sameResolvedTargets(call.approvalResolvedTargets, checked.resolvedTargets)
 		) {
-			if (call.approvalResolvedTargets?.directProjectIds != null)
-				return "projectAccessChanged" as const;
+			if (checksAccess) return "projectAccessChanged" as const;
 			if (name === "chats.startBriefedChat") return "briefDestinationChanged" as const;
 			if (
 				checked.resolvedTargets.automationRoutineId !==
