@@ -8,6 +8,7 @@ import { transaction } from "../../database/database.ts";
 import { EventBus } from "../../database/events/bus.ts";
 import {
 	bot,
+	botManager,
 	chatParticipant,
 	message,
 	projectBot,
@@ -294,19 +295,35 @@ describe.skipIf(!process.env.DATABASE_URL)("collaborations, against Postgres", a
 		expect(await runOnPostgres(waitingTurns({ chatId, botId: bots.helper.id }))).toEqual([]);
 	});
 
-	it("leaves the other helpers going when one is interrupted, and still hands back once they are done", async () => {
+	it("interrupts the helpers on one request, including one yet to start, without a hand-back", async () => {
+		await post("@asker is the release ready?");
+		await answer(bots.asker.id, "@helper, @scout and @checker, can you look?");
+		const helping = await drive(prepareTurn(await runningTurnOf(bots.helper.id)));
+		const checking = await drive(prepareTurn(await runningTurnOf(bots.checker.id)));
+		const scout = await runningTurnOf(bots.scout.id);
+
+		await asMember(call, samId).interruptTurn({ chatId, turnId: helping.turnId });
+		for (const helper of [helping, checking]) {
+			expect(await runs.standing(helper.turnId)).toEqual({ _tag: "StopRequested" });
+			await drive(endTurn(helper, { kind: "cancelled" }));
+			await runOnPostgres(releaseTurn(helper.run));
+		}
+		expect(await runs.open(scout)).toMatchObject({ _tag: "NotRunnable" });
+		await runOnPostgres(releaseTurn(scout));
+		await runs.announceReleased(scout.request);
+		expect(await running()).toEqual([]);
+	});
+
+	it("still hands back the other helper's answer when one helper is deleted", async () => {
 		await post("@asker is the release ready?");
 		const asking = await answer(bots.asker.id, "@helper and @checker, can you look?");
 		const helping = await drive(prepareTurn(await runningTurnOf(bots.helper.id)));
-
-		await asMember(call, samId).interruptTurn({ chatId, turnId: helping.turnId });
-		// The helper's step hears of it and ends its turn.
-		await drive(endTurn(helping, { kind: "cancelled" }));
+		const botId = bots.helper.id;
+		await onDatabase((db) => db.insert(botManager).values({ workspaceId, botId, memberId: samId }));
+		await call(await asMember(call, samId).principal(), "bots.remove", { botId });
+		await runs.abandon(helping.run, { status: "cancelled", userMessage: userText`Bot deleted.` });
 		await runOnPostgres(releaseTurn(helping.run));
 
-		expect(await running()).toEqual([
-			{ botId: bots.checker.id, triggerMessageId: asking.id, reason: "collaboration" },
-		]);
 		await answer(bots.checker.id, "The tests pass.");
 		expect(await running()).toEqual([
 			{ botId: bots.asker.id, triggerMessageId: asking.id, reason: "hand_back" },

@@ -18,7 +18,7 @@
 		"import WarningText from @/ui/primitives/warning-text.tsx": 1
 	},
 	"packages/web/src/screens/ChatComposer.tsx": {
-		"<button>": 4,
+		"<button>": 3,
 		"<div>": 1,
 		"<input>": 1,
 		"IconButton": 3,

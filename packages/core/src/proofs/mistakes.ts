@@ -90,6 +90,7 @@ import {
 	proveCanAddToProject,
 	proveCanChangeAllowedHosts,
 	proveCanChangeProjectMembers,
+	proveCanManageAutomations,
 	proveCanReadConnectors,
 	proveCanRunAutomations,
 	proveCanChangeChat as proveRealCanChangeChat,
@@ -660,28 +661,29 @@ export const projectAutomationsServiceMistakes = named(
 				project,
 				automation,
 			);
-			const canManage = yield* proveRealCanManageProject(reach);
+			const canManage = yield* proveCanManageAutomations(reach, "settings");
+			const proposal = yield* proveCanManageAutomations(reach, "chat");
 			const canRestrict = yield* proveCanRestrictBotsProject(principal, project);
 
 			const member = yield* proveSignedInUser(principal);
 			const settings = { name: "Daily report", instructions: "Write a report.", triggers: [] };
-			// @ts-expect-error TS2739 [from type 'CanManageProject<NameA, unknown>'] Reaching the project does not authorize creating an automation.
+			// @ts-expect-error TS2739 [from type 'CanManageAutomations<NameA, unknown, "settings">'] Reaching the project does not authorize creating an automation.
 			yield* automationsService.create(reach, member, settings);
 
 			// @ts-expect-error TS2740 [from type 'Approved<NameA, unknown, [NameB], "automations.createWithRoutine">'] Creating an automation with a routine requires approval for that call.
-			yield* automationsService.createWithRoutine(canManage, member);
+			yield* automationsService.createWithRoutine(proposal, member);
 
 			// @ts-expect-error TS2740 [from type 'Approved<NameA, unknown, [NameB, NameC], "automations.updateInChat">'] Changing an automation from a chat requires approval for that call.
-			yield* automationsService.updateInChat(canManage, automation, target, member);
+			yield* automationsService.updateInChat(proposal, automation, target, member);
 
 			yield* automationsService.create(canManage, member, settings);
 
-			// An automation run with the proof that its project may be managed, not that a run may be started there.
+			// Editing an automation and starting a run require separate proofs.
 			// @ts-expect-error TS2345 [parameter of type 'CanRunAutomations<NameA, NameB>']
 			yield* automationsService.run(canManage, automation, target, "request");
 
 			// An automation changed at will by an admin who may only switch it off.
-			// @ts-expect-error TS2739 [from type 'CanManageProject<NameA, NameB>']
+			// @ts-expect-error TS2739 [from type 'CanManageAutomations<NameA, NameB, "settings">']
 			yield* automationsService.update(canRestrict, automation, target, member, { name: "Mine" });
 
 			// @ts-expect-error TS2345 [parameter of type 'ReachesProjectAutomation<NameA, NameB, NameD>'] The target proves reach to a different automation.
@@ -705,6 +707,9 @@ export const projectAutomationsServiceMistakes = named(
 					// @ts-expect-error TS2345 [parameter of type 'ReachesAutomationTrigger<NameA, NameB, NameC, NameB>] The target proves reach to a different trigger.
 					yield* automationsService.removeTrigger(canManage, otherTrigger, reached.target);
 					yield* automationsService.removeTrigger(canManage, trigger, reached.target);
+
+					// @ts-expect-error TS2345 [CanManageAutomations<NameA, NameB, "chat">] A proposal cannot change a trigger.
+					yield* automationsService.removeTrigger(proposal, trigger, reached.target);
 
 					// @ts-expect-error TS2740 [from type 'CallsWebhook<unknown, unknown>'] A named trigger does not prove the webhook call reached it.
 					yield* automationsService.acceptWebhook(trigger, { headers: {}, payload: {} });
@@ -862,6 +867,7 @@ declare const reactionsService: Reactions.Interface;
 declare const filesService: Files.Interface;
 declare const chatViewService: ChatView.Interface;
 declare const turnControls: Turns.ControlsInterface;
+declare const turns: Turns.Interface;
 
 export const chatServicesMistakes = named(
 	principal,
@@ -1002,17 +1008,18 @@ export const turnControlMistakes = named(
 			const reach = yield* proveRealReachesChat(principal, chat);
 			const canSteer = yield* proveCanSteer(reach, turn);
 			const canInterrupt = yield* proveCanInterrupt(signedIn, reach, turn);
+			if (canInterrupt.kind === "CanStopRun") return;
 
-			// A turn interrupted with the proof that its asker may steer it, which a manager lacks.
-			// @ts-expect-error TS2345 [Argument of type 'CanSteer<NameA, NameD>' is not assignable to parameter of type 'CanInterrupt<NameA, NameD>']
-			yield* turnControls.interrupt(canSteer);
+			// Steering a turn and interrupting it have different proofs.
+			// @ts-expect-error TS2345 [Argument of type 'CanSteer<NameA, NameD>']
+			yield* turns.stopTurns(canSteer);
 
 			// A turn interrupted with no proof at all, only its id.
-			// @ts-expect-error TS2740 [from type 'CanInterrupt<unknown, unknown>']
-			yield* turnControls.interrupt(turn);
+			// @ts-expect-error TS2345 [Argument of type 'Named<NameD, string>']
+			yield* turns.stopTurns(turn);
 
 			// A message made a steer with the proof that its author may interrupt, not steer.
-			// @ts-expect-error TS2345 [Argument of type 'CanInterrupt<NameA, NameD>' is not assignable to parameter of type 'CanSteer<NameA, NameD>']
+			// @ts-expect-error TS2345 [Argument of type 'CanInterrupt<NameA, NameD>' is not assignable to parameter of type 'CanSteer<unknown, unknown>']
 			yield* turnControls.steer(canInterrupt, { messageId: "message", reason: "mention" });
 
 			// Interrupting proved for one principal's member and another's reach of the chat.
@@ -1020,7 +1027,7 @@ export const turnControlMistakes = named(
 			yield* proveCanInterrupt(otherMember, reach, turn);
 
 			yield* turnControls.steer(canSteer, { messageId: "message", reason: "mention" });
-			yield* turnControls.interrupt(canInterrupt);
+			yield* turns.stopTurns(canInterrupt);
 		}),
 );
 

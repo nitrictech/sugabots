@@ -5,7 +5,7 @@ import { Effect } from "effect";
 import { ProjectAutomations } from "../../chats/automations/project-automations.ts";
 import { approvalRule, proveApproved, proveApprovedAsResolved } from "../../proofs/approved.ts";
 import { automationProject } from "../../proofs/automation-in-turn.ts";
-import { proveCanManageProject } from "../../proofs/project-permissions.ts";
+import { proveCanManageAutomations } from "../../proofs/project-permissions.ts";
 import { named } from "../../proofs/proof.ts";
 import { proveReachesProject } from "../../proofs/reaches-project.ts";
 import { proveReachesProjectAutomation } from "../../proofs/reaches-project-automation.ts";
@@ -56,8 +56,9 @@ export const createWithRoutine = defineOperation(
 				input,
 				(principal, project, call, approvedInput) =>
 					Effect.gen(function* () {
-						const canManage = yield* proveCanManageProject(
+						const canManage = yield* proveCanManageAutomations(
 							yield* proveReachesProject(principal, project),
+							"chat",
 						);
 						const approved = yield* proveApprovedAsResolved(
 							principal,
@@ -94,7 +95,7 @@ export const updateInChat = defineOperation(
 							project,
 							automation,
 						);
-						const canManage = yield* proveCanManageProject(reach);
+						const canManage = yield* proveCanManageAutomations(reach, "chat");
 						const rule = approvalRule("automations.updateInChat");
 						const { routineExpression, routineTimeZone } = approvedInput.value;
 						const routine =

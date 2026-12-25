@@ -44,7 +44,8 @@ export const builtInToolCatalog: readonly BuiltInToolEntry[] = [
 	{
 		key: "automations",
 		name: "Manage its automations",
-		description: "Lists, sets up and changes its own automations when someone who manages it asks.",
+		description:
+			"Lists automations and asks for approval to set up or change them in the current project.",
 		usesWeb: false,
 	},
 	{

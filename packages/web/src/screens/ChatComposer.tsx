@@ -133,6 +133,52 @@ function textWidthIn(box: HTMLElement, text: string): number {
 	return context.measureText(text).width;
 }
 
+interface Interrupt {
+	pending: boolean;
+	replies: readonly { id: string; label: string }[];
+	onInterrupt: (turnId: string) => void;
+}
+
+/** Offer each request separately so stopping it leaves unrelated work alone. */
+function InterruptButton({
+	pending,
+	replies,
+	onInterrupt,
+	onMouseDown,
+}: Interrupt & { onMouseDown: (event: MouseEvent<HTMLButtonElement>) => void }) {
+	const [first] = replies;
+	if (!first) return null;
+	const multiple = replies.length > 1;
+	const button = (
+		<IconButton
+			label={multiple ? "Interrupt a reply" : "Interrupt reply"}
+			size="icon"
+			variant="destructive"
+			side="top"
+			className="order-4 ml-auto shrink-0 max-md:order-3"
+			disabled={pending}
+			render={multiple ? <DropdownMenuTrigger /> : undefined}
+			onClick={multiple ? undefined : () => onInterrupt(first.id)}
+			onMouseDown={multiple ? undefined : onMouseDown}
+		>
+			<Square12 fill="currentColor" />
+		</IconButton>
+	);
+	if (!multiple) return button;
+	return (
+		<DropdownMenu>
+			{button}
+			<DropdownMenuContent align="end" side="top" className="w-auto max-w-(--available-width)">
+				{replies.map(({ id, label }) => (
+					<DropdownMenuItem key={id} onClick={() => onInterrupt(id)}>
+						Interrupt {label}
+					</DropdownMenuItem>
+				))}
+			</DropdownMenuContent>
+		</DropdownMenu>
+	);
+}
+
 /**
  * Where a message is written: one rounded line, as a messaging app's is, that
  * grows with its text and sends on Enter (Shift+Enter for a new line), with
@@ -225,7 +271,7 @@ export function ChatComposer({
 	 * Stops the replies being written that the member may stop. While there is
 	 * nothing to send, its button stands in Send's place.
 	 */
-	interrupt?: { label: string; pending: boolean; onInterrupt: () => void };
+	interrupt?: Interrupt;
 }) {
 	const attachedFiles = attachments.items;
 	const canSubmit = !held && !sending && canSend(value, attachedFiles);
@@ -355,6 +401,8 @@ export function ChatComposer({
 		<form
 			ref={form}
 			onSubmit={(event) => {
+				// A dialog opened from a composer notice submits its own form through a portal.
+				if (event.target !== event.currentTarget) return;
 				event.preventDefault();
 				if (canSubmit) void onSubmit();
 			}}
@@ -482,16 +530,7 @@ export function ChatComposer({
 					}
 				/>
 				{value.trim() === "" && attachedFiles.length === 0 && interrupt && (
-					<button
-						type="button"
-						aria-label={interrupt.label}
-						disabled={interrupt.pending}
-						onMouseDown={keepDraftFocus}
-						onClick={interrupt.onInterrupt}
-						className="focus-ring order-4 ml-auto grid size-8 shrink-0 place-items-center rounded-full bg-destructive text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-60 max-md:order-3 max-md:size-9 motion-safe:animate-rise"
-					>
-						<Square12 fill="currentColor" />
-					</button>
+					<InterruptButton {...interrupt} onMouseDown={keepDraftFocus} />
 				)}
 				{(value.trim() !== "" || attachedFiles.length > 0) && (
 					<button

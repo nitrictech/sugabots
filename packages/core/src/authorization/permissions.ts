@@ -69,8 +69,8 @@ export type WorkspacePermission =
  * An action addressed at a project, or at something in it: its chats,
  * connectors, automations and computer. `project.read` is reach: holding it
  * is being in the project, seeing its chats and automations' runs,
- * and taking part in them. Its connectors, automations and computer are
- * managed by whoever may change the project.
+ * and taking part in them. Editing an automation is independent of managing
+ * the project's connectors and computer.
  */
 export type ProjectPermission =
 	| ProjectResourcePermission
@@ -85,6 +85,8 @@ export type ProjectPermission =
 	| "project.delete"
 	/** Manage its chats. */
 	| "project.chats.manage"
+	/** Stop another member's reply without redirecting it or approving its calls. */
+	| "project.replies.interrupt"
 	/** Add a Contributor or a bot to a Public project. */
 	| "project.add"
 	/** Manage project membership, roles and bots. */
@@ -193,6 +195,8 @@ const CONTRIBUTOR_GRANTS: readonly ProjectPermission[] = [
 	...VIEWER_GRANTS,
 	"project.change",
 	"project.add",
+	"project.replies.interrupt",
+	"automation.manage",
 	"automation.run",
 	"computer.desktop.use",
 ];
@@ -205,7 +209,6 @@ const PROJECT_GRANTS: Record<ProjectRole, ReadonlySet<ProjectPermission>> = {
 		"project.delete",
 		"project.chats.manage",
 		"project.members.manage",
-		"automation.manage",
 		"computer.manage",
 	]),
 };
@@ -316,9 +319,28 @@ export function mayInProject(
 			mayOnBot(actor, onBot, project.defaultOf)
 		);
 	}
-	if (project.projectRole === null) return false;
-	if (actor.workspaceRole === "viewer" && !VIEWER_GRANTS.includes(permission)) return false;
-	return PROJECT_GRANTS[project.projectRole].has(permission);
+	return mayInSharedProject(actor.workspaceRole, project.projectRole, permission);
+}
+
+/** Guest is a planned role. Only the policy can name it until memberships support it. */
+export function mayInSharedProject(
+	workspaceRole: WorkspaceRole | "guest",
+	projectRole: ProjectRole | null,
+	permission: ProjectPermission,
+): boolean {
+	if (projectRole === null) return false;
+	if (workspaceRole === "viewer") return VIEWER_GRANTS.includes(permission);
+	if (workspaceRole === "guest") {
+		return (
+			projectRole === "contributor" &&
+			(permission === "project.read" ||
+				permission === "automation.read" ||
+				permission === "automation.history.read" ||
+				permission === "automation.run" ||
+				permission === "project.replies.interrupt")
+		);
+	}
+	return PROJECT_GRANTS[projectRole].has(permission);
 }
 
 /**

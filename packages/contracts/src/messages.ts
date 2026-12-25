@@ -759,9 +759,8 @@ export const chatDetailsSchema = Schema.Struct({
 		Schema.Struct({
 			/**
 			 * The replies of the chat's turns not yet ended, or still waiting on
-			 * an approval, whose tool calls this member approves: a personal
-			 * bot's for its creator, a run's for admins and its bot's
-			 * managers, and any other turn's for its asker alone. A request to
+			 * an approval, whose tool calls this member may approve. Interactive
+			 * work stays with its asker. A request to
 			 * change the computer is `approveComputerRequests`'s instead.
 			 */
 			approveToolCallsIn: Schema.mutable(Schema.Array(uuidSchema)),
@@ -772,12 +771,22 @@ export const chatDetailsSchema = Schema.Struct({
 			 */
 			approveComputerRequests: Schema.Boolean,
 			/**
-			 * The replies being written whose turns this member may interrupt, each
-			 * with its turn: those they asked for, every one in a project they may
-			 * manage, and in a run, those whose calls they approve.
+			 * Active replies this member may interrupt, independently of whose
+			 * tool calls they can approve.
 			 */
 			interruptTurns: Schema.mutable(
-				Schema.Array(Schema.Struct({ replyId: uuidSchema, turnId: uuidSchema })),
+				Schema.Array(
+					Schema.Struct({
+						replyId: uuidSchema,
+						turnId: uuidSchema,
+						/** A run's own reply, separate from a member's question in its chat. */
+						partOfRun: Schema.optional(Schema.Literal(true)),
+						/** Whose request the bot is answering, when several members are waiting. */
+						askerId: Schema.optional(uuidSchema),
+						/** Helpers answering the same asking message stop together. */
+						helpersOf: Schema.optional(uuidSchema),
+					}),
+				),
 			),
 		}),
 	),

@@ -43,6 +43,7 @@ import type { Approved } from "../../proofs/approved.ts";
 import type { DirectAccess } from "../../proofs/direct-chat-access.ts";
 import type { EndsTurn } from "../../proofs/ends-turn.ts";
 import { lostTurnSource, type RunsTurn, turnReachesChat } from "../../proofs/runs-turn.ts";
+import type { CanInterrupt } from "../../proofs/turn-control.ts";
 import { readCommittedTransaction } from "../../proofs/workspace-lock.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { ChatEvents } from "../chat-events.ts";
@@ -55,7 +56,7 @@ import {
 	toReactions,
 } from "../store/participants.ts";
 import { STEERED_AWAY } from "../tool-call-end-messages.ts";
-import { latestAskingMessage } from "./collaboration.ts";
+import { interruptedCollaboration, latestAskingMessage } from "./collaboration.ts";
 import {
 	currentExecution,
 	executionFence,
@@ -302,25 +303,26 @@ export interface Interface {
 	 */
 	readonly interrupt: (
 		turnId: string,
-		request?: Exclude<TurnEndRequest, "run_ended">,
+		request: "lost_reach" | "approval_expired",
 	) => Effect.Effect<{ readonly executionToTell?: string }>;
 	/**
-	 * Cancels waiting turns and asks running ones to stop when a chat or bot
-	 * is deleted or an automation run ends. On settlement a running turn another
+	 * Cancels waiting turns and asks running ones to stop when a member interrupts,
+	 * a chat or bot is deleted or an automation run ends. On settlement a running turn another
 	 * transaction holds is skipped: its workflow is recording how it ended.
 	 * Returns the workflow executions of the waiting turns it cancelled, which
 	 * are still waiting and have to be told.
 	 */
-	readonly cancelTurns: (work: Cancellation) => Effect.Effect<readonly string[]>;
+	readonly cancelTurns: <P, T>(work: Cancellation<P, T>) => Effect.Effect<readonly string[]>;
 }
 
 /** A deleted bot stops everywhere, including outside the runs it started. */
-export type Cancellation =
+export type Cancellation<P, T> =
 	| {
-			readonly kind: "removal";
+			readonly kind: "stopRuns";
 			readonly runChatIds: readonly string[];
 			readonly deletedBotId: string | undefined;
 	  }
+	| CanInterrupt<P, T>
 	| { readonly kind: "chatDeletion"; readonly chatId: string }
 	| { readonly kind: "settlement"; readonly runChatId: string };
 
@@ -546,6 +548,17 @@ export const make = Effect.gen(function* () {
 			if (decided._tag === "Refused") return;
 			const writtenAt = yield* write(id, decided.state);
 			if (decided.followUp?._tag === "AnnounceCancelRequest") {
+				// A reload can read the draft before the worker receives the interrupt.
+				if (decided.state.endRequested === "lost_reach") {
+					const [reply] = yield* query((db) =>
+						db
+							.update(message)
+							.set({ content: "", parts: [] })
+							.where(eq(message.turnId, id))
+							.returning({ chatId: message.chatId, messageId: message.id }),
+					);
+					if (reply) yield* removeWithheldFiles(reply);
+				}
 				yield* emit([ChatEvent.TurnInterruptRequested({ chatId, turnId: id })]);
 			}
 			if (decided.followUp?._tag !== "End") return;
@@ -937,6 +950,17 @@ export const make = Effect.gen(function* () {
 						yield* lockOpening(request);
 						const existing = yield* lockedTurn(onTrigger(request));
 						if (refused === "automationEnded") return yield* endForEndedAutomation(existing);
+						if (!existing && request.reason === "collaboration") {
+							// Work admission holds the workspace row against a concurrent interrupt.
+							const [stopped] = yield* query((db) =>
+								db
+									.select({ id: turn.id })
+									.from(turn)
+									.where(interruptedCollaboration(request.triggerMessageId))
+									.limit(1),
+							);
+							if (stopped) return notRunnable("The collaboration was interrupted");
+						}
 						if (!existing) return yield* openFirstReply(request);
 						const reopened = yield* reopen(existing, request.executionId);
 						if (reopened._tag === "NotRunnable") return reopened;
@@ -1591,7 +1615,7 @@ export const make = Effect.gen(function* () {
 				),
 			),
 
-		interrupt: (turnId, request = "interrupted") =>
+		interrupt: (turnId, request) =>
 			operation(
 				"interrupt",
 				transaction(
@@ -1605,27 +1629,12 @@ export const make = Effect.gen(function* () {
 								.for("update"),
 						);
 						if (!locked) return {};
-						const decided = transition(stateOf(locked), TurnEvent.Interrupt({ request }));
-						if (decided._tag === "Refused") return {};
-						const writtenAt = yield* write(locked.id, decided.state);
-						if (decided.followUp?._tag === "AnnounceCancelRequest") {
-							// A reload can read the draft before the worker receives the interrupt.
-							if (request === "lost_reach") {
-								const [reply] = yield* query((db) =>
-									db
-										.update(message)
-										.set({ content: "", parts: [] })
-										.where(eq(message.turnId, turnId))
-										.returning({ chatId: message.chatId, messageId: message.id }),
-								);
-								if (reply) yield* removeWithheldFiles(reply);
-							}
-							yield* emit([ChatEvent.TurnInterruptRequested({ chatId: locked.chatId, turnId })]);
-							return {};
-						}
-						if (decided.followUp?._tag !== "End") return {};
-						yield* endRun(locked.id, decided.state, decided.followUp.userMessage, writtenAt);
-						return locked.executionId ? { executionToTell: locked.executionId } : {};
+						const executionToTell = yield* stopTurn(
+							locked,
+							stateOf(locked),
+							TurnEvent.Interrupt({ request }),
+						);
+						return executionToTell ? { executionToTell } : {};
 					}),
 				),
 			),
@@ -1635,7 +1644,7 @@ export const make = Effect.gen(function* () {
 				"cancelTurns",
 				transaction(
 					Effect.gen(function* () {
-						const deletedBotId = work.kind === "removal" ? work.deletedBotId : undefined;
+						const deletedBotId = work.kind === "stopRuns" ? work.deletedBotId : undefined;
 						const under = turnsToCancel(work);
 						const lock = (states: SQL | undefined, skipLocked = false) =>
 							query((db) =>
@@ -1652,7 +1661,7 @@ export const make = Effect.gen(function* () {
 						);
 						const running = and(eq(turn.status, "running"), isNull(turn.endRequested));
 						// Settlement can return to a busy turn. An explicit stop must reach
-						// every turn before the deletion or departure commits.
+						// every affected turn before it commits.
 						const turns =
 							work.kind === "settlement"
 								? [...(yield* lock(waiting)), ...(yield* lock(running, true))]
@@ -1660,7 +1669,9 @@ export const make = Effect.gen(function* () {
 						const executionsToTell: string[] = [];
 						for (const row of turns) {
 							const event =
-								work.kind === "chatDeletion" || row.botId === deletedBotId
+								work.kind === "CanInterrupt" ||
+								work.kind === "chatDeletion" ||
+								row.botId === deletedBotId
 									? TurnEvent.Interrupt({ request: "interrupted" })
 									: TurnEvent.AutomationEnded();
 							const execution = yield* stopTurn(row, stateOf(row), event);
@@ -1679,11 +1690,16 @@ export const layerNoDeps = processLayer(Layer.effect(Service, make));
 export const layer = layerNoDeps.pipe(Layer.provide([ToolCallStore.layer, ChatFileStore.layer]));
 
 /** A member's question in a run chat is separate from the run. */
-function turnsToCancel(work: Cancellation) {
+function turnsToCancel<P, T>(work: Cancellation<P, T>) {
+	if (work.kind === "CanInterrupt") {
+		return work.helpersOf
+			? and(eq(turn.reason, "collaboration"), eq(turn.triggerMessageId, work.helpersOf))
+			: eq(turn.id, work.turn.value);
+	}
 	if (work.kind === "chatDeletion") return eq(turn.chatId, work.chatId);
 	const chatIds = work.kind === "settlement" ? [work.runChatId] : work.runChatIds;
 	return or(
-		work.kind === "removal" && work.deletedBotId ? eq(turn.botId, work.deletedBotId) : undefined,
+		work.kind === "stopRuns" && work.deletedBotId ? eq(turn.botId, work.deletedBotId) : undefined,
 		and(inArray(turn.chatId, [...chatIds]), eq(turn.askedByAutomation, true)),
 	);
 }

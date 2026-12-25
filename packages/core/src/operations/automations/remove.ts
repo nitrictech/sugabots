@@ -1,7 +1,7 @@
 import { automationsContracts } from "@sugabots/contracts/operations/automations";
 import { Effect } from "effect";
 import { ProjectAutomations } from "../../chats/automations/project-automations.ts";
-import { proveCanManageProject } from "../../proofs/project-permissions.ts";
+import { proveCanManageAutomations } from "../../proofs/project-permissions.ts";
 import { named } from "../../proofs/proof.ts";
 import { proveReachesProjectAutomation } from "../../proofs/reaches-project-automation.ts";
 import { defineOperation } from "../operation.ts";
@@ -21,7 +21,7 @@ export const remove = defineOperation(
 							project,
 							automation,
 						);
-						const canManage = yield* proveCanManageProject(reach);
+						const canManage = yield* proveCanManageAutomations(reach, "settings");
 						return yield* automations.remove(lock, canManage, target);
 					}),
 				),

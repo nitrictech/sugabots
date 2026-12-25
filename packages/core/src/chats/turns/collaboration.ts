@@ -5,6 +5,7 @@ import {
 	desc,
 	eq,
 	inArray,
+	not,
 	notInArray,
 	or,
 	type SQL,
@@ -22,6 +23,7 @@ import {
 	type TurnReason,
 	turn,
 } from "../../database/schema.ts";
+import { botRemovalStarted } from "../../proofs/facts.ts";
 import { lane, laneRequest } from "../../workflows/sql.ts";
 import { heldInLane, TURN_WORKFLOW } from "./requests.ts";
 
@@ -249,6 +251,17 @@ export const helpersWithoutReply = Effect.fn("Collaboration.helpersWithoutReply"
 		.orderBy(asc(bot.name), asc(bot.id));
 });
 
+/** A member stopped this collaboration. No further helpers or hand-back can start. */
+export const interruptedCollaboration = (askingMessageId: string) =>
+	and(
+		eq(turn.triggerMessageId, askingMessageId),
+		eq(turn.reason, "collaboration"),
+		eq(turn.askedByAutomation, false),
+		eq(turn.endRequested, "interrupted"),
+		// Removing one bot interrupts just its own turn, leaving its peers to answer.
+		not(botRemovalStarted(turn.botId)),
+	);
+
 /**
  * Whether the bot `asking.botId` is owed its hand-back on its message
  * `asking.messageId` in the chat `asking.chatId`: some helper took a turn on
@@ -283,6 +296,7 @@ export const handBackOwed = Effect.fn("Collaboration.handBackOwed")(function* (
 	const [row] = yield* db.execute<{ owed: boolean }>(
 		sql`select (
 			exists (select 1 from ${turn} where ${helperTurns})
+			and not exists (select 1 from ${turn} where ${interruptedCollaboration(asking.messageId)})
 			and not exists (
 				select 1 from ${turn}
 				where ${helperTurns} and ${inArray(turn.status, [...ACTIVE_TURN_STATUSES])}

@@ -95,20 +95,20 @@ without waiting for it to finish. If the bot was waiting for you to approve a
 tool call, your message withdraws that request, and the bot carries on with
 what you said.
 
-A message from anyone else doesn't join the reply. It waits for the reply to
-finish, then gets an answer of its own.
+A message from another member starts a separate request. The bot answers
+using that member's permissions.
 
 ## Interrupting a reply
 
-While a bot is working and the message box is empty, choose **Interrupt reply**.
-The current step ends, any pending approval is withdrawn, and the reply keeps
-what the bot wrote so far. A bot
-that was interrupted doesn't pick up again with what any bots it asked for
-help said.
+With the message box empty, choose **Interrupt reply**. If several requests
+are active, choose which reply to interrupt. The bot and its helpers stop,
+pending approvals for that work are withdrawn, and you keep what the bot
+wrote so far.
 
-You can interrupt a reply if you asked for it, or if you can manage the
-project the chat is in. For an automation's run, those who can approve the
-run's tool calls can interrupt it too.
+Project Managers and Contributors can interrupt each other's replies.
+Only the member who asked can steer the reply or approve its ordinary tool
+calls. In a direct chat, only you can interrupt the bot. To stop an automation
+run, choose **Stop run** in its feed or run chat.
 
 ## Working on a computer
 

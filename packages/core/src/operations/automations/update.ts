@@ -3,7 +3,7 @@ import { automationsContracts } from "@sugabots/contracts/operations/automations
 import { Effect } from "effect";
 import { ProjectAutomations } from "../../chats/automations/project-automations.ts";
 import { proveCanRestrictBotsProject } from "../../proofs/can-restrict-bot.ts";
-import { proveCanManageProject } from "../../proofs/project-permissions.ts";
+import { proveCanManageAutomations } from "../../proofs/project-permissions.ts";
 import { named } from "../../proofs/proof.ts";
 import {
 	hideProjectLockFailure,
@@ -28,7 +28,7 @@ export const update = defineOperation(
 							project,
 							automation,
 						);
-						const canManage = yield* proveCanManageProject(reach);
+						const canManage = yield* proveCanManageAutomations(reach, "settings");
 						const member = yield* proveSignedInUser(lock.principal);
 						return yield* automations.update(canManage, automation, target, member, changes);
 					}).pipe(

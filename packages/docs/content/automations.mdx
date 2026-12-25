@@ -11,10 +11,10 @@ Automations in Public and Private projects stay in that project. The bot and
 any bots it asks for help can use only the project's work and the tools each
 bot has permission to use there.
 
-Project Managers create and change project automations and switch them on or off.
-Members can read their project's runs. Owners, Admins and Members in the
-project can choose **Start a run**. Approval depends on access to the run
-and permission for the requested action.
+Project Managers and Contributors can create, edit, pause, resume and delete
+automations. They can also start or stop a single run. Existing Viewers can
+read runs. Approving an action requires access to the run and permission
+to perform that action.
 
 You manage automations in your direct work with a bot. Only you can read
 those runs. The workspace Owner and Admins can pause another member's
@@ -69,7 +69,10 @@ After two failed runs in a row, the automation pauses. You can still choose
 that run succeeds or fails. If you can edit the automation, choose **Resume**
 to turn them back on.
 
-Stopping a single run leaves future runs scheduled.
+To stop one queued or active run, choose **Stop run** in the automation feed
+or the run's chat. This stops the bot and its helpers and withdraws pending
+approvals for that run. Future runs stay scheduled. Actions already sent
+can't be undone.
 
 ## Delete an automation
 
@@ -150,9 +153,9 @@ runs twice at the same time.
 
 ## Ask the bot
 
-Whoever manages a project's automations can also ask a bot in one of its
-chats: "check in with me every morning at 9" or "move the inbox sweep to 10".
-In its own chats, the bot manages its own automations. In a project chat,
+If you can edit automations, you can ask a bot to set up or change a routine
+in chat. Try "check in with me every morning at 9" or "move the inbox sweep
+to 10". The bot asks for your approval before making the change. In a project chat,
 new automations use the project default. Follow the link in the bot's reply
 to choose a specific bot. Changes made in chat keep your choice.
 Check the time zone on the approval before allowing a routine change.

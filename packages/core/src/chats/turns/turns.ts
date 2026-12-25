@@ -5,11 +5,9 @@
  * it calls and the approvals members give them. The turn's durable workflow,
  * which runs it step by step, is the bot loop's, in `@sugabots/bot-loop`.
  *
- * Two services for the rest of the system. `Service` acts for no one:
- * asking for a turn, stopping the turns under an automation run, and recording a
- * system bot's work as a turn. `Controls` is for members, and demands proof
- * of what they may do: deciding a turn's tool approvals, steering a turn and
- * interrupting one.
+ * `Service` asks for turns, stops affected work and records a system bot's
+ * work as a turn. `Controls` lets members decide tool approvals and steer a
+ * turn. Member actions, including interrupts, require a proof.
  *
  * For the bot loop: what it records of a turn (`Records`, which
  * `RunningTurn` is built from), what its workflow does with no principal
@@ -43,7 +41,7 @@ import {
 import { Ids } from "../../ids/ids.ts";
 import type { CanDecide } from "../../proofs/can-decide.ts";
 import type { SignedInUser } from "../../proofs/signed-in-user.ts";
-import type { CanInterrupt, CanSteer } from "../../proofs/turn-control.ts";
+import type { CanSteer } from "../../proofs/turn-control.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { holdsRequest, Lanes, laneBusy, waitingSince } from "../../workflows/lanes.ts";
 import { makeControls } from "./controls.ts";
@@ -62,8 +60,8 @@ export interface Interface {
 	 * `TurnRequests.admission`).
 	 */
 	readonly ask: (request: TurnRequest) => Effect.Effect<void>;
-	/** Stop turns in a deleted chat, of a deleted bot or working on a run that is ending. */
-	readonly stopTurns: (work: TurnStore.Cancellation) => Effect.Effect<void>;
+	/** Stop a member's selected reply and its helpers, a run, or work affected by deletion. */
+	readonly stopTurns: <P, T>(work: TurnStore.Cancellation<P, T>) => Effect.Effect<void>;
 	/**
 	 * Records `work` as a system bot's turn: opens the turn, runs `work` with
 	 * its id, and completes it with the prompt size `work` measured, or fails
@@ -137,6 +135,7 @@ export const make = Effect.gen(function* () {
 						const wake = Effect.forEach(stillWaiting, (id) => signals.cancel(id), {
 							discard: true,
 						});
+						if (work.kind === "CanInterrupt") return yield* wake;
 						if (work.kind === "chatDeletion") {
 							// Deletion erases the turns the cancel sweep would retry.
 							// Commit their signals with the deletion.
@@ -294,12 +293,6 @@ export interface ControlsInterface {
 	 * has ended, or is ending, so the message needs a turn of its own.
 	 */
 	readonly steer: <P, T>(canSteer: CanSteer<P, T>, steer: TurnSteer) => Effect.Effect<boolean>;
-	/**
-	 * Interrupts the turn `canInterrupt` is about, once its row is locked: ends
-	 * the step under way, withdraws any approval it waits for, and ends the
-	 * turn. A turn that has ended already is left as it is.
-	 */
-	readonly interrupt: <P, T>(canInterrupt: CanInterrupt<P, T>) => Effect.Effect<void>;
 }
 
 export class Controls extends Context.Service<Controls, ControlsInterface>()(

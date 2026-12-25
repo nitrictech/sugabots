@@ -1,3 +1,4 @@
+import type { Run } from "@sugabots/contracts";
 import { HttpResponse, http } from "msw";
 import { expect } from "storybook/test";
 import preview from "#storybook/preview";
@@ -90,6 +91,61 @@ const report = {
 		automationName: "Weekly outreach",
 	},
 };
+
+/** A member can stop a run before a bot has started replying. */
+export const QueuedRun = meta.story({
+	beforeEach({ msw }) {
+		const { runId, chatId, automationId, automationName } = report.automationResultOf;
+		const details = storyProjectChatDetails(revenue, storyBots);
+		const at = report.createdAt;
+		let run: Run = {
+			id: runId,
+			chatId,
+			automationId,
+			automationName,
+			workspaceId: revenue.workspaceId,
+			botId: accountManager.id,
+			rootChatId: feedId,
+			instructions: "Summarize this week's replies and flag pricing questions.",
+			trigger: { kind: "routine", scheduledAt: at, acceptedAt: at },
+			state: "queued",
+			posted: false,
+			acceptedAt: at,
+			error: null,
+			startedAt: null,
+			finishedAt: null,
+			resolvedAt: null,
+		};
+		msw.use(
+			http.get(`${import.meta.env.VITE_API_URL}/chats/${chatId}`, () =>
+				HttpResponse.json({
+					...details,
+					chat: {
+						...details.chat,
+						id: chatId,
+						rootChatId: feedId,
+						kind: "run",
+						title: automationName,
+					},
+					automationRun: run,
+				}),
+			),
+			http.post(`${import.meta.env.VITE_API_URL}/projects/${revenue.id}/runs/${runId}/stop`, () => {
+				run = { ...run, state: "cancelled", finishedAt: at };
+				return new HttpResponse(null, { status: 202 });
+			}),
+			...appHandlers(),
+		);
+	},
+	render: () => (
+		<StoryApp
+			path={`/${storyWorkspace.slug}/projects/${revenue.slug}/${report.automationResultOf.chatId}`}
+		/>
+	),
+	play: async ({ canvas }) => {
+		await expect(await canvas.findByRole("button", { name: "Stop run" })).toBeEnabled();
+	},
+});
 
 function feedHandlers(bots = [...storyBots]) {
 	// Both stories open the same feed, which remembers unsent replies across visits.
