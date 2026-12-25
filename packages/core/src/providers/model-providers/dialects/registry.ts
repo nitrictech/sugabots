@@ -114,7 +114,9 @@ export function registryFrom(source: RegistrySource, version: string): ModelRegi
 
 	return {
 		version,
-		cost: (modelId, provider) => ownEntry(modelId, provider)?.cost,
+		// Gemini lists its models as `models/gemini-2.5-flash`; models.dev keys them bare.
+		cost: (modelId, provider) =>
+			(ownEntry(modelId, provider) ?? ownEntry(bare(modelId), provider))?.cost,
 		complete(model, provider) {
 			const known = lookup(model.modelId, provider);
 			if (!known) return model;
