@@ -1,7 +1,7 @@
 import type { BotParticipant, MemberParticipant } from "@sugabots/contracts";
 import { cn } from "cn";
 import { listNames } from "@/lib/name-list.ts";
-import { Spinner } from "@/ui/primitives/spinner.tsx";
+import { TypingDots } from "@/ui/primitives/typing-dots.tsx";
 import { Text } from "@/ui/primitives/typography.tsx";
 
 /** Somebody the indicator shows: a bot at work on its reply, or a member writing in the composer. */
@@ -15,8 +15,8 @@ export function anyoneTyping<T extends Typer>(
 }
 
 /**
- * Who is typing, as one quiet line of a spinner and their names. What a bot
- * is doing meanwhile is the tool line above.
+ * Who is typing, as one quiet line of three moving dots and their names. What
+ * a bot is doing meanwhile is the tool line above.
  */
 export function TypingIndicator({
 	typers,
@@ -38,7 +38,7 @@ export function TypingIndicator({
 				tone="muted"
 				className="flex min-w-0 items-center gap-2"
 			>
-				<Spinner aria-hidden className="size-3" />
+				<TypingDots />
 				<span aria-hidden className="truncate" title={label}>
 					{label}
 				</span>

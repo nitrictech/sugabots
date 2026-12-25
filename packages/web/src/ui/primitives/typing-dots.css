@@ -1,8 +1,3 @@
-/*
- * How `TypingDots` draws its dots. Under reduced motion, one rule stills them and a reply growing in
- * (`.reply-grow`, in `screens/message-markdown.css`) alike, so it comes here, after both.
- */
-
 /* A bot typing: three dots that rise in turn. */
 .typing-dots {
 	display: inline-flex;
@@ -50,13 +45,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.typing-dots i,
-	.reply-grow,
-	.reply-grow > * {
+	.typing-dots i {
 		animation: none;
-	}
-
-	.reply-grow > * {
-		mask-image: none;
 	}
 }

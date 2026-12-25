@@ -214,9 +214,6 @@
 	"packages/web/src/ui/patterns/settings-page.tsx": {
 		"import SegmentedControl from @/ui/primitives/segmented-control.tsx": 1
 	},
-	"packages/web/src/ui/primitives/fold-section.tsx": {
-		"import SectionLabel from @/ui/primitives/section-label.tsx": 1
-	},
 	"packages/web/src/ui/primitives/toast.test.tsx": {
 		"import ToastProvider from @/ui/primitives/toast.tsx": 1,
 		"import useToastActions from @/ui/primitives/toast.tsx": 1
