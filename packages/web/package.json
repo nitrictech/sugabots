@@ -20,7 +20,7 @@
 		"@atlaskit/pragmatic-drag-and-drop": "4.0.2",
 		"@atlaskit/pragmatic-drag-and-drop-auto-scroll": "3.2.3",
 		"@base-ui/react": "^1.10.0",
-		"@fontsource-variable/jetbrains-mono": "^5.3.1",
+		"@fontsource-variable/jetbrains-mono": "^6.0.0",
 		"@fontsource-variable/rubik": "^5.3.1",
 		"@handlewithcare/prosemirror-suggest-changes": "0.1.8",
 		"@hocuspocus/provider": "^4.11.0",
