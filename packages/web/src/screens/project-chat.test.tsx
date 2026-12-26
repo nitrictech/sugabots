@@ -161,7 +161,8 @@ function servePrivateBots() {
 	client.api.bots.list.mockReturnValue(Effect.succeed([linear]));
 	client.api.projects.listBots.mockReturnValue(
 		Effect.succeed([
-			{ ...lead, visibility: "private" },
+			// The API leaves out a chosen model the member may not see.
+			{ ...lead, visibility: "private", model: undefined },
 			{ ...other, visibility: "private", model: null },
 		]),
 	);

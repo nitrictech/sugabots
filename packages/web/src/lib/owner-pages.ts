@@ -109,7 +109,8 @@ export type ModelProblem = "notChosen" | "unavailable" | "directChatsOnly";
 
 /**
  * Why the bot can't answer the member in the owner's chats. Until the
- * member's models load, only a missing selection can be reported.
+ * member's models load, or while the bot's model is hidden from the member,
+ * only a missing selection can be reported.
  */
 export function modelProblem(
 	owner: ResourceOwner,
@@ -117,7 +118,7 @@ export function modelProblem(
 	enabledModels: readonly EnabledModel[] | undefined,
 ): ModelProblem | undefined {
 	if (bot.model === null) return "notChosen";
-	if (!enabledModels) return undefined;
+	if (!enabledModels || bot.model === undefined) return undefined;
 	const chosen = enabledModels.find((model) => model.modelId === bot.model);
 	if (!chosen) return "unavailable";
 	return modelWorksIn(owner, chosen) ? undefined : "directChatsOnly";
