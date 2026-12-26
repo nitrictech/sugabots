@@ -39,6 +39,7 @@ import {
 } from "@/ui/primitives/dropdown-menu.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { SectionLabel } from "@/ui/primitives/section-label.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
 import { AttachmentTray, LeftOutNote } from "./ComposerAttachments.tsx";
 import { MentionEditor, type MentionEditorHandle } from "./MentionEditor.tsx";
 import { MentionChip, type MentionTarget, mentionTargetKey } from "./mentions.tsx";
@@ -138,8 +139,8 @@ function textWidthIn(box: HTMLElement, text: string): number {
  * grows with its text and sends on Enter (Shift+Enter for a new line), with
  * + at its start and Send at its end. The + attaches files, as dropping or
  * pasting them does, or starts a mention; files sit above the text as they
- * upload. Send waits for uploads in progress, and for `sending` or `held` to
- * clear. Typing `@`, or choosing a mention
+ * upload. Send waits for uploads in progress, and for `sending`, `loading` or
+ * `held` to clear. Typing `@`, or choosing a mention
  * from the +, offers everyone in `mentionable` whose name or handle matches
  * what follows it; choosing one writes their handle into the draft, where it
  * shows as a chip of their face and name. Typing `:` and two letters of a
@@ -172,6 +173,7 @@ export function ChatComposer({
 	attachments,
 	notice,
 	held,
+	loading,
 	interrupt,
 }: {
 	/** Names the box for assistive technology, and is its placeholder unless `placeholder` says otherwise. */
@@ -216,11 +218,13 @@ export function ChatComposer({
 	/** A strip over everything else in the box, of what the member should know before sending, such as a connector bots can't use. */
 	notice?: ReactNode;
 	/**
-	 * What holds the message back, as a bot it must go to having no model. It
-	 * shows by Send in the model's place, on a phone too, and Send is off while
-	 * there is one.
+	 * What holds the message back until somebody acts, as a bot it must go to
+	 * having no model. It has a row of its own under the draft, which it
+	 * describes, and is announced as it changes. Send is off while there is one.
 	 */
 	held?: ReactNode;
+	/** What Send waits for, such as models still loading. Shown in the model's place, on a phone too. */
+	loading?: string;
 	/**
 	 * Stops the replies being written that the member may stop. While there is
 	 * nothing to send, its button stands in Send's place.
@@ -228,11 +232,15 @@ export function ChatComposer({
 	interrupt?: { label: string; pending: boolean; onInterrupt: () => void };
 }) {
 	const attachedFiles = attachments.items;
-	const canSubmit = !held && !sending && canSend(value, attachedFiles);
+	const canSubmit = !held && !loading && !sending && canSend(value, attachedFiles);
+	// Taking the reason away announces nothing, so say once that it no longer applies.
+	const [wasHeld, setWasHeld] = useState(false);
+	if (held && !wasHeld) setWasHeld(true);
 	// Only this page leaves the draft on success. Accepting another file or edit now would lose it.
 	const starting = newChat && sending;
 	const id = useId();
 	const menuId = `${id}-suggestions`;
+	const heldId = `${id}-held`;
 	const editor = useRef<MentionEditorHandle>(null);
 	const draftBox = useRef<HTMLDivElement>(null);
 	// The tall draft starts above its buttons unless only a single row fits.
@@ -356,7 +364,9 @@ export function ChatComposer({
 			ref={form}
 			onSubmit={(event) => {
 				event.preventDefault();
-				if (canSubmit) void onSubmit();
+				if (!canSubmit) return;
+				setWasHeld(false);
+				void onSubmit();
 			}}
 			className="relative flex w-full shrink-0 flex-col"
 		>
@@ -432,6 +442,8 @@ export function ChatComposer({
 						wrapped &&
 							"order-0 basis-full px-1.5 pt-1 pb-1.5 compact-chat:order-2 compact-chat:basis-0",
 						newChat && "min-h-20 px-2.5 pt-2 compact-chat:min-h-0",
+						held &&
+							"compact-held-chat:order-2 compact-held-chat:-my-1 compact-held-chat:min-h-0 compact-held-chat:basis-0 compact-held-chat:self-center",
 					)}
 				>
 					<MentionEditor
@@ -463,6 +475,7 @@ export function ChatComposer({
 						}}
 						aria-controls={menu ? menuId : undefined}
 						aria-activedescendant={menu ? `${menuId}-${selectedSuggestion}` : undefined}
+						aria-describedby={held ? heldId : undefined}
 					/>
 				</div>
 				<AttachButton
@@ -505,6 +518,14 @@ export function ChatComposer({
 					</button>
 				)}
 			</div>
+			{/* Always here, as a live region added along with its words may not be read out. */}
+			<div id={heldId} aria-live="polite" aria-atomic="true">
+				{held ? (
+					<HeldNote>{held}</HeldNote>
+				) : (
+					wasHeld && !loading && <span className="sr-only">You can send your message now.</span>
+				)}
+			</div>
 			<div className="flex items-start gap-3 px-1 pt-1.5 text-xs empty:hidden">
 				{projectAccess}
 				<div aria-live="polite" className="min-w-0 text-destructive empty:hidden">
@@ -513,10 +534,12 @@ export function ChatComposer({
 				{!error && status && (
 					<div className="min-w-0 wrap-anywhere text-muted-foreground">{status}</div>
 				)}
-				{held ? (
-					<HeldNote>{held}</HeldNote>
+				{loading ? (
+					<Text tone="muted" align="end" className="ml-auto">
+						{loading}
+					</Text>
 				) : (
-					<SendNote>{filesNote(attachedFiles) ?? model ?? "Enter to send"}</SendNote>
+					!held && <SendNote>{filesNote(attachedFiles) ?? model ?? "Enter to send"}</SendNote>
 				)}
 			</div>
 		</form>
@@ -535,10 +558,10 @@ function SendNote({ children }: { children: ReactNode }) {
 	);
 }
 
-/** By Send, in the model's place: why it is off. A phone shows it too, since nothing else says. */
+/** Under the draft, the whole width: why Send is off. */
 function HeldNote({ children }: { children: ReactNode }) {
 	return (
-		<div className="ml-auto flex min-w-0 flex-col items-end gap-1 text-right text-muted-foreground text-xs">
+		<div className="flex flex-col items-start px-1 pt-1.5 text-muted-foreground text-xs">
 			{children}
 		</div>
 	);

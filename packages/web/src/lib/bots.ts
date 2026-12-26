@@ -229,7 +229,11 @@ export async function refreshAfterBotChange(
 	workspaceId: string | undefined,
 ): Promise<void> {
 	if (queries.isMutating({ mutationKey: botUpdateKey(workspaceId) }) > 0) return;
-	await invalidateBotLists(queries, workspaceId);
+	await Promise.all([
+		invalidateBotLists(queries, workspaceId),
+		// The bot may have moved to a model turned on since the models were read.
+		queries.invalidateQueries({ queryKey: ["models", workspaceId] }),
+	]);
 }
 
 function invalidateBotLists(queries: QueryClient, workspaceId: string | undefined) {

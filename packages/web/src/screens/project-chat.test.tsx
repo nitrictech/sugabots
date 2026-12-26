@@ -18,6 +18,7 @@ import {
 	bots,
 	controlledEventStream,
 	linear,
+	MODELS,
 	mount,
 	onWideScreen,
 	open,
@@ -138,12 +139,30 @@ function serveLeadWithoutModel() {
 	client.api.projects.listBots.mockReturnValue(Effect.succeed([noModel, other]));
 }
 
+/** Answers the models the member can use with `models` alone. */
+function serveModels(models: readonly { modelId: string; directChatsOnly?: true }[]) {
+	client.api.modelProviders.listEnabledModels.mockReturnValue(
+		Effect.succeed({
+			models: models.map((model) => ({
+				providerId: "0199a3a0-0000-7000-8000-0000000000c3",
+				providerName: "ChatGPT",
+				providerBuiltIn: "chatgpt",
+				displayName: null,
+				capabilities: ["tools"],
+				...model,
+			})),
+			defaultModel: null,
+		}),
+	);
+}
+
 function servePrivateBots() {
 	client.api.projects.list.mockReturnValue(Effect.succeed([{ ...project, visibility: "private" }]));
 	client.api.bots.list.mockReturnValue(Effect.succeed([linear]));
 	client.api.projects.listBots.mockReturnValue(
 		Effect.succeed([
-			{ ...lead, visibility: "private" },
+			// The API leaves out a chosen model the member may not see.
+			{ ...lead, visibility: "private", model: undefined },
 			{ ...other, visibility: "private", model: null },
 		]),
 	);
@@ -872,6 +891,65 @@ describe("a project's new chat", () => {
 		writeDraft(composer, `@${other.handle} check the prices`);
 		await waitFor(() => expect(screen.queryByText(/has no model yet/)).toBeNull());
 		expect(start.disabled).toBe(false);
+	});
+
+	it.each([
+		{ role: "owner" as const, wayForward: "Enable a model for projects." },
+		{
+			role: "editor" as const,
+			wayForward: "Ask a workspace Admin to enable a model for projects.",
+		},
+	])(
+		"offers no other model to choose when the $role's only work in direct chats",
+		async ({ role, wayForward }) => {
+			apiAnswers({ role });
+			serveModels([{ modelId: lead.model as string, directChatsOnly: true }]);
+			mount(path);
+
+			await screen.findByRole("textbox", {
+				description: `${lead.name}'s model only works in direct chats. ${wayForward}`,
+			});
+			expect(screen.queryByRole("link", { name: /Choose/ })).toBeNull();
+			expect(
+				screen.queryByRole("link", { name: "Enable a model for projects" })?.getAttribute("href"),
+			).toBe(role === "owner" ? `${path}?settings=providers` : undefined);
+		},
+	);
+
+	it("names several bots that can't reply once, with a link or whom to ask for each", async () => {
+		const readOnly = { ...linear.permissions, update: false };
+		const [first, second] = [lead, other].map((bot) => ({ ...bot, model: "retired-model" }));
+		const third = { ...linear, permissions: readOnly, model: null };
+		const fourth = {
+			...third,
+			id: "0199a3a0-0000-7000-8000-0000000000b9",
+			name: "Pricing Analyst",
+			handle: "pricing-analyst",
+			model: "subscription-model",
+		};
+		client.api.projects.listBots.mockReturnValue(Effect.succeed([first, second, third, fourth]));
+		serveModels([
+			{ modelId: MODELS[0] as string },
+			{ modelId: "subscription-model", directChatsOnly: true },
+		]);
+		mount(path);
+		writeDraft(
+			await screen.findByLabelText(`Message ${project.name}`),
+			[lead, other, third, fourth].map((bot) => `@${bot.handle}`).join(" "),
+		);
+
+		await screen.findByRole("textbox", {
+			description: [
+				`Choose models that work in projects for ${lead.name} and ${other.name}.`,
+				`${third.name} and ${fourth.name} need models that work in projects.`,
+				"Ask a Bot Manager to choose one for each.",
+			].join(" "),
+		});
+		for (const bot of [lead, other]) {
+			const link = screen.getByRole("link", { name: `Choose a model for ${bot.name}` });
+			expect(link.getAttribute("href")).toBe(`/suga/bots/${bot.handle}/settings`);
+		}
+		expect(screen.getByRole("button", { name: "Start chat" }).hasAttribute("disabled")).toBe(true);
 	});
 
 	it("starts a chat for a member the first message names, though the lead has no model", async () => {

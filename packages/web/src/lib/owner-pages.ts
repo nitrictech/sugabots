@@ -87,15 +87,47 @@ export function problemsLabel(problems: OwnerProblems): string | undefined {
 function settingsProblem(
 	owner: ResourceOwner,
 	lead: Bot | undefined,
-	enabledModels: readonly { modelId: string; directChatsOnly?: boolean }[] | undefined,
+	enabledModels: readonly EnabledModel[] | undefined,
 ): string | undefined {
 	if (!lead) return undefined;
-	if (lead.model === null)
-		return "bot" in owner ? "No model chosen" : `${lead.name} has no model chosen`;
-	if (!enabledModels) return undefined;
-	const chosen = enabledModels.find((model) => model.modelId === lead.model);
-	if (!chosen) return "This model is unavailable to you";
-	if (chosen.directChatsOnly && !("bot" in owner))
-		return "Projects need a workspace key or a model that works without one";
-	return undefined;
+	switch (modelProblem(owner, lead, enabledModels)) {
+		case "notChosen":
+			return "bot" in owner ? "No model chosen" : `${lead.name} has no model chosen`;
+		case "unavailable":
+			return "This model is unavailable to you";
+		case "directChatsOnly":
+			return "Projects need a workspace key or a model that works without one";
+		case undefined:
+			return undefined;
+	}
+}
+
+type EnabledModel = { modelId: string; directChatsOnly?: boolean };
+
+/** Why a bot can't answer the member: none chosen, one they can't use, or one that doesn't work in projects. */
+export type ModelProblem = "notChosen" | "unavailable" | "directChatsOnly";
+
+/**
+ * Why the bot can't answer the member in the owner's chats. Until the
+ * member's models load, or while the bot's model is hidden from the member,
+ * only a missing selection can be reported.
+ */
+export function modelProblem(
+	owner: ResourceOwner,
+	bot: Bot,
+	enabledModels: readonly EnabledModel[] | undefined,
+): ModelProblem | undefined {
+	if (bot.model === null) return "notChosen";
+	if (!enabledModels || bot.model === undefined) return undefined;
+	const chosen = enabledModels.find((model) => model.modelId === bot.model);
+	if (!chosen) return "unavailable";
+	return modelWorksIn(owner, chosen) ? undefined : "directChatsOnly";
+}
+
+/** Whether a model the member can use works in the owner's chats, as some only do in direct chats. */
+export function modelWorksIn(
+	owner: ResourceOwner,
+	model: Pick<EnabledModel, "directChatsOnly">,
+): boolean {
+	return "bot" in owner || !model.directChatsOnly;
 }

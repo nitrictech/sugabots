@@ -4,6 +4,7 @@ import { useInterruptTurns } from "@/lib/chat-query.ts";
 import type { ChatLocation } from "@/lib/chats.ts";
 import type { ComposerAttachments } from "@/lib/composer-attachments.ts";
 import { listNames } from "@/lib/name-list.ts";
+import { Surface } from "@/ui/primitives/surface.tsx";
 import { ChatComposer } from "./ChatComposer.tsx";
 import { ConnectorsNotice } from "./ConnectorsNotice.tsx";
 import {
@@ -24,9 +25,8 @@ const RESOLVE_FAILURE_MESSAGE = "This chat wasn't marked resolved or reopened. T
 /**
  * The foot of a chat: the composer, saying whom the message goes to, and
  * under it who is typing, or else which bots will reply when that is not
- * the default bot. While a bot that
- * must reply to the draft has no model, the server would refuse it, so the
- * composer says so in place of the reply hint and holds Send.
+ * the default bot. If a required bot has no available model, the composer
+ * explains why it can't reply and holds Send.
  */
 export function ChatFooter({
 	chatLocation,
@@ -77,54 +77,60 @@ export function ChatFooter({
 		chosen: recipients.answering,
 		replyingTo,
 	});
-	const { held, model, hint } = composerReplies(audience.floor, chatBots);
+	const { held, loading, model, hint } = composerReplies(audience.floor, chatBots);
 	// Once the chat is underway, the default reply needs no hint.
 	const defaultReply = audience.floor.kind === "lead" && audience.mentions.length === 0;
 	const interrupt = useInterruptTurns(details);
 	return (
 		<div className="mx-auto w-full max-w-3xl shrink-0 px-4 max-md:mb-chat md:px-5 md:pb-4">
-			<ChatComposer
-				label={composerLabel({ audience, chatKind: details.chat.kind, chatName })}
-				model={model}
-				projectAccess={
-					"bot" in chatLocation &&
-					details.chat.kind === "project_chat" &&
-					details.chat.projectId === chatLocation.bot.defaultProjectId && (
-						<ProjectAccessButton bot={chatLocation.bot} />
-					)
-				}
-				value={draft}
-				onValueChange={onDraftChange}
-				onSubmit={sending.submit}
-				onDiscard={sending.discard}
-				submitLabel="Send message"
-				sending={sending.pending}
-				// A line high, as the model beside it is, so nothing moves as somebody starts or stops typing.
-				status={
-					audience.floor.kind !== "unavailable" && anyoneTyping(typers) ? (
-						<TypingIndicator typers={typers} className="h-4 px-0" />
-					) : (
-						!defaultReply && hint
-					)
-				}
-				held={held}
-				error={
-					sending.error ?? interrupt.error ?? (resolveFailed ? RESOLVE_FAILURE_MESSAGE : undefined)
-				}
-				interrupt={interrupt.action}
-				mentionable={suggestions}
-				replyingTo={
-					replyingTo && { message: replyingTo, onCancel: () => onReplyingToChange(undefined) }
-				}
-				addressed={{
-					// Those the draft names too, so the row shows everyone the message goes to.
-					bots: [...recipients.addressed, ...recipients.named],
-					onRemove: recipients.remove,
-					onClearInherited: recipients.clearAddressed,
-				}}
-				attachments={attachments}
-				notice={<ConnectorsNotice owner={chatLocation} />}
-			/>
+			{/* A phone's messages scroll on under the composer, so it needs a background for its words to be read over them. */}
+			<Surface radius="3xl">
+				<ChatComposer
+					label={composerLabel({ audience, chatKind: details.chat.kind, chatName })}
+					model={model}
+					projectAccess={
+						"bot" in chatLocation &&
+						details.chat.kind === "project_chat" &&
+						details.chat.projectId === chatLocation.bot.defaultProjectId && (
+							<ProjectAccessButton bot={chatLocation.bot} />
+						)
+					}
+					value={draft}
+					onValueChange={onDraftChange}
+					onSubmit={sending.submit}
+					onDiscard={sending.discard}
+					submitLabel="Send message"
+					sending={sending.pending}
+					// A line high, as the model beside it is, so nothing moves as somebody starts or stops typing.
+					status={
+						audience.floor.kind !== "unavailable" && anyoneTyping(typers) ? (
+							<TypingIndicator typers={typers} className="h-4 px-0" />
+						) : (
+							!defaultReply && hint
+						)
+					}
+					held={held}
+					loading={loading}
+					error={
+						sending.error ??
+						interrupt.error ??
+						(resolveFailed ? RESOLVE_FAILURE_MESSAGE : undefined)
+					}
+					interrupt={interrupt.action}
+					mentionable={suggestions}
+					replyingTo={
+						replyingTo && { message: replyingTo, onCancel: () => onReplyingToChange(undefined) }
+					}
+					addressed={{
+						// Those the draft names too, so the row shows everyone the message goes to.
+						bots: [...recipients.addressed, ...recipients.named],
+						onRemove: recipients.remove,
+						onClearInherited: recipients.clearAddressed,
+					}}
+					attachments={attachments}
+					notice={<ConnectorsNotice owner={chatLocation} />}
+				/>
+			</Surface>
 		</div>
 	);
 }

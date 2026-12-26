@@ -35,7 +35,8 @@ who answers depends on how you address the message.
   message is posted without a bot reply.
 - **Otherwise** the default bot answers if the project has one.
 
-If any bot required to reply has no model, Sugabots won't send the message.
+If any bot required to reply has no model, or its model is unavailable, Sugabots
+won't send the message and says who can fix it.
 A message addressed only to members can still be sent when it requires no bot
 to reply.
 
