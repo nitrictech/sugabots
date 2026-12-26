@@ -260,7 +260,7 @@
         "@atlaskit/pragmatic-drag-and-drop-auto-scroll": "3.2.3",
         "@base-ui/react": "^1.10.0",
         "@fontsource-variable/jetbrains-mono": "^6.0.0",
-        "@fontsource-variable/rubik": "^5.3.1",
+        "@fontsource-variable/rubik": "^6.0.0",
         "@handlewithcare/prosemirror-suggest-changes": "0.1.8",
         "@hocuspocus/provider": "^4.11.0",
         "@leeoniya/ufuzzy": "^1.0.19",
@@ -347,7 +347,7 @@
       "dependencies": {
         "@base-ui/react": "^1.10.0",
         "@fontsource-variable/jetbrains-mono": "^6.0.0",
-        "@fontsource-variable/rubik": "^5.3.1",
+        "@fontsource-variable/rubik": "^6.0.0",
         "@sugabots/avatars": "workspace:*",
         "@sugabots/contracts": "workspace:*",
         "@sugabots/docs": "workspace:*",
@@ -662,7 +662,7 @@
 
     "@fontsource-variable/jetbrains-mono": ["@fontsource-variable/jetbrains-mono@6.0.0", "", {}, "sha512-AT+eaG6UbSPcSRfaavnNI7qQMYWUW8lZEOM88VXM5LnTjCyIcLEkQvq8SK2/tvMpSUnBB3m40Ac6WoqhVR4eXg=="],
 
-    "@fontsource-variable/rubik": ["@fontsource-variable/rubik@5.3.1", "", {}, "sha512-PfzyMlMNqx6JblIFiSv8p3YqDWubKu3HlriB5fy9R+GxsOJw7hUkxoDXxvewPhPmHW6DhIEVLvP+tJyk+cvCIA=="],
+    "@fontsource-variable/rubik": ["@fontsource-variable/rubik@6.0.0", "", {}, "sha512-qw1Pky8ivv3Gj7Uf3XXAyboB9T10JE6oG7SmRKGv9ry1TJsEjzOqAf/ZX0t+rCp85Gqav1WvhhPtHtLXGSxwNA=="],
 
     "@fontsource/jetbrains-mono": ["@fontsource/jetbrains-mono@5.3.1", "", {}, "sha512-3OfoLKmS/+uhTMWUhJRlrzkw/1L0fFQ76nMa6KEa4XooF2vI1h8kFIf2G7LOt9GMiYnXWHBfFKwDjrpjqy/5bQ=="],
 
