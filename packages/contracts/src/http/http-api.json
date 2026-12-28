@@ -232,6 +232,22 @@
 				"ResourceHidden": 404
 			}
 		},
+		"automations.stopRun": {
+			"route": "POST /projects/:projectId/runs/:runId/stop",
+			"answers": [
+				202
+			],
+			"params": {
+				"projectId": "uuid",
+				"runId": "uuid"
+			},
+			"query": {},
+			"body": {},
+			"errors": {
+				"ActionForbidden": 403,
+				"ResourceHidden": 404
+			}
+		},
 		"automations.update": {
 			"route": "PATCH /projects/:projectId/automations/:automationId",
 			"answers": [

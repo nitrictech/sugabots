@@ -1,8 +1,10 @@
 import type { ChatMessageItem } from "@sugabots/contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { HttpResponse, http } from "msw";
 import { useState } from "react";
 import { expect } from "storybook/test";
 import preview from "#storybook/preview";
+import { CONTRIBUTOR_IN_PROJECT } from "@/projects.test-support.ts";
 import { growthDesk, revenue } from "@/shell/story-fixtures.test-support.ts";
 import { appHandlers } from "@/story-app.test-support.tsx";
 import { RunMessage } from "./AutomationRun.tsx";
@@ -23,7 +25,13 @@ const meta = preview.meta({
 	title: "Product/Automation Run",
 	component: RunMessage,
 	beforeEach({ msw }) {
-		msw.use(...appHandlers());
+		msw.use(
+			http.post(
+				`${import.meta.env.VITE_API_URL}/projects/${revenue.id}/runs/${endedEarly.id}/stop`,
+				() => new HttpResponse(null, { status: 202 }),
+			),
+			...appHandlers(),
+		);
 	},
 	decorators: [
 		function WithQueries(Story) {
@@ -36,6 +44,7 @@ const meta = preview.meta({
 		},
 	],
 	args: {
+		owner: { project: { ...revenue, permissions: CONTRIBUTOR_IN_PROJECT } },
 		item: endedEarly,
 		automation: { id: "0199a3a0-0000-7000-8000-000000000405", projectId: revenue.id },
 		chatId: "0199a3a0-0000-7000-8000-000000000401",
@@ -57,12 +66,14 @@ export const Running = meta.story({
 		});
 		await expect(canvas.getByText("Running")).toBeVisible();
 		await expect(run.scrollWidth).toBeLessThanOrEqual(run.clientWidth);
+		await expect(canvas.getByRole("button", { name: "Stop run" })).toBeEnabled();
 	},
 });
 
 /** EndedEarly records a run that ended without a result. */
 export const EndedEarly = meta.story({
 	play: async ({ canvas }) => {
+		await expect(canvas.queryByRole("button", { name: "Stop run" })).toBeNull();
 		await expect(
 			canvas.getByRole("article", { name: "Overnight outbound: Canceled" }),
 		).toHaveTextContent("The run ended early.");

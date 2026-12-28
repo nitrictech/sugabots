@@ -486,7 +486,7 @@ export const makeAutomationWrites = Effect.gen(function* () {
 			Effect.gen(function* () {
 				yield* lockTriggers(scope.automationId);
 				// Settlement locks the run before it updates the automation on a second failure.
-				yield* settlement.stopForRemoval(lock, { automationIds: [scope.automationId] });
+				yield* settlement.stop(lock, { automationIds: [scope.automationId] });
 				if (!(yield* store.remove(scope))) return yield* new AutomationNotFound();
 			}),
 

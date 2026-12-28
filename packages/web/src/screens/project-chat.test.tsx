@@ -1048,6 +1048,66 @@ describe("a project's automation feed, at its own address", () => {
 		expect(heading.getAttribute("href")).toBe(runPage);
 	});
 
+	it("lets a Contributor stop a run separately from members' requests in its chat", async () => {
+		const reply = { ...result, chatId: runChatId, status: "writing" as const };
+		const helper = { ...reply, id: crypto.randomUUID() };
+		const otherHelper = { ...reply, id: crypto.randomUUID(), author: otherParticipant };
+		const helpersOf = crypto.randomUUID();
+		const turnId = crypto.randomUUID();
+		const details = projectChatDetails({
+			chat: { id: runChatId, rootChatId: feedId, kind: "run" },
+			automationRun: { ...run, state: "running", finishedAt: null, posted: false },
+			membersReachingProject: [testMember({ id: sam.id, name: sam.name }), robin],
+			messages: [reply, helper, otherHelper],
+			permissions: {
+				approveToolCallsIn: [],
+				approveComputerRequests: false,
+				interruptTurns: [
+					{ replyId: crypto.randomUUID(), turnId: crypto.randomUUID(), partOfRun: true },
+					{ replyId: reply.id, turnId, askerId: sam.id },
+					{ replyId: helper.id, turnId: crypto.randomUUID(), askerId: robin.id, helpersOf },
+					{ replyId: otherHelper.id, turnId: crypto.randomUUID(), askerId: robin.id, helpersOf },
+				],
+			},
+		});
+		client.api.projects.list.mockReturnValue(
+			Effect.succeed([{ ...project, permissions: CONTRIBUTOR_IN_PROJECT }]),
+		);
+		client.api.chats.get.mockReturnValue(Effect.succeed(details));
+		client.api.chats.interruptTurn.mockReturnValue(Effect.void);
+		client.api.automations.stopRun.mockReturnValue(Effect.void);
+		mount(runPage);
+
+		open(await screen.findByRole("button", { name: "Interrupt a reply" }));
+		const menu = within(await screen.findByRole("menu"));
+		expect(menu.getAllByRole("menuitem")).toHaveLength(2);
+		menu.getByRole("menuitem", {
+			name: `Interrupt ${lead.name} and ${other.name} for ${robin.name}`,
+		});
+		fireEvent.click(menu.getByRole("menuitem", { name: `Interrupt ${lead.name} for ${sam.name}` }));
+		await waitFor(() =>
+			expect(client.api.chats.interruptTurn).toHaveBeenCalledExactlyOnceWith({
+				params: { chatId: runChatId, turnId },
+			}),
+		);
+
+		const composer = await screen.findByRole("textbox", {
+			name: `Message ${lead.name} about this run`,
+		});
+		writeDraft(composer, "Still drafting");
+		fireEvent.click(screen.getByRole("button", { name: "Stop run" }));
+		const dialog = within(await screen.findByRole("dialog", { name: "Stop this run?" }));
+		expect(client.api.automations.stopRun).not.toHaveBeenCalled();
+		fireEvent.click(dialog.getByRole("button", { name: "Stop run" }));
+		await waitFor(() =>
+			expect(client.api.automations.stopRun).toHaveBeenCalledExactlyOnceWith({
+				params: { projectId: project.id, runId: run.id },
+			}),
+		);
+		expect(client.api.chats.send).not.toHaveBeenCalled();
+		expect(composer.textContent).toContain("Still drafting");
+	});
+
 	it("shows why a run failed before its bot replied", async () => {
 		const error = "The run stopped before the bot could start.";
 		const storedTitle = `${run.automationName} - ${run.acceptedAt}`;

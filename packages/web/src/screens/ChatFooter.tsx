@@ -4,7 +4,10 @@ import { useInterruptTurns } from "@/lib/chat-query.ts";
 import type { ChatLocation } from "@/lib/chats.ts";
 import type { ComposerAttachments } from "@/lib/composer-attachments.ts";
 import { listNames } from "@/lib/name-list.ts";
-import { ChatComposer } from "./ChatComposer.tsx";
+import { resourcePermissions } from "@/lib/resource-owner.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
+import { StopRun } from "./AutomationRun.tsx";
+import { ChatComposer, ComposerStrip } from "./ChatComposer.tsx";
 import { ConnectorsNotice } from "./ConnectorsNotice.tsx";
 import {
 	type ChatBots,
@@ -80,7 +83,11 @@ export function ChatFooter({
 	const { held, model, hint } = composerReplies(audience.floor, chatBots);
 	// Once the chat is underway, the default reply needs no hint.
 	const defaultReply = audience.floor.kind === "lead" && audience.mentions.length === 0;
-	const interrupt = useInterruptTurns(details);
+	const run = details.automationRun;
+	const canStopRun =
+		(run?.state === "queued" || run?.state === "running") &&
+		resourcePermissions(chatLocation).runAutomations;
+	const interrupt = useInterruptTurns(details, canStopRun);
 	return (
 		<div className="mx-auto w-full max-w-3xl shrink-0 px-4 max-md:mb-chat md:px-5 md:pb-4">
 			<ChatComposer
@@ -123,7 +130,19 @@ export function ChatFooter({
 					onClearInherited: recipients.clearAddressed,
 				}}
 				attachments={attachments}
-				notice={<ConnectorsNotice owner={chatLocation} />}
+				notice={
+					<>
+						{canStopRun && (
+							<ComposerStrip className="justify-between">
+								<Text size="xs" tone="muted" className="min-w-0 truncate">
+									{run.automationName}
+								</Text>
+								<StopRun key={run.id} owner={chatLocation} runId={run.id} chatId={run.chatId} />
+							</ComposerStrip>
+						)}
+						<ConnectorsNotice owner={chatLocation} />
+					</>
+				}
 			/>
 		</div>
 	);

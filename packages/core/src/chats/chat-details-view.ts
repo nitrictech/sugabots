@@ -27,6 +27,7 @@ import {
 } from "../database/schema.ts";
 import { approvedBy, approverStandingWhere } from "../proofs/approvers.ts";
 import type { ReachesChat } from "../proofs/reaches-chat.ts";
+import { mayInterruptReplies } from "../proofs/turn-control.ts";
 import { processLayer, Tier } from "../tiers.ts";
 import { stateWithPendingPause } from "./automations/automation.ts";
 import { automationFailing, resultPosted, toRun } from "./automations/execution.ts";
@@ -315,9 +316,7 @@ const NO_APPROVALS: Readonly<ApprovalPermissions> = {
  * turns not yet ended, or still waiting on an approval, whose calls they
  * approve, and whether they decide its computer's requests, which those who
  * manage its project do. And the replies being written whose turns they may
- * interrupt, by the rule `CanInterrupt` checks: their own turns, every turn if
- * they manage the project, and a run's turns whose calls they approve. A bot,
- * a run and any other principal decide nothing and interrupt nothing.
+ * interrupt. Stopping another member's reply never grants approval rights.
  */
 const approvalPermissionsIn = <P, C>(reach: ReachesChat<P, C>, row: Chat) =>
 	Effect.gen(function* () {
@@ -346,10 +345,17 @@ const approvalPermissionsIn = <P, C>(reach: ReachesChat<P, C>, row: Chat) =>
 					),
 				),
 		);
-		const managesProject = standing.managedProjects.includes(reach.project.id);
+		const interruptAll = mayInterruptReplies(reach.as.place, reach.project);
 		const interruptible = yield* query((db) =>
 			db
-				.select({ replyId: message.id, turnId: turn.id })
+				.select({
+					replyId: message.id,
+					turnId: turn.id,
+					automation: turn.askedByAutomation,
+					askerId: turn.askerId,
+					reason: turn.reason,
+					triggerMessageId: turn.triggerMessageId,
+				})
 				.from(message)
 				.innerJoin(turn, eq(turn.id, message.turnId))
 				.where(
@@ -357,7 +363,7 @@ const approvalPermissionsIn = <P, C>(reach: ReachesChat<P, C>, row: Chat) =>
 						eq(message.chatId, row.id),
 						inArray(turn.status, [...ACTIVE_TURN_STATUSES]),
 						isNull(turn.endRequested),
-						managesProject
+						interruptAll
 							? undefined
 							: approvedBy(standing, { turnId: turn.id, computerRequest: sql<boolean>`false` }),
 					),
@@ -365,8 +371,17 @@ const approvalPermissionsIn = <P, C>(reach: ReachesChat<P, C>, row: Chat) =>
 		);
 		const permissions: ApprovalPermissions = {
 			approveToolCallsIn: replies.map((reply) => reply.id),
-			approveComputerRequests: managesProject,
-			interruptTurns: interruptible,
+			approveComputerRequests: standing.managedProjects.includes(reach.project.id),
+			interruptTurns: interruptible.map(
+				({ automation, askerId, reason, triggerMessageId, ...reply }) =>
+					automation
+						? { ...reply, partOfRun: true }
+						: {
+								...reply,
+								...(askerId && { askerId }),
+								...(reason === "collaboration" && { helpersOf: triggerMessageId }),
+							},
+			),
 		};
 		return permissions;
 	});

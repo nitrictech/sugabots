@@ -179,6 +179,7 @@ export const client = {
 			update: vi.fn(),
 			remove: vi.fn(),
 			run: vi.fn(),
+			stopRun: vi.fn(),
 			addTrigger: vi.fn(),
 			updateTrigger: vi.fn(),
 			removeTrigger: vi.fn(),

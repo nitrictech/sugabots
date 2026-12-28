@@ -17,14 +17,7 @@ import { releaseTurn, runningTurns, waitingTurns } from "@sugabots/core/chats/tu
 import { Turns } from "@sugabots/core/chats/turns/turns";
 import { EventBus } from "@sugabots/core/database/events/bus";
 import type { CommittedEvent } from "@sugabots/core/database/events/outbox";
-import {
-	automationRun,
-	bot,
-	membership,
-	message,
-	projectBot,
-	turn,
-} from "@sugabots/core/database/schema";
+import { automationRun, bot, message, projectBot, turn } from "@sugabots/core/database/schema";
 import {
 	closeDatabase,
 	onDatabase,
@@ -52,10 +45,9 @@ import {
 import type { StepPlace } from "./turn.workflow.ts";
 
 /**
- * Who a turn acts for, through the bot loop on Postgres: its asker's messages
- * steer it, anyone else's wait for a turn of their own, it reads the chat only
- * up to what it answers, and its asker, or whoever manages its project, may
- * interrupt it, mid-step, between steps or while it waits for approval.
+ * Only the asker's messages steer a turn. Other members get their own turns.
+ * Project members may interrupt a reply mid-step, between steps or while it
+ * waits for approval.
  */
 describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", async () => {
 	const delivered: CommittedEvent[] = [];
@@ -1197,16 +1189,23 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 			expect(await storedTurn(opened.turnId)).toMatchObject({ status: "cancelled" });
 		});
 
-		it("withdraws the approval a turn waits for and ends it, never making the call", async () => {
+		it("lets another Contributor interrupt a reply and withdraw the approval only its asker can give", async () => {
 			await say(sam, "Wipe the wiki.");
 			const execute = vi.fn(async () => ({ removed: true }));
 			const { model, requests } = scriptedSteps(wipe, { text: ["Never asked."] });
 			const ran = await loop.runTurn(chatId, { model, connectorTools: wiki("ask", execute) });
 
-			await expect(
-				chatsAs(vee).interruptTurn({ chatId, turnId: ran.turnId }),
-			).rejects.toMatchObject({ _tag: "ActionForbidden" });
-			await chatsAs(admin).interruptTurn({ chatId, turnId: ran.turnId });
+			const target = { chatId, turnId: ran.turnId };
+			const outside = await seedMember(workspaceId, "admin");
+			await expect(chatsAs(outside).interruptTurn(target)).rejects.toMatchObject({
+				_tag: "ResourceHidden",
+			});
+			expect((await chatsAs(vee).approvals(workspaceId)).waiting).toEqual([]);
+			expect(await interruptibleFor(vee)).toEqual([
+				{ replyId: expect.any(String), turnId: ran.turnId, askerId: sam },
+			]);
+			await chatsAs(vee).interruptTurn(target);
+			expect(await interruptibleFor(sam)).toEqual([]);
 			expect(await storedTurn(ran.turnId)).toMatchObject({ status: "cancelled" });
 			expect(await callsOf(ran.turnId)).toMatchObject([
 				{ status: "failed", approvalStatus: "denied", error: "Turn interrupted" },
@@ -1305,39 +1304,6 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 				});
 			},
 		);
-
-		it("shows each member the replies whose turns they may interrupt, as their roles change", async () => {
-			await say(sam, "Wipe the wiki.");
-			const { model } = scriptedSteps(wipe);
-			const ran = await loop.runTurn(chatId, {
-				model,
-				connectorTools: wiki("ask", async () => ({})),
-			});
-			const [reply] = await onDatabase((db) =>
-				db.select({ id: message.id }).from(message).where(eq(message.turnId, ran.turnId)),
-			);
-			const interruptible = [{ replyId: reply?.id, turnId: ran.turnId }];
-
-			expect(await interruptibleFor(sam)).toEqual(interruptible);
-			expect(await interruptibleFor(admin)).toEqual(interruptible);
-			expect(await interruptibleFor(vee)).toEqual([]);
-			await onDatabase((db) =>
-				db
-					.update(membership)
-					.set({ role: "admin" })
-					.where(and(eq(membership.userId, vee), eq(membership.workspaceId, workspaceId))),
-			);
-			expect(await interruptibleFor(vee)).toEqual([]);
-			await loop.call(await chatsAs(admin).principal(), "projects.changeRole", {
-				projectId,
-				memberId: vee,
-				role: "manager",
-			});
-			expect(await interruptibleFor(vee)).toEqual(interruptible);
-
-			await chatsAs(sam).interruptTurn({ chatId, turnId: ran.turnId });
-			expect(await interruptibleFor(sam)).toEqual([]);
-		});
 	});
 
 	describe("a run's turns", () => {
@@ -1421,7 +1387,9 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 			await loop.runTurn(run.chatId, { model });
 
 			// Both the Manager and Contributor can interrupt this project run.
-			expect(seen.admin).toEqual([{ replyId: expect.any(String), turnId: expect.any(String) }]);
+			expect(seen.admin).toEqual([
+				{ replyId: expect.any(String), turnId: expect.any(String), partOfRun: true },
+			]);
 			expect(seen.sam).toEqual(seen.admin);
 			expect(readOf(requests[0])).toContain("Summarise the night.");
 			expect(readOf(requests[0])).not.toContain("Sam's aside in the run.");

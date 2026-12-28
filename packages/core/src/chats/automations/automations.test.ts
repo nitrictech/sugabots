@@ -894,14 +894,11 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 			{ name: "Alerts", instructions: "Handle input.", triggers: [{ kind: "webhook" }] },
 		);
 		const { addressed, secret: previous } = firstTriggerOf(created);
-		// The new secret is written but not committed until the edit is waiting.
-		const admin = await signIn(memberId);
-		const rotation = holdTransaction(
-			operations["automations.rotateSecret"](admin, addressed, aRequest()).pipe(
-				Effect.map(({ secret }) => secret),
-			),
-		);
-		const secret = (await rotation.held) ?? "";
+		// Queue the rotation first, while the old secret still verifies deliveries.
+		const holding = holdTransaction(lockTriggers(created.automation.id));
+		await holding.held;
+		const rotation = automations.rotateSecret(addressed);
+		await holding.waitForWaiters(1);
 
 		const edit = automations.updateTrigger(addressed, {
 			kind: "webhook",
@@ -911,15 +908,16 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 			triggerId: addressed.triggerId,
 			delivery: bearerDelivery(previous ?? ""),
 		});
-		await waitUntilWaitingOnLocks(2);
-		await Promise.all([rotation.release(), edit]);
+		await waitUntilWaitingOnLocks(3);
+		await holding.release();
+		const [secret] = await Promise.all([rotation, edit]);
 		expect(await oldDelivery).toBeUndefined();
 		expect(await triggersOf(addressed)).toMatchObject([{ deliveryIdHeader: "X-Alert-ID" }]);
 
 		expect(
 			await webhooks.accept({
 				triggerId: addressed.triggerId,
-				delivery: bearerDelivery(secret),
+				delivery: bearerDelivery(secret ?? ""),
 			}),
 		).toMatchObject({ kind: "run", run: { duplicate: false } });
 	});
@@ -1371,7 +1369,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 
 		const paused = await automations.update(addressed, { state: "paused" });
 		expect(nextTimes(paused)).toEqual([null, null]);
-		await automations.run({ ...addressed, requestId: crypto.randomUUID() });
+		const { runId } = await automations.run({ ...addressed, requestId: crypto.randomUUID() });
 		expect((await nextTimesOf(created.automation.id)).map(({ at }) => at)).toEqual([
 			null,
 			null,
@@ -1383,8 +1381,9 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 		expect(nextTimes(enabled)[0]).not.toBe(nextTimes(enabled)[1]);
 
 		const scheduled = await triggersOf(addressed);
-		const { chatId, prepared } = await startAndParkRun(addressed.automationId);
-		await asMember(call, memberId).interruptTurn({ chatId, turnId: prepared.turnId });
+		await startAndParkRun(addressed.automationId);
+		await call(await signIn(memberId), "automations.stopRun", { projectId: ownProjectId, runId });
+		expect((await asMember(call, memberId).approvals(workspaceId)).waiting).toEqual([]);
 		expect(await runsOf(addressed)).toMatchObject([{ state: "cancelled" }]);
 		expect(await automations.list({ projectId: ownProjectId })).toMatchObject([
 			{ state: "enabled", triggers: scheduled },
@@ -1740,8 +1739,11 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 		it("keeps a Shared bot’s personal run and approval private to the member", async () => {
 			const editor = await somebody("editor");
 			const member = asMember(call, editor);
-			const { automationId } = await startPrivateRun(editor);
+			const { automationId, projectId, runId } = await startPrivateRun(editor);
 			const { pending } = await startAndParkRun(automationId);
+			await expect(
+				call(await signIn(memberId), "automations.stopRun", { projectId, runId }),
+			).rejects.toThrow(ResourceHidden);
 			const decision = { toolCallId: pending.id, decision: "allow_once" as const };
 			const admin = asMember(call, memberId);
 			expect((await admin.approvals(workspaceId)).waiting).toEqual([]);
@@ -1869,17 +1871,16 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 			);
 			const automationId = created.automation.id;
 			await automations.run({ projectId, automationId, requestId: crypto.randomUUID() });
-			const { chatId, pending } = await startAndParkRun(automationId);
+			const { chatId, pending, prepared } = await startAndParkRun(automationId);
 			const [parked] = await onDatabase((db) =>
 				db.select({ reply: toolCall.messageId }).from(toolCall).where(eq(toolCall.id, pending.id)),
 			);
 			if (!parked) throw new Error("The call was not recorded");
 			const decision = { toolCallId: pending.id, decision: "allow_once" as const };
-			const approvalsAs = (id: string) => asMember(call, id);
-			const chatViewAs = (id: string) => asMember(call, id);
+			const author = asMember(call, creator);
 			/** What `id` sees of the call: on the Approvals page, in the count, in the run's chat and on its project. */
 			const seenBy = async (id: string) => {
-				const view = chatViewAs(id);
+				const view = asMember(call, id);
 				const details = await view.get(chatId);
 				const marks = await view.attentionMarks(workspaceId);
 				return {
@@ -1914,12 +1915,15 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 			expect(await seenBy(otherEditor)).toEqual(deciding);
 			await roleOf(creator, "viewer");
 			expect(await seenBy(creator)).toEqual(notDeciding);
-			await expect(approvalsAs(creator).decide(decision)).rejects.toMatchObject({
+			await expect(author.decide(decision)).rejects.toMatchObject({
 				_tag: "ActionForbidden",
 			});
+			await expect(author.interruptTurn({ chatId, turnId: prepared.turnId })).rejects.toMatchObject(
+				{ _tag: "ActionForbidden" },
+			);
 
 			await roleOf(creator, "editor");
-			await approvalsAs(creator).decide(decision);
+			await author.decide(decision);
 			const [decided] = await onDatabase((db) =>
 				db.select().from(toolCall).where(eq(toolCall.id, pending.id)),
 			);

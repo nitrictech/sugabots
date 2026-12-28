@@ -333,21 +333,51 @@ export const Sending = meta.story({
 /** While a bot replies, the stop button stands in Send's place until there is something to send. */
 export const WhileABotReplies = meta.story({
 	args: {
-		interrupt: { label: "Interrupt reply", pending: false, onInterrupt: fn() },
+		interrupt: {
+			replies: [{ id: "first", label: "Growth Desk" }],
+			pending: false,
+			onInterrupt: fn(),
+		},
 	},
 	play: async ({ args, canvas, userEvent }) => {
 		await userEvent.click(canvas.getByRole("button", { name: "Interrupt reply" }));
-		await expect(args.interrupt?.onInterrupt).toHaveBeenCalled();
+		await expect(args.interrupt?.onInterrupt).toHaveBeenCalledWith("first");
 		await userEvent.type(canvas.getByRole("textbox"), "Check the tests too");
 		await expect(canvas.queryByRole("button", { name: "Interrupt reply" })).toBeNull();
 		await waitFor(() => expect(canvas.getByRole("button", { name: "Send message" })).toBeVisible());
 	},
 });
 
-/** Once asked to stop, the stop button waits, disabled, for the replies to end. */
+/** With more than one bot answering, choose which reply to stop. */
+export const SeveralReplies = meta.story({
+	args: {
+		interrupt: {
+			replies: [
+				{ id: "first", label: "Growth Desk and Issue Triager for Sam Rivera" },
+				{ id: "second", label: "Issue Triager for Robin Vale" },
+			],
+			pending: false,
+			onInterrupt: fn(),
+		},
+	},
+	play: async ({ args, canvas, canvasElement, userEvent }) => {
+		await userEvent.click(canvas.getByRole("button", { name: "Interrupt a reply" }));
+		const menu = within(canvasElement.ownerDocument.body);
+		await userEvent.click(
+			await menu.findByRole("menuitem", { name: "Interrupt Issue Triager for Robin Vale" }),
+		);
+		await expect(args.interrupt?.onInterrupt).toHaveBeenCalledExactlyOnceWith("second");
+	},
+});
+
+/** Once asked to stop, the stop button waits, disabled, for the reply to end. */
 export const Interrupting = meta.story({
 	args: {
-		interrupt: { label: "Interrupt reply", pending: true, onInterrupt: fn() },
+		interrupt: {
+			replies: [{ id: "first", label: "Growth Desk" }],
+			pending: true,
+			onInterrupt: fn(),
+		},
 	},
 	play: async ({ canvas }) => {
 		await expect(canvas.getByRole("button", { name: "Interrupt reply" })).toBeDisabled();

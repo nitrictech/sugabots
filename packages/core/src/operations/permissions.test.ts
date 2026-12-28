@@ -163,8 +163,8 @@ const memberInJ = allowing(
 	["admin", "editor", "viewer"],
 );
 
-/** Signed-in members with project editing permission, regardless of file format. */
-const editsFilesInJ = {
+/** Signed-in members with project editing permission. */
+const editsInJ = {
 	...memberInJ,
 	...outsideJ,
 	viewer: "ActionForbidden",
@@ -192,6 +192,8 @@ const managesJ = {
 	botInMemberBounds: "ActionForbidden",
 	run: "ActionForbidden",
 } as const satisfies Rule;
+
+const managesAutomationsInJ = { ...managesJ, editor: "ok" } as const satisfies Rule;
 
 /** Changing J's settings or allowed hosts, which a bot may do only in member bounds. */
 const managesJInMemberBounds = {
@@ -697,7 +699,7 @@ const rows: {
 	},
 	"files.remove": {
 		input: freshPage,
-		outcomes: editsFilesInJ,
+		outcomes: editsInJ,
 	},
 	"files.original": {
 		testedIn: "chats/chats.test.ts exercises original downloads across projects.",
@@ -707,7 +709,7 @@ const rows: {
 	},
 	"files.rename": {
 		input: async (fixture) => ({ ...(await fresh.writtenFile(fixture)), title: "Project plan" }),
-		outcomes: editsFilesInJ,
+		outcomes: editsInJ,
 	},
 	"automations.list": { input: inJ, outcomes: readsJ },
 	"automations.projectRuns": {
@@ -813,7 +815,7 @@ const rows: {
 			type: "image/png",
 			content: Stream.make(PNG_SIGNATURE),
 		}),
-		outcomes: editsFilesInJ,
+		outcomes: editsInJ,
 	},
 	"chats.react": {
 		input: async (fixture) => ({
@@ -834,10 +836,9 @@ const rows: {
 	"chats.interruptTurn": {
 		input: async (fixture) => {
 			const { chatId } = await freshChat(fixture);
-			const turnId = await seedTurnAnswering(chatId, fixture.a.pub.id, { member: fixture.a.ed });
+			const turnId = await seedTurnAnswering(chatId, fixture.a.pub.id, { member: fixture.a.quinn });
 			return { chatId, turnId };
 		},
-		// Ed's turn: its asker, and whoever manages J.
 		outcomes: { ...memberInJ, viewer: "ActionForbidden" },
 	},
 	"chats.removeFile": {
@@ -865,6 +866,18 @@ const rows: {
 			requestId: crypto.randomUUID(),
 		}),
 		outcomes: { ...readsJ, viewer: "ActionForbidden", run: "ActionForbidden" },
+	},
+
+	"automations.stopRun": {
+		input: async (fixture) => {
+			const automation = await fresh.automation(fixture);
+			const { runId } = await fixture.call(fixture.who.admin, "automations.run", {
+				...automation,
+				requestId: crypto.randomUUID(),
+			});
+			return { projectId: automation.projectId, runId };
+		},
+		outcomes: { ...memberInJ, viewer: "ActionForbidden" },
 	},
 
 	"projects.addMember": {
@@ -965,23 +978,23 @@ const rows: {
 		input: async (fixture) => ({ ...(await freshChat(fixture)), name: "Launch notes" }),
 		outcomes: managesJ,
 	},
-	"automations.remove": { input: fresh.automation, outcomes: managesJ },
+	"automations.remove": { input: fresh.automation, outcomes: managesAutomationsInJ },
 	"automations.addTrigger": {
 		input: async (fixture) => ({
 			...(await fresh.automation(fixture)),
 			trigger: { kind: "webhook", auth: { kind: "bearer" } },
 		}),
-		outcomes: managesJ,
+		outcomes: managesAutomationsInJ,
 	},
 	"automations.updateTrigger": {
 		input: async (fixture) => ({
 			...(await fresh.trigger(fixture)),
 			trigger: { kind: "webhook", auth: { kind: "bearer" } },
 		}),
-		outcomes: managesJ,
+		outcomes: managesAutomationsInJ,
 	},
-	"automations.removeTrigger": { input: fresh.trigger, outcomes: managesJ },
-	"automations.rotateSecret": { input: fresh.trigger, outcomes: managesJ },
+	"automations.removeTrigger": { input: fresh.trigger, outcomes: managesAutomationsInJ },
+	"automations.rotateSecret": { input: fresh.trigger, outcomes: managesAutomationsInJ },
 	"connectors.create": {
 		input: ({ a }) => ({
 			projectId: a.project,
@@ -1034,14 +1047,14 @@ const rows: {
 			instructions: "Tidy up.",
 			triggers: [],
 		}),
-		outcomes: managesJSignedIn,
+		outcomes: editsInJ,
 	},
 	"automations.update": {
 		input: async (fixture) => ({
 			...(await fresh.automation(fixture)),
 			changes: { name: `Automation ${unique()}` },
 		}),
-		outcomes: managesJSignedIn,
+		outcomes: editsInJ,
 	},
 	"connectors.startOAuth": {
 		input: fresh.connector,
@@ -1168,12 +1181,12 @@ const rows: {
 			instructions: "Tidy up.",
 			routineExpression: "0 9 * * *",
 		}),
-		// In its turn's project, for an asker who manages it.
+		// In its turn's project, for an asker who can edit automations.
 		outcomes: askingEveryBot({
 			...everyone("ResourceHidden"),
-			botInChatBounds: "ActionForbidden",
+			botInChatBounds: "ok",
 			adminsBotInChatBounds: "ok",
-			botOutsideBounds: "ActionForbidden",
+			botOutsideBounds: "ok",
 			botInMemberBounds: "ok",
 			adminsBotInMemberBounds: "ok",
 		}),
@@ -1183,10 +1196,10 @@ const rows: {
 			automationId: (await fresh.automation(fixture)).automationId,
 			name: `Automation ${unique()}`,
 		}),
-		// An automation of J, from a turn in J, for an asker who manages it.
+		// An automation of J, from a turn in J, for an asker who can edit automations.
 		outcomes: askingEveryBot({
 			...everyone("ResourceHidden"),
-			botInChatBounds: "ActionForbidden",
+			botInChatBounds: "ok",
 			adminsBotInChatBounds: "ok",
 		}),
 	},

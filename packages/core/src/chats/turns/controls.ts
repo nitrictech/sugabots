@@ -9,11 +9,9 @@ import { ToolCallStore } from "./tool-calls/store.ts";
 import type { Turns } from "./turns.ts";
 
 /**
- * `Turns.Controls`: members deciding the tool calls a turn parked for
- * approval, once `CanDecide` has found them its approver; its asker steering
- * it, once `CanSteer` has; and interrupting it, once `CanInterrupt` has. The
- * turn reading their decisions and running what they allowed is
- * `ApprovedToolCalls`.
+ * `Turns.Controls` lets members decide calls with `CanDecide` and the asker
+ * steer a turn with `CanSteer`. `ApprovedToolCalls` reads their decisions and
+ * runs the calls they allowed.
  */
 export const makeControls = Effect.gen(function* () {
 	const operation = yield* serviceOperations<Turns.ControlsInterface>("Turns.Controls");
@@ -98,17 +96,6 @@ export const makeControls = Effect.gen(function* () {
 							);
 						}
 						return true;
-					}),
-				),
-			),
-
-		interrupt: (canInterrupt) =>
-			operation(
-				"interrupt",
-				transaction(
-					Effect.gen(function* () {
-						const { executionToTell } = yield* turns.interrupt(canInterrupt.turn.value);
-						if (executionToTell) yield* signals.cancel(executionToTell);
 					}),
 				),
 			),

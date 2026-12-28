@@ -845,6 +845,16 @@ export function useAutomationControls(
 	};
 }
 
+/** Stop only this run. The workspace stream reports when its last turn ends. */
+export function useStopRun(projectId: string, runId: string, chatId: string) {
+	const refresh = useRefreshAutomationFeed();
+	return useMutation({
+		mutationFn: () =>
+			Effect.runPromise(client.api.automations.stopRun({ params: { projectId, runId } })),
+		onSuccess: () => refresh(chatId),
+	});
+}
+
 /** Fetches an automation's feed again once the automation changes, since the feed shows its name and how it stands. */
 export function useRefreshAutomationFeed() {
 	const queries = useQueryClient();

@@ -7,8 +7,9 @@ import {
 } from "@sugabots/contracts";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
+import { useState } from "react";
 import { nextRunWords, useAutomations } from "@/lib/automations.ts";
-import { useAutomationControls } from "@/lib/chats.ts";
+import { useAutomationControls, useStopRun } from "@/lib/chats.ts";
 import { useMarkedConnectors } from "@/lib/connectors.ts";
 import { failureMessage } from "@/lib/failure.ts";
 import { formatClockTime, formatDay } from "@/lib/list-time.ts";
@@ -18,9 +19,11 @@ import {
 	ownerLinkOptions,
 	type ResourceOwner,
 	resourcePermissions,
+	resourceProjectId,
 } from "@/lib/resource-owner.tsx";
 import { useSaving } from "@/lib/saving.ts";
 import { BotAvatar } from "@/shell/Bot.tsx";
+import { DeleteDialog } from "@/ui/patterns/delete-dialog.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { Badge } from "@/ui/primitives/badge.tsx";
 import { Button, buttonVariants } from "@/ui/primitives/button.tsx";
@@ -114,6 +117,49 @@ export function RunStatus({ outcome, className }: { outcome: RunOutcome; classNa
 	);
 }
 
+/** A queued or active run can be stopped independently of its automation's schedule. */
+export function StopRun({
+	owner,
+	runId,
+	chatId,
+}: {
+	owner: ResourceOwner;
+	runId: string;
+	chatId: string;
+}) {
+	const [open, setOpen] = useState(false);
+	const stop = useStopRun(resourceProjectId(owner), runId, chatId);
+	return (
+		<>
+			<Button
+				size="xs"
+				variant="outline"
+				disabled={stop.isSuccess}
+				onMouseDown={(event) => {
+					// Blurring a draft brings the phone's tabs back and moves the button before the click.
+					if (event.currentTarget.form?.contains(document.activeElement)) event.preventDefault();
+				}}
+				onClick={() => {
+					stop.reset();
+					setOpen(true);
+				}}
+			>
+				Stop run
+			</Button>
+			<DeleteDialog
+				open={open}
+				onOpenChange={setOpen}
+				title="Stop this run?"
+				description="Pending approvals will be withdrawn. Future runs will stay scheduled. Actions already sent can’t be undone."
+				pending={stop.isPending}
+				error={stop.isError ? failureMessage(stop.error) : undefined}
+				confirmLabel="Stop run"
+				onDelete={() => stop.mutate(undefined, { onSuccess: () => setOpen(false) })}
+			/>
+		</>
+	);
+}
+
 /** The line across the feed where a run starts, naming its day. */
 export function RunDivider({
 	at,
@@ -192,12 +238,14 @@ export function NextRunDivider({ automation }: { automation: FeedAutomation }) {
  * see to the connector it needs.
  */
 export function RunMessage({
+	owner,
 	item,
 	automation,
 	chatId,
 	latest,
 	mentionable,
 }: {
+	owner: ResourceOwner;
 	item: RunItem;
 	automation: FeedAutomation;
 	chatId: string;
@@ -234,6 +282,9 @@ export function RunMessage({
 						<time dateTime={item.createdAt}>{formatClockTime(new Date(item.createdAt))}</time>
 					</Text>
 					{!report && <RunStatus outcome={outcome} />}
+					{outcome === "running" && resourcePermissions(owner).runAutomations && (
+						<StopRun owner={owner} runId={item.id} chatId={chatId} />
+					)}
 				</header>
 				{item.reply && (
 					<WorkedFor

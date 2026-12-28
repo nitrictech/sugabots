@@ -157,29 +157,15 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 			expect(await steers(await as.member(a.ed), a.otherChat, edsBot.turn)).toBe("ResourceHidden");
 		});
 
-		it("lets its asker, and whoever manages its project and reaches its chat, interrupt it", async () => {
-			const { a } = world;
-			const edsBot = await as.botFor(a.ed, a.pub.id, a.chat);
-			const cases: Array<[string, string]> = [
-				[a.ed, "ok"],
-				[a.owner, "ok"],
-				[a.admin, "ok"],
-				[a.vi, "ActionForbidden"],
-				[a.quinn, "ActionForbidden"],
-				[a.erin, "ResourceHidden"],
-			];
-			for (const [memberId, result] of cases) {
-				expect(await interrupts(await as.member(memberId), a.chat, edsBot.turn)).toBe(result);
-			}
-			expect(await interrupts(edsBot, a.chat, edsBot.turn)).toBe("ActionForbidden");
-		});
-
-		it("lets nobody steer a run's turns, not even those who may interrupt them", async () => {
+		it("lets members interrupt a project run's turn in its chat without steering it", async () => {
 			const { a } = world;
 			const { run, turnId } = await as.run(a.workspace, a.project, a.pub.id);
-			for (const memberId of [a.ed, a.admin, a.owner]) {
-				expect(await steers(await as.member(memberId), run.chat, turnId)).toBe("ActionForbidden");
+			for (const memberId of [a.ed, a.admin, a.owner, a.quinn]) {
+				const member = await as.member(memberId);
+				expect(await interrupts(member, run.chat, turnId)).toBe("ok");
+				expect(await steers(member, run.chat, turnId)).toBe("ActionForbidden");
 			}
+			expect(await interrupts(await as.member(a.ed), a.chat, turnId)).toBe("ResourceHidden");
 		});
 
 		it("lets the creator steer personal runs without giving runs their direct chat access", async () => {
@@ -212,14 +198,6 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 			);
 			expect(principal._tag).toBe("AutomationRun");
 			expect(await steers(await as.member(a.ed), run.chat, turnId)).toBe("ActionForbidden");
-		});
-
-		it("lets those who may approve a run's calls interrupt its turns", async () => {
-			const { a } = world;
-			const { run, turnId } = await as.run(a.workspace, a.project, a.pub.id);
-			expect(await interrupts(await as.member(a.ed), run.chat, turnId)).toBe("ok");
-			expect(await interrupts(await as.member(a.admin), run.chat, turnId)).toBe("ok");
-			expect(await interrupts(await as.member(a.quinn), run.chat, turnId)).toBe("ok");
 		});
 	});
 

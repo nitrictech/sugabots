@@ -42,6 +42,7 @@ export interface TurnFacts {
 	readonly hasAdmission: boolean;
 	readonly botRevision: number;
 	readonly reason: TurnReason | null;
+	readonly triggerMessageId: string;
 	/** The local calendar of the message that asked for this work. */
 	readonly timeZone: string | null;
 	/** The project the turn's chat is in; none for a chat in no project, such as a system chat. */
@@ -96,6 +97,7 @@ export const turnFacts = (db: Executor, turnId: string) =>
 				retrying: turn.retrying,
 				hasAdmission: isNotNull(turn.admission).mapWith(Boolean),
 				reason: turn.reason,
+				triggerMessageId: turn.triggerMessageId,
 				timeZone: message.timeZone,
 				askerId: turn.askerId,
 				askedByAutomation: turn.askedByAutomation,
@@ -134,6 +136,7 @@ export const turnFacts = (db: Executor, turnId: string) =>
 			retrying: row.retrying,
 			hasAdmission: row.hasAdmission,
 			reason: row.reason,
+			triggerMessageId: row.triggerMessageId,
 			timeZone: row.timeZone,
 			project: row.project,
 			inOwnChats: row.defaultOfBot === row.bot,

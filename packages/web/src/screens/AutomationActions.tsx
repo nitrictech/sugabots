@@ -37,7 +37,7 @@ import { AutomationNameInput } from "./AutomationNameInput.tsx";
 
 type StartRunAction = { start: () => void; pending: boolean };
 
-/** A manager can rename an open automation from its title or its actions menu. */
+/** Rename an open automation from its title or its actions menu. */
 export function AutomationTitle({
 	renderHeading,
 	name,

@@ -5,6 +5,7 @@ import {
 	type BotFacts,
 	type BotPermission,
 	mayInProject,
+	mayInSharedProject,
 	mayInWorkspace,
 	mayOnBot,
 	type ProjectPermission,
@@ -90,9 +91,10 @@ const PROJECT_ACCESS = {
 	"project.add": "except viewers",
 	"project.leave": "all",
 	"project.chats.manage": "managers",
+	"project.replies.interrupt": "except viewers",
 	"connector.read": "all",
 	"automation.read": "all",
-	"automation.manage": "managers",
+	"automation.manage": "except viewers",
 	"automation.run": "except viewers",
 	"automation.history.read": "all",
 	"computer.read": "all",
@@ -193,6 +195,14 @@ describe("workspace actions", () => {
 });
 
 describe("project actions", () => {
+	it("lets a Guest Contributor control individual runs and replies in their project", () => {
+		expect(mayInSharedProject("guest", "contributor", "automation.manage")).toBe(false);
+		for (const action of ["automation.run", "project.replies.interrupt"] as const) {
+			expect(mayInSharedProject("guest", "contributor", action)).toBe(true);
+			expect(mayInSharedProject("guest", null, action)).toBe(false);
+		}
+	});
+
 	it.each(PROJECT_PERMISSIONS)(
 		"checks %s against the project role and workspace membership",
 		(permission) => {

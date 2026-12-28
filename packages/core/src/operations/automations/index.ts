@@ -13,7 +13,7 @@ import { removeTrigger, rotateSecret, updateTrigger } from "./manage-trigger.ts"
 import { projectAccess, setProjectAccess } from "./project-access.ts";
 import { projectRuns } from "./project-runs.ts";
 import { remove } from "./remove.ts";
-import { run } from "./run.ts";
+import { run, stopRun } from "./run.ts";
 import { update } from "./update.ts";
 import { webhook } from "./webhook.ts";
 
@@ -28,6 +28,7 @@ export const automationsOperations = {
 	"automations.updateInChat": updateInChat,
 	"automations.remove": remove,
 	"automations.run": run,
+	"automations.stopRun": stopRun,
 	"automations.addTrigger": addTrigger,
 	"automations.updateTrigger": updateTrigger,
 	"automations.removeTrigger": removeTrigger,

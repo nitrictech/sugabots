@@ -8,7 +8,7 @@ import { automation, placedChat, project, workspace } from "../database/schema.t
 import { isUuid } from "../ids/ids.ts";
 import type { Principal } from "../principal.ts";
 import { linkedBotAddress } from "../server-settings/web-app-paths.ts";
-import { proveCanManageProject } from "./project-permissions.ts";
+import { proveCanManageAutomations } from "./project-permissions.ts";
 import { named } from "./proof.ts";
 import { proveReachesProject } from "./reaches-project.ts";
 
@@ -68,7 +68,7 @@ export const automationWasRemoved = (principal: Principal, automationId: string)
 		return yield* named(principal, place.id, (principal, project) =>
 			Effect.gen(function* () {
 				const reach = yield* proveReachesProject(principal, project);
-				yield* proveCanManageProject(reach);
+				yield* proveCanManageAutomations(reach, "chat");
 				const [removed] = yield* query((db) =>
 					db
 						.select({ id: automation.id })

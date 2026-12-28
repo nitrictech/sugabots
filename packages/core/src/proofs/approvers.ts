@@ -187,7 +187,7 @@ export const approverFacts = (
 	memberId: string,
 	facts: TurnFacts,
 	computerProjectId?: string,
-	writeOrDelete = false,
+	writeOrDelete?: boolean,
 ) =>
 	Effect.gen(function* () {
 		const { standing, reachesChat } = yield* query((db) =>
@@ -200,7 +200,7 @@ export const approverFacts = (
 					standing,
 					rule,
 					computerProjectId ? sql`${computerProjectId}::uuid` : undefined,
-					sql`${writeOrDelete}::boolean`,
+					writeOrDelete === undefined ? undefined : sql`${writeOrDelete}::boolean`,
 				)}, false) as approver
 					${fromApproverTurn(sql`${facts.turn}::uuid`)}`,
 				"objects",

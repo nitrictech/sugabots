@@ -34,7 +34,7 @@ export const roleAbilities: readonly RoleAbility[] = [
 		note: "Each acts with its creator's own permissions",
 	},
 	{
-		label: "Manage or delete their own personal bots and start their automation runs",
+		label: "Manage or delete their own personal bots and start or stop their automation runs",
 		roles: EVERYONE,
 	},
 	{
@@ -56,9 +56,14 @@ export const roleAbilities: readonly RoleAbility[] = [
 		note: "For a project run, members need access to its chat and permission for the action. Only the owner of direct work can approve its calls",
 	},
 	{
-		label: "Start automation runs in projects and for public or private bots",
+		label: "Start or stop one run or interrupt a bot's reply in a project",
 		roles: ALL_BUT_VIEWERS,
-		note: "Projects they belong to and public or private bots they can talk to. Paused automations can also be started by hand",
+		note: "In projects they belong to. This leaves the schedule unchanged",
+	},
+	{
+		label: "Create, edit, pause, resume or delete project automations",
+		roles: ALL_BUT_VIEWERS,
+		note: "As a Manager or Contributor in that project",
 	},
 	{
 		label: "Answer a bot's approval in a chat",
@@ -98,7 +103,7 @@ export const roleAbilities: readonly RoleAbility[] = [
 	},
 	{
 		label:
-			"Choose the default bot, change project settings and roles, remove members and bots, delete the project or a shared chat, and manage connectors, computers and automations",
+			"Choose the default bot, change project settings and roles, remove members and bots, delete the project or a shared chat, and manage connectors and computers",
 		roles: ALL_BUT_VIEWERS,
 		note: "Only as a Manager of that project. Turning a bot's own connector on or off also requires workspace owner or admin access",
 	},

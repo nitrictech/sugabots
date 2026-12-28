@@ -135,9 +135,15 @@ describe.skipIf(!process.env.DATABASE_URL)("automation tools through the bot loo
 			let source = chatId;
 			let projectId = defaultProject;
 			let maker = botId;
+			let asker = adminId;
 			if (place === "project chat") {
-				projectId = await seedProject(workspaceId, { managers: [adminId], leadBotId: botId });
-				const opened = await chatsAs(adminId).startProjectChat({
+				asker = await seedMember(workspaceId, "editor");
+				projectId = await seedProject(workspaceId, {
+					managers: [adminId],
+					members: [asker],
+					leadBotId: botId,
+				});
+				const opened = await chatsAs(asker).startProjectChat({
 					projectId,
 					retryKey: crypto.randomUUID(),
 					message: "Set up a standup.",
@@ -175,7 +181,7 @@ describe.skipIf(!process.env.DATABASE_URL)("automation tools through the bot loo
 				place === "project chat" ? timezone : "UTC",
 			);
 			expect(await automationsOf(projectId)).toEqual([]);
-			const parked = await approve(ran);
+			const parked = await approve(ran, asker);
 			expect(parked).toMatchObject({
 				tool: "create_automation",
 				input: standup,
@@ -206,7 +212,7 @@ describe.skipIf(!process.env.DATABASE_URL)("automation tools through the bot loo
 			const [created] = await automationsOf(projectId);
 			if (!created) throw new Error("No automation created");
 			expect(created).toMatchObject({
-				createdById: adminId,
+				createdById: asker,
 				createdByBotId: maker,
 				targetBotId: null,
 				name: standup.name,
@@ -607,7 +613,7 @@ describe.skipIf(!process.env.DATABASE_URL)("automation tools through the bot loo
 			{ text: ["I couldn't pause it."] },
 		);
 		const ran = await loop.runTurn(started.chat.id, { model });
-		const error = new ActionForbidden({ proof: "CanManageProject" }).userMessage;
+		const error = new ActionForbidden({ proof: "CanManageAutomations" }).userMessage;
 		const listingTool = requests[0]?.tools?.list_automations;
 		if (!listingTool) throw new Error("No listing tool was offered");
 		expect(await asSchema(listingTool.inputSchema).jsonSchema).toMatchObject({ type: "object" });

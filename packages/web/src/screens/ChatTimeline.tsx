@@ -164,6 +164,7 @@ export function ChatTimeline({
 					) : (
 						details.automation && (
 							<RunMessage
+								owner={chatLocation}
 								item={group.item}
 								automation={details.automation}
 								chatId={chatId}
