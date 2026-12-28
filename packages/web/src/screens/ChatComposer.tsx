@@ -356,7 +356,11 @@ export function ChatComposer({
 	function chooseSuggestion(open: SuggestionMenu, index: number): void {
 		if (open.kind === "mention") {
 			const suggestion = open.matches[index];
-			if (suggestion) replaceTyped(open.typed, `@${suggestion.handle}`);
+			if (suggestion) {
+				replaceTyped(open.typed, `@${suggestion.handle}`);
+				// A first-name handle and the inserted space can still match the full name.
+				setDismissedMenuAt(open.typed.start);
+			}
 			return;
 		}
 		const emoji = open.matches[index];

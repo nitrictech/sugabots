@@ -29,6 +29,7 @@ export type WorkspaceDetails = typeof workspaceDetailsSchema.Type;
 /** `id` is the membership, which role changes and removal address. */
 export const membershipSchema = Schema.Struct({
 	id: uuidSchema,
+	handle: Schema.String,
 	role: workspaceRoleSchema,
 	member: currentUserSchema,
 	joinedAt: isoTimestampSchema,

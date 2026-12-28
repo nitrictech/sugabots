@@ -28,7 +28,6 @@ import {
 } from "@/ui/primitives/dropdown-menu.tsx";
 import { ResizeHandle } from "@/ui/primitives/resize-handle.tsx";
 import { BotsWithoutModelNotice } from "./BotsWithoutModelNotice.tsx";
-import { ChatComposer } from "./ChatComposer.tsx";
 import { ChatMessages, typersAfter } from "./ChatMessages.tsx";
 import { EditSubmissionStatus } from "./EditSubmissionStatus.tsx";
 import { useEditSubmissions } from "./edit-submissions.ts";
@@ -37,6 +36,7 @@ import type { AskedBot, FileChatFile } from "./file-chat.ts";
 import { type FileRequests, requestedFileIn, useOpenFileRequest } from "./file-requests.ts";
 import { ModelName } from "./ModelName.tsx";
 import { mentionableIn } from "./mentions.tsx";
+import { ProjectChatComposer } from "./ProjectMention.tsx";
 import { anyoneTyping, type Typer, TypingIndicator } from "./TypingIndicator.tsx";
 
 export const MIN_FILE_CHAT_WIDTH_PX = 240;
@@ -318,7 +318,9 @@ export function FileChatPanel({
 					<>
 						<EditSubmissionStatus submissions={submissions} />
 						<div className="mx-auto w-full max-w-3xl shrink-0 px-4 pb-3 md:px-5 md:pb-4">
-							<ChatComposer
+							<ProjectChatComposer
+								project={"project" in owner ? owner.project : undefined}
+								members={details?.membersReachingProject}
 								label={`Message ${bot.name} about this file`}
 								value={draft}
 								attachments={attachments}

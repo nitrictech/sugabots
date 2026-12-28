@@ -1266,6 +1266,7 @@ export const MentionCards = meta.story({
 							id: "0199a3a0-0000-7000-8000-000000000430",
 							role: "admin",
 							member: { id: member.id, email: member.email, name: member.name, image: null },
+							handle: member.handle,
 							joinedAt: "2026-09-01T00:00:00.000Z",
 						},
 					],

@@ -197,6 +197,8 @@ describe("workspace actions", () => {
 describe("project actions", () => {
 	it("lets a Guest Contributor control individual runs and replies in their project", () => {
 		expect(mayInSharedProject("guest", "contributor", "automation.manage")).toBe(false);
+		expect(mayInSharedProject("guest", "contributor", "project.add")).toBe(false);
+		expect(mayInSharedProject("guest", "contributor", "project.members.manage")).toBe(false);
 		for (const action of ["automation.run", "project.replies.interrupt"] as const) {
 			expect(mayInSharedProject("guest", "contributor", action)).toBe(true);
 			expect(mayInSharedProject("guest", null, action)).toBe(false);

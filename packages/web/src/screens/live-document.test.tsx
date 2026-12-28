@@ -1003,6 +1003,7 @@ describe("the live document stage", () => {
 				{
 					id: SAM.id,
 					role: "editor",
+					handle: "sam",
 					joinedAt: at,
 					member: { ...storyMember, name: "Alex Chen" },
 				},

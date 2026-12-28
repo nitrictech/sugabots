@@ -228,6 +228,7 @@ export const failureForError = {
 	FileTooLarge: PayloadTooLarge,
 
 	ConnectorToolsUnavailable: ServiceUnavailable,
+	ProjectLinkNotSent: ServiceUnavailable,
 	SearchTookTooLong: ServiceUnavailable,
 
 	// What was asked for can't be done as asked.

@@ -4,10 +4,12 @@ import { cn } from "cn";
 import { Fragment, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { hostRequestPresentation } from "@/lib/approval-tool-source.ts";
 import { awaitedApprovers, closedApprovalMessage, routineChangeMessage } from "@/lib/approvals.ts";
+import { useBots } from "@/lib/bots.ts";
 import { useReviewToolCall } from "@/lib/chat-query.ts";
 import { type MarkedConnector, useApprovalConnector } from "@/lib/connectors.ts";
 import { failureMessage } from "@/lib/failure.ts";
 import { formatCount } from "@/lib/name-list.ts";
+import { useProjectBots, useProjects } from "@/lib/projects.ts";
 import { timeZonePlace } from "@/lib/time-zones.ts";
 import { connectorLabel, splitToolKey, stepLabel, wordsFromKey } from "@/lib/tool-names.ts";
 import { ConnectorMark } from "@/screens/connector-mark.tsx";
@@ -31,6 +33,7 @@ import {
 } from "@/ui/primitives/table.tsx";
 import { Text } from "@/ui/primitives/typography.tsx";
 import { InstructionReview } from "./InstructionReview.tsx";
+import { ProjectMention } from "./ProjectMention.tsx";
 import { awaitsApproval } from "./tool-activity.ts";
 
 type Asker = Pick<BotParticipant, "name" | "color" | "eyes" | "shape"> & { id?: string };
@@ -130,6 +133,7 @@ export function ToolApprovalCard({
 
 	const answer = {
 		instructionVisibility,
+		projectBot: call.approval?.briefDestination?.projectBot,
 		pending: sent,
 		error: review.error,
 		onDecide: decide,
@@ -157,7 +161,7 @@ export function ToolApprovalCard({
 					{!instructionVisibility && (
 						<CardContent>
 							{destination}
-							<FoldedRequest input={call.input} reviewInDialogOnPhone />
+							<FoldedRequest call={call} reviewInDialogOnPhone />
 						</CardContent>
 					)}
 					<CardFooter
@@ -250,10 +254,10 @@ function Outcome({
 
 /** Show a few lines in the chat. The full input is always available, even for short requests. */
 export function FoldedRequest({
-	input,
+	call,
 	reviewInDialogOnPhone = false,
 }: {
-	input: ToolCallPart["input"];
+	call: ToolCallPart;
 	/** Only the chat card has a separate Review button on phones. */
 	reviewInDialogOnPhone?: boolean;
 }) {
@@ -264,6 +268,8 @@ export function FoldedRequest({
 	useEffect(() => {
 		if (open) request.current?.focus();
 	}, [open]);
+	if (call.approval?.briefDestination) return <ReviewRequest call={call} />;
+	const { input } = call;
 	return (
 		<Stack gap={2} className="min-w-0">
 			<section
@@ -380,10 +386,30 @@ export function ApprovalDestination({
 	);
 }
 
-/** Instruction changes need their audience shown beside the complete proposal. */
+/** Show the complete proposal beside its audience, preserving line breaks in a first message. */
 export function ReviewRequest({ call }: { call: ToolCallPart }) {
 	const visibility = call.approval?.instructionVisibility;
 	const { input } = call;
+	if (call.approval?.briefDestination && isRecord(input) && typeof input.brief === "string") {
+		return (
+			<Surface
+				variant="muted"
+				padding={3}
+				radius="lg"
+				className="max-h-tool-input overflow-y-auto wrap-anywhere"
+			>
+				<Stack gap={1}>
+					{typeof input.title === "string" && <Text weight="medium">{input.title}</Text>}
+					<Text size="xs" tone="muted">
+						First message{typeof input.with === "string" && ` to ${input.with}`}
+					</Text>
+					<Text as="p" size="sm" className="whitespace-pre-wrap">
+						{input.brief}
+					</Text>
+				</Stack>
+			</Surface>
+		);
+	}
 	if (
 		visibility &&
 		isRecord(input) &&
@@ -423,6 +449,7 @@ export function Answer({
 	onDecide,
 	actionLabel,
 	instructionVisibility,
+	projectBot,
 	pinned = false,
 }: {
 	pending: boolean;
@@ -431,6 +458,7 @@ export function Answer({
 	/** What would be allowed, for Allow's accessible name. */
 	actionLabel: string;
 	instructionVisibility?: BotVisibility | undefined;
+	projectBot?: { projectId: string; botId: string } | undefined;
 	pinned?: boolean;
 }) {
 	const publish = instructionVisibility === "draft";
@@ -453,6 +481,17 @@ export function Answer({
 			{instructionVisibility ? "Keep editing" : "Deny"}
 		</Button>
 	);
+	const decisions = pinned ? (
+		<DialogActions>
+			{deny}
+			{allow}
+		</DialogActions>
+	) : (
+		<Row wrap gap={2}>
+			{allow}
+			{deny}
+		</Row>
+	);
 	return (
 		<fieldset className="min-w-0 shrink-0">
 			<legend className="sr-only">Answer this request</legend>
@@ -463,18 +502,54 @@ export function Answer({
 					</Alert>
 				</div>
 			)}
-			{pinned ? (
-				<DialogActions>
-					{deny}
-					{allow}
-				</DialogActions>
+			{projectBot ? (
+				<ProjectBrief {...projectBot} deny={deny} pinned={pinned}>
+					{decisions}
+				</ProjectBrief>
 			) : (
-				<Row wrap gap={2}>
-					{allow}
-					{deny}
-				</Row>
+				decisions
 			)}
 		</fieldset>
+	);
+}
+
+/** Adding the recipient is a separate decision. Never start the chat on a Manager's approval. */
+function ProjectBrief({
+	projectId,
+	botId,
+	children,
+	deny,
+	pinned,
+}: {
+	projectId: string;
+	botId: string;
+	children: ReactNode;
+	deny: ReactNode;
+	pinned: boolean;
+}) {
+	const projects = useProjects();
+	const members = useProjectBots(projectId);
+	const workspace = useBots();
+	if (members.data?.some((bot) => bot.id === botId)) return children;
+	const project = projects.data?.find((one) => one.id === projectId && one.isMember);
+	const bot = workspace.bots?.find(
+		(one) => one.id === botId && one.visibility === "public" && one.permissions.talk,
+	);
+	return (
+		<div className={pinned ? "p-4" : undefined}>
+			<Stack gap={2} align="start">
+				{project && bot && members.data ? (
+					<ProjectMention project={project} target={{ kind: "bot", id: bot.id, name: bot.name }} />
+				) : (
+					<Text size="sm" role="status">
+						{projects.isPending || members.isPending || workspace.isPending
+							? "Checking project membership…"
+							: "This bot is unavailable in the project."}
+					</Text>
+				)}
+				{deny}
+			</Stack>
+		</div>
 	);
 }
 

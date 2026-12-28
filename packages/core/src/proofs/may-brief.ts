@@ -83,7 +83,10 @@ export const briefRecipientChanged = (
 
 export const withBriefRecipient = <P, A, E, R>(
 	principal: Named<P, Principal>,
-	{ recipient, forWrite }: { readonly recipient: string | undefined; readonly forWrite: boolean },
+	{
+		recipient,
+		phase,
+	}: { readonly recipient: string | undefined; readonly phase: "propose" | "approve" | "start" },
 	use: <B>(proof: MayBrief<P, B>) => Effect.Effect<A, E, R>,
 ) =>
 	Effect.gen(function* () {
@@ -92,11 +95,14 @@ export const withBriefRecipient = <P, A, E, R>(
 		if (acting._tag !== "BotForAsker") return yield* hidden;
 		// Keep the approved destination stable through the insert. An approval
 		// check only describes the destination and holds no membership lock.
-		if (forWrite && !(yield* inWorkspaceUnderMembershipLock(acting.workspace, acting.asker)))
+		if (
+			phase === "start" &&
+			!(yield* inWorkspaceUnderMembershipLock(acting.workspace, acting.asker))
+		)
 			return yield* hidden;
 		const record = yield* findBriefRecipient(acting, recipient);
 		if (!record) return yield* hidden;
-		const { turn, destination } = yield* resolveBrief(acting, record);
+		const { turn, destination } = yield* resolveBrief(acting, record, phase === "propose");
 		const turnRule =
 			acting.bounds.kind === "member"
 				? "memberBounds"
@@ -122,7 +128,7 @@ export const withBriefRecipient = <P, A, E, R>(
 	}).pipe(transaction);
 
 /** A project chat stays in that project. A direct chat can start only another private chat. */
-const resolveBrief = (acting: BotForAsker, record: BotRecord) =>
+const resolveBrief = (acting: BotForAsker, record: BotRecord, proposing: boolean) =>
 	Effect.gen(function* () {
 		const hidden = new ResourceHidden({ resource: "bot" });
 		if (record.deleting || !record.defaultProject) {
@@ -157,7 +163,13 @@ const resolveBrief = (acting: BotForAsker, record: BotRecord) =>
 			return yield* hidden;
 
 		if (turn.inOwnChats) return { turn, destination: { project: null, projectName: null } };
-		if (!(yield* query((db) => projectHasBot(db, project, record.id)))) return yield* hidden;
+		// The asker may arrange access while reviewing. Both Allow and the actual
+		// write require the exact recipient to be in the original project.
+		if (
+			!(proposing && record.visibility === "public") &&
+			!(yield* query((db) => projectHasBot(db, project, record.id)))
+		)
+			return yield* hidden;
 		return { turn, destination: { project, projectName: home.project.name } };
 	});
 

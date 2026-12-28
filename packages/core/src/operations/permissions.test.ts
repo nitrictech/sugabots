@@ -887,6 +887,24 @@ const rows: {
 		}),
 		outcomes: managesJInMemberBounds,
 	},
+	"projects.requestAccess": {
+		input: async ({ a }) => ({
+			projectId: a.project,
+			target: { kind: "member", id: await seedMember(a.workspace, "editor") },
+		}),
+		outcomes: memberInJ,
+	},
+	"projects.decideAccessRequest": {
+		testedIn:
+			"projects/access-requests.test.ts checks current project Managers and binds decisions to pending requests.",
+	},
+	"projects.sendListing": {
+		input: async (fixture) => ({
+			projectId: await fresh.project(fixture, "public"),
+			memberId: await seedMember(fixture.a.workspace, "editor"),
+		}),
+		outcomes: memberInJ,
+	},
 	"projects.changeRole": {
 		input: async (fixture) => ({
 			projectId: fixture.a.project,

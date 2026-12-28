@@ -1,13 +1,15 @@
 import { Bell, ChevronRight } from "@nitric/suga-icons";
-import type { AnsweredApproval, ApprovalRequest } from "@sugabots/contracts";
+import type { AnsweredApproval, ApprovalRequest, ProjectAccessRequest } from "@sugabots/contracts";
 import { Link } from "@tanstack/react-router";
 import { type Ref, useEffect, useId, useRef, useState } from "react";
 import { useApprovalToolSource, useAskedIn } from "@/lib/approval-tool-source.ts";
 import { closedApprovalMessage } from "@/lib/approvals.ts";
 import { useReviewToolCall } from "@/lib/chat-query.ts";
 import { useWorkspaceApprovals } from "@/lib/chats.ts";
+import { failureMessage } from "@/lib/failure.ts";
 import { approvalLink } from "@/lib/links.ts";
 import { formatListTime } from "@/lib/list-time.ts";
+import { useDecideProjectAccess } from "@/lib/projects.ts";
 import { PendingApprovalAnswer, RequestChatLink } from "@/screens/ApprovalPage.tsx";
 import { ConnectorMark } from "@/screens/connector-mark.tsx";
 import { ApprovalDestination, FoldedRequest } from "@/screens/ToolApprovalCard.tsx";
@@ -36,10 +38,12 @@ export function Approvals() {
 	const approvals = useWorkspaceApprovals();
 	const waitingHeading = useId();
 	const waiting = approvals.data?.waiting ?? [];
+	const requests = approvals.data?.accessRequests ?? [];
+	const hasWaiting = waiting.length > 0 || requests.length > 0;
 	const answered = approvals.data?.answered ?? [];
 	const hasResolved = answered.length > 0;
-	const empty = approvals.isSuccess && waiting.length === 0 && !hasResolved;
-	const description = "Bots ask here before they do anything you need to allow.";
+	const empty = approvals.isSuccess && !hasWaiting && !hasResolved;
+	const description = "Requests from bots and members appear here for you to review.";
 	const [showAll, setShowAll] = useState(false);
 	const answeredShown = showAll ? answered : answered.slice(0, ANSWERED_SHOWN);
 	const firstOlder = useRef<HTMLAnchorElement>(null);
@@ -73,17 +77,22 @@ export function Approvals() {
 							</Row>
 						</Alert>
 					)}
-					{approvals.isSuccess && waiting.length === 0 && hasResolved && (
+					{approvals.isSuccess && !hasWaiting && hasResolved && (
 						<EmptyState title="Nothing waiting on you" compact>
 							{description}
 						</EmptyState>
 					)}
-					{approvals.isSuccess && waiting.length > 0 && (
+					{approvals.isSuccess && hasWaiting && (
 						<section aria-labelledby={waitingHeading} className="flex flex-col gap-2.5">
 							<Heading level={2} variant="section" id={waitingHeading} className="mx-0.5">
 								Waiting on you
 							</Heading>
 							<ul className="flex flex-col gap-3">
+								{requests.map((request) => (
+									<li key={request.id}>
+										<AccessRequest request={request} />
+									</li>
+								))}
 								{waiting.map((request) => (
 									<li key={request.call.id}>
 										<WaitingCard request={request} />
@@ -113,6 +122,38 @@ export function Approvals() {
 				</DirectoryBody>
 			)}
 		</Page>
+	);
+}
+
+/** A Manager reviews the proposed addition without receiving the sender's draft. */
+function AccessRequest({ request }: { request: ProjectAccessRequest }) {
+	const { projectId, projectName, requestedBy, kind, name, handle } = request;
+	const answer = useDecideProjectAccess(projectId, request.id);
+	return (
+		<Surface as="article" variant="card" padding={4} className="wrap-anywhere">
+			<Stack gap={3}>
+				<Heading level={3} size="base">
+					Add {name} to {projectName}?
+				</Heading>
+				<Text as="p" size="sm">
+					{requestedBy} asked to add {kind === "bot" ? "the Shared bot" : "the member"} @{handle}.{" "}
+					Adding {name} gives them access to earlier chats and files.
+				</Text>
+				{answer.error && <Alert variant="destructive">{failureMessage(answer.error)}</Alert>}
+				<Row wrap gap={2}>
+					<Button disabled={answer.isPending} onClick={() => answer.mutate("approve")}>
+						Approve
+					</Button>
+					<Button
+						variant="secondary"
+						disabled={answer.isPending}
+						onClick={() => answer.mutate("deny")}
+					>
+						Deny
+					</Button>
+				</Row>
+			</Stack>
+		</Surface>
 	);
 }
 
@@ -172,7 +213,7 @@ function WaitingCard({ request }: { request: ApprovalRequest }) {
 					connectorUrl={connector?.url}
 					connectorChanged={connector?.changed}
 				/>
-				{!call.approval?.instructionVisibility && <FoldedRequest input={call.input} />}
+				{!call.approval?.instructionVisibility && <FoldedRequest call={call} />}
 				<Row wrap justify="between" gap={3} className="mt-3 max-md:flex-col max-md:items-stretch">
 					{call.approval?.instructionVisibility ? (
 						<Link {...approvalLink(request)} className={buttonVariants()}>

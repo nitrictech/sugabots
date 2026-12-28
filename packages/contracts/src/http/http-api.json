@@ -2278,6 +2278,28 @@
 				"UnusableProjectName": 400
 			}
 		},
+		"projects.decideAccessRequest": {
+			"route": "POST /projects/:projectId/access-requests/:requestId",
+			"answers": [
+				204
+			],
+			"params": {
+				"projectId": "uuid",
+				"requestId": "uuid"
+			},
+			"query": {},
+			"body": {
+				"decision": "\"approve\" | \"deny\""
+			},
+			"errors": {
+				"ActionForbidden": 403,
+				"BotCannotReach": 403,
+				"BotNotPublic": 400,
+				"NotInWorkspace": 400,
+				"PersonalBotInProject": 400,
+				"ResourceHidden": 404
+			}
+		},
 		"projects.directChatAccess": {
 			"route": "GET /projects/:projectId/direct-chat-access",
 			"answers": [
@@ -2444,6 +2466,43 @@
 				"BotCannotReach": 403,
 				"LastProjectManager": 409,
 				"NotInProject": 404,
+				"ResourceHidden": 404
+			}
+		},
+		"projects.requestAccess": {
+			"route": "POST /projects/:projectId/access-requests",
+			"answers": [
+				204
+			],
+			"params": {
+				"projectId": "uuid"
+			},
+			"query": {},
+			"body": {
+				"target": "{ kind: \"member\" | \"bot\"; id: uuid }"
+			},
+			"errors": {
+				"ActionForbidden": 403,
+				"BotCannotReach": 403,
+				"ResourceHidden": 404
+			}
+		},
+		"projects.sendListing": {
+			"route": "POST /projects/:projectId/listing",
+			"answers": [
+				204
+			],
+			"params": {
+				"projectId": "uuid"
+			},
+			"query": {},
+			"body": {
+				"memberId": "uuid"
+			},
+			"errors": {
+				"ActionForbidden": 403,
+				"BotCannotReach": 403,
+				"ProjectLinkNotSent": 503,
 				"ResourceHidden": 404
 			}
 		},

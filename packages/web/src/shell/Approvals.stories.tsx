@@ -8,7 +8,7 @@ import { delay, HttpResponse, http } from "msw";
 import { expect, within } from "storybook/test";
 import preview from "#storybook/preview";
 import { storyApproval } from "@/shell/approval-story.test-support.ts";
-import { engineering, revenue } from "@/shell/story-fixtures.test-support.ts";
+import { engineering, linearHandler, revenue } from "@/shell/story-fixtures.test-support.ts";
 import { appHandlers, StoryApp, storyWorkspace } from "@/story-app.test-support.tsx";
 
 /*
@@ -109,6 +109,86 @@ export const Default = meta.story({
 		await expect(
 			within(canvas.getByRole("link", { name: /Delete deal/ })).getByText("Hubspot"),
 		).toBeVisible();
+	},
+});
+
+/** The Manager sees who asked and who would get access, without any chat content. */
+export const ProjectAccess = meta.story({
+	beforeEach({ msw }) {
+		const access = {
+			id: "0199a3a0-0000-7000-8000-000000000712",
+			projectId: revenue.id,
+			projectName: revenue.name,
+			requestedBy: "Sam Rose",
+			kind: "member",
+			name: "Rae Park",
+			handle: "rae",
+		} as const;
+		msw.use(
+			attention,
+			http.get(approvalsUrl, () =>
+				HttpResponse.json({
+					waiting: [],
+					answered: [],
+					accessRequests: [access],
+				} satisfies WorkspaceApprovals),
+			),
+		);
+	},
+	play: async ({ canvas }) => {
+		await expect(
+			await canvas.findByRole("heading", { name: "Add Rae Park to Revenue?" }),
+		).toBeVisible();
+		await expect(canvas.getByRole("button", { name: "Approve" })).toBeEnabled();
+		await expect(canvas.getByRole("button", { name: "Deny" })).toBeEnabled();
+	},
+});
+
+/** The first message stays in its project and needs its own approval after the bot joins. */
+export const MissingProjectBot = meta.story({
+	beforeEach({ msw }) {
+		const proposal = request("13", "start_chat", {
+			id: "approval-1",
+			status: "pending",
+			approvers: "chat",
+			decidedByName: null,
+			decidedAt: null,
+			briefDestination: {
+				botName: linearHandler.name,
+				projectName: revenue.name,
+				projectBot: { projectId: revenue.id, botId: linearHandler.id },
+			},
+		});
+		const call = {
+			...proposal.call,
+			input: {
+				title: "Review the renewal",
+				with: `@${linearHandler.handle}`,
+				brief: "Check the outstanding issues before renewal.",
+			},
+		};
+		let added = false;
+		msw.use(
+			attention,
+			http.get(approvalsUrl, () =>
+				HttpResponse.json({ waiting: [{ ...proposal, call }], answered: [] }),
+			),
+			http.get(`${API}/projects/${revenue.id}/bots`, () =>
+				HttpResponse.json(added ? [linearHandler] : []),
+			),
+			http.post(`${API}/projects/${revenue.id}/bots`, () => {
+				added = true;
+				return new HttpResponse(null, { status: 204 });
+			}),
+		);
+	},
+	play: async ({ canvas, userEvent }) => {
+		const add = await canvas.findByRole("button", { name: "Add Linear Handler to Revenue" });
+		await expect(canvas.getByText("Starts a chat with Linear Handler in Revenue")).toBeVisible();
+		await expect(canvas.getByText("Check the outstanding issues before renewal.")).toBeVisible();
+		await expect(canvas.queryByRole("button", { name: /^Allow/ })).toBeNull();
+		await userEvent.click(add);
+		await expect(await canvas.findByRole("button", { name: /^Allow/ })).toBeEnabled();
 	},
 });
 

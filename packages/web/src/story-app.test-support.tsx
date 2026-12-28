@@ -301,6 +301,7 @@ export function appHandlers(data: StoryAppData = {}): RequestHandler[] {
 					id: "0199a3a0-0000-7000-8000-0000000000d1",
 					role,
 					member: storyMember,
+					handle: "rowan",
 					joinedAt: "2026-09-01T00:00:00.000Z",
 				},
 			]),

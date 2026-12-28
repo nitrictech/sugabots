@@ -1349,6 +1349,7 @@ describe("the settings navigation", () => {
 					id: "0199a3a0-0000-7000-8000-0000000000d1",
 					role: "admin",
 					member: sam,
+					handle: "sam",
 					joinedAt: "2026-09-09T00:00:00.000Z",
 				},
 			]),

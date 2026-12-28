@@ -50,6 +50,8 @@ export function toToolCallPart(
 		directBotChanged,
 		briefBotName,
 		briefProjectName,
+		bot: botId,
+		project: projectId,
 		gitHubRepositoryId,
 		gitHubBaseBranch,
 		gitHubReviewCommit,
@@ -84,7 +86,11 @@ export function toToolCallPart(
 							},
 						}),
 						...(briefBotName && {
-							briefDestination: { botName: briefBotName, projectName: briefProjectName ?? null },
+							briefDestination: {
+								botName: briefBotName,
+								projectName: briefProjectName ?? null,
+								...(projectId && botId && { projectBot: { projectId, botId } }),
+							},
 						}),
 						...(Schema.is(botVisibilitySchema)(instructionVisibility) && { instructionVisibility }),
 						...(automationRoutineId !== undefined && {

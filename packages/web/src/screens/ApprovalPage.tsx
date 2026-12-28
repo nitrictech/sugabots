@@ -160,6 +160,7 @@ export function PendingApprovalAnswer({
 			onDecide={(decision) => review.mutate({ call, decision })}
 			actionLabel={actionLabel}
 			instructionVisibility={call.approval?.instructionVisibility}
+			projectBot={call.approval?.briefDestination?.projectBot}
 			pinned={phone}
 		/>
 	);

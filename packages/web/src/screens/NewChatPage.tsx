@@ -23,13 +23,13 @@ import { WatchingAvatar } from "@/shell/Bot.tsx";
 import { PageHeader } from "@/shell/Page.tsx";
 import { Row, Stack } from "@/ui/primitives/layout.tsx";
 import { Heading, Text } from "@/ui/primitives/typography.tsx";
-import { ChatComposer } from "./ChatComposer.tsx";
 import { draftAudience, useChatBots } from "./chat-recipients.ts";
 import { composerReplies } from "./composer-replies.tsx";
 import { ProjectAccessButton } from "./DirectChatAccess.tsx";
 import { FileDropTarget } from "./FileDropTarget.tsx";
 import { composerMentionable } from "./mentions.tsx";
 import { ParticipantFaces } from "./ParticipantFaces.tsx";
+import { ProjectChatComposer } from "./ProjectMention.tsx";
 
 /**
  * Where a chat starts from its first message: a bot's or a project's new
@@ -183,7 +183,9 @@ function NewChat({
 							)}
 						</div>
 					</div>
-					<ChatComposer
+					<ProjectChatComposer
+						project={membersQuery.data && project}
+						members={membersQuery.data}
 						label={`Message ${name}`}
 						placeholder={
 							project

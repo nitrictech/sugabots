@@ -593,6 +593,47 @@ export const projectBot = pgTable(
 	],
 );
 
+/** One pending request per project and target. Leaving ends requests made by or for that member. */
+export const projectAccessRequest = pgTable(
+	"project_access_request",
+	{
+		id: primaryKey(),
+		workspaceId: uuid("workspace_id").notNull(),
+		projectId: uuid("project_id").notNull(),
+		requestedById: uuid("requested_by_id").notNull(),
+		memberId: uuid("member_id"),
+		botId: uuid("bot_id"),
+	},
+	(table) => [
+		check(
+			"project_access_request_one_target",
+			sql`(${table.memberId} is null) <> (${table.botId} is null)`,
+		),
+		foreignKey({
+			columns: [table.projectId, table.workspaceId],
+			foreignColumns: [project.id, project.workspaceId],
+			name: "project_access_request_project_fkey",
+		}).onDelete("cascade"),
+		foreignKey({
+			columns: [table.projectId, table.requestedById],
+			foreignColumns: [projectMember.projectId, projectMember.memberId],
+			name: "project_access_request_sender_fkey",
+		}).onDelete("cascade"),
+		foreignKey({
+			columns: [table.workspaceId, table.memberId],
+			foreignColumns: [membership.workspaceId, membership.userId],
+			name: "project_access_request_member_fkey",
+		}).onDelete("cascade"),
+		foreignKey({
+			columns: [table.botId, table.workspaceId],
+			foreignColumns: [bot.id, bot.workspaceId],
+			name: "project_access_request_bot_fkey",
+		}).onDelete("cascade"),
+		uniqueIndex("project_access_request_member_idx").on(table.projectId, table.memberId),
+		uniqueIndex("project_access_request_bot_idx").on(table.projectId, table.botId),
+	],
+);
+
 /** A bot a member pinned to their sidebar. */
 export const pinnedBot = pgTable(
 	"pinned_bot",

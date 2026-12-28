@@ -20,7 +20,6 @@ import {
 	and,
 	eq,
 	inArray,
-	isNotNull,
 	isNull,
 	ne,
 	not,
@@ -42,6 +41,7 @@ import {
 	botMemberIds,
 	isBotManager,
 	isBotMember,
+	reachesBotFor,
 	reachesProjectFor,
 } from "../authorization/access.ts";
 import {
@@ -622,22 +622,19 @@ export const captureTurnAdmission = (db: Executor, facts: TurnFacts) =>
 						),
 						who,
 					);
+		// A project turn can propose a chat with an absent Shared bot. Save eligible
+		// IDs separately so this never grants the turn reach to another bot's work.
 		const briefRecipients =
-			facts.inOwnChats &&
-			!memberBounds &&
-			facts.askedBy.kind === "member" &&
-			canWriteBrief(facts.reason)
+			!memberBounds && facts.askedBy.kind === "member" && canWriteBrief(facts.reason)
 				? yield* db
-						.select({ id: project.defaultOfBotId })
-						.from(project)
+						.select({ id: bot.id })
+						.from(bot)
 						.where(
 							and(
-								eq(project.workspaceId, facts.workspace),
-								eq(project.deleting, false),
-								isNotNull(project.defaultOfBotId),
-								isNull(project.personalMemberId),
-								notInArray(project.defaultOfBotId, chatProjectBotIds),
-								reachesProjectFor(project.id, facts.askedBy.member),
+								eq(bot.workspaceId, facts.workspace),
+								facts.inOwnChats ? ne(bot.visibility, "draft") : eq(bot.visibility, "public"),
+								notInArray(bot.id, chatProjectBotIds),
+								reachesBotFor(bot.id, facts.askedBy.member),
 							),
 						)
 				: [];
@@ -659,7 +656,7 @@ export const captureTurnAdmission = (db: Executor, facts: TurnFacts) =>
 		};
 		return {
 			admission,
-			briefRecipientBotIds: briefRecipients.flatMap(({ id }) => (id === null ? [] : [id])),
+			briefRecipientBotIds: briefRecipients.map(({ id }) => id),
 		};
 	});
 

@@ -17,6 +17,7 @@ import {
 	apiAnswers,
 	bots,
 	controlledEventStream,
+	juno,
 	linear,
 	mount,
 	onWideScreen,
@@ -441,6 +442,53 @@ describe("a project's chat", () => {
 
 		await screen.findByLabelText(`Message ${robin.name}`);
 		expect(screen.queryByText(`${lead.name} may reply.`)).toBeNull();
+	});
+
+	it("lets the sender share just a Public listing and dismiss a second mention without adding anyone", async () => {
+		client.api.projects.listBots.mockReturnValue(Effect.succeed([lead, other]));
+		client.api.projects.sendListing.mockReturnValue(Effect.void);
+		mount(`/suga/projects/${project.slug}/${chatId}`);
+		const composer = await screen.findByRole("textbox");
+		writeDraft(composer, `@juno @${linear.handle} check the private quote`);
+		const send = screen.getByRole("button", { name: "Send message" });
+		await screen.findByRole("button", { name: "Add Juno to Sales" });
+		expect(send.hasAttribute("disabled")).toBe(true);
+		fireEvent.click(screen.getByRole("button", { name: "Let them know" }));
+		await screen.findByRole("button", { name: "Add Linear Handler to Sales" });
+		expect(client.api.projects.sendListing).toHaveBeenCalledWith({
+			params: { projectId: project.id },
+			payload: { memberId: juno.id },
+		});
+		expect(screen.queryByRole("button", { name: "Let them know" })).toBeNull();
+		fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+		expect(send.hasAttribute("disabled")).toBe(false);
+		expect(composer.textContent).toContain("check the private quote");
+		expect(client.api.projects.addMember).not.toHaveBeenCalled();
+		expect(client.api.projects.addBot).not.toHaveBeenCalled();
+	});
+
+	it("offers a Private project's Contributor a Manager review without exposing the listing", async () => {
+		client.api.projects.list.mockReturnValue(
+			Effect.succeed([
+				{
+					...project,
+					visibility: "private",
+					permissions: { ...CONTRIBUTOR_IN_PROJECT, addMembersAndBots: false },
+				},
+			]),
+		);
+		client.api.projects.requestAccess.mockReturnValue(Effect.void);
+		mount(`/suga/projects/${project.slug}/${chatId}`);
+		writeDraft(await screen.findByRole("textbox"), "@juno check the private quote");
+		const ask = await screen.findByRole("button", { name: "Ask a Manager" });
+		expect(screen.queryByRole("button", { name: "Add Juno to Sales" })).toBeNull();
+		expect(screen.queryByRole("button", { name: "Let them know" })).toBeNull();
+		fireEvent.click(ask);
+		await screen.findByText("Asked a Manager to add Juno.");
+		expect(client.api.projects.requestAccess).toHaveBeenCalledWith({
+			params: { projectId: project.id },
+			payload: { target: { kind: "member", id: juno.id } },
+		});
 	});
 
 	it("checks the private lead and holds a draft for a private bot with no model", async () => {

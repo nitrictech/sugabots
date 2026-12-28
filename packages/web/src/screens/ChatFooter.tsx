@@ -7,7 +7,7 @@ import { listNames } from "@/lib/name-list.ts";
 import { resourcePermissions } from "@/lib/resource-owner.tsx";
 import { Text } from "@/ui/primitives/typography.tsx";
 import { StopRun } from "./AutomationRun.tsx";
-import { ChatComposer, ComposerStrip } from "./ChatComposer.tsx";
+import { ComposerStrip } from "./ChatComposer.tsx";
 import { ConnectorsNotice } from "./ConnectorsNotice.tsx";
 import {
 	type ChatBots,
@@ -19,6 +19,7 @@ import { composerReplies } from "./composer-replies.tsx";
 import { ProjectAccessButton } from "./DirectChatAccess.tsx";
 import { composerMentionable, mentionableIn } from "./mentions.tsx";
 import type { MessageSending } from "./message-sending.ts";
+import { ProjectChatComposer } from "./ProjectMention.tsx";
 import { anyoneTyping, type Typer, TypingIndicator } from "./TypingIndicator.tsx";
 
 /** Shown when marking a chat resolved, or reopening it, did not save. */
@@ -90,7 +91,9 @@ export function ChatFooter({
 	const interrupt = useInterruptTurns(details, canStopRun);
 	return (
 		<div className="mx-auto w-full max-w-3xl shrink-0 px-4 max-md:mb-chat md:px-5 md:pb-4">
-			<ChatComposer
+			<ProjectChatComposer
+				project={"project" in chatLocation ? chatLocation.project : undefined}
+				members={details.membersReachingProject}
 				label={composerLabel({ audience, chatKind: details.chat.kind, chatName })}
 				model={model}
 				projectAccess={

@@ -160,7 +160,7 @@ export const chatsContracts = {
 	}),
 	"chats.startBriefedChat": OperationContract.make("chats.startBriefedChat", {
 		description:
-			"Ask the member to approve starting a new chat with you or another bot for a separate piece of work. The new chat's bot answers your brief, so include the work and the facts it needs. Tell the member the title of the chat once it starts.",
+			"Ask the member to approve the first message and destination of a new chat with you or another bot. A project chat stays in this project. The member can add a missing Shared bot or ask a Manager before approving. Include the work and facts the bot needs. Tell the member the title once it starts.",
 		input: Schema.Struct({
 			title: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(120)).annotate({
 				description: 'A short title for the work, like "Refund report for March".',

@@ -79,10 +79,17 @@ const meta = preview.meta({
 			),
 			http.get(`${workspace}/memberships`, () =>
 				HttpResponse.json([
-					{ id: admin, member: storyMember, role: "admin", joinedAt: "2026-09-01T00:00:00.000Z" },
+					{
+						id: admin,
+						member: storyMember,
+						role: "admin",
+						handle: "rowan",
+						joinedAt: "2026-09-01T00:00:00.000Z",
+					},
 					{
 						id: manager,
 						member: personalBot.createdBy,
+						handle: "mara",
 						role: "member",
 						joinedAt: "2026-09-02T00:00:00.000Z",
 					},

@@ -350,6 +350,10 @@ export const toolCallPartSchema = Schema.Struct({
 				Schema.Struct({
 					botName: Schema.String,
 					projectName: Schema.NullOr(Schema.String),
+					/** The exact project and bot to check before approving a project chat. */
+					projectBot: Schema.optionalKey(
+						Schema.Struct({ projectId: uuidSchema, botId: uuidSchema }),
+					),
 				}),
 			),
 			/** Who can read the proposed instructions. Approving a draft publishes it. */

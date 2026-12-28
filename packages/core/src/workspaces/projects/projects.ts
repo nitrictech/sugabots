@@ -30,6 +30,7 @@ import { type FenceRefusal, holdTurnOf, recordTurnProjectGrant } from "../../cha
 import { ProjectComputers } from "../../computers/project-computers.ts";
 import { serviceOperations, Transaction, transaction } from "../../database/database.ts";
 import { EventOutbox } from "../../database/events/outbox.ts";
+import { Email } from "../../email/email.ts";
 import type { Approved } from "../../proofs/approved.ts";
 import type { CanJoinProject } from "../../proofs/can-join-project.ts";
 import type { ProjectDeletionStarted } from "../../proofs/deletion-started.ts";
@@ -48,11 +49,19 @@ import type { ReachesProject } from "../../proofs/reaches-project.ts";
 import type { SignedInUser } from "../../proofs/signed-in-user.ts";
 import type { HoldsWorkspaceLock } from "../../proofs/workspace-lock.ts";
 import type { CanCreateProjects, CanReadWorkspace } from "../../proofs/workspace-permissions.ts";
+import { ServerSettings } from "../../server-settings/server-settings.ts";
 import { pinsChanged } from "../../streams/pins-changed.ts";
 import { reachChanged, reachNarrowed } from "../../streams/reach-changes.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { projectBots } from "../bots/bot-reads.ts";
 import { lockMemberPins } from "../pins.ts";
+import {
+	approvalsChanged,
+	listingFor,
+	requestAddition,
+	type Target,
+	takeAccessRequest,
+} from "./access-requests.ts";
 import { newProjectSlug, projectSeenAs } from "./project.ts";
 import {
 	membersReachingProjectNamed,
@@ -118,6 +127,29 @@ export interface Interface {
 	readonly membersReaching: <P, J>(
 		reach: ReachesProject<P, J>,
 	) => Effect.Effect<MemberParticipant[]>;
+	readonly requestAccess: <P, W, J>(
+		lock: HoldsWorkspaceLock<P, W>,
+		sender: SignedInUser<P>,
+		reach: ReachesProject<P, J>,
+		target: Target,
+	) => Effect.Effect<void, ResourceHidden, Transaction>;
+	readonly decideAccessRequest: <P, J>(
+		manager: SignedInUser<P>,
+		canManage: CanChangeProjectMembers<P, J>,
+		requestId: string,
+		decision: "approve" | "deny",
+	) => Effect.Effect<
+		void,
+		ResourceHidden | NotInWorkspace | BotNotPublic | PersonalBotInProject,
+		Transaction
+	>;
+	/** Prepare only the listing link under the lock. Send after releasing it. */
+	readonly listingEmail: <P, W, J>(
+		lock: HoldsWorkspaceLock<P, W>,
+		sender: SignedInUser<P>,
+		reach: ReachesProject<P, J>,
+		memberId: string,
+	) => Effect.Effect<Email.Message, ResourceHidden, Transaction>;
 	/** Adds `member` to the project. Adding somebody already in it changes nothing. */
 	readonly addMember: <P, J, U>(
 		canChange: CanAddToProject<P, J> | CanAdministerProjectMembers<P, J>,
@@ -175,6 +207,8 @@ export const make = Effect.gen(function* () {
 	const operation = yield* serviceOperations<Interface>("Projects");
 	const store = yield* ProjectStore.Service;
 	const outbox = yield* EventOutbox.Service;
+	const from = yield* Email.transactionalSender;
+	const { webAppUrl } = yield* ServerSettings.Service;
 
 	/** Records, in the transaction that changed them, that the project's members or bots changed. */
 	const membersChanged = ({ workspaceId, projectId }: { workspaceId: string; projectId: string }) =>
@@ -309,6 +343,49 @@ export const make = Effect.gen(function* () {
 
 		membersReaching: (reach) =>
 			operation("membersReaching", membersReachingProjectNamed(reach.project.value)),
+
+		requestAccess: (lock, sender, reach, target) =>
+			operation(
+				"requestAccess",
+				requestAddition(lock, sender, reach, target).pipe(Effect.flatMap(outbox.publish)),
+			),
+
+		decideAccessRequest: (manager, canManage, requestId, decision) =>
+			operation(
+				"decideAccessRequest",
+				Effect.gen(function* () {
+					const {
+						project: { value: projectId },
+						workspace: workspaceId,
+					} = canManage.reach;
+					const target = yield* takeAccessRequest(canManage, requestId);
+					if (decision === "deny") return yield* outbox.publish(yield* approvalsChanged(projectId));
+					const change = { workspaceId, projectId, actorId: manager.userId };
+					if (target.botId) {
+						yield* store.addBot({ ...change, botId: target.botId });
+					} else if (
+						!target.memberId ||
+						!(yield* store.addMember({ ...change, memberId: target.memberId }))
+					) {
+						return yield* new NotInWorkspace();
+					}
+					yield* membersChanged(change);
+				}),
+			),
+
+		listingEmail: (lock, _sender, reach, memberId) =>
+			operation(
+				"listingEmail",
+				Effect.gen(function* () {
+					const { email, path } = yield* listingFor(lock, reach, memberId);
+					return {
+						from,
+						to: [{ email }],
+						subject: "A project on Sugabots",
+						text: `${webAppUrl}${path}`,
+					} satisfies Email.Message;
+				}),
+			),
 
 		addMember: (canChange, member) =>
 			operation(
