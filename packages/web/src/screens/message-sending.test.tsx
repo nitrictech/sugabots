@@ -134,6 +134,18 @@ afterEach(() => {
 	vi.unstubAllGlobals();
 });
 
+it("sends a group mention without adding the previous message's bot", async () => {
+	client.api.chats.send.mockReturnValue(Effect.succeed({}) as never);
+	const { result } = renderHook(useComposer, { wrapper: InRoute });
+	await waitFor(() => expect(result.current).not.toBeNull());
+	act(() => {
+		result.current.setShownMessages([samsMessageTo(triager)]);
+		result.current.setDraft("@here standup is starting");
+	});
+	await act(() => result.current.sending.submit());
+	expect(sentPayloads()[0]?.message).toBe("@here standup is starting");
+});
+
 describe("a message that is not sent", () => {
 	it("keeps a later file-only draft separate from a failed send when reopening the chat", async () => {
 		const first = pendingAnswer();

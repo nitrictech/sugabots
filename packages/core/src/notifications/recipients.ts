@@ -1,8 +1,8 @@
 import {
 	type AutomationRunNotifications,
 	chatNotificationTag,
+	groupMention,
 	mentionedHandles,
-	mentionsEveryone,
 	type NotificationContent,
 	type NotificationLevel,
 	notifiesMembers,
@@ -149,23 +149,33 @@ export const forMessage = Effect.fn("Notifications.forMessage")(function* (
 	if (!place) return [];
 	const automationResult = place.kind === "automation_feed" ? written.resultOf : null;
 	if (!automationResult && !notifiesMembers(place.kind)) return [];
-	const mentioned = new Set(mentionedHandles(written.content));
+	const handles = mentionedHandles(written.content);
+	const mentioned = new Set(handles);
 	const { author, authorName } = written;
-	// Only a member's `@here` or `@channel`: a bot's would let whatever it read or was asked to say page the whole project.
-	const addressesEveryone = author.kind === "member" && mentionsEveryone(written.content);
+	// A bot must never be able to notify a group with text it was asked to repeat.
+	const [posted] =
+		author.kind === "member" && groupMention(handles)
+			? yield* db
+					.select({ mentions: message.mentions })
+					.from(message)
+					.where(eq(message.id, written.messageId))
+			: [];
+	const groupMembers = new Set(posted?.mentions);
 	// A bot's chat, in its default project, is that bot's; in a project's chat, what a bot posts is.
 	const botId = place.botId ?? (author.kind === "bot" ? author.botId : null);
 	const reaching = yield* membersReaching(db, place, botId, now);
 	return reaching.flatMap((member): Addressed[] => {
 		if (author.kind === "member" && member.id === author.memberId) return [];
-		const reason: Reason =
-			addressesEveryone || (member.assignedAt <= writtenAt && mentioned.has(member.handle))
-				? "mention"
-				: member.id === written.repliesTo
-					? "reply"
-					: member.participant
-						? "participant"
-						: "activity";
+		const addressed =
+			groupMembers.has(member.id) ||
+			(member.assignedAt <= writtenAt && mentioned.has(member.handle));
+		const reason: Reason = addressed
+			? "mention"
+			: member.id === written.repliesTo
+				? "reply"
+				: member.participant
+					? "participant"
+					: "activity";
 		if (automationResult && reason !== "mention") return [];
 		if (!wants(member, reason, now)) return [];
 		return [

@@ -14,6 +14,7 @@ import type { UserText } from "@sugabots/errors";
 import { and, eq, gt, inArray, isNotNull, isNull, lt, lte, or, type SQL, sql } from "drizzle-orm";
 import { Context, DateTime, Duration, Effect, Layer, Schedule } from "effect";
 import type { ChatEvent } from "../chats/events.ts";
+import { chatWorkspace } from "../chats/store/participants.ts";
 import {
 	afterCommit,
 	Database,
@@ -27,11 +28,13 @@ import { EventBus } from "../database/events/bus.ts";
 import type { DomainEvents } from "../database/events/domain-events.ts";
 import { EventOutbox } from "../database/events/outbox.ts";
 import {
+	membership,
 	notificationDelivery,
 	notificationOverride,
 	notificationSettings,
 	pendingNotification,
 	project,
+	workspacePresence,
 } from "../database/schema.ts";
 import type { ReachesBot } from "../proofs/reaches-bot.ts";
 import type { ReachesProject } from "../proofs/reaches-project.ts";
@@ -90,7 +93,7 @@ export interface Interface {
 	readonly unmute: <P>(signedIn: SignedInUser<P>, place: Place) => Effect.Effect<void>;
 	/** Notifies every open tab of the member's, whatever they chose, so they can see it works. */
 	readonly sendTest: <P>(signedIn: SignedInUser<P>) => Effect.Effect<void>;
-	/** Tells the member's other tabs what one of theirs is looking at. */
+	/** Records this tab's workspace activity and tells the member's other tabs which chat it shows. */
 	readonly reportPresence: <P>(
 		signedIn: SignedInUser<P>,
 		presence: Presence,
@@ -243,6 +246,10 @@ export const make = Effect.gen(function* () {
 	const sendLeftBehind = Effect.gen(function* () {
 		const now = yield* DateTime.now;
 		const stillNews = DateTime.toDateUtc(DateTime.subtractDuration(now, NEWS_FOR));
+		// Keep expired sequences for a little longer than presence lasts, for reports still in flight.
+		yield* query((db) =>
+			db.delete(workspacePresence).where(lt(workspacePresence.reportedAt, stillNews)),
+		);
 		yield* query((db) =>
 			db.delete(pendingNotification).where(lt(pendingNotification.createdAt, stillNews)),
 		);
@@ -479,9 +486,37 @@ export const make = Effect.gen(function* () {
 		reportPresence: (signedIn, reported) =>
 			operation(
 				"reportPresence",
-				Effect.promise(() =>
-					bus.publish(userStream(signedIn.userId), streamEvent("presence", reported)),
-				),
+				Effect.gen(function* () {
+					const { clientId, sequence, chatId } = reported;
+					const workspace =
+						reported.workspaceId === undefined && chatId
+							? chatWorkspace(chatId)
+							: reported.workspaceId;
+					const report = {
+						membershipId: workspace
+							? sql`(select ${membership.id} from ${membership}
+								where ${membership.workspaceId} = ${workspace} and ${membership.userId} = ${signedIn.userId}
+								and not ${membership.leaving})`
+							: null,
+						sequence,
+						reportedAt: yield* DateTime.nowAsDate,
+					};
+					const [accepted] = yield* query((db) =>
+						db
+							.insert(workspacePresence)
+							.values({ sessionId: signedIn.session, clientId, ...report })
+							.onConflictDoUpdate({
+								target: [workspacePresence.sessionId, workspacePresence.clientId],
+								set: { ...report, membershipId: sql`excluded.membership_id` },
+								setWhere: lt(workspacePresence.sequence, sequence),
+							})
+							.returning({ clientId: workspacePresence.clientId }),
+					);
+					if (!accepted) return;
+					yield* Effect.promise(() =>
+						bus.publish(userStream(signedIn.userId), streamEvent("presence", reported)),
+					);
+				}),
 			),
 
 		handler: (events) =>

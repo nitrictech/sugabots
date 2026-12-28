@@ -614,6 +614,7 @@ export const message = pgTable(
 		status: text("status").$type<MessageStatus>().notNull(),
 		parts: jsonb("parts").$type<StoredMessagePart[]>().notNull(),
 		content: text("content").notNull(),
+		/** Member IDs addressed by a group mention when posted. Never exposed on the message. */
 		mentions: jsonb("mentions").$type<string[]>().notNull().default([]),
 		turnId: uuid("turn_id").references(() => turn.id, { onDelete: "set null" }),
 		/**

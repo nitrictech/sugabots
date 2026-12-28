@@ -98,7 +98,7 @@ function connector(handle: string, name: string, url: string): Connector {
 	};
 }
 
-/** Someone else in the project, whom a member's `@here` or `@channel` would notify. */
+/** Someone else in the project, who could receive a group mention. */
 const jay = testMember({ id: "0199a3a0-0000-7000-8000-0000000000d1", name: "Jay Park" });
 
 /** Renders the chat, and returns `update` to redraw it as a live one would. */
@@ -235,20 +235,20 @@ describe("what members and bots write", () => {
 		screen.getByText(/I asked @issue-triager/);
 	});
 
-	it("marks a member's @here and @channel as mentions of everyone, but not a bot's", async () => {
+	it("keeps old @channel text readable and marks only a member's current group mentions", async () => {
 		show([
-			reply([{ type: "text", text: "@here the deploy is out, @channel please check." }], {
+			reply([{ type: "text", text: "@here @everyone. We used @channel before." }], {
 				id: "0199a3a0-0000-7000-8000-0000000000c0",
 				author: testMember({ id: signedIn.id, name: signedIn.name }),
 				createdAt: "2026-09-18T09:00:00.000Z",
 			}),
-			reply([{ type: "text", text: "Checked. @channel it is fine." }]),
+			reply([{ type: "text", text: "Checked. @everyone it is fine." }]),
 		]);
 
-		const chips = await screen.findAllByText(/^(@here|@channel)$/, { selector: "span" });
-
-		// The bot's `@channel` is not among them.
-		expect(chips.map((chip) => chip.textContent)).toEqual(["@here", "@channel"]);
+		await screen.findByRole("button", { name: "@here" });
+		screen.getByRole("button", { name: "@everyone" });
+		screen.getByText(/We used @channel before/);
+		screen.getByText(/Checked. @everyone it is fine/);
 	});
 });
 

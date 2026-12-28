@@ -38,6 +38,7 @@ import {
 	projectMember,
 	toolCall,
 	turn,
+	workspacePresence,
 } from "../database/schema.ts";
 import {
 	closeDatabase,
@@ -448,27 +449,63 @@ describe.skipIf(!process.env.DATABASE_URL)("notifications, against Postgres", ()
 		expect(sentTo(second.id)).toEqual([]);
 	});
 
-	it.each(["@here the launch moved to Friday", "@channel the launch moved to Friday"])(
-		"tells everyone in the project of a member's %s, but not the author or an outsider",
-		async (text) => {
-			const chat = await projectChat();
+	// Post through chat so the group audience is captured before we deliver the event.
+	const postAsAda = async (chatId: string, content: string) => {
+		const { callOperation, signedIn } = await operations;
+		const message = await callOperation(await signedIn.member(members.ada.id), "chats.send", {
+			chatId,
+			retryKey: crypto.randomUUID(),
+			message: content,
+		});
+		return ChatEvent.MessagePosted({ chatId, workspaceId, message });
+	};
 
-			await emit(memberPosted(chat, members.ada, text));
+	it("sends group mentions once to the project members addressed when posted", async () => {
+		const chatId = await projectChat();
+		// Bob is working in another project while his other tab is idle.
+		const elsewhere = await chatWithBot([members.bob.id]);
+		await as(members.bob.id, async (bob) => {
+			await bob.reportPresence({ clientId: crypto.randomUUID(), chatId: elsewhere, sequence: 1 });
+			await bob.reportPresence({
+				clientId: crypto.randomUUID(),
+				chatId: null,
+				workspaceId: null,
+				sequence: 1,
+			});
+		});
+		// Cy's last report expired. Reconnecting before delivery doesn't change the audience.
+		const tab = { clientId: crypto.randomUUID(), chatId: null, workspaceId };
+		const connect = (sequence: number) =>
+			as(members.cy.id, (cy) => cy.reportPresence({ ...tab, sequence }));
+		await connect(1);
+		await onDatabase((db) =>
+			db
+				.update(workspacePresence)
+				.set({ reportedAt: new Date(0) })
+				.where(eq(workspacePresence.clientId, tab.clientId)),
+		);
+		const here = await postAsAda(chatId, "@Here the launch moved to Friday");
+		const everyone = await postAsAda(chatId, "@here @everyone standup is canceled");
+		await connect(2);
 
-			expect(sentTo(members.bob.id)).toEqual([
-				expect.objectContaining({
-					title: `${members.ada.name} mentioned you in Launch`,
-					body: text,
-				}),
-			]);
-			expect(sentTo(members.cy.id)).toHaveLength(1);
-			expect(sentTo(members.ada.id)).toEqual([]);
-			expect(sentTo(members.outsider.id)).toEqual([]);
-		},
-	);
+		await emit(here, everyone);
+		const mention = (body: string) =>
+			expect.objectContaining({
+				title: `${members.ada.name} mentioned you in Launch`,
+				body,
+			});
+		expect(sentTo(members.bob.id)).toEqual([
+			mention(here.message.content),
+			mention(everyone.message.content),
+		]);
+		expect(sentTo(members.cy.id)).toEqual([mention(everyone.message.content)]);
+		expect(sentTo(members.ada.id)).toEqual([]);
+		expect(sentTo(members.outsider.id)).toEqual([]);
+	});
 
-	it("tells nobody who has stopped reaching the chat by the time it is sent", async () => {
+	it("skips a member who lost access between the group mention and its delivery", async () => {
 		const chat = await projectChat();
+		const announcement = await postAsAda(chat, "@everyone the launch moved");
 		await onDatabase((db) =>
 			db
 				.delete(projectMember)
@@ -477,13 +514,7 @@ describe.skipIf(!process.env.DATABASE_URL)("notifications, against Postgres", ()
 				),
 		);
 
-		await emit(
-			memberPosted(
-				chat,
-				members.ada,
-				`@${handleFromName(members.bob.name)} @${handleFromName(members.cy.name)} the launch moved`,
-			),
-		);
+		await emit(announcement);
 
 		expect(sentTo(members.cy.id)).toHaveLength(1);
 		expect(sentTo(members.bob.id)).toEqual([]);
@@ -855,11 +886,11 @@ describe.skipIf(!process.env.DATABASE_URL)("notifications, against Postgres", ()
 		});
 	});
 
-	it("does not let a bot reach everyone with @channel", async () => {
+	it("ignores group mentions written by a bot", async () => {
 		const chat = await chatWithBot([members.ada.id]);
 		await chooseLevel(members.ada.id, "all");
 
-		await emit(await botReplied(chat, "@channel I am done."));
+		await emit(await botReplied(chat, "@here @everyone I am done."));
 
 		expect(sentTo(members.ada.id)).toEqual([
 			expect.objectContaining({ title: "Scout in Release notes" }),

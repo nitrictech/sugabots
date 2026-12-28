@@ -39,6 +39,7 @@ import {
 } from "@/ui/primitives/dropdown-menu.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { SectionLabel } from "@/ui/primitives/section-label.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
 import { AttachmentTray, LeftOutNote } from "./ComposerAttachments.tsx";
 import { MentionEditor, type MentionEditorHandle } from "./MentionEditor.tsx";
 import { MentionChip, type MentionTarget, mentionTargetKey } from "./mentions.tsx";
@@ -878,10 +879,12 @@ function MentionOption({ suggestion }: { suggestion: MentionTarget }) {
 					<AtSign />
 				</span>
 				<span className="flex min-w-0 flex-1 flex-col gap-px">
-					<span className="truncate font-medium text-sm">@{suggestion.handle}</span>
-					<span className="truncate text-muted-foreground text-xs">
-						Notifies {formatCount(suggestion.notifies.length, "member", "members")}
-					</span>
+					<Text weight="medium" size="sm">
+						@{suggestion.handle}
+					</Text>
+					<Text size="xs" tone="muted">
+						{suggestion.description}
+					</Text>
 				</span>
 			</>
 		);

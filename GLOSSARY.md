@@ -103,7 +103,7 @@ Tell members who can see their work before they send a message or file. See [pro
 | **Participant** | A member or bot that has posted in the chat. | member (of a chat), collaborator |
 | **Mention** | An `@handle` addressing one member or bot. It grants no access. For someone outside the project, offer [permitted actions](https://github.com/nitrictech/sugabots-architecture-docs/blob/main/09-collaboration.md#mentions-and-invitations) only. | tag, ping |
 | **Group mention** | `@everyone` addresses all project members. `@here` addresses those online anywhere in the workspace. Neither alone starts a bot turn. | @all, broadcast |
-| **Floor** | Which bots answer. Project bot mentions take priority, then a reply to a bot. A teammate-only mention starts no turn. Otherwise the default bot answers, if available. | routing, dispatch, turn-taking |
+| **Floor** | Which bots answer. Project bot mentions take priority, then a reply to a bot. A group mention alone starts no turn. When only individual teammates are mentioned, the default bot may reply if it can help. Otherwise the default bot answers, if available. | routing, dispatch, turn-taking |
 | **Collaboration** | A bot mentions a project bot for help. The helper replies in the same chat for the same asker or run, using its own permissions. A **hand-back** lets the first bot use the answer. | delegation, handoff, subagent, subtask |
 | **Resolved** | Finished for everyone. Any project member can resolve or reopen a chat. Posting reopens it. | done, archived, closed |
 | **Notification** | A notice of relevant activity, such as a mention or pending approval. Recipients depend on current access, participation and preferences. | alert, ping |

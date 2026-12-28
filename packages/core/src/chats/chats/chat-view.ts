@@ -15,12 +15,7 @@ import type {
 	RunMark,
 	WorkspaceApprovals,
 } from "@sugabots/contracts";
-import {
-	GROUP_MENTION_HANDLES,
-	mentionPattern,
-	messagePreview,
-	textWithoutNarration,
-} from "@sugabots/contracts";
+import { mentionPattern, messagePreview, textWithoutNarration } from "@sugabots/contracts";
 import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import {
 	and,
@@ -864,8 +859,7 @@ function caughtUpAt(db: Executor, memberId: string, chatId: SQLWrapper): SQL<Dat
 	return sql<Date | null>`greatest((${joined}) - interval '1 microsecond', (${readThrough}), (${lastWritten}))`;
 }
 
-/** Direct mentions count from when this handle first identified this member alone.
- * A group mention counts only in a message from a member. */
+/** A direct mention follows the handle assignment. A group keeps its audience from posting. */
 const mentionsOf = Effect.fn("ChatView.mentionsOf")(function* (
 	workspaceId: string,
 	memberId: string,
@@ -882,10 +876,7 @@ const mentionsOf = Effect.fn("ChatView.mentionsOf")(function* (
 	if (!member) return sql`false`;
 	return sql`(${message.content} <> '' and ${message.content} like '%@%' and (
 		(${message.createdAt} >= ${member.assignedAt} and ${message.content} ~* ${mentionPattern(member.handle)}) or
-		(${message.authorMemberId} is not null and (${sql.join(
-			GROUP_MENTION_HANDLES.map((group) => sql`${message.content} ~* ${mentionPattern(group)}`),
-			sql` or `,
-		)}))))`;
+		(${message.authorMemberId} is not null and ${message.mentions} ? ${memberId})))`;
 });
 
 /** How far back what waits for a member goes: past this, a message is old news, read or not. */

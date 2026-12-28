@@ -6,6 +6,7 @@ import type {
 } from "@sugabots/contracts";
 import { sql } from "drizzle-orm";
 import {
+	bigint,
 	boolean,
 	check,
 	primaryKey as compositePrimaryKey,
@@ -19,8 +20,26 @@ import {
 } from "drizzle-orm/pg-core";
 import { chat, toolCall } from "../chats/sql.ts";
 import { primaryKey, stamp, updatedStamp } from "../database/sql.ts";
-import { bot, project, user } from "../workspaces/sql.ts";
+import { bot, membership, project, session, user } from "../workspaces/sql.ts";
 import type { NotificationCause } from "./notifications.ts";
+
+/** A tab's last report. An inactive tab keeps its sequence so a delayed report can't revive it. */
+export const workspacePresence = pgTable(
+	"workspace_presence",
+	{
+		sessionId: uuid("session_id")
+			.notNull()
+			.references(() => session.id, { onDelete: "cascade" }),
+		clientId: uuid("client_id").notNull(),
+		membershipId: uuid("membership_id").references(() => membership.id, { onDelete: "cascade" }),
+		sequence: bigint("sequence", { mode: "number" }).notNull(),
+		reportedAt: stamp("reported_at"),
+	},
+	(table) => [
+		compositePrimaryKey({ columns: [table.sessionId, table.clientId] }),
+		index("workspace_presence_membership_idx").on(table.membershipId),
+	],
+);
 
 const notificationLevel = (name: string) => text(name).$type<NotificationLevel>();
 

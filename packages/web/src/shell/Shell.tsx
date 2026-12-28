@@ -1,4 +1,4 @@
-import { Outlet } from "@tanstack/react-router";
+import { Outlet, useParams } from "@tanstack/react-router";
 import { cn } from "cn";
 import { Schema } from "effect";
 import { type ReactNode, Suspense, useLayoutEffect, useRef, useState } from "react";
@@ -8,7 +8,7 @@ import { readStoredJson, writeStored } from "@/lib/browser-storage.ts";
 import { useWorkspaceEvents } from "@/lib/chat-events.ts";
 import { useAttentionCounts } from "@/lib/chats.ts";
 import { matchesMedia, SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
-import { useNotificationsInThisBrowser } from "@/lib/notifications.ts";
+import { useNotificationsInThisBrowser, usePresence } from "@/lib/notifications.ts";
 import { useOpenSettings } from "@/lib/open-settings.ts";
 import {
 	HideSidebarProvider,
@@ -49,6 +49,8 @@ export function Shell() {
 	const [sidebarOpen, setSidebarOpen] = useRememberedSidebarOpen();
 	const { unreadForYou, waitingApprovals } = useAttentionCounts();
 	const { workspace } = useWorkspace();
+	const chatId = useParams({ strict: false, select: (params) => params.chat });
+	usePresence(workspace?.id, chatId);
 	const settings = useOpenSettings();
 	const settingsContainer = useRef<HTMLDivElement>(null);
 	const finalFocus = useRef<HTMLElement>(null);

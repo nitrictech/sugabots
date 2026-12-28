@@ -93,13 +93,13 @@ export const notificationPreferencesSchema = Schema.Struct({
 export type NotificationPreferences = typeof notificationPreferencesSchema.Type;
 
 /**
- * Which chat a browser tab shows while it has focus, which the server
- * passes to the member's other tabs, so none of them notifies them of what
- * they are looking at. `clientId` tells one tab from another; a null
- * chat means the tab shows none, or lost focus.
+ * The workspace where this tab is active and the chat it's looking at.
+ * Other tabs use the chat to suppress notifications about what's already in view.
  */
 export const presenceSchema = Schema.Struct({
 	clientId: uuidSchema,
+	/** Null when inactive. Older clients report only the chat in view. */
+	workspaceId: Schema.optionalKey(Schema.NullOr(uuidSchema)),
 	chatId: Schema.NullOr(uuidSchema),
 	/** Counts up with each report from the tab, so one that arrives late cannot undo a newer one. */
 	sequence: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
@@ -107,7 +107,7 @@ export const presenceSchema = Schema.Struct({
 
 export type Presence = typeof presenceSchema.Type;
 
-/** How long a tab is taken to show a chat after it last said so, which it says again well within. */
+/** How long a tab's presence lasts without another report. */
 export const PRESENCE_LIFETIME_MS = 90_000;
 
 /** A notification as the browser shows it, sent to the member's open tabs. */

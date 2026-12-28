@@ -114,9 +114,9 @@ export function ChatMessages({
 	typing?: { host: BotParticipant | undefined; isRunning: boolean };
 	/** Everyone in the chat and the project's bots and members: who a mention can name. */
 	participants: Participant[];
-	/** The members who reach the project, whom a member's `@here` or `@channel` would notify. */
+	/** Members who could receive a group mention in this project. */
 	membersReachingProject: readonly MemberParticipant[];
-	/** What kind of chat it is, which decides whether `@here` and `@channel` notify anyone. */
+	/** The kind of chat determines whether members can address a group. */
 	chatKind: ChatKind;
 	/**
 	 * The project the chat is in, a bot's default one or one members

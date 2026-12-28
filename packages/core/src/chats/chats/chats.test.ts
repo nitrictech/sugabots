@@ -623,36 +623,32 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 		expect(reloaded.messages.at(-1)?.author).toEqual(reply.author);
 	});
 
-	it("says when a message the member has not read mentions everyone", async () => {
-		const current = await aChat();
+	it("keeps group mentions tied to who was online when posted, without starting a turn", async () => {
+		const { id: chatId } = await namedChat(projectId, "Standup");
+		const sender = asMember(call, administratorId);
+		const send = (message: string) =>
+			sender.send({ chatId, message, retryKey: crypto.randomUUID() });
+		const tab = { clientId: crypto.randomUUID(), chatId: null };
+		const report = async (active: string | null, sequence: number) =>
+			call(await chats.principal(), "notifications.reportPresence", {
+				...tab,
+				workspaceId: active,
+				sequence,
+			});
+		const unread = async () => (await chats.attention(workspaceId)).unreadForYou;
 
-		await onDatabase((db) =>
-			db.insert(message).values({
-				chatId: current.id,
-				authorMemberId: administratorId,
-				status: "complete",
-				parts: [{ type: "text", text: "@here standup is starting" }],
-				content: "@here standup is starting",
-			}),
-		);
-
-		expect((await listedChat(current.id))?.mentionsYou).toBe(true);
-	});
-
-	it("does not say a bot's @channel mentions the member", async () => {
-		const current = await aChat();
-
-		await onDatabase((db) =>
-			db.insert(message).values({
-				chatId: current.id,
-				authorBotId: botId,
-				status: "complete",
-				parts: [{ type: "text", text: "@channel the report is done" }],
-				content: "@channel the report is done",
-			}),
-		);
-
-		expect((await listedChat(current.id))?.mentionsYou).toBe(false);
+		await send("@here first call");
+		await report(workspaceId, 1);
+		expect(await unread()).toBe(0);
+		await send("@here second call");
+		await report(null, 3);
+		await report(workspaceId, 2);
+		await send("@here last call");
+		expect(await unread()).toBe(1);
+		await chats.markRead(chatId);
+		await send("@everyone standup is over");
+		expect((await listedChat(chatId, projectId))?.mentionsYou).toBe(true);
+		expect(await runOnPostgres(runningTurns(chatId))).toEqual([]);
 	});
 
 	const botWrites = async (chatId: string, content: string, at?: Date | number) => {

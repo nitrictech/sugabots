@@ -309,47 +309,60 @@ let presenceReports = 0;
  */
 let lookingHere: string | null = null;
 
-function reportPresence(chatId: string | null) {
+function reportPresence(workspaceId: string | null, chatId: string | null) {
 	lookingHere = chatId;
+	if (chatId) closeNotificationsAbout(chatId);
 	presenceReports += 1;
 	void Effect.runPromise(
 		client.api.notifications.reportPresence({
-			payload: { clientId: TAB_ID, chatId, sequence: presenceReports },
+			payload: { clientId: TAB_ID, workspaceId, chatId, sequence: presenceReports },
 		}),
-		// Best effort: a lost report only means one notification the member did not need.
+		// Best effort. The next report refreshes presence and a disconnected tab expires.
 	).catch(() => {});
 }
 
-/** How often a tab showing a chat says so again, well inside `PRESENCE_LIFETIME_MS`. */
+/** Refresh well inside the server's expiry, even while reading without typing. */
 const PRESENCE_INTERVAL_MS = PRESENCE_LIFETIME_MS / 3;
+const IDLE_AFTER_MS = 5 * 60_000;
 
-/**
- * Tells the server this tab shows `chatId` while the tab has focus,
- * so the member is not notified of what they are reading, and closes the
- * notifications already shown for it.
- */
-export function usePresence(chatId: string | undefined) {
+/** Recent activity keeps the member online. Only a focused chat suppresses notifications. */
+export function usePresence(workspaceId: string | undefined, chatId: string | undefined) {
 	useEffect(() => {
+		if (!workspaceId) return;
+		let lastActivity = Date.now();
+		let online = true;
 		const report = () => {
-			const looking = document.visibilityState === "visible" && document.hasFocus();
-			const showing = looking && chatId ? chatId : null;
-			reportPresence(showing);
-			if (showing) closeNotificationsAbout(showing);
+			const active = Date.now() - lastActivity < IDLE_AFTER_MS;
+			if (!active && !online) return;
+			online = active;
+			const looking = online && document.visibilityState === "visible" && document.hasFocus();
+			reportPresence(online ? workspaceId : null, looking && chatId ? chatId : null);
+		};
+		const resume = (event: Event) => {
+			lastActivity = Date.now();
+			if (!online || event.type === "focus") report();
 		};
 		report();
 		const timer = setInterval(report, PRESENCE_INTERVAL_MS);
-		window.addEventListener("focus", report);
-		window.addEventListener("blur", report);
-		document.addEventListener("visibilitychange", report);
+		const listeners = new AbortController();
+		const { signal } = listeners;
+		for (const event of ["focus", "pointerdown", "pointermove", "keydown", "wheel"]) {
+			window.addEventListener(event, resume, { signal });
+		}
+		window.addEventListener("online", report, { signal });
+		window.addEventListener("blur", report, { signal });
+		document.addEventListener("visibilitychange", report, { signal });
 		return () => {
 			clearInterval(timer);
-			window.removeEventListener("focus", report);
-			window.removeEventListener("blur", report);
-			document.removeEventListener("visibilitychange", report);
+			listeners.abort();
 		};
-	}, [chatId]);
+	}, [workspaceId, chatId]);
 
-	useEffect(() => () => reportPresence(null), []);
+	// Changing chats replaces the last report without taking the tab offline in between.
+	useEffect(() => {
+		if (!workspaceId) return;
+		return () => reportPresence(null, null);
+	}, [workspaceId]);
 }
 
 function closeNotificationsAbout(chatId: string) {

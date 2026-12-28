@@ -253,7 +253,7 @@ describe("a bot's chat", () => {
 		expect(list.queryByRole("option", { name: new RegExp(sam.name) })).toBeNull();
 		// After the members and bots come the two groups, which are not members the project has.
 		list.getByRole("option", { name: /@here/ });
-		list.getByRole("option", { name: /@channel/ });
+		list.getByRole("option", { name: /@everyone/ });
 		expect(list.getAllByRole("option")).toHaveLength(5);
 	});
 
@@ -309,7 +309,7 @@ describe("a bot's chat", () => {
 		await screen.findByText(`${linear.name} won't reply.`);
 	});
 
-	it("offers no @here or @channel when nobody else could be notified", async () => {
+	it("offers no @here or @everyone when nobody else could be notified", async () => {
 		client.api.chats.get.mockReturnValue(
 			Effect.succeed({
 				...botChatDetails({ messages: [mainMessage] }),
@@ -322,7 +322,7 @@ describe("a bot's chat", () => {
 
 		const list = within(await screen.findByRole("listbox"));
 		list.getByRole("option", { name: new RegExp(linear.name) });
-		expect(list.queryByRole("option", { name: /@here|@channel/ })).toBeNull();
+		expect(list.queryByRole("option", { name: /@here|@everyone/ })).toBeNull();
 	});
 
 	it("stops the reply being written, from Send's place while there is nothing to send, for a member who may", async () => {

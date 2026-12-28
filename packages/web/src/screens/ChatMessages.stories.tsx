@@ -1218,11 +1218,6 @@ export const PeoplesLinks = meta.story({
 	},
 });
 
-/** The rest of the project, so `@here` has more members to notify than its card lists. */
-const projectMembers = ["Ana Lopez", "Ben Ito", "Cleo Hart", "Dev Rao", "Eli Moss", "Fay Chen"].map(
-	(name, index) => testMember({ id: `0199a3a0-0000-7000-8000-0000000004${10 + index}`, name }),
-);
-
 /** The workspace the bots below are in, whose roster holds what each does. */
 const workspace = {
 	id: growthDesk.workspaceId,
@@ -1237,19 +1232,18 @@ const closePanel = fn();
 /**
  * Clicking a mention, or pressing Enter or Space on it, opens a card: a
  * member's face, name, role and handle; a bot's, with what it does; and for
- * `@here`, who it notifies, leaving out its writer and every bot. Escape
+ * a group, who it addresses. Escape
  * closes the card and leaves the panel the chat is in open, and so
  * does a click outside it.
  */
 export const MentionCards = meta.story({
 	args: {
-		participants: [host, member, jay, ...projectMembers],
-		membersReachingProject: [member, jay, ...projectMembers],
+		participants: [host, member, jay],
 		messages: [
 			message(
 				"0199a3a0-0000-7000-8000-000000000420",
 				jay,
-				"@sam-rivera can you pair with @issue-triager on the flaky test? @here the release waits on it. Not @nobody.",
+				"@sam-rivera can you pair with @issue-triager on the flaky test? @everyone the release waits on it. Not @nobody.",
 			),
 		],
 	},
@@ -1325,15 +1319,10 @@ export const MentionCards = meta.story({
 		await userEvent.click(canvas.getByText(/the release waits on it/));
 		await waitFor(() => expect(page.queryByRole("dialog")).toBeNull());
 
-		canvas.getByRole("button", { name: "@here" }).focus();
+		canvas.getByRole("button", { name: "@everyone" }).focus();
 		await userEvent.keyboard(" ");
-		const hereCard = await page.findByRole("dialog", { name: "@here" });
-		const notified = within(hereCard).getByRole("list", { name: "Notifies" });
-		// Sam and the six others: five named, then the rest counted. Not Jay, who wrote it.
-		await expect(within(notified).getAllByRole("listitem")).toHaveLength(5);
-		await waitFor(() => expect(within(notified).getByText("Sam Rivera")).toBeVisible());
-		await expect(within(hereCard).queryByText("Jay Park")).toBeNull();
-		await waitFor(() => expect(within(hereCard).getByText("and 2 more")).toBeVisible());
+		const group = await page.findByRole("dialog", { name: "@everyone" });
+		await waitFor(() => expect(within(group).getByText("All project members")).toBeVisible());
 		await userEvent.keyboard("{Escape}");
 		await waitFor(() => expect(page.queryByRole("dialog")).toBeNull());
 
