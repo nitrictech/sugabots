@@ -47,7 +47,7 @@ import {
 	type TestInfrastructure,
 	waitUntilWaitingOnLocks,
 } from "../database/testing.ts";
-import { createWorkspaceFixture } from "../database/workspace.test-support.ts";
+import { createTestUser, createWorkspaceFixture } from "../database/workspace.test-support.ts";
 import { servedOperations, servedRegistry } from "../operations/testing.ts";
 import { authenticators, principals } from "../proofs/world.test-support.ts";
 import { unimplemented } from "../testing.ts";
@@ -434,6 +434,18 @@ describe.skipIf(!process.env.DATABASE_URL)("notifications, against Postgres", ()
 		// Not the author, nor somebody who was only in the project.
 		expect(sentTo(members.ada.id)).toEqual([]);
 		expect(sentTo(members.cy.id)).toEqual([]);
+	});
+
+	it("notifies only the member named by a direct mention when two names give the same handle", async () => {
+		const first = await createTestUser({ name: "Sam Rose" }, { workspaceId, role: "editor" });
+		const chat = await chatWithBot([]);
+		const earlier = await botReplied(chat, "@sam-rose-2 had no owner yet");
+		const second = await createTestUser({ name: "Sam-Rose" }, { workspaceId, role: "editor" });
+
+		await emit(earlier, memberPosted(chat, members.ada, "@sam-rose can you check?"));
+
+		expect(sentTo(first.id)).toHaveLength(1);
+		expect(sentTo(second.id)).toEqual([]);
 	});
 
 	it.each(["@here the launch moved to Friday", "@channel the launch moved to Friday"])(

@@ -55,9 +55,8 @@ export function createAuthApi({ baseUrl, fetch, api }: AuthClientOptions) {
 			orThrow(auth.resetPassword(input)),
 
 		/**
-		 * Changes your name, which other members see and which makes your handle,
-		 * through the API rather than better-auth, so every workspace you are in
-		 * is told.
+		 * Changes your display name through the API so every workspace you
+		 * belong to hears about it. Your handles stay the same.
 		 */
 		updateName: async (input: { name: string }) => {
 			await Effect.runPromise(api.rename({ payload: input }));

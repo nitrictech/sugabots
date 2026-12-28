@@ -37,18 +37,32 @@ import { MentionCard } from "./MentionCard.tsx";
 export function mentionableIn(
 	details: Pick<ChatDetails, "participants" | "projectBots" | "membersReachingProject">,
 ): Participant[] {
-	const joined = new Set(details.participants.map(({ id }) => id));
-	return [
+	// Keep the order of participants, but prefer the current roster's handle
+	// and assignment date over the author that arrived with a live message.
+	const participants = new Map<string, Participant>();
+	for (const participant of [
 		...details.participants,
-		...details.projectBots.filter(({ id }) => !joined.has(id)),
-		...details.membersReachingProject.filter(({ id }) => !joined.has(id)),
-	];
+		...details.projectBots,
+		...details.membersReachingProject,
+	]) {
+		participants.set(participant.id, participant);
+	}
+	return [...participants.values()].filter(
+		(participant) => participant.kind !== "bot" || !participant.deleted,
+	);
+}
+
+/** A recycled or newly assigned handle cannot identify the target of an earlier message. */
+export function heldHandleAt(sentAt: string) {
+	const sent = Date.parse(sentAt);
+	return (participant: Participant) =>
+		!participant.handleSince || Date.parse(participant.handleSince) <= sent;
 }
 
 /** The bots among `projectBots` that `draft` names, each once, in the order it first names them. */
 export function botsNamed(draft: string, projectBots: readonly BotParticipant[]): BotParticipant[] {
 	return mentionedHandles(draft).flatMap((handle) =>
-		projectBots.filter((bot) => bot.handle === handle),
+		projectBots.filter((bot) => !bot.deleted && bot.handle === handle),
 	);
 }
 
@@ -107,19 +121,12 @@ export function composerMentionable(
 	];
 }
 
-/**
- * Whom the handle `handle`, as a mention writes it, names among `mentionable`.
- * A member whose handle is that of `@here` or `@channel` is mentioned with everyone else.
- */
 export function targetWithHandle(
 	mentionable: readonly MentionTarget[],
 	handle: string,
 ): MentionTarget | undefined {
 	const lowered = handle.toLowerCase();
-	return (
-		mentionable.find((candidate) => candidate.kind === "group" && candidate.handle === lowered) ??
-		mentionable.find((candidate) => candidate.handle === lowered)
-	);
+	return mentionable.find((candidate) => candidate.handle === lowered);
 }
 
 /** What tells `target` apart from the others in a list of them. */

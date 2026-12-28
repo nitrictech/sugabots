@@ -1409,18 +1409,8 @@ describe.skipIf(!process.env.DATABASE_URL)("model providers, against Postgres", 
 					});
 				}
 				await setup.setDefaultModel({ workspace: workspaceId, model: "third" });
-				await onDatabase((db) =>
-					db.insert(bot).values(
-						["Ada", "Grace"].map((name) => ({
-							workspaceId,
-							name,
-							handle: name.toLowerCase(),
-							color: "red" as const,
-							eyes: "dot" as const,
-							model: "first",
-						})),
-					),
-				);
+				await seedBot(workspaceId, { model: "first" });
+				await seedBot(workspaceId, { model: "first" });
 				return { ids, setup };
 			};
 

@@ -50,7 +50,7 @@ import { type FileRequests, isFileRequest } from "./file-requests.ts";
 import { type FileUrlOf, MessageFiles } from "./MessageFiles.tsx";
 import { MessageMarkdown, writerOf } from "./MessageMarkdown.tsx";
 import { AddReactionButton, MessageReactions, type Reacting } from "./MessageReactions.tsx";
-import { groupMentionsBy } from "./mentions.tsx";
+import { groupMentionsBy, heldHandleAt } from "./mentions.tsx";
 import { ToolApprovalCard } from "./ToolApprovalCard.tsx";
 import { WorkedFor } from "./ToolLine.tsx";
 import { type Typer, TypingIndicator } from "./TypingIndicator.tsx";
@@ -462,7 +462,7 @@ function ChatMessage({
 	const files = message.parts.filter((part): part is FilePart => part.type === "file");
 	const segments = segmentsOf(message);
 	const mentionable = [
-		...participants,
+		...participants.filter(heldHandleAt(message.createdAt)),
 		...groupMentionsBy(author, membersReachingProject, chatKind),
 	];
 	// A request's text also holds what the editor added for the bot; its member's words are what is copied.

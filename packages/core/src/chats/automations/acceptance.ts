@@ -1,10 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import type { RunTrigger } from "@sugabots/contracts";
-import {
-	handleFromName,
-	MAX_CHAT_TITLE_CHARACTERS,
-	TRIGGER_DATA_HEADING,
-} from "@sugabots/contracts";
+import { MAX_CHAT_TITLE_CHARACTERS, TRIGGER_DATA_HEADING } from "@sugabots/contracts";
 import { DisplayName } from "@sugabots/errors";
 import { and, eq, inArray } from "drizzle-orm";
 import { DateTime, Effect } from "effect";
@@ -14,9 +10,9 @@ import {
 	automationRun,
 	automationTrigger,
 	bot,
+	memberHandle,
 	project,
 	projectBot,
-	user,
 } from "../../database/schema.ts";
 import { ChatStore } from "../store/store.ts";
 import {
@@ -152,7 +148,7 @@ export const makeAcceptTrigger = Effect.gen(function* () {
 					},
 					content: triggerMessageContent(
 						definition.automation.instructions,
-						yield* membersToMentionOf(definition.automation.createdById, input.trigger),
+						yield* membersToMentionOf(definition.automation.createdById, input),
 						input,
 					),
 				});
@@ -252,7 +248,7 @@ function mentionNote({ madeBy, startedBy }: MembersToMention): string {
 }
 
 /** The handles of who made the automation `createdById` names and who started a run by hand. */
-const membersToMentionOf = (createdById: string | null, trigger: RunTrigger) =>
+const membersToMentionOf = (createdById: string | null, { workspaceId, trigger }: Trigger) =>
 	Effect.gen(function* () {
 		const startedById = trigger.kind === "manual" ? trigger.requestedByMemberId : null;
 		const ids = [createdById, startedById].filter((id) => id !== null);
@@ -260,12 +256,15 @@ const membersToMentionOf = (createdById: string | null, trigger: RunTrigger) =>
 			ids.length === 0
 				? []
 				: yield* query((db) =>
-						db.select({ id: user.id, name: user.name }).from(user).where(inArray(user.id, ids)),
+						db
+							.select({ id: memberHandle.userId, handle: memberHandle.handle })
+							.from(memberHandle)
+							.where(
+								and(eq(memberHandle.workspaceId, workspaceId), inArray(memberHandle.userId, ids)),
+							),
 					);
-		const handleOf = (id: string | null) => {
-			const member = members.find((candidate) => candidate.id === id);
-			return member ? handleFromName(member.name) : null;
-		};
+		const handleOf = (id: string | null) =>
+			members.find((member) => member.id === id)?.handle ?? null;
 		return {
 			madeBy: handleOf(createdById),
 			startedBy: handleOf(startedById),

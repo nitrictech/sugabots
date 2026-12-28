@@ -35,6 +35,7 @@ import {
 	chatParticipant,
 	connector,
 	file,
+	memberHandle,
 	membership,
 	message,
 	messageReaction,
@@ -207,10 +208,14 @@ const wait = (milliseconds: number) => Effect.sleep(milliseconds);
 const showcase = Effect.gen(function* () {
 	const [found] = yield* query((db) =>
 		db
-			.select({ workspace, owner: user })
+			.select({ workspace, owner: { ...getColumns(user), handle: memberHandle.handle } })
 			.from(workspace)
 			.innerJoin(membership, eq(membership.workspaceId, workspace.id))
 			.innerJoin(user, eq(user.id, membership.userId))
+			.innerJoin(
+				memberHandle,
+				and(eq(memberHandle.userId, user.id), eq(memberHandle.workspaceId, membership.workspaceId)),
+			)
 			.where(and(eq(workspace.slug, WORKSPACE_SLUG), eq(membership.role, "owner"))),
 	);
 	if (!found) {
@@ -269,9 +274,22 @@ const memberNamed = (workspaceId: string, name: string) =>
 	Effect.flatMap(
 		query((db) =>
 			db
-				.select({ id: user.id, name: user.name, email: user.email, image: user.image })
+				.select({
+					id: user.id,
+					name: user.name,
+					email: user.email,
+					image: user.image,
+					handle: memberHandle.handle,
+				})
 				.from(user)
 				.innerJoin(membership, eq(membership.userId, user.id))
+				.innerJoin(
+					memberHandle,
+					and(
+						eq(memberHandle.userId, user.id),
+						eq(memberHandle.workspaceId, membership.workspaceId),
+					),
+				)
 				.where(and(eq(membership.workspaceId, workspaceId), eq(user.name, name))),
 		),
 		([row]) => (row ? Effect.succeed(row) : Effect.die(new Error(`Nobody named ${name}`))),
@@ -727,7 +745,7 @@ const cueMention = Effect.gen(function* () {
 	const { workspace: showcaseWorkspace, owner } = yield* showcase;
 	const support = yield* handoverChatOf(showcaseWorkspace.id);
 	const asking = yield* memberNamed(showcaseWorkspace.id, MEMBERS.mention.member);
-	yield* typeAndPost(asking, support, `@${handleFromName(owner.name)} ${MEMBERS.mention.text}`);
+	yield* typeAndPost(asking, support, `@${owner.handle} ${MEMBERS.mention.text}`);
 });
 
 /**

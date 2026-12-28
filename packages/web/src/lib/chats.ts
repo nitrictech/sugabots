@@ -1,22 +1,20 @@
-import {
-	type AttentionCounts,
-	type AttentionMark,
-	type AutomationUpdate,
-	type Bot,
-	type ChatDetails,
-	type ChatMessageItem,
-	type ChatMessagesPage,
-	type ChatPageQuery,
-	type CurrentUser,
-	type FilePart,
-	handleFromName,
-	type ListedChat,
-	type MemberParticipant,
-	type Message,
-	type MessageReplyTo,
-	type NewMessage,
-	type Project,
-	type Run,
+import type {
+	AttentionCounts,
+	AttentionMark,
+	AutomationUpdate,
+	Bot,
+	ChatDetails,
+	ChatMessageItem,
+	ChatMessagesPage,
+	ChatPageQuery,
+	CurrentUser,
+	FilePart,
+	ListedChat,
+	Message,
+	MessageReplyTo,
+	NewMessage,
+	Project,
+	Run,
 } from "@sugabots/contracts";
 import type { InputOf } from "@sugabots/contracts/operations";
 import {
@@ -164,23 +162,6 @@ export function useWorkspaceApprovals() {
 					})
 			: skipToken,
 	});
-}
-
-/** A member, as a message's author or somebody it is written to. */
-function memberParticipantOf(member: {
-	id: string;
-	name: string;
-	email: string;
-	image?: string | null;
-}): MemberParticipant {
-	return {
-		kind: "member",
-		id: member.id,
-		name: member.name,
-		email: member.email,
-		handle: handleFromName(member.name),
-		image: member.image ?? null,
-	};
 }
 
 /** How much waits for the member while the counts are loading: nothing. */
@@ -594,13 +575,22 @@ export function useSendMessage(chatId: string, signedIn: CurrentUser) {
 		},
 		onMutate: async (input) => {
 			await queries.cancelQueries({ queryKey: chatMessagesKey(chatId) });
+			const details = queries.getQueryData<ChatDetails>(chatQuery(chatId).queryKey);
+			const author = details?.membersReachingProject.find((member) => member.id === signedIn.id);
 			const optimistic: ChatMessageItem = {
 				kind: "message",
 				message: {
 					id: input.retryKey,
 					retryKey: input.retryKey,
 					chatId,
-					author: memberParticipantOf(signedIn),
+					author: author ?? {
+						kind: "member",
+						id: signedIn.id,
+						name: signedIn.name,
+						email: signedIn.email,
+						image: signedIn.image ?? null,
+						handle: "",
+					},
 					status: "complete",
 					parts: [
 						...(input.message === "" ? [] : [{ type: "text" as const, text: input.message }]),
@@ -608,9 +598,7 @@ export function useSendMessage(chatId: string, signedIn: CurrentUser) {
 					],
 					content: input.message,
 					...(input.replyTo ? { replyTo: input.replyTo } : {}),
-					createdAt: timestampAfter(
-						queries.getQueryData<ChatDetails>(chatQuery(chatId).queryKey)?.messages ?? [],
-					),
+					createdAt: timestampAfter(details?.messages ?? []),
 				},
 			};
 			queries.setQueryData(optimisticMessagesKey(chatId), (items: ChatMessageItem[] = []) => [

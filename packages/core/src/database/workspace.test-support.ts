@@ -1,3 +1,4 @@
+import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { seedProject } from "../workspaces/projects/seed.test-support.ts";
 import { query, transaction } from "./database.ts";
@@ -60,6 +61,13 @@ export function createTestUser(
 			}),
 		),
 	);
+}
+
+/** A member who left the workspace but may still appear in chat history. */
+export async function createFormerMember(workspaceId: string, name: string) {
+	const member = await createTestUser({ name }, { workspaceId, role: "editor" });
+	await runOnPostgres(query((db) => db.delete(membership).where(eq(membership.userId, member.id))));
+	return member;
 }
 
 export const addTestMemberships = (...values: (typeof membership.$inferInsert)[]) =>

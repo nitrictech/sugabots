@@ -265,7 +265,13 @@ function upsertChatMessage(details: ChatDetails, incoming: Message): ChatDetails
 		!details.participants.some(({ id }) => id === author.id);
 	return {
 		...details,
-		participants: newParticipant ? [...details.participants, author] : details.participants,
+		// A live author outside the loaded roster is known by this handle from this message.
+		participants: newParticipant
+			? [
+					...details.participants,
+					{ ...author, handleSince: author.handleSince ?? incoming.createdAt },
+				]
+			: details.participants,
 		messages: mergeChatMessages(details.messages, [incoming]),
 	};
 }
@@ -624,7 +630,7 @@ async function applyWorkspaceEvent(
 			await refreshAfterReachChange(queries);
 			return;
 		case "member.changed":
-			// A member's name, and so their handle, shows wherever they do.
+			// A member's display name appears throughout the workspace.
 			await queries.invalidateQueries();
 			return;
 		case "bot.changed":

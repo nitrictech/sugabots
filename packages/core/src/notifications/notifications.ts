@@ -227,10 +227,8 @@ export const make = Effect.gen(function* () {
 	const send = (pending: PendingNotification) =>
 		Effect.gen(function* () {
 			const now = yield* DateTime.nowAsDate;
-			const { cause, chatId, deliveryId } = pending;
-			const addressed = yield* query((db) =>
-				cause.kind === "approval" ? forApprovals(db, cause, now) : notificationsFor(db, cause, now),
-			);
+			const { chatId, deliveryId } = pending;
+			const addressed = yield* query((db) => notificationsFor(db, pending, now));
 			yield* recordDeliveries(chatId, deliveryId, addressed);
 			yield* query((db) =>
 				db.delete(pendingNotification).where(eq(pendingNotification.id, pending.id)),
@@ -680,12 +678,14 @@ function isNotifying(event: ChatEvent): event is NotifyingEvent {
 
 const notificationsFor = Effect.fn("Notifications.notificationsFor")(function* (
 	db: Executor,
-	cause: Exclude<NotificationCause, { kind: "approval" }>,
+	{ cause, createdAt }: PendingNotification,
 	now: Date,
 ) {
 	switch (cause.kind) {
+		case "approval":
+			return yield* forApprovals(db, cause, now);
 		case "message":
-			return yield* forMessage(db, cause.written, now);
+			return yield* forMessage(db, cause.written, { now, writtenAt: createdAt });
 		case "reply":
 			return yield* forReply(db, cause, now);
 		case "failure":

@@ -93,13 +93,7 @@ export const modelIdSchema = Schema.String.check(
 /** The longest a bot's handle may be. */
 export const BOT_HANDLE_MAX_LENGTH = 48;
 
-/**
- * How a bot is addressed in a message: `@trip-planner`. Lower case, so that
- * a mention typed by hand matches. A public or private bot's is unique within
- * the workspace; a personal bot's, Personal Assistants' included, only among
- * one member's personal bots: `@personal-assistant`, then
- * `@personal-assistant-2`.
- */
+/** Member and Shared bot handles are unique in a workspace. Only Personal bots of different creators can share one. */
 export const handleSchema = Schema.String.check(
 	Schema.isMinLength(1),
 	Schema.isMaxLength(BOT_HANDLE_MAX_LENGTH),
@@ -108,7 +102,7 @@ export const handleSchema = Schema.String.check(
 	}),
 );
 
-/** The handle a bot or member gets from their name: `Personal Assistant` becomes `personal-assistant`. */
+/** The first choice for a handle. Use the assigned handle for mentions. */
 export function handleFromName(name: string): string {
 	return slugify(name) || "bot";
 }
@@ -198,6 +192,8 @@ export const botSchema = Schema.Struct({
 	/** This member's personal project with the bot, once opened. */
 	defaultProjectId: Schema.NullOr(uuidSchema),
 	permissions: botPermissionsSchema,
+	/** The composer can carry this bot forward from a message written since then. */
+	handleSince: Schema.optionalKey(isoTimestampSchema),
 	createdAt: Schema.optional(isoTimestampSchema),
 });
 

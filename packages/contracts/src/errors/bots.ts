@@ -6,7 +6,7 @@
 import { type DomainError, userText } from "@sugabots/errors";
 import { ErrorReporter, Schema } from "effect";
 import { systemBotKeySchema } from "../bots.ts";
-import { isGroupMentionHandle } from "../messages.ts";
+import { isReservedGroupHandle } from "../messages.ts";
 
 /** A bot update that names nothing to change. */
 export class EmptyBotUpdate
@@ -23,7 +23,7 @@ export class EmptyBotUpdate
 	}
 }
 
-/** Another bot in the workspace already has this name or handle. */
+/** The bot's requested name or handle is unavailable. */
 export class BotNameTaken
 	extends Schema.TaggedError<BotNameTaken>()("BotNameTaken", {
 		field: Schema.Literals(["name", "handle"]),
@@ -34,17 +34,17 @@ export class BotNameTaken
 	readonly isRetryable = false;
 	override readonly [ErrorReporter.severity] = "Info" as const;
 	override get message() {
-		return `A bot with the ${this.field} "${this.value}" already exists in this workspace`;
+		return `The ${this.field} "${this.value}" is unavailable in this workspace`;
 	}
 	get userMessage() {
 		return this.field === "name"
 			? userText`Another bot in this workspace already has that name`
-			: userText`Another bot in this workspace already has that handle`;
+			: userText`That handle's taken. Choose another one.`;
 	}
 }
 
 /**
- * A handle no bot members make may take: `@here` and `@channel`, and
+ * Reserved for group mentions or existing starter bots with
  * `@personal-assistant`, numbered or not, which the bots that have it keep.
  */
 export class BotHandleReserved
@@ -57,8 +57,8 @@ export class BotHandleReserved
 		return `"${this.handle}" is a reserved handle`;
 	}
 	get userMessage() {
-		return isGroupMentionHandle(this.handle)
-			? userText`@${this.handle} mentions everyone, so it can't be a bot's handle`
+		return isReservedGroupHandle(this.handle)
+			? userText`@${this.handle} is reserved for group mentions`
 			: userText`Handles like @personal-assistant are reserved, so this one can't be another bot's`;
 	}
 }

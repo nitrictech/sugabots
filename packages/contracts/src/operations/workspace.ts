@@ -465,7 +465,7 @@ export const workspaceContracts = {
 	}),
 	"system.rename": OperationContract.make("system.rename", {
 		description:
-			"Change your own name, which other members see in every workspace you are in, and which makes your handle.",
+			"Change your display name in every workspace you belong to. Your handles stay the same.",
 		input: Schema.Struct({ name: userNameSchema }),
 		output: currentUserSchema,
 		errors: [ActionForbidden],

@@ -46,16 +46,17 @@ who the message is for, not who's in charge. Try it:
 <WhoReplies />
 
 Mentions use a member's or bot's handle at the start of a word, like
-`@budget-keeper`. Email addresses don't count as mentions. In this version
-similar member names can produce the same handle and notify both members.
-A mention doesn't limit who can read the message.
+`@budget-keeper`. Each member gets a unique handle when they join the
+workspace. For example, Sam Rose and Sam-Rose might get `@sam-rose` and
+`@sam-rose-2`. Changing your display name keeps your handle. Email addresses
+don't count as mentions. A mention doesn't change who can read the message.
 
 `@here` and `@channel` mention everyone who can see the chat, and
 notify each of them as a mention does. They're for members: a message with
 `@here` or `@channel` counts as a message that mentions only members,
 unless it names a bot too.
-A bot can't use them to notify anyone, and no bot can take `here` or `channel`
-as its handle.
+A bot can't use them to notify anyone. Members and bots can't take
+`@here`, `@channel` or `@everyone` as a handle.
 
 ## Bots asking bots
 

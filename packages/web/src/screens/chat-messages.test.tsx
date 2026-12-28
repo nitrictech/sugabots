@@ -209,7 +209,7 @@ describe("what members and bots write", () => {
 		await screen.findByRole("button", { name: "Copied" });
 	});
 
-	it("marks a mention in a reply already shown, once it names someone", async () => {
+	it("links a mention only to a bot that held the handle at the time", async () => {
 		const triager: BotParticipant = {
 			kind: "bot",
 			id: "0199a3a0-0000-7000-8000-0000000000b5",
@@ -224,9 +224,15 @@ describe("what members and bots write", () => {
 		await screen.findByText(/I asked/);
 		expect(screen.queryByText("Issue Triager", { selector: "span" })).toBeNull();
 
-		update([answer], [host, triager]);
+		const later = {
+			...answer,
+			id: "0199a3a0-0000-7000-8000-0000000000c2",
+			createdAt: "2026-09-20T09:00:00.000Z",
+		};
+		update([answer, later], [host, { ...triager, handleSince: "2026-09-19T09:00:00.000Z" }]);
 
 		await screen.findByText("Issue Triager", { selector: "span" });
+		screen.getByText(/I asked @issue-triager/);
 	});
 
 	it("marks a member's @here and @channel as mentions of everyone, but not a bot's", async () => {

@@ -16,7 +16,7 @@ export class SessionApi extends HttpApiGroup.make("session", { topLevel: true })
 	HttpApiEndpoint.get("health", "/health", { success: healthResponseSchema }),
 	/** Who is signed in, read from their session itself rather than any cache of it. */
 	HttpApiEndpoint.get("me", "/me", { success: meSchema, error: Unauthorized }).middleware(Session),
-	/** Changes the caller's own name, which other members see and which makes their handle. */
+	/** Changes the caller's display name in every workspace. */
 	HttpApiEndpoint.patch("rename", "/me", {
 		payload: Schema.Struct({ name: userNameSchema }),
 		success: currentUserSchema,

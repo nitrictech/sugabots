@@ -29,6 +29,7 @@ import {
 	readCursor,
 	toolCall,
 	turn,
+	user,
 } from "../../database/schema.ts";
 import {
 	closeDatabase,
@@ -39,6 +40,7 @@ import {
 } from "../../database/testing.ts";
 import {
 	addTestMemberships,
+	createFormerMember,
 	createTestUser,
 	createTestWorkspace,
 	createWorkspaceFixture,
@@ -579,6 +581,46 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 
 		await chats.markRead(current.id);
 		expect(await mentioned()).toBe(false);
+	});
+
+	it("keeps colliding member mentions distinct after a display name change", async () => {
+		const { id: chatId } = await aChat();
+		await onDatabase((db) =>
+			db.insert(message).values({
+				chatId,
+				authorMemberId: administratorId,
+				status: "complete",
+				parts: [],
+				content: "@chat-editor-2 before this handle was assigned",
+			}),
+		);
+		const other = await createTestUser({ name: "Chat-Editor" }, { workspaceId, role: "editor" });
+		const second = asMember(call, other.id);
+		const posted = await asMember(call, administratorId).send({
+			chatId,
+			retryKey: crypto.randomUUID(),
+			message: "@chat-editor-2 take a look",
+		});
+		await onDatabase((db) =>
+			db.update(user).set({ name: "Chat admin" }).where(eq(user.id, other.id)),
+		);
+		const details = await chats.get(chatId);
+		expect(details.membersReachingProject.find(({ id }) => id === other.id)).toMatchObject({
+			name: "Chat admin",
+			handle: "chat-editor-2",
+		});
+		expect(await runOnPostgres(runningTurns(chatId))).toMatchObject([
+			{ request: { triggerMessageId: posted.id, reason: "optional" } },
+		]);
+		expect((await chats.attention(workspaceId)).unreadForYou).toBe(0);
+		expect((await second.attention(workspaceId)).unreadForYou).toBe(1);
+		const reply = await second.send({ chatId, retryKey: crypto.randomUUID(), message: "On it" });
+		expect(reply.author).toMatchObject({ id: other.id, handle: "chat-editor-2" });
+		const reloaded = await chats.get(chatId);
+		expect(reloaded.participants).toContainEqual(
+			expect.objectContaining({ id: other.id, handle: "chat-editor-2" }),
+		);
+		expect(reloaded.messages.at(-1)?.author).toEqual(reply.author);
 	});
 
 	it("says when a message the member has not read mentions everyone", async () => {
@@ -1183,10 +1225,7 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 		{
 			member: "a former member still in the chat",
 			prepareChat: async (chatId: string) => {
-				const former = await createTestUser({
-					name: "Former teammate",
-					email: `former-${crypto.randomUUID()}@example.com`,
-				});
+				const former = await createFormerMember(workspaceId, "Former teammate");
 				await onDatabase((db) =>
 					db.insert(chatParticipant).values({ chatId, memberId: former.id }),
 				);
