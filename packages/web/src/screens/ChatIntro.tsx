@@ -1,8 +1,11 @@
 import type { Bot, ChatDetails, Project, Run } from "@sugabots/contracts";
+import { Link } from "@tanstack/react-router";
 import type { ChatLocation } from "@/lib/chats.ts";
+import { botSettingsLink } from "@/lib/links.ts";
 import { formatTimeAfterVerb } from "@/lib/list-time.ts";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { ProjectInitial } from "@/shell/SidebarProject.tsx";
+import { buttonVariants } from "@/ui/primitives/button.tsx";
 import { Text } from "@/ui/primitives/typography.tsx";
 import { outcomeOf, RunStatus } from "./AutomationRun.tsx";
 
@@ -103,6 +106,17 @@ function ProjectChatIntro({ project }: { project: Project }) {
 
 /** Name the bot in a chat, with a fuller introduction before the first message. */
 function BotChatIntro({ bot, title }: { bot: Bot; title: string | undefined }) {
+	if (bot.visibility === "draft")
+		return (
+			<div className="px-5 pt-2 pb-3.5">
+				<Text as="p" size="sm" tone="muted">
+					Only you can use {bot.name} until you publish it. This chat stays private.
+				</Text>
+				<Link {...botSettingsLink(bot)} className={buttonVariants({ variant: "link", size: "sm" })}>
+					Review bot settings
+				</Link>
+			</div>
+		);
 	if (title) {
 		return (
 			<div className="flex flex-col gap-2 px-5 pt-2 pb-3.5">

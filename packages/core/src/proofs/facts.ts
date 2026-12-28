@@ -310,7 +310,10 @@ export const findBotRecord = (
 				project,
 				and(
 					eq(project.defaultOfBotId, bot.id),
-					isNull(project.personalMemberId),
+					// A draft's only source is the creator's private work. Its legacy project must stay empty.
+					sql`case when ${bot.visibility} = 'draft'
+            then ${project.personalMemberId} = ${bot.createdById}
+            else ${project.personalMemberId} is null end`,
 					eq(project.workspaceId, bot.workspaceId),
 				),
 			)
@@ -418,12 +421,7 @@ export function memberReachesBot(
 	return !bot.systemBot && !bot.deleted && reachesBot(actor, bot);
 }
 
-/**
- * Whether `actor` may restrict the bot: delete it or switch off its
- * automations and connectors, without reaching it, as an admin does another
- * member's personal bot, a Personal Assistant included. A system bot can't be
- * restricted.
- */
+/** Only Personal bots allow administrators to disable connectors or automations. */
 export function restrictsBot(
 	actor: Actor,
 	bot: Pick<BotFacts, "visibility" | "deleted"> & { readonly systemBot: boolean },

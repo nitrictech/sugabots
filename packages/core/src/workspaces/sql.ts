@@ -3,6 +3,7 @@ import type {
 	BotColor,
 	BotEyes,
 	BotShape,
+	BotVisibility,
 	DirectChatAccess,
 	ProjectColor,
 	ProjectRole,
@@ -340,7 +341,7 @@ export const projectRoleChange = pgTable(
  * A bot: a name, an avatar, instructions and the tools it may reach for.
  *
  * A row is one of three things: a bot members made (`system_bot_key` and
- * `assistant_of` both null), public, private or personal by `visibility`; a Personal
+ * `assistant_of` both null), including unpublished Shared bots; a Personal
  * Assistant (`assistant_of` names the member it is for, who is its creator),
  * a personal bot of which a member may have several; or a system bot
  * (`system_bot_key` names it), which works in the background for the whole
@@ -386,12 +387,8 @@ export const bot = pgTable(
 		systemBotKey: text("system_bot_key").$type<SystemBotKey>(),
 		// Replies and private projects keep this identity after the bot stops.
 		deleted: boolean("deleted").notNull().default(false),
-		// Whether everyone in the workspace sees the bot, only its members
-		// (`bot_member`), or only its creator.
-		visibility: text("visibility")
-			.$type<"public" | "private" | "personal">()
-			.notNull()
-			.default("public"),
+		// A draft reserves a Shared handle, but only its creator can use it.
+		visibility: text("visibility").$type<BotVisibility>().notNull().default("public"),
 		// On a Personal Assistant: the member whose membership it goes with, who
 		// is also its creator. Whose it is is read from `createdById`.
 		assistantOf: uuid("assistant_of"),
@@ -420,7 +417,10 @@ export const bot = pgTable(
 		updatedAt: updatedStamp("updated_at"),
 	},
 	(table) => [
-		check("bot_visibility_check", sql`${table.visibility} in ('public', 'private', 'personal')`),
+		check(
+			"bot_visibility_check",
+			sql`${table.visibility} in ('public', 'private', 'personal', 'draft')`,
+		),
 		// A Personal Assistant is a personal bot its member made. Its creator is
 		// cleared only as their account goes, which takes their membership too.
 		check(

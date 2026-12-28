@@ -34,6 +34,24 @@ export type CallOperation = <Name extends RequestOperationName>(
 	input: InputOf<Name>,
 ) => Promise<OutputOf<Name>>;
 
+/** Create a ready-to-use fixture through the same review step as the app. */
+export async function createReadyBot(
+	call: CallOperation,
+	creator: Principal,
+	input: InputOf<"bots.create">,
+) {
+	const bot = await call(creator, "bots.create", input);
+	if (bot.visibility !== "draft") return bot;
+	return call(creator, "bots.update", {
+		botId: bot.id,
+		changes: {
+			draftAction: "approveAndPublish",
+			instructions: input.instructions ?? "",
+			description: input.description ?? null,
+		},
+	});
+}
+
 export function operationOutcome<Name extends RequestOperationName>(
 	call: CallOperation,
 	principal: Principal,

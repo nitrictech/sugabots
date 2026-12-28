@@ -32,7 +32,10 @@ describe.skipIf(!process.env.DATABASE_URL)("bots, against Postgres", () => {
 	});
 
 	const create = (createdById: string, input: NewBot) =>
-		repository.create(workspaceId, { createdById, bot: input });
+		repository.create(workspaceId, {
+			createdById,
+			bot: { ...input, visibility: input.visibility ?? "public" },
+		});
 	const visibleTo = async (memberId: string) =>
 		callOperation(await signedIn.member(memberId), "bots.list", { workspace: workspaceId });
 
@@ -51,13 +54,6 @@ describe.skipIf(!process.env.DATABASE_URL)("bots, against Postgres", () => {
 		workspaceId = space.id;
 		adminId = admin.id;
 		editorId = editor.id;
-	});
-
-	it("makes a bot public unless told otherwise, so everyone in the workspace sees it", async () => {
-		const made = await create(adminId, { name: "Triage", model: "gpt-4o-mini" });
-
-		expect(made.visibility).toBe("public");
-		expect((await visibleTo(editorId)).map(({ id }) => id)).toEqual([made.id]);
 	});
 
 	it("lists a Personal bot only to its creator in regular use", async () => {

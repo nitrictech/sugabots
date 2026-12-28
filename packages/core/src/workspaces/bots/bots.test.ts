@@ -25,7 +25,7 @@ import {
 	createTestWorkspace,
 	createWorkspaceFixture,
 } from "../../database/workspace.test-support.ts";
-import { type CallOperation, servedOperations } from "../../operations/testing.ts";
+import { type CallOperation, createReadyBot, servedOperations } from "../../operations/testing.ts";
 import type { UserSession } from "../../principal.ts";
 import { authenticators, principals } from "../../proofs/world.test-support.ts";
 import { BotStore } from "./bot-store.ts";
@@ -69,8 +69,8 @@ describe.skipIf(!process.env.DATABASE_URL)("administering bots", () => {
 		return {
 			list: as("bots.list"),
 			listForRestriction: as("bots.listForRestriction"),
-			create: ({ workspace, bot }: { workspace: string; bot: NewBot }) =>
-				as("bots.create")({ workspace, ...bot }),
+			create: async ({ workspace, bot }: { workspace: string; bot: NewBot }) =>
+				createReadyBot(callOperation, await signIn(memberId), { workspace, ...bot }),
 			update: as("bots.update"),
 			addManager: as("bots.addManager"),
 			removeManager: as("bots.removeManager"),

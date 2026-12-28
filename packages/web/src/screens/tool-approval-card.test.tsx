@@ -18,15 +18,17 @@ const bot = {
 	shape: "circle" as const,
 };
 
+const pendingApproval = {
+	id: "approval-1",
+	status: "pending",
+	approvers: "chat",
+	decidedByName: null,
+	decidedAt: null,
+} satisfies ToolCallPart["approval"];
+
 function asking(
 	input: ToolCallPart["input"],
-	approval: ToolCallPart["approval"] = {
-		id: "approval-1",
-		status: "pending",
-		approvers: "chat",
-		decidedByName: null,
-		decidedAt: null,
-	},
+	approval: ToolCallPart["approval"] = pendingApproval,
 ): ToolCallPart {
 	return {
 		type: "tool_call",
@@ -86,6 +88,27 @@ describe("an approval request", () => {
 			approvalId: "approval-1",
 			decision: "allow_once",
 		});
+	});
+
+	it("sends explicit consent to publish after the creator reviews a Shared bot", async () => {
+		const call = asking(
+			{ description: "Checks reports", instructions: "Check each total." },
+			{ ...pendingApproval, instructionVisibility: "draft" },
+		);
+		show({ ...call, tool: "save_instructions" });
+
+		fireEvent.click(screen.getByRole("button", { name: "Review" }));
+		const review = within(await screen.findByRole("dialog"));
+		review.getByText("Check each total.");
+		fireEvent.click(review.getByRole("button", { name: "Approve and publish" }));
+
+		await waitFor(() =>
+			expect(client.api.approvals.decide.mock.calls[0]?.[0].payload).toEqual({
+				approvalId: "approval-1",
+				decision: "allow_once",
+				approveAndPublish: true,
+			}),
+		);
 	});
 
 	it("allows the replacement request on the same tool call", async () => {

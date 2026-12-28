@@ -266,6 +266,32 @@ export const ModelPage = meta.story({
 	},
 });
 
+/** Publish a Shared bot without writing instructions. The setup chat stays private. */
+export const PublishDraft = meta.story({
+	beforeEach({ msw }) {
+		msw.use(
+			http.get(`${API}/projects/${growthDesk.defaultProjectId}/chats`, () =>
+				HttpResponse.json({ chats: [], automations: [], runs: [] }),
+			),
+			...appHandlers({
+				models,
+				bots: bots.map((bot) =>
+					bot.id === growthDesk.id
+						? { ...bot, visibility: "draft" as const, instructions: undefined }
+						: bot,
+				),
+			}),
+		);
+	},
+	play: async ({ canvas, userEvent }) => {
+		await expect(await canvas.findByRole("button", { name: "Start setup chat" })).toBeEnabled();
+		await userEvent.click(canvas.getByRole("button", { name: "Review and publish" }));
+		const review = await screen.findByRole("dialog", { name: `Publish ${growthDesk.name}?` });
+		await expect(within(review).getByText("No instructions")).toBeInTheDocument();
+		await expect(within(review).getByRole("button", { name: "Approve and publish" })).toBeEnabled();
+	},
+});
+
 /** A Manager can step down when another Manager remains. */
 export const SharedBotManagers = meta.story({
 	beforeEach({ msw }) {

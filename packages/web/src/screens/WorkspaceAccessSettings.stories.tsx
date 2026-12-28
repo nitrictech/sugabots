@@ -1,6 +1,6 @@
 import type { AccessChange, WorkspaceAccessList } from "@sugabots/contracts";
 import { HttpResponse, http } from "msw";
-import { expect, waitFor } from "storybook/test";
+import { expect, screen, waitFor } from "storybook/test";
 import preview from "#storybook/preview";
 import { design, growthDesk } from "@/shell/story-fixtures.test-support.ts";
 import { appHandlers, StoryApp, storyMember, storyWorkspace } from "@/story-app.test-support.tsx";
@@ -8,6 +8,7 @@ import { personalBot, personalBotAccess } from "./BotRestrictions.test-support.t
 
 const admin = "0199a3a0-0000-7000-8000-0000000000d1";
 const manager = "0199a3a0-0000-7000-8000-0000000000d2";
+const draftId = "0199a3a0-0000-7000-8000-0000000000d3";
 const usage = [{ model: "claude-sonnet-4", requests: 42, usd: 2.34, unknownCostRequests: 2 }];
 const access = (managerMembershipIds: string[]): WorkspaceAccessList => ({
 	projects: [
@@ -26,6 +27,15 @@ const access = (managerMembershipIds: string[]): WorkspaceAccessList => ({
 	],
 	bots: [
 		personalBotAccess(personalBot),
+		{
+			id: draftId,
+			name: "Travel Desk",
+			handle: "travel",
+			visibility: "draft",
+			createdBy: null,
+			model: null,
+			disabledToolCount: 0,
+		},
 		{
 			id: growthDesk.id,
 			name: growthDesk.name,
@@ -142,6 +152,16 @@ export const SharedBot = meta.story({
 		await userEvent.click(canvas.getByRole("switch", { name: you, checked: false }));
 		await canvas.findByRole("switch", { name: you, checked: true });
 		await waitFor(() => expect(current).not.toHaveAttribute("aria-disabled", "true"));
+	},
+});
+
+/** An Admin can free a draft's handle even after its creator leaves. */
+export const DeleteDraft = meta.story({
+	render: () => <StoryApp path={`/${storyWorkspace.slug}?settings=access/bot/${draftId}`} />,
+	play: async ({ canvas, userEvent }) => {
+		await userEvent.click(await canvas.findByRole("button", { name: "Delete draft" }));
+		const dialog = await screen.findByRole("dialog", { name: /Travel Desk .*@travel/ });
+		await expect(dialog).toHaveTextContent("The creator keeps their private chats and files.");
 	},
 });
 

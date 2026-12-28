@@ -24,6 +24,8 @@ export const approvalsContracts = {
 			 */
 			approvalId: Schema.String,
 			...toolApprovalDecisionSchema.fields,
+			/** Required when approving a draft's proposed instructions for the whole workspace. */
+			approveAndPublish: Schema.optionalKey(Schema.Literal(true)),
 		}),
 		output: Schema.Void,
 		errors: [

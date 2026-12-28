@@ -1,6 +1,6 @@
 import type { ToolApprovalConflict } from "@sugabots/contracts/errors/approvals";
 import type { ConnectorToolsUnavailable } from "@sugabots/contracts/errors/connectors";
-import type { ActionForbidden } from "@sugabots/contracts/errors/proofs";
+import { ActionForbidden } from "@sugabots/contracts/errors/proofs";
 import { approvalsContracts } from "@sugabots/contracts/operations/approvals";
 import { Effect } from "effect";
 import { Turns } from "../../chats/turns/turns.ts";
@@ -44,8 +44,12 @@ export const makeDecide = <R, ConnectorRequirements>(
 					canDecide,
 					input.approvalId,
 					input.decision,
-					(approver, call, executionNumber) =>
-						approver.rule === "computerRequest"
+					(approver, call, executionNumber) => {
+						// Older clients can allow a tool call without showing the publication warning.
+						const publishes = call.approvalResolvedTargets?.instructionVisibility === "draft";
+						if (publishes !== !!input.approveAndPublish)
+							return Effect.fail(new ActionForbidden({ proof: "CanDecide" }));
+						return approver.rule === "computerRequest"
 							? network.grantHostRequest(signedIn, approver).pipe(
 									Effect.as(undefined),
 									Effect.catchTags({
@@ -54,7 +58,8 @@ export const makeDecide = <R, ConnectorRequirements>(
 										ComputerHostBlocked: () => Effect.succeed("hostBlocked" as const),
 									}),
 								)
-							: checkApprovalPermission(signedIn.userId, call, executionNumber),
+							: checkApprovalPermission(signedIn.userId, call, executionNumber);
+					},
 					(call, executionNumber) => checkConnector(signedIn.userId, call, executionNumber),
 				);
 			}),

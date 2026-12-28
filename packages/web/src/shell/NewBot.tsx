@@ -29,7 +29,7 @@ import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } fr
 import { useBots, useCreateBot, useModels } from "@/lib/bots.ts";
 import { useStartInterview } from "@/lib/chats.ts";
 import { failureMessage } from "@/lib/failure.ts";
-import { botLink, chatLink } from "@/lib/links.ts";
+import { botLink, botSettingsLink, chatLink } from "@/lib/links.ts";
 import { modelName } from "@/lib/model-providers.ts";
 import { searchModels } from "@/lib/model-search.ts";
 import { formatCount } from "@/lib/name-list.ts";
@@ -110,7 +110,9 @@ export function NewBotDialog({
 	const [part, setPart] = useState<Part>("shape");
 	const [chosenModel, setChosenModel] = useState<string>();
 	const create = useCreateBot();
-	const [visibility, setVisibility] = useState<NonNullable<NewBot["visibility"]>>("personal");
+	const [visibility, setVisibility] = useState<NonNullable<NewBot["visibility"]>>(
+		visibilities[0] ?? "personal",
+	);
 	const models = useModels();
 	const offered: readonly OfferedModel[] = models.data?.models ?? [];
 	// The default goes unoffered while a failed test has its provider off.
@@ -130,10 +132,15 @@ export function NewBotDialog({
 
 	async function submit(event: FormEvent) {
 		event.preventDefault();
-		if (!trimmedName || !model) return;
+		if (!trimmedName || models.isPending || create.isPending) return;
 		try {
 			// Made without instructions, a bot starts by interviewing its creator.
-			const bot = await create.mutateAsync({ name: trimmedName, model, visibility, ...avatar });
+			const bot = await create.mutateAsync({
+				name: trimmedName,
+				model: model || null,
+				visibility,
+				...avatar,
+			});
 			await onCreated(bot);
 		} catch {
 			return;
@@ -144,7 +151,7 @@ export function NewBotDialog({
 	const stage = {
 		background: `color-mix(in oklab, ${botPalettes[avatar.color].face} 9%, var(--muted))`,
 	};
-	const canCreate = Boolean(trimmedName && model) && !create.isPending;
+	const canCreate = Boolean(trimmedName) && !models.isPending && !create.isPending;
 	const failures = (
 		<>
 			{create.error && (
@@ -157,7 +164,7 @@ export function NewBotDialog({
 			)}
 			{models.error && (
 				<Alert variant="destructive" ref={scrollIntoViewWhenShown}>
-					Models couldn't be loaded. Close this and try again.
+					Models couldn’t be loaded. You can choose one later in the bot’s settings.
 				</Alert>
 			)}
 		</>
@@ -222,7 +229,7 @@ export function NewBotDialog({
 				{failures}
 			</DialogFormBody>
 			<DialogFormFooter
-				action="Create"
+				action={model ? "Start setup chat" : "Create without a model"}
 				actionDisabled={!canCreate}
 				cancelDisabled={create.isPending}
 			/>
@@ -373,7 +380,7 @@ function ModelPicker({
 							{loading
 								? "Loading models…"
 								: models.length === 0
-									? "No models are turned on yet. Connect one in Settings under Models."
+									? "No models are turned on yet. You can create the bot now and choose a model before chatting."
 									: noMatchesLabel("models", search)}
 						</Text>
 					)}
@@ -394,6 +401,14 @@ function ModelPicker({
 							</ModelGroup>
 						);
 					})}
+					{!searching && models.length > 0 && (
+						<Field orientation="horizontal" className="mt-2">
+							<FieldLabel>
+								<RadioGroupItem value="" />
+								Choose a model later
+							</FieldLabel>
+						</Field>
+					)}
 				</RadioGroup>
 			</div>
 		</section>
@@ -658,14 +673,27 @@ function ProviderMark({ model }: { model: OfferedModel }) {
 	);
 }
 
-const BOT_VISIBILITY_OPTIONS = [
-	{ value: "personal", title: "Personal", description: "Only you can use it." },
+export const BOT_VISIBILITY_OPTIONS = [
+	{ value: "personal", title: "Personal", description: "Only you can use this bot." },
 	{
 		value: "public",
 		title: "Shared",
-		description: "Everyone in the workspace can use it and read its instructions.",
+		description:
+			"Set it up privately. Once you publish, everyone in the workspace can use it and read its instructions.",
 	},
 ] as const;
+
+/** Start the private interview when the bot is ready, or open its existing work. */
+export function useSetupChat() {
+	const navigate = useNavigate();
+	const interview = useStartInterview();
+	async function start(bot: Bot) {
+		if (!bot.model) return navigate(botSettingsLink(bot));
+		const chat = await interview.mutateAsync(bot.id).catch(() => null);
+		return navigate(chat ? chatLink({ bot, chatId: chat.id }) : botLink(bot));
+	}
+	return { start, pending: interview.isPending };
+}
 
 /**
  * What starts a bot, absent where the viewer may not make one, and the dialog
@@ -674,9 +702,8 @@ const BOT_VISIBILITY_OPTIONS = [
  */
 export function useNewBot(): { start?: () => void; dialog: ReactNode } {
 	const [creating, setCreating] = useState(false);
-	const navigate = useNavigate();
+	const setup = useSetupChat();
 	const may = useWorkspacePermissions();
-	const interview = useStartInterview();
 	const visibilities = BOT_VISIBILITY_OPTIONS.map((option) => option.value).filter((visibility) =>
 		visibility === "personal" ? may.createPersonalBots : may.createBots,
 	);
@@ -686,11 +713,9 @@ export function useNewBot(): { start?: () => void; dialog: ReactNode } {
 			<Dialog open={creating} onOpenChange={setCreating}>
 				<NewBotDialog
 					visibilities={visibilities}
-					onCreated={async (bot) => {
+					onCreated={(bot) => {
 						setCreating(false);
-						const chat = await interview.mutateAsync(bot.id).catch(() => null);
-						if (chat) await navigate(chatLink({ bot, chatId: chat.id }));
-						else await navigate(botLink(bot));
+						return setup.start(bot);
 					}}
 				/>
 			</Dialog>

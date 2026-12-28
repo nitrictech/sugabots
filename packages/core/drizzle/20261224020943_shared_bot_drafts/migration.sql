@@ -1,0 +1,1 @@
+ALTER TABLE "bot" DROP CONSTRAINT "bot_visibility_check", ADD CONSTRAINT "bot_visibility_check" CHECK ("visibility" in ('public', 'private', 'personal', 'draft'));

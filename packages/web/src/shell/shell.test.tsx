@@ -1418,6 +1418,7 @@ function firstBotMade(name: string) {
 		...linear,
 		id: "0199a3a0-0000-7000-8000-0000000000c8",
 		name,
+		visibility: "draft" as const,
 		handle: name.toLowerCase(),
 		address: name.toLowerCase(),
 	};
@@ -1543,9 +1544,10 @@ describe("routes", () => {
 		expect(create.hasAttribute("disabled")).toBe(true);
 		fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Chief" } });
 		fireEvent.click(screen.getByRole("radio", { name: "purple" }));
+		fireEvent.click(screen.getByRole("radio", { name: /^Shared/ }));
 		fireEvent.click(create);
 
-		// A new public bot of the workspace's, on the Personal Assistant's model; the assistant stays as it is.
+		// The new Shared bot starts in a private setup chat.
 		await waitFor(() =>
 			expect(client.api.bots.create).toHaveBeenCalledWith({
 				params: { workspace: workspace.id },
@@ -2195,7 +2197,7 @@ describe("creating a bot", () => {
 		fireEvent.click(within(dialog).getByRole("radio", { name: "orange" }));
 		fireEvent.click(within(dialog).getByRole("button", { name: "Back" }));
 		client.api.bots.list.mockReturnValue(Effect.succeed([...bots, made]));
-		within(dialog).getByRole("button", { name: "Create" }).click();
+		within(dialog).getByRole("button", { name: "Start setup chat" }).click();
 
 		await waitFor(() => {
 			expect(client.api.bots.create).toHaveBeenCalledWith({
@@ -2229,7 +2231,7 @@ describe("creating a bot", () => {
 		fireEvent.change(within(dialog).getByLabelText("Name"), {
 			target: { value: linear.name },
 		});
-		within(dialog).getByRole("button", { name: "Create" }).click();
+		within(dialog).getByRole("button", { name: "Start setup chat" }).click();
 
 		expect((await within(dialog).findByRole("alert")).textContent).toContain(
 			"A bot with that name already exists",

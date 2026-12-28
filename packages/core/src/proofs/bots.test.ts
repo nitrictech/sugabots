@@ -6,7 +6,6 @@ import type { Principal } from "../principal.ts";
 import { proveActsForMember } from "./acts-for-member.ts";
 import { proveCanDeleteBot } from "./bot-permissions.ts";
 import { proveCanManageBot } from "./can-manage-bot.ts";
-import { proveCanRestrictBot } from "./can-restrict-bot.ts";
 import { withBriefRecipient } from "./may-brief.ts";
 import { named } from "./proof.ts";
 import { underWorkspaceLock } from "./workspace-lock.ts";
@@ -21,7 +20,7 @@ import {
 	type World,
 } from "./world.test-support.ts";
 
-describe("managing, restricting and briefing bots", () => {
+describe("managing, deleting and briefing bots", () => {
 	let world: World;
 	let auth: Authenticators;
 	let as: ReturnType<typeof principals>;
@@ -38,8 +37,6 @@ describe("managing, restricting and briefing bots", () => {
 
 	const manages = (principal: Principal, botId: string) =>
 		outcome(named(principal, botId, (p, b) => proveCanManageBot(p, b).pipe(Effect.asVoid)));
-	const restricts = (principal: Principal, botId: string) =>
-		outcome(named(principal, botId, (p, b) => proveCanRestrictBot(p, b).pipe(Effect.asVoid)));
 	const briefs = (principal: Principal, botId: string) =>
 		outcome(
 			named(principal, (p) =>
@@ -71,12 +68,11 @@ describe("managing, restricting and briefing bots", () => {
 			expect(await manages(await as.member(world.a.erin), world.b.bot.id)).toBe("ResourceHidden");
 		});
 
-		it("lets only its creator manage a personal bot, hiding it from admins, who may only restrict it", async () => {
+		it("lets only the creator configure a Personal bot", async () => {
 			const { a } = world;
 			expect(await manages(await as.member(a.ed), a.personal.id)).toBe("ok");
 			expect(await manages(await as.member(a.admin), a.personal.id)).toBe("ResourceHidden");
 			expect(await manages(await as.member(a.erin), a.personal.id)).toBe("ResourceHidden");
-			expect(await restricts(await as.member(a.admin), a.personal.id)).toBe("ok");
 		});
 
 		it("lets a Personal Assistant's member manage it whatever their role, and nobody a system bot", async () => {
@@ -118,38 +114,7 @@ describe("managing, restricting and briefing bots", () => {
 		});
 	});
 
-	describe("CanRestrictBot", () => {
-		it("limits workspace restrictions to Personal bots", async () => {
-			const { a } = world;
-			for (const memberId of [a.admin, a.owner]) {
-				const admin = await as.member(memberId);
-				expect(await restricts(admin, a.personal.id)).toBe("ok");
-				expect(await restricts(admin, a.pub.id)).toBe("ActionForbidden");
-				expect(await restricts(admin, a.assistant.id)).toBe("ok");
-			}
-		});
-
-		it("refuses a system bot, and anyone who isn't an admin, as Hidden or Forbidden by what they reach", async () => {
-			const { a, b } = world;
-			expect(await restricts(await as.member(a.admin), a.system.id)).toBe("ActionForbidden");
-			expect(await restricts(await as.member(a.ed), a.system.id)).toBe("ResourceHidden");
-			expect(await restricts(await as.member(a.ed), a.personal.id)).toBe("ActionForbidden");
-			expect(await restricts(await as.member(a.ed), a.assistant.id)).toBe("ActionForbidden");
-			expect(await restricts(await as.member(a.erin), a.personal.id)).toBe("ResourceHidden");
-			expect(await restricts(await as.member(a.erin), b.bot.id)).toBe("ResourceHidden");
-		});
-
-		it("never lets a bot exercise a workspace restriction", async () => {
-			const { a } = world;
-			const adminsBot = await as.botFor(a.admin, a.pub.id, a.chat);
-			const { principal: run } = await as.run(a.workspace, a.project, a.pub.id);
-			expect(await restricts(adminsBot, a.pub.id)).toBe("ActionForbidden");
-			expect(await restricts(adminsBot, a.personal.id)).toBe("ResourceHidden");
-			expect(await restricts(run, a.helper.id)).toBe("ActionForbidden");
-		});
-	});
-
-	it("proves bot deletion for managers and restriction, Personal Assistants included, excluding system bots and interviews", async () => {
+	it("checks deletion separately from bot configuration and workspace administration", async () => {
 		const { a } = world;
 		const who = await everyKindOfPrincipal(world, as);
 		const deletes = (principal: Principal, botId: string) =>
@@ -171,6 +136,7 @@ describe("managing, restricting and briefing bots", () => {
 				"ResourceHidden",
 			],
 			["personal bot creator", who.ed, a.personal.id, "ok"],
+			["Owner deleting a Personal bot", who.owner, a.personal.id, "ok"],
 			["admin restricting a personal bot", who.admin, a.personal.id, "ok"],
 			["editor with reach", who.ed, a.helper.id, "ActionForbidden"],
 			["viewer with reach", who.vi, a.helper.id, "ActionForbidden"],
@@ -187,6 +153,7 @@ describe("managing, restricting and briefing bots", () => {
 				"ResourceHidden",
 			],
 			["system bot", who.admin, a.system.id, "ActionForbidden"],
+			["system bot outside administration", who.ed, a.system.id, "ResourceHidden"],
 			["interview", who.pubInOwnChats, a.pub.id, "ActionForbidden"],
 			["bot in chat bounds", who.pubForEd, a.pub.id, "ActionForbidden"],
 		] as const;

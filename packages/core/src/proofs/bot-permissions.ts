@@ -5,7 +5,6 @@ import type { Actor } from "../authorization/permissions.ts";
 import { query } from "../database/database.ts";
 import { bot as bots } from "../database/schema.ts";
 import { type CanManageBot, checkBotManagement, proveCanManageBot } from "./can-manage-bot.ts";
-import { proveCanRestrictBot } from "./can-restrict-bot.ts";
 import { botForWorkspaceSettings } from "./facts.ts";
 import { defineProof, type Named, type Proof } from "./proof.ts";
 import type { HoldsWorkspaceLock } from "./workspace-lock.ts";
@@ -17,11 +16,9 @@ import type { CanManageWorkspace } from "./workspace-permissions.ts";
  */
 
 /**
- * P may delete the bot B, with its default project: one of B's managers, or
- * an admin restricting it without reaching it, a Personal Assistant included.
- * A bot in its own chats changes only its interview-written settings, so it
- * deletes nothing. Deleting it changes who reaches what, so it is proved
- * under B's workspace's lock, including when deletion has already started.
+ * P can configure B, or is a signed-in Owner or Admin deleting a Personal bot
+ * or unpublished Shared bot. The workspace lock serializes deletion with
+ * publication. Each member keeps their own private work.
  */
 export interface CanDeleteBot<P, B> extends Proof<"CanDeleteBot", [P, B]> {
 	readonly bot: Named<B, string>;
@@ -117,9 +114,7 @@ export const proveCanChangeBotSettings = <P, W, B>(
 export const proveCanDeleteBot = <P, W, B>(lock: HoldsWorkspaceLock<P, W>, bot: Named<B, string>) =>
 	Effect.gen(function* () {
 		const { principal } = lock;
-		const { actor, facts } = yield* checkBotManagement(principal.value, bot.value, "deletion").pipe(
-			Effect.catch(() => proveCanRestrictBot(principal, bot)),
-		);
+		const { actor, facts } = yield* checkBotManagement(principal.value, bot.value, "deletion");
 		if (facts.workspace !== lock.workspace.value) {
 			return yield* new ResourceHidden({ resource: "bot" });
 		}

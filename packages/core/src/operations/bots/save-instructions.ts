@@ -3,7 +3,7 @@ import { botsContracts } from "@sugabots/contracts/operations/bots";
 import { Effect } from "effect";
 import { Turns } from "../../chats/turns/turns.ts";
 import type { Principal } from "../../principal.ts";
-import { approvalRule, proveApproved } from "../../proofs/approved.ts";
+import { approvalRule, proveApprovedAsResolved } from "../../proofs/approved.ts";
 import { proveCanManageBot } from "../../proofs/can-manage-bot.ts";
 import { type Named, named } from "../../proofs/proof.ts";
 import { ServerSettings } from "../../server-settings/server-settings.ts";
@@ -29,11 +29,12 @@ export const saveInstructions = defineOperation(
 				const proveChange = <P>(actor: Named<P, Principal>) =>
 					Effect.gen(function* () {
 						const canManage = yield* proveCanManageBot(actor, bot);
-						const approved = yield* proveApproved(
+						const approved = yield* proveApprovedAsResolved(
 							actor,
 							call,
 							approvalRule("bots.saveInstructions"),
 							approvedInput,
+							{ instructionVisibility: canManage.facts.visibility },
 							bot,
 						);
 						return { canManage, approved };

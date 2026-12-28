@@ -124,8 +124,8 @@ export function handleFromName(name: string): string {
 export const systemBotKeySchema = Schema.Literals(["compact"]);
 export type SystemBotKey = typeof systemBotKeySchema.Type;
 
-/** Stored `public` means Shared. Existing restricted bots retain their original audience. */
-const botVisibilitySchema = Schema.Literals(["public", "private", "personal"]);
+/** A Shared bot starts as a creator-only draft. Existing restricted bots keep their audience. */
+export const botVisibilitySchema = Schema.Literals(["public", "private", "personal", "draft"]);
 export type BotVisibility = typeof botVisibilitySchema.Type;
 
 /** What the member asking may do with a bot, resolved by the API so a client never reasons about roles. */
@@ -161,7 +161,7 @@ export const botSchema = Schema.Struct({
 	 * configured and an omitted model means the chosen model is private.
 	 */
 	model: Schema.optional(Schema.NullOr(modelIdSchema)),
-	/** Who the bot is and how it works. Empty until somebody writes them. */
+	/** Omitted during setup. An empty string means the bot has no instructions. */
 	instructions: Schema.optional(Schema.String),
 	/**
 	 * The built-in tools switched off for this bot, by key. A list of what is
@@ -182,7 +182,7 @@ export const botSchema = Schema.Struct({
 	naturalBrowsing: Schema.optional(Schema.Boolean),
 	/** Who added it, by name: null when nobody did, or they are no longer in the workspace. */
 	createdBy: Schema.NullOr(namedMemberSchema),
-	/** Shared, Personal or an existing restricted bot awaiting migration. */
+	/** Only published Shared bots can join projects. */
 	visibility: botVisibilitySchema,
 	/**
 	 * Whether it is a Personal Assistant: a personal bot, always, whose
@@ -245,23 +245,25 @@ export const newBotSchema = Schema.Struct({
 	color: Schema.optional(botColorSchema),
 	eyes: Schema.optional(botEyesSchema),
 	shape: Schema.optional(botShapeSchema),
-	model: modelIdSchema,
+	/** Choose a model before the bot can answer. */
+	model: Schema.NullOr(modelIdSchema),
 	instructions: Schema.optional(Schema.String.check(Schema.isMaxLength(INSTRUCTIONS_MAX_LENGTH))),
 	disabledTools: Schema.optional(toolKeysSchema),
 	usesComputer: Schema.optional(Schema.Boolean),
 	naturalBrowsing: Schema.optional(Schema.Boolean),
-	/** Shared when left out. */
+	/** Shared when left out. Only the creator can use it until publication. */
 	visibility: Schema.optional(Schema.Literals(["public", "personal"])),
 });
 
 export type NewBot = typeof newBotSchema.Type;
 
-/** The type of a bot is fixed at creation. */
+/** Publication is one-way and only applies to an unpublished Shared bot. */
 export const botUpdateSchema = newBotSchema.mapFields(Struct.map(Schema.optional)).mapFields(
 	Struct.assign({
 		// Reject the whole edit if an older client expected these settings to become private.
 		visibility: Schema.optionalKey(Schema.Never),
-		model: Schema.optional(Schema.NullOr(modelIdSchema)),
+		/** Required on draft edits. A delayed private save must never change a published bot. */
+		draftAction: Schema.optionalKey(Schema.Literals(["save", "approveAndPublish"])),
 	}),
 );
 

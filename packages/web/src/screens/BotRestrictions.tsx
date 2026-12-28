@@ -21,7 +21,7 @@ export function BotRestrictions({ workspaceId, botId }: { workspaceId: string; b
 				files stay private.
 			</Alert>
 			{bot.defaultProjectId && <Restrictions projectId={bot.defaultProjectId} />}
-			{bot.permissions.delete && <DeleteBot bot={bot} />}
+			{bot.permissions.delete && <DeleteBot bot={bot} fromWorkspaceSettings />}
 		</>
 	);
 }

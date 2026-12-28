@@ -21,7 +21,7 @@ export const roleAbilities: readonly RoleAbility[] = [
 	{
 		label: "Talk to bots and take part in their chats",
 		roles: EVERYONE,
-		note: "Shared bots, their own Personal bots and restricted bots they already have access to",
+		note: "Published Shared bots, their own drafts and Personal bots, and restricted bots they already have access to",
 	},
 	{
 		label: "Join public projects and take part",
@@ -38,16 +38,21 @@ export const roleAbilities: readonly RoleAbility[] = [
 		roles: EVERYONE,
 	},
 	{
-		label: "Create Shared bots",
+		label: "Create Shared bots and publish their own drafts",
 		roles: ALL_BUT_VIEWERS,
 	},
 	{
-		label: "Change or delete Shared bots",
+		label: "Change or delete published Shared bots",
 		roles: ALL_BUT_VIEWERS,
 		note: "Only as a Manager of that bot",
 	},
 	{
-		label: "Delete another member's personal bot or switch off its connectors and automations",
+		label: "Delete another member's unpublished Shared bot",
+		roles: ADMINISTRATORS,
+		note: "Even after the creator leaves. The draft instructions and setup chat stay private",
+	},
+	{
+		label: "Delete another member's Personal bot or switch off its connectors and automations",
 		roles: ADMINISTRATORS,
 	},
 	{
