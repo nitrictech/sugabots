@@ -7,6 +7,7 @@ import type {
 	NewAutomation,
 	ProjectColor,
 } from "@sugabots/contracts";
+import { handleFromName } from "@sugabots/contracts";
 import { API_BASE_PATH } from "@sugabots/contracts/http";
 import { SessionAuthentication } from "@sugabots/core/authentication/session";
 import { BlobStore } from "@sugabots/core/blob-store/blob-store";
@@ -43,7 +44,6 @@ import { BotStore } from "@sugabots/core/workspaces/bots/bot-store";
 import { StarterBots } from "@sugabots/core/workspaces/bots/starter-bots";
 import { Membership } from "@sugabots/core/workspaces/membership/membership";
 import { lockMemberPins } from "@sugabots/core/workspaces/pins";
-import { defaultProjectOf } from "@sugabots/core/workspaces/projects/project-reads";
 import { ProjectStore } from "@sugabots/core/workspaces/projects/project-store";
 import { WorkspaceSetup } from "@sugabots/core/workspaces/workspace-setup/workspace-setup";
 import { userText } from "@sugabots/errors";
@@ -74,7 +74,7 @@ import { QUEUE_REPORT, QUEUE_REPORT_TITLE } from "./queue-report.ts";
  * project whose work it does and pinned for the teammates listed there. Her own
  * two are private. The chats come already written (see
  * `chats.ts`): members talking in the projects' chats and the
- * bots they mention answering there, chats members started with a bot, a
+ * bots they mention answering there, Anita's direct chats, a
  * file, and automation runs. Support's chat holds only the
  * morning's handover, where the demo's story starts (see `stage.ts`). Each
  * project's bots get its connectors too, signed out.
@@ -99,7 +99,7 @@ const WORKSPACE = { name: "Fieldnote", slug: "fieldnote" };
 type MemberKey = "anita" | "gary" | "lorraine" | "doreen" | "rob";
 
 /** Anita owns the workspace and creates each project as its first Manager. */
-const OWNER: MemberKey = "anita";
+const OWNER = "anita" satisfies MemberKey;
 
 /**
  * A face from Unsplash, free to use under the Unsplash License, cropped to it
@@ -522,20 +522,18 @@ const PROJECT_CHATS: readonly ProjectChatScene<MemberKey>[] = [
 			},
 		],
 	},
-];
-
-/**
- * Chats members started with a bot. Anyone who can see the bot can read them
- * and join in, as Lorraine does in Gary's.
- */
-const BOT_CHATS: readonly BotChatScene<MemberKey>[] = [
 	{
-		bot: "Growth Desk",
+		project: "growth",
+		chat: "Fernhill Outfitters replied about pricing.",
 		messages: [
 			{
 				at: { time: "9:12" },
 				from: { member: "gary" },
-				parts: [{ text: "Fernhill Outfitters replied about pricing. Can you draft the answer?" }],
+				parts: [
+					{
+						text: "@growth-desk Fernhill Outfitters replied about pricing. Can you draft the answer?",
+					},
+				],
 			},
 			{
 				key: "fernhill-draft",
@@ -564,7 +562,7 @@ const BOT_CHATS: readonly BotChatScene<MemberKey>[] = [
 				from: { member: "anita" },
 				parts: [
 					{
-						text: "Before Lorraine's call, can you pull together what we know about Fernhill? Seats, usage, anything open.",
+						text: "@growth-desk Before Lorraine's call, can you pull together what we know about Fernhill? Seats, usage, anything open.",
 					},
 				],
 			},
@@ -690,7 +688,7 @@ const BOT_CHATS: readonly BotChatScene<MemberKey>[] = [
 			{
 				at: { time: "9:31" },
 				from: { member: "anita" },
-				parts: [{ text: "Update the draft so it mentions Okta, and keep it short." }],
+				parts: [{ text: "@growth-desk Update the draft so it mentions Okta, and keep it short." }],
 			},
 			{
 				at: { time: "9:32" },
@@ -704,7 +702,7 @@ const BOT_CHATS: readonly BotChatScene<MemberKey>[] = [
 			{
 				at: { time: "9:40" },
 				from: { member: "gary" },
-				parts: [{ text: "Long shot, but do we know when their current plan renews?" }],
+				parts: [{ text: "@growth-desk Long shot, but do we know when their current plan renews?" }],
 			},
 			{
 				at: { time: "9:41" },
@@ -731,12 +729,16 @@ const BOT_CHATS: readonly BotChatScene<MemberKey>[] = [
 			},
 		],
 	},
+];
+
+/** Only Anita can open her direct chats and react to the replies in them. */
+const BOT_CHATS: readonly BotChatScene<typeof OWNER>[] = [
 	{
 		bot: "Growth Desk",
 		messages: [
 			{
 				at: { time: "10:02" },
-				from: { member: "gary" },
+				from: { member: OWNER },
 				parts: [{ text: "Brightwater Supply wants 25% off the annual tier. Can we do it?" }],
 			},
 			{
@@ -747,11 +749,11 @@ const BOT_CHATS: readonly BotChatScene<MemberKey>[] = [
 						text: "Yes. At 25% off, Business comes to $36 a seat, which still clears our 70% margin floor at 40 seats. I've drafted quote Q-1182 for 40 seats at $17,280 a year. Want me to send it to Brightwater?",
 					},
 				],
-				reactions: [{ emoji: "🎉", by: ["gary"] }],
+				reactions: [{ emoji: "🎉", by: [OWNER] }],
 			},
 			{
 				at: { time: "10:06" },
-				from: { member: "lorraine" },
+				from: { member: OWNER },
 				parts: [{ text: "Nice. Send it, and copy me in." }],
 			},
 		],
@@ -761,7 +763,7 @@ const BOT_CHATS: readonly BotChatScene<MemberKey>[] = [
 		messages: [
 			{
 				at: { time: "11:05" },
-				from: { member: "gary" },
+				from: { member: OWNER },
 				parts: [{ text: "What changed in Postgres 18 that matters for us?" }],
 			},
 			{
@@ -775,7 +777,7 @@ const BOT_CHATS: readonly BotChatScene<MemberKey>[] = [
 			},
 			{
 				at: { time: "11:12" },
-				from: { member: "gary" },
+				from: { member: OWNER },
 				parts: [
 					{
 						text: "Can you compare pg-boss, Graphile Worker and pgmq for the export queue? One page is plenty.",
@@ -791,7 +793,7 @@ const BOT_CHATS: readonly BotChatScene<MemberKey>[] = [
 						text: "Graphile Worker fits best: it picks up jobs over LISTEN/NOTIFY, has cron built in, and retries with backoff, all on the Postgres we already run. pg-boss is a close second. The comparison and next steps are in the page below.",
 					},
 				],
-				reactions: [{ emoji: "🙌", by: ["rob"] }],
+				reactions: [{ emoji: "🙌", by: [OWNER] }],
 			},
 		],
 	},
@@ -800,7 +802,7 @@ const BOT_CHATS: readonly BotChatScene<MemberKey>[] = [
 		messages: [
 			{
 				at: { time: "8:05" },
-				from: { member: "anita" },
+				from: { member: OWNER },
 				parts: [
 					{
 						text: "Big day: Brightwater pricing and the Kestrel refund. Remind me to check in on Doreen's SSO ticket.",
@@ -823,7 +825,7 @@ const BOT_CHATS: readonly BotChatScene<MemberKey>[] = [
 		messages: [
 			{
 				at: { time: "11:02" },
-				from: { member: "rob" },
+				from: { member: OWNER },
 				parts: [
 					{
 						text: "The nightly export took 3 hours last night instead of the usual 40 minutes. Can you find out why?",
@@ -1211,17 +1213,24 @@ const seed = Effect.gen(function* () {
 
 	yield* ensureProviders(workspaceId, members[OWNER]);
 	const offered = yield* offeredModels(workspaceId);
-	const botIds = yield* Effect.forEach(BOTS, (bot) =>
-		Effect.map(
-			ensureBot({
-				workspaceId,
-				createdById: members[OWNER],
-				bot,
-				model: chooseModel(bot, offered),
-			}),
-			(id) => [bot.name, id] as const,
-		),
-	).pipe(Effect.map((entries) => new Map(entries)));
+	const botIds = new Map<string, string>();
+	const personalProjectIds = new Map<string, string>();
+	for (const bot of BOTS) {
+		const id = yield* ensureBot({
+			workspaceId,
+			createdById: members[OWNER],
+			bot,
+			model: chooseModel(bot, offered),
+		});
+		botIds.set(bot.name, id);
+		const projectId = yield* transaction(
+			ProjectStore.personalProjectFor(
+				{ id, name: bot.name, workspace: workspaceId },
+				members[OWNER],
+			),
+		);
+		personalProjectIds.set(bot.name, projectId);
+	}
 	const projectIds = yield* ensureProjects(workspaceId, members, botIds);
 	yield* placeBots({ workspaceId, members, projectIds, botIds });
 
@@ -1229,18 +1238,23 @@ const seed = Effect.gen(function* () {
 	yield* Effect.forEach(
 		AUTOMATIONS,
 		({ bot, automation }) => {
-			const botId = botIds.get(bot);
-			return botId
-				? ensureAutomation(owner, { botId, automation })
+			const projectId = personalProjectIds.get(bot);
+			return projectId
+				? ensureAutomation(owner, { projectId, automation })
 				: Effect.die(new Error(`No bot is named ${bot}`));
 		},
 		{ discard: true },
 	);
 	yield* holdScheduledAutomations(workspaceId);
 
+	const connectorProjects = Object.entries(projectIds).map(([project, id]) => ({ project, id }));
+	for (const bot of BOTS) {
+		const id = personalProjectIds.get(bot.name);
+		if (id && bot.project !== "personal") connectorProjects.push({ project: bot.project, id });
+	}
 	yield* ensureConnectors({
 		workspaceId,
-		projectIds,
+		projects: connectorProjects,
 		createdById: members[OWNER],
 		connectors: CONNECTORS,
 	});
@@ -1250,6 +1264,7 @@ const seed = Effect.gen(function* () {
 			members,
 			projectIds,
 			botIds,
+			personalProjectIds,
 			botModels: new Map(BOTS.map((bot) => [bot.name, chooseModel(bot, offered)])),
 		},
 		{ projectChats: PROJECT_CHATS, botChats: BOT_CHATS, runs: AUTOMATION_RUNS },
@@ -1462,12 +1477,16 @@ const ensureBot = (input: {
 	Effect.gen(function* () {
 		const bots = yield* BotStore.Service;
 		const { bot } = input;
+		// Personal bots can share a name. An explicit handle stays the same on every run.
+		const handle = handleFromName(bot.name);
+		const visibility = bot.project === "personal" ? "personal" : "public";
 		const created = yield* bots
 			.create(input.workspaceId, {
 				createdById: input.createdById,
 				bot: {
 					name: bot.name,
-					visibility: bot.project === "personal" ? "personal" : "public",
+					handle,
+					visibility,
 					color: bot.color,
 					eyes: bot.eyes,
 					shape: bot.shape,
@@ -1487,7 +1506,16 @@ const ensureBot = (input: {
 			db
 				.select({ id: botTable.id })
 				.from(botTable)
-				.where(and(eq(botTable.workspaceId, input.workspaceId), eq(botTable.name, bot.name))),
+				.where(
+					and(
+						eq(botTable.workspaceId, input.workspaceId),
+						eq(botTable.createdById, input.createdById),
+						eq(botTable.visibility, visibility),
+						eq(botTable.handle, handle),
+						eq(botTable.name, bot.name),
+						eq(botTable.deleted, false),
+					),
+				),
 		);
 		if (!existing) return yield* Effect.die(new Error(`${bot.name} was not made`));
 		yield* bots.update(input.workspaceId, existing.id, { model: input.model }).pipe(Effect.orDie);
@@ -1522,18 +1550,15 @@ const signInOwner = Effect.gen(function* () {
 
 const ensureAutomation = (
 	owner: UserSession,
-	input: { botId: string; automation: NewAutomation },
+	{ projectId, automation }: { projectId: string; automation: NewAutomation },
 ) =>
-	Effect.gen(function* () {
-		const projectId = yield* defaultProjectOf(input.botId);
-		yield* automationsOperations["automations.create"]
-			.run(owner, { projectId, ...input.automation }, { kind: "request" })
-			.pipe(
-				Effect.asVoid,
-				Effect.catchTag("AutomationNameTaken", () => Effect.void),
-				Effect.orDie,
-			);
-	});
+	automationsOperations["automations.create"]
+		.run(owner, { projectId, ...automation }, { kind: "request" })
+		.pipe(
+			Effect.asVoid,
+			Effect.catchTag("AutomationNameTaken", () => Effect.void),
+			Effect.orDie,
+		);
 
 /** How far off the seeded automations' next runs are put. */
 const AUTOMATION_HOLD_DAYS = 365;

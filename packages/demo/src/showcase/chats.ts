@@ -10,7 +10,6 @@ import {
 	automation,
 	automationFeed,
 	automationRun,
-	bot,
 	chat,
 	chatParticipant,
 	connector,
@@ -21,7 +20,6 @@ import {
 	messageReaction,
 	type PlacedChatRow,
 	placedChat,
-	projectBot,
 	projectChat,
 	readCursor,
 	type StoredMessagePart,
@@ -30,9 +28,8 @@ import {
 } from "@sugabots/core/database/schema";
 import { Files } from "@sugabots/core/files/files";
 import type { ToolAccess } from "@sugabots/core/providers/sql";
-import { defaultProjectIdOf } from "@sugabots/core/workspaces/bots/bot";
 import type { UserText } from "@sugabots/errors";
-import { and, eq, getColumns, isNull, max, sql } from "drizzle-orm";
+import { and, eq, getColumns, isNull, max } from "drizzle-orm";
 import { Effect } from "effect";
 
 /**
@@ -53,6 +50,8 @@ interface Cast<Member extends string> {
 	projectIds: Record<string, string>;
 	/** By name. */
 	botIds: ReadonlyMap<string, string>;
+	/** Anita's personal project with each bot, by its name. */
+	personalProjectIds: ReadonlyMap<string, string>;
 	/** By bot name: the model each is on, which their turns record. */
 	botModels: ReadonlyMap<string, string>;
 }
@@ -182,46 +181,31 @@ function isWeekend(date: Date): boolean {
 	return date.getDay() === 0 || date.getDay() === 6;
 }
 
+/** Each team's connectors, in its project and separately in Anita's direct chats with its bots. */
 export const ensureConnectors = (input: {
 	workspaceId: string;
-	projectIds: Record<string, string>;
+	projects: readonly { project: string; id: string }[];
 	createdById: string;
 	connectors: readonly SeedConnector[];
 }) =>
-	Effect.forEach(
-		input.connectors,
-		// Each bot in the seed's project has its own connector to it, in its default project.
-		(seed) =>
-			query((db) =>
-				db
-					.insert(connector)
-					.select(
-						db
-							.select({
-								workspaceId: bot.workspaceId,
-								projectId: defaultProjectIdOf(bot.id).as("project_id"),
-								name: sql<string>`${seed.name}`.as("name"),
-								handle: sql<string>`${seed.handle}`.as("handle"),
-								url: sql<string>`${seed.url}`.as("url"),
-								authKind: sql<"oauth">`'oauth'`.as("auth_kind"),
-								tools: sql<ConnectorTool[]>`${JSON.stringify(seed.tools)}::jsonb`.as("tools"),
-								toolAccess: sql<ToolAccess>`${JSON.stringify(seed.toolAccess)}::jsonb`.as(
-									"tool_access",
-								),
-								createdById: sql<string>`${input.createdById}::uuid`.as("created_by_id"),
-							})
-							.from(bot)
-							.innerJoin(projectBot, eq(projectBot.botId, bot.id))
-							.where(
-								and(
-									eq(bot.workspaceId, input.workspaceId),
-									eq(projectBot.projectId, projectIdOf(input.projectIds, seed.project)),
-								),
-							),
-					)
-					.onConflictDoNothing(),
-			),
-		{ discard: true },
+	query((db) =>
+		db
+			.insert(connector)
+			.values(
+				input.connectors.flatMap(({ project, ...seed }) =>
+					input.projects
+						.filter((target) => target.project === project)
+						.map(({ id }) => ({
+							...seed,
+							tools: [...seed.tools],
+							workspaceId: input.workspaceId,
+							projectId: id,
+							createdById: input.createdById,
+							authKind: "oauth" as const,
+						})),
+				),
+			)
+			.onConflictDoNothing(),
 	);
 
 export const ensureChats = <Member extends string>(
@@ -261,6 +245,7 @@ const botChatOf = <Member extends string>(
 ) =>
 	Effect.gen(function* () {
 		const botId = idOf(cast.botIds, scene.bot);
+		const projectId = idOf(cast.personalProjectIds, scene.bot);
 		const [first] = scene.messages;
 		const title = chatTitleFrom(textOf(first.parts));
 		const [existing] = yield* query((db) =>
@@ -270,7 +255,7 @@ const botChatOf = <Member extends string>(
 				.where(
 					and(
 						eq(placedChat.kind, "project_chat"),
-						eq(placedChat.botId, botId),
+						eq(placedChat.projectId, projectId),
 						eq(placedChat.title, title),
 					),
 				),
@@ -282,7 +267,7 @@ const botChatOf = <Member extends string>(
 			seedChat(db, {
 				workspaceId: cast.workspaceId,
 				kind: "project_chat",
-				botId,
+				projectId,
 				startedById,
 				title,
 				createdAt: at,
@@ -568,7 +553,6 @@ const writeBotReply = <Member extends string>(
 					chatId: input.chatId,
 					messageId,
 					turnId,
-					botId,
 					atOffset,
 					startedAt: new Date(startedAt.getTime() + ++callsStarted * CALL_MILLISECONDS),
 					...part.toolCall,
@@ -641,7 +625,6 @@ const writeToolCall = (
 		chatId: string;
 		messageId: string;
 		turnId: string;
-		botId: string;
 		atOffset: number;
 		startedAt: Date;
 		connector?: string;
@@ -662,12 +645,8 @@ const writeToolCall = (
 						db
 							.select({ id: connector.id, revision: connector.configurationRevision })
 							.from(connector)
-							.where(
-								and(
-									eq(connector.projectId, defaultProjectIdOf(sql`${input.botId}::uuid`)),
-									eq(connector.handle, handle),
-								),
-							),
+							.innerJoin(placedChat, eq(placedChat.projectId, connector.projectId))
+							.where(and(eq(placedChat.id, input.chatId), eq(connector.handle, handle))),
 					);
 		if (handle !== undefined && !used)
 			return yield* Effect.die(new Error(`No ${handle} connector`));
@@ -804,7 +783,7 @@ const writeAutomationRun = (cast: Cast<string>, day: Date, run: AutomationRun) =
 				.from(automation)
 				.where(
 					and(
-						eq(automation.projectId, defaultProjectIdOf(sql`${botId}::uuid`)),
+						eq(automation.projectId, idOf(cast.personalProjectIds, run.bot)),
 						eq(automation.name, run.automation),
 						isNull(automation.deletedAt),
 					),
