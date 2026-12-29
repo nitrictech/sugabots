@@ -642,7 +642,10 @@ async function applyWorkspaceEvent(
 			// number of the events above were missed, so everything they keep fresh
 			// is fetched again.
 			refreshChats();
-			await refreshAfterReachChange(queries);
+			await Promise.all([
+				refreshAfterReachChange(queries),
+				queries.invalidateQueries({ queryKey: ["models", workspaceId] }),
+			]);
 			return;
 		default:
 			update satisfies never;

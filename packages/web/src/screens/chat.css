@@ -7,6 +7,8 @@
 
 /* A wrapped draft, its audience and a row of files need 21rem above a phone keyboard. */
 @custom-variant compact-chat (@container (height < 21rem));
+/* Why a message can't be sent takes a few lines more, and a chat's own header covers its top 4rem. */
+@custom-variant compact-held-chat (@container (height < 20rem));
 
 @utility mb-chat {
 	margin-bottom: var(--tab-bar-space, 0.75rem);

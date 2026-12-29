@@ -125,7 +125,7 @@ export function WorkspaceSetup(props: WorkspaceSetupProps) {
 function WorkspaceSetupSteps({ session, workspace, onAddress, onCancel }: WorkspaceSetupProps) {
 	const cancelling = useRef(false);
 	const standing = useWorkspaceStanding();
-	const models = useModels(Boolean(workspace));
+	const models = useModels({ enabled: Boolean(workspace) });
 	const { bots, isPending: botsPending, error: botsError, refetch } = useBots();
 	const [chosen, setChosen] = useState<Step>();
 	// A legacy assistant can supply the model, but it isn’t the bot being set up.

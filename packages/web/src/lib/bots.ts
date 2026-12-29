@@ -140,10 +140,17 @@ export function usePinBot() {
 	});
 }
 
-export function useModels(enabled = true) {
+export function useModels({
+	enabled = true,
+	refetchInterval = false,
+}: {
+	enabled?: boolean;
+	refetchInterval?: number | false;
+} = {}) {
 	const workspaceId = useWorkspace().workspace?.id;
 	return useQuery({
 		queryKey: ["models", workspaceId],
+		refetchInterval,
 		queryFn:
 			workspaceId && enabled
 				? ({ signal }) =>
@@ -229,7 +236,11 @@ export async function refreshAfterBotChange(
 	workspaceId: string | undefined,
 ): Promise<void> {
 	if (queries.isMutating({ mutationKey: botUpdateKey(workspaceId) }) > 0) return;
-	await invalidateBotLists(queries, workspaceId);
+	await Promise.all([
+		invalidateBotLists(queries, workspaceId),
+		// The bot may have moved to a model turned on since the models were read.
+		queries.invalidateQueries({ queryKey: ["models", workspaceId] }),
+	]);
 }
 
 function invalidateBotLists(queries: QueryClient, workspaceId: string | undefined) {
