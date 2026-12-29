@@ -1,21 +1,13 @@
 import { ActionForbidden } from "@sugabots/contracts/errors/proofs";
 import { eq, inArray } from "drizzle-orm";
 import { Effect } from "effect";
-import { serverRoles } from "../accounts/server-roles.ts";
 import { matchesActiveSession } from "../authentication/session.ts";
 import { query, transaction } from "../database/database.ts";
 import { session, user } from "../database/schema.ts";
 import type { Principal } from "../principal.ts";
 import { defineProof, type Named, named, type Proof } from "./proof.ts";
 
-const permissions = {
-	find: { user: ["get"] },
-	signOut: { session: ["revoke"] },
-	suspend: { user: ["ban"], session: ["revoke"] },
-	reinstate: { user: ["ban"], session: ["revoke"] },
-} as const;
-
-type Action = keyof typeof permissions;
+type Action = "find" | "signOut" | "suspend" | "reinstate";
 
 /** P is a signed-in Operator permitted to perform this action on T under the lock. */
 export interface Operator<P, T, A extends Action = Action> extends Proof<"Operator", [P, T]> {
@@ -59,12 +51,7 @@ export function asOperator<K extends Action, A, E, R>(
 					.where(active)
 					.for("share"),
 			);
-			if (
-				current?.role !== "operator" ||
-				!serverRoles[current.role].authorize(permissions[action]).success
-			) {
-				return yield* new ActionForbidden({ proof: "Operator" });
-			}
+			if (current?.role !== "operator") return yield* new ActionForbidden({ proof: "Operator" });
 			return yield* named(principal, target, (actor, target) =>
 				work(OperatorProof.prove([actor, target], { action, target })),
 			);

@@ -2,6 +2,7 @@ import { API_BASE_PATH, InternalServerError, NotFound } from "@sugabots/contract
 import type { SessionAuthentication } from "@sugabots/core/authentication/session";
 import type { WebhookAuthentication } from "@sugabots/core/authentication/webhook";
 import type { Database } from "@sugabots/core/database/database";
+import { withoutParameters } from "@sugabots/core/database/errors";
 import type { EventBus } from "@sugabots/core/database/events/bus";
 import { Ids } from "@sugabots/core/ids/ids";
 import type { Egress } from "@sugabots/core/providers/network/egress";
@@ -196,7 +197,9 @@ function defectsAsInternal<E, R>(
 		Effect.gen(function* () {
 			const reference = yield* ids.random;
 			const request = yield* HttpServerRequest.HttpServerRequest;
-			const detail = carriesPrivateLink(request) ? "Private link request failed" : defect;
+			const detail = carriesPrivateLink(request)
+				? withoutParameters("Private link request failed", defect)
+				: defect;
 			yield* Effect.logError("Request failed", detail).pipe(Effect.annotateLogs({ reference }));
 			return failureResponse(
 				InternalServerError,

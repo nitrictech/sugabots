@@ -6,7 +6,7 @@ import { Effect } from "effect";
 import { query, transaction } from "../database/database.ts";
 import { session, user } from "../database/schema.ts";
 
-/** Better Auth Admin and the server operations share these permissions. */
+/** For Better Auth Admin. The Operator proof allows the same actions and no others. */
 export const serverRoles = {
 	user: userAc,
 	operator: defaultAc.newRole({ user: ["get", "ban"], session: ["revoke"] }),
