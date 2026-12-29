@@ -307,6 +307,20 @@ async function sharedComputer() {
 	await grants(true);
 	const { provider, computers } = await inMemoryTurnComputers(workspaceId, adminId);
 	const workspace = join(root, "computer");
+	// The test computer runs commands on the host. macOS has the system
+	// calls the Debian image uses, but lacks these two shell commands.
+	if (process.platform === "darwin") {
+		writeFileSync(
+			join(root, "flock"),
+			"#!/usr/bin/python3 -I\nimport fcntl, sys\nfcntl.flock(int(sys.argv[2]), fcntl.LOCK_EX | fcntl.LOCK_NB)\n",
+			{ mode: 0o700 },
+		);
+		writeFileSync(
+			join(root, "timeout"),
+			"#!/usr/bin/python3 -I\nimport os, signal, sys\nsignal.alarm(int(sys.argv[1]))\nos.execvp(sys.argv[2], sys.argv[2:])\n",
+			{ mode: 0o700 },
+		);
+	}
 	const copied = new Set<string>();
 	const local = (path: string) =>
 		path.replaceAll("/tmp/", `${root}/`).replaceAll("/workspace/", `${workspace}/`);
@@ -327,7 +341,7 @@ async function sharedComputer() {
 		return (
 			spawnSync("bash", ["-c", local(command)], {
 				cwd: cwd && local(cwd),
-				env: { PATH: process.env.PATH, ...env, HOME: local(env?.HOME ?? root) },
+				env: { PATH: `${root}:${process.env.PATH}`, ...env, HOME: local(env?.HOME ?? root) },
 			}).status ?? 1
 		);
 	});
