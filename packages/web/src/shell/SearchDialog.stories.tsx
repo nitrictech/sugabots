@@ -38,7 +38,6 @@ const QUESTION = "What did we decide about pricing?";
 /** A question longer than a search looks for. */
 const LONG_QUESTION = `Summarize this for me: ${"The pricing page needs a new plan. ".repeat(6)}`;
 const ASK = new RegExp(`^Ask ${chief.name}`);
-/** Where this browser keeps whether the sidebar is put away. */
 /** Where this browser keeps the chats the story's member opened last in its workspace. */
 const RECENT_CHATS_KEY = `sugabots-recent-chats:${storyMember.id}:${storyWorkspace.id}`;
 
@@ -112,7 +111,7 @@ const LAUNCH: WorkspaceSearchResults = {
 			runChatId: "0199a3a0-0000-7000-8000-0000000005f2",
 			author: "Weekly launch digest",
 			at: "2026-09-14T08:00:00.000Z",
-			excerpt: "Launch readiness: 4 of 6 tasks done",
+			excerpt: "**Launch readiness:** 4 of 6 tasks done",
 			earlierRuns: 12,
 			moreEarlierRuns: false,
 		},
@@ -270,6 +269,28 @@ export const ProjectsAndBots = meta.story({
 		await expect(options[1]).toHaveAccessibleName("Launch team /engineering");
 		await expect(within(dialog).queryByText("Launch calendar")).toBeNull();
 		await expect(options.at(-1)).toHaveAccessibleName(ASK);
+	},
+});
+
+/** A member who knows the task can find a bot by its description without sending a message. */
+export const FindByDescription = meta.story({
+	render: () => <StoryApp path={APPROVALS} />,
+	beforeEach({ msw }) {
+		msw.use(
+			...appHandlers({
+				bots: [chief, { ...growthDesk, description: "Checks renewals and drafts quotes." }],
+			}),
+		);
+	},
+	play: async ({ canvas, userEvent }) => {
+		const { dialog, box } = await openFromTheSidebar(canvas, userEvent);
+		await userEvent.type(box, "renewals");
+		const bot = await within(dialog).findByRole("option", { name: /^Growth Desk/ });
+		await expect(bot).toHaveTextContent("Checks renewals and drafts quotes.");
+		await waitFor(() => expect(bot).toHaveAttribute("data-highlighted"));
+		await userEvent.keyboard("{Enter}");
+		await expect(await canvas.findByRole("textbox", { name: "Message Growth Desk" })).toBeVisible();
+		await expect(asked).toBeUndefined();
 	},
 });
 
@@ -599,7 +620,7 @@ export const AnAutomationsRuns = meta.story({
 		await userEvent.type(box, "launch");
 		await expect(
 			await within(dialog).findByRole("option", {
-				name: /^Weekly launch digest.*12 earlier runs match/,
+				name: /^Weekly launch digest.*12 earlier runs match.*Launch readiness: 4 of 6 tasks done/,
 			}),
 		).toBeVisible();
 	},
@@ -672,11 +693,10 @@ export const AskTheBotChattedWithLast = meta.story({
 			expect(within(dialog).getByRole("status")).toHaveTextContent("Nothing matches"),
 		);
 		const options = within(dialog).getAllByRole("option");
-		await expect(options.map((option) => option.textContent)).toEqual([
-			`Ask ${tripPlanner.name}`,
-			`Ask ${chief.name}`,
-		]);
+		await expect(options).toHaveLength(2);
 		await waitFor(() => expect(options[0]).toHaveAttribute("data-highlighted"));
+		await expect(options[0]).toHaveAccessibleName(`Ask ${tripPlanner.name} Enter to send`);
+		await expect(options[1]).toHaveAccessibleName(`Ask ${chief.name}`);
 		await userEvent.keyboard("{Enter}");
 		await waitFor(() =>
 			expect(asked).toEqual({ projectId: tripPlanner.defaultProjectId, message: QUESTION }),
@@ -772,18 +792,29 @@ export const EnterAfterAFailure = meta.story({
 		};
 		await userEvent.type(box, "launch");
 		await within(dialog).findByRole("alert");
+		await expect(within(dialog).getByRole("option", { name: ASK })).toHaveAccessibleName(
+			`Ask ${chief.name}`,
+		);
 
 		holdNextSearch = true;
 		await userEvent.keyboard("{Enter}");
 		await failAgain();
 		await expect(asked).toBeUndefined();
 
+		await userEvent.keyboard("{ArrowDown}");
 		holdNextSearch = true;
 		await userEvent.click(within(dialog).getByRole("button", { name: "Try again" }));
 		await expect(box).toHaveFocus();
 		await failAgain();
+		await expect(within(dialog).getByRole("option", { name: ASK })).toHaveAccessibleName(
+			`Ask ${chief.name}`,
+		);
 
-		await userEvent.keyboard("{ArrowDown}{Enter}");
+		await userEvent.keyboard("{ArrowDown}");
+		await expect(within(dialog).getByRole("option", { name: ASK })).toHaveAccessibleName(
+			`Ask ${chief.name} Enter to send`,
+		);
+		await userEvent.keyboard("{Enter}");
 		await waitFor(() => expect(asked?.message).toBe("launch"));
 	},
 });
@@ -829,6 +860,22 @@ export const OnAPhone = meta.story({
 		await expect(within(dialog).getByRole("option", { name: ASK })).toBeVisible();
 		await userEvent.click(within(dialog).getByRole("button", { name: "Close" }));
 		await waitFor(() => expect(screen.queryByRole("dialog", { name: "Search" })).toBeNull());
+	},
+});
+
+/** On a phone the message has room for the words around a match, above its author and date. */
+export const MessagesOnAPhone = meta.story({
+	globals: { viewport: { value: "iphone12", isRotated: false } },
+	render: () => <StoryApp path={HOME} />,
+	play: async ({ userEvent }) => {
+		const home = await screen.findByRole("region", { name: "Home" });
+		await userEvent.click(within(home).getByRole("button", { name: "Search" }));
+		const dialog = await openedDialog();
+		await userEvent.type(within(dialog).getByRole("combobox"), "launch");
+		const message = await within(dialog).findByRole("option", {
+			name: /move the launch to Thursday/,
+		});
+		await expect(within(message).getByText("launch")).toBeVisible();
 	},
 });
 

@@ -3,6 +3,7 @@ import { Bot as BotIcon, Hash, MessageCircle, Search, X, Zap } from "@nitric/sug
 import {
 	BOT_NAME_MAX_LENGTH,
 	type Bot,
+	messagePreview,
 	PROJECT_NAME_MAX_LENGTH,
 	type Project,
 } from "@sugabots/contracts";
@@ -60,6 +61,7 @@ import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/ui/primitives
 import { IconButton, type IconButtonProps } from "@/ui/primitives/icon-button.tsx";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/ui/primitives/input-group.tsx";
 import { Kbd } from "@/ui/primitives/kbd.tsx";
+import { Row as LayoutRow } from "@/ui/primitives/layout.tsx";
 import { SidebarMenuButton } from "@/ui/primitives/sidebar.tsx";
 import { SpacedText } from "@/ui/primitives/spaced-text.tsx";
 import { Text } from "@/ui/primitives/typography.tsx";
@@ -70,6 +72,8 @@ interface Row {
 	label: string;
 	/** Short facts after the label, such as where it is and who wrote it. */
 	detail?: readonly (string | false | undefined)[];
+	/** A matching description or a passage from an automation run. */
+	excerpt?: string;
 	icon: ReactNode;
 	/** Whether it is one of the matches shown under the chat before it. */
 	nested?: boolean;
@@ -97,7 +101,7 @@ const ASKED_BOTS_SHOWN = 3;
 /** Keep the best matches from each directory above the workspace's content. */
 const MATCHES_PER_DIRECTORY = 3;
 
-/** Names can be longer than addresses. Allow one extra character for a typo. */
+/** Keep directory matching to short searches, up to a full name and one typo. */
 const MAX_DIRECTORY_QUERY_LENGTH = Math.max(BOT_NAME_MAX_LENGTH, PROJECT_NAME_MAX_LENGTH) + 1;
 
 /** As many of a found chat's matches as show before the member asks for the rest. */
@@ -287,7 +291,7 @@ export function SearchRow() {
 export function SearchButton(props: Pick<IconButtonProps, "children">) {
 	const trigger = useSearchTrigger();
 	if (!trigger) return null;
-	return <IconButton label="Search" {...props} {...trigger} />;
+	return <IconButton label="Search" floatsOnPhone {...props} {...trigger} />;
 }
 
 /**
@@ -338,6 +342,10 @@ function SearchPanel({
 		[searchable, typed, projects, bots],
 	);
 	const waiting = searchable && !answered && !failed;
+	const matches = useMemo(() => {
+		const words = searchable && typed.match(/[^"\s]+/g);
+		return words ? new RegExp(words.map(RegExp.escape).join("|"), "giu") : undefined;
+	}, [searchable, typed]);
 	const ownerOf = (projectId: string) => ownerOfProject(projectId, bots, projects);
 	// Keep the previous results in place so Ask doesn't jump under the pointer while typing.
 	const found = searchable && search.data ? resultGroups(search.data, ownerOf, allMatchesOf) : [];
@@ -372,9 +380,11 @@ function SearchPanel({
 		[open],
 	);
 	const results = useRef<HTMLDivElement>(null);
-	// Whether the member moved the highlight to the row it is on, by key or pointer, rather than it
-	// falling there, as on asking when a search fails and leaves no other row.
-	const highlightMovedByMember = useRef(false);
+	// When a failed search leaves only Ask, Enter retries until the member picks a bot.
+	const [pickedAfterFailure, setPickedAfterFailure] = useState<string>();
+	const onlyAskAfterFailure = failed && directoryMatches.length === 0;
+	const retryOnEnter = onlyAskAfterFailure && pickedAfterFailure === undefined;
+	const canSend = typed !== "" && !waiting && !retryOnEnter && !asking.isPending;
 	const box = useRef<HTMLInputElement>(null);
 	/**
 	 * Searches again for what failed. Its error and Try again go while it does, so focus goes back
@@ -382,6 +392,7 @@ function SearchPanel({
 	 */
 	function retrySearch() {
 		box.current?.focus();
+		setPickedAfterFailure(undefined);
 		void search.refetch();
 	}
 
@@ -463,13 +474,7 @@ function SearchPanel({
 					return;
 				}
 				// With no directory match, Enter retries a failed search unless the member chose Ask.
-				if (
-					failed &&
-					directoryMatches.length === 0 &&
-					event.key === "Enter" &&
-					event.target instanceof HTMLInputElement &&
-					!highlightMovedByMember.current
-				) {
+				if (retryOnEnter && event.key === "Enter" && event.target instanceof HTMLInputElement) {
 					event.preventDefault();
 					event.stopPropagation();
 					retrySearch();
@@ -504,12 +509,16 @@ function SearchPanel({
 					setQuery(value);
 					setAllMatchesOf(new Set());
 					setAsked(undefined);
+					setPickedAfterFailure(undefined);
 					// Base UI does this for a list that scrolls itself; these results scroll inside it.
 					results.current?.scrollTo({ top: 0 });
 				}}
 				itemToStringValue={(row: Row) => row.label}
 				onItemHighlighted={(row, details) => {
-					highlightMovedByMember.current = row !== undefined && details.reason !== "none";
+					if (!onlyAskAfterFailure) return;
+					// Showing the hint can report the same row again as an automatic highlight.
+					if (details.reason !== "none") setPickedAfterFailure(row?.id);
+					else if (row?.id !== pickedAfterFailure) setPickedAfterFailure(undefined);
 				}}
 				// The first row is highlighted, and each edit moves the highlight back to it: the
 				// best result once the search answers, or asking, when nothing matches.
@@ -595,13 +604,15 @@ function SearchPanel({
 					>
 						{shown.map((group) => (
 							<Autocomplete.Group key={group.value} items={group.items}>
-								<Autocomplete.GroupLabel className="px-2.5 pt-4 pb-1">
+								<Autocomplete.GroupLabel className="px-2.5 pt-3 pb-1 md:pt-4">
 									<Text as="div" size="xs" tone="muted" weight="medium">
 										{group.value}
 									</Text>
 								</Autocomplete.GroupLabel>
 								<Autocomplete.Collection>
-									{(row: Row) => <ResultItem key={row.id} row={row} choose={choose} />}
+									{(row: Row) => (
+										<ResultItem key={row.id} row={row} choose={choose} matches={matches} />
+									)}
 								</Autocomplete.Collection>
 							</Autocomplete.Group>
 						))}
@@ -612,7 +623,9 @@ function SearchPanel({
 							className="border-border border-t p-2 max-md:pb-safe-or-2"
 						>
 							<Autocomplete.Collection>
-								{(row: Row) => <ResultItem key={row.id} row={row} choose={choose} />}
+								{(row: Row) => (
+									<ResultItem key={row.id} row={row} choose={choose} canSend={canSend} />
+								)}
 							</Autocomplete.Collection>
 						</Autocomplete.Group>
 					)}
@@ -647,13 +660,25 @@ function moveCaretToEnd(event: KeyboardEvent<HTMLElement>) {
 }
 
 /** A row the keyboard and pointer pick, shaded while highlighted. */
-function ResultItem({ row, choose }: { row: Row; choose: (row: Row) => void }) {
+function ResultItem({
+	row,
+	choose,
+	matches,
+	canSend,
+}: {
+	row: Row;
+	choose: (row: Row) => void;
+	matches?: RegExp;
+	canSend?: boolean;
+}) {
+	const opensOwner = row.does.kind === "page" && row.does.to.page === "home";
 	return (
 		<Autocomplete.Item
 			value={row}
+			aria-description={opensOwner ? "Enter to open" : undefined}
 			onClick={() => choose(row)}
 			className={cn(
-				"flex cursor-default items-center gap-2 rounded-md py-1.5 text-sm outline-none",
+				"group/result flex cursor-default items-center gap-2 rounded-md py-1.5 text-sm outline-none",
 				// Sized for a thumb on a phone, as a phone's own lists are.
 				"max-md:min-h-11 max-md:text-base",
 				"px-3 data-highlighted:bg-accent",
@@ -663,22 +688,90 @@ function ResultItem({ row, choose }: { row: Row; choose: (row: Row) => void }) {
 			)}
 		>
 			{!row.nested && (
-				<span aria-hidden className="flex size-4 shrink-0 items-center justify-center">
+				<span
+					aria-hidden
+					className={cn(
+						"flex size-4 shrink-0 items-center justify-center",
+						row.excerpt && "mt-0.5 self-start",
+					)}
+				>
 					{row.icon}
 				</span>
 			)}
-			<span className="min-w-0 flex-1 truncate">{row.label}</span>
-			{row.detail && (
-				<SpacedText
-					parts={row.detail}
-					className="ms-8 min-w-0 max-w-1/2 shrink-0 truncate text-muted-foreground text-xs"
-				/>
+			<LayoutRow align="baseline" wrap gap={0.5} className="min-w-0 flex-1 gap-x-4">
+				{row.nested && row.does.kind === "chat" ? (
+					<Text size="sm" tone="muted" className="min-w-0 basis-full wrap-anywhere md:flex-1">
+						<Excerpt text={row.label} matches={matches} />
+					</Text>
+				) : (
+					<Text
+						className={cn("min-w-0 flex-auto md:flex-1", matches ? "wrap-anywhere" : "truncate")}
+					>
+						{row.does.kind === "more" ? row.label : emphasizeMatches(row.label, matches)}
+					</Text>
+				)}
+				{row.detail?.some(Boolean) && (
+					<Text size="xs" tone="muted" className="truncate md:max-w-1/2 md:shrink-0">
+						<SpacedText parts={row.detail} />
+					</Text>
+				)}
+				{row.excerpt && (
+					<Text size="sm" tone="muted" className="w-full wrap-anywhere">
+						{row.does.kind === "page" ? (
+							emphasizeMatches(row.excerpt, matches)
+						) : (
+							<Excerpt text={row.excerpt} matches={matches} />
+						)}
+					</Text>
+				)}
+			</LayoutRow>
+			{opensOwner && (
+				<Text
+					aria-hidden
+					size="xs"
+					className="invisible hidden shrink-0 items-center gap-1 group-data-highlighted/result:visible md:flex"
+				>
+					<Kbd>Enter</Kbd> to open
+				</Text>
+			)}
+			{canSend && (
+				<Text
+					size="xs"
+					className="hidden shrink-0 items-center gap-1 group-data-highlighted/result:flex"
+				>
+					<Kbd>Enter</Kbd> to send
+				</Text>
 			)}
 		</Autocomplete.Item>
 	);
 }
 
-/** A leading @ searches bot handles. Otherwise both directories match names and addresses. */
+/** Unwrap markdown, including a cut-off bold phrase, unless that would hide what was found. */
+function Excerpt({ text, matches }: { text: string; matches?: RegExp }) {
+	const preview = useMemo(() => messagePreview(text).replace(/^…\S+\*\* /, "…"), [text]);
+	const hidden = matches && text.match(matches)?.some((word) => !preview.includes(word));
+	return <>“{emphasizeMatches(!preview || hidden ? text : preview, matches)}”</>;
+}
+
+/** Emphasize words as typed. A match on another form of a word can have no literal hit. */
+function emphasizeMatches(text: string, matches: RegExp | undefined): ReactNode {
+	if (!matches) return text;
+	const parts: ReactNode[] = [];
+	let from = 0;
+	for (const match of text.matchAll(matches)) {
+		parts.push(
+			text.slice(from, match.index),
+			<Text key={match.index} weight="semibold" tone="foreground">
+				{match[0]}
+			</Text>,
+		);
+		from = match.index + match[0].length;
+	}
+	parts.push(text.slice(from));
+	return parts;
+}
+
+/** A leading @ searches bot handles. Otherwise match names and addresses before descriptions. */
 function directoryGroups(
 	typed: string,
 	projects: readonly Project[],
@@ -699,19 +792,33 @@ function directoryGroups(
 	const exact = candidates.filter((item) =>
 		fields.some((field) => field(item).normalize("NFC").toLowerCase() === key),
 	);
-	const ranked = new Set([...exact, ...fuzzySearch(candidates, fields, query, "words")]);
-	const groups = Map.groupBy(ranked, (item) => ("slug" in item ? "Projects" : "Bots"));
+	const named = new Set([...exact, ...fuzzySearch(candidates, fields, query, "words")]);
+	const described = byHandle
+		? []
+		: fuzzySearch(
+				candidates.filter((item) => !named.has(item)),
+				[(item) => item.description],
+				query,
+				"words",
+			);
+	const groups = Map.groupBy([...named, ...described], (item) =>
+		"slug" in item ? "Projects" : "Bots",
+	);
 	return Array.from(groups, ([value, items]) => ({
 		value,
-		items: items.slice(0, MATCHES_PER_DIRECTORY).map(directoryRow),
+		items: items
+			.slice(0, MATCHES_PER_DIRECTORY)
+			.map((item) => directoryRow(item, !named.has(item))),
 	}));
 }
 
-function directoryRow(item: Project | Bot): Row {
+function directoryRow(item: Project | Bot, byDescription: boolean): Row {
+	const excerpt = byDescription ? (item.description ?? undefined) : undefined;
 	if ("slug" in item) {
 		return {
 			id: `project:${item.id}`,
 			label: item.name,
+			excerpt,
 			detail: [!item.isMember && "To join", `/${item.slug}`],
 			icon: <ProjectInitial project={item} size="sm" />,
 			does: { kind: "page", owner: { project: item }, to: { page: "home" } },
@@ -720,6 +827,7 @@ function directoryRow(item: Project | Bot): Row {
 	return {
 		id: `bot:${item.id}`,
 		label: item.name,
+		excerpt,
 		detail: [`@${item.handle}`],
 		icon: <BotAvatar color={item.color} eyes={item.eyes} shape={item.shape} size={16} />,
 		does: { kind: "page", owner: { bot: item }, to: { page: "home" } },
@@ -731,6 +839,7 @@ function directoryRow(item: Project | Bot): Row {
  * and what opens it. An automation or a written file opens on its bot's or
  * project's page, so one whose owner the app hasn't listed is left out. A
  * chat shows its first matches, and all it was found with once asked for.
+ * Show named items before passages so a long chat can't bury a matching file.
  */
 function resultGroups(
 	found: WorkspaceSearchResults,
@@ -753,6 +862,39 @@ function resultGroups(
 			})),
 		},
 		{
+			value: "Files",
+			items: found.files.flatMap((file): Row[] => {
+				const owner = ownerOf(file.projectId);
+				if (!owner) return [];
+				const { Icon, label: kindLabel } = FILE_KINDS[file.kind];
+				return [
+					{
+						id: `file:${file.id}`,
+						label: file.name,
+						detail: [ownerName(owner), kindLabel],
+						icon: <Icon />,
+						does: { kind: "page", owner, to: { page: "file", fileId: file.id } },
+					},
+				];
+			}),
+		},
+		{
+			value: "Automations",
+			items: found.automations.flatMap((automation): Row[] => {
+				const owner = ownerOf(automation.projectId);
+				if (!owner) return [];
+				return [
+					{
+						id: `automation:${automation.id}`,
+						label: automation.name,
+						detail: [ownerName(owner)],
+						icon: <Zap />,
+						does: { kind: "page", owner, to: { page: "automation", automationId: automation.id } },
+					},
+				];
+			}),
+		},
+		{
 			value: "Messages",
 			items: found.messages.flatMap((said): Row[] => {
 				if (said.kind === "run") {
@@ -761,6 +903,7 @@ function resultGroups(
 							id: `message:${said.id}`,
 							label: said.automationName,
 							detail: [runDay(said.at), earlierRuns(said)],
+							excerpt: said.excerpt,
 							icon: <Zap />,
 							does: { kind: "chat", chatId: said.runChatId },
 						},
@@ -786,7 +929,7 @@ function resultGroups(
 					...shownMatches.map(
 						(match): Row => ({
 							id: `message:${match.id}`,
-							label: `“${match.excerpt}”`,
+							label: match.excerpt,
 							detail: [match.author, formatDay(new Date(match.at))],
 							icon: null,
 							nested: true,
@@ -804,39 +947,6 @@ function resultGroups(
 								} satisfies Row,
 							]
 						: []),
-				];
-			}),
-		},
-		{
-			value: "Automations",
-			items: found.automations.flatMap((automation): Row[] => {
-				const owner = ownerOf(automation.projectId);
-				if (!owner) return [];
-				return [
-					{
-						id: `automation:${automation.id}`,
-						label: automation.name,
-						detail: [ownerName(owner)],
-						icon: <Zap />,
-						does: { kind: "page", owner, to: { page: "automation", automationId: automation.id } },
-					},
-				];
-			}),
-		},
-		{
-			value: "Files",
-			items: found.files.flatMap((file): Row[] => {
-				const owner = ownerOf(file.projectId);
-				if (!owner) return [];
-				const { Icon, label: kindLabel } = FILE_KINDS[file.kind];
-				return [
-					{
-						id: `file:${file.id}`,
-						label: file.name,
-						detail: [ownerName(owner), kindLabel],
-						icon: <Icon />,
-						does: { kind: "page", owner, to: { page: "file", fileId: file.id } },
-					},
 				];
 			}),
 		},
