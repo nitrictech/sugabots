@@ -17,6 +17,7 @@ import {
 	apiAnswers,
 	bots,
 	controlledEventStream,
+	juno,
 	linear,
 	MODELS,
 	mount,
@@ -462,6 +463,60 @@ describe("a project's chat", () => {
 		expect(screen.queryByText(`${lead.name} may reply.`)).toBeNull();
 	});
 
+	it("lets the sender share a Public listing, dismiss a bot mention and reconsider it in the draft", async () => {
+		client.api.projects.listBots.mockReturnValue(Effect.succeed([lead, other]));
+		client.api.projects.sendListing.mockReturnValue(Effect.void);
+		mount(`/suga/projects/${project.slug}/${chatId}`);
+		const composer = await screen.findByRole("textbox");
+		writeDraft(composer, `@juno @${linear.handle} check the private quote`);
+		const send = screen.getByRole("button", { name: "Send message" });
+		await screen.findByRole("button", { name: "Add Juno to Sales" });
+		expect(send.hasAttribute("disabled")).toBe(true);
+		fireEvent.click(screen.getByRole("button", { name: "Let them know" }));
+		await screen.findByRole("button", { name: "Add Linear Handler to Sales" });
+		expect(client.api.projects.sendListing).toHaveBeenCalledWith({
+			params: { projectId: project.id },
+			payload: { memberId: juno.id },
+		});
+		expect(screen.queryByRole("button", { name: "Let them know" })).toBeNull();
+		fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+		expect(send.hasAttribute("disabled")).toBe(false);
+		expect(composer.textContent).toContain("check the private quote");
+		expect(client.api.projects.addMember).not.toHaveBeenCalled();
+		expect(client.api.projects.addBot).not.toHaveBeenCalled();
+		writeDraft(composer, "Check the quote");
+		writeDraft(composer, `@${linear.handle} check the quote`);
+		client.api.projects.addBot.mockReturnValue(Effect.void);
+		client.api.projects.listBots.mockReturnValue(Effect.succeed([lead, other, linear]));
+		fireEvent.click(await screen.findByRole("button", { name: "Add Linear Handler to Sales" }));
+		await screen.findByText("Added Linear Handler to Sales.");
+		await screen.findByText("Linear Handler will reply here.");
+	});
+
+	it("offers a Private project's Contributor a Manager review without exposing the listing", async () => {
+		client.api.projects.list.mockReturnValue(
+			Effect.succeed([
+				{
+					...project,
+					visibility: "private",
+					permissions: { ...CONTRIBUTOR_IN_PROJECT, addMembersAndBots: false },
+				},
+			]),
+		);
+		client.api.projects.requestAccess.mockReturnValue(Effect.void);
+		mount(`/suga/projects/${project.slug}/${chatId}`);
+		writeDraft(await screen.findByRole("textbox"), "@juno check the private quote");
+		const ask = await screen.findByRole("button", { name: "Ask a Manager" });
+		expect(screen.queryByRole("button", { name: "Add Juno to Sales" })).toBeNull();
+		expect(screen.queryByRole("button", { name: "Let them know" })).toBeNull();
+		fireEvent.click(ask);
+		await screen.findByText("Asked a Manager to add Juno.");
+		expect(client.api.projects.requestAccess).toHaveBeenCalledWith({
+			params: { projectId: project.id },
+			payload: { target: { kind: "member", id: juno.id } },
+		});
+	});
+
 	it("checks the private lead and holds a draft for a private bot with no model", async () => {
 		servePrivateBots();
 		mount(`/suga/projects/${project.slug}/${chatId}`);
@@ -868,7 +923,7 @@ describe("a project's new chat", () => {
 		expect(client.api.chats.startProjectChat).not.toHaveBeenCalled();
 	});
 
-	it("waits for members only when a mention could change who replies", async () => {
+	it("waits for unresolved individual mentions even when another bot will reply", async () => {
 		const members = pendingAnswer();
 		client.api.projects.listMembersReaching.mockReturnValue(members.effect);
 		mount(path);
@@ -879,10 +934,24 @@ describe("a project's new chat", () => {
 		writeDraft(composer, "@here check prices");
 		await screen.findByText(`${lead.name} may reply.`);
 
+		writeDraft(composer, `@${other.handle} @juno check prices`);
+		expect(screen.getByRole("button", { name: "Start chat" }).hasAttribute("disabled")).toBe(true);
 		writeDraft(composer, `@${robin.handle} check prices`);
 		expect(screen.queryByText(/will reply here|may reply/)).toBeNull();
 		members.answer(Effect.succeed([robin]));
 		await screen.findByText(`${lead.name} may reply.`);
+	});
+
+	it("sends an unresolved mention as text when the workspace directory is unavailable", async () => {
+		const memberships = pendingAnswer();
+		client.api.workspaces.memberships.mockReturnValue(memberships.effect);
+		mount(path);
+		writeDraft(await screen.findByRole("textbox"), "@juno check prices");
+		await screen.findByText("Loading mentions…");
+		const start = screen.getByRole("button", { name: "Start chat" });
+		expect(start.hasAttribute("disabled")).toBe(true);
+		memberships.answer(Effect.fail(new Conflict({ message: userText`Try again.` })));
+		await waitFor(() => expect(start.hasAttribute("disabled")).toBe(false));
 	});
 
 	it("can retry loading members for a draft the lead cannot answer", async () => {

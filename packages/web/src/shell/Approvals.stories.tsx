@@ -5,10 +5,10 @@ import type {
 	WorkspaceApprovals,
 } from "@sugabots/contracts";
 import { delay, HttpResponse, http } from "msw";
-import { expect, within } from "storybook/test";
+import { expect, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
 import { storyApproval } from "@/shell/approval-story.test-support.ts";
-import { engineering, revenue } from "@/shell/story-fixtures.test-support.ts";
+import { engineering, linearHandler, revenue } from "@/shell/story-fixtures.test-support.ts";
 import { appHandlers, StoryApp, storyWorkspace } from "@/story-app.test-support.tsx";
 
 /*
@@ -109,6 +109,106 @@ export const Default = meta.story({
 		await expect(
 			within(canvas.getByRole("link", { name: /Delete deal/ })).getByText("Hubspot"),
 		).toBeVisible();
+	},
+});
+
+/** The Manager sees who asked and who would get access, without any chat content. */
+export const ProjectAccess = meta.story({
+	beforeEach({ msw }) {
+		const access = {
+			id: "0199a3a0-0000-7000-8000-000000000712",
+			projectId: revenue.id,
+			projectName: revenue.name,
+			projectSlug: revenue.slug,
+			requestedBy: "Sam Rose",
+			kind: "member",
+			name: "Rae Park",
+			handle: "rae",
+		} as const;
+		const bot = {
+			...access,
+			id: "0199a3a0-0000-7000-8000-000000000713",
+			kind: "bot",
+			name: linearHandler.name,
+			handle: linearHandler.handle,
+		} as const;
+		let pending = true;
+		msw.use(
+			http.get(`${API}/workspaces/:workspace/chats/attention`, () =>
+				HttpResponse.json({ waitingApprovals: pending ? 2 : 1, unreadForYou: 0 }),
+			),
+			http.get(approvalsUrl, () =>
+				HttpResponse.json({
+					waiting: [],
+					answered: [],
+					accessRequests: pending ? [bot, access] : [access],
+				} satisfies WorkspaceApprovals),
+			),
+			http.post(`${API}/projects/${revenue.id}/access-requests/${bot.id}`, async ({ request }) => {
+				await expect(request.json()).resolves.toEqual({ decision: "deny" });
+				pending = false;
+				return new HttpResponse(null, { status: 204 });
+			}),
+		);
+	},
+	play: async ({ canvas, userEvent }) => {
+		const bot = await canvas.findByRole("article", { name: "Add Linear Handler to Revenue?" });
+		await userEvent.click(within(bot).getByRole("button", { name: "Deny" }));
+		await waitFor(() => expect(bot).not.toBeInTheDocument());
+		const member = within(canvas.getByRole("article", { name: "Add Rae Park to Revenue?" }));
+		await expect(member.getByRole("link")).toHaveAttribute(
+			"href",
+			`/${storyWorkspace.slug}/projects/${revenue.slug}`,
+		);
+		await expect(member.getByRole("button", { name: "Approve" })).toBeEnabled();
+	},
+});
+
+/** The first message stays in its project and needs its own approval after the bot joins. */
+export const MissingProjectBot = meta.story({
+	beforeEach({ msw }) {
+		const proposal = request("13", "start_chat", {
+			id: "approval-1",
+			status: "pending",
+			approvers: "chat",
+			decidedByName: null,
+			decidedAt: null,
+			briefDestination: {
+				botName: linearHandler.name,
+				projectName: revenue.name,
+				projectBot: { projectId: revenue.id, botId: linearHandler.id },
+			},
+		});
+		const call = {
+			...proposal.call,
+			input: {
+				title: "Review the renewal",
+				with: `@${linearHandler.handle}`,
+				brief: "Check the outstanding issues before renewal.",
+			},
+		};
+		let added = false;
+		msw.use(
+			attention,
+			http.get(approvalsUrl, () =>
+				HttpResponse.json({ waiting: [{ ...proposal, call }], answered: [] }),
+			),
+			http.get(`${API}/projects/${revenue.id}/bots`, () =>
+				HttpResponse.json(added ? [linearHandler] : []),
+			),
+			http.post(`${API}/projects/${revenue.id}/bots`, () => {
+				added = true;
+				return new HttpResponse(null, { status: 204 });
+			}),
+		);
+	},
+	play: async ({ canvas, userEvent }) => {
+		const add = await canvas.findByRole("button", { name: "Add Linear Handler to Revenue" });
+		await expect(canvas.getByText("Starts a chat with Linear Handler in Revenue")).toBeVisible();
+		await expect(canvas.getByText("Check the outstanding issues before renewal.")).toBeVisible();
+		await expect(canvas.queryByRole("button", { name: /^Allow/ })).toBeNull();
+		await userEvent.click(add);
+		await expect(await canvas.findByRole("button", { name: /^Allow/ })).toBeEnabled();
 	},
 });
 

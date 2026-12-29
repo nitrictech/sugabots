@@ -22,7 +22,7 @@ import {
 	projectBot,
 } from "@sugabots/core/database/schema";
 import { closeDatabase, onDatabase, runOnPostgres } from "@sugabots/core/database/testing";
-import { asMember } from "@sugabots/core/operations/chats/testing";
+import { asMember, signedIn } from "@sugabots/core/operations/chats/testing";
 import { operationsForTests } from "@sugabots/core/operations/testing";
 import { and, eq } from "drizzle-orm";
 import { Context, Schema } from "effect";
@@ -118,6 +118,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's briefs, against Postgres", 
 
 	it.each([
 		"the asking project",
+		"the asking project after a Manager adds the bot",
 		"the asker’s private chat with the recipient",
 		"the asker’s private chat with their Personal Assistant",
 	])("starts a brief in %s only after its asker approves", async (destination) => {
@@ -152,12 +153,17 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's briefs, against Postgres", 
 		if (!target) throw new Error("No recipient bot");
 		let source = chatId;
 		let expectedProject: string;
-		const projectName = destination === "the asking project" ? "Launch" : null;
+		const projectName = destination.startsWith("the asking project") ? "Launch" : null;
+		const manager =
+			destination === "the asking project after a Manager adds the bot"
+				? await seedMember(workspaceId, "editor")
+				: undefined;
 		if (projectName) {
 			expectedProject = await seedProject(workspaceId, {
-				managers: [adminId],
+				managers: [manager ?? adminId],
+				members: manager ? [adminId] : [],
 				leadBotId: botId,
-				bots: [recipient.id],
+				bots: manager ? [] : [recipient.id],
 			});
 			await onDatabase((db) =>
 				db.update(project).set({ name: projectName }).where(eq(project.id, expectedProject)),
@@ -206,7 +212,11 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's briefs, against Postgres", 
 				call: expect.objectContaining({
 					id: parked.id,
 					approval: expect.objectContaining({
-						briefDestination: { botName: target.name, projectName },
+						briefDestination: {
+							botName: target.name,
+							projectName,
+							...(projectName && { projectBot: { projectId: expectedProject, botId: target.id } }),
+						},
 					}),
 				}),
 			}),
@@ -220,6 +230,23 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's briefs, against Postgres", 
 			);
 		expect(await startedChats()).toEqual([]);
 
+		if (manager) {
+			await expect(
+				chatsAs(adminId).decide({ toolCallId: parked.id, decision: "allow_once" }),
+			).rejects.toMatchObject({ _tag: "ActionForbidden" });
+			await loop.call(await signedIn(adminId), "projects.requestAccess", {
+				projectId: expectedProject,
+				target: { kind: "bot", id: recipient.id },
+			});
+			const [request] = (await chatsAs(manager).approvals(workspaceId)).accessRequests ?? [];
+			if (!request) throw new Error("Missing request to add the bot");
+			await loop.call(await signedIn(manager), "projects.decideAccessRequest", {
+				projectId: expectedProject,
+				requestId: request.id,
+				decision: "approve",
+			});
+			expect(await startedChats()).toEqual([]);
+		}
 		await chatsAs(adminId).decide({ toolCallId: parked.id, decision: "allow_once" });
 		const principal = await ran.authentication.authenticate(ran.turnId);
 		expect(

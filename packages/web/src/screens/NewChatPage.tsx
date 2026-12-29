@@ -1,6 +1,7 @@
 import {
 	type BotParticipant,
 	type CurrentUser,
+	isReservedGroupHandle,
 	type MemberParticipant,
 	mentionedHandles,
 } from "@sugabots/contracts";
@@ -23,13 +24,13 @@ import { WatchingAvatar } from "@/shell/Bot.tsx";
 import { PageHeader } from "@/shell/Page.tsx";
 import { Row, Stack } from "@/ui/primitives/layout.tsx";
 import { Heading, Text } from "@/ui/primitives/typography.tsx";
-import { ChatComposer } from "./ChatComposer.tsx";
 import { draftAudience, useChatBots } from "./chat-recipients.ts";
 import { composerReplies } from "./composer-replies.tsx";
 import { ProjectAccessButton } from "./DirectChatAccess.tsx";
 import { FileDropTarget } from "./FileDropTarget.tsx";
 import { composerMentionable } from "./mentions.tsx";
 import { ParticipantFaces } from "./ParticipantFaces.tsx";
+import { ProjectChatComposer } from "./ProjectMention.tsx";
 
 /**
  * Where a chat starts from its first message: a bot's or a project's new
@@ -115,9 +116,14 @@ function NewChat({
 		chosen: [],
 		replyingTo: undefined,
 	});
-	// A handle we can't resolve might be a member. Bot and group mentions already decide the floor.
+	// A second handle can need an access decision even when a named bot already has the floor.
 	const needsMembers =
-		!membersQuery.data && floor.kind === "lead" && mentionedHandles(draft).length > 0;
+		!membersQuery.data &&
+		(floor.kind === "lead" || (project && membersQuery.isPending)) &&
+		mentionedHandles(draft).some(
+			(handle) =>
+				!isReservedGroupHandle(handle) && !projectBots.some((bot) => bot.handle === handle),
+		);
 	const {
 		repliers,
 		held: replyHeld,
@@ -199,7 +205,9 @@ function NewChat({
 							)}
 						</div>
 					</div>
-					<ChatComposer
+					<ProjectChatComposer
+						project={project}
+						members={membersQuery.data}
 						label={`Message ${name}`}
 						owner={owner}
 						placeholder={

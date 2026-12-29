@@ -180,7 +180,8 @@ const eventPayloadSchemas = {
 	"session.ended": Schema.Struct({ sessionId: Schema.String }),
 	/** Something to tell the member about, which their open tabs show. */
 	notification: notificationContentSchema,
-	"approvals.changed": Schema.Struct({ toolCallId: uuidSchema }),
+	/** Project access requests refresh Approvals without naming a chat or tool call. */
+	"approvals.changed": Schema.Struct({ toolCallId: Schema.optionalKey(uuidSchema) }),
 	/** A member changed their own sidebar on another tab or device. */
 	"pins.changed": Schema.Struct({
 		workspaceId: uuidSchema,

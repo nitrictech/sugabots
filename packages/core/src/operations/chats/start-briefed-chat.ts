@@ -13,7 +13,15 @@ export const startBriefedChat = defineOperation(
 		named(principal, call, input, (principal, call, approvedInput) =>
 			withBriefRecipient(
 				principal,
-				{ recipient: input.with, forWrite: call.value.kind === "toolCall" },
+				{
+					recipient: input.with,
+					phase:
+						call.value.kind !== "approvalCheck"
+							? "start"
+							: call.value.forDecision
+								? "approve"
+								: "propose",
+				},
 				(mayBrief) =>
 					Effect.gen(function* () {
 						const resolvedTargets = {

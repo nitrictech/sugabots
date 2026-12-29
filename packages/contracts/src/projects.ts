@@ -237,6 +237,19 @@ export const projectMemberSchema = Schema.Struct({
 
 export type ProjectMember = typeof projectMemberSchema.Type;
 
+/** A Manager reviews only who would join and who asked. The chat stays out of the request. */
+export const projectAccessRequestSchema = Schema.Struct({
+	id: uuidSchema,
+	projectId: uuidSchema,
+	projectName: Schema.String,
+	projectSlug: slugSchema,
+	requestedBy: Schema.String,
+	kind: Schema.Literals(["member", "bot"]),
+	name: Schema.String,
+	handle: Schema.String,
+});
+export type ProjectAccessRequest = typeof projectAccessRequestSchema.Type;
+
 export const newProjectMemberSchema = Schema.Struct({
 	memberId: uuidSchema,
 });

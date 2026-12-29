@@ -22,6 +22,7 @@ function member(n: number, name: string, email: string, role: string) {
 		id: `0199a3a0-0000-7000-8000-0000000000d${n}`,
 		role,
 		member: { id: memberId, name, email, image: null },
+		handle: email.split("@")[0],
 		joinedAt: `2026-09-0${n}T00:00:00.000Z`,
 	};
 }

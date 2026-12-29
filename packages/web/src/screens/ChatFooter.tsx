@@ -8,7 +8,7 @@ import { resourcePermissions } from "@/lib/resource-owner.tsx";
 import { Surface } from "@/ui/primitives/surface.tsx";
 import { Text } from "@/ui/primitives/typography.tsx";
 import { StopRun } from "./AutomationRun.tsx";
-import { ChatComposer, ComposerStrip } from "./ChatComposer.tsx";
+import { ComposerStrip } from "./ChatComposer.tsx";
 import { ConnectorsNotice } from "./ConnectorsNotice.tsx";
 import {
 	type ChatBots,
@@ -20,6 +20,7 @@ import { composerReplies } from "./composer-replies.tsx";
 import { ProjectAccessButton } from "./DirectChatAccess.tsx";
 import { composerMentionable, mentionableIn } from "./mentions.tsx";
 import type { MessageSending } from "./message-sending.ts";
+import { ProjectChatComposer } from "./ProjectMention.tsx";
 import { anyoneTyping, type Typer, TypingIndicator } from "./TypingIndicator.tsx";
 
 /** Shown when marking a chat resolved, or reopening it, did not save. */
@@ -92,8 +93,10 @@ export function ChatFooter({
 		<div className="mx-auto w-full max-w-3xl shrink-0 px-4 max-md:mb-chat md:px-5 md:pb-4">
 			{/* A phone's messages scroll on under the composer, so it needs a background for its words to be read over them. */}
 			<Surface radius="3xl">
-				<ChatComposer
+				<ProjectChatComposer
 					owner={chatLocation}
+					project={"project" in chatLocation ? chatLocation.project : undefined}
+					members={details.membersReachingProject}
 					label={composerLabel({ audience, chatKind: details.chat.kind, chatName })}
 					model={model}
 					projectAccess={

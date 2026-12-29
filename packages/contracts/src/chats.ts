@@ -13,6 +13,7 @@ import {
 	participantSchema,
 	toolCallPartSchema,
 } from "./messages.ts";
+import { projectAccessRequestSchema } from "./projects.ts";
 import { isoTimestampSchema } from "./timestamps.ts";
 import { uuidSchema } from "./uuid.ts";
 
@@ -192,6 +193,7 @@ export type AnsweredApproval = typeof answeredApprovalSchema.Type;
  * projects they reach, newest first.
  */
 export const workspaceApprovalsSchema = Schema.Struct({
+	accessRequests: Schema.optionalKey(Schema.Array(projectAccessRequestSchema)),
 	waiting: Schema.mutable(Schema.Array(approvalRequestSchema)),
 	answered: Schema.mutable(Schema.Array(answeredApprovalSchema)),
 });

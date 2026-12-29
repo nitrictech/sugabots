@@ -47,6 +47,7 @@ const PLACEHOLDERS: Record<string, string> = {
 	// An image a file keeps is addressed by the SHA-256 of its bytes.
 	imageId: "d".repeat(64),
 	triggerId: "0199a3a0-0000-7000-8000-000000000011",
+	requestId: "0199a3a0-0000-7000-8000-000000000012",
 	// Whether a notification choice is for a project or a bot.
 	kind: "project",
 };

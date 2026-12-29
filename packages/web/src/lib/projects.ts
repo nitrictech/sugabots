@@ -5,6 +5,7 @@ import type {
 	ProjectRole,
 	ProjectUpdate,
 } from "@sugabots/contracts";
+import type { InputOf } from "@sugabots/contracts/operations";
 import {
 	type QueryClient,
 	queryOptions,
@@ -16,6 +17,7 @@ import {
 import { Effect } from "effect";
 import { client } from "@/api.ts";
 import { refreshAutomations } from "@/lib/automations.ts";
+import { refreshEveryWorkspaceApprovals } from "@/lib/chats.ts";
 import { useRequiredWorkspaceId, useWorkspace } from "@/lib/workspace.ts";
 
 /**
@@ -124,13 +126,57 @@ export function useProjectMembers(projectId: string) {
  * The members who reach the project: in a project members made, its members; in
  * a bot's default project, whoever reaches the bot.
  */
-export function useMembersReachingProject(projectId: string) {
+export function useMembersReachingProject(projectId: string | undefined) {
 	return useQuery({
 		queryKey: ["project-members", projectId, "reaching"],
-		queryFn: ({ signal }) =>
-			Effect.runPromise(client.api.projects.listMembersReaching({ params: { projectId } }), {
-				signal,
-			}),
+		queryFn: projectId
+			? ({ signal }) =>
+					Effect.runPromise(client.api.projects.listMembersReaching({ params: { projectId } }), {
+						signal,
+					})
+			: skipToken,
+	});
+}
+
+export function useRequestProjectAccess(projectId: string) {
+	return useMutation({
+		mutationFn: (target: InputOf<"projects.requestAccess">["target"]) =>
+			Effect.runPromise(
+				client.api.projects.requestAccess({ params: { projectId }, payload: { target } }),
+			),
+	});
+}
+
+export function useSendProjectListing(projectId: string) {
+	return useMutation({
+		mutationFn: (memberId: string) =>
+			Effect.runPromise(
+				client.api.projects.sendListing({ params: { projectId }, payload: { memberId } }),
+			),
+	});
+}
+
+export function useDecideProjectAccess(projectId: string, requestId: string) {
+	const queries = useQueryClient();
+	const workspaceId = useWorkspace().workspace?.id;
+	return useMutation({
+		mutationFn: (decision: "approve" | "deny") =>
+			Effect.runPromise(
+				client.api.projects.decideAccessRequest({
+					params: { projectId, requestId },
+					payload: { decision },
+				}),
+			),
+		onSuccess: (_, decision) =>
+			Promise.all([
+				refreshEveryWorkspaceApprovals(queries),
+				...(decision === "approve"
+					? [
+							refreshMembership(queries, workspaceId, projectId),
+							queries.invalidateQueries({ queryKey: ["project-bots", projectId] }),
+						]
+					: []),
+			]),
 	});
 }
 

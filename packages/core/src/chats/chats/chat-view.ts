@@ -77,6 +77,10 @@ import type { ReachesProject } from "../../proofs/reaches-project.ts";
 import { turnKeepsResults } from "../../proofs/runs-turn.ts";
 import type { CanReadWorkspace } from "../../proofs/workspace-permissions.ts";
 import { processLayer, Tier } from "../../tiers.ts";
+import {
+	accessRequestCount,
+	accessRequestsFor,
+} from "../../workspaces/projects/access-requests.ts";
 import { stateWithPendingPause } from "../automations/automation.ts";
 import {
 	automationFailing,
@@ -255,7 +259,15 @@ export const make = Effect.gen(function* () {
 		approvals: (canRead, reach) =>
 			operation(
 				"approvals",
-				approvalsFor(reach.workspace.value, canRead.actor.memberId, reach.reachesChat),
+				Effect.gen(function* () {
+					const approvals = yield* approvalsFor(
+						reach.workspace.value,
+						canRead.actor.memberId,
+						reach.reachesChat,
+					);
+					const accessRequests = yield* accessRequestsFor(reach);
+					return accessRequests.length ? { ...approvals, accessRequests } : approvals;
+				}),
 			),
 
 		attention: (canRead, reach) =>
@@ -278,7 +290,11 @@ export const make = Effect.gen(function* () {
 					});
 					const messages = yield* query((db) => unreadMentionCount(db, scope));
 					const runs = yield* query((db) => unreadRunMentionCount(db, scope));
-					return { waitingApprovals, unreadForYou: messages + runs };
+					const requests = yield* accessRequestCount(reach);
+					return {
+						waitingApprovals: waitingApprovals + requests,
+						unreadForYou: messages + runs,
+					};
 				}),
 			),
 

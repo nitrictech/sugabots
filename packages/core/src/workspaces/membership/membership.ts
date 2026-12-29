@@ -52,7 +52,14 @@ import {
 import { isUniqueViolation } from "../../database/errors.ts";
 import { Audience } from "../../database/events/audience.ts";
 import { EventOutbox } from "../../database/events/outbox.ts";
-import { bot, invitation, membership, user, workspace } from "../../database/schema.ts";
+import {
+	bot,
+	invitation,
+	memberHandle,
+	membership,
+	user,
+	workspace,
+} from "../../database/schema.ts";
 import { Email } from "../../email/email.ts";
 import { Ids, isUuid } from "../../ids/ids.ts";
 import type { CanCancelInvitation } from "../../proofs/can-cancel-invitation.ts";
@@ -490,6 +497,7 @@ export const make = Effect.gen(function* () {
 						db
 							.select({
 								id: membership.id,
+								handle: memberHandle.handle,
 								role: membership.role,
 								member: {
 									id: user.id,
@@ -501,6 +509,13 @@ export const make = Effect.gen(function* () {
 							})
 							.from(membership)
 							.innerJoin(user, eq(user.id, membership.userId))
+							.innerJoin(
+								memberHandle,
+								and(
+									eq(memberHandle.workspaceId, membership.workspaceId),
+									eq(memberHandle.userId, membership.userId),
+								),
+							)
 							.where(
 								and(
 									eq(membership.workspaceId, canRead.inWorkspace.workspace.value),

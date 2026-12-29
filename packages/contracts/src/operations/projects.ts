@@ -17,6 +17,7 @@ import {
 	PersonalBotInProject,
 	ProjectGone,
 	ProjectHasPrivateBots,
+	ProjectLinkNotSent,
 	ProjectManagerIneligible,
 	ProjectSlugTaken,
 	UnusableProjectName,
@@ -212,6 +213,44 @@ export const projectsContracts = {
 		changes: true,
 		http: { kind: "offered", method: "POST", path: "/projects/:projectId/members" },
 		botLoop: changesWhoReaches,
+	}),
+	"projects.requestAccess": OperationContract.make("projects.requestAccess", {
+		description: "Ask a Manager to add a workspace member or Shared bot to this project.",
+		input: Schema.Struct({
+			projectId: uuidSchema,
+			target: Schema.Struct({ kind: Schema.Literals(["member", "bot"]), id: uuidSchema }),
+		}),
+		output: Schema.Void,
+		errors: refusals,
+		changes: true,
+		http: { kind: "offered", method: "POST", path: "/projects/:projectId/access-requests" },
+		botLoop: { kind: "heldBack", reason: "A project member chooses who to request access for." },
+	}),
+	"projects.decideAccessRequest": OperationContract.make("projects.decideAccessRequest", {
+		description: "Approve or deny adding the member or Shared bot a project member requested.",
+		input: Schema.Struct({
+			projectId: uuidSchema,
+			requestId: uuidSchema,
+			decision: Schema.Literals(["approve", "deny"]),
+		}),
+		output: Schema.Void,
+		errors: [...refusals, NotInWorkspace, BotNotPublic, PersonalBotInProject],
+		changes: true,
+		http: {
+			kind: "offered",
+			method: "POST",
+			path: "/projects/:projectId/access-requests/:requestId",
+		},
+		botLoop: { kind: "heldBack", reason: "Only a signed-in project Manager can decide." },
+	}),
+	"projects.sendListing": OperationContract.make("projects.sendListing", {
+		description: "Email only the project listing link to a member who can already find it.",
+		input: Schema.Struct({ projectId: uuidSchema, memberId: uuidSchema }),
+		output: Schema.Void,
+		errors: [...refusals, ProjectLinkNotSent],
+		changes: true,
+		http: { kind: "offered", method: "POST", path: "/projects/:projectId/listing" },
+		botLoop: { kind: "heldBack", reason: "Only a project member can choose to send a link." },
 	}),
 	"projects.changeRole": OperationContract.make("projects.changeRole", {
 		description:

@@ -136,7 +136,7 @@ function WaitingApprovals() {
 		<SidebarContent>
 			<SidebarGroup>
 				<SidebarGroupLabel>Waiting on you</SidebarGroupLabel>
-				{!data?.waiting.length && (
+				{!data?.waiting.length && !data?.accessRequests?.length && (
 					<div className="px-2">
 						<Text tone="muted">
 							{isPending
@@ -148,6 +148,15 @@ function WaitingApprovals() {
 					</div>
 				)}
 				<SidebarMenu>
+					{data?.accessRequests?.map((request) => (
+						<SidebarMenuItem key={request.id}>
+							<SidebarMenuButton render={<Link {...approvalsLink()} />}>
+								<Text className="truncate">
+									Add {request.name} to {request.projectName}
+								</Text>
+							</SidebarMenuButton>
+						</SidebarMenuItem>
+					))}
 					{data?.waiting.map((request) => (
 						<ApprovalRow
 							key={request.call.id}

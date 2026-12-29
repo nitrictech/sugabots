@@ -40,7 +40,7 @@ describe("managing, deleting and briefing bots", () => {
 	const briefs = (principal: Principal, botId: string) =>
 		outcome(
 			named(principal, (p) =>
-				withBriefRecipient(p, { recipient: botId, forWrite: false }, () => Effect.void),
+				withBriefRecipient(p, { recipient: botId, phase: "propose" }, () => Effect.void),
 			),
 		);
 
@@ -188,7 +188,7 @@ describe("managing, deleting and briefing bots", () => {
 			const briefed = async (recipient: string) =>
 				runOnPostgres(
 					named(await as.botFor(a.ed, a.pub.id, a.pubChat), (principal) =>
-						withBriefRecipient(principal, { recipient, forWrite: false }, (mayBrief) =>
+						withBriefRecipient(principal, { recipient, phase: "propose" }, (mayBrief) =>
 							Effect.succeed(mayBrief.bot.value),
 						),
 					).pipe(Effect.catchTag("ResourceHidden", (hidden) => Effect.succeed(hidden._tag))),

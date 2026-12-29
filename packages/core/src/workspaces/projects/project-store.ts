@@ -43,12 +43,13 @@ import type * as schema from "../../database/schema.ts";
 import {
 	bot,
 	project,
+	projectAccessRequest,
 	projectBot,
 	projectBotChange,
 	projectMember,
 	projectRoleChange,
 } from "../../database/schema.ts";
-import { projectHasBot, roleIn } from "../../proofs/facts.ts";
+import { botForWorkspaceSettings, projectHasBot, roleIn } from "../../proofs/facts.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { checkProjectBotVisibility, projectColorOf } from "./project.ts";
 import { projectMembership } from "./project-reads.ts";
@@ -199,14 +200,7 @@ export const make = Effect.gen(function* () {
 				db
 					.select({ visibility: bot.visibility })
 					.from(bot)
-					.where(
-						and(
-							eq(bot.workspaceId, workspaceId),
-							eq(bot.id, botId),
-							eq(bot.deleted, false),
-							isNull(bot.systemBotKey),
-						),
-					),
+					.where(and(eq(bot.id, botId), botForWorkspaceSettings(workspaceId))),
 			);
 			yield* checkProjectBotVisibility(chosen?.visibility);
 			const [added] = yield* query((db) =>
@@ -217,6 +211,16 @@ export const make = Effect.gen(function* () {
 					.returning({ botId: projectBot.botId }),
 			);
 			if (!added) return;
+			yield* query((db) =>
+				db
+					.delete(projectAccessRequest)
+					.where(
+						and(
+							eq(projectAccessRequest.projectId, projectId),
+							eq(projectAccessRequest.botId, botId),
+						),
+					),
+			);
 			yield* query((db) =>
 				db.insert(projectBotChange).values({ projectId, botId, actorId, added: true }),
 			);
@@ -577,9 +581,23 @@ const recordRoleChange = (
 	previousRole: ProjectRole | null,
 	nextRole: ProjectRole | null,
 ) =>
-	query((db) =>
-		db.insert(projectRoleChange).values({ projectId, memberId, actorId, previousRole, nextRole }),
-	);
+	Effect.gen(function* () {
+		if (previousRole === null) {
+			yield* query((db) =>
+				db
+					.delete(projectAccessRequest)
+					.where(
+						and(
+							eq(projectAccessRequest.projectId, projectId),
+							eq(projectAccessRequest.memberId, memberId),
+						),
+					),
+			);
+		}
+		yield* query((db) =>
+			db.insert(projectRoleChange).values({ projectId, memberId, actorId, previousRole, nextRole }),
+		);
+	});
 
 const memberToChange = ({ workspaceId, projectId, memberId }: MemberChange) =>
 	Effect.gen(function* () {

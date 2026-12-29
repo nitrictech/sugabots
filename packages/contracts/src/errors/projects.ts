@@ -6,6 +6,20 @@
 import { DisplayName, type DomainError, userText } from "@sugabots/errors";
 import { ErrorReporter, Schema } from "effect";
 
+export class ProjectLinkNotSent
+	extends Schema.TaggedError<ProjectLinkNotSent>()("ProjectLinkNotSent", {})
+	implements DomainError
+{
+	readonly isRetryable = true;
+	override readonly [ErrorReporter.severity] = "Warn" as const;
+	override get message() {
+		return "The email provider couldn't send the project listing link";
+	}
+	get userMessage() {
+		return userText`Couldn't send the project link. Try again shortly.`;
+	}
+}
+
 export class DirectChatAccessChanged
 	extends Schema.TaggedError<DirectChatAccessChanged>()("DirectChatAccessChanged", {})
 	implements DomainError
