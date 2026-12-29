@@ -78,11 +78,6 @@
 		"IconButton": 1,
 		"import Tip from @/ui/patterns/tip.tsx": 1
 	},
-	"packages/web/src/screens/LiveDocumentOutline.tsx": {
-		"<button>": 1,
-		"SectionLabel": 2,
-		"import SectionLabel from @/ui/primitives/section-label.tsx": 1
-	},
 	"packages/web/src/screens/LiveFileEditor.tsx": {
 		"import useToastActions from @/ui/primitives/toast.tsx": 1
 	},
