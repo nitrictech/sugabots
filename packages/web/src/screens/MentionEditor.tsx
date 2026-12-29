@@ -103,8 +103,8 @@ export function MentionEditor({
 	onFocus: (event: FocusEvent<HTMLDivElement>) => void;
 	onBlur: (event: FocusEvent<HTMLDivElement>) => void;
 	"aria-controls"?: string;
-	"aria-describedby"?: string;
 	"aria-activedescendant"?: string;
+	"aria-describedby"?: string;
 }) {
 	const box = useRef<HTMLDivElement>(null);
 	// Chips are drawn here, off the page, and copied into the box: React cannot draw into a box the browser edits.

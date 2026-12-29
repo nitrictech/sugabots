@@ -653,7 +653,7 @@ function ChatAudience({ owner, id }: { owner: ResourceOwner; id: string }) {
 				<Text weight="medium" tone="foreground">
 					{project && (
 						<Text aria-hidden className="hidden compact-chat:inline">
-							Members of{" "}
+							{project.visibility === "private" ? "Members of" : "Public project"}{" "}
 						</Text>
 					)}
 					{project?.name ?? "Only you"}
