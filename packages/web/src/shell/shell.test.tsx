@@ -1544,6 +1544,7 @@ describe("routes", () => {
 		const create = screen.getByRole("button", { name: "Create bot" });
 		expect(create.hasAttribute("disabled")).toBe(true);
 		fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Chief" } });
+		fireEvent.click(screen.getByRole("button", { name: "Customize appearance" }));
 		fireEvent.click(screen.getByRole("radio", { name: "purple" }));
 		fireEvent.click(screen.getByRole("radio", { name: /^Shared/ }));
 		fireEvent.click(create);

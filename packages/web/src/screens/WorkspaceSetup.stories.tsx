@@ -1,4 +1,4 @@
-import type { CurrentUser } from "@sugabots/contracts";
+import type { Bot, BotUpdate, CurrentUser } from "@sugabots/contracts";
 import { testWorkspacePermissions } from "@sugabots/contracts/testing";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { HttpResponse, http } from "msw";
@@ -28,7 +28,7 @@ const session: Session = {
 	error: undefined,
 	refresh: async () => {},
 };
-const placeholder = {
+const placeholder: Bot = {
 	id: "0199a3a0-0000-7000-8000-0000000001ff",
 	workspaceId: WORKSPACE,
 	name: "Personal Assistant",
@@ -68,10 +68,12 @@ type Stage = "new" | "no-model" | "model";
 function Preview({
 	stage,
 	providers,
+	made,
 	children,
 }: {
 	stage: Stage;
 	providers?: readonly unknown[];
+	made?: Bot;
 	children: ReactNode;
 }) {
 	const [queryClient] = useState(() => {
@@ -84,7 +86,7 @@ function Preview({
 			permissions: testWorkspacePermissions("owner"),
 		});
 		client.setQueryData(["projects", WORKSPACE], []);
-		client.setQueryData(["bots", WORKSPACE], [placeholder]);
+		client.setQueryData(["bots", WORKSPACE], made ? [placeholder, made] : [placeholder]);
 		client.setQueryData(["models", WORKSPACE], {
 			models: stage === "model" ? [enabledModel] : [],
 		});
@@ -123,6 +125,22 @@ export const Workspace = meta.story({
 			"placeholder",
 			"e.g. Rowan's bots",
 		);
+	},
+});
+
+/** The name needs to give the workspace a usable address. */
+export const WorkspaceAddress = meta.story({
+	args: Workspace.input.args,
+	render: Workspace.input.render,
+	play: async ({ canvas, userEvent }) => {
+		const name = await canvas.findByLabelText("Workspace name");
+		await userEvent.type(name, "!!!");
+		await expect(name).toHaveAccessibleDescription(/Include a letter/);
+		await expect(canvas.getByRole("button", { name: "Continue" })).toBeDisabled();
+		await userEvent.clear(name);
+		await userEvent.type(name, "Design studio");
+		await expect(name).toHaveAccessibleDescription(/\/design-studio/);
+		await expect(canvas.getByRole("button", { name: "Continue" })).toBeEnabled();
 	},
 });
 
@@ -350,13 +368,18 @@ export const FirstBot = meta.story({
 		await expect(
 			await canvas.findByRole("heading", { name: "Make your first bot" }),
 		).toBeInTheDocument();
-		await userEvent.type(canvas.getByLabelText("Name"), "Chief");
+		const name = canvas.getByLabelText("Name");
+		await userEvent.type(name, "  ");
+		await expect(name).toHaveAccessibleDescription(/only spaces/);
+		await expect(canvas.getByRole("button", { name: "Create bot" })).toBeDisabled();
+		await userEvent.clear(name);
+		await userEvent.type(name, "Chief");
 		await expect(canvas.getByRole("button", { name: "Create bot" })).toBeEnabled();
 	},
 });
 
 /** The first bot the creator sets up privately. */
-const chief = {
+const chief: Bot = {
 	...placeholder,
 	id: "0199a3a0-0000-7000-8000-000000000101",
 	name: "Chief",
@@ -392,6 +415,7 @@ async function makeChief(
 ) {
 	await canvas.findByRole("heading", { name: "Make your first bot" });
 	await userEvent.type(canvas.getByLabelText("Name"), "Chief");
+	await userEvent.click(canvas.getByRole("button", { name: "Customize appearance" }));
 	await userEvent.click(canvas.getByRole("radio", { name: "purple" }));
 	await userEvent.click(canvas.getByRole("tab", { name: "Eyes" }));
 	await userEvent.click(canvas.getByRole("radio", { name: "arc" }));
@@ -476,20 +500,95 @@ export const Ready = meta.story({
 	},
 });
 
-/** On a phone: the first bot's pickers stack each label above its row. */
+/** A name is enough to create the bot. Its appearance is optional. */
 export const FirstBotOnAPhone = meta.story({
 	globals: { viewport: { value: "iphone12", isRotated: false } },
-	render: (args) => (
-		<Preview stage="model">
-			<div className="h-screen">
-				<WorkspaceSetup {...args} />
-			</div>
-		</Preview>
-	),
-	play: async ({ canvas }) => {
+	render: FirstBot.input.render,
+	play: async ({ canvas, userEvent }) => {
+		const name = await canvas.findByLabelText("Name");
+		await userEvent.type(name, "Scout");
+		const create = canvas.getByRole("button", { name: "Create bot" });
+		await expect(create).toBeEnabled();
+		await expect(create.getBoundingClientRect().bottom).toBeLessThanOrEqual(window.innerHeight);
 		await expect(
-			await canvas.findByRole("heading", { name: "Make your first bot" }),
-		).toBeInTheDocument();
-		await expect(canvas.getByRole("tab", { name: "Eyes" })).toBeInTheDocument();
+			canvas.getByRole("button", { name: "Customize appearance", expanded: false }),
+		).toBeVisible();
+	},
+});
+
+/** The creator can preview a different appearance before choosing who'll use the bot. */
+export const CustomizeAppearance = meta.story({
+	render: FirstBot.input.render,
+	play: async ({ canvas, userEvent }) => {
+		await userEvent.type(await canvas.findByLabelText("Name"), "Scout");
+		await userEvent.tab();
+		const customize = canvas.getByRole("button", { name: "Customize appearance" });
+		await expect(customize).toHaveFocus();
+		await userEvent.keyboard("{Enter}");
+		await userEvent.click(canvas.getByRole("radio", { name: "teal" }));
+		await userEvent.click(canvas.getByRole("tab", { name: "Eyes" }));
+		await userEvent.click(canvas.getByRole("radio", { name: "arc" }));
+		await userEvent.click(customize);
+		await userEvent.click(customize);
+		await expect(canvas.getByRole("radio", { name: "arc" })).toBeChecked();
+		await expect(canvas.getByRole("radio", { name: "teal" })).toBeChecked();
+	},
+});
+
+const sharedDraft: Bot = { ...chief, visibility: "draft" };
+const edit = fn<(changes: BotUpdate) => void>();
+
+/** Going back to edit the name and model keeps unsent addresses and the Shared bot private. */
+export const ReviewFirstBot = meta.story({
+	render: (args) => {
+		const provider = {
+			...anthropic,
+			models: anthropic.models.map((model) => ({ ...model, enabled: true })),
+		};
+		return (
+			<Preview stage="model" made={sharedDraft} providers={[provider]}>
+				<div className="h-screen">
+					<WorkspaceSetup {...args} />
+				</div>
+			</Preview>
+		);
+	},
+	beforeEach({ msw }) {
+		let bot = sharedDraft;
+		msw.use(
+			http.get(`${API}/workspaces/:workspace/bots`, () => HttpResponse.json([placeholder, bot])),
+			http.patch(`${API}/bots/:botId`, async ({ request }) => {
+				const { changes } = (await request.json()) as { changes: BotUpdate };
+				edit(changes);
+				bot = { ...bot, ...changes };
+				return HttpResponse.json(bot);
+			}),
+		);
+	},
+	play: async ({ canvas, userEvent }) => {
+		const email = await canvas.findByLabelText("Email addresses");
+		await userEvent.type(email, "jay@nitric.io{Enter}mara@nitric.io");
+		await userEvent.click(canvas.getByRole("button", { name: "Back" }));
+		await expect(canvas.getByText(/until you publish/)).toBeVisible();
+		const name = canvas.getByLabelText("Name");
+		await userEvent.clear(name);
+		await userEvent.type(name, "Scout");
+		await userEvent.click(canvas.getByRole("button", { name: "Back" }));
+		await userEvent.click(await canvas.findByRole("button", { name: /^Anthropic/ }));
+		await userEvent.click(await canvas.findByRole("button", { name: "Claude Sonnet 4" }));
+		await userEvent.click(canvas.getByRole("button", { name: "Continue" }));
+		await expect(await canvas.findByRole("textbox", { name: "Name" })).toHaveValue("Scout");
+		await userEvent.click(canvas.getByRole("button", { name: "Continue" }));
+		await expect(await canvas.findByLabelText("Email addresses")).toHaveValue("mara@nitric.io");
+		await expect(edit).toHaveBeenCalledWith(
+			expect.objectContaining({
+				name: "Scout",
+				model: "claude-sonnet-4-20250514",
+				draftAction: "save",
+			}),
+		);
+		await expect(canvas.getByRole("button", { name: "Remove jay@nitric.io" })).toBeVisible();
+		await userEvent.click(canvas.getByRole("button", { name: "Skip for now" }));
+		await expect(await canvas.findByRole("heading", { name: "Scout is ready" })).toBeVisible();
 	},
 });

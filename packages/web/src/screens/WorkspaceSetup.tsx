@@ -1,4 +1,4 @@
-import { Check, X } from "@nitric/suga-icons";
+import { Check, ChevronDown, ChevronUp, X } from "@nitric/suga-icons";
 import {
 	BOT_NAME_MAX_LENGTH,
 	type Bot,
@@ -20,6 +20,7 @@ import { Navigate, useBlocker, useNavigate } from "@tanstack/react-router";
 import { cn } from "cn";
 import { Schema } from "effect";
 import {
+	Activity,
 	type FormEvent,
 	type ReactNode,
 	type RefObject,
@@ -28,7 +29,7 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { ownAssistants, useBots, useCreateBot, useModels } from "@/lib/bots.ts";
+import { ownAssistants, useBots, useCreateBot, useModels, useUpdateBot } from "@/lib/bots.ts";
 import { useStartInterview } from "@/lib/chats.ts";
 import { failureMessage } from "@/lib/failure.ts";
 import { chooseModelLogo } from "@/lib/model-logo.ts";
@@ -53,7 +54,7 @@ import {
 	useCompleteWorkspaceSetup,
 	useListFirstProviderModels,
 } from "@/lib/workspace-setup.ts";
-import { BotAvatar } from "@/shell/Bot.tsx";
+import { BotAvatar, WatchingAvatar } from "@/shell/Bot.tsx";
 import { LoadFailure } from "@/shell/LoadFailure.tsx";
 import { type Avatar, AvatarStep, BOT_VISIBILITY_OPTIONS, type Part } from "@/shell/NewBot.tsx";
 import { PageTitle } from "@/shell/PageTitle.tsx";
@@ -64,8 +65,19 @@ import { FilterField } from "@/ui/patterns/filter-field.tsx";
 import { SettingsGroup, SettingsRow } from "@/ui/patterns/settings-page.tsx";
 import { Alert, AlertDescription } from "@/ui/primitives/alert.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
+import {
+	Collapsible,
+	CollapsibleContent,
+	CollapsibleTrigger,
+} from "@/ui/primitives/collapsible.tsx";
 import { Dialog } from "@/ui/primitives/dialog.tsx";
-import { Field, FieldDescription, FieldError, FieldLabel } from "@/ui/primitives/field.tsx";
+import {
+	Field,
+	FieldDescription,
+	FieldError,
+	FieldLabel,
+	FieldSet,
+} from "@/ui/primitives/field.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { Input } from "@/ui/primitives/input.tsx";
 import { Row, Stack } from "@/ui/primitives/layout.tsx";
@@ -128,6 +140,11 @@ function WorkspaceSetupSteps({ session, workspace, onAddress, onCancel }: Worksp
 	const models = useModels({ enabled: Boolean(workspace) });
 	const { bots, isPending: botsPending, error: botsError, refetch } = useBots();
 	const [chosen, setChosen] = useState<Step>();
+	// Enabling another model doesn't change the default when going back.
+	const [selectedModel, setSelectedModel] = useState<string>();
+	// Keep unsent addresses in this workspace when going back to review the bot.
+	const [draft, setDraft] = useState<InvitationDraft>();
+	const invitations = draft?.workspaceId === workspace?.id ? draft : undefined;
 	// A legacy assistant can supply the model, but it isn’t the bot being set up.
 	const [assistant] = ownAssistants(bots);
 	const firstBot = bots?.find(
@@ -139,7 +156,8 @@ function WorkspaceSetupSteps({ session, workspace, onAddress, onCancel }: Worksp
 	);
 	const offered = models.data?.models ?? [];
 	// Without an assistant, as for a maker who deleted theirs, a model the workspace offers will do.
-	const firstModel = assistant ? assistant.model : (offered[0]?.modelId ?? null);
+	const firstModel =
+		selectedModel ?? firstBot?.model ?? (assistant ? assistant.model : offered[0]?.modelId);
 	const hasModel = offered.some((model) => model.modelId === firstModel);
 	// Coming back part way through picks up where the workspace says it got to.
 	const inferred: Step = !workspace
@@ -158,6 +176,11 @@ function WorkspaceSetupSteps({ session, workspace, onAddress, onCancel }: Worksp
 	const index = counted.indexOf(step);
 	const back = index > 0 ? counted[index - 1] : undefined;
 
+	function botSaved() {
+		setSelectedModel(undefined);
+		setChosen("invite");
+	}
+
 	if (workspace) {
 		if (standing.isPending) return <Splash />;
 		if (!standing.data)
@@ -174,9 +197,9 @@ function WorkspaceSetupSteps({ session, workspace, onAddress, onCancel }: Worksp
 	return (
 		<WorkspaceSetupFrame
 			current={index === -1 ? undefined : index}
-			onBack={back ? () => setChosen(back) : undefined}
+			onBack={back && !invitations?.sending ? () => setChosen(back) : undefined}
 			onCancel={
-				onCancel && step !== "ready"
+				onCancel && step !== "ready" && !invitations?.sending
 					? () => {
 							cancelling.current = true;
 							onCancel();
@@ -210,19 +233,44 @@ function WorkspaceSetupSteps({ session, workspace, onAddress, onCancel }: Worksp
 					onContinue={() => setChosen("model")}
 				/>
 			) : step === "model" ? (
-				<ModelStep bot={assistant} onContinue={() => setChosen("bot")} />
-			) : !workspace ? null : step === "bot" ? (
-				<BotStep model={firstModel ?? null} made={firstBot} onCreated={() => setChosen("invite")} />
-			) : step === "invite" ? (
-				<InviteMembersStep workspaceId={workspace.id} onContinue={() => setChosen("ready")} />
-			) : firstBot ? (
-				<ReadyStep workspace={workspace} bot={firstBot} />
-			) : (
-				<BotStep
-					model={firstModel ?? null}
-					made={undefined}
-					onCreated={() => setChosen("invite")}
+				<ModelStep
+					currentModel={firstModel}
+					onContinue={(model) => {
+						setSelectedModel(model);
+						setChosen("bot");
+					}}
 				/>
+			) : !workspace ? null : step === "invite" ? (
+				<InviteMembersStep
+					invitations={
+						invitations ?? {
+							workspaceId: workspace.id,
+							emails: [],
+							draft: "",
+							failed: [],
+							sending: false,
+						}
+					}
+					onChange={setDraft}
+					onContinue={() => setChosen("ready")}
+				/>
+			) : step === "ready" && firstBot ? (
+				<ReadyStep workspace={workspace} bot={firstBot} />
+			) : null}
+			{/* Back to the model or workspace must keep the unsaved name, appearance and audience. */}
+			{workspace && !loading && !failure && step !== "invite" && step !== "ready" && (
+				<Activity key={workspace.id} mode={step === "bot" ? "visible" : "hidden"}>
+					{firstBot ? (
+						<EditFirstBot
+							key={`${firstBot.id}:${firstBot.visibility}`}
+							bot={firstBot}
+							model={selectedModel}
+							onContinue={botSaved}
+						/>
+					) : (
+						<CreateFirstBot model={firstModel ?? null} onContinue={botSaved} />
+					)}
+				</Activity>
 			)}
 		</WorkspaceSetupFrame>
 	);
@@ -310,13 +358,15 @@ function WorkspaceStep({
 }) {
 	const create = useCreateWorkspace();
 	const update = useUpdateWorkspace(workspace?.id);
+	const id = useId();
 	const [name, setName] = useState(workspace?.name ?? "");
 	const trimmed = name.trim();
+	const slug = workspace && trimmed === workspace.name ? workspace.slug : slugify(trimmed);
+	const invalid = !!name && !slug;
 	const pending = create.isPending || update.isPending;
 
 	async function submit(event: FormEvent) {
 		event.preventDefault();
-		const slug = slugify(trimmed);
 		if (!slug) return;
 		if (workspace && trimmed === workspace.name) return onContinue();
 		onAddress(slug);
@@ -337,14 +387,33 @@ function WorkspaceStep({
 					It's just you for now. You can invite members later.
 				</AuthHeading>
 			</Stack>
-			<Input
-				aria-label="Workspace name"
-				autoFocus
-				value={name}
-				onChange={(event) => setName(event.target.value)}
-				maxLength={WORKSPACE_NAME_MAX_LENGTH}
-				placeholder={firstName ? `e.g. ${firstName}'s bots` : "e.g. Acme"}
-			/>
+			<Field data-invalid={invalid}>
+				<FieldLabel htmlFor={id}>Workspace name</FieldLabel>
+				<Input
+					id={id}
+					aria-describedby={`${id}-address`}
+					aria-invalid={invalid}
+					autoFocus
+					value={name}
+					disabled={pending}
+					onChange={(event) => {
+						setName(event.target.value);
+						if (create.error) create.reset();
+						if (update.error) update.reset();
+					}}
+					maxLength={WORKSPACE_NAME_MAX_LENGTH}
+					placeholder={firstName ? `e.g. ${firstName}'s bots` : "e.g. Acme"}
+				/>
+				{invalid ? (
+					<FieldError id={`${id}-address`}>
+						Include a letter (A–Z) or number (0–9) in the workspace name.
+					</FieldError>
+				) : (
+					<FieldDescription id={`${id}-address`}>
+						{slug ? `Opens at /${slug}` : "This name sets your workspace address."}
+					</FieldDescription>
+				)}
+			</Field>
 			{(create.error || update.error) && (
 				<Alert variant="destructive">
 					{failureMessage(create.error ?? update.error, {
@@ -352,7 +421,7 @@ function WorkspaceStep({
 					})}
 				</Alert>
 			)}
-			<Button type="submit" size="lg" disabled={!slugify(trimmed) || pending}>
+			<Button type="submit" size="lg" disabled={!slug || pending}>
 				{pending ? "Saving…" : "Continue"}
 			</Button>
 		</form>
@@ -360,7 +429,13 @@ function WorkspaceStep({
 }
 
 /** Connecting a provider, then choosing which of its models the first bot runs on. */
-function ModelStep({ bot, onContinue }: { bot?: Bot; onContinue: () => void }) {
+function ModelStep({
+	currentModel,
+	onContinue,
+}: {
+	currentModel?: string | null;
+	onContinue: (model: string) => void;
+}) {
 	const providers = useModelProviders();
 	const listing = useListFirstProviderModels();
 	// Read from the workspace's providers rather than kept, so a sign-in finished
@@ -391,7 +466,7 @@ function ModelStep({ bot, onContinue }: { bot?: Bot; onContinue: () => void }) {
 			{connected ? (
 				<ChooseModelStep
 					provider={connected}
-					bot={bot}
+					currentModel={currentModel}
 					listing={listing}
 					onChosen={onContinue}
 					onEditProvider={setAdding}
@@ -496,16 +571,16 @@ function ConnectProviderStep({
  */
 function ChooseModelStep({
 	provider,
-	bot,
+	currentModel,
 	listing,
 	onChosen,
 	onEditProvider,
 	onOtherProvider,
 }: {
 	provider: ModelProvider;
-	bot?: Bot;
+	currentModel?: string | null;
 	listing: ReturnType<typeof useListFirstProviderModels>;
-	onChosen: () => void;
+	onChosen: (model: string) => void;
 	onEditProvider: (builtIn: BuiltInProviderId) => void;
 	onOtherProvider: () => void;
 }) {
@@ -525,7 +600,7 @@ function ChooseModelStep({
 		.filter((model) => !effectiveCapabilities(model).includes("embeddings"))
 		.sort((a, b) => rank(a) - rank(b));
 	const [chosenId, setChosenId] = useState(
-		() => choices.find((model) => model.enabled && model.modelId === bot?.model)?.id,
+		() => choices.find((model) => model.enabled && model.modelId === currentModel)?.id,
 	);
 	const chosen = choices.find((model) => model.id === chosenId);
 	const large = choices.length > MODEL_SEARCH_THRESHOLD;
@@ -540,7 +615,7 @@ function ChooseModelStep({
 		} catch {
 			return;
 		}
-		onChosen();
+		onChosen(chosen.modelId);
 	}
 
 	if (choices.length === 0 && !signInService) {
@@ -713,95 +788,183 @@ function NoModelsToChoose({
 	);
 }
 
-/**
- * The first bot starts in a private setup chat. Resume the same bot on reload.
- */
-function BotStep({
-	model,
-	made,
-	onCreated,
-}: {
-	model: string | null;
-	made: Bot | undefined;
-	onCreated: () => void;
-}) {
+type BotProfile = Avatar & { name: string };
+
+function CreateFirstBot({ model, onContinue }: { model: string | null; onContinue: () => void }) {
 	const create = useCreateBot();
 	const [visibility, setVisibility] = useState<"personal" | "public">("personal");
-	const [avatar, setAvatar] = useState<Avatar>({
-		color: made?.color ?? "green",
-		shape: made?.shape ?? "circle",
-		eyes: made?.eyes ?? "pill",
-	});
-	const [part, setPart] = useState<Part>("shape");
-	const [name, setName] = useState(made?.name ?? "");
-	const trimmed = name.trim();
 
-	async function submit(event: FormEvent) {
-		event.preventDefault();
-		if (made) {
-			onCreated();
-			return;
-		}
-		if (!model || !trimmed) return;
+	async function save(profile: BotProfile) {
+		if (!model) return;
 		try {
-			await create.mutateAsync({
-				name: trimmed,
-				model,
-				...avatar,
-				visibility,
-			});
+			await create.mutateAsync({ ...profile, model, visibility });
 		} catch {
 			return;
 		}
-		onCreated();
+		onContinue();
+	}
+
+	return (
+		<FirstBotForm pending={create.isPending} error={create.error} disabled={!model} onSave={save}>
+			<ChoiceCards
+				stacked
+				label="Who will use this bot?"
+				value={visibility}
+				onChange={setVisibility}
+				options={BOT_VISIBILITY_OPTIONS}
+			/>
+			{!model && <Alert variant="destructive">Choose a model first so your bot can reply.</Alert>}
+		</FirstBotForm>
+	);
+}
+
+const botAudience: Record<Bot["visibility"], string> = {
+	personal: "Only you can use this Personal bot.",
+	draft: "Only you can use this Shared bot until you publish it.",
+	public: "Everyone in the workspace can use this Shared bot and read its instructions.",
+	private: "Access to this bot is restricted.",
+};
+
+/** Back from invitations edits the bot already created, keeping its original audience. */
+function EditFirstBot({
+	bot,
+	model,
+	onContinue,
+}: {
+	bot: Bot;
+	model?: string;
+	onContinue: () => void;
+}) {
+	const update = useUpdateBot(bot.id);
+	if (!bot.permissions.update) {
+		return (
+			<>
+				<Stack gap={2} align="center">
+					<BotAvatar color={bot.color} eyes={bot.eyes} shape={bot.shape} size={76} />
+					<AuthHeading title={bot.name}>
+						{botAudience[bot.visibility]} You don't have permission to edit this bot.
+					</AuthHeading>
+				</Stack>
+				<Button size="lg" onClick={onContinue}>
+					Continue
+				</Button>
+			</>
+		);
+	}
+	function save(profile: BotProfile) {
+		const modelChanged = model !== undefined && model !== bot.model;
+		if (
+			!modelChanged &&
+			profile.name === bot.name &&
+			profile.color === bot.color &&
+			profile.eyes === bot.eyes &&
+			profile.shape === bot.shape
+		)
+			return onContinue();
+		update.mutate(
+			{
+				...profile,
+				...(modelChanged && { model }),
+				...(bot.visibility === "draft" && { draftAction: "save" }),
+			},
+			{ onSuccess: onContinue },
+		);
+	}
+	return (
+		<FirstBotForm bot={bot} pending={update.isPending} error={update.error} onSave={save}>
+			<Text as="p" size="sm" tone="muted">
+				{botAudience[bot.visibility]}
+			</Text>
+		</FirstBotForm>
+	);
+}
+
+function FirstBotForm({
+	bot,
+	pending,
+	error,
+	disabled,
+	onSave,
+	children,
+}: {
+	bot?: Bot;
+	pending: boolean;
+	error: unknown;
+	disabled?: boolean;
+	onSave: (profile: BotProfile) => void;
+	children: ReactNode;
+}) {
+	const id = useId();
+	const [avatar, setAvatar] = useState<Avatar>({
+		color: bot?.color ?? "green",
+		shape: bot?.shape ?? "circle",
+		eyes: bot?.eyes ?? "pill",
+	});
+	const [part, setPart] = useState<Part>("shape");
+	const [customizing, setCustomizing] = useState(false);
+	const [name, setName] = useState(bot?.name ?? "");
+	const trimmed = name.trim();
+	const invalid = !!name && !trimmed;
+	const canSave = !!trimmed && !disabled && !pending;
+
+	function submit(event: FormEvent) {
+		event.preventDefault();
+		if (canSave) onSave({ name: trimmed, ...avatar });
 	}
 
 	return (
 		<form onSubmit={submit} className="flex flex-col gap-4 md:gap-5">
-			<AuthHeading title="Make your first bot" />
-			{!made && (
-				<ChoiceCards
-					label="Who will use this bot?"
-					value={visibility}
-					onChange={setVisibility}
-					options={BOT_VISIBILITY_OPTIONS}
-				/>
-			)}
-			<Row justify="center">
-				<BotAvatar color={avatar.color} eyes={avatar.eyes} shape={avatar.shape} size={96} />
-			</Row>
-			{/* Keep the preview and name in view while the tiles scroll on a phone. */}
-			<Surface
-				variant="muted"
-				radius="2xl"
-				className="flex h-80 flex-col overflow-hidden md:h-avatar-editor"
-			>
-				<AvatarStep
-					part={part}
-					avatar={avatar}
-					onPartChange={setPart}
-					onChange={(parts) => setAvatar((was) => ({ ...was, ...parts }))}
-				/>
-			</Surface>
-			<Input
-				aria-label="Name"
-				value={name}
-				onChange={(event) => setName(event.target.value)}
-				maxLength={BOT_NAME_MAX_LENGTH}
-				placeholder="Give it a name"
-			/>
-			{!model && (
-				<Alert variant="destructive">
-					Choose a model first, so the bot has something to think with.
-				</Alert>
-			)}
-			{create.error && <Alert variant="destructive">{failureMessage(create.error)}</Alert>}
-			<Button
-				type="submit"
-				size="lg"
-				disabled={(!made && (!model || !trimmed)) || create.isPending}
-			>
-				{create.isPending ? "Creating…" : made ? "Continue" : "Create bot"}
+			<AuthHeading title={bot ? "Review your first bot" : "Make your first bot"} />
+			<FieldSet disabled={pending} className="min-w-0 md:gap-5">
+				<Collapsible open={customizing} onOpenChange={setCustomizing}>
+					<Row gap={4}>
+						<WatchingAvatar bot={avatar} size={76} busy={pending} watching={!customizing} />
+						<Stack gap={2} className="min-w-0 flex-1">
+							<Field data-invalid={invalid}>
+								<FieldLabel htmlFor={id}>Name</FieldLabel>
+								<Input
+									id={id}
+									aria-invalid={invalid}
+									aria-describedby={invalid ? `${id}-error` : undefined}
+									value={name}
+									onChange={(event) => setName(event.target.value)}
+									maxLength={BOT_NAME_MAX_LENGTH}
+									placeholder="e.g. Researcher"
+									autoComplete="off"
+									required
+								/>
+								{invalid && (
+									<FieldError id={`${id}-error`}>A name can't be only spaces.</FieldError>
+								)}
+							</Field>
+							<CollapsibleTrigger
+								render={<Button variant="outline" size="sm" className="self-start" />}
+							>
+								Customize appearance
+								{customizing ? <ChevronUp /> : <ChevronDown />}
+							</CollapsibleTrigger>
+						</Stack>
+					</Row>
+					<CollapsibleContent className="mt-3">
+						<Surface
+							variant="muted"
+							radius="2xl"
+							className="flex h-80 flex-col overflow-hidden md:h-avatar-editor"
+						>
+							<AvatarStep
+								part={part}
+								avatar={avatar}
+								onPartChange={setPart}
+								onChange={(parts) => setAvatar((was) => ({ ...was, ...parts }))}
+							/>
+						</Surface>
+					</CollapsibleContent>
+				</Collapsible>
+				{children}
+			</FieldSet>
+			{error ? <Alert variant="destructive">{failureMessage(error)}</Alert> : null}
+			<Button type="submit" size="lg" disabled={!canSave}>
+				{pending ? "Saving…" : bot ? "Continue" : "Create bot"}
 			</Button>
 		</form>
 	);
@@ -821,19 +984,26 @@ function breakableEmail(email: string) {
 	);
 }
 
+interface InvitationDraft {
+	workspaceId: string;
+	emails: string[];
+	draft: string;
+	failed: InvitationFailure[];
+	sending: boolean;
+}
+
 function InviteMembersStep({
-	workspaceId,
+	invitations,
+	onChange,
 	onContinue,
 }: {
-	workspaceId: string;
+	invitations: InvitationDraft;
+	onChange: (next: InvitationDraft) => void;
 	onContinue: () => void;
 }) {
-	const invite = useSendInvitation(workspaceId);
-	const [emails, setEmails] = useState<string[]>([]);
-	const [draft, setDraft] = useState("");
+	const invite = useSendInvitation(invitations.workspaceId);
+	const { emails, draft, failed, sending } = invitations;
 	const [showError, setShowError] = useState(false);
-	const [failed, setFailed] = useState<InvitationFailure[]>([]);
-	const [sending, setSending] = useState(false);
 	const inputId = useId();
 	const input = useRef<HTMLInputElement>(null);
 	const typed = draft.split(/[\s,;]+/).filter(Boolean);
@@ -852,32 +1022,34 @@ function InviteMembersStep({
 	function addDraft(event: FormEvent) {
 		event.preventDefault();
 		if (typed.length === 0 || !validateDraft()) return;
-		setEmails(recipients);
-		setDraft("");
+		onChange({ ...invitations, emails: recipients, draft: "" });
 		input.current?.focus();
 	}
 
 	function removeEmail(email: string) {
-		setEmails(emails.filter((one) => one !== email));
 		const remaining = typed.filter((one) => one.toLowerCase() !== email);
-		if (remaining.length !== typed.length) setDraft(remaining.join(", "));
-		setFailed((current) => current.filter((failure) => failure.email !== email));
+		onChange({
+			...invitations,
+			emails: emails.filter((one) => one !== email),
+			draft: remaining.length === typed.length ? draft : remaining.join(", "),
+			failed: failed.filter((failure) => failure.email !== email),
+		});
 		input.current?.focus();
 	}
 
 	async function send() {
-		if (!validateDraft()) return;
-		setSending(true);
+		if (sending || !validateDraft()) return;
+		onChange({ ...invitations, sending: true });
 		const failures = await sendInvitations(recipients, "editor", invite.mutateAsync);
-		setSending(false);
-		if (failures.length === 0) {
-			onContinue();
-			return;
-		}
 		// What went out is done; what is left is what to fix or skip.
-		setFailed(failures);
-		setEmails(failures.map((failure) => failure.email));
-		setDraft("");
+		onChange({
+			workspaceId: invitations.workspaceId,
+			emails: failures.map((failure) => failure.email),
+			draft: "",
+			failed: failures,
+			sending: false,
+		});
+		if (failures.length === 0) onContinue();
 	}
 
 	return (
@@ -899,7 +1071,7 @@ function InviteMembersStep({
 						spellCheck={false}
 						value={draft}
 						onChange={(event) => {
-							setDraft(event.target.value);
+							onChange({ ...invitations, draft: event.target.value });
 							setShowError(false);
 						}}
 						onKeyDown={(event) => {
