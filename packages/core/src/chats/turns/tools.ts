@@ -123,7 +123,6 @@ export { type ApprovalAsked, ToolApprovalRequired };
 
 /** The tools one step offers, and what the loop needs to make their calls. */
 interface StepTools {
-	readonly releaseComputer: Effect.Effect<void>;
 	/** The tools by name, each recording its calls through the recorder as it runs. */
 	readonly tools: ToolSet;
 	/**
@@ -171,6 +170,7 @@ interface StepTools {
 }
 
 export interface Interface {
+	/** Ends what an execution held for its steps: its connector sessions and its lease on the computer. */
 	readonly release: ConnectorCalls.Interface["release"];
 	/**
 	 * The tools step `turn` offers.
@@ -381,7 +381,6 @@ export const make = Effect.gen(function* () {
 				);
 			};
 			return {
-				releaseComputer: computer.release,
 				tools,
 				execute,
 				offered,
@@ -397,7 +396,11 @@ export const make = Effect.gen(function* () {
 			Effect.updateContext((step: Context.Context<Scope.Scope>) => Context.merge(database, step)),
 		);
 
-	return Service.of({ forStep, release: connectorCalls.release });
+	return Service.of({
+		forStep,
+		release: (execution) =>
+			Effect.andThen(connectorCalls.release(execution), turnComputers.release(execution)),
+	});
 });
 
 export const layerNoDeps = processLayer(Layer.effect(Service, make));

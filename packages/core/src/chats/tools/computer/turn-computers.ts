@@ -73,6 +73,11 @@ export interface Interface {
 		principal: BotPrincipal,
 		turn: Turn,
 	) => Effect.Effect<Step, never, Scope.Scope>;
+	/** Ends the execution's lease, once it finishes or waits for approval. */
+	readonly release: (execution: {
+		readonly turn: string;
+		readonly executionNumber?: number;
+	}) => Effect.Effect<void>;
 	readonly checkStep: <P, C>(
 		canUse: CanUseChatComputer<P, C>,
 	) => Effect.Effect<CheckedStep<P, C>, NoComputerProvider | ApprovalRefused>;
@@ -235,7 +240,6 @@ export const make = Effect.gen(function* () {
 					note: NO_COMPUTER_NOTE,
 					atPlace: undefined,
 					asksForHosts: false,
-					release: Effect.void,
 				};
 			}
 			const project = { workspaceId, projectId };
@@ -254,10 +258,7 @@ export const make = Effect.gen(function* () {
 						Effect.logWarning("Could not renew a turn's computer lease", cause),
 					),
 				);
-			let needsRelease = (yield* renew) !== false;
-			const release = Effect.suspend(() =>
-				needsRelease ? projectComputers.release(holder) : Effect.void,
-			);
+			yield* renew;
 			yield* Effect.forkScoped(
 				renew.pipe(Effect.delay(ProjectComputers.LEASE_RENEWAL), Effect.forever),
 			);
@@ -269,7 +270,6 @@ export const make = Effect.gen(function* () {
 			// the step ends rather than with the call that started it.
 			const stepEnded = yield* Effect.abortSignal;
 			const opening = openOncePerTurn((checkedProvider) => {
-				needsRelease = true;
 				return run(
 					projectComputers
 						.open(project, checkedProvider, holder)
@@ -312,14 +312,12 @@ export const make = Effect.gen(function* () {
 			});
 			if (!usable) {
 				return {
-					release,
 					note: NO_COMPUTER_NOTE,
 					atPlace: undefined,
 					asksForHosts: false,
 				};
 			}
 			return {
-				release,
 				note: [placeNote(place), networkNote(reach), diskNote(disk)]
 					.filter((line) => line !== undefined)
 					.join("\n\n"),
@@ -350,6 +348,10 @@ export const make = Effect.gen(function* () {
 
 	return Service.of({
 		forStep,
+		release: ({ turn, executionNumber }) =>
+			executionNumber === undefined
+				? Effect.void
+				: projectComputers.release({ kind: "turn", id: keyOf(turn, executionNumber) }),
 		checkStep: (canUse) => operation("checkStep", findCheckedStep(canUse)),
 
 		runCommand: ({ computer, place }, approved) =>
@@ -469,8 +471,6 @@ export const layer = layerNoDeps.pipe(
 
 /** What a step is told of its computer, and what other tools working there use. */
 export interface Step {
-	/** Releases this execution's lease when the turn finishes or waits for approval. */
-	readonly release: Effect.Effect<void>;
 	/** What the model is told of the computer with the turn, as it may change between turns. */
 	readonly note: string | undefined;
 	/** The computer and the bot's place in it, when the bot may use it, for other tools that work there. */

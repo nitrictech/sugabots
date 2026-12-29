@@ -203,7 +203,6 @@ const layerWith = ({ stepTimeout, checkEvery }: Timing) =>
 							taken: false,
 						} satisfies StepOutcome;
 					}
-					let releaseComputer = Effect.void;
 					return yield* Effect.scoped(
 						Effect.gen(function* () {
 							// A tool runs as a promise, so the first refusal its records meet is
@@ -250,7 +249,6 @@ const layerWith = ({ stepTimeout, checkEvery }: Timing) =>
 								},
 								recorder,
 							);
-							releaseComputer = offered.releaseComputer;
 
 							/** Makes one of the step's calls, and says what the model is given back. */
 							const makeCall = (
@@ -454,14 +452,6 @@ const layerWith = ({ stepTimeout, checkEvery }: Timing) =>
 							const ended = yield* finishCalls(made.calls, [], step);
 							return ended ?? carryOn;
 						}),
-					).pipe(
-						// Release after the step's work has stopped, inside the recorded activity.
-						// Workflow cleanup also runs on replay.
-						Effect.onExit((exit) =>
-							Exit.isSuccess(exit) && exit.value._tag === "Continue"
-								? Effect.void
-								: releaseComputer,
-						),
 					);
 				});
 

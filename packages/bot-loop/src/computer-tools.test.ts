@@ -24,6 +24,7 @@ import {
 	blockedHost,
 	bot,
 	computer,
+	computerLease,
 	connector,
 	membership,
 	projectAllowedHost,
@@ -477,6 +478,26 @@ describe.skipIf(!process.env.DATABASE_URL)(
 
 		const listTabs = (toolCallId: string) => ({
 			calls: [{ toolCallId, toolName: "browser_tabs", input: { action: "list" } }],
+		});
+
+		it("frees the computer when the turn is stopped between steps", async () => {
+			const { model } = scriptedSteps(listTabs("first"));
+			const run = await stepBrowserRun(model, standInBrowser());
+			const leases = () =>
+				onDatabase((db) =>
+					db
+						.select()
+						.from(computerLease)
+						.innerJoin(computer, eq(computer.id, computerLease.computerId))
+						.where(eq(computer.projectId, projectId)),
+				);
+			await run.step(0);
+			expect(await leases()).toHaveLength(1);
+
+			await chatsAs(adminId).interruptTurn({ chatId, turnId: run.turnId });
+			await run.step(1);
+
+			expect(await leases()).toEqual([]);
 		});
 
 		const setNaturalBrowsing = (naturalBrowsing: boolean) =>

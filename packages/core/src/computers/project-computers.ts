@@ -198,7 +198,7 @@ export interface Interface {
 	/** Destroys the project's computer and forgets it; its next use makes a new one. */
 	readonly reset: (
 		project: Project,
-		request?: Change,
+		request: Change,
 	) => Effect.Effect<void, ChangeRefusal | ClaimLost | ComputerInUse | Computers.Unavailable>;
 	/**
 	 * Destroys the project's computer at its provider and forgets it, even while a
@@ -229,7 +229,7 @@ export interface Interface {
 	readonly upgrade: (
 		project: Project,
 		provider: ComputerProviderStore.Configured,
-		request?: Change,
+		request: Change,
 	) => Effect.Effect<
 		void,
 		ChangeRefusal | ClaimLost | ComputerInUse | NoComputer | UpgradeFailed | Computers.Unavailable
@@ -1229,7 +1229,7 @@ export const make = Effect.gen(function* () {
 	const prepareChange = (
 		row: ComputerRow,
 		intentId: string,
-		request?: Change,
+		request: Change,
 		upgradeTo?: ComputerProviderStore.Configured,
 	) => {
 		const requireReviewed = (reviewed: readonly string[]) =>
@@ -1238,7 +1238,6 @@ export const make = Effect.gen(function* () {
 				({ leases }) => leases.every(({ id }) => reviewed.includes(id)),
 				() => new ComputerInUse(),
 			);
-		if (!request) return Effect.asVoid(requireReviewed([]));
 		const { reviewed, interrupt } = request;
 		return underWorkspaceLock(request.principal, row.workspaceId, ({ principal }) =>
 			named(row.projectId, (project) =>
@@ -1868,7 +1867,7 @@ export const make = Effect.gen(function* () {
 					() => undefined,
 					(row, intentId) => {
 						const prepare = prepareChange(row, intentId, request, provider);
-						const upgrade = request?.reviewed.length
+						const upgrade = request.reviewed.length
 							? movedToNewComputer(
 									row,
 									provider,

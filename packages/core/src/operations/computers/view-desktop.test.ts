@@ -381,11 +381,11 @@ describe.skipIf(!process.env.DATABASE_URL)("the desktop viewer, which proves aga
 			naturalBrowsing: false,
 			acceptsImages: false,
 		});
-		const { release } = await runOnPostgres(
+		await runOnPostgres(
 			Effect.gen(function* () {
 				// Several short steps together outlast a lease, even without another computer call.
 				yield* TestClock.setTime(Date.now() - 100_000);
-				let latest = yield* Effect.scoped(
+				yield* Effect.scoped(
 					Effect.tap(step, ({ atPlace }) => {
 						if (!atPlace) throw new Error("Expected computer access");
 						return Effect.tryPromise(() => atPlace.open());
@@ -393,9 +393,8 @@ describe.skipIf(!process.env.DATABASE_URL)("the desktop viewer, which proves aga
 				);
 				for (let i = 0; i < 5; i++) {
 					yield* TestClock.adjust("20 seconds");
-					latest = yield* Effect.scoped(step);
+					yield* Effect.scoped(step);
 				}
-				return latest;
 			}).pipe(Effect.provide(TestClock.layer())),
 		);
 		const impact = await review(manager, projectId);
@@ -415,7 +414,7 @@ describe.skipIf(!process.env.DATABASE_URL)("the desktop viewer, which proves aga
 			expect(await interrupted(other.turn)).toEqual([{ endRequested: null }]);
 			expect((await status(manager, projectId)).turnsUsing).toBe(1);
 		} finally {
-			await runOnPostgres(release);
+			await runOnPostgres(steps.release(working));
 			await upgrading;
 		}
 	});

@@ -317,8 +317,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's replies, against Postgres",
 			expect(logged).toEqual([expect.arrayContaining([expect.objectContaining({ referenceId })])]);
 
 			if (defectsInModel) {
-				await time.adjust(delay);
-				await workflow.completed();
+				await time.adjustUntil(workflow.completed(), delay);
 				expect(stream).toHaveBeenCalledTimes(2);
 			}
 		},
@@ -355,8 +354,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's replies, against Postgres",
 			}
 			delivered.length = 0;
 
-			await time.adjust(delay);
-			await workflow.completed();
+			await time.adjustUntil(workflow.completed(), delay);
 
 			expect(requests).toHaveLength(1);
 			expect(await storedTurn(failed.id)).toMatchObject({
