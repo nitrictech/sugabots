@@ -900,7 +900,9 @@ function AskBox({
 	const [instruction, setInstruction] = useState(draft?.instruction ?? "");
 	const [notSent, setNotSent] = useState<string>();
 	const [chosenChat, selectChat] = useState(draft?.chosenChat);
-	const chatId = chosenChat === undefined ? bot.chatId : chosenChat;
+	// A chat resolved since the member chose it is no longer offered, as if they had not chosen.
+	const chosenIsGone = !!chosenChat && bot.chats?.every(({ chat }) => chat.id !== chosenChat);
+	const chatId = chosenChat === undefined || chosenIsGone ? bot.chatId : chosenChat;
 	const { held, loading } = bot.repliesIn(chatId);
 	const heldBack = !!(held || loading);
 	const unsendable = heldBack || instruction.trim() === "" || (chatId === null && startingChat);

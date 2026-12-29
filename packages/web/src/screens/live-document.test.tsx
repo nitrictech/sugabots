@@ -1300,6 +1300,42 @@ describe("the live document stage", () => {
 		);
 	});
 
+	it("sends a kept edit to the chat it shows when the one the member chose was resolved meanwhile", async () => {
+		const chat = storyChatFor(growthDesk);
+		const launch = { ...chat, id: CHAT_ID, title: "Launch" };
+		const release = { ...chat, id: FEED_ID, title: "Release" };
+		const send = vi
+			.spyOn(client.api.files, "requestEdit")
+			.mockReturnValue(Effect.succeed({ id: "edit-request", chatId: CHAT_ID } as Message));
+		const openPlan = async (
+			bot: typeof growthDesk,
+			...chats: Parameters<typeof withProjectChats>
+		) => {
+			const stage = openStage("0199a3a0-0000-7000-8000-0000000007e4", {
+				owner: { bot },
+				chatId: null,
+				lastEditChatId: CHAT_ID,
+				queries: withProjectChats(...chats),
+			});
+			await screen.findByText("Ship on Friday.");
+			return stage;
+		};
+		const stage = await openPlan({ ...growthDesk, model: null }, launch, release);
+		const field = await openRequest("Friday", growthDesk);
+		fireEvent.change(screen.getByRole("combobox", { name: "Post in" }), {
+			target: { value: FEED_ID },
+		});
+		fireEvent.change(field, { target: { value: "Move it to Monday" } });
+		stage.unmount();
+
+		await openPlan(growthDesk, launch, { ...release, resolvedAt: at });
+		const again = await openRequest("Friday", growthDesk);
+		expect(again).toHaveProperty("value", "Move it to Monday");
+		expect(screen.getByRole("option", { name: "Launch", selected: true })).toBeDefined();
+		fireEvent.keyDown(again, { key: "Enter" });
+		await waitFor(() => expect(send.mock.calls[0]?.[0].payload.chatId).toBe(CHAT_ID));
+	});
+
 	it("holds a message to a run's chat while the bot's model only works in direct chats, but not to a new chat", async () => {
 		const bot = { ...growthDesk, model: "subscription-model" };
 		serveModels([{ modelId: bot.model, directChatsOnly: true }]);
