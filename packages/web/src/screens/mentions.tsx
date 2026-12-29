@@ -7,7 +7,6 @@ import {
 	type GroupMentionHandle,
 	type MemberParticipant,
 	type MessageAuthor,
-	mentionedHandles,
 	notifiesMembers,
 	type Participant,
 	splitAroundMentions,
@@ -59,53 +58,45 @@ export function heldHandleAt(sentAt: string) {
 		!participant.handleSince || Date.parse(participant.handleSince) <= sent;
 }
 
-/** The bots among `projectBots` that `draft` names, each once, in the order it first names them. */
-export function botsNamed(draft: string, projectBots: readonly BotParticipant[]): BotParticipant[] {
-	return mentionedHandles(draft).flatMap((handle) =>
+/** The bots named in the order their handles first appear. */
+export function botsNamed(
+	handles: readonly string[],
+	projectBots: readonly BotParticipant[],
+): BotParticipant[] {
+	return handles.flatMap((handle) =>
 		projectBots.filter((bot) => !bot.deleted && bot.handle === handle),
 	);
 }
 
-/** `@here` or `@channel`, which a member writes in a chat to notify the members who reach its project. */
+/** Describe the audience without promising delivery or exposing who's online. */
 export interface GroupMention {
 	kind: "group";
 	handle: GroupMentionHandle;
-	/**
-	 * The members it would notify: those who reach the project but its writer, never a bot.
-	 * Each one's own notification settings can still hold theirs back.
-	 */
-	notifies: readonly MemberParticipant[];
+	description: string;
 }
 
-/** Whom a mention can name: a member or a bot, or with `@here` or `@channel`, everyone. */
+const groups: GroupMention[] = GROUP_MENTION_HANDLES.map((handle) => ({
+	kind: "group",
+	handle,
+	description:
+		handle === "here" ? "Project members online in this workspace" : "All project members",
+}));
+
 export type MentionTarget = Participant | GroupMention;
 
-/** Who writes a message, as far as `@here` and `@channel` care: a member, by id, or not a member. */
 type Writer = { kind: "member"; id: string } | { kind: Exclude<MessageAuthor["kind"], "member"> };
 
-/**
- * `@here` and `@channel` as `writer` can use them in a chat of kind
- * `chatKind`, each notifying `membersReachingProject` but the writer.
- * None where they would notify nobody, so they stay text: written by a bot or
- * an automation, in a chat that notifies nobody, or in a project
- * nobody else reaches.
- */
+/** Only members can address groups, in chats where another project member could be notified. */
 export function groupMentionsBy(
 	writer: Writer,
 	membersReachingProject: readonly MemberParticipant[],
 	chatKind: ChatKind,
-): GroupMention[] {
+): readonly GroupMention[] {
 	if (writer.kind !== "member" || !notifiesMembers(chatKind)) return [];
-	const notifies = membersReachingProject.filter((member) => member.id !== writer.id);
-	if (notifies.length === 0) return [];
-	return GROUP_MENTION_HANDLES.map((handle) => ({ kind: "group", handle, notifies }));
+	return membersReachingProject.some((member) => member.id !== writer.id) ? groups : [];
 }
 
-/**
- * Whom `signedIn`'s composer offers to mention in a chat of kind
- * `chatKind`: everyone `mentionableIn` gives but the current user, then
- * `@here` and `@channel` where they would notify anyone.
- */
+/** Offer other participants first, followed by the groups this member can address. */
 export function composerMentionable(
 	details: Pick<ChatDetails, "participants" | "projectBots" | "membersReachingProject">,
 	signedIn: { id: string },
@@ -203,8 +194,7 @@ export const MENTION_TAG = "mention";
  * Everyone a mention in the markdown below could name. It arrives through
  * context rather than the renderer's props because Streamdown redraws only when
  * its text changes: someone who becomes mentionable after a reply is drawn is
- * still marked in it. `@here` and `@channel` are among them only in a
- * member's message, the one kind that notifies anyone; see `groupMentionsBy`.
+ * still marked in it. Group mentions are only active in a member's message.
  */
 export const MentionableContext = createContext<readonly MentionTarget[]>([]);
 

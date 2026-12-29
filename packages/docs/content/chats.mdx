@@ -29,7 +29,8 @@ who answers depends on how you address the message.
 
 - **Mention bots** in the project, and every bot you mention answers, all at once.
 - **Reply to a bot's message**, and that bot answers.
-- **Mention only members**, and the default bot reads it if one is set and has a model. The
+- **Use a group mention** without mentioning or replying to a bot, and no bot takes a turn.
+- **Mention individual teammates**, and the default bot reads it if one is set and has a model. The
   message is most likely for them, so it answers only if it can help, and
   otherwise reacts 👀 to show it read it. If the default bot has no model, the
   message is posted without a bot reply.
@@ -53,12 +54,19 @@ workspace. For example, Sam Rose and Sam-Rose might get `@sam-rose` and
 `@sam-rose-2`. Changing your display name keeps your handle. Email addresses
 don't count as mentions. A mention doesn't change who can read the message.
 
-`@here` and `@channel` mention everyone who can see the chat, and
-notify each of them as a mention does. They're for members: a message with
-`@here` or `@channel` counts as a message that mentions only members,
-unless it names a bot too.
-A bot can't use them to notify anyone. Members and bots can't take
-`@here`, `@channel` or `@everyone` as a handle.
+## Group mentions
+
+Use `@everyone` to address all project members. Use `@here` to reach only
+project members online in this workspace when you send the message. For
+example, Sam can get a Finance `@here` while working in Marketing if Sam
+belongs to both projects. A tab stops counting as online after about five
+minutes without activity or within 90 seconds of disconnecting.
+
+You won't notify yourself. A member outside the `@here` group can still get a
+regular notification if they take part in the chat or chose **Everything**.
+Each member's preferences, pauses, mutes and quiet hours still apply.
+Bots can't notify a group. Older messages may use `@channel`, which no longer
+sends a group notification.
 
 ## Bots asking bots
 

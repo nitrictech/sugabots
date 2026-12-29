@@ -186,45 +186,22 @@ export function mentionPattern(handle: string, ...more: string[]): string {
 	return `(?<!${NOT_BEFORE_MENTION.source})@(?:${[handle, ...more].join("|")})(?![a-z0-9]|-[a-z0-9])`;
 }
 
-/**
- * Handles that address everyone in a chat instead of one participant,
- * as `@here` and `@channel` do in Slack. Nothing tells who is active, so
- * both reach everyone who can see the chat. They address members, never
- * a bot, so a message whose only mentions are these mentions only members, and
- * follows the floor's rule for that (see `decideFloor`): in a project's chat
- * the default bot may still take a turn it can decline.
- */
-export const GROUP_MENTION_HANDLES = ["here", "channel"] as const;
+/** All project members, or just those online in the workspace. The wider group wins. */
+export const GROUP_MENTION_HANDLES = ["everyone", "here"] as const;
 
 export type GroupMentionHandle = (typeof GROUP_MENTION_HANDLES)[number];
 
-export function isGroupMentionHandle(handle: string): handle is GroupMentionHandle {
-	return (GROUP_MENTION_HANDLES as readonly string[]).includes(handle);
+export function groupMention(handles: readonly string[]): GroupMentionHandle | undefined {
+	return GROUP_MENTION_HANDLES.find((group) => handles.includes(group));
 }
 
-/** Reserve @everyone before enabling it as a group mention. */
-export function isReservedGroupHandle(handle: string): handle is GroupMentionHandle | "everyone" {
-	return handle === "everyone" || isGroupMentionHandle(handle);
-}
+// Keep `@channel` reserved so old messages never point at a new member or bot.
+const RESERVED_GROUP_HANDLES = [...GROUP_MENTION_HANDLES, "channel"] as const;
 
-/** Whether a message addresses everyone, with `@here` or `@channel`. */
-export function mentionsEveryone(content: string): boolean {
-	return mentionedHandles(content).some(isGroupMentionHandle);
-}
-
-/**
- * At least one mention addresses a member or group and none addresses a bot.
- * Unknown handles don't count. In a project chat the default bot can still
- * take an optional turn (see `decideFloor`).
- */
-export function mentionsOnlyMembers(
-	handles: readonly string[],
-	known: { botHandles: ReadonlySet<string>; membersHandles: ReadonlySet<string> },
-): boolean {
-	const mentionsMembers = handles.some(
-		(handle) => isGroupMentionHandle(handle) || known.membersHandles.has(handle),
-	);
-	return mentionsMembers && !handles.some((handle) => known.botHandles.has(handle));
+export function isReservedGroupHandle(
+	handle: string,
+): handle is (typeof RESERVED_GROUP_HANDLES)[number] {
+	return RESERVED_GROUP_HANDLES.some((group) => group === handle);
 }
 
 /** `content` without its mentions, the text around them kept as it is. */

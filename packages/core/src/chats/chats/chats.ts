@@ -287,9 +287,10 @@ export const make = Effect.gen(function* () {
 			const posted = yield* chats.insertMemberPost({
 				retryKey: input.retryKey,
 				timeZone: input.timeZone,
-				chatId: chat.id,
+				chat,
 				author: yield* authorOf(chat.workspaceId, memberId),
 				content: input.content,
+				typed: input.edit?.instruction,
 				replyTo: input.replyTo,
 				attachments: input.attachments ?? [],
 				writtenFiles: input.writtenFiles,

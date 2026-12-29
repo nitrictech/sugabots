@@ -9,8 +9,6 @@ import {
 	MAX_CHAT_TITLE_CHARACTERS,
 	MESSAGE_PREVIEW_CHARACTERS,
 	mentionPattern,
-	mentionsEveryone,
-	mentionsOnlyMembers,
 	messagePartsFor,
 	messagePreview,
 	messageSchema,
@@ -171,40 +169,6 @@ describe("chat contracts", () => {
 	it.each([undefined, { nested: [NaN] }, new Date(0)])("rejects non-JSON values: %s", (value) => {
 		expect(Schema.decodeResult(jsonValueSchema)(value)._tag).toBe("Failure");
 	});
-});
-
-describe("mentionsEveryone", () => {
-	it.each(["@here", "@channel, standup is on", "Heads up @Here: the build is red", "(@channel)"])(
-		"reads %j as addressing everyone",
-		(content) => {
-			expect(mentionsEveryone(content)).toBe(true);
-		},
-	);
-
-	it.each(["sam@here.com", "@heresy", "@here-ish", "@channels", "@sam", "here and channel"])(
-		"does not read %j as addressing everyone",
-		(content) => {
-			expect(mentionsEveryone(content)).toBe(false);
-		},
-	);
-});
-
-describe("mentionsOnlyMembers", () => {
-	const known = { botHandles: new Set(["reviewer"]), membersHandles: new Set(["sam"]) };
-
-	it.each([[["sam"]], [["here"]], [["sam", "backlog"]]])(
-		"reads %j as addressing only members",
-		(handles) => {
-			expect(mentionsOnlyMembers(handles, known)).toBe(true);
-		},
-	);
-
-	it.each([[[]], [["backlog"]], [["reviewer"]], [["sam", "reviewer"]], [["channel", "reviewer"]]])(
-		"does not read %j as addressing only members",
-		(handles) => {
-			expect(mentionsOnlyMembers(handles, known)).toBe(false);
-		},
-	);
 });
 
 describe("mentionPattern", () => {

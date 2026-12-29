@@ -11,12 +11,12 @@ import { BotAvatar } from "@/shell/Bot.tsx";
 import { Badge } from "@/ui/primitives/badge.tsx";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@/ui/primitives/popover.tsx";
 import { Text } from "@/ui/primitives/typography.tsx";
-import type { GroupMention, MentionTarget } from "./mentions.tsx";
+import type { MentionTarget } from "./mentions.tsx";
 
 /**
  * A card saying whom a mention names: a member's face, name, role and handle;
- * a bot's, with what it does; or for `@here` and `@channel`, the members it
- * would notify. A click or tap outside it closes it, and so does Escape, which
+ * a bot and what it does, or who a group mention addresses.
+ * A click or tap outside it closes it, and so does Escape, which
  * closes nothing else, so a panel the mention is in stays open.
  */
 export function MentionCard({
@@ -52,7 +52,15 @@ export function MentionCard({
 				}}
 			>
 				{target.kind === "group" ? (
-					<GroupCard group={target} />
+					<>
+						<PopoverTitle>@{target.handle}</PopoverTitle>
+						<Text as="p" size="sm">
+							{target.description}
+						</Text>
+						<Text as="p" size="xs" tone="muted">
+							Notification preferences still apply.
+						</Text>
+					</>
 				) : target.kind === "bot" ? (
 					<BotCard bot={target} />
 				) : (
@@ -142,40 +150,5 @@ function BotDescription({ botId }: { botId: string }) {
 		<Text as="p" size="xs" tone="foreground" className="mt-2.5 wrap-break-word">
 			{description}
 		</Text>
-	);
-}
-
-/**
- * How many rows a group mention's card has for its members: each member, up to
- * this many, else one fewer and a line counting the rest.
- */
-const MAX_MEMBERS_ROWS = 6;
-
-function GroupCard({ group }: { group: GroupMention }) {
-	const members = group.notifies;
-	const listed =
-		members.length > MAX_MEMBERS_ROWS ? members.slice(0, MAX_MEMBERS_ROWS - 1) : members;
-	const others = members.length - listed.length;
-	return (
-		<>
-			<PopoverTitle>
-				<Text weight="semibold">@{group.handle}</Text>
-			</PopoverTitle>
-			<ul aria-label="Notifies" className="mt-2.5 flex flex-col gap-1.5">
-				{listed.map((member) => (
-					<li key={member.id} className="flex min-w-0 items-center gap-2">
-						<span aria-hidden className="flex">
-							<MemberAvatar member={member} size={20} />
-						</span>
-						<span className="truncate">{member.name}</span>
-					</li>
-				))}
-			</ul>
-			{others > 0 && (
-				<Text as="p" size="xs" tone="muted" leading="auto" className="mt-1.5">
-					and {others} more
-				</Text>
-			)}
-		</>
 	);
 }

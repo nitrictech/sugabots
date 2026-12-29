@@ -1989,6 +1989,7 @@
 			"query": {},
 			"body": {
 				"clientId": "uuid",
+				"workspaceId": "uuid | null",
 				"chatId": "uuid | null",
 				"sequence": "integer"
 			},

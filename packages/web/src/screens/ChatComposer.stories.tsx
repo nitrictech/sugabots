@@ -42,7 +42,7 @@ const workspace = {
 
 const sam = testMember({ id: "0199a3a0-0000-7000-8000-000000000002", name: "Sam Rivera" });
 
-/** Who is writing the draft: someone other than Sam, so `@here` would notify Sam. */
+/** The author is someone other than Sam, so the project offers group mentions. */
 const WRITER_ID = "0199a3a0-0000-7000-8000-000000000004";
 
 const mentionable: Participant[] = [
@@ -77,7 +77,7 @@ const meta = preview.meta({
 	},
 	decorators: [
 		(Story) => (
-			<div className="mx-auto flex min-h-80 items-end py-4">
+			<div className="mx-auto flex min-h-96 items-end py-4">
 				<div className="w-full">
 					<Story />
 				</div>
@@ -173,7 +173,7 @@ export const SelectMention = meta.story({
 		await waitFor(() =>
 			expect(canvas.getByRole("listbox", { name: "Who to mention" })).toBeVisible(),
 		);
-		// The three members and bots, then @here and @channel.
+		// The three members and bots, then @everyone and @here.
 		await expect(canvas.getAllByRole("option")).toHaveLength(5);
 		await userEvent.type(input, "ri");
 		await expect(canvas.getAllByRole("option")).toHaveLength(2);
@@ -196,22 +196,24 @@ export const SelectMention = meta.story({
 });
 
 /**
- * `@here` and `@channel` are offered after the members and bots, written as
+ * `@everyone` and `@here` are offered after the members and bots, written as
  * typed, like a handle, and shown in the draft as a chip.
  */
 export const SelectGroupMention = meta.story({
 	tags: ["ai-generated"],
 	play: async ({ canvas, userEvent, args }) => {
 		const input = canvas.getByRole("textbox", { name: "Message Growth Desk" });
-		await userEvent.type(input, "Heads up @cha");
-		await expect(canvas.getAllByRole("option")).toHaveLength(1);
-		// Sam is everyone else in the project.
-		await waitFor(() =>
-			expect(canvas.getByRole("option", { name: /Notifies 1 member/ })).toBeVisible(),
-		);
+		await userEvent.type(input, "Heads up @");
+		await expect(
+			canvas.getByRole("option", { name: /@here Project members online in this workspace/ }),
+		).toBeVisible();
+		await expect(
+			canvas.getByRole("option", { name: /@everyone All project members/ }),
+		).toBeVisible();
+		await userEvent.keyboard("eve");
 		await userEvent.keyboard("{Enter}");
-		await expect(args.onValueChange).toHaveBeenLastCalledWith("Heads up @channel ");
-		await expect(within(input).getByText("@channel")).toHaveAttribute("data-mention", "@channel");
+		await expect(args.onValueChange).toHaveBeenLastCalledWith("Heads up @everyone ");
+		await expect(within(input).getByText("@everyone")).toHaveAttribute("data-mention", "@everyone");
 		await expect(args.onSubmit).not.toHaveBeenCalled();
 	},
 });
@@ -467,7 +469,9 @@ export const MentionCardsInTheDraft = meta.story({
 		within(input).getByRole("button", { name: "@here" }).focus();
 		await userEvent.keyboard("{Enter}");
 		const hereCard = await page.findByRole("dialog", { name: "@here" });
-		await waitFor(() => expect(within(hereCard).getByText("Sam Rivera")).toBeVisible());
+		await waitFor(() =>
+			expect(within(hereCard).getByText("Project members online in this workspace")).toBeVisible(),
+		);
 		await userEvent.keyboard("{Escape}");
 		await waitFor(() => expect(page.queryByRole("dialog")).toBeNull());
 		await expect(args.onSubmit).not.toHaveBeenCalled();

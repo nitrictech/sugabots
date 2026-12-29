@@ -10,12 +10,13 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { Effect } from "effect";
 import type { ReactNode } from "react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import { pendingAnswer, sam } from "@/api.test-support.tsx";
 import { client } from "@/client.test-support.ts";
 import {
 	useChangeNotificationPreferences,
 	useNotificationsInThisBrowser,
+	usePresence,
 } from "@/lib/notifications.ts";
 import { createQueryClient } from "@/lib/query.ts";
 import { SessionContext } from "@/lib/session.ts";
@@ -134,6 +135,35 @@ it("asks about the member's session again when their own stream ends with it", a
 	await waitFor(() => expect(refresh).toHaveBeenCalled());
 });
 
+it("stays online across chats and on blur, goes idle, then returns on activity", () => {
+	vi.useFakeTimers();
+	const focus = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+	onTestFinished(() => {
+		focus.mockRestore();
+		vi.useRealTimers();
+	});
+	const report = client.api.notifications.reportPresence.mockReturnValue(Effect.void);
+	const workspaceId = crypto.randomUUID();
+	const chat = crypto.randomUUID();
+	const tab = renderHook((chatId) => usePresence(workspaceId, chatId), { initialProps: release });
+	tab.rerender(chat);
+	focus.mockReturnValue(false);
+	window.dispatchEvent(new Event("blur"));
+	expect(report.mock.calls.map(([request]) => request.payload)).toMatchObject([
+		{ workspaceId, chatId: release },
+		{ workspaceId, chatId: chat },
+		{ workspaceId, chatId: null },
+	]);
+	vi.advanceTimersByTime(5 * 60_000);
+	expect(report.mock.lastCall?.[0].payload).toMatchObject({ workspaceId: null, chatId: null });
+	focus.mockReturnValue(true);
+	window.dispatchEvent(new Event("focus"));
+	expect(report.mock.lastCall?.[0].payload).toMatchObject({ workspaceId, chatId: chat });
+	// Reading without typing goes idle but keeps this chat's notifications quiet.
+	vi.advanceTimersByTime(5 * 60_000);
+	expect(report.mock.lastCall?.[0].payload).toMatchObject({ workspaceId: null, chatId: chat });
+});
+
 it("shows a notification about a chat none of the member's tabs is looking at", async () => {
 	userStream(streamEvent("notification", about(release, "Scout in Release notes")));
 
@@ -144,13 +174,18 @@ it("shows a notification about a chat none of the member's tabs is looking at", 
 
 it("holds back a notification about a chat another of their tabs is looking at, until it looks away", async () => {
 	userStream(
-		streamEvent("presence", { clientId: otherTab, chatId: release, sequence: 2 }),
+		streamEvent("presence", {
+			clientId: otherTab,
+			workspaceId: null,
+			chatId: release,
+			sequence: 2,
+		}),
 		streamEvent("notification", about(release, "Held back")),
 		streamEvent("notification", about(crypto.randomUUID(), "Elsewhere")),
 		// Sent before the report above, and arriving after it.
-		streamEvent("presence", { clientId: otherTab, chatId: null, sequence: 1 }),
+		streamEvent("presence", { clientId: otherTab, workspaceId: null, chatId: null, sequence: 1 }),
 		streamEvent("notification", about(release, "Held back too")),
-		streamEvent("presence", { clientId: otherTab, chatId: null, sequence: 3 }),
+		streamEvent("presence", { clientId: otherTab, workspaceId: null, chatId: null, sequence: 3 }),
 		streamEvent("notification", about(release, "After looking away")),
 	);
 

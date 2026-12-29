@@ -5,7 +5,7 @@
 	"packages/web/src/screens/ChatComposer.tsx": {
 		"<button> classes": 14,
 		"<div> classes": 29,
-		"<span> classes": 18
+		"<span> classes": 14
 	},
 	"packages/web/src/screens/ChatLog.tsx": {
 		"<div> classes": 9

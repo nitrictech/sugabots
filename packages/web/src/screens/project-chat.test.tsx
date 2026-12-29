@@ -877,7 +877,8 @@ describe("a project's new chat", () => {
 		writeDraft(composer, `@${other.handle} check prices`);
 		await screen.findByText(`${other.name} will reply here.`);
 		writeDraft(composer, "@here check prices");
-		await screen.findByText(`${lead.name} may reply.`);
+		screen.getByText("No bot will reply.");
+		expect(screen.getByRole("button", { name: "Start chat" }).hasAttribute("disabled")).toBe(false);
 
 		writeDraft(composer, `@${robin.handle} check prices`);
 		expect(screen.queryByText(/will reply here|may reply/)).toBeNull();
@@ -1011,7 +1012,7 @@ describe("a project's new chat", () => {
 		expect(screen.queryByText(/has no model yet/)).toBeNull();
 	});
 
-	it("offers @here and @channel in the first message, as in any of the project's chats", async () => {
+	it("offers @here and @everyone in the first message, as in any of the project's chats", async () => {
 		client.api.projects.listMembersReaching.mockReturnValue(
 			Effect.succeed([testMember({ id: sam.id, name: sam.name }), robin]),
 		);
@@ -1024,7 +1025,7 @@ describe("a project's new chat", () => {
 		await list.findByRole("option", { name: new RegExp(robin.name) });
 		expect(list.queryByRole("option", { name: new RegExp(sam.name) })).toBeNull();
 		list.getByRole("option", { name: /@here/ });
-		list.getByRole("option", { name: /@channel/ });
+		list.getByRole("option", { name: /@everyone/ });
 	});
 });
 

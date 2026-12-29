@@ -82,11 +82,11 @@ export const notificationsContracts = {
 		botLoop: membersOwn,
 	}),
 	"notifications.reportPresence": OperationContract.make("notifications.reportPresence", {
-		description: "Tell your other tabs which chat one of yours is showing.",
+		description: "Report where you're active and tell your other tabs which chat you're reading.",
 		input: presenceSchema,
 		output: Schema.Void,
 		errors: memberRefusals,
-		changes: false,
+		changes: true,
 		http: { kind: "offered", method: "PUT", path: "/notifications/presence" },
 		botLoop: membersOwn,
 	}),

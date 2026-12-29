@@ -9,9 +9,13 @@ export * as ChatStore from "./store.ts";
 import {
 	type AutomationTriggerAuthor,
 	type ChatKind,
+	groupMention,
 	MAX_REACTION_EMOJI_PER_MESSAGE,
 	type Message,
 	type MessageReaction,
+	mentionedHandles,
+	notifiesMembers,
+	PRESENCE_LIFETIME_MS,
 	type SystemBotKey,
 	type WrittenFilePart,
 } from "@sugabots/contracts";
@@ -22,8 +26,9 @@ import {
 	TooManyReactionEmoji,
 } from "@sugabots/contracts/errors/chats";
 import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
-import { and, eq, isNull, lt, ne, or, sql } from "drizzle-orm";
-import { Context, DateTime, Effect, Layer } from "effect";
+import { and, eq, exists, gt, isNull, lt, ne, or, sql } from "drizzle-orm";
+import { Context, DateTime, Duration, Effect, Layer } from "effect";
+import { membersReachingProject } from "../../authorization/access.ts";
 import {
 	query,
 	serviceOperations,
@@ -38,6 +43,7 @@ import {
 	bot,
 	chat,
 	chatParticipant,
+	membership,
 	message,
 	messageFinishedAt,
 	messageReaction,
@@ -45,8 +51,10 @@ import {
 	project,
 	projectChat,
 	readCursor,
+	session,
 	systemChat,
 	turn,
+	workspacePresence,
 } from "../../database/schema.ts";
 import { ChatFileStore } from "../../files/chat-file-store.ts";
 import { processLayer, Tier } from "../../tiers.ts";
@@ -133,10 +141,12 @@ export interface Interface {
 	readonly insertMemberPost: (input: {
 		retryKey: string;
 		timeZone?: string;
-		chatId: string;
+		chat: schema.PlacedChatRow;
 		author: MemberIdentity;
 		/** May be empty when the message carries files. */
 		content: string;
+		/** The part the member typed, when `content` also quotes a file. Only this can mention a group. */
+		typed?: string | undefined;
 		/** Ids of the author's uploads to attach. */
 		attachments: readonly string[];
 		/** The files copied into the project with the message, which it shows. */
@@ -575,14 +585,15 @@ export const make = Effect.gen(function* () {
 				"insertMemberPost",
 				transaction(
 					Effect.gen(function* () {
-						yield* lockMessageRetry("send", input.chatId, input.author.id, input.retryKey);
+						const chatId = input.chat.id;
+						yield* lockMessageRetry("send", chatId, input.author.id, input.retryKey);
 						const [existing] = yield* query((db) =>
 							db
 								.select()
 								.from(message)
 								.where(
 									and(
-										eq(message.chatId, input.chatId),
+										eq(message.chatId, chatId),
 										eq(message.authorMemberId, input.author.id),
 										eq(message.retryKey, input.retryKey),
 									),
@@ -611,15 +622,20 @@ export const make = Effect.gen(function* () {
 						}
 						// Lock before inserting a message: its foreign key would otherwise
 						// block a deletion that this post is waiting on.
-						const [changed] = yield* touchChat(input.chatId);
+						const [changed] = yield* touchChat(chatId);
 						if (!changed) return yield* new ResourceHidden({ resource: "chat" });
-						const replyTo = yield* quotedIn(input.chatId, input.replyTo);
+						const replyTo = yield* quotedIn(chatId, input.replyTo);
 						if (input.replyTo && !replyTo) return yield* new ReplyTargetNotFound();
 						const created = yield* insertTextMessage(
 							{
 								retryKey: input.retryKey,
-								chatId: input.chatId,
+								chatId,
 								authorMemberId: input.author.id,
+								mentions: yield* groupRecipients(
+									input.chat,
+									input.author.id,
+									input.typed ?? input.content,
+								),
 								timeZone: input.timeZone,
 								content: input.content,
 								replyToMessageId: input.replyTo,
@@ -629,14 +645,14 @@ export const make = Effect.gen(function* () {
 						yield* query((db) =>
 							db
 								.insert(chatParticipant)
-								.values({ chatId: input.chatId, memberId: input.author.id })
+								.values({ chatId, memberId: input.author.id })
 								.onConflictDoNothing(),
 						);
 						const attached =
 							input.attachments.length === 0
 								? []
 								: (yield* files.attach({
-										chatId: input.chatId,
+										chatId,
 										messageId: created.id,
 										uploaderId: input.author.id,
 										fileIds: input.attachments,
@@ -932,7 +948,44 @@ const lockMessageRetry = (
 		),
 	);
 
-/** The message `messageId` in `chatId`, as a reply quotes it, or nothing when it is not there. */
+/** Freeze the audience for notifications and unread mentions, even if presence changes before delivery. */
+const groupRecipients = Effect.fn("ChatStore.groupRecipients")(function* (
+	place: schema.PlacedChatRow,
+	authorId: string,
+	content: string,
+) {
+	if (!place.projectId || !notifiesMembers(place.kind)) return [];
+	const group = groupMention(mentionedHandles(content));
+	if (!group) return [];
+	const now = yield* DateTime.now;
+	const cutoff = DateTime.subtractDuration(now, Duration.millis(PRESENCE_LIFETIME_MS));
+	const recipients = yield* query((db) => {
+		const activeClients = db
+			.select({ id: workspacePresence.clientId })
+			.from(workspacePresence)
+			.innerJoin(session, eq(session.id, workspacePresence.sessionId))
+			.where(
+				and(
+					eq(workspacePresence.membershipId, membership.id),
+					gt(workspacePresence.reportedAt, DateTime.toDateUtc(cutoff)),
+					gt(session.expiresAt, DateTime.toDateUtc(now)),
+				),
+			);
+		return db
+			.select({ id: membership.userId })
+			.from(membership)
+			.where(
+				and(
+					eq(membership.workspaceId, place.workspaceId),
+					ne(membership.userId, authorId),
+					sql`${membership.userId} in (${membersReachingProject(sql`${place.projectId}`)})`,
+					group === "here" ? exists(activeClients) : undefined,
+				),
+			);
+	});
+	return recipients.map(({ id }) => id);
+});
+
 /**
  * Writes a finished message of `content`, its parts being that text, unless
  * it is empty, and then `moreParts`.
@@ -967,6 +1020,7 @@ const touchChat = (chatId: string) =>
 		),
 	);
 
+/** The message as a reply quotes it, or nothing when it isn't in this chat. */
 const quotedIn = (chatId: string, messageId: string | null | undefined) =>
 	messageId
 		? query((db) =>

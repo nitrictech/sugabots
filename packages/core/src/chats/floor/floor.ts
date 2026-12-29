@@ -4,8 +4,8 @@ import {
 	decideFloor,
 	type Floor,
 	type Message,
+	memberMentionIn,
 	mentionedHandles,
-	mentionsOnlyMembers,
 } from "@sugabots/contracts";
 import { and, eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
@@ -33,8 +33,7 @@ import { inProject } from "../store/participants.ts";
  * `FloorControl.giveFloor` loads what it needs (`loadFloorScope`), applies it,
  * and asks for the turns.
  *
- * Only the project's bots' handles count as mentioning bots, and only members'
- * handles and `@here`/`@channel` as mentioning members (see `mentionsOnlyMembers`).
+ * Only the project's bots can be addressed here.
  */
 export function floorOf(input: FloorInput): Floor {
 	const mentioned = mentionedHandles(input.content);
@@ -44,15 +43,15 @@ export function floorOf(input: FloorInput): Floor {
 	return decideFloor({
 		...input,
 		mentionedBotIds: mentionedBots.map((one) => one.id),
-		membersOnly: mentionsOnlyMembers(mentioned, {
-			botHandles: new Set(input.projectBots.flatMap((one) => one.handle ?? [])),
-			membersHandles: input.membersHandles,
-		}),
+		memberMention: memberMentionIn(
+			mentioned,
+			mentioned.some((handle) => input.membersHandles.has(handle)),
+		),
 	});
 }
 
 /** What `floorOf` reads a member's message against. */
-export interface FloorInput extends Omit<AddressedMessage, "mentionedBotIds" | "membersOnly"> {
+export interface FloorInput extends Omit<AddressedMessage, "mentionedBotIds" | "memberMention"> {
 	/** What the message says, for mentions. */
 	content: string;
 	/** A bot that took its handle after this post can still answer by ID, as the lead or in a reply. */

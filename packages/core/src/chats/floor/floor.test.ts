@@ -57,8 +57,16 @@ describe("a member's message in a project's chat", () => {
 		expect(floorOf(input({ content: "@sam can you look?" }))).toEqual(
 			turns({ botId: lead, reason: "optional" }),
 		);
-		expect(floorOf(input({ content: "@here quick poll: lunch?" }))).toEqual(
-			turns({ botId: lead, reason: "optional" }),
+	});
+
+	it("keeps group mentions between members unless a bot is addressed", () => {
+		expect(floorOf(input({ content: "@here quick poll: lunch?" }))).toEqual(nobody);
+		expect(floorOf(input({ content: "@everyone and @sam, lunch?" }))).toEqual(nobody);
+		expect(floorOf(input({ content: "@everyone @scout please check" }))).toEqual(
+			turns({ botId: scout, reason: "mention" }),
+		);
+		expect(floorOf(input({ content: "@here see this?", repliedToBotId: reviewer }))).toEqual(
+			turns({ botId: reviewer, reason: "reply" }),
 		);
 	});
 
@@ -111,6 +119,6 @@ describe("a member's message in an automation's feed", () => {
 
 	it("goes to nobody when it mentions only members", () => {
 		expect(floorOf(feed("@sam can you look?"))).toEqual(nobody);
-		expect(floorOf(feed("@channel the report is late"))).toEqual(nobody);
+		expect(floorOf(feed("@everyone the report is late"))).toEqual(nobody);
 	});
 });

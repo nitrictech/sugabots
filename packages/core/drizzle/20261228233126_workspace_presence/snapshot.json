@@ -1,0 +1,266 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "0ecfc1f6-2ed4-4b1e-909e-2c0b9e8f0a41",
+  "prevIds": [
+    "a5b788cc-2a91-4ced-91af-89f9a3eb0f71",
+    "dafaad05-d026-4a95-ae5d-e602093282bf"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "workspace_presence"
+      ],
+      "writes": [
+        "s|tbl|public.workspace_presence",
+        "n|tbl|public.workspace_presence",
+        "e|tbl|public.workspace_presence",
+        "n|rel|public.workspace_presence",
+        "n|type|public.workspace_presence",
+        "n|rel|public.workspace_presence_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "workspace_presence",
+        "workspace_presence_membership_idx"
+      ],
+      "writes": [
+        "s|idx|public.workspace_presence_membership_idx",
+        "n|idx|public.workspace_presence_membership_idx",
+        "e|idx|public.workspace_presence_membership_idx",
+        "n|rel|public.workspace_presence_membership_idx"
+      ],
+      "reads": [
+        "n|tbl|public.workspace_presence",
+        "n|sch|public",
+        "n|col|public.workspace_presence.membership_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "workspace_presence"
+      ],
+      "writes": [
+        "s|fk|public.workspace_presence.workspace_presence_session_id_session_id_fkey",
+        "n|fk|public.workspace_presence.workspace_presence_session_id_session_id_fkey",
+        "e|fk|public.workspace_presence.workspace_presence_session_id_session_id_fkey",
+        "n|con|public.workspace_presence.workspace_presence_session_id_session_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.workspace_presence",
+        "n|sch|public",
+        "n|tbl|public.session",
+        "n|sch|public",
+        "n|col|public.workspace_presence.session_id",
+        "n|col|public.session.id",
+        "e|uniqueness|public.session.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "workspace_presence"
+      ],
+      "writes": [
+        "s|fk|public.workspace_presence.workspace_presence_membership_id_membership_id_fkey",
+        "n|fk|public.workspace_presence.workspace_presence_membership_id_membership_id_fkey",
+        "e|fk|public.workspace_presence.workspace_presence_membership_id_membership_id_fkey",
+        "n|con|public.workspace_presence.workspace_presence_membership_id_membership_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.workspace_presence",
+        "n|sch|public",
+        "n|tbl|public.membership",
+        "n|sch|public",
+        "n|col|public.workspace_presence.membership_id",
+        "n|col|public.membership.id",
+        "e|uniqueness|public.membership.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "workspace_presence",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "workspace_presence",
+        "name": "session_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "workspace_presence",
+        "name": "client_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "workspace_presence",
+        "name": "membership_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "workspace_presence",
+        "name": "sequence",
+        "type": "bigint",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "workspace_presence",
+        "name": "reported_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "workspace_presence",
+        "name": "workspace_presence_membership_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "membership_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "workspace_presence",
+        "name": "workspace_presence_session_id_session_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "session_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "session",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "workspace_presence",
+        "name": "workspace_presence_membership_id_membership_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "membership_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "membership",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "workspace_presence",
+        "name": "workspace_presence_pkey",
+        "columns": [
+          "session_id",
+          "client_id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    }
+  ]
+}

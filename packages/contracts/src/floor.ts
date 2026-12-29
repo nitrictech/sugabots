@@ -1,5 +1,5 @@
 import { type UserText, userText } from "@sugabots/errors";
-import type { ChatKind } from "./messages.ts";
+import { type ChatKind, groupMention } from "./messages.ts";
 
 const nobody: Floor = { kind: "nobody" };
 const unavailableAuthor: Floor = {
@@ -21,21 +21,23 @@ const unavailableTarget: Floor = {
  *   bot's default project included:
  *   1. Mentioning the project's bots: each of them, taking a turn at once.
  *   2. Otherwise, replying to the message of one of the project's bots: that bot.
- *   3. Otherwise, mentioning only members: the default bot reads it and may stay
+ *   3. Otherwise, a group mention gives no bot the floor.
+ *   4. Otherwise, mentioning individual members: the default bot reads it and may stay
  *      silent (an `optional` turn), as it may well be for them alone. A bot
  *      with no model takes no such turn, which could only fail.
- *   4. Otherwise the default bot.
+ *   5. Otherwise the default bot.
  *   Mentions of bots outside the project are ignored, so in a bot's own
  *   chats, where it is the only bot, only it ever answers.
  * - In an automation feed, a reply stays with the bot that wrote the message.
  *   New questions go to the current target or, if unset, the project default.
- * - In a run chat, the run's bot answers. In either a feed or a run chat,
- *   when the message mentions only members, nobody answers.
+ * - In a run chat, the run's bot answers. In a feed or run chat, a new
+ *   message for members alone gets no turn. A group mention in a reply to
+ *   a bot still lets it answer.
  *
  * A bot's message has its own rule, `helpersAskedBy`.
  */
 export function decideFloor(message: AddressedMessage): Floor {
-	const { chatKind, projectBots, repliedToBotId, membersOnly, mentionedBotIds } = message;
+	const { chatKind, projectBots, repliedToBotId, memberMention, mentionedBotIds } = message;
 	const lead = projectBots.find((bot) => bot.id === message.leadBotId);
 	const author = projectBots.find((bot) => bot.id === repliedToBotId);
 	switch (chatKind) {
@@ -47,12 +49,17 @@ export function decideFloor(message: AddressedMessage): Floor {
 				};
 			}
 			if (author) return turnFor(author.id, "reply");
-			if (!lead) return nobody;
-			if (!membersOnly) return turnFor(lead.id, "default");
+			if (!lead || memberMention === "group") return nobody;
+			if (!memberMention) return turnFor(lead.id, "default");
 			return lead.hasModel ? turnFor(lead.id, "optional") : nobody;
 		case "automation_feed":
 		case "run":
-			if (membersOnly) return nobody;
+			if (
+				mentionedBotIds.length === 0 &&
+				memberMention &&
+				(memberMention === "individual" || !repliedToBotId)
+			)
+				return nobody;
 			if (chatKind === "automation_feed" && repliedToBotId !== undefined) {
 				return author?.hasModel ? turnFor(author.id, "reply") : unavailableAuthor;
 			}
@@ -74,8 +81,17 @@ export interface AddressedMessage {
 	mentionedBotIds: readonly string[];
 	/** The bot that wrote the original message, even if it has since left the project. */
 	repliedToBotId: string | undefined;
-	/** Whether the message mentions only members; see `mentionsOnlyMembers`. */
-	membersOnly: boolean;
+	/** A group takes precedence over individual members when a message names both. */
+	memberMention: "group" | "individual" | undefined;
+}
+
+/** The member mentions that affect whether the default bot gets a turn. */
+export function memberMentionIn(
+	handles: readonly string[],
+	mentionsIndividual: boolean,
+): AddressedMessage["memberMention"] {
+	if (groupMention(handles)) return "group";
+	return mentionsIndividual ? "individual" : undefined;
 }
 
 /** Why a bot was given the floor; see `decideFloor`. */

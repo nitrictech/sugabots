@@ -904,10 +904,12 @@ function MentionOption({ suggestion }: { suggestion: MentionTarget }) {
 					<AtSign />
 				</span>
 				<span className="flex min-w-0 flex-1 flex-col gap-px">
-					<span className="truncate font-medium text-sm">@{suggestion.handle}</span>
-					<span className="truncate text-muted-foreground text-xs">
-						Notifies {formatCount(suggestion.notifies.length, "member", "members")}
-					</span>
+					<Text weight="medium" size="sm">
+						@{suggestion.handle}
+					</Text>
+					<Text size="xs" tone="muted">
+						{suggestion.description}
+					</Text>
 				</span>
 			</>
 		);

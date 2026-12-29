@@ -52,7 +52,7 @@ const CHECKED_WORDS: readonly CheckedWord[] = [
 		// over, and the color channels SVG's displacement map filter reads and
 		// PDFKit keeps a PNG's transparency in.
 		otherMeanings:
-			/@channel|"here", "channel"|handle: "channel"|name: "Channel"|\[\["channel", "reviewer"\]\]|`here` or `channel`|"here and channel"|NOTIFY_CHANNEL|notification channel|diagnostics_channel|diagnosticsChannel|diagnostics channel|[xy]ChannelSelector|\bMessageChannel\b|\balphaChannel\b/g,
+			/@channel|\.\.\.GROUP_MENTION_HANDLES, "channel"|handle: "channel"|name: "Channel"|NOTIFY_CHANNEL|notification channel|diagnostics_channel|diagnosticsChannel|diagnostics channel|[xy]ChannelSelector|\bMessageChannel\b|\balphaChannel\b/g,
 		keptIn: [
 			// A color's red, green and blue channels.
 			/^docker\/computer\/sugabots-desktop-look$/,

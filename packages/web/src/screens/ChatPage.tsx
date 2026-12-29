@@ -2,13 +2,11 @@ import { botColorVariables } from "@sugabots/avatars";
 import type { ComponentProps } from "react";
 import { placeBot } from "@/lib/chats.ts";
 import { useDetailsOpen } from "@/lib/details-open.ts";
-import { usePresence } from "@/lib/notifications.ts";
 import { ChatPane } from "./ChatPane.tsx";
 
 type ChatPageProps = Omit<ComponentProps<typeof ChatPane>, "place">;
 
 export function ChatPage(chat: ChatPageProps) {
-	usePresence(chat.chatId);
 	const bot = placeBot(chat.chatLocation);
 	return (
 		<div
