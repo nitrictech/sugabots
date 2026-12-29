@@ -842,21 +842,26 @@ describe("the live document stage", () => {
 		}
 	}
 
-	function markdownExportOption() {
-		fireEvent.click(screen.getByRole("button", { name: "Export" }));
-		return screen.findByRole("menuitem", { name: /^Markdown/ });
+	/** Opens Export, which a phone keeps in File actions, and finds one of its formats. */
+	async function openExportOption(name: RegExp) {
+		fireEvent.click(screen.getByRole("button", { name: "File actions" }));
+		fireEvent.click(await screen.findByRole("menuitem", { name: "Export" }));
+		return screen.findByRole("menuitem", { name });
 	}
 
 	function exportMarkdown() {
 		return downloadedFrom(async () => {
-			fireEvent.click(await markdownExportOption());
+			fireEvent.click(await openExportOption(/^Markdown/));
 		});
 	}
 
 	async function expectMarkdownUnavailable() {
-		const option = await markdownExportOption();
+		const option = await openExportOption(/^Markdown/);
 		expect(option.getAttribute("aria-disabled")).toBe("true");
+		// Escape closes one menu at a time: Export, then File actions.
 		fireEvent.keyDown(option, { key: "Escape" });
+		await waitFor(() => expect(screen.queryByRole("menuitem", { name: /^Markdown/ })).toBeNull());
+		fireEvent.keyDown(screen.getByRole("menuitem", { name: "Export" }), { key: "Escape" });
 		await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
 	}
 
@@ -883,8 +888,7 @@ describe("the live document stage", () => {
 		openStage("0199a3a0-0000-7000-8000-0000000000d9", { kind: "slides" });
 		await screen.findByRole("navigation", { name: "Slides" });
 		async function choosePowerPoint() {
-			fireEvent.click(screen.getByRole("button", { name: "Export" }));
-			fireEvent.click(await screen.findByRole("menuitem", { name: /^PowerPoint/ }));
+			fireEvent.click(await openExportOption(/^PowerPoint/));
 		}
 
 		const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
@@ -976,8 +980,7 @@ describe("the live document stage", () => {
 			await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
 		}
 		async function savePdf() {
-			fireEvent.click(screen.getByRole("button", { name: "Export" }));
-			fireEvent.click(await screen.findByRole("menuitem", { name: /^PDF/ }));
+			fireEvent.click(await openExportOption(/^PDF/));
 		}
 		await chooseSlideAction(1, "Skip slide");
 		await chooseSlideAction(2, "Skip slide");
