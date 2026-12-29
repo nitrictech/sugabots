@@ -1291,6 +1291,8 @@ describe("the live document stage", () => {
 			name: `What ${accountManager.name} should change`,
 			description: "",
 		});
+		fireEvent.pointerDown(document.body);
+		expect(await openRequest("Friday", accountManager)).toHaveProperty("value", instruction);
 		fireEvent.click(screen.getByRole("button", { name: "Send" }));
 		await waitFor(() =>
 			expect(send.mock.calls[0]?.[0].payload).toMatchObject({

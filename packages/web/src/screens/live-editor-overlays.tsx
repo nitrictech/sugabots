@@ -889,7 +889,7 @@ function AskBox({
 	bot: AskedBot;
 	/** Asked from an empty line, for something to be written there, and not about selected text. */
 	writing: boolean;
-	/** What the member wrote, while something keeps it from being sent. */
+	/** What the member wrote, once something has kept it from being sent. */
 	onUnsentChange: (unsent: EditRequestDraft | undefined) => void;
 	onAsk: (chatId: string | null, instruction: string) => string | undefined;
 	/** The member pressed Escape in the box, and goes back to the text. */
@@ -942,7 +942,8 @@ function AskBox({
 		document.addEventListener("pointerdown", pressed);
 		return () => document.removeEventListener("pointerdown", pressed);
 	}, [onClickAway]);
-	const keepsUnsent = heldBack || !!notSent;
+	// Once kept, it stays kept until it is sent or the member presses Escape.
+	const keepsUnsent = heldBack || !!notSent || !!draft?.instruction;
 	useEffect(() => {
 		onUnsentChange(keepsUnsent ? { instruction, chosenChat } : undefined);
 	}, [onUnsentChange, keepsUnsent, instruction, chosenChat]);
