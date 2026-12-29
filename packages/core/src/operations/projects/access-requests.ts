@@ -64,8 +64,7 @@ export const sendListing = defineOperation(
 			const message = yield* withProjectMember(
 				principal,
 				input.projectId,
-				(projects, lock, member, reach) =>
-					projects.listingEmail(lock, member, reach, input.memberId),
+				(projects, lock, _member, reach) => projects.listingEmail(lock, reach, input.memberId),
 			);
 			yield* email.send(message).pipe(Effect.mapError(() => new ProjectLinkNotSent()));
 		}),

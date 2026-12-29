@@ -146,7 +146,6 @@ export interface Interface {
 	/** Prepare only the listing link under the lock. Send after releasing it. */
 	readonly listingEmail: <P, W, J>(
 		lock: HoldsWorkspaceLock<P, W>,
-		sender: SignedInUser<P>,
 		reach: ReachesProject<P, J>,
 		memberId: string,
 	) => Effect.Effect<Email.Message, ResourceHidden, Transaction>;
@@ -373,7 +372,7 @@ export const make = Effect.gen(function* () {
 				}),
 			),
 
-		listingEmail: (lock, _sender, reach, memberId) =>
+		listingEmail: (lock, reach, memberId) =>
 			operation(
 				"listingEmail",
 				Effect.gen(function* () {
